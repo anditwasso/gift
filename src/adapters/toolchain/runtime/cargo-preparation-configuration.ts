@@ -190,7 +190,10 @@ export function retainCargoPreparationConfiguration(input: Readonly<{
     }
     const selected = configs.find((entry) => entry.parent === home && entry.capability !== null)?.capability;
     if (selected !== undefined && selected !== null) {
-      let parsed: ReturnType<typeof Bun.TOML.parse>;
+      // `Bun.TOML.parse` returns a plain object; naming it as `object` keeps this
+      // file inside the relative ESM closure model, which rejects indirect use of
+      // the Bun namespace. The entry loop below already checks every top-level value.
+      let parsed: object;
       try {
         parsed = Bun.TOML.parse(decodeExactUtf8(selected.readBytes(), 'Cargo home configuration'));
       } catch {
