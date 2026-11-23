@@ -1,16 +1,21 @@
 import { expect, test } from 'bun:test';
-import { chmod, link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, mkdtemp, readFile, readdir, rm, rmdir, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import {
   publishImportTransformTransaction,
   retireTerminalImportTransformTransactions
 } from '../../src/adapters/self-hosting/development/runner/import-transform-transaction.ts';
 
-async function withWorkspace(run: (root: string) => Promise<void>): Promise<void> {
-  const root = await mkdtemp(path.join(tmpdir(), 'sec-import-transaction-'));
-  try { await run(root); } finally { await rm(root, { recursive: true, force: true }); }
+async function withWorkspace(run: (root: string) => Promise<void>, prefix = 'sec-import-transaction-'): Promise<void> {
+  const root = await mkdtemp(path.join(tmpdir(), prefix));
+  await settleWorkspaceCallback(() => run(root), () => rm(root, { recursive: true, force: true }));
+}
+
+function terminalJournalEntry(source: string): Record<string, unknown> {
+  return JSON.parse(source.trimEnd().split('\n').at(-1)!);
 }
 
 test('terminal-only retirement removes accepted and rolled-back carriers without recovering active work', async () => {
@@ -53,24 +58,59 @@ test('interrupted terminal deletion is outside active recovery and resumes witho
     const garbage = path.join(root, '.sec', 'import-transform-retired', accepted.transactionId);
     expect(await readdir(garbage)).toHaveLength(before.length - 1);
     await expect(stat(path.join(garbage, deleted))).rejects.toHaveProperty('code', 'ENOENT');
+    await writeFile(path.join(root, 'b.ts'), 'b0\n');
+    const interruptedSweep = new Error('interrupted during normal publication garbage retirement');
+    await expect(publishImportTransformTransaction(root, [{ relativePath: 'b.ts', expectedBytes: Buffer.from('b0\n'), replacementBytes: Buffer.from('b1\n') }], {
+      afterTerminalRetirementEntry: () => { throw interruptedSweep; }
+    })).rejects.toBe(interruptedSweep);
+    expect(await readFile(path.join(root, 'b.ts'), 'utf8')).toBe('b0\n');
     const foreign = path.join(garbage, 'foreign.txt');
     await writeFile(foreign, 'must survive');
-    await writeFile(path.join(root, 'b.ts'), 'b0\n');
+    const unbound = path.join(root, '.sec', 'import-transform-retired', 'unbound');
+    await mkdir(unbound);
+    await writeFile(path.join(unbound, 'foreign.txt'), 'unbound bytes must survive');
+    const malformed = path.join(root, '.sec', 'import-transform-retired', 'malformed');
+    await mkdir(malformed);
+    const binding = JSON.parse(await readFile(path.join(garbage, 'binding.json'), 'utf8'));
+    binding.transactionId = 'malformed';
+    binding.writes[0].relativePath = '../escape.ts';
+    const malformedBinding = JSON.stringify(binding);
+    await writeFile(path.join(malformed, 'binding.json'), malformedBinding);
     const next = await publishImportTransformTransaction(root, [{ relativePath: 'b.ts', expectedBytes: Buffer.from('b0\n'), replacementBytes: Buffer.from('b1\n') }]);
     expect(next.status).toBe('accepted');
     expect(await readFile(path.join(root, 'a.ts'), 'utf8')).toBe('a1\n');
     expect(await readFile(path.join(root, 'b.ts'), 'utf8')).toBe('b1\n');
-    expect(await retireTerminalImportTransformTransactions(root)).toEqual({ retired: 1, retained: [garbage] });
+    const retirement = await retireTerminalImportTransformTransactions(root);
+    expect(retirement.retired).toBe(1);
+    expect([...retirement.retained].sort()).toEqual([garbage, unbound, malformed].sort());
     expect(await readFile(foreign, 'utf8')).toBe('must survive');
+    expect(await readFile(path.join(unbound, 'foreign.txt'), 'utf8')).toBe('unbound bytes must survive');
+    expect(await readFile(path.join(malformed, 'binding.json'), 'utf8')).toBe(malformedBinding);
     await rm(foreign);
-    expect(await retireTerminalImportTransformTransactions(root)).toEqual({ retired: 1, retained: [] });
+    await rm(unbound, { recursive: true });
+    await rm(malformed, { recursive: true });
+    await rmdir(path.dirname(path.dirname(next.journalPath)));
+    const oversizedReceipt = path.join(garbage, 'terminal-receipt.json');
+    const oversizedBytes = ' '.repeat(4097);
+    await writeFile(oversizedReceipt, oversizedBytes);
+    await writeFile(path.join(root, 'c.ts'), 'c0\n');
+    const preserved = await publishImportTransformTransaction(root, [{ relativePath: 'c.ts', expectedBytes: Buffer.from('c0\n'), replacementBytes: Buffer.from('c1\n') }]);
+    expect(preserved.status).toBe('accepted');
+    expect(await readFile(oversizedReceipt, 'utf8')).toBe(oversizedBytes);
+    expect(await retireTerminalImportTransformTransactions(root)).toEqual({ retired: 1, retained: [garbage] });
+    await rmdir(path.dirname(path.dirname(preserved.journalPath)));
+    await rm(oversizedReceipt);
+    const resumed = await publishImportTransformTransaction(root, [{ relativePath: 'c.ts', expectedBytes: Buffer.from('c1\n'), replacementBytes: Buffer.from('c2\n') }]);
+    expect(resumed.status).toBe('accepted');
     await expect(stat(garbage)).rejects.toHaveProperty('code', 'ENOENT');
+    expect(await readFile(path.join(root, 'a.ts'), 'utf8')).toBe('a1\n');
+    expect(await readFile(path.join(root, 'b.ts'), 'utf8')).toBe('b1\n');
+    expect(await readFile(path.join(root, 'c.ts'), 'utf8')).toBe('c2\n');
   });
 });
 
 test('journal faults preserve physical rollback priority and ancestor aliases publish zero outside bytes', async () => {
-  const outside = await mkdtemp(path.join(tmpdir(), 'sec-import-outside-'));
-  try {
+  await withWorkspace(async (outside) => {
     await writeFile(path.join(outside, 'a.ts'), 'outside\n');
     await withWorkspace(async (root) => {
       const link = path.join(root, 'link');
@@ -80,14 +120,15 @@ test('journal faults preserve physical rollback priority and ancestor aliases pu
       }])).rejects.toThrow();
       expect(await readFile(path.join(outside, 'a.ts'), 'utf8')).toBe('outside\n');
     });
-  } finally { await rm(outside, { recursive: true, force: true }); }
+  }, 'sec-import-outside-');
 
   const runRollback = async (hooks: Parameters<typeof publishImportTransformTransaction>[2]) => {
     let outcome: Awaited<ReturnType<typeof publishImportTransformTransaction>>;
     let first = '';
     await withWorkspace(async (root) => {
       const a = path.join(root, 'a.ts');
-      await Promise.all([writeFile(a, 'a0\n'), writeFile(path.join(root, 'b.ts'), 'b0\n')]);
+      await writeFile(a, 'a0\n');
+      await writeFile(path.join(root, 'b.ts'), 'b0\n');
       outcome = await publishImportTransformTransaction(root, [
         { relativePath: 'a.ts', expectedBytes: Buffer.from('a0\n'), replacementBytes: Buffer.from('a1\n') },
         { relativePath: 'b.ts', expectedBytes: Buffer.from('b0\n'), replacementBytes: Buffer.from('b1\n') }
@@ -116,13 +157,13 @@ test('journal faults preserve physical rollback priority and ancestor aliases pu
 });
 
 test('ancestor replacement after publication becomes a rollback conflict before any outside write', async () => {
-  const outside = await mkdtemp(path.join(tmpdir(), 'sec-import-ancestor-outside-'));
-  try {
+  await withWorkspace(async (outside) => {
     await writeFile(path.join(outside, 'a.ts'), 'outside\n');
     await withWorkspace(async (root) => {
       const link = path.join(root, 'link');
       await mkdir(link);
-      await Promise.all([writeFile(path.join(link, 'a.ts'), 'a0\n'), writeFile(path.join(root, 'b.ts'), 'b0\n')]);
+      await writeFile(path.join(link, 'a.ts'), 'a0\n');
+      await writeFile(path.join(root, 'b.ts'), 'b0\n');
       const outcome = await publishImportTransformTransaction(root, [
         { relativePath: 'link/a.ts', expectedBytes: Buffer.from('a0\n'), replacementBytes: Buffer.from('a1\n') },
         { relativePath: 'b.ts', expectedBytes: Buffer.from('b0\n'), replacementBytes: Buffer.from('b1\n') }
@@ -136,42 +177,39 @@ test('ancestor replacement after publication becomes a rollback conflict before 
       expect(outcome).toMatchObject({ status: 'recovery-required', reasonCode: 'rollback-conflict' });
       expect(await readFile(path.join(outside, 'a.ts'), 'utf8')).toBe('outside\n');
     });
-  } finally {
-    await rm(outside, { recursive: true, force: true });
-  }
+  }, 'sec-import-ancestor-outside-');
 });
 
 test('a legacy journal is read-only evidence and blocks a new transaction until migration', async () => {
   await withWorkspace(async (root) => {
     const transactionRoot = path.join(root, '.sec', 'import-transform-transactions', 'crash-before-progress');
     await mkdir(transactionRoot, { recursive: true });
-    await Promise.all([writeFile(path.join(root, 'a.ts'), 'a1\n'), writeFile(path.join(root, 'b.ts'), 'b0\n')]);
+    await writeFile(path.join(root, 'a.ts'), 'a1\n');
+    await writeFile(path.join(root, 'b.ts'), 'b0\n');
     const expected = Buffer.from('a0\n');
     const replacement = Buffer.from('a1\n');
     const { digest } = await import('../../src/contracts/canonical.ts');
     const stem = digest('a.ts');
     await chmod(path.join(root, 'a.ts'), 0o644);
     const targetMode = (await stat(path.join(root, 'a.ts'))).mode & 0o777;
-    await Promise.all([
-      writeFile(path.join(transactionRoot, `${stem}.preimage`), expected),
-      writeFile(path.join(transactionRoot, `${stem}.replacement`), replacement),
-      writeFile(path.join(transactionRoot, 'binding.json'), `${JSON.stringify({
-        formatVersion: 'sec-import-transform-transaction-v2', transactionId: 'crash-before-progress', workspaceRoot: root,
-        writes: [{ relativePath: 'a.ts',
-          preimageCandidateRelativePath: 'a.ts.imports-transform-crash-before-progress.preimage.candidate',
-          replacementCandidateRelativePath: 'a.ts.imports-transform-crash-before-progress.replacement.candidate',
-          expectedDigest: digest(expected), replacementDigest: digest(replacement), mode: targetMode }]
-      })}\n`),
-      writeFile(path.join(transactionRoot, 'journal.jsonl'), `${JSON.stringify({
-        formatVersion: 'sec-import-transform-journal-entry-v2', transactionId: 'crash-before-progress', state: 'prepared',
-        files: [{ relativePath: 'a.ts', expectedDigest: digest(expected), replacementDigest: digest(replacement) }],
-        published: [], outstanding: [], publicationReasonCode: null, recoveryReasonCode: null
-      })}\n${JSON.stringify({
-        formatVersion: 'sec-import-transform-journal-entry-v2', transactionId: 'crash-before-progress', state: 'publishing',
-        files: [{ relativePath: 'a.ts', expectedDigest: digest(expected), replacementDigest: digest(replacement) }],
-        published: [], outstanding: [], publicationReasonCode: null, recoveryReasonCode: null
-      })}\n`)
-    ]);
+    await writeFile(path.join(transactionRoot, `${stem}.preimage`), expected);
+    await writeFile(path.join(transactionRoot, `${stem}.replacement`), replacement);
+    await writeFile(path.join(transactionRoot, 'binding.json'), `${JSON.stringify({
+      formatVersion: 'sec-import-transform-transaction-v2', transactionId: 'crash-before-progress', workspaceRoot: root,
+      writes: [{ relativePath: 'a.ts',
+        preimageCandidateRelativePath: 'a.ts.imports-transform-crash-before-progress.preimage.candidate',
+        replacementCandidateRelativePath: 'a.ts.imports-transform-crash-before-progress.replacement.candidate',
+        expectedDigest: digest(expected), replacementDigest: digest(replacement), mode: targetMode }]
+    })}\n`);
+    await writeFile(path.join(transactionRoot, 'journal.jsonl'), `${JSON.stringify({
+      formatVersion: 'sec-import-transform-journal-entry-v2', transactionId: 'crash-before-progress', state: 'prepared',
+      files: [{ relativePath: 'a.ts', expectedDigest: digest(expected), replacementDigest: digest(replacement) }],
+      published: [], outstanding: [], publicationReasonCode: null, recoveryReasonCode: null
+    })}\n${JSON.stringify({
+      formatVersion: 'sec-import-transform-journal-entry-v2', transactionId: 'crash-before-progress', state: 'publishing',
+      files: [{ relativePath: 'a.ts', expectedDigest: digest(expected), replacementDigest: digest(replacement) }],
+      published: [], outstanding: [], publicationReasonCode: null, recoveryReasonCode: null
+    })}\n`);
     const legacyJournal = await readFile(path.join(transactionRoot, 'journal.jsonl'), 'utf8');
     const outcome = await publishImportTransformTransaction(root, [
       { relativePath: 'b.ts', expectedBytes: Buffer.from('b0\n'), replacementBytes: Buffer.from('b1\n') }
@@ -193,11 +231,9 @@ test('a terminal legacy journal is strictly validated and physically retired bef
     const { digest } = await import('../../src/contracts/canonical.ts');
     const stem = digest('a.ts');
     await mkdir(transactionRoot, { recursive: true });
-    await Promise.all([
-      writeFile(target, replacement),
-      writeFile(path.join(root, 'b.ts'), 'b0\n'),
-      writeFile(path.join(root, 'c.ts'), 'c0\n')
-    ]);
+    await writeFile(target, replacement);
+    await writeFile(path.join(root, 'b.ts'), 'b0\n');
+    await writeFile(path.join(root, 'c.ts'), 'c0\n');
     await chmod(target, 0o644);
     const targetMode = (await stat(target)).mode & 0o777;
     const fileIdentity = Object.freeze({
@@ -208,19 +244,17 @@ test('a terminal legacy journal is strictly validated and physically retired bef
       files: [fileIdentity], published, outstanding: [], publicationReasonCode: null, recoveryReasonCode: null
     });
     const journalPath = path.join(transactionRoot, 'journal.jsonl');
-    await Promise.all([
-      writeFile(path.join(transactionRoot, `${stem}.preimage`), expected),
-      writeFile(path.join(transactionRoot, `${stem}.replacement`), replacement),
-      writeFile(path.join(transactionRoot, 'binding.json'), `${JSON.stringify({
-        formatVersion: 'sec-import-transform-transaction-v2', transactionId, workspaceRoot: root,
-        writes: [{ relativePath: 'a.ts',
-          preimageCandidateRelativePath: `a.ts.imports-transform-${transactionId}.preimage.candidate`,
-          replacementCandidateRelativePath: `a.ts.imports-transform-${transactionId}.replacement.candidate`,
-          expectedDigest: digest(expected), replacementDigest: digest(replacement), mode: targetMode }]
-      })}\n`),
-      writeFile(journalPath, `${entry('prepared', [])}\n${entry('publishing', [])}\n`
-        + `${entry('publishing', ['a.ts'])}\n${entry('accepted', ['a.ts'])}\n`)
-    ]);
+    await writeFile(path.join(transactionRoot, `${stem}.preimage`), expected);
+    await writeFile(path.join(transactionRoot, `${stem}.replacement`), replacement);
+    await writeFile(path.join(transactionRoot, 'binding.json'), `${JSON.stringify({
+      formatVersion: 'sec-import-transform-transaction-v2', transactionId, workspaceRoot: root,
+      writes: [{ relativePath: 'a.ts',
+        preimageCandidateRelativePath: `a.ts.imports-transform-${transactionId}.preimage.candidate`,
+        replacementCandidateRelativePath: `a.ts.imports-transform-${transactionId}.replacement.candidate`,
+        expectedDigest: digest(expected), replacementDigest: digest(replacement), mode: targetMode }]
+    })}\n`);
+    await writeFile(journalPath, `${entry('prepared', [])}\n${entry('publishing', [])}\n`
+      + `${entry('publishing', ['a.ts'])}\n${entry('accepted', ['a.ts'])}\n`);
 
     const accepted = await publishImportTransformTransaction(root, [{
       relativePath: 'b.ts', expectedBytes: Buffer.from('b0\n'), replacementBytes: Buffer.from('b1\n')
@@ -246,12 +280,11 @@ test('only an exact binding-owned candidate residue is removed during recovery',
       const { digest } = await import('../../src/contracts/canonical.ts');
       const stem = digest('a.ts');
       await mkdir(transactionRoot, { recursive: true });
-      await Promise.all([
-        writeFile(target, expected),
-        writeFile(path.join(root, 'b.ts'), 'b0\n'),
-        writeFile(candidate, candidateBytes)
-      ]);
-      await Promise.all([chmod(target, 0o644), chmod(candidate, 0o644)]);
+      await writeFile(target, expected);
+      await writeFile(path.join(root, 'b.ts'), 'b0\n');
+      await writeFile(candidate, candidateBytes);
+      await chmod(target, 0o644);
+      await chmod(candidate, 0o644);
       const targetMode = (await stat(target)).mode & 0o777;
       const bindingSource = `${JSON.stringify({
         formatVersion: 'sec-import-transform-transaction-v2', transactionId, workspaceRoot: root,
@@ -260,16 +293,14 @@ test('only an exact binding-owned candidate residue is removed during recovery',
           replacementCandidateRelativePath: `a.ts.imports-transform-${transactionId}.replacement.candidate`,
           expectedDigest: digest(expected), replacementDigest: digest(replacement), mode: targetMode }]
       })}\n`;
-      await Promise.all([
-        writeFile(path.join(transactionRoot, `${stem}.preimage`), expected),
-        writeFile(path.join(transactionRoot, `${stem}.replacement`), replacement),
-        writeFile(path.join(transactionRoot, 'binding.json'), bindingSource),
-        writeFile(path.join(transactionRoot, 'journal.jsonl'), `${JSON.stringify({
-          formatVersion: 'sec-import-transform-journal-entry-v3', transactionId,
-          bindingDigest: digest(bindingSource), state: 'prepared', publishedCount: 0, outstandingCount: 0,
-          publicationReasonCode: null, recoveryReasonCode: null
-        })}\n`)
-      ]);
+      await writeFile(path.join(transactionRoot, `${stem}.preimage`), expected);
+      await writeFile(path.join(transactionRoot, `${stem}.replacement`), replacement);
+      await writeFile(path.join(transactionRoot, 'binding.json'), bindingSource);
+      await writeFile(path.join(transactionRoot, 'journal.jsonl'), `${JSON.stringify({
+        formatVersion: 'sec-import-transform-journal-entry-v3', transactionId,
+        bindingDigest: digest(bindingSource), state: 'prepared', publishedCount: 0, outstandingCount: 0,
+        publicationReasonCode: null, recoveryReasonCode: null
+      })}\n`);
       result = await publishImportTransformTransaction(root, [{
         relativePath: 'b.ts', expectedBytes: Buffer.from('b0\n'), replacementBytes: Buffer.from('b1\n')
       }]);
@@ -314,8 +345,8 @@ test('post-rename ambiguity preserves a conservative recovery-required journal e
     expect(outcome).toMatchObject({
       status: 'recovery-required', reasonCode: 'rollback-conflict', files: ['a.ts']
     });
-    expect(await readFile(outcome.journalPath, 'utf8')).toContain('"state":"recovery-required"');
-    expect(await readFile(outcome.journalPath, 'utf8')).toContain('"recoveryReasonCode":"rollback-conflict"');
+    expect(terminalJournalEntry(await readFile(outcome.journalPath, 'utf8'))).toMatchObject({ state: 'recovery-required' });
+    expect(terminalJournalEntry(await readFile(outcome.journalPath, 'utf8'))).toMatchObject({ recoveryReasonCode: 'rollback-conflict' });
     expect(await readFile(target, 'utf8')).toBe('external\n');
   });
 });
@@ -345,92 +376,45 @@ test('pre-rename durability faults preserve original bytes and mode', async () =
   });
 });
 
-test('candidate publication restores the captured target mode despite creation defaults', async () => {
+test('complete import write set preserves target mode and hardlink aliases under one durable transaction', async () => {
   await withWorkspace(async (root) => {
-    const target = path.join(root, 'a.ts');
-    await writeFile(target, 'a0\n');
-    await chmod(target, 0o755);
-    const originalMode = (await stat(target)).mode & 0o777;
-    const outcome = await publishImportTransformTransaction(root, [
-      { relativePath: 'a.ts', expectedBytes: Buffer.from('a0\n'), replacementBytes: Buffer.from('a1\n') }
-    ]);
-    expect(outcome.status).toBe('accepted');
-    expect((await stat(target)).mode & 0o777).toBe(originalMode);
-  });
-});
-
-test('handle-bound reads preserve hard-linked target semantics', async () => {
-  await withWorkspace(async (root) => {
-    const target = path.join(root, 'a.ts');
+    const executable = path.join(root, 'a.ts');
+    const linked = path.join(root, 'b.ts');
     const alias = path.join(root, 'alias.ts');
-    await writeFile(target, 'a0\n');
-    await link(target, alias);
-    const outcome = await publishImportTransformTransaction(root, [{
-      relativePath: 'a.ts',
-      expectedBytes: Buffer.from('a0\n'),
-      replacementBytes: Buffer.from('a1\n')
-    }]);
-    expect(outcome.status).toBe('accepted');
-    expect(await readFile(target, 'utf8')).toBe('a1\n');
-    expect(await readFile(alias, 'utf8')).toBe('a0\n');
-  });
-});
-
-test('complete import write set is accepted under one durable transaction', async () => {
-  await withWorkspace(async (root) => {
-    await Promise.all([writeFile(path.join(root, 'a.ts'), 'a0\n'), writeFile(path.join(root, 'b.ts'), 'b0\n')]);
+    await writeFile(executable, 'a0\n');
+    await writeFile(linked, 'b0\n');
+    await chmod(executable, 0o755);
+    const originalMode = (await stat(executable)).mode & 0o777;
+    await link(linked, alias);
     const outcome = await publishImportTransformTransaction(root, [
       { relativePath: 'a.ts', expectedBytes: Buffer.from('a0\n'), replacementBytes: Buffer.from('a1\n') },
       { relativePath: 'b.ts', expectedBytes: Buffer.from('b0\n'), replacementBytes: Buffer.from('b1\n') }
     ]);
     expect(outcome.status).toBe('accepted');
-    expect(await readFile(path.join(root, 'a.ts'), 'utf8')).toBe('a1\n');
-    expect(await readFile(path.join(root, 'b.ts'), 'utf8')).toBe('b1\n');
-    expect(await readFile(outcome.journalPath, 'utf8')).toContain('"state":"accepted"');
-  });
-});
-
-test('durable journal progress does not copy transform payloads into every record', async () => {
-  await withWorkspace(async (root) => {
-    const writes = Array.from({ length: 8 }, (_, index) => ({
-      relativePath: `file-${index}.ts`,
-      expectedBytes: Buffer.from(`before-${index}\n`),
-      replacementBytes: Buffer.from(`after-${index}\n`)
-    }));
-    await Promise.all(writes.map(({ relativePath, expectedBytes }) => writeFile(
-      path.join(root, relativePath), expectedBytes
-    )));
-    const outcome = await publishImportTransformTransaction(root, writes);
-    expect(outcome.status).toBe('accepted');
+    expect(await readFile(executable, 'utf8')).toBe('a1\n');
+    expect((await stat(executable)).mode & 0o777).toBe(originalMode);
+    expect(await readFile(linked, 'utf8')).toBe('b1\n');
+    expect(await readFile(alias, 'utf8')).toBe('b0\n');
     const journal = await readFile(outcome.journalPath, 'utf8');
-    expect(journal).not.toContain('before-0');
-    expect(journal).not.toContain('after-0');
-    expect(journal).toContain('"state":"accepted"');
-
-    const largerWrites = Array.from({ length: 16 }, (_, index) => ({
-      relativePath: `larger-${index}.ts`,
-      expectedBytes: Buffer.from(`before-${index}-${'x'.repeat(256)}\n`),
-      replacementBytes: Buffer.from(`after-${index}-${'y'.repeat(256)}\n`)
-    }));
-    await Promise.all(largerWrites.map(({ relativePath, expectedBytes }) => writeFile(
-      path.join(root, relativePath), expectedBytes
-    )));
-    const larger = await publishImportTransformTransaction(root, largerWrites);
-    expect(larger.status).toBe('accepted');
-    const largerJournal = await readFile(larger.journalPath, 'utf8');
-    expect(Buffer.byteLength(largerJournal)).toBeLessThan(Buffer.byteLength(journal) * 8);
-    expect(largerJournal).not.toContain('before-0-' + 'x'.repeat(256));
-    expect(largerJournal).not.toContain('after-0-' + 'y'.repeat(256));
+    expect(terminalJournalEntry(journal)).toMatchObject({ state: 'accepted' });
+    expect(journal).not.toContain('a0\\n');
+    expect(journal).not.toContain('a1\\n');
+    for (const line of journal.trimEnd().split('\n')) {
+      const entry = JSON.parse(line) as Record<string, unknown>;
+      expect(Object.keys(entry).sort()).toEqual([
+        'bindingDigest', 'formatVersion', 'outstandingCount', 'publicationReasonCode',
+        'publishedCount', 'recoveryReasonCode', 'state', 'transactionId'
+      ]);
+      expect(entry.formatVersion).toBe('sec-import-transform-journal-entry-v3');
+    }
   });
 });
 
 test('recovery derives one in-flight publication from durable progress', async () => {
   await withWorkspace(async (root) => {
-    await Promise.all([
-      writeFile(path.join(root, 'a.ts'), 'a0\n'),
-      writeFile(path.join(root, 'b.ts'), 'b0\n'),
-      writeFile(path.join(root, 'c.ts'), 'c0\n')
-    ]);
+    await writeFile(path.join(root, 'a.ts'), 'a0\n');
+    await writeFile(path.join(root, 'b.ts'), 'b0\n');
+    await writeFile(path.join(root, 'c.ts'), 'c0\n');
     const first = await publishImportTransformTransaction(root, [{
       relativePath: 'a.ts', expectedBytes: Buffer.from('a0\n'), replacementBytes: Buffer.from('a1\n')
     }, {
@@ -449,7 +433,7 @@ test('recovery derives one in-flight publication from durable progress', async (
       }
     });
     expect(first).toMatchObject({ status: 'recovery-required', reasonCode: 'rollback-failed' });
-    expect(await readFile(first.journalPath, 'utf8')).toContain('"state":"publishing"');
+    expect(terminalJournalEntry(await readFile(first.journalPath, 'utf8'))).toMatchObject({ state: 'publishing' });
     expect(await readFile(path.join(root, 'a.ts'), 'utf8')).toBe('a1\n');
     expect(await readFile(path.join(root, 'b.ts'), 'utf8')).toBe('b1\n');
     await writeFile(path.join(root, 'd.ts'), 'd0\n');
@@ -482,7 +466,7 @@ test('missing, empty, or torn journal is repaired into deterministic recovery', 
     }]);
     expect(second.status).toBe('accepted');
     expect(await readFile(path.join(root, 'a.ts'), 'utf8')).toBe('a0\n');
-    expect(await readFile(first.journalPath, 'utf8')).toContain('"state":"rolled-back"');
+    expect(terminalJournalEntry(await readFile(first.journalPath, 'utf8'))).toMatchObject({ state: 'rolled-back' });
   });
   await run(null);
   await run('');
@@ -500,7 +484,8 @@ test('orphaned terminal evidence cannot bypass a missing durable journal', async
     }]);
     expect(accepted.status).toBe('accepted');
     const acceptedRoot = path.dirname(accepted.journalPath);
-    await Promise.all([rm(path.join(acceptedRoot, 'binding.json')), rm(accepted.journalPath)]);
+    await rm(path.join(acceptedRoot, 'binding.json'));
+    await rm(accepted.journalPath);
 
     await rm(retiredTarget);
     await writeFile(path.join(root, 'current.ts'), 'current-before\n');
@@ -557,7 +542,8 @@ test('unknown transaction residue blocks recovery instead of acting as terminal 
 
 test('concurrent preimage drift rolls back every already-published file', async () => {
   await withWorkspace(async (root) => {
-    await Promise.all([writeFile(path.join(root, 'a.ts'), 'a0\n'), writeFile(path.join(root, 'b.ts'), 'b0\n')]);
+    await writeFile(path.join(root, 'a.ts'), 'a0\n');
+    await writeFile(path.join(root, 'b.ts'), 'b0\n');
     const outcome = await publishImportTransformTransaction(root, [
       { relativePath: 'a.ts', expectedBytes: Buffer.from('a0\n'), replacementBytes: Buffer.from('a1\n') },
       { relativePath: 'b.ts', expectedBytes: Buffer.from('b0\n'), replacementBytes: Buffer.from('b1\n') }
@@ -569,7 +555,7 @@ test('concurrent preimage drift rolls back every already-published file', async 
     expect(outcome.status).toBe('rolled-back');
     expect(await readFile(path.join(root, 'a.ts'), 'utf8')).toBe('a0\n');
     expect(await readFile(path.join(root, 'b.ts'), 'utf8')).toBe('external\n');
-    expect(await readFile(outcome.journalPath, 'utf8')).toContain('"state":"rolled-back"');
+    expect(terminalJournalEntry(await readFile(outcome.journalPath, 'utf8'))).toMatchObject({ state: 'rolled-back' });
   });
 });
 
@@ -597,7 +583,8 @@ test('mode drift is a preimage conflict before a transform can restore a stale m
 
 test('rollback conflict preserves recovery material and returns recovery-required', async () => {
   await withWorkspace(async (root) => {
-    await Promise.all([writeFile(path.join(root, 'a.ts'), 'a0\n'), writeFile(path.join(root, 'b.ts'), 'b0\n')]);
+    await writeFile(path.join(root, 'a.ts'), 'a0\n');
+    await writeFile(path.join(root, 'b.ts'), 'b0\n');
     const outcome = await publishImportTransformTransaction(root, [
       { relativePath: 'a.ts', expectedBytes: Buffer.from('a0\n'), replacementBytes: Buffer.from('a1\n') },
       { relativePath: 'b.ts', expectedBytes: Buffer.from('b0\n'), replacementBytes: Buffer.from('b1\n') }
@@ -613,7 +600,7 @@ test('rollback conflict preserves recovery material and returns recovery-require
     if (outcome.status !== 'recovery-required') throw new Error('expected recovery-required outcome');
     expect(outcome.reasonCode).toBe('rollback-conflict');
     expect(await readFile(path.join(root, 'a.ts'), 'utf8')).toBe('external-a\n');
-    expect(await readFile(outcome.journalPath, 'utf8')).toContain('"state":"recovery-required"');
+    expect(terminalJournalEntry(await readFile(outcome.journalPath, 'utf8'))).toMatchObject({ state: 'recovery-required' });
   });
 });
 
@@ -646,7 +633,8 @@ test('rollback preserves a concurrent mode change even when replacement bytes st
 
 test('final write-set drift cannot be accepted after every target was published', async () => {
   await withWorkspace(async (root) => {
-    await Promise.all([writeFile(path.join(root, 'a.ts'), 'a0\n'), writeFile(path.join(root, 'b.ts'), 'b0\n')]);
+    await writeFile(path.join(root, 'a.ts'), 'a0\n');
+    await writeFile(path.join(root, 'b.ts'), 'b0\n');
     const outcome = await publishImportTransformTransaction(root, [
       { relativePath: 'a.ts', expectedBytes: Buffer.from('a0\n'), replacementBytes: Buffer.from('a1\n') },
       { relativePath: 'b.ts', expectedBytes: Buffer.from('b0\n'), replacementBytes: Buffer.from('b1\n') }

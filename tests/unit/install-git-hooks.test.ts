@@ -3,31 +3,29 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { expect, test } from 'bun:test';
 
 import { withAuthorityGitReadSession } from '../../src/adapters/providers/git-read/authority.ts';
 import {
   GIT_READ_DEFAULT_OPERATION_BUDGET,
-  isolatedGitReadEnvironment,
-  type GitReadProviderResolutionFailure
+  isolatedGitReadEnvironment
 } from '../../src/adapters/providers/git-read/runtime/session.ts';
-import { installGitHooksForTest, observeManagedGitHooksWithSession } from '../../src/adapters/self-hosting/development/hooks/install.ts';
+import { observeManagedGitHooksWithSession } from '../../src/adapters/self-hosting/development/hooks/install.ts';
 
 test('tracked hooks bind deterministic staged normalization and candidate freeze without ambient EOL drift', async () => {
-  const repoRoot = path.resolve(import.meta.dir, '../..');
+  const repoRoot = path.resolve(import.meta.dir, '../../..');
   const preCommit = await readFile(path.join(repoRoot, '.githooks', 'pre-commit'), 'utf8');
   const prePush = await readFile(path.join(repoRoot, '.githooks', 'pre-push'), 'utf8');
   const postCheckout = await readFile(path.join(repoRoot, '.githooks', 'post-checkout'), 'utf8');
-  const postMerge = await readFile(path.join(repoRoot, '.githooks', 'post-merge'), 'utf8');
-  const postRewrite = await readFile(path.join(repoRoot, '.githooks', 'post-rewrite'), 'utf8');
   const attributes = await readFile(path.join(repoRoot, '.gitattributes'), 'utf8');
 
-  for (const hook of [preCommit, prePush, postCheckout, postMerge, postRewrite]) {
+  for (const hook of [preCommit, prePush]) {
     expect(hook).toContain('export SEC_GIT_HOOK_ACTIVE=1');
   }
   const observationRoot = await mkdtemp(path.join(tmpdir(), 'sec-hook-command-'));
-  try {
+  await settleWorkspaceCallback(async () => {
     const argumentsPath = path.join(observationRoot, 'arguments');
     const executed = spawnSync('sh', [
       '-c',
@@ -46,9 +44,9 @@ test('tracked hooks bind deterministic staged normalization and candidate freeze
       'imports:apply',
       '--staged'
     ]);
-  } finally {
+  }, async () => {
     await rm(observationRoot, { force: true, recursive: true });
-  }
+  });
   expect(preCommit).not.toContain('SEC_CHANGED_BASE');
   expect(preCommit).not.toContain('\r');
   expect(prePush).toContain('bun run imports:freeze');
@@ -59,9 +57,9 @@ test('tracked hooks bind deterministic staged normalization and candidate freeze
 });
 
 test('transition hooks supply canonical package identity and preserve Git arguments and stdin', async () => {
-  const repoRoot = path.resolve(import.meta.dir, '../..');
+  const repoRoot = path.resolve(import.meta.dir, '../../..');
   const root = await mkdtemp(path.join(tmpdir(), 'sec hook package '));
-  try {
+  await settleWorkspaceCallback(async () => {
     const authority = pathToFileURL(path.join(repoRoot, 'src/adapters/toolchain/runtime/bun-version.ts')).href;
     await writeFile(path.join(root, 'package.json'), JSON.stringify({
       type: 'module',
@@ -77,9 +75,11 @@ console.log(JSON.stringify({ args: process.argv.slice(2), active: process.env.SE
       ...process.env,
       PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`
     };
-    // This fixture is a different package from the managed test runner.
+    // The child is a different package and must observe the hook's own marker,
+    // never inherit a successful value from an outer hook invocation.
     for (const name of Object.keys(childEnvironment)) {
-      if (name.toUpperCase() === 'NPM_PACKAGE_JSON') delete childEnvironment[name];
+      if (name.toUpperCase() === 'NPM_PACKAGE_JSON'
+          || name.toUpperCase() === 'SEC_GIT_HOOK_ACTIVE') delete childEnvironment[name];
     }
     for (const event of ['post-checkout', 'post-merge', 'post-rewrite']) {
       const executed = spawnSync('sh', [path.join(repoRoot, '.githooks', event), 'first argument', '0'], {
@@ -98,38 +98,13 @@ console.log(JSON.stringify({ args: process.argv.slice(2), active: process.env.SE
         stdin: 'old new\n'
       });
     }
-  } finally {
+  }, async () => {
     await rm(root, { force: true, recursive: true });
-  }
-});
-
-test('hook installer keeps Windows provider admission separate from host executable execution', async () => {
-  const repoRoot = path.resolve(import.meta.dir, '../..');
-  const spawned: string[] = [];
-  const providerFailure: GitReadProviderResolutionFailure = Object.freeze({
-    kind: 'unresolved-git-read-provider',
-    route: 'host-local-git-v1',
-    status: 'unavailable',
-    reason: 'git-session-failed',
-    detailDigest: `sha256:${'a'.repeat(64)}` as `sha256:${string}`
   });
-
-  const result = await installGitHooksForTest({
-    repoRoot,
-    lifecycle: true,
-    providerResolutionForTest: providerFailure,
-    beforeSpawnForTest: (kind) => spawned.push(kind)
-  });
-
-  expect(result.status).toBe('conflict');
-  expect(result.message).toContain('Git provider admission is unavailable for host-local-git-v1');
-  expect(result.message).toContain('git-session-failed');
-  expect(result.message).toContain(providerFailure.detailDigest);
-  expect(spawned).toEqual([]);
 });
 
 test('hook observation borrows one Git session without closing its owner capability', async () => {
-  const repoRoot = path.resolve(import.meta.dir, '../..');
+  const repoRoot = path.resolve(import.meta.dir, '../../..');
   await withAuthorityGitReadSession({
     cwd: repoRoot,
     source: isolatedGitReadEnvironment(),

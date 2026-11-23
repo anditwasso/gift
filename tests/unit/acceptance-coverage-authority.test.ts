@@ -23,20 +23,12 @@ function canonicalCoverage() {
   } as const;
 }
 
-test('Acceptance Coverage authority accepts canonical derived coverage and rejects an unknown schema', () => {
-  const coverage = validateAcceptanceCoverageReport(canonicalCoverage());
-
-  expect(coverage.status).toBe('passed');
-  expect(coverage.uncoveredBlocks).toEqual([]);
-  expect(Object.isFrozen(coverage)).toBe(true);
+test('Acceptance Coverage authority rejects unknown schemas and acceptance not declared by target', () => {
+  const candidate = canonicalCoverage() as any;
   expect(() => validateAcceptanceCoverageReport({
-    ...canonicalCoverage(),
+    ...candidate,
     formatVersion: 'future'
   })).toThrow('unsupported formatVersion');
-});
-
-test('Acceptance Coverage authority rejects covered acceptance not declared by target', () => {
-  const candidate = structuredClone(canonicalCoverage()) as any;
   candidate.blocks[0].coveredBy = ['acceptance_other'];
 
   expect(() => validateAcceptanceCoverageReport(candidate))
@@ -44,7 +36,7 @@ test('Acceptance Coverage authority rejects covered acceptance not declared by t
 });
 
 test('Acceptance Coverage authority rejects forged uncovered projection', () => {
-  const candidate = structuredClone(canonicalCoverage()) as any;
+  const candidate = canonicalCoverage() as any;
   candidate.blocks[0].uncovered = true;
   candidate.uncoveredBlocks = ['auth/basic-session'];
 
@@ -53,7 +45,7 @@ test('Acceptance Coverage authority rejects forged uncovered projection', () => 
 });
 
 test('Acceptance Coverage authority rejects uncovered list that differs from entries', () => {
-  const candidate = structuredClone(canonicalCoverage()) as any;
+  const candidate = canonicalCoverage() as any;
   candidate.uncoveredBlocks = ['auth/basic-session'];
 
   expect(() => validateAcceptanceCoverageReport(candidate))
@@ -61,28 +53,37 @@ test('Acceptance Coverage authority rejects uncovered list that differs from ent
 });
 
 test('Acceptance Coverage authority rejects duplicate or noncanonical Acceptance identities', () => {
-  const duplicate = structuredClone(canonicalCoverage()) as any;
+  const duplicate = canonicalCoverage() as any;
   duplicate.acceptancePassed = ['acceptance_login', 'acceptance_login'];
   expect(() => validateAcceptanceCoverageReport(duplicate))
     .toThrow('unique and canonically ordered');
 
-  const noncanonical = structuredClone(canonicalCoverage()) as any;
+  const noncanonical = canonicalCoverage() as any;
   noncanonical.acceptancePassed = ['Acceptance Login'];
   expect(() => validateAcceptanceCoverageReport(noncanonical))
     .toThrow('canonical Acceptance IDs');
 });
 
 test('Acceptance Coverage authority rejects noncanonical block ordering', () => {
-  const blockOrder = structuredClone(canonicalCoverage()) as any;
-  blockOrder.blocks = [
-    {
-      id: 'billing/basic-plan',
-      declaredAcceptance: ['acceptance_login'],
-      coveredBy: ['acceptance_login'],
-      uncovered: false
-    },
-    ...blockOrder.blocks
-  ];
+  const blockOrder = canonicalCoverage() as any;
+  blockOrder.source.resolvedBlockIds.push('billing/basic-plan');
+  blockOrder.source.acceptancePlan.unshift('acceptance_billing');
+  blockOrder.source.declarations.push({
+    declaringBlockId: 'billing/basic-plan',
+    acceptance: { id: 'acceptance_billing', source: { tests: ['tests/acceptance/billing.test.ts'] } }
+  });
+  blockOrder.source.tests.push({ testPath: 'tests/acceptance/billing.test.ts', blockId: 'billing/basic-plan' });
+  blockOrder.acceptancePassed.unshift('acceptance_billing');
+  blockOrder.blocks.push({
+    id: 'billing/basic-plan',
+    declaredAcceptance: ['acceptance_billing'],
+    coveredBy: ['acceptance_billing'],
+    uncovered: false
+  });
+  const coverage = validateAcceptanceCoverageReport(blockOrder);
+  expect(coverage.status).toBe('passed');
+  expect(coverage.uncoveredBlocks).toEqual([]);
+  blockOrder.blocks.reverse();
   expect(() => validateAcceptanceCoverageReport(blockOrder))
     .toThrow('blocks must be canonically ordered');
 });

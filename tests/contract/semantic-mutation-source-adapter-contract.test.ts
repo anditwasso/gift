@@ -85,15 +85,46 @@ function vectors(): {
   return { manifest, plan };
 }
 
-test('SM-2 edit-plan and rollback vectors satisfy the exact validators', () => {
+test('exact paired artifacts pass while unknown fields, stale revisions, digest forgery, and non-canonical operation order fail closed', () => {
   const { manifest, plan } = vectors();
-  expect(() => assertSemanticMutationRollbackManifestInvariant(manifest)).not.toThrow();
-  expect(() => assertSemanticMutationSourceEditPlanInvariant(plan)).not.toThrow();
   expect(() => assertSemanticMutationSourceEditArtifactsInvariant(plan, manifest)).not.toThrow();
-});
+  const { rollbackManifestDigest: _baseRevision, ...baseManifest } = manifest;
+  const windowsAttributes = {
+    readOnly: true,
+    hidden: true,
+    system: true,
+    archive: true
+  };
+  const windowsManifestBody = { ...baseManifest, windowsFileAttributes: windowsAttributes };
+  const windowsManifest = {
+    ...windowsManifestBody,
+    rollbackManifestDigest: sha256({
+      domain: 'semantic-mutation-rollback-manifest-v2',
+      ...windowsManifestBody
+    })
+  };
+  expect(() => assertSemanticMutationRollbackManifestInvariant(windowsManifest)).not.toThrow();
+  expect(() => assertSemanticMutationRollbackManifestInvariant({
+    ...windowsManifest,
+    windowsFileAttributes: { ...windowsAttributes, archive: false }
+  })).toThrow('digest');
 
-test('unknown fields, stale revisions, digest forgery, and non-canonical operation order fail closed', () => {
-  const { manifest, plan } = vectors();
+  const staleManifestBody = {
+    ...baseManifest,
+    formatRevision: 'semantic-mutation-rollback-manifest-v1'
+  };
+  const staleManifest = {
+    ...staleManifestBody,
+    rollbackManifestDigest: sha256({
+      domain: 'semantic-mutation-rollback-manifest-v1',
+      ...staleManifestBody
+    })
+  };
+  expect(() => assertSemanticMutationRollbackManifestInvariant(staleManifest as never)).toThrow('invalid');
+  const rebindPlanDigest = (candidate: SemanticMutationSourceEditPlan) => {
+    const { editPlanRevision: _old, ...content } = candidate;
+    return { ...content, editPlanRevision: sha256({ domain: 'semantic-mutation-source-edit-plan-v1', ...content }) };
+  };
   expect(() => assertSemanticMutationRollbackManifestInvariant({
     ...manifest,
     backupPath: '.sec/backup/item.yaml'
@@ -106,21 +137,21 @@ test('unknown fields, stale revisions, digest forgery, and non-canonical operati
     ...plan,
     absolutePath: 'C:\\workspace\\source\\model\\item.yaml'
   } as never)).toThrow('schema');
-  expect(() => assertSemanticMutationSourceEditPlanInvariant({
+  expect(() => assertSemanticMutationSourceEditPlanInvariant(rebindPlanDigest({
     ...plan,
     adapterRevision: 'semantic-contract-yaml-v0'
-  } as never)).toThrow('digest');
-  expect(() => assertSemanticMutationSourceEditPlanInvariant({
+  } as never))).toThrow('digest');
+  expect(() => assertSemanticMutationSourceEditPlanInvariant(rebindPlanDigest({
     ...plan,
     operations: [
       { ...plan.operations[0]!, operationId: 'operation:z' },
       { ...plan.operations[0]!, operationId: 'operation:a', from: 'closed', to: 'open' }
     ]
-  } as never)).toThrow('digest');
-  expect(() => assertSemanticMutationSourceEditPlanInvariant({
+  } as never))).toThrow('digest');
+  expect(() => assertSemanticMutationSourceEditPlanInvariant(rebindPlanDigest({
     ...plan,
     pathEvidence: { ...plan.pathEvidence, targetIdentityDigest: sha256('forged-target') }
-  })).toThrow('digest');
+  }))).toThrow('digest');
   const mismatchedManifestWithoutRevision = {
     ...manifest,
     stagedByteDigest: sha256('other-staged')

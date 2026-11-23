@@ -1,10 +1,12 @@
+import { afterAll } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { withAuthorityGitReadSession } from '../../src/adapters/providers/git-read/authority.ts';
 import { isolatedGitReadEnvironment } from '../../src/adapters/providers/git-read/runtime/session.ts';
+import { gitEnvironmentValue } from '../../src/adapters/providers/git/environment.ts';
 import { createSourceProgramCompilationOperation } from '../../src/adapters/repository/source-program-model/compilation-operation.ts';
 import { compileRepositorySourceProgramWithCache } from '../../src/adapters/repository/source-program-model/repository-compilation-cache-session.ts';
 import {
@@ -47,6 +49,7 @@ import { tsconfigRelativePath } from "../../src/adapters/workspace-context.ts";
 import { sha256 } from '../../src/contracts/canonical.ts';
 import { CodexDevelopmentIsCanonicalRepositoryPath } from '../../src/contracts/repository-path.ts';
 import { isSecRepositoryTestModulePath } from '../../src/contracts/repository-test-path.ts';
+import { settleResources, withAcquiredResource } from '../../src/execution/resource-settlement.ts';
 
 const GIT_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const FIXTURE_ROOT_PREFIX = 'sec-test-impact-exact-tree-';
@@ -59,13 +62,13 @@ type ExactGitFixtureBase = Readonly<{
   dispose(): void;
 }>;
 
-export type ExactRepositoryTestImpactProviderFixture = ExactGitFixtureBase & Readonly<{
+type ExactRepositoryTestImpactProviderFixture = ExactGitFixtureBase & Readonly<{
   cacheStatus: 'hit' | 'miss';
   compilationReceiptDigest: `sha256:${string}`;
   projectionDigest: `sha256:${string}`;
 }>;
 
-export type ExactGitTreeTestRunnerFixture = ExactGitFixtureBase & Readonly<{
+type ExactGitTreeTestRunnerFixture = ExactGitFixtureBase & Readonly<{
   workspaceSnapshot: ReturnType<typeof acquireExactGitTreeWorkspaceSourceSnapshot>;
   workingTreeSnapshot: Awaited<ReturnType<typeof acquireWorkingTreeWorkspaceSourceSnapshot>>;
   indexStageOutput: Uint8Array;
@@ -73,7 +76,7 @@ export type ExactGitTreeTestRunnerFixture = ExactGitFixtureBase & Readonly<{
   affectedObservation: Awaited<ReturnType<AffectedTestImpactProjectionIssuer>>;
 }>;
 
-export type RemovedDocumentationTestImpactFixture = Readonly<{
+type RemovedDocumentationTestImpactFixture = Readonly<{
   provider: CodexDevelopmentTestImpactSourceProvider;
   transition: CodexDevelopmentTestImpactTransitionObservation;
   dispose(): void;
@@ -184,11 +187,58 @@ function exactTestPaths(repositoryRoot: string, commitSha: string): readonly str
   return Object.freeze(tests);
 }
 
+// Only the empty native Git configuration is shared. Every TestImpact
+// fixture copies its own .git before the first fetch, commit, index write,
+// source-object observation and compilation. The executable lookup environment
+// participates in the seed key rather than borrowing another test's Git.
+const testImpactGitInitBases = new Map<string, string>();
+
+function initializedTestImpactGitBase(): string {
+  const environment = isolatedGitReadEnvironment();
+  const key = JSON.stringify([
+    gitEnvironmentValue(environment, 'PATH') ?? null,
+    gitEnvironmentValue(environment, 'SystemRoot') ?? null
+  ]);
+  const existing = testImpactGitInitBases.get(key);
+  if (existing !== undefined) return existing;
+  const root = mkdtempSync(path.join(tmpdir(), 'sec-test-impact-git-base-'));
+  try {
+    git(root, ['init', '--quiet', '--initial-branch=main']);
+    git(root, ['config', 'core.autocrlf', 'false']);
+    git(root, ['config', 'core.longpaths', 'true']);
+    testImpactGitInitBases.set(key, root);
+    return root;
+  } catch (primary) {
+    try { rmSync(root, { recursive: true, force: true }); }
+    catch (cleanup) {
+      throw new AggregateError([primary, cleanup], 'TestImpact Git seed and cleanup both failed');
+    }
+    throw primary;
+  }
+}
+
+afterAll(() => {
+  const failures: unknown[] = [];
+  // All immutable documentation histories are settled independently of the
+  // empty Git seeds, even if one physical cleanup fails.
+  for (const [key, template] of removedDocumentationGitBases) {
+    try {
+      rmSync(template.ownerRoot, { recursive: true, force: true });
+      removedDocumentationGitBases.delete(key);
+    } catch (error) { failures.push(error); }
+  }
+  for (const [key, root] of testImpactGitInitBases) {
+    try {
+      rmSync(root, { recursive: true, force: true });
+      testImpactGitInitBases.delete(key);
+    } catch (error) { failures.push(error); }
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, 'TestImpact Git seed cleanup failed');
+});
+
 function initializeFixtureRepository(repositoryRoot: string): void {
-  mkdirSync(repositoryRoot);
-  git(repositoryRoot, ['init', '--quiet', '--initial-branch=main']);
-  git(repositoryRoot, ['config', 'core.autocrlf', 'false']);
-  git(repositoryRoot, ['config', 'core.longpaths', 'true']);
+  cpSync(initializedTestImpactGitBase(), repositoryRoot, { recursive: true });
 }
 
 function fixtureIdentityEnvironment(): NodeJS.ProcessEnv {
@@ -237,67 +287,132 @@ function writeRunnerProgram(repositoryRoot: string, testPaths: readonly string[]
   })}\n`, 'utf8');
 }
 
+type RemovedDocumentationGitHistory = Readonly<{
+  baseSha: string;
+  baseBlobSha: string;
+  headSha: string;
+}>;
+
+type RemovedDocumentationGitBase = RemovedDocumentationGitHistory & Readonly<{
+  ownerRoot: string;
+  repositoryRoot: string;
+}>;
+
+// Only the completed immutable source/removal commits are shared. Each
+// TestImpact consumer owns a copy of its Git index, refs, worktree, Git read
+// session, optional descriptor mutation, compilation and cleanup.
+const removedDocumentationGitBases = new Map<string, RemovedDocumentationGitBase>();
+const removedDocumentationPath = 'src/adapters/providers/docker/README.md';
+const removedDocumentationDescriptorPath = 'src/adapters/providers/docker/module.json';
+
+function prepareRemovedDocumentationGitHistory(
+  repositoryRoot: string,
+  descriptorSource: string,
+  includeConsumer: boolean
+): RemovedDocumentationGitHistory {
+  initializeFixtureRepository(repositoryRoot);
+  const sources = new Map<string, string>([
+    [removedDocumentationDescriptorPath, descriptorSource],
+    ['src/adapters/providers/docker/runtime/fixture.ts', 'export const dockerFixture = true;\n'],
+    [removedDocumentationPath, '# Docker fixture\n']
+  ]);
+  if (includeConsumer) {
+    sources.set('tests/unit/trusted-runtime-container.test.ts', [
+      "import { test } from 'bun:test';",
+      "import { dockerFixture } from '../../../src/adapters/providers/docker/runtime/fixture.ts';",
+      "test('docker owner', () => { if (!dockerFixture) throw new Error(); });",
+      ''
+    ].join('\n'));
+  }
+  for (const [repositoryPath, source] of sources) {
+    const target = path.join(repositoryRoot, ...repositoryPath.split('/'));
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, source, 'utf8');
+  }
+  writeFileSync(path.join(repositoryRoot, 'tsconfig.json'), `${JSON.stringify({
+    compilerOptions: { noEmit: true, strict: true },
+    include: ['src/**/*.ts', 'tests/**/*.ts']
+  })}\n`, 'utf8');
+  git(repositoryRoot, ['add', '--all']);
+  git(repositoryRoot, ['commit', '--quiet', '-m', 'TestImpact documentation base'], fixtureIdentityEnvironment());
+  // Resolve both exact objects with native Git: packed-refs, reftable and
+  // SHA-256 repositories must not depend on loose-ref filesystem layout.
+  const identities = git(repositoryRoot, [
+    'rev-parse', 'HEAD', `HEAD:${removedDocumentationPath}`
+  ]).split(/\r?\n/u);
+  if (identities.length !== 2) throw new Error('Expected exact documentation commit and blob');
+  const [baseSha, baseBlobSha] = identities.map((value) =>
+    exactObjectId(value, 'documentation base object')) as [string, string];
+  unlinkSync(path.join(repositoryRoot, ...removedDocumentationPath.split('/')));
+  git(repositoryRoot, ['add', '--all']);
+  git(repositoryRoot, ['commit', '--quiet', '-m', 'Remove TestImpact documentation'], fixtureIdentityEnvironment());
+  const headSha = exactObjectId(git(repositoryRoot, ['rev-parse', 'HEAD']), 'documentation head');
+  return Object.freeze({ baseSha, baseBlobSha, headSha });
+}
+
+function retainedRemovedDocumentationGitBase(
+  sourceRepositoryRoot: string,
+  descriptorSource: string
+): RemovedDocumentationGitBase {
+  // The descriptor bytes and current isolated Git seed are part of the
+  // template identity: a different checkout or Git environment builds anew.
+  const key = JSON.stringify([
+    sourceRepositoryRoot, descriptorSource, initializedTestImpactGitBase()
+  ]);
+  const existing = removedDocumentationGitBases.get(key);
+  if (existing !== undefined) return existing;
+  const ownerRoot = mkdtempSync(path.join(tmpdir(), 'sec-test-impact-doc-base-'));
+  const repositoryRoot = path.join(ownerRoot, 'repository');
+  try {
+    const history = prepareRemovedDocumentationGitHistory(repositoryRoot, descriptorSource, true);
+    const template = Object.freeze({ ...history, ownerRoot, repositoryRoot });
+    removedDocumentationGitBases.set(key, template);
+    return template;
+  } catch (primary) {
+    settleResources({ primary: { label: 'documentation Git base preparation', error: primary },
+      cleanup: [{ label: 'documentation Git base cleanup',
+        settle: () => rmSync(ownerRoot, { recursive: true, force: true }) }] });
+    throw primary;
+  }
+}
+
 export async function createRemovedDocumentationTestImpactFixture(
   descriptorChanged = false,
-  includeConsumer = true,
-  sourceRepositoryRoot = process.cwd()
+  includeConsumer = true
 ): Promise<RemovedDocumentationTestImpactFixture> {
+  const sourceRepositoryRoot = path.resolve(process.cwd());
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), FIXTURE_ROOT_PREFIX));
   const repositoryRoot = path.join(fixtureRoot, 'repository');
   const dispose = guardedFixtureDisposer(fixtureRoot);
-  const documentationPath = 'src/adapters/providers/docker/README.md';
-  const descriptorPath = 'src/adapters/providers/docker/module.json';
   try {
-    initializeFixtureRepository(repositoryRoot);
-    const sources = new Map<string, string>([
-      [descriptorPath, readFileSync(path.join(sourceRepositoryRoot, ...descriptorPath.split('/')), 'utf8')],
-      ['src/adapters/providers/docker/runtime/fixture.ts', 'export const dockerFixture = true;\n'],
-      [documentationPath, '# Docker fixture\n']
-    ]);
-    if (includeConsumer) {
-      sources.set('tests/unit/trusted-runtime-container.test.ts', [
-        "import { test } from 'bun:test';",
-        "import { dockerFixture } from '../../src/adapters/providers/docker/runtime/fixture.ts';",
-        "test('docker owner', () => { if (!dockerFixture) throw new Error(); });",
-        ''
-      ].join('\n'));
-    }
-    for (const [repositoryPath, source] of sources) {
-      const target = path.join(repositoryRoot, ...repositoryPath.split('/'));
-      mkdirSync(path.dirname(target), { recursive: true });
-      writeFileSync(target, source, 'utf8');
-    }
-    writeFileSync(path.join(repositoryRoot, 'tsconfig.json'), `${JSON.stringify({
-      compilerOptions: { noEmit: true, strict: true },
-      include: ['src/**/*.ts', 'tests/**/*.ts']
-    })}\n`, 'utf8');
-    git(repositoryRoot, ['add', '--all']);
-    git(repositoryRoot, ['commit', '--quiet', '-m', 'TestImpact documentation base'], fixtureIdentityEnvironment());
-    const baseSha = exactObjectId(git(repositoryRoot, ['rev-parse', 'HEAD']), 'documentation base');
-    const baseBlobSha = exactObjectId(
-      git(repositoryRoot, ['rev-parse', `${baseSha}:${documentationPath}`]),
-      'documentation blob'
+    const descriptorSource = readFileSync(
+      path.join(sourceRepositoryRoot, ...removedDocumentationDescriptorPath.split('/')), 'utf8'
     );
-    unlinkSync(path.join(repositoryRoot, ...documentationPath.split('/')));
-    git(repositoryRoot, ['add', '--all']);
-    git(repositoryRoot, ['commit', '--quiet', '-m', 'Remove TestImpact documentation'], fixtureIdentityEnvironment());
-    const headSha = exactObjectId(git(repositoryRoot, ['rev-parse', 'HEAD']), 'documentation head');
+    let history: RemovedDocumentationGitHistory;
+    if (includeConsumer) {
+      const template = retainedRemovedDocumentationGitBase(sourceRepositoryRoot, descriptorSource);
+      cpSync(template.repositoryRoot, repositoryRoot, { recursive: true });
+      history = template;
+    } else {
+      // Missing-consumer is a genuinely different committed source tree.
+      // It cannot inherit a template with a runnable consumer.
+      history = prepareRemovedDocumentationGitHistory(repositoryRoot, descriptorSource, false);
+    }
     if (descriptorChanged) {
       writeFileSync(
-        path.join(repositoryRoot, ...descriptorPath.split('/')),
-        `${sources.get(descriptorPath)!}\n`,
-        'utf8'
+        path.join(repositoryRoot, ...removedDocumentationDescriptorPath.split('/')),
+        `${descriptorSource}\n`, 'utf8'
       );
-      git(repositoryRoot, ['add', '--', descriptorPath]);
+      git(repositoryRoot, ['add', '--', removedDocumentationDescriptorPath]);
     }
-    const records = Object.freeze([{ status: 'removed' as const, path: documentationPath }]);
+    const records = Object.freeze([{ status: 'removed' as const, path: removedDocumentationPath }]);
     const transition = CodexDevelopmentCreateTestImpactTransitionObservation({
-      baseSha,
-      headSha,
+      baseSha: history.baseSha,
+      headSha: history.headSha,
       records,
       readPathBlob: (revision, repositoryPath) => (
-        revision === baseSha && repositoryPath === documentationPath
-          ? { mode: '100644', blobSha: baseBlobSha }
+        revision === history.baseSha && repositoryPath === removedDocumentationPath
+          ? { mode: '100644', blobSha: history.baseBlobSha }
           : null
       )
     });
@@ -311,7 +426,7 @@ export async function createRemovedDocumentationTestImpactFixture(
         }),
         repositoryRoot,
         session,
-        baseRef: baseSha
+        baseRef: history.baseSha
       });
     });
     if (affectedSource === null) throw new Error('Removed documentation TestImpact source was unavailable.');
@@ -328,7 +443,8 @@ export async function createRemovedDocumentationTestImpactFixture(
     });
     return Object.freeze({ provider, transition: binding.transition, dispose });
   } catch (error) {
-    dispose();
+    settleResources({ primary: { label: 'test-impact-fixture-construction', error },
+      cleanup: [{ label: 'test-impact-fixture-root', settle: dispose }] });
     throw error;
   }
 }
@@ -337,10 +453,8 @@ export async function createRemovedDocumentationTestImpactFixture(
  * Runner-only fixture. Its immutable synthetic tree models test membership and
  * a clean Git index; it does not claim the repository's production source graph.
  */
-export async function createExactGitTreeTestRunnerFixture(
-  sourceRepositoryRoot = process.cwd()
-): Promise<ExactGitTreeTestRunnerFixture> {
-  const normalizedSourceRoot = path.resolve(sourceRepositoryRoot);
+export async function createExactGitTreeTestRunnerFixture(): Promise<ExactGitTreeTestRunnerFixture> {
+  const normalizedSourceRoot = path.resolve(process.cwd());
   const fixtureRoot = mkdtempSync(path.join(tmpdir(), FIXTURE_ROOT_PREFIX));
   const repositoryRoot = path.join(fixtureRoot, 'repository');
   const dispose = guardedFixtureDisposer(fixtureRoot);
@@ -439,7 +553,8 @@ export async function createExactGitTreeTestRunnerFixture(
     });
     return fixture;
   } catch (error) {
-    dispose();
+    settleResources({ primary: { label: 'test-impact-fixture-construction', error },
+      cleanup: [{ label: 'test-impact-fixture-root', settle: dispose }] });
     throw error;
   }
 }
@@ -522,36 +637,39 @@ async function createExactRepositoryTestImpactProviderFixture(
         'Exact repository TestImpact fixture requires one admitted compiler dependency generation.'
       );
     }
-    const retainedDependency = await runtime.retainCompilerDependencyReadGeneration(
-      dependencyAuthority,
-      { deadlineAtUnixMs: operationDeadlineAtUnixMs }
-    );
-    let compilation: ReturnType<typeof compileRepositorySourceProgramCompilation>;
-    try {
-      observeFixturePhase(options, deadlineAtUnixMs, 'project-input');
-      const projectInput = compileWorkspaceTypeScriptProjectInput(
-        workspaceSnapshot,
-        tsconfigRelativePath,
-        {
-          dependencyGeneration: retainedDependency.physicalGeneration,
-          dependencyGenerationDigest: retainedDependency.generationDigest
-        }
-      );
-      observeFixturePhase(options, deadlineAtUnixMs, 'cache-open');
-      observeFixturePhase(options, deadlineAtUnixMs, 'compile');
-      compilation = compileRepositorySourceProgramWithCache({
-        workspaceSnapshot,
-        operation: createSourceProgramCompilationOperation({
-          deadlineAtUnixMs: operationDeadlineAtUnixMs
-        }),
-        projectInput,
-        cacheAccess: 'read-only',
-        repositoryRoot: normalizedSourceRoot
-      });
-      observeFixturePhase(options, deadlineAtUnixMs, 'settlement');
-    } finally {
-      await retainedDependency.retire();
-    }
+    const compilation = await withAcquiredResource({
+      operationLabel: 'test-impact-fixture-compilation',
+      resourceLabel: 'test-impact-fixture-dependency-retirement',
+      acquire: () => runtime.retainCompilerDependencyReadGeneration(
+        dependencyAuthority,
+        { deadlineAtUnixMs: operationDeadlineAtUnixMs }
+      ),
+      use: (retainedDependency) => {
+        observeFixturePhase(options, deadlineAtUnixMs, 'project-input');
+        const projectInput = compileWorkspaceTypeScriptProjectInput(
+          workspaceSnapshot,
+          tsconfigRelativePath,
+          {
+            dependencyGeneration: retainedDependency.physicalGeneration,
+            dependencyGenerationDigest: retainedDependency.generationDigest
+          }
+        );
+        observeFixturePhase(options, deadlineAtUnixMs, 'cache-open');
+        observeFixturePhase(options, deadlineAtUnixMs, 'compile');
+        const compilation = compileRepositorySourceProgramWithCache({
+          workspaceSnapshot,
+          operation: createSourceProgramCompilationOperation({
+            deadlineAtUnixMs: operationDeadlineAtUnixMs
+          }),
+          projectInput,
+          cacheAccess: 'read-only',
+          repositoryRoot: normalizedSourceRoot
+        });
+        observeFixturePhase(options, deadlineAtUnixMs, 'settlement');
+        return compilation;
+      },
+      release: async (retainedDependency) => { await retainedDependency.retire(); }
+    });
     const diagnostics = repositoryCompilationDiagnosticsForTests(workspaceSnapshot);
     const provider = createRepositoryTestImpactSourceProvider({
       projection: issueTestImpactProjection({
@@ -576,7 +694,8 @@ async function createExactRepositoryTestImpactProviderFixture(
     observeFixturePhase(options, deadlineAtUnixMs, 'complete');
     return fixture;
   } catch (error) {
-    dispose();
+    settleResources({ primary: { label: 'test-impact-fixture-construction', error },
+      cleanup: [{ label: 'test-impact-fixture-root', settle: dispose }] });
     throw error;
   }
 }
@@ -587,11 +706,7 @@ export async function acquireExactRepositoryTestImpactProviderFixture(
   options: ExactRepositoryTestImpactFixtureOptions = {}
 ): Promise<ExactRepositoryTestImpactProviderFixture> {
   const normalizedSourceRoot = path.resolve(sourceRepositoryRoot);
-  const canonicalDeadlineAtUnixMs = Date.now() + DEFAULT_TEST_TIMEOUT_MS;
-  const leaseDeadlineAtUnixMs = Math.min(
-    options.deadlineAtUnixMs ?? canonicalDeadlineAtUnixMs,
-    canonicalDeadlineAtUnixMs
-  );
+  const leaseDeadlineAtUnixMs = Date.now() + DEFAULT_TEST_TIMEOUT_MS;
   const sourceCommitSha = exactObjectId(
     git(normalizedSourceRoot, ['rev-parse', '--verify', 'HEAD^{commit}']),
     'TestImpact source commit'
@@ -621,7 +736,7 @@ export async function acquireExactRepositoryTestImpactProviderFixture(
     sharedExactRepositoryFixtures.set(fixtureKey, state);
   }
   state.references += 1;
-  let fixture: ExactRepositoryTestImpactProviderFixture;
+  let fixture: ExactRepositoryTestImpactProviderFixture | undefined;
   try {
     fixture = await state.fixture;
     if (!createsFixture) observeFixturePhase(options, leaseDeadlineAtUnixMs, 'complete');
@@ -629,12 +744,17 @@ export async function acquireExactRepositoryTestImpactProviderFixture(
     state.references -= 1;
     if (state.references === 0 && sharedExactRepositoryFixtures.get(fixtureKey) === state) {
       sharedExactRepositoryFixtures.delete(fixtureKey);
+      if (fixture !== undefined) {
+        settleResources({ primary: { label: 'test-impact-fixture-lease-admission', error },
+          cleanup: [{ label: 'test-impact-fixture-root', settle: fixture.dispose }] });
+      }
     }
     throw error;
   }
+  const acquiredFixture = fixture;
   let released = false;
   return Object.freeze({
-    ...fixture,
+    ...acquiredFixture,
     dispose: () => {
       if (released) return;
       released = true;
@@ -645,7 +765,7 @@ export async function acquireExactRepositoryTestImpactProviderFixture(
       current.references -= 1;
       if (current.references === 0) {
         sharedExactRepositoryFixtures.delete(fixtureKey);
-        fixture.dispose();
+        acquiredFixture.dispose();
       }
     }
   });

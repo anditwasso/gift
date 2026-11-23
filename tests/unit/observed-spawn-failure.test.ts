@@ -102,8 +102,7 @@ test('before-spawn rejection remains distinct from native spawn failure', async 
   });
 });
 
-test('Windows CreateProcess failure reports its native owner phase and code', async () => {
-  if (process.platform !== 'win32') return;
+test.skipIf(process.platform !== 'win32')('Windows CreateProcess failure reports its native owner phase and code', async () => {
   const missingExecutable = path.join(os.tmpdir(), `sec-missing-${randomUUID()}`, 'missing.exe');
   const outcome = await runObservedCommand(missingExecutable, [], {
     cwd: process.cwd(), maxObservedOutputBytes: 0,
@@ -123,12 +122,16 @@ for (const missing of ['close', 'drain'] as const) {
     setTimeout(() => {
       f.child.emit('error', new Error('spawn failed'));
       if (missing === 'drain') f.close(false);
+      else { f.child.stdout?.emit('end'); f.child.stderr?.emit('end'); }
     }, 0);
-    const outcome = await f.execute();
-    expect(outcome).toMatchObject({ status: 'termination-unproven', started: false, termination: { treeClosed: false } });
-    expect(f.terminations()).toBe(0);
-    expect(f.ledger.close().failedAdmissionCount).toBe(1);
-    f.child.stdout?.destroy(); f.child.stderr?.destroy();
+    try {
+      const outcome = await f.execute();
+      expect(outcome).toMatchObject({ status: 'termination-unproven', started: false, termination: { treeClosed: false } });
+      expect(f.terminations()).toBe(0);
+      expect(f.ledger.close().failedAdmissionCount).toBe(1);
+    } finally {
+      f.child.stdout?.destroy(); f.child.stderr?.destroy();
+    }
   });
 }
 

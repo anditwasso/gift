@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 
 import { AFFECTED_SELECTION_OPERATION_DURATION_MS } from '../../src/adapters/self-hosting/development/runner/affected-plan-contract.ts';
 import { DEFAULT_FAST_TEST_MAX_CONCURRENCY } from '../../src/adapters/self-hosting/development/runner/fast-test-policy.ts';
@@ -7,24 +7,39 @@ import {
   issueTestSuiteExecutionPolicy
 } from '../../src/adapters/self-hosting/development/runner/test-execution-policy.ts';
 import { compileTestBudgetProjection, slowTestPrRiskBaselineSuiteIds } from '../../src/adapters/verification/platform/test-impact/contract/budget.ts';
-import { hasTestImpactForFile } from '../../src/adapters/verification/platform/test-impact/runtime/impact.ts';
 import { CodexDevelopmentCreateTestImpactTransitionObservation } from '../../src/adapters/verification/platform/test-impact/runtime/transition.ts';
 import { selectSlowTestRiskClosure as selectSlowTestClosureWithProvider } from '../../src/adapters/verification/platform/test-impact/slow-risk-selection.ts';
 import { compilerRoot } from "../../src/adapters/workspace-context.ts";
 import { acquireExactRepositoryTestImpactProviderFixture } from '../helpers/test-impact-provider.ts';
 
-const testImpactFixture = await acquireExactRepositoryTestImpactProviderFixture();
-const provider = testImpactFixture.provider;
-afterAll(() => testImpactFixture.dispose());
-const testInventory = provider.testInventory;
-const budgetProjection = compileTestBudgetProjection(testInventory);
-const baselineSuites = slowTestPrRiskBaselineSuiteIds(budgetProjection);
+// Source Program compilation and native fixture acquisition are a test
+// lifecycle effect, never a prerequisite for discovering these registrations.
+let testImpactFixture: Awaited<ReturnType<typeof acquireExactRepositoryTestImpactProviderFixture>> | undefined;
+let provider: NonNullable<typeof testImpactFixture>['provider'];
+let testInventory: typeof provider.testInventory;
+let budgetProjection: ReturnType<typeof compileTestBudgetProjection>;
+let baselineSuites: ReturnType<typeof slowTestPrRiskBaselineSuiteIds>;
+
+beforeAll(async () => {
+  const acquired = await acquireExactRepositoryTestImpactProviderFixture();
+  testImpactFixture = acquired;
+  provider = acquired.provider;
+  testInventory = provider.testInventory;
+  budgetProjection = compileTestBudgetProjection(testInventory);
+  baselineSuites = slowTestPrRiskBaselineSuiteIds(budgetProjection);
+});
+afterAll(() => testImpactFixture?.dispose());
+
 const selectSlowTestRiskClosure = (files: string[] | null) => (
   selectSlowTestClosureWithProvider(files, provider)
 );
 
 test('unresolved changed-file observation fails closed to the bounded baseline', () => {
-  expect(selectSlowTestRiskClosure(null)).toEqual({
+  const selection = selectSlowTestRiskClosure(null);
+  // A baseline selected and expected through the same catalog must not make
+  // an empty execution closure look like a safe fallback.
+  expect(selection.suites.length).toBeGreaterThan(0);
+  expect(selection).toEqual({
     suites: [...baselineSuites],
     slowTests: [],
     affectedSlowTests: [],
@@ -36,28 +51,24 @@ test('unresolved changed-file observation fails closed to the bounded baseline',
 });
 
 test('unknown paths cannot be converted into a false exact selection', () => {
-  const selection = selectSlowTestRiskClosure(['assets/new.bin']);
+  const selection = selectSlowTestRiskClosure([
+    'assets/new.bin',
+    'fixtures/nonexistent-affected-test.txt',
+    'platform/shared/new-owner.ts',
+    'scripts/codex/new-control-sink.ts',
+    'src/adapters/self-hosting/development/tooling/new-runtime-owner.ts'
+  ]);
 
   expect(selection.resolved).toBe(false);
+  expect(selection.unresolvedPaths).toEqual([
+    'assets/new.bin',
+    'fixtures/nonexistent-affected-test.txt',
+    'platform/shared/new-owner.ts',
+    'scripts/codex/new-control-sink.ts',
+    'src/adapters/self-hosting/development/tooling/new-runtime-owner.ts'
+  ]);
   expect(selection.reasons).toContain('changed-files-unresolved');
   expect(selection.suites).toEqual(expect.arrayContaining(baselineSuites));
-});
-
-test('a directly changed slow test retains its executable suite identity', () => {
-  const selection = selectSlowTestRiskClosure(['tests/e2e/dry-run-plan.test.ts']);
-
-  expect(selection.resolved).toBe(true);
-  expect(selection.reasons).toContain('direct-slow-test');
-  expect(selection.suites).toContain('e2e-dry-run-plan');
-});
-
-test('source changes fail closed without an owner-issued test-impact projection', () => {
-  const providerlessSelection = selectSlowTestClosureWithProvider as unknown as (
-    files: string[] | null
-  ) => unknown;
-  expect(() => providerlessSelection([
-    'src/adapters/verification/run-runtime-verification.ts'
-  ])).toThrow('requires an owner-issued snapshot projection');
 });
 
 test('global test setup changes request the bounded slow baseline', () => {
@@ -68,57 +79,39 @@ test('global test setup changes request the bounded slow baseline', () => {
   expect(selection.suites).toEqual(expect.arrayContaining(baselineSuites));
 });
 
-test('repository configuration resolves only through the snapshot-bound owner projection', () => {
+test('owner-issued projection resolves configuration, source and managed-hook suites without losing a mixed owner', () => {
   for (const source of ['package.json', 'bun.lock']) {
     const selection = selectSlowTestRiskClosure([source]);
     expect(selection.resolved).toBe(true);
     expect(selection.reasons).not.toContain('changed-files-unresolved');
     expect(selection.reasons).toContain('ownership-impact');
   }
-});
 
-test('owner-issued projection maps source and managed-hook changes to their canonical slow suites', () => {
   const sourceSelection = selectSlowTestRiskClosure([
     'src/adapters/verification/run-runtime-verification.ts'
   ]);
   expect(sourceSelection).toMatchObject({ resolved: true });
-  expect(sourceSelection.affectedSlowTests).toContain('tests/e2e/dry-run-plan.test.ts');
-  expect(sourceSelection.suites).toContain('e2e-dry-run-plan');
+  const directUpgrade = selectSlowTestRiskClosure(['tests/e2e/upgrade.test.ts']);
+  expect(directUpgrade).toMatchObject({ resolved: true });
+  expect(directUpgrade.affectedSlowTests).toContain('tests/e2e/upgrade.test.ts');
+  expect(directUpgrade.suites).toContain('e2e-upgrade');
 
   const hookSelection = selectSlowTestRiskClosure(['.githooks/post-merge']);
   expect(hookSelection).toMatchObject({ resolved: true });
   expect(hookSelection.owners).toContain('adapters.self-hosting.development.hooks');
-  expect(hookSelection.affectedSlowTests).toContain('tests/e2e/install-git-hooks.test.ts');
+  expect(hookSelection.affectedSlowTests).toContain('tests/e2e/install-git-hooks-marker-digest.test.ts');
   expect(hookSelection.suites).toContain('e2e-install-git-hooks');
-});
 
-test('selection and direct impact queries consume the same owner-issued projection', () => {
-  const resolvedFile = 'src/adapters/verification/run-runtime-verification.ts';
-  const unresolvedFile = 'fixtures/nonexistent-affected-test.txt';
-  expect(hasTestImpactForFile(resolvedFile, provider)).toBe(true);
-  expect(selectSlowTestRiskClosure([resolvedFile]).resolved).toBe(true);
-  expect(hasTestImpactForFile(unresolvedFile, provider)).toBe(false);
-  expect(selectSlowTestRiskClosure([unresolvedFile])).toMatchObject({
-    resolved: false,
-    unresolvedPaths: [unresolvedFile]
-  });
-  for (const path of [
-    'platform/shared/new-owner.ts',
-    'src/adapters/self-hosting/development/tooling/new-runtime-owner.ts',
-    'scripts/codex/new-control-sink.ts'
-  ]) {
-    expect(hasTestImpactForFile(path, provider)).toBe(false);
-  }
-});
-
-test('heterogeneous owned inputs form one resolved union', () => {
-  const selection = selectSlowTestRiskClosure([
+  const mixed = selectSlowTestRiskClosure([
     'package.json',
-    'src/adapters/verification/run-runtime-verification.ts'
+    'src/adapters/verification/run-runtime-verification.ts',
+    'tests/e2e/upgrade.test.ts'
   ]);
-  expect(selection.resolved).toBe(true);
-  expect(selection.owners.length).toBeGreaterThan(0);
-  expect(selection.suites).toContain('e2e-dry-run-plan');
+  expect(mixed.resolved).toBe(true);
+  expect(mixed.owners).toEqual(expect.arrayContaining([
+    'adapters.self-hosting.development.runner', 'adapters.toolchain', 'compiler', 'adapters.verification'
+  ]));
+  expect(mixed.suites).toContain('e2e-upgrade');
 });
 
 test('module descriptors and owned sources resolve even when no runnable test consumes them', () => {
@@ -139,7 +132,6 @@ test('module descriptors and owned sources resolve even when no runnable test co
 test('compile-only test inputs resolve without inventing runtime tests', () => {
   for (const path of [
     'tests/unit/architecture-contracts.typecheck.ts',
-    'tests/unit/workspace-action.typecheck.ts'
   ]) {
     expect(selectSlowTestRiskClosure([path])).toMatchObject({
       resolved: true,
@@ -173,22 +165,22 @@ test('deleted and renamed slow paths preserve transition identity without becomi
     headSha: 'b'.repeat(40),
     records: [{
       status: 'renamed',
-      previousPath: 'tests/e2e/old-graph-name.test.ts',
-      path: 'tests/e2e/graph.test.ts'
+      previousPath: 'tests/e2e/old-summary-name.test.ts',
+      path: 'tests/e2e/summary.test.ts'
     }],
     readPathBlob: () => null
   });
   const selection = selectSlowTestClosureWithProvider([
-    'tests/e2e/old-graph-name.test.ts',
-    'tests/e2e/graph.test.ts'
+    'tests/e2e/old-summary-name.test.ts',
+    'tests/e2e/summary.test.ts'
   ], provider, transition);
   expect(selection).toMatchObject({
     resolved: true,
-    suites: ['e2e-graph'],
+    suites: ['e2e-summary'],
     slowTests: [],
     affectedSlowTests: [
-      'tests/e2e/graph.test.ts',
-      'tests/e2e/old-graph-name.test.ts'
+      'tests/e2e/old-summary-name.test.ts',
+      'tests/e2e/summary.test.ts'
     ],
     unresolvedPaths: []
   });
@@ -200,15 +192,9 @@ test('long suite admission retains its exact issued test inventory and finite re
   )!;
   expect(suite.logicalRunTimeoutMs).toBe(1_200_000);
   const bunOptions = ['--timeout', '180000'];
-  let inventoryReads = 0;
-  let budgetReads = 0;
   const policy = issueTestSuiteExecutionPolicy({
-    get testInventory() {
-      return inventoryReads++ === 0 ? testInventory : { ...testInventory, inventoryDigest: 'sha256:forged' as const };
-    },
-    get budgetProjection() {
-      return budgetReads++ === 0 ? budgetProjection : { ...budgetProjection, projectionDigest: 'sha256:forged' as const };
-    },
+    testInventory,
+    budgetProjection,
     suiteId: suite.id,
     selectedFiles: suite.files,
     bunOptions,

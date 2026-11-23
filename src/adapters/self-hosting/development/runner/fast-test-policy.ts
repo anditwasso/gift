@@ -107,10 +107,6 @@ const DEFAULT_FAST_TEST_EXCLUSION_REGISTRY = [
     reason: 'durable-recovery-lifecycle'
   },
   { file: 'tests/integration/semantic-pipeline-spine.test.ts', reason: 'full-workspace-compile' },
-  {
-    file: 'tests/integration/semantic-projection-consumers.test.ts',
-    reason: 'full-workspace-derived-consumers'
-  },
   { file: 'tests/integration/workspace-engineering-ir.test.ts', reason: 'full-workspace-ir-build' },
   {
     file: 'tests/unit/semantic-mutation-isolated-child-fence.test.ts',
@@ -132,6 +128,21 @@ const FAST_TEST_PROCESS_ISOLATION_DEFINITIONS = [
   {
     file: 'tests/unit/formatter-publication-lifecycle.test.ts',
     reason: 'process-global-mocks',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/dependency-command-capture.test.ts',
+    reason: 'native-bun-cli-child-and-command-scope-capture',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/verification-session-command-cwd.test.ts',
+    reason: 'platform-native-bun-child-and-retained-directory-fault-lifecycle',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/contract/cli-usage-process.test.ts',
+    reason: 'native-bun-cli-process-and-actual-stream-lifecycle',
     resourceClass: 'independent-process'
   },
   {
@@ -195,11 +206,6 @@ const FAST_TEST_PROCESS_ISOLATION_DEFINITIONS = [
     resourceClass: 'independent-process'
   },
   {
-    file: 'tests/integration/semantic-projection-consumers.test.ts',
-    reason: 'workspace-mutation',
-    resourceClass: 'independent-process'
-  },
-  {
     file: 'tests/integration/semantic-projections.test.ts',
     reason: 'shared-workspace',
     resourceClass: 'independent-process'
@@ -217,11 +223,6 @@ const FAST_TEST_PROCESS_ISOLATION_DEFINITIONS = [
   {
     file: 'tests/unit/ci-orchestration-git-isolation.test.ts',
     reason: 'process-global-environment',
-    resourceClass: 'independent-process'
-  },
-  {
-    file: 'tests/unit/verification-session-closeout-fixture.test.ts',
-    reason: 'process-global-environment-and-synthetic-closeout-processes',
     resourceClass: 'independent-process'
   },
   {
@@ -280,11 +281,6 @@ const FAST_TEST_PROCESS_ISOLATION_DEFINITIONS = [
     resourceClass: 'independent-process'
   },
   {
-    file: 'tests/unit/windows-appcontainer-executor.test.ts',
-    reason: 'production-host-and-runtime-lifecycle',
-    resourceClass: 'shared-host-runtime'
-  },
-  {
     file: 'tests/unit/windows-appcontainer-host-tool-lifecycle.test.ts',
     reason: 'production-host-and-runtime-lifecycle',
     resourceClass: 'shared-host-runtime'
@@ -297,11 +293,6 @@ const FAST_TEST_PROCESS_ISOLATION_DEFINITIONS = [
   {
     file: 'src/adapters/providers/docker/runtime/windows-command-provider.test.ts',
     reason: 'process-global-environment-and-host-identity-readback',
-    resourceClass: 'independent-process'
-  },
-  {
-    file: 'src/adapters/providers/docker/runtime/launcher-lock.test.ts',
-    reason: 'process-global-environment-and-isolated-provider-lease',
     resourceClass: 'independent-process'
   },
   {
@@ -385,6 +376,51 @@ const FAST_TEST_PROCESS_ISOLATION_DEFINITIONS = [
     resourceClass: 'independent-process'
   },
   {
+    file: 'tests/unit/import-organizer-selection.test.ts',
+    reason: 'native-git-index-fixture-and-typescript-language-service',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/import-organizer-staged.test.ts',
+    reason: 'native-git-index-and-staged-publication-recovery-fixtures',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/runtime-scaffold-publication.test.ts',
+    reason: 'process-global-template-renderer-and-cwd-during-publication',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/workspace-copy-lifecycle.test.ts',
+    reason: 'process-global-cwd-and-filesystem-monkeypatches-during-copy',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/workspace-root-capture.test.ts',
+    reason: 'process-global-cwd-during-multi-workspace-async-capture',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/dependency-environment-observation.test.ts',
+    reason: 'process-global-cwd-and-filesystem-observation-mocks',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/dependency-ledger-storage.test.ts',
+    reason: 'process-global-cwd-during-commit-fence',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/dependency-migration-boundaries.test.ts',
+    reason: 'process-global-cwd-during-legacy-migration-fence',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/dependency-rollover-recovery.test.ts',
+    reason: 'process-global-cwd-during-native-recovery-fence',
+    resourceClass: 'independent-process'
+  },
+  {
     file: 'tests/unit/project-baseline-phase.test.ts',
     reason: 'physical-project-baseline-and-workspace-publication',
     resourceClass: 'independent-process'
@@ -395,8 +431,18 @@ const FAST_TEST_PROCESS_ISOLATION_DEFINITIONS = [
     resourceClass: 'independent-process'
   },
   {
-    file: 'tests/unit/project-write-boundary-fallback.test.ts',
-    reason: 'physical-project-write-boundary-and-workspace-publication',
+    file: 'tests/unit/testkit-workspace-files.test.ts',
+    reason: 'process-global-cwd-capture-during-async-workspace-copy',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/verification-suite-harness.test.ts',
+    reason: 'native-fast-suite-children-and-worker-failure-lifecycle',
+    resourceClass: 'independent-process'
+  },
+  {
+    file: 'tests/unit/verification-artifact-canonical-inventory.test.ts',
+    reason: 'process-global-cwd-during-asynchronous-artifact-publication',
     resourceClass: 'independent-process'
   },
   {

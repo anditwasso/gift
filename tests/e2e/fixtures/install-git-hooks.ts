@@ -1,11 +1,12 @@
-import { expect } from 'bun:test';
+import { afterAll, expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHostGitReadSessionForTests, type GitReadSessionResolution } from '../../../src/adapters/providers/git-read/test/session.ts';
 import { installGitHooksForTest as installGitHooksImplementation } from '../../../src/adapters/self-hosting/development/hooks/install.ts';
+import { settleWorkspaceCallback, settleWorkspaceCleanups } from '../../testkit/workspace-cleanup.ts';
 
 
 // Real repository, linked-worktree, and managed-hook lifecycle acceptance belongs to the slow lane.
@@ -51,14 +52,12 @@ export async function installGitHooks(options: {
   // the complete installation/recovery attempt has settled.
   const fixtureProvider = options.providerResolutionForTest
     ?? hostProviderResolutionForTest(options.repoRoot);
-  try {
-    return await installGitHooksImplementation({
-      ...options,
-      providerResolutionForTest: fixtureProvider
-    });
-  } finally {
-    if (fixtureProvider?.status === 'ready') await fixtureProvider.session.close?.();
-  }
+  return settleWorkspaceCallback(
+    () => installGitHooksImplementation({ ...options, providerResolutionForTest: fixtureProvider }),
+    async () => {
+      if (fixtureProvider?.status === 'ready') await fixtureProvider.session.close?.();
+    }
+  );
 }
 
 
@@ -83,21 +82,26 @@ export function hostProviderResolutionForTest(repoRoot: string): GitReadSessionR
 }
 
 export function installGitHooksInIsolatedProcess(repoRoot: string, lifecycle = false): { status: string } {
-  const installerUrl = new URL('../../../src/adapters/self-hosting/development/hooks/install.ts', import.meta.url).href;
-  const providerUrl = new URL('../../../src/adapters/providers/git-read/test/session.ts', import.meta.url).href;
+  const installerUrl = new URL('../../../../src/adapters/self-hosting/development/hooks/install.ts', import.meta.url).href;
+  const providerUrl = new URL('../../../../src/adapters/providers/git-read/test/session.ts', import.meta.url).href;
+  const settlementUrl = new URL('../../../testkit/workspace-cleanup.ts', import.meta.url).href;
   const script = `
     const { installGitHooksForTest } = await import(${JSON.stringify(installerUrl)});
     const { createHostGitReadSessionForTests } = await import(${JSON.stringify(providerUrl)});
+    const { settleWorkspaceCallback } = await import(${JSON.stringify(settlementUrl)});
     const root = process.env.SEC_HOOK_FIXTURE_ROOT;
     if (!root) throw new Error('Hook fixture root is missing');
     const session = createHostGitReadSessionForTests({ cwd: root, budget: { deadlineMs: 120000 } });
     if (session.failure !== null || session.gitExecutableIdentity === null) {
       throw new Error('Hook fixture Git provider is unavailable');
     }
-    const result = await installGitHooksForTest({
-      repoRoot: root, lifecycle: process.env.SEC_HOOK_FIXTURE_LIFECYCLE === '1',
-      providerResolutionForTest: { status: 'ready', route: 'host-local-git-v1', session }
-    });
+    const result = await settleWorkspaceCallback(
+      () => installGitHooksForTest({
+        repoRoot: root, lifecycle: process.env.SEC_HOOK_FIXTURE_LIFECYCLE === '1',
+        providerResolutionForTest: { status: 'ready', route: 'host-local-git-v1', session }
+      }),
+      async () => { await session.close?.(); }
+    );
     console.log(JSON.stringify(result));
   `;
   const result = spawnSync(process.execPath, ['-e', script], {
@@ -129,7 +133,7 @@ export function runtimeBoundCommand(command: string): string {
 }
 
 export function managedHookSource(hook: typeof managedHookNames[number]): string {
-  return readFileSync(path.resolve(import.meta.dir, '../../../.githooks', hook), 'utf8');
+  return readFileSync(path.resolve(import.meta.dir, '../../../../.githooks', hook), 'utf8');
 }
 
 export function git(repoRoot: string, args: readonly string[]): string {
@@ -143,15 +147,20 @@ export function git(repoRoot: string, args: readonly string[]): string {
 }
 
 export function configuredManagedHooksPath(repoRoot: string): string {
-  const worktreeConfigPath = path.resolve(git(
-    repoRoot,
-    ['rev-parse', '--path-format=absolute', '--git-path', 'config.worktree']
-  ));
+  // Read both native locations in one Git invocation. Separate worktree
+  // config readback and each case's physical index and refs remain independent.
+  const gitPaths = git(repoRoot, [
+    'rev-parse', '--path-format=absolute', '--git-path', 'config.worktree', '--git-common-dir'
+  ]).split(/\r?\n/u);
+  if (gitPaths.length !== 2 || gitPaths.some(value => value.length === 0)) {
+    throw new Error('Expected one config.worktree and one common Git directory');
+  }
+  const worktreeConfigPath = path.resolve(gitPaths[0]!);
+  const commonGitDir = path.resolve(gitPaths[1]!);
   const configured = path.resolve(git(
     repoRoot,
     ['config', '--file', worktreeConfigPath, '--path', '--get', 'core.hooksPath']
   ));
-  const commonGitDir = path.resolve(git(repoRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
   expect(path.dirname(configured)).toBe(path.join(commonGitDir, 'sec-managed-hooks-v3'));
   expect(path.basename(configured)).toMatch(/^generation-[0-9a-f]{64}(?:-[0-9a-f-]{36})?$/u);
   return configured;
@@ -181,30 +190,133 @@ export async function expectManagedHooksMirror(repoRoot: string, configured: str
   }
 }
 
+/** The two native Git Hook fixture forms have the same tracked source and
+ * executable-bit requirements. Prepare once per physical repository without
+ * changing either its Git history or its independent test lifetime. */
+async function prepareStagedManagedHookSource(repoRoot: string): Promise<void> {
+  git(repoRoot, ['config', 'user.email', 'tests@example.com']);
+  git(repoRoot, ['config', 'user.name', 'SEC Tests']);
+  await mkdir(path.join(repoRoot, '.githooks'));
+  // All native hook writers finish before Git publication or fixture
+  // retirement, including a failed chmod/write in a concurrent peer.
+  const writes = await Promise.allSettled(managedHookNames.map(async hook => {
+    const hookPath = path.join(repoRoot, '.githooks', hook);
+    await writeFile(hookPath, managedHookSource(hook), 'utf8');
+    await chmod(hookPath, 0o755);
+  }));
+  const failures = writes.flatMap(value => value.status === 'rejected' ? [value.reason] : []);
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) {
+    throw new AggregateError(failures, 'Managed hook source preparation failed');
+  }
+  // Native Git stages the executable bit for every hook in one bounded command.
+  // chmod above retains the actual worktree permission independently.
+  git(repoRoot, ['add', '--chmod=+x', '.githooks']);
+}
+
+async function prepareManagedHookSource(repoRoot: string, commitMessage: string): Promise<void> {
+  await prepareStagedManagedHookSource(repoRoot);
+  git(repoRoot, ['commit', '--quiet', '-m', commitMessage]);
+}
+
+// Immutable native Git source preparation is shared within a test process.
+// Every test still owns a separate physical copy of .git, the index, refs,
+// reflogs and worktree. Non-default git-init inputs retain their own setup.
+async function preparedTemplateRoot(
+  prefix: string,
+  prepare: (root: string) => Promise<void>
+): Promise<string> {
+  const root = await mkdtemp(path.join(tmpdir(), prefix));
+  try {
+    await prepare(root);
+    return root;
+  } catch (primary) {
+    return settleWorkspaceCallback(async () => { throw primary; },
+      () => rm(root, { recursive: true, force: true }));
+  }
+}
+
+let stagedSourceTemplate: Promise<string> | undefined;
+let defaultSourceTemplate: Promise<string> | undefined;
+let canonicalRemoteTemplate: Promise<string> | undefined;
+
+// Share only immutable pre-commit source/index. Each destination performs its
+// own native commit with the original message, then owns its refs and reflog.
+function sharedStagedManagedSourceTemplate(): Promise<string> {
+  if (stagedSourceTemplate !== undefined) return stagedSourceTemplate;
+  const pending = preparedTemplateRoot('sec-hooks-staged-', async root => {
+    git(root, ['init', '--quiet', '-b', 'main']);
+    await prepareStagedManagedHookSource(root);
+  });
+  stagedSourceTemplate = pending;
+  void pending.catch(() => {
+    if (stagedSourceTemplate === pending) stagedSourceTemplate = undefined;
+  });
+  return pending;
+}
+
+function defaultManagedRepositoryTemplate(): Promise<string> {
+  if (defaultSourceTemplate !== undefined) return defaultSourceTemplate;
+  const pending = preparedTemplateRoot('sec-hooks-base-', async root => {
+    await cp(await sharedStagedManagedSourceTemplate(), root, { recursive: true });
+    git(root, ['commit', '--quiet', '-m', 'managed hook fixture']);
+  });
+  defaultSourceTemplate = pending;
+  void pending.catch(() => {
+    if (defaultSourceTemplate === pending) defaultSourceTemplate = undefined;
+  });
+  return pending;
+}
+
+function canonicalRemoteRepositoryTemplate(): Promise<string> {
+  if (canonicalRemoteTemplate !== undefined) return canonicalRemoteTemplate;
+  const pending = preparedTemplateRoot('sec-hooks-remote-base-', async root => {
+    const repository = path.join(root, 'repo');
+    const remote = path.join(root, 'origin.git');
+    await mkdir(repository);
+    await cp(await sharedStagedManagedSourceTemplate(), repository, { recursive: true });
+    git(repository, ['commit', '--quiet', '-m', 'canonical remote fixture']);
+    git(repository, ['init', '--bare', '--quiet', '--initial-branch=main', remote]);
+    git(repository, ['remote', 'add', 'origin', remote]);
+    // Push with upstream tracking already records the exact origin/main ref.
+    git(repository, ['push', '--quiet', '--set-upstream', 'origin', 'main']);
+    git(repository, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main']);
+  });
+  canonicalRemoteTemplate = pending;
+  void pending.catch(() => {
+    if (canonicalRemoteTemplate === pending) canonicalRemoteTemplate = undefined;
+  });
+  return pending;
+}
+
+afterAll(async () => {
+  const pending = [stagedSourceTemplate, defaultSourceTemplate, canonicalRemoteTemplate].filter(
+    (promise): promise is Promise<string> => promise !== undefined
+  );
+  const settled = await Promise.allSettled(pending);
+  await settleWorkspaceCleanups(settled.flatMap(result =>
+    result.status === 'fulfilled'
+      ? [() => rm(result.value, { recursive: true, force: true })]
+      : []
+  ));
+});
+
 export async function withRepository(
   run: (repoRoot: string) => Promise<void>,
   initArgs: readonly string[] = []
 ): Promise<void> {
-  const repoRoot = await mkdtemp(path.join(tmpdir(), 'sec-hooks-install-'));
-  try {
-    git(repoRoot, ['init', '--quiet', '-b', 'main', ...initArgs]);
-    git(repoRoot, ['config', 'user.email', 'tests@example.com']);
-    git(repoRoot, ['config', 'user.name', 'SEC Tests']);
-    await mkdir(path.join(repoRoot, '.githooks'));
-    await Promise.all(managedHookNames.map(async (hook) => {
-      const hookPath = path.join(repoRoot, '.githooks', hook);
-      await writeFile(hookPath, managedHookSource(hook), 'utf8');
-      await chmod(hookPath, 0o755);
-    }));
-    git(repoRoot, ['add', '.githooks']);
-    for (const hook of managedHookNames) {
-      git(repoRoot, ['update-index', '--chmod=+x', `.githooks/${hook}`]);
+  const ownerRoot = await mkdtemp(path.join(tmpdir(), 'sec-hooks-'));
+  const repoRoot = path.join(ownerRoot, 'r');
+  return settleWorkspaceCallback(async () => {
+    if (initArgs.length === 0) {
+      await cp(await defaultManagedRepositoryTemplate(), repoRoot, { recursive: true });
+    } else {
+      await mkdir(repoRoot);
+      git(repoRoot, ['init', '--quiet', '-b', 'main', ...initArgs]);
+      await prepareManagedHookSource(repoRoot, 'managed hook fixture');
     }
-    git(repoRoot, ['commit', '--quiet', '-m', 'managed hook fixture']);
     await run(repoRoot);
-  } finally {
-    await rm(repoRoot, { recursive: true, force: true });
-  }
+  }, () => rm(ownerRoot, { recursive: true, force: true }));
 }
 
 export async function withCanonicalRemoteRepository(
@@ -213,45 +325,13 @@ export async function withCanonicalRemoteRepository(
   const root = await mkdtemp(path.join(tmpdir(), 'sec-hooks-remote-'));
   const repoRoot = path.join(root, 'repo');
   const remoteRoot = path.join(root, 'origin.git');
-  try {
-    await mkdir(repoRoot);
-    git(repoRoot, ['init', '--quiet', '-b', 'main']);
-    git(repoRoot, ['config', 'user.email', 'tests@example.com']);
-    git(repoRoot, ['config', 'user.name', 'SEC Tests']);
-    await mkdir(path.join(repoRoot, '.githooks'));
-    await Promise.all(managedHookNames.map(async (hook) => {
-      const hookPath = path.join(repoRoot, '.githooks', hook);
-      await writeFile(hookPath, managedHookSource(hook), 'utf8');
-      await chmod(hookPath, 0o755);
-    }));
-    git(repoRoot, ['add', '.githooks']);
-    for (const hook of managedHookNames) {
-      git(repoRoot, ['update-index', '--chmod=+x', `.githooks/${hook}`]);
-    }
-    git(repoRoot, ['commit', '--quiet', '-m', 'canonical remote fixture']);
-    git(repoRoot, ['init', '--bare', '--quiet', remoteRoot]);
-    git(repoRoot, ['remote', 'add', 'origin', remoteRoot]);
-    git(repoRoot, ['push', '--quiet', '--set-upstream', 'origin', 'main']);
-    git(remoteRoot, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
-    git(repoRoot, ['fetch', '--quiet', 'origin']);
-    git(repoRoot, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main']);
+  return settleWorkspaceCallback(async () => {
+    const source = await canonicalRemoteRepositoryTemplate();
+    await cp(path.join(source, 'repo'), repoRoot, { recursive: true });
+    await cp(path.join(source, 'origin.git'), remoteRoot, { recursive: true });
+    // Git's remote URL contains an absolute original path. Rebind it to
+    // this case's own copied bare origin before any consumer can inspect it.
+    git(repoRoot, ['remote', 'set-url', 'origin', remoteRoot]);
     await run(repoRoot, remoteRoot);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-}
-
-export async function tryCreateLink(
-  target: string,
-  linkPath: string,
-  type: 'file' | 'dir' | 'junction'
-): Promise<boolean> {
-  try {
-    await symlink(target, linkPath, type);
-    return true;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (process.platform === 'win32' && ['EACCES', 'EPERM', 'ENOTSUP'].includes(code ?? '')) return false;
-    throw error;
-  }
+  }, () => rm(root, { recursive: true, force: true }));
 }

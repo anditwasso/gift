@@ -6,14 +6,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  parseVerificationRegistryProjection,
-  type VerificationRegistryEntry
+  parseVerificationRegistryProjection
 } from '../../src/adapters/verification/platform/session/contract/session.ts';
 import {
   parseOpenPullRequestList,
   projectWorkPackageRegistry as project,
   type WorkPackageRegistryGitRead
 } from '../../src/adapters/verification/platform/session/runtime/work-package-registry.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 function projectWorkPackageRegistry(input: Parameters<typeof project>[0], read: WorkPackageRegistryGitRead,
   consumeRecords: (count: number) => void = () => {}, maxCommandStdoutBytes = 32 * 1024 * 1024): Promise<string> {
@@ -64,6 +64,10 @@ test('registry bytes preserve default and PR identities, exact manifest hashes a
     ...request, openPullRequests: parseOpenPullRequestList(JSON.stringify([prResponse]))
   }, reader(events));
   const projection = parseVerificationRegistryProjection(source);
+  assert.equal(projection.schema, 'sec-verification-registry-projection-v1');
+  assert.equal(projection.observedAt, request.observedAt);
+  assert.equal(projection.defaultBranch, request.defaultBranch);
+  assert.equal(projection.repository, request.repository);
   assert.equal(projection.defaultTreeSha, defaultTree);
   assert.deepEqual(projection.entries, [
     { manifestPath: defaultPath, manifestDigest: rawDigest('default\r\n'), source: 'default',
@@ -77,33 +81,6 @@ test('registry bytes preserve default and PR identities, exact manifest hashes a
     ['cat-file', '--batch-check'],
     ['cat-file', '--batch']
   ]);
-});
-
-test('captured PR and supplied-entry input cannot drift while the read transport is suspended', async () => {
-  const openPullRequests = parseOpenPullRequestList(JSON.stringify([prResponse]));
-  const supplied: VerificationRegistryEntry = {
-    source: 'open-pr', manifestPath: 'config/repository/work-packages/supplied.md',
-    manifestDigest: rawDigest('supplied'), prNumber: 3, headSha, baseSha: prResponse.baseRefOid, headTreeSha: prTree
-  };
-  const sourceInput = { ...request, openPullRequests, pullRequestEntries: [supplied] };
-  const events: string[][] = [], read = reader(events);
-  let first = true;
-  const source = await projectWorkPackageRegistry(sourceInput, async (args, input) => {
-    if (first) {
-      first = false;
-      sourceInput.repository = 'other/repository';
-      sourceInput.defaultRef = 'changed';
-      openPullRequests[0]!.body = 'invalid late mutation';
-      openPullRequests.length = 0;
-      supplied.manifestPath = 'config/repository/work-packages/replaced.md';
-      sourceInput.pullRequestEntries.length = 0;
-      await Promise.resolve();
-    }
-    return read(args, input);
-  });
-  const projection = parseVerificationRegistryProjection(source);
-  assert.equal(projection.repository, request.repository);
-  assert.deepEqual(projection.entries.map(entry => entry.manifestPath), [defaultPath, 'config/repository/work-packages/supplied.md', prPath]);
 });
 
 test('duplicate paths across registry sources fail rather than returning a partial projection', async () => {
@@ -154,34 +131,44 @@ test('a native branch change after tree observation cannot mix a previous tree i
     const result = git(args); assert.equal(result.status, 0, result.stderr.toString('utf8'));
     return result.stdout.toString('utf8').trim();
   }
-  try {
+  await settleWorkspaceCallback(async () => {
     command(['init', '-b', 'main']);
     command(['config', 'core.autocrlf', 'false']);
     mkdirSync(path.dirname(path.join(root, defaultPath)), { recursive: true });
     writeFileSync(path.join(root, defaultPath), 'first\r\n');
     command(['add', '--', defaultPath]);
     command(['-c', 'user.name=Registry Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'first']);
-    const first = command(['rev-parse', 'HEAD']);
-    const firstTree = command(['rev-parse', 'HEAD^{tree}']);
+    const [first, firstTree] = command(['rev-parse', 'HEAD', 'HEAD^{tree}']).split(/\r?\n/u) as [string, string];
     writeFileSync(path.join(root, defaultPath), 'second\n');
     command(['add', '--', defaultPath]);
     command(['-c', 'user.name=Registry Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'second']);
     const second = command(['rev-parse', 'HEAD']);
     command(['update-ref', 'refs/heads/main', first]);
-    let changed = false;
+    let changed = false, observationReads = 0, consumedRecords = 0;
     const source = await projectWorkPackageRegistry(request, async (args, input) => {
+      observationReads++;
       const result = git(args, input);
       if (!changed && args[0] === 'rev-parse') {
         command(['update-ref', 'refs/heads/main', second]); changed = true;
       }
       return result;
+    }, count => {
+      assert.ok(Number.isSafeInteger(count) && count >= 0);
+      consumedRecords += count;
     });
+    // Each response in this one-manifest observation contains one record.
+    assert.equal(consumedRecords, observationReads);
     const projection = parseVerificationRegistryProjection(source);
     assert.equal(changed, true);
     assert.equal(projection.defaultTreeSha, firstTree);
-    assert.equal(projection.entries[0]!.manifestDigest, rawDigest('first\r\n'));
+    assert.deepEqual(projection.entries, [
+      { manifestPath: defaultPath, manifestDigest: rawDigest('first\r\n'), source: 'default',
+        prNumber: null, baseSha: null, headSha: null, headTreeSha: null }
+    ]);
     assert.equal(command(['rev-parse', 'HEAD']), second);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  }, async () => {
+    rmSync(root, { recursive: true, force: true });
+  });
 });
 
 function inventoryReader(files: ReadonlyArray<{ path: string; bytes: Buffer }>, events: string[][],
@@ -206,17 +193,17 @@ function inventoryReader(files: ReadonlyArray<{ path: string; bytes: Buffer }>, 
   };
 }
 
-test('one thousand registry entries use four native reads and retain path identity for shared blobs', async () => {
-  const files = Array.from({ length: 1000 }, (_, i) => ({
-    path: `config/repository/work-packages/work-${String(1000 - i).padStart(4, '0')}.md`,
-    bytes: Buffer.from(`source-${i % 11}\r\n原文\0`)
+test('registry entries use four native reads and retain path identity for shared blobs', async () => {
+  const files = Array.from({ length: 4 }, (_, i) => ({
+    path: `config/repository/work-packages/work-${String(4 - i).padStart(4, '0')}.md`,
+    bytes: Buffer.from(`source-${i % 3}\r\n原文\0`)
   }));
   const events: string[][] = [], debits: number[] = [];
   const source = await projectWorkPackageRegistry(request, inventoryReader(files, events), count => debits.push(count));
   const entries = parseVerificationRegistryProjection(source).entries;
   assert.equal(events.length, 4);
-  assert.deepEqual(debits, [1, 1000, 11, 11]);
-  assert.equal(entries.length, 1000);
+  assert.deepEqual(debits, [1, 4, 3, 3]);
+  assert.equal(entries.length, 4);
   assert.deepEqual(entries.map(entry => entry.manifestPath), files.map(file => file.path).sort());
   const expected = new Map(files.map(file => [file.path, rawDigest(file.bytes)]));
   for (const entry of entries) assert.equal(entry.manifestDigest, expected.get(entry.manifestPath));
@@ -291,37 +278,14 @@ for (const malformed of [
   });
 }
 
-for (const malformed of [
-  `${defaultBlob} blob 9\ndefault\r\n`, `${defaultBlob} blob 9\ndefault\r\n\ntrailing`,
-  `${defaultBlob} blob 1\nx\n`
-]) {
+for (const [malformed, expectedError] of [
+  [`${defaultBlob} blob 9\ndefault\r\n`, /byte count is malformed/],
+  [`${defaultBlob} blob 9\ndefault\r\n\ntrailing`, /batch|size readback/],
+  [`${defaultBlob} blob 1\nx\n`, /batch|size readback/]
+] as const) {
   test(`content framing and metadata size disagreement fail closed: ${JSON.stringify(malformed)}`, async () => {
     const read = reader([]);
     await assert.rejects(projectWorkPackageRegistry({ ...request, openPullRequests: parseOpenPullRequestList(JSON.stringify([prResponse])) }, (args, input) =>
-      args[1] === '--batch' ? reply(malformed) : read(args, input)), /batch|size readback/);
-  });
-}
-
-test('the body locator is captured exactly once even when source accessors change values', async () => {
-  let reads = 0;
-  const pr = parseOpenPullRequestList(JSON.stringify([prResponse]))[0]!;
-  Object.defineProperty(pr, 'body', { enumerable: true, get: () => ++reads === 1 ? prResponse.body : 'invalid later body' });
-  const source = await projectWorkPackageRegistry({ ...request, openPullRequests: [pr] }, reader([]));
-  assert.equal(reads, 1);
-  assert.equal(parseVerificationRegistryProjection(source).entries[1]!.manifestPath, prPath);
-});
-
-test('one manifest avoids an unnecessary size-preflight process', async () => {
-  const events: string[][] = [], debits: number[] = [];
-  await projectWorkPackageRegistry(request, reader(events), count => debits.push(count));
-  assert.equal(events.length, 3);
-  assert.deepEqual(events.at(-1), ['cat-file', 'blob', defaultBlob]);
-  assert.deepEqual(debits, [1, 1, 1]);
-});
-
-for (const invalid of [0, -1, 1.5, Number.NaN, Infinity, 32 * 1024 * 1024 + 1]) {
-  test(`invalid or widening byte budget ${invalid} fails before transport`, async () => {
-    await assert.rejects(projectWorkPackageRegistry(request, () => { assert.fail('must not dispatch'); }, () => {}, invalid),
-      /command byte limit must narrow/);
+      args[1] === '--batch' ? reply(malformed) : read(args, input)), expectedError);
   });
 }

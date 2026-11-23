@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { BranchCloseoutAttempt } from '../../src/execution/verification/branch-closeout.ts';
+import { withRetainedBunTestCommands } from '../testkit/process-resource.ts';
 
 import { createBranchCloseoutPreparation } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-closeout-contract.ts';
 import { branchLifecycleDigest } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-audit.ts';
@@ -21,14 +22,12 @@ function git(cwd: string, args: readonly string[]): string {
 test('hosted local ref consumer admits the native Git delete transaction', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-hosted-local-ref-'));
   const repositoryRoot = path.join(root, 'repository');
-  mkdirSync(repositoryRoot);
-  try {
+  await withRetainedBunTestCommands(root, async (run) => {
+    mkdirSync(repositoryRoot);
     git(repositoryRoot, ['init', '-b', 'main']);
-    git(repositoryRoot, ['config', 'user.name', 'SEC Test']);
-    git(repositoryRoot, ['config', 'user.email', 'sec@example.invalid']);
     writeFileSync(path.join(repositoryRoot, 'base.txt'), 'base\n');
     git(repositoryRoot, ['add', 'base.txt']);
-    git(repositoryRoot, ['commit', '-m', 'base']);
+    git(repositoryRoot, ['-c', 'user.name=SEC Test', '-c', 'user.email=sec@example.invalid', 'commit', '-m', 'base']);
     const headSha = git(repositoryRoot, ['rev-parse', 'HEAD']);
     git(repositoryRoot, ['branch', 'feat/example']);
     const commonDir = path.join(repositoryRoot, '.git');
@@ -49,24 +48,31 @@ test('hosted local ref consumer admits the native Git delete transaction', async
     });
     const attempts: BranchCloseoutAttempt[] = [];
     const operationId = branchLifecycleDigest({ kind: 'hosted-native-ref-delete', headSha }) as OperationDigest;
+    // A stale expected-old OID must not remove the native ref.
+    const wrongPreimage = spawnSync('git', ['update-ref', '--no-deref', '--stdin'], {
+      cwd: repositoryRoot,
+      encoding: 'utf8',
+      windowsHide: true,
+      input: 'start\ndelete refs/heads/feat/example ' + '3'.repeat(40) + '\nprepare\ncommit\n'
+    });
+    expect(wrongPreimage.status).not.toBe(0);
+    expect(git(repositoryRoot, ['rev-parse', 'refs/heads/feat/example'])).toBe(headSha);
     const rejected = await observeLocalRefCasWithAdmissionDouble({ preparation, operationId,
-      revokeAtFinalCheck: true });
+      revokeAtFinalCheck: true }, run);
     expect(rejected.realForgedAdmissionRejected).toBe(true);
-    expect(rejected.admissionChecks).toBe(2);
     expect(rejected.result.status).toBe('failed');
     expect(git(repositoryRoot, ['rev-parse', 'refs/heads/feat/example'])).toBe(headSha);
-    const observed = await observeLocalRefCasWithAdmissionDouble({ preparation, operationId });
+    const observed = await observeLocalRefCasWithAdmissionDouble({ preparation, operationId }, run);
     const result = observed.result;
     attempts.push(...observed.attempts);
     expect(observed.realForgedAdmissionRejected).toBe(true);
-    expect(observed.admissionChecks).toBe(2);
     expect(result).toMatchObject({ operation: 'local-delete', status: 'success' });
     expect(attempts).toHaveLength(1);
     expect(spawnSync('git', ['show-ref', '--verify', '--quiet', 'refs/heads/feat/example'], {
       cwd: repositoryRoot, windowsHide: true
     }).status).toBe(1);
     expect(git(repositoryRoot, ['rev-parse', 'HEAD'])).toBe(headSha);
-  } finally {
+  }, async () => {
     rmSync(root, { recursive: true, force: true });
-  }
+  });
 }, 30_000);

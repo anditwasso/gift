@@ -1,11 +1,13 @@
-import { expect, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { worktreePhysicalCloseoutOperations } from '../../src/bootstrap/runtime-state/worktree-closeout.ts';
-import { runRetainedBunTestCommand } from '../testkit/process-resource.ts';
+import { settleResourcesAsync } from '../../src/execution/resource-settlement.ts';
+import { withRetainedBunTestCommands, type RetainedBunTestWorkspaceRun } from '../testkit/process-resource.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { canonicalGitChildEnvironment } from '../../src/adapters/providers/git/environment.ts';
 import { createLocalGitWorktreeAddFailureActorForTests } from '../../src/adapters/providers/git/local-worktree.ts';
@@ -20,48 +22,82 @@ function git(root: string, ...args: string[]): string {
   return result.stdout.trim();
 }
 
-function fixture() {
-  const root = mkdtempSync(path.join(tmpdir(), 'local-candidate-'));
-  git(root, 'init', '--quiet', '-b', 'main');
-  writeFileSync(path.join(root, '.gitignore'), '.tmp/\n');
-  writeFileSync(path.join(root, 'source.txt'), 'candidate source\n');
-  git(root, 'add', '.');
-  git(root, '-c', 'user.name=Candidate Fixture', '-c', 'user.email=candidate@example.invalid', 'commit', '--quiet', '-m', 'fixture');
-  git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-  git(root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
-  return { root, input: { authorityRoot: root,
-    candidate: { headSha: git(root, 'rev-parse', 'HEAD'), headTreeSha: git(root, 'rev-parse', 'HEAD^{tree}') },
-    sessionRevision: `sha256:${'1'.repeat(64)}` as const,
-    actionPlanDigest: `sha256:${'2'.repeat(64)}` as const,
-    maximumRepositoryObservations: 4
-  } };
-}
+// The source repository has no linked worktree yet. Every test receives its
+// own physical .git and working tree, then exercises actual native add/closeout.
+type CandidateGitBase = Readonly<{ root: string; headSha: string; headTreeSha: string }>;
+let immutableCandidateGitBase: CandidateGitBase | undefined;
 
-async function withFixture(run: (value: ReturnType<typeof fixture>, lease: LocalCandidateWorktreeLease) => Promise<void>) {
-  const value = fixture();
-  let lease: LocalCandidateWorktreeLease | undefined;
+afterAll(() => {
+  if (immutableCandidateGitBase !== undefined) {
+    rmSync(immutableCandidateGitBase.root, { recursive: true, force: true });
+    immutableCandidateGitBase = undefined;
+  }
+});
+
+function candidateGitBase(): CandidateGitBase {
+  if (immutableCandidateGitBase !== undefined) return immutableCandidateGitBase;
+  const root = mkdtempSync(path.join(tmpdir(), 'local-candidate-base-'));
   try {
-    lease = await acquireLocalCandidateWorktree(value.input, worktreePhysicalCloseoutOperations);
-    await run(value, lease);
-  } finally {
-    await lease?.release();
-    rmSync(value.root, { recursive: true, force: true });
+    git(root, 'init', '--quiet', '-b', 'main');
+    writeFileSync(path.join(root, '.gitignore'), '.tmp/\n');
+    writeFileSync(path.join(root, 'source.txt'), 'candidate source\n');
+    git(root, 'add', '.');
+    git(root, '-c', 'user.name=Candidate Fixture', '-c', 'user.email=candidate@example.invalid', 'commit', '--quiet', '-m', 'fixture');
+    git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git(root, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+    const objects = git(root, 'rev-parse', 'HEAD', 'HEAD^{tree}').split(/\r?\n/u);
+    if (objects.length !== 2 || objects.some(value => !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(value))) {
+      throw new Error('Expected candidate base commit and tree');
+    }
+    const [headSha, headTreeSha] = objects as [string, string];
+    immutableCandidateGitBase = Object.freeze({ root, headSha, headTreeSha });
+    return immutableCandidateGitBase;
+  } catch (error) {
+    try { rmSync(root, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Candidate Git base and cleanup both failed');
+    }
+    throw error;
   }
 }
 
-test('actual local candidate acquisition retains native Git use and canonical closeout removes exact registration and marker', async () => {
-  await withFixture(async (value, lease) => {
-    expect(lease.reused).toBe(false);
-    expect(await lease.inspectRepository(lease.owner.candidateRoot)).toEqual({
-      ...value.input.candidate, trackedClean: true, gitCommonDirectory: path.join(value.root, '.git')
-    });
-    expect(git(value.root, 'worktree', 'list', '--porcelain')).toContain(lease.owner.candidateRoot);
-    expect(await lease.closeout()).toBe('removed');
-    expect(existsSync(lease.owner.candidateRoot)).toBe(false);
-    expect(existsSync(lease.markerPath)).toBe(false);
-    expect(git(value.root, 'worktree', 'list', '--porcelain')).not.toContain(lease.owner.candidateRoot);
+function fixture() {
+  const ownedRoot = mkdtempSync(path.join(tmpdir(), 'local-candidate-'));
+  try {
+    const base = candidateGitBase();
+    const root = path.join(ownedRoot, 'r');
+    cpSync(base.root, root, { recursive: true });
+    return {
+      ownedRoot,
+      root,
+      input: {
+        authorityRoot: root,
+        candidate: { headSha: base.headSha, headTreeSha: base.headTreeSha },
+        sessionRevision: `sha256:${'1'.repeat(64)}` as const,
+        actionPlanDigest: `sha256:${'2'.repeat(64)}` as const,
+        maximumRepositoryObservations: 4
+      }
+    };
+  } catch (error) {
+    try { rmSync(ownedRoot, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Candidate Git copy and cleanup both failed');
+    }
+    throw error;
+  }
+}
+
+async function withFixture(run: (value: ReturnType<typeof fixture>, lease: LocalCandidateWorktreeLease, command: RetainedBunTestWorkspaceRun) => Promise<void>) {
+  const value = fixture();
+  let lease: LocalCandidateWorktreeLease | undefined;
+  return withRetainedBunTestCommands(value.root, async (command) => {
+    lease = await acquireLocalCandidateWorktree(value.input, worktreePhysicalCloseoutOperations);
+    await run(value, lease, command);
+  }, async () => {
+    await lease?.release();
+    rmSync(value.ownedRoot, { recursive: true, force: true });
   });
-}, 30_000);
+}
 
 test.skipIf(process.platform !== 'linux')('a substituted .git marker blocks retained Git use and preserves candidate ownership', async () => {
   await withFixture(async (value, lease) => {
@@ -113,7 +149,7 @@ test('tracked candidate drift retains both the candidate and owner marker at clo
 
 test.skipIf(process.platform !== 'linux')('settled native checkout failure cannot be adopted without exact candidate readback', async () => {
   const value = fixture();
-  try {
+  await settleWorkspaceCallback(async () => {
     const blob = git(value.root, 'rev-parse', 'HEAD:source.txt');
     const treeResult = spawnSync('git', ['mktree'], {
       cwd: value.root, env: canonicalGitChildEnvironment(), encoding: 'utf8',
@@ -132,13 +168,15 @@ test.skipIf(process.platform !== 'linux')('settled native checkout failure canno
     const registered = git(value.root, 'worktree', 'list', '--porcelain').includes(`worktree ${target}\n`);
     expect(registered).toBe(existsSync(target));
     if (registered) expect(git(target, 'status', '--porcelain=v1')).not.toBe('');
-  } finally { rmSync(value.root, { recursive: true, force: true }); }
+  }, async () => {
+    rmSync(value.ownedRoot, { recursive: true, force: true });
+  });
 }, 30_000);
 
-test('prepared acquisition failure remains retryable and genuine same-process closure permits reuse', async () => {
+test('prepared acquisition failure remains retryable with native reuse and exact closeout', async () => {
   const value = fixture();
   let lease: LocalCandidateWorktreeLease | undefined;
-  try {
+  await settleWorkspaceCallback(async () => {
     const failureActor = createLocalGitWorktreeAddFailureActorForTests({ phase: 'before-start',
       fail: async () => { throw new Error('fixture admission failed before native start'); } });
     await expect(acquireLocalCandidateWorktree({ ...value.input, failureActor }, worktreePhysicalCloseoutOperations)).rejects.toThrow('before native start');
@@ -147,65 +185,76 @@ test('prepared acquisition failure remains retryable and genuine same-process cl
     lease = await acquireLocalCandidateWorktree(value.input, worktreePhysicalCloseoutOperations);
     expect(lease.reused).toBe(false);
     expect(JSON.parse(readFileSync(markerPath, 'utf8')).attempt.phase).toBe('settled');
+    expect(await lease.inspectRepository(lease.owner.candidateRoot)).toEqual({
+      ...value.input.candidate, trackedClean: true, gitCommonDirectory: path.join(value.root, '.git')
+    });
+    expect(git(value.root, 'worktree', 'list', '--porcelain')).toContain(lease.owner.candidateRoot);
     await lease.release();
     lease = await acquireLocalCandidateWorktree(value.input, worktreePhysicalCloseoutOperations);
     expect(lease.reused).toBe(true);
     expect(git(lease.owner.candidateRoot, 'rev-parse', 'HEAD')).toBe(value.input.candidate.headSha);
     expect(git(lease.owner.candidateRoot, 'status', '--porcelain=v1')).toBe('');
     expect(await lease.closeout()).toBe('removed');
-    expect(existsSync(lease.owner.candidateRoot)).toBe(false);
-    expect(existsSync(markerPath)).toBe(false);
-  } finally { await lease?.release(); rmSync(value.root, { recursive: true, force: true }); }
+    expect(lstatSync(lease.owner.candidateRoot, { throwIfNoEntry: false })).toBeUndefined();
+    expect(lstatSync(markerPath, { throwIfNoEntry: false })).toBeUndefined();
+    expect(git(value.root, 'worktree', 'list', '--porcelain')).not.toContain(lease.owner.candidateRoot);
+  }, async () => {
+    await lease?.release();
+    rmSync(value.ownedRoot, { recursive: true, force: true });
+  });
 }, 30_000);
 
 for (const residue of ['present', 'absent'] as const) {
   test.skipIf(process.platform !== 'linux')(`unresolved native add with ${residue} residue forbids the next same-identity acquisition`, async () => {
     const value = fixture();
     const control = path.join(value.root, '.tmp', 'native-add-control');
-    mkdirSync(control, { recursive: true });
     const fifo = path.join(control, 'gate');
-    const fifoResult = spawnSync('mkfifo', [fifo], { encoding: 'utf8' });
-    if (fifoResult.status !== 0) throw new Error(fifoResult.stderr);
-    const shellQuote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
     const hooks = path.join(control, 'hooks');
-    mkdirSync(hooks);
-    writeFileSync(path.join(hooks, 'post-checkout'), `#!/bin/sh\ncat ${shellQuote(fifo)} >/dev/null\n`, { mode: 0o700 });
     let nativeChild: ReturnType<typeof spawn> | undefined;
     let nativeClosed: Promise<void> | undefined;
     let writer: number | undefined;
     let nativeStarts = 0;
     let nativeExit: number | null | undefined;
-    const failureActor = createLocalGitWorktreeAddFailureActorForTests({ phase: 'after-start-admission',
-      fail: async (input) => {
-        nativeStarts++;
-        // A native Git root is genuinely still active. The present case has
-        // completed checkout and waits in a fixture-only hook; the absent case
-        // waits while reading its fixture-only include before creation begins.
-        nativeChild = spawn(input.executablePath, [
-          '-c', `core.hooksPath=${residue === 'present' ? hooks : '/dev/null'}`,
-          ...(residue === 'absent' ? ['-c', `include.path=${fifo}`] : []),
-          'worktree', 'add', '--detach', '--', input.candidateRoot, input.headSha
-        ], { cwd: input.cwd, env: input.environment, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-        nativeChild.stdout?.resume();
-        nativeChild.stderr?.resume();
-        nativeClosed = new Promise<void>((resolve, reject) => {
-          nativeChild!.once('error', reject);
-          nativeChild!.once('close', (code) => { nativeExit = code; resolve(); });
-        });
-        const deadline = Date.now() + 5_000;
-        for (;;) {
-          try { writer = openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK); break; }
-          catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENXIO' || Date.now() >= deadline) throw error;
-            await delay(5);
+    let nativeMayBeRunning = false;
+    let nativeTreeClosed = false;
+    await settleWorkspaceCallback(async () => {
+      mkdirSync(control, { recursive: true });
+      const fifoResult = spawnSync('mkfifo', [fifo], { encoding: 'utf8' });
+      if (fifoResult.status !== 0) throw new Error(fifoResult.stderr);
+      const shellQuote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+      mkdirSync(hooks);
+      writeFileSync(path.join(hooks, 'post-checkout'), `#!/bin/sh\ncat ${shellQuote(fifo)} >/dev/null\n`, { mode: 0o700 });
+      const failureActor = createLocalGitWorktreeAddFailureActorForTests({ phase: 'after-start-admission',
+        fail: async (input) => {
+          nativeStarts++;
+          // A native Git root is genuinely still active. The present case has
+          // completed checkout and waits in a fixture-only hook; the absent case
+          // waits while reading its fixture-only include before creation begins.
+          nativeMayBeRunning = true;
+          nativeChild = spawn(input.executablePath, [
+            '-c', `core.hooksPath=${residue === 'present' ? hooks : '/dev/null'}`,
+            ...(residue === 'absent' ? ['-c', `include.path=${fifo}`] : []),
+            'worktree', 'add', '--detach', '--', input.candidateRoot, input.headSha
+          ], { cwd: input.cwd, env: input.environment, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+          nativeChild.stdout?.resume();
+          nativeChild.stderr?.resume();
+          nativeClosed = new Promise<void>((resolve, reject) => {
+            nativeChild!.once('error', reject);
+            nativeChild!.once('close', (code) => { nativeExit = code; resolve(); });
+          });
+          const deadline = Date.now() + 5_000;
+          for (;;) {
+            try { writer = openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK); break; }
+            catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== 'ENXIO' || Date.now() >= deadline) throw error;
+              await delay(5);
+            }
           }
+          expect(nativeChild.exitCode).toBeNull();
+          process.kill(nativeChild.pid!, 0);
+          throw new Error('fixture native add termination is genuinely unproven');
         }
-        expect(nativeChild.exitCode).toBeNull();
-        process.kill(nativeChild.pid!, 0);
-        throw new Error('fixture native add termination is genuinely unproven');
-      }
-    });
-    try {
+      });
       // Keep a genuine but never-started owner attempt for the same target.
       // Repointing JSON at it must not bypass a different unresolved add.
       const preparedFailure = createLocalGitWorktreeAddFailureActorForTests({ phase: 'before-start',
@@ -221,8 +270,9 @@ for (const residue of ['present', 'absent'] as const) {
       expect(JSON.parse(markerBytes.toString('utf8')).attempt.phase).toBe('in-flight-or-unresolved');
       expect(existsSync(target)).toBe(residue === 'present');
       if (residue === 'present') {
-        expect(git(target, 'rev-parse', 'HEAD')).toBe(value.input.candidate.headSha);
-        expect(git(target, 'rev-parse', 'HEAD^{tree}')).toBe(value.input.candidate.headTreeSha);
+        const [headSha, headTreeSha] = git(target, 'rev-parse', 'HEAD', 'HEAD^{tree}').split(/\r?\n/u);
+        expect(headSha).toBe(value.input.candidate.headSha);
+        expect(headTreeSha).toBe(value.input.candidate.headTreeSha);
         expect(git(target, 'status', '--porcelain=v1')).toBe('');
       }
       await expect(acquireLocalCandidateWorktree(value.input, worktreePhysicalCloseoutOperations)).rejects.toMatchObject({ reason: 'attempt-unresolved' });
@@ -246,30 +296,43 @@ for (const residue of ['present', 'absent'] as const) {
       }
       expect(nativeChild!.exitCode).toBeNull();
       process.kill(nativeChild!.pid!, 0);
-    } finally {
-      // Remove only the fixture gate before EOF so a second native config read
-      // cannot block on reopening the same FIFO. Join precedes repository cleanup.
-      rmSync(fifo, { force: true });
-      if (writer !== undefined) closeSync(writer);
-      if (nativeChild !== undefined && nativeClosed !== undefined) {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const closed = await Promise.race([nativeClosed.then(() => true), new Promise<false>((resolve) => {
-          timer = setTimeout(() => resolve(false), 5_000);
-        })]);
-        if (timer !== undefined) clearTimeout(timer);
-        if (!closed) {
-          try { process.kill(-nativeChild.pid!, 'SIGKILL'); } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    }, async () => {
+      await settleResourcesAsync({ cleanup: [
+        // Unlink and close are independent release attempts. A failed unlink
+        // must not strand the writer or skip the native process-group join.
+        { label: 'native-add fixture FIFO', settle: () => rmSync(fifo, { force: true }) },
+        { label: 'native-add fixture writer', settle: () => { if (writer !== undefined) closeSync(writer); } },
+        { label: 'native-add fixture process group', settle: async () => {
+          if (!nativeMayBeRunning) return;
+          if (nativeChild === undefined || nativeClosed === undefined) {
+            throw new Error('Fixture native Git process-group settlement is unproven; repository retained.');
           }
-          await nativeClosed;
-        }
-        expect(nativeChild.exitCode !== null || nativeChild.signalCode !== null).toBe(true);
-        if (closed) expect(nativeExit).toBe(0);
-        try { process.kill(-nativeChild.pid!, 0); throw new Error('Fixture native Git process group remains live.'); }
-        catch (error) { expect((error as NodeJS.ErrnoException).code).toBe('ESRCH'); }
-      }
-      rmSync(value.root, { recursive: true, force: true });
-    }
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          let closed: boolean;
+          try {
+            closed = await Promise.race([nativeClosed.then(() => true), new Promise<false>((resolve) => {
+              timer = setTimeout(() => resolve(false), 5_000);
+            })]);
+          } finally { if (timer !== undefined) clearTimeout(timer); }
+          if (!closed) {
+            try { process.kill(-nativeChild.pid!, 'SIGKILL'); } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+            }
+            await nativeClosed;
+          }
+          expect(nativeChild.exitCode !== null || nativeChild.signalCode !== null).toBe(true);
+          if (closed) expect(nativeExit).toBe(0);
+          try { process.kill(-nativeChild.pid!, 0); throw new Error('Fixture native Git process group remains live.'); }
+          catch (error) { expect((error as NodeJS.ErrnoException).code).toBe('ESRCH'); }
+          nativeTreeClosed = true;
+        } },
+        { label: 'native-add fixture repository', settle: () => {
+          // A rejection or root close alone never authorizes deletion beneath
+          // an unresolved writer. Preserve the original group-absence fence.
+          if (!nativeMayBeRunning || nativeTreeClosed) rmSync(value.ownedRoot, { recursive: true, force: true });
+        } }
+      ] });
+    });
   }, 30_000);
 }
 
@@ -290,7 +353,7 @@ for (const interruptedReplacement of [false, true]) {
   test.skipIf(interruptedReplacement && process.platform !== 'win32')(interruptedReplacement
     ? 'Windows restart recovers the quarantined candidate marker without manufacturing prior Git closure'
     : 'restart cannot reconstruct authentic prior Git closure from candidate marker JSON', async () => {
-    await withFixture(async (value, lease) => {
+    await withFixture(async (value, lease, command) => {
       await lease.release();
       const bytes = readFileSync(lease.markerPath);
       if (interruptedReplacement) {
@@ -310,13 +373,13 @@ for (const interruptedReplacement of [false, true]) {
             'after-preimage-quarantine'
           )
         })).toThrow('interrupted at after-preimage-quarantine');
-        expect(existsSync(lease.markerPath)).toBe(false);
+        expect(lstatSync(lease.markerPath, { throwIfNoEntry: false })).toBeUndefined();
       }
-      const modulePath = path.resolve(import.meta.dirname, '../../src/adapters/verification/platform/ci/runtime/local-candidate-worktree.ts');
+      const modulePath = path.resolve(import.meta.dirname, '../../../src/adapters/verification/platform/ci/runtime/local-candidate-worktree.ts');
       const source = `import { acquireLocalCandidateWorktree } from ${JSON.stringify(modulePath)};
         try { const lease = await acquireLocalCandidateWorktree(${JSON.stringify(value.input)}); await lease.release(); process.exitCode = 2; }
         catch (error) { console.log(JSON.stringify({ reason: error.reason })); }`;
-      const result = await runRetainedBunTestCommand(['-e', source], { cwd: value.root, env: process.env,
+      const result = await command(['-e', source], { cwd: value.root, env: process.env,
         timeoutMs: 10_000 });
       expect(result.code).toBe(0);
       expect(JSON.parse(result.stdout.trim())).toEqual({ reason: 'prior-attempt-closure-unavailable' });

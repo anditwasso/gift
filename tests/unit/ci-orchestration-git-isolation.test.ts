@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { expect, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
 
 import {
   GitReadAuthorityError,
@@ -25,7 +25,8 @@ import {
 } from '../../src/adapters/verification/platform/ci/runtime/ci-orchestration-core.ts';
 import { selectTestsForSources } from '../../src/adapters/verification/platform/test-impact/runtime/impact.ts';
 import { selectSlowTestRiskClosure } from '../../src/adapters/verification/platform/test-impact/slow-risk-selection.ts';
-import { ResourceCompositeSettlementError } from '../../src/execution/resource-settlement.ts';
+import { ResourceCompositeSettlementError, settleResources, settleResourcesAsync } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 function git(repositoryRoot: string, args: readonly string[]): string {
   const result = spawnSync('git', [...args], {
@@ -38,23 +39,90 @@ function git(repositoryRoot: string, args: readonly string[]): string {
   return result.stdout.trim();
 }
 
-test('CI orchestration Git observations ignore ambient repository redirection', async () => {
+// The two scenario commits are linear; query both immutable tips after the
+// second commit, without an intermediate rev-parse process.
+function twoCommitFixtureTips(repositoryRoot: string): readonly [string, string] {
+  const tips = git(repositoryRoot, ['rev-parse', 'HEAD^', 'HEAD']).split(/\r?\n/u);
+  if (tips.length !== 2 || tips.some(value => !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(value))) {
+    throw new Error('Expected exactly two native Git commit identities');
+  }
+  return tips as [string, string];
+}
+
+// Empty and committed native Git baselines are shared only as preparation.
+// Every scenario copies its physical index, config and refs before any
+// scenario-specific writes; observed GitRead work is never shared.
+let emptyGitOrchestrationBase: string | undefined;
+let committedGitOrchestrationBase: string | undefined;
+afterAll(() => {
+  settleResources({ cleanup: [
+    { label: 'committed-git-base', settle: () => {
+      if (committedGitOrchestrationBase !== undefined) {
+        rmSync(committedGitOrchestrationBase, { recursive: true, force: true });
+        committedGitOrchestrationBase = undefined;
+      }
+    } },
+    { label: 'empty-git-base', settle: () => {
+      if (emptyGitOrchestrationBase !== undefined) {
+        rmSync(emptyGitOrchestrationBase, { recursive: true, force: true });
+        emptyGitOrchestrationBase = undefined;
+      }
+    } }
+  ] });
+});
+
+function prepareGitOrchestrationRepository(repositoryRoot: string): void {
+  if (emptyGitOrchestrationBase === undefined) {
+    const base = mkdtempSync(path.join(tmpdir(), 'sec-ci-git-empty-base-'));
+    try {
+      git(base, ['init', '--quiet', '--initial-branch=main']);
+      emptyGitOrchestrationBase = base;
+    } catch (error) {
+      try { rmSync(base, { recursive: true, force: true }); }
+      catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], 'CI Git empty-base setup and cleanup failed');
+      }
+      throw error;
+    }
+  }
+  cpSync(emptyGitOrchestrationBase, repositoryRoot, { recursive: true });
+}
+
+// Two GitRead cases share only committed source; their budget, environment,
+// observed operations and cleanup remain independent.
+function prepareCommittedGitOrchestrationRepository(repositoryRoot: string): void {
+  if (committedGitOrchestrationBase === undefined) {
+    const base = mkdtempSync(path.join(tmpdir(), 'sec-ci-git-committed-base-'));
+    try {
+      prepareGitOrchestrationRepository(base);
+      writeFileSync(path.join(base, 'fixture.txt'), 'base\n', 'utf8');
+      writeFileSync(path.join(base, 'removed.txt'), 'removed\n', 'utf8');
+      git(base, ['add', 'fixture.txt', 'removed.txt']);
+      git(base, ['-c', 'user.name=SEC Test', '-c', 'user.email=sec-test@example.invalid',
+        'commit', '--quiet', '-m', 'base']);
+      committedGitOrchestrationBase = base;
+    } catch (error) {
+      try { rmSync(base, { recursive: true, force: true }); }
+      catch (cleanupError) {
+        throw new AggregateError([error, cleanupError], 'CI committed Git base and cleanup failed');
+      }
+      throw error;
+    }
+  }
+  cpSync(committedGitOrchestrationBase, repositoryRoot, { recursive: true });
+}
+
+test.serial('CI orchestration Git observations ignore ambient repository redirection', async () => {
   const repositoryRoot = mkdtempSync(path.join(tmpdir(), 'sec-ci-git-isolation-'));
   const previousGitDir = process.env.GIT_DIR;
+  let primary: Readonly<{ label: string; error: unknown }> | undefined;
   try {
-    git(repositoryRoot, ['init', '--quiet', '--initial-branch=main']);
-    git(repositoryRoot, ['config', 'user.name', 'SEC Test']);
-    git(repositoryRoot, ['config', 'user.email', 'sec-test@example.invalid']);
-    writeFileSync(path.join(repositoryRoot, 'fixture.txt'), 'base\n', 'utf8');
-    writeFileSync(path.join(repositoryRoot, 'removed.txt'), 'removed\n', 'utf8');
-    git(repositoryRoot, ['add', 'fixture.txt', 'removed.txt']);
-    git(repositoryRoot, ['commit', '--quiet', '-m', 'base']);
-    const baseSha = git(repositoryRoot, ['rev-parse', 'HEAD']);
+    prepareCommittedGitOrchestrationRepository(repositoryRoot);
     writeFileSync(path.join(repositoryRoot, 'fixture.txt'), 'head\n', 'utf8');
     unlinkSync(path.join(repositoryRoot, 'removed.txt'));
-    git(repositoryRoot, ['add', 'fixture.txt', 'removed.txt']);
-    git(repositoryRoot, ['commit', '--quiet', '-m', 'head']);
-    const headSha = git(repositoryRoot, ['rev-parse', 'HEAD']);
+    git(repositoryRoot, ['-c', 'user.name=SEC Test', '-c', 'user.email=sec-test@example.invalid',
+      'commit', '-a', '--quiet', '-m', 'head']);
+    const [baseSha, headSha] = twoCommitFixtureTips(repositoryRoot);
 
     process.env.GIT_DIR = path.join(repositoryRoot, 'nonexistent-ambient.git');
 
@@ -72,22 +140,24 @@ test('CI orchestration Git observations ignore ambient repository redirection', 
       })]);
       expect(session.executableBytes).toBe(admittedExecutableBytes);
     });
+  } catch (error) {
+    primary = { label: 'ci-git-isolation', error };
   } finally {
-    if (previousGitDir === undefined) delete process.env.GIT_DIR;
-    else process.env.GIT_DIR = previousGitDir;
-    rmSync(repositoryRoot, { recursive: true, force: true });
+    await settleResourcesAsync({ primary, cleanup: [
+      { label: 'ambient-git-dir', settle: () => {
+        if (previousGitDir === undefined) delete process.env.GIT_DIR;
+        else process.env.GIT_DIR = previousGitDir;
+      } },
+      { label: 'fixture-root', settle: () => { rmSync(repositoryRoot, { recursive: true, force: true }); } }
+    ] });
   }
 });
 
 test('GitRead phases share aggregate process budget and parent deadline', async () => {
   const repositoryRoot = mkdtempSync(path.join(tmpdir(), 'sec-ci-git-operation-'));
+  let primary: Readonly<{ label: string; error: unknown }> | undefined;
   try {
-    git(repositoryRoot, ['init', '--quiet', '--initial-branch=main']);
-    git(repositoryRoot, ['config', 'user.name', 'SEC Test']);
-    git(repositoryRoot, ['config', 'user.email', 'sec-test@example.invalid']);
-    writeFileSync(path.join(repositoryRoot, 'fixture.txt'), 'fixture\n', 'utf8');
-    git(repositoryRoot, ['add', 'fixture.txt']);
-    git(repositoryRoot, ['commit', '--quiet', '-m', 'fixture']);
+    prepareCommittedGitOrchestrationRepository(repositoryRoot);
 
     let processFailure: unknown;
     try {
@@ -195,9 +265,10 @@ test('GitRead phases share aggregate process budget and parent deadline', async 
       () => { detachedOperationSettled = true; },
       () => { detachedOperationSettled = true; }
     );
-    await new Promise<void>((resolve) => setTimeout(resolve, 5));
-    expect(detachedOperationSettled).toBe(false);
-    await detachedOperation;
+    await settleWorkspaceCallback(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 5));
+      expect(detachedOperationSettled).toBe(false);
+    }, async () => { await detachedOperation; });
     expect(detachedPhaseCompleted).toBe(true);
 
     const outerFailure = new Error('outer operation failed');
@@ -235,21 +306,23 @@ test('GitRead phases share aggregate process budget and parent deadline', async 
     expect(phaseSettlement.failures[1]?.error).toBeInstanceOf(Error);
     expect((phaseSettlement.failures[1]?.error as Error).message)
       .toBe('Git read operation phase requires one live non-reentrant owner-issued scope.');
+  } catch (error) {
+    primary = { label: 'ci-git-operation', error };
   } finally {
-    rmSync(repositoryRoot, { recursive: true, force: true });
+    await settleResourcesAsync({ primary, cleanup: [
+      { label: 'fixture-root', settle: () => { rmSync(repositoryRoot, { recursive: true, force: true }); } }
+    ] });
   }
 });
 
 test('trusted-base TestImpact reads a new candidate module graph from exact Git objects', async () => {
   const repositoryRoot = mkdtempSync(path.join(tmpdir(), 'sec-ci-candidate-impact-'));
+  let primary: Readonly<{ label: string; error: unknown }> | undefined;
   try {
-    git(repositoryRoot, ['init', '--quiet', '--initial-branch=main']);
-    git(repositoryRoot, ['config', 'user.name', 'SEC Test']);
-    git(repositoryRoot, ['config', 'user.email', 'sec-test@example.invalid']);
+    prepareGitOrchestrationRepository(repositoryRoot);
     writeFileSync(path.join(repositoryRoot, 'README.md'), 'base\n', 'utf8');
     git(repositoryRoot, ['add', 'README.md']);
-    git(repositoryRoot, ['commit', '--quiet', '-m', 'base']);
-    const baseSha = git(repositoryRoot, ['rev-parse', 'HEAD']);
+    git(repositoryRoot, ['-c', 'user.name=SEC Test', '-c', 'user.email=sec-test@example.invalid', 'commit', '--quiet', '-m', 'base']);
 
     mkdirSync(path.join(repositoryRoot, 'src', 'candidate'), { recursive: true });
     mkdirSync(path.join(repositoryRoot, '.documentation'), { recursive: true });
@@ -295,8 +368,8 @@ test('trusted-base TestImpact reads a new candidate module graph from exact Git 
     writeFileSync(path.join(repositoryRoot, 'tests', 'unit', 'candidate-only.test.ts'),
       "import { candidateOnly } from '../../src/candidate/candidate-only.ts'; void candidateOnly;\n", 'utf8');
     git(repositoryRoot, ['add', 'src/candidate', 'tests', 'docs', '.documentation']);
-    git(repositoryRoot, ['commit', '--quiet', '-m', 'candidate']);
-    const candidateSha = git(repositoryRoot, ['rev-parse', 'HEAD']);
+    git(repositoryRoot, ['-c', 'user.name=SEC Test', '-c', 'user.email=sec-test@example.invalid', 'commit', '--quiet', '-m', 'candidate']);
+    const [baseSha, candidateSha] = twoCommitFixtureTips(repositoryRoot);
 
     // The physical checkout is old-main. Only immutable candidate objects may
     // contribute source bytes to the provider.
@@ -358,7 +431,11 @@ test('trusted-base TestImpact reads a new candidate module graph from exact Git 
       owners: ['candidate']
     });
     expect(selectSlowTestRiskClosure(['docs/candidate.md'], warmProvider).resolved).toBe(true);
+  } catch (error) {
+    primary = { label: 'ci-candidate-impact', error };
   } finally {
-    rmSync(repositoryRoot, { recursive: true, force: true });
+    await settleResourcesAsync({ primary, cleanup: [
+      { label: 'fixture-root', settle: () => { rmSync(repositoryRoot, { recursive: true, force: true }); } }
+    ] });
   }
 });

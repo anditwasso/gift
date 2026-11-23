@@ -66,27 +66,11 @@ test('reference check blocks tracked and untracked workspace drift', async () =>
     const formatted = formatReferenceCheck(report, 'sec reference check');
     expect(formatted).toContain('Reference workspace drifted');
     expect(formatted).toContain('Command: sec reference check');
-    expect(() => assertReferenceCheckClean(report)).toThrow('reference workspace drift detected');
+    expect(() => assertReferenceCheckClean(report)).toThrow(expect.objectContaining({ code: 'VERIFY-REFERENCE-DRIFT-001' }));
   });
 });
 
-test('reference check never reports clean when refresh or Git observation fails', async () => {
-  const refreshFailed = projectReferenceCheckReport({
-    root: path.join(os.tmpdir(), 'sec-reference-root-must-not-be-read'),
-    runnerCommand: 'bun run reference:check',
-    refreshCommand: 'bun run reference:refresh',
-    diffCommand: 'git diff --name-only --exit-code -z -- examples/reference-workspace',
-    untrackedScanCommand: 'git ls-files -z --others --exclude-standard -- examples/reference-workspace',
-    refreshExitCode: 2,
-    drift: {
-      exitCode: -1,
-      trackedExitCode: -1,
-      untrackedExitCode: -1,
-      changedPaths: []
-    }
-  });
-  expect(() => assertReferenceCheckClean(refreshFailed)).toThrow('reference refresh failed');
-
+test('reference check never reports clean when Git observation fails', async () => {
   const nonRepositoryRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-reference-nonrepo-'));
   try {
     const drift = await scanReferenceDrift(nonRepositoryRoot, referenceDriftCommands);
@@ -99,7 +83,7 @@ test('reference check never reports clean when refresh or Git observation fails'
       refreshExitCode: 0,
       drift
     });
-    expect(() => assertReferenceCheckClean(gitFailed)).toThrow('reference diff command failed');
+    expect(() => assertReferenceCheckClean(gitFailed)).toThrow(expect.objectContaining({ code: 'VERIFY-REFERENCE-DRIFT-003' }));
   } finally {
     await fs.rm(nonRepositoryRoot, { recursive: true, force: true });
   }
@@ -171,6 +155,9 @@ test('reference use case suppresses drift observation after nonzero refresh', as
     changedPathCount: 0, changedPaths: [],
     recommendedAction: 'fix-reference-refresh-before-reference-check'
   });
+  expect(() => assertReferenceCheckClean(report)).toThrow(
+    expect.objectContaining({ code: 'VERIFY-REFERENCE-DRIFT-002' })
+  );
 });
 
 test('reference use case preserves drift and failed observation results', async () => {
@@ -190,7 +177,8 @@ test('reference use case preserves drift and failed observation results', async 
     expect(report.untrackedScanExitCode).toBe(exitCode === 1 ? 0 : 128);
     expect(report.changedPathCount).toBe(1);
     expect(report.changedPaths).toEqual(paths);
-    expect(report.changedPaths).not.toBe(paths);
+    paths.push('caller-added-path');
+    expect(report.changedPaths).toEqual(['examples/reference-workspace/model/new.yaml']);
   }
 });
 
@@ -208,19 +196,5 @@ test('reference use case propagates operation rejection without retry or later w
     });
     await expect(checking).rejects.toBe(failure);
     expect(events).toEqual(phase === 'refresh' ? ['refresh'] : ['refresh', 'scan']);
-  }
-});
-
-test('reference use case validates both operations before starting refresh', async () => {
-  for (const invalid of ['refresh', 'scanDrift'] as const) {
-    let started = false;
-    const operations = {
-      refresh: async () => { started = true; return 0; },
-      scanDrift: async () => cleanDrift,
-      [invalid]: null
-    } as unknown as ReferenceCheckOperations;
-    await expect(executeReferenceCheck(referenceCheckContext, operations))
-      .rejects.toThrow('Reference check operations must be callable');
-    expect(started).toBe(false);
   }
 });

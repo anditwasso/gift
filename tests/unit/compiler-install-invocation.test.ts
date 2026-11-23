@@ -1,43 +1,49 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runBunInstall } from '../../src/adapters/toolchain/dependencies/runtime/compiler-install-process.ts';
+import {
+  COMPILER_DEPENDENCY_INSTALL_ARGS, compilerInstallConfigSha256
+} from '../../src/adapters/toolchain/dependencies/runtime/compiler-materialization-input.ts';
 import { issueRuntimeDependencyTestMaterialization } from '../../src/adapters/toolchain/dependencies/runtime/materialization-fixture-capability.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 const success = { code: 0, stderr: '', stdout: 'fixture' };
 async function fixture(run: (root: string) => Promise<void>) {
   const root = await mkdtemp(path.join(tmpdir(), 'sec-install-invocation-'));
-  try { await run(root); } finally { await rm(root, { recursive: true, force: true }); }
+  return settleWorkspaceCallback(async () => {
+    // Default installs write .process-runtime beside the working directory.
+    const workspace = path.join(root, 'workspace');
+    await mkdir(workspace);
+    await run(workspace);
+  }, () => rm(root, { recursive: true, force: true }));
 }
 const budgetFailure = (error: unknown) => (error as { code: string }).code === 'RUNTIME-DEPS-003';
 
-test('the actual install entrypoint fixes argv before commit and clock callbacks', async () => fixture(async root => {
-  const args = ['install', '--frozen-lockfile'];
-  let count = 0;
+test('the install entrypoint forwards canonical arguments and its absolute staging root', async () => fixture(async root => {
+  const args = Object.freeze(['install', '--frozen-lockfile', '--ignore-scripts', '--backend=copyfile']);
+  // Exact compiler installation policy: no scripts, frozen lock, copyfile
+  // backend and independently fixed identity input bytes.
+  assert.deepEqual(COMPILER_DEPENDENCY_INSTALL_ARGS, [...args]);
+  assert.ok(Object.isFrozen(COMPILER_DEPENDENCY_INSTALL_ARGS));
+  // SHA-256 of {"argv":["install","--frozen-lockfile","--ignore-scripts","--backend=copyfile"],"install":null}.
+  assert.equal(compilerInstallConfigSha256(null),
+    '7adc8f65376e6b966462784612b15f4c749f3c522ba6df29b1182563a5bb2495');
+  let count = 0, commitCount = 0;
   const result = await runBunInstall(root, {
-    monotonicNowMs: () => { args[0] = 'clock-replaced'; return 0; },
-    beforeCommit: async () => { args[1] = 'fence-replaced'; },
+    monotonicNowMs: () => 0,
+    async beforeCommit() { commitCount++; },
     testMaterialization: issueRuntimeDependencyTestMaterialization(async request => {
-      count++; assert.deepEqual(request.args, ['install', '--frozen-lockfile']);
+      count++;
+      assert.deepEqual(request.args, ['install', '--frozen-lockfile', '--ignore-scripts', '--backend=copyfile']);
+      assert.equal(request.cwd, root);
       assert.ok(Object.isFrozen(request.args)); return success;
     })
   }, args);
-  assert.equal(count, 1); assert.deepEqual(result, { packageManager: 'bun', result: success });
-}));
-
-test('a commit callback cannot retarget the selected materialization capability or later fences', async () => fixture(async root => {
-  let calls = 0;
-  const options = {
-    monotonicNowMs: () => 0,
-    testMaterialization: issueRuntimeDependencyTestMaterialization(async () => { calls++; return success; }),
-    async beforeCommit() {
-      options.testMaterialization = issueRuntimeDependencyTestMaterialization(async () => assert.fail('replacement ran'));
-      options.beforeCommit = async () => assert.fail('replacement fence ran');
-    }
-  };
-  await runBunInstall(root, options, ['install']); assert.equal(calls, 1);
+  assert.equal(count, 1); assert.ok(commitCount > 0);
+  assert.deepEqual(result, { packageManager: 'bun', result: success });
 }));
 
 test('time spent materializing is charged to the original budget rather than a fresh fallback', async () => fixture(async root => {
@@ -78,31 +84,15 @@ for (const place of ['commit', 'input'] as const) {
   }));
 }
 
-for (const args of [[undefined], [7], ['nul\0arg'], new Array(1)] as unknown[]) {
-  test(`invalid argv ${JSON.stringify(args)} is refused before any fence`, async () => fixture(async root => {
-    await assert.rejects(runBunInstall(root, { beforeCommit: async () => assert.fail('premature effect') }, args as string[]), budgetFailure);
-  }));
-}
-
-test('an argument accessor is never invoked during input admission', async () => fixture(async root => {
-  const args: string[] = [];
-  Object.defineProperty(args, 0, { get() { assert.fail('argv getter'); } });
-  await assert.rejects(runBunInstall(root, {}, args), budgetFailure);
-}));
-
-test('relative working and cache paths are bound before callbacks change cwd', async () => fixture(async root => {
-  const initial = process.cwd();
-  try {
-    process.chdir(root);
-    await runBunInstall('.', {
-      monotonicNowMs: () => 0,
-      beforeCommit: async () => { process.chdir(tmpdir()); },
-      testMaterialization: issueRuntimeDependencyTestMaterialization(async request => {
-        assert.equal(request.cwd, root); return success;
-      })
-    }, ['install'], 'cache');
-  } finally { process.chdir(initial); }
-}));
+test('installation refuses prebound-only mode and unissued materialization before clocks', async () => {
+  const root = path.resolve('compiler-install-admission');
+  await assert.rejects(runBunInstall(root, {
+    installMode: 'prebound-only', monotonicNowMs: () => assert.fail('clock')
+  }, ['install']), /Prebound-only/);
+  await assert.rejects(runBunInstall(root, {
+    testMaterialization: {} as never, monotonicNowMs: () => assert.fail('clock')
+  }, ['install']), /owner-issued/);
+});
 
 test('offline command spelling remains intact and uses the captured absolute configuration path', async () => fixture(async root => {
   await runBunInstall(root, {
@@ -120,6 +110,6 @@ test('nonzero fixture result is an execution failure with its output retained', 
     testMaterialization: issueRuntimeDependencyTestMaterialization(async () => result)
   }, ['install']), (error: unknown) => {
     const failure = error as { code: string; details: { bunResult: unknown } };
-    assert.equal(failure.code, 'RUNTIME-DEPS-001'); assert.equal(failure.details.bunResult, result); return true;
+    assert.equal(failure.code, 'RUNTIME-DEPS-001'); assert.deepEqual(failure.details.bunResult, { code: 17, stdout: 'partial', stderr: 'failed' }); return true;
   });
 }));

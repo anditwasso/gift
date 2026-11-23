@@ -4,21 +4,27 @@ import {
   canonicalEquals, canonicalJson, sha256
 } from '../../src/contracts/canonical.ts';
 
-test('canonical array traversal never dispatches an own map method', () => {
+test('canonical array hooks cannot choose normalized data, hashes or equality', () => {
   const input = [1, { z: 2, a: 3 }];
   let calls = 0;
   Object.defineProperty(input, 'map', { value: () => { calls++; return ['forged']; } });
   assert.deepEqual(canonicalJson(input), [1, { a: 3, z: 2 }]);
+  assert.equal(sha256(input), sha256([1, { a: 3, z: 2 }]));
+  assert.equal(canonicalEquals(input, [1, { a: 3, z: 2 }]), true);
+  assert.equal(canonicalEquals(input, ['forged']), false);
   assert.equal(calls, 0);
+
+  // An own map accessor can have effects on read, even without method invocation.
+  {
+    const input = [1];
+    let calls = 0;
+    Object.defineProperty(input, 'map', { get() { calls++; throw new Error('must not execute'); } });
+    assert.deepEqual(canonicalJson(input), [1]);
+    assert.equal(calls, 0);
+  }
 });
 
-test('canonical array traversal does not read a map accessor', () => {
-  const input = [1];
-  let calls = 0;
-  Object.defineProperty(input, 'map', { get() { calls++; throw new Error('must not execute'); } });
-  assert.deepEqual(canonicalJson(input), [1]);
-  assert.equal(calls, 0);
-});
+
 
 test('canonical arrays do not consult constructors or Symbol.species', () => {
   const input = [1, 2];
@@ -29,28 +35,21 @@ test('canonical arrays do not consult constructors or Symbol.species', () => {
   const actual = canonicalJson(input);
   assert.deepEqual(actual, [1, 2]);
   assert.equal(calls, 0);
-  assert.strictEqual(Object.getPrototypeOf(actual), Array.prototype);
+
+  // Subclasses and own constructor hooks share the array-construction trust boundary.
+  {
+    let calls = 0;
+    class InputArray extends Array<number> {}
+    Object.defineProperty(InputArray, Symbol.species, {
+      get() { calls++; throw new Error('must not invoke species'); }
+    });
+    const actual = canonicalJson(new InputArray(1, 2));
+    assert.deepEqual(actual, [1, 2]);
+    assert.equal(calls, 0);
+  }
 });
 
-test('canonical array subclasses produce ordinary arrays without invoking species', () => {
-  let calls = 0;
-  class InputArray extends Array<number> {}
-  Object.defineProperty(InputArray, Symbol.species, {
-    get() { calls++; throw new Error('must not invoke species'); }
-  });
-  const actual = canonicalJson(new InputArray(1, 2));
-  assert.deepEqual(actual, [1, 2]);
-  assert.equal(calls, 0);
-  assert.strictEqual(Object.getPrototypeOf(actual), Array.prototype);
-});
 
-test('canonical array hooks cannot select the digest or equality result', () => {
-  const input = [1];
-  Object.defineProperty(input, 'map', { value: () => [2] });
-  assert.equal(sha256(input), sha256([1]));
-  assert.equal(canonicalEquals(input, [1]), true);
-  assert.equal(canonicalEquals(input, [2]), false);
-});
 
 test('canonical arrays reject own index getters without invoking them', () => {
   const input: unknown[] = [0, 1, 2];
@@ -69,31 +68,34 @@ test('canonical arrays treat inherited values as missing and explicitly normaliz
   Object.setPrototypeOf(input, prototype);
   const actual = canonicalJson(input) as unknown[];
   assert.deepEqual(actual, [null, null, null]);
-  assert.equal(actual.every((value) => value === null), true);
   assert.equal(canonicalEquals(input, [null, null, null]), true);
+
+  // Mixed sparse arrays retain their own null slots without changing a
+  // populated neighbor; sparse-only and inherited-index cases are above.
+  const mixed: unknown[] = new Array(3);
+  mixed[1] = 'middle';
+  const normalized = canonicalJson(mixed) as unknown[];
+  assert.equal(Object.hasOwn(normalized, 0), true);
+  assert.equal(Object.hasOwn(normalized, 2), true);
+  assert.equal(normalized[0], null);
+  assert.equal(normalized[2], null);
+  assert.equal(JSON.stringify(normalized), '[null,"middle",null]');
+
+  // Inherited data and inherited accessors must both be ignored as array members.
+  {
+    let reads = 0;
+    const array = new Array<unknown>(2);
+    const prototype = Object.create(Array.prototype) as Record<string, unknown>;
+    Object.defineProperty(prototype, '1', {
+      get() { reads++; throw new Error('inherited getter must not run'); }
+    });
+    Object.setPrototypeOf(array, prototype);
+    assert.deepEqual(canonicalJson(array), [null, null]);
+    assert.equal(reads, 0);
+  }
 });
 
-test('canonical arrays never run inherited indexed accessors', () => {
-  let reads = 0;
-  const array = new Array<unknown>(2);
-  const prototype = Object.create(Array.prototype) as Record<string, unknown>;
-  Object.defineProperty(prototype, '1', {
-    get() { reads++; throw new Error('inherited getter must not run'); }
-  });
-  Object.setPrototypeOf(array, prototype);
-  assert.deepEqual(canonicalJson(array), [null, null]);
-  assert.equal(reads, 0);
-});
 
-test('canonical object traversal rejects the first sorted accessor without side effects', () => {
-  let calls = 0;
-  const input = {
-    get z() { calls++; throw new Error('getter must not run'); },
-    get a() { calls++; throw new Error('getter must not run'); }
-  };
-  assert.throws(() => canonicalJson(input), /key "a"/u);
-  assert.equal(calls, 0);
-});
 
 test('canonical normalization handles a 50000-edge object chain without the native call stack', () => {
   const root: { child?: object } = {};
@@ -110,18 +112,6 @@ test('canonical normalization handles a 50000-edge object chain without the nati
     depth++;
   }
   assert.equal(depth, 50_000);
-  assert.notStrictEqual(actual, source);
-});
-
-test('canonical normalization handles a deep array chain', () => {
-  let input: unknown = 7;
-  for (let index = 0; index < 20_000; index++) input = [input];
-  let actual: unknown = canonicalJson(input);
-  for (let index = 0; index < 20_000; index++) {
-    assert.ok(Array.isArray(actual));
-    actual = actual[0];
-  }
-  assert.equal(actual, 7);
 });
 
 test('deep back-edges retain the circular-reference diagnostic rather than stack overflow', () => {

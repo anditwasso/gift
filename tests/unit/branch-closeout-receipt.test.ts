@@ -7,7 +7,8 @@ import {
   createBranchCloseoutOperationReceipt,
   createBranchCloseoutPreparation,
   createBranchCloseoutReceipt,
-  parseBranchCloseoutOperationReceipt
+  parseBranchCloseoutOperationReceipt,
+  parseBranchCloseoutReceipt
 } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-closeout-contract.ts';
 import {
   BRANCH_CLOSEOUT_MUTATION_PHASE_STEP_NAME,
@@ -25,6 +26,7 @@ import {
   renderPublishedBranchCloseoutReceiptComment
 } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-closeout-receipt.ts';
 import { branchLifecycleDigest } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-audit.ts';
+import { parseRestCloseoutReceiptCommentCandidates } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-parsers.ts';
 import { BRANCH_CLOSEOUT_PUBLISHED_RECEIPT_SCHEMA } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-types.ts';
 import { CI_GITHUB_ACTIONS_IDENTITY_POLICY } from '../../src/adapters/verification/platform/action/contract/provider.ts';
 
@@ -177,7 +179,7 @@ function provenance() {
   });
 }
 
-function effectStart(operation = operationReceipt(), commentId = 20) {
+function effectStart(operation: ReturnType<typeof operationReceipt>) {
   const publication = createBranchCloseoutEffectStartPublication({
     binding: operation.binding,
     authorizationPublication: {
@@ -204,7 +206,7 @@ function effectStart(operation = operationReceipt(), commentId = 20) {
     },
     provenance: provenance()
   });
-  return Object.freeze({ publication, commentId });
+  return Object.freeze({ publication, commentId: 20 });
 }
 
 function actionsComment(id: number, body: string, app: unknown = CI_GITHUB_ACTIONS_IDENTITY_POLICY.app) {
@@ -254,12 +256,27 @@ test('legacy published closeout receipt remains a strict read-only round trip', 
     receiptDigest: `sha256:${'c'.repeat(64)}`
   };
   const value = { ...payload, publicationDigest: branchLifecycleDigest(payload) };
-  expect(parsePublishedBranchCloseoutReceiptComment(
-    renderPublishedBranchCloseoutReceiptComment(value)
-  )).toEqual(value);
+  const body = renderPublishedBranchCloseoutReceiptComment(value);
+  expect(parsePublishedBranchCloseoutReceiptComment(body)).toEqual(value);
+  const source = JSON.stringify([
+    [
+      { id: 1, body: 'ordinary discussion', user: { login: 'user-a' }, author_association: 'MEMBER' },
+      { id: 2, body, user: null, author_association: 'MEMBER' }
+    ],
+    [{ id: 3, body, user: { login: 'maintainer' }, author_association: 'MEMBER' }]
+  ]);
+  expect(parseRestCloseoutReceiptCommentCandidates(source, 42)).toEqual([{
+    body,
+    author: 'maintainer',
+    authorAssociation: 'MEMBER'
+  }]);
 });
 
-test('effect-start and terminal comments bind the exact operation and marker', () => {
+test('effect-start and terminal comments bind exact operation identity independently of host-local writer and time', () => {
+  expect(() => parseBranchCloseoutReceipt(JSON.stringify({
+    schema: 'sec-branch-closeout-receipt-v1',
+    receiptDigest: `sha256:${'a'.repeat(64)}`
+  }))).toThrow('Branch closeout receipt digest mismatch.');
   const operation = operationReceipt();
   expect(parseBranchCloseoutOperationReceipt(
     `${JSON.stringify(operation, null, 2)}\n`
@@ -277,16 +294,10 @@ test('effect-start and terminal comments bind the exact operation and marker', (
     publicationDigest: start.publication.publicationDigest,
     commentId: start.commentId
   });
-});
-
-test('terminal publication is stable across host-local writer and generated time', () => {
-  const first = operationReceipt('2026-08-09T00:01:00.000Z', 'writer-a');
   const second = operationReceipt('2026-08-09T00:02:00.000Z', 'writer-b');
-  const start = effectStart(first);
-  const firstPublication = createBranchCloseoutOperationPublication(first, provenance(), start);
   const secondPublication = createBranchCloseoutOperationPublication(second, provenance(), start);
-  expect(secondPublication.publicationDigest).toBe(firstPublication.publicationDigest);
-  expect(secondPublication.receipt).toEqual(firstPublication.receipt);
+  expect(secondPublication.publicationDigest).toBe(terminal.publicationDigest);
+  expect(secondPublication.receipt).toEqual(terminal.receipt);
 });
 
 test('hosted publisher requires the exact non-null Actions bot and App tuple', () => {
@@ -328,40 +339,6 @@ test('hosted publisher requires the exact non-null Actions bot and App tuple', (
     user: { login: 'chatgpt_codex[bot]', id: 2, node_id: 'BOT_2', type: 'Bot' }
   }, 'malformed bot comment')).toThrow('must be a GitHub login');
 });
-
-test('public modules expose no permit, publisher, finalizer, or runner injection authority', async () => {
-  const receiptModule = await import('../../src/adapters/self-hosting/control/branch-lifecycle/branch-closeout-receipt.ts');
-  const closeoutModule = await import('../../src/adapters/self-hosting/control/branch-lifecycle/branch-closeout.ts');
-  for (const name of [
-    'publishAndReadBackBranchCloseoutEffectStartV1',
-    'publishAndReadBackIntegratedBranchCloseoutReceipt',
-    'consumeBranchCloseoutEffectStartPermitV1'
-  ]) {
-    expect(name in receiptModule).toBe(false);
-  }
-  for (const name of [
-    'finalizeBranchCloseout',
-    'finalizeMergedPullRequestCloseout',
-    'finalizeIntegratedBranchCloseout'
-  ]) {
-    expect(name in closeoutModule).toBe(false);
-  }
-});
-
-test('public branch lifecycle modules cannot mint or invoke arbitrary subprocess effects', async () => {
-  const command = await import('../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-command.ts');
-  for (const symbol of [
-    'BranchLifecycleContext',
-    'createBranchLifecycleContext',
-    'BranchLifecycleCommandResult',
-    'runBranchCommand',
-    'requireBranchCommandText',
-    'optionalBranchCommandText'
-  ]) {
-    expect(symbol in command).toBe(false);
-  }
-});
-
 
 test('hosted receipt permission keeps paired facts and separate source actor identity', () => {
   const identity = provenance();

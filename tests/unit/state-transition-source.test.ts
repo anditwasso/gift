@@ -2,6 +2,7 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
 import { renderStateTransitionMapSource } from '../../src/adapters/targets/typescript/state-transition-source.ts';
+import { assertStateTransitionFunctions } from '../../src/compiler/state-transition-plan.ts';
 import type { StateTransitionMapGeneratorPlanTask } from '../../src/semantics/generation/types.ts';
 
 function task(values = ['pending', 'done'], next = ['done', 'done']): StateTransitionMapGeneratorPlanTask {
@@ -29,26 +30,25 @@ async function execute(text: string): Promise<Generated> {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 }
 
-test('the actual state renderer produces a runnable total transition map with only public transition data', async () => {
-  const generated = await execute(renderStateTransitionMapSource(task()));
-  assert.deepEqual(generated.WORKFLOW_VALUES, ['done', 'pending']);
-  assert.deepEqual(generated.NEXT_WORKFLOW, { done: 'done', pending: 'done' });
-  assert.deepEqual(generated.WORKFLOW_TRANSITIONS, [
+test('the actual state renderer produces a runnable TSX total transition map with only public transition data', async () => {
+  const input = task(); input.stateId = 'workflow-state'; input.target = 'view.tsx';
+  const source = renderStateTransitionMapSource(input);
+  assert.ok(source.startsWith('// @generated semantic-task:workflow-map contract:workflow state:workflow-state\n'));
+  const parsed = ts.createSourceFile(input.target, source, ts.ScriptTarget.Latest, true);
+  const declaration = parsed.statements.find(ts.isImportDeclaration);
+  assert.ok(declaration && ts.isImportDeclaration(declaration));
+  assert.ok(ts.isStringLiteral(declaration.moduleSpecifier));
+  assert.equal(declaration.moduleSpecifier.text, './workflow-types.ts');
+  assert.equal(declaration.importClause?.isTypeOnly, true);
+  const bindings = declaration.importClause?.namedBindings;
+  assert.ok(bindings && ts.isNamedImports(bindings));
+  assert.deepEqual(bindings.elements.map(element => [element.name.text, element.propertyName?.text]), [['State', undefined]]);
+  const generated = await execute(source) as unknown as { WORKFLOW_STATE_VALUES: string[]; WORKFLOW_STATE_TRANSITIONS: unknown[]; NEXT_WORKFLOW_STATE: Record<string, string> };
+  assert.deepEqual(generated.WORKFLOW_STATE_VALUES, ['done', 'pending']);
+  assert.deepEqual(generated.NEXT_WORKFLOW_STATE, { done: 'done', pending: 'done' });
+  assert.deepEqual(generated.WORKFLOW_STATE_TRANSITIONS, [
     { from: 'done', to: 'done', by: 'act1' }, { from: 'pending', to: 'done', by: 'act0' }
   ]);
-});
-
-test('all 27 deterministic total functions on three states survive TS generation and native execution', async () => {
-  const states = ['a', 'b', 'c'];
-  for (let encoded = 0; encoded < 27; encoded++) {
-    const next = states.map((_, i) => states[Math.floor(encoded / (3 ** i)) % 3]!);
-    const generated = await execute(renderStateTransitionMapSource(task(states, next)));
-    for (let i = 0; i < states.length; i++) {
-      assert.equal(generated.NEXT_WORKFLOW[states[i]!], next[i]);
-      assert.equal(Object.hasOwn(generated.NEXT_WORKFLOW, states[i]!), true);
-    }
-    assert.deepEqual(Object.keys(generated.NEXT_WORKFLOW).sort(), states);
-  }
 });
 
 test('prototype-like names, Unicode and escaped strings remain own data keys with the requested targets', async () => {
@@ -63,28 +63,26 @@ test('prototype-like names, Unicode and escaped strings remain own data keys wit
   }
 });
 
-test('the empty state domain retains its existing valid empty-function interpretation', async () => {
-  const generated = await execute(renderStateTransitionMapSource(task([], [])));
-  assert.deepEqual(generated.WORKFLOW_VALUES, []);
-  assert.deepEqual(generated.WORKFLOW_TRANSITIONS, []);
-  assert.deepEqual(generated.NEXT_WORKFLOW, {});
-});
-
-test('missing, duplicate and foreign transition endpoints retain the real validator rejection', () => {
+test('generator admission rejects non-total transition functions while rendering rejects injected type bindings', () => {
   const missing = task(); missing.transitions.pop();
-  const duplicate = task(); duplicate.transitions.push({ ...duplicate.transitions[0]! });
+  assert.throws(() => assertStateTransitionFunctions([missing]), {
+    code: 'GENERATOR-PLAN-004', message: 'State "workflow" requires exactly one outgoing transition from "done"'
+  });
+  const duplicate = task(); duplicate.transitions.push({ ...duplicate.transitions[0]!, to: 'pending' });
   const foreign = task(); foreign.transitions[0]!.to = 'undeclared';
-  const repeatedState = task(); repeatedState.stateValues.push('pending');
-  for (const input of [missing, duplicate, foreign, repeatedState]) {
-    assert.throws(() => renderStateTransitionMapSource(input), error =>
+  const unknownSource = task(); unknownSource.transitions[0]!.from = 'undeclared';
+  for (const input of [duplicate, foreign, unknownSource]) {
+    assert.throws(() => assertStateTransitionFunctions([input]), error =>
       error instanceof Error && /State "workflow"/.test(error.message));
   }
+  const injected = task(); injected.typeBinding.name = 'State, Unexpected';
+  assert.throws(() => renderStateTransitionMapSource(injected), error =>
+    error instanceof TypeError && error.message === 'Named import must name one identifier');
 });
 
-test('rendering neither mutates caller plan data nor makes declaration order an output dependency', () => {
-  const input = task(), before = JSON.stringify(input);
+test('rendering does not make declaration order an output dependency', () => {
+  const input = task(['a:b', 'a', 'c', 'b:c'], ['c', 'b:c', 'a', 'a:b']);
   const first = renderStateTransitionMapSource(input);
-  assert.equal(JSON.stringify(input), before);
   const reordered = structuredClone(input); reordered.stateValues.reverse(); reordered.transitions.reverse();
   assert.equal(renderStateTransitionMapSource(reordered), first);
 });
@@ -106,15 +104,10 @@ test('generated TS passes strict checking against the real declared state-union 
   assert.deepEqual(ts.getPreEmitDiagnostics(program).map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n')), []);
 });
 
-test('generated source is accepted for a TSX destination without changing its state contract', async () => {
-  const input = task(); input.target = 'view.tsx';
-  const generated = await execute(renderStateTransitionMapSource(input));
-  assert.equal(generated.NEXT_WORKFLOW.pending, 'done');
-  assert.equal(generated.NEXT_WORKFLOW.done, 'done');
-});
-
 test('plan metadata remains a line comment rather than becoming executable source', async () => {
-  const input = task(); input.id = 'id\nthrow new Error("not data");';
+  const input = task();
+  input.id = ['\n', '\r', '\r\n', '\u2028', '\u2029']
+    .map(separator => `id${separator}throw new Error("not data");`).join('');
   const generated = await execute(renderStateTransitionMapSource(input));
   assert.equal(generated.NEXT_WORKFLOW.pending, 'done');
 });

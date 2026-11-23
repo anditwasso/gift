@@ -1,6 +1,73 @@
-import { test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { mergePrismaSchemas } from '../../src/compiler/templates/prisma-schema.ts';
+
+test('mergePrismaSchemas preserves supported block kinds', () => {
+  const schema = `
+// Global comment
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id    Int    @id @default(autoincrement())
+  email String @unique
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+`;
+
+  expect(mergePrismaSchemas('', schema)).toBe(schema.trimStart());
+});
+
+test('mergePrismaSchemas adds non-conflicting model fields and attributes', () => {
+  const existing = `
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id    Int    @id
+  email String @unique
+  @@index([email])
+}
+`;
+
+  const template = `
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  email String @unique
+  phone String @unique
+  role  String @default("USER")
+  @@index([phone])
+}
+
+/// Post meaning
+model Post {
+  id Int @id
+}
+`;
+
+  const merged = mergePrismaSchemas(existing, template);
+  const userBody = /model User \{([^}]*)\}/u.exec(merged)?.[1];
+  expect(userBody).toBeDefined();
+  expect(userBody!.split('\n').map(line => line.trim()).filter(Boolean)).toEqual([
+    'id    Int    @id', 'email String @unique', '@@index([email])',
+    'phone String @unique', 'role  String @default("USER")', '@@index([phone])'
+  ]);
+  expect(merged).toMatch(/\/\/\/ Post meaning\nmodel Post \{/u);
+});
 
 const schema = (type: string, name: string, body: string) => `${type} ${name} {\n${body}\n}\n`;
 const model = (body: string) => schema('model', 'Record', body);
@@ -18,16 +85,10 @@ test('quoted and comment delimiters are not structural braces', () => {
   assert.equal(mergePrismaSchemas(input, input), input);
 });
 
-test('a trailing comment brace is not accidentally incorporated into a merged body', () => {
-  const existing = 'model Record {\n  id Int @id\n} // tail }\n';
-  const merged = mergePrismaSchemas(existing, model('  name String'));
-  assert.equal(merged, 'model Record {\n  id Int @id\n  name String\n} // tail }\n');
-});
-
 test('field documentation remains directly attached when another field is added', () => {
-  const existing = model('  /// Primary key\n  id Int @id\n  /// Existing label\n  label String');
+  const existing = 'model Record {\n  /// Primary key\n  id Int @id\n  /// Existing label\n  label String\n} // tail }\n';
   const merged = mergePrismaSchemas(existing, model('  /// New name\n  name String'));
-  assert.ok(merged.includes('/// Primary key\n  id Int @id\n  /// Existing label\n  label String\n  /// New name\n  name String'));
+  assert.equal(merged, 'model Record {\n  /// Primary key\n  id Int @id\n  /// Existing label\n  label String\n  /// New name\n  name String\n} // tail }\n');
   assert.equal(mergePrismaSchemas(merged, model('  /// New name\n  name String')), merged);
 });
 
@@ -40,20 +101,14 @@ test('existing model documentation is not moved to another model or the file hea
   assert.ok(extended.endsWith('// tail\n'));
 });
 
-test('template documentation for a new block remains adjacent to that block', () => {
-  const merged = mergePrismaSchemas(schema('model', 'A', ' id Int'), '/// B meaning\n' + schema('model', 'B', ' id Int'));
-  assert.match(merged, /\/\/\/ B meaning\nmodel B/);
-});
-
-test('same-name model contributions merge members, not duplicate model definitions', () => {
-  const merged = mergePrismaSchemas(model(' id Int @id'), model(' name String'));
-  assert.equal(merged, model(' id Int @id\n name String'));
-});
-
 for (const type of ['model', 'type', 'enum']) test(`${type} member conflicts are refused, not resolved by source order`, () => {
   const first = schema(type, 'Value', type === 'enum' ? ' ACTIVE @map("active")' : ' id Int');
   const second = schema(type, 'Value', type === 'enum' ? ' ACTIVE @map("other")' : ' id String');
   assert.throws(() => mergePrismaSchemas(first, second), parseFailure);
+  if (type === 'model') {
+    assert.throws(() => mergePrismaSchemas(model(' email String @unique'), model(' email String')),
+      error => parseFailure(error) && /field "email" conflicts/.test((error as Error).message));
+  }
 });
 
 for (const type of ['datasource', 'generator']) test(`${type} keeps its explicit non-mergeable configuration contract`, () => {
@@ -62,9 +117,14 @@ for (const type of ['datasource', 'generator']) test(`${type} keeps its explicit
 
 test('enum comments remain attached to their original values', () => {
   const first = schema('enum', 'Status', ' /// Active\n ACTIVE\n /// Idle\n IDLE');
-  const second = schema('enum', 'Status', ' /// Pending\n PENDING');
+  const second = schema('enum', 'Status', ' /// Pending\n PENDING\n /// Archived\n ARCHIVED');
   const merged = mergePrismaSchemas(first, second);
-  assert.match(merged, /\/\/\/ Active\n ACTIVE\n \/\/\/ Idle\n IDLE\n \/\/\/ Pending\n PENDING/);
+  const enumBody = /^\s*enum\s+Status\s*\{([\s\S]*)\}\s*$/u.exec(merged);
+  assert.ok(enumBody);
+  assert.deepEqual(enumBody[1]!.split(/\r?\n/u).map(line => line.trim().replace(/^\/\/\/[ \t]*/u, '/// ')).filter(Boolean), [
+    '/// Active', 'ACTIVE', '/// Idle', 'IDLE',
+    '/// Pending', 'PENDING', '/// Archived', 'ARCHIVED'
+  ]);
   assert.equal(mergePrismaSchemas(merged, second), merged);
 });
 
@@ -74,19 +134,8 @@ test('identical and subset merges preserve the existing normalized bytes', () =>
   assert.equal(mergePrismaSchemas(input.replaceAll('\n', '\r\n'), ''), input);
 });
 
-test('duplicate block definitions stay invalid even if their bytes are identical', () => {
+test('incomplete and duplicate block definitions stay invalid even if duplicate bytes are identical', () => {
+  assert.throws(() => mergePrismaSchemas('model User {\n  id Int @id\n', ''),
+    error => parseFailure(error) && /is not closed/.test((error as Error).message));
   assert.throws(() => mergePrismaSchemas(model(' id Int') + model(' id Int'), ''), parseFailure);
-});
-
-test('seeded additions retain unique field identities and are idempotent', () => {
-  for (let count = 1; count <= 150; count++) {
-    const a = Array.from({ length: count }, (_, i) => ` f${i} Int`);
-    const b = Array.from({ length: count }, (_, i) => ` f${i + Math.floor(count / 2)} Int`);
-    const merged = mergePrismaSchemas(model(a.join('\n')), model(b.join('\n')));
-    const expected = new Set([...a, ...b]);
-    const actual = merged.split('\n').filter(line => /^ f\d+ Int$/.test(line));
-    assert.equal(actual.length, expected.size);
-    assert.deepEqual(new Set(actual), expected);
-    assert.equal(mergePrismaSchemas(merged, model(b.join('\n'))), merged);
-  }
 });

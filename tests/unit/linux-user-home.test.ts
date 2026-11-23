@@ -3,7 +3,7 @@ import path from 'node:path';
 import { runRetainedBunTestCommand } from '../testkit/process-resource.ts';
 
 const supported = process.platform === 'linux' && (process.arch === 'x64' || process.arch === 'arm64');
-const moduleUrl = new URL('../../src/adapters/runtime-state/physical/runtime/linux-user-home.ts', import.meta.url).href;
+const moduleUrl = new URL('../../../src/adapters/runtime-state/physical/runtime/linux-user-home.ts', import.meta.url).href;
 
 async function probe(source: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
   const { stdout, stderr, code } = await runRetainedBunTestCommand(['--eval', source], {
@@ -29,33 +29,34 @@ test.skipIf(!supported)('uses the effective OS account with hostile HOME present
   expect(actual).toBe(expected);
 });
 
-for (const failure of ['lookup-error', 'missing-record', 'buffer-exhausted', 'foreign-pointer',
-  'wrong-user', 'relative-home', 'unterminated-home', 'invalid-utf8'] as const) {
-  test.skipIf(!supported)(`fails closed and closes the native library for ${failure}`, async () => {
-    const actual = await probe(`
-      const { spyOn } = await import('bun:test');
-      const ffi = await import('bun:ffi');
-      const failure = ${JSON.stringify(failure)};
+const failures = ['lookup-error', 'missing-record', 'buffer-exhausted', 'foreign-pointer',
+  'wrong-user', 'relative-home', 'unterminated-home', 'invalid-utf8'] as const;
+test.skipIf(!supported)('fails closed and closes each rejected native account lookup', async () => {
+  const actual = await probe(`
+    const { spyOn } = await import('bun:test');
+    const ffi = await import('bun:ffi');
+    const outcomes = [];
+    for (const failure of ${JSON.stringify(failures)}) {
       const buffers = new Map();
       let next = 0x100000;
       let closed = 0;
-      spyOn(ffi, 'ptr').mockImplementation((buffer) => {
+      let delivered = false;
+      const pointerSpy = spyOn(ffi, 'ptr').mockImplementation((buffer) => {
           for (const [address, existing] of buffers) if (existing === buffer) return address;
           const address = next;
           next += 0x100000;
           buffers.set(address, buffer);
           return address;
       });
-      spyOn(ffi, 'dlopen').mockImplementation(() => {
+      const librarySpy = spyOn(ffi, 'dlopen').mockImplementation(() => {
           return {
             close() { closed += 1; },
             symbols: {
               geteuid() { return 1000; },
               getpwuid_r(uid, accountPointer, storagePointer, size, resultPointer) {
-                if (size !== 65536) throw new Error('unbounded account lookup');
-                if (failure === 'lookup-error') return 5;
-                if (failure === 'buffer-exhausted') return 34;
-                if (failure === 'missing-record') return 0;
+                if (failure === 'lookup-error') { delivered = true; return 5; }
+                if (failure === 'buffer-exhausted') { delivered = true; return 34; }
+                if (failure === 'missing-record') { delivered = true; return 0; }
                 const account = buffers.get(accountPointer);
                 const storage = buffers.get(storagePointer);
                 buffers.get(resultPointer).writeBigUInt64LE(BigInt(accountPointer));
@@ -64,16 +65,20 @@ for (const failure of ['lookup-error', 'missing-record', 'buffer-exhausted', 'fo
                 if (failure === 'unterminated-home') storage.fill(65);
                 else if (failure === 'invalid-utf8') storage.set([47, 255, 0]);
                 else storage.write(failure === 'relative-home' ? 'relative' : '/home/account');
+                delivered = true;
                 return 0;
               }
             }
           };
       });
-      const { resolveLinuxEffectiveUserHome } = await import(${JSON.stringify(moduleUrl)});
-      let rejected = false;
-      try { await resolveLinuxEffectiveUserHome(); } catch { rejected = true; }
-      console.log(JSON.stringify({ rejected, closed }));
-    `);
-    expect(JSON.parse(actual)).toEqual({ rejected: true, closed: 1 });
-  });
-}
+      try {
+        const { resolveLinuxEffectiveUserHome } = await import(${JSON.stringify(moduleUrl)});
+        let rejected = false;
+        try { await resolveLinuxEffectiveUserHome(); } catch { rejected = true; }
+        outcomes.push({ failure, rejected, closed, delivered });
+      } finally { librarySpy.mockRestore(); pointerSpy.mockRestore(); }
+    }
+    console.log(JSON.stringify(outcomes));
+  `);
+  expect(JSON.parse(actual)).toEqual(failures.map(failure => ({ failure, rejected: true, closed: 1, delivered: true })));
+});

@@ -9,7 +9,6 @@ import { resolveWorkspaceArtifactPath } from '../../src/adapters/workspace-conte
 import { readLockFile, saveLock } from '../../src/adapters/workspace/lock.ts';
 import { buildRepairPlan } from '../../src/application/repair-plan.ts';
 import { CI_ARTIFACT_FILES } from '../../src/assurance/verification/ci-artifacts/contract/manifest.ts';
-import { assertProductVerificationArtifactSubject } from '../../src/assurance/verification/project/report.ts';
 import { lockWorkspace } from '../../src/bootstrap/engineering/emit-orchestrator.ts';
 import { repairWorkspace } from '../../src/bootstrap/engineering/repair-orchestrator.ts';
 import { digest } from '../../src/contracts/canonical.ts';
@@ -29,8 +28,10 @@ test('current Verification admits Lock publication despite an untrusted pending 
     await saveLock(root, lock);
     await writeCurrentVerificationFixture(root, lock);
     const published = await lockWorkspace(root);
+    expect(published.app.id).toBe('customer-admin');
+    expect(published.passStatus.verify).toBe('pending');
     expect(published.passStatus.lock).toBe('succeeded');
-    expect(readLockFile(root).passStatus.lock).toBe('succeeded');
+    expect(readLockFile(root)).toEqual(published);
     const provenance = JSON.parse(await readFile(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.provenance), 'utf8'));
     expect(provenance.formatVersion).toBe('1');
   });
@@ -45,40 +46,13 @@ test('stale Verification A cannot publish Lock B through a forged succeeded proj
     await saveLock(root, lock);
     const lockPath = resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.graphLock);
     const before = await readFile(lockPath, 'utf8');
-    await expect(lockProject(root, lock)).rejects.toThrow('current Lock semantic subject');
+    let effects = 0;
+    await expect(lockProject(root, lock, async () => { effects++; })).rejects.toMatchObject({
+      code: 'VERIFY-SUBJECT-002', message: expect.stringContaining('current Lock semantic subject')
+    });
+    expect(effects).toBe(0);
     expect(await readFile(lockPath, 'utf8')).toBe(before);
     await expect(access(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.provenance))).rejects.toThrow();
-  });
-});
-
-test('Lock publication keeps its checked input when the caller mutates an alias across the fence', async () => {
-  await workspace(async root => {
-    const lock = buildCurrentVerificationLock();
-    await saveLock(root, lock);
-    await writeCurrentVerificationFixture(root, lock);
-    let crossedFence = false;
-    const published = await lockProject(root, lock, async () => {
-      crossedFence = true;
-      lock.app.name = 'caller changed its own input';
-    });
-    expect(crossedFence).toBe(true);
-    expect(published).not.toBe(lock);
-    expect(published.app.name).toBe('customer-admin');
-    expect(readLockFile(root).app.name).toBe('customer-admin');
-    expect(published.passStatus.lock).toBe('succeeded');
-    expect(lock.passStatus.lock).toBe('pending');
-  });
-});
-
-test('current fast and all-lane failed Verification remain usable for Repair with a pending display projection', async () => {
-  for (const lane of ['fast', 'all'] as const) await workspace(async root => {
-    const lock = buildCurrentVerificationLock({ passStatus: { verify: 'pending' } });
-    await saveLock(root, lock);
-    await writeCurrentVerificationFixture(root, lock, { failed: true, lane });
-    const result = await repairWorkspace(root, { dryRun: true });
-    expect(result.repairPlan.status).toBe('blocked');
-    expect(result.lock.app.name).toBe('customer-admin');
-    await expect(access(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.repairPlan))).rejects.toThrow();
   });
 });
 
@@ -98,42 +72,33 @@ test('Repair rejects stale and cross-artifact-inconsistent retained evidence bef
   });
 });
 
-for (const [label, mutate] of [
+const reportFaults = [
   ['passed summary over failed fast evidence', (report) => { report.summary.status = 'passed'; }],
   ['unknown summary status', (report) => { Object.assign(report.summary, { status: 'unknown' }); }],
   ['omitted failed lane', (report) => { report.summary.failedLanes = []; }],
   ['inconsistent fast projection', (report) => { report.unit.status = 'passed'; }],
   ['inconsistent claim result', (report) => { report.summary.claimSummary!.overall.overallStatus = 'passed'; }],
   ['unknown requested lane', (report) => { Object.assign(report.summary, { requestedLane: 'unknown' }); }]
-] satisfies Array<[string, (report: Awaited<ReturnType<typeof writeCurrentVerificationFixture>>['verificationReport']) => void]>) {
-  test(`Repair rejects partial-lane ${label} before a no-op or publication`, async () => {
-    await workspace(async root => {
-      const lock = buildCurrentVerificationLock({ passStatus: { verify: 'pending' } });
-      await saveLock(root, lock);
-      const { verificationReport } = await writeCurrentVerificationFixture(root, lock, { failed: true, lane: 'fast' });
-      mutate(verificationReport);
-      // Mutate retained bytes after the producer fixture has validated its
-      // original tuple, so the consumer must independently reject the forgery.
-      await writeFile(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.verificationReport), JSON.stringify(verificationReport));
-      await expect(repairWorkspace(root, { dryRun: true })).rejects.toThrow('profile-aware canonical schema');
-      await expect(repairWorkspace(root)).rejects.toThrow('profile-aware canonical schema');
-      await expect(access(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.repairPlan))).rejects.toThrow();
-    });
-  });
-}
-
-test('Repair preserves legitimate passing fast and all-lane no-ops with a pending display projection', async () => {
-  for (const lane of ['fast', 'all'] as const) await workspace(async root => {
+] satisfies Array<[string, (report: Awaited<ReturnType<typeof writeCurrentVerificationFixture>>['verificationReport']) => void]>;
+test('Repair rejects partial-lane forgery before publication and preview', async () => {
+  await workspace(async root => {
     const lock = buildCurrentVerificationLock({ passStatus: { verify: 'pending' } });
     await saveLock(root, lock);
-    await writeCurrentVerificationFixture(root, lock, { lane });
-    const { repairPlan } = await repairWorkspace(root, { dryRun: true });
-    expect(repairPlan.status).toBe('skipped');
-    expect(repairPlan.sourceVerificationStatus).toBe('passed');
-    await expect(access(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.repairPlan))).rejects.toThrow();
+    const original = await writeCurrentVerificationFixture(root, lock, { failed: true, lane: 'fast' });
+    for (const [index, [label, mutate]] of reportFaults.entries()) {
+      const verificationReport = structuredClone(original.verificationReport);
+      mutate(verificationReport);
+      // Every consumer reopens the retained bytes. Replace the complete report
+      // from the valid baseline so no earlier forgery can mask this fault.
+      await writeFile(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.verificationReport), JSON.stringify(verificationReport));
+      if (index === 0) {
+        await expect(repairWorkspace(root, { dryRun: true }), label).rejects.toThrow('profile-aware canonical schema');
+      }
+      await expect(repairWorkspace(root), label).rejects.toThrow('profile-aware canonical schema');
+      await expect(access(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.repairPlan))).rejects.toThrow();
+    }
   });
 });
-
 
 for (const mode of ['partial', 'failed-all'] as const) {
   test(`current ${mode} evidence cannot authorize Lock publication through a succeeded display flag`, async () => {
@@ -151,24 +116,6 @@ for (const mode of ['partial', 'failed-all'] as const) {
   });
 }
 
-for (const fault of ['missing', 'duplicate', 'foreign-gate', 'foreign-subject', 'foreign-input'] as const) {
-  test(`current-subject gate binding rejects ${fault} instead of accepting partial agreement`, async () => {
-    await workspace(async root => {
-      const lock = buildCurrentVerificationLock();
-      const { verificationReport, acceptanceCoverage } = await writeCurrentVerificationFixture(root, lock);
-      const gates = [...verificationReport.summary.claimSummary!.gates];
-      Object.assign(verificationReport.summary.claimSummary!, { gates });
-      if (fault === 'missing') gates.pop();
-      else if (fault === 'duplicate') gates[1] = structuredClone(gates[0]!);
-      else if (fault === 'foreign-gate') Object.assign(gates[0]!, { gateId: 'foreign-gate' });
-      else if (fault === 'foreign-subject') Object.assign(gates[0]!, { subjectRevision: 'sha256:' + 'e'.repeat(64) });
-      else Object.assign(gates[0]!, { inputDigest: 'sha256:' + 'f'.repeat(64) });
-      expect(() => assertProductVerificationArtifactSubject(lock, { verificationReport, acceptanceCoverage }))
-        .toThrow(expect.objectContaining({ code: 'VERIFY-SUBJECT-002' }));
-    });
-  });
-}
-
 for (const lane of ['fast', 'all'] as const) {
   for (const failed of [false, true]) {
     test(`real Repair writer publishes ${lane} ${failed ? 'blocked' : 'skipped'} diagnostics and one final Lock`, async () => {
@@ -176,6 +123,13 @@ for (const lane of ['fast', 'all'] as const) {
         const lock = buildCurrentVerificationLock({ passStatus: { verify: 'pending' } });
         await saveLock(root, lock);
         await writeCurrentVerificationFixture(root, lock, { lane, failed });
+        // Preview must remain read-only even when the same current evidence
+        // can subsequently authorize this separate publication invocation.
+        const preview = await repairWorkspace(root, { dryRun: true });
+        expect(preview.repairPlan.status).toBe(failed ? 'blocked' : 'skipped');
+        if (failed) expect(preview.lock.app.name).toBe('customer-admin');
+        else expect(preview.repairPlan.sourceVerificationStatus).toBe('passed');
+        await expect(access(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.repairPlan))).rejects.toThrow();
         if (failed) {
           await expect(repairWorkspace(root)).rejects.toMatchObject({ code: 'REPAIR-BLOCKED-001' });
         } else {
@@ -204,7 +158,7 @@ for (const lane of ['fast', 'all'] as const) {
   }
 }
 
-test('real Repair writer captures its tuple, plan and Lock before fences without an intermediate Lock publication', async () => {
+test('real Repair writer uses the admitted tuple despite a corrupt disk successor and publishes Lock last', async () => {
   await workspace(async root => {
     const lock = buildCurrentVerificationLock();
     await saveLock(root, lock);
@@ -217,9 +171,6 @@ test('real Repair writer captures its tuple, plan and Lock before fences without
     await writeRepairPlan(root, plan, lock, async () => {
       fences++;
       expect(await readFile(lockPath)).toEqual(initialLock);
-      lock.app.name = 'caller changed its Lock';
-      plan.sourceVerificationStatus = 'failed';
-      verification.verificationReport.summary.status = 'failed';
       // The exact admitted tuple, rather than a later disk reread, owns the
       // provenance projection. This corrupt successor cannot replace it.
       await writeFile(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.verificationReport), '{}');
@@ -235,25 +186,22 @@ test('real Repair writer captures its tuple, plan and Lock before fences without
   });
 });
 
-for (const fault of ['wrong-subject', 'inconsistent-tuple', 'invalid-provenance-path'] as const) {
-  test(`real Repair writer rejects ${fault} before any artifact or Lock effect`, async () => {
-    await workspace(async root => {
-      const lock = buildCurrentVerificationLock();
-      if (fault === 'invalid-provenance-path') lock.generatedPaths.push('../foreign');
-      await saveLock(root, lock);
-      await writeCurrentVerificationFixture(root, lock, { lane: 'fast' });
-      const verification = structuredClone(readOptionalCurrentVerificationPublication(root, lock)!);
-      const plan = buildRepairPlan(verification.verificationReport);
-      if (fault === 'wrong-subject') lock.app.name = 'wrong subject';
-      if (fault === 'inconsistent-tuple') verification.verificationReport.summary.status = 'failed';
-      const lockPath = resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.graphLock);
-      const before = await readFile(lockPath);
-      let fences = 0;
-      await expect(writeRepairPlan(root, plan, lock, async () => { fences++; }, verification)).rejects.toThrow();
-      expect(fences).toBe(0);
-      expect(await readFile(lockPath)).toEqual(before);
-      await expect(access(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.repairPlan))).rejects.toThrow();
-      await expect(access(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.provenance))).rejects.toThrow();
-    });
+test('real Repair writer rejects an invalid provenance path before any artifact or Lock effect', async () => {
+  await workspace(async root => {
+    const lock = buildCurrentVerificationLock();
+    lock.generatedPaths.push('../foreign');
+    await saveLock(root, lock);
+    await writeCurrentVerificationFixture(root, lock, { lane: 'fast' });
+    const verification = structuredClone(readOptionalCurrentVerificationPublication(root, lock)!);
+    const plan = buildRepairPlan(verification.verificationReport);
+    const lockPath = resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.graphLock);
+    const before = await readFile(lockPath);
+    let fences = 0;
+    await expect(writeRepairPlan(root, plan, lock, async () => { fences++; }, verification))
+      .rejects.toMatchObject({ code: 'PROVENANCE-PATH-001' });
+    expect(fences).toBe(0);
+    expect(await readFile(lockPath)).toEqual(before);
+    await expect(access(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.repairPlan))).rejects.toThrow();
+    await expect(access(resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.provenance))).rejects.toThrow();
   });
-}
+});

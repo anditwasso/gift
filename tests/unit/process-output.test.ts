@@ -2,9 +2,11 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { settleResources, type ResourceSettlementFailure } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { inspectNoFollowDirectoryChain, PhysicalNoFollowError, retainCurrentProcessExecutable, retainNoFollowDirectoryForChildProcess, retainNoFollowOrdinaryFile } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
-import { issueRetainedCommandBoundary, RETAINED_EXECUTABLE_CHILD_DESCRIPTOR, RETAINED_WORKING_DIRECTORY_CHILD_DESCRIPTOR, RetainedCommandTransportError, runCommand, runCommandBytes, runRetainedCommand, runRetainedCommandBytes } from '../../src/adapters/runtime-state/physical/runtime/process.ts';
+import { issueRetainedCommandBoundary, RETAINED_EXECUTABLE_CHILD_DESCRIPTOR, RETAINED_WORKING_DIRECTORY_CHILD_DESCRIPTOR, retainedCommandFailureTreeClosed, RetainedCommandTransportError, runCommand, runCommandBytes, runRetainedCommand, runRetainedCommandBytes } from '../../src/adapters/runtime-state/physical/runtime/process.ts';
 import { compilerRoot } from "../../src/adapters/workspace-context.ts";
 
 import { createRawTestExecutableFixture } from '../testkit/raw-process.ts';
@@ -12,27 +14,6 @@ import { createRawTestExecutableFixture } from '../testkit/raw-process.ts';
 let rawExecutable: ReturnType<typeof createRawTestExecutableFixture>;
 beforeAll(() => { rawExecutable = createRawTestExecutableFixture(); });
 afterAll(() => { rawExecutable.dispose(); });
-
-const splitUtf8Script = [
-  "const chunks = [Buffer.from('docs/'), Buffer.from([0xe4]), Buffer.from([0xb8]), Buffer.from([0xad]), Buffer.from('.md\\0')];",
-  'let index = 0;',
-  'const writeNext = () => {',
-  '  process.stdout.write(chunks[index++]);',
-  '  if (index < chunks.length) setTimeout(writeNext, 20);',
-  '};',
-  'writeNext();'
-].join('\n');
-
-test('runCommandBytes preserves a UTF-8 code point split across child stdout writes', async () => {
-  const result = await runCommandBytes(rawExecutable.command, ['--no-env-file', '--eval', splitUtf8Script], {
-    cwd: compilerRoot,
-    timeoutMs: 5_000
-  });
-
-  expect(result.code).toBe(0);
-  expect(result.stderr).toBe('');
-  expect(result.stdout).toEqual(new TextEncoder().encode('docs/中.md\0'));
-});
 
 test('runCommand streams split UTF-8 stdout and stderr through stateful decoders', async () => {
   const script = [
@@ -56,12 +37,20 @@ test('runCommand streams split UTF-8 stdout and stderr through stateful decoders
   expect(result).toEqual({ code: 0, stdout: 'out:中', stderr: 'err:文' });
 });
 
-test('command stdin is exact and rejected before spawn when it exceeds its bound', async () => {
-  const input = new Uint8Array([0, 1, 2, 10, 255]);
+test('byte transport keeps exact stdin and split UTF-8 output, with pre-spawn input bounds', async () => {
+  const input = new Uint8Array([0, 1, 2, 10, 255, ...new TextEncoder().encode('docs/中.md\0')]);
   const result = await runCommandBytes(rawExecutable.command, [
     '--no-env-file',
     '--eval',
-    'process.stdin.pipe(process.stdout)'
+    [
+      'const chunks=[]; process.stdin.on("data", chunk => chunks.push(chunk));',
+      'process.stdin.on("end", () => {',
+      '  const input=Buffer.concat(chunks), cuts=[0,10,11,12,13,input.length]; let index=0;',
+      '  const writeNext=() => { process.stdout.write(input.subarray(cuts[index],cuts[++index]));',
+      '    if(index<cuts.length-1) setTimeout(writeNext,20); };',
+      '  writeNext();',
+      '});'
+    ].join('\n')
   ], {
     cwd: compilerRoot,
     input,
@@ -78,7 +67,7 @@ test('command stdin is exact and rejected before spawn when it exceeds its bound
   })).rejects.toThrow(`stdin exceeds ${input.byteLength - 1} bytes`);
 });
 
-test('runCommandBytes enforces stdout and stderr byte limits before accumulation', async () => {
+test('runCommandBytes rejects oversized output and accepts exact byte limits', async () => {
   const stdout = runCommandBytes(rawExecutable.command, [
     '--no-env-file',
     '--eval',
@@ -117,14 +106,14 @@ test('runCommand stall deadline advances only on admitted semantic progress', as
   const progress = await runCommand(rawExecutable.command, [
     '--no-env-file',
     '--eval',
-    "let n=0; const t=setInterval(() => { process.stdout.write(String(++n)); if(n===4){clearInterval(t)} }, 100)"
+    "let n=0; const t=setInterval(() => { process.stdout.write(String(++n)); if(n===8){clearInterval(t)} }, 100)"
   ], {
     cwd: compilerRoot,
     timeoutMs: 2_000,
     stallTimeoutMs: 500,
     admitProgress: (chunk) => chunk.length > 0
   });
-  expect(progress.stdout).toBe('1234');
+  expect(progress.stdout).toBe('12345678');
 });
 
 test('runCommand rejects a stall deadline without a stricter absolute deadline and admission rule', async () => {
@@ -144,12 +133,17 @@ test.skipIf(process.platform !== 'linux')(
   'retained command preserves owner-advertised auxiliary descriptor slots',
   async () => {
     const root = mkdtempSync(path.join(tmpdir(), 'sec-retained-aux-slots-'));
+    let commandSettled = true;
+    const cleanup: { label: string; settle(): void }[] = [];
+    await settleWorkspaceCallback(async () => {
     const executable = retainCurrentProcessExecutable(RETAINED_EXECUTABLE_CHILD_DESCRIPTOR, 'aux-slot executable');
+    cleanup.unshift({ label: 'executable', settle: () => executable.dispose() });
     const workingDirectory = retainNoFollowDirectoryForChildProcess(
       inspectNoFollowDirectoryChain(compilerRoot, 'aux-slot cwd'),
       RETAINED_WORKING_DIRECTORY_CHILD_DESCRIPTOR,
       'aux-slot cwd'
     );
+    cleanup.unshift({ label: 'working directory', settle: () => workingDirectory.dispose() });
     const firstPath = path.join(root, 'first');
     const secondPath = path.join(root, 'second');
     mkdirSync(firstPath);
@@ -161,12 +155,13 @@ test.skipIf(process.platform !== 'linux')(
       15,
       'aux-slot first'
     );
+    cleanup.unshift({ label: 'first directory', settle: () => first.dispose() });
     const second = retainNoFollowDirectoryForChildProcess(
       inspectNoFollowDirectoryChain(secondPath, 'aux-slot second'),
       16,
       'aux-slot second'
     );
-    try {
+    cleanup.unshift({ label: 'second directory', settle: () => second.dispose() });
       const boundary = issueRetainedCommandBoundary({
         executable,
         workingDirectory,
@@ -175,6 +170,7 @@ test.skipIf(process.platform !== 'linux')(
           { capability: second, kind: 'directory' }
         ]
       });
+      commandSettled = false;
       const result = await runRetainedCommand(boundary, [
         '--no-env-file',
         '--eval',
@@ -183,32 +179,39 @@ test.skipIf(process.platform !== 'linux')(
           'process.stdout.write(fs.readFileSync("/proc/self/fd/15/value.txt", "utf8"));',
           'process.stdout.write(fs.readFileSync("/proc/self/fd/16/value.txt", "utf8"));'
         ].join('\n')
-      ], RETAINED_TEST_COMMAND_BUDGET);
+      ], RETAINED_TEST_COMMAND_BUDGET).catch(error => {
+        commandSettled = retainedCommandFailureTreeClosed(error) === true;
+        throw error;
+      });
+      commandSettled = true;
       expect(result).toEqual({ code: 0, stdout: 'first\nsecond\n', stderr: '', terminal: { exitCode: 0, signal: null } });
-    } finally {
-      second.dispose();
-      first.dispose();
-      workingDirectory.dispose();
-      executable.dispose();
+    }, async () => {
+      if (!commandSettled) throw new Error(`Auxiliary child settlement is unknown; retained fixture root: ${root}`);
+      settleResources({ cleanup });
       rmSync(root, { recursive: true, force: true });
-    }
+    });
   }
 );
 
 test.skipIf(process.platform !== 'win32' && process.platform !== 'linux')(
   'retained byte transport executes and revalidates one immutable executable image',
   async () => {
+  let commandSettled = true;
+  const cleanup: { label: string; settle(): void }[] = [];
+  await settleWorkspaceCallback(async () => {
   const retained = retainCurrentProcessExecutable(RETAINED_EXECUTABLE_CHILD_DESCRIPTOR, 'test executable');
+  cleanup.unshift({ label: 'executable', settle: () => retained.dispose() });
   const retainedWorkingDirectory = retainNoFollowDirectoryForChildProcess(
     inspectNoFollowDirectoryChain(compilerRoot, 'test command cwd'),
     RETAINED_WORKING_DIRECTORY_CHILD_DESCRIPTOR,
     'test command cwd'
   );
+  cleanup.unshift({ label: 'working directory', settle: () => retainedWorkingDirectory.dispose() });
   const boundary = issueRetainedCommandBoundary({
     executable: retained,
     workingDirectory: retainedWorkingDirectory
   });
-  try {
+    commandSettled = false;
     const bytes = await runRetainedCommandBytes(boundary, [
       '--no-env-file',
       '--eval',
@@ -217,14 +220,15 @@ test.skipIf(process.platform !== 'win32' && process.platform !== 'linux')(
       ...RETAINED_TEST_COMMAND_BUDGET,
       input: new Uint8Array([0, 1, 255]),
       maxStdinBytes: 3
+    }).catch(error => {
+      commandSettled = retainedCommandFailureTreeClosed(error) === true;
+      throw error;
     });
+    commandSettled = true;
     expect(bytes).toEqual({ code: 0, stdout: new Uint8Array([0, 1, 255]), stderr: '', terminal: { exitCode: 0, signal: null } });
     retained.assertCurrent();
     retainedWorkingDirectory.assertCurrent();
-  } finally {
-    retainedWorkingDirectory.dispose();
-    retained.dispose();
-  }
+  }, async () => { if (commandSettled) settleResources({ cleanup }); });
   }
 );
 
@@ -256,6 +260,10 @@ test.skipIf(process.platform === 'win32' || process.platform === 'linux')(
 test.skipIf(process.platform !== 'win32')(
   'retained command timeout returns only after process-tree and stream settlement',
   async () => {
+  let failure: unknown;
+  let commandSettled = true;
+  const cleanup: { label: string; settle(): void }[] = [];
+  await settleWorkspaceCallback(async () => {
   const executablePath = path.resolve(process.execPath);
   const retained = retainNoFollowOrdinaryFile(
     inspectNoFollowDirectoryChain(path.dirname(executablePath), 'timeout executable parent'),
@@ -265,16 +273,18 @@ test.skipIf(process.platform !== 'win32')(
     RETAINED_EXECUTABLE_CHILD_DESCRIPTOR,
     'executable'
   );
+  cleanup.unshift({ label: 'executable', settle: () => retained.dispose() });
   const retainedWorkingDirectory = retainNoFollowDirectoryForChildProcess(
     inspectNoFollowDirectoryChain(compilerRoot, 'timeout command cwd'),
     RETAINED_WORKING_DIRECTORY_CHILD_DESCRIPTOR,
     'timeout command cwd'
   );
+  cleanup.unshift({ label: 'working directory', settle: () => retainedWorkingDirectory.dispose() });
   const boundary = issueRetainedCommandBoundary({
     executable: retained,
     workingDirectory: retainedWorkingDirectory
   });
-  let failure: unknown;
+  commandSettled = false;
   try {
     await runRetainedCommand(boundary, [
       '--no-env-file',
@@ -291,15 +301,16 @@ test.skipIf(process.platform !== 'win32')(
       terminationGraceMs: 250,
       timeoutMs: 100
     });
+    commandSettled = true;
   } catch (error) {
     failure = error;
-  } finally {
-    retainedWorkingDirectory.dispose();
-    retained.dispose();
+    commandSettled = retainedCommandFailureTreeClosed(error) === true;
   }
-
   expect(failure).toBeInstanceOf(RetainedCommandTransportError);
   const typed = failure as RetainedCommandTransportError;
+  expect(retainedCommandFailureTreeClosed(typed)).toBe(true);
+  expect(retainedCommandFailureTreeClosed({ ...typed })).toBeNull();
+  expect(retainedCommandFailureTreeClosed(new RetainedCommandTransportError('unissued', typed.outcome))).toBeNull();
   expect(typed.outcome).toMatchObject({
     status: 'timed-out',
     trigger: 'timed-out',
@@ -310,10 +321,16 @@ test.skipIf(process.platform !== 'win32')(
       treeClosed: true
     }
   });
+  Object.defineProperty(typed, 'outcome', { value: { termination: { treeClosed: false } } });
+  expect(retainedCommandFailureTreeClosed(typed)).toBe(true);
+  }, async () => { if (commandSettled) settleResources({ cleanup }); });
   }
 );
 
 test('retained command issuer rejects a physical file not issued for executable use', () => {
+  const cleanup: { label: string; settle(): void }[] = [];
+  let primary: ResourceSettlementFailure | undefined;
+  try {
   const executablePath = import.meta.path;
   const ordinaryFile = retainNoFollowOrdinaryFile(
     inspectNoFollowDirectoryChain(path.dirname(executablePath), 'ordinary file parent'),
@@ -322,25 +339,28 @@ test('retained command issuer rejects a physical file not issued for executable 
     'ordinary file role confusion',
     RETAINED_EXECUTABLE_CHILD_DESCRIPTOR
   );
+  cleanup.unshift({ label: 'ordinary file', settle: () => ordinaryFile.dispose() });
   const workingDirectory = retainNoFollowDirectoryForChildProcess(
     inspectNoFollowDirectoryChain(compilerRoot, 'role confusion cwd'),
     RETAINED_WORKING_DIRECTORY_CHILD_DESCRIPTOR,
     'role confusion cwd'
   );
-  try {
+  cleanup.unshift({ label: 'working directory', settle: () => workingDirectory.dispose() });
     expect(() => issueRetainedCommandBoundary({
       executable: ordinaryFile,
       workingDirectory
     })).toThrow('role executable');
-  } finally {
-    workingDirectory.dispose();
-    ordinaryFile.dispose();
+  } catch (error) {
+    primary = { label: 'issuer role confusion', error };
   }
+  settleResources({ primary, cleanup });
 });
 
 test.skipIf(process.platform !== 'win32')(
   'retained command transport rejects a disposed capability before spawn',
   async () => {
+  const cleanup: { label: string; settle(): void }[] = [];
+  await settleWorkspaceCallback(async () => {
   const executablePath = path.resolve(process.execPath);
   const parent = inspectNoFollowDirectoryChain(path.dirname(executablePath), 'disposed executable parent');
   const retained = retainNoFollowOrdinaryFile(
@@ -351,25 +371,26 @@ test.skipIf(process.platform !== 'win32')(
     RETAINED_EXECUTABLE_CHILD_DESCRIPTOR,
     'executable'
   );
+  const retireExecutable = { label: 'executable', settle: () => retained.dispose() };
+  cleanup.unshift(retireExecutable);
   const retainedWorkingDirectory = retainNoFollowDirectoryForChildProcess(
     inspectNoFollowDirectoryChain(compilerRoot, 'disposed command cwd'),
     RETAINED_WORKING_DIRECTORY_CHILD_DESCRIPTOR,
     'disposed command cwd'
   );
+  cleanup.unshift({ label: 'working directory', settle: () => retainedWorkingDirectory.dispose() });
   const boundary = issueRetainedCommandBoundary({
     executable: retained,
     workingDirectory: retainedWorkingDirectory
   });
   retained.dispose();
-  try {
+  cleanup.splice(cleanup.indexOf(retireExecutable), 1);
     await expect(runRetainedCommand(
       boundary,
       ['--version'],
       RETAINED_TEST_COMMAND_BUDGET
     )).rejects.toThrow('capability is disposed');
-  } finally {
-    retainedWorkingDirectory.dispose();
-  }
+  }, async () => { settleResources({ cleanup }); });
   }
 );
 

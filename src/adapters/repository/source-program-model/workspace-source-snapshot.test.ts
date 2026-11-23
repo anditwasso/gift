@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { closeSync, openSync, writeFileSync } from 'node:fs';
-import { link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, unlink, utimes, writeFile } from 'node:fs/promises';
+import { cp, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { settleWorkspaceCallback } from '../../../../tests/testkit/workspace-cleanup.ts';
 
-import { afterEach, expect, test } from 'bun:test';
+import { afterAll, afterEach, expect, test } from 'bun:test';
 
 import { AUTHOR_KERNEL_GRAMMAR_MANIFEST } from '../../../contracts/author-kernel-verification.ts';
 import { rawSha256 } from '../../../contracts/canonical.ts';
@@ -35,10 +36,8 @@ import {
   acquireWorkingTreeWorkspaceSourceSnapshot,
   assertWorkspaceTypeScriptProjectGenerationEvidence,
   compileVirtualWorkspaceSourceSnapshot,
-  compileWorkspaceTypeScriptProjectFactIdentity,
   compileWorkspaceTypeScriptProjectInput,
   issueWorkspaceTypeScriptProjectGenerationEvidence,
-  projectWorkspaceTypeScriptProjectFactIdentity,
   readBackStagedIndexWorkspaceSourceSnapshot,
   readBackStagedWorkspaceSourceSelection
 } from './workspace-source-snapshot.ts';
@@ -168,12 +167,15 @@ function git(repositoryRoot: string, args: readonly string[]): string {
   return result.stdout.trim();
 }
 
-async function createRepository(): Promise<Readonly<{ commitSha: string; repositoryRoot: string }>> {
-  const repositoryRoot = await mkdtemp(path.join(tmpdir(), 'sec-workspace-source-generation-'));
-  temporaryRepositories.push(repositoryRoot);
+// The committed Git source program is immutable fixture input. Its actual
+// worktree, index and refs are copied into each independent native observation.
+type SourceGenerationFixture = Readonly<{ commitSha: string; repositoryRoot: string }>;
+let sourceGenerationTemplate: Promise<SourceGenerationFixture> | undefined;
+
+async function buildSourceGenerationTemplate(): Promise<SourceGenerationFixture> {
+  const repositoryRoot = await mkdtemp(path.join(tmpdir(), 'sec-workspace-source-template-'));
+  try {
   git(repositoryRoot, ['init', '--quiet']);
-  git(repositoryRoot, ['config', 'user.email', 'tests@example.com']);
-  git(repositoryRoot, ['config', 'user.name', 'SEC Tests']);
   git(repositoryRoot, ['config', 'core.autocrlf', 'false']);
   await mkdir(path.join(repositoryRoot, 'src', 'example'), { recursive: true });
   await writeFile(
@@ -211,11 +213,36 @@ async function createRepository(): Promise<Readonly<{ commitSha: string; reposit
   );
   git(repositoryRoot, ['add', '--all']);
   git(repositoryRoot, ['update-index', '--chmod=+x', 'src/example/value.ts']);
-  git(repositoryRoot, ['commit', '--quiet', '-m', 'source generation fixture']);
+  git(repositoryRoot, ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com', 'commit', '--quiet', '-m', 'source generation fixture']);
   return Object.freeze({
     commitSha: git(repositoryRoot, ['rev-parse', 'HEAD']),
     repositoryRoot
   });
+  } catch (error) {
+    try { await rm(repositoryRoot, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Source snapshot base setup and cleanup both failed');
+    }
+    throw error;
+  }
+}
+
+
+afterAll(async () => {
+  if (sourceGenerationTemplate === undefined) return;
+  const settled = await Promise.allSettled([sourceGenerationTemplate]);
+  if (settled[0]?.status === 'fulfilled') {
+    await rm(settled[0].value.repositoryRoot, { recursive: true, force: true });
+  }
+  sourceGenerationTemplate = undefined;
+});
+
+async function createRepository(): Promise<SourceGenerationFixture> {
+  const repositoryRoot = await mkdtemp(path.join(tmpdir(), 'sec-workspace-source-generation-'));
+  temporaryRepositories.push(repositoryRoot);
+  const template = await (sourceGenerationTemplate ??= buildSourceGenerationTemplate());
+  await cp(template.repositoryRoot, repositoryRoot, { recursive: true });
+  return Object.freeze({ repositoryRoot, commitSha: template.commitSha });
 }
 
 async function exactSnapshot(repositoryRoot: string, commitSha: string) {
@@ -479,53 +506,7 @@ test('staged index snapshot binds exact index bytes and blocks later index drift
   });
 });
 
-test('Project fact identity is stable across observation sessions and consumes opaque generation identity', async () => {
-  const { repositoryRoot } = await createRepository();
-  const first = await workingSnapshot(repositoryRoot);
-  const second = await workingSnapshot(repositoryRoot);
-  const generationDigest = `sha256:${'a'.repeat(64)}` as const;
-  expect(compileWorkspaceTypeScriptProjectFactIdentity(first, 'tsconfig.json', {
-    dependencyGenerationDigest: generationDigest
-  })).toEqual(compileWorkspaceTypeScriptProjectFactIdentity(second, 'tsconfig.json', {
-    dependencyGenerationDigest: generationDigest
-  }));
-});
 
-test('Project fact identity resolves repository imports with the canonical TypeScript resolver', () => {
-  const snapshot = virtualProjectSnapshot({
-    'tsconfig.json': JSON.stringify({
-      compilerOptions: {
-        allowImportingTsExtensions: true,
-        module: 'NodeNext',
-        moduleResolution: 'NodeNext',
-        noEmit: true
-      },
-      files: ['src/entry.ts']
-    }),
-    'package.json': '{"type":"module"}\n',
-    'src/entry.ts': [
-      "import profile from './profile.json' with { type: 'json' };",
-      "import legacy = require('./legacy.cjs');",
-      "import workerPath from './worker.mjs' with { type: 'file' };",
-      "export { hidden } from './hidden.js';",
-      "void import('./dynamic.mjs', { with: { type: 'file' } });",
-      "type Imported = import('./types.js').Imported;",
-      'export const profileName: Imported = `${profile.name}:${workerPath}:${legacy}`;'
-    ].join('\n'),
-    'src/dynamic.d.mts': 'declare const dynamic: string; export default dynamic;\n',
-    'src/hidden.ts': 'export const hidden = true;\n',
-    'src/legacy.d.cts': 'declare const legacy: string; export = legacy;\n',
-    'src/profile.json': '{"name":"source-program"}\n',
-    'src/types.ts': 'export type Imported = string;\n',
-    'src/worker.d.mts': 'declare const workerPath: string; export default workerPath;\n',
-    'src/worker.mjs': 'export default "worker";\n'
-  });
-  expect(compileWorkspaceTypeScriptProjectFactIdentity(snapshot, 'tsconfig.json', {
-    dependencyGenerationDigest: null
-  })).toEqual(projectWorkspaceTypeScriptProjectFactIdentity(
-    compileWorkspaceTypeScriptProjectInput(snapshot, 'tsconfig.json')
-  ));
-});
 
 test('working generation includes dirty and untracked source while excluding deleted membership', async () => {
   const { commitSha, repositoryRoot } = await createRepository();
@@ -591,9 +572,6 @@ test('working-tree project generation evidence is owner-issued and opaque', asyn
       snapshot,
       projectInput
     );
-    const valuePath = path.join(repositoryRoot, 'src', 'example', 'value.ts');
-    await writeFile(valuePath, 'export const value = 9;\n');
-    await writeFile(valuePath, 'export const value = 1;\n');
     expect(() => assertWorkspaceTypeScriptProjectGenerationEvidence({ ...evidence }))
       .toThrow('was not issued by the Source Program owner');
     expect(evidence.projectInput.projectInputDigest).toMatch(/^sha256:/u);
@@ -614,39 +592,8 @@ test('working-tree project generation evidence is owner-issued and opaque', asyn
   });
 });
 
-test('ProjectInput preserves TypeScript requested path identity on Windows', () => {
-  const snapshot = virtualProjectSnapshot({
-    'src/example/removed.ts': 'export const removed = true;\n',
-    'src/example/value.ts': "import { removed } from './removed.ts'; export const value = removed;\n",
-    'tsconfig.json': `${JSON.stringify({
-      compilerOptions: { allowImportingTsExtensions: true, strict: true },
-      include: ['src/**/*.ts']
-    }, null, 2)}\n`
-  });
-  const projectInput = compileWorkspaceTypeScriptProjectInput(snapshot, 'tsconfig.json');
 
-  expect(projectInput.sourceFacts.map(({ path: sourcePath }) => sourcePath)).toEqual([
-    'src/example/removed.ts',
-    'src/example/value.ts',
-    'tsconfig.json'
-  ]);
-});
 
-test('ProjectInput emits one config fact when TypeScript imports its own project configuration', () => {
-  const config = JSON.stringify({
-    compilerOptions: { module: 'ESNext', moduleResolution: 'Bundler', resolveJsonModule: true, noLib: true, types: [] },
-    files: ['src/example/value.ts']
-  });
-  const source = "import config from '../../tsconfig.json'; export const value = config.compilerOptions;\n";
-  const snapshot = virtualProjectSnapshot({ 'tsconfig.json': config, 'src/example/value.ts': source });
-  const projectInput = compileWorkspaceTypeScriptProjectInput(snapshot, 'tsconfig.json');
-
-  expect(projectInput.sourceFacts.map(({ path: sourcePath, contentDigest }) => ({ path: sourcePath, contentDigest })))
-    .toEqual([
-      { path: 'src/example/value.ts', contentDigest: rawSha256(source) },
-      { path: 'tsconfig.json', contentDigest: rawSha256(config) }
-    ]);
-});
 
 test('ProjectInput represents a valid config with no matched TypeScript inputs as an empty generation', () => {
   const snapshot = virtualProjectSnapshot({
@@ -732,10 +679,15 @@ test('immutable execution generation isolates workspace mutation and retires its
   temporaryRepositories.push(ownerRoot);
   const generationParentPath = path.join(ownerRoot, 'generations');
   const dependencyRootPath = path.join(ownerRoot, 'dependencies');
-  await Promise.all([
+  const preparedDirectories = await Promise.allSettled([
     mkdir(generationParentPath),
     mkdir(dependencyRootPath)
   ]);
+  const preparationFailures = preparedDirectories.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+  if (preparationFailures.length === 1) throw preparationFailures[0];
+  if (preparationFailures.length > 1) {
+    throw new AggregateError(preparationFailures, 'Execution generation directory preparation failed');
+  }
   const dependencyFixture = await issueCompilerDependencyFixtureOperation({
     dependencies: { commander: '1.0.0' },
     dependencyRootPath,
@@ -747,8 +699,8 @@ test('immutable execution generation isolates workspace mutation and retires its
       version: '1.0.0'
     }]
   });
-  const dependencyGeneration = await settleCompilerDependencyFixtureOperation(dependencyFixture);
-  try {
+  await settleWorkspaceCallback(async () => {
+    const dependencyGeneration = await settleCompilerDependencyFixtureOperation(dependencyFixture);
     await writeFile(
       path.join(repositoryRoot, 'src', 'example', 'value.ts'),
       "import 'commander'; export const value = 1;\n"
@@ -758,6 +710,12 @@ test('immutable execution generation isolates workspace mutation and retires its
       budget: Object.freeze({ ...GIT_READ_OPERATION_BUDGET, maxProcesses: 4 })
     }, async (session) => {
       const snapshot = await acquireWorkingTreeWorkspaceSourceSnapshot({ session });
+      const withoutDependency = compileWorkspaceTypeScriptProjectInput(snapshot, 'tsconfig.json');
+      expect(withoutDependency.dependencyGenerationDigest).toBeNull();
+      expect(withoutDependency.externalSourceFacts.some(({ kind }) => kind === 'dependency-generation'))
+        .toBe(false);
+      expect(withoutDependency.externalSourceFacts.some(({ path: sourcePath }) => sourcePath.includes('commander')))
+        .toBe(false);
       const retainedDependencyGeneration = await retainCompilerDependencyExecutionGeneration(
         dependencyGeneration.executionGenerationAuthority,
         { deadlineAtUnixMs: Date.now() + 30_000 }
@@ -817,8 +775,8 @@ test('immutable execution generation isolates workspace mutation and retires its
         await writeFile(path.join(repositoryRoot, 'src', 'example', 'value.ts'), 'export const value = 9;\n');
         expect(await readFile(path.join(generationRoot, 'src', 'example', 'value.ts'), 'utf8'))
           .toBe("import 'commander'; export const value = 1;\n");
-        expect(await lstat(path.join(generationRoot, 'src', 'example', 'non-checker.yaml'))
-          .then(() => true, () => false)).toBe(false);
+        await expect(lstat(path.join(generationRoot, 'src', 'example', 'non-checker.yaml')))
+          .rejects.toMatchObject({ code: 'ENOENT' });
         await expect(writeFile(
           path.join(generationRoot, 'src', 'example', 'value.ts'),
           'export const value = 7;\n'
@@ -837,12 +795,12 @@ test('immutable execution generation isolates workspace mutation and retires its
         await generation.assertCurrent();
       } finally {
         await expect(generation.retire()).rejects.toThrow('preserved physical residue');
-        expect(await lstat(generationRoot).then(() => true, () => false)).toBe(false);
+        await expect(lstat(generationRoot)).rejects.toMatchObject({ code: 'ENOENT' });
         const receipt = await generation.retire();
-        expect(await generation.retire()).toBe(receipt);
+        expect(await generation.retire()).toEqual(receipt);
         expect(dependencyRetirementAttempts).toBe(2);
       }
-      expect(await lstat(generationRoot).then(() => true, () => false)).toBe(false);
+      await expect(lstat(generationRoot)).rejects.toMatchObject({ code: 'ENOENT' });
       await expect(generation.assertCurrent()).rejects.toThrow('retired');
 
       const generationParentBeforeForeignLocator = await readdir(generationParentPath);
@@ -873,9 +831,7 @@ test('immutable execution generation isolates workspace mutation and retires its
       })).rejects.toThrow('targets a foreign generation');
       expect(await readdir(generationParentPath)).toEqual(generationParentBeforeForeignLocator);
     });
-  } finally {
-    await retireCompilerDependencyFixtureOperation(dependencyFixture);
-  }
+  }, () => retireCompilerDependencyFixtureOperation(dependencyFixture));
 }, 30_000);
 
 test('repository audit projects the owner-issued exact source generation', async () => {

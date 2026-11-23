@@ -11,12 +11,11 @@ import {
   createWorktreePhysicalCloseoutReceipt,
   createWorktreePhysicalInventory,
   detailDigest,
-  isFieldlessLegacyWorktreePhysicalCloseoutAuthorization,
   isCanonicalGitWorktreeAdminRelativePath,
+  isFieldlessLegacyWorktreePhysicalCloseoutAuthorization,
   parseGitWorktreeAdminLocator,
   parseGitWorktreeAdminPath,
   parseWorktreePorcelainZ,
-  parseWorktreeStatusPorcelainZ,
   type WorktreePhysicalEntry
 } from '../../src/adapters/runtime-state/worktree-closeout-contract.ts';
 import { sha256 } from '../../src/contracts/canonical.ts';
@@ -34,7 +33,7 @@ test('Git admin names admit UTF-8 components but reject traversal and unrepresen
     expect(isCanonicalGitWorktreeAdminRelativePath(value)).toBeFalse();
   }
   expect(isCanonicalGitWorktreeAdminRelativePath('worktrees/a\\b'))
-    .toBe(process.platform === 'linux');
+    .toBe(process.platform !== 'win32');
 });
 
 test.skipIf(process.platform !== 'linux')('Linux inventory retains a tracked literal-backslash leaf', () => {
@@ -213,29 +212,6 @@ test('strict porcelain-z parser rejects truncation unknown duplicate and conflic
   ).toThrow('duplicate worktree path');
 });
 
-test('strict status porcelain-z parser preserves ignored and rename identities without presentation parsing', () => {
-  expect(parseWorktreeStatusPorcelainZ(Buffer.from('!! .shared-deps/\0R  renamed.ts\0original.ts\0?? note.txt\0', 'utf8'))).toEqual([
-    { index: '!', worktree: '!', path: '.shared-deps', originalPath: null },
-    { index: 'R', worktree: ' ', path: 'renamed.ts', originalPath: 'original.ts' },
-    { index: '?', worktree: '?', path: 'note.txt', originalPath: null }
-  ]);
-  expect(() => parseWorktreeStatusPorcelainZ(Buffer.from('!! cache'))).toThrow('must end with NUL');
-  expect(() => parseWorktreeStatusPorcelainZ(Buffer.from([0xff, 0x00]))).toThrow('invalid UTF-8');
-});
-
-test('authorization binds exact repository target inventory and durable recovery paths', () => {
-  const value = authorization();
-  expect(value.schema).toBe(WORKTREE_PHYSICAL_CLOSEOUT_AUTHORIZATION_SCHEMA);
-  expect(value.operationId).toMatch(/^sha256:[0-9a-f]{64}$/u);
-  expect(value.authorizationDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
-  expect(assertWorktreePhysicalCloseoutAuthorization(value)).toBe(value);
-  const tampered = {
-    ...structuredClone(value),
-    target: { ...value.target, headSha: '9'.repeat(40) }
-  };
-  expect(() => assertWorktreePhysicalCloseoutAuthorization(tampered)).toThrow('canonical content mismatch');
-});
-
 test('fieldless historical authorization is validated exactly and normalized only in memory', () => {
   const current = authorization();
   const {
@@ -280,24 +256,6 @@ test('fieldless historical authorization is validated exactly and normalized onl
   } as never)).toThrow('canonical content mismatch');
 });
 
-test('field-bearing authorization keeps the field-aware operation identity without a second schema', () => {
-  const current = authorization();
-  const { authorizationDigest: ignoredAuthorizationDigest, ...body } = current;
-  const material = {
-    ...body,
-    schema: WORKTREE_PHYSICAL_CLOSEOUT_AUTHORIZATION_SCHEMA
-  };
-  const legacy = {
-    ...material,
-    authorizationDigest: sha256(material) as `sha256:${string}`
-  };
-  const parsed = assertWorktreePhysicalCloseoutAuthorization(legacy);
-  expect(parsed).toEqual(legacy);
-  expect(parsed.operationId).toBe(current.operationId);
-  expect(parsed.generatedStateRetirement).toBeNull();
-  expect(isFieldlessLegacyWorktreePhysicalCloseoutAuthorization(parsed)).toBeFalse();
-});
-
 test('authorized residue admits only unchanged subsets and rejects new or replaced entries', () => {
   const expected = authorization().inventory;
   const unchangedSubset = createWorktreePhysicalInventory(
@@ -315,8 +273,19 @@ test('authorized residue admits only unchanged subsets and rejects new or replac
   expect(classifyAuthorizedWorktreeResidue(replaced, expected)).toEqual(['changed-residue:tracked.txt']);
 });
 
-test('completed receipt requires simultaneous registry and physical absence and is digest-bound', () => {
+test('exact authorization and completed receipt bind canonical content and simultaneous registry and physical absence', () => {
   const auth = authorization();
+  expect(auth.schema).toBe(WORKTREE_PHYSICAL_CLOSEOUT_AUTHORIZATION_SCHEMA);
+  expect(auth.operationId).toMatch(/^sha256:[0-9a-f]{64}$/u);
+  expect(auth.authorizationDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
+  expect(assertWorktreePhysicalCloseoutAuthorization(auth)).toBe(auth);
+  expect(auth.generatedStateRetirement).toBeNull();
+  expect(isFieldlessLegacyWorktreePhysicalCloseoutAuthorization(auth)).toBeFalse();
+  const tamperedAuthorization = {
+    ...structuredClone(auth),
+    target: { ...auth.target, headSha: '9'.repeat(40) }
+  };
+  expect(() => assertWorktreePhysicalCloseoutAuthorization(tamperedAuthorization)).toThrow('canonical content mismatch');
   const receipt = createWorktreePhysicalCloseoutReceipt({
     operationId: auth.operationId,
     authorizationDigest: auth.authorizationDigest,

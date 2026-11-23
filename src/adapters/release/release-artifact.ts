@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
-import { acquirePhysicalMutationLease } from '../../adapters/runtime-state/physical/runtime/mutation-lease.ts';
+import { sha256 } from '../../contracts/canonical.ts';
+import { acquirePhysicalMutationLease } from '../runtime-state/physical/runtime/mutation-lease.ts';
 import {
   assertSameNoFollowDirectoryIdentity,
   copyNoFollowDirectoryTreesBulk,
@@ -14,11 +15,10 @@ import {
   relocateRetainedNoFollowDirectoryAcrossParents,
   scanNoFollowDirectoryTreeInventory,
   type PhysicalDirectoryIdentity
-} from '../../adapters/runtime-state/physical/runtime/physical-no-follow.ts';
+} from '../runtime-state/physical/runtime/physical-no-follow.ts';
 import {
   COMPILER_RUNTIME_RESOURCE_RELATIVE_PATHS
-} from '../../adapters/toolchain/runtime.ts';
-import { sha256 } from '../../contracts/canonical.ts';
+} from '../toolchain/runtime.ts';
 import {
   allocateReleaseStage,
   retireReleaseTree

@@ -4,19 +4,14 @@ import path from 'node:path';
 
 import { writeJson } from "../../src/adapters/filesystem/files.ts";
 import { getWorkspacePaths, resolveWorkspaceArtifactPath } from "../../src/adapters/workspace-context.ts";
-import { writeYaml } from '../../src/adapters/workspace/yaml.ts';
+import { readYaml, writeYaml } from '../../src/adapters/workspace/yaml.ts';
 import { CI_ARTIFACT_FILES } from '../../src/assurance/verification/ci-artifacts/contract/manifest.ts';
-import { upgradeWorkspace } from '../../src/bootstrap/upgrade/orchestration.ts';
-import {
-  parseUpgradeExecutionTerminalJson,
-  parseUpgradePlanJson
-} from '../../src/semantics/upgrade/upgrade-artifact.ts';
-import { writeBlockUpgradeFixture } from '../helpers/block-upgrade-fixtures.ts';
 import {
   expectCliSuccess,
   expectCliText,
+  runCliInProcess,
 } from '../testkit/cli.ts';
-import { withTempWorkspace, withWorkspaceScenario } from '../testkit/workspace.ts';
+import { withWorkspaceScenario } from '../testkit/workspace.ts';
 
 test('CLI emits text migration operation details in upgrade summaries', async () => {
   await withWorkspaceScenario('empty-default', async (workspaceRoot) => {
@@ -26,7 +21,6 @@ test('CLI emits text migration operation details in upgrade summaries', async ()
     const versionRoot = path.join(blockRoot, 'versions', '0.2.0');
     await fs.mkdir(path.join(blockRoot, 'files', 'src', 'installed', 'private'), { recursive: true });
     await fs.mkdir(path.join(versionRoot, 'files', 'src', 'installed', 'private'), { recursive: true });
-    await fs.mkdir(path.join(versionRoot, 'migrations'), { recursive: true });
     await fs.mkdir(path.join(projectRoot, 'docs'), { recursive: true });
     await fs.mkdir(path.join(projectRoot, 'generated', 'reports', 'current'), { recursive: true });
     await fs.writeFile(path.join(projectRoot, 'docs', 'upgrade-notes.md'), 'status: pending\n', 'utf8');
@@ -109,6 +103,12 @@ test('CLI emits text migration operation details in upgrade summaries', async ()
       'Added block private/text-upgrade@0.1.0 from private (private)\n'
     );
 
+    const planPath = getWorkspacePaths(workspaceRoot).workspaceConfigPath;
+    const lockPath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.graphLock);
+    const beforePlan = await fs.readFile(planPath);
+    const beforeLock = await fs.readFile(lockPath);
+    const upgradePlanPath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.upgradePlan);
+
     await expectCliText(workspaceRoot, ['upgrade', 'private/text-upgrade', '0.2.0', '--dry-run'], [
       'Operation roles: directory=1, text=1',
       'Migration mig-upgrade-notes-literal: text-replace;',
@@ -116,62 +116,27 @@ test('CLI emits text migration operation details in upgrade summaries', async ()
       'Migration mig-report-directory-archive: rename-directory;',
       'target=generated/reports/archive/current; source=generated/reports/current; role=directory; requiresVerification=false'
     ]);
-  });
-}, 120000);
 
-test('upgrade apply publishes one coherent version transition and preserves the migrated project target', async () => {
-  await withTempWorkspace(async (workspaceRoot) => {
-    await writeBlockUpgradeFixture(workspaceRoot);
-    const paths = getWorkspacePaths(workspaceRoot);
-    const migratedTarget = path.join(paths.workspaceRoot, 'src', 'installed', 'private', 'customer-normalizer.ts');
-    const originalTarget = await fs.readFile(migratedTarget, 'utf8');
+    // A successful preview and a rejected incompatible range must be read-only.
+    expect(await fs.readFile(planPath)).toEqual(beforePlan);
+    expect(await fs.readFile(lockPath)).toEqual(beforeLock);
+    await expect(fs.lstat(upgradePlanPath)).rejects.toMatchObject({ code: 'ENOENT' });
 
-    const result = await upgradeWorkspace(workspaceRoot, 'private/block-upgrade', '0.2.0');
-
-    expect(result.plan.blocks).toContainEqual({ id: 'private/block-upgrade', version: '0.2.0' });
-    expect(result.lock.resolvedBlocks).toContainEqual(expect.objectContaining({
-      id: 'private/block-upgrade',
-      version: '0.2.0'
-    }));
-    expect(result.lock.resolvedBlocks).toContainEqual(expect.objectContaining({
-      id: 'private/tenant-context'
-    }));
-    expect(result.lock.resolvedCapabilities).toContain('tenant/context');
-    expect(result.upgradePlan).toMatchObject({
-      blockId: 'private/block-upgrade',
-      fromVersion: '0.1.0',
-      toVersion: '0.2.0',
-      migrationKindCounts: { 'file-replace': 1 }
+    const manifestPath = path.join(versionRoot, 'block.manifest.yaml');
+    const manifest = await readYaml<Record<string, unknown>>(manifestPath);
+    await writeYaml(manifestPath, {
+      ...manifest,
+      upgrade: { ...(manifest.upgrade as Record<string, unknown>), from: ['0.1'] }
     });
-    expect(result.upgradePlan.migrationOperations).toContainEqual(expect.objectContaining({
-      id: 'mig-customer-normalizer-file',
-      kind: 'file-replace',
-      role: 'file',
-      source: 'files/src/installed/private/customer-normalizer.ts',
-      target: 'src/installed/private/customer-normalizer.ts'
-    }));
-    const migratedSource = await fs.readFile(migratedTarget, 'utf8');
-    expect(migratedSource).not.toBe(originalTarget);
-    expect(migratedSource).toContain('normalized: true');
-
-    const persistedPlan = parseUpgradePlanJson(await fs.readFile(
-      resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.upgradePlan),
-      'utf8'
-    ));
-    expect(persistedPlan).toEqual(result.upgradePlan);
-    const persistedTerminal = parseUpgradeExecutionTerminalJson(await fs.readFile(
-      resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.upgradeExecutionTerminal),
-      'utf8'
-    ));
-    expect(persistedTerminal).toMatchObject({
-      settlement: 'applied',
-      workspaceIdentityDigest: persistedPlan.workspaceIdentityDigest,
-      operationIdentityDigest: persistedPlan.operationIdentityDigest,
-      planRevision: persistedPlan.planRevision,
-      readback: {
-        workspaceBlockVersion: '0.2.0',
-        resolvedBlockVersion: '0.2.0'
-      }
-    });
+    const incompatible = await runCliInProcess(workspaceRoot, [
+      'upgrade', 'private/text-upgrade', '0.2.0', '--dry-run'
+    ]);
+    expect(incompatible.code).toBe(1);
+    expect(incompatible.stderr).toContain('UPGRADE-BLOCKED-002');
+    expect(await fs.readFile(planPath)).toEqual(beforePlan);
+    expect(await fs.readFile(lockPath)).toEqual(beforeLock);
+    await expect(fs.lstat(upgradePlanPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(fs.lstat(resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.upgradeDiagnostics)))
+      .rejects.toMatchObject({ code: 'ENOENT' });
   });
 }, 180000);

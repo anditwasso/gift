@@ -1,11 +1,10 @@
 import { expect, test } from 'bun:test';
+import path from 'node:path';
 
-import { buildCiContract } from '../../src/adapters/verification/platform/ci/contract/core.ts';
-import { expectCliVariants } from '../testkit/cli.ts';
-import { withTempWorkspace } from '../testkit/workspace.ts';
+import type { CiContract } from '../../src/adapters/verification/platform/ci/contract/core.ts';
+import { expectCliJson, expectCliText } from '../testkit/cli.ts';
 
-test('CI contract retains stable gate commands and artifact boundaries', () => {
-  const contract = buildCiContract();
+function expectStableCommandBoundary(contract: CiContract): void {
   const steps = new Map(contract.steps.map((step) => [step.id, step]));
 
   expect(contract).toMatchObject({
@@ -37,25 +36,28 @@ test('CI contract retains stable gate commands and artifact boundaries', () => {
     command: 'bun run sec -- artifacts --paths --json --compact --kind contract',
     produces: ['.sec/artifacts/ci/artifacts.json']
   });
-});
+}
 
 test('CI-contract CLI exposes the stable public boundary', async () => {
-  await withTempWorkspace(async (workspaceRoot) => {
-    await expectCliVariants(workspaceRoot, ['contract', 'ci'], {
-      text: [
-        'CI contract active',
-        'Command: bun run sec -- contract ci --json',
-        'Default gate: fast-runtime-verify',
-        'Full runtime gate: full-runtime-verify',
-        'Step reference-drift; phase=quality; command=bun run sec -- reference check --json --compact',
-        'Step contract-artifacts; phase=artifacts; command=bun run sec -- artifacts --paths --json --compact --kind contract'
-      ],
-      json: {
-        status: 'active',
-        command: 'bun run sec -- contract ci --json',
-        defaultGate: 'fast-runtime-verify',
-        fullRuntimeGate: 'full-runtime-verify'
-      }
-    });
-  });
+  // This in-process cwd is request data only; no selected reader opens it.
+  const workspaceRoot = path.resolve('/cli-input-only');
+  await expectCliText(workspaceRoot, ['contract', 'ci'], [
+    'CI contract active',
+    'Command: bun run sec -- contract ci --json',
+    'Default gate: fast-runtime-verify',
+    'Full runtime gate: full-runtime-verify',
+    'Step reference-drift; phase=quality; command=bun run sec -- reference check --json --compact',
+    'Step contract-artifacts; phase=artifacts; command=bun run sec -- artifacts --paths --json --compact --kind contract'
+  ]);
+  const contract = await expectCliJson<CiContract>(
+    workspaceRoot, ['contract', 'ci', '--json', '--compact'],
+    {
+      status: 'active',
+      command: 'bun run sec -- contract ci --json',
+      defaultGate: 'fast-runtime-verify',
+      fullRuntimeGate: 'full-runtime-verify'
+    },
+    { compact: true }
+  );
+  expectStableCommandBoundary(contract);
 });

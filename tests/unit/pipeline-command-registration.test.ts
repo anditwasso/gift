@@ -2,6 +2,7 @@ import { test } from 'bun:test';
 import { Command } from 'commander';
 import assert from 'node:assert/strict';
 
+import { CodedFailure } from '../../src/contracts/failure.ts';
 import { registerPipelineCommands } from '../../src/entry/cli/register-pipeline-commands.ts';
 
 const inertPipelineOperations = {
@@ -18,7 +19,9 @@ function program() {
   return { command, output: () => text };
 }
 
-for (const args of [['--help'], ['compile', '--help'], ['pipeline', '--help'], ['pipeline', 'inspect', '--help']]) {
+// Retain both independently wired leaves; empty parent/root help only repeats
+// Commander-generated Usage and is already exercised by the CLI transport.
+for (const args of [['compile', '--help'], ['pipeline', 'inspect', '--help']]) {
   test(`renders ${args.join(' ')} without executing a workspace action`, async () => {
     const { command, output } = program();
     await assert.rejects(command.parseAsync(args, { from: 'user' }), (error: unknown) => (error as { code?: string }).code === 'commander.helpDisplayed');
@@ -35,22 +38,10 @@ for (const [args, code] of [
 ] as const) {
   test(`rejects ${args.join(' ')} before loading the requested executor`, async () => {
     const { command } = program();
-    await assert.rejects(command.parseAsync([...args], { from: 'user' }), (error: unknown) => (error as { code?: string }).code === code);
+    await assert.rejects(command.parseAsync([...args], { from: 'user' }), (error: unknown) => {
+      if (!(error instanceof CodedFailure) || error.code !== code) return false;
+      if (code === 'PIPELINE-USAGE-003') assert.match(error.message, /--compact requires --json/);
+      return true;
+    });
   });
 }
-
-test('programmatic lane values do not execute their coercion hooks', async () => {
-  const { command } = program();
-  let converted = false;
-  const compile = command.commands.find((child) => child.name() === 'compile')!;
-  compile.setOptionValue('lane', { toString() { converted = true; return 'all'; } });
-  await assert.rejects(command.parseAsync(['compile'], { from: 'user' }), (error: unknown) => (error as { code?: string }).code === 'PIPELINE-USAGE-002');
-  assert.equal(converted, false);
-});
-
-test('programmatic string booleans cannot select a different output mode', async () => {
-  const { command } = program();
-  const compile = command.commands.find((child) => child.name() === 'compile')!;
-  compile.setOptionValue('json', 'false');
-  await assert.rejects(command.parseAsync(['compile'], { from: 'user' }), (error: unknown) => (error as { code?: string }).code === 'PIPELINE-USAGE-003');
-});

@@ -62,7 +62,10 @@ function authorization(overrides: Partial<IntegrationAuthorizationInput> = {}) {
   return createIntegrationAuthorization(input(overrides));
 }
 
-function live(current = authorization()): IntegrationAuthorizationLiveState {
+// Immutable receipt data only; every live-use state and changed issuer stays independent.
+const baselineAuthorization = authorization();
+
+function live(current: ReturnType<typeof authorization>): IntegrationAuthorizationLiveState {
   return {
     now: current.expiresAt,
     consumedAuthorizationIds: new Set<string>(),
@@ -88,18 +91,15 @@ function live(current = authorization()): IntegrationAuthorizationLiveState {
   };
 }
 
-test('IntegrationAuthorization round-trips and exact expiry boundary is usable once', () => {
-  const current = authorization();
+test('IntegrationAuthorization round-trips and rejects expired, drifted or consumed live use', () => {
+  const current = baselineAuthorization;
   expect(parseIntegrationAuthorization(JSON.stringify(current))).toEqual(current);
   expect(() => assertIntegrationAuthorizationUsable(current, live(current))).not.toThrow();
   expect(() => assertIntegrationAuthorizationUsable(current, {
     ...live(current),
     now: '2026-08-09T01:00:00.001Z'
   })).toThrow('expired');
-});
 
-test('every live IntegrationAuthorization binding drifts fail closed', () => {
-  const current = authorization();
   const cases: readonly [string, Partial<IntegrationAuthorizationLiveState>][] = [
     ['consumption operation', { consumptionOperationId: 'merge-pr-12' }],
     ['repository', { repository: 'sec-platform/other' }],
@@ -127,24 +127,15 @@ test('every live IntegrationAuthorization binding drifts fail closed', () => {
       ...override
     }), label).toThrow('drift');
   }
+
+  expect(() => assertIntegrationAuthorizationUsable(current, {
+    ...live(current),
+    consumedAuthorizationIds: new Set(['other', current.authorizationId])
+  })).toThrow('already consumed');
 });
 
-test('consumed authorization rejects regardless of Set insertion order or duplicates', () => {
-  const current = authorization();
-  for (const consumed of [
-    new Set([current.authorizationId]),
-    new Set(['other', current.authorizationId]),
-    new Set([current.authorizationId, 'other', current.authorizationId])
-  ]) {
-    expect(() => assertIntegrationAuthorizationUsable(current, {
-      ...live(current),
-      consumedAuthorizationIds: consumed
-    })).toThrow('already consumed');
-  }
-});
-
-test('authorizationId changes for every stable decision field', () => {
-  const current = authorization();
+test('authorization identity binds stable decisions but excludes receipt-only provenance', () => {
+  const current = baselineAuthorization;
   const cases: readonly [string, IntegrationAuthorizationInput][] = [
     ['operation', input({ consumptionOperationId: 'merge-pr-12' })],
     ['repository', input({ repository: 'sec-platform/other' })],
@@ -172,11 +163,8 @@ test('authorizationId changes for every stable decision field', () => {
     expect(createIntegrationAuthorization(candidate).authorizationId, label)
       .not.toBe(current.authorizationId);
   }
-});
 
-test('receipt-only provenance changes receipt digest but not authorizationId', () => {
-  const current = authorization();
-  const cases: readonly [string, Partial<IntegrationAuthorizationInput>][] = [
+  const provenanceCases: readonly [string, Partial<IntegrationAuthorizationInput>][] = [
     ['scope receipt', { scopeAuthorizationReceiptDigest: D_A }],
     ['review receipt', { reviewReceiptDigest: D_B }],
     ['MainHealth receipt', { mainHealthReceiptDigest: D_A }],
@@ -189,7 +177,7 @@ test('receipt-only provenance changes receipt digest but not authorizationId', (
       expiresAt: '2026-08-09T01:10:00.000Z'
     }]
   ];
-  for (const [label, override] of cases) {
+  for (const [label, override] of provenanceCases) {
     const candidate = authorization(override);
     expect(candidate.authorizationId, label).toBe(current.authorizationId);
     expect(candidate.receiptDigest, label).not.toBe(current.receiptDigest);
@@ -211,7 +199,7 @@ test('IntegrationAuthorization rejects invalid issuer provenance and time bounds
 });
 
 test('IntegrationAuthorization parser rejects schema, unknown fields, issuer shape, and tampering', () => {
-  const current = authorization();
+  const current = baselineAuthorization;
   const invalid = [
     { ...current, schema: 'unknown' },
     { ...current, extra: true },

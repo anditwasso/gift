@@ -5,6 +5,7 @@ import {
   type SourceProgramTransitionIntegrationPorts
 } from '../../src/application/source-program-transition.ts';
 import { runSourceProgramTransitionCli } from '../../src/entry/cli/source-program-transition.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 const request = Object.freeze({ purpose: 'integrate' as const, candidateRoot: '/fixture', baseSha: 'base', headSha: 'head' });
 const control = Object.freeze({ deadlineAtUnixMs: 123_456 });
@@ -39,6 +40,8 @@ test('source use case joins its exact source and independent result before reobs
   const events: string[] = [];
   const outcome = await runSourceProgramTransition(request, control, bindings(events));
   expect(outcome.status).toBe('accepted'); expect(outcome.accepted).toBe('accepted-result');
+  expect(events).toContain('qualified');
+  expect(events).toContain('verification');
   expect(events.indexOf('qualified')).toBeLessThan(events.indexOf('adopt'));
   expect(events.indexOf('verification')).toBeLessThan(events.indexOf('reobserve'));
   expect(events.slice(-2)).toEqual(['reobserve', 'finalize']);
@@ -67,9 +70,13 @@ test('source use case waits for independent settlement and preserves both owner 
   ports.runVerification = async () => { await ownerSettled; throw verificationFailure; };
   let returned = false;
   const running = runSourceProgramTransition(request, control, ports).then(result => { returned = true; return result; });
-  await Promise.resolve(); await Promise.resolve();
-  expect(returned).toBe(false);
-  settle();
+  await settleWorkspaceCallback(async () => {
+    await Promise.resolve(); await Promise.resolve();
+    expect(returned).toBe(false);
+  }, async () => {
+    settle();
+    await running;
+  });
   const outcome = await running;
   expect(outcome.status).toBe('failed');
   expect(outcome.failures.map(failure => failure.cause)).toEqual([sourceFailure, verificationFailure]);
@@ -99,13 +106,13 @@ test('source CLI observes completed conditional facts through the shared entry w
 });
 
 test('source Read Plan view derives dispatch and port data while preserving unobserved authority', async () => {
-  const view = await observeSourceTransitionReadView(new URL('../..', import.meta.url).pathname) as {
+  const view = await observeSourceTransitionReadView(new URL('../../..', import.meta.url).pathname) as {
     authority: string; readPlanDigest: unknown; unresolvedFrontier: string[];
     control: { value: { afterAdoption: unknown } }; steps: { port: string; inputs: string[]; declaredOwnerContract: string }[];
   };
   expect(view.authority).toBe('none'); expect(view.readPlanDigest).toBeNull();
   expect(view.control.value.afterAdoption).toEqual({ accepted: 'join-verification', 'needs-author': 'needs-author', blocked: 'blocked' });
-  expect(view.steps.map(step => step.port)).toEqual(['acquireFacts', 'assertFactsQualified', 'observeAuthor', 'adopt', 'runVerification', 'reobserve', 'finalize']);
+  expect(view.steps.map(step => step.port).sort()).toEqual(['acquireFacts', 'assertFactsQualified', 'observeAuthor', 'adopt', 'runVerification', 'reobserve', 'finalize'].sort());
   expect(view.steps.find(step => step.port === 'runVerification')?.inputs[2]).toContain('Promise<SourceProgramTransitionFacts<Facts>>');
   expect(view.steps.every(step => step.declaredOwnerContract.length > 0)).toBe(true);
   expect(view.unresolvedFrontier.length).toBeGreaterThan(0);

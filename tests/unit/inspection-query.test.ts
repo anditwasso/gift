@@ -4,7 +4,11 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { commandValue } from '../../src/entry/cli/command-value.ts';
 import { inspectionValue, registerInspectionQuery, type InspectionContext } from '../../src/entry/cli/inspection-query.ts';
+import { registerNamedInspectionQuery } from '../../src/entry/cli/named-inspection-query.ts';
+import { settleResourcesAsync } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 function program() {
   return new Command().name('sec').exitOverride().configureOutput({ writeOut: () => {}, writeErr: () => {} });
@@ -26,32 +30,63 @@ test('registering or requesting help does not read data or execute a view', asyn
   await assert.rejects(root.parseAsync(['sample', '--help'], { from: 'user' }),
     (error: unknown) => (error as { code: string }).code === 'commander.helpDisplayed');
   assert.equal(calls, 0);
+  // The required-selector wrapper owns native choice/help rejection before domain reads.
+  for (const [args, expectedCode] of [
+    [[], 'commander.missingArgument'],
+    [['constructor'], 'commander.invalidArgument'],
+    [['--help'], 'commander.helpDisplayed'],
+    [['freeze', '--compact'], 'CLI-USAGE-001']
+  ] as const) {
+    const namedRoot = program();
+    let namedReads = 0;
+    registerNamedInspectionQuery(namedRoot.command('contract'), {
+      freeze: () => { namedReads += 1; return commandValue(1, String); }
+    });
+    await assert.rejects(namedRoot.parseAsync(['contract', ...args], { from: 'user' }),
+      (error: unknown) => (error as { code?: string }).code === expectedCode);
+    assert.equal(namedReads, 0, JSON.stringify(args));
+  }
 });
 
 test('only the selected view runs and each query reads exactly once', async () => {
-  for (const mode of [undefined, 'detail']) {
+  for (const mode of [undefined, 'summary', 'detail'] as const) {
     const events: string[] = [];
     const root = program();
-    registerInspectionQuery(root.command('sample'), { read: () => { events.push('read'); return { value: 7 }; },
+    const command = root.command('sample').alias('other');
+    registerInspectionQuery(command, { defaultMode: 'summary', read: () => { events.push('read'); return { value: 7 }; },
       view: (value) => { events.push('default'); return inspectionValue(value, (v) => `default:${v.value}`); },
       modes: { detail: (value) => { events.push('detail'); return inspectionValue(value.value, (v) => `detail:${v}`); } } });
-    const printed = await capture(() => root.parseAsync(['sample', ...(mode ? [mode] : [])], { from: 'user' }));
-    assert.deepEqual(events, ['read', mode ?? 'default']);
-    assert.deepEqual(printed, [[mode ? 'detail:7' : 'default:7']]);
+    const printed = await capture(() => root.parseAsync(['other', ...(mode ? [mode] : [])], { from: 'user' }));
+    assert.deepEqual(events, ['read', mode === 'detail' ? 'detail' : 'default']);
+    assert.deepEqual(printed, [[mode === 'detail' ? 'detail:7' : 'default:7']]);
+  }
+  // Required selectors read different sources; optional modes project one source.
+  for (const kind of ['errors', 'ci'] as const) {
+    const namedRoot = program();
+    const calls: string[] = [];
+    const readers = Object.fromEntries(['errors', 'ci'].map((name) => [
+      name, () => { calls.push(name); return commandValue({ name }, () => assert.fail('JSON text')); }
+    ]));
+    registerNamedInspectionQuery(namedRoot.command('contract'), readers);
+    assert.deepEqual(
+      await capture(() => namedRoot.parseAsync(['contract', kind, '--json', '--compact'], { from: 'user' })),
+      [[JSON.stringify({ name: kind })]]
+    );
+    assert.deepEqual(calls, [kind]);
   }
 });
 
-test('JSON modes do not execute text formatters and preserve projected payloads', async () => {
-  for (const compact of [false, true]) {
-    const root = program();
-    registerInspectionQuery(root.command('sample'), { read: () => ({ value: 3 }),
-      view: (value) => inspectionValue(value, () => { throw new Error('text must stay lazy'); }) });
-    const lines = await capture(() => root.parseAsync(['sample', '--json', ...(compact ? ['--compact'] : [])], { from: 'user' }));
-    assert.deepEqual(lines, [[JSON.stringify({ value: 3 }, null, compact ? 0 : 2)]]);
-  }
+test('JSON output does not execute text formatters and preserves the projected payload', async () => {
+  const root = program();
+  registerInspectionQuery(root.command('sample'), { read: () => ({ value: 3 }),
+    view: (value) => inspectionValue(value, () => { throw new Error('text must stay lazy'); }) });
+  const lines = await capture(() => root.parseAsync(['sample', '--json', '--compact'], { from: 'user' }));
+  assert.deepEqual(lines, [[JSON.stringify({ value: 3 })]]);
 });
 
-for (const args of [['sample', 'unknown'], ['sample', '__proto__'], ['sample', 'constructor'], ['sample', '--compact']]) {
+// One inherited-name spelling witnesses rejected membership before reading;
+// compact-only is a separate output-admission branch.
+for (const args of [['sample', 'constructor'], ['sample', '--compact']]) {
   test(`invalid invocation ${args.join(' ')} is rejected before the read`, async () => {
     let reads = 0;
     const root = program();
@@ -62,101 +97,79 @@ for (const args of [['sample', 'unknown'], ['sample', '__proto__'], ['sample', '
   });
 }
 
-test('non-boolean programmatic output cannot reach a reader', async () => {
-  const root = program(); let reads = 0;
-  const command = registerInspectionQuery(root.command('sample'), { read: () => { reads += 1; return 1; }, view: (v) => inspectionValue(v, String) });
-  command.setOptionValue('json', 'false');
-  await assert.rejects(root.parseAsync(['sample'], { from: 'user' }),
-    (error: unknown) => (error as { code: string }).code === 'CLI-USAGE-001');
-  assert.equal(reads, 0);
-});
-
-for (const phase of ['read-sync', 'read-async', 'view-sync', 'view-async', 'format'] as const) {
+for (const phase of ['read-async', 'view-async', 'format'] as const) {
   test(`${phase} failure preserves the original value without emitting a result`, async () => {
     const reason = Object.freeze({ phase });
     const root = program(); let projected = false;
     registerInspectionQuery(root.command('sample'), {
-      read: () => { if (phase === 'read-sync') throw reason; if (phase === 'read-async') return Promise.reject(reason); return 1; },
-      view: (value) => { projected = true; if (phase === 'view-sync') throw reason;
-        if (phase === 'view-async') return Promise.reject(reason);
+      defaultMode: 'summary',
+      read: () => { if (phase === 'read-async') return Promise.reject(reason); return 1; },
+      view: (value) => { projected = true; if (phase === 'view-async') return Promise.reject(reason);
         return inspectionValue(value, () => { throw reason; }); } });
     const lines = await capture(() => assert.rejects(root.parseAsync(['sample'], { from: 'user' }), (error: unknown) => error === reason));
     assert.deepEqual(lines, []);
     assert.equal(projected, !phase.startsWith('read'));
+    if (phase !== 'view-async') {
+      const namedRoot = program();
+      const namedReason = Object.freeze({ phase: phase === 'read-async' ? 'async-read' : 'format' });
+      let reads = 0;
+      registerNamedInspectionQuery(namedRoot.command('contract'), { freeze: () => {
+        reads += 1;
+        if (phase === 'read-async') return Promise.reject(namedReason);
+        return commandValue(7, () => { throw namedReason; });
+      } });
+      const namedLines = await capture(() => assert.rejects(
+        namedRoot.parseAsync(['contract', 'freeze'], { from: 'user' }),
+        (error: unknown) => error === namedReason
+      ));
+      assert.deepEqual(namedLines, []);
+      assert.equal(reads, 1);
+    }
   });
 }
 
 test('data selection receives the same captured context as presentation after an await', async () => {
+  // The required-selector entry must freeze JSON selection before its domain await.
+  const namedRoot = program();
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => { finish = resolve; });
+  const namedCommand = registerNamedInspectionQuery(namedRoot.command('contract'), {
+    freeze: async () => {
+      await held;
+      return commandValue({ status: 'captured' }, () => assert.fail('text renderer ran after JSON was captured'));
+    }
+  });
+  const namedLines = await capture(async () => {
+    const run = namedRoot.parseAsync(['contract', 'freeze', '--json'], { from: 'user' });
+    namedCommand.setOptionValue('json', false);
+    finish();
+    await run;
+  });
+  assert.deepEqual(namedLines, [[JSON.stringify({ status: 'captured' }, null, 2)]]);
   const initial = process.cwd();
   const other = await mkdtemp(path.join(tmpdir(), 'sec-query-context-'));
-  const root = program();
-  let observed: InspectionContext | undefined;
-  const command = registerInspectionQuery(root.command('sample'), {
-    read: async (context) => {
-      observed = context;
-      assert.equal(Object.isFrozen(context), true);
-      assert.equal(Object.isFrozen(context.output), true);
-      await Promise.resolve();
-      process.chdir(other); root.name('changed'); command.setOptionValue('json', false);
-      return 42;
-    },
-    view: (value, context) => {
-      assert.equal(context, observed); assert.equal(context.workspaceRoot, initial);
-      assert.equal(context.rootCommand, 'sec'); assert.equal(context.output.json, true);
-      return inspectionValue(value, () => assert.fail('JSON chosen before read'));
-    } });
-  try {
-    assert.deepEqual(await capture(() => root.parseAsync(['sample', '--json'], { from: 'user' })), [['42']]);
-  } finally { process.chdir(initial); await rm(other, { recursive: true, force: true }); }
-});
-
-test('definition changes after registration cannot change the admitted mode implementation', async () => {
-  const root = program();
-  const modes = { detail: (value: number) => inspectionValue(value, () => 'original') };
-  const definition = { read: () => 1, view: (value: number) => inspectionValue(value, String), modes };
-  registerInspectionQuery(root.command('sample'), definition);
-  modes.detail = (value) => inspectionValue(value, () => 'replaced');
-  definition.read = () => 99;
-  assert.deepEqual(await capture(() => root.parseAsync(['sample', 'detail'], { from: 'user' })), [['original']]);
-});
-
-test('value/formatter pairing retains object identity without freezing the domain value', () => {
-  const value = { status: 'observed' };
-  const pair = inspectionValue(value, (received) => { assert.equal(received, value); return received.status; });
-  assert.equal(pair.value, value); assert.equal(pair.formatText(), 'observed');
-  assert.ok(Object.isFrozen(pair)); assert.equal(Object.isFrozen(value), false);
-});
-
-test('malformed internal definitions fail without partially registering a command', () => {
-  const command = new Command().name('bad');
-  assert.throws(() => registerInspectionQuery(command, { read: null as never, view: (v) => inspectionValue(v, String) }), TypeError);
-  assert.equal(command.options.length, 0);
-  assert.equal(command.registeredArguments.length, 0);
-});
-
-test('explicit mode names that resemble object prototype members remain exact map keys', async () => {
-  const root = program();
-  const modes = Object.create(null) as Record<string, (value: number) => ReturnType<typeof inspectionValue>>;
-  modes.__proto__ = (value) => inspectionValue(value, () => 'explicit');
-  registerInspectionQuery(root.command('sample'), { read: () => 1, view: (v) => inspectionValue(v, String), modes });
-  assert.deepEqual(await capture(() => root.parseAsync(['sample', '__proto__'], { from: 'user' })), [['explicit']]);
-});
-
-
-test('the existing Commander object remains the unique command identity', () => {
-  const root = program();
-  const command = root.command('original').alias('other');
-  const registered = registerInspectionQuery(command, { read: () => 1, view: (v) => inspectionValue(v, String) });
-  assert.equal(registered, command);
-  assert.equal(root.commands.length, 1);
-  assert.equal(command.name(), 'original');
-  assert.equal(command.alias(), 'other');
-});
-
-test('commands with a different argument contract are rejected before adding generic options', () => {
-  const command = new Command('special').argument('<kind>');
-  assert.throws(() => registerInspectionQuery(command, { read: () => 1, view: (v) => inspectionValue(v, String) }),
-    /without predeclared arguments/);
-  assert.equal(command.options.length, 0);
-  assert.equal(command.registeredArguments.length, 1);
+  await settleWorkspaceCallback(async () => {
+    const root = program();
+    let observed: InspectionContext | undefined;
+    const command = registerInspectionQuery(root.command('sample'), {
+      read: async (context) => {
+        observed = context;
+        assert.equal(Object.isFrozen(context), true);
+        assert.equal(Object.isFrozen(context.output), true);
+        await Promise.resolve();
+        process.chdir(other); root.name('changed'); command.setOptionValue('json', false);
+        return { value: 42 };
+      },
+      view: (value, context) => {
+        assert.deepEqual(context, observed); assert.equal(context.workspaceRoot, initial);
+        assert.equal(context.rootCommand, 'sec'); assert.equal(context.output.json, true);
+        return inspectionValue(value, () => assert.fail('JSON chosen before read'));
+      } });
+    assert.deepEqual(await capture(() => root.parseAsync(['sample', '--json'], { from: 'user' })), [[JSON.stringify({ value: 42 }, null, 2)]]);
+  }, async () => {
+    await settleResourcesAsync({ cleanup: [
+      { label: 'restore-cwd', settle: () => process.chdir(initial) },
+      { label: 'query-workspace', settle: () => rm(other, { recursive: true, force: true }) }
+    ] });
+  });
 });

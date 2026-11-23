@@ -1,6 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
 import fs from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { assertDocumentationSourceReadback, materializeDocumentationPackage, readDocumentationSource } from '../../src/adapters/release/documentation-source.ts';
 import { digest } from '../../src/contracts/canonical.ts';
@@ -13,10 +12,10 @@ import {
   documentationSourceDigest
 } from '../../src/contracts/documentation-source.ts';
 import { ResourceCompositeSettlementError } from '../../src/execution/resource-settlement.ts';
+import { withTempWorkspace } from '../testkit/workspace.ts';
 
 async function withSource(action: (root: string, sourceDigest: string) => Promise<void>, sourceRoots = ['.documentation', 'docs']): Promise<void> {
-  const directory = await fs.mkdtemp(path.join(tmpdir(), 'sec-documentation-capture-'));
-  try {
+  return withTempWorkspace(async directory => {
     const root = await fs.realpath(directory);
     await fs.mkdir(path.join(root, '.documentation'));
     await fs.mkdir(path.join(root, 'docs'));
@@ -40,18 +39,8 @@ async function withSource(action: (root: string, sourceDigest: string) => Promis
       schema: 'sec.documentation-source-manifest/2', source_set_sha256: sourceDigest, members
     }));
     await action(root, sourceDigest);
-  } finally {
-    await fs.rm(directory, { recursive: true, force: true });
-  }
+  }, 'sec-documentation-capture-');
 }
-
-test.serial('ordinary documentation capture keeps the declared byte identity', async () => {
-  await withSource(async (root, sourceDigest) => {
-    const result = await readDocumentationSource(root);
-    expect(result.sourceSetSha256).toBe(sourceDigest);
-    expect(result.members.map(member => member.path)).toEqual([DOCUMENTATION_BASELINE, 'docs/main.md']);
-  });
-});
 
 test.serial('capture rejects undeclared namespace members without changing the declared boundary', async () => {
   await withSource(async root => {
@@ -67,14 +56,14 @@ test.serial('capture rejects changed source bytes with an unchanged manifest', a
   });
 });
 
-for (const invalid of [
-  { name: 'non-regular opened object', isFile: false, size: 0 },
-  { name: 'oversized opened object', isFile: true, size: DOCUMENTATION_LIMITS.fileBytes + 1 }
-]) {
-  test.serial(`capture rejects ${invalid.name} before reading and settles its handle`, async () => {
-    await withSource(async root => {
-      const target = path.join(root, DOCUMENTATION_BASELINE);
-      const nativeOpen = fs.open.bind(fs);
+test.serial('opened source objects reject invalid handles and same-byte pathname substitution', async () => {
+  await withSource(async root => {
+    const target = path.join(root, DOCUMENTATION_BASELINE);
+    const nativeOpen = fs.open.bind(fs);
+    for (const invalid of [
+      { name: 'non-regular opened object', isFile: false, size: 0 },
+      { name: 'oversized opened object', isFile: true, size: DOCUMENTATION_LIMITS.fileBytes + 1 }
+    ]) {
       let reads = 0;
       let closes = 0;
       const open = spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
@@ -92,44 +81,39 @@ for (const invalid of [
       } finally {
         open.mockRestore();
       }
-    });
-  });
-}
-
-test.serial('a same-byte replacement handle is not the checked pathname object', async () => {
-  await withSource(async root => {
-    const target = path.join(root, DOCUMENTATION_BASELINE);
+    }
     const replacement = path.join(root, 'replacement.json');
     await fs.writeFile(replacement, await fs.readFile(target));
-    const nativeOpen = fs.open.bind(fs);
-    const open = spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
-      return args[0] === target ? nativeOpen(replacement, args[1], args[2]) : nativeOpen(...args);
-    });
+    const substituted = spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) =>
+      args[0] === target ? nativeOpen(replacement, args[1], args[2]) : nativeOpen(...args)
+    );
     try {
       await expect(readDocumentationSource(root)).rejects.toThrow('changed before capture');
     } finally {
-      open.mockRestore();
+      substituted.mockRestore();
     }
   });
-});
+}, 15_000);
 
-test.serial('capture streams source and audit directories without whole-directory arrays', async () => {
+test.serial('capture preserves declared byte identity while streaming source and audit directories', async () => {
   await withSource(async (root, sourceDigest) => {
     const readdir = spyOn(fs, 'readdir').mockImplementation(async () => {
       throw new Error('Whole-directory materialization is not admitted');
     });
     try {
-      expect((await readDocumentationSource(root)).sourceSetSha256).toBe(sourceDigest);
+      const result = await readDocumentationSource(root);
+      expect(result.sourceSetSha256).toBe(sourceDigest);
+      expect(result.members.map(member => member.path)).toEqual([DOCUMENTATION_BASELINE, 'docs/main.md']);
     } finally {
       readdir.mockRestore();
     }
   });
 });
 
-for (const failClose of [false, true]) {
-  test.serial(`directory read failure preserves its cause and closes (close failure: ${failClose})`, async () => {
-    await withSource(async root => {
-      const nativeOpen = fs.opendir.bind(fs);
+test.serial('directory read, close and fan-out failures settle their independent handles', async () => {
+  await withSource(async root => {
+    const nativeOpen = fs.opendir.bind(fs);
+    for (const failClose of [false, true]) {
       const readFailure = new Error('directory read failed');
       const closeFailure = new Error('directory close failed');
       let closes = 0;
@@ -157,16 +141,10 @@ for (const failClose of [false, true]) {
       } finally {
         open.mockRestore();
       }
-    });
-  });
-}
-
-test.serial('directory fan-out is rejected while enqueuing, not after an unbounded read', async () => {
-  await withSource(async root => {
-    const nativeOpen = fs.opendir.bind(fs);
+    }
     let reads = 0;
     let closes = 0;
-    const open = spyOn(fs, 'opendir').mockImplementation(async (...args: Parameters<typeof fs.opendir>) => {
+    const bounded = spyOn(fs, 'opendir').mockImplementation(async (...args: Parameters<typeof fs.opendir>) => {
       if (args[0] !== path.join(root, 'docs')) return nativeOpen(...args);
       return {
         read: async () => {
@@ -181,10 +159,10 @@ test.serial('directory fan-out is rejected while enqueuing, not after an unbound
       expect(reads).toBeLessThanOrEqual(DOCUMENTATION_LIMITS.members);
       expect(closes).toBe(1);
     } finally {
-      open.mockRestore();
+      bounded.mockRestore();
     }
   });
-});
+}, 15_000);
 
 test.serial('nonempty staging is rejected before copying source files', async () => {
   await withSource(async root => {
@@ -212,12 +190,10 @@ test.serial('an absent selected attachment never hides a missing source ancestor
       if (parentMissing && args[0] === path.join(root, '.documentation')) throw missingParent;
       return nativeStat(...args);
     }) as typeof fs.lstat);
-    const write = spyOn(fs, 'writeFile');
     try {
       await expect(materializeDocumentationPackage(root, target)).rejects.toBe(missingParent);
-      expect(write).not.toHaveBeenCalled();
+      expect(await fs.readdir(target)).toEqual([]);
     } finally {
-      write.mockRestore();
       lstat.mockRestore();
     }
   });
@@ -237,7 +213,6 @@ for (const localOutputs of ['absent', 'corrupt'] as const) {
       const target = path.join(root, 'staging');
       await fs.mkdir(target);
       const contract = await materializeDocumentationPackage(root, target);
-      expect((await readDocumentationSource(target)).sourceSetSha256).toBe(contract.sourceSetSha256);
       const requirements = JSON.parse(await fs.readFile(path.join(target, DOCUMENTATION_REQUIREMENTS), 'utf8'));
       expect(requirements.items).toHaveLength(1);
       expect(requirements.items[0]).toEqual({
@@ -246,17 +221,19 @@ for (const localOutputs of ['absent', 'corrupt'] as const) {
       });
       const files = [...contract.members, { path: DOCUMENTATION_SOURCE_MANIFEST }, { path: DOCUMENTATION_REQUIREMENTS }];
       await assertDocumentationSourceReadback(target, `sha256:${contract.sourceSetSha256}`, files);
-      await fs.writeFile(path.join(target, DOCUMENTATION_REQUIREMENTS), JSON.stringify({ ...requirements, items: [] }));
-      await expect(assertDocumentationSourceReadback(target, `sha256:${contract.sourceSetSha256}`, files))
-        .rejects.toThrow('Requirement projection is stale or malformed');
-      await fs.unlink(path.join(target, DOCUMENTATION_REQUIREMENTS));
-      await expect(assertDocumentationSourceReadback(target, `sha256:${contract.sourceSetSha256}`, files))
-        .rejects.toThrow('Requirement projection is stale or malformed');
-      await fs.unlink(path.join(target, DOCUMENTATION_SOURCE_MANIFEST));
-      await expect(readDocumentationSource(target)).rejects.toThrow();
       if (localOutputs === 'absent') {
-        expect(await fs.access(path.join(root, DOCUMENTATION_SOURCE_MANIFEST)).then(() => true, () => false)).toBe(false);
-        expect(await fs.access(path.join(root, DOCUMENTATION_REQUIREMENTS)).then(() => true, () => false)).toBe(false);
+        // Both inputs produce the same sealed package. Exercise its tamper
+        // rejection once; the readback above binds each materialization.
+        await fs.writeFile(path.join(target, DOCUMENTATION_REQUIREMENTS), JSON.stringify({ ...requirements, items: [] }));
+        await expect(assertDocumentationSourceReadback(target, `sha256:${contract.sourceSetSha256}`, files))
+          .rejects.toThrow('Requirement projection is stale or malformed');
+        await fs.unlink(path.join(target, DOCUMENTATION_REQUIREMENTS));
+        await expect(assertDocumentationSourceReadback(target, `sha256:${contract.sourceSetSha256}`, files))
+          .rejects.toThrow('Requirement projection is stale or malformed');
+        await fs.unlink(path.join(target, DOCUMENTATION_SOURCE_MANIFEST));
+        await expect(readDocumentationSource(target)).rejects.toThrow();
+        await expect(fs.lstat(path.join(root, DOCUMENTATION_SOURCE_MANIFEST))).rejects.toMatchObject({ code: 'ENOENT' });
+        await expect(fs.lstat(path.join(root, DOCUMENTATION_REQUIREMENTS))).rejects.toMatchObject({ code: 'ENOENT' });
       } else {
         expect(await fs.readFile(path.join(root, DOCUMENTATION_SOURCE_MANIFEST))).toEqual(Buffer.from([0xff]));
         expect(await fs.readFile(path.join(root, DOCUMENTATION_REQUIREMENTS), 'utf8')).toBe('not JSON');

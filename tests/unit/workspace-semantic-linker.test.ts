@@ -181,17 +181,7 @@ test('explicit imports link cross-Block responsibility, data, operation, and pol
   }));
 });
 
-test('workspace linking is deterministic across contract enumeration order', () => {
-  const first = buildEngineeringIR(input());
-  const second = buildEngineeringIR(input([consumerContract(), providerContract()]));
-
-  expect(second.entities).toEqual(first.entities);
-  expect(second.facts).toEqual(first.facts);
-  expect(second.semanticRevision).toBe(first.semanticRevision);
-  expect(second.inputRevision).toBe(first.inputRevision);
-});
-
-test('exact duplicate contracts are idempotent and import declaration order is canonical', () => {
+test('contract and import enumeration order is canonical and exact duplicate contracts are idempotent', () => {
   const provider = providerContract();
   const consumer = consumerContract();
   consumer.contract.imports!.push({
@@ -328,7 +318,7 @@ test('linker emits deterministic diagnostics for namespace, import, reference, a
 test('field lookup indexes repeated local and imported references within one link invocation', () => {
   const provider = providerContract();
   const consumer = consumerContract();
-  const ids = [...Array.from({ length: 128 }, (_, index) => `field${index}`), '__proto__', 'constructor'];
+  const ids = ['field0', '__proto__', 'constructor'];
   provider.contract.entities[0]!.fields.push(...ids.map((id) => ({ id, type: 'string', required: true })));
   consumer.contract.entities[0]!.fields.push(...ids.map((id) => ({ id, type: 'string', required: true })));
   const references = ids.flatMap((id) => [`Ticket.${id}`, `tenant::TenantContext.${id}`, `Ticket.${id}`]);

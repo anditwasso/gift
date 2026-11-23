@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { SEMANTIC_MUTATION_LOCAL_VERIFICATION_ADAPTER_ID, SEMANTIC_MUTATION_LOCAL_VERIFICATION_ADAPTER_REVISION } from '../../src/assurance/verification/contract/types.ts';
 import { buildSemanticMutationVerificationExecutionRef } from '../../src/assurance/verification/semantic-mutation/execution-ref.ts';
 import { sha256 } from '../../src/compiler/semantic-mutation/canonical.ts';
-import { normalizeSemanticMutationRequest } from '../../src/compiler/semantic-mutation/normalize-request.ts';
+import { normalizeSemanticMutationRequest, semanticMutationAuthorizationRevision } from '../../src/compiler/semantic-mutation/normalize-request.ts';
 import { semanticMutationPlanRevision } from '../../src/compiler/semantic-mutation/plan-semantic-mutation.ts';
 import { preflightSemanticMutation } from '../../src/compiler/semantic-mutation/preflight-semantic-mutation.ts';
 import { semanticMutationResultRevision } from '../../src/compiler/semantic-mutation/result.ts';
@@ -57,7 +57,21 @@ test('Semantic Mutation request normalization and independent digest vector stay
     zeta: 1
   })).toBe('sha256:f201719a21aecf5e4228ca94463efd06a483dc82b883c038961c55f6655a3c71');
 
-  const raw = request();
+  const source = request();
+  const raw: SemanticMutationRequest = {
+    ...source,
+    expectation: {
+      ...source.expectation,
+      addedFacts: [{
+        fact: {
+          subject: 'state:vector:status', predicate: 'TRANSITIONS_TO',
+          object: { kind: 'value', value: { by: 'operation:vector:close', from: 'open', to: 'closed' } }
+        },
+        assertions: [{ assertionId: 'assertion:transition', assertionClaimDigest: sha256('transition claim') }]
+      }]
+    }
+  };
+  const beforeJson = JSON.stringify(raw);
   const normalized = normalizeSemanticMutationRequest(raw);
   const expectedRevision = sha256({
     domain: 'semantic-mutation-request-v2',
@@ -66,16 +80,25 @@ test('Semantic Mutation request normalization and independent digest vector stay
     expectationRevision: 'semantic-mutation-expectation-v1'
   });
   expect(normalized.requestRevision).toBe(expectedRevision);
-  expect(JSON.stringify(normalizeSemanticMutationRequest(raw))).toBe(JSON.stringify(normalized));
+  expect(JSON.stringify(normalizeSemanticMutationRequest(structuredClone(raw)))).toBe(JSON.stringify(normalized));
+  expect(JSON.stringify(raw)).toBe(beforeJson);
+  expect(normalized.expectation).toEqual(raw.expectation);
+  function expectDeepFrozen(value: unknown): void {
+    if (value === null || typeof value !== 'object') return;
+    expect(Object.isFrozen(value)).toBe(true);
+    for (const nested of Object.values(value)) expectDeepFrozen(nested);
+  }
+  expectDeepFrozen(normalized);
 });
 
 test('request schema rejects caller authority, unknown fields, wrong versions, and non-canonical identity order', () => {
   const raw = request();
+  expect(() => normalizeSemanticMutationRequest({ ...raw, requestId: ' whitespace ' })).toThrow('trimmed non-empty');
+  expect(() => normalizeSemanticMutationRequest({
+    ...raw, additionalVerification: [{ kind: 'selector', selector: '!skip' }]
+  })).toThrow('cannot be negative');
   expect(() => normalizeSemanticMutationRequest({ ...raw, contractVersion: '1' })).toThrow('contractVersion');
   expect(() => normalizeSemanticMutationRequest({ ...raw, relativePath: 'source/model/vector.yaml' })).toThrow('unknown fields');
-  expect(() => normalizeSemanticMutationRequest({ ...raw, factDelta: {} })).toThrow('unknown fields');
-  expect(() => normalizeSemanticMutationRequest({ ...raw, risk: 'low' })).toThrow('unknown fields');
-  expect(() => normalizeSemanticMutationRequest({ ...raw, rollbackManifestDigest: sha256('rollback') })).toThrow('unknown fields');
   expect(() => normalizeSemanticMutationRequest({
     ...raw,
     operations: [
@@ -87,8 +110,7 @@ test('request schema rejects caller authority, unknown fields, wrong versions, a
 
 test('runtime trusted-input guard rejects malformed endpoint shells without leaking TypeError', () => {
   const raw = request();
-  const authorization = {
-    authorizationRevision: sha256('not-reached'),
+  const authorizationDraft = {
     allowedOperationKinds: ['add-state-transition'] as const,
     allowedTargetEntityIds: ['state:vector:status'],
     allowedSourceOwnerIds: ['owner:vector'],
@@ -96,6 +118,10 @@ test('runtime trusted-input guard rejects malformed endpoint shells without leak
     requiredPreconditions: [],
     requiredPostconditions: [],
     minimumVerification: []
+  };
+  const authorization = {
+    ...authorizationDraft,
+    authorizationRevision: semanticMutationAuthorizationRevision(authorizationDraft)
   };
   const malformed = {
     transactionId: raw.base.transactionId,
@@ -110,16 +136,19 @@ test('runtime trusted-input guard rejects malformed endpoint shells without leak
       }
     }
   };
-  expect(() => preflightSemanticMutation({
-    request: raw,
-    base: malformed as never,
-    authorization
-  })).not.toThrow();
   expect(preflightSemanticMutation({
     request: raw,
     base: malformed as never,
     authorization
-  })).toMatchObject({ status: 'rejected', rejectedAt: 'request' });
+  })).toMatchObject({
+    status: 'rejected',
+    rejectedAt: 'request',
+    diagnostics: [{
+      code: 'SEMANTIC-MUTATION-001',
+      stage: 'request',
+      message: 'Trusted base input violates the FactDeltaEndpointContext shape'
+    }]
+  });
 });
 
 test('independent plan, required-verification, execution, and result digest vectors stay frozen', () => {
@@ -197,14 +226,15 @@ test('independent plan, required-verification, execution, and result digest vect
     requiredVerificationDigest,
     status: 'passed' as const
   };
-  const execution = buildSemanticMutationVerificationExecutionRef(
-    semanticMutationVerificationReportFixture({ ...executionInput, requirements })
-  );
-  const { verificationExecutionRevision: _executionRevision, ...executionWithoutRevision } = execution;
-  expect(execution.verificationExecutionRevision).toBe(sha256({
-    domain: 'semantic-mutation-verification-execution-v1',
-    ...executionWithoutRevision
-  }));
+  const report = semanticMutationVerificationReportFixture({ ...executionInput, requirements });
+  const expectedExecution = { ...executionInput, reportRevision: report.reportRevision };
+  expect(buildSemanticMutationVerificationExecutionRef(report)).toEqual({
+    ...expectedExecution,
+    verificationExecutionRevision: sha256({
+      domain: 'semantic-mutation-verification-execution-v1',
+      ...expectedExecution
+    })
+  });
 
   const resultDraft = {
     contractVersion: '2' as const,

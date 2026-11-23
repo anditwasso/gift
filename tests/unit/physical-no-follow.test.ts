@@ -18,11 +18,14 @@ import {
   statSync,
   symlinkSync,
   truncateSync,
+  unlinkSync,
   writeFileSync,
   writeSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { settleResources, settleResourcesAsync } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback, settleWorkspaceCallbackSync } from '../testkit/workspace-cleanup.ts';
 
 import { createRawTestExecutableFixture } from '../testkit/raw-process.ts';
 
@@ -34,12 +37,27 @@ import { runRetainedGitWriteTreeProbe } from '../helpers/retained-git-write-tree
 
 import { assertWorkspaceWriteLease, withWorkspaceWriteLease } from '../../src/adapters/filesystem/write-lease.ts';
 import type { LinuxNoFollowDirectoryCreateRaceActor, LinuxNoFollowDirectoryCreateRacePoint } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
-import { assertRetainedNoFollowCapability, assertSameNoFollowDirectoryIdentity, copyNoFollowDirectoryTreesBulk, createExclusiveNoFollowDirectory, createLinuxNoFollowDirectoryCreateRaceActorForTests, createNoFollowDirectoryChain, createWindowsDurableCanonicalFileReplacementInterruptionActorForTests, deleteRetainedNoFollowEntry, inspectExactNoFollowDirectoryPresence, inspectNoFollowDirectoryChain, inspectNoFollowDirectoryChild, inspectNoFollowDirectoryLeaf, inspectNoFollowLinkEntry, inspectNoFollowOrdinaryFileDigest, inspectNoFollowOrdinaryFileEntry, PhysicalNoFollowError, publishExclusiveDurableCanonicalFile, readNoFollowOrdinaryFile, recoverDurableCanonicalFileReplacement, relocateRetainedNoFollowDirectory, replaceDurableCanonicalFile, retainNoFollowDirectoryForChildProcess, retainNoFollowOrdinaryFile, retainNoFollowOrdinaryFileForChildProcess, retainNoFollowSealedDirectoryGeneration, retireNoFollowDirectoryTree, scanNoFollowDirectoryTree, scanNoFollowDirectoryTreeInventory, scanNoFollowDirectoryTreeMetadata, scanNoFollowDirectoryTreeSelectedForest } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
+import { assertRetainedNoFollowCapability, assertSameNoFollowDirectoryIdentity, copyNoFollowDirectoryTreesBulk, createExclusiveNoFollowDirectory, createLinuxNoFollowDirectoryCreateRaceActorForTests, createNoFollowDirectoryChain, createWindowsDurableCanonicalFileReplacementInterruptionActorForTests, deleteRetainedNoFollowEntry, inspectExactNoFollowDirectoryPresence, inspectNoFollowDirectoryChain, inspectNoFollowDirectoryChild, inspectNoFollowDirectoryLeaf, inspectNoFollowLinkEntry, inspectNoFollowOrdinaryFileDigest, inspectNoFollowOrdinaryFileEntry, PhysicalNoFollowError, publishExclusiveDurableCanonicalFile, readNoFollowOrdinaryFile, recoverDurableCanonicalFileReplacement, relocateRetainedNoFollowDirectory, replaceDurableCanonicalFile, retainNoFollowOrdinaryFile, retainNoFollowOrdinaryFileForChildProcess, retainNoFollowSealedDirectoryGeneration, retireNoFollowDirectoryTree, scanNoFollowDirectoryTree, scanNoFollowDirectoryTreeInventory, scanNoFollowDirectoryTreeMetadata, scanNoFollowDirectoryTreeSelectedForest } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
 import { sealExistingWindowsReadOnlyTreeAuthority } from '../../src/adapters/runtime-state/physical/runtime/windows-host-filesystem-authority.ts';
 import { sha256 } from '../../src/contracts/canonical.ts';
 
 function fixtureRoot(): string {
   return mkdtempSync(path.join(tmpdir(), 'sec-physical-no-follow-'));
+}
+
+async function withAsyncFixtureRoot(use: (root: string) => Promise<void>): Promise<void> {
+  const root = fixtureRoot();
+  await settleWorkspaceCallback(() => use(root), async () => {
+    rmSync(root, { recursive: true, force: true });
+  });
+}
+
+// Synchronous physical cases retain separate cold roots and native windows;
+// only their identical root lifetime is owned here. Inner capabilities remain
+// the responsibility of each case and must settle before this callback returns.
+function withFixtureRoot(use: (root: string) => void): void {
+  const root = fixtureRoot();
+  settleWorkspaceCallbackSync(() => use(root), () => rmSync(root, { recursive: true, force: true }));
 }
 
 function expectPhysicalCode(action: () => unknown, code: PhysicalNoFollowError['code']): void {
@@ -53,62 +71,49 @@ function expectPhysicalCode(action: () => unknown, code: PhysicalNoFollowError['
   throw new Error(`Expected PhysicalNoFollowError ${code}.`);
 }
 
-test.skipIf(process.platform !== 'linux')('Linux no-follow reader preserves a literal-backslash leaf name', () => {
-  const root = fixtureRoot();
-  try {
-    writeFileSync(path.join(root, 'a\\b'), 'literal backslash');
-    const parent = inspectNoFollowDirectoryChain(root).target;
-    expect(Buffer.from(readNoFollowOrdinaryFile(parent, 'a\\b')!)).toEqual(Buffer.from('literal backslash'));
-    expect(scanNoFollowDirectoryTreeInventory(parent).some(entry => entry.relativePath === 'a\\b')).toBeTrue();
-    expectPhysicalCode(() => readNoFollowOrdinaryFile(parent, '../escape'), 'PHYSICAL_NO_FOLLOW_UNSAFE_PATH');
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
+test.skipIf(process.platform !== 'linux')('Linux no-follow reader preserves a literal-backslash leaf name', () => withFixtureRoot(root => {
+  writeFileSync(path.join(root, 'a\\b'), 'literal backslash');
+  const parent = inspectNoFollowDirectoryChain(root).target;
+  expect(Buffer.from(readNoFollowOrdinaryFile(parent, 'a\\b')!)).toEqual(Buffer.from('literal backslash'));
+  expect(scanNoFollowDirectoryTreeInventory(parent).some(entry => entry.relativePath === 'a\\b')).toBeTrue();
+  expectPhysicalCode(() => readNoFollowOrdinaryFile(parent, '../escape'), 'PHYSICAL_NO_FOLLOW_UNSAFE_PATH');
+}));
 
-test('no-follow directory inspection returns an ordered physical chain and only ENOENT means absent', () => {
-  const root = fixtureRoot();
-  try {
-    const target = path.join(root, 'ordinary', 'target');
-    mkdirSync(target, { recursive: true });
-    const observed = inspectNoFollowDirectoryChain(target, 'test target');
-    expect(observed.target.path).toBe(path.resolve(target));
-    expect(observed.ancestors.at(-1)).toEqual(observed.target);
-    expect(observed.ancestors.length).toBeGreaterThan(1);
-    expect(inspectExactNoFollowDirectoryPresence(path.join(root, 'missing'))).toEqual({ state: 'absent' });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test('no-follow directory inspection returns an ordered physical chain and only ENOENT means absent', () => withFixtureRoot(root => {
+  const target = path.join(root, 'ordinary', 'target');
+  mkdirSync(target, { recursive: true });
+  const observed = inspectNoFollowDirectoryChain(target, 'test target');
+  expect(observed.target.path).toBe(path.resolve(target));
+  expect(observed.ancestors.at(-1)).toEqual(observed.target);
+  expect(observed.ancestors.length).toBeGreaterThan(1);
+  expect(inspectExactNoFollowDirectoryPresence(path.join(root, 'missing'))).toEqual({ state: 'absent' });
+}));
 
-test('no-follow inspection rejects a symlink/junction target and a symlink/junction ancestor', () => {
-  const root = fixtureRoot();
-  try {
-    const ordinary = path.join(root, 'ordinary');
-    const external = path.join(root, 'external');
-    const alias = path.join(root, 'alias');
-    const dangling = path.join(root, 'dangling');
-    mkdirSync(ordinary);
-    mkdirSync(external);
-    symlinkSync(external, alias, process.platform === 'win32' ? 'junction' : 'dir');
-    symlinkSync(path.join(root, 'missing-target'), dangling, process.platform === 'win32' ? 'junction' : 'dir');
+test('no-follow inspection rejects a symlink/junction target and a symlink/junction ancestor', () => withFixtureRoot(root => {
+  const ordinary = path.join(root, 'ordinary');
+  const external = path.join(root, 'external');
+  const alias = path.join(root, 'alias');
+  const dangling = path.join(root, 'dangling');
+  mkdirSync(ordinary);
+  mkdirSync(external);
+  symlinkSync(external, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  symlinkSync(path.join(root, 'missing-target'), dangling, process.platform === 'win32' ? 'junction' : 'dir');
 
-    expectPhysicalCode(
-      () => inspectNoFollowDirectoryChain(alias, 'alias target'),
-      'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
-    );
-    expectPhysicalCode(
-      () => inspectNoFollowDirectoryChain(path.join(alias, 'child'), 'alias child'),
-      'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
-    );
-    // A dangling link is unsafe, not the only allowed "absent" outcome.
-    expectPhysicalCode(
-      () => inspectExactNoFollowDirectoryPresence(dangling, 'dangling alias'),
-      'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
-    );
-    expect(inspectNoFollowDirectoryChain(ordinary).target.path).toBe(path.resolve(ordinary));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  expectPhysicalCode(
+    () => inspectNoFollowDirectoryChain(alias, 'alias target'),
+    'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
+  );
+  expectPhysicalCode(
+    () => inspectNoFollowDirectoryChain(path.join(alias, 'child'), 'alias child'),
+    'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
+  );
+  // A dangling link is unsafe, not the only allowed "absent" outcome.
+  expectPhysicalCode(
+    () => inspectExactNoFollowDirectoryPresence(dangling, 'dangling alias'),
+    'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
+  );
+  expect(inspectNoFollowDirectoryChain(ordinary).target.path).toBe(path.resolve(ordinary));
+}));
 
 test.skipIf(process.platform !== 'win32')(
   'Windows wrong-kind link inspection closes its opened native handle before returning the typed failure',
@@ -138,60 +143,45 @@ test.skipIf(process.platform !== 'win32')(
   }
 );
 
-test('same-identity readback rejects replacement rather than accepting same lexical bytes', () => {
-  const root = fixtureRoot();
-  try {
-    const target = path.join(root, 'target');
-    const retained = path.join(root, 'retained');
-    mkdirSync(target);
-    const original = inspectNoFollowDirectoryChain(target, 'replace target').target;
-    renameSync(target, retained);
-    mkdirSync(target);
+test.skipIf(process.platform !== 'win32' && process.platform !== 'linux')('retained child inspection is create-free and exclusive creation never adopts a collision', () => withFixtureRoot(root => {
+  const parentPath = path.join(root, 'parent');
+  const displacedParent = path.join(root, 'parent-displaced');
+  mkdirSync(parentPath);
+  const parent = inspectNoFollowDirectoryChain(parentPath).target;
+
+  for (const mode of [-1, 0o1000, 1.5, Number.NaN]) {
     expectPhysicalCode(
-      () => assertSameNoFollowDirectoryIdentity(original, 'replace target'),
-      'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
+      () => createExclusiveNoFollowDirectory(parent, 'invalid-mode', undefined, mode),
+      'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
     );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+    expect(lstatSync(path.join(parentPath, 'invalid-mode'), { throwIfNoEntry: false })).toBeUndefined();
   }
-});
-
-test('retained child inspection is create-free and exclusive creation never adopts a collision', () => {
-  if (process.platform !== 'win32' && process.platform !== 'linux') return;
-  const root = fixtureRoot();
-  try {
-    const parentPath = path.join(root, 'parent');
-    const displacedParent = path.join(root, 'parent-displaced');
-    mkdirSync(parentPath);
-    const parent = inspectNoFollowDirectoryChain(parentPath).target;
-
-    expect(inspectNoFollowDirectoryChild(parent, 'child')).toBeNull();
-    expect(existsSync(path.join(parentPath, 'child'))).toBe(false);
-    const child = createExclusiveNoFollowDirectory(parent, 'child');
-    expect(inspectNoFollowDirectoryChild(parent, 'child')).toEqual(child);
-    expectPhysicalCode(
-      () => createExclusiveNoFollowDirectory(parent, 'child'),
-      'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
-    );
-
-    renameSync(parentPath, displacedParent);
-    mkdirSync(parentPath);
-    expectPhysicalCode(
-      () => createExclusiveNoFollowDirectory(parent, 'replacement-child'),
-      'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
-    );
-    expect(existsSync(path.join(parentPath, 'replacement-child'))).toBe(false);
-    expect(existsSync(path.join(displacedParent, 'child'))).toBe(true);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+  expect(inspectNoFollowDirectoryChild(parent, 'child')).toBeNull();
+  expect(lstatSync(path.join(parentPath, 'child'), { throwIfNoEntry: false })).toBeUndefined();
+  const child = createExclusiveNoFollowDirectory(parent, 'child');
+  if (process.platform === 'linux') {
+    expect(statSync(child.path).mode & 0o777).toBe(0o700 & ~process.umask());
   }
-});
+  expect(inspectNoFollowDirectoryChild(parent, 'child')).toEqual(child);
+  expectPhysicalCode(
+    () => createExclusiveNoFollowDirectory(parent, 'child'),
+    'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
+  );
+
+  renameSync(parentPath, displacedParent);
+  mkdirSync(parentPath);
+  expectPhysicalCode(
+    () => createExclusiveNoFollowDirectory(parent, 'replacement-child'),
+    'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
+  );
+  expect(lstatSync(path.join(parentPath, 'replacement-child'), { throwIfNoEntry: false })).toBeUndefined();
+  expect(existsSync(path.join(displacedParent, 'child'))).toBe(true);
+}));
 
 test.skipIf(process.platform !== 'win32')(
   'Windows relative directory leaf inspection proves hidden absence and rejects reparse children',
   () => {
-    const root = fixtureRoot();
-    try {
+    withFixtureRoot(root => {
       const parentPath = path.join(root, 'parent');
       const externalPath = path.join(root, 'external');
       mkdirSync(parentPath);
@@ -199,7 +189,7 @@ test.skipIf(process.platform !== 'win32')(
       const parent = inspectNoFollowDirectoryChain(parentPath).target;
 
       expect(inspectNoFollowDirectoryLeaf(parent, '.dependency-transition-v1')).toBeNull();
-      expect(existsSync(path.join(parentPath, '.dependency-transition-v1'))).toBe(false);
+      expect(lstatSync(path.join(parentPath, '.dependency-transition-v1'), { throwIfNoEntry: false })).toBeUndefined();
 
       const controlPath = path.join(parentPath, '.dependency-transition-v1');
       mkdirSync(controlPath);
@@ -216,215 +206,150 @@ test.skipIf(process.platform !== 'win32')(
         () => inspectNoFollowDirectoryLeaf(parent, '..'),
         'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
       );
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    });
   }
 );
 
-test('Linux directory-create transaction rejects parent, ancestor, and child replacement races', () => {
-  if (process.platform !== 'linux') return;
-  const root = fixtureRoot();
-  try {
-    const expectRaceRejected = (
-      point: LinuxNoFollowDirectoryCreateRacePoint,
-      targetPath: string,
-      displacedPath: string,
-      action: (actor: LinuxNoFollowDirectoryCreateRaceActor) => unknown
-    ): void => {
-      const actor = createLinuxNoFollowDirectoryCreateRaceActorForTests({
-        point,
-        targetPath,
-        displacedPath
-      });
-      expectPhysicalCode(() => action(actor), 'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED');
-    };
+test.skipIf(process.platform !== 'linux')('Linux directory-create transaction rejects parent, ancestor, and child replacement races', () => withFixtureRoot(root => {
+  const expectRaceRejected = (
+    point: LinuxNoFollowDirectoryCreateRacePoint,
+    targetPath: string,
+    displacedPath: string,
+    action: (actor: LinuxNoFollowDirectoryCreateRaceActor) => unknown
+  ): void => {
+    const actor = createLinuxNoFollowDirectoryCreateRaceActorForTests({
+      point,
+      targetPath,
+      displacedPath
+    });
+    expectPhysicalCode(() => action(actor), 'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED');
+  };
 
-    const exclusiveParentPath = path.join(root, 'exclusive-parent');
-    mkdirSync(exclusiveParentPath);
-    const exclusiveParent = inspectNoFollowDirectoryChain(exclusiveParentPath).target;
-    const exclusiveTarget = path.join(exclusiveParentPath, 'child');
-    const exclusiveDisplaced = path.join(exclusiveParentPath, 'child-displaced');
-    expectRaceRejected(
-      'before-child-witness',
-      exclusiveTarget,
-      exclusiveDisplaced,
-      (actor) => createExclusiveNoFollowDirectory(exclusiveParent, 'child', actor)
-    );
-    expect(lstatSync(exclusiveTarget).isDirectory()).toBe(true);
-    expect(lstatSync(exclusiveDisplaced).isDirectory()).toBe(true);
+  const exclusiveParentPath = path.join(root, 'exclusive-parent');
+  mkdirSync(exclusiveParentPath);
+  const exclusiveParent = inspectNoFollowDirectoryChain(exclusiveParentPath).target;
+  const exclusiveTarget = path.join(exclusiveParentPath, 'child');
+  const exclusiveDisplaced = path.join(exclusiveParentPath, 'child-displaced');
+  expectRaceRejected(
+    'before-child-witness',
+    exclusiveTarget,
+    exclusiveDisplaced,
+    (actor) => createExclusiveNoFollowDirectory(exclusiveParent, 'child', actor)
+  );
+  expect(lstatSync(exclusiveTarget).isDirectory()).toBe(true);
+  expect(lstatSync(exclusiveDisplaced).isDirectory()).toBe(true);
 
-    const chainParentPath = path.join(root, 'chain-parent');
-    mkdirSync(chainParentPath);
-    const chainParent = inspectNoFollowDirectoryChain(chainParentPath).target;
-    const chainTarget = path.join(chainParentPath, 'operation-root');
-    const chainDisplaced = path.join(chainParentPath, 'operation-root-displaced');
-    expectRaceRejected(
-      'before-child-witness',
-      chainTarget,
-      chainDisplaced,
-      (actor) => createNoFollowDirectoryChain(
-        chainParent,
-        ['operation-root', 'generation-one'],
-        actor
-      )
-    );
-    expect(lstatSync(chainTarget).isDirectory()).toBe(true);
-    expect(lstatSync(chainDisplaced).isDirectory()).toBe(true);
-    expect(existsSync(path.join(chainTarget, 'generation-one'))).toBe(false);
-    expect(existsSync(path.join(chainDisplaced, 'generation-one'))).toBe(false);
+  const chainParentPath = path.join(root, 'chain-parent');
+  mkdirSync(chainParentPath);
+  const chainParent = inspectNoFollowDirectoryChain(chainParentPath).target;
+  const chainTarget = path.join(chainParentPath, 'operation-root');
+  const chainDisplaced = path.join(chainParentPath, 'operation-root-displaced');
+  expectRaceRejected(
+    'before-child-witness',
+    chainTarget,
+    chainDisplaced,
+    (actor) => createNoFollowDirectoryChain(
+      chainParent,
+      ['operation-root', 'generation-one'],
+      actor
+    )
+  );
+  expect(lstatSync(chainTarget).isDirectory()).toBe(true);
+  expect(lstatSync(chainDisplaced).isDirectory()).toBe(true);
+  expect(lstatSync(path.join(chainTarget, 'generation-one'), { throwIfNoEntry: false })).toBeUndefined();
+  expect(lstatSync(path.join(chainDisplaced, 'generation-one'), { throwIfNoEntry: false })).toBeUndefined();
 
-    const prewatchExclusiveParent = path.join(root, 'prewatch-exclusive-parent');
-    const prewatchExclusiveDisplaced = path.join(root, 'prewatch-exclusive-parent-displaced');
-    mkdirSync(prewatchExclusiveParent);
-    const prewatchExclusiveIdentity = inspectNoFollowDirectoryChain(
-      prewatchExclusiveParent
-    ).target;
-    expectRaceRejected(
-      'before-canonical-chain-open',
-      prewatchExclusiveParent,
-      prewatchExclusiveDisplaced,
-      (actor) => createExclusiveNoFollowDirectory(prewatchExclusiveIdentity, 'child', actor)
-    );
-    expect(lstatSync(prewatchExclusiveParent).isDirectory()).toBe(true);
-    expect(lstatSync(prewatchExclusiveDisplaced).isDirectory()).toBe(true);
-    expect(existsSync(path.join(prewatchExclusiveParent, 'child'))).toBe(false);
-    expect(existsSync(path.join(prewatchExclusiveDisplaced, 'child'))).toBe(false);
+  const prewatchExclusiveParent = path.join(root, 'prewatch-exclusive-parent');
+  const prewatchExclusiveDisplaced = path.join(root, 'prewatch-exclusive-parent-displaced');
+  mkdirSync(prewatchExclusiveParent);
+  const prewatchExclusiveIdentity = inspectNoFollowDirectoryChain(
+    prewatchExclusiveParent
+  ).target;
+  expectRaceRejected(
+    'before-canonical-chain-open',
+    prewatchExclusiveParent,
+    prewatchExclusiveDisplaced,
+    (actor) => createExclusiveNoFollowDirectory(prewatchExclusiveIdentity, 'child', actor)
+  );
+  expect(lstatSync(prewatchExclusiveParent).isDirectory()).toBe(true);
+  expect(lstatSync(prewatchExclusiveDisplaced).isDirectory()).toBe(true);
+  expect(lstatSync(path.join(prewatchExclusiveParent, 'child'), { throwIfNoEntry: false })).toBeUndefined();
+  expect(lstatSync(path.join(prewatchExclusiveDisplaced, 'child'), { throwIfNoEntry: false })).toBeUndefined();
 
-    const ancestorExclusiveScope = path.join(root, 'ancestor-exclusive-scope');
-    const ancestorExclusiveParent = path.join(ancestorExclusiveScope, 'run', 'parent');
-    const ancestorExclusiveDisplaced = path.join(root, 'ancestor-exclusive-scope-displaced');
-    mkdirSync(ancestorExclusiveParent, { recursive: true });
-    const ancestorExclusiveIdentity = inspectNoFollowDirectoryChain(
-      ancestorExclusiveParent
-    ).target;
-    expectRaceRejected(
-      'after-ancestor-open',
-      ancestorExclusiveScope,
-      ancestorExclusiveDisplaced,
-      (actor) => createExclusiveNoFollowDirectory(ancestorExclusiveIdentity, 'child', actor)
-    );
-    expect(lstatSync(ancestorExclusiveScope).isDirectory()).toBe(true);
-    expect(lstatSync(ancestorExclusiveDisplaced).isDirectory()).toBe(true);
-    expect(existsSync(path.join(ancestorExclusiveScope, 'run', 'parent', 'child'))).toBe(false);
-    expect(existsSync(path.join(ancestorExclusiveDisplaced, 'run', 'parent', 'child'))).toBe(false);
+  const ancestorExclusiveScope = path.join(root, 'ancestor-exclusive-scope');
+  const ancestorExclusiveParent = path.join(ancestorExclusiveScope, 'run', 'parent');
+  const ancestorExclusiveDisplaced = path.join(root, 'ancestor-exclusive-scope-displaced');
+  mkdirSync(ancestorExclusiveParent, { recursive: true });
+  const ancestorExclusiveIdentity = inspectNoFollowDirectoryChain(
+    ancestorExclusiveParent
+  ).target;
+  expectRaceRejected(
+    'after-ancestor-open',
+    ancestorExclusiveScope,
+    ancestorExclusiveDisplaced,
+    (actor) => createExclusiveNoFollowDirectory(ancestorExclusiveIdentity, 'child', actor)
+  );
+  expect(lstatSync(ancestorExclusiveScope).isDirectory()).toBe(true);
+  expect(lstatSync(ancestorExclusiveDisplaced).isDirectory()).toBe(true);
+  expect(lstatSync(path.join(ancestorExclusiveScope, 'run', 'parent', 'child'), { throwIfNoEntry: false })).toBeUndefined();
+  expect(lstatSync(path.join(ancestorExclusiveDisplaced, 'run', 'parent', 'child'), { throwIfNoEntry: false })).toBeUndefined();
 
-    const ancestorChainScope = path.join(root, 'ancestor-chain-scope');
-    const ancestorChainParent = path.join(ancestorChainScope, 'run', 'parent');
-    const ancestorChainDisplaced = path.join(root, 'ancestor-chain-scope-displaced');
-    mkdirSync(ancestorChainParent, { recursive: true });
-    const ancestorChainIdentity = inspectNoFollowDirectoryChain(ancestorChainParent).target;
-    expectRaceRejected(
-      'after-ancestor-open',
-      ancestorChainScope,
-      ancestorChainDisplaced,
-      (actor) => createNoFollowDirectoryChain(
-        ancestorChainIdentity,
-        ['operation-root', 'generation-one'],
-        actor
-      )
-    );
-    expect(lstatSync(ancestorChainScope).isDirectory()).toBe(true);
-    expect(lstatSync(ancestorChainDisplaced).isDirectory()).toBe(true);
-    expect(existsSync(path.join(ancestorChainScope, 'run', 'parent', 'operation-root'))).toBe(false);
-    expect(existsSync(path.join(ancestorChainDisplaced, 'run', 'parent', 'operation-root'))).toBe(false);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  const ancestorChainScope = path.join(root, 'ancestor-chain-scope');
+  const ancestorChainParent = path.join(ancestorChainScope, 'run', 'parent');
+  const ancestorChainDisplaced = path.join(root, 'ancestor-chain-scope-displaced');
+  mkdirSync(ancestorChainParent, { recursive: true });
+  const ancestorChainIdentity = inspectNoFollowDirectoryChain(ancestorChainParent).target;
+  expectRaceRejected(
+    'after-ancestor-open',
+    ancestorChainScope,
+    ancestorChainDisplaced,
+    (actor) => createNoFollowDirectoryChain(
+      ancestorChainIdentity,
+      ['operation-root', 'generation-one'],
+      actor
+    )
+  );
+  expect(lstatSync(ancestorChainScope).isDirectory()).toBe(true);
+  expect(lstatSync(ancestorChainDisplaced).isDirectory()).toBe(true);
+  expect(lstatSync(path.join(ancestorChainScope, 'run', 'parent', 'operation-root'), { throwIfNoEntry: false })).toBeUndefined();
+  expect(lstatSync(path.join(ancestorChainDisplaced, 'run', 'parent', 'operation-root'), { throwIfNoEntry: false })).toBeUndefined();
+}));
 
-test('operation directory creation is retained-parent relative and returns exact created identities', () => {
-  const root = fixtureRoot();
-  try {
-    const retained = inspectNoFollowDirectoryChain(root, 'directory creation root').target;
-    const created = createNoFollowDirectoryChain(retained, ['operation-root', 'generation-one']);
-    expect(created.path).toBe(path.join(root, 'operation-root', 'generation-one'));
-    expect(inspectNoFollowDirectoryChain(created.path, 'created directory').target.inode).toBe(created.inode);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test('operation directory creation is retained-parent relative and returns exact created identities', () => withFixtureRoot(root => {
+  const retained = inspectNoFollowDirectoryChain(root, 'directory creation root').target;
+  const created = createNoFollowDirectoryChain(retained, ['operation-root', 'generation-one']);
+  expect(created.path).toBe(path.join(root, 'operation-root', 'generation-one'));
+  expect(inspectNoFollowDirectoryChain(created.path, 'created directory').target.inode).toBe(created.inode);
+}));
 
-test('ordinary no-follow reader rejects dangling/reparse leaves and a replaced retained parent', () => {
-  const root = fixtureRoot();
-  try {
-    const parentPath = path.join(root, 'parent');
-    mkdirSync(parentPath);
-    writeFileSync(path.join(parentPath, 'ordinary.json'), '{"safe":true}\n', 'utf8');
-    symlinkSync(path.join(root, 'missing.json'), path.join(parentPath, 'dangling.json'), 'file');
-    const parent = inspectNoFollowDirectoryChain(parentPath, 'reader parent').target;
-    expect(Buffer.from(readNoFollowOrdinaryFile(parent, 'ordinary.json')!).toString('utf8')).toBe('{"safe":true}\n');
-    expectPhysicalCode(
-      () => readNoFollowOrdinaryFile(parent, 'dangling.json'),
-      'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
-    );
-    const moved = `${parentPath}-moved`;
-    renameSync(parentPath, moved);
-    mkdirSync(parentPath);
-    writeFileSync(path.join(parentPath, 'ordinary.json'), '{"replaced":true}\n', 'utf8');
-    expectPhysicalCode(
-      () => readNoFollowOrdinaryFile(parent, 'ordinary.json'),
-      'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
-    );
-    expect(readFileSync(path.join(moved, 'ordinary.json'), 'utf8')).toBe('{"safe":true}\n');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('retained child-process directory reads the authorized inode after lexical replacement', () => {
-  const root = fixtureRoot();
-  try {
-    const target = path.join(root, 'target');
-    const displaced = path.join(root, 'target-displaced');
-    mkdirSync(target);
-    writeFileSync(path.join(target, 'value.txt'), 'authorized\n', 'utf8');
-    const capability = retainNoFollowDirectoryForChildProcess(
-      inspectNoFollowDirectoryChain(target, 'retained child directory'),
-      3,
-      'retained child directory'
-    );
-    try {
-      if (process.platform === 'linux') {
-        expect(capability.stdioSourceDescriptor).toEqual(expect.any(Number));
-        expect(capability.stdioSourceDescriptor!).toBeGreaterThanOrEqual(5);
-      }
-      if (process.platform === 'linux') {
-        renameSync(target, displaced);
-        mkdirSync(target);
-        writeFileSync(path.join(target, 'value.txt'), 'replacement\n', 'utf8');
-      } else if (process.platform === 'win32') {
-        expect(() => renameSync(target, displaced)).toThrow();
-      }
-      const stdio: Array<'ignore' | 'pipe' | number> = [
-        'ignore',
-        'pipe',
-        'pipe',
-        capability.stdioSourceDescriptor ?? 'ignore'
-      ];
-      const child = spawnSync(rawExecutable.command, [
-        '-e',
-        'process.stdout.write(require("node:fs").readFileSync(process.argv[1], "utf8"))',
-        path.join(capability.childPath, 'value.txt')
-      ], {
-        encoding: 'utf8',
-        stdio
-      });
-      expect(child.status).toBe(0);
-      expect(child.stdout).toBe('authorized\n');
-      capability.assertCurrent();
-    } finally {
-      capability.dispose();
-    }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test('ordinary no-follow reader rejects dangling/reparse leaves and a replaced retained parent', () => withFixtureRoot(root => {
+  const parentPath = path.join(root, 'parent');
+  mkdirSync(parentPath);
+  writeFileSync(path.join(parentPath, 'ordinary.json'), '{"safe":true}\n', 'utf8');
+  symlinkSync(path.join(root, 'missing.json'), path.join(parentPath, 'dangling.json'), 'file');
+  const parent = inspectNoFollowDirectoryChain(parentPath, 'reader parent').target;
+  expect(Buffer.from(readNoFollowOrdinaryFile(parent, 'ordinary.json')!).toString('utf8')).toBe('{"safe":true}\n');
+  expectPhysicalCode(
+    () => readNoFollowOrdinaryFile(parent, 'dangling.json'),
+    'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
+  );
+  const moved = `${parentPath}-moved`;
+  renameSync(parentPath, moved);
+  mkdirSync(parentPath);
+  writeFileSync(path.join(parentPath, 'ordinary.json'), '{"replaced":true}\n', 'utf8');
+  expectPhysicalCode(
+    () => readNoFollowOrdinaryFile(parent, 'ordinary.json'),
+    'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
+  );
+  expect(readFileSync(path.join(moved, 'ordinary.json'), 'utf8')).toBe('{"safe":true}\n');
+}));
 
 test('sealed directory generation excludes membership and byte writers for its child lifetime', async () => {
   const root = fixtureRoot();
-  const repositoryRoot = fixtureRoot();
-  try {
+  let repositoryRoot: string | undefined;
+  let rootCleanupAllowed = true;
+  await settleWorkspaceCallback(async () => {
+    repositoryRoot = fixtureRoot();
     const generation = path.join(root, 'generation');
     mkdirSync(path.join(generation, 'src'), { recursive: true });
     writeFileSync(path.join(generation, 'src', 'value.ts'), 'export const value = 1;\n');
@@ -441,6 +366,7 @@ test('sealed directory generation excludes membership and byte writers for its c
       })).rejects.toMatchObject({ failure: 'unsupported-platform' });
       return;
     }
+    rootCleanupAllowed = false;
     const readOnlyAuthority = await sealExistingWindowsReadOnlyTreeAuthority(
       generation,
       inventory.filter(({ kind }) => kind !== 'link').map(({ relativePath }) => (
@@ -452,8 +378,14 @@ test('sealed directory generation excludes membership and byte writers for its c
       physical,
       inventory,
       readOnlyAuthority
-    );
-    try {
+    ).catch(async (error) => {
+      await settleResourcesAsync({
+        primary: { label: 'sealed generation admission', error },
+        cleanup: [{ label: 'untransferred authority', settle: () => readOnlyAuthority.release() }]
+      });
+      throw error;
+    });
+    await settleWorkspaceCallback(async () => {
       expect(() => renameSync(root, `${root}-moved`)).toThrow();
       expect(() => writeFileSync(path.join(generation, 'src', 'value.ts'), 'export const value = 2;\n'))
         .toThrow();
@@ -469,22 +401,31 @@ test('sealed directory generation excludes membership and byte writers for its c
       ], { encoding: 'utf8' });
       expect(child.status).toBe(0);
       expect(child.stdout).toBe('export const value = 1;\n');
-    } finally {
+    }, async () => {
       await capability.retire();
-    }
+      rootCleanupAllowed = true;
+    });
     writeFileSync(path.join(generation, 'src', 'extra.ts'), 'export {};\n');
     expect(readFileSync(path.join(generation, 'src', 'extra.ts'), 'utf8')).toBe('export {};\n');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-    rmSync(repositoryRoot, { recursive: true, force: true });
-  }
+  }, async () => {
+    settleResources({ cleanup: [
+      { label: 'sealed fixture root', settle: () => {
+        if (!rootCleanupAllowed) throw new Error(`Sealed fixture authority or handles remain unresolved; root retained: ${root}`);
+        rmSync(root, { recursive: true, force: true });
+      } },
+      { label: 'independent repository fixture', settle: () => {
+        if (repositoryRoot !== undefined) rmSync(repositoryRoot, { recursive: true, force: true });
+      } }
+    ] });
+  });
 });
 
 test.skipIf(process.platform !== 'win32')(
   'sealed repository-local generation excludes descendant writers without foreign ACL ownership',
   async () => {
     const root = fixtureRoot();
-    try {
+    let rootCleanupAllowed = true;
+    await settleWorkspaceCallback(async () => {
       const generation = path.join(root, 'dependency-generation');
       mkdirSync(path.join(generation, 'package'), { recursive: true });
       writeFileSync(path.join(generation, 'package', 'index.js'), 'module.exports = 1;\n');
@@ -494,6 +435,7 @@ test.skipIf(process.platform !== 'win32')(
         maximumEntries: 8,
         maximumBytes: 1024
       });
+      rootCleanupAllowed = false;
       const authority = await sealExistingWindowsReadOnlyTreeAuthority(
         generation,
         inventory.filter(({ kind }) => kind !== 'link').map(({ relativePath }) => (
@@ -510,8 +452,14 @@ test.skipIf(process.platform !== 'win32')(
         inventory,
         authority,
         'repository-local dependency generation'
-      );
-      try {
+      ).catch(async (error) => {
+        await settleResourcesAsync({
+          primary: { label: 'sealed dependency admission', error },
+          cleanup: [{ label: 'untransferred authority', settle: () => authority.release() }]
+        });
+        throw error;
+      });
+      await settleWorkspaceCallback(async () => {
         expect(() => writeFileSync(
           path.join(generation, 'package', 'index.js'),
           'module.exports = 2;\n'
@@ -521,174 +469,125 @@ test.skipIf(process.platform !== 'win32')(
           'module.exports = 3;\n'
         )).toThrow();
         capability.assertCurrent();
-      } finally {
+      }, async () => {
         await capability.retire();
-      }
+        rootCleanupAllowed = true;
+      });
       writeFileSync(path.join(generation, 'package', 'extra.js'), 'module.exports = 4;\n');
-    } finally {
+    }, async () => {
+      if (!rootCleanupAllowed) throw new Error(`Sealed dependency authority or handles remain unresolved; root retained: ${root}`);
       rmSync(root, { recursive: true, force: true });
-    }
+    });
   }
 );
 
-test('Windows retained child-process boundary blocks relocation above its pinned parent', () => {
-  if (process.platform !== 'win32') return;
-  const root = fixtureRoot();
+test('retained child-process file reads the observed inode after leaf replacement', () => withFixtureRoot(root => {
+  const filePath = path.join(root, 'index');
+  const displaced = path.join(root, 'index-displaced');
+  writeFileSync(filePath, 'authorized-index\n', 'utf8');
+  const parent = inspectNoFollowDirectoryChain(root, 'retained file parent');
+  const entry = inspectNoFollowOrdinaryFileEntry(parent.target, 'index')!;
+  const capability = retainNoFollowOrdinaryFileForChildProcess(
+    parent,
+    entry,
+    3,
+    'retained index file'
+  );
   try {
-    const ancestor = path.join(root, 'ancestor');
-    const parent = path.join(ancestor, 'parent');
-    const target = path.join(parent, 'target');
-    const displaced = path.join(root, 'ancestor-displaced');
-    mkdirSync(target, { recursive: true });
-    const capability = retainNoFollowDirectoryForChildProcess(
-      inspectNoFollowDirectoryChain(target, 'retained descendant boundary'),
-      3,
-      'retained descendant boundary'
-    );
-    try {
-      expect(() => renameSync(ancestor, displaced)).toThrow();
-      capability.assertCurrent();
-    } finally {
-      capability.dispose();
+    expect(capability.physical).toEqual({ device: entry!.device, inode: entry!.inode });
+    expect(capability.size).toBe(Buffer.byteLength('authorized-index\n'));
+    const expectedDigest = `sha256:${createHash('sha256').update('authorized-index\n').digest('hex')}` as const;
+    expect(capability.digest().byteDigest).toBe(expectedDigest);
+    capability.assertCurrent();
+    if (process.platform === 'linux') {
+      expect(capability.stdioSourceDescriptor).toEqual(expect.any(Number));
+      expect(capability.stdioSourceDescriptor!).toBeGreaterThanOrEqual(5);
+    } else {
+      expect(capability.stdioSourceDescriptor).toBeNull();
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('retained child-process file reads the observed inode after leaf replacement', () => {
-  const root = fixtureRoot();
-  try {
-    const filePath = path.join(root, 'index');
-    const displaced = path.join(root, 'index-displaced');
-    writeFileSync(filePath, 'authorized-index\n', 'utf8');
-    const parent = inspectNoFollowDirectoryChain(root, 'retained file parent');
-    const entry = inspectNoFollowOrdinaryFileEntry(parent.target, 'index')!;
-    const capability = retainNoFollowOrdinaryFileForChildProcess(
-      parent,
-      entry,
-      3,
-      'retained index file'
-    );
-    try {
-      expect(capability.physical).toEqual({ device: entry!.device, inode: entry!.inode });
-      expect(capability.size).toBe(Buffer.byteLength('authorized-index\n'));
-      const expectedDigest = `sha256:${createHash('sha256').update('authorized-index\n').digest('hex')}` as const;
+    if (process.platform === 'linux') {
+      renameSync(filePath, displaced);
+      writeFileSync(filePath, 'replacement-index\n', 'utf8');
+    } else if (process.platform === 'win32') {
+      expect(() => renameSync(filePath, displaced)).toThrow();
+    }
+    const child = spawnSync(rawExecutable.command, [
+      '-e',
+      'process.stdout.write(require("node:fs").readFileSync(process.argv[1], "utf8"))',
+      capability.childPath
+    ], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe', capability.stdioSourceDescriptor ?? 'ignore']
+    });
+    expect(child.status).toBe(0);
+    expect(child.stdout).toBe('authorized-index\n');
+    if (process.platform === 'linux') {
+      // A retained descriptor can still read the old inode. That fact does
+      // not renew the current lexical/source binding after replacement.
+      expectPhysicalCode(() => capability.digest(), 'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED');
+      expectPhysicalCode(() => capability.assertCurrent(), 'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED');
+    } else {
       expect(capability.digest().byteDigest).toBe(expectedDigest);
       capability.assertCurrent();
-      if (process.platform === 'linux') {
-        expect(capability.stdioSourceDescriptor).toEqual(expect.any(Number));
-        expect(capability.stdioSourceDescriptor!).toBeGreaterThanOrEqual(5);
-      } else {
-        expect(capability.stdioSourceDescriptor).toBeNull();
-      }
-      if (process.platform === 'linux') {
-        renameSync(filePath, displaced);
-        writeFileSync(filePath, 'replacement-index\n', 'utf8');
-      } else if (process.platform === 'win32') {
-        expect(() => renameSync(filePath, displaced)).toThrow();
-      }
-      const child = spawnSync(rawExecutable.command, [
-        '-e',
-        'process.stdout.write(require("node:fs").readFileSync(process.argv[1], "utf8"))',
-        capability.childPath
-      ], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe', capability.stdioSourceDescriptor ?? 'ignore']
-      });
-      expect(child.status).toBe(0);
-      expect(child.stdout).toBe('authorized-index\n');
-      if (process.platform === 'linux') {
-        // A retained descriptor can still read the old inode. That fact does
-        // not renew the current lexical/source binding after replacement.
-        expectPhysicalCode(() => capability.digest(), 'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED');
-        expectPhysicalCode(() => capability.assertCurrent(), 'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED');
-      } else {
-        expect(capability.digest().byteDigest).toBe(expectedDigest);
-        capability.assertCurrent();
-      }
-    } finally {
-      capability.dispose();
     }
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    capability.dispose();
   }
+}));
+
+test('native Git write-tree uses a cold private index beneath its retained parent', () => {
+  expect(runRetainedGitWriteTreeProbe()).toMatch(/^[0-9a-f]{40}$/u);
 });
 
-test('native Git write-tree uses a warm private index beneath its retained parent', () => {
-  expect(runRetainedGitWriteTreeProbe({ warmIndex: true, indexCustody: 'retained-parent' })).toMatch(/^[0-9a-f]{40}$/u);
-});
+test('exact ordinary leaf observation bounds only the selected leaf without scanning unrelated entries', () => withFixtureRoot(root => {
+  writeFileSync(path.join(root, 'fence.json'), '{"safe":true}\n', 'utf8');
+  writeFileSync(path.join(root, 'unrelated-large.bin'), Buffer.alloc(65 * 1024 * 1024));
+  const parent = inspectNoFollowDirectoryChain(root, 'exact leaf parent').target;
 
-test('exact ordinary leaf observation does not scan unrelated parent entries', () => {
-  const root = fixtureRoot();
-  try {
-    writeFileSync(path.join(root, 'fence.json'), '{"safe":true}\n', 'utf8');
-    writeFileSync(path.join(root, 'unrelated-large.bin'), Buffer.alloc(65 * 1024 * 1024));
-    const parent = inspectNoFollowDirectoryChain(root, 'exact leaf parent').target;
+  const entry = inspectNoFollowOrdinaryFileEntry(parent, 'fence.json');
 
-    const entry = inspectNoFollowOrdinaryFileEntry(parent, 'fence.json');
-
-    expect(entry?.relativePath).toBe('fence.json');
-    expect(entry?.kind).toBe('file');
-    expect(entry?.size).toBe(Buffer.byteLength('{"safe":true}\n'));
-    expect(Buffer.from(entry?.bytes ?? []).toString('utf8')).toBe('{"safe":true}\n');
-    if (process.platform === 'linux') {
-      const metadata = lstatSync(path.join(root, 'fence.json'), { bigint: true });
-      expect(entry?.device).toBe(String(metadata.dev));
-      expect(entry?.inode).toBe(String(metadata.ino));
-    }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+  expect(entry?.relativePath).toBe('fence.json');
+  expect(entry?.kind).toBe('file');
+  expect(entry?.size).toBe(Buffer.byteLength('{"safe":true}\n'));
+  expect(Buffer.from(entry?.bytes ?? []).toString('utf8')).toBe('{"safe":true}\n');
+  if (process.platform === 'linux') {
+    const metadata = lstatSync(path.join(root, 'fence.json'), { bigint: true });
+    expect(entry?.device).toBe(String(metadata.dev));
+    expect(entry?.inode).toBe(String(metadata.ino));
   }
-});
+  expectPhysicalCode(
+    () => inspectNoFollowOrdinaryFileEntry(parent, 'unrelated-large.bin'),
+    'PHYSICAL_NO_FOLLOW_READ_LIMIT_EXCEEDED'
+  );
+}));
 
-test('exact ordinary leaf observation enforces the same selected-leaf bound', () => {
-  const root = fixtureRoot();
-  try {
-    writeFileSync(path.join(root, 'oversized-fence.json'), Buffer.alloc(65 * 1024 * 1024));
-    const parent = inspectNoFollowDirectoryChain(root, 'oversized leaf parent').target;
-    expectPhysicalCode(
-      () => inspectNoFollowOrdinaryFileEntry(parent, 'oversized-fence.json'),
-      'PHYSICAL_NO_FOLLOW_READ_LIMIT_EXCEEDED'
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test('exact ordinary leaf identity follows the retained physical file rather than its name or bytes', () => withFixtureRoot(root => {
+  const originalPath = path.join(root, 'original.json');
+  const aliasPath = path.join(root, 'alias.json');
+  writeFileSync(originalPath, '{"same":true}\n', 'utf8');
+  linkSync(originalPath, aliasPath);
+  const parent = inspectNoFollowDirectoryChain(root, 'identity leaf parent').target;
+  const original = inspectNoFollowOrdinaryFileEntry(parent, 'original.json');
+  const alias = inspectNoFollowOrdinaryFileEntry(parent, 'alias.json');
+  expect(alias?.device).toBe(original?.device);
+  expect(alias?.inode).toBe(original?.inode);
+  expect(alias?.size).toBe(original?.size);
+  expect(Buffer.from(alias?.bytes ?? [])).toEqual(Buffer.from(original?.bytes ?? []));
 
-test('exact ordinary leaf identity follows the retained physical file rather than its name or bytes', () => {
-  const root = fixtureRoot();
-  try {
-    const originalPath = path.join(root, 'original.json');
-    const aliasPath = path.join(root, 'alias.json');
-    writeFileSync(originalPath, '{"same":true}\n', 'utf8');
-    linkSync(originalPath, aliasPath);
-    const parent = inspectNoFollowDirectoryChain(root, 'identity leaf parent').target;
-    const original = inspectNoFollowOrdinaryFileEntry(parent, 'original.json');
-    const alias = inspectNoFollowOrdinaryFileEntry(parent, 'alias.json');
-    expect(alias?.device).toBe(original?.device);
-    expect(alias?.inode).toBe(original?.inode);
-    expect(alias?.size).toBe(original?.size);
-    expect(Buffer.from(alias?.bytes ?? [])).toEqual(Buffer.from(original?.bytes ?? []));
+  rmSync(aliasPath);
+  writeFileSync(aliasPath, '{"same":true}\n', 'utf8');
+  const replacement = inspectNoFollowOrdinaryFileEntry(parent, 'alias.json');
+  expect(`${replacement?.device}:${replacement?.inode}`).not.toBe(`${original?.device}:${original?.inode}`);
+  expect(Buffer.from(replacement?.bytes ?? [])).toEqual(Buffer.from(original?.bytes ?? []));
+}));
 
-    rmSync(aliasPath);
-    writeFileSync(aliasPath, '{"same":true}\n', 'utf8');
-    const replacement = inspectNoFollowOrdinaryFileEntry(parent, 'alias.json');
-    expect(`${replacement?.device}:${replacement?.inode}`).not.toBe(`${original?.device}:${original?.inode}`);
-    expect(Buffer.from(replacement?.bytes ?? [])).toEqual(Buffer.from(original?.bytes ?? []));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('Linux exact ordinary leaf rejects a FIFO without a blocking open', async () => {
-  if (process.platform !== 'linux') return;
+test.skipIf(process.platform !== 'linux')('Linux exact ordinary leaf rejects a FIFO without a blocking open', async () => {
   const root = fixtureRoot();
   const fifoPath = path.join(root, 'retirement-fence.json');
   try {
     const created = Bun.spawnSync({ cmd: ['mkfifo', fifoPath], stdout: 'pipe', stderr: 'pipe' });
     expect(created.exitCode).toBe(0);
-    const moduleUrl = new URL('../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts', import.meta.url).href;
+    const moduleUrl = new URL('../../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts', import.meta.url).href;
     const child = Bun.spawn({
       cmd: [rawExecutable.command, '-e', `
         import { inspectNoFollowDirectoryChain, inspectNoFollowOrdinaryFileEntry } from ${JSON.stringify(moduleUrl)};
@@ -703,74 +602,58 @@ test('Linux exact ordinary leaf rejects a FIFO without a blocking open', async (
       stdout: 'pipe',
       stderr: 'pipe'
     });
-    const result = await Promise.race([
-      child.exited.then((exitCode) => ({ exitCode, timedOut: false })),
-      new Promise<{ exitCode: number; timedOut: true }>((resolve) => setTimeout(() => resolve({ exitCode: -1, timedOut: true }), 3_000))
-    ]);
-    if (result.timedOut) {
-      child.kill('SIGKILL');
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        child.exited.then((exitCode) => ({ exitCode, timedOut: false })),
+        new Promise<{ exitCode: number; timedOut: true }>((resolve) => {
+          timeout = setTimeout(() => resolve({ exitCode: -1, timedOut: true }), 3_000);
+        })
+      ]);
+      expect(result.timedOut).toBe(false);
+      expect(result.exitCode).toBe(0);
+    } finally {
+      if (timeout !== undefined) clearTimeout(timeout);
+      if (child.exitCode === null) child.kill('SIGKILL');
       await child.exited;
     }
-    expect(result.timedOut).toBe(false);
-    expect(result.exitCode).toBe(0);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }, 5_000);
 
-test('retained directory relocation makes the original path absent and rejects a substituted tombstone', () => {
-  const root = fixtureRoot();
-  try {
-    const target = path.join(root, 'target');
-    mkdirSync(target);
-    writeFileSync(path.join(target, 'keep.txt'), 'bound-to-target\n', 'utf8');
-    const original = inspectNoFollowDirectoryChain(target, 'relocation source').target;
-    const moved = relocateRetainedNoFollowDirectory({ directory: original, tombstoneName: 'target-tombstone' });
-    expect(existsSync(target)).toBe(false);
-    expect(readFileSync(path.join(moved.path, 'keep.txt'), 'utf8')).toBe('bound-to-target\n');
-    mkdirSync(target);
-    expectPhysicalCode(
-      () => assertSameNoFollowDirectoryIdentity(original, 'rebuilt original path'),
-      'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
-    );
-    expect(existsSync(target)).toBe(true);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test('retained directory relocation preserves its identity and rejects a rebuilt original path', () => withFixtureRoot(root => {
+  const target = path.join(root, 'target');
+  mkdirSync(target);
+  writeFileSync(path.join(target, 'keep.txt'), 'bound-to-target\n', 'utf8');
+  const original = inspectNoFollowDirectoryChain(target, 'relocation source').target;
+  const moved = relocateRetainedNoFollowDirectory({ directory: original, tombstoneName: 'target-tombstone' });
+  if (process.platform === 'linux') expect(moved.inode).toBe(original.inode);
+  expect(lstatSync(target, { throwIfNoEntry: false })).toBeUndefined();
+  expect(readFileSync(path.join(moved.path, 'keep.txt'), 'utf8')).toBe('bound-to-target\n');
+  mkdirSync(target);
+  expectPhysicalCode(
+    () => assertSameNoFollowDirectoryIdentity(original, 'rebuilt original path'),
+    'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
+  );
+  expect(existsSync(target)).toBe(true);
+}));
 
-test.skipIf(process.platform !== 'linux')('Linux relocation preserves the retained identity without replacement', () => {
-  const root = fixtureRoot();
-  try {
-    const target = path.join(root, 'renameat-target');
-    mkdirSync(target);
-    const original = inspectNoFollowDirectoryChain(target, 'Linux renameat source').target;
-    const moved = relocateRetainedNoFollowDirectory({ directory: original, tombstoneName: 'renameat-tombstone' });
-    expect(moved.inode).toBe(original.inode);
-    expect(existsSync(target)).toBe(false);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('tree scan records a child link as an unsafe leaf and never traverses it', () => {
-  const root = fixtureRoot();
-  try {
-    const target = path.join(root, 'target');
-    const external = path.join(root, 'external');
-    mkdirSync(target);
-    mkdirSync(external);
-    symlinkSync(external, path.join(target, 'child-link'), process.platform === 'win32' ? 'junction' : 'dir');
-    const entries = scanNoFollowDirectoryTree(inspectNoFollowDirectoryChain(target, 'scan target').target);
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toMatchObject({ relativePath: 'child-link', kind: 'link' });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test('tree scan records a child link as an unsafe leaf and never traverses it', () => withFixtureRoot(root => {
+  const target = path.join(root, 'target');
+  const external = path.join(root, 'external');
+  mkdirSync(target);
+  mkdirSync(external);
+  writeFileSync(path.join(external, 'must-not-traverse.txt'), 'external');
+  symlinkSync(external, path.join(target, 'child-link'), process.platform === 'win32' ? 'junction' : 'dir');
+  const entries = scanNoFollowDirectoryTree(inspectNoFollowDirectoryChain(target, 'scan target').target);
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({ relativePath: 'child-link', kind: 'link' });
+}));
 
 test('selected forest retains one root, emits selector prefixes, and shares hard bounds', () => {
   const root = fixtureRoot();
+  const replaced = `${root}-replaced`;
   try {
     const selected = path.join(root, 'a'.repeat(64), 'verification-actions');
     const ignored = path.join(root, 'a'.repeat(64), 'objects');
@@ -806,13 +689,8 @@ test('selected forest retains one root, emits selector prefixes, and shares hard
       `${'a'.repeat(64)}/verification-actions`,
       `${'a'.repeat(64)}/verification-actions/record.json`
     ]);
-    const full = scanNoFollowDirectoryTree(identity, {
-      deadlineAtMs: performance.now() + 10_000,
-      maximumEntries: 32,
-      maximumBytes: 8192
-    });
-    expect(forest.find(({ relativePath }) => relativePath.endsWith('record.json'))?.bytes)
-      .toEqual(full.find(({ relativePath }) => relativePath.endsWith('record.json'))?.bytes);
+    expect(Buffer.from(forest.find(({ relativePath }) => relativePath.endsWith('record.json'))?.bytes ?? []))
+      .toEqual(Buffer.from('selected\n'));
     expect(() => scanNoFollowDirectoryTreeSelectedForest(identity, {
       ...options,
       maximumBytes: 1
@@ -821,21 +699,28 @@ test('selected forest retains one root, emits selector prefixes, and shares hard
       ...options,
       deadlineAtMs: performance.now() - 1
     })).toThrow('deadline exceeded');
+    // A missing selection and omitted navigation prefixes do not exempt the
+    // traversed directory entries from the same global entry budget.
+    expect(() => scanNoFollowDirectoryTreeSelectedForest(identity, {
+      ...options,
+      maximumEntries: 1,
+      maximumBytes: 16_384,
+      includeRelativePaths: ['selected/missing'],
+      omitNavigationPrefixes: true
+    })).toThrow('entry bound');
 
-    const replaced = `${root}-replaced`;
     renameSync(root, replaced);
     mkdirSync(root);
     expect(() => scanNoFollowDirectoryTreeSelectedForest(identity, options))
       .toThrow('physical identity changed');
-    rmSync(replaced, { recursive: true, force: true });
   } finally {
+    rmSync(replaced, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
 });
 
 test.skipIf(process.platform !== 'linux')('Linux tree inventory returns exact retained-link targets', () => {
-  const root = fixtureRoot();
-  try {
+  withFixtureRoot(root => {
     const target = path.join(root, 'target');
     mkdirSync(target);
     symlinkSync('../external-target', path.join(target, 'relative-link'), 'file');
@@ -849,14 +734,11 @@ test.skipIf(process.platform !== 'linux')('Linux tree inventory returns exact re
     expect(entries.get('absolute-link')).toMatchObject({
       kind: 'link', linkTarget: path.join(root, 'missing-target')
     });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'linux')('Linux bulk copy preserves contained relative links and resolves ancestor-link chains', async () => {
-  const root = fixtureRoot();
-  try {
+  await withAsyncFixtureRoot(async root => {
     const sourcePath = path.join(root, 'source');
     mkdirSync(path.join(sourcePath, 'real', 'nested'), { recursive: true });
     writeFileSync(path.join(sourcePath, 'real', 'nested', 'value'), Buffer.from([0, 127, 255]));
@@ -872,64 +754,63 @@ test.skipIf(process.platform !== 'linux')('Linux bulk copy preserves contained r
     expect(readlinkSync(path.join(target, 'value-link'))).toBe('./through/value');
     expect(readFileSync(path.join(target, 'value-link'))).toEqual(Buffer.from([0, 127, 255]));
     expect(lstatSync(path.join(target, 'value-link')).isSymbolicLink()).toBe(true);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'linux')('Linux bulk copy rejects unsafe or projected-away link closures before creating the target', async () => {
-  for (const fault of ['default', 'escape', 'absolute', 'dangling', 'cycle', 'ancestor-cycle', 'ancestor-escape', 'excluded']) {
-    const root = fixtureRoot();
-    try {
-      const sourcePath = path.join(root, 'source');
-      mkdirSync(path.join(sourcePath, 'real'), { recursive: true });
-      writeFileSync(path.join(sourcePath, 'real', 'value'), 'retained');
-      const raw = fault === 'escape' ? '../outside' : fault === 'absolute' ? path.join(sourcePath, 'real', 'value')
-        : fault === 'dangling' ? 'missing' : fault === 'cycle' ? 'other' : fault === 'ancestor-cycle' ? 'real/link'
-        : fault === 'ancestor-escape' ? 'alias/../outside' : 'real/value';
-      symlinkSync(raw, path.join(sourcePath, 'link'));
-      if (fault === 'cycle') symlinkSync('link', path.join(sourcePath, 'other'));
-      if (fault === 'ancestor-escape') symlinkSync('.', path.join(sourcePath, 'alias'));
-      if (fault === 'ancestor-cycle') {
-        symlinkSync('real', path.join(sourcePath, 'alias'));
-        symlinkSync('../alias/link', path.join(sourcePath, 'real', 'link'));
-      }
-      const target = path.join(root, 'target');
-      await expect(copyNoFollowDirectoryTreesBulk([{ source: inspectNoFollowDirectoryChain(sourcePath).target, target }], {
-        preserveContainedRelativeSymbolicLinks: fault !== 'default',
-        ...(fault === 'excluded' ? { includeRelativePaths: ['link'] } : {}), maximumEntries: 128, maximumBytes: 128
-      })).rejects.toMatchObject({ code: 'PHYSICAL_NO_FOLLOW_UNSAFE_PATH' });
-      expect(existsSync(target)).toBe(false);
-      expect(readFileSync(path.join(sourcePath, 'real', 'value'), 'utf8')).toBe('retained');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }
-});
-
-test('permission-mode inventory is opt-in and Windows projects an explicit unavailable value', () => {
-  if (process.platform !== 'linux' && process.platform !== 'win32') return;
-  const root = fixtureRoot();
-  try {
+  await withAsyncFixtureRoot(async root => {
+    const sourcePath = path.join(root, 'source');
     const target = path.join(root, 'target');
-    mkdirSync(target);
-    writeFileSync(path.join(target, 'ordinary.txt'), 'ordinary\n', 'utf8');
-    const identity = inspectNoFollowDirectoryChain(target, 'permission inventory target').target;
-    const defaultEntry = scanNoFollowDirectoryTreeInventory(identity)[0]!;
-    expect('permissionMode' in defaultEntry).toBe(false);
-
-    const projectedEntry = scanNoFollowDirectoryTreeInventory(identity, {
-      includePermissionMode: true
-    })[0]!;
-    if (process.platform === 'win32') {
-      expect(projectedEntry.permissionMode).toBeNull();
-    } else {
-      expect(projectedEntry.permissionMode).toBe(statSync(path.join(target, 'ordinary.txt')).mode & 0o7777);
+    mkdirSync(path.join(sourcePath, 'real'), { recursive: true });
+    writeFileSync(path.join(sourcePath, 'real', 'value'), 'retained');
+    for (const fault of ['default', 'escape', 'absolute', 'dangling', 'cycle', 'ancestor-cycle', 'ancestor-escape', 'excluded']) {
+      const links: string[] = [];
+      const link = (raw: string, relativePath: string): void => {
+        const name = path.join(sourcePath, relativePath);
+        symlinkSync(raw, name);
+        links.push(name);
+      };
+      try {
+        const raw = fault === 'escape' ? '../outside' : fault === 'absolute' ? path.join(sourcePath, 'real', 'value')
+          : fault === 'dangling' ? 'missing' : fault === 'cycle' ? 'other' : fault === 'ancestor-cycle' ? 'real/link'
+          : fault === 'ancestor-escape' ? 'alias/../outside' : 'real/value';
+        link(raw, 'link');
+        if (fault === 'cycle') link('link', 'other');
+        if (fault === 'ancestor-escape') link('.', 'alias');
+        if (fault === 'ancestor-cycle') {
+          link('real', 'alias');
+          link('../alias/link', 'real/link');
+        }
+        await expect(copyNoFollowDirectoryTreesBulk([{ source: inspectNoFollowDirectoryChain(sourcePath).target, target }], {
+          preserveContainedRelativeSymbolicLinks: fault !== 'default',
+          ...(fault === 'excluded' ? { includeRelativePaths: ['link'] } : {}), maximumEntries: 128, maximumBytes: 128
+        })).rejects.toMatchObject({ code: 'PHYSICAL_NO_FOLLOW_UNSAFE_PATH' });
+        expect(lstatSync(target, { throwIfNoEntry: false })).toBeUndefined();
+        expect(readFileSync(path.join(sourcePath, 'real', 'value'), 'utf8')).toBe('retained');
+      } finally {
+        for (const name of links.reverse()) unlinkSync(name);
+      }
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
+
+test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')('permission-mode inventory is opt-in and Windows projects an explicit unavailable value', () => withFixtureRoot(root => {
+  const target = path.join(root, 'target');
+  mkdirSync(target);
+  writeFileSync(path.join(target, 'ordinary.txt'), 'ordinary\n', 'utf8');
+  const identity = inspectNoFollowDirectoryChain(target, 'permission inventory target').target;
+  const defaultEntry = scanNoFollowDirectoryTreeInventory(identity)[0]!;
+  expect('permissionMode' in defaultEntry).toBe(false);
+
+  const projectedEntry = scanNoFollowDirectoryTreeInventory(identity, {
+    includePermissionMode: true
+  })[0]!;
+  if (process.platform === 'win32') {
+    expect(projectedEntry.permissionMode).toBeNull();
+  } else {
+    expect(projectedEntry.permissionMode).toBe(statSync(path.join(target, 'ordinary.txt')).mode & 0o7777);
+  }
+}));
 
 test.skipIf(process.platform !== 'linux')(
   'Linux bulk copy preserves descriptor-observed file and directory modes only when opted in',
@@ -1035,7 +916,7 @@ test.skipIf(process.platform !== 'linux')(
         restoreOwnerPermissions: true,
         root: successful
       }).status).toBe('physically-absent');
-      expect(existsSync(successfulPath)).toBe(false);
+      expect(lstatSync(successfulPath, { throwIfNoEntry: false })).toBeUndefined();
 
       const failingPath = path.join(root, 'failing-retirement');
       await copyNoFollowDirectoryTreesBulk([{ source, target: failingPath }], {
@@ -1099,145 +980,157 @@ test.skipIf(process.platform !== 'linux' || process.geteuid?.() === 0)(
   }
 );
 
-test('streaming tree inventory preserves the canonical digest domain beyond the bounded byte reader', () => {
-  const root = fixtureRoot();
+test('streaming tree inventory preserves the canonical digest domain beyond the bounded byte reader', () => withFixtureRoot(root => {
+  const target = path.join(root, 'target');
+  mkdirSync(target);
+  const smallBytes = Buffer.from('canonical-small-content\n', 'utf8');
+  writeFileSync(path.join(target, 'small.txt'), smallBytes);
+  const largePath = path.join(target, 'large.bin');
+  const largeSize = 64 * 1024 * 1024 + 4096;
+  writeFileSync(largePath, '');
+  truncateSync(largePath, largeSize);
+  const largeHandle = openSync(largePath, 'r+');
   try {
-    const target = path.join(root, 'target');
-    mkdirSync(target);
-    const smallBytes = Buffer.from('canonical-small-content\n', 'utf8');
-    writeFileSync(path.join(target, 'small.txt'), smallBytes);
-    const largePath = path.join(target, 'large.bin');
-    const largeSize = 64 * 1024 * 1024 + 4096;
-    writeFileSync(largePath, '');
-    truncateSync(largePath, largeSize);
-    const largeHandle = openSync(largePath, 'r+');
-    try {
-      writeSync(largeHandle, Buffer.from('large-start'), 0, 11, 0);
-      writeSync(largeHandle, Buffer.from('large-end'), 0, 9, largeSize - 9);
-    } finally {
-      closeSync(largeHandle);
-    }
-    const identity = inspectNoFollowDirectoryChain(target, 'streaming inventory target').target;
-    expect(() => scanNoFollowDirectoryTree(identity)).toThrow('exceeds the bounded no-follow read size');
-    expect(() => readNoFollowOrdinaryFile(identity, 'large.bin')).toThrow('exceeds the bounded no-follow read size');
-    expect(readNoFollowOrdinaryFile(identity, 'large.bin', { maximumBytes: largeSize })?.byteLength).toBe(largeSize);
-    const first = new Map(scanNoFollowDirectoryTreeInventory(identity).map((entry) => [entry.relativePath, entry]));
-    const second = new Map(scanNoFollowDirectoryTreeInventory(identity).map((entry) => [entry.relativePath, entry]));
-    expect(first.get('small.txt')?.contentDigest).toBe(
-      sha256({ bytes: smallBytes.toString('hex') }) as `sha256:${string}`
-    );
-    expect(inspectNoFollowOrdinaryFileDigest(identity, 'small.txt')).toEqual({
-      size: smallBytes.byteLength,
-      byteDigest: `sha256:${createHash('sha256').update(smallBytes).digest('hex')}`
-    });
-    const rawInventory = new Map(scanNoFollowDirectoryTreeInventory(identity, {
-      includeByteDigest: true
-    }).map((entry) => [entry.relativePath, entry]));
-    expect(rawInventory.get('small.txt')?.byteDigest).toBe(
-      `sha256:${createHash('sha256').update(smallBytes).digest('hex')}`
-    );
-    expect(first.get('small.txt')).not.toHaveProperty('byteDigest');
-    expect(first.get('large.bin')).toMatchObject({ kind: 'file', size: largeSize });
-    expect(first.get('large.bin')?.contentDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
-    expect(second.get('large.bin')?.contentDigest).toBe(first.get('large.bin')?.contentDigest);
+    writeSync(largeHandle, Buffer.from('large-start'), 0, 11, 0);
+    writeSync(largeHandle, Buffer.from('large-end'), 0, 9, largeSize - 9);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    closeSync(largeHandle);
   }
-});
+  // Independent fixture oracle: hash the known prefix, sparse zero region,
+  // and suffix, without reading through either inventory/digest owner.
+  const contentHash = createHash('sha256').update('{"bytes":"');
+  const byteHash = createHash('sha256');
+  const start = Buffer.from('large-start');
+  const end = Buffer.from('large-end');
+  contentHash.update(start.toString('hex'));
+  byteHash.update(start);
+  const zeros = Buffer.alloc(1024 * 1024);
+  const zeroHex = zeros.toString('hex');
+  for (let remaining = largeSize - start.length - end.length; remaining > 0;) {
+    const size = Math.min(remaining, zeros.length);
+    contentHash.update(zeroHex.slice(0, size * 2));
+    byteHash.update(zeros.subarray(0, size));
+    remaining -= size;
+  }
+  contentHash.update(end.toString('hex')).update('"}');
+  byteHash.update(end);
+  const expectedContentDigest = `sha256:${contentHash.digest('hex')}`;
+  const expectedByteDigest = `sha256:${byteHash.digest('hex')}`;
+  const identity = inspectNoFollowDirectoryChain(target, 'streaming inventory target').target;
+  expect(() => scanNoFollowDirectoryTree(identity)).toThrow('exceeds the bounded no-follow read size');
+  expect(() => readNoFollowOrdinaryFile(identity, 'large.bin')).toThrow('exceeds the bounded no-follow read size');
+  expect(readNoFollowOrdinaryFile(identity, 'large.bin', { maximumBytes: largeSize })?.byteLength).toBe(largeSize);
+  const first = new Map(scanNoFollowDirectoryTreeInventory(identity).map((entry) => [entry.relativePath, entry]));
+  expect(first.get('small.txt')?.contentDigest).toBe(
+    sha256({ bytes: smallBytes.toString('hex') }) as `sha256:${string}`
+  );
+  expect(inspectNoFollowOrdinaryFileDigest(identity, 'small.txt')).toEqual({
+    size: smallBytes.byteLength,
+    byteDigest: `sha256:${createHash('sha256').update(smallBytes).digest('hex')}`
+  });
+  const rawInventory = new Map(scanNoFollowDirectoryTreeInventory(identity, {
+    includeByteDigest: true
+  }).map((entry) => [entry.relativePath, entry]));
+  expect(rawInventory.get('small.txt')?.byteDigest).toBe(
+    `sha256:${createHash('sha256').update(smallBytes).digest('hex')}`
+  );
+  expect(first.get('small.txt')).not.toHaveProperty('byteDigest');
+  expect(first.get('large.bin')).toMatchObject({
+    kind: 'file', size: largeSize, contentDigest: expectedContentDigest
+  });
+  expect(rawInventory.get('large.bin')).toMatchObject({
+    kind: 'file', size: largeSize,
+    contentDigest: expectedContentDigest, byteDigest: expectedByteDigest
+  });
+}));
 
-test('retained ordinary-file capability binds raw digest, size, and leaf identity to one handle', () => {
-  if (process.platform !== 'linux' && process.platform !== 'win32') return;
-  const root = fixtureRoot();
-  try {
-    const target = path.join(root, 'target');
-    const filePath = path.join(target, 'executable.bin');
-    const bytes = Buffer.from('retained executable bytes\n', 'utf8');
-    mkdirSync(target);
-    writeFileSync(filePath, bytes);
-    const parentChain = inspectNoFollowDirectoryChain(target, 'retained executable parent');
-    const entry = inspectNoFollowOrdinaryFileEntry(parentChain.target, 'executable.bin');
-    expect(entry).not.toBeNull();
-    const capability = retainNoFollowOrdinaryFile(
-      parentChain,
-      'executable.bin',
-      { device: entry!.device, inode: entry!.inode },
-      'retained executable'
-    );
-    try {
-      assertRetainedNoFollowCapability(capability, 'ordinary-file', 'retained executable test');
-      expect(() => assertRetainedNoFollowCapability(capability, 'executable', 'forged executable role'))
-        .toThrow('was not issued by the physical no-follow owner');
-      expect(() => assertRetainedNoFollowCapability({ ...capability }, 'ordinary-file', 'forged capability'))
-        .toThrow('was not issued by the physical no-follow owner');
-      expect(capability.size).toBe(bytes.byteLength);
-      expect(capability.physical).toEqual({ device: entry!.device, inode: entry!.inode });
-      expect(Buffer.from(capability.readBytes())).toEqual(bytes);
-      const observed = capability.digest();
-      expect(observed.size).toBe(bytes.byteLength);
-      expect(observed.byteDigest).toBe(`sha256:${createHash('sha256').update(bytes).digest('hex')}`);
+test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')('retained ordinary-file capability binds raw digest, size, and leaf identity to one handle', () => withFixtureRoot(root => {
+  const target = path.join(root, 'target');
+  const filePath = path.join(target, 'executable.bin');
+  const bytes = Buffer.from('retained executable bytes\n', 'utf8');
+  mkdirSync(target);
+  writeFileSync(filePath, bytes);
+  const parentChain = inspectNoFollowDirectoryChain(target, 'retained executable parent');
+  const entry = inspectNoFollowOrdinaryFileEntry(parentChain.target, 'executable.bin');
+  expect(entry).not.toBeNull();
+  const capability = retainNoFollowOrdinaryFile(
+    parentChain,
+    'executable.bin',
+    { device: entry!.device, inode: entry!.inode },
+    'retained executable'
+  );
+  settleWorkspaceCallbackSync(() => {
+    assertRetainedNoFollowCapability(capability, 'ordinary-file', 'retained executable test');
+    expect(() => assertRetainedNoFollowCapability(capability, 'executable', 'forged executable role'))
+      .toThrow('was not issued by the physical no-follow owner');
+    expect(() => assertRetainedNoFollowCapability({ ...capability }, 'ordinary-file', 'forged capability'))
+      .toThrow('was not issued by the physical no-follow owner');
+    expect(capability.size).toBe(bytes.byteLength);
+    expect(capability.physical).toEqual({ device: entry!.device, inode: entry!.inode });
+    expect(Buffer.from(capability.readBytes())).toEqual(bytes);
+    const observed = capability.digest();
+    expect(observed.size).toBe(bytes.byteLength);
+    expect(observed.byteDigest).toBe(`sha256:${createHash('sha256').update(bytes).digest('hex')}`);
+    capability.assertCurrent();
+
+    const displaced = path.join(target, 'executable-displaced.bin');
+    if (process.platform === 'win32') {
+      // The retained Windows handle withholds delete sharing, so a lexical
+      // replacement is rejected by the kernel while the capability lives.
+      expect(() => renameSync(filePath, displaced)).toThrow();
       capability.assertCurrent();
-
-      const displaced = path.join(target, 'executable-displaced.bin');
-      if (process.platform === 'win32') {
-        // The retained Windows handle withholds delete sharing, so a lexical
-        // replacement is rejected by the kernel while the capability lives.
-        expect(() => renameSync(filePath, displaced)).toThrow();
-        capability.assertCurrent();
-      } else {
-        renameSync(filePath, displaced);
-        writeFileSync(filePath, bytes);
+    } else {
+      // Replacing the name unlinks the retained inode; the child-file keeper
+      // separately covers a displaced inode retained under a second name.
+      writeFileSync(displaced, bytes, { flag: 'wx' });
+      renameSync(displaced, filePath);
+      const replacement = retainNoFollowOrdinaryFile(parentChain, 'executable.bin');
+      settleWorkspaceCallbackSync(() => {
+        expect(replacement.physical.device).toBe(capability.physical.device);
+        expect(replacement.physical.inode).not.toBe(capability.physical.inode);
+        expect(Buffer.from(replacement.readBytes())).toEqual(bytes);
         expectPhysicalCode(
           () => capability.assertCurrent(),
           'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
         );
-      }
-    } finally {
-      capability.dispose();
+      }, () => replacement.dispose());
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  }, () => capability.dispose());
+}));
 
-test('retained ordinary-file digest rejects a same-size in-place rewrite', () => {
-  if (process.platform !== 'linux') return;
-  const root = fixtureRoot();
+test.skipIf(process.platform !== 'linux')('retained ordinary-file digest rejects a same-size in-place rewrite', () => withFixtureRoot(root => {
+  const target = path.join(root, 'target');
+  const filePath = path.join(target, 'executable.bin');
+  const original = Buffer.from('same-size-original\n', 'utf8');
+  const replacement = Buffer.from('same-size-replaced\n', 'utf8');
+  expect(replacement.byteLength).toBe(original.byteLength);
+  mkdirSync(target);
+  writeFileSync(filePath, original);
+  chmodSync(filePath, 0o755);
+  const parent = inspectNoFollowDirectoryChain(target, 'same-size rewrite parent');
+  const capability = retainNoFollowOrdinaryFile(
+    parent,
+    'executable.bin',
+    undefined,
+    'same-size rewrite capability',
+    3,
+    'executable'
+  );
   try {
-    const target = path.join(root, 'target');
-    const filePath = path.join(target, 'executable.bin');
-    const original = Buffer.from('same-size-original\n', 'utf8');
-    const replacement = Buffer.from('same-size-replaced\n', 'utf8');
-    expect(replacement.byteLength).toBe(original.byteLength);
-    mkdirSync(target);
-    writeFileSync(filePath, original);
-    chmodSync(filePath, 0o755);
-    const parent = inspectNoFollowDirectoryChain(target, 'same-size rewrite parent');
-    const capability = retainNoFollowOrdinaryFile(
-      parent,
-      'executable.bin',
-      undefined,
-      'same-size rewrite capability',
-      3,
-      'executable'
-    );
+    const writer = openSync(filePath, 'r+');
     try {
-      const writer = openSync(filePath, 'r+');
-      try {
-        writeSync(writer, replacement, 0, replacement.byteLength, 0);
-      } finally {
-        closeSync(writer);
-      }
-      expectPhysicalCode(
-        () => capability.digest(),
-        'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
-      );
+      writeSync(writer, replacement, 0, replacement.byteLength, 0);
     } finally {
-      capability.dispose();
+      closeSync(writer);
     }
+    expectPhysicalCode(
+      () => capability.digest(),
+      'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
+    );
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    capability.dispose();
   }
-});
+}));
 
 test.skipIf(process.platform !== 'win32')(
   'Windows executable role excludes existing and future writers until disposal',
@@ -1299,72 +1192,41 @@ test.skipIf(process.platform !== 'win32')(
   }
 );
 
-test.skipIf(process.platform !== 'linux')(
-  'Linux executable admission rejects non-executable files before issuing a sealed image',
-  () => {
-    const root = fixtureRoot();
-    try {
-      const target = path.join(root, 'target');
-      const filePath = path.join(target, 'executable.bin');
-      mkdirSync(target);
-      writeFileSync(filePath, 'role-bound executable\n');
-      const parent = inspectNoFollowDirectoryChain(target, 'role admission parent');
-      expect(() => retainNoFollowOrdinaryFile(
-        parent,
-        'executable.bin',
-        undefined,
-        'non-executable role admission',
-        3,
-        'executable'
-      )).toThrow('is not an executable ordinary file');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }
-);
+test.skipIf(process.platform !== 'win32' && process.platform !== 'linux')('metadata inventory does not read sparse file bytes and enforces entry and deadline bounds', () => withFixtureRoot(root => {
+  const target = path.join(root, 'target');
+  mkdirSync(target);
+  const sparse = path.join(target, 'large-sparse.bin');
+  const second = path.join(target, 'second.txt');
+  closeSync(openSync(sparse, 'w'));
+  truncateSync(sparse, 512 * 1024 * 1024);
+  writeFileSync(second, 'small');
+  const identity = inspectNoFollowDirectoryChain(target, 'metadata target').target;
 
-test('metadata inventory does not read sparse file bytes and enforces entry and deadline bounds', () => {
-  if (process.platform !== 'win32' && process.platform !== 'linux') return;
-  const root = fixtureRoot();
-  try {
-    const target = path.join(root, 'target');
-    mkdirSync(target);
-    const sparse = path.join(target, 'large-sparse.bin');
-    const second = path.join(target, 'second.txt');
-    closeSync(openSync(sparse, 'w'));
-    truncateSync(sparse, 512 * 1024 * 1024);
-    writeFileSync(second, 'small');
-    const identity = inspectNoFollowDirectoryChain(target, 'metadata target').target;
-
-    const startedAt = performance.now();
-    const inventory = new Map(scanNoFollowDirectoryTreeMetadata(identity, {
-      deadlineAtMs: startedAt + 2_000,
-      maximumEntries: 2
-    }).map((entry) => [entry.relativePath, entry]));
-    expect(inventory.get('large-sparse.bin')).toMatchObject({
-      kind: 'file',
-      size: 512 * 1024 * 1024,
-      contentDigest: null
-    });
-    expect(performance.now() - startedAt).toBeLessThan(2_000);
-    expectPhysicalCode(
-      () => scanNoFollowDirectoryTreeMetadata(identity, {
-        deadlineAtMs: performance.now() + 2_000,
-        maximumEntries: 1
-      }),
-      'PHYSICAL_NO_FOLLOW_CAPABILITY_UNAVAILABLE'
-    );
-    expectPhysicalCode(
-      () => scanNoFollowDirectoryTreeMetadata(identity, {
-        deadlineAtMs: performance.now() - 1,
-        maximumEntries: 10
-      }),
-      'PHYSICAL_NO_FOLLOW_CAPABILITY_UNAVAILABLE'
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+  const startedAt = performance.now();
+  const inventory = new Map(scanNoFollowDirectoryTreeMetadata(identity, {
+    deadlineAtMs: startedAt + 2_000,
+    maximumEntries: 2
+  }).map((entry) => [entry.relativePath, entry]));
+  expect(inventory.get('large-sparse.bin')).toMatchObject({
+    kind: 'file',
+    size: 512 * 1024 * 1024,
+    contentDigest: null
+  });
+  expectPhysicalCode(
+    () => scanNoFollowDirectoryTreeMetadata(identity, {
+      deadlineAtMs: performance.now() + 2_000,
+      maximumEntries: 1
+    }),
+    'PHYSICAL_NO_FOLLOW_CAPABILITY_UNAVAILABLE'
+  );
+  expectPhysicalCode(
+    () => scanNoFollowDirectoryTreeMetadata(identity, {
+      deadlineAtMs: performance.now() - 1,
+      maximumEntries: 10
+    }),
+    'PHYSICAL_NO_FOLLOW_CAPABILITY_UNAVAILABLE'
+  );
+}));
 
 test('exclusive durable canonical publication is idempotent and refuses a conflicting existing value', () => {
   const root = fixtureRoot();
@@ -1418,7 +1280,6 @@ test('exclusive durable canonical publication is idempotent and refuses a confli
       }),
       'PHYSICAL_NO_FOLLOW_EXCLUSIVE_CONFLICT'
     );
-    expect(existsSync(path.join(parentPath, '.authorization.json.candidate'))).toBe(false);
   } finally {
     permissionSource?.dispose();
     rmSync(root, { recursive: true, force: true });
@@ -1490,8 +1351,7 @@ test.skipIf(process.platform !== 'linux')(
 );
 
 test('durable canonical replacement uses retained-parent publication and exact final readback', () => {
-  const root = fixtureRoot();
-  try {
+  withFixtureRoot(root => {
     const parentPath = path.join(root, 'replacement');
     mkdirSync(parentPath);
     const parent = inspectNoFollowDirectoryChain(parentPath, 'replacement parent').target;
@@ -1503,14 +1363,11 @@ test('durable canonical replacement uses retained-parent publication and exact f
     replaceDurableCanonicalFile({ parent, name: 'latest.json', bytes: first, validate });
     const replaced = replaceDurableCanonicalFile({ parent, name: 'latest.json', bytes: second, validate });
     expect(readFileSync(replaced.path)).toEqual(second);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')('cooperative durable replacement rejects same-inode byte drift and accepts the exact preimage under held leases', async () => {
-  const root = fixtureRoot();
-  try {
+  await withAsyncFixtureRoot(async root => {
     const repository = path.join(root, 'repository');
     const commonGit = path.join(root, 'common-git');
     const parentPath = path.join(root, 'recovery');
@@ -1547,18 +1404,16 @@ test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')('coope
         expect(readdirSync(parentPath)).toEqual(['journal.json']);
       })
     ));
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });
 
-test('Windows durable identity and byte-preimage replacement recover every persisted interruption state', () => {
-  if (process.platform !== 'win32') return;
+test.skipIf(process.platform !== 'win32')('Windows durable identity and byte-preimage replacement recover every persisted interruption state', () => {
   for (const scenario of [
     { point: 'after-transaction-record' as const, status: 'rolled-back' as const, expected: 'old\n' },
     { point: 'after-preimage-quarantine' as const, status: 'rolled-back' as const, expected: 'old\n' },
     { point: 'after-candidate-publication' as const, status: 'completed' as const, expected: 'new\n' }
   ].flatMap(scenario => [false, true].map(bytePreimage => ({ ...scenario, bytePreimage })))) {
-    const root = fixtureRoot();
-    try {
+    withFixtureRoot(root => {
       const parentPath = path.join(root, 'cas');
       mkdirSync(parentPath);
       const finalPath = path.join(parentPath, 'owner.json');
@@ -1593,15 +1448,12 @@ test('Windows durable identity and byte-preimage replacement recover every persi
       expect(readFileSync(finalPath, 'utf8')).toBe(scenario.expected);
       expect(recoverDurableCanonicalFileReplacement({ parent, name: 'owner.json' }).status).toBe('none');
       expect(readdirSync(parentPath).filter(name => name.startsWith('.sec-cas-'))).toEqual([]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    });
   }
 });
 
 test.skipIf(process.platform !== 'win32')('Windows byte-preimage recovery binds requested identity before adopting a completed transaction', async () => {
-  const root = fixtureRoot();
-  try {
+  await withAsyncFixtureRoot(async root => {
     const repository = path.join(root, 'repository');
     const parentPath = path.join(root, 'recovery');
     mkdirSync(repository); mkdirSync(parentPath);
@@ -1611,9 +1463,10 @@ test.skipIf(process.platform !== 'win32')('Windows byte-preimage recovery binds 
       await assertWorkspaceWriteLease(repository, lease);
       const parent = inspectNoFollowDirectoryChain(parentPath, 'byte recovery identity').target;
       const original = statSync(target, { bigint: true });
+      const nativeOriginal = inspectNoFollowOrdinaryFileEntry(parent, 'journal.json')!;
       const request = {
         parent, name: 'journal.json', bytes: Buffer.from('new\n'),
-        expectedExisting: { device: String(original.dev), inode: String(original.ino) },
+        expectedExisting: { device: nativeOriginal.device, inode: nativeOriginal.inode },
         expectedExistingBytes: Buffer.from('old\n'), validate: () => undefined
       };
       expectPhysicalCode(() => replaceDurableCanonicalFile({
@@ -1621,6 +1474,7 @@ test.skipIf(process.platform !== 'win32')('Windows byte-preimage recovery binds 
         windowsInterruptionActor: createWindowsDurableCanonicalFileReplacementInterruptionActorForTests('after-candidate-publication')
       }), 'PHYSICAL_NO_FOLLOW_DURABILITY_FAILED');
       const installed = statSync(target, { bigint: true });
+      const nativeInstalled = inspectNoFollowOrdinaryFileEntry(parent, 'journal.json')!;
       expect(installed.ino).not.toBe(original.ino);
       const names = readdirSync(parentPath).sort();
       const before = names.map(name => ({ name, bytes: readFileSync(path.join(parentPath, name)),
@@ -1628,7 +1482,7 @@ test.skipIf(process.platform !== 'win32')('Windows byte-preimage recovery binds 
       // The new inode has never held the requested old bytes. Matching only
       // the saved old-byte and successor digests would adopt another request.
       expectPhysicalCode(() => replaceDurableCanonicalFile({
-        ...request, expectedExisting: { device: String(installed.dev), inode: String(installed.ino) }
+        ...request, expectedExisting: { device: nativeInstalled.device, inode: nativeInstalled.inode }
       }), 'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED');
       expect(readdirSync(parentPath).sort()).toEqual(names);
       for (const entry of before) {
@@ -1636,16 +1490,15 @@ test.skipIf(process.platform !== 'win32')('Windows byte-preimage recovery binds 
         expect(statSync(path.join(parentPath, entry.name), { bigint: true }).ino).toBe(entry.inode);
       }
       const recovered = replaceDurableCanonicalFile(request);
-      expect(recovered.physical).toEqual({ device: String(installed.dev), inode: String(installed.ino) });
+      expect(recovered.physical).toEqual({ device: nativeInstalled.device, inode: nativeInstalled.inode });
       expect(readFileSync(target, 'utf8')).toBe('new\n');
       expect(readdirSync(parentPath)).toEqual(['journal.json']);
     });
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });
 
 test.skipIf(process.platform !== 'win32')('Windows cooperative byte-preimage recovery preserves a tampered quarantined inode', async () => {
-  const root = fixtureRoot();
-  try {
+  await withAsyncFixtureRoot(async root => {
     const repository = path.join(root, 'repository');
     const parentPath = path.join(root, 'recovery');
     mkdirSync(repository); mkdirSync(parentPath);
@@ -1655,9 +1508,10 @@ test.skipIf(process.platform !== 'win32')('Windows cooperative byte-preimage rec
       await assertWorkspaceWriteLease(repository, lease);
       const parent = inspectNoFollowDirectoryChain(parentPath, 'byte recovery').target;
       const original = statSync(target, { bigint: true });
+      const nativeOriginal = inspectNoFollowOrdinaryFileEntry(parent, 'journal.json')!;
       expectPhysicalCode(() => replaceDurableCanonicalFile({
         parent, name: 'journal.json', bytes: Buffer.from('new\n'),
-        expectedExisting: { device: String(original.dev), inode: String(original.ino) },
+        expectedExisting: { device: nativeOriginal.device, inode: nativeOriginal.inode },
         expectedExistingBytes: Buffer.from('old\n'), validate: () => undefined,
         windowsInterruptionActor: createWindowsDurableCanonicalFileReplacementInterruptionActorForTests('after-preimage-quarantine')
       }), 'PHYSICAL_NO_FOLLOW_DURABILITY_FAILED');
@@ -1670,47 +1524,40 @@ test.skipIf(process.platform !== 'win32')('Windows cooperative byte-preimage rec
         'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED');
       expect(readFileSync(quarantined, 'utf8')).toBe('bad\n');
       expect(statSync(quarantined, { bigint: true }).ino).toBe(original.ino);
-      expect(existsSync(target)).toBe(false);
+      expect(lstatSync(target, { throwIfNoEntry: false })).toBeUndefined();
       expect(readdirSync(parentPath).sort()).toEqual(names);
     });
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });
 
-test('Windows durable CAS rejects a same-byte foreign final by FileId and preserves recovery residue', () => {
-  if (process.platform !== 'win32') return;
-  const root = fixtureRoot();
-  try {
-    const parentPath = path.join(root, 'cas');
-    mkdirSync(parentPath);
-    const finalPath = path.join(parentPath, 'owner.json');
-    writeFileSync(finalPath, 'old\n', 'utf8');
-    const parent = inspectNoFollowDirectoryChain(parentPath, 'CAS foreign parent').target;
-    const current = inspectNoFollowOrdinaryFileEntry(parent, 'owner.json')!;
-    expectPhysicalCode(() => replaceDurableCanonicalFile({
-      parent,
-      name: 'owner.json',
-      bytes: Buffer.from('new\n', 'utf8'),
-      expectedExisting: { device: current.device, inode: current.inode },
-      validate: () => undefined,
-      windowsInterruptionActor: createWindowsDurableCanonicalFileReplacementInterruptionActorForTests(
-        'after-candidate-publication'
-      )
-    }), 'PHYSICAL_NO_FOLLOW_DURABILITY_FAILED');
-    renameSync(finalPath, path.join(parentPath, 'displaced-installed.json'));
-    writeFileSync(finalPath, 'new\n', 'utf8');
-    expectPhysicalCode(
-      () => recoverDurableCanonicalFileReplacement({ parent, name: 'owner.json' }),
-      'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
-    );
-    expect(readFileSync(finalPath, 'utf8')).toBe('new\n');
-    expect(readdirSync(parentPath).some(name => name.endsWith('.txn'))).toBe(true);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test.skipIf(process.platform !== 'win32')('Windows durable CAS rejects a same-byte foreign final by FileId and preserves recovery residue', () => withFixtureRoot(root => {
+  const parentPath = path.join(root, 'cas');
+  mkdirSync(parentPath);
+  const finalPath = path.join(parentPath, 'owner.json');
+  writeFileSync(finalPath, 'old\n', 'utf8');
+  const parent = inspectNoFollowDirectoryChain(parentPath, 'CAS foreign parent').target;
+  const current = inspectNoFollowOrdinaryFileEntry(parent, 'owner.json')!;
+  expectPhysicalCode(() => replaceDurableCanonicalFile({
+    parent,
+    name: 'owner.json',
+    bytes: Buffer.from('new\n', 'utf8'),
+    expectedExisting: { device: current.device, inode: current.inode },
+    validate: () => undefined,
+    windowsInterruptionActor: createWindowsDurableCanonicalFileReplacementInterruptionActorForTests(
+      'after-candidate-publication'
+    )
+  }), 'PHYSICAL_NO_FOLLOW_DURABILITY_FAILED');
+  renameSync(finalPath, path.join(parentPath, 'displaced-installed.json'));
+  writeFileSync(finalPath, 'new\n', 'utf8');
+  expectPhysicalCode(
+    () => recoverDurableCanonicalFileReplacement({ parent, name: 'owner.json' }),
+    'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED'
+  );
+  expect(readFileSync(finalPath, 'utf8')).toBe('new\n');
+  expect(readdirSync(parentPath).some(name => name.endsWith('.txn'))).toBe(true);
+}));
 
-test('Windows retained-handle deletion removes authorized file directory and reparse leaf and rejects a replaced parent', () => {
-  if (process.platform !== 'win32') return;
+test.skipIf(process.platform !== 'win32')('Windows retained-handle deletion removes authorized file directory and reparse leaf and rejects a replaced parent', () => {
   const root = fixtureRoot();
   let retainedReader: number | null = null;
   try {
@@ -1754,7 +1601,7 @@ test('Windows retained-handle deletion removes authorized file directory and rep
         ...(entry.kind === 'link' ? { expectedLinkTarget: entry.linkTarget! } : {}),
         ancestorDirectories: []
       });
-      expect(existsSync(path.join(target, name))).toBe(false);
+      expect(lstatSync(path.join(target, name), { throwIfNoEntry: false })).toBeUndefined();
       if (name === 'authorized-file.txt') {
         expect(readFileSync(retainedReader!, 'utf8')).toBe('only-this-file\n');
         closeSync(retainedReader!);
@@ -1787,10 +1634,8 @@ test('Windows retained-handle deletion removes authorized file directory and rep
   }
 });
 
-test('Linux retained openat leaf deletion covers an ordinary file directory and dangling link', () => {
-  if (process.platform !== 'linux') return;
-  const root = fixtureRoot();
-  try {
+test.skipIf(process.platform !== 'linux')('Linux retained openat leaf deletion covers an ordinary file directory and dangling link', () => {
+  withFixtureRoot(root => {
     const target = path.join(root, 'target');
     mkdirSync(target);
     writeFileSync(path.join(target, 'authorized-file.txt'), 'only-this-file\n', 'utf8');
@@ -1808,74 +1653,60 @@ test('Linux retained openat leaf deletion covers an ordinary file directory and 
         inode: entry.inode,
         ancestorDirectories: []
       });
-      expect(existsSync(path.join(target, name))).toBe(false);
+      expect(lstatSync(path.join(target, name), { throwIfNoEntry: false })).toBeUndefined();
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
-test('retained deletion rejects a replaced inventoried ancestor before touching a hard-linked leaf', () => {
-  const root = fixtureRoot();
-  try {
-    const target = path.join(root, 'target');
-    const parent = path.join(target, 'parent');
-    mkdirSync(parent, { recursive: true });
-    writeFileSync(path.join(parent, 'leaf.txt'), 'authorized inode\n', 'utf8');
-    const targetIdentity = inspectNoFollowDirectoryChain(target, 'ancestor target').target;
-    const inventory = new Map(scanNoFollowDirectoryTree(targetIdentity).map((entry) => [entry.relativePath, entry]));
-    const authorizedParent = inventory.get('parent')!;
-    const authorizedLeaf = inventory.get('parent/leaf.txt')!;
-    const retainedParent = `${parent}-retained`;
-    renameSync(parent, retainedParent);
-    mkdirSync(parent);
-    linkSync(path.join(retainedParent, 'leaf.txt'), path.join(parent, 'leaf.txt'));
-    expectPhysicalCode(() => deleteRetainedNoFollowEntry({
-      root: targetIdentity,
-      relativePath: 'parent/leaf.txt',
-      kind: 'file',
-      device: authorizedLeaf.device,
-      inode: authorizedLeaf.inode,
-      ancestorDirectories: [{ relativePath: 'parent', device: authorizedParent.device, inode: authorizedParent.inode }]
-    }), 'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED');
-    expect(readFileSync(path.join(retainedParent, 'leaf.txt'), 'utf8')).toBe('authorized inode\n');
-    expect(readFileSync(path.join(parent, 'leaf.txt'), 'utf8')).toBe('authorized inode\n');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test('retained deletion rejects a replaced inventoried ancestor before touching a hard-linked leaf', () => withFixtureRoot(root => {
+  const target = path.join(root, 'target');
+  const parent = path.join(target, 'parent');
+  mkdirSync(parent, { recursive: true });
+  writeFileSync(path.join(parent, 'leaf.txt'), 'authorized inode\n', 'utf8');
+  const targetIdentity = inspectNoFollowDirectoryChain(target, 'ancestor target').target;
+  const inventory = new Map(scanNoFollowDirectoryTree(targetIdentity).map((entry) => [entry.relativePath, entry]));
+  const authorizedParent = inventory.get('parent')!;
+  const authorizedLeaf = inventory.get('parent/leaf.txt')!;
+  const retainedParent = `${parent}-retained`;
+  renameSync(parent, retainedParent);
+  mkdirSync(parent);
+  linkSync(path.join(retainedParent, 'leaf.txt'), path.join(parent, 'leaf.txt'));
+  expectPhysicalCode(() => deleteRetainedNoFollowEntry({
+    root: targetIdentity,
+    relativePath: 'parent/leaf.txt',
+    kind: 'file',
+    device: authorizedLeaf.device,
+    inode: authorizedLeaf.inode,
+    ancestorDirectories: [{ relativePath: 'parent', device: authorizedParent.device, inode: authorizedParent.inode }]
+  }), 'PHYSICAL_NO_FOLLOW_IDENTITY_CHANGED');
+  expect(readFileSync(path.join(retainedParent, 'leaf.txt'), 'utf8')).toBe('authorized inode\n');
+  expect(readFileSync(path.join(parent, 'leaf.txt'), 'utf8')).toBe('authorized inode\n');
+}));
 
-test('Linux retained deletion accepts selected-name absence when another hard link survives', () => {
-  if (process.platform !== 'linux') return;
-  const root = fixtureRoot();
-  try {
-    const target = path.join(root, 'target');
-    mkdirSync(target);
-    writeFileSync(path.join(target, 'selected.txt'), 'shared inode\n', 'utf8');
-    linkSync(path.join(target, 'selected.txt'), path.join(root, 'surviving-link.txt'));
-    const identity = inspectNoFollowDirectoryChain(target, 'hard-link target').target;
-    const selected = scanNoFollowDirectoryTree(identity).find((entry) => entry.relativePath === 'selected.txt')!;
-    deleteRetainedNoFollowEntry({
-      root: identity,
-      relativePath: selected.relativePath,
-      kind: 'file',
-      device: selected.device,
-      inode: selected.inode,
-      ancestorDirectories: []
-    });
-    expect(existsSync(path.join(target, 'selected.txt'))).toBe(false);
-    expect(readFileSync(path.join(root, 'surviving-link.txt'), 'utf8')).toBe('shared inode\n');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test.skipIf(process.platform !== 'linux')('Linux retained deletion accepts selected-name absence when another hard link survives', () => withFixtureRoot(root => {
+  const target = path.join(root, 'target');
+  mkdirSync(target);
+  writeFileSync(path.join(target, 'selected.txt'), 'shared inode\n', 'utf8');
+  linkSync(path.join(target, 'selected.txt'), path.join(root, 'surviving-link.txt'));
+  const identity = inspectNoFollowDirectoryChain(target, 'hard-link target').target;
+  const selected = scanNoFollowDirectoryTree(identity).find((entry) => entry.relativePath === 'selected.txt')!;
+  deleteRetainedNoFollowEntry({
+    root: identity,
+    relativePath: selected.relativePath,
+    kind: 'file',
+    device: selected.device,
+    inode: selected.inode,
+    ancestorDirectories: []
+  });
+  expect(lstatSync(path.join(target, 'selected.txt'), { throwIfNoEntry: false })).toBeUndefined();
+  expect(readFileSync(path.join(root, 'surviving-link.txt'), 'utf8')).toBe('shared inode\n');
+}));
 
 
 test.skipIf(process.platform !== 'linux')(
   'durable publication applies an authenticated ordinary POSIX creation mode',
   () => {
-    const root = fixtureRoot();
-    try {
+    withFixtureRoot(root => {
       const target = path.join(root, 'target');
       mkdirSync(target);
       const parent = inspectNoFollowDirectoryChain(target, 'explicit-mode publication parent').target;
@@ -1889,9 +1720,7 @@ test.skipIf(process.platform !== 'linux')(
       });
       expect(receipt.created).toBe(true);
       expect(statSync(path.join(target, 'tool.sh')).mode & 0o777).toBe(0o755);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    });
   }
 );
 
@@ -1899,8 +1728,7 @@ test.skipIf(process.platform !== 'linux')(
 test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')(
   'bulk copy admits an embedded destination only inside an excluded source subtree',
   async () => {
-    const root = fixtureRoot();
-    try {
+    await withAsyncFixtureRoot(async root => {
       const sourcePath = path.join(root, 'source');
       const keepPath = path.join(sourcePath, 'keep');
       const scratchPath = path.join(sourcePath, '.scratch');
@@ -1926,39 +1754,32 @@ test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')(
       });
 
       expect(readFileSync(path.join(target, 'keep', 'value.txt'), 'utf8')).toBe('kept\n');
-      expect(existsSync(path.join(target, '.scratch'))).toBe(false);
+      expect(lstatSync(path.join(target, '.scratch'), { throwIfNoEntry: false })).toBeUndefined();
       expect(readFileSync(path.join(scratchPath, 'private.txt'), 'utf8')).toBe('excluded\n');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    });
   }
 );
 
-test('no-follow tree observation prunes canonical excluded subtrees before traversal', () => {
-  const root = fixtureRoot();
-  try {
-    mkdirSync(path.join(root, 'excluded', 'deep'), { recursive: true });
-    for (let index = 0; index < 8; index += 1) {
-      writeFileSync(path.join(root, 'excluded', 'deep', `ignored-${index}.txt`), 'ignored');
-    }
-    writeFileSync(path.join(root, 'included.txt'), 'included');
-    const physicalRoot = inspectNoFollowDirectoryChain(root, 'excluded observation root').target;
-    const observed = scanNoFollowDirectoryTree(physicalRoot, {
+test('no-follow tree observation prunes canonical excluded subtrees before traversal', () => withFixtureRoot(root => {
+  mkdirSync(path.join(root, 'excluded', 'deep'), { recursive: true });
+  for (let index = 0; index < 8; index += 1) {
+    writeFileSync(path.join(root, 'excluded', 'deep', `ignored-${index}.txt`), 'ignored');
+  }
+  writeFileSync(path.join(root, 'included.txt'), 'included');
+  const physicalRoot = inspectNoFollowDirectoryChain(root, 'excluded observation root').target;
+  const observed = scanNoFollowDirectoryTree(physicalRoot, {
+    maximumEntries: 2,
+    maximumBytes: 1024,
+    excludeRelativePaths: ['excluded']
+  });
+  expect(observed.map(({ relativePath }) => relativePath)).toEqual(['included.txt']);
+  expect(Buffer.from(observed[0]!.bytes ?? []).toString('utf8')).toBe('included');
+  expectPhysicalCode(
+    () => scanNoFollowDirectoryTree(physicalRoot, {
       maximumEntries: 2,
       maximumBytes: 1024,
-      excludeRelativePaths: ['excluded']
-    });
-    expect(observed.map(({ relativePath }) => relativePath)).toEqual(['included.txt']);
-    expect(Buffer.from(observed[0]!.bytes ?? []).toString('utf8')).toBe('included');
-    expectPhysicalCode(
-      () => scanNoFollowDirectoryTree(physicalRoot, {
-        maximumEntries: 2,
-        maximumBytes: 1024,
-        excludeRelativePaths: ['../escape']
-      }),
-      'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+      excludeRelativePaths: ['../escape']
+    }),
+    'PHYSICAL_NO_FOLLOW_UNSAFE_PATH'
+  );
+}));

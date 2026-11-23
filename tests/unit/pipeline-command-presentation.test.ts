@@ -6,75 +6,61 @@ import { projectPipelineCompilation, projectPipelineJournal } from '../../src/ap
 import type { PassStatus } from '../../src/compiler/contract/pass-status.ts';
 import { formatPipelineCompilation, formatPipelineJournal } from '../../src/entry/cli/pipeline-command-presentation.ts';
 
-function passStatus(): PassStatus {
-  return {
+test('compilation display preserves transaction identity, stage order and pass states from immutable minimal input', () => {
+  const states: PassStatus = {
     parse: 'succeeded', align: 'succeeded', resolve: 'succeeded', compose: 'succeeded',
-    verify: 'succeeded', repair: 'skipped', lock: 'succeeded', emit: 'succeeded'
+    verify: 'succeeded', repair: 'skipped', lock: 'succeeded', emit: 'succeeded', 'build-ir': 'blocked'
   };
-}
-
-test('compilation display preserves result order and legacy text byte-for-byte', () => {
-  const value = { transactionId: 'tx-123', completedStages: ['compose', 'verify'] as ['compose', 'verify'], lock: { passStatus: passStatus() } };
-  assert.equal(formatPipelineCompilation(projectPipelineCompilation(value)), [
-    'Compilation transaction tx-123 succeeded', 'Stages: compose -> verify',
-    'Lock: parse=succeeded, align=succeeded, resolve=succeeded, compose=succeeded, verify=succeeded, repair=skipped, lock=succeeded, emit=succeeded'
-  ].join('\n'));
-  assert.deepEqual(value.completedStages, ['compose', 'verify']);
+  const value = Object.freeze({
+    transactionId: 'tx-123',
+    completedStages: Object.freeze(['compose', 'verify'] as const),
+    lock: Object.freeze({ passStatus: Object.freeze(states) })
+  });
+  const text = formatPipelineCompilation(projectPipelineCompilation(value));
+  assert.match(text, /Compilation transaction\s+tx-123\s+succeeded(?=$|[\s;,])/u);
+  assert.match(text, /Stages\W+compose(?=$|[\s;,])[^\n]*verify(?=$|[\s;,])/u);
+  for (const field of ['parse=succeeded', 'align=succeeded', 'resolve=succeeded', 'compose=succeeded',
+    'verify=succeeded', 'repair=skipped', 'lock=succeeded', 'emit=succeeded', 'build-ir=blocked']) {
+    assert.match(text, new RegExp(`Lock[^\\n]*\\b${field}(?=$|[\\s;,])`, 'u'));
+  }
 });
 
-test('empty journal preserves absent transaction markers', () => {
-  assert.equal(formatPipelineJournal(projectPipelineJournal({ formatVersion: '2', transactions: [] })), [
-    'Pipeline journal 2', 'Active transaction: none', 'Last committed transaction: none', 'Transactions: 0'
-  ].join('\n'));
-});
-
-test('journal shows the latest transaction and preserves its observed failure state', () => {
+test('journal preserves empty markers, latest failure and pending pass records', () => {
+  {
+    const text = formatPipelineJournal(projectPipelineJournal({ formatVersion: '2', transactions: [] }));
+    assert.match(text, /Pipeline journal\s+2(?=$|[\s;,])/u);
+    assert.match(text, /Active transaction\W+none(?=$|[\s;,])/u);
+    assert.match(text, /Last committed transaction\W+none(?=$|[\s;,])/u);
+    assert.match(text, /\bTransactions[\s:]+0(?=$|[\s;,])/u);
+  }
+  const startedAt = '2026-08-30T12:11:08.064Z';
+  const completedAt = '2026-08-30T12:12:41.953Z';
   const journal: PipelineJournal = {
-    formatVersion: '2', activeTransactionId: 'active', lastCommittedTransactionId: 'committed',
+    formatVersion: '2', lastCommittedTransactionId: 'committed',
     transactions: [
-      { id: 'old', source: 'api', requestedStages: [], status: 'succeeded', startedAt: 'old', passRecords: [] },
-      { id: 'latest', source: 'cli', requestedStages: ['verify'], status: 'failed', startedAt: 'now', passRecords: [
-        { passId: 'compose', status: 'succeeded', startedAt: 'then' },
-        { passId: 'verify', status: 'failed', startedAt: 'now' }
+      { id: 'committed', source: 'api', requestedStages: ['resolve'], status: 'succeeded', startedAt, completedAt, passRecords: [] },
+      { id: 'latest', source: 'cli', requestedStages: ['compose', 'verify'], status: 'failed', startedAt, completedAt, passRecords: [
+        { passId: 'compose', status: 'succeeded', startedAt, completedAt },
+        { passId: 'verify', status: 'failed', startedAt, completedAt }
       ] }
     ]
   };
   const before = JSON.stringify(journal);
-  assert.equal(formatPipelineJournal(projectPipelineJournal(journal)), [
-    'Pipeline journal 2', 'Active transaction: active', 'Last committed transaction: committed', 'Transactions: 2',
-    'Latest: latest failed source=cli', 'Passes: compose=succeeded, verify=failed'
-  ].join('\n'));
+  const text = formatPipelineJournal(projectPipelineJournal(journal));
+  assert.match(text, /Last committed transaction\W+committed(?=$|[\s;,])/u);
+  assert.match(text, /\bTransactions[\s:]+2(?=$|[\s;,])/u);
+  assert.match(text, /Latest\W+latest\s+failed(?=$|[\s;,])/u);
+  assert.match(text, /Latest[^\n]*source=cli(?=$|[\s;,])/u);
+  assert.match(text, /Passes[^\n]*compose=succeeded(?=$|[\s;,])/u);
+  assert.match(text, /Passes[^\n]*verify=failed(?=$|[\s;,])/u);
   assert.equal(JSON.stringify(journal), before);
-});
 
-test('empty pass records use the existing none marker, not a success inference', () => {
-  const journal: PipelineJournal = { formatVersion: '2', transactions: [
-    { id: 'pending', source: 'repair', requestedStages: [], status: 'running', startedAt: 'now', passRecords: [] }
+  const pending: PipelineJournal = { formatVersion: '2', activeTransactionId: 'pending', transactions: [
+    { id: 'pending', source: 'repair', requestedStages: ['verify'], status: 'running', startedAt, passRecords: [] }
   ] };
-  assert.match(formatPipelineJournal(projectPipelineJournal(journal)), /Latest: pending running source=repair\nPasses: none$/);
-});
-
-test('presentation accepts an immutable minimal result without compiler-internal fields', () => {
-  const value = Object.freeze({
-    transactionId: 'minimal',
-    completedStages: Object.freeze(['verify'] as const),
-    lock: Object.freeze({ passStatus: Object.freeze(passStatus()) })
-  });
-  assert.match(formatPipelineCompilation(projectPipelineCompilation(value)), /^Compilation transaction minimal succeeded\nStages: verify\nLock: /);
-  assert.equal(value.lock.passStatus.verify, 'succeeded');
-});
-
-test('optional build-ir pass state is displayed rather than silently dropped', () => {
-  const states: PassStatus = { ...passStatus(), 'build-ir': 'blocked' };
-  const rendered = formatPipelineCompilation(projectPipelineCompilation({ transactionId: 'partial', completedStages: [], lock: { passStatus: states } }));
-  assert.match(rendered, /, build-ir=blocked$/);
-});
-
-test('journal rendering preserves present empty identities rather than treating them as absent', () => {
-  const journal: PipelineJournal = {
-    formatVersion: '2', activeTransactionId: '', lastCommittedTransactionId: '', transactions: []
-  };
-  assert.equal(formatPipelineJournal(projectPipelineJournal(journal)), [
-    'Pipeline journal 2', 'Active transaction: ', 'Last committed transaction: ', 'Transactions: 0'
-  ].join('\n'));
+  const pendingText = formatPipelineJournal(projectPipelineJournal(pending));
+  assert.match(pendingText, /Active transaction\W+pending(?=$|[\s;,])/u);
+  assert.match(pendingText, /Latest\W+pending\s+running(?=$|[\s;,])/u);
+  assert.match(pendingText, /Latest[^\n]*source=repair(?=$|[\s;,])/u);
+  assert.match(pendingText, /Passes\W+none(?=$|[\s;,])/u);
 });

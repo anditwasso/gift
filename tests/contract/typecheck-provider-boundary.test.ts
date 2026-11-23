@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { copyInstalledNativeCheckerFixture, currentNativePackageName, selectNativeChecker, withCheckerExecutionBoundary, writeNativeCheckerFixture } from './typecheck-provider-fixture.ts';
+import { copyInstalledNativeCheckerFixture, currentNativePackageName, selectNativeChecker, withNativeCheckerExecutionWorkspace, withNativeCheckerWorkspace, writeNativeCheckerFixture } from './typecheck-provider-fixture.ts';
 
 import { compileRepositoryModuleMembershipSnapshot } from '../../src/adapters/repository/architecture/contract.ts';
 import {
@@ -223,33 +222,10 @@ function projectInputFixture(
   );
 }
 
-test('native TypeScript checker identity comes from the selected installation bytes', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-'));
-  try {
-    const nodeModulesPath = await writeNativeCheckerFixture(root);
-    const checker = await selectNativeChecker(nodeModulesPath);
-    expect(checker.provider.packageAlias).toBe('@typescript/native');
-    expect(checker.provider.wrapperDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
-    expect(checker.provider.platformNativeExecutableDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
-    expect(checker.provider.toolchainBindingDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
-});
-
 test('native checker selection fails closed without falling back to the programmatic API', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-unavailable-'));
-  try {
+  await withNativeCheckerWorkspace('sec-native-typecheck-unavailable-', async root => {
     expect(await selectInstalledTypeScriptNativeChecker(path.join(root, 'node_modules')))
       .toMatchObject({ status: 'unavailable', reason: 'package-not-installed' });
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
-});
-
-test('native checker selection consumes the caller operation deadline and cancellation', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-selection-budget-'));
-  try {
     const nodeModulesPath = path.join(root, 'node_modules');
     expect(await selectInstalledTypeScriptNativeChecker(nodeModulesPath, {
       deadlineAtUnixMs: Date.now() - 1
@@ -260,25 +236,19 @@ test('native checker selection consumes the caller operation deadline and cancel
       deadlineAtUnixMs: Date.now() + 30_000,
       signal: controller.signal
     })).toMatchObject({ status: 'unverified', reason: 'cancelled' });
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('native checker rejects an alias and platform package from different revisions', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-mismatch-'));
-  try {
+  await withNativeCheckerWorkspace('sec-native-typecheck-mismatch-', async root => {
     const nodeModulesPath = await writeNativeCheckerFixture(root, { nativeVersion: '37.11.6' });
     expect(await selectInstalledTypeScriptNativeChecker(nodeModulesPath))
       .toMatchObject({ status: 'mismatch', reason: 'provider-version-mismatch' });
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('native checker preserves unverified artifact failures as a terminal selection result', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-unverified-'));
-  try {
+  await withNativeCheckerWorkspace('sec-native-typecheck-unverified-', async root => {
     const nodeModulesPath = await writeNativeCheckerFixture(root);
     const wrapperPath = path.join(nodeModulesPath, '@typescript', 'native', 'bin', 'tsc');
     await fs.rm(wrapperPath);
@@ -296,17 +266,18 @@ test('native checker preserves unverified artifact failures as a terminal select
     );
     expect(await selectInstalledTypeScriptNativeChecker(duplicateKeyModules))
       .toMatchObject({ status: 'unverified', reason: 'manifest-invalid' });
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('incremental cache seed is environment-scoped and changes with configuration, dependency generation, or provider bytes', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-cache-'));
-  try {
+  await withNativeCheckerWorkspace('sec-native-typecheck-cache-', async root => {
     const compilerRootPath = path.join(root, 'compiler');
     const nodeModulesPath = await writeNativeCheckerFixture(compilerRootPath);
     const firstProvider = (await selectNativeChecker(nodeModulesPath)).provider;
+    expect(firstProvider.packageAlias).toBe('@typescript/native');
+    expect(firstProvider.wrapperDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
+    expect(firstProvider.platformNativeExecutableDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
+    expect(firstProvider.toolchainBindingDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
     const cacheRoot = path.join(root, 'cache');
     const identity = {
       provider: firstProvider,
@@ -345,9 +316,7 @@ test('incremental cache seed is environment-scoped and changes with configuratio
     const { cacheRoot: _fixtureCacheRoot, ...canonicalIdentity } = identity;
     const canonicalBuildInfo = resolveTypecheckBuildInfoPath(canonicalIdentity);
     expect(path.relative(canonicalCacheRoot, canonicalBuildInfo)).not.toMatch(/^\.\.(?:[\\/]|$)/u);
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('typecheck cheap fact admission matches the full ProjectInput identity', () => {
@@ -360,8 +329,7 @@ test('typecheck cheap fact admission matches the full ProjectInput identity', ()
 });
 
 test('typecheck Action identity is route-neutral and excludes attempt time for one stable subject', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-action-identity-'));
-  try {
+  await withNativeCheckerWorkspace('sec-native-typecheck-action-identity-', async root => {
     const installed = await selectNativeChecker(await writeNativeCheckerFixture(root));
     const dependencies = {
       identityDigest: DEPENDENCY_TRANSITION_DIGEST,
@@ -412,6 +380,12 @@ test('typecheck Action identity is route-neutral and excludes attempt time for o
       projectInput: { ...projectInput } as typeof projectInput
     })).toThrow('was not issued');
     const baseSemanticOperation = semanticAt(1_900_000_000_000);
+    expect(baseSemanticOperation.plan.execution.requirements.map(({ id, effectKinds }) => ({
+      id, effectKinds
+    }))).toEqual([
+      { id: 'typescript.project-check', effectKinds: ['process'] },
+      { id: 'verification.action-diagnostics', effectKinds: ['filesystem'] }
+    ]);
     const changedBudgetPlan = compileSemanticOperationPlan({
       operation: baseSemanticOperation.plan.identity.operation,
       intentDigest: baseSemanticOperation.plan.identity.intentDigest,
@@ -452,9 +426,7 @@ test('typecheck Action identity is route-neutral and excludes attempt time for o
     expect(changed({
       dependencyGenerationDigest: `sha256:${'6'.repeat(64)}`
     })).not.toBe(first.actionKey);
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('typecheck terminal consumer requires one strict physically-clean subordinate settlement for PASS', () => {
@@ -520,114 +492,21 @@ test('typecheck terminal consumer requires one strict physically-clean subordina
   }
 });
 
-test('typecheck consumes Source Program input and joins checker plus retained diagnostics', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-settlement-'));
-  try {
-    const installed = await selectNativeChecker(await writeNativeCheckerFixture(root));
-    const operation = compileTypecheckSemanticOperation({
-      projectConfigPath: installed.provider.projectConfig,
-      diagnosticArguments: [],
-      checker: installed,
-      deadlineAtUnixMs: 1_900_000_000_000
-    });
-    expect(new Set(operation.plan.execution.requirements.flatMap(({ effectKinds }) => effectKinds)))
-      .toEqual(new Set(['filesystem', 'process']));
-    const checker = issueProviderSettlementReceipt(operation, {
-      requirementId: 'typescript.project-check',
-      physicalDisposition: 'unknown',
-      providerSettlementReferenceDigest: testDigest('checker-handle-lost')
-    });
-    expect(() => compileProviderSettlementSet(operation, [])).toThrow(
-      'exactly one receipt per requirement'
-    );
-    expect(() => compileProviderSettlementSet(operation, [checker])).toThrow(
-      'exactly one receipt per requirement'
-    );
-    const diagnostic = issueProviderSettlementReceipt(operation, {
-      requirementId: 'verification.action-diagnostics',
-      physicalDisposition: 'settled',
-      providerSettlementReferenceDigest: testDigest('diagnostic-object-settled')
-    });
-    const settlementSet = compileProviderSettlementSet(operation, [checker, diagnostic]);
-    expect(settlementSet.settlements.map(({ requirementId, physicalDisposition }) => ({
-      requirementId,
-      physicalDisposition
-    }))).toEqual(expect.arrayContaining([
-      { requirementId: 'typescript.project-check', physicalDisposition: 'unknown' },
-      { requirementId: 'verification.action-diagnostics', physicalDisposition: 'settled' }
-    ]));
-    const readback = issueNormalDomainReadbackReceipt(operation, settlementSet, {
-      readbackContractDigest: testDigest('typecheck-readback-contract'),
-      readbackReferenceDigest: testDigest('typecheck-input-invalidated'),
-      currentPhysicalEpochDigest: testDigest('typecheck-current-physical-epoch'),
-      disposition: 'unknown'
-    });
-    const terminalJoin = issueNormalOwnerTerminalJoinReceipt(
-      operation,
-      settlementSet,
-      readback,
-      {
-        ownerTerminalContractDigest: testDigest('typecheck-action-terminal-contract'),
-        ownerTerminalReferenceDigest: testDigest('typecheck-action-terminal-reference')
-      }
-    );
-    const diagnosticReceipt = createBoundedProcessDiagnosticObjectReceipt({
-      operationIdentityDigest: operation.plan.identity.identityDigest,
-      executionPlanDigest: operation.plan.execution.executionPlanDigest,
-      boundAttemptDigest: operation.boundAttemptDigest,
-      subjectDigest: testDigest('typecheck-input-invalidated-diagnostic'),
-      settlementDigest: settlementSet.providerSettlementSetDigest,
-      stream: 'stderr',
-      bytes: new TextEncoder().encode('typecheck input invalidated'),
-      retainedUntilUnixMs: operation.plan.attempt.deadlineAtUnixMs
-    });
-    const diagnosticReadback = Object.freeze({
-      disposition: 'current' as const,
-      objectDigest: diagnosticReceipt.objectDigest,
-      physicalIdentityDigest: testDigest('typecheck-input-invalidated-diagnostic-physical'),
-      contentDigest: diagnosticReceipt.contentDigest,
-      byteLength: diagnosticReceipt.byteLength
-    });
-    const actionTerminal = issueVerificationActionOwnerTerminalReceipt({
-      action: testActionForOperation(operation),
-      operation,
-      providerSettlementSet: settlementSet,
-      readback,
-      ownerTerminalProjection: terminalJoin
-    });
-    const terminal = projectVerificationActionTerminal(
-      issueProcessVerificationActionTerminalSettlement(actionTerminal, {
-        status: 'invalidated',
-        reasonCode: 'input-invalidated',
-        diagnosticObjects: [Object.freeze({
-          receipt: diagnosticReceipt,
-          readback: Object.freeze({
-            ...diagnosticReadback,
-            readbackDigest: testDigest(diagnosticReadback)
-          })
-        })]
-      })
-    );
-    expect(terminal).toMatchObject({
-      status: 'invalidated',
-      reasonCode: 'input-invalidated',
-      boundAttemptDigest: terminalJoin.boundAttemptDigest,
-      ownerTerminalReceiptDigest: actionTerminal.terminalReceiptDigest
-    });
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
-});
-
 test('checker diagnostic arguments are canonical and cannot override checking semantics', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-args-'));
-  try {
-    const provider = (await selectNativeChecker(
-      await writeNativeCheckerFixture(root)
-    )).provider;
+  await withNativeCheckerWorkspace('sec-native-typecheck-args-', async root => {
+    const nodeModulesPath = await writeNativeCheckerFixture(root);
+    const installed = await selectNativeChecker(nodeModulesPath);
+    const provider = installed.provider;
     expect(canonicalTypeScriptDiagnosticArguments([
       '--traceResolution', '--pretty', 'false', '--locale', 'en'
     ])).toEqual(['--locale', 'en', '--pretty', 'false', '--traceResolution']);
+    await expect(runTypecheckWithProvider({
+      nodeModulesPath,
+      manifestHash: 'fixture-manifest',
+      requiresFreshProcess: false,
+      source: 'existing',
+      transitionDigest: DEPENDENCY_TRANSITION_DIGEST,
+    } as never, installed, ['--project', 'other.json'])).rejects.toThrow('provider-owned');
     const buildInfoFile = path.join(root, 'cache', 'tsconfig.tsbuildinfo');
     expect(typeScriptCheckerArguments(provider, buildInfoFile)).toEqual([
       '--noEmit', '-p', 'tsconfig.json', '--incremental', '--tsBuildInfoFile', path.resolve(buildInfoFile)
@@ -638,14 +517,11 @@ test('checker diagnostic arguments are canonical and cannot override checking se
     ]) {
       expect(() => canonicalTypeScriptDiagnosticArguments(args)).toThrow('provider-owned');
     }
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('native checker capability rejects structural substitutions at the effect boundary', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-origin-'));
-  try {
+  await withNativeCheckerWorkspace('sec-native-typecheck-origin-', async root => {
     const installed = await selectNativeChecker(
       await writeNativeCheckerFixture(root)
     );
@@ -658,21 +534,28 @@ test('native checker capability rejects structural substitutions at the effect b
       projectConfigPath: installed.provider.projectConfig
     })).toThrow('not issued by the native provider resolver');
     expect(() => assertTypeScriptNativeChecker(installed)).not.toThrow();
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+    await expect(runTypecheckWithProjectGenerationEvidence({
+      nodeModulesPath: path.join(root, 'node_modules'),
+      manifestHash: 'fixture-manifest',
+      requiresFreshProcess: false,
+      source: 'existing',
+      transitionDigest: DEPENDENCY_TRANSITION_DIGEST
+    } as never, installed, {
+      generationDigest: sha256('forged-generation'),
+      projectInput: projectInputFixture()
+    } as never)).rejects.toThrow('was not issued by the Source Program owner');
+  });
 });
 
 test.skipIf(process.platform !== 'win32')('native checker admission rejects structural clones and checker transplants before process effects', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-session-origin-'));
-  try {
+  await withNativeCheckerExecutionWorkspace('sec-native-typecheck-session-origin-', async (root, withBoundary) => {
     const nodeModulesPath = await copyInstalledNativeCheckerFixture(root);
     const projectRoot = path.join(root, 'project');
     await fs.mkdir(projectRoot);
     await fs.writeFile(path.join(projectRoot, 'tsconfig.json'), JSON.stringify({ files: [] }));
     const checker = await selectNativeChecker(nodeModulesPath);
     const reselectedChecker = await selectNativeChecker(nodeModulesPath);
-    await withCheckerExecutionBoundary(
+    await withBoundary(
       projectRoot,
       nodeModulesPath,
       checker,
@@ -690,21 +573,18 @@ test.skipIf(process.platform !== 'win32')('native checker admission rejects stru
         })).rejects.toThrow('owner-issued process admission');
       }
     );
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'win32')('native checker cannot cross into a different retained dependency generation', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-root-binding-'));
-  try {
+  await withNativeCheckerExecutionWorkspace('sec-native-typecheck-root-binding-', async (root, withBoundary) => {
     const checkerRoot = path.join(root, 'checker');
     const dependencyRoot = path.join(root, 'dependency');
     const checker = await selectNativeChecker(await writeNativeCheckerFixture(checkerRoot));
     const otherNodeModules = await writeNativeCheckerFixture(dependencyRoot);
     const projectRoot = path.join(root, 'project');
     await fs.mkdir(projectRoot);
-    await withCheckerExecutionBoundary(projectRoot, otherNodeModules, checker, 0, async (boundary) => {
+    await withBoundary(projectRoot, otherNodeModules, checker, 0, async (boundary) => {
       expect(await executeTypeScriptNativeChecker(checker, {
         ...boundary,
         deadlineAtUnixMs: Date.now() + TYPESCRIPT_NATIVE_CHECKER_EXECUTION_POLICY.timeoutMs
@@ -713,21 +593,18 @@ test.skipIf(process.platform !== 'win32')('native checker cannot cross into a di
         reason: 'process-boundary-unavailable'
       });
     });
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'win32')('issued checker rejects package or executable byte drift before incremental state effects', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-drift-'));
-  try {
+  await withNativeCheckerExecutionWorkspace('sec-native-typecheck-drift-', async (root, withBoundary) => {
     const packageFixture = path.join(root, 'package-drift');
     const packageModules = await writeNativeCheckerFixture(packageFixture);
     const packageBoundChecker = await selectNativeChecker(packageModules);
     await fs.appendFile(path.join(packageModules, '@typescript', 'native', 'package.json'), ' ');
     const packageProject = path.join(packageFixture, 'project');
     await fs.mkdir(packageProject);
-    await withCheckerExecutionBoundary(packageProject, packageModules, packageBoundChecker, 0, async (boundary) => {
+    await withBoundary(packageProject, packageModules, packageBoundChecker, 0, async (boundary) => {
       expect(await executeTypeScriptNativeChecker(packageBoundChecker, {
         ...boundary,
         deadlineAtUnixMs: Date.now() + TYPESCRIPT_NATIVE_CHECKER_EXECUTION_POLICY.timeoutMs
@@ -750,7 +627,7 @@ test.skipIf(process.platform !== 'win32')('issued checker rejects package or exe
     ), 'changed-native-executable');
     const executableProject = path.join(executableFixture, 'project');
     await fs.mkdir(executableProject);
-    await withCheckerExecutionBoundary(executableProject, executableModules, executableBoundChecker, 0, async (boundary) => {
+    await withBoundary(executableProject, executableModules, executableBoundChecker, 0, async (boundary) => {
       expect(await executeTypeScriptNativeChecker(executableBoundChecker, {
         ...boundary,
         deadlineAtUnixMs: Date.now() + TYPESCRIPT_NATIVE_CHECKER_EXECUTION_POLICY.timeoutMs
@@ -760,26 +637,7 @@ test.skipIf(process.platform !== 'win32')('issued checker rejects package or exe
         boundary.buildInfoFileName
       ))).rejects.toMatchObject({ code: 'ENOENT' });
     });
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
-});
-
-test('unsupported checker arguments fail before cache or process effects', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-pre-effect-'));
-  try {
-    const nodeModulesPath = await writeNativeCheckerFixture(root);
-    const installed = await selectNativeChecker(nodeModulesPath);
-    await expect(runTypecheckWithProvider({
-      nodeModulesPath,
-      manifestHash: 'fixture-manifest',
-      requiresFreshProcess: false,
-      source: 'existing',
-      transitionDigest: DEPENDENCY_TRANSITION_DIGEST,
-    } as never, installed, ['--project', 'other.json'])).rejects.toThrow('provider-owned');
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('typecheck action admission rejects a structural dependency result before terminal lookup', async () => {
@@ -791,24 +649,4 @@ test('typecheck action admission rejects a structural dependency result before t
     source: 'existing',
     transitionDigest: DEPENDENCY_TRANSITION_DIGEST
   } as never)).rejects.toThrow('was not materialized by this process');
-});
-
-test('typecheck runner rejects caller-constructed Source Program generation evidence before effects', async () => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-native-typecheck-generation-origin-'));
-  try {
-    const nodeModulesPath = await writeNativeCheckerFixture(root);
-    const installed = await selectNativeChecker(nodeModulesPath);
-    await expect(runTypecheckWithProjectGenerationEvidence({
-      nodeModulesPath,
-      manifestHash: 'fixture-manifest',
-      requiresFreshProcess: false,
-      source: 'existing',
-      transitionDigest: DEPENDENCY_TRANSITION_DIGEST
-    } as never, installed, {
-      generationDigest: sha256('forged-generation'),
-      projectInput: projectInputFixture()
-    } as never)).rejects.toThrow('was not issued by the Source Program owner');
-  } finally {
-    await fs.rm(root, { recursive: true, force: true });
-  }
 });

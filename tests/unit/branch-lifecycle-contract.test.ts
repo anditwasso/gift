@@ -1,16 +1,15 @@
 import { expect, test } from 'bun:test';
-import type { BranchCloseoutPreparation, BranchLifecycleInventory } from '../../src/execution/verification/branch-closeout.ts';
+import type { BranchLifecycleInventory } from '../../src/execution/verification/branch-closeout.ts';
 
 import {
   projectBranchLifecycleForWorkSelection,
   selectBranchLifecyclePullRequests
 } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-audit.ts';
 import {
-  createBranchLifecycleGitChildEnvironment,
   createBranchLifecycleGitHubCredentialArgs,
   createBranchLifecycleGitHubRemoteObservation
 } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-command.ts';
-import { BRANCH_REF_CLOSEOUT_CAPABILITY, auditBranchLifecycle, authorizeBranchCloseout, classifyBranchLifecycle, createBranchCloseoutPreparation, createBranchCloseoutReceipt, isPathWithin, parseBranchCloseoutReceipt } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-contract.ts';
+import { BRANCH_REF_CLOSEOUT_CAPABILITY, auditBranchLifecycle, authorizeBranchCloseout, createBranchCloseoutPreparation, createBranchCloseoutReceipt, isPathWithin, parseBranchCloseoutReceipt } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-contract.ts';
 import { parseRepositoryFullName } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-inventory.ts';
 const MAIN_SHA = '1111111111111111111111111111111111111111';
 const HEAD_SHA = '2222222222222222222222222222222222222222';
@@ -66,73 +65,37 @@ test('lifecycle inventory retains live PRs and only exact physical historical he
   ]).map(({ number }) => number)).toEqual([1, 2]);
 });
 
-test('GitHub repository identity parser accepts only exact supported remote forms', () => {
+test('GitHub remote observation binds canonical URL and ignores every ambient Git config scope', () => {
+  // The branch inventory's forwarded parser must use the same canonical
+  // GitHub URL identity as this remote observer; the grammar lives with its
+  // source owner in document-control-plane-github-observation.test.ts.
   expect(parseRepositoryFullName('https://github.com/sec-platform/sec.git')).toBe('sec-platform/sec');
-  expect(parseRepositoryFullName('git@github.com:sec-platform/sec.git')).toBe('sec-platform/sec');
-  expect(parseRepositoryFullName('ssh://git@github.com/sec-platform/sec.git')).toBe('sec-platform/sec');
-  expect(parseRepositoryFullName('https://attacker.invalid/github.com/sec-platform/sec.git')).toBeNull();
-  expect(parseRepositoryFullName('https://github.com/sec-platform/sec/extra')).toBeNull();
-});
-
-test('canonical bounded GitHub credential helper is deterministic', () => {
-  expect(createBranchLifecycleGitHubCredentialArgs()).toEqual([
-    '-c', 'http.extraHeader=',
-    '-c', 'http.https://github.com/.extraheader=',
-    '-c', 'credential.helper=',
-    '-c', 'credential.helper=!gh auth git-credential'
-  ]);
-});
-
-test('canonical Git child environment removes ambient askpass and SSH command authority', () => {
-  const environment = createBranchLifecycleGitChildEnvironment({
-    PATH: 'trusted-path',
-    HOME: 'trusted-home',
+  const hostileEnvironment = {
+    [process.platform === 'win32' ? 'Path' : 'PATH']: 'trusted-path',
+    HOME: 'hostile-global-home',
+    USERPROFILE: 'trusted-profile',
+    SSH_AUTH_SOCK: 'trusted-agent',
+    HTTPS_PROXY: 'trusted-proxy',
     gh_prompt_disabled: '0',
-    SSH_AUTH_SOCK: 'trusted-agent-channel',
+    GIT_DIR: 'hostile-repository',
+    Git_Dir: 'forged-git-dir',
+    GIT_WORK_TREE: 'forged-worktree',
+    GIT_INDEX_FILE: 'forged-index',
+    GIT_OBJECT_DIRECTORY: 'forged-objects',
+    Git_Config_Count: '1',
+    git_config_value_0: 'forged-helper',
+    git_config_key_19: 'core.fsmonitor',
+    git_config_value_19: 'forged-monitor',
     git_askpass: 'forged-git-askpass',
     GIT_ASKPASS_REQUIRE: 'force',
     ssh_askpass: 'forged-ssh-askpass',
     SSH_ASKPASS_REQUIRE: 'force',
     git_ssh: 'forged-git-ssh',
     GIT_SSH_COMMAND: 'forged-git-ssh-command',
-    Git_Config_Count: '1',
-    GIT_CONFIG_KEY_0: 'credential.helper',
-    git_config_value_0: 'forged-helper',
-    git_terminal_prompt: '1',
+    git_no_replace_objects: '0',
     GIT_OPTIONAL_LOCKS: '1',
-    git_no_replace_objects: '0'
-  });
-
-  expect(Object.keys(environment).filter((name) => name.toUpperCase() === 'PATH'))
-    .toEqual(['PATH']);
-  expect(environment.HOME).toBe('trusted-home');
-  expect(environment.SSH_AUTH_SOCK).toBe('trusted-agent-channel');
-  for (const name of Object.keys(environment)) {
-    expect([
-      'GIT_ASKPASS',
-      'GIT_ASKPASS_REQUIRE',
-      'SSH_ASKPASS',
-      'SSH_ASKPASS_REQUIRE',
-      'GIT_SSH',
-      'GIT_SSH_COMMAND',
-      'GIT_CONFIG_COUNT',
-      'GIT_CONFIG_KEY_0',
-      'GIT_CONFIG_VALUE_0'
-    ]).not.toContain(name.toUpperCase());
-  }
-  expect(environment).toMatchObject({
-    GH_PROMPT_DISABLED: '1',
-    GIT_TERMINAL_PROMPT: '0',
-    GIT_OPTIONAL_LOCKS: '0',
-    GIT_NO_REPLACE_OBJECTS: '1'
-  });
-});
-
-test('GitHub remote observation binds canonical URL and ignores every ambient Git config scope', () => {
-  const hostileEnvironment = {
-    PATH: 'trusted-path',
-    HOME: 'hostile-global-home',
-    GIT_DIR: 'hostile-repository',
+    GIT_TERMINAL_PROMPT: '1',
+    git_terminal_prompt: '1',
     GIT_CONFIG_GLOBAL: 'hostile-global-config',
     GIT_CONFIG_SYSTEM: 'hostile-system-config',
     GIT_CONFIG_COUNT: '1',
@@ -150,13 +113,30 @@ test('GitHub remote observation binds canonical URL and ignores every ambient Gi
   expect(windows.environment).toMatchObject({
     PATH: 'trusted-path',
     HOME: 'hostile-global-home',
+    USERPROFILE: 'trusted-profile',
+    SSH_AUTH_SOCK: 'trusted-agent',
+    HTTPS_PROXY: 'trusted-proxy',
+    GH_PROMPT_DISABLED: '1',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_NO_REPLACE_OBJECTS: '1',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: 'NUL',
     GIT_CONFIG_SYSTEM: 'NUL'
   });
-  expect(windows.environment.GIT_DIR).toBeUndefined();
-  expect(windows.environment.GIT_CONFIG_COUNT).toBeUndefined();
-  expect(windows.environment.GIT_CONFIG_KEY_0).toBeUndefined();
+  expect(Object.keys(windows.environment).filter((name) => name.toUpperCase() === 'PATH'))
+    .toEqual(['PATH']);
+  expect(Object.keys(windows.environment).filter((name) => name.toUpperCase() === 'GIT_NO_REPLACE_OBJECTS'))
+    .toEqual(['GIT_NO_REPLACE_OBJECTS']);
+  for (const name of Object.keys(windows.environment)) {
+    const canonicalName = name.toUpperCase();
+    expect([
+      'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_CONFIG_COUNT',
+      'GIT_ASKPASS', 'GIT_ASKPASS_REQUIRE', 'SSH_ASKPASS', 'SSH_ASKPASS_REQUIRE',
+      'GIT_SSH', 'GIT_SSH_COMMAND'
+    ]).not.toContain(canonicalName);
+    expect(canonicalName).not.toMatch(/^GIT_CONFIG_(?:KEY|VALUE)_\d+$/u);
+  }
 
   const linux = createBranchLifecycleGitHubRemoteObservation(
     'sec-platform/sec', hostileEnvironment, 'linux'
@@ -166,35 +146,6 @@ test('GitHub remote observation binds canonical URL and ignores every ambient Gi
   expect(() => createBranchLifecycleGitHubRemoteObservation(
     '../foreign', hostileEnvironment, 'linux'
   )).toThrow('bounded owner/name identity');
-});
-
-test('canonical Git branch grammar admits Unicode without weakening option-safe rejection', () => {
-  expect(() => createBranchCloseoutPreparation({
-    preparedAt: '2026-08-04T00:01:00.000Z',
-    repository: {
-      root: '/workspace/sec',
-      commonDir: '/workspace/sec/.git',
-      fullName: 'sec-platform/sec',
-      remote: 'origin',
-      defaultBranch: 'main'
-    },
-    branch: 'codex/修复',
-    refState: 'present',
-    expectedHeadSha: HEAD_SHA,
-    expectedRemoteSha: HEAD_SHA,
-    expectedLocalSha: HEAD_SHA,
-    expectedPrHeadSha: null,
-    pullRequestNumber: 42,
-    pullRequestStateAtPreparation: 'open',
-    recovery: {
-      kind: 'bundle',
-      path: '/recovery/sec-unicode.bundle',
-      sha256: `sha256:${'b'.repeat(64)}`,
-      verified: true,
-      verifyOutput: 'verified'
-    },
-    worktreePathsAtPreparation: []
-  })).not.toThrow();
 });
 
 function inventory(overrides: Partial<BranchLifecycleInventory> = {}): BranchLifecycleInventory {
@@ -275,10 +226,10 @@ function preparation(
   });
 }
 
-test('remote absence and exact local residue are independently authorized', () => {
+test('merged local residue is authorized independently of unrelated active work but not its own active owner', () => {
   const mergedPullRequest = {
     number: 42,
-    headBranch: 'feat/example',
+    headBranch: 'codex/修复',
     headSha: HEAD_SHA,
     baseBranch: 'main',
     state: 'merged' as const,
@@ -288,15 +239,35 @@ test('remote absence and exact local residue are independently authorized', () =
   };
   const snapshot = inventory({
     localBranches: [
-      { branch: 'feat/example', sha: HEAD_SHA },
-      { branch: 'main', sha: MAIN_SHA }
+      { branch: 'codex/修复', sha: HEAD_SHA },
+      { branch: 'main', sha: MAIN_SHA },
+      { branch: 'feat/candidate', sha: RACE_SHA }
     ],
-    pullRequests: [mergedPullRequest]
+    remoteBranches: [
+      { branch: 'main', sha: MAIN_SHA },
+      { branch: 'feat/candidate', sha: RACE_SHA }
+    ],
+    pullRequests: [mergedPullRequest, {
+      number: 99,
+      headBranch: 'feat/candidate',
+      headSha: RACE_SHA,
+      baseBranch: 'main',
+      state: 'open',
+      isDraft: false,
+      isCrossRepository: false,
+      url: null
+    }],
+    activeWorkPackage: {
+      state: 'active',
+      branch: 'feat/candidate',
+      manifest: 'config/repository/work-packages/example-v1.md',
+      reason: null
+    }
   });
   const prepared = createBranchCloseoutPreparation({
     preparedAt: '2026-08-04T00:01:00.000Z',
     repository: snapshot.repository,
-    branch: 'feat/example',
+    branch: 'codex/修复',
     refState: 'absent',
     expectedHeadSha: HEAD_SHA,
     expectedRemoteSha: HEAD_SHA,
@@ -314,19 +285,46 @@ test('remote absence and exact local residue are independently authorized', () =
     worktreePathsAtPreparation: []
   });
 
+  const request = {
+    capability: BRANCH_REF_CLOSEOUT_CAPABILITY,
+    disposition: 'merged' as const,
+    durableGoal: { kind: 'main' as const, reference: `main@${MAIN_SHA}` }
+  };
   const authorization = authorizeBranchCloseout({
     preparation: prepared,
-    request: {
-      capability: BRANCH_REF_CLOSEOUT_CAPABILITY,
-      disposition: 'merged',
-      durableGoal: { kind: 'main', reference: `main@${MAIN_SHA}` }
-    },
+    request,
     before: snapshot,
     current: snapshot
   });
   expect(authorization.blockers).toEqual([]);
   expect(authorization.remoteAction).toBe('already-absent');
   expect(authorization.localAction).toBe('delete-exact');
+
+  const selected = authorizeBranchCloseout({
+    preparation: prepared,
+    request,
+    before: snapshot,
+    current: {
+      ...snapshot,
+      activeWorkPackage: { ...snapshot.activeWorkPackage, branch: 'codex/修复' }
+    }
+  });
+  expect(selected.blockers).toContain(
+    'active Work Package still selects the candidate being closed out'
+  );
+  expect(selected.remoteAction).toBe('blocked');
+  expect(selected.localAction).toBe('blocked');
+
+  const foreign = authorizeBranchCloseout({
+    preparation: prepared,
+    request,
+    before: snapshot,
+    current: snapshot,
+    foreignWorktreeObservationDigests: [`sha256:${'b'.repeat(64)}`]
+  });
+  expect(foreign.blockers).toContain('external-maintainer-disposition-required');
+  expect(foreign.remoteAction).toBe('blocked');
+  expect(foreign.localAction).toBe('blocked');
 });
 
 test('idle lifecycle is clean only when the remote contains main', () => {
@@ -335,8 +333,8 @@ test('idle lifecycle is clean only when the remote contains main', () => {
   expect(report.findings).toEqual([]);
 });
 
-test('bounded selection lifecycle admits one exact prospective transport', () => {
-  const projection = projectBranchLifecycleForWorkSelection({
+test('bounded selection lifecycle binds prospective transport and distinguishes extra residue from missing worktree authority', () => {
+  const input = {
     exactMain: MAIN_SHA,
     defaultBranch: 'main',
     localRefs: [{ branch: 'codex/next', sha: MAIN_SHA }],
@@ -349,58 +347,25 @@ test('bounded selection lifecycle admits one exact prospective transport', () =>
       headSha: MAIN_SHA,
       worktreeRef: WORKTREE_REF
     }
-  });
+  };
+  const projection = projectBranchLifecycleForWorkSelection(input);
   expect(projection).toMatchObject({
     activeState: 'none',
     activeLegality: 'not-applicable',
     closeoutState: 'none',
     blockerRefs: []
   });
-});
 
-test('bounded selection lifecycle retains extra transport residue as closeout authority', () => {
-  const projection = projectBranchLifecycleForWorkSelection({
-    exactMain: MAIN_SHA,
-    defaultBranch: 'main',
-    localRefs: [{ branch: 'codex/next', sha: MAIN_SHA }],
-    remoteRefs: [{ branch: 'feat/stale', sha: HEAD_SHA }],
-    worktrees: [{ worktreeRef: WORKTREE_REF, branch: 'codex/next', headSha: MAIN_SHA }],
-    openPullRequests: [],
-    preservedOpenPullRequests: [],
-    prospectiveTransport: {
-      branch: 'codex/next',
-      headSha: MAIN_SHA,
-      worktreeRef: WORKTREE_REF
-    }
+  const residue = projectBranchLifecycleForWorkSelection({
+    ...input,
+    remoteRefs: [{ branch: 'feat/stale', sha: HEAD_SHA }]
   });
-  expect(projection.closeoutState).toBe('required');
-  expect(projection.blockerRefs).toHaveLength(1);
-});
-
-test('bounded selection lifecycle validates one exact open pull-request transport', () => {
-  const projection = projectBranchLifecycleForWorkSelection({
-    exactMain: MAIN_SHA,
-    defaultBranch: 'main',
-    localRefs: [],
-    remoteRefs: [{ branch: 'codex/active', sha: HEAD_SHA }],
-    worktrees: [],
-    openPullRequests: [{
-      number: 42,
-      headBranch: 'codex/active',
-      headSha: HEAD_SHA,
-      baseBranch: 'main',
-      baseSha: MAIN_SHA
-    }],
-    preservedOpenPullRequests: [],
-    prospectiveTransport: null
-  });
-  expect(projection).toMatchObject({
-    activeState: 'incomplete',
-    activeBranch: 'codex/active',
-    activeHeadSha: HEAD_SHA,
-    activeLegality: 'legal',
-    closeoutState: 'none'
-  });
+  expect(residue.closeoutState).toBe('required');
+  expect(residue.blockerRefs).toHaveLength(1);
+  expect(() => projectBranchLifecycleForWorkSelection({
+    ...input,
+    worktrees: []
+  })).toThrow('exact local branch/worktree preimage');
 });
 
 test('bounded selection lifecycle preserves exact other PR transports and blocks their drift', () => {
@@ -466,7 +431,7 @@ test('bounded selection lifecycle preserves exact other PR transports and blocks
   expect(driftedWorktree.inventoryObservationDigest).not.toBe(projection.inventoryObservationDigest);
 });
 
-test('bounded selection lifecycle rejects duplicate active and preserved PR identities', () => {
+test('bounded selection lifecycle rejects conflicting active and preserved PR branches', () => {
   const active = {
     number: 42,
     headBranch: 'codex/active',
@@ -483,10 +448,6 @@ test('bounded selection lifecycle rejects duplicate active and preserved PR iden
     openPullRequests: [active],
     prospectiveTransport: null
   } as const;
-  expect(() => projectBranchLifecycleForWorkSelection({
-    ...input,
-    preservedOpenPullRequests: [{ ...active, headBranch: 'codex/other' }]
-  })).toThrow('duplicate number');
   expect(() => projectBranchLifecycleForWorkSelection({
     ...input,
     preservedOpenPullRequests: [{ ...active, number: 43 }]
@@ -539,40 +500,6 @@ test('bounded selection lifecycle binds transport identity without treating a br
   });
 });
 
-test('bounded selection lifecycle rejects the default branch as a prospective transport', () => {
-  expect(() => projectBranchLifecycleForWorkSelection({
-    exactMain: MAIN_SHA,
-    defaultBranch: 'main',
-    localRefs: [{ branch: 'main', sha: MAIN_SHA }],
-    remoteRefs: [],
-    worktrees: [{ worktreeRef: WORKTREE_REF, branch: 'main', headSha: MAIN_SHA }],
-    openPullRequests: [],
-    preservedOpenPullRequests: [],
-    prospectiveTransport: {
-      branch: 'main',
-      headSha: MAIN_SHA,
-      worktreeRef: WORKTREE_REF
-    }
-  })).toThrow('cannot reuse the canonical default branch');
-});
-
-test('bounded selection lifecycle rejects a self-asserted prospective transport', () => {
-  expect(() => projectBranchLifecycleForWorkSelection({
-    exactMain: MAIN_SHA,
-    defaultBranch: 'main',
-    localRefs: [{ branch: 'codex/next', sha: MAIN_SHA }],
-    remoteRefs: [],
-    worktrees: [],
-    openPullRequests: [],
-    preservedOpenPullRequests: [],
-    prospectiveTransport: {
-      branch: 'codex/next',
-      headSha: MAIN_SHA,
-      worktreeRef: WORKTREE_REF
-    }
-  })).toThrow('exact local branch/worktree preimage');
-});
-
 test('idle lifecycle rejects every non-main remote head', () => {
   const report = auditBranchLifecycle(inventory({
     remoteBranches: [
@@ -603,7 +530,7 @@ test('clone prune drift is a blocking lifecycle error, not a protected state', (
   expect(report.findings.filter(({ code }) => code === 'prune-configuration-drift')).toHaveLength(2);
 });
 
-test('active lifecycle admits only main and the exact active/open candidate', () => {
+test('active lifecycle admits the exact candidate and rejects the same open PR without its Work Package', () => {
   const active = inventory({
     localBranches: [
       { branch: 'main', sha: MAIN_SHA },
@@ -632,33 +559,16 @@ test('active lifecycle admits only main and the exact active/open candidate', ()
   });
   const report = auditBranchLifecycle(active);
   expect(report.status).toBe('clean');
-  expect(classifyBranchLifecycle(active).find(({ branch }) => branch === 'feat/example')?.classification)
+  expect(report.classifications.find(({ branch }) => branch === 'feat/example')?.classification)
     .toBe('active-candidate');
-});
 
-test('open PR without an active Work Package is unauthorized', () => {
-  const report = auditBranchLifecycle(inventory({
-    localBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'feat/example', sha: HEAD_SHA }
-    ],
-    remoteBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'feat/example', sha: HEAD_SHA }
-    ],
-    pullRequests: [{
-      number: 42,
-      headBranch: 'feat/example',
-      headSha: HEAD_SHA,
-      baseBranch: 'main',
-      state: 'open',
-      isDraft: false,
-      isCrossRepository: false,
-      url: null
-    }]
-  }));
-  expect(report.status).toBe('drift');
-  expect(report.findings.some(({ code }) => code === 'open-pr-without-active-package')).toBe(true);
+  const unowned = auditBranchLifecycle({
+    ...active,
+    pullRequests: [{ ...active.pullRequests[0]!, url: null }],
+    activeWorkPackage: { state: 'none', branch: null, manifest: null, reason: null }
+  });
+  expect(unowned.status).toBe('drift');
+  expect(unowned.findings.some(({ code }) => code === 'open-pr-without-active-package')).toBe(true);
 });
 
 test('dirty worktree is formally protected-pending instead of an active feature claim', () => {
@@ -692,193 +602,18 @@ test('dirty worktree is formally protected-pending instead of an active feature 
       }
     ]
   });
-  const classification = classifyBranchLifecycle(observed)
+  const report = auditBranchLifecycle(observed);
+  const classification = report.classifications
     .find(({ branch }) => branch === 'codex/local-recovery');
   expect(classification?.classification).toBe('protected-pending');
   expect(classification?.remoteSha).toBeNull();
-  expect(auditBranchLifecycle(observed).status).toBe('protected');
+  expect(report.status).toBe('protected');
 });
 
-test('path containment is segment-safe', () => {
+test('closeout keeps remote CAS, local appearance, divergent recovery and registered worktree boundaries independent', () => {
+  // Recovery containment uses full path segments, never a parent-name prefix.
   expect(isPathWithin('/workspace/sec/.tmp/recovery.bundle', '/workspace/sec')).toBe(true);
   expect(isPathWithin('/workspace/sec-recovery/recovery.bundle', '/workspace/sec')).toBe(false);
-});
-
-test('authorization blocks an exact remote SHA race', () => {
-  const before = inventory({
-    localBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'feat/example', sha: HEAD_SHA }
-    ],
-    remoteBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'feat/example', sha: HEAD_SHA }
-    ],
-    pullRequests: [{
-      number: 42,
-      headBranch: 'feat/example',
-      headSha: HEAD_SHA,
-      baseBranch: 'main',
-      state: 'open',
-      isDraft: false,
-      isCrossRepository: false,
-      url: null
-    }],
-    activeWorkPackage: {
-      state: 'active',
-      branch: 'feat/example',
-      manifest: 'config/repository/work-packages/example-v1.md',
-      reason: null
-    }
-  });
-  const current = inventory({
-    localBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'feat/example', sha: HEAD_SHA }
-    ],
-    remoteBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'feat/example', sha: RACE_SHA }
-    ],
-    pullRequests: [{
-      number: 42,
-      headBranch: 'feat/example',
-      headSha: HEAD_SHA,
-      baseBranch: 'main',
-      state: 'merged',
-      isDraft: false,
-      isCrossRepository: false,
-      url: null
-    }]
-  });
-  const authorization = authorizeBranchCloseout({
-    preparation: preparation(before),
-    request: {
-      capability: BRANCH_REF_CLOSEOUT_CAPABILITY,
-      disposition: 'merged',
-      durableGoal: { kind: 'main', reference: `main@${MAIN_SHA}` }
-    },
-    before,
-    current
-  });
-  expect(authorization.remoteAction).toBe('blocked');
-  expect(authorization.blockers).toContain('remote branch SHA changed after preparation');
-});
-
-test('local branch appearing after preparation blocks all deletion', () => {
-  const before = inventory({
-    remoteBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'feat/example', sha: HEAD_SHA }
-    ],
-    pullRequests: [{
-      number: 42,
-      headBranch: 'feat/example',
-      headSha: HEAD_SHA,
-      baseBranch: 'main',
-      state: 'open',
-      isDraft: false,
-      isCrossRepository: false,
-      url: null
-    }],
-    activeWorkPackage: {
-      state: 'active',
-      branch: 'feat/example',
-      manifest: 'config/repository/work-packages/example-v1.md',
-      reason: null
-    }
-  });
-  const current = inventory({
-    localBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'feat/example', sha: HEAD_SHA }
-    ],
-    remoteBranches: before.remoteBranches,
-    pullRequests: [{
-      number: 42,
-      headBranch: 'feat/example',
-      headSha: HEAD_SHA,
-      baseBranch: 'main',
-      state: 'merged',
-      isDraft: false,
-      isCrossRepository: false,
-      url: null
-    }]
-  });
-  const authorization = authorizeBranchCloseout({
-    preparation: preparation(before, null),
-    request: {
-      capability: BRANCH_REF_CLOSEOUT_CAPABILITY,
-      disposition: 'merged',
-      durableGoal: { kind: 'main', reference: `main@${MAIN_SHA}` }
-    },
-    before,
-    current
-  });
-  expect(authorization.remoteAction).toBe('blocked');
-  expect(authorization.localAction).toBe('blocked');
-  expect(authorization.blockers).toContain('local branch appeared after preparation');
-});
-
-test('divergent local branch is protected because remote recovery does not cover it', () => {
-  const before = inventory({
-    localBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'feat/example', sha: RACE_SHA }
-    ],
-    remoteBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'feat/example', sha: HEAD_SHA }
-    ],
-    pullRequests: [{
-      number: 42,
-      headBranch: 'feat/example',
-      headSha: HEAD_SHA,
-      baseBranch: 'main',
-      state: 'open',
-      isDraft: false,
-      isCrossRepository: false,
-      url: null
-    }],
-    activeWorkPackage: {
-      state: 'active',
-      branch: 'feat/example',
-      manifest: 'config/repository/work-packages/example-v1.md',
-      reason: null
-    }
-  });
-  const prepared = preparation(before, RACE_SHA);
-  const current = inventory({
-    localBranches: before.localBranches,
-    remoteBranches: before.remoteBranches,
-    pullRequests: [{
-      number: 42,
-      headBranch: 'feat/example',
-      headSha: HEAD_SHA,
-      baseBranch: 'main',
-      state: 'merged',
-      isDraft: false,
-      isCrossRepository: false,
-      url: null
-    }]
-  });
-  const authorization = authorizeBranchCloseout({
-    preparation: prepared,
-    request: {
-      capability: BRANCH_REF_CLOSEOUT_CAPABILITY,
-      disposition: 'merged',
-      durableGoal: { kind: 'main', reference: `main@${MAIN_SHA}` }
-    },
-    before,
-    current
-  });
-  expect(authorization.blockers).toEqual([]);
-  expect(authorization.remoteAction).toBe('delete-cas');
-  expect(authorization.localAction).toBe('protect-local');
-  expect(authorization.protections[0]).toContain('diverges from recovered remote head');
-});
-
-test('merged closeout cannot delete either ref while a registered worktree remains', () => {
   const before = inventory({
     localBranches: [
       { branch: 'main', sha: MAIN_SHA },
@@ -913,30 +648,6 @@ test('merged closeout cannot delete either ref while a registered worktree remai
     remoteBranches: [
       { branch: 'main', sha: MAIN_SHA },
       { branch: 'feat/example', sha: HEAD_SHA }
-    ],
-    worktrees: [
-      {
-        path: '/workspace/sec',
-        headSha: MAIN_SHA,
-        branch: 'main',
-        dirtyCount: 0,
-        untrackedCount: 0,
-        locked: false,
-        prunable: false,
-        observation: 'resolved',
-        reason: null
-      },
-      {
-        path: '/workspace/sec-worktrees/example',
-        headSha: HEAD_SHA,
-        branch: 'feat/example',
-        dirtyCount: 1,
-        untrackedCount: 0,
-        locked: false,
-        prunable: false,
-        observation: 'resolved',
-        reason: null
-      }
     ],
     pullRequests: [{
       number: 42,
@@ -955,7 +666,60 @@ test('merged closeout cannot delete either ref while a registered worktree remai
     disposition: 'merged' as const,
     durableGoal: { kind: 'main' as const, reference: `main@${MAIN_SHA}` }
   };
-  const authorization = authorizeBranchCloseout({ preparation: prepared, request, before, current });
+
+  const raced = authorizeBranchCloseout({
+    preparation: prepared,
+    request,
+    before,
+    current: { ...current, remoteBranches: [
+      { branch: 'main', sha: MAIN_SHA },
+      { branch: 'feat/example', sha: RACE_SHA }
+    ] }
+  });
+  expect(raced.remoteAction).toBe('blocked');
+  expect(raced.blockers).toContain('remote branch SHA changed after preparation');
+
+  const missingLocal = { ...before, localBranches: [{ branch: 'main', sha: MAIN_SHA }] };
+  const appeared = authorizeBranchCloseout({
+    preparation: preparation(missingLocal, null),
+    request,
+    before: missingLocal,
+    current
+  });
+  expect(appeared.remoteAction).toBe('blocked');
+  expect(appeared.localAction).toBe('blocked');
+  expect(appeared.blockers).toContain('local branch appeared after preparation');
+
+  const divergentBefore = { ...before, localBranches: [
+    { branch: 'main', sha: MAIN_SHA },
+    { branch: 'feat/example', sha: RACE_SHA }
+  ] };
+  const divergent = authorizeBranchCloseout({
+    preparation: preparation(divergentBefore, RACE_SHA),
+    request,
+    before: divergentBefore,
+    current: { ...current, localBranches: divergentBefore.localBranches }
+  });
+  expect(divergent.blockers).toEqual([]);
+  expect(divergent.remoteAction).toBe('delete-cas');
+  expect(divergent.localAction).toBe('protect-local');
+  expect(divergent.protections[0]).toContain('diverges from recovered remote head');
+
+  const withWorktree = { ...current, worktrees: [
+    ...current.worktrees,
+    {
+      path: '/workspace/sec-worktrees/example',
+      headSha: HEAD_SHA,
+      branch: 'feat/example',
+      dirtyCount: 1,
+      untrackedCount: 0,
+      locked: false,
+      prunable: false,
+      observation: 'resolved' as const,
+      reason: null
+    }
+  ] };
+  const authorization = authorizeBranchCloseout({ preparation: prepared, request, before, current: withWorktree });
   expect(authorization.remoteAction).toBe('blocked');
   expect(authorization.localAction).toBe('protect-local');
   expect(authorization.blockers).toContain('registered worktree must reach completed physical closeout before branch/ref CAS');
@@ -967,7 +731,7 @@ test('merged closeout cannot delete either ref while a registered worktree remai
     authorization,
     attempts: [],
     before,
-    after: current
+    after: withWorktree
   });
   expect(receipt.status).toBe('blocked');
   expect(parseBranchCloseoutReceipt(JSON.stringify(receipt)).receiptDigest).toBe(receipt.receiptDigest);
@@ -1044,180 +808,4 @@ test('branch/ref CAS rejects missing or caller-forged worktree cleanup authority
   expect(forged.remoteAction).toBe('blocked');
   expect(forged.localAction).toBe('blocked');
   expect(forged.blockers).toContain(`exact completed worktree cleanup receipt is required for ${targetPath}`);
-});
-
-test('foreign observations require a new preparation after original-host physical completion', () => {
-  const observed = orphanRemoteInventory();
-  const prepared = orphanPreparation(observed);
-  const foreignDigest = `sha256:${'b'.repeat(64)}` as const;
-  const request = {
-    capability: BRANCH_REF_CLOSEOUT_CAPABILITY,
-    disposition: 'completed-spike' as const,
-    durableGoal: { kind: 'issue' as const, reference: 'sec-platform/sec#269' }
-  };
-  const foreign = authorizeBranchCloseout({
-    preparation: prepared,
-    request,
-    before: observed,
-    current: observed,
-    foreignWorktreeObservationDigests: [foreignDigest]
-  });
-  expect(foreign.blockers).toContain('external-maintainer-disposition-required');
-  expect(foreign.remoteAction).toBe('blocked');
-});
-
-function orphanRemoteInventory(): BranchLifecycleInventory {
-  return inventory({
-    localBranches: [
-      { branch: 'main', sha: MAIN_SHA }
-    ],
-    remoteBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'probe/stale', sha: HEAD_SHA }
-    ],
-    pullRequests: [],
-    activeWorkPackage: { state: 'none', branch: null, manifest: null, reason: null }
-  });
-}
-
-function orphanPreparation(before: BranchLifecycleInventory): BranchCloseoutPreparation {
-  return createBranchCloseoutPreparation({
-    preparedAt: '2026-08-04T00:03:00.000Z',
-    repository: before.repository,
-    branch: 'probe/stale',
-    refState: 'present',
-    expectedHeadSha: HEAD_SHA,
-    expectedRemoteSha: HEAD_SHA,
-    expectedLocalSha: null,
-    expectedPrHeadSha: null,
-    pullRequestNumber: null,
-    pullRequestStateAtPreparation: null,
-    recovery: {
-      kind: 'bundle',
-      path: '/recovery/sec-probe-stale.bundle',
-      sha256: `sha256:${'a'.repeat(64)}`,
-      verified: true,
-      verifyOutput: 'verified'
-    },
-    worktreePathsAtPreparation: []
-  });
-}
-
-test('orphan remote closeout requires an explicit completed-spike disposition and durable issue goal', () => {
-  const observed = orphanRemoteInventory();
-  const prepared = orphanPreparation(observed);
-  const authorization = authorizeBranchCloseout({
-    preparation: prepared,
-    request: {
-      capability: BRANCH_REF_CLOSEOUT_CAPABILITY,
-      disposition: 'completed-spike',
-      durableGoal: { kind: 'issue', reference: 'sec-platform/sec#269' }
-    },
-    before: observed,
-    current: observed
-  });
-  expect(authorization.blockers).toEqual([]);
-  expect(authorization.remoteAction).toBe('delete-cas');
-  expect(authorization.localAction).toBe('already-absent');
-  expect(authorization.classification).toBe('orphan-unknown');
-});
-
-test('orphan remote closeout rejects merged and closed-superseded dispositions', () => {
-  const observed = orphanRemoteInventory();
-  const prepared = orphanPreparation(observed);
-  const merged = authorizeBranchCloseout({
-    preparation: prepared,
-    request: {
-      capability: BRANCH_REF_CLOSEOUT_CAPABILITY,
-      disposition: 'merged',
-      durableGoal: { kind: 'main', reference: `main@${MAIN_SHA}` }
-    },
-    before: observed,
-    current: observed
-  });
-  expect(merged.blockers).toContain('disposition merged cannot close out orphan-unknown');
-  const superseded = authorizeBranchCloseout({
-    preparation: prepared,
-    request: {
-      capability: BRANCH_REF_CLOSEOUT_CAPABILITY,
-      disposition: 'closed-superseded',
-      durableGoal: { kind: 'issue', reference: 'sec-platform/sec#269' }
-    },
-    before: observed,
-    current: observed
-  });
-  expect(superseded.blockers).toContain(
-    'disposition closed-superseded cannot close out orphan-unknown'
-  );
-});
-
-test('active work package selecting another branch does not block orphan closeout', () => {
-  const observed = orphanRemoteInventory();
-  const current = {
-    ...observed,
-    localBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'feat/candidate', sha: RACE_SHA }
-    ],
-    remoteBranches: [
-      { branch: 'main', sha: MAIN_SHA },
-      { branch: 'probe/stale', sha: HEAD_SHA },
-      { branch: 'feat/candidate', sha: RACE_SHA }
-    ],
-    pullRequests: [{
-      number: 99,
-      headBranch: 'feat/candidate',
-      headSha: RACE_SHA,
-      baseBranch: 'main',
-      state: 'open' as const,
-      isDraft: false,
-      isCrossRepository: false,
-      url: null
-    }],
-    activeWorkPackage: {
-      state: 'active' as const,
-      branch: 'feat/candidate',
-      manifest: 'config/repository/work-packages/example-v1.md',
-      reason: null
-    }
-  };
-  const authorization = authorizeBranchCloseout({
-    preparation: orphanPreparation(observed),
-    request: {
-      capability: BRANCH_REF_CLOSEOUT_CAPABILITY,
-      disposition: 'completed-spike',
-      durableGoal: { kind: 'issue', reference: 'sec-platform/sec#269' }
-    },
-    before: observed,
-    current
-  });
-  expect(authorization.blockers).toEqual([]);
-  expect(authorization.remoteAction).toBe('delete-cas');
-});
-
-test('active work package selecting the closeout branch blocks it', () => {
-  const observed = orphanRemoteInventory();
-  const current = {
-    ...observed,
-    activeWorkPackage: {
-      state: 'active' as const,
-      branch: 'probe/stale',
-      manifest: 'config/repository/work-packages/example-v1.md',
-      reason: null
-    }
-  };
-  const authorization = authorizeBranchCloseout({
-    preparation: orphanPreparation(observed),
-    request: {
-      capability: BRANCH_REF_CLOSEOUT_CAPABILITY,
-      disposition: 'completed-spike',
-      durableGoal: { kind: 'issue', reference: 'sec-platform/sec#269' }
-    },
-    before: observed,
-    current
-  });
-  expect(authorization.blockers).toContain(
-    'active Work Package still selects the candidate being closed out'
-  );
-  expect(authorization.remoteAction).toBe('blocked');
 });

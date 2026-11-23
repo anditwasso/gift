@@ -1,12 +1,13 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { devNull } from 'node:os';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { devNull, tmpdir } from 'node:os';
 import path from 'node:path';
 import { gitReadCommandIsObservation } from '../../src/adapters/providers/git-read/runtime/read-command.ts';
 import { canonicalGitChildEnvironment, gitEnvironmentValue } from '../../src/adapters/providers/git/environment.ts';
 import { gitProtocolSuccess as commandSucceeded, inGitProtocolRepository as inRepository } from '../testkit/git-protocol.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 test('real Git cannot consume config-count or config-parameters restored through explicit overrides', () => inRepository(async (root, git) => {
   for (const injected of [
@@ -41,22 +42,31 @@ test('real Git keeps literal filename semantics despite a conflicting caller glo
 }));
 
 test('real Git treats admitted dash-prefixed filenames as data for every supported pathspec command', () => inRepository(async (root, git) => {
+  const trace = path.join(root, 'unadmitted-trace.log');
+  const statusEnvironment = canonicalGitChildEnvironment({}, { ...process.env, GIT_TRACE_SETUP: trace });
   writeFileSync(path.join(root, '--textconv'), 'original\n'); writeFileSync(path.join(root, '--cached'), 'cached\n');
   commandSucceeded(git(['add', '--', '--textconv', '--cached']));
   commandSucceeded(git(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '--no-gpg-sign', '--quiet', '-m', 'fixture']));
   const head = commandSucceeded(git(['rev-parse', '--verify', 'HEAD'])).trim();
   writeFileSync(path.join(root, '--textconv'), 'changed\n');
+  writeFileSync(path.join(root, '--cached'), 'changed cached\n');
+  // A successful exit alone does not show that Git interpreted the pathspec as
+  // data: each admitted command must return the independently created filename.
   const commands = [
-    ['status', '--short', '--', '--textconv'], ['diff', '--name-only', head, '--', '--textconv'],
-    ['diff-files', '--name-only', '--', '--textconv'], ['diff-index', '--name-only', head, '--', '--textconv'],
-    ['ls-files', '-z', '--', '--textconv'], ['ls-tree', '--name-only', head, '--', '--textconv'],
-    ['diff-files', '--name-only', '--', '--cached']
+    { args: ['status', '--short', '--', '--textconv'], expected: ' M --textconv\n' },
+    { args: ['diff', '--name-only', head, '--', '--textconv'], expected: '--textconv\n' },
+    { args: ['diff-files', '--name-only', '--', '--textconv'], expected: '--textconv\n' },
+    { args: ['diff-index', '--name-only', head, '--', '--textconv'], expected: '--textconv\n' },
+    { args: ['ls-files', '-z', '--', '--textconv'], expected: '--textconv\0' },
+    { args: ['ls-tree', '--name-only', head, '--', '--textconv'], expected: '--textconv\n' },
+    { args: ['diff-files', '--name-only', '--', '--cached'], expected: '--cached\n' }
   ];
-  for (const args of commands) {
+  for (const { args, expected } of commands) {
     assert.equal(gitReadCommandIsObservation(args), true, JSON.stringify(args));
-    commandSucceeded(git(args));
+    const output = commandSucceeded(git(args, args[0] === 'status' ? statusEnvironment : undefined));
+    assert.equal(output, expected, `Native Git must select the literal path for ${JSON.stringify(args)}`);
   }
-  assert.equal(commandSucceeded(git(['ls-files', '-z', '--', '--textconv'])), '--textconv\0');
+  assert.equal(existsSync(trace), false);
   assert.equal(readFileSync(path.join(root, '--textconv'), 'utf8'), 'changed\n');
 }));
 
@@ -72,15 +82,18 @@ test('real Git grep consumes forbidden-switch spellings as one -e pattern, not a
   }
 }));
 
-test('native child environment and the Git lookup helper agree on POSIX case and exact Unicode bytes', () => inRepository(async (root) => {
-  const source = process.platform === 'win32'
-    ? { PATH: '/upper', SystemRoot: process.env.SystemRoot }
-    : { Path: '/mixed', PATH: '/upper', path: '/lower' };
-  const env = canonicalGitChildEnvironment({ CUSTOM: '界🙂e\u0301 �', HOME: root }, source);
-  const child = spawnSync(process.execPath, ['-e', 'process.stdout.write(JSON.stringify({Path:process.env.Path,PATH:process.env.PATH,path:process.env.path,CUSTOM:process.env.CUSTOM}))'], {
-    env, encoding: 'utf8', timeout: 5000, maxBuffer: 4096, windowsHide: true
-  });
-  const output = JSON.parse(commandSucceeded(child));
-  assert.equal(output.CUSTOM, '界🙂e\u0301 �'); assert.equal(output.PATH, gitEnvironmentValue(env, 'PATH'));
-  if (process.platform !== 'win32') { assert.equal(output.Path, '/mixed'); assert.equal(output.path, '/lower'); }
-}));
+test('native child environment and the Git lookup helper agree on POSIX case and exact Unicode bytes', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'sec-native-environment-'));
+  await settleWorkspaceCallback(async () => {
+    const source = process.platform === 'win32'
+      ? { PATH: '/upper', SystemRoot: process.env.SystemRoot }
+      : { Path: '/mixed', PATH: '/upper', path: '/lower' };
+    const env = canonicalGitChildEnvironment({ CUSTOM: '界🙂e\u0301 �', HOME: root }, source);
+    const child = spawnSync(process.execPath, ['-e', 'process.stdout.write(JSON.stringify({Path:process.env.Path,PATH:process.env.PATH,path:process.env.path,CUSTOM:process.env.CUSTOM}))'], {
+      env, encoding: 'utf8', timeout: 5000, maxBuffer: 4096, windowsHide: true
+    });
+    const output = JSON.parse(commandSucceeded(child));
+    assert.equal(output.CUSTOM, '界🙂e\u0301 �'); assert.equal(output.PATH, gitEnvironmentValue(env, 'PATH'));
+    if (process.platform !== 'win32') { assert.equal(output.Path, '/mixed'); assert.equal(output.path, '/lower'); }
+  }, async () => { rmSync(root, { recursive: true, force: true }); });
+});

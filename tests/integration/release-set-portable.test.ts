@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { compareDocumentationPaths, documentationSourceDigest } from '../../src/contracts/documentation-source.ts';
+import { settleWorkspaceCallback, settleWorkspaceCleanups } from '../testkit/workspace-cleanup.ts';
 
 import {
   RELEASE_SET_MANIFEST,
@@ -35,12 +36,13 @@ async function write(root: string, relative: string, content: string) {
 
 test('release set is self-contained, relocatable and documentation-exact', async () => {
   const root = await fs.mkdtemp(path.join(tmpdir(), 'sec-release-set-fixture-'));
-  const publicationParent = await fs.mkdtemp(path.join(tmpdir(), 'sec-release-set-publication-'));
+  const publicationParent = await fs.mkdtemp(path.join(tmpdir(), 'sec-release-set-publication-')).catch(error =>
+    settleWorkspaceCallback(async () => { throw error; },
+      () => fs.rm(root, { recursive: true, force: true })));
   const destination = path.join(publicationParent, 'release-set');
-  try {
+  let buildSettled = true;
+  await settleWorkspaceCallback(async () => {
     command(root, 'git', ['init', '--quiet']);
-    command(root, 'git', ['config', 'user.email', 'tests@example.com']);
-    command(root, 'git', ['config', 'user.name', 'SEC Tests']);
     await write(root, '.gitignore', 'node_modules/\nbuild/\n.tmp/\n');
     await write(root, '.bun-version', `${Bun.version}\n`);
     await write(root, 'LICENSE', 'fixture project license\n');
@@ -128,11 +130,15 @@ test('release set is self-contained, relocatable and documentation-exact', async
     }, null, 2)}\n`);
 
     command(root, 'git', ['add', '--all']);
-    command(root, 'git', ['commit', '--quiet', '-m', 'fixture']);
+    command(root, 'git', ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com', 'commit', '--quiet', '-m', 'fixture']);
+    buildSettled = false;
     const receipt = await buildReleaseSet(root, destination);
+    buildSettled = true;
     expect(receipt.cleanupFindings).toEqual([]);
     expect(receipt.publicationStatus).toBe('accepted');
+    buildSettled = false;
     const exactRetry = await buildReleaseSet(root, destination);
+    buildSettled = true;
     expect(exactRetry.manifestDigest).toBe(receipt.manifestDigest);
     expect(exactRetry.publicationStatus).toBe('accepted');
     expect(exactRetry.cleanupFindings).toEqual([]);
@@ -177,7 +183,9 @@ test('release set is self-contained, relocatable and documentation-exact', async
     await fs.rename(destination, previous);
     await fs.mkdir(destination);
     await fs.writeFile(path.join(destination, 'foreign.txt'), 'preserve this malformed preimage\n');
+    buildSettled = false;
     const recovered = await buildReleaseSet(root, destination);
+    buildSettled = true;
     const failed = recovered.cleanupFindings[0]!.path;
     expect(failed.startsWith(path.join(publicationParent, `.sec-release-set-failed-${publicationKey}-`))).toBe(true);
     expect(recovered.cleanupFindings).toMatchObject([{
@@ -194,7 +202,9 @@ test('release set is self-contained, relocatable and documentation-exact', async
     await fs.rename(destination, previous);
     await fs.mkdir(destination);
     await fs.writeFile(path.join(destination, 'second-foreign.txt'), 'preserve the second malformed preimage\n');
+    buildSettled = false;
     const retried = await buildReleaseSet(root, destination);
+    buildSettled = true;
     expect(retried.cleanupFindings).toMatchObject([{
       phase: 'failed-release-set',
       path: failed,
@@ -221,10 +231,12 @@ test('release set is self-contained, relocatable and documentation-exact', async
     });
     expect(mismatched.status).not.toBe(0);
     expect(mismatched.stderr).toContain('RUNTIME-LAYOUT-001');
-  } finally {
-    await Promise.all([
-      fs.rm(root, { recursive: true, force: true }),
-      fs.rm(publicationParent, { recursive: true, force: true })
+  }, async () => {
+    // A rejected build may not carry a terminal native writer receipt.
+    if (!buildSettled) return;
+    await settleWorkspaceCleanups([
+      () => fs.rm(root, { recursive: true, force: true }),
+      () => fs.rm(publicationParent, { recursive: true, force: true })
     ]);
-  }
+  });
 }, 30_000);

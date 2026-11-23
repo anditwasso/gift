@@ -9,7 +9,7 @@ import {
   parseActivePointer
 } from '../../src/adapters/self-hosting/control/documentation/document-control-plane-contract.ts';
 
-const ROOT = path.resolve(import.meta.dir, '../..');
+const ROOT = path.resolve(import.meta.dir, '../../..');
 const PACKAGE_DIR = path.join(ROOT, 'config/repository/work-packages');
 
 function defaultBytes(repositoryPath: string): Uint8Array | null {

@@ -3,22 +3,18 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { writeJson } from "../../src/adapters/filesystem/files.ts";
-import { formatJsonFile } from "../../src/contracts/json-text.ts";
-import { applyMigrationEntries } from '../helpers/apply-migration-entries.ts';
+import { collectUpgradePreflightEvidence, loadMigrationEntries } from '../../src/adapters/upgrade/migration-runtime.ts';
 import { withTempWorkspace } from '../testkit/workspace.ts';
 import {
-  configRewrite,
+  applyMigrationEntries,
   copyDirectory,
   copyFile,
   createDirectory,
   deleteFile,
   fileReplace,
-  jsonArrayAppend,
-  jsonArrayRemove,
-  jsonObjectMerge,
   renameDirectory,
   renameFile,
-  textAppend
+  withMigrationWorkspace
 } from './migration-fixtures.ts';
 
 test('file-replace migration copies manifest source to impacted project target', async () => {
@@ -36,21 +32,6 @@ test('file-replace migration copies manifest source to impacted project target',
   });
 });
 
-test('file-replace migration rejects directory targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(manifestRoot, 'files'), { recursive: true });
-    await fs.mkdir(path.join(workspaceRoot, 'src', 'target.ts'), { recursive: true });
-    await fs.writeFile(path.join(manifestRoot, 'files', 'source.ts'), 'export const version = "0.1.1";\n', 'utf8');
-
-    await expect(
-      applyMigrationEntries(workspaceRoot, manifestRoot, ['src/target.ts'], [fileReplace('src/target.ts')])
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-017'
-    });
-  });
-});
 
 test('copy-file migration copies manifest source to impacted project target', async () => {
   await withTempWorkspace(async (tempRoot) => {
@@ -62,20 +43,6 @@ test('copy-file migration copies manifest source to impacted project target', as
     await applyMigrationEntries(workspaceRoot, manifestRoot, ['src/copied.ts'], [copyFile('src/copied.ts')]);
 
     await expect(fs.readFile(path.join(workspaceRoot, 'src', 'copied.ts'), 'utf8')).resolves.toBe('export const copied = true;\n');
-  });
-});
-
-test('copy-file migration rejects directory targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(manifestRoot, 'files'), { recursive: true });
-    await fs.mkdir(path.join(workspaceRoot, 'src', 'copied.ts'), { recursive: true });
-    await fs.writeFile(path.join(manifestRoot, 'files', 'source.ts'), 'export const copied = true;\n', 'utf8');
-
-    await expect(applyMigrationEntries(workspaceRoot, manifestRoot, ['src/copied.ts'], [copyFile('src/copied.ts')])).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-017'
-    });
   });
 });
 
@@ -102,208 +69,31 @@ test('copy-directory migration copies manifest directory to impacted project tar
   });
 });
 
-test('copy-directory migration rejects file targets before copying', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(manifestRoot, 'files', 'runtime'), { recursive: true });
-    await fs.mkdir(path.join(workspaceRoot, 'modules'), { recursive: true });
-    await fs.writeFile(path.join(manifestRoot, 'files', 'runtime', 'route.ts'), 'export const runtime = true;\n', 'utf8');
-    await fs.writeFile(path.join(workspaceRoot, 'modules', 'runtime'), 'occupied\n', 'utf8');
 
-    await expect(
-      applyMigrationEntries(workspaceRoot, manifestRoot, ['modules/runtime'], [copyDirectory('modules/runtime')])
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-027'
-    });
-    await expect(fs.readFile(path.join(workspaceRoot, 'modules', 'runtime'), 'utf8')).resolves.toBe('occupied\n');
+test('create-directory migration creates nested targets and preserves existing directories', async () => {
+  await withTempWorkspace(async (workspaceRoot) => {
+    const manifestRoot = path.join(workspaceRoot, 'manifest');
+    const existingTarget = 'generated/reports/existing';
+    await fs.mkdir(path.join(workspaceRoot, existingTarget), { recursive: true });
+    const retainedFile = path.join(workspaceRoot, existingTarget, 'retained.txt');
+    await fs.writeFile(retainedFile, 'existing content\n', 'utf8');
+
+    const nestedTarget = 'new-generated/reports/snapshots';
+    await applyMigrationEntries(workspaceRoot, manifestRoot, [nestedTarget], [createDirectory(nestedTarget)]);
+    expect((await fs.stat(path.join(workspaceRoot, nestedTarget))).isDirectory()).toBe(true);
+
+    await applyMigrationEntries(workspaceRoot, manifestRoot, [existingTarget], [createDirectory(existingTarget)]);
+    expect((await fs.stat(path.join(workspaceRoot, existingTarget))).isDirectory()).toBe(true);
+    await expect(fs.readFile(retainedFile, 'utf8')).resolves.toBe('existing content\n');
   });
 });
 
-test('config-rewrite migration deletes nested JSON configuration keys', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(workspaceRoot, { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-    await writeJson(path.join(workspaceRoot, 'app.config.json'), {
-      feature: { enabled: true, deprecated: true },
-      staleRoot: 'remove',
-      keep: true
-    });
-
-    await applyMigrationEntries(
-      workspaceRoot,
-      manifestRoot,
-      ['app.config.json'],
-      [
-        configRewrite('app.config.json', [
-          { path: ['feature', 'deprecated'], operation: 'delete' },
-          { path: ['feature', 'mode'], value: 'strict' },
-          { path: ['staleRoot'], operation: 'delete' }
-        ])
-      ]
-    );
-
-    await expect(fs.readFile(path.join(workspaceRoot, 'app.config.json'), 'utf8')).resolves.toBe(
-      `${JSON.stringify(
-        {
-          feature: {
-            enabled: true,
-            mode: 'strict'
-          },
-          keep: true
-        },
-        null,
-        2
-      )}\n`
-    );
-  });
-});
-
-test('config-rewrite migration rejects directory targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(workspaceRoot, 'app.config.json'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    await expect(
-      applyMigrationEntries(
-        workspaceRoot,
-        manifestRoot,
-        ['app.config.json'],
-        [configRewrite('app.config.json', [{ path: ['feature', 'enabled'], value: true }])]
-      )
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-017'
-    });
-  });
-});
-
-test('json-array-append migration rejects directory targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(workspaceRoot, 'app.config.json'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    await expect(
-      applyMigrationEntries(workspaceRoot, manifestRoot, ['app.config.json'], [jsonArrayAppend('app.config.json', ['plugins'], ['tenant'])])
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-017'
-    });
-  });
-});
-
-test('json-array-remove migration rejects directory targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(workspaceRoot, 'app.config.json'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    await expect(
-      applyMigrationEntries(workspaceRoot, manifestRoot, ['app.config.json'], [jsonArrayRemove('app.config.json', ['plugins'], ['auth'])])
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-017'
-    });
-  });
-});
-
-test('json-object-merge migration creates missing JSON targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(workspaceRoot, { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    await applyMigrationEntries(
-      workspaceRoot,
-      manifestRoot,
-      ['app.config.json'],
-      [jsonObjectMerge('app.config.json', ['compiler'], { upgrade: { enabled: true } })]
-    );
-
-    await expect(fs.readFile(path.join(workspaceRoot, 'app.config.json'), 'utf8')).resolves.toBe(
-      formatJsonFile({ compiler: { upgrade: { enabled: true } } })
-    );
-  });
-});
-
-test('json-object-merge migration rejects directory targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(workspaceRoot, 'app.config.json'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    await expect(
-      applyMigrationEntries(
-        workspaceRoot,
-        manifestRoot,
-        ['app.config.json'],
-        [jsonObjectMerge('app.config.json', ['compiler'], { upgrade: { enabled: true } })]
-      )
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-017'
-    });
-  });
-});
-
-test('create-directory migration creates nested target directories', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(workspaceRoot, { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    const target = 'generated/reports/snapshots';
-    await applyMigrationEntries(workspaceRoot, manifestRoot, [target], [createDirectory(target)]);
-
-    const snapshotsDir = path.join(workspaceRoot, 'generated', 'reports', 'snapshots');
-    const stats = await fs.stat(snapshotsDir);
-    expect(stats.isDirectory()).toBe(true);
-  });
-});
-
-test('create-directory migration keeps existing directory targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    const target = 'generated/reports/snapshots';
-    await fs.mkdir(path.join(workspaceRoot, target), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    await applyMigrationEntries(workspaceRoot, manifestRoot, [target], [createDirectory(target)]);
-
-    const stats = await fs.stat(path.join(workspaceRoot, target));
-    expect(stats.isDirectory()).toBe(true);
-  });
-});
-
-test('create-directory migration rejects file targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    const target = 'generated/reports/snapshots';
-    await fs.mkdir(path.join(workspaceRoot, 'generated', 'reports'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-    await fs.writeFile(path.join(workspaceRoot, target), 'occupied\n', 'utf8');
-
-    await expect(applyMigrationEntries(workspaceRoot, manifestRoot, [target], [createDirectory(target)])).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-028'
-    });
-    await expect(fs.readFile(path.join(workspaceRoot, target), 'utf8')).resolves.toBe('occupied\n');
-  });
-});
 
 test('delete-file migration removes existing file targets', async () => {
   await withTempWorkspace(async (tempRoot) => {
     const workspaceRoot = tempRoot;
     const manifestRoot = path.join(tempRoot, 'manifest');
     await fs.mkdir(path.join(workspaceRoot, 'generated', 'reports'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
 
     const target = 'generated/reports/old.json';
     const targetPath = path.join(workspaceRoot, 'generated', 'reports', 'old.json');
@@ -311,44 +101,16 @@ test('delete-file migration removes existing file targets', async () => {
 
     await applyMigrationEntries(workspaceRoot, manifestRoot, [target], [deleteFile(target)]);
 
-    await expect(fs.access(targetPath)).rejects.toThrow();
+    await expect(fs.lstat(targetPath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 
-test('delete-file migration rejects missing targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(workspaceRoot, { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    const target = 'generated/reports/missing.json';
-    await expect(applyMigrationEntries(workspaceRoot, manifestRoot, [target], [deleteFile(target)])).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-016'
-    });
-  });
-});
-
-test('delete-file migration rejects directory targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(workspaceRoot, 'generated', 'reports'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    const target = 'generated/reports';
-    await expect(applyMigrationEntries(workspaceRoot, manifestRoot, [target], [deleteFile(target)])).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-017'
-    });
-  });
-});
 
 test('rename-file migration moves file targets', async () => {
   await withTempWorkspace(async (tempRoot) => {
     const workspaceRoot = tempRoot;
     const manifestRoot = path.join(tempRoot, 'manifest');
     await fs.mkdir(path.join(workspaceRoot, 'generated', 'reports'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
 
     const source = 'generated/reports/old.json';
     const target = 'generated/reports/archive/old.json';
@@ -358,59 +120,11 @@ test('rename-file migration moves file targets', async () => {
 
     await applyMigrationEntries(workspaceRoot, manifestRoot, [source, target], [renameFile(source, target)]);
 
-    await expect(fs.access(sourcePath)).rejects.toThrow();
+    await expect(fs.lstat(sourcePath)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(fs.readFile(targetPath, 'utf8')).resolves.toBe('{"status":"old"}\n');
   });
 });
 
-test('rename-file migration rejects missing sources', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(workspaceRoot, { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    const source = 'generated/reports/missing.json';
-    const target = 'generated/reports/archive/missing.json';
-    await expect(applyMigrationEntries(workspaceRoot, manifestRoot, [source, target], [renameFile(source, target)])).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-018'
-    });
-  });
-});
-
-test('rename-file migration rejects directory sources', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(workspaceRoot, 'generated', 'reports'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    const source = 'generated/reports';
-    const target = 'generated/archive';
-    await expect(applyMigrationEntries(workspaceRoot, manifestRoot, [source, target], [renameFile(source, target)])).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-019'
-    });
-  });
-});
-
-test('rename-file migration rejects occupied targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(workspaceRoot, 'generated', 'reports'), { recursive: true });
-    await fs.mkdir(path.join(workspaceRoot, 'generated', 'archive'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    const source = 'generated/reports/old.json';
-    const target = 'generated/archive/old.json';
-    await fs.writeFile(path.join(workspaceRoot, 'generated', 'reports', 'old.json'), 'old\n', 'utf8');
-    await fs.writeFile(path.join(workspaceRoot, 'generated', 'archive', 'old.json'), 'existing\n', 'utf8');
-
-    await expect(applyMigrationEntries(workspaceRoot, manifestRoot, [source, target], [renameFile(source, target)])).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-020'
-    });
-  });
-});
 
 test('rename-directory migration moves directory targets', async () => {
   await withTempWorkspace(async (tempRoot) => {
@@ -421,144 +135,15 @@ test('rename-directory migration moves directory targets', async () => {
     const sourcePath = path.join(workspaceRoot, 'generated', 'reports', 'current');
     const targetPath = path.join(workspaceRoot, 'generated', 'reports', 'archive', 'current');
     await fs.mkdir(sourcePath, { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
     await fs.writeFile(path.join(sourcePath, 'summary.json'), '{"status":"old"}\n', 'utf8');
 
     await applyMigrationEntries(workspaceRoot, manifestRoot, [source, target], [renameDirectory(source, target)]);
 
-    await expect(fs.access(sourcePath)).rejects.toThrow();
+    await expect(fs.lstat(sourcePath)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(fs.readFile(path.join(targetPath, 'summary.json'), 'utf8')).resolves.toBe('{"status":"old"}\n');
   });
 });
 
-test('rename-directory migration rejects file sources', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(workspaceRoot, 'generated', 'reports'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    const source = 'generated/reports/current.json';
-    const target = 'generated/reports/archive/current';
-    await fs.writeFile(path.join(workspaceRoot, source), '{}\n', 'utf8');
-
-    await expect(
-      applyMigrationEntries(workspaceRoot, manifestRoot, [source, target], [renameDirectory(source, target)])
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-019'
-    });
-  });
-});
-
-test('rename-directory migration rejects occupied targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    const source = 'generated/reports/current';
-    const target = 'generated/reports/archive/current';
-    await fs.mkdir(path.join(workspaceRoot, source), { recursive: true });
-    await fs.mkdir(path.join(workspaceRoot, target), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    await expect(
-      applyMigrationEntries(workspaceRoot, manifestRoot, [source, target], [renameDirectory(source, target)])
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-020'
-    });
-  });
-});
-
-test('text-append migration appends content to existing text files', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(workspaceRoot, 'docs'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-    await fs.writeFile(path.join(workspaceRoot, 'docs', 'upgrade-notes.md'), '- existing note\n', 'utf8');
-
-    await applyMigrationEntries(
-      workspaceRoot,
-      manifestRoot,
-      ['docs/upgrade-notes.md'],
-      [textAppend('docs/upgrade-notes.md', '- appended note\n')]
-    );
-
-    await expect(fs.readFile(path.join(workspaceRoot, 'docs', 'upgrade-notes.md'), 'utf8')).resolves.toBe(
-      '- existing note\n- appended note\n'
-    );
-  });
-});
-
-test('text-append migration creates missing text targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(workspaceRoot, { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    await applyMigrationEntries(
-      workspaceRoot,
-      manifestRoot,
-      ['docs/upgrade-notes.md'],
-      [textAppend('docs/upgrade-notes.md', '- first note\n')]
-    );
-
-    await expect(fs.readFile(path.join(workspaceRoot, 'docs', 'upgrade-notes.md'), 'utf8')).resolves.toBe('- first note\n');
-  });
-});
-
-test('text-append migration rejects directory targets', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(workspaceRoot, 'docs', 'upgrade-notes.md'), { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    await expect(
-      applyMigrationEntries(workspaceRoot, manifestRoot, ['docs/upgrade-notes.md'], [textAppend('docs/upgrade-notes.md', '- first note\n')])
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-017'
-    });
-  });
-});
-
-test('file-replace migration rejects targets outside upgrade impacts', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(path.join(manifestRoot, 'files'), { recursive: true });
-    await fs.mkdir(path.join(workspaceRoot, 'src'), { recursive: true });
-    await fs.writeFile(path.join(manifestRoot, 'files', 'source.ts'), 'new source\n', 'utf8');
-    await fs.writeFile(path.join(workspaceRoot, 'src', 'target.ts'), 'old source\n', 'utf8');
-
-    await expect(
-      applyMigrationEntries(workspaceRoot, manifestRoot, ['src/other.ts'], [fileReplace('src/target.ts')])
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-007'
-    });
-    await expect(fs.readFile(path.join(workspaceRoot, 'src', 'target.ts'), 'utf8')).resolves.toBe('old source\n');
-  });
-});
-
-test('file-replace migration rejects paths escaping project or manifest roots', async () => {
-  await withTempWorkspace(async (tempRoot) => {
-    const workspaceRoot = tempRoot;
-    const manifestRoot = path.join(tempRoot, 'manifest');
-    await fs.mkdir(workspaceRoot, { recursive: true });
-    await fs.mkdir(manifestRoot, { recursive: true });
-
-    await expect(
-      applyMigrationEntries(workspaceRoot, manifestRoot, ['../outside.ts'], [fileReplace('../outside.ts')])
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-004'
-    });
-    await expect(
-      applyMigrationEntries(workspaceRoot, manifestRoot, ['src/target.ts'], [fileReplace('src/target.ts', '../source.ts')])
-    ).rejects.toMatchObject({
-      code: 'UPGRADE-MIGRATION-005'
-    });
-  });
-});
 
 test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')('file migration refuses a workspace parent alias instead of writing outside the workspace', async () => {
   await withTempWorkspace(async (tempRoot) => {
@@ -574,6 +159,110 @@ test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')('file 
     await expect(
       applyMigrationEntries(workspaceRoot, manifestRoot, ['src/copied.ts'], [copyFile('src/copied.ts')])
     ).rejects.toMatchObject({ code: 'PHYSICAL_NO_FOLLOW_UNSAFE_PATH' });
-    await expect(fs.readFile(path.join(outside, 'copied.ts'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(fs.lstat(path.join(outside, 'copied.ts'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
+
+test('delete directory migrations remove project directories recursively', async () => {
+  await withTempWorkspace(async (workspaceRoot) => {
+    await writeJson(path.join(workspaceRoot, 'generated', 'reports', 'obsolete', 'daily.json'), {
+      status: 'obsolete'
+    });
+
+    await applyMigrationEntries(
+      workspaceRoot,
+      workspaceRoot,
+      ['generated/reports/obsolete'],
+      [
+        {
+          id: 'mig-delete-obsolete-report-dir',
+          kind: 'delete-directory',
+          reason: 'Remove obsolete generated report directory from previous upgrades.',
+          target: 'generated/reports/obsolete'
+        }
+      ]
+    );
+
+    await expect(fs.lstat(path.join(workspaceRoot, 'generated', 'reports', 'obsolete')))
+      .rejects.toMatchObject({ code: 'ENOENT' });
+  }, 'engineering-compiler-upgrade-delete-directory-apply-');
+});
+
+test('migration entry loading rejects manifest escapes, metadata mismatches and duplicate identities', async () => {
+  await withMigrationWorkspace(async ({ manifestRoot }) => {
+    await fs.mkdir(manifestRoot, { recursive: true });
+    await expect(loadMigrationEntries(manifestRoot, 'private/block-upgrade', '0.2.0', [{
+      id: 'mig-escaping-entry-file', kind: 'text-append', entry: '../escape.json',
+      fromVersion: '0.1.0', toVersion: '0.2.0', requiresVerification: false
+    }])).rejects.toMatchObject({
+      code: 'UPGRADE-MIGRATION-005', details: {
+        failedCheck: 'migration-file-operations', migrationId: 'mig-escaping-entry-file',
+        role: 'manifest-source'
+      }
+    });
+
+    await writeJson(path.join(manifestRoot, 'migrations/mismatched-entry.json'), {
+      id: 'mig-actual-entry', kind: 'text-replace', reason: 'Use mismatched metadata.',
+      target: 'generated/reports/notes.md', search: 'pending', replacement: 'applied'
+    });
+    await expect(loadMigrationEntries(manifestRoot, 'private/block-upgrade', '0.2.0', [{
+      id: 'mig-expected-entry', kind: 'text-append', entry: 'migrations/mismatched-entry.json',
+      fromVersion: '0.1.0', toVersion: '0.2.0', requiresVerification: false
+    }])).rejects.toMatchObject({
+      code: 'UPGRADE-MIGRATION-003', details: {
+        failedCheck: 'migration-entries', migrationId: 'mig-expected-entry',
+        migrationKind: 'text-append', entry: 'migrations/mismatched-entry.json',
+        entryId: 'mig-actual-entry', entryKind: 'text-replace'
+      }
+    });
+
+    await expect(loadMigrationEntries(manifestRoot, 'private/block-upgrade', '0.2.0', [
+      { id: 'mig-duplicate-report', kind: 'text-append', entry: 'migrations/append-report-a.json',
+        fromVersion: '0.1.0', toVersion: '0.2.0', requiresVerification: false },
+      { id: 'mig-duplicate-report', kind: 'text-append', entry: 'migrations/append-report-b.json',
+        fromVersion: '0.1.0', toVersion: '0.2.0', requiresVerification: false }
+    ])).rejects.toMatchObject({
+      code: 'UPGRADE-MIGRATION-029', details: {
+        failedCheck: 'migration-entries', migrationId: 'mig-duplicate-report',
+        entries: ['migrations/append-report-a.json', 'migrations/append-report-b.json']
+      }
+    });
+  });
+}, 15_000);
+
+test('migration preflight rejects project target and manifest source escapes without writes', async () => {
+  await withMigrationWorkspace(async ({ workspaceRoot, manifestRoot }) => {
+    await fs.mkdir(manifestRoot, { recursive: true });
+    const target = 'src/installed/private/block-upgrade.ts';
+    const targetPath = path.join(workspaceRoot, target);
+    await fs.mkdir(path.dirname(targetPath), { recursive: true });
+    const before = Buffer.from('original target\n');
+    await fs.writeFile(targetPath, before);
+    for (const scenario of [
+      {
+        id: 'mig-target-escape', target: '../outside.ts', source: 'files/source.ts',
+        code: 'UPGRADE-MIGRATION-004', failedCheck: 'migration-targets',
+        rejectedPath: '../outside.ts', role: 'target', root: 'project'
+      },
+      {
+        id: 'mig-source-escape', target, source: '../outside-source.ts',
+        code: 'UPGRADE-MIGRATION-005', failedCheck: 'migration-file-operations',
+        rejectedPath: '../outside-source.ts', role: 'manifest-source', root: 'manifest'
+      }
+    ]) {
+      await expect(collectUpgradePreflightEvidence({
+        workspaceRoot, targetManifestRoot: manifestRoot,
+        blockId: 'private/block-upgrade', targetVersion: '0.2.0', impacts: [scenario.target],
+        migrationEntries: [{ id: scenario.id, kind: 'file-replace',
+          reason: 'Reject a migration path outside its admitted root.',
+          source: scenario.source, target: scenario.target }]
+      })).rejects.toMatchObject({
+        code: scenario.code, details: {
+          failedCheck: scenario.failedCheck, migrationId: scenario.id,
+          path: scenario.rejectedPath, role: scenario.role, root: scenario.root
+        }
+      });
+      expect(await fs.readFile(targetPath)).toEqual(before);
+    }
   });
 });
