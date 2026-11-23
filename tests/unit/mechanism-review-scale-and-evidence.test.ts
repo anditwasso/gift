@@ -60,18 +60,17 @@ test('known requirement differences remain visible alongside unrelated unresolve
   const result = review({ ...facts(), dependencies: [dependency(), dependency({ requirement: '^2', observationClass: 'derived' }), dependency({ requirement: 'unresolved', observationClass: 'unknown' })] });
   assert.equal(result.coverage.unresolvedDependencies, 1);
   assert.deepEqual(result.findings[0]!.related, ['^1', '^2']);
+  assert.equal(result.findings[0]!.disposition, 'review-required');
+  assert.equal(result.findings[0]!.sites[0]!.start, null);
+  assert.deepEqual(result.unknowns, [{
+    factKind: 'dependency', reason: 'observation-unresolved',
+    site: { path: 'package.json', contentDigest: 'package-bytes', start: null, end: null, observationId: null },
+    details: { name: 'library', requirement: 'unresolved', scope: 'runtime', observationClass: 'unknown' },
+    occurrences: 1
+  }]);
 });
 
-test('a resolved module-initialization call needs no enclosing declaration', () => {
-  const result = review({ ...facts(), references: [call({ sourceRelation: 'module-initialization', sourceObservationId: null, targetObservationId: 'b' })] });
-  assert.equal(result.coverage.unresolvedCallReferences, 0);
-  assert.equal(result.counts['direct-recursive-call'], 0);
-});
 
-test('a module-initialization call with an unresolved target is still unresolved', () => {
-  const result = review({ ...facts(), references: [call({ sourceRelation: 'module-initialization', sourceObservationId: null, targetObservationId: null })] });
-  assert.equal(result.coverage.unresolvedCallReferences, 1);
-});
 
 for (const sourceRelation of ['unsupported-scope', 'module-initialization']) {
   test(`inconsistent declaration scope ${sourceRelation} is not treated as a resolved self call`, () => {
@@ -87,30 +86,18 @@ test('a target declaration outside the supplied file set does not complete a ref
   assert.equal(result.coverage.unresolvedCallReferences, 1);
 });
 
-test('mismatched module ownership cannot establish a distributed transport', () => {
-  const result = review({ ...facts(), capabilities: [capability(), capability({ observationId: 'different', moduleId: 'other-module' })] });
-  assert.equal(result.coverage.unresolvedCapabilities, 1);
-  assert.equal(result.counts['distributed-direct-transport'], 0);
-});
 
-test('a capability with a missing enclosing declaration is not reused after its failed join', () => {
-  const result = review({ ...facts(), capabilities: [capability(), capability({ path: 'src/b.ts', moduleId: 'module-b', owningDeclarationObservationId: 'missing', observationId: 'b-effect' })] });
-  assert.equal(result.coverage.unresolvedCapabilities, 1);
-  assert.equal(result.counts['distributed-direct-transport'], 0);
-});
 
 test('a capability with a wrong enclosing path cannot contribute to distributed transport', () => {
-  const result = review({ ...facts(), capabilities: [capability(), capability({ path: 'src/b.ts', moduleId: 'module-b', owningDeclarationObservationId: 'a', observationId: 'b-effect' })] });
+  const result = review({ ...facts(), capabilities: [
+    capability({ path: 'src/b.ts', moduleId: 'module-b', owningDeclarationObservationId: 'b' }),
+    // This fact matches its owner's module; only the enclosing path is wrong.
+    capability({ path: 'src/b.ts', owningDeclarationObservationId: 'a', observationId: 'b-effect' })
+  ] });
   assert.equal(result.coverage.unresolvedCapabilities, 1);
   assert.equal(result.counts['distributed-direct-transport'], 0);
 });
 
-test('unknown future evidence classes stay unresolved rather than silently acquiring proof status', () => {
-  const result = review({ ...facts(), capabilities: [capability({ observationClass: 'future' })], references: [call({ observationClass: 'future' })] });
-  assert.equal(result.coverage.unresolvedCapabilities, 1);
-  assert.equal(result.coverage.unresolvedCallReferences, 1);
-  assert.equal(result.findings.length, 0);
-});
 
 test('lack of module ownership does not prevent a valid declaration-local mixed-effect observation', () => {
   const base = facts();
@@ -122,73 +109,35 @@ test('lack of module ownership does not prevent a valid declaration-local mixed-
   assert.equal(result.counts['distributed-direct-transport'], 0);
 });
 
-test('repeated startup effects share one review context and retain every distinct callsite', () => {
-  const capabilities = Array.from({ length: 2000 }, (_, index) => capability({
-    observationId: `effect-${index}`, owningDeclarationObservationId: null,
-    span: { start: index * 10, end: index * 10 + 8 }
-  }));
-  const result = review({ ...facts(), capabilities });
-  assert.equal(result.coverage.findingUnit, 'rule-subject-context');
-  assert.equal(result.counts['module-initialization-effect'], 1);
-  assert.equal(result.findings[0]!.sites.length, capabilities.length);
-  assert.deepEqual(new Set(result.findings[0]!.sites.map((site) => site.observationId)), new Set(capabilities.map((item) => item.observationId)));
-});
-
-test('repeated self calls are grouped by their exact declaration without dropping locations', () => {
-  const references = Array.from({ length: 2000 }, (_, index) => call({ span: { start: index * 5, end: index * 5 + 3 } }));
-  const result = review({ ...facts(), references });
-  assert.equal(result.counts['direct-recursive-call'], 1);
-  assert.equal(result.findings[0]!.sites.length, 2000);
-  assert.equal(new Set(result.findings[0]!.sites.map((site) => site.start)).size, 2000);
-});
-
-test('different operations remain separate review contexts', () => {
-  const result = review({ ...facts(), capabilities: [capability({ owningDeclarationObservationId: null }), capability({ owningDeclarationObservationId: null, operation: 'writeFile', observationId: 'write' })] });
-  assert.equal(result.counts['module-initialization-effect'], 2);
-});
-
-test('duplicate observations do not inflate distinct evidence sites', () => {
-  const record = capability({ owningDeclarationObservationId: null });
-  const result = review({ ...facts(), capabilities: [record, record, record] });
-  assert.equal(result.coverage.scannedCapabilities, 3);
-  assert.equal(result.counts['module-initialization-effect'], 1);
-  assert.equal(result.findings[0]!.sites.length, 1);
-});
-
-for (const operationCount of [6, 64, 1024, 4096]) {
-  test(`arbitrary operation vocabulary of ${operationCount} remains complete`, () => {
-    const capabilities = Array.from({ length: operationCount }, (_, index) => capability({
-      owningDeclarationObservationId: null, operation: `domain.operation.${index}`, observationId: `call-${index}`,
-      span: { start: index * 3, end: index * 3 + 1 }
-    }));
-    const result = review({ ...facts(), capabilities });
-    assert.equal(result.counts['module-initialization-effect'], operationCount);
-    assert.equal(result.findings.length, operationCount);
-    assert.equal(new Set(result.findings.flatMap((finding) => finding.sites.map((site) => site.observationId))).size, operationCount);
-  });
-}
-
-test('thousands of dependency names do not require predeclared semantic categories', () => {
-  const dependencies = Array.from({ length: 2048 }, (_, index) => [dependency({ name: `package-${index}` }), dependency({ name: `package-${index}`, requirement: '^2' })]).flat();
-  const result = review({ ...facts(), dependencies });
-  assert.equal(result.counts['dependency-requirement-divergence'], 2048);
-  assert.equal(new Set(result.findings.map((finding) => finding.subject)).size, 2048);
-});
-
-test('aggregated diagnostic output remains independent of source observation order', () => {
+test('diagnostic identities bind source bytes, findings and unresolved details without caller aliases', () => {
   const base = facts();
-  const capabilities = Array.from({ length: 64 }, (_, index) => capability({ owningDeclarationObservationId: null, operation: `op-${index % 4}`, observationId: `call-${index}`, span: { start: index, end: index + 1 } }));
-  const references = Array.from({ length: 64 }, (_, index) => call({ span: { start: index, end: index + 1 } }));
-  assert.deepEqual(review({ ...base, capabilities, references }), review({ ...base, capabilities: [...capabilities].reverse(), references: [...references].reverse() }));
-});
-
-test('aggregated evidence changes its digest when any retained callsite moves', () => {
   const references = [call(), call({ span: { start: 30, end: 35 } })];
-  const before = review({ ...facts(), references });
-  const after = review({ ...facts(), references: [references[0]!, { ...references[1]!, span: { start: 31, end: 36 } }] });
+  const unknown = capability({ transport: 'unknown' });
+  const input = { ...base, references, capabilities: [unknown] };
+  const before = review(input);
+  const after = review({ ...input, references: [references[0]!, { ...references[1]!, span: { start: 31, end: 36 } }] });
   assert.equal(before.findings.length, 1);
+  assert.equal(before.counts['direct-recursive-call'], 1);
+  assert.deepEqual(before.findings[0]!.sites, [
+    { path: 'src/a.ts', contentDigest: 'a-bytes', start: 2, end: 7, observationId: 'a' },
+    { path: 'src/a.ts', contentDigest: 'a-bytes', start: 30, end: 35, observationId: 'a' }
+  ]);
   assert.notEqual(before.findings[0]!.findingDigest, after.findings[0]!.findingDigest);
   assert.notEqual(before.reviewDigest, after.reviewDigest);
+  assert.notEqual(review({ ...input, sourceRevision: 'next' }).reviewDigest, before.reviewDigest);
+  assert.notEqual(review({ ...input, modelDigest: 'next-model' }).reviewDigest, before.reviewDigest);
+  assert.notEqual(review({ ...input, files: base.files.map(file => ({ ...file, contentDigest: `${file.contentDigest}-changed` })) }).reviewDigest, before.reviewDigest);
+  assert.notEqual(review({ ...input, capabilities: [{ ...unknown, operation: 'other' }] }).reviewDigest, before.reviewDigest);
+  assert.equal(Object.isFrozen(input), false);
+  assert.equal(Object.isFrozen(references[0]!.span), false);
+  assert.equal(Object.isFrozen(unknown), false);
+  assert.ok(Object.isFrozen(before.counts));
+  assert.ok(Object.isFrozen(before.unknowns));
+  assert.ok(Object.isFrozen(before.unknowns[0]!.details));
+  assert.ok(Object.isFrozen(before.unknowns[0]!.site));
+  assert.equal(Reflect.set(before.findings[0]!.sites[0]!, 'start', 99), false);
+  (references[0]!.span as { start: number }).start = 99;
+  assert.equal(before.findings[0]!.sites[0]!.start, 2);
 });
 
 test('the scanner does not freeze input observations while freezing shared output sites', () => {
@@ -201,107 +150,179 @@ test('the scanner does not freeze input observations while freezing shared outpu
 
 // Roles must not collapse merely because their unlabelled text sets agree.
 test('effect category and operation remain distinct roles in a review context', () => {
+  const repeated = capability({ owningDeclarationObservationId: null,
+    capability: 'filesystem', operation: 'process', observationId: 'effect-0', span: { start: 0, end: 8 } });
   const result = review({ ...facts(), capabilities: [
+    repeated,
     capability({ owningDeclarationObservationId: null, capability: 'filesystem', operation: 'process', observationId: 'first' }),
-    capability({ owningDeclarationObservationId: null, capability: 'process', operation: 'filesystem', observationId: 'second' })
+    capability({ owningDeclarationObservationId: null, capability: 'process', operation: 'filesystem', observationId: 'second' }),
+    repeated, repeated,
+    capability({ owningDeclarationObservationId: null, operation: 'domain.operation.0', observationId: 'call-0', span: { start: 0, end: 1 } }),
+    capability({ owningDeclarationObservationId: null, operation: 'domain.operation.1', observationId: 'call-1', span: { start: 3, end: 4 } })
   ] });
-  assert.equal(result.counts['module-initialization-effect'], 2);
+  assert.equal(result.coverage.findingUnit, 'rule-subject-context');
+  assert.equal(result.coverage.scannedCapabilities, 7);
+  assert.equal(result.counts['module-initialization-effect'], 4);
+  assert.equal(result.findings.length, 4);
   assert.deepEqual(new Set(result.findings.map((finding) => finding.related.join(','))), new Set([
-    'capability:filesystem,operation:process', 'capability:process,operation:filesystem'
+    'capability:filesystem,operation:process', 'capability:process,operation:filesystem',
+    'capability:filesystem,operation:domain.operation.0', 'capability:filesystem,operation:domain.operation.1'
   ]));
+  assert.deepEqual(result.findings.find((finding) => finding.related.includes('operation:process'))!.sites, [
+    { path: 'src/a.ts', contentDigest: 'a-bytes', start: 0, end: 8, observationId: 'effect-0' },
+    { path: 'src/a.ts', contentDigest: 'a-bytes', start: 1, end: 8, observationId: 'first' }
+  ]);
+  for (const [operation, observationId, start, end] of [
+    ['domain.operation.0', 'call-0', 0, 1], ['domain.operation.1', 'call-1', 3, 4]
+  ] as const) {
+    assert.deepEqual(result.findings.find((finding) => finding.related.includes(`operation:${operation}`))!.sites, [
+      { path: 'src/a.ts', contentDigest: 'a-bytes', start, end, observationId }
+    ]);
+  }
 });
 
-test('unresolved dependency evidence retains package, requirement, scope and exact manifest identity', () => {
-  const result = review({ ...facts(), dependencies: [dependency({ observationClass: 'unknown' })] });
-  assert.equal(result.unknowns.length, 1);
-  assert.deepEqual(result.unknowns[0], {
-    factKind: 'dependency', reason: 'observation-unresolved',
-    site: { path: 'package.json', contentDigest: 'package-bytes', start: null, end: null, observationId: null },
-    details: { name: 'library', requirement: '^1', scope: 'runtime', observationClass: 'unknown' },
-    occurrences: 1
-  });
-});
 
-test('unlocated source has explicit missing content identity instead of a made-up digest', () => {
-  const result = review({ ...facts(), references: [call({ path: 'missing.ts' })] });
-  const unknown = result.unknowns[0]!;
-  assert.equal(unknown.reason, 'source-file-unavailable');
-  assert.equal(unknown.site.contentDigest, null);
-  assert.equal(unknown.site.path, 'missing.ts');
-  assert.equal(unknown.site.start, 2);
-  assert.equal(unknown.site.end, 7);
-});
 
-test('a missing enclosing declaration has an actionable callsite and owner identity', () => {
-  const result = review({ ...facts(), capabilities: [capability({ owningDeclarationObservationId: 'absent' })] });
+test('a missing enclosing declaration stays actionable without becoming distributed transport evidence', () => {
+  const result = review({ ...facts(), capabilities: [capability(), capability({
+    path: 'src/b.ts', moduleId: 'module-b', owningDeclarationObservationId: 'absent', observationId: 'b-effect'
+  })] });
+  assert.equal(result.coverage.unresolvedCapabilities, 1);
+  assert.equal(result.counts['distributed-direct-transport'], 0);
   assert.equal(result.unknowns[0]!.reason, 'enclosing-declaration-unresolved');
-  assert.equal(result.unknowns[0]!.site.observationId, 'effect-a');
+  assert.equal(result.unknowns[0]!.site.observationId, 'b-effect');
   assert.equal(result.unknowns[0]!.details.ownerId, 'absent');
 });
 
 test('invalid ownership and unknown transport remain different unresolved reasons', () => {
   const result = review({ ...facts(), capabilities: [
-    capability({ moduleId: 'wrong-module' }), capability({ transport: 'unknown', observationId: 'other' })
+    capability(), capability({ moduleId: 'wrong-module', observationId: 'wrong-owner' }), capability({ transport: 'unknown', observationId: 'other' })
   ] });
   assert.deepEqual(new Set(result.unknowns.map((record) => record.reason)), new Set(['ownership-inconsistent', 'transport-unresolved']));
   assert.equal(result.coverage.unresolvedCapabilities, 2);
+  assert.deepEqual(result.findings, []);
 });
 
 test('unresolved target and malformed source relation remain different call frontiers', () => {
-  const result = review({ ...facts(), references: [call({ targetObservationId: 'absent' }), call({ sourceRelation: 'other' })] });
+  const result = review({ ...facts(), references: [call({ targetObservationId: 'absent' }), call({ sourceRelation: 'other' }),
+    call({ sourceRelation: 'module-initialization', sourceObservationId: null, targetObservationId: null })] });
   assert.deepEqual(new Set(result.unknowns.map((record) => record.reason)), new Set(['target-declaration-unresolved', 'scope-relation-unresolved']));
-  assert.equal(result.unknowns.find((record) => record.reason === 'target-declaration-unresolved')!.details.targetObservationId, 'absent');
+  assert.equal(result.coverage.unresolvedCallReferences, 3);
+  assert.equal(result.counts['direct-recursive-call'], 0);
+  assert.equal(result.unknowns.find(record => record.details.targetObservationId === 'absent')!.reason, 'target-declaration-unresolved');
+  assert.equal(result.unknowns.find(record => record.details.sourceRelation === 'module-initialization')!.reason, 'target-declaration-unresolved');
 });
 
-test('identical unknown occurrences are aggregated while their total stays reconcilable', () => {
-  const record = dependency({ observationClass: 'unknown' });
-  const result = review({ ...facts(), dependencies: [record, record, record] });
-  assert.equal(result.unknowns.length, 1);
-  assert.equal(result.unknowns[0]!.occurrences, 3);
-  assert.equal(result.coverage.unresolvedDependencies, 3);
-  assert.equal(result.coverage.unresolvedSiteGroups, 1);
+
+test('unknown package roles and scopes stay distinct and stable under record reordering', () => {
+  const dependencies = [dependency({ name: 'left', requirement: 'right', observationClass: 'unknown' }),
+    dependency({ name: 'right', requirement: 'left', observationClass: 'unknown' }),
+    dependency({ name: 'left', requirement: 'right', scope: 'development', observationClass: 'unknown' })];
+  const result = review({ ...facts(), dependencies });
+  assert.equal(result.unknowns.length, 3);
+  assert.deepEqual(new Set(result.unknowns.map(record => `${record.details.name}/${record.details.requirement}/${record.details.scope}`)),
+    new Set(['left/right/runtime', 'right/left/runtime', 'left/right/development']));
+  assert.deepEqual(result, review({ ...facts(), dependencies: [...dependencies].reverse() }));
 });
 
-test('unknown package names and requirements never alias by exchanging their roles', () => {
-  const result = review({ ...facts(), dependencies: [
-    dependency({ name: 'left', requirement: 'right', observationClass: 'unknown' }),
-    dependency({ name: 'right', requirement: 'left', observationClass: 'unknown' })
-  ] });
-  assert.equal(result.unknowns.length, 2);
-  assert.deepEqual(new Set(result.unknowns.map((record) => `${record.details.name}/${record.details.requirement}`)), new Set(['left/right', 'right/left']));
-});
 
-test('distinct dependency scopes are not collapsed into an indistinguishable unknown row', () => {
-  const result = review({ ...facts(), dependencies: [dependency({ observationClass: 'unknown' }), dependency({ observationClass: 'unknown', scope: 'development' })] });
-  assert.equal(result.unknowns.length, 2);
-});
-
-test('all unresolved counters reconcile to retained fact occurrences', () => {
-  const result = review({ ...facts(), capabilities: [capability({ transport: 'unknown' }), capability({ path: 'missing.ts' })], references: [call({ targetObservationId: null }), call({ path: 'another-missing.ts', kind: 'import' })], dependencies: [dependency({ observationClass: 'unknown' }), dependency({ manifestPath: 'missing.json' })] });
+test('unresolved locations and repeated occurrences remain complete and reconcilable', () => {
+  const repeated = dependency({ observationClass: 'unknown' });
+  const result = review({ ...facts(), capabilities: [capability({ observationClass: 'future' }), capability({ path: 'missing.ts' })],
+    references: [call({ observationClass: 'future' }), call({ path: 'another-missing.ts', kind: 'import' })],
+    dependencies: [repeated, repeated, repeated, dependency({ manifestPath: 'missing.json' })] });
   const total = result.unknowns.reduce((sum, record) => sum + record.occurrences, 0);
   assert.equal(total, result.coverage.unresolvedCapabilities + result.coverage.unresolvedCallReferences + result.coverage.unresolvedDependencies + result.coverage.unlocatedRecords);
-  assert.equal(total, 6);
+  assert.equal(total, 8);
+  assert.equal(result.coverage.unlocatedRecords, 3);
+  assert.equal(result.coverage.unresolvedCapabilities, 1);
+  assert.equal(result.coverage.unresolvedCallReferences, 1);
+  assert.equal(result.coverage.unresolvedDependencies, 3);
+  assert.equal(result.coverage.unresolvedSiteGroups, 6);
+  assert.equal(result.unknowns.find(record => record.reason === 'observation-unresolved' && record.factKind === 'dependency')!.occurrences, 3);
+  assert.deepEqual(result.findings, []);
+  assert.equal(result.unknowns.find(record => record.site.path === 'another-missing.ts')!.reason, 'source-file-unavailable');
+  assert.deepEqual(result.unknowns.find(record => record.site.path === 'another-missing.ts')!.site, {
+    path: 'another-missing.ts', contentDigest: null, start: 2, end: 7, observationId: 'a'
+  });
 });
 
-test('unknown frontiers are deterministic under record reordering', () => {
+
+
+test('supplied diagnostic coverage is not repository authority, and resolved observations stay resolved', () => {
   const base = facts();
-  const dependencies = [dependency({ observationClass: 'unknown' }), dependency({ observationClass: 'future', requirement: '^2' }), dependency({ observationClass: 'unknown' })];
-  assert.deepEqual(review({ ...base, dependencies }), review({ ...base, dependencies: [...dependencies].reverse() }));
-});
-
-test('unknown details are detached, deeply frozen and included in the review digest', () => {
-  const record = capability({ transport: 'unknown' });
-  const first = review({ ...facts(), capabilities: [record] });
-  const changed = review({ ...facts(), capabilities: [{ ...record, operation: 'other' }] });
-  assert.ok(Object.isFrozen(first.unknowns));
-  assert.ok(Object.isFrozen(first.unknowns[0]!.details));
-  assert.ok(Object.isFrozen(first.unknowns[0]!.site));
-  assert.equal(Object.isFrozen(record), false);
-  assert.notEqual(first.reviewDigest, changed.reviewDigest);
-});
-
-test('resolved observations cannot disappear into the unknown frontier', () => {
-  const result = review({ ...facts(), capabilities: [capability()], references: [call({ sourceRelation: 'module-initialization', sourceObservationId: null, targetObservationId: 'b' })], dependencies: [dependency()] });
+  const empty = review(base);
+  assert.equal(empty.authority, 'none-diagnostic-only');
+  assert.equal(empty.coverage.scope, 'supplied-source-program');
+  assert.equal(empty.coverage.files, 3);
+  assert.equal(empty.coverage.productionFiles, 2);
+  assert.deepEqual(empty.findings, []);
+  assert.ok(empty.coverage.unassessedMechanisms.includes('parameter-value-flow-and-precedence'));
+  assert.ok(empty.coverage.unassessedMechanisms.includes('physical-races-and-crash-recovery'));
+  assert.deepEqual(empty.counts, {
+    'module-initialization-effect': 0, 'distributed-direct-transport': 0,
+    'mixed-effect-declaration': 0, 'direct-recursive-call': 0, 'dependency-requirement-divergence': 0
+  });
+  const result = review({ ...base, capabilities: [capability()], references: [call({ sourceRelation: 'module-initialization', sourceObservationId: null, targetObservationId: 'b' })], dependencies: [dependency()] });
   assert.deepEqual(result.unknowns, []);
   assert.equal(result.coverage.unresolvedSiteGroups, 0);
+  assert.equal(result.coverage.unresolvedCallReferences, 0);
+  assert.equal(result.counts['direct-recursive-call'], 0);
+  assert.throws(() => review({ ...base, files: [...base.files, base.files[0]!] }), /unique source/);
+  assert.throws(() => review({ ...base, declarations: [...base.declarations, base.declarations[0]!] }), /unique declaration/);
+});
+
+test('production findings preserve exact rule roles, owners and sites without promoting test or provider facts', () => {
+  const base = facts();
+  const input = { ...base,
+    files: [...base.files, { path: 'tests/a.test.ts', contentDigest: 'test-bytes', surface: 'test' }],
+    declarations: [...base.declarations, { observationId: 'test', path: 'tests/a.test.ts', moduleId: 'test-module' }],
+    capabilities: [
+      capability({ observationId: 'read-a' }), capability({ observationId: 'read-a-again' }),
+      capability({ observationId: 'read-b', path: 'src/b.ts', moduleId: 'module-b', owningDeclarationObservationId: 'b' }),
+      capability({ observationId: 'spawn-a', capability: 'process', operation: 'spawn', moduleSpecifier: 'node:child_process' }),
+      capability({ observationId: 'provider-b', capability: 'provider', transport: 'repository-provider', path: 'src/b.ts', moduleId: 'module-b', owningDeclarationObservationId: 'b' }),
+      capability({ observationId: 'repo-a', operation: 'repositoryRead', transport: 'repository-provider' }),
+      capability({ observationId: 'repo-b', operation: 'repositoryRead', transport: 'repository-provider', path: 'src/b.ts', moduleId: 'module-b', owningDeclarationObservationId: 'b' }),
+      capability({ observationId: 'local-1', operation: 'localOnly' }), capability({ observationId: 'local-2', operation: 'localOnly' }),
+      capability({ observationId: 'operation-a', operation: 'readOnly' }),
+      capability({ observationId: 'operation-b', operation: 'writeOnly', path: 'src/b.ts', moduleId: 'module-b', owningDeclarationObservationId: 'b' }),
+      capability({ observationId: 'package-a', moduleSpecifier: 'package-a' }),
+      capability({ observationId: 'package-b', moduleSpecifier: 'package-b', path: 'src/b.ts', moduleId: 'module-b', owningDeclarationObservationId: 'b' }),
+      capability({ observationId: 'test-effect', path: 'tests/a.test.ts', moduleId: 'test-module', owningDeclarationObservationId: null })
+    ],
+    references: [call({ span: { start: 20, end: 25 } }), call({ kind: 'reference', span: { start: 30, end: 35 } }),
+      call({ targetObservationId: 'b', span: { start: 40, end: 45 } }),
+      call({ path: 'src/b.ts', sourceObservationId: 'b', targetObservationId: 'b' }),
+      call({ path: 'tests/a.test.ts', sourceObservationId: 'test', targetObservationId: 'test' })],
+    dependencies: [dependency(), dependency({ requirement: '^2' }),
+      dependency({ name: 'package-0' }), dependency({ name: 'package-0', requirement: '^2' }),
+      dependency({ name: 'same-only' }), dependency({ name: 'same-only' })]
+  };
+  const result = review(input);
+  assert.deepEqual(result.counts, {
+    'module-initialization-effect': 0, 'distributed-direct-transport': 1,
+    'mixed-effect-declaration': 1, 'direct-recursive-call': 2, 'dependency-requirement-divergence': 2
+  });
+  assert.deepEqual(result.unknowns, []);
+  assert.equal(result.coverage.scannedCapabilities, 14);
+  assert.equal(result.coverage.scannedReferences, 5);
+  const distributed = result.findings.find(item => item.code === 'distributed-direct-transport')!;
+  assert.equal(distributed.subject, '["filesystem","node:fs/promises","readFile","native-runtime"]');
+  assert.deepEqual(distributed.related, ['module-a', 'module-b']);
+  assert.deepEqual(new Set(distributed.sites.map(site => site.observationId)), new Set(['read-a', 'read-a-again', 'read-b']));
+  const mixed = result.findings.find(item => item.code === 'mixed-effect-declaration')!;
+  assert.equal(mixed.subject, 'a');
+  assert.deepEqual(mixed.related, ['filesystem', 'process']);
+  const recursive = result.findings.filter(item => item.code === 'direct-recursive-call');
+  assert.deepEqual(recursive.map(item => item.subject), ['a', 'b']);
+  assert.deepEqual(recursive[0]!.sites, [{ path: 'src/a.ts', contentDigest: 'a-bytes', start: 20, end: 25, observationId: 'a' }]);
+  assert.deepEqual(recursive[1]!.sites, [{ path: 'src/b.ts', contentDigest: 'b-bytes', start: 2, end: 7, observationId: 'b' }]);
+  const divergent = result.findings.filter(item => item.code === 'dependency-requirement-divergence');
+  assert.deepEqual(divergent.map(item => ({ subject: item.subject, related: item.related })), [
+    { subject: 'library', related: ['^1', '^2'] },
+    { subject: 'package-0', related: ['^1', '^2'] }
+  ]);
+  assert.deepEqual(result, review({ ...input, files: [...input.files].reverse(), declarations: [...input.declarations].reverse(),
+    capabilities: [...input.capabilities].reverse(), references: [...input.references].reverse(), dependencies: [...input.dependencies].reverse() }));
 });

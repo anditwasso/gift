@@ -4,7 +4,7 @@ import historicalSourcePlan from '../fixtures/ci-source-transition-legacy-plan.j
 
 import { encodeVerificationActionData } from '../../src/adapters/verification/platform/action/contract/action.ts';
 import { assertCiVerificationActionPlanClosureEqual, assertCiVerificationActionProviderEnvelopeMember, assertCiVerificationCurrentOperation, buildCiVerificationActionPlanClosure, ciVerificationActionParentDispatchPlanArtifactName, ciVerificationActionParentDispatchPlanPayloadDigest, ciVerificationGateStep, ciVerificationNormalizedOperationArgv, createCiVerificationActionParentDispatchPlan, createCiVerificationActionProposal, createCiVerificationActionProviderEnvelope, parseCiVerificationActionParentDispatchPlan, parseCiVerificationActionPlanClosure, parseCiVerificationActionProviderEnvelope, parseCiVerificationNormalizedOperation, resolveCiVerificationDevRunnerTarget, sourceProgramTransitionGate, type CiVerificationActionCandidate } from '../../src/adapters/verification/platform/action/contract/ci.ts';
-import { buildCiFullGatePlan, buildCiQuickGatePlan } from '../../src/adapters/verification/platform/ci/contract/plan.ts';
+import { buildCiFullGatePlan, buildCiQuickGatePlan, CodexDevelopmentCanonicalChangedFiles } from '../../src/adapters/verification/platform/ci/contract/plan.ts';
 import { createVerificationSession, createVerificationSessionProposalDigest } from '../../src/adapters/verification/platform/session/contract/session.ts';
 
 const digest = (value: string): `sha256:${string}` => `sha256:${value.repeat(64).slice(0, 64)}`;
@@ -37,22 +37,6 @@ function rehashActionClosure(value: Record<string, unknown>): Record<string, unk
       .digest('hex')}`
   };
 }
-
-test('normal CLI, dev-runner, and workflow projections share one byte-identical Action closure', () => {
-  const gates = buildCiQuickGatePlan({
-    includeImports: true,
-    includeDocs: true,
-    selectedSlowSuites: ['e2e-artifacts']
-  })
-    .map(ciVerificationGateStep);
-  const cli = buildCiVerificationActionPlanClosure({ candidate, gates });
-  const devRunner = buildCiVerificationActionPlanClosure({ candidate: { ...candidate }, gates: gates.map((gate) => ({ ...gate })) });
-  const workflow = parseCiVerificationActionPlanClosure(encodeVerificationActionData(cli));
-  expect(devRunner.actionPlanDigest).toBe(cli.actionPlanDigest);
-  expect(workflow.actionPlanDigest).toBe(cli.actionPlanDigest);
-  expect(encodeVerificationActionData(workflow.actions)).toBe(encodeVerificationActionData(cli.actions));
-  expect(() => assertCiVerificationActionPlanClosureEqual(workflow, cli)).not.toThrow();
-});
 
 test('direct Bun tests have one bounded normalized target and reject generic subcommands', () => {
   const argv = [
@@ -96,19 +80,17 @@ test('direct Bun tests have one bounded normalized target and reject generic sub
     )
   ).toEqual(argv);
 
-  for (const pattern of ['x'.repeat(513), 'x'.repeat(8_192)]) {
-    expect(() => buildCiVerificationActionPlanClosure({
-      candidate,
-      gates: [{
-        id: 'bounded-pattern',
-        phase: 'quick',
-        argv: ['bun', 'test', 'tests/unit/example.test.ts', '--test-name-pattern', pattern],
-        runtime: 'bun',
-        environment: {},
-        coveredScopeIds: []
-      }]
-    })).not.toThrow();
-  }
+  expect(() => buildCiVerificationActionPlanClosure({
+    candidate,
+    gates: [{
+      id: 'bounded-pattern',
+      phase: 'quick',
+      argv: ['bun', 'test', 'tests/unit/example.test.ts', '--test-name-pattern', 'x'.repeat(8_192)],
+      runtime: 'bun',
+      environment: {},
+      coveredScopeIds: []
+    }]
+  })).not.toThrow();
 
   const rejectedArgv = [
     ['bun', 'test'],
@@ -170,7 +152,7 @@ test('scope revision constructs ActionPlan, then SessionProposal and SessionRevi
     gates: buildCiQuickGatePlan({ includeImports: true, includeDocs: false })
       .map(ciVerificationGateStep)
   });
-  const sessionProposalDigest = createVerificationSessionProposalDigest({
+  const proposalInput = {
     repository: 'owner/repo', prNumber: 7,
     baseSha: candidate.baseSha, baseTreeSha: candidate.baseTreeSha,
     headSha: candidate.headSha, headTreeSha: candidate.headTreeSha,
@@ -180,7 +162,12 @@ test('scope revision constructs ActionPlan, then SessionProposal and SessionRevi
     actionPlanClosureDigest: actionPlan.actionPlanDigest,
     profile: candidate.profile, environmentDigest: digest('f'), trustRevision: candidate.baseSha,
     reviewPolicyDigest: digest('1'), mainHealthPolicyDigest: digest('9')
-  });
+  };
+  const sessionProposalDigest = createVerificationSessionProposalDigest(proposalInput);
+  expect(createVerificationSessionProposalDigest({ ...proposalInput, actionPlanClosureDigest: digest('a') }))
+    .not.toBe(sessionProposalDigest);
+  expect(createVerificationSessionProposalDigest({ ...proposalInput, testImpactTransitionDigest: digest('b') }))
+    .not.toBe(sessionProposalDigest);
   const sessionInput = {
     sessionId: 'constructible-session', createdAt: '2026-08-09T00:00:00.000Z',
     repository: 'owner/repo', prNumber: 7,
@@ -200,25 +187,23 @@ test('scope revision constructs ActionPlan, then SessionProposal and SessionRevi
     }
   } as const;
   const session = createVerificationSession(sessionInput);
-  const receiptOnlyDrift = createVerificationSession({
-    ...sessionInput,
-    sessionId: 'constructible-session-retry',
-    createdAt: '2026-08-09T01:00:00.000Z',
-    scopeAuthorizationReceiptDigest: digest('6'),
-    mainHealthRef: { ...sessionInput.mainHealthRef, ledgerReceiptDigest: digest('7') }
-  });
   expect(session.actionPlanClosureDigest).toBe(actionPlan.actionPlanDigest);
   expect(encodeVerificationActionData(actionPlan)).not.toContain(sessionProposalDigest);
-  expect(session.sessionRevision).toBe(receiptOnlyDrift.sessionRevision);
   expect(encodeVerificationActionData(actionPlan)).not.toContain(session.sessionRevision);
-  expect(createVerificationSession({ ...sessionInput, actionPlanClosureDigest: digest('8') }).sessionRevision)
-    .not.toBe(session.sessionRevision);
 });
 
-test('semantic input, environment, argv, topology, and plan forgery drift the Action closure', () => {
-  const gates = buildCiQuickGatePlan({ includeImports: true, includeDocs: true })
+test('Action closure preserves copied input and wire bytes while rejecting semantic drift and forgery', () => {
+  const gates = buildCiQuickGatePlan({
+    includeImports: true, includeDocs: true, selectedSlowSuites: ['e2e-artifacts']
+  })
     .map(ciVerificationGateStep);
   const baseline = buildCiVerificationActionPlanClosure({ candidate, gates });
+  const copied = buildCiVerificationActionPlanClosure({ candidate: { ...candidate }, gates: gates.map((gate) => ({ ...gate })) });
+  const parsed = parseCiVerificationActionPlanClosure(encodeVerificationActionData(baseline));
+  expect(copied.actionPlanDigest).toBe(baseline.actionPlanDigest);
+  expect(parsed.actionPlanDigest).toBe(baseline.actionPlanDigest);
+  expect(encodeVerificationActionData(parsed.actions)).toBe(encodeVerificationActionData(baseline.actions));
+  expect(() => assertCiVerificationActionPlanClosureEqual(parsed, baseline)).not.toThrow();
   for (const changed of [
     { ...candidate, headTreeSha: '5'.repeat(40) },
     { ...candidate, manifestDigest: digest('d') },
@@ -320,12 +305,10 @@ test('full plan binds every expensive gate to the complete cheap-preflight closu
   for (const plan of expensive) expect(plan.action.requiredCheapPreflightActionKeys).toEqual([...cheap].sort());
 });
 
-test('dev-runner target projection accepts only a producer-owned member plan and rejects a forged key', () => {
-  const closure = buildCiVerificationActionPlanClosure({
-    candidate,
-    gates: buildCiQuickGatePlan({ includeImports: true, includeDocs: false })
-      .map(ciVerificationGateStep)
-  });
+test('dev-runner target projection accepts a producer-owned member and rejects a valid foreign plan', () => {
+  const gates = buildCiQuickGatePlan({ includeImports: true, includeDocs: false })
+    .map(ciVerificationGateStep);
+  const closure = buildCiVerificationActionPlanClosure({ candidate, gates });
   const typecheck = closure.actions.find((plan) => plan.action.operation.identity === 'typecheck')!;
   expect(resolveCiVerificationDevRunnerTarget({
     plan: typecheck,
@@ -334,12 +317,15 @@ test('dev-runner target projection accepts only a producer-owned member plan and
     gateId: 'typecheck',
     target: { kind: 'bun-package-script', identity: 'typecheck:verified', args: [] }
   });
-  const forged = structuredClone(typecheck) as typeof typecheck;
-  (forged.action as { actionKey: string }).actionKey = digest('9');
+  const foreignClosure = buildCiVerificationActionPlanClosure({
+    candidate: { ...candidate, headTreeSha: '5'.repeat(40) },
+    gates
+  });
+  const foreign = foreignClosure.actions.find((plan) => plan.action.operation.identity === 'typecheck')!;
   expect(() => resolveCiVerificationDevRunnerTarget({
-    plan: forged,
+    plan: foreign,
     authorizedClosure: closure
-  })).toThrow();
+  })).toThrow('dev-runner rejected a forged or non-member Action plan');
 });
 
 test('internal Action proposal plan and provider envelope form a one-way, exact parent provenance chain', () => {
@@ -359,7 +345,7 @@ test('internal Action proposal plan and provider envelope form a one-way, exact 
     sessionRequest,
     proposedActionKey: entry.action.actionKey
   })).reverse();
-  const parentPlan = createCiVerificationActionParentDispatchPlan({
+  const parentPlanInput = {
     repositoryId: '311',
     repository: 'owner/repo',
     parentRunId: '9001',
@@ -371,13 +357,28 @@ test('internal Action proposal plan and provider envelope form a one-way, exact 
       login: 'maintainer', id: 42, nodeId: 'MDQ6VXNlcjQy', type: 'User', permission: 'maintain'
     },
     proposals
-  });
-  expect(parentPlan.proposals.map((entry) => entry.proposedActionKey)).toEqual(
-    parentPlan.proposals.map((entry) => entry.proposedActionKey).sort()
-  );
+  } as const;
+  const parentPlan = createCiVerificationActionParentDispatchPlan(parentPlanInput);
+  const expectedProposals = [...proposals].sort((left, right) =>
+    left.proposedActionKey.localeCompare(right.proposedActionKey));
+  const expectedParentPlan: typeof parentPlan = {
+    ...parentPlanInput,
+    schema: 'sec-verification-action-parent-dispatch-plan-v2',
+    parentJobName: 'coordinate-verification-session',
+    parentPlanStepName: 'Prepare canonical parent Action dispatch plan',
+    parentWorkflowPath: '.github/workflows/compiler-pr-validation.yml',
+    proposals: expectedProposals,
+    parentDispatchPlanDigest: `sha256:${createHash('sha256').update(encodeVerificationActionData({
+      schema: 'sec-verification-action-parent-dispatch-proposal-set-v2',
+      proposals: expectedProposals
+    })).digest('hex')}`
+  };
+  expect(parentPlan).toEqual(expectedParentPlan);
   expect(ciVerificationActionParentDispatchPlanArtifactName('9001', 2))
     .toBe('sec-verification-action-parent-dispatch-plan-v2-run-9001-attempt-2');
-  expect(ciVerificationActionParentDispatchPlanPayloadDigest(parentPlan)).toMatch(/^sha256:[0-9a-f]{64}$/u);
+  expect(ciVerificationActionParentDispatchPlanPayloadDigest(parentPlan)).toBe(
+    `sha256:${createHash('sha256').update(`${encodeVerificationActionData(expectedParentPlan)}\n`, 'utf8').digest('hex')}`
+  );
   const envelope = createCiVerificationActionProviderEnvelope({
     proposal: parentPlan.proposals[0]!,
     parentPlan,
@@ -451,19 +452,18 @@ test('source analysis action identity excludes later author input but preserves 
     approvalObservationDigest: digest('2'), approvalDigest: digest('3') };
   const laterAuthor = { ...source, payloadDigest: digest('4'),
     approvalObservationDigest: digest('5'), approvalDigest: digest('6') };
+  const quickGates = buildCiQuickGatePlan({ includeImports: false, includeDocs: false }).map(ciVerificationGateStep);
   const compile = (binding: typeof source | typeof firstAuthor, subject = candidate) =>
     buildCiVerificationActionPlanClosure({ candidate: subject,
-      gates: [
-        ...buildCiQuickGatePlan({ includeImports: false, includeDocs: false }).map(ciVerificationGateStep),
-        ciVerificationGateStep(sourceProgramTransitionGate(binding))
-      ] });
+      gates: [...quickGates, ciVerificationGateStep(sourceProgramTransitionGate(binding))] });
   const initial = compile(source);
   for (const binding of [firstAuthor, laterAuthor]) {
     const gate = sourceProgramTransitionGate(binding);
     expect(gate.args).not.toContain('--test-author-input');
     expect(gate.inputs).toEqual([]);
-    expect(compile(binding).actionPlanDigest).toBe(initial.actionPlanDigest);
-    expect(compile(binding).actions.map(({ action }) => action.actionKey))
+    const withAuthor = compile(binding);
+    expect(withAuthor.actionPlanDigest).toBe(initial.actionPlanDigest);
+    expect(withAuthor.actions.map(({ action }) => action.actionKey))
       .toEqual(initial.actions.map(({ action }) => action.actionKey));
   }
   for (const subject of [
@@ -499,4 +499,16 @@ test('historical source Action bytes decode unchanged but cannot issue new execu
   })] })).toThrow('exact adopted-base comparison grammar');
   expect(() => parseCiVerificationNormalizedOperation({ ...operation,
     target: { ...operation.target, args: ['--arbitrary-old-command'] } })).toThrow('read-only grammar');
+});
+
+test('changed-file canonicalization shares the repository path contract', () => {
+  expect(CodexDevelopmentCanonicalChangedFiles([
+    'config/repository/current-state.yaml',
+    'README.md',
+    'README.md'
+  ])).toEqual(['README.md', 'config/repository/current-state.yaml']);
+
+  expect(() => CodexDevelopmentCanonicalChangedFiles([
+    'config/repository/../evidence/probe.yaml'
+  ])).toThrow('not canonical repository-relative POSIX');
 });

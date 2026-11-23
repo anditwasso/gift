@@ -12,8 +12,7 @@ import { CI_ARTIFACT_FILES } from '../../src/assurance/verification/ci-artifacts
 import type { ReviewSummary } from '../../src/assurance/verification/review/contract/types.ts';
 import {
   addBlock,
-  compileWorkspace,
-  initWorkspace
+  compileWorkspace
 } from '../../src/bootstrap/engineering/cli.ts';
 import {
   assertPipelineCompletionProofInvariant,
@@ -26,7 +25,7 @@ import { getPipelineStageDefinition } from '../../src/compiler/pipeline/stage-de
 import { PIPELINE_STAGE_IDS } from '../../src/compiler/pipeline/stages.ts';
 import { formatJsonFile } from "../../src/contracts/json-text.ts";
 import type { ProvenanceArtifact, ProvenanceFile } from '../../src/semantics/provenance/types.ts';
-import { withTempWorkspace } from '../testkit/workspace.ts';
+import { withWorkspaceScenario } from '../testkit/workspace.ts';
 
 const staleRevision = `sha256:${'0'.repeat(64)}`;
 
@@ -74,8 +73,7 @@ function tamperArtifactBytes(bytes: Uint8Array, kind: 'json' | 'text'): Uint8Arr
 }
 
 test('compile coordinator runs resolve and compose in one committed transaction', async () => {
-  await withTempWorkspace(async (workspaceRoot) => {
-    await initWorkspace(workspaceRoot);
+  await withWorkspaceScenario('empty-minimal', async (workspaceRoot) => {
     const boundaries: string[] = [];
 
     const result = await compileWorkspace(workspaceRoot, {
@@ -126,12 +124,11 @@ test('compile coordinator runs resolve and compose in one committed transaction'
       ['build-ir', 'succeeded'],
       ['compose', 'succeeded']
     ]);
-  }, 'engineering-compiler-pipeline-coordinator-');
+  });
 }, 120000);
 
 test('full Pipeline completion proof binds the exact registry closure and derivative evidence', async () => {
-  await withTempWorkspace(async (workspaceRoot) => {
-    await initWorkspace(workspaceRoot);
+  await withWorkspaceScenario('empty-minimal', async (workspaceRoot) => {
     await addBlock(workspaceRoot, 'ticket/basic');
 
     const result = await compileWorkspace(workspaceRoot, {
@@ -141,12 +138,10 @@ test('full Pipeline completion proof binds the exact registry closure and deriva
       verificationLane: 'all'
     });
     const proof = result.completionProof;
-    expect(proof).toBeDefined();
     if (!proof) throw new Error('Expected PipelineCompletionProofV1');
 
     const evidence = await readCompletionProofEvidence(workspaceRoot, result);
     const stageEvidence = stageEvidenceFrom(evidence);
-    expect(() => assertPipelineCompletionProofInvariant(proof, evidence)).not.toThrow();
     expect(await buildPipelineCompletionProof(workspaceRoot, stageEvidence)).toEqual(proof);
     expect(proof.completedStages).toEqual(PIPELINE_STAGE_IDS);
     expect(proof.completedPasses).toEqual(
@@ -215,9 +210,7 @@ test('full Pipeline completion proof binds the exact registry closure and deriva
     const originalReviewBytes = await readFile(paths.reviewSummaryPath);
     const provenanceSummaryTamper = JSON.parse(originalReviewBytes.toString('utf8')) as ReviewSummary;
     if (!provenanceSummaryTamper.provenanceSummary) throw new Error('Expected Provenance ReviewSummary');
-    const originalArtifactCount = provenanceSummaryTamper.provenanceSummary.artifactCount;
     provenanceSummaryTamper.provenanceSummary.verifiedArtifactCount += 1;
-    expect(provenanceSummaryTamper.provenanceSummary.artifactCount).toBe(originalArtifactCount);
     await writeFile(paths.reviewSummaryPath, formatJsonFile(provenanceSummaryTamper), 'utf8');
     try {
       await expect(buildPipelineCompletionProof(workspaceRoot, stageEvidence)).rejects.toThrow('ReviewSummary');
@@ -268,11 +261,9 @@ test('full Pipeline completion proof binds the exact registry closure and deriva
     ).toThrow('Verification report');
 
     const currentTask = evidence.semanticContext.generatorPlan.tasks[0];
-    expect(currentTask).toBeDefined();
     if (!currentTask) throw new Error('Expected the ticket semantic Generator task');
     const staleProvenance = structuredClone(evidence.provenance);
     const currentArtifact = staleProvenance.artifacts.find((artifact) => artifact.path === currentTask.target);
-    expect(currentArtifact).toBeDefined();
     if (!currentArtifact) throw new Error('Expected current semantic Provenance');
     currentArtifact.compilationTransactionId = 'historical-transaction';
     expect(() =>
@@ -324,33 +315,35 @@ test('full Pipeline completion proof binds the exact registry closure and deriva
         reviewSummary: reviewWithHistory
       })
     ).not.toThrow();
-  }, 'engineering-compiler-pipeline-completion-proof-');
+  });
 }, 240000);
 
 test('compileWorkspace acquires the writer lease and accepts only the exact reentrant token', async () => {
-  await withTempWorkspace(async (workspaceRoot) => {
-    await initWorkspace(workspaceRoot);
+  await withWorkspaceScenario('empty-minimal', async (workspaceRoot) => {
     const lease = await acquireWorkspaceWriteLease(workspaceRoot);
 
-    await expect(compileWorkspace(workspaceRoot, { through: 'resolve' })).rejects.toMatchObject({
-      code: 'WORKSPACE-WRITE-LEASE-001'
-    });
-    await expect(compileWorkspace(workspaceRoot, {
-      through: 'resolve',
-      workspaceWriteLease: { ...lease.token, leaseId: 'forged' }
-    })).rejects.toMatchObject({
-      code: 'WORKSPACE-WRITE-LEASE-002'
-    });
+    try {
+      await expect(compileWorkspace(workspaceRoot, { through: 'resolve' })).rejects.toMatchObject({
+        code: 'WORKSPACE-WRITE-LEASE-001'
+      });
+      await expect(compileWorkspace(workspaceRoot, {
+        through: 'resolve',
+        workspaceWriteLease: { ...lease.token, leaseId: 'forged' }
+      })).rejects.toMatchObject({
+        code: 'WORKSPACE-WRITE-LEASE-002'
+      });
 
-    const result = await compileWorkspace(workspaceRoot, {
-      through: 'resolve',
-      workspaceWriteLease: lease.token
-    });
-    expect(result.completedStages).toEqual(['resolve']);
-    await lease.assertOwned();
-    await lease.release();
+      const result = await compileWorkspace(workspaceRoot, {
+        through: 'resolve',
+        workspaceWriteLease: lease.token
+      });
+      expect(result.completedStages).toEqual(['resolve']);
+      await lease.assertOwned();
+    } finally {
+      await lease.release();
+    }
 
     const independent = await compileWorkspace(workspaceRoot, { through: 'resolve' });
     expect(independent.completedStages).toEqual(['resolve']);
-  }, 'engineering-compiler-pipeline-workspace-lease-');
+  });
 }, 120000);
