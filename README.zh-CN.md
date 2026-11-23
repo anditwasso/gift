@@ -1,3 +1,9 @@
+<!-- CTO-BOUNDARY-SSOT -->
+> **架构边界与单一权威声明（见 `BOUNDARY_MANIFEST.json`）**
+> - **唯一活跃编译内核**：`crates/gift-author-kernel/`（根目录 `Cargo.toml` 直接驱动 `cargo test` / `cargo build --bin gift-author-kernel`），通过 `--emit-m0` 提供 Rust + JS 双目标编译与 5 路 `M0BoundaryVerdict`。
+> - **历史方案完整隔离保存**：原有 TypeScript 控制面（`src/`、`tests/`、`package.json`、`tools/documentation/`）与 Rust 第 1 代 `/2` 原型（`src/lib.rs::compile`、`model.rs`、`typescript.rs`）均**原地冻结完整保存、零删除**，不与活跃 M0 内核形成反向依赖。
+> - **高频参考库**：`docs/`、`schema/`、`examples/` 完整保留供随时查阅与回归校验。
+
 # Gift — Engineering Workspace Compiler
 
 [English](README.md)

@@ -709,7 +709,7 @@ impl<'a> ConstraintMachine<'a> {
         self.depth(depth)?;
         Ok(match kind {
             SemanticKind::Value(ty)=>SemanticKind::Value(self.substitute(ty,map,source,depth+1)?),
-            SemanticKind::Constructor(kinds)=>SemanticKind::Constructor(kinds.into_iter().map(|k|self.map_kind(k,map,source,depth+1)).collect::<Result<_>>()?),
+            SemanticKind::Constructor(kinds)=>SemanticKind::Constructor(kinds.into_iter().map(|k|self.map_kind(k,map,source,depth+1)).collect::<std::result::Result<Vec<_>, Diagnostic>>()?),
             SemanticKind::Pack(kind)=>SemanticKind::Pack(Box::new(self.map_kind(*kind,map,source,depth+1)?)),
             other=>other,
         })
@@ -757,7 +757,7 @@ impl<'a> ConstraintMachine<'a> {
         Ok(match pack {
             PackTerm::Parameter(u)=>PackTerm::Parameter(map_use(u,map)),
             PackTerm::Items(args)=>PackTerm::Items(self.map_arguments(args,map,source,depth+1)?),
-            PackTerm::Concat(packs)=>PackTerm::Concat(packs.into_iter().map(|p|self.map_pack(p,map,source,depth+1)).collect::<Result<_>>()?),
+            PackTerm::Concat(packs)=>PackTerm::Concat(packs.into_iter().map(|p|self.map_pack(p,map,source,depth+1)).collect::<std::result::Result<Vec<_>, Diagnostic>>()?),
         })
     }
     fn substitute(&mut self,ty:TypeId,map:&BTreeMap<SemanticBinderId,Replacement>,source:SourceId,depth:usize)->Result<TypeId> {
@@ -797,6 +797,141 @@ impl<'a> ConstraintMachine<'a> {
             _=>return Ok(ty),
         };
         self.insert(mapped)
+    }
+    pub(crate) fn instantiate_concrete(&mut self,ty:TypeId,map:&BTreeMap<SemanticBinderId,TypeId>,source:SourceId,depth:usize)->Result<TypeId> {
+        self.depth(depth)?;
+        let ty=self.resolve(ty)?;
+        let node=self.copy_type(ty)?;
+        use SemanticType::*;
+        let mapped=match node {
+            Parameter(u)=>match u.semantic.and_then(|id|map.get(&id)).copied() {
+                Some(target)=>return self.instantiate_concrete(target,&BTreeMap::new(),source,depth+1),
+                None=>return Ok(ty),
+            },
+            Record {mut fields,open,row}=>{
+                for field in fields.values_mut(){field.ty=self.instantiate_concrete(field.ty,map,source,depth+1)?;}
+                Record {fields,open,row:row.map(|t|self.instantiate_concrete(t,map,source,depth+1)).transpose()?}
+            },
+            Variant(mut cases)=>{
+                for value in cases.values_mut(){*value=self.instantiate_concrete(*value,map,source,depth+1)?;}
+                Variant(cases)
+            },
+            Tuple(args)=>Tuple(args.into_iter().map(|a|Ok(match a {
+                SemanticArgument::Type(t)=>SemanticArgument::Type(self.instantiate_concrete(t,map,source,depth+1)?),
+                other=>other,
+            })).collect::<std::result::Result<Vec<_>, Diagnostic>>()?),
+            Option(t)=>Option(self.instantiate_concrete(t,map,source,depth+1)?),
+            List(t)=>List(self.instantiate_concrete(t,map,source,depth+1)?),
+            Future(t)=>Future(self.instantiate_concrete(t,map,source,depth+1)?),
+            Sequence {item,ordered}=>Sequence {item:self.instantiate_concrete(item,map,source,depth+1)?,ordered},
+            Result {ok,error}=>Result {ok:self.instantiate_concrete(ok,map,source,depth+1)?,error:self.instantiate_concrete(error,map,source,depth+1)?},
+            Set {item,equality}=>Set {item:self.instantiate_concrete(item,map,source,depth+1)?,equality},
+            Bag {item,equality}=>Bag {item:self.instantiate_concrete(item,map,source,depth+1)?,equality},
+            Map {key,value,equality}=>Map {key:self.instantiate_concrete(key,map,source,depth+1)?,value:self.instantiate_concrete(value,map,source,depth+1)?,equality},
+            Declaration {target,arguments}=>Declaration {target,arguments:arguments.into_iter().map(|a|Ok(match a {
+                SemanticArgument::Type(t)=>SemanticArgument::Type(self.instantiate_concrete(t,map,source,depth+1)?),
+                other=>other,
+            })).collect::<std::result::Result<Vec<_>, Diagnostic>>()?},
+            Function(mut f)=>{
+                f.parameters=f.parameters.into_iter().map(|a|Ok(match a {
+                    SemanticArgument::Type(t)=>SemanticArgument::Type(self.instantiate_concrete(t,map,source,depth+1)?),
+                    other=>other,
+                })).collect::<std::result::Result<Vec<_>, Diagnostic>>()?;
+                f.returns=self.instantiate_concrete(f.returns,map,source,depth+1)?;
+                Function(f)
+            },
+            _=>return Ok(ty),
+        };
+        self.insert(mapped)
+    }
+    pub(crate) fn has_free_type_parameter(&mut self,ty:TypeId,depth:usize)->Result<bool> {
+        self.depth(depth)?;
+        let ty=self.resolve(ty)?;
+        let node=self.copy_type(ty)?;
+        if matches!(node,SemanticType::Parameter(_)) {return Ok(true);}
+        for child in self.scoped_children(&node)? {
+            if self.has_free_type_parameter(child,depth+1)? {return Ok(true);}
+        }
+        Ok(false)
+    }
+    pub(crate) fn match_type_binders(&mut self,pattern_ty:TypeId,concrete_ty:TypeId,target_binders:&BTreeSet<SemanticBinderId>,subst:&mut BTreeMap<SemanticBinderId,TypeId>,source:SourceId,depth:usize)->Result<bool> {
+        self.depth(depth)?;
+        let pat=self.resolve(pattern_ty)?;
+        let conc=self.resolve(concrete_ty)?;
+        if let SemanticType::Parameter(u)=self.copy_type(pat)? {
+            if let Some(id)=u.semantic {
+                if target_binders.contains(&id) {
+                    if let Some(&existing)=subst.get(&id) {
+                        return Ok(matches!(self.probe(|s|s.unify(existing,conc,source)),Ok(Relation::Equal)));
+                    }
+                    subst.insert(id,conc);
+                    return Ok(true);
+                }
+            }
+        }
+        let pat_norm=self.normalize(pat,source)?;
+        let conc_norm=self.normalize(conc,source)?;
+        if let SemanticType::Parameter(u)=self.copy_type(pat_norm)? {
+            if let Some(id)=u.semantic {
+                if target_binders.contains(&id) {
+                    if let Some(&existing)=subst.get(&id) {
+                        return Ok(matches!(self.probe(|s|s.unify(existing,conc_norm,source)),Ok(Relation::Equal)));
+                    }
+                    subst.insert(id,conc_norm);
+                    return Ok(true);
+                }
+            }
+        }
+        use SemanticType::*;
+        match (self.copy_type(pat_norm)?,self.copy_type(conc_norm)?) {
+            (Declaration {target:t1,arguments:a1},Declaration {target:t2,arguments:a2}) if same_declaration(&t1,&t2)&&a1.len()==a2.len()=>{
+                for (arg1,arg2) in a1.iter().zip(&a2) {
+                    if let (SemanticArgument::Type(p),SemanticArgument::Type(c))=(arg1,arg2) {
+                        if !self.match_type_binders(*p,*c,target_binders,subst,source,depth+1)? {return Ok(false);}
+                    }
+                }
+                Ok(true)
+            },
+            (Declaration {..},_)=>{
+                if let Some(body)=self.declaration_body(pat_norm,source)? {
+                    if body!=pat_norm {return self.match_type_binders(body,conc_norm,target_binders,subst,source,depth+1);}
+                }
+                Ok(true)
+            },
+            (_,Declaration {..})=>{
+                if let Some(body)=self.declaration_body(conc_norm,source)? {
+                    if body!=conc_norm {return self.match_type_binders(pat_norm,body,target_binders,subst,source,depth+1);}
+                }
+                Ok(true)
+            },
+            (Option(p),Option(c))|(List(p),List(c))|(Sequence {item:p,..},List(c))|(List(p),Sequence {item:c,..})|(Sequence {item:p,..},Sequence {item:c,..})|(Set {item:p,..},Set {item:c,..})|(Bag {item:p,..},Bag {item:c,..})=>{
+                self.match_type_binders(p,c,target_binders,subst,source,depth+1)
+            },
+            (Result {ok:p1,error:p2},Result {ok:c1,error:c2})|(Map {key:p1,value:p2,..},Map {key:c1,value:c2,..})=>{
+                Ok(self.match_type_binders(p1,c1,target_binders,subst,source,depth+1)?&&self.match_type_binders(p2,c2,target_binders,subst,source,depth+1)?)
+            },
+            (Tuple(a1),Tuple(a2)) if a1.len()==a2.len()=>{
+                for (arg1,arg2) in a1.iter().zip(&a2) {
+                    if let (SemanticArgument::Type(p),SemanticArgument::Type(c))=(arg1,arg2) {
+                        if !self.match_type_binders(*p,*c,target_binders,subst,source,depth+1)? {return Ok(false);}
+                    }
+                }
+                Ok(true)
+            },
+            (Record {fields:f1,..},Record {fields:f2,..}) if f1.keys().eq(f2.keys())=>{
+                for (k,v1) in f1 {
+                    if !self.match_type_binders(v1.ty,f2[&k].ty,target_binders,subst,source,depth+1)? {return Ok(false);}
+                }
+                Ok(true)
+            },
+            (Variant(c1),Variant(c2)) if c1.keys().eq(c2.keys())=>{
+                for (k,t1) in c1 {
+                    if !self.match_type_binders(t1,c2[&k],target_binders,subst,source,depth+1)? {return Ok(false);}
+                }
+                Ok(true)
+            },
+            _=>Ok(true),
+        }
     }
 }
 

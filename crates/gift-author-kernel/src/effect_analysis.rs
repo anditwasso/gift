@@ -448,8 +448,28 @@ impl<'a,'b> Driver<'a,'b> {
     }
     fn input_value(&mut self,origin:InputOrigin,ty:TypeId,source:SourceId)->Result<ValueId> {
         if let Some(value)=self.parameter_values.get(&(origin.clone(),ty)){return Ok(*value);}
-        let slot=self.slot()?;self.values[slot.0].provided=true;self.solver.charge(128)?;self.parameter_values.insert((origin.clone(),ty),slot);
         let normalized=self.solver.normalize(ty,source)?;
+        if let Some(value)=self.parameter_values.get(&(origin.clone(),normalized)){return Ok(*value);}
+        if let SemanticType::Declaration {target,..}=self.solver.copy_type(normalized)? {
+            if let Some(decl)=target.declaration {
+                let candidates:Vec<(TypeId,ValueId)>=self.parameter_values.iter()
+                    .filter_map(|((o,t),v)|if *o==origin{Some((*t,*v))}else{None})
+                    .collect();
+                for (prev_ty,prev_slot) in candidates {
+                    if let SemanticType::Declaration {target:pt,..}=self.solver.copy_type(prev_ty)? {
+                        if pt.declaration==Some(decl) {
+                            if let Ok(crate::type_constraints::Relation::Equal)=self.solver.probe(|s|s.unify(prev_ty,normalized,source)) {
+                                self.parameter_values.insert((origin,ty),prev_slot);
+                                return Ok(prev_slot);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let slot=self.slot()?;self.values[slot.0].provided=true;self.solver.charge(128)?;
+        self.parameter_values.insert((origin.clone(),ty),slot);
+        self.parameter_values.insert((origin.clone(),normalized),slot);
         let view=self.solver.declaration_body(normalized,source)?.unwrap_or(normalized);
         let term=match self.solver.copy_type(view)? {
             SemanticType::Function(_)=>ValueTerm::Contract {origin:origin.clone(),ty:normalized,source},
@@ -460,7 +480,7 @@ impl<'a,'b> Driver<'a,'b> {
             SemanticType::List(item)|SemanticType::Sequence {item,ordered:true}=>{
                 let element=self.input_value(origin.clone(),item,source)?;ValueTerm::List {items:Vec::new(),tail:Some(slot),element:Some(element)}
             },
-            SemanticType::Scalar(_)|SemanticType::Rational=>ValueTerm::Data,
+            SemanticType::Scalar(_)|SemanticType::Rational|SemanticType::Parameter(_)=>ValueTerm::Data,
             _=>ValueTerm::Unknown(EffectNeed {source,code:"NeedsProfessionalValueFlow"}),
         };
         self.solver.charge(term_cost(&term))?;self.values[slot.0].terms.insert(term);Ok(slot)

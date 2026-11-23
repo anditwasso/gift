@@ -1435,13 +1435,13 @@ impl<'a> Engine<'a> {
             let normalized=self.solver.normalize(expected,source)?;
             match self.solver.copy_type(normalized)? {
                 SemanticType::Record {fields,..}=>fields_expected=fields,
-                SemanticType::Declaration {target:reference,arguments}=>{
+                SemanticType::Declaration {target:reference,..}=>{
                     if let Some(declaration)=reference.declaration {
                         let header=&self.headers[self.slots[&declaration]];
-                        if let HeaderKind::Type {representation:Representation::NominalRecord,ty,opaque,..}=&header.kind {
+                        if let HeaderKind::Type {representation:Representation::NominalRecord,opaque,..}=&header.kind {
                             if *opaque==Some(true)&&header.module!=module {self.solver.need(source,"NeedsOpaqueConstructionRights")?;return Ok(None);}
-                            if !arguments.is_empty(){self.solver.need(source,"NeedsNominalInstantiation")?;return Ok(None);}
-                            if let SemanticType::Record {fields,..}=self.solver.copy_type(*ty)?{fields_expected=fields;target=Some(normalized);}
+                            let Some(body)=self.solver.declaration_body(normalized,source)? else {return Ok(None);};
+                            if let SemanticType::Record {fields,..}=self.solver.copy_type(body)?{fields_expected=fields;target=Some(normalized);}
                         }
                     }
                 },_=>{},

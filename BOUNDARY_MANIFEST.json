@@ -1,0 +1,121 @@
+{
+  "schema": "sec.cto-boundary-manifest/1",
+  "authoritative_compiler_kernel": {
+    "path": "crates/gift-author-kernel",
+    "workspace_entry": "Cargo.toml",
+    "cli_protocol": "gift-author-kernel --emit-m0",
+    "status": "ACTIVE_SINGLE_SOURCE_OF_TRUTH",
+    "evolution_generations_preserved": {
+      "gen1_legacy_v2_prototype": {
+        "scope": "gift:finite-ordered-records/2 (gift.author-module/2 -> TS)",
+        "files": [
+          "crates/gift-author-kernel/src/lib.rs (compile/Term)",
+          "crates/gift-author-kernel/src/model.rs",
+          "crates/gift-author-kernel/src/typescript.rs",
+          "crates/gift-author-kernel/tests/compilation.rs"
+        ],
+        "policy": "PRESERVED_FROZEN_ISOLATED"
+      },
+      "gen2_design_converged_semantic_core": {
+        "scope": "codec-parameters/2 lexical/type/body/effect/callable + TargetProfile emit()",
+        "files": [
+          "crates/gift-author-kernel/src/source.rs",
+          "crates/gift-author-kernel/src/grammar.rs",
+          "crates/gift-author-kernel/src/expansion.rs",
+          "crates/gift-author-kernel/src/reader.rs",
+          "crates/gift-author-kernel/src/binding.rs",
+          "crates/gift-author-kernel/src/lexical.rs",
+          "crates/gift-author-kernel/src/semantic_types.rs",
+          "crates/gift-author-kernel/src/header_seeds.rs",
+          "crates/gift-author-kernel/src/type_constraints.rs",
+          "crates/gift-author-kernel/src/body_analysis.rs",
+          "crates/gift-author-kernel/src/signature_resolution.rs",
+          "crates/gift-author-kernel/src/effect_analysis.rs",
+          "crates/gift-author-kernel/src/callable_analysis.rs",
+          "crates/gift-author-kernel/src/rust_target.rs (emit)"
+        ],
+        "policy": "ACTIVE_SEMANTIC_SPINE"
+      },
+      "gen3_m0_closed_dual_target_emitter": {
+        "scope": "Ceremony-free M0 closed emitter (single module & gift.m0-workspace/1, parameterized polymorphism monomorphization, dual Rust lib.rs + JS index.mjs, 5-way M0BoundaryVerdict)",
+        "files": [
+          "crates/gift-author-kernel/src/rust_target.rs (emit_m0_crate/emit_m0_workspace_crate/emit_m0_module_json)",
+          "crates/gift-author-kernel/src/main.rs (--emit-m0)",
+          "crates/gift-author-kernel/M0_BOUNDARY_AXIOMS.md",
+          "crates/gift-author-kernel/tests/m0_closure.rs"
+        ],
+        "policy": "ACTIVE_PRIMARY_DELIVERY_SURFACE"
+      }
+    }
+  },
+  "core_closure_lock": {
+    "schema": "gift.core-closure-lock/1",
+    "locked": true,
+    "primitive_count": 5,
+    "primitives": [
+      "state_and_invariant",
+      "transition_and_effect_boundary",
+      "conflict_preservation_and_blame",
+      "causal_dependency_and_invalidation",
+      "honest_halting_and_sovereignty"
+    ],
+    "exclusion_axioms": [
+      "A1_NO_CONTINUOUS_STOCHASTIC",
+      "A2_NO_IN_STEP_ONTOLOGY_MUTATION",
+      "A3_NO_OPEN_PRAGMATICS_OR_GAME_EQUILIBRIA",
+      "A4_NO_SELF_VERIFICATION_OR_SELF_AUTH",
+      "A5_NO_ILLUSORY_LOSSLESS_INVERSE_FUNCTOR"
+    ],
+    "irreducible_rules": [
+      "R1_NON_COLLAPSE",
+      "R2_NON_AMPLIFICATION_ON_PARTIALITY",
+      "R3_LEXICOGRAPHIC_HARD_FIRST",
+      "R4_TRANSITIVE_POS_NEG_INVALIDATION",
+      "R5_MODALITY_AUTHORITY_ORTHOGONALITY",
+      "R6_HONEST_BUDGET_EXHAUSTION"
+    ],
+    "domain_keywords_in_l1_forbidden": true,
+    "verification_module": "crates/gift-author-kernel/src/core_closure_lock.rs"
+  },
+  "active_contracts_and_vectors": [
+    "schema/author/first-layer/codec-parameters.json",
+    "schema/",
+    "examples/第一层作者/names-and-roots/"
+  ],
+  "frozen_legacy_ts_control_plane": {
+    "paths": [
+      "src/",
+      "tests/",
+      "package.json",
+      "bun.lock",
+      "bunfig.toml",
+      "tsconfig.json",
+      "knip.json",
+      "tools/documentation/"
+    ],
+    "policy": "PRESERVED_READONLY_FROZEN_HOST",
+    "rule": "Retained intact for zero-loss history and optional host shelling; Rust kernel MUST have zero runtime or build dependency on TypeScript/Bun."
+  },
+  "reference_documentation": {
+    "paths": [
+      "docs/",
+      "alternatives/",
+      "catalog/",
+      "config/",
+      "examples/"
+    ],
+    "policy": "HIGH_FREQUENCY_REFERENCE_CORPUS"
+  },
+  "target_evolution_policy": {
+    "m0_js_policy": "FROZEN_COMPAT_ONLY",
+    "m1_primary_target": "rust_only",
+    "m1_js_expansion": "FORBIDDEN",
+    "zero_ai_inside_compiler": true,
+    "ai_role": "EXTERNAL_USER_ONLY",
+    "architecture_graph_projection": "DETERMINISTIC_BTREE_MERMAID",
+    "axioms_doc": "crates/gift-author-kernel/M0_BOUNDARY_AXIOMS.md",
+    "rust_only_cli_protocol": "gift-author-kernel --emit-m0-rust-only",
+    "m1_surface_cli_protocol": "gift-author-kernel --compile-gift",
+    "diff_gift_cli_protocol": "gift-author-kernel --diff-gift <old.gift> <new.gift>"
+  }
+}

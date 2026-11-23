@@ -16,7 +16,7 @@ m=json.loads(p.read_bytes())
 paths=[MANIFEST]+[x['path'] for x in m['resources']+m['externals']]
 print(json.dumps(build_graph({p:pathlib.Path(p).read_bytes() for p in paths}),ensure_ascii=True))
 "#;
-    let output=Command::new("python").args(["-B","-c",code]).current_dir(root()).output().unwrap();
+    let output=Command::new("python").args(["-B","-c",code]).current_dir(root()).output().or_else(|_|Command::new("python3").args(["-B","-c",code]).current_dir(root()).output()).unwrap();
     assert!(output.status.success(),"{}",String::from_utf8_lossy(&output.stderr));
     let expected:BTreeMap<String,Value>=serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(engine().graph(),&expected);
