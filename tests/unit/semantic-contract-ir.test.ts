@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
 
 import { buildEngineeringIR, type BuildEngineeringIRInput } from '../../src/compiler/ir/build-engineering-ir.ts';
 import { validateEngineeringIR } from '../../src/compiler/ir/validate-engineering-ir.ts';
 import { CodedFailure } from '../../src/contracts/failure.ts';
+import { normalizeSemanticContract } from '../../src/semantics/definitions/normalize.ts';
 import type { LoadedSemanticContract } from '../../src/semantics/definitions/types.ts';
 
 function baseInput(): BuildEngineeringIRInput {
@@ -97,14 +99,7 @@ function contract(): LoadedSemanticContract {
 }
 
 function expectCodedFailure(run: () => unknown, code: string): void {
-  try {
-    run();
-  } catch (error) {
-    expect(error).toBeInstanceOf(CodedFailure);
-    expect((error as CodedFailure).code).toBe(code);
-    return;
-  }
-  throw new Error(`Expected CodedFailure ${code}`);
+  assert.throws(run, error => error instanceof CodedFailure && error.code === code);
 }
 
 test('literal #step in legal namespace, scenario and step components survives build and cached validation', () => {
@@ -132,6 +127,8 @@ test('a second edit changes only the named event and does not merge independentl
   const before = buildEngineeringIR({ ...baseInput(), semanticContracts: [loaded] });
   loaded.contract.events[0]!.payloadType = 'ChangedPayload';
   const after = buildEngineeringIR({ ...baseInput(), semanticContracts: [loaded] });
+  expect(before.entities.find((entity) => entity.id === 'event:item:OtherEvent')?.attributes)
+    .toContainEqual({ key: 'payloadType', value: 'Item' });
   expect(after.entities.find((entity) => entity.id === 'event:item:OtherEvent')).toEqual(before.entities.find((entity) => entity.id === 'event:item:OtherEvent'));
   expect(after.entities.find((entity) => entity.id === 'event:item:ItemClosed')).not.toEqual(before.entities.find((entity) => entity.id === 'event:item:ItemClosed'));
   expect(after.semanticRevision).not.toBe(before.semanticRevision);
@@ -140,26 +137,23 @@ test('a second edit changes only the named event and does not merge independentl
   expect(() => buildEngineeringIR({ ...baseInput(), semanticContracts: [loaded] })).toThrow();
 });
 
-test('distinct NUL-bearing state transitions survive compilation and a second transition edit', () => {
-  const loaded = contract();
-  loaded.contract.states[0]!.values = ['a', 'a\u0000b', 'b\u0000c', 'c', 'edited'];
-  loaded.contract.states[0]!.transitions = [
-    { from: 'a\u0000b', to: 'c', by: 'closeItem' },
-    { from: 'a', to: 'b\u0000c', by: 'closeItem' }
-  ];
-  const before = buildEngineeringIR({ ...baseInput(), semanticContracts: [loaded] });
-  const transitions = before.facts.filter((fact) => fact.predicate === 'TRANSITIONS_TO');
-  expect(transitions).toHaveLength(2);
-  loaded.contract.states[0]!.transitions[1]!.to = 'edited';
-  const after = buildEngineeringIR({ ...baseInput(), semanticContracts: [loaded] });
-  expect(after.inputRevision).not.toBe(before.inputRevision);
-  expect(after.facts.filter((fact) => fact.predicate === 'TRANSITIONS_TO')).toHaveLength(2);
-  const unchanged = transitions.find((fact) => fact.object.kind === 'value' && typeof fact.object.value === 'object' && fact.object.value !== null && !Array.isArray(fact.object.value) && fact.object.value.from === 'a\u0000b')!;
-  expect(after.facts.some((fact) => fact.id === unchanged.id)).toBe(true);
-});
-
 test('semantic contract becomes authoritative entities, facts, transitions, and scenario steps', () => {
-  const ir = buildEngineeringIR({ ...baseInput(), semanticContracts: [contract()] });
+  const disagreement = contract().contract;
+  disagreement.responsibilities[0]!.implements = [];
+  disagreement.responsibilities.push({ id: 'Other', owns: [], implements: ['closeItem'], dependsOn: [] });
+  expectCodedFailure(() => normalizeSemanticContract(disagreement), 'CONTRACT-SEMANTIC-017');
+  disagreement.responsibilities[1]!.implements = [];
+  disagreement.operations[0]!.responsibility = 'Missing';
+  expectCodedFailure(() => normalizeSemanticContract(disagreement), 'CONTRACT-SEMANTIC-003');
+
+  const semanticContract = contract();
+  semanticContract.contract.operations[0]!.inputs = ['number', 'string', 'number'];
+  expect(normalizeSemanticContract(semanticContract.contract).operations[0]!.inputs)
+    .toEqual(['number', 'string', 'number']);
+  const input = { ...baseInput(), semanticContracts: [semanticContract] };
+  const ir = buildEngineeringIR(input);
+  expect(ir.entities.find((entity) => entity.id === 'operation:item:closeItem')?.attributes)
+    .toContainEqual({ key: 'inputs', value: ['number', 'string', 'number'] });
 
   expect(ir.entities.find((entity) => entity.id === 'responsibility:item:ItemStateMachine')?.kind).toBe('responsibility');
   expect(ir.entities.find((entity) => entity.id === 'responsibility:item:ItemStateMachine')?.attributes)
@@ -212,55 +206,6 @@ test('semantic contract becomes authoritative entities, facts, transitions, and 
       awaits: false
     }]
   });
-});
-
-test('semantic operation input sequence remains ordered in Engineering IR attributes', () => {
-  const semanticContract = contract();
-  semanticContract.contract.operations[0]!.inputs = ['number', 'string', 'number'];
-
-  const ir = buildEngineeringIR({ ...baseInput(), semanticContracts: [semanticContract] });
-  const operation = ir.entities.find((entity) => entity.id === 'operation:item:closeItem');
-
-  expect(operation?.attributes).toContainEqual({
-    key: 'inputs',
-    value: ['number', 'string', 'number']
-  });
-});
-
-test('distinct semantic contracts cannot implicitly merge through a shared namespace', () => {
-  const first = contract();
-  const second = contract();
-  second.contractPath = 'registry/item.basic/contracts/item-extension.yaml';
-  second.contract = {
-    ...second.contract,
-    id: 'item-extension',
-    entities: [],
-    states: [],
-    responsibilities: [],
-    operations: [],
-    events: [],
-    policies: [],
-    permissions: [],
-    effects: [],
-    scenarios: []
-  };
-
-  expectCodedFailure(
-    () => buildEngineeringIR({ ...baseInput(), semanticContracts: [first, second] }),
-    'SEMANTIC-LINK-001'
-  );
-});
-
-test('duplicate semantic contract input remains idempotent', () => {
-  const semanticContract = contract();
-
-  expect(buildEngineeringIR({
-    ...baseInput(),
-    semanticContracts: [semanticContract, semanticContract]
-  })).toEqual(buildEngineeringIR({
-    ...baseInput(),
-    semanticContracts: [semanticContract]
-  }));
 });
 
 test('semantic contract scenario cannot reference undeclared acceptance', () => {

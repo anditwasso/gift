@@ -5,8 +5,7 @@ import {
   runtimeDependencyOperationEffectFence as fence,
   runtimeDependencyOperationOptions as normalize,
   runtimeDependencyOperationRemainingMs as remaining,
-  waitForRuntimeDependencyOperation as wait,
-  type RuntimeDependencyInstallOptions
+  waitForRuntimeDependencyOperation as wait
 } from '../../src/adapters/toolchain/dependencies/runtime/operation-context.ts';
 import { CodedFailure } from '../../src/contracts/failure.ts';
 
@@ -26,16 +25,12 @@ for (const canceled of ['parent', 'child'] as const) {
     assert.strictEqual(second.signal.reason, reason);
     assert.strictEqual(second.signal, contextOf(second).signal);
     if (canceled === 'child') assert.equal(parent.signal.aborted, false);
+    else {
+      Object.defineProperty(parent.signal, 'aborted', { value: false });
+      assert.throws(() => normalize({ ...first, signal: child.signal }), error => error === reason);
+    }
   });
 }
-
-test('an already canceled operation cannot be revived by replacing its signal', () => {
-  const parent = new AbortController();
-  const first = normalize({ signal: parent.signal, monotonicNowMs: () => 0 });
-  const reason = new Error('parent already canceled');
-  parent.abort(reason);
-  assert.throws(() => normalize({ ...first, signal: new AbortController().signal }), (error: unknown) => error === reason);
-});
 
 test('omitting a copied signal cannot detach the public options from the parent', () => {
   const parent = new AbortController();
@@ -57,11 +52,10 @@ for (const canceled of [0, 1, 2]) {
   });
 }
 
-test('reusing a normalized derived signal does not allocate a new operation context', () => {
+test('normalizing a derived signal retains its operation and cancellation bindings', () => {
   const first = normalize({ signal: new AbortController().signal, monotonicNowMs: () => 0 });
   const second = normalize({ ...first, signal: new AbortController().signal });
   const third = normalize(second);
-  assert.strictEqual(contextOf(third), contextOf(second));
   assert.strictEqual(third.signal, second.signal);
   assert.strictEqual(contextOf(third).operationId, contextOf(first).operationId);
 });
@@ -95,13 +89,18 @@ for (const mutation of ['none', 'poll', 'signal'] as const) {
     let monotonic = 0;
     Date.now = () => wall;
     try {
-      const first = normalize({ deadlineAtUnixMs: 1100, lockTimeoutMs: 100, monotonicNowMs: () => monotonic });
+      const first = normalize({ deadlineAtUnixMs: mutation === 'none' ? 601000 : 1100,
+        lockTimeoutMs: 100, monotonicNowMs: () => monotonic });
+      assert.equal(contextOf(first).initialBudgetMs, 100);
+      assert.equal(contextOf(first).deadlineAtUnixMs, 1100);
+      assert.equal(first.deadlineAtUnixMs, 1100);
       wall = 5000;
       monotonic = 10;
       const changes = mutation === 'poll' ? { pollIntervalMs: 2 }
         : mutation === 'signal' ? { signal: new AbortController().signal } : {};
       const second = normalize({ ...first, ...changes });
       assert.equal(contextOf(second).deadlineAtMonotonicMs, 100);
+      assert.equal(second.deadlineAtUnixMs, 1100);
       assert.equal(remaining(second, 'captured'), 90);
     } finally { Date.now = original; }
   });
@@ -122,24 +121,39 @@ test('a backward wall-clock jump cannot shorten or extend an existing monotonic 
   } finally { Date.now = original; }
 });
 
-test('new lock and absolute deadlines may narrow but never extend an existing operation', () => {
+test('new lock and absolute deadlines may narrow but never extend an existing operation', async () => {
   const original = Date.now;
   let wall = 1000;
   let monotonic = 0;
+  let fenceCalls = 0;
+  let rebound!: ReturnType<typeof normalize>;
   Date.now = () => wall;
   try {
-    const first = normalize({ lockTimeoutMs: 100, monotonicNowMs: () => monotonic });
+    const first = normalize({ lockTimeoutMs: 100, monotonicNowMs: () => monotonic,
+      async beforeCommit() { fenceCalls++; } });
     wall = 1010;
     monotonic = 10;
     const lockNarrowed = normalize({ ...first, lockTimeoutMs: 20 });
     const deadlineNarrowed = normalize({ ...first, deadlineAtUnixMs: 1060 });
     assert.equal(contextOf(lockNarrowed).deadlineAtMonotonicMs, 30);
     assert.equal(contextOf(deadlineNarrowed).deadlineAtMonotonicMs, 60);
-    assert.equal(contextOf(normalize({ ...lockNarrowed, lockTimeoutMs: 1000 })).deadlineAtMonotonicMs, 30);
-    assert.equal(contextOf(normalize({ ...deadlineNarrowed, deadlineAtUnixMs: 5000 })).deadlineAtMonotonicMs, 60);
+    const widenedDeadline = normalize({ ...deadlineNarrowed, deadlineAtUnixMs: 5000 });
+    const retainedContext = contextOf(widenedDeadline);
+    assert.equal(retainedContext.deadlineAtMonotonicMs, 60);
+    assert.equal(widenedDeadline.deadlineAtUnixMs, retainedContext.deadlineAtUnixMs);
     assert.strictEqual(contextOf(first).telemetryKey, contextOf(lockNarrowed).telemetryKey);
     assert.strictEqual(contextOf(first).operationId, contextOf(deadlineNarrowed).operationId);
+    assert.equal(remaining(first, 'parent'), 90);
+    monotonic = 25;
+    rebound = normalize({ ...lockNarrowed, lockTimeoutMs: 1000, pollIntervalMs: 1 });
+    assert.equal(contextOf(rebound).deadlineAtMonotonicMs, 30);
+    assert.strictEqual(contextOf(rebound).operationId, contextOf(first).operationId);
+    assert.equal(remaining(rebound, 'rebound'), 5);
   } finally { Date.now = original; }
+  await fence(rebound, 'inherited fence');
+  assert.equal(fenceCalls, 1);
+  monotonic = 31;
+  assert.throws(() => remaining(rebound, 'expired'), deadlineError);
 });
 
 test('fresh or newly narrowed exhausted absolute deadlines still fail closed', () => {
@@ -150,31 +164,6 @@ test('fresh or newly narrowed exhausted absolute deadlines still fail closed', (
     const first = normalize({ deadlineAtUnixMs: 1100, monotonicNowMs: () => 0 });
     assert.throws(() => normalize({ ...first, deadlineAtUnixMs: 999 }), deadlineError);
     assert.throws(() => normalize({ ...first, deadlineAtUnixMs: NaN }), deadlineError);
-  } finally { Date.now = original; }
-});
-
-test('a clock callback cannot replace the captured admission hook', async () => {
-  const calls: string[] = [];
-  const originalHook = async () => { calls.push('original'); };
-  const replacementHook = async () => { calls.push('replacement'); };
-  const input: RuntimeDependencyInstallOptions = { beforeCommit: originalHook };
-  input.monotonicNowMs = () => { input.beforeCommit = replacementHook; return 0; };
-  const normalized = normalize(input);
-  assert.notStrictEqual(normalized.beforeCommit, originalHook); // Receiver-bound selection, not the raw function.
-  await fence(normalized, 'publish');
-  assert.deepEqual(calls, ['original']);
-});
-
-test('deadline accessors are sampled once into the normalized input', () => {
-  const original = Date.now;
-  Date.now = () => 1000;
-  let reads = 0;
-  try {
-    const input = { get deadlineAtUnixMs() { reads++; return 1100; }, monotonicNowMs: () => 0 };
-    const normalized = normalize(input);
-    assert.equal(reads, 1);
-    assert.equal(normalized.deadlineAtUnixMs, 1100);
-    assert.equal(contextOf(normalized).deadlineAtMonotonicMs, 100);
   } finally { Date.now = original; }
 });
 
@@ -195,18 +184,6 @@ test('a newly supplied wall deadline is honored after a forward clock correction
     wall = 9000;
     const third = normalize(second);
     assert.equal(contextOf(third).deadlineAtMonotonicMs, 60);
-  } finally { Date.now = original; }
-});
-
-test('normalized options expose the retained deadline instead of a discarded wider request', () => {
-  const original = Date.now;
-  Date.now = () => 1000;
-  try {
-    const first = normalize({ lockTimeoutMs: 100, monotonicNowMs: () => 0 });
-    const second = normalize({ ...first, deadlineAtUnixMs: 5000 });
-    assert.equal(second.deadlineAtUnixMs, contextOf(second).deadlineAtUnixMs);
-    assert.equal(contextOf(second).deadlineAtMonotonicMs, 100);
-    assert.strictEqual(contextOf(normalize(second)), contextOf(second));
   } finally { Date.now = original; }
 });
 

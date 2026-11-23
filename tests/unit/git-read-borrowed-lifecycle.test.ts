@@ -66,11 +66,28 @@ test('an owned Git session retains its process count after the real child and se
 }, 'sec-git-closed-count-'), DEFAULT_TEST_TIMEOUT_MS);
 
 test('borrowed physical provider rejects ledger, environment and cwd transplants without disposal', () => withTempWorkspace(async root => {
-  const owner = parent(root), other = parent(root);
-  const initial = createAuthorityGitReadSession({ cwd: root, operation: owner.operation, processSession: owner.session, budget: {} });
-  assert.equal(initial.status, 'ready');
-  if (initial.status !== 'ready') throw new Error('Native Git admission is required');
-  const physical = retainGitReadPhysicalProviderInternal(initial.session);
+  let owner: ReturnType<typeof parent>;
+  let other: ReturnType<typeof parent>;
+  let initial: Extract<ReturnType<typeof createAuthorityGitReadSession>, { status: 'ready' }>;
+  let physical: ReturnType<typeof retainGitReadPhysicalProviderInternal>;
+  const constructionCleanup: { label: string; settle(): void | Promise<void> }[] = [];
+  try {
+    owner = parent(root);
+    constructionCleanup.unshift({ label: 'owner process session', settle: () => { owner.session.close(); } });
+    other = parent(root);
+    constructionCleanup.unshift({ label: 'other process session', settle: () => { other.session.close(); } });
+    const resolution = createAuthorityGitReadSession({ cwd: root, operation: owner.operation, processSession: owner.session, budget: {} });
+    if (resolution.status === 'ready') {
+      constructionCleanup.unshift({ label: 'initial Git phase', settle: async () => { await resolution.session.close!(); } });
+    }
+    assert.equal(resolution.status, 'ready');
+    if (resolution.status !== 'ready') throw new Error('Native Git admission is required');
+    initial = resolution;
+    physical = retainGitReadPhysicalProviderInternal(initial.session);
+  } catch (error) {
+    await settleResourcesAsync({ primary: { label: 'borrowed provider construction', error }, cleanup: constructionCleanup });
+    throw error;
+  }
   try {
     await initial.session.close!();
     for (const changed of [
@@ -105,9 +122,17 @@ test('borrowed physical provider rejects ledger, environment and cwd transplants
 // retained handles, process ledgers, commands and settlement remain native.
 test('operation provider ownership survives phase closure and settles every failure path', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'sec-git-operation-owner-'));
-  const repo = fileURLToPath(new URL('../../', import.meta.url));
+  const repo = fileURLToPath(new URL('../../../', import.meta.url));
   const source = (relative: string) => JSON.stringify(path.join(repo, relative));
-  const executable = createRawTestExecutableFixture();
+  let executable: ReturnType<typeof createRawTestExecutableFixture>;
+  try {
+    executable = createRawTestExecutableFixture();
+  } catch (error) {
+    await settleResourcesAsync({ primary: { label: 'raw executable fixture construction', error }, cleanup: [
+      { label: 'operation owner root', settle: () => rm(root, { recursive: true, force: true }) }
+    ] });
+    throw error;
+  }
   let settled = false;
   const script = `
     import assert from 'node:assert/strict';
@@ -180,8 +205,10 @@ test('operation provider ownership survives phase closure and settles every fail
     };
     const reset = () => { opened = []; closed = []; ledgers = []; handles = []; failBorrow = false; failRoot = false; };
 
+    let noCapacityEntered = false;
     await assert.rejects(withAuthorityGitReadOperation({ ...input(), budget: { ...budget, maxSettlementAttempts: 1 } },
-      scope => scope.runPhase('no-close-capacity', async () => { throw new Error('callback must not be admitted'); })));
+      scope => scope.runPhase('no-close-capacity', async () => { noCapacityEntered = true; throw new Error('callback must not be admitted'); })));
+    assert.equal(noCapacityEntered, false);
     assert.equal(opened.length, 0); assert.equal(closed.length, 0); assert.equal(handles.length, 0);
     assert.equal(ledgers.length, 1); assert.throws(() => ledgers[0].cooperativeDeadlineAtUnixMs());
     reset();

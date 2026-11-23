@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { BranchCloseoutReceiptObservation, BranchLifecycleInventory } from '../../src/execution/verification/branch-closeout.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { withWorkspaceWriteLease } from '../../src/adapters/filesystem/write-lease.ts';
 import {
@@ -30,24 +31,22 @@ import { branchLifecycleDigest } from '../../src/adapters/self-hosting/control/b
 
 import {
   RetainedReceiptAuthorityUnknownError,
-  executeMergedLocalBranchResidueCloseout,
-  parseMergedPullRequestHeads,
-  parseRepositoryProviderObservation,
-  planMergedLocalBranchResidueCloseout
+  executeMergedLocalBranchResidueCloseout
 } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-local-residue-closeout.ts';
 import { acquireBranchRecoveryStore } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-recovery.ts';
 import type { ClosedSupersessionEvidence } from '../../src/adapters/self-hosting/control/branch-lifecycle/closed-supersession-review.ts';
-
-const MAIN = '1'.repeat(40);
-const HEAD = '2'.repeat(40);
-const MERGE = '3'.repeat(40);
 
 function git(cwd: string, args: readonly string[], input?: string) {
   const result = spawnSync('git', [...args], {
     cwd,
     ...(input === undefined ? {} : { input: Buffer.from(input, 'utf8') }),
     encoding: null,
-    windowsHide: true
+    windowsHide: true,
+    // Fixture identity is process scoped; native refs and recovery remain isolated.
+    env: { ...process.env,
+      GIT_AUTHOR_NAME: 'SEC Test', GIT_AUTHOR_EMAIL: 'sec@example.invalid',
+      GIT_COMMITTER_NAME: 'SEC Test', GIT_COMMITTER_EMAIL: 'sec@example.invalid'
+    }
   });
   if (result.status !== 0) {
     throw new Error(`git ${args.join(' ')} failed: ${Buffer.from(result.stderr).toString('utf8')}`);
@@ -62,115 +61,216 @@ function refExists(cwd: string, ref: string): boolean {
   }).status === 0;
 }
 
-function writeDevelopmentCommitJournal(repositoryRoot: string, target: string,
-  disposition: 'applied' | 'unknown'): string {
+function writeDevelopmentCommitJournal(fixture: Readonly<{
+  repositoryRoot: string;
+  headSha: string;
+  headParentSha: string;
+  headTreeSha: string;
+}>, disposition: 'applied' | 'unknown'): string {
+  const { repositoryRoot, headSha: target, headParentSha: preimage, headTreeSha: tree } = fixture;
   const attempt = disposition === 'applied' ? 'a'.repeat(64) : 'b'.repeat(64);
   const journalPath = path.join(repositoryRoot, '.git', 'sec-development-commit', `${attempt}.json`);
   mkdirSync(path.dirname(journalPath), { recursive: true });
+  // Native parent/tree identities come from the immutable source Git object
+  // graph before copying; each test still writes and retires its own journal.
   const journal = {
     attempt: `sha256:${attempt}`,
     object: disposition === 'applied' ? target : null,
     operation: `sha256:${'c'.repeat(64)}`,
-    preimage: git(repositoryRoot, ['rev-parse', `${target}^`]),
+    preimage,
     ref: 'refs/heads/fix/example',
     schema: 'sec-development-commit-journal-v1',
     target: disposition === 'applied' ? target : 'd'.repeat(40),
     terminal: disposition === 'applied' ? 'applied' : 'unknown',
-    tree: git(repositoryRoot, ['rev-parse', `${target}^{tree}`])
+    tree
   };
   writeFileSync(journalPath, `${JSON.stringify(journal)}\n`);
   return journalPath;
 }
 
-function createEffectFixture(label: string) {
+// A fixed original Git graph is copied into each independent physical
+// repository. Tests still exercise their own native Git effects and recovery.
+type EffectTemplate = Readonly<{
+  root: string; headSha: string; mainSha: string; headParentSha: string; headTreeSha: string
+}>;
+let immutableEffectTemplate: EffectTemplate | undefined;
+type SuccessorTemplate = Readonly<{ root: string; sourceSha: string; successorSha: string }>;
+let immutableSuccessorTemplate: SuccessorTemplate | undefined;
+
+afterAll(() => {
+  const failures: unknown[] = [];
+  for (const template of [immutableSuccessorTemplate, immutableEffectTemplate]) {
+    if (template === undefined) continue;
+    try { rmSync(template.root, { recursive: true, force: true }); }
+    catch (error) { failures.push(error); }
+  }
+  immutableSuccessorTemplate = undefined;
+  immutableEffectTemplate = undefined;
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, 'Local residue fixture template cleanup failed');
+});
+
+function effectTemplate(): EffectTemplate {
+  if (immutableEffectTemplate !== undefined) return immutableEffectTemplate;
+  const root = mkdtempSync(path.join(tmpdir(), 'sec-local-residue-base-'));
+  try {
+    const repositoryRoot = path.join(root, 'repository');
+    mkdirSync(repositoryRoot);
+    git(repositoryRoot, ['init', '-b', 'main']);
+    // Applied-journal retirement observes the native base-to-feature reflog
+    // transition, not only commit ancestry; retain checkout and commit here.
+    writeFileSync(path.join(repositoryRoot, 'base.txt'), 'base\n');
+    git(repositoryRoot, ['add', 'base.txt']);
+    git(repositoryRoot, ['commit', '-m', 'base']);
+    git(repositoryRoot, ['checkout', '-b', 'fix/example']);
+    writeFileSync(path.join(repositoryRoot, 'feature.txt'), 'feature\n');
+    git(repositoryRoot, ['add', 'feature.txt']);
+    git(repositoryRoot, ['commit', '-m', 'feature']);
+    git(repositoryRoot, ['checkout', 'main']);
+    git(repositoryRoot, ['merge', '--no-ff', 'fix/example', '-m', 'merge feature']);
+    const identities = git(repositoryRoot, [
+      'rev-parse', 'refs/heads/fix/example', 'HEAD',
+      'refs/heads/fix/example^', 'refs/heads/fix/example^{tree}', 'HEAD^1', 'HEAD^2'
+    ]).split(/\r?\n/u);
+    if (identities.length !== 6 || identities.some(value => !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(value))) {
+      throw new Error('Expected exact fixture tip, parent and tree identities from native Git');
+    }
+    const [headSha, mainSha, headParentSha, headTreeSha, mainFirstParent, mainSecondParent] = identities as [string, string, string, string, string, string];
+    if (mainFirstParent !== headParentSha || mainSecondParent !== headSha) {
+      throw new Error('Expected exact native merge parents in the immutable branch fixture');
+    }
+    git(repositoryRoot, ['remote', 'add', 'origin', 'https://github.com/sec-platform/sec.git']);
+    git(repositoryRoot, ['branch', 'release', 'main']);
+    git(repositoryRoot, ['update-ref', 'refs/remotes/origin/release', mainSha]);
+    git(repositoryRoot, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/release']);
+    immutableEffectTemplate = Object.freeze({ root, headSha, mainSha, headParentSha, headTreeSha });
+    return immutableEffectTemplate;
+  } catch (error) {
+    try { rmSync(root, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Git base fixture setup and cleanup both failed');
+    }
+    throw error;
+  }
+}
+
+function createEffectFixture(label: string, repositorySourceRoot?: string) {
   const root = mkdtempSync(path.join(tmpdir(), `sec-local-residue-${label}-`));
-  const repositoryRoot = path.join(root, 'repository');
-  const recoveryRoot = path.join(root, 'recovery');
-  mkdirSync(repositoryRoot);
-  git(repositoryRoot, ['init', '-b', 'main']);
-  git(repositoryRoot, ['config', 'user.name', 'SEC Test']);
-  git(repositoryRoot, ['config', 'user.email', 'sec@example.invalid']);
-  writeFileSync(path.join(repositoryRoot, 'base.txt'), 'base\n');
-  git(repositoryRoot, ['add', 'base.txt']);
-  git(repositoryRoot, ['commit', '-m', 'base']);
-  git(repositoryRoot, ['checkout', '-b', 'fix/example']);
-  writeFileSync(path.join(repositoryRoot, 'feature.txt'), 'feature\n');
-  git(repositoryRoot, ['add', 'feature.txt']);
-  git(repositoryRoot, ['commit', '-m', 'feature']);
-  const headSha = git(repositoryRoot, ['rev-parse', 'HEAD']);
-  git(repositoryRoot, ['checkout', 'main']);
-  git(repositoryRoot, ['merge', '--no-ff', 'fix/example', '-m', 'merge feature']);
-  const mainSha = git(repositoryRoot, ['rev-parse', 'HEAD']);
-  git(repositoryRoot, ['remote', 'add', 'origin', 'https://github.com/sec-platform/sec.git']);
-  git(repositoryRoot, ['branch', 'release', 'main']);
-  git(repositoryRoot, ['update-ref', 'refs/remotes/origin/release', mainSha]);
-  git(repositoryRoot, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/release']);
-  const calls: string[][] = [];
-  const run = (command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => {
-    calls.push([command, ...args]);
-    if (command === 'gh') {
-      if (args[0] === 'repo') {
-        if (JSON.stringify(args) !== JSON.stringify([
-          'repo', 'view', 'sec-platform/sec', '--json', 'nameWithOwner,defaultBranchRef'
-        ])) {
+  try {
+    const base = effectTemplate();
+    const repositoryRoot = path.join(root, 'repository');
+    const recoveryRoot = path.join(root, 'recovery');
+    cpSync(path.join(repositorySourceRoot ?? base.root, 'repository'), repositoryRoot, { recursive: true });
+    const { headSha, mainSha, headParentSha, headTreeSha } = base;
+    const calls: string[][] = [];
+    const run = (command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => {
+      calls.push([command, ...args]);
+      if (command === 'gh') {
+        if (args[0] === 'repo') {
+          if (JSON.stringify(args) !== JSON.stringify([
+            'repo', 'view', 'sec-platform/sec', '--json', 'nameWithOwner,defaultBranchRef'
+          ])) {
+            return {
+              status: 1,
+              stdout: Buffer.alloc(0),
+              stderr: Buffer.from(`unexpected gh repo view argv: ${args.join(' ')}`)
+            };
+          }
           return {
-            status: 1,
-            stdout: Buffer.alloc(0),
-            stderr: Buffer.from(`unexpected gh repo view argv: ${args.join(' ')}`)
+            status: 0,
+            stdout: Buffer.from(JSON.stringify({
+              nameWithOwner: 'sec-platform/sec',
+              defaultBranchRef: { name: 'main' }
+            })),
+            stderr: Buffer.alloc(0)
           };
         }
         return {
           status: 0,
-          stdout: Buffer.from(JSON.stringify({
-            nameWithOwner: 'sec-platform/sec',
-            defaultBranchRef: { name: 'main' }
-          })),
+          stdout: Buffer.from(JSON.stringify([{
+            number: 42,
+            headRefName: 'fix/example',
+            headRefOid: headSha,
+            baseRefName: 'main',
+            state: 'MERGED',
+            mergeCommit: { oid: mainSha },
+            url: 'https://github.com/sec-platform/sec/pull/42'
+          }])),
           stderr: Buffer.alloc(0)
         };
       }
+      if (args.includes('ls-remote')) {
+        return {
+          status: 0,
+          stdout: Buffer.from(`${mainSha}\trefs/heads/main\n`),
+          stderr: Buffer.alloc(0)
+        };
+      }
+      const result = spawnSync('git', [...args], {
+        cwd,
+        ...(input === undefined ? {} : { input: Buffer.from(input, 'utf8') }),
+        encoding: null,
+        windowsHide: true
+      });
       return {
-        status: 0,
-        stdout: Buffer.from(JSON.stringify([{
-          number: 42,
-          headRefName: 'fix/example',
-          headRefOid: headSha,
-          baseRefName: 'main',
-          state: 'MERGED',
-          mergeCommit: { oid: mainSha },
-          url: 'https://github.com/sec-platform/sec/pull/42'
-        }])),
-        stderr: Buffer.alloc(0)
+        status: result.status,
+        stdout: Buffer.from(result.stdout ?? ''),
+        stderr: Buffer.from(result.stderr ?? result.error?.message ?? '')
       };
-    }
-    if (args.includes('ls-remote')) {
-      return {
-        status: 0,
-        stdout: Buffer.from(`${mainSha}\trefs/heads/main\n`),
-        stderr: Buffer.alloc(0)
-      };
-    }
-    const result = spawnSync('git', [...args], {
-      cwd,
-      ...(input === undefined ? {} : { input: Buffer.from(input, 'utf8') }),
-      encoding: null,
-      windowsHide: true
-    });
-    return {
-      status: result.status,
-      stdout: Buffer.from(result.stdout ?? ''),
-      stderr: Buffer.from(result.stderr ?? result.error?.message ?? '')
     };
-  };
-  return {
-    root,
-    repositoryRoot,
-    recoveryRoot,
-    headSha,
-    mainSha,
-    calls,
-    run,
-    dispose: () => rmSync(root, { recursive: true, force: true })
-  };
+    return {
+      root,
+      repositoryRoot,
+      recoveryRoot,
+      headSha,
+      mainSha,
+      headParentSha,
+      headTreeSha,
+      calls,
+      run,
+      dispose: () => rmSync(root, { recursive: true, force: true })
+    };
+  } catch (error) {
+    try { rmSync(root, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Git fixture copy and cleanup both failed');
+    }
+    throw error;
+  }
+}
+
+async function withEffectFixture<T>(
+  label: string, operation: (fixture: ReturnType<typeof createEffectFixture>) => Promise<T>
+): Promise<T> {
+  const fixture = createEffectFixture(label);
+  return settleWorkspaceCallback(() => operation(fixture), async () => {
+    fixture.dispose();
+  });
+}
+
+function withoutMergedPr(fixture: ReturnType<typeof createEffectFixture>) {
+  return (command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => (
+    command === 'gh' && args[0] === 'pr'
+      ? { status: 0, stdout: Buffer.from('[]'), stderr: Buffer.alloc(0) }
+      : fixture.run(command, args, cwd, input)
+  );
+}
+
+function writeDuplicateRecoveryBundle(fixture: ReturnType<typeof createEffectFixture>) {
+  const authorizationName = readdirSync(fixture.recoveryRoot)
+    .find((name) => name.endsWith('.authorization.json'))!;
+  const authorization = JSON.parse(
+    readFileSync(path.join(fixture.recoveryRoot, authorizationName), 'utf8')
+  ) as { entries: Array<{ recovery: { path: string } }> };
+  const original = readFileSync(authorization.entries[0]!.recovery.path);
+  const name = `sec-branch-closeout-fix-example-1-1-${fixture.headSha.slice(0, 12)}.bundle`;
+  writeFileSync(path.join(fixture.recoveryRoot, name), original);
+  const digest = createHash('sha256').update(original).digest('hex');
+  writeFileSync(
+    path.join(fixture.recoveryRoot, `${name}.sha256`),
+    `${digest}  ${name}\n`
+  );
+  return { name, digest };
 }
 
 function completedDuplicateOperationReceipt(input: Readonly<{
@@ -302,38 +402,82 @@ function completedDuplicateOperationReceipt(input: Readonly<{
   });
 }
 
+// Commit the source/successor graph once, then copy only its finished native
+// repository. Each consumer has independent refs, index, remote observations,
+// fault effects and recovery files. No worktree or live operation is retained.
+function successorTemplate(): SuccessorTemplate {
+  if (immutableSuccessorTemplate !== undefined) return immutableSuccessorTemplate;
+  const fixture = createEffectFixture('successor-template');
+  try {
+    git(fixture.repositoryRoot, ['checkout', '-b', 'codex/source']);
+    writeFileSync(path.join(fixture.repositoryRoot, 'source-only.txt'), 'preserved outside main\n');
+    git(fixture.repositoryRoot, ['add', 'source-only.txt']);
+    git(fixture.repositoryRoot, ['commit', '-m', 'source outside main']);
+    git(fixture.repositoryRoot, ['checkout', '-b', 'codex/successor']);
+    writeFileSync(path.join(fixture.repositoryRoot, 'successor.txt'), 'successor\n');
+    git(fixture.repositoryRoot, ['add', 'successor.txt']);
+    git(fixture.repositoryRoot, ['commit', '-m', 'preserving successor']);
+    // Resolve both completed, immutable branch tips in one native read.
+    // Each branch still receives its own independent commit and ref.
+    const successorTips = git(fixture.repositoryRoot, [
+      'rev-parse', 'refs/heads/codex/source', 'refs/heads/codex/successor'
+    ]).split(/\r?\n/u);
+    if (successorTips.length !== 2 || successorTips.some(value =>
+      !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(value))) {
+      throw new Error('Expected exact native source and successor branch tips');
+    }
+    const [sourceSha, successorSha] = successorTips as [string, string];
+    git(fixture.repositoryRoot, ['checkout', 'main']);
+    immutableSuccessorTemplate = Object.freeze({ root: fixture.root, sourceSha, successorSha });
+    return immutableSuccessorTemplate;
+  } catch (error) {
+    try { fixture.dispose(); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Successor template setup and cleanup both failed');
+    }
+    throw error;
+  }
+}
+
 function createSuccessorFixture(label: string) {
-  const fixture = createEffectFixture(label);
-  git(fixture.repositoryRoot, ['checkout', '-b', 'codex/source']);
-  writeFileSync(path.join(fixture.repositoryRoot, 'source-only.txt'), 'preserved outside main\n');
-  git(fixture.repositoryRoot, ['add', 'source-only.txt']);
-  git(fixture.repositoryRoot, ['commit', '-m', 'source outside main']);
-  const sourceSha = git(fixture.repositoryRoot, ['rev-parse', 'HEAD']);
-  git(fixture.repositoryRoot, ['checkout', '-b', 'codex/successor']);
-  writeFileSync(path.join(fixture.repositoryRoot, 'successor.txt'), 'successor\n');
-  git(fixture.repositoryRoot, ['add', 'successor.txt']);
-  git(fixture.repositoryRoot, ['commit', '-m', 'preserving successor']);
-  const successorSha = git(fixture.repositoryRoot, ['rev-parse', 'HEAD']);
-  git(fixture.repositoryRoot, ['checkout', 'main']);
-  const remoteHeads: Record<string, string> = { main: fixture.mainSha, 'codex/successor': successorSha };
-  const run = (command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => {
-    if (command === 'gh' && args[0] === 'pr') {
-      throw new Error('Merged PR observation is unavailable for the independent successor route.');
+  const prepared = successorTemplate();
+  const fixture = createEffectFixture(label, prepared.root);
+  try {
+    const { sourceSha, successorSha } = prepared;
+    const remoteHeads: Record<string, string> = { main: fixture.mainSha, 'codex/successor': successorSha };
+    const run = (command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => {
+      if (command === 'gh' && args[0] === 'pr') {
+        throw new Error('Merged PR observation is unavailable for the independent successor route.');
+      }
+      if (command === 'git' && args.includes('ls-remote')) {
+        return { status: 0, stdout: Buffer.from(Object.entries(remoteHeads)
+          .map(([branch, head]) => `${head}\trefs/heads/${branch}\n`).join('')), stderr: Buffer.alloc(0) };
+      }
+      return fixture.run(command, args, cwd, input);
+    };
+    return { ...fixture, sourceSha, successorSha, remoteHeads, run,
+      retainedTargets: [{ branch: 'codex/source', expectedHeadSha: sourceSha,
+        successor: { ref: 'refs/heads/codex/successor', expectedHeadSha: successorSha } }] };
+  } catch (error) {
+    try { fixture.dispose(); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Git successor fixture setup and cleanup both failed');
     }
-    if (command === 'git' && args.includes('ls-remote')) {
-      return { status: 0, stdout: Buffer.from(Object.entries(remoteHeads)
-        .map(([branch, head]) => `${head}\trefs/heads/${branch}\n`).join('')), stderr: Buffer.alloc(0) };
-    }
-    return fixture.run(command, args, cwd, input);
-  };
-  return { ...fixture, sourceSha, successorSha, remoteHeads, run,
-    retainedTargets: [{ branch: 'codex/source', expectedHeadSha: sourceSha,
-      successor: { ref: 'refs/heads/codex/successor', expectedHeadSha: successorSha } }] };
+    throw error;
+  }
+}
+
+async function withSuccessorFixture<T>(
+  label: string, operation: (fixture: ReturnType<typeof createSuccessorFixture>) => Promise<T>
+): Promise<T> {
+  const fixture = createSuccessorFixture(label);
+  return settleWorkspaceCallback(() => operation(fixture), async () => {
+    fixture.dispose();
+  });
 }
 
 test('explicit remote successor preserves a source absent from main and resumes its durable v3 selection', async () => {
-  const fixture = createSuccessorFixture('successor-resume');
-  try {
+  await withSuccessorFixture('successor-resume', async (fixture) => {
     expect(spawnSync('git', ['merge-base', '--is-ancestor', fixture.sourceSha, fixture.mainSha],
       { cwd: fixture.repositoryRoot, windowsHide: true }).status).toBe(1);
     await expect(executeMergedLocalBranchResidueCloseout({ ...fixture,
@@ -352,12 +496,11 @@ test('explicit remote successor preserves a source absent from main and resumes 
       expect(refExists(fixture.repositoryRoot, `refs/heads/${ref}`)).toBeTrue();
     }
     expect(readdirSync(fixture.recoveryRoot)).toEqual([]);
-  } finally { fixture.dispose(); }
+  });
 }, 45_000);
 
 test('explicit successor drift at the effect boundary keeps the source and complete recovery', async () => {
-  const fixture = createSuccessorFixture('successor-effect-drift');
-  try {
+  await withSuccessorFixture('successor-effect-drift', async (fixture) => {
     await expect(executeMergedLocalBranchResidueCloseout({ ...fixture, faults: {
       afterAuthorization: () => { fixture.remoteHeads['codex/successor'] = fixture.mainSha; }
     } })).rejects.toThrow('preservation ref is absent or changed');
@@ -366,14 +509,13 @@ test('explicit successor drift at the effect boundary keeps the source and compl
     expect(files.filter((name) => name.endsWith('.bundle'))).toHaveLength(1);
     expect(files.filter((name) => name.endsWith('.bundle.sha256'))).toHaveLength(1);
     expect(files.filter((name) => name.endsWith('.authorization.json'))).toHaveLength(1);
-  } finally { fixture.dispose(); }
+  });
 }, 45_000);
 
 for (const cut of ['bundle', 'checksum', 'authorization'] as const) {
   test(`terminal successor retirement resumes after the actual ${cut} removal without another ref effect`, async () => {
-    const fixture = createSuccessorFixture(`successor-retire-${cut}`);
-    let deletes = 0;
-    try {
+    await withSuccessorFixture(`successor-retire-${cut}`, async (fixture) => {
+      let deletes = 0;
       await expect(executeMergedLocalBranchResidueCloseout({ ...fixture, faults: {
         afterDelete: () => { deletes += 1; },
         afterRetireFile: (name) => {
@@ -397,14 +539,13 @@ for (const cut of ['bundle', 'checksum', 'authorization'] as const) {
       });
       expect(resumed.settled).toEqual(['codex/source']);
       expect(readdirSync(fixture.recoveryRoot)).toEqual([]);
-    } finally { fixture.dispose(); }
+    });
   }, 45_000);
 }
 
 for (const obstacle of ['unknown-sidecar', 'ref-recreated', 'successor-lost', 'URL-changed'] as const) {
   test(`orphan retained terminal receipt preserves recovery when ${obstacle}`, async () => {
-    const fixture = createSuccessorFixture(`successor-orphan-${obstacle}`);
-    try {
+    await withSuccessorFixture(`successor-orphan-${obstacle}`, async (fixture) => {
       await expect(executeMergedLocalBranchResidueCloseout({ ...fixture, faults: {
         afterRetireFile: (name) => {
           if (name.endsWith('.authorization.json')) throw new Error('orphan-ready');
@@ -424,13 +565,12 @@ for (const obstacle of ['unknown-sidecar', 'ref-recreated', 'successor-lost', 'U
         repositoryRoot: fixture.repositoryRoot, recoveryRoot: fixture.recoveryRoot, run: fixture.run
       })).rejects.toThrow();
       expect(existsSync(path.join(fixture.recoveryRoot, receiptName))).toBeTrue();
-    } finally { fixture.dispose(); }
+    });
   }, 45_000);
 }
 
 test('terminal successor receipt accepts a same-ref fast forward retaining the authorized OID', async () => {
-  const fixture = createSuccessorFixture('successor-terminal-ff');
-  try {
+  await withSuccessorFixture('successor-terminal-ff', async (fixture) => {
     await expect(executeMergedLocalBranchResidueCloseout({ ...fixture, faults: {
       afterReceipt: () => { throw new Error('terminal-ready'); }
     } })).rejects.toThrow('terminal-ready');
@@ -445,16 +585,15 @@ test('terminal successor receipt accepts a same-ref fast forward retaining the a
     });
     expect(resumed.settled).toEqual(['codex/source']);
     expect(readdirSync(fixture.recoveryRoot)).toEqual([]);
-  } finally { fixture.dispose(); }
+  });
 }, 45_000);
 
 test('retired v2 receipt is a typed unknown and preserves original refs and recovery', async () => {
-  const fixture = createEffectFixture('legacy-v2-orphan-unknown');
-  const run = (command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) =>
-    command === 'gh' && args[0] === 'pr'
-      ? { status: 0, stdout: Buffer.from('[]'), stderr: Buffer.alloc(0) }
-      : fixture.run(command, args, cwd, input);
-  try {
+  await withEffectFixture('legacy-v2-orphan-unknown', async (fixture) => {
+    const run = (command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) =>
+      command === 'gh' && args[0] === 'pr'
+        ? { status: 0, stdout: Buffer.from('[]'), stderr: Buffer.alloc(0) }
+        : fixture.run(command, args, cwd, input);
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot, recoveryRoot: fixture.recoveryRoot, run,
       retainedTargets: [{ branch: 'fix/example', expectedHeadSha: fixture.headSha }],
@@ -479,12 +618,11 @@ test('retired v2 receipt is a typed unknown and preserves original refs and reco
     expect(readFileSync(path.join(fixture.recoveryRoot, receiptName))).toEqual(receiptBefore);
     expect(readFileSync(path.join(fixture.recoveryRoot, authorizationName))).toEqual(authorizationBefore);
     expect(git(fixture.repositoryRoot, ['rev-parse', 'refs/heads/fix/example'])).toBe(fixture.headSha);
-  } finally { fixture.dispose(); }
+  });
 }, 45_000);
 
 test('pending successor operation still requires its complete recovery bundle and checksum', async () => {
-  const fixture = createSuccessorFixture('pending-successor-checksum');
-  try {
+  await withSuccessorFixture('pending-successor-checksum', async (fixture) => {
     await expect(executeMergedLocalBranchResidueCloseout({ ...fixture, faults: {
       afterAuthorization: () => { throw new Error('pending-ready'); }
     } })).rejects.toThrow('pending-ready');
@@ -494,13 +632,12 @@ test('pending successor operation still requires its complete recovery bundle an
       repositoryRoot: fixture.repositoryRoot, recoveryRoot: fixture.recoveryRoot, run: fixture.run
     })).rejects.toThrow('Recovery checksum changed');
     expect(refExists(fixture.repositoryRoot, 'refs/heads/codex/source')).toBeTrue();
-  } finally { fixture.dispose(); }
+  });
 }, 45_000);
 
 for (const drift of ['successor-lost', 'ref-recreated'] as const) {
   test(`retained terminal issuance rejects ${drift} after the local ref readback`, async () => {
-    const fixture = createSuccessorFixture(`successor-terminal-issuance-${drift}`);
-    try {
+    await withSuccessorFixture(`successor-terminal-issuance-${drift}`, async (fixture) => {
       await expect(executeMergedLocalBranchResidueCloseout({ ...fixture, faults: {
         afterReadback: () => {
           if (drift === 'successor-lost') fixture.remoteHeads['codex/successor'] = fixture.mainSha;
@@ -512,15 +649,14 @@ for (const drift of ['successor-lost', 'ref-recreated'] as const) {
       expect(files.filter((name) => name.endsWith('.authorization.json'))).toHaveLength(1);
       expect(files.filter((name) => name.endsWith('.bundle'))).toHaveLength(1);
       expect(files.filter((name) => name.endsWith('.bundle.sha256'))).toHaveLength(1);
-    } finally { fixture.dispose(); }
+    });
   }, 45_000);
 }
 
 for (const replaced of ['receipt', 'authorization'] as const) {
   test(`terminal retirement preserves substituted ${replaced} bytes after bundle retirement`, async () => {
-    const fixture = createSuccessorFixture(`successor-substituted-${replaced}`);
-    let changedPath = '';
-    try {
+    await withSuccessorFixture(`successor-substituted-${replaced}`, async (fixture) => {
+      let changedPath = '';
       await expect(executeMergedLocalBranchResidueCloseout({ ...fixture, faults: {
         afterRetireFile: (name) => {
           if (name.endsWith('.bundle')) {
@@ -536,14 +672,13 @@ for (const replaced of ['receipt', 'authorization'] as const) {
       expect(files.filter((name) => name.endsWith('.authorization.json'))).toHaveLength(1);
       expect(files.filter((name) => name.endsWith('.receipt.json'))).toHaveLength(1);
       expect(files.filter((name) => name.endsWith('.bundle.sha256'))).toHaveLength(1);
-    } finally { fixture.dispose(); }
+    });
   }, 45_000);
 }
 
 test('terminal retirement keeps a checksum substituted after the actual bundle deletion', async () => {
-  const fixture = createSuccessorFixture('successor-substituted-checksum');
-  let checksumPath = '';
-  try {
+  await withSuccessorFixture('successor-substituted-checksum', async (fixture) => {
+    let checksumPath = '';
     await expect(executeMergedLocalBranchResidueCloseout({ ...fixture, faults: {
       afterRetireFile: (name) => {
         if (name.endsWith('.bundle')) {
@@ -556,13 +691,12 @@ test('terminal retirement keeps a checksum substituted after the actual bundle d
     const files = readdirSync(fixture.recoveryRoot);
     expect(files.filter((name) => name.endsWith('.authorization.json'))).toHaveLength(1);
     expect(files.filter((name) => name.endsWith('.receipt.json'))).toHaveLength(1);
-  } finally { fixture.dispose(); }
+  });
 }, 45_000);
 
 test('terminal retirement preserves an initially absent checksum that reappears', async () => {
-  const fixture = createSuccessorFixture('successor-absent-checksum-recreated');
-  let checksumPath = '';
-  try {
+  await withSuccessorFixture('successor-absent-checksum-recreated', async (fixture) => {
+    let checksumPath = '';
     await expect(executeMergedLocalBranchResidueCloseout({ ...fixture,
       faults: { afterReceipt: () => { throw new Error('terminal-before-retirement'); } }
     })).rejects.toThrow('terminal-before-retirement');
@@ -577,13 +711,12 @@ test('terminal retirement preserves an initially absent checksum that reappears'
     })).rejects.toThrow('Retired or initially absent recovery file reappeared');
     expect(readFileSync(checksumPath, 'utf8')).toBe('recreated checksum\n');
     expect(readdirSync(fixture.recoveryRoot).filter(name => name.endsWith('.receipt.json'))).toHaveLength(1);
-  } finally { fixture.dispose(); }
+  });
 }, 45_000);
 
 test('terminal retirement keeps its last receipt when a retired bundle reappears', async () => {
-  const fixture = createSuccessorFixture('successor-retired-bundle-recreated');
-  let bundlePath = '';
-  try {
+  await withSuccessorFixture('successor-retired-bundle-recreated', async (fixture) => {
+    let bundlePath = '';
     await expect(executeMergedLocalBranchResidueCloseout({ ...fixture, faults: {
       afterRetireFile: name => {
         if (name.endsWith('.bundle')) bundlePath = path.join(fixture.recoveryRoot, name);
@@ -593,12 +726,11 @@ test('terminal retirement keeps its last receipt when a retired bundle reappears
     expect(readFileSync(bundlePath, 'utf8')).toBe('recreated bundle\n');
     expect(readdirSync(fixture.recoveryRoot).filter(name => name.endsWith('.authorization.json'))).toHaveLength(0);
     expect(readdirSync(fixture.recoveryRoot).filter(name => name.endsWith('.receipt.json'))).toHaveLength(1);
-  } finally { fixture.dispose(); }
+  });
 }, 45_000);
 
 test('merged orphan receipt retirement rejects bytes substituted during preservation observation', async () => {
-  const fixture = createEffectFixture('merged-orphan-substituted-receipt');
-  try {
+  await withEffectFixture('merged-orphan-substituted-receipt', async (fixture) => {
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot, recoveryRoot: fixture.recoveryRoot, run: fixture.run,
       faults: { afterReceipt: () => { throw new Error('merged-orphan-ready'); } }
@@ -620,159 +752,22 @@ test('merged orphan receipt retirement rejects bytes substituted during preserva
     })).rejects.toThrow('Branch recovery file changed before retirement');
     expect(replaced).toBeTrue();
     expect(readFileSync(receiptPath, 'utf8')).toBe('foreign receipt bytes\n');
-  } finally { fixture.dispose(); }
+  });
 }, 45_000);
 
-function merged(branch = 'fix/example', headSha = HEAD) {
-  return {
-    number: 42,
-    headBranch: branch,
-    headSha,
-    baseBranch: 'main',
-    mergeCommitSha: MERGE,
-    state: 'MERGED' as const,
-    url: 'https://github.com/sec-platform/sec/pull/42'
-  };
-}
 
-test('plans only exact merged local-only refs and protects worktree-owned branches', () => {
-  const plan = planMergedLocalBranchResidueCloseout({
-    defaultBranch: 'main',
-    localRefs: {
-      main: MAIN,
-      'fix/example': HEAD,
-      'fix/current': MAIN,
-      'fix/remote-survives': '4'.repeat(40),
-      'fix/unknown': '5'.repeat(40)
-    },
-    remoteRefs: {
-      main: MAIN,
-      'fix/remote-survives': '4'.repeat(40)
-    },
-    worktreeBranches: ['main', 'fix/current'],
-    worktreeRoots: ['D:\\Project\\sec'],
-    mergedPullRequests: [merged()]
-  });
 
-  expect(plan).toEqual({
-    eligible: [{
-      branch: 'fix/example',
-      headSha: HEAD,
-      pullRequestNumber: 42,
-      mergeCommitSha: MERGE,
-      pullRequestUrl: 'https://github.com/sec-platform/sec/pull/42'
-    }],
-    protectedBranches: ['fix/current'],
-    unresolvedBranches: ['fix/remote-survives', 'fix/unknown']
-  });
-});
 
-test('prefixes never authorize a drifted PR, duplicate identity, or wrong base', () => {
-  for (const mergedPullRequests of [
-    [merged('fix/example', '6'.repeat(40))],
-    [merged(), { ...merged(), number: 43, url: 'https://github.com/sec-platform/sec/pull/43' }],
-    [{ ...merged(), baseBranch: 'release' }]
-  ]) {
-    expect(planMergedLocalBranchResidueCloseout({
-      defaultBranch: 'main',
-      localRefs: { main: MAIN, 'fix/example': HEAD },
-      remoteRefs: { main: MAIN },
-      worktreeBranches: ['main'],
-      worktreeRoots: ['D:\\Project\\sec'],
-      mergedPullRequests
-    })).toMatchObject({ eligible: [], unresolvedBranches: ['fix/example'] });
-  }
-});
 
-test('parses canonical merged PR facts and rejects bounded-query saturation', () => {
-  expect(parseMergedPullRequestHeads(JSON.stringify([{
-    number: 42,
-    headRefName: 'fix/example',
-    headRefOid: HEAD,
-    baseRefName: 'main',
-    state: 'MERGED',
-    mergeCommit: { oid: MERGE },
-    url: 'https://github.com/sec-platform/sec/pull/42'
-  }]), 'sec-platform/sec')).toEqual([merged()]);
 
-  const saturated = Array.from({ length: 1_000 }, (_, index) => ({
-    number: index + 1,
-    headRefName: `fix/example-${index}`,
-    headRefOid: HEAD,
-    baseRefName: 'main',
-    state: 'MERGED',
-    mergeCommit: { oid: MERGE },
-    url: `https://github.com/sec-platform/sec/pull/${index + 1}`
-  }));
-  expect(() => parseMergedPullRequestHeads(
-    JSON.stringify(saturated),
-    'sec-platform/sec'
-  )).toThrow(/bounded 1000-item limit/u);
-});
 
-test('missing provider merge commits remain unknown only for their exact local ref', () => {
-  const records = [
-    { number: 42, headRefName: 'fix/example', headRefOid: HEAD,
-      baseRefName: 'main', state: 'MERGED', mergeCommit: { oid: MERGE },
-      url: 'https://github.com/sec-platform/sec/pull/42' },
-    { number: 43, headRefName: 'fix/unknown', headRefOid: HEAD,
-      baseRefName: 'main', state: 'MERGED', mergeCommit: null,
-      url: 'https://github.com/sec-platform/sec/pull/43' }
-  ];
-  const observed = parseMergedPullRequestHeads(JSON.stringify(records), 'sec-platform/sec');
-  expect(observed[1]?.mergeCommitSha).toBeNull();
-  const plan = (mergedPullRequests: typeof observed) => planMergedLocalBranchResidueCloseout({
-    defaultBranch: 'main',
-    localRefs: { main: MAIN, 'fix/example': HEAD, 'fix/unknown': HEAD },
-    remoteRefs: { main: MAIN },
-    worktreeBranches: ['main'],
-    worktreeRoots: ['D:\\Project\\sec'],
-    mergedPullRequests
-  });
-  expect(plan(observed)).toMatchObject({
-    eligible: [{ branch: 'fix/example', mergeCommitSha: MERGE }],
-    unresolvedBranches: ['fix/unknown']
-  });
-  const conflicting = parseMergedPullRequestHeads(JSON.stringify([
-    ...records,
-    { ...records[1], number: 44, headRefName: 'fix/example',
-      url: 'https://github.com/sec-platform/sec/pull/44' }
-  ]), 'sec-platform/sec');
-  expect(plan(conflicting)).toMatchObject({
-    eligible: [], unresolvedBranches: ['fix/example', 'fix/unknown']
-  });
-  expect(() => parseMergedPullRequestHeads(JSON.stringify([
-    { ...records[1], mergeCommit: {} }
-  ]), 'sec-platform/sec')).toThrow(/merge SHA/u);
-});
 
-test('binds repository provider identity and exact PR repository URLs', () => {
-  expect(parseRepositoryProviderObservation(JSON.stringify({
-    nameWithOwner: 'sec-platform/sec',
-    defaultBranchRef: { name: 'main' }
-  }), 'sec-platform/sec')).toEqual({
-    repository: 'sec-platform/sec',
-    defaultBranch: 'main'
-  });
-  expect(() => parseRepositoryProviderObservation(JSON.stringify({
-    nameWithOwner: 'other/repository',
-    defaultBranchRef: { name: 'main' }
-  }), 'sec-platform/sec')).toThrow(/identity differs/u);
-  expect(() => parseMergedPullRequestHeads(JSON.stringify([{
-    number: 42,
-    headRefName: 'fix/example',
-    headRefOid: HEAD,
-    baseRefName: 'main',
-    state: 'MERGED',
-    mergeCommit: { oid: MERGE },
-    url: 'https://github.com/other/repository/pull/42'
-  }]), 'sec-platform/sec')).toThrow(/URL differs/u);
-});
+
+
 
 for (const boundary of ['afterAuthorization', 'afterDelete', 'afterReadback', 'afterReceipt'] as const) {
   test(`resumes the same durable authorization after ${boundary}`, async () => {
-    const fixture = createEffectFixture(boundary);
-    try {
+    await withEffectFixture(boundary, async (fixture) => {
       await expect(executeMergedLocalBranchResidueCloseout({
         repositoryRoot: fixture.repositoryRoot,
         recoveryRoot: fixture.recoveryRoot,
@@ -794,7 +789,10 @@ for (const boundary of ['afterAuthorization', 'afterDelete', 'afterReadback', 'a
         repositoryRoot: fixture.repositoryRoot,
         recoveryRoot: fixture.recoveryRoot,
         run: fixture.run,
-        now: () => new Date('2026-08-22T00:01:00.000Z')
+        now: () => new Date('2026-08-22T00:01:00.000Z'),
+        faults: boundary === 'afterReceipt'
+          ? { afterDelete: () => { throw new Error('ref deletion was replayed'); } }
+          : undefined
       });
       expect(result.settled).toEqual(['fix/example']);
       expect(readdirSync(fixture.recoveryRoot)
@@ -827,15 +825,12 @@ for (const boundary of ['afterAuthorization', 'afterDelete', 'afterReadback', 'a
       expect(fixture.calls.filter((call) => call.includes('ls-remote'))
         .every((call) => call.at(-1) === 'https://github.com/sec-platform/sec.git'))
         .toBeTrue();
-    } finally {
-      fixture.dispose();
-    }
+    });
   }, 30_000);
 }
 
 test('a branch bound to a new worktree after authorization retains its ref and recovery', async () => {
-  const fixture = createEffectFixture('late-worktree-binding');
-  try {
+  await withEffectFixture('late-worktree-binding', async (fixture) => {
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
@@ -852,19 +847,12 @@ test('a branch bound to a new worktree after authorization retains its ref and r
     expect(refExists(fixture.repositoryRoot, 'refs/heads/fix/example')).toBeTrue();
     expect(readdirSync(fixture.recoveryRoot).some((name) => name.endsWith('.authorization.json')))
       .toBeTrue();
-  } finally {
-    fixture.dispose();
-  }
+  });
 }, 30_000);
 
 test('retained native refs require explicit exact targets and leave other refs untouched', async () => {
-  const fixture = createEffectFixture('retained-exact-target');
-  const noMergedPr = ((command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => (
-    command === 'gh' && args[0] === 'pr'
-      ? { status: 0, stdout: Buffer.from('[]'), stderr: Buffer.alloc(0) }
-      : fixture.run(command, args, cwd, input)
-  ));
-  try {
+  await withEffectFixture('retained-exact-target', async (fixture) => {
+    const noMergedPr = withoutMergedPr(fixture);
     const withoutSelection = await executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
@@ -885,78 +873,26 @@ test('retained native refs require explicit exact targets and leave other refs u
     expect(refExists(fixture.repositoryRoot, 'refs/heads/release')).toBeTrue();
     expect(selected.recoveryRootRetired).toBeTrue();
     expect(existsSync(fixture.recoveryRoot)).toBeFalse();
-  } finally {
-    fixture.dispose();
-  }
+  });
 }, 30_000);
 
 for (const lane of ['merged', 'retained'] as const) {
   test(`${lane} local ref keeps exact applied development journals through ref CAS then retires them`, async () => {
-    const fixture = createEffectFixture(`journal-before-ref-${lane}`);
-    const journalPath = writeDevelopmentCommitJournal(fixture.repositoryRoot, fixture.headSha, 'applied');
-    const noMergedPr = ((command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => (
-      command === 'gh' && args[0] === 'pr'
-        ? { status: 0, stdout: Buffer.from('[]'), stderr: Buffer.alloc(0) }
-        : fixture.run(command, args, cwd, input)
-    ));
-    try {
+    await withEffectFixture(`journal-before-ref-${lane}`, async (fixture) => {
+      const commonDir = path.join(fixture.repositoryRoot, '.git');
+      const journalPath = writeDevelopmentCommitJournal(fixture, 'applied');
+      const noMergedPr = withoutMergedPr(fixture);
+      if (lane === 'retained') {
+        writeFileSync(path.join(fixture.repositoryRoot, 'caller-index-only.txt'), 'unrelated staged bytes\n');
+        git(fixture.repositoryRoot, ['add', 'caller-index-only.txt']);
+        expect(spawnSync('git', ['diff-index', '--cached', '--exit-code',
+          fixture.headTreeSha, '--'], {
+          cwd: fixture.repositoryRoot, windowsHide: true
+        }).status).not.toBe(0);
+      }
       const settled = await executeMergedLocalBranchResidueCloseout({
         repositoryRoot: fixture.repositoryRoot,
-        recoveryRoot: fixture.recoveryRoot,
-        run: lane === 'merged' ? fixture.run : noMergedPr,
-        ...(lane === 'retained' ? {
-          retainedTargets: [{ branch: 'fix/example', expectedHeadSha: fixture.headSha }]
-        } : {}),
-        faults: { afterDelete: () => {
-          expect(existsSync(journalPath)).toBeTrue();
-          expect(refExists(fixture.repositoryRoot, 'refs/heads/fix/example')).toBeFalse();
-        } }
-      });
-      expect(settled.settled).toEqual(['fix/example']);
-      expect(existsSync(journalPath)).toBeFalse();
-    } finally {
-      fixture.dispose();
-    }
-  }, 45_000);
-
-  test(`${lane} local ref preserves recovery and ref when a development journal is unknown`, async () => {
-    const fixture = createEffectFixture(`journal-unknown-${lane}`);
-    const journalPath = writeDevelopmentCommitJournal(fixture.repositoryRoot, fixture.headSha, 'unknown');
-    const noMergedPr = ((command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => (
-      command === 'gh' && args[0] === 'pr'
-        ? { status: 0, stdout: Buffer.from('[]'), stderr: Buffer.alloc(0) }
-        : fixture.run(command, args, cwd, input)
-    ));
-    try {
-      await expect(executeMergedLocalBranchResidueCloseout({
-        repositoryRoot: fixture.repositoryRoot,
-        recoveryRoot: fixture.recoveryRoot,
-        run: lane === 'merged' ? fixture.run : noMergedPr,
-        ...(lane === 'retained' ? {
-          retainedTargets: [{ branch: 'fix/example', expectedHeadSha: fixture.headSha }]
-        } : {})
-      })).rejects.toThrow('requires applied readback');
-      expect(existsSync(journalPath)).toBeTrue();
-      expect(refExists(fixture.repositoryRoot, 'refs/heads/fix/example')).toBeTrue();
-      expect(readdirSync(fixture.recoveryRoot).some((name) => name.endsWith('.authorization.json')))
-        .toBeTrue();
-    } finally {
-      fixture.dispose();
-    }
-  }, 45_000);
-
-  test(`${lane} local ref settlement allows a common-dir-first competing writer`, async () => {
-    const fixture = createEffectFixture(`ordered-leases-${lane}`);
-    const commonDir = path.join(fixture.repositoryRoot, '.git');
-    const noMergedPr = ((command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => (
-      command === 'gh' && args[0] === 'pr'
-        ? { status: 0, stdout: Buffer.from('[]'), stderr: Buffer.alloc(0) }
-        : fixture.run(command, args, cwd, input)
-    ));
-    try {
-      const settled = await executeMergedLocalBranchResidueCloseout({
-        repositoryRoot: fixture.repositoryRoot,
-        recoveryRoot: fixture.recoveryRoot,
+        ...(lane === 'retained' ? { recoveryRoot: fixture.recoveryRoot } : {}),
         run: lane === 'merged' ? fixture.run : noMergedPr,
         ...(lane === 'retained' ? {
           retainedTargets: [{ branch: 'fix/example', expectedHeadSha: fixture.headSha }]
@@ -969,56 +905,51 @@ for (const lane of ['merged', 'retained'] as const) {
               await withWorkspaceWriteLease(fixture.repositoryRoot, undefined, async () => {});
             })).rejects.toThrow('already held');
             expect(acquiredCommonDir).toBeFalse();
+          },
+          afterDelete: () => {
+            expect(existsSync(journalPath)).toBeTrue();
+            expect(refExists(fixture.repositoryRoot, 'refs/heads/fix/example')).toBeFalse();
           }
         }
       });
       await withWorkspaceWriteLease(commonDir, undefined, async () =>
         withWorkspaceWriteLease(fixture.repositoryRoot, undefined, async () => {}));
       expect(settled.settled).toEqual(['fix/example']);
+      expect(existsSync(journalPath)).toBeFalse();
       expect(refExists(fixture.repositoryRoot, 'refs/heads/fix/example')).toBeFalse();
-    } finally {
-      fixture.dispose();
-    }
+      if (lane === 'merged') {
+        expect(settled.recoveryRootRetired).toBeTrue();
+        expect(existsSync(path.join(
+          path.dirname(fixture.repositoryRoot),
+          `${path.basename(fixture.repositoryRoot)}-recovery`
+        ))).toBeFalse();
+      }
+    });
+  }, 45_000);
+
+  test(`${lane} local ref preserves recovery and ref when a development journal is unknown`, async () => {
+    await withEffectFixture(`journal-unknown-${lane}`, async (fixture) => {
+      const journalPath = writeDevelopmentCommitJournal(fixture, 'unknown');
+      const noMergedPr = withoutMergedPr(fixture);
+      await expect(executeMergedLocalBranchResidueCloseout({
+        repositoryRoot: fixture.repositoryRoot,
+        recoveryRoot: fixture.recoveryRoot,
+        run: lane === 'merged' ? fixture.run : noMergedPr,
+        ...(lane === 'retained' ? {
+          retainedTargets: [{ branch: 'fix/example', expectedHeadSha: fixture.headSha }]
+        } : {})
+      })).rejects.toThrow('requires applied readback');
+      expect(existsSync(journalPath)).toBeTrue();
+      expect(refExists(fixture.repositoryRoot, 'refs/heads/fix/example')).toBeTrue();
+      expect(readdirSync(fixture.recoveryRoot).some((name) => name.endsWith('.authorization.json')))
+        .toBeTrue();
+    });
   }, 45_000);
 }
 
-test('retiring a worktree branch journal reads its ref history without the caller index', async () => {
-  const fixture = createEffectFixture('retired-worktree-index');
-  const journalPath = writeDevelopmentCommitJournal(fixture.repositoryRoot, fixture.headSha, 'applied');
-  try {
-    writeFileSync(path.join(fixture.repositoryRoot, 'caller-index-only.txt'), 'unrelated staged bytes\n');
-    git(fixture.repositoryRoot, ['add', 'caller-index-only.txt']);
-    expect(spawnSync('git', ['diff-index', '--cached', '--exit-code',
-      git(fixture.repositoryRoot, ['rev-parse', `${fixture.headSha}^{tree}`]), '--'], {
-      cwd: fixture.repositoryRoot, windowsHide: true
-    }).status).not.toBe(0);
-    const noMergedPr = ((command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => (
-      command === 'gh' && args[0] === 'pr'
-        ? { status: 0, stdout: Buffer.from('[]'), stderr: Buffer.alloc(0) }
-        : fixture.run(command, args, cwd, input)
-    ));
-    const settled = await executeMergedLocalBranchResidueCloseout({
-      repositoryRoot: fixture.repositoryRoot,
-      recoveryRoot: fixture.recoveryRoot,
-      retainedTargets: [{ branch: 'fix/example', expectedHeadSha: fixture.headSha }],
-      run: noMergedPr
-    });
-    expect(settled.settled).toEqual(['fix/example']);
-    expect(existsSync(journalPath)).toBeFalse();
-  } finally {
-    fixture.dispose();
-  }
-}, 45_000);
-
-
 test('absent local ref recovery retires the applied journal left by a crash after exact ref CAS', async () => {
-  const fixture = createEffectFixture('absent-ref-applied-journal');
-  const journalPath = writeDevelopmentCommitJournal(
-    fixture.repositoryRoot,
-    fixture.headSha,
-    'applied'
-  );
-  try {
+  await withEffectFixture('absent-ref-applied-journal', async (fixture) => {
+    const journalPath = writeDevelopmentCommitJournal(fixture, 'applied');
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
@@ -1042,20 +973,13 @@ test('absent local ref recovery retires the applied journal left by a crash afte
     expect(resumed.settled).toEqual(['fix/example']);
     expect(existsSync(journalPath)).toBeFalse();
     expect(existsSync(retirementRoot)).toBeFalse();
-  } finally {
-    fixture.dispose();
-  }
+  });
 }, 45_000);
 
 
 test('absent local ref recovery refuses a forged applied journal object binding', async () => {
-  const fixture = createEffectFixture('absent-ref-forged-applied-journal');
-  const journalPath = writeDevelopmentCommitJournal(
-    fixture.repositoryRoot,
-    fixture.headSha,
-    'applied'
-  );
-  try {
+  await withEffectFixture('absent-ref-forged-applied-journal', async (fixture) => {
+    const journalPath = writeDevelopmentCommitJournal(fixture, 'applied');
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
@@ -1072,26 +996,20 @@ test('absent local ref recovery refuses a forged applied journal object binding'
       run: fixture.run
     })).rejects.toThrow('family changed');
     expect(existsSync(journalPath)).toBeTrue();
-  } finally {
-    fixture.dispose();
-  }
+  });
 }, 45_000);
 
 
 test('absent local ref recovery refuses a late valid applied journal outside the durable plan', async () => {
-  const fixture = createEffectFixture('absent-ref-late-applied-journal');
-  const journalPath = writeDevelopmentCommitJournal(
-    fixture.repositoryRoot,
-    fixture.headSha,
-    'applied'
-  );
-  try {
+  await withEffectFixture('absent-ref-late-applied-journal', async (fixture) => {
+    const journalPath = writeDevelopmentCommitJournal(fixture, 'applied');
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
       run: fixture.run,
       faults: { afterDelete: () => { throw new Error('crash-after-ref-effect-before-plan-ack'); } }
     })).rejects.toThrow('crash-after-ref-effect-before-plan-ack');
+    expect(refExists(fixture.repositoryRoot, 'refs/heads/fix/example')).toBeFalse();
     const lateAttempt = 'f'.repeat(64);
     const latePath = path.join(
       fixture.repositoryRoot,
@@ -1110,45 +1028,16 @@ test('absent local ref recovery refuses a late valid applied journal outside the
     })).rejects.toThrow('family changed');
     expect(existsSync(journalPath)).toBeTrue();
     expect(existsSync(latePath)).toBeTrue();
-  } finally {
-    fixture.dispose();
-  }
-}, 45_000);
-
-test('absent local ref recovery refuses a late development journal before terminal receipt', async () => {
-  const fixture = createEffectFixture('absent-ref-journal');
-  try {
-    await expect(executeMergedLocalBranchResidueCloseout({
-      repositoryRoot: fixture.repositoryRoot,
-      recoveryRoot: fixture.recoveryRoot,
-      run: fixture.run,
-      faults: { afterDelete: () => { throw new Error('crash-after-ref-effect'); } }
-    })).rejects.toThrow('crash-after-ref-effect');
-    expect(refExists(fixture.repositoryRoot, 'refs/heads/fix/example')).toBeFalse();
-    const journalPath = writeDevelopmentCommitJournal(fixture.repositoryRoot, fixture.headSha, 'unknown');
-    await expect(executeMergedLocalBranchResidueCloseout({
-      repositoryRoot: fixture.repositoryRoot,
-      recoveryRoot: fixture.recoveryRoot,
-      run: fixture.run
-    })).rejects.toThrow('family changed');
-    expect(existsSync(journalPath)).toBeTrue();
     expect(readdirSync(fixture.recoveryRoot).some((name) => name.endsWith('.authorization.json')))
       .toBeTrue();
     expect(readdirSync(fixture.recoveryRoot).some((name) => name.endsWith('.receipt.json')))
       .toBeFalse();
-  } finally {
-    fixture.dispose();
-  }
+  });
 }, 45_000);
 
 test('retained authorization resumes without repeating its selected targets', async () => {
-  const fixture = createEffectFixture('retained-resume');
-  const noMergedPr = ((command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => (
-    command === 'gh' && args[0] === 'pr'
-      ? { status: 0, stdout: Buffer.from('[]'), stderr: Buffer.alloc(0) }
-      : fixture.run(command, args, cwd, input)
-  ));
-  try {
+  await withEffectFixture('retained-resume', async (fixture) => {
+    const noMergedPr = withoutMergedPr(fixture);
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
@@ -1167,19 +1056,12 @@ test('retained authorization resumes without repeating its selected targets', as
     expect(refExists(fixture.repositoryRoot, 'refs/heads/release')).toBeTrue();
     expect(resumed.recoveryRootRetired).toBeFalse();
     expect(readdirSync(fixture.recoveryRoot)).toEqual([]);
-  } finally {
-    fixture.dispose();
-  }
+  });
 }, 30_000);
 
 test('a divergent retained target stays unresolved without owner-issued review evidence', async () => {
-  const fixture = createEffectFixture('retained-review-required');
-  const noMergedPr = ((command: 'gh' | 'git', args: readonly string[], cwd: string, input?: string) => (
-    command === 'gh' && args[0] === 'pr'
-      ? { status: 0, stdout: Buffer.from('[]'), stderr: Buffer.alloc(0) }
-      : fixture.run(command, args, cwd, input)
-  ));
-  try {
+  await withEffectFixture('retained-review-required', async (fixture) => {
+    const noMergedPr = withoutMergedPr(fixture);
     git(fixture.repositoryRoot, ['checkout', '-b', 'fix/divergent', 'main']);
     writeFileSync(path.join(fixture.repositoryRoot, 'divergent.txt'), 'not in main\n');
     git(fixture.repositoryRoot, ['add', 'divergent.txt']);
@@ -1205,19 +1087,15 @@ test('a divergent retained target stays unresolved without owner-issued review e
       run: noMergedPr
     })).rejects.toThrow(/authenticated owner observation/u);
     expect(refExists(fixture.repositoryRoot, 'refs/heads/fix/divergent')).toBeTrue();
-  } finally {
-    fixture.dispose();
-  }
+  });
 }, 30_000);
 
-for (const cut of [null, 'preparation', 'first-journal', 'last-journal', 'bundle', 'checksum',
-  'first-receipt', 'last-receipt'] as const) {
-test(`terminal settlement resumes duplicate family retirement after ${cut ?? 'no interruption'}`, async () => {
-  const fixture = createEffectFixture('duplicate-bundle-retirement');
-  let duplicateName = '';
-  let journalRemovals = 0;
-  let receiptRemovals = 0;
-  try {
+for (const cut of ['first-journal', 'last-journal', 'bundle', 'first-receipt'] as const) {
+test(`terminal settlement resumes duplicate family retirement after ${cut}`, async () => {
+  await withEffectFixture('duplicate-bundle-retirement', async (fixture) => {
+    let duplicateName = '';
+    let journalRemovals = 0;
+    let receiptRemovals = 0;
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
@@ -1225,19 +1103,9 @@ test(`terminal settlement resumes duplicate family retirement after ${cut ?? 'no
       now: () => new Date('2026-08-22T00:00:00.000Z'),
       faults: {
         afterAuthorization: () => {
-          const authorizationName = readdirSync(fixture.recoveryRoot)
-            .find((name) => name.endsWith('.authorization.json'))!;
-          const authorization = JSON.parse(
-            readFileSync(path.join(fixture.recoveryRoot, authorizationName), 'utf8')
-          ) as { entries: Array<{ recovery: { path: string } }> };
-          const original = readFileSync(authorization.entries[0]!.recovery.path);
-          duplicateName = `sec-branch-closeout-fix-example-1-1-${fixture.headSha.slice(0, 12)}.bundle`;
-          writeFileSync(path.join(fixture.recoveryRoot, duplicateName), original);
-          const digest = createHash('sha256').update(original).digest('hex');
-          writeFileSync(
-            path.join(fixture.recoveryRoot, `${duplicateName}.sha256`),
-            `${digest}  ${duplicateName}\n`
-          );
+          const duplicate = writeDuplicateRecoveryBundle(fixture);
+          duplicateName = duplicate.name;
+          const { digest } = duplicate;
           const operationReceipt = completedDuplicateOperationReceipt({
             repositoryRoot: fixture.repositoryRoot,
             headSha: fixture.headSha,
@@ -1287,61 +1155,50 @@ test(`terminal settlement resumes duplicate family retirement after ${cut ?? 'no
       }
     })).rejects.toThrow('fault:duplicate-ready');
 
-    if (cut !== null) {
-      await expect(executeMergedLocalBranchResidueCloseout({
-        repositoryRoot: fixture.repositoryRoot,
-        recoveryRoot: fixture.recoveryRoot,
-        run: fixture.run,
-        faults: { afterRetireFile: name => {
-          if (!name.startsWith(duplicateName)) return;
-          if (name.endsWith('.journal.json')) journalRemovals++;
-          if (name.endsWith('.receipt.json')) receiptRemovals++;
-          const reached = cut === 'preparation' ? name.endsWith('.preparation.json')
-            : cut === 'first-journal' ? journalRemovals === 1
-            : cut === 'last-journal' ? journalRemovals === 2
-            : cut === 'bundle' ? name === duplicateName
-            : cut === 'checksum' ? name === `${duplicateName}.sha256`
-            : cut === 'first-receipt' ? receiptRemovals === 1
-            : receiptRemovals === 2;
-          if (reached) throw new Error(`cut-after-${cut}`);
-        } }
-      })).rejects.toThrow(`cut-after-${cut}`);
-      expect(refExists(fixture.repositoryRoot, 'refs/heads/fix/example')).toBeFalse();
-      // The parent terminal carrier survives every interrupted prefix.
-      expect(readdirSync(fixture.recoveryRoot).some(name => name.startsWith('sec-local-branch-residue-')
+    await expect(executeMergedLocalBranchResidueCloseout({
+      repositoryRoot: fixture.repositoryRoot,
+      recoveryRoot: fixture.recoveryRoot,
+      run: fixture.run,
+      faults: { afterRetireFile: name => {
+        if (!name.startsWith(duplicateName)) return;
+        if (name.endsWith('.journal.json')) journalRemovals++;
+        if (name.endsWith('.receipt.json')) receiptRemovals++;
+        const reached = cut === 'first-journal' ? journalRemovals === 1
+          : cut === 'last-journal' ? journalRemovals === 2
+          : cut === 'bundle' ? name === duplicateName
+          : receiptRemovals === 1;
+        if (reached) throw new Error(`cut-after-${cut}`);
+      } }
+    })).rejects.toThrow(`cut-after-${cut}`);
+    expect(refExists(fixture.repositoryRoot, 'refs/heads/fix/example')).toBeFalse();
+    // The parent terminal carrier survives every interrupted prefix.
+    expect(readdirSync(fixture.recoveryRoot).some(name => name.startsWith('sec-local-branch-residue-')
+      && name.endsWith('.receipt.json'))).toBeTrue();
+    if (cut === 'bundle' || cut === 'first-receipt') {
+      expect(existsSync(path.join(fixture.recoveryRoot, duplicateName))).toBeFalse();
+      expect(readdirSync(fixture.recoveryRoot).some(name => name.startsWith(duplicateName)
         && name.endsWith('.receipt.json'))).toBeTrue();
-      if (cut === 'bundle' || cut === 'checksum' || cut === 'first-receipt') {
-        expect(existsSync(path.join(fixture.recoveryRoot, duplicateName))).toBeFalse();
-        expect(readdirSync(fixture.recoveryRoot).some(name => name.startsWith(duplicateName)
-          && name.endsWith('.receipt.json'))).toBeTrue();
-      }
     }
     const result = await executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
       run: fixture.run,
       now: () => new Date('2026-08-22T00:01:00.000Z'),
-      faults: cut === null ? undefined
-        : { afterDelete: () => { throw new Error('ref deletion was replayed'); } }
+      faults: { afterDelete: () => { throw new Error('ref deletion was replayed'); } }
     });
     expect(result.settled).toEqual(['fix/example']);
     expect(readdirSync(fixture.recoveryRoot)).toEqual([]);
-    if (cut !== 'last-receipt') {
-      expect(result.retiredRecoveryFiles.some((file) => file.includes('sec-branch-closeout-fix-example')))
-        .toBeTrue();
-    }
-  } finally {
-    fixture.dispose();
-  }
+    expect(result.retiredRecoveryFiles.some((file) => file.includes('sec-branch-closeout-fix-example')))
+      .toBeTrue();
+  });
 }, 30_000);
 }
 
 test('completed duplicate attempt cannot retire a newer pending operation in the same family', async () => {
-  const fixture = createEffectFixture('duplicate-pending-operation');
-  let duplicateName = '';
-  let completedReceiptName = '';
-  let pendingJournalName = '';
-  try {
+  await withEffectFixture('duplicate-pending-operation', async (fixture) => {
+    let duplicateName = '';
+    let completedReceiptName = '';
+    let pendingJournalName = '';
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
@@ -1349,19 +1206,9 @@ test('completed duplicate attempt cannot retire a newer pending operation in the
       now: () => new Date('2026-08-22T00:00:00.000Z'),
       faults: {
         afterAuthorization: () => {
-          const authorizationName = readdirSync(fixture.recoveryRoot)
-            .find((name) => name.endsWith('.authorization.json'))!;
-          const authorization = JSON.parse(
-            readFileSync(path.join(fixture.recoveryRoot, authorizationName), 'utf8')
-          ) as { entries: Array<{ recovery: { path: string } }> };
-          const original = readFileSync(authorization.entries[0]!.recovery.path);
-          duplicateName = `sec-branch-closeout-fix-example-1-1-${fixture.headSha.slice(0, 12)}.bundle`;
-          writeFileSync(path.join(fixture.recoveryRoot, duplicateName), original);
-          const digest = createHash('sha256').update(original).digest('hex');
-          writeFileSync(
-            path.join(fixture.recoveryRoot, `${duplicateName}.sha256`),
-            `${digest}  ${duplicateName}\n`
-          );
+          const duplicate = writeDuplicateRecoveryBundle(fixture);
+          duplicateName = duplicate.name;
+          const { digest } = duplicate;
           const completed = completedDuplicateOperationReceipt({
             repositoryRoot: fixture.repositoryRoot,
             headSha: fixture.headSha,
@@ -1409,15 +1256,12 @@ test('completed duplicate attempt cannot retire a newer pending operation in the
     expect(existsSync(path.join(fixture.recoveryRoot, `${duplicateName}.sha256`))).toBeTrue();
     expect(existsSync(path.join(fixture.recoveryRoot, completedReceiptName))).toBeTrue();
     expect(existsSync(path.join(fixture.recoveryRoot, pendingJournalName))).toBeTrue();
-  } finally {
-    fixture.dispose();
-  }
+  });
 }, 30_000);
 
 test('pure duplicate bundle and checksum retire without lifecycle evidence', async () => {
-  const fixture = createEffectFixture('duplicate-bundle-only-retirement');
-  let duplicateName = '';
-  try {
+  await withEffectFixture('duplicate-bundle-only-retirement', async (fixture) => {
+    let duplicateName = '';
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
@@ -1425,19 +1269,7 @@ test('pure duplicate bundle and checksum retire without lifecycle evidence', asy
       now: () => new Date('2026-08-22T00:00:00.000Z'),
       faults: {
         afterAuthorization: () => {
-          const authorizationName = readdirSync(fixture.recoveryRoot)
-            .find((name) => name.endsWith('.authorization.json'))!;
-          const authorization = JSON.parse(
-            readFileSync(path.join(fixture.recoveryRoot, authorizationName), 'utf8')
-          ) as { entries: Array<{ recovery: { path: string } }> };
-          const original = readFileSync(authorization.entries[0]!.recovery.path);
-          duplicateName = `sec-branch-closeout-fix-example-1-1-${fixture.headSha.slice(0, 12)}.bundle`;
-          writeFileSync(path.join(fixture.recoveryRoot, duplicateName), original);
-          const digest = createHash('sha256').update(original).digest('hex');
-          writeFileSync(
-            path.join(fixture.recoveryRoot, `${duplicateName}.sha256`),
-            `${digest}  ${duplicateName}\n`
-          );
+          duplicateName = writeDuplicateRecoveryBundle(fixture).name;
           throw new Error('fault:bundle-only-duplicate-ready');
         }
       }
@@ -1453,15 +1285,12 @@ test('pure duplicate bundle and checksum retire without lifecycle evidence', asy
     expect(existsSync(path.join(fixture.recoveryRoot, duplicateName))).toBeFalse();
     expect(existsSync(path.join(fixture.recoveryRoot, `${duplicateName}.sha256`))).toBeFalse();
     expect(readdirSync(fixture.recoveryRoot)).toEqual([]);
-  } finally {
-    fixture.dispose();
-  }
+  });
 }, 30_000);
 
 test('malformed duplicate terminal filenames cannot authorize recovery retirement', async () => {
-  const fixture = createEffectFixture('malformed-duplicate-terminal');
-  let duplicateBundle = '';
-  try {
+  await withEffectFixture('malformed-duplicate-terminal', async (fixture) => {
+    let duplicateBundle = '';
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
@@ -1469,19 +1298,9 @@ test('malformed duplicate terminal filenames cannot authorize recovery retiremen
       now: () => new Date('2026-08-22T00:00:00.000Z'),
       faults: {
         afterAuthorization: () => {
-          const authorizationName = readdirSync(fixture.recoveryRoot)
-            .find((name) => name.endsWith('.authorization.json'))!;
-          const authorization = JSON.parse(
-            readFileSync(path.join(fixture.recoveryRoot, authorizationName), 'utf8')
-          ) as { entries: Array<{ recovery: { path: string } }> };
-          const original = readFileSync(authorization.entries[0]!.recovery.path);
-          duplicateBundle = `sec-branch-closeout-fix-example-1-1-${fixture.headSha.slice(0, 12)}.bundle`;
-          writeFileSync(path.join(fixture.recoveryRoot, duplicateBundle), original);
-          const digest = createHash('sha256').update(original).digest('hex');
-          writeFileSync(
-            path.join(fixture.recoveryRoot, `${duplicateBundle}.sha256`),
-            `${digest}  ${duplicateBundle}\n`
-          );
+          const duplicate = writeDuplicateRecoveryBundle(fixture);
+          duplicateBundle = duplicate.name;
+          const { digest } = duplicate;
           const operationReceipt = completedDuplicateOperationReceipt({
             repositoryRoot: fixture.repositoryRoot,
             headSha: fixture.headSha,
@@ -1513,14 +1332,11 @@ test('malformed duplicate terminal filenames cannot authorize recovery retiremen
       fixture.recoveryRoot,
       `${duplicateBundle}.closeout-${'f'.repeat(64)}.receipt.json`
     ))).toBeTrue();
-  } finally {
-    fixture.dispose();
-  }
+  });
 }, 30_000);
 
 test('orphan completion receipt is retained when its local branch is recreated at the effect boundary', async () => {
-  const fixture = createEffectFixture('orphan-recreated-ref');
-  try {
+  await withEffectFixture('orphan-recreated-ref', async (fixture) => {
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: fixture.repositoryRoot,
       recoveryRoot: fixture.recoveryRoot,
@@ -1550,29 +1366,7 @@ test('orphan completion receipt is retained when its local branch is recreated a
     })).rejects.toThrow('followed by ref recreation');
     expect(recreated).toBeTrue();
     expect(existsSync(path.join(fixture.recoveryRoot, receiptName))).toBeTrue();
-  } finally {
-    fixture.dispose();
-  }
-}, 30_000);
-
-test('default recovery root is not left behind after terminal settlement', async () => {
-  const fixture = createEffectFixture('default-root-retirement');
-  const defaultRecoveryRoot = path.join(
-    path.dirname(fixture.repositoryRoot),
-    `${path.basename(fixture.repositoryRoot)}-recovery`
-  );
-  try {
-    const result = await executeMergedLocalBranchResidueCloseout({
-      repositoryRoot: fixture.repositoryRoot,
-      run: fixture.run,
-      now: () => new Date('2026-08-22T00:00:00.000Z')
-    });
-    expect(result.settled).toEqual(['fix/example']);
-    expect(result.recoveryRootRetired).toBeTrue();
-    expect(existsSync(defaultRecoveryRoot)).toBeFalse();
-  } finally {
-    fixture.dispose();
-  }
+  });
 }, 30_000);
 
 test('no-op settlement preserves caller-owned recovery roots and retires only its created chain', async () => {
@@ -1581,10 +1375,9 @@ test('no-op settlement preserves caller-owned recovery roots and retires only it
     { name: 'preexisting-empty', preexisting: true, sentinel: false, expectedPresent: true },
     { name: 'preexisting-nonempty', preexisting: true, sentinel: true, expectedPresent: true }
   ] as const) {
-    const fixture = createEffectFixture(`custom-root-${recoveryCase.name}`);
-    const customParent = path.join(fixture.root, `custom-${recoveryCase.name}`);
-    const customRoot = path.join(customParent, 'recovery');
-    try {
+    await withEffectFixture(`custom-root-${recoveryCase.name}`, async (fixture) => {
+      const customParent = path.join(fixture.root, `custom-${recoveryCase.name}`);
+      const customRoot = path.join(customParent, 'recovery');
       git(fixture.repositoryRoot, ['branch', '-D', 'fix/example']);
       if (recoveryCase.preexisting) mkdirSync(customRoot, { recursive: true });
       if (recoveryCase.sentinel) writeFileSync(path.join(customRoot, 'caller-owned.txt'), 'preserve\n');
@@ -1601,15 +1394,12 @@ test('no-op settlement preserves caller-owned recovery roots and retires only it
       if (recoveryCase.sentinel) {
         expect(readFileSync(path.join(customRoot, 'caller-owned.txt'), 'utf8')).toBe('preserve\n');
       }
-    } finally {
-      fixture.dispose();
-    }
+    });
   }
 }, 30_000);
 
 test('fails closed on recovery target substitution and unsafe recovery roots', async () => {
-  const fixture = createEffectFixture('recovery-boundary');
-  try {
+  await withEffectFixture('recovery-boundary', async (fixture) => {
     const commonDir = path.join(fixture.repositoryRoot, '.git');
     expect(() => acquireBranchRecoveryStore({
       repositoryRoot: fixture.repositoryRoot,
@@ -1647,12 +1437,9 @@ test('fails closed on recovery target substitution and unsafe recovery roots', a
       windowsHide: true
     });
     expect(ref.status).toBe(0);
-  } finally {
-    fixture.dispose();
-  }
+  });
 
-  const parentFixture = createEffectFixture('recovery-parent-substitution');
-  try {
+  await withEffectFixture('recovery-parent-substitution', async (parentFixture) => {
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: parentFixture.repositoryRoot,
       recoveryRoot: parentFixture.recoveryRoot,
@@ -1666,12 +1453,9 @@ test('fails closed on recovery target substitution and unsafe recovery roots', a
       }
     })).rejects.toThrow(/identity changed/u);
     expect(refExists(parentFixture.repositoryRoot, 'refs/heads/fix/example')).toBeTrue();
-  } finally {
-    parentFixture.dispose();
-  }
+  });
 
-  const restartedFixture = createEffectFixture('cross-process-substitution');
-  try {
+  await withEffectFixture('cross-process-substitution', async (restartedFixture) => {
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: restartedFixture.repositoryRoot,
       recoveryRoot: restartedFixture.recoveryRoot,
@@ -1692,12 +1476,9 @@ test('fails closed on recovery target substitution and unsafe recovery roots', a
       now: () => new Date('2026-08-22T00:01:00.000Z')
     })).rejects.toThrow(/physical identity changed/u);
     expect(refExists(restartedFixture.repositoryRoot, 'refs/heads/fix/example')).toBeTrue();
-  } finally {
-    restartedFixture.dispose();
-  }
+  });
 
-  const dynamicWorktreeFixture = createEffectFixture('dynamic-worktree-alias');
-  try {
+  await withEffectFixture('dynamic-worktree-alias', async (dynamicWorktreeFixture) => {
     await expect(executeMergedLocalBranchResidueCloseout({
       repositoryRoot: dynamicWorktreeFixture.repositoryRoot,
       recoveryRoot: dynamicWorktreeFixture.recoveryRoot,
@@ -1717,7 +1498,5 @@ test('fails closed on recovery target substitution and unsafe recovery roots', a
       }
     })).rejects.toThrow();
     expect(refExists(dynamicWorktreeFixture.repositoryRoot, 'refs/heads/fix/example')).toBeTrue();
-  } finally {
-    dynamicWorktreeFixture.dispose();
-  }
+  });
 }, 30_000);

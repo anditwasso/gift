@@ -1,16 +1,27 @@
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { copyFile, lstat, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import path, { delimiter } from 'node:path';
 import { DEV_RUNNER_ENTRYPOINT_PATH } from '../../src/adapters/self-hosting/development/runner/contract.ts';
 
-import { git, installGitHooks, tryCreateLink, withRepository } from './fixtures/install-git-hooks.ts';
-test('hook installer preserves an explicit missing non-managed hooks path', async () => {
+import { git, installGitHooks, withRepository } from './fixtures/install-git-hooks.ts';
+test('hook installer preserves explicit non-managed hooks authority when its path is missing or a broken link', async () => {
   await withRepository(async (repoRoot) => {
     const staleHooks = path.join(repoRoot, 'missing-hooks');
     git(repoRoot, ['config', '--local', 'core.hooksPath', staleHooks]);
     expect(await installGitHooks({ repoRoot, lifecycle: true }))
       .toMatchObject({ status: 'conflict' });
+    expect(git(repoRoot, ['config', '--local', '--get', 'core.hooksPath'])).toBe(staleHooks);
+
+    const missingTarget = path.join(repoRoot, 'missing-hooks-target');
+    await symlink(
+      missingTarget,
+      staleHooks,
+      process.platform === 'win32' ? 'junction' : 'dir'
+    );
+    expect(await installGitHooks({ repoRoot, lifecycle: true }))
+      .toMatchObject({ status: 'conflict' });
+    expect((await lstat(staleHooks)).isSymbolicLink()).toBe(true);
     expect(git(repoRoot, ['config', '--local', '--get', 'core.hooksPath'])).toBe(staleHooks);
   });
 });
@@ -32,31 +43,13 @@ test('hook installer preserves an explicit missing worktree hooks path', async (
   });
 });
 
-test('hook installer preserves an explicit broken symlink hooks path', async () => {
-  await withRepository(async (repoRoot) => {
-    const staleHooks = path.join(repoRoot, 'broken-hooks');
-    const missingTarget = path.join(repoRoot, 'missing-hooks-target');
-    if (!await tryCreateLink(
-      missingTarget,
-      staleHooks,
-      process.platform === 'win32' ? 'junction' : 'dir'
-    )) return;
-    git(repoRoot, ['config', '--local', 'core.hooksPath', staleHooks]);
-
-    expect(await installGitHooks({ repoRoot, lifecycle: true }))
-      .toMatchObject({ status: 'conflict' });
-    expect((await lstat(staleHooks)).isSymbolicLink()).toBe(true);
-    expect(git(repoRoot, ['config', '--local', '--get', 'core.hooksPath'])).toBe(staleHooks);
-  });
-});
-
 test('managed hooks execute the installed Bun identity without inheriting its PATH entry', async () => {
   await withRepository(async (repoRoot) => {
     const runnerPath = path.join(repoRoot, DEV_RUNNER_ENTRYPOINT_PATH);
     const runnerRoot = path.dirname(runnerPath);
     await mkdir(runnerRoot, { recursive: true });
     await copyFile(
-      path.resolve(import.meta.dir, '../helpers/hook-runtime-runner.ts'),
+      path.resolve(import.meta.dir, '../../helpers/hook-runtime-runner.ts'),
       runnerPath
     );
     await writeFile(path.join(repoRoot, 'package.json'), JSON.stringify({
@@ -89,6 +82,6 @@ test('managed hooks execute the installed Bun identity without inheriting its PA
     });
     expect(committed.status).toBe(0);
     expect(await readFile(`${marker}.imports-apply`, 'utf8')).toBe(process.execPath);
-    await expect(readFile(`${marker}.deps-ensure`, 'utf8')).rejects.toThrow();
+    await expect(readFile(`${marker}.deps-ensure`, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });

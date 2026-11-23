@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { expect, test } from 'bun:test';
 
@@ -181,6 +182,11 @@ async function removeMigrationFixture(root: string): Promise<void> {
   await rm(root, { recursive: true, force: true });
 }
 
+async function withMigrationFixture(prefix: string, run: (root: string) => Promise<void>): Promise<void> {
+  const root = await mkdtemp(path.join(os.tmpdir(), prefix));
+  return settleWorkspaceCallback(() => run(root), () => removeMigrationFixture(root));
+}
+
 function compilerStageRelativePath(root: string, name: string): string {
   return path.relative(root, compilerStagePath(root, name)).replaceAll('\\', '/');
 }
@@ -219,7 +225,7 @@ async function writeLegacyRecords(
   return records;
 }
 
-async function expectBlockedMigration(root: string, expectedMessage: string): Promise<void> {
+async function expectBlockedMigration(root: string, expectedMessage: string, expectedCode: 'RUNTIME-DEPS-002' | 'RUNTIME-DEPS-004'): Promise<void> {
   let error: unknown;
   try {
     await migrateDependencyTransitionJournal(root, {
@@ -228,9 +234,8 @@ async function expectBlockedMigration(root: string, expectedMessage: string): Pr
   } catch (caught) {
     error = caught;
   }
-  expect(error).toBeDefined();
   expect(error).toMatchObject({
-    code: expect.stringMatching(/^RUNTIME-DEPS-00[24]$/u),
+    code: expectedCode,
     message: expect.stringContaining(expectedMessage)
   });
 }
@@ -267,24 +272,16 @@ function pinnedBunVersionForTest(): string {
   return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
 }
 
-async function prepareBridgeRecovery(input: Readonly<{
-  failure: 'bun-runtime-drift' | Readonly<{ code: string; message: string }> | null;
-  root: string;
-}>): Promise<Readonly<{
-  bridgePath: string;
-  installIdentityFailure: Readonly<{ code: string; message: string }> | null;
-  pinnedBunVersion: string;
-  sourcePath: string;
-}>> {
+async function prepareBridgeRecovery(root: string): Promise<Readonly<{ code: string; message: string }>> {
   const pinnedBunVersion = pinnedBunVersionForTest();
-  const sourcePath = path.join(input.root, 'node_modules');
-  const bridgePath = path.join(input.root, 'consumer', 'node_modules');
+  const sourcePath = path.join(root, 'node_modules');
+  const bridgePath = path.join(root, 'consumer', 'node_modules');
   await mkdir(sourcePath, { recursive: true });
   await mkdir(path.dirname(bridgePath), { recursive: true });
-  const fixtureIdentity = generatedStateDigest({ ownerRoot: input.root, pinnedBunVersion });
+  const fixtureIdentity = generatedStateDigest({ ownerRoot: root, pinnedBunVersion });
   const binding = Object.freeze({
     architecture: process.arch,
-    bunExecutablePath: path.join(input.root, 'persisted-bun.exe'),
+    bunExecutablePath: path.join(root, 'persisted-bun.exe'),
     bunExecutableSha256: fixtureIdentity,
     bunVersion: pinnedBunVersion,
     declaredBunVersion: pinnedBunVersion,
@@ -297,21 +294,30 @@ async function prepareBridgeRecovery(input: Readonly<{
     platform: process.platform,
     runtimeMaterialization: null
   });
-  await Promise.all([
+  // Join all fixture writers, including failures, before a caller can
+  // inspect recovery state or retire its physical root.
+  const writes = await Promise.allSettled([
     writeFile(path.join(sourcePath, COMPILER_BINDING_FILE), `${JSON.stringify(binding)}\n`, 'utf8'),
-    writeFile(path.join(input.root, '.bun-version'), `${pinnedBunVersion}\n`, 'utf8'),
-    writeFile(path.join(input.root, 'bun.lock'), '', 'utf8'),
-    writeFile(path.join(input.root, 'package.json'), `${JSON.stringify({
+    writeFile(path.join(root, '.bun-version'), `${pinnedBunVersion}\n`, 'utf8'),
+    writeFile(path.join(root, 'bun.lock'), '', 'utf8'),
+    writeFile(path.join(root, 'package.json'), `${JSON.stringify({
       dependencies: {},
       devDependencies: {},
       packageManager: `bun@${pinnedBunVersion}`
     })}\n`, 'utf8')
   ]);
+  const writeFailures = writes.flatMap(outcome =>
+    outcome.status === 'rejected' ? [outcome.reason] : []
+  );
+  if (writeFailures.length === 1) throw writeFailures[0];
+  if (writeFailures.length > 1) {
+    throw new AggregateError(writeFailures, 'Dependency bridge recovery fixture writes failed');
+  }
   const options = runtimeDependencyOperationOptions({ lockTimeoutMs: 30_000 });
   const sourceGeneration = await runtimeDependencySourceGeneration({
     binding,
     options,
-    ownerRoot: input.root,
+    ownerRoot: root,
     sourcePath
   });
   let transition = await beginDependencyTransition({
@@ -320,40 +326,29 @@ async function prepareBridgeRecovery(input: Readonly<{
     destinationPath: bridgePath,
     kind: 'compiler-bridge',
     options,
-    ownerRoot: input.root,
+    ownerRoot: root,
     sourceGeneration,
     stagePath: null
   });
-  let installIdentityFailure: Readonly<{ code: string; message: string }> | null = null;
-  if (input.failure === 'bun-runtime-drift') {
-    try {
-      await compilerDependencyIdentity(input.root);
-      throw new Error('mismatched materialization identity was accepted');
-    } catch (error) {
-      installIdentityFailure = transitionFailure(error);
-    }
+  let installIdentityFailure: Readonly<{ code: string; message: string }>;
+  try {
+    await compilerDependencyIdentity(root);
+    throw new Error('mismatched materialization identity was accepted');
+  } catch (error) {
+    installIdentityFailure = transitionFailure(error);
   }
-  const durableFailure = input.failure === 'bun-runtime-drift'
-    ? installIdentityFailure
-    : input.failure;
-  if (durableFailure !== null) {
-    transition = await advanceDependencyTransition(transition, {
-      durability: 'unknown',
-      failure: durableFailure,
-      phase: 'recovery-required'
-    }, options);
-  }
+  transition = await advanceDependencyTransition(transition, {
+    durability: 'unknown',
+    failure: installIdentityFailure,
+    phase: 'recovery-required'
+  }, options);
   expect(transition.destination.kind).toBe('absent');
-  return Object.freeze({ bridgePath, installIdentityFailure, pinnedBunVersion, sourcePath });
+  return installIdentityFailure;
 }
 
-test('settles only the persisted current-Bun recovery premise without admitting a new install', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-bridge-bun-drift-'));
-  try {
-    const { installIdentityFailure } = await prepareBridgeRecovery({
-      failure: 'bun-runtime-drift',
-      root
-    });
+test('preserves Bun-drift recovery evidence, blocks installation and rejects later journal corruption', async () => {
+  await withMigrationFixture('sec-dependency-bridge-bun-drift-', async root => {
+    const installIdentityFailure = await prepareBridgeRecovery(root);
 
     // The materialization identity remains strict: this root cannot start a
     // new install under the current Bun generation.
@@ -361,6 +356,8 @@ test('settles only the persisted current-Bun recovery premise without admitting 
       code: 'IMPORT-AUTHORITY-001',
       message: expect.stringContaining('Bun runtime identity mismatch')
     });
+    const recordsRoot = path.join(targetJournalRoot(root), 'records');
+    const beforeRecords = await readRegularFiles(recordsRoot);
 
     let commandStarts = 0;
     await expect(migrateDependencyTransitionJournal(root, {
@@ -383,15 +380,25 @@ test('settles only the persisted current-Bun recovery premise without admitting 
       kind: 'compiler-bridge',
       phase: 'recovery-required'
     });
+    expect(terminal?.failure).toEqual(installIdentityFailure);
+    expect(await readRegularFiles(recordsRoot)).toEqual(beforeRecords);
     expect(commandStarts).toBe(0);
-  } finally {
-    await removeMigrationFixture(root);
-  }
-});
+
+    for (const name of await readdir(recordsRoot)) {
+      const recordPath = path.join(recordsRoot, name);
+      const value = JSON.parse(await readFile(recordPath, 'utf8')) as Record<string, unknown>;
+      if (value.phase === 'recovery-required') {
+        await writeFile(recordPath, `${JSON.stringify({ ...value, unexpected: true })}\n`, 'utf8');
+        break;
+      }
+    }
+    await expect(migrateDependencyTransitionJournal(root, { lockTimeoutMs: 30_000 }))
+      .rejects.toMatchObject({ code: 'RUNTIME-DEPS-002' });
+  });
+}, 30_000);
 
 test('settles exact active and retired legacy stage registrations without admitting installation', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-stage-registration-'));
-  try {
+  await withMigrationFixture('sec-dependency-stage-registration-', async root => {
     const active = await registerCompilerStage(root, 'active', 'active');
     const retired = await registerCompilerStage(root, 'retired', 'retired');
     let commandStarts = 0;
@@ -416,15 +423,12 @@ test('settles exact active and retired legacy stage registrations without admitt
         { kind: 'missing', registrationState: 'missing' },
         { kind: 'missing', registrationState: 'missing' }
       ]);
-  } finally {
-    await removeMigrationFixture(root);
-  }
+  });
 }, 10_000);
 
 test('preserves unregistered or physically replaced legacy stages before any settlement effect', async () => {
   for (const mutation of ['unregistered', 'replaced'] as const) {
-    const root = await mkdtemp(path.join(os.tmpdir(), `sec-dependency-stage-${mutation}-`));
-    try {
+    await withMigrationFixture(`sec-dependency-stage-${mutation}-`, async root => {
       const registered = await registerCompilerStage(root, 'registered', 'retired');
       const blockedPath = compilerStagePath(root, 'blocked');
       await mkdir(path.join(blockedPath, 'node_modules'), { recursive: true });
@@ -450,113 +454,11 @@ test('preserves unregistered or physically replaced legacy stages before any set
         registrationState: 'retired'
       });
       expect((await readdir(path.dirname(blockedPath))).includes(path.basename(blockedPath))).toBe(true);
-    } finally {
-      await removeMigrationFixture(root);
-    }
+    });
   }
 }, 30_000);
 
-test('preserves unknown bridge recovery failures instead of reclassifying them as Bun drift', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-bridge-unknown-'));
-  try {
-    await prepareBridgeRecovery({
-      failure: Object.freeze({ code: 'UNKNOWN-RECOVERY', message: 'unclassified owner failure' }),
-      root
-    });
-    const recordsRoot = path.join(targetJournalRoot(root), 'records');
-    const beforeRecords = (await readdir(recordsRoot)).sort();
-    await expect(migrateDependencyTransitionJournal(root, {
-      lockTimeoutMs: 30_000
-    })).rejects.toMatchObject({
-      code: 'RUNTIME-DEPS-004',
-      details: { migrationRequired: true }
-    });
-    expect((await readdir(recordsRoot)).sort()).toEqual(beforeRecords);
-    const preserved = await readDependencyTransition(
-      root,
-      runtimeDependencyOperationOptions({ lockTimeoutMs: 30_000 })
-    );
-    expect(preserved).toMatchObject({
-      failure: { code: 'UNKNOWN-RECOVERY', message: 'unclassified owner failure' },
-      phase: 'recovery-required'
-    });
-  } finally {
-    await removeMigrationFixture(root);
-  }
-});
-
-test('blocks legacy bridge admission when persisted journal evidence changes', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-bridge-journal-'));
-  try {
-    await prepareBridgeRecovery({ failure: 'bun-runtime-drift', root });
-    const recordsRoot = path.join(targetJournalRoot(root), 'records');
-    for (const name of await readdir(recordsRoot)) {
-      const recordPath = path.join(recordsRoot, name);
-      const value = JSON.parse(await readFile(recordPath, 'utf8')) as Record<string, unknown>;
-      if (value.phase === 'recovery-required') {
-        await writeFile(recordPath, `${JSON.stringify({ ...value, unexpected: true })}\n`, 'utf8');
-        break;
-      }
-    }
-    await expect(migrateDependencyTransitionJournal(root, { lockTimeoutMs: 30_000 }))
-      .rejects.toMatchObject({ code: 'RUNTIME-DEPS-002' });
-  } finally {
-    await removeMigrationFixture(root);
-  }
-}, 30_000);
-
-test('retires a valid terminal legacy ledger into one immutable v2 admission and retains v1 evidence', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-transition-migration-'));
-  try {
-    const records = await writeLegacyRecords(root);
-    const oldBytes = new Map<string, Buffer>();
-    for (const record of records) {
-      oldBytes.set(
-        `record-${record.recordDigest.slice('sha256:'.length)}.json`,
-        legacyRecordBytes(record)
-      );
-    }
-
-    await migrateDependencyTransitionJournal(root, {
-      lockTimeoutMs: 30_000
-    });
-
-    expect(await readRegularFiles(legacyRecordsRoot(root))).toEqual(oldBytes);
-    const targetFiles = await readRegularFiles(targetJournalRoot(root));
-    const targetRecordFiles = [...targetFiles.entries()]
-      .filter(([name]) => name.startsWith('records' + path.sep));
-    expect(targetRecordFiles).toHaveLength(0);
-    expect([...targetFiles.keys()].some((name) => /migration-.*-prepared\.json$/u.test(name))).toBe(true);
-    expect([...targetFiles.keys()].some((name) => /migration-.*-complete\.json$/u.test(name))).toBe(true);
-    expect(await readdir(legacyRecordsRoot(root))).toHaveLength(records.length);
-  } finally {
-    await removeMigrationFixture(root);
-  }
-});
-
-test('accepts a native empty v2 namespace without legacy source or migration intent', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-transition-native-v2-'));
-  try {
-    const targetRoot = targetJournalRoot(root);
-    await mkdir(path.join(targetRoot, 'records'), { recursive: true });
-    await mkdir(path.join(targetRoot, 'rollovers'));
-
-    await migrateDependencyTransitionJournal(root, {
-      lockTimeoutMs: 30_000
-    });
-    await migrateDependencyTransitionJournal(root, {
-      lockTimeoutMs: 30_000
-    });
-
-    const backupRoot = path.dirname(targetRoot);
-    expect(await readdir(backupRoot)).not.toContain(LEGACY_NAMESPACE);
-    expect(await readRegularFiles(targetRoot)).toEqual(new Map());
-  } finally {
-    await removeMigrationFixture(root);
-  }
-});
-
-test('coordination cutover locator survives an invocation-owned Runtime State environment', async () => {
+test.serial('coordination cutover locator survives an invocation-owned Runtime State environment', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-coordination-locator-'));
   const persistentState = `${root}-persistent-state`;
   const persistentCache = `${root}-persistent-cache`;
@@ -581,11 +483,10 @@ test('coordination cutover locator survives an invocation-owned Runtime State en
 
     expect(await readFile(marker)).toEqual(markerBytes);
     expect(await readFile(locator)).toEqual(locatorBytes);
-    expect(existsSync(path.join(
-      invocationState,
-      'workspaces',
-      'v1'
-    ))).toBe(false);
+    expect(await readdir(path.dirname(targetJournalRoot(root)))).not.toContain(LEGACY_NAMESPACE);
+    expect(await readRegularFiles(targetJournalRoot(root))).toEqual(new Map());
+    await expect(lstat(path.join(invocationState, 'workspaces', 'v1')))
+      .rejects.toMatchObject({ code: 'ENOENT' });
   } finally {
     if (previousStateHome === undefined) delete process.env.SEC_STATE_HOME;
     else process.env.SEC_STATE_HOME = previousStateHome;
@@ -599,7 +500,7 @@ test('coordination cutover locator survives an invocation-owned Runtime State en
   }
 });
 
-test('coordination migration preserves a foreign locator and its terminal guard', async () => {
+test.serial('coordination migration preserves a foreign locator and its terminal guard', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-coordination-foreign-locator-'));
   const persistentState = `${root}-persistent-state`;
   const persistentCache = `${root}-persistent-cache`;
@@ -629,7 +530,8 @@ test('coordination migration preserves a foreign locator and its terminal guard'
     expect(await readFile(lock)).toEqual(lockBytes);
     expect(await readFile(marker)).toEqual(markerBytes);
     expect(await readFile(locator)).toEqual(foreignLocator);
-    expect(existsSync(path.join(invocationState, 'workspaces', 'v1'))).toBe(false);
+    await expect(lstat(path.join(invocationState, 'workspaces', 'v1')))
+      .rejects.toMatchObject({ code: 'ENOENT' });
   } finally {
     if (previousStateHome === undefined) delete process.env.SEC_STATE_HOME;
     else process.env.SEC_STATE_HOME = previousStateHome;
@@ -646,7 +548,9 @@ test('coordination migration preserves a foreign locator and its terminal guard'
 test('coordination cutover preserves active legacy consumers while unioning existing Runtime State records', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-coordination-preexisting-state-'));
   const runtimeRoots = resolveSecWorkspaceRuntimeRoots({ repositoryRoot: root });
-  const externalGeneration = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-coordination-external-generation-'));
+  const externalGeneration = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-coordination-external-generation-')).catch(error =>
+    settleWorkspaceCallback(async () => { throw error; },
+      () => rm(root, { recursive: true, force: true })));
   try {
     const legacyConsumers = path.join(targetJournalRoot(root), 'consumers');
     const runtimeConsumers = path.join(
@@ -727,9 +631,8 @@ test('coordination cutover preserves active legacy consumers while unioning exis
 
 for (const failure of ['foreign-bytes', 'released-only', 'unknown-residue'] as const) {
   test(`coordination cutover preserves both consumer inputs when Runtime State has ${failure}`, async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-coordination-invalid-target-'));
-    const runtimeRoots = resolveSecWorkspaceRuntimeRoots({ repositoryRoot: root });
-    try {
+    await withMigrationFixture('sec-dependency-coordination-invalid-target-', async root => {
+      const runtimeRoots = resolveSecWorkspaceRuntimeRoots({ repositoryRoot: root });
       const legacyConsumers = path.join(targetJournalRoot(root), 'consumers');
       const runtimeConsumers = path.join(runtimeRoots.workspaceStateRoot,
         'compiler-dependency-coordination', 'v1', 'consumers');
@@ -772,55 +675,14 @@ for (const failure of ['foreign-bytes', 'released-only', 'unknown-residue'] as c
         failure === 'foreign-bytes' ? 'foreign bytes'
           : failure === 'released-only' ? 'invalid consumer chain' : 'consumer record'
       ) });
-    } finally {
-      await rm(runtimeRoots.workspaceStateRoot, { recursive: true, force: true });
-      await rm(root, { recursive: true, force: true });
-    }
+    });
   });
 }
 
-test('coordination cutover rejects a released-only legacy consumer chain', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-coordination-released-only-'));
-  const runtimeRoots = resolveSecWorkspaceRuntimeRoots({ repositoryRoot: root });
-  try {
-    const consumers = path.join(targetJournalRoot(root), 'consumers');
-    await mkdir(path.join(targetJournalRoot(root), 'records'), { recursive: true });
-    await mkdir(path.join(targetJournalRoot(root), 'rollovers'));
-    await mkdir(consumers);
-    const identity = inspectNoFollowDirectoryChain(root, 'released-only consumer fixture root').target;
-    const unsigned = Object.freeze({
-      schema: 'sec-compiler-dependency-consumer-v1',
-      previousRecordDigest: generatedStateDigest('missing-acquisition'),
-      leaseId: generatedStateDigest('released-only-consumer'),
-      generationDigest: generatedStateDigest('released-only-generation'),
-      generationPath: root,
-      generationPhysical: Object.freeze({
-        device: identity.device,
-        inode: identity.inode,
-        objectId: identity.objectId
-      }),
-      phase: 'released' as const
-    });
-    const record = Object.freeze({ ...unsigned, recordDigest: generatedStateDigest(canonicalJson(unsigned)) });
-    const name = `consumer-${record.leaseId.slice('sha256:'.length)}-released.json`;
-    const bytes = Buffer.from(formatJsonFile(canonicalJson(record)), 'utf8');
-    await writeFile(path.join(consumers, name), bytes);
-    await expect(migrateDependencyTransitionJournal(root, { lockTimeoutMs: 30_000 }))
-      .rejects.toThrow('invalid consumer chain');
-    expect(await readFile(path.join(consumers, name))).toEqual(bytes);
-    expect(await readdir(path.join(runtimeRoots.workspaceStateRoot,
-      'compiler-dependency-coordination', 'v1', 'consumers'))).toEqual([]);
-  } finally {
-    await rm(runtimeRoots.workspaceStateRoot, { recursive: true, force: true });
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
 test('coordination cutover rejects a same-lease pair with a foreign predecessor', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-coordination-foreign-pair-'));
-  const runtimeRoots = resolveSecWorkspaceRuntimeRoots({ repositoryRoot: root });
-  const marker = path.join(root, '.tmp', 'dependency-installs', 'compiler.lock.reclaim');
-  try {
+  await withMigrationFixture('sec-dependency-coordination-foreign-pair-', async root => {
+    const runtimeRoots = resolveSecWorkspaceRuntimeRoots({ repositoryRoot: root });
+    const marker = path.join(root, '.tmp', 'dependency-installs', 'compiler.lock.reclaim');
     const consumers = path.join(targetJournalRoot(root), 'consumers');
     await mkdir(path.join(targetJournalRoot(root), 'records'), { recursive: true });
     await mkdir(path.join(targetJournalRoot(root), 'rollovers'));
@@ -865,19 +727,17 @@ test('coordination cutover rejects a same-lease pair with a foreign predecessor'
 
     await expect(migrateDependencyTransitionJournal(root, { lockTimeoutMs: 30_000 }))
       .rejects.toThrow('invalid consumer chain');
-    expect(existsSync(marker)).toBe(false);
+    await expect(lstat(marker)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await readFile(path.join(consumers, acquiredName))).toEqual(acquiredBytes);
     expect(await readFile(path.join(consumers, releasedName))).toEqual(releasedBytes);
-  } finally {
-    await rm(runtimeRoots.workspaceStateRoot, { recursive: true, force: true });
-    await rm(root, { recursive: true, force: true });
-  }
+    expect(await readdir(path.join(runtimeRoots.workspaceStateRoot,
+      'compiler-dependency-coordination', 'v1', 'consumers'))).toEqual([]);
+  });
 });
 
 test('coordination admission resumes an exact partially retired consumer compaction', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-coordination-compaction-'));
-  const runtimeRoots = resolveSecWorkspaceRuntimeRoots({ repositoryRoot: root });
-  try {
+  await withMigrationFixture('sec-dependency-coordination-compaction-', async root => {
+    const runtimeRoots = resolveSecWorkspaceRuntimeRoots({ repositoryRoot: root });
     await mkdir(path.join(targetJournalRoot(root), 'records'), { recursive: true });
     await mkdir(path.join(targetJournalRoot(root), 'rollovers'));
     await migrateDependencyTransitionJournal(root, { lockTimeoutMs: 30_000 });
@@ -978,36 +838,26 @@ test('coordination admission resumes an exact partially retired consumer compact
       .rejects.toThrow('compaction intent is invalid');
     expect(await readFile(path.join(consumers, acquiredName)))
       .toEqual(Buffer.from(formatJsonFile(canonicalJson(acquired))));
-  } finally {
-    await rm(runtimeRoots.workspaceStateRoot, { recursive: true, force: true });
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('coordination handoff cleans its old lock when the final publication fence fails', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-coordination-fence-'));
-  const runtimeRoots = resolveSecWorkspaceRuntimeRoots({ repositoryRoot: root });
-  const lock = path.join(root, '.tmp', 'dependency-installs', 'compiler.lock');
-  try {
+  await withMigrationFixture('sec-dependency-coordination-fence-', async root => {
+    const lock = path.join(root, '.tmp', 'dependency-installs', 'compiler.lock');
     await mkdir(path.join(targetJournalRoot(root), 'records'), { recursive: true });
     await mkdir(path.join(targetJournalRoot(root), 'rollovers'));
     const failure = new Error('terminal handoff fence failed');
     await expect(migrateDependencyTransitionJournal(root, {
       beforeCommit: async () => { if (existsSync(lock)) throw failure; }, lockTimeoutMs: 30_000
     })).rejects.toBe(failure);
-    expect(existsSync(lock)).toBe(false);
-    expect(existsSync(`${lock}.reclaim`)).toBe(false);
-  } finally {
-    await rm(runtimeRoots.workspaceStateRoot, { recursive: true, force: true });
-    await rm(root, { recursive: true, force: true });
-  }
+    await expect(lstat(lock)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(`${lock}.reclaim`)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
 });
 
 test('coordination migration preserves an unknown marker and its old lock', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-coordination-unknown-'));
-  const runtimeRoots = resolveSecWorkspaceRuntimeRoots({ repositoryRoot: root });
-  const lock = path.join(root, '.tmp', 'dependency-installs', 'compiler.lock');
-  try {
+  await withMigrationFixture('sec-dependency-coordination-unknown-', async root => {
+    const lock = path.join(root, '.tmp', 'dependency-installs', 'compiler.lock');
     await mkdir(path.dirname(lock), { recursive: true });
     const lockBytes = Buffer.from(`${JSON.stringify({ createdAt: new Date().toISOString(), pid: process.pid, token: crypto.randomUUID() })}\n`);
     const markerBytes = Buffer.from('foreign marker\n');
@@ -1017,15 +867,11 @@ test('coordination migration preserves an unknown marker and its old lock', asyn
       .rejects.toMatchObject({ code: 'RUNTIME-DEPS-004', details: { migrationRequired: true } });
     expect(await readFile(lock)).toEqual(lockBytes);
     expect(await readFile(`${lock}.reclaim`)).toEqual(markerBytes);
-  } finally {
-    await rm(runtimeRoots.workspaceStateRoot, { recursive: true, force: true });
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('rejects a well-formed legacy chain whose final phase is not terminal', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-transition-nonterminal-'));
-  try {
+  await withMigrationFixture('sec-dependency-transition-nonterminal-', async root => {
     const records = buildLegacyRecords(root, 2);
     const terminalUnsigned = {
       ...Object.fromEntries(Object.entries(records[1]!).filter(([key]) => key !== 'recordDigest')),
@@ -1036,12 +882,12 @@ test('rejects a well-formed legacy chain whose final phase is not terminal', asy
       recordDigest: generatedStateDigest(terminalUnsigned)
     }) as LegacyRecord;
     await writeLegacyRecords(root, [records[0]!, nonterminal]);
-    await expectBlockedMigration(root, 'requires every chain to be terminal');
+    const sourceBytes = await readRegularFiles(legacyRecordsRoot(root));
+    await expectBlockedMigration(root, 'requires every chain to be terminal', 'RUNTIME-DEPS-004');
     expect(await readdir(path.join(root, '.tmp', 'dependency-installs', 'compiler-backups')))
       .not.toContain(TARGET_NAMESPACE);
-  } finally {
-    await removeMigrationFixture(root);
-  }
+    expectSameFileSet(await readRegularFiles(legacyRecordsRoot(root)), sourceBytes);
+  });
 });
 
 test('rejects foreign, partial, forked, and digest-invalid legacy sources before creating v2', async () => {
@@ -1102,26 +948,34 @@ test('rejects foreign, partial, forked, and digest-invalid legacy sources before
   ];
 
   for (const { message, prepare } of cases) {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-transition-invalid-'));
-    try {
+    await withMigrationFixture('sec-dependency-transition-invalid-', async root => {
       await prepare(root);
-      await expectBlockedMigration(root, message);
+      await expectBlockedMigration(root, message, 'RUNTIME-DEPS-002');
       expect(await readdir(path.join(root, '.tmp', 'dependency-installs', 'compiler-backups')))
         .not.toContain(TARGET_NAMESPACE);
-    } finally {
-      await removeMigrationFixture(root);
-    }
+    });
   }
 });
 
 test('rejects source physical replacement without changing a completed target', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'sec-dependency-transition-replacement-'));
-  try {
+  await withMigrationFixture('sec-dependency-transition-replacement-', async root => {
     const records = await writeLegacyRecords(root);
+    const oldBytes = new Map<string, Buffer>();
+    for (const record of records) {
+      oldBytes.set(
+        `record-${record.recordDigest.slice('sha256:'.length)}.json`,
+        legacyRecordBytes(record)
+      );
+    }
     await migrateDependencyTransitionJournal(root, {
       lockTimeoutMs: 30_000
     });
     const targetBefore = await readRegularFiles(targetJournalRoot(root));
+    expect(await readRegularFiles(legacyRecordsRoot(root))).toEqual(oldBytes);
+    expect([...targetBefore.keys()].filter((name) => name.startsWith('records' + path.sep))).toHaveLength(0);
+    expect([...targetBefore.keys()].some((name) => /migration-.*-prepared\.json$/u.test(name))).toBe(true);
+    expect([...targetBefore.keys()].some((name) => /migration-.*-complete\.json$/u.test(name))).toBe(true);
+    expect(await readdir(legacyRecordsRoot(root))).toHaveLength(records.length);
     const sourceRoot = legacyRecordsRoot(root);
     const replacement = `${sourceRoot}-replacement`;
     await rename(sourceRoot, replacement);
@@ -1141,9 +995,7 @@ test('rejects source physical replacement without changing a completed target', 
     } catch (caught) {
       error = caught;
     }
-    expect(error).toMatchObject({ code: expect.stringMatching(/^RUNTIME-DEPS-00[24]$/u) });
+    expect(error).toMatchObject({ code: 'RUNTIME-DEPS-004' });
     expectSameFileSet(await readRegularFiles(targetJournalRoot(root)), targetBefore);
-  } finally {
-    await removeMigrationFixture(root);
-  }
+  });
 });

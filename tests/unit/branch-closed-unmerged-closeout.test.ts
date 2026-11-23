@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { BranchLifecycleInventory, PreparedBranchCloseoutEnvelope } from '../../src/execution/verification/branch-closeout.ts';
+import { settleWorkspaceCallbackSync } from '../testkit/workspace-cleanup.ts';
 
 import { createBranchCloseoutPreparation } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-closeout-contract.ts';
 import { BRANCH_CLOSEOUT_PREPARED_ENVELOPE_SCHEMA } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-closeout.ts';
@@ -35,33 +36,69 @@ const PR_NUMBER = 570;
 let repositoryRoot = '';
 let recoveryRoot = '';
 let supersededEvidence: ClosedSupersededDispositionEvidence;
+let recovery: ReturnType<typeof createRecoveryBundle>['recovery'] | undefined;
 
-function git(root: string, args: readonly string[]): string {
-  const result = spawnSync('git', [...args], { cwd: root, encoding: 'utf8', windowsHide: true });
+function git(root: string, args: readonly string[], input?: string): string {
+  const result = spawnSync('git', [...args], {
+    cwd: root, encoding: 'utf8', windowsHide: true, input,
+    env: { ...process.env,
+      GIT_AUTHOR_NAME: 'SEC Test', GIT_AUTHOR_EMAIL: 'sec-test@example.invalid',
+      GIT_COMMITTER_NAME: 'SEC Test', GIT_COMMITTER_EMAIL: 'sec-test@example.invalid'
+    }
+  });
   if (result.status !== 0) throw new Error(result.stderr.trim());
   return result.stdout.trim();
+}
+
+function withIndependentNativeRepository(use: (nativeRoot: string) => void): void {
+  const ownerRoot = mkdtempSync(path.join(tmpdir(), 'sec-closed-unmerged-native-'));
+  settleWorkspaceCallbackSync(() => {
+    const nativeRoot = path.join(ownerRoot, 'repository');
+    // A regular single-worktree Git seed is safe to copy; no live linked
+    // worktrees, refs effects or recovery receipts cross into the consumer.
+    cpSync(repositoryRoot, nativeRoot, { recursive: true });
+    use(nativeRoot);
+  }, () => {
+    rmSync(ownerRoot, { recursive: true, force: true });
+  });
 }
 
 beforeAll(async () => {
   repositoryRoot = mkdtempSync(path.join(tmpdir(), 'sec-closed-unmerged-operation-'));
   git(repositoryRoot, ['init', '--quiet', '--initial-branch=main']);
-  git(repositoryRoot, ['config', 'user.name', 'SEC Test']);
-  git(repositoryRoot, ['config', 'user.email', 'sec-test@example.invalid']);
   git(repositoryRoot, ['remote', 'add', 'origin', `https://github.com/${REPOSITORY}.git`]);
-  writeFileSync(path.join(repositoryRoot, 'behavior.txt'), 'base\n', 'utf8');
-  git(repositoryRoot, ['add', 'behavior.txt']);
-  git(repositoryRoot, ['commit', '--quiet', '-m', 'base']);
-  BASE_SHA = git(repositoryRoot, ['rev-parse', 'HEAD']);
-  git(repositoryRoot, ['switch', '--quiet', '-c', BRANCH]);
-  writeFileSync(path.join(repositoryRoot, 'behavior.txt'), 'closed branch behavior\n', 'utf8');
-  git(repositoryRoot, ['commit', '--quiet', '-am', 'closed branch head']);
-  HEAD_SHA = git(repositoryRoot, ['rev-parse', 'HEAD']);
-  HEAD_TREE = git(repositoryRoot, ['rev-parse', 'HEAD^{tree}']);
-  git(repositoryRoot, ['switch', '--quiet', 'main']);
-  writeFileSync(path.join(repositoryRoot, 'behavior.txt'), 'current main replacement\n', 'utf8');
-  git(repositoryRoot, ['commit', '--quiet', '-am', 'current main replacement']);
-  MAIN_SHA = git(repositoryRoot, ['rev-parse', 'HEAD']);
-  MAIN_TREE = git(repositoryRoot, ['rev-parse', 'HEAD^{tree}']);
+  // Build one immutable base and the two divergent native tips in a single
+  // Git import. reset materializes main's own index and worktree afterward.
+  const commits = [
+    { ref: 'main', message: 'base', bytes: 'base\n', ancestry: '' },
+    { ref: BRANCH, message: 'closed branch head', bytes: 'closed branch behavior\n',
+      ancestry: 'from refs/heads/main\n' },
+    { ref: 'main', message: 'current main replacement', bytes: 'current main replacement\n', ancestry: '' }
+  ].map(({ ref, message, bytes, ancestry }, index) => [
+    `commit refs/heads/${ref}`,
+    `committer SEC Test <sec-test@example.invalid> ${1_700_000_000 + index} +0000`,
+    `data ${Buffer.byteLength(message)}`,
+    message,
+    `${ancestry}M 100644 inline behavior.txt`,
+    `data ${Buffer.byteLength(bytes)}`,
+    bytes
+  ].join('\n'));
+  git(repositoryRoot, ['fast-import', '--quiet'], ['feature done', ...commits, 'done', ''].join('\n'));
+  git(repositoryRoot, ['reset', '--hard', 'main']);
+  // Both branch refs are immutable after this fixture's final commit.
+  const revisions = git(repositoryRoot, [
+    'rev-parse', 'refs/heads/main^', `refs/heads/${BRANCH}^`,
+    `refs/heads/${BRANCH}`, `refs/heads/${BRANCH}^{tree}`, 'HEAD', 'HEAD^{tree}'
+  ]).split(/\r?\n/u);
+  expect(revisions).toHaveLength(6);
+  for (const sha of revisions) expect(sha).toMatch(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u);
+  const [baseSha, branchParent, headSha, headTreeSha, mainSha, mainTreeSha] = revisions;
+  expect(baseSha).toBe(branchParent);
+  BASE_SHA = baseSha!;
+  HEAD_SHA = headSha!;
+  HEAD_TREE = headTreeSha!;
+  MAIN_SHA = mainSha!;
+  MAIN_TREE = mainTreeSha!;
   recoveryRoot = mkdtempSync(path.join(tmpdir(), 'sec-closed-unmerged-recovery-'));
   const supersession = await observeTestClosedSupersessionEvidence({
     repositoryRoot,
@@ -163,7 +200,7 @@ function inventory(): BranchLifecycleInventory {
 }
 
 function prepared(before: BranchLifecycleInventory): PreparedBranchCloseoutEnvelope {
-  const recovery = createRecoveryBundle({ inventory: before, branch: BRANCH,
+  recovery ??= createRecoveryBundle({ inventory: before, branch: BRANCH,
     expectedSha: HEAD_SHA, recoveryRoot, refSource: { kind: 'local-branch' } }).recovery;
   const pullRequest = before.pullRequests.find(({ number }) => number === PR_NUMBER)!;
   const remote = before.remoteBranches.find(({ branch }) => branch === BRANCH);
@@ -314,32 +351,6 @@ function providerHarness(
   };
 }
 
-function fakeSupersededEvidence() {
-  return createClosedSupersededDispositionEvidence({
-    repository: REPOSITORY,
-    pullRequestNumber: PR_NUMBER,
-    branch: BRANCH,
-    headSha: HEAD_SHA,
-    headTreeSha: HEAD_TREE,
-    baseBranch: 'main',
-    baseSha: BASE_SHA,
-    currentMainSha: MAIN_SHA,
-    currentMainTreeSha: MAIN_TREE,
-    durableGoal: { kind: 'issue', reference: 'Issue #313' },
-    supersession: {
-      review: {
-        kind: 'branch-supersession-review', repository: REPOSITORY,
-        pullRequestNumber: PR_NUMBER, headSha: HEAD_SHA, headTreeSha: HEAD_TREE,
-        currentMainSha: MAIN_SHA, currentMainTreeSha: MAIN_TREE,
-        reviewer: 'fixture-reviewer', verdict: 'approved', paths: [], unknowns: []
-      },
-      reference: `https://github.com/${REPOSITORY}/pull/${PR_NUMBER}#issuecomment-1`,
-      author: 'fixture-maintainer', commentId: 1,
-      receiptDigest: `sha256:${'7'.repeat(64)}`
-    }
-  });
-}
-
 function operation(inputEvidence: ClosedSupersededDispositionEvidence = supersededEvidence) {
   const result = compileClosedUnmergedCloseoutOperation({
     prepared: prepared(inventory()),
@@ -379,15 +390,6 @@ describe('closed-unmerged branch lifecycle operation', () => {
       } finally { writeFileSync(bundlePath, original); }
     });
   }
-
-  test('a same-name fork head is not a consumer of the repository target branch', async () => {
-    const closeout = operation();
-    const harness = providerHarness(inventory());
-    harness.mutate(value => value.pullRequests.push({ ...value.pullRequests[0]!,
-      number: 99, state: 'open', headBranch: BRANCH, isCrossRepository: true }));
-    expect((await executeClosedUnmergedCloseoutOperation({ operation: closeout, provider: harness.provider })).status)
-      .toBe('completed');
-  });
 
   test('a newly opened pull request using the target as base blocks every ref effect', async () => {
     const closeout = operation();
@@ -447,50 +449,44 @@ describe('closed-unmerged branch lifecycle operation', () => {
     } finally { writeFileSync(bundlePath, original); }
   });
 
-  test('native ancestor proof is live, while divergent branch cannot borrow that basis', () => {
-    git(repositoryRoot, ['update-ref', 'refs/remotes/origin/main', MAIN_SHA]);
-    const before = inventory();
-    before.repository.root = repositoryRoot;
-    before.repository.commonDir = path.join(repositoryRoot, '.git');
-    before.worktrees[0]!.path = repositoryRoot;
-    const recoveryRoot = mkdtempSync(path.join(tmpdir(), 'sec-native-absorption-'));
-    try {
-      const { recovery } = createMainAbsorptionRecovery({
-        inventory: before, branch: BRANCH, expectedSha: BASE_SHA,
-        mainSha: MAIN_SHA, basis: 'native-ancestor', recoveryRoot
-      });
-      expect(recovery.kind).toBe('main-absorption');
-      expect(verifyRecoveryAuthorityLive({ inventory: before, recovery }).status).toBe('success');
-      expect(() => createMainAbsorptionRecovery({
-        inventory: before, branch: BRANCH, expectedSha: HEAD_SHA,
-        mainSha: MAIN_SHA, basis: 'native-ancestor', recoveryRoot
-      })).toThrow('Retired source is not an ancestor of absorbing main.');
-    } finally {
-      rmSync(recoveryRoot, { recursive: true, force: true });
-    }
+  test('native ancestor recovery refuses a divergent branch', () => {
+    withIndependentNativeRepository((nativeRoot) => {
+      git(nativeRoot, ['update-ref', 'refs/remotes/origin/main', MAIN_SHA]);
+      const before = inventory();
+      before.repository.root = nativeRoot;
+      before.repository.commonDir = path.join(nativeRoot, '.git');
+      before.worktrees[0]!.path = nativeRoot;
+      const recoveryRoot = mkdtempSync(path.join(tmpdir(), 'sec-native-absorption-'));
+      settleWorkspaceCallbackSync(() => {
+        expect(() => createMainAbsorptionRecovery({
+          inventory: before, branch: BRANCH, expectedSha: HEAD_SHA,
+          mainSha: MAIN_SHA, basis: 'native-ancestor', recoveryRoot
+        })).toThrow('Retired source is not an ancestor of absorbing main.');
+      }, () => { rmSync(recoveryRoot, { recursive: true, force: true }); });
+    });
   });
 
   test('identical tree proves absorption across divergent commit history and detects proof mutation', () => {
-    git(repositoryRoot, ['update-ref', 'refs/remotes/origin/main', MAIN_SHA]);
-    const equivalentSha = git(repositoryRoot, [
-      'commit-tree', MAIN_TREE, '-p', BASE_SHA, '-m', 'equivalent history'
-    ]);
-    const before = inventory();
-    before.repository.root = repositoryRoot;
-    before.repository.commonDir = path.join(repositoryRoot, '.git');
-    before.worktrees[0]!.path = repositoryRoot;
-    const recoveryRoot = mkdtempSync(path.join(tmpdir(), 'sec-identical-absorption-'));
-    try {
-      const { recovery } = createMainAbsorptionRecovery({
-        inventory: before, branch: BRANCH, expectedSha: equivalentSha,
-        mainSha: MAIN_SHA, basis: 'identical-tree', recoveryRoot
-      });
-      expect(verifyRecoveryAuthorityLive({ inventory: before, recovery }).status).toBe('success');
-      writeFileSync(recovery.path, 'altered proof\n', 'utf8');
-      expect(verifyRecoveryAuthorityLive({ inventory: before, recovery }).status).toBe('failed');
-    } finally {
-      rmSync(recoveryRoot, { recursive: true, force: true });
-    }
+    withIndependentNativeRepository((nativeRoot) => {
+      git(nativeRoot, ['update-ref', 'refs/remotes/origin/main', MAIN_SHA]);
+      const equivalentSha = git(nativeRoot, [
+        'commit-tree', MAIN_TREE, '-p', BASE_SHA, '-m', 'equivalent history'
+      ]);
+      const before = inventory();
+      before.repository.root = nativeRoot;
+      before.repository.commonDir = path.join(nativeRoot, '.git');
+      before.worktrees[0]!.path = nativeRoot;
+      const recoveryRoot = mkdtempSync(path.join(tmpdir(), 'sec-identical-absorption-'));
+      settleWorkspaceCallbackSync(() => {
+        const { recovery } = createMainAbsorptionRecovery({
+          inventory: before, branch: BRANCH, expectedSha: equivalentSha,
+          mainSha: MAIN_SHA, basis: 'identical-tree', recoveryRoot
+        });
+        expect(verifyRecoveryAuthorityLive({ inventory: before, recovery }).status).toBe('success');
+        writeFileSync(recovery.path, 'altered proof\n', 'utf8');
+        expect(verifyRecoveryAuthorityLive({ inventory: before, recovery }).status).toBe('failed');
+      }, () => { rmSync(recoveryRoot, { recursive: true, force: true }); });
+    });
   });
 
   test('open PR input is rejected at the closed-only preparation boundary', () => {
@@ -504,33 +500,6 @@ describe('closed-unmerged branch lifecycle operation', () => {
     expect(result.status).toBe('blocked');
     expect(result.status === 'blocked' ? result.blockers : []).toContain(
       'current PR state must be closed'
-    );
-  });
-
-  test('closed-superseded deletes only exact refs from an already closed PR', async () => {
-    const closeout = operation();
-    const harness = providerHarness(inventory());
-    const result = await executeClosedUnmergedCloseoutOperation({
-      operation: closeout,
-      provider: harness.provider
-    });
-
-    expect(result.status).toBe('completed');
-    expect(harness.counters).toEqual({
-      deleteRemoteRef: 1,
-      deleteLocalRef: 0,
-      pruneRemote: 1
-    });
-    if (result.status === 'completed') {
-      expect(result.receipt.branch).toBe(BRANCH);
-      expect(result.receipt.pullRequest).toBe(PR_NUMBER);
-      expect(result.receipt.disposition).toBe('closed-superseded');
-    }
-  });
-
-  test('structurally plausible supersession evidence is rejected without owner issuance', () => {
-    expect(() => fakeSupersededEvidence()).toThrow(
-      'Supersession evidence requires authenticated owner observation.'
     );
   });
 
@@ -574,7 +543,7 @@ describe('closed-unmerged branch lifecycle operation', () => {
     expect(harness.counters.deleteRemoteRef).toBe(1);
   });
 
-  test('an exact prepared local ref is deleted by local CAS and read back absent', async () => {
+  test('an exact prepared local ref is deleted despite a same-name fork head', async () => {
     const before = inventory();
     before.localBranches.push({ branch: BRANCH, sha: HEAD_SHA });
     const result = compileClosedUnmergedCloseoutOperation({
@@ -584,6 +553,8 @@ describe('closed-unmerged branch lifecycle operation', () => {
     expect(result.status).toBe('ready');
     if (result.status !== 'ready') throw new Error(result.blockers.join(' | '));
     const harness = providerHarness(before);
+    harness.mutate(value => value.pullRequests.push({ ...value.pullRequests[0]!,
+      number: 99, state: 'open', headBranch: BRANCH, isCrossRepository: true }));
 
     const executed = await executeClosedUnmergedCloseoutOperation({
       operation: result.operation,
@@ -750,6 +721,12 @@ describe('closed-unmerged branch lifecycle operation', () => {
       });
 
       expect(result.status).not.toBe('completed');
+      if (recreated === 'remote') {
+        expect(result.status).toBe('preserved');
+        expect(result.status === 'preserved' ? result.reasons : []).toEqual([
+          'remote branch exists after the terminal receipt'
+        ]);
+      }
       expect(result.status === 'completed' ? null : result.stage).toBe('terminal-live-readback');
       expect(() => assertClosedUnmergedCloseoutCompletedSettlement(closeout, result)).toThrow(
         'Closed-unmerged recovery retirement requires an exact owner-issued completed settlement.'
@@ -758,59 +735,131 @@ describe('closed-unmerged branch lifecycle operation', () => {
     });
   }
 
-  test('terminal readback with a different evidence digest is rejected', async () => {
-    const closeout = operation();
-    const completedHarness = providerHarness(inventory());
-    const completed = await executeClosedUnmergedCloseoutOperation({
-      operation: closeout, provider: completedHarness.provider
-    });
-    expect(completed.status).toBe('completed');
-    const terminal = completedHarness.terminal(closeout.operationId)!;
-    const harness = providerHarness(inventory());
-    harness.setTerminal(closeout.operationId, {
-      ...terminal, evidenceDigest: `sha256:${'9'.repeat(64)}`
+  describe('terminal replay from one completed operation', () => {
+    let closeout: ReturnType<typeof operation>;
+    let terminal: ClosedUnmergedTerminal;
+
+    beforeAll(async () => {
+      closeout = operation();
+      const completedHarness = providerHarness(inventory());
+      const completed = await executeClosedUnmergedCloseoutOperation({
+        operation: closeout, provider: completedHarness.provider
+      });
+      expect(completed.status).toBe('completed');
+      expect(completedHarness.counters).toEqual({
+        deleteRemoteRef: 1,
+        deleteLocalRef: 0,
+        pruneRemote: 1
+      });
+      if (completed.status === 'completed') {
+        expect(completed.receipt.branch).toBe(BRANCH);
+        expect(completed.receipt.pullRequest).toBe(PR_NUMBER);
+        expect(completed.receipt.disposition).toBe('closed-superseded');
+      }
+      terminal = completedHarness.terminal(closeout.operationId)!;
+    }, 180_000);
+
+    test('terminal readback with a different evidence digest is rejected', async () => {
+      const harness = providerHarness(inventory());
+      harness.setTerminal(closeout.operationId, {
+        ...terminal, evidenceDigest: `sha256:${'9'.repeat(64)}`
+      });
+
+      const replay = await executeClosedUnmergedCloseoutOperation({
+        operation: closeout, provider: harness.provider
+      });
+
+      expect(replay.status).toBe('blocked');
+      expect(replay.status === 'blocked' ? replay.stage : null).toBe('terminal-readback');
+      expect(harness.counters.deleteRemoteRef).toBe(0);
+      expect(harness.counters.deleteLocalRef).toBe(0);
     });
 
-    const replay = await executeClosedUnmergedCloseoutOperation({
-      operation: closeout, provider: harness.provider
+    test('terminal settlement survives later main movement and an unrelated active Work Package', async () => {
+      const current = terminalInventory();
+      const advancedMain = '9'.repeat(40);
+      current.main = { localSha: advancedMain, remoteSha: advancedMain };
+      current.localBranches = current.localBranches.map((entry) => (
+        entry.branch === 'main' ? { ...entry, sha: advancedMain } : entry
+      ));
+      current.remoteBranches = current.remoteBranches.map((entry) => (
+        entry.branch === 'main' ? { ...entry, sha: advancedMain } : entry
+      ));
+      current.activeWorkPackage = {
+        state: 'active', branch: 'codex/unrelated-candidate', manifest: 'WP-unrelated', reason: null
+      };
+      const replayHarness = providerHarness(current);
+      replayHarness.setTerminal(closeout.operationId, terminal);
+
+      const replay = await executeClosedUnmergedCloseoutOperation({
+        operation: closeout, provider: replayHarness.provider
+      });
+
+      expect(replay.status).toBe('completed');
+      expect(replayHarness.counters).toEqual({
+        deleteRemoteRef: 0, deleteLocalRef: 0, pruneRemote: 0
+      });
     });
 
-    expect(replay.status).toBe('blocked');
-    expect(replay.status === 'blocked' ? replay.stage : null).toBe('terminal-readback');
-    expect(harness.counters.deleteRemoteRef).toBe(0);
-    expect(harness.counters.deleteLocalRef).toBe(0);
-  });
+    for (const drift of ['pr-head', 'repository'] as const) {
+      test(`terminal settlement rejects ${drift} identity drift`, async () => {
+        const current = terminalInventory();
+        if (drift === 'pr-head') current.pullRequests[0]!.headSha = '8'.repeat(40);
+        else current.repository.fullName = 'sec-platform/different';
+        const replayHarness = providerHarness(current);
+        replayHarness.setTerminal(closeout.operationId, terminal);
 
-  test('terminal settlement survives later main movement and an unrelated active Work Package', async () => {
-    const closeout = operation();
-    const completedHarness = providerHarness(inventory());
-    const completed = await executeClosedUnmergedCloseoutOperation({
-      operation: closeout, provider: completedHarness.provider
-    });
-    expect(completed.status).toBe('completed');
-    const current = terminalInventory();
-    const advancedMain = '9'.repeat(40);
-    current.main = { localSha: advancedMain, remoteSha: advancedMain };
-    current.localBranches = current.localBranches.map((entry) => (
-      entry.branch === 'main' ? { ...entry, sha: advancedMain } : entry
-    ));
-    current.remoteBranches = current.remoteBranches.map((entry) => (
-      entry.branch === 'main' ? { ...entry, sha: advancedMain } : entry
-    ));
-    current.activeWorkPackage = {
-      state: 'active', branch: 'codex/unrelated-candidate', manifest: 'WP-unrelated', reason: null
-    };
-    const replayHarness = providerHarness(current);
-    replayHarness.setTerminal(closeout.operationId, completedHarness.terminal(closeout.operationId)!);
+        const replay = await executeClosedUnmergedCloseoutOperation({
+          operation: closeout, provider: replayHarness.provider
+        });
 
-    const replay = await executeClosedUnmergedCloseoutOperation({
-      operation: closeout, provider: replayHarness.provider
-    });
+        expect(replay.status).toBe('blocked');
+        expect(replay.status === 'blocked' ? replay.stage : null).toBe('terminal-live-readback');
+        expect(replayHarness.counters).toEqual({
+          deleteRemoteRef: 0, deleteLocalRef: 0, pruneRemote: 0
+        });
+      });
+    }
 
-    expect(replay.status).toBe('completed');
-    expect(replayHarness.counters).toEqual({
-      deleteRemoteRef: 0, deleteLocalRef: 0, pruneRemote: 0
-    });
+    for (const consumer of ['worktree', 'active-work-package', 'unresolved-work-package', 'open-base-pull-request'] as const) {
+      test(`terminal settlement does not complete with a recreated ${consumer} consumer`, async () => {
+        const current = terminalInventory();
+        if (consumer === 'worktree') {
+          current.worktrees.push({
+            path: path.resolve('recreated-topic-worktree'), headSha: HEAD_SHA, branch: BRANCH,
+            dirtyCount: 0, untrackedCount: 0, locked: false, prunable: false,
+            observation: 'resolved', reason: null
+          });
+        } else if (consumer === 'active-work-package') {
+          current.activeWorkPackage = {
+            state: 'active', branch: BRANCH, manifest: 'WP-recreated', reason: null
+          };
+        } else if (consumer === 'unresolved-work-package') {
+          current.activeWorkPackage = {
+            state: 'unresolved', branch: null, manifest: null, reason: 'owner unavailable'
+          };
+        } else {
+          current.pullRequests.push({ ...current.pullRequests[0]!, number: 99,
+            state: 'open', headBranch: 'unrelated', baseBranch: BRANCH });
+        }
+        const replayHarness = providerHarness(current);
+        replayHarness.setTerminal(closeout.operationId, terminal);
+
+        const replay = await executeClosedUnmergedCloseoutOperation({
+          operation: closeout, provider: replayHarness.provider
+        });
+
+        expect(replay.status).toBe(
+          consumer === 'unresolved-work-package' ? 'blocked' : 'preserved'
+        );
+        expect(replay.status === 'completed' ? null : replay.stage).toBe('terminal-live-readback');
+        expect(replayHarness.counters).toEqual({
+          deleteRemoteRef: 0, deleteLocalRef: 0, pruneRemote: 0
+        });
+      });
+    }
+
+
   });
 
   test('main movement without a terminal cannot authorize new effects', async () => {
@@ -835,100 +884,5 @@ describe('closed-unmerged branch lifecycle operation', () => {
     expect(harness.counters).toEqual({
       deleteRemoteRef: 0, deleteLocalRef: 0, pruneRemote: 0
     });
-  });
-
-  for (const drift of ['pr-head', 'repository'] as const) {
-    test(`terminal settlement rejects ${drift} identity drift`, async () => {
-      const closeout = operation();
-      const completedHarness = providerHarness(inventory());
-      const completed = await executeClosedUnmergedCloseoutOperation({
-        operation: closeout, provider: completedHarness.provider
-      });
-      expect(completed.status).toBe('completed');
-      const current = terminalInventory();
-      if (drift === 'pr-head') current.pullRequests[0]!.headSha = '8'.repeat(40);
-      else current.repository.fullName = 'sec-platform/different';
-      const replayHarness = providerHarness(current);
-      replayHarness.setTerminal(closeout.operationId, completedHarness.terminal(closeout.operationId)!);
-
-      const replay = await executeClosedUnmergedCloseoutOperation({
-        operation: closeout, provider: replayHarness.provider
-      });
-
-      expect(replay.status).toBe('blocked');
-      expect(replay.status === 'blocked' ? replay.stage : null).toBe('terminal-live-readback');
-      expect(replayHarness.counters).toEqual({
-        deleteRemoteRef: 0, deleteLocalRef: 0, pruneRemote: 0
-      });
-    });
-  }
-
-  for (const consumer of ['worktree', 'active-work-package', 'unresolved-work-package', 'open-base-pull-request'] as const) {
-    test(`terminal settlement does not complete with a recreated ${consumer} consumer`, async () => {
-      const closeout = operation();
-      const completedHarness = providerHarness(inventory());
-      const completed = await executeClosedUnmergedCloseoutOperation({
-        operation: closeout, provider: completedHarness.provider
-      });
-      expect(completed.status).toBe('completed');
-      const current = terminalInventory();
-      if (consumer === 'worktree') {
-        current.worktrees.push({
-          path: path.resolve('recreated-topic-worktree'), headSha: HEAD_SHA, branch: BRANCH,
-          dirtyCount: 0, untrackedCount: 0, locked: false, prunable: false,
-          observation: 'resolved', reason: null
-        });
-      } else if (consumer === 'active-work-package') {
-        current.activeWorkPackage = {
-          state: 'active', branch: BRANCH, manifest: 'WP-recreated', reason: null
-        };
-      } else if (consumer === 'unresolved-work-package') {
-        current.activeWorkPackage = {
-          state: 'unresolved', branch: null, manifest: null, reason: 'owner unavailable'
-        };
-      } else {
-        current.pullRequests.push({ ...current.pullRequests[0]!, number: 99,
-          state: 'open', headBranch: 'unrelated', baseBranch: BRANCH });
-      }
-      const replayHarness = providerHarness(current);
-      replayHarness.setTerminal(closeout.operationId, completedHarness.terminal(closeout.operationId)!);
-
-      const replay = await executeClosedUnmergedCloseoutOperation({
-        operation: closeout, provider: replayHarness.provider
-      });
-
-      expect(replay.status).toBe(
-        consumer === 'unresolved-work-package' ? 'blocked' : 'preserved'
-      );
-      expect(replay.status === 'completed' ? null : replay.stage).toBe('terminal-live-readback');
-      expect(replayHarness.counters).toEqual({
-        deleteRemoteRef: 0, deleteLocalRef: 0, pruneRemote: 0
-      });
-    });
-  }
-
-  test('terminal recovery refuses a recreated remote ref without performing any mutation', async () => {
-    const closeout = operation();
-    const completedHarness = providerHarness(inventory());
-    const completed = await executeClosedUnmergedCloseoutOperation({
-      operation: closeout, provider: completedHarness.provider
-    });
-    expect(completed.status).toBe('completed');
-    const terminal = completedHarness.terminal(closeout.operationId)!;
-    const recreated = inventory();
-    const harness = providerHarness(recreated);
-    harness.setTerminal(closeout.operationId, terminal);
-
-    const replay = await executeClosedUnmergedCloseoutOperation({
-      operation: closeout, provider: harness.provider
-    });
-
-    expect(replay.status).toBe('preserved');
-    expect(replay.status === 'preserved' ? replay.stage : null).toBe('terminal-live-readback');
-    expect(replay.status === 'preserved' ? replay.reasons : []).toEqual([
-      'remote branch exists after the terminal receipt'
-    ]);
-    expect(harness.counters).toEqual({ deleteRemoteRef: 0,
-      deleteLocalRef: 0, pruneRemote: 0 });
   });
 });

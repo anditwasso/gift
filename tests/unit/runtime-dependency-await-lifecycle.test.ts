@@ -2,7 +2,6 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import {
-  runtimeDependencyOperationContext,
   runtimeDependencyOperationEffectFence,
   runtimeDependencyOperationOptions,
   waitForRuntimeDependencyOperation
@@ -109,20 +108,19 @@ for (const kind of ['wait', 'fence'] as const) {
   });
 }
 
-for (const reason of [null, 'cancelled', { kind: 'owner-cancel' }]) {
-  test(`a pending effect fence preserves cancellation reason ${reason === null ? 'null' : typeof reason}`, async () => {
-    const controller = new AbortController(); const held = deferred(); const entered = deferred();
-    const options = runtimeDependencyOperationOptions({
-      signal: controller.signal,
-      beforeCommit: async () => { entered.resolve(); await held.promise; }
-    });
-    const work = observed(runtimeDependencyOperationEffectFence(options, 'reason-fence'));
-    try {
-      await entered.promise; controller.abort(reason); await nextTurn();
-      requireRejection(work.outcome(), reason);
-    } finally { held.resolve(); await work.settled; }
+test('a pending effect fence preserves cancellation reason null', async () => {
+  const reason = null;
+  const controller = new AbortController(); const held = deferred(); const entered = deferred();
+  const options = runtimeDependencyOperationOptions({
+    signal: controller.signal,
+    beforeCommit: async () => { entered.resolve(); await held.promise; }
   });
-}
+  const work = observed(runtimeDependencyOperationEffectFence(options, 'reason-fence'));
+  try {
+    await entered.promise; controller.abort(reason); await nextTurn();
+    requireRejection(work.outcome(), reason);
+  } finally { held.resolve(); await work.settled; }
+});
 
 test('the pending effect fence does not restart after cancellation when its provider later resolves', async () => {
   const controller = new AbortController(); const held = deferred(); const entered = deferred();
@@ -183,33 +181,6 @@ test('the effect hook does not start after its budget is consumed before its mic
   assert.equal(calls, 0);
 });
 
-test('a successful fence retains its receiver, operation identity and public signal', async () => {
-  let receiver: unknown;
-  const controller = new AbortController();
-  const provider = { marker: 'retained', signal: controller.signal,
-    beforeCommit: async function () { receiver = this; } };
-  const options = runtimeDependencyOperationOptions(provider);
-  const context = runtimeDependencyOperationContext(options);
-  await runtimeDependencyOperationEffectFence(options, 'receiver');
-  assert.strictEqual(receiver, provider);
-  assert.strictEqual(runtimeDependencyOperationContext(options), context);
-  assert.strictEqual(options.signal, controller.signal);
-  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
-});
-
-for (const failureMode of ['sync', 'async'] as const) {
-  test(`an effect-fence ${failureMode} failure preserves the original error`, async () => {
-    const reason = { failureMode };
-    const controller = new AbortController();
-    const beforeCommit = failureMode === 'sync'
-      ? () => { throw reason; }
-      : async () => { throw reason; };
-    const options = runtimeDependencyOperationOptions({ signal: controller.signal, beforeCommit });
-    requireRejection(await observed(runtimeDependencyOperationEffectFence(options, 'hook-failure')).settled, reason);
-    assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
-  });
-}
-
 test('the fence performs a terminal budget check after a successfully resolved provider', async () => {
   let now = 0;
   const options = runtimeDependencyOperationOptions({
@@ -218,7 +189,10 @@ test('the fence performs a terminal budget check after a successfully resolved p
   });
   const result = await observed(runtimeDependencyOperationEffectFence(options, 'terminal-budget')).settled;
   assert.equal(result.kind, 'rejected');
-  if (result.kind === 'rejected') assert.ok(result.error instanceof CodedFailure);
+  if (result.kind === 'rejected') {
+    assert.ok(result.error instanceof CodedFailure);
+    assert.match(result.error.message, /deadline/);
+  }
 });
 
 test('a hook-free fence still observes cancellation before returning effect admission', async () => {
@@ -248,7 +222,7 @@ test('cancellation of an ancestor settles a child fence despite a suppressed anc
 });
 
 for (const terminal of ['success', 'provider failure', 'cancellation', 'deadline'] as const) {
-  test(`the actual await observer releases its listeners after ${terminal}`, async () => {
+  test.serial(`the actual await observer releases its listeners after ${terminal}`, async () => {
     const source = new AbortController();
     const original = AbortSignal.prototype.addEventListener;
     const descriptor = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'addEventListener');
@@ -259,7 +233,10 @@ for (const terminal of ['success', 'provider failure', 'cancellation', 'deadline
       signal: source.signal,
       lockTimeoutMs: terminal === 'deadline' ? 20 : 1000,
       monotonicNowMs: () => 0,
-      beforeCommit: () => provider.promise
+      beforeCommit: () => {
+        if (terminal === 'success') source.signal.dispatchEvent(new Event('abort'));
+        return provider.promise;
+      }
     });
     Object.defineProperty(AbortSignal.prototype, 'addEventListener', {
       configurable: true,

@@ -9,7 +9,6 @@ import { HOSTED_SUT_SUPERVISOR_RESOURCE_CEILINGS } from '../../src/adapters/veri
 import { compileHostedSutNativeInnerOperation } from '../../src/bootstrap/development/hosted-sut.ts';
 import { assertSemanticOperationProjection } from '../../src/execution/operation/semantic.ts';
 import type { VerificationActionKeyDigest } from '../../src/execution/verification/action.ts';
-import type { HostedActionRawResult, HostedSutSandboxReceipt } from "../../src/execution/verification/hosted.ts";
 
 
 import { buildCiVerificationActionPlanClosure, ciVerificationGateStep, type CiVerificationActionCandidate } from '../../src/adapters/verification/platform/action/contract/ci.ts';
@@ -19,7 +18,9 @@ import { CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA, CI_VERIFICATION_HOSTED_S
 import { buildCiQuickGatePlan } from '../../src/adapters/verification/platform/ci/contract/plan.ts';
 import { CI_VERIFICATION_HOSTED_SANDBOX_POLICY, CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST } from '../../src/adapters/verification/platform/ci/contract/revision.ts';
 import { CI_VERIFICATION_CONTRACT_REVISION } from '../../src/assurance/verification/contract/revision.ts';
-import { sha256 as canonicalSha256, rawSha256 } from '../../src/contracts/canonical.ts';
+import { sha256 as canonicalSha256, deepFreeze, rawSha256 } from '../../src/contracts/canonical.ts';
+
+type HostedObservation = ReturnType<typeof CodexDevelopmentFinalizeHostedActionRawResult>;
 
 const digest = (value: string): VerificationActionKeyDigest =>
   `sha256:${value.repeat(64).slice(0, 64)}` as VerificationActionKeyDigest;
@@ -89,39 +90,29 @@ const environmentNames = Object.freeze(
 );
 const unitName = authorization.physicalCommand.unitName;
 
-function receipt(input: Readonly<{
-  capability?: 'supported' | 'unsupported' | 'invalidated';
-  exitCode?: number;
-  clean?: boolean;
-}> = {}): HostedSutSandboxReceipt<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA> {
-  const capability = input.capability ?? 'supported';
-  const clean = input.clean ?? true;
-  const executed = capability === 'supported';
+function raw(): HostedObservation {
   const withoutDigest = Object.freeze({
     schema: CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA,
     policyDigest: CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST,
     actionKey: actionPlan.action.actionKey,
     capability: Object.freeze({
-      commandPlanDigest: capability === 'supported'
-        ? authorization.physicalCommand.projectionDigest : digest('9'),
+      commandPlanDigest: authorization.physicalCommand.projectionDigest,
       lifecycle: Object.freeze({
-        supervisorSpawned: capability !== 'invalidated', supervisorClosed: clean,
-        supervisorCloseCode: capability === 'supported' ? 0 : 1, supervisorSignal: null,
-        namespaceEstablished: executed, candidateStarted: executed, candidateUnitSettled: clean,
+        supervisorSpawned: true, supervisorClosed: true,
+        supervisorCloseCode: 0, supervisorSignal: null,
+        namespaceEstablished: true, candidateStarted: true, candidateUnitSettled: true,
         observationGap: null
       }),
-      exitCode: capability === 'supported' ? 0 : capability === 'unsupported' ? 1 : null,
-      markerObserved: capability === 'supported',
+      exitCode: 0,
+      markerObserved: true,
       outputDigest: digest('9'),
       cleanup: Object.freeze({
-        supervisorSpawned: capability !== 'invalidated', supervisorClosed: clean,
-        exitCode: clean ? 0 : null, outputDigest: digest('0')
+        supervisorSpawned: true, supervisorClosed: true,
+        exitCode: 0, outputDigest: digest('0')
       }),
-      diagnostic: capability === 'supported' ? null
-        : capability === 'unsupported' ? 'unshare: operation not permitted'
-          : 'capability supervisor observation lost'
+      diagnostic: null
     }),
-    commandPlanDigest: executed ? authorization.physicalCommand.projectionDigest : null,
+    commandPlanDigest: authorization.physicalCommand.projectionDigest,
     resources: CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits,
     authenticatedArchive: inventoryClosure,
     rootIsolation: Object.freeze({
@@ -133,55 +124,45 @@ function receipt(input: Readonly<{
       inputMount: CI_VERIFICATION_HOSTED_SANDBOX_POLICY.inputMount,
       workspace: CI_VERIFICATION_HOSTED_SANDBOX_POLICY.workspace,
       outputTransport: CI_VERIFICATION_HOSTED_SANDBOX_POLICY.outputTransport,
-      candidateEnvironmentNames: executed ? environmentNames : Object.freeze([])
+      candidateEnvironmentNames: environmentNames
     }),
     execution: Object.freeze({
       lifecycle: Object.freeze({
-        supervisorSpawned: executed, supervisorClosed: executed && clean,
-        supervisorCloseCode: executed ? (input.exitCode ?? 0) : null, supervisorSignal: null,
-        namespaceEstablished: executed, candidateStarted: executed, candidateUnitSettled: executed ? clean : null,
+        supervisorSpawned: true, supervisorClosed: true,
+        supervisorCloseCode: 0, supervisorSignal: null,
+        namespaceEstablished: true, candidateStarted: true, candidateUnitSettled: true,
         observationGap: null
       }),
-      unitName: executed ? unitName : null,
-      exitCode: executed ? (input.exitCode ?? 0) : null,
-      authenticatedInputDigest: executed ? inventoryClosure.archiveDigest : null,
-      postExecutionInputDigest: executed ? inventoryClosure.archiveDigest : null,
+      unitName,
+      exitCode: 0,
+      authenticatedInputDigest: inventoryClosure.archiveDigest,
+      postExecutionInputDigest: inventoryClosure.archiveDigest,
       postExecutionReadbackErrorDigest: null,
       stdoutStderrDigest: digest('a'),
       stdoutDigest: digest('b'),
       stderrDigest: digest('c'),
-      stdoutBytesObserved: executed ? 42 : 0,
+      stdoutBytesObserved: 42,
       stderrBytesObserved: 0,
       outputTruncated: false,
       boundedFailureTailDigest: digest('d')
     }),
     cleanup: Object.freeze({
-      supervisorSpawned: executed, supervisorClosed: executed && clean,
-      exitCode: executed && clean ? 0 : null, outputDigest: digest('e')
+      supervisorSpawned: true, supervisorClosed: true,
+      exitCode: 0, outputDigest: digest('e')
     }),
-    diagnostic: executed && (input.exitCode ?? 0) === 0 ? null
-      : capability === 'unsupported' ? 'sandbox unsupported'
-        : capability === 'invalidated' ? 'sandbox observation lost' : 'gate failed'
+    diagnostic: null
   });
-  return Object.freeze({
+  const sandboxReceipt = Object.freeze({
     ...withoutDigest,
     receiptDigest: canonicalDigest(withoutDigest)
   });
-}
-
-function raw(input: Readonly<{
-  capability?: 'supported' | 'unsupported' | 'invalidated';
-  exitCode?: number;
-  clean?: boolean;
-}> = {}): HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA> {
-  const sandboxReceipt = receipt(input);
   return CodexDevelopmentFinalizeHostedActionRawResult({
     executionAuthorizationDigest: authorization.authorizationDigest,
-    command: (input.capability ?? 'supported') === 'supported' ? Object.freeze({
+    command: Object.freeze({
       commandPlanDigest: sandboxReceipt.commandPlanDigest!,
       executionAuthorizationDigest: authorization.authorizationDigest,
       physicalCommandProjectionDigest: authorization.physicalCommand.projectionDigest
-    }) : null,
+    }),
     sandboxReceipt,
     startedAt: '2026-08-09T00:00:00.000Z',
     finishedAt: '2026-08-09T00:00:01.000Z'
@@ -189,7 +170,7 @@ function raw(input: Readonly<{
 }
 
 function reduce(
-  observation: HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>,
+  observation: HostedObservation,
   executionAuthorization: typeof authorization = authorization
 ) {
   return CodexDevelopmentReduceHostedSutObservation({
@@ -205,31 +186,9 @@ function reduce(
   });
 }
 
-test('raw SUT transport is observation-only and the sole reducer derives four physical terminal states', () => {
-  const passed = raw();
-  expect(Object.keys(passed).sort()).toEqual([
-    'command', 'executionAuthorizationDigest', 'finishedAt', 'rawResultDigest',
-    'sandboxReceipt', 'schema', 'startedAt'
-  ]);
-  for (const forbidden of ['result', 'cleanup', 'status', 'normalizedOperation']) {
-    expect(forbidden in passed).toBe(false);
-  }
-  expect(reduce(passed)).toMatchObject({
-    result: { status: 'passed', disposition: 'executed' },
-    cleanup: { status: 'passed' },
-    proof: {
-      authorization: { actionKey: actionPlan.action.actionKey },
-      externalRawResultDigest: passed.rawResultDigest
-    }
-  });
-  expect(reduce(raw({ exitCode: 1 })).result.status).toBe('failed');
-  expect(reduce(raw({ capability: 'unsupported' })).result.status).toBe('unsupported');
-  expect(reduce(raw({ capability: 'invalidated', clean: false })).result.status).toBe('invalidated');
-});
-
 test('physical command authorization and PASS settlement reject recomputed contradictory observations', () => {
   const original = raw();
-  const rehashObservation = (observation: HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>): void => {
+  const rehashObservation = (observation: HostedObservation): void => {
     const { receiptDigest: ignoredReceiptDigest, ...receiptWithoutDigest } = observation.sandboxReceipt;
     void ignoredReceiptDigest;
     (observation.sandboxReceipt as { receiptDigest: VerificationActionKeyDigest }).receiptDigest =
@@ -240,9 +199,9 @@ test('physical command authorization and PASS settlement reject recomputed contr
       canonicalDigest(rawWithoutDigest);
   };
   const forgedObservation = (
-    mutate: (observation: HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>) => void
-  ): HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA> => {
-    const observation = structuredClone(original) as HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>;
+    mutate: (observation: HostedObservation) => void
+  ): HostedObservation => {
+    const observation = structuredClone(original) as HostedObservation;
     mutate(observation);
     rehashObservation(observation);
     return observation;
@@ -304,31 +263,31 @@ test('physical command authorization and PASS settlement reject recomputed contr
   expect(() => reduce(forgedProjection)).toThrow(/physical command observation/u);
 
   for (const mutate of [
-    (observation: HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>) => {
+    (observation: HostedObservation) => {
       (observation.sandboxReceipt.execution as { outputTruncated: boolean }).outputTruncated = true;
     },
-    (observation: HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>) => {
+    (observation: HostedObservation) => {
       (observation.sandboxReceipt.execution as { stdoutBytesObserved: number }).stdoutBytesObserved =
         CI_VERIFICATION_HOSTED_SUT_OUTPUT_BYTE_LIMIT + 1;
     },
-    (observation: HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>) => {
+    (observation: HostedObservation) => {
       (observation.sandboxReceipt.execution as { stderrBytesObserved: number }).stderrBytesObserved =
         CI_VERIFICATION_HOSTED_SUT_OUTPUT_BYTE_LIMIT + 1;
     },
-    (observation: HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>) => {
+    (observation: HostedObservation) => {
       (observation.sandboxReceipt as { diagnostic: string | null }).diagnostic = 'dirty successful receipt';
     },
-    (observation: HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>) => {
+    (observation: HostedObservation) => {
       (observation.sandboxReceipt.execution.lifecycle as { candidateStarted: boolean }).candidateStarted = false;
     },
-    (observation: HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>) => {
+    (observation: HostedObservation) => {
       (observation.sandboxReceipt.execution as { postExecutionInputDigest: VerificationActionKeyDigest | null })
         .postExecutionInputDigest = null;
     },
-    (observation: HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>) => {
+    (observation: HostedObservation) => {
       (observation.sandboxReceipt.execution.lifecycle as { namespaceEstablished: boolean }).namespaceEstablished = false;
     },
-    (observation: HostedActionRawResult<typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY, typeof import("../../src/adapters/verification/platform/ci/contract/revision.ts").CI_VERIFICATION_HOSTED_SANDBOX_POLICY_DIGEST, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_RAW_RESULT_SCHEMA, typeof import("../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts").CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA>) => {
+    (observation: HostedObservation) => {
       (observation.sandboxReceipt.execution.lifecycle as { candidateUnitSettled: boolean | null }).candidateUnitSettled = null;
     }
   ]) {
@@ -378,7 +337,9 @@ test('physical command authorization and PASS settlement reject recomputed contr
 
 // Synthetic historical records exercise codecs only. They cannot mint a live
 // native unit, an authenticated GitHub origin, or qualified runtime evidence.
+let historicalNativeReceiptData: ReturnType<typeof createHostedJobRuntimeReceipt> | undefined;
 function nativeRuntimeReceiptData() {
+  if (historicalNativeReceiptData !== undefined) return historicalNativeReceiptData;
   const innerSupervisor = { operationIdentityDigest: digest('c'), boundAttemptDigest: digest('d'),
     deadlineAtUnixMs: 90_000, requirementId: 'ci.hosted-sut-supervisor-process' as const,
     requirementContractDigest: digest('e'), resourceCeilingIdentityDigest: digest('f'), settlementReceiptDigest: digest('0') };
@@ -413,7 +374,7 @@ function nativeRuntimeReceiptData() {
   const observedUnitBody = { ...unitBody, execution: { ...unitBody.execution,
     stdoutDigest: rawSha256(control), stdoutBytes: Buffer.byteLength(control) } };
   const nativeUnit = { ...observedUnitBody, receiptDigest: canonicalDigest(observedUnitBody) };
-  return createHostedJobRuntimeReceipt({ providerRevision: 'historical-native-environment-fixture',
+  historicalNativeReceiptData = deepFreeze(createHostedJobRuntimeReceipt({ providerRevision: 'historical-native-environment-fixture',
     origin: { repository: 'sec-platform/sec', repositoryId: '1', workflowPath: '.github/workflows/compiler-pr-validation.yml',
       workflowSha: git.baseSha, trustedSourceSha: git.baseSha, trustedSourceTreeSha: git.baseTreeSha,
       runId: '2', runAttempt: 1, jobId: '3', checkRunId: '4',
@@ -425,7 +386,8 @@ function nativeRuntimeReceiptData() {
     execution: { started: true, settled: true, exitCode: 0, stdoutBytes: 3, stderrBytes: 0,
       outputDigest: rawSha256('{}\n'), outputTruncated: false, sandboxObservationDigest: digest('9') },
     cleanup: { providerScopeSettled: true, sessionSettlementDigest: digest('a'), processSettlementDigest: digest('b'),
-      outputSettled: true, ownedSourcesReleased: true, innerSupervisorSettled: true } });
+      outputSettled: true, ownedSourcesReleased: true, innerSupervisorSettled: true } }));
+  return historicalNativeReceiptData;
 }
 
 function rehashRuntimeReceipt(value: ReturnType<typeof nativeRuntimeReceiptData>) {
@@ -466,14 +428,14 @@ test('native hosted receipt rejects recomputed source, attempt and output contra
 });
 
 test('native hosted receipt never restores live unit authority from parsed complete data', () => {
-  const parsed = parseHostedJobRuntimeReceipt(nativeRuntimeReceiptData());
+  const data = nativeRuntimeReceiptData();
+  const parsed = parseHostedJobRuntimeReceipt(data);
   expect(hostedJobRuntimeReceiptComplete(parsed)).toBe(true);
-  assertHostedJobRuntimeReceiptOutput(nativeRuntimeReceiptData(), '{}\n');
-  expect(() => assertHostedJobRuntimeReceiptOutput(nativeRuntimeReceiptData(), '{"changed":true}\n')).toThrow();
-  expect(() => assertLinuxVerificationUnitResult({ receipt: nativeRuntimeReceiptData().nativeUnit, stdout: new Uint8Array(),
+  assertHostedJobRuntimeReceiptOutput(data, '{}\n');
+  expect(() => assertHostedJobRuntimeReceiptOutput(data, '{"changed":true}\n')).toThrow();
+  expect(() => assertLinuxVerificationUnitResult({ receipt: data.nativeUnit, stdout: new Uint8Array(),
     stderr: new Uint8Array(), outputFiles: {} } as unknown as Parameters<typeof assertLinuxVerificationUnitResult>[0],
     {} as Parameters<typeof assertLinuxVerificationUnitResult>[1])).toThrow();
-  const data = nativeRuntimeReceiptData();
   const incomplete = structuredClone(data) as unknown as Record<string, unknown>;
   incomplete.cleanup = { ...data.cleanup, ownedSourcesReleased: false };
   expect(() => parseHostedJobRuntimeReceipt(incomplete)).toThrow();

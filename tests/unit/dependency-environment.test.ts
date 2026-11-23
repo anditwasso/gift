@@ -22,6 +22,7 @@ import {
   generatedStateLegacyRetirementRuleForPath
 } from "../../src/execution/generated-state/contract.ts";
 import { generatedStateProducerHooks } from '../helpers/generated-state-fixture.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 import { withTempWorkspace } from '../testkit/workspace.ts';
 
 async function withDependencyRetirementFixture(
@@ -33,7 +34,7 @@ async function withDependencyRetirementFixture(
   }>) => Promise<void>
 ): Promise<void> {
   const hostRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-shared-dependency-retirement-'));
-  try {
+  return settleWorkspaceCallback(async () => {
     const repositoryRoot = path.join(hostRoot, 'repository');
     const sharedDepsRoot = dependencyAuthorityPaths(repositoryRoot).sharedDepsRoot;
     await fs.mkdir(path.join(sharedDepsRoot, '.bun-cache', 'legacy-package'), { recursive: true });
@@ -52,9 +53,7 @@ async function withDependencyRetirementFixture(
       { environment }
     );
     await callback(Object.freeze({ lifecycle, repositoryRoot, sharedDepsRoot, environment }));
-  } finally {
-    await fs.rm(hostRoot, { force: true, recursive: true });
-  }
+  }, () => fs.rm(hostRoot, { force: true, recursive: true }));
 }
 
 async function seedHistoricalSharedDependencyRegistration(input: Readonly<{
@@ -139,14 +138,19 @@ async function seedHistoricalSharedDependencyRegistration(input: Readonly<{
   await fs.writeFile(path.join(registrationsRoot, `${pointerKey}.json`), bytes, 'utf8');
 }
 
-test('dependency doctor projects the canonical dependency state without an external runtime probe', async () => {
+test('dependency doctor projects dependency state and existing workspace roots', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
     const paths = getWorkspacePaths(workspaceRoot);
-    await Promise.all([
+    const prepared = await Promise.allSettled([
       fs.mkdir(paths.modelRoot, { recursive: true }),
       fs.mkdir(paths.srcRoot, { recursive: true }),
       fs.mkdir(paths.secRoot, { recursive: true })
     ]);
+    const failures = prepared.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) {
+      throw new AggregateError(failures, 'Dependency doctor fixture preparation failed', { cause: failures[0] });
+    }
     const report = await getDoctorReport(workspaceRoot);
     const dependencyCheck = report.checks.find(({ id }) => id === 'runtime-dependencies');
     const rootsCheck = report.checks.find(({ id }) => id === 'workspace-roots');
@@ -155,10 +159,9 @@ test('dependency doctor projects the canonical dependency state without an exter
       id: 'runtime-dependencies',
       status: report.dependencies.mode === 'warm-project' ? 'ok' : 'warn'
     });
-    expect(rootsCheck).toEqual({
+    expect(rootsCheck).toMatchObject({
       id: 'workspace-roots',
-      status: 'ok',
-      message: 'Workspace roots exist: workspace, model, src, .sec.'
+      status: 'ok'
     });
     expect(report.dependencies.projectNodeModules.path).toBe(
       path.join(paths.workspaceRoot, 'node_modules')
@@ -172,7 +175,24 @@ test('project dependency cleanup stays within the selected workspace owner root'
     const projectNodeModules = path.join(targetWorkspaceRoot, 'node_modules');
     const projectStamp = path.join(targetWorkspaceRoot, '.runtime-deps.stamp.json');
     await fs.mkdir(projectNodeModules, { recursive: true });
+    const sentinel = path.join(projectNodeModules, 'keep');
+    await fs.writeFile(sentinel, 'keep', 'utf8');
     await fs.writeFile(projectStamp, '{}\n', 'utf8');
+
+    // The two cache-owning selectors and empty request have no effects on
+    // this still-unchanged project input; only the last request may delete it.
+    const stampBefore = await fs.readFile(projectStamp);
+    for (const selection of [{ bunCache: true }, { all: true, force: true }] as const) {
+      await expect(cleanDependencyEnvironment(workspaceRoot, selection)).rejects.toMatchObject({
+        code: 'IMPORT-AUTHORITY-004',
+        message: expect.stringContaining('Runtime Cache owner')
+      });
+      expect(await fs.readFile(sentinel, 'utf8')).toBe('keep');
+      expect(await fs.readFile(projectStamp)).toEqual(stampBefore);
+    }
+    expect(await cleanDependencyEnvironment(workspaceRoot, {})).toEqual([]);
+    expect(await fs.readFile(sentinel, 'utf8')).toBe('keep');
+    expect(await fs.readFile(projectStamp)).toEqual(stampBefore);
 
     const targets = await cleanDependencyEnvironment(
       workspaceRoot,

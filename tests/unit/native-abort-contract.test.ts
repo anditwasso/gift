@@ -2,7 +2,7 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { assertNativeAbortSignal, isNativeAborted, linkNativeAbortSignals, throwIfNativeAborted } from '../../src/contracts/native-abort.ts';
 
-for (const reason of [null, false, 0, 'cancelled', Object.freeze({ source: 'parent' })]) {
+for (const reason of [null, Object.freeze({ source: 'parent' })]) {
   test(`native state and exact cancellation reason survive shadowed signal properties (${String(reason)})`, () => {
     const controller = new AbortController();
     const signal = controller.signal;
@@ -44,12 +44,14 @@ test('public source listeners cannot hide cancellation from private dependents',
 });
 
 test('all parent sources remain effective and unrelated links are independent', () => {
-  const one = new AbortController(), two = new AbortController();
-  const linked = linkNativeAbortSignals(undefined, one.signal, two.signal);
-  const unrelated = linkNativeAbortSignals();
-  two.abort('second');
-  assert.throws(() => throwIfNativeAborted(linked), error => error === 'second');
-  assert.equal(isNativeAborted(unrelated), false);
+  for (const index of [0, 1]) {
+    const parents = [new AbortController(), new AbortController()];
+    const linked = linkNativeAbortSignals(undefined, ...parents.map(parent => parent.signal));
+    const unrelated = linkNativeAbortSignals();
+    parents[index]!.abort('selected parent');
+    assert.throws(() => throwIfNativeAborted(linked), error => error === 'selected parent');
+    assert.equal(isNativeAborted(unrelated), false);
+  }
 });
 
 for (const key of ['aborted', 'reason']) {

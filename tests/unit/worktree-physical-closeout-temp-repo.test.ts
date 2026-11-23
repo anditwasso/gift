@@ -1,8 +1,9 @@
-import { expect, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   closeSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -21,6 +22,8 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { worktreePhysicalCloseoutOperations } from '../../src/bootstrap/runtime-state/worktree-closeout.ts';
+import { settleResources } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { acquireWorkspaceWriteLease, recoverWorkspaceWriteLeaseRetirement } from '../../src/adapters/filesystem/write-lease.ts';
 import { inspectNoFollowDirectoryChain, relocateRetainedNoFollowDirectory } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
@@ -51,11 +54,25 @@ import { sha256 } from '../../src/contracts/canonical.ts';
 import { generatedStateProducerHooks } from '../helpers/generated-state-fixture.ts';
 
 function git(cwd: string, args: readonly string[]): string {
-  const result = spawnSync('git', [...args], { cwd, encoding: 'utf8', windowsHide: true });
+  const result = spawnSync('git', [...args], {
+    cwd, encoding: 'utf8', windowsHide: true,
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'SEC Test', GIT_AUTHOR_EMAIL: 'sec-test@example.invalid',
+      GIT_COMMITTER_NAME: 'SEC Test', GIT_COMMITTER_EMAIL: 'sec-test@example.invalid'
+    }
+  });
   if (result.status !== 0) {
     throw new Error(`git ${args.join(' ')} failed: ${result.stderr || result.stdout}`);
   }
   return (result.stdout ?? '').trim();
+}
+function gitHeadAndTree(cwd: string): readonly [string, string] {
+  const identities = git(cwd, ['rev-parse', 'HEAD', 'HEAD^{tree}']).split(/\r?\n/u);
+  if (identities.length !== 2 || !identities[0] || !identities[1]) {
+    throw new Error('Expected HEAD and tree identities from one native Git query');
+  }
+  return [identities[0], identities[1]];
 }
 
 function gitPath(value: string): string {
@@ -90,33 +107,101 @@ function materializeCompilerDependencyFixture(root: string): void {
   }
 }
 
-function fixture(options: Readonly<{ compilerDependencies?: boolean; documentationCoordination?: boolean; targetName?: string; trackedBackslash?: boolean }> = {}) {
+type CloseoutFixtureOptions = Readonly<{
+  compilerDependencies?: boolean;
+  documentationCoordination?: boolean;
+  targetName?: string;
+  trackedBackslash?: boolean;
+}>;
+
+// Build a native bare remote and a native main repository once for each
+// distinct tracked source class. Crucially, no registered worktree is copied:
+// each test must issue its own native worktree registration at its actual path.
+type ImmutableCloseoutTemplate = Readonly<{ root: string; headSha: string; treeSha: string }>;
+const immutableCloseoutTemplates = new Map<string, ImmutableCloseoutTemplate>();
+
+afterAll(() => {
+  const errors: unknown[] = [];
+  for (const template of immutableCloseoutTemplates.values()) {
+    try { rmSync(template.root, { recursive: true, force: true }); }
+    catch (error) { errors.push(error); }
+  }
+  immutableCloseoutTemplates.clear();
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, 'Closeout fixture base cleanup failed');
+});
+
+function closeoutBase(options: CloseoutFixtureOptions): ImmutableCloseoutTemplate {
+  const key = JSON.stringify([
+    options.compilerDependencies === true,
+    options.documentationCoordination === true,
+    options.trackedBackslash === true
+  ]);
+  const retained = immutableCloseoutTemplates.get(key);
+  if (retained !== undefined) return retained;
+  const root = mkdtempSync(path.join(tmpdir(), 'sec-wt-base-'));
+  const remote = path.join(root, 'remote.git');
+  const repository = path.join(root, 'repository');
+  try {
+    git(root, ['init', '--bare', '--initial-branch=main', remote]);
+    git(root, ['init', '-b', 'main', repository]);
+    git(repository, ['config', 'core.autocrlf', 'false']);
+    writeFileSync(path.join(repository, 'tracked.txt'), 'main\n', 'utf8');
+    if (options.trackedBackslash === true) writeFileSync(path.join(repository, 'a\\b'), 'backslash tracked\n', 'utf8');
+    if (options.compilerDependencies === true) writeCompilerDependencyInputs(repository);
+    if (options.documentationCoordination === true) writeFileSync(path.join(repository, '.gitignore'), '.tmp/\n', 'utf8');
+    git(repository, ['add', '.']);
+    git(repository, ['commit', '-m', 'main']);
+    git(repository, ['remote', 'add', 'origin', remote]);
+    git(repository, ['push', '-u', 'origin', 'main']);
+    git(repository, ['remote', 'set-head', 'origin', 'main']);
+    // The pristine fixture branch and its commit/tree are immutable across
+    // copied repositories. A test still registers its own native worktree;
+    // any later test-owned commit is observed from that physical worktree.
+    const [headSha, treeSha] = gitHeadAndTree(repository);
+    const prepared = Object.freeze({ root, headSha, treeSha });
+    immutableCloseoutTemplates.set(key, prepared);
+    return prepared;
+  } catch (error) {
+    try { rmSync(root, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Native closeout fixture base setup and cleanup both failed');
+    }
+    throw error;
+  }
+}
+
+function fixture(options: CloseoutFixtureOptions = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-worktree-physical-closeout-'));
   const remote = path.join(root, 'remote.git');
   const repository = path.join(root, 'repository');
   const target = path.join(root, options.targetName ?? 'candidate');
-  git(root, ['init', '--bare', remote]);
-  git(root, ['init', '-b', 'main', repository]);
-  git(repository, ['config', 'user.name', 'SEC Test']);
-  git(repository, ['config', 'user.email', 'sec-test@example.invalid']);
-  git(repository, ['config', 'core.autocrlf', 'false']);
-  writeFileSync(path.join(repository, 'tracked.txt'), 'main\n', 'utf8');
-  if (options.trackedBackslash === true) writeFileSync(path.join(repository, 'a\\b'), 'backslash tracked\n', 'utf8');
-  if (options.compilerDependencies === true) writeCompilerDependencyInputs(repository);
-  if (options.documentationCoordination === true) writeFileSync(path.join(repository, '.gitignore'), '.tmp/\n', 'utf8');
-  git(repository, ['add', '.']);
-  git(repository, ['commit', '-m', 'main']);
-  git(repository, ['remote', 'add', 'origin', remote]);
-  git(repository, ['push', '-u', 'origin', 'main']);
-  git(remote, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
-  git(repository, ['remote', 'set-head', 'origin', 'main']);
-  const branch = 'codex/fixture';
-  git(repository, ['branch', branch]);
-  git(repository, ['worktree', 'add', target, branch]);
-  const headSha = git(target, ['rev-parse', 'HEAD']);
-  const treeSha = git(target, ['rev-parse', 'HEAD^{tree}']);
-  const recoveryAuthorityDigest = detailDigest('fixture-recovery');
-  return { root, repository, target, branch, headSha, treeSha, recoveryAuthorityDigest };
+  try {
+    const template = closeoutBase(options);
+    cpSync(path.join(template.root, 'remote.git'), remote, { recursive: true });
+    cpSync(path.join(template.root, 'repository'), repository, { recursive: true });
+    git(repository, ['remote', 'set-url', 'origin', remote]);
+    const branch = 'codex/fixture';
+    git(repository, ['worktree', 'add', '-b', branch, target]);
+    const { headSha, treeSha } = template;
+    const recoveryAuthorityDigest = detailDigest('fixture-recovery');
+    return { root, repository, target, branch, headSha, treeSha, recoveryAuthorityDigest };
+  } catch (error) {
+    try { rmSync(root, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Native closeout fixture copy and cleanup both failed');
+    }
+    throw error;
+  }
+}
+
+async function withCloseoutFixture<T>(
+  options: CloseoutFixtureOptions, operation: (value: ReturnType<typeof fixture>) => Promise<T>
+): Promise<T> {
+  const value = fixture(options);
+  return settleWorkspaceCallback(() => operation(value), async () => {
+    rmSync(value.root, { recursive: true, force: true });
+  });
 }
 
 async function persistRetiredPhaseForCrash(authorization: Awaited<ReturnType<typeof prepareWorktreePhysicalCloseout>>): Promise<string> {
@@ -126,22 +211,23 @@ async function persistRetiredPhaseForCrash(authorization: Awaited<ReturnType<typ
     tombstoneName: authorization.tombstoneName
   });
   const lease = await acquireWorkspaceWriteLease(tombstone);
-  const proofParent = inspectNoFollowDirectoryChain(authorization.proofRoot.path, 'crash phase proof parent').target;
-  let retirementReceipt;
-  try {
-    retirementReceipt = await lease.retireOwnedNamespace(detailDigest({
+  let retired = false;
+  const retirementReceipt = await settleWorkspaceCallback(async () => {
+    const proofParent = inspectNoFollowDirectoryChain(authorization.proofRoot.path, 'crash phase proof parent').target;
+    const receipt = await lease.retireOwnedNamespace(detailDigest({
       authorizationDigest: authorization.authorizationDigest,
       tombstoneName: authorization.tombstoneName,
       phase: 'fixture-retirement'
     }), proofParent);
+    // Successful namespace retirement has already closed this lease handle.
+    retired = true;
     recoverWorkspaceWriteLeaseRetirement({
       workspaceRoot: tombstone,
-      intentDigest: retirementReceipt.intentDigest,
+      intentDigest: receipt.intentDigest,
       proofParent
     });
-  } finally {
-    await lease.release().catch(() => undefined);
-  }
+    return receipt;
+  }, async () => { if (!retired) await lease.release(); });
   const material = {
     schema: 'sec-worktree-closeout-retired-phase-v1' as const,
     authorizationDigest: authorization.authorizationDigest,
@@ -154,8 +240,7 @@ async function persistRetiredPhaseForCrash(authorization: Awaited<ReturnType<typ
 }
 
 test.skipIf(process.platform !== 'linux')('Unicode Git admin and tracked backslash leaf settle one native closeout', async () => {
-  const value = fixture({ targetName: '开发分支', trackedBackslash: true });
-  try {
+  await withCloseoutFixture({ targetName: '开发分支', trackedBackslash: true }, async (value) => {
     expect(readdirSync(path.join(value.repository, '.git', 'worktrees'))).toContain('开发分支');
     expect(existsSync(path.join(value.target, 'a\\b'))).toBeTrue();
     const authorization = await prepareWorktreePhysicalCloseout({
@@ -177,113 +262,21 @@ test.skipIf(process.platform !== 'linux')('Unicode Git admin and tracked backsla
     expect(receipt.readback.registryPresent).toBeFalse();
     expect(receipt.readback.physicalPresent).toBeFalse();
     expect(existsSync(value.target)).toBeFalse();
-  } finally { rmSync(value.root, { recursive: true, force: true }); }
+  });
 }, 30_000);
 
-test('real registered worktree reaches registry and physical absence under one durable receipt', async () => {
-  const value = fixture();
-  try {
-    const authorization = await prepareWorktreePhysicalCloseout({
+test('completed worktree evidence honors lease and unknown-content fences before branch-settled GC', async () => {
+  await withCloseoutFixture({}, async (value) => {
+    // An unissued caller token cannot elevate a completed worktree observation.
+    expect(() => assertTrustedCompletedWorktreePhysicalCloseout({
+      token: new WorktreePhysicalCloseoutConsumptionToken(),
       repositoryRoot: value.repository,
       targetPath: value.target,
-      expectedBranch: value.branch,
-      expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha,
-      expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest
-}, worktreePhysicalCloseoutOperations);
-
-    expect(existsSync(authorization.authorizationPath)).toBe(true);
-    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).toContain(gitPath(value.target));
-    const receipt = await executeWorktreePhysicalCloseout({
-      repositoryRoot: value.repository,
-      targetPath: value.target,
-      expectedBranch: value.branch,
-      expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha,
-      expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest,
-      authorizationPath: authorization.authorizationPath
-    });
-    expect(receipt.terminal).toBe('completed');
-    expect(receipt.readback).toEqual({
-      registryPresent: false,
-      physicalPresent: false,
-      authorizationValid: true
-    });
-    const latest = JSON.parse(readFileSync(authorization.receiptPath, 'utf8')) as {
-      schema: string; generation: string; receiptDigest: string;
-    };
-    expect(latest).toEqual({
-      schema: 'sec-worktree-cleanup-receipt-latest-v1',
-      generation: `receipt-${receipt.receiptDigest.slice('sha256:'.length)}.json`,
-      receiptDigest: receipt.receiptDigest
-    });
-    expect(existsSync(path.join(path.dirname(authorization.receiptPath), latest.generation))).toBe(true);
-    expect(existsSync(value.target)).toBe(false);
-    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).not.toContain(gitPath(value.target));
-    expect(
-      (await executeWorktreePhysicalCloseout({
-        repositoryRoot: value.repository,
-        targetPath: value.target,
-        expectedBranch: value.branch,
-        expectedHeadSha: value.headSha,
-        expectedTreeSha: value.treeSha,
-        expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest,
-        authorizationPath: authorization.authorizationPath
-      })).receiptDigest
-    ).toBe(receipt.receiptDigest);
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
-}, 30_000);
-
-test('completed worktree evidence is retained while the branch is live and reclaimed after ref settlement', async () => {
-  const value = fixture();
-  try {
-    const authorization = await prepareWorktreePhysicalCloseout({
-      repositoryRoot: value.repository,
-      targetPath: value.target,
-      expectedBranch: value.branch,
-      expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha,
-      expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest
-    }, worktreePhysicalCloseoutOperations);
-    const receipt = await executeWorktreePhysicalCloseout({
-      repositoryRoot: value.repository,
-      targetPath: value.target,
-      expectedBranch: value.branch,
-      expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha,
-      expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest,
-      authorizationPath: authorization.authorizationPath
-    });
-    expect(receipt.terminal).toBe('completed');
-
-    const retained = await gcCompletedWorktreePhysicalCloseoutEvidence(value.repository);
-    expect(retained.retiredOperationIds).toEqual([]);
-    expect(retained.retained).toContainEqual({
-      operationId: authorization.operationId,
-      reason: 'branch-live',
-      terminal: 'completed'
-    });
-    expect(existsSync(path.dirname(authorization.authorizationPath))).toBeTrue();
-    expect(existsSync(authorization.proofRoot.path)).toBeTrue();
-
-    git(value.repository, ['branch', '-D', value.branch]);
-    const reclaimed = await gcCompletedWorktreePhysicalCloseoutEvidence(value.repository);
-    expect(reclaimed.retiredOperationIds).toEqual([authorization.operationId]);
-    expect(reclaimed.ownerRetired).toBeTrue();
-    expect(reclaimed.retained).toEqual([]);
-    expect(existsSync(path.dirname(authorization.authorizationPath))).toBeFalse();
-    expect(existsSync(path.dirname(path.dirname(authorization.authorizationPath)))).toBeFalse();
-    expect(existsSync(authorization.proofRoot.path)).toBeFalse();
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
-}, 30_000);
-
-test('common-dir writer excludes worktree unregister and evidence retirement until released', async () => {
-  const value = fixture();
-  try {
+      branch: value.branch,
+      headSha: value.headSha,
+      treeSha: value.treeSha,
+      recoveryAuthorityDigest: value.recoveryAuthorityDigest
+    })).toThrow('was not issued by this process');
     const authorization = await prepareWorktreePhysicalCloseout({
       repositoryRoot: value.repository,
       targetPath: value.target,
@@ -302,40 +295,86 @@ test('common-dir writer excludes worktree unregister and evidence retirement unt
       expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest,
       authorizationPath: authorization.authorizationPath
     });
-    const firstLease = await acquireWorkspaceWriteLease(commonDir);
+    // GC must retain the uncompleted recovery root before any physical retirement.
+    const beforeCloseoutGc = await gcCompletedWorktreePhysicalCloseoutEvidence(value.repository);
+    expect(beforeCloseoutGc.retiredOperationIds).toEqual([]);
+    expect(beforeCloseoutGc.retained).toContainEqual({
+      operationId: authorization.operationId, reason: 'not-completed', terminal: 'prepared'
+    });
+    expect(existsSync(path.dirname(authorization.authorizationPath))).toBeTrue();
+    expect(existsSync(authorization.proofRoot.path)).toBeTrue();
+    expect(existsSync(value.target)).toBeTrue();
+    const unregisterLease = await acquireWorkspaceWriteLease(commonDir);
     try {
       await expect(execute()).rejects.toThrow('Workspace writer lease is already held');
-      expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).toContain(gitPath(value.target));
+      expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u))
+        .toContain(`worktree ${gitPath(value.target)}`);
       expect(existsSync(value.target)).toBeTrue();
     } finally {
-      await firstLease.release();
+      await unregisterLease.release();
     }
-    expect((await execute()).terminal).toBe('completed');
-    git(value.repository, ['branch', '-D', value.branch]);
+    const receipt = await execute();
+    expect(receipt.terminal).toBe('completed');
+    expect(receipt.readback).toEqual({
+      registryPresent: false, physicalPresent: false, authorizationValid: true
+    });
+    const latest = JSON.parse(readFileSync(authorization.receiptPath, 'utf8')) as {
+      schema: string; generation: string; receiptDigest: string;
+    };
+    expect(latest).toEqual({
+      schema: 'sec-worktree-cleanup-receipt-latest-v1',
+      generation: `receipt-${receipt.receiptDigest.slice('sha256:'.length)}.json`,
+      receiptDigest: receipt.receiptDigest
+    });
+    expect(existsSync(path.join(path.dirname(authorization.receiptPath), latest.generation))).toBeTrue();
+    expect(existsSync(value.target)).toBeFalse();
+    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u))
+      .not.toContain(`worktree ${gitPath(value.target)}`);
+    expect((await execute()).receiptDigest).toBe(receipt.receiptDigest);
 
-    const secondLease = await acquireWorkspaceWriteLease(commonDir);
+    const retained = await gcCompletedWorktreePhysicalCloseoutEvidence(value.repository);
+    expect(retained.retiredOperationIds).toEqual([]);
+    expect(retained.retained).toContainEqual({
+      operationId: authorization.operationId,
+      reason: 'branch-live',
+      terminal: 'completed'
+    });
+    expect(existsSync(path.dirname(authorization.authorizationPath))).toBeTrue();
+    expect(existsSync(authorization.proofRoot.path)).toBeTrue();
+
+    git(value.repository, ['branch', '-D', value.branch]);
+    const gcLease = await acquireWorkspaceWriteLease(commonDir);
     try {
       await expect(gcCompletedWorktreePhysicalCloseoutEvidence(value.repository))
         .rejects.toThrow('Workspace writer lease is already held');
       expect(existsSync(authorization.authorizationPath)).toBeTrue();
     } finally {
-      await secondLease.release();
+      await gcLease.release();
     }
-    expect((await gcCompletedWorktreePhysicalCloseoutEvidence(value.repository)).retiredOperationIds)
-      .toEqual([authorization.operationId]);
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
-}, 30_000);
+    const operationRoot = path.dirname(authorization.authorizationPath);
+    const unknown = path.join(operationRoot, 'future-owner-evidence.json');
+    writeFileSync(unknown, '{}\n', 'utf8');
+    await expect(gcCompletedWorktreePhysicalCloseoutEvidence(value.repository))
+      .rejects.toThrow('unvalidated operation evidence');
+    expect(existsSync(unknown)).toBeTrue();
+    expect(existsSync(operationRoot)).toBeTrue();
+    expect(existsSync(authorization.proofRoot.path)).toBeTrue();
+    unlinkSync(unknown);
+    const reclaimed = await gcCompletedWorktreePhysicalCloseoutEvidence(value.repository);
+    expect(reclaimed.retiredOperationIds).toEqual([authorization.operationId]);
+    expect(reclaimed.ownerRetired).toBeTrue();
+    expect(reclaimed.retained).toEqual([]);
+    expect(existsSync(path.dirname(authorization.authorizationPath))).toBeFalse();
+    expect(existsSync(path.dirname(path.dirname(authorization.authorizationPath)))).toBeFalse();
+    expect(existsSync(authorization.proofRoot.path)).toBeFalse();
+  });
+}, 120_000);
 
-test('closeout retires only an empty ignored documentation coordination leaf', async () => {
-  const value = fixture({ documentationCoordination: true });
-  const lock = path.join(value.target, '.tmp', 'documentation-projection.lock');
-  try {
+test('documentation coordination rejects nonempty and non-file leaves before empty-leaf admission', async () => {
+  await withCloseoutFixture({ documentationCoordination: true }, async (value) => {
+    const lock = path.join(value.target, '.tmp', 'documentation-projection.lock');
     mkdirSync(path.dirname(lock));
-    writeFileSync(lock, '');
-    expect(git(value.target, ['check-ignore', '-v', '.tmp/documentation-projection.lock'])).toContain('.tmp/');
-    const authorization = await prepareWorktreePhysicalCloseout({
+    const admission = () => prepareWorktreePhysicalCloseout({
       repositoryRoot: value.repository,
       targetPath: value.target,
       expectedBranch: value.branch,
@@ -343,6 +382,33 @@ test('closeout retires only an empty ignored documentation coordination leaf', a
       expectedTreeSha: value.treeSha,
       expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest
     }, worktreePhysicalCloseoutOperations);
+    writeFileSync(lock, 'x');
+    await expect(admission()).rejects.toThrow('refuses nonempty state');
+    expect(readFileSync(lock, 'utf8')).toBe('x');
+    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u))
+      .toContain(`worktree ${gitPath(value.target)}`);
+    expect(existsSync(path.join(value.repository, '.git', 'sec-worktree-closeout'))).toBeFalse();
+    unlinkSync(lock);
+    mkdirSync(lock);
+    await expect(admission()).rejects.toThrow();
+    expect(existsSync(lock)).toBeTrue();
+    expect(readdirSync(lock)).toEqual([]);
+    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u))
+      .toContain(`worktree ${gitPath(value.target)}`);
+    expect(existsSync(path.join(value.repository, '.git', 'sec-worktree-closeout'))).toBeFalse();
+    rmSync(lock, { recursive: true, force: true });
+    writeFileSync(lock, '');
+    expect(git(value.target, ['check-ignore', '-v', '.tmp/documentation-projection.lock'])).toContain('.tmp/');
+    const preparation = admission();
+    if (process.platform !== 'win32') {
+      await expect(preparation).rejects.toThrow('requires native open-writer exclusion; this host capability is unavailable');
+      expect(readFileSync(lock, 'utf8')).toBe('');
+      expect(readFileSync(path.join(value.target, 'tracked.txt'), 'utf8')).toBe('main\n');
+      expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u)).toContain(`worktree ${gitPath(value.target)}`);
+      expect(existsSync(path.join(value.repository, '.git', 'sec-worktree-closeout'))).toBeFalse();
+      return;
+    }
+    const authorization = await preparation;
     expect(existsSync(lock)).toBeFalse();
     expect(existsSync(authorization.authorizationPath)).toBeTrue();
     expect((await executeWorktreePhysicalCloseout({
@@ -354,89 +420,11 @@ test('closeout retires only an empty ignored documentation coordination leaf', a
       expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest,
       authorizationPath: authorization.authorizationPath
     })).terminal).toBe('completed');
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
-}, 30_000);
-
-test('nonempty documentation coordination state rejects closeout without deleting the leaf', async () => {
-  const value = fixture({ documentationCoordination: true });
-  const lock = path.join(value.target, '.tmp', 'documentation-projection.lock');
-  try {
-    mkdirSync(path.dirname(lock));
-    writeFileSync(lock, 'x');
-    await expect(prepareWorktreePhysicalCloseout({
-      repositoryRoot: value.repository,
-      targetPath: value.target,
-      expectedBranch: value.branch,
-      expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha,
-      expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest
-    }, worktreePhysicalCloseoutOperations)).rejects.toThrow('refuses nonempty state');
-    expect(readFileSync(lock, 'utf8')).toBe('x');
-    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).toContain(gitPath(value.target));
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
-}, 30_000);
-
-test('non-file documentation coordination state rejects closeout without deleting the leaf', async () => {
-  const value = fixture({ documentationCoordination: true });
-  const lock = path.join(value.target, '.tmp', 'documentation-projection.lock');
-  try {
-    mkdirSync(lock, { recursive: true });
-    await expect(prepareWorktreePhysicalCloseout({
-      repositoryRoot: value.repository,
-      targetPath: value.target,
-      expectedBranch: value.branch,
-      expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha,
-      expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest
-    }, worktreePhysicalCloseoutOperations)).rejects.toThrow();
-    expect(existsSync(lock)).toBeTrue();
-    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).toContain(gitPath(value.target));
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
-}, 30_000);
-
-test('completed worktree GC rejects unknown operation evidence instead of deleting it', async () => {
-  const value = fixture();
-  try {
-    const authorization = await prepareWorktreePhysicalCloseout({
-      repositoryRoot: value.repository,
-      targetPath: value.target,
-      expectedBranch: value.branch,
-      expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha,
-      expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest
-    }, worktreePhysicalCloseoutOperations);
-    await executeWorktreePhysicalCloseout({
-      repositoryRoot: value.repository,
-      targetPath: value.target,
-      expectedBranch: value.branch,
-      expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha,
-      expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest,
-      authorizationPath: authorization.authorizationPath
-    });
-    const operationRoot = path.dirname(authorization.authorizationPath);
-    const unknown = path.join(operationRoot, 'future-owner-evidence.json');
-    writeFileSync(unknown, '{}\n', 'utf8');
-    git(value.repository, ['branch', '-D', value.branch]);
-    await expect(gcCompletedWorktreePhysicalCloseoutEvidence(value.repository))
-      .rejects.toThrow('unvalidated operation evidence');
-    expect(existsSync(unknown)).toBeTrue();
-    expect(existsSync(operationRoot)).toBeTrue();
-    expect(existsSync(authorization.proofRoot.path)).toBeTrue();
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
-}, 30_000);
+  });
+}, 90_000);
 
 test('one branch settlement retires completed current worktree evidence it makes eligible', async () => {
-  const value = fixture();
-  try {
+  await withCloseoutFixture({}, async (value) => {
     const authorization = await prepareWorktreePhysicalCloseout({
       repositoryRoot: value.repository,
       targetPath: value.target,
@@ -515,40 +503,11 @@ test('one branch settlement retires completed current worktree evidence it makes
     expect(result.worktreeEvidenceGc.ownerRetired).toBeTrue();
     expect(existsSync(path.dirname(authorization.authorizationPath))).toBeFalse();
     expect(existsSync(authorization.proofRoot.path)).toBeFalse();
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
+  });
 }, 40_000);
 
-test('prepared worktree evidence remains a recovery root', async () => {
-  const value = fixture();
-  try {
-    const authorization = await prepareWorktreePhysicalCloseout({
-      repositoryRoot: value.repository,
-      targetPath: value.target,
-      expectedBranch: value.branch,
-      expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha,
-      expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest
-    }, worktreePhysicalCloseoutOperations);
-    const result = await gcCompletedWorktreePhysicalCloseoutEvidence(value.repository);
-    expect(result.retiredOperationIds).toEqual([]);
-    expect(result.retained).toContainEqual({
-      operationId: authorization.operationId,
-      reason: 'not-completed',
-      terminal: 'prepared'
-    });
-    expect(existsSync(path.dirname(authorization.authorizationPath))).toBeTrue();
-    expect(existsSync(authorization.proofRoot.path)).toBeTrue();
-    expect(existsSync(value.target)).toBeTrue();
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
-}, 30_000);
-
 test('fieldless historical proofless residue converges only from exact durable absence readback', async () => {
-  const value = fixture();
-  try {
+  await withCloseoutFixture({}, async (value) => {
     const prepared = await prepareWorktreePhysicalCloseout({
       repositoryRoot: value.repository,
       targetPath: value.target,
@@ -771,22 +730,19 @@ test('fieldless historical proofless residue converges only from exact durable a
     expect(gc.retained).toEqual([]);
     expect(gc.ownerRetired).toBeTrue();
     expect(existsSync(operationRoot)).toBeFalse();
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
+  });
 }, 30_000);
 
 test.skipIf(process.platform !== 'win32')('authorized externally unregistered worktree converges physical residue without elevating the missing admin effect', async () => {
   const value = fixture();
   const externalTarget = path.join(value.root, 'external-junction-target');
-  try {
+  await settleWorkspaceCallback(async () => {
     const junctionPath = path.join(value.target, 'tracked-junction');
     mkdirSync(junctionPath);
     writeFileSync(path.join(junctionPath, 'sentinel.txt'), 'external target survives\n');
     git(value.target, ['add', 'tracked-junction/sentinel.txt']);
     git(value.target, ['commit', '-m', 'add junction preimage']);
-    value.headSha = git(value.target, ['rev-parse', 'HEAD']);
-    value.treeSha = git(value.target, ['rev-parse', 'HEAD^{tree}']);
+    [value.headSha, value.treeSha] = gitHeadAndTree(value.target);
     renameSync(junctionPath, externalTarget);
     symlinkSync(externalTarget, junctionPath, 'junction');
     const externalTargetIdentity = inspectNoFollowDirectoryChain(
@@ -809,8 +765,8 @@ test.skipIf(process.platform !== 'win32')('authorized externally unregistered wo
     );
     rmSync(registryAdminPath, { recursive: true, force: true });
     rmSync(path.join(value.target, 'tracked.txt'));
-    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])))
-      .not.toContain(gitPath(value.target));
+    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u))
+      .not.toContain(`worktree ${gitPath(value.target)}`);
 
     const first = await executeWorktreePhysicalCloseout({
       repositoryRoot: value.repository,
@@ -846,9 +802,9 @@ test.skipIf(process.platform !== 'win32')('authorized externally unregistered wo
       device: externalTargetIdentity.device,
       inode: externalTargetIdentity.inode
     });
-  } finally {
+  }, async () => {
     rmSync(value.root, { recursive: true, force: true });
-  }
+  });
 }, 60_000);
 
 test.each([false, true])('closeout composes provider retirement for an automatically reused dependency locator (detached=%s)', async (detached) => {
@@ -891,14 +847,21 @@ test.each([false, true])('closeout composes provider retirement for an automatic
       .toBe(path.resolve(realpathSync(path.join(value.repository, 'node_modules'))));
     if (detached) git(value.target, ['checkout', '--detach', value.headSha]);
     const expectedBranch = detached ? `detached-scratch-${value.headSha}` : value.branch;
-    const authorization = await prepareWorktreePhysicalCloseout({
+    const preparationInput = {
       repositoryRoot: value.repository,
       targetPath: value.target,
-      expectedBranch,
       expectedHeadSha: value.headSha,
       expectedTreeSha: value.treeSha,
       expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest
-    }, worktreePhysicalCloseoutOperations);
+    };
+    const authorization = detached
+      ? await prepareDetachedScratchWorktreePhysicalCloseout(preparationInput, worktreePhysicalCloseoutOperations)
+      : await prepareWorktreePhysicalCloseout({ ...preparationInput, expectedBranch }, worktreePhysicalCloseoutOperations);
+    if (detached) {
+      await expect(prepareTrustedWorktreePhysicalCloseout({
+        ...preparationInput, expectedBranch
+      }, worktreePhysicalCloseoutOperations)).rejects.toThrow('cannot mint');
+    }
     expect(authorization.generatedStateRetirement).toMatchObject({ terminal: 'completed' });
     const generatedStateRetentionRoot = authorization.generatedStateRetirement?.retentionRoot?.path;
     expect(generatedStateRetentionRoot).toBeString();
@@ -915,16 +878,12 @@ test.each([false, true])('closeout composes provider retirement for an automatic
       path.join(value.repository, 'node_modules', 'typescript', 'lib', 'typescript.js'),
       'utf8'
     )).toBe('primary:typescript\n');
-    const receipt = await executeWorktreePhysicalCloseout({
-      repositoryRoot: value.repository,
-      targetPath: value.target,
-      expectedBranch,
-      expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha,
-      expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest,
-      authorizationPath: authorization.authorizationPath
-    });
+    const executionInput = { ...preparationInput, authorizationPath: authorization.authorizationPath };
+    const receipt = detached
+      ? await executeDetachedScratchWorktreePhysicalCloseout(executionInput)
+      : await executeWorktreePhysicalCloseout({ ...executionInput, expectedBranch });
     expect(receipt.terminal).toBe('completed');
+    expect(existsSync(value.target)).toBeFalse();
     expect(receipt.readback).toMatchObject({ registryPresent: false, physicalPresent: false });
     expect(readFileSync(
       path.join(value.repository, 'node_modules', 'typescript', 'lib', 'typescript.js'),
@@ -981,8 +940,7 @@ test.skipIf(process.platform !== 'win32')('Windows real closeout streams a large
     writeFileSync(path.join(junctionPath, 'external-sentinel.txt'), 'must survive closeout\n', 'utf8');
     git(value.target, ['add', 'tracked-cache/large-object.bin', 'readonly/nested-object.bin', 'tracked-junction/external-sentinel.txt']);
     git(value.target, ['commit', '-m', 'add physical closeout stress leaves']);
-    value.headSha = git(value.target, ['rev-parse', 'HEAD']);
-    value.treeSha = git(value.target, ['rev-parse', 'HEAD^{tree}']);
+    [value.headSha, value.treeSha] = gitHeadAndTree(value.target);
     chmodSync(readonlyPath, 0o444);
     renameSync(junctionPath, externalJunctionTarget);
     symlinkSync(externalJunctionTarget, junctionPath, 'junction');
@@ -1023,7 +981,7 @@ test.skipIf(process.platform !== 'win32')('Windows real closeout streams a large
     }).receiptDigest).toBe(receipt.receiptDigest);
     expect(readFileSync(path.join(externalJunctionTarget, 'external-sentinel.txt'), 'utf8')).toBe('must survive closeout\n');
     expect(existsSync(value.target)).toBe(false);
-    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).not.toContain(gitPath(value.target));
+    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u)).not.toContain(`worktree ${gitPath(value.target)}`);
   } finally {
     const externalSentinel = path.join(externalJunctionTarget, 'external-sentinel.txt');
     if (existsSync(externalSentinel)) chmodSync(externalSentinel, 0o666);
@@ -1034,14 +992,13 @@ test.skipIf(process.platform !== 'win32')('Windows real closeout streams a large
 test('first same-branch completed token remains target-valid after a second registered worktree closes', async () => {
   const value = fixture();
   const secondTarget = path.join(value.root, 'candidate-second');
-  try {
+  await settleWorkspaceCallback(async () => {
     // Git normally refuses a second checkout of the same branch.  This is the
     // real registry shape that exercises historical target-specific tokens:
     // both registrations name the same branch/head/tree but have independent
     // target/admin identities.
     git(value.repository, ['worktree', 'add', '--force', secondTarget, value.branch]);
-    const secondHeadSha = git(secondTarget, ['rev-parse', 'HEAD']);
-    const secondTreeSha = git(secondTarget, ['rev-parse', 'HEAD^{tree}']);
+    const [secondHeadSha, secondTreeSha] = gitHeadAndTree(secondTarget);
     expect(secondHeadSha).toBe(value.headSha);
     expect(secondTreeSha).toBe(value.treeSha);
 
@@ -1076,11 +1033,11 @@ test('first same-branch completed token remains target-valid after a second regi
       branch: value.branch, headSha: value.headSha, treeSha: value.treeSha,
       recoveryAuthorityDigest: value.recoveryAuthorityDigest
     }).receiptDigest).toBe(firstReceipt.receiptDigest);
-    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).not.toContain(gitPath(value.target));
-    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).not.toContain(gitPath(secondTarget));
-  } finally {
+    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u)).not.toContain(`worktree ${gitPath(value.target)}`);
+    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u)).not.toContain(`worktree ${gitPath(secondTarget)}`);
+  }, async () => {
     rmSync(value.root, { recursive: true, force: true });
-  }
+  });
 }, 60_000);
 
 test('dependency owner retires settled compiler staging intents in a linked worktree', async () => {
@@ -1172,13 +1129,11 @@ test('dependency owner retires settled compiler staging intents in a linked work
 
 test('a collapsed ignored control ancestor admits only the exact held lease namespace', async () => {
   for (const foreignSibling of [false, true]) {
-    const value = fixture();
-    try {
+    await withCloseoutFixture({}, async (value) => {
       writeFileSync(path.join(value.target, '.gitignore'), '.sec/\n', 'utf8');
       git(value.target, ['add', '.gitignore']);
       git(value.target, ['commit', '-m', 'ignore control state']);
-      value.headSha = git(value.target, ['rev-parse', 'HEAD']);
-      value.treeSha = git(value.target, ['rev-parse', 'HEAD^{tree}']);
+      [value.headSha, value.treeSha] = gitHeadAndTree(value.target);
       if (foreignSibling) {
         mkdirSync(path.join(value.target, '.sec'), { recursive: true });
         writeFileSync(path.join(value.target, '.sec', 'foreign.txt'), 'foreign\n', 'utf8');
@@ -1191,7 +1146,7 @@ test('a collapsed ignored control ancestor admits only the exact held lease name
           expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest
         }, worktreePhysicalCloseoutOperations)).rejects.toThrow('working-state-not-clean');
         expect(existsSync(path.join(value.target, '.sec', 'foreign.txt'))).toBe(true);
-        continue;
+        return;
       }
       const authorization = await prepareWorktreePhysicalCloseout({
         repositoryRoot: value.repository,
@@ -1212,15 +1167,12 @@ test('a collapsed ignored control ancestor admits only the exact held lease name
       });
       expect(receipt.terminal).toBe('completed');
       expect(existsSync(value.target)).toBe(false);
-    } finally {
-      rmSync(value.root, { recursive: true, force: true });
-    }
+    });
   }
 }, 60_000);
 
 test('self-signed unregister receipt cannot elevate a token without this-process retained admin effect', async () => {
-  const value = fixture();
-  try {
+  await withCloseoutFixture({}, async (value) => {
     const prepared = await prepareTrustedWorktreePhysicalCloseout({
       repositoryRoot: value.repository, targetPath: value.target, expectedBranch: value.branch,
       expectedHeadSha: value.headSha, expectedTreeSha: value.treeSha,
@@ -1273,23 +1225,19 @@ test('self-signed unregister receipt cannot elevate a token without this-process
     })).toThrow('did not witness this process-held retirement, admin effect, and completed receipt issuance');
     void ignoredSchema;
     void ignoredDigest;
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
+  });
 }, 60_000);
 
 test('dirty untracked and ignored targets block before durable authorization or unregister', async () => {
   for (const kind of ['dirty', 'untracked', 'ignored'] as const) {
-    const value = fixture();
-    try {
+    await withCloseoutFixture({}, async (value) => {
       if (kind === 'dirty') writeFileSync(path.join(value.target, 'tracked.txt'), 'dirty\n', 'utf8');
       if (kind === 'untracked') writeFileSync(path.join(value.target, 'untracked.txt'), 'unknown\n', 'utf8');
       if (kind === 'ignored') {
         writeFileSync(path.join(value.target, '.gitignore'), 'ignored.txt\n', 'utf8');
         git(value.target, ['add', '.gitignore']);
         git(value.target, ['commit', '-m', 'ignore policy']);
-        value.headSha = git(value.target, ['rev-parse', 'HEAD']);
-        value.treeSha = git(value.target, ['rev-parse', 'HEAD^{tree}']);
+        [value.headSha, value.treeSha] = gitHeadAndTree(value.target);
         writeFileSync(path.join(value.target, 'ignored.txt'), 'ignored\n', 'utf8');
       }
       await expect(
@@ -1303,39 +1251,13 @@ test('dirty untracked and ignored targets block before durable authorization or 
         }, worktreePhysicalCloseoutOperations)
       ).rejects.toThrow('working-state-not-clean');
       expect(existsSync(value.target)).toBe(true);
-      expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).toContain(gitPath(value.target));
-    } finally {
-      rmSync(value.root, { recursive: true, force: true });
-    }
+      expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u)).toContain(`worktree ${gitPath(value.target)}`);
+    });
   }
 }, 60_000);
 
-test('detached scratch closeout is branch-token-ineligible and reaches physical/registry absence', async () => {
-  const value = fixture();
-  const scratch = path.join(value.root, 'detached-scratch');
-  try {
-    git(value.repository, ['worktree', 'add', '--detach', scratch, value.headSha]);
-    const authorization = await prepareDetachedScratchWorktreePhysicalCloseout({
-      repositoryRoot: value.repository, targetPath: scratch, expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha, expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest
-    }, worktreePhysicalCloseoutOperations);
-    await expect(prepareTrustedWorktreePhysicalCloseout({
-      repositoryRoot: value.repository, targetPath: scratch, expectedBranch: `detached-scratch-${value.headSha}`,
-      expectedHeadSha: value.headSha, expectedTreeSha: value.treeSha, expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest
-    }, worktreePhysicalCloseoutOperations)).rejects.toThrow('cannot mint');
-    const receipt = await executeDetachedScratchWorktreePhysicalCloseout({
-      repositoryRoot: value.repository, targetPath: scratch, expectedHeadSha: value.headSha,
-      expectedTreeSha: value.treeSha, expectedRecoveryAuthorityDigest: value.recoveryAuthorityDigest,
-      authorizationPath: authorization.authorizationPath
-    });
-    expect(receipt.terminal).toBe('completed');
-    expect(existsSync(scratch)).toBe(false);
-  } finally { rmSync(value.root, { recursive: true, force: true }); }
-}, 60_000);
-
 test('an unregistered physical orphan cannot be adopted or removed', async () => {
-  const value = fixture();
-  try {
+  await withCloseoutFixture({}, async (value) => {
     git(value.repository, ['worktree', 'remove', value.target]);
     mkdirSync(value.target);
     writeFileSync(path.join(value.target, 'orphan.txt'), 'orphan\n', 'utf8');
@@ -1350,32 +1272,11 @@ test('an unregistered physical orphan cannot be adopted or removed', async () =>
       }, worktreePhysicalCloseoutOperations)
     ).rejects.toThrow('unknown historical orphans cannot be adopted');
     expect(existsSync(value.target)).toBe(true);
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
-}, 30_000);
-
-test('raw JSON or a caller-constructed token cannot mint trusted closeout consumption', async () => {
-  const value = fixture();
-  try {
-    expect(() => assertTrustedCompletedWorktreePhysicalCloseout({
-      token: new WorktreePhysicalCloseoutConsumptionToken(),
-      repositoryRoot: value.repository,
-      targetPath: value.target,
-      branch: value.branch,
-      headSha: value.headSha,
-      treeSha: value.treeSha,
-      recoveryAuthorityDigest: value.recoveryAuthorityDigest
-    })).toThrow('was not issued by this process');
-    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).toContain(gitPath(value.target));
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
+  });
 }, 30_000);
 
 test('prepared token cannot be promoted by a caller-completed public retirement phase and receipt chain', async () => {
-  const value = fixture();
-  try {
+  await withCloseoutFixture({}, async (value) => {
     const prepared = await prepareTrustedWorktreePhysicalCloseout({
       repositoryRoot: value.repository, targetPath: value.target, expectedBranch: value.branch,
       expectedHeadSha: value.headSha, expectedTreeSha: value.treeSha,
@@ -1398,14 +1299,11 @@ test('prepared token cannot be promoted by a caller-completed public retirement 
       branch: value.branch, headSha: value.headSha, treeSha: value.treeSha,
       recoveryAuthorityDigest: value.recoveryAuthorityDigest
     })).toThrow('did not witness this process-held retirement');
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
+  });
 }, 30_000);
 
 test('trusted closeout consumption rejects a deleted or replaced retained proof ledger', async () => {
-  const value = fixture();
-  try {
+  await withCloseoutFixture({}, async (value) => {
     const prepared = await prepareTrustedWorktreePhysicalCloseout({
       repositoryRoot: value.repository, targetPath: value.target, expectedBranch: value.branch,
       expectedHeadSha: value.headSha, expectedTreeSha: value.treeSha,
@@ -1435,14 +1333,11 @@ test('trusted closeout consumption rejects a deleted or replaced retained proof 
       branch: value.branch, headSha: value.headSha, treeSha: value.treeSha,
       recoveryAuthorityDigest: value.recoveryAuthorityDigest
     })).toThrow();
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
+  });
 }, 30_000);
 
 test('foreign retained-proof content blocks execute and leaves the retirement fence intact', async () => {
-  const value = fixture();
-  try {
+  await withCloseoutFixture({}, async (value) => {
     const authorization = await prepareWorktreePhysicalCloseout({
       repositoryRoot: value.repository, targetPath: value.target, expectedBranch: value.branch,
       expectedHeadSha: value.headSha, expectedTreeSha: value.treeSha,
@@ -1459,14 +1354,11 @@ test('foreign retained-proof content blocks execute and leaves the retirement fe
     expect(receipt.terminal).toBe('blocked');
     expect(receipt.blockers.some((blocker) => blocker.startsWith('retirement-proof-final-readback-invalid:'))).toBe(true);
     expect(readdirSync(path.dirname(value.target)).some((name) => /^\.workspace-write-lease-retired-[0-9a-f]{64}\.json$/u.test(name))).toBe(true);
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
+  });
 }, 30_000);
 
 test.skipIf(process.platform !== 'win32')('physical residue retry advances immutable receipt generation without erasing the first attempt', async () => {
-  const value = fixture();
-  try {
+  await withCloseoutFixture({}, async (value) => {
     const authorization = await prepareWorktreePhysicalCloseout({
       repositoryRoot: value.repository,
       targetPath: value.target,
@@ -1532,14 +1424,11 @@ test.skipIf(process.platform !== 'win32')('physical residue retry advances immut
       generation: `receipt-${second.receiptDigest.slice('sha256:'.length)}.json`,
       receiptDigest: second.receiptDigest
     });
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
+  });
 }, 60_000);
 
 test('execute resumes an exact operation tombstone and never deletes a rebuilt original path', async () => {
-  const value = fixture();
-  try {
+  await withCloseoutFixture({}, async (value) => {
     const authorization = await prepareWorktreePhysicalCloseout({
       repositoryRoot: value.repository, targetPath: value.target, expectedBranch: value.branch,
       expectedHeadSha: value.headSha, expectedTreeSha: value.treeSha,
@@ -1558,8 +1447,7 @@ test('execute resumes an exact operation tombstone and never deletes a rebuilt o
     expect(receipt.terminal).toBe('completed');
     expect(existsSync(tombstone.path)).toBe(false);
 
-    const second = fixture();
-    try {
+    await withCloseoutFixture({}, async (second) => {
       const secondAuthorization = await prepareWorktreePhysicalCloseout({
         repositoryRoot: second.repository, targetPath: second.target, expectedBranch: second.branch,
         expectedHeadSha: second.headSha, expectedTreeSha: second.treeSha,
@@ -1578,16 +1466,13 @@ test('execute resumes an exact operation tombstone and never deletes a rebuilt o
       });
       expect(blocked.terminal).toBe('blocked');
       expect(readFileSync(path.join(second.target, 'new-owner.txt'), 'utf8')).toBe('must survive\n');
-    } finally { rmSync(second.root, { recursive: true, force: true }); }
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
+    });
+  });
 }, 60_000);
 
 test('retired target phase resumes before unregister and rejects registry disappearance without an effect witness', async () => {
   for (const crashBoundary of ['before-unregister', 'after-unregister'] as const) {
-    const value = fixture();
-    try {
+    await withCloseoutFixture({}, async (value) => {
       const authorization = await prepareWorktreePhysicalCloseout({
         repositoryRoot: value.repository, targetPath: value.target, expectedBranch: value.branch,
         expectedHeadSha: value.headSha, expectedTreeSha: value.treeSha,
@@ -1615,16 +1500,13 @@ test('retired target phase resumes before unregister and rejects registry disapp
       } else {
         expect(existsSync(tombstone)).toBe(false);
       }
-      expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).not.toContain(gitPath(value.target));
-    } finally {
-      rmSync(value.root, { recursive: true, force: true });
-    }
+      expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u)).not.toContain(`worktree ${gitPath(value.target)}`);
+    });
   }
 }, 60_000);
 
 test('a rebuilt original path survives retained registry-admin deletion without a Git path effect', async () => {
-  const value = fixture();
-  try {
+  await withCloseoutFixture({}, async (value) => {
     const authorization = await prepareWorktreePhysicalCloseout({
       repositoryRoot: value.repository, targetPath: value.target, expectedBranch: value.branch,
       expectedHeadSha: value.headSha, expectedTreeSha: value.treeSha,
@@ -1641,15 +1523,12 @@ test('a rebuilt original path survives retained registry-admin deletion without 
     expect(receipt.terminal).toBe('residue');
     expect(existsSync(path.join(value.target, 'new-owner.txt'))).toBe(true);
     expect(existsSync(tombstone)).toBe(false);
-    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain']))).not.toContain(gitPath(value.target));
-  } finally {
-    rmSync(value.root, { recursive: true, force: true });
-  }
+    expect(gitPath(git(value.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u)).not.toContain(`worktree ${gitPath(value.target)}`);
+  });
 }, 60_000);
 
 test('locked worktree and target-root replacement fail closed before unregister', async () => {
-  const locked = fixture();
-  try {
+  await withCloseoutFixture({}, async (locked) => {
     git(locked.repository, ['worktree', 'lock', locked.target]);
     await expect(
       prepareWorktreePhysicalCloseout({
@@ -1661,14 +1540,13 @@ test('locked worktree and target-root replacement fail closed before unregister'
         expectedRecoveryAuthorityDigest: locked.recoveryAuthorityDigest
       }, worktreePhysicalCloseoutOperations)
     ).rejects.toThrow('target-is-locked');
-    expect(gitPath(git(locked.repository, ['worktree', 'list', '--porcelain']))).toContain(gitPath(locked.target));
-  } finally {
-    rmSync(locked.root, { recursive: true, force: true });
-  }
+    expect(gitPath(git(locked.repository, ['worktree', 'list', '--porcelain'])).split(/\r?\n/u)).toContain(`worktree ${gitPath(locked.target)}`);
+  });
 
   const replaced = fixture();
-  const outside = mkdtempSync(path.join(tmpdir(), 'sec-worktree-outside-sentinel-'));
-  try {
+  let outside: string | undefined;
+  await settleWorkspaceCallback(async () => {
+    outside = mkdtempSync(path.join(tmpdir(), 'sec-worktree-outside-sentinel-'));
     const sentinel = path.join(outside, 'sentinel.txt');
     writeFileSync(sentinel, 'preserve-me\n', 'utf8');
     const authorization = await prepareWorktreePhysicalCloseout({
@@ -1693,8 +1571,12 @@ test('locked worktree and target-root replacement fail closed before unregister'
     expect(receipt.terminal).toBe('blocked');
     expect(receipt.readback.registryPresent).toBe(true);
     expect(readFileSync(sentinel, 'utf8')).toBe('preserve-me\n');
-  } finally {
-    rmSync(replaced.root, { recursive: true, force: true });
-    rmSync(outside, { recursive: true, force: true });
-  }
+  }, async () => {
+    settleResources({ cleanup: [
+      { label: 'worktree-replacement-fixture', settle: () => rmSync(replaced.root, { recursive: true, force: true }) },
+      { label: 'worktree-outside-fixture', settle: () => {
+        if (outside !== undefined) rmSync(outside, { recursive: true, force: true });
+      } }
+    ] });
+  });
 }, 60_000);

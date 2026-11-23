@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { configuredManagedHooksPath, expectManagedHooksMirror, git, installGitHooks, managedHookNames, managedHookSource, withCanonicalRemoteRepository } from './fixtures/install-git-hooks.ts';
 test('primary bootstrap pins its admitted local lineage while remote state advances independently', async () => {
@@ -34,11 +35,9 @@ test('repository-common hook generation runs when an older worktree creates the 
   const repoRoot = path.join(root, 'main');
   const olderRoot = path.join(root, 'older');
   const linkedRoot = path.join(root, 'linked');
-  try {
+  await settleWorkspaceCallback(async () => {
     await mkdir(repoRoot);
     git(repoRoot, ['init', '--quiet', '-b', 'main']);
-    git(repoRoot, ['config', 'user.email', 'tests@example.com']);
-    git(repoRoot, ['config', 'user.name', 'SEC Tests']);
     await writeFile(path.join(repoRoot, 'README.md'), 'fixture\n', 'utf8');
     // Both revisions supply the package entry invoked by the managed hook.
     // The fixture observes dispatch; package metadata is verified separately.
@@ -46,12 +45,11 @@ test('repository-common hook generation runs when an older worktree creates the 
       scripts: { 'workspace:transition': '"$npm_execpath" -e "process.exit(0)"' }
     }));
     git(repoRoot, ['add', 'README.md', 'package.json']);
-    git(repoRoot, ['commit', '--quiet', '-m', 'older checkout without managed hooks']);
-    const olderHead = git(repoRoot, ['rev-parse', 'HEAD']);
+    git(repoRoot, ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com', 'commit', '--quiet', '-m', 'older checkout without managed hooks']);
 
     await mkdir(path.join(repoRoot, '.githooks'));
     await writeFile(path.join(repoRoot, '.gitattributes'), '/.githooks/* text eol=lf\n', 'utf8');
-    await Promise.all(managedHookNames.map(async (hook) => {
+    for (const hook of managedHookNames) {
       const hookPath = path.join(repoRoot, '.githooks', hook);
       await writeFile(
         hookPath,
@@ -63,18 +61,18 @@ test('repository-common hook generation runs when an older worktree creates the 
         'utf8'
       );
       await chmod(hookPath, 0o755);
-    }));
-    git(repoRoot, [
-      'add',
-      '.gitattributes',
-      'README.md',
-      '.githooks'
-    ]);
-    for (const hook of managedHookNames) {
-      git(repoRoot, ['update-index', '--chmod=+x', `.githooks/${hook}`]);
     }
-    git(repoRoot, ['commit', '--quiet', '-m', 'install managed hooks']);
-    const managedHead = git(repoRoot, ['rev-parse', 'HEAD']);
+    // One native staging operation sets each managed hook's executable index
+    // bit. Keep unrelated tracked documents non-executable.
+    git(repoRoot, ['add', '.gitattributes', 'README.md']);
+    git(repoRoot, ['add', '--chmod=+x', '.githooks']);
+    git(repoRoot, ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com', 'commit', '--quiet', '-m', 'install managed hooks']);
+    // Both immutable commit tips are observable after the second linear commit.
+    const revisions = git(repoRoot, ['rev-parse', 'HEAD^', 'HEAD']).split(/\r?\n/u);
+    if (revisions.length !== 2 || revisions.some(sha => !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(sha))) {
+      throw new Error('Expected exact older and managed Git revisions');
+    }
+    const [olderHead, managedHead] = revisions as [string, string];
 
     expect(await installGitHooks({ repoRoot })).toMatchObject({ status: 'installed' });
     const configured = configuredManagedHooksPath(repoRoot);
@@ -91,7 +89,5 @@ test('repository-common hook generation runs when an older worktree creates the 
     expect(linkedGeneration).not.toBe(configured);
     expect(path.resolve(git(linkedRoot, ['config', '--get', 'core.hooksPath']))).toBe(linkedGeneration);
     await expectManagedHooksMirror(linkedRoot, linkedGeneration);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  }, () => rm(root, { recursive: true, force: true }));
 });

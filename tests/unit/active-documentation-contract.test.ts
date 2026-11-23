@@ -11,7 +11,7 @@ import {
   parseDocumentationVerificationBaseline
 } from '../../src/adapters/self-hosting/control/documentation/active.ts';
 
-const ROOT = path.resolve(import.meta.dir, '../..');
+const ROOT = path.resolve(import.meta.dir, '../../..');
 
 function identitySource(documents: readonly unknown[]): string {
   return JSON.stringify({

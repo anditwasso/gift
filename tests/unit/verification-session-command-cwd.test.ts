@@ -1,19 +1,17 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { DEFAULT_TEST_TIMEOUT_MS } from '../../src/adapters/self-hosting/development/runner/test-execution-policy.ts';
-import { runRetainedBunTestCommand } from '../testkit/process-resource.ts';
+import { withRetainedBunTestWorkspace } from '../testkit/process-resource.ts';
 
-const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
+const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const commandModule = JSON.stringify(path.join(repositoryRoot, 'src/adapters/verification/platform/ci/runtime/session-command.ts'));
 const physicalModule = JSON.stringify(path.join(repositoryRoot, 'src/adapters/runtime-state/physical/runtime/physical-no-follow.ts'));
 
 async function isolatedCase(body: string): Promise<void> {
-  const root = await mkdtemp(path.join(tmpdir(), 'sec-session-command-cwd-'));
-  try {
+  return withRetainedBunTestWorkspace('sec-session-command-cwd-', async (root, run) => {
     const script = path.join(root, 'case.ts');
     await writeFile(script, `
       import assert from 'node:assert/strict';
@@ -23,49 +21,86 @@ async function isolatedCase(body: string): Promise<void> {
       const root = ${JSON.stringify(root)};
       ${body}
     `);
-    const result = await runRetainedBunTestCommand([script], {
+    const result = await run([script], {
       cwd: repositoryRoot, env: process.env, timeoutMs: DEFAULT_TEST_TIMEOUT_MS
     });
     expect(result.code, result.stderr).toBe(0);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 }
 
 test.skipIf(process.platform !== 'win32')('session command pins the actual Windows cwd chain against ancestor replacement', async () => {
   await isolatedCase(`
+    const physical = await import(${physicalModule});
+    const originalRetain = physical.retainNoFollowDirectoryForChildProcess;
+    let retainedChildPath = '';
+    mock.module(${physicalModule}, () => ({ ...physical,
+      retainNoFollowDirectoryForChildProcess(...args) {
+        const retained = originalRetain(...args);
+        retainedChildPath = retained.childPath;
+        if (process.platform === 'linux') {
+          assert.equal(typeof retained.stdioSourceDescriptor, 'number');
+          assert.ok(retained.stdioSourceDescriptor >= 5);
+        } else {
+          assert.equal(retained.stdioSourceDescriptor, null);
+        }
+        return retained;
+      }
+    }));
     const child = await import('node:child_process');
     const originalSpawn = child.spawnSync;
-    const parent = path.join(root, 'ancestor');
+    const ancestor = path.join(root, 'ancestor');
+    const parent = path.join(ancestor, 'parent');
     const working = path.join(parent, 'working');
-    const moved = path.join(root, 'replacement');
+    const movedAncestor = path.join(root, 'ancestor-replacement');
+    const movedParent = path.join(root, 'parent-replacement');
     fs.mkdirSync(working, { recursive: true });
     fs.writeFileSync(path.join(working, 'identity'), 'owned');
     let attempts = 0;
     mock.module('node:child_process', () => ({ ...child, spawnSync(command, args, options) {
       attempts++;
       assert.equal(command, 'bun');
-      assert.throws(() => fs.renameSync(parent, moved));
+      assert.throws(() => fs.renameSync(parent, movedParent));
+      assert.throws(() => fs.renameSync(ancestor, movedAncestor));
       assert.equal(options.cwd, working);
-      return originalSpawn(process.execPath, args, options);
+      assert.notEqual(retainedChildPath, '');
+      return originalSpawn(process.execPath, [...args, path.join(retainedChildPath, 'identity')], options);
     }}));
     const { runVerificationSessionCommand } = await import(${commandModule});
     const result = runVerificationSessionCommand({ repositoryRoot: working }, 'bun', [
-      '-e', "const fs=require('node:fs');process.stdout.write(fs.readFileSync('identity'));fs.writeFileSync('effect','owned');"
+      '-e', "const fs=require('node:fs');const direct=fs.readFileSync(process.argv[1],'utf8');const relative=fs.readFileSync('identity','utf8');process.stdout.write(relative+':'+direct);fs.writeFileSync('effect','owned');"
     ]);
     assert.equal(result.status, 0, result.stderr.toString());
-    assert.equal(result.stdout.toString(), 'owned');
+    assert.equal(result.stdout.toString(), 'owned:owned');
     assert.equal(attempts, 1);
     assert.equal(fs.readFileSync(path.join(working, 'effect'), 'utf8'), 'owned');
-    assert.equal(fs.existsSync(moved), false);
-    // Successful rename after the call independently observes release of the pins.
-    fs.renameSync(parent, moved);
-    assert.equal(fs.readFileSync(path.join(moved, 'working', 'effect'), 'utf8'), 'owned');
+    assert.equal(fs.existsSync(movedParent), false);
+    assert.equal(fs.existsSync(movedAncestor), false);
+    // Successful ancestor and parent renames after the call observe release of every pin.
+    fs.renameSync(ancestor, movedAncestor);
+    assert.equal(fs.readFileSync(path.join(movedAncestor, 'parent', 'working', 'effect'), 'utf8'), 'owned');
+    fs.renameSync(path.join(movedAncestor, 'parent'), movedParent);
+    assert.equal(fs.readFileSync(path.join(movedParent, 'working', 'effect'), 'utf8'), 'owned');
   `);
 });
 
 test.skipIf(process.platform !== 'linux')('session command stays on its actual retained inode after pathname rebind', async () => {
   await isolatedCase(`
+    const physical = await import(${physicalModule});
+    const originalRetain = physical.retainNoFollowDirectoryForChildProcess;
+    let retainedChildPath = '';
+    mock.module(${physicalModule}, () => ({ ...physical,
+      retainNoFollowDirectoryForChildProcess(...args) {
+        const retained = originalRetain(...args);
+        retainedChildPath = retained.childPath;
+        if (process.platform === 'linux') {
+          assert.equal(typeof retained.stdioSourceDescriptor, 'number');
+          assert.ok(retained.stdioSourceDescriptor >= 5);
+        } else {
+          assert.equal(retained.stdioSourceDescriptor, null);
+        }
+        return retained;
+      }
+    }));
     const child = await import('node:child_process');
     const originalSpawn = child.spawnSync;
     const working = path.join(root, 'working');
@@ -75,14 +110,15 @@ test.skipIf(process.platform !== 'linux')('session command stays on its actual r
     mock.module('node:child_process', () => ({ ...child, spawnSync(command, args, options) {
       fs.renameSync(working, moved); fs.mkdirSync(working);
       fs.writeFileSync(path.join(working, 'identity'), 'replacement');
-      return originalSpawn(process.execPath, args, options);
+      assert.notEqual(retainedChildPath, '');
+      return originalSpawn(process.execPath, [...args, path.join(retainedChildPath, 'identity')], options);
     }}));
     const { runVerificationSessionCommand } = await import(${commandModule});
     const result = runVerificationSessionCommand({ repositoryRoot: working }, 'bun', [
-      '-e', "const fs=require('node:fs');process.stdout.write(fs.readFileSync('identity'));fs.writeFileSync('effect','owned');"
+      '-e', "const fs=require('node:fs');const direct=fs.readFileSync(process.argv[1],'utf8');const relative=fs.readFileSync('identity','utf8');process.stdout.write(relative+':'+direct);fs.writeFileSync('effect','owned');"
     ]);
     assert.equal(result.status, 0, result.stderr.toString());
-    assert.equal(result.stdout.toString(), 'owned');
+    assert.equal(result.stdout.toString(), 'owned:owned');
     assert.equal(fs.readFileSync(path.join(moved, 'effect'), 'utf8'), 'owned');
     assert.equal(fs.existsSync(path.join(working, 'effect')), false);
     assert.equal(fs.readFileSync(path.join(working, 'identity'), 'utf8'), 'replacement');
@@ -117,11 +153,14 @@ test.skipIf(process.platform !== 'win32')('session command rejects an actual Win
 
 // Fault wrappers delegate acquisition/assertion/disposal to the real Physical
 // resource. They diagnose composition, not a second capability or OS proof.
-for (const fault of ['none', 'spawn', 'undefined-spawn', 'readback', 'dispose', 'spawn-and-dispose', 'readback-and-dispose'] as const) {
+// The synchronous settlement owner covers exact primary-only propagation (including `undefined`)
+// and cleanup semantics. Keep this adapter's distinct success, post-spawn readback, cleanup-only,
+// and combined spawn/cleanup witnesses; a plain spawn-only rethrow adds no independent behavior.
+for (const fault of ['none', 'readback', 'dispose', 'spawn-and-dispose'] as const) {
   test.skipIf(process.platform !== 'win32' && process.platform !== 'linux')(`session cwd settlement preserves command contract after ${fault}`, async () => {
     await isolatedCase(`
       const fault = ${JSON.stringify(fault)};
-      const primary = fault === 'undefined-spawn' ? undefined : Object.freeze({ fault });
+      const primary = Object.freeze({ fault });
       const cleanup = Object.freeze({ cleanup: true }); const events = []; let assertions = 0;
       const physical = await import(${physicalModule});
       const originalRetain = physical.retainNoFollowDirectoryForChildProcess;
@@ -161,9 +200,11 @@ for (const fault of ['none', 'spawn', 'undefined-spawn', 'readback', 'dispose', 
       assert.equal(caught, fault !== 'none');
       assert.equal(events.filter(event => event === 'dispose').length, 1);
       assert.equal(events.at(-1), 'dispose');
-      events.length = 0;
-      assert.throws(() => runVerificationSessionCommand({ repositoryRoot: root }, 'git', ['bad\\0argument']), /NUL/);
-      assert.deepEqual(events, []);
+      if (fault === 'none') {
+        events.length = 0;
+        assert.throws(() => runVerificationSessionCommand({ repositoryRoot: root }, 'git', ['bad\\0argument']), /NUL/);
+        assert.deepEqual(events, []);
+      }
     `);
   });
 }

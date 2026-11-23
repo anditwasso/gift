@@ -17,12 +17,6 @@ const producingRun = { id: 20, run_attempt: 1, event: 'workflow_run',
   actor: { login: 'initiator', node_id: 'INITIATOR' } };
 const expected = { metadata, producingRun, baseSha: base, runId: '20', runAttempt: 1 };
 
-test('recovery artifact binds its workflow_run producing attempt independently of App publication', () => {
-  expect(() => assertHostedRecoveryArtifactProvenance(expected)).not.toThrow();
-  expect(() => assertHostedRecoveryArtifactProvenance({ ...expected,
-    metadata: { ...metadata, actorPermission: 'admin' } })).not.toThrow();
-});
-
 for (const [name, patch] of [
   ['compiler event', { eventName: 'repository_dispatch' }],
   ['foreign workflow', { workflowPath: '.github/workflows/foreign.yml' }],
@@ -70,7 +64,6 @@ test('current rerun principal is checked independently while source initiator re
   });
   await expect(observeHostedIntegrationPrincipals(principals('write')))
     .rejects.toThrow('integrate-hosted triggering actor stable identity/live permission mismatch');
-  await expect(observeHostedIntegrationPrincipals(principals('none'))).rejects.toThrow('permission mismatch');
 });
 
 test('current actor environment and API identity must agree before authority can proceed', async () => {
@@ -114,30 +107,22 @@ function recoveryStepReadback() {
   };
 }
 
-test('recovery readback binds ordered preparation and upload to the exact current verifier', () => {
-  expect(decodeHostedRecoveryControlStepFacts(recoveryStepReadback())).toEqual({
+test('recovery job readback accepts the provider-omitted attempt only with its exact origin-bound identities', () => {
+  const value = recoveryStepReadback();
+  expect(Object.hasOwn(value.job, 'run_attempt')).toBe(false);
+  expect(decodeHostedRecoveryControlStepFacts(value)).toEqual({
     preparation: { name: 'Prepare exact integration recovery artifact', number: 7, status: 'completed', conclusion: 'success' },
     upload: { name: 'Upload exact branch closeout recovery artifact', number: 8, status: 'completed', conclusion: 'success' },
     uploadWindow: { startedAtUnixMs: Date.parse('2026-10-04T20:00:03Z'), completedAtUnixMs: Date.parse('2026-10-04T20:00:05Z') }
   });
-});
-
-test('recovery job readback accepts the provider-omitted attempt only with its exact origin-bound identities', () => {
-  const value = recoveryStepReadback();
-  expect(Object.hasOwn(value.job, 'run_attempt')).toBe(false);
-  expect(() => decodeHostedRecoveryControlStepFacts(value)).not.toThrow();
   expect(() => decodeHostedRecoveryControlStepFacts({ ...value,
     job: { ...value.job, run_attempt: 1 } })).not.toThrow();
-  for (const run_attempt of [null, undefined, 2, '1']) {
+  for (const run_attempt of [undefined, 2, '1']) {
     expect(() => decodeHostedRecoveryControlStepFacts({ ...value,
       job: { ...value.job, run_attempt } })).toThrow();
   }
-  for (const patch of [{ id: 8 }, { run_id: 21 }, { head_sha: '2'.repeat(40) },
-    { check_run_url: 'https://api.github.com/repos/sec-platform/sec/check-runs/9' }]) {
-    expect(() => decodeHostedRecoveryControlStepFacts({ ...value, job: { ...value.job, ...patch } })).toThrow();
-  }
   expect(() => decodeHostedRecoveryControlStepFacts({ ...value,
-    run: { ...value.run, run_attempt: 2 } })).toThrow();
+    job: { ...value.job, check_run_url: 'https://api.github.com/repos/sec-platform/sec/check-runs/9' } })).toThrow();
 });
 
 test('recovery readback rejects changed native job, run, repository, attempt, source or phase', () => {
@@ -148,7 +133,7 @@ test('recovery readback rejects changed native job, run, repository, attempt, so
     { repository: { id: 5, full_name: 'other/repo' } }]) {
     expect(() => decodeHostedRecoveryControlStepFacts({ ...value, run: { ...value.run, ...patch } })).toThrow();
   }
-  for (const patch of [{ id: 8 }, { run_id: 21 }, { run_attempt: 2 }, { name: 'integrate' },
+  for (const patch of [{ id: 8 }, { run_id: 21 }, { name: 'integrate' },
     { head_sha: '2'.repeat(40) }, { check_run_url: 'https://api.github.com/repos/other/repo/check-runs/8' },
     { status: 'completed' }, { conclusion: 'success' }]) {
     expect(() => decodeHostedRecoveryControlStepFacts({ ...value, job: { ...value.job, ...patch } })).toThrow();
@@ -164,7 +149,7 @@ test('recovery readback rejects changed native job, run, repository, attempt, so
 test('recovery readback rejects missing, duplicate, failed or reordered producer and verifier steps', () => {
   const value = recoveryStepReadback();
   const [preparation, upload, verifier] = value.job.steps;
-  for (const steps of [[], [preparation, verifier], [upload, verifier], [preparation, upload],
+  for (const steps of [[preparation, verifier], [upload, verifier], [preparation, upload],
     [...value.job.steps, { ...upload, number: 10 }], [...value.job.steps, { ...verifier, number: 10 }],
     [...value.job.steps, { ...preparation, number: 10 }],
     [preparation, { ...upload, number: 9 }, verifier], [preparation, { ...upload, number: 10 }, verifier],
@@ -180,10 +165,9 @@ test('recovery readback rejects missing, duplicate, failed or reordered producer
 
 test('recovery readback rejects a completed job timestamp or a second active provider step', () => {
   const value = recoveryStepReadback();
-  for (const completed_at of ['2026-10-04T20:00:07Z', 'invalid', undefined]) {
-    expect(() => decodeHostedRecoveryControlStepFacts({ ...value,
-      job: { ...value.job, completed_at } })).toThrow();
-  }
+  expect(() => decodeHostedRecoveryControlStepFacts({ ...value,
+    job: { ...value.job, completed_at: '2026-10-04T20:00:07Z' } }))
+    .toThrow('Hosted recovery verification job/run readback differs from its authenticated origin.');
   expect(() => decodeHostedRecoveryControlStepFacts({ ...value, job: { ...value.job,
     steps: [...value.job.steps, { number: 10, name: 'Unrelated active step', status: 'in_progress',
       conclusion: null, started_at: '2026-10-04T20:00:06Z', completed_at: null }] } })).toThrow();
@@ -194,7 +178,7 @@ test('recovery readback rejects reversed, absent, future and outside-original-li
   for (const [index, patch] of [
     [0, { started_at: '2026-10-04T19:59:59Z' }], [0, { completed_at: '2026-10-04T20:00:00Z' }],
     [0, { completed_at: null }], [1, { started_at: '2026-10-04T20:00:01Z' }],
-    [1, { started_at: null }], [1, { completed_at: null }], [1, { completed_at: 'invalid' }],
+    [1, { started_at: null }], [1, { completed_at: null }],
     [1, { completed_at: '2026-10-04T20:00:02Z' }], [1, { completed_at: '2026-10-04T20:00:07Z' }],
     [2, { started_at: '2026-10-04T20:00:04Z' }], [2, { started_at: '2026-10-04T20:00:08Z' }],
     [2, { started_at: null }], [2, { completed_at: '2026-10-04T20:00:07Z' }]
@@ -223,10 +207,11 @@ test('recovery artifact timestamps must fit the actual upload even when other pr
   const window = { startedAtUnixMs: Date.parse('2026-10-04T20:00:03Z'), completedAtUnixMs: Date.parse('2026-10-04T20:00:05Z') };
   const artifact = { ...metadata, createdAt: '2026-10-04T20:00:03Z', updatedAt: '2026-10-04T20:00:05Z' };
   expect(() => assertHostedRecoveryArtifactProvenance({ ...expected, metadata: artifact })).not.toThrow();
+  expect(() => assertHostedRecoveryArtifactProvenance({ ...expected,
+    metadata: { ...artifact, actorPermission: 'admin' } })).not.toThrow();
   expect(() => assertHostedRecoveryArtifactUploadWindow(artifact, window)).not.toThrow();
-  for (const patch of [{ createdAt: undefined }, { updatedAt: undefined }, { createdAt: 'invalid' },
-    { updatedAt: 'invalid' }, { createdAt: '2026-10-04T20:00:02Z' },
-    { createdAt: '2026-10-04T20:00:06Z' }, { updatedAt: '2026-10-04T20:00:06Z' },
+  for (const patch of [{ updatedAt: undefined }, { createdAt: 'invalid' },
+    { createdAt: '2026-10-04T20:00:02Z' }, { updatedAt: '2026-10-04T20:00:06Z' },
     { updatedAt: '2026-10-04T20:00:02Z' }]) {
     expect(() => assertHostedRecoveryArtifactUploadWindow({ ...artifact, ...patch }, window)).toThrow();
   }

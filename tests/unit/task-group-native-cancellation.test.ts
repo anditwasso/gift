@@ -23,14 +23,18 @@ test('task mutation of visible signal fields cannot reopen a cancelled queue', a
 test('already cancelled admission executes no task-array getter or iterator', async () => {
   const controller = new AbortController(); controller.abort('stop');
   const tasks: (() => Promise<void>)[] = [];
+  Object.defineProperty(tasks, 0, { get() { assert.fail('task getter read'); } });
   Object.defineProperty(tasks, Symbol.iterator, { get() { assert.fail('iterator read'); } });
   await assert.rejects(runTaskGroup(tasks, { signal: controller.signal }), error => error === 'stop');
 });
 
-test('dense task identity is captured independently of a replacement iterator', async () => {
-  const tasks = [async () => 7];
+test('dense task identity ignores a replacement iterator and synthetic events leave the queue open', async () => {
+  const tasks = [
+    async (signal: AbortSignal) => { signal.dispatchEvent(new Event('abort')); return 7; },
+    async () => 8
+  ];
   tasks[Symbol.iterator] = () => [async () => assert.fail('substituted task')].values();
-  assert.deepEqual(await runTaskGroup(tasks), [7]);
+  assert.deepEqual(await runTaskGroup(tasks, { concurrency: 1 }), [7, 8]);
 });
 
 test('all tasks are admitted before any task executes and accessors are not invoked', async () => {
@@ -38,13 +42,6 @@ test('all tasks are admitted before any task executes and accessors are not invo
   Object.defineProperty(tasks, 1, { get() { assert.fail('task getter'); } });
   await assert.rejects(runTaskGroup(tasks), TypeError);
   await assert.rejects(runTaskGroup(new Array(1)), TypeError);
-});
-
-test('synthetic abort events leave later tasks eligible', async () => {
-  const result = await runTaskGroup([
-    async signal => { signal.dispatchEvent(new Event('abort')); return 1; }, async () => 2
-  ], { concurrency: 1 });
-  assert.deepEqual(result, [1, 2]);
 });
 
 test('cancellation waits for an uncooperative started task and rejects only after it settles', async () => {
@@ -56,16 +53,11 @@ test('cancellation waits for an uncooperative started task and rejects only afte
   try {
     await active.promise; controller.abort('cancelled'); await Promise.resolve();
     assert.equal(returned, false);
-  } finally { release.resolve(); }
-  await rejected;
-});
-
-test('failure still joins peers and preserves concurrently thrown values', async () => {
-  const second = new Error('second');
-  await assert.rejects(runTaskGroup([async () => { throw undefined; }, async () => { throw second; }]), error => {
-    assert.ok(error instanceof AggregateError); assert.deepEqual(error.errors, [undefined, second]);
-    assert.equal(error.cause, undefined); return true;
-  });
+  } finally {
+    // A failed assertion cannot detach the still-started task or its terminal.
+    release.resolve();
+    await rejected;
+  }
 });
 
 test('a structural signal cannot impersonate cancellation state', async () => {
@@ -127,8 +119,13 @@ test('parent cancellation joins started mappers and retains input failure order'
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(returned, false);
     assert.deepEqual(started, [0, 1]);
-  } finally { first.resolve(); second.resolve(); }
-  await checked;
+  } finally {
+    first.resolve();
+    second.resolve();
+    // Join both selected mapper failures even when an intermediate
+    // cancellation-order assertion rejects.
+    await checked;
+  }
 });
 
 test('a task echoing the native cancellation reason does not duplicate its failure', async () => {

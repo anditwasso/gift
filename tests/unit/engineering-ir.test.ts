@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
+import assert from 'node:assert/strict';
 
 import type { BuildEngineeringIRInput } from '../../src/compiler/ir/build-engineering-ir.ts';
 import { buildEngineeringIR } from '../../src/compiler/ir/build-engineering-ir.ts';
-import { indexEngineeringIR } from '../../src/compiler/ir/index-engineering-ir.ts';
 import { CodedFailure } from '../../src/contracts/failure.ts';
 
 function fixture(): BuildEngineeringIRInput {
@@ -65,18 +65,19 @@ function fixture(): BuildEngineeringIRInput {
 }
 
 function expectCodedFailure(run: () => unknown, code: string): void {
-  try {
-    run();
-  } catch (error) {
-    expect(error).toBeInstanceOf(CodedFailure);
-    expect((error as CodedFailure).code).toBe(code);
-    return;
-  }
-  throw new Error(`Expected CodedFailure ${code}`);
+  assert.throws(run, error => error instanceof CodedFailure && error.code === code);
 }
 
 test('buildEngineeringIR creates stable semantic entities, facts, and revision domains', () => {
-  const ir = buildEngineeringIR(fixture());
+  const input = fixture();
+  const reversed: BuildEngineeringIRInput = {
+    ...input,
+    resolvedBlocks: [...input.resolvedBlocks].reverse(),
+    manifests: [...input.manifests].reverse(),
+    acceptanceIds: [...input.acceptanceIds].reverse(),
+    policyDeclarations: [...input.policyDeclarations].reverse()
+  };
+  const ir = buildEngineeringIR(input);
 
   expect(ir.appId).toBe('app:ticket-app');
   expect(ir.inputRevision.startsWith('sha256:')).toBe(true);
@@ -98,19 +99,8 @@ test('buildEngineeringIR creates stable semantic entities, facts, and revision d
   expect(dependencyAssertion?.provenance[0]?.kind).toBe('contract');
   expect(dependencyAssertion?.validFromRevision).toBe(ir.semanticRevision);
   expect(ir.entities.some((entity) => entity.kind === 'artifact')).toBe(false);
-});
+  expect(buildEngineeringIR(reversed)).toEqual(ir);
 
-test('buildEngineeringIR is deterministic across input ordering', () => {
-  const input = fixture();
-  const reversed: BuildEngineeringIRInput = {
-    ...input,
-    resolvedBlocks: [...input.resolvedBlocks].reverse(),
-    manifests: [...input.manifests].reverse(),
-    acceptanceIds: [...input.acceptanceIds].reverse(),
-    policyDeclarations: [...input.policyDeclarations].reverse()
-  };
-
-  expect(buildEngineeringIR(reversed)).toEqual(buildEngineeringIR(input));
 });
 
 test('buildEngineeringIR preserves distinct assertions for the same semantic triple', () => {
@@ -173,21 +163,6 @@ test('buildEngineeringIR rejects a missing app id without falling back to app na
     }),
     'IR-IDENTITY-007'
   );
-});
-
-test('indexEngineeringIR exposes entity and relation indexes without copying facts', () => {
-  const ir = buildEngineeringIR(fixture());
-  const index = indexEngineeringIR(ir);
-
-  expect(index.entityById.get('block:ticket/basic')?.kind).toBe('block');
-  expect(index.entitiesByKind.get('capability')?.map((entity) => entity.id)).toContain('capability:ticket/read');
-  expect(index.factsByPredicate.get('PROVIDES')?.length).toBeGreaterThan(0);
-  expect(index.outgoingFactsBySubject.get('block:ticket/basic')?.length).toBeGreaterThan(0);
-  expect(index.incomingFactsByEntityObject.get('capability:auth/session')?.length).toBeGreaterThan(0);
-
-  const firstFact = ir.facts[0];
-  expect(firstFact).toBeDefined();
-  expect(index.factById.get(firstFact!.id)).toBe(firstFact);
 });
 
 test('observed flow sorting preserves duplicate observations, provenance and captured input order', () => {

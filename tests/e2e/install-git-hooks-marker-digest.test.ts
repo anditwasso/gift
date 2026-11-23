@@ -18,8 +18,7 @@ test('hook marker remains bound to raw index bytes when deployment bytes normali
     expect(normalized).not.toBe(original);
     await writeFile(sourcePath, normalized, 'utf8');
     await chmod(sourcePath, 0o755);
-    git(repoRoot, ['add', '.githooks/post-merge']);
-    git(repoRoot, ['update-index', '--chmod=+x', '.githooks/post-merge']);
+    git(repoRoot, ['add', '--chmod=+x', '.githooks/post-merge']);
 
     expect(await installGitHooks({ repoRoot })).toMatchObject({ status: 'installed' });
     const rebound = configuredManagedHooksPath(repoRoot);
@@ -40,14 +39,16 @@ test('same-digest generation with transform-shaped bytes is repaired as an exact
     const repairedGeneration = configuredManagedHooksPath(repoRoot);
     expect(repairedGeneration).not.toBe(previousGeneration);
     await expectManagedHooksMirror(repoRoot, repairedGeneration);
-    await expect(lstat(previousGeneration)).rejects.toThrow();
+    await expect(lstat(previousGeneration)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 
-test('marker and configured hooksPath mismatch is retained and typed', async () => {
+test('SHA-256 Git object format installs managed hooks and marker mismatch remains typed', async () => {
   await withRepository(async (repoRoot) => {
-    expect(await installGitHooks({ repoRoot })).toMatchObject({ status: 'installed' });
+    expect(git(repoRoot, ['rev-parse', '--show-object-format'])).toBe('sha256');
+    expect(['installed', 'managed']).toContain((await installGitHooks({ repoRoot })).status);
     const configured = configuredManagedHooksPath(repoRoot);
+    await expectManagedHooksMirror(repoRoot, configured);
     const markerPath = path.join(path.dirname(configured), '.last-install');
     const marker = (await readFile(markerPath, 'utf8')).split('\n');
     const digest = marker[0];
@@ -60,5 +61,5 @@ test('marker and configured hooksPath mismatch is retained and typed', async () 
     expect(configuredManagedHooksPath(repoRoot)).toBe(configured);
     expect(await configTransitionNames(repoRoot)).toHaveLength(0);
     expect((await readFile(markerPath, 'utf8')).split('\n')[2]).toBe(marker[2]);
-  });
+  }, ['--object-format=sha256']);
 });

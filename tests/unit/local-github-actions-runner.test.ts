@@ -1,16 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 
 import {
   createDockerEndpointIdentity,
   type DockerEndpointIdentity
 } from '../../src/adapters/providers/docker/contract/daemon.ts';
 import { SEC_LINUX_VERIFICATION_ENVIRONMENT_AUTHORITY } from '../../src/adapters/providers/linux-verification/contract.ts';
-import { acquirePhysicalMutationLease } from '../../src/adapters/runtime-state/physical/runtime/mutation-lease.ts';
-import { inspectNoFollowDirectoryChain } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
 import { CI_VERIFICATION_HOSTED_SANDBOX_POLICY } from '../../src/adapters/verification/platform/ci/contract/revision.ts';
 import {
   assertExactLocalGitHubActionsRunnerProfileContainers,
@@ -20,20 +14,12 @@ import {
   assertOwnedLocalGitHubActionsRunner,
   assertRepositoryIdentityMatchesOrigin,
   assertRepositoryIdentityMatchesRemoteUrls,
-  createBuildxRawJsonProgressAdmission,
   createLocalGitHubActionsRunnerBuildInputProjection,
-  createLocalGitHubActionsRunnerDockerfile,
   createLocalGitHubActionsRunnerEnvironmentSpec,
-  createLocalGitHubActionsRunnerOciBakeDefinition,
-  createLocalGitHubActionsRunnerOciCandidateBinding,
-  createLocalGitHubActionsRunnerProjectionBuildxArgs,
   createLocalGitHubActionsRunnerState,
-  LOCAL_GITHUB_ACTIONS_RUNNER_CONFIGURED_MARKER,
   LOCAL_GITHUB_ACTIONS_RUNNER_STATE_SCHEMA,
   LOCAL_GITHUB_ACTIONS_RUNNER_SUPERVISOR_SCRIPT,
   parseLocalGitHubActionsRunnerState,
-  readValidatedRunnerOciLayoutIdentity,
-  retireLocalGitHubActionsRunnerOciCandidate,
   type GitHubEndpointIdentity,
   type LocalGitHubActionsRunnerInstance,
   type LocalGitHubActionsRunnerRole
@@ -45,64 +31,6 @@ const providerName = 'sec-main-health-1';
 const operationLabel = `sec-operation-${'b'.repeat(64)}`;
 const roles = ['control', 'trusted', 'sut'] as const;
 const environment = SEC_LINUX_VERIFICATION_ENVIRONMENT_AUTHORITY;
-
-function createOciFixture() {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-runner-oci-'));
-  const blobs = path.join(root, 'blobs', 'sha256');
-  mkdirSync(blobs, { recursive: true });
-  const add = (value: Uint8Array | Record<string, unknown>) => {
-    const bytes = value instanceof Uint8Array ? Buffer.from(value) : Buffer.from(JSON.stringify(value), 'utf8');
-    const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}` as const;
-    writeFileSync(path.join(blobs, digest.slice(7)), bytes);
-    return Object.freeze({ digest, size: bytes.byteLength });
-  };
-  const config = add(Buffer.from('{}', 'utf8'));
-  const layer = add(Buffer.from('runtime-layer', 'utf8'));
-  const runtime = add({
-    schemaVersion: 2,
-    mediaType: 'application/vnd.oci.image.manifest.v1+json',
-    config: { mediaType: 'application/vnd.oci.image.config.v1+json', ...config },
-    layers: [{ mediaType: 'application/vnd.oci.image.layer.v1.tar+gzip', ...layer }]
-  });
-  const provenance = add(Buffer.from('{"_type":"https://in-toto.io/Statement/v1"}', 'utf8'));
-  const attestation = add({
-    schemaVersion: 2,
-    mediaType: 'application/vnd.oci.image.manifest.v1+json',
-    artifactType: 'application/vnd.docker.attestation.manifest.v1+json',
-    config: { mediaType: 'application/vnd.oci.empty.v1+json', ...config, data: 'e30=' },
-    layers: [{
-      mediaType: 'application/vnd.in-toto+json',
-      ...provenance,
-      annotations: { 'in-toto.io/predicate-type': 'https://slsa.dev/provenance/v1' }
-    }],
-    subject: { mediaType: 'application/vnd.oci.image.manifest.v1+json', ...runtime }
-  });
-  const nested = add({
-    schemaVersion: 2,
-    mediaType: 'application/vnd.oci.image.index.v1+json',
-    manifests: [
-      {
-        mediaType: 'application/vnd.oci.image.manifest.v1+json', ...runtime,
-        platform: { architecture: 'amd64', os: 'linux' }
-      },
-      {
-        mediaType: 'application/vnd.oci.image.manifest.v1+json', ...attestation,
-        annotations: {
-          'vnd.docker.reference.digest': runtime.digest,
-          'vnd.docker.reference.type': 'attestation-manifest'
-        },
-        platform: { architecture: 'unknown', os: 'unknown' }
-      }
-    ]
-  });
-  writeFileSync(path.join(root, 'oci-layout'), '{"imageLayoutVersion":"1.0.0"}\n');
-  writeFileSync(path.join(root, 'index.json'), JSON.stringify({
-    schemaVersion: 2,
-    mediaType: 'application/vnd.oci.image.index.v1+json',
-    manifests: [{ mediaType: 'application/vnd.oci.image.index.v1+json', ...nested }]
-  }));
-  return Object.freeze({ root, blobs, runtime, nested, layer, provenance, attestation });
-}
 
 const dockerEndpoint: DockerEndpointIdentity = createDockerEndpointIdentity({
   contextName: 'desktop-linux',
@@ -190,7 +118,7 @@ function container(role: LocalGitHubActionsRunnerRole, overrides: Record<string,
 }
 
 describe('local GitHub Actions runner contract', () => {
-  test('pins the Linux provider toolchain and contains the SUT sandbox', () => {
+  test('retained runner images and materialization identities preserve their historical authority', () => {
     const authority = SEC_LINUX_VERIFICATION_ENVIRONMENT_AUTHORITY;
     const retiredImage = authority.image.retirements.find(({ imageTag }) =>
       imageTag.endsWith('-archive-v7'));
@@ -204,43 +132,10 @@ describe('local GitHub Actions runner contract', () => {
       retiredImage!.imageId
     )).toThrow('superseding frozen image identity differs from its decision');
 
-    const dockerfile = createLocalGitHubActionsRunnerDockerfile();
-    expect(dockerfile).toContain(`FROM ${authority.ubuntu.baseReference}`);
-    expect(dockerfile).toContain(`ADD --checksum=${authority.archives.runner.digest}`);
-    expect(dockerfile).toContain(`ADD --checksum=${authority.archives.node.digest}`);
-    expect(dockerfile).toContain(
-      `ADD --checksum=${authority.archives.githubCli.digest}`
-    );
-    expect(dockerfile).toContain(
-      `gh_${authority.archives.githubCli.version}_linux_amd64/bin/gh`
-    );
-    expect(dockerfile).toContain(
-      `grep -E '^gh version ${authority.archives.githubCli.version.replaceAll('.', '\\.')}`
-    );
-    expect(dockerfile).toContain(`ADD --chmod=0444 --checksum=${authority.archives.bootstrapCa.digest}`);
-    expect(dockerfile).toContain(`ARG UBUNTU_SNAPSHOT=${authority.ubuntu.snapshot}`);
-    expect(dockerfile).toContain('URIs: https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}');
-    expect(dockerfile).toContain('Acquire::https::CAInfo=/tmp/bootstrap-cacert.pem');
-    expect(dockerfile).toContain('mount=type=cache,id=sec-ubuntu-noble-apt-cache-v1');
-    expect(dockerfile).toContain('tar --no-same-owner -xzf /tmp/runner.tar.gz');
-    expect(dockerfile).toContain('python3 unzip xz-utils');
-    expect(dockerfile).toContain('command -v unzip >/dev/null');
-    expect(dockerfile).toContain(`test "$(node --version)" = "v${authority.archives.node.version}"`);
-    expect(dockerfile).toContain(`test "$(python3 --version)" = "Python ${authority.runtime.pythonVersion}"`);
-    expect(dockerfile).toContain(
-      `LABEL sec.local-runner.image-schema=${authority.image.lineageSchema}`
-    );
-    expect(dockerfile).not.toContain(
-      `LABEL sec.local-runner.image-schema=${LOCAL_GITHUB_ACTIONS_RUNNER_STATE_SCHEMA}`
-    );
-    expect(dockerfile).not.toContain(':latest');
-    expect(dockerfile).not.toContain('http://archive.ubuntu.com');
-    expect(dockerfile).not.toContain('http://security.ubuntu.com');
-    expect(dockerfile).not.toContain('Verify-Peer');
-    expect(dockerfile).not.toContain('curl -');
-    expect(dockerfile).not.toMatch(/apt-get install[^\n]*\bnodejs\b/u);
-
     const environmentSpec = createLocalGitHubActionsRunnerEnvironmentSpec();
+    expect(environmentSpec).not.toHaveProperty('command');
+    expect(environmentSpec).not.toHaveProperty('buildx');
+    expect(environmentSpec.specDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
     expect(environmentSpec.providerRequirement)
       .toBe(SEC_LINUX_VERIFICATION_ENVIRONMENT_AUTHORITY.provider.requirement);
     expect(environmentSpec.components.map(({ id }) => id)).toEqual([
@@ -248,36 +143,12 @@ describe('local GitHub Actions runner contract', () => {
       'github-cli', 'node', 'runner', 'runner-build-input-closure'
     ]);
 
-    const ociBake = JSON.parse(createLocalGitHubActionsRunnerOciBakeDefinition('D:\\cache\\candidate'));
     const buildInputProjection = createLocalGitHubActionsRunnerBuildInputProjection();
     expect(JSON.stringify(buildInputProjection)).toContain('<candidate-layout>');
     expect(JSON.stringify(buildInputProjection)).toContain('<layout>');
     expect(JSON.stringify(buildInputProjection)).toContain(
       authority.image.runtimeContentDigest
     );
-    expect(ociBake.group.default.targets).toEqual(['runner-oci']);
-    expect(ociBake.target['runner-oci'].attest).toEqual(['type=provenance,mode=max']);
-    expect(ociBake.target['runner-oci'].output[0]).toContain('type=oci');
-    const bakeDockerfile = ociBake.target['runner-oci']['dockerfile-inline'] as string;
-    expect(bakeDockerfile).toBe(dockerfile.replaceAll('${', () => '$${'));
-    expect(bakeDockerfile).toContain('$${UBUNTU_SNAPSHOT}');
-    expect(bakeDockerfile).toContain('$${Package}=$${Version}');
-    expect(bakeDockerfile).toContain('$(stat -c %a /tmp/bootstrap-cacert.pem)');
-    expect(bakeDockerfile).toContain('$(python3 --version)');
-    expect(bakeDockerfile).toContain('$(node --version)');
-    expect(bakeDockerfile).not.toContain('$$(stat');
-    expect(bakeDockerfile).not.toContain('$$(python3');
-    expect(bakeDockerfile).not.toContain('$$(node');
-    expect(bakeDockerfile).not.toContain('$$UBUNTU_SNAPSHOT');
-    const providerLayoutPath = path.resolve('cache', 'layout');
-    const projectionArgs = createLocalGitHubActionsRunnerProjectionBuildxArgs(providerLayoutPath);
-    expect(projectionArgs).toContain(
-      `runtime=oci-layout://${providerLayoutPath.split(path.sep).join('/')}@`
-        + authority.image.runtimeContentDigest
-    );
-    expect(projectionArgs).toContain('type=docker');
-    expect(projectionArgs).toContain('--provenance=false');
-
     const frozenImage = {
       Id: authority.image.dockerProjectionDigest,
       Config: { Labels: {
@@ -336,105 +207,6 @@ describe('local GitHub Actions runner contract', () => {
         Config: { Labels: labels }
       })).toThrow('cached runner image labels differ from the frozen provider revision');
     }
-  });
-
-  test('admits only monotonic structured BuildKit progress', () => {
-    const progress = createBuildxRawJsonProgressAdmission();
-    const digest = `sha256:${'a'.repeat(64)}`;
-    const vertex = JSON.stringify({ vertexes: [{ digest, name: 'build' }] });
-    expect(progress.push(Buffer.from(vertex.slice(0, 20)))).toBe(false);
-    expect(progress.push(Buffer.from(`${vertex.slice(20)}\n`))).toBe(true);
-    expect(progress.push(Buffer.from(`${vertex}\n`))).toBe(false);
-    const status = (current: number) => `${JSON.stringify({
-      statuses: [{ id: 'download', vertex: digest, current }]
-    })}\n`;
-    expect(progress.push(Buffer.from(status(1)))).toBe(true);
-    expect(progress.push(Buffer.from(status(1)))).toBe(false);
-    expect(progress.push(Buffer.from(status(2)))).toBe(true);
-    expect(progress.push(Buffer.from(`${JSON.stringify({
-      logs: [{ vertex: digest, data: 'presentation chatter' }]
-    })}\n`))).toBe(false);
-    const unknownVertexStatus = JSON.stringify({
-      statuses: [{ id: 'download', vertex: `sha256:${'b'.repeat(64)}`, current: 1 }]
-    });
-    expect(progress.push(Buffer.from(`${unknownVertexStatus}\n`))).toBe(false);
-    expect(progress.push(Buffer.from(`${JSON.stringify({
-      statuses: [{ id: 'random-id-does-not-advance', vertex: digest, current: 2 }]
-    })}\n`))).toBe(false);
-    expect(progress.push(Buffer.from(`${JSON.stringify({
-      statuses: [{ id: 'random-id-advances', vertex: digest, current: 3 }]
-    })}\n`))).toBe(true);
-    expect(progress.push(Buffer.from(`${JSON.stringify({
-      statuses: [{ id: 'first-completion', vertex: digest, current: 3, completed: 'now' }]
-    })}\n`))).toBe(true);
-    expect(progress.push(Buffer.from(`${JSON.stringify({
-      statuses: [{ id: 'second-completion', vertex: digest, current: 3, completed: 'later' }]
-    })}\n`))).toBe(false);
-    expect(progress.push(Buffer.from('presentation output\n'))).toBe(false);
-  });
-
-  test('recursively validates the complete OCI runtime and provenance closure', () => {
-    const fixture = createOciFixture();
-    try {
-      expect(readValidatedRunnerOciLayoutIdentity(
-        fixture.root, fixture.runtime.digest
-      )).toBe(fixture.nested.digest);
-      writeFileSync(path.join(fixture.blobs, fixture.layer.digest.slice(7)), 'corrupt-layer');
-      expect(() => readValidatedRunnerOciLayoutIdentity(
-        fixture.root, fixture.runtime.digest
-      )).toThrow('runtime layer 0 blob identity is invalid');
-    } finally {
-      rmSync(fixture.root, { recursive: true, force: true });
-    }
-
-    const missingProvenance = createOciFixture();
-    try {
-      unlinkSync(path.join(missingProvenance.blobs, missingProvenance.provenance.digest.slice(7)));
-      expect(() => readValidatedRunnerOciLayoutIdentity(
-        missingProvenance.root, missingProvenance.runtime.digest
-      )).toThrow('provenance layer blob identity is invalid');
-    } finally {
-      rmSync(missingProvenance.root, { recursive: true, force: true });
-    }
-  });
-
-  test('leases candidate generations, protects live owners, and retires owned bytes no-follow', () => {
-    const specDigest = createLocalGitHubActionsRunnerEnvironmentSpec().specDigest;
-    const root = mkdtempSync(path.join(tmpdir(), 'sec-runner-candidate-'));
-    const generationPath = path.join(root, specDigest.slice(7));
-    mkdirSync(generationPath);
-    const directory = inspectNoFollowDirectoryChain(
-      generationPath, 'Runner OCI candidate lifecycle fixture'
-    ).target;
-    const oldLease = acquirePhysicalMutationLease(directory, 'materialization-lease.json', {
-      now: () => 1_000,
-      ownerHost: 'candidate-test-host',
-      ownerPid: 41_001,
-      processNonce: randomUUID(),
-      processAlive: () => 'alive'
-    });
-    expect(oldLease).not.toBeNull();
-    const oldBinding = createLocalGitHubActionsRunnerOciCandidateBinding(
-      specDigest, oldLease!.owner
-    );
-    const oldCandidatePath = path.join(generationPath, oldBinding.candidateName);
-    mkdirSync(path.join(oldCandidatePath, 'partial', 'nested'), { recursive: true });
-    writeFileSync(path.join(oldCandidatePath, 'partial', 'nested', 'layer'), 'partial-build-output');
-
-    const blocked = acquirePhysicalMutationLease(directory, 'materialization-lease.json', {
-      now: () => 2_000,
-      ownerHost: 'candidate-test-host',
-      ownerPid: 41_002,
-      processNonce: randomUUID(),
-      processAlive: () => 'alive'
-    });
-    expect(blocked).toBeNull();
-    expect(existsSync(oldCandidatePath)).toBe(true);
-
-    retireLocalGitHubActionsRunnerOciCandidate(directory, oldBinding);
-    expect(existsSync(oldCandidatePath)).toBe(false);
-    oldLease!.release();
-    rmSync(root, { recursive: true, force: true });
   });
 
   test('local durable state owns lifecycle and retains every destructive identity', () => {
@@ -756,13 +528,9 @@ describe('local GitHub Actions runner contract', () => {
       providerName,
       operationLabel
     })).toThrow('container runner supervisor boundary changed');
-    expect(LOCAL_GITHUB_ACTIONS_RUNNER_SUPERVISOR_SCRIPT).toContain(
-      LOCAL_GITHUB_ACTIONS_RUNNER_CONFIGURED_MARKER
-    );
-    expect(LOCAL_GITHUB_ACTIONS_RUNNER_SUPERVISOR_SCRIPT).toContain('exec ./run.sh');
   });
 
-  test('binds repository and every external effect to frozen endpoints and exact IDs', async () => {
+  test('binds repository identity to the supported GitHub remote URLs', async () => {
     expect(assertRepositoryIdentityMatchesOrigin(
       repository,
       'https://github.com/sec-platform/sec.git'

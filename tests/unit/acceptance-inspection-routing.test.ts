@@ -1,17 +1,9 @@
 import { expect, test } from 'bun:test';
-import fs from 'node:fs/promises';
-import path from 'node:path';
+import { writeJson } from '../../src/adapters/filesystem/files.ts';
+import { expectRecord, recordFields } from '../helpers/assertion-helpers.ts';
 
 import { resolveWorkspaceArtifactPath } from '../../src/adapters/workspace-context.ts';
-import {
-  projectAcceptanceCoverage,
-  projectAcceptanceTargets
-} from '../../src/application/acceptance-inspection.ts';
 import { CI_ARTIFACT_FILES } from '../../src/assurance/verification/ci-artifacts/contract/manifest.ts';
-import {
-  formatAcceptanceCoverage,
-  formatAcceptanceTargets
-} from '../../src/entry/cli/acceptance-inspection.ts';
 import { expectCliJson, expectCliSuccess } from '../testkit/cli.ts';
 import { withTempWorkspace } from '../testkit/workspace.ts';
 
@@ -20,7 +12,7 @@ test('acceptance inspection routes retained coverage through application and ent
     const report = {
       formatVersion: '1',
       status: 'passed',
-      acceptancePassed: ['acceptance:a'],
+      acceptancePassed: ['acceptance:a', 'acceptance:b'],
       blocks: [
         {
           id: 'alpha',
@@ -30,7 +22,7 @@ test('acceptance inspection routes retained coverage through application and ent
         },
         {
           id: 'beta',
-          declaredAcceptance: ['declared:b'],
+          declaredAcceptance: ['declared:b', 'declared:c'],
           coveredBy: [],
           uncovered: true
         }
@@ -38,21 +30,57 @@ test('acceptance inspection routes retained coverage through application and ent
       uncoveredBlocks: ['beta']
     };
     const reportPath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.acceptanceCoverage);
-    await fs.mkdir(path.dirname(reportPath), { recursive: true });
-    await fs.writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+    await writeJson(reportPath, report);
 
-    await expectCliSuccess(
-      workspaceRoot,
-      ['acceptance'],
-      `${formatAcceptanceCoverage(projectAcceptanceCoverage(report))}\n`
-    );
-    await expectCliSuccess(
-      workspaceRoot,
-      ['acceptance', 'blocks'],
-      `${formatAcceptanceTargets(projectAcceptanceTargets(report))}\n`
-    );
+    const coverageText = await expectCliSuccess(workspaceRoot, ['acceptance']);
+    const targetsText = await expectCliSuccess(workspaceRoot, ['acceptance', 'blocks']);
+    expect(coverageText.stdout.trimEnd().split(/\r?\n/u)).toHaveLength(4);
+    expect(targetsText.stdout.trimEnd().split(/\r?\n/u)).toHaveLength(5);
+    function expectFields(stdout: string, fields: readonly string[]) {
+      const rows = stdout.trimEnd().split(/\r?\n/u).filter(line => recordFields(line).includes(fields[0]!));
+      expect(rows).toHaveLength(1);
+      expectRecord(rows[0], fields);
+    }
+    expectFields(coverageText.stdout, [
+      'Acceptance coverage passed', 'acceptancePassed=2', 'blocks=1/2', 'uncoveredBlocks=1'
+    ]);
+    expectFields(coverageText.stdout, ['Uncovered blocks: beta']);
+    expectFields(coverageText.stdout, ['Block alpha', 'declared=1', 'coveredBy=acceptance:a', 'uncovered=false']);
+    expectFields(coverageText.stdout, ['Block beta', 'declared=2', 'coveredBy=none', 'uncovered=true']);
+    expectFields(targetsText.stdout, ['Acceptance coverage blocks passed']);
+    expectFields(targetsText.stdout, ['targets=2', 'covered=1', 'uncovered=1']);
+    expectFields(targetsText.stdout, ['Uncovered: beta']);
+    expectFields(targetsText.stdout, ['Target alpha', 'declared=1', 'coveredBy=acceptance:a', 'uncovered=false']);
+    expectFields(targetsText.stdout, ['Target beta', 'declared=2', 'coveredBy=none', 'uncovered=true']);
 
-    const json = await expectCliJson(workspaceRoot, ['acceptance', '--json']);
+    expect(await expectCliJson(workspaceRoot, ['acceptance', 'blocks', '--json'])).toEqual({
+      status: 'passed',
+      targetKind: 'blocks',
+      targetCount: 2,
+      coveredCount: 1,
+      uncoveredCount: 1,
+      uncoveredIds: ['beta'],
+      targets: [
+        {
+          coveredBy: ['acceptance:a'],
+          id: 'alpha',
+          declaredAcceptance: ['declared:a'],
+          uncovered: false,
+          declaredAcceptanceCount: 1,
+          coveredByCount: 1
+        },
+        {
+          coveredBy: [],
+          id: 'beta',
+          declaredAcceptance: ['declared:b', 'declared:c'],
+          uncovered: true,
+          declaredAcceptanceCount: 2,
+          coveredByCount: 0
+        }
+      ]
+    });
+
+    const json = await expectCliJson(workspaceRoot, ['acceptance', 'coverage', '--json']);
     expect(json).toEqual(report);
   });
 });

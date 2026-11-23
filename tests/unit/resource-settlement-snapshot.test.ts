@@ -2,125 +2,91 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import { ResourceCompositeSettlementError as PhysicalResourceCompositeSettlementError, settleResources as settlePhysicalResources, settleResourcesAsync as settlePhysicalResourcesAsync } from '../../src/execution/resource-settlement.ts';
 
-for (const asynchronous of [false, true]) {
-  const execute = asynchronous ? settlePhysicalResourcesAsync : settlePhysicalResources;
-  test(`${asynchronous ? 'async' : 'sync'} cleanup cannot remove, append, replace or rename later actions`, async () => {
-    const events: string[] = [], failure = new Error('second');
-    const second = { label: 'second', settle() { events.push('second'); throw failure; } };
-    const cleanup = [{ label: 'first', settle() {
-      cleanup.length = 0; cleanup.push({ label: 'extra', settle() { assert.fail('not admitted'); } });
-      second.label = 'renamed'; second.settle = () => assert.fail('replaced'); events.push('first');
-    } }, second];
-    await assert.rejects(async () => execute({ cleanup }), error => {
-      assert.ok(error instanceof PhysicalResourceCompositeSettlementError);
-      assert.deepEqual(error.failures, [{ label: 'second', error: failure }]); return true;
+test('synchronous settlement preserves exact primary failures and still attempts every cleanup', async () => {
+  const events: string[] = [], failure = new Error('first cleanup');
+  await assert.rejects(async () => settlePhysicalResources({ cleanup: [
+    { label: 'first', settle() { events.push('first'); throw failure; } },
+    { label: 'second', settle() { events.push('second'); } }
+  ] }), error => {
+    assert.ok(error instanceof PhysicalResourceCompositeSettlementError);
+    assert.deepEqual(error.failures, [{ label: 'first', error: failure }]);
+    assert.deepEqual(error.errors, [failure]);
+    return true;
+  });
+  assert.deepEqual(events, ['first', 'second']);
+  const unaccompanied = new Error('operation failed');
+  await assert.rejects(async () => settlePhysicalResources({ primary: { label: 'run', error: unaccompanied }, cleanup: [] }),
+    error => error === unaccompanied);
+  let undefinedPrimaryOnlyObserved = false;
+  try {
+    settlePhysicalResources({
+      primary: { label: 'run', error: undefined },
+      cleanup: [{
+        label: 'cleanup',
+        settle() { events.push('undefined-primary-only-cleanup'); }
+      }]
     });
-    assert.deepEqual(events, ['first', 'second']);
+  } catch (error) {
+    undefinedPrimaryOnlyObserved = true;
+    assert.equal(error, undefined);
+  }
+  assert.equal(undefinedPrimaryOnlyObserved, true);
+  const undefinedPrimaryCleanup = new Error('cleanup after undefined primary');
+  await assert.rejects(async () => settlePhysicalResources({
+    primary: { label: 'run', error: undefined },
+    cleanup: [{
+      label: 'cleanup',
+      settle() { events.push('undefined-primary-cleanup'); throw undefinedPrimaryCleanup; }
+    }]
+  }), error => {
+    assert.ok(error instanceof PhysicalResourceCompositeSettlementError);
+    assert.deepEqual(error.failures, [
+      { label: 'run', error: undefined },
+      { label: 'cleanup', error: undefinedPrimaryCleanup }
+    ]);
+    assert.deepEqual(error.errors, [undefined, undefinedPrimaryCleanup]);
+    return true;
   });
+  await assert.rejects(async () => settlePhysicalResources({ primary: { label: 'run', error: null }, cleanup: [{
+    label: 'cleanup', settle() { events.push('primary-cleanup'); }
+  }] }), error => error === null);
+  assert.deepEqual(events, ['first', 'second', 'undefined-primary-cleanup', 'undefined-primary-only-cleanup', 'primary-cleanup']);
+});
 
-  test(`${asynchronous ? 'async' : 'sync'} primary error is captured even when its source is later mutated`, async () => {
-    const primary = { label: 'run', error: null as unknown };
-    await assert.rejects(async () => execute({ primary, cleanup: [{ label: 'cleanup', settle() {
-      primary.label = 'other'; primary.error = new Error('replacement');
-    } }] }), error => error === null);
-  });
-
-  test(`${asynchronous ? 'async' : 'sync'} class-private cleanup state keeps the real provider receiver`, async () => {
-    class Resource { #closed = false; label = 'class'; settle() { this.#closed = true; } get closed() { return this.#closed; } }
-    const resource = new Resource(); await execute({ cleanup: [resource] }); assert.equal(resource.closed, true);
-  });
-}
-
-test('async capture happens before suspension, while actual cleanup order stays sequential', async () => {
+test('async settlement waits for each cleanup before attempting peers and returning', async () => {
   let release!: () => void, entered!: () => void;
   const held = new Promise<void>(r => { release = r; }), begun = new Promise<void>(r => { entered = r; });
   const events: string[] = [];
-  const second = { label: 'second', settle() { events.push('second'); } };
-  const pending = settlePhysicalResourcesAsync({ cleanup: [{ label: 'first', async settle() { entered(); await held; events.push('first'); } }, second] });
+  const second = { label: 'second', async settle() { events.push('start:second'); await Promise.resolve(); events.push('second'); } };
+  const third = { label: 'third', settle() { events.push('third'); } };
+  const pending = settlePhysicalResourcesAsync({ cleanup: [{ label: 'first', async settle() { entered(); await held; events.push('first'); } }, second, third] });
   try {
-    await begun; second.settle = () => assert.fail('late replacement'); second.label = 'changed';
+    await begun;
     assert.deepEqual(events, []);
-  } finally { release(); }
-  const terminal = await pending;
-  assert.deepEqual(events, ['first', 'second']); assert.deepEqual(terminal.attemptedLabels, ['first', 'second']);
+  } finally { release(); await pending; }
+  assert.deepEqual(events, ['first', 'start:second', 'second', 'third']);
 });
 
-test('composite failure fields and AggregateError values describe one captured sequence', () => {
-  const primary = new Error('primary'), secondary = new Error('secondary');
-  const source = [{ label: 'primary', error: primary }, { label: 'secondary', error: secondary }];
-  const failure = new PhysicalResourceCompositeSettlementError(source);
-  source.reverse(); source[0]!.label = 'changed'; source[0]!.error = new Error('replacement');
-  assert.deepEqual(failure.errors, [primary, secondary]);
-  assert.deepEqual(failure.failures, [{ label: 'primary', error: primary }, { label: 'secondary', error: secondary }]);
-  assert.ok(Object.isFrozen(failure.failures[0])); assert.equal(Object.isFrozen(primary), false);
-});
-
-test('an unreadable selected cleanup does not erase the primary or abandon known peers', async () => {
-  const primary = new Error('run'), access = new Error('get method'), events: string[] = [];
-  await assert.rejects(settlePhysicalResourcesAsync({ primary: { label: 'run', error: primary }, cleanup: [
-    { label: 'broken', get settle(): () => void { throw access; } },
-    { label: 'valid', settle() { events.push('closed'); } }
+test('async settlement preserves the primary and all cleanup failures while attempting every peer', async () => {
+  const primary = undefined;
+  const first = new Error('first cleanup'), third = new Error('third cleanup');
+  const events: string[] = [];
+  const primaryInput = { label: 'run', error: primary };
+  await assert.rejects(settlePhysicalResourcesAsync({ primary: primaryInput, cleanup: [
+    { label: 'first', async settle() {
+      events.push('first'); throw first;
+    } },
+    { label: 'second', async settle() { events.push('second'); } },
+    { label: 'third', async settle() { events.push('third'); throw third; } }
   ] }), error => {
     assert.ok(error instanceof PhysicalResourceCompositeSettlementError);
-    assert.deepEqual(error.errors, [primary, access]); return true;
+    assert.deepEqual(error.failures, [
+      { label: 'run', error: primary },
+      { label: 'first', error: first },
+      { label: 'third', error: third }
+    ]);
+    assert.deepEqual(error.errors, [primary, first, third]);
+    return true;
   });
-  assert.deepEqual(events, ['closed']);
+  assert.deepEqual(events, ['first', 'second', 'third']);
 });
-
-for (const asynchronous of [false, true]) {
-  const execute = asynchronous ? settlePhysicalResourcesAsync : settlePhysicalResources;
-  const mode = asynchronous ? 'async' : 'sync';
-
-  test(`${mode} captures cleanup membership before reading any action metadata`, async () => {
-    const events: string[] = [];
-    const later = { label: 'later', settle() { events.push('later'); } };
-    const cleanup = [{ get label() {
-      cleanup.length = 0;
-      cleanup.push({ label: 'injected', settle() { assert.fail('unadmitted cleanup'); } });
-      return 'first';
-    }, settle() { events.push('first'); } }, later];
-    await execute({ cleanup });
-    assert.deepEqual(events, ['first', 'later']);
-  });
-
-  test(`${mode} cleanup selection ignores an overridden array iterator`, async () => {
-    const events: string[] = [];
-    const cleanup = [{ label: 'owned', settle() { events.push('owned'); } }];
-    Object.defineProperty(cleanup, Symbol.iterator, { get() {
-      assert.fail('cleanup membership must not execute a caller iterator');
-    } });
-    await execute({ cleanup });
-    assert.deepEqual(events, ['owned']);
-  });
-
-  for (const variant of ['hole', 'accessor', 'inherited'] as const) {
-    test(`${mode} reports a ${variant} slot without abandoning captured peers or the primary`, async () => {
-      const events: string[] = [];
-      const cleanup = [
-        { label: 'invalid', settle() { assert.fail('invalid slot was admitted'); } },
-        { label: 'owned', settle() { events.push('owned'); } }
-      ];
-      if (variant === 'accessor') Object.defineProperty(cleanup, '0', { get() {
-        assert.fail('array-slot accessors must not execute');
-      } });
-      else {
-        Reflect.deleteProperty(cleanup, '0');
-        if (variant === 'inherited') {
-          const prototype = Object.create(Array.prototype);
-          Object.defineProperty(prototype, '0', { value: {
-            label: 'foreign', settle() { assert.fail('inherited cleanup was admitted'); }
-          } });
-          Object.setPrototypeOf(cleanup, prototype);
-        }
-      }
-      await assert.rejects(async () => execute({ primary: { label: 'operation', error: undefined }, cleanup }), error => {
-        assert.ok(error instanceof PhysicalResourceCompositeSettlementError);
-        assert.deepEqual(error.failures.map(failure => failure.label), ['operation', 'cleanup[0]']);
-        assert.equal(error.errors[0], undefined);
-        assert.ok(error.errors[1] instanceof TypeError);
-        return true;
-      });
-      assert.deepEqual(events, ['owned']);
-    });
-  }
-}

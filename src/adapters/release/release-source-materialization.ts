@@ -1,26 +1,5 @@
 import path from 'node:path';
 
-import {
-  assertSameNoFollowDirectoryIdentity,
-  inspectNoFollowDirectoryChain,
-  inspectNoFollowOrdinaryFileEntry,
-  retainCurrentProcessExecutable,
-  retainNoFollowDirectoryForChildProcess,
-  retainNoFollowFileTransaction,
-  retainNoFollowOrdinaryFile
-} from '../../adapters/runtime-state/physical/runtime/physical-no-follow.ts';
-import {
-  assertProcessResourceSessionReceipt,
-  openProcessResourceSession,
-  type ProcessResourceSession,
-  type ProcessResourceSessionReceipt
-} from '../../adapters/runtime-state/physical/runtime/process-resource-session.ts';
-import { RETAINED_EXECUTABLE_CHILD_DESCRIPTOR, RETAINED_WORKING_DIRECTORY_CHILD_DESCRIPTOR, issueRetainedCommandBoundary } from '../../adapters/runtime-state/physical/runtime/process.ts';
-import {
-  loadCanonicalBunRuntimeVersion,
-  parseCompilerPackageEntrypointBinding,
-  type CompilerPackageEntrypointBinding
-} from '../../adapters/toolchain/runtime.ts';
 import { digest, sha256 } from '../../contracts/canonical.ts';
 import { CodedFailure } from '../../contracts/failure.ts';
 import { issueOperationRequirementBindingContext } from '../../execution/operation/requirement-binding-context.ts';
@@ -33,6 +12,27 @@ import {
   type OperationDigest
 } from '../../execution/operation/semantic.ts';
 import { settleResources as settlePhysicalResources } from '../../execution/resource-settlement.ts';
+import {
+  assertSameNoFollowDirectoryIdentity,
+  inspectNoFollowDirectoryChain,
+  inspectNoFollowOrdinaryFileEntry,
+  retainCurrentProcessExecutable,
+  retainNoFollowDirectoryForChildProcess,
+  retainNoFollowFileTransaction,
+  retainNoFollowOrdinaryFile
+} from '../runtime-state/physical/runtime/physical-no-follow.ts';
+import {
+  assertProcessResourceSessionReceipt,
+  openProcessResourceSession,
+  type ProcessResourceSession,
+  type ProcessResourceSessionReceipt
+} from '../runtime-state/physical/runtime/process-resource-session.ts';
+import { RETAINED_EXECUTABLE_CHILD_DESCRIPTOR, RETAINED_WORKING_DIRECTORY_CHILD_DESCRIPTOR, issueRetainedCommandBoundary } from '../runtime-state/physical/runtime/process.ts';
+import {
+  loadCanonicalBunRuntimeVersion,
+  parseCompilerPackageEntrypointBinding,
+  type CompilerPackageEntrypointBinding
+} from '../toolchain/runtime.ts';
 import {
   disposeExactReleaseGitTree,
   materializeExactReleaseGitTree,

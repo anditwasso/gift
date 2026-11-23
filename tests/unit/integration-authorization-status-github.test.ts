@@ -8,7 +8,6 @@ import {
 } from '../../src/adapters/providers/github-api/test/operation-session.ts';
 import { createIntegrationAuthorization } from '../../src/adapters/self-hosting/control/integration/authorization.ts';
 import {
-  createIntegrationAuthorizationStatusDescription,
   createIntegrationAuthorizationStatusPublication,
   parseIntegrationAuthorizationGateResult,
   parseIntegrationAuthorizationStatusPublication,
@@ -71,14 +70,10 @@ function result(): IntegrationAuthorizationGateResult {
   };
 }
 
-test('terminal status description binds gate and ruleset digests without Actions run identity', () => {
-  expect(createIntegrationAuthorizationStatusDescription(result()))
-    .toBe(`gate ${'a'.repeat(12)} rules ${'8'.repeat(12)}`);
-});
-
-test('terminal status publication receipt is content-addressed and round-trips', () => {
+test('terminal status receipt round-trips exact identity and rejects foreign URL or rehashed malformed history', () => {
+  const gateResult = result();
   const publication = createIntegrationAuthorizationStatusPublication({
-    result: result(),
+    result: gateResult,
     targetUrl: 'https://github.com/sec-platform/sec/pull/496',
     statusId: 123,
     principal: { creatorLogin: 'sec-integrator[bot]', creatorId: 900001 }
@@ -89,6 +84,7 @@ test('terminal status publication receipt is content-addressed and round-trips',
     baseSha: BASE,
     headSha: HEAD,
     context: 'sec/integration-authorization',
+    description: `gate ${'a'.repeat(12)} rules ${'8'.repeat(12)}`,
     state: 'success',
     statusId: 123,
     creatorLogin: 'sec-integrator[bot]',
@@ -98,15 +94,17 @@ test('terminal status publication receipt is content-addressed and round-trips',
   expect(parseIntegrationAuthorizationStatusPublication(
     encodeVerificationActionData(publication)
   )).toEqual(publication);
-});
-
-test('terminal status publication rejects non-GitHub target URLs', () => {
   expect(() => createIntegrationAuthorizationStatusPublication({
-    result: result(),
+    result: gateResult,
     targetUrl: 'https://example.com/sec-platform/sec/pull/496',
     statusId: 123,
     principal: { creatorLogin: 'sec-integrator[bot]', creatorId: 900001 }
   })).toThrow('targetUrl must be one GitHub repository HTTPS URL');
+  const { publicationDigest: _oldDigest, ...history } = publication;
+  const malformed = { ...history, repository: '' };
+  expect(() => parseIntegrationAuthorizationStatusPublication(encodeVerificationActionData({
+    ...malformed, publicationDigest: sha256(malformed)
+  }))).toThrow('repository');
 });
 
 test('gate-result parser fails closed on unknown transport schema', () => {
@@ -131,7 +129,7 @@ function githubProviderFetch(): Readonly<{
 
 async function publishWithProvider(
   provider: ReturnType<typeof githubProviderFetch>,
-  gateResult: IntegrationAuthorizationGateResult = result()
+  gateResult: IntegrationAuthorizationGateResult
 ): Promise<Awaited<ReturnType<typeof publishIntegrationAuthorizationStatus>>> {
   const capability = issueGitHubApiTestCapability({
     repository: 'sec-platform/sec',
@@ -160,15 +158,6 @@ async function publishWithProvider(
 // Saved results are historical data. The previous mock's successful provider
 // readbacks never established an actual producer qualification; those live
 // post-qualification obligations require the real integration fixture.
-test('terminal publisher rejects caller Gate data before any provider request', async () => {
-  const provider = githubProviderFetch();
-  const { resultDigest: _oldDigest, ...data } = result();
-  const rehashed = { ...data, resultDigest: sha256(data) as `sha256:${string}` };
-  await expect(publishWithProvider(provider, rehashed))
-    .rejects.toThrow('actual trusted-runtime transition producer');
-  expect(provider.calls).toEqual([]);
-});
-
 test('terminal publisher rejects omitted or relabelled transition JSON before provider effects', async () => {
   const original = JSON.parse(JSON.stringify(result())) as Record<string, unknown>;
   const variants: readonly Record<string, unknown>[] = [
@@ -184,15 +173,4 @@ test('terminal publisher rejects omitted or relabelled transition JSON before pr
       .rejects.toThrow('actual trusted-runtime transition producer');
     expect(provider.calls).toEqual([]);
   }
-});
-
-test('historical publication decoder rejects malformed repository identity after rehashing', () => {
-  const { publicationDigest: _oldDigest, ...history } = createIntegrationAuthorizationStatusPublication({
-    result: result(), targetUrl: 'https://github.com/sec-platform/sec/pull/496', statusId: 123,
-    principal: { creatorLogin: 'sec-integrator[bot]', creatorId: 900001 }
-  });
-  const malformed = { ...history, repository: '' };
-  expect(() => parseIntegrationAuthorizationStatusPublication(encodeVerificationActionData({
-    ...malformed, publicationDigest: sha256(malformed)
-  }))).toThrow('repository');
 });

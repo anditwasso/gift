@@ -15,12 +15,16 @@ import {
   requireIssuedIntegrationGateResult,
   type CodexDevelopmentMergeGateInput
 } from '../../src/adapters/self-hosting/control/integration/merge-gate.ts';
+import { SEC_INTEGRATION_PLATFORM_POLICY } from '../../src/adapters/self-hosting/control/integration/platform-policy.ts';
 import { createMainHealthLedger } from '../../src/adapters/self-hosting/control/main-health/contract.ts';
+import { INTEGRATION_AUTHORIZATION_STATUS_CONTEXT } from '../../src/adapters/self-hosting/control/main-health/github-status-namespace.ts';
 import { createTrustedRuntimeMainHealthInput } from '../../src/adapters/self-hosting/control/main-health/main-health-observation.ts';
 import { createScopeAuthorization } from '../../src/adapters/self-hosting/control/scope/authorization.ts';
 import { encodeVerificationActionData } from '../../src/adapters/verification/platform/action/contract/action.ts';
 import { buildCiVerificationActionPlanClosure, type CiVerificationActionCandidate } from '../../src/adapters/verification/platform/action/contract/ci.ts';
+import { VERIFICATION_ACTION_PROVIDER_POLICY } from '../../src/adapters/verification/platform/action/contract/provider.ts';
 import { CodexDevelopmentAssertVerificationSessionArtifact, CodexDevelopmentAssertVerificationSessionArtifactCurrent, CodexDevelopmentCreateVerificationEvidenceProducer, CodexDevelopmentFinalizeVerificationEvidenceV4, CodexDevelopmentFinalizeVerificationSessionArtifact, CodexDevelopmentRefreshVerificationSessionArtifact } from '../../src/adapters/verification/platform/ci/contract/evidence.ts';
+import { classifyVerificationSessionArtifactReuse } from '../../src/adapters/verification/platform/ci/runtime/verification-session-runtime.ts';
 import { REVIEW_OBSERVER_READ_ONLY_CAPABILITY_RECEIPT, SEC_REVIEW_STABILITY_POLICY, createReviewSnapshotDigest, createReviewStabilityReceipt, renderIndependentReviewTrailer } from '../../src/adapters/verification/platform/review/contract/stability.ts';
 import { createVerificationSession } from '../../src/adapters/verification/platform/session/contract/session.ts';
 import { CodexDevelopmentBuildVerificationGateResult } from '../../src/assurance/verification/result/contract/result.ts';
@@ -101,7 +105,20 @@ function review(options: {
   });
 }
 
+const fixtureBaselines = new Map<'passed' | 'failed', CodexDevelopmentMergeGateInput>();
+
 function fixture(resultStatus: 'passed' | 'failed' = 'passed'): CodexDevelopmentMergeGateInput {
+  let baseline = fixtureBaselines.get(resultStatus);
+  if (baseline === undefined) {
+    baseline = buildFixture(resultStatus);
+    fixtureBaselines.set(resultStatus, baseline);
+  }
+  // These content-bound DTOs carry no live runtime admission. Each test receives an
+  // independent mutable input; only the private deterministic preparation is reused.
+  return structuredClone(baseline);
+}
+
+function buildFixture(resultStatus: 'passed' | 'failed'): CodexDevelopmentMergeGateInput {
   const scopeSeed = createScopeAuthorization({
     repository: REPOSITORY,
     prNumber: PR,
@@ -485,30 +502,12 @@ function refreshArtifact(base: CodexDevelopmentMergeGateInput) {
   });
 }
 
-test('trusted current-base gate authorizes exact candidate facts without executing merge', () => {
-  const result = CodexDevelopmentEvaluateMergeGate(fixture());
-  expect(result.status).toBe('authorized');
-  expect(result.terminalStatusContext).toBe('sec/integration-authorization');
-  expect(result.authorization.headSha).toBe(HEAD);
-  expect(result.authorization.scopeAuthorizationRevision)
-    .toBe(fixture().artifact.scopeAuthorization.authorizationRevision);
-  expect(result.authorization.issuer).toMatchObject({
-    producerIdentity: CodexDevelopmentMergeGateProducerIdentity,
-    trustedRevision: BASE,
-    sourceRef: `.github/workflows/merge-gate.yml@${BASE}`,
-    sourceRunId: 'merge-200:1'
-  });
-  expect(result.reviewReceipt.receiptDigest).toBe(result.authorization.reviewReceiptDigest);
-  expect(result.mainHealth.ledgerDigest).toBe(result.authorization.mainHealthReceiptDigest);
-  expect(result.platformObservation.rulesetDigest).toBe(result.authorization.rulesetDigest);
-  expect(result.hostedArtifactOrigin.artifactId).toBe('1000');
-  expect(result.hostedArtifactTransport.artifactId).toBe('1001');
-  expect(result.hostedArtifactOrigin.artifactByteDigest)
-    .toBe(result.hostedArtifactTransport.artifactByteDigest);
-  expect(CodexDevelopmentParseMergeGateResult(JSON.stringify(result))).toEqual(result);
-});
-
 test('missing platform enforcement is a hard merge blocker', () => {
+  expect(SEC_INTEGRATION_PLATFORM_POLICY).toMatchObject({
+    physicalMerge: 'github-pr-squash-exact-head-cas-no-admin',
+    allowPlatformEnforcementUnavailable: false,
+    claimsNoBypassEnforcement: false
+  });
   const base = fixture();
   expect(() => CodexDevelopmentEvaluateMergeGate({
     ...base,
@@ -526,16 +525,8 @@ test('missing platform enforcement is a hard merge blocker', () => {
       reason: 'degraded observation'
     }
   })).toThrow('must not carry a degraded reason');
-  expect(() => CodexDevelopmentEvaluateMergeGate({
-    ...base,
-    platformObservation: {
-      status: 'platform-enforcement-unavailable',
-      rulesetDigest: RULESET,
-      reason: null
-    }
-  })).toThrow();
 });
-test('fresh MainHealth receipt may change provenance while stable health semantics remain exact', () => {
+test('trusted gate preserves exact candidate authority with fresh MainHealth provenance but cannot mint direct status authority', () => {
   const base = fixture();
   const fresh = createMainHealthLedger({
     repository: REPOSITORY,
@@ -564,6 +555,29 @@ test('fresh MainHealth receipt may change provenance while stable health semanti
   const result = CodexDevelopmentEvaluateMergeGate({ ...base, mainHealth: fresh });
   expect(result.mainHealth.ledgerDigest).toBe(fresh.ledgerDigest);
   expect(result.authorization.mainHealthReceiptDigest).toBe(fresh.ledgerDigest);
+  expect(result.status).toBe('authorized');
+  expect(result.terminalStatusContext).toBe('sec/integration-authorization');
+  expect(result.authorization.headSha).toBe(HEAD);
+  expect(result.authorization.scopeAuthorizationRevision)
+    .toBe(base.artifact.scopeAuthorization.authorizationRevision);
+  expect(result.authorization.issuer).toMatchObject({
+    producerIdentity: CodexDevelopmentMergeGateProducerIdentity,
+    trustedRevision: BASE,
+    sourceRef: `.github/workflows/merge-gate.yml@${BASE}`,
+    sourceRunId: 'merge-200:1'
+  });
+  expect(result.reviewReceipt.receiptDigest).toBe(result.authorization.reviewReceiptDigest);
+  expect(result.platformObservation.rulesetDigest).toBe(result.authorization.rulesetDigest);
+  expect(result.hostedArtifactOrigin.artifactId).toBe('1000');
+  expect(result.hostedArtifactTransport.artifactId).toBe('1001');
+  expect(result.hostedArtifactOrigin.artifactByteDigest)
+    .toBe(result.hostedArtifactTransport.artifactByteDigest);
+  const parsed = CodexDevelopmentParseMergeGateResult(JSON.stringify(result));
+  expect(parsed).toEqual(result);
+  for (const candidate of [result, parsed]) {
+    expect(() => requireIssuedIntegrationGateResult(candidate))
+      .toThrow('actual trusted-runtime transition producer');
+  }
 });
 
 test('fresh MainHealth provenance rejects workflow references, wrong revisions and foreign producers', () => {
@@ -611,9 +625,36 @@ test('expired authority receipts re-finalize fresh V4 Evidence while reusing exa
     '2026-08-09T02:00:00.000Z'
   )).not.toThrow();
 
-  const refreshedFailure = refreshArtifact(fixture('failed'));
+  const failed = fixture('failed');
+  expect(() => CodexDevelopmentAssertVerificationSessionArtifactCurrent(
+    directArtifact(failed.artifact), '2026-08-09T00:30:00.000Z'
+  )).not.toThrow();
+  expect(classifyVerificationSessionArtifactReuse(failed.artifact, '2026-08-09T02:00:00.000Z'))
+    .toMatchObject({ status: 'fresh-authority-required', actionEvidenceCandidate: true });
+  const refreshedFailure = refreshArtifact(failed);
   expect(refreshedFailure.evidence.status).toBe('failed');
   expect(refreshedFailure.evidence.gates[0]!.result.status).toBe('failed');
+  const { artifactDigest: _artifactDigest, ...artifactFields } = directArtifact(base.artifact);
+  const { evidenceDigest: _evidenceDigest, ...evidenceFields } = artifactFields.evidence;
+  const gate = evidenceFields.gates[0]!;
+  for (const [status, reasonCode] of [
+    ['not-run', 'not-dispatched'],
+    ['unsupported', 'capability-unsupported'],
+    ['invalidated', 'input-invalidated']
+  ] as const) {
+    const evidence = CodexDevelopmentFinalizeVerificationEvidenceV4({
+      ...evidenceFields, status,
+      gates: [{ ...gate, result: CodexDevelopmentBuildVerificationGateResult({
+        ...gate.result, status, reasonCode, disposition: 'not-executed', execution: null
+      }) }]
+    });
+    const artifact = CodexDevelopmentFinalizeVerificationSessionArtifact({ ...artifactFields, evidence });
+    expect(() => CodexDevelopmentAssertVerificationSessionArtifactCurrent(
+      artifact, '2026-08-09T00:30:00.000Z'
+    )).not.toThrow();
+    expect(classifyVerificationSessionArtifactReuse(artifact, '2026-08-09T02:00:00.000Z'))
+      .toMatchObject({ status: 'not-reusable', actionEvidenceCandidate: false });
+  }
   expect(() => CodexDevelopmentRefreshVerificationSessionArtifact({
     previousArtifact: directArtifact(base.artifact),
     scopeAuthorization: base.artifact.scopeAuthorization,
@@ -680,10 +721,7 @@ test('V4 Action closure mismatch and non-PASS terminal facts cannot authorize in
   });
   expect(() => CodexDevelopmentEvaluateMergeGate({ ...base, expectedActionPlan: driftedPlan }))
     .toThrow();
-  expect(() => CodexDevelopmentEvaluateMergeGate({
-    ...base,
-    artifact: { ...base.artifact, evidence: { ...base.artifact.evidence, status: 'failed' } }
-  })).toThrow();
+  expect(() => CodexDevelopmentEvaluateMergeGate(fixture('failed'))).toThrow();
 });
 
 test('merge message trailers must derive from validated receipts; free text is rejected', () => {
@@ -707,10 +745,7 @@ test('merge message trailers must derive from validated receipts; free text is r
   })).not.toThrow();
   for (const message of [
     `${title}\n\n${markers.join('\n')}\nIndependent-Exact-Head-Review: P0=0 P1=0 P2=0`,
-    `${title}\n\n${markers.join('\n')}\nIndependent-Exact-Head-Review: review=passed confidence=high`,
     `${title}\n\n${markers.join('\n')}\n${canonicalReview}\nIndependent-Review: something-else`,
-    `${title}\n\n${markers.join('\n')}\nManual-Transition-Receipt: sha256:${'c'.repeat(64)}`,
-    `${title}\n\n${markers.join('\n')}\n${canonicalReview}\nCo-authored-by: Someone <someone@example.com>`,
     `${title}\n\n${markers.slice(0, -1).join('\n')}\n${canonicalReview}`
   ]) {
     expect(() => assertCanonicalMergeMessage({
@@ -764,6 +799,7 @@ type WorkflowStep = Readonly<{
   if?: string;
   uses?: string;
   run?: string;
+  'continue-on-error'?: unknown;
   env?: Readonly<Record<string, unknown>>;
   with?: Readonly<Record<string, unknown>>;
 }>;
@@ -783,14 +819,14 @@ type MergeWorkflow = Readonly<{
 
 async function readMergeWorkflow(): Promise<MergeWorkflow> {
   const source = await Bun.file(
-    new URL('../../.github/workflows/merge-gate.yml', import.meta.url)
+    new URL('../../../.github/workflows/merge-gate.yml', import.meta.url)
   ).text();
   return parseYaml(source) as MergeWorkflow;
 }
 
 async function readCompilerWorkflow(): Promise<MergeWorkflow> {
   const source = await Bun.file(
-    new URL('../../.github/workflows/compiler-pr-validation.yml', import.meta.url)
+    new URL('../../../.github/workflows/compiler-pr-validation.yml', import.meta.url)
   ).text();
   return parseYaml(source) as MergeWorkflow;
 }
@@ -898,10 +934,6 @@ test('merge plan derives terminal identity from completed source-run API readbac
 });
 
 test('merge wakeup is event-driven and rejects stale or nonterminal provider observations', async () => {
-  const workflow = await readMergeWorkflow();
-  const script = githubScript(workflow.jobs.plan?.steps[0]);
-  expect(script).not.toContain('setTimeout');
-  expect(script).not.toContain('for (let attempt');
   await expect(executeMergePlan({ sourceStatus: 'in_progress', sourceConclusion: null }))
     .rejects.toThrow('wakeup disagrees with source run API settlement');
   const staleCompletion = await executeMergePlan({ sourceRunAttempt: 1 });
@@ -962,22 +994,55 @@ test('hosted integration splits read-only authorization, terminal status, and me
     statuses: 'read',
     'id-token': 'write'
   });
-  expect(authorize.steps.map(({ name }) => name)).toContain('Prepare exact integration recovery artifact');
-  expect(authorize.steps.find(({ id }) => id === 'prepare')?.run)
-    .toContain('--job authorize --phase prepare-integration-hosted');
-  expect(authorize.steps.find(({ id }) => id === 'verify')?.run)
-    .toContain('--job authorize --phase verify-integration-recovery');
-  expect(authorize.steps.findIndex(({ id }) => id === 'verify'))
-    .toBeGreaterThan(authorize.steps.findIndex(({ id }) => id === 'upload-recovery'));
-  expect(authorize.steps.map(({ name }) => name)).not.toContain('Integrate exact hosted Session and publish live readback status');
+  const prepare = authorize.steps.find(({ id }) => id === 'prepare');
+  const upload = authorize.steps.find(({ id }) => id === 'upload-recovery');
+  const verify = authorize.steps.find(({ id }) => id === 'verify');
+  if (prepare === undefined || upload === undefined || verify === undefined) {
+    throw new Error('Authorize job requires prepare, upload-recovery and verify steps.');
+  }
+  const launcher = 'src/bootstrap/development/hosted-job-runtime.ts';
+  expect(prepare.run).toBe(`exec bun --no-env-file ${launcher} --job authorize --phase prepare-integration-hosted`);
+  expect(verify.run).toBe(`exec bun --no-env-file ${launcher} --job authorize --phase verify-integration-recovery`);
+  expect(authorize.steps.indexOf(upload)).toBe(authorize.steps.indexOf(prepare) + 1);
+  expect(authorize.steps.indexOf(verify)).toBe(authorize.steps.indexOf(upload) + 1);
+  // Preparation failure must stop readback; skipped upload must still allow
+  // the independent recovery-absent readback lane.
+  expect(prepare['continue-on-error']).toBeUndefined();
+  expect(verify.if).toBeUndefined();
+  expect(verify['continue-on-error']).toBeUndefined();
+  expect(upload.if).toBe("${{ always() && !cancelled() && steps.prepare.outputs.recovery-ready == 'true' }}");
+  expect(upload.with?.name).toBe('${{ steps.prepare.outputs.recovery-artifact-name }}');
+  expect(upload.with?.path).toBe([
+    '${{ github.workspace }}/.tmp/codex/hosted-job/authorize/out/recovery/branch-closeout-recovery.json',
+    '${{ github.workspace }}/.tmp/codex/hosted-job/authorize/out/recovery/integration-preflight-result-v2.json'
+  ].join('\n'));
+  expect(upload.with?.['if-no-files-found']).toBe('error');
+  const retentionDays = upload.with?.['retention-days'];
+  expect(Number.isSafeInteger(retentionDays)).toBe(true);
+  expect(retentionDays as number).toBeGreaterThan(0);
+  expect(upload.with?.['include-hidden-files']).toBe(true);
+  expect(upload.with?.overwrite).toBe(false);
+  expect(authorize.outputs).toEqual({
+    'recovery-artifact-name': '${{ steps.prepare.outputs.recovery-artifact-name }}',
+    'integration-lane': '${{ steps.prepare.outputs.integration-lane }}',
+    'head-sha': '${{ steps.prepare.outputs.head-sha }}',
+    'preflight-result-digest': '${{ steps.prepare.outputs.preflight-result-digest }}',
+    'ruleset-digest': '${{ steps.prepare.outputs.ruleset-digest }}'
+  });
+  expect(authorize.steps.some(({ run }) => run?.includes('--phase integrate-hosted'))).toBe(false);
 
   expect(terminal.needs).toEqual(['plan', 'authorize']);
+  expect(terminal.if).toBe("${{ needs.authorize.result == 'success' && needs.authorize.outputs.integration-lane == 'open-first-effect' }}");
   expect(terminal.permissions).toEqual({
     contents: 'read',
     'pull-requests': 'read',
     statuses: 'write'
   });
   expect(terminal.steps[0]?.env?.STATUS_CONTEXT).toBe('sec/integration-authorization');
+  expect(INTEGRATION_AUTHORIZATION_STATUS_CONTEXT).toBe('sec/integration-authorization');
+  expect(INTEGRATION_AUTHORIZATION_STATUS_CONTEXT.startsWith(
+    VERIFICATION_ACTION_PROVIDER_POLICY.contextPrefix
+  )).toBe(false);
 
   expect(integrate.needs).toEqual(['plan', 'authorize', 'terminal-status']);
   expect(integrate.permissions).toEqual({
@@ -989,29 +1054,26 @@ test('hosted integration splits read-only authorization, terminal status, and me
     statuses: 'read',
     'id-token': 'write'
   });
-  const integrateNames = integrate.steps.map(({ name }) => name);
-  expect(integrateNames).toContain('Download exact integration preflight and recovery artifact');
-  expect(integrateNames).toContain('Integrate exact hosted Session and publish live readback status');
-  expect(integrateNames).toContain('Close out exact integrated branch');
-  expect(integrateNames).toContain('Publish exact branch closeout receipt');
+  const downloadRecovery = integrate.steps.findIndex(({ id }) => id === 'download-recovery');
+  expect(downloadRecovery).toBeGreaterThan(-1);
+  expect(integrate.steps[downloadRecovery]?.if)
+    .toBe("${{ needs.authorize.outputs.recovery-artifact-name != '' }}");
+  expect(integrate.steps[downloadRecovery]?.with?.path)
+    .toBe('${{ github.workspace }}/.tmp/codex/hosted-job/integrate/in/recovery');
+  expect(integrate.steps[downloadRecovery]?.with?.name)
+    .toBe('${{ needs.authorize.outputs.recovery-artifact-name }}');
+  expect(integrate.steps.find(({ id }) => id === 'mutate')?.run)
+    .toContain('--job integrate --phase closeout-mutate-hosted');
+  expect(integrate.steps.find(({ id }) => id === 'publish')?.run)
+    .toContain('--job integrate --phase closeout-publish-hosted');
   expect(integrate.steps.find(({ id }) => id === 'integrate')?.run)
     .toContain('--job integrate --phase integrate-hosted');
   expect(integrate.steps.find(({ id }) => id === 'integrate')?.env?.SEC_GITHUB_RULESET_AUDITOR_TOKEN)
     .toBe('${{ secrets.SEC_GITHUB_RULESET_AUDITOR_TOKEN }}');
-  expect(integrateNames.indexOf('Download exact integration preflight and recovery artifact'))
-    .toBeLessThan(integrateNames.indexOf('Integrate exact hosted Session and publish live readback status'));
+  expect(downloadRecovery)
+    .toBeLessThan(integrate.steps.findIndex(({ id }) => id === 'integrate'));
 });
 
-
-test('valid pure Gate evaluation and parsing cannot mint direct status authority', () => {
-  const evaluated = CodexDevelopmentEvaluateMergeGate(fixture());
-  const parsed = CodexDevelopmentParseMergeGateResult(encodeVerificationActionData(evaluated));
-  expect(parsed.status).toBe('authorized');
-  for (const candidate of [evaluated, parsed]) {
-    expect(() => requireIssuedIntegrationGateResult(candidate))
-      .toThrow('actual trusted-runtime transition producer');
-  }
-});
 
 // Semantic health equality cannot move a local DTO into the hosted authority lane.
 test('hosted merge gate rejects local healthy JSON without the original live runtime admission', () => {

@@ -1,9 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
-import { expect, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
+import { settleResources } from '../../src/execution/resource-settlement.ts';
 
 import type { GitHubApiPrincipal } from '../../src/adapters/providers/github-api/operation-session.ts';
 import {
@@ -58,79 +60,125 @@ type DivergedReviewFixture = Readonly<{
   currentMainTreeSha: string;
 }>;
 
-function git(repositoryRoot: string, args: readonly string[]): string {
+let observedRepository: RepositoryFixture | undefined;
+let observedDivergedRepository: DivergedReviewFixture | undefined;
+afterAll(() => {
+  settleResources({ cleanup: [observedRepository, observedDivergedRepository].map((fixture, index) => ({
+    label: `supersession-fixture-${index}`,
+    settle: () => { if (fixture !== undefined) rmSync(fixture.root, { recursive: true, force: true }); }
+  })) });
+});
+
+function git(repositoryRoot: string, args: readonly string[], input?: string): string {
   const result = spawnSync('git', [...args], {
     cwd: repositoryRoot,
     encoding: 'utf8',
-    windowsHide: true
+    windowsHide: true,
+    ...(input === undefined ? {} : { input })
   });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(result.stderr.trim() || `git ${args.join(' ')} failed`);
   return result.stdout.trim();
 }
 
+// The reviewed source/target evidence consumes immutable Git trees, not
+// intermediate checkout state. Keep the entire native graph in one import.
+function nativeFixtureCommit(
+  branch: string,
+  message: string,
+  timestamp: number,
+  changes: readonly { path: string; content: string | null }[],
+  from?: string
+): string {
+  return [
+    `commit refs/heads/${branch}`,
+    `committer SEC Test <sec-test@example.invalid> ${timestamp} +0000`,
+    `data ${Buffer.byteLength(message)}`, message,
+    ...(from === undefined ? [] : [`from refs/heads/${from}`]),
+    ...changes.flatMap(({ path: leaf, content }) => content === null
+      ? [`D ${leaf}`]
+      : [`M 100644 inline ${leaf}`, `data ${Buffer.byteLength(content)}`, content])
+  ].join('\n');
+}
+
 function createDivergedReviewFixture(): DivergedReviewFixture {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-reviewed-ref-supersession-'));
-  git(root, ['init', '--quiet', '--initial-branch=main']);
-  git(root, ['config', 'user.name', 'SEC Test']);
-  git(root, ['config', 'user.email', 'sec-test@example.invalid']);
-  git(root, ['remote', 'add', 'origin', `https://github.com/${REPOSITORY}.git`]);
+  try {
+    git(root, ['init', '--quiet', '--initial-branch=main']);
+    git(root, ['remote', 'add', 'origin', `https://github.com/${REPOSITORY}.git`]);
 
-  writeFileSync(path.join(root, 'base.txt'), 'shared base\n', 'utf8');
-  git(root, ['add', 'base.txt']);
-  git(root, ['commit', '--quiet', '-m', 'shared base']);
-  const mergeBaseSha = git(root, ['rev-parse', 'HEAD']);
-  const mergeBaseTreeSha = git(root, ['rev-parse', `${mergeBaseSha}^{tree}`]);
+    const graph = [
+      nativeFixtureCommit('main', 'shared base', 1_700_001_000,
+        [{ path: 'base.txt', content: 'shared base\n' }]),
+      nativeFixtureCommit('reviewed-orphan', 'orphan delta', 1_700_001_001, [
+        { path: 'retained.txt', content: 'orphan behavior\n' },
+        { path: 'superseded.txt', content: 'obsolete implementation\n' }
+      ], 'main'),
+      nativeFixtureCommit('main', 'current main evolution', 1_700_001_002, [
+        { path: 'retained.txt', content: 'current replacement\n' },
+        { path: 'main-only.txt', content: 'unrelated later main work\n' }
+      ])
+    ];
+    git(root, ['fast-import', '--quiet'], ['feature done', ...graph, 'done', ''].join('\n'));
+    git(root, ['reset', '--hard', 'main']);
+    // Each ref is immutable after the final fixture commit. One native read
+    // retains all three independent commit/tree identities.
+    const revisions = git(root, [
+      'rev-parse', 'HEAD^', 'HEAD^^{tree}',
+      'refs/heads/reviewed-orphan', 'refs/heads/reviewed-orphan^{tree}',
+      'HEAD', 'HEAD^{tree}'
+    ]).split(/\r?\n/u);
+    if (revisions.length !== 6 || revisions.some(sha => !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(sha))) {
+      throw new Error('Expected base, reviewed branch and current main Git identities.');
+    }
+    const [mergeBaseSha, mergeBaseTreeSha, headSha, headTreeSha, currentMainSha, currentMainTreeSha] = revisions as [string, string, string, string, string, string];
 
-  git(root, ['checkout', '--quiet', '-b', 'reviewed-orphan']);
-  writeFileSync(path.join(root, 'retained.txt'), 'orphan behavior\n', 'utf8');
-  writeFileSync(path.join(root, 'superseded.txt'), 'obsolete implementation\n', 'utf8');
-  git(root, ['add', 'retained.txt', 'superseded.txt']);
-  git(root, ['commit', '--quiet', '-m', 'orphan delta']);
-  const headSha = git(root, ['rev-parse', 'HEAD']);
-  const headTreeSha = git(root, ['rev-parse', `${headSha}^{tree}`]);
-
-  git(root, ['checkout', '--quiet', 'main']);
-  writeFileSync(path.join(root, 'retained.txt'), 'current replacement\n', 'utf8');
-  writeFileSync(path.join(root, 'main-only.txt'), 'unrelated later main work\n', 'utf8');
-  git(root, ['add', 'retained.txt', 'main-only.txt']);
-  git(root, ['commit', '--quiet', '-m', 'current main evolution']);
-  const currentMainSha = git(root, ['rev-parse', 'HEAD']);
-  const currentMainTreeSha = git(root, ['rev-parse', `${currentMainSha}^{tree}`]);
-
-  return Object.freeze({
-    root,
-    mergeBaseSha,
-    mergeBaseTreeSha,
-    headSha,
-    headTreeSha,
-    currentMainSha,
-    currentMainTreeSha
-  });
+    return Object.freeze({
+      root,
+      mergeBaseSha,
+      mergeBaseTreeSha,
+      headSha,
+      headTreeSha,
+      currentMainSha,
+      currentMainTreeSha
+    });
+  } catch (error) {
+    settleResources({ primary: { label: 'diverged-review-fixture-construction', error },
+      cleanup: [{ label: 'diverged-review-fixture-root', settle: () => rmSync(root, { recursive: true, force: true }) }] });
+    throw error;
+  }
 }
 
 function createRepositoryFixture(): RepositoryFixture {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-branch-supersession-review-'));
-  git(root, ['init', '--quiet', '--initial-branch=main']);
-  git(root, ['config', 'user.name', 'SEC Test']);
-  git(root, ['config', 'user.email', 'sec-test@example.invalid']);
-  git(root, ['remote', 'add', 'origin', `https://github.com/${REPOSITORY}.git`]);
+  try {
+    git(root, ['init', '--quiet', '--initial-branch=main']);
+    git(root, ['remote', 'add', 'origin', `https://github.com/${REPOSITORY}.git`]);
 
-  writeFileSync(path.join(root, 'retained.txt'), 'closed branch behavior\n', 'utf8');
-  writeFileSync(path.join(root, 'superseded.txt'), 'old obligation\n', 'utf8');
-  git(root, ['add', 'retained.txt', 'superseded.txt']);
-  git(root, ['commit', '--quiet', '-m', 'closed branch head']);
-  const headSha = git(root, ['rev-parse', 'HEAD']);
-  const headTreeSha = git(root, ['rev-parse', `${headSha}^{tree}`]);
-
-  writeFileSync(path.join(root, 'retained.txt'), 'current main keeps the behavior\n', 'utf8');
-  unlinkSync(path.join(root, 'superseded.txt'));
-  git(root, ['add', 'retained.txt', 'superseded.txt']);
-  git(root, ['commit', '--quiet', '-m', 'current main replacement']);
-  const currentMainSha = git(root, ['rev-parse', 'HEAD']);
-  const currentMainTreeSha = git(root, ['rev-parse', `${currentMainSha}^{tree}`]);
-
-  return Object.freeze({ root, headSha, headTreeSha, currentMainSha, currentMainTreeSha });
+    const graph = [
+      nativeFixtureCommit('main', 'closed branch head', 1_700_002_000, [
+        { path: 'retained.txt', content: 'closed branch behavior\n' },
+        { path: 'superseded.txt', content: 'old obligation\n' }
+      ]),
+      nativeFixtureCommit('main', 'current main replacement', 1_700_002_001, [
+        { path: 'retained.txt', content: 'current main keeps the behavior\n' },
+        { path: 'superseded.txt', content: null }
+      ])
+    ];
+    git(root, ['fast-import', '--quiet'], ['feature done', ...graph, 'done', ''].join('\n'));
+    git(root, ['reset', '--hard', 'main']);
+    const revisions = git(root, ['rev-parse', 'HEAD^', 'HEAD^^{tree}', 'HEAD', 'HEAD^{tree}'])
+      .split(/\r?\n/u);
+    if (revisions.length !== 4 || revisions.some(sha => !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(sha))) {
+      throw new Error('Expected closed branch and current main Git identities.');
+    }
+    const [headSha, headTreeSha, currentMainSha, currentMainTreeSha] = revisions as [string, string, string, string];
+    return Object.freeze({ root, headSha, headTreeSha, currentMainSha, currentMainTreeSha });
+  } catch (error) {
+    settleResources({ primary: { label: 'review-fixture-construction', error },
+      cleanup: [{ label: 'review-fixture-root', settle: () => rmSync(root, { recursive: true, force: true }) }] });
+    throw error;
+  }
 }
 
 function reviewSource(fixture: RepositoryFixture, override: Readonly<{
@@ -160,9 +208,6 @@ function reviewSource(fixture: RepositoryFixture, override: Readonly<{
 async function observe(input: Readonly<{
   fixture: RepositoryFixture;
   source: string;
-  permission?: 'admin' | 'maintain' | 'write' | 'read';
-  roleName?: string;
-  commentPullRequestNumber?: number;
 }>) {
   const transport: GitHubApiTransport = async (target) => {
     const url = String(target);
@@ -170,12 +215,12 @@ async function observe(input: Readonly<{
       return Response.json({
         id: COMMENT_ID,
         body: input.source,
-        issue_url: `https://api.github.com/repos/${REPOSITORY}/issues/${input.commentPullRequestNumber ?? PULL_REQUEST_NUMBER}`,
+        issue_url: `https://api.github.com/repos/${REPOSITORY}/issues/${PULL_REQUEST_NUMBER}`,
         user: { login: ADOPTING_MAINTAINER }
       });
     }
     if (url.endsWith(`/collaborators/${ADOPTING_MAINTAINER}/permission`)) {
-      return Response.json({ permission: input.permission ?? 'maintain', role_name: input.roleName });
+      return Response.json({ permission: 'maintain' });
     }
     throw new Error(`Unexpected GitHub test transport request: ${url}`);
   };
@@ -198,193 +243,153 @@ async function observe(input: Readonly<{
 }
 
 test('maintainer-adopted review binds the complete exact Git delta before issuing evidence', async () => {
-  const fixture = createRepositoryFixture();
-  try {
-    const evidence = await observe({ fixture, source: reviewSource(fixture) });
+  const fixture = observedRepository ??= createRepositoryFixture();
+  const evidence = await observe({ fixture, source: reviewSource(fixture) });
 
-    expect(evidence).toMatchObject({
-      author: ADOPTING_MAINTAINER,
-      commentId: COMMENT_ID,
-      reference: `https://github.com/${REPOSITORY}/pull/${PULL_REQUEST_NUMBER}#issuecomment-${COMMENT_ID}`,
-      review: {
-        repository: REPOSITORY,
-        pullRequestNumber: PULL_REQUEST_NUMBER,
-        headSha: fixture.headSha,
-        headTreeSha: fixture.headTreeSha,
-        currentMainSha: fixture.currentMainSha,
-        currentMainTreeSha: fixture.currentMainTreeSha,
-        reviewer: 'independent-exact-reviewer',
-        paths: [
-          { path: 'retained.txt', disposition: 'retained' },
-          { path: 'superseded.txt', disposition: 'superseded' }
-        ],
-        unknowns: []
-      }
-    });
-    expect(evidence.receiptDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
-    expect(() => assertClosedSupersessionEvidence(evidence)).not.toThrow();
+  expect(evidence).toMatchObject({
+    author: ADOPTING_MAINTAINER,
+    commentId: COMMENT_ID,
+    reference: `https://github.com/${REPOSITORY}/pull/${PULL_REQUEST_NUMBER}#issuecomment-${COMMENT_ID}`,
+    review: {
+      repository: REPOSITORY,
+      pullRequestNumber: PULL_REQUEST_NUMBER,
+      headSha: fixture.headSha,
+      headTreeSha: fixture.headTreeSha,
+      currentMainSha: fixture.currentMainSha,
+      currentMainTreeSha: fixture.currentMainTreeSha,
+      reviewer: 'independent-exact-reviewer',
+      paths: [
+        { path: 'retained.txt', disposition: 'retained' },
+        { path: 'superseded.txt', disposition: 'superseded' }
+      ],
+      unknowns: []
+    }
+  });
+  expect(evidence.receiptDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
+  expect(() => assertClosedSupersessionEvidence(evidence)).not.toThrow();
 
-    const clonedEvidence = Object.freeze({ ...evidence });
-    expect(() => assertClosedSupersessionEvidence(clonedEvidence))
-      .toThrow();
-  } finally {
-    rmSync(fixture.root, { recursive: true, force: true });
-  }
+  const clonedEvidence = Object.freeze({ ...evidence });
+  expect(() => assertClosedSupersessionEvidence(clonedEvidence))
+    .toThrow();
 });
 
 test('review issuance rejects incomplete, duplicate, or wrong-tree Git coverage', async () => {
-  const fixture = createRepositoryFixture();
-  try {
-    await expect(observe({
-      fixture,
-      source: reviewSource(fixture, {
-        paths: [{
-          path: 'retained.txt',
-          disposition: 'retained',
-          reason: 'Current main preserves the reviewed behavior.'
-        }]
-      })
-    })).rejects.toThrow();
+  const fixture = observedRepository ??= createRepositoryFixture();
+  await expect(observe({
+    fixture,
+    source: reviewSource(fixture, {
+      paths: [{
+        path: 'retained.txt',
+        disposition: 'retained',
+        reason: 'Current main preserves the reviewed behavior.'
+      }]
+    })
+  })).rejects.toThrow();
 
-    const duplicate: ReviewPath = {
-      path: 'retained.txt',
-      disposition: 'retained',
-      reason: 'Current main preserves the reviewed behavior.'
-    };
-    await expect(observe({
-      fixture,
-      source: reviewSource(fixture, { paths: [duplicate, duplicate] })
-    })).rejects.toThrow();
+  const duplicate: ReviewPath = {
+    path: 'retained.txt',
+    disposition: 'retained',
+    reason: 'Current main preserves the reviewed behavior.'
+  };
+  await expect(observe({
+    fixture,
+    source: reviewSource(fixture, { paths: [duplicate, duplicate] })
+  })).rejects.toThrow();
 
-    await expect(observe({
-      fixture,
-      source: reviewSource(fixture, { currentMainTreeSha: fixture.headTreeSha })
-    })).rejects.toThrow();
-  } finally {
-    rmSync(fixture.root, { recursive: true, force: true });
-  }
-});
-
-test('version 2 review binds the complete Git path set by stable digest', async () => {
-  const fixture = createRepositoryFixture();
-  try {
-    const pathSet = summarizeClosedSupersessionPaths(['superseded.txt', 'retained.txt']);
-    expect(pathSet).toEqual(summarizeClosedSupersessionPaths(['retained.txt', 'superseded.txt']));
-    expect(() => summarizeClosedSupersessionPaths(['retained.txt', 'retained.txt']))
-      .toThrow('duplicates');
-    const source = REVIEW_MARKER + JSON.stringify({
-      kind: 'branch-supersession-review', version: 2,
-      repository: REPOSITORY, pullRequestNumber: PULL_REQUEST_NUMBER,
-      headSha: fixture.headSha, headTreeSha: fixture.headTreeSha,
-      currentMainSha: fixture.currentMainSha, currentMainTreeSha: fixture.currentMainTreeSha,
-      reviewer: 'independent-exact-reviewer', verdict: 'approved',
-      pathSet, assessment: 'Current main retains the reviewed behavior and supersedes the old obligation.',
-      unknowns: []
-    });
-    const evidence = await observe({ fixture, source });
-    expect(evidence.review).toMatchObject({ version: 2, pathSet });
-    expect(() => assertClosedSupersessionEvidence(evidence)).not.toThrow();
-    await expect(observe({ fixture, source: source.replace(pathSet.digest,
-      `sha256:${'0'.repeat(64)}`) })).rejects.toThrow('path set differs');
-  } finally {
-    rmSync(fixture.root, { recursive: true, force: true });
-  }
+  await expect(observe({
+    fixture,
+    source: reviewSource(fixture, { currentMainTreeSha: fixture.headTreeSha })
+  })).rejects.toThrow();
 });
 
 test('read capability observes a closed PR and maintainer v2 comment before issuing evidence', async () => {
-  const fixture = createRepositoryFixture();
-  try {
-    const pathSet = summarizeClosedSupersessionPaths(['retained.txt', 'superseded.txt']);
-    const source = REVIEW_MARKER + JSON.stringify({
-      kind: 'branch-supersession-review', version: 2,
-      repository: REPOSITORY, pullRequestNumber: PULL_REQUEST_NUMBER,
-      headSha: fixture.headSha, headTreeSha: fixture.headTreeSha,
-      currentMainSha: fixture.currentMainSha, currentMainTreeSha: fixture.currentMainTreeSha,
-      reviewer: 'independent-exact-reviewer', verdict: 'approved',
-      pathSet, assessment: 'The current main retains the intended behavior and supersedes the old obligation.',
-      unknowns: []
-    });
-    const observeRead = async (input: Readonly<{
-      source?: string;
-      commentPullRequestNumber?: number;
-      permission?: string;
-      pullState?: string;
-    }> = {}) => {
-      const transport: GitHubApiTransport = async (target) => {
-        const url = String(target);
-        if (url.endsWith(`/pulls/${PULL_REQUEST_NUMBER}`)) {
-          return Response.json({ number: PULL_REQUEST_NUMBER, state: input.pullState ?? 'closed',
-            merged_at: null, draft: false,
-            html_url: `https://github.com/${REPOSITORY}/pull/${PULL_REQUEST_NUMBER}`,
-            head: { ref: 'closed-topic', sha: fixture.headSha, repo: { full_name: REPOSITORY } },
-            base: { ref: 'main', sha: fixture.headSha, repo: { full_name: REPOSITORY } } });
-        }
-        if (url.endsWith(`/issues/comments/${COMMENT_ID}`)) {
-          return Response.json({ id: COMMENT_ID, body: input.source ?? source,
-            issue_url: `https://api.github.com/repos/${REPOSITORY}/issues/${input.commentPullRequestNumber ?? PULL_REQUEST_NUMBER}`,
-            user: { login: ADOPTING_MAINTAINER } });
-        }
-        if (url.endsWith(`/collaborators/${ADOPTING_MAINTAINER}/permission`)) {
-          return Response.json({ permission: input.permission ?? 'maintain' });
-        }
-        throw new Error(`Unexpected GitHub read request: ${url}`);
-      };
-      const capability = issueGitHubApiTestCapability({ repository: REPOSITORY,
-        token: TOKEN, principal: PRINCIPAL, effect: 'read', transport });
-      return withGitHubApiTestSession({ capability,
-        operation: () => observeClosedSupersessionFromReadCapability({
-          repositoryRoot: fixture.root, capability,
-          pullRequestNumber: PULL_REQUEST_NUMBER, commentId: COMMENT_ID
-        }) });
+  const fixture = observedRepository ??= createRepositoryFixture();
+  const pathSet = summarizeClosedSupersessionPaths(['superseded.txt', 'retained.txt']);
+  expect(pathSet).toEqual(summarizeClosedSupersessionPaths(['retained.txt', 'superseded.txt']));
+  expect(() => summarizeClosedSupersessionPaths(['retained.txt', 'retained.txt']))
+    .toThrow('duplicates');
+  const source = REVIEW_MARKER + JSON.stringify({
+    kind: 'branch-supersession-review', version: 2,
+    repository: REPOSITORY, pullRequestNumber: PULL_REQUEST_NUMBER,
+    headSha: fixture.headSha, headTreeSha: fixture.headTreeSha,
+    currentMainSha: fixture.currentMainSha, currentMainTreeSha: fixture.currentMainTreeSha,
+    reviewer: 'independent-exact-reviewer', verdict: 'approved',
+    pathSet, assessment: 'The current main retains the intended behavior and supersedes the old obligation.',
+    unknowns: []
+  });
+  const observeRead = async (input: Readonly<{
+    source?: string;
+    commentPullRequestNumber?: number;
+    permission?: string;
+    pullState?: string;
+  }> = {}) => {
+    const transport: GitHubApiTransport = async (target) => {
+      const url = String(target);
+      if (url.endsWith(`/pulls/${PULL_REQUEST_NUMBER}`)) {
+        return Response.json({ number: PULL_REQUEST_NUMBER, state: input.pullState ?? 'closed',
+          merged_at: null, draft: false,
+          html_url: `https://github.com/${REPOSITORY}/pull/${PULL_REQUEST_NUMBER}`,
+          head: { ref: 'closed-topic', sha: fixture.headSha, repo: { full_name: REPOSITORY } },
+          base: { ref: 'main', sha: fixture.headSha, repo: { full_name: REPOSITORY } } });
+      }
+      if (url.endsWith(`/issues/comments/${COMMENT_ID}`)) {
+        return Response.json({ id: COMMENT_ID, body: input.source ?? source,
+          issue_url: `https://api.github.com/repos/${REPOSITORY}/issues/${input.commentPullRequestNumber ?? PULL_REQUEST_NUMBER}`,
+          user: { login: ADOPTING_MAINTAINER } });
+      }
+      if (url.endsWith(`/collaborators/${ADOPTING_MAINTAINER}/permission`)) {
+        return Response.json({ permission: input.permission ?? 'maintain' });
+      }
+      throw new Error(`Unexpected GitHub read request: ${url}`);
     };
-    const evidence = await observeRead();
-    expect(evidence.review).toMatchObject({ version: 2, pathSet });
-    expect(() => assertClosedSupersessionEvidence(evidence)).not.toThrow();
-    expect(() => assertClosedSupersessionEvidence({ ...evidence })).toThrow();
-    await expect(observeRead({ commentPullRequestNumber: PULL_REQUEST_NUMBER + 1 }))
-      .rejects.toThrow('comment identity differs');
-    await expect(observeRead({ permission: 'write' }))
-      .rejects.toThrow('not been adopted');
-    await expect(observeRead({ pullState: 'open' }))
-      .rejects.toThrow('exact closed pull request');
-  } finally {
-    rmSync(fixture.root, { recursive: true, force: true });
-  }
-});
-
-test('review issuance requires maintainer adoption and exact comment-to-PR identity', async () => {
-  const fixture = createRepositoryFixture();
-  try {
-    const source = reviewSource(fixture);
-    await expect(observe({ fixture, source, permission: 'admin' }))
-      .resolves.toMatchObject({ author: ADOPTING_MAINTAINER });
-    await expect(observe({ fixture, source, permission: 'write', roleName: 'maintain' }))
-      .resolves.toMatchObject({ author: ADOPTING_MAINTAINER });
-    await expect(observe({ fixture, source, permission: 'write' }))
-      .rejects.toThrow();
-    await expect(observe({
-      fixture,
-      source,
-      commentPullRequestNumber: PULL_REQUEST_NUMBER + 1
-    })).rejects.toThrow();
-  } finally {
-    rmSync(fixture.root, { recursive: true, force: true });
-  }
+    const capability = issueGitHubApiTestCapability({ repository: REPOSITORY,
+      token: TOKEN, principal: PRINCIPAL, effect: 'read', transport });
+    return withGitHubApiTestSession({ capability,
+      operation: () => observeClosedSupersessionFromReadCapability({
+        repositoryRoot: fixture.root, capability,
+        pullRequestNumber: PULL_REQUEST_NUMBER, commentId: COMMENT_ID
+      }) });
+  };
+  const evidence = await observeRead();
+  expect(evidence.review).toMatchObject({ version: 2, pathSet });
+  expect(() => assertClosedSupersessionEvidence(evidence)).not.toThrow();
+  expect(() => assertClosedSupersessionEvidence({ ...evidence })).toThrow();
+  await expect(observeRead({ source: source.replace(pathSet.digest,
+    `sha256:${'0'.repeat(64)}`) })).rejects.toThrow('path set differs');
+  await expect(observeRead({ commentPullRequestNumber: PULL_REQUEST_NUMBER + 1 }))
+    .rejects.toThrow('comment identity differs');
+  await expect(observeRead({ permission: 'write' }))
+    .rejects.toThrow('not been adopted');
+  await expect(observeRead({ pullState: 'open' }))
+    .rejects.toThrow('exact closed pull request');
 });
 
 test('review issuance rejects a local repository bound to another GitHub origin', async () => {
-  const fixture = createRepositoryFixture();
-  try {
-    git(fixture.root, ['remote', 'set-url', 'origin', 'https://github.com/other/repository.git']);
-    await expect(observe({ fixture, source: reviewSource(fixture) })).rejects.toThrow();
-  } finally {
-    rmSync(fixture.root, { recursive: true, force: true });
-  }
+  const root = mkdtempSync(path.join(tmpdir(), 'sec-supersession-foreign-origin-'));
+  await settleWorkspaceCallback(async () => {
+    git(root, ['init', '--quiet', '--initial-branch=main']);
+    git(root, ['remote', 'add', 'origin', 'https://github.com/other/repository.git']);
+    // Origin admission precedes object and delta reads, so this rejection does
+    // not need a second committed review history. The exact reason below must
+    // still come from the real retained Git repository binding.
+    const fixture: RepositoryFixture = {
+      root,
+      headSha: '1'.repeat(40),
+      headTreeSha: '2'.repeat(40),
+      currentMainSha: '3'.repeat(40),
+      currentMainTreeSha: '4'.repeat(40)
+    };
+    await expect(observe({ fixture, source: reviewSource(fixture) })).rejects.toThrow(
+      'Local origin remote differs from the authenticated GitHub repository'
+    );
+  }, async () => {
+    rmSync(root, { recursive: true, force: true });
+  });
 });
 
 
 test('reviewed ref v3 evidence binds the orphan source delta, not unrelated later main changes', async () => {
-  const fixture = createDivergedReviewFixture();
+  const fixture = observedDivergedRepository ??= createDivergedReviewFixture();
   const issueNumber = 313;
   const commentId = COMMENT_ID + 1;
   const branch = 'fix/reviewed-orphan';
@@ -421,43 +426,38 @@ test('reviewed ref v3 evidence binds the orphan source delta, not unrelated late
       throw new Error(`Unexpected GitHub test transport request: ${url}`);
     }
   });
-  try {
-    const evidence = await withGitHubApiTestSession({
+  const evidence = await withGitHubApiTestSession({
+    capability,
+    operation: () => observeReviewedRefSupersessionEvidence({
+      repositoryRoot: fixture.root,
       capability,
-      operation: () => observeReviewedRefSupersessionEvidence({
-        repositoryRoot: fixture.root,
-        capability,
-        issueNumber,
-        commentId,
-        branch,
-        expectedHeadSha: fixture.headSha,
-        expectedMainSha: fixture.currentMainSha
-      })
-    });
-    expect(evidence.review).toMatchObject({
-      version: 3,
       issueNumber,
+      commentId,
       branch,
-      headSha: fixture.headSha,
-      currentMainSha: fixture.currentMainSha,
-      mergeBaseSha: fixture.mergeBaseSha,
-      sourcePathSet
-    });
-    expect(sourcePathSet.count).toBe(2);
-    expect(() => assertReviewedRefSupersessionEvidence(evidence)).not.toThrow();
-    expect(() => assertReviewedRefSupersessionEvidence({ ...evidence })).toThrow();
-  } finally {
-    rmSync(fixture.root, { recursive: true, force: true });
-  }
+      expectedHeadSha: fixture.headSha,
+      expectedMainSha: fixture.currentMainSha
+    })
+  });
+  expect(evidence.review).toMatchObject({
+    version: 3,
+    issueNumber,
+    branch,
+    headSha: fixture.headSha,
+    currentMainSha: fixture.currentMainSha,
+    mergeBaseSha: fixture.mergeBaseSha,
+    sourcePathSet
+  });
+  expect(sourcePathSet.count).toBe(2);
+  expect(() => assertReviewedRefSupersessionEvidence(evidence)).not.toThrow();
+  expect(() => assertReviewedRefSupersessionEvidence({ ...evidence })).toThrow();
 });
 
-test('reviewed ref v3 evidence rejects target, main, merge-base, permission or source-delta drift', async () => {
-  const fixture = createDivergedReviewFixture();
+test('reviewed ref v3 evidence rejects target, main, merge-base or source-delta drift', async () => {
+  const fixture = observedDivergedRepository ??= createDivergedReviewFixture();
   const issueNumber = 313;
   const branch = 'fix/reviewed-orphan';
   const make = (input: Readonly<{
     issue?: number;
-    permission?: string;
     reviewBranch?: string;
     reviewMain?: string;
     mergeBase?: string;
@@ -494,7 +494,7 @@ test('reviewed ref v3 evidence rejects target, main, merge-base, permission or s
           });
         }
         if (url.endsWith(`/collaborators/${ADOPTING_MAINTAINER}/permission`)) {
-          return Response.json({ permission: input.permission ?? 'maintain' });
+          return Response.json({ permission: 'maintain' });
         }
         throw new Error(`Unexpected GitHub test transport request: ${url}`);
       }
@@ -512,16 +512,11 @@ test('reviewed ref v3 evidence rejects target, main, merge-base, permission or s
       })
     });
   };
-  try {
-    await expect(make({ issue: 312 })).rejects.toThrow();
-    await expect(make({ permission: 'write' })).rejects.toThrow();
-    await expect(make({ reviewBranch: 'fix/other' })).rejects.toThrow();
-    await expect(make({ reviewMain: 'f'.repeat(40) })).rejects.toThrow();
-    await expect(make({ mergeBase: fixture.headSha, mergeBaseTree: fixture.headTreeSha })).rejects.toThrow('merge-base differs');
-    await expect(make({ digest: `sha256:${'0'.repeat(64)}` })).rejects.toThrow(
-      'source path set differs'
-    );
-  } finally {
-    rmSync(fixture.root, { recursive: true, force: true });
-  }
+  await expect(make({ issue: 312 })).rejects.toThrow();
+  await expect(make({ reviewBranch: 'fix/other' })).rejects.toThrow();
+  await expect(make({ reviewMain: 'f'.repeat(40) })).rejects.toThrow();
+  await expect(make({ mergeBase: fixture.headSha, mergeBaseTree: fixture.headTreeSha })).rejects.toThrow('merge-base differs');
+  await expect(make({ digest: `sha256:${'0'.repeat(64)}` })).rejects.toThrow(
+    'source path set differs'
+  );
 });

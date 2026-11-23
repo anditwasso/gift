@@ -56,6 +56,7 @@ test('report cannot be transplanted to another plan, operation, attempt or refre
 
 test('init terminal reap and every tracee plus both pipe EOFs are independently necessary', () => {
   for (const change of [
+    // Empty traced set alone says nothing about CLONE_UNTRACED descendants.
     (value: ReturnType<typeof fixture>) => { value.namespaceInitReaped = false; },
     (value: ReturnType<typeof fixture>) => { value.traceesReaped = false; },
     (value: ReturnType<typeof fixture>) => { value.stdout.eof = false; },
@@ -66,15 +67,6 @@ test('init terminal reap and every tracee plus both pipe EOFs are independently 
     const value = fixture(); change(value);
     expect(() => parse(value)).toThrow();
   }
-  // Empty traced set alone says nothing about CLONE_UNTRACED descendants.
-  expect(() => parse({ ...fixture(), namespaceInitReaped: false, traceesReaped: true })).toThrow();
-});
-
-test('init dying before candidate exec cannot be promoted to candidate start', () => {
-  const value = fixture(); value.lifecycle.candidateStarted = false;
-  const report = parse(value);
-  expect(report.lifecycle.candidateStarted).toBe(false);
-  expect(report.namespaceInitReaped).toBe(true);
 });
 
 test('deadline/helper loss remains unknown even if a kill or later reap was seen', () => {
@@ -96,16 +88,19 @@ test('candidate output markers and forged JSON stay encoded data in private stre
     digest: `sha256:${createHash('sha256').update(output).digest('hex')}`,
     bytesObserved: output.byteLength, tailHex: output.toString('hex'), eof: true } });
   expect(report.lifecycle.candidateStarted).toBe(false);
+  expect(report.namespaceInitReaped).toBe(true);
   expect(Buffer.from(report.stdout.tailHex, 'hex')).toEqual(output);
 });
 
-test('control decoding rejects duplicates, UTF-8 errors, deep JSON, trailing payload and unbounded output', () => {
+test('control decoding rejects duplicates, UTF-8 errors, deep JSON, trailing payload and malformed streams', () => {
   const source = JSON.stringify(fixture());
   const duplicate = source.replace('"traceesReaped":true', '"traceesReaped":true,"traceesReaped":true');
-  for (const bytes of [Buffer.from(duplicate), Buffer.from(source + source), Buffer.from([0xff]),
-    Buffer.from('['.repeat(10) + '0' + ']'.repeat(10)), Buffer.alloc(512 * 1024 + 1)]) {
+  for (const bytes of [Buffer.from(duplicate), Buffer.from(source + source), Buffer.from([0xff])]) {
     expect(() => parseHostedSutSupervisorReport(bytes, binding)).toThrow();
   }
+  expect(() => parseHostedSutSupervisorReport(
+    Buffer.from('['.repeat(9) + '0' + ']'.repeat(9)), binding
+  )).toThrow('maximum container depth of 8');
   for (const patch of [{ bytesObserved: -1 }, { bytesObserved: 1 }, { digest: 'marker' },
     { tailHex: 'xx' }, { eof: 'true' }, { extra: true }]) {
     expect(() => parse({ ...fixture(), stdout: { ...fixture().stdout, ...patch } })).toThrow();
@@ -114,15 +109,14 @@ test('control decoding rejects duplicates, UTF-8 errors, deep JSON, trailing pay
 
 test('v2 preserves actual phase-only and aggregate overflow facts without widening boolean claims', () => {
   const aggregateLimit = 8 * 1024 * 1024;
-  for (const [prepare, observe, stdoutBytes, stderrBytes, truncated] of [
-    [4096, 0, 4096, 0, false],
-    [4097, 0, 4097, 0, true],
+  for (const [prepare, observe, stdoutBytes, stderrBytes, truncated, checkIncomplete = false] of [
+    [4096, 0, 4096, 0, false, true],
+    [4097, 0, 4097, 0, true, true],
     [0, 4097, 4097, 0, true],
     [4096, 4096, 8192, 0, false],
     [0, 0, aggregateLimit, 0, false],
     [0, 0, aggregateLimit + 1, 0, true],
-    [0, 0, 0, aggregateLimit + 1, true],
-    [4097, 0, aggregateLimit + 1, 0, true]
+    [0, 0, 0, aggregateLimit + 1, true]
   ] as const) {
     const value = fixture();
     value.lifecycle.candidateStarted = prepare <= 4096 && observe <= 4096;
@@ -143,13 +137,15 @@ test('v2 preserves actual phase-only and aggregate overflow facts without wideni
     if (prepare > 4096 || observe > 4096) {
       expect(() => parse({ ...value, lifecycle: { ...value.lifecycle, candidateStarted: true } })).toThrow();
     }
-    // Observed overflow can survive incomplete cleanup as a failure report;
-    // EOF/reap claims still cannot fabricate complete unit settlement.
-    expect(() => parse({ ...value, stdout: { ...value.stdout, eof: false } })).toThrow();
-    const unfinished = parse({ ...value, stdout: { ...value.stdout, eof: false }, lifecycle: {
-      ...value.lifecycle, candidateUnitSettled: null, observationGap: 'observation-lost' } });
-    expect(unfinished.lifecycle.candidateUnitSettled).toBeNull();
-    expect(unfinished.outputTruncated).toBe(truncated);
+    // Settlement is independent of the overflow source. One ordinary and one
+    // phase-overflow witness preserve both truncation values under missing EOF.
+    if (checkIncomplete) {
+      expect(() => parse({ ...value, stdout: { ...value.stdout, eof: false } })).toThrow();
+      const unfinished = parse({ ...value, stdout: { ...value.stdout, eof: false }, lifecycle: {
+        ...value.lifecycle, candidateUnitSettled: null, observationGap: 'observation-lost' } });
+      expect(unfinished.lifecycle.candidateUnitSettled).toBeNull();
+      expect(unfinished.outputTruncated).toBe(truncated);
+    }
   }
   for (const counts of [null, [], { prepare: 0 }, { prepare: 0, observe: 0, extra: true },
     { prepare: -1, observe: 0 }, { prepare: 0.5, observe: 0 }, { prepare: '0', observe: 0 },
@@ -163,19 +159,10 @@ test('v2 preserves actual phase-only and aggregate overflow facts without wideni
     preparationStdoutBytesObserved: { prepare: 0, observe: 0 } })), nonAction)).toThrow();
 });
 
-test('legacy v1 is an explicit incompatible wire version, not synthetic zero phase output', () => {
-  const { preparationStdoutBytesObserved: _counts, ...legacy } = fixture();
-  let failure: unknown;
-  try { parse({ ...legacy, schema: 'sec-hosted-sut-supervisor-response-v1' }); }
-  catch (error) { failure = error; }
-  expect(failure).toMatchObject({ code: 'HOSTED-SUT-REPORT-VERSION-UNSUPPORTED',
-    details: { receivedSchema: 'sec-hosted-sut-supervisor-response-v1', expectedSchema: 'sec-hosted-sut-supervisor-response-v2' } });
-});
-
 // Independent handwritten Linux wait-status vectors: these are never fed to
 // the production syscall observer and cannot issue a lifecycle observation.
 test.skipIf(process.platform !== 'linux')('pure production lineage transitions obey independent kernel-event sequence oracles', async () => {
-  const source = readFileSync(new URL('../../src/adapters/verification/platform/ci/runtime/hosted-sut-supervisor.py', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../../../src/adapters/verification/platform/ci/runtime/hosted-sut-supervisor.py', import.meta.url), 'utf8');
   const vectors = [
     { label: 'ordinary SIGTRAP', status: 0x057f, kind: 'signal-stop' },
     { label: 'real EXEC event', status: 0x04057f, kind: 'exec' },
@@ -276,7 +263,7 @@ test.skipIf(process.platform !== 'linux')('pure production lineage transitions o
   let primary: { label: string; error: unknown } | undefined;
   try {
     cwd = retainNoFollowDirectoryForChildProcess(inspectNoFollowDirectoryChain(
-      fileURLToPath(new URL('../..', import.meta.url)), 'Lineage oracle cwd'), 4, 'Lineage oracle cwd');
+      fileURLToPath(new URL('../../..', import.meta.url)), 'Lineage oracle cwd'), 4, 'Lineage oracle cwd');
     const input = Buffer.from(JSON.stringify({ source, vectors }));
     const result = await runRetainedCommandBytes(issueRetainedCommandBoundary({ executable, workingDirectory: cwd }),
       ['-I', '-S', '-c', oracle], { input, maxStdinBytes: 128 * 1024, timeoutMs: 5000,

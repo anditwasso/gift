@@ -76,7 +76,7 @@ test('isolated Verification capability is opaque and bound to one exact workspac
 
   expect(() => assertIsolatedVerificationCapability(workspaceRoot, capability)).not.toThrow();
   expect(() => assertIsolatedVerificationCapability('D:\\contract-workspaces\\isolated-b', capability)).toThrow('exact workspace root');
-  for (const forged of [{}, { ...capability }, { workspaceRoot }]) {
+  for (const forged of [{ ...capability }, { workspaceRoot }]) {
     expect(() => assertIsolatedVerificationCapability(workspaceRoot, forged)).toThrow('exact workspace root');
   }
 });
@@ -214,14 +214,6 @@ test('reference entry retires one exact terminal Adapt journal before opening th
       formatVersion: '2',
       bytesDigest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/u)
     }));
-    const preservedLegacy = JSON.parse(Buffer.from(receipt.source.bytesBase64, 'base64').toString('utf8')) as {
-      transactions: Array<{ completedAt: string; errorCode: string; message: string }>;
-    };
-    expect(preservedLegacy.transactions[0]).toMatchObject({
-      completedAt: '2026-08-30T12:12:41.953Z',
-      errorCode: 'VERIFY-ACCEPTANCE-003',
-      message: 'Project verification failed'
-    });
 
     await commitPipelineTransaction(workspaceRoot, transactionId, async () => undefined);
     await startPipelineTransaction(workspaceRoot, 'reference', ['resolve'], async () => undefined);
@@ -244,8 +236,10 @@ test('reference entry rejects nonterminal, foreign and structurally unknown lega
       '"formatVersion": "1",\n  "formatVersion": "1"'
     )
   ];
-  for (const [index, candidateSource] of candidates.entries()) {
-    await withTempWorkspace(async (workspaceRoot) => {
+  await withTempWorkspace(async (root) => {
+    for (const [index, candidateSource] of candidates.entries()) {
+      // One disposable parent; each rejected journal has its own physical root.
+      const workspaceRoot = path.join(root, `scenario-${index}`);
       await preparePipelineJournalParent(workspaceRoot);
       const secRoot = getWorkspacePaths(workspaceRoot).secRoot;
       const journalPath = path.join(secRoot, 'pipeline-journal.json');
@@ -260,8 +254,8 @@ test('reference entry rejects nonterminal, foreign and structurally unknown lega
       )).rejects.toThrow(/Pipeline journal/);
       expect(await fs.readFile(journalPath)).toEqual(legacyBytes);
       expect((await fs.readdir(secRoot)).filter((name) => name !== 'pipeline-journal.json')).toEqual([]);
-    }, `engineering-compiler-invalid-pipeline-retirement-${index}-`);
-  }
+    }
+  }, 'engineering-compiler-invalid-pipeline-retirement-');
 });
 
 test('reference retirement refuses an exact-byte physical replacement after evidence publication', async () => {

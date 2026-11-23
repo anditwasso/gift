@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { expect, test } from 'bun:test';
 
@@ -10,7 +11,7 @@ import { CodexDevelopmentVerificationDigest, parseSourceProgramTransitionAccepta
 import { CodexDevelopmentRunGateProcess, type CodexDevelopmentGateProcessSettlement } from '../../src/adapters/verification/platform/ci/runtime/ci-orchestration-core.ts';
 import { CodexDevelopmentExecuteCiActionClosure } from '../../src/adapters/verification/platform/ci/verification.ts';
 import { assertSourceProgramTransitionQualification, assertTrustedRuntimeSourceProgramAction } from '../../src/adapters/verification/platform/trusted-runtime/trusted-runtime-container.ts';
-import { CodexDevelopmentBuildVerificationGateResult } from '../../src/assurance/verification/result/contract/result.ts';
+import type { VerificationGateResult } from '../../src/assurance/verification/result/contract/result.ts';
 
 const digest = (value: string): `sha256:${string}` => (
   `sha256:${createHash('sha256').update(value).digest('hex')}`
@@ -75,8 +76,22 @@ function executeScriptGate(repositoryRoot: string, script: string) {
 
 test('composition gates execute through the same Action runner and preserve producer env/scope identity', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-ci-composition-'));
-  try {
+  await settleWorkspaceCallback(async () => {
     const plan = buildCiVerificationActionPlanClosure({ candidate, gates });
+    const variants: readonly (readonly CiVerificationProducerGate[])[] = [
+      gates.map((gate, index) => index === 0 ? { ...gate, environment: { 'ci-env-v1:environment': digest('8') } } : gate),
+      [...gates].reverse()
+    ];
+    for (const variant of variants) {
+      expect(buildCiVerificationActionPlanClosure({ candidate, gates: variant }).actionPlanDigest)
+        .not.toBe(plan.actionPlanDigest);
+    }
+    const forgedArgv = gates.map((gate, index) => index === 0
+      ? { ...gate, argv: [...gate.argv, '--forged'] }
+      : gate);
+    expect(() => buildCiVerificationActionPlanClosure({ candidate, gates: forgedArgv })).toThrow(
+      /outside the canonical producer-owned grammar/
+    );
     const calls: Array<{ id: string; argv: readonly string[] }> = [];
     const result = await CodexDevelopmentExecuteCiActionClosure({
       repositoryRoot: root,
@@ -105,14 +120,14 @@ test('composition gates execute through the same Action runner and preserve prod
       digest(`${root}\n`),
       digest('')
     ]);
-  } finally {
+  }, async () => {
     rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('composition failure remains failed and later Action is canonical not-run', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-ci-composition-fail-'));
-  try {
+  await settleWorkspaceCallback(async () => {
     const failureCandidate = candidateFor('failed-composition');
     const plan = buildCiVerificationActionPlanClosure({ candidate: failureCandidate, gates });
     const result = await CodexDevelopmentExecuteCiActionClosure({
@@ -126,15 +141,15 @@ test('composition failure remains failed and later Action is canonical not-run',
     expect(result.failed).toBe(true);
     expect(result.gates.map((gate) => gate.result.status)).toEqual(['failed', 'not-run']);
     expect(result.gates[1]?.result.reasonCode).toBe('fail-fast-prerequisite-failed');
-  } finally {
+  }, async () => {
     rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('composition rejects same-id descriptor argv or runtime substitution before physical execution', async () => {
   const plan = buildCiVerificationActionPlanClosure({ candidate, gates: [gates[0]!] });
   const root = mkdtempSync(path.join(tmpdir(), 'sec-ci-composition-substitution-'));
-  try {
+  await settleWorkspaceCallback(async () => {
     for (const gate of [
       { ...gates[0]!, argv: ['bun', 'test', 'tests/forged.test.ts'] },
       { ...gates[0]!, runtime: 'bun@1.3.14' }
@@ -153,9 +168,9 @@ test('composition rejects same-id descriptor argv or runtime substitution before
       })).rejects.toThrow(/differs from its authorized operation/);
       expect(physicalExecutions).toBe(0);
     }
-  } finally {
+  }, async () => {
     rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('composition rejects a plain structural process result without an owner-issued resource receipt', async () => {
@@ -165,7 +180,7 @@ test('composition rejects a plain structural process result without an owner-iss
     gates: [gates[0]!]
   });
   const root = mkdtempSync(path.join(tmpdir(), 'sec-ci-composition-plain-result-'));
-  try {
+  await settleWorkspaceCallback(async () => {
     await expect(CodexDevelopmentExecuteCiActionClosure({
       repositoryRoot: root,
       actionPlan: plan,
@@ -178,27 +193,9 @@ test('composition rejects a plain structural process result without an owner-iss
         failureTail: ''
       } as unknown as CodexDevelopmentGateProcessSettlement)
     })).rejects.toThrow(/did not receive an owner-issued process terminal/u);
-  } finally {
+  }, async () => {
     rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('composition environment, argv, and topology drift change the Action plan digest', () => {
-  const baseline = buildCiVerificationActionPlanClosure({ candidate, gates });
-  const variants: readonly (readonly CiVerificationProducerGate[])[] = [
-    gates.map((gate, index) => index === 0 ? { ...gate, environment: { 'ci-env-v1:environment': digest('8') } } : gate),
-    [...gates].reverse()
-  ];
-  for (const variant of variants) {
-    expect(buildCiVerificationActionPlanClosure({ candidate, gates: variant }).actionPlanDigest)
-      .not.toBe(baseline.actionPlanDigest);
-  }
-  const forgedArgv = gates.map((gate, index) => index === 0
-    ? { ...gate, argv: [...gate.argv, '--forged'] }
-    : gate);
-  expect(() => buildCiVerificationActionPlanClosure({ candidate, gates: forgedArgv })).toThrow(
-    /outside the canonical producer-owned grammar/
-  );
+  });
 });
 
 // The transport fixture is deliberately historical data. It never executes the
@@ -211,7 +208,8 @@ function historicalSourceActionFixture() {
   }));
   const plan = buildCiVerificationActionPlanClosure({ candidate: subject, gates: [gates[0]!, sourceGate] });
   const action = plan.actions[1]!.action;
-  const result = CodexDevelopmentBuildVerificationGateResult({
+  const result: VerificationGateResult = {
+    schema: 'sec-verification-gate-result-v1',
     gateId: 'source-program-transition-assessment', gateRevision: action.operation.revision,
     owner: 'ci-verification-maintainer', requirementKey: 'gate:source-program-transition-assessment',
     subjectRevision: subject.headSha, inputDigest: action.actionKey,
@@ -224,7 +222,7 @@ function historicalSourceActionFixture() {
       finishedAt: '2026-10-01T10:00:00.001Z', durationMs: 1, exitCode: 0,
       outputDigest: digest('exact-source-bytes'), failureFingerprint: null },
     evidenceRefs: [digest('exact-source-bytes')], invalidationRules: ['source or producer changes'], diagnostic: null
-  });
+  };
   const fields = {
     schema: 'source-program-qualified-action-v1' as const, authority: 'historical-evidence-only' as const,
     sessionRevision: digest('source-session'), observationDigest: digest('source-observation'),
@@ -252,7 +250,7 @@ test('source Action transport consumes the exact completed gate without a second
   const { subject, sourceGate, plan, sourceAction } = historicalSourceActionFixture();
   const processCalls: string[] = [];
   const root = mkdtempSync(path.join(tmpdir(), 'sec-source-handoff-'));
-  try {
+  await settleWorkspaceCallback(async () => {
     const execution = await CodexDevelopmentExecuteCiActionClosure({
       repositoryRoot: root, actionPlan: plan, gates: [{ gate: gates[0]!, env: {} }, { gate: sourceGate, env: {} }],
       headSha: subject.headSha, now: clock(), sourceAction, sessionRevision: sourceAction.sessionRevision,
@@ -265,10 +263,12 @@ test('source Action transport consumes the exact completed gate without a second
     expect(processCalls).toEqual(['composition-scope-a']);
     expect(execution.failed).toBe(false);
     expect(execution.gates).toHaveLength(2);
-    expect(execution.gates[1]).toBe(sourceAction.gate);
-    expect(execution.gates[1]!.result.disposition).toBe('executed');
-    expect(execution.gates[1]!.cleanup.evidenceRefs).toEqual([digest('source-attempt')]);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+    expect(execution.gates[1]).toEqual(sourceAction.gate);
+    const transported = parseTrustedRuntimeSourceProgramActionRecord(JSON.parse(JSON.stringify(sourceAction)));
+    expect(transported.gate.result.status).toBe('passed');
+    expect(() => assertTrustedRuntimeSourceProgramAction(sourceAction)).toThrow('exact live isolated producer handoff');
+    expect(() => assertTrustedRuntimeSourceProgramAction(transported)).toThrow('exact live isolated producer handoff');
+  }, async () => { rmSync(root, { recursive: true, force: true }); });
 });
 
 test('source Action transport rejects another Session, subject, or altered full gate', async () => {
@@ -286,9 +286,9 @@ test('source Action transport rejects another Session, subject, or altered full 
   expect(() => parseTrustedRuntimeSourceProgramActionRecord({ ...sourceAction, skip: true })).toThrow('unknown or missing fields');
 });
 
-test('source acceptance v1 retains its predecessor and v2 explicitly has none', () => {
-  const legacy = parseSourceProgramTransitionAcceptanceRecord(historicalAcceptanceFixture(false));
-  const first = parseSourceProgramTransitionAcceptanceRecord(historicalAcceptanceFixture(true));
+test('historical source acceptance preserves v1/v2 origin without recovering live authority', () => {
+  const legacy = parseSourceProgramTransitionAcceptanceRecord(JSON.parse(JSON.stringify(historicalAcceptanceFixture(false))));
+  const first = parseSourceProgramTransitionAcceptanceRecord(JSON.parse(JSON.stringify(historicalAcceptanceFixture(true))));
   expect(legacy).toHaveProperty('predecessorDisposition', 'superseded-nonterminal');
   expect(legacy).not.toHaveProperty('schema');
   expect(legacy).not.toHaveProperty('origin');
@@ -300,16 +300,7 @@ test('source acceptance v1 retains its predecessor and v2 explicitly has none', 
     predecessorActionOutputDigest: digest('fake-predecessor') })).toThrow('unknown or missing fields');
   expect(() => parseSourceProgramTransitionAcceptanceRecord({ ...first, origin: 'legacy-requalification' }))
     .toThrow('invalid qualified origin');
-});
-
-test('canonical historical source records and JSON clones never recover live host authority', () => {
-  const { sourceAction } = historicalSourceActionFixture();
-  const transported = parseTrustedRuntimeSourceProgramActionRecord(JSON.parse(JSON.stringify(sourceAction)));
-  expect(transported.gate.result.status).toBe('passed');
-  expect(() => assertTrustedRuntimeSourceProgramAction(sourceAction)).toThrow('exact live isolated producer handoff');
-  expect(() => assertTrustedRuntimeSourceProgramAction(transported)).toThrow('exact live isolated producer handoff');
-  for (const first of [false, true]) {
-    const record = parseSourceProgramTransitionAcceptanceRecord(JSON.parse(JSON.stringify(historicalAcceptanceFixture(first))));
+  for (const record of [legacy, first]) {
     expect(() => assertSourceProgramTransitionQualification(record)).toThrow('live isolated host qualification');
   }
 });

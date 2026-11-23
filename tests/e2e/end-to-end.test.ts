@@ -4,9 +4,8 @@ import path from 'node:path';
 
 import { readJson } from "../../src/adapters/filesystem/files.ts";
 import { getWorkspacePaths, resolveWorkspaceArtifactPath } from "../../src/adapters/workspace-context.ts";
-import { CI_ARTIFACT_FILES } from '../../src/assurance/verification/ci-artifacts/contract/manifest.ts';
+import { CI_ARTIFACT_FILES, CI_EXPLAIN_GRAPH_ARTIFACTS } from '../../src/assurance/verification/ci-artifacts/contract/manifest.ts';
 import {
-  composeWorkspace,
   explainWorkspace,
   initWorkspace,
   lockWorkspace,
@@ -14,11 +13,68 @@ import {
   verifyWorkspace
 } from '../../src/bootstrap/engineering/cli.ts';
 import { expectGraphEdge, expectGraphNode, expectNoGraphEdge } from '../helpers/graph-assertions.ts';
+import { expectCliJson, expectCliSuccess, expectCliText, expectCliVariants } from '../testkit/cli.ts';
 import { createWorkspace } from '../testkit/workspace.ts';
+
+const expectedDemoChecklistItemCount = [
+  'verification-report',
+  'runtime-report',
+  'policy-report',
+  'acceptance-coverage',
+  'graph-lock',
+  'provenance-registry',
+  ...CI_EXPLAIN_GRAPH_ARTIFACTS.map((artifact) => artifact.id),
+  'review-summary'
+].length;
+const [, explainGraphMermaidArtifact, explainGraphDotArtifact] = CI_EXPLAIN_GRAPH_ARTIFACTS;
 
 test('v0.1 reference pipeline runs end to end in a temporary workspace', async () => {
   const workspaceRoot = await createWorkspace('engineering-compiler-');
-  const { workspaceRoot: resolvedWorkspaceRoot } = getWorkspacePaths(workspaceRoot);
+
+  // The fresh root provides the same missing-artifact and pre-init Doctor inputs.
+  await expectCliText(workspaceRoot, ['demo', 'checklist'], [
+    `Demo checklist attention; items=${expectedDemoChecklistItemCount}; missing=${expectedDemoChecklistItemCount}`,
+    `verification-report: missing; ${CI_ARTIFACT_FILES.verificationReport}`,
+    `${explainGraphMermaidArtifact.id}: missing; ${explainGraphMermaidArtifact.path}`,
+    `${explainGraphDotArtifact.id}: missing; ${explainGraphDotArtifact.path}`,
+    'Next command: bun run demo:quickstart'
+  ]);
+
+  await expectCliVariants(workspaceRoot, ['doctor'], {
+    text: [
+      'Developer environment doctor',
+      'Checks: 5',
+      'workspace-roots',
+      'Workspace roots missing: model, src, .sec; run platform init.',
+      'runtime-dependencies'
+    ],
+    json: {
+      status: expect.any(String),
+      checkCount: 5,
+      checks: expect.arrayContaining([
+        expect.objectContaining({ id: 'bun' }),
+        expect.objectContaining({ id: 'workspace-plan' }),
+        expect.objectContaining({ id: 'project-package' }),
+        expect.objectContaining({
+          id: 'workspace-roots',
+          status: 'warn',
+          message: 'Workspace roots missing: model, src, .sec; run platform init.'
+        }),
+        expect.objectContaining({ id: 'runtime-dependencies' })
+      ]),
+      dependencies: expect.objectContaining({
+        mode: expect.any(String),
+        recommendedAction: expect.any(String)
+      })
+    },
+    compactJson: {
+      status: expect.any(String),
+      checkCount: 5,
+      dependencies: expect.objectContaining({ mode: expect.any(String) })
+    }
+  });
+
+  const { workspaceRoot: resolvedWorkspaceRoot, modelRoot, prismaRoot } = getWorkspacePaths(workspaceRoot);
   const acceptanceCoveragePath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.acceptanceCoverage);
   const lockPath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.graphLock);
   const policyReportPath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.policyReport);
@@ -26,10 +82,44 @@ test('v0.1 reference pipeline runs end to end in a temporary workspace', async (
   const runtimeReportPath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.runtimeReport);
 
   await initWorkspace(workspaceRoot, { template: 'reference-customer' });
-  const { lock: resolvedLock } = await resolveWorkspace(workspaceRoot);
-  expect(resolvedLock.resolvedBlocks.length).toBe(3);
+  // CLI init and its physical roots are independently observed by e2e-workspace.
+  await expectCliJson(
+    workspaceRoot,
+    ['doctor', '--json', '--compact'],
+    {
+      checks: expect.arrayContaining([
+        expect.objectContaining({
+          id: 'workspace-roots',
+          status: 'ok',
+          message: 'Workspace roots exist: workspace, model, src, .sec.'
+        })
+      ])
+    },
+    { compact: true }
+  );
 
-  await composeWorkspace(workspaceRoot);
+  const prismaTemplateDirectory = path.join(modelRoot, 'schema');
+  await fs.mkdir(prismaTemplateDirectory, { recursive: true });
+  await fs.writeFile(path.join(prismaTemplateDirectory, 'db.prisma.template'), `
+model CustomExtension {
+  id    String @id
+  value String
+}
+`, 'utf8');
+  const { lock: resolvedLock } = await resolveWorkspace(workspaceRoot);
+  expect(resolvedLock.resolvedBlocks.map((block) => block.id).sort()).toEqual([
+    'auth/basic-session',
+    'entity/customer-basic',
+    'tenant/basic-workspace'
+  ]);
+
+  await expectCliSuccess(workspaceRoot, ['compose']);
+  const generatedPrisma = await fs.readFile(path.join(prismaRoot, 'schema.prisma'), 'utf8');
+  const customModel = /\bmodel\s+CustomExtension\s*\{([^}]*)\}/u.exec(generatedPrisma);
+  expect(customModel).not.toBeNull();
+  expect(customModel![1]).toMatch(/\bid\s+String\s+@id(?=$|\s)/u);
+  expect(customModel![1]).toMatch(/\bvalue\s+String(?=$|\s)/u);
+  await expect(fs.stat(path.join(prismaRoot, 'dev.db'))).rejects.toMatchObject({ code: 'ENOENT' });
   const installedCustomerService = await fs.readFile(
     path.join(resolvedWorkspaceRoot, 'src', 'installed', 'entity', 'customer-service.ts'),
     'utf8'
@@ -95,8 +185,8 @@ test('v0.1 reference pipeline runs end to end in a temporary workspace', async (
   });
 
   const { graph, reviewSummary } = await explainWorkspace(workspaceRoot);
-  const explainedLockState = await readJson<{ passStatus: { emit: string } }>(lockPath);
-  expect(explainedLockState.passStatus.emit).toBe('succeeded');
+  const explainedLock = await readJson<{ passStatus: { emit: string }; generatedPaths: string[] }>(lockPath);
+  expect(explainedLock.passStatus.emit).toBe('succeeded');
   expectGraphNode(graph, { id: 'port:entity/customer-basic:input:tenant_context', type: 'port' });
   expectGraphEdge(graph, {
     from: 'block:entity/customer-basic',
@@ -154,7 +244,6 @@ test('v0.1 reference pipeline runs end to end in a temporary workspace', async (
     )
   ).toBe(true);
 
-  const explainedLock = await readJson<{ generatedPaths: string[] }>(lockPath);
   expect(explainedLock.generatedPaths).toEqual(
     expect.arrayContaining([
       CI_ARTIFACT_FILES.verificationReport,
@@ -167,4 +256,4 @@ test('v0.1 reference pipeline runs end to end in a temporary workspace', async (
       CI_ARTIFACT_FILES.reviewSummary
     ])
   );
-}, 180000);
+}, 540000);

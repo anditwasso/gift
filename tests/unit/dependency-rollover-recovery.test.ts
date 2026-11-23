@@ -3,14 +3,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dependencyTransitionRecordBytes, transitionRecordName } from '../../src/adapters/toolchain/dependencies/runtime/dependency-transition/codec.ts';
-import { inspectActiveDependencyTransitionRollover, recoverDependencyTransitionRollover } from '../../src/adapters/toolchain/dependencies/runtime/dependency-transition/rollover.ts';
+import { inspectActiveDependencyTransitionRollover, recoverDependencyTransitionRollover, rolloverDependencyTransitionLedger } from '../../src/adapters/toolchain/dependencies/runtime/dependency-transition/rollover.ts';
+import { dependencyTransitionLedgerDigest, inspectDependencyTransitionNamespace } from '../../src/adapters/toolchain/dependencies/runtime/dependency-transition/store.ts';
 import { runtimeDependencyOperationControls } from '../../src/adapters/toolchain/dependencies/runtime/operation-controls.ts';
 import { canonicalJson } from '../../src/contracts/canonical.ts';
 import { formatJsonFile } from "../../src/contracts/json-text.ts";
 import { createRolloverFixture } from '../helpers/rollover-fixture.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 type Fixture = ReturnType<typeof createRolloverFixture>;
-async function using(run: (f: Fixture) => Promise<void>) { const f = createRolloverFixture(); try { await run(f); } finally { f.cleanup(); } }
+async function using(run: (f: Fixture) => Promise<void>) {
+  const f = createRolloverFixture();
+  return settleWorkspaceCallback(() => run(f), async () => f.cleanup());
+}
 async function assertComplete(f: Fixture) {
   const result = await inspectActiveDependencyTransitionRollover(f.root, f.options);
   assert.equal(result?.active, null); assert.equal(result?.latestComplete?.phase, 'complete');
@@ -29,7 +34,16 @@ async function stopAtRetirement(f: Fixture) {
 
 // All production source is used in native execution. The accompanying local
 // replay explicitly substitutes physical/store providers, not parser or phases.
-test('prepared recovery performs one complete rollover and is idempotent', async () => using(async f => {
+test('prepared recovery preserves read-only immutable observation and is idempotent after completion', async () => using(async f => {
+  fs.mkdirSync(f.prepared.nextRecordsPath);
+  const controls = new Proxy({ ...f.options, get beforeCommit() { assert.fail('write callback'); throw new Error('unreachable'); },
+    get generatedStateLifecycle() { return assert.fail('lifecycle'); }, get installMode() { return assert.fail('mode'); }
+  }, { ownKeys() { assert.fail('whole input enumeration'); } });
+  const observed = await inspectActiveDependencyTransitionRollover(f.root, controls);
+  assert.equal(observed?.active?.phase, 'prepared');
+  assert.equal(Reflect.set(observed!.active!.checkpoint.sourceGeneration.physical, 'inode', 'changed'), false);
+  assert.equal(Reflect.set(observed!.active!.ownerRootPhysical, 'inode', 'changed'), false);
+  assert.equal(Object.isFrozen(observed!.active!.checkpoint), true);
   await recoverDependencyTransitionRollover(f.root, f.options);
   const before = await assertComplete(f);
   await recoverDependencyTransitionRollover(f.root, { ...f.options, async beforeCommit() { assert.fail('already completed effect'); } });
@@ -42,27 +56,30 @@ for (let boundary = 1; boundary <= 16; boundary++) {
     await assert.rejects(recoverDependencyTransitionRollover(f.root, { ...f.options, async beforeCommit() {
       if (++effects === boundary) throw stop;
     } }), e => e === stop);
+    if (boundary === 14) {
+      assert.equal(fs.existsSync(f.receiptPath('retiring')), true);
+      assert.deepEqual(fs.readdirSync(f.prepared.retiredRecordsPath), []);
+    }
     await recoverDependencyTransitionRollover(f.root, f.options);
     await assertComplete(f);
   }), 60_000);
 }
 
-test('a created next directory with only prepared receipt is recoverable, not foreign residue', async () => using(async f => {
-  fs.mkdirSync(f.prepared.nextRecordsPath);
-  const observed = await inspectActiveDependencyTransitionRollover(f.root, f.options);
-  assert.equal(observed?.active?.phase, 'prepared');
-  await recoverDependencyTransitionRollover(f.root, f.options); await assertComplete(f);
-}));
-
-test('retiring recovery may finish its exact empty root after inventory deletion', async () => using(async f => {
-  await stopAtRetirement(f);
-  for (const name of fs.readdirSync(f.prepared.retiredRecordsPath)) fs.unlinkSync(path.join(f.prepared.retiredRecordsPath, name));
-  await recoverDependencyTransitionRollover(f.root, f.options); await assertComplete(f);
-}));
-
 test('missing inventory with a surviving record never authorizes deleting that record', async () => using(async f => {
   await stopAtRetirement(f);
   const names = fs.readdirSync(f.prepared.retiredRecordsPath);
+  const inventoryName = names.find(n => n.startsWith('disposal-inventory-'))!;
+  const inventoryBytes = fs.readFileSync(path.join(f.prepared.retiredRecordsPath, inventoryName));
+  const inventory = JSON.parse(inventoryBytes.toString('utf8'));
+  const { generatedStateDigest } = await import('../../src/execution/generated-state/contract.ts');
+  // The pre-deletion v1 inventory keeps its literal field-order expectation.
+  const expectedDigest = generatedStateDigest({
+    schema: inventory.schema, intentDigest: inventory.intentDigest,
+    archivePhysical: inventory.archivePhysical, ledgerDigest: inventory.ledgerDigest,
+    recordCount: inventory.recordCount, entries: inventory.entries
+  });
+  assert.equal(inventory.inventoryDigest, expectedDigest);
+  assert.deepEqual(Buffer.from(formatJsonFile(canonicalJson(inventory))), inventoryBytes);
   for (const name of names.filter(n => n.startsWith('disposal-inventory'))) fs.unlinkSync(path.join(f.prepared.retiredRecordsPath, name));
   const remaining = fs.readdirSync(f.prepared.retiredRecordsPath);
   await assert.rejects(recoverDependencyTransitionRollover(f.root, f.options), /inventory.*absent/);
@@ -77,7 +94,7 @@ test('unknown late-sorting residue vetoes all archive deletions before effects',
   assert.equal(effects, 0); assert.deepEqual(fs.readdirSync(f.prepared.retiredRecordsPath), before);
 }));
 
-test('missing or corrupted replacement checkpoint preserves the old archive', async () => using(async f => {
+test('a missing replacement checkpoint preserves the old archive', async () => using(async f => {
   await stopAtRetirement(f);
   const before = fs.readdirSync(f.prepared.retiredRecordsPath);
   fs.unlinkSync(path.join(f.paths.recordsRoot, transitionRecordName(f.checkpoint.recordDigest)));
@@ -103,41 +120,32 @@ test('replacement removed by the commit fence prevents the first archive leaf de
   assert.deepEqual(fs.readdirSync(f.prepared.retiredRecordsPath), before);
 }));
 
-test('immutable readback rejects nested caller mutation and preserves the durable receipt', async () => using(async f => {
-  const result = await inspectActiveDependencyTransitionRollover(f.root, f.options);
-  assert.equal(Reflect.set(result!.active!.checkpoint.sourceGeneration.physical, 'inode', 'changed'), false);
-  assert.equal(Reflect.set(result!.active!.ownerRootPhysical, 'inode', 'changed'), false);
-  assert.equal(Object.isFrozen(result!.active!.checkpoint), true);
-  await recoverDependencyTransitionRollover(f.root, f.options); await assertComplete(f);
-}));
-
-test('read-only census never reads effect or installation capabilities', async () => using(async f => {
-  const controls = new Proxy({ ...f.options, get beforeCommit() { assert.fail('write callback'); throw new Error('unreachable'); },
-    get generatedStateLifecycle() { return assert.fail('lifecycle'); }, get installMode() { return assert.fail('mode'); }
-  }, { ownKeys() { assert.fail('whole input enumeration'); } });
-  assert.equal((await inspectActiveDependencyTransitionRollover(f.root, controls))?.active?.phase, 'prepared');
-}));
-
-test('recovery captures its fence once before a callback can replace it', async () => using(async f => {
-  const options = { ...f.options, async beforeCommit() { options.beforeCommit = async () => assert.fail('replacement fence'); } };
-  await recoverDependencyTransitionRollover(f.root, options); await assertComplete(f);
-}));
-
-test('relative owner root remains fixed while its fence changes process cwd', async () => using(async f => {
+test('recovery captures its relative root and fence before callback mutation', async () => using(async f => {
   const previous = process.cwd();
+  const options = { ...f.options, async beforeCommit() {
+    process.chdir(path.dirname(f.root)); options.beforeCommit = async () => assert.fail('replacement fence');
+  } };
   try {
     process.chdir(f.root);
-    await recoverDependencyTransitionRollover('.', { ...f.options, async beforeCommit() { process.chdir(path.dirname(f.root)); } });
+    await recoverDependencyTransitionRollover('.', options);
     await assertComplete(f);
   } finally { process.chdir(previous); }
 }));
 
-test('cancellation during an empty census is not returned as successful observation', async () => using(async f => {
+test('empty rollover census remains cancellation-aware and rejects under-threshold publication without effects', async () => using(async f => {
   fs.unlinkSync(f.receiptPath('prepared'));
   const controller = new AbortController(), reason = new Error('cancelled');
   const options = runtimeDependencyOperationControls({ ...f.options, signal: controller.signal });
   const pending = inspectActiveDependencyTransitionRollover(f.root, options); controller.abort(reason);
   await assert.rejects(pending, e => e === reason);
+
+  fs.mkdirSync(f.paths.backupRoot, { recursive: true });
+  const ledger = { namespace: inspectDependencyTransitionNamespace(f.root)!, records: f.records,
+    ledgerDigest: dependencyTransitionLedgerDigest(f.records), tip: f.terminal };
+  await assert.rejects(rolloverDependencyTransitionLedger(f.root, ledger, f.terminal,
+    { ...f.options, beforeCommit() { assert.fail('premature namespace effect'); } }), /predecessor receipt/);
+  assert.deepEqual(fs.readdirSync(f.paths.rolloversRoot), []);
+  assert.equal(fs.readdirSync(f.paths.recordsRoot).length, f.records.size);
 }));
 
 test('canonical JSON bytes cannot admit malformed UTF-8 through replacement-character decoding', async () => using(async f => {
@@ -152,22 +160,6 @@ test('canonical JSON bytes cannot admit malformed UTF-8 through replacement-char
   const corrupted = Buffer.concat([canonical.subarray(0, at), Buffer.from([0xff]), canonical.subarray(at + 3)]);
   fs.writeFileSync(f.receiptPath('retiring'), corrupted);
   await assert.rejects(inspectActiveDependencyTransitionRollover(f.root, f.options), /canonical/);
-}));
-
-test('a disposal inventory digest round-trips the existing v1 decoded projection exactly', async () => using(async f => {
-  await stopAtRetirement(f);
-  const name = fs.readdirSync(f.prepared.retiredRecordsPath).find(n => n.startsWith('disposal-inventory-'))!;
-  const source = fs.readFileSync(path.join(f.prepared.retiredRecordsPath, name));
-  const inventory = JSON.parse(source.toString('utf8'));
-  const { generatedStateDigest } = await import("../../src/execution/generated-state/contract.ts");
-  // Historical valid v1 bytes are hashed using this fixed outer field order
-  // and the already-canonical nested object order. No second schema is needed.
-  const expectedDigest = generatedStateDigest({ schema: inventory.schema, intentDigest: inventory.intentDigest,
-    archivePhysical: inventory.archivePhysical, ledgerDigest: inventory.ledgerDigest,
-    recordCount: inventory.recordCount, entries: inventory.entries });
-  assert.equal(inventory.inventoryDigest, expectedDigest);
-  assert.deepEqual(Buffer.from(formatJsonFile(canonicalJson(inventory))), source);
-  await recoverDependencyTransitionRollover(f.root, f.options); await assertComplete(f);
 }));
 
 test('phase-specific physical identity substitution is rejected before recovery effects', async () => using(async f => {

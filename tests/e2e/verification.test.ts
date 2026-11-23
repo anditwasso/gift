@@ -1,22 +1,40 @@
 import { expect, test } from 'bun:test';
+import { lockWorkspace } from '../../src/bootstrap/engineering/cli.ts';
 
-import type { VerificationReport } from '../../src/assurance/verification/contract/types.ts';
-import { expectCliJson, expectCliText, expectCliVariants } from '../testkit/cli.ts';
+import type { AcceptanceTargetInspect } from '../../src/application/acceptance-inspection.ts';
+import type { PolicySourceInspect } from '../../src/application/policy-source-inspection.ts';
+import type { RuntimeInspectionView } from '../../src/application/runtime-inspection.ts';
+import type { AcceptanceCoverageReport } from '../../src/assurance/acceptance/coverage.ts';
+import type { RuntimeVerificationLaneReport, VerificationReport } from '../../src/assurance/verification/contract/types.ts';
+import type { PolicyReport } from '../../src/semantics/policies/types.ts';
+import { expectCliJson } from '../testkit/cli.ts';
 import { withWorkspaceScenario } from '../testkit/workspace.ts';
 
-test('CLI exposes policy report as text and JSON contracts', async () => {
-  await withWorkspaceScenario('verified-fast-default', async (workspaceRoot) => {
-    const { json: policyReport } = await expectCliVariants<{
-      status: string;
-      merged: { policies: Array<{ id: string; targets: string[] }> };
-      violations: unknown[];
-    }>(workspaceRoot, ['policy', 'report'], {
-      text: [
-        'Policy report passed; official=1; project=0; merged=1; violations=0',
-        'Policy tenant-scope-required; scope=official; source=catalog/policies/official/policy.spec.yaml; targets=src/installed/entity/customer-service.ts'
-      ],
-      compactJson: { status: 'passed' }
+test('CLI verifies a composed workspace and exposes policy, acceptance, runtime, and verification contracts', async () => {
+  await withWorkspaceScenario('composed-default', async (workspaceRoot) => {
+    // The live verification runs once; text/default dispatch is checked at the CLI entry boundary.
+    const directVerificationReport = await expectCliJson<VerificationReport>(
+      workspaceRoot,
+      ['verify', '--lane', 'fast', '--json'],
+      undefined,
+      { stdoutMarkers: ['\n  "summary"'] }
+    );
+    expect(directVerificationReport).toMatchObject({
+      summary: {
+        status: 'passed',
+        requestedLane: 'fast',
+        failedLanes: []
+      },
+      fast: { status: 'passed', policy: { status: 'passed' } },
+      runtime: { status: 'passed', build: { status: 'skipped' }, unit: { status: 'passed' },
+        acceptance: { status: 'skipped' } }
     });
+
+    const policyReport = await expectCliJson<PolicyReport>(
+      workspaceRoot, ['policy', 'report', '--json', '--compact'],
+      { status: 'passed' },
+      { compact: true }
+    );
     expect(policyReport).toMatchObject({
       status: 'passed',
       violations: [],
@@ -28,14 +46,7 @@ test('CLI exposes policy report as text and JSON contracts', async () => {
       targets: ['src/installed/entity/customer-service.ts']
     });
 
-    await expectCliText(workspaceRoot, ['policy', 'sources'], [
-      'Policy sources passed',
-      'sources=2; policies=1',
-      'Source official; path=catalog/policies/official/policy.spec.yaml; policies=tenant-scope-required',
-      'Source project; path=model/policies/policy.spec.yaml; policies=none'
-    ]);
-
-    const sourcesPayload = await expectCliJson(
+    const sourcesPayload = await expectCliJson<PolicySourceInspect>(
       workspaceRoot,
       ['policy', 'sources', '--json', '--compact'],
       undefined,
@@ -60,27 +71,15 @@ test('CLI exposes policy report as text and JSON contracts', async () => {
         }
       ]
     });
-  });
-}, 120000);
 
-test('CLI exposes acceptance coverage as text and JSON contracts', async () => {
-  await withWorkspaceScenario('verified-fast-default', async (workspaceRoot) => {
-    const { json: coverageReport } = await expectCliVariants<{
-      status: string;
-      blocks: Array<{ id: string; coveredBy: string[]; uncovered: boolean }>;
-      uncoveredBlocks: string[];
-    }>(workspaceRoot, ['acceptance', 'coverage'], {
-      text: [
-        'Acceptance coverage passed; acceptancePassed=',
-        'blocks=0/3; uncoveredBlocks=3',
-        'Uncovered blocks: auth/basic-session, tenant/basic-workspace, entity/customer-basic',
-        'Block entity/customer-basic; declared=3; coveredBy=none; uncovered=true'
-      ],
-      compactJson: {
+    const coverageReport = await expectCliJson<AcceptanceCoverageReport>(
+      workspaceRoot, ['acceptance', 'coverage', '--json', '--compact'],
+      {
         status: 'passed',
         uncoveredBlocks: ['auth/basic-session', 'tenant/basic-workspace', 'entity/customer-basic']
-      }
-    });
+      },
+      { compact: true }
+    );
     expect(coverageReport).toMatchObject({
       status: 'passed',
       uncoveredBlocks: ['auth/basic-session', 'tenant/basic-workspace', 'entity/customer-basic']
@@ -93,14 +92,8 @@ test('CLI exposes acceptance coverage as text and JSON contracts', async () => {
         })
       ])
     );
-    await expectCliText(workspaceRoot, ['acceptance', 'blocks'], [
-      'Acceptance coverage blocks passed',
-      'targets=3; covered=0; uncovered=3',
-      'Uncovered: auth/basic-session, tenant/basic-workspace, entity/customer-basic',
-      'Target entity/customer-basic; declared=3; coveredBy=none; uncovered=true'
-    ]);
 
-    await expectCliJson(
+    await expectCliJson<AcceptanceTargetInspect>(
       workspaceRoot,
       ['acceptance', 'blocks', '--json', '--compact'],
       {
@@ -114,30 +107,15 @@ test('CLI exposes acceptance coverage as text and JSON contracts', async () => {
       { compact: true }
     );
 
-  });
-}, 120000);
-
-test('CLI exposes runtime report as text and JSON contracts', async () => {
-  await withWorkspaceScenario('verified-fast-default', async (workspaceRoot) => {
-    const { json: runtimeReport } = await expectCliVariants<{
-      status: string;
-      build: { status: string };
-      unit: { status: string; failed: string[] };
-      acceptance: { status: string };
-    }>(workspaceRoot, ['runtime', 'report'], {
-      text: [
-        'Runtime report passed',
-        'Build: skipped; passed=0; failed=0; command=bun run build',
-        'Unit: passed; passed=',
-        'failed=0; command=bun run test:unit',
-        'Acceptance: skipped; passed=0; failed=0; command=bun run test:acceptance'
-      ],
-      compactJson: {
+    const runtimeReport = await expectCliJson<RuntimeVerificationLaneReport>(
+      workspaceRoot, ['runtime', 'report', '--json', '--compact'],
+      {
         status: 'passed',
         build: { status: 'skipped' },
         acceptance: { status: 'skipped' }
-      }
-    });
+      },
+      { compact: true }
+    );
     expect(runtimeReport).toMatchObject({
       status: 'passed',
       build: { status: 'skipped' },
@@ -145,14 +123,7 @@ test('CLI exposes runtime report as text and JSON contracts', async () => {
       acceptance: { status: 'skipped' }
     });
 
-    await expectCliText(workspaceRoot, ['runtime', 'steps'], [
-      'Runtime steps passed; steps=3; passed=1; failed=0; skipped=2',
-      'build: skipped; passed=0; failed=0; command=bun run build',
-      'unit: passed; passed=',
-      'acceptance: skipped; passed=0; failed=0; command=bun run test:acceptance'
-    ]);
-
-    await expectCliJson(
+    await expectCliJson<RuntimeInspectionView>(
       workspaceRoot,
       ['runtime', 'steps', '--json', '--compact'],
       {
@@ -169,32 +140,9 @@ test('CLI exposes runtime report as text and JSON contracts', async () => {
       },
       { compact: true }
     );
-  });
-}, 120000);
 
-test('CLI runs verify with JSON output for CI consumers', async () => {
-  await withWorkspaceScenario('composed-default', async (workspaceRoot) => {
-    await expectCliText(workspaceRoot, ['verify', '--lane', 'fast'], ['Verification passed (fast)\n']);
-
-    const directVerificationReport = await expectCliJson<VerificationReport>(
-      workspaceRoot,
-      ['verify', '--lane', 'fast', '--json'],
-      undefined,
-      { stdoutMarkers: ['\n  "summary"'] }
-    );
-    expect(directVerificationReport).toMatchObject({
-      summary: {
-        status: 'passed',
-        requestedLane: 'fast',
-        failedLanes: []
-      },
-      fast: { status: 'passed', policy: { status: 'passed' } },
-      runtime: { status: 'passed', acceptance: { status: 'skipped' } }
-    });
-
-    await expectCliJson(
-      workspaceRoot,
-      ['verify', '--json', '--compact'],
+    const verificationReport = await expectCliJson<VerificationReport>(
+      workspaceRoot, ['verification', 'report', '--json', '--compact'],
       {
         summary: {
           status: 'passed',
@@ -203,25 +151,6 @@ test('CLI runs verify with JSON output for CI consumers', async () => {
       },
       { compact: true }
     );
-
-  });
-}, 120000);
-
-test('CLI exposes verification report as text and JSON contracts', async () => {
-  await withWorkspaceScenario('verified-fast-default', async (workspaceRoot) => {
-    const { json: verificationReport } = await expectCliVariants<VerificationReport>(workspaceRoot, ['verification', 'report'], {
-      text: [
-        'Verification report passed; requestedLane=fast; failedLanes=none',
-        'Fast: passed; build=passed; unit=passed; acceptance=passed; policy=passed',
-        'Runtime: passed; build=skipped; unit=passed; acceptance=skipped'
-      ],
-      compactJson: {
-        summary: {
-          status: 'passed',
-          requestedLane: 'fast'
-        }
-      }
-    });
     expect(verificationReport).toMatchObject({
       summary: {
         status: 'passed',
@@ -241,5 +170,10 @@ test('CLI exposes verification report as text and JSON contracts', async () => {
       },
       runtime: { status: 'passed', acceptance: { status: 'skipped' } }
     });
+
+    // This root was actually verified above, not cloned from a verified template.
+    await expect(lockWorkspace(workspaceRoot)).rejects.toMatchObject({
+      code: 'LOCK-BLOCKED-002', message: 'lock requires a passing verify --lane all result'
+    });
   });
-}, 180000);
+}, 360000);

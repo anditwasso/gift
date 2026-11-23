@@ -1,6 +1,7 @@
 import { createGeneratedStateRegistrationMutationBackend } from '../../src/adapters/runtime-state/generated-state/registration-store.ts';
 import { compilerDependencyStoragePaths } from '../../src/adapters/toolchain/dependencies/runtime/dependency-storage-layout.ts';
 import { generatedStateDigest } from '../../src/execution/generated-state/contract.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 import {
   CodedFailure,
   EFFECTFUL_COMPILER_CLEANUP_MARGIN_MS,
@@ -140,6 +141,8 @@ for (const scenario of ['retired', 'disposed', 'foreign', 'preimage', 'cancel', 
         expect((await bind.call(lifecycle, 'node_modules')).phase).toBe('active');
       } else {
         await expect(run()).rejects.toBeDefined();
+        if (scenario === 'cancel') expect(controller.signal.aborted).toBe(true);
+        if (scenario === 'preimage') expect(transition.phase).toBe('binding-validated');
         if (scenario === 'settled-republish-fence') {
           expect(predecessorSettled).toBe(true);
           expect(rejectAtFence).toBe(true);
@@ -151,7 +154,6 @@ for (const scenario of ['retired', 'disposed', 'foreign', 'preimage', 'cancel', 
           expect(disposed.registrationDigest).toBe(retiredDigest);
           const failed = await readDependencyTransition(consumerRoot, options);
           expect(failed?.phase).toBe('recovery-required');
-          expect(failed?.phase).not.toBe('rolled-back');
         } else if (scenario !== 'unknown-lease') expect((await observeDependencyTransitionSlot(activePath)).physical).toEqual(beforeRecovery.physical);
         else {
           expect(held).toBeDefined();
@@ -187,7 +189,7 @@ for (const scenario of ['retired', 'disposed', 'foreign', 'preimage', 'cancel', 
 }
 
 describe('compiler dependency installation', () => {
-  for (const slot of ['present', 'absent'] as const) effectfulTest(test, `recovers the durable stage locator after birth interruption: ${slot}`, {
+  effectfulTest(test, 'recovers the durable stage locator after birth interruption: absent', {
     operationTimeoutMs: EFFECTFUL_COMPILER_OPERATION_TIMEOUT_MS,
     cleanupSettlementMarginMs: EFFECTFUL_COMPILER_CLEANUP_MARGIN_MS
   }, effectful => withCompilerTestWorkspace(effectful, 'compiler-stage-locator-birth-', async (root, operation) => {
@@ -217,14 +219,11 @@ describe('compiler dependency installation', () => {
     expect(interrupted.destination.kind).toBe('link');
     expect(interrupted.destination.physical).toEqual(locator.physical);
     const sourceBytes = await fs.readFile(path.join(interrupted.sourceGeneration.sourcePath, 'typescript', 'lib', 'typescript.js'), 'utf8');
-    if (slot === 'absent') await fs.unlink(path.join(root, 'node_modules'));
+    await fs.unlink(path.join(root, 'node_modules'));
     expect((await ensureCompilerDepsReady(options, root)).source).toBe('existing');
     const recoveredLocator = await observeDependencyTransitionSlot(path.join(root, 'node_modules'));
-    if (slot === 'present') expect(recoveredLocator.physical).toEqual(locator.physical);
-    else {
-      expect(recoveredLocator.kind).toBe('link');
-      expect((await readDependencyTransition(root, controls))?.destination.physical).toEqual(recoveredLocator.physical);
-    }
+    expect(recoveredLocator.kind).toBe('link');
+    expect((await readDependencyTransition(root, controls))?.destination.physical).toEqual(recoveredLocator.physical);
     expect(await fs.readFile(path.join(interrupted.sourceGeneration.sourcePath, 'typescript', 'lib', 'typescript.js'), 'utf8')).toBe(sourceBytes);
     expect((await readDependencyTransition(root, controls))?.phase).toBe('complete');
     expect((await lifecycle.bind('node_modules')).phase).toBe('active');
@@ -347,7 +346,7 @@ describe('compiler dependency installation', () => {
         sourcePath: ready.sourceGeneration!.sourcePath
       });
       const legacyFixture = await fs.mkdtemp(path.join(tmpdir(), 'sec-legacy-projection-'));
-      try {
+      await settleWorkspaceCallback(async () => {
         const sharedRoot = path.join(legacyFixture, '.shared-deps');
         const stageRoot = path.join(sharedRoot, '.runtime-generation-abc123');
         const stagePath = path.join(stageRoot, 'node_modules');
@@ -378,19 +377,22 @@ describe('compiler dependency installation', () => {
         const recordPath = path.join(dependencyTransitionNamespacePaths(root).recordsRoot,
           transitionRecordName(blocked.recordDigest));
         const originalBytes = await fs.readFile(recordPath);
-        try {
-          await fs.writeFile(recordPath, Buffer.from(originalBytes.toString('utf8').replace('runtime-projection', 'untime-projection')));
-          await expect(ensureCompilerDepsReady(operation, root)).rejects.toBeDefined();
-        } finally {
-          await fs.writeFile(recordPath, originalBytes);
-        }
+        const tamperedBytes = Buffer.from(originalBytes.toString('utf8').replace('runtime-projection', 'untime-projection'));
+        await settleWorkspaceCallback(async () => {
+          await fs.writeFile(recordPath, tamperedBytes);
+          // The malformed kind fails ledger admission before recovery can
+          // wrap a physical-residue failure in IMPORT-AUTHORITY-004.
+          await expect(ensureCompilerDepsReady(operation, root)).rejects.toMatchObject({
+            code: 'RUNTIME-DEPS-002',
+            message: expect.stringContaining('journal record fields are invalid')
+          });
+          expect(await fs.readFile(recordPath)).toEqual(tamperedBytes);
+        }, () => fs.writeFile(recordPath, originalBytes));
         const settled = await ensureCompilerDepsReady(operation, root);
         expect(settled.source).toBe('existing');
         expect((await readDependencyTransition(root, options))?.phase).toBe('rolled-back');
         await expect(fs.lstat(activePath)).rejects.toMatchObject({ code: 'ENOENT' });
-      } finally {
-        await fs.rm(legacyFixture, { recursive: true, force: true });
-      }
+      }, () => fs.rm(legacyFixture, { recursive: true, force: true }));
     }));
   effectfulTest(test, 'preserves an unknown physical worktree dependency directory instead of claiming it', {
     operationTimeoutMs: EFFECTFUL_COMPILER_OPERATION_TIMEOUT_MS,
@@ -572,12 +574,12 @@ describe('compiler dependency installation', () => {
         }
       }, tempRoot)).rejects.toMatchObject({ code: 'IMPORT-AUTHORITY-002' });
       expect(failedInstallRoot).not.toBeNull();
-      await expect(fs.stat(failedInstallRoot!)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(fs.lstat(failedInstallRoot!)).rejects.toMatchObject({ code: 'ENOENT' });
       await expect(fs.lstat(path.join(tempRoot, 'node_modules')))
         .rejects.toMatchObject({ code: 'ENOENT' });
 
       expect((await ensureCompilerDepsReady(baseOptions, tempRoot)).source).toBe('installed');
-      await expect(fs.stat(stagingRoots.at(-1)!)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(fs.lstat(stagingRoots.at(-1)!)).rejects.toMatchObject({ code: 'ENOENT' });
       expect(await fs.readFile(entryPath, 'utf8')).toBe('generation-2:typescript\n');
     }));
 

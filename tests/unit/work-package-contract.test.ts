@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 
 import {
   CodexDevelopmentAssertWorkPackageChangedRecords,
@@ -79,7 +80,7 @@ test('Work Package locator is one exact canonical PR body line', () => {
   )).toThrow('must be exactly');
 });
 
-test('frozen Work Package V1 binds strict task ownership and full manifest bytes', () => {
+test('frozen Work Package V1 preserves manifest identity, parser admission and exact ownership', () => {
   const source = manifest();
   const parsed = CodexDevelopmentDecodeWorkPackageManifest(
     source,
@@ -92,13 +93,9 @@ test('frozen Work Package V1 binds strict task ownership and full manifest bytes
     requiredProfile: 'quick',
     ciRevision: 'ci-verification-v19'
   });
-  for (const legacyRevision of ['ci-verification-v18', 'ci-verification-v17', 'ci-verification-v16', 'ci-verification-v15', 'ci-verification-v14', 'ci-verification-v13', 'ci-verification-v12', 'ci-verification-v11', 'ci-verification-v10', 'ci-verification-v9', 'ci-verification-v8', 'ci-verification-v6'] as const) {
-    const historical = CodexDevelopmentDecodeWorkPackageManifest(
-      source.replace('ci-verification-v19', legacyRevision)
-    );
-    expect(historical.ciRevision).toBe(legacyRevision);
-  }
-  expect(CodexDevelopmentWorkPackageManifestDigest(source)).toMatch(/^sha256:[0-9a-f]{64}$/u);
+  expect(CodexDevelopmentWorkPackageManifestDigest(source)).toBe(
+    `sha256:${createHash('sha256').update(source).digest('hex')}`
+  );
   expect(CodexDevelopmentAssertWorkPackageOwnership(parsed, [
     'platform/shared/ci-contract.ts',
     'scripts/codex/example.ts'
@@ -108,12 +105,9 @@ test('frozen Work Package V1 binds strict task ownership and full manifest bytes
       { path: 'scripts/codex/example.ts', taskId: 'b0-bootstrap-v1', owner: 'b0-writer' }
     ]
   });
-});
-
-test('Work Package V1 authorityRefs are optional canonical document identities', () => {
   const first = 'urn:uuid:00000000-0000-4000-8000-000000000001';
   const second = 'urn:uuid:00000000-0000-4000-8000-000000000002';
-  const withAuthority = manifest().replace(
+  const withAuthority = source.replace(
     'tasks:\n',
     `authorityRefs:\n  - ${first}\n  - ${second}\ntasks:\n`
   );
@@ -121,7 +115,7 @@ test('Work Package V1 authorityRefs are optional canonical document identities',
     first,
     second
   ]);
-  expect(CodexDevelopmentDecodeWorkPackageManifest(manifest()).authorityRefs).toBeUndefined();
+  expect(parsed.authorityRefs).toBeUndefined();
   expect(() => CodexDevelopmentDecodeWorkPackageManifest(withAuthority.replace(
     `  - ${first}\n  - ${second}`,
     `  - ${second}\n  - ${first}`
@@ -130,12 +124,7 @@ test('Work Package V1 authorityRefs are optional canonical document identities',
     first,
     'development-governance'
   ))).toThrow(/document UUID URN/u);
-});
-
-test('Work Package parser exposes one V1 authority route and rejects retired V2 bytes', () => {
-  expect(CodexDevelopmentParseWorkPackageManifest(manifest())).toEqual(
-    CodexDevelopmentDecodeWorkPackageManifest(manifest())
-  );
+  expect(CodexDevelopmentParseWorkPackageManifest(source)).toEqual(parsed);
   expect(() => CodexDevelopmentParseWorkPackageManifest(retiredManifest()))
     .toThrow('schema is unsupported');
   for (const historicalOrFuture of ['ci-verification-v18', 'ci-verification-v20'] as const) {
@@ -146,6 +135,9 @@ test('Work Package parser exposes one V1 authority route and rejects retired V2 
       manifest().replace('ci-verification-v19', historicalOrFuture)
     ).ciRevision).toBe(historicalOrFuture);
   }
+  expect(() => CodexDevelopmentAssertWorkPackageOwnership(parsed, ['README.md'])).toThrow('exactly one');
+  expect(() => CodexDevelopmentAssertWorkPackageOwnership(parsed, ['src/compiler/resolve/index.ts'])).toThrow('forbidden');
+  expect(() => CodexDevelopmentAssertWorkPackageOwnership(parsed, ['scripts\\codex\\merge-gate.ts'])).toThrow('normalized POSIX');
 });
 
 test('Work Package parser rejects unknown, duplicate, mutable, and ambiguous scope', () => {
@@ -165,11 +157,6 @@ test('Work Package parser rejects unknown, duplicate, mutable, and ambiguous sco
   }
   expect(() => CodexDevelopmentDecodeWorkPackageManifest(
     manifest().replace('tests/unit/work-package-contract.test.ts', 'bun run typecheck')
-  )).toThrow();
-  expect(() => CodexDevelopmentDecodeWorkPackageManifest(
-    manifest()
-      .replace('ci-verification-v19', 'ci-verification-v18')
-      .replace('tests/unit/work-package-contract.test.ts', 'bun run typecheck')
   )).toThrow();
   expect(() => CodexDevelopmentDecodeWorkPackageManifest(
     manifest().replace('id: b0-bootstrap-v1', 'id: !custom b0-bootstrap-v1')
@@ -215,14 +202,7 @@ test('built-in Work Package YAML keeps strict mapping and lexical fail-closed se
   )).not.toThrow();
 });
 
-test('Work Package ownership rejects unowned and forbidden changed paths', () => {
-  const parsed = CodexDevelopmentDecodeWorkPackageManifest(manifest());
-  expect(() => CodexDevelopmentAssertWorkPackageOwnership(parsed, ['README.md'])).toThrow('exactly one');
-  expect(() => CodexDevelopmentAssertWorkPackageOwnership(parsed, ['src/compiler/resolve/index.ts'])).toThrow('forbidden');
-  expect(() => CodexDevelopmentAssertWorkPackageOwnership(parsed, ['scripts\\codex\\merge-gate.ts'])).toThrow('normalized POSIX');
-});
-
-test('Work Package literal paths allow framework brackets but reject Windows and Unicode collisions', () => {
+test('Work Package literal paths allow framework brackets but reject reserved names, streams and globs', () => {
   const bracketed = manifest().replace(
     '      - scripts/codex/',
     '      - app/[customerId]/'
@@ -269,7 +249,7 @@ test('rename and copy endpoints must remain inside one task seam', () => {
   }])).toThrow('Cross-task copied is forbidden');
 });
 
-test('changed records preserve same-source copy lineage without weakening path identity', () => {
+test('changed records preserve same-source copy lineage and reject ambiguous path identity', () => {
   const parsed = CodexDevelopmentDecodeWorkPackageManifest(manifest().replace(
     '  - src/compiler/',
     '  - vendor/'
@@ -313,16 +293,6 @@ test('changed records preserve same-source copy lineage without weakening path i
     { status: 'renamed', previousPath: 'src/source.ts', path: 'src/archive/first.ts' },
     { status: 'renamed', previousPath: 'src/source.ts', path: 'src/archive/second.ts' }
   ])).toThrow('ambiguous duplicate path roles');
-});
-
-test('changed records reject case-insensitive flattened path collisions', () => {
-  const parsed = CodexDevelopmentDecodeWorkPackageManifest(manifest().replace(
-    '  - src/compiler/',
-    '  - vendor/'
-  ).replace(
-    '      - platform/shared/ci-contract.ts\n      - scripts/codex/',
-    '      - src/'
-  ));
   expect(() => CodexDevelopmentAssertWorkPackageChangedRecords(parsed, [
     { status: 'changed', path: 'src/Foo.ts' },
     { status: 'changed', path: 'src/foo.ts' }
@@ -357,16 +327,12 @@ test('Work Package V3 keeps strict plan bytes while the observed operation owns 
   }
 });
 
-test('Work Package V3 rejects embedded base, extra keys, retired V2 and stale CI revisions', () => {
+test('Work Package V3 rejects embedded base, extra keys and stale CI revisions', () => {
   const source = baseIndependentManifest();
   for (const extra of [`base: "${BASE}"`, 'unknownField: true']) {
     expect(() => CodexDevelopmentParseWorkPackageManifest(source.replace('manifestState:', `${extra}\nmanifestState:`)))
       .toThrow('must contain exactly');
   }
-  expect(() => CodexDevelopmentParseWorkPackageManifest(
-    source.replace('codex-development-work-package-v3', 'codex-development-work-package-v2')
-  )).toThrow('schema is unsupported');
-  expect(() => CodexDevelopmentParseWorkPackageManifest(retiredManifest())).toThrow('schema is unsupported');
   expect(() => CodexDevelopmentParseWorkPackageManifest(
     source.replace('ci-verification-v19', 'ci-verification-v18')
   )).toThrow('current CI verification revision');

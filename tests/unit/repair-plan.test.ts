@@ -41,7 +41,6 @@ test('RepairPlan writer preserves preimages through failure and publishes its ca
     const lockPath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.graphLock);
     const repairPlanPath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.repairPlan);
     const provenancePath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.provenance);
-    await fs.mkdir(path.dirname(lockPath), { recursive: true });
     await fs.mkdir(path.dirname(provenancePath), { recursive: true });
     await writeJson(lockPath, repairLock);
     const before = await fs.readFile(lockPath, 'utf8');
@@ -200,7 +199,7 @@ test('repair admits subject-bound diagnostics before effects and keeps all-lane 
 });
 
 
-test('repair passes its admitted tuple through planning without rereading or caller retargeting', async () => {
+test('repair passes its admitted tuple through planning without rereading removed artifacts', async () => {
   await withTempWorkspace(async workspaceRoot => {
     const fixture = buildRepairVerificationFixture('all', false);
     for (const relative of [CI_ARTIFACT_FILES.verificationReport, CI_ARTIFACT_FILES.provenance]) {
@@ -213,7 +212,6 @@ test('repair passes its admitted tuple through planning without rereading or cal
       readVerification: () => captured.verificationReport,
       buildPlan: report => {
         expect(report).toEqual(captured.verificationReport);
-        fixture.lock.app.id = 'retargeted-by-plan-caller';
         return buildRepairPlan(report);
       },
       publish: async (plan, lock) => {

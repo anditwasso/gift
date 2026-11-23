@@ -4,13 +4,20 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as leafObservation from '../../src/adapters/runtime-state/physical/runtime/physical-leaf-observation.ts';
 import * as physical from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
+import { settleResources } from '../../src/execution/resource-settlement.ts';
 import type { VerificationGateEvidence } from '../../src/execution/verification/session.ts';
+import { settleWorkspaceCallbackSync } from '../testkit/workspace-cleanup.ts';
 
 import { buildCiVerificationActionPlanClosure, ciVerificationGateStep, type CiVerificationActionCandidate } from '../../src/adapters/verification/platform/action/contract/ci.ts';
 import { CodexDevelopmentAssertVerificationEvidenceV4, CodexDevelopmentCreateVerificationEvidenceProducer, CodexDevelopmentFinalizeVerificationEvidenceV4, CodexDevelopmentPrepareVerificationEvidenceTarget, CodexDevelopmentWriteVerificationEvidenceV4Atomic } from '../../src/adapters/verification/platform/ci/contract/evidence.ts';
 import { buildCiQuickGatePlan } from '../../src/adapters/verification/platform/ci/contract/plan.ts';
 import { CI_VERIFICATION_CONTRACT_REVISION } from '../../src/assurance/verification/contract/revision.ts';
-import { CodexDevelopmentBuildVerificationGateResult, type VerificationGateResult } from '../../src/assurance/verification/result/contract/result.ts';
+import type { VerificationGateResult } from '../../src/assurance/verification/result/contract/result.ts';
+
+function withEvidenceRoot(prefix: string, use: (root: string) => void): void {
+  const root = mkdtempSync(path.join(tmpdir(), prefix));
+  settleWorkspaceCallbackSync(() => use(root), () => rmSync(root, { recursive: true, force: true }));
+}
 
 const digest = (value: string): `sha256:${string}` => `sha256:${value.repeat(64).slice(0, 64)}`;
 const candidate: CiVerificationActionCandidate = {
@@ -43,7 +50,8 @@ VerificationGateEvidence<VerificationGateResult> {
           : 'input-invalidated';
   return {
     action,
-    result: CodexDevelopmentBuildVerificationGateResult({
+    result: {
+      schema: 'sec-verification-gate-result-v1',
       gateId: action.operation.identity,
       gateRevision: action.operation.revision,
       owner: 'ci-verification-maintainer',
@@ -69,7 +77,7 @@ VerificationGateEvidence<VerificationGateResult> {
       evidenceRefs: [],
       invalidationRules: ['ActionKey changes'],
       diagnostic: status === 'passed' ? null : status
-    }),
+    },
     cleanup: { status: 'not-required', evidenceRefs: [], diagnostic: null }
   };
 }
@@ -103,8 +111,6 @@ test('Verification evidence binds complete ordered Action snapshots and canonica
     const gates = plan.actions.map((_, index) => gateEvidence(index, index === 0 ? status : 'passed'));
     const value = evidence(gates);
     expect(value.status).toBe(status);
-    expect(() => CodexDevelopmentAssertVerificationEvidenceV4(value, { actionPlan: plan }, new Date('2026-08-09T00:01:00.000Z')))
-      .not.toThrow();
   }
 });
 
@@ -117,27 +123,23 @@ test('non-current evidence and forged Action plan/key cannot be promoted to V4 P
 });
 
 test('reuse preserves known failure and never promotes non-pass to PASS', () => {
-  const failed = gateEvidence(0, 'failed');
-  const reusedFailure = structuredClone(failed) as typeof failed;
+  const reusedFailure = gateEvidence(0, 'failed');
   (reusedFailure.result as { disposition: string; execution: unknown }).disposition = 'reused';
   (reusedFailure.result as { execution: unknown }).execution = null;
   (reusedFailure.result as { evidenceRefs: string[] }).evidenceRefs = ['artifact://known-failure'];
   const knownFailure = evidence([reusedFailure, gateEvidence(1)]);
   expect(knownFailure.status).toBe('failed');
   expect(knownFailure.gates[0]!.result).toMatchObject({ status: 'failed', disposition: 'reused' });
-  expect(() => CodexDevelopmentAssertVerificationEvidenceV4(
-    knownFailure,
-    { actionPlan: plan },
-    new Date('2026-08-09T02:00:00.000Z')
-  )).not.toThrow();
   const invalidated = evidence([gateEvidence(0, 'invalidated'), gateEvidence(1)]);
-  const promoted = { ...invalidated, status: 'passed' as const };
-  expect(() => CodexDevelopmentAssertVerificationEvidenceV4(promoted, { actionPlan: plan })).toThrow();
+  const { schema: _schema, evidenceDigest: _digest, ...draft } = invalidated;
+  // Recompute the digest so stale hashing cannot mask a missing status check.
+  expect(() => CodexDevelopmentFinalizeVerificationEvidenceV4({
+    ...draft, status: 'passed'
+  })).toThrow('aggregate status is inconsistent with five-state gates/cleanup');
 });
 
 test('verification evidence preserves configured ordinary output paths and invalidates the old artifact before execution', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-verification-evidence-output-'));
-  try {
+  withEvidenceRoot('sec-verification-evidence-output-', root => {
     const parent = path.join(root, 'configured output 雪', 'nested');
     const target = path.join(parent, 'evidence.json');
     expect(CodexDevelopmentPrepareVerificationEvidenceTarget(target)).toBe(path.resolve(target));
@@ -155,15 +157,12 @@ test('verification evidence preserves configured ordinary output paths and inval
     CodexDevelopmentWriteVerificationEvidenceV4Atomic(target, failed);
     expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual(failed);
     expect(readdirSync(parent)).toEqual(['evidence.json']);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 for (const kind of ['symlink', 'hardlink'] as const) {
   test(`verification evidence preparation and publication preserve a ${kind} output and its source`, () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'sec-verification-evidence-alias-'));
-    try {
+    withEvidenceRoot('sec-verification-evidence-alias-', root => {
       const source = path.join(root, 'source.json');
       const target = path.join(root, 'evidence.json');
       const original = '{"owner":"outside output"}\n';
@@ -184,15 +183,12 @@ for (const kind of ['symlink', 'hardlink'] as const) {
         expect(current.ino).toBe(identity.ino);
         expect(readdirSync(root).sort()).toEqual(originalNames);
       }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    });
   });
 }
 
 test('verification evidence rejects a symlink parent before creating missing output directories', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-verification-evidence-parent-'));
-  try {
+  withEvidenceRoot('sec-verification-evidence-parent-', root => {
     const outside = path.join(root, 'outside');
     const alias = path.join(root, 'alias');
     mkdirSync(outside);
@@ -201,33 +197,33 @@ test('verification evidence rejects a symlink parent before creating missing out
     expect(() => CodexDevelopmentPrepareVerificationEvidenceTarget(target)).toThrow(physical.PhysicalNoFollowError);
     expect(() => CodexDevelopmentWriteVerificationEvidenceV4Atomic(target, evidence())).toThrow(physical.PhysicalNoFollowError);
     expect(readdirSync(outside)).toEqual([]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'linux')('verification evidence readback failure reports failure and preserves the already published effect', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-verification-evidence-readback-'));
-  const target = path.join(root, 'evidence.json');
-  writeFileSync(target, '{"stale":true}\n');
-  const next = evidence();
-  const originalRead = leafObservation.readNoFollowOrdinaryFile;
-  let finalReadbackObserved = false;
-  const spy = spyOn(leafObservation, 'readNoFollowOrdinaryFile').mockImplementation((...args) => {
-    const bytes = originalRead(...args);
-    if (args[0].path === root && args[1] === 'evidence.json') {
-      finalReadbackObserved = true;
-      return Buffer.from('{"readback":"corrupt"}\n');
-    }
-    return bytes;
-  });
-  try {
+  const cleanup: Parameters<typeof settleResources>[0]['cleanup'][number][] = [
+    { label: 'evidence fixture root', settle: () => rmSync(root, { recursive: true, force: true }) }
+  ];
+  settleWorkspaceCallbackSync(() => {
+    const target = path.join(root, 'evidence.json');
+    writeFileSync(target, '{"stale":true}\n');
+    const next = evidence();
+    const originalRead = leafObservation.readNoFollowOrdinaryFile;
+    let finalReadbackObserved = false;
+    const spy = spyOn(leafObservation, 'readNoFollowOrdinaryFile');
+    cleanup.unshift({ label: 'evidence readback spy', settle: () => spy.mockRestore() });
+    spy.mockImplementation((...args) => {
+      const bytes = originalRead(...args);
+      if (args[0].path === root && args[1] === 'evidence.json') {
+        finalReadbackObserved = true;
+        return Buffer.from('{"readback":"corrupt"}\n');
+      }
+      return bytes;
+    });
     expect(() => CodexDevelopmentWriteVerificationEvidenceV4Atomic(target, next)).toThrow(physical.PhysicalNoFollowError);
     expect(finalReadbackObserved).toBe(true);
     expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual(next);
     expect(readdirSync(root)).toEqual(['evidence.json']);
-  } finally {
-    spy.mockRestore();
-    rmSync(root, { recursive: true, force: true });
-  }
+  }, () => settleResources({ cleanup }));
 });

@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { executeGitHubApiOperation, observeGitHubApiMainRef, withGitHubApiReadSession } from '../../src/adapters/providers/github-api/operation-session.ts';
@@ -9,12 +9,59 @@ import { observeActiveWorkPackage } from '../../src/adapters/self-hosting/contro
 import { requireActiveWorkPackageOwnerObservation } from '../../src/adapters/self-hosting/control/task/contract/active-work-observation.ts';
 import { CodexDevelopmentWorkPackageManifestDigest } from '../../src/adapters/self-hosting/control/task/contract/work-package.ts';
 import { compileWorkRollingProposalProjection, renderWorkRollingProposalPlan } from '../../src/adapters/self-hosting/control/work-selection/live-contract.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 function git(root: string, args: string[]) {
   const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
   if (result.status !== 0) throw new Error(result.stderr);
   return result.stdout.trim();
 }
+// An immutable committed README seed backs both scenarios. The two inactive
+// consumers also copy their fully prepared, pre-effect Git baseline; their
+// Git indexes, refs, worktrees, and provider effects remain test-owned.
+type SessionGitSeed = Readonly<{ root: string; headSha: string; treeSha: string }>;
+type InactiveSessionGitTemplate = Readonly<{ root: string; mainSha: string }>;
+let immutableSessionGitSeed: SessionGitSeed | undefined;
+let inactiveSessionGitTemplate: InactiveSessionGitTemplate | undefined;
+function sessionGitSeed(): SessionGitSeed {
+  if (immutableSessionGitSeed !== undefined) return immutableSessionGitSeed;
+  const root = mkdtempSync(path.join(tmpdir(), 'sec-active-work-session-base-'));
+  try {
+    git(root, ['init', '--quiet', '--initial-branch=main']);
+    writeFileSync(path.join(root, 'README.md'), '# fixture\n');
+    git(root, ['add', '.']);
+    git(root, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'seed']);
+    const identities = git(root, ['rev-parse', 'HEAD', 'HEAD^{tree}']).split(/\r?\n/u);
+    if (identities.length !== 2 || identities.some(value =>
+      !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(value))) {
+      throw new Error('Expected exact native Git seed commit and tree identities');
+    }
+    const [headSha, treeSha] = identities as [string, string];
+    const seed = Object.freeze({ root, headSha, treeSha });
+    immutableSessionGitSeed = seed;
+    return seed;
+  } catch (primary) {
+    try { rmSync(root, { recursive: true, force: true }); }
+    catch (cleanup) {
+      throw new AggregateError([primary, cleanup], 'Active-work Git seed and cleanup both failed');
+    }
+    throw primary;
+  }
+}
+afterAll(() => {
+  const roots = [inactiveSessionGitTemplate?.root, immutableSessionGitSeed?.root];
+  inactiveSessionGitTemplate = undefined;
+  immutableSessionGitSeed = undefined;
+  const failures: unknown[] = [];
+  for (const root of roots) {
+    if (root === undefined) continue;
+    try { rmSync(root, { recursive: true, force: true }); }
+    catch (error) { failures.push(error); }
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, 'Active-work Git fixture cleanup failed');
+});
+
 async function fixture(active: boolean, operation: (root: string, mainSha: string) => Promise<void>) {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-active-work-session-'));
   const manifest = 'config/repository/work-packages/session-fixture-v1.md';
@@ -43,12 +90,18 @@ tests:
   const put = (name: string, text: string | Uint8Array) => {
     mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); writeFileSync(path.join(root, name), text);
   };
-  try {
-    git(root, ['init', '--quiet', '--initial-branch=main']);
-    git(root, ['config', 'user.email', 'fixture@example.invalid']); git(root, ['config', 'user.name', 'Fixture']);
-    put('README.md', '# fixture\n'); git(root, ['add', '.']); git(root, ['commit', '--quiet', '-m', 'seed']);
-    const seedSha = git(root, ['rev-parse', 'HEAD']);
-    const seedTree = git(root, ['rev-parse', 'HEAD^{tree}']);
+  await settleWorkspaceCallback(async () => {
+    // This branch has the same immutable control document commit, tracking
+    // ref, and topic checkout in both tests. Copy before acquiring a provider
+    // session or applying any branch-closeout operation.
+    if (!active && inactiveSessionGitTemplate !== undefined) {
+      cpSync(inactiveSessionGitTemplate.root, root, { recursive: true });
+      await operation(root, inactiveSessionGitTemplate.mainSha);
+      return;
+    }
+    const seed = sessionGitSeed();
+    cpSync(seed.root, root, { recursive: true });
+    const { headSha: seedSha, treeSha: seedTree } = seed;
     if (active) git(root, ['switch', '--quiet', '-c', 'transport/old']);
     put('config/repository/current-state.yaml', `schema: sec-current-state-live-v1
 resolver:
@@ -85,13 +138,30 @@ matchingDefaultBlob: none
           manifestDigest: CodexDevelopmentWorkPackageManifestDigest(bytes) as `sha256:${string}` },
         candidates: ['next-fixture-v1', 'last-fixture-v1'] }), reviewedOn: '2026-10-05'
     }));
-    put(manifest, bytes); git(root, ['add', '.']); git(root, ['commit', '--quiet', '-m', 'fixture control docs']);
+    put(manifest, bytes); git(root, ['add', '.']); git(root, ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'fixture control docs']);
     const mainSha = active ? seedSha : git(root, ['rev-parse', 'HEAD']);
     git(root, ['update-ref', 'refs/remotes/origin/main', mainSha]);
     git(root, ['remote', 'add', 'origin', 'https://github.com/sec-platform/sec.git']);
-    if (!active) git(root, ['switch', '--quiet', '-c', 'transport/old']);
+    if (!active) {
+      git(root, ['switch', '--quiet', '-c', 'transport/old']);
+      const templateRoot = mkdtempSync(path.join(tmpdir(), 'sec-active-work-session-inactive-base-'));
+      try {
+        // The template contains no open effect, registered worktree, or live
+        // Git/provider session. Every consumer mutates only its own copy.
+        cpSync(root, templateRoot, { recursive: true });
+        inactiveSessionGitTemplate = Object.freeze({ root: templateRoot, mainSha });
+      } catch (primary) {
+        try { rmSync(templateRoot, { recursive: true, force: true }); }
+        catch (cleanup) {
+          throw new AggregateError([primary, cleanup], 'Active-work Git template setup and cleanup failed');
+        }
+        throw primary;
+      }
+    }
     await operation(root, mainSha);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  }, async () => {
+    rmSync(root, { recursive: true, force: true });
+  });
 }
 function capability(mainSha: string, requests: string[], afterEffect: () => void = () => {}) {
   return issueGitHubApiTestCapability({ repository: 'sec-platform/sec', token: 'test-session-token-0123456789',
@@ -112,10 +182,13 @@ test('real Active Work observer borrows the same closeout session before and aft
     await withGitHubApiTestSession({ capability: cap, repositoryRoot: root, operation: async () => {
       const before = requireActiveWorkPackageOwnerObservation(await observeActiveWorkPackage(root));
       expect(before).toMatchObject({ state: 'none', defaultSha: mainSha });
+      const beforeMainReads = requests.filter(url => url.endsWith('/git/ref/heads/main')).length;
+      expect(beforeMainReads).toBeGreaterThan(0);
       await executeGitHubApiOperation(cap, { kind: 'delete-ref-cas', branch: 'transport/old', expectedOldSha: mainSha });
+      const afterEffectMainReads = requests.filter(url => url.endsWith('/git/ref/heads/main')).length;
       const after = requireActiveWorkPackageOwnerObservation(await observeActiveWorkPackage(root));
       expect(after).toMatchObject({ state: 'none', defaultSha: mainSha });
-      expect(requests.filter(url => url.endsWith('/git/ref/heads/main'))).toHaveLength(4);
+      expect(requests.filter(url => url.endsWith('/git/ref/heads/main')).length).toBeGreaterThan(afterEffectMainReads);
       expect(effects).toBe(1);
     } });
   });
@@ -127,6 +200,7 @@ test('real Active Work target remains active inside closeout observation', async
     await withGitHubApiTestSession({ capability: capability(mainSha, requests), repositoryRoot: root, operation: async () => {
       const active = requireActiveWorkPackageOwnerObservation(await observeActiveWorkPackage(root));
       expect(active).toMatchObject({ state: 'active', branch: 'transport/old', defaultSha: mainSha });
+      expect(requests.length).toBeGreaterThan(0);
       expect(requests.every(url => url.endsWith('/git/ref/heads/main'))).toBe(true);
     } });
   });

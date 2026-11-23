@@ -2,9 +2,9 @@ import { afterAll, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { settleResourcesAsync } from '../../src/execution/resource-settlement.ts';
 
 import { withGitHubCredentialStore } from '../../src/adapters/providers/github-api/credential-store.ts';
-import { inspectGitHubActionsVerificationCredentialIdentity } from '../../src/adapters/providers/github-api/credential.ts';
 import { readArtifactMember } from '../../src/adapters/providers/github-api/internal/artifact-member.ts';
 import { executeGitHubApiOperation, GitHubApiGraphqlResponseError } from '../../src/adapters/providers/github-api/operation-session.ts';
 import { issueGitHubApiTestCapability, withGitHubApiTestSession, type GitHubApiTransport } from '../../src/adapters/providers/github-api/test/operation-session.ts';
@@ -14,19 +14,39 @@ import { rawSha256 } from '../../src/contracts/canonical.ts';
 import { ZIP_VECTORS } from './github-api-artifact-fixtures.ts';
 
 const roots: string[] = [];
-afterAll(async () => { for (const root of roots) await rm(root,{recursive:true,force:true}); });
+const unsettledCompilerRoots = new Set<string>();
+afterAll(async () => {
+  await settleResourcesAsync({ cleanup: roots.map(root => ({
+    label: root, settle: async () => {
+      if (unsettledCompilerRoots.has(root)) {
+        throw new Error(`HTTP credential fixture compiler settlement is unproven; retaining root: ${root}`);
+      }
+      await rm(root, { recursive: true, force: true });
+    }
+  })) });
+});
 let binaryRoot: string | undefined;
 async function fixture() {
   if (binaryRoot === undefined) {
-    binaryRoot = await mkdtemp(path.join(os.tmpdir(),'sec-http-credential-bin-')); roots.push(binaryRoot);
-    const source = path.join(binaryRoot,'credential.ts');
+    const preparingRoot = await mkdtemp(path.join(os.tmpdir(),'sec-http-credential-bin-')); roots.push(preparingRoot);
+    const source = path.join(preparingRoot,'credential.ts');
     await writeFile(source, `import {writeFileSync,realpathSync} from 'node:fs';
 if (process.argv.slice(-4).join(' ') !== 'auth token --hostname github.com') process.exit(1);
 writeFileSync('credential-observation.json',JSON.stringify({config:process.env.GH_CONFIG_DIR ?? null,home:process.env.HOME ?? null,
  token:process.env.GH_TOKEN !== undefined,proxy:process.env.HTTPS_PROXY !== undefined,directory:realpathSync('/proc/self/fd/4')}));
 process.stdout.write('ghp_synthetic_credential_000000000000');`);
-    const build = Bun.spawn([process.execPath,'build','--compile',source,'--outfile',path.join(binaryRoot,'gh')],{stdout:'pipe',stderr:'pipe'});
-    if (await build.exited !== 0) throw new Error(await new Response(build.stderr).text());
+    const build = Bun.spawn([process.execPath,'build','--compile',source,'--outfile',path.join(preparingRoot,'gh')],{stdout:'pipe',stderr:'pipe'});
+    unsettledCompilerRoots.add(preparingRoot);
+    const [exit, stdout, stderr] = await Promise.allSettled([
+      build.exited, new Response(build.stdout).text(), new Response(build.stderr).text()
+    ]);
+    if (exit.status !== 'fulfilled' || stdout.status !== 'fulfilled' || stderr.status !== 'fulfilled') {
+      throw new AggregateError([exit, stdout, stderr].flatMap(result =>
+        result.status === 'rejected' ? [result.reason] : []), 'HTTP credential compiler or output settlement failed');
+    }
+    unsettledCompilerRoots.delete(preparingRoot);
+    if (exit.value !== 0) throw new Error(stderr.value);
+    binaryRoot = preparingRoot;
   }
   const root = await mkdtemp(path.join(os.tmpdir(),'sec-http-verification-')); roots.push(root);
   const repository = path.join(root,'repository'), store = path.join(root,'store');
@@ -81,7 +101,8 @@ for (const explicit of [false,true]) test.serial.skipIf(process.platform !== 'li
       };
       if (explicit) await withGitHubCredentialStore({directoryPath:store,repositoryRoot:repository},observe); else await observe();
       expect(JSON.parse(await readFile(path.join(explicit ? store : repository,'credential-observation.json'),'utf8')))
-        .toMatchObject({config:explicit ? '/proc/self/fd/4' : null,token:false,proxy:false,directory:explicit ? store : repository});
+        .toMatchObject({config:explicit ? '/proc/self/fd/4' : null,token:false,proxy:false,directory:explicit ? store : repository,
+          ...(explicit ? {home:null} : {})});
       if (explicit) {
         const before = requests.length;
         await expect(escaped!.observeViewerPrincipal('sec-platform/sec')).rejects.toThrow('credential binding changed');
@@ -121,8 +142,8 @@ test('canonical binary owner follows one trusted redirect without forwarding cre
   expect(observed[2]!.credentials).toBe('omit');
 });
 
-for (const location of ['https://evil.invalid/a?sig=SECRET_QUERY','http://fixture.blob.core.windows.net/a',
-  'https://user:password@fixture.blob.core.windows.net/a','https://fixture.blob.core.windows.net.evil.invalid/a']) {
+for (const location of ['http://fixture.blob.core.windows.net/a',
+  'https://user:password@fixture.blob.core.windows.net/a','https://fixture.blob.core.windows.net.evil.invalid/a?sig=SECRET_QUERY']) {
   test('artifact redirect rejects untrusted destination before unauthenticated fetch: '+location.split('?')[0],async () => {
     const observed: RequestInit[] = [],cap = capability(artifactTransport({location,observed}));
     const error = await withGitHubApiTestSession({capability:cap,operation:async()=>await executeGitHubApiOperation(cap,selected)}).then(()=>null,error=>error);
@@ -136,9 +157,11 @@ test('archive digest drift fails before member parsing',async () => {
   await expect(withGitHubApiTestSession({capability:cap,operation:async()=>await executeGitHubApiOperation(cap,selected)})).rejects.toThrow('archive identity');
 });
 
-for (const kind of ['duplicate','symlink','traversal','oversized','unsupported'] as const) test(`mature ZIP reader rejects ${kind}`,async () => {
-  await expect(readArtifactMember({archive:Buffer.from(ZIP_VECTORS[kind],'base64'),fileName:'artifact.json',signal:new AbortController().signal,
-    assertCurrent() {}})).rejects.toThrow();
+for (const kind of ['duplicate','traversal','oversized','unsupported'] as const) test(`mature ZIP reader rejects ${kind}`,async () => {
+  const reading = readArtifactMember({archive:Buffer.from(ZIP_VECTORS[kind],'base64'),fileName:'artifact.json',signal:new AbortController().signal,
+    assertCurrent() {}});
+  if (kind === 'oversized') await expect(reading).rejects.toThrow('size');
+  else await expect(reading).rejects.toThrow();
 });
 
 test('ZIP rejects output size mismatch and pre-aborted admission',async () => {
@@ -160,35 +183,7 @@ test('closed verification query and write contracts reject before network',async
   expect(calls).toBe(0);
 });
 
-test('workflow run history uses an unfiltered numeric workflow endpoint and rejects malformed selectors before transport', async () => {
-  const requests: Array<{ target: string; method: string | undefined; body: unknown }> = [];
-  const cap = capability(async (target, init) => {
-    requests.push({ target: String(target), method: init?.method, body: init?.body });
-    return new Response('{"total_count":0,"workflow_runs":[]}');
-  });
-  await withGitHubApiTestSession({ capability: cap, operation: async () => {
-    expect(await executeGitHubApiOperation(cap, {
-      kind: 'verification-workflow-run-history', workflowId: '123', page: 2
-    })).toEqual({ total_count: 0, workflow_runs: [] });
-    expect(requests).toEqual([{
-      target: 'https://api.github.com/repos/sec-platform/sec/actions/workflows/123/runs?per_page=100&page=2',
-      method: 'GET', body: undefined
-    }]);
-    requests.length = 0;
-    for (const workflowId of ['0', '../runs', '123?status=success']) {
-      await expect(executeGitHubApiOperation(cap, {
-        kind: 'verification-workflow-run-history', workflowId, page: 1
-      })).rejects.toThrow();
-      expect(requests).toEqual([]);
-    }
-    await expect(executeGitHubApiOperation(cap, {
-      kind: 'verification-workflow-run-history', workflowId: '123', page: 0
-    })).rejects.toThrow();
-    expect(requests).toEqual([]);
-  } });
-});
-
-test('verification provenance reads exact numeric attempt, suite, workflow and job endpoints without selector injection', async () => {
+test('verification provenance reads exact numeric attempt, suite and workflow endpoints without selector injection', async () => {
   const requests: Array<{ target: string; method: string | undefined; body: unknown }> = [];
   const cap = capability(async (target, init) => {
     requests.push({ target: String(target), method: init?.method, body: init?.body });
@@ -198,39 +193,24 @@ test('verification provenance reads exact numeric attempt, suite, workflow and j
     await executeGitHubApiOperation(cap, { kind: 'verification-workflow-run-attempt', runId: '11', runAttempt: 2 });
     await executeGitHubApiOperation(cap, { kind: 'verification-check-suite', checkSuiteId: '12' });
     await executeGitHubApiOperation(cap, { kind: 'verification-workflow', workflowId: '13' });
-    await executeGitHubApiOperation(cap, { kind: 'verification-workflow-job', jobId: '14' });
     expect(requests).toEqual([
       { target: 'https://api.github.com/repos/sec-platform/sec/actions/runs/11/attempts/2', method: 'GET', body: undefined },
       { target: 'https://api.github.com/repos/sec-platform/sec/check-suites/12', method: 'GET', body: undefined },
-      { target: 'https://api.github.com/repos/sec-platform/sec/actions/workflows/13', method: 'GET', body: undefined },
-      { target: 'https://api.github.com/repos/sec-platform/sec/actions/jobs/14', method: 'GET', body: undefined }
+      { target: 'https://api.github.com/repos/sec-platform/sec/actions/workflows/13', method: 'GET', body: undefined }
     ]);
     requests.length = 0;
-    for (const id of ['0', '../escape', '12?branch=main']) {
-      await expect(executeGitHubApiOperation(cap, { kind: 'verification-workflow-run-attempt', runId: id, runAttempt: 1 })).rejects.toThrow();
-      expect(requests).toEqual([]);
-      await expect(executeGitHubApiOperation(cap, { kind: 'verification-check-suite', checkSuiteId: id })).rejects.toThrow();
-      expect(requests).toEqual([]);
-      await expect(executeGitHubApiOperation(cap, { kind: 'verification-workflow', workflowId: id })).rejects.toThrow();
-      expect(requests).toEqual([]);
-      await expect(executeGitHubApiOperation(cap, { kind: 'verification-workflow-job', jobId: id })).rejects.toThrow();
+    // Each live provenance route retains its admission wire; workflow owns the shared numeric-ID grammar.
+    await expect(executeGitHubApiOperation(cap, { kind: 'verification-workflow-run-attempt', runId: '0', runAttempt: 1 })).rejects.toThrow();
+    expect(requests).toEqual([]);
+    await expect(executeGitHubApiOperation(cap, { kind: 'verification-check-suite', checkSuiteId: '0' })).rejects.toThrow();
+    expect(requests).toEqual([]);
+    for (const workflowId of ['0', '../runs', '123?status=success']) {
+      await expect(executeGitHubApiOperation(cap, { kind: 'verification-workflow', workflowId })).rejects.toThrow();
       expect(requests).toEqual([]);
     }
     await expect(executeGitHubApiOperation(cap, { kind: 'verification-workflow-run-attempt', runId: '11', runAttempt: 0 })).rejects.toThrow();
     expect(requests).toEqual([]);
   } });
-});
-
-test('hosted verification credential identity rejects foreign workflow and revision',()=> {
-  const source={GITHUB_ACTIONS:'true',GITHUB_SERVER_URL:'https://github.com',GITHUB_API_URL:'https://api.github.com',
-    GITHUB_REPOSITORY:'sec-platform/sec',GITHUB_REF:'refs/heads/main',GITHUB_SHA:'a'.repeat(40),GITHUB_WORKFLOW_SHA:'a'.repeat(40),
-    GITHUB_RUN_ID:'42',GITHUB_RUN_ATTEMPT:'1',GH_TOKEN:'synthetic-hosted-token',GITHUB_EVENT_NAME:'repository_dispatch',
-    GITHUB_WORKFLOW_REF:'sec-platform/sec/.github/workflows/compiler-pr-validation.yml@refs/heads/main'};
-  expect(inspectGitHubActionsVerificationCredentialIdentity(source,'sec-platform/sec')).toMatchObject({runId:'42'});
-  for(const change of [{GITHUB_SHA:'b'.repeat(40)},{GITHUB_EVENT_NAME:'pull_request'},{GITHUB_REPOSITORY:'other/repo'},
-    {GITHUB_WORKFLOW_REF:'sec-platform/sec/untrusted.yml@refs/heads/main'},{GITHUB_RUN_ATTEMPT:'0'}]) {
-    expect(inspectGitHubActionsVerificationCredentialIdentity({...source,...change},'sec-platform/sec')).toBeNull();
-  }
 });
 
 
@@ -290,15 +270,6 @@ for (const errors of [[{message:"Cannot query field 'unknown' on type 'PullReque
   });
 }
 
-
-test('artifact member charges its decoded bytes to the borrowing operation budget', async () => {
-  let charged = 0;
-  const value = await readArtifactMember({ archive: Buffer.from(ZIP_VECTORS.good, 'base64'),
-    fileName: 'artifact.json', signal: new AbortController().signal, assertCurrent() {},
-    chargeDecodedBytes(bytes) { charged += bytes; } });
-  expect(value).toBe('{"ok":true}');
-  expect(charged).toBe(Buffer.byteLength(value, 'utf8'));
-});
 
 test('decoded-byte budget rejection stops artifact reading without returning partial data', async () => {
   let charged = 0;

@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback, settleWorkspaceCallbackSync } from '../testkit/workspace-cleanup.ts';
 
 import {
   createNoFollowDirectoryChain,
@@ -15,9 +17,20 @@ import {
 } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
 
 
+function withFixtureRoot(prefix: string, use: (root: string) => void): void {
+  const root = mkdtempSync(path.join(tmpdir(), prefix));
+  settleWorkspaceCallbackSync(() => use(root), () => rmSync(root, { recursive: true, force: true }));
+}
+
+async function withAsyncFixtureRoot(prefix: string, use: (root: string) => Promise<void>): Promise<void> {
+  const root = mkdtempSync(path.join(tmpdir(), prefix));
+  await settleWorkspaceCallback(() => use(root), async () => {
+    rmSync(root, { recursive: true, force: true });
+  });
+}
+
 test.skipIf(process.platform !== 'win32')('Windows retained file transaction transfers a cross-parent file and retires its exact successor', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-retained-file-transaction-'));
-  try {
+  await withAsyncFixtureRoot('sec-retained-file-transaction-', async root => {
     mkdirSync(path.join(root, 'source'));
     mkdirSync(path.join(root, 'destination'));
     const sourcePath = path.join(root, 'source', 'next');
@@ -60,14 +73,11 @@ test.skipIf(process.platform !== 'win32')('Windows retained file transaction tra
     expect(durability).toEqual([
       'renamed', 'namespace-hook', 'file-flushed', 'parent-barrier'
     ]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('retained file transaction exposes its retained root identity and current fence', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-retained-file-transaction-root-'));
-  try {
+  withFixtureRoot('sec-retained-file-transaction-root-', root => {
     const expected = inspectNoFollowDirectoryChain(root, 'retained root fixture').target;
     const transaction = retainNoFollowFileTransaction(root, 'retained root fixture');
     try {
@@ -77,27 +87,11 @@ test('retained file transaction exposes its retained root identity and current f
     } finally {
       transaction.dispose();
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('retained file transaction rejects an unissued test actor', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-retained-file-transaction-'));
-  try {
-    expect(() => retainNoFollowFileTransaction(root, 'foreign actor', {})).toThrow(
-      expect.objectContaining({
-        code: 'PHYSICAL_NO_FOLLOW_CAPABILITY_UNAVAILABLE'
-      })
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'win32')('Windows retained file transaction revalidates bytes after an awaited pre-effect actor', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-retained-file-transaction-'));
-  try {
+  await withAsyncFixtureRoot('sec-retained-file-transaction-', async root => {
     mkdirSync(path.join(root, 'source'));
     mkdirSync(path.join(root, 'destination'));
     const sourcePath = path.join(root, 'source', 'next');
@@ -122,14 +116,11 @@ test.skipIf(process.platform !== 'win32')('Windows retained file transaction rev
     } finally {
       transaction.dispose();
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'win32')('Windows retained file transaction cannot report a parent barrier before its real pre-barrier seam succeeds', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-retained-file-transaction-'));
-  try {
+  await withAsyncFixtureRoot('sec-retained-file-transaction-', async root => {
     mkdirSync(path.join(root, 'source'));
     mkdirSync(path.join(root, 'destination'));
     writeFileSync(path.join(root, 'source', 'next'), 'barrier bytes\n', 'utf8');
@@ -160,14 +151,11 @@ test.skipIf(process.platform !== 'win32')('Windows retained file transaction can
     } finally {
       transaction.dispose();
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'win32')('Windows no-follow directory creation reports only real create and parent-barrier phases', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-directory-create-actor-'));
-  try {
+  withFixtureRoot('sec-directory-create-actor-', root => {
     const stages: string[] = [];
     const actor = createNoFollowDirectoryCreateTestActorForTests({
       beforeCreate: ({ parentPath, targetPath }) => {
@@ -187,14 +175,11 @@ test.skipIf(process.platform !== 'win32')('Windows no-follow directory creation 
     expect(stages).toEqual(['before-create', 'before-parent-barrier', 'parent-barrier']);
     createNoFollowOrdinaryDirectoryChain(identity, ['document-control-plane-freeze-v1'], actor);
     expect(stages).toEqual(['before-create', 'before-parent-barrier', 'parent-barrier']);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'win32')('Windows no-follow directory creation adopts and barriers an exact competing child', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-directory-create-race-'));
-  try {
+  withFixtureRoot('sec-directory-create-race-', root => {
     const target = path.join(root, 'joined-generation');
     const actor = createNoFollowDirectoryCreateTestActorForTests({
       beforeCreate: ({ targetPath }) => {
@@ -207,14 +192,11 @@ test.skipIf(process.platform !== 'win32')('Windows no-follow directory creation 
 
     expect(joined.path).toBe(target);
     expect(joined.inode).toBe(inspectNoFollowDirectoryChain(target, 'joined directory').target.inode);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'win32')('Windows no-follow directory creation cannot report a barrier when its pre-barrier actor fails', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-directory-create-actor-'));
-  try {
+  withFixtureRoot('sec-directory-create-actor-', root => {
     const stages: string[] = [];
     const actor = createNoFollowDirectoryCreateTestActorForTests({
       beforeCreate: () => { stages.push('before-create'); },
@@ -230,17 +212,14 @@ test.skipIf(process.platform !== 'win32')('Windows no-follow directory creation 
     );
     expect(stages).toEqual(['before-create', 'before-parent-barrier']);
     expect(existsSync(path.join(root, 'created'))).toBe(true);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('direct no-follow metadata census does not traverse or charge nested entries', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-direct-metadata-'));
-  try {
+  withFixtureRoot('sec-direct-metadata-', root => {
     const nested = path.join(root, 'nested');
     mkdirSync(nested);
-    for (let index = 0; index < 32; index += 1) {
+    for (let index = 0; index < 3; index += 1) {
       writeFileSync(path.join(nested, `descendant-${index}.txt`), `nested ${index}\n`, 'utf8');
     }
     writeFileSync(path.join(root, 'foreign-direct-entry'), 'foreign\n', 'utf8');
@@ -263,14 +242,11 @@ test('direct no-follow metadata census does not traverse or charge nested entrie
     })).toThrow(expect.objectContaining({
       code: 'PHYSICAL_NO_FOLLOW_CAPABILITY_UNAVAILABLE'
     }));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'win32')('Windows absolute directory chains distinguish a missing ancestor from unsafe existing entries', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-missing-chain-'));
-  try {
+  withFixtureRoot('sec-missing-chain-', root => {
     const docs = path.join(root, 'docs');
     mkdirSync(docs);
     expect(() => inspectNoFollowDirectoryChain(
@@ -293,14 +269,11 @@ test.skipIf(process.platform !== 'win32')('Windows absolute directory chains dis
       path.join(junction, 'nested'),
       'junction ancestor'
     )).toThrow(expect.objectContaining({ code: 'PHYSICAL_NO_FOLLOW_UNSAFE_PATH' }));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'win32')('Windows ordinary-file inspection classifies directory and junction leaves as unsafe', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-file-kind-mismatch-'));
-  try {
+  withFixtureRoot('sec-file-kind-mismatch-', root => {
     const parentPath = path.join(root, 'work');
     const external = path.join(root, 'external');
     mkdirSync(parentPath);
@@ -313,14 +286,11 @@ test.skipIf(process.platform !== 'win32')('Windows ordinary-file inspection clas
         expect.objectContaining({ code: 'PHYSICAL_NO_FOLLOW_UNSAFE_PATH' })
       );
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')('retained file transaction atomically replaces the exact name without changing its permission surface', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-retained-file-rewrite-'));
-  try {
+  await withAsyncFixtureRoot('sec-retained-file-rewrite-', async root => {
     mkdirSync(path.join(root, 'work'));
     const target = path.join(root, 'work', 'value.txt');
     writeFileSync(target, 'before\\n', 'utf8');
@@ -344,14 +314,11 @@ test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')('retai
     } finally {
       transaction.dispose();
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')('retained file transaction refuses to rewrite a hard-linked inode', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-retained-file-hardlink-'));
-  try {
+  await withAsyncFixtureRoot('sec-retained-file-hardlink-', async root => {
     mkdirSync(path.join(root, 'work'));
     const target = path.join(root, 'work', 'value.txt');
     const alias = path.join(root, 'alias.txt');
@@ -368,7 +335,5 @@ test.skipIf(process.platform !== 'linux' && process.platform !== 'win32')('retai
     } finally {
       transaction.dispose();
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });

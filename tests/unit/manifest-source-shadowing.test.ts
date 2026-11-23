@@ -1,8 +1,9 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
 import { Command } from 'commander';
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import YAML from 'yaml';
 import { captureManifestSelection, resolveCapturedManifestSelection, resolveGraph } from '../../src/adapters/workspace/resolve-graph.ts';
 import { loadAllManifests, loadManifestById, loadManifestForResolvedBlock } from '../../src/adapters/workspace/sources/load-manifest.ts';
 import { manifestCache } from '../../src/adapters/workspace/sources/manifest-cache.ts';
@@ -13,12 +14,15 @@ import { requireLockFileSchema } from '../../src/compiler/contract/lock-schema.t
 import { resolveManifestGraph } from '../../src/compiler/resolve/manifest-graph.ts';
 import { prepareManifestResolution } from '../../src/compiler/resolve/resolve-plan.ts';
 import { registerCoreWorkspaceCommands } from '../../src/entry/cli/register-core-workspace-commands.ts';
+import { settleResources } from '../../src/execution/resource-settlement.ts';
 import { buildReviewLock } from '../helpers/review-fixtures.ts';
 
 const roots: string[] = [];
 afterEach(() => {
   manifestCache.clear();
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  settleResources({ cleanup: roots.splice(0).map(root => ({
+    label: root, settle: () => rmSync(root, { recursive: true, force: true })
+  })) });
 });
 
 function fixture() {
@@ -64,6 +68,26 @@ test('source order explicitly chooses the same winner and ordered shadows for ad
     expect(Object.isFrozen(addressed.registryResolution!.shadowed[0])).toBe(true);
     expect(Object.isFrozen(catalog[0]!.registryResolution!.shadowed)).toBe(false);
   }
+
+  // Mirrored definitions in different source formats retain their own registry identities.
+  const originalPath = path.join(f.workspaceRoot, 'registry-first', 'cache.probe', 'block.manifest.yaml');
+  const mirrorPath = f.write(1, '1.0.0');
+  writeFileSync(mirrorPath, YAML.stringify(JSON.parse(readFileSync(originalPath, 'utf8'))));
+  const firstOnly = { workspaceRoot: f.workspaceRoot, registrySources: [f.registrySources[0]!] };
+  const secondOnly = { workspaceRoot: f.workspaceRoot, registrySources: [f.registrySources[1]!] };
+  const first = loadManifestById('cache/probe', firstOnly);
+  const second = loadManifestById('cache/probe', secondOnly);
+  expect(first.manifest).toEqual(second.manifest);
+  expect(first.registrySourceId).toBe('first');
+  expect(second.registrySourceId).toBe('second');
+  expect(first.registryRoot).not.toBe(second.registryRoot);
+  for (const registrySources of [[f.registrySources[0]!, f.registrySources[1]!],
+    [f.registrySources[1]!, f.registrySources[0]!]]) {
+    const options = { workspaceRoot: f.workspaceRoot, registrySources };
+    const expectedSource = registrySources[0]!.id;
+    expect(loadManifestById('cache/probe', options).registrySourceId).toBe(expectedSource);
+    expect((await loadAllManifests(options))[0]!.registrySourceId).toBe(expectedSource);
+  }
 });
 
 test('order and metadata changes rebuild only invocation diagnostics without contaminating the cached winner', async () => {
@@ -74,10 +98,10 @@ test('order and metadata changes rebuild only invocation diagnostics without con
   f.write(1, '2.1.0');
   const reordered = { ...f, registrySources: [f.registrySources[0]!, f.registrySources[2]!, f.registrySources[1]!] };
   const next = loadManifestById('cache/probe', reordered);
-  expect(next.manifest).toBe(original.manifest);
+  expect(next.manifest).toEqual(original.manifest);
   expect(first.registryResolution!.shadowed).toEqual([shadow('2.0.0', 'second'), shadow('3.0.0', 'third')]);
   expect(next.registryResolution!.shadowed).toEqual([shadow('3.0.0', 'third'), shadow('2.1.0', 'second')]);
-  expect(loadManifestById('cache/probe', single)).toBe(original);
+  expect(loadManifestById('cache/probe', single)).toEqual(original);
   expect(original.registryResolution).toBeUndefined();
   const catalog = await loadAllManifests(reordered);
   catalog[0]!.registryResolution!.shadowed[0]!.version = 'caller-only';
@@ -102,7 +126,7 @@ test('version eligibility excludes mismatching roots and validates lower version
   const entry = loadManifestById('cache/probe', options);
   expect(entry.registrySourceId).toBe('second');
   expect(entry.manifest.version).toBe('4.0.0');
-  expect(entry.manifestPath).toContain('versions/4.0.0/block.manifest.yaml');
+  expect(entry.manifestPath).toBe(path.join(f.workspaceRoot, 'registry-second', 'cache.probe', 'versions', '4.0.0', 'block.manifest.yaml'));
   expect(entry.registryResolution).toEqual({ policy: 'source-order', shadowed: [shadow('4.0.0', 'third')] });
   f.write(2, '3.0.0', '4.0.0');
   expect(() => loadManifestById('cache/probe', options)).toThrow(expect.objectContaining({ code: 'MANIFEST-SCHEMA-022' }));
@@ -114,13 +138,26 @@ test('disappearing lower sources clear diagnostics and pinned reload never expan
   const block = prepareManifestResolution(f.workspaceRoot, [first], [first]).resolvedBlocks[0]!;
   f.write(1, '2.0.0', undefined, { unknownField: true });
   const pinned = loadManifestForResolvedBlock(f.workspaceRoot, block);
-  expect(pinned.registrySourceId).toBe('first');
+  expect(pinned).toMatchObject({
+    registrySourceId: 'first', registryKind: 'private', registryLocation: 'workspace', registryPath: 'registry-first',
+    manifest: { id: 'cache/probe', version: '1.0.0' }
+  });
   expect(pinned.registryResolution).toBeUndefined();
   unlinkSync(path.join(f.workspaceRoot, 'registry-second', 'cache.probe', 'block.manifest.yaml'));
   unlinkSync(path.join(f.workspaceRoot, 'registry-third', 'cache.probe', 'block.manifest.yaml'));
   expect(loadManifestById('cache/probe', f).registryResolution).toBeUndefined();
   expect(first.registryResolution!.shadowed).toHaveLength(2);
 });
+
+function expectRegistrySelection(output: readonly string[], secondVersion: '2.0.0' | '2.1.0') {
+  const rows = output.flatMap(value => value.split('\n')).filter(line => /^Registry\s+cache\/probe:/u.test(line));
+  expect(rows).toHaveLength(1);
+  const row = rows[0]!;
+  expect(row).toMatch(/^Registry\s+cache\/probe:\s+first@1\.0\.0\s+selected\s+by\s+source-order(?=\s|[,;]|$)/u);
+  const shadowed = /(?:^|[\s;])shadowed:\s*([^;]*)/u.exec(row)?.[1];
+  expect(shadowed).toMatch(new RegExp(`(?:^|[\\s,;])second@${secondVersion.replaceAll('.', '\\.')}\\s+\\(workspace:registry-second\\)(?=$|[\\s,;])`, 'u'));
+  expect(shadowed).toMatch(/(?:^|[\s,;])third@3\.0\.0\s+\(workspace:registry-third\)(?=$|[\s,;])/u);
+}
 
 test.serial('real add and resolve diagnostics display current addressed and dependency shadows without changing the persisted lock', async () => {
   const f = fixture();
@@ -156,7 +193,7 @@ test.serial('real add and resolve diagnostics display current addressed and depe
       })
     });
     await program.parseAsync(['add', 'cache/probe'], { from: 'user' });
-    expect(output.join('\n')).toContain('Registry cache/probe: first@1.0.0 selected by source-order; shadowed: second@2.0.0 (workspace:registry-second), third@3.0.0 (workspace:registry-third)');
+    expectRegistrySelection(output, '2.0.0');
     expect(plan.blocks).toEqual([{ id: 'cache/probe', version: '1.0.0' }]);
 
     // Keep the client and its private provider explicit; source diagnostics are separate from authorization.
@@ -171,8 +208,8 @@ test.serial('real add and resolve diagnostics display current addressed and depe
     output.length = 0;
     await program.parseAsync(['resolve'], { from: 'user' });
     expect(persisted).toBe(true);
-    expect(output.join('\n')).toContain('Resolved 2 blocks');
-    expect(output.join('\n')).toContain('Registry cache/probe: first@1.0.0 selected by source-order; shadowed: second@2.1.0 (workspace:registry-second), third@3.0.0 (workspace:registry-third)');
+    expect(output.join('\n')).toMatch(/Resolved\s+2\s+blocks(?=\s|$)/u);
+    expectRegistrySelection(output, '2.1.0');
     expect(output.join('\n')).not.toContain('second@2.0.0');
   } finally { log.mockRestore(); }
 });
@@ -212,24 +249,24 @@ test('duplicate selected identity compares manifest authority rather than invoca
   expect(() => resolveManifestGraph([selected, changed], [])).toThrow(expect.objectContaining({ code: 'RESOLVE-CONFLICT-004' }));
 });
 
-for (const warm of [false, true]) {
-  for (const reversed of [false, true]) {
-    test(`source-order diagnostics preserve same-version definition rejection (${warm ? 'warm' : 'cold'}, ${reversed ? 'reverse' : 'forward'})`, async () => {
-      const f = fixture();
-      f.write(1, '1.0.0');
-      const registrySources = reversed ? [...f.registrySources].reverse() : f.registrySources;
-      const options = { workspaceRoot: f.workspaceRoot, registrySources };
-      if (warm) {
-        const admitted = loadManifestById('cache/probe', options);
-        expect(admitted.registryResolution!.shadowed).toHaveLength(2);
-        await loadAllManifests(options);
-      }
-      // Even a shadowed, stack-incompatible body must be rejected when its
-      // stable ID/version contradicts another source. Order is not authority.
-      f.write(1, '1.0.0', undefined, { stackProfiles: ['other-stack'], provides: ['different/capability'] });
-      expect(() => loadManifestById('cache/probe', options))
-        .toThrow(expect.objectContaining({ code: 'RESOLVE-CONFLICT-004' }));
-      await expect(loadAllManifests(options)).rejects.toMatchObject({ code: 'RESOLVE-CONFLICT-004' });
-    });
-  }
+// Keep a cold selected-source conflict and a warm conflict wholly among shadows.
+// Source ordering is already checked in both directions by the success case.
+for (const { warm, reversed } of [{ warm: false, reversed: false }, { warm: true, reversed: true }]) {
+  test(`source-order diagnostics preserve same-version definition rejection (${warm ? 'warm' : 'cold'}, ${reversed ? 'reverse' : 'forward'})`, async () => {
+    const f = fixture();
+    f.write(1, '1.0.0');
+    const registrySources = reversed ? [...f.registrySources].reverse() : f.registrySources;
+    const options = { workspaceRoot: f.workspaceRoot, registrySources };
+    if (warm) {
+      const admitted = loadManifestById('cache/probe', options);
+      expect(admitted.registryResolution!.shadowed).toHaveLength(2);
+      await loadAllManifests(options);
+    }
+    // Even a shadowed, stack-incompatible body must be rejected when its
+    // stable ID/version contradicts another source. Order is not authority.
+    f.write(1, '1.0.0', undefined, { stackProfiles: ['other-stack'], provides: ['different/capability'] });
+    expect(() => loadManifestById('cache/probe', options))
+      .toThrow(expect.objectContaining({ code: 'RESOLVE-CONFLICT-004' }));
+    await expect(loadAllManifests(options)).rejects.toMatchObject({ code: 'RESOLVE-CONFLICT-004' });
+  });
 }

@@ -3,12 +3,10 @@ import { expect, test } from 'bun:test';
 import {
   createMainHealthLedger,
   createMainHealthRepairWorkPackagePath,
-  createMainHealthRevision,
   parseMainHealthLedger,
   resolveOrdinaryMainHealthLane,
   resolveRepairMainHealthLane,
-  type MainHealthLedgerInput,
-  type MainHealthSemanticInput
+  type MainHealthLedgerInput
 } from '../../src/adapters/self-hosting/control/main-health/contract.ts';
 
 const SHA_A = '1'.repeat(40);
@@ -77,12 +75,7 @@ function lockedInput(overrides: Partial<MainHealthLedgerInput> = {}): MainHealth
   return healthyInput({ status: 'locked', allowedLanes: [], ...overrides });
 }
 
-function semantic(input: MainHealthLedgerInput): MainHealthSemanticInput {
-  const { producer: _producer, observedAt: _observedAt, expiresAt: _expiresAt, ...value } = input;
-  return value;
-}
-
-test('healthy live exact-main ledger round-trips and exact expiry is allowed', () => {
+test('healthy exact-main ledger preserves codec and live expiry, identity and lane boundaries', () => {
   const ledger = createMainHealthLedger(healthyInput());
   expect(parseMainHealthLedger(JSON.stringify(ledger))).toEqual(ledger);
   const exact = resolveOrdinaryMainHealthLane({
@@ -107,10 +100,7 @@ test('healthy live exact-main ledger round-trips and exact expiry is allowed', (
     status: 'locked', allowed: false,
     observationValidity: 'invalid', reasonCode: 'ledger-expired'
   });
-});
 
-test('MainHealth live main/tree/trust/lane drift locks fail closed', () => {
-  const ledger = createMainHealthLedger(healthyInput());
   const base = {
     ledger,
     now: '2026-08-09T00:30:00.000Z',
@@ -143,6 +133,14 @@ test('MainHealth live main/tree/trust/lane drift locks fail closed', () => {
       observationValidity: 'invalid', reasonCode: 'invalid-ledger'
     });
   }
+  for (const candidate of [
+    { ...ledger, schema: 'unknown' },
+    { ...ledger, extra: true },
+    { ...ledger, healthRevision: D_C },
+    { ...ledger, ledgerDigest: D_C }
+  ]) {
+    expect(() => parseMainHealthLedger(JSON.stringify(candidate))).toThrow();
+  }
 });
 
 test('valid degraded lane denial is distinct from expired or identity-drifted observation', () => {
@@ -174,7 +172,7 @@ test('valid degraded lane denial is distinct from expired or identity-drifted ob
   });
 });
 
-test('MainHealth revision changes for every health decision field', () => {
+test('MainHealth identity binds decision fields while observation provenance only changes its receipt', () => {
   const base = createMainHealthLedger(healthyInput());
   const degradedRevision = createMainHealthLedger(degradedInput()).healthRevision;
   const cases: readonly [string, MainHealthLedgerInput, string?][] = [
@@ -194,11 +192,8 @@ test('MainHealth revision changes for every health decision field', () => {
   for (const [label, candidate, previousRevision = base.healthRevision] of cases) {
     expect(createMainHealthLedger(candidate).healthRevision, label).not.toBe(previousRevision);
   }
-});
 
-test('MainHealth observation provenance changes receipt digest but not health revision', () => {
-  const base = createMainHealthLedger(healthyInput());
-  const cases: readonly [string, Partial<MainHealthLedgerInput>][] = [
+  const provenanceCases: readonly [string, Partial<MainHealthLedgerInput>][] = [
     ['producer identity', { producer: { ...producer(), identity: 'other-runtime' } }],
     ['source run', { producer: { ...producer(), sourceRunId: 'run-2' } }],
     ['source ref', { producer: { ...producer(), sourceRef: 'refs/heads/main@2' } }],
@@ -208,21 +203,12 @@ test('MainHealth observation provenance changes receipt digest but not health re
       expiresAt: '2026-08-09T01:10:00.000Z'
     }]
   ];
-  for (const [label, override] of cases) {
+  for (const [label, override] of provenanceCases) {
     const candidate = createMainHealthLedger(healthyInput(override));
     expect(candidate.healthRevision, label).toBe(base.healthRevision);
     expect(candidate.ledgerDigest, label).not.toBe(base.ledgerDigest);
   }
-  const local = createMainHealthLedger(healthyInput({
-    producer: {
-      ...producer(),
-      sourceTransport: 'trusted-runtime-durable-readback',
-      sourceRunId: 'trusted-main-health-run',
-      sourceRef: 'runtime-state:trusted-main-health/v1/main'
-    }
-  }));
-  expect(local.healthRevision).toBe(base.healthRevision);
-  expect(local.ledgerDigest).not.toBe(base.ledgerDigest);
+
 });
 
 test('live receipt provenance is distinct while historical durable ledgers stay decodable', () => {
@@ -257,47 +243,25 @@ test('MainHealth canonicalizes set ordering and rejects duplicate/unknown member
     .toThrow('invalid');
 });
 
-test('public MainHealth revision helper rejects states the ledger builder rejects', () => {
-  const invalid: readonly [string, MainHealthSemanticInput][] = [
-    ['unknown status', { ...semantic(healthyInput()), status: 'unknown' as never }],
-    ['duplicate fingerprints', { ...semantic(lockedInput()), failureFingerprints: [D_A, D_A] }],
-    ['unknown lane', { ...semantic(healthyInput()), allowedLanes: ['unknown' as never] }],
-    ['incoherent healthy state', { ...semantic(healthyInput()), failureFingerprints: [D_A] }],
-    ['incoherent degraded state', { ...semantic(degradedInput()), owner: null }],
-    ['incoherent locked state', { ...semantic(lockedInput()), allowedLanes: ['repair'] }]
-  ];
-  for (const [label, candidate] of invalid) {
-    expect(() => createMainHealthRevision(candidate), label).toThrow();
-  }
-});
-
 test('MainHealth rejects invalid producer provenance and status invariants', () => {
   const invalid: readonly [string, MainHealthLedgerInput][] = [
+    ['unknown status', healthyInput({ status: 'unknown' as never })],
     ['producer trust mismatch', healthyInput({ producer: { ...producer(), trustRevision: SHA_B } })],
     ['producer transport', healthyInput({ producer: { ...producer(), sourceTransport: 'unknown' as never } })],
     ['producer source digest', healthyInput({ producer: { ...producer(), sourceDigest: 'bad' as never } })],
     ['healthy failure', healthyInput({ failureFingerprints: [D_A] })],
+    ['degraded missing owner', { ...degradedInput(), owner: null }],
     ['degraded ordinary lane', degradedInput({ allowedLanes: ['ordinary'] })],
     ['degraded missing repair', degradedInput({ repairWorkPackage: null })],
-    ['degraded noncanonical repair', degradedInput({ repairWorkPackage: 'config/repository/work-packages/repair-v1.md' })],
     ['locked lane', lockedInput({ allowedLanes: ['repair'] })]
   ];
   for (const [label, candidate] of invalid) {
     expect(() => createMainHealthLedger(candidate), label).toThrow();
   }
+  expect(() => createMainHealthLedger(degradedInput({
+    repairWorkPackage: 'config/repository/work-packages/repair-v1.md'
+  }))).toThrow('repair Work Package identity is not canonical');
   expect(() => createMainHealthLedger(healthyInput({
     expiresAt: '2026-08-09T00:00:00.000Z'
   }))).toThrow('after observedAt');
-});
-
-test('MainHealth parser rejects schema drift, extra fields, and digest tampering', () => {
-  const ledger = createMainHealthLedger(healthyInput());
-  for (const candidate of [
-    { ...ledger, schema: 'unknown' },
-    { ...ledger, extra: true },
-    { ...ledger, healthRevision: D_C },
-    { ...ledger, ledgerDigest: D_C }
-  ]) {
-    expect(() => parseMainHealthLedger(JSON.stringify(candidate))).toThrow();
-  }
 });

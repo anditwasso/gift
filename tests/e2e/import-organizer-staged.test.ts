@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { access, cp, link, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { access, cp, link, mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import pLimit from 'p-limit';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import {
   runCandidateImportCheck,
@@ -50,9 +51,14 @@ function source(order: 'sorted' | 'unsorted', newLine = '\n'): string {
 const repositoryConcurrency = 4;
 const repositorySlot = pLimit(repositoryConcurrency);
 let repositoryTemplateRoot: string | undefined;
-let repositoryTemplateInitializationCount = 0;
-let activeRepositoryCount = 0;
-let peakRepositoryCount = 0;
+let repositoryTemplateHeadSha: string | undefined;
+
+async function settleImportFixtureWrites(writers: readonly Promise<unknown>[]): Promise<void> {
+  const settled = await Promise.allSettled(writers);
+  const failures = settled.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, 'Import fixture writers failed');
+}
 
 async function pathExists(filePath: string): Promise<boolean> {
   try {
@@ -68,15 +74,12 @@ async function createRepositoryTemplate(
   afterDirectoryCreated?: (repoRoot: string) => Promise<void>
 ): Promise<string> {
   const repoRoot = await mkdtemp(path.join(tmpdir(), 'sec-imports-template-'));
-  let ownershipTransferred = false;
   try {
     await afterDirectoryCreated?.(repoRoot);
     git(repoRoot, ['init', '--quiet']);
-    git(repoRoot, ['config', 'user.email', 'tests@example.com']);
-    git(repoRoot, ['config', 'user.name', 'SEC Tests']);
     git(repoRoot, ['config', 'core.autocrlf', 'false']);
     git(repoRoot, ['config', 'core.hooksPath', '.git/hooks']);
-    await Promise.all([
+    const writes = await Promise.allSettled([
       writeFile(path.join(repoRoot, 'tsconfig.json'), `${JSON.stringify({
         compilerOptions: {
           allowImportingTsExtensions: true,
@@ -90,19 +93,24 @@ async function createRepositoryTemplate(
       writeFile(path.join(repoRoot, 'values.ts'), 'export const alpha = 1; export const beta = 2;\n', 'utf8'),
       writeFile(path.join(repoRoot, 'fixture.ts'), source('sorted'), 'utf8')
     ]);
-    git(repoRoot, ['add', '--all']);
-    git(repoRoot, ['commit', '--quiet', '-m', 'initial']);
-    const head = String(git(repoRoot, ['rev-parse', 'HEAD'])).trim();
-    git(repoRoot, ['update-ref', 'refs/remotes/origin/main', head]);
-    ownershipTransferred = true;
-    return repoRoot;
-  } finally {
-    if (!ownershipTransferred) {
-      await rm(repoRoot, { recursive: true, force: true });
+    const writeFailures = writes.flatMap(item => item.status === 'rejected' ? [item.reason] : []);
+    if (writeFailures.length === 1) throw writeFailures[0];
+    if (writeFailures.length > 1) {
+      throw new AggregateError(writeFailures, 'Import template source writes failed');
     }
+    git(repoRoot, ['add', '--all']);
+    git(repoRoot, ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com', 'commit', '--quiet', '-m', 'initial']);
+    // Git resolves HEAD for update-ref; no separate identity query is needed.
+    git(repoRoot, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    return repoRoot;
+  } catch (error) {
+    try { await rm(repoRoot, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Import template setup and cleanup both failed');
+    }
+    throw error;
   }
 }
-
 async function copyRepositoryTemplate(
   copyRepository: (sourceRoot: string, targetRoot: string) => Promise<void> = async (
     sourceRoot,
@@ -119,71 +127,55 @@ async function copyRepositoryTemplate(
     throw new Error('Import organizer repository template is unavailable');
   }
   const repoRoot = await mkdtemp(path.join(tmpdir(), 'sec-imports-case-'));
-  await rm(repoRoot, { recursive: true, force: true });
-  let ownershipTransferred = false;
   try {
+    await rm(repoRoot, { recursive: true, force: true });
     await copyRepository(repositoryTemplateRoot, repoRoot);
-    ownershipTransferred = true;
     return repoRoot;
-  } finally {
-    if (!ownershipTransferred) {
-      await rm(repoRoot, { recursive: true, force: true });
+  } catch (error) {
+    try { await rm(repoRoot, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Import template copy and cleanup both failed');
     }
+    throw error;
   }
 }
 
 beforeAll(async () => {
   repositoryTemplateRoot = await createRepositoryTemplate();
-  repositoryTemplateInitializationCount += 1;
-});
-
-afterAll(async () => {
-  try {
-    expect(repositoryTemplateInitializationCount).toBe(1);
-    expect(activeRepositoryCount).toBe(0);
-    expect(peakRepositoryCount).toBeGreaterThan(0);
-    expect(peakRepositoryCount).toBeLessThanOrEqual(repositoryConcurrency);
-  } finally {
-    if (repositoryTemplateRoot) {
-      await rm(repositoryTemplateRoot, { recursive: true, force: true });
-      repositoryTemplateRoot = undefined;
-    }
+  repositoryTemplateHeadSha = String(git(repositoryTemplateRoot, ['rev-parse', 'HEAD'])).trim();
+  if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(repositoryTemplateHeadSha)) {
+    throw new Error('Expected one exact native Git template HEAD');
   }
 });
 
+afterAll(async () => {
+  if (repositoryTemplateRoot) {
+    await rm(repositoryTemplateRoot, { recursive: true, force: true });
+    repositoryTemplateRoot = undefined;
+  }
+  repositoryTemplateHeadSha = undefined;
+});
+
 async function stagedBytes(repoRoot: string, fileName: string): Promise<Buffer> {
-  const objectId = String(git(repoRoot, ['rev-parse', `:${fileName}`])).trim();
-  return git(repoRoot, ['cat-file', 'blob', objectId], { bytes: true }) as Buffer;
+  // Git cat-file resolves the exact stage-0 index blob without a separate rev-parse.
+  return git(repoRoot, ['cat-file', 'blob', `:${fileName}`], { bytes: true }) as Buffer;
 }
 
-async function withRepositoryActivity<T>(run: () => Promise<T>): Promise<T> {
+async function withRepository(run: (repoRoot: string, templateHeadSha: string) => Promise<void>): Promise<void> {
   return repositorySlot(async () => {
-    activeRepositoryCount += 1;
-    peakRepositoryCount = Math.max(peakRepositoryCount, activeRepositoryCount);
-    try {
-      return await run();
-    } finally {
-      activeRepositoryCount -= 1;
-    }
-  });
-}
-
-async function withRepository(run: (repoRoot: string) => Promise<void>): Promise<void> {
-  return withRepositoryActivity(async () => {
     let repoRoot: string | undefined;
-    try {
+    return settleWorkspaceCallback(async () => {
       repoRoot = await copyRepositoryTemplate();
-      await run(repoRoot);
-    } finally {
-      if (repoRoot) {
-        await rm(repoRoot, { recursive: true, force: true });
-      }
-    }
+      if (repositoryTemplateHeadSha === undefined) throw new Error('Missing Git template HEAD');
+      await run(repoRoot, repositoryTemplateHeadSha);
+    }, async () => {
+      if (repoRoot !== undefined) await rm(repoRoot, { recursive: true, force: true });
+    });
   });
 }
 
 test.concurrent('fixture creators remove partial repositories before ownership transfer', async () => {
-  await withRepositoryActivity(async () => {
+  await repositorySlot(async () => {
     let failedTemplateRoot = '';
     await expect(createRepositoryTemplate(async (repoRoot) => {
       failedTemplateRoot = repoRoot;
@@ -209,40 +201,24 @@ test.concurrent('fixture creators remove partial repositories before ownership t
   });
 });
 
-test.concurrent('staged organizer selects pre-commit changes without rewriting a matching working tree', async () => {
-  await withRepository(async (repoRoot) => {
-    const fixturePath = path.join(repoRoot, 'fixture.ts');
-    const staged = `${source('unsorted')}export const stagedChange = answer;\n`;
-    const expected = `${source('sorted')}export const stagedChange = answer;\n`;
-    await writeFile(fixturePath, staged, 'utf8');
-    git(repoRoot, ['add', 'fixture.ts']);
-
-    expect(await runStagedIndexOnlyImportOrganizer(repoRoot)).toBe(0);
-
-    expect(await stagedBytes(repoRoot, 'fixture.ts')).toEqual(Buffer.from(expected));
-    expect(await readFile(fixturePath)).toEqual(Buffer.from(staged));
-    expect(String(git(repoRoot, ['diff', '--cached', '--name-only'])).trim()).toBe('fixture.ts');
-  });
-});
-
 test.concurrent('candidate organizer repairs the complete amended commit diff instead of only the staged delta', async () => {
-  await withRepository(async (repoRoot) => {
+  await withRepository(async (repoRoot, templateHeadSha) => {
     const fixturePath = path.join(repoRoot, 'fixture.ts');
-    const candidateBase = String(git(repoRoot, ['rev-parse', 'HEAD'])).trim();
+    const candidateBase = templateHeadSha;
     const committed = `${source('unsorted')}export const committedChange = answer;\n`;
     const expected = `${source('sorted')}export const committedChange = answer;\n`;
     await writeFile(fixturePath, committed, 'utf8');
-    git(repoRoot, ['add', 'fixture.ts']);
-    git(repoRoot, ['commit', '--quiet', '-m', 'legacy candidate']);
+    git(repoRoot, ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com',
+      'commit', '--quiet', '-m', 'legacy candidate', '--', 'fixture.ts']);
     await writeFile(path.join(repoRoot, 'README.md'), 'amend metadata\n', 'utf8');
     git(repoRoot, ['add', 'README.md']);
     const contexts: string[] = [];
 
-    expect(await runStagedIndexOnlyImportOrganizer(repoRoot, {
+    expect(await runCandidateImportOrganizer(repoRoot, {
       candidateContext: (mode) => {
         contexts.push(mode);
       }
-    }, { candidateBase })).toBe(0);
+    }, {})).toBe(0);
 
     expect(await stagedBytes(repoRoot, 'fixture.ts')).toEqual(Buffer.from(expected));
     expect(await readFile(fixturePath)).toEqual(Buffer.from(committed));
@@ -259,32 +235,10 @@ test.concurrent('candidate organizer repairs the complete amended commit diff in
   });
 });
 
-test.concurrent('candidate organizer derives the branch merge-base without an ambient base variable', async () => {
-  await withRepository(async (repoRoot) => {
-    const fixturePath = path.join(repoRoot, 'fixture.ts');
-    const candidateBase = String(git(repoRoot, ['rev-parse', 'HEAD'])).trim();
-    git(repoRoot, ['update-ref', 'refs/remotes/origin/main', candidateBase]);
-    const committed = `${source('unsorted')}export const committedChange = answer;\n`;
-    const expected = `${source('sorted')}export const committedChange = answer;\n`;
-    await writeFile(fixturePath, committed, 'utf8');
-    git(repoRoot, ['add', 'fixture.ts']);
-    git(repoRoot, ['commit', '--quiet', '--no-verify', '-m', 'legacy candidate']);
-    await writeFile(path.join(repoRoot, 'README.md'), 'final candidate metadata\n', 'utf8');
-    git(repoRoot, ['add', 'README.md']);
-
-    expect(await runCandidateImportOrganizer(repoRoot, {}, {})).toBe(0);
-
-    expect(await stagedBytes(repoRoot, 'fixture.ts')).toEqual(Buffer.from(expected));
-    expect(await readFile(fixturePath)).toEqual(Buffer.from(committed));
-    expect(String(git(repoRoot, ['diff', '--cached', '--name-only'])).trim().split(/\r?\n/u).sort())
-      .toEqual(['README.md', 'fixture.ts']);
-  });
-});
-
 test.concurrent('clean candidate context fails closed if an untracked path appears before index publication', async () => {
-  await withRepository(async (repoRoot) => {
+  await withRepository(async (repoRoot, templateHeadSha) => {
     const fixturePath = path.join(repoRoot, 'fixture.ts');
-    const candidateBase = String(git(repoRoot, ['rev-parse', 'HEAD'])).trim();
+    const candidateBase = templateHeadSha;
     const staged = `${source('unsorted')}export const candidate = answer;\n`;
     await writeFile(fixturePath, staged, 'utf8');
     git(repoRoot, ['add', 'fixture.ts']);
@@ -306,21 +260,21 @@ test.concurrent('clean candidate context fails closed if an untracked path appea
 });
 
 test.concurrent('candidate apply normalizes the complete committed, staged, unstaged, and untracked delta', async () => {
-  await withRepository(async (repoRoot) => {
+  await withRepository(async (repoRoot, templateHeadSha) => {
     const fixturePath = path.join(repoRoot, 'fixture.ts');
     const committedPath = path.join(repoRoot, 'committed.ts');
     const stagedPath = path.join(repoRoot, 'staged.ts');
     const untrackedPath = path.join(repoRoot, 'untracked.ts');
     const nestedUntrackedPath = path.join(repoRoot, 'wholly-untracked', 'nested.ts');
-    const candidateBase = String(git(repoRoot, ['rev-parse', 'HEAD'])).trim();
+    const candidateBase = templateHeadSha;
     git(repoRoot, ['update-ref', 'refs/remotes/origin/main', candidateBase]);
 
     await writeFile(committedPath, source('unsorted'), 'utf8');
     git(repoRoot, ['add', 'committed.ts']);
-    git(repoRoot, ['commit', '--quiet', '--no-verify', '-m', 'committed authoring delta']);
+    git(repoRoot, ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com', 'commit', '--quiet', '--no-verify', '-m', 'committed authoring delta']);
     await writeFile(stagedPath, source('unsorted'), 'utf8');
     git(repoRoot, ['add', 'staged.ts']);
-    await Promise.all([
+    await settleImportFixtureWrites([
       writeFile(fixturePath, source('unsorted'), 'utf8'),
       writeFile(untrackedPath, source('unsorted'), 'utf8'),
       mkdir(path.dirname(nestedUntrackedPath), { recursive: true })
@@ -347,9 +301,21 @@ test.concurrent('candidate apply normalizes the complete committed, staged, unst
     for (const filePath of [committedPath, fixturePath, stagedPath, untrackedPath, nestedUntrackedPath]) {
       expect(await readFile(filePath, 'utf8')).toBe(source('sorted'));
     }
+    const noopPaths = [committedPath, fixturePath, stagedPath, untrackedPath, nestedUntrackedPath,
+      path.join(repoRoot, 'values.ts')];
+    const beforeNoop = await Promise.all(noopPaths.map(async (filePath) => ({
+      bytes: await readFile(filePath),
+      mtimeMs: (await stat(filePath)).mtimeMs
+    })));
+    const beforeIndex = git(repoRoot, ['ls-files', '--stage', '-z'], { bytes: true });
     const noop = await runImportApply({}, repoRoot, {});
     expect(noop.status).toBe('noop');
     expect(noop.files).toEqual([]);
+    for (const [index, filePath] of noopPaths.entries()) {
+      expect(await readFile(filePath)).toEqual(beforeNoop[index]!.bytes);
+      expect((await stat(filePath)).mtimeMs).toBe(beforeNoop[index]!.mtimeMs);
+    }
+    expect(git(repoRoot, ['ls-files', '--stage', '-z'], { bytes: true })).toEqual(beforeIndex);
   });
 });
 
@@ -358,11 +324,11 @@ test.concurrent('working apply and staged freeze normalize identical Git-selecte
     const toolingRoot = path.join(repoRoot, 'tooling');
     const includedRoot = path.join(repoRoot, 'included');
     const fixturePath = path.join(toolingRoot, 'fixture.ts');
-    await Promise.all([
+    await settleImportFixtureWrites([
       mkdir(toolingRoot, { recursive: true }),
       mkdir(includedRoot, { recursive: true })
     ]);
-    await Promise.all([
+    await settleImportFixtureWrites([
       writeFile(path.join(repoRoot, 'tsconfig.json'), `${JSON.stringify({
         compilerOptions: {
           allowImportingTsExtensions: true,
@@ -378,7 +344,7 @@ test.concurrent('working apply and staged freeze normalize identical Git-selecte
       writeFile(path.join(includedRoot, 'consumer.ts'), "export { answer } from '../tooling/fixture.ts';\n", 'utf8')
     ]);
     git(repoRoot, ['add', '--all']);
-    git(repoRoot, ['commit', '--quiet', '--no-verify', '-m', 'transitive tooling root']);
+    git(repoRoot, ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com', 'commit', '--quiet', '--no-verify', '-m', 'transitive tooling root']);
     const candidateBase = String(git(repoRoot, ['rev-parse', 'HEAD'])).trim();
     git(repoRoot, ['update-ref', 'refs/remotes/origin/main', candidateBase]);
 
@@ -407,18 +373,6 @@ test.concurrent('working apply and staged freeze normalize identical Git-selecte
     expect(await runCandidateImportOrganizer(repoRoot, {}, {})).toBe(0);
     expect(await stagedBytes(repoRoot, 'tooling/fixture.ts')).toEqual(canonicalWorkingBytes);
     expect(await readFile(fixturePath)).toEqual(Buffer.from(noncanonical));
-  });
-});
-
-test.concurrent('candidate apply rejects an inexact candidate base before changing source', async () => {
-  await withRepository(async (repoRoot) => {
-    const fixturePath = path.join(repoRoot, 'fixture.ts');
-    await writeFile(fixturePath, source('unsorted'), 'utf8');
-    const before = await readFile(fixturePath);
-
-    await expect(runImportApply({}, repoRoot, { SEC_CHANGED_BASE: 'abc123' }))
-      .rejects.toThrow('one full Git object ID');
-    expect(await readFile(fixturePath)).toEqual(before);
   });
 });
 
@@ -452,9 +406,9 @@ test.concurrent('imports check is a pure compare and publishes zero bytes', asyn
 });
 
 test.concurrent('freeze seals identity by pure compare and never publishes to the index', async () => {
-  await withRepository(async (repoRoot) => {
+  await withRepository(async (repoRoot, templateHeadSha) => {
     const fixturePath = path.join(repoRoot, 'fixture.ts');
-    const candidateBase = String(git(repoRoot, ['rev-parse', 'HEAD'])).trim();
+    const candidateBase = templateHeadSha;
     git(repoRoot, ['update-ref', 'refs/remotes/origin/main', candidateBase]);
     const staged = `${source('unsorted')}export const freezeChange = answer;\n`;
     await writeFile(fixturePath, staged, 'utf8');
@@ -471,6 +425,7 @@ test.concurrent('freeze seals identity by pure compare and never publishes to th
     const firstFreeze = await runCandidateImportCheck(repoRoot, {}, {});
     expect(firstFreeze.status).toBe('needs-import-transform');
     expect(firstFreeze.files).toEqual(['fixture.ts']);
+    expect(await readFile(fixturePath)).toEqual(Buffer.from(staged));
     expect(await readFile(rawIndexPath)).toEqual(beforeRawIndex);
     expect(git(repoRoot, ['ls-files', '--stage', '-z'], { bytes: true })).toEqual(beforeIndex);
     expect(git(repoRoot, ['count-objects', '-v'])).toBe(beforeObjects);
@@ -482,45 +437,6 @@ test.concurrent('freeze seals identity by pure compare and never publishes to th
     expect(secondFreeze.status).toBe('canonical');
     expect(git(repoRoot, ['ls-files', '--stage', '-z'], { bytes: true })).toEqual(afterTransformIndex);
     expect(git(repoRoot, ['count-objects', '-v'])).toBe(afterTransformObjects);
-  });
-});
-
-test.concurrent('freeze returns typed needs-import-transform on a non-canonical staged state without index writes', async () => {
-  await withRepository(async (repoRoot) => {
-    const fixturePath = path.join(repoRoot, 'fixture.ts');
-    const candidateBase = String(git(repoRoot, ['rev-parse', 'HEAD'])).trim();
-    git(repoRoot, ['update-ref', 'refs/remotes/origin/main', candidateBase]);
-    const staged = `${source('unsorted')}export const freezeChange = answer;\n`;
-    await writeFile(fixturePath, staged, 'utf8');
-    git(repoRoot, ['add', 'fixture.ts']);
-    const beforeIndex = git(repoRoot, ['ls-files', '--stage', '-z'], { bytes: true });
-
-    const frozen = await runCandidateImportCheck(repoRoot, {}, {});
-    expect(frozen.status).toBe('needs-import-transform');
-    expect(frozen.files).toEqual(['fixture.ts']);
-    expect(await readFile(fixturePath)).toEqual(Buffer.from(staged));
-    expect(git(repoRoot, ['ls-files', '--stage', '-z'], { bytes: true })).toEqual(beforeIndex);
-  });
-});
-
-test.concurrent('true NOOP publishes no source bytes and no mtime churn', async () => {
-  await withRepository(async (repoRoot) => {
-    const fixturePath = path.join(repoRoot, 'fixture.ts');
-    const valuesPath = path.join(repoRoot, 'values.ts');
-    const beforeFixture = await readFile(fixturePath);
-    const beforeValues = await readFile(valuesPath);
-    const fixtureBefore = (await stat(fixturePath)).mtimeMs;
-    const valuesBefore = (await stat(valuesPath)).mtimeMs;
-    const beforeIndex = git(repoRoot, ['ls-files', '--stage', '-z'], { bytes: true });
-
-    const outcome = await runImportApply({}, repoRoot, {});
-    expect(outcome.status).toBe('noop');
-    expect(outcome.files).toEqual([]);
-    expect(await readFile(fixturePath)).toEqual(beforeFixture);
-    expect(await readFile(valuesPath)).toEqual(beforeValues);
-    expect((await stat(fixturePath)).mtimeMs).toBe(fixtureBefore);
-    expect((await stat(valuesPath)).mtimeMs).toBe(valuesBefore);
-    expect(git(repoRoot, ['ls-files', '--stage', '-z'], { bytes: true })).toEqual(beforeIndex);
   });
 });
 
@@ -557,11 +473,11 @@ test.concurrent('sort-and-combine and remove-unused are independent typed intent
 });
 
 test.concurrent('candidate organizer reads configuration and project context from the index snapshot', async () => {
-  await withRepository(async (repoRoot) => {
+  await withRepository(async (repoRoot, templateHeadSha) => {
     const fixturePath = path.join(repoRoot, 'fixture.ts');
     const tsconfigPath = path.join(repoRoot, 'tsconfig.json');
     const valuesPath = path.join(repoRoot, 'values.ts');
-    const candidateBase = String(git(repoRoot, ['rev-parse', 'HEAD'])).trim();
+    const candidateBase = templateHeadSha;
     const staged = `${source('unsorted')}export const candidate = answer;\n`;
     await writeFile(fixturePath, staged, 'utf8');
     git(repoRoot, ['add', 'fixture.ts']);
@@ -584,76 +500,48 @@ test.concurrent('candidate organizer reads configuration and project context fro
   });
 });
 
-test.concurrent('candidate organizer requires one exact full commit identity', async () => {
+test.concurrent('candidate import entrypoints reject inexact and unknown commit identities without source mutation', async () => {
   await withRepository(async (repoRoot) => {
+    const fixturePath = path.join(repoRoot, 'fixture.ts');
+    await writeFile(fixturePath, source('unsorted'), 'utf8');
+    const before = await readFile(fixturePath);
     const head = String(git(repoRoot, ['rev-parse', 'HEAD'])).trim();
+
+    await expect(runImportApply({}, repoRoot, { SEC_CHANGED_BASE: 'abc123' }))
+      .rejects.toThrow('one full Git object ID');
+    expect(await readFile(fixturePath)).toEqual(before);
+
     await expect(runStagedIndexOnlyImportOrganizer(repoRoot, {}, { candidateBase: head.slice(0, 12) }))
       .rejects.toThrow('one full Git object ID');
     await expect(runStagedIndexOnlyImportOrganizer(repoRoot, {}, { candidateBase: 'f'.repeat(40) }))
       .rejects.toThrow('git rev-parse failed');
+    expect(await readFile(fixturePath)).toEqual(before);
   });
-});
+}, 10000);
 
 test.concurrent('staged organizer preserves bytes visible through an external hardlink alias', async () => {
   await withRepository(async (repoRoot) => {
     const fixturePath = path.join(repoRoot, 'fixture.ts');
     const aliasPath = `${repoRoot}-fixture-hardlink.ts`;
     const staged = `${source('unsorted')}export const stagedChange = answer;\n`;
-    try {
+    const working = `${staged}// unstaged work must survive\n`;
+    await settleWorkspaceCallback(async () => {
       await writeFile(fixturePath, staged, 'utf8');
       await link(fixturePath, aliasPath);
       git(repoRoot, ['add', 'fixture.ts']);
+      await writeFile(fixturePath, working, 'utf8');
 
       expect(await runStagedIndexOnlyImportOrganizer(repoRoot)).toBe(0);
 
       expect(await stagedBytes(repoRoot, 'fixture.ts')).toEqual(Buffer.from(
         `${source('sorted')}export const stagedChange = answer;\n`
       ));
-      expect(await readFile(fixturePath)).toEqual(Buffer.from(staged));
-      expect(await readFile(aliasPath)).toEqual(Buffer.from(staged));
-    } finally {
+      expect(await readFile(fixturePath)).toEqual(Buffer.from(working));
+      expect(await readFile(aliasPath)).toEqual(Buffer.from(working));
+      expect(String(git(repoRoot, ['diff', '--cached', '--name-only'])).trim()).toBe('fixture.ts');
+    }, async () => {
       await rm(aliasPath, { force: true });
-    }
-  });
-});
-
-test.skipIf(process.platform === 'win32')(
-  'staged organizer preserves bytes visible through an external symlink alias',
-  async () => {
-    await withRepository(async (repoRoot) => {
-      const fixturePath = path.join(repoRoot, 'fixture.ts');
-      const aliasPath = `${repoRoot}-fixture-symlink.ts`;
-      const staged = source('unsorted');
-      try {
-        await writeFile(fixturePath, staged, 'utf8');
-        await symlink(fixturePath, aliasPath, 'file');
-        git(repoRoot, ['add', 'fixture.ts']);
-
-        expect(await runStagedIndexOnlyImportOrganizer(repoRoot)).toBe(0);
-
-        expect(await stagedBytes(repoRoot, 'fixture.ts')).toEqual(Buffer.from(source('sorted')));
-        expect(await readFile(fixturePath)).toEqual(Buffer.from(staged));
-        expect(await readFile(aliasPath)).toEqual(Buffer.from(staged));
-      } finally {
-        await rm(aliasPath, { force: true });
-      }
     });
-  }
-);
-
-test.concurrent('staged organizer normalizes only the index when unstaged bytes diverge', async () => {
-  await withRepository(async (repoRoot) => {
-    const fixturePath = path.join(repoRoot, 'fixture.ts');
-    const staged = source('unsorted');
-    const working = `${staged}// unstaged work must survive\n`;
-    await writeFile(fixturePath, staged, 'utf8');
-    git(repoRoot, ['add', 'fixture.ts']);
-    await writeFile(fixturePath, working, 'utf8');
-
-    expect(await runStagedIndexOnlyImportOrganizer(repoRoot)).toBe(0);
-
-    expect(await stagedBytes(repoRoot, 'fixture.ts')).toEqual(Buffer.from(source('sorted')));
-    expect(await readFile(fixturePath, 'utf8')).toBe(working);
   });
 });
 
@@ -735,7 +623,7 @@ test.concurrent('staged organizer is a no-op when only non-TypeScript paths are 
 
 test.concurrent('staged organizer publishes no index entry when multi-file blob generation fails midway', async () => {
   await withRepository(async (repoRoot) => {
-    await Promise.all([
+    await settleImportFixtureWrites([
       writeFile(path.join(repoRoot, 'fixture.ts'), source('unsorted'), 'utf8'),
       writeFile(path.join(repoRoot, 'second.ts'), source('unsorted'), 'utf8')
     ]);

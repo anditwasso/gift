@@ -1,9 +1,8 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { runRetainedBunTestCommand } from '../testkit/process-resource.ts';
+import { withRetainedBunTestWorkspace } from '../testkit/process-resource.ts';
 
 import { SEC_LINUX_VERIFICATION_ENVIRONMENT_AUTHORITY } from '../../src/adapters/providers/linux-verification/contract.ts';
 import { resolveSecRuntimeStateForRepository } from '../../src/adapters/runtime-state/workspace-state/paths.ts';
@@ -15,7 +14,7 @@ import { CI_VERIFICATION_SESSION_REQUEST_SCHEMA } from "../../src/adapters/verif
 import { createVerificationSessionLocalPreparationRequest } from '../../src/adapters/verification/platform/ci/runtime/verification-session-runtime.ts';
 import { parseTrustedRuntimeContainerReceipt, TRUSTED_RUNTIME_CONTAINER_IMAGE_ID } from '../../src/adapters/verification/platform/trusted-runtime/trusted-runtime-container.ts';
 import { CI_VERIFICATION_CONTRACT_REVISION } from '../../src/assurance/verification/contract/revision.ts';
-import { CodexDevelopmentBuildVerificationGateResult } from '../../src/assurance/verification/result/contract/result.ts';
+import type { VerificationGateResult } from '../../src/assurance/verification/result/contract/result.ts';
 
 const D = (n: string) => `sha256:${n.repeat(64)}` as const;
 const bytes = (value: unknown) => `${encodeVerificationActionData(value)}\n`;
@@ -45,7 +44,7 @@ const evidence = CodexDevelopmentFinalizeVerificationEvidenceV4({
     runId: 'local-status-fixture', runAttempt: 1, actorNodeId: 'fixture' }),
   actionPlan, status: 'passed', startedAt: '2026-08-09T00:00:00.000Z', finishedAt: '2026-08-09T00:00:01.000Z',
   gates: actionPlan.actions.map(({ action }) => ({ action,
-    result: CodexDevelopmentBuildVerificationGateResult({ gateId: action.operation.identity,
+    result: { schema: 'sec-verification-gate-result-v1', gateId: action.operation.identity,
       gateRevision: action.operation.revision, owner: 'fixture', requirementKey: 'fixture',
       subjectRevision: candidate.headSha, inputDigest: action.actionKey, applicability: 'required',
       status: 'passed', disposition: 'executed', reasonCode: 'executed-success',
@@ -55,7 +54,7 @@ const evidence = CodexDevelopmentFinalizeVerificationEvidenceV4({
       execution: { argv: ['fixture'], startedAt: '2026-08-09T00:00:00.000Z',
         finishedAt: '2026-08-09T00:00:01.000Z', durationMs: 1000, exitCode: 0,
         outputDigest: D('d'), failureFingerprint: null },
-      evidenceRefs: [], invalidationRules: ['fixture changes'], diagnostic: null }),
+      evidenceRefs: [], invalidationRules: ['fixture changes'], diagnostic: null } satisfies VerificationGateResult,
     cleanup: { status: 'not-required', evidenceRefs: [], diagnostic: null }
   })), evidenceRefs: [], invalidationRules: ['fixture changes']
 });
@@ -77,12 +76,11 @@ const receiptFields = { schema: SEC_LINUX_VERIFICATION_ENVIRONMENT_AUTHORITY.tru
   producerSourceDigest: evidence.producer.sourceDigest };
 
 async function runPendingStatus(saved: unknown, receiptOverrides: Record<string, unknown> = {}) {
-  const parent = mkdtempSync(path.join(tmpdir(), 'sec-local-pending-'));
-  const root = path.join(parent, 'workspace');
-  const state = path.join(parent, 'state');
-  const cache = path.join(parent, 'cache');
-  mkdirSync(root);
-  try {
+  return withRetainedBunTestWorkspace('sec-local-pending-', async (parent, run) => {
+    const root = path.join(parent, 'workspace');
+    const state = path.join(parent, 'state');
+    const cache = path.join(parent, 'cache');
+    mkdirSync(root);
     const receiptInput = { ...receiptFields, ...receiptOverrides };
     const receipt = parseTrustedRuntimeContainerReceipt({ ...receiptInput, receiptDigest: digest(receiptInput) });
     const record = { schema: 'sec-trusted-runtime-pending-qualification-v1', evidence, receipt };
@@ -93,10 +91,10 @@ async function runPendingStatus(saved: unknown, receiptOverrides: Record<string,
     writeFileSync(path.join(records, 'verification-pending-qualification.json'), bytes({ ...record, pendingDigest: digest(record) }));
     const requestPath = path.join(root, 'request.json');
     writeFileSync(requestPath, JSON.stringify(saved));
-    return await runRetainedBunTestCommand([path.resolve("src/bootstrap/development/closeout/verification-session-cli.ts"),
+    return await run([path.resolve("src/bootstrap/development/closeout/verification-session-cli.ts"),
       'status', '--request', requestPath], { cwd: root, env: { ...process.env, SEC_STATE_HOME: state, SEC_CACHE_HOME: cache },
       envMode: 'replace', timeoutMs: 15_000, maxStdoutBytes: 1024 * 1024, maxStderrBytes: 1024 * 1024 });
-  } finally { rmSync(parent, { recursive: true, force: true }); }
+  });
 }
 
 test('unmocked pending status reports matching historical evidence and unestablished request bindings', async () => {

@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import ts from 'typescript';
+import { settleWorkspaceCallback, settleWorkspaceCallbackSync } from '../testkit/workspace-cleanup.ts';
 
 import {
   importServiceRootFileNames,
@@ -48,13 +49,16 @@ function organizeFixtureImports(source: string, roots: 'full' | 'focused' = 'ful
     getNewLine: () => '\n'
   };
 
-  return organizeImportsInSource(ts.createLanguageService(host), fileName, source);
+  const service = ts.createLanguageService(host);
+  return settleWorkspaceCallbackSync(() => {
+    return organizeImportsInSource(service, fileName, source);
+  }, () => { service.dispose(); });
 }
 
 describe('import organizer selection', () => {
   test('exact config content controls plans across same-stat rewrites, errors and workspace switches', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'sec-import-config-'));
-    try {
+    await settleWorkspaceCallback(async () => {
       const otherRoot = path.join(root, 'other');
       await mkdir(otherRoot);
       const firstConfig = '{"files":["alpha.ts"],"compilerOptions":{"noLib":true}}\n';
@@ -95,9 +99,9 @@ describe('import organizer selection', () => {
       await writeFile(path.join(otherRoot, 'tsconfig.json'), secondConfig);
       expect(await compileImportOperationPlan({ scope: 'all' }, otherRoot, {})).toEqual(changed);
       expect(await plan()).toEqual(cold);
-    } finally {
+    }, async () => {
       await rm(root, { recursive: true, force: true });
-    }
+    });
   });
 
   test('language service roots contain only selected targets and project declarations', () => {
@@ -122,7 +126,7 @@ describe('import organizer selection', () => {
 
   test('inherited config inputs stay current while root config bytes remain unchanged', async () => {
     const root = await mkdtemp(path.join(tmpdir(), 'sec-import-extends-'));
-    try {
+    await settleWorkspaceCallback(async () => {
       const rootConfig = '{"extends":"./base.json"}\n';
       const baseConfig = '{"files":["alpha.ts"],"compilerOptions":{"target":"ES2021","noLib":true}}\n';
       const configPath = path.join(root, 'tsconfig.json');
@@ -153,22 +157,20 @@ describe('import organizer selection', () => {
       const optionsChanged = await plan();
       expect(optionsChanged.targets).toEqual(changed.targets);
       expect(optionsChanged.projectConfigDigest).not.toBe(changed.projectConfigDigest);
-    } finally {
+    }, async () => {
       await rm(root, { recursive: true, force: true });
-    }
+    });
   });
 
 test('candidate and full scopes compile different immutable exact plans', async () => {
     const repoRoot = await mkdtemp(path.join(tmpdir(), 'sec-import-base-'));
-    try {
+    await settleWorkspaceCallback(async () => {
       const git = (args: readonly string[]): string => {
         const result = spawnSync('git', [...args], { cwd: repoRoot, encoding: 'utf8', windowsHide: true });
         if (result.status !== 0) throw new Error(result.stderr);
         return result.stdout.trim();
       };
       git(['init', '--quiet']);
-      git(['config', 'user.email', 'tests@example.com']);
-      git(['config', 'user.name', 'SEC Tests']);
       await writeFile(path.join(repoRoot, 'tsconfig.json'), `${JSON.stringify({
         compilerOptions: {
           allowImportingTsExtensions: true,
@@ -186,7 +188,7 @@ test('candidate and full scopes compile different immutable exact plans', async 
         ''
       ].join('\n'));
       git(['add', '--all']);
-      git(['commit', '--quiet', '-m', 'initial']);
+      git(['-c', 'user.email=tests@example.com', '-c', 'user.name=SEC Tests', 'commit', '--quiet', '-m', 'initial']);
       const head = git(['rev-parse', 'HEAD']);
       git(['update-ref', 'refs/remotes/origin/main', head]);
 
@@ -244,24 +246,13 @@ test('candidate and full scopes compile different immutable exact plans', async 
       git(['update-ref', '-d', 'refs/remotes/origin/main']);
       expect(() => resolveCandidateImportBase(repoRoot, undefined, {}))
         .toThrow('Candidate import base is unavailable');
-    } finally {
+    }, async () => {
       await rm(repoRoot, { recursive: true, force: true });
-    }
+    });
   });
 });
 
 describe('import organizer newline preservation', () => {
-  test('focused roots produce the same import bytes as the complete project roots', () => {
-    const unsorted = [
-      "import { beta, alpha } from './values.ts';",
-      '',
-      'export const answer = alpha + beta;',
-      ''
-    ].join('\n');
-
-    expect(organizeFixtureImports(unsorted, 'focused')).toBe(organizeFixtureImports(unsorted, 'full'));
-  });
-
   for (const newLine of ['\n', '\r\n'] as const) {
     test(`keeps ${newLine === '\n' ? 'LF' : 'CRLF'} files stable and preserves the body when imports reorder`, () => {
       const sortedImports = [
@@ -290,6 +281,9 @@ describe('import organizer newline preservation', () => {
       const reordered = organizeFixtureImports(unsortedSource);
 
       expect(reordered).toBe(sortedSource);
+      if (newLine === '\n') {
+        expect(organizeFixtureImports(unsortedSource, 'focused')).toBe(sortedSource);
+      }
     });
   }
 });

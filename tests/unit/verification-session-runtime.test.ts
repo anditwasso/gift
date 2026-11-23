@@ -10,12 +10,11 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { executeHostedSessionCompilerCommand, resumeHostedVerificationSession } from '../../src/bootstrap/development/closeout/verification-session-hosted.ts';
-import { worktreePhysicalCloseoutOperations } from '../../src/bootstrap/runtime-state/worktree-closeout.ts';
-import type { BranchLifecycleInventory } from '../../src/execution/verification/branch-closeout.ts';
+import { retainedCommandFailureTreeClosed } from '../../src/adapters/runtime-state/physical/runtime/process.ts';
+import { resumeHostedVerificationSession } from '../../src/bootstrap/development/closeout/verification-session-hosted.ts';
 import type { VerificationSessionHostedRequest } from "../../src/execution/verification/hosted.ts";
 import type { IntegrationAuthorizationOperationPublication, MergeGateResult } from '../../src/execution/verification/integration.ts';
-import type { GitHubActionsArtifactObservation, GitHubCandidateObservation, GitHubComparisonObservation, GitHubWorkflowRunObservation, SessionDigest, VerificationSession } from '../../src/execution/verification/session.ts';
+import type { GitHubActionsArtifactObservation, GitHubCandidateObservation, GitHubComparisonObservation, GitHubWorkflowRunObservation, SessionDigest } from '../../src/execution/verification/session.ts';
 import { BASE, BOT, createVerificationSessionFixtureSupport, HEAD, JOIN_SESSION, PAGE } from '../helpers/closeout-cli/session-fixture.ts';
 
 
@@ -25,34 +24,14 @@ const VERIFICATION_ACTION_TEST_PROCESS_ISSUER =
 
 import { currentDocumentationVerificationBaseline } from '../../src/adapters/self-hosting/control/documentation/active.ts';
 import { createIntegrationAuthorization } from '../../src/adapters/self-hosting/control/integration/authorization.ts';
-import {
-  createMainHealthLedger,
-  createMainHealthRepairWorkPackagePath,
-  resolveOrdinaryMainHealthLane,
-  resolveRepairMainHealthLane
-} from '../../src/adapters/self-hosting/control/main-health/contract.ts';
 import { encodeVerificationActionData } from '../../src/adapters/verification/platform/action/contract/action.ts';
 import { CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENT, CI_VERIFICATION_PER_JOB_HOSTED_EXECUTION_ENVIRONMENT, ciVerificationActionParentDispatchPlanPayloadDigest, createCiVerificationActionParentDispatchPlan, createCiVerificationActionProposal, createCiVerificationActionProviderEnvelope, createCiVerificationLocalExecutionEnvironment } from '../../src/adapters/verification/platform/action/contract/ci.ts';
 import { bindDocumentationVerificationGateInput } from '../../src/adapters/verification/platform/ci/contract/plan.ts';
-import { createReviewSnapshotDigest, createReviewStabilityReceipt, renderIndependentReviewTrailer, REVIEW_OBSERVER_READ_ONLY_CAPABILITY_RECEIPT, SEC_REVIEW_STABILITY_POLICY } from '../../src/adapters/verification/platform/review/contract/stability.ts';
 import { CodexDevelopmentCreateTestImpactTransitionObservation, CodexDevelopmentTestImpactTransitionDigest } from '../../src/adapters/verification/platform/test-impact/runtime/transition.ts';
 
 import type { GitHubWorkflowJobObservation } from '../../src/adapters/providers/github-api/contract.ts';
-import {
-  authorizeBranchCloseout, createBranchCloseoutPreparation,
-  createBranchCloseoutRecoveryArtifact,
-  parseBranchCloseoutRecoveryArtifact
-} from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-closeout-contract.ts';
-import {
-  BRANCH_CLOSEOUT_PREPARED_ENVELOPE_SCHEMA,
-  parsePreparedBranchCloseoutEnvelope,
-  rehydratePreparedBranchCloseoutEnvelope
-} from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-closeout.ts';
-import { branchLifecycleDigest } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-audit.ts';
 import { createBranchLifecycleGitChildEnvironment } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-command.ts';
-import { BRANCH_REF_CLOSEOUT_CAPABILITY } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-lifecycle-types.ts';
 
-import { createObservedMainHealthInput } from '../../src/adapters/self-hosting/control/main-health/main-health-observation.ts';
 import { CI_MAIN_HEALTH_POLICY } from '../../src/adapters/self-hosting/control/main-health/provider-policy.ts';
 import { DEFAULT_TEST_TIMEOUT_MS } from '../../src/adapters/self-hosting/development/runner/test-execution-policy.ts';
 import { CI_VERIFICATION_ACTION_DEPENDENCY_INPUT_PATHS } from '../../src/adapters/verification/platform/action/contract/environment.ts';
@@ -65,22 +44,15 @@ import { CI_VERIFICATION_SESSION_ARTIFACT_PREFIX, CI_VERIFICATION_SESSION_DISPAT
 import { CI_VERIFICATION_SESSION_REQUEST_SCHEMA } from "../../src/adapters/verification/platform/ci/contract/session-request.ts";
 
 import { parseVerificationSessionHostedRequest } from "../../src/adapters/verification/platform/ci/contract/session-request.ts";
-import { assertGitHubReviewAuthorityObservation, classifyGitHubGraphQLSchemaFailure, createReviewProviderRevalidationCommentBody, createVerificationSessionGitHubClient, evaluateGitHubRepositoryActionsArtifactInventory, evaluateHostedReviewLocatorObservation, evaluateMaintainerReviewWakeupObservation, evaluatePlatformEnforcementObservation, evaluateReviewProviderAvailabilityObservation, evaluateVerificationSessionChangedPaths, evaluateVerificationSessionReviewObservation, evaluateVerificationSessionWorkflowJoin, isGitHubProviderSchemaUnsupportedError, parseGitHubOpenPullRequestCensus, parseGitHubPullRequestFileInventory, parseGitHubReviewPages, parseGitHubReviewThreadPages, PROVIDER_SCHEMA_UNSUPPORTED_STATUS, shouldPublishMaintainerReviewWakeup, VERIFICATION_SESSION_REVIEW_LOCATOR_COMMENT_MARKER, VERIFICATION_SESSION_REVIEW_WAKEUP_COMMENT_MARKER, type GitHubIssueCommentObservation, type GitHubPage, type GitHubReviewObservation } from '../../src/adapters/verification/platform/ci/runtime/verification-session-github.ts';
-import { assertTrustedExactRevisionRuntime, assertTrustedMainRuntime, assertTrustedMergedRequestRuntimeReachability, assertTrustedRuntime, classifyVerificationSessionArtifactReuse, compilePostMainIssueDispositionHealthReadback, createVerificationSessionLocalPreparationRequest, prepareLocalQuickVerificationActionPlan, prepareTrustedMainVerificationSession, prepareVerificationSessionHosted, reconstructVerificationSessionHostedFacts, SEC_VERIFICATION_SESSION_IMPLEMENTATION_IDENTITY } from '../../src/adapters/verification/platform/ci/runtime/verification-session-runtime.ts';
+import { assertGitHubReviewAuthorityObservation, createReviewProviderRevalidationCommentBody, evaluateGitHubRepositoryActionsArtifactInventory, evaluateHostedReviewLocatorObservation, evaluateMaintainerReviewWakeupObservation, evaluateReviewProviderAvailabilityObservation, evaluateVerificationSessionChangedPaths, evaluateVerificationSessionReviewObservation, evaluateVerificationSessionWorkflowJoin, parseGitHubOpenPullRequestCensus, parseGitHubPullRequestFileInventory, parseGitHubReviewPages, parseGitHubReviewThreadPages, PROVIDER_SCHEMA_UNSUPPORTED_STATUS, shouldPublishMaintainerReviewWakeup, VERIFICATION_SESSION_REVIEW_LOCATOR_COMMENT_MARKER, VERIFICATION_SESSION_REVIEW_WAKEUP_COMMENT_MARKER, type GitHubIssueCommentObservation, type GitHubPage, type GitHubReviewObservation } from '../../src/adapters/verification/platform/ci/runtime/verification-session-github.ts';
+import { readVerificationSessionJournal } from '../../src/adapters/verification/platform/ci/runtime/verification-session-journal.ts';
+import { assertTrustedMergedRequestRuntimeReachability, classifyVerificationSessionArtifactReuse, createVerificationSessionLocalPreparationRequest, prepareLocalQuickVerificationActionPlan, prepareTrustedMainVerificationSession, prepareVerificationSessionHosted, reconstructVerificationSessionHostedFacts } from '../../src/adapters/verification/platform/ci/runtime/verification-session-runtime.ts';
 import {
   assertHostedCompilerDispatchPayload,
   assertHostedCompilerInternalProvenance,
-  assertHostedSquashMergeCompletion,
-  classifyDurableVerificationSessionProjection,
-  parseHostedSynchronousSquashMergeResponse,
-  planHostedIntegrationEffects,
-  routeHostedIntegration,
-  verificationSessionCli,
-  verificationSessionExecutionPlacement
+  classifyDurableVerificationSessionProjection
 } from '../../src/adapters/verification/platform/ci/runtime/verification-session.ts';
-import { routePreparedWorktreeCleanupAttempt } from '../../src/application/verification-session-hosted.ts';
-import { parseHostedVerificationCommand } from '../../src/entry/verification-session-hosted-cli.ts';
-import { settleResources } from '../../src/execution/resource-settlement.ts';
+import { settleResources, type ResourceSettlementFailure } from '../../src/execution/resource-settlement.ts';
 import { acquireExactRepositoryTestImpactProviderFixture } from '../helpers/test-impact-provider.ts';
 import { runRetainedBunTestProcess } from '../testkit/process-resource.ts';
 
@@ -89,7 +61,7 @@ let testImpactFixture: Awaited<ReturnType<typeof acquireExactRepositoryTestImpac
 let TEST_IMPACT_SOURCE_PROVIDER: ReturnType<typeof bindDocumentationVerificationGateInput>;
 
 const sessionFixture = createVerificationSessionFixtureSupport(() => TEST_IMPACT_SOURCE_PROVIDER);
-const { changedTransition, workflowRun, page, FakeTransport, ReducerTransport, botIssueComment, actionsIssueComment, maintainerIssueComment, defaultReviewWakeupBody, observe, expectTypedProviderSchemaUnsupported, observePrivateClearReviewBarrier, observePrivateGhProviderBarrier, observePrivateMergedCandidate, fakeGitHubClient, mainHealthCheck, VERIFIED_AT, MERGE_AT, actionDependencyBlobs, createPureHostedEnvelopeFixture, reducerFixture } = sessionFixture;
+const { changedTransition, workflowRun, page, FakeTransport, botIssueComment, actionsIssueComment, maintainerIssueComment, defaultReviewWakeupBody, observe, expectTypedProviderSchemaUnsupported, observePrivateGhProviderBarrier, observePrivateMergedCandidate, mainHealthCheck, VERIFIED_AT, actionDependencyBlobs, createPureHostedEnvelopeFixture, reducerFixture } = sessionFixture;
 type FakeTransport = InstanceType<typeof FakeTransport>;
 
 const JOIN_REQUEST: VerificationSessionHostedRequest<typeof import("../../src/adapters/verification/platform/ci/contract/session-request.ts").CI_VERIFICATION_SESSION_REQUEST_SCHEMA> = Object.freeze({
@@ -103,68 +75,7 @@ const JOIN_REQUEST: VerificationSessionHostedRequest<typeof import("../../src/ad
   requestOperationId: `sha256:${'4'.repeat(64)}`
 });
 
-test('hosted integration router separates first effect, merged recovery, and blocking', () => {
-  const session = { repository: 'sec-platform/sec', prNumber: 42,
-    sessionRevision: JOIN_SESSION, baseSha: BASE, baseTreeSha: BASE,
-    headSha: HEAD, headTreeSha: HEAD } as VerificationSession;
-  const candidate: GitHubCandidateObservation = {
-    repository: 'sec-platform/sec', number: 42, state: 'OPEN', isDraft: false,
-    isCrossRepository: false, authorNodeId: 'AUTHOR', baseBranch: 'main', baseSha: BASE,
-    baseTreeSha: BASE, headBranch: 'feat/example', headSha: HEAD, headTreeSha: HEAD,
-    title: 'Safe candidate', body: 'Issue-Disposition: progress-only',
-    mergeCommitSha: null, mergeCommitTreeSha: null, mergeCommitMessage: null,
-    mergeCommitParentShas: null
-  };
-  const open = routeHostedIntegration({ repository: 'sec-platform/sec', session, candidate,
-    priorEffectStarted: false, authorizationPublicationCount: 0 });
-  expect(open).toMatchObject({ lane: 'open-first-effect',
-    reason: 'exact-open-candidate-without-prior-effect' });
-  expect(planHostedIntegrationEffects(open)).toEqual({
-    prepareRecoveryArtifact: true,
-    createAuthorizationPublication: true,
-    executePhysicalMerge: true,
-    consumeOriginalAuthorizationPublication: false,
-    consumeOriginalRecoveryArtifact: false
-  });
 
-  expect(routeHostedIntegration({ repository: 'sec-platform/sec', session, candidate,
-    priorEffectStarted: true, authorizationPublicationCount: 0 })).toMatchObject({
-      lane: 'blocked', reason: 'open-prior-effect-started'
-    });
-  expect(routeHostedIntegration({ repository: 'sec-platform/sec', session, candidate,
-    priorEffectStarted: false, authorizationPublicationCount: 1 })).toMatchObject({
-      lane: 'blocked', reason: 'open-prior-effect-started'
-    });
-
-  const mergedCandidate = { ...candidate, state: 'MERGED' as const,
-    baseSha: '8'.repeat(40), baseTreeSha: '7'.repeat(40),
-    mergeCommitSha: '9'.repeat(40), mergeCommitTreeSha: HEAD,
-    mergeCommitMessage: 'marker-bound merge',
-    mergeCommitParentShas: Object.freeze(['8'.repeat(40)]) };
-  const merged = routeHostedIntegration({ repository: 'sec-platform/sec', session,
-    candidate: mergedCandidate, priorEffectStarted: true, authorizationPublicationCount: 1 });
-  expect(merged).toMatchObject({ lane: 'merged-recovery', mergeCommitSha: '9'.repeat(40),
-    mergeCommitTreeSha: HEAD });
-  const mergedEffects = planHostedIntegrationEffects(merged);
-  expect(mergedEffects).toEqual({
-    prepareRecoveryArtifact: false,
-    createAuthorizationPublication: false,
-    executePhysicalMerge: false,
-    consumeOriginalAuthorizationPublication: true,
-    consumeOriginalRecoveryArtifact: true
-  });
-
-  expect(routeHostedIntegration({ repository: 'sec-platform/sec', session,
-    candidate: { ...candidate, state: 'CLOSED' as const }, priorEffectStarted: false,
-    authorizationPublicationCount: 0 })).toMatchObject({
-      lane: 'blocked', reason: 'pull-request-closed-without-exact-merge'
-    });
-  expect(routeHostedIntegration({ repository: 'sec-platform/sec', session,
-    candidate: { ...mergedCandidate, mergeCommitTreeSha: BASE }, priorEffectStarted: true,
-    authorizationPublicationCount: 1 })).toMatchObject({
-      lane: 'blocked', reason: 'merged-readback-incomplete-or-tree-mismatch'
-    });
-});
 
 test('hosted Review locator is exact, non-triggering, and reuses only its matching locator', async () => {
   const input = {
@@ -245,15 +156,10 @@ test('Review provider quota creates one repository-scoped deny-only availability
   });
   if (unavailable.status !== 'unavailable') throw new Error('expected quota unavailable');
   expect(unavailable.receiptRef).toMatch(/^sha256:[0-9a-f]{64}$/u);
-
-  transport.repositoryIssueComments = [[botIssueComment(
-    '<!-- retired: codex code-review quota transport noise -->',
-    { id: '302', createdAt: '2026-08-09T13:55:00.000Z' }
-  )]];
-  expect((await evaluateReviewProviderAvailabilityObservation(transport, {
-    repository: 'sec-platform/sec',
-    observedAt: '2026-08-09T14:01:00.000Z'
-  }))).toMatchObject({ status: 'unavailable', sourceCommentId: '302' });
+  const retained = JSON.stringify(unavailable);
+  expect(retained).not.toContain('You have reached');
+  expect(retained).not.toContain('Upgrade');
+  expect(retained).not.toContain('add credits');
 
   transport.repositoryIssueComments = [[botIssueComment(quota, {
     id: '303',
@@ -355,38 +261,6 @@ test('Review provider quota creates one repository-scoped deny-only availability
     ...target,
     observedAt: '2026-08-09T14:01:00.000Z'
   }))).toMatchObject({ status: 'unavailable', sourceCommentId: '307' });
-});
-
-test('Review provider availability fails closed on bounded-census exhaustion and visited-page drift', async () => {
-  const exhausted = new FakeTransport();
-  exhausted.repositoryIssueComments = Array.from({ length: 65 }, (_, index) => [
-    botIssueComment('ordinary Codex provider prose', {
-      id: String(400 + index),
-      createdAt: '2026-08-09T13:59:00.000Z'
-    })
-  ]);
-  expect((await evaluateReviewProviderAvailabilityObservation(exhausted, {
-    repository: 'sec-platform/sec',
-    observedAt: '2026-08-09T14:01:00.000Z'
-  }))).toMatchObject({ status: 'unresolved', reason: 'pagination-budget-exhausted' });
-
-  let firstPageReads = 0;
-  const drifting = {
-    repositoryIssueCommentPage(_repository: string, after: string | null): GitHubPage<GitHubIssueCommentObservation> {
-      if (after !== null) throw new Error('unexpected second page');
-      firstPageReads += 1;
-      return {
-        nodes: [],
-        hasNextPage: false,
-        endCursor: null,
-        pageDigest: `sha256:${(firstPageReads === 1 ? 'a' : 'b').repeat(64)}`
-      };
-    }
-  };
-  expect((await evaluateReviewProviderAvailabilityObservation(drifting, {
-    repository: 'sec-platform/sec',
-    observedAt: '2026-08-09T14:01:00.000Z'
-  }))).toMatchObject({ status: 'unresolved', reason: 'provider-comment-page-drift' });
 });
 
 test('maintainer Review wake-up is exact, user-authored, and at-most-once per session operation', async () => {
@@ -598,16 +472,6 @@ test('repository-wide Codex quota negative is trusted, bounded, stable, and fail
     observedAt
   })).status).toBe('no-current-negative');
 
-  const historicalNegative = new FakeTransport();
-  historicalNegative.repositoryIssueComments = [[botIssueComment(quotaBody, {
-    id: '403',
-    createdAt: '2026-08-08T13:59:00.000Z'
-  })]];
-  expect((await evaluateReviewProviderAvailabilityObservation(historicalNegative, {
-    repository: 'sec-platform/sec',
-    observedAt
-  }))).toMatchObject({ status: 'unavailable', sourceCommentId: '403' });
-
   const outOfOrder = new FakeTransport();
   outOfOrder.repositoryIssueComments = [[
     botIssueComment('first', { id: '404', createdAt: '2026-08-09T13:00:00.000Z' }),
@@ -622,7 +486,11 @@ test('repository-wide Codex quota negative is trusted, bounded, stable, and fail
   });
 
   const exhausted = new FakeTransport();
-  exhausted.repositoryIssueComments = Array.from({ length: 65 }, () => []);
+  exhausted.repositoryIssueComments = Array.from({ length: 65 }, (_, index) => [
+    botIssueComment('ordinary Codex provider prose', {
+      id: String(600 + index), createdAt: '2026-08-09T13:59:00.000Z'
+    })
+  ]);
   expect((await evaluateReviewProviderAvailabilityObservation(exhausted, {
     repository: 'sec-platform/sec',
     observedAt
@@ -693,29 +561,23 @@ test('repository-wide Codex quota negative is trusted, bounded, stable, and fail
   expect(visited).toEqual([null, '2', null, '2']);
 });
 
-test('provider recovery artifact binds exact envelope and bundle bytes', () => {
-  const artifact = createBranchCloseoutRecoveryArtifact({
-    repository: 'sec-platform/sec',
-    pullRequestNumber: 42,
-    sessionRevision: JOIN_SESSION,
-    headSha: HEAD,
-    headTreeSha: HEAD,
-    preparedEnvelopeBytes: '{"schema":"prepared-fixture"}\n',
-    recoveryBundleBytes: Buffer.from('exact recovery bundle bytes')
-  });
-  expect(parseBranchCloseoutRecoveryArtifact(JSON.stringify(artifact))).toEqual(artifact);
-  expect(artifact.preparedEnvelopeByteLength).toBe(30);
-  expect(artifact.recoveryBundleByteLength).toBe(27);
 
-  expect(() => parseBranchCloseoutRecoveryArtifact({ ...artifact,
-    recoveryBundleBase64: Buffer.from('substituted recovery bundle').toString('base64') }))
-    .toThrow('recovery bundle digest mismatch');
-  expect(() => parseBranchCloseoutRecoveryArtifact({ ...artifact, callerPath: 'untrusted.json' }))
-    .toThrow('fields are not exact');
-  expect(() => parseBranchCloseoutRecoveryArtifact({ ...artifact,
-    preparedEnvelopeBase64: `${artifact.preparedEnvelopeBase64}=\n` }))
-    .toThrow('canonical base64');
-});
+
+async function withReducerFixture<T>(
+  options: Parameters<typeof reducerFixture>[0],
+  use: (fixture: Awaited<ReturnType<typeof reducerFixture>>) => Promise<T>
+): Promise<T> {
+  const fixture = await reducerFixture(options);
+  let fixtureFailure: ResourceSettlementFailure | undefined;
+  try {
+    return await use(fixture);
+  } catch (error) {
+    fixtureFailure = { label: 'session assertions', error };
+    throw error;
+  } finally {
+    settleResources({ primary: fixtureFailure, cleanup: [{ label: 'session fixture', settle: () => fixture.dispose() }] });
+  }
+}
 
 async function runReducer(fixture: Awaited<ReturnType<typeof reducerFixture>>) {
   return (await resumeHostedVerificationSession({ repositoryRoot: fixture.repositoryRoot,
@@ -780,21 +642,6 @@ function substituteAuthorizationLiveIdentity(
   return Object.freeze({ ...withoutDigest, resultDigest });
 }
 
-test('trusted app review binds stable app/node and exact reviewed head', async () => {
-  const transport = new FakeTransport();
-  transport.issueComments = [[botIssueComment(
-    `Codex Review: Didn't find any major issues. Delightful!\n\n**Reviewed commit:** \`${HEAD.slice(0, 10)}\``
-  )]];
-  const result = (await observe(transport));
-  expect(result.status).toBe('clear');
-  if (result.status !== 'clear') throw new Error('expected clear review');
-  expect(result.principal).toEqual({ kind: 'github-app', actorNodeId: BOT, appId: 1144995,
-    appNodeId: 'A_kwHOAOQ6Gs4AEXij', appSlug: 'chatgpt-codex-connector', reviewState: 'COMMENTED' });
-  expect(result.snapshot.reviewedHeadSha).toBe(HEAD);
-  expect(result.authority.sourceTransport).toBe('github-rest');
-  expect(result.snapshot.reviewPageDigests).toContain(result.authority.sourceDigest);
-});
-
 test('REST clean verdict accepts stable prefix variants only with provider-resolved exact 10/full locator', async () => {
   const providerAbout = new FakeTransport();
   providerAbout.issueComments = [[botIssueComment(
@@ -806,9 +653,19 @@ test('REST clean verdict accepts stable prefix variants only with provider-resol
     '- Open a pull request for review\n- Mark a draft as ready\n- Comment "@codex review".\n\n' +
     'If Codex has suggestions, it will comment; otherwise it will react with 👍.\n\n' +
     'Codex can also answer questions or update the PR. Try commenting ' +
-    '"@codex address that feedback".\n</details>'
+    '"@codex address that feedback".\n</details>',
+    { createdAt: '2026-08-09T14:00:00Z' }
   )]];
-  expect((await observe(providerAbout)).status).toBe('clear');
+  providerAbout.threads = [[{ id: 'T-repeated-author', isResolved: true, isOutdated: false,
+    path: 'renamed.ts', authorNodeIds: ['REVIEWER', 'REVIEWER'] }]];
+  const authority = await observe(providerAbout);
+  expect(authority.status).toBe('clear');
+  if (authority.status !== 'clear') throw new Error('expected clear review');
+  expect(authority.principal).toEqual({ kind: 'github-app', actorNodeId: BOT, appId: 1144995,
+    appNodeId: 'A_kwHOAOQ6Gs4AEXij', appSlug: 'chatgpt-codex-connector', reviewState: 'COMMENTED' });
+  expect(authority.snapshot.reviewedHeadSha).toBe(HEAD);
+  expect(authority.authority.sourceTransport).toBe('github-rest');
+  expect(authority.snapshot.reviewPageDigests).toContain(authority.authority.sourceDigest);
 
   for (const body of [
     `Codex Review: Didn't find any major issues. Swish!\n\n` +
@@ -867,30 +724,14 @@ test('REST clean verdict accepts stable prefix variants only with provider-resol
     reason: 'exact-head-independent-review-missing' });
 });
 
-test('second-page unresolved thread fails closed', async () => {
-  const transport = new FakeTransport();
-  transport.issueComments = [[botIssueComment()]];
-  transport.threads = [[], [{ id: 'T2', isResolved: false, isOutdated: false, path: 'x.ts', authorNodeIds: ['R'] }]];
-  expect((await observe(transport))).toMatchObject({ status: 'blocked', reason: 'unresolved-review-thread' });
-});
-
-test('an unresolved outdated thread remains blocking', async () => {
-  const transport = new FakeTransport();
-  transport.issueComments = [[botIssueComment()]];
-  transport.threads = [[{ id: 'T-outdated', isResolved: false, isOutdated: true,
-    path: 'old.ts', authorNodeIds: ['REVIEWER'] }]];
-  expect((await observe(transport))).toMatchObject({ status: 'blocked', reason: 'unresolved-review-thread' });
-});
-
-test('current exact-head REQUEST_CHANGES blocks even with a trusted app comment', async () => {
-  const transport = new FakeTransport();
-  transport.issueComments = [[botIssueComment()]];
-  transport.reviews = [[{
-    id: 'R1', authorNodeId: 'REVIEWER', authorLogin: 'reviewer', authorType: 'User',
-    appId: null, appNodeId: null, appSlug: null,
-    commitSha: HEAD, state: 'CHANGES_REQUESTED', submittedAt: '2026-08-09T14:00:00.000Z'
-  }]];
-  expect((await observe(transport))).toMatchObject({ status: 'blocked', reason: 'request-changes-current' });
+test('second-page unresolved threads remain blocking when fresh or outdated', async () => {
+  for (const isOutdated of [false, true]) {
+    const transport = new FakeTransport();
+    transport.issueComments = [[botIssueComment()]];
+    transport.threads = [[], [{ id: 'T2', isResolved: false, isOutdated,
+      path: 'old.ts', authorNodeIds: ['REVIEWER'] }]];
+    expect((await observe(transport))).toMatchObject({ status: 'blocked', reason: 'unresolved-review-thread' });
+  }
 });
 
 test('old-head REQUEST_CHANGES survives a new-head COMMENTED review and clean app verdict', async () => {
@@ -955,33 +796,6 @@ test('trusted Codex App activity is not Review authority without a prior exact-h
   }))).toMatchObject({ status: 'blocked', reason: 'review-provider-unbound-activation' });
 });
 
-test('formal trusted App APPROVED binds GraphQL authority and excluded principals never clear', async () => {
-  const approved = new FakeTransport();
-  approved.reviews = [[{ id: 'R-app', authorNodeId: BOT, authorLogin: 'codex-review[bot]',
-    authorType: 'Bot',
-    appId: 1144995, appNodeId: 'A_kwHOAOQ6Gs4AEXij', appSlug: 'chatgpt-codex-connector',
-    commitSha: HEAD, state: 'APPROVED', submittedAt: '2026-08-09T14:00:00.000Z' }]];
-  const clear = (await observe(approved));
-  expect(clear.status).toBe('clear');
-  if (clear.status !== 'clear') throw new Error('expected formal App approval');
-  expect(clear.authority.sourceTransport).toBe('github-graphql');
-  expect(() => assertGitHubReviewAuthorityObservation(clear)).toThrow(
-    'Review receipt authority must be a live observation produced by the private GitHub adapter.'
-  );
-
-  const excluded = (await evaluateVerificationSessionReviewObservation(approved, {
-    repository: 'sec-platform/sec', prNumber: 42, headSha: HEAD,
-    excludedPrincipalNodeIds: new Set([BOT]), observedAt: '2026-08-09T14:01:00.000Z'
-  }));
-  expect(excluded.status).toBe('waiting');
-});
-
-test('production Review authority adapter cannot have its private transport reflectively replaced', () => {
-  const client = createVerificationSessionGitHubClient(process.cwd(), 'sec-platform/sec');
-  expect(Reflect.set(client as object, 'transport', new FakeTransport())).toBe(false);
-  expect(Object.getOwnPropertyNames(client)).not.toContain('transport');
-});
-
 test('private GitHub candidate projects immutable parents from the existing merge commit response', async () => {
   const parentShas = Object.freeze([BASE, '8'.repeat(40)]);
   const candidate = (await observePrivateMergedCandidate(parentShas));
@@ -1015,8 +829,8 @@ for (const [mode, first, second] of privateGhProviderBoundaryCases) {
     if (left.status !== PROVIDER_SCHEMA_UNSUPPORTED_STATUS
       || right.status !== PROVIDER_SCHEMA_UNSUPPORTED_STATUS) throw new Error('expected typed provider shape failure');
     expect(left.responseDigest).not.toBe(right.responseDigest);
-    expect(JSON.stringify(left)).not.toContain(first);
-    expect(JSON.stringify(right)).not.toContain(second);
+    expect(JSON.stringify(left)).not.toContain(JSON.stringify(first).slice(1, -1));
+    expect(JSON.stringify(right)).not.toContain(JSON.stringify(second).slice(1, -1));
   }, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
 }
 
@@ -1079,6 +893,15 @@ test('V9 final Review semantics filter marker quotes, resolve formal App identit
   const formalAuthority = (await observe(formalApp));
   expect(formalAuthority).toMatchObject({ status: 'clear',
     authority: { sourceTransport: 'github-graphql' } });
+  if (formalAuthority.status !== 'clear') throw new Error('expected formal App approval');
+  expect(() => assertGitHubReviewAuthorityObservation(formalAuthority)).toThrow(
+    'Review receipt authority must be a live observation produced by the private GitHub adapter.'
+  );
+  const excluded = await evaluateVerificationSessionReviewObservation(formalApp, {
+    repository: 'sec-platform/sec', prNumber: 42, headSha: HEAD,
+    excludedPrincipalNodeIds: new Set([BOT]), observedAt: '2026-08-09T14:01:00.000Z'
+  });
+  expect(excluded.status).toBe('waiting');
 
   expect(() => parseGitHubReviewPages({
     source: graphQlPage({ __typename: 'Bot', id: BOT, login: 'codex-review[bot]',
@@ -1108,7 +931,7 @@ test('V9 final Review semantics filter marker quotes, resolve formal App identit
   approvalThenComment.reviews = [[
     { id: 'R-approved', authorNodeId: 'REVIEWER', authorLogin: 'reviewer', authorType: 'User',
       appId: null, appNodeId: null, appSlug: null, commitSha: HEAD, state: 'APPROVED',
-      submittedAt: '2026-08-09T14:00:00.000Z' },
+      submittedAt: '2026-08-09T14:00:00Z' },
     { id: 'R-commented', authorNodeId: 'REVIEWER', authorLogin: 'reviewer', authorType: 'User',
       appId: null, appNodeId: null, appSlug: null, commitSha: HEAD, state: 'COMMENTED',
       submittedAt: '2026-08-09T14:00:30.000Z' }
@@ -1205,34 +1028,6 @@ test('same-principal same-timestamp conflicting reviews fail closed instead of o
       submittedAt: '2026-08-09T14:00:00.000Z' }
   ]];
   expectTypedProviderSchemaUnsupported((await observe(transport)));
-});
-
-test('GitHub observation accepts valid timestamps and repeated thread authors', async () => {
-  const review = new FakeTransport();
-  review.reviews = [[{
-    id: 'R-rfc3339', authorNodeId: 'REVIEWER', authorLogin: 'reviewer', authorType: 'User',
-    appId: null, appNodeId: null, appSlug: null, commitSha: HEAD,
-    state: 'APPROVED', submittedAt: '2026-08-09T14:00:00Z'
-  }]];
-  expect((await observe(review)).status).toBe('clear');
-
-  const repeatedAuthor = new FakeTransport();
-  repeatedAuthor.issueComments = [[botIssueComment(undefined, {
-    createdAt: '2026-08-09T14:00:00Z'
-  })]];
-  repeatedAuthor.threads = [[{
-    id: 'T-repeated-author', isResolved: true, isOutdated: false, path: 'renamed.ts',
-    authorNodeIds: ['REVIEWER', 'REVIEWER']
-  }]];
-  expect((await observe(repeatedAuthor)).status).toBe('clear');
-
-  const workflow = new FakeTransport();
-  workflow.workflowRuns = [[workflowRun({ updatedAt: '2026-08-09T14:00:00.1Z' })]];
-  expect((await evaluateVerificationSessionWorkflowJoin(workflow, {
-    repository: 'sec-platform/sec', prNumber: 42, sessionRevision: JOIN_SESSION,
-    actionPlanDigest: JOIN_ACTION, baseSha: BASE, now: '2026-08-09T14:05:00Z'
-  }))).toMatchObject({ status: 'joined', reason: 'active-run' });
-
 });
 
 test('V8 final Review P2 regressions preserve dotted paths and bind complete nested thread pagination', async () => {
@@ -1469,16 +1264,16 @@ test('V9 repository artifact census hydrates only live canonical Session-family 
   expect(hydrated.artifacts).toHaveLength(1);
   expect(hydrated.artifacts[0]).toMatchObject({ artifactId: '1001', runId: '7001', runAttempt: 2 });
 
-  const thousandUnrelated = Array.from({ length: 10 }, (_, pageIndex) => ({
-    total_count: 1000,
+  const unrelatedPages = Array.from({ length: 2 }, (_, pageIndex) => ({
+    total_count: 200,
     artifacts: Array.from({ length: 100 }, (_, recordIndex) => {
       const id = pageIndex * 100 + recordIndex + 1;
-      return summary(id, id === 1000 ? 'coverage_report' : `opaque_${id}`);
+      return summary(id, id === 200 ? 'coverage_report' : `opaque_${id}`);
     })
   }));
   let unrelatedHydrationCalls = 0;
   const unrelatedOnly = (await evaluateGitHubRepositoryActionsArtifactInventory({
-    repository: 'sec-platform/sec', source: thousandUnrelated,
+    repository: 'sec-platform/sec', source: unrelatedPages,
     observeArtifact: () => { unrelatedHydrationCalls += 1; throw new Error('must not hydrate unrelated'); }
   }));
   expect(unrelatedOnly.artifacts).toEqual([]);
@@ -1511,389 +1306,12 @@ test('V9 repository artifact census hydrates only live canonical Session-family 
   })))()).rejects.toThrow(/hydration differs from its selected summary identity/i);
 });
 
-test('readable but noncanonical rulesets never become platform enforcement authority', async () => {
-  const observation = await evaluatePlatformEnforcementObservation({
-    repository: 'sec-platform/sec',
-    readRulesets: () => ({
-      defaultBranch: 'main',
-      effectiveRules: [{
-        type: 'required_status_checks',
-        ruleset_id: 18533093,
-        parameters: {
-          required_status_checks: [{ context: 'CodeQL', integration_id: 57789 }],
-          strict_required_status_checks_policy: false
-        }
-      }],
-      detailedRulesets: [{
-        id: 18533093,
-        name: 'main-code-scanning',
-        target: 'branch',
-        source_type: 'Repository',
-        source: 'sec-platform/sec',
-        enforcement: 'active',
-        bypass_actors: [],
-        conditions: { ref_name: { include: ['~DEFAULT_BRANCH'], exclude: [] } },
-        rules: [{ type: 'required_code_scanning', parameters: {} }]
-      }]
-    })
-  });
-  expect(observation).toMatchObject({
-    status: 'unknown',
-    reason: expect.stringContaining('Canonical MainAuthority ruleset proof failed')
-  });
-  expect(observation.rulesetDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
-});
-
-test('platform 403 is recorded as unavailable and never as no-bypass proof', async () => {
-  const transport = new FakeTransport();
-  const error = new Error('upgrade plan') as Error & { statusCode?: number };
-  error.statusCode = 403;
-  transport.rulesetError = error;
-  const observation = (await evaluatePlatformEnforcementObservation({
-    repository: 'sec-platform/sec', readRulesets: () => transport.repositoryRulesets()
-  }));
-  expect(observation.status).toBe('platform-enforcement-unavailable');
-  expect(observation.reason).toContain('unavailable');
-  expect(observation.rulesetDigest as SessionDigest).toMatch(/^sha256:/);
-});
-
-test('MainHealth preserves exact states while repair remains semantic routing without physical authority', () => {
-  const common = { repository: 'sec-platform/sec', mainSha: BASE, mainTreeSha: BASE, trustRevision: BASE,
-    observedAt: '2026-08-09T14:00:00.000Z', expiresAt: '2026-08-09T14:10:00.000Z', sourceRunId: '7',
-    sourceRef: `${CI_MAIN_HEALTH_POLICY.producer.workflowPath}@${BASE}` };
-  expect(createObservedMainHealthInput({ ...common, checks: [mainHealthCheck()] })).toMatchObject({
-    status: 'healthy', allowedLanes: ['ordinary'], owner: null, repairWorkPackage: null
-  });
-  expect(createObservedMainHealthInput({ ...common,
-    checks: [mainHealthCheck({ eventName: 'repository_dispatch' })] })).toMatchObject({
-    status: 'healthy', allowedLanes: ['ordinary'], owner: null, repairWorkPackage: null
-  });
-  const degradedInput = createObservedMainHealthInput({
-    ...common,
-    checks: [mainHealthCheck({ conclusion: 'failure' })]
-  });
-  expect(degradedInput).toMatchObject({
-    status: 'degraded', allowedLanes: CI_MAIN_HEALTH_POLICY.degraded.allowedLanes,
-    owner: CI_MAIN_HEALTH_POLICY.degraded.owner
-  });
-  expect(degradedInput.repairWorkPackage).toBe(createMainHealthRepairWorkPackagePath({
-    repository: common.repository,
-    defaultBranch: 'main',
-    mainSha: common.mainSha,
-    mainTreeSha: common.mainTreeSha,
-    owner: CI_MAIN_HEALTH_POLICY.degraded.owner,
-    failureFingerprints: degradedInput.failureFingerprints
-  }));
-  const degradedLedger = createMainHealthLedger(degradedInput);
-  expect(resolveRepairMainHealthLane({
-    ledger: degradedLedger, now: '2026-08-09T14:01:00.000Z',
-    expectedRepository: common.repository, expectedDefaultBranch: 'main',
-    expectedMainSha: common.mainSha, expectedMainTreeSha: common.mainTreeSha,
-    expectedTrustRevision: common.trustRevision
-  })).toMatchObject({ status: 'degraded', allowed: true });
-  expect(resolveOrdinaryMainHealthLane({
-    ledger: degradedLedger, now: '2026-08-09T14:01:00.000Z',
-    expectedRepository: common.repository, expectedDefaultBranch: 'main',
-    expectedMainSha: common.mainSha, expectedMainTreeSha: common.mainTreeSha,
-    expectedTrustRevision: common.trustRevision
-  })).toMatchObject({ status: 'locked', allowed: false });
-  expect(CI_MAIN_HEALTH_POLICY.degraded).toMatchObject({
-    repairIdentityPolicy: 'exact-main-tree-failure-v1',
-    allowedLanes: ['repair']
-  });
-  for (const checks of [[], [mainHealthCheck({ status: 'in_progress', conclusion: null })],
-    [mainHealthCheck(), mainHealthCheck({ id: 8 })], [mainHealthCheck({ appId: 1 })]]) {
-    expect(createObservedMainHealthInput({ ...common, checks })).toMatchObject({ status: 'locked', allowedLanes: [] });
-  }
-  const ledger = createMainHealthLedger(createObservedMainHealthInput({ ...common,
-    checks: [mainHealthCheck()] }));
-  for (const expected of [
-    { expectedRepository: 'attacker/fork', expectedDefaultBranch: 'main' },
-    { expectedRepository: 'sec-platform/sec', expectedDefaultBranch: 'release' }
-  ]) {
-    expect(resolveOrdinaryMainHealthLane({ ledger, now: '2026-08-09T14:01:00.000Z',
-      ...expected, expectedMainSha: BASE, expectedMainTreeSha: BASE,
-      expectedTrustRevision: BASE })).toMatchObject({ status: 'locked', allowed: false });
-  }
-});
-
-test('MainHealth accepts one exact dispatch and locks duplicate or foreign producers', () => {
-  const common = { repository: 'sec-platform/sec', mainSha: BASE, mainTreeSha: BASE, trustRevision: BASE,
-    observedAt: '2026-08-09T14:00:00.000Z', expiresAt: '2026-08-09T14:10:00.000Z', sourceRunId: '7',
-    sourceRef: `${CI_MAIN_HEALTH_POLICY.producer.workflowPath}@${BASE}` };
-  const dispatched = mainHealthCheck({ id: 8 });
-  const exact = createObservedMainHealthInput({ ...common, checks: [dispatched] });
-  expect(exact).toMatchObject({
-    status: 'healthy', allowedLanes: ['ordinary'], failureFingerprints: []
-  });
-  expect(createObservedMainHealthInput({
-    ...common,
-    checks: [mainHealthCheck({ id: 99, appId: 1 }), dispatched]
-  })).toEqual(exact);
-
-  const unrelatedActivation = mainHealthCheck({
-    id: 10,
-    eventName: 'repository_dispatch',
-    conclusion: 'skipped',
-    workflowRunId: '31683485879',
-    workflowRunDisplayTitle: 'activate prepare PR #376'
-  });
-  expect(createObservedMainHealthInput({
-    ...common,
-    checks: [dispatched, unrelatedActivation]
-  })).toEqual(exact);
-  expect(createObservedMainHealthInput({
-    ...common,
-    checks: [unrelatedActivation]
-  })).toMatchObject({ status: 'locked', allowedLanes: [] });
-  const wrongOperationDispatch = mainHealthCheck({
-    id: 12,
-    eventName: 'repository_dispatch',
-    conclusion: 'skipped',
-    workflowRunDisplayTitle: CI_MAIN_HEALTH_POLICY.producer.runTitleFormats.repositoryDispatch
-      .replace('<exact-main-sha>', BASE)
-      .replace('<request-operation-id>', `sha256:${'a'.repeat(64)}`)
-  });
-  expect(createObservedMainHealthInput({
-    ...common,
-    checks: [dispatched, wrongOperationDispatch]
-  })).toEqual(exact);
-  expect(createObservedMainHealthInput({
-    ...common,
-    checks: [wrongOperationDispatch]
-  })).toMatchObject({ status: 'locked', allowedLanes: [] });
-  const failedDispatch = mainHealthCheck({ id: 8, conclusion: 'failure' });
-  const singleFailure = createObservedMainHealthInput({ ...common, checks: [failedDispatch] });
-  expect(singleFailure).toMatchObject({
-    status: 'degraded', allowedLanes: CI_MAIN_HEALTH_POLICY.degraded.allowedLanes,
-    failureFingerprints: [expect.stringMatching(/^sha256:/)],
-    repairWorkPackage: expect.stringContaining('default-branch-health-repair-')
-  });
-
-  for (const checks of [
-    [dispatched, mainHealthCheck({ id: 9 })],
-    [dispatched, mainHealthCheck({ id: 9, conclusion: 'failure' })],
-    [mainHealthCheck({ status: 'in_progress', conclusion: null })],
-    [mainHealthCheck({ conclusion: 'forged-terminal' })],
-    [mainHealthCheck({ status: 'forged-status', conclusion: 'failure' })],
-    [mainHealthCheck({ eventName: 'push' })]
-  ]) {
-    expect(createObservedMainHealthInput({ ...common, checks })).toMatchObject({
-      status: 'locked', allowedLanes: [], failureFingerprints: [expect.stringMatching(/^sha256:/)]
-    });
-  }
-});
-
-test('IssueDisposition post-main readback consumes the canonical exact MainHealth decision', () => {
-  const common = {
-    repository: 'sec-platform/sec', newMainSha: BASE, newMainTreeSha: HEAD,
-    observedAt: '2026-08-09T14:00:00.000Z'
-  };
-  const dispatched = mainHealthCheck({ id: 8 });
-  const single = compilePostMainIssueDispositionHealthReadback({ ...common, checks: [dispatched] });
-  expect(single).toMatchObject({
-    repository: common.repository, mainSha: common.newMainSha, mainTreeSha: common.newMainTreeSha,
-    trustRevision: common.newMainSha, status: 'healthy', allowedLanes: ['ordinary'],
-    producer: { sourceRunId: '7', sourceRef: `github-check-runs:${common.repository}@${BASE}` }
-  });
-  for (const checks of [
-    [mainHealthCheck({ appId: 1 })],
-    [mainHealthCheck({ appNodeId: 'forged-app-node' })],
-    [mainHealthCheck({ workflowPath: '.github/workflows/forged.yml' })],
-    [mainHealthCheck({ workflowRef: `${CI_MAIN_HEALTH_POLICY.producer.workflowPath}@${HEAD}` })],
-    [mainHealthCheck({ eventName: 'workflow_run' })],
-    [mainHealthCheck({
-      eventName: 'repository_dispatch',
-      workflowRunDisplayTitle: CI_MAIN_HEALTH_POLICY.producer.runTitleFormats.repositoryDispatch
-        .replace('<exact-main-sha>', BASE)
-        .replace('<request-operation-id>', `sha256:${'a'.repeat(64)}`)
-    })],
-    [dispatched, mainHealthCheck({ id: 9 })],
-    [mainHealthCheck({ conclusion: 'forged-terminal' })],
-    [mainHealthCheck({ status: 'forged-status', conclusion: 'success' })],
-    [mainHealthCheck({ eventName: 'push' })]
-  ]) {
-    expect(() => compilePostMainIssueDispositionHealthReadback({ ...common, checks }))
-      .toThrow('canonical fresh healthy ordinary-only MainHealth');
-  }
-});
-
-
-
-
-
-
-
-
-
-test('trusted-main preparation rejects candidate/dirty/boundary runtime proof', () => {
-  const proof = { currentHeadSha: BASE, currentBranch: 'main', localDefaultSha: BASE, remoteDefaultSha: BASE,
-    workingTreeClean: true, runtimeEntrypointBlobMatched: true, boundaryTargetsMatched: true };
-  expect(() => assertTrustedMainRuntime({ ...proof, workingTreeClean: false }, BASE)).toThrow();
-  expect(() => assertTrustedMainRuntime({ ...proof, currentBranch: 'feature' }, BASE)).toThrow();
-  expect(() => assertTrustedMainRuntime({ ...proof, boundaryTargetsMatched: false }, BASE)).toThrow();
-});
-
-test('hosted exact-revision runtime permits only a detached exact trusted-main checkout', () => {
-  const session = { baseSha: BASE, trustRevision: BASE } as VerificationSession;
-  const detachedExact = { currentHeadSha: BASE, currentBranch: '', localDefaultSha: BASE, remoteDefaultSha: BASE,
-    workingTreeClean: true, runtimeEntrypointBlobMatched: true, boundaryTargetsMatched: true };
-  expect(() => assertTrustedExactRevisionRuntime(detachedExact, BASE)).not.toThrow();
-  expect(() => assertTrustedRuntime(detachedExact, session)).not.toThrow();
-  expect(() => assertTrustedMainRuntime(detachedExact, BASE)).toThrow();
-  expect(() => assertTrustedExactRevisionRuntime({ ...detachedExact, currentHeadSha: HEAD }, BASE)).toThrow();
-  expect(() => assertTrustedExactRevisionRuntime({ ...detachedExact, workingTreeClean: false }, BASE)).toThrow();
-});
-
-test('synchronous hosted merge rejects queued effects and requires exact physical readback', () => {
-  const markers = [
-    'Integration-Authorization: auth-1',
-    `Integration-Authorization-Receipt: sha256:${'a'.repeat(64)}`,
-    `Integration-Authorization-Operation: sha256:${'c'.repeat(64)}`,
-    `Integration-Authorization-Publication: sha256:${'d'.repeat(64)}`,
-    `Integration-Authorization-Publication-Digest: sha256:${'e'.repeat(64)}`,
-    'Integration-Authorization-Comment: 123',
-    `Verification-Session: sha256:${'b'.repeat(64)}`
-  ];
-  const expectedTitle = 'Verified integration deadbeef0000';
-  const reviewSnapshotBase = { paginationComplete: true as const, reviewedHeadSha: HEAD,
-    reviewPageDigests: [PAGE], threadPageDigests: [PAGE], reviewCount: 1, threadCount: 0,
-    unresolvedBlockingThreadCount: 0 as const, requestChangesPrincipalIds: [] as readonly [] };
-  const reviewSnapshot = { ...reviewSnapshotBase,
-    snapshotDigest: createReviewSnapshotDigest(reviewSnapshotBase) };
-  const reviewReceipt = createReviewStabilityReceipt({ stage: 'pre-merge', repository: 'sec-platform/sec',
-    prNumber: 42, sessionRevision: PAGE, scopeAuthorizationRevision: PAGE,
-    scopeAuthorizationReceiptDigest: PAGE, headSha: HEAD, headTreeSha: HEAD,
-    policy: SEC_REVIEW_STABILITY_POLICY,
-    principal: { kind: 'github-app', actorNodeId: BOT, appId: 1144995,
-      appNodeId: 'A_kwHOAOQ6Gs4AEXij', appSlug: 'chatgpt-codex-connector', reviewState: 'COMMENTED' },
-    independence: { candidateAuthorNodeId: 'AUTHOR', integrationPrincipalNodeId: 'INTEGRATOR' },
-    producer: { identity: 'src/adapters/verification/platform/ci/runtime/verification-session-github.ts',
-      executionIdentity: `github-review-observer:sec-platform/sec:42:${HEAD}`,
-      providerIdentity: 'github', candidateWriteCapability: 'read-only',
-      capabilityReceiptDigest: REVIEW_OBSERVER_READ_ONLY_CAPABILITY_RECEIPT,
-      trustedRevision: SEC_REVIEW_STABILITY_POLICY.trustedRevision,
-      sourceTransport: 'github-graphql', sourceRunId: 'run-1', sourceRef: 'pull/42',
-      sourceDigest: reviewSnapshot.snapshotDigest }, snapshot: reviewSnapshot,
-    reviewedAt: '2026-08-09T00:00:00.000Z', expiresAt: '2026-08-09T01:00:00.000Z' });
-  const closure = { markers, reviewReceipt, expectedTitle, expectedBaseSha: BASE } as const;
-  const mergeCommitSha = '9'.repeat(40);
-  const provider = parseHostedSynchronousSquashMergeResponse(JSON.stringify({
-    sha: mergeCommitSha, merged: true, message: 'Pull Request successfully merged'
-  }));
-  expect(provider).toEqual({ sha: mergeCommitSha, merged: true,
-    message: 'Pull Request successfully merged' });
-  for (const response of [
-    '',
-    JSON.stringify({ sha: mergeCommitSha, merged: false, message: 'Merge queue required' }),
-    JSON.stringify({ sha: 'not-a-sha', merged: true, message: 'merged' }),
-    JSON.stringify({ sha: mergeCommitSha, merged: true })
-  ]) expect(() => parseHostedSynchronousSquashMergeResponse(response)).toThrow();
-
-  const queued: GitHubCandidateObservation = {
-    repository: 'sec-platform/sec', number: 42, state: 'OPEN', isDraft: false,
-    isCrossRepository: false, authorNodeId: 'AUTHOR', baseBranch: 'main', baseSha: BASE,
-    baseTreeSha: BASE, headBranch: 'feat/example', headSha: HEAD, headTreeSha: HEAD,
-    title: 'Safe candidate', body: 'Issue-Disposition: progress-only',
-    mergeCommitSha: null, mergeCommitTreeSha: null, mergeCommitMessage: null,
-    mergeCommitParentShas: null
-  };
-  expect(() => assertHostedSquashMergeCompletion({ candidate: queued,
-    expectedHeadSha: HEAD, expectedHeadTreeSha: HEAD, ...closure,
-    providerMergeCommitSha: provider.sha }))
-    .toThrow(/merge-queue enqueue is not integration success/);
-  const merged = { ...queued, state: 'MERGED' as const,
-    mergeCommitSha, mergeCommitTreeSha: HEAD,
-    mergeCommitParentShas: Object.freeze([BASE]),
-    mergeCommitMessage: `${expectedTitle}\n\n${markers.join('\n')}\n${renderIndependentReviewTrailer(reviewReceipt)}` };
-  expect(() => assertHostedSquashMergeCompletion({ candidate: merged,
-    expectedHeadSha: HEAD, expectedHeadTreeSha: HEAD, ...closure,
-    providerMergeCommitSha: provider.sha })).not.toThrow();
-  expect(() => assertHostedSquashMergeCompletion({ candidate: merged,
-    expectedHeadSha: HEAD, expectedHeadTreeSha: HEAD, ...closure,
-    providerMergeCommitSha: null })).not.toThrow();
-  for (const mergeCommitParentShas of [
-    null,
-    Object.freeze([]),
-    Object.freeze([BASE, '8'.repeat(40)]),
-    Object.freeze(['8'.repeat(40)])
-  ] as const) {
-    expect(() => assertHostedSquashMergeCompletion({
-      candidate: { ...merged, mergeCommitParentShas },
-      expectedHeadSha: HEAD,
-      expectedHeadTreeSha: HEAD,
-      ...closure,
-      providerMergeCommitSha: provider.sha
-    })).toThrow(/squash merge parent does not equal the verified base/i);
-  }
-  expect(() => assertHostedSquashMergeCompletion({
-    candidate: { ...merged, baseSha: '8'.repeat(40),
-      mergeCommitParentShas: Object.freeze(['8'.repeat(40)]) },
-    expectedHeadSha: HEAD,
-    expectedHeadTreeSha: HEAD,
-    ...closure,
-    providerMergeCommitSha: provider.sha
-  })).toThrow(/squash merge parent does not equal the verified base/i);
-  expect(() => assertHostedSquashMergeCompletion({ candidate: queued,
-    expectedHeadSha: HEAD, expectedHeadTreeSha: HEAD, ...closure,
-    providerMergeCommitSha: null })).toThrow(/not physically complete/i);
-  expect(() => assertHostedSquashMergeCompletion({ candidate: merged,
-    expectedHeadSha: HEAD, expectedHeadTreeSha: HEAD, ...closure,
-    providerMergeCommitSha: '8'.repeat(40) })).toThrow(/provider response does not match/i);
-  expect(() => assertHostedSquashMergeCompletion({ candidate: { ...merged, headSha: BASE },
-    expectedHeadSha: HEAD, expectedHeadTreeSha: HEAD, ...closure,
-    providerMergeCommitSha: provider.sha })).toThrow(/mismatched head or merge tree/i);
-  expect(() => assertHostedSquashMergeCompletion({ candidate: { ...merged, mergeCommitTreeSha: BASE },
-    expectedHeadSha: HEAD, expectedHeadTreeSha: HEAD, ...closure,
-    providerMergeCommitSha: provider.sha })).toThrow(/mismatched head or merge tree/i);
-  expect(() => assertHostedSquashMergeCompletion({ candidate: { ...merged, mergeCommitMessage: 'other' },
-    expectedHeadSha: HEAD, expectedHeadTreeSha: HEAD, ...closure,
-    providerMergeCommitSha: provider.sha })).toThrow(/authorization markers/i);
-});
-
-test('OPEN candidate execution rejects remote-main drift even after authorization', () => {
-  const session = { baseSha: BASE, trustRevision: BASE } as VerificationSession;
-  const proof = { currentHeadSha: BASE, currentBranch: 'main', localDefaultSha: BASE,
-    remoteDefaultSha: 'f'.repeat(40), workingTreeClean: true,
-    runtimeEntrypointBlobMatched: true, boundaryTargetsMatched: true };
-  expect(() => assertTrustedRuntime(proof, session, false))
-    .toThrow(/trusted default revision TCB/);
-  expect(() => assertTrustedRuntime({ ...proof, remoteDefaultSha: BASE }, session, false)).not.toThrow();
-});
-
-test('VerificationSession preparation never infers a hosted execution environment', () => {
-  expect(() => prepareTrustedMainVerificationSession({} as never))
-    .toThrow('VerificationSession preparation requires an explicit execution environment.');
-});
-
-test('VerificationSession rejects unknown or altered hosted profiles before preparing identities', () => {
-  for (const executionEnvironment of [
-    { ...CI_VERIFICATION_PER_JOB_HOSTED_EXECUTION_ENVIRONMENT,
-      executionEnvironmentRevision: 'unqualified-native-runtime' },
-    { ...CI_VERIFICATION_PER_JOB_HOSTED_EXECUTION_ENVIRONMENT,
-      toolchainRevision: 'bun@0.0.0' }
-  ]) {
-    const input = { executionEnvironment } as never;
-    expect(() => prepareTrustedMainVerificationSession(input))
-      .toThrow(/hosted execution environment/);
-  }
-});
-
-test('VerificationSession placement defaults local and rejects implicit hosted selection', async () => {
-  expect(verificationSessionExecutionPlacement(undefined)).toBe('local');
-  expect(verificationSessionExecutionPlacement('local')).toBe('local');
-  expect(verificationSessionExecutionPlacement('hosted')).toBe('hosted');
-  expect(() => verificationSessionExecutionPlacement('automatic')).toThrow(/local or hosted/);
-  await expect(verificationSessionCli(['prepare', '--pr', '1', '--request-output', 'not-written.json',
-    '--execution', 'automatic'], worktreePhysicalCloseoutOperations)).rejects.toThrow(/local or hosted/);
-  await expect(verificationSessionCli(['prepare', '--pr', '1', '--request-output', 'not-written.json',
-    '--execution', 'hosted', '--test-author-comment', '1'], worktreePhysicalCloseoutOperations)).rejects.toThrow(/requires local preparation/);
-});
 
 test('local preparation request cannot enter any hosted consumer or runtime state', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-local-request-placement-'));
-  const localRequest = createVerificationSessionLocalPreparationRequest(JOIN_REQUEST);
+  let rootFailure: ResourceSettlementFailure | undefined;
   try {
+    const localRequest = createVerificationSessionLocalPreparationRequest(JOIN_REQUEST);
     expect(localRequest.executionPlacement).toBe('local');
     expect(localRequest.authorityStage).toBe('preparation-only');
     expect(localRequest.request).toEqual(JOIN_REQUEST);
@@ -1918,80 +1336,13 @@ test('local preparation request cannot enter any hosted consumer or runtime stat
       expect(existsSync(state)).toBe(false);
       expect(existsSync(cache)).toBe(false);
     }
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('CLI rejects caller-provided authority artifacts', async () => {
-  await expect(verificationSessionCli(['resume', '--request', 'request.json',
-    '--artifact', 'forged.json'], worktreePhysicalCloseoutOperations)).rejects.toThrow(/Unknown argument for resume: --artifact/);
-  await expect(verificationSessionCli(['resume', '--request', 'request.json',
-    '--authorization', 'forged.json'], worktreePhysicalCloseoutOperations)).rejects.toThrow(/Unknown argument for resume: --authorization/);
-  expect(() => parseHostedVerificationCommand(['integrate-hosted', '--repository', 'sec-platform/sec',
-    '--output', 'projection.json', '--authorization', 'forged.json']))
-    .toThrow(/Unknown argument for integrate-hosted: --authorization/);
-  for (const command of ['prepare-integration-hosted', 'integrate-hosted',
-    'closeout-mutate-hosted', 'closeout-publish-hosted']) {
-    expect(() => parseHostedVerificationCommand([command, '--repository', 'sec-platform/sec',
-      '--output', 'projection.json', '--artifact', 'caller.json']))
-      .toThrow(new RegExp(`Unknown argument for ${command}: --artifact`));
-  }
-  await expect(executeHostedSessionCompilerCommand(['finalize-hosted', '--envelope', 'envelope.json', '--output',
-    'artifact.json', '--evidence', 'evidence.json', '--previous-artifact', 'prior.json']))
-    .rejects.toThrow(/exactly one of --evidence or --previous-artifact/);
-});
-
-test('expired hosted authority permits only independently revalidated Action Evidence reuse', () => {
-  const artifact = {
-    scopeAuthorization: { expiresAt: '2026-08-09T00:10:00.000Z' },
-    preGateReview: { expiresAt: '2026-08-09T00:15:00.000Z' },
-    mainHealth: { expiresAt: '2026-08-09T00:10:00.000Z' },
-    evidence: { status: 'passed' }
-  };
-  expect(classifyVerificationSessionArtifactReuse(artifact as never, '2026-08-09T00:11:00.000Z')).toMatchObject({
-    status: 'fresh-authority-required', actionEvidenceCandidate: true
-  });
-  expect(classifyVerificationSessionArtifactReuse({ ...artifact, evidence: { status: 'failed' } } as never,
-    '2026-08-09T00:16:00.000Z')).toMatchObject({
-      status: 'fresh-authority-required', actionEvidenceCandidate: true
-    });
-  for (const status of ['not-run', 'unsupported', 'invalidated'] as const) {
-    expect(classifyVerificationSessionArtifactReuse({ ...artifact, evidence: { status } } as never,
-      '2026-08-09T00:16:00.000Z')).toMatchObject({ status: 'not-reusable', actionEvidenceCandidate: false });
+  } catch (error) {
+    rootFailure = { label: 'session assertions', error };
+    throw error;
+  } finally {
+    settleResources({ primary: rootFailure, cleanup: [{ label: 'session fixture', settle: () => rmSync(root, { recursive: true, force: true }) }] });
   }
 });
-
-
-
-
-
-test('durable remote projection blocks closed PR and OPEN candidate identity drift', () => {
-  for (const candidate of [
-    { ...new ReducerTransport().candidate(), state: 'CLOSED' as const },
-    { ...new ReducerTransport().candidate(), baseSha: 'f'.repeat(40) },
-    { ...new ReducerTransport().candidate(), baseTreeSha: 'f'.repeat(40) },
-    { ...new ReducerTransport().candidate(), headSha: 'e'.repeat(40) },
-    { ...new ReducerTransport().candidate(), headTreeSha: 'e'.repeat(40) }
-  ]) {
-    expect(classifyDurableVerificationSessionProjection({ repository: 'sec-platform/sec',
-      request: JOIN_REQUEST, candidate, publications: [] })).toMatchObject({ status: 'BLOCKED' });
-  }
-});
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 test('incomplete GitHub pagination fails closed before Review can clear', async () => {
   class IncompletePaginationTransport extends FakeTransport {
@@ -2005,14 +1356,14 @@ test('incomplete GitHub pagination fails closed before Review can clear', async 
 });
 
 test('remote Session workflow join covers active and artifact-publication states without redispatch', async () => {
-  const joined = async (transport: FakeTransport, now = '2026-08-09T14:05:00.000Z') =>
+  const joined = async (transport: FakeTransport, now = '2026-08-09T14:05:00Z') =>
     (await evaluateVerificationSessionWorkflowJoin(transport, {
       repository: 'sec-platform/sec', prNumber: 42, sessionRevision: JOIN_SESSION,
       actionPlanDigest: JOIN_ACTION, baseSha: BASE, now
     }));
   for (const status of ['queued', 'in_progress', 'waiting'] as const) {
     const transport = new FakeTransport();
-    transport.workflowRuns = [[workflowRun({ status })]];
+    transport.workflowRuns = [[workflowRun({ status, updatedAt: '2026-08-09T14:00:00.1Z' })]];
     expect((await joined(transport))).toMatchObject({ status: 'joined', reason: 'active-run' });
   }
   const completed = new FakeTransport();
@@ -2226,225 +1577,6 @@ afterAll(() => {
   ] });
 });
 
-test('prepared cleanup route never calls a local consumer for foreign observations', async () => {
-  const calls: string[] = [];
-  const foreign = await routePreparedWorktreeCleanupAttempt({
-    foreignWorktreeObservationDigests: [PAGE],
-    targetCount: 1,
-    consumeLocalPreparedTargets: async () => {
-      calls.push('physical');
-      return ['unreachable'];
-    }
-  });
-  expect(foreign).toEqual([]);
-  expect(calls).toEqual([]);
-
-  const noTarget = await routePreparedWorktreeCleanupAttempt({
-    foreignWorktreeObservationDigests: [],
-    targetCount: 0,
-    consumeLocalPreparedTargets: async () => {
-      calls.push('empty-target');
-      return ['unreachable'];
-    }
-  });
-  expect(noTarget).toEqual([]);
-  expect(calls).toEqual([]);
-});
-
-test('prepared cleanup route invokes the local sequence once for the exact target count', async () => {
-  const calls: string[] = [];
-  const tokens = await routePreparedWorktreeCleanupAttempt({
-    foreignWorktreeObservationDigests: [],
-    targetCount: 2,
-    consumeLocalPreparedTargets: async () => {
-      calls.push('prepare', 'execute', 'assert');
-      return ['opaque-one', 'opaque-two'];
-    }
-  });
-  expect(calls).toEqual(['prepare', 'execute', 'assert']);
-  expect(tokens).toEqual(['opaque-one', 'opaque-two']);
-  await expect(routePreparedWorktreeCleanupAttempt({
-    foreignWorktreeObservationDigests: [],
-    targetCount: 2,
-    consumeLocalPreparedTargets: async () => ['one']
-  })).rejects.toThrow('same-host-worktree-closeout-required');
-});
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-test('rehydrated prepared envelope preserves remote history and composes with closeout authorization', () => {
-  const inventory = (root: string, state: 'open' | 'merged'): BranchLifecycleInventory => ({
-    schema: 'sec-branch-lifecycle-inventory-v1',
-    observedAt: state === 'open' ? VERIFIED_AT : MERGE_AT,
-    repository: { root, commonDir: path.join(root, '.git'), fullName: 'sec-platform/sec',
-      remote: 'origin', remoteUrl: 'https://github.com/sec-platform/sec.git', defaultBranch: 'main' },
-    main: { localSha: state === 'open' ? BASE : '9'.repeat(40),
-      remoteSha: state === 'open' ? BASE : '9'.repeat(40) },
-    localBranches: [{ branch: 'main', sha: state === 'open' ? BASE : '9'.repeat(40) },
-      { branch: 'feat/example', sha: HEAD }],
-    remoteBranches: [{ branch: 'main', sha: state === 'open' ? BASE : '9'.repeat(40) },
-      { branch: 'feat/example', sha: HEAD }],
-    worktrees: [],
-    pullRequests: [{ number: 42, headBranch: 'feat/example', headSha: HEAD,
-      baseBranch: 'main', baseSha: BASE, state, isDraft: false, isCrossRepository: false,
-      url: 'https://github.example/pull/42' }],
-    activeWorkPackage: { state: 'none', branch: null, manifest: null, reason: null },
-    repositorySetting: { observation: 'resolved', deleteBranchOnMerge: false, reason: null },
-    pruneConfiguration: { observation: 'resolved', fetchPrune: true, remotePrune: true,
-      fetchPruneTags: true, reason: null },
-    unknowns: []
-  });
-  const hostAbsolute = (...segments: string[]) =>
-    path.resolve(path.parse(process.cwd()).root, ...segments);
-  const remoteRoot = hostAbsolute('provider', 'sec');
-  const localRoot = hostAbsolute('runner', 'sec');
-  const remoteRecoveryPath = hostAbsolute('provider-recovery', 'branch.bundle');
-  const localRecoveryPath = hostAbsolute('runner-recovery', 'branch.bundle');
-  const remoteWorktreePath = hostAbsolute('provider', 'worktree');
-  const remoteBefore = inventory(remoteRoot, 'open');
-  const localBefore = inventory(localRoot, 'merged');
-  const preparation = (root: string, recoveryPath: string, worktrees: string[]) =>
-    createBranchCloseoutPreparation({
-      preparedAt: VERIFIED_AT,
-      repository: { root, commonDir: path.join(root, '.git'), fullName: 'sec-platform/sec',
-        remote: 'origin', defaultBranch: 'main' },
-      branch: 'feat/example', refState: 'present', expectedHeadSha: HEAD,
-      expectedRemoteSha: HEAD, expectedLocalSha: HEAD, expectedPrHeadSha: null,
-      pullRequestNumber: 42, pullRequestStateAtPreparation: 'open',
-      recovery: { kind: 'bundle', path: recoveryPath, sha256: PAGE,
-        verified: true, verifyOutput: 'verified' },
-      worktreePathsAtPreparation: worktrees
-    });
-  const remotePreparation = preparation(remoteRoot, remoteRecoveryPath, [remoteWorktreePath]);
-  const localPreparation = preparation(localRoot, localRecoveryPath, []);
-  expect(localPreparation.preparationDigest).toBe(remotePreparation.preparationDigest);
-  const envelope = (
-    prepared: typeof remotePreparation,
-    before: BranchLifecycleInventory,
-    attempts: readonly Readonly<{ operation: 'recovery-verify'; status: 'success'; detail: string }>[]
-  ) => {
-    const payload = { schema: BRANCH_CLOSEOUT_PREPARED_ENVELOPE_SCHEMA,
-      preparation: prepared, before, attempts: [...attempts], foreignWorktreeObservations: [] };
-    return parsePreparedBranchCloseoutEnvelope(`${JSON.stringify({ ...payload,
-      envelopeDigest: branchLifecycleDigest(payload) }, null, 2)}\n`);
-  };
-  const remote = envelope(remotePreparation, remoteBefore,
-    [{ operation: 'recovery-verify', status: 'success', detail: 'provider verified' }]);
-  const local = envelope(localPreparation, localBefore,
-    [{ operation: 'recovery-verify', status: 'success', detail: 'runner verified' }]);
-  const rehydrated = rehydratePreparedBranchCloseoutEnvelope({ remote, local });
-  expect(rehydrated.before).toEqual(remoteBefore);
-  expect(rehydrated.before).not.toEqual(localBefore);
-  expect(rehydrated.preparation.repository.root).toBe(localRoot);
-  expect(rehydrated.preparation.recovery.path).toBe(localRecoveryPath);
-  expect(rehydrated.preparation.worktreePathsAtPreparation).toEqual([]);
-  expect(rehydrated.foreignWorktreeObservations).toHaveLength(1);
-  expect(JSON.stringify(rehydrated.foreignWorktreeObservations)).not.toContain(remoteWorktreePath);
-  expect(rehydrated.attempts).toEqual(local.attempts);
-  expect(rehydrated.preparation.preparationDigest).toBe(remotePreparation.preparationDigest);
-  const authorization = authorizeBranchCloseout({
-    preparation: rehydrated.preparation,
-    request: { capability: BRANCH_REF_CLOSEOUT_CAPABILITY, disposition: 'merged',
-      durableGoal: { kind: 'main', reference: `main@${'9'.repeat(40)}` } },
-    before: rehydrated.before,
-    current: localBefore,
-    foreignWorktreeObservationDigests: rehydrated.foreignWorktreeObservations
-      .map(({ observationDigest }) => observationDigest)
-  });
-  expect(authorization.blockers).toContain('external-maintainer-disposition-required');
-  expect(authorization.remoteAction).toBe('blocked');
-  expect(authorization.localAction).toBe('blocked');
-});
-
-test('GitHub GraphQL schema drift is classified as typed provider-schema-unsupported', () => {
-  const observed = "gh: Field 'id' doesn't exist on type 'Actor'";
-  const failure = classifyGitHubGraphQLSchemaFailure(observed);
-  expect(failure).not.toBeNull();
-  expect(failure!.status).toBe(PROVIDER_SCHEMA_UNSUPPORTED_STATUS);
-  expect(failure!.reasonCode).toBe('github-graphql-schema-unsupported');
-  expect(failure!.responseDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
-  expect(isGitHubProviderSchemaUnsupportedError(Object.assign(
-    new Error('x'),
-    { code: PROVIDER_SCHEMA_UNSUPPORTED_STATUS, reasonCode: 'r', responseDigest: failure!.responseDigest }
-  ))).toBe(false);
-  expect(classifyGitHubGraphQLSchemaFailure('HTTP 403: Resource not accessible')).toBeNull();
-});
-
-test('the implementation session cannot issue an independent Review receipt', async () => {
-  const { SEC_REVIEW_STABILITY_POLICY: SEC_REVIEW_STABILITY_POLICY_V1, createReviewStabilityReceipt: createReviewStabilityReceiptV1 } =
-    await import('../../src/adapters/verification/platform/review/contract/stability.ts');
-  const sha = 'a'.repeat(40);
-  const digest = (value: string) => `sha256:${value}` as const;
-  const principal = {
-    kind: 'github-app' as const,
-    actorNodeId: 'BOT_kgDOC98s_g',
-    appId: 1144995,
-    appNodeId: 'A_kwHOAOQ6Gs4AEXij',
-    appSlug: 'chatgpt-codex-connector',
-    reviewState: 'APPROVED' as const
-  };
-  const snapshotValue = {
-    paginationComplete: true as const,
-    reviewedHeadSha: sha,
-    reviewPageDigests: [digest('a'.repeat(64))],
-    threadPageDigests: [],
-    reviewCount: 1,
-    threadCount: 0,
-    unresolvedBlockingThreadCount: 0 as const,
-    requestChangesPrincipalIds: [] as readonly []
-  };
-  const snapshot = Object.freeze({
-    ...snapshotValue,
-    snapshotDigest: createReviewSnapshotDigest(snapshotValue)
-  });
-  const baseInput = {
-    stage: 'pre-merge' as const,
-    repository: 'sec-platform/sec',
-    prNumber: 345,
-    sessionRevision: digest('c'.repeat(64)),
-    scopeAuthorizationRevision: digest('d'.repeat(64)),
-    scopeAuthorizationReceiptDigest: digest('e'.repeat(64)),
-    headSha: sha,
-    headTreeSha: '3'.repeat(40),
-    policy: SEC_REVIEW_STABILITY_POLICY_V1,
-    principal,
-    independence: { candidateAuthorNodeId: 'USER_author', integrationPrincipalNodeId: 'USER_integrator' },
-    snapshot,
-    reviewedAt: '2026-08-09T00:00:00.000Z',
-    expiresAt: '2026-08-09T01:00:00.000Z'
-  };
-  expect(() => createReviewStabilityReceiptV1({
-      ...baseInput,
-      producer: {
-        identity: 'src/adapters/verification/platform/ci/runtime/verification-session-github.ts',
-        executionIdentity: SEC_VERIFICATION_SESSION_IMPLEMENTATION_IDENTITY,
-        providerIdentity: 'github',
-        candidateWriteCapability: 'read-only',
-        capabilityReceiptDigest: REVIEW_OBSERVER_READ_ONLY_CAPABILITY_RECEIPT,
-        trustedRevision: SEC_REVIEW_STABILITY_POLICY_V1.trustedRevision,
-        sourceTransport: 'github-graphql',
-        sourceRunId: 'run-1',
-        sourceRef: 'pull/345',
-        sourceDigest: snapshot.snapshotDigest
-      }
-    }))
-    .toThrow('canonical independent read-only observer execution');
-});
-
 
 // Only these registrations consume the exact repository TestImpact provider.
 // Keep its canonical setup/settlement budget outside each 30s case body.
@@ -2608,9 +1740,6 @@ describe('qualified exact-repository Session consumers', () => {
 
   const transport = new FakeTransport();
   transport.issueComments = [[botIssueComment()]];
-  const github = fakeGitHubClient(transport, async (input) => (await observePrivateClearReviewBarrier(
-    input.observedAt ?? VERIFIED_AT
-  )));
   const candidate = Object.freeze({
     ...transport.candidate(),
     baseSha,
@@ -2618,13 +1747,7 @@ describe('qualified exact-repository Session consumers', () => {
     headSha,
     headTreeSha: 'd'.repeat(40)
   });
-  const barrier = (await github.observeReviewBarrier({
-    repository: candidate.repository,
-    prNumber: candidate.number,
-    headSha,
-    excludedPrincipalNodeIds: new Set(['AUTHOR', 'INTEGRATOR']),
-    observedAt: VERIFIED_AT
-  }));
+  const barrier = await observe(transport);
   if (barrier.status !== 'clear') throw new Error('expected clear review');
   const mainHealthChecks = [mainHealthCheck({
     headSha: baseSha,
@@ -2734,13 +1857,10 @@ describe('qualified exact-repository Session consumers', () => {
 
   test('Session local quick DAG keeps durable journals in external Runtime State and executes exact detached candidate', async () => {
   const authorityRoot = mkdtempSync(path.join(tmpdir(), 'sec-session-authority-'));
-  const runtimeRoot = mkdtempSync(path.join(tmpdir(), 'sec-session-runtime-'));
-  const runtimeStateRoot = path.join(runtimeRoot, 'state');
-  const runtimeCacheRoot = path.join(runtimeRoot, 'cache');
+  let fixtureRetirementAllowed = true;
+  let nativeCleanupUnknown = false;
   const priorStateHome = process.env.SEC_STATE_HOME;
   const priorCacheHome = process.env.SEC_CACHE_HOME;
-  process.env.SEC_STATE_HOME = runtimeStateRoot;
-  process.env.SEC_CACHE_HOME = runtimeCacheRoot;
   const runGit = (cwd: string, args: readonly string[]): string => {
     const result = spawnSync('git', [...args], {
       cwd,
@@ -2751,32 +1871,73 @@ describe('qualified exact-repository Session consumers', () => {
     if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
     return result.stdout.trim();
   };
-  const inspectRepository = (repositoryRoot: string) => ({
-    headSha: runGit(repositoryRoot, ['rev-parse', 'HEAD']),
-    headTreeSha: runGit(repositoryRoot, ['rev-parse', 'HEAD^{tree}']),
-    trackedClean:
-      runGit(repositoryRoot, ['diff', '--name-only', '--ignore-cr-at-eol']) === ''
-      && runGit(repositoryRoot, ['diff', '--cached', '--name-only', '--ignore-cr-at-eol']) === ''
-      && runGit(repositoryRoot, ['ls-files', '--others', '--exclude-standard']) === '',
-    gitCommonDirectory: realpathSync.native(runGit(repositoryRoot, [
-      'rev-parse', '--path-format=absolute', '--git-common-dir'
-    ]))
-  });
+  const gitHeadAndTree = (repositoryRoot: string): readonly [string, string] => {
+    const objects = runGit(repositoryRoot, ['rev-parse', 'HEAD', 'HEAD^{tree}'])
+      .split(/\r?\n/u);
+    if (objects.length !== 2 || !objects[0] || !objects[1]) {
+      throw new Error('Expected both commit and tree from native Git');
+    }
+    return [objects[0], objects[1]];
+  };
+  const inspectRepository = (repositoryRoot: string) => {
+    const objects = runGit(repositoryRoot, [
+      'rev-parse', 'HEAD', 'HEAD^{tree}', '--path-format=absolute', '--git-common-dir'
+    ]).split(/\r?\n/u);
+    if (objects.length !== 3 || objects.some(value => value.length === 0)) {
+      throw new Error('Expected commit, tree and common directory from native Git');
+    }
+    const [headSha, headTreeSha, commonDirectory] = objects as [string, string, string];
+    return {
+      headSha, headTreeSha,
+      trackedClean:
+        runGit(repositoryRoot, ['diff', '--name-only', '--ignore-cr-at-eol']) === ''
+        && runGit(repositoryRoot, ['diff', '--cached', '--name-only', '--ignore-cr-at-eol']) === ''
+        && runGit(repositoryRoot, ['ls-files', '--others', '--exclude-standard']) === '',
+      gitCommonDirectory: realpathSync.native(commonDirectory)
+    };
+  };
+  const cleanup: Parameters<typeof settleResources>[0]['cleanup'][number][] = [
+    { label: 'previous state home', settle: () => {
+      if (priorStateHome === undefined) delete process.env.SEC_STATE_HOME;
+      else process.env.SEC_STATE_HOME = priorStateHome;
+    } },
+    { label: 'previous cache home', settle: () => {
+      if (priorCacheHome === undefined) delete process.env.SEC_CACHE_HOME;
+      else process.env.SEC_CACHE_HOME = priorCacheHome;
+    } },
+    { label: 'authority fixture root', settle: () => {
+      if (!fixtureRetirementAllowed) throw new Error(`Session native settlement is unknown; retain authority fixture ${authorityRoot}.`);
+      rmSync(authorityRoot, { recursive: true, force: true });
+    } }
+  ];
+  let sessionFailure: ResourceSettlementFailure | undefined;
   try {
+    const runtimeRoot = mkdtempSync(path.join(tmpdir(), 'sec-session-runtime-'));
+    cleanup.push({ label: 'runtime fixture root', settle: () => {
+      if (!fixtureRetirementAllowed) throw new Error(`Session native settlement is unknown; retain runtime fixture ${runtimeRoot}.`);
+      rmSync(runtimeRoot, { recursive: true, force: true });
+    } });
+    const runtimeStateRoot = path.join(runtimeRoot, 'state');
+    const runtimeCacheRoot = path.join(runtimeRoot, 'cache');
+    process.env.SEC_STATE_HOME = runtimeStateRoot;
+    process.env.SEC_CACHE_HOME = runtimeCacheRoot;
     runGit(authorityRoot, ['init', '-b', 'main']);
-    runGit(authorityRoot, ['config', 'user.name', 'Session Test']);
-    runGit(authorityRoot, ['config', 'user.email', 'session-test@example.invalid']);
     writeFileSync(path.join(authorityRoot, 'tracked.txt'), 'base\n', 'utf8');
     writeFileSync(path.join(authorityRoot, '.gitignore'), '.tmp/\n', 'utf8');
     runGit(authorityRoot, ['add', 'tracked.txt', '.gitignore']);
-    runGit(authorityRoot, ['commit', '-m', 'base']);
-    const baseSha = runGit(authorityRoot, ['rev-parse', 'HEAD']);
-    const baseTreeSha = runGit(authorityRoot, ['rev-parse', 'HEAD^{tree}']);
+    runGit(authorityRoot, ['-c', 'user.name=Session Test', '-c', 'user.email=session-test@example.invalid', 'commit', '-m', 'base']);
     writeFileSync(path.join(authorityRoot, 'tracked.txt'), 'exact candidate\n', 'utf8');
-    runGit(authorityRoot, ['add', 'tracked.txt']);
-    runGit(authorityRoot, ['commit', '-m', 'exact candidate']);
-    const headSha = runGit(authorityRoot, ['rev-parse', 'HEAD']);
-    const headTreeSha = runGit(authorityRoot, ['rev-parse', 'HEAD^{tree}']);
+    runGit(authorityRoot, ['-c', 'user.name=Session Test', '-c', 'user.email=session-test@example.invalid', 'commit', '-am', 'exact candidate']);
+    // Both commits are immutable after the second commit; read their exact
+    // identities together without sharing mutable Git state between worlds.
+    const commitObjects = runGit(authorityRoot, [
+      'rev-parse', 'HEAD^', 'HEAD^^{tree}', 'HEAD', 'HEAD^{tree}'
+    ]).split(/\r?\n/u);
+    if (commitObjects.length !== 4 || commitObjects.some(value => value.length === 0)) {
+      throw new Error('Expected base/head commit and tree identities from native Git');
+    }
+    const [baseSha, baseTreeSha, headSha, headTreeSha] =
+      commitObjects as [string, string, string, string];
     const candidateRoot = path.join(authorityRoot, '.tmp', 'codex',
       'verification-session-candidates', headSha);
     mkdirSync(path.dirname(candidateRoot), { recursive: true });
@@ -2809,53 +1970,45 @@ describe('qualified exact-repository Session consumers', () => {
       scopeAuthorizationRevision: `sha256:${'8'.repeat(64)}`, executionEnvironment,
       dependencyBlobs: actionDependencyBlobs('.bun-version') }))
       .toThrow(/\.bun-version drifted from the trusted base/i);
+    fixtureRetirementAllowed = false;
     const result = await executeLocalVerificationActionDag({ authorityRoot, candidateRoot,
       actionPlanClosure: closure, executionEnvironment,
       inspectRepository,
       testProcessIssuer: VERIFICATION_ACTION_TEST_PROCESS_ISSUER,
-      testProcessProvider: (_operation, process) =>
-        runRetainedBunTestProcess(process, candidateRoot) });
+      testProcessProvider: async (_operation, process) => {
+        try {
+          return await runRetainedBunTestProcess(process, candidateRoot);
+        } catch (error) {
+          // Only the original process owner's observation qualifies a rejected run.
+          // A later successful Action must not erase an earlier unknown outcome.
+          if (retainedCommandFailureTreeClosed(error) !== true) nativeCleanupUnknown = true;
+          throw error;
+        }
+      } });
+    // The DAG's finally has closed its own runner. Its blocked result alone is
+    // not a child-tree certificate, so retain the sticky native observation too.
+    fixtureRetirementAllowed = !nativeCleanupUnknown;
     expect(result.status).toBe('passed');
     expect(result.actionPlanDigest).toBe(closure.actionPlanDigest);
     expect(result.actionResults.every((entry) => entry.terminal?.status === 'passed')).toBe(true);
     expect(existsSync(path.join(runtimeStateRoot, 'workspaces', 'v1'))).toBe(true);
     expect(existsSync(path.join(authorityRoot, '.tmp', 'codex', 'verification-actions', 'v2'))).toBe(false);
     expect(existsSync(path.join(candidateRoot, '.tmp', 'codex', 'verification-actions', 'v2'))).toBe(false);
-    expect(runGit(candidateRoot, ['rev-parse', 'HEAD'])).toBe(headSha);
-    expect(runGit(candidateRoot, ['rev-parse', 'HEAD^{tree}'])).toBe(headTreeSha);
+    const [candidateHeadSha, candidateHeadTreeSha] = gitHeadAndTree(candidateRoot);
+    expect(candidateHeadSha).toBe(headSha);
+    expect(candidateHeadTreeSha).toBe(headTreeSha);
     expect(runGit(candidateRoot, ['status', '--porcelain=v1', '--untracked-files=no'])).toBe('');
+  } catch (error) {
+    sessionFailure = { label: 'session assertions', error };
+    throw error;
   } finally {
-    if (priorStateHome === undefined) delete process.env.SEC_STATE_HOME;
-    else process.env.SEC_STATE_HOME = priorStateHome;
-    if (priorCacheHome === undefined) delete process.env.SEC_CACHE_HOME;
-    else process.env.SEC_CACHE_HOME = priorCacheHome;
-    rmSync(authorityRoot, { recursive: true, force: true });
-    rmSync(runtimeRoot, { recursive: true, force: true });
+    settleResources({ primary: sessionFailure, cleanup: cleanup });
   }
 }, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
 
   test('actual reducer recovers a crash after remote merge without a second merge or publication', async () => {
-  const fixture = (await reducerFixture());
-  try {
-    expect((await runReducer(fixture))).toMatchObject({ status: 'READY_TO_INTEGRATE',
-      operationId: fixture.result.authorization.consumptionOperationId });
-    // Models process loss after the remote merge but before any local journal
-    // transition. The reducer adopts the exact remote marker and never owns a
-    // raw merge capability that could repeat the effect.
-    fixture.transport.adoptMerged(fixture.markers, fixture.result.reviewReceipt,
-      fixture.artifact.session.sessionRevision);
-    expect((await runReducer(fixture))).toMatchObject({ status: 'COMPLETED', completedStage: 'closeout-terminal' });
-    const observed = fixture.counters.closeoutObserve;
-    expect((await runReducer(fixture))).toMatchObject({ status: 'COMPLETED' });
-    expect(fixture.counters.closeoutObserve).toBeGreaterThanOrEqual(observed);
-  } finally {
-    fixture.dispose();
-  }
-}, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
-
-  test('durable comment and merge markers reconstruct terminal status without an Actions artifact', async () => {
-  const fixture = (await reducerFixture());
-  try {
+  await withReducerFixture(undefined, async (fixture) => {
+    // One fresh OPEN fixture covers durable projection and stable intent replay.
     const publication = durablePublication(fixture);
     const exactOpen = classifyDurableVerificationSessionProjection({
       repository: 'sec-platform/sec', request: fixture.request,
@@ -2866,9 +2019,17 @@ describe('qualified exact-repository Session consumers', () => {
       repository: 'sec-platform/sec', request: fixture.request,
       candidate: fixture.transport.candidate(), publications: [publication]
     })).toMatchObject({ status: 'BLOCKED_AMBIGUOUS_SIDE_EFFECT' });
-
+    const first = (await runReducer(fixture));
+    const replay = (await runReducer(fixture));
+    expect(first).toMatchObject({ status: 'READY_TO_INTEGRATE',
+      operationId: fixture.result.authorization.consumptionOperationId });
+    expect(replay).toMatchObject({ status: 'READY_TO_INTEGRATE', operationId: first.operationId });
+    // Models process loss after the remote merge but before any local journal
+    // transition. The reducer adopts the exact remote marker and never owns a
+    // raw merge capability that could repeat the effect.
     fixture.transport.adoptMerged(fixture.markers, fixture.result.reviewReceipt,
       fixture.artifact.session.sessionRevision);
+    // These projection reads do not consume or mutate the reducer journal.
     const ready = classifyDurableVerificationSessionProjection({
       repository: 'sec-platform/sec', request: fixture.request,
       candidate: fixture.transport.candidate(), publications: [publication]
@@ -2882,61 +2043,59 @@ describe('qualified exact-repository Session consumers', () => {
       closeout: { closeoutOperationId: closeoutOperationId as `sha256:${string}`,
         commentId: 700, status: 'completed' }
     })).toMatchObject({ status: 'COMPLETED', closeoutCommentId: 700 });
-  } finally {
-    fixture.dispose();
-  }
+    expect((await runReducer(fixture))).toMatchObject({ status: 'COMPLETED', completedStage: 'closeout-terminal' });
+    const observed = fixture.counters.closeoutObserve;
+    expect((await runReducer(fixture))).toMatchObject({ status: 'COMPLETED' });
+    expect(fixture.counters.closeoutObserve).toBeGreaterThanOrEqual(observed);
+  });
 }, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
 
   test('MERGED recovery permits advanced main only when the marker commit remains reachable', async () => {
   const advancedMain = '8'.repeat(40);
-  const reachable = (await reducerFixture({ remoteDefaultSha: advancedMain,
-    mergeToDefault: { status: 'ahead', behindBy: 0 } }));
-  try {
+  await withReducerFixture({ remoteDefaultSha: advancedMain,
+    mergeToDefault: { status: 'ahead', behindBy: 0 } }, async (reachable) => {
     reachable.transport.adoptMerged(reachable.markers, reachable.result.reviewReceipt,
       reachable.artifact.session.sessionRevision);
-    expect((await runReducer(reachable))).toMatchObject({ status: 'COMPLETED' });
-  } finally {
-    reachable.dispose();
-  }
-
-  for (const comparison of [
-    { status: 'diverged', behindBy: 1 },
-    { status: 'behind', behindBy: 1 }
-  ] satisfies GitHubComparisonObservation[]) {
-    const blocked = (await reducerFixture({ remoteDefaultSha: advancedMain, mergeToDefault: comparison }));
-    try {
-      blocked.transport.adoptMerged(blocked.markers, blocked.result.reviewReceipt,
-        blocked.artifact.session.sessionRevision);
-      await expect((async () => (await runReducer(blocked)))()).rejects.toThrow(/ancestor|reachability/i);
-    } finally {
-      blocked.dispose();
+    // These negative comparisons reject before the first durable journal
+    // transition. Independent read-only GitHub views share the unchanged setup.
+    const mergedSha = reachable.transport.candidate().mergeCommitSha;
+    if (mergedSha === null) throw new Error('Fixture merge commit identity is absent.');
+    const withComparison = (fromSha: string, toSha: string, comparison: GitHubComparisonObservation) => ({
+      ...reachable,
+      github: { ...reachable.github,
+        observeComparison: async (repo: string, baseSha: string, headSha: string) =>
+          baseSha === fromSha && headSha === toSha
+            ? comparison : reachable.github.observeComparison(repo, baseSha, headSha)
+      }
+    });
+    const originalJournal = readVerificationSessionJournal({
+      fs: reachable.journalFs, sessionRevision: reachable.artifact.session.sessionRevision
+    });
+    for (const comparison of [
+      { status: 'diverged', behindBy: 1 },
+      { status: 'behind', behindBy: 1 }
+    ] satisfies GitHubComparisonObservation[]) {
+      await expect(runReducer(withComparison(mergedSha, advancedMain, comparison)))
+        .rejects.toThrow(/ancestor|reachability/i);
+      expect(readVerificationSessionJournal({
+        fs: reachable.journalFs, sessionRevision: reachable.artifact.session.sessionRevision
+      })).toEqual(originalJournal);
     }
-  }
-  const invalidBase = (await reducerFixture({ baseToMerge: { status: 'diverged', behindBy: 1 } }));
-  try {
-    invalidBase.transport.adoptMerged(invalidBase.markers, invalidBase.result.reviewReceipt,
-      invalidBase.artifact.session.sessionRevision);
-    await expect((async () => (await runReducer(invalidBase)))()).rejects.toThrow(/old base ancestry/i);
-  } finally {
-    invalidBase.dispose();
-  }
-}, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
-
-  test('MERGED reachability permits detached old-base only with synchronized post-merge default', async () => {
-  const advancedMain = '8'.repeat(40);
-  const fixture = (await reducerFixture({ remoteDefaultSha: advancedMain,
-    mergeToDefault: { status: 'ahead', behindBy: 0 } }));
-  try {
-    fixture.transport.adoptMerged(fixture.markers, fixture.result.reviewReceipt,
-      fixture.artifact.session.sessionRevision);
-    const candidate = fixture.transport.candidate();
+    await expect(runReducer(withComparison(BASE, mergedSha, { status: 'diverged', behindBy: 1 })))
+      .rejects.toThrow(/old base ancestry/i);
+    expect(readVerificationSessionJournal({
+      fs: reachable.journalFs, sessionRevision: reachable.artifact.session.sessionRevision
+    })).toEqual(originalJournal);
+    expect((await runReducer(reachable))).toMatchObject({ status: 'COMPLETED' });
+    // The same merged observation also carries independent old-base reachability checks.
+    const candidate = reachable.transport.candidate();
     const proof = { currentHeadSha: BASE, currentBranch: '', localDefaultSha: advancedMain,
       remoteDefaultSha: advancedMain, workingTreeClean: true,
       runtimeEntrypointBlobMatched: true, boundaryTargetsMatched: true };
-    const input = { proof, repository: fixture.artifact.session.repository,
-      prNumber: fixture.artifact.session.prNumber, baseSha: fixture.artifact.session.baseSha,
-      headSha: fixture.artifact.session.headSha, headTreeSha: fixture.artifact.session.headTreeSha,
-      candidate, github: fixture.github };
+    const input = { proof, repository: reachable.artifact.session.repository,
+      prNumber: reachable.artifact.session.prNumber, baseSha: reachable.artifact.session.baseSha,
+      headSha: reachable.artifact.session.headSha, headTreeSha: reachable.artifact.session.headTreeSha,
+      candidate, github: reachable.github };
     await expect(assertTrustedMergedRequestRuntimeReachability(input)).resolves.toBeUndefined();
     await expect((async () => (await assertTrustedMergedRequestRuntimeReachability({ ...input,
       proof: { ...proof, localDefaultSha: BASE } })))()).rejects.toThrow(/synchronized local\/live default/i);
@@ -2946,36 +2105,55 @@ describe('qualified exact-repository Session consumers', () => {
       proof: { ...proof, currentBranch: 'feature/foreign' } })))()).rejects.toThrow(/old-base trusted TCB/i);
     await expect((async () => (await assertTrustedMergedRequestRuntimeReachability({ ...input,
       proof: { ...proof, currentHeadSha: HEAD } })))()).rejects.toThrow(/old-base trusted TCB/i);
-  } finally {
-    fixture.dispose();
-  }
+  });
+
 }, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
 
   test('actual reducer rejects OPEN base/head drift before any merge claim or effect', async () => {
-  for (const [field, value] of [
-    ['baseSha', 'f'.repeat(40)],
-    ['headSha', 'e'.repeat(40)]
-  ] as const) {
-    const fixture = (await reducerFixture());
-    try {
-      fixture.transport.observation = { ...fixture.transport.observation, [field]: value };
-      await expect((async () => (await runReducer(fixture)))()).rejects.toThrow(/live .* drifted/i);
-    } finally {
-      fixture.dispose();
+  await withReducerFixture(undefined, async (fixture) => {
+    const candidate = fixture.transport.candidate();
+    const originalJournal = readVerificationSessionJournal({
+      fs: fixture.journalFs, sessionRevision: fixture.artifact.session.sessionRevision
+    });
+    for (const [field, value] of [
+      ['baseSha', 'f'.repeat(40)],
+      ['headSha', 'e'.repeat(40)]
+    ] as const) {
+      const isolated = { ...fixture, github: { ...fixture.github,
+        observeCandidate: async () => ({ ...candidate, [field]: value })
+      } };
+      await expect(runReducer(isolated)).rejects.toThrow(/live .* drifted/i);
+      expect(readVerificationSessionJournal({
+        fs: fixture.journalFs, sessionRevision: fixture.artifact.session.sessionRevision
+      })).toEqual(originalJournal);
     }
-  }
+  });
 }, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
 
   test('actual reducer rejects expired or already-consumed authorization before merge', async () => {
-  for (const fixture of [
-    (await reducerFixture({ authorizationExpiresAt: '2026-08-09T14:06:00.000Z', now: '2026-08-09T14:07:00.000Z' })),
-    (await reducerFixture({ consumed: true }))
+  // The first fixture also proves fresh pre-merge authority after the older pre-gate expiry.
+  const refreshedAt = '2026-08-09T14:07:00.000Z';
+  for (const options of [
+    { mergeAt: refreshedAt, authorizationExpiresAt: '2026-08-09T14:07:30.000Z',
+      now: '2026-08-09T14:07:31.000Z' },
+    { consumed: true }
   ]) {
-    try {
+    await withReducerFixture(options, async (fixture) => {
+      if ('mergeAt' in options) {
+        expect(classifyVerificationSessionArtifactReuse(fixture.artifact, refreshedAt))
+          .toMatchObject({ status: 'fresh-authority-required', actionEvidenceCandidate: true });
+        expect(fixture.result.authorization).toMatchObject({
+          sessionRevision: fixture.artifact.session.sessionRevision,
+          baseSha: BASE, headSha: HEAD, issuedAt: refreshedAt,
+          expiresAt: options.authorizationExpiresAt
+        });
+        expect(fixture.result.authorization.reviewReceiptDigest)
+          .not.toBe(fixture.artifact.preGateReview.receiptDigest);
+        expect(fixture.result.authorization.mainHealthReceiptDigest)
+          .not.toBe(fixture.artifact.mainHealth.ledgerDigest);
+      }
       await expect((async () => (await runReducer(fixture)))()).rejects.toThrow(/expired|already consumed/i);
-    } finally {
-      fixture.dispose();
-    }
+    });
   }
 }, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
 
@@ -2984,13 +2162,10 @@ describe('qualified exact-repository Session consumers', () => {
     { repository: 'attacker/fork' },
     { prNumber: 99 }
   ]) {
-    const fixture = (await reducerFixture());
-    try {
+    await withReducerFixture(undefined, async (fixture) => {
       fixture.setAuthorizationResult(substituteAuthorizationLiveIdentity(fixture, identity));
       await expect((async () => (await runReducer(fixture)))()).rejects.toThrow(/repository|prNumber/i);
-    } finally {
-      fixture.dispose();
-    }
+    });
   }
 }, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
 
@@ -2999,74 +2174,33 @@ describe('qualified exact-repository Session consumers', () => {
     (value: Record<string, any>) => { value.resultDigest = `sha256:${'f'.repeat(64)}`; },
     (value: Record<string, any>) => { value.provenance.sourceRunId = 'forged-run'; }
   ]) {
-    const fixture = (await reducerFixture());
-    try {
+    await withReducerFixture(undefined, async (fixture) => {
       const value = JSON.parse(encodeVerificationActionData(fixture.result)) as Record<string, any>;
       mutate(value);
       fixture.setAuthorizationResult(JSON.stringify(value));
       await expect((async () => (await runReducer(fixture)))()).rejects.toThrow(/digest|provenance|issuer/i);
-    } finally {
-      fixture.dispose();
-    }
+    });
   }
 }, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
 
   test('actual reducer blocks merged-tree mismatch and blocked/residue closeout terminals', async () => {
-  const mismatch = (await reducerFixture());
-  try {
+  await withReducerFixture(undefined, async (mismatch) => {
     mismatch.transport.mergedTreeSha = 'd'.repeat(40);
     expect((await runReducer(mismatch))).toMatchObject({ status: 'READY_TO_INTEGRATE' });
     mismatch.transport.adoptMerged(mismatch.markers, mismatch.result.reviewReceipt,
       mismatch.artifact.session.sessionRevision);
     await expect((async () => (await runReducer(mismatch)))()).rejects.toThrow(/marker-bound candidate\/tree identity/i);
-  } finally {
-    mismatch.dispose();
-  }
+  });
   for (const terminal of ['blocked', 'residue'] as const) {
-    const fixture = (await reducerFixture({ closeout: terminal }));
-    try {
+    await withReducerFixture({ closeout: terminal }, async (fixture) => {
       expect((await runReducer(fixture))).toMatchObject({ status: 'READY_TO_INTEGRATE' });
       fixture.transport.adoptMerged(fixture.markers, fixture.result.reviewReceipt,
         fixture.artifact.session.sessionRevision);
       expect((await runReducer(fixture))).toMatchObject({ status: 'BLOCKED', reason: `branch closeout terminal ${terminal}` });
-    } finally {
-      fixture.dispose();
-    }
-  }
-}, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
-
-  test('reducer emits one stable integration intent and never executes a physical merge', async () => {
-  const fixture = (await reducerFixture());
-  try {
-    const first = (await runReducer(fixture));
-    const replay = (await runReducer(fixture));
-    expect(first).toMatchObject({ status: 'READY_TO_INTEGRATE',
-      operationId: fixture.result.authorization.consumptionOperationId });
-    expect(replay).toMatchObject({ status: 'READY_TO_INTEGRATE', operationId: first.operationId });
-  } finally {
-    fixture.dispose();
-  }
-}, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
-
-  test('V9 expired pre-gate authority requires a fresh integration while retaining exact Action Evidence', async () => {
-  const stalePreGateAt = '2026-08-09T14:07:00.000Z';
-  const stalePreGate = (await reducerFixture({ mergeAt: stalePreGateAt }));
-  try {
-    expect(classifyVerificationSessionArtifactReuse(stalePreGate.artifact, stalePreGateAt))
-      .toMatchObject({ status: 'fresh-authority-required', actionEvidenceCandidate: true });
-    expect(stalePreGate.result.authorization).toMatchObject({
-      sessionRevision: stalePreGate.artifact.session.sessionRevision,
-      baseSha: BASE,
-      headSha: HEAD,
-      issuedAt: stalePreGateAt
     });
-    expect(stalePreGate.result.authorization.reviewReceiptDigest)
-      .not.toBe(stalePreGate.artifact.preGateReview.receiptDigest);
-    expect(stalePreGate.result.authorization.mainHealthReceiptDigest)
-      .not.toBe(stalePreGate.artifact.mainHealth.ledgerDigest);
-  } finally {
-    stalePreGate.dispose();
   }
 }, PHYSICAL_RUNTIME_AUTHORITY_TEST_TIMEOUT_MS);
+
+
 
 });

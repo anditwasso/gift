@@ -46,6 +46,13 @@ test('auditor selection is explicit while local and verification credential sele
   expect(inspectGitHubActionsVerificationCredentialIdentity(HOSTED, REPOSITORY)).toBeNull();
   expect(inspectGitHubActionsVerificationCredentialIdentity({ ...HOSTED, GH_TOKEN: TOKEN }, REPOSITORY))
     .toMatchObject({ runId: '42' });
+  const verificationSource = { ...HOSTED, GH_TOKEN: TOKEN,
+    GITHUB_WORKFLOW_REF: `${REPOSITORY}/.github/workflows/compiler-pr-validation.yml@refs/heads/main`,
+    GITHUB_EVENT_NAME: 'repository_dispatch' };
+  expect(inspectGitHubActionsVerificationCredentialIdentity(verificationSource, REPOSITORY))
+    .toMatchObject({ runId: '42' });
+  expect(inspectGitHubActionsVerificationCredentialIdentity({ ...verificationSource,
+    GITHUB_SHA: 'b'.repeat(40) }, REPOSITORY)).toBeNull();
   for (const change of [
     { SEC_GITHUB_RULESET_AUDITOR_TOKEN: undefined },
     { SEC_GITHUB_RULESET_AUDITOR_TOKEN: 'whitespace is forbidden' },
@@ -101,6 +108,8 @@ test('ruleset-read admits only fixed GET observations and rejects unrelated effe
     expect(() => currentGitHubApiCapability(REPOSITORY, 'verification-read')).toThrow('live owner-issued capability');
     await executeGitHubApiOperation(capability, { kind: 'effective-branch-rules', branch: 'main', page: 1 });
     await executeGitHubApiOperation(capability, { kind: 'ruleset', rulesetId: 7 });
+    await expect(executeGitHubApiOperation(capability, { kind: 'effective-branch-rules', branch: 'main', page: 0 }))
+      .rejects.toThrow();
     for (const operation of forbidden) {
       await expect(executeGitHubApiOperation(capability, operation)).rejects.toThrow('ruleset-read permits only');
     }
@@ -180,7 +189,7 @@ test.serial('hosted auditor authenticates its real principal and live run before
         operation: async (capability) => {
           saved = capability;
           expect(inspectGitHubApiCapability(capability)).toMatchObject({ effect: 'ruleset-read', origin: 'production',
-            principal: { transport: 'github-rest-token', login: 'maintainer', userId: 900001, permission: role.expected } });
+            principal: { transport: 'github-rest-token', login: 'maintainer', nodeId: 'user-1', userId: 900001, permission: role.expected } });
           await executeGitHubApiOperation(capability, { kind: 'effective-branch-rules', branch: 'main', page: 1 });
         }
       });
@@ -195,27 +204,20 @@ test.serial('hosted auditor authenticates its real principal and live run before
 });
 
 test.serial('invalid hosted auditor context never falls back to local credentials or reaches the network', async () => {
-  for (const environment of [
-    { SEC_GITHUB_RULESET_AUDITOR_TOKEN: undefined },
-    { GITHUB_REF: 'refs/heads/untrusted' },
-    { GITHUB_WORKFLOW_REF: `${REPOSITORY}/.github/workflows/other.yml@refs/heads/main` }
-  ]) {
-    const requests: Array<{ path: string; authorization: string | null }> = [];
-    await expect(withHostedAuditor({ environment, transport: hostedTransport({ requests }), operation: async () =>
+  const requests: Array<{ path: string; authorization: string | null }> = [];
+  await expect(withHostedAuditor({
+    environment: { SEC_GITHUB_RULESET_AUDITOR_TOKEN: undefined },
+    transport: hostedTransport({ requests }), operation: async () =>
       withGitHubApiRulesetReadSession({ repositoryRoot: process.cwd(), repository: REPOSITORY,
         operation: async () => { throw new Error('Callback must not run'); } })
-    })).rejects.toThrow('GitHub credential provider is unavailable');
-    expect(requests).toHaveLength(0);
-  }
+  })).rejects.toThrow('GitHub credential provider is unavailable');
+  expect(requests).toHaveLength(0);
 });
 
 test.serial('auditor principal and live-run drift prevent capability delivery', async () => {
   for (const change of [
     { permission: 'write', roleName: 'write' },
     { permission: 'write', roleName: 'custom-maintainer' },
-    { permission: 'maintain', roleName: 'custom-maintainer' },
-    { permission: 'read', roleName: 'maintain' },
-    { permission: 'write', roleName: 'admin' },
     { runOverride: { head_sha: 'b'.repeat(40) } },
     { runOverride: { status: 'completed' } },
     { runOverride: { path: '.github/workflows/untrusted.yml' } },

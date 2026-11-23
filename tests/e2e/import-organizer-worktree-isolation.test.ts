@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
@@ -65,16 +66,21 @@ async function digestTree(root: string): Promise<{
   indexRaw: string;
   fixture: string;
 }> {
-  const indexPath = await (async () => {
-    const configured = git(root, ['rev-parse', '--git-path', 'index']).trim();
-    return path.isAbsolute(configured) ? configured : path.resolve(root, configured);
-  })();
+  // One native query binds the index location and exact HEAD/tree identities.
+  const identities = git(root, ['rev-parse', '--git-path', 'index', 'HEAD', 'HEAD^{tree}'])
+    .trim().split(/\r?\n/u);
+  if (identities.length !== 3 || !identities[0] ||
+      identities.slice(1).some(oid => !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(oid))) {
+    throw new Error('Expected index path, HEAD and tree from one native Git query');
+  }
+  const [configured, head, tree] = identities as [string, string, string];
+  const indexPath = path.isAbsolute(configured) ? configured : path.resolve(root, configured);
   // Index content identity is the staged-entry census (stat metadata in the
   // raw index file legitimately differs across worktrees and checkouts).
   const indexBuffer = await readFile(indexPath);
   return {
-    head: git(root, ['rev-parse', 'HEAD']).trim(),
-    tree: git(root, ['rev-parse', 'HEAD^{tree}']).trim(),
+    head,
+    tree,
     index: sha256Bytes(Buffer.from(git(root, ['ls-files', '--stage', '-z']), 'utf8')),
     indexRaw: sha256Bytes(indexBuffer),
     fixture: sha256Bytes(await readFile(path.join(root, 'fixture.ts')))
@@ -86,27 +92,22 @@ beforeAll(async () => {
   repoRoot = path.join(baseRoot, 'repo');
   worktreeA = path.join(baseRoot, 'wt-a');
   worktreeB = path.join(baseRoot, 'wt-b');
-  await writeFile(path.join(baseRoot, 'placeholder'), 'seed\n', 'utf8');
   git(baseRoot, ['init', '--quiet', '--separate-git-dir', path.join(baseRoot, 'common.git'), repoRoot]);
-  git(repoRoot, ['config', 'user.email', 'tests@example.com']);
-  git(repoRoot, ['config', 'user.name', 'SEC Tests']);
   git(repoRoot, ['config', 'core.autocrlf', 'false']);
-  await Promise.all([
-    writeFile(path.join(repoRoot, 'tsconfig.json'), `${JSON.stringify({
-      compilerOptions: {
-        allowImportingTsExtensions: true,
-        module: 'ESNext',
-        moduleResolution: 'Bundler',
-        noEmit: true,
-        target: 'ES2022'
-      },
-      include: ['**/*.ts', '**/*.tsx', '**/*.mts', '**/*.cts']
-    }, null, 2)}\n`, 'utf8'),
-    writeFile(path.join(repoRoot, 'values.ts'), 'export const alpha = 1; export const beta = 2;\n', 'utf8'),
-    writeFile(path.join(repoRoot, 'fixture.ts'), source('sorted'), 'utf8')
-  ]);
+  await writeFile(path.join(repoRoot, 'tsconfig.json'), `${JSON.stringify({
+    compilerOptions: {
+      allowImportingTsExtensions: true,
+      module: 'ESNext',
+      moduleResolution: 'Bundler',
+      noEmit: true,
+      target: 'ES2022'
+    },
+    include: ['**/*.ts', '**/*.tsx', '**/*.mts', '**/*.cts']
+  }, null, 2)}\n`, 'utf8');
+  await writeFile(path.join(repoRoot, 'values.ts'), 'export const alpha = 1; export const beta = 2;\n', 'utf8');
+  await writeFile(path.join(repoRoot, 'fixture.ts'), source('sorted'), 'utf8');
   git(repoRoot, ['add', '--all']);
-  git(repoRoot, ['commit', '--quiet', '-m', 'initial']);
+  git(repoRoot, ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com', 'commit', '--quiet', '-m', 'initial']);
   const head = git(repoRoot, ['rev-parse', 'HEAD']).trim();
   git(repoRoot, ['worktree', 'add', '--quiet', '--detach', worktreeA!, head]);
   git(repoRoot, ['worktree', 'add', '--quiet', '--detach', worktreeB!, head]);
@@ -115,16 +116,14 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  try {
+  await settleWorkspaceCallback(async () => {
     if (repoRoot) {
       git(repoRoot, ['worktree', 'remove', '--force', worktreeA!]);
       git(repoRoot, ['worktree', 'remove', '--force', worktreeB!]);
     }
-  } finally {
-    if (baseRoot) {
-      await rm(baseRoot, { recursive: true, force: true });
-    }
-  }
+  }, async () => {
+    if (baseRoot) await rm(baseRoot, { recursive: true, force: true });
+  });
 });
 
 test('WT-A freeze/check/apply leave the WT-B index and worktree byte-identical', async () => {
@@ -149,9 +148,11 @@ test('WT-A freeze/check/apply leave the WT-B index and worktree byte-identical',
 
   // 1. freeze (candidate identity seal) in WT-A: typed needs-import-transform,
   //    zero index writes in A, and no observable change in B.
+  const beforeACheck = await digestTree(worktreeA!);
   const frozen = await runCandidateImportCheck(worktreeA!, {}, {});
   expect(frozen.status).toBe('needs-import-transform');
   expect(frozen.files).toEqual(['fixture.ts']);
+  expect(await digestTree(worktreeA!)).toEqual(beforeACheck);
   expect(await digestTree(worktreeB!)).toEqual(beforeB);
 
   // 2. staged transform in WT-A publishes only A's index.
@@ -175,9 +176,10 @@ test('WT-A freeze/check/apply leave the WT-B index and worktree byte-identical',
   expect(applyOutcome.status).toBe('accepted');
   expect((await readFile(fixturePath, 'utf8')).startsWith(source('sorted'))).toBe(true);
   expect(await digestTree(worktreeB!)).toEqual(beforeB);
+  const finalBIndexConfigured = git(worktreeB!, ['rev-parse', '--git-path', 'index']).trim();
   expect(worktreeBIndexPath).toBe(
-    path.isAbsolute(git(worktreeB!, ['rev-parse', '--git-path', 'index']).trim())
-      ? git(worktreeB!, ['rev-parse', '--git-path', 'index']).trim()
-      : path.resolve(worktreeB!, git(worktreeB!, ['rev-parse', '--git-path', 'index']).trim())
+    path.isAbsolute(finalBIndexConfigured)
+      ? finalBIndexConfigured
+      : path.resolve(worktreeB!, finalBIndexConfigured)
   );
 });

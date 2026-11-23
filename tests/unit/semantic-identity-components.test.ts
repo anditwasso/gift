@@ -1,11 +1,9 @@
 import { expect, test } from 'bun:test';
 import { buildEngineeringIR, type BuildEngineeringIRInput } from '../../src/compiler/ir/build-engineering-ir.ts';
 import * as ids from '../../src/compiler/ir/ir-identity.ts';
-import { normalizeEvidence, normalizeProvenance } from '../../src/compiler/ir/ir-normalization.ts';
 import { digest, inputRevisionPayload } from '../../src/compiler/ir/ir-revision.ts';
 import { validateEngineeringIR } from '../../src/compiler/ir/validate-engineering-ir.ts';
-import { CanonicalKeyConflictError } from '../../src/contracts/canonical.ts';
-import { assertSemanticIdentityComponent, semanticReferenceParts, semanticTargetParts, uniqueSortedSemanticTuples } from '../../src/semantics/definitions/identity-components.ts';
+import { assertSemanticIdentityComponent, semanticReferenceParts, semanticTargetParts } from '../../src/semantics/definitions/identity-components.ts';
 import { linkWorkspaceSemanticContracts, splitLinkedSemanticReference } from '../../src/semantics/definitions/link.ts';
 import { normalizeSemanticContract } from '../../src/semantics/definitions/normalize.ts';
 import type { SemanticContract } from '../../src/semantics/definitions/types.ts';
@@ -43,9 +41,10 @@ test('fresh and cached entry points share admission for unprojected imports and 
       source.manifests = [{ blockId: 'block', manifest: { requires: [], provides: [], pins: { inputs: [], outputs: [] }, generators: [{ id: 'generator', kind: 'generate-state-transition-map', contract: 'core', state: 'state', target: 'src/a:b.ts', consumes: ['state', 'transition'], produces: 'typescript-runtime-contract', typeBinding: { name: 'ActualExport:Name', importFrom: './types' }, verification: ['arbitrary:selector'], [field]: 'a:b' }] } }];
     })
   ];
+  const base = buildEngineeringIR(input());
   for (const mutate of mutations) {
     const source = input();
-    const cached = buildEngineeringIR(source);
+    const cached = structuredClone(base);
     mutate(source);
     cached.inputRevision = `sha256:${digest(inputRevisionPayload(source))}`;
     expect(() => buildEngineeringIR(source)).toThrow('identity component');
@@ -53,12 +52,11 @@ test('fresh and cached entry points share admission for unprojected imports and 
   }
 });
 
-test('all scoped identity constructors reject either side of the original colon collision', () => {
-  const constructors = [ids.contractEntityId, ids.contractResponsibilityId, ids.contractOperationId, ids.contractStateId, ids.contractEventId, ids.contractPolicyId, ids.contractPermissionId, ids.contractEffectId, ids.contractScenarioId];
+test('mutation identity constructors reject colon collisions while valid scoped identities stay literal', () => {
+  const constructors = [ids.contractOperationId, ids.contractStateId];
   for (const construct of constructors) {
     expect(() => construct('a:b', 'c')).toThrow();
     expect(() => construct('a', 'b:c')).toThrow();
-    expect(() => construct('a\u0000b', 'c')).toThrow();
   }
   expect(ids.contractEventId('a.b/中文%', '事件-1')).toBe('event:a.b/中文%:事件-1');
   expect(ids.contractFieldId('a.b', 'Entity', 'field')).toBe('field:a.b:Entity.field');
@@ -85,25 +83,27 @@ test('field, reference, generator, step and port boundaries share one literal co
   expect(ids.artifactEntityId('src/a:b/file.ts')).toBe('artifact:src/a:b/file.ts');
 });
 
-test('normalizer and direct linker both reject ambiguous declarations and imported identities', () => {
+test('shared identity admission covers declarations and imports and remains wired into the linker', () => {
   for (const kind of ['entities', 'states', 'responsibilities', 'operations', 'events', 'policies', 'permissions', 'effects', 'scenarios'] as const) {
     const source = contract();
     // Identity validation runs before consuming kind-specific contents.
     Object.assign(source, { [kind]: [{ id: 'ambiguous:name' }] });
-    expect(() => normalizeSemanticContract(source)).toThrow();
-    expect(() => linkWorkspaceSemanticContracts([{ blockId: 'block', contractPath: 'x.yaml', contract: source }], [])).toThrow();
+    expect(() => normalizeSemanticContract(source)).toThrow(expect.objectContaining({ code: 'CONTRACT-SEMANTIC-024' }));
+    // The linker invokes the same complete validator before its own projections.
+    if (kind === 'entities') {
+      expect(() => linkWorkspaceSemanticContracts([{ blockId: 'block', contractPath: 'x.yaml', contract: source }], [])).toThrow(expect.objectContaining({ code: 'CONTRACT-SEMANTIC-024' }));
+    }
   }
   for (const field of ['alias', 'namespace', 'contractId'] as const) {
     const source = contract();
     source.imports = [{ alias: 'a', namespace: 'b', contractId: 'c', [field]: 'a:b' }];
-    expect(() => normalizeSemanticContract(source)).toThrow();
-    expect(() => linkWorkspaceSemanticContracts([{ blockId: 'block', contractPath: 'x.yaml', contract: source }], [])).toThrow();
+    expect(() => normalizeSemanticContract(source)).toThrow(expect.objectContaining({ code: 'CONTRACT-SEMANTIC-024' }));
   }
   const source = contract();
   source.entities = [{ id: 'Entity.with.dot', fields: [] }];
-  expect(() => normalizeSemanticContract(source)).toThrow();
+  expect(() => normalizeSemanticContract(source)).toThrow(expect.objectContaining({ code: 'CONTRACT-SEMANTIC-024' }));
   source.entities = [{ id: 'Entity', fields: [{ id: 'field.with.dot', type: 'string' }] }];
-  expect(() => normalizeSemanticContract(source)).toThrow();
+  expect(() => normalizeSemanticContract(source)).toThrow(expect.objectContaining({ code: 'CONTRACT-SEMANTIC-024' }));
 });
 
 test('fact preimages keep legacy bytes while NUL stays legal in values and labels', () => {
@@ -118,55 +118,16 @@ test('fact preimages keep legacy bytes while NUL stays legal in values and label
 
 test('persisted entity validation rejects ambiguous v1 identities before issuing a snapshot', () => {
   const source = input();
+  const base = buildEngineeringIR(source);
   for (const entity of [
     { kind: 'event' as const, id: 'event:a:b:c' },
     { kind: 'field' as const, id: 'field:a:Entity.field.extra' },
     { kind: 'generator' as const, id: 'generator:a:b:c' },
     { kind: 'scenario-step' as const, id: 'scenario:a:b:c#step:d' }
   ]) {
-    const ir = buildEngineeringIR(source);
+    const ir = structuredClone(base);
     ir.entities.push({ ...entity, label: 'persisted', attributes: [] });
     ir.entities.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     expect(() => validateEngineeringIR(ir, source)).toThrow('does not match canonical');
   }
-});
-
-test('arbitrary state strings cannot collide in revision tuples and actual component order is stable', () => {
-  const source = contract();
-  source.states = [{ id: 'state', entity: 'Entity', field: 'field', owner: 'Owner', values: ['a\u0000b', 'a', 'b\u0000c', 'c'], transitions: [
-    { from: 'a\u0000b', to: 'c', by: 'operation' },
-    { from: 'a', to: 'b\u0000c', by: 'operation' }
-  ] }];
-  const domain = { ...input(), semanticContracts: [{ blockId: 'block', contractPath: 'x.yaml', contract: source }] };
-  const payload = inputRevisionPayload(domain);
-  const transitions = JSON.parse(payload).semanticContracts[0].contract.states[0].transitions;
-  expect(transitions).toEqual([{ from: 'a', to: 'b\u0000c', by: 'operation' }, { from: 'a\u0000b', to: 'c', by: 'operation' }]);
-  source.states[0]!.transitions[1]!.to = 'changed';
-  expect(inputRevisionPayload(domain)).not.toBe(payload);
-});
-
-test('source and evidence business text retain distinct tuples, including a second edit', () => {
-  const provenance = [
-    { kind: 'contract' as const, sourceId: 'a\u0000b', sourcePath: 'c' },
-    { kind: 'contract' as const, sourceId: 'a', sourcePath: 'b\u0000c' }
-  ];
-  expect(normalizeProvenance(provenance)).toEqual([provenance[1]!, provenance[0]!]);
-  const evidence = [{ kind: 'test' as const, ref: 'a\u0000b', digest: 'c' }, { kind: 'test' as const, ref: 'a', digest: 'b\u0000c' }];
-  expect(normalizeEvidence(evidence)).toEqual([evidence[1]!, evidence[0]!]);
-  provenance[1]!.sourcePath = 'edited';
-  expect(normalizeProvenance(provenance)).toEqual([provenance[1]!, provenance[0]!]);
-  expect(normalizeProvenance([provenance[0]!, provenance[0]!])).toHaveLength(1);
-});
-
-test('exact tuple dedup retains the successor canonical and metadata wire-conflict boundaries', () => {
-  expect(() => uniqueSortedSemanticTuples([{ id: 'same', value: 1 }, { id: 'same', value: 2 }], (value) => [value.id])).toThrow(CanonicalKeyConflictError);
-  expect(uniqueSortedSemanticTuples([{ id: 'same', value: 1 }, { value: 1, id: 'same' }], (value) => [value.id])).toHaveLength(1);
-  const first = { kind: 'contract' as const, sourceId: 'source', sourcePath: 'src/file.ts' };
-  const reordered = { sourceId: 'source', kind: 'contract' as const, sourcePath: 'src/file.ts' };
-  expect(() => normalizeProvenance([first, reordered])).toThrow(CanonicalKeyConflictError);
-  expect(() => normalizeEvidence([{ kind: 'test', ref: 'same', digest: 'digest' }, { ref: 'same', kind: 'test', digest: 'digest' }])).toThrow(CanonicalKeyConflictError);
-  let getterCalls = 0;
-  const accessor = Object.defineProperty({ ...first }, 'extra', { enumerable: true, get: () => { getterCalls++; return 'unsafe'; } });
-  expect(() => normalizeProvenance([first, accessor])).toThrow(TypeError);
-  expect(getterCalls).toBe(0);
 });

@@ -1,18 +1,26 @@
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { BranchLifecycleInventory } from '../../src/execution/verification/branch-closeout.ts';
 
 
 import { createRecoveryBundle } from '../../src/adapters/self-hosting/control/branch-lifecycle/branch-recovery.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
-function git(root: string, args: readonly string[], allowFailure = false) {
+function git(root: string, args: readonly string[], allowFailure = false, input?: string) {
+  // Commit identity belongs to this test process; keep the native graph
+  // while avoiding independent Git config subprocesses.
   const result = spawnSync('git', [...args], {
     cwd: root,
     encoding: 'utf8',
-    windowsHide: true
+    windowsHide: true,
+    input,
+    env: { ...process.env,
+      GIT_AUTHOR_NAME: 'SEC Test', GIT_AUTHOR_EMAIL: 'sec-test@example.invalid',
+      GIT_COMMITTER_NAME: 'SEC Test', GIT_COMMITTER_EMAIL: 'sec-test@example.invalid'
+    }
   });
   if (!allowFailure && result.status !== 0) {
     throw new Error(result.stderr.trim() || result.stdout.trim());
@@ -20,34 +28,43 @@ function git(root: string, args: readonly string[], allowFailure = false) {
   return result;
 }
 
-test('branch recovery bundle retains only the source closure missing from exact main', () => {
+test('branch recovery bundle retains only the source closure missing from exact main', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-recovery-compaction-'));
   const repository = path.join(root, 'repository');
   const recoveryRoot = path.join(root, 'recovery');
   const consumer = path.join(root, 'consumer.git');
   const empty = path.join(root, 'empty.git');
-  try {
+  return settleWorkspaceCallback(async () => {
     mkdirSync(repository);
     git(repository, ['init', '--quiet', '--initial-branch=main']);
-    git(repository, ['config', 'user.name', 'SEC Test']);
-    git(repository, ['config', 'user.email', 'sec-test@example.invalid']);
-    for (let index = 0; index < 16; index += 1) {
-      writeFileSync(path.join(repository, 'history.txt'), `main-history-${index}\n`, 'utf8');
-      git(repository, ['add', 'history.txt']);
-      git(repository, ['commit', '--quiet', '-m', `main history ${index}`]);
-    }
-
-    git(repository, ['switch', '--quiet', '-c', 'feat/recovery-delta']);
-    writeFileSync(path.join(repository, 'feature.txt'), 'unique branch state\n', 'utf8');
-    git(repository, ['add', 'feature.txt']);
-    git(repository, ['commit', '--quiet', '-m', 'feature delta']);
-    const featureSha = git(repository, ['rev-parse', 'HEAD']).stdout.trim();
-
-    git(repository, ['switch', '--quiet', 'main']);
-    writeFileSync(path.join(repository, 'main-only.txt'), 'new main state\n', 'utf8');
-    git(repository, ['add', 'main-only.txt']);
-    git(repository, ['commit', '--quiet', '-m', 'main-only delta']);
-    const mainSha = git(repository, ['rev-parse', 'HEAD']).stdout.trim();
+    // Build the same sixteen native parent-linked commits in one Git process.
+    // fast-import updates only Git objects/refs; reset materializes the final
+    // index and worktree before any recovery effect or competing branch begins.
+    const importRecords = Array.from({ length: 16 }, (_, index) => {
+      const message = `main history ${index}`;
+      const content = `main-history-${index}\n`;
+      return `commit refs/heads/main\ncommitter SEC Test <sec-test@example.invalid> ${1_700_000_000 + index} +0000\ndata ${Buffer.byteLength(message)}\n${message}\nM 100644 inline history.txt\ndata ${Buffer.byteLength(content)}\n${content}`;
+    });
+    // Both divergent tips are immutable fixture inputs. Import them with the
+    // original main chain, rather than switching the physical index twice.
+    const divergentRecords = [
+      { ref: 'feat/recovery-delta', message: 'feature delta', file: 'feature.txt',
+        content: 'unique branch state\n', parent: 'from refs/heads/main\n' },
+      { ref: 'main', message: 'main-only delta', file: 'main-only.txt',
+        content: 'new main state\n', parent: '' }
+    ].map(({ ref, message, file, content, parent }, index) => (
+      `commit refs/heads/${ref}\ncommitter SEC Test <sec-test@example.invalid> ${1_700_000_016 + index} +0000\ndata ${Buffer.byteLength(message)}\n${message}\n${parent}M 100644 inline ${file}\ndata ${Buffer.byteLength(content)}\n${content}`
+    ));
+    git(repository, ['fast-import', '--quiet'], false,
+      ['feature done', ...importRecords, ...divergentRecords, 'done', ''].join('\n'));
+    // Restore only the final main worktree/index; the source tip remains a
+    // distinct native ref and object graph for the recovery effect.
+    git(repository, ['reset', '--hard', 'main']);
+    const tipLines = git(repository, [
+      'rev-parse', 'refs/heads/feat/recovery-delta', 'refs/heads/main'
+    ]).stdout.trim().split('\n');
+    expect(tipLines).toHaveLength(2);
+    const [featureSha, mainSha] = tipLines as [string, string];
 
     const inventory: BranchLifecycleInventory = {
       schema: 'sec-branch-lifecycle-inventory-v1',
@@ -113,8 +130,6 @@ test('branch recovery bundle retains only the source closure missing from exact 
 
     mkdirSync(empty);
     git(empty, ['init', '--quiet', '--bare']);
-    expect(git(empty, ['bundle', 'verify', result.recovery.path], true).status).not.toBe(0);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+    expect(git(empty, ['bundle', 'verify', result.recovery.path], true).status).toBeGreaterThan(0);
+  }, async () => { rmSync(root, { recursive: true, force: true }); });
 }, 30_000);

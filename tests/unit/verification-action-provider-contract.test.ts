@@ -72,14 +72,14 @@ function readback(statuses: readonly VerificationActionProviderStatusObservation
   });
 }
 
-function startObservation(expired = false): VerificationActionProviderStartObservation {
+function startObservation(): VerificationActionProviderStartObservation {
   return Object.freeze({
     originId: '7001',
     artifactName: verificationActionProviderStartArtifactName(ACTION),
-    archiveDigest: expired ? null : START_ARCHIVE,
-    expired,
-    payload: expired ? null : marker,
-    referencedOrigin: expired ? null : origin
+    archiveDigest: START_ARCHIVE,
+    expired: false,
+    payload: marker,
+    referencedOrigin: origin
   });
 }
 
@@ -107,8 +107,7 @@ function terminalObservation(
 }
 
 function anchorObservation(
-  fact: VerificationActionProviderTerminalFact,
-  expired = false
+  fact: VerificationActionProviderTerminalFact
 ): VerificationActionProviderTerminalAnchorObservation {
   const anchor = createVerificationActionProviderTerminalAnchor({
     actionKey: ACTION,
@@ -129,10 +128,10 @@ function anchorObservation(
   return Object.freeze({
     originId: '7003',
     artifactName: verificationActionProviderTerminalAnchorName(ACTION),
-    archiveDigest: expired ? null : ANCHOR_ARCHIVE,
-    expired,
-    payload: expired ? null : anchor,
-    referencedOrigin: expired ? null : origin
+    archiveDigest: ANCHOR_ARCHIVE,
+    expired: false,
+    payload: anchor,
+    referencedOrigin: origin
   });
 }
 
@@ -143,7 +142,7 @@ function state(overrides: Partial<VerificationActionProviderStateInput> = {}): V
     actionKey: ACTION,
     candidateSha: HEAD,
     executionEnvironmentRevision: ENVIRONMENT,
-    statusReadback: readback([]),
+    statusReadback: overrides.statusReadback ?? readback([]),
     startObservations: [],
     terminalObservations: [],
     terminalAnchorObservations: [],
@@ -221,14 +220,6 @@ describe('VerificationAction provider pure state contract', () => {
     expect(result.terminalPayloadDigest).toBe(PAYLOAD);
   });
 
-  test('anchored terminal remains opaque to provider Result and cleanup semantics', () => {
-    const result = reduceVerificationActionProviderState(complete());
-    expect(result.disposition).toBe('terminal-anchored');
-    expect(result.terminalPayloadDigest).toBe(PAYLOAD);
-    expect('resultStatus' in result).toBe(false);
-    expect('cleanupStatus' in result).toBe(false);
-  });
-
   test('provider status cannot encode or promote Verification Result', () => {
     const canonical = complete();
     const forged = {
@@ -259,6 +250,9 @@ describe('VerificationAction provider pure state contract', () => {
     const result = reduceVerificationActionProviderState(complete(true, repairer, 99));
     expect(result.disposition).toBe('terminal-anchored');
     expect(result.physicalExecutionAllowed).toBe(false);
+    expect(result.terminalPayloadDigest).toBe(PAYLOAD);
+    expect('resultStatus' in result).toBe(false);
+    expect('cleanupStatus' in result).toBe(false);
   });
 
   test('retained tombstone plus expired terminal artifact blocks replay and reuse', () => {
@@ -285,6 +279,6 @@ describe('VerificationAction provider pure state contract', () => {
     expect(() => parseVerificationActionProviderStatusReadback({
       ...canonical,
       pageDigests: []
-    })).toThrow();
+    })).toThrow('pagination');
   });
 });

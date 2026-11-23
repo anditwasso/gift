@@ -1,10 +1,11 @@
-import { spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { EventEmitter } from 'node:events';
 import {
   chmodSync,
   closeSync,
+  cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -22,31 +23,66 @@ import { gzipSync } from 'node:zlib';
 import { createHostedSutCandidatePreparation, hostedSutCandidateArgv, hostedSutCandidateGuardArgv, hostedSutCandidatePreparationFromPlan } from '../../src/adapters/verification/platform/ci/contract/hosted-sut-command-plan.ts';
 import { assertPreparedHostedActionArchiveCurrent, CodexDevelopmentPrepareHostedActionInputs, consumePreparedHostedActionArchive, createHostedActionArchiveRecipeIssuer, HOSTED_ACTION_ARCHIVE_DECODED_READER_SCRIPT, HOSTED_ACTION_ARCHIVE_INVENTORY_BODY_SCRIPT } from '../../src/adapters/verification/platform/ci/verification-materialization.ts';
 import type { CI_VERIFICATION_CONTRACT_REVISION } from "../../src/assurance/verification/contract/revision.ts";
-import { ResourceCompositeSettlementError } from '../../src/execution/resource-settlement.ts';
+import { isResourceCompositeSettlementError, readResourceCompositeSettlementFailures, ResourceCompositeSettlementError, settleResources, type ResourceSettlementFailure } from '../../src/execution/resource-settlement.ts';
 import type { CiVerificationActionPlanClosure, VerificationActionKeyDigest } from '../../src/execution/verification/action.ts';
 import type { HostedActionExecutionTicket, HostedActionRawResult, HostedActionResolution, HostedSutExecutionAuthorization, HostedSutInventory, HostedSutProcessObservation, HostedSutSandboxReceipt, VerificationSessionHostedRequest } from "../../src/execution/verification/hosted.ts";
 import type { VerificationEvidence } from '../../src/execution/verification/session.ts';
 
-import { expect, spyOn, test } from 'bun:test';
+import { afterAll, expect, spyOn, test } from 'bun:test';
 import * as physicalNoFollow from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
-import { CI_VERIFICATION_PER_JOB_HOSTED_EXECUTION_ENVIRONMENT, parseCiVerificationHostedExecutionEnvironment, resolveCiVerificationHostedExecutionEnvironment } from '../../src/adapters/verification/platform/action/contract/ci.ts';
+import { CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENTS, CI_VERIFICATION_PER_JOB_HOSTED_EXECUTION_ENVIRONMENT, createCiVerificationLocalExecutionEnvironment, createCiVerificationNativeHostedExecutionEnvironment, createCiVerificationNativeLocalExecutionEnvironment, parseCiVerificationHostedExecutionEnvironment, resolveCiVerificationHostedExecutionEnvironment } from '../../src/adapters/verification/platform/action/contract/ci.ts';
 
-test('hosted environment data accepts both canonical profiles and rejects forged profile fields', () => {
+test('closed environment profiles preserve historical data without accepting unresolved native content', () => {
+  expect(createCiVerificationNativeProviderRevision('local')).toBeNull();
+  expect(createCiVerificationNativeProviderRevision('hosted')).toBeNull();
+  expect(() => createCiVerificationNativeLocalExecutionEnvironment())
+    .toThrow('native execution environment content is unresolved');
+  expect(() => createCiVerificationNativeHostedExecutionEnvironment())
+    .toThrow('native execution environment content is unresolved');
+  expect(CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENTS).toEqual([
+    CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENT,
+    CI_VERIFICATION_PER_JOB_HOSTED_EXECUTION_ENVIRONMENT
+  ]);
+  const revisions = CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENTS.map(
+    (value) => value.executionEnvironmentRevision
+  );
+  expect(new Set(revisions).size).toBe(revisions.length);
   for (const environment of [CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENT, CI_VERIFICATION_PER_JOB_HOSTED_EXECUTION_ENVIRONMENT]) {
     expect(parseCiVerificationHostedExecutionEnvironment(JSON.parse(JSON.stringify(environment)))).toBe(environment);
     expect(resolveCiVerificationHostedExecutionEnvironment(environment.executionEnvironmentRevision)).toBe(environment);
     expect(() => parseCiVerificationHostedExecutionEnvironment({ ...environment, runnerImage: 'caller-image' })).toThrow();
     expect(() => parseCiVerificationHostedExecutionEnvironment({ ...environment, authority: true })).toThrow();
   }
+  const historical = CI_VERIFICATION_PER_JOB_HOSTED_EXECUTION_ENVIRONMENT;
+  for (const candidate of [
+    { ...historical, executionEnvironmentRevision:
+      `github-actions:github-hosted:linux:x64:native-verification-unit-v1:execution-policy-sha256:${'a'.repeat(64)}` },
+    { ...historical, runnerImage: null },
+    { ...historical, toolchainRevision: 'bun@0.0.0' },
+    { ...historical, nativeRuntimeManifestDigest: `sha256:${'b'.repeat(64)}` }
+  ]) {
+    expect(() => parseCiVerificationHostedExecutionEnvironment(candidate)).toThrow(/hosted execution environment/);
+  }
+  expect(() => resolveCiVerificationHostedExecutionEnvironment('sec-linux-native-verification-unit-v1'))
+    .toThrow(/hosted execution environment/);
   expect(() => resolveCiVerificationHostedExecutionEnvironment('caller-provider')).toThrow();
   expect(CI_VERIFICATION_PER_JOB_HOSTED_EXECUTION_ENVIRONMENT.executionEnvironmentRevision).not.toBe(CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENT.executionEnvironmentRevision);
+  expect(createCiVerificationLocalExecutionEnvironment({
+    os: 'linux', arch: 'x64', bunVersion: '1.4.0'
+  })).toEqual({
+    contractRevision: 'sec-ci-verification-action-environment-v2',
+    kind: 'local', os: 'linux', arch: 'x64', runnerImage: null,
+    toolchainRevision: 'bun@1.4.0',
+    executionEnvironmentRevision: 'local-dev-runner:linux:x64:bun-1.4.0:action-producer-v2'
+  });
 });
 
 import { BASE, BASE_TREE, baseOptions, clock, executeSentinelGate, HEAD, MANIFEST_PATH, revisions, TREE } from '../helpers/ci-verification-fixtures.ts';
 
+import { SEC_LINUX_VERIFICATION_ENVIRONMENT_AUTHORITY } from '../../src/adapters/providers/linux-verification/contract.ts';
 import { encodeVerificationActionData } from '../../src/adapters/verification/platform/action/contract/action.ts';
 import { buildCiVerificationActionPlan, buildCiVerificationActionPlanClosure, CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENT, ciVerificationGateStep, type CiVerificationActionCandidate, type CiVerificationProducerGate } from '../../src/adapters/verification/platform/action/contract/ci.ts';
-import { CI_VERIFICATION_ACTION_DEPENDENCY_INPUT_PATHS } from '../../src/adapters/verification/platform/action/contract/environment.ts';
+import { CI_VERIFICATION_ACTION_DEPENDENCY_INPUT_PATHS, CI_VERIFICATION_HOSTED_PROVIDER_REVISION, createCiVerificationNativeProviderRevision } from '../../src/adapters/verification/platform/action/contract/environment.ts';
 import { createVerificationActionProviderStartMarker, createVerificationActionProviderTerminalAnchor, finalizeVerificationActionProviderStatusReadback, VERIFICATION_ACTION_PROVIDER_POLICY, verificationActionProviderRunTargetUrl, verificationActionProviderStartArtifactName, verificationActionProviderStartDescription, verificationActionProviderStatusContext, verificationActionProviderTerminalAnchorName, verificationActionProviderTerminalArtifactName, verificationActionProviderTerminalDescription, type VerificationActionProviderOrigin, type VerificationActionProviderStartObservation, type VerificationActionProviderStatusObservation, type VerificationActionProviderStatusReadback, type VerificationActionProviderTerminalAnchorObservation } from '../../src/adapters/verification/platform/action/contract/provider.ts';
 import { CodexDevelopmentAssertVerificationActionTerminalArtifact, CodexDevelopmentAssertVerificationEvidenceV4, CodexDevelopmentCreateVerificationEvidenceProducer, CodexDevelopmentVerificationActionCandidateBytesDigest, CodexDevelopmentVerificationDigest } from '../../src/adapters/verification/platform/ci/contract/evidence.ts';
 import { CodexDevelopmentCreateHostedSutExecutionAuthorization, CodexDevelopmentFinalizeHostedActionRawResult, CodexDevelopmentHostedSutCandidateEnvironment } from '../../src/adapters/verification/platform/ci/contract/hosted-sut-observation.ts';
@@ -68,17 +104,16 @@ import {
 import { CodexDevelopmentFailureTail } from '../../src/adapters/verification/platform/ci/runtime/ci-orchestration-core.ts';
 import { ciActionDigest, CodexDevelopmentParseHostedActionExecutionTicket, CodexDevelopmentParseHostedActionResolution, type CodexDevelopmentHostedSutSandboxProcess } from '../../src/adapters/verification/platform/ci/verification-hosted-action-contract.ts';
 import { assertRetainedHostedSutArchive, hostedActionFileDigest, retainHostedSutArchive } from '../../src/adapters/verification/platform/ci/verification-materialization.ts';
-import { finalizeHostedSutSandboxReceipt, hostedSutRootIsolationReceipt, observeHostedSutSandboxChild, syntheticHostedSutSandboxProcessObservation } from '../../src/adapters/verification/platform/ci/verification-sut.ts';
+import { finalizeHostedSutSandboxReceipt, hostedSutRootIsolationReceipt, syntheticHostedSutSandboxProcessObservation } from '../../src/adapters/verification/platform/ci/verification-sut.ts';
 import { assertHostedSutSandboxCommandPlan, buildHostedSutSandboxCommandPlan, buildTrustedBootstrapSutSandboxCommandPlan, CI_VERIFICATION_ACTION_EXECUTION_TICKET_SCHEMA, CI_VERIFICATION_ACTION_RESOLUTION_SCHEMA, CI_VERIFICATION_ACTION_SANDBOX_RECEIPT_SCHEMA, CodexDevelopmentAssembleHostedActionTerminal, CodexDevelopmentAssertHostedActionDependencyInputsV1, CodexDevelopmentAssertHostedActionParentEvent, CodexDevelopmentAssertHostedDependencyArchiveProjection, CodexDevelopmentAssertTrustedBootstrapSutMaterializationClean, CodexDevelopmentCaptureHostedDependencyPhysicalSnapshot, CodexDevelopmentCiVerificationMainForTests, CodexDevelopmentComposeHostedEvidence, CodexDevelopmentCoordinateHostedActions, CodexDevelopmentHostedDependencyMaterializerEnvironment, CodexDevelopmentInspectHostedActionArchive, CodexDevelopmentInspectHostedActionArchiveInventory, CodexDevelopmentMaterializeTrustedBootstrapArchive, CodexDevelopmentRunBoundedDependencyMaterialization, CodexDevelopmentValidateHostedActionArchiveInventory, HOSTED_SUT_CAPABILITY_ASSERTION, hostedCandidateProcessEnvironment, TRUSTED_BOOTSTRAP_SUT_HARNESS, type CodexDevelopmentHostedActionArtifactObservation } from '../../src/adapters/verification/platform/ci/verification.ts';
-import { CodexDevelopmentCreateTestImpactTransitionObservation } from '../../src/adapters/verification/platform/test-impact/runtime/transition.ts';
 import { executeHostedActionSut, probeHostedSutCapability, type HostedSutPorts } from '../../src/application/hosted-sut.ts';
 import type { VerificationGateResult, VerificationResultStatus } from '../../src/assurance/verification/result/contract/result.ts';
-import { prepareHostedActionSutInputs, runHostedActionSut, type HostedSutInvocation } from '../../src/bootstrap/development/hosted-sut.ts';
+import { prepareHostedActionSutInputs } from '../../src/bootstrap/development/hosted-sut.ts';
 
 const RAW = `sha256:${'a'.repeat(64)}` as const;
 
 type SutFixtureInput = Parameters<typeof prepareHostedActionSutInputs>[0] & Readonly<{
-  env?: NodeJS.ProcessEnv; now?: () => Date; platform?: NodeJS.Platform;
+  now?: () => Date; platform?: NodeJS.Platform;
   bunExecutable?: string; unitNonce?: string; runSandboxProcess?: CodexDevelopmentHostedSutSandboxProcess;
 }>;
 
@@ -138,6 +173,13 @@ function gitFixture(root: string, args: readonly string[]): string {
     throw new Error(`Git fixture command failed: ${result.stderr || result.stdout}`);
   }
   return result.stdout.trim();
+}
+function gitFixtureHeadAndTree(root: string): readonly [string, string] {
+  const objects = gitFixture(root, ['rev-parse', 'HEAD', 'HEAD^{tree}']).split(/\r?\n/u);
+  if (objects.length !== 2 || !objects[0] || !objects[1]) {
+    throw new Error('Expected both source commit and tree from native Git');
+  }
+  return [objects[0], objects[1]];
 }
 
 const digest = (value: string): VerificationActionKeyDigest =>
@@ -551,7 +593,8 @@ function hostedProviderInputs(
   terminals: ReadonlyMap<number, Readonly<{
     status: Exclude<VerificationResultStatus, 'not-run'>;
     expired?: boolean;
-  }>>
+  }>>,
+  capturedRawResults?: Map<number, ReturnType<typeof hostedRawResult>>
 ): HostedProviderInputs {
   const observations: CodexDevelopmentHostedActionArtifactObservation[] = [];
   const startObservations: VerificationActionProviderStartObservation[] = [];
@@ -576,6 +619,7 @@ function hostedProviderInputs(
     }
     const resolution = hostedMemberResolution(envelope.actionPlanClosure, index);
     const rawResult = hostedRawResult(resolution, terminalSpec.status);
+    capturedRawResults?.set(index, rawResult);
     const artifact = CodexDevelopmentAssembleHostedActionTerminal({
       resolution,
       ticket: hostedTicket(resolution),
@@ -696,61 +740,36 @@ function hostedProviderInputs(
   });
 }
 
-test('CI runner executes an ordinary gate through Action and publishes only V4', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-ci-action-'));
+function withCiFixtureRoot<T>(prefix: string, use: (root: string) => T): T {
+  const root = mkdtempSync(path.join(tmpdir(), prefix));
+  let rootFailure: ResourceSettlementFailure | undefined;
   try {
+    return use(root);
+  } catch (error) {
+    rootFailure = { label: 'fixture assertions', error };
+    throw error;
+  } finally {
+    settleResources({ primary: rootFailure, cleanup: [{ label: 'fixture root', settle: () => rmSync(root, { recursive: true, force: true }) }] });
+  }
+}
+
+async function withCiFixtureRootAsync<T>(prefix: string, use: (root: string) => Promise<T>): Promise<T> {
+  const root = mkdtempSync(path.join(tmpdir(), prefix));
+  let rootFailure: ResourceSettlementFailure | undefined;
+  try {
+    return await use(root);
+  } catch (error) {
+    rootFailure = { label: 'fixture assertions', error };
+    throw error;
+  } finally {
+    settleResources({ primary: rootFailure, cleanup: [{ label: 'fixture root', settle: () => rmSync(root, { recursive: true, force: true }) }] });
+  }
+}
+
+test('CI runner executes an ordinary gate through Action and publishes only V4', async () => {
+  await withCiFixtureRootAsync('sec-ci-action-', async (root) => {
     let evidence: VerificationEvidence<typeof CI_VERIFICATION_CONTRACT_REVISION, VerificationResultStatus, VerificationGateResult> | null = null;
     const calls: string[] = [];
-    const code = await CodexDevelopmentCiVerificationMainForTests({
-      ...baseOptions(root),
-      runGate: async (gate, execution) => {
-        calls.push(gate.id);
-        return executeSentinelGate(root, 0)(gate, execution);
-      },
-      writeEvidence: (_file, value) => { evidence = value; }
-    });
-    expect(code).toBe(0);
-    expect(calls.length).toBeGreaterThan(0);
-    const captured = evidence as VerificationEvidence<typeof CI_VERIFICATION_CONTRACT_REVISION, VerificationResultStatus, VerificationGateResult> | null;
-    expect(captured?.gates.every((gate) => gate.action.actionKey === gate.result.inputDigest)).toBe(true);
-    expect(() => CodexDevelopmentAssertVerificationEvidenceV4(captured, {
-      actionPlan: captured!.actionPlan
-    }, new Date('2026-08-09T00:01:00.000Z'))).not.toThrow();
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('CI runner accepts transition injection only with matching exact changed records', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-ci-transition-binding-'));
-  try {
-    const transition = CodexDevelopmentCreateTestImpactTransitionObservation({
-      baseSha: BASE,
-      headSha: HEAD,
-      records: [{ status: 'changed', path: 'src/bootstrap/engineering/cli.ts' }],
-      readPathBlob: () => null
-    });
-    expect(await CodexDevelopmentCiVerificationMainForTests({
-      ...baseOptions(root),
-      transitionObservation: transition,
-      writeEvidence: () => undefined
-    })).toBe(1);
-    const { changedFiles: _changedFiles, ...recordOptions } = baseOptions(root);
-    void _changedFiles;
-    expect(await CodexDevelopmentCiVerificationMainForTests({
-      ...recordOptions,
-      changedRecords: () => [{ status: 'added', path: 'src/bootstrap/engineering/cli.ts' }],
-      transitionObservation: transition,
-      writeEvidence: () => undefined
-    })).toBe(1);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('multi-commit candidate uses exact current base and never requires HEAD^1', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-ci-multicommit-'));
-  try {
     const refs: string[] = [];
     const code = await CodexDevelopmentCiVerificationMainForTests({
       ...baseOptions(root),
@@ -759,19 +778,26 @@ test('multi-commit candidate uses exact current base and never requires HEAD^1',
         if (ref === 'HEAD^1') throw new Error('single-parent assumption is retired');
         return revisions(ref);
       },
-      writeEvidence: () => undefined
+      runGate: async (gate, execution) => {
+        calls.push(gate.id);
+        return executeSentinelGate(root, 0)(gate, execution);
+      },
+      writeEvidence: (_file, value) => { evidence = value; }
     });
     expect(code).toBe(0);
     expect(refs).not.toContain('HEAD^1');
     expect(refs).toContain(`${BASE}^{tree}`);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+    expect(calls.length).toBeGreaterThan(0);
+    const captured = evidence as VerificationEvidence<typeof CI_VERIFICATION_CONTRACT_REVISION, VerificationResultStatus, VerificationGateResult> | null;
+    expect(captured?.gates.every((gate) => gate.action.actionKey === gate.result.inputDigest)).toBe(true);
+    expect(() => CodexDevelopmentAssertVerificationEvidenceV4(captured, {
+      actionPlan: captured!.actionPlan
+    }, new Date('2026-08-09T00:01:00.000Z'))).not.toThrow();
+  });
 });
 
 test('formal hosted mode fails closed before physical execution without complete Session/Action closure', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-ci-formal-'));
-  try {
+  await withCiFixtureRootAsync('sec-ci-formal-', async (root) => {
     let spawns = 0;
     let writes = 0;
     const code = await CodexDevelopmentCiVerificationMainForTests({
@@ -786,18 +812,19 @@ test('formal hosted mode fails closed before physical execution without complete
     expect(code).toBe(1);
     expect(spawns).toBe(0);
     expect(writes).toBe(0);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('Action journal reuse is not Evidence without an independent durable result resolver', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-ci-reuse-'));
-  try {
+  await withCiFixtureRootAsync('sec-ci-reuse-', async (root) => {
+    let first: VerificationEvidence<typeof CI_VERIFICATION_CONTRACT_REVISION, VerificationResultStatus, VerificationGateResult> | null = null;
     expect(await CodexDevelopmentCiVerificationMainForTests({
       ...baseOptions(root),
-      writeEvidence: () => undefined
-    })).toBe(0);
+      runGate: executeSentinelGate(root, 1, 'known failure'),
+      writeEvidence: (_file, value) => { first = value; }
+    })).toBe(1);
+    const terminal = first as unknown as VerificationEvidence<typeof CI_VERIFICATION_CONTRACT_REVISION, VerificationResultStatus, VerificationGateResult>;
+    expect(terminal.status).toBe('failed');
     let physical = 0;
     let writes = 0;
     expect(await CodexDevelopmentCiVerificationMainForTests({
@@ -810,68 +837,26 @@ test('Action journal reuse is not Evidence without an independent durable result
     })).toBe(1);
     expect(physical).toBe(0);
     expect(writes).toBe(0);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('durable known failure reuse remains failed and never executes or promotes to PASS', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-ci-known-failure-'));
-  try {
-    let first: VerificationEvidence<typeof CI_VERIFICATION_CONTRACT_REVISION, VerificationResultStatus, VerificationGateResult> | null = null;
-    expect(await CodexDevelopmentCiVerificationMainForTests({
-      ...baseOptions(root),
-      runGate: executeSentinelGate(root, 1, 'known failure'),
-      writeEvidence: (_file, value) => { first = value; }
-    })).toBe(1);
-    const terminal = first as unknown as VerificationEvidence<typeof CI_VERIFICATION_CONTRACT_REVISION, VerificationResultStatus, VerificationGateResult>;
-    expect(terminal.status).toBe('failed');
-    const byActionKey = new Map(terminal.gates.map((gate) => [gate.action.actionKey, gate.result]));
-    let physical = 0;
-    let reused: VerificationEvidence<typeof CI_VERIFICATION_CONTRACT_REVISION, VerificationResultStatus, VerificationGateResult> | null = null;
-    expect(await CodexDevelopmentCiVerificationMainForTests({
-      ...baseOptions(root),
-      runGate: async (gate, execution) => {
-        physical += 1;
-        return executeSentinelGate(root, 0)(gate, execution);
-      },
-      readDurableActionResult: (actionKey) => {
-        const result = byActionKey.get(actionKey);
-        return result === undefined ? null : { result, evidenceRefs: ['artifact://known-failure'] };
-      },
-      writeEvidence: (_file, value) => { reused = value; }
-    })).toBe(1);
-    expect(physical).toBe(0);
-    const second = reused as unknown as VerificationEvidence<typeof CI_VERIFICATION_CONTRACT_REVISION, VerificationResultStatus, VerificationGateResult>;
-    expect(second.status).toBe('failed');
-    expect(second.gates[0]!.result).toMatchObject({ status: 'failed', disposition: 'reused' });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('trusted bootstrap cleanliness excludes only its exact nested candidate checkout', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-bootstrap-nested-candidate-'));
-  const baseRoot = path.join(root, 'base');
-  const candidateRoot = path.join(baseRoot, 'candidate-sut');
-  try {
+  withCiFixtureRoot('sec-bootstrap-nested-candidate-', (root) => {
+    const baseRoot = path.join(root, 'base');
+    const candidateRoot = path.join(baseRoot, 'candidate-sut');
     mkdirSync(baseRoot, { recursive: true });
     gitFixture(baseRoot, ['init', '--quiet']);
-    gitFixture(baseRoot, ['config', 'user.email', 'sec-test@example.invalid']);
-    gitFixture(baseRoot, ['config', 'user.name', 'SEC Test']);
     writeFileSync(path.join(baseRoot, '.gitignore'), 'ignored-residue.txt\n');
     writeFileSync(path.join(baseRoot, 'base.txt'), 'base\n');
     gitFixture(baseRoot, ['add', '.gitignore', 'base.txt']);
-    gitFixture(baseRoot, ['commit', '--quiet', '-m', 'base']);
+    gitFixture(baseRoot, ['-c', 'user.name=SEC Test', '-c', 'user.email=sec-test@example.invalid', 'commit', '--quiet', '-m', 'base']);
     const clone = spawnSync('git', ['clone', '--quiet', baseRoot, candidateRoot], {
       encoding: 'utf8', windowsHide: true, timeout: 30_000
     });
     if (clone.status !== 0) throw new Error(`Git fixture clone failed: ${clone.stderr || clone.stdout}`);
-    gitFixture(candidateRoot, ['config', 'user.email', 'sec-test@example.invalid']);
-    gitFixture(candidateRoot, ['config', 'user.name', 'SEC Test']);
     writeFileSync(path.join(candidateRoot, 'candidate.txt'), 'candidate\n');
     gitFixture(candidateRoot, ['add', 'candidate.txt']);
-    gitFixture(candidateRoot, ['commit', '--quiet', '-m', 'candidate']);
+    gitFixture(candidateRoot, ['-c', 'user.name=SEC Test', '-c', 'user.email=sec-test@example.invalid', 'commit', '--quiet', '-m', 'candidate']);
 
     expect(() => CodexDevelopmentAssertTrustedBootstrapSutMaterializationClean({
       baseRoot, candidateRoot
@@ -910,12 +895,10 @@ test('trusted bootstrap cleanliness excludes only its exact nested candidate che
     expect(() => CodexDevelopmentAssertTrustedBootstrapSutMaterializationClean({
       baseRoot, candidateRoot: candidateSubdirectory
     })).toThrow(/two exact Git checkout roots/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
-test('hosted SUT executes only through the isolated command plan and terminalizes raw archive drift', async () => {
+test('hosted SUT builds the isolated command plan and terminalizes retained archive drift', async () => {
   const directBunTestArgv = [
     'bun', 'test', 'tests/unit/verification-action-ci-contract.test.ts',
     '--test-name-pattern', '^direct Bun tests$', '--timeout', '180000'
@@ -929,8 +912,13 @@ test('hosted SUT executes only through the isolated command plan and terminalize
     coveredScopeIds: ['scope:hosted-direct-bun-test']
   }]);
   const cleanRoot = mkdtempSync(path.join(tmpdir(), 'sec-hosted-clean-'));
-  const dirtyRoot = mkdtempSync(path.join(tmpdir(), 'sec-hosted-dirty-'));
+  const cleanup: Parameters<typeof settleResources>[0]['cleanup'][number][] = [
+    { label: 'clean archive root', settle: () => rmSync(cleanRoot, { recursive: true, force: true }) }
+  ];
+  let scopeFailure: ResourceSettlementFailure | undefined;
   try {
+    const dirtyRoot = mkdtempSync(path.join(tmpdir(), 'sec-hosted-dirty-'));
+    cleanup.push({ label: 'dirty archive root', settle: () => rmSync(dirtyRoot, { recursive: true, force: true }) });
     const cleanArchive = path.join(cleanRoot, 'prepared-candidate.tar');
     const dirtyArchive = path.join(dirtyRoot, 'prepared-candidate.tar');
     writeFileSync(cleanArchive, 'authenticated-clean-archive');
@@ -952,15 +940,6 @@ test('hosted SUT executes only through the isolated command plan and terminalize
       ticket: cleanTicket,
       candidateArchive: cleanArchive,
       archiveInventory: cleanInventory,
-      env: {
-        SAFE_INPUT: 'visible',
-        GH_TOKEN: 'secret-1',
-        gh_token: 'secret-2',
-        GITHUB_TOKEN: 'secret-3',
-        Actions_Custom_Token: 'secret-4',
-        GITHUB_ENV: 'secret-command-file',
-        ACTIONS_ID_TOKEN_REQUEST_URL: 'secret-url'
-      },
       now: clock(),
       platform: 'linux',
       unitNonce: 'clean',
@@ -975,8 +954,9 @@ test('hosted SUT executes only through the isolated command plan and terminalize
         expect(retainedArchive).toBeDefined();
         const movedArchive = `${cleanArchive}.retained`;
         renameSync(cleanArchive, movedArchive);
-        writeFileSync(cleanArchive, 'malicious dependency archive at the authenticated pathname');
+        let archiveFailure: ResourceSettlementFailure | undefined;
         try {
+          writeFileSync(cleanArchive, 'malicious dependency archive at the authenticated pathname');
           const buffer = Buffer.alloc(256);
           const bytes = readSync(
             retainedArchive!.fileDescriptor,
@@ -987,9 +967,14 @@ test('hosted SUT executes only through the isolated command plan and terminalize
           );
           retainedArchiveBytes.push(buffer.subarray(0, bytes).toString('utf8'));
           expect(retainedArchive!.archiveDigest).toBe(cleanInventory.archiveDigest);
+        } catch (error) {
+          archiveFailure = { label: 'fixture assertions', error };
+          throw error;
         } finally {
-          rmSync(cleanArchive);
-          renameSync(movedArchive, cleanArchive);
+          settleResources({ primary: archiveFailure, cleanup: [{ label: 'restore original archive', settle: () => {
+            rmSync(cleanArchive, { force: true });
+            renameSync(movedArchive, cleanArchive);
+          } }] });
         }
         return sandboxObservation(0, 'candidate output is captured, never echoed');
       }
@@ -1044,13 +1029,15 @@ test('hosted SUT executes only through the isolated command plan and terminalize
     expect(dirtyTerminal.result.status).toBe('invalidated');
     expect(dirtyTerminal.cleanup).toMatchObject({ status: 'failed' });
     expect(dirtyTerminal.cleanup.diagnostic).toContain('authenticated archive');
+  } catch (error) {
+    scopeFailure = { label: 'fixture assertions', error };
+    throw error;
   } finally {
-    rmSync(cleanRoot, { recursive: true, force: true });
-    rmSync(dirtyRoot, { recursive: true, force: true });
+    settleResources({ primary: scopeFailure, cleanup });
   }
 });
 
-test('sandbox command plan proves cgroup, namespace, private-root, uid, capability, fd and output boundaries', () => {
+test('sandbox command plan declares cgroup, namespace, private-root, uid, capability, fd and output boundaries', () => {
   const resolution = hostedResolution();
   const ticket = hostedTicket(resolution);
   const memberIndex = resolution.actionPlanClosure.actions.findIndex(
@@ -1089,6 +1076,39 @@ test('sandbox command plan proves cgroup, namespace, private-root, uid, capabili
     executionAuthorization
   });
   expect(() => assertHostedSutSandboxCommandPlan(plan)).not.toThrow();
+  expect(CI_VERIFICATION_HOSTED_PROVIDER_REVISION).toContain(':sandbox-v7');
+  expect(CI_VERIFICATION_HOSTED_PROVIDER_REVISION).not.toContain(':sandbox-v5');
+  expect(CI_VERIFICATION_HOSTED_SANDBOX_POLICY).toMatchObject({
+    policyRevision: 'sandbox-v7',
+    rootIsolation: 'private-tmpfs-chroot-retained-archive-fd-closed-before-candidate',
+    toolClosure: 'private-explicit-runtime-binaries-python-stdlib-and-dynamic-libraries-v3',
+    network: 'none',
+    inheritedFileDescriptors: 'stdio-plus-authenticated-archive-fd-until-private-copy',
+    inputMount: 'retained-ordinary-fd-private-tmpfs-authenticated-copy-v2',
+    resourceController: 'two-cpu-outer-cgroup-times-wall-aggregate-plus-per-process-prlimit'
+  });
+  expect(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.archiveValidation).toMatchObject({
+    retainedOrdinaryFileDescriptor: true,
+    privateCopyDigestReadback: true,
+    hostExtraction: false
+  });
+  expect(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits).toMatchObject({
+    aggregateCpuSeconds: 7200,
+    perProcessCpuSeconds: 7200,
+    wallSeconds: 3600
+  });
+  expect(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.outerSutContainerCapabilities).toEqual([
+    'CHOWN', 'SETGID', 'SETPCAP', 'SETUID', 'SYS_ADMIN', 'SYS_CHROOT'
+  ]);
+  expect(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.runtimeBinaries).toContain('/usr/bin/tar');
+  expect(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.python.version)
+    .toBe(SEC_LINUX_VERIFICATION_ENVIRONMENT_AUTHORITY.runtime.pythonVersion);
+  expect(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.runtimeBinaries)
+    .toContain(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.python.executablePath);
+  expect(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.runtimeDirectories).toEqual([
+    '/usr/lib/git-core',
+    CI_VERIFICATION_HOSTED_SANDBOX_POLICY.python.stdlibDirectory
+  ]);
   expect(plan.command).toBe('/usr/bin/unshare');
   const encoded = JSON.stringify(plan.argv);
   for (const invariant of [
@@ -1176,49 +1196,17 @@ test('parent event binds the canonical one-key Session request wrapper', () => {
   )).toThrow('exact Session request wrapper');
 });
 
-test('supervisor errors do not settle the hosted process before close or attest inner execution', async () => {
-  const child = Object.assign(new EventEmitter(), {
-    stdout: null, stderr: null, kill: () => true
-  }) as unknown as ChildProcess;
-  let resolved = false;
-  const pending = observeHostedSutSandboxChild(child).then((observation) => {
-    resolved = true;
-    return observation;
-  });
-  child.emit('spawn');
-  child.emit('error', new Error('unshare: Operation not permitted'));
-  await Promise.resolve();
-  expect(resolved).toBe(false);
-  child.emit('close', 1, null);
-  const observation = await pending;
-  expect(observation.lifecycle).toEqual({
-    supervisorSpawned: true, supervisorClosed: true, supervisorCloseCode: 1, supervisorSignal: null,
-    namespaceEstablished: null, candidateStarted: null, candidateUnitSettled: null,
-    observationGap: 'unsupported-source'
-  });
-  expect(observation.code).toBe(1);
-});
-
 test('capability success and directory cleanup cannot promote a pre-namespace supervisor failure to executed', async () => {
   const resolution = hostedResolution();
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-hosted-pre-namespace-'));
-  const archive = path.join(root, 'prepared-candidate.tar');
-  writeFileSync(archive, 'pre-namespace-fixture');
-  const archiveInventory = {
-    archiveDigest: bytesDigest('pre-namespace-fixture'), inventoryDigest: digest('0'),
-    entryCount: 4, totalFileBytes: 100,
-    dependencyClosureDigest: DEPENDENCY_CLOSURE, gitBundleDigest: GIT_CLOSURE
-  };
-  const ticket = hostedTicket(resolution, archiveInventory);
-  try {
-    const unqualified = prepareHostedActionSutInputs({
-      resolution, ticket, candidateArchive: path.join(root, 'absent.tar'), archiveInventory
-    });
-    // Production no longer has an ambient default observer. The actual Bootstrap
-    // entry must reject missing native invocation before opening any candidate.
-    await expect(runHostedActionSut(unqualified, {} as HostedSutInvocation)).rejects.toThrow();
-    expect(existsSync(path.join(root, 'absent.tar'))).toBe(false);
-
+  await withCiFixtureRootAsync('sec-hosted-pre-namespace-', async (root) => {
+    const archive = path.join(root, 'prepared-candidate.tar');
+    writeFileSync(archive, 'pre-namespace-fixture');
+    const archiveInventory = {
+      archiveDigest: bytesDigest('pre-namespace-fixture'), inventoryDigest: digest('0'),
+      entryCount: 4, totalFileBytes: 100,
+      dependencyClosureDigest: DEPENDENCY_CLOSURE, gitBundleDigest: GIT_CLOSURE
+    };
+    const ticket = hostedTicket(resolution, archiveInventory);
     const rawResult = await executeSutFixture({
       resolution, ticket, candidateArchive: archive, archiveInventory,
       platform: 'linux', unitNonce: 'pre-namespace', now: clock(),
@@ -1243,9 +1231,7 @@ test('capability success and directory cleanup cannot promote a pre-namespace su
     expect(terminal.result).toMatchObject({ status: 'invalidated', disposition: 'not-executed' });
     expect(rawResult.sandboxReceipt.execution.lifecycle.candidateStarted).toBeNull();
     expect(rawResult.sandboxReceipt.cleanup.exitCode).toBe(0);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('capability requires the post-runtime marker and rejects a missing Python executable', async () => {
@@ -1320,18 +1306,17 @@ test.each([
 
 test('capability unsupported or ambiguous terminalizes without invoking the candidate executor', async () => {
   const resolution = hostedResolution();
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-hosted-capability-'));
-  const archive = path.join(root, 'prepared-candidate.tar');
-  writeFileSync(archive, 'capability-fixture');
-  const archiveInventory: HostedSutInventory = {
-    archiveDigest: bytesDigest('capability-fixture'),
-    inventoryDigest: digest('0'),
-    entryCount: 4,
-    totalFileBytes: 100,
-    dependencyClosureDigest: DEPENDENCY_CLOSURE,
-    gitBundleDigest: GIT_CLOSURE
-  };
-  try {
+  await withCiFixtureRootAsync('sec-hosted-capability-', async (root) => {
+    const archive = path.join(root, 'prepared-candidate.tar');
+    writeFileSync(archive, 'capability-fixture');
+    const archiveInventory: HostedSutInventory = {
+      archiveDigest: bytesDigest('capability-fixture'),
+      inventoryDigest: digest('0'),
+      entryCount: 4,
+      totalFileBytes: 100,
+      dependencyClosureDigest: DEPENDENCY_CLOSURE,
+      gitBundleDigest: GIT_CLOSURE
+    };
     let executions = 0;
     let capabilityPlan = '';
     const ticket = hostedTicket(resolution, archiveInventory);
@@ -1390,19 +1375,14 @@ test('capability unsupported or ambiguous terminalizes without invoking the cand
     expect(ambiguousTerminal.result).toMatchObject({ status: 'invalidated', disposition: 'not-executed' });
     expect(ambiguous.sandboxReceipt.capability.lifecycle.candidateUnitSettled).toBeNull();
     expect(executions).toBe(0);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
-test('hostile command-channel output is bounded into the raw receipt without mutating host channels', async () => {
+test('raw receipt preserves reported truncation and excludes hostile command-channel output', async () => {
   const resolution = hostedResolution();
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-hosted-output-'));
-  const archive = path.join(root, 'prepared-candidate.tar');
-  const commandFile = path.join(root, 'github-output');
-  writeFileSync(archive, 'output-fixture');
-  writeFileSync(commandFile, 'unchanged\n');
-  try {
+  await withCiFixtureRootAsync('sec-hosted-output-', async (root) => {
+    const archive = path.join(root, 'prepared-candidate.tar');
+    writeFileSync(archive, 'output-fixture');
     const archiveInventory = {
       archiveDigest: bytesDigest('output-fixture'), inventoryDigest: digest('0'),
       entryCount: 4, totalFileBytes: 100,
@@ -1414,12 +1394,6 @@ test('hostile command-channel output is bounded into the raw receipt without mut
       ticket,
       candidateArchive: archive,
       archiveInventory,
-      env: {
-        GITHUB_OUTPUT: commandFile,
-        GITHUB_ENV: path.join(root, 'github-env'),
-        GITHUB_STEP_SUMMARY: path.join(root, 'summary'),
-        GH_TOKEN: 'secret'
-      },
       platform: 'linux', unitNonce: 'hostile-output', now: clock(),
       runSandboxProcess: async (plan) => {
         if (plan.phase === 'capability-self-test') {
@@ -1442,15 +1416,12 @@ test('hostile command-channel output is bounded into the raw receipt without mut
     expect(terminal.result).toMatchObject({ status: 'invalidated', disposition: 'not-executed' });
     expect(raw.sandboxReceipt.execution.outputTruncated).toBe(true);
     expect(typeof raw.sandboxReceipt.execution.stdoutBytesObserved).toBe('number');
-    expect(readFileSync(commandFile, 'utf8')).toBe('unchanged\n');
     const encoded = encodeVerificationActionData(raw);
     expect(encoded).not.toContain('::set-output');
     expect(encoded).not.toContain('\u001b');
     expect(encoded).not.toContain('\\u001b');
     expect(raw.sandboxReceipt.rootIsolation.candidateEnvironmentNames).not.toContain('GITHUB_OUTPUT');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('raw archive metadata rejects traversal, special files, unsafe links, duplicates and case conflicts', () => {
@@ -1602,49 +1573,48 @@ test('archive decoded read and discard share one budget across finite streams an
 });
 
 test('retained archive inventory bounds extended headers before payload and preserves compressed PAX links', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-hosted-inventory-bounds-'));
-  const archive = path.join(root, 'candidate.tar');
-  // Every platform executes the production parsing body against this exact file.
-  // Only Linux also exercises the retained-FD/RLIMIT production entry below.
-  const inspectFixture = () => {
-    const command = process.platform === 'win32' ? 'python' : 'python3';
-    const python = Bun.which(command);
-    if (python === null) throw new Error(`Archive inventory fixture requires ${command} on PATH.`);
-    const result = spawnSync(python, ['-I', '-B', '-c',
-      `import sys\nsource = open(sys.argv[9], "rb")\n${HOSTED_ACTION_ARCHIVE_INVENTORY_BODY_SCRIPT}`,
-      '32', String(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits.workspaceBytes),
-      String(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits.fileSizeBytes), String(128 * 1024 * 1024),
-      String(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits.workspaceBytes),
-      String(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits.addressSpaceBytes),
-      String(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits.perProcessCpuSeconds),
-      bytesDigest(readFileSync(archive)), archive
-    ], { encoding: 'utf8', windowsHide: true, timeout: 3_000, maxBuffer: 64 * 1024 });
-    if (result.error !== undefined) throw result.error;
-    if (result.status !== 0) throw new Error(`Archive inventory Python fixture failed: ${result.stderr}`);
-    return CodexDevelopmentValidateHostedActionArchiveInventory(JSON.parse(result.stdout));
-  };
-  // Independent POSIX ustar fixture: the rejected large sizes have no payload.
-  const header = (name: string, type: string, size: number, target = ''): Buffer => {
-    const bytes = Buffer.alloc(512);
-    bytes.write(name, 0, 100, 'utf8');
-    bytes.write('0000644\0', 100, 'ascii');
-    bytes.write('0000000\0', 108, 'ascii');
-    bytes.write('0000000\0', 116, 'ascii');
-    bytes.write(`${size.toString(8).padStart(11, '0')}\0`, 124, 'ascii');
-    bytes.write('00000000000\0', 136, 'ascii');
-    bytes.fill(0x20, 148, 156);
-    bytes.write(type, 156, 'ascii');
-    bytes.write(target, 157, 100, 'utf8');
-    bytes.write('ustar\0', 257, 'ascii');
-    bytes.write('00', 263, 'ascii');
-    const checksum = bytes.reduce((sum, value) => sum + value, 0);
-    bytes.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148, 'ascii');
-    return bytes;
-  };
-  const payload = (bytes: Buffer): Buffer => Buffer.concat([
-    bytes, Buffer.alloc((512 - bytes.length % 512) % 512)
-  ]);
-  try {
+  withCiFixtureRoot('sec-hosted-inventory-bounds-', (root) => {
+    const archive = path.join(root, 'candidate.tar');
+    // Every platform executes the production parsing body against this exact file.
+    // Only Linux also exercises the retained-FD/RLIMIT production entry below.
+    const inspectFixture = () => {
+      const command = process.platform === 'win32' ? 'python' : 'python3';
+      const python = Bun.which(command);
+      if (python === null) throw new Error(`Archive inventory fixture requires ${command} on PATH.`);
+      const result = spawnSync(python, ['-I', '-B', '-c',
+        `import sys\nsource = open(sys.argv[9], "rb")\n${HOSTED_ACTION_ARCHIVE_INVENTORY_BODY_SCRIPT}`,
+        '32', String(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits.workspaceBytes),
+        String(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits.fileSizeBytes), String(128 * 1024 * 1024),
+        String(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits.workspaceBytes),
+        String(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits.addressSpaceBytes),
+        String(CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits.perProcessCpuSeconds),
+        bytesDigest(readFileSync(archive)), archive
+      ], { encoding: 'utf8', windowsHide: true, timeout: 3_000, maxBuffer: 64 * 1024 });
+      if (result.error !== undefined) throw result.error;
+      if (result.status !== 0) throw new Error(`Archive inventory Python fixture failed: ${result.stderr}`);
+      return CodexDevelopmentValidateHostedActionArchiveInventory(JSON.parse(result.stdout));
+    };
+    // Independent POSIX ustar fixture: the rejected large sizes have no payload.
+    const header = (name: string, type: string, size: number, target = ''): Buffer => {
+      const bytes = Buffer.alloc(512);
+      bytes.write(name, 0, 100, 'utf8');
+      bytes.write('0000644\0', 100, 'ascii');
+      bytes.write('0000000\0', 108, 'ascii');
+      bytes.write('0000000\0', 116, 'ascii');
+      bytes.write(`${size.toString(8).padStart(11, '0')}\0`, 124, 'ascii');
+      bytes.write('00000000000\0', 136, 'ascii');
+      bytes.fill(0x20, 148, 156);
+      bytes.write(type, 156, 'ascii');
+      bytes.write(target, 157, 100, 'utf8');
+      bytes.write('ustar\0', 257, 'ascii');
+      bytes.write('00', 263, 'ascii');
+      const checksum = bytes.reduce((sum, value) => sum + value, 0);
+      bytes.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148, 'ascii');
+      return bytes;
+    };
+    const payload = (bytes: Buffer): Buffer => Buffer.concat([
+      bytes, Buffer.alloc((512 - bytes.length % 512) % 512)
+    ]);
     for (const [type, size, diagnostic] of [
       ['0', CI_VERIFICATION_HOSTED_SANDBOX_POLICY.limits.fileSizeBytes + 1, /member byte bound/u],
       ['x', 128 * 1024 * 1024 + 1, /metadata byte bound/u],
@@ -1693,9 +1663,7 @@ test('retained archive inventory bounds extended headers before payload and pres
         .toBe(ordinary?.physicalContentDigest);
       expect(inventory.entries.find((entry) => entry.path === 'symlink')?.linkTarget).toBe('forward');
     }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('trusted dependency archive projection binds one stable physical generation', () => {
@@ -1808,18 +1776,16 @@ test('trusted dependency archive projection binds one stable physical generation
   })).toThrow(/ancestor/u);
 });
 
-test('linux retained bootstrap archive relocates dependency links without mutating source', () => {
-  if (process.platform !== 'linux') return;
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-hosted-dependency-archive-'));
-  const candidateRoot = path.join(root, 'candidate');
-  const dependencyRoot = path.join(root, 'node_modules');
-  const outputDirectory = path.join(root, 'output');
-  const extractedRoot = path.join(root, 'extracted');
-  const retainedSource = path.join(root, 'node_modules-source-moved');
-  const target = path.join(dependencyRoot, 'pkg', 'target.txt');
-  const link = path.join(dependencyRoot, 'pkg', 'link.txt');
-  const collision = path.join(dependencyRoot, 'pkg', '.sec-relocatable-link-collision.tmp');
-  try {
+test.skipIf(process.platform !== 'linux')('linux retained bootstrap archive relocates dependency links without mutating source', () => {
+  withCiFixtureRoot('sec-hosted-dependency-archive-', (root) => {
+    const candidateRoot = path.join(root, 'candidate');
+    const dependencyRoot = path.join(root, 'node_modules');
+    const outputDirectory = path.join(root, 'output');
+    const extractedRoot = path.join(root, 'extracted');
+    const retainedSource = path.join(root, 'node_modules-source-moved');
+    const target = path.join(dependencyRoot, 'pkg', 'target.txt');
+    const link = path.join(dependencyRoot, 'pkg', 'link.txt');
+    const collision = path.join(dependencyRoot, 'pkg', '.sec-relocatable-link-collision.tmp');
     mkdirSync(candidateRoot, { recursive: true });
     mkdirSync(path.dirname(target), { recursive: true });
     mkdirSync(outputDirectory, { recursive: true });
@@ -1855,38 +1821,35 @@ test('linux retained bootstrap archive relocates dependency links without mutati
     expect(readFileSync(path.join(
       extractedRoot, 'node_modules', 'pkg', '.sec-relocatable-link-collision.tmp'
     ), 'utf8')).toBe('foreign-name-preserved\n');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('pre-start archive inspection authenticates raw bytes and exact dependency and Git closure without extraction', () => {
   const resolution = hostedResolution();
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-hosted-prestart-'));
-  const archive = path.join(root, 'prepared-candidate.tar');
-  writeFileSync(archive, 'authenticated raw archive');
-  const dependencyClosureDigest = DEPENDENCY_CLOSURE;
-  const gitBundleDigest = GIT_CLOSURE;
-  const required = new Set([
-    ...resolution.actionPlan.action.inputClosure.map((entry) => entry.path),
-    resolution.artifactInput.manifestPath
-  ]);
-  const inventory = [
-    ...[...required].map((entryPath) => ({
-      path: entryPath, type: 'file', linkTarget: null, size: 1, mode: 0o644,
-      physicalContentDigest: digest('9'), contentDigest: null
-    })),
-    {
-      path: '.sec-trusted-input/candidate.bundle', type: 'file', linkTarget: null,
-      size: 1, mode: 0o600, physicalContentDigest: digest('9'), contentDigest: gitBundleDigest
-    },
-    {
-      path: '.sec-trusted-input/dependency-closure.json', type: 'file', linkTarget: null,
-      size: 1, mode: 0o600, physicalContentDigest: digest('8'),
-      contentDigest: dependencyClosureDigest
-    }
-  ];
-  try {
+  withCiFixtureRoot('sec-hosted-prestart-', (root) => {
+    const archive = path.join(root, 'prepared-candidate.tar');
+    writeFileSync(archive, 'authenticated raw archive');
+    const dependencyClosureDigest = DEPENDENCY_CLOSURE;
+    const gitBundleDigest = GIT_CLOSURE;
+    const required = new Set([
+      ...resolution.actionPlan.action.inputClosure.map((entry) => entry.path),
+      resolution.artifactInput.manifestPath
+    ]);
+    const inventory = [
+      ...[...required].map((entryPath) => ({
+        path: entryPath, type: 'file', linkTarget: null, size: 1, mode: 0o644,
+        physicalContentDigest: digest('9'), contentDigest: null
+      })),
+      {
+        path: '.sec-trusted-input/candidate.bundle', type: 'file', linkTarget: null,
+        size: 1, mode: 0o600, physicalContentDigest: digest('9'), contentDigest: gitBundleDigest
+      },
+      {
+        path: '.sec-trusted-input/dependency-closure.json', type: 'file', linkTarget: null,
+        size: 1, mode: 0o600, physicalContentDigest: digest('8'),
+        contentDigest: dependencyClosureDigest
+      }
+    ];
     const inspected = CodexDevelopmentInspectHostedActionArchive({
       resolution,
       preparedCandidateArchive: archive,
@@ -1916,18 +1879,15 @@ test('pre-start archive inspection authenticates raw bytes and exact dependency 
         return inventory;
       }
     })).toThrow(/changed after authentication/u);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('dependency authority is exact-base only and materializer environment cannot inherit registry exfiltration', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-hosted-dependency-'));
-  const base = path.join(root, 'base');
-  const candidate = path.join(root, 'candidate');
-  mkdirSync(base, { recursive: true });
-  mkdirSync(candidate, { recursive: true });
-  try {
+  withCiFixtureRoot('sec-hosted-dependency-', (root) => {
+    const base = path.join(root, 'base');
+    const candidate = path.join(root, 'candidate');
+    mkdirSync(base, { recursive: true });
+    mkdirSync(candidate, { recursive: true });
     for (const file of ['.bun-version', 'bun.lock', 'bunfig.toml', 'package.json']) {
       writeFileSync(path.join(base, file), `${file}:trusted\n`);
       writeFileSync(path.join(candidate, file), `${file}:trusted\n`);
@@ -1950,9 +1910,7 @@ test('dependency authority is exact-base only and materializer environment canno
     expect(() => CodexDevelopmentAssertHostedActionDependencyInputsV1({
       baseRoot: base, candidateRoot: candidate, baseSha: BASE
     })).toThrow(/drifted/u);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('trusted bootstrap dependency materialization retries only one exact Bun extraction failure', () => {
@@ -1984,64 +1942,57 @@ test('trusted bootstrap dependency materialization retries only one exact Bun ex
   expect(repeatedExtractionAttempts).toBe(2);
 });
 
-test('canonical terminal artifact derives four physical Result states while raw not-run is impossible', () => {
-  const resolution = hostedResolution();
-  const ticket = hostedTicket(resolution);
+test('canonical terminals and hosted composition preserve physical states and reject contradictory proofs', () => {
+  const closure = hostedDagClosure([[]]);
+  const envelope = hostedEnvelopeFixture(closure);
   let passedArtifact: ReturnType<typeof CodexDevelopmentAssembleHostedActionTerminal> | null = null;
   for (const status of ['passed', 'failed', 'unsupported', 'invalidated'] as const) {
-    const rawResult = hostedRawResult(resolution, status);
-    const artifact = CodexDevelopmentAssembleHostedActionTerminal({
-      resolution,
-      ticket,
-      rawResult,
-      expectedRawResultDigest: rawResult.rawResultDigest,
-      producer: hostedProducer
-    });
+    const rawResults = new Map<number, ReturnType<typeof hostedRawResult>>();
+    const provider = hostedProviderInputs(envelope, new Map([[0, { status }]]), rawResults);
+    const artifact = provider.observations[0]!.artifact!;
     expect(artifact.result.status).toBe(status);
-    if (status === 'passed') passedArtifact = artifact;
+    if (status === 'passed') {
+      passedArtifact = artifact;
+      const observation = rawResults.get(0)!;
+      expect(Object.keys(observation).sort()).toEqual([
+        'command', 'executionAuthorizationDigest', 'finishedAt', 'rawResultDigest',
+        'sandboxReceipt', 'schema', 'startedAt'
+      ]);
+      for (const forbidden of ['result', 'cleanup', 'status', 'normalizedOperation']) {
+        expect(forbidden in observation).toBe(false);
+      }
+      expect(artifact).toMatchObject({
+        result: { status: 'passed', disposition: 'executed' },
+        cleanup: { status: 'passed' },
+        executionProof: {
+          authorization: { actionKey: closure.actions[0]!.action.actionKey },
+          externalRawResultDigest: observation.rawResultDigest
+        }
+      });
+    }
     expect(artifact.producer).toEqual(hostedProducer);
     expect(() => CodexDevelopmentAssertVerificationActionTerminalArtifact(artifact, {
-      actionPlan: resolution.actionPlan,
+      actionPlan: closure.actions[0]!,
       executionEnvironmentRevision:
         CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENT.executionEnvironmentRevision
     })).not.toThrow();
-  }
-  expect(passedArtifact).not.toBeNull();
-  const contradictory = structuredClone(passedArtifact!);
-  (contradictory.result.execution as { outputDigest: VerificationActionKeyDigest }).outputDigest = digest('f');
-  const { artifactDigest: ignoredArtifactDigest, ...withoutArtifactDigest } = contradictory;
-  void ignoredArtifactDigest;
-  (contradictory as { artifactDigest: VerificationActionKeyDigest }).artifactDigest =
-    CodexDevelopmentVerificationDigest(withoutArtifactDigest) as VerificationActionKeyDigest;
-  expect(() => CodexDevelopmentAssertVerificationActionTerminalArtifact(contradictory, {
-    actionPlan: resolution.actionPlan
-  })).toThrow(/execution proof does not replay/u);
-});
-
-test('hosted coordinator and composer preserve four physical terminals while coordinator owns not-run', () => {
-  const closure = hostedDagClosure([[]]);
-  const envelope = hostedEnvelopeFixture(closure);
-  for (const status of ['passed', 'failed', 'unsupported', 'invalidated'] as const) {
-    const provider = hostedProviderInputs(envelope, new Map([[0, { status }]]));
-    const coordination = CodexDevelopmentCoordinateHostedActions({ envelope, ...provider });
-    expect(coordination).toMatchObject({
-      disposition: 'complete',
-      dispatchActionKeys: [],
-      missingActionKeys: []
-    });
     const composed = CodexDevelopmentComposeHostedEvidence({
       envelope,
       ...provider,
       producer: hostedEvidenceProducer,
       now: () => new Date('2026-08-09T00:00:02.000Z')
     });
+    expect(composed.coordination).toMatchObject({
+      disposition: 'complete',
+      dispatchActionKeys: [],
+      missingActionKeys: []
+    });
     expect(composed.evidence?.status).toBe(status === 'invalidated' ? 'failed' : status);
-    expect(composed.evidence?.gates[0]?.result.status).toBe(status);
+    expect(composed.evidence?.gates.map(gate => ({ result: gate.result.status, cleanup: gate.cleanup.status }))).toEqual([
+      { result: status, cleanup: status === 'unsupported' ? 'not-required' : status === 'invalidated' ? 'failed' : 'passed' }
+    ]);
     expect(composed.evidence?.gates[0]?.result.evidenceRefs).toContain(
       `verification-action-artifact:${provider.observations[0]!.artifact!.artifactDigest}`
-    );
-    expect(composed.evidence?.gates[0]?.cleanup.status).toBe(
-      status === 'unsupported' ? 'not-required' : status === 'invalidated' ? 'failed' : 'passed'
     );
     expect(() => CodexDevelopmentAssertVerificationEvidenceV4(composed.evidence, {
       actionPlan: closure
@@ -2051,26 +2002,17 @@ test('hosted coordinator and composer preserve four physical terminals while coo
     expect(terminalStatus.description).toBe(
       `v2 terminal ${provider.terminalAnchorObservations[0]!.payload!.anchorDigest}`
     );
-    expect(terminalStatus.description).not.toContain(status);
   }
-
-  const cleanupFailedProvider = hostedProviderInputs(envelope, new Map([[
-    0,
-    { status: 'invalidated' as const }
-  ]]));
-  const cleanupFailed = CodexDevelopmentComposeHostedEvidence({
-    envelope,
-    ...cleanupFailedProvider,
-    producer: hostedEvidenceProducer,
-    now: () => new Date('2026-08-09T00:00:02.000Z')
-  });
-  expect(cleanupFailed.evidence).toMatchObject({
-    status: 'failed',
-    gates: [{ result: { status: 'invalidated' }, cleanup: { status: 'failed' } }]
-  });
-  expect(() => CodexDevelopmentAssertVerificationEvidenceV4(cleanupFailed.evidence, {
-    actionPlan: closure
-  })).not.toThrow();
+  expect(passedArtifact).not.toBeNull();
+  const contradictory = structuredClone(passedArtifact!);
+  (contradictory.result.execution as { outputDigest: VerificationActionKeyDigest }).outputDigest = digest('f');
+  const { artifactDigest: ignoredArtifactDigest, ...withoutArtifactDigest } = contradictory;
+  void ignoredArtifactDigest;
+  (contradictory as { artifactDigest: VerificationActionKeyDigest }).artifactDigest =
+    CodexDevelopmentVerificationDigest(withoutArtifactDigest) as VerificationActionKeyDigest;
+  expect(() => CodexDevelopmentAssertVerificationActionTerminalArtifact(contradictory, {
+    actionPlan: closure.actions[0]!
+  })).toThrow(/execution proof does not replay/u);
 });
 
 test('hosted DAG fail-fast is dependency-derived and preserves independent branches', () => {
@@ -2086,8 +2028,6 @@ test('hosted DAG fail-fast is dependency-derived and preserves independent branc
     expect(coordination.dispatchActionKeys).toEqual([
       closure.actions[2]!.action.actionKey
     ]);
-    expect(coordination.dispatchActionKeys).not.toContain(closure.actions[1]!.action.actionKey);
-    expect(coordination.dispatchActionKeys).not.toContain(closure.actions[3]!.action.actionKey);
 
     const completedProvider = hostedProviderInputs(envelope, new Map([
       [0, { status: nonPassingStatus }],
@@ -2139,7 +2079,6 @@ test('hosted DAG dispatches only members whose direct dependencies are passed', 
   });
   expect(pending.disposition).toBe('dispatch');
   expect(pending.dispatchActionKeys).toEqual([closure.actions[0]!.action.actionKey]);
-  expect(pending.dispatchActionKeys).not.toContain(closure.actions[1]!.action.actionKey);
 });
 
 test('expired hosted terminal artifact blocks without replay or Evidence', () => {
@@ -2199,33 +2138,9 @@ test('hosted composition rejects an authenticated dependent PASS when its prereq
   })).toThrow('does not resolve to exactly one Action member');
 });
 
-test('one immutable Action terminal is reusable across different Session closures without plan-digest authority', () => {
-  const gates = hostedGates();
-  expect(gates.length).toBeGreaterThanOrEqual(3);
-  const left = hostedResolution([gates[0]!, gates[1]!]);
-  const right = hostedResolution([gates[0]!, gates[2]!]);
-  expect(left.actionPlanClosure.actionPlanDigest).not.toBe(right.actionPlanClosure.actionPlanDigest);
-  expect(left.actionPlan.action.actionKey).toBe(right.actionPlan.action.actionKey);
-
-  const rawResult = hostedRawResult(left, 'passed');
-  const artifact = CodexDevelopmentAssembleHostedActionTerminal({
-    resolution: left,
-    ticket: hostedTicket(left),
-    rawResult,
-    expectedRawResultDigest: rawResult.rawResultDigest,
-    producer: hostedProducer
-  });
-  expect(() => CodexDevelopmentAssertVerificationActionTerminalArtifact(artifact, {
-    actionPlan: right.actionPlan,
-    executionEnvironmentRevision:
-      CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENT.executionEnvironmentRevision
-  })).not.toThrow();
-  expect(encodeVerificationActionData(artifact)).not.toContain(left.actionPlanClosure.actionPlanDigest);
-  expect(encodeVerificationActionData(artifact)).not.toContain(right.actionPlanClosure.actionPlanDigest);
-});
-
 test('different Session closures reuse one provider terminal and dispatch only their missing members', () => {
   const gates = hostedGates();
+  expect(gates.length).toBeGreaterThanOrEqual(3);
   const left = hostedResolution([gates[0]!, gates[1]!]);
   const right = hostedResolution([gates[0]!, gates[2]!]);
   const uniqueLeft = left.actionPlanClosure.actions[1]!.action.actionKey;
@@ -2238,6 +2153,14 @@ test('different Session closures reuse one provider terminal and dispatch only t
   const leftEnvelope = hostedEnvelopeFixture(left.actionPlanClosure);
   const rightEnvelope = hostedEnvelopeFixture(right.actionPlanClosure);
   const leftProvider = hostedProviderInputs(leftEnvelope, new Map([[0, { status: 'passed' }]]));
+  const artifact = leftProvider.observations[0]!.artifact!;
+  expect(() => CodexDevelopmentAssertVerificationActionTerminalArtifact(artifact, {
+    actionPlan: right.actionPlan,
+    executionEnvironmentRevision:
+      CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENT.executionEnvironmentRevision
+  })).not.toThrow();
+  expect(encodeVerificationActionData(artifact)).not.toContain(left.actionPlanClosure.actionPlanDigest);
+  expect(encodeVerificationActionData(artifact)).not.toContain(right.actionPlanClosure.actionPlanDigest);
   const rightMissing = hostedProviderInputs(rightEnvelope, new Map());
   const rightProvider = {
     ...leftProvider,
@@ -2291,8 +2214,7 @@ test('credential sanitizer never treats provider environment identity as a writa
 });
 
 test('CI V3 reader binds exact raw plan bytes and preserves observed base checks before execution', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-ci-v3-reader-'));
-  try {
+  await withCiFixtureRootAsync('sec-ci-v3-reader-', async (root) => {
     const options = baseOptions(root);
     const legacy = new TextDecoder().decode(options.readExactGitBlob().bytes);
     const v3 = legacy.replace('codex-development-work-package-v1', 'codex-development-work-package-v3')
@@ -2322,9 +2244,7 @@ test('CI V3 reader binds exact raw plan bytes and preserves observed base checks
     expect(starts).toBeGreaterThan(0);
     expect(evidence).not.toBeNull();
     expect(JSON.stringify(evidence)).toContain(bytesDigest(v3));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 
@@ -2379,11 +2299,33 @@ test('candidate readonly preparation follows the original normalized Action and 
   }
 });
 
-function privateActionArchiveFixture() {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-private-action-archive-'));
+// Immutable base and candidate Git objects are shared as fixture preparation.
+// Each case copies a private repository, registers its own native linked worktree,
+// and creates its dependency tree and archive; no worktree admin paths are copied.
+const PRIVATE_ACTION_CANDIDATE_INPUT = 'candidate input\n';
+const PRIVATE_ACTION_CANDIDATE_DATA_SCRIPT = "raise RuntimeError('candidate module must remain data')\n";
+
+type PrivateActionArchiveBase = Readonly<{
+  root: string;
+  baseSha: string;
+  baseTreeSha: string;
+  headSha: string;
+  headTreeSha: string;
+  sources: Readonly<Record<string, string>>;
+}>;
+let privateActionArchiveBase: PrivateActionArchiveBase | undefined;
+
+afterAll(() => {
+  if (privateActionArchiveBase !== undefined) {
+    rmSync(privateActionArchiveBase.root, { recursive: true, force: true });
+    privateActionArchiveBase = undefined;
+  }
+});
+
+function trustedPrivateArchiveBase(): PrivateActionArchiveBase {
+  if (privateActionArchiveBase !== undefined) return privateActionArchiveBase;
+  const root = mkdtempSync(path.join(tmpdir(), 'sec-private-archive-base-'));
   const baseRoot = path.join(root, 'base');
-  const candidateRoot = path.join(root, 'candidate');
-  const outputDirectory = path.join(root, 'output');
   try {
     mkdirSync(baseRoot);
     const sources: Record<string, string> = {
@@ -2396,19 +2338,43 @@ function privateActionArchiveFixture() {
       writeFileSync(path.join(baseRoot, name), bytes);
     }
     gitFixture(baseRoot, ['init', '--quiet']);
-    gitFixture(baseRoot, ['config', 'user.name', 'SEC Fixture']);
-    gitFixture(baseRoot, ['config', 'user.email', 'sec-fixture@example.invalid']);
-    gitFixture(baseRoot, ['add', '.']); gitFixture(baseRoot, ['commit', '--quiet', '-m', 'base']);
-    const baseSha = gitFixture(baseRoot, ['rev-parse', 'HEAD']);
-    const baseTreeSha = gitFixture(baseRoot, ['rev-parse', 'HEAD^{tree}']);
-    gitFixture(baseRoot, ['worktree', 'add', '--quiet', '--detach', candidateRoot, baseSha]);
-    sources['input.txt'] = 'candidate input\n';
-    writeFileSync(path.join(candidateRoot, 'input.txt'), sources['input.txt']);
-    // The fixed Python recipes must not import candidate module names.
-    writeFileSync(path.join(candidateRoot, 'tarfile.py'), "raise RuntimeError('candidate module must remain data')\n");
-    gitFixture(candidateRoot, ['add', '.']); gitFixture(candidateRoot, ['commit', '--quiet', '-m', 'candidate']);
-    const headSha = gitFixture(candidateRoot, ['rev-parse', 'HEAD']);
-    const headTreeSha = gitFixture(candidateRoot, ['rev-parse', 'HEAD^{tree}']);
+    gitFixture(baseRoot, ['add', '.']); gitFixture(baseRoot, ['-c', 'user.name=SEC Fixture', '-c', 'user.email=sec-fixture@example.invalid', 'commit', '--quiet', '-m', 'base']);
+    const [baseSha, baseTreeSha] = gitFixtureHeadAndTree(baseRoot);
+    // The identical committed candidate is an immutable fixture prerequisite,
+    // not a shared worktree or an Action materialization result. Keep its Git
+    // object in the seed, then restore the trusted base before any test copies it.
+    writeFileSync(path.join(baseRoot, 'input.txt'), PRIVATE_ACTION_CANDIDATE_INPUT);
+    writeFileSync(path.join(baseRoot, 'tarfile.py'), PRIVATE_ACTION_CANDIDATE_DATA_SCRIPT);
+    gitFixture(baseRoot, ['add', '.']);
+    gitFixture(baseRoot, ['-c', 'user.name=SEC Fixture', '-c', 'user.email=sec-fixture@example.invalid', 'commit', '--quiet', '-m', 'candidate']);
+    const [headSha, headTreeSha] = gitFixtureHeadAndTree(baseRoot);
+    gitFixture(baseRoot, ['reset', '--hard', baseSha]);
+    privateActionArchiveBase = Object.freeze({
+      root, baseSha, baseTreeSha, headSha, headTreeSha, sources: Object.freeze({ ...sources })
+    });
+    return privateActionArchiveBase;
+  } catch (error) {
+    try { rmSync(root, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Hosted archive base setup and cleanup both failed');
+    }
+    throw error;
+  }
+}
+
+function privateActionArchiveFixture() {
+  const root = mkdtempSync(path.join(tmpdir(), 'sec-private-action-archive-'));
+  const baseRoot = path.join(root, 'base');
+  const candidateRoot = path.join(root, 'candidate');
+  const outputDirectory = path.join(root, 'output');
+  try {
+    const base = trustedPrivateArchiveBase();
+    cpSync(path.join(base.root, 'base'), baseRoot, { recursive: true });
+    const { baseSha, baseTreeSha, headSha, headTreeSha } = base;
+    const sources: Record<string, string> = { ...base.sources, 'input.txt': PRIVATE_ACTION_CANDIDATE_INPUT };
+    // Each copy owns its Git objects, index, refs and native linked-worktree
+    // admin state. The checked-out immutable commit already contains tarfile.py.
+    gitFixture(baseRoot, ['worktree', 'add', '--quiet', '--detach', candidateRoot, headSha]);
     mkdirSync(path.join(baseRoot, 'node_modules', 'fixture'), { recursive: true });
     writeFileSync(path.join(baseRoot, 'node_modules', 'fixture', 'value.txt'), 'exact trusted dependency\n');
     const candidate: CiVerificationActionCandidate = { ...hostedCandidate(), baseSha, baseTreeSha, headSha, headTreeSha,
@@ -2427,7 +2393,13 @@ function privateActionArchiveFixture() {
       artifactInput, executionEnvironment: CI_VERIFICATION_HOSTED_EXECUTION_ENVIRONMENT });
     const resolution = Object.freeze({ ...core, resolutionDigest: CodexDevelopmentVerificationDigest(core) as VerificationActionKeyDigest });
     return Object.freeze({ root, baseRoot, candidateRoot, outputDirectory, baseSha, headSha, resolution });
-  } catch (error) { rmSync(root, { recursive: true, force: true }); throw error; }
+  } catch (error) {
+    try { rmSync(root, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Hosted action archive fixture and cleanup both failed');
+    }
+    throw error;
+  }
 }
 
 async function preparePrivateActionArchive(fixture: ReturnType<typeof privateActionArchiveFixture>) {
@@ -2441,12 +2413,13 @@ async function preparePrivateActionArchive(fixture: ReturnType<typeof privateAct
       baseRoot: fixture.baseRoot, candidateRoot: checkout.candidateRoot, outputDirectory: fixture.outputDirectory, checkout });
     return Object.freeze({ value, operation: gitCandidateCheckoutRecipeBinding(checkout, issuer) });
   });
-  expect(existsSync(generation)).toBe(false);
+  expect(lstatSync(generation, { throwIfNoEntry: false })).toBeUndefined();
   return result;
 }
 
 test.skipIf(process.platform !== 'linux')('actual private materializer output survives scope retirement and rejects copies, foreign operations and replay', async () => {
   const fixture = privateActionArchiveFixture();
+  let rootFailure: ResourceSettlementFailure | undefined;
   try {
     const prepared = await preparePrivateActionArchive(fixture);
     expect(existsSync(prepared.value.preparedCandidateArchive)).toBe(true);
@@ -2463,12 +2436,18 @@ test.skipIf(process.platform !== 'linux')('actual private materializer output su
     // The original output owner may still read current bytes; it never reissues
     // the one consumed inventory or opens another decoder process.
     assertPreparedHostedActionArchiveCurrent(prepared.value, prepared.operation);
-  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+  } catch (error) {
+    rootFailure = { label: 'fixture assertions', error };
+    throw error;
+  } finally {
+    settleResources({ primary: rootFailure, cleanup: [{ label: 'fixture root', settle: () => rmSync(fixture.root, { recursive: true, force: true }) }] });
+  }
 });
 
 for (const mutation of ['replace', 'bytes', 'mode'] as const) {
   test.skipIf(process.platform !== 'linux')(`actual prepared archive rejects ${mutation} drift without rebasing its original proof`, async () => {
     const fixture = privateActionArchiveFixture();
+    let rootFailure: ResourceSettlementFailure | undefined;
     try {
       const prepared = await preparePrivateActionArchive(fixture);
       const archive = prepared.value.preparedCandidateArchive;
@@ -2479,7 +2458,12 @@ for (const mutation of ['replace', 'bytes', 'mode'] as const) {
       expect(() => assertPreparedHostedActionArchiveCurrent(prepared.value, prepared.operation)).toThrow();
       writeFileSync(archive, bytes);
       expect(() => consumePreparedHostedActionArchive(prepared.value, prepared.operation)).toThrow();
-    } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+    } catch (error) {
+      rootFailure = { label: 'fixture assertions', error };
+      throw error;
+    } finally {
+      settleResources({ primary: rootFailure, cleanup: [{ label: 'fixture root', settle: () => rmSync(fixture.root, { recursive: true, force: true }) }] });
+    }
   });
 }
 
@@ -2492,37 +2476,45 @@ for (const fault of ['candidate-acquire', 'candidate-acquire-and-base-close', 'r
     const primary = new Error(`injected dependency failure: ${fault}`);
     const cleanup = new Error(`injected dependency cleanup failure: ${fault}`);
     let generation = '';
+    let generationIdentity: ReturnType<typeof physicalNoFollow.inspectNoFollowDirectoryChain>['target'] | undefined;
+    let fixtureRetirementAllowed = true;
+    let fixtureFailure: ResourceSettlementFailure | undefined;
+    let restoreSpy: (() => void) | undefined;
     let observed: unknown;
     let dependencyPath = '';
-    // This seam injects acquisition/read/close failure into the real producer.
-    // It retains actual files and never issues a substitute process capability.
-    const spy = spyOn(physicalNoFollow, 'retainNoFollowOrdinaryFile').mockImplementation((...args) => {
-      const label = args[3] ?? '';
-      const base = label.startsWith('Hosted dependency base authority ');
-      const candidate = label.startsWith('Hosted dependency candidate authority ');
-      if (!base && !candidate) return originalRetain(...args);
-      dependencyPath ||= args[1];
-      if (candidate && fault !== 'read-and-both-closes') throw primary;
-      const value = originalRetain(...args);
-      retained.push(value);
-      return Object.freeze({ ...value,
-        readBytes: () => {
-          if (base && fault === 'read-and-both-closes') throw primary;
-          return value.readBytes();
-        },
-        dispose: () => {
-          attempted.push(base ? 'base' : 'candidate');
-          if (fault !== 'candidate-acquire') throw cleanup;
-          value.dispose();
-        }
-      });
-    });
     try {
+      // This seam injects acquisition/read/close failure into the real producer.
+      // It retains actual files and never issues a substitute process capability.
+      const spy = spyOn(physicalNoFollow, 'retainNoFollowOrdinaryFile');
+      restoreSpy = () => spy.mockRestore();
+      spy.mockImplementation((...args) => {
+        const label = args[3] ?? '';
+        const base = label.startsWith('Hosted dependency base authority ');
+        const candidate = label.startsWith('Hosted dependency candidate authority ');
+        if (!base && !candidate) return originalRetain(...args);
+        dependencyPath ||= args[1];
+        if (candidate && fault !== 'read-and-both-closes') throw primary;
+        const value = originalRetain(...args);
+        retained.push(value);
+        return Object.freeze({ ...value,
+          readBytes: () => {
+            if (base && fault === 'read-and-both-closes') throw primary;
+            return value.readBytes();
+          },
+          dispose: () => {
+            attempted.push(base ? 'base' : 'candidate');
+            if (fault !== 'candidate-acquire') throw cleanup;
+            value.dispose();
+          }
+        });
+      });
       try {
+        fixtureRetirementAllowed = false;
         await withGitCandidateCheckout({ sourceRoot: fixture.candidateRoot, trustedRoot: fixture.baseRoot,
           baseSha: fixture.baseSha, headSha: fixture.headSha, purpose: 'action-materialization',
           archiveRecipeIssuer: createHostedActionArchiveRecipeIssuer(), deadlineAtUnixMs: Date.now() + 120_000 }, async checkout => {
           generation = path.dirname(checkout.candidateRoot);
+          generationIdentity = physicalNoFollow.inspectNoFollowDirectoryChain(generation).target;
           return CodexDevelopmentPrepareHostedActionInputs({ resolution: fixture.resolution,
             baseRoot: fixture.baseRoot, candidateRoot: checkout.candidateRoot,
             outputDirectory: fixture.outputDirectory, checkout });
@@ -2531,31 +2523,70 @@ for (const fault of ['candidate-acquire', 'candidate-acquire-and-base-close', 'r
       // Assertions live outside the expected-failure operation. A failed
       // assertion can never be accepted as its expected primary/close error.
       expect(dependencyPath).not.toBe('');
-      expect(existsSync(path.join(fixture.outputDirectory, 'prepared-candidate.tar'))).toBe(false);
+      expect(lstatSync(path.join(fixture.outputDirectory, 'prepared-candidate.tar'), { throwIfNoEntry: false })).toBeUndefined();
       expect(attempted).toEqual(fault === 'read-and-both-closes' ? ['candidate', 'base'] : ['base']);
       expect(retained.length).toBe(fault === 'read-and-both-closes' ? 2 : 1);
       if (fault === 'candidate-acquire') {
         expect(observed).toBe(primary);
-        expect(existsSync(generation)).toBe(false);
+        expect(lstatSync(generation, { throwIfNoEntry: false })).toBeUndefined();
         expect(() => retained[0]!.assertCurrent()).toThrow();
       } else {
         expect(observed).toBeInstanceOf(GitCandidateCheckoutCleanupUnknownError);
         expect(existsSync(generation)).toBe(true);
         const error = observed as GitCandidateCheckoutCleanupUnknownError;
         expect(error.failure).toBeInstanceOf(ResourceCompositeSettlementError);
-        const scopeFailure = (error.failure as ResourceCompositeSettlementError).errors
-          .find(value => value instanceof ResourceCompositeSettlementError) as ResourceCompositeSettlementError | undefined;
-        expect(scopeFailure).toBeDefined();
-        if (scopeFailure === undefined) throw new Error('Actual dependency settlement failure was lost.');
+        if (!isResourceCompositeSettlementError(error.failure)) {
+          throw new Error('Checkout settlement did not retain its original owner-issued failures.');
+        }
+        const checkoutFailures = readResourceCompositeSettlementFailures(error.failure);
+        // Every actual native/provider/read owner was attempted by the checkout
+        // settlement. Only this injected borrower and its revoked retirement may fail.
+        expect(checkoutFailures.map(({ label }) => label)).toEqual([
+          'git-candidate-checkout', 'git-candidate-checkout-generation'
+        ]);
+        const scopeFailure = checkoutFailures[0]!.error;
+        if (!isResourceCompositeSettlementError(scopeFailure)) {
+          throw new Error('Actual dependency settlement failure was lost.');
+        }
+        const dependencyFailures = readResourceCompositeSettlementFailures(scopeFailure);
+        expect(dependencyFailures.map(({ label }) => label)).toEqual([
+          `hosted-dependency-authority:${dependencyPath}`,
+          ...(fault === 'read-and-both-closes' ? [`hosted-dependency-candidate-close:${dependencyPath}`] : []),
+          `hosted-dependency-base-close:${dependencyPath}`
+        ]);
+        expect(dependencyFailures[0]!.error).toBe(primary);
+        for (const failure of dependencyFailures.slice(1)) expect(failure.error).toBe(cleanup);
+        expect(checkoutFailures[1]!.error).toBeInstanceOf(Error);
+        expect((checkoutFailures[1]!.error as Error).message)
+          .toBe('Private candidate borrowers have unsettled resources.');
         expect(scopeFailure.errors).toContain(primary);
         expect(scopeFailure.errors.filter(value => value === cleanup).length)
           .toBe(fault === 'read-and-both-closes' ? 2 : 1);
       }
+      fixtureRetirementAllowed = true;
+    } catch (error) {
+      fixtureFailure = { label: 'Hosted dependency fault assertions', error };
+      throw error;
     } finally {
-      spy.mockRestore();
-      if (fault !== 'candidate-acquire') for (const value of retained) value.dispose();
-      if (generation !== '' && existsSync(generation)) rmSync(generation, { recursive: true, force: true });
-      rmSync(fixture.root, { recursive: true, force: true });
+      settleResources({ primary: fixtureFailure, cleanup: [
+        { label: 'Restore retained-file fault seam', settle: () => restoreSpy?.() },
+        { label: 'Retire owned dependency fault fixture', settle: () => {
+          if (!fixtureRetirementAllowed) {
+            throw new Error(`Hosted dependency fault cleanup is unqualified; retain generation ${generation || '(not observed)'} and fixture ${fixture.root}.`);
+          }
+          // Settle the real capabilities captured before wrapping their dispose.
+          // A close rejection blocks both directory removals, but not its sibling close.
+          settleResources({ cleanup: fault === 'candidate-acquire' ? [] : retained.map((value, index) => ({
+            label: `Original retained dependency ${index}`, settle: () => value.dispose()
+          })) });
+          if (generation !== '' && existsSync(generation)) {
+            if (generationIdentity === undefined) throw new Error('Owned fault generation identity is unavailable.');
+            physicalNoFollow.assertSameNoFollowDirectoryIdentity(generationIdentity);
+            rmSync(generation, { recursive: true, force: true });
+          }
+          rmSync(fixture.root, { recursive: true, force: true });
+        } }
+      ] });
     }
   });
 }

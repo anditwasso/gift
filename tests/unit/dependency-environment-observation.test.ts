@@ -4,19 +4,23 @@ import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { classifyDependencyEnvironment, observeDependencyEntry, sameObservedDependencyDirectory } from '../../src/adapters/toolchain/dependencies/runtime/environment-observation.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 async function fixture(run: (root: string) => Promise<void>): Promise<void> {
   const root = await fs.mkdtemp(path.join(tmpdir(), 'sec-environment-observation-'));
-  try { await run(root); } finally { await fs.rm(root, { recursive: true, force: true }); }
+  return settleWorkspaceCallback(() => run(root), () => fs.rm(root, { recursive: true, force: true }));
 }
 const stamps = { manifestHash: 'current', compilerReady: true, projectStampHash: 'current' };
 
 // Actual ordinary filesystem observations; no retained-IO, content validation or
 // installation authorization is inferred from a healthy diagnostic.
-test('absent entries retain the public missing shape and no directory identity', async () => fixture(async root => {
+test('absent entries retain their missing shape and classify compiler and project absence independently', async () => fixture(async root => {
   const result = await observeDependencyEntry(path.join(root, 'missing'));
   assert.deepEqual(result.entry, { path: path.join(root, 'missing'), exists: false, kind: 'missing', sizeBytes: 0 });
   assert.equal(result.directory, null);
+  const present = await observeDependencyEntry(root);
+  assert.equal(classifyDependencyEnvironment(stamps, result, present), 'cold');
+  assert.equal(classifyDependencyEnvironment(stamps, present, result), 'warm-compiler');
 }));
 
 test('regular files are present but never qualify as dependency directories', async () => fixture(async root => {
@@ -46,6 +50,9 @@ test('same target directory is recognized through a link without recounting it',
   assert.equal(b.entry.kind, 'link'); assert.equal(b.entry.entryCount, undefined);
   assert.equal(b.entry.target, a.entry.target); assert.equal(sameObservedDependencyDirectory(a, b), true);
   assert.equal(classifyDependencyEnvironment(stamps, a, b), 'warm-project');
+  assert.equal(classifyDependencyEnvironment({ ...stamps, compilerReady: false }, a, b), 'cold');
+  assert.equal(classifyDependencyEnvironment({ ...stamps, projectStampHash: 'old' }, a, b), 'stale');
+  assert.equal(classifyDependencyEnvironment({ ...stamps, projectStampHash: undefined }, a, b), 'warm-compiler');
 }));
 
 test('matching stamps cannot make a link to another directory healthy', async () => fixture(async root => {
@@ -74,24 +81,6 @@ test('ordinary project directories remain dirty even when stamps match', async (
   const shared = path.join(root, 'shared'), project = path.join(root, 'project');
   await fs.mkdir(shared); await fs.mkdir(project);
   assert.equal(classifyDependencyEnvironment(stamps, await observeDependencyEntry(shared), await observeDependencyEntry(project)), 'dirty');
-}));
-
-test('a missing project projection remains warm-compiler when its generation is available', async () => fixture(async root => {
-  assert.equal(classifyDependencyEnvironment(stamps, await observeDependencyEntry(root), await observeDependencyEntry(path.join(root, 'missing'))), 'warm-compiler');
-}));
-
-test('a missing compiler generation remains cold despite stamps', async () => fixture(async root => {
-  const missing = await observeDependencyEntry(path.join(root, 'missing'));
-  assert.equal(classifyDependencyEnvironment(stamps, missing, await observeDependencyEntry(root)), 'cold');
-}));
-
-test('stale stamp decisions and absent project stamps retain existing precedence', async () => fixture(async root => {
-  const shared = path.join(root, 'shared'), project = path.join(root, 'project');
-  await fs.mkdir(shared); await fs.symlink(shared, project, 'dir');
-  const [a, b] = await Promise.all([observeDependencyEntry(shared), observeDependencyEntry(project)]);
-  assert.equal(classifyDependencyEnvironment({ ...stamps, compilerReady: false }, a, b), 'cold');
-  assert.equal(classifyDependencyEnvironment({ ...stamps, projectStampHash: 'old' }, a, b), 'stale');
-  assert.equal(classifyDependencyEnvironment({ ...stamps, projectStampHash: undefined }, a, b), 'warm-compiler');
 }));
 
 test('retargeting a link during observation is an error, not a mixed healthy result', async () => fixture(async root => {

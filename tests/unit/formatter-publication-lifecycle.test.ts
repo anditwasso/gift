@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 type Format = typeof import('prettier').format;
 type Resolve = typeof import('prettier').resolveConfig;
 const formatter = {
@@ -12,15 +13,18 @@ const formatter = {
 mock.module('prettier', () => ({ default: formatter }));
 const { formatOutputFiles } = await import('../../src/adapters/compilation/compose/format-output-files.ts');
 async function fixture(format: Format, run: (root: string) => Promise<void>, resolve?: Resolve) {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-formatter-lifecycle-')); mkdirSync(path.join(root, 'src'));
+  const root = mkdtempSync(path.join(tmpdir(), 'sec-formatter-lifecycle-'));
   const beforeFormat = formatter.format;
   const beforeResolve = formatter.resolveConfig;
-  formatter.format = format;
-  formatter.resolveConfig = resolve ?? (async () => ({}));
-  try { await run(root); } finally {
+  await settleWorkspaceCallback(async () => {
+    mkdirSync(path.join(root, 'src'));
+    formatter.format = format;
+    formatter.resolveConfig = resolve ?? (async () => ({}));
+    await run(root);
+  }, async () => {
     formatter.format = beforeFormat; formatter.resolveConfig = beforeResolve;
     rmSync(root, { recursive: true, force: true });
-  }
+  });
 }
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve }; }
 
@@ -28,50 +32,63 @@ test('cancellation during format joins the provider and never publishes its late
   const gate = deferred(), started = deferred(), controller = new AbortController(); const reason = new Error('cancel');
   await fixture(async () => { started.resolve(); await gate.promise; return 'formatted'; }, async root => {
     writeFileSync(path.join(root, 'src/a.ts'), 'original');
-    const pending = formatOutputFiles(root, ['src/a.ts'], undefined, controller.signal);
+    let settled = false;
+    const pending = formatOutputFiles(root, ['src/a.ts'], undefined, controller.signal)
+      .finally(() => { settled = true; });
     const rejected = assert.rejects(pending, error => error === reason);
-    await started.promise; controller.abort(reason); gate.resolve(); await rejected;
+    // Keep an unexpected early completion handled until the mandatory join below.
+    void rejected.catch(() => {});
+    try {
+      await started.promise;
+      controller.abort(reason);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.equal(settled, false);
+    } finally {
+      gate.resolve();
+      await rejected;
+    }
     assert.equal(readFileSync(path.join(root, 'src/a.ts'), 'utf8'), 'original');
   });
 });
 
-test('all target paths are admitted before formatter configuration or effects', async () => {
-  await fixture(async () => assert.fail('format called'), async root => {
-    writeFileSync(path.join(root, 'src/a.ts'), 'original');
+test('formatter admits every target before effects, rejects invalid output and deduplicates unchanged files', async () => {
+  const effects: string[] = [];
+  await fixture((async () => { effects.push('format'); return undefined; }) as unknown as Format, async root => {
+    const target = path.join(root, 'src/a.ts');
+    writeFileSync(target, 'original');
     await assert.rejects(formatOutputFiles(root, ['src/a.ts', '../escape.ts']));
-    assert.equal(readFileSync(path.join(root, 'src/a.ts'), 'utf8'), 'original');
-  }, async () => assert.fail('configuration loaded before admission'));
-});
+    assert.deepEqual(effects, []);
+    assert.equal(readFileSync(target, 'utf8'), 'original');
 
-test('duplicate paths format once and unchanged text never asks for a write grant', async () => {
-  let calls = 0;
-  await fixture(async source => { calls++; return source; }, async root => {
-    writeFileSync(path.join(root, 'src/a.ts'), 'same');
+    await assert.rejects(formatOutputFiles(root, ['src/a.ts'], async () => assert.fail('invalid output published')), /did not return text/);
+    assert.equal(readFileSync(target, 'utf8'), 'original');
+
+    // Each invocation captures its own formatter and target bytes; a rejected
+    // result must not become a cached success for the following no-op.
+    let calls = 0;
+    formatter.format = async source => { calls++; return source; };
+    formatter.resolveConfig = async () => ({});
+    writeFileSync(target, 'same');
     await formatOutputFiles(root, ['src/a.ts', 'src/a.ts'], async () => assert.fail('unchanged file written'));
     assert.equal(calls, 1);
-  });
+  }, async () => { effects.push('config'); return {}; });
 });
 
-test('config loading cannot replace the selected formatter implementation', async () => {
-  await fixture(async () => 'selected', async root => {
-    writeFileSync(path.join(root, 'src/a.ts'), 'original'); await formatOutputFiles(root, ['src/a.ts']);
-    assert.equal(readFileSync(path.join(root, 'src/a.ts'), 'utf8'), 'selected');
-  }, async () => { formatter.format = async () => assert.fail('replacement formatter'); return {}; });
-});
-
-test('relative workspace remains fixed across asynchronous config lookup', async () => {
+test('relative workspace and selected formatter remain fixed across asynchronous config lookup', async () => {
   const cwd = process.cwd();
-  await fixture(async () => 'formatted', async root => {
+  let calls = 0;
+  await fixture(async () => { calls++; return 'selected'; }, async root => {
     writeFileSync(path.join(root, 'src/a.ts'), 'original');
-    try { process.chdir(root); await formatOutputFiles('.', ['src/a.ts']); assert.equal(readFileSync(path.join(root, 'src/a.ts'), 'utf8'), 'formatted'); }
+    try {
+      process.chdir(root);
+      await formatOutputFiles('.', ['src/a.ts']);
+      assert.equal(calls, 1);
+      assert.equal(readFileSync(path.join(root, 'src/a.ts'), 'utf8'), 'selected');
+    }
     finally { process.chdir(cwd); }
-  }, async () => { process.chdir(tmpdir()); return {}; });
-});
-
-test('invalid formatter output fails before requesting a publication grant', async () => {
-  await fixture((async () => undefined) as unknown as Format, async root => {
-    writeFileSync(path.join(root, 'src/a.ts'), 'original');
-    await assert.rejects(formatOutputFiles(root, ['src/a.ts'], async () => assert.fail('invalid output published')), /did not return text/);
-    assert.equal(readFileSync(path.join(root, 'src/a.ts'), 'utf8'), 'original');
+  }, async () => {
+    formatter.format = async () => assert.fail('replacement formatter');
+    process.chdir(tmpdir());
+    return {};
   });
 });

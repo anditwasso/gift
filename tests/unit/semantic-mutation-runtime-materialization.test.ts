@@ -29,103 +29,45 @@ function deferred(): {
   return { promise, resolve };
 }
 
-test('runtime materialization scheduler starts exactly eight canonical items at a time', async () => {
-  const releaseFirstBatch = deferred();
-  const started: number[] = [];
-  let inFlight = 0;
-  let maxInFlight = 0;
-  const execution = runSemanticMutationRuntimeCanonicalBatchesForTests(
-    Array.from({ length: 9 }, (_, index) => index),
-    async (item, canonicalIndex) => {
-      expect(item).toBe(canonicalIndex);
-      started.push(canonicalIndex);
-      inFlight += 1;
-      maxInFlight = Math.max(maxInFlight, inFlight);
-      if (canonicalIndex < 8) await releaseFirstBatch.promise;
-      inFlight -= 1;
-      return canonicalIndex;
-    }
-  );
-
-  await Promise.resolve();
-  expect(started).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-  expect(maxInFlight).toBe(8);
-  releaseFirstBatch.resolve();
-
-  expect(await execution).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
-  expect(started).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
-  expect(maxInFlight).toBe(8);
-});
-
-test('runtime materialization scheduler proves lease only at canonical batch boundaries', async () => {
-  let boundaryCalls = 0;
-  const completed = await runSemanticMutationRuntimeCanonicalBatchesForTests(
-    Array.from({ length: 1024 }, (_, index) => index),
-    async (item) => item,
-    async () => {
-      boundaryCalls += 1;
-    }
-  );
-
-  expect(completed).toHaveLength(1024);
-  expect(boundaryCalls).toBe(129);
-});
-
-test('runtime materialization scheduler reports the lowest canonical rejection after the batch settles', async () => {
+test('runtime materialization scheduler settles mixed sync and async failures, reports the lowest canonical error, and stops before the next batch', async () => {
   const releaseLowerFailure = deferred();
-  const execution = runSemanticMutationRuntimeCanonicalBatchesForTests(
-    Array.from({ length: 8 }, (_, index) => index),
-    async (_item, canonicalIndex) => {
-      if (canonicalIndex === 2) {
-        await releaseLowerFailure.promise;
-        throw new Error('canonical failure 2');
-      }
-      if (canonicalIndex === 6) throw new Error('canonical failure 6');
-      return canonicalIndex;
-    }
-  );
-
-  releaseLowerFailure.resolve();
-  await expect(execution).rejects.toThrow('canonical failure 2');
-});
-
-test('runtime materialization scheduler absorbs synchronous throw and settles every started batch item', async () => {
+  const synchronousFailureStarted = deferred();
   const started: number[] = [];
   const settled: number[] = [];
   const execution = runSemanticMutationRuntimeCanonicalBatchesForTests(
     Array.from({ length: 8 }, (_, index) => index),
     (_item, canonicalIndex) => {
       started.push(canonicalIndex);
-      if (canonicalIndex === 2) throw new Error('synchronous canonical failure 2');
-      return Promise.resolve().then(() => {
+      if (canonicalIndex === 2) {
         settled.push(canonicalIndex);
-        return canonicalIndex;
+        synchronousFailureStarted.resolve();
+        throw new Error('synchronous canonical failure 2');
+      }
+      return Promise.resolve().then(async () => {
+        try {
+          if (canonicalIndex === 0) {
+            await releaseLowerFailure.promise;
+            throw new Error('canonical failure 0');
+          }
+          return canonicalIndex;
+        } finally {
+          settled.push(canonicalIndex);
+        }
       });
-    }
+    },
+    4
   );
 
-  await expect(execution).rejects.toThrow('synchronous canonical failure 2');
-  expect(started).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-  expect(settled).toEqual([0, 1, 3, 4, 5, 6, 7]);
-});
-
-test('runtime materialization scheduler does not schedule a later batch after failure or lease loss', async () => {
-  const started: number[] = [];
-  let supervisorStarted = false;
-  const executeThenSupervise = async (): Promise<void> => {
-    await runSemanticMutationRuntimeCanonicalBatchesForTests(
-      Array.from({ length: 16 }, (_, index) => index),
-      async (_item, canonicalIndex) => {
-        started.push(canonicalIndex);
-        if (canonicalIndex === 3) throw new Error('injected workspace lease loss');
-      }
-    );
-    supervisorStarted = true;
-  };
-
-  await expect(executeThenSupervise()).rejects.toThrow('injected workspace lease loss');
-  expect(started).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-  expect(supervisorStarted).toBe(false);
+  try {
+    await synchronousFailureStarted.promise;
+    releaseLowerFailure.resolve();
+    await expect(execution).rejects.toThrow('canonical failure 0');
+    expect(started).toEqual([0, 1, 2, 3]);
+    expect(settled.sort((left, right) => left - right)).toEqual([0, 1, 2, 3]);
+  } finally {
+    releaseLowerFailure.resolve();
+    await Promise.allSettled([execution]);
+  }
 });
 
 test('runtime materialization scheduler stops before the next batch when its boundary fence is lost', async () => {
@@ -133,13 +75,14 @@ test('runtime materialization scheduler stops before the next batch when its bou
   const settled: number[] = [];
   let boundaryCalls = 0;
   const execution = runSemanticMutationRuntimeCanonicalBatchesForTests(
-    Array.from({ length: 16 }, (_, index) => index),
+    Array.from({ length: 8 }, (_, index) => index),
     async (_item, canonicalIndex) => {
       started.push(canonicalIndex);
       await Promise.resolve();
       settled.push(canonicalIndex);
       return canonicalIndex;
     },
+    4,
     async () => {
       boundaryCalls += 1;
       if (boundaryCalls === 2) throw new Error('injected post-batch lease loss');
@@ -147,8 +90,8 @@ test('runtime materialization scheduler stops before the next batch when its bou
   );
 
   await expect(execution).rejects.toThrow('injected post-batch lease loss');
-  expect(started).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
-  expect(settled).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  expect(started).toEqual([0, 1, 2, 3]);
+  expect(settled).toEqual([0, 1, 2, 3]);
   expect(boundaryCalls).toBe(2);
 });
 

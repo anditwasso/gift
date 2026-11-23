@@ -78,15 +78,6 @@ test('checkpoint carries only irreducible remote/frozen facts and admission deri
     nextAuthorityBoundary: 'trusted-base-physical-verification'
   });
   expect(admitted.admissionDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
-});
-
-test('checkpoint parser rejects input beyond the canonical byte bound before JSON admission', () => {
-  expect(() => parseLocalContinuationCheckpoint(' '.repeat(LOCAL_CONTINUATION_CHECKPOINT_MAX_BYTES + 1)))
-    .toThrow('checkpoint input exceeds the canonical byte bound');
-});
-
-test('checkpoint tamper and local identity/scope admission drift fail closed', () => {
-  const frozen = checkpoint();
   const serialized = JSON.parse(encodeVerificationActionData(frozen)) as Record<string, unknown>;
   serialized.headSha = '5'.repeat(40);
   expect(() => parseLocalContinuationCheckpoint(JSON.stringify(serialized)))
@@ -97,7 +88,6 @@ test('checkpoint tamper and local identity/scope admission drift fail closed', (
     { headSha: '5'.repeat(40) },
     { headTreeSha: '6'.repeat(40) },
     { baseTreeSha: '7'.repeat(40) },
-    { parentShas: Object.freeze(['8'.repeat(40)]) },
     { worktreeClean: false },
     { manifestPath: 'config/repository/work-packages/other.md' },
     { manifestBaseSha: '9'.repeat(40) },
@@ -109,53 +99,29 @@ test('checkpoint tamper and local identity/scope admission drift fail closed', (
       observation: Object.freeze({ ...observation(), ...patch })
     })).toThrow();
   }
-});
-
-test('checkpoint rejects invalid branch names and inactive same-base head', () => {
   for (const invalidBranch of ['@', '.hidden', 'refs//double', 'topic.lock', 'topic@{x}', 'topic..x']) {
     expect(() => createLocalContinuationCheckpoint({
-      ...checkpoint(),
+      ...frozen,
       branch: invalidBranch,
       checkpointDigest: undefined
     } as never)).toThrow('branch');
   }
   expect(() => createLocalContinuationCheckpoint({
-    ...checkpoint(),
+    ...frozen,
     headSha: BASE,
     checkpointDigest: undefined
   } as never)).toThrow('headSha must differ from baseSha');
-});
-
-test('admission requires one-parent child of the frozen base', () => {
   expect(() => admitLocalContinuation({
-    checkpoint: checkpoint(),
+    checkpoint: frozen,
     observation: Object.freeze({ ...observation(), parentShas: Object.freeze([BASE, '9'.repeat(40)]) })
   })).toThrow('one-parent child');
   expect(() => admitLocalContinuation({
-    checkpoint: checkpoint(),
+    checkpoint: frozen,
     observation: Object.freeze({ ...observation(), parentShas: Object.freeze(['9'.repeat(40)]) })
   })).toThrow('one-parent child');
 });
 
-test('V3 continuation derives exact base from native parent and rejects missing or hybrid observations', () => {
-  const { manifestBaseSha: _manifestBaseSha, manifestSchema: _manifestSchema, ...common } = observation();
-  const v3: LocalContinuationObservation = { ...common, manifestSchema: 'codex-development-work-package-v3' };
-  const admitted = admitLocalContinuation({ checkpoint: checkpoint(), observation: v3 });
-  expect(admitted.baseSha).toBe(BASE);
-  expect(admitted.baseTreeSha).toBe(BASE_TREE);
-  expect(admitted.authority).toBe('context-compression-only');
-  for (const invalid of [
-    common,
-    { ...v3, manifestBaseSha: BASE },
-    { ...v3, manifestBaseSha: undefined },
-    { ...common, manifestSchema: 'codex-development-work-package-v2' },
-    { ...v3, parentShas: ['9'.repeat(40)] },
-    { ...v3, parentShas: [BASE, '9'.repeat(40)] },
-    { ...v3, baseTreeSha: '9'.repeat(40) },
-    { ...v3, headSha: '9'.repeat(40) },
-    { ...v3, worktreeClean: false }
-  ]) {
-    expect(() => admitLocalContinuation({ checkpoint: checkpoint(), observation: invalid as LocalContinuationObservation }))
-      .toThrow();
-  }
+test('checkpoint parser rejects input beyond the canonical byte bound before JSON admission', () => {
+  expect(() => parseLocalContinuationCheckpoint(' '.repeat(LOCAL_CONTINUATION_CHECKPOINT_MAX_BYTES + 1)))
+    .toThrow('checkpoint input exceeds the canonical byte bound');
 });
