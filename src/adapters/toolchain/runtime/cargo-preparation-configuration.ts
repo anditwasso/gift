@@ -47,7 +47,11 @@ export function assertRetainedCargoPreparationConfiguration(
 /** Each input layer must be unambiguous; later layers explicitly replace the
  * same native environment key. Windows spelling does not create another key. */
 export function composeCargoProcessEnvironment(...environments: readonly NodeJS.ProcessEnv[]): Readonly<Record<string, string>> {
-  const captured: Record<string, string> = Object.create(null);
+  // The native environment key set is data, not an object shape: accumulate in a
+  // Map so no layer can address a property of an intermediate object, then mint
+  // the plain record once. `Object.fromEntries` defines own data properties, so
+  // a literal `__proto__` key stays data instead of reaching a prototype setter.
+  const captured = new Map<string, string>();
   for (const environment of environments) {
     const names = new Set<string>();
     for (const name of Object.keys(environment)) {
@@ -62,11 +66,11 @@ export function composeCargoProcessEnvironment(...environments: readonly NodeJS.
         throw unavailable('Cargo preparation environment is ambiguous or unsafe.');
       }
       names.add(canonical);
-      if (value === undefined) delete captured[canonical];
-      else captured[canonical] = value as string;
+      if (value === undefined) captured.delete(canonical);
+      else captured.set(canonical, value as string);
     }
   }
-  return Object.freeze(captured);
+  return Object.freeze(Object.fromEntries(captured));
 }
 
 function captureEnvironment(environment: NodeJS.ProcessEnv): Readonly<Record<string, string>> {
