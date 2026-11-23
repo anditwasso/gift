@@ -1,3 +1,9 @@
+<!-- CTO-BOUNDARY-SSOT -->
+> **架构边界与单一权威声明（见 `BOUNDARY_MANIFEST.json`）**
+> - **唯一活跃编译内核**：`crates/gift-author-kernel/`（根目录 `Cargo.toml` 直接驱动 `cargo test` / `cargo build --bin gift-author-kernel`），通过 `--emit-m0` 提供 Rust + JS 双目标编译与 5 路 `M0BoundaryVerdict`。
+> - **历史方案完整隔离保存**：原有 TypeScript 控制面（`src/`、`tests/`、`package.json`、`tools/documentation/`）与 Rust 第 1 代 `/2` 原型（`src/lib.rs::compile`、`model.rs`、`typescript.rs`）均**原地冻结完整保存、零删除**，不与活跃 M0 内核形成反向依赖。
+> - **高频参考库**：`docs/`、`schema/`、`examples/` 完整保留供随时查阅与回归校验。
+
 # Gift — Engineering Workspace Compiler
 
 [English](README.md)
@@ -24,6 +30,7 @@ Gift 不是低代码运行时、模板市场或自由式整仓 AI 编码器。�
 
 | 需要了解什么 | 入口 |
 |---|---|
+| **全仓总纲（声明式意图语言与六层单一真源）** | **[Gift 工程总纲](docs/架构/全仓总纲与意图语言统一架构.md)** |
 | 产品范围、目标与完整约束 | [产品](docs/产品/README.md) |
 | 系统怎样分责并与环境协作 | [总体架构](docs/架构/总体设计.md) |
 | 查找子系统、接口或具体设计 | [文档主题](docs/README.md) · [任务路线](docs/任务路线.md) |
@@ -31,11 +38,13 @@ Gift 不是低代码运行时、模板市场或自由式整仓 AI 编码器。�
 | 为什么采用、还有什么未决 | [设计决定](docs/决策/README.md) · [未决状态](docs/状态/README.md) |
 | 修改和交付规范 | [维护](docs/维护/README.md) |
 
+需要把分散的主题作为**一整套同版本设计**阅读、审查或生成离线单文件时，直接进入[整套设计入口与责任交接](docs/README.md#unified-design-reading-delivery)。它索引所有现行机制，并给出仓库内已有的HTML构建命令；生成HTML是只读派生，不是第二套可写规范。历史依据只从[封存来源](alternatives/本地草稿封存/README.md)按需读取，不要求用旧ZIP拼回当前设计。
+
 根目录的英文 README、[架构概览](ARCHITECTURE.md)和[项目状态](PROJECT_STATUS.md)是面向公共读者的投影，不建立第二套设计权威。规范责任仍由 `docs/**` 中的实际正文承担；源边界和稳定文档身份由 `.documentation/**` 中的输入声明，普通核验读取真实源，交付时才在目标包生成源清单和要求索引，不要求每次编辑刷新或提交这些派生文件。
 
 ## 状态、开发与开源
 
-仓库包含 TypeScript 实现、测试、设计规范、范本和验证基础设施。各项能力的实现与验证进度不同，目前尚未声明稳定公共 API。
+仓库核心主线为 **Gift 声明式意图语言**（结构化语义真源 + 同源极简声明式投影，见[工程总纲](docs/架构/全仓总纲与意图语言统一架构.md)与[第一层语言](docs/作者/第一层语言.md)），包含纯确定性 Rust 作者编译内核（`crates/gift-author-kernel/`）、TypeScript 宿主实现（`src/`）、32 专业族研究承接检查（`check_research_inheritance.py`）、测试、设计规范与范本。各项能力的实现与验证进度不同，目前尚未声明稳定公共 API。
 
 开发规则见 [AGENTS.md](AGENTS.md)，贡献说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。仓库自有的软件、测试、工具、可执行范本以及构建和工作流材料采用 [MPL-2.0](LICENSE)；仓库自有的文档与规范采用 [CC BY 4.0](LICENSES/CC-BY-4.0.txt)。准确范围、署名和引用方式见[许可证映射](LICENSES/README.md)、[作者](AUTHORS.md)与[引用元数据](CITATION.cff)。
 

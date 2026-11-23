@@ -1,0 +1,1229 @@
+{
+  "schema": "gift.author-module/design-converged",
+  "moduleId": "module:shared-views",
+  "imports": {
+    "policy": {"workspace": "module:shared-views-policy"},
+    "boundary": {"workspace": "module:passive-typescript-values"},
+    "obs": {"workspace": "module:component-call-observation"},
+    "calls": {"workspace": "module:retained-call"},
+    "values": {"workspace": "module:component-call-values"}
+  },
+  "definitions": {
+    "Bool": {"core:type": "bool"},
+    "Threshold": {"core:type": "int"},
+    "InputError": {"core:type": {"tag": "variant", "cases": {"InvalidInput": {"tag": "scalar", "name": "unit"}}}},
+    "AdmissionError": {
+      "core:type": {"tag": "variant", "cases": {"InvalidInput": {"tag": "scalar", "name": "unit"}, "CapacityExceeded": {"tag": "scalar", "name": "unit"}}}
+    },
+    "ReadError": {"core:type": {"tag": "variant", "cases": {"Closed": {"tag": "scalar", "name": "unit"}}}},
+    "SetError": {"core:type": {"tag": "variant", "cases": {"InvalidInput": {"tag": "scalar", "name": "unit"}, "Closed": {"tag": "scalar", "name": "unit"}}}},
+    "ReplaceError": {
+      "core:type": {
+        "tag": "variant",
+        "cases": {
+          "InvalidInput": {"tag": "scalar", "name": "unit"},
+          "CapacityExceeded": {"tag": "scalar", "name": "unit"},
+          "Closed": {"tag": "scalar", "name": "unit"}
+        }
+      }
+    },
+    "Snapshot": {
+      "core:interface": {
+        "operations": [
+          {
+            "name": "snapshot",
+            "input": {"tag": "scalar", "name": "unit"},
+            "output": {"tag": "nominal", "ref": "policy:Rows"},
+            "errors": {"tag": "scalar", "name": "never"},
+            "effects": [{"class": "state-read"}],
+            "termination": "total"
+          }
+        ]
+      }
+    },
+    "Replace": {
+      "core:interface": {
+        "operations": [
+          {
+            "name": "replace",
+            "input": {"tag": "nominal", "ref": "policy:Raw"},
+            "output": {"tag": "scalar", "name": "unit"},
+            "errors": {"tag": "nominal", "ref": "local:AdmissionError"},
+            "effects": [{"class": "state-read"}, {"class": "state-write"}, {"class": "alloc"}],
+            "termination": "total"
+          }
+        ]
+      }
+    },
+    "Read": {
+      "core:interface": {
+        "operations": [
+          {
+            "name": "read",
+            "input": {"tag": "scalar", "name": "unit"},
+            "output": {"tag": "nominal", "ref": "policy:Rows"},
+            "errors": {"tag": "scalar", "name": "never"},
+            "effects": [{"class": "state-read"}, {"class": "alloc"}],
+            "termination": "total"
+          }
+        ]
+      }
+    },
+    "Set": {
+      "core:interface": {
+        "operations": [
+          {
+            "name": "set",
+            "input": {"tag": "nominal", "ref": "policy:Raw"},
+            "output": {"tag": "scalar", "name": "unit"},
+            "errors": {"tag": "nominal", "ref": "local:InputError"},
+            "effects": [{"class": "state-read"}, {"class": "state-write"}],
+            "termination": "total"
+          }
+        ]
+      }
+    },
+    "WorkspaceApi": {
+      "core:interface": {
+        "operations": [
+          {
+            "name": "replace",
+            "input": {"tag": "nominal", "ref": "policy:Raw"},
+            "output": {"tag": "scalar", "name": "unit"},
+            "errors": {"tag": "nominal", "ref": "local:ReplaceError"},
+            "effects": [{"class": "state-read"}, {"class": "state-write"}, {"class": "alloc"}],
+            "termination": "total"
+          },
+          {
+            "name": "readMain",
+            "input": {"tag": "scalar", "name": "unit"},
+            "output": {"tag": "nominal", "ref": "policy:Rows"},
+            "errors": {"tag": "nominal", "ref": "local:ReadError"},
+            "effects": [{"class": "state-read"}, {"class": "alloc"}],
+            "termination": "total"
+          },
+          {
+            "name": "readPreview",
+            "input": {"tag": "scalar", "name": "unit"},
+            "output": {"tag": "nominal", "ref": "policy:Rows"},
+            "errors": {"tag": "nominal", "ref": "local:ReadError"},
+            "effects": [{"class": "state-read"}, {"class": "alloc"}],
+            "termination": "total"
+          },
+          {
+            "name": "setMainThreshold",
+            "input": {"tag": "nominal", "ref": "policy:Raw"},
+            "output": {"tag": "scalar", "name": "unit"},
+            "errors": {"tag": "nominal", "ref": "local:SetError"},
+            "effects": [{"class": "state-read"}, {"class": "state-write"}],
+            "termination": "total"
+          },
+          {
+            "name": "setPreviewThreshold",
+            "input": {"tag": "nominal", "ref": "policy:Raw"},
+            "output": {"tag": "scalar", "name": "unit"},
+            "errors": {"tag": "nominal", "ref": "local:SetError"},
+            "effects": [{"class": "state-read"}, {"class": "state-write"}],
+            "termination": "total"
+          },
+          {
+            "name": "close",
+            "input": {"tag": "scalar", "name": "unit"},
+            "output": {"tag": "scalar", "name": "unit"},
+            "errors": {"tag": "scalar", "name": "never"},
+            "effects": [{"class": "state-read"}, {"class": "state-write"}],
+            "termination": "total"
+          }
+        ]
+      }
+    },
+    "BoolIdentityBody": {
+      "core:function": {
+        "parameters": [{"name": "value", "type": {"tag": "scalar", "name": "bool"}, "mode": "in"}],
+        "returns": {"tag": "scalar", "name": "bool"},
+        "effects": [],
+        "termination": "total",
+        "body": {"op": "var", "name": "value"}
+      }
+    },
+    "BoolSameBody": {
+      "core:function": {
+        "parameters": [
+          {"name": "left", "type": {"tag": "scalar", "name": "bool"}, "mode": "in"},
+          {"name": "right", "type": {"tag": "scalar", "name": "bool"}, "mode": "in"}
+        ],
+        "returns": {"tag": "scalar", "name": "bool"},
+        "effects": [],
+        "termination": "total",
+        "body": {
+          "op": "if",
+          "condition": {"op": "var", "name": "left"},
+          "then": {"op": "var", "name": "right"},
+          "otherwise": {"op": "call", "callee": {"op": "symbol", "ref": "std:BoolNot"}, "arguments": [{"op": "var", "name": "right"}]}
+        }
+      }
+    },
+    "BoolHolds": {
+      "domain:meaning": {
+        "category": "relation",
+        "parameters": [{"name": "value", "type": {"tag": "scalar", "name": "bool"}, "cardinality": "one"}],
+        "result": {"tag": "scalar", "name": "bool"},
+        "interpretationRef": "local:BoolIdentityBody"
+      }
+    },
+    "BoolSame": {
+      "domain:meaning": {
+        "category": "relation",
+        "parameters": [
+          {"name": "left", "type": {"tag": "scalar", "name": "bool"}, "cardinality": "one"},
+          {"name": "right", "type": {"tag": "scalar", "name": "bool"}, "cardinality": "one"}
+        ],
+        "result": {"tag": "scalar", "name": "bool"},
+        "interpretationRef": "local:BoolSameBody"
+      }
+    },
+    "AdmissionIsInvalidBody": {
+      "core:function": {
+        "parameters": [{"name": "error", "type": {"tag": "nominal", "ref": "local:AdmissionError"}, "mode": "in"}],
+        "returns": {"tag": "scalar", "name": "bool"},
+        "effects": [],
+        "termination": "total",
+        "body": {
+          "op": "match",
+          "value": {"op": "var", "name": "error"},
+          "cases": [
+            {
+              "constructor": "InvalidInput",
+              "binding": "unused0",
+              "body": {"op": "literal", "type": {"tag": "scalar", "name": "bool"}, "value": true}
+            },
+            {
+              "constructor": "CapacityExceeded",
+              "binding": "unused1",
+              "body": {"op": "literal", "type": {"tag": "scalar", "name": "bool"}, "value": false}
+            }
+          ]
+        }
+      }
+    },
+    "AdmissionIsInvalid": {
+      "domain:meaning": {
+        "category": "relation",
+        "parameters": [{"name": "error", "type": {"tag": "nominal", "ref": "local:AdmissionError"}, "cardinality": "one"}],
+        "result": {"tag": "scalar", "name": "bool"},
+        "interpretationRef": "local:AdmissionIsInvalidBody"
+      }
+    },
+    "SetIsClosedBody": {
+      "core:function": {
+        "parameters": [{"name": "error", "type": {"tag": "nominal", "ref": "local:SetError"}, "mode": "in"}],
+        "returns": {"tag": "scalar", "name": "bool"},
+        "effects": [],
+        "termination": "total",
+        "body": {
+          "op": "match",
+          "value": {"op": "var", "name": "error"},
+          "cases": [
+            {
+              "constructor": "InvalidInput",
+              "binding": "unused0",
+              "body": {"op": "literal", "type": {"tag": "scalar", "name": "bool"}, "value": false}
+            },
+            {"constructor": "Closed", "binding": "unused1", "body": {"op": "literal", "type": {"tag": "scalar", "name": "bool"}, "value": true}}
+          ]
+        }
+      }
+    },
+    "SetIsClosed": {
+      "domain:meaning": {
+        "category": "relation",
+        "parameters": [{"name": "error", "type": {"tag": "nominal", "ref": "local:SetError"}, "cardinality": "one"}],
+        "result": {"tag": "scalar", "name": "bool"},
+        "interpretationRef": "local:SetIsClosedBody"
+      }
+    },
+    "ReplaceIsClosedBody": {
+      "core:function": {
+        "parameters": [{"name": "error", "type": {"tag": "nominal", "ref": "local:ReplaceError"}, "mode": "in"}],
+        "returns": {"tag": "scalar", "name": "bool"},
+        "effects": [],
+        "termination": "total",
+        "body": {
+          "op": "match",
+          "value": {"op": "var", "name": "error"},
+          "cases": [
+            {
+              "constructor": "InvalidInput",
+              "binding": "unused0",
+              "body": {"op": "literal", "type": {"tag": "scalar", "name": "bool"}, "value": false}
+            },
+            {
+              "constructor": "CapacityExceeded",
+              "binding": "unused1",
+              "body": {"op": "literal", "type": {"tag": "scalar", "name": "bool"}, "value": false}
+            },
+            {"constructor": "Closed", "binding": "unused2", "body": {"op": "literal", "type": {"tag": "scalar", "name": "bool"}, "value": true}}
+          ]
+        }
+      }
+    },
+    "ReplaceIsClosed": {
+      "domain:meaning": {
+        "category": "relation",
+        "parameters": [{"name": "error", "type": {"tag": "nominal", "ref": "local:ReplaceError"}, "cardinality": "one"}],
+        "result": {"tag": "scalar", "name": "bool"},
+        "interpretationRef": "local:ReplaceIsClosedBody"
+      }
+    },
+    "ThresholdInputValid": {
+      "domain:meaning": {
+        "category": "relation",
+        "parameters": [{"name": "raw", "type": {"tag": "nominal", "ref": "policy:Raw"}, "cardinality": "one"}],
+        "result": {"tag": "scalar", "name": "bool"},
+        "formula": {
+          "quantify": {
+            "quantifier": "exists",
+            "binder": "candidateThreshold",
+            "domain": {"op": "call", "callee": {"op": "symbol", "ref": "boundary:NumberIntegers"}, "arguments": [{"op": "var", "name": "raw"}]},
+            "predicate": {"apply": {"meaningRef": "policy:InScoreRange", "arguments": {"value": {"value": {"op": "var", "name": "candidateThreshold"}}}}}
+          }
+        }
+      }
+    },
+    "StoreSnapshotOwnContract": {
+      "intent:goal": {
+        "roles": {"before": "policy:Rows", "after": "policy:Rows", "output": "policy:Rows"},
+        "clauses": {
+          "contract": {
+            "achieve": {"all": [{"policy:RowsEqual": {"left": "before", "right": "after"}}, {"policy:RowsEqual": {"left": "before", "right": "output"}}]}
+          }
+        }
+      }
+    },
+    "StoreReplaceErrorOwnFrame": {
+      "intent:goal": {
+        "roles": {"before": "policy:Rows", "after": "policy:Rows"},
+        "clauses": {"contract": {"achieve": {"policy:RowsEqual": {"left": "before", "right": "after"}}}}
+      }
+    },
+    "ViewConstructedOwnContract": {
+      "intent:goal": {"roles": {"threshold": "local:Threshold"}, "clauses": {"contract": {"achieve": {"policy:InScoreRange": {"value": "threshold"}}}}}
+    },
+    "ViewReadOwnFrame": {
+      "intent:goal": {
+        "roles": {"before": "local:Threshold", "after": "local:Threshold"},
+        "clauses": {"contract": {"achieve": {"policy:IntEqual": {"left": "before", "right": "after"}}}}
+      }
+    },
+    "ViewSetSuccessOwnContract": {
+      "intent:goal": {
+        "roles": {"raw": "policy:Raw", "after": "local:Threshold"},
+        "clauses": {"contract": {"achieve": {"policy:ThresholdRepresents": {"raw": "raw", "value": "after"}}}}
+      }
+    },
+    "ViewSetErrorOwnContract": {
+      "intent:goal": {
+        "roles": {"raw": "policy:Raw", "before": "local:Threshold", "after": "local:Threshold"},
+        "clauses": {
+          "contract": {
+            "achieve": {"all": [{"not": {"local:ThresholdInputValid": {"raw": "raw"}}}, {"policy:IntEqual": {"left": "before", "right": "after"}}]}
+          }
+        }
+      }
+    },
+    "WorkspaceConstructedOwnContract": {
+      "intent:goal": {"roles": {"closedAfter": "local:Bool"}, "clauses": {"contract": {"achieve": {"not": {"local:BoolHolds": {"value": "closedAfter"}}}}}}
+    },
+    "OpenOwnFrame": {
+      "domain:meaning": {
+        "category": "relation",
+        "parameters": [
+          {"name": "closedBefore", "type": {"tag": "nominal", "ref": "local:Bool"}, "cardinality": "one"},
+          {"name": "closedAfter", "type": {"tag": "nominal", "ref": "local:Bool"}, "cardinality": "one"}
+        ],
+        "result": {"tag": "scalar", "name": "bool"},
+        "formula": {"all": [{"not": {"local:BoolHolds": {"value": "closedBefore"}}}, {"local:BoolSame": {"left": "closedBefore", "right": "closedAfter"}}]}
+      }
+    },
+    "ForwardWhileOpen": {
+      "domain:meaning": {
+        "category": "relation",
+        "parameters": [
+          {"name": "call", "type": {"tag": "nominal", "ref": "obs:Call"}, "cardinality": "one"},
+          {"name": "closedBefore", "type": {"tag": "nominal", "ref": "local:Bool"}, "cardinality": "one"},
+          {"name": "endpoint", "type": {"tag": "nominal", "ref": "values:Endpoint"}, "cardinality": "one"},
+          {"name": "errors", "type": {"tag": "nominal", "ref": "values:ErrorMap"}, "cardinality": "one"}
+        ],
+        "result": {"tag": "scalar", "name": "bool"},
+        "formula": {
+          "all": [
+            {"implies": [{"local:BoolHolds": {"value": "closedBefore"}}, {"obs:NoMemberInteraction": {"call": "call"}}]},
+            {
+              "implies": [
+                {"not": {"local:BoolHolds": {"value": "closedBefore"}}},
+                {"obs:Forwarded": {"call": "call", "endpoint": "endpoint", "errors": "errors"}}
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "WorkspaceReadSuccessOwnFrame": {
+      "intent:goal": {
+        "roles": {"closedBefore": "local:Bool", "closedAfter": "local:Bool"},
+        "clauses": {"contract": {"achieve": {"local:OpenOwnFrame": {"closedBefore": "closedBefore", "closedAfter": "closedAfter"}}}}
+      }
+    },
+    "WorkspaceReadClosedOwnFrame": {
+      "intent:goal": {
+        "roles": {"closedBefore": "local:Bool", "closedAfter": "local:Bool"},
+        "clauses": {
+          "contract": {
+            "achieve": {"all": [{"local:BoolHolds": {"value": "closedBefore"}}, {"local:BoolSame": {"left": "closedBefore", "right": "closedAfter"}}]}
+          }
+        }
+      }
+    },
+    "WorkspaceReplaceSuccessOwnFrame": {
+      "intent:goal": {
+        "roles": {"closedBefore": "local:Bool", "closedAfter": "local:Bool"},
+        "clauses": {"contract": {"achieve": {"local:OpenOwnFrame": {"closedBefore": "closedBefore", "closedAfter": "closedAfter"}}}}
+      }
+    },
+    "WorkspaceSetSuccessOwnFrame": {
+      "intent:goal": {
+        "roles": {"closedBefore": "local:Bool", "closedAfter": "local:Bool"},
+        "clauses": {"contract": {"achieve": {"local:OpenOwnFrame": {"closedBefore": "closedBefore", "closedAfter": "closedAfter"}}}}
+      }
+    },
+    "WorkspaceCloseOwnPost": {
+      "intent:goal": {"roles": {"closedAfter": "local:Bool"}, "clauses": {"contract": {"achieve": {"local:BoolHolds": {"value": "closedAfter"}}}}}
+    },
+    "Store": {
+      "product:component": {
+        "providedPorts": {"snapshot": "local:Snapshot", "replace": "local:Replace"},
+        "requiredPorts": {},
+        "requirements": [],
+        "constructor": {
+          "parameters": [{"name": "initialRows", "type": {"tag": "nominal", "ref": "policy:Raw"}, "mode": "in"}],
+          "errors": {"tag": "nominal", "ref": "local:AdmissionError"},
+          "effects": [{"class": "alloc"}, {"class": "state-write"}],
+          "requirements": [
+            {
+              "ref": "policy:CreationRequirement",
+              "callBinding": {
+                "at": "success",
+                "roles": {"raw": {"source": "parameter", "name": "initialRows"}, "rows": {"source": "state", "when": "after", "cell": "rows"}}
+              }
+            },
+            {
+              "ref": "local:AdmissionErrorContract",
+              "callBinding": {"at": "error", "roles": {"raw": {"source": "parameter", "name": "initialRows"}, "error": {"source": "error"}}}
+            }
+          ],
+          "termination": "total"
+        },
+        "state": {"rows": {"type": {"tag": "nominal", "ref": "policy:Rows"}}},
+        "operationContracts": [
+          {
+            "port": "snapshot",
+            "operation": "snapshot",
+            "requirements": [
+              {
+                "ref": "local:StoreSnapshotOwnContract",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "before": {"source": "state", "when": "before", "cell": "rows"},
+                    "after": {"source": "state", "when": "after", "cell": "rows"},
+                    "output": {"source": "output"}
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "port": "replace",
+            "operation": "replace",
+            "requirements": [
+              {
+                "ref": "policy:CreationRequirement",
+                "callBinding": {"at": "success", "roles": {"raw": {"source": "input"}, "rows": {"source": "state", "when": "after", "cell": "rows"}}}
+              },
+              {
+                "ref": "local:StoreReplaceErrorOwnFrame",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "before": {"source": "state", "when": "before", "cell": "rows"},
+                    "after": {"source": "state", "when": "after", "cell": "rows"}
+                  }
+                }
+              },
+              {
+                "ref": "local:AdmissionErrorContract",
+                "callBinding": {"at": "error", "roles": {"raw": {"source": "input"}, "error": {"source": "error"}}}
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "ThresholdView": {
+      "product:component": {
+        "providedPorts": {"read": "local:Read", "set": "local:Set"},
+        "requiredPorts": {"source": "local:Snapshot"},
+        "requirements": [],
+        "parameters": [{"name": "initialThreshold", "contractRef": "local:Threshold", "cardinality": "one", "mode": "value", "required": true}],
+        "constructor": {
+          "parameters": [],
+          "errors": {"tag": "scalar", "name": "never"},
+          "effects": [{"class": "alloc"}, {"class": "state-write"}],
+          "requirements": [
+            {
+              "ref": "local:ViewConstructedOwnContract",
+              "callBinding": {"at": "success", "roles": {"threshold": {"source": "state", "when": "after", "cell": "threshold"}}}
+            }
+          ],
+          "termination": "total"
+        },
+        "state": {"threshold": {"type": {"tag": "nominal", "ref": "local:Threshold"}, "initial": {"op": "var", "name": "initialThreshold"}}},
+        "operationContracts": [
+          {
+            "port": "read",
+            "operation": "read",
+            "requirements": [
+              {
+                "ref": "local:ViewReadOwnFrame",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "before": {"source": "state", "when": "before", "cell": "threshold"},
+                    "after": {"source": "state", "when": "after", "cell": "threshold"}
+                  }
+                }
+              },
+              {
+                "ref": "local:ViewReadSourceContract",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "call": {"source": "observation", "when": "after", "useId": "callFacts"},
+                    "threshold": {"source": "state", "when": "before", "cell": "threshold"},
+                    "output": {"source": "output"}
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "port": "set",
+            "operation": "set",
+            "requirements": [
+              {
+                "ref": "local:ViewSetSuccessOwnContract",
+                "callBinding": {"at": "success", "roles": {"raw": {"source": "input"}, "after": {"source": "state", "when": "after", "cell": "threshold"}}}
+              },
+              {
+                "ref": "local:ViewSetErrorOwnContract",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "raw": {"source": "input"},
+                    "before": {"source": "state", "when": "before", "cell": "threshold"},
+                    "after": {"source": "state", "when": "after", "cell": "threshold"}
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "observationParticipations": [{"use": {"ref": "obs:CallObservation", "useId": "callFacts"}, "role": "consume"}]
+      }
+    },
+    "Workspace": {
+      "product:component": {
+        "providedPorts": {"api": "local:WorkspaceApi"},
+        "requiredPorts": {},
+        "requirements": [],
+        "constructor": {
+          "parameters": [{"name": "initialRows", "type": {"tag": "nominal", "ref": "policy:Raw"}, "mode": "in"}],
+          "errors": {"tag": "nominal", "ref": "local:AdmissionError"},
+          "effects": [{"class": "alloc"}, {"class": "state-write"}],
+          "requirements": [
+            {
+              "ref": "local:WorkspaceConstructedOwnContract",
+              "callBinding": {"at": "success", "roles": {"closedAfter": {"source": "state", "when": "after", "cell": "closed"}}}
+            },
+            {
+              "ref": "local:AdmissionErrorContract",
+              "callBinding": {"at": "error", "roles": {"raw": {"source": "parameter", "name": "initialRows"}, "error": {"source": "error"}}}
+            }
+          ],
+          "termination": "total"
+        },
+        "state": {
+          "closed": {"type": {"tag": "scalar", "name": "bool"}, "initial": {"op": "literal", "type": {"tag": "scalar", "name": "bool"}, "value": false}}
+        },
+        "composition": {
+          "components": [
+            {"instance": "store", "componentRef": "local:Store", "constructorArguments": {"initialRows": {"op": "var", "name": "initialRows"}}},
+            {
+              "instance": "main",
+              "componentRef": "local:ThresholdView",
+              "argumentBindings": {"initialThreshold": {"source": "literal", "typeRef": "local:Threshold", "value": 5}}
+            },
+            {
+              "instance": "preview",
+              "componentRef": "local:ThresholdView",
+              "argumentBindings": {"initialThreshold": {"source": "literal", "typeRef": "local:Threshold", "value": 5}}
+            }
+          ],
+          "connections": [
+            {"source": {"instancePath": ["store"], "port": "snapshot"}, "target": {"instancePath": ["main"], "port": "source"}},
+            {"source": {"instancePath": ["store"], "port": "snapshot"}, "target": {"instancePath": ["preview"], "port": "source"}}
+          ]
+        },
+        "operationContracts": [
+          {
+            "port": "api",
+            "operation": "replace",
+            "requirements": [
+              {
+                "ref": "local:WorkspaceReplaceSuccessOwnFrame",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"},
+                    "closedAfter": {"source": "state", "when": "after", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:WorkspaceReplaceErrorOwnContract",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "error": {"source": "error"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"},
+                    "closedAfter": {"source": "state", "when": "after", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:replaceDispatchContract",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "call": {"source": "observation", "when": "after", "useId": "callFacts"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:replaceDispatchContract",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "call": {"source": "observation", "when": "after", "useId": "callFacts"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"}
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "port": "api",
+            "operation": "readMain",
+            "requirements": [
+              {
+                "ref": "local:WorkspaceReadSuccessOwnFrame",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"},
+                    "closedAfter": {"source": "state", "when": "after", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:WorkspaceReadClosedOwnFrame",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"},
+                    "closedAfter": {"source": "state", "when": "after", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:readMainDispatchContract",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "call": {"source": "observation", "when": "after", "useId": "callFacts"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:readMainDispatchContract",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "call": {"source": "observation", "when": "after", "useId": "callFacts"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"}
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "port": "api",
+            "operation": "readPreview",
+            "requirements": [
+              {
+                "ref": "local:WorkspaceReadSuccessOwnFrame",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"},
+                    "closedAfter": {"source": "state", "when": "after", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:WorkspaceReadClosedOwnFrame",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"},
+                    "closedAfter": {"source": "state", "when": "after", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:readPreviewDispatchContract",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "call": {"source": "observation", "when": "after", "useId": "callFacts"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:readPreviewDispatchContract",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "call": {"source": "observation", "when": "after", "useId": "callFacts"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"}
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "port": "api",
+            "operation": "setMainThreshold",
+            "requirements": [
+              {
+                "ref": "local:WorkspaceSetSuccessOwnFrame",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"},
+                    "closedAfter": {"source": "state", "when": "after", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:WorkspaceSetErrorOwnContract",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "error": {"source": "error"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"},
+                    "closedAfter": {"source": "state", "when": "after", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:setMainThresholdDispatchContract",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "call": {"source": "observation", "when": "after", "useId": "callFacts"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:setMainThresholdDispatchContract",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "call": {"source": "observation", "when": "after", "useId": "callFacts"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"}
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "port": "api",
+            "operation": "setPreviewThreshold",
+            "requirements": [
+              {
+                "ref": "local:WorkspaceSetSuccessOwnFrame",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"},
+                    "closedAfter": {"source": "state", "when": "after", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:WorkspaceSetErrorOwnContract",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "error": {"source": "error"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"},
+                    "closedAfter": {"source": "state", "when": "after", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:setPreviewThresholdDispatchContract",
+                "callBinding": {
+                  "at": "success",
+                  "roles": {
+                    "call": {"source": "observation", "when": "after", "useId": "callFacts"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"}
+                  }
+                }
+              },
+              {
+                "ref": "local:setPreviewThresholdDispatchContract",
+                "callBinding": {
+                  "at": "error",
+                  "roles": {
+                    "call": {"source": "observation", "when": "after", "useId": "callFacts"},
+                    "closedBefore": {"source": "state", "when": "before", "cell": "closed"}
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "port": "api",
+            "operation": "close",
+            "requirements": [
+              {
+                "ref": "local:WorkspaceCloseOwnPost",
+                "callBinding": {"at": "success", "roles": {"closedAfter": {"source": "state", "when": "after", "cell": "closed"}}}
+              },
+              {
+                "ref": "local:CloseCustodyContract",
+                "callBinding": {"at": "success", "roles": {"call": {"source": "observation", "when": "after", "useId": "callFacts"}}}
+              }
+            ]
+          }
+        ],
+        "observationParticipations": [{"use": {"ref": "obs:CallObservation", "useId": "callFacts"}, "role": "consume"}]
+      }
+    },
+    "AdmissionErrorContract": {
+      "intent:goal": {
+        "roles": {"raw": "policy:Raw", "error": "local:AdmissionError"},
+        "clauses": {
+          "contract": {
+            "achieve": {
+              "all": [
+                {"implies": [{"local:AdmissionIsInvalid": {"error": "error"}}, {"not": {"policy:ValidRows": {"raw": "raw"}}}]},
+                {"implies": [{"not": {"local:AdmissionIsInvalid": {"error": "error"}}}, {"policy:CapacityExceeded": {"raw": "raw"}}]}
+              ]
+            }
+          }
+        }
+      }
+    },
+    "WorkspaceSetErrorOwnContract": {
+      "intent:goal": {
+        "roles": {"error": "local:SetError", "closedBefore": "local:Bool", "closedAfter": "local:Bool"},
+        "clauses": {
+          "contract": {
+            "achieve": {
+              "all": [
+                {"local:BoolSame": {"left": "closedBefore", "right": "closedAfter"}},
+                {"implies": [{"local:BoolHolds": {"value": "closedBefore"}}, {"local:SetIsClosed": {"error": "error"}}]},
+                {"implies": [{"not": {"local:BoolHolds": {"value": "closedBefore"}}}, {"not": {"local:SetIsClosed": {"error": "error"}}}]}
+              ]
+            }
+          }
+        }
+      }
+    },
+    "WorkspaceReplaceErrorOwnContract": {
+      "intent:goal": {
+        "roles": {"error": "local:ReplaceError", "closedBefore": "local:Bool", "closedAfter": "local:Bool"},
+        "clauses": {
+          "contract": {
+            "achieve": {
+              "all": [
+                {"local:BoolSame": {"left": "closedBefore", "right": "closedAfter"}},
+                {"implies": [{"local:BoolHolds": {"value": "closedBefore"}}, {"local:ReplaceIsClosed": {"error": "error"}}]},
+                {"implies": [{"not": {"local:BoolHolds": {"value": "closedBefore"}}}, {"not": {"local:ReplaceIsClosed": {"error": "error"}}}]}
+              ]
+            }
+          }
+        }
+      }
+    },
+    "SourceEndpoint": {
+      "core:constant": {
+        "type": "values:Endpoint",
+        "value": {
+          "op": "record",
+          "fields": [
+            {"name": "componentPath", "value": {"op": "sequence", "items": []}},
+            {"name": "port", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "source"}},
+            {"name": "operation", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "snapshot"}}
+          ]
+        }
+      }
+    },
+    "replaceEndpoint": {
+      "core:constant": {
+        "type": "values:Endpoint",
+        "value": {
+          "op": "record",
+          "fields": [
+            {
+              "name": "componentPath",
+              "value": {"op": "sequence", "items": [{"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "store"}]}
+            },
+            {"name": "port", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "replace"}},
+            {"name": "operation", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "replace"}}
+          ]
+        }
+      }
+    },
+    "readMainEndpoint": {
+      "core:constant": {
+        "type": "values:Endpoint",
+        "value": {
+          "op": "record",
+          "fields": [
+            {
+              "name": "componentPath",
+              "value": {"op": "sequence", "items": [{"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "main"}]}
+            },
+            {"name": "port", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "read"}},
+            {"name": "operation", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "read"}}
+          ]
+        }
+      }
+    },
+    "readPreviewEndpoint": {
+      "core:constant": {
+        "type": "values:Endpoint",
+        "value": {
+          "op": "record",
+          "fields": [
+            {
+              "name": "componentPath",
+              "value": {"op": "sequence", "items": [{"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "preview"}]}
+            },
+            {"name": "port", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "read"}},
+            {"name": "operation", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "read"}}
+          ]
+        }
+      }
+    },
+    "setMainThresholdEndpoint": {
+      "core:constant": {
+        "type": "values:Endpoint",
+        "value": {
+          "op": "record",
+          "fields": [
+            {
+              "name": "componentPath",
+              "value": {"op": "sequence", "items": [{"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "main"}]}
+            },
+            {"name": "port", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "set"}},
+            {"name": "operation", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "set"}}
+          ]
+        }
+      }
+    },
+    "setPreviewThresholdEndpoint": {
+      "core:constant": {
+        "type": "values:Endpoint",
+        "value": {
+          "op": "record",
+          "fields": [
+            {
+              "name": "componentPath",
+              "value": {"op": "sequence", "items": [{"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "preview"}]}
+            },
+            {"name": "port", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "set"}},
+            {"name": "operation", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "set"}}
+          ]
+        }
+      }
+    },
+    "ReadErrors": {"core:constant": {"type": "values:ErrorMap", "value": {"op": "sequence", "items": []}}},
+    "SetErrors": {
+      "core:constant": {
+        "type": "values:ErrorMap",
+        "value": {
+          "op": "sequence",
+          "items": [
+            {
+              "op": "record",
+              "fields": [
+                {
+                  "name": "from",
+                  "value": {
+                    "op": "record",
+                    "fields": [
+                      {"name": "moduleId", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "module:shared-views"}},
+                      {"name": "definition", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "InputError"}},
+                      {"name": "constructor", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "InvalidInput"}}
+                    ]
+                  }
+                },
+                {
+                  "name": "to",
+                  "value": {
+                    "op": "record",
+                    "fields": [
+                      {"name": "moduleId", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "module:shared-views"}},
+                      {"name": "definition", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "SetError"}},
+                      {"name": "constructor", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "InvalidInput"}}
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "ReplaceErrors": {
+      "core:constant": {
+        "type": "values:ErrorMap",
+        "value": {
+          "op": "sequence",
+          "items": [
+            {
+              "op": "record",
+              "fields": [
+                {
+                  "name": "from",
+                  "value": {
+                    "op": "record",
+                    "fields": [
+                      {"name": "moduleId", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "module:shared-views"}},
+                      {"name": "definition", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "AdmissionError"}},
+                      {"name": "constructor", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "InvalidInput"}}
+                    ]
+                  }
+                },
+                {
+                  "name": "to",
+                  "value": {
+                    "op": "record",
+                    "fields": [
+                      {"name": "moduleId", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "module:shared-views"}},
+                      {"name": "definition", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "ReplaceError"}},
+                      {"name": "constructor", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "InvalidInput"}}
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "op": "record",
+              "fields": [
+                {
+                  "name": "from",
+                  "value": {
+                    "op": "record",
+                    "fields": [
+                      {"name": "moduleId", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "module:shared-views"}},
+                      {"name": "definition", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "AdmissionError"}},
+                      {"name": "constructor", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "CapacityExceeded"}}
+                    ]
+                  }
+                },
+                {
+                  "name": "to",
+                  "value": {
+                    "op": "record",
+                    "fields": [
+                      {"name": "moduleId", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "module:shared-views"}},
+                      {"name": "definition", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "ReplaceError"}},
+                      {"name": "constructor", "value": {"op": "literal", "type": {"tag": "scalar", "name": "text"}, "value": "CapacityExceeded"}}
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "ViewReadSourceContract": {
+      "intent:goal": {
+        "roles": {"call": "obs:Call", "threshold": "local:Threshold", "output": "policy:Rows"},
+        "clauses": {
+          "contract": {
+            "achieve": {
+              "all": [
+                {
+                  "quantify": {
+                    "quantifier": "exists",
+                    "binder": "rows",
+                    "domain": {
+                      "op": "call",
+                      "callee": {"op": "symbol", "ref": "calls:SourceRows"},
+                      "arguments": [{"op": "var", "name": "call"}, {"op": "symbol", "ref": "local:SourceEndpoint"}]
+                    },
+                    "predicate": {
+                      "apply": {
+                        "meaningRef": "policy:KeepByThreshold",
+                        "arguments": {
+                          "input": {"value": {"op": "var", "name": "rows"}},
+                          "threshold": {"binding": "threshold"},
+                          "output": {"binding": "output"}
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "apply": {
+                    "meaningRef": "obs:SourceBorrowSettled",
+                    "arguments": {"call": {"binding": "call"}, "endpoint": {"value": {"op": "symbol", "ref": "local:SourceEndpoint"}}}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "replaceDispatchContract": {
+      "intent:goal": {
+        "roles": {"call": "obs:Call", "closedBefore": "local:Bool"},
+        "clauses": {
+          "contract": {
+            "achieve": {
+              "apply": {
+                "meaningRef": "local:ForwardWhileOpen",
+                "arguments": {
+                  "call": {"binding": "call"},
+                  "endpoint": {"value": {"op": "symbol", "ref": "local:replaceEndpoint"}},
+                  "errors": {"value": {"op": "symbol", "ref": "local:ReplaceErrors"}},
+                  "closedBefore": {"binding": "closedBefore"}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "readMainDispatchContract": {
+      "intent:goal": {
+        "roles": {"call": "obs:Call", "closedBefore": "local:Bool"},
+        "clauses": {
+          "contract": {
+            "achieve": {
+              "apply": {
+                "meaningRef": "local:ForwardWhileOpen",
+                "arguments": {
+                  "call": {"binding": "call"},
+                  "endpoint": {"value": {"op": "symbol", "ref": "local:readMainEndpoint"}},
+                  "errors": {"value": {"op": "symbol", "ref": "local:ReadErrors"}},
+                  "closedBefore": {"binding": "closedBefore"}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "readPreviewDispatchContract": {
+      "intent:goal": {
+        "roles": {"call": "obs:Call", "closedBefore": "local:Bool"},
+        "clauses": {
+          "contract": {
+            "achieve": {
+              "apply": {
+                "meaningRef": "local:ForwardWhileOpen",
+                "arguments": {
+                  "call": {"binding": "call"},
+                  "endpoint": {"value": {"op": "symbol", "ref": "local:readPreviewEndpoint"}},
+                  "errors": {"value": {"op": "symbol", "ref": "local:ReadErrors"}},
+                  "closedBefore": {"binding": "closedBefore"}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "setMainThresholdDispatchContract": {
+      "intent:goal": {
+        "roles": {"call": "obs:Call", "closedBefore": "local:Bool"},
+        "clauses": {
+          "contract": {
+            "achieve": {
+              "apply": {
+                "meaningRef": "local:ForwardWhileOpen",
+                "arguments": {
+                  "call": {"binding": "call"},
+                  "endpoint": {"value": {"op": "symbol", "ref": "local:setMainThresholdEndpoint"}},
+                  "errors": {"value": {"op": "symbol", "ref": "local:SetErrors"}},
+                  "closedBefore": {"binding": "closedBefore"}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "setPreviewThresholdDispatchContract": {
+      "intent:goal": {
+        "roles": {"call": "obs:Call", "closedBefore": "local:Bool"},
+        "clauses": {
+          "contract": {
+            "achieve": {
+              "apply": {
+                "meaningRef": "local:ForwardWhileOpen",
+                "arguments": {
+                  "call": {"binding": "call"},
+                  "endpoint": {"value": {"op": "symbol", "ref": "local:setPreviewThresholdEndpoint"}},
+                  "errors": {"value": {"op": "symbol", "ref": "local:SetErrors"}},
+                  "closedBefore": {"binding": "closedBefore"}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "CloseCustodyContract": {
+      "intent:goal": {
+        "roles": {"call": "obs:Call"},
+        "clauses": {"contract": {"achieve": {"all": [{"obs:NoMemberInteraction": {"call": "call"}}, {"obs:EntryCustodySettled": {"call": "call"}}]}}}
+      }
+    }
+  },
+  "exports": ["Workspace"]
+}

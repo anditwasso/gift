@@ -1,6 +1,6 @@
 # Rust目标画像与降低
 
-> **范围**：Rust 已进入当前通用目标语言计划；TypeScript 仍先行。本篇闭合 Rust 目标的设计边界，不表示后端、工具链、Cargo、ABI、调试或运行符合性已经实现，也不授权迁写 Gift 核心。
+> **范围**：Rust 是当前目标工程语言；已有 TypeScript 目标及固定消费者保留。本篇承接完整意图规则在 Rust 上的保持与工程交付，不表示后端、工具链、Cargo、ABI、调试或运行符合性已经实现，也不授权迁写 Gift 核心。
 
 本篇是 [目标组织](README.md)、[原生能力映射](../原生映射/README.md) 和 [原生与跨语言编译](../内核/原生与跨语言编译.md) 在 Rust 输出上的具体消费。作者语义、对象/资源/数值/原子规则仍由其原 owner 拥有；这里固定怎样选择实际 Rust 工具链、怎样降低已绑定语义、怎样组成 crate/产物以及怎样保留诊断与再次修改。Rust 的缺失或额外能力不能反向修改原 Requirement，目标能够表达某种写法也不证明本次 MethodSpec、依赖或运行环境已经合格。
 
@@ -15,6 +15,19 @@
 5. 保存目标源码及来源映射；若允许目标编辑，再沿既有 EditCorrespondence 回源。
 
 Rust 是目标语言，不是新的 Gift 语义真源。已有 Rust 原生作者区域继续保持其 own source 与真实语言解释；如果它已经满足本次根，可直接绑定/重导出，不生成同义 Rust 副本。外部 C/C++、Wasm、GPU 或系统库仍只是明确依赖或原生边界，不因为 Rust 目标存在就变成“纯 Rust 实现”。
+
+<a id="complete-target-and-independent-build-qualification"></a>
+### 源码成员、工具执行与后继维护分别完成
+
+当前Rust目标交付不以先新增一套完整TS后端为前置；已有TS绑定及真实消费者按原合同保持。用Rust实现编译器内核、把有限参考例打印成Rust文本、生成可构建Rust工程和取得真实运行证据是四种不同成果，不能相互代签。
+
+输出按准确Product root组成源码、公共接口、入口、Cargo清单/锁、实际依赖与features、资源、配置、许可证/通知及所承诺来源映射。资产可能是任意字节；某次传输只支持UTF-8文本不授权丢掉二进制成员或改写其编码。已是作者真源的原生实现可沿合格绑定复用，不生成同义包装来冒充新增能力。已知声明签名但没有实现的输入，仍不能变成可独立运行的空桩。
+
+数学Int、精确分数/Decimal、浮点位值、Unicode和Bytes、名义不透明类型、所有权、初始化、错误、异步及ABI沿各自专业保持条件降低。不能把数学Int暗缩成i64，不能在printer按当前宿主Number或null改原语义。host triple与target triple、edition、panic策略、std画像、依赖解析、构建配置、linker与运行环境各自固定；目标源码存在不表示这些条件已经取得。
+
+生成、构建、运行、安装与发布分别授权并结算。构建脚本、宏、外部工具及依赖取得可能执行代码或访问宿主资源，不能因请求叫“编译”就当作纯函数；实际作用经过原Provider边界。来源摘要和锁帮助识别内容，不单独证明供应者可信或构建可重现。隔离环境、缓存跨项目披露、日志与SourceMap的敏感信息同样按真实范围控制。
+
+验收使用真实目标编译器检查精确产物，并以独立语义预期核对应行为、失败与再次修改；两个后端从同一错误计划产生相同结果不能独立证明原意图。生成工程的独立使用依赖记录的普通工具与真实供给，不要求用户继续维护一个平行运行时来解释已经承诺独立交付的源码。
 
 ## 2. 请求画像与解析后的精确绑定
 
@@ -60,6 +73,13 @@ RustTargetBinding {
 
 “支持 Rust”是这些精确绑定在本次根上的相交结论，不是一个全局布尔值。
 
+<a id="rust-installed-method-applicability"></a>
+### 已安装源码方法的适用范围
+
+精确绑定说明“要什么”，不说明“哪个方法已经能履行它”。一个源码方法对某画像的适用性，由该方法实际实现的能力与画像字段逐项相交：`representation`的`language`、`textIndexUnit`、`integerMode`、`exceptionModel`、`moduleMode`必须与该方法的实现一致；`accepts`只能声明该方法真实接受的根角色；`loweringRefs`必须唯一解析到本方法的实际导出；`members`必须与该方法实际产出的成员相符；`host.effects`、`runtimeRequirements`、`toolchainRequirements`必须落在该方法已实现的范围；`compatibility`固定其保全策略与是否需要迁移。任一项不符都产生细分缺项并保留画像原文，不改写画像来迁就方法，也不把方法的宽容当作画像已满足。
+
+仅源码交付的方法只发射其声明的完整成员，不取得编译、构建、运行或ABI证据。生成结果按三态结算：`complete`要求成员完整、无缺项且无错误；`rejected`要求至少有一个错误；其余为`needs`。成员未完整时不发射任何成员，也不保留指向不存在产物的来源映射；成员完整时成员集与声明逐项相等，不多发占位文件。请求的检查超出本方法范围时按[方法适用性与证据请求](能力履行与接口差额.md#method-applicability-and-evidence)保留为非阻断缺项，不改变上述三态判定。
+
 ## 3. 产品形态到 crate 的映射
 
 | 请求根 | 默认 Rust 形态 | 额外条件 |
@@ -97,7 +117,7 @@ flowchart TD
 | Bool / Unit | `bool` / `()` | FFI wire 表示可能不同 |
 | 固定宽整数 | `i8..i128/u8..u128` | 溢出/转换必须按原合同，不能依赖 debug/release 偶然行为 |
 | 无界/大整数 | 合格库或专门实现 | 依赖政策、no_std、性能和公开 API |
-| F32/F64 | `f32/f64` | 动态舍入、扩展精度、代数优化见数值画像 |
+| F32/F64 | 观察合同允许时`f32/f64`；逐位F64使用私有u64载体 | codec、算术、动态舍入、扩展精度和ABI分别核数值画像，不能用数值cast代替位转换 |
 | Text | `String`、`&str` 或其他已选编码边界 | 拥有/借用、UTF 合法性、FFI/bytes |
 | Bytes | `Vec<u8>`、`&[u8]`、固定数组或实际 buffer 类型 | 地址稳定、零拷贝、共享内存 |
 | 固定数组 | `[T; N]`（当目标可表达） | 复杂 const 表达式可先由 Gift 具体化；不能冒领开放原生泛型 |
@@ -111,7 +131,15 @@ flowchart TD
 | Callable | 泛型 `Fn*`、函数指针、具名状态对象或字典 | 开放多态、捕获、一次性调用、FFI |
 | Opaque foreign | pointer/handle + owner API | 不伪造大小、Drop 或可解引用引用 |
 
+名义与不透明类型必须有合格的原生表示；没有表示时返回缺项，不能退化为结构记录，也不能按字段形状猜一个同名类型。结构记录的相等按[同一会话的原约束判定](../内核/编译值服务.md#callable-freeze-session-and-closure)，打印形状或字段名相同不构成类型相同。
+
 整数运算如果 Requirement 要求 checked/wrapping/saturating/exact，就生成明确操作；不依赖 Cargo profile 是否开启 overflow-checks 来改变业务语义。相同原则适用于浮点重结合、原子顺序、内存布局和 panic。
+
+后继固定std基底消费[同一逐符号算法](具体降低与领域输出.md#finite-pure-basis-lowering)与准确类型实例。数学Int须有已资格化的大整数或等义实现；`std:IntDivMod`先判零构造准确Err，再用精确向零商余及一次修正生成欧几里得结果，不直接把Rust整数`/、%`或panic当该Result合同。只有值域、`MIN/−1`与所有中间运算的保持成立时才使用定宽优化。Result/Option/Ordering及商余记录由准确构造和ABI决定，不能因同名就转为宿主类型。序列的复制/移动、Text相等、allocator/no_std及结果载荷寿命继续核原条件，缺项不以通用Runtime补猜。
+
+精确Decimal和F64Bits消费[同一数值叶算法](具体降低与领域输出.md#exact-numeric-leaf-lowering)：Decimal复用已选数学Int并保留刻度，显式转换按整数商余及准确舍入生成；逐位F64默认保存u64，只有实际运算需要才作`from_bits/to_bits`投影，不能以`as`互换数值。表示决定贯穿函数、容器、AD和外部边界；原生f64优化必须保持全部相交观察。Cargo依赖、no_std、分配预算和ABI仍核本目标，私有载体存在不代签算术或外部返回值的NaN保持。
+
+后继do/perform同样消费[原区域化表达式降低](具体降低与领域输出.md#structured-computation-lowering)：Rust块只是保持词法/控制/清理合同后的目标表示；perform按固定调用解释保留单输入、嵌套Result、取消和未结算责任，不默认将异步方法同步化或用`?`传播普通Err。
 
 ## 5. 所有权、借用、初始化与清理
 
@@ -123,6 +151,12 @@ Rust lowering 只在 Gift 已有所有权/寿命事实足以证明时生成安�
 - **partial initialization**：生成能区分已初始化字段的结构/guard 或采用目标能证明安全的构造形式；
 - **cleanup**：同一资源只能有一个实际 cleanup owner。使用 Rust Drop/作用域时不再生成第二次手工 destructor；使用手工 FFI 清理时精确阻止双重 Drop；
 - **fallible close**：显式 Result/close operation；Drop 不冒充异步、可失败或远端结算完成。
+
+Rust lowering 消费原[退出与清理 U0—U5](../../领域/对象与控制/控制流与存储寿命.md#控制出口与清理结果的确定合并)及[临时结果拥有责任](../../领域/对象与控制/控制流与存储寿命.md#provisional-result-ownership)。自动 `Drop` 仅在所选 edition 的 drop scope、字段析构顺序、局部/捕获寿命及实际清理操作共同保持该计划时采用。Rust struct 字段按声明顺序析构，局部变量按相应 drop scope 的逆声明顺序析构；二者都不能仅凭变量或字段存在证明符合源资源的真实取得逆序、依赖关闭及失败保留规则。[Rust Reference：析构与 drop scope](https://doc.rust-lang.org/reference/destructors.html)
+
+不能由自动析构保持的路径，生成显式关闭及其必要局部拥有状态：Return、Break、Continue、Raise、Fault、Cancel 分别到达原源语义边界，按计划处理清理和 ensure。返回表达式只求值一次，临时结果及其合法依赖跨清理保活，成功交付后才转移；交付前失败时弃置仍拥有的结果，不能把未交付 Own 算成调用者责任。`?`、Rust 临时量和 guard 只在保持同一出口与首因/附加失败时使用。已显式结算或移交的资源从原自动清理责任退出，避免双重关闭；不为普通纯值添加资源台账。
+
+例如先取得 A 再取得 B，却按字段 A、B 放入同一 struct；主体 Fault F 后，B 关闭失败 C 而 A 可独立关闭。目标必须按 B、A 处理并保留 F 与 C，不能让字段析构顺序改成 A、B。若 B 仍借用 A，则遵守原依赖责任而非盲目释放 A。异步 close 尚未结算时，接收方不能提前取得临时结果；ensure 失败也必须处理该结果的 Own。`panic=abort` 或宿主不展开终止时，不能声称 Drop 已执行；要求此类故障后仍有持久恢复的产品另消费原持久恢复/外部 owner，缺资格则拒绝相交保证。[Rust Reference：不展开的进程终止](https://doc.rust-lang.org/reference/destructors.html#process-termination-without-unwinding)
 
 `unsafe` 不是目标能力兜底。只有已选方法确需且具有具体安全前提时生成最小 unsafe region，并把其前提、来源与验证消费保留下来；普通 lowering 不因为性能偏好转入 unsafe。
 
@@ -137,12 +171,49 @@ flowchart TD
   live --> move{"所有权成功转移？"}
   move -->|是| transferred["清除源清理责任，新 owner 接续"]
   move -->|否| retained["原 owner 继续持有"]
-  transferred --> cleanup["唯一 Drop/作用域或显式 guard；不双析构"]
+  transferred --> cleanup["消费 U0—U5 退出计划；等义时 Drop，否则显式关闭；不双析构"]
   retained --> cleanup
   init -->|部分失败| partial["仅清理真实已初始化字段"]
   partial --> cleanup
-  cleanup --> close["可失败或异步 close 显式结算；丢弃 Future 不证明外部停止"]
+  cleanup --> close["按资源依赖关闭并保留首因/清理失败；异步 close 等待真实结算"]
+  close --> pending["临时结果跨清理及 ensure 保活"]
+  pending --> delivery{"交付成功？"}
+  delivery -->|是| receiver["接收方接管，临时拥有责任退出"]
+  delivery -->|否| discard["弃置仍拥有的结果，保留失败与未结算责任"]
 ```
+
+<a id="rust-managed-graph-lowering"></a>
+### 普通共享循环图的成熟管理器与具体生成
+
+原[受管图合同](../../领域/对象与控制/控制流与存储寿命.md#managed-graph-roots-and-edges)在普通std、合格平台、允许停顿和保守滞留的Rust目标中，采用**BDWGC v8.2.12非增量收集器、显式外根与堆内边、窄C ABI**作为确定设计路线。该选择不声明当前依赖已安装或平台已验证。固定版本内容、构建/线程模式、CRT、ABI与链接进入原RustTargetBinding/依赖锁，禁止全局替换Rust allocator、运行中切换收集器或由别的组件启用增量模式。无GC图需求不引入此依赖；原栈/Box、可证明无环的Rc/Arc或区域优化保持其资格。
+
+选择依据是原生所有权/引用计数不能单独回收任意共享环；gc-arena的单线程arena可作相应专业供给，MMTk精确追踪需VM根/停顿接合，均不作为本路线运行失败时的自动fallback。精确回收时限、只按live heap计算硬界、noGC/no_std、硬实时或无锁等真实要求另取满足它们的合格方法，不能由本路线代签，也不删掉这些要求；没有被当前根要求的条件不阻断普通图。普通预算仍计根、退休节点、管理器元数据、保守滞留及native内存，OOM沿固定Fault/abort策略处理，不伪造业务E。
+
+**表示。**Rust侧`Root<T>`是不透明外根包装，持有由`GC_malloc_uncollectable`建立、会被扫描的根单元；普通Rust堆内的引用计数只管理这个根单元的拥有者。GC堆内`Edge<T>`仅为对齐对象基址或内部空槽，不嵌入Root/Arc根包装。闭包捕获var和mutable字段指向同一受管Cell，循环内新声明仍建新Cell；对象相等用原实例身份，不比较Root包装地址。普通Rust Future、错误载荷和回调队列中的Root可保活图，不假定系统allocator或TLS会被扫描。这个可见性差异由[BDWGC官方C接口](https://www.hboehm.info/gc/gcinterface.html)明确；此处的Root/Edge生成接合是Gift自己的责任。
+
+堆载荷使用生成的无任意Rust Drop布局：标量/标签、GC指针槽和字节数据分开；容器、闭包、变体生成可追踪存储，不将原生String/Vec/Arc按字节塞入GC对象。每个固定布局生成size、align、bitmap、变体指针槽及数组stride，按固定版[typed接口](https://raw.githubusercontent.com/bdwgc/bdwgc/v8.2.12/include/gc_typed.h)建立一次descriptor和对应typed/atomic分配；标为指针的槽只存真实引用或零，不复用为任意整数。数组长度/乘法及实际分配对齐先核，typed对象不使用GC_realloc，扩容先建后备块再按原语义转移/发布。库在descriptor资源不足时可能给保守近似，不能冒称精确扫描或精确空间界。源的额外过对齐/地址要求必须由实际allocator/ABI资格满足。
+
+**封闭接合面。**Edge、裸指针和布局描述只在通用storage runtime/C桥内部构造，公开Root不实现可逃逸Deref/DerefMut；不从可能别名的对象生成长期`&mut`，内部可变访问使用符合Rust规则的raw/UnsafeCell及原同步保护。每项ABI操作固定下表的取得/失败责任，不执行用户代码，panic/unwind不越过不支持的C边界。Arc不证明T可Send/Sync；只有源类型、捕获、转移和共享同步资格成立才生成对应窄实现。
+
+| 内部操作 | 输入/输出与线程前提 | 正常步骤与失败后责任 |
+|---|---|---|
+| 准备空根并分配对象 | 已登记线程、固定layout/size、预算；输出Root或原资源故障 | 先取得普通堆退休节点、管理器占用及空根单元，再分配对象并在C桥内装根后返回；用固定版keep-alive保持桥内临时。任一步失败撤本次部分取得，原输入根不变，不返回无根裸对象 |
+| 私有初始化/发布 | 有根的零存储、逐次取得且保活的输入、原部分Own清单 | 按源顺序填值和初始化位，全部成立才发布；失败解除私有根让GC收存储，原Own按原逆序清理，零槽不成为源语言隐式null |
+| 外根clone/转移 | 已有合法Root及原转移/共享资格 | clone只共享外部RootState或取得独立根，move交接同一拥有关系；后继成立才放前者，计数/额度耗尽走已定失败，不复制图身份或Own |
+| 读边/标量 | 父Root、准确字段与原guard、已登记访问段 | 可能失败的结果空根准备先于边读取；保护内加载边并装入结果根，再释放父保护。标量按值取出，不返回逃逸引用；不在读出唯一裸边后才分配根 |
+| 写边/标量 | receiver/RHS各已求值和保活、原写权及同步、已登记段 | 真实检查后一次安装；非增量模式无需Gift新造三色屏障，库dirty-store不代线程同步。求值失败不写，访问段不跨普通用户回调/await |
+| 最后外根退休 | 预留退休节点与管理器占用；调用方可未登记 | 只将既有普通堆节点交给下述退休入口；不读取/修改GC槽、不临时分配、不执行用户代码。已登记drainer唯一清槽/free根单元，随后释放节点和占用 |
+| 线程进入/退出 | 原线程身份、真实栈基与管理器代 | 首次GC访问前按固定库API登记，仅注销自己成功取得的登记；已有登记不可重复拥有。退出前交接访问/回调，后续TLS Drop走退休通路，不依赖TLS析构顺序 |
+
+**最后一个Root的退休算法。**每个可发布RootState预先拥有一个普通Rust堆退休节点和runtime寿命占用；取得失败时整体失败。末次Drop把此节点的所有权转给原runtime退休入口，节点仍持不透明根单元。默认用成熟std同步原语保护一条由这些既有节点串成的有界待退役链，只接已有节点，不在push分配容器容量；锁内只接链/认领，不调用GC、用户代码或等待任务。已登记drainer锁外取唯一节点、清根/释放单元，再释放普通节点和占用。锁状态恢复不能丢节点；不可继续的进程故障保留终止/未结算，不能正常返回并静默漏根。
+
+停止普通准入后仍接受所有已拥有节点的退休，直到已发布RootState、在途回调/GC访问和退休链全部结算；runtime/释放代码由这些占用保活，不能先销毁队列。即使最后Drop发生在未登记executor线程或注销后的TLS析构，它也只修改普通同步元数据，GC槽保持可扫描，drainer仍有责任。该路径不在退出时碰运气申请内存，也不靠GC finalizer反过来关闭runtime。
+
+**异步、重入与共享线程。**Future/完成槽/队列保留Root；await前保存活跃值，恢复到另一工作线程时先取得合法GC访问段。native回调独立持其根与代码占用，取消Future不撤销真实回调；晚到按原任务代/结果安装合同交付或清理。字段访问段结束后才执行普通用户调用，因此重入不持旧RefCell借用/互斥guard。跨线程共享边按原mutex/atomic合同同步，不把collector线程安全当源数据无竞争；原要求显式复合guard者仍保持该guard含义。
+
+外部线程访问GC前显式登记，真正停顿交固定库已有平台机制，不自写第二停世界器。原生opaque、外部资源和任意Drop对象走原Own/FFI生命周期，不能藏进可复制Edge。运行结束先停准入、结算/移交任务与回调及Own，再排空根与GC访问；根回收不证明设备、文件或远端操作已关闭。固定版[gc.h](https://raw.githubusercontent.com/bdwgc/bdwgc/v8.2.12/include/gc.h)的线程、keep-alive和失败接口须与实际二进制一致，不以头文件版本替代运行库身份。
+
+P4固定管理绑定与全部资源/目标义务，P5生成布局/根边访问、挂起/线程接合及原清理路径；P6对实际布局独立核每个可达引用的根/边覆盖、线程和Own/区域保持，P7组合Rust模块、必要C ABI成员、库链接、固定flags与来源。不为每个record/type另建collector。验证至少覆盖有根/无根环、闭包Cell环、读边遇GC、唯一根在Future/错误载荷、重入、取消后晚回调、未登记线程/TLS末次Drop与关闭竞态、退休信用不足、部分初始化失败和错误Send/Sync；真实平台、ABI/LTO、内存与停止事实另需实施证据。
 
 ## 6. 调用、控制、错误与异步
 
@@ -158,6 +229,8 @@ flowchart TD
 
 同步库不引入 async runtime；没有任务/流需求的纯函数也不生成 executor glue。
 
+所选[受管try区域](../../领域/计算基础/错误传播与契约保持.md#structured-throw-try)使用既有结构化控制或私有出口表示，分别保持正常R、Raise及带原目标的Return/Break/Continue；R本身是Result时，其Err仍为正常数据。body收尾成功后才能把Raise交给handler，handler在本捕获域之外；正常及控制出口的待交付Own沿原U0—U5保活与弃置。辅助闭包或`?`只有在其实际传播目标、错误通道和清理关系与源一致时才可使用，不能把原函数return改成辅助闭包return、把break丢失或把正常Err变成被捕获的Raise。该接合不要求全工程另建统一出口运行时，原词法发生点和来源映射继续保留。
+
 ## 7. 泛型、const、反射与实例化
 
 Rust 原生泛型只在它真实表达所需接口时保留。目标选择按[四种导出边界](../原生映射/采用与导出边界.md)区分：
@@ -170,6 +243,8 @@ Rust 原生泛型只在它真实表达所需接口时保留。目标选择按[�
 参数包、复杂 const 表达式、specialization 和静态反射可在 Gift 编译期消去，再输出普通 Rust。消去后仍可观察的布局、地址、错误、分配、原子与公开 API 差异必须保留。不能因为若干已知 T 成功生成就声称任意下游 T 获得同形 Rust 泛型 API。
 
 Rust `const fn`/const generic 的实际可用范围由固定 toolchain 能力确定；需要 Gift compile-only 的元方法不必强迫 rustc 也支持同一元程序。运行时不需要的反射元数据不进入产物。
+
+[trait 结构画像](../../领域/计算基础/作者表示与实现分工.md#structured-trait-profile)的声明、关联类型解、默认主体和覆盖主体分别生成准确 Rust trait/impl 成员。receiver 标记、显式类型/借用、方法泛型、错误层次和公共路径均需保持；不能从第一个参数叫 self 就推导 receiver。后端消费已选择 witness，默认主体调用仍分派该实现的覆盖方法。开放 Rust 导出需保留未来下游实现/实例化、Sized 与 `?Sized`、orphan/coherence 等原边界；不能用当前 regex/pcre2 两个实现的单态化代签。dyn/object safety、GAT 或 specialization 不因普通 trait payload 存在而取得资格；不支持时返回准确导出缺项，内部已合格的有限实例继续可用。
 
 ## 8. 模块、可见性、名字与源码结构
 
@@ -184,6 +259,9 @@ Rust `const fn`/const generic 的实际可用范围由固定 toolchain 能力确
 
 布局策略、文件名和 helper 名只在真实消费者需要时成为稳定合同，不把打印顺序当语义身份。
 
+<a id="rust-target-naming"></a>
+目标命名消费作者名或显式目标名这一完整名字，不把调用者拼出的token片段当名字：先要求NFC，再按目标的原始语法（Rust `r#`）解析，并要求解析结果逐字回到完整名字——空白、注释或前缀不能被静默吸收。关键字使用目标的原始转义；非ASCII名字另产生与所选工具链Unicode版本的一致性义务，codec自身的Unicode表不签发某个rustc版本接受它。名字映射是显式typed参数：重复或冲突是错误，未被任何已选根或字段使用的映射是缺项，不能当作可忽略的注释。
+
 ## 9. Cargo、依赖与构建闭包
 
 Cargo 是常规 Rust 工程的默认成熟构建/依赖供给，但不是语义 authority，也不是每个单文件输出的强制格式。
@@ -197,6 +275,8 @@ Cargo 是常规 Rust 工程的默认成熟构建/依赖供给，但不是语义 
 
 **build.rs 与 proc-macro：** 它们是可执行构建供给，不是纯数据依赖。源码/二进制、环境、文件、网络、工具与输出必须进入实际输入/Effect 边界；没有许可不能在类型检查里偷偷执行。仅消费其声明结果不等于把执行权交给任意依赖。
 
+构建供给分别固定 host 执行环境与目标配置，捕获实际工具、声明及实际读取、生成成员、链接指令和其有意义的顺序。`build.rs` 中的 host `cfg` 不能充当目标平台条件；目标条件消费 Cargo 提供的准确目标信息。`OUT_DIR` 可以跨构建保留，旧文件不能因仍在目录中就进入本次产物：复用按原构建输入键、完整输出成员及内容读回决定，新结果删减成员时由原构建/生成状态 owner 处理旧输出及仍在使用的内容。正常 Cargo `rerun-if-*` 声明和缓存可复用；需要封闭输入、跨环境复现或更强隔离的用途另取得相应证据，不能把声明当作完整实际读集。没有 build.rs/proc-macro 的 crate 不引入这些作用。[Cargo：构建脚本生命周期、输出及目标环境](https://doc.rust-lang.org/cargo/reference/build-scripts.html)
+
 **编译闭包：** Cargo/rustc、标准库、target support、linker、system/native libs、generated sources 和必要配置全部在目标成员/工具输入中。构建目录缓存不是作者源，也不进入发行包除非真实消费者需要。
 
 <a id="rust-dependency-realization"></a>
@@ -208,7 +288,9 @@ Rust 后端不承担“看到某个业务词就挑最流行 crate”的职责。
 
 生成器消费的是**能力映射**而不是字符串模板。例如同一个“HTTP client”能力可以由不同 crate 实现；Binding 固定后，adapter/method 决定构造 client、错误映射、async runtime、TLS、取消和资源关闭。后端不得只因 crate API 改名就在 printer 中猜另一函数；映射失配使该 Provider/Method 不合格并回到 resolver/Needs。一个成熟 crate 已经完整承担算法时，Gift 生成最小调用和适配代码，不复制其内部算法；只有相交差额需要本地产生代码。
 
-依赖贡献由各 UseBinding 汇入一个 crate/workspace 级 composition：相同 package source/version 的 feature 要按 Cargo 真实规则联合，互斥/不兼容语义在组合阶段失败或隔离为不同可合法共存的 package identity；不能让最后写 manifest 的 method 覆盖前者。不同目标根若要求不相容依赖，可以形成不同 crate/workspace/构建根，不能为了“一个 Cargo.toml”降低业务合同。
+依赖贡献由各 UseBinding 汇入一个 crate/workspace 级 composition。每个实际构建单元保留 package/source/content、目标根、host/target、normal/build/dev/proc-macro 用途、features/cfg、profile 和工具链绑定；feature 只在准确 Cargo resolver、所选 workspace members/targets 及实际命令规定的上下文中联合。同一个 package version 或 Cargo.lock 不能把不同单元合为同一构建身份。互斥/不兼容语义在组合阶段失败或隔离为不同合法构建根，不能让最后写 manifest 的 method 覆盖前者，也不能为了“一个 Cargo.toml”降低业务合同。[Cargo：feature resolver 的上下文](https://doc.rust-lang.org/cargo/reference/resolver.html#feature-resolver-version-2)
+
+例如 resolver 2 下同一库作为 normal dependency 禁用默认 features，作为 build-dependency 启用 `std`：host 工具可用 `std` 不证明 target 库也启用了它；`cargo test` 对 dev dependency 的激活也不能作为普通 build 的运行依赖。组合者复用 Cargo 的真实解析及构建，不自造 feature 求解器。`cargo metadata` 固定 `--format-version` 并按实际字段消费；package graph、feature 观测、实际编译制品与目标运行依赖的范围分别保留，单次 metadata 或锁文件不证明全部 host/target 与构建输入已封闭。必要上下文未知时保留准确 Needs，不猜一个全局 feature 集。[Cargo metadata 合同](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html)
 
 build.rs、proc-macro 与 native dependency 都是可执行/外部供给。它们可以是成熟代码复用路径，但必须通过实际构建 Effect、供应链和可重现输入管理；不能因为“别人已有完美代码”就把未知脚本升级为纯编译数据。对于只需库 API 的普通业务，优先直接复用合格 crate；对于需要修改/学习候选实现的开发任务，可以把其源码作为有来源的外部/原生资产读取和比较，但不会因此复制成 Gift 作者真源或自动获得商业再分发许可。
 
@@ -216,8 +298,8 @@ build.rs、proc-macro 与 native dependency 都是可执行/外部供给。它�
 
 ```mermaid
 flowchart TD
-  bindings["各 UseBinding 已选精确 crate 与能力映射"] --> dependencyGraph["固定 source/version、features、target 条件及 API 合同"]
-  dependencyGraph --> cargo["消费 Cargo 真实 feature unification、平台条件及 lock 结果"]
+  bindings["各 UseBinding 已选精确 crate 与能力映射"] --> dependencyGraph["固定 source/content、API 与 host/target、用途、features/cfg/profile"]
+  dependencyGraph --> cargo["按真实 resolver、members/targets 和命令消费 Cargo 的解析/构建"]
   cargo --> compose{"crate/workspace 组合相容？"}
   compose -->|是| manifest["单一组合者形成 manifest 与真实调用/适配"]
   compose -->|否| split["准确失败或合法分离构建根，不让最后 writer 覆盖"]
@@ -225,9 +307,11 @@ flowchart TD
   executable -->|是| effect["实际执行准入、供应链、环境、文件、网络与工具输入闭合"]
   executable -->|否| closure["封闭 rustc/Cargo、std、target、linker 及配置输入"]
   effect --> closure
-  closure --> result["实际构建及完整成员；缓存不作唯一事实源"]
+  closure --> result["实际构建与本次完整输出读回；OUT_DIR 旧成员不自动入选"]
   dependencyGraph -->|缺供给| needs["返回 Needs；获准取得后形成新固定输入，不在 printer 联网"]
 ```
+
+选择UiNode来源的应用沿[通用视图树降低](具体降低与领域输出.md#ui-tree-lowering)生成已选框架的真实组件调用与状态/回调，不因选择Rust改写原树的角色、输入代或完成合同。组件handle、订阅和异步回调消费真实线程/执行器及寿命限定；主线程资格不由Send推导。crate、feature、资源和原生库由本节绑定及原成员组合器承担；更换组件实现后重核初始化、停止和焦点/输入法迁移，不默认照搬Web宿主行为。
 
 ## 10. rustc/Cargo 诊断与 SourceMap
 
@@ -367,7 +451,7 @@ fallback 是新的方案选择，不得静默从 stable 变 nightly、从纯 Rus
 
 这些是设计测试向量，不是当前运行结果。
 
-## 19. 与 TypeScript 先行的关系
+## 19. 与既有 TypeScript 目标的共同保持
 
 TS 与 Rust 共用作者、Requirement、UseBinding、TargetProgramIR/LoweringResult、成员闭包和保证框架；它们不需要产生同形源码。
 
@@ -375,8 +459,9 @@ TS 与 Rust 共用作者、Requirement、UseBinding、TargetProgramIR/LoweringRe
 - 一个目标无法表达某项硬要求，不抹掉另一个独立目标已完成结果；
 - 两个目标均声称相同行为时，比较共同观察而非文件结构；
 - 对 target-specific API，只验证各自公开合同，不为了“跨语言一致”强造最小公分母；
-- TS 先行只决定实施顺序，不允许它的 number/GC/module 假设污染 Rust 中立语义；
-- Rust 已进入计划，因此后续状态不得再写“第二目标未指定”。
+- Rust 目标由完整意图规则及相交目标控制决定，不把 TS 的 number/GC/module 或 Rust 的机器整数/Drop/trait 默认反写为公共语义；
+- 当前优先交付 Rust 工程，不要求扩展 TS 后才能推进；已有 TS 产物和固定目标绑定按其原合同继续，新顺序不触发隐式迁移；
+- Rust 编写的编译内核、Rust 源码生成、Cargo 构建及目标行为保持分别取得证据，不能互相代签。
 
 ## 20. 何时重开本设计
 

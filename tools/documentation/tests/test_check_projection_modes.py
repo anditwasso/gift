@@ -13,6 +13,95 @@ import source_inventory as s
 from .test_check_documentation_identity import declaration
 
 
+class DesignSupplyClosure(TestCase):
+    def setUp(self):
+        import hashlib
+        self.folder = 'schema/author/first-layer/'
+        self.content_name = self.folder + 'semantic-supply-content.json'
+        self.supply_name = self.folder + 'semantic-supply.json'
+        # Independent literal framing vector: UTF-8 byte order z before é,
+        # six name bytes for é.txt, and raw CRLF/NUL content, not JSON or hashes.
+        framed = (b'Gift design supply content closure\0'
+                  b'\0\0\0\0\0\0\0\x05z.txt\0\0\0\0\0\0\0\x01\0'
+                  b'\0\0\0\0\0\0\0\x06\xc3\xa9.txt\0\0\0\0\0\0\0\x03a\r\n')
+        self.digest = 'sha256:' + hashlib.sha256(framed).hexdigest()
+        self.content = {
+            'purpose': 'design fixture, not production trust',
+            'digestAlgorithm': 'sha256(prefix || sorted(length64be(nameUTF8)||nameUTF8||length64be(bytes)||bytes)); prefix UTF8 Gift design supply content closure plus NUL',
+            'members': [{'path': name, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+                        for name, data in [('é.txt', b'a\r\n'), ('z.txt', b'\0')]],
+            'digest': self.digest}
+        self.supply = {'schema': 'gift.author-dialect-supply/1', 'dialect': {'digest': self.digest}}
+        self.capture = {self.folder + 'é.txt': b'a\r\n', self.folder + 'z.txt': b'\0'}
+        self.sync()
+
+    def sync(self):
+        self.capture[self.content_name] = json.dumps(self.content).encode()
+        self.capture[self.supply_name] = json.dumps(self.supply).encode()
+
+    def test_fixed_byte_vector_and_member_order_use_only_capture(self):
+        with patch.object(Path, 'read_bytes', side_effect=AssertionError('second read')):
+            check_docs.check_design_supplies(self.capture)
+            self.content['members'].reverse()
+            self.sync()
+            check_docs.check_design_supplies(self.capture)
+
+    def test_raw_content_drift_and_each_metadata_field_are_checked(self):
+        self.capture[self.folder + 'é.txt'] = b'b\r\n'
+        with self.assertRaisesRegex(ValueError, 'member metadata drift'):
+            check_docs.check_design_supplies(self.capture)
+        self.capture[self.folder + 'é.txt'] = b'a\r\n'
+        for key, wrong in [('bytes', 4), ('bytes', True), ('sha256', '0' * 64)]:
+            before = self.content['members'][0][key]
+            self.content['members'][0][key] = wrong
+            self.sync()
+            with self.subTest(key=key, wrong=wrong), self.assertRaisesRegex(ValueError, 'member metadata drift'):
+                check_docs.check_design_supplies(self.capture)
+            self.content['members'][0][key] = before
+
+    def test_content_and_manifest_digests_are_independent_checks(self):
+        self.content['digest'] = 'sha256:' + '0' * 64
+        self.sync()
+        with self.assertRaisesRegex(ValueError, 'content digest drift'):
+            check_docs.check_design_supplies(self.capture)
+        self.content['digest'] = self.digest
+        self.supply['dialect']['digest'] = 'sha256:' + '0' * 64
+        self.sync()
+        with self.assertRaisesRegex(ValueError, 'manifest digest drift'):
+            check_docs.check_design_supplies(self.capture)
+
+    def test_paths_duplicates_missing_members_and_self_reference_rejected(self):
+        for name in ('../x', '/x', 'a/../b', 'a//b', './x', 'a\\b', 'C:/x', '\ud800'):
+            self.content['members'][0]['path'] = name
+            self.sync()
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'invalid member path'):
+                check_docs.check_design_supplies(self.capture)
+        self.content['members'][0]['path'] = 'missing.txt'
+        self.sync()
+        with self.assertRaisesRegex(ValueError, 'member missing from capture'):
+            check_docs.check_design_supplies(self.capture)
+        self.content['members'][0]['path'] = 'é.txt'
+        self.content['members'].append(self.content['members'][0].copy())
+        self.sync()
+        with self.assertRaisesRegex(ValueError, 'duplicate or self-containing'):
+            check_docs.check_design_supplies(self.capture)
+        self.content['members'].pop()
+        self.content['members'][0]['path'] = 'semantic-supply.json'
+        self.sync()
+        with self.assertRaisesRegex(ValueError, 'duplicate or self-containing'):
+            check_docs.check_design_supplies(self.capture)
+
+    def test_pair_and_algorithm_cannot_be_silently_skipped(self):
+        check_docs.check_design_supplies({})
+        for missing in (self.content_name, self.supply_name):
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, 'pair is incomplete'):
+                check_docs.check_design_supplies({k: v for k, v in self.capture.items() if k != missing})
+        self.content['digestAlgorithm'] = 'different framing'
+        self.sync()
+        with self.assertRaisesRegex(ValueError, 'unsupported content declaration or algorithm'):
+            check_docs.check_design_supplies(self.capture)
+
+
 class ProjectionModes(TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory(prefix='gift-projection-modes-')
@@ -45,6 +134,14 @@ class ProjectionModes(TestCase):
         with patch.object(s,'read_ordinary',side_effect=read):
             check_docs.verify(self.root)
         self.assertEqual(reads.count('docs/产品/产品要求与工作约束.md'),2)
+
+    def test_verification_consumes_design_supplies_from_its_capture(self):
+        def reject(captured):
+            self.assertEqual(captured['docs/产品/产品要求与工作约束.md'], self.authority.read_bytes())
+            raise ValueError('captured supply rejected')
+        with patch.object(check_docs, 'check_design_supplies', side_effect=reject):
+            with self.assertRaisesRegex(ValueError, 'captured supply rejected'):
+                check_docs.verify(self.root)
 
     def test_semantic_consumers_share_original_bytes_and_final_drift_is_rejected(self):
         original=self.authority.read_bytes()
@@ -149,3 +246,125 @@ class ProjectionModes(TestCase):
         self.write('.documentation/documents.json',registry)
         with self.assertRaisesRegex(ValueError, 'example rule source missing/outside:'):
             check_docs.verify(self.root)
+
+    def test_rule_section_accepts_visible_stable_anchor_but_not_fenced_anchor(self):
+        sample = self.example()
+        module = s.load(sample / 'contracts/rules.json')
+        module['definitions']['r:Check']['body']['semantics']['section'] = 'stable'
+        self.write('examples/sample/contracts/rules.json', module)
+        owner = self.root / 'docs/产品/规则.md'
+        owner.write_text('<a id="stable"></a>\n## Behavior\n', encoding='utf-8')
+        check_docs.verify(self.root)
+        owner.write_text('```html\n<a id="stable"></a>\n```\n## Behavior\n', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'example rule section missing:'):
+            check_docs.verify(self.root)
+
+    def test_rule_section_preserves_original_heading_spelling(self):
+        sample = self.example()
+        module = s.load(sample / 'contracts/rules.json')
+        module['definitions']['r:Check']['body']['semantics']['section'] = '`Behavior`'
+        self.write('examples/sample/contracts/rules.json', module)
+        (self.root / 'docs/产品/规则.md').write_text('## `Behavior`\n', encoding='utf-8')
+        check_docs.verify(self.root)
+
+
+class ScopedExamples(TestCase):
+    def setUp(self):
+        self.temp = TemporaryDirectory(prefix='gift-scoped-examples-')
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.project_path = self.root / 'examples/sample/gift.project.json'
+        self.project = {'schema': 'gift.project/design-converged', 'sourceScopes': [
+            {'root': 'design', 'kind': 'semantic', 'include': ['**/*.json'],
+             'editSource': {'mode': 'file'}}], 'targets': {'one': {'outputRoots': [
+                {'moduleId': 'module:sample', 'export': ''}]}}}
+        self.module = {'schema': 'gift.author-module/design-converged',
+                       'moduleId': 'module:sample', 'exports': {'': {}, '中文': {}}}
+        self.captured = {}
+        self.put('examples/sample/design/app.json', self.module)
+
+    def put(self, name, value):
+        self.captured[name] = json.dumps(value, ensure_ascii=False).encode('utf-8')
+
+    def verify(self):
+        check_docs.check_scoped_example(self.root, self.project_path, self.project, self.captured)
+
+    def test_captured_scopes_and_exact_empty_export(self):
+        self.verify()  # No disk module or duplicate modules table is required.
+        self.module['exports'].pop('')
+        self.put('examples/sample/design/app.json', self.module)
+        with self.assertRaisesRegex(ValueError, 'root export missing'):
+            self.verify()
+        self.project['targets']['one']['outputRoots'][0].pop('export')
+        self.verify()  # Absence selects the remaining public set, not an empty name.
+
+    def test_duplicates_and_overlapping_owners_rejected(self):
+        self.put('examples/sample/design/other.json', self.module)
+        with self.assertRaisesRegex(ValueError, 'duplicate module identity'):
+            self.verify()
+        self.captured.pop('examples/sample/design/other.json')
+        self.project['sourceScopes'] *= 2
+        with self.assertRaisesRegex(ValueError, 'overlapping semantic scopes'):
+            self.verify()
+
+    def test_missing_root_and_excluded_member_rejected(self):
+        self.project['sourceScopes'][0]['exclude'] = ['app.json']
+        with self.assertRaisesRegex(ValueError, 'root module missing'):
+            self.verify()
+        self.project['targets'] = {}
+        self.verify()  # A captured empty draft is valid.
+
+    def test_empty_target_roots_remain_a_valid_non_generating_draft(self):
+        self.project['targets']['one']['outputRoots'] = []
+        self.verify()
+
+    def test_unknown_schema_and_escape_rejected(self):
+        self.module['schema'] = 'gift.author-module/unknown'
+        self.put('examples/sample/design/app.json', self.module)
+        with self.assertRaisesRegex(ValueError, 'module schema unsupported'):
+            self.verify()
+        self.project['sourceScopes'][0]['root'] = '../outside'
+        with self.assertRaisesRegex(ValueError, 'unsafe relative path'):
+            self.verify()
+
+    def test_multiple_roots_require_distinct_identity(self):
+        roots = self.project['targets']['one']['outputRoots']
+        roots.append({'moduleId': 'module:sample', 'export': '中文'})
+        with self.assertRaisesRegex(ValueError, 'multiple roots require rootId'):
+            self.verify()
+        for item in roots:
+            item['rootId'] = 'same'
+        with self.assertRaisesRegex(ValueError, 'duplicate root identity'):
+            self.verify()
+        roots[1]['rootId'] = 'other'
+        self.verify()
+
+    def test_project2_keeps_its_original_selector_domain(self):
+        self.project['schema'] = 'gift.project/2'
+        for name in ('', '中文', 'X\n'):
+            self.project['targets']['one']['outputRoots'][0]['export'] = name
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'ASCII Identifier'):
+                self.verify()
+        self.module['exports']['X'] = {}
+        self.put('examples/sample/design/app.json', self.module)
+        self.project['targets']['one']['outputRoots'][0]['export'] = 'X'
+        self.verify()
+
+    def test_consumed_shapes_cannot_masquerade_as_empty_or_public(self):
+        import copy
+        original = copy.deepcopy(self.project)
+        for mutation in (lambda p: p.update(targets=[]),
+                         lambda p: p.update(defaultTarget=[]),
+                         lambda p: p['sourceScopes'][0].update(kind='semantc'),
+                         lambda p: p['sourceScopes'][0].pop('editSource'),
+                         lambda p: p['targets']['one'].update(outputRoots=''),
+                         lambda p: p['targets']['one']['outputRoots'][0].update(rootId=[])):
+            self.project = copy.deepcopy(original)
+            mutation(self.project)
+            with self.assertRaises(ValueError):
+                self.verify()
+        self.project = original
+        self.module['exports'] = ''
+        self.put('examples/sample/design/app.json', self.module)
+        with self.assertRaisesRegex(ValueError, 'exports must be a map'):
+            self.verify()
