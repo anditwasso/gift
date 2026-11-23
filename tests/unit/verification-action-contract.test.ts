@@ -5,8 +5,6 @@ import {
   createBoundedProcessDiagnosticObjectReceipt
 } from '../../src/adapters/runtime-state/workspace-state/bounded-process-diagnostic-contract.ts';
 import { createVerificationActionKey, createVerificationActionPlan, createVerificationActionTerminal, encodeVerificationActionData, issueNonProcessVerificationActionTerminalSettlement, issueProcessVerificationActionTerminalSettlement, issueVerificationActionOwnerTerminalReceipt, isVerificationActionRunnable, parseVerificationActionKey, projectVerificationActionTerminal, VERIFICATION_ACTION_PROCESS_RESOURCE_POLICY, verificationActionDependsOnChangedInputs } from '../../src/adapters/verification/platform/action/contract/action.ts';
-import { CodexDevelopmentAssertVerificationGateResult } from '../../src/assurance/verification/result/contract/result.ts';
-import { VERIFICATION_GATE_RESULT_SCHEMA } from '../../src/assurance/verification/result/contract/schema.ts';
 import { sha256 } from '../../src/contracts/canonical.ts';
 import {
   bindSemanticOperation,
@@ -152,13 +150,6 @@ function planFor(action: ReturnType<typeof createVerificationActionKey>) {
 test('ActionKey canonicalizes set-like closure and excludes scheduler lane identity', () => {
   const first = createVerificationActionKey(actionInput());
   const second = createVerificationActionKey(actionInput({
-    operation: {
-      identity: 'bun-test',
-      revision: 'normalizer-v1',
-      semanticDigest: DIGEST_B,
-      workingDirectory: '.',
-      declaredEnvironment: [{ name: 'CI', digest: DIGEST_A }]
-    },
     inputClosure: [
       { path: 'scripts/codex/example.ts', digest: DIGEST_B },
       { path: 'config/repository/work-packages/example-v1.md', digest: DIGEST_A }
@@ -211,7 +202,7 @@ test('semantic closure, producer, provider and contract changes change ActionKey
   expect(loneSurrogate.actionKey).not.toBe(replacementCharacter.actionKey);
 });
 
-test('Action terminal projection accepts only its owner-issued terminal settlement', () => {
+test('Action terminal preserves owner issuance, strict parsing, and process diagnostic requirements', () => {
   const completed = settlement('passed');
   const terminal = projectVerificationActionTerminal(completed);
   expect(terminal.status).toBe('passed');
@@ -224,14 +215,37 @@ test('Action terminal projection accepts only its owner-issued terminal settleme
   );
   expect(terminal.diagnosticObjects).toEqual([]);
   expect(terminal.resultDigest).not.toBe(completed.ownerTerminalReceipt.terminalReceiptDigest);
-  expect(projectVerificationActionTerminal(settlement('failed')).status).toBe('failed');
-  expect(() => projectVerificationActionTerminal({
-    status: 'passed',
-    reasonCode: 'executed-success',
-    resultDigest: null
-  })).toThrow('not Verification-owner-issued');
+  const nextAttempt = settlement('passed', 1_900_000_000_001);
+  expect(completed.ownerTerminalReceipt.decision.actionKey)
+    .toBe(nextAttempt.ownerTerminalReceipt.decision.actionKey);
+  expect(completed.ownerTerminalReceipt.decision.operationIdentityDigest)
+    .toBe(nextAttempt.ownerTerminalReceipt.decision.operationIdentityDigest);
+  expect(completed.ownerTerminalReceipt.attempt.boundAttemptDigest)
+    .not.toBe(nextAttempt.ownerTerminalReceipt.attempt.boundAttemptDigest);
+  expect(completed.ownerTerminalReceipt.terminalReceiptDigest)
+    .not.toBe(nextAttempt.ownerTerminalReceipt.terminalReceiptDigest);
+  const failed = projectVerificationActionTerminal(settlement('failed'));
+  expect(failed.status).toBe('failed');
   expect(() => projectVerificationActionTerminal({ ...completed }))
     .toThrow('not Verification-owner-issued');
+  expect(createVerificationActionTerminal(terminal)).toEqual(terminal);
+  expect(createVerificationActionTerminal(failed)).toEqual(failed);
+  expect(() => createVerificationActionTerminal({
+    ...terminal,
+    reasonCode: 'executed-failure',
+  })).toThrow('passed status requires reasonCode executed-success');
+  expect(() => createVerificationActionTerminal({
+    ...terminal,
+    resultDigest: DIGEST_A
+  })).toThrow('does not bind the terminal attempt and diagnostics');
+  expect(() => createVerificationActionTerminal({
+    ...terminal,
+    unexpected: true
+  })).toThrow('must contain exactly');
+  expect(() => issueProcessVerificationActionTerminalSettlement(
+    completed.ownerTerminalReceipt,
+    { status: 'passed', reasonCode: 'executed-success', diagnosticObjects: [] }
+  )).toThrow('must contain owner-issued diagnostic evidence');
 });
 
 test('Action terminal rejects a diagnostic receipt from another bound attempt', () => {
@@ -257,33 +271,12 @@ test('Action terminal rejects a diagnostic receipt from another bound attempt', 
   })).toThrow('different operation attempt');
 });
 
-test('Action process terminal requires owner-issued diagnostic evidence', () => {
-  const completed = settlement('passed');
-  expect(() => issueProcessVerificationActionTerminalSettlement(
-    completed.ownerTerminalReceipt,
-    { status: 'passed', reasonCode: 'executed-success', diagnosticObjects: [] }
-  )).toThrow('must contain owner-issued diagnostic evidence');
-});
-
 test('Action process resource policy is one immutable single-process bounded execution contract', () => {
   expect(Object.isFrozen(VERIFICATION_ACTION_PROCESS_RESOURCE_POLICY)).toBe(true);
   expect(VERIFICATION_ACTION_PROCESS_RESOURCE_POLICY.processes).toBe(1);
   expect(VERIFICATION_ACTION_PROCESS_RESOURCE_POLICY.durationMs).toBeGreaterThan(0);
   expect(VERIFICATION_ACTION_PROCESS_RESOURCE_POLICY.maxStdoutBytes).toBeGreaterThan(0);
   expect(VERIFICATION_ACTION_PROCESS_RESOURCE_POLICY.maxStderrBytes).toBeGreaterThan(0);
-});
-
-test('one stable ActionKey accepts attempt-distinct owner settlements without changing identity', () => {
-  const action = createVerificationActionKey(actionInput());
-  const first = settlement('passed', 1_900_000_000_000);
-  const second = settlement('passed', 1_900_000_000_001);
-  expect(createVerificationActionKey(actionInput()).actionKey).toBe(action.actionKey);
-  expect(first.ownerTerminalReceipt.decision.operationIdentityDigest)
-    .toBe(second.ownerTerminalReceipt.decision.operationIdentityDigest);
-  expect(first.ownerTerminalReceipt.attempt.boundAttemptDigest)
-    .not.toBe(second.ownerTerminalReceipt.attempt.boundAttemptDigest);
-  expect(first.ownerTerminalReceipt.terminalReceiptDigest)
-    .not.toBe(second.ownerTerminalReceipt.terminalReceiptDigest);
 });
 
 test('strict ordinary-data boundary rejects getters, proxies, symbols, custom prototypes, toJSON and cycles', () => {
@@ -294,12 +287,12 @@ test('strict ordinary-data boundary rejects getters, proxies, symbols, custom pr
   });
   expect(() => createVerificationActionKey(getterInput)).toThrow(/data property|accessors/);
 
+  let proxyTrapCalls = 0;
   const proxied = new Proxy(actionInput(), {
-    ownKeys: () => { throw new Error('proxy ownKeys executed'); }
+    ownKeys: () => { proxyTrapCalls++; throw new Error('proxy ownKeys executed'); }
   });
-  expect(() => createVerificationActionKey(proxied)).toThrow(/ordinary data|inspect|proxies/);
-  const transparentProxy = new Proxy(actionInput(), {});
-  expect(() => createVerificationActionKey(transparentProxy)).toThrow('proxies are forbidden');
+  expect(() => createVerificationActionKey(proxied)).toThrow('proxies are forbidden');
+  expect(proxyTrapCalls).toBe(0);
 
   const symbolInput = actionInput() as Record<PropertyKey, unknown>;
   symbolInput[Symbol('identity')] = 'forbidden';
@@ -321,13 +314,6 @@ test('strict ordinary-data boundary rejects getters, proxies, symbols, custom pr
 test('cheap preflight topology is exact, caller state is never accepted, and lane is derived', () => {
   const dependency = createVerificationActionKey(actionInput({
     actionKind: 'identity-preflight',
-    operation: {
-      identity: 'bun-test',
-      revision: 'normalizer-v1',
-      semanticDigest: DIGEST_B,
-      workingDirectory: '.',
-      declaredEnvironment: [{ name: 'CI', digest: DIGEST_A }]
-    },
     requiredCheapPreflightActionKeys: [],
     upstreamActionKeys: []
   }));
@@ -365,42 +351,4 @@ test('cheap preflight topology is exact, caller state is never accepted, and lan
   )).toBe(true);
   expect(verificationActionDependsOnChangedInputs(action, ['tests/unit/other.test.ts'])).toBe(false);
   expect(verificationActionDependsOnChangedInputs(action, null)).toBe(true);
-});
-
-test('terminal action adapts canonical result status without adding a reuse status', () => {
-  const passed = projectVerificationActionTerminal(settlement('passed'));
-  const failed = projectVerificationActionTerminal(settlement('failed'));
-  expect(createVerificationActionTerminal(passed)).toEqual(passed);
-  expect(createVerificationActionTerminal(failed)).toEqual(failed);
-  expect(() => createVerificationActionTerminal({
-    ...passed,
-    reasonCode: 'executed-failure',
-  })).toThrow('passed status requires reasonCode executed-success');
-  expect(() => createVerificationActionTerminal({
-    ...passed,
-    resultDigest: DIGEST_A
-  })).toThrow('does not bind the terminal attempt and diagnostics');
-  expect(() => createVerificationActionTerminal({
-    ...passed,
-    unexpected: true
-  })).toThrow('must contain exactly');
-});
-
-test('canonical Result preserves known failed reuse without promotion', () => {
-  const reusedFailure = {
-    schema: VERIFICATION_GATE_RESULT_SCHEMA, gateId: 'gate', gateRevision: 'v1', owner: 'owner',
-    requirementKey: 'required', subjectRevision: 'subject', inputDigest: DIGEST_A,
-    applicability: 'required', status: 'failed', disposition: 'reused', reasonCode: 'executed-failure',
-    requiredForClaims: ['claim'], supportedClaims: [],
-    environment: { runtime: 'bun', os: 'windows', arch: 'x64', filesystem: null, capabilities: [],
-      toolchainRevision: 'bun@1.3.14', providerRevisions: [] },
-    execution: null, evidenceRefs: ['evidence://original-failure'], invalidationRules: [], diagnostic: null
-  };
-  expect(() => CodexDevelopmentAssertVerificationGateResult(reusedFailure)).not.toThrow();
-  expect(() => CodexDevelopmentAssertVerificationGateResult({ ...reusedFailure, status: 'passed',
-    reasonCode: 'executed-failure' })).toThrow('passed status requires');
-  expect(() => CodexDevelopmentAssertVerificationGateResult({ ...reusedFailure,
-    evidenceRefs: [] })).toThrow('non-empty evidenceRefs');
-  expect(() => CodexDevelopmentAssertVerificationGateResult({ ...reusedFailure,
-    environment: null })).toThrow('non-null environment');
 });

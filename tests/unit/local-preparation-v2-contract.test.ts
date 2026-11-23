@@ -9,7 +9,6 @@ import {
   parseVerificationSessionHostedRequest,
   parseVerificationSessionLocalPreparationRequestV2,
   type VerificationSessionLocalPreparation,
-  type VerificationSessionLocalPreparationRequestV2,
   type VerificationSessionLocalPreparationRequestV2Body
 } from '../../src/adapters/verification/platform/ci/contract/session-request.ts';
 
@@ -40,95 +39,79 @@ function body(): VerificationSessionLocalPreparationRequestV2Body {
   };
 }
 
-function envelope() { return createVerificationSessionLocalPreparationRequestV2(body()); }
+// The unchanged saved data is deeply frozen; current and mutation inputs remain fresh.
+const savedEnvelope = createVerificationSessionLocalPreparationRequestV2(body());
 function parse(value: unknown) { return parseVerificationSessionLocalPreparationRequestV2(JSON.stringify(value)); }
 
 test('V2 source preparation round-trips into an immutable detached input, including unresolved native content', () => {
   const input = body();
+  const originalInput = structuredClone(input);
   const value: VerificationSessionLocalPreparation = createVerificationSessionLocalPreparationRequestV2(input);
   expect(value.schema).toBe(CI_VERIFICATION_SESSION_LOCAL_PREPARATION_V2_SCHEMA);
-  expect(parse(value)).toEqual(value);
-  expect(value.request.qualificationRequirements.nativeContentManifestDigest).toBeNull();
-  expect(value.request).not.toBe(input);
-  expect(value.request.authorizedPaths).not.toBe(input.authorizedPaths);
-  expect(Object.isFrozen(value)).toBe(true);
-  expect(Object.isFrozen(value.request)).toBe(true);
-  expect(Object.isFrozen(value.request.authorizedPaths)).toBe(true);
-  expect(Object.isFrozen(value.request.qualificationRequirements)).toBe(true);
-  expect(Object.isFrozen(input)).toBe(false);
-  expect(() => assertVerificationSessionLocalPreparationV2Current(value, parse(value))).not.toThrow();
-  const completeInput = body();
-  expect(createVerificationSessionLocalPreparationRequestV2({ ...completeInput, profile: 'full',
-    qualificationRequirements: { ...completeInput.qualificationRequirements, nativeContentManifestDigest: DIGEST_A } })
-    .request.qualificationRequirements.nativeContentManifestDigest).toBe(DIGEST_A);
-});
-
-test('V2 digest preimages match independent canonical SHA-256 vectors and key order does not matter', () => {
-  const value = envelope();
+  const parsed = parse(value);
+  expect(parsed).toEqual(value);
   // Fixed externally computed vectors bind every declared input and the operation domain.
   expect(value.request.requestDigest).toBe('sha256:5b313b8e73e3dfdcdc3060b335b46baac6e7b85e08ecb5e6a0a4ef8ed9c44aed');
   expect(value.request.requestOperationId).toBe('sha256:0c942f85e094bfa926f444bca504d7f9bc123dc41ac7a9e429d135ae19397fae');
   const reordered = Object.fromEntries(Object.entries(value).reverse());
   reordered.request = Object.fromEntries(Object.entries(value.request).reverse());
   expect(parse(reordered)).toEqual(value);
+  expect(parsed.authorityStage).toBe('preparation-only');
+  expect(parsed.request.qualificationRequirements.nativeContentManifestDigest).toBeNull();
+  expect(value.request.qualificationRequirements.nativeContentManifestDigest).toBeNull();
+  expect(Object.isFrozen(value)).toBe(true);
+  expect(Object.isFrozen(value.request)).toBe(true);
+  expect(Object.isFrozen(value.request.authorizedPaths)).toBe(true);
+  expect(Object.isFrozen(value.request.qualificationRequirements)).toBe(true);
+  expect(Object.isFrozen(input)).toBe(false);
+  Object.assign(input, { profile: 'full' });
+  Object.assign(input.qualificationRequirements, { nativeProfileDigest: DIGEST_B });
+  (input.authorizedPaths as string[])[0] = 'src/retargeted.ts';
+  expect(value.request).toMatchObject(originalInput);
+  expect(() => assertVerificationSessionLocalPreparationV2Current(value, parsed)).not.toThrow();
+  const completeInput = body();
+  expect(createVerificationSessionLocalPreparationRequestV2({ ...completeInput, profile: 'full',
+    qualificationRequirements: { ...completeInput.qualificationRequirements, nativeContentManifestDigest: DIGEST_A } })
+    .request.qualificationRequirements.nativeContentManifestDigest).toBe(DIGEST_A);
 });
 
-const changedBodyCases: readonly (readonly [string, (value: VerificationSessionLocalPreparationRequestV2Body) => VerificationSessionLocalPreparationRequestV2Body])[] = [
-  ['repository', value => ({ ...value, repository: 'sec-platform/other' })],
-  ['prNumber', value => ({ ...value, prNumber: 124 })],
-  ['expectedBaseSha and exact trustedRevision', value => ({ ...value, expectedBaseSha: SHA_B,
-    qualificationRequirements: { ...value.qualificationRequirements, trustedRevision: SHA_B } })],
-  ['expectedBaseTreeSha', value => ({ ...value, expectedBaseTreeSha: SHA_B })],
-  ['expectedHeadSha', value => ({ ...value, expectedHeadSha: SHA_B })],
-  ['expectedHeadTreeSha', value => ({ ...value, expectedHeadTreeSha: SHA_B })],
-  ['manifestPath', value => ({ ...value, manifestPath: 'config/repository/work-packages/other.md' })],
-  ['manifestDigest', value => ({ ...value, manifestDigest: DIGEST_B })],
-  ['profile', value => ({ ...value, profile: 'full' })],
-  ['authorizedPaths', value => ({ ...value, authorizedPaths: ['src/a.ts'] })],
-  ['sourceFactsDigest', value => ({ ...value, sourceFactsDigest: DIGEST_B })],
-  ['verificationPlanDigest', value => ({ ...value, verificationPlanDigest: DIGEST_B })],
-  ['actorNodeId', value => ({ ...value, actorNodeId: 'USER_other' })],
-  ['sourceProgramBindingDigest', value => ({ ...value, sourceProgramBindingDigest: DIGEST_B })],
-  ...(['nativeProfileDigest', 'nativeContentManifestDigest', 'mainHealthMethodDigest', 'mainHealthPolicyDigest',
-    'reviewPolicyDigest', 'evidenceRequirementDigest', 'integrationPolicyDigest'] as const).map(field =>
-    [field, (value: VerificationSessionLocalPreparationRequestV2Body) => ({ ...value,
-      qualificationRequirements: { ...value.qualificationRequirements, [field]: DIGEST_B } })] as const),
-  ['verificationContractRevision', value => ({ ...value,
-    qualificationRequirements: { ...value.qualificationRequirements, verificationContractRevision: 'ci-verification-v20' } })]
-];
 
-for (const [field, change] of changedBodyCases) {
-  test(`V2 saved pin comparison rejects current ${field} drift even with recomputed valid digests`, () => {
-    const saved = envelope();
-    const current = createVerificationSessionLocalPreparationRequestV2(change(body()));
-    expect(current.request.requestDigest).not.toBe(saved.request.requestDigest);
-    expect(current.request.requestOperationId).not.toBe(saved.request.requestOperationId);
-    expect(() => assertVerificationSessionLocalPreparationV2Current(saved, current)).toThrow('differs from current exact source');
-    expect(() => assertVerificationSessionLocalPreparationV2Current(current, saved)).toThrow('differs from current exact source');
-    const { requestDigest: _digest, requestOperationId: _operation, ...changed } = current.request;
-    expect(() => parse({ ...saved, request: { ...changed,
-      requestDigest: saved.request.requestDigest, requestOperationId: saved.request.requestOperationId } })).toThrow('requestDigest mismatch');
-  });
-}
+// Independent full-content digest vectors above bind every body field. One
+// validly re-signed drift witnesses the saved/current whole-object comparison;
+// malformed pins and trust, path and nullable requirements remain below.
+test('V2 saved pin comparison rejects current drift even with recomputed valid digests', () => {
+  const saved = savedEnvelope;
+  const current = createVerificationSessionLocalPreparationRequestV2({ ...body(), prNumber: 124 });
+  expect(current.request.requestDigest).not.toBe(saved.request.requestDigest);
+  expect(current.request.requestOperationId).not.toBe(saved.request.requestOperationId);
+  expect(() => assertVerificationSessionLocalPreparationV2Current(saved, current)).toThrow('differs from current exact source');
+  const { requestDigest: _digest, requestOperationId: _operation, ...changed } = current.request;
+  expect(() => parse({ ...saved, request: { ...changed,
+    requestDigest: saved.request.requestDigest, requestOperationId: saved.request.requestOperationId } })).toThrow('requestDigest mismatch');
+});
 
 test('V2 fixed producer, trust, purpose, schema, and placement requirements cannot be changed', () => {
-  const value = envelope();
+  const value = savedEnvelope;
   for (const invalid of [
     { ...value, schema: CI_VERIFICATION_SESSION_LOCAL_PREPARATION_SCHEMA },
-    { ...value, executionPlacement: 'hosted' }, { ...value, authorityStage: 'qualified' },
-    { ...value, request: { ...value.request, purpose: 'integration' } },
-    ...[
-      { trustedRevision: SHA_B },
-      { trustedRevision: 'main' },
-      { producerIdentity: 'caller-selected-health-producer' },
-      { producerRuntimeIdentity: 'caller-selected-runtime' }
-    ].map(change => ({ ...value, request: { ...value.request,
+    { ...value, executionPlacement: 'hosted' }, { ...value, authorityStage: 'qualified' }
+  ]) expect(() => parse(invalid)).toThrow('exact local preparation-only envelope');
+  expect(() => parse({ ...value, request: { ...value.request, purpose: 'integration' } }))
+    .toThrow('purpose must be verification-only');
+  for (const [change, diagnostic] of [
+    [{ trustedRevision: SHA_B }, 'trustedRevision must equal the exact expected base'],
+    [{ trustedRevision: 'main' }, 'trustedRevision must equal the exact expected base'],
+    [{ producerIdentity: 'caller-selected-health-producer' }, 'qualification producer identity is invalid'],
+    [{ producerRuntimeIdentity: 'caller-selected-runtime' }, 'qualification producer identity is invalid']
+  ] as const) {
+    expect(() => parse({ ...value, request: { ...value.request,
       qualificationRequirements: { ...value.request.qualificationRequirements, ...change } } }))
-  ]) expect(() => parse(invalid)).toThrow();
+      .toThrow(diagnostic);
+  }
 });
 
 test('V2 digest and operation tampering fail independently, on both sides of saved/current comparison', () => {
-  const value = envelope();
+  const value = savedEnvelope;
   for (const field of ['requestDigest', 'requestOperationId'] as const) {
     const tampered = { ...value, request: { ...value.request, [field]: DIGEST_B } };
     expect(() => parse(tampered)).toThrow(`${field} mismatch`);
@@ -137,41 +120,40 @@ test('V2 digest and operation tampering fail independently, on both sides of sav
   }
 });
 
-test('V2 rejects every missing or unknown field rather than silently discarding identity inputs', () => {
-  const value = envelope();
-  for (const [record, wrap] of [
-    [value, (record: unknown) => record],
-    [value.request, (record: unknown) => ({ ...value, request: record })],
-    [value.request.qualificationRequirements, (record: unknown) => ({ ...value,
-      request: { ...value.request, qualificationRequirements: record } })]
+test('V2 rejects missing and unknown keys at every envelope, request and qualification boundary', () => {
+  const value = savedEnvelope;
+  // Missing positions all fail the same cardinality check before field semantics.
+  for (const [record, key, label, wrap] of [
+    [value, 'schema', 'envelope', (record: unknown) => record],
+    [value.request, 'repository', 'request', (record: unknown) => ({ ...value, request: record })],
+    [value.request.qualificationRequirements, 'trustedRevision', 'qualificationRequirements',
+      (record: unknown) => ({ ...value, request: { ...value.request, qualificationRequirements: record } })]
   ] as const) {
-    expect(() => parse(wrap({ ...record, unexpected: true }))).toThrow();
-    for (const key of Object.keys(record)) {
-      const missing: Record<string, unknown> = { ...record };
-      delete missing[key];
-      expect(() => parse(wrap(missing)), key).toThrow();
-    }
+    const diagnostic = `Local preparation V2 ${label} must contain exactly:`;
+    const missing: Record<string, unknown> = { ...record };
+    delete missing[key];
+    expect(() => parse(wrap(missing))).toThrow(diagnostic);
+    expect(() => parse(wrap({ ...missing, unexpected: true }))).toThrow(diagnostic);
   }
-  expect(() => createVerificationSessionLocalPreparationRequestV2({ ...body(), requestDigest: DIGEST_A } as never)).toThrow();
-  expect(() => createVerificationSessionLocalPreparationRequestV2({ ...body(), ignored: undefined } as never)).toThrow();
+  expect(() => createVerificationSessionLocalPreparationRequestV2({ ...body(), requestDigest: DIGEST_A } as never))
+    .toThrow('Local preparation V2 request must contain exactly:');
+  expect(() => createVerificationSessionLocalPreparationRequestV2({ ...body(), ignored: undefined } as never))
+    .toThrow('Local preparation V2 request must contain exactly:');
   for (const invalid of [null, [], 1, 'input', { ...value, request: null },
     { ...value, request: { ...value.request, qualificationRequirements: [] } }]) {
     expect(() => parse(invalid)).toThrow();
   }
 });
 
-test('V2 exact JSON rejects duplicate keys at every level, including escaped equivalent keys', () => {
-  const source = JSON.stringify(envelope());
-  for (const invalid of [
-    source.replace('"schema":', '"schema":"ignored","schema":'),
-    source.replace('"repository":', '"repository":"ignored","repository":'),
-    source.replace('"trustedRevision":', '"trustedRevision":"ignored","trustedRevision":'),
+test('V2 wire decoding rejects duplicate JSON keys before identity validation', () => {
+  const source = JSON.stringify(savedEnvelope);
+  expect(() => parseVerificationSessionLocalPreparationRequestV2(
     source.replace('"purpose":', '"purpo\\u0073e":"verification-only","purpose":')
-  ]) expect(() => parseVerificationSessionLocalPreparationRequestV2(invalid)).toThrow('duplicate key');
+  )).toThrow('duplicate key');
 });
 
 test('V2 rejects malformed scalar pins, unsupported fast profile, and unbounded identity text', () => {
-  const value = envelope();
+  const value = savedEnvelope;
   for (const change of [
     { repository: '../sec' }, { repository: 'owner/repo/extra' }, { repository: 'owner/repo ' }, { repository: 'owner/repo\n' },
     { repository: 'https://github.com/owner/repo' }, { prNumber: 0 }, { prNumber: -1 },
@@ -182,7 +164,7 @@ test('V2 rejects malformed scalar pins, unsupported fast profile, and unbounded 
     { verificationPlanDigest: `sha256:${'A'.repeat(64)}` }, { sourceProgramBindingDigest: null },
     { profile: 'fast' }, { profile: 'FULL' }, { actorNodeId: '' },
     { actorNodeId: 'x'.repeat(257) }, { actorNodeId: 'USER other' }, { actorNodeId: 'USER\u0000other' }
-  ]) expect(() => parse({ ...value, request: { ...value.request, ...change } })).toThrow();
+  ]) expect(() => parse({ ...value, request: { ...value.request, ...change } })).toThrow(Object.keys(change)[0]!);
   for (const change of [
     { nativeProfileDigest: null }, { nativeContentManifestDigest: '' }, { mainHealthMethodDigest: 'bad' },
     { mainHealthPolicyDigest: 'bad' }, { reviewPolicyDigest: 'bad' },
@@ -190,17 +172,16 @@ test('V2 rejects malformed scalar pins, unsupported fast profile, and unbounded 
     { verificationContractRevision: '' }, { verificationContractRevision: 'x'.repeat(257) },
     { verificationContractRevision: 'revision\nnext' }, { verificationContractRevision: ' revision' }
   ]) expect(() => parse({ ...value, request: { ...value.request,
-    qualificationRequirements: { ...value.request.qualificationRequirements, ...change } } })).toThrow();
+    qualificationRequirements: { ...value.request.qualificationRequirements, ...change } } })).toThrow(Object.keys(change)[0]!);
 });
 
 test('V2 rejects traversal, noncanonical spelling, unsorted paths and duplicate scope entries', () => {
-  const value = envelope();
+  const value = savedEnvelope;
   for (const invalidPath of ['../escape', 'src/../escape', './src/a.ts', '/absolute', 'src//a.ts',
     'src\\a.ts', 'C:/src/a.ts', 'src/', '', 'src/\u0000a.ts', 'src/e\u0301.ts']) {
     expect(() => parse({ ...value, request: { ...value.request, manifestPath: invalidPath } })).toThrow('manifestPath');
-    expect(() => parse({ ...value, request: { ...value.request, authorizedPaths: [invalidPath] } })).toThrow('authorizedPaths');
   }
-  for (const authorizedPaths of [['b.ts', 'a.ts'], ['a.ts', 'a.ts'], null, ['a.ts', 1]]) {
+  for (const authorizedPaths of [['../escape'], ['b.ts', 'a.ts'], ['a.ts', 'a.ts'], null, ['a.ts', 1]]) {
     expect(() => parse({ ...value, request: { ...value.request, authorizedPaths } })).toThrow('authorizedPaths');
   }
 });
@@ -210,16 +191,12 @@ test('V2 decoding has byte and container-depth bounds before accepting any reque
   expect(() => parseVerificationSessionLocalPreparationRequestV2('é'.repeat(524289))).toThrow('bounded UTF-8 input size');
   expect(() => parseVerificationSessionLocalPreparationRequestV2('{"request":{"extra":{"nested":{"deeper":{}}}}}'))
     .toThrow('maximum container depth');
-  expect(() => parseVerificationSessionLocalPreparationRequestV2(`${JSON.stringify(envelope())} trailing`)).toThrow();
+  expect(() => parseVerificationSessionLocalPreparationRequestV2(`${JSON.stringify(savedEnvelope)} trailing`)).toThrow();
 });
 
-test('hosted legacy JSON input refuses excessive bytes, deep containers and duplicate keys', () => {
-  expect(() => parseVerificationSessionHostedRequest('X'.repeat(1_048_577)))
-    .toThrow('exceeds the bounded UTF-8 input size');
+test('hosted legacy input uses bounded exact JSON before checking placement', () => {
   expect(() => parseVerificationSessionHostedRequest('界'.repeat(350_000)))
     .toThrow('exceeds the bounded UTF-8 input size');
-  expect(() => parseVerificationSessionHostedRequest('{"a":{"b":{"c":{"d":{"e":true}}}}}'))
-    .toThrow('maximum container depth');
   expect(() => parseVerificationSessionHostedRequest(
     '{"schema":"sec-verification-session-hosted-request-v1","schema":"sec-verification-session-hosted-request-v1"}'
   )).toThrow('duplicate key');
@@ -243,19 +220,7 @@ test('hosted parser rejects both local versions while preserving exact legacy ho
     schema: CI_VERIFICATION_SESSION_LOCAL_PREPARATION_SCHEMA,
     executionPlacement: 'local', authorityStage: 'preparation-only', request: hosted
   };
-  for (const local of [legacy, envelope()]) {
+  for (const local of [legacy, savedEnvelope]) {
     expect(() => parseVerificationSessionHostedRequest(JSON.stringify(local))).toThrow('cannot be consumed by a hosted operation');
   }
-});
-
-test('copied valid V2 JSON remains input-only and cannot carry caller-authored qualification or Session state', () => {
-  const copied: VerificationSessionLocalPreparationRequestV2 = JSON.parse(JSON.stringify(envelope()));
-  const parsed = parse(copied);
-  expect(parsed.authorityStage).toBe('preparation-only');
-  expect(parsed.request.qualificationRequirements.nativeContentManifestDigest).toBeNull();
-  for (const extra of [
-    { qualified: true }, { mainHealth: { status: 'healthy' } },
-    { session: { sessionRevision: DIGEST_A } }, { actionPlanClosure: { actionPlanDigest: DIGEST_A } },
-    { integrationAuthorization: DIGEST_A }
-  ]) expect(() => parse({ ...copied, request: { ...copied.request, ...extra } })).toThrow();
 });

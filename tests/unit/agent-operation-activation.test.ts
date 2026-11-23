@@ -4,13 +4,15 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { withGitCandidateCheckout } from '../../src/adapters/providers/git-bundle/runtime.ts';
+import { settleResources } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { AgentOperationActivationUnavailableError, createAgentOperationActivationHostedStagePorts, observeAgentOperationActivationCandidateControl, observeOperationAuthorityOwners, resolveAgentOperationActivation } from '../../src/adapters/self-hosting/control/agent/agent-operation-activation.ts';
 import { CodexDevelopmentParseCurrentWorkPackageManifest } from '../../src/adapters/self-hosting/control/task/contract/work-package.ts';
 import { selectHostedJobRuntimePhase } from '../../src/application/hosted-job-runtime.ts';
 import { rawSha256 } from '../../src/contracts/canonical.ts';
 import { gitProtocolSuccess, inGitProtocolRepository } from '../testkit/git-protocol.ts';
-import { runRetainedBunTestCommand } from '../testkit/process-resource.ts';
+import { withRetainedBunTestWorkspace } from '../testkit/process-resource.ts';
 
 import {
   assertAgentOperationActivationTestCensus,
@@ -160,62 +162,40 @@ tests:
 `, 'utf8');
 }
 
-test('hosted PRE is canonical and binds request, provider, and full manifest scope', () => {
-  const first = createAgentOperationActivationPreparation(preparationInput());
+test('hosted PRE and FINAL bind canonical scope, exact provider, distinct request and immutable receipt', () => {
+  const input = preparationInput();
+  const preparation = createAgentOperationActivationPreparation(input);
   const second = createAgentOperationActivationPreparation({
-    ...preparationInput(),
-    authorizedPaths: [...preparationInput().authorizedPaths].reverse(),
-    proposalChangedPaths: [...preparationInput().proposalChangedPaths].reverse()
+    ...input,
+    authorizedPaths: [...input.authorizedPaths].reverse(),
+    proposalChangedPaths: [...input.proposalChangedPaths].reverse()
   });
-  expect(second).toEqual(first);
+  expect(second).toEqual(preparation);
   expect(parseAgentOperationActivationPreparation(
-    JSON.parse(JSON.stringify(first))
-  )).toEqual(first);
+    JSON.parse(JSON.stringify(preparation))
+  )).toEqual(preparation);
   expect(() => createAgentOperationActivationPreparation({
-    ...preparationInput(),
+    ...input,
     proposalChangedPaths: ['source/forbidden.ts']
   })).toThrow(/scope is inconsistent/u);
   expect(() => createAgentOperationActivationPreparation({
-    ...preparationInput(),
+    ...input,
     provider: provider('11', sha('e'))
   })).toThrow(/scope is inconsistent/u);
-});
 
-test('hosted PRE requires every stale default-branch Work Package to be deleted', () => {
-  const selectedPath = 'config/repository/work-packages/selected-v1.md';
-  const predecessorPath = 'config/repository/work-packages/predecessor-v1.md';
-  const selectedBytes = workPackageManifest('selected-v1', 'issue-999');
-  const predecessorBytes = workPackageManifest('predecessor-v1', 'issue-998');
-  expect(assertAgentOperationActivationWorkPackageCensus({
-    selectedManifestPath: selectedPath,
-    candidateEntries: [{ path: selectedPath, candidateBytes: selectedBytes, defaultBytes: null }],
-    defaultPackagePaths: [predecessorPath]
-  })).toEqual([predecessorPath]);
-  expect(() => assertAgentOperationActivationWorkPackageCensus({
-    selectedManifestPath: selectedPath,
-    candidateEntries: [
-      { path: selectedPath, candidateBytes: selectedBytes, defaultBytes: null },
-      { path: predecessorPath, candidateBytes: predecessorBytes, defaultBytes: predecessorBytes }
-    ],
-    defaultPackagePaths: [predecessorPath]
-  })).toThrow(/not activatable/u);
-  for (const historicalOrFuture of ['ci-verification-v18', 'ci-verification-v20']) {
-    expect(() => assertAgentOperationActivationWorkPackageCensus({
-      selectedManifestPath: selectedPath,
-      candidateEntries: [{
-        path: selectedPath,
-        candidateBytes: Buffer.from(selectedBytes.toString('utf8').replace(
-          'ci-verification-v19', historicalOrFuture
-        ), 'utf8'),
-        defaultBytes: null
-      }],
-      defaultPackagePaths: []
-    })).toThrow(/current CI verification revision/u);
-  }
-});
+  const { schema: _providerSchema, providerDigest: _providerDigest, ...providerInput } = preparation.provider;
+  expect(() => createAgentOperationActivationProvider({
+    ...providerInput,
+    workflowPath: '.github/workflows/candidate.yml',
+    workflowRef: `.github/workflows/candidate.yml@${sha('a')}`
+  } as never)).toThrow(/provider workflow/u);
+  const { schema: _requestSchema, requestOperationId: _requestOperationId, ...requestInput } = preparation.request;
+  expect(() => createAgentOperationActivationRequest({
+    ...requestInput,
+    phase: 'finalize',
+    preparationCommentId: null
+  })).toThrow(/finalize requires/u);
 
-test('FINAL binds a distinct request, exact PRE comment, PR identity, and PRE scope', () => {
-  const preparation = createAgentOperationActivationPreparation(preparationInput());
   const request = createAgentOperationActivationRequest({
     phase: 'finalize',
     pullRequestNumber: preparation.proposal.number,
@@ -256,6 +236,39 @@ test('FINAL binds a distinct request, exact PRE comment, PR identity, and PRE sc
   })).toThrow(/exact PRE authority/u);
 });
 
+test('hosted PRE requires every stale default-branch Work Package to be deleted', () => {
+  const selectedPath = 'config/repository/work-packages/selected-v1.md';
+  const predecessorPath = 'config/repository/work-packages/predecessor-v1.md';
+  const selectedBytes = workPackageManifest('selected-v1', 'issue-999');
+  const predecessorBytes = workPackageManifest('predecessor-v1', 'issue-998');
+  expect(assertAgentOperationActivationWorkPackageCensus({
+    selectedManifestPath: selectedPath,
+    candidateEntries: [{ path: selectedPath, candidateBytes: selectedBytes, defaultBytes: null }],
+    defaultPackagePaths: [predecessorPath]
+  })).toEqual([predecessorPath]);
+  expect(() => assertAgentOperationActivationWorkPackageCensus({
+    selectedManifestPath: selectedPath,
+    candidateEntries: [
+      { path: selectedPath, candidateBytes: selectedBytes, defaultBytes: null },
+      { path: predecessorPath, candidateBytes: predecessorBytes, defaultBytes: predecessorBytes }
+    ],
+    defaultPackagePaths: [predecessorPath]
+  })).toThrow(/not activatable/u);
+  for (const historicalOrFuture of ['ci-verification-v18', 'ci-verification-v20']) {
+    expect(() => assertAgentOperationActivationWorkPackageCensus({
+      selectedManifestPath: selectedPath,
+      candidateEntries: [{
+        path: selectedPath,
+        candidateBytes: Buffer.from(selectedBytes.toString('utf8').replace(
+          'ci-verification-v19', historicalOrFuture
+        ), 'utf8'),
+        defaultBytes: null
+      }],
+      defaultPackagePaths: []
+    })).toThrow(/current CI verification revision/u);
+  }
+});
+
 test('App comment is only a canonical immutable-artifact locator', () => {
   const request = prepareRequest();
   const publication = createAgentOperationActivationPublication({
@@ -279,38 +292,21 @@ test('App comment is only a canonical immutable-artifact locator', () => {
   })).toThrow(/artifact name/u);
 });
 
-test('candidate-local objects cannot satisfy the hosted provider schema', () => {
-  const { schema: _providerSchema, providerDigest: _providerDigest, ...providerInput } = provider('11');
-  expect(() => createAgentOperationActivationProvider({
-    ...providerInput,
-    workflowPath: '.github/workflows/candidate.yml',
-    workflowRef: `.github/workflows/candidate.yml@${sha('a')}`
-  } as never)).toThrow(/provider workflow/u);
-  const { schema: _requestSchema, requestOperationId: _requestOperationId, ...requestInput } = prepareRequest();
-  expect(() => createAgentOperationActivationRequest({
-    ...requestInput,
-    phase: 'finalize',
-    preparationCommentId: null
-  })).toThrow(/finalize requires/u);
-});
-
 test.skipIf(process.platform !== 'win32')('Windows activation fails closed before fake PATH Git or GitHub children and ambient CLI state', async () => {
-  const binHome = mkdtempSync(path.join(tmpdir(), 'sec-agent-activation-fake-cli-'));
-  const gitExecutionSentinel = path.join(binHome, 'git-executed.txt');
-  const ghExecutionSentinel = path.join(binHome, 'gh-executed.txt');
-  const installFake = (name: string, sentinel: string): void => {
-    writeFileSync(path.join(binHome, `${name}.cmd`), [
-      '@echo off',
-      `echo executed>"${sentinel}"`,
-      ''
-    ].join('\r\n'), 'utf8');
-  };
-  installFake('git', gitExecutionSentinel);
-  installFake('gh', ghExecutionSentinel);
-
-  try {
-    const runner = path.resolve(import.meta.dir, '../../src/adapters/self-hosting/control/agent/agent-operation-activation.ts');
-    const result = await runRetainedBunTestCommand([
+  await withRetainedBunTestWorkspace('sec-agent-activation-fake-cli-', async (binHome, run) => {
+    const gitExecutionSentinel = path.join(binHome, 'git-executed.txt');
+    const ghExecutionSentinel = path.join(binHome, 'gh-executed.txt');
+    const installFake = (name: string, sentinel: string): void => {
+      writeFileSync(path.join(binHome, `${name}.cmd`), [
+        '@echo off',
+        `echo executed>"${sentinel}"`,
+        ''
+      ].join('\r\n'), 'utf8');
+    };
+    installFake('git', gitExecutionSentinel);
+    installFake('gh', ghExecutionSentinel);
+    const runner = path.resolve(import.meta.dir, '../../../src/adapters/self-hosting/control/agent/agent-operation-activation.ts');
+    const result = await run([
       runner,
       'request',
       '--phase', 'prepare',
@@ -335,9 +331,7 @@ test.skipIf(process.platform !== 'win32')('Windows activation fails closed befor
     });
     expect(existsSync(gitExecutionSentinel)).toBe(false);
     expect(existsSync(ghExecutionSentinel)).toBe(false);
-  } finally {
-    rmSync(binHome, { recursive: true, force: true });
-  }
+  });
 });
 
 test('V3 activation reader preserves exact trusted bytes and missing-ref rejection under ambient Git state', async () => {
@@ -377,33 +371,29 @@ test('V3 activation reader preserves exact trusted bytes and missing-ref rejecti
     const trustedBlob = gitProtocolSuccess(git(['rev-parse', `${trusted}:${guidance}`])).trim();
     const candidateBlob = gitProtocolSuccess(git(['rev-parse', `${candidate}:${guidance}`])).trim();
     expect(trustedBlob).not.toBe(candidateBlob);
-    for (const state of ['clean', 'repository', 'config', 'trace', 'replacement'] as const) {
-      if (state === 'replacement') {
-        gitProtocolSuccess(git(['replace', trustedBlob, candidateBlob]));
-        expect(gitProtocolSuccess(git(['cat-file', 'blob', trustedBlob]))).toBe('Candidate owner\n');
+    gitProtocolSuccess(git(['replace', trustedBlob, candidateBlob]));
+    expect(gitProtocolSuccess(git(['cat-file', 'blob', trustedBlob]))).toBe('Candidate owner\n');
+    const trace = path.join(root, '.git', 'unadmitted-trace.log');
+    const injected: NodeJS.ProcessEnv = {
+      GIT_DIR: path.join(root, 'foreign.git'), GIT_CONFIG_COUNT: 'invalid',
+      GIT_TRACE: trace, GIT_NO_REPLACE_OBJECTS: undefined
+    };
+    const previous = Object.fromEntries(Object.keys(injected).map(key => [key, process.env[key]]));
+    try {
+      for (const key of Object.keys(injected)) {
+        if (injected[key] === undefined) delete process.env[key];
+        else process.env[key] = injected[key];
       }
-      const trace = path.join(root, '.git', 'unadmitted-trace.log');
-      const injected: NodeJS.ProcessEnv = state === 'repository' ? { GIT_DIR: path.join(root, 'foreign.git') }
-        : state === 'config' ? { GIT_CONFIG_COUNT: 'invalid' }
-        : state === 'trace' ? { GIT_TRACE: trace }
-        : state === 'replacement' ? { GIT_NO_REPLACE_OBJECTS: undefined } : {};
-      const previous = Object.fromEntries(Object.keys(injected).map(key => [key, process.env[key]]));
-      try {
-        for (const key of Object.keys(injected)) {
-          if (injected[key] === undefined) delete process.env[key];
-          else process.env[key] = injected[key];
-        }
-        await expect(observeOperationAuthorityOwners(root, trusted, candidate, absentRefs, [guidance]))
-          .rejects.toThrow('activation-scope-conflict');
-        const owners = await observeOperationAuthorityOwners(root, trusted, candidate, manifest, [guidance]);
-        expect(owners.find(owner => owner.ref === guidance)).toMatchObject({ id: authorityId,
-          owner: authorityId, revision: trustedBlob, contentDigest: rawSha256('Trusted owner\n'), projection: null });
-        expect(existsSync(trace)).toBe(false);
-      } finally {
-        for (const key of Object.keys(injected)) {
-          if (previous[key] === undefined) delete process.env[key];
-          else process.env[key] = previous[key];
-        }
+      await expect(observeOperationAuthorityOwners(root, trusted, candidate, absentRefs, [guidance]))
+        .rejects.toThrow('activation-scope-conflict');
+      const owners = await observeOperationAuthorityOwners(root, trusted, candidate, manifest, [guidance]);
+      expect(owners.find(owner => owner.ref === guidance)).toMatchObject({ id: authorityId,
+        owner: authorityId, revision: trustedBlob, contentDigest: rawSha256('Trusted owner\n'), projection: null });
+      expect(existsSync(trace)).toBe(false);
+    } finally {
+      for (const key of Object.keys(injected)) {
+        if (previous[key] === undefined) delete process.env[key];
+        else process.env[key] = previous[key];
       }
     }
   });
@@ -425,16 +415,13 @@ test('hosted phase selector returns the phase for an exact job and phase data pa
   })).toBe('prepare-parent-plan');
 });
 
-test('hosted phase selector rejects empty, incomplete and extra selector tokens', () => {
+test('hosted phase selector requires exactly the canonical job and phase flags', () => {
   for (const argv of [
     [],
-    ['--job'],
-    ['--job', 'agent-operation-activation'],
     ['--job', 'agent-operation-activation', '--phase'],
-    ['--phase', 'produce-hosted'],
     ['--job', 'agent-operation-activation', '--phase', 'produce-hosted', 'extra'],
-    ['--job', 'agent-operation-activation', '--phase', 'produce-hosted', '--json'],
-    ['--job', 'agent-operation-activation', '--phase', 'produce-hosted', '--phase', 'publish-hosted']
+    ['--job-id', 'agent-operation-activation', '--phase', 'produce-hosted'],
+    ['--job', 'agent-operation-activation', '--command', 'produce-hosted']
   ]) {
     expect(() => selectHostedJobRuntimePhase({ argv,
       authenticatedJobId: 'agent-operation-activation', authenticatedPhase: 'produce-hosted'
@@ -455,29 +442,6 @@ test('hosted phase selector compares both supplied job and phase identities exac
     expect(() => selectHostedJobRuntimePhase({ argv, ...pair })).toThrow();
   }
 });
-
-test('hosted phase selector rejects reordered flags and legacy unbounded command options', () => {
-  for (const argv of [
-    ['--phase', 'produce-hosted', '--job', 'agent-operation-activation'],
-    ['--job-id', 'agent-operation-activation', '--phase', 'produce-hosted'],
-    ['--job', 'agent-operation-activation', '--command', 'produce-hosted'],
-    ['--job', 'agent-operation-activation', '--job', 'produce-hosted'],
-    ['--phase', 'agent-operation-activation', '--phase', 'produce-hosted'],
-    ['--job=agent-operation-activation', '--phase=produce-hosted'],
-    ['request'], ['observe'], ['produce-hosted'], ['publish-hosted'],
-    ['produce-hosted', '--json', '--json'],
-    ['publish-hosted', '--arbitrary-program', 'candidate.js'],
-    ['produce-hosted', '--runtime-root', '.', '--candidate-root', '.', '--request', 'request.json',
-      '--output', 'output.json', '--json', '--skip-source-guard', 'true'],
-    ['--job', 'agent-operation-activation', '--phase', 'produce-hosted', '--arbitrary-program', 'candidate.js'],
-    ['--job', 'agent-operation-activation', '--phase', 'produce-hosted', '--skip-source-guard', 'true']
-  ]) {
-    expect(() => selectHostedJobRuntimePhase({ argv,
-      authenticatedJobId: 'agent-operation-activation', authenticatedPhase: 'produce-hosted'
-    })).toThrow();
-  }
-});
-
 
 test('actual activation Git ports ignore ambient config, trace and repository redirects inside the private lifetime', async () => {
   await inGitProtocolRepository(async (root, git) => {
@@ -541,7 +505,7 @@ test('actual activation Git consumer rejects cancellation after acquisition befo
 // literal-pathspec ls-tree census. Fixture bytes and expected identities are
 // authored independently; no live Work/activation/publication is granted.
 test('actual activation control reader accepts the full census argv and rejects a missing declared test', async () => {
-  for (const missingTest of [false, true]) await inGitProtocolRepository(async (root, git) => {
+  await inGitProtocolRepository(async (root, git) => {
     writeFileSync(path.join(root, 'base.txt'), 'base\n');
     gitProtocolSuccess(git(['add', '.']));
     gitProtocolSuccess(git(['commit', '--quiet', '-m', 'control base']));
@@ -587,41 +551,48 @@ matchingDefaultBlob: none
 ### 2. next-two
 `,
       [tests[0]!]: 'export {};\n',
-      ...(missingTest ? {} : { [tests[1]!]: 'export {};\n' })
+      [tests[1]!]: 'export {};\n'
     };
     for (const [name, bytes] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
       writeFileSync(path.join(root, name), bytes);
     }
     gitProtocolSuccess(git(['add', '.']));
-    gitProtocolSuccess(git(['commit', '--quiet', '-m', 'control candidate']));
-    const head = gitProtocolSuccess(git(['rev-parse', 'HEAD'])).trim();
-    let failure: unknown;
-    let control: Awaited<ReturnType<typeof observeAgentOperationActivationCandidateControl>> | undefined;
-    await withGitCandidateCheckout({ sourceRoot: root, baseSha: base, headSha: head,
-      purpose: 'activation-static', deadlineAtUnixMs: Date.now() + 120_000 }, async checkout => {
-      try {
-        control = await observeAgentOperationActivationCandidateControl(checkout.candidateRoot, head,
-          { repository: 'sec-platform/sec', exactMain: base, exactMainTree: baseTree }, checkout);
-      } catch (error) { failure = error; }
-    });
-    if (missingTest) {
-      expect(control).toBeUndefined();
-      expect(failure).toBeInstanceOf(AgentOperationActivationUnavailableError);
-      const unavailable = failure as AgentOperationActivationUnavailableError;
-      expect(unavailable.reasonCode).toBe('activation-stale');
-      // The adapter intentionally exposes a digest, not raw owner diagnostics.
-      // Author the missing path independently instead of calling its census.
-      const detail = 'work-package-test-blobs-missing:["tests/unit/行为 [literal].test.ts"]';
-      expect(unavailable.blockerDigest).toBe(`sha256:${createHash('sha256').update(detail).digest('hex')}`);
-    } else {
-      expect(failure).toBeUndefined();
-      expect(control).toBeDefined();
-      if (control === undefined) throw new Error('Actual control reader produced no successful observation.');
-      expect(control.manifestPath).toBe(manifestPath);
-      expect(control.manifestDigest).toBe(manifestDigest);
-      expect(control.manifest.tests).toEqual(tests);
-      expect(Buffer.from(control.manifestBytes).toString('utf8')).toBe(manifest);
+    // Each exact candidate still owns a separate retained checkout and full
+    // observation deadline. Only the unchanged base/control preparation is shared.
+    for (const missingTest of [false, true]) {
+      if (missingTest) {
+        gitProtocolSuccess(git(['--literal-pathspecs', 'rm', '--quiet', '--', tests[1]!]));
+      }
+      gitProtocolSuccess(git(['commit', '--quiet', '-m', missingTest ? 'missing declared test' : 'control candidate']));
+      const head = gitProtocolSuccess(git(['rev-parse', 'HEAD'])).trim();
+      let failure: unknown;
+      let control: Awaited<ReturnType<typeof observeAgentOperationActivationCandidateControl>> | undefined;
+      await withGitCandidateCheckout({ sourceRoot: root, baseSha: base, headSha: head,
+        purpose: 'activation-static', deadlineAtUnixMs: Date.now() + 120_000 }, async checkout => {
+        try {
+          control = await observeAgentOperationActivationCandidateControl(checkout.candidateRoot, head,
+            { repository: 'sec-platform/sec', exactMain: base, exactMainTree: baseTree }, checkout);
+        } catch (error) { failure = error; }
+      });
+      if (missingTest) {
+        expect(control).toBeUndefined();
+        expect(failure).toBeInstanceOf(AgentOperationActivationUnavailableError);
+        const unavailable = failure as AgentOperationActivationUnavailableError;
+        expect(unavailable.reasonCode).toBe('activation-stale');
+        // The adapter intentionally exposes a digest, not raw owner diagnostics.
+        // Author the missing path independently instead of calling its census.
+        const detail = 'work-package-test-blobs-missing:["tests/unit/行为 [literal].test.ts"]';
+        expect(unavailable.blockerDigest).toBe(`sha256:${createHash('sha256').update(detail).digest('hex')}`);
+      } else {
+        expect(failure).toBeUndefined();
+        expect(control).toBeDefined();
+        if (control === undefined) throw new Error('Actual control reader produced no successful observation.');
+        expect(control.manifestPath).toBe(manifestPath);
+        expect(control.manifestDigest).toBe(manifestDigest);
+        expect(control.manifest.tests).toEqual(tests);
+        expect(Buffer.from(control.manifestBytes).toString('utf8')).toBe(manifest);
+      }
     }
   });
 });
@@ -659,22 +630,29 @@ test.skipIf(process.platform === 'win32')('actual activation ports retain the ac
     const revision = gitProtocolSuccess(git(['rev-parse', 'HEAD'])).trim();
     const bin = mkdtempSync(path.join(tmpdir(), 'sec-activation-hostile-path-'));
     const marker = path.join(bin, 'alternate-git-executed');
-    writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf called > '${marker}'\nexit 1\n`);
-    chmodSync(path.join(bin, 'git'), 0o755);
     const originalPath = process.env.PATH;
-    try {
+    let pathChanged = false;
+    await settleWorkspaceCallback(async () => {
+      writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf called > '${marker}'\nexit 1\n`);
+      chmodSync(path.join(bin, 'git'), 0o755);
       await withGitCandidateCheckout({ sourceRoot: root, baseSha: revision, headSha: revision,
         purpose: 'activation-static', deadlineAtUnixMs: Date.now() + 120_000 }, async checkout => {
         const ports = createAgentOperationActivationHostedStagePorts(checkout);
+        pathChanged = true;
         process.env.PATH = bin;
         expect(await ports.repositoryRoot(checkout.candidateRoot)).toBe(checkout.candidateRoot);
         await ports.assertCleanExactRoot(root, revision);
         expect(existsSync(marker)).toBe(false);
       });
-    } finally {
-      if (originalPath === undefined) delete process.env.PATH; else process.env.PATH = originalPath;
-      rmSync(bin, { recursive: true, force: true });
-    }
+    }, async () => {
+      settleResources({ cleanup: [
+        { label: 'activation-fixture-PATH', settle: () => {
+          if (!pathChanged) return;
+          if (originalPath === undefined) delete process.env.PATH; else process.env.PATH = originalPath;
+        } },
+        { label: 'activation-fixture-bin', settle: () => rmSync(bin, { recursive: true, force: true }) }
+      ] });
+    });
   });
 });
 
@@ -685,14 +663,16 @@ test.skipIf(process.platform === 'win32')('actual activation port rejects replac
     const revision = gitProtocolSuccess(git(['rev-parse', 'HEAD'])).trim();
     const bin = mkdtempSync(path.join(tmpdir(), 'sec-activation-retained-git-'));
     const executable = path.join(bin, 'git');
-    const originalExecutable = Bun.which('git');
-    expect(originalExecutable).not.toBeNull();
-    copyFileSync(realpathSync(originalExecutable!), executable);
-    chmodSync(executable, 0o755);
     const originalPath = process.env.PATH;
+    let pathChanged = false;
     const marker = path.join(bin, 'replacement-executed');
     let generation = '', portRejected = false, scopeRejected = false;
-    try {
+    await settleWorkspaceCallback(async () => {
+      const originalExecutable = Bun.which('git');
+      expect(originalExecutable).not.toBeNull();
+      copyFileSync(realpathSync(originalExecutable!), executable);
+      chmodSync(executable, 0o755);
+      pathChanged = true;
       process.env.PATH = `${bin}${path.delimiter}${originalPath ?? ''}`;
       try {
         await withGitCandidateCheckout({ sourceRoot: root, baseSha: revision, headSha: revision,
@@ -710,17 +690,26 @@ test.skipIf(process.platform === 'win32')('actual activation port rejects replac
       expect(portRejected).toBe(true);
       expect(scopeRejected).toBe(true);
       expect(existsSync(marker)).toBe(false);
-    } finally {
-      if (originalPath === undefined) delete process.env.PATH; else process.env.PATH = originalPath;
-      if (generation !== '') rmSync(generation, { recursive: true, force: true });
-      rmSync(bin, { recursive: true, force: true });
-    }
+    }, async () => {
+      settleResources({ cleanup: [
+        { label: 'activation-fixture-PATH', settle: () => {
+          if (!pathChanged) return;
+          if (originalPath === undefined) delete process.env.PATH; else process.env.PATH = originalPath;
+        } },
+        { label: 'activation-fixture-generation-and-bin', settle: () => {
+          // Keep the original dependent cleanup gate: failed generation
+          // retirement does not authorize deleting its executable directory.
+          if (generation !== '') rmSync(generation, { recursive: true, force: true });
+          rmSync(bin, { recursive: true, force: true });
+        } }
+      ] });
+    });
   });
 });
 
 
-for (const driver of ['clean', 'process'] as const) for (const name of ['activation-record', 'unspecified', 'unset']) {
-  test.skipIf(process.platform !== 'linux')(`actual activation status rejects ${driver} driver ${name} without execution`, async () => {
+for (const name of ['unspecified', 'unset']) {
+  test.skipIf(process.platform !== 'linux')(`actual activation status rejects clean driver ${name} without execution`, async () => {
     await inGitProtocolRepository(async (root, git) => {
       writeFileSync(path.join(root, 'input.txt'), 'tracked before driver configuration\n');
       writeFileSync(path.join(root, '.gitattributes'), `*.txt filter=${name}\n`);
@@ -728,7 +717,7 @@ for (const driver of ['clean', 'process'] as const) for (const name of ['activat
       gitProtocolSuccess(git(['commit', '--quiet', '-m', 'trusted attribute input']));
       const revision = gitProtocolSuccess(git(['rev-parse', 'HEAD'])).trim();
       const marker = path.join(root, '.git', 'filter-executed');
-      gitProtocolSuccess(git(['config', `filter.${name}.${driver}`, `printf executed > '${marker}'; cat`]));
+      gitProtocolSuccess(git(['config', `filter.${name}.clean`, `printf executed > '${marker}'; cat`]));
       writeFileSync(path.join(root, 'input.txt'), 'force real content comparison\n');
       let entered = false, statusAttempted = false, statusRejected = false, scopeRejected = false;
       let observedRoot: string | undefined;

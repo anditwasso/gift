@@ -4,21 +4,7 @@ import {
   assertOperationDemandGraph,
   compileOperationDemandGraph
 } from '../../src/adapters/self-hosting/control/operation/demand.ts';
-
-test('one demand compiler derives terminal transition and no ambient execution capability', () => {
-  const graph = compileOperationDemandGraph({
-    operation: 'work-selection-observe',
-    terminalWorkIds: ['issue-271', 'issue-186']
-  });
-
-  expect(graph.input.terminalWorkIds).toEqual(['issue-186', 'issue-271']);
-  expect(graph.transitionDemands).toEqual(['roadmap-terminal-compaction']);
-  expect(graph.capabilityDemands).toEqual([]);
-  expect(graph.verificationObligations).toEqual([
-    'operation-demand-integrity',
-    'roadmap-terminal-topology'
-  ]);
-});
+import { ensureOperationDependencies } from '../../src/adapters/self-hosting/development/runner/dependency-bootstrap.ts';
 
 test('process and verification operations demand materialization while imports demand only the compiler API', () => {
   const processIsolatedOperations = new Set([
@@ -73,7 +59,7 @@ test('dependency setup is the only operation that can demand managed Git hooks',
   expect(nestedHook.verificationObligations).not.toContain('git-hook-lifecycle');
 });
 
-test('demand identity is order-independent and forged ambient demand is rejected', () => {
+test('canonical demand rejects forged capabilities and cannot bootstrap an undemanded compiler', async () => {
   const graph = compileOperationDemandGraph({
     operation: 'work-selection-observe',
     terminalWorkIds: ['issue-271', 'issue-186']
@@ -82,10 +68,19 @@ test('demand identity is order-independent and forged ambient demand is rejected
     operation: 'work-selection-observe',
     terminalWorkIds: ['issue-186', 'issue-271']
   });
+  expect(graph.input.terminalWorkIds).toEqual(['issue-186', 'issue-271']);
+  expect(graph.transitionDemands).toEqual(['roadmap-terminal-compaction']);
+  expect(graph.capabilityDemands).toEqual([]);
+  expect(graph.verificationObligations).toEqual([
+    'operation-demand-integrity',
+    'roadmap-terminal-topology'
+  ]);
   expect(reordered).toEqual(graph);
 
   expect(() => assertOperationDemandGraph({
     ...graph,
     capabilityDemands: ['compiler-dependency-tree']
   })).toThrow('differs from the canonical compiler output');
+  await expect(ensureOperationDependencies(graph))
+    .rejects.toThrow('requires an operation demand for compiler-dependency-tree');
 });

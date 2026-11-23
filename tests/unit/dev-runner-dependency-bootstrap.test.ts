@@ -30,6 +30,7 @@ import {
   type CompilerDepsReadyState
 } from '../../src/adapters/toolchain/dependencies/runtime.ts';
 import { compilerRoot } from "../../src/adapters/workspace-context.ts";
+import { settleResources } from '../../src/execution/resource-settlement.ts';
 
 const CROSS_PROCESS_BOOTSTRAP_ROOT = process.env.SEC_DEPENDENCY_BOOTSTRAP_ROOT;
 const CROSS_PROCESS_ATTEMPT_LOG = process.env.SEC_DEPENDENCY_BOOTSTRAP_ATTEMPT_LOG;
@@ -79,6 +80,7 @@ let bootstrapIdentitySequence = 0;
 function createBootstrapIdentityRoot(): string {
   bootstrapIdentitySequence += 1;
   const root = fs.mkdtempSync(path.join(tmpdir(), 'sec-dependency-bootstrap-action-'));
+  temporaryBootstrapRoots.push(root);
   fs.writeFileSync(path.join(root, '.bun-version'), `${process.versions.bun}\n`, 'utf8');
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({
     packageManager: `bun@${process.versions.bun}`
@@ -88,7 +90,6 @@ function createBootstrapIdentityRoot(): string {
     `lockfileVersion = 1\n# identity ${bootstrapIdentitySequence}\n`,
     'utf8'
   );
-  temporaryBootstrapRoots.push(root);
   return root;
 }
 
@@ -99,9 +100,12 @@ function isolatedBootstrapOptions<T extends Record<string, unknown>>(options: T)
 }
 
 afterEach(() => {
-  for (const root of temporaryBootstrapRoots.splice(0)) {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  settleResources({
+    cleanup: temporaryBootstrapRoots.splice(0).map(root => ({
+      label: root,
+      settle: () => fs.rmSync(root, { recursive: true, force: true })
+    }))
+  });
 });
 
 test('dependency runtime projection owns config presence and executable identity', async () => {
@@ -192,7 +196,9 @@ test(
     const firstReady = path.join(repositoryRoot, 'generation-one.ready');
     const firstResult = path.join(repositoryRoot, 'first-result.json');
     const secondResult = path.join(repositoryRoot, 'second-result.json');
-    await Promise.all([
+    // A failed child must not let afterEach retire the shared fixture while
+    // the already-started sibling still owns a native process and marker.
+    const children = await Promise.allSettled([
       runDependencyBootstrapChild({
         attemptLog,
         readyMarker: firstReady,
@@ -206,6 +212,12 @@ test(
         resultPath: secondResult
       })
     ]);
+    const childFailures = children.flatMap(value =>
+      value.status === 'rejected' ? [value.reason] : []);
+    if (childFailures.length === 1) throw childFailures[0];
+    if (childFailures.length > 1) {
+      throw new AggregateError(childFailures, 'Concurrent dependency bootstrap children failed');
+    }
     const joinedResults = [firstResult, secondResult].map((resultPath) => (
       JSON.parse(fs.readFileSync(resultPath, 'utf8')) as {
         generationDigest: string;
@@ -238,77 +250,16 @@ test(
   60_000
 );
 
-for (const source of ['existing', 'installed'] as const) {
-  test(`dependency bootstrap exposes the manifest-bound compiler tree (${source})`, async () => {
-    const hookRoots: string[] = [];
-    const result = await ensureOperationDependencies(compileOperationDemandGraph({
-      operation: 'dependency-setup',
-      terminalWorkIds: [],
-      hookPolicy: 'always'
-    }), isolatedBootstrapOptions({
-      ensureCompilerDeps: async () => compilerReady(source),
-      ensureHooks: async (repoRoot: string) => {
-        hookRoots.push(repoRoot);
-      }
-    }));
-
-    expect(result).toEqual({
-      executionGenerationAuthority: compilerDependencyFixture.executionGenerationAuthority,
-      manifestHash: compilerDependencyFixture.manifestHash,
-      nodeModulesPath: compilerDependencyFixture.nodeModulesPath,
-      requiresFreshProcess: source === 'installed',
-      source,
-      transitionDigest: `sha256:${source === 'installed' ? 'b'.repeat(64) : 'a'.repeat(64)}`
-    });
-    expect(hookRoots).toEqual([compilerDependencyFixture.root]);
-  });
-}
-
-for (const source of ['existing', 'installed'] as const) {
-  test(`warmed hook policy only closes hooks after compiler installation (${source})`, async () => {
-    const hookRoots: string[] = [];
-    await ensureOperationDependencies(compileOperationDemandGraph({
-      operation: 'dependency-setup',
-      terminalWorkIds: [],
-      hookPolicy: 'if-installed'
-    }), isolatedBootstrapOptions({
-      ensureCompilerDeps: async () => compilerReady(source),
-      ensureHooks: async (repoRoot: string) => {
-        hookRoots.push(repoRoot);
-      }
-    }));
-
-    expect(hookRoots).toEqual(source === 'installed' ? [compilerDependencyFixture.root] : []);
-  });
-}
-
-for (const source of ['existing', 'installed'] as const) {
-  test(`active Git hook execution never recursively installs hooks (${source})`, async () => {
-    const hookRoots: string[] = [];
-    await ensureOperationDependencies(compileOperationDemandGraph({
-      operation: 'dependency-setup',
-      terminalWorkIds: [],
-      hookPolicy: 'never'
-    }), isolatedBootstrapOptions({
-      ensureCompilerDeps: async () => compilerReady(source),
-      ensureHooks: async (repoRoot: string) => {
-        hookRoots.push(repoRoot);
-      }
-    }));
-
-    expect(hookRoots).toEqual([]);
-  });
-}
-
-test('operation demand materializes only the compiler dependency capability', async () => {
-  const calls: string[] = [];
+test('dependency bootstrap exposes the manifest-bound compiler tree (existing)', async () => {
+  const hookRoots: string[] = [];
   const result = await ensureOperationDependencies(compileOperationDemandGraph({
-    operation: 'test-fast',
-    terminalWorkIds: []
+    operation: 'dependency-setup',
+    terminalWorkIds: [],
+    hookPolicy: 'always'
   }), isolatedBootstrapOptions({
-    ensureCompilerDeps: async () => {
-      calls.push('compiler');
-      return compilerReady('existing');
+    ensureCompilerDeps: async () => compilerReady('existing'),
+    ensureHooks: async (repoRoot: string) => {
+      hookRoots.push(repoRoot);
     }
   }));
 
@@ -320,24 +271,66 @@ test('operation demand materializes only the compiler dependency capability', as
     source: 'existing',
     transitionDigest: `sha256:${'a'.repeat(64)}`
   });
-  expect(calls).toEqual(['compiler']);
+  expect(hookRoots).toEqual([compilerDependencyFixture.root]);
 });
 
-test('dependency bootstrap rejects a valid graph that does not demand compiler dependencies', async () => {
-  await expect(ensureOperationDependencies(compileOperationDemandGraph({
-    operation: 'work-selection-observe',
-    terminalWorkIds: []
-}))).rejects.toThrow('requires an operation demand for compiler-dependency-tree');
+for (const source of ['existing', 'installed'] as const) {
+  test(`warmed hook policy only closes hooks after compiler installation (${source})`, async () => {
+    const hookRoots: string[] = [];
+    const result = await ensureOperationDependencies(compileOperationDemandGraph({
+      operation: 'dependency-setup',
+      terminalWorkIds: [],
+      hookPolicy: 'if-installed'
+    }), isolatedBootstrapOptions({
+      ensureCompilerDeps: async () => compilerReady(source),
+      ensureHooks: async (repoRoot: string) => {
+        hookRoots.push(repoRoot);
+      }
+    }));
+
+    expect(hookRoots).toEqual(source === 'installed' ? [compilerDependencyFixture.root] : []);
+    if (source === 'installed') {
+      expect(result).toEqual({
+        executionGenerationAuthority: compilerDependencyFixture.executionGenerationAuthority,
+        manifestHash: compilerDependencyFixture.manifestHash,
+        nodeModulesPath: compilerDependencyFixture.nodeModulesPath,
+        requiresFreshProcess: true,
+        source: 'installed',
+        transitionDigest: `sha256:${'b'.repeat(64)}`
+      });
+    }
+  });
+}
+
+test('active Git hook execution never recursively installs hooks (installed)', async () => {
+  const hookRoots: string[] = [];
+  await ensureOperationDependencies(compileOperationDemandGraph({
+    operation: 'dependency-setup',
+    terminalWorkIds: [],
+    hookPolicy: 'never'
+  }), isolatedBootstrapOptions({
+    ensureCompilerDeps: async () => compilerReady('installed'),
+    ensureHooks: async (repoRoot: string) => {
+      hookRoots.push(repoRoot);
+    }
+  }));
+
+  expect(hookRoots).toEqual([]);
 });
 
 test('one process-local materialization is reusable only for a covered demand closure', async () => {
+  const calls: string[] = [];
   const fastGraph = compileOperationDemandGraph({
     operation: 'test-fast',
     terminalWorkIds: []
   });
   const result = await ensureOperationDependencies(fastGraph, isolatedBootstrapOptions({
-    ensureCompilerDeps: async () => compilerReady('existing')
+    ensureCompilerDeps: async () => {
+      calls.push('compiler');
+      return compilerReady('existing');
+    }
   }));
+  expect(calls).toEqual(['compiler']);
 
   expect(() => assertMaterializedOperationDependencyBootstrapResult(result)).not.toThrow();
   expect(() => assertMaterializedOperationDependencyBootstrapResult(

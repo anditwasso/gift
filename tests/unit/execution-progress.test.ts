@@ -16,10 +16,11 @@ test('one command phase prints wall-clock chronology and its own monotonic durat
   }) as typeof process.stderr.write;
   try {
     enableExecutionProgress();
+    // One real elapsed interval distinguishes phase timing from a constant
+    // zero. State ordering itself does not need a second timed wait.
     reportExecutionProgress({ command: 'progress-test', phase: 'work', state: 'start' });
     await Bun.sleep(2);
     reportExecutionProgress({ command: 'progress-test', phase: 'work', state: 'running' });
-    await Bun.sleep(2);
     reportExecutionProgress({ command: 'progress-test', phase: 'work', state: 'complete' });
     await assert.rejects(
       observeExecutionProgressPhase('progress-test', 'failing-work', () => {

@@ -2,13 +2,12 @@ import { expect, test } from 'bun:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { runRetainedBunTestCommand } from '../testkit/process-resource.ts';
-import { createWorkspace } from '../testkit/workspace.ts';
+import { withRetainedBunTestWorkspace } from '../testkit/process-resource.ts';
 
-const initializer = new URL('../../src/bootstrap/engineering/workspace-orchestrator.ts', import.meta.url).href;
-const physicalModule = new URL('../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts', import.meta.url).href;
-const planModule = new URL('../../src/adapters/workspace/sources/load-plan.ts', import.meta.url).href;
-const artifactModule = new URL('../../src/assurance/verification/ci-artifacts/contract/manifest.ts', import.meta.url).href;
+const initializer = new URL('../../../src/bootstrap/engineering/workspace-orchestrator.ts', import.meta.url).href;
+const physicalModule = new URL('../../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts', import.meta.url).href;
+const planModule = new URL('../../../src/adapters/workspace/sources/load-plan.ts', import.meta.url).href;
+const artifactModule = new URL('../../../src/assurance/verification/ci-artifacts/contract/manifest.ts', import.meta.url).href;
 
 // Independent filesystem observations, not a production blueprint or journal
 // inventory. The journal is used only to locate the owned stage and read phase.
@@ -41,16 +40,20 @@ const observations = `
   }
 `;
 
-async function runChild(script: string): Promise<void> {
-  const { code, stdout, stderr } = await runRetainedBunTestCommand(
-    ['--no-env-file', '-e', script], { timeoutMs: 180_000, envMode: 'inherit' }
-  );
-  expect({ code, stderr, stdout: stdout.trim() }).toEqual({ code: 0, stderr: '', stdout: 'settled' });
-}
-
-for (const template of ['minimal', 'reference-customer'] as const) {
-  test(`public ${template} init recovers its original generation and retains completed author work`, async () => {
-    const container = await createWorkspace('workspace-real-template-recovery-');
+// The two public templates represent different payload shapes; the two
+// failure cuts are independent of template identity. Keep both cuts while
+// avoiding a third registration for the same settled-process recovery.
+for (const { template, failureCut } of [
+  { template: 'minimal', failureCut: 'before-rename' },
+  { template: 'reference-customer', failureCut: 'after-namespace-mutation-before-flush' }
+] as const) {
+  test(`public ${template} init recovers its original generation and retains completed author work`, async () => withRetainedBunTestWorkspace('workspace-real-template-recovery-', async (container, run) => {
+    async function runChild(script: string): Promise<void> {
+      const { code, stdout, stderr } = await run(
+        ['--no-env-file', '-e', script], { cwd: process.cwd(), timeoutMs: 180_000, envMode: 'inherit' }
+      );
+      expect({ code, stderr, stdout: stdout.trim() }).toEqual({ code: 0, stderr: '', stdout: 'settled' });
+    }
     const root = path.join(container, 'workspace');
     const evidencePath = path.join(container, 'observed-payload.json');
     const common = `
@@ -59,6 +62,7 @@ for (const template of ['minimal', 'reference-customer'] as const) {
       import path from 'node:path';
       const root = ${JSON.stringify(root)};
       const template = ${JSON.stringify(template)};
+      const failureCut = ${JSON.stringify(failureCut)};
       const evidencePath = ${JSON.stringify(evidencePath)};
       ${observations}
     `;
@@ -66,13 +70,16 @@ for (const template of ['minimal', 'reference-customer'] as const) {
       import { mock } from 'bun:test';
       const physical = await import(${JSON.stringify(physicalModule)});
       const retain = physical.retainNoFollowFileTransaction;
-      const interrupted = new Error('real-template-before-plan-publication');
+      const interrupted = new Error('real-template-publication-interruption');
       let interruptions = 0;
-      const actor = physical.createRetainedNoFollowFileTransactionTestActorForTests({
-        beforeRename({ targetPath }) {
-          if (targetPath === path.join(root, 'sec.yaml')) { interruptions++; throw interrupted; }
-        }
-      });
+      const interruptSecYaml = ({ targetPath }) => {
+        if (targetPath === path.join(root, 'sec.yaml')) { interruptions++; throw interrupted; }
+      };
+      const actor = physical.createRetainedNoFollowFileTransactionTestActorForTests(
+        failureCut === 'before-rename'
+          ? { beforeRename: interruptSecYaml }
+          : { afterNamespaceMutationBeforeFlush: interruptSecYaml }
+      );
       // Replace only the function binding; original retained capabilities and
       // private issuance records are returned unchanged by their actual owner.
       mock.module(${JSON.stringify(physicalModule)}, () => ({ ...physical,
@@ -90,7 +97,15 @@ for (const template of ['minimal', 'reference-customer'] as const) {
       assert.deepEqual(stages, [journal.stageName]);
       const published = await snapshot(root, await controlNames());
       const staged = await snapshot(path.join(root, '.sec', stages[0]), new Set(['.sec/workspace-write-lease']));
-      assert.equal(published.has('sec.yaml'), false); assert.ok(staged.has('sec.yaml'));
+      if (failureCut === 'before-rename') {
+        assert.equal(published.has('sec.yaml'), false);
+        assert.ok(staged.has('sec.yaml'));
+      } else {
+        // The rename has happened but its durability barrier has not. The
+        // fresh process must adopt this exact inode/bytes rather than republish.
+        assert.ok(published.has('sec.yaml'));
+        assert.equal(staged.has('sec.yaml'), false);
+      }
       assert.ok(published.has('src') && published.has('tests'));
       assert.ok(published.has(CI_ARTIFACT_FILES.graphLock));
       assert.ok(published.has(CI_ARTIFACT_FILES.verificationReport));
@@ -147,5 +162,5 @@ for (const template of ['minimal', 'reference-customer'] as const) {
       assert.deepEqual(await fs.readFile(journalPath), journalBytes);
       console.log('settled');
     `);
-  });
+  }));
 }

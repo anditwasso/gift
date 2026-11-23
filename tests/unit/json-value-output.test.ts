@@ -1,27 +1,44 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
+import { format } from 'node:util';
 import { formatJsonFile, stringifyJsonValue } from '../../src/contracts/json-text.ts';
-import { formatJson } from '../../src/entry/cli/format-utils.ts';
+import { formatJson, printJsonOrText } from '../../src/entry/cli/format-utils.ts';
 
-for (const value of [undefined, () => 1, Symbol('value'), { toJSON() { return undefined; } }]) {
-  test('CLI and file output reject missing root values through the same standard-JSON boundary', () => {
-    assert.throws(() => stringifyJsonValue(value, 2), /JSON output must contain one JSON value/);
-    assert.throws(() => formatJsonFile(value), /JSON file must contain one JSON value/);
-    assert.throws(() => formatJson(value, { compact: true }), /CLI JSON output must contain one JSON value/);
-  });
-}
-
-test('the shared writer retains each consumer representation without becoming a canonicalizer', () => {
+test.serial('shared writer, standard JSON values and text selection keep their distinct output contracts', () => {
   const value = { b: 2, a: ['x', undefined, 3], ignored: undefined };
-  assert.equal(formatJson(value, { compact: false }), JSON.stringify(value, null, 2));
-  assert.equal(formatJson(value, { compact: true }), JSON.stringify(value));
-  assert.equal(formatJsonFile(value), formatJson(value, { compact: false }) + '\n');
+  assert.equal(formatJsonFile(value), JSON.stringify(value, null, 2) + '\n');
+  const log = console.log, lines: string[] = [];
+  console.log = (...args) => { lines.push(format(...args)); };
+  try {
+    printJsonOrText(undefined, { json: false, compact: false }, () => 'text');
+    assert.deepEqual(lines, ['text']);
+    for (const compact of [false, true]) {
+      lines.length = 0;
+      printJsonOrText(value, { json: true, compact }, () => assert.fail('text renderer invoked'));
+      assert.deepEqual(lines, [JSON.stringify(value, null, compact ? 0 : 2)]);
+    }
+  } finally { console.log = log; }
 });
 
-test('native serialization errors and user-thrown values are not wrapped or hidden', () => {
-  const reason = Object.freeze({ conversion: 'failed' }), value = { toJSON() { throw reason; } };
-  for (const write of [(input: unknown) => stringifyJsonValue(input, 2), formatJsonFile, (input: unknown) => formatJson(input, { compact: false })]) {
-    assert.throws(() => write(value), error => error === reason);
-    assert.throws(() => write(1n), TypeError);
+test.serial('root validation and native failures cannot become successful output frames', () => {
+  for (const value of [undefined, { toJSON() { return undefined; } }]) {
+    assert.throws(() => stringifyJsonValue(value, 2), /JSON output must contain one JSON value/);
   }
+  assert.throws(() => formatJsonFile(undefined), /JSON file must contain one JSON value/);
+  assert.throws(() => formatJson(undefined, { compact: true }), /CLI JSON output must contain one JSON value/);
+
+  const reason = Object.freeze({ conversion: 'failed' }), value = { toJSON() { throw reason; } };
+  assert.throws(() => stringifyJsonValue(value, 2), error => error === reason);
+
+  // CLI emission is a separate effect: invalid JSON must not write even one frame.
+  const log = console.log;
+  let writes = 0;
+  console.log = () => { writes++; };
+  try {
+    assert.throws(
+      () => printJsonOrText({ toJSON() { return undefined; } }, { json: true, compact: true }, () => assert.fail('text renderer invoked')),
+      TypeError
+    );
+    assert.equal(writes, 0);
+  } finally { console.log = log; }
 });

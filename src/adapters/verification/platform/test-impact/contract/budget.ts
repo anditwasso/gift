@@ -176,9 +176,6 @@ const slowTestSuiteDefinitions: readonly SlowTestSuiteDefinition[] = deepFreeze(
   slowPathSuite('contract-ci-lanes', 'tests/contract/ci-lanes.test.ts', 'ci-plan-and-selection', 180_000, {
     resourceClass: 'runtime-heavy'
   }),
-  slowPathSuite('contract-ci-trust-closure', 'tests/contract/ci-trust-closure-contract.test.ts', 'ci-trust-closure', 180_000, {
-    resourceClass: 'runtime-heavy'
-  }),
   slowPathSuite('unit-slow-test-selection', 'tests/unit/slow-test-selection.test.ts', 'test-impact-selection', 180_000, {
     resourceClass: 'runtime-heavy'
   }),
@@ -235,7 +232,7 @@ const slowTestSuiteDefinitions: readonly SlowTestSuiteDefinition[] = deepFreeze(
   ),
   slowPathSuite(
     'integration-upgrade-validation',
-    'tests/integration/validation.test.ts',
+    'tests/integration/upgrade-lifecycle.test.ts',
     'upgrade-transaction-validation',
     300_000,
     { resourceClass: 'runtime-heavy' }
@@ -268,33 +265,27 @@ const slowTestSuiteDefinitions: readonly SlowTestSuiteDefinition[] = deepFreeze(
     420_000,
     { parallelSafe: true, resourceClass: 'runtime-heavy' }
   ),
-  slowFileSuite('e2e-artifacts', 'artifacts', 'compiler-artifacts-e2e', 120_000, {
+  slowFileSuite('e2e-artifacts', 'cli/artifacts', 'compiler-artifacts-e2e', 120_000, {
     parallelSafe: true,
     resourceClass: 'runtime-heavy',
     prRiskBaseline: true
   }),
-  slowFileSuite('e2e-demo-doctor', 'demo-doctor', 'compiler-demo-doctor-e2e', 120_000, {
+  slowFileSuite('e2e-pipeline-end-to-end', 'workspace/reference-pipeline', 'compiler-pipeline-end-to-end-e2e', 540_000),
+  slowFileSuite('e2e-expanded-blocks', 'workspace/expanded-blocks', 'compiler-expanded-blocks-e2e', 360_000, { parallelSafe: true }),
+  slowFileSuite('e2e-explain', 'cli/explain', 'compiler-explain-e2e', 360_000, {
     parallelSafe: true,
     resourceClass: 'runtime-heavy'
   }),
-  slowFileSuite('e2e-dry-run-plan', 'dry-run-plan', 'compiler-dry-run-plan-e2e', 180_000, { parallelSafe: true }),
-  slowFileSuite('e2e-pipeline-end-to-end', 'end-to-end', 'compiler-pipeline-end-to-end-e2e'),
-  slowFileSuite('e2e-expanded-blocks', 'expanded-blocks', 'compiler-expanded-blocks-e2e', 180_000, { parallelSafe: true }),
-  slowFileSuite('e2e-explain', 'explain', 'compiler-explain-e2e', 120_000, {
-    parallelSafe: true,
-    resourceClass: 'runtime-heavy'
-  }),
-  slowFileSuite('e2e-graph', 'graph', 'compiler-graph-e2e', 120_000, { parallelSafe: true }),
   {
-    ...slowFileSuite('e2e-import-organizer-staged', 'import-organizer-staged', 'compiler-import-organizer-staged-e2e', 120_000, {
+    ...slowFileSuite('e2e-import-organizer-staged', 'development/import-organizer-staged', 'compiler-import-organizer-staged-e2e', 120_000, {
       parallelSafe: true
     }),
     files: [
-      e2eTestFile('import-organizer-staged'),
-      e2eTestFile('import-organizer-worktree-isolation')
+      e2eTestFile('development/import-organizer-staged'),
+      e2eTestFile('development/import-organizer-worktree-isolation')
     ]
   },
-  slowFileSuite('e2e-install-git-hooks', 'install-git-hooks', 'managed-git-hooks-e2e', 120_000, {
+  slowFileSuite('e2e-install-git-hooks', 'development/install-git-hooks-marker-digest', 'managed-git-hooks-e2e', 120_000, {
     parallelSafe: true
   }),
   ...[
@@ -303,7 +294,6 @@ const slowTestSuiteDefinitions: readonly SlowTestSuiteDefinition[] = deepFreeze(
     'source-races',
     'capacity',
     'capacity-retirement',
-    'marker-digest',
     'configured-path',
     'execution-sources',
     'transition-interruption',
@@ -319,38 +309,32 @@ const slowTestSuiteDefinitions: readonly SlowTestSuiteDefinition[] = deepFreeze(
     'bootstrap-remote-lineage'
   ].map((part) => slowFileSuite(
     `e2e-install-git-hooks-${part}`,
-    `install-git-hooks-${part}`,
+    `development/install-git-hooks-${part}`,
     'managed-git-hooks-e2e',
     120_000,
     { parallelSafe: true }
   )),
-  slowFileSuite('e2e-lanes', 'lanes', 'compiler-lanes-e2e', 120_000, { parallelSafe: true }),
-  slowFileSuite('e2e-manifest', 'manifest', 'compiler-manifest-e2e'),
-  slowFileSuite('e2e-pipeline', 'pipeline', 'compiler-pipeline-e2e'),
-  slowFileSuite('e2e-policy', 'policy', 'compiler-policy-e2e', 180_000, { parallelSafe: true }),
-  slowFileSuite('e2e-prisma-merge', 'prisma-merge', 'compiler-prisma-merge-e2e'),
-  slowFileSuite('e2e-private-registry', 'private-registry', 'compiler-private-registry-e2e'),
-  slowFileSuite('e2e-registry', 'registry', 'compiler-registry-e2e'),
-  slowFileSuite('e2e-repair', 'repair', 'compiler-repair-e2e', 180_000, { parallelSafe: true }),
-  slowFileSuite('e2e-summary', 'summary', 'compiler-summary-e2e', 120_000, {
+  slowFileSuite('e2e-manifest', 'workspace/override-manifest', 'compiler-manifest-e2e'),
+  slowFileSuite('e2e-pipeline', 'workspace/pipeline', 'compiler-pipeline-e2e'),
+  slowFileSuite('e2e-private-registry', 'workspace/private-registry', 'compiler-private-registry-e2e'),
+  slowFileSuite('e2e-registry', 'toolchain/registry', 'compiler-registry-e2e'),
+  slowFileSuite('e2e-repair', 'workspace/repair', 'compiler-repair-e2e', 180_000, { parallelSafe: true }),
+  slowFileSuite('e2e-summary', 'verification/summary', 'compiler-summary-e2e', 960_000, {
     parallelSafe: true,
     resourceClass: 'runtime-heavy'
   }),
   slowFileSuite(
     'e2e-ticket-semantic-vertical',
-    'semantic-runtime-contract',
+    'workspace/semantic-runtime-contract',
     'ticket-semantic-vertical',
     300_000
   ),
-  slowFileSuite('e2e-upgrade', 'upgrade', 'compiler-upgrade-e2e', 180_000, { parallelSafe: true }),
-  slowFileSuite('e2e-verify-lock', 'verification', 'compiler-verify-lock-e2e', 900_000, {
+  slowFileSuite('e2e-upgrade', 'workspace/upgrade', 'compiler-upgrade-e2e', 180_000, { parallelSafe: true }),
+  slowFileSuite('e2e-verify-lock', 'cli/verification', 'compiler-verify-lock-e2e', 900_000, {
     parallelSafe: true,
     prRiskBaseline: true
   }),
-  slowFileSuite('e2e-windows-appcontainer-executor', 'windows-appcontainer-executor', 'windows-appcontainer-native-e2e', 180_000, {
-    resourceClass: 'runtime-heavy'
-  }),
-  slowFileSuite('e2e-workspace', 'workspace', 'compiler-workspace-e2e', 120_000, { parallelSafe: true, prRiskBaseline: true })
+  slowFileSuite('e2e-workspace', 'cli/workspace', 'compiler-workspace-e2e', 120_000, { parallelSafe: true, prRiskBaseline: true })
 ]);
 
 // This index derives only from the immutable definitions above. Its maps never

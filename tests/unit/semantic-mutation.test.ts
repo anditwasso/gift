@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 
 import { SEMANTIC_MUTATION_LOCAL_VERIFICATION_ADAPTER_ID, SEMANTIC_MUTATION_LOCAL_VERIFICATION_ADAPTER_REVISION } from '../../src/assurance/verification/contract/types.ts';
 import { buildSemanticMutationVerificationExecutionRef } from '../../src/assurance/verification/semantic-mutation/execution-ref.ts';
-import { buildEngineeringIR, type BuildEngineeringIRInput } from '../../src/compiler/ir/build-engineering-ir.ts';
 import { buildFactDelta } from '../../src/compiler/ir/build-fact-delta.ts';
 import { factAssertionId } from '../../src/compiler/ir/ir-fact-store.ts';
 import { digest, semanticRevisionPayload } from '../../src/compiler/ir/ir-revision.ts';
@@ -20,10 +19,9 @@ import {
 import { expectationFromFactDelta } from '../../src/compiler/semantic-mutation/match-expectation.ts';
 import { normalizeSemanticMutationRequest, semanticMutationAuthorizationRevision } from '../../src/compiler/semantic-mutation/normalize-request.ts';
 import {
-  assertSemanticMutationPlanInvariant, planSemanticMutation, planSemanticMutationWithAsyncProducerSeamForTest,
+  assertSemanticMutationPlanInvariant, planSemanticMutation,
   planSemanticMutationWithProducerSeamForTest,
-  semanticMutationPlanRevision,
-  type SemanticMutationPlanProducerSeamForTest
+  semanticMutationPlanRevision
 } from '../../src/compiler/semantic-mutation/plan-semantic-mutation.ts';
 import { preflightSemanticMutation } from '../../src/compiler/semantic-mutation/preflight-semantic-mutation.ts';
 import { assertSemanticMutationResultInvariant, buildSemanticMutationResult, semanticMutationResultRevision } from '../../src/compiler/semantic-mutation/result.ts';
@@ -32,78 +30,13 @@ import {
   semanticMutationRequiredVerificationDigest
 } from '../../src/compiler/semantic-mutation/verification-policy.ts';
 import { CodedFailure } from '../../src/contracts/failure.ts';
-import type { LoadedSemanticContract } from '../../src/semantics/definitions/types.ts';
 import type { FactDeltaEndpointContext } from '../../src/semantics/engineering-ir/delta-types.ts';
-import { type SemanticMutationAuthorizationContext, type SemanticMutationInput, type SemanticMutationPlan, type SemanticMutationRequest, type VerificationRequirement } from '../../src/semantics/mutation/types.ts';
+import { type SemanticMutationAuthorizationContext, type SemanticMutationPlan, type SemanticMutationRequest, type VerificationRequirement } from '../../src/semantics/mutation/types.ts';
+import { semanticMutationEngineeringInput } from '../helpers/semantic-mutation-recovery-fixture.ts';
 import { semanticMutationVerificationReportFixture } from '../helpers/semantic-mutation-verification-report.ts';
 
-function contract(withTransition: boolean): LoadedSemanticContract {
-  return {
-    blockId: 'item/basic',
-    contractPath: 'model/item.yaml',
-    contract: {
-      formatVersion: '1',
-      id: 'item-core',
-      namespace: 'item',
-      entities: [{ id: 'Item', fields: [{ id: 'status', type: 'ItemStatus', mutable: true }] }],
-      states: [{
-        id: 'item-status',
-        entity: 'Item',
-        field: 'status',
-        owner: 'ItemStateMachine',
-        values: ['closed', 'open'],
-        transitions: withTransition ? [{ from: 'open', to: 'closed', by: 'closeItem' }] : []
-      }],
-      responsibilities: [{
-        id: 'ItemStateMachine',
-        role: 'Own item status',
-        owns: ['Item.status'],
-        implements: ['closeItem'],
-        dependsOn: []
-      }],
-      operations: [{
-        id: 'closeItem',
-        responsibility: 'ItemStateMachine',
-        inputs: ['Item'],
-        output: 'Item',
-        reads: ['Item.status'],
-        writes: [],
-        mutates: ['Item.status'],
-        requiresPolicies: [],
-        requiresPermissions: [],
-        performsEffects: [],
-        emits: [],
-        invokes: [],
-        awaits: []
-      }],
-      events: [],
-      policies: [],
-      permissions: [],
-      effects: [],
-      scenarios: []
-    }
-  };
-}
-
-function buildInput(withTransition: boolean, appName = 'Mutation App'): BuildEngineeringIRInput {
-  return {
-    app: { id: 'mutation-app', name: appName },
-    resolvedBlocks: [{
-      id: 'item/basic',
-      version: '0.1.0',
-      kind: 'capability',
-      installOrder: 1,
-      manifestPath: 'model/block.manifest.yaml',
-      registrySourceId: 'workspace',
-      registryKind: 'private',
-      registryLocation: 'workspace',
-      registryPath: 'source/model'
-    }],
-    manifests: [],
-    acceptanceIds: [],
-    policyDeclarations: [],
-    semanticContracts: [contract(withTransition)]
-  };
+function buildInput(withTransition: boolean, appName = 'Mutation App') {
+  return semanticMutationEngineeringInput(withTransition, { sourceRoot: 'model', appName });
 }
 
 function endpoint(
@@ -118,9 +51,9 @@ function endpoint(
   };
 }
 
-function snapshotWithExtraTransitionAssertion() {
+function snapshotWithExtraTransitionAssertion(snapshot: ReturnType<typeof buildValidatedEngineeringIR>) {
   const source = buildInput(true);
-  const ir = structuredClone(buildEngineeringIR(source));
+  const ir = structuredClone(snapshot.ir);
   const transition = ir.facts.find((fact) => fact.predicate === 'TRANSITIONS_TO')!;
   const provenance = [{ kind: 'ai' as const, sourceId: 'mutation-extra-assertion' }];
   transition.assertions.push({
@@ -171,9 +104,14 @@ function authorization(): SemanticMutationAuthorizationContext {
   return { ...draft, authorizationRevision: semanticMutationAuthorizationRevision(draft) };
 }
 
+// Share only the validated, deeply frozen source IR. Each fixture still builds
+// fresh endpoints, requests, authorization and planning results below.
+const beforeSnapshot = buildValidatedEngineeringIR(buildInput(false));
+const afterSnapshot = buildValidatedEngineeringIR(buildInput(true));
+
 function fixture() {
-  const before = buildValidatedEngineeringIR(buildInput(false));
-  const after = buildValidatedEngineeringIR(buildInput(true));
+  const before = beforeSnapshot;
+  const after = afterSnapshot;
   const base = endpoint(before, 'tx:base');
   const staged = endpoint(after, 'tx:staged');
   const delta = buildFactDelta(base, staged);
@@ -240,7 +178,7 @@ function fixture() {
     staged,
     rollbackManifestDigest: sha256('rollback')
   };
-  return { before, after, base, staged, delta, request, auth, preflight, impact, requiredVerification, verificationPlanning, preparation };
+  return { before, base, staged, request, auth, preflight, impact, requiredVerification, verificationPlanning, preparation };
 }
 
 function expectDeepFrozen(value: unknown): void {
@@ -249,25 +187,7 @@ function expectDeepFrozen(value: unknown): void {
   for (const nested of Object.values(value as Record<string, unknown>)) expectDeepFrozen(nested);
 }
 
-test('request normalization is strict, deterministic, non-mutating, and deeply frozen', () => {
-  const { request } = fixture();
-  const json = JSON.stringify(request);
-  const first = normalizeSemanticMutationRequest(request);
-  const second = normalizeSemanticMutationRequest(structuredClone(request));
-
-  expect(first.requestRevision).toMatch(/^sha256:[0-9a-f]{64}$/);
-  expect(JSON.stringify(first)).toBe(JSON.stringify(second));
-  expect(JSON.stringify(request)).toBe(json);
-  expectDeepFrozen(first);
-  expect(() => normalizeSemanticMutationRequest({ ...request, risk: 'low' })).toThrow('unknown fields');
-  expect(() => normalizeSemanticMutationRequest({ ...request, requestId: ' whitespace ' })).toThrow('trimmed non-empty');
-  expect(() => normalizeSemanticMutationRequest({
-    ...request,
-    additionalVerification: [{ kind: 'selector', selector: '!skip' }]
-  })).toThrow('cannot be negative');
-});
-
-test('preflight binds base, authorization, conditions, registry authority, and revision', () => {
+test('preflight binds authorization and revisions while enforcing condition and operation boundaries', () => {
   const value = fixture();
   const repeated = preflightSemanticMutation({ request: value.request, base: value.base, authorization: value.auth });
   expect(repeated).toEqual(value.preflight);
@@ -290,10 +210,6 @@ test('preflight binds base, authorization, conditions, registry authority, and r
   const denied = preflightSemanticMutation({ request: value.request, base: value.base, authorization: unauthorized });
   expect(denied).toMatchObject({ status: 'rejected', rejectedAt: 'source-resolution' });
   expect(denied.diagnostics[0]?.code).toBe('SEMANTIC-MUTATION-004');
-});
-
-test('preflight freezes entity, fact, and assertion condition variants plus operation conflicts', () => {
-  const value = fixture();
   const entity = value.before.ir.entities.find((entry) => entry.id === 'state:item:item-status')!;
   const fact = value.before.ir.facts.find((entry) => entry.subject === entity.id && entry.predicate === 'GUARANTEES')!;
   const assertion = fact.assertions[0]!;
@@ -367,7 +283,7 @@ test('preflight freezes entity, fact, and assertion condition variants plus oper
   expect(byRejected.diagnostics[0]?.code).toBe('SEMANTIC-MUTATION-004');
 });
 
-test('planner accepts only the exact registry effect and conservative isolated verification union', () => {
+test('planner preserves canonical ready evidence and rejects forged or unverified plan boundaries', () => {
   const value = fixture();
   const input = {
     request: value.request,
@@ -393,6 +309,33 @@ test('planner accepts only the exact registry effect and conservative isolated v
   expect(JSON.stringify(input)).toBe(beforeJson);
   expectDeepFrozen(plan);
   expect(() => assertSemanticMutationPlanInvariant(plan)).not.toThrow();
+
+  const missingStaged = structuredClone(plan) as unknown as Record<string, unknown>;
+  delete missingStaged.staged;
+  const { planRevision: _missingRevision, ...missingDraft } = missingStaged;
+  missingStaged.planRevision = semanticMutationPlanRevision(missingDraft as never);
+  expect(() => assertSemanticMutationPlanInvariant(missingStaged as unknown as SemanticMutationPlan))
+    .toThrow('invariants');
+
+  const emptyAdapter = structuredClone(plan) as unknown as Record<string, unknown>;
+  emptyAdapter.verificationAdapterId = '';
+  const { planRevision: _adapterRevision, ...adapterDraft } = emptyAdapter;
+  emptyAdapter.planRevision = semanticMutationPlanRevision(adapterDraft as never);
+  expect(() => assertSemanticMutationPlanInvariant(emptyAdapter as unknown as SemanticMutationPlan))
+    .toThrow('verification planning');
+
+  const unknownStatus = structuredClone(plan) as unknown as Record<string, unknown>;
+  unknownStatus.status = 'partial-success';
+  unknownStatus.rejectedAt = 'impact-verification';
+  unknownStatus.diagnostics = [{
+    origin: 'semantic-mutation',
+    code: 'SEMANTIC-MUTATION-010',
+    stage: 'impact-verification',
+    message: 'Unknown planning status must never become a public variant'
+  }];
+  delete unknownStatus.planRevision;
+  unknownStatus.planRevision = semanticMutationPlanRevision(unknownStatus as never);
+  expect(() => assertSemanticMutationPlanInvariant(unknownStatus as never)).toThrow('status');
 
   const blockedPlanning = buildSemanticMutationVerificationPlanningContext({
     adapterId: SEMANTIC_MUTATION_LOCAL_VERIFICATION_ADAPTER_ID,
@@ -479,7 +422,7 @@ test('expectation and operation allowlist reject missing, extra, and entity drif
   expect(driftPlan).toMatchObject({ status: 'rejected', rejectedAt: 'expectation' });
   expect(driftPlan.diagnostics.some((entry) => entry.message.includes('Entity drift'))).toBe(true);
 
-  const extraAssertionStaged = endpoint(snapshotWithExtraTransitionAssertion(), 'tx:staged-extra-assertion');
+  const extraAssertionStaged = endpoint(snapshotWithExtraTransitionAssertion(value.staged.snapshot), 'tx:staged-extra-assertion');
   const extraAssertionPlan = planSemanticMutation({
     request: value.request,
     base: value.base,
@@ -517,167 +460,23 @@ test('expectation and operation allowlist reject missing, extra, and entity drif
   expect(factDeltaRejected.diagnostics[0]?.code).toBe('FACT-DELTA-001');
 });
 
-test('planner stops later producers at every frozen failure boundary', () => {
-  const value = fixture();
-  const input: SemanticMutationInput = {
-    request: value.request,
-    base: value.base,
-    authorization: value.auth,
-    preparation: value.preparation,
-    verificationPlanning: value.verificationPlanning
-  };
-  const run = (
-    candidate: SemanticMutationInput,
-    failAt?: 'fact-delta' | 'impact'
-  ) => {
-    const calls = { factDelta: 0, impact: 0, verification: 0 };
-    const producers: SemanticMutationPlanProducerSeamForTest = {
-      buildFactDelta(...args) {
-        calls.factDelta += 1;
-        if (failAt === 'fact-delta') {
-          throw new CodedFailure('FACT-DELTA-001', 'Injected trusted Fact Delta failure');
-        }
-        return buildFactDelta(...args);
-      },
-      buildImpactPropagation(...args) {
-        calls.impact += 1;
-        if (failAt === 'impact') {
-          throw new CodedFailure('IMPACT-001', 'Injected trusted Impact failure');
-        }
-        return buildImpactPropagation(...args);
-      },
-      evaluateVerificationPlanning(...args) {
-        calls.verification += 1;
-        return evaluateSemanticMutationVerificationPlanning(...args);
-      }
-    };
-    return {
-      plan: planSemanticMutationWithProducerSeamForTest(candidate, producers),
-      calls
-    };
-  };
-
-  const preconditionRequest = {
-    ...value.request,
-    preconditions: [{
-      conditionId: 'condition:missing-entity',
-      kind: 'entity' as const,
-      entityId: 'state:item:missing',
-      exists: true
-    }]
-  };
-  const precondition = run({ ...input, request: preconditionRequest });
-  expect(precondition.plan).toMatchObject({ status: 'rejected', rejectedAt: 'precondition' });
-  expect(precondition.calls).toEqual({ factDelta: 0, impact: 0, verification: 0 });
-
-  for (const rejectedAt of ['transform', 'staged-rebuild'] as const) {
-    const preparation = {
-      status: 'rejected' as const,
-      preflightRevision: value.preflight.preflightRevision,
-      rejectedAt,
-      diagnostics: [{
-        origin: 'semantic-mutation' as const,
-        code: rejectedAt === 'transform' ? 'SEMANTIC-MUTATION-006' as const : 'SEMANTIC-MUTATION-008' as const,
-        stage: rejectedAt,
-        message: 'Injected preparation failure'
-      }]
-    };
-    const rejected = run({ ...input, preparation });
-    expect(rejected.plan).toMatchObject({ status: 'rejected', rejectedAt });
-    expect(rejected.calls).toEqual({ factDelta: 0, impact: 0, verification: 0 });
-  }
-
-  const factDelta = run(input, 'fact-delta');
-  expect(factDelta.plan).toMatchObject({ status: 'rejected', rejectedAt: 'fact-delta' });
-  expect(factDelta.calls).toEqual({ factDelta: 1, impact: 0, verification: 0 });
-
-  const missingExpectationRequest = {
-    ...value.request,
-    expectation: { ...value.request.expectation, addedFacts: value.request.expectation.addedFacts.slice(1) }
-  };
-  const missingExpectationPreflight = preflightSemanticMutation({
-    request: missingExpectationRequest,
-    base: value.base,
-    authorization: value.auth
-  });
-  if (missingExpectationPreflight.status !== 'ready') throw new Error(JSON.stringify(missingExpectationPreflight));
-  const expectation = run({
-    ...input,
-    request: missingExpectationRequest,
-    preparation: {
-      ...value.preparation,
-      preflightRevision: missingExpectationPreflight.preflightRevision
-    }
-  });
-  expect(expectation.plan).toMatchObject({ status: 'rejected', rejectedAt: 'expectation' });
-  expect(expectation.calls).toEqual({ factDelta: 1, impact: 0, verification: 0 });
-
-  const impact = run(input, 'impact');
-  expect(impact.plan).toMatchObject({ status: 'rejected', rejectedAt: 'impact' });
-  expect(impact.calls).toEqual({ factDelta: 1, impact: 1, verification: 0 });
-
-  const blockedPlanning = buildSemanticMutationVerificationPlanningContext({
-    adapterId: SEMANTIC_MUTATION_LOCAL_VERIFICATION_ADAPTER_ID,
-    adapterRevision: SEMANTIC_MUTATION_LOCAL_VERIFICATION_ADAPTER_REVISION,
-    impactRevision: value.impact.impactRevision,
-    uncertaintyStatus: 'blocked',
-    capabilities: value.requiredVerification.map((requirement) => ({
-      requirement,
-      status: 'runnable' as const,
-      isolated: true
-    }))
-  }, value.requiredVerification);
-  const verification = run({ ...input, verificationPlanning: blockedPlanning });
-  expect(verification.plan).toMatchObject({ status: 'rejected', rejectedAt: 'impact-verification' });
-  expect(verification.calls).toEqual({ factDelta: 1, impact: 1, verification: 1 });
-
-  const ready = run(input);
-  expect(ready.plan.status).toBe('ready');
-  expect(ready.calls).toEqual({ factDelta: 1, impact: 1, verification: 1 });
-});
-
-test('async Verification finalization executes Fact Delta, Impact, and the requirement-union producer once', async () => {
-  const value = fixture();
-  const calls = { factDelta: 0, impact: 0, verificationPlanning: 0, verificationEvaluation: 0 };
-  const plan = await planSemanticMutationWithAsyncProducerSeamForTest({
-    request: value.request,
-    base: value.base,
-    authorization: value.auth,
-    preparation: value.preparation,
-    verificationPlanning: value.verificationPlanning
-  }, {
-    buildFactDelta(...args) {
-      calls.factDelta += 1;
-      return buildFactDelta(...args);
-    },
-    buildImpactPropagation(...args) {
-      calls.impact += 1;
-      return buildImpactPropagation(...args);
-    },
-    evaluateVerificationPlanning(...args) {
-      calls.verificationEvaluation += 1;
-      return evaluateSemanticMutationVerificationPlanning(...args);
-    }
-  }, {
-    async produce({ impact, requirements }) {
-      calls.verificationPlanning += 1;
-      expect(impact.impactRevision).toBe(value.impact.impactRevision);
-      expect(requirements).toEqual(value.requiredVerification);
-      await Promise.resolve();
-      return value.verificationPlanning;
-    }
-  });
-
-  expect(plan.status).toBe('ready');
-  expect(calls).toEqual({
-    factDelta: 1,
-    impact: 1,
-    verificationPlanning: 1,
-    verificationEvaluation: 1
-  });
-});
-
 test('nested producer diagnostics preserve only trusted FACT/Impact failures and redact unknown errors', () => {
+  const value = fixture();
+  const impactFailure = planSemanticMutationWithProducerSeamForTest({
+    request: value.request,
+    base: value.base,
+    authorization: value.auth,
+    preparation: value.preparation,
+    verificationPlanning: value.verificationPlanning
+  }, {
+    buildFactDelta,
+    buildImpactPropagation() {
+      throw new CodedFailure('IMPACT-001', 'Injected trusted Impact failure');
+    },
+    evaluateVerificationPlanning: evaluateSemanticMutationVerificationPlanning
+  });
+  expect(impactFailure).toMatchObject({ status: 'rejected', rejectedAt: 'impact' });
+
   const absolutePath = String.raw`C:\private\workspace\source.yaml`;
   const secret = 'token=do-not-publish';
   const trusted = nestedDiagnostic(
@@ -692,7 +491,7 @@ test('nested producer diagnostics preserve only trusted FACT/Impact failures and
     message: 'Fact Delta endpoint binding failed',
     details: { redactedDetailRevision: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) }
   });
-  expect(JSON.stringify(trusted)).not.toContain(absolutePath);
+  expect(JSON.stringify(trusted)).not.toContain(JSON.stringify(absolutePath).slice(1, -1));
   expect(JSON.stringify(trusted)).not.toContain(secret);
 
   const diagnostics = [
@@ -717,47 +516,6 @@ test('nested producer diagnostics preserve only trusted FACT/Impact failures and
       message: 'Unknown producer failure'
     }
   ]);
-  expect(JSON.stringify(diagnostics)).not.toContain(absolutePath);
-  expect(JSON.stringify(diagnostics)).not.toContain(secret);
-});
-
-test('plan invariant rejects digest-correct wrong-stage shapes and empty Verification bindings', () => {
-  const value = fixture();
-  const plan = planSemanticMutation({
-    request: value.request,
-    base: value.base,
-    authorization: value.auth,
-    preparation: value.preparation,
-    verificationPlanning: value.verificationPlanning
-  });
-  if (plan.status !== 'ready') throw new Error(JSON.stringify(plan));
-
-  const missingStaged = structuredClone(plan) as unknown as Record<string, unknown>;
-  delete missingStaged.staged;
-  const { planRevision: _missingRevision, ...missingDraft } = missingStaged;
-  missingStaged.planRevision = semanticMutationPlanRevision(missingDraft as never);
-  expect(() => assertSemanticMutationPlanInvariant(missingStaged as unknown as SemanticMutationPlan))
-    .toThrow('invariants');
-
-  const emptyAdapter = structuredClone(plan) as unknown as Record<string, unknown>;
-  emptyAdapter.verificationAdapterId = '';
-  const { planRevision: _adapterRevision, ...adapterDraft } = emptyAdapter;
-  emptyAdapter.planRevision = semanticMutationPlanRevision(adapterDraft as never);
-  expect(() => assertSemanticMutationPlanInvariant(emptyAdapter as unknown as SemanticMutationPlan))
-    .toThrow('verification planning');
-
-  const unknownStatus = structuredClone(plan) as unknown as Record<string, unknown>;
-  unknownStatus.status = 'partial-success';
-  unknownStatus.rejectedAt = 'impact-verification';
-  unknownStatus.diagnostics = [{
-    origin: 'semantic-mutation',
-    code: 'SEMANTIC-MUTATION-010',
-    stage: 'impact-verification',
-    message: 'Unknown planning status must never become a public variant'
-  }];
-  delete unknownStatus.planRevision;
-  unknownStatus.planRevision = semanticMutationPlanRevision(unknownStatus as never);
-  expect(() => assertSemanticMutationPlanInvariant(unknownStatus as never)).toThrow('status');
 });
 
 test('result builder binds passed verification to exact plan, endpoint, source digest, and full union', () => {

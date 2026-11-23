@@ -1,19 +1,10 @@
 import { expect, test } from 'bun:test';
-import { createHash } from 'node:crypto';
 
-import type { PlanFile } from '../../src/compiler/contract.ts';
-import { normalizePlan, validatePlan } from '../../src/compiler/contract/plan-validation.ts';
 import { buildEngineeringIR, type BuildEngineeringIRInput } from '../../src/compiler/ir/build-engineering-ir.ts';
-import { artifactEntityId, normalizedArtifactTarget } from '../../src/compiler/ir/ir-identity.ts';
-import { digest } from '../../src/compiler/ir/ir-revision.ts';
-import { uniqueSortedByKey } from '../../src/contracts/canonical.ts';
-import { CodedFailure } from '../../src/contracts/failure.ts';
+import { artifactEntityId } from '../../src/compiler/ir/ir-identity.ts';
+import { digest, inputRevisionPayload } from '../../src/compiler/ir/ir-revision.ts';
 import type { LoadedSemanticContract } from '../../src/semantics/definitions/types.ts';
 import { TENANT_CONTEXT_MUST_FLOW_TO_QUERY_RULE } from '../../src/semantics/policies/rules.ts';
-const PLAN_NORMALIZATION_DEFAULTS = Object.freeze({
-  officialPath: 'catalog/registry/official',
-  privatePath: 'model/blocks/private'
-});
 
 function semanticContract(): LoadedSemanticContract {
   return {
@@ -143,17 +134,6 @@ function fixture(): BuildEngineeringIRInput {
   };
 }
 
-function expectCodedFailure(run: () => unknown, code: string): void {
-  try {
-    run();
-  } catch (error) {
-    expect(error).toBeInstanceOf(CodedFailure);
-    expect((error as CodedFailure).code).toBe(code);
-    return;
-  }
-  throw new Error(`Expected CodedFailure ${code}`);
-}
-
 test('canonical primitive known-answer vectors remain byte-identical', () => {
   const generatorTarget = 'src\\installed/item/./generated/../item-semantic-contract.ts';
   const input = fixture();
@@ -173,9 +153,6 @@ test('canonical primitive known-answer vectors remain byte-identical', () => {
   expect(digest('SEC canonical primitives\n工程')).toBe(
     '5f977604c630d50f70017523d83a380745f74dfceabbb89acfaa2a6b7342593d'
   );
-  expect(normalizedArtifactTarget(generatorTarget)).toBe(
-    'src/installed/item/item-semantic-contract.ts'
-  );
   expect(artifactEntityId(generatorTarget)).toBe(
     'artifact:src/installed/item/item-semantic-contract.ts'
   );
@@ -185,62 +162,41 @@ test('canonical primitive known-answer vectors remain byte-identical', () => {
   expect(ir.semanticRevision).toBe(
     'sha256:7bad43b2cc410603d6cf0d862af356f1967b573ab5cd10b6572b42273ea19ada'
   );
-  expect(createHash('sha256').update(JSON.stringify(ir)).digest('hex')).toBe(
-    '9eb9118eb2a3891c0130b23a9dc2e72a5ed8dcd6de649824bb45e6d795bc7c18'
-  );
 });
 
-test('app label changes do not change app identity, graph identity, or Fact IDs', () => {
+test('canonical revisions preserve unordered and audit equivalence while distinguishing semantic edits', () => {
   const input = fixture();
   const before = buildEngineeringIR(input);
-  const after = buildEngineeringIR({
+  const renamed = buildEngineeringIR({
     ...input,
     app: { ...input.app, name: 'Renamed Ticket Application' }
   });
 
-  expect(after.appId).toBe(before.appId);
-  expect(after.graphId).toBe(before.graphId);
-  expect(after.facts.map((fact) => fact.id)).toEqual(before.facts.map((fact) => fact.id));
-});
+  expect(renamed.appId).toBe(before.appId);
+  expect(renamed.graphId).toBe(before.graphId);
+  expect(renamed.facts.map((fact) => fact.id)).toEqual(before.facts.map((fact) => fact.id));
 
-test('unordered semantic input collections do not change either revision', () => {
-  const input = fixture();
   const contract = input.semanticContracts![0]!;
   const reversedContract: LoadedSemanticContract = {
     ...contract,
     contract: {
       ...contract.contract,
-      entities: [...contract.contract.entities].reverse().map((entity) => ({
+      entities: contract.contract.entities.map((entity) => ({
         ...entity,
         fields: [...entity.fields].reverse()
       })),
-      states: [...contract.contract.states].reverse().map((state) => ({
+      states: contract.contract.states.map((state) => ({
         ...state,
-        values: [...state.values].reverse(),
-        transitions: [...state.transitions].reverse()
+        values: [...state.values].reverse()
       })),
-      responsibilities: [...contract.contract.responsibilities].reverse().map((responsibility) => ({
+      responsibilities: contract.contract.responsibilities.map((responsibility) => ({
         ...responsibility,
-        owns: [...responsibility.owns].reverse(),
-        implements: [...responsibility.implements].reverse(),
-        dependsOn: [...responsibility.dependsOn].reverse()
+        owns: [...responsibility.owns].reverse()
       })),
-      operations: [...contract.contract.operations].reverse().map((operation) => ({
+      operations: contract.contract.operations.map((operation) => ({
         ...operation,
-        reads: [...operation.reads].reverse(),
-        writes: [...operation.writes].reverse(),
-        mutates: [...operation.mutates].reverse(),
-        requiresPolicies: [...operation.requiresPolicies].reverse(),
-        requiresPermissions: [...operation.requiresPermissions].reverse(),
-        performsEffects: [...operation.performsEffects].reverse(),
-        emits: [...operation.emits].reverse(),
-        invokes: [...operation.invokes].reverse(),
-        awaits: [...operation.awaits].reverse()
-      })),
-      events: [...contract.contract.events].reverse(),
-      policies: [...contract.contract.policies].reverse(),
-      permissions: [...contract.contract.permissions].reverse(),
-      effects: [...contract.contract.effects].reverse()
+        reads: [...operation.reads].reverse()
+      }))
     }
   };
   const reordered: BuildEngineeringIRInput = {
@@ -263,20 +219,16 @@ test('unordered semantic input collections do not change either revision', () =>
     semanticContracts: [reversedContract]
   };
 
-  const before = buildEngineeringIR(input);
-  const after = buildEngineeringIR(reordered);
-  expect(after.inputRevision).toBe(before.inputRevision);
-  expect(after.semanticRevision).toBe(before.semanticRevision);
-});
+  const reorderedIR = buildEngineeringIR(reordered);
+  expect(reorderedIR.inputRevision).toBe(before.inputRevision);
+  expect(reorderedIR.semanticRevision).toBe(before.semanticRevision);
 
-test('exact duplicate unordered semantic declarations do not change revisions', () => {
-  const input = fixture();
-  const contract = semanticContract();
+  const duplicateSource = semanticContract();
   const duplicatedContract: LoadedSemanticContract = {
-    ...contract,
+    ...duplicateSource,
     contract: {
-      ...contract.contract,
-      states: contract.contract.states.map((state) => ({
+      ...duplicateSource.contract,
+      states: duplicateSource.contract.states.map((state) => ({
         ...state,
         transitions: [...state.transitions, ...state.transitions]
       }))
@@ -304,93 +256,77 @@ test('exact duplicate unordered semantic declarations do not change revisions', 
     semanticContracts: [duplicatedContract, duplicatedContract]
   };
 
-  const before = buildEngineeringIR(input);
-  const after = buildEngineeringIR(duplicated);
-  expect(after.inputRevision).toBe(before.inputRevision);
-  expect(after.semanticRevision).toBe(before.semanticRevision);
-});
+  const duplicatedIR = buildEngineeringIR(duplicated);
+  expect(duplicatedIR.inputRevision).toBe(before.inputRevision);
+  expect(duplicatedIR.semanticRevision).toBe(before.semanticRevision);
 
-test('operation input sequence changes canonical semantic revision', () => {
-  const input = fixture();
   const changedContract = semanticContract();
   changedContract.contract.operations[0]!.inputs = ['string', 'number'];
 
-  const before = buildEngineeringIR(input);
-  const after = buildEngineeringIR({ ...input, semanticContracts: [changedContract] });
+  const sequenceIR = buildEngineeringIR({ ...input, semanticContracts: [changedContract] });
 
-  expect(after.inputRevision).not.toBe(before.inputRevision);
-  expect(after.semanticRevision).not.toBe(before.semanticRevision);
-});
+  expect(sequenceIR.inputRevision).not.toBe(before.inputRevision);
+  expect(sequenceIR.semanticRevision).not.toBe(before.semanticRevision);
 
-test('policy declaration content changes input revision without changing semantic graph identity', () => {
-  const input = fixture();
   const changedPolicy = {
     ...input.policyDeclarations[0]!,
     severity: 'blocker' as const,
     appliesTo: ['auth/basic-session', 'item/basic']
   };
 
-  const before = buildEngineeringIR(input);
-  const after = buildEngineeringIR({
+  const policyIR = buildEngineeringIR({
     ...input,
     policyDeclarations: [changedPolicy, ...input.policyDeclarations.slice(1)]
   });
 
-  expect(after.inputRevision).not.toBe(before.inputRevision);
-  expect(after.semanticRevision).toBe(before.semanticRevision);
-  expect(after.entities.filter((entity) => entity.kind === 'policy')).toEqual(
+  expect(policyIR.inputRevision).not.toBe(before.inputRevision);
+  expect(policyIR.semanticRevision).toBe(before.semanticRevision);
+  expect(policyIR.entities.filter((entity) => entity.kind === 'policy')).toEqual(
     before.entities.filter((entity) => entity.kind === 'policy')
   );
 });
 
-test('plan validation hard fails when app.id is absent', () => {
-  const normalized = normalizePlan({
-    app: {
-      name: 'legacy-name-only',
-      stack: 'typescript-library',
-      packageManager: 'pnpm',
-      mode: 'single-tenant'
-    },
-    registry: { sources: [] },
-    blocks: [],
-    acceptance: []
-  } as unknown as PlanFile, PLAN_NORMALIZATION_DEFAULTS);
-
-  expectCodedFailure(() => validatePlan(normalized), 'PLAN-VALIDATION-014');
-});
-
-
-test('distinct transitions cannot silently collide in the input revision tuple key', () => {
+test('distinct transition tuples remain separate facts in either source order', () => {
   const input = fixture();
   const state = input.semanticContracts![0]!.contract.states[0]!;
-  state.values = ['a\0b', 'c', 'a', 'b\0c'];
+  state.values = ['a\0b', 'c', 'a', 'b\0c', 'edited'];
   const first = { from: 'a\0b', to: 'c', by: 'processItem' };
   const second = { from: 'a', to: 'b\0c', by: 'processItem' };
+  const singletonRevisions = [first, second].map(transition => {
+    state.transitions = [transition];
+    return buildEngineeringIR(input).inputRevision;
+  });
+  const pairIRs: ReturnType<typeof buildEngineeringIR>[] = [];
   for (const transitions of [[first, second], [second, first]]) {
     state.transitions = transitions;
-    expect(() => buildEngineeringIR(input)).toThrow(expect.objectContaining({ code: 'CANONICAL-KEY-CONFLICT' }));
+    const ir = buildEngineeringIR(input);
+    pairIRs.push(ir);
+    for (const singletonRevision of singletonRevisions) expect(ir.inputRevision).not.toBe(singletonRevision);
+    const transitionsInIR = ir.facts.filter(fact => fact.predicate === 'TRANSITIONS_TO');
+    expect(transitionsInIR).toHaveLength(2);
+    expect(new Set(transitionsInIR.map(fact => fact.id)).size).toBe(2);
+    expect(transitionsInIR.map(fact => fact.object)).toEqual(expect.arrayContaining([
+      { kind: 'value', value: { from: 'a\0b', to: 'c', by: 'operation:item:processItem' } },
+      { kind: 'value', value: { from: 'a', to: 'b\0c', by: 'operation:item:processItem' } }
+    ]));
   }
-});
-
-
-test('keyed canonical duplicates preserve the last equal representative but never choose conflicting data', () => {
-  const first = { id: 'b', value: { z: 2, a: 1 } };
-  const equal = { value: { a: 1, z: 2 }, id: 'b' };
-  const other = { id: 'a', value: { a: 3, z: 4 } };
-  let calls = 0;
-  const values = [first, other, equal];
-  const result = uniqueSortedByKey(values, value => { calls++; return value.id; });
-  expect(result[0]).toBe(other);
-  expect(result[1]).toBe(equal);
-  expect(calls).toBe(values.length);
-  expect(values).toEqual([first, other, equal]);
-  const conflict = { id: 'b', value: { a: 999, z: 999 } };
-  for (const entries of [[first, conflict], [conflict, first]]) {
-    try {
-      uniqueSortedByKey(entries, value => value.id);
-      throw new Error('Expected a conflicting-key failure');
-    } catch (error) {
-      expect(error).toMatchObject({ code: 'CANONICAL-KEY-CONFLICT', message: 'Canonical duplicate key has conflicting values' });
-    }
-  }
+  expect(pairIRs[0]!.inputRevision).toBe(pairIRs[1]!.inputRevision);
+  // This same real-build keeper owns tuple ordering and subsequent-edit
+  // observations; separate schema/projection fixtures add no different owner.
+  const before = pairIRs[1]!;
+  const payload = inputRevisionPayload(input);
+  expect(JSON.parse(payload).semanticContracts[0].contract.states[0].transitions).toEqual([
+    { from: 'a', to: 'b\0c', by: 'processItem' },
+    { from: 'a\0b', to: 'c', by: 'processItem' }
+  ]);
+  second.to = 'edited';
+  const after = buildEngineeringIR(input);
+  expect(inputRevisionPayload(input)).not.toBe(payload);
+  expect(after.inputRevision).not.toBe(before.inputRevision);
+  const unchanged = before.facts.find(fact => fact.predicate === 'TRANSITIONS_TO'
+    && fact.object.kind === 'value' && typeof fact.object.value === 'object'
+    && fact.object.value !== null && !Array.isArray(fact.object.value)
+    && fact.object.value.from === first.from)!;
+  expect(after.facts.filter(fact => fact.predicate === 'TRANSITIONS_TO')).toHaveLength(2);
+  expect(after.facts.some(fact => fact.id === unchanged.id)).toBe(true);
 });

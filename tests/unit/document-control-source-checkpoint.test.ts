@@ -1,12 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { expect, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
 
 import type { DevelopmentCommitAdmission } from '../../src/adapters/self-hosting/development/commit-admission/operation.ts';
 import { runDevelopmentCommit } from '../../src/adapters/self-hosting/development/commit/operation.ts';
+import { withAcquiredResource } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { decodeDocumentControlCommand, validateSourceCheckpointStatusRequest } from '../../src/adapters/self-hosting/control/documentation/document-control-cli.ts';
 import { projectStatusContinuation } from '../../src/adapters/self-hosting/control/documentation/document-control-plane-contract.ts';
@@ -18,11 +20,8 @@ function git(root: string, args: string[]): string {
   return result.stdout.trim();
 }
 
-async function fixture() {
-  const root = await mkdtemp(path.join(tmpdir(), 'sec-source-checkpoint-status-'));
+async function prepareRepository(root: string): Promise<void> {
   git(root, ['init', '--quiet', '--initial-branch=main']);
-  git(root, ['config', 'user.name', 'SEC Tests']);
-  git(root, ['config', 'user.email', 'tests@example.com']);
   await mkdir(path.join(root, 'config/repository'), { recursive: true });
   await writeFile(path.join(root, 'config/repository/current-state.yaml'), `schema: sec-current-state-live-v1
 resolver:
@@ -37,10 +36,55 @@ stableFacts: {}
   await writeFile(path.join(root, 'owned.txt'), 'base\n');
   await writeFile(path.join(root, 'other.txt'), 'other\n');
   git(root, ['add', '.']);
-  git(root, ['commit', '--quiet', '-m', 'base']);
-  const base = git(root, ['rev-parse', 'HEAD']);
+  git(root, ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com', 'commit', '--quiet', '-m', 'base']);
   git(root, ['checkout', '--quiet', '-b', 'source-checkpoint']);
+}
+
+type PreparedSourceCheckpoint = Readonly<{ root: string; base: string }>;
+let preparedRepository: Promise<PreparedSourceCheckpoint> | undefined;
+async function retainedPreparedRepository(): Promise<PreparedSourceCheckpoint> {
+  if (preparedRepository !== undefined) return preparedRepository;
+  const preparing = (async () => {
+    const template = await mkdtemp(path.join(tmpdir(), 'sec-source-checkpoint-base-'));
+    try {
+      await prepareRepository(template);
+      // A copied immutable Git object graph preserves its exact commit identity;
+      // each consumer still receives its own index, refs and worktree.
+      return Object.freeze({ root: template, base: git(template, ['rev-parse', 'HEAD']) });
+    } catch (primary) {
+      return settleWorkspaceCallback(async () => { throw primary; },
+        () => rm(template, { recursive: true, force: true }));
+    }
+  })();
+  const retained = preparing.catch((error) => {
+    if (preparedRepository === retained) preparedRepository = undefined;
+    throw error;
+  });
+  preparedRepository = retained;
+  return retained;
+}
+async function fixture(root: string) {
+  const template = await retainedPreparedRepository();
+  await cp(template.root, root, { recursive: true });
+  const { base } = template;
   return { root, base, request: { base, expectedHead: base, ownedPaths: ['owned.txt'] } };
+}
+
+afterAll(async () => {
+  if (preparedRepository === undefined) return;
+  const [settled] = await Promise.allSettled([preparedRepository]);
+  if (settled!.status === 'fulfilled') {
+    await rm(settled!.value.root, { recursive: true, force: true });
+  }
+});
+
+async function withFixture(run: (value: Awaited<ReturnType<typeof fixture>>) => Promise<void>): Promise<void> {
+  await withAcquiredResource({
+    operationLabel: 'source-checkpoint-fixture', resourceLabel: 'source-checkpoint-fixture-root',
+    acquire: () => mkdtemp(path.join(tmpdir(), 'sec-source-checkpoint-status-')),
+    use: async root => run(await fixture(root)),
+    release: root => rm(root, { recursive: true, force: true })
+  });
 }
 
 test('source checkpoint CLI requires bounded exact input and leaves formal status unchanged', () => {
@@ -58,8 +102,7 @@ test('source checkpoint CLI requires bounded exact input and leaves formal statu
 });
 
 test('source route works without remote/provider or Work and does not issue formal qualification', async () => {
-  const { root, base, request } = await fixture();
-  try {
+  await withFixture(async ({ root, base, request }) => {
     await writeFile(path.join(root, 'owned.txt'), 'source\n');
     git(root, ['add', 'owned.txt']);
     const index = path.join(root, '.git/index');
@@ -91,12 +134,11 @@ test('source route works without remote/provider or Work and does not issue form
     }, output as unknown as DevelopmentCommitAdmission)).rejects.toThrow('foreign or structurally reproduced');
     expect(git(root, ['rev-parse', 'HEAD'])).toBe(base);
 
-  } finally { await rm(root, { recursive: true, force: true }); }
+  });
 });
 
 test('source checkpoint refuses unowned staged, unstaged and untracked paths without changing them', async () => {
-  const { root, request } = await fixture();
-  try {
+  await withFixture(async ({ root, request }) => {
     await writeFile(path.join(root, 'other.txt'), 'foreign staged\n');
     git(root, ['add', 'other.txt']);
     await writeFile(path.join(root, 'other.txt'), 'foreign unstaged\n');
@@ -107,47 +149,43 @@ test('source checkpoint refuses unowned staged, unstaged and untracked paths wit
     expect(output.changes.staged).toEqual(['other.txt']);
     expect(output.changes.unstaged).toEqual(['other.txt']);
     expect(await readFile(path.join(root, 'other.txt'), 'utf8')).toBe('foreign unstaged\n');
-  } finally { await rm(root, { recursive: true, force: true }); }
+  });
 });
 
 test('source checkpoint checks both rename endpoints and complete committed delta', async () => {
-  const { root, request } = await fixture();
-  try {
+  await withFixture(async ({ root, request }) => {
     git(root, ['mv', 'other.txt', 'renamed.txt']);
-    git(root, ['commit', '--quiet', '-m', 'rename']);
+    git(root, ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com', 'commit', '--quiet', '-m', 'rename']);
     const expectedHead = git(root, ['rev-parse', 'HEAD']);
     const output = await resolveSourceCheckpointStatus(root, { ...request, expectedHead, ownedPaths: ['renamed.txt'] });
     expect(output.unownedPaths).toEqual(['other.txt']);
     expect(output.blockers).toContain('changed-path-ownership-unresolved');
     expect((await resolveSourceCheckpointStatus(root, { ...request, expectedHead, ownedPaths: ['other.txt', 'renamed.txt'] })).blockers).toEqual([]);
     expect((await resolveSourceCheckpointStatus(root, request)).blockers).toContain('expected-head-drift');
-  } finally { await rm(root, { recursive: true, force: true }); }
+  });
 });
 
 test('source checkpoint refuses detached/default refs and nonancestor base', async () => {
-  const { root, base, request } = await fixture();
-  try {
+  await withFixture(async ({ root, base, request }) => {
     git(root, ['checkout', '--quiet', 'main']);
     expect((await resolveSourceCheckpointStatus(root, request)).blockers).toContain('default-ref-not-source-checkpoint');
     git(root, ['checkout', '--quiet', '--detach', base]);
     expect((await resolveSourceCheckpointStatus(root, request)).blockers).toContain('detached-or-invalid-branch');
     git(root, ['checkout', '--quiet', 'source-checkpoint']);
     await writeFile(path.join(root, 'owned.txt'), 'future\n');
-    git(root, ['add', 'owned.txt']);
-    git(root, ['commit', '--quiet', '-m', 'future']);
+    git(root, ['-c', 'user.name=SEC Tests', '-c', 'user.email=tests@example.com', 'commit', '--quiet', '-m', 'future', '--', 'owned.txt']);
     const future = git(root, ['rev-parse', 'HEAD']);
     git(root, ['checkout', '--quiet', '-b', 'older-checkpoint', base]);
     expect((await resolveSourceCheckpointStatus(root, { ...request, base: future })).blockers).toContain('base-not-ancestor');
-  } finally { await rm(root, { recursive: true, force: true }); }
+  });
 });
 
 test('owned formal control projection remains outside source publication lane', async () => {
-  const { root, request } = await fixture();
-  try {
+  await withFixture(async ({ root, request }) => {
     const file = 'config/repository/active-work-package.md';
     await writeFile(path.join(root, file), 'not an activation\n');
     const output = await resolveSourceCheckpointStatus(root, { ...request, ownedPaths: [file] });
     expect(output.blockers).toContain('formal-control-projection-not-source-checkpoint');
     expect(output.formalQualification).toBe('not-issued');
-  } finally { await rm(root, { recursive: true, force: true }); }
+  });
 });

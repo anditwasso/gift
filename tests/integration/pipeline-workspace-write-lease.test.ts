@@ -7,6 +7,7 @@ import {
   acquireWorkspaceWriteLease,
   assertWorkspaceWriteLease,
   createWorkspaceWriteLeaseManager,
+  inspectWorkspaceWriteLease,
   WorkspaceWriteLeaseError
 } from '../../src/adapters/filesystem/write-lease.ts';
 import { runCommand } from '../../src/adapters/runtime-state/physical/runtime/process.ts';
@@ -24,33 +25,6 @@ async function activeOwnerPath(leaseRoot: string): Promise<string> {
   return path.join(leaseRoot, active);
 }
 
-test('initWorkspace creates a missing workspace root before acquiring its writer lease', async () => {
-  await withTempWorkspace(async (outerRoot) => {
-    const workspaceRoot = path.join(outerRoot, 'workspace');
-    expect(await pathExists(workspaceRoot)).toBe(false);
-
-    const initialized = await initWorkspace(workspaceRoot);
-
-    expect(await pathExists(workspaceRoot)).toBe(true);
-    expect(await pathExists(initialized.planPath)).toBe(true);
-    expect(await pathExists(initialized.lockPath)).toBe(true);
-    expect((await fs.readdir(outerRoot)).sort()).toEqual(['workspace']);
-    const leaseRoot = path.join(workspaceRoot, '.sec', 'workspace-write-lease');
-    expect(await pathExists(leaseRoot)).toBe(true);
-    expect((await fs.readdir(leaseRoot)).filter((entry) => entry.endsWith('.owner.json'))).toHaveLength(1);
-    expect((await fs.readdir(leaseRoot)).filter((entry) => entry.endsWith('.terminal.json'))).toHaveLength(1);
-    const lease = await acquireWorkspaceWriteLease(workspaceRoot);
-    try {
-      await lease.assertOwned();
-      await expect(initWorkspace(workspaceRoot)).rejects.toMatchObject({
-        code: 'WORKSPACE-WRITE-LEASE-001'
-      });
-    } finally {
-      await lease.release();
-    }
-  }, 'engineering-compiler-init-missing-workspace-');
-});
-
 test('a child cannot reuse or release a live holder token copied from owner.json', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
     await initWorkspace(workspaceRoot);
@@ -58,8 +32,8 @@ test('a child cannot reuse or release a live holder token copied from owner.json
     const { secRoot } = getWorkspacePaths(workspaceRoot);
     const ownerPath = await activeOwnerPath(path.join(secRoot, 'workspace-write-lease'));
     const resultPath = path.join(workspaceRoot, 'copied-token-attempt.json');
-    const orchestratorUrl = new URL('../../src/bootstrap/engineering/cli.ts', import.meta.url).href;
-    const leaseModuleUrl = new URL('../../src/adapters/filesystem/write-lease.ts', import.meta.url).href;
+    const orchestratorUrl = new URL('../../../src/bootstrap/engineering/cli.ts', import.meta.url).href;
+    const leaseModuleUrl = new URL('../../../src/adapters/filesystem/write-lease.ts', import.meta.url).href;
     const childScript = `
       import { readFile } from 'node:fs/promises';
       import { compileWorkspace } from ${JSON.stringify(orchestratorUrl)};
@@ -145,14 +119,15 @@ test('a stage producer stops the current and subsequent writes when its exact le
   }, 'engineering-compiler-pipeline-producer-fence-');
 }, 120000);
 
-test('the pipeline lease monitor aborts a long-running isolated child when the staging token is lost', async () => {
+test('the pipeline lease monitor aborts pending work when the staging token is lost', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
     const { secRoot } = getWorkspacePaths(workspaceRoot);
     const leaseRoot = path.join(secRoot, 'workspace-write-lease');
     const parkedLeasePath = path.join(leaseRoot, 'active-owner.parked-monitor-test');
     const lease = await acquireWorkspaceWriteLease(workspaceRoot);
     const ownerPath = await activeOwnerPath(leaseRoot);
-    let childStarted = false;
+    let signalChildStarted!: () => void;
+    const childStarted = new Promise<void>(resolve => { signalChildStarted = resolve; });
     let childAborted = false;
 
     const monitored = withMonitoredWorkspaceWriteLease(
@@ -160,7 +135,7 @@ test('the pipeline lease monitor aborts a long-running isolated child when the s
       lease.token,
       (signal) =>
         new Promise<void>((resolve) => {
-          childStarted = true;
+          signalChildStarted();
           const onAbort = (): void => {
             childAborted = true;
             resolve();
@@ -169,7 +144,9 @@ test('the pipeline lease monitor aborts a long-running isolated child when the s
           else signal.addEventListener('abort', onAbort, { once: true });
         })
     );
-    while (!childStarted) await Bun.sleep(1);
+    // The worker signals its own entry. A timed poll introduces an
+    // unnecessary scheduling assumption and can burn the full test budget.
+    await childStarted;
     await fs.rename(ownerPath, parkedLeasePath);
     try {
       await expect(monitored).rejects.toBeInstanceOf(WorkspaceWriteLeaseError);
@@ -232,10 +209,10 @@ test.skipIf(process.platform !== 'win32')('an aborted live command terminates bo
   }, 'engineering-compiler-live-command-tree-fence-');
 }, 120000);
 
-test('workspace writer lease contends with and reclaims an orphaned child process', async () => {
+test('workspace writer lease preserves an orphaned child generation without effect-settlement proof', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
     const signalPath = path.join(workspaceRoot, 'child-lease-ready');
-    const moduleUrl = new URL('../../src/adapters/filesystem/write-lease.ts', import.meta.url).href;
+    const moduleUrl = new URL('../../../src/adapters/filesystem/write-lease.ts', import.meta.url).href;
     const childScript = `
       import { createWorkspaceWriteLeaseManager } from ${JSON.stringify(moduleUrl)};
       const manager = createWorkspaceWriteLeaseManager({ heartbeatIntervalMs: 25, staleAfterMs: 100 });
@@ -247,6 +224,7 @@ test('workspace writer lease contends with and reclaims an orphaned child proces
       stdout: 'pipe',
       stderr: 'pipe'
     });
+    let unexpectedReplacement: Awaited<ReturnType<typeof acquireWorkspaceWriteLease>> | undefined;
 
     try {
       let ready = false;
@@ -274,12 +252,27 @@ test('workspace writer lease contends with and reclaims an orphaned child proces
       await child.exited;
       await Bun.sleep(150);
 
-      const replacement = await contender.acquire(workspaceRoot);
-      await replacement.assertOwned();
-      await replacement.release();
+      // Direct-child exit does not close every delegated effect. Preserve the
+      // original generation until its owner has qualified settlement evidence.
+      const leaseRoot = path.join(workspaceRoot, '.sec', 'workspace-write-lease');
+      const ownerPath = await activeOwnerPath(leaseRoot);
+      const originalOwner = await fs.readFile(ownerPath);
+      const before = await inspectWorkspaceWriteLease(workspaceRoot);
+      expect(before.ownerGenerations).toEqual([1]);
+      expect(before.terminalGenerations).toEqual([]);
+      await expect(contender.acquire(workspaceRoot).then(handle => {
+        unexpectedReplacement = handle;
+        return handle;
+      })).rejects.toMatchObject({
+        code: 'WORKSPACE-WRITE-LEASE-003',
+        details: { phase: 'legacy-recovery', reason: 'effect-quiescence-unproven' }
+      });
+      expect(await fs.readFile(ownerPath)).toEqual(originalOwner);
+      expect(await inspectWorkspaceWriteLease(workspaceRoot)).toEqual(before);
     } finally {
       child.kill();
       await child.exited;
+      await unexpectedReplacement?.release();
     }
   }, 'engineering-compiler-workspace-lease-child-process-');
 }, 120000);

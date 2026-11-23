@@ -5,46 +5,7 @@ import { installOpaqueModules } from '../../src/adapters/compilation/compose/ins
 import { pathExists, readJson, writeJson } from "../../src/adapters/filesystem/files.ts";
 import { getWorkspacePaths } from "../../src/adapters/workspace-context.ts";
 import { writeYaml } from '../../src/adapters/workspace/yaml.ts';
-import { resolveOpaqueModuleMaterializationMode } from '../../src/compiler/target-materialization.ts';
 import { withTempWorkspace } from '../testkit/workspace.ts';
-
-describe('resolveOpaqueModuleMaterializationMode', () => {
-  test('defaults to workspace linking when no source makes a build decision', () => {
-    expect(resolveOpaqueModuleMaterializationMode(undefined, {})).toBe('workspace-link');
-  });
-
-  test('admits each retained legacy build source through one canonical resolver', () => {
-    expect(resolveOpaqueModuleMaterializationMode(undefined, { NODE_ENV: 'production' }))
-      .toBe('build-copy');
-    expect(resolveOpaqueModuleMaterializationMode(undefined, { SEC_BUILD_MODE: 'true' }))
-      .toBe('build-copy');
-    expect(resolveOpaqueModuleMaterializationMode(undefined, { BUILD_MODE: 'true' }))
-      .toBe('build-copy');
-    expect(resolveOpaqueModuleMaterializationMode(undefined, { SEC_BUILD_MODE: 'false' }))
-      .toBe('workspace-link');
-  });
-
-  test('explicit typed input owns the decision over legacy environment candidates', () => {
-    expect(resolveOpaqueModuleMaterializationMode('workspace-link', {
-      NODE_ENV: 'production',
-      SEC_BUILD_MODE: 'true',
-      BUILD_MODE: 'true'
-    })).toBe('workspace-link');
-  });
-
-  test('conflicting legacy candidates fail closed instead of being combined with boolean OR', () => {
-    expect(() => resolveOpaqueModuleMaterializationMode(undefined, {
-      NODE_ENV: 'production',
-      SEC_BUILD_MODE: 'false'
-    })).toThrow(/materialization inputs conflict/);
-  });
-
-  test('invalid legacy boolean syntax is rejected instead of silently becoming false', () => {
-    expect(() => resolveOpaqueModuleMaterializationMode(undefined, {
-      SEC_BUILD_MODE: '1'
-    })).toThrow(/must be exactly "true" or "false"/);
-  });
-});
 
 describe('installOpaqueModules', () => {
   test('returns empty if opaque directory does not exist', async () => {
@@ -64,7 +25,6 @@ describe('installOpaqueModules', () => {
       await writeJson(packageJsonPath, { dependencies: {} });
 
       const moduleDir = path.join(srcRoot, 'opaque', 'test-mod');
-      await fs.mkdir(moduleDir, { recursive: true });
       await writeYaml(path.join(moduleDir, 'module.yaml'), { id: 'test-mod' });
       await fs.writeFile(path.join(moduleDir, 'index.ts'), 'export const hello = "world";', 'utf8');
 
@@ -73,8 +33,7 @@ describe('installOpaqueModules', () => {
       })).toEqual([]);
 
       const packageJson = await readJson<any>(packageJsonPath);
-      expect(packageJson.dependencies['opaque-test-mod']).toBeDefined();
-      expect(packageJson.dependencies['opaque-test-mod']).toContain('link:');
+      expect(packageJson.dependencies['opaque-test-mod']).toBe('link:src/opaque/test-mod');
     });
   });
 
@@ -84,7 +43,6 @@ describe('installOpaqueModules', () => {
       await writeJson(packageJsonPath, { dependencies: {} });
 
       const moduleDir = path.join(srcRoot, 'opaque', 'test-mod');
-      await fs.mkdir(moduleDir, { recursive: true });
       await writeYaml(path.join(moduleDir, 'module.yaml'), { id: 'test-mod' });
       await fs.writeFile(path.join(moduleDir, 'index.ts'), 'export const hello = "world";', 'utf8');
 
@@ -116,7 +74,6 @@ describe('installOpaqueModules', () => {
       await writeJson(packageJsonPath, { dependencies: {} });
 
       const moduleDir = path.join(srcRoot, 'opaque', 'test-mod');
-      await fs.mkdir(moduleDir, { recursive: true });
       await writeYaml(path.join(moduleDir, 'module.yaml'), { id: 'test-mod' });
       await fs.writeFile(path.join(moduleDir, 'index.ts'), 'export const hello = "world";\n', 'utf8');
 
@@ -131,37 +88,32 @@ describe('installOpaqueModules', () => {
     });
   });
 
-  test('writes dependency projection in canonical module order before parallel physical effects', async () => {
+  test('build-copy dependency order follows module identity rather than source directory order', async () => {
     await withTempWorkspace(async (workspaceRoot) => {
       const { packageJsonPath, srcRoot } = getWorkspacePaths(workspaceRoot);
       await writeJson(packageJsonPath, { dependencies: { stable: '1.0.0' } });
 
-      const slowModule = path.join(srcRoot, 'opaque', 'slow-source');
-      await fs.mkdir(slowModule, { recursive: true });
-      await writeYaml(path.join(slowModule, 'module.yaml'), { id: 'a-slow' });
-      for (let index = 0; index < 64; index += 1) {
-        await fs.writeFile(
-          path.join(slowModule, `file-${String(index).padStart(2, '0')}.ts`),
-          `export const value${index} = ${index};\n`,
-          'utf8'
-        );
+      // Invert directory order and module order. More source files cannot
+      // establish a completion-order observation, so no timing ballast is needed.
+      for (const [directory, id] of [['z-source', 'a-first'], ['a-source', 'z-second']] as const) {
+        const moduleDir = path.join(srcRoot, 'opaque', directory);
+        await writeYaml(path.join(moduleDir, 'module.yaml'), { id });
+        await fs.writeFile(path.join(moduleDir, 'index.ts'), `export const value = '${id}';\n`, 'utf8');
       }
 
-      const fastModule = path.join(srcRoot, 'opaque', 'fast-source');
-      await fs.mkdir(fastModule, { recursive: true });
-      await writeYaml(path.join(fastModule, 'module.yaml'), { id: 'z-fast' });
-      await fs.writeFile(path.join(fastModule, 'index.ts'), 'export const fast = true;\n', 'utf8');
-
-      await installOpaqueModules(workspaceRoot, {
-        materializationMode: 'build-copy'
-      });
+      await installOpaqueModules(workspaceRoot, { materializationMode: 'build-copy' });
 
       const packageBytes = await fs.readFile(packageJsonPath, 'utf8');
-      const slowDependencyOffset = packageBytes.indexOf('"opaque-a-slow"');
-      const fastDependencyOffset = packageBytes.indexOf('"opaque-z-fast"');
-      expect(slowDependencyOffset).toBeGreaterThan(-1);
-      expect(fastDependencyOffset).toBeGreaterThan(-1);
-      expect(slowDependencyOffset).toBeLessThan(fastDependencyOffset);
+      const firstOffset = packageBytes.indexOf('"opaque-a-first"');
+      const secondOffset = packageBytes.indexOf('"opaque-z-second"');
+      expect(firstOffset).toBeGreaterThan(-1);
+      expect(secondOffset).toBeGreaterThan(-1);
+      expect(firstOffset).toBeLessThan(secondOffset);
+      expect((await readJson<{ dependencies: Record<string, string> }>(packageJsonPath)).dependencies).toEqual({
+        stable: '1.0.0',
+        'opaque-a-first': 'link:src/installed/opaque-a-first',
+        'opaque-z-second': 'link:src/installed/opaque-z-second'
+      });
     });
   });
 
@@ -190,7 +142,6 @@ describe('installOpaqueModules', () => {
       const { packageJsonPath, srcRoot } = getWorkspacePaths(workspaceRoot);
       await writeJson(packageJsonPath, { dependencies: { stable: '1.0.0' } });
       const moduleDir = path.join(srcRoot, 'opaque', 'bad');
-      await fs.mkdir(moduleDir, { recursive: true });
       await writeYaml(path.join(moduleDir, 'module.yaml'), {
         id: 'bad',
         entry: 'ghost-entry.ts'
@@ -209,7 +160,6 @@ describe('installOpaqueModules', () => {
       await writeJson(packageJsonPath, { dependencies: {} });
       for (const directory of ['first', 'second']) {
         const moduleDir = path.join(srcRoot, 'opaque', directory);
-        await fs.mkdir(moduleDir, { recursive: true });
         await writeYaml(path.join(moduleDir, 'module.yaml'), { id: 'same-module' });
       }
 
@@ -230,7 +180,6 @@ test('opaque failure closes the queue, joins admitted work and fences late write
     const modules = Array.from({ length: 12 }, (_, index) => `module-${String(index).padStart(2, '0')}`);
     for (const id of modules) {
       const root = path.join(srcRoot, 'opaque', id);
-      await fs.mkdir(root, { recursive: true });
       await writeYaml(path.join(root, 'module.yaml'), { id });
     }
     const nodeModules = path.join(workspaceRoot, 'node_modules');

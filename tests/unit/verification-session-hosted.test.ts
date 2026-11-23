@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
 import { HOSTED_RESUME_SIGNAL_SCHEMA, parseHostedResumeDispatchSignal } from '../../src/adapters/providers/github-api/contract/hosted-resume-dispatch.ts';
 import {
-  dispatchHostedSessionResume, executeHostedSessionResumeReceiver, verifyHostedIntegrationRecovery,
+  executeHostedSessionResumeReceiver,
+  routePreparedWorktreeCleanupAttempt,
+  sendHostedSessionResume,
+  verifyHostedIntegrationRecovery,
   type HostedControlStepFact, type HostedRecoveryVerificationPorts
 } from '../../src/application/verification-session-hosted.ts';
 import { sha256 } from '../../src/contracts/canonical.ts';
@@ -20,51 +23,45 @@ const completedAction = Object.freeze({ providerEnvelope: Object.freeze({ exampl
   runId: '6', runAttempt: 1, terminalArtifactId: '7', terminalArtifactName: 'terminal',
   terminalArchiveDigest: sha256('archive'), terminalPayloadDigest: sha256('payload') });
 
-test('resume sender emits the exact original signal after observing terminal facts', async () => {
-  const order: string[] = [];
-  const result = await dispatchHostedSessionResume('authority-double', {
-    signalSchema: HOSTED_RESUME_SIGNAL_SCHEMA,
-    observeCompletedAction: async authority => {
-      expect(authority).toBe('authority-double'); order.push('terminal'); return { completedAction };
-    },
-    observeEmitter: () => { order.push('emitter'); return emitter; },
-    digest: sha256,
-    encodeData: JSON.stringify,
-    dispatchSignal: async source => {
-      order.push('dispatch');
-      const signal = parseHostedResumeDispatchSignal(source);
-      expect(signal.completedAction).toEqual(completedAction);
-      expect(signal.emitter).toEqual(emitter);
-      return { status: 'submitted', signalDigest: signal.signalDigest };
-    }
-  });
-  expect(order).toEqual(['terminal', 'emitter', 'dispatch']);
-  expect(result.status).toBe('submitted');
-});
-
-test('unavailable Action facts cannot emit a resume signal, including falsy failures', async () => {
-  let laterCalls = 0;
-  let caught: unknown = Symbol('not-caught');
-  try {
-    await dispatchHostedSessionResume('authority-double', {
+test('resume sender authenticates the original archive before exact dispatch and preserves refusal outcomes', async () => {
+  const sourceRun = { sourceRunId: '6', sourceRunAttempt: 1 };
+  const setup = () => {
+    const fixture = resumeReceiverFixture();
+    const ports = {
+      ...fixture.ports,
       signalSchema: HOSTED_RESUME_SIGNAL_SCHEMA,
-      observeCompletedAction: async () => { throw null; },
-      observeEmitter: () => { laterCalls += 1; return emitter; },
-      digest: sha256, encodeData: JSON.stringify,
-      dispatchSignal: async () => { laterCalls += 1; return { status: 'submitted', signalDigest: sha256('wrong') }; }
-    });
-  } catch (error) { caught = error; }
-  expect(caught).toBeNull();
-  expect(laterCalls).toBe(0);
-});
+      discoverCompletedAction: async (source: typeof sourceRun) => {
+        expect(source).toEqual(sourceRun); fixture.order.push('discover');
+        return { completedAction: fixture.input.signal.completedAction, resolutionTransport: fixture.transport };
+      },
+      observeEmitter: () => { fixture.order.push('emitter'); return emitter; },
+      digest: sha256,
+      dispatchSignal: async (source: string) => {
+        fixture.order.push('dispatch');
+        const signal = parseHostedResumeDispatchSignal(source);
+        expect(signal.completedAction).toEqual(fixture.input.signal.completedAction);
+        expect(signal.emitter).toEqual(emitter);
+        return { status: 'submitted' as const, signalDigest: signal.signalDigest };
+      }
+    };
+    return { fixture, ports };
+  };
+  const success = setup();
+  expect((await sendHostedSessionResume(sourceRun, success.ports)).status).toBe('submitted');
+  expect(success.fixture.order).toEqual(['discover', 'capture', 'authenticated-reread', 'emitter', 'dispatch']);
 
-test('resume sender refuses a dispatch readback for another signal', async () => {
-  await expect(dispatchHostedSessionResume('authority-double', {
-    signalSchema: HOSTED_RESUME_SIGNAL_SCHEMA,
-    observeCompletedAction: async () => ({ completedAction }), observeEmitter: () => emitter,
-    digest: sha256, encodeData: JSON.stringify,
-    dispatchSignal: async () => ({ status: 'submitted', signalDigest: sha256('other-signal') })
-  })).rejects.toThrow('Hosted resume dispatch readback names another signal.');
+  const unavailable = setup();
+  unavailable.ports.discoverCompletedAction = async () => { throw null; };
+  let caught: unknown = Symbol('not-caught');
+  try { await sendHostedSessionResume(sourceRun, unavailable.ports); }
+  catch (error) { caught = error; }
+  expect(caught).toBeNull();
+  expect(unavailable.fixture.order).toEqual([]);
+
+  const foreignReadback = setup();
+  foreignReadback.ports.dispatchSignal = async () => ({ status: 'submitted', signalDigest: sha256('other-signal') });
+  await expect(sendHostedSessionResume(sourceRun, foreignReadback.ports))
+    .rejects.toThrow('Hosted resume dispatch readback names another signal.');
 });
 
 const controlStep = (name: string, conclusion: string | null): HostedControlStepFact =>
@@ -370,7 +367,7 @@ test('observer-only resume histories stay unknown without first or retry dispatc
 });
 
 test('terminal resume evidence reaches the original finalizer after the independent intake and every member', async () => {
-  const fixture = resumeReceiverFixture({ terminal: true });
+  const fixture = resumeReceiverFixture({ terminal: true, sourceAssessment: 'unselected' });
   const result = await executeHostedSessionResumeReceiver(fixture.input, fixture.ports);
   expect(result).toEqual({ status: 'finalized', coordination: fixture.coordination, artifact: fixture.artifact });
   expect(fixture.order).toEqual(['capture', 'authenticated-reread', 'candidate', 'candidate', 'prepare',
@@ -385,14 +382,6 @@ test('selected SourceProgram qualification completes before terminal finalizatio
   expect(fixture.order.slice(-6)).toEqual(['compose', 'qualify-completion', 'assess-source',
     'qualified-source', 'finalize', 'write-terminal']);
   expect(fixture.forbiddenEffects).toEqual([]);
-});
-
-test('unselected SourceProgram does not execute assessment while retaining intake ordering', async () => {
-  const fixture = resumeReceiverFixture({ terminal: true, sourceAssessment: 'unselected' });
-  const result = await executeHostedSessionResumeReceiver(fixture.input, fixture.ports);
-  expect(result.status).toBe('finalized');
-  expect(fixture.order.slice(-4)).toEqual(['compose', 'qualify-completion', 'finalize', 'write-terminal']);
-  expect(fixture.order).not.toContain('assess-source');
 });
 
 test('SourceProgram adoption Needs stops terminal finalization and publication', async () => {
@@ -430,4 +419,51 @@ test('terminal resume awaits its original writer and preserves its failure', asy
   expect(fixture.order).toEqual(['capture', 'authenticated-reread', 'candidate', 'candidate', 'prepare',
     'member:0', 'member:1', 'compose', 'qualify-completion', 'finalize']);
   expect(fixture.forbiddenEffects).toEqual([]);
+});
+
+// Same digest bytes as the external Session fixture, without loading its graph.
+const FOREIGN_WORKTREE_PAGE = `sha256:${'a'.repeat(64)}` as const;
+
+test('prepared cleanup route never calls a local consumer for foreign observations', async () => {
+  const calls: string[] = [];
+  const foreign = await routePreparedWorktreeCleanupAttempt({
+    foreignWorktreeObservationDigests: [FOREIGN_WORKTREE_PAGE],
+    targetCount: 1,
+    consumeLocalPreparedTargets: async () => {
+      calls.push('physical');
+      return ['unreachable'];
+    }
+  });
+  expect(foreign).toEqual([]);
+  expect(calls).toEqual([]);
+
+  const noTarget = await routePreparedWorktreeCleanupAttempt({
+    foreignWorktreeObservationDigests: [],
+    targetCount: 0,
+    consumeLocalPreparedTargets: async () => {
+      calls.push('empty-target');
+      return ['unreachable'];
+    }
+  });
+  expect(noTarget).toEqual([]);
+  expect(calls).toEqual([]);
+});
+
+test('prepared cleanup route invokes the local sequence once for the exact target count', async () => {
+  const calls: string[] = [];
+  const tokens = await routePreparedWorktreeCleanupAttempt({
+    foreignWorktreeObservationDigests: [],
+    targetCount: 2,
+    consumeLocalPreparedTargets: async () => {
+      calls.push('prepare', 'execute', 'assert');
+      return ['opaque-one', 'opaque-two'];
+    }
+  });
+  expect(calls).toEqual(['prepare', 'execute', 'assert']);
+  expect(tokens).toEqual(['opaque-one', 'opaque-two']);
+  await expect(routePreparedWorktreeCleanupAttempt({
+    foreignWorktreeObservationDigests: [],
+    targetCount: 2,
+    consumeLocalPreparedTargets: async () => ['one']
+  })).rejects.toThrow('same-host-worktree-closeout-required');
 });

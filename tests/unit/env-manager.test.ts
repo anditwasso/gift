@@ -25,6 +25,7 @@ import {
   testWorkspaceCleanupModeForPlatform
 } from '../../src/adapters/self-hosting/development/runner/env-manager.ts';
 import { compilerRoot, getWorkspacePaths } from "../../src/adapters/workspace-context.ts";
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 const isolatedTestWorkspaceEnvironment = {
   [TEST_WORKSPACE_NAMESPACE_ENV]: undefined,
@@ -116,30 +117,30 @@ test('run-owned workspace namespaces bind but never reuse the caller scope', () 
 test('issuer projection is exact while a non-snapshot consumer rejects caller-selected roots', async () => {
   const namespace = `gate-owned-parent-${process.pid}`;
   const repositoryRoot = await fs.mkdtemp(path.join(tmpdir(), 'sec-env-manager-issuer-'));
-  const executionSnapshotRoot = path.join(
-    repositoryRoot,
-    '.tmp',
-    'gate-execution-snapshots',
-    namespace
-  );
-  const supervisorLease = createTestWorkspaceSupervisorLease({
-    namespace,
-    runId: 'env-manager-test',
-    repositoryRoot,
-    executionSnapshotRoot,
-    issuerProcessId: process.ppid,
-    nonce: 'f'.repeat(64)
-  });
-  const supervisorLeasePath = path.join(
-    repositoryRoot,
-    '.tmp',
-    'test-workspaces',
-    '.gate-supervisor-leases',
-    `${namespace}.lock`
-  );
-  await fs.mkdir(path.dirname(supervisorLeasePath), { recursive: true });
-  await fs.writeFile(supervisorLeasePath, JSON.stringify(supervisorLease), { encoding: 'utf8', flag: 'wx' });
-  try {
+  await settleWorkspaceCallback(async () => {
+    const executionSnapshotRoot = path.join(
+      repositoryRoot,
+      '.tmp',
+      'gate-execution-snapshots',
+      namespace
+    );
+    const supervisorLease = createTestWorkspaceSupervisorLease({
+      namespace,
+      runId: 'env-manager-test',
+      repositoryRoot,
+      executionSnapshotRoot,
+      issuerProcessId: process.ppid,
+      nonce: 'f'.repeat(64)
+    });
+    const supervisorLeasePath = path.join(
+      repositoryRoot,
+      '.tmp',
+      'test-workspaces',
+      '.gate-supervisor-leases',
+      `${namespace}.lock`
+    );
+    await fs.mkdir(path.dirname(supervisorLeasePath), { recursive: true });
+    await fs.writeFile(supervisorLeasePath, JSON.stringify(supervisorLease), { encoding: 'utf8', flag: 'wx' });
     const supervisorBinding = bindTestWorkspaceSupervisorLeaseIssuerProjection(
       supervisorLeasePath,
       supervisorLease.namespace,
@@ -164,23 +165,21 @@ test('issuer projection is exact while a non-snapshot consumer rejects caller-se
       assignment.name
     )).toThrow('Gate execution snapshot binding is invalid');
     const foreignRoot = await fs.mkdtemp(path.join(tmpdir(), 'cross-worktree-lease-'));
-    const foreignPath = path.join(
-      foreignRoot,
-      '.gate-supervisor-leases',
-      `${namespace}.lock`
-    );
-    await fs.mkdir(path.dirname(foreignPath), { recursive: true });
-    await fs.writeFile(foreignPath, JSON.stringify(supervisorLease), { encoding: 'utf8', flag: 'wx' });
-    expect(() => bindTestWorkspaceSupervisorLease(foreignPath, namespace))
-      .toThrow('Gate execution snapshot binding is invalid');
-    await fs.rm(foreignRoot, { recursive: true, force: true });
-  } finally {
-    await fs.rm(repositoryRoot, { recursive: true, force: true });
-  }
+    await settleWorkspaceCallback(async () => {
+      const foreignPath = path.join(
+        foreignRoot,
+        '.gate-supervisor-leases',
+        `${namespace}.lock`
+      );
+      await fs.mkdir(path.dirname(foreignPath), { recursive: true });
+      await fs.writeFile(foreignPath, JSON.stringify(supervisorLease), { encoding: 'utf8', flag: 'wx' });
+      expect(() => bindTestWorkspaceSupervisorLease(foreignPath, namespace))
+        .toThrow('Gate execution snapshot binding is invalid');
+    }, () => fs.rm(foreignRoot, { recursive: true, force: true }));
+  }, () => fs.rm(repositoryRoot, { recursive: true, force: true }));
 });
 
-test('a real execution-snapshot consumer must spend the live supervisor challenge exactly once', async () => {
-  if (process.platform !== 'win32' && process.platform !== 'linux') return;
+test.skipIf(process.platform !== 'win32' && process.platform !== 'linux')('a real execution-snapshot consumer must spend the live supervisor challenge exactly once', async () => {
   const repositoryRoot = await fs.mkdtemp(path.join(tmpdir(), 'supervisor-challenge-'));
   const namespace = `gate-${process.pid}-${Date.now()}-owned`;
   const executionSnapshotRoot = path.join(
@@ -197,7 +196,7 @@ test('a real execution-snapshot consumer must spend the live supervisor challeng
     `${namespace}.lock`
   );
   let server: Awaited<ReturnType<typeof acquireTestWorkspaceSupervisorChallengeServer>> | null = null;
-  try {
+  await settleWorkspaceCallback(async () => {
     await fs.mkdir(executionSnapshotRoot, { recursive: true });
     const compilerPaths = getWorkspacePaths(compilerRoot);
     const sourceRoot = compilerPaths.srcRoot;
@@ -268,7 +267,7 @@ test('a real execution-snapshot consumer must spend the live supervisor challeng
     expect(() => server!.authorize(assignment)).toThrow('invalid or duplicated');
     const moduleUrl = pathToFileURL(path.join(
       executionSnapshotRoot,
-      path.relative(compilerRoot, fileURLToPath(new URL('../../src/adapters/self-hosting/development/runner/env-manager.ts', import.meta.url)))
+      path.relative(compilerRoot, fileURLToPath(new URL('../../../src/adapters/self-hosting/development/runner/env-manager.ts', import.meta.url)))
     )).href;
     const source = `
       import path from 'node:path';
@@ -331,32 +330,12 @@ test('a real execution-snapshot consumer must spend the live supervisor challeng
       stderr: 'pipe'
     });
     expect(await replay.exited).not.toBe(0);
-  } finally {
+  }, async () => {
+    // Server closure remains a prerequisite for retiring its physical root.
     await server?.close();
     await fs.rm(repositoryRoot, { recursive: true, force: true });
-  }
-}, 20_000);
-
-test('a serialized assignment cannot be used as cleanup authority', () => {
-  const namespace = 'forged-cleanup-authority';
-  const assignment = createTestWorkspaceRunChildAssignment({
-    parentNamespace: namespace,
-    issuerProcessId: process.pid,
-    device: 'device',
-    inode: 'inode',
-    nonce: '6'.repeat(64),
-    supervisorLeaseDigest: `sha256:${'7'.repeat(64)}`,
-    supervisorLeasePath: path.join(compilerRoot, '.tmp', 'forged-lease.lock'),
-    supervisorLeaseDevice: 'lease-device',
-    supervisorLeaseInode: 'lease-inode',
-    namespaceDevice: 'namespace-device',
-    namespaceInode: 'namespace-inode'
   });
-  expect(() => prepareTestWorkspaceRun({
-    [TEST_WORKSPACE_NAMESPACE_ENV]: namespace,
-    [TEST_WORKSPACE_RUN_CHILD_ENV]: assignment.name
-  }, assignment as never)).toThrow('cleanup authority is invalid');
-});
+}, 20_000);
 
 test('opaque retained cleanup removes only the prepared physical child beneath its caller scope', async () => {
   const namespace = `env-manager-${process.pid}-${Date.now()}`;
@@ -373,7 +352,7 @@ test('opaque retained cleanup removes only the prepared physical child beneath i
   const root = getTestWorkspaceTempRoot(env);
   const siblingRoot = getTestWorkspaceTempRoot(siblingEnv);
   let prepared: ReturnType<typeof prepareTestWorkspaceRun> | null = null;
-  try {
+  await settleWorkspaceCallback(async () => {
     await fs.mkdir(parentRoot, { recursive: true });
     await fs.mkdir(siblingRoot, { recursive: true });
     await fs.writeFile(path.join(parentRoot, 'sentinel.txt'), 'parent', 'utf8');
@@ -388,9 +367,9 @@ test('opaque retained cleanup removes only the prepared physical child beneath i
     expect(await fs.readFile(path.join(siblingRoot, 'residue.txt'), 'utf8')).toBe('sibling');
     expect(() => settlePreparedTestWorkspaceRun(prepared!))
       .toThrow('cleanup capability is invalid or already consumed');
-  } finally {
+  }, async () => {
     await fs.rm(parentRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test('opaque retained cleanup rejects a replaced child and preserves the replacement', async () => {
@@ -403,7 +382,7 @@ test('opaque retained cleanup rejects a replaced child and preserves the replace
   const parentRoot = getTestWorkspaceTempRoot(parentEnv);
   const root = getTestWorkspaceTempRoot(env);
   const displaced = path.join(parentRoot, 'displaced-original');
-  try {
+  await settleWorkspaceCallback(async () => {
     const prepared = prepareTestWorkspaceRun(env, null);
     await fs.rename(root, displaced);
     await fs.mkdir(root);
@@ -412,7 +391,7 @@ test('opaque retained cleanup rejects a replaced child and preserves the replace
     expect(() => settlePreparedTestWorkspaceRun(prepared)).toThrow(/identity|changed|different/iu);
     expect(await fs.readFile(path.join(root, 'replacement-owner.txt'), 'utf8')).toBe('foreign');
     expect((await fs.lstat(displaced)).isDirectory()).toBe(true);
-  } finally {
+  }, async () => {
     await fs.rm(parentRoot, { recursive: true, force: true });
-  }
+  });
 });

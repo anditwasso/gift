@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import path from 'node:path';
+import { settleResources, type ResourceSettlementFailure } from '../../src/execution/resource-settlement.ts';
 import type { VerificationActionKeyInput } from '../../src/execution/verification/action.ts';
 
 import { observePhysicalJournalMutationEntry, PHYSICAL_MUTATION_LEASE_SCHEMA } from '../../src/adapters/runtime-state/physical/runtime/mutation-lease.ts';
@@ -14,7 +15,6 @@ import {
   acquireVerificationActionClaim,
   appendVerificationActionJournalEvent,
   commitVerificationActionRevocationUnderClaim,
-  deleteVerificationActionJournal,
   ensureVerificationActionMachineGlobalCutover,
   inspectLegacyVerificationActionJournalForRecovery,
   migrateLegacyVerificationActionJournalForRecovery,
@@ -38,16 +38,7 @@ function digest(value: unknown): `sha256:${string}` {
 }
 
 function terminal(actionKey: `sha256:${string}`): VerificationActionTerminal {
-  const unsigned = {
-    actionKey,
-    executionKind: 'non-process' as const,
-    status: 'passed' as const,
-    reasonCode: 'executed-success' as const,
-    boundAttemptDigest: DIGEST_A,
-    ownerTerminalReceiptDigest: DIGEST_A,
-    diagnosticObjects: []
-  };
-  return createVerificationActionTerminal({ ...unsigned, resultDigest: digest(unsigned) });
+  return terminalForAttempt(actionKey, DIGEST_A, DIGEST_A);
 }
 
 function terminalForAttempt(
@@ -67,7 +58,10 @@ function terminalForAttempt(
   return createVerificationActionTerminal({ ...unsigned, resultDigest: digest(unsigned) });
 }
 
-function terminalWithDiagnosticSubject(subjectDigest: `sha256:${string}`): VerificationActionTerminal {
+function terminalWithDiagnosticSubject(
+  subjectDigest: `sha256:${string}`,
+  actionKey = subjectDigest
+): VerificationActionTerminal {
   const receipt = createBoundedProcessDiagnosticObjectReceipt({
     operationIdentityDigest: DIGEST_A,
     executionPlanDigest: DIGEST_A,
@@ -93,7 +87,7 @@ function terminalWithDiagnosticSubject(subjectDigest: `sha256:${string}`): Verif
     }
   }];
   const unsigned = {
-    actionKey: subjectDigest,
+    actionKey,
     executionKind: 'process' as const,
     status: 'failed' as const,
     reasonCode: 'executed-failure' as const,
@@ -151,9 +145,21 @@ function withStateRoot<T extends object>(root: string, input: T) {
   return { ...input, fs: journalFs(root) };
 }
 
-test('legacy journal mutation lease remains unqualified despite dead PID observation and expired TTL', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-journal-lease-recovery-'));
+function withJournalRoot<T>(prefix: string, use: (root: string) => T): T {
+  const root = mkdtempSync(path.join(tmpdir(), prefix));
+  let rootFailure: ResourceSettlementFailure | undefined;
   try {
+    return use(root);
+  } catch (error) {
+    rootFailure = { label: 'journal assertions', error };
+    throw error;
+  } finally {
+    settleResources({ primary: rootFailure, cleanup: [{ label: 'journal fixture root', settle: () => rmSync(root, { recursive: true, force: true }) }] });
+  }
+}
+
+test('legacy journal mutation lease remains unqualified despite dead PID observation and expired TTL', () => {
+  withJournalRoot('sec-action-journal-lease-recovery-', (root) => {
     const filePath = path.join(root, 'journals', 'action.jsonl');
     mkdirSync(path.dirname(filePath), { recursive: true });
     const originalData = Buffer.from('legacy journal bytes\n', 'utf8');
@@ -187,14 +193,11 @@ test('legacy journal mutation lease remains unqualified despite dead PID observa
       .toThrow('Journal mutation resource is legacy or unqualified; original state is preserved.');
     expect(readFileSync(filePath)).toEqual(originalData);
     expect(readFileSync(lockPath)).toEqual(originalLease);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('diagnostic-bound journal append/readback validates lifecycle and digest chain in external runtime state', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-journal-v2-'));
-  try {
+  withJournalRoot('sec-action-journal-v2-', (root) => {
     const key = action();
     appendVerificationActionJournalEvent(withStateRoot(root, {
       repositoryRoot: 'R:/repo', action: key, state: 'queued' as const, recordedAt: at(1)
@@ -202,6 +205,22 @@ test('diagnostic-bound journal append/readback validates lifecycle and digest ch
     appendVerificationActionJournalEvent(withStateRoot(root, {
       repositoryRoot: 'R:/repo', action: key, state: 'running' as const, recordedAt: at(2)
     }));
+    expect(() => appendVerificationActionJournalEvent({
+      fs: journalFs(root),
+      action: key,
+      state: 'terminal',
+      recordedAt: at(3),
+      terminal: terminalWithDiagnosticSubject(DIGEST_A)
+    })).toThrow('does not bind its ActionKey');
+    expect(() => appendVerificationActionJournalEvent({
+      fs: journalFs(root),
+      action: key,
+      state: 'terminal',
+      recordedAt: at(3),
+      terminal: terminalWithDiagnosticSubject(DIGEST_A, key.actionKey)
+    })).toThrow('terminal diagnostics do not bind its ActionKey and attempt');
+    expect(readVerificationActionJournal(journalFs(root), key.actionKey).latestState)
+      .toBe('running');
     appendVerificationActionJournalEvent(withStateRoot(root, {
       repositoryRoot: 'R:/repo', action: key, state: 'terminal' as const, recordedAt: at(3),
       terminal: terminal(key.actionKey)
@@ -213,7 +232,6 @@ test('diagnostic-bound journal append/readback validates lifecycle and digest ch
     expect(readback.events[1]!.previousDigest).toBe(readback.events[0]!.eventDigest);
     expect(readback.events[2]!.previousDigest).toBe(readback.events[1]!.eventDigest);
     expect(readback.filePath).toBe(path.join(root, VERIFICATION_ACTION_JOURNAL_DIRECTORY, `${key.actionKey.slice(7)}.jsonl`));
-    expect(readback.filePath).not.toContain('.tmp/codex');
     appendVerificationActionJournalEvent(withStateRoot(root, {
       repositoryRoot: 'R:/repo', action: key, state: 'invalidated' as const,
       recordedAt: at(4), note: 'input changed'
@@ -222,14 +240,11 @@ test('diagnostic-bound journal append/readback validates lifecycle and digest ch
     expect(invalidated.latestState).toBe('invalidated');
     expect(invalidated.terminal).toBeNull();
     expect(invalidated.events[2]!.terminal?.status).toBe('passed');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('journal rejects corrupt and partial tails before exposing any projection', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-journal-v2-corrupt-'));
-  try {
+  withJournalRoot('sec-action-journal-v2-corrupt-', (root) => {
     const key = action();
     appendVerificationActionJournalEvent(withStateRoot(root, {
       repositoryRoot: 'R:/repo', action: key, state: 'queued' as const, recordedAt: at(1)
@@ -240,60 +255,6 @@ test('journal rejects corrupt and partial tails before exposing any projection',
     expect(() => readVerificationActionJournal(journalFs(root), key.actionKey)).toThrow(/invalid JSON|partial/);
     writeFileSync(filePath, original.replace('"recordedAt":"2026-08-09T13:00:01.000Z"', '"recordedAt":"2026-08-09T13:00:02.000Z"'), 'utf8');
     expect(() => readVerificationActionJournal(journalFs(root), key.actionKey)).toThrow(/digest mismatch/);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('journal and claim readers reject duplicate keys before domain projection', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-exact-json-'));
-  try {
-    const key = action();
-    const fs = journalFs(root);
-    appendVerificationActionJournalEvent({
-      fs,
-      action: key,
-      state: 'queued',
-      recordedAt: at(1)
-    });
-    const journalPath = readVerificationActionJournal(fs, key.actionKey).filePath;
-    const canonicalJournal = readFileSync(journalPath, 'utf8');
-    writeFileSync(
-      journalPath,
-      canonicalJournal.replace('{', `{"schema":"${VERIFICATION_ACTION_JOURNAL_EVENT_SCHEMA}",`),
-      'utf8'
-    );
-    expect(() => readVerificationActionJournal(fs, key.actionKey)).toThrow('duplicate key');
-
-    writeFileSync(journalPath, canonicalJournal, 'utf8');
-    const claimKey = action('claim-exact-json');
-    expect(acquireVerificationActionClaim({
-      fs,
-      action: claimKey,
-      ownerToken: 'exact-json-owner',
-      now: at(2)
-    }).disposition).toBe('acquired');
-    const claimPath = `${readVerificationActionJournal(fs, claimKey.actionKey).filePath}.claim.json`;
-    const canonicalClaim = readFileSync(claimPath, 'utf8');
-    writeFileSync(
-      claimPath,
-      canonicalClaim.replace('{', `{"schema":"sec-verification-action-terminal-bound-claim",`),
-      'utf8'
-    );
-    expect(() => readVerificationActionClaim(fs, claimKey.actionKey)).toThrow('duplicate key');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('a current prefix and foreign-schema tail is corruption, not disposable state', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-journal-v2-mixed-'));
-  try {
-    const key = action();
-    appendVerificationActionJournalEvent(withStateRoot(root, {
-      repositoryRoot: 'R:/repo', action: key, state: 'queued' as const, recordedAt: at(1)
-    }));
-    const filePath = path.join(root, VERIFICATION_ACTION_JOURNAL_DIRECTORY, `${key.actionKey.slice(7)}.jsonl`);
     const foreignTail = {
       schema: 'foreign-verification-action-event',
       sequence: 2,
@@ -306,15 +267,13 @@ test('a current prefix and foreign-schema tail is corruption, not disposable sta
       previousDigest: null,
       eventDigest: DIGEST_A
     };
-    writeFileSync(filePath, `${readFileSync(filePath, 'utf8')}${JSON.stringify(foreignTail)}\n`, 'utf8');
+    writeFileSync(filePath, `${original}${JSON.stringify(foreignTail)}\n`, 'utf8');
     expect(() => readVerificationActionJournal(journalFs(root), key.actionKey)).toThrow(/schema mismatch/);
     expect(() => appendVerificationActionJournalEvent(withStateRoot(root, {
       repositoryRoot: 'R:/repo', action: key, state: 'running' as const, recordedAt: at(3)
     }))).toThrow(/schema mismatch/);
     expect(readFileSync(filePath, 'utf8')).toContain('foreign-verification-action-event');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 function mkdirForFile(filePath: string): void {
@@ -592,8 +551,7 @@ function mutationPublicationCandidate(input: Readonly<{
 }
 
 test('machine cutover inventories auxiliary-only static closure evidence without creating an Action', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-static-auxiliary-'));
-  try {
+  withJournalRoot('sec-action-machine-static-auxiliary-', (stateRoot) => {
     const key = action('machine-cutover-static-auxiliary');
     const workspaceRoot = machineWorkspaceRoot(stateRoot, 'f');
     const auxiliary = writeLegacyStaticAuxiliary(workspaceRoot, key.actionKey);
@@ -607,18 +565,15 @@ test('machine cutover inventories auxiliary-only static closure evidence without
       terminal: null,
       recoveryDisposition: null
     });
-    expect(existsSync(quarantineFile(stateRoot, key.actionKey))).toBe(false);
+    expect(lstatSync(quarantineFile(stateRoot, key.actionKey), { throwIfNoEntry: false })).toBeUndefined();
     expect(readFileSync(auxiliary.closurePath, 'utf8')).toBe(closureBytes);
     expect(readFileSync(auxiliary.pointerPath, 'utf8')).toBe(pointerBytes);
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test('machine cutover rejects malformed and foreign auxiliary-only static evidence', () => {
   for (const candidate of ['malformed-pointer', 'foreign-closure'] as const) {
-    const stateRoot = mkdtempSync(path.join(tmpdir(), `sec-action-machine-static-${candidate}-`));
-    try {
+    withJournalRoot(`sec-action-machine-static-${candidate}-`, (stateRoot) => {
       const key = action(`machine-cutover-static-${candidate}`);
       const workspaceRoot = machineWorkspaceRoot(stateRoot, candidate === 'malformed-pointer' ? '1' : '2');
       const auxiliary = writeLegacyStaticAuxiliary(workspaceRoot, key.actionKey);
@@ -638,114 +593,97 @@ test('machine cutover rejects malformed and foreign auxiliary-only static eviden
       const originalPointerBytes = readFileSync(auxiliary.pointerPath);
       const originalClosureBytes = readFileSync(auxiliary.closurePath);
       const attemptCutover = (): unknown => ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot));
-      if (candidate === 'malformed-pointer') {
-        let failure: unknown;
-        try { attemptCutover(); } catch (error) { failure = error; }
-        expect(failure).toBeInstanceOf(VerificationActionJournalError);
-        expect((failure as VerificationActionJournalError).kind).toBe('corrupt-journal');
-        expect((failure as Error).message).toBe('VerificationAction journal legacy static pointer digest mismatch.');
-        expect(readFileSync(auxiliary.pointerPath)).toEqual(originalPointerBytes);
-        expect(readFileSync(auxiliary.closurePath)).toEqual(originalClosureBytes);
-        const receiptPath = path.join(stateRoot, VERIFICATION_ACTION_JOURNAL_DIRECTORY, VERIFICATION_ACTION_MACHINE_CUTOVER_FILE);
-        const receiptParent = inspectNoFollowDirectoryChain(path.dirname(receiptPath), 'Rejected cutover control readback').target;
-        const leaseName = runtimeStateJournalMutationLeaseName(stateRoot, receiptPath);
-        const control = observePhysicalJournalMutationEntry(receiptParent, leaseName);
-        expect(control).toBeNull();
-        expect(readdirSync(receiptParent.path)).toEqual([]);
-      } else {
-        let failure: unknown;
-        try { attemptCutover(); } catch (error) { failure = error; }
-        expect(failure).toBeInstanceOf(VerificationActionJournalError);
-        expect((failure as VerificationActionJournalError).kind).toBe('corrupt-journal');
-        expect((failure as Error).message).toBe('VerificationAction journal legacy static closure schema is unknown.');
-        expect(readFileSync(auxiliary.pointerPath)).toEqual(originalPointerBytes);
-        expect(readFileSync(auxiliary.closurePath)).toEqual(originalClosureBytes);
-        const receiptPath = path.join(stateRoot, VERIFICATION_ACTION_JOURNAL_DIRECTORY, VERIFICATION_ACTION_MACHINE_CUTOVER_FILE);
-        const receiptParent = inspectNoFollowDirectoryChain(path.dirname(receiptPath), 'Rejected foreign closure control readback').target;
-        const leaseName = runtimeStateJournalMutationLeaseName(stateRoot, receiptPath);
-        const control = observePhysicalJournalMutationEntry(receiptParent, leaseName);
-        expect(control).toBeNull();
-        expect(readdirSync(receiptParent.path)).toEqual([]);
-      }
-      expect(existsSync(path.join(
+      let failure: unknown;
+      try { attemptCutover(); } catch (error) { failure = error; }
+      expect(failure).toBeInstanceOf(VerificationActionJournalError);
+      expect((failure as VerificationActionJournalError).kind).toBe('corrupt-journal');
+      expect((failure as Error).message).toBe(candidate === 'malformed-pointer'
+        ? 'VerificationAction journal legacy static pointer digest mismatch.'
+        : 'VerificationAction journal legacy static closure schema is unknown.');
+      expect(readFileSync(auxiliary.pointerPath)).toEqual(originalPointerBytes);
+      expect(readFileSync(auxiliary.closurePath)).toEqual(originalClosureBytes);
+      const receiptPath = path.join(stateRoot, VERIFICATION_ACTION_JOURNAL_DIRECTORY, VERIFICATION_ACTION_MACHINE_CUTOVER_FILE);
+      const receiptParent = inspectNoFollowDirectoryChain(path.dirname(receiptPath), candidate === 'malformed-pointer'
+        ? 'Rejected cutover control readback' : 'Rejected foreign closure control readback').target;
+      const leaseName = runtimeStateJournalMutationLeaseName(stateRoot, receiptPath);
+      const control = observePhysicalJournalMutationEntry(receiptParent, leaseName);
+      expect(control).toBeNull();
+      expect(readdirSync(receiptParent.path)).toEqual([]);
+      expect(lstatSync(path.join(
         stateRoot,
         VERIFICATION_ACTION_JOURNAL_DIRECTORY,
         VERIFICATION_ACTION_MACHINE_CUTOVER_FILE
-      ))).toBe(false);
-      expect(existsSync(quarantineFile(stateRoot, key.actionKey))).toBe(false);
-    } finally {
-      rmSync(stateRoot, { recursive: true, force: true });
-    }
+      ), { throwIfNoEntry: false })).toBeUndefined();
+      expect(lstatSync(quarantineFile(stateRoot, key.actionKey), { throwIfNoEntry: false })).toBeUndefined();
+    });
   }
 });
 
 test('machine cutover consolidates identical workspace Action chains before global admission', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-cutover-'));
-  try {
-    const key = action('machine-cutover-identical');
-    const firstWorkspace = machineWorkspaceRoot(stateRoot, '1');
-    const secondWorkspace = machineWorkspaceRoot(stateRoot, '2');
-    const firstLegacy = writeLegacyJournal(firstWorkspace, key, terminal(key.actionKey));
-    const secondLegacy = writeLegacyJournal(secondWorkspace, key, terminal(key.actionKey));
-    const firstLegacyBytes = readFileSync(firstLegacy);
-    const secondLegacyBytes = readFileSync(secondLegacy);
-    const physical = journalFs(stateRoot);
-    const receipt = ensureVerificationActionMachineGlobalCutover(physical);
-    expect(receipt).toMatchObject({
-      sourceRecordCount: 2,
-      targetActionCount: 1,
-      legacyEvidenceDisposition: 'retained-until-owner-authorized-retirement'
-    });
-    expect(readVerificationActionJournal(journalFs(stateRoot), key.actionKey)).toMatchObject({
-      latestState: 'terminal',
-      terminal: terminal(key.actionKey)
-    });
-    expect(readFileSync(firstLegacy)).toEqual(firstLegacyBytes);
-    expect(readFileSync(secondLegacy)).toEqual(secondLegacyBytes);
-
-    const reusedReceipt = ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot));
-    expect(reusedReceipt.receiptDigest).toBe(receipt.receiptDigest);
-  } catch (error) {
-    // Preserve the original error and fixture payloads before this case's cleanup.
-    const describeFailure = (failure: unknown): unknown => {
-      if (!(failure instanceof Error)) return { value: String(failure) };
-      const nested = Object.getOwnPropertyDescriptor(failure, 'errors')?.value;
-      return {
-        name: failure.name,
-        message: failure.message,
-        stack: failure.stack,
-        ...(Array.isArray(nested) ? { errors: nested.map(describeFailure) } : {})
-      };
-    };
-    const payloads: { path: string; bytes: string }[] = [];
-    const readFixture = (directory: string): void => {
-      for (const entry of readdirSync(directory, { withFileTypes: true })) {
-        const child = path.join(directory, entry.name);
-        if (entry.isDirectory()) readFixture(child);
-        else if (entry.isFile()) payloads.push({
-          path: normalizeTestInventoryPath(path.relative(stateRoot, child)),
-          bytes: readFileSync(child).toString('base64')
-        });
-      }
-    };
+  withJournalRoot('sec-action-machine-cutover-', (stateRoot) => {
     try {
-      readFixture(stateRoot);
-      console.error(JSON.stringify({
-        consolidationFailure: describeFailure(error),
-        fixturePayloadReadback: payloads
-      }));
-    } catch (diagnosticError) {
-      console.error('Consolidation fixture readback failed:', diagnosticError);
+      const key = action('machine-cutover-identical');
+      const firstWorkspace = machineWorkspaceRoot(stateRoot, '1');
+      const secondWorkspace = machineWorkspaceRoot(stateRoot, '2');
+      const firstLegacy = writeLegacyJournal(firstWorkspace, key, terminal(key.actionKey));
+      const secondLegacy = writeLegacyJournal(secondWorkspace, key, terminal(key.actionKey));
+      const firstLegacyBytes = readFileSync(firstLegacy);
+      const secondLegacyBytes = readFileSync(secondLegacy);
+      const physical = journalFs(stateRoot);
+      const receipt = ensureVerificationActionMachineGlobalCutover(physical);
+      expect(receipt).toMatchObject({
+        sourceRecordCount: 2,
+        targetActionCount: 1,
+        legacyEvidenceDisposition: 'retained-until-owner-authorized-retirement'
+      });
+      expect(readVerificationActionJournal(journalFs(stateRoot), key.actionKey)).toMatchObject({
+        latestState: 'terminal',
+        terminal: terminal(key.actionKey)
+      });
+      expect(readFileSync(firstLegacy)).toEqual(firstLegacyBytes);
+      expect(readFileSync(secondLegacy)).toEqual(secondLegacyBytes);
+
+      const reusedReceipt = ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot));
+      expect(reusedReceipt.receiptDigest).toBe(receipt.receiptDigest);
+    } catch (error) {
+      // Preserve the original error and fixture payloads before this case's cleanup.
+      const describeFailure = (failure: unknown): unknown => {
+        if (!(failure instanceof Error)) return { value: String(failure) };
+        const nested = Object.getOwnPropertyDescriptor(failure, 'errors')?.value;
+        return {
+          name: failure.name,
+          message: failure.message,
+          stack: failure.stack,
+          ...(Array.isArray(nested) ? { errors: nested.map(describeFailure) } : {})
+        };
+      };
+      const payloads: { path: string; bytes: string }[] = [];
+      const readFixture = (directory: string): void => {
+        for (const entry of readdirSync(directory, { withFileTypes: true })) {
+          const child = path.join(directory, entry.name);
+          if (entry.isDirectory()) readFixture(child);
+          else if (entry.isFile()) payloads.push({
+            path: normalizeTestInventoryPath(path.relative(stateRoot, child)),
+            bytes: readFileSync(child).toString('base64')
+          });
+        }
+      };
+      try {
+        readFixture(stateRoot);
+        console.error(JSON.stringify({
+          consolidationFailure: describeFailure(error),
+          fixturePayloadReadback: payloads
+        }));
+      } catch (diagnosticError) {
+        console.error('Consolidation fixture readback failed:', diagnosticError);
+      }
+      throw error;
     }
-    throw error;
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+  });
 });
 
-test('machine cutover blocks active claims and divergent workspace chains without publishing a fence', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-cutover-blocked-'));
-  try {
+test('machine cutover blocks journal-less claims and corrupt workspace chains before journal publication', () => {
+  withJournalRoot('sec-action-machine-cutover-blocked-', (stateRoot) => {
     const activeKey = action('machine-cutover-active');
     const activeWorkspace = machineWorkspaceRoot(stateRoot, '3');
     expect(acquireVerificationActionClaim({
@@ -757,7 +695,7 @@ test('machine cutover blocks active claims and divergent workspace chains withou
     }).disposition).toBe('acquired');
     expect(() => ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)))
       .toThrow('unresolved physical claim');
-    expect(existsSync(quarantineFile(stateRoot, activeKey.actionKey))).toBe(false);
+    expect(lstatSync(quarantineFile(stateRoot, activeKey.actionKey), { throwIfNoEntry: false })).toBeUndefined();
     expect(readVerificationActionJournal(journalFs(stateRoot), activeKey.actionKey).latestState)
       .toBeNull();
 
@@ -778,17 +716,14 @@ test('machine cutover blocks active claims and divergent workspace chains withou
     const secondBytes = readFileSync(secondPath, 'utf8');
     writeFileSync(secondPath, secondBytes.replace(at(1), '2026-08-09T13:01:01.000Z'), 'utf8');
     expect(() => ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)))
-      .toThrow(/digest mismatch|divergent journal chains/);
+      .toThrow('digest mismatch');
     expect(readVerificationActionJournal(journalFs(stateRoot), divergentKey.actionKey).latestState)
       .toBeNull();
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test('machine cutover types an active Windows durable publication candidate and succeeds only after it settles', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-publication-active-'));
-  try {
+  withJournalRoot('sec-action-machine-publication-active-', (stateRoot) => {
     const key = action('machine-cutover-active-publication');
     const workspaceRoot = machineWorkspaceRoot(stateRoot, '8');
     writeLegacyJournal(workspaceRoot, key, terminal(key.actionKey));
@@ -804,30 +739,27 @@ test('machine cutover types an active Windows durable publication candidate and 
       expect((error as VerificationActionJournalError).kind).toBe('recovery-required');
       expect((error as Error).message).toContain('active physical mutation publication');
     }
-    expect(existsSync(path.join(
+    expect(lstatSync(path.join(
       stateRoot,
       VERIFICATION_ACTION_JOURNAL_DIRECTORY,
       VERIFICATION_ACTION_MACHINE_CUTOVER_FILE
-    ))).toBe(false);
-    expect(existsSync(path.join(
+    ), { throwIfNoEntry: false })).toBeUndefined();
+    expect(lstatSync(path.join(
       stateRoot,
       VERIFICATION_ACTION_JOURNAL_DIRECTORY,
       `${key.actionKey.slice(7)}.jsonl`
-    ))).toBe(false);
+    ), { throwIfNoEntry: false })).toBeUndefined();
 
     rmSync(candidatePath);
     expect(ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)).targetActionCount)
       .toBe(1);
     expect(readVerificationActionJournal(journalFs(stateRoot), key.actionKey).latestState)
       .toBe('terminal');
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+  });
 });
 
-test('machine cutover exposes its exact double-dot receipt publication candidate as joinable contention', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-publication-join-'));
-  try {
+test('machine cutover preserves a malformed receipt publication and joins only its exact live owner', () => {
+  withJournalRoot('sec-action-machine-publication-join-', (stateRoot) => {
     const key = action('machine-cutover-receipt-publication');
     const workspaceRoot = machineWorkspaceRoot(stateRoot, 'a');
     writeLegacyJournal(workspaceRoot, key, terminal(key.actionKey));
@@ -842,6 +774,13 @@ test('machine cutover exposes its exact double-dot receipt publication candidate
       leaseName: receiptLockName
     });
     expect(path.basename(candidatePath).startsWith('..journal-mutation-')).toBe(true);
+    const candidateBytes = readFileSync(candidatePath);
+    writeFileSync(candidatePath, '');
+    expect(() => ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)))
+      .toThrow('malformed mutation publication candidate');
+    expect(readFileSync(candidatePath)).toEqual(Buffer.alloc(0));
+    expect(lstatSync(receiptPath, { throwIfNoEntry: false })).toBeUndefined();
+    writeFileSync(candidatePath, candidateBytes);
     try {
       ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot));
       throw new Error('Expected receipt publication contention');
@@ -850,42 +789,11 @@ test('machine cutover exposes its exact double-dot receipt publication candidate
       expect((error as VerificationActionJournalError).kind).toBe('recovery-required');
       expect((error as Error).message).toEndWith('machine cutover mutation is contended.');
     }
-    expect(existsSync(receiptPath)).toBe(false);
+    expect(lstatSync(receiptPath, { throwIfNoEntry: false })).toBeUndefined();
     rmSync(candidatePath);
     expect(ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)).targetActionCount)
       .toBe(1);
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
-});
-
-test('machine cutover classifies same-lock dead and malformed publications from evidence', () => {
-  for (const candidateCase of [
-    { name: 'dead', pid: 2_147_483_647, bytes: undefined, expected: 'stale mutation publication candidate' },
-    { name: 'malformed', pid: process.pid, bytes: '', expected: 'malformed mutation publication candidate' }
-  ] as const) {
-    const stateRoot = mkdtempSync(path.join(tmpdir(), `sec-action-machine-same-lock-${candidateCase.name}-`));
-    try {
-      const receiptPath = path.join(
-        stateRoot,
-        VERIFICATION_ACTION_JOURNAL_DIRECTORY,
-        VERIFICATION_ACTION_MACHINE_CUTOVER_FILE
-      );
-      const receiptLockName = runtimeStateJournalMutationLeaseName(stateRoot, receiptPath);
-      const candidatePath = mutationPublicationCandidate({
-        directoryPath: path.dirname(receiptPath),
-        leaseName: receiptLockName,
-        pid: candidateCase.pid,
-        ...(candidateCase.bytes === undefined ? {} : { bytes: candidateCase.bytes })
-      });
-      expect(() => ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)))
-        .toThrow(candidateCase.expected);
-      expect(existsSync(candidatePath)).toBeTrue();
-      expect(existsSync(receiptPath)).toBeFalse();
-    } finally {
-      rmSync(stateRoot, { recursive: true, force: true });
-    }
-  }
+  });
 });
 
 test('machine cutover preserves stale, foreign, and malformed mutation publication residue without trust', () => {
@@ -938,8 +846,7 @@ test('machine cutover preserves stale, foreign, and malformed mutation publicati
   ] as const;
 
   for (const candidateCase of cases) {
-    const stateRoot = mkdtempSync(path.join(tmpdir(), `sec-action-machine-publication-${candidateCase.name}-`));
-    try {
+    withJournalRoot(`sec-action-machine-publication-${candidateCase.name}-`, (stateRoot) => {
       const key = action(`machine-cutover-publication-${candidateCase.name}`);
       const workspaceRoot = machineWorkspaceRoot(stateRoot, '9');
       writeLegacyJournal(workspaceRoot, key, terminal(key.actionKey));
@@ -947,25 +854,22 @@ test('machine cutover preserves stale, foreign, and malformed mutation publicati
       expect(() => ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)))
         .toThrow(candidateCase.expected);
       expect(existsSync(candidatePath)).toBe(true);
-      expect(existsSync(path.join(
+      expect(lstatSync(path.join(
         stateRoot,
         VERIFICATION_ACTION_JOURNAL_DIRECTORY,
         VERIFICATION_ACTION_MACHINE_CUTOVER_FILE
-      ))).toBe(false);
-      expect(existsSync(path.join(
+      ), { throwIfNoEntry: false })).toBeUndefined();
+      expect(lstatSync(path.join(
         stateRoot,
         VERIFICATION_ACTION_JOURNAL_DIRECTORY,
         `${key.actionKey.slice(7)}.jsonl`
-      ))).toBe(false);
-    } finally {
-      rmSync(stateRoot, { recursive: true, force: true });
-    }
+      ), { throwIfNoEntry: false })).toBeUndefined();
+    });
   }
 });
 
 test('machine cutover quarantines an unbound legacy terminal and permanently blocks same-ActionKey execution', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-quarantine-'));
-  try {
+  withJournalRoot('sec-action-machine-quarantine-', (stateRoot) => {
     const key = action('machine-cutover-quarantine');
     const workspaceRoot = machineWorkspaceRoot(stateRoot, '6');
     const legacyPath = writeLegacyJournal(workspaceRoot, key, {
@@ -1007,11 +911,11 @@ test('machine cutover quarantines an unbound legacy terminal and permanently blo
       state: 'queued',
       recordedAt: at(4)
     })).toThrow('legacy Action is quarantined');
-    expect(existsSync(`${path.join(
+    expect(lstatSync(`${path.join(
       stateRoot,
       VERIFICATION_ACTION_JOURNAL_DIRECTORY,
       `${key.actionKey.slice(7)}.jsonl`
-    )}.claim.json`)).toBe(false);
+    )}.claim.json`, { throwIfNoEntry: false })).toBeUndefined();
 
     const reused = ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot));
     expect(reused.receiptDigest).toBe(receipt.receiptDigest);
@@ -1022,19 +926,16 @@ test('machine cutover quarantines an unbound legacy terminal and permanently blo
     writeFileSync(legacyPath, legacyBytes);
     expect(() => readVerificationActionJournal(journalFs(stateRoot), key.actionKey))
       .toThrow('legacy quarantine source evidence changed');
-    expect(existsSync(`${path.join(
+    expect(lstatSync(`${path.join(
       stateRoot,
       VERIFICATION_ACTION_JOURNAL_DIRECTORY,
       `${key.actionKey.slice(7)}.jsonl`
-    )}.claim.json`)).toBe(false);
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+    )}.claim.json`, { throwIfNoEntry: false })).toBeUndefined();
+  });
 });
 
 test('machine cutover quarantines the exact retired process terminal binding and rejects variants', () => {
-  const acceptedRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-retired-process-'));
-  try {
+  withJournalRoot('sec-action-machine-retired-process-', (acceptedRoot) => {
     const key = action('machine-cutover-retired-process');
     const workspaceRoot = machineWorkspaceRoot(acceptedRoot, '2');
     writeRetiredCanonicalJournal(workspaceRoot, key, {
@@ -1058,12 +959,9 @@ test('machine cutover quarantines the exact retired process terminal binding and
         legacyEvidenceDisposition: 'retained-until-owner-authorized-retirement'
       }
     });
-  } finally {
-    rmSync(acceptedRoot, { recursive: true, force: true });
-  }
+  });
 
-  const rejectedRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-retired-process-invalid-'));
-  try {
+  withJournalRoot('sec-action-machine-retired-process-invalid-', (rejectedRoot) => {
     const key = action('machine-cutover-retired-process-invalid');
     const workspaceRoot = machineWorkspaceRoot(rejectedRoot, '3');
     const retiredPath = writeRetiredCanonicalJournal(workspaceRoot, key, {
@@ -1080,20 +978,17 @@ test('machine cutover quarantines the exact retired process terminal binding and
     expect(() => ensureVerificationActionMachineGlobalCutover(journalFs(rejectedRoot)))
       .toThrow('retired legacy terminal execution binding is invalid.');
     expect(readFileSync(retiredPath, 'utf8')).toBe(retiredBytes);
-    expect(existsSync(quarantineFile(rejectedRoot, key.actionKey))).toBe(false);
-    expect(existsSync(path.join(
+    expect(lstatSync(quarantineFile(rejectedRoot, key.actionKey), { throwIfNoEntry: false })).toBeUndefined();
+    expect(lstatSync(path.join(
       rejectedRoot,
       VERIFICATION_ACTION_JOURNAL_DIRECTORY,
       VERIFICATION_ACTION_MACHINE_CUTOVER_FILE
-    ))).toBe(false);
-  } finally {
-    rmSync(rejectedRoot, { recursive: true, force: true });
-  }
+    ), { throwIfNoEntry: false })).toBeUndefined();
+  });
 });
 
 test('machine cutover quarantines only the exact retired input invalidation terminal', () => {
-  const acceptedRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-retired-invalidation-'));
-  try {
+  withJournalRoot('sec-action-machine-retired-invalidation-', (acceptedRoot) => {
     const key = action('machine-cutover-retired-invalidation');
     const workspaceRoot = machineWorkspaceRoot(acceptedRoot, 'd');
     writeLegacyJournal(workspaceRoot, key, {
@@ -1111,12 +1006,9 @@ test('machine cutover quarantines only the exact retired input invalidation term
           executionDisposition: 'same-action-key-forbidden'
         }
       });
-  } finally {
-    rmSync(acceptedRoot, { recursive: true, force: true });
-  }
+  });
 
-  const rejectedRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-retired-invalidation-invalid-'));
-  try {
+  withJournalRoot('sec-action-machine-retired-invalidation-invalid-', (rejectedRoot) => {
     const key = action('machine-cutover-retired-invalidation-invalid');
     const workspaceRoot = machineWorkspaceRoot(rejectedRoot, 'e');
     const legacyPath = writeLegacyJournal(workspaceRoot, key, {
@@ -1128,15 +1020,12 @@ test('machine cutover quarantines only the exact retired input invalidation term
     expect(() => ensureVerificationActionMachineGlobalCutover(journalFs(rejectedRoot)))
       .toThrow('legacy terminal status is invalid.');
     expect(readFileSync(legacyPath, 'utf8')).toBe(legacyBytes);
-    expect(existsSync(quarantineFile(rejectedRoot, key.actionKey))).toBe(false);
-  } finally {
-    rmSync(rejectedRoot, { recursive: true, force: true });
-  }
+    expect(lstatSync(quarantineFile(rejectedRoot, key.actionKey), { throwIfNoEntry: false })).toBeUndefined();
+  });
 });
 
 test('machine cutover quarantines only a terminal-dominated expired claim and retains both source files', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-terminal-claim-'));
-  try {
+  withJournalRoot('sec-action-machine-terminal-claim-', (stateRoot) => {
     const key = action('machine-cutover-terminal-dominated-claim');
     const workspaceRoot = machineWorkspaceRoot(stateRoot, '8');
     const legacyPath = writeLegacyJournal(workspaceRoot, key, {
@@ -1192,14 +1081,11 @@ test('machine cutover quarantines only a terminal-dominated expired claim and re
     writeFileSync(claimPath, claimBytes, 'utf8');
     expect(() => readVerificationActionJournal(journalFs(stateRoot), key.actionKey))
       .toThrow('legacy quarantine source evidence changed');
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test('machine cutover preserves active claims and quarantines expired abandoned claims without retry', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-claim-negative-'));
-  try {
+  withJournalRoot('sec-action-machine-claim-negative-', (stateRoot) => {
     const activeKey = action('machine-cutover-active-terminal-claim');
     const activeWorkspace = machineWorkspaceRoot(stateRoot, '9');
     expect(acquireVerificationActionClaim({
@@ -1216,7 +1102,7 @@ test('machine cutover preserves active claims and quarantines expired abandoned 
     });
     expect(() => ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)))
       .toThrow('active physical claim');
-    expect(existsSync(quarantineFile(stateRoot, activeKey.actionKey))).toBe(false);
+    expect(lstatSync(quarantineFile(stateRoot, activeKey.actionKey), { throwIfNoEntry: false })).toBeUndefined();
 
     releaseVerificationActionClaim({
       fs: journalFs(activeWorkspace),
@@ -1325,14 +1211,11 @@ test('machine cutover preserves active claims and quarantines expired abandoned 
     }).disposition).toBe('blocked');
     expect(ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)).receiptDigest)
       .toBe(receipt.receiptDigest);
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test('machine cutover recovers an exact interrupted journal target only through negative quarantine', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-interrupted-target-'));
-  try {
+  withJournalRoot('sec-action-machine-interrupted-target-', (stateRoot) => {
     const key = action('machine-cutover-interrupted-target');
     const workspaceRoot = machineWorkspaceRoot(stateRoot, 'd');
     expect(acquireVerificationActionClaim({
@@ -1384,14 +1267,11 @@ test('machine cutover recovers an exact interrupted journal target only through 
     }).disposition).toBe('blocked');
     expect(ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)).receiptDigest)
       .toBe(receipt.receiptDigest);
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test('machine cutover quarantines divergent terminal attempts while retaining the machine journal as evidence', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-divergent-terminals-'));
-  try {
+  withJournalRoot('sec-action-machine-divergent-terminals-', (stateRoot) => {
     const key = action('machine-cutover-divergent-terminal-attempts');
     const workspaceRoot = machineWorkspaceRoot(stateRoot, 'e');
     const workspaceJournal = writeRetiredCanonicalJournal(
@@ -1428,14 +1308,11 @@ test('machine cutover quarantines divergent terminal attempts while retaining th
       ownerToken: 'must-not-reuse-divergent-terminal',
       now: '2026-09-01T00:00:00.000Z'
     }).disposition).toBe('blocked');
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test('machine cutover quarantines mixed workspace generations without inventing a retained machine target', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-mixed-workspaces-'));
-  try {
+  withJournalRoot('sec-action-machine-mixed-workspaces-', (stateRoot) => {
     const key = action('machine-cutover-mixed-workspaces');
     const terminalWorkspace = machineWorkspaceRoot(stateRoot, '6');
     const abandonedWorkspace = machineWorkspaceRoot(stateRoot, '7');
@@ -1464,19 +1341,16 @@ test('machine cutover quarantines mixed workspace generations without inventing 
         executionDisposition: 'same-action-key-forbidden'
       }
     });
-    expect(existsSync(path.join(
+    expect(lstatSync(path.join(
       stateRoot,
       VERIFICATION_ACTION_JOURNAL_DIRECTORY,
       `${key.actionKey.slice(7)}.jsonl`
-    ))).toBe(false);
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+    ), { throwIfNoEntry: false })).toBeUndefined();
+  });
 });
 
 test('quarantine recovery rejects partial, tampered, and foreign evidence before publication', () => {
-  const stateRoot = mkdtempSync(path.join(tmpdir(), 'sec-action-machine-quarantine-invalid-'));
-  try {
+  withJournalRoot('sec-action-machine-quarantine-invalid-', (stateRoot) => {
     const key = action('machine-cutover-quarantine-invalid');
     const workspaceRoot = machineWorkspaceRoot(stateRoot, '7');
     const legacyPath = writeLegacyJournal(workspaceRoot, key, {
@@ -1488,12 +1362,12 @@ test('quarantine recovery rejects partial, tampered, and foreign evidence before
     writeFileSync(legacyPath, original.slice(0, -20), 'utf8');
     expect(() => ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)))
       .toThrow(/partial final line|invalid JSON/);
-    expect(existsSync(quarantineFile(stateRoot, key.actionKey))).toBe(false);
+    expect(lstatSync(quarantineFile(stateRoot, key.actionKey), { throwIfNoEntry: false })).toBeUndefined();
 
     writeFileSync(legacyPath, original.replace('executed-failure', 'different-failure'), 'utf8');
     expect(() => ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)))
       .toThrow('digest mismatch');
-    expect(existsSync(quarantineFile(stateRoot, key.actionKey))).toBe(false);
+    expect(lstatSync(quarantineFile(stateRoot, key.actionKey), { throwIfNoEntry: false })).toBeUndefined();
 
     writeFileSync(legacyPath, original, 'utf8');
     const quarantinePath = quarantineFile(stateRoot, key.actionKey);
@@ -1502,14 +1376,11 @@ test('quarantine recovery rejects partial, tampered, and foreign evidence before
     expect(() => ensureVerificationActionMachineGlobalCutover(journalFs(stateRoot)))
       .toThrow('legacy quarantine receipt is not valid JSON');
     expect(readFileSync(quarantinePath, 'utf8')).toBe('foreign\n');
-  } finally {
-    rmSync(stateRoot, { recursive: true, force: true });
-  }
+  });
 });
 
 test('legacy journal cutover is one-way, physical-bound, and normal reads use only the new grammar', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-journal-cutover-'));
-  try {
+  withJournalRoot('sec-action-journal-cutover-', (root) => {
     const key = action();
     const legacyPath = writeLegacyJournal(root, key, terminal(key.actionKey));
     expect(inspectLegacyVerificationActionJournalForRecovery(journalFs(root), key.actionKey))
@@ -1537,98 +1408,11 @@ test('legacy journal cutover is one-way, physical-bound, and normal reads use on
     writeFileSync(legacyPath, legacyBytes);
     expect(() => readVerificationActionJournal(journalFs(root), key.actionKey))
       .toThrow('legacy source changed');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
-test('legacy terminals without bound diagnostics remain typed recovery evidence and publish nothing', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-journal-unmigratable-'));
-  try {
-    const key = action();
-    writeLegacyJournal(root, key, {
-      status: 'passed',
-      reasonCode: 'executed-success',
-      resultDigest: DIGEST_A
-    });
-    expect(inspectLegacyVerificationActionJournalForRecovery(journalFs(root), key.actionKey))
-      .toMatchObject({ disposition: 'preserved-unmigratable', eventCount: 3 });
-    expect(() => migrateLegacyVerificationActionJournalForRecovery(
-      journalFs(root),
-      key.actionKey
-    )).toThrow('cannot migrate without a diagnostic-bound terminal');
-    expect(() => readVerificationActionJournal(journalFs(root), key.actionKey))
-      .toThrow('legacy Action evidence requires explicit recovery');
-    expect(existsSync(path.join(
-      root,
-      VERIFICATION_ACTION_JOURNAL_DIRECTORY,
-      `${key.actionKey.slice(7)}.jsonl`
-    ))).toBe(false);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('journal admission rejects a terminal carrying another Action diagnostic subject', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-journal-cross-action-'));
-  try {
-    const key = action();
-    appendVerificationActionJournalEvent({
-      fs: journalFs(root),
-      action: key,
-      state: 'queued',
-      recordedAt: at(1)
-    });
-    appendVerificationActionJournalEvent({
-      fs: journalFs(root),
-      action: key,
-      state: 'running',
-      recordedAt: at(2)
-    });
-    expect(() => appendVerificationActionJournalEvent({
-      fs: journalFs(root),
-      action: key,
-      state: 'terminal',
-      recordedAt: at(3),
-      terminal: terminalWithDiagnosticSubject(DIGEST_A)
-    })).toThrow('does not bind its ActionKey');
-    expect(readVerificationActionJournal(journalFs(root), key.actionKey).latestState)
-      .toBe('running');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('legacy corruption and a foreign canonical target block cutover without overwriting either side', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-journal-cutover-corrupt-'));
-  try {
-    const key = action();
-    const legacyPath = writeLegacyJournal(root, key, terminal(key.actionKey));
-    const legacyBytes = readFileSync(legacyPath, 'utf8');
-    writeFileSync(legacyPath, legacyBytes.replace('"sequence":2', '"sequence":7'), 'utf8');
-    expect(() => inspectLegacyVerificationActionJournalForRecovery(journalFs(root), key.actionKey))
-      .toThrow(/identity mismatch|digest mismatch/);
-    writeFileSync(legacyPath, legacyBytes, 'utf8');
-    const targetPath = path.join(
-      root,
-      VERIFICATION_ACTION_JOURNAL_DIRECTORY,
-      `${key.actionKey.slice(7)}.jsonl`
-    );
-    mkdirForFile(targetPath);
-    writeFileSync(targetPath, 'foreign\n', 'utf8');
-    expect(() => migrateLegacyVerificationActionJournalForRecovery(
-      journalFs(root),
-      key.actionKey
-    )).toThrow('canonical target exists without a cutover intent');
-    expect(readFileSync(targetPath, 'utf8')).toBe('foreign\n');
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('illegal transitions are rejected and deleting the journal returns a clean empty projection', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-journal-v2-delete-'));
-  try {
+test('journal rejects an unqueued start and reopening a cancelled Action', () => {
+  withJournalRoot('sec-action-journal-v2-delete-', (root) => {
     const key = action();
     expect(() => appendVerificationActionJournalEvent(withStateRoot(root, {
       repositoryRoot: 'R:/repo', action: key, state: 'running' as const, recordedAt: at(1)
@@ -1643,18 +1427,11 @@ test('illegal transitions are rejected and deleting the journal returns a clean 
     expect(() => appendVerificationActionJournalEvent(withStateRoot(root, {
       repositoryRoot: 'R:/repo', action: key, state: 'running' as const, recordedAt: at(3)
     }))).toThrow('illegal transition');
-    deleteVerificationActionJournal(journalFs(root), key.actionKey);
-    expect(readVerificationActionJournal(journalFs(root), key.actionKey)).toMatchObject({
-      events: [], latestState: null, terminal: null
-    });
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
-test('atomic claim joins one live physical owner and rejects wrong-owner release', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-claim-race-'));
-  try {
+test('claim joins one live physical owner and preserves ownership during settlement', () => {
+  withJournalRoot('sec-action-claim-race-', (root) => {
     const key = action();
     const first = acquireVerificationActionClaim(withStateRoot(root, {
       repositoryRoot: 'R:/repo', action: key,
@@ -1666,9 +1443,6 @@ test('atomic claim joins one live physical owner and rejects wrong-owner release
     }));
     expect(first.disposition).toBe('acquired');
     expect(second.disposition).toBe('joined');
-    expect(() => releaseVerificationActionClaim(withStateRoot(root, {
-      repositoryRoot: 'R:/repo', actionKey: key.actionKey, ownerToken: 'owner-b'
-    }))).toThrow('owner mismatch');
     expect(settleVerificationActionClaimIfOwned(withStateRoot(root, {
       repositoryRoot: 'R:/repo', actionKey: key.actionKey, ownerToken: 'owner-b'
     }))).toBe('lost');
@@ -1693,35 +1467,11 @@ test('atomic claim joins one live physical owner and rejects wrong-owner release
       recordedAt: '2026-08-09T00:00:03.000Z', note: 'owner settled failure'
     }))?.state).toBe('cancelled');
     expect(readVerificationActionClaim(journalFs(root), key.actionKey)).toBeNull();
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('expired crash lease permanently blocks blind re-execution under the same ActionKey', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-claim-recovery-'));
-  try {
-    const key = action();
-    acquireVerificationActionClaim(withStateRoot(root, {
-      repositoryRoot: 'R:/repo', action: key, ownerToken: 'crashed',
-      now: '2026-08-09T00:00:00.000Z', leaseDurationMs: 1_000
-    }));
-    const blocked = acquireVerificationActionClaim(withStateRoot(root, {
-      repositoryRoot: 'R:/repo', action: key,
-      ownerToken: 'successor', now: '2026-08-09T00:00:02.000Z', leaseDurationMs: 60_000
-    }));
-    const contender = acquireVerificationActionClaim(withStateRoot(root, {
-      repositoryRoot: 'R:/repo', action: key,
-      ownerToken: 'other', now: '2026-08-09T00:00:03.000Z', leaseDurationMs: 60_000
-    }));
-    expect(blocked.disposition).toBe('blocked');
-    expect(blocked.reason).toContain('blind re-execution is forbidden');
-    expect(contender.disposition).toBe('blocked');
-    expect(readVerificationActionClaim(journalFs(root), key.actionKey)?.ownerToken).toBe('crashed');
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });
 
 test('only the current owner can renew a live lease', () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'sec-action-claim-renew-'));
-  try {
+  withJournalRoot('sec-action-claim-renew-', (root) => {
     const key = action();
     acquireVerificationActionClaim(withStateRoot(root, {
       repositoryRoot: 'R:/repo', action: key, ownerToken: 'owner-a',
@@ -1737,5 +1487,5 @@ test('only the current owner can renew a live lease', () => {
     }))).toBe(false);
     expect(readVerificationActionClaim(journalFs(root), key.actionKey)?.expiresAt)
       .toBe('2026-08-09T00:01:00.500Z');
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });

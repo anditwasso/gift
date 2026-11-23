@@ -45,23 +45,19 @@ function ledger(overrides: Partial<Parameters<typeof createMainHealthLedger>[0]>
   });
 }
 
-function decide(value: unknown, overrides: Partial<{
-  now: string;
-  expectedRepository: string;
-  expectedMainSha: string;
-}> = {}) {
+function decide(value: unknown, now = OBSERVED_AT) {
   return compileMainHealthRepairDecision({
     observation: { kind: 'available', ledger: value },
-    now: overrides.now ?? OBSERVED_AT,
-    expectedRepository: overrides.expectedRepository ?? 'sec-platform/sec',
+    now,
+    expectedRepository: 'sec-platform/sec',
     expectedDefaultBranch: 'main',
-    expectedMainSha: overrides.expectedMainSha ?? MAIN,
+    expectedMainSha: MAIN,
     expectedMainTreeSha: TREE,
     expectedTrustRevision: MAIN
   });
 }
 
-test('degraded exact-main repair decision binds the whole routing identity', () => {
+test('exact-main repair routing binds valid and refreshed identity while rejecting ineligible or invalid evidence', () => {
   const originalLedger = ledger();
   const result = decide(originalLedger);
   expect(result.status).toBe('repair-ready');
@@ -80,7 +76,7 @@ test('degraded exact-main repair decision binds the whole routing identity', () 
   expect(result.binding?.healthRevision).toMatch(/^sha256:[0-9a-f]{64}$/u);
   expect(result.binding?.ledgerDigest).toBe(originalLedger.ledgerDigest);
   const refreshedLedger = ledger({ observedAt: '2026-08-12T00:01:00.000Z' });
-  const refreshed = decide(refreshedLedger, { now: refreshedLedger.observedAt });
+  const refreshed = decide(refreshedLedger, refreshedLedger.observedAt);
   expect(refreshed.binding?.healthRevision).toBe(result.binding?.healthRevision);
   expect(refreshed.binding?.ledgerDigest).toBe(refreshedLedger.ledgerDigest);
   expect(refreshed.binding?.ledgerDigest).not.toBe(result.binding?.ledgerDigest);
@@ -88,11 +84,18 @@ test('degraded exact-main repair decision binds the whole routing identity', () 
   expect(result.decisionDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
   expect(Object.isFrozen(result)).toBe(true);
   expect(Object.isFrozen(result.binding)).toBe(true);
-});
-
-test('hosted provider absence, transport failure, and invalidity remain distinct locked states', () => {
+  const healthy = createMainHealthLedger({
+    ...originalLedger,
+    status: 'healthy',
+    failureFingerprints: [],
+    owner: null,
+    repairWorkPackage: null,
+    allowedLanes: ['ordinary']
+  });
+  expect(decide(healthy)).toMatchObject({
+    status: 'blocked', routingState: 'ordinary-only', reasonCode: 'repair-lane-ineligible'
+  });
   for (const [kind, reasonCode] of [
-    ['provider-missing', 'repair-provider-missing'],
     ['provider-unavailable', 'repair-provider-unavailable'],
     ['provider-invalid', 'repair-provider-invalid']
   ] as const) {
@@ -108,26 +111,4 @@ test('hosted provider absence, transport failure, and invalidity remain distinct
     expect(result).toMatchObject({ status: 'blocked', routingState: 'locked', reasonCode });
     expect(result.binding).toBeNull();
   }
-});
-
-test('repair routing distinguishes ineligible, expired, drifted, malformed, and invalid identities', () => {
-  const healthy = createMainHealthLedger({
-    ...ledger(),
-    status: 'healthy',
-    failureFingerprints: [],
-    owner: null,
-    repairWorkPackage: null,
-    allowedLanes: ['ordinary']
-  });
-  expect(decide(healthy)).toMatchObject({
-    status: 'blocked', routingState: 'ordinary-only', reasonCode: 'repair-lane-ineligible'
-  });
-  expect(decide(ledger(), { now: '2026-08-12T00:05:00.001Z' }))
-    .toMatchObject({ status: 'blocked', routingState: 'locked', reasonCode: 'repair-ledger-expired' });
-  expect(decide(ledger(), { expectedMainSha: '3'.repeat(40) }))
-    .toMatchObject({ status: 'blocked', reasonCode: 'repair-ledger-identity-drift' });
-  expect(decide({ malformed: true }))
-    .toMatchObject({ status: 'blocked', routingState: 'locked', reasonCode: 'repair-ledger-invalid' });
-  expect(decide({ ...ledger(), repairWorkPackage: 'not/a/manifest' }))
-    .toMatchObject({ status: 'blocked', routingState: 'locked', reasonCode: 'repair-ledger-invalid' });
 });

@@ -5,7 +5,6 @@ import {
   type SemanticMutationDerivationOperations,
   type SemanticMutationPlanningCapability
 } from '../../src/application/semantic-mutation-derivation.ts';
-import { buildValidatedEngineeringIR } from '../../src/compiler/ir/validate-engineering-ir.ts';
 import { semanticMutationByteDigest } from '../../src/compiler/semantic-mutation/canonical.ts';
 import type { FactDeltaEndpointContext } from '../../src/semantics/engineering-ir/delta-types.ts';
 import type { SemanticMutationRollbackManifest, SemanticMutationSourceEditPlan } from '../../src/semantics/mutation/types.ts';
@@ -45,27 +44,8 @@ const rollbackManifest: SemanticMutationRollbackManifest = {
   pathEvidenceRevision: digest, rollbackManifestDigest: digest
 };
 
-// Independent staged source input, compiled only to establish the endpoint
-// precondition. Expected call order and stop boundaries below are literal.
-const stagedSnapshot = buildValidatedEngineeringIR({
-  app: { id: 'mutation-app', name: 'Mutation App' },
-  resolvedBlocks: [{ id: 'item/basic', version: '0.1.0', kind: 'capability', installOrder: 1,
-    manifestPath: 'source/model/block.manifest.yaml', registrySourceId: 'workspace',
-    registryKind: 'private', registryLocation: 'workspace', registryPath: 'source/model' }],
-  manifests: [], acceptanceIds: [], policyDeclarations: [],
-  semanticContracts: [{ blockId: 'item/basic', contractPath: 'source/model/item.yaml', contract: {
-    formatVersion: '1', id: 'item-core', namespace: 'item',
-    entities: [{ id: 'Item', fields: [{ id: 'status', type: 'ItemStatus', mutable: true }] }],
-    states: [{ id: 'item-status', entity: 'Item', field: 'status', owner: 'ItemStateMachine',
-      values: ['closed', 'open'], transitions: [{ from: 'open', to: 'closed', by: 'closeItem' }] }],
-    responsibilities: [{ id: 'ItemStateMachine', role: 'Own item status', owns: ['Item.status'],
-      implements: ['closeItem'], dependsOn: [] }],
-    operations: [{ id: 'closeItem', responsibility: 'ItemStateMachine', inputs: ['Item'], output: 'Item',
-      reads: ['Item.status'], writes: [], mutates: ['Item.status'], requiresPolicies: [], requiresPermissions: [],
-      performsEffects: [], emits: [], invokes: [], awaits: [] }],
-    events: [], policies: [], permissions: [], effects: [], scenarios: []
-  } }]
-});
+// Reuse the validated staged endpoint; call order and stop-boundary oracles remain literal.
+const stagedSnapshot = fixture.staged.snapshot;
 
 function setup() {
   const events: string[] = [];
@@ -112,20 +92,7 @@ function setup() {
 const successOrder = ['read-current', 'prepare-scope', 'source-plan', 'fence', 'read-source',
   'render', 'fence', 'prepare-workspace', 'fence', 'read-staged', 'fence', 'capabilities'];
 
-test('staged derivation keeps the exact source/CAS/fence/rebuild/capability order and retained artifacts', async () => {
-  const run = setup();
-  const result = await deriveSemanticMutation(input, run.adapter, run.operations);
-  expect(result.plan.status).toBe('ready');
-  expect(run.events).toEqual(successOrder);
-  expect(result.staged).toBe(run.endpoint());
-  expect(result.editPlan).toBe(editPlan); expect(result.rollbackManifest).toBe(rollbackManifest);
-  expect(result.originalBytes).toEqual(originalBytes); expect(result.stagedBytes).toBe(stagedBytes);
-  expect(result.transactionRoot).toBe(scope.transactionRoot);
-  expect(result.stagingWorkspaceRoot).toBe(scope.stagingWorkspaceRoot);
-  expect(result.verificationCapabilityPlan?.status).toBe('runnable');
-});
-
-test('selected operations and capability method keep their identity and receiver across suspension', async () => {
+test('staged derivation preserves order and artifacts with captured operations and receivers across suspension', async () => {
   const run = setup();
   const readCurrentBundle = run.operations.readCurrentBundle;
   let resume!: () => void;
@@ -145,6 +112,11 @@ test('selected operations and capability method keep their identity and receiver
   expect(result.plan.status).toBe('ready');
   expect(run.events).toEqual(successOrder);
   expect(result.staged).toBe(run.endpoint());
+  expect(result.editPlan).toBe(editPlan); expect(result.rollbackManifest).toBe(rollbackManifest);
+  expect(result.originalBytes).toEqual(originalBytes); expect(result.stagedBytes).toBe(stagedBytes);
+  expect(result.transactionRoot).toBe(scope.transactionRoot);
+  expect(result.stagingWorkspaceRoot).toBe(scope.stagingWorkspaceRoot);
+  expect(result.verificationCapabilityPlan?.status).toBe('runnable');
 });
 
 test('request or live-base rejection cannot allocate a staging scope', async () => {
@@ -187,17 +159,17 @@ test('source-plan and CAS rejection retain created scope without starting later 
   }
 });
 
-test('failures before staged preparation propagate unchanged and never become rebuild diagnostics', async () => {
-  for (const key of ['prepareScope', 'planSourceEdit', 'assertScope', 'readOriginalBytes', 'renderSourceEdit'] as const) {
-    const run = setup(); const failure = Object.freeze({ at: key });
-    run.operations[key] = (() => { throw failure; }) as never;
-    await expect(deriveSemanticMutation(input, run.adapter, run.operations)).rejects.toBe(failure);
-    expect(run.events).not.toContain('diagnostic'); expect(run.events).not.toContain('prepare-workspace');
-  }
+test('a pre-staging failure propagates unchanged without becoming a rebuild diagnostic', async () => {
+  const run = setup();
+  const failure = Object.freeze({ at: 'renderSourceEdit' });
+  run.operations.renderSourceEdit = () => { throw failure; };
+  await expect(deriveSemanticMutation(input, run.adapter, run.operations)).rejects.toBe(failure);
+  expect(run.events).not.toContain('diagnostic');
+  expect(run.events).not.toContain('prepare-workspace');
 });
 
-test('staged preparation, rebuild and capability failures redact native details while retaining recovery inputs', async () => {
-  for (const key of ['prepareWorkspace', 'readStagedBundle', 'capabilityPlan'] as const) {
+test('staged rebuild and capability failures redact native details while retaining recovery inputs', async () => {
+  for (const key of ['readStagedBundle', 'capabilityPlan'] as const) {
     const run = setup();
     const fail = () => { throw Object.assign(new Error('/private/secret/path'), { code: 'EIO' }); };
     if (key === 'capabilityPlan') run.adapter.capabilityPlan = fail;

@@ -1,5 +1,6 @@
 import { expect } from 'bun:test';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { inspectNoFollowDirectoryChain, materializeRetainedNoFollowProvenDirectoryGeneration, retainNoFollowDirectoryForChildProcess, retainNoFollowSealedDirectoryGeneration, scanNoFollowDirectoryTreeInventory, type RetainedNoFollowChildProcessDirectory, type RetainedNoFollowProvenDirectoryGeneration, type RetainedNoFollowSealedDirectoryGeneration } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
 import { assertProcessResourceSessionReceipt, openProcessResourceSession } from '../../src/adapters/runtime-state/physical/runtime/process-resource-session.ts';
@@ -9,10 +10,49 @@ import { TYPESCRIPT_NATIVE_CHECKER_EXECUTION_POLICY, issueTypeScriptCheckerProce
 import { sha256 } from '../../src/contracts/canonical.ts';
 import { issueOperationRequirementBindingContext } from '../../src/execution/operation/requirement-binding-context.ts';
 import { settleResourcesAsync, type ResourceSettlementFailure } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 const FIXTURE_PROVIDER_VERSION = '1.0.0';
 function testDigest(value: unknown): `sha256:${string}` {
   return sha256(value) as `sha256:${string}`;
+}
+
+/** Ordinary checker selection fixtures have no admitted process effects.
+ * Native execution fixtures retain their separate physical-settlement gate. */
+export async function withNativeCheckerWorkspace<T>(
+  prefix: string,
+  callback: (root: string) => Promise<T>
+): Promise<T> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  return settleWorkspaceCallback(
+    () => callback(root),
+    () => fs.rm(root, { recursive: true, force: true })
+  );
+}
+
+/** Keep the outer root until every entered native boundary returns through
+ * its existing physical-settlement owner. Rejection preserves its evidence.
+ * The callback must await every borrowed boundary before returning. */
+export async function withNativeCheckerExecutionWorkspace<T>(
+  prefix: string,
+  callback: (root: string, withBoundary: typeof withCheckerExecutionBoundary) => Promise<T>
+): Promise<T> {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  let unsettledBoundaries = 0;
+  const withBoundary = async <Result>(
+    ...args: Parameters<typeof withCheckerExecutionBoundary<Result>>
+  ): Promise<Result> => {
+    unsettledBoundaries++;
+    const result = await withCheckerExecutionBoundary(...args);
+    unsettledBoundaries--;
+    return result;
+  };
+  return settleWorkspaceCallback(() => callback(root, withBoundary), async () => {
+    if (unsettledBoundaries !== 0) {
+      throw new Error(`Checker boundary settlement is unproven; fixture root is preserved: ${root}`);
+    }
+    await fs.rm(root, { recursive: true, force: true });
+  });
 }
 
 export async function withCheckerExecutionBoundary<T>(
@@ -26,7 +66,8 @@ export async function withCheckerExecutionBoundary<T>(
     dependencyDirectory: RetainedNoFollowProvenDirectoryGeneration;
     processExecutionAdmission: TypeScriptCheckerProcessExecutionAdmission;
     workingDirectory: RetainedNoFollowSealedDirectoryGeneration;
-  }>) => Promise<T>
+  }>) => Promise<T>,
+  diagnosticArguments: readonly string[] = []
 ): Promise<T> {
   const root = inspectNoFollowDirectoryChain(workingRoot, 'test immutable checker root').target;
   const inventory = scanNoFollowDirectoryTreeInventory(root, {
@@ -36,6 +77,7 @@ export async function withCheckerExecutionBoundary<T>(
   });
   const cleanup: Array<Parameters<typeof settleResourcesAsync>[0]['cleanup'][number]> = [];
   let primary: ResourceSettlementFailure | undefined;
+  let checkerEffectsSettled = true;
   try {
     const authority = await sealExistingWindowsReadOnlyTreeAuthority(
       root.path,
@@ -50,7 +92,9 @@ export async function withCheckerExecutionBoundary<T>(
     );
     cleanup.push({ label: 'checker working-directory ACL authority', settle: () => authority.release() });
     const workingDirectory = await retainNoFollowSealedDirectoryGeneration(root, inventory, authority);
-    cleanup[cleanup.length - 1] = { label: 'checker working directory', settle: () => workingDirectory.retire() };
+    cleanup[cleanup.length - 1] = { label: 'checker working directory', settle: () => {
+      if (checkerEffectsSettled) return workingDirectory.retire();
+    } };
     const dependencyIdentity = inspectNoFollowDirectoryChain(
       dependencyRoot,
       'test checker dependency root'
@@ -73,7 +117,9 @@ export async function withCheckerExecutionBoundary<T>(
       releaseMode: 'restore-owner-write',
       root: dependencyIdentity
     })).generation;
-    cleanup.push({ label: 'checker dependency directory', settle: async () => { await dependencyDirectory.retire(); } });
+    cleanup.push({ label: 'checker dependency directory', settle: async () => {
+      if (checkerEffectsSettled) await dependencyDirectory.retire();
+    } });
     const auxiliaryRoot = path.join(path.dirname(workingRoot), 'action-private-auxiliary');
     await fs.mkdir(auxiliaryRoot);
     const auxiliaryDirectory = retainNoFollowDirectoryForChildProcess(
@@ -81,11 +127,13 @@ export async function withCheckerExecutionBoundary<T>(
       4,
       'test checker action-private auxiliary root'
     );
-    cleanup.push({ label: 'checker auxiliary directory', settle: () => auxiliaryDirectory.dispose() });
+    cleanup.push({ label: 'checker auxiliary directory', settle: () => {
+      if (checkerEffectsSettled) auxiliaryDirectory.dispose();
+    } });
     const operation = compileTypecheckSemanticOperation({
       checker,
       deadlineAtUnixMs: Date.now() + TYPESCRIPT_NATIVE_CHECKER_EXECUTION_POLICY.timeoutMs,
-      diagnosticArguments: [],
+      diagnosticArguments,
       projectConfigPath: checker.provider.projectConfig
     });
     const processSession = openProcessResourceSession({
@@ -108,6 +156,10 @@ export async function withCheckerExecutionBoundary<T>(
         ]
       })
     });
+    // close() alone is accounting, not proof that a failed native run ended.
+    // Preserve its dependent capabilities until this owner proves every run
+    // returned through the successful physically-settled transport path.
+    checkerEffectsSettled = false;
     cleanup.push({
       label: 'checker process session',
       settle: () => {
@@ -123,6 +175,7 @@ export async function withCheckerExecutionBoundary<T>(
           settledProcessCount: expectedProcessCount,
           successfulProcessRecordCount: expectedProcessCount
         });
+        checkerEffectsSettled = true;
       }
     });
     const processExecutionAdmission = issueTypeScriptCheckerProcessExecutionAdmission({
@@ -172,24 +225,20 @@ export async function writeNativeCheckerFixture(
   const aliasRoot = path.join(nodeModulesPath, '@typescript', 'native');
   const nativeRoot = path.join(nodeModulesPath, ...nativePackageName.split('/'));
   const executable = process.platform === 'win32' ? 'tsc.exe' : 'tsc';
-  await Promise.all([
-    fs.mkdir(path.join(aliasRoot, 'bin'), { recursive: true }),
-    fs.mkdir(path.join(nativeRoot, 'lib'), { recursive: true })
-  ]);
-  await Promise.all([
-    fs.writeFile(path.join(aliasRoot, 'package.json'), JSON.stringify({
-      name: 'typescript',
-      version,
-      bin: { tsc: './bin/tsc' },
-      optionalDependencies: { [nativePackageName]: version }
-    })),
-    fs.writeFile(path.join(aliasRoot, 'bin', 'tsc'), input.wrapperBytes ?? 'native-wrapper'),
-    fs.writeFile(path.join(nativeRoot, 'package.json'), JSON.stringify({
-      name: nativePackageName,
-      version: nativeVersion
-    })),
-    fs.writeFile(path.join(nativeRoot, 'lib', executable), input.executableBytes ?? 'native-executable')
-  ]);
+  await fs.mkdir(path.join(aliasRoot, 'bin'), { recursive: true });
+  await fs.mkdir(path.join(nativeRoot, 'lib'), { recursive: true });
+  await fs.writeFile(path.join(aliasRoot, 'package.json'), JSON.stringify({
+    name: 'typescript',
+    version,
+    bin: { tsc: './bin/tsc' },
+    optionalDependencies: { [nativePackageName]: version }
+  }));
+  await fs.writeFile(path.join(aliasRoot, 'bin', 'tsc'), input.wrapperBytes ?? 'native-wrapper');
+  await fs.writeFile(path.join(nativeRoot, 'package.json'), JSON.stringify({
+    name: nativePackageName,
+    version: nativeVersion
+  }));
+  await fs.writeFile(path.join(nativeRoot, 'lib', executable), input.executableBytes ?? 'native-executable');
   return nodeModulesPath;
 }
 

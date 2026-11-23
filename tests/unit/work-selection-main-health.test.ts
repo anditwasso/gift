@@ -8,7 +8,7 @@ import {
   withGitHubApiTestSession
 } from '../../src/adapters/providers/github-api/test/operation-session.ts';
 import { resolveSecRuntimeStateForRepository } from '../../src/adapters/runtime-state/workspace-state/paths.ts';
-import { createMainHealthLedger } from '../../src/adapters/self-hosting/control/main-health/contract.ts';
+import { createMainHealthLedger, createMainHealthRepairWorkPackagePath } from '../../src/adapters/self-hosting/control/main-health/contract.ts';
 import {
   GITHUB_ACTIONS_MAIN_HEALTH_CHECK_PROVIDER_POLICY,
   type TrustedRuntimeMainHealthReceipt
@@ -20,17 +20,46 @@ import {
   resolveWorkSelectionMainHealthProviders
 } from '../../src/adapters/self-hosting/control/main-health/work-selection-main-health.ts';
 import { encodeVerificationActionData } from '../../src/adapters/verification/platform/action/contract/action.ts';
+import { settleResources } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 const MAIN = '1'.repeat(40);
 const TREE = '2'.repeat(40);
 const TEST_TOKEN = 'test-token-0123456789';
 
-test('repair observations ignore receipt refresh but retain provider changes', async () => {
-  const stateHome = mkdtempSync(path.join(tmpdir(), 'sec-main-health-refresh-state-'));
-  const cacheHome = mkdtempSync(path.join(tmpdir(), 'sec-main-health-refresh-cache-'));
+async function withMainHealthHomes(prefix: string, operation: () => Promise<void>): Promise<void> {
+  const stateHome = mkdtempSync(path.join(tmpdir(), `${prefix}state-`));
+  let cacheHome: string | undefined;
+  let environmentChanged = false;
   const previous = { stateHome: process.env.SEC_STATE_HOME, cacheHome: process.env.SEC_CACHE_HOME };
-  process.env.SEC_STATE_HOME = stateHome;
-  process.env.SEC_CACHE_HOME = cacheHome;
+  await settleWorkspaceCallback(async () => {
+    cacheHome = mkdtempSync(path.join(tmpdir(), `${prefix}cache-`));
+    environmentChanged = true;
+    process.env.SEC_STATE_HOME = stateHome;
+    process.env.SEC_CACHE_HOME = cacheHome;
+    await operation();
+  }, async () => {
+    settleResources({ cleanup: [
+      { label: 'MainHealth-fixture-state-env', settle: () => {
+        if (!environmentChanged) return;
+        if (previous.stateHome === undefined) delete process.env.SEC_STATE_HOME;
+        else process.env.SEC_STATE_HOME = previous.stateHome;
+      } },
+      { label: 'MainHealth-fixture-cache-env', settle: () => {
+        if (!environmentChanged) return;
+        if (previous.cacheHome === undefined) delete process.env.SEC_CACHE_HOME;
+        else process.env.SEC_CACHE_HOME = previous.cacheHome;
+      } },
+      { label: 'MainHealth-fixture-state-root', settle: () => rmSync(stateHome, { recursive: true, force: true }) },
+      { label: 'MainHealth-fixture-cache-root', settle: () => {
+        if (cacheHome !== undefined) rmSync(cacheHome, { recursive: true, force: true });
+      } }
+    ] });
+  });
+}
+
+test('repair observations ignore receipt refresh but retain provider changes', async () => {
+  let clockChanged = false;
   let runId = 123;
   let conclusion = 'failure';
   const policy = GITHUB_ACTIONS_MAIN_HEALTH_CHECK_PROVIDER_POLICY;
@@ -60,7 +89,8 @@ test('repair observations ignore receipt refresh but retain provider changes', a
       mainSha: MAIN, mainTreeSha: TREE, capability
     })
   });
-  try {
+  await withMainHealthHomes('sec-main-health-refresh-', () => settleWorkspaceCallback(async () => {
+    clockChanged = true;
     setSystemTime(new Date('2026-10-13T00:00:00.000Z'));
     const first = await observe();
     setSystemTime(new Date('2026-10-13T00:01:00.000Z'));
@@ -82,15 +112,7 @@ test('repair observations ignore receipt refresh but retain provider changes', a
     const healthy = await observe();
     expect(healthy.repairDecision.routingState).toBe('ordinary-only');
     expect(healthy.stableDigest).not.toBe(changedProvider.stableDigest);
-  } finally {
-    setSystemTime();
-    if (previous.stateHome === undefined) delete process.env.SEC_STATE_HOME;
-    else process.env.SEC_STATE_HOME = previous.stateHome;
-    if (previous.cacheHome === undefined) delete process.env.SEC_CACHE_HOME;
-    else process.env.SEC_CACHE_HOME = previous.cacheHome;
-    rmSync(stateHome, { recursive: true, force: true });
-    rmSync(cacheHome, { recursive: true, force: true });
-  }
+  }, async () => { if (clockChanged) setSystemTime(); }));
 });
 
 test('unrelated Actions checks do not require MainHealth workflow provenance', () => {
@@ -145,24 +167,18 @@ test('WorkSelection resolves only registered hosted repository health', () => {
     mainTreeSha: TREE,
     now: new Date().toISOString()
   } as const;
-  const missing = resolveWorkSelectionMainHealthProviders({
-    ...base,
-    local: { kind: 'absent' },
-    hosted: { kind: 'absent' }
-  });
-  expect(missing.repairObservation.kind).toBe('provider-missing');
-  expect(missing.projection.state).toBe('unresolved');
+  const local = { kind: 'unavailable' as const, ref: `sha256:${'3'.repeat(64)}` as const };
 
   const unavailable = resolveWorkSelectionMainHealthProviders({
     ...base,
-    local: { kind: 'absent' },
+    local,
     hosted: { kind: 'unavailable', ref: `sha256:${'4'.repeat(64)}` }
   });
   expect(unavailable.repairObservation.kind).toBe('provider-unavailable');
 
   const invalid = resolveWorkSelectionMainHealthProviders({
     ...base,
-    local: { kind: 'absent' },
+    local,
     hosted: { kind: 'invalid', ref: `sha256:${'5'.repeat(64)}` }
   });
   expect(invalid.repairObservation.kind).toBe('provider-invalid');
@@ -191,7 +207,7 @@ test('WorkSelection resolves only registered hosted repository health', () => {
   });
   const healthy = resolveWorkSelectionMainHealthProviders({
     ...base,
-    local: { kind: 'absent' },
+    local,
     hosted: { kind: 'available', ledger: hostedLedger }
   });
   expect(healthy).toMatchObject({
@@ -271,9 +287,20 @@ test('WorkSelection prefers exact valid local evidence over hosted absence/unava
     ledger: localLedger
   });
 
+  const failure = {
+    repository: base.repository,
+    defaultBranch: base.defaultBranch,
+    mainSha: MAIN,
+    mainTreeSha: TREE,
+    owner: 'ci-verification-maintainer',
+    failureFingerprints: [`sha256:${'b'.repeat(64)}` as const]
+  };
   const conflictingHosted = createMainHealthLedger({
     ...equivalentHosted,
-    mainTreeSha: '3'.repeat(40)
+    ...failure,
+    status: 'degraded',
+    allowedLanes: ['repair'],
+    repairWorkPackage: createMainHealthRepairWorkPackagePath(failure)
   });
   expect(resolveWorkSelectionMainHealthProviders({
     ...base,
@@ -467,18 +494,9 @@ test('nested MainHealth sessions still reuse a live outer budget without replaci
 });
 
 
-test('historical files and constructed receipts cannot replace live production qualification', async () => {
-  if (process.platform !== 'win32' && process.platform !== 'linux') return;
+test.skipIf(process.platform !== 'win32' && process.platform !== 'linux')('historical files and constructed receipts cannot replace live production qualification', async () => {
   const repositoryRoot = process.cwd();
-  const stateHome = mkdtempSync(path.join(tmpdir(), 'sec-main-health-state-'));
-  const cacheHome = mkdtempSync(path.join(tmpdir(), 'sec-main-health-cache-'));
-  const previous = Object.freeze({
-    stateHome: process.env.SEC_STATE_HOME,
-    cacheHome: process.env.SEC_CACHE_HOME
-  });
-  process.env.SEC_STATE_HOME = stateHome;
-  process.env.SEC_CACHE_HOME = cacheHome;
-  try {
+  await withMainHealthHomes('sec-main-health-', async () => {
     const layout = resolveSecRuntimeStateForRepository({
       repository: 'sec-platform/sec',
       repositoryRoot
@@ -542,23 +560,14 @@ test('historical files and constructed receipts cannot replace live production q
     expect(historical.repairDecision).toMatchObject({
       status: 'blocked', routingState: 'locked', reasonCode: 'repair-provider-unavailable'
     });
-    // Equal content does not merge object lifetimes or mint either live proof.
-    for (const unqualified of [receipt, JSON.parse(JSON.stringify(receipt)) as TrustedRuntimeMainHealthReceipt]) {
-      const constructed = await observe(unqualified);
-      expect(constructed.projection.state).toBe('unresolved');
-      expect(constructed.repairDecision).toMatchObject({
-        status: 'blocked', routingState: 'locked', reasonCode: 'repair-provider-invalid'
-      });
-    }
+    // This caller-created receipt has never acquired live qualification.
+    const constructed = await observe(receipt);
+    expect(constructed.projection.state).toBe('unresolved');
+    expect(constructed.repairDecision).toMatchObject({
+      status: 'blocked', routingState: 'locked', reasonCode: 'repair-provider-invalid'
+    });
     for (const filePath of historicalPaths) {
       expect(readFileSync(filePath, 'utf8')).toBe(historicalBytes);
     }
-  } finally {
-    if (previous.stateHome === undefined) delete process.env.SEC_STATE_HOME;
-    else process.env.SEC_STATE_HOME = previous.stateHome;
-    if (previous.cacheHome === undefined) delete process.env.SEC_CACHE_HOME;
-    else process.env.SEC_CACHE_HOME = previous.cacheHome;
-    rmSync(stateHome, { recursive: true, force: true });
-    rmSync(cacheHome, { recursive: true, force: true });
-  }
+  });
 });

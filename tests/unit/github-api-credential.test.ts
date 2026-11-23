@@ -2,8 +2,8 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { withGitHubCredentialStore } from '../../src/adapters/providers/github-api/credential-store.ts';
 import { resolveLinuxEffectiveUserHome } from '../../src/adapters/runtime-state/physical/runtime/linux-user-home.ts';
+import { settleWorkspaceCleanups } from '../testkit/workspace-cleanup.ts';
 
 import {
   readGitHubToken
@@ -28,9 +28,15 @@ if (import.meta.main && process.argv.slice(-4).join('\0') === 'auth\0token\0--ho
 }
 
 const roots: string[] = [];
+const unsettledCompilerRoots = new Set<string>();
 
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await settleWorkspaceCleanups(roots.splice(0).map(root => async () => {
+    if (unsettledCompilerRoots.has(root)) {
+      throw new Error(`Credential fixture compiler settlement is unproven; retaining root: ${root}`);
+    }
+    await rm(root, { recursive: true, force: true });
+  }));
 });
 
 async function fixture(): Promise<string> {
@@ -40,8 +46,17 @@ async function fixture(): Promise<string> {
   const build = Bun.spawn([
     process.execPath, 'build', '--compile', import.meta.filename, '--outfile', executable
   ], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
-  if (await build.exited !== 0) {
-    throw new Error(`GitHub credential fixture build failed: ${await new Response(build.stderr).text()}`);
+  unsettledCompilerRoots.add(root);
+  const [exit, stdout, stderr] = await Promise.allSettled([
+    build.exited, new Response(build.stdout).text(), new Response(build.stderr).text()
+  ]);
+  if (exit.status !== 'fulfilled' || stdout.status !== 'fulfilled' || stderr.status !== 'fulfilled') {
+    throw new AggregateError([exit, stdout, stderr].flatMap(result =>
+      result.status === 'rejected' ? [result.reason] : []), 'Credential fixture compiler or output settlement failed');
+  }
+  unsettledCompilerRoots.delete(root);
+  if (exit.value !== 0) {
+    throw new Error(`GitHub credential fixture build failed: ${stderr.value}`);
   }
   return root;
 }
@@ -104,7 +119,13 @@ test.serial('acquires one token through the retained fixed command and scrubs am
       }
     });
     token.fill(0);
-    expect([...token].every((byte) => byte === 0)).toBe(true);
+    process.env.GITHUB_ACTIONS = 'true';
+    process.env.GITHUB_EVENT_NAME = 'repository_dispatch';
+    process.env.GH_TOKEN = 'ghs_actions-token-0123456789';
+    await expect(readGitHubToken({
+      cwd: root, repository: 'sec-platform/sec', hostname: 'github.com',
+      deadlineAtUnixMs: Date.now() + 10_000
+    })).rejects.toMatchObject({ code: 'github-credential-unavailable', reason: 'admission' });
   } finally {
     for (const key of Object.keys(process.env)) delete process.env[key];
     Object.assign(process.env, original);
@@ -121,49 +142,4 @@ test.serial('rejects an expired deadline before executable discovery', async () 
     code: 'github-credential-unavailable',
     reason: 'deadline'
   }));
-});
-
-test.skipIf(process.platform !== 'linux').serial('reads through an explicitly bound external store, not ambient selectors', async () => {
-  const root = await fixture();
-  const store = await mkdtemp(path.join('/tmp', 'sec-gh-private-store-'));
-  roots.push(store);
-  const original = { ...process.env };
-  try {
-    process.env.PATH = root;
-    delete process.env.GITHUB_ACTIONS;
-    process.env.GH_CONFIG_DIR = path.join(root, 'untrusted-config');
-    process.env.HOME = path.join(root, 'untrusted-home');
-    process.env.GH_TOKEN = 'must-not-forward';
-    await withGitHubCredentialStore({ directoryPath: store, repositoryRoot: root }, async () => {
-      const token = await readGitHubToken({
-        cwd: root, repository: 'sec-platform/sec', hostname: 'github.com',
-        deadlineAtUnixMs: Date.now() + 10_000
-      });
-      expect(Buffer.from(token).toString('ascii')).toBe('ghp_test-token');
-      token.fill(0);
-    });
-    const observed = JSON.parse(await readFile(path.join(store, 'observed.json'), 'utf8'));
-    expect(observed.environment.GH_CONFIG_DIR).toBe('/proc/self/fd/4');
-    expect(observed.environment.HOME).toBeNull();
-    expect(observed.environment.GH_TOKEN).toBeNull();
-  } finally {
-    for (const key of Object.keys(process.env)) delete process.env[key];
-    Object.assign(process.env, original);
-  }
-});
-
-test.serial('an Actions token with a retired dispatch selector fails instead of falling back to stored auth', async () => {
-  const original = { ...process.env };
-  try {
-    process.env.GITHUB_ACTIONS = 'true';
-    process.env.GITHUB_EVENT_NAME = 'repository_dispatch';
-    process.env.GH_TOKEN = 'ghs_actions-token-0123456789';
-    await expect(readGitHubToken({ cwd: import.meta.dir, repository: 'sec-platform/sec', hostname: 'github.com',
-      deadlineAtUnixMs: Date.now() + 10_000 })).rejects.toMatchObject({
-        code: 'github-credential-unavailable', reason: 'admission'
-      });
-  } finally {
-    for (const key of Object.keys(process.env)) delete process.env[key];
-    Object.assign(process.env, original);
-  }
 });

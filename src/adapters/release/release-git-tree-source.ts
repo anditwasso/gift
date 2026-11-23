@@ -1,12 +1,6 @@
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { withAuthorityGitReadSession } from '../../adapters/providers/git-read/authority.ts';
-import {
-  type GitReadSession,
-  type GitReadSessionBudget,
-  type GitReadSessionCommand
-} from '../../adapters/providers/git-read/runtime/session.ts';
 import { sha256 } from '../../contracts/canonical.ts';
 import {
   bindSemanticOperation,
@@ -16,6 +10,12 @@ import {
   type BoundSemanticOperation,
   type OperationDigest
 } from '../../execution/operation/semantic.ts';
+import { withAuthorityGitReadSession } from '../providers/git-read/authority.ts';
+import {
+  type GitReadSession,
+  type GitReadSessionBudget,
+  type GitReadSessionCommand
+} from '../providers/git-read/runtime/session.ts';
 import {
   createNoFollowOrdinaryDirectoryChain,
   inspectNoFollowOrdinaryFileEntry,

@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readGeneratedContract } from '../../src/adapters/workspace/generated-contract-read.ts';
 import { saveLock } from '../../src/adapters/workspace/lock.ts';
+import { projectPostgresContract } from '../../src/application/postgres-contract.ts';
+import { formatPostgresContract } from '../../src/entry/cli/postgres-contract.ts';
 import { expectCliJson, expectCliSuccess } from '../testkit/cli.ts';
 import { semanticArtifactLock } from '../testkit/semantic-lock.ts';
 import { withTempWorkspace } from '../testkit/workspace.ts';
@@ -29,12 +31,23 @@ async function declare(root: string, paths: string[]): Promise<void> {
 test('selection follows lock membership, deduplicates paths and ignores undeclared matching files', async () => {
   await withTempWorkspace(async (root) => {
     await declare(root, [first, first, '.sec/artifacts/generated/missing-contract.json']);
-    const contract = { provider: 'postgres', persistenceMode: 'database', tables: [] };
+    const contract = { provider: 'postgres', persistenceMode: 'database', tables: [
+      { name: 'tickets', tenantScoped: true, columns: ['id', 'tenantId'] },
+      { name: 'customers', tenantScoped: false, columns: ['id'] }
+    ] };
     await write(root, first, JSON.stringify(contract));
     await write(root, second, JSON.stringify(contract));
-    expect(await readGeneratedContract(root, missing, matches)).toEqual(contract);
     expect(await expectCliJson<typeof contract>(root, ['postgres', '--json'])).toEqual(contract);
-    await expectCliSuccess(root, ['postgres'], 'Postgres contract postgres\nmode=database; tables=0; tenantScoped=0\nTable list: none\n');
+    const { stdout: rendered } = await expectCliSuccess(root, ['postgres']);
+    expect(rendered).toMatch(/(?:^|\s)postgres(?=\s|$)/u);
+    expect(rendered).toMatch(/(?:^|\s)mode=database(?=;|\s|$)/u);
+    expect(rendered).toMatch(/(?:^|\s)tables=2(?=;|\s|$)/u);
+    expect(rendered).toMatch(/(?:^|\s)tenantScoped=1(?=;|\s|$)/u);
+    expect(rendered).toMatch(/^Table list:\s*tickets\s*,\s*customers\s*$/mu);
+    const empty = formatPostgresContract(projectPostgresContract({ ...contract, tables: [] }));
+    for (const field of ['Postgres contract postgres', 'mode=database', 'tables=0', 'tenantScoped=0', 'Table list: none']) {
+      expect(empty).toContain(field);
+    }
   });
 });
 
@@ -59,13 +72,12 @@ test('only absent lock or no matching candidate becomes the requested missing di
   });
 });
 
-test('malformed candidates and selector failures retain their original error', async () => {
+test('malformed JSON and null contract candidates retain their original parser or selector error', async () => {
   await withTempWorkspace(async (root) => {
     await declare(root, [first]);
     await write(root, first, '{');
     await expect(readGeneratedContract(root, missing, matches)).rejects.toBeInstanceOf(SyntaxError);
-    await write(root, first, '{}');
-    const failure = new Error('selector failed');
-    await expect(readGeneratedContract(root, missing, () => { throw failure; })).rejects.toBe(failure);
+    await write(root, first, 'null');
+    await expect(readGeneratedContract(root, missing, matches)).rejects.toBeInstanceOf(TypeError);
   });
 });

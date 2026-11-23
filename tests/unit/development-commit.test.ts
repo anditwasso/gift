@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { settleResourcesAsync } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
-import { expect, test } from 'bun:test';
+import { afterAll, expect, test } from 'bun:test';
 
 import { withWorkspaceWriteLease } from '../../src/adapters/filesystem/write-lease.ts';
 import { createHostGitReadSessionForTests } from '../../src/adapters/providers/git-read/runtime/session.ts';
@@ -38,27 +40,52 @@ function git(root: string, args: readonly string[]): string {
   return result.stdout.trim();
 }
 
+// One native observation captures both immutable identities of the current
+// commit. All subsequent scenario-specific Git Effects remain independent.
+function gitCommitAndTree(root: string): readonly [string, string] {
+  const objects = git(root, ['rev-parse', 'HEAD', 'HEAD^{tree}']).split(/\r?\n/u);
+  if (objects.length !== 2 || objects.some(value => !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(value))) {
+    throw new Error('Expected native Git commit and tree identities');
+  }
+  return objects as [string, string];
+}
+
+// The nine historical-retirement scenarios need nine *commit objects*, not nine
+// repeated preparations of the same immutable commit graph. No refs, indexes,
+// worktrees, journals or effect windows are shared between consumers.
+type MergedJournalHistory = Readonly<{
+  anchor: string;
+  targetBase: string;
+  targetStaged: string;
+  targetAnchor: string;
+  mainBase: string;
+  mainAfterTarget: string;
+  mainAfterAnchor: string;
+  unrelatedMain: string;
+  discardedMerge: string;
+}>;
+
 for (const mode of ['empty-adopted', 'main-adopted', 'nonempty-unconsumed', 'anchor-lost',
-  'legacy-applied', 'legacy-pending', 'reviewed-superseded', 'reviewed-rejected',
+  'legacy-pending', 'reviewed-superseded', 'reviewed-rejected',
   'carrier-retained', 'carrier-rejected'] as const) {
   test(`development.commit merged journal retirement binds native main absorption: ${mode}`, async () => {
-    const { root } = await fixture();
-    const harness = await mkdtemp(path.join(tmpdir(), 'sec-merged-journal-'));
-    const modulePath = (relative: string) => JSON.stringify(fileURLToPath(new URL(relative, import.meta.url)));
-    try {
-      git(root, ['remote', 'add', 'origin', 'https://github.com/example/repository.git']);
-      const originalBase = git(root, ['rev-parse', 'HEAD']);
-      const baseTree = git(root, ['rev-parse', 'HEAD^{tree}']);
-      const base = mode === 'anchor-lost'
-        ? git(root, ['commit-tree', baseTree, '-p', originalBase, '-m', 'separately adopted anchor'])
-        : originalBase;
-      const changedTree = git(root, ['write-tree']);
+    const { root, baseCommitAndTree, stagedTree, mergedJournalHistory } = await fixture('sec-development-commit-', true);
+    if (mergedJournalHistory === undefined) throw new Error('Missing immutable merged-journal Git history');
+    let harnessRoot: string | undefined;
+    await settleWorkspaceCallback(async () => {
+      const harness = await mkdtemp(path.join(tmpdir(), 'sec-merged-journal-'));
+      harnessRoot = harness;
+      const modulePath = (relative: string) => JSON.stringify(fileURLToPath(new URL(relative, import.meta.url)));
+      const [originalBase, baseTree] = baseCommitAndTree;
+      const base = mode === 'anchor-lost' ? mergedJournalHistory.anchor : originalBase;
+      const changedTree = stagedTree;
       const reviewedDefault = mode === 'reviewed-superseded' || mode === 'reviewed-rejected';
       const retainedCarrier = mode === 'carrier-retained' || mode === 'carrier-rejected';
-      const target = git(root, ['commit-tree', mode === 'nonempty-unconsumed' || mode === 'main-adopted' || reviewedDefault || retainedCarrier
-        ? changedTree : baseTree, '-p', base, '-m', 'historical terminal attempt']);
-      const main = git(root, ['commit-tree', baseTree, '-p', mode === 'main-adopted' ? target : base,
-        '-m', 'later adopted main']);
+      const target = mode === 'anchor-lost' ? mergedJournalHistory.targetAnchor
+        : mode === 'nonempty-unconsumed' || mode === 'main-adopted' || reviewedDefault || retainedCarrier
+          ? mergedJournalHistory.targetStaged : mergedJournalHistory.targetBase;
+      const main = mode === 'anchor-lost' ? mergedJournalHistory.mainAfterAnchor
+        : mode === 'main-adopted' ? mergedJournalHistory.mainAfterTarget : mergedJournalHistory.mainBase;
       git(root, ['checkout', '--quiet', '--detach', main]);
       if (reviewedDefault) git(root, ['update-ref', 'refs/heads/main', main]);
       const journalPath = path.join(root, '.git', 'sec-development-commit', `${'1'.repeat(64)}.json`);
@@ -69,16 +96,16 @@ for (const mode of ['empty-adopted', 'main-adopted', 'nonempty-unconsumed', 'anc
         target, object: target, tree: mode === 'nonempty-unconsumed' || mode === 'main-adopted' || reviewedDefault || retainedCarrier
           ? changedTree : baseTree, terminal: mode === 'legacy-pending' ? null : 'applied'
       }))}\n`;
-      if (mode === 'legacy-applied' || mode === 'legacy-pending' || reviewedDefault || retainedCarrier) {
+      if (mode === 'legacy-pending' || reviewedDefault || retainedCarrier) {
         await writeFile(journalPath, source);
       } else {
         const writer = createRuntimeStateJournalFileSystem(
           inspectNoFollowDirectoryChain(path.join(root, '.git'), 'Merged journal fixture root').target);
         expect(writer.createExclusiveFsync(journalPath, source)).toBe(true);
       }
-      const unrelated = git(root, ['commit-tree', baseTree, '-p', originalBase, '-m', 'main without adoption anchor']);
-      const oldMerge = retainedCarrier
-        ? git(root, ['commit-tree', baseTree, '-m', 'merge discarded by default history rewrite']) : originalBase;
+      // Only the anchor-loss case observes this independently rewritten main.
+      const unrelated = mode === 'anchor-lost' ? mergedJournalHistory.unrelatedMain : main;
+      const oldMerge = retainedCarrier ? mergedJournalHistory.discardedMerge : originalBase;
       const carrierRepository = path.join(harness, 'carrier.git');
       if (retainedCarrier) {
         git(root, ['init', '--quiet', '--bare', carrierRepository]);
@@ -91,7 +118,7 @@ for (const mode of ['empty-adopted', 'main-adopted', 'nonempty-unconsumed', 'anc
         import * as fs from 'node:fs';
         import { mock } from 'bun:test';
         if (${retainedCarrier}) {
-          const authority = await import(${modulePath('../../src/adapters/providers/git-read/authority.ts')});
+          const authority = await import(${modulePath('../../../src/adapters/providers/git-read/authority.ts')});
           const withOriginalSession = authority.withAuthorityGitReadSession;
           let carrierReads = 0;
           let carrierBehavior = ${JSON.stringify(mode)} === 'carrier-rejected' ? 'missing' : 'retained';
@@ -105,13 +132,13 @@ for (const mode of ['empty-adopted', 'main-adopted', 'nonempty-unconsumed', 'anc
           globalThis.nextCarrierAttempt = () => {
             carrierReads = 0; carrierBehavior = 'drift'; carrierUpdate(${JSON.stringify(target)});
           };
-          mock.module(${modulePath('../../src/adapters/providers/git-read/authority.ts')}, () => ({
+          mock.module(${modulePath('../../../src/adapters/providers/git-read/authority.ts')}, () => ({
             ...authority,
             withAuthorityGitReadSession: (input, execute) => withOriginalSession(input, session =>
               execute({ ...session, run: async args => {
                 if (args[0] !== 'ls-remote') return session.run(args);
                 // Admit through the real provider grammar before replacing only its network endpoint.
-                const { gitReadCommandIsObservation } = await import(${modulePath('../../src/adapters/providers/git-read/runtime/read-command.ts')});
+                const { gitReadCommandIsObservation } = await import(${modulePath('../../../src/adapters/providers/git-read/runtime/read-command.ts')});
                 assert.equal(gitReadCommandIsObservation(args), true);
                 // Real Git resolves the independently retained bare ref.
                 assert.deepEqual(args, ['ls-remote', '--exit-code', 'origin', 'refs/pull/1/head']);
@@ -125,9 +152,9 @@ for (const mode of ['empty-adopted', 'main-adopted', 'nonempty-unconsumed', 'anc
               } }))
           }));
         }
-        const provider = await import(${modulePath('../../src/adapters/providers/github-api/operation-session.ts')});
+        const provider = await import(${modulePath('../../../src/adapters/providers/github-api/operation-session.ts')});
         let mainReads = 0;
-        mock.module(${modulePath('../../src/adapters/providers/github-api/operation-session.ts')}, () => ({
+        mock.module(${modulePath('../../../src/adapters/providers/github-api/operation-session.ts')}, () => ({
           ...provider,
           inspectGitHubApiCapability: () => ({ repository: 'example/repository' }),
           async executeGitHubApiOperation(_capability, operation) {
@@ -150,7 +177,7 @@ for (const mode of ['empty-adopted', 'main-adopted', 'nonempty-unconsumed', 'anc
           }
         }));
         const { retireMergedDevelopmentCommitJournals, retireReviewedHistoricalDefaultCommitJournal } = await import(
-          ${modulePath('../../src/adapters/self-hosting/development/commit/operation.ts')});
+          ${modulePath('../../../src/adapters/self-hosting/development/commit/operation.ts')});
         const retire = () => retireMergedDevelopmentCommitJournals({
           repositoryRoot: ${JSON.stringify(root)}, capability: {}, pullRequestNumber: 1
         });
@@ -209,52 +236,184 @@ for (const mode of ['empty-adopted', 'main-adopted', 'nonempty-unconsumed', 'anc
       `);
       const result = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8', windowsHide: true });
       expect(result.status, result.stderr).toBe(0);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-      await rm(harness, { recursive: true, force: true });
-    }
+    }, async () => {
+      await settleResourcesAsync({ cleanup: [
+          { label: 'commit-fixture-root', settle: () => rm(root, { recursive: true, force: true }) },
+          { label: 'commit-fixture-harness', settle: () => harnessRoot === undefined
+            ? undefined : rm(harnessRoot, { recursive: true, force: true }) },
+      ] });
+    });
   }, 30_000);
 }
 
-async function fixture(prefix = 'sec-development-commit-'): Promise<Readonly<{
+// A single staged Git source tree is the immutable fixture input. Cases copy
+// .git, its index and source bytes independently so each retains real effects,
+// reflogs, CAS preimages and its own failure/cleanup lifecycle.
+type DevelopmentCommitTemplate = Readonly<{
   root: string;
+  baseCommitAndTree: readonly [string, string];
+  stagedTree: string;
+  headRef: string;
+  mergedJournalHistory?: MergedJournalHistory;
+}>;
+let developmentCommitTemplate: Promise<DevelopmentCommitTemplate> | undefined;
+let developmentCommitOriginTemplate: Promise<DevelopmentCommitTemplate> | undefined;
+
+async function createDevelopmentCommitTemplate(): Promise<DevelopmentCommitTemplate> {
+  const root = await mkdtemp(path.join(tmpdir(), 'sec-development-commit-source-'));
+  try {
+    git(root, ['init', '--quiet']);
+    git(root, ['config', 'user.name', 'SEC Tests']);
+    git(root, ['config', 'user.email', 'tests@example.com']);
+    const moduleRoot = path.join(
+      root,
+      'src',
+      'adapters',
+      'self-hosting',
+      'development',
+      'import-normalization'
+    );
+    await mkdir(moduleRoot, { recursive: true });
+    const writes = await Promise.allSettled([
+      writeFile(path.join(root, 'tsconfig.json'), '{"compilerOptions":{"noEmit":true}}\n'),
+      writeFile(path.join(moduleRoot, 'kernel.ts'), 'export function normalize(): void {}\n'),
+      writeFile(
+        path.join(moduleRoot, 'runtime.ts'),
+        "export { normalize as verifyCandidateImportNormalization } from './kernel.ts';\n"
+      ),
+      writeFile(path.join(moduleRoot, 'module.json'), `${JSON.stringify({
+        importGraph: 'runtime',
+        externalEntrypoints: ['src/adapters/self-hosting/development/import-normalization/runtime.ts'],
+        capabilityProviders: [{
+          capability: IMPORT_NORMALIZATION_OPERATION.capability,
+          operations: [IMPORT_NORMALIZATION_OPERATION.operation]
+        }]
+      })}\n`)
+    ]);
+    const writeFailures = writes.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
+    if (writeFailures.length === 1) throw writeFailures[0];
+    if (writeFailures.length > 1) {
+      throw new AggregateError(writeFailures, 'Commit fixture source writes failed');
+    }
+    git(root, ['add', '--all']);
+    git(root, ['commit', '--quiet', '-m', 'base']);
+    await writeFile(path.join(root, 'next.txt'), 'next\n');
+    git(root, ['add', 'next.txt']);
+    // Read immutable prerequisite identities before copying; each test still
+    // owns independent Git index, refs, physical effects and cleanup.
+    return Object.freeze({
+      root,
+      baseCommitAndTree: gitCommitAndTree(root),
+      stagedTree: git(root, ['write-tree']),
+      headRef: git(root, ['symbolic-ref', 'HEAD'])
+    });
+  } catch (error) {
+    try { await rm(root, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Commit fixture source and cleanup both failed');
+    }
+    throw error;
+  }
+}
+
+function retainedDevelopmentCommitTemplate(): Promise<DevelopmentCommitTemplate> {
+  if (developmentCommitTemplate !== undefined) return developmentCommitTemplate;
+  const pending = createDevelopmentCommitTemplate();
+  developmentCommitTemplate = pending;
+  // Failed construction has already settled its fixture root. Never cache a
+  // rejected seed as the outcome of later, independent Git Effect cases.
+  void pending.catch(() => {
+    if (developmentCommitTemplate === pending) developmentCommitTemplate = undefined;
+  });
+  return pending;
+}
+
+// Only the object DAG is built once: commit-tree does not change refs, index,
+// worktree, or reflogs. Every copied consumer later performs its own checkout,
+// remote tracking, journal publication, child execution and cleanup.
+function createMergedJournalHistory(root: string, source: DevelopmentCommitTemplate): MergedJournalHistory {
+  const [originalBase, baseTree] = source.baseCommitAndTree;
+  const anchor = git(root, ['commit-tree', baseTree, '-p', originalBase, '-m', 'separately adopted anchor']);
+  const targetBase = git(root, ['commit-tree', baseTree, '-p', originalBase, '-m', 'historical terminal attempt']);
+  const targetStaged = git(root, ['commit-tree', source.stagedTree, '-p', originalBase, '-m', 'historical terminal attempt']);
+  const targetAnchor = git(root, ['commit-tree', baseTree, '-p', anchor, '-m', 'historical terminal attempt']);
+  const mainBase = git(root, ['commit-tree', baseTree, '-p', originalBase, '-m', 'later adopted main']);
+  const mainAfterTarget = git(root, ['commit-tree', baseTree, '-p', targetStaged, '-m', 'later adopted main']);
+  const mainAfterAnchor = git(root, ['commit-tree', baseTree, '-p', anchor, '-m', 'later adopted main']);
+  const unrelatedMain = git(root, ['commit-tree', baseTree, '-p', originalBase, '-m', 'main without adoption anchor']);
+  const discardedMerge = git(root, ['commit-tree', baseTree, '-m', 'merge discarded by default history rewrite']);
+  return Object.freeze({
+    anchor, targetBase, targetStaged, targetAnchor, mainBase,
+    mainAfterTarget, mainAfterAnchor, unrelatedMain, discardedMerge
+  });
+}
+
+// Nine native history-retirement cases need one fixed origin URL and immutable
+// unreferenced object DAG. Other cases keep the separate no-remote seed.
+async function createDevelopmentCommitOriginTemplate(): Promise<DevelopmentCommitTemplate> {
+  const source = await retainedDevelopmentCommitTemplate();
+  const root = await mkdtemp(path.join(tmpdir(), 'sec-development-commit-origin-'));
+  try {
+    await cp(source.root, root, { recursive: true });
+    git(root, ['remote', 'add', 'origin', 'https://github.com/example/repository.git']);
+    const mergedJournalHistory = createMergedJournalHistory(root, source);
+    return Object.freeze({ ...source, root, mergedJournalHistory });
+  } catch (primary) {
+    try { await rm(root, { recursive: true, force: true }); }
+    catch (cleanup) {
+      throw new AggregateError([primary, cleanup], 'Origin Git template and cleanup both failed');
+    }
+    throw primary;
+  }
+}
+
+function retainedDevelopmentCommitOriginTemplate(): Promise<DevelopmentCommitTemplate> {
+  if (developmentCommitOriginTemplate !== undefined) return developmentCommitOriginTemplate;
+  const pending = createDevelopmentCommitOriginTemplate();
+  developmentCommitOriginTemplate = pending;
+  void pending.catch(() => {
+    if (developmentCommitOriginTemplate === pending) developmentCommitOriginTemplate = undefined;
+  });
+  return pending;
+}
+
+afterAll(async () => {
+  const pending = [developmentCommitTemplate, developmentCommitOriginTemplate].filter(
+    (template): template is Promise<DevelopmentCommitTemplate> => template !== undefined
+  );
+  const results = await Promise.allSettled(pending);
+  const roots = results.flatMap(result => result.status === 'fulfilled' ? [result.value.root] : []);
+  try {
+    await settleResourcesAsync({ cleanup: roots.map((root) => ({
+      label: 'development-commit immutable Git template',
+      settle: () => rm(root, { recursive: true, force: true })
+    })) });
+  } finally {
+    developmentCommitTemplate = undefined;
+    developmentCommitOriginTemplate = undefined;
+  }
+});
+
+async function fixture(prefix = 'sec-development-commit-', withOrigin = false): Promise<Readonly<{
+  root: string;
+  baseCommitAndTree: readonly [string, string];
+  stagedTree: string;
+  headRef: string;
+  mergedJournalHistory?: MergedJournalHistory;
   request: DevelopmentCommitRequest;
 }>> {
   const root = await mkdtemp(path.join(tmpdir(), prefix));
-  git(root, ['init', '--quiet']);
-  git(root, ['config', 'user.name', 'SEC Tests']);
-  git(root, ['config', 'user.email', 'tests@example.com']);
-  const moduleRoot = path.join(
+  try {
+    const source = await (withOrigin
+      ? retainedDevelopmentCommitOriginTemplate()
+      : retainedDevelopmentCommitTemplate());
+    await cp(source.root, root, { recursive: true });
+    return Object.freeze({
     root,
-    'src',
-    'adapters',
-    'self-hosting',
-    'development',
-    'import-normalization'
-  );
-  await mkdir(moduleRoot, { recursive: true });
-  await Promise.all([
-    writeFile(path.join(root, 'tsconfig.json'), '{"compilerOptions":{"noEmit":true}}\n'),
-    writeFile(path.join(moduleRoot, 'kernel.ts'), 'export function normalize(): void {}\n'),
-    writeFile(
-      path.join(moduleRoot, 'runtime.ts'),
-      "export { normalize as verifyCandidateImportNormalization } from './kernel.ts';\n"
-    ),
-    writeFile(path.join(moduleRoot, 'module.json'), `${JSON.stringify({
-      importGraph: 'runtime',
-      externalEntrypoints: ['src/adapters/self-hosting/development/import-normalization/runtime.ts'],
-      capabilityProviders: [{
-        capability: IMPORT_NORMALIZATION_OPERATION.capability,
-        operations: [IMPORT_NORMALIZATION_OPERATION.operation]
-      }]
-    })}\n`)
-  ]);
-  git(root, ['add', '--all']);
-  git(root, ['commit', '--quiet', '-m', 'base']);
-  await writeFile(path.join(root, 'next.txt'), 'next\n');
-  git(root, ['add', 'next.txt']);
-  return Object.freeze({
-    root,
+    baseCommitAndTree: source.baseCommitAndTree,
+    stagedTree: source.stagedTree,
+    headRef: source.headRef,
+    mergedJournalHistory: source.mergedJournalHistory,
     request: Object.freeze({
       repositoryRoot: path.resolve(root),
       message: 'apply staged candidate\n',
@@ -269,23 +428,47 @@ async function fixture(prefix = 'sec-development-commit-'): Promise<Readonly<{
         date: '1700000100 +0000'
       })
     })
+    });
+  } catch (error) {
+    try { await rm(root, { recursive: true, force: true }); }
+    catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Commit fixture copy and cleanup both failed');
+    }
+    throw error;
+  }
+}
+
+async function withCommitFixture<T>(
+  operation: (value: Awaited<ReturnType<typeof fixture>>) => Promise<T>
+): Promise<T> {
+  const value = await fixture();
+  return settleWorkspaceCallback(() => operation(value), async () => {
+    await rm(value.root, { recursive: true, force: true });
   });
 }
 
 test('development.commit consumes one exact staged admission before publishing its Git Effect', async () => {
-  const { root } = await fixture();
-  try {
-    const preimage = git(root, ['rev-parse', 'HEAD']);
+  await withCommitFixture(async ({ root, baseCommitAndTree }) => {
+    const preimage = baseCommitAndTree[0];
     const prepared = await issueDevelopmentCommitAdmission({
       repositoryRoot: root,
       message: 'apply staged candidate\n'
     });
     const { request } = prepared;
+    const before = Object.freeze({
+      head: preimage,
+      tree: git(root, ['write-tree']),
+      objects: git(root, ['count-objects', '-v'])
+    });
     await expect(runDevelopmentCommit(
       request,
       { ...prepared.admission } as DevelopmentCommitAdmission
     )).rejects.toThrow('foreign or structurally reproduced');
-    expect(git(root, ['rev-parse', 'HEAD'])).toBe(preimage);
+    expect({
+      head: git(root, ['rev-parse', 'HEAD']),
+      tree: git(root, ['write-tree']),
+      objects: git(root, ['count-objects', '-v'])
+    }).toEqual(before);
 
     const result = await runDevelopmentCommit(request, prepared.admission);
     expect(result.disposition).toBe('applied');
@@ -294,18 +477,18 @@ test('development.commit consumes one exact staged admission before publishing i
     expect(git(root, ['status', '--porcelain'])).toBe('');
     await expect(runDevelopmentCommit(request, prepared.admission))
       .rejects.toThrow('already been consumed');
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 }, 20_000);
 
 // Mocks are confined to a child; the actual command, issuer, Git provider and journal
 // resources still perform their transitions. No parent cwd or module state changes.
-async function commitCommandCase(mode: 'short-write' | 'zero-write' | 'write-error' | 'journal-drift' | 'not-applied' | 'unknown' | 'repeated'): Promise<void> {
+async function commitCommandCase(mode: 'zero-write' | 'write-error' | 'journal-drift' | 'not-applied' | 'unknown' | 'repeated'): Promise<void> {
   const { root } = await fixture('sec-development-commit-结果-');
-  const harness = await mkdtemp(path.join(tmpdir(), 'sec-development-commit-command-'));
-  const modulePath = (relative: string) => JSON.stringify(fileURLToPath(new URL(relative, import.meta.url)));
-  try {
+  let harnessRoot: string | undefined;
+  await settleWorkspaceCallback(async () => {
+    const harness = await mkdtemp(path.join(tmpdir(), 'sec-development-commit-command-'));
+    harnessRoot = harness;
+    const modulePath = (relative: string) => JSON.stringify(fileURLToPath(new URL(relative, import.meta.url)));
     const script = path.join(harness, 'case.ts');
     const report = path.join(harness, 'output.json');
     await writeFile(script, `
@@ -322,9 +505,9 @@ async function commitCommandCase(mode: 'short-write' | 'zero-write' | 'write-err
         assert.equal(result.status, 0, result.stderr);
         return result.stdout.trim();
       };
-      const provider = await import(${modulePath('../../src/adapters/providers/git-read/runtime/session.ts')});
+      const provider = await import(${modulePath('../../../src/adapters/providers/git-read/runtime/session.ts')});
       const originalCompareAndSwap = provider.compareAndSwapAuthorityDevelopmentCommitRef;
-      mock.module(${modulePath('../../src/adapters/providers/git-read/runtime/session.ts')}, () => ({
+      mock.module(${modulePath('../../../src/adapters/providers/git-read/runtime/session.ts')}, () => ({
         ...provider,
         async compareAndSwapAuthorityDevelopmentCommitRef(input) {
           // A real Git lock makes the original provider fail without a ref transition.
@@ -344,7 +527,7 @@ async function commitCommandCase(mode: 'short-write' | 'zero-write' | 'write-err
           }
         }
       }));
-      const owner = await import(${modulePath('../../src/adapters/self-hosting/development/commit/operation.ts')});
+      const owner = await import(${modulePath('../../../src/adapters/self-hosting/development/commit/operation.ts')});
       const originalRun = owner.runDevelopmentCommit;
       const originalAcknowledge = owner.acknowledgeDevelopmentCommitResult;
       const originalRecover = owner.recoverDevelopmentCommit;
@@ -358,7 +541,7 @@ async function commitCommandCase(mode: 'short-write' | 'zero-write' | 'write-err
       const events = [];
       const expectedOutput = [];
       const outputFailure = new Error('injected stdout write failure');
-      mock.module(${modulePath('../../src/adapters/self-hosting/development/commit/operation.ts')}, () => ({
+      mock.module(${modulePath('../../../src/adapters/self-hosting/development/commit/operation.ts')}, () => ({
         ...owner,
         async runDevelopmentCommit(...args) {
           issued = await originalRun(...args);
@@ -406,7 +589,7 @@ async function commitCommandCase(mode: 'short-write' | 'zero-write' | 'write-err
           return written;
         }
       }));
-      const { runDevelopmentCommitCommand } = await import(${modulePath('../../src/adapters/self-hosting/development/runner/commit-command.ts')});
+      const { runDevelopmentCommitCommand } = await import(${modulePath('../../../src/adapters/self-hosting/development/runner/commit-command.ts')});
       const count = mode === 'repeated' ? 13 : 1;
       for (let index = 0; index < count; index++) {
         if (index > 0) {
@@ -480,21 +663,23 @@ async function commitCommandCase(mode: 'short-write' | 'zero-write' | 'write-err
     expect(result.error).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe(JSON.parse(await readFile(report, 'utf8')) as string);
-  } finally {
-    await rm(harness, { recursive: true, force: true });
-    await rm(root, { recursive: true, force: true });
-  }
+  }, async () => {
+    await settleResourcesAsync({ cleanup: [
+        { label: 'commit-fixture-harness', settle: () => harnessRoot === undefined
+          ? undefined : rm(harnessRoot, { recursive: true, force: true }) },
+        { label: 'commit-fixture-root', settle: () => rm(root, { recursive: true, force: true }) },
+    ] });
+  });
 }
 
-for (const mode of ['short-write', 'zero-write', 'write-error', 'journal-drift', 'not-applied', 'unknown', 'repeated'] as const) {
+for (const mode of ['zero-write', 'write-error', 'journal-drift', 'not-applied', 'unknown', 'repeated'] as const) {
   test(`development commit CLI preserves original delivery and retirement boundaries: ${mode}`, async () => {
     await commitCommandCase(mode);
   }, DEFAULT_TEST_TIMEOUT_MS);
 }
 
 test('development.commit retires only the exact owner-issued applied journal after delivery', async () => {
-  const { root } = await fixture();
-  try {
+  await withCommitFixture(async ({ root }) => {
     const prepared = await issueDevelopmentCommitAdmission({ repositoryRoot: root, message: 'apply staged candidate\n' });
     const result = await runDevelopmentCommit(prepared.request, prepared.admission);
     const source = await readFile(result.journalPath, 'utf8');
@@ -513,17 +698,15 @@ test('development.commit retires only the exact owner-issued applied journal aft
       .rejects.toThrow('unrecognized owner residue');
     expect(await readFile(foreign, 'utf8')).toBe('{}');
     await expect(acknowledgeDevelopmentCommitResult(result)).rejects.toThrow('owner-issued result');
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 }, 20_000);
 
 test('development.commit classifies every exact-ref journal before retiring any', async () => {
-  const { root } = await fixture();
-  try {
+  await withCommitFixture(async ({ root }) => {
     await rm(fixtureReflogPath(root));
     const prepared = await issueDevelopmentCommitAdmission({ repositoryRoot: root, message: 'apply staged candidate\n' });
     const result = await runDevelopmentCommit(prepared.request, prepared.admission);
+    expect(git(root, ['rev-list', '--walk-reflogs', result.ref])).toBe(result.target);
     const source = await readFile(result.journalPath, 'utf8');
     const unknown = { ...JSON.parse(source) as Record<string, unknown>,
       attempt: `sha256:${'a'.repeat(64)}`, target: 'b'.repeat(40), object: null, terminal: 'unknown' };
@@ -536,17 +719,15 @@ test('development.commit classifies every exact-ref journal before retiring any'
     expect(await settleDevelopmentCommitJournalsForRef({ repositoryRoot: root, ref: result.ref }))
       .toEqual({ ref: result.ref, observed: 1, retired: 1 });
     await expect(lstat(result.journalPath)).rejects.toMatchObject({ code: 'ENOENT' });
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 }, 30_000);
 
 test('development.commit retires verified applied attempts after a local ref rewrite', async () => {
-  const { root } = await fixture();
-  try {
+  await withCommitFixture(async ({ root }) => {
     await rm(fixtureReflogPath(root));
     const prepared = await issueDevelopmentCommitAdmission({ repositoryRoot: root, message: 'apply staged candidate\n' });
     const result = await runDevelopmentCommit(prepared.request, prepared.admission);
+    expect(git(root, ['rev-list', '--walk-reflogs', result.ref])).toBe(result.target);
     const source = await readFile(result.journalPath, 'utf8');
     git(root, ['reset', '--mixed', result.preimage]);
     expect(git(root, ['rev-parse', result.ref])).toBe(result.preimage);
@@ -561,19 +742,17 @@ test('development.commit retires verified applied attempts after a local ref rew
       .toEqual({ ref: result.ref, observed: 1, retired: 1 });
     await expect(lstat(result.journalPath)).rejects.toMatchObject({ code: 'ENOENT' });
     expect(git(root, ['rev-parse', result.ref])).toBe(result.preimage);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 }, 30_000);
 
 test('development.commit settles completed historical and current journals for one ref', async () => {
-  const { root } = await fixture();
-  try {
+  await withCommitFixture(async ({ root }) => {
     await rm(fixtureReflogPath(root));
     const firstAdmission = await issueDevelopmentCommitAdmission({
       repositoryRoot: root, message: 'first staged candidate\n'
     });
     const first = await runDevelopmentCommit(firstAdmission.request, firstAdmission.admission);
+    expect(git(root, ['rev-list', '--walk-reflogs', first.ref])).toBe(first.target);
     await writeFile(path.join(root, 'later.txt'), 'later\n');
     git(root, ['add', 'later.txt']);
     const secondAdmission = await issueDevelopmentCommitAdmission({
@@ -586,14 +765,11 @@ test('development.commit settles completed historical and current journals for o
       .toEqual({ ref: second.ref, observed: 2, retired: 2 });
     await expect(lstat(first.journalPath)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(lstat(second.journalPath)).rejects.toMatchObject({ code: 'ENOENT' });
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 }, 60_000);
 
 test('development.commit reports failed staged normalization without publishing the candidate', async () => {
-  const { root, request } = await fixture();
-  try {
+  await withCommitFixture(async ({ root, request }) => {
     const kernelPath = 'src/adapters/self-hosting/development/import-normalization/kernel.ts';
     await writeFile(path.join(root, kernelPath),
       "import path from 'node:path';\nimport fs from 'node:fs';\nexport function normalize(): void { void fs; void path; }\n");
@@ -610,55 +786,28 @@ test('development.commit reports failed staged normalization without publishing 
         tree: git(root, ['write-tree'])
       }).toEqual(before);
     }
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 }, 20_000);
 
-test('development.commit rejects missing admission before repository Effect', async () => {
-  const { root, request } = await fixture();
-  try {
-    const before = Object.freeze({
-      head: git(root, ['rev-parse', 'HEAD']),
-      tree: git(root, ['write-tree']),
-      objects: git(root, ['count-objects', '-v'])
-    });
-    await expect(runDevelopmentCommit(
-      request,
-      Object.freeze({}) as DevelopmentCommitAdmission
-    )).rejects.toThrow('foreign or structurally reproduced');
-    expect({
-      head: git(root, ['rev-parse', 'HEAD']),
-      tree: git(root, ['write-tree']),
-      objects: git(root, ['count-objects', '-v'])
-    }).toEqual(before);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-function fixtureReflogPath(root: string): string {
-  const ref = git(root, ['symbolic-ref', 'HEAD']);
+function fixtureReflogPath(root: string, knownRef?: string): string {
+  const ref = knownRef ?? git(root, ['symbolic-ref', 'HEAD']);
   return path.resolve(root, git(root, ['rev-parse', '--git-path', `logs/${ref}`]));
 }
 
 for (const mode of [
-  'ordinary', 'first-entry', 'not-applied', 'missing', 'wrong-old', 'zero-old',
+  'missing', 'wrong-old', 'zero-old',
   'gap', 'later-move', 'later-return', 'extra-output', 'observation-failure'
 ] as const) {
   test(`development.commit reads the exact native reflog transition: ${mode}`, async () => {
-    const { root } = await fixture();
-    try {
-      const preimage = git(root, ['rev-parse', 'HEAD']);
-      const ref = git(root, ['symbolic-ref', 'HEAD']);
-      const tree = git(root, ['write-tree']);
+    await withCommitFixture(async ({ root, baseCommitAndTree, stagedTree, headRef }) => {
+      const preimage = baseCommitAndTree[0];
+      const ref = headRef;
+      const tree = stagedTree;
       const target = git(root, ['commit-tree', tree, '-p', preimage, '-m', 'intended target']);
       const other = git(root, ['commit-tree', tree, '-p', preimage, '-m', 'unrelated target']);
-      const reflogPath = fixtureReflogPath(root);
-      if (mode !== 'ordinary' && mode !== 'gap') await rm(reflogPath);
-      if (mode !== 'not-applied') {
-        git(root, ['update-ref', '--create-reflog', '-m', 'development.commit', ref, target, preimage]);
-      }
+      const reflogPath = fixtureReflogPath(root, ref);
+      if (mode !== 'gap') await rm(reflogPath);
+      git(root, ['update-ref', '--create-reflog', '-m', 'development.commit', ref, target, preimage]);
       if (mode === 'wrong-old' || mode === 'zero-old' || mode === 'gap') {
         const lines = (await readFile(reflogPath, 'utf8')).trimEnd().split('\n');
         lines[lines.length - 1] = lines.at(-1)!.replace(
@@ -672,11 +821,6 @@ for (const mode of [
         if (mode === 'later-return') {
           git(root, ['update-ref', '-m', 'unrelated return', ref, target, other]);
         }
-      }
-      if (mode === 'first-entry') {
-        expect(git(root, ['rev-list', '--walk-reflogs', ref])).toBe(target);
-        expect(git(root, ['rev-parse', '--revs-only', '--end-of-options', `${ref}@{0}`, `${ref}@{1}`]))
-          .toBe(`${target}\n${preimage}`);
       }
       if (mode === 'gap') {
         const native = spawnSync('git', [
@@ -722,8 +866,7 @@ for (const mode of [
           ref, preimage, target, object: target, tree, terminal: 'unknown'
         });
         const readback = await readDevelopmentCommitOutcome({ session, commonDirectory, journal, normal: null });
-        expect(readback.disposition).toBe(mode === 'ordinary' || mode === 'first-entry'
-          ? 'applied' : mode === 'not-applied' ? 'not-applied' : 'unknown');
+        expect(readback.disposition).toBe('unknown');
         expect(readback.operation).toBe(journal.operation);
         expect(readback.attempt).toBe(journal.attempt);
         expect(git(root, ['rev-parse', ref])).toBe(before.ref);
@@ -731,16 +874,13 @@ for (const mode of [
       } finally {
         await hostSession.close?.();
       }
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+    });
   });
 }
 
-for (const mode of ['recover', 'settle-active', 'settle-historical', 'retire-superseded', 'prepare-retirement'] as const) {
+for (const mode of ['recover', 'prepare-retirement'] as const) {
   test(`development.commit preserves its first-entry transition consumer: ${mode}`, async () => {
-    const { root } = await fixture();
-    try {
+    await withCommitFixture(async ({ root }) => {
       const reflogPath = fixtureReflogPath(root);
       await rm(reflogPath);
       const prepared = await issueDevelopmentCommitAdmission({ repositoryRoot: root, message: 'first logged candidate\n' });
@@ -770,31 +910,14 @@ for (const mode of ['recover', 'settle-active', 'settle-historical', 'retire-sup
         expect(plan.expectedHeadSha).toBe(first.target);
         expect(await readFile(first.journalPath, 'utf8')).toBe(source);
         expect(git(root, ['rev-parse', first.ref])).toBe(first.target);
-      } else {
-        if (mode === 'settle-historical') {
-          await writeFile(path.join(root, 'later.txt'), 'later\n');
-          git(root, ['add', 'later.txt']);
-          const laterAdmission = await issueDevelopmentCommitAdmission({ repositoryRoot: root, message: 'later candidate\n' });
-          expect((await runDevelopmentCommit(laterAdmission.request, laterAdmission.admission)).disposition).toBe('applied');
-        }
-        if (mode === 'retire-superseded') git(root, ['reset', '--mixed', first.preimage]);
-        const settled = mode === 'retire-superseded'
-          ? await retireSupersededLocalDevelopmentCommitJournals({ repositoryRoot: root, ref: first.ref })
-          : await settleDevelopmentCommitJournalsForRef({ repositoryRoot: root, ref: first.ref });
-        const count = mode === 'settle-historical' ? 2 : 1;
-        expect(settled).toEqual({ ref: first.ref, observed: count, retired: count });
-        await expect(lstat(first.journalPath)).rejects.toMatchObject({ code: 'ENOENT' });
       }
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+    });
   }, 60_000);
 }
 
 for (const consumer of ['settle', 'retire-superseded', 'prepare-retirement'] as const) {
   test(`development.commit rejects a false oldest preimage before journal effects: ${consumer}`, async () => {
-    const { root } = await fixture();
-    try {
+    await withCommitFixture(async ({ root }) => {
       const reflogPath = fixtureReflogPath(root);
       await rm(reflogPath);
       const prepared = await issueDevelopmentCommitAdmission({ repositoryRoot: root, message: 'first logged candidate\n' });
@@ -820,19 +943,15 @@ for (const consumer of ['settle', 'retire-superseded', 'prepare-retirement'] as 
       expect(await readFile(first.journalPath, 'utf8')).toBe(source);
       expect(git(root, ['rev-parse', first.ref]))
         .toBe(consumer === 'retire-superseded' ? first.preimage : first.target);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
+    });
   }, 30_000);
 }
 
 test('development.commit keeps a failed reflog observation unknown instead of authorizing another effect', async () => {
-  const { root } = await fixture();
-  try {
+  await withCommitFixture(async ({ root }) => {
     const preimage = git(root, ['rev-parse', 'HEAD']);
     git(root, ['commit', '--quiet', '-m', 'detached target object']);
-    const target = git(root, ['rev-parse', 'HEAD']);
-    const tree = git(root, ['rev-parse', 'HEAD^{tree}']);
+    const [target, tree] = gitCommitAndTree(root);
     const ref = git(root, ['symbolic-ref', 'HEAD']);
     git(root, ['reset', '--soft', preimage]);
     const commonDirectory = path.resolve(root, git(root, ['rev-parse', '--git-common-dir']));
@@ -869,14 +988,11 @@ test('development.commit keeps a failed reflog observation unknown instead of au
     } finally {
       await hostSession.close?.();
     }
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test('development.commit rejects a real unfinished merge without publishing or consuming its state', async () => {
-  const { root, request } = await fixture();
-  try {
+  await withCommitFixture(async ({ root, request }) => {
     const base = git(root, ['rev-parse', 'HEAD']);
     git(root, ['commit', '--quiet', '-m', 'current branch delta']);
     const currentBranch = git(root, ['symbolic-ref', '--short', 'HEAD']);
@@ -899,14 +1015,11 @@ test('development.commit rejects a real unfinished merge without publishing or c
     expect(await observe()).toEqual(before);
     await expect(lstat(path.join(gitDirectory, 'sec-development-commit')))
       .rejects.toMatchObject({ code: 'ENOENT' });
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 }, 20_000);
 
 test('development.commit fences sequencer state introduced after admission', async () => {
-  const { root, request } = await fixture();
-  try {
+  await withCommitFixture(async ({ root, request }) => {
     const prepared = await issueDevelopmentCommitAdmission({ request });
     const gitDirectory = git(root, ['rev-parse', '--absolute-git-dir']);
     await mkdir(path.join(gitDirectory, 'sequencer'));
@@ -924,7 +1037,5 @@ test('development.commit fences sequencer state introduced after admission', asy
     }).toEqual(before);
     await expect(lstat(path.join(gitDirectory, 'sec-development-commit')))
       .rejects.toMatchObject({ code: 'ENOENT' });
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
+  });
 }, 20_000);

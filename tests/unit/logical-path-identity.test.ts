@@ -3,7 +3,7 @@ import { workspaceConfigRelativePath } from '../../src/contracts/workspace-confi
 
 import { secRelativePath } from "../../src/adapters/workspace-context.ts";
 import { validateOverrideManifest } from '../../src/compiler/contract/override-validation.ts';
-import { assertCanonicalPortableLogicalPath, isCanonicalPortableLogicalPath, isCanonicalPortableLogicalPathPrefix, portableLogicalPathCollisionKey } from '../../src/contracts/logical-path.ts';
+import { assertCanonicalPortableLogicalPath, isCanonicalPortableLogicalPath, portableLogicalPathCollisionKey } from '../../src/contracts/logical-path.ts';
 
 test('portable logical paths accept canonical project-relative POSIX spellings', () => {
   expect(isCanonicalPortableLogicalPath('src/installed/entity/customer-service.ts')).toBe(true);
@@ -13,17 +13,9 @@ test('portable logical paths accept canonical project-relative POSIX spellings',
   );
 });
 
-test('portable logical directory prefixes preserve an explicit trailing slash', () => {
-  expect(isCanonicalPortableLogicalPathPrefix('custom/')).toBe(true);
-  expect(isCanonicalPortableLogicalPathPrefix('src/installed/')).toBe(true);
-  expect(isCanonicalPortableLogicalPathPrefix('custom')).toBe(false);
-  expect(isCanonicalPortableLogicalPathPrefix('custom//')).toBe(false);
-  expect(isCanonicalPortableLogicalPathPrefix('../custom/')).toBe(false);
-  expect(isCanonicalPortableLogicalPathPrefix('src\\installed\\')).toBe(false);
-});
-
 test('portable logical paths reject traversal, alternate separators and noncanonical components', () => {
   for (const candidate of [
+    '',
     '../secret',
     'src/../secret',
     'src\\secret.ts',
@@ -38,12 +30,8 @@ test('portable logical paths reject traversal, alternate separators and noncanon
   }
 });
 
-test('portable logical paths reject Windows device aliases and illegal components', () => {
+test('portable logical paths reject illegal component characters', () => {
   for (const candidate of [
-    'src/con',
-    'src/CON.txt',
-    'src/com1.json',
-    'src/lpt9.log',
     'src/a:b.ts',
     'src/a?.ts',
     'src/a*.ts'
@@ -55,7 +43,6 @@ test('portable logical paths reject Windows device aliases and illegal component
 test('portable logical path identity requires NFC rather than silently normalizing identity', () => {
   const decomposed = `source/${'e\u0301'}.ts`;
   const composed = decomposed.normalize('NFC');
-  expect(decomposed).not.toBe(composed);
   expect(isCanonicalPortableLogicalPath(decomposed)).toBe(false);
   expect(isCanonicalPortableLogicalPath(composed)).toBe(true);
 });

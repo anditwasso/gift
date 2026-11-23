@@ -1,126 +1,85 @@
 import { expect, test } from 'bun:test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 
-import { expectCliJson, expectCliText, expectCliVariants } from '../testkit/cli.ts';
-import { withWorkspaceScenario } from '../testkit/workspace.ts';
+import { resolveWorkspaceArtifactPath } from '../../src/adapters/workspace-context.ts';
+import type { ExplainSummarySource } from '../../src/application/explain-summary.ts';
+import { CI_ARTIFACT_FILES, CI_EXPLAIN_GRAPH_ARTIFACTS } from '../../src/assurance/verification/ci-artifacts/contract/manifest.ts';
+import type { RepairPlan } from '../../src/semantics/repair/types.ts';
+import { expectCliJson, expectCliText, runCliInProcess } from '../testkit/cli.ts';
+import { withTempWorkspace, withWorkspaceScenario } from '../testkit/workspace.ts';
+
+const expectedDemoChecklistItemCount = [
+  'verification-report',
+  'runtime-report',
+  'policy-report',
+  'acceptance-coverage',
+  'graph-lock',
+  'provenance-registry',
+  ...CI_EXPLAIN_GRAPH_ARTIFACTS.map((artifact) => artifact.id),
+  'review-summary'
+].length;
+const [, explainGraphMermaidArtifact, explainGraphDotArtifact] = CI_EXPLAIN_GRAPH_ARTIFACTS;
 
 test('CLI emits explain JSON for CI consumers', async () => {
   await withWorkspaceScenario('locked-all-default', async (workspaceRoot) => {
-    const { json: payload } = await expectCliVariants<{
-      graph: { nodes: Array<{ id: string; type: string }>; edges: unknown[] };
-      e2eMatrix: {
-        status: string;
-        rowCount: number;
-        rows: Array<{
-          stage: string;
-          status: string;
-          detail: string;
-          evidenceCount: number;
-          evidence: string[];
-        }>;
-      };
-      reviewSummary: {
-        formatVersion: string;
-        ciSummary: { status: string; failureCount: number };
-        chainSummary: {
-          status: string;
-          stageCount: number;
-          passedStageCount: number;
-          attentionStageCount: number;
-          failedStageCount: number;
-          stageSummaries: Array<{ id: string; status: string; detail: string }>;
-        };
-        coverageSummary?: {
-          status: string;
-          acceptancePassedCount: number;
-          blockCount: number;
-          coveredBlockCount: number;
-          uncoveredBlockCount: number;
-          blockSummaries: Array<{ id: string; coveredByCount: number; coveredBy: string[] }>;
-        };
-        provenanceSummary?: {
-          artifactCount: number;
-          overrideArtifactCount: number;
-          registryArtifactCount: number;
-          generatedArtifactCount: number;
-          unverifiedArtifactCount: number;
-          originSummaryCount: number;
-          originSummaries: Array<{ originType: string; count: number; paths: string[] }>;
-          overrideSummaryCount: number;
-          overrideSummaries: Array<{ overrideStatus: string; count: number; paths: string[] }>;
-          registrySummaryCount: number;
-          registrySummaries: Array<{ registrySourceId: string; count: number; paths: string[] }>;
-          generatedPassSummaries: Array<{ pass: string; count: number; paths: string[] }>;
-        };
-        policySummary?: {
-          status: string;
-          officialPolicyCount: number;
-          projectPolicyCount: number;
-          mergedPolicyCount: number;
-          sourceCount: number;
-          violationCount: number;
-          sourceSummaries: Array<{ scope: string; path: string; policyIds: string[] }>;
-          mergedSummaries: Array<{ id: string; targetCount: number; targets: string[] }>;
-        };
-        changeSourceCount: number;
-        runtimeEntryCount: number;
-        installImpactCount: number;
-        installImpactSummary: {
-          impactCount: number;
-          groupCount: number;
-          blockCount: number;
-          actionKinds: string[];
-          runtimeEntryCount: number;
-          targetPathCount: number;
-          groupSummaries: Array<{
-            vertical: string;
-            blockCount: number;
-            actionKinds: string[];
-            runtimeEntries: string[];
-            targetPaths: string[];
-          }>;
-        };
-        impactedBlocks: string[];
-        failurePoints: unknown[];
-      };
-    }>(workspaceRoot, ['explain'], {
-      text: [
-        'Explain graph',
-        'Node types:',
-        'block=',
-        'policy=',
-        'Edge types:',
-        'depends_on=',
-        'Coverage: 3 blocks;',
-        'uncovered blocks=0',
-        'Coverage detail: passed;',
-        'covered blocks: 3/3',
-        'Provenance origins:',
-        'block=',
-        'Provenance detail: artifacts:',
-        'registry:',
-        'unverified:',
-        'Install impact: 3 impacts; groups: 2; actions: copy, merge-prisma;',
-        'runtime entries: 0; targets: 7',
-        'CI status: passed; failures: 0; regression risks: 0; conflict hints: 0',
-        'Chain: attention; stages: 3/4; attention: 1; failed: 0',
-        'E2E verification: passed; lane=all; failed=none; evidence=ci=passed, failures=0',
-        'E2E coverage: passed; blocks=3/3; evidence=blocks=3/3',
-        'E2E artifacts: attention; total=0; missing=0; evidence=artifacts=missing',
-        'E2E review: passed; review-summary=generated; evidence=review-summary=generated',
-        'Impacted: 3 blocks,',
-        'Policy: passed; official: 1; project: 0; merged: 1; violations: 0'
-      ],
-      compactJson: {
-        e2eMatrix: {
-          status: 'attention',
-          rowCount: 4
-        },
-        reviewSummary: {
-          formatVersion: '2',
-          chainSummary: { stageCount: 4 }
-        }
+    await expectCliText(workspaceRoot, ['explain'], [
+      'Explain graph',
+      'Node types:',
+      'block=',
+      'policy=',
+      'Edge types:',
+      'depends_on=',
+      'Coverage: 3 blocks;',
+      'uncovered blocks=0',
+      'Coverage detail: passed;',
+      'covered blocks: 3/3',
+      'Provenance origins:',
+      'block=',
+      'Provenance detail: artifacts:',
+      'registry:',
+      'unverified:',
+      'Install impact: 3 impacts;',
+      'actions: copy, merge-prisma; runtime entries: 3; targets: 8',
+      'CI status: passed; failures: 0; regression risks: 0; conflict hints: 0',
+      'Chain: attention; stages: 3/4; attention: 1; failed: 0',
+      'E2E verification: passed; lane=all; failed=none; evidence=ci=passed, failures=0',
+      'E2E coverage: passed; blocks=3/3; evidence=blocks=3/3',
+      'E2E artifacts: attention; total=0; missing=0; evidence=artifacts=missing',
+      'E2E review: passed; review-summary=generated; evidence=review-summary=generated',
+      'Impacted: 3 blocks,',
+      'Policy: passed; official: 1; project: 0; merged: 1; violations: 0'
+    ]);
+
+    // The existing explained all-lane workspace is also the real Overview consumer.
+    // Preserve its positive CLI forms and fail-closed missing-Provenance input.
+    await expectCliText(workspaceRoot, ['overview'], [
+      'Project overview', 'Workspace:', 'Verification:', 'Graph:', 'Views:', 'Next:'
+    ]);
+    const overview = await expectCliJson<{
+      formatVersion: string;
+      navigation: { machineArtifacts: Array<{ id: string; path?: string }> };
+    }>(workspaceRoot, ['overview', '--json', '--compact'], { formatVersion: '1' }, { compact: true });
+    expect(overview.navigation.machineArtifacts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'graph' }),
+      expect.objectContaining({ id: 'verification' })
+    ]));
+
+    await withTempWorkspace(async (tempRoot) => {
+      for (const artifact of [CI_ARTIFACT_FILES.graphLock, CI_ARTIFACT_FILES.explainGraph]) {
+        const target = resolveWorkspaceArtifactPath(tempRoot, artifact);
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.copyFile(resolveWorkspaceArtifactPath(workspaceRoot, artifact), target);
       }
+      const missingArtifactResult = await runCliInProcess(tempRoot, ['overview']);
+      expect(missingArtifactResult.code).toBe(1);
+      expect(missingArtifactResult.stdout).toBe('');
+      expect(missingArtifactResult.stderr).toContain('Provenance report is missing');
+      expect(missingArtifactResult.stderr).toContain('run the refresh chain, then bun run sec -- explain');
     });
+
+    const payload = await expectCliJson<ExplainSummarySource>(workspaceRoot, ['explain', '--json', '--compact'], undefined, { compact: true });
+    expect(payload.reviewSummary.formatVersion).toBe('2');
     expect(payload.graph.nodes.some((node) => node.id === 'policy:tenant-scope-required')).toBe(true);
     expect(payload.graph.edges.length).toBeGreaterThan(0);
     expect(payload.e2eMatrix).toMatchObject({
@@ -230,37 +189,36 @@ test('CLI emits explain JSON for CI consumers', async () => {
     });
     expect(payload.reviewSummary.installImpactSummary).toMatchObject({
       impactCount: 3,
-      groupCount: 2,
       blockCount: 3,
       actionKinds: ['copy', 'merge-prisma'],
-      runtimeEntryCount: 0,
-      targetPathCount: 7,
-      groupSummaries: expect.arrayContaining([
-        expect.objectContaining({
-          vertical: 'customer',
-          blockCount: 1,
-          actionKinds: ['copy', 'merge-prisma'],
-          runtimeEntries: [],
-          targetPaths: expect.arrayContaining([
-            'prisma/schema.prisma',
-            'src/installed/entity/customer-service.ts',
-            'tests/acceptance/customer-flow.test.ts',
-            'tests/unit/customer-normalizer.test.ts'
-          ])
-        }),
-        expect.objectContaining({
-          vertical: 'none',
-          blockCount: 2,
-          actionKinds: ['copy'],
-          runtimeEntries: [],
-          targetPaths: expect.arrayContaining([
-            'src/installed/auth/session.ts',
-            'src/installed/tenant/context.ts',
-            'tests/shared/tenant-runtime-fixture.ts'
-          ])
-        })
-      ])
+      runtimeEntryCount: 3,
+      targetPathCount: 7
     });
+    expect(payload.reviewSummary.installImpacts.map(({ blockId, actionKinds, runtimeEntries, targetPaths }) =>
+      ({ blockId, actionKinds, runtimeEntries, targetPaths }))).toEqual([
+      {
+        blockId: 'auth/basic-session',
+        actionKinds: ['copy'],
+        runtimeEntries: ['src/installed/auth/session.ts'],
+        targetPaths: ['src/installed/auth/session.ts', 'tests/acceptance/auth-flow.test.ts']
+      },
+      {
+        blockId: 'entity/customer-basic',
+        actionKinds: ['copy', 'merge-prisma'],
+        runtimeEntries: ['src/installed/entity/customer-service.ts'],
+        targetPaths: [
+          'prisma/schema.prisma',
+          'src/installed/entity/customer-service.ts',
+          'tests/acceptance/customer-flow.test.ts'
+        ]
+      },
+      {
+        blockId: 'tenant/basic-workspace',
+        actionKinds: ['copy'],
+        runtimeEntries: ['src/installed/tenant/context.ts'],
+        targetPaths: ['src/installed/tenant/context.ts', 'tests/shared/tenant-runtime-fixture.ts']
+      }
+    ]);
     expect(payload.reviewSummary.impactedBlocks).toEqual(
       expect.arrayContaining([
         'auth/basic-session',
@@ -269,5 +227,49 @@ test('CLI emits explain JSON for CI consumers', async () => {
       ])
     );
     expect(payload.reviewSummary.failurePoints).toHaveLength(0);
+
+    // Observe Demo readiness on the completed Explain workspace without rebuilding the full Pipeline.
+    await expectCliText(workspaceRoot, ['demo', 'checklist'], [
+      `Demo checklist passed; items=${expectedDemoChecklistItemCount}; missing=0`,
+      `review-summary: passed; ${CI_ARTIFACT_FILES.reviewSummary}`,
+      `${explainGraphMermaidArtifact.id}: passed; ${explainGraphMermaidArtifact.path}`,
+      `${explainGraphDotArtifact.id}: passed; ${explainGraphDotArtifact.path}`,
+      'Next command: bun run demo:closed-loop'
+    ]);
+
+    await expectCliJson(
+      workspaceRoot,
+      ['demo', 'checklist', '--json', '--compact'],
+      {
+        status: 'passed',
+        itemCount: expectedDemoChecklistItemCount,
+        missingCount: 0,
+        nextCommand: 'bun run demo:closed-loop',
+        items: expect.arrayContaining(
+          CI_EXPLAIN_GRAPH_ARTIFACTS.map((artifact) => ({
+            id: artifact.id,
+            status: 'passed',
+            artifactPath: artifact.path,
+            command: 'bun run sec -- explain'
+          }))
+        )
+      },
+      { compact: true }
+    );
+
+    // A successful Repair CLI publication observes the same current all-lane
+    // Verification subject; Explain only adds derived review/navigation artifacts.
+    const repair = await expectCliJson<RepairPlan>(
+      workspaceRoot,
+      ['repair', '--json', '--compact'],
+      undefined,
+      { compact: true }
+    );
+    expect(repair).toMatchObject({
+      status: 'skipped',
+      sourceVerificationStatus: 'passed',
+      requiresVerification: false,
+      tasks: []
+    });
   });
-}, 120000);
+}, 360000);

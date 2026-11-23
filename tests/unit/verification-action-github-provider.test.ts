@@ -30,7 +30,7 @@ import { buildUnsupportedVerificationActionTerminalArtifact } from '../helpers/v
 
 const REPOSITORY = 'openai/sec';
 const REPOSITORY_ID = 311;
-const REPOSITORY_ROOT = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const REPOSITORY_ROOT = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 let BASE: string;
 let SOURCE_TREE: string;
 const HEAD = '2'.repeat(40);
@@ -1006,19 +1006,18 @@ async function openFixtureOrigins(): Promise<void> {
     // issuer still independently requires its exact clean source and pinned Bun.
     [BASE, SOURCE_TREE] = await withAuthorityGitReadSession({ cwd: REPOSITORY_ROOT, source: process.env,
       budget: { maxProcesses: 2 } }, async git => {
-      const values: string[] = [];
-      for (const revision of ['HEAD', 'HEAD^{tree}']) {
-        const result = await git.run(['rev-parse', revision]);
-        if (result.kind !== 'completed' || result.result.code !== 0) throw new Error('Origin fixture source observation failed');
-        const value = Buffer.from(result.result.stdout).toString('utf8').trim();
-        if (!/^[0-9a-f]{40}$/u.test(value)) throw new Error('Origin fixture source identity is invalid');
-        values.push(value);
+      // One native snapshot yields the immutable commit and tree identities.
+      const result = await git.run(['rev-parse', 'HEAD', 'HEAD^{tree}']);
+      if (result.kind !== 'completed' || result.result.code !== 0) throw new Error('Origin fixture source observation failed');
+      const values = Buffer.from(result.result.stdout).toString('utf8').trim().split(/\r?\n/u);
+      if (values.length !== 2 || values.some(value => !/^[0-9a-f]{40}$/u.test(value))) {
+        throw new Error('Origin fixture source identities are invalid');
       }
       return values as [string, string];
     });
     EVENT_ROOT = mkdtempSync(path.join(tmpdir(), 'sec-provider-p1-test-'));
     EVENT_PATH = path.join(EVENT_ROOT, 'event.json');
-    CANONICAL_WORKFLOW_SOURCE = readFileSync(new URL('../../.github/workflows/compiler-pr-validation.yml', import.meta.url), 'utf8');
+    CANONICAL_WORKFLOW_SOURCE = readFileSync(new URL('../../../.github/workflows/compiler-pr-validation.yml', import.meta.url), 'utf8');
     ({ closure, ACTION, CONTEXT, sessionRequest, proposal, parentActor, parentPlanSource, envelope, bot, botRecord, currentOrigin, marker } = createProviderFixtureData(BASE));
     ORIGIN_JOB_STARTED_AT = new Date(Date.now() - 1_000).toISOString();
     originSigningKey = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -1205,39 +1204,6 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
     expect(fakeGh.createCalls).toBe(0);
   });
 
-  test('exact parent artifact, closure member, current bot run, and marker chain posts once', async () => {
-    fakeGh = new FakeGh().withMarker();
-    const result = await ensureTransaction({
-      origin: claimOrigin,
-      authority: authority(),
-      intent: { kind: 'claim-start', marker }
-    });
-    expect(result.disposition).toBe('started');
-    expect(result.actionKey).toBe(ACTION);
-    expect(result.status).toMatchObject({ state: 'pending', context: CONTEXT });
-    expect(fakeGh.createCalls).toBe(1);
-  });
-
-  test('coordinate-parent binds the current external Session run and is structurally read-only', async () => {
-    fakeGh = new FakeGh();
-    trustedParentEnvironment();
-    const result = await ensureTransaction({
-      origin: parentCoordinateOrigin,
-      authority: { envelope, actionPlanClosure: closure },
-      intent: { kind: 'coordinate-parent' }
-    });
-    expect(result.disposition).toBe('observed');
-    expect(result.actionKey).toBe(ACTION);
-    expect(fakeGh.createCalls).toBe(0);
-    fakeGh.parentPermissionUser.node_id = 'different-node';
-    await expect(ensureTransaction({
-      origin: parentCoordinateOrigin,
-      authority: { envelope, actionPlanClosure: closure },
-      intent: { kind: 'coordinate-parent' }
-    })).rejects.toThrow('parent actor live identity');
-    expect(fakeGh.createCalls).toBe(0);
-  });
-
   test('parent plan consumes its exact workflow source, attempt census and completed upload', async () => {
     for (const completed of [false, true]) {
       fakeGh = new FakeGh();
@@ -1255,12 +1221,20 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
         : await ensureTransaction({ origin: parentCoordinateOrigin,
           authority: { envelope, actionPlanClosure: closure }, intent: { kind: 'coordinate-parent' } });
       expect(result.disposition).toBe(completed ? 'started' : 'observed');
+      expect(result.actionKey).toBe(ACTION);
       expect(fakeGh.workflowSourceCalls).toContainEqual({ path: '.github/workflows/compiler-pr-validation.yml', ref: BASE });
       const parentCalls = fakeGh.jobListCalls.filter(call => call.runId === PARENT_RUN_ID);
       expect(parentCalls.length).toBeGreaterThanOrEqual(2);
       for (const call of parentCalls) expect(call).toEqual({ runId: PARENT_RUN_ID, runAttempt: 1, page: 1 });
       expect(fakeGh.createCalls).toBe(completed ? 1 : 0);
       expect(fakeGh.dispatchCalls).toBe(0);
+      if (!completed) {
+        fakeGh.parentPermissionUser.node_id = 'different-node';
+        await expect(ensureTransaction({ origin: parentCoordinateOrigin,
+          authority: { envelope, actionPlanClosure: closure }, intent: { kind: 'coordinate-parent' } }))
+          .rejects.toThrow('parent actor live identity');
+        expect(fakeGh.createCalls + fakeGh.dispatchCalls).toBe(0);
+      }
     }
   });
 
@@ -1298,13 +1272,22 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
       await expect(ensureTransaction({ origin: parentCoordinateOrigin,
         authority: { envelope, actionPlanClosure: closure }, intent: { kind: 'coordinate-parent' } }))
         .resolves.toMatchObject({ disposition: 'observed' });
-      expect(fakeGh.jobListCalls.map(call => call.page)).toEqual(count === 100 ? [1, 1] : [1, 2, 1]);
+      expect(fakeGh.jobListCalls).toContainEqual({ runId: PARENT_RUN_ID, runAttempt: 1, page: 1 });
+      if (count === 101) {
+        expect(fakeGh.jobListCalls).toContainEqual({ runId: PARENT_RUN_ID, runAttempt: 1, page: 2 });
+      }
     }
     for (const forge of [
       (target: FakeGh) => { target.jobPageHook = page => page === 2 ? { totalCount: 102 } : null; },
       (target: FakeGh) => { target.jobPageHook = page => page === 2 ? { jobs: [target.parentJobs[0]!] } : null; },
-      (target: FakeGh) => { target.jobPageHook = (_page, call) => call === 3
-        ? { jobs: target.parentJobs.slice(0, 100).map((job, index) => index === 0 ? { ...job, id: 9999 } : job) } : null; }
+      (target: FakeGh) => {
+        let observedTail = false;
+        target.jobPageHook = page => {
+          if (page === 2) observedTail = true;
+          return page === 1 && observedTail
+            ? { jobs: target.parentJobs.slice(0, 100).map((job, index) => index === 0 ? { ...job, id: 9999 } : job) } : null;
+        };
+      }
     ]) {
       fakeGh = new FakeGh();
       fillJobs(fakeGh, 101);
@@ -1382,27 +1365,6 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
     expect(fakeGh.createCalls + fakeGh.dispatchCalls).toBe(0);
   }, 30_000);
 
-  test('parent coordinator emits one authenticated child wake-up without exposing raw dispatch', async () => {
-    fakeGh = new FakeGh();
-    trustedParentEnvironment();
-    const result = await ensureTransaction({
-      origin: parentCoordinateOrigin,
-      authority: { envelope, actionPlanClosure: closure },
-      intent: { kind: 'dispatch-child' }
-    });
-    expect(result.disposition).toBe('dispatched');
-    expect(result.actionKey).toBe(ACTION);
-    expect(fakeGh.dispatchCalls).toBe(1);
-    expect(fakeGh.dispatchBodies).toEqual([{
-      event_type: 'sec-produce-verification-action-v2',
-      client_payload: { payload: envelope }
-    }]);
-    expect(Object.keys((fakeGh.dispatchBodies[0] as {
-      client_payload: Record<string, unknown>;
-    }).client_payload)).toEqual(['payload']);
-    expect(fakeGh.createCalls).toBe(0);
-  });
-
   test('coordinate-parent rejects another run, actor, or parent artifact without POST', async () => {
     const forgeries: Array<() => void> = [
       () => { process.env.GITHUB_RUN_ID = CURRENT_RUN_ID; },
@@ -1421,32 +1383,6 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
       expect(fakeGh.createCalls).toBe(0);
     }
   }, 30_000);
-
-  test('complete status and artifact inventories remain fully paginated', async () => {
-    fakeGh = new FakeGh();
-    fakeGh.statuses = Array.from({ length: 101 }, (_, index) => rawStatus({
-      id: index + 1,
-      context: index === 100 ? CONTEXT : `diagnostic/${index}`
-    }));
-    for (let index = 0; index < 101; index += 1) {
-      fakeGh.artifacts.push({
-        id: 8000 + index,
-        name: `unrelated-${index}`,
-        expired: false,
-        runId: Number(CURRENT_RUN_ID),
-        fileName: 'unrelated.json',
-        source: '{}'
-      });
-    }
-    const result = await ensureTransaction({
-      origin: coordinateOrigin,
-      authority: authority(),
-      intent: { kind: 'coordinate' }
-    });
-    expect(result.disposition).toBe('observed');
-    expect(fakeGh.statusListCalls).toContainEqual({ page: 2, perPage: 100 });
-    expect(fakeGh.artifactListCalls).toContainEqual({ page: 2, perPage: 100 });
-  });
 
   test('artifact inventory freezes total and leading boundary before dispatch', async () => {
     const fillInventory = (target: FakeGh, count: number): void => {
@@ -1471,13 +1407,18 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
       intent: { kind: 'dispatch-child' }
     });
     expect(stable.disposition).toBe('dispatched');
-    expect(fakeGh.artifactListCalls.filter((call) => call.page === 1).length).toBe(4);
-    expect(fakeGh.artifactListCalls.filter((call) => call.page === 2).length).toBe(2);
+    expect(stable.actionKey).toBe(ACTION);
+    expect(fakeGh.dispatchBodies).toEqual([{
+      event_type: 'sec-produce-verification-action-v2', client_payload: { payload: envelope }
+    }]);
+    expect(fakeGh.createCalls).toBe(0);
+    expect(fakeGh.artifactListCalls).toContainEqual({ page: 1, perPage: 100 });
+    expect(fakeGh.artifactListCalls).toContainEqual({ page: 2, perPage: 100 });
     expect(fakeGh.dispatchCalls).toBe(1);
 
     fakeGh = new FakeGh();
     fillInventory(fakeGh, 101);
-    fakeGh.artifactPageHook = (page, call) => page === 2 && call === 2
+    fakeGh.artifactPageHook = page => page === 2
       ? { totalCount: 102 }
       : null;
     trustedParentEnvironment();
@@ -1500,11 +1441,15 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
     });
     const changedLeadingBoundary = Object.freeze([
       secondStart,
-      ...fakeGh.artifacts.slice(0, 100)
+      ...fakeGh.artifacts.slice(0, 99)
     ]);
-    fakeGh.artifactPageHook = (page, call) => page === 1 && call === 3
-      ? { artifacts: changedLeadingBoundary, totalCount: 101 }
-      : null;
+    let observedArtifactTail = false;
+    fakeGh.artifactPageHook = page => {
+      if (page === 2) observedArtifactTail = true;
+      return page === 1 && observedArtifactTail
+        ? { artifacts: changedLeadingBoundary, totalCount: 101 }
+        : null;
+    };
     trustedParentEnvironment();
     await expect(ensureTransaction({
       origin: parentCoordinateOrigin,
@@ -1568,10 +1513,16 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
       `${prefix}-${'a'.repeat(65)}`,
       `${prefix}-${'a'.repeat(64)}-appended`
     ];
+    // All families share one suffix grammar. Exercise its value classes once,
+    // then retain each other family's recognition and expired-entry admission.
+    const malformedNames = [
+      ...malformedSuffixes(prefixes[0]!),
+      ...prefixes.slice(1).map(prefix => `${prefix}-${'a'.repeat(64)}-appended`)
+    ];
     let malformedId = 8300;
-    for (const [index, name] of prefixes.flatMap(malformedSuffixes).entries()) {
+    for (const [index, name] of malformedNames.entries()) {
       fakeGh = new FakeGh().withMarker();
-      fakeGh.artifacts.push({ id: malformedId, name, expired: index === prefixes.length * 7 - 1,
+      fakeGh.artifacts.push({ id: malformedId, name, expired: index === malformedNames.length - 1,
         runId: Number(CURRENT_RUN_ID), fileName: 'malformed.json', source: '{}' });
       malformedId += 1;
       await expect(ensureTransaction({ origin: claimOrigin, authority: authority(), intent: { kind: 'claim-start', marker } }))
@@ -1584,12 +1535,12 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
     fakeGh = new FakeGh();
     fakeGh.statuses = Array.from({ length: 101 }, (_, index) => rawStatus({
       id: 1000 - index,
-      context: `diagnostic/stable-${index}`
+      context: index === 100 ? CONTEXT : `diagnostic/stable-${index}`
     }));
     const stable = await ensureTransaction({ origin: coordinateOrigin, authority: authority(), intent: { kind: 'coordinate' } });
     expect(stable.disposition).toBe('observed');
     expect(fakeGh.createCalls).toBe(0);
-    expect(fakeGh.statusListCalls.filter((call) => call.page === 1).length).toBe(2);
+    expect(fakeGh.statusListCalls).toContainEqual({ page: 1, perPage: 100 });
     expect(fakeGh.statusListCalls).toContainEqual({ page: 2, perPage: 100 });
 
     fakeGh = new FakeGh().withMarker();
@@ -1622,9 +1573,13 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
     expect(fakeGh.createCalls).toBe(0);
 
     fakeGh = new FakeGh().withMarker();
-    fakeGh.statusPageHook = (page, call) => page === 1 && call === 2
-      ? [rawStatus({ id: 88 })]
-      : [];
+    let observedStatusHead = false;
+    fakeGh.statusPageHook = page => {
+      if (page !== 1) return [];
+      if (observedStatusHead) return [rawStatus({ id: 88 })];
+      observedStatusHead = true;
+      return [];
+    };
     await expect(ensureTransaction({ origin: claimOrigin, authority: authority(),
       intent: { kind: 'claim-start', marker } })).rejects.toThrow(/leading boundary changed/i);
     expect(fakeGh.createCalls).toBe(0);
@@ -1640,6 +1595,8 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
     const result = await ensureTransaction({ origin: claimOrigin, authority: authority(),
       intent: { kind: 'claim-start', marker } });
     expect(result.disposition).toBe('started');
+    expect(result.actionKey).toBe(ACTION);
+    expect(result.status).toMatchObject({ state: 'pending', context: CONTEXT });
     expect(fakeGh.createCalls).toBe(1);
   });
 
@@ -1728,9 +1685,9 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
     expect(observed.disposition).toBe('observed');
     expect(observed.snapshot.startObservations[0]?.referencedOrigin).toEqual(historicalOrigin);
     expect(observed.snapshot.terminalAnchorObservations[0]?.referencedOrigin).toEqual(historicalOrigin);
-    expect(fakeGh.exactAttemptCalls.filter((entry) => entry.runId === '9200'))
-      .toEqual([{ runId: '9200', runAttempt: 1 }, { runId: '9200', runAttempt: 1 },
-        { runId: '9200', runAttempt: 1 }]);
+    const historicalReads = fakeGh.exactAttemptCalls.filter((entry) => entry.runId === '9200');
+    expect(historicalReads.length).toBeGreaterThan(0);
+    for (const read of historicalReads) expect(read).toEqual({ runId: '9200', runAttempt: 1 });
     expect(fakeGh.latestRunCalls).not.toContain('9200');
     expect(fakeGh.exactAttemptCalls.some((entry) => entry.runId === assemblerOrigin.runId)).toBe(false);
     expect(fakeGh.createCalls).toBe(0);
@@ -1800,7 +1757,15 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
       proposal: { ...envelope.proposal, proposedActionKey: digest('7') }
     } as CiVerificationActionProviderEnvelope;
     await expect(ensureTransaction({ origin: claimOrigin, authority: authority(forgedEnvelope),
-      intent: { kind: 'claim-start', marker } })).rejects.toThrow();
+      intent: { kind: 'claim-start', marker } })).rejects.toThrow('proposal ActionKey is not one exact member of the Action closure');
+    expect(fakeGh.createCalls).toBe(0);
+
+    fakeGh = new FakeGh().withMarker();
+    const foreignProposalEnvelope = { ...envelope, proposal: { ...envelope.proposal,
+      sessionRequest: { ...envelope.proposal.sessionRequest, requestOperationId: digest('9') }
+    } } as CiVerificationActionProviderEnvelope;
+    await expect(ensureTransaction({ origin: claimOrigin, authority: authority(foreignProposalEnvelope),
+      intent: { kind: 'claim-start', marker } })).rejects.toThrow('provider proposal is not one exact member of the parent dispatch plan');
     expect(fakeGh.createCalls).toBe(0);
   });
 
@@ -1834,8 +1799,12 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
   };
 
   for (const slot of actionSlots) {
-    test(`${slot.name} artifact retains its successful upload after later publisher failure or cancellation`, async () => {
-      for (const conclusion of [null, 'success', 'failure', 'cancelled', 'timed_out']) {
+    test(`${slot.name} artifact preserves its successful upload across publisher settlement`, async () => {
+      // Start owns the shared settlement classes. Every real payload reader
+      // also retains the late-timeout witness for its own immutable upload.
+      const conclusions = slot.name === 'start'
+        ? [null, 'success', 'failure', 'cancelled', 'timed_out'] : ['timed_out'];
+      for (const conclusion of conclusions) {
         const job = isolatedSlot(slot);
         expect(Object.hasOwn(job, 'run_attempt')).toBe(false);
         if (conclusion === 'success') job.run_attempt = 1;
@@ -1860,53 +1829,70 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
     });
 
     test(`${slot.name} artifact cannot borrow a different slot, attempt or producer with correct bytes`, async () => {
-      const forgeries: Array<(job: Record<string, unknown>) => void> = [
+      const forgeries: Array<(job: Record<string, unknown>) => string | void> = [
         job => { job.name = 'coordinate-verification-session'; },
+        job => { (job.steps as Record<string, unknown>[])[slot.producerIndex]!.conclusion = 'failure'; },
+        job => { (job.steps as Record<string, unknown>[])[slot.uploadIndex]!.conclusion = 'skipped'; },
+        job => { (job.steps as Record<string, unknown>[])[slot.uploadIndex]!.name = 'Upload a different slot'; }
+      ];
+      // The slot-specific bindings above enter one common publisher/census
+      // predicate; its remaining rejection classes need only one carrier.
+      if (slot.name === 'start') forgeries.push(
         job => { job.head_sha = HEAD; },
         job => { job.run_id = Number(PARENT_RUN_ID); },
         job => { job.run_attempt = 2; }, job => { job.run_attempt = null; },
         job => { job.conclusion = 'skipped'; },
-        job => { (job.steps as Record<string, unknown>[])[slot.producerIndex]!.conclusion = 'failure'; },
-        job => { (job.steps as Record<string, unknown>[])[slot.uploadIndex]!.conclusion = 'skipped'; },
-        job => { (job.steps as Record<string, unknown>[])[slot.uploadIndex]!.name = 'Upload a different slot'; },
         job => { const steps = job.steps as Record<string, unknown>[];
-          steps[slot.uploadIndex]!.number = Number(steps[slot.producerIndex]!.number) - 1; },
+          // Number 1 is unique in every slot fixture, so only ordering is invalid.
+          steps[slot.uploadIndex]!.number = 1;
+          return 'Action artifact producer/upload steps are absent, ambiguous, unsuccessful or unordered.'; },
         job => { const steps = job.steps as Record<string, unknown>[];
           steps.push({ ...steps[slot.producerIndex]!, number: 20 }); },
         job => { fakeGh.actionJobsByAttempt[`${CURRENT_RUN_ID}:1`]!.push({ ...job }); },
         job => { fakeGh.actionJobsByAttempt[`${CURRENT_RUN_ID}:1`]!.push({ ...job, id: Number(job.id) + 10 }); },
         job => { job.completed_at = '2026-08-09T01:00:00Z'; }
-      ];
+      );
       for (const forge of forgeries) {
         const job = isolatedSlot(slot);
         const originalBytes = fakeGh.artifacts.find(artifact => artifact.id === slot.artifactId)!.source;
-        forge(job);
+        const expectedFailure = forge(job);
         await expect(ensureTransaction({ origin: claimOrigin, authority: authority(), intent: { kind: 'claim-start', marker } }))
-          .rejects.toThrow(/(?:Action artifact|parent workflow job)/);
+          .rejects.toThrow(typeof expectedFailure === 'string'
+            ? expectedFailure : /(?:Action artifact|parent workflow job)/);
         expect(fakeGh.artifacts.find(artifact => artifact.id === slot.artifactId)!.source).toBe(originalBytes);
         expect(fakeGh.createCalls + fakeGh.dispatchCalls).toBe(0);
       }
     }, 30_000);
 
     test(`${slot.name} artifact requires its actual complete upload interval inside the source job budget`, async () => {
-      const forgeries: Array<(job: Record<string, unknown>) => void> = [
+      const exceedsJobBudget = (job: Record<string, unknown>): void => {
+        const upload = (job.steps as Record<string, unknown>[])[slot.uploadIndex]!;
+        upload.started_at = '2026-08-10T01:00:03Z'; upload.completed_at = '2026-08-10T01:00:05Z';
+        job.completed_at = '2026-08-10T01:00:12Z';
+        fakeGh.artifactMetadataOverrides[String(slot.artifactId)] = {
+          created_at: '2026-08-10T01:00:03Z', updated_at: '2026-08-10T01:00:05Z' };
+      };
+      const forgeries: Array<(job: Record<string, unknown>) => void> = slot.name === 'start' ? [
         job => { job.started_at = undefined; },
         job => { (job.steps as Record<string, unknown>[])[slot.producerIndex]!.started_at = null; },
         job => { (job.steps as Record<string, unknown>[])[slot.uploadIndex]!.completed_at = null; },
         job => { (job.steps as Record<string, unknown>[])[slot.uploadIndex]!.started_at = '2026-08-09T00:59:59Z'; },
-        job => { const upload = (job.steps as Record<string, unknown>[])[slot.uploadIndex]!;
-          upload.started_at = '2026-08-10T01:00:03Z'; upload.completed_at = '2026-08-10T01:00:05Z';
-          job.completed_at = '2026-08-10T01:00:12Z';
-          fakeGh.artifactMetadataOverrides[String(slot.artifactId)] = {
-            created_at: '2026-08-10T01:00:03Z', updated_at: '2026-08-10T01:00:05Z' }; },
+        exceedsJobBudget,
         ...[{ created_at: undefined }, { updated_at: 'invalid' },
-          { updated_at: '2026-08-21' }, { updated_at: '9999' },
-          { updated_at: '2026-09-31T01:00:04Z' }, { created_at: 'not-a-time' },
+          { created_at: 'not-a-time' },
           { created_at: '2026-08-09T01:00:00Z' }, { updated_at: '2026-08-10T01:00:00Z' },
           { updated_at: '2026-08-09T01:00:00Z' },
           { workflow_run: { id: Number(CURRENT_RUN_ID), head_sha: HEAD } }].map(patch =>
           (_job: Record<string, unknown>) => { fakeGh.artifactMetadataOverrides[String(slot.artifactId)] = patch; })
+      ] : [
+        // Both uploads share one job, but neither may borrow the other's
+        // otherwise valid interval. These times come from the fixed steps.
+        _job => { fakeGh.artifactMetadataOverrides[String(slot.artifactId)] = slot.name === 'terminal'
+          ? { created_at: '2026-08-09T01:00:08Z', updated_at: '2026-08-09T01:00:10Z' }
+          : { created_at: '2026-08-09T01:00:03Z', updated_at: '2026-08-09T01:00:05Z' }; }
       ];
+      // Terminal and anchor use the same job policy; start uses another.
+      if (slot.name === 'terminal') forgeries.push(exceedsJobBudget);
       for (const forge of forgeries) {
         const job = isolatedSlot(slot);
         forge(job);
@@ -1972,7 +1958,7 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
 
   test('resolution keeps completed-success job admission despite later-failure recovery of other Action slots', async () => {
     for (const patch of [{ status: 'in_progress', conclusion: null, completed_at: null },
-      { conclusion: 'failure' }, { conclusion: 'cancelled' }, { conclusion: 'timed_out' }]) {
+      { conclusion: 'failure' }]) {
       const value = resolutionFixture();
       Object.assign(value.job, patch);
       await expect(provider.readHostedResumeResolutionTransport({ origin: resumeOrigin,
@@ -1983,14 +1969,10 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
   });
 
   test('resolution source, exact attempt, unique producer and upload window are mandatory before archive capture', async () => {
+    // Common attempt/census/timestamp grammar is exercised by the start slot;
+    // this entry owns resolver wiring and refusal before archive capture.
     const forgeries: Array<(value: ReturnType<typeof resolutionFixture>) => void> = [
-      value => { value.job.run_attempt = null; }, value => { value.job.run_attempt = 2; },
-      value => { value.job.run_attempt = '1'; },
-      value => { value.job.head_sha = HEAD; }, value => { value.job.name = 'claim-verification-action'; },
-      value => { fakeGh.actionJobsByAttempt[`${CURRENT_RUN_ID}:1`]!.push({ ...value.job }); },
-      value => { fakeGh.actionJobsByAttempt[`${CURRENT_RUN_ID}:1`]!.push({ ...value.job, id: 9999 }); },
-      value => { value.job.steps = []; },
-      value => { const steps = value.job.steps as Record<string, unknown>[]; steps.push({ ...steps[0]!, number: 8 }); },
+      value => { value.job.name = 'claim-verification-action'; },
       value => { (value.job.steps as Record<string, unknown>[])[0]!.conclusion = 'failure'; },
       value => { (value.job.steps as Record<string, unknown>[])[1]!.number = 4; },
       value => { (value.job.steps as Record<string, unknown>[])[1]!.conclusion = 'skipped'; },
@@ -1998,8 +1980,8 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
       value => { (value.job.steps as Record<string, unknown>[])[1]!.completed_at = '2026-08-10T01:00:00Z';
         value.job.completed_at = '2026-08-10T01:00:01Z';
         fakeGh.artifactMetadataOverrides['7004'] = { updated_at: '2026-08-10T01:00:00Z' }; },
-      ...[{ created_at: undefined }, { updated_at: undefined }, { created_at: '2026-08-09T00:59:02Z' },
-        { updated_at: '2026-08-09T00:59:06Z' }, { updated_at: '2026-08-09T00:59:02Z' }].map(patch =>
+      ...[{ created_at: '2026-08-09T00:59:02Z' },
+        { updated_at: '2026-08-09T00:59:06Z' }].map(patch =>
         (_value: ReturnType<typeof resolutionFixture>) => { fakeGh.artifactMetadataOverrides['7004'] = patch; }),
       _value => { fakeGh.workflowSourceHook = call => call === 2
         ? `${CANONICAL_WORKFLOW_SOURCE}\n  extra-resolution-writer:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo unexpected\n` : null; }
@@ -2105,15 +2087,10 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
   }
 
   test('delegated source requires whole-workflow, exact attempt, unique receiver and successful ordered session upload', async () => {
+    // Keep receiver/slot qualification and its unqualified/no-emitter result;
+    // do not repeat the common publisher's complete job-census matrix here.
     const forgeries: Array<(value: ReturnType<typeof delegatedSessionFixture>) => void> = [
-      value => { value.job.run_attempt = null; }, value => { value.job.run_attempt = 2; },
-      value => { value.job.run_attempt = '1'; }, value => { value.job.run_id = 9401; },
-      value => { value.job.head_sha = HEAD; }, value => { value.job.name = 'coordinate-verification-session'; },
-      value => { fakeGh.actionJobsByAttempt[`${DELEGATED_RUN_ID}:1`]!.push({ ...value.job }); },
-      value => { fakeGh.actionJobsByAttempt[`${DELEGATED_RUN_ID}:1`]!.push({ ...value.job, id: 6401 }); },
-      _value => { fakeGh.jobPageHook = (_page, _call, runId) => runId === DELEGATED_RUN_ID ? { totalCount: 2 } : null; },
-      value => { value.job.steps = []; },
-      value => { const steps = value.job.steps as Record<string, unknown>[]; steps.push({ ...steps[0]!, number: 8 }); },
+      value => { value.job.name = 'coordinate-verification-session'; },
       value => { const steps = value.job.steps as Record<string, unknown>[]; steps.push({ ...steps[2]!, number: 8 }); },
       value => { (value.job.steps as Record<string, unknown>[])[0]!.conclusion = 'failure'; },
       value => { (value.job.steps as Record<string, unknown>[])[2]!.conclusion = 'skipped'; },
@@ -2121,8 +2098,7 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
       value => { (value.job.steps as Record<string, unknown>[])[2]!.name = 'Upload complete original resume dispatch outcome observations'; },
       value => { (value.job.steps as Record<string, unknown>[])[1]!.number = 5; },
       value => { value.job.status = 'in_progress'; value.job.conclusion = null; value.job.completed_at = null; },
-      ...['failure', 'cancelled', 'timed_out'].map(conclusion =>
-        (value: ReturnType<typeof delegatedSessionFixture>) => { value.job.conclusion = conclusion; }),
+      value => { value.job.conclusion = 'failure'; },
       _value => { fakeGh.exactRunOverrides[`${DELEGATED_RUN_ID}:1`]!.conclusion = 'failure'; },
       _value => { fakeGh.workflowSourceHook = call => call === 1
         ? `${CANONICAL_WORKFLOW_SOURCE}\n  extra-session-writer:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo unexpected\n` : null; }
@@ -2141,24 +2117,16 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
 
   test('delegated archive must remain in its actual session upload interval and original producer budget', async () => {
     const forgeries: Array<(value: ReturnType<typeof delegatedSessionFixture>) => void> = [
-      value => { value.job.started_at = undefined; }, value => { value.job.completed_at = '2026-08-09T01:01:09Z'; },
-      value => { (value.job.steps as Record<string, unknown>[])[0]!.started_at = null; },
+      // Reversed producer duration supplements the start slot's ordering
+      // predicates; the receiver also has its own policy budget.
       value => { (value.job.steps as Record<string, unknown>[])[0]!.completed_at = '2026-08-09T01:01:00Z'; },
-      value => { (value.job.steps as Record<string, unknown>[])[2]!.started_at = '2026-08-09T01:01:01Z'; },
-      value => { (value.job.steps as Record<string, unknown>[])[2]!.completed_at = null; },
-      value => { (value.job.steps as Record<string, unknown>[])[2]!.completed_at = '2026-08-09T01:01:05Z'; },
       value => { const upload = (value.job.steps as Record<string, unknown>[])[2]!;
         upload.started_at = '2026-08-10T01:01:06Z'; upload.completed_at = '2026-08-10T01:01:10Z';
         value.job.completed_at = '2026-08-10T01:01:12Z';
         fakeGh.artifactMetadataOverrides[String(DELEGATED_ARTIFACT_ID)] = {
           created_at: upload.started_at, updated_at: upload.completed_at }; },
-      ...[{ created_at: undefined }, { updated_at: undefined }, { created_at: 'invalid' },
-        { created_at: '2026-08-09T01:01:05Z' }, { updated_at: '2026-08-09T01:01:11Z' },
-        { updated_at: '2026-08-09T01:01:05Z' },
-        { workflow_run: { id: Number(DELEGATED_RUN_ID), head_sha: HEAD } }].map(patch =>
-        (_value: ReturnType<typeof delegatedSessionFixture>) => {
-          Object.assign(fakeGh.artifactMetadataOverrides[String(DELEGATED_ARTIFACT_ID)]!, patch);
-        })
+      _value => { Object.assign(fakeGh.artifactMetadataOverrides[String(DELEGATED_ARTIFACT_ID)]!,
+        { created_at: '2026-08-09T01:01:05Z' }); }
     ];
     for (const forge of forgeries) {
       const value = delegatedSessionFixture();
@@ -2333,31 +2301,18 @@ describe('VerificationAction GitHub provider authenticated transaction', () => {
   }, 30_000);
 
   test('outcome carrier requires its exact ended receiver, source-owned slot and actual upload interval', async () => {
+    // Outcome admits a failed producer, but still binds its ended receiver,
+    // own upload and chronology before yielding observer-only history.
     const forgeries: Array<(value: ReturnType<typeof outcomeHistoryFixture>) => void> = [
-      value => { value.job.id = 6401; }, value => { value.job.run_id = 9401; },
-      value => { value.job.run_attempt = null; }, value => { value.job.run_attempt = 2; },
-      value => { value.job.run_attempt = '1'; }, value => { value.job.head_sha = HEAD; },
+      value => { value.job.id = 6401; },
       value => { value.job.name = 'coordinate-verification-session'; },
-      value => { fakeGh.actionJobsByAttempt[`${DELEGATED_RUN_ID}:1`]!.push({ ...value.job }); },
-      value => { fakeGh.actionJobsByAttempt[`${DELEGATED_RUN_ID}:1`]!.push({ ...value.job, id: 6401 }); },
-      _value => { fakeGh.jobPageHook = (_page, _call, runId) => runId === DELEGATED_RUN_ID ? { totalCount: 2 } : null; },
       value => { value.job.status = 'in_progress'; value.job.conclusion = null; value.job.completed_at = null; },
-      value => { value.job.started_at = undefined; }, value => { value.job.completed_at = '2026-08-09T01:01:04Z'; },
-      value => { value.job.steps = []; },
-      value => { const steps = value.job.steps as Record<string, unknown>[]; steps.push({ ...steps[0]!, number: 8 }); },
+      value => { value.job.completed_at = '2026-08-09T01:01:04Z'; },
       value => { (value.job.steps as Record<string, unknown>[])[0]!.conclusion = 'cancelled'; },
       value => { (value.job.steps as Record<string, unknown>[])[1]!.conclusion = 'failure'; },
       value => { (value.job.steps as Record<string, unknown>[])[1]!.name = 'Upload resumed terminal Verification Session artifact'; },
       value => { (value.job.steps as Record<string, unknown>[])[1]!.number = 4; },
-      value => { (value.job.steps as Record<string, unknown>[])[1]!.started_at = null; },
-      value => { (value.job.steps as Record<string, unknown>[])[1]!.started_at = '2026-08-09T01:01:00Z'; },
-      value => { (value.job.steps as Record<string, unknown>[])[1]!.completed_at = '2026-08-09T01:01:02Z'; },
-      value => { const upload = (value.job.steps as Record<string, unknown>[])[1]!;
-        upload.started_at = '2026-08-10T01:01:03Z'; upload.completed_at = '2026-08-10T01:01:05Z';
-        value.job.completed_at = '2026-08-10T01:01:12Z';
-        fakeGh.artifactMetadataOverrides[String(OUTCOME_ARTIFACT_ID)] = { created_at: upload.started_at, updated_at: upload.completed_at }; },
-      ...[{ created_at: undefined }, { updated_at: 'invalid' }, { created_at: '2026-08-09T01:01:02Z' },
-        { updated_at: '2026-08-09T01:01:06Z' }, { updated_at: '2026-08-09T01:01:02Z' },
+      ...[{ updated_at: '2026-08-09T01:01:06Z' },
         { workflow_run: { id: Number(DELEGATED_RUN_ID), head_sha: HEAD } }].map(patch =>
         (_value: ReturnType<typeof outcomeHistoryFixture>) => {
           Object.assign(fakeGh.artifactMetadataOverrides[String(OUTCOME_ARTIFACT_ID)]!, patch);

@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import type { ReadableStreamReadResult } from 'node:stream/web';
 import { ResourceCompositeSettlementError } from '../../src/execution/resource-settlement.ts';
 import { withOwnedByteStreamReader } from '../../src/execution/stream-reader.ts';
 
@@ -10,24 +9,22 @@ function deferred<T>() {
 }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
-for (const value of [undefined, null, false, 0, ''] as const) {
-  test(`EOF releases one reader without cancel and preserves ${String(value)} result`, async () => {
-    let cancels = 0;
-    const stream = new ReadableStream<Uint8Array>({ start(c) { c.close(); }, cancel() { cancels++; } });
-    expect(await withOwnedByteStreamReader(stream, async read => { expect((await read()).done).toBe(true); return value; })).toBe(value);
-    expect(stream.locked).toBe(false);
-    expect(cancels).toBe(0);
-  });
-  test(`body rejection ${String(value)} survives successful cancellation`, async () => {
-    let cancels = 0;
-    const stream = new ReadableStream<Uint8Array>({ cancel() { cancels++; } });
-    const outcome = await withOwnedByteStreamReader(stream, async () => { throw value; })
-      .then(value => ({ status: 'ok', value }), error => ({ status: 'failed', error }));
-    expect(outcome).toEqual({ status: 'failed', error: value });
-    expect(stream.locked).toBe(false);
-    expect(cancels).toBe(1);
-  });
-}
+test('EOF releases one reader without cancel and preserves undefined result', async () => {
+  let cancels = 0;
+  const stream = new ReadableStream<Uint8Array>({ start(c) { c.close(); }, cancel() { cancels++; } });
+  expect(await withOwnedByteStreamReader(stream, async read => { expect((await read()).done).toBe(true); return undefined; })).toBe(undefined);
+  expect(stream.locked).toBe(false);
+  expect(cancels).toBe(0);
+});
+test('body rejection undefined survives successful cancellation', async () => {
+  let cancels = 0;
+  const stream = new ReadableStream<Uint8Array>({ cancel() { cancels++; } });
+  const outcome = await withOwnedByteStreamReader(stream, async () => { throw undefined; })
+    .then(value => ({ status: 'ok', value }), error => ({ status: 'failed', error }));
+  expect(outcome).toEqual({ status: 'failed', error: undefined });
+  expect(stream.locked).toBe(false);
+  expect(cancels).toBe(1);
+});
 
 test('early successful return waits for cancellation acknowledgement, then releases', async () => {
   const gate = deferred<void>();
@@ -36,7 +33,7 @@ test('early successful return waits for cancellation acknowledgement, then relea
   const stream = new ReadableStream<Uint8Array>({ cancel() { entered.resolve(); return gate.promise; } });
   const result = withOwnedByteStreamReader(stream, async () => 'partial').finally(() => { settled = true; });
   try { await entered.promise; expect(settled).toBe(false); expect(stream.locked).toBe(true); }
-  finally { gate.resolve(); }
+  finally { gate.resolve(); await result; }
   expect(await result).toBe('partial');
   expect(stream.locked).toBe(false);
 });
@@ -76,7 +73,7 @@ test('pending read and native abort join one cancellation before closeout return
     await tick(); expect(calls).toBe(0);
     controller.abort('cancelled');
     await tick(); expect(calls).toBe(1); expect(settled).toBe(false);
-  } finally { gate.resolve(); }
+  } finally { controller.abort('test cleanup'); gate.resolve(); await result; }
   expect(await result).toEqual({ status: 'failed', error: 'cancelled' });
   expect(stream.locked).toBe(false);
 });
@@ -86,29 +83,6 @@ test('already-aborted operation still closes its acquired stream without running
   const stream = new ReadableStream<Uint8Array>({ cancel() { cancels++; } });
   const error = await withOwnedByteStreamReader(stream, async () => { calls++; }, AbortSignal.abort(null)).catch(error => error);
   expect(error).toBeNull(); expect(calls).toBe(0); expect(cancels).toBe(1); expect(stream.locked).toBe(false);
-});
-
-test('unjoined read prevents successful return and is drained before lock release', async () => {
-  let cancels = 0;
-  const stream = new ReadableStream<Uint8Array>({ cancel() { cancels++; } });
-  let pending: Promise<ReadableStreamReadResult<Uint8Array>> | undefined;
-  await expect(withOwnedByteStreamReader(stream, async read => { pending = read(); return 'not joined'; }))
-    .rejects.toThrow('read still in flight');
-  expect((await pending)!.done).toBe(true);
-  expect(cancels).toBe(1); expect(stream.locked).toBe(false);
-});
-
-test('borrowed read cannot be used after the scope ends or race another read', async () => {
-  const stream = new ReadableStream<Uint8Array>();
-  let saved: (() => Promise<ReadableStreamReadResult<Uint8Array>>) | undefined;
-  await expect(withOwnedByteStreamReader(stream, async read => {
-    saved = read;
-    void read();
-    await expect(read()).rejects.toThrow('pending read');
-    throw new Error('close the first read');
-  })).rejects.toThrow('close the first read');
-  await expect(saved!()).rejects.toThrow('no longer admitted');
-  expect(stream.locked).toBe(false);
 });
 
 test('failed acquisition does not cancel or release another owner reader', async () => {

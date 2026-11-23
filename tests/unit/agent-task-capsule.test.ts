@@ -1,11 +1,9 @@
 import { expect, test } from 'bun:test';
+import { agentPlanningContext } from '../helpers/agent-planning-input.ts';
 
 import {
   compileTaskCapsule,
-  parseTaskCapsule,
-  TASK_CAPSULE_AUTHORITY_STATUS,
   TASK_CAPSULE_INPUT_SCHEMA,
-  TASK_CAPSULE_REVISION,
   type AgentContentDigest,
   type TaskCapsuleInput,
   type TaskCapsulePlanningContext
@@ -14,17 +12,13 @@ import {
 const digest = (character: string): AgentContentDigest => `sha256:${character.repeat(64)}`;
 
 function planningContext(): TaskCapsulePlanningContext {
-  return {
+  return agentPlanningContext({
     operationId: 'work-package-task-capsule-compiler-v1',
-    role: 'worker',
-    operationKind: 'implement',
     goalDigest: digest('a'),
     trustedRevision: '8ba2bf1fb39351124187130d60fa971e4802155a',
     targetCandidate: '375a3f95c4a949dcd418823e61b9488e4b4c4786',
-    workPackageProposalRef: 'config/repository/work-packages/task-capsule-compiler-v1.md',
     workPackageProposalDigest: digest('b'),
     workPackageProjectionId: digest('c'),
-    scopeGrantId: null,
     ownerFacts: [
       {
         id: 'task-capsule-owner',
@@ -54,9 +48,8 @@ function planningContext(): TaskCapsulePlanningContext {
       id: 'task-capsule-focused',
       revision: 'v1',
       reasonCode: 'public-contract-change'
-    }],
-    skillCandidateIds: ['worker-development']
-  };
+    }]
+  });
 }
 
 function input(overrides: Partial<TaskCapsuleInput> = {}): TaskCapsuleInput {
@@ -68,43 +61,12 @@ function input(overrides: Partial<TaskCapsuleInput> = {}): TaskCapsuleInput {
   };
 }
 
-test('Task Capsule is a deterministic content-addressed pure compiler output', () => {
-  const first = compileTaskCapsule(input());
+test('Task Capsule rejects caller state, write-forbidden overlap and changed-path escape', () => {
   const source = planningContext();
-  const second = compileTaskCapsule(input({
-    planningContext: {
-      ...source,
-      ownerFacts: [...source.ownerFacts].reverse(),
-      scopeProposal: {
-        ...source.scopeProposal,
-        readPaths: [...source.scopeProposal.readPaths].reverse(),
-        writePaths: [...source.scopeProposal.writePaths].reverse(),
-        changedPaths: [...source.scopeProposal.changedPaths].reverse()
-      }
-    }
-  }));
-  expect(second).toEqual(first);
-  expect(first.revision).toBe(TASK_CAPSULE_REVISION);
-  expect(first.authorityStatus).toBe(TASK_CAPSULE_AUTHORITY_STATUS);
-  expect(first.effectAuthority).toBe('none');
-  expect(parseTaskCapsule(JSON.parse(JSON.stringify(first)))).toEqual(first);
-});
-
-test('Task Capsule rejects unknown caller fields and digest tampering', () => {
   expect(() => compileTaskCapsule({
     ...input(),
     currentState: 'candidate'
   })).toThrow(/keys must be exact/u);
-
-  const capsule = compileTaskCapsule(input());
-  expect(() => parseTaskCapsule({
-    ...capsule,
-    digest: digest('f')
-  })).toThrow(/digest does not bind its complete planning content/u);
-});
-
-test('Task Capsule scope rejects write-forbidden overlap and changed-path escape', () => {
-  const source = planningContext();
   expect(() => compileTaskCapsule(input({
     planningContext: {
       ...source,

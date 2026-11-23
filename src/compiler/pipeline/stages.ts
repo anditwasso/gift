@@ -1,5 +1,5 @@
-import type { PassId } from '../../compiler/contract/pass-status.ts';
 import { CodedFailure } from '../../contracts/failure.ts';
+import type { PassId } from '../contract/pass-status.ts';
 
 interface StageOwnership {
   readonly primaryPass: PassId;

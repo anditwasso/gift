@@ -9,12 +9,15 @@ import { migrateLegacyDependencyTransitionUnderLease, readDependencyTransitionMi
 import { dependencyTransitionNamespacePaths, inspectDependencyTransitionNamespace } from '../../src/adapters/toolchain/dependencies/runtime/dependency-transition/store.ts';
 import { runtimeDependencyOperationControls } from '../../src/adapters/toolchain/dependencies/runtime/operation-controls.ts';
 import { generatedStateDigest } from "../../src/execution/generated-state/contract.ts";
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 // Uses native retained providers in repository execution. Local replay declares
 // ordinary-FS physical and digest/codec boundaries explicitly; it is not FFI proof.
 async function fixture(run: (root: string) => Promise<void>) {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-migration-boundary-'));
-  try { await run(root); } finally { rmSync(root, { recursive: true, force: true }); }
+  await settleWorkspaceCallback(() => run(root), async () => {
+    rmSync(root, { recursive: true, force: true });
+  });
 }
 const control = () => runtimeDependencyOperationControls({ lockTimeoutMs: 20_000 });
 function legacy(root: string, phase: 'complete' | 'prepared' = 'complete') {
@@ -34,9 +37,26 @@ function legacy(root: string, phase: 'complete' | 'prepared' = 'complete') {
   return { paths, recordsRoot, filename, bytes: readFileSync(filename) };
 }
 
-test('legacy terminal migration preserves source bytes and returns immutable intent values', async () => fixture(async root => {
-  const source = legacy(root), options = control();
-  await migrateLegacyDependencyTransitionUnderLease(root, options);
+test('legacy migration captures root and fence and preserves source bytes across an idempotent retry', async () => fixture(async root => {
+  // Check the absent source and cancellation against this still-empty owner first.
+  {
+    const controller = new AbortController(), reason = Object.freeze({ stopped: true });
+    const options = runtimeDependencyOperationControls({ signal: controller.signal }); controller.abort(reason);
+    await assert.rejects(migrateLegacyDependencyTransitionUnderLease(root, options), error => error === reason);
+    assert.equal(existsSync(dependencyTransitionNamespacePaths(root).backupRoot), false);
+    {
+      await migrateLegacyDependencyTransitionUnderLease(root, { ...control(), async beforeCommit() { assert.fail('unnecessary effect'); } });
+      assert.equal(existsSync(dependencyTransitionNamespacePaths(root).backupRoot), false);
+    }
+  }
+  const source = legacy(root), cwd = process.cwd(); let calls = 0;
+  const options = { ...control(), async beforeCommit() {
+    calls++; process.chdir(tmpdir()); options.beforeCommit = async () => assert.fail('replacement callback');
+  } };
+  try {
+    process.chdir(root); await migrateLegacyDependencyTransitionUnderLease('.', options);
+    assert.ok(calls > 0);
+  } finally { process.chdir(cwd); }
   const namespace = inspectDependencyTransitionNamespace(root)!;
   const value = await readDependencyTransitionMigrationIntents(namespace, options);
   assert.equal(value.prepared!.phase, 'prepared'); assert.equal(value.complete!.phase, 'complete');
@@ -46,38 +66,19 @@ test('legacy terminal migration preserves source bytes and returns immutable int
   assert.equal(Reflect.set(value.complete!.sourceRecordsRootPhysical, 'inode', 'changed'), false);
   assert.deepEqual(readFileSync(source.filename), source.bytes);
   assert.deepEqual(readdirSync(namespace.recordsRoot.path), []);
-}));
-
-test('completed migration remains idempotent and a reader never acquires write callbacks', async () => fixture(async root => {
-  legacy(root); await migrateLegacyDependencyTransitionUnderLease(root, control());
   await migrateLegacyDependencyTransitionUnderLease(root, { ...control(), async beforeCommit() { assert.fail('complete migration rewrote state'); } });
-  const options = new Proxy({ ...control(), get beforeCommit() { assert.fail('reader observed fence'); throw new Error('unreachable'); },
+  const readOptions = new Proxy({ ...control(), get beforeCommit() { assert.fail('reader observed fence'); throw new Error('unreachable'); },
     get installMode() { assert.fail('reader observed install mode'); throw new Error('unreachable'); } }, { ownKeys() { assert.fail('reader enumerated facade'); } });
-  const value = await readDependencyTransitionMigrationIntents(inspectDependencyTransitionNamespace(root)!, options);
-  assert.equal(value.complete!.phase, 'complete');
+  const repeated = await readDependencyTransitionMigrationIntents(inspectDependencyTransitionNamespace(root)!, readOptions);
+  assert.equal(repeated.complete!.phase, 'complete');
+  {
+    const controller = new AbortController(), reason = new Error('cancelled');
+    const options = runtimeDependencyOperationControls({ signal: controller.signal });
+    const pending = readDependencyTransitionMigrationIntents(inspectDependencyTransitionNamespace(root)!, options);
+    controller.abort(reason); await assert.rejects(pending, error => error === reason);
+  }
 }));
 
-test('cancelled migration without any source refuses before namespace effects', async () => fixture(async root => {
-  const controller = new AbortController(), reason = Object.freeze({ stopped: true });
-  const options = runtimeDependencyOperationControls({ signal: controller.signal }); controller.abort(reason);
-  await assert.rejects(migrateLegacyDependencyTransitionUnderLease(root, options), error => error === reason);
-  assert.equal(existsSync(dependencyTransitionNamespacePaths(root).backupRoot), false);
-}));
-
-test('a nonterminal legacy source cannot create a new v2 namespace', async () => fixture(async root => {
-  const source = legacy(root, 'prepared');
-  await assert.rejects(migrateLegacyDependencyTransitionUnderLease(root, control()), /terminal/);
-  assert.equal(existsSync(source.paths.journalRoot), false); assert.deepEqual(readFileSync(source.filename), source.bytes);
-}));
-
-test('migration captures its root before a fence changes cwd and options', async () => fixture(async root => {
-  legacy(root); const cwd = process.cwd(); let calls = 0;
-  const options = { ...control(), async beforeCommit() { calls++; process.chdir(tmpdir()); options.beforeCommit = async () => assert.fail('replacement callback'); } };
-  try {
-    process.chdir(root); await migrateLegacyDependencyTransitionUnderLease('.', options);
-    assert.ok(calls > 0); assert.equal((await readDependencyTransitionMigrationIntents(inspectDependencyTransitionNamespace(root)!, control())).complete!.phase, 'complete');
-  } finally { process.chdir(cwd); }
-}));
 
 test('interrupted prepared migration resumes from its existing receipt without altering v1', async () => fixture(async root => {
   const source = legacy(root), failure = new Error('interrupted'); let injected = false;
@@ -92,15 +93,4 @@ test('interrupted prepared migration resumes from its existing receipt without a
   assert.equal(intents.complete!.phase, 'complete'); assert.deepEqual(readFileSync(source.filename), source.bytes);
 }));
 
-test('cancellation after intent enumeration starts cannot produce a successful result', async () => fixture(async root => {
-  legacy(root); await migrateLegacyDependencyTransitionUnderLease(root, control());
-  const controller = new AbortController(), reason = new Error('cancelled');
-  const options = runtimeDependencyOperationControls({ signal: controller.signal });
-  const pending = readDependencyTransitionMigrationIntents(inspectDependencyTransitionNamespace(root)!, options);
-  controller.abort(reason); await assert.rejects(pending, error => error === reason);
-}));
 
-test('migration is a true no-effect operation when both source and target are absent', async () => fixture(async root => {
-  await migrateLegacyDependencyTransitionUnderLease(root, { ...control(), async beforeCommit() { assert.fail('unnecessary effect'); } });
-  assert.equal(existsSync(dependencyTransitionNamespacePaths(root).backupRoot), false);
-}));

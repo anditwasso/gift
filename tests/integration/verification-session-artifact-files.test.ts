@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { worktreePhysicalCloseoutOperations } from '../../src/bootstrap/runtime-state/worktree-closeout.ts';
@@ -39,7 +39,7 @@ test('VerificationSession artifact consumer preserves exact pretty and canonical
   expect(readSessionArtifactText(target)).toBe('{"a":2,"z":"雪😀e\u0301\uFFFD"}\n');
 });
 
-test('VerificationSession artifact JSON consumers reject malformed UTF-8 before parsing', async () => {
+test('VerificationSession artifact consumers reject malformed UTF-8 and preserve BOM for JSON rejection', async () => {
   const { target } = fixture();
   const bytes = Buffer.concat([Buffer.from('{"value":"'), Buffer.from([0xc3, 0x28]), Buffer.from('"}\n')]);
   writeFileSync(target, bytes);
@@ -49,10 +49,7 @@ test('VerificationSession artifact JSON consumers reject malformed UTF-8 before 
   expect(() => readSessionArtifactText(target)).toThrow(TypeError);
   expect(() => readJson(target)).toThrow(TypeError);
   await expect(verificationSessionCli(['artifact-status', '--artifact', target], worktreePhysicalCloseoutOperations)).rejects.toBeInstanceOf(TypeError);
-});
 
-test('VerificationSession artifact text preserves a BOM and JSON still rejects it', () => {
-  const { target } = fixture();
   const source = '\uFEFF{"value":"雪"}\n';
   writeFileSync(target, source, 'utf8');
   expect(readSessionArtifactText(target)).toBe(source);
@@ -125,7 +122,6 @@ test('VerificationSession artifact consumer does not report success after Physic
   expect(() => writeDurable(target, { owner: 'new' })).toThrow('final readback differs');
   expect(finalReadbackObserved).toBe(true);
   // The effect happened; failure is not misreported as pre-effect rejection.
-  expect(existsSync(target)).toBe(true);
   expect(readFileSync(target, 'utf8')).toBe('{\n  "owner": "new"\n}\n');
 });
 
@@ -148,13 +144,12 @@ test.skipIf(process.platform !== 'win32')('VerificationSession artifact write se
       'after-preimage-quarantine'
     )
   })).toThrow('interrupted at after-preimage-quarantine');
-  expect(existsSync(target)).toBe(false);
+  expect(lstatSync(target, { throwIfNoEntry: false })).toBeUndefined();
   const interruptedNames = readdirSync(parent).sort();
   expect(interruptedNames.length).toBeGreaterThan(0);
   // Ordinary artifact reads must not gain recovery effects from this cutover.
   expect(() => readJson(target)).toThrow(physical.PhysicalNoFollowError);
   expect(readdirSync(parent).sort()).toEqual(interruptedNames);
-  expect(existsSync(target)).toBe(false);
 
   writeDurable(target, { owner: 'recovered' });
   expect(readFileSync(target, 'utf8')).toBe('{\n  "owner": "recovered"\n}\n');

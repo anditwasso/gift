@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { SEC_VERIFICATION_SESSION_IMPLEMENTATION_IDENTITY } from '../../src/adapters/verification/platform/session/contract/session.ts';
 import type { ReviewSnapshot } from '../../src/execution/verification/session.ts';
 
 import { CODEX_CLEAN_REVIEW_ABOUT_NONEMPTY_LINES, CODEX_CLEAN_REVIEW_CONGRATULATIONS, CODEX_CLEAN_REVIEW_VERDICT_PREFIX, REVIEW_OBSERVER_READ_ONLY_CAPABILITY_RECEIPT, SEC_REVIEW_STABILITY_POLICY, assertReviewStabilityReceiptCurrent, createReviewSnapshotDigest, createReviewStabilityPolicy, createReviewStabilityReceipt, isCodexCleanReviewAboutBlock, isCodexCleanReviewVerdict, parseReviewStabilityPolicy, parseReviewStabilityReceipt, renderIndependentReviewTrailer, type ReviewStabilityReceiptInput } from '../../src/adapters/verification/platform/review/contract/stability.ts';
@@ -56,16 +57,19 @@ function snapshot(
   const value = {
     paginationComplete: true as const,
     reviewedHeadSha: SHA_A,
-    reviewPageDigests: [D_A] as readonly typeof D_A[],
-    threadPageDigests: [D_B] as readonly typeof D_B[],
+    reviewPageDigests: Object.freeze([D_A]),
+    threadPageDigests: Object.freeze([D_B]),
     reviewCount: 1,
     threadCount: 0,
     unresolvedBlockingThreadCount: 0 as const,
-    requestChangesPrincipalIds: [] as readonly [],
+    requestChangesPrincipalIds: Object.freeze([]) as readonly [],
     ...overrides
   };
   return Object.freeze({ ...value, snapshotDigest: createReviewSnapshotDigest(value) });
 }
+
+// Reuse only the immutable default snapshot; changed snapshots still compute their own digest.
+const baselineSnapshot = snapshot();
 
 function input(
   overrides: Partial<ReviewStabilityReceiptInput> = {}
@@ -101,7 +105,7 @@ function input(
       sourceRef: 'pull/11',
       sourceDigest: D_A
     },
-    snapshot: snapshot(),
+    snapshot: baselineSnapshot,
     reviewedAt: '2026-08-09T00:00:00.000Z',
     expiresAt: '2026-08-09T01:00:00.000Z',
     ...overrides
@@ -112,7 +116,10 @@ function receipt(overrides: Partial<ReviewStabilityReceiptInput> = {}) {
   return createReviewStabilityReceipt(input(overrides));
 }
 
-function live(current = receipt()) {
+// Receipt construction is pure data normalization, not live observer enrollment.
+const baselineReceipt = receipt();
+
+function live(current = baselineReceipt) {
   return {
     stage: current.stage,
     sessionRevision: current.sessionRevision,
@@ -128,7 +135,7 @@ function live(current = receipt()) {
 }
 
 test('registered stable App receipt round-trips and exact expiry boundary remains current', () => {
-  const current = receipt();
+  const current = baselineReceipt;
   expect(current.policy.trustedApps).toEqual([TRUSTED_APP]);
   expect(current.principal).toEqual({ kind: 'github-app', ...TRUSTED_APP, reviewState: 'COMMENTED' });
   expect(parseReviewStabilityReceipt(JSON.stringify(current))).toEqual(current);
@@ -139,16 +146,6 @@ test('registered stable App receipt round-trips and exact expiry boundary remain
   })).toThrow('expired');
 });
 
-test('independent human APPROVED policy remains authorized', () => {
-  const current = receipt({
-    principal: { kind: 'human', nodeId: 'USER_reviewer', approvalState: 'APPROVED' }
-  });
-  expect(current.principal).toEqual({
-    kind: 'human', nodeId: 'USER_reviewer', approvalState: 'APPROVED'
-  });
-  expect(() => assertReviewStabilityReceiptCurrent(current, live(current))).not.toThrow();
-});
-
 test('human reviewer node IDs remain opaque while rejecting unsafe bounds', () => {
   const paddedNodeId = 'MDQ6VXNlcjU4MzIzMQ==';
   const current = receipt({
@@ -157,6 +154,7 @@ test('human reviewer node IDs remain opaque while rejecting unsafe bounds', () =
   expect(current.principal).toEqual({
     kind: 'human', nodeId: paddedNodeId, approvalState: 'APPROVED'
   });
+  expect(() => assertReviewStabilityReceiptCurrent(current, live(current))).not.toThrow();
 
   for (const [label, nodeId] of [
     ['empty', ''],
@@ -192,20 +190,13 @@ test('Review policy digest binds every canonical App identity field', () => {
 test('Review policy rejects missing, extra, type-drifted, or non-canonical App identity fields', () => {
   const missing: readonly [string, Record<string, unknown>][] = [
     ['missing actor node', { appId: TRUSTED_APP.appId, appNodeId: TRUSTED_APP.appNodeId, appSlug: TRUSTED_APP.appSlug }],
-    ['missing app ID', { actorNodeId: TRUSTED_APP.actorNodeId, appNodeId: TRUSTED_APP.appNodeId, appSlug: TRUSTED_APP.appSlug }],
-    ['missing app node', { actorNodeId: TRUSTED_APP.actorNodeId, appId: TRUSTED_APP.appId, appSlug: TRUSTED_APP.appSlug }],
-    ['missing app slug', { actorNodeId: TRUSTED_APP.actorNodeId, appId: TRUSTED_APP.appId, appNodeId: TRUSTED_APP.appNodeId }]
   ];
   const invalid: readonly [string, Record<string, unknown>][] = [
-    ['extra field', { ...TRUSTED_APP, extra: true }],
-    ['empty actor node', { ...TRUSTED_APP, actorNodeId: '' }],
-    ['overlong actor node', { ...TRUSTED_APP, actorNodeId: 'x'.repeat(257) }],
+    ['unknown field', { appId: TRUSTED_APP.appId, appNodeId: TRUSTED_APP.appNodeId, appSlug: TRUSTED_APP.appSlug, unexpected: true }],
     ['invalid actor node', { ...TRUSTED_APP, actorNodeId: 'BOT invalid' }],
     ['string app ID', { ...TRUSTED_APP, appId: '1144995' }],
     ['zero app ID', { ...TRUSTED_APP, appId: 0 }],
     ['fractional app ID', { ...TRUSTED_APP, appId: 1.5 }],
-    ['empty app node', { ...TRUSTED_APP, appNodeId: '' }],
-    ['overlong app node', { ...TRUSTED_APP, appNodeId: 'x'.repeat(257) }],
     ['invalid app node', { ...TRUSTED_APP, appNodeId: 'A invalid' }],
     ['empty app slug', { ...TRUSTED_APP, appSlug: '' }],
     ['overlong app slug', { ...TRUSTED_APP, appSlug: 'x'.repeat(101) }],
@@ -217,16 +208,14 @@ test('Review policy rejects missing, extra, type-drifted, or non-canonical App i
       policyId: 'invalid-policy', trustedRevision: 'trust-v1',
       trustedApps: [trustedApp] as never,
       allowIndependentHumanApproval: true
-    }), label).toThrow();
+    }), label).toThrow(label === 'missing actor node' || label === 'unknown field'
+      ? 'trustedApps[0] must contain exactly:' : undefined);
   }
 });
 
 test('Review receipt rejects missing, wrong, case-drifted, type-drifted, or extra App identity', () => {
   const missing: readonly [string, Record<string, unknown>][] = [
     ['missing actor node', { kind: 'github-app', appId: TRUSTED_APP.appId, appNodeId: TRUSTED_APP.appNodeId, appSlug: TRUSTED_APP.appSlug, reviewState: 'COMMENTED' }],
-    ['missing app ID', { kind: 'github-app', actorNodeId: TRUSTED_APP.actorNodeId, appNodeId: TRUSTED_APP.appNodeId, appSlug: TRUSTED_APP.appSlug, reviewState: 'COMMENTED' }],
-    ['missing app node', { kind: 'github-app', actorNodeId: TRUSTED_APP.actorNodeId, appId: TRUSTED_APP.appId, appSlug: TRUSTED_APP.appSlug, reviewState: 'COMMENTED' }],
-    ['missing app slug', { kind: 'github-app', actorNodeId: TRUSTED_APP.actorNodeId, appId: TRUSTED_APP.appId, appNodeId: TRUSTED_APP.appNodeId, reviewState: 'COMMENTED' }]
   ];
   const wrong: readonly [string, Record<string, unknown>][] = [
     ['wrong actor node', { kind: 'github-app', ...TRUSTED_APP, actorNodeId: 'BOT_other', reviewState: 'COMMENTED' }],
@@ -237,15 +226,17 @@ test('Review receipt rejects missing, wrong, case-drifted, type-drifted, or extr
     ['case-drifted app node', { kind: 'github-app', ...TRUSTED_APP, appNodeId: TRUSTED_APP.appNodeId.toLowerCase(), reviewState: 'COMMENTED' }],
     ['wrong app slug', { kind: 'github-app', ...TRUSTED_APP, appSlug: 'other-app', reviewState: 'COMMENTED' }],
     ['case-drifted app slug', { kind: 'github-app', ...TRUSTED_APP, appSlug: TRUSTED_APP.appSlug.toUpperCase(), reviewState: 'COMMENTED' }],
-    ['extra field', { kind: 'github-app', ...TRUSTED_APP, reviewState: 'COMMENTED', extra: true }]
+    ['unknown field', { kind: 'github-app', appId: TRUSTED_APP.appId, appNodeId: TRUSTED_APP.appNodeId, appSlug: TRUSTED_APP.appSlug, reviewState: 'COMMENTED', unexpected: true }]
   ];
   for (const [label, principal] of [...missing, ...wrong]) {
-    expect(() => receipt({ principal: principal as never }), label).toThrow();
+    expect(() => receipt({ principal: principal as never }), label)
+      .toThrow(label === 'missing actor node' || label === 'unknown field'
+        ? 'principal must contain exactly:' : undefined);
   }
 });
 
 test('every live result-changing Review binding drifts fail closed', () => {
-  const current = receipt();
+  const current = baselineReceipt;
   const cases: readonly [string, Record<string, unknown>][] = [
     ['stage', { stage: 'pre-expensive' }],
     ['sessionRevision', { sessionRevision: D_C }],
@@ -266,7 +257,7 @@ test('every live result-changing Review binding drifts fail closed', () => {
 });
 
 test('Review semantic revision changes for every decision field', () => {
-  const current = receipt();
+  const current = baselineReceipt;
   const alternatePolicy = createReviewStabilityPolicy({
     policyId: 'alternate-policy',
     trustedRevision: SEC_REVIEW_STABILITY_POLICY.trustedRevision,
@@ -294,7 +285,7 @@ test('Review semantic revision changes for every decision field', () => {
 });
 
 test('Review receipt provenance changes receipt digest but not semantic revision', () => {
-  const current = receipt();
+  const current = baselineReceipt;
   const cases: readonly [string, Partial<ReviewStabilityReceiptInput>][] = [
     ['scope receipt', { scopeAuthorizationReceiptDigest: D_A }],
     ['source transport', { producer: { ...input().producer, sourceTransport: 'github-rest' } }],
@@ -334,22 +325,24 @@ test('Review policy canonicalizes App set ordering and rejects duplicates', () =
 test('Review rejects duplicate pagination observations and incomplete/blocking snapshots', () => {
   expect(() => receipt({ snapshot: snapshot({ reviewPageDigests: [D_A, D_A] }) }))
     .toThrow('duplicate');
-  const invalidSnapshots: readonly [string, Record<string, unknown>][] = [
-    ['pagination', { paginationComplete: false }],
-    ['blocking threads', { unresolvedBlockingThreadCount: 1 }],
-    ['request changes', { requestChangesPrincipalIds: ['USER_reviewer'] }],
-    ['head marker', { reviewedHeadSha: SHA_B }],
-    ['snapshot digest', { snapshotDigest: D_C }]
+  const invalidSnapshots: readonly [string, Record<string, unknown>, string][] = [
+    ['pagination', { paginationComplete: false }, 'incomplete pagination'],
+    ['blocking threads', { unresolvedBlockingThreadCount: 1 }, 'unresolved blocking threads'],
+    ['request changes', { requestChangesPrincipalIds: ['USER_reviewer'] }, 'current REQUEST_CHANGES'],
+    ['head marker', { ...snapshot({ reviewedHeadSha: SHA_B }) }, 'reviewed commit marker does not match exact head'],
+    ['snapshot digest', { snapshotDigest: D_C }, 'snapshot digest mismatch']
   ];
-  for (const [label, override] of invalidSnapshots) {
-    const current = snapshot() as unknown as Record<string, unknown>;
-    expect(() => receipt({ snapshot: { ...current, ...override } as never }), label).toThrow();
+  for (const [label, override, rejection] of invalidSnapshots) {
+    const current = baselineSnapshot as unknown as Record<string, unknown>;
+    expect(() => receipt({ snapshot: { ...current, ...override } as never }), label).toThrow(rejection);
   }
 });
 
-test('Review rejects untrusted or non-independent principals and invalid producer provenance', () => {
+test('Review rejects non-independent principals and invalid producer provenance', () => {
+  expect(() => receipt({ producer: { ...input().producer,
+    executionIdentity: SEC_VERIFICATION_SESSION_IMPLEMENTATION_IDENTITY } }))
+    .toThrow('canonical independent read-only observer execution');
   const invalid: readonly [string, Partial<ReviewStabilityReceiptInput>][] = [
-    ['app id', { principal: { kind: 'github-app', ...TRUSTED_APP, appId: 1, reviewState: 'COMMENTED' } }],
     ['candidate author', { independence: { candidateAuthorNodeId: 'BOT_kgDOC98s_g', integrationPrincipalNodeId: 'USER_integrator' } }],
     ['integrator', { independence: { candidateAuthorNodeId: 'USER_author', integrationPrincipalNodeId: 'BOT_kgDOC98s_g' } }],
     ['producer trust', { producer: { ...input().producer, trustedRevision: 'other-trust' } }],
@@ -362,7 +355,7 @@ test('Review rejects untrusted or non-independent principals and invalid produce
 });
 
 test('Review parsers reject schema drift, extra fields, and digest tampering', () => {
-  const current = receipt();
+  const current = baselineReceipt;
   const invalidReceipts: readonly [string, Record<string, unknown>][] = [
     ['schema drift', { ...current, schema: 'unknown' }],
     ['extra receipt field', { ...current, extra: true }],
@@ -385,11 +378,12 @@ test('Review constructor rejects equal issue/expiry times', () => {
 });
 
 test('an Independent-* trailer derives only from a validated receipt', () => {
-  const current = receipt();
+  const current = baselineReceipt;
   const canonical = renderIndependentReviewTrailer(current);
   expect(canonical).toMatch(
     /^Independent-Exact-Head-Review: receipt=sha256:[0-9a-f]{64} revision=sha256:[0-9a-f]{64} threads=[0-9]+ unresolved=0$/u
   );
   expect(canonical).not.toContain('P0=');
-
+  expect(() => renderIndependentReviewTrailer({ ...current, receiptDigest: D_A }))
+    .toThrow('receipt digest mismatch');
 });

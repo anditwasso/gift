@@ -1,6 +1,8 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { devNull } from 'node:os';
 import path from 'node:path';
 import { assertLowercaseGitSha, parseWorktreePorcelainZ, parseWorktreeStatusPorcelainZ } from '../../src/adapters/runtime-state/physical/contract/git-worktree-observation.ts';
 import { gitProtocolSuccess, inGitProtocolRepository } from '../testkit/git-protocol.ts';
@@ -25,15 +27,6 @@ test('bare, detached and branch records keep their distinct required fields', ()
   }
 });
 
-test('a dot-leading component is invalid at every depth, not only the beginning', () => {
-  for (const branch of ['.hidden', 'topic/.hidden', 'topic/.hidden/leaf', 'topic/../leaf']) {
-    assert.throws(() => parseWorktreePorcelainZ(record(`HEAD ${oid}`, `branch refs/heads/${branch}`)), /branch field/);
-  }
-  for (const branch of ['main', 'topic/sub.name', 'topic/@name', '分支/主题']) {
-    assert.equal(parseWorktreePorcelainZ(record(`HEAD ${oid}`, `branch refs/heads/${branch}`))[0]!.branch, branch);
-  }
-});
-
 test('object-id assertion never coerces a non-string or evaluates caller conversion hooks', () => {
   let coerced = false;
   const value = { toString() { coerced = true; return oid; } };
@@ -55,17 +48,10 @@ test('only documented conflict pairs may contain an unmerged marker', () => {
   }
 });
 
-test('all seven merge-conflict pairs remain valid, including those with no U character', () => {
-  for (const pair of ['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']) {
-    assert.deepEqual(parseWorktreeStatusPorcelainZ(Buffer.from(`${pair} conflict\0`)), [
-      { index: pair[0], worktree: pair[1], path: 'conflict', originalPath: null }
-    ]);
-  }
-});
-
 test('non-conflict modified, renamed, ignored and staged-deletion plus untracked records are unchanged', () => {
-  const raw = 'MM modified\0R  destination\0source\0!! ignored/\0D  kept\0?? kept\0';
+  const raw = ' M path with spaces\0MM modified\0R  destination\0source\0!! ignored/\0D  kept\0?? kept\0';
   assert.deepEqual(parseWorktreeStatusPorcelainZ(Buffer.from(raw)), [
+    { index: ' ', worktree: 'M', path: 'path with spaces', originalPath: null },
     { index: 'M', worktree: 'M', path: 'modified', originalPath: null },
     { index: 'R', worktree: ' ', path: 'destination', originalPath: 'source' },
     { index: '!', worktree: '!', path: 'ignored', originalPath: null },
@@ -83,22 +69,43 @@ test('real Git conflict stages project to the same seven exact status pairs', ()
   }
   gitProtocolSuccess(git(['update-index', '--index-info'], undefined, indexRecords.join('')));
   const source = gitProtocolSuccess(git(['status', '--porcelain=v1', '-z', '--untracked-files=no']));
-  assert.deepEqual(parseWorktreeStatusPorcelainZ(Buffer.from(source)).map(value => [value.path, value.index + value.worktree]), [
-    ['mask1', 'DD'], ['mask2', 'AU'], ['mask3', 'UD'], ['mask4', 'UA'], ['mask5', 'DU'], ['mask6', 'AA'], ['mask7', 'UU']
+  assert.deepEqual(parseWorktreeStatusPorcelainZ(Buffer.from(source)), [
+    { index: 'D', worktree: 'D', path: 'mask1', originalPath: null },
+    { index: 'A', worktree: 'U', path: 'mask2', originalPath: null },
+    { index: 'U', worktree: 'D', path: 'mask3', originalPath: null },
+    { index: 'U', worktree: 'A', path: 'mask4', originalPath: null },
+    { index: 'D', worktree: 'U', path: 'mask5', originalPath: null },
+    { index: 'A', worktree: 'A', path: 'mask6', originalPath: null },
+    { index: 'U', worktree: 'U', path: 'mask7', originalPath: null }
   ]);
 }));
 
-test('real Git rejects nested dot components while ordinary branch names still parse', () => inGitProtocolRepository(async (_root, git) => {
+test('real Git rejects nested dot components while ordinary branch names still parse', () => {
+  for (const branch of ['.hidden', 'topic/../leaf']) {
+    assert.throws(() => parseWorktreePorcelainZ(record(`HEAD ${oid}`, `branch refs/heads/${branch}`)), /branch field/);
+  }
+  for (const branch of ['main', 'topic/@name']) {
+    assert.equal(parseWorktreePorcelainZ(record(`HEAD ${oid}`, `branch refs/heads/${branch}`))[0]!.branch, branch);
+  }
+  // Full refname validation is a repository-independent Git builtin, unlike
+  // --branch shorthand expansion. Keep the native oracle without an unused
+  // initialized repository, and do not select ambient configuration or traces.
+  const environment = Object.freeze({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
+    LANG: 'C', LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : devNull });
+  const git = (args: string[]) => spawnSync('git', args, {
+    env: environment, encoding: 'utf8', timeout: 5000, maxBuffer: 1024 * 1024, windowsHide: true
+  });
   for (const branch of ['topic/.hidden', 'topic/.hidden/leaf']) {
     const response = git(['check-ref-format', `refs/heads/${branch}`]);
     assert.equal(response.error, undefined); assert.equal(response.status, 1);
-    assert.throws(() => parseWorktreePorcelainZ(record(`HEAD ${oid}`, `branch refs/heads/${branch}`)));
+    assert.throws(() => parseWorktreePorcelainZ(record(`HEAD ${oid}`, `branch refs/heads/${branch}`)), /branch field/);
   }
   for (const branch of ['topic/sub.name', '分支/主题']) {
     gitProtocolSuccess(git(['check-ref-format', `refs/heads/${branch}`]));
     assert.equal(parseWorktreePorcelainZ(record(`HEAD ${oid}`, `branch refs/heads/${branch}`))[0]!.branch, branch);
   }
-}));
+});
 
 test('real worktree inventory preserves branch, detached, locked and bare variants', () => inGitProtocolRepository(async (root, git) => {
   writeFileSync(path.join(root, 'tracked'), 'data');

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHostGitReadSessionForTests, type GitReadSessionResolution } from '../../src/adapters/providers/git-read/test/session.ts';
 import { installGitHooksMain } from '../../src/adapters/self-hosting/development/hooks/install.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { git, installGitHooks, withCanonicalRemoteRepository, withRepository } from './fixtures/install-git-hooks.ts';
 test('Git invocation process and output budgets stop before any config effect', async () => {
@@ -12,16 +13,20 @@ test('Git invocation process and output budgets stop before any config effect', 
       repoRoot,
       lifecycle: true,
       gitBudget: { maxProcesses: 1 }
-    })).toMatchObject({ status: 'conflict' });
+    })).toMatchObject({
+      status: 'conflict',
+      message: expect.stringContaining('(process count)')
+    });
     expect(() => git(repoRoot, ['config', '--get', 'core.hooksPath'])).toThrow();
-  });
 
-  await withRepository(async (repoRoot) => {
     expect(await installGitHooks({
       repoRoot,
       lifecycle: true,
       gitBudget: { maxCommandStdoutBytes: 1 }
-    })).toMatchObject({ status: 'conflict' });
+    })).toMatchObject({
+      status: 'conflict',
+      message: expect.stringContaining('command output budget exhausted at Git read (stdout)')
+    });
     expect(() => git(repoRoot, ['config', '--get', 'core.hooksPath'])).toThrow();
   });
 
@@ -106,7 +111,7 @@ test('same-path provider identity mutation is rejected before the config effect'
 
 test('hook installer lifecycle skips CI and Gitless environments while explicit install fails', async () => {
   const gitlessRoot = await mkdtemp(path.join(tmpdir(), 'sec-hooks-gitless-'));
-  try {
+  await settleWorkspaceCallback(async () => {
     await writeFile(path.join(gitlessRoot, '.git'), 'gitdir: missing\n', 'utf8');
     expect(await installGitHooksMain({
       argv: ['--lifecycle'],
@@ -128,7 +133,7 @@ test('hook installer lifecycle skips CI and Gitless environments while explicit 
       cwd: gitlessRoot,
       env: { ...process.env, CI: 'false' }
     })).toBe(1);
-  } finally {
+  }, async () => {
     await rm(gitlessRoot, { recursive: true, force: true });
-  }
+  });
 });

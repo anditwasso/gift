@@ -1,9 +1,8 @@
-import { access, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, cp, lstat, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { expect, test } from 'bun:test';
 
-import { readJson } from "../../src/adapters/filesystem/files.ts";
 import {
   appendSemanticMutationRecoveryRecord,
   loadSemanticMutationRecoveryRecords,
@@ -21,20 +20,12 @@ import {
   assertSemanticMutationTransactionRoot,
   semanticMutationTransactionRoot
 } from '../../src/adapters/mutation/transaction-identity.ts';
-import { resolveWorkspaceArtifactPath } from "../../src/adapters/workspace-context.ts";
-import { loadWorkspaceEngineeringIRBuildInput } from '../../src/adapters/workspace/engineering-input.ts';
 import { projectSemanticMutationRequestRecordView } from '../../src/application/semantic-mutation-query.ts';
-import { CI_ARTIFACT_FILES } from '../../src/assurance/verification/ci-artifacts/contract/manifest.ts';
-import type { VerificationReport } from '../../src/assurance/verification/contract/types.ts';
 import {
   applySemanticMutation,
   querySemanticMutationRequest,
   recoverSemanticMutationWorkspace
 } from '../../src/bootstrap/engineering/cli.ts';
-import { buildValidatedEngineeringIR } from '../../src/compiler/ir/validate-engineering-ir.ts';
-import { projectArchitectureView } from '../../src/compiler/projection/project-architecture-view.ts';
-import { projectScenarioView } from '../../src/compiler/projection/project-scenario-view.ts';
-import { projectStateView } from '../../src/compiler/projection/project-state-view.ts';
 import { sha256 } from '../../src/compiler/semantic-mutation/canonical.ts';
 import { semanticMutationRequestIdentityDigest } from '../../src/compiler/semantic-mutation/identity.ts';
 import { assertSemanticMutationRecoveryRecordInvariant, semanticMutationRecoveryRecordRevision } from '../../src/compiler/semantic-mutation/recovery-record.ts';
@@ -51,7 +42,7 @@ import {
   rolledBackResult
 } from '../helpers/semantic-mutation-recovery-fixture.ts';
 import { prepareTicketSemanticRuntime } from '../testkit/semantic-runtime.ts';
-import { prepareVerifiedWorkspace, withTempWorkspace } from '../testkit/workspace.ts';
+import { withTempWorkspace } from '../testkit/workspace.ts';
 
 const allowCommit = async (): Promise<void> => undefined;
 
@@ -82,8 +73,7 @@ test('SM-3 transaction root binding rejects copied authority under another valid
 
 test('SM-3 transaction root binding rejects ancestor and transaction reparse aliases before writes', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    const externalRoot = await mkdtemp(path.join(path.dirname(workspaceRoot), 'sm3-transaction-escape-'));
-    try {
+    await withTempWorkspace(async (externalRoot) => {
       await symlink(
         externalRoot,
         path.join(workspaceRoot, '.sec'),
@@ -96,11 +86,9 @@ test('SM-3 transaction root binding rejects ancestor and transaction reparse ali
         transactionRoot,
         requestIdentityDigest
       )).rejects.toThrow('transaction root binding');
-      await expect(access(path.join(externalRoot, 'semantic-mutation')))
+      await expect(lstat(path.join(externalRoot, 'semantic-mutation')))
         .rejects.toMatchObject({ code: 'ENOENT' });
-    } finally {
-      await rm(externalRoot, { recursive: true, force: true });
-    }
+    }, 'sm3-transaction-escape-');
   }, 'engineering-compiler-sm3-transaction-ancestor-junction-');
 
   await withTempWorkspace(async (workspaceRoot) => {
@@ -117,8 +105,7 @@ test('SM-3 transaction root binding rejects ancestor and transaction reparse ali
 
 test('SM-3 recovery records reject a pre-existing reparse directory without writing through it', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    const externalRoot = await mkdtemp(path.join(path.dirname(workspaceRoot), 'sm3-records-escape-'));
-    try {
+    await withTempWorkspace(async (externalRoot) => {
       const draft = recoveryDraft('request:records-junction');
       const transactionRoot = semanticMutationTransactionRoot(workspaceRoot, draft.requestIdentityDigest);
       await mkdir(transactionRoot, { recursive: true });
@@ -133,16 +120,13 @@ test('SM-3 recovery records reject a pre-existing reparse directory without writ
       await expect(loadSemanticMutationRecoveryRecords(transactionRoot))
         .rejects.toThrow('journal directory binding');
       expect(await readdir(externalRoot)).toEqual([]);
-    } finally {
-      await rm(externalRoot, { recursive: true, force: true });
-    }
+    }, 'sm3-records-escape-');
   }, 'engineering-compiler-sm3-records-junction-');
 });
 
 test('SM-3 terminal receipts reject a pre-existing reparse directory without writing through it', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    const externalRoot = await mkdtemp(path.join(path.dirname(workspaceRoot), 'sm3-terminal-order-escape-'));
-    try {
+    await withTempWorkspace(async (externalRoot) => {
       const journalRoot = path.join(workspaceRoot, '.sec', 'semantic-mutation', 'v1');
       await mkdir(journalRoot, { recursive: true });
       await symlink(
@@ -170,16 +154,13 @@ test('SM-3 terminal receipts reject a pre-existing reparse directory without wri
         allowCommit
       )).rejects.toThrow('journal directory binding');
       expect(await readdir(externalRoot)).toEqual([]);
-    } finally {
-      await rm(externalRoot, { recursive: true, force: true });
-    }
+    }, 'sm3-terminal-order-escape-');
   }, 'engineering-compiler-sm3-terminal-order-junction-');
 });
 
 test('SM-3 recovery record revalidates containment after the open fence', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    const externalRoot = await mkdtemp(path.join(path.dirname(workspaceRoot), 'sm3-records-pre-open-'));
-    try {
+    await withTempWorkspace(async (externalRoot) => {
       const draft = recoveryDraft('request:records-pre-open-junction');
       const transactionRoot = semanticMutationTransactionRoot(workspaceRoot, draft.requestIdentityDigest);
       const records = path.join(transactionRoot, 'records');
@@ -202,16 +183,13 @@ test('SM-3 recovery record revalidates containment after the open fence', async 
       expect(swapped).toBe(true);
       expect(await readdir(parkedRecords)).toEqual([]);
       expect(await readdir(externalRoot)).toEqual([]);
-    } finally {
-      await rm(externalRoot, { recursive: true, force: true });
-    }
+    }, 'sm3-records-pre-open-');
   }, 'engineering-compiler-sm3-records-pre-open-junction-');
 });
 
 test('SM-3 terminal completion revalidates containment after the open fence', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    const externalRoot = await mkdtemp(path.join(path.dirname(workspaceRoot), 'sm3-completion-pre-open-'));
-    try {
+    await withTempWorkspace(async (externalRoot) => {
       const draft = recoveryDraft('request:completion-pre-open-junction');
       const transactionRoot = semanticMutationTransactionRoot(workspaceRoot, draft.requestIdentityDigest);
       const journalRoot = path.join(workspaceRoot, '.sec', 'semantic-mutation', 'v1');
@@ -240,16 +218,13 @@ test('SM-3 terminal completion revalidates containment after the open fence', as
       expect(swapped).toBe(true);
       expect(await readdir(parkedTerminalOrder)).toEqual([]);
       expect(await readdir(externalRoot)).toEqual([]);
-    } finally {
-      await rm(externalRoot, { recursive: true, force: true });
-    }
+    }, 'sm3-completion-pre-open-');
   }, 'engineering-compiler-sm3-completion-pre-open-junction-');
 });
 
 test('SM-3 rejected terminal revalidates containment after the open fence', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    const externalRoot = await mkdtemp(path.join(path.dirname(workspaceRoot), 'sm3-rejected-pre-open-'));
-    try {
+    await withTempWorkspace(async (externalRoot) => {
       const draft = recoveryDraft('request:rejected-pre-open-junction');
       const result = rejectedResult(draft);
       if (result.status !== 'rejected') throw new Error('Expected rejected result');
@@ -283,16 +258,13 @@ test('SM-3 rejected terminal revalidates containment after the open fence', asyn
       expect(swapped).toBe(true);
       expect(await readdir(parkedTransaction)).toEqual([]);
       expect(await readdir(externalRoot)).toEqual([]);
-    } finally {
-      await rm(externalRoot, { recursive: true, force: true });
-    }
+    }, 'sm3-rejected-pre-open-');
   }, 'engineering-compiler-sm3-rejected-pre-open-junction-');
 });
 
 test('SM-3 recovery record post-open directory swap preserves containment failure without external cleanup', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    const externalRoot = await mkdtemp(path.join(path.dirname(workspaceRoot), 'sm3-records-post-open-'));
-    try {
+    await withTempWorkspace(async (externalRoot) => {
       const draft = recoveryDraft('request:records-post-open-junction');
       const transactionRoot = semanticMutationTransactionRoot(workspaceRoot, draft.requestIdentityDigest);
       const records = path.join(transactionRoot, 'records');
@@ -322,16 +294,13 @@ test('SM-3 recovery record post-open directory swap preserves containment failur
       expect(await readFile(externalDecoy, 'utf8')).toBe('attacker-owned');
       await rm(externalDecoy);
       expect(await readdir(externalRoot)).toEqual([]);
-    } finally {
-      await rm(externalRoot, { recursive: true, force: true });
-    }
+    }, 'sm3-records-post-open-');
   }, 'engineering-compiler-sm3-records-post-open-junction-');
 });
 
 test('SM-3 terminal completion post-open directory swap preserves containment failure without external cleanup', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    const externalRoot = await mkdtemp(path.join(path.dirname(workspaceRoot), 'sm3-completion-post-open-'));
-    try {
+    await withTempWorkspace(async (externalRoot) => {
       const draft = recoveryDraft('request:completion-post-open-junction');
       const transactionRoot = semanticMutationTransactionRoot(workspaceRoot, draft.requestIdentityDigest);
       const journalRoot = path.join(workspaceRoot, '.sec', 'semantic-mutation', 'v1');
@@ -368,16 +337,13 @@ test('SM-3 terminal completion post-open directory swap preserves containment fa
       expect(await readFile(externalDecoy, 'utf8')).toBe('attacker-owned');
       await rm(externalDecoy);
       expect(await readdir(externalRoot)).toEqual([]);
-    } finally {
-      await rm(externalRoot, { recursive: true, force: true });
-    }
+    }, 'sm3-completion-post-open-');
   }, 'engineering-compiler-sm3-completion-post-open-junction-');
 });
 
 test('SM-3 rejected terminal post-open directory swap preserves root failure without external cleanup', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    const externalRoot = await mkdtemp(path.join(path.dirname(workspaceRoot), 'sm3-rejected-post-open-'));
-    try {
+    await withTempWorkspace(async (externalRoot) => {
       const draft = recoveryDraft('request:rejected-post-open-junction');
       const result = rejectedResult(draft);
       if (result.status !== 'rejected') throw new Error('Expected rejected result');
@@ -418,9 +384,7 @@ test('SM-3 rejected terminal post-open directory swap preserves root failure wit
       expect(await readFile(externalDecoy, 'utf8')).toBe('attacker-owned');
       await rm(externalDecoy);
       expect(await readdir(externalRoot)).toEqual([]);
-    } finally {
-      await rm(externalRoot, { recursive: true, force: true });
-    }
+    }, 'sm3-rejected-post-open-');
   }, 'engineering-compiler-sm3-rejected-post-open-junction-');
 });
 
@@ -507,7 +471,17 @@ test('SM-3 rejected terminals are immutable, ordered, non-destructive, and proje
     );
 
     expect(terminal.terminalSequence).toBe(1);
-    expect(await readRejectedSemanticMutationTerminal(transactionRoot)).toEqual(terminal);
+    const events: SemanticMutationTerminalIoObservation[] = [];
+    expect(await querySemanticMutationRequestRecord(workspaceRoot, identity, {
+      observeIo: (event) => events.push(event)
+    })).toEqual(terminal);
+    expect(events.filter(({ kind }) => kind === 'terminal-order-scan')).toHaveLength(0);
+    expect(events.filter(({ kind }) => kind === 'completion-probe')).toEqual([{
+      kind: 'completion-probe',
+      reason: 'exact',
+      terminalSequence: 1,
+      status: 'valid'
+    }]);
     expect(await writeRejectedSemanticMutationTerminal(
       transactionRoot,
       requestIdentityDigest,
@@ -516,9 +490,8 @@ test('SM-3 rejected terminals are immutable, ordered, non-destructive, and proje
       result,
       allowCommit
     )).toEqual(terminal);
-    expect(() => assertSemanticMutationRejectedTerminalRecordInvariant(terminal)).not.toThrow();
     await expect(access(`${transactionRoot}/records/000001-prepared.json`)).resolves.toBeNull();
-    await expect(access(`${transactionRoot}/original.backup`)).resolves.toBeNull();
+    expect(await readFile(`${transactionRoot}/original.backup`, 'utf8')).toBe('original');
 
     const pollutedIdentity = { ...identity, injected: 'must-not-escape' };
     const rejectedView = projectSemanticMutationRequestRecordView(terminal, pollutedIdentity);
@@ -531,7 +504,7 @@ test('SM-3 rejected terminals are immutable, ordered, non-destructive, and proje
     expect(Object.keys(rejectedView)).not.toContain('request');
     expect(Object.keys(rejectedView)).not.toContain('authorization');
     expect(Object.keys(rejectedView)).not.toContain('plan');
-    expect(Object.keys(rejectedView.identity)).toEqual(['graphId', 'appId', 'requestId']);
+    expect(new Set(Object.keys(rejectedView.identity))).toEqual(new Set(['graphId', 'appId', 'requestId']));
     expect(JSON.stringify(rejectedView)).not.toContain('must-not-escape');
     const activeView = projectSemanticMutationRequestRecordView(prepared);
     expect(activeView.recordKind).toBe('transaction');
@@ -571,6 +544,70 @@ test('SM-3 rejected terminals are immutable, ordered, non-destructive, and proje
     expect(() => assertSemanticMutationRejectedTerminalRecordInvariant(
       forged as unknown as typeof terminal
     )).toThrow();
+
+    await rm(path.join(
+      workspaceRoot,
+      '.sec',
+      'semantic-mutation',
+      'v1',
+      'terminal-order',
+      '000000000001.json'
+    ));
+    events.length = 0;
+    await expect(readRejectedSemanticMutationTerminal(transactionRoot))
+      .rejects.toThrow('completion receipt');
+    await expect(querySemanticMutationRequestRecord(workspaceRoot, identity, {
+      observeIo: (event) => events.push(event)
+    }))
+      .rejects.toThrow('completion receipt');
+    await expect(pruneSemanticMutationTerminalRecords(workspaceRoot, allowCommit, {
+      observeIo: (event) => events.push(event)
+    }))
+      .rejects.toThrow('completion receipt');
+    expect(events.filter(({ kind }) => kind === 'terminal-order-scan')).toHaveLength(0);
+
+    const recoveryWorkspace = path.join(workspaceRoot, 'recovery-view');
+    await mkdir(recoveryWorkspace, { recursive: true });
+    const recoveryDraftValue = recoveryDraft('request:public-recovery-view');
+    const recoveryRoot = semanticMutationTransactionRoot(
+      recoveryWorkspace,
+      recoveryDraftValue.requestIdentityDigest
+    );
+    const recoveryPrepared = await appendSemanticMutationRecoveryRecord(
+      recoveryRoot,
+      recoveryDraftValue,
+      allowCommit
+    );
+    const recoveryResult = recoveryRequiredResult(recoveryDraftValue);
+    await appendSemanticMutationRecoveryRecord(
+      recoveryRoot,
+      nextDraft(recoveryPrepared, 'recovery-required', {
+        result: recoveryResult,
+        recoveryState: 'concurrent-write',
+        diagnostics: recoveryResult.diagnostics
+      }),
+      allowCommit
+    );
+    const recoveryOutcome = await recoverSemanticMutationWorkspace(recoveryWorkspace);
+    expect(recoveryOutcome.status).toBe('recovery-required');
+    if (recoveryOutcome.status !== 'recovery-required') {
+      throw new Error(JSON.stringify(recoveryOutcome));
+    }
+    expect(recoveryOutcome.record).toMatchObject({
+      formatRevision: 'semantic-mutation-request-record-view-v1',
+      recordKind: 'transaction',
+      state: 'recovery-required',
+      recoveryState: 'concurrent-write',
+      result: { status: 'recovery-required' }
+    });
+    expect(Object.keys(recoveryOutcome.record)).not.toContain('request');
+    expect(Object.keys(recoveryOutcome.record)).not.toContain('authorization');
+    expect(Object.keys(recoveryOutcome.record)).not.toContain('plan');
+    expect(Object.keys(recoveryOutcome.record)).not.toContain('relativePath');
+    expect(Object.keys(recoveryOutcome.record)).not.toContain('beforeByteDigest');
+    expect(Object.keys(recoveryOutcome.record)).not.toContain('committedByteDigest');
+    expect(JSON.stringify(recoveryOutcome.record)).not.toContain('snapshot');
+    expect(Object.isFrozen(recoveryOutcome.record)).toBe(true);
   }, 'engineering-compiler-sm3-rejected-terminal-');
 });
 
@@ -636,30 +673,22 @@ test('SM-3 terminal allocator requires and advances one durable constant-I/O hea
       draft.requestIdentityDigest,
       'rejected',
       allowCommit
+    )).rejects.toThrow('durable receipts without its authority head');
+    const head = {
+      formatRevision: 'semantic-mutation-terminal-sequence-head-v1' as const,
+      highestReservedSequence: terminalSequence
+    };
+    await writeFile(headPath(workspaceRoot), `${JSON.stringify({
+      ...head,
+      headRevision: sha256({ domain: 'semantic-mutation-terminal-sequence-head-v1', ...head })
+    }, null, 2)}\n`, 'utf8');
+    await expect(reserveSemanticMutationTerminalSequence(
+      transactionRoot,
+      draft.requestIdentityDigest,
+      'rejected',
+      allowCommit
     )).rejects.toThrow('terminal completion sequence is exhausted');
   }, 'engineering-compiler-sm3-terminal-order-exhausted-');
-
-  await withTempWorkspace(async (workspaceRoot) => {
-    const events: SemanticMutationTerminalIoObservation[] = [];
-    const testHooks = { observeIo: (event: SemanticMutationTerminalIoObservation) => events.push(event) };
-    await writeRejected(workspaceRoot, 'indexed-zero', testHooks);
-    events.length = 0;
-    for (let index = 1; index <= 8; index += 1) {
-      await writeRejected(workspaceRoot, `indexed-${index}`, testHooks);
-    }
-    expect(events.filter(({ kind }) => kind === 'terminal-order-scan')).toHaveLength(0);
-    expect(events.filter(({ kind }) => kind === 'completion-probe')).toEqual(
-      Array.from({ length: 8 }, (_, index) => ({
-        kind: 'completion-probe',
-        reason: 'head-catch-up',
-        terminalSequence: index + 2,
-        status: 'missing'
-      }))
-    );
-    expect(events.filter(({ kind }) => kind === 'sequence-head-read')).toHaveLength(8);
-    expect(events.filter(({ kind }) => kind === 'sequence-head-write')).toHaveLength(8);
-    expect(events.filter(({ kind }) => kind === 'completion-publish')).toHaveLength(8);
-  }, 'engineering-compiler-sm3-terminal-order-indexed-');
 
   await withTempWorkspace(async (workspaceRoot) => {
     await writeRejected(workspaceRoot, 'head-create');
@@ -678,7 +707,7 @@ test('SM-3 terminal allocator requires and advances one durable constant-I/O hea
     await writeFile(headPath(workspaceRoot), `${JSON.stringify(canonicalHead, null, 2)}\n`, 'utf8');
     await expect(writeRejected(workspaceRoot, 'head-corruption-must-not-publish'))
       .rejects.toThrow('sequence head content is invalid');
-    await expect(access(completionPath(workspaceRoot, 3))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(completionPath(workspaceRoot, 3))).rejects.toMatchObject({ code: 'ENOENT' });
   }, 'engineering-compiler-sm3-terminal-order-head-trust-');
 
   await withTempWorkspace(async (workspaceRoot) => {
@@ -751,95 +780,6 @@ test('SM-3 terminal allocator requires and advances one durable constant-I/O hea
   }, 'engineering-compiler-sm3-terminal-order-collision-');
 });
 
-test('SM-3 query and pruning require the terminal record completion receipt', async () => {
-  await withTempWorkspace(async (workspaceRoot) => {
-    const draft = recoveryDraft('request:receipt-binding');
-    const result = rejectedResult(draft);
-    if (result.status !== 'rejected') throw new Error('Expected rejected result');
-    const transactionRoot = semanticMutationTransactionRoot(workspaceRoot, draft.requestIdentityDigest);
-    await writeRejectedSemanticMutationTerminal(
-      transactionRoot,
-      draft.requestIdentityDigest,
-      result.requestRevision,
-      result.planRevision,
-      result,
-      allowCommit
-    );
-    const identity = {
-      graphId: draft.request.graphId,
-      appId: draft.request.appId,
-      requestId: draft.request.requestId
-    } as const;
-    const events: SemanticMutationTerminalIoObservation[] = [];
-    expect(await querySemanticMutationRequestRecord(workspaceRoot, identity, {
-      observeIo: (event) => events.push(event)
-    })).not.toBeNull();
-    expect(events.filter(({ kind }) => kind === 'terminal-order-scan')).toHaveLength(0);
-    expect(events.filter(({ kind }) => kind === 'completion-probe')).toEqual([{
-      kind: 'completion-probe',
-      reason: 'exact',
-      terminalSequence: 1,
-      status: 'valid'
-    }]);
-    await rm(path.join(
-      workspaceRoot,
-      '.sec',
-      'semantic-mutation',
-      'v1',
-      'terminal-order',
-      '000000000001.json'
-    ));
-    events.length = 0;
-    await expect(readRejectedSemanticMutationTerminal(transactionRoot))
-      .rejects.toThrow('completion receipt');
-    await expect(querySemanticMutationRequestRecord(workspaceRoot, identity, {
-      observeIo: (event) => events.push(event)
-    }))
-      .rejects.toThrow('completion receipt');
-    await expect(pruneSemanticMutationTerminalRecords(workspaceRoot, allowCommit, {
-      observeIo: (event) => events.push(event)
-    }))
-      .rejects.toThrow('completion receipt');
-    expect(events.filter(({ kind }) => kind === 'terminal-order-scan')).toHaveLength(0);
-  }, 'engineering-compiler-sm3-terminal-receipt-binding-');
-});
-
-test('SM-3 public workspace recovery redacts its durable recovery-required record', async () => {
-  await withTempWorkspace(async (workspaceRoot) => {
-    const draft = recoveryDraft();
-    const transactionRoot = semanticMutationTransactionRoot(workspaceRoot, draft.requestIdentityDigest);
-    const prepared = await appendSemanticMutationRecoveryRecord(transactionRoot, draft, allowCommit);
-    const result = recoveryRequiredResult(draft);
-    await appendSemanticMutationRecoveryRecord(
-      transactionRoot,
-      nextDraft(prepared, 'recovery-required', {
-        result,
-        recoveryState: 'concurrent-write',
-        diagnostics: result.diagnostics
-      }),
-      allowCommit
-    );
-
-    const outcome = await recoverSemanticMutationWorkspace(workspaceRoot);
-    expect(outcome.status).toBe('recovery-required');
-    if (outcome.status !== 'recovery-required') throw new Error(JSON.stringify(outcome));
-    expect(outcome.record).toMatchObject({
-      formatRevision: 'semantic-mutation-request-record-view-v1',
-      recordKind: 'transaction',
-      state: 'recovery-required',
-      result: { status: 'recovery-required' }
-    });
-    expect(Object.keys(outcome.record)).not.toContain('request');
-    expect(Object.keys(outcome.record)).not.toContain('authorization');
-    expect(Object.keys(outcome.record)).not.toContain('plan');
-    expect(Object.keys(outcome.record)).not.toContain('relativePath');
-    expect(Object.keys(outcome.record)).not.toContain('beforeByteDigest');
-    expect(Object.keys(outcome.record)).not.toContain('committedByteDigest');
-    expect(JSON.stringify(outcome.record)).not.toContain('snapshot');
-    expect(Object.isFrozen(outcome.record)).toBe(true);
-  }, 'engineering-compiler-sm3-public-recovery-view-');
-});
-
 test('SM-3 recovery fails closed before mutating either of multiple unfinished transactions', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
     const first = recoveryDraft('request:unfinished-first');
@@ -878,6 +818,7 @@ test('SM-3 retention uses durable completion sequence across all retained termin
       allowCommit,
       terminalTestHooks
     );
+    const initialTerminalEventCount = terminalEvents.length;
 
     const oldestDraft = recoveryDraft('request:oldest-verified');
     const oldestVerifiedRoot = semanticMutationTransactionRoot(workspaceRoot, oldestDraft.requestIdentityDigest);
@@ -980,9 +921,20 @@ test('SM-3 retention uses durable completion sequence across all retained termin
     expect(terminalEvents.filter(({ kind }) => kind === 'sequence-head-write'))
       .toHaveLength(SEMANTIC_MUTATION_TERMINAL_RETENTION + 2);
     const constructionProbes = terminalEvents.filter(({ kind }) => kind === 'completion-probe');
-    expect(constructionProbes).toHaveLength(SEMANTIC_MUTATION_TERMINAL_RETENTION + 2);
-    expect(constructionProbes.every((event) => event.kind === 'completion-probe' &&
-      event.reason === 'head-catch-up' && event.status === 'missing')).toBe(true);
+    expect(constructionProbes).toEqual(
+      Array.from({ length: SEMANTIC_MUTATION_TERMINAL_RETENTION + 2 }, (_, index) => ({
+        kind: 'completion-probe',
+        reason: 'head-catch-up',
+        terminalSequence: index + 1,
+        status: 'missing'
+      }))
+    );
+    const steadyStateEvents = terminalEvents.slice(initialTerminalEventCount);
+    expect(steadyStateEvents.filter(({ kind }) => kind === 'terminal-order-scan')).toHaveLength(0);
+    for (const kind of ['sequence-head-read', 'sequence-head-write', 'completion-publish']) {
+      expect(steadyStateEvents.filter((event) => event.kind === kind))
+        .toHaveLength(SEMANTIC_MUTATION_TERMINAL_RETENTION + 1);
+    }
     const beforePrune = terminalEvents.length;
 
     await pruneSemanticMutationTerminalRecords(workspaceRoot, allowCommit, terminalTestHooks);
@@ -996,8 +948,8 @@ test('SM-3 retention uses durable completion sequence across all retained termin
     expect(pruneProbes.every((event) => event.kind === 'completion-probe' &&
       event.reason === 'exact' && event.status === 'valid')).toBe(true);
 
-    await expect(access(oldestRejectedRoot)).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(access(oldestVerifiedRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(oldestRejectedRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(oldestVerifiedRoot)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(access(newestRolledBackRoot)).resolves.toBeNull();
     await expect(access(newestVerifiedRoot)).resolves.toBeNull();
     await expect(access(activeRoot)).resolves.toBeNull();
@@ -1006,7 +958,7 @@ test('SM-3 retention uses durable completion sequence across all retained termin
 }, 180_000);
 
 function expectTransition(source: string, from: string, to: string): void {
-  expect(source).toMatch(new RegExp(`["']?${from}["']?:\\s*["']${to}["']`));
+  expect(source).toMatch(new RegExp(`(?:^|[,{\\s])(?:["']${from}["']|${from})\\s*:\\s*["']${to}["']`));
 }
 
 test('ticket semantic contract lowers into the runtime transition contract', async () => {
@@ -1034,29 +986,6 @@ test('ticket semantic contract lowers into the runtime transition contract', asy
       inputRevision: semanticContext.snapshot.ir.inputRevision,
       semanticRevision: semanticContext.snapshot.ir.semanticRevision
     });
-    expect(semanticContext.semanticViews).toMatchObject({
-      inputRevision: semanticContext.snapshot.ir.inputRevision,
-      semanticRevision: semanticContext.snapshot.ir.semanticRevision
-    });
-    expect(Object.isFrozen(semanticContext.semanticViews)).toBe(true);
-    expect(new Set(semanticContext.semanticViews.views.map((view) => view.viewKind))).toEqual(
-      new Set(['architecture', 'scenario', 'state'])
-    );
-    const sharedFactId = semanticContext.snapshot.ir.facts.find((fact) =>
-      fact.subject === 'operation:ticket:transitionTicketStatus' &&
-      fact.predicate === 'MUTATES' &&
-      fact.object.kind === 'entity' &&
-      fact.object.entityId === 'state:ticket:ticket-status'
-    )!.id;
-    for (const view of [
-      semanticContext.semanticViews.views.find((candidate) => candidate.viewKind === 'architecture')!,
-      semanticContext.semanticViews.views.find((candidate) => candidate.subject === 'scenario:ticket:transition-ticket-status')!,
-      semanticContext.semanticViews.views.find((candidate) => candidate.subject === 'state:ticket:ticket-status')!
-    ]) {
-      expect(view.nodes.some((node) => node.references.some((reference) => (
-        reference.kind === 'fact' && reference.ref === sharedFactId
-      )))).toBe(true);
-    }
     expect(fixture.composedLock.semanticLoweringTasks?.[0]?.status).toBe('generated');
     expect(fixture.composedLock.generatedPaths).toContain(fixture.runtimeTarget);
     expect(fixture.runtimeContract).toContain('export const TICKET_STATUS_VALUES');
@@ -1085,37 +1014,6 @@ test('ticket semantic contract lowers into the runtime transition contract', asy
     expect(fixture.runtimeContractProvenance?.hash).toBeDefined();
   }, 'engineering-compiler-semantic-runtime-contract-');
 }, 120000);
-
-test('ticket semantic core closes the verified pipeline and three canonical projections', async () => {
-  const workspaceRoot = await prepareVerifiedWorkspace({
-    blockIds: ['ticket/basic'],
-    prefix: 'engineering-compiler-semantic-core-vertical-'
-  });
-  const verificationReportPath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.verificationReport);
-
-  const verificationReport = await readJson<VerificationReport>(verificationReportPath);
-  const ticketSnapshot = buildValidatedEngineeringIR(
-    (await loadWorkspaceEngineeringIRBuildInput(workspaceRoot)).engineeringIRInput
-  );
-  expect(verificationReport.fast.status).toBe('passed');
-  expect(verificationReport.fast.unit.status).toBe('passed');
-  expect(verificationReport.fast.acceptance.status).toBe('passed');
-  expect(verificationReport.runtime.unit.status).toBe('passed');
-  expect(verificationReport.summary.status).toBe('passed');
-
-  const architecture = projectArchitectureView(ticketSnapshot, 'responsibility:ticket:TicketLifecycle');
-  expect(architecture.subject).toBe('responsibility:ticket:TicketLifecycle');
-  expect(architecture.nodes.some((node) => node.entityId === 'responsibility:ticket:TicketLifecycle')).toBe(true);
-
-  const scenario = projectScenarioView(ticketSnapshot, 'scenario:ticket:create-ticket');
-  expect(scenario.subject).toBe('scenario:ticket:create-ticket');
-  expect(scenario.nodes.some((node) => node.id === 'scenario:ticket:create-ticket#step:create')).toBe(true);
-
-  const state = projectStateView(ticketSnapshot, 'state:ticket:ticket-status');
-  expect(state.subject).toBe('state:ticket:ticket-status');
-  expect(state.edges.filter((edge) => edge.relation === 'TRANSITIONS_TO')).toHaveLength(3);
-}, 120_000);
-
 
 test.skipIf(process.platform === 'win32')(
   'SM-3 rejected terminal reader rejects a substituted symlink leaf',

@@ -85,32 +85,6 @@ describe('testkit workspace cleanup', () => {
     assert.deepEqual(harness.delays, [50, 100, 200, 400, 800]);
     assert.equal(harness.deferredCleanupDirs.has(harness.directory), true);
   });
-  test('does not retry an unrelated cleanup failure', async () => {
-    const failure = errnoFailure('ENOENT');
-    const harness = cleanupHarness({ failures: [failure] });
-    await assert.rejects(removeWorkspaceDirectoryWithRetry(harness.request), error => error === failure);
-    assert.equal(harness.removeOptions.length, 1);
-    assert.deepEqual(harness.delays, []);
-    assert.equal(harness.deferredCleanupDirs.has(harness.directory), true);
-  });
-  test('preserves the original callback failure and cleanup failure together', async () => {
-    const primary = new Error('primary');
-    const cleanupFailure = new Error('cleanup');
-    let cleanupCalls = 0;
-    await assert.rejects(settleWorkspaceCallback(async () => {
-      throw primary;
-    }, async () => {
-      cleanupCalls += 1;
-      throw cleanupFailure;
-    }), error => {
-      assert.ok(error instanceof AggregateError);
-      assert.deepEqual(error.errors, [primary, cleanupFailure]);
-      assert.equal(error.cause, primary);
-      return true;
-    });
-    assert.equal(cleanupCalls, 1);
-    assert.equal(Object.hasOwn(primary, 'cause'), false);
-  });
   test('retains forensic authority without cleanup after an opted-in callback failure', async () => {
     const directory = 'C:\\workspace\\retained';
     const deferredCleanupDirs = new Set([directory]);
@@ -146,13 +120,18 @@ describe('testkit workspace cleanup', () => {
 
 test('arbitrary primary and cleanup failures retain exact values without coercion', async () => {
   const { proxy, revoke } = Proxy.revocable({}, {}); revoke();
-  for (const primary of [undefined, null, false, 0, proxy]) {
+  const primaryError = new Error('primary');
+  for (const primary of [undefined, primaryError, proxy]) {
     const cleanup = Object.freeze({ failed: 'cleanup' });
-    await assert.rejects(settleWorkspaceCallback(async () => { throw primary; }, async () => { throw cleanup; }), error => {
+    let cleanupCalls = 0;
+    await assert.rejects(settleWorkspaceCallback(async () => { throw primary; }, async () => { cleanupCalls++; throw cleanup; }), error => {
       assert.ok(error instanceof AggregateError); assert.equal(error.errors[0], primary);
-      assert.equal(error.errors[1], cleanup); assert.equal(error.cause, primary); return true;
+      assert.equal(error.errors[1], cleanup); assert.equal(error.errors.length, 2);
+      assert.equal(error.cause, primary); return true;
     });
+    assert.equal(cleanupCalls, 1);
   }
+  assert.equal(Object.hasOwn(primaryError, 'cause'), false);
 });
 
 test('callback mutation cannot enable forensic retention after admission', async () => {
@@ -177,9 +156,9 @@ test('cleanup method selection and platform stay fixed through retry callbacks',
   assert.equal(seam.calls, 2); assert.equal(directories.size, 0);
 });
 
-test('error classification does not throw a secondary accessor or proxy error', async () => {
+test('unrelated errors and hostile error inspection retain exact failure without retry', async () => {
   const { proxy, revoke } = Proxy.revocable({}, {}); revoke();
-  for (const reason of [proxy, { get code() { throw new Error('getter'); } }, undefined]) {
+  for (const reason of [errnoFailure('ENOENT'), proxy, { get code() { throw new Error('getter'); } }, undefined]) {
     const f = cleanupHarness({ failures: [reason] });
     // assert.rejects transports the caught value through another Promise;
     // a revoked Proxy cannot safely be returned through thenable assimilation.
@@ -214,9 +193,20 @@ test('independent cleanups all run and settle before enclosing cleanup or failur
   const result = assert.rejects(pending, error => {
     assert.ok(error instanceof AggregateError); assert.deepEqual(error.errors, [primary, later]); return true;
   });
-  try { await started; await new Promise(r => setTimeout(r, 0)); assert.equal(returned, false); assert.equal(events.includes('parent'), false); }
-  finally { release(); }
-  await result; assert.equal(events.at(-1), 'parent'); assert.ok(events.includes('third'));
+  // A controlled, still-held cleanup is the nonterminal witness; no delay threshold.
+  try {
+    await started;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(returned, false);
+    assert.equal(events.includes('parent'), false);
+  }
+  finally {
+    // Release and join every selected cleanup even when the observation
+    // above fails, rather than leaving a rejected assertion promise behind.
+    release();
+    await result;
+  }
+  assert.equal(events.at(-1), 'parent'); assert.ok(events.includes('third'));
 });
 
 test('one cleanup rejection stays exact and invalid attempt sets start nothing', async () => {

@@ -10,6 +10,7 @@ import { checkProjectBeforeVerify } from '../../src/adapters/workspace/project-i
 import { checkProjectWriteBoundary } from '../../src/adapters/workspace/project-write-boundary.ts';
 import { CI_ARTIFACT_FILES } from '../../src/assurance/verification/ci-artifacts/contract/manifest.ts';
 import type { ProvenanceFile } from '../../src/semantics/provenance/types.ts';
+import { buildUpgradePlanArtifact } from '../helpers/upgrade-fixtures.ts';
 import { withTempWorkspace } from '../testkit/workspace.ts';
 
 function digest(content: string): string {
@@ -37,7 +38,7 @@ function provenanceFor(artifactPath: string, content: string): ProvenanceFile {
   };
 }
 
-test('current baseline accepts compiler output changes and detects later project drift', async () => {
+test('verification and write boundary detect drift before and after baseline without caller-written authority', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
     const { workspaceRoot: root } = getWorkspacePaths(workspaceRoot);
     const provenancePath = resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.provenance);
@@ -46,40 +47,40 @@ test('current baseline accepts compiler output changes and detects later project
     const previousContent = 'export const value = 1;';
     const currentContent = 'export const value = 2;';
 
+    await checkProjectWriteBoundary(workspaceRoot);
+    await checkProjectBeforeVerify(workspaceRoot);
+    await writeJson(provenancePath, null);
+    for (const check of [checkProjectWriteBoundary, checkProjectBeforeVerify]) {
+      await expect(check(workspaceRoot)).rejects.toMatchObject({
+        code: 'ERROR-DRIFT-001',
+        message: expect.stringContaining('Canonical provenance cannot be decoded or validated:')
+      });
+    }
+
     await ensureDir(path.dirname(absolutePath));
     await writeText(absolutePath, previousContent);
     await writeJson(provenancePath, provenanceFor(artifactPath, previousContent));
 
     await checkProjectWriteBoundary(workspaceRoot);
+    await checkProjectBeforeVerify(workspaceRoot);
+    await writeText(absolutePath, 'export const value = 9;');
+    for (const check of [checkProjectBeforeVerify, checkProjectWriteBoundary]) {
+      await expect(check(workspaceRoot)).rejects.toMatchObject({ code: 'ERROR-DRIFT-001' });
+    }
 
     await writeText(absolutePath, currentContent);
     await writeProjectBaseline(workspaceRoot, baselinePathInput(artifactPath));
     await checkProjectBeforeVerify(workspaceRoot);
+    await writeJson(provenancePath, null);
+    await checkProjectBeforeVerify(workspaceRoot);
+    await checkProjectWriteBoundary(workspaceRoot);
 
+    const upgradePlanPath = resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.upgradePlan);
+    await writeJson(upgradePlanPath, buildUpgradePlanArtifact({ impacts: [artifactPath] }));
     await writeText(absolutePath, `${currentContent}\nexport const changed = true;`);
-    await expect(checkProjectBeforeVerify(workspaceRoot)).rejects.toMatchObject({
-      code: 'ERROR-DRIFT-001'
+    await expect(checkProjectBeforeVerify(workspaceRoot)).rejects.toMatchObject({ code: 'ERROR-DRIFT-001' });
+    await expect(checkProjectWriteBoundary(workspaceRoot)).rejects.toMatchObject({
+      code: 'ERROR-DRIFT-001', details: { path: artifactPath }
     });
   }, 'engineering-compiler-project-baseline-phase-');
-});
-
-test('verify falls back to artifact provenance when no current project baseline exists', async () => {
-  await withTempWorkspace(async (workspaceRoot) => {
-    const { workspaceRoot: root } = getWorkspacePaths(workspaceRoot);
-    const provenancePath = resolveWorkspaceArtifactPath(root, CI_ARTIFACT_FILES.provenance);
-    const artifactPath = 'src/ui/page.ts';
-    const absolutePath = path.join(root, artifactPath);
-    const expectedContent = 'export const value = 1;';
-
-    await ensureDir(path.dirname(absolutePath));
-    await writeText(absolutePath, expectedContent);
-    await writeJson(provenancePath, provenanceFor(artifactPath, expectedContent));
-
-    await checkProjectBeforeVerify(workspaceRoot);
-
-    await writeText(absolutePath, 'export const value = 9;');
-    await expect(checkProjectBeforeVerify(workspaceRoot)).rejects.toMatchObject({
-      code: 'ERROR-DRIFT-001'
-    });
-  }, 'engineering-compiler-project-baseline-fallback-');
 });

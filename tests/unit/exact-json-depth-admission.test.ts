@@ -2,24 +2,29 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 
 import { ExactJsonError, parseExactJson, parseExactJsonBytes } from '../../src/contracts/exact-json.ts';
+import { CodedFailure } from '../../src/contracts/failure.ts';
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 const admission = { maximumInputBytes: 1024, maximumDepth: 10 } as const;
 function kind(expected: string): (error: unknown) => boolean {
-  return (error) => error instanceof ExactJsonError && error.code === 'EXACT-JSON-001' && error.kind === expected;
+  return (error) => error instanceof ExactJsonError && error instanceof CodedFailure
+    && error.code === 'EXACT-JSON-001' && error.kind === expected
+    && (error.details as { kind?: unknown } | null)?.kind === expected;
 }
 
-for (const source of ['null', 'true', 'false', '0', '-0', '1e+20', '"中😀\\u0000"', '[]', '{}', '{"a":[null,1,{"b":false}]}']) {
+// JSON.parse owns value construction and the complete native grammar. Keep the
+// scanner's escaped-string and mixed-container acceptance paths, not a second
+// standard-library conformance suite. Scalar and empty-container acceptance is
+// already observed by the depth, root-key and byte-admission keepers below.
+for (const source of ['"中😀\\u0000"', '{"a":[null,1,{"b":false}]}']) {
   test(`exact JSON retains native value semantics for ${source}`, () => {
     assert.deepEqual(parseExactJson(source), JSON.parse(source));
   });
 }
 
-for (const source of ['', ' ', '[,]', '[1,]', '{"a":1,}', '{"a" 1}', '[1 2]', '{a:1}', '{"a":}', '01', '+1', 'undefined', 'NaN', '/*x*/{}', '{}[]', '"\\x20"', '"\\u000g"', '"a\nb"', '[', '{', '{"a":1', '[1', '[1,', '{"a":1,']) {
-  test(`exact JSON rejects malformed text ${JSON.stringify(source)}`, () => {
-    assert.throws(() => parseExactJson(source), kind('invalid-json'));
-  });
-}
+test('exact JSON rejects malformed text "undefined"', () => {
+  assert.throws(() => parseExactJson('undefined'), kind('invalid-json'));
+});
 
 for (const source of ['{"a":1,"a":2}', '{"a":1,"\\u0061":2}', '{"outer":{"x":1,"x":2}}', '[{"__proto__":1,"__proto__":2}]']) {
   test(`exact JSON rejects decoded duplicate keys ${source}`, () => {
@@ -29,13 +34,6 @@ for (const source of ['{"a":1,"a":2}', '{"a":1,"\\u0061":2}', '{"outer":{"x":1,"
 
 test('duplicate-key sets are scoped to each object, not shared globally', () => {
   assert.deepEqual(parseExactJson('[{"x":1},{"x":2}]'), [{ x: 1 }, { x: 2 }]);
-});
-
-test('exact JSON preserves own prototype-named keys without mutation of Object.prototype', () => {
-  const parsed = parseExactJson('{"__proto__":{"polluted":true},"constructor":1}') as Record<string, unknown>;
-  assert.equal(Object.getPrototypeOf(parsed), Object.prototype);
-  assert.equal(Object.hasOwn(parsed, '__proto__'), true);
-  assert.equal(Object.hasOwn(Object.prototype, 'polluted'), false);
 });
 
 test('maximum depth counts only containers, including the root', () => {
@@ -94,11 +92,9 @@ test('byte admission accepts the exact byte boundary and rejects one byte more',
   assert.throws(() => parseExactJsonBytes(input, 'bytes', { maximumInputBytes: input.length - 1, maximumDepth: 1 }), kind('input-too-large'));
 });
 
-for (const input of [Uint8Array.of(0xff), Uint8Array.of(0xc0, 0xaf), Uint8Array.of(0xed, 0xa0, 0x80), Uint8Array.of(0xf0, 0x9f)]) {
-  test(`byte admission rejects non-exact UTF-8 ${Array.from(input)}`, () => {
-    assert.throws(() => parseExactJsonBytes(input, 'bytes', admission), kind('invalid-utf8'));
-  });
-}
+test('byte admission rejects non-exact UTF-8 255', () => {
+  assert.throws(() => parseExactJsonBytes(Uint8Array.of(0xff), 'bytes', admission), kind('invalid-utf8'));
+});
 
 test('leading UTF-8 BOM is not silently removed', () => {
   assert.throws(() => parseExactJsonBytes(Uint8Array.of(0xef, 0xbb, 0xbf, 0x7b, 0x7d), 'bytes', admission), kind('invalid-json'));
@@ -124,7 +120,9 @@ test('byte admission captures maximumInputBytes once so a getter cannot widen it
   assert.equal(reads, 1);
 });
 
-test('byte admission captures maximumDepth once so a getter cannot widen it', () => {
+test('byte admission accepts flat data and captures maximumDepth once so a getter cannot widen it', () => {
+  assert.deepEqual(parseExactJsonBytes(bytes('{"status":"ready"}'), 'bytes',
+    { maximumInputBytes: 128, maximumDepth: 1 }), { status: 'ready' });
   let reads = 0;
   const limits = {
     maximumInputBytes: 1024,

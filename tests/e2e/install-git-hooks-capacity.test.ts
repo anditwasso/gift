@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { chmod, lstat, mkdir, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { configTransitionNames, configuredBootstrapHooksPath, configuredManagedHooksPath, git, installGitHooks, installGitHooksInIsolatedProcess, managedHookSource, withRepository } from './fixtures/install-git-hooks.ts';
 test('unknown managed generations remain retained and bounded capacity blocks new cleanup', async () => {
@@ -35,7 +36,7 @@ test('unknown managed generations remain retained and bounded capacity blocks ne
 test('linked hook installation reserves only a missing generation when bootstrap already exists', async () => {
   await withRepository(async (repoRoot) => {
     const linkedRoot = path.join(path.dirname(repoRoot), 'l');
-    try {
+    await settleWorkspaceCallback(async () => {
       await writeFile(path.join(repoRoot, '.gitattributes'), '/.githooks/* text eol=lf\n', 'utf8');
       git(repoRoot, ['add', '.gitattributes']);
       git(repoRoot, ['commit', '--quiet', '-m', 'keep hook fixture LF']);
@@ -43,13 +44,11 @@ test('linked hook installation reserves only a missing generation when bootstrap
       const linkedPostMerge = path.join(linkedRoot, '.githooks', 'post-merge');
       await writeFile(linkedPostMerge, `${managedHookSource('post-merge')}# linked-capacity\n`, 'utf8');
       await chmod(linkedPostMerge, 0o755);
-      git(linkedRoot, ['add', '.githooks/post-merge']);
-      git(linkedRoot, ['update-index', '--chmod=+x', '.githooks/post-merge']);
+      git(linkedRoot, ['add', '--chmod=+x', '.githooks/post-merge']);
       expect(installGitHooksInIsolatedProcess(repoRoot)).toMatchObject({ status: 'installed' });
       const bootstrapGeneration = configuredBootstrapHooksPath(repoRoot);
-      const commonRoot = path.join(path.resolve(git(repoRoot, [
-        'rev-parse', '--path-format=absolute', '--git-common-dir'
-      ])), 'sec-managed-hooks-v3');
+      // The bootstrap locator already checked this exact Git common directory.
+      const commonRoot = path.dirname(bootstrapGeneration);
       const unrelated = Array.from({ length: 6 }, (_, index) => path.join(
         commonRoot, `generation-${String(index + 1).padStart(64, '0')}`
       ));
@@ -64,8 +63,8 @@ test('linked hook installation reserves only a missing generation when bootstrap
       }
       expect((await readdir(commonRoot)).filter((name) => name.startsWith('generation-')))
         .toHaveLength(8);
-    } finally {
+    }, async () => {
       git(repoRoot, ['worktree', 'remove', '--force', linkedRoot]);
-    }
+    });
   });
 }, { timeout: 30_000 });

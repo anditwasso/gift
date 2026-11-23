@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 
 
 import { blockDirName } from "../../src/adapters/workspace-context.ts";
-import { encodeCanonicalBlockPhysicalKey, isCanonicalBlockId, matchesCanonicalBlockPhysicalKey } from '../../src/semantics/identity/block.ts';
+import { encodeCanonicalBlockPhysicalKey, isCanonicalBlockId } from '../../src/semantics/identity/block.ts';
 
 test('canonical Block physical key codec is injective over accepted logical identities', () => {
   const ids = [
@@ -13,8 +13,8 @@ test('canonical Block physical key codec is injective over accepted logical iden
     'feature/a/b',
     'feature/a-b'
   ];
-  const accepted = ids.filter(isCanonicalBlockId);
-  const keys = accepted.map(encodeCanonicalBlockPhysicalKey);
+  for (const id of ids) expect(isCanonicalBlockId(id)).toBe(true);
+  const keys = ids.map(encodeCanonicalBlockPhysicalKey);
 
   expect(new Set(keys).size).toBe(keys.length);
   expect(blockDirName('auth/basic-session')).toBe('auth.basic-session');
@@ -28,16 +28,10 @@ test('invalid logical identities never acquire a new physical key', () => {
     'a:b/c',
     'A/b',
     'con/value',
-    'single'
+    'single',
+    'ticket//basic'
   ]) {
     expect(isCanonicalBlockId(invalid)).toBe(false);
     expect(() => encodeCanonicalBlockPhysicalKey(invalid)).toThrow();
   }
-});
-
-test('physical key validation is bound to an already known logical identity', () => {
-  expect(matchesCanonicalBlockPhysicalKey('auth/basic-session', 'auth.basic-session')).toBe(true);
-  expect(matchesCanonicalBlockPhysicalKey('auth/basic-session', 'auth/basic-session')).toBe(false);
-  expect(matchesCanonicalBlockPhysicalKey('auth/basic-session', 'auth.basic_session')).toBe(false);
-  expect(matchesCanonicalBlockPhysicalKey('a.b/c', 'a.b.c')).toBe(false);
 });

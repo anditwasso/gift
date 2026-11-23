@@ -8,11 +8,10 @@ import {
   withWorkspaceWriteLease,
   WorkspaceWriteLeaseError
 } from '../../src/adapters/filesystem/write-lease.ts';
-import { createExclusiveNoFollowDirectory, createRetainedNoFollowFileTransactionTestActorForTests, inspectNoFollowDirectoryChain, type RetainedNoFollowFileTransactionTestActor } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
+import { createRetainedNoFollowFileTransactionTestActorForTests, type RetainedNoFollowFileTransactionTestActor } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
 import { getWorkspacePaths, resolveWorkspaceArtifactPath } from "../../src/adapters/workspace-context.ts";
 import { openWorkspaceCreateSession } from '../../src/adapters/workspace/create-generation.ts';
 import { readLockFile } from "../../src/adapters/workspace/lock.ts";
-import { ensureProjectBase } from '../../src/adapters/workspace/project-base.ts';
 import { readOptionalProvenanceFile } from '../../src/adapters/workspace/provenance-reader.ts';
 import { loadPlan } from '../../src/adapters/workspace/sources/load-plan.ts';
 import { prepareWorkspaceCreate } from '../../src/application/workspace-create.ts';
@@ -21,47 +20,50 @@ import { CI_ARTIFACT_FILES } from '../../src/assurance/verification/ci-artifacts
 import { initWorkspace } from '../../src/bootstrap/engineering/workspace-orchestrator.ts';
 import { withAcquiredResource } from '../../src/execution/resource-settlement.ts';
 import { snapshotWorkspaceCreateRequest, type WorkspaceCreateSession } from '../../src/execution/workspace-create.ts';
-import { runRetainedBunTestCommand } from '../testkit/process-resource.ts';
-import { createWorkspace } from '../testkit/workspace.ts';
+import { withRetainedBunTestWorkspace } from '../testkit/process-resource.ts';
+import { createWorkspace, withTempWorkspace } from '../testkit/workspace.ts';
 
-test('init creates the minimal workspace on an empty root', async () => {
-  const workspaceRoot = await createWorkspace('engineering-compiler-init-empty-');
-  const result = await initWorkspace(workspaceRoot);
-  const paths = getWorkspacePaths(workspaceRoot);
-  const plan = await loadPlan(result.planPath);
+test('init creates the minimal workspace and writer lease beneath a missing root', async () => {
+  await withTempWorkspace(async (outerRoot) => {
+    const workspaceRoot = path.join(outerRoot, 'workspace');
+    await expect(fs.lstat(workspaceRoot)).rejects.toMatchObject({ code: 'ENOENT' });
 
-  expect(result.planPath).toBe(paths.workspaceConfigPath);
-  expect(plan.app.id).toBe('app');
-  expect(plan.blocks).toEqual([]);
-  expect(plan.acceptance).toEqual([]);
-  expect(await fs.readFile(result.lockPath, 'utf8')).not.toContain('customer-admin');
-  await expect(fs.lstat(paths.srcRoot)).resolves.toMatchObject({});
-  // The initial pending report is intentionally not a complete Verification
-  // artifact set. Remove that optional observation so this assertion reaches
-  // the first real provenance publication without fabricating Verification.
-  await fs.rm(resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.verificationReport));
-  const provenance = await writeProvenance(workspaceRoot, readLockFile(workspaceRoot));
-  const persisted = readOptionalProvenanceFile(
-    resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.provenance),
-    'Minimal workspace provenance readback'
-  );
-  expect(persisted).toEqual(provenance);
-});
+    const result = await initWorkspace(workspaceRoot);
+    expect((await fs.lstat(workspaceRoot)).isDirectory()).toBe(true);
+    expect((await fs.readdir(outerRoot)).sort()).toEqual(['workspace']);
+    const paths = getWorkspacePaths(workspaceRoot);
+    const plan = await loadPlan(result.planPath);
 
-test('reference Customer scaffold requires an explicit create template', async () => {
-  const workspaceRoot = await createWorkspace('engineering-compiler-init-reference-');
-  const result = await initWorkspace(workspaceRoot, { template: 'reference-customer' });
-  const paths = getWorkspacePaths(workspaceRoot);
-  const plan = await loadPlan(result.planPath);
-
-  expect(plan.app.id).toBe('customer-admin');
-  expect(plan.blocks.map((block) => block.id)).toEqual([
-    'auth/basic-session',
-    'tenant/basic-workspace',
-    'entity/customer-basic'
-  ]);
-  await expect(fs.lstat(paths.srcRoot)).resolves.toMatchObject({});
-  expect(await fs.readFile(paths.packageJsonPath, 'utf8')).toContain('generated-customer-admin');
+    expect(result.planPath).toBe(paths.workspaceConfigPath);
+    expect(plan.app.id).toBe('app');
+    expect(plan.blocks).toEqual([]);
+    expect(plan.acceptance).toEqual([]);
+    expect(await fs.readFile(result.lockPath, 'utf8')).not.toContain('customer-admin');
+    expect((await fs.lstat(paths.srcRoot)).isDirectory()).toBe(true);
+    const leaseRoot = path.join(workspaceRoot, '.sec', 'workspace-write-lease');
+    const leaseEntries = await fs.readdir(leaseRoot);
+    expect(leaseEntries.filter((entry) => entry.endsWith('.owner.json'))).toHaveLength(1);
+    expect(leaseEntries.filter((entry) => entry.endsWith('.terminal.json'))).toHaveLength(1);
+    const lease = await acquireWorkspaceWriteLease(workspaceRoot);
+    try {
+      await lease.assertOwned();
+      await expect(initWorkspace(workspaceRoot)).rejects.toMatchObject({
+        code: 'WORKSPACE-WRITE-LEASE-001'
+      });
+    } finally {
+      await lease.release();
+    }
+    // The initial pending report is intentionally not a complete Verification
+    // artifact set. Remove that optional observation so this assertion reaches
+    // the first real provenance publication without fabricating Verification.
+    await fs.rm(resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.verificationReport));
+    const provenance = await writeProvenance(workspaceRoot, readLockFile(workspaceRoot));
+    const persisted = readOptionalProvenanceFile(
+      resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.provenance),
+      'Minimal workspace provenance readback'
+    );
+    expect(persisted).toEqual(provenance);
+  }, 'engineering-compiler-init-empty-');
 });
 
 test('unsupported create template fails before lifecycle publication', async () => {
@@ -85,41 +87,6 @@ test('init refuses a non-empty foreign root before acquiring deletion authority'
 
   expect(await fs.readFile(foreignPath)).toEqual(foreignBytes);
   await expect(fs.lstat(path.join(workspaceRoot, '.sec'))).rejects.toMatchObject({ code: 'ENOENT' });
-});
-
-test('same-intent repeated init completes without overwriting the existing workspace', async () => {
-  const workspaceRoot = await createWorkspace('engineering-compiler-init-repeat-');
-  await initWorkspace(workspaceRoot);
-  const paths = getWorkspacePaths(workspaceRoot);
-  const planPath = paths.workspaceConfigPath;
-  const lockPath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.graphLock);
-  const verificationReportPath = resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.verificationReport);
-  const before = await Promise.all([
-    fs.readFile(planPath),
-    fs.readFile(lockPath),
-    fs.readFile(verificationReportPath)
-  ]);
-
-  await expect(initWorkspace(workspaceRoot)).resolves.toEqual({ planPath, lockPath });
-
-  const after = await Promise.all([
-    fs.readFile(planPath),
-    fs.readFile(lockPath),
-    fs.readFile(verificationReportPath)
-  ]);
-  expect(after).toEqual(before);
-});
-
-test('active writer contention remains a lease error instead of being relabeled as lifecycle conflict', async () => {
-  const workspaceRoot = await createWorkspace('engineering-compiler-init-active-writer-');
-  await initWorkspace(workspaceRoot);
-  const lease = await acquireWorkspaceWriteLease(workspaceRoot);
-  try {
-    await expect(initWorkspace(workspaceRoot))
-      .rejects.toMatchObject({ code: 'WORKSPACE-WRITE-LEASE-001' });
-  } finally {
-    await lease.release();
-  }
 });
 
 test('supplied lease authority is proven before the workspace create surface is inspected', async () => {
@@ -166,47 +133,6 @@ async function withNativeSession(root: string, use: (session: WorkspaceCreateSes
   }));
 }
 
-test('native prepare rejects invalid blueprint or caller digest before any stage or journal birth', async () => {
-  const root = await createWorkspace('workspace-create-native-invalid-');
-  await withNativeSession(root, async session => {
-    expect(await session.observe()).toEqual({ phase: 'absent' });
-    const before = await fs.readdir(path.join(root, '.sec'));
-    const request = nativeRequest();
-    await expect(session.prepare(request.blueprint, { ...request.intent, digest: 'caller-poison' })).rejects.toMatchObject({ code: 'WORKSPACE-INIT-003' });
-    await expect(session.prepare({ directories: [], files: [] }, request.intent)).rejects.toMatchObject({ code: 'WORKSPACE-INIT-003' });
-    await expect(session.prepare({ ...request.blueprint, files: [...request.blueprint.files, { relativePath: '../foreign', bytes: Buffer.from('x') }] }, request.intent)).rejects.toMatchObject({ code: 'WORKSPACE-INIT-003' });
-    await expect(session.prepare({ ...request.blueprint, directories: [...request.blueprint.directories, '.sec/workspace-create.json/child'] }, request.intent)).rejects.toMatchObject({ code: 'WORKSPACE-INIT-003', details: { reason: 'invalid-template-path' } });
-    await expect(session.prepare({ ...request.blueprint, directories: [], files: [...request.blueprint.files, { relativePath: '.sec/workspace-write-lease', bytes: Buffer.from('foreign lease file') }] }, request.intent)).rejects.toMatchObject({ code: 'WORKSPACE-INIT-003', details: { reason: 'invalid-template-path' } });
-    expect(await fs.readdir(path.join(root, '.sec'))).toEqual(before);
-    expect(await fs.readdir(root)).toEqual(['.sec']);
-  });
-});
-
-test('native observed journal does not authorize effects or mismatched resume intent', async () => {
-  const root = await createWorkspace('workspace-create-native-admission-');
-  const request = nativeRequest();
-  await withNativeSession(root, async session => {
-    await session.observe(); await session.prepare(request.blueprint, request.intent);
-  });
-  const before = await fs.readFile(path.join(root, '.sec/workspace-create.json'));
-  await withNativeSession(root, async session => {
-    expect((await session.observe()).phase).toBe('prepared');
-    for (const effect of [() => session.publish('sec.yaml'), () => session.beginSettlement(),
-      () => session.retireStage(), () => session.flushPublished(), () => session.complete()]) {
-      await expect(effect()).rejects.toMatchObject({ code: 'WORKSPACE-INIT-003', details: { reason: 'missing-intent-admission' } });
-    }
-    const changedMode = snapshotWorkspaceCreateRequest('minimal', { ...request.blueprint,
-      files: request.blueprint.files.map(file => ({ ...file, creationMode: 0o600 })) });
-    const changedTemplate = snapshotWorkspaceCreateRequest('reference-customer', request.blueprint);
-    for (const changed of [changedMode, changedTemplate]) {
-      await expect(session.resume(changed.blueprint, changed.intent)).rejects.toMatchObject({ code: 'WORKSPACE-INIT-003', details: { reason: 'template-request-mismatch' } });
-    }
-    await expect(session.readCompleted(request.blueprint, request.intent)).rejects.toMatchObject({ code: 'WORKSPACE-INIT-003' });
-    expect(await fs.readFile(path.join(root, '.sec/workspace-create.json'))).toEqual(before);
-    await expect(fs.lstat(path.join(root, 'sec.yaml'))).rejects.toMatchObject({ code: 'ENOENT' });
-  });
-});
-
 test('native durability uses private full blueprint despite a runtime caller supplying an empty subset', async () => {
   const root = await createWorkspace('workspace-create-native-full-flush-');
   const request = nativeRequest(), flushed: string[] = [];
@@ -248,21 +174,6 @@ async function createFixtureGeneration(
   ));
 }
 
-test('prepared interruption resumes by exact readback and preserves published inode identities', async () => {
-  const root = await createWorkspace('workspace-create-interrupted-');
-  await expect(createFixtureGeneration(root, {
-    afterNamespaceMutationBeforeFlush: ({ targetPath }) => {
-      if (targetPath === path.join(root, 'sec.yaml')) throw new Error('fixture-after-publication');
-    }
-  })).rejects.toThrow('fixture-after-publication');
-  const before = await fs.stat(path.join(root, 'sec.yaml'));
-  await createFixtureGeneration(root);
-  expect((await fs.stat(path.join(root, 'sec.yaml'))).ino).toBe(before.ino);
-  for (const [relative, bytes] of Object.entries(fixtureFiles)) expect(await fs.readFile(path.join(root, relative), 'utf8')).toBe(bytes);
-  expect((await fs.readdir(path.join(root, '.sec'))).filter(name => name.startsWith('.workspace-create-'))).toEqual([]);
-  expect(JSON.parse(await fs.readFile(path.join(root, '.sec/workspace-create.json'), 'utf8')).phase).toBe('completed');
-});
-
 test('stage retirement interruption remains settling and finishes without re-publishing payload', async () => {
   const root = await createWorkspace('workspace-create-stage-settlement-');
   await expect(createFixtureGeneration(root, undefined, true)).rejects.toThrow('fixture-before-completion');
@@ -288,20 +199,6 @@ test('same-byte foreign file replacement cannot be adopted by recovery', async (
   await expect(createFixtureGeneration(root)).rejects.toMatchObject({ code: 'WORKSPACE-INIT-003' });
   expect((await fs.stat(target)).ino).toBe(foreign.ino);
   expect(await fs.readFile(target)).toEqual(bytes);
-});
-
-test('completed retry preserves later author edits and new files; different intent conflicts', async () => {
-  const root = await createWorkspace('workspace-create-author-retention-');
-  await initWorkspace(root);
-  const plan = path.join(root, 'sec.yaml'), extra = path.join(root, 'author-owned.txt');
-  await fs.writeFile(plan, 'later author plan\n'); await fs.writeFile(extra, 'later author file\n');
-  const before = await fs.stat(plan);
-  await initWorkspace(root);
-  expect((await fs.stat(plan)).ino).toBe(before.ino);
-  expect(await fs.readFile(plan, 'utf8')).toBe('later author plan\n');
-  expect(await fs.readFile(extra, 'utf8')).toBe('later author file\n');
-  await expect(initWorkspace(root, { template: 'reference-customer' })).rejects.toMatchObject({ code: 'WORKSPACE-INIT-003', details: { reason: 'template-request-mismatch' } });
-  expect(await fs.readFile(plan, 'utf8')).toBe('later author plan\n');
 });
 
 test('copied or forged guardless journal bytes do not create birth or recovery authority', async () => {
@@ -332,56 +229,6 @@ test('copied or forged guardless journal bytes do not create birth or recovery a
     expect(await fs.readFile(target)).toEqual(bytes);
     await expect(fs.lstat(path.join(root, 'sec.yaml'))).rejects.toMatchObject({ code: 'ENOENT' });
   } finally { await lease.release(); }
-});
-
-test('publication interrupted in a settled predecessor process resumes in a new process', async () => {
-  const root = await createWorkspace('workspace-create-process-recovery-');
-  const app = new URL('../../src/application/workspace-initialize.ts', import.meta.url).href;
-  const recipe = new URL('../../src/application/workspace-create.ts', import.meta.url).href;
-  const lease = new URL('../../src/adapters/filesystem/write-lease.ts', import.meta.url).href;
-  const generation = new URL('../../src/adapters/workspace/create-generation.ts', import.meta.url).href;
-  const physical = new URL('../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts', import.meta.url).href;
-  const script = (interrupt: boolean) => `
-    import path from 'node:path';
-    import { initializePreparedWorkspace } from ${JSON.stringify(app)};
-    import { prepareWorkspaceCreate } from ${JSON.stringify(recipe)};
-    import { withWorkspaceWriteLease } from ${JSON.stringify(lease)};
-    import { openWorkspaceCreateSession } from ${JSON.stringify(generation)};
-    import { createRetainedNoFollowFileTransactionTestActorForTests } from ${JSON.stringify(physical)};
-    const root = ${JSON.stringify(root)};
-    const interrupt = ${JSON.stringify(interrupt)};
-    try {
-      await withWorkspaceWriteLease(root, undefined, token => initializePreparedWorkspace(
-        prepareWorkspaceCreate(undefined, { officialRegistryRelativePath: 'registry' }), {
-          loadTemplate: () => ({ directories: ['src', '.sec/workspace-write-lease'], files: [] }),
-          renderControls: () => ({ directories: [], files: Object.entries(${JSON.stringify(fixtureFiles)}).map(([relativePath, bytes]) => ({ relativePath, bytes: Buffer.from(bytes) })) }),
-          openSession: () => openWorkspaceCreateSession({ workspaceRoot: root, token,
-            ...(interrupt ? { testOnlyActor: createRetainedNoFollowFileTransactionTestActorForTests({
-              afterNamespaceMutationBeforeFlush: ({ targetPath }) => {
-                if (targetPath === path.join(root, 'sec.yaml')) throw new Error('settled-process-interruption');
-              }
-            }) } : {}) })
-        }
-      ));
-      if (interrupt) throw new Error('expected interruption');
-      console.log('recovered');
-    } catch (error) {
-      if (!interrupt || error.message !== 'settled-process-interruption') throw error;
-      // The acquired scope has already joined and settled its writer lease.
-      console.log('interrupted-settled');
-    }
-  `;
-  const run = async (interrupt: boolean) => {
-    const { code, stdout, stderr } = await runRetainedBunTestCommand(
-      ['--no-env-file', '-e', script(interrupt)], { timeoutMs: 180_000, envMode: 'inherit' }
-    );
-    expect(code, stderr).toBe(0); expect(stdout.trim()).toBe(interrupt ? 'interrupted-settled' : 'recovered');
-  };
-  await run(true);
-  const before = await fs.stat(path.join(root, 'sec.yaml'));
-  await run(false);
-  expect((await fs.stat(path.join(root, 'sec.yaml'))).ino).toBe(before.ino);
-  for (const [relative, bytes] of Object.entries(fixtureFiles)) expect(await fs.readFile(path.join(root, relative), 'utf8')).toBe(bytes);
 });
 
 test('unpublished stage birth without a journal stays unknown and is preserved', async () => {
@@ -539,15 +386,14 @@ test('failed completion readback durability preserves the completed generation a
   expect(await generationDataSnapshot(root)).toEqual(before);
 });
 
-test('current generation sessions close every real nested transaction and preserve primary plus cleanup failures', async () => {
-  const root = await createWorkspace('workspace-create-resource-settlement-');
-  const physicalModule = new URL('../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts', import.meta.url).href;
-  const leaseModule = new URL('../../src/adapters/filesystem/write-lease.ts', import.meta.url).href;
-  const generationModule = new URL('../../src/adapters/workspace/create-generation.ts', import.meta.url).href;
-  const applicationModule = new URL('../../src/application/workspace-initialize.ts', import.meta.url).href;
-  const recipeModule = new URL('../../src/application/workspace-create.ts', import.meta.url).href;
-  const requestModule = new URL('../../src/execution/workspace-create.ts', import.meta.url).href;
-  const settlementModule = new URL('../../src/execution/resource-settlement.ts', import.meta.url).href;
+test('current generation sessions close every real nested transaction and preserve primary plus cleanup failures', async () => withRetainedBunTestWorkspace('workspace-create-resource-settlement-', async (root, runCommand) => {
+  const physicalModule = new URL('../../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts', import.meta.url).href;
+  const leaseModule = new URL('../../../src/adapters/filesystem/write-lease.ts', import.meta.url).href;
+  const generationModule = new URL('../../../src/adapters/workspace/create-generation.ts', import.meta.url).href;
+  const applicationModule = new URL('../../../src/application/workspace-initialize.ts', import.meta.url).href;
+  const recipeModule = new URL('../../../src/application/workspace-create.ts', import.meta.url).href;
+  const requestModule = new URL('../../../src/execution/workspace-create.ts', import.meta.url).href;
+  const settlementModule = new URL('../../../src/execution/resource-settlement.ts', import.meta.url).href;
   // Isolate module fault injection from other tests. Every acquisition, native
   // identity, observation and effect still comes from the real factory. The
   // wrapper calls real dispose before injecting a settlement failure.
@@ -627,92 +473,71 @@ test('current generation sessions close every real nested transaction and preser
       }
     }));
     const leaves = error => error instanceof AggregateError ? error.errors.flatMap(leaves) : [error];
+    // Keep one actual acquisition/settlement per native fault scope. Direct
+    // resource-scope tests own the payload-value matrix; distinct body and
+    // cleanup values here still expose loss, duplication and reordering.
     const cases = [
-      ['fresh', 'new', 'Workspace creation fresh readback', 'observe', undefined],
-      ['staging', 'new', 'Workspace staged generation', 'createExclusive', false],
-      ['intent', 'prepared', 'Workspace recovered intent barrier', 'flushExact', undefined],
-      ['completion', 'completed', 'Workspace recovered completion barrier', 'flushExact', null],
-      ['outer', 'new', 'Workspace initial generation', 'assertCurrent', false],
-      ['successful-publication', 'new', 'Workspace initial generation', null, undefined]
+      ['fresh', 'new', 'Workspace creation fresh readback', 'observe', undefined, 'object'],
+      ['staging', 'new', 'Workspace staged generation', 'createExclusive', false, 'undefined'],
+      ['intent', 'prepared', 'Workspace recovered intent barrier', 'flushExact', undefined, 'object'],
+      ['completion', 'completed', 'Workspace recovered completion barrier', 'flushExact', null, 'object'],
+      ['outer', 'new', 'Workspace initial generation', 'assertCurrent', false, 'undefined'],
+      ['successful-publication', 'new', 'Workspace initial generation', null, undefined, 'undefined']
     ];
-    for (const [kind, setup, target, method, falsyPrimary] of cases) {
-      for (const falsy of [false, true]) {
-        const name = kind + (falsy ? '-falsy' : '-object');
-        const workspaceRoot = path.join(${JSON.stringify(root)}, name);
-        await fs.mkdir(workspaceRoot);
-        active = undefined;
-        if (setup === 'prepared') await prepare(workspaceRoot);
-        if (setup === 'completed') await run(workspaceRoot);
-        const state = active = {
-          target, method, failBody: method !== null, fired: false,
-          primary: falsy ? falsyPrimary : Object.freeze({ name, failure: 'primary' }),
-          cleanup: falsy ? undefined : Object.freeze({ name, failure: 'cleanup' }),
-          outerCleanup: Object.freeze({ name, failure: 'outer-cleanup' }),
-          acquired: [], closes: [], targetRecord: undefined
-        };
-        let caught = false;
-        try { await run(workspaceRoot); }
-        catch (error) {
-          caught = true;
-          assert.deepEqual(leaves(error), [
-            ...(state.failBody ? [state.primary] : []), state.cleanup,
-            ...(target === 'Workspace initial generation' ? [] : [state.outerCleanup])
-          ], name);
-        }
-        assert.equal(caught, true, name);
-        assert.equal(state.fired, state.failBody, name);
-        assert.ok(state.targetRecord, name + ': intended physical scope was not reached');
-        assert.deepEqual(state.closes, target === 'Workspace initial generation' ? ['target'] : ['target', 'outer'], name);
-        for (const record of state.acquired) {
-          assert.equal(record.closes, 1, name + ': ' + record.label);
-          record.assertDisposed();
-        }
-        active = undefined;
-        // Reacquisition proves the surrounding real writer lease was settled.
-        await withWorkspaceWriteLease(workspaceRoot, undefined, async () => {});
-        if (!state.failBody) {
-          assert.equal(JSON.parse(await fs.readFile(path.join(workspaceRoot, '.sec/workspace-create.json'), 'utf8')).phase, 'completed');
-          for (const [relative, bytes] of Object.entries(${JSON.stringify(fixtureFiles)})) {
-            assert.equal(await fs.readFile(path.join(workspaceRoot, relative), 'utf8'), bytes);
-          }
+    for (const [kind, setup, target, method, falsyPrimary, cleanupKind] of cases) {
+      const name = kind;
+      const workspaceRoot = path.join(${JSON.stringify(root)}, name);
+      await fs.mkdir(workspaceRoot);
+      active = undefined;
+      if (setup === 'prepared') await prepare(workspaceRoot);
+      if (setup === 'completed') await run(workspaceRoot);
+      const state = active = {
+        target, method, failBody: method !== null, fired: false,
+        primary: falsyPrimary,
+        cleanup: cleanupKind === 'object' ? Object.freeze({ name, failure: 'cleanup' }) : undefined,
+        outerCleanup: Object.freeze({ name, failure: 'outer-cleanup' }),
+        acquired: [], closes: [], targetRecord: undefined
+      };
+      let caught = false;
+      try { await run(workspaceRoot); }
+      catch (error) {
+        caught = true;
+        assert.deepEqual(leaves(error), [
+          ...(state.failBody ? [state.primary] : []), state.cleanup,
+          ...(target === 'Workspace initial generation' ? [] : [state.outerCleanup])
+        ], name);
+      }
+      assert.equal(caught, true, name);
+      assert.equal(state.fired, state.failBody, name);
+      assert.ok(state.targetRecord, name + ': intended physical scope was not reached');
+      assert.deepEqual(state.closes, target === 'Workspace initial generation' ? ['target'] : ['target', 'outer'], name);
+      for (const record of state.acquired) {
+        assert.equal(record.closes, 1, name + ': ' + record.label);
+        record.assertDisposed();
+      }
+      active = undefined;
+      // Reacquisition proves the surrounding real writer lease was settled.
+      await withWorkspaceWriteLease(workspaceRoot, undefined, async () => {});
+      if (!state.failBody) {
+        assert.equal(JSON.parse(await fs.readFile(path.join(workspaceRoot, '.sec/workspace-create.json'), 'utf8')).phase, 'completed');
+        for (const [relative, bytes] of Object.entries(${JSON.stringify(fixtureFiles)})) {
+          assert.equal(await fs.readFile(path.join(workspaceRoot, relative), 'utf8'), bytes);
         }
       }
     }
     console.log('current generation transactions settled');
   `;
-  const { code, stdout, stderr } = await runRetainedBunTestCommand(
-    ['--no-env-file', '-e', script], { timeoutMs: 180_000, envMode: 'inherit' }
+  const { code, stdout, stderr } = await runCommand(
+    ['--no-env-file', '-e', script], { cwd: process.cwd(), timeoutMs: 180_000, envMode: 'inherit' }
   );
   expect(code, stderr).toBe(0);
   expect(stdout.trim()).toBe('current generation transactions settled');
-});
+}));
 
-test('project-base recipe retains each original only-if-absent author surface', async () => {
-  const root = await createWorkspace('workspace-create-recipe-preservation-');
-  await ensureProjectBase(root);
-  const optional = ['prisma/schema.prisma', 'model/policies/policy.spec.yaml', 'model/patches/override-manifest.yaml', CI_ARTIFACT_FILES.provenance];
-  for (const relative of optional) await fs.writeFile(path.join(root, relative), 'owned author contents\n');
-  await fs.writeFile(path.join(root, 'package.json'), 'replaceable scaffold contents\n');
-  await ensureProjectBase(root);
-  for (const relative of optional) expect(await fs.readFile(path.join(root, relative), 'utf8')).toBe('owned author contents\n');
-  expect(await fs.readFile(path.join(root, 'package.json'), 'utf8')).toContain('generated-customer-admin');
-});
-
-
-test('exclusive directory birth rejects invalid modes before creating a destination', async () => {
-  const root = await createWorkspace('workspace-create-invalid-mode-');
-  const retained = inspectNoFollowDirectoryChain(root, 'Create mode fixture').target;
-  for (const mode of [-1, 0o1000, 1.5, Number.NaN]) {
-    expect(() => createExclusiveNoFollowDirectory(retained, 'target', undefined, mode)).toThrow('creation mode is invalid');
-    await expect(fs.lstat(path.join(root, 'target'))).rejects.toMatchObject({ code: 'ENOENT' });
-  }
-  createExclusiveNoFollowDirectory(retained, 'private');
-  if (process.platform === 'linux') expect((await fs.stat(path.join(root, 'private'))).mode & 0o777).toBe(0o700 & ~process.umask());
-});
 
 for (const changed of ['file', 'directory', 'stage'] as const) {
-  test(`Create refuses a same-inode ${changed} mode change between birth and intent`, async () => {
-    if (process.platform !== 'linux') return; // POSIX modes have no Windows projection.
+  test.skipIf(process.platform !== 'linux')(`Create refuses a same-inode ${changed} mode change between birth and intent`, async () => {
+    // POSIX modes have no Windows projection.
     const root = await createWorkspace('workspace-create-birth-mode-');
     let firstFile: string | undefined;
     let changedPath: string | undefined;
@@ -737,13 +562,12 @@ for (const changed of ['file', 'directory', 'stage'] as const) {
   });
 }
 
-test.skipIf(process.platform === 'win32')('native publication process death preserves the unproven predecessor lease', async () => {
-  const root = await createWorkspace('workspace-create-process-recovery-');
-  const app = new URL('../../src/application/workspace-initialize.ts', import.meta.url).href;
-  const recipe = new URL('../../src/application/workspace-create.ts', import.meta.url).href;
-  const lease = new URL('../../src/adapters/filesystem/write-lease.ts', import.meta.url).href;
-  const generation = new URL('../../src/adapters/workspace/create-generation.ts', import.meta.url).href;
-  const physical = new URL('../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts', import.meta.url).href;
+test.skipIf(process.platform === 'win32')('native publication process death preserves the unproven predecessor lease', async () => withRetainedBunTestWorkspace('workspace-create-process-recovery-', async (root, runCommand) => {
+  const app = new URL('../../../src/application/workspace-initialize.ts', import.meta.url).href;
+  const recipe = new URL('../../../src/application/workspace-create.ts', import.meta.url).href;
+  const lease = new URL('../../../src/adapters/filesystem/write-lease.ts', import.meta.url).href;
+  const generation = new URL('../../../src/adapters/workspace/create-generation.ts', import.meta.url).href;
+  const physical = new URL('../../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts', import.meta.url).href;
   const script = (interrupt: boolean) => `
     import path from 'node:path';
     import { initializePreparedWorkspace } from ${JSON.stringify(app)};
@@ -774,8 +598,8 @@ test.skipIf(process.platform === 'win32')('native publication process death pres
       console.log('interrupted-settled');
     }
   `;
-  const { terminal } = await runRetainedBunTestCommand(
-    ['--no-env-file', '-e', script(true)], { timeoutMs: 180_000, envMode: 'inherit' }
+  const { terminal } = await runCommand(
+    ['--no-env-file', '-e', script(true)], { cwd: process.cwd(), timeoutMs: 180_000, envMode: 'inherit' }
   );
   expect(terminal.signal).toBe('SIGKILL');
   expect(terminal.exitCode).toBeNull();
@@ -789,4 +613,4 @@ test.skipIf(process.platform === 'win32')('native publication process death pres
   expect(await fs.readFile(recordPath)).toEqual(record);
   expect(await fs.readFile(planPath)).toEqual(plan);
   expect((await fs.stat(planPath)).ino).toBe(before.ino);
-});
+}));

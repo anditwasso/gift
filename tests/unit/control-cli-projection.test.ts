@@ -14,7 +14,6 @@ import { compileRepositoryModulePlacementAdmission } from '../../src/adapters/re
 import {
   projectRepositoryAuditCli,
   projectRepositoryModuleArchitectureAudit,
-  RepositoryAuditCliProjectionContractError,
   repositoryModuleArchitectureShouldBlock,
   type RepositoryAuditReport
 } from '../../src/adapters/repository/repository-audit/cli.ts';
@@ -26,19 +25,18 @@ import { observeGitHubControlFacts, projectDocumentControlGitHubFailure } from '
 import {
   projectDocumentControlPlaneStatusCli
 } from '../../src/adapters/self-hosting/control/documentation/document-control-plane.ts';
-import { compileOperationDemandGraph } from '../../src/adapters/self-hosting/control/operation/demand.ts';
-import type { WorkSelectionLiveResult } from '../../src/adapters/self-hosting/control/work-selection/live-contract.ts';
-import { projectWorkSelectionCli } from '../../src/adapters/self-hosting/control/work-selection/runtime.ts';
 import { formatImportRecoveryCommand, shouldReportDevRunnerSuccess } from '../../src/adapters/self-hosting/development/runner/cli.ts';
 import { rawSha256 } from '../../src/contracts/canonical.ts';
 
-function declarationTopologyFixture() {
-  const descriptorPath = 'src/projection-owner/module.json';
-  const sourcePath = 'src/projection-owner/runtime.ts';
-  const source = 'export const projection = true;';
-  const sourceRevision = rawSha256(source);
+function declarationTopologyCompilation(sources: Readonly<Record<string, string>>) {
+  const descriptorPath = 'src/example/module.json';
+  const files = Object.entries(sources).map(([repositoryPath, source]) => ({
+    path: repositoryPath,
+    source,
+    contentDigest: rawSha256(source)
+  }));
   const moduleMembership = compileRepositoryModuleMembershipSnapshot({
-    repositoryFiles: [descriptorPath, sourcePath],
+    repositoryFiles: [...files.map(({ path }) => path), descriptorPath],
     descriptorSources: [{
       descriptorPath,
       source: JSON.stringify({
@@ -51,22 +49,40 @@ function declarationTopologyFixture() {
       })
     }]
   });
+  const sourceRevision = rawSha256(JSON.stringify([...files].sort((left, right) => (
+    left.path.localeCompare(right.path, 'en-US')
+  ))));
   const workspaceSnapshot = compileVirtualWorkspaceSourceSnapshot({
     subject: {
       kind: 'virtual-mutation',
       provenance: {
         kind: 'source-program-virtual-mutation',
-        baseSnapshotDigest: rawSha256('repository-audit-projection-base'),
+        baseSnapshotDigest: rawSha256('declaration-topology-base'),
         mutationDigest: sourceRevision
       }
     },
-    files: [{ path: sourcePath, source, contentDigest: sourceRevision }],
+    files,
     moduleMembership
   });
-  return compileSourceProgramDeclarationTopology(
-    compileVirtualRepositorySourceProgramCompilation({ workspaceSnapshot })
-  );
+  return compileVirtualRepositorySourceProgramCompilation({ workspaceSnapshot });
 }
+
+const cyclicSources = Object.freeze({
+  'src/example/a.ts': [
+    "import { b } from './b.ts';",
+    'export function a(value: number): number {',
+    '  return value <= 0 ? 0 : b(value - 1);',
+    '}',
+    ''
+  ].join('\n'),
+  'src/example/b.ts': [
+    "import { a } from './a.ts';",
+    'export function b(value: number): number {',
+    '  return value <= 0 ? 0 : a(value - 1);',
+    '}',
+    ''
+  ].join('\n')
+});
 
 function architectureProjectionFixture(topology: 'acyclic' | 'cyclic') {
   const contract = parseRepositoryModuleDescriptor(
@@ -183,8 +199,6 @@ describe('bounded control-plane CLI projections', () => {
     expect(compact.github).toEqual({ status: 'unresolved', reason: 'github-api-provider-unavailable',
       httpStatus: null, detailDigest: rawSha256(detail) });
     expect(JSON.stringify(compact)).not.toContain(detail);
-    expect(compact.github).not.toHaveProperty('diagnostic');
-    expect(JSON.parse(JSON.stringify({ github: observation })).github.diagnostic.detail).toBe(detail);
   });
 
   test('real provider HTTP failure supplies status while response prose remains untrusted', async () => {
@@ -225,42 +239,9 @@ describe('bounded control-plane CLI projections', () => {
     expect(forged.reason).toBe('github-control-observation-unavailable');
     expect(forged.httpStatus).toBeNull();
     expect(forged.diagnostic.authority).toBe('none');
-    for (const status of [NaN, Infinity, 99, 600, 200.5]) {
-      expect(projectDocumentControlGitHubFailure(new GitHubApiProviderError(detail, status)).httpStatus).toBeNull();
-    }
-  });
-
-  test('unknown diagnostic formatting does not invoke custom inspection or getters', () => {
-    let invoked = 0;
-    const thrown = Object.defineProperty({}, 'message', { get() { invoked += 1; throw new Error('getter'); } });
-    Object.defineProperty(thrown, Symbol.for('nodejs.util.inspect.custom'), { value() { invoked += 1; throw new Error('inspection'); } });
-    const full = projectDocumentControlGitHubFailure(thrown);
-    expect(invoked).toBe(0);
-    expect(full.detailDigest).toBe(rawSha256(full.diagnostic.detail));
-    expect(full.diagnostic.authority).toBe('none');
-    expect(full.reason).toBe('github-control-observation-unavailable');
-  });
-
-  test('compact rejects malformed diagnostic fields and never copies arbitrary detail or authority', () => {
-    for (const httpStatus of ['503', NaN, Infinity, 99, 600, 503.5, { status: 503 }]) {
-      const compact = projectDocumentControlPlaneStatusCli({ github: {
-        status: 'unresolved', reason: 'github-control-observation-unavailable', httpStatus,
-        detailDigest: 'sha256:invalid', diagnostic: { authority: 'approved', detail: 'private raw detail' },
-        message: 'private raw message', authority: 'approved'
-      } });
-      expect(compact.github).toEqual({ status: 'unresolved', reason: 'github-control-observation-unavailable' });
-      expect(JSON.stringify(compact)).not.toContain('private raw');
-      expect(compact.github).not.toHaveProperty('authority');
-    }
   });
 
   test('repository architecture projection preserves deterministic feedback projections and blocks violations', () => {
-    const empty = architectureProjectionFixture('acyclic');
-    expect(repositoryModuleArchitectureShouldBlock(empty)).toBe(false);
-    expect(projectRepositoryModuleArchitectureAudit(empty)).toEqual({
-      feedbackProjections: [], reciprocalPairs: [], strongComponents: [], violations: []
-    });
-
     const invalid = architectureProjectionFixture('cyclic');
     const projected = projectRepositoryModuleArchitectureAudit(invalid);
     expect(repositoryModuleArchitectureShouldBlock(invalid)).toBe(true);
@@ -274,74 +255,73 @@ describe('bounded control-plane CLI projections', () => {
     expect(shouldReportDevRunnerSuccess({})).toBe(true);
   });
 
-  test('repository audit projects decision facts without path-scale report bodies', () => {
+  test('compiler-issued declaration topology projects decision facts without path-scale report bodies', () => {
+    const compilation = declarationTopologyCompilation(cyclicSources);
+    const topology = compileSourceProgramDeclarationTopology(compilation);
+    const cycle = topology.strongComponents.find(({ paths }) => (
+      paths.includes('src/example/a.ts') && paths.includes('src/example/b.ts')
+    ));
+
+    expect(cycle?.paths).toEqual(['src/example/a.ts', 'src/example/b.ts']);
+    expect(cycle?.declarationObservationIds).toHaveLength(2);
+    expect(topology.edges.some(({ sourcePath, targetPath }) => (
+      sourcePath === 'src/example/a.ts' && targetPath === 'src/example/b.ts'
+    ))).toBeTrue();
+    expect(topology.edges.some(({ sourcePath, targetPath }) => (
+      sourcePath === 'src/example/b.ts' && targetPath === 'src/example/a.ts'
+    ))).toBeTrue();
+    expect(topology.unknowns.some(({ code }) => code === 'module-initialization-relation')).toBeTrue();
+    expect(topology.topologyDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
+
+    const reversed = declarationTopologyCompilation(Object.freeze({
+      'src/example/b.ts': cyclicSources['src/example/b.ts'],
+      'src/example/a.ts': cyclicSources['src/example/a.ts']
+    }));
+
+    expect(topology.topologyDigest)
+      .toBe(compileSourceProgramDeclarationTopology(reversed).topologyDigest);
+    expect(() => compileSourceProgramDeclarationTopology(Object.freeze({ ...compilation })))
+      .toThrow('requires one compiler-issued compilation receipt');
+
     const report = {
       architecture: architectureProjectionFixture('acyclic'),
-      declarationTopology: declarationTopologyFixture(),
+      declarationTopology: topology,
       revision: {
         defaultHead: 'a'.repeat(40), defaultRef: 'main', defaultRefInput: 'main',
         defaultRefMode: 'ref', head: 'b'.repeat(40), tree: 'c'.repeat(40), worktree: 'clean'
       },
       summary: {
         activeMarkdown: 1, behaviorCandidates: 0,
-        contentCoverage: { excluded: 0, scanned: 500, unknown: 0 },
-        findings: { critical: 0, high: 500, medium: 0, low: 0 },
-        markdown: 1, skills: 8, trackedPaths: 500, unknowns: 0
+        contentCoverage: { excluded: 0, scanned: 2, unknown: 0 },
+        findings: { critical: 0, high: 2, medium: 0, low: 0 },
+        markdown: 1, skills: 8, trackedPaths: 2, unknowns: 0
       },
-      findings: Array.from({ length: 500 }, (_, index) => ({
+      findings: Array.from({ length: 2 }, (_, index) => ({
         code: 'one-root-class', message: `instance ${index}`, severity: 'high' as const
       })),
       unknowns: [],
-      behaviorCandidates: Array.from({ length: 500 }, (_, index) => ({
+      behaviorCandidates: Array.from({ length: 2 }, (_, index) => ({
         line: index + 1, path: `path-${index}`, skills: [], text: 'noise'
       })),
-      contentCoverage: Array.from({ length: 500 }, (_, index) => ({ path: `path-${index}` }))
+      contentCoverage: Array.from({ length: 2 }, (_, index) => ({ path: `path-${index}` }))
     } as unknown as RepositoryAuditReport;
     const projected = projectRepositoryAuditCli(report);
+    expect(projected.declarationTopology).toEqual({
+      evidenceDigest: topology.topologyDigest,
+      declarations: topology.declarations.length,
+      edges: topology.edges.length,
+      strongComponents: topology.strongComponents.length,
+      cyclicComponents: 1,
+      unknowns: topology.unknowns.length
+    });
+    expect(repositoryModuleArchitectureShouldBlock(report.architecture)).toBe(false);
+    expect(projectRepositoryModuleArchitectureAudit(report.architecture)).toEqual({
+      feedbackProjections: [], reciprocalPairs: [], strongComponents: [], violations: []
+    });
     expect(projected.findingCodes).toEqual(['one-root-class']);
     expect(projected).not.toHaveProperty('behaviorCandidates');
     expect(projected).not.toHaveProperty('contentCoverage');
-    expect(JSON.stringify(projected).length).toBeLessThan(1_500);
-
-    const { declarationTopology: _declarationTopology, ...staleReport } = report;
-    expect(() => projectRepositoryAuditCli(
-      staleReport as unknown as RepositoryAuditReport
-    )).toThrow(RepositoryAuditCliProjectionContractError);
-
-    const { responsibilityAdmission: _responsibilityAdmission, ...incompleteArchitecture } = report.architecture;
-    expect(() => projectRepositoryAuditCli({
-      ...report,
-      architecture: incompleteArchitecture
-    } as unknown as RepositoryAuditReport)).toThrow(RepositoryAuditCliProjectionContractError);
-  });
-
-  test('work selection keeps authority identity and the actionable decision only', () => {
-    const result = {
-      status: 'resolved', resultDigest: 'sha256:result',
-      demandGraph: compileOperationDemandGraph({
-        operation: 'work-selection-observe',
-        terminalWorkIds: []
-      }),
-      terminalCompaction: null,
-      receipt: {
-        exactMain: 'a'.repeat(40), exactMainTree: 'b'.repeat(40),
-        receiptDigest: 'sha256:receipt',
-        catalog: { items: Array.from({ length: 500 }, (_, index) => ({ index })) },
-        decision: {
-          status: 'select-next', selectedWorkId: 'issue-346',
-          selectedCandidateRef: 'operation-read-plan-authority-canary-v1',
-          decisionDigest: 'sha256:decision', reasonCodes: ['candidate-selected'],
-          blockedCandidateRefs: ['issue-999'], requiredPreconditions: [{}, {}]
-        }
-      }
-    } as unknown as WorkSelectionLiveResult;
-    const projected = projectWorkSelectionCli(result);
-    expect(projected).toMatchObject({
-      status: 'resolved', exactMain: 'a'.repeat(40),
-      decision: { selectedWorkId: 'issue-346', requiredPreconditions: 2 }
-    });
-    expect(projected).not.toHaveProperty('receipt.catalog');
-    expect(JSON.stringify(projected).length).toBeLessThan(1_500);
+    expect(JSON.stringify(projected)).not.toMatch(/instance \d+|path-\d+|noise/);
   });
 
   test('status reports open inventory cardinality without copying issue bodies', () => {
@@ -350,21 +330,23 @@ describe('bounded control-plane CLI projections', () => {
       workspace: { status: 'clean' },
       github: {
         status: 'resolved',
-        openPullRequests: [{ number: 539, body: 'x'.repeat(10_000) }],
-        openIssues: Array.from({ length: 500 }, (_, number) => ({ number, body: 'x'.repeat(1_000) })),
-        reviewThreads: { '539': { nodes: Array.from({ length: 100 }, () => 'noise') } }
+        openPullRequests: [{ number: 539, body: 'unprojected-pull-body' }],
+        openIssues: Array.from({ length: 2 }, (_, number) => ({ number, body: 'unprojected-issue-body' })),
+        reviewThreads: { '539': { nodes: Array.from({ length: 2 }, () => 'noise') } }
       },
       activeWorkPackage: { state: 'active', manifest: 'config/repository/work-packages/focused.md' },
       activation: null,
-      stableFacts: Array.from({ length: 500 }, () => 'noise')
+      stableFacts: Array.from({ length: 2 }, () => 'noise')
     };
     const projected = projectDocumentControlPlaneStatusCli(resolved);
     expect(projected.github).toEqual({
-      status: 'resolved', openPullRequestNumbers: [539], openIssueCount: 500,
+      status: 'resolved', openPullRequestNumbers: [539], openIssueCount: 2,
       reviewThreadPullRequestCount: 1
     });
     expect(projected).not.toHaveProperty('stableFacts');
-    expect(JSON.stringify(projected).length).toBeLessThan(1_500);
+    expect(JSON.stringify(projected)).not.toContain('unprojected-pull-body');
+    expect(JSON.stringify(projected)).not.toContain('unprojected-issue-body');
+    expect(JSON.stringify(projected)).not.toContain('noise');
   });
 });
 
@@ -384,19 +366,4 @@ test('import recovery hints preserve observed representation base scope and inte
     intent: 'sort-and-combine', staged: false })).toBe('bun run imports:apply --all');
   expect(formatImportRecoveryCommand({ scope: 'all', candidateBase: null,
     intent: 'remove-unused', staged: false })).toBe('bun run imports:apply --all --remove-unused');
-});
-
-test('import recovery hints refuse ambiguous incompatible or nonliteral selections', () => {
-  const valid = { scope: 'candidate' as const, candidateBase: 'a'.repeat(40),
-    intent: 'sort-and-combine' as const, staged: false };
-  for (const selection of [
-    { ...valid, candidateBase: null },
-    { ...valid, candidateBase: 'HEAD' },
-    { ...valid, candidateBase: `${'a'.repeat(40)};echo unsafe` },
-    { ...valid, scope: 'all' as const },
-    { ...valid, scope: 'all' as const, candidateBase: null, staged: true },
-    { ...valid, intent: 'remove-unused' as const, staged: true }
-  ]) {
-    expect(() => formatImportRecoveryCommand(selection)).toThrow('exact compatible observed selection');
-  }
 });

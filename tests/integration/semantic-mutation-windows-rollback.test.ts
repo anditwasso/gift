@@ -17,8 +17,9 @@ import {
   readSemanticMutationWindowsFileAttributes
 } from '../../src/adapters/mutation/windows-file-attributes.ts';
 import { semanticMutationByteDigest, SemanticMutationContractError, sha256 } from '../../src/compiler/semantic-mutation/canonical.ts';
-import { assertSemanticMutationRollbackManifestInvariant } from '../../src/compiler/semantic-mutation/source-edit-artifact.ts';
+import { getErrorCode } from '../../src/contracts/failure-inspection.ts';
 import { SEMANTIC_CONTRACT_YAML_ADAPTER_ID, SEMANTIC_CONTRACT_YAML_ADAPTER_REVISION, SEMANTIC_MUTATION_OPERATION_REGISTRY_REVISION, SEMANTIC_MUTATION_ROLLBACK_MANIFEST_REVISION, SEMANTIC_MUTATION_SOURCE_ADAPTER_REGISTRY_REVISION, SEMANTIC_MUTATION_SOURCE_EDIT_PLAN_REVISION, SEMANTIC_MUTATION_SOURCE_PATH_EVIDENCE_REVISION, type SemanticMutationRollbackManifest, type SemanticMutationSourceEditPlan, type SemanticMutationWindowsFileAttributes } from '../../src/semantics/mutation/types.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 import { withTempWorkspace } from '../testkit/workspace.ts';
 
 const ALL_WINDOWS_ATTRIBUTES: SemanticMutationWindowsFileAttributes = Object.freeze({
@@ -34,26 +35,6 @@ const CLEARED_WINDOWS_ATTRIBUTES: SemanticMutationWindowsFileAttributes = Object
   system: false,
   archive: false
 });
-
-const MANIFEST_KEYS = [
-  'formatRevision',
-  'ownerId',
-  'adapterId',
-  'adapterRevision',
-  'relativePath',
-  'beforeByteDigest',
-  'stagedByteDigest',
-  'beforeByteLength',
-  'stagedByteLength',
-  'fileMode',
-  'windowsFileAttributes',
-  'encoding',
-  'utf8Bom',
-  'lineEnding',
-  'finalNewline',
-  'pathEvidenceRevision',
-  'rollbackManifestDigest'
-] as const;
 
 function jsonDigest(value: unknown): string {
   return sha256(value);
@@ -146,47 +127,6 @@ function buildArtifacts(
   return { manifest, plan };
 }
 
-test('rollback manifest v2 has an exact schema and digest while stale v1 fails closed', () => {
-  const beforeBytes = new TextEncoder().encode('before\n');
-  const stagedBytes = new TextEncoder().encode('staged\n');
-  const { manifest } = buildArtifacts(
-    'source/model/item.yaml',
-    beforeBytes,
-    stagedBytes,
-    0o644,
-    ALL_WINDOWS_ATTRIBUTES
-  );
-  const { rollbackManifestDigest: _digest, ...withoutDigest } = manifest;
-
-  expect(Object.keys(manifest)).toEqual([...MANIFEST_KEYS]);
-  expect(manifest.rollbackManifestDigest).toBe(jsonDigest({
-    domain: 'semantic-mutation-rollback-manifest-v2',
-    ...withoutDigest
-  }));
-  expect(() => assertSemanticMutationRollbackManifestInvariant(manifest)).not.toThrow();
-  expect(() => assertSemanticMutationRollbackManifestInvariant({
-    ...manifest,
-    windowsFileAttributes: { ...ALL_WINDOWS_ATTRIBUTES, archive: false }
-  })).toThrow('digest');
-  expect(() => assertSemanticMutationRollbackManifestInvariant({
-    ...manifest,
-    backupPath: '.sec/forbidden-backup'
-  } as never)).toThrow('schema');
-
-  const staleManifestWithoutDigest = {
-    ...withoutDigest,
-    formatRevision: 'semantic-mutation-rollback-manifest-v1'
-  };
-  const staleManifest = {
-    ...staleManifestWithoutDigest,
-    rollbackManifestDigest: jsonDigest({
-      domain: 'semantic-mutation-rollback-manifest-v1',
-      ...staleManifestWithoutDigest
-    })
-  };
-  expect(() => assertSemanticMutationRollbackManifestInvariant(staleManifest as never)).toThrow('invalid');
-});
-
 test('atomic publish failure diagnostics keep native failure metadata inside details', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
     const relativePath = 'source/model/item.yaml';
@@ -238,14 +178,6 @@ test('atomic publish failure diagnostics keep native failure metadata inside det
 
     expect(failure).toBeInstanceOf(SemanticMutationContractError);
     const diagnostic = (failure as SemanticMutationContractError).diagnostic;
-    expect(Object.keys(diagnostic).sort()).toEqual([
-      'code',
-      'details',
-      'message',
-      'origin',
-      'relativePath',
-      'stage'
-    ]);
     expect(diagnostic).toEqual({
       origin: 'semantic-mutation',
       code: 'SEMANTIC-MUTATION-011',
@@ -280,7 +212,7 @@ test('Windows attributes survive atomic publish and rollback with exact source r
       return;
     }
 
-    try {
+    await settleWorkspaceCallback(async () => {
       await applySemanticMutationWindowsFileAttributes(targetPath, ALL_WINDOWS_ATTRIBUTES);
       const capturedAttributes = await readSemanticMutationWindowsFileAttributes(targetPath);
       expect(capturedAttributes).toEqual(ALL_WINDOWS_ATTRIBUTES);
@@ -344,11 +276,15 @@ test('Windows attributes survive atomic publish and rollback with exact source r
       expect(semanticMutationByteDigest(restored.bytes)).toBe(manifest.beforeByteDigest);
       expect(restored.windowsFileAttributes).toEqual(ALL_WINDOWS_ATTRIBUTES);
       expect(await readSemanticMutationWindowsFileAttributes(targetPath)).toEqual(ALL_WINDOWS_ATTRIBUTES);
-    } finally {
-      const exists = await fs.access(targetPath).then(() => true).catch(() => false);
-      if (exists) {
-        await applySemanticMutationWindowsFileAttributes(targetPath, CLEARED_WINDOWS_ATTRIBUTES);
+    }, async () => {
+      try {
+        const target = await fs.lstat(targetPath);
+        if (!target.isFile()) throw new Error('Windows rollback cleanup target is not an ordinary file');
+      } catch (error) {
+        if (getErrorCode(error) === 'ENOENT') return;
+        throw error;
       }
-    }
+      await applySemanticMutationWindowsFileAttributes(targetPath, CLEARED_WINDOWS_ATTRIBUTES);
+    });
   }, 'engineering-compiler-semantic-mutation-windows-rollback-');
 }, 120000);

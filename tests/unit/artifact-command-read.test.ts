@@ -5,40 +5,32 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { readRequiredJson } from '../../src/adapters/workspace/required-artifact-read.ts';
 import { executeArtifactCommandInput } from '../../src/entry/cli/artifact-command-execution.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 async function fixture(run: (root: string) => Promise<void>): Promise<void> {
   const root = await mkdtemp(path.join(tmpdir(), 'sec-artifact-read-'));
-  try { await run(root); } finally { await rm(root, { recursive: true, force: true }); }
+  await settleWorkspaceCallback(() => run(root), () => rm(root, { recursive: true, force: true }));
 }
 
-for (const value of [null, false, 0, '', [], { value: 7 }]) {
-  test(`required JSON reads valid ${JSON.stringify(value)} without truthiness-based absence`, async () => {
-    await fixture(async root => {
-      const file = path.join(root, 'value.json'); await writeFile(file, JSON.stringify(value));
-      assert.deepEqual(await readRequiredJson(file, 'missing fixture'), value);
-    });
-  });
-}
-
-test('only an actual absent file is translated to the selected missing diagnostic', async () => {
+test('required JSON reads preserve values and distinguish absent, malformed and native path failures', async () => {
   await fixture(async root => {
+    const file = path.join(root, 'value.json');
+    for (const value of [null, false, 0, '', [], { value: 7 }]) {
+      await writeFile(file, JSON.stringify(value));
+      assert.deepEqual(await readRequiredJson(file, 'missing fixture'), value);
+    }
+
     await assert.rejects(readRequiredJson(path.join(root, 'missing.json'), 'selected missing message'),
       (error: unknown) => error instanceof Error && error.message === 'selected missing message'
         && (error.cause as {code?: string})?.code === 'ENOENT');
-  });
-});
 
-test('malformed JSON remains its original parse failure, not a missing-file error', async () => {
-  await fixture(async root => {
-    const file = path.join(root, 'malformed.json'); await writeFile(file, '{');
-    await assert.rejects(readRequiredJson(file, 'must not replace parse error'), SyntaxError);
-  });
-});
+    const malformed = path.join(root, 'malformed.json');
+    await writeFile(malformed, '{');
+    await assert.rejects(readRequiredJson(malformed, 'must not replace parse error'), SyntaxError);
 
-test('native path errors retain their platform code and only ENOENT is translated', async () => {
-  await fixture(async root => {
-    const file = path.join(root, 'ordinary'); await writeFile(file, '{}');
-    const child = path.join(file, 'child.json');
+    const ordinary = path.join(root, 'ordinary');
+    await writeFile(ordinary, '{}');
+    const child = path.join(ordinary, 'child.json');
     let nativeCode: string | undefined;
     try { await readFile(child); assert.fail('ordinary file cannot contain a child'); }
     catch (error) { nativeCode = (error as NodeJS.ErrnoException).code; }

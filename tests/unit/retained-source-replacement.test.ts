@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test';
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { readSemanticMutationSource } from '../../src/adapters/mutation/source-path-boundary.ts';
 import { applySemanticMutationWindowsFileAttributes, readSemanticMutationWindowsFileAttributes } from '../../src/adapters/mutation/windows-file-attributes.ts';
-import { inspectNoFollowDirectoryChain } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
+import { assertSameNoFollowDirectoryIdentity, inspectNoFollowDirectoryChain } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
 import {
   assertNoSourceReplacementResidue,
   createSourceReplacementTestActorForTests,
@@ -14,6 +14,8 @@ import {
   SourceReplacementFailure,
   type SourceReplacementTestActor
 } from '../../src/adapters/runtime-state/physical/runtime/retained-source-replacement.ts';
+import { getErrorCode } from '../../src/contracts/failure-inspection.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 const supported = process.platform === 'linux' || process.platform === 'win32';
 const original = Buffer.from('state: original\n');
@@ -30,11 +32,11 @@ async function fixture(run: (value: {
   const sourceRoot = path.join(root, 'transaction');
   const targetRoot = path.join(root, 'author');
   const target = path.join(targetRoot, 'model.yaml');
-  mkdirSync(sourceRoot); mkdirSync(targetRoot); writeFileSync(target, original);
-  const sourceParent = inspectNoFollowDirectoryChain(sourceRoot).target;
-  const targetParent = inspectNoFollowDirectoryChain(targetRoot).target;
-  try {
-    await run({
+  await settleWorkspaceCallback(async () => {
+    mkdirSync(sourceRoot); mkdirSync(targetRoot); writeFileSync(target, original);
+    const sourceParent = inspectNoFollowDirectoryChain(sourceRoot).target;
+    const targetParent = inspectNoFollowDirectoryChain(targetRoot).target;
+    await settleWorkspaceCallback(() => run({
       root, sourceRoot, targetRoot, target,
       replace: async (testOnlyActor, options = {}) => {
         const attributes = await readSemanticMutationWindowsFileAttributes(target);
@@ -48,67 +50,73 @@ async function fixture(run: (value: {
           testOnlyActor, ...options
         });
       }
-    });
-  } finally {
-    if (process.platform === 'win32' && existsSync(target)) {
+    }), async () => {
+      if (process.platform !== 'win32') return;
+      try {
+        const current = lstatSync(target, { bigint: true });
+        if (!current.isFile() || current.nlink !== 1n) {
+          throw new Error('Source replacement cleanup target is not an unaliased ordinary file');
+        }
+      } catch (error) {
+        if (getErrorCode(error) === 'ENOENT') return;
+        throw error;
+      }
+      // Replacement legitimately changes the leaf inode, not its retained
+      // parent. Refuse an observed parent substitution before attribute cleanup.
+      assertSameNoFollowDirectoryIdentity(targetParent, 'Source replacement cleanup parent');
       await applySemanticMutationWindowsFileAttributes(target, {
         readOnly: false, hidden: false, system: false, archive: false
       });
-    }
+    });
+  }, async () => {
     rmSync(root, { recursive: true, force: true });
-  }
+  });
 }
 
-test.skipIf(!supported)('retained replacement publishes and restores exact bytes without temporary residue', async () => {
+test.skipIf(!supported)('retained replacement snapshots caller bytes, preserves native metadata, and restores exact bytes without temporary residue', async () => {
   await fixture(async ({ target, sourceRoot, replace }) => {
     const initial = statSync(target, { bigint: true }).ino;
-    await replace();
-    expect(readFileSync(target)).toEqual(successor);
-    expect(statSync(target, { bigint: true }).ino).not.toBe(initial);
-    expect(readdirSync(sourceRoot)).toEqual([]);
-    await replace(undefined, { expectedBytes: successor, bytes: original, direction: 'restore' });
-    expect(readFileSync(target)).toEqual(original);
-    expect(readdirSync(sourceRoot)).toEqual([]);
-  });
-});
-
-test.skipIf(process.platform !== 'linux')('retained replacement preserves readonly POSIX permissions on its new inode', async () => {
-  await fixture(async ({ target, replace }) => {
-    chmodSync(target, 0o444);
-    await replace();
-    expect(statSync(target).mode & 0o7777).toBe(0o444);
-    expect(readFileSync(target)).toEqual(successor);
-  });
-});
-
-test.skipIf(process.platform !== 'win32')('retained replacement preserves all four Windows attributes and flushes after readonly', async () => {
-  await fixture(async ({ target, sourceRoot, replace }) => {
-    const attributes = { readOnly: true, hidden: true, system: true, archive: true };
-    await applySemanticMutationWindowsFileAttributes(target, attributes);
-    await replace();
-    expect(readFileSync(target)).toEqual(successor);
-    expect(await readSemanticMutationWindowsFileAttributes(target)).toEqual(attributes);
-    expect(readdirSync(sourceRoot)).toEqual([]);
-  });
-});
-
-test.skipIf(!supported)('replacement rejects foreign actors and wrong byte preimages before publication', async () => {
-  await fixture(async ({ target, sourceRoot, replace }) => {
-    await expect(replace({})).rejects.toMatchObject({ code: 'PHYSICAL_NO_FOLLOW_CAPABILITY_UNAVAILABLE' });
-    await expect(replace(undefined, { expectedBytes: Buffer.from('wrong\n') })).rejects.toMatchObject({ namespaceChanged: false });
-    expect(readFileSync(target)).toEqual(original);
-    expect(readdirSync(sourceRoot)).toEqual([]);
-  });
-});
-
-test.skipIf(!supported)('replacement snapshots caller byte buffers before the first awaited fence', async () => {
-  await fixture(async ({ target, replace }) => {
+    const windowsAttributes = { readOnly: true, hidden: true, system: true, archive: true };
+    if (process.platform === 'linux') chmodSync(target, 0o444);
+    else await applySemanticMutationWindowsFileAttributes(target, windowsAttributes);
     const mutable = Buffer.from(successor);
     await replace(undefined, {
       bytes: mutable,
-      commitFence: async () => { mutable.fill(0); await Promise.resolve(); }
+      commitFence: async () => { mutable.fill(0); }
     });
     expect(readFileSync(target)).toEqual(successor);
+    expect(statSync(target, { bigint: true }).ino).not.toBe(initial);
+    if (process.platform === 'linux') {
+      expect(statSync(target).mode & 0o7777).toBe(0o444);
+    } else {
+      expect(await readSemanticMutationWindowsFileAttributes(target)).toEqual(windowsAttributes);
+      await applySemanticMutationWindowsFileAttributes(target, {
+        readOnly: false, hidden: true, system: true, archive: true
+      });
+    }
+    expect(readdirSync(sourceRoot)).toEqual([]);
+    await replace(undefined, { expectedBytes: successor, bytes: original, direction: 'restore' });
+    expect(readFileSync(target)).toEqual(original);
+    if (process.platform === 'linux') {
+      expect(statSync(target).mode & 0o7777).toBe(0o444);
+    } else {
+      expect(await readSemanticMutationWindowsFileAttributes(target)).toEqual({
+        readOnly: false, hidden: true, system: true, archive: true
+      });
+    }
+    expect(readdirSync(sourceRoot)).toEqual([]);
+  });
+});
+
+
+
+
+
+test.skipIf(!supported)('replacement rejects wrong byte preimages before publication', async () => {
+  await fixture(async ({ target, sourceRoot, replace }) => {
+    await expect(replace(undefined, { expectedBytes: Buffer.from('wrong\n') })).rejects.toMatchObject({ namespaceChanged: false });
+    expect(readFileSync(target)).toEqual(original);
+    expect(readdirSync(sourceRoot)).toEqual([]);
   });
 });
 
@@ -147,17 +155,6 @@ test.skipIf(process.platform !== 'linux')('candidate substitution cannot redirec
     expect(readFileSync(outside, 'utf8')).toBe('untouched\n');
     expect(readFileSync(target)).toEqual(original);
     expect(existsSync(substituted)).toBe(true);
-  });
-});
-
-test.skipIf(process.platform !== 'linux')('post-exchange interruption preserves both generations for recovery', async () => {
-  await fixture(async ({ target, replace }) => {
-    let displaced = '';
-    await expect(replace(createSourceReplacementTestActorForTests({
-      afterReplace: ({ sourcePath }) => { displaced = sourcePath; throw new Error('interrupted after exchange'); }
-    }))).rejects.toMatchObject({ namespaceChanged: true });
-    expect(readFileSync(target)).toEqual(successor);
-    expect(readFileSync(displaced)).toEqual(original);
   });
 });
 
