@@ -48,3 +48,4 @@ _handoff/
 !.codex/config.toml
 !.codex/agents/
 !.codex/agents/*.toml
+/target/

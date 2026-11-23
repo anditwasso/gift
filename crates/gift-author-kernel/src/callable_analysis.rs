@@ -22,6 +22,7 @@ pub struct CallableIndex { entries:BTreeMap<DeclarationId,CallableEntry> }
 impl CallableIndex {
     pub fn get(&self,declaration:DeclarationId)->Option<&CallableEntry> {self.entries.get(&declaration)}
     pub fn entries(&self)->impl Iterator<Item=&CallableEntry> {self.entries.values()}
+    pub(crate) fn insert_m0_entry(&mut self,entry:CallableEntry) {self.entries.insert(entry.declaration,entry);}
 }
 pub struct CallableAnalysis {closed:ClosedAnalysis,index:CallableIndex}
 impl CallableAnalysis {
