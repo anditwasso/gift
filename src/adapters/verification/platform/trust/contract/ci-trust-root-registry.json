@@ -80,6 +80,7 @@
     "src/adapters/runtime-state/physical/runtime/physical-no-follow-native.ts -> bun:ffi",
     "src/adapters/runtime-state/physical/runtime/process.ts -> node:string_decoder",
     "src/adapters/runtime-state/physical/runtime/windows-host-filesystem-authority.ts -> bun:ffi",
+    "src/adapters/runtime-state/physical/runtime/windows-kernel-boot.ts -> bun:ffi",
     "src/adapters/runtime-state/physical/runtime/windows-known-folders.ts -> bun:ffi",
     "src/adapters/runtime-state/physical/runtime/windows-repository-change-observer.ts -> bun:ffi",
     "src/adapters/runtime-state/physical/runtime/windows-stdin-writer-worker.mjs -> bun:ffi",
