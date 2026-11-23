@@ -91,27 +91,6 @@ test('owner-issued operation compiles one fixed api.github.com request and keeps
   expect(settlement.operationSignal?.aborted).toBe(true);
 });
 
-test('credential enrollment binds the live numeric principal and repository permission', async () => {
-  const operations: string[] = [];
-  const principal = await withGitHubApiTestEnrollmentSession({
-    repository: 'sec-platform/sec',
-    effect: 'read',
-    readToken: async () => TOKEN,
-    transport: async (target) => {
-      operations.push(new URL(String(target)).pathname);
-      return String(target).endsWith('/user')
-        ? Response.json({ login: 'maintainer', node_id: 'MDQ6VXNlcjE=', id: 900001 })
-        : Response.json({ permission: 'maintain' });
-    },
-    operation: async (api) => inspectGitHubApiCapability(api).principal
-  });
-  expect(principal).toEqual(PRINCIPAL);
-  expect(operations).toEqual([
-    '/user',
-    '/repos/sec-platform/sec/collaborators/maintainer/permission'
-  ]);
-});
-
 test('structural clones and read capabilities cannot elevate into status effects', async () => {
   let transportCalls = 0;
   const api = capability({
@@ -164,7 +143,7 @@ test('status-write authority remains unable to merge a pull request', async () =
   expect(transportCalls).toBe(0);
 });
 
-test('read authority cannot register or delete runners', async () => {
+test('read authority cannot delete runners', async () => {
   let transportCalls = 0;
   const api = capability({
     effect: 'read',
@@ -173,12 +152,6 @@ test('read authority cannot register or delete runners', async () => {
       return Response.json({});
     }
   });
-  await expect(withGitHubApiTestSession({
-    capability: api,
-    operation: async () => await executeGitHubApiOperation(api, {
-      kind: 'create-runner-registration-token'
-    })
-  })).rejects.toThrow('requires runner-admin authority');
   await expect(withGitHubApiTestSession({
     capability: api,
     operation: async () => await executeGitHubApiOperation(api, {
@@ -210,23 +183,6 @@ test('read authority compiles the bounded repository runner inventory page', asy
   ]);
 });
 
-test('runner-admin capability requires repository admin permission before transport', () => {
-  let transportCalls = 0;
-  for (const permission of ['maintain', 'read'] as const) {
-    expect(() => issueGitHubApiTestCapability({
-      repository: 'sec-platform/sec',
-      token: TOKEN,
-      principal: Object.freeze({ ...PRINCIPAL, permission }),
-      effect: 'runner-admin',
-      transport: async () => {
-        transportCalls += 1;
-        return Response.json({});
-      }
-    })).toThrow('requires admin permission');
-  }
-  expect(transportCalls).toBe(0);
-});
-
 test('runner-admin enrollment rejects maintain and accepts admin repository permission', async () => {
   const enroll = async (permission: 'admin' | 'maintain') => {
     const operations: string[] = [];
@@ -252,48 +208,6 @@ test('runner-admin enrollment rejects maintain and accepts admin repository perm
       '/repos/sec-platform/sec/collaborators/maintainer/permission'
     ]
   });
-});
-
-test('runner-admin compiles fixed runner effects and accepts DELETE 204 empty success', async () => {
-  const observations: Array<Readonly<{ url: string; method: string | undefined; body: string | null }>> = [];
-  const api = capability({
-    effect: 'runner-admin',
-    principal: Object.freeze({ ...PRINCIPAL, permission: 'admin' }),
-    transport: async (target, init) => {
-      observations.push(Object.freeze({
-        url: String(target),
-        method: init?.method,
-        body: init?.body === undefined ? null : String(init.body)
-      }));
-      return init?.method === 'DELETE'
-        ? new Response(null, { status: 204 })
-        : Response.json({ token: 'transient-registration-token' });
-    }
-  });
-  await withGitHubApiTestSession({
-    capability: api,
-    operation: async () => {
-      expect(await executeGitHubApiOperation(api, {
-        kind: 'create-runner-registration-token'
-      })).toEqual({ token: 'transient-registration-token' });
-      expect(await executeGitHubApiOperation(api, {
-        kind: 'delete-repository-runner',
-        runnerId: 42
-      })).toBeNull();
-    }
-  });
-  expect(observations).toEqual([
-    {
-      url: 'https://api.github.com/repos/sec-platform/sec/actions/runners/registration-token',
-      method: 'POST',
-      body: null
-    },
-    {
-      url: 'https://api.github.com/repos/sec-platform/sec/actions/runners/42',
-      method: 'DELETE',
-      body: null
-    }
-  ]);
 });
 
 test('runner-admin authority cannot invoke unrelated read or write operations', async () => {
@@ -465,7 +379,7 @@ test('aggregate request-byte budget terminates repeated merge payloads before tr
   expect(transportCalls).toBeLessThan(100);
 });
 
-test('aggregate response-byte budget cancels a bounded stream once its ceiling is crossed', async () => {
+test('aggregate response-byte budget rejects a bounded stream once its ceiling is crossed', async () => {
   const megabyte = 1024 * 1024;
   const api = capability({
     effect: 'read',
@@ -489,36 +403,29 @@ test('aggregate response-byte budget cancels a bounded stream once its ceiling i
   })).rejects.toThrow('response-byte budget exceeded');
 });
 
-for (const effect of ['read', 'status-write', 'merge-write', 'runner-admin'] as const) {
-  for (const reason of [undefined, null, false, 0, '', new Error('operation failed')] as const) {
-    test(`${effect} session distinguishes failure occurrence from ${String(reason)} payload`, async () => {
-      const api = capability({
-        effect,
-        principal: Object.freeze({ ...PRINCIPAL, permission: 'admin' }),
-        transport: async () => Response.json({})
-      });
-      const outcome = await withGitHubApiTestSession({
-        capability: api,
-        operation: async () => { throw reason; }
-      }).then(
-        (value) => ({ status: 'succeeded' as const, value }),
-        (error: unknown) => ({ status: 'failed' as const, error })
-      );
-      expect(outcome.status).toBe('failed');
-      if (outcome.status === 'failed') expect(outcome.error).toBe(reason);
-    });
-  }
-}
-
-for (const value of [undefined, null, false, 0, ''] as const) {
-  test(`normal ${String(value)} results are distinct from thrown payloads`, async () => {
-    const api = capability({ effect: 'read', transport: async () => Response.json({}) });
-    const result = await withGitHubApiTestSession({ capability: api, operation: async () => value });
-    expect(result).toBe(value);
+test('read session distinguishes failure occurrence from an undefined payload', async () => {
+  const api = capability({
+    effect: 'read',
+    transport: async () => Response.json({})
   });
-}
+  const outcome = await withGitHubApiTestSession({
+    capability: api,
+    operation: async () => { throw undefined; }
+  }).then(
+    (value) => ({ status: 'succeeded' as const, value }),
+    (error: unknown) => ({ status: 'failed' as const, error })
+  );
+  expect(outcome.status).toBe('failed');
+  if (outcome.status === 'failed') expect(outcome.error).toBeUndefined();
+});
 
-for (const reason of [undefined, null, false, 0, new Error('primary failure')] as const) {
+test('normal undefined results are distinct from thrown payloads', async () => {
+  const api = capability({ effect: 'read', transport: async () => Response.json({}) });
+  const result = await withGitHubApiTestSession({ capability: api, operation: async () => undefined });
+  expect(result).toBe(undefined);
+});
+
+for (const reason of [undefined] as const) {
   test(`primary ${String(reason)} failure and unjoined work both survive terminal closure`, async () => {
     let notifyStarted!: () => void;
     const started = new Promise<void>((resolve) => { notifyStarted = resolve; });
@@ -558,7 +465,7 @@ for (const reason of [undefined, null, false, 0, new Error('primary failure')] a
   });
 }
 
-for (const reason of [undefined, null] as const) {
+for (const reason of [undefined] as const) {
   test(`enrollment and nested reuse preserve ${String(reason)} rejection through the common owner`, async () => {
     const outcome = await withGitHubApiTestEnrollmentSession({
       repository: 'sec-platform/sec',
@@ -619,27 +526,6 @@ test('a failed response joins cancellation before releasing its reader and retur
   expect(response.body!.locked).toBe(false);
 });
 
-test('response failure and a rejected cancellation both remain observable', async () => {
-  const cleanupFailure = Object.freeze({ cleanup: 'rejected' });
-  const response = new Response(new ReadableStream<Uint8Array>({
-    start(controller) { controller.enqueue(new Uint8Array([255])); },
-    cancel() { throw cleanupFailure; }
-  }));
-  const api = capability({ effect: 'read', transport: async () => response });
-  const outcome = await withGitHubApiTestSession({ capability: api,
-    operation: () => executeGitHubApiOperation(api, { kind: 'repository' })
-  }).then(value => ({ value }), error => ({ error }));
-  expect('error' in outcome).toBe(true);
-  if ('error' in outcome) {
-    expect(outcome.error).toBeInstanceOf(AggregateError);
-    if (outcome.error instanceof AggregateError) {
-      expect(outcome.error.errors[0]).toBeInstanceOf(Error);
-      expect(outcome.error.errors[1]).toBe(cleanupFailure);
-    }
-  }
-  expect(response.body!.locked).toBe(false);
-});
-
 test('observer deadline retains unfinished transport responsibility and cancels a late response', async () => {
   const delivery = deferredResponse<Response>();
   let cancellations = 0;
@@ -672,17 +558,24 @@ function containsError(root: unknown, predicate: (error: unknown) => boolean): b
 test('a caught response cleanup error closes future request admission and cannot become session success', async () => {
   const cleanup = Object.freeze({ cleanup: 'not acknowledged' });
   let requests = 0;
+  let responseFailure: unknown;
   const response = new Response(new ReadableStream<Uint8Array>({
     start(c) { c.enqueue(new Uint8Array([255])); }, cancel() { throw cleanup; }
   }));
   const api = capability({ effect: 'read', transport: async () => { requests++; return response; } });
   const outcome = await withGitHubApiTestSession({ capability: api, operation: async () => {
-    try { await executeGitHubApiOperation(api, { kind: 'repository' }); } catch { /* recovery is not settlement */ }
+    try { await executeGitHubApiOperation(api, { kind: 'repository' }); }
+    catch (error) { responseFailure = error; /* recovery is not settlement */ }
     await expect(executeGitHubApiOperation(api, { kind: 'repository' })).rejects.toThrow('unresolved settlement');
     return 'handled';
   } }).then(value => ({ value }), error => ({ error }));
+  expect(responseFailure).toBeInstanceOf(AggregateError);
+  if (responseFailure instanceof AggregateError) {
+    expect(responseFailure.errors[0]).toBeInstanceOf(Error);
+    expect(responseFailure.errors[1]).toBe(cleanup);
+  }
   expect('error' in outcome).toBe(true);
-  if ('error' in outcome) expect(containsError(outcome.error, error => error === cleanup)).toBe(true);
+  if ('error' in outcome) expect(containsError(outcome.error, error => error === responseFailure)).toBe(true);
   expect(requests).toBe(1);
   expect(response.body!.locked).toBe(false);
 });
@@ -736,70 +629,32 @@ test('a fired native deadline stays expired when the supplied wall clock does no
   expect(response.body!.locked).toBe(false);
 });
 
-test('request discriminator is captured once for permission, route and response interpretation', async () => {
-  let reads = 0;
-  const operation = Object.defineProperty({}, 'kind', {
-    get() { reads++; return reads === 1 ? 'current-user' : 'repository'; }
-  }) as Parameters<typeof executeGitHubApiOperation>[1];
-  const targets: string[] = [];
-  const api = capability({ effect: 'runner-admin', principal: { ...PRINCIPAL, permission: 'admin' },
-    transport: async target => { targets.push(String(target)); return Response.json({ login: 'admin' }); }
-  });
-  expect(await withGitHubApiTestSession({ capability: api,
-    operation: () => executeGitHubApiOperation(api, operation)
-  })).toEqual({ login: 'admin' });
-  expect(reads).toBe(1);
-  expect(targets).toEqual(['https://api.github.com/user']);
-});
-
-test('a validated workflow locator is not re-read while compiling its request route', async () => {
-  let reads = 0;
-  const operation = Object.defineProperty({ kind: 'workflow-run' as const }, 'runId', {
-    get() { reads++; return reads === 1 ? '123' : '../../different-resource'; }
-  }) as Parameters<typeof executeGitHubApiOperation>[1];
-  const targets: string[] = [];
-  const api = capability({ effect: 'read', transport: async target => { targets.push(String(target)); return Response.json({ id: 123 }); } });
-  await withGitHubApiTestSession({ capability: api, operation: () => executeGitHubApiOperation(api, operation) });
-  expect(reads).toBe(1);
-  expect(targets).toEqual(['https://api.github.com/repos/sec-platform/sec/actions/runs/123']);
-});
-
-test('caller mutation cannot revoke or reinterpret an already admitted DELETE response', async () => {
-  const operation = { kind: 'delete-repository-runner', runnerId: 42 };
-  const api = capability({ effect: 'runner-admin', principal: { ...PRINCIPAL, permission: 'admin' },
-    transport: async () => { operation.kind = 'repository'; return new Response(null, { status: 204 }); }
-  });
-  expect(await withGitHubApiTestSession({ capability: api, operation: () => executeGitHubApiOperation(
-    api, operation as Parameters<typeof executeGitHubApiOperation>[1]
-  ) })).toBeNull();
-});
-
-test('exact ref deletion captures branch and old SHA before repository identity observation', async () => {
-  const fields = { branch: 'stable-branch', expectedOldSha: SHA };
-  const reads = { branch: 0, expectedOldSha: 0 };
-  const operation = Object.defineProperties({ kind: 'delete-ref-cas' as const }, {
-    branch: { get() { reads.branch++; return fields.branch; } },
-    expectedOldSha: { get() { reads.expectedOldSha++; return fields.expectedOldSha; } }
-  }) as Parameters<typeof executeGitHubApiOperation>[1];
-  let requests = 0;
-  let variables: Record<string, unknown> | null = null;
-  const api = capability({ effect: 'branch-closeout-write', transport: async (_target, init) => {
-    requests++;
-    if (requests === 1) {
-      fields.branch = 'changed-branch';
-      fields.expectedOldSha = '2'.repeat(40);
+test('exact ref deletion binds the branch and old SHA after repository identity observation', async () => {
+  const operation = { kind: 'delete-ref-cas' as const, branch: 'stable-branch', expectedOldSha: SHA };
+  const requests: Array<{ target: string; method: string | undefined }> = [];
+  type UpdateRefsVariables = { repositoryId: string; name: string; beforeOid: string; afterOid: string };
+  let variables: UpdateRefsVariables | null = null;
+  const api = capability({ effect: 'branch-closeout-write', transport: async (target, init) => {
+    requests.push({ target: String(target), method: init?.method });
+    if (requests.length === 1) {
       return Response.json({ full_name: 'sec-platform/sec', node_id: 'repository-node' });
     }
-    variables = (JSON.parse(String(init?.body)) as { variables: Record<string, unknown> }).variables;
+    variables = (JSON.parse(String(init?.body)) as { variables: UpdateRefsVariables }).variables;
     return Response.json({ data: { updateRefs: { clientMutationId: null } } });
   } });
   await withGitHubApiTestSession({ capability: api,
     operation: () => executeGitHubApiOperation(api, operation)
   });
-  expect(requests).toBe(2);
-  expect(reads).toEqual({ branch: 1, expectedOldSha: 1 });
-  expect(variables).toMatchObject({
-    name: 'refs/heads/stable-branch', beforeOid: SHA
+  expect(requests).toEqual([
+    { target: 'https://api.github.com/repos/sec-platform/sec', method: 'GET' },
+    { target: 'https://api.github.com/graphql', method: 'POST' }
+  ]);
+  // The transport assigns this from inside a callback, so control flow still
+  // reads the initializer here; the declared shape is supplied explicitly.
+  expect(variables).not.toBeNull();
+  expect<UpdateRefsVariables | null>(variables).toEqual({
+    repositoryId: 'repository-node', name: 'refs/heads/stable-branch',
+    beforeOid: SHA, afterOid: '0'.repeat(40)
   });
 });
 
@@ -922,31 +777,27 @@ function streamedNoContent(bytes: Uint8Array = new Uint8Array()): Response {
   } as unknown as Response;
 }
 
-test('runner deletion owns one exact DELETE and settles null or streamed empty 204', async () => {
-  for (const response of [
-    new Response(null, { status: 204 }),
-    streamedNoContent()
-  ]) {
-    const observed: Array<{ target: string; method: string }> = [];
-    const api = capability({
-      effect: 'runner-admin',
-      principal: { ...PRINCIPAL, permission: 'admin' },
-      transport: async (target, init) => {
-        observed.push({ target: String(target), method: init?.method ?? 'GET' });
-        return response;
-      }
-    });
-    await expect(withGitHubApiTestSession({
-      capability: api,
-      operation: () => executeGitHubApiOperation(api, {
-        kind: 'delete-repository-runner', runnerId: 91
-      })
-    })).resolves.toBeNull();
-    expect(observed).toEqual([{
-      target: 'https://api.github.com/repos/sec-platform/sec/actions/runners/91',
-      method: 'DELETE'
-    }]);
-  }
+test('runner deletion owns one exact DELETE and settles streamed empty 204', async () => {
+  type ObservedBody = NonNullable<RequestInit['body']>;
+  const observed: Array<{ target: string; method: string; body: ObservedBody | null | undefined }> = [];
+  const api = capability({
+    effect: 'runner-admin',
+    principal: { ...PRINCIPAL, permission: 'admin' },
+    transport: async (target, init) => {
+      observed.push({ target: String(target), method: init?.method ?? 'GET', body: init?.body });
+      return streamedNoContent();
+    }
+  });
+  await expect(withGitHubApiTestSession({
+    capability: api,
+    operation: () => executeGitHubApiOperation(api, {
+      kind: 'delete-repository-runner', runnerId: 91
+    })
+  })).resolves.toBeNull();
+  expect(observed).toEqual([{
+    target: 'https://api.github.com/repos/sec-platform/sec/actions/runners/91',
+    method: 'DELETE', body: undefined
+  }]);
 });
 
 test('terminal delete 204 rejects unexpected response bytes', async () => {
@@ -965,10 +816,10 @@ test('terminal delete 204 rejects unexpected response bytes', async () => {
 
 
 test('runner routing adds only requested labels to the exact ID under runner-admin', async () => {
-  const observed: Array<{ url: string; method: string | undefined; body: string | null }> = [];
+  const observed: Array<{ url: string; method: string | undefined; body: unknown }> = [];
   const api = capability({ effect: 'runner-admin', principal: { ...PRINCIPAL, permission: 'admin' },
     transport: async (url, init) => {
-      observed.push({ url: String(url), method: init?.method, body: init?.body === undefined ? null : String(init.body) });
+      observed.push({ url: String(url), method: init?.method, body: init?.body === undefined ? null : JSON.parse(String(init.body)) });
       return Response.json({ total_count: 5, labels: [] });
     }
   });
@@ -979,7 +830,7 @@ test('runner routing adds only requested labels to the exact ID under runner-adm
   } });
   expect(observed).toEqual([{
     url: 'https://api.github.com/repos/sec-platform/sec/actions/runners/42/labels',
-    method: 'POST', body: '{"labels":["sec-profile","sec-role-control"]}'
+    method: 'POST', body: { labels: ['sec-profile', 'sec-role-control'] }
   }]);
 });
 

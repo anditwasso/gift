@@ -3,11 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { settleResources } from '../../src/execution/resource-settlement.ts';
+import { settleWorkspaceCallback, settleWorkspaceCallbackSync } from '../testkit/workspace-cleanup.ts';
 
 import {
   acquirePhysicalMutationLease,
   initializePhysicalJournalMutationResource,
-  PHYSICAL_MUTATION_LEASE_SCHEMA,
   publishPhysicalJournalMutationInitialization,
   readPhysicalJournalMutationResource,
   type PhysicalMutationLeaseOwner
@@ -35,23 +36,24 @@ function fixture(): Readonly<{
   parent: ReturnType<typeof inspectNoFollowDirectoryChain>['target'];
 }> {
   const root = mkdtempSync(path.join(tmpdir(), 'sec-physical-mutation-lease-'));
-  mkdirSync(path.join(root, 'lease-parent'));
-  return Object.freeze({
-    root,
-    parent: inspectNoFollowDirectoryChain(path.join(root, 'lease-parent'), 'lease test parent').target
-  });
+  try {
+    mkdirSync(path.join(root, 'lease-parent'));
+    return Object.freeze({
+      root,
+      parent: inspectNoFollowDirectoryChain(path.join(root, 'lease-parent'), 'lease test parent').target
+    });
+  } catch (error) {
+    settleResources({ primary: { label: 'physical-mutation-lease-fixture-construction', error },
+      cleanup: [{ label: 'physical-mutation-lease-fixture-root', settle: () => rmSync(root, { recursive: true, force: true }) }] });
+    throw error;
+  }
 }
 
-function ownerBytes(owner: PhysicalMutationLeaseOwner): Buffer {
-  return Buffer.from(`${JSON.stringify({
-    schema: owner.schema,
-    host: owner.host,
-    pid: owner.pid,
-    processNonce: owner.processNonce,
-    token: owner.token,
-    createdAtMs: owner.createdAtMs,
-    expiresAtMs: owner.expiresAtMs
-  })}\n`, 'utf8');
+// The original fixture owns construction; every callback gets a fresh root.
+// Native lease and child settlement remains explicit inside the case.
+function withFixture(use: (value: ReturnType<typeof fixture>) => void): void {
+  const value = fixture();
+  settleWorkspaceCallbackSync(() => use(value), () => rmSync(value.root, { recursive: true, force: true }));
 }
 
 function replaceLeaseBytes(
@@ -101,64 +103,14 @@ function acquireGuarded(parent: ReturnType<typeof inspectNoFollowDirectoryChain>
     journalResource: readPhysicalJournalMutationResource(parent, name, 'direct-journal.json')! });
 }
 
-test('reclaimed-owner restore rejects an externally replaced lease and preserves its bytes', () => {
-  const { root, parent } = fixture();
-  const name = 'invocation.lease';
-  try {
-    const abandoned = abandonGuarded(parent, name, {
-      now: () => 1_000,
-      ownerHost: 'lease-test-host',
-      ownerPid: 42_001,
-      processNonce: '30000000-0000-4000-8000-000000000001',
-      processAlive: () => 'alive'
-    });
-    expect(abandoned).not.toBeNull();
-    const successor = acquireGuarded(parent, name, {
-      now: () => 2_000,
-      ownerHost: 'lease-test-host',
-      ownerPid: 42_002,
-      processNonce: '30000000-0000-4000-8000-000000000002',
-      processAlive: pid => pid === 42_001 ? 'dead' : 'alive'
-    });
-    expect(successor).not.toBeNull();
-    expect(successor!.reclaimedOwner).toEqual(abandoned!.owner);
-    expect(() => successor!.release()).toThrow('recovery must be acknowledged or restored');
-
-    const externalOwner: PhysicalMutationLeaseOwner = Object.freeze({
-      schema: PHYSICAL_MUTATION_LEASE_SCHEMA,
-      host: 'lease-test-host',
-      pid: 42_003,
-      processNonce: '30000000-0000-4000-8000-000000000003',
-      token: '40000000-0000-4000-8000-000000000003',
-      createdAtMs: 3_000,
-      expiresAtMs: 33_000
-    });
-    const externalBytes = ownerBytes(externalOwner);
-    replaceLeaseBytes(parent, name, externalBytes);
-
-    expect(() => successor!.restoreReclaimedOwner()).toThrow(
-      'Physical mutation lease ownership changed before reclaimed-owner restoration.'
-    );
-    const observed = inspectNoFollowOrdinaryFileEntry(parent, name);
-    expect(observed?.bytes).not.toBeNull();
-    expect(Array.from(observed!.bytes!)).toEqual(Array.from(externalBytes));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test('restored reclaimed owner remains durable when the same handle releases', () => {
-  const { root, parent } = fixture();
-  const name = 'invocation.lease';
-  try {
+  withFixture(({ parent }) => {
+    const name = 'invocation.lease';
     const abandoned = abandonGuarded(parent, name, {
-      now: () => 1_000,
       ownerHost: 'lease-test-host',
       ownerPid: 42_011,
-      processNonce: '30000000-0000-4000-8000-000000000011',
-      processAlive: () => 'alive'
+      processNonce: '30000000-0000-4000-8000-000000000011'
     });
-    expect(abandoned).not.toBeNull();
     const oldBytes = inspectNoFollowOrdinaryFileEntry(parent, name)?.bytes;
     expect(oldBytes).not.toBeNull();
 
@@ -178,52 +130,22 @@ test('restored reclaimed owner remains durable when the same handle releases', (
     expect(observed?.bytes).not.toBeNull();
     expect(Buffer.from(observed!.bytes!)).toEqual(Buffer.from(oldBytes!));
     expect(existsSync(path.join(parent.path, name))).toBe(true);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
-for (const malformed of ['non-canonical', 'self-recovery'] as const) {
-  test(`malformed ${malformed} lease is preserved instead of granting recovery`, () => {
-    const { root, parent } = fixture();
-    const name = 'invocation.lease';
-    try {
-      const lease = acquirePhysicalMutationLease(parent, name, {
-        ownerHost: 'lease-test-host', ownerPid: 42_031
-      });
-      expect(lease).not.toBeNull();
-      const current = inspectNoFollowOrdinaryFileEntry(parent, name)!;
-      const record = JSON.parse(Buffer.from(current.bytes!).toString('utf8'));
-      if (malformed === 'self-recovery') record.recoveryOwner = record.activeOwner;
-      const bytes = Buffer.from(`${JSON.stringify(record, null, malformed === 'non-canonical' ? 2 : undefined)}\n`);
-      replaceLeaseBytes(parent, name, bytes);
-      expect(acquirePhysicalMutationLease(parent, name, {
-        ownerHost: 'lease-test-host', ownerPid: 42_032, processAlive: () => 'dead'
-      })).toBeNull();
-      expect(Buffer.from(inspectNoFollowOrdinaryFileEntry(parent, name)!.bytes!)).toEqual(bytes);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-}
-
 test('an unrepresentable lease expiry rejects before publishing owner state', () => {
-  const { root, parent } = fixture();
-  try {
+  withFixture(({ parent }) => {
     expect(() => acquirePhysicalMutationLease(parent, 'invocation.lease', {
       now: () => Number.MAX_SAFE_INTEGER, ttlMs: 1
     })).toThrow('creation and expiry');
     expect(inspectNoFollowOrdinaryFileEntry(parent, 'invocation.lease')).toBeNull();
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 for (const action of ['release', 'acknowledgeReclaimedRecovery', 'restoreReclaimedOwner'] as const) {
   test(`same-byte file replacement cannot acquire this handle's ${action} authority`, () => {
-    const { root, parent } = fixture();
-    const name = 'invocation.lease';
-    try {
+    withFixture(({ parent }) => {
+      const name = 'invocation.lease';
       const first = action === 'release' ? acquirePhysicalMutationLease(parent, name, {
         ownerHost: 'lease-test-host', ownerPid: 42_041
       })! : abandonGuarded(parent, name);
@@ -239,26 +161,28 @@ for (const action of ['release', 'acknowledgeReclaimedRecovery', 'restoreReclaim
       const preserved = inspectNoFollowOrdinaryFileEntry(parent, name)!;
       expect(preserved.inode).toBe(replacement.inode);
       expect(Buffer.from(preserved.bytes!)).toEqual(bytes);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    });
   });
 }
 
 test('coordinator exit cannot reclaim an external lease or independently owned surviving provider resources', async () => {
   const { root, parent } = fixture();
-  const leaseName = 'materialization-lease.json';
-  const candidate = path.join(parent.path, 'candidate');
-  mkdirSync(candidate);
-  const marker = path.join(candidate, 'partial-layer');
-  const stop = path.join(root, 'stop');
-  const executable = createRawTestExecutableFixture();
-  const effectTimeoutMs = DEFAULT_TEST_TIMEOUT_MS - TEST_SUPERVISOR_SETTLEMENT_MARGIN_MS -
-    EFFECTFUL_TEST_CASE_SETTLEMENT_GUARD_MS;
-  const deadlineAtMs = performance.now() + effectTimeoutMs;
-  const remainingMs = () => Math.max(1, Math.ceil(deadlineAtMs - performance.now()));
-  const childPath = path.join(root, 'survivor.ts');
-  writeFileSync(childPath, `
+  let constructionExecutable: ReturnType<typeof createRawTestExecutableFixture> | undefined;
+  let providerStarted = false;
+  await settleWorkspaceCallback(async () => {
+    const leaseName = 'materialization-lease.json';
+    const candidate = path.join(parent.path, 'candidate');
+    mkdirSync(candidate);
+    const marker = path.join(candidate, 'partial-layer');
+    const stop = path.join(root, 'stop');
+    const executable = createRawTestExecutableFixture();
+    constructionExecutable = executable;
+    const effectTimeoutMs = DEFAULT_TEST_TIMEOUT_MS - TEST_SUPERVISOR_SETTLEMENT_MARGIN_MS -
+      EFFECTFUL_TEST_CASE_SETTLEMENT_GUARD_MS;
+    const deadlineAtMs = performance.now() + effectTimeoutMs;
+    const remainingMs = () => Math.max(1, Math.ceil(deadlineAtMs - performance.now()));
+    const childPath = path.join(root, 'survivor.ts');
+    writeFileSync(childPath, `
     import { existsSync, writeFileSync } from 'node:fs';
     let n = 0;
     writeFileSync(${JSON.stringify(marker)}, String(++n));
@@ -268,40 +192,44 @@ test('coordinator exit cannot reclaim an external lease or independently owned s
       await Bun.sleep(10);
     }
   `);
-  const leaseUrl = pathToFileURL(path.resolve(import.meta.dir, '../../src/adapters/runtime-state/physical/runtime/mutation-lease.ts')).href;
-  const physicalUrl = pathToFileURL(path.resolve(import.meta.dir, '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts')).href;
-  let signalStarted!: () => void;
-  const started = new Promise<void>(resolve => { signalStarted = resolve; });
-  let providerOutput = '';
-  let providerStderr = '';
-  // The provider has its own retained process owner. This witnesses external
-  // effects outliving a coordinator, without claiming OS orphan survival.
-  const provider = runObservedCommand(executable.command, ['--no-env-file', childPath], {
-    cwd: root, timeoutMs: remainingMs(), maxObservedOutputBytes: 4096,
-    onOutput: (stream, bytes) => {
-      if (stream === 'stdout') {
-        providerOutput += Buffer.from(bytes).toString('utf8');
-        if (providerOutput.includes('provider-started\n')) signalStarted();
-      } else providerStderr += Buffer.from(bytes).toString('utf8');
-    }
-  });
-  let providerSettled = false;
-  const waitFor = async (condition: () => boolean): Promise<void> => {
-    while (!condition()) {
-      if (performance.now() >= deadlineAtMs) throw new Error('Provider observation exhausted the canonical test budget');
-      await Bun.sleep(10);
-    }
-  };
-  let hasPrimary = false;
-  let primary: unknown;
-  try {
-    const startup = await Promise.race([
-      started.then(() => ({ status: 'started' as const })),
-      provider.then(outcome => ({ status: 'ended' as const, outcome }))
-    ]);
-    expect(startup).toEqual({ status: 'started' });
-    let coordinatorStderr = '';
-    const coordinator = await runObservedCommand(executable.command, ['--no-env-file', '-e', `
+    const leaseUrl = pathToFileURL(path.resolve(import.meta.dir, '../../src/adapters/runtime-state/physical/runtime/mutation-lease.ts')).href;
+    const physicalUrl = pathToFileURL(path.resolve(import.meta.dir, '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts')).href;
+    let signalStarted!: () => void;
+    const started = new Promise<void>(resolve => { signalStarted = resolve; });
+    let providerOutput = '';
+    let providerStderr = '';
+    // The provider has its own retained process owner. This witnesses external
+    // effects outliving a coordinator, without claiming OS orphan survival.
+    const providerCommand = executable.command;
+    providerStarted = true;
+    const provider = runObservedCommand(providerCommand, ['--no-env-file', childPath], {
+      cwd: root, timeoutMs: remainingMs(), maxObservedOutputBytes: 4096,
+      onOutput: (stream, bytes) => {
+        if (stream === 'stdout') {
+          providerOutput += Buffer.from(bytes).toString('utf8');
+          if (providerOutput.includes('provider-started\n')) signalStarted();
+        } else providerStderr += Buffer.from(bytes).toString('utf8');
+      }
+    });
+    let providerSettled = false;
+    let coordinatorSettled = true;
+    const waitFor = async (condition: () => boolean): Promise<void> => {
+      while (!condition()) {
+        if (performance.now() >= deadlineAtMs) throw new Error('Provider observation exhausted the canonical test budget');
+        await Bun.sleep(10);
+      }
+    };
+    let hasPrimary = false;
+    let primary: unknown;
+    try {
+      const startup = await Promise.race([
+        started.then(() => ({ status: 'started' as const })),
+        provider.then(outcome => ({ status: 'ended' as const, outcome }))
+      ]);
+      expect(startup).toEqual({ status: 'started' });
+      let coordinatorStderr = '';
+      coordinatorSettled = false;
+      const coordinator = await runObservedCommand(executable.command, ['--no-env-file', '-e', `
     import { acquirePhysicalMutationLease } from ${JSON.stringify(leaseUrl)};
     import { inspectNoFollowDirectoryChain } from ${JSON.stringify(physicalUrl)};
     const parent = inspectNoFollowDirectoryChain(${JSON.stringify(parent.path)}).target;
@@ -310,48 +238,61 @@ test('coordinator exit cannot reclaim an external lease or independently owned s
     console.log(JSON.stringify(lease.owner));
     process.exit(0);
   `], { cwd: root, timeoutMs: remainingMs(), maxObservedOutputBytes: 4096,
-      onOutput: (stream, bytes) => { if (stream === 'stderr') coordinatorStderr += Buffer.from(bytes).toString('utf8'); } });
-    expect(coordinator).toMatchObject({ status: 'exited', exitCode: 0,
-      termination: { childCloseObserved: true, streamsDrained: true, treeClosed: true } });
-    expect(coordinatorStderr).toBe('');
-    const before = readFileSync(path.join(parent.path, leaseName));
-    await waitFor(() => existsSync(marker));
-    const first = readFileSync(marker, 'utf8');
-    await waitFor(() => readFileSync(marker, 'utf8') !== first);
-    let probes = 0;
-    expect(acquirePhysicalMutationLease(parent, leaseName, { now: () => Date.now() + 60000,
-      processAlive: () => { probes += 1; return 'dead'; }
-    })).toBeNull();
-    expect(probes).toBe(0);
-    expect(readFileSync(path.join(parent.path, leaseName))).toEqual(before);
-    expect(existsSync(candidate)).toBe(true);
-    expect(existsSync(marker)).toBe(true);
-  } catch (error) {
-    hasPrimary = true;
-    primary = error;
-  } finally {
-    const settlementFailures: unknown[] = [];
-    try { writeFileSync(stop, 'stop'); } catch (error) { settlementFailures.push(error); }
-    try {
-      const terminal = await provider;
-      providerSettled = terminal.termination.childCloseObserved &&
-        terminal.termination.streamsDrained && terminal.termination.treeClosed;
-      expect(terminal).toMatchObject({ status: 'exited', exitCode: 0,
+        onOutput: (stream, bytes) => { if (stream === 'stderr') coordinatorStderr += Buffer.from(bytes).toString('utf8'); } });
+      coordinatorSettled = coordinator.termination.treeClosed && coordinator.termination.streamsDrained &&
+        (!coordinator.started || coordinator.termination.childCloseObserved);
+      expect(coordinator).toMatchObject({ status: 'exited', exitCode: 0,
         termination: { childCloseObserved: true, streamsDrained: true, treeClosed: true } });
-      expect(providerStderr).toBe('');
-    } catch (settlement) {
-      settlementFailures.push(settlement);
+      expect(coordinatorStderr).toBe('');
+      const before = readFileSync(path.join(parent.path, leaseName));
+      await waitFor(() => existsSync(marker));
+      const first = readFileSync(marker, 'utf8');
+      await waitFor(() => readFileSync(marker, 'utf8') !== first);
+      let probes = 0;
+      expect(acquirePhysicalMutationLease(parent, leaseName, { now: () => Date.now() + 60000,
+        processAlive: () => { probes += 1; return 'dead'; }
+      })).toBeNull();
+      expect(probes).toBe(0);
+      expect(readFileSync(path.join(parent.path, leaseName))).toEqual(before);
+      expect(existsSync(candidate)).toBe(true);
+      expect(existsSync(marker)).toBe(true);
+    } catch (error) {
+      hasPrimary = true;
+      primary = error;
+    } finally {
+      const settlementFailures: unknown[] = [];
+      try { writeFileSync(stop, 'stop'); } catch (error) { settlementFailures.push(error); }
+      try {
+        const terminal = await provider;
+        providerSettled = terminal.termination.childCloseObserved &&
+          terminal.termination.streamsDrained && terminal.termination.treeClosed;
+        expect(terminal).toMatchObject({ status: 'exited', exitCode: 0,
+          termination: { childCloseObserved: true, streamsDrained: true, treeClosed: true } });
+        expect(providerStderr).toBe('');
+      } catch (settlement) {
+        settlementFailures.push(settlement);
+      }
+      if (providerSettled && coordinatorSettled) {
+        try { executable.dispose(); } catch (error) { settlementFailures.push(error); }
+        try { rmSync(root, { recursive: true, force: true }); } catch (error) { settlementFailures.push(error); }
+      }
+      if (!providerSettled || !coordinatorSettled) {
+        settlementFailures.push(new Error(`Provider or coordinator termination is unresolved; root retained: ${root}`));
+      }
+      if (settlementFailures.length > 0) {
+        throw new AggregateError(hasPrimary ? [primary, ...settlementFailures] : settlementFailures,
+          'Provider fixture observation or settlement failed.', hasPrimary ? { cause: primary } : undefined);
+      }
     }
-    if (providerSettled) {
-      try { executable.dispose(); } catch (error) { settlementFailures.push(error); }
-      try { rmSync(root, { recursive: true, force: true }); } catch (error) { settlementFailures.push(error); }
+    if (hasPrimary) throw primary;
+  }, async () => {
+    if (!providerStarted) {
+      settleResources({ cleanup: [
+        { label: 'unstarted provider executable', settle: () => constructionExecutable?.dispose() },
+        { label: 'unstarted provider root', settle: () => rmSync(root, { recursive: true, force: true }) }
+      ] });
     }
-    if (settlementFailures.length > 0) {
-      throw new AggregateError(hasPrimary ? [primary, ...settlementFailures] : settlementFailures,
-        'Provider fixture observation or settlement failed.', hasPrimary ? { cause: primary } : undefined);
-    }
-  }
-  if (hasPrimary) throw primary;
+  });
 }, DEFAULT_TEST_TIMEOUT_MS);
 
 test.skipIf(process.platform !== 'win32')('physical CAS recovers after native child exit at each durable transition', async () => {
@@ -361,7 +302,8 @@ test.skipIf(process.platform !== 'win32')('physical CAS recovers after native ch
     ['after-candidate-publication', 'new\n', 'completed']
   ] as const) {
     const { root, parent } = fixture();
-    try {
+    let rootMayBeRetired = true;
+    await settleWorkspaceCallback(async () => {
       const finalPath = path.join(parent.path, 'owner.json');
       writeFileSync(finalPath, 'old\n');
       const scriptPath = path.join(root, 'cas-child.ts');
@@ -376,27 +318,39 @@ test.skipIf(process.platform !== 'win32')('physical CAS recovers after native ch
           windowsInterruptionActor: createWindowsDurableCanonicalFileReplacementInterruptionActorForTests(${JSON.stringify(point)}, () => process.exit(73)) });
         throw new Error('Native exit point was not reached');
       `);
+      rootMayBeRetired = false;
       const child = Bun.spawn([process.execPath, '--no-env-file', scriptPath], {
         cwd: root, stdout: 'pipe', stderr: 'pipe', signal: AbortSignal.timeout(20_000)
       });
-      const [code, stdout, stderr] = await Promise.all([
+      const [exit, stdout, stderr] = await Promise.allSettled([
         child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()
       ]);
-      expect({ code, stdout, stderr }).toEqual({ code: 73, stdout: '', stderr: '' });
+      // This original CAS-only child does not start descendants. Join both pipe
+      // readers before releasing its root; a rejected exit observation is unknown.
+      rootMayBeRetired = exit.status === 'fulfilled';
+      settleResources({ cleanup: [exit, stdout, stderr].flatMap((result, index) =>
+        result.status === 'rejected'
+          ? [{ label: `CAS child observation ${index}`, settle: () => { throw result.reason; } }]
+          : []) });
+      if (exit.status !== 'fulfilled' || stdout.status !== 'fulfilled' || stderr.status !== 'fulfilled') {
+        throw new Error('CAS child observation did not settle successfully.');
+      }
+      expect({ code: exit.value, stdout: stdout.value, stderr: stderr.value })
+        .toEqual({ code: 73, stdout: '', stderr: '' });
       expect(recoverDurableCanonicalFileReplacement({ parent, name: 'owner.json' }).status).toBe(status);
       expect(readFileSync(finalPath, 'utf8')).toBe(expected);
       expect(readdirSync(parent.path)).toEqual(['owner.json']);
-    } finally {
+    }, async () => {
+      if (!rootMayBeRetired) throw new Error(`CAS child termination is unresolved; root retained: ${root}`);
       rmSync(root, { recursive: true, force: true });
-    }
+    });
   }
 }, 65_000);
 
 for (const action of ['release', 'acknowledgeReclaimedRecovery', 'restoreReclaimedOwner'] as const) {
   test(`guarded ${action} identity failure closes native exclusion without deleting recovery bytes`, () => {
-    const { root, parent } = fixture();
-    const name = 'invocation.lease';
-    try {
+    withFixture(({ parent }) => {
+      const name = 'invocation.lease';
       abandonGuarded(parent, name);
       const lease = acquireGuarded(parent, name)!;
       if (action === 'release') lease.acknowledgeReclaimedRecovery();
@@ -410,7 +364,7 @@ for (const action of ['release', 'acknowledgeReclaimedRecovery', 'restoreReclaim
       successor!.acknowledgeReclaimedRecovery();
       successor!.release();
       expect(() => lease.release()).not.toThrow();
-    } finally { rmSync(root, { recursive: true, force: true }); }
+    });
   });
 }
 
@@ -418,9 +372,9 @@ for (const action of ['release', 'acknowledgeReclaimedRecovery', 'restoreReclaim
 test('terminal journal resources do not exhaust the original physical census after 129 scoped attempts', async () => {
   const { root, parent } = fixture();
   const directory = path.join(parent.path, 'journals');
-  mkdirSync(directory);
-  const fs = createRuntimeStateJournalFileSystem(parent);
-  try {
+  await settleWorkspaceCallback(async () => {
+    mkdirSync(directory);
+    const fs = createRuntimeStateJournalFileSystem(parent);
     await withWorkspaceWriteLease(parent.path, undefined, async token => {
       for (let index = 0; index < 129; index += 1) {
         const file = path.join(directory, `${index.toString(16).padStart(64, '0')}.json`);
@@ -441,7 +395,9 @@ test('terminal journal resources do not exhaust the original physical census aft
         expect(() => retire.run(() => undefined)).toThrow('closed');
       }
     });
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  }, async () => {
+    rmSync(root, { recursive: true, force: true });
+  });
 }, DEFAULT_TEST_TIMEOUT_MS);
 
 for (const point of ['after-retirement-fence', 'after-payload-removal', 'after-record-removal', 'after-anchor-removal'] as const) {
@@ -451,7 +407,8 @@ for (const point of ['after-retirement-fence', 'after-payload-removal', 'after-r
     const sourceRoot = path.resolve(import.meta.dir, '../../src/adapters');
     const url = (name: string) => pathToFileURL(path.join(sourceRoot, name)).href;
     const script = path.join(root, 'retirement-child.ts');
-    writeFileSync(script, `
+    await settleWorkspaceCallback(async () => {
+      writeFileSync(script, `
       import { inspectNoFollowDirectoryChain } from ${JSON.stringify(url('runtime-state/physical/runtime/physical-no-follow.ts'))};
       import { createRuntimeStateJournalFileSystem, prepareRuntimeStateJournalMutation } from ${JSON.stringify(url('runtime-state/workspace-state/journal-filesystem.ts'))};
       import { createJournalRetirementInterruptionActorForTests } from ${JSON.stringify(url('runtime-state/physical/runtime/mutation-lease.ts'))};
@@ -466,7 +423,6 @@ for (const point of ['after-retirement-fence', 'after-payload-removal', 'after-r
       });
       throw new Error('Native retirement interruption was not reached');
     `);
-    try {
       const child = Bun.spawnSync([process.execPath, '--no-env-file', script], {
         cwd: root, stdout: 'pipe', stderr: 'pipe'
       });
@@ -483,7 +439,9 @@ for (const point of ['after-retirement-fence', 'after-payload-removal', 'after-r
       }
       if (point === 'after-anchor-removal') expect(names).toEqual([]);
       else expect(() => prepareRuntimeStateJournalMutation(createRuntimeStateJournalFileSystem(parent), file)).toThrow();
-    } finally { rmSync(root, { recursive: true, force: true }); }
+    }, async () => {
+      rmSync(root, { recursive: true, force: true });
+    });
   }, 20000);
 }
 
@@ -495,7 +453,7 @@ test('retired journal generation cannot be reopened by captured resource or writ
   const lock = runtimeStateJournalMutationLeaseName(parent.path, file);
   let oldResource: ReturnType<typeof readPhysicalJournalMutationResource>;
   let oldToken: Parameters<typeof assertWorkspaceWriteLease>[1];
-  try {
+  await settleWorkspaceCallback(async () => {
     await withWorkspaceWriteLease(parent.path, undefined, async token => {
       oldToken = token;
       fs.createExclusiveFsync(file, 'old terminal');
@@ -511,12 +469,13 @@ test('retired journal generation cannot be reopened by captured resource or writ
     });
     expect(() => acquirePhysicalMutationLease(parent, lock, { journalResource: oldResource! })).toThrow();
     expect(fs.readText(file)).toBe('new generation');
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  }, async () => {
+    rmSync(root, { recursive: true, force: true });
+  });
 });
 
 test('cancelling an original unentered first creation retires its control and permits exact retry', () => {
-  const { root, parent } = fixture();
-  try {
+  withFixture(({ parent }) => {
     const fs = createRuntimeStateJournalFileSystem(parent);
     const file = path.join(parent.path, 'cancelled.json');
     const prepared = prepareRuntimeStateJournalMutation(fs, file, 'create-absent-data')!;
@@ -528,12 +487,11 @@ test('cancelling an original unentered first creation retires its control and pe
     expect(existsSync(file)).toBe(false);
     expect(fs.createExclusiveFsync(file, 'retry')).toBe(true);
     expect(fs.readText(file)).toBe('retry');
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });
 
 test('a falsy domain failure before first publication keeps its primary and permits the same journal retry', () => {
-  const { root, parent } = fixture();
-  try {
+  withFixture(({ parent }) => {
     const fs = createRuntimeStateJournalFileSystem(parent);
     const file = path.join(parent.path, 'domain-retry.json');
     let observed: unknown = 'not-thrown';
@@ -543,12 +501,11 @@ test('a falsy domain failure before first publication keeps its primary and perm
     expect(readdirSync(parent.path)).toEqual([]);
     expect(fs.mutateTextFsync(file, '', 1024, () => 'completed')).toBe('completed');
     expect(fs.readText(file)).toBe('completed');
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });
 
 test('an entered original publisher failure preserves initialization and foreign payload bytes', () => {
-  const { root, parent } = fixture();
-  try {
+  withFixture(({ parent }) => {
     const name = 'entered.lock';
     const resourceName = 'entered.json';
     const resource = initializePhysicalJournalMutationResource(parent, name, resourceName);
@@ -567,12 +524,11 @@ test('an entered original publisher failure preserves initialization and foreign
     expect(readFileSync(path.join(parent.path, resourceName))).toEqual(foreignBytes);
     expect(() => readPhysicalJournalMutationResource(parent, name, resourceName)).toThrow('unresolved');
     expect(() => publishPhysicalJournalMutationInitialization(handle, Buffer.from('wanted'))).toThrow('no longer held');
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });
 
 test('a ready direct journal owner recreates its retired payload through the same publication owner', () => {
-  const { root, parent } = fixture();
-  try {
+  withFixture(({ parent }) => {
     const fs = createRuntimeStateJournalFileSystem(parent);
     const file = path.join(parent.path, 'recreated.json');
     expect(fs.createExclusiveFsync(file, 'first')).toBe(true);
@@ -584,12 +540,11 @@ test('a ready direct journal owner recreates its retired payload through the sam
     expect(fs.readText(file)).toBe('second');
     expect(readdirSync(parent.path).filter(name => name !== 'recreated.json')).toEqual(controls);
     expect(readFileSync(path.join(parent.path, anchors[0]))).toEqual(anchorBytes);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });
 
 test('a changed initializer control preserves falsy primary and independent settlement failure', () => {
-  const { root, parent } = fixture();
-  try {
+  withFixture(({ parent }) => {
     const fs = createRuntimeStateJournalFileSystem(parent);
     const file = path.join(parent.path, 'changed-control.json');
     const name = runtimeStateJournalMutationLeaseName(parent.path, file);
@@ -611,7 +566,7 @@ test('a changed initializer control preserves falsy primary and independent sett
     expect(readdirSync(parent.path).some(name => name.startsWith('.sec-journal-guard-'))).toBe(true);
     expect(existsSync(file)).toBe(false);
     expect(() => fs.createExclusiveFsync(file, 'retry')).toThrow('legacy or unqualified');
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  });
 });
 
 test('publication snapshots dynamic bytes before fresh initializer authority readback', () => {

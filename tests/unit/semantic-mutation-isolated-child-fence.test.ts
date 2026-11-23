@@ -11,9 +11,9 @@ import {
 } from '../../src/adapters/verification/isolation/isolated-verification-child-progress.ts';
 import {
   parseSemanticMutationIsolatedProgressTransportBytes,
-  SEMANTIC_MUTATION_ISOLATED_EXIT_CODES,
-  semanticMutationIsolatedProgressFrameText
+  SEMANTIC_MUTATION_ISOLATED_EXIT_CODES
 } from '../../src/assurance/verification/semantic-mutation/isolated-progress.ts';
+import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
 
 import { expect, test } from 'bun:test';
 
@@ -33,7 +33,7 @@ test('isolated semantic verification environment contains no ambient network or 
   expect(environment.PATH).toBe('');
   expect(Object.keys(environment).some((key) => /proxy|token|credential|secret/iu.test(key))).toBe(false);
   for (const key of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR']) {
-    expect(path.resolve(environment[key]!).startsWith(root)).toBe(true);
+    expect(path.resolve(environment[key]!).startsWith(`${root}${path.sep}`)).toBe(true);
   }
 });
 
@@ -83,6 +83,28 @@ test('generated bootstrap relocates to the staged root and emits exact progress 
         lastCheckpoint: 'core-import-started'
       }
     });
+    expect(await readdir(path.join(root, '.isolated-process', 'child'))).toEqual(['core-imported']);
+
+    // Independent protocol vectors avoid using the production frame writer as
+    // the parser's expected-value source.
+    const pendingFrames = [
+      'sec-isolated-progress/1 pending bootstrap-entered\n',
+      'sec-isolated-progress/1 committed bootstrap-entered\n',
+      'sec-isolated-progress/1 pending loader-entered\n'
+    ].join('');
+    expect(parseSemanticMutationIsolatedProgressTransportBytes(
+      new TextEncoder().encode(pendingFrames)
+    )).toEqual({
+      status: 'valid',
+      trace: {
+        checkpoints: ['bootstrap-entered'],
+        lastCheckpoint: 'bootstrap-entered',
+        pendingCheckpoint: 'loader-entered'
+      }
+    });
+    expect(parseSemanticMutationIsolatedProgressTransportBytes(
+      new TextEncoder().encode('ordinary child stdout\n')
+    )).toEqual({ status: 'protocol-error' });
   });
 });
 
@@ -102,30 +124,9 @@ test('generated bootstrap rejects a moved entrypoint before publishing progress 
 
 
 
-test('progress transport preserves committed and pending checkpoint state and rejects foreign stdout', () => {
-  const committed = [
-    semanticMutationIsolatedProgressFrameText('pending', 'bootstrap-entered'),
-    semanticMutationIsolatedProgressFrameText('committed', 'bootstrap-entered'),
-    semanticMutationIsolatedProgressFrameText('pending', 'loader-entered')
-  ].join('');
-  expect(parseSemanticMutationIsolatedProgressTransportBytes(
-    new TextEncoder().encode(committed)
-  )).toEqual({
-    status: 'valid',
-    trace: {
-      checkpoints: ['bootstrap-entered'],
-      lastCheckpoint: 'bootstrap-entered',
-      pendingCheckpoint: 'loader-entered'
-    }
-  });
-  expect(parseSemanticMutationIsolatedProgressTransportBytes(
-    new TextEncoder().encode('ordinary child stdout\n')
-  )).toEqual({ status: 'protocol-error' });
-});
-
 async function withGeneratedRuntime(run: (root: string, bootstrap: string) => Promise<void>): Promise<void> {
   const root = await mkdtemp(path.join(tmpdir(), 'sec-isolated-relocation-'));
-  try {
+  await settleWorkspaceCallback(async () => {
     const bootstrap = path.join(root, SEMANTIC_MUTATION_ISOLATED_BOOTSTRAP_RELATIVE_PATH);
     const files = [
       [bootstrap, semanticMutationIsolatedBootstrapBytes()],
@@ -136,6 +137,8 @@ async function withGeneratedRuntime(run: (root: string, bootstrap: string) => Pr
         })],
       [path.join(root, SEMANTIC_MUTATION_ISOLATED_RUNNER_CORE_RELATIVE_PATH),
         new TextEncoder().encode(
+          `import { writeFile } from 'node:fs/promises';\n` +
+          `await writeFile(${JSON.stringify(pathToFixture(root))}, 'imported');\n` +
           `if (process.cwd() !== ${JSON.stringify(root)}) process.exitCode = 93;\n`
         )]
     ] as const;
@@ -145,14 +148,19 @@ async function withGeneratedRuntime(run: (root: string, bootstrap: string) => Pr
     }
     await mkdir(path.join(root, '.isolated-process', 'child'), { recursive: true });
     await run(root, bootstrap);
-  } finally {
+  }, async () => {
     await rm(root, { recursive: true, force: true });
-  }
+  });
 }
 
 
-test('isolated runtime probe admits staging before dependency preparation', () => {
-  const runtimeModule = path.resolve(import.meta.dir, '../../src/adapters/toolchain/dependencies/runtime.ts');
+// The generated core writes this marker only when its import actually runs;
+// the child directory is the one the test inspects afterwards.
+function pathToFixture(root: string): string {
+  return path.join(root, '.isolated-process', 'child', 'core-imported');
+}
+
+test('isolated runtime probe admits staging before source resolution and sandbox checks', () => {
   const probeModule = path.resolve(import.meta.dir, '../../src/adapters/verification/run-semantic-mutation-isolated-child.ts');
   const sourcesModule = path.resolve(import.meta.dir, '../../src/adapters/verification/run-runtime-verification.ts');
   const sandboxModule = path.resolve(import.meta.dir, '../../src/adapters/verification/fast-suite-sandbox-capability.ts');
@@ -161,63 +169,52 @@ test('isolated runtime probe admits staging before dependency preparation', () =
     import { mkdir, mkdtemp, rm } from 'node:fs/promises';
     import { tmpdir } from 'node:os';
     import path from 'node:path';
-    const [runtimeModule, probeModule, sourcesModule, sandboxModule] = process.argv.slice(1);
-    const runtime = await import(runtimeModule);
-    let preparations = 0, sourceResolutions = 0, sandboxCalls = 0;
-    let removeDuringPreparation;
+    const [probeModule, sourcesModule, sandboxModule] = process.argv.slice(1);
+    let sourceResolutions = 0, sandboxCalls = 0;
+    let rejectSourceResolution = true;
     const sources = await import(sourcesModule);
     mock.module(sourcesModule, () => ({
       ...sources,
       resolveIsolatedRuntimeDependencySources: () => {
         sourceResolutions++;
+        if (rejectSourceResolution) throw new Error('source resolution intercepted');
         return { compilerModulesRoot: root, dependencyModules: root };
       }
     }));
     mock.module(sandboxModule, () => ({
       hasProvenFastSuiteProcessWideWriteSandbox: async () => { sandboxCalls++; return false; }
     }));
-    mock.module(runtimeModule, () => ({
-      ...runtime,
-      ensureCompilerDepsReady: async () => {
-        preparations++;
-        if (removeDuringPreparation) {
-          await rm(removeDuringPreparation, { recursive: true, force: true });
-          return;
-        }
-        throw new Error('dependency preparation intercepted');
-      }
-    }));
     const { probeSemanticMutationIsolatedRuntimeCapability: probe } = await import(probeModule);
     const root = await mkdtemp(path.join(tmpdir(), 'sec-probe-admission-'));
     const stage = path.join(root, '.sec', 'semantic-mutation', 'v1', 'transactions', 'a'.repeat(64), 'workspace');
     try {
       const observations = [];
-      for (const rejected of [root, stage]) {
-        const before = preparations;
-        observations.push({ result: await probe(rejected), preparationCalls: preparations - before });
-      }
+      const observe = async (candidate) => {
+        const before = sourceResolutions, beforeSandbox = sandboxCalls;
+        observations.push({ result: await probe(candidate),
+          sourceResolutions: sourceResolutions - before,
+          sandboxCalls: sandboxCalls - beforeSandbox });
+      };
+      for (const rejected of [root, stage]) await observe(rejected);
       await mkdir(stage, { recursive: true });
-      const before = preparations;
-      observations.push({ result: await probe(stage), preparationCalls: preparations - before });
-      removeDuringPreparation = stage;
-      const beforeRace = preparations;
-      observations.push({ result: await probe(stage), preparationCalls: preparations - beforeRace,
-        sourceResolutions, sandboxCalls });
+      await observe(stage);
+      rejectSourceResolution = false;
+      await observe(stage);
       console.log(JSON.stringify(observations));
     } finally { await rm(root, { recursive: true, force: true }); }
   `;
   const child = spawnSync(process.execPath, [
     '--no-env-file', '--no-install', '--eval', script, '--',
-    runtimeModule, probeModule, sourcesModule, sandboxModule
+    probeModule, sourcesModule, sandboxModule
   ], {
     encoding: 'utf8', timeout: 10_000
   });
   expect(child.error).toBeUndefined();
   expect(child.status, child.stderr).toBe(0);
   expect(JSON.parse(child.stdout)).toEqual([
-    { result: { status: 'unavailable' }, preparationCalls: 0 },
-    { result: { status: 'unavailable' }, preparationCalls: 0 },
-    { result: { status: 'unavailable' }, preparationCalls: 1 },
-    { result: { status: 'unavailable' }, preparationCalls: 1, sourceResolutions: 1, sandboxCalls: 0 }
+    { result: { status: 'unavailable' }, sourceResolutions: 0, sandboxCalls: 0 },
+    { result: { status: 'unavailable' }, sourceResolutions: 0, sandboxCalls: 0 },
+    { result: { status: 'unavailable' }, sourceResolutions: 1, sandboxCalls: 0 },
+    { result: { status: 'unavailable' }, sourceResolutions: 1, sandboxCalls: 1 }
   ]);
 });
