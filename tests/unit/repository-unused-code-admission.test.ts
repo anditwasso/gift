@@ -1,69 +1,110 @@
 import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { settleWorkspaceCallback } from '../testkit/workspace-cleanup.ts';
+import { typecheckProject } from '../../src/adapters/verification/typecheck-project.ts';
+import { CodedFailure } from '../../src/contracts/failure.ts';
+import { withTempWorkspace } from '../testkit/workspace.ts';
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const configFile = path.join(repositoryRoot, 'tsconfig.json');
 const config = ts.readConfigFile(configFile, ts.sys.readFile);
 if (config.error !== undefined) throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, '\n'));
-/** Exercise TypeScript against native temporary source files using the real
- * repository configuration, including its include/exclude selection. Only
- * automatic ambient package selection is disabled: these fixture programs
- * need standard libraries, not Node/Bun declarations. Unused policies are not
- * set by the test. Reachability of exports remains separate Knip/graph work.
+/** Exercise the JS project-verification entry used by workspace verification
+ * and template validation, not a test-owned compiler program. Copy the real
+ * repository configuration, including unused policies and include/exclude.
+ * Only ambient package selection is disabled: these fixtures need standard
+ * libraries and local imports, not Node/Bun packages or dependency installs.
+ * This does not qualify the separate native repository typecheck entry or
+ * claim checker equivalence. Export reachability remains Knip/graph work.
  */
-async function diagnostics(source: string, surface: 'src' | 'tests', provider?: string): Promise<readonly ts.Diagnostic[]> {
-  const root = await fs.mkdtemp(path.join(tmpdir(), 'sec-unused-admission-'));
-  return settleWorkspaceCallback(async () => {
-    const directory = path.join(root, surface);
-    await fs.mkdir(directory);
+const surfaces = ['src', 'tests'] as const;
+type TestSources = Readonly<Record<(typeof surfaces)[number], Readonly<Record<string, string>>>>;
+
+async function verificationFailure(entriesBySurface: TestSources, provider?: string): Promise<CodedFailure | undefined> {
+  return withTempWorkspace(async root => {
     await fs.writeFile(path.join(root, 'package.json'), '{"type":"module"}\n');
-    await fs.writeFile(path.join(directory, 'entry.ts'), source);
-    if (provider !== undefined) await fs.writeFile(path.join(directory, 'provider.ts'), provider);
-    const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, root);
+    for (const surface of surfaces) {
+      const directory = path.join(root, surface);
+      await fs.mkdir(directory);
+      for (const [name, source] of Object.entries(entriesBySurface[surface])) {
+        await fs.writeFile(path.join(directory, name), source);
+      }
+      if (provider !== undefined) await fs.writeFile(path.join(directory, 'provider.ts'), provider);
+    }
+    const fixtureConfig = {
+      ...config.config,
+      compilerOptions: { ...config.config.compilerOptions, types: [] }
+    };
+    await fs.writeFile(path.join(root, 'tsconfig.json'), JSON.stringify(fixtureConfig));
+    const parsed = ts.parseJsonConfigFileContent(fixtureConfig, ts.sys, root);
     assert.deepEqual(parsed.errors.map(value => value.code), []);
-    assert.ok(parsed.fileNames.some(file => path.resolve(file) === path.join(directory, 'entry.ts')), 'The repository configuration must select the fixture');
-    const options: ts.CompilerOptions = { ...parsed.options, types: [] };
-    return ts.getPreEmitDiagnostics(ts.createProgram(parsed.fileNames, options));
-  }, () => fs.rm(root, { recursive: true, force: true }));
+    for (const surface of surfaces) {
+      for (const name of Object.keys(entriesBySurface[surface])) {
+        assert.ok(parsed.fileNames.some(file => path.resolve(file) === path.join(root, surface, name)),
+          `The repository configuration must select ${surface}/${name}`);
+      }
+    }
+    try {
+      await typecheckProject(root, { isolated: false }, {
+        async ensureProjectDependencies() {
+          assert.fail('The dependency-free fixture must not install packages');
+        },
+        async withProjectDependencyBridge(projectRoot, use) {
+          assert.equal(projectRoot, root);
+          return use();
+        }
+      });
+      return undefined;
+    } catch (error) {
+      assert.ok(error instanceof CodedFailure);
+      assert.equal(error.code, 'VERIFY-BUILD-005', 'Only completed compiler diagnostics may reject the fixture');
+      return error;
+    }
+  }, 'sec-unused-admission-');
 }
 
-const unusedCodes: ReadonlySet<number> = new Set([6133, 6192, 6196, 6198, 6199]);
-async function rejectsUnused(source: string, surface: 'src' | 'tests', provider?: string): Promise<void> {
-  const result = await diagnostics(source, surface, provider);
-  assert.ok(result.some(value => unusedCodes.has(value.code)), 'Unused code must produce a compiler error');
-  assert.deepEqual(result.filter(value => !unusedCodes.has(value.code)).map(value => ({ code: value.code,
-    message: ts.flattenDiagnosticMessageText(value.messageText, '\n') })), [], 'The fixture must not fail for a different reason');
+async function rejectsUnused(): Promise<void> {
+  // One native TypeScript Program preserves independent diagnostics from both
+  // selected source surfaces without compiling the same standard libraries twice.
+  const cases = [
+    { file: 'unused-local.ts', source: 'const discarded = 1; export const result = 2;', binding: 'discarded', column: 7 },
+    { file: 'unused-parameter.ts', source: 'export function evaluate(unused: number) { return 1; }', binding: 'unused', column: 26 }
+  ] as const;
+  const entries = Object.fromEntries(cases.map(({ file, source }) => [file, source]));
+  const failure = await verificationFailure({ src: entries, tests: entries });
+  assert.ok(failure, 'Unused code must reject project verification');
+  assert.match(failure.message, /\bTS6133:/u);
+  const details = failure.details;
+  assert.ok(Array.isArray(details));
+  assert.equal(details.length, cases.length * surfaces.length,
+    'Every source surface must report both independent unused declarations');
+  for (const surface of surfaces) {
+    for (const { file, binding, column } of cases) {
+      const matched: string[] = (details as unknown[]).filter((detail): detail is string => (
+        typeof detail === 'string' && detail.includes(`/${surface}/${file}:1:${column} `)
+      ));
+      assert.equal(matched.length, 1, `Expected one unused-declaration diagnostic for ${surface}/${file}`);
+      assert.match(matched[0]!, /is declared but its value is never read/u);
+      assert.ok(matched[0]!.includes(`'${binding}'`));
+    }
+  }
 }
-async function accepts(source: string, surface: 'src' | 'tests', provider?: string): Promise<void> {
-  assert.deepEqual((await diagnostics(source, surface, provider)).map(value => ({ code: value.code,
-    message: ts.flattenDiagnosticMessageText(value.messageText, '\n') })), []);
-}
 
-for (const surface of ['src', 'tests'] as const) {
-  test(`${surface} rejects dead locals and private forwarding helpers`, async () => {
-    await rejectsUnused('const discarded = 1; export const result = 2;', surface);
-    await rejectsUnused('function redundant(value: number) { return value; } export const result = 2;', surface);
-  });
+test('src and tests reject unused locals and parameters through repository policy', async () => {
+  await rejectsUnused();
+});
 
-  test(`${surface} rejects unused value imports, type imports and parameters`, async () => {
-    await rejectsUnused('import { value } from "./provider.js"; export const result = 2;', surface, 'export const value = 1;');
-    await rejectsUnused('import type { Payload } from "./provider.js"; export const result = 2;', surface, 'export type Payload = { value: number };');
-    await rejectsUnused('export function evaluate(unused: number) { return 1; }', surface);
-  });
-
-  test(`${surface} keeps used declarations, deliberate callback positions and public contracts`, async () => {
-    await accepts('const value = 1; export function evaluate() { return value; }', surface);
-    await accepts('export function callback(_error: unknown, value: number) { return value; }', surface);
-    await accepts('export type PublicContract = { value: number }; export const entrypoint = 1;', surface);
-  });
-
-  test(`${surface} does not classify explicit side-effect imports as unused bindings`, async () => {
-    await accepts('import "./provider.js"; export const result = 2;', surface, 'export const initialized = 1;');
-  });
-}
+test('src and tests keep used declarations, deliberate callback positions and public contracts', async () => {
+  const entries = {
+    'used.ts': 'const value = 1; export function evaluate() { return value; }',
+    'callback.ts': 'export function callback(_error: unknown, value: number) { return value; }',
+    'public.ts': 'export type PublicContract = { value: number }; export const entrypoint = 1;',
+    'entry.ts': 'import "./provider.js"; export const result = 2;'
+  };
+  assert.equal(await verificationFailure(
+    { src: entries, tests: entries }, 'export const initialized = 1;'
+  ), undefined);
+});

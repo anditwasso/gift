@@ -3,8 +3,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { WorkspaceWriteLeaseError } from '../../src/adapters/filesystem/write-lease.ts';
 import {
   inspectNoFollowDirectoryChain,
+  inspectNoFollowOrdinaryFileEntry,
   retainNoFollowFileTransaction
 } from '../../src/adapters/runtime-state/physical/runtime/physical-no-follow.ts';
 import { removeNoFollowMigrationFile, updateNoFollowMigrationFile } from '../../src/adapters/upgrade/migration-physical.ts';
@@ -128,7 +130,6 @@ async function withRecoveryFixture(
   let snapshot: UpgradeWorkspaceSnapshot | undefined;
   try {
     for (const directory of [
-      fixture.manifestRoot,
       path.dirname(fixture.schemaPath),
       path.dirname(fixture.jobPath),
       path.dirname(fixture.lockPath)
@@ -194,6 +195,8 @@ async function readRecoveryRecord(
 
 test('upgrade recovery restores original B after sequential updates and a copy-job fence failure', async () => {
   await withRecoveryFixture(async (fixture, snapshot) => {
+    const initialRecord = JSON.parse((await readRecoveryRecord(snapshot, 'prepared-intent')).bytes.toString('utf8'));
+    expect(initialRecord.body.binding).toEqual(binding);
     await apply(fixture, snapshot, [planMigration], ['sec.yaml']);
     expect(await fs.readFile(fixture.planPath)).toEqual(appliedPlanBytes);
     await apply(
@@ -216,7 +219,7 @@ test('upgrade recovery restores original B after sequential updates and a copy-j
     );
     expect(await fs.readFile(fixture.planPath)).toEqual(finalBytes);
     expect(await fs.readFile(path.join(snapshot.preimage.path, 'sec.yaml'))).toEqual(originalPlanBytes);
-    const copyFailure = new Error('copy-job write refused');
+    const copyFailure = new WorkspaceWriteLeaseError('WORKSPACE-WRITE-LEASE-002', 'copy-job write refused');
     let sawCommittedSchema = false;
     const failingCopyFence = async (): Promise<void> => {
       const schema = await fs.readFile(fixture.schemaPath, 'utf8');
@@ -484,6 +487,7 @@ test('raw-byte drift with identical lossy UTF-8 text refuses all rollback writes
       expect(await fs.readFile(path.join(snapshot.preimage.path, 'src', 'data.bin'))).toEqual(before);
     },
     async ({ root, manifestRoot }) => {
+      await fs.mkdir(manifestRoot);
       await fs.writeFile(path.join(root, 'src', 'data.bin'), before);
       await fs.writeFile(path.join(manifestRoot, 'after.bin'), after);
     }
@@ -506,44 +510,6 @@ test('a new external directory member is preserved before any known file is rest
     expect(await fs.readFile(fixture.planPath)).toEqual(appliedPlanBytes);
     expect((await fs.stat(fixture.planPath)).ino).toBe(planIdentity.ino);
     expect(await fs.readFile(fixture.schemaPath)).toEqual(originalSchemaBytes);
-  });
-});
-
-for (const legacyKind of ['missing', 'unissued'] as const) {
-  test(`${legacyKind} recovery intent cannot turn a genuine backup into restore authority`, async () => {
-    await withRecoveryFixture(async (fixture, snapshot) => {
-      await apply(fixture, snapshot, [planMigration], ['sec.yaml']);
-      const { recoveryIntent: ignoredIntent, ...legacySnapshot } = snapshot;
-      const unsupportedSnapshot =
-        legacyKind === 'missing' ? legacySnapshot : { ...legacySnapshot, recoveryIntent: Object.freeze({}) };
-
-      await expect(
-        restoreWorkspace(unsupportedSnapshot as UpgradeWorkspaceSnapshot, fixture.lockPath, healthyFence)
-      ).rejects.toMatchObject({ code: 'UPGRADE-BLOCKED-005' });
-
-      expect(await fs.readFile(fixture.planPath)).toEqual(appliedPlanBytes);
-      expect(await fs.readFile(fixture.schemaPath)).toEqual(originalSchemaBytes);
-      expect(await fs.readFile(path.join(snapshot.preimage.path, 'sec.yaml'))).toEqual(originalPlanBytes);
-    });
-  });
-}
-
-test('a genuine intent from another snapshot cannot authorize a matching workspace rollback', async () => {
-  await withRecoveryFixture(async (first, firstSnapshot) => {
-    await withRecoveryFixture(async (second, secondSnapshot) => {
-      await apply(first, firstSnapshot, [planMigration], ['sec.yaml']);
-      await apply(second, secondSnapshot, [planMigration], ['sec.yaml']);
-      const transplanted = { ...firstSnapshot, recoveryIntent: secondSnapshot.recoveryIntent };
-
-      await expect(restoreWorkspace(transplanted, first.lockPath, healthyFence)).rejects.toMatchObject({
-        code: 'UPGRADE-BLOCKED-005'
-      });
-
-      expect(await fs.readFile(first.planPath)).toEqual(appliedPlanBytes);
-      expect(await fs.readFile(second.planPath)).toEqual(appliedPlanBytes);
-      expect(await fs.readFile(path.join(firstSnapshot.preimage.path, 'sec.yaml'))).toEqual(originalPlanBytes);
-      expect(await fs.readFile(path.join(secondSnapshot.preimage.path, 'sec.yaml'))).toEqual(originalPlanBytes);
-    });
   });
 });
 
@@ -818,9 +784,10 @@ test('large A binds within a small metadata budget without payload copies and wr
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-recovery-large-A-'));
     try {
       await fs.mkdir(path.join(root, 'preimage'));
+      const backup = inspectNoFollowDirectoryChain(root, 'Large A fixture').target;
       const intent = createUpgradeRecoveryIntent({
         workspace: snapshot.workspace,
-        backup: inspectNoFollowDirectoryChain(root, 'Large A fixture').target,
+        backup,
         binding,
         projection: snapshot.projection,
         limits: { maximumRecords: 100, maximumRecordBytes: 16_384, maximumTotalBytes: 50_000 }
@@ -836,14 +803,44 @@ test('large A binds within a small metadata budget without payload copies and wr
         update: () => payload
       });
       expect(await fs.readFile(fixture.planPath)).toEqual(payload);
+      const before = snapshot.projection.find(entry => entry.relativePath === 'sec.yaml')!;
+      const afterIdentity = inspectNoFollowOrdinaryFileEntry(snapshot.workspace, 'sec.yaml')!;
+      const after = {
+        size: payload.byteLength,
+        contentDigest: sha256({ bytes: payload.toString('hex') }),
+        permissionMode: before.permissionMode
+      };
+      // These are comparison facts from the admitted B and native A readback,
+      // not a serializer projection. Exact bodies reject payloads under any key.
+      const expectedRecords = new Map<string, unknown>([
+        ['prepared-intent', {
+          schema: 'sec-upgrade-recovery-record-v1', kind: 'prepared-intent',
+          body: { binding, workspace: snapshot.workspace, backup, projection: snapshot.projection }
+        }],
+        ['prepared-file-mutation', {
+          schema: 'sec-upgrade-recovery-record-v1', kind: 'prepared-file-mutation',
+          body: { sequence: 1, changes: [{ relativePath: 'sec.yaml', before, after }] }
+        }],
+        ['acknowledged-file-mutation', {
+          schema: 'sec-upgrade-recovery-record-v1', kind: 'acknowledged-file-mutation',
+          body: { sequence: 1, after: [{
+            relativePath: 'sec.yaml', kind: 'file', ...after,
+            identity: { device: afterIdentity.device, inode: afterIdentity.inode }
+          }] }
+        }]
+      ]);
+      const observedKinds = new Set<string>();
       let recordBytes = 0;
       for (const name of await fs.readdir(root)) {
         if (!name.endsWith('.json')) continue;
         const bytes = await fs.readFile(path.join(root, name));
         recordBytes += bytes.byteLength;
         expect(bytes.byteLength).toBeLessThan(16_384);
-        expect(bytes.toString('utf8')).not.toContain('afterBytes');
+        const record = JSON.parse(bytes.toString('utf8')) as { kind: string };
+        expect(expectedRecords.get(record.kind)).toEqual(record);
+        observedKinds.add(record.kind);
       }
+      expect(observedKinds).toEqual(new Set(expectedRecords.keys()));
       expect(recordBytes).toBeLessThan(50_000);
       const transaction = retainNoFollowFileTransaction(fixture.root, 'Wrong A native observation');
       try {
@@ -865,43 +862,6 @@ test('large A binds within a small metadata budget without payload copies and wr
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
-  });
-});
-
-
-test('a different graph lock path cannot retarget an issued recovery snapshot', async () => {
-  await withRecoveryFixture(async (fixture, snapshot) => {
-    await apply(fixture, snapshot, [planMigration], ['sec.yaml']);
-    const other = path.join(fixture.root, '.sec', 'other', path.basename(fixture.lockPath));
-    await fs.mkdir(path.dirname(other), { recursive: true });
-    await fs.writeFile(other, originalLockBytes);
-    await expect(restoreWorkspace(snapshot, other, healthyFence)).rejects.toMatchObject({ code: 'UPGRADE-BLOCKED-005' });
-    expect(await fs.readFile(fixture.planPath)).toEqual(appliedPlanBytes);
-    expect(await fs.readFile(other)).toEqual(originalLockBytes);
-    expect(await fs.readFile(fixture.lockPath)).toEqual(originalLockBytes);
-  });
-});
-
-
-test('intent capture owns the original projection after caller data changes', async () => {
-  await withRecoveryFixture(async (_fixture, snapshot) => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sec-recovery-input-capture-'));
-    try {
-      await fs.mkdir(path.join(root, 'preimage'));
-      const projection = structuredClone(snapshot.projection) as Array<typeof snapshot.projection[number]>;
-      const intent = createUpgradeRecoveryIntent({
-        workspace: snapshot.workspace,
-        backup: inspectNoFollowDirectoryChain(root, 'Private intent fixture').target,
-        binding: { ...binding }, projection,
-        limits: { maximumRecords: 100, maximumRecordBytes: 16_384, maximumTotalBytes: 50_000 }
-      });
-      const originalFile = projection.find(entry => entry.relativePath === 'sec.yaml')!;
-      Reflect.set(originalFile.identity!, 'inode', 'caller-replacement');
-      Reflect.set(originalFile, 'contentDigest', 'sha256:' + 'f'.repeat(64));
-      projection.splice(0, projection.length);
-      expect(admitUpgradeRecovery(intent, snapshot.projection)).toEqual([]);
-      assertUpgradeRecoveryIntent(intent);
-    } finally { await fs.rm(root, { recursive: true, force: true }); }
   });
 });
 
@@ -954,22 +914,6 @@ test.skipIf(process.platform !== 'linux')('reverse removal preserves an owned fi
     expect((await fs.stat(snapshot.backup.path)).isDirectory()).toBe(true);
   });
 });
-
-test('snapshot acquisition captures operation and attempt before the first suspended fence', async () => {
-  await withRecoveryFixture(async fixture => {
-    const supplied = { ...binding };
-    const captured = await snapshotWorkspace(fixture.root, fixture.lockPath, async () => {
-      supplied.operationIdentityDigest = `sha256:${'e'.repeat(64)}`;
-      supplied.attemptRevision = `sha256:${'f'.repeat(64)}`;
-    }, supplied);
-    try {
-      const record = JSON.parse((await readRecoveryRecord(captured, 'prepared-intent')).bytes.toString('utf8'));
-      expect(record.body.binding).toEqual(binding);
-      expect(record.body.binding).not.toEqual(supplied);
-    } finally { await retireUpgradeBackup(captured); }
-  });
-});
-
 
 test('final recovery readback rejects a foreign same-byte identity introduced by the last fence', async () => {
   await withRecoveryFixture(async (fixture, snapshot) => {

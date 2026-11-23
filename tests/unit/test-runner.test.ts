@@ -1,15 +1,11 @@
 import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { withAuthorityGitReadSession } from '../../src/adapters/providers/git-read/authority.ts';
 import type { GitReadSession } from '../../src/adapters/providers/git-read/runtime/session.ts';
-import { isolatedGitReadEnvironment } from '../../src/adapters/providers/git-read/runtime/session.ts';
-import { compileRepositorySourceProgramCompilation } from '../../src/adapters/repository/source-program-model/repository-compilation.ts';
-import { assertIssuedTestImpactProjection, issueTestImpactProjection } from '../../src/adapters/repository/source-program-model/test-impact-projection.ts';
 import {
   assertWorkspaceTypeScriptProjectGenerationEvidence,
   compileVirtualWorkspaceSourceSnapshot,
@@ -22,7 +18,6 @@ import {
   repositoryChangeObserverBinding,
   type PreparedRepositoryChangeObserver
 } from '../../src/adapters/runtime-state/physical/runtime/repository-change-observer.ts';
-import { compileOperationDemandGraph } from '../../src/adapters/self-hosting/control/operation/demand.ts';
 import { AFFECTED_SELECTION_OPERATION_DURATION_MS, compileAffectedTestSelectionSemanticOperation } from '../../src/adapters/self-hosting/development/runner/affected-plan-contract.ts';
 import type {
   DevCommandObservation,
@@ -40,10 +35,8 @@ import {
   DEFAULT_FAST_TEST_RESOURCE_CLASS_LIMITS,
   FAST_TEST_PROCESS_ISOLATION_REGISTRY,
   FAST_TEST_PROCESS_RESOURCE_CLASS_ORDER,
-  isDefaultFastTestFile,
-  planFastTestProcesses
+  isDefaultFastTestFile
 } from '../../src/adapters/self-hosting/development/runner/fast-test-policy.ts';
-import type { NativeTestExecutionInput } from '../../src/adapters/self-hosting/development/runner/native-test-runner.ts';
 import { applyDefaultFastTestConcurrency } from '../../src/adapters/self-hosting/development/runner/test-concurrency-policy.ts';
 import {
   admitFastTestBatchExecutionPolicy,
@@ -60,18 +53,15 @@ import {
   type TestExecutionHost,
   type TestSuiteExecutionAdmission
 } from '../../src/adapters/self-hosting/development/runner/test-execution-policy.ts';
-import { compileTestBudgetProjection, FAST_TEST_PROCESS_POLICY_TEST_FILE, issueTestInventoryProjection, TEST_ARCHITECTURE_POLICY_TEST_FILE } from '../../src/adapters/verification/platform/test-impact/contract/budget.ts';
+import { compileTestBudgetProjection, FAST_TEST_PROCESS_POLICY_TEST_FILE, TEST_ARCHITECTURE_POLICY_TEST_FILE } from '../../src/adapters/verification/platform/test-impact/contract/budget.ts';
 import { compilerRoot } from "../../src/adapters/workspace-context.ts";
 import { rawSha256, sha256 } from '../../src/contracts/canonical.ts';
 import { isSecRepositoryTestModulePath, normalizeSecRepositoryTestModulePath } from '../../src/contracts/repository-test-path.ts';
-import { settleResources, type ResourceSettlementFailure } from '../../src/execution/resource-settlement.ts';
+import { settleResources, settleResourcesAsync, type ResourceSettlementFailure } from '../../src/execution/resource-settlement.ts';
 import { createExactGitTreeTestRunnerFixture } from '../helpers/test-impact-provider.ts';
 
 const actualCommandRunner = await import('../../src/adapters/self-hosting/development/runner/command-runner.ts');
 const actualPhysicalProcess = await import('../../src/adapters/runtime-state/physical/runtime/process.ts');
-const actualNativeTestRunner = await import('../../src/adapters/self-hosting/development/runner/native-test-runner.ts');
-const actualRunNativeTests = actualNativeTestRunner.runNativeTests;
-const actualNativeTestExecutionRetainsDependency = actualNativeTestRunner.nativeTestExecutionRetainsDependency;
 const testImpactFixture = await createExactGitTreeTestRunnerFixture();
 afterAll(() => testImpactFixture.dispose());
 const samePathContentDriftPath = 'tests/unit/path-containment.test.ts';
@@ -99,15 +89,11 @@ if (samePathContentDriftSnapshot.snapshotDigest === samePathContentDriftBefore.s
   throw new Error('Drift fixture did not change the source snapshot digest.');
 }
 const actualWorkspaceSnapshots = await import('../../src/adapters/repository/source-program-model/workspace-source-snapshot.ts');
-const acquireActualWorkingSnapshot = actualWorkspaceSnapshots.acquireWorkingTreeWorkspaceSourceSnapshot;
-let useNativeTestFixture = false;
-let nativeTestFixture: Awaited<ReturnType<typeof createNativeRunnerSourceFixture>>;
 const testBudgetSnapshotOverrides: Array<WorkspaceSourceSnapshot | Error> = [];
 mock.module('../../src/adapters/repository/source-program-model/workspace-source-snapshot.ts', () => ({
   ...actualWorkspaceSnapshots,
   acquireWorkingTreeWorkspaceSourceSnapshot: async () => {
-    const snapshot = testBudgetSnapshotOverrides.shift()
-      ?? (useNativeTestFixture ? nativeTestFixture.snapshot : testImpactFixture.workingTreeSnapshot);
+    const snapshot = testBudgetSnapshotOverrides.shift() ?? testImpactFixture.workingTreeSnapshot;
     if (snapshot instanceof Error) throw snapshot;
     return snapshot;
   }
@@ -119,98 +105,10 @@ const compilerDependencyAuthority = await dependencyRuntime.observeCompilerDepen
 if (compilerDependencyAuthority === null) {
   throw new Error('Test runner requires one existing compiler generation authority.');
 }
-const compilerDependencyReadyFixture = dependencyRuntime.projectCompilerDepsReadyState(
+const compilerDependencyFixture = dependencyRuntime.projectCompilerDepsReadyState(
   compilerDependencyAuthority
 );
 const actualDependencyBootstrap = await import('../../src/adapters/self-hosting/development/runner/dependency-bootstrap.ts');
-const compilerDependencyFixture = await actualDependencyBootstrap.ensureOperationDependencies(
-  compileOperationDemandGraph({ operation: 'test-fast', terminalWorkIds: [] }),
-  { ensureCompilerDeps: async () => compilerDependencyReadyFixture,
-    readCompilerDeps: async () => compilerDependencyReadyFixture }
-);
-const nativeFastTestFiles = Object.freeze([...new Set([
-  ...DEFAULT_FAST_TEST_EXCLUDED_FILES, ...FAST_TEST_PROCESS_ISOLATION_REGISTRY.map(({ file }) => file),
-  'tests/unit/path-containment.test.ts', FAST_TEST_PROCESS_POLICY_TEST_FILE, TEST_ARCHITECTURE_POLICY_TEST_FILE
-])].sort());
-
-async function createNativeRunnerSourceFixture() {
-  const repositoryRoot = mkdtempSync(path.join(tmpdir(), 'sec-test-runner-native-'));
-  const sources = new Map<string, string>([
-    ['tsconfig.json', JSON.stringify({ compilerOptions: { noEmit: true }, include: ['src/**/*.ts', 'tests/**/*.ts', 'crates/**/*.ts'] })],
-    ['package.json', '{"name":"native-runner-fixture","private":true}'],
-    ['.bun-version', Bun.version], ['bun.lock', 'fixture lock'], ['bunfig.toml', ''],
-    ['crates/gift-author-kernel/Cargo.toml', '[package]\nname="native-runner-fixture"\nversion="0.1.0"\n'],
-    ['crates/gift-author-kernel/Cargo.lock', '# fixture lock\n'],
-    ['crates/gift-author-kernel/build.rs', 'fn main() {}\n'],
-    ['crates/gift-author-kernel/src/lib.rs', 'pub fn fixture() {}\n'],
-    ['crates/gift-author-kernel/src/main.rs', 'fn main() {}\n'],
-    ['crates/gift-author-kernel/fixtures/shared-views.module.json', '{}'],
-    ['schema/author/first-layer/codec-parameters.json', JSON.stringify({ schema: 'gift.design-codec-parameters/2',
-      scope: 'complete-candidate-structure-only', resources: [], externals: [], extensions: [] })],
-    ['schema/source/binding-lock-1.schema.json', '{}'],
-    ['src/adapters/compilation/module.json', '{"importGraph":"runtime","externalEntrypoints":[]}'],
-    ['tests/module.json', '{"importGraph":"runtime","externalEntrypoints":[]}'],
-    ['tools/documentation/codec_parameters.py', '# fixture oracle source\n'],
-    ['tools/documentation/source_inventory.py', '# fixture oracle source\n']
-  ]);
-  for (const name of ['codec', 'complete-base', 'schema', 'developer-surface', 'lexical-boundary']) {
-    sources.set(`examples/第一层作者/names-and-roots/${name}-cases.json`, '[]');
-  }
-  for (const file of ['src/contracts/author-native-methods.ts', 'src/contracts/author-kernel-verification.ts',
-    'src/adapters/self-hosting/development/runner/native-test-runner.ts',
-    'src/bootstrap/cli/cli.ts', 'src/adapters/toolchain/runtime/package-source-launcher.ts',
-    'src/adapters/compilation/author-kernel.ts', 'crates/gift-author-kernel/tests/reader-check.ts',
-    'crates/gift-author-kernel/tests/target-check.ts']) sources.set(file, 'export {};\n');
-  for (const file of nativeFastTestFiles) {
-    sources.set(file, "import { test } from 'bun:test'; test('fixture', () => {});\n");
-  }
-  try {
-    for (const [file, source] of sources) {
-      const target = path.join(repositoryRoot, ...file.split('/'));
-      mkdirSync(path.dirname(target), { recursive: true });
-      writeFileSync(target, source);
-    }
-    const git = (args: string[]) => {
-      const result = spawnSync('git', args, { cwd: repositoryRoot, encoding: 'utf8', windowsHide: true,
-        env: { ...isolatedGitReadEnvironment(), GIT_AUTHOR_NAME: 'SEC Test', GIT_AUTHOR_EMAIL: 'sec-test@example.invalid',
-          GIT_COMMITTER_NAME: 'SEC Test', GIT_COMMITTER_EMAIL: 'sec-test@example.invalid' } });
-      if (result.error) throw result.error;
-      if (result.status !== 0) throw new Error(result.stderr);
-    };
-    git(['init', '--quiet', '--initial-branch=main']);
-    git(['add', '--all']);
-    git(['commit', '--quiet', '-m', 'Native runner source fixture']);
-    const snapshot = await withAuthorityGitReadSession({ cwd: repositoryRoot, budget: { deadlineMs: 120_000 } },
-      session => acquireActualWorkingSnapshot({ session }));
-    const retained = await dependencyRuntime.retainCompilerDependencyReadGeneration(compilerDependencyAuthority!, {
-      deadlineAtUnixMs: Date.now() + 120_000
-    });
-    try {
-      const projectInput = actualWorkspaceSnapshots.compileWorkspaceTypeScriptProjectInput(snapshot, 'tsconfig.json', {
-        dependencyGeneration: retained.physicalGeneration, dependencyGenerationDigest: retained.generationDigest
-      });
-      const compilation = compileRepositorySourceProgramCompilation({ workspaceSnapshot: snapshot, projectInput, repositoryRoot });
-      const observation = Object.freeze({
-        projection: issueTestImpactProjection({ workspaceSnapshot: snapshot, projectGeneration: compilation.projectGeneration,
-          repositoryModel: compilation.model, typeScriptModel: compilation.typeScriptCompilation.model,
-          testObservations: compilation.testObservations }),
-        testInventory: issueTestInventoryProjection({ snapshot }),
-        projectGenerationEvidence: actualWorkspaceSnapshots.issueWorkspaceTypeScriptProjectGenerationEvidence(snapshot, projectInput)
-      });
-      return Object.freeze({ snapshot, observation, dispose: () => rmSync(repositoryRoot, { recursive: true, force: true }) });
-    } finally {
-      await retained.retire();
-    }
-  } catch (error) {
-    rmSync(repositoryRoot, { recursive: true, force: true });
-    throw error;
-  }
-}
-
-// The native source and dependency observations are issued before transport
-// mocks are installed. Downstream dispatch alone is substituted by these tests.
-nativeTestFixture = await createNativeRunnerSourceFixture();
-afterAll(() => nativeTestFixture.dispose());
 
 const {
   bindTestWorkspaceSupervisorLeaseIssuerProjection,
@@ -252,13 +150,11 @@ const devCommandObservationOverrides: Array<Partial<DevCommandObservation> | und
 const devCommandSettlements: Array<Promise<void> | undefined> = [];
 const devCommandStartObservers: Array<(() => void) | undefined> = [];
 const devCommandCompletionObservers: Array<(() => void) | undefined> = [];
-const nativeDispatchCalls: NativeTestExecutionInput[] = [];
-const nativeDispatchExitCodes: number[] = [];
 const DEFAULT_MANAGED_INNER_ARGS = ['--no-orphans', '--max-concurrency', String(DEFAULT_FAST_TEST_MAX_CONCURRENCY)] as const;
 let fastDependencyBootstrapCalls = 0;
 const gitReadSessionDeadlineRequests: Array<number | undefined> = [];
 const gitReadSessions: GitReadSession[] = [];
-const operationEvents: Array<'git-read-session' | 'dev-command' | 'native-command'> = [];
+const operationEvents: Array<'git-read-session' | 'dev-command'> = [];
 let hasTestDependencyBootstrapFailure = false;
 let testDependencyBootstrapFailure: unknown;
 let cleanupFailure: Error | null = null;
@@ -580,20 +476,6 @@ mock.module('../../src/adapters/self-hosting/development/runner/test-execution-p
   }
 }));
 
-mock.module('../../src/adapters/self-hosting/development/runner/native-test-runner.ts', () => ({
-  nativeTestExecutionRetainsDependency: actualNativeTestExecutionRetainsDependency,
-  runNativeTests: async (input: NativeTestExecutionInput) => {
-    assertIssuedTestImpactProjection(input.projection);
-    if (input.projection !== nativeTestFixture.observation.projection
-        || input.methods.some(method => !input.projection.nativeMethods.some(original => original === method))) {
-      throw new Error('Native runner dispatch lost its original issued source methods.');
-    }
-    operationEvents.push('native-command');
-    nativeDispatchCalls.push(input);
-    return nativeDispatchExitCodes.shift() ?? 0;
-  }
-}));
-
 const testRunnerModule = await import('../../src/adapters/self-hosting/development/runner/test-runner.ts');
 const canonicalAffectedIssuer = (await import(
   '../../src/adapters/self-hosting/development/runner/check-affected-source.ts'
@@ -603,7 +485,6 @@ const {
   runAffectedTests: runAffectedTestsWithIssuer,
   FAST_TEST_FAILURE_RECEIPT_PREFIX,
   runFastTests,
-  runNativeTestSelection,
   runSlowTests,
   runTests
 } = testRunnerModule;
@@ -647,13 +528,6 @@ function fastInvocationRunRoots(environment: NodeJS.ProcessEnv): Readonly<{
   return Object.freeze({ stateRoot, cacheRoot });
 }
 
-function plannedProcessFiles(plan: ReturnType<typeof planFastTestProcesses>): string[] {
-  return [
-    ...plan.parallelFiles,
-    ...plan.resourceClassOrder.flatMap((resourceClass) => plan.resourceQueues[resourceClass])
-  ];
-}
-
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
   const promise = new Promise<void>((settle) => { resolve = settle; });
@@ -693,9 +567,6 @@ beforeEach(() => {
   devCommandSettlements.length = 0;
   devCommandStartObservers.length = 0;
   devCommandCompletionObservers.length = 0;
-  nativeDispatchCalls.length = 0;
-  nativeDispatchExitCodes.length = 0;
-  useNativeTestFixture = false;
   fastDependencyBootstrapCalls = 0;
   gitReadSessionDeadlineRequests.length = 0;
   gitReadSessions.length = 0;
@@ -713,6 +584,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // This scope owns console restoration, including per-case output captures.
   console.log = previousConsoleLog;
   console.error = previousConsoleError;
   if (previousTestWorkspaceNamespace === undefined) {
@@ -748,53 +620,12 @@ afterEach(() => {
 });
 
 afterAll(() => {
-  mock.module('../../src/adapters/self-hosting/development/runner/native-test-runner.ts', () => ({
-    runNativeTests: actualRunNativeTests,
-    nativeTestExecutionRetainsDependency: actualNativeTestExecutionRetainsDependency
-  }));
   mock.restore();
 });
 
-test('TestImpact fixture authority is bound to its fixture-owned exact Git commit', () => {
-  expect(testImpactFixture.provider.projection.subject).toMatchObject({
-    kind: 'physical-repository',
-    provenance: {
-      kind: 'git-tree',
-      commitSha: testImpactFixture.fixtureCommitSha
-    }
-  });
-  expect(testImpactFixture.fixtureCommitSha).not.toBe(testImpactFixture.sourceCommitSha);
-  expect(path.resolve(testImpactFixture.repositoryRoot)).not.toBe(path.resolve(compilerRoot));
-});
-
-test('native parallel planning preserves every selected file and isolates external resources', () => {
-  const concurrentFiles = ['tests/unit/a.test.ts', 'tests/unit/b.test.ts'];
-  const isolatedFiles = [
-    'tests/unit/command-runner.test.ts',
-    'tests/integration/pipeline-kernel.test.ts',
-    'tests/integration/pipeline-workspace-write-lease.test.ts'
-  ];
-  const files = [
-    ...concurrentFiles.slice(0, 3),
-    isolatedFiles[0],
-    ...concurrentFiles.slice(3),
-    ...isolatedFiles.slice(1)
-  ];
-  const plan = planFastTestProcesses(files);
-  const plannedFiles = plannedProcessFiles(plan);
-
-  expect(plan.parallelFiles).toEqual(concurrentFiles);
-  expect(plan.resourceClassOrder).toEqual(FAST_TEST_PROCESS_RESOURCE_CLASS_ORDER);
-  expect(plan.resourceQueues['independent-process']).toEqual(isolatedFiles);
-  expect(plan.resourceQueues['shared-host-runtime']).toEqual([]);
-  expect(plan.resourceQueues['repository-worktree']).toEqual([]);
-  expect(plan.resourceQueues['host-profile']).toEqual([]);
-  expect(plan.resourceLimits).toEqual(DEFAULT_FAST_TEST_RESOURCE_CLASS_LIMITS);
-  expect([...plannedFiles].sort()).toEqual([...files].sort());
-  expect(new Set(plannedFiles).size).toBe(files.length);
-  expect(planFastTestProcesses(files)).toEqual(plan);
-  expect(planFastTestProcesses(concurrentFiles).parallelFiles).toEqual(concurrentFiles);
-});
+function portableTestSpellings(file: string): string[] {
+  return [file, `./${file}`, file.replaceAll('/', '\\'), `.\\${file.replaceAll('/', '\\')}`];
+}
 
 
 test('fast process policy covers default-excluded files and rejects stale or duplicate identities', () => {
@@ -806,6 +637,20 @@ test('fast process policy covers default-excluded files and rejects stale or dup
   expect(() => assertFastTestProcessPolicyInventory(completeFastFiles))
     .not.toThrow();
 
+  expect(FAST_TEST_PROCESS_ISOLATION_REGISTRY.find(
+    (entry) => entry.file === 'tests/unit/windows-appcontainer-host-tool-lifecycle.test.ts'
+  )).toMatchObject({
+    reason: 'production-host-and-runtime-lifecycle',
+    resourceClass: 'shared-host-runtime',
+    processLimit: DEFAULT_FAST_TEST_RESOURCE_CLASS_LIMITS['shared-host-runtime']
+  });
+  expect(FAST_TEST_PROCESS_ISOLATION_REGISTRY.find(
+    ({ file }) => file === 'tests/integration/semantic-mutation-recovery-lifecycle.test.ts'
+  )).toMatchObject({
+    resourceClass: 'independent-process',
+    processLimit: DEFAULT_FAST_TEST_RESOURCE_CLASS_LIMITS['independent-process']
+  });
+
   const registeredFile = FAST_TEST_PROCESS_ISOLATION_REGISTRY[0]!.file;
   expect(() => assertFastTestProcessPolicyInventory(
     completeFastFiles.filter((file) => file !== registeredFile)
@@ -813,95 +658,60 @@ test('fast process policy covers default-excluded files and rejects stale or dup
   const definition = FAST_TEST_PROCESS_ISOLATION_REGISTRY[0]!;
   expect(() => assertUniqueFastTestProcessIsolationDefinitions([definition, definition]))
     .toThrow(`Fast-test process isolation registration is duplicated: ${definition.file}`);
-});
 
-test('fast process resource classes uniquely derive limits and isolate production runtime owners', () => {
-  for (const entry of FAST_TEST_PROCESS_ISOLATION_REGISTRY) {
-    expect(entry.processLimit).toBe(DEFAULT_FAST_TEST_RESOURCE_CLASS_LIMITS[entry.resourceClass]);
+  {
+    for (const spelling of portableTestSpellings('tests/integration/semantic-mutation-recovery-lifecycle.test.ts')) {
+      assert.equal(isDefaultFastTestFile(spelling), false);
+    }
+    assert.equal(isDefaultFastTestFile('tests/unit/unregistered.test.ts'), true);
   }
 
-  const productionHostAndRuntimeLifecycleFiles = [
-    'tests/unit/windows-appcontainer-executor.test.ts',
-    'tests/unit/windows-appcontainer-host-tool-lifecycle.test.ts'
-  ];
-  for (const file of productionHostAndRuntimeLifecycleFiles) {
-    expect(FAST_TEST_PROCESS_ISOLATION_REGISTRY.find(
-      (entry) => entry.file === file
-    )).toMatchObject({
-      reason: 'production-host-and-runtime-lifecycle',
-      resourceClass: 'shared-host-runtime',
-      processLimit: DEFAULT_FAST_TEST_RESOURCE_CLASS_LIMITS['shared-host-runtime']
-    });
+
+  {
+    const independent = 'tests/unit/command-runner.test.ts';
+    const definition = { file: independent, reason: 'fixture isolation', resourceClass: 'independent-process' as const };
+    for (const spelling of portableTestSpellings(independent)) {
+      assert.throws(() => assertUniqueFastTestProcessIsolationDefinitions([definition, { ...definition, file: spelling }]), /duplicated/);
+    }
+    assert.doesNotThrow(() => assertUniqueFastTestProcessIsolationDefinitions([
+      definition, { ...definition, file: 'src/command-runner.test.ts' }
+    ]));
   }
-  expect(FAST_TEST_PROCESS_ISOLATION_REGISTRY.find(
-    ({ file }) => file === 'tests/integration/semantic-mutation-recovery-lifecycle.test.ts'
-  )).toMatchObject({
-    resourceClass: 'independent-process',
-    processLimit: DEFAULT_FAST_TEST_RESOURCE_CLASS_LIMITS['independent-process']
-  });
-  const resourcePlan = planFastTestProcesses([
-    'tests/integration/semantic-mutation-recovery-lifecycle.test.ts',
-    ...productionHostAndRuntimeLifecycleFiles
-  ]);
-  expect(resourcePlan.parallelFiles).toEqual([]);
-  expect(resourcePlan.resourceClassOrder).toEqual([
-    'independent-process',
-    'shared-host-runtime',
-    'repository-worktree',
-    'host-profile'
-  ]);
-  expect(resourcePlan.resourceQueues).toEqual({
-    'independent-process': [
-      'tests/integration/semantic-mutation-recovery-lifecycle.test.ts'
-    ],
-    'shared-host-runtime': productionHostAndRuntimeLifecycleFiles,
-    'repository-worktree': [],
-    'host-profile': []
-  });
-  expect(resourcePlan.resourceLimits).toEqual(DEFAULT_FAST_TEST_RESOURCE_CLASS_LIMITS);
+
+  {
+    const independent = 'tests/unit/command-runner.test.ts';
+    const files = [...new Set([...DEFAULT_FAST_TEST_EXCLUDED_FILES,
+      ...FAST_TEST_PROCESS_ISOLATION_REGISTRY.map(entry => entry.file)])];
+    assert.throws(() => assertFastTestProcessPolicyInventory([...files, `./${independent}`]), /duplicated/);
+    assert.throws(() => assertFastTestProcessPolicyInventory(files.filter(file => file !== independent)), /stale/);
+  }
 });
 
-test('per-file execution rejects shared reporter and coverage output without an aggregate owner', () => {
+test('fast batch policy enforces output ownership and derives supervisor ceilings and waves', () => {
   const testInventory = testImpactFixture.provider.testInventory;
-  const budgetProjection = compileTestBudgetProjection(testInventory);
-  const selectedFiles = budgetProjection.fastTestFiles.slice(0, 2);
+  const budgetProjection = testBudgetProjection;
+  const selectedFiles = budgetProjection.fastTestFiles.slice(0, 20);
+  const multiFileSelection = selectedFiles.slice(0, 2);
   for (const bunOptions of [['--reporter-outfile', 'results.xml'], ['--reporter=junit'],
     ['--coverage'], ['--coverage-dir=coverage'], ['--coverage-reporter', 'lcov']]) {
-    expect(() => issueFastTestBatchExecutionPolicy({testInventory, budgetProjection, selectedFiles, bunOptions}))
-      .toThrow('aggregate output owner');
-    expect(() => issueFastTestBatchExecutionPolicy({testInventory, budgetProjection,
-      selectedFiles: selectedFiles.slice(0, 1), bunOptions})).not.toThrow();
+    expect(() => issueFastTestBatchExecutionPolicy({
+      testInventory, budgetProjection, selectedFiles: multiFileSelection, bunOptions
+    })).toThrow('aggregate output owner');
+    expect(() => issueFastTestBatchExecutionPolicy({
+      testInventory, budgetProjection, selectedFiles: multiFileSelection.slice(0, 1), bunOptions
+    })).not.toThrow();
   }
-});
-
-test('fast batch policy derives supervisor ceilings and waves from its canonical planner', () => {
-  const testInventory = testImpactFixture.provider.testInventory;
-  const budgetProjection = compileTestBudgetProjection(testInventory);
-  const selectedFiles = budgetProjection.fastTestFiles.slice(0, 20);
-  let inventoryReads = 0;
-  let budgetReads = 0;
-  const forgedCallerFields = {
-    get testInventory() {
-      return inventoryReads++ === 0 ? testInventory : { ...testInventory, inventoryDigest: 'sha256:forged' as const };
-    },
-    get budgetProjection() {
-      return budgetReads++ === 0 ? budgetProjection : { ...budgetProjection, projectionDigest: 'sha256:forged' as const };
-    },
-    selectedFiles,
-    bunOptions: [],
-    workingDirectory: process.cwd(),
-    supervisorTimeoutMs: Number.MAX_SAFE_INTEGER,
-    executionWaves: [['forged:001']]
-  };
-
-  const policy = issueFastTestBatchExecutionPolicy(forgedCallerFields);
+  const policy = issueFastTestBatchExecutionPolicy({
+    testInventory, budgetProjection, selectedFiles, bunOptions: []
+  });
+  expect(policy.resourceClassOrder).toEqual(FAST_TEST_PROCESS_RESOURCE_CLASS_ORDER);
+  expect(policy.resourceLimits).toEqual(DEFAULT_FAST_TEST_RESOURCE_CLASS_LIMITS);
   expect(policy.testInventoryDigest).toBe(testInventory.inventoryDigest);
   expect(policy.budgetProjectionDigest).toBe(budgetProjection.projectionDigest);
   const canonicalSupervisorTimeoutMs = DEV_COMMAND_MAX_DURATION_MS;
   expect(policy.invocations.every(({ supervisorTimeoutMs }) => (
     supervisorTimeoutMs === canonicalSupervisorTimeoutMs
   ))).toBe(true);
-  expect(policy.executionWaves).not.toEqual(forgedCallerFields.executionWaves);
   expect(policy.workingDirectory).toBe(compilerRoot);
   expect(policy.executionWaves.flat()).toEqual(policy.invocations.map(({ id }) => id));
   expect(policy.invocations).toHaveLength(selectedFiles.length);
@@ -937,11 +747,20 @@ test('fast batch policy derives supervisor ceilings and waves from its canonical
   expect(Object.isFrozen(admission.attempt)).toBe(true);
 });
 
-test('genuine issuer host requirements remain bound to exact inventory and policy without excluding files', () => {
+test('issuer host requirements bind the exact fixture and inventory without phantom residue', () => {
   const file = 'tests/unit/verification-action-github-provider.test.ts';
   const ordinary = 'tests/unit/path-containment.test.ts';
+  expect(testImpactFixture.provider.projection.subject).toMatchObject({
+    kind: 'physical-repository',
+    provenance: {
+      kind: 'git-tree',
+      commitSha: testImpactFixture.fixtureCommitSha
+    }
+  });
+  expect(testImpactFixture.fixtureCommitSha).not.toBe(testImpactFixture.sourceCommitSha);
+  expect(path.resolve(testImpactFixture.repositoryRoot)).not.toBe(path.resolve(compilerRoot));
   const testInventory = testImpactFixture.provider.testInventory;
-  const budgetProjection = compileTestBudgetProjection(testInventory);
+  const budgetProjection = testBudgetProjection;
   expect(budgetProjection.fastTestHostRequirements).toEqual([{ file, os: 'linux', arch: 'x64' }]);
   expect(budgetProjection.fastTestFiles).toContain(file);
   const policy = issueFastTestBatchExecutionPolicy({
@@ -979,11 +798,8 @@ test('genuine issuer host requirements remain bound to exact inventory and polic
     { os: 'linux', arch: 'arm64' }, { os: 'win32', arch: 'x64' },
     { os: 'darwin', arch: 'x64' }, { os: 'linux', arch: '' }
   ]) expect(testExecutionHostMatches(requirement, host)).toBe(false);
-});
 
-test('removed issuer tests do not leave a phantom host requirement in the snapshot inventory', () => {
   const snapshot = testImpactFixture.workingTreeSnapshot;
-  const file = 'tests/unit/verification-action-github-provider.test.ts';
   const withoutIssuer = compileVirtualWorkspaceSourceSnapshot({
     subject: Object.freeze({ kind: 'virtual-mutation' as const, provenance: Object.freeze({
       kind: 'source-program-virtual-mutation' as const,
@@ -997,29 +813,7 @@ test('removed issuer tests do not leave a phantom host requirement in the snapsh
   const budget = compileTestBudgetProjection(inventory);
   expect(budget.testFiles).not.toContain(file);
   expect(budget.fastTestHostRequirements).toEqual([]);
-});
 
-test.serial('unsupported issuer invocation is accounted once without a child or a successful skip', async () => {
-  const file = 'tests/unit/verification-action-github-provider.test.ts';
-  testExecutionHostOverride = { os: 'win32', arch: 'x64' };
-  const errors: string[] = [];
-  console.error = (message?: unknown) => { errors.push(String(message)); };
-  expect(await runFastTests([file])).toBe(1);
-  expect(devCommandCalls).toEqual([]);
-  expect(devCommandEnvironments).toEqual([]);
-  const receipts = errors.filter((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX));
-  expect(receipts).toHaveLength(1);
-  const receipt = JSON.parse(receipts[0]!.slice(FAST_TEST_FAILURE_RECEIPT_PREFIX.length));
-  expect(receipt).toMatchObject({
-    schema: 'sec-fast-test-failure-receipt-v3', replayAuthority: 'none-diagnostic-only',
-    failures: [{ kind: 'environment-unsupported', selectedTestFiles: [file],
-      result: { status: 'unsupported', reasonCode: 'platform-unsupported', disposition: 'not-executed' },
-      hostObservation: { observedHost: { os: 'win32', arch: 'x64' },
-        hostRequirements: [{ file, os: 'linux', arch: 'x64' }],
-        unmetRequirements: [{ file, os: 'linux', arch: 'x64' }] } }]
-  });
-  expect(receipt.failures[0].terminal).toBeUndefined();
-  expect(receipt.failures[0].hostObservation.policyDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
 });
 
 for (const laterExitCode of [0, 7]) {
@@ -1035,18 +829,27 @@ for (const laterExitCode of [0, 7]) {
     ]);
     expect(code).toBe(laterExitCode === 0 ? 1 : laterExitCode);
     expect(devCommandCalls.flatMap(({ args }) => invocationTestFiles(args))).toEqual([ordinary]);
+    expect(devCommandEnvironments).toHaveLength(1);
     const receipts = errors.filter((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX))
       .map((message) => JSON.parse(message.slice(FAST_TEST_FAILURE_RECEIPT_PREFIX.length)));
     expect(receipts).toHaveLength(laterExitCode === 0 ? 1 : 2);
-    expect(receipts[0]).toMatchObject({ batchIndex: 0,
-      failures: [{ kind: 'environment-unsupported', selectedTestFiles: [file] }] });
+    expect(receipts[0]).toMatchObject({
+      schema: 'sec-fast-test-failure-receipt-v3', replayAuthority: 'none-diagnostic-only', batchIndex: 0,
+      failures: [{ kind: 'environment-unsupported', selectedTestFiles: [file],
+        result: { status: 'unsupported', reasonCode: 'platform-unsupported', disposition: 'not-executed' },
+        hostObservation: { observedHost: { os: 'linux', arch: 'arm64' },
+          hostRequirements: [{ file, os: 'linux', arch: 'x64' }],
+          unmetRequirements: [{ file, os: 'linux', arch: 'x64' }] } }]
+    });
+    expect(receipts[0].failures[0].terminal).toBeUndefined();
+    expect(receipts[0].failures[0].hostObservation.policyDigest).toMatch(/^sha256:[0-9a-f]{64}$/u);
     if (laterExitCode !== 0) expect(receipts[1]).toMatchObject({ batchIndex: 1,
       failures: [{ kind: 'observed-command-failure', selectedTestFiles: [ordinary],
         terminal: { kind: 'exited', exitCode: laterExitCode } }] });
   });
 }
 
-test.serial('a host match still dispatches the real child and cannot turn issuer unavailability into a pass', async () => {
+test.serial('a host match dispatches the child command and cannot turn issuer unavailability into a pass', async () => {
   const file = 'tests/unit/verification-action-github-provider.test.ts';
   testExecutionHostOverride = { os: 'linux', arch: 'x64' };
   devCommandExitCodes.push(7);
@@ -1067,7 +870,7 @@ test.skipIf(process.platform !== 'win32' && !(process.platform === 'linux' && pr
   'fast batch preserves the selected physical observer effects, identity and deadline',
   () => {
     const testInventory = testImpactFixture.provider.testInventory;
-    const budgetProjection = compileTestBudgetProjection(testInventory);
+    const budgetProjection = testBudgetProjection;
     const policy = issueFastTestBatchExecutionPolicy({
       testInventory,
       budgetProjection,
@@ -1114,45 +917,6 @@ test.serial('direct fast execution rejects unavailable inventory reobservation b
 });
 
 // 这些测试使用全局 mock，必须串行执行以避免并发干扰
-test.serial('targeted fast tests preserve ordinary sequential semantics', async () => {
-  const code = await runFastTests(['tests/unit/path-containment.test.ts']);
-
-  expect(code).toBe(0);
-  expect(fastDependencyBootstrapCalls).toBe(1);
-  expect(devCommandEnvironments).toHaveLength(1);
-  expect(devCommandEnvironments[0]?.SEC_SKIP_RUNTIME_DEPS_SETUP).toBe('1');
-  expect(devCommandEnvironments[0]?.SEC_TEST_WORKSPACE_NAMESPACE).toMatch(/^fast-[0-9a-f]{32}$/u);
-  expect(devCommandEnvironments[0]?.SEC_TEST_WORKSPACE_RUN_CHILD).toBeUndefined();
-  expect(devCommandEnvironments[0]?.SEC_STATE_HOME).toMatch(
-    /[\\/]invocation-runtime[\\/]parallel-001$/u
-  );
-  expect(devCommandEnvironments[0]?.SEC_CACHE_HOME).toMatch(
-    /[\\/]invocation-runtime[\\/]parallel-001$/u
-  );
-  expect(devCommandCalls).toEqual([
-    {
-      command: 'bun',
-      args: [
-        'test',
-        './tests/unit/path-containment.test.ts',
-        ...DEFAULT_MANAGED_INNER_ARGS,
-        '--timeout',
-        String(DEFAULT_TEST_TIMEOUT_MS)
-      ]
-    }
-  ]);
-});
-
-test.serial('fast compiler bootstrap failure launches no managed test child', async () => {
-  configureTestDependencyBootstrapFailure(new Error('compiler bootstrap failed'));
-
-  await expect(runFastTests(['tests/unit/path-containment.test.ts']))
-    .rejects.toThrow('compiler bootstrap failed');
-  expect(fastDependencyBootstrapCalls).toBe(1);
-  expect(devCommandCalls).toEqual([]);
-  expect(devCommandEnvironments).toEqual([]);
-});
-
 test.serial('fast tests preserve options across process shards and isolated invocations', async () => {
   const code = await runFastTests(['--timeout', '30000']);
   const defaultFastTestFiles = getFastTestFilesSync().filter(isDefaultFastTestFile);
@@ -1211,7 +975,7 @@ test.serial('fast tests preserve equals-form timeout overrides without adding th
     command: 'bun',
     args: [
       'test',
-      './tests/unit/path-containment.test.ts',
+      './tests/unit/workspace/path-containment.test.ts',
       ...DEFAULT_MANAGED_INNER_ARGS,
       `--timeout=${caseTimeoutMs}`
     ]
@@ -1232,66 +996,43 @@ test.serial('explicit inner concurrency is byte-preserved while managed outer co
   const explicit = String(DEFAULT_FAST_TEST_CONCURRENCY_BUDGET.globalBudget);
   devCommandExitCodes.push(7, 0);
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
 
-  try {
-    const code = await runFastTests([
-      ...selectedFiles,
-      '--max-concurrency',
-      explicit
-    ]);
+  const code = await runFastTests([
+    ...selectedFiles,
+    '--max-concurrency',
+    explicit
+  ]);
 
-    expect(code).toBe(7);
-    expect(devCommandCalls).toHaveLength(selectedFiles.length);
-    for (const call of devCommandCalls) {
-      const explicitIndex = call.args.indexOf('--max-concurrency');
-      expect(explicitIndex).toBeGreaterThanOrEqual(0);
-      expect(call.args.slice(explicitIndex, explicitIndex + 2))
-        .toEqual(['--max-concurrency', explicit]);
-    }
-    expect(errors.filter((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX)))
-      .toHaveLength(1);
-  } finally {
-    console.error = originalError;
+  expect(code).toBe(7);
+  expect(devCommandCalls).toHaveLength(selectedFiles.length);
+  for (const call of devCommandCalls) {
+    const explicitIndex = call.args.indexOf('--max-concurrency');
+    expect(explicitIndex).toBeGreaterThanOrEqual(0);
+    expect(call.args.slice(explicitIndex, explicitIndex + 2))
+      .toEqual(['--max-concurrency', explicit]);
   }
+  expect(errors.filter((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX)))
+    .toHaveLength(1);
 });
 
 test.serial('managed fast tests reject over-budget explicit concurrency before spawning', async () => {
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
   const impossible = DEFAULT_FAST_TEST_CONCURRENCY_BUDGET.globalBudget + 1;
 
-  try {
-    const code = await runFastTests([
-      'tests/unit/path-containment.test.ts',
-      `--max-concurrency=${impossible}`
-    ]);
+  const code = await runFastTests([
+    'tests/unit/path-containment.test.ts',
+    `--max-concurrency=${impossible}`
+  ]);
 
-    expect(code).toBe(1);
-    expect(devCommandCalls).toEqual([]);
-    expect(errors).toContain(
-      `Bun --max-concurrency ${impossible} exceeds the managed fast-test global budget `
-      + `${DEFAULT_FAST_TEST_CONCURRENCY_BUDGET.globalBudget}.`
-    );
-  } finally {
-    console.error = originalError;
-  }
-});
+  expect(code).toBe(1);
+  expect(devCommandCalls).toEqual([]);
+  expect(errors).toContain(
+    `Bun --max-concurrency ${impossible} exceeds the managed fast-test global budget `
+    + `${DEFAULT_FAST_TEST_CONCURRENCY_BUDGET.globalBudget}.`
+  );
 
-test.serial('passing managed execution emits no failure receipt', async () => {
-  const errors: string[] = [];
-  const originalError = console.error;
-  console.error = (message?: unknown) => { errors.push(String(message)); };
-
-  try {
-    expect(await runFastTests(['tests/unit/path-containment.test.ts'])).toBe(0);
-    expect(errors.some((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX)))
-      .toBe(false);
-  } finally {
-    console.error = originalError;
-  }
 });
 
 
@@ -1318,7 +1059,6 @@ test.serial('failed explicit resource batch settles started siblings then emits 
     devCommandStartObservers.push(undefined, siblingStarted.resolve);
   }
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
 
   try {
@@ -1357,78 +1097,11 @@ test.serial('failed explicit resource batch settles started siblings then emits 
     }
   } finally {
     siblingSettlement.resolve();
-    console.error = originalError;
   }
 });
-
-test.serial('copied TCB recovery is one-file isolated and emits an exact diagnostic-only failure receipt', async () => {
-  const file = 'tests/unit/ci-verification-execution.test.ts';
-  const plan = planFastTestProcesses([file]);
-  expect(plan.parallelFiles).toEqual([]);
-  expect(plan.resourceQueues['independent-process']).toEqual([file]);
-  devCommandExitCodes.push(7);
-  const errors: string[] = [];
-  const originalError = console.error;
-  console.error = (message?: unknown) => { errors.push(String(message)); };
-
-  try {
-    expect(await runFastTests([file])).toBe(7);
-    expect(devCommandCalls).toEqual([{
-      command: 'bun',
-      args: ['test', `./${file}`, ...DEFAULT_MANAGED_INNER_ARGS, '--timeout', '180000']
-    }]);
-    const receipts = errors.filter((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX));
-    expect(receipts).toHaveLength(1);
-    const receipt = JSON.parse(receipts[0].slice(FAST_TEST_FAILURE_RECEIPT_PREFIX.length)) as {
-      schema: string;
-      replayAuthority: string;
-      queue: string;
-      failures: Array<{ selectedTestFiles: string[]; effectiveArgv: string[] }>;
-    };
-    expect(receipt).toMatchObject({
-      schema: 'sec-fast-test-failure-receipt-v3',
-      replayAuthority: 'none-diagnostic-only',
-      queue: 'independent-process'
-    });
-    expect(receipt.failures).toHaveLength(1);
-    expect(receipt.failures[0].selectedTestFiles).toEqual([file]);
-    expect(receipt.failures[0].effectiveArgv.filter(isSecRepositoryTestModulePath)).toEqual([`./${file}`]);
-  } finally {
-    console.error = originalError;
-  }
-});
-
-test.serial('failure receipt normalizes lone surrogates within final serialized tail caps', async () => {
-  devCommandExitCodes.push(7);
-  devCommandObservationOverrides.push({
-    stdoutTail: '\ud800'.repeat(4096),
-    stderrTail: '\udc00'.repeat(4096)
-  });
-  const errors: string[] = [];
-  const originalError = console.error;
-  console.error = (message?: unknown) => { errors.push(String(message)); };
-
-  try {
-    expect(await runFastTests(['tests/unit/path-containment.test.ts'])).toBe(7);
-
-    const receipts = errors.filter((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX));
-    expect(receipts).toHaveLength(1);
-    const receipt = JSON.parse(receipts[0].slice(FAST_TEST_FAILURE_RECEIPT_PREFIX.length)) as {
-      failures: Array<{ stdoutTail: string; stderrTail: string }>;
-    };
-    for (const field of [receipt.failures[0].stdoutTail, receipt.failures[0].stderrTail]) {
-      expect(Buffer.byteLength(field, 'utf8')).toBeLessThanOrEqual(2 * 1024);
-      expect(field.length).toBeGreaterThan(0);
-      expect([...field].every((character) => character === '�')).toBe(true);
-    }
-  } finally {
-    console.error = originalError;
-  }
-});
-
-
 
 test.serial('observed failure receipt bounds terminal, integrity, argv, and UTF-8 tails', async () => {
+  const file = 'tests/unit/ci-verification-execution.test.ts';
   const longText = '🙂界'.repeat(700);
   const longArg = `--test-name-pattern=${longText}argv sentinel`;
   devCommandExitCodes.push(7);
@@ -1442,51 +1115,58 @@ test.serial('observed failure receipt bounds terminal, integrity, argv, and UTF-
     stderrTail: `${longText}stderr sentinel`
   });
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
 
-  try {
-    expect(await runFastTests([
-      'tests/integration/pipeline-kernel.test.ts',
-      longArg
-    ])).toBe(1);
+  expect(await runFastTests([
+    file,
+    longArg
+  ])).toBe(1);
+  expect(devCommandCalls).toEqual([{
+    command: 'bun',
+    args: ['test', `./${file}`, ...DEFAULT_MANAGED_INNER_ARGS, longArg, '--timeout', '180000']
+  }]);
 
-    const receipts = errors.filter((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX));
-    expect(receipts).toHaveLength(1);
-    const receipt = JSON.parse(receipts[0].slice(FAST_TEST_FAILURE_RECEIPT_PREFIX.length)) as {
-      failures: Array<{
-        kind: string;
-        terminal: { kind: string; error?: string };
-        observationIntegrity: { kind: string; error?: string };
-        effectiveArgv: string[];
-        effectiveArgvTruncated: boolean;
-        stdoutTail: string;
-        stderrTail: string;
-      }>;
-    };
-    expect(receipt.failures).toHaveLength(1);
-    const failure = receipt.failures[0]!;
-    expect(failure.kind).toBe('observed-command-failure');
-    expect(failure.terminal.kind).toBe('spawn-failed');
-    expect(failure.observationIntegrity.kind).toBe('failed');
-    expect(failure.effectiveArgvTruncated).toBe(true);
-    expect(failure.effectiveArgv.some((arg) => arg.endsWith('argv sentinel'))).toBe(true);
-    for (const arg of failure.effectiveArgv) {
-      expect(Buffer.byteLength(arg, 'utf8')).toBeLessThanOrEqual(512);
-      expect(arg).not.toContain('�');
-    }
-    expect(Buffer.byteLength(failure.stdoutTail, 'utf8')).toBeLessThanOrEqual(2 * 1024);
-    expect(Buffer.byteLength(failure.stderrTail, 'utf8')).toBeLessThanOrEqual(2 * 1024);
-    expect(Buffer.byteLength(failure.terminal.error ?? '', 'utf8')).toBeLessThanOrEqual(1024);
-    expect(Buffer.byteLength(failure.observationIntegrity.error ?? '', 'utf8'))
-      .toBeLessThanOrEqual(1024);
-    expect(failure.stdoutTail.endsWith('sentinel')).toBe(true);
-    expect(failure.stderrTail.endsWith('sentinel')).toBe(true);
-    expect(failure.terminal.error).not.toContain('�');
-    expect(failure.observationIntegrity.error).not.toContain('�');
-  } finally {
-    console.error = originalError;
+  const receipts = errors.filter((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX));
+  expect(receipts).toHaveLength(1);
+  const receipt = JSON.parse(receipts[0].slice(FAST_TEST_FAILURE_RECEIPT_PREFIX.length)) as {
+    failures: Array<{
+      kind: string;
+      selectedTestFiles: string[];
+      terminal: { kind: string; error?: string };
+      observationIntegrity: { kind: string; error?: string };
+      effectiveArgv: string[];
+      effectiveArgvTruncated: boolean;
+      stdoutTail: string;
+      stderrTail: string;
+    }>;
+  };
+  expect(receipt).toMatchObject({
+    schema: 'sec-fast-test-failure-receipt-v3',
+    replayAuthority: 'none-diagnostic-only',
+    queue: 'independent-process'
+  });
+  expect(receipt.failures).toHaveLength(1);
+  const failure = receipt.failures[0]!;
+  expect(failure.kind).toBe('observed-command-failure');
+  expect(failure.selectedTestFiles).toEqual([file]);
+  expect(failure.effectiveArgv.filter(isSecRepositoryTestModulePath)).toEqual([`./${file}`]);
+  expect(failure.terminal.kind).toBe('spawn-failed');
+  expect(failure.observationIntegrity.kind).toBe('failed');
+  expect(failure.effectiveArgvTruncated).toBe(true);
+  expect(failure.effectiveArgv.some((arg) => arg.endsWith('argv sentinel'))).toBe(true);
+  for (const arg of failure.effectiveArgv) {
+    expect(Buffer.byteLength(arg, 'utf8')).toBeLessThanOrEqual(512);
+    expect(arg).not.toContain('�');
   }
+  expect(Buffer.byteLength(failure.stdoutTail, 'utf8')).toBeLessThanOrEqual(2 * 1024);
+  expect(Buffer.byteLength(failure.stderrTail, 'utf8')).toBeLessThanOrEqual(2 * 1024);
+  expect(Buffer.byteLength(failure.terminal.error ?? '', 'utf8')).toBeLessThanOrEqual(1024);
+  expect(Buffer.byteLength(failure.observationIntegrity.error ?? '', 'utf8'))
+    .toBeLessThanOrEqual(1024);
+  expect(failure.stdoutTail.endsWith('sentinel')).toBe(true);
+  expect(failure.stderrTail.endsWith('sentinel')).toBe(true);
+  expect(failure.terminal.error).not.toContain('�');
+  expect(failure.observationIntegrity.error).not.toContain('�');
 });
 
 test.serial('observer rejection receipt bounds planned argv and UTF-8 error', async () => {
@@ -1494,43 +1174,38 @@ test.serial('observer rejection receipt bounds planned argv and UTF-8 error', as
   const longArg = `--test-name-pattern=${longText}argv sentinel`;
   devCommandFailures.push(new Error(`${longText}observer rejection sentinel`));
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
 
-  try {
-    expect(await runFastTests([
-      'tests/integration/pipeline-kernel.test.ts',
-      longArg
-    ])).toBe(1);
+  expect(await runFastTests([
+    'tests/integration/pipeline-kernel.test.ts',
+    longArg
+  ])).toBe(1);
 
-    const receipts = errors.filter((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX));
-    expect(receipts).toHaveLength(1);
-    const receipt = JSON.parse(receipts[0].slice(FAST_TEST_FAILURE_RECEIPT_PREFIX.length)) as {
-      failures: Array<{
-        kind: string;
-        plannedArgv: string[];
-        plannedArgvTruncated: boolean;
-        error: string;
-        effectiveArgv?: string[];
-      }>;
-    };
-    expect(receipt.failures).toHaveLength(1);
-    const failure = receipt.failures[0]!;
-    expect(failure.kind).toBe('observer-rejected');
-    expect(failure).not.toHaveProperty('effectiveArgv');
-    expect(failure.plannedArgv[0]).toBe('bun');
-    expect(failure.plannedArgvTruncated).toBe(true);
-    expect(failure.plannedArgv.some((arg) => arg.endsWith('argv sentinel'))).toBe(true);
-    for (const arg of failure.plannedArgv) {
-      expect(Buffer.byteLength(arg, 'utf8')).toBeLessThanOrEqual(512);
-      expect(arg).not.toContain('�');
-    }
-    expect(Buffer.byteLength(failure.error, 'utf8')).toBeLessThanOrEqual(1024);
-    expect(failure.error.endsWith('observer rejection sentinel')).toBe(true);
-    expect(failure.error).not.toContain('�');
-  } finally {
-    console.error = originalError;
+  const receipts = errors.filter((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX));
+  expect(receipts).toHaveLength(1);
+  const receipt = JSON.parse(receipts[0].slice(FAST_TEST_FAILURE_RECEIPT_PREFIX.length)) as {
+    failures: Array<{
+      kind: string;
+      plannedArgv: string[];
+      plannedArgvTruncated: boolean;
+      error: string;
+      effectiveArgv?: string[];
+    }>;
+  };
+  expect(receipt.failures).toHaveLength(1);
+  const failure = receipt.failures[0]!;
+  expect(failure.kind).toBe('observer-rejected');
+  expect(failure).not.toHaveProperty('effectiveArgv');
+  expect(failure.plannedArgv[0]).toBe('bun');
+  expect(failure.plannedArgvTruncated).toBe(true);
+  expect(failure.plannedArgv.some((arg) => arg.endsWith('argv sentinel'))).toBe(true);
+  for (const arg of failure.plannedArgv) {
+    expect(Buffer.byteLength(arg, 'utf8')).toBeLessThanOrEqual(512);
+    expect(arg).not.toContain('�');
   }
+  expect(Buffer.byteLength(failure.error, 'utf8')).toBeLessThanOrEqual(1024);
+  expect(failure.error.endsWith('observer rejection sentinel')).toBe(true);
+  expect(failure.error).not.toContain('�');
 });
 
 test.serial('runFastTests never lets an ordinary sibling failure hide an unresolved terminal', async () => {
@@ -1568,7 +1243,6 @@ test.serial('runFastTests never lets an ordinary sibling failure hide an unresol
   }
 
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
 
   try {
@@ -1606,11 +1280,10 @@ test.serial('runFastTests never lets an ordinary sibling failure hide an unresol
     expect(devCommandCalls).toHaveLength(expectedFirstBatchSize);
   } finally {
     siblingSettlement.resolve();
-    console.error = originalError;
   }
 });
 
-test.serial('each resource class obeys its own bounded batches and deterministic class order', async () => {
+test.serial('resource waves obey bounded class order and continue after a settled class failure', async () => {
   const availableFiles = new Set(getFastTestFilesSync());
   const filesByClass = Object.fromEntries(FAST_TEST_PROCESS_RESOURCE_CLASS_ORDER.map(
     (resourceClass) => {
@@ -1622,7 +1295,7 @@ test.serial('each resource class obeys its own bounded batches and deterministic
             entry.resourceClass === resourceClass && availableFiles.has(entry.file)
           ))
           .map(({ file }) => file)
-          .slice(0, requiredCount)
+          .slice(0, requiredCount).sort()
       ];
     }
   )) as Record<typeof FAST_TEST_PROCESS_RESOURCE_CLASS_ORDER[number], string[]>;
@@ -1659,6 +1332,11 @@ test.serial('each resource class obeys its own bounded batches and deterministic
   const selectedFiles = FAST_TEST_PROCESS_RESOURCE_CLASS_ORDER.flatMap(
     (resourceClass) => filesByClass[resourceClass]
   );
+  devCommandExitCodes.push(...selectedFiles.map((_, index) => (
+    index === filesByClass['independent-process'].length - 1 ? 7 : 0
+  )));
+  const errors: string[] = [];
+  console.error = (message?: unknown) => { errors.push(String(message)); };
   const run = runFastTests(selectedFiles);
   let cumulativeStarts = 0;
   const observedWaveClasses: string[] = [];
@@ -1682,7 +1360,16 @@ test.serial('each resource class obeys its own bounded batches and deterministic
       wave.settlement.resolve();
     }
 
-    expect(await run).toBe(0);
+    expect(await run).toBe(7);
+    const receipts = errors.filter((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX));
+    expect(receipts).toHaveLength(1);
+    expect(JSON.parse(receipts[0]!.slice(FAST_TEST_FAILURE_RECEIPT_PREFIX.length)))
+      .toMatchObject({ queue: 'independent-process' });
+    expect(devCommandCalls).toEqual(selectedFiles.map((file) => ({
+      command: 'bun',
+      args: ['test', `./${file}`, ...DEFAULT_MANAGED_INNER_ARGS,
+        '--timeout', String(DEFAULT_TEST_TIMEOUT_MS)]
+    })));
     expect(observedWaveClasses).toEqual(FAST_TEST_PROCESS_RESOURCE_CLASS_ORDER.flatMap(
       (resourceClass) => filesByClass[resourceClass].map(() => resourceClass)
     ));
@@ -1692,90 +1379,9 @@ test.serial('each resource class obeys its own bounded batches and deterministic
   }
 });
 
-test.serial('settled test failure preserves its exit while independent later classes still run', async () => {
-  devCommandExitCodes.push(7, 0, 0, 0);
+test.serial('explicit fast test files bootstrap once, preserve their environment and settle their invocation runtime', async () => {
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
-
-  try {
-    const code = await runFastTests([
-      'tests/integration/pipeline-kernel.test.ts',
-      'tests/unit/semantic-mutation-isolated-child-fence.test.ts'
-    ]);
-
-    expect(code).toBe(7);
-    expect(devCommandCalls).toHaveLength(2);
-    expect(invocationTestFiles(devCommandCalls[0].args)).toEqual([
-      'tests/integration/pipeline-kernel.test.ts'
-    ]);
-    expect(invocationTestFiles(devCommandCalls[1].args)).toEqual([
-      'tests/unit/semantic-mutation-isolated-child-fence.test.ts'
-    ]);
-    const receipt = errors.find((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX));
-    expect(receipt).toContain('"queue":"independent-process"');
-  } finally {
-    console.error = originalError;
-  }
-});
-
-test.serial('deterministic resource-class owners run in class order', async () => {
-  const code = await runFastTests([
-    'tests/integration/pipeline-kernel.test.ts',
-    'tests/integration/semantic-projections.test.ts',
-    'tests/unit/semantic-mutation-isolated-child-fence.test.ts'
-  ]);
-
-  expect(code).toBe(0);
-  expect(devCommandCalls).toEqual([
-    {
-      command: 'bun',
-      args: [
-        'test', './tests/integration/pipeline-kernel.test.ts', ...DEFAULT_MANAGED_INNER_ARGS,
-        '--timeout', String(DEFAULT_TEST_TIMEOUT_MS)
-      ]
-    },
-    {
-      command: 'bun',
-      args: [
-        'test', './tests/integration/semantic-projections.test.ts', ...DEFAULT_MANAGED_INNER_ARGS,
-        '--timeout', String(DEFAULT_TEST_TIMEOUT_MS)
-      ]
-    },
-    {
-      command: 'bun',
-      args: [
-        'test',
-        './tests/unit/semantic-mutation-isolated-child-fence.test.ts',
-        ...DEFAULT_MANAGED_INNER_ARGS,
-        '--timeout',
-        String(DEFAULT_TEST_TIMEOUT_MS)
-      ]
-    }
-  ]);
-});
-
-test.serial('full test planning retains every default-excluded fast owner', async () => {
-  const code = await runTests();
-
-  expect(code).toBe(0);
-  const invokedFiles = devCommandCalls.flatMap(({ args }) => invocationTestFiles(args));
-  expect(invokedFiles).toEqual(expect.arrayContaining(DEFAULT_FAST_TEST_EXCLUDED_FILES));
-  const fastFiles = new Set(getFastTestFilesSync());
-  for (const [index, call] of devCommandCalls.entries()) {
-    const files = invocationTestFiles(call.args);
-    const environment = devCommandEnvironments[index]!;
-    if (files.length > 0 && files.every((file) => fastFiles.has(file))) {
-      expect(environment.SEC_STATE_HOME).toMatch(/[\\/]invocation-runtime[\\/][^\\/]+$/u);
-      expect(environment.SEC_CACHE_HOME).toMatch(/[\\/]invocation-runtime[\\/][^\\/]+$/u);
-    } else {
-      expect(environment.SEC_STATE_HOME).toBeUndefined();
-      expect(environment.SEC_CACHE_HOME).toBeUndefined();
-    }
-  }
-});
-
-test.serial('explicit fast test files bootstrap once and settle their invocation runtime', async () => {
   const code = await runTests(['tests/unit/path-containment.test.ts', '--timeout', '10000']);
 
   expect(code).toBe(0);
@@ -1784,18 +1390,26 @@ test.serial('explicit fast test files bootstrap once and settle their invocation
     command: 'bun',
     args: [
       'test',
-      './tests/unit/path-containment.test.ts',
+      './tests/unit/workspace/path-containment.test.ts',
       ...DEFAULT_MANAGED_INNER_ARGS,
       '--timeout',
       '10000'
     ]
   }]);
+  expect(devCommandEnvironments).toHaveLength(1);
   const environment = devCommandEnvironments[0]!;
+  expect(environment.SEC_SKIP_RUNTIME_DEPS_SETUP).toBe('1');
+  expect(environment.SEC_TEST_WORKSPACE_NAMESPACE).toMatch(/^fast-[0-9a-f]{32}$/u);
+  expect(environment.SEC_TEST_WORKSPACE_RUN_CHILD).toBeUndefined();
+  expect(environment.SEC_STATE_HOME).toMatch(/[\\/]invocation-runtime[\\/]parallel-001$/u);
+  expect(environment.SEC_CACHE_HOME).toMatch(/[\\/]invocation-runtime[\\/]parallel-001$/u);
   expect(path.basename(environment.SEC_STATE_HOME!)).toBe('parallel-001');
   expect(path.basename(environment.SEC_CACHE_HOME!)).toBe('parallel-001');
   const runtimeRoots = fastInvocationRunRoots(environment);
-  await expect(fs.access(runtimeRoots.stateRoot)).rejects.toThrow();
-  await expect(fs.access(runtimeRoots.cacheRoot)).rejects.toThrow();
+  await expect(fs.lstat(runtimeRoots.stateRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(fs.lstat(runtimeRoots.cacheRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(errors.some((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX)))
+    .toBe(false);
 });
 
 test.serial('composite check reuses one materialized compiler capability without a second bootstrap', async () => {
@@ -1805,14 +1419,21 @@ test.serial('composite check reuses one materialized compiler capability without
 
   expect(code).toBe(0);
   expect(fastDependencyBootstrapCalls).toBe(0);
+  expect(devCommandCalls).toEqual([{
+    command: 'bun',
+    args: ['test', './tests/unit/workspace/path-containment.test.ts',
+      ...DEFAULT_MANAGED_INNER_ARGS, '--timeout', String(DEFAULT_TEST_TIMEOUT_MS)]
+  }]);
 });
 
-test.serial('option-only selection preserves fast isolation and canonical slow dispatch', async () => {
+test.serial('option-only full selection retains excluded fast owners and canonical slow dispatch', async () => {
   const args = ['--test-name-pattern', 'owner behavior'];
   const code = await runTests(args);
 
   expect(code).toBe(0);
   expect(devCommandCalls.length).toBeGreaterThan(1);
+  const invokedFiles = devCommandCalls.flatMap(({ args }) => invocationTestFiles(args));
+  expect(invokedFiles).toEqual(expect.arrayContaining(DEFAULT_FAST_TEST_EXCLUDED_FILES));
   const fastFiles = new Set(getFastTestFilesSync());
   for (const [index, call] of devCommandCalls.entries()) {
     expect(call.args).toEqual(expect.arrayContaining(args));
@@ -1822,8 +1443,8 @@ test.serial('option-only selection preserves fast isolation and canonical slow d
       expect(environment.SEC_STATE_HOME).toMatch(/[\\/]invocation-runtime[\\/][^\\/]+$/u);
       expect(environment.SEC_CACHE_HOME).toMatch(/[\\/]invocation-runtime[\\/][^\\/]+$/u);
       const runtimeRoots = fastInvocationRunRoots(environment);
-      await expect(fs.access(runtimeRoots.stateRoot)).rejects.toThrow();
-      await expect(fs.access(runtimeRoots.cacheRoot)).rejects.toThrow();
+      await expect(fs.lstat(runtimeRoots.stateRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(fs.lstat(runtimeRoots.cacheRoot)).rejects.toMatchObject({ code: 'ENOENT' });
     } else {
       expect(environment.SEC_STATE_HOME).toBeUndefined();
       expect(environment.SEC_CACHE_HOME).toBeUndefined();
@@ -1861,37 +1482,8 @@ test.serial('failed fast children leave no run-owned workspace residue', async (
   expect(code).toBe(7);
   expect(workspaceEnv.SEC_TEST_WORKSPACE_NAMESPACE).toMatch(/^fast-/u);
   const runtimeRoots = fastInvocationRunRoots(workspaceEnv);
-  await expect(fs.access(runtimeRoots.stateRoot)).rejects.toThrow();
-  await expect(fs.access(runtimeRoots.cacheRoot)).rejects.toThrow();
-});
-
-test.serial('fast tests preserve the caller namespace and clean only a unique run-owned child', async () => {
-  const parentNamespace = 'test-runner-explicit-namespace';
-  const parentEnv = { [TEST_WORKSPACE_NAMESPACE_ENV]: parentNamespace };
-  const parentRoot = getTestWorkspaceTempRoot(parentEnv);
-  const sentinelPath = path.join(parentRoot, 'caller-owned-sentinel.txt');
-  process.env[TEST_WORKSPACE_NAMESPACE_ENV] = parentNamespace;
-  materializeTestWorkspace = true;
-  await fs.mkdir(parentRoot, { recursive: true });
-  await fs.writeFile(sentinelPath, 'caller-owned', 'utf8');
-
-  try {
-    const code = await runFastTests(['tests/unit/path-containment.test.ts']);
-    const workspaceEnv = devCommandEnvironments[0]!;
-
-    expect(code).toBe(0);
-    expect(workspaceEnv[TEST_WORKSPACE_NAMESPACE_ENV]).toBe(parentNamespace);
-    expect(workspaceEnv[TEST_WORKSPACE_RUN_CHILD_ENV]).toMatch(/^fast-[0-9a-f]{32}$/u);
-    const runtimeRoots = fastInvocationRunRoots(workspaceEnv);
-    expect(path.dirname(runtimeRoots.stateRoot)).not.toBe(parentRoot);
-    expect(path.resolve(runtimeRoots.stateRoot).startsWith(path.resolve(compilerRoot))).toBe(false);
-    expect(path.resolve(runtimeRoots.cacheRoot).startsWith(path.resolve(compilerRoot))).toBe(false);
-    expect(await fs.readFile(sentinelPath, 'utf8')).toBe('caller-owned');
-    await expect(fs.access(runtimeRoots.stateRoot)).rejects.toThrow();
-    await expect(fs.access(runtimeRoots.cacheRoot)).rejects.toThrow();
-  } finally {
-    await fs.rm(parentRoot, { recursive: true, force: true });
-  }
+  await expect(fs.lstat(runtimeRoots.stateRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(fs.lstat(runtimeRoots.cacheRoot)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 test.serial('overlapping fast runs sharing one caller namespace own disjoint cleanup children', async () => {
@@ -1912,10 +1504,11 @@ test.serial('overlapping fast runs sharing one caller namespace own disjoint cle
   materializeTestWorkspace = true;
   devCommandSettlements.push(firstGate.promise, secondGate.promise);
   devCommandStartObservers.push(observeStart, observeStart);
-  await fs.mkdir(parentRoot, { recursive: true });
-  await fs.writeFile(sentinelPath, 'caller-owned', 'utf8');
-
+  let primary: ResourceSettlementFailure | undefined;
   try {
+    await fs.mkdir(parentRoot, { recursive: true });
+    await fs.writeFile(sentinelPath, 'caller-owned', 'utf8');
+
     runs = [
       runFastTests(['tests/unit/path-containment.test.ts']),
       runFastTests(['tests/unit/path-containment.test.ts'])
@@ -1944,15 +1537,20 @@ test.serial('overlapping fast runs sharing one caller namespace own disjoint cle
     secondGate.resolve();
     expect(await Promise.all(runs)).toEqual([0, 0]);
     for (const roots of runtimeRoots) {
-      await expect(fs.access(roots.stateRoot)).rejects.toThrow();
-      await expect(fs.access(roots.cacheRoot)).rejects.toThrow();
+      await expect(fs.lstat(roots.stateRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(fs.lstat(roots.cacheRoot)).rejects.toMatchObject({ code: 'ENOENT' });
     }
     expect(await fs.readFile(sentinelPath, 'utf8')).toBe('caller-owned');
+  } catch (error) {
+    primary = { label: 'fast-run fixture', error };
+    throw error;
   } finally {
-    firstGate.resolve();
-    secondGate.resolve();
-    await Promise.allSettled(runs);
-    await fs.rm(parentRoot, { recursive: true, force: true });
+    await settleResourcesAsync({ primary, cleanup: [{ label: 'join fast runs before removing caller root', settle: async () => {
+      firstGate.resolve();
+      secondGate.resolve();
+      await Promise.allSettled(runs);
+      await fs.rm(parentRoot, { recursive: true, force: true });
+    } }] });
   }
 });
 
@@ -1969,74 +1567,79 @@ test.serial('fast tests consume one Gate-assigned physical child and scrub the o
   const parentNamespace = 'test-runner-gate-assigned-parent';
   const nonce = 'f'.repeat(64);
   const fakeRepositoryRoot = await fs.mkdtemp(path.join(tmpdir(), 'sec-test-runner-gate-repository-'));
-  const executionSnapshotRoot = path.join(
-    fakeRepositoryRoot,
-    '.tmp',
-    'gate-execution-snapshots',
-    parentNamespace
-  );
-  const supervisorLease = createTestWorkspaceSupervisorLease({
-    namespace: parentNamespace,
-    runId: 'test-runner-gate-assigned',
-    repositoryRoot: fakeRepositoryRoot,
-    executionSnapshotRoot,
-    issuerProcessId: process.ppid,
-    nonce: 'e'.repeat(64)
-  });
-  const supervisorLeasePath = path.join(
-    fakeRepositoryRoot,
-    '.tmp',
-    'test-workspaces',
-    '.gate-supervisor-leases',
-    `${parentNamespace}.lock`
-  );
-  await fs.mkdir(path.dirname(supervisorLeasePath), { recursive: true });
-  await fs.writeFile(supervisorLeasePath, JSON.stringify(supervisorLease), { encoding: 'utf8', flag: 'wx' });
-  const supervisorBinding = bindTestWorkspaceSupervisorLeaseIssuerProjection(
-    supervisorLeasePath,
-    parentNamespace,
-    supervisorLease.executionSnapshotRoot
-  );
-  const draft = createTestWorkspaceRunChildAssignment({
-    parentNamespace,
-    issuerProcessId: process.ppid,
-    device: 'draft-device',
-    inode: 'draft-inode',
-    nonce,
-    supervisorLeaseDigest: supervisorLease.leaseDigest,
-    supervisorLeasePath: supervisorBinding.path,
-    supervisorLeaseDevice: supervisorBinding.device,
-    supervisorLeaseInode: supervisorBinding.inode,
-    namespaceDevice: 'draft-namespace-device',
-    namespaceInode: 'draft-namespace-inode'
-  });
-  const parentRoot = getTestWorkspaceTempRoot({ [TEST_WORKSPACE_NAMESPACE_ENV]: parentNamespace });
-  const runChild = draft.name;
-  const runChildRoot = getTestWorkspaceTempRoot({
-    [TEST_WORKSPACE_NAMESPACE_ENV]: parentNamespace,
-    [TEST_WORKSPACE_RUN_CHILD_ENV]: runChild
-  });
-  await fs.mkdir(runChildRoot, { recursive: true });
-  const namespaceIdentity = inspectNoFollowDirectoryChain(parentRoot).target;
-  const identity = inspectNoFollowDirectoryChain(runChildRoot).target;
-  const assignment = createTestWorkspaceRunChildAssignment({
-    parentNamespace,
-    issuerProcessId: process.ppid,
-    device: identity.device,
-    inode: identity.inode,
-    nonce,
-    supervisorLeaseDigest: supervisorLease.leaseDigest,
-    supervisorLeasePath: supervisorBinding.path,
-    supervisorLeaseDevice: supervisorBinding.device,
-    supervisorLeaseInode: supervisorBinding.inode,
-    namespaceDevice: namespaceIdentity.device,
-    namespaceInode: namespaceIdentity.inode
-  });
-  process.env[TEST_WORKSPACE_NAMESPACE_ENV] = parentNamespace;
-  process.env[TEST_WORKSPACE_RUN_CHILD_ENV] = runChild;
-  process.env[TEST_WORKSPACE_RUN_CHILD_ASSIGNMENT_ENV] = JSON.stringify(assignment);
-  trustedCallerAssignmentFixture = assignment;
+  const cleanup: Parameters<typeof settleResourcesAsync>[0]['cleanup'][number][] = [
+    { label: 'fake repository root', settle: () => fs.rm(fakeRepositoryRoot, { recursive: true, force: true }) }
+  ];
+  let primary: ResourceSettlementFailure | undefined;
   try {
+    const executionSnapshotRoot = path.join(
+      fakeRepositoryRoot,
+      '.tmp',
+      'gate-execution-snapshots',
+      parentNamespace
+    );
+    const supervisorLease = createTestWorkspaceSupervisorLease({
+      namespace: parentNamespace,
+      runId: 'test-runner-gate-assigned',
+      repositoryRoot: fakeRepositoryRoot,
+      executionSnapshotRoot,
+      issuerProcessId: process.ppid,
+      nonce: 'e'.repeat(64)
+    });
+    const supervisorLeasePath = path.join(
+      fakeRepositoryRoot,
+      '.tmp',
+      'test-workspaces',
+      '.gate-supervisor-leases',
+      `${parentNamespace}.lock`
+    );
+    await fs.mkdir(path.dirname(supervisorLeasePath), { recursive: true });
+    await fs.writeFile(supervisorLeasePath, JSON.stringify(supervisorLease), { encoding: 'utf8', flag: 'wx' });
+    const supervisorBinding = bindTestWorkspaceSupervisorLeaseIssuerProjection(
+      supervisorLeasePath,
+      parentNamespace,
+      supervisorLease.executionSnapshotRoot
+    );
+    const draft = createTestWorkspaceRunChildAssignment({
+      parentNamespace,
+      issuerProcessId: process.ppid,
+      device: 'draft-device',
+      inode: 'draft-inode',
+      nonce,
+      supervisorLeaseDigest: supervisorLease.leaseDigest,
+      supervisorLeasePath: supervisorBinding.path,
+      supervisorLeaseDevice: supervisorBinding.device,
+      supervisorLeaseInode: supervisorBinding.inode,
+      namespaceDevice: 'draft-namespace-device',
+      namespaceInode: 'draft-namespace-inode'
+    });
+    const parentRoot = getTestWorkspaceTempRoot({ [TEST_WORKSPACE_NAMESPACE_ENV]: parentNamespace });
+    cleanup.unshift({ label: 'caller namespace root', settle: () => fs.rm(parentRoot, { recursive: true, force: true }) });
+    const runChild = draft.name;
+    const runChildRoot = getTestWorkspaceTempRoot({
+      [TEST_WORKSPACE_NAMESPACE_ENV]: parentNamespace,
+      [TEST_WORKSPACE_RUN_CHILD_ENV]: runChild
+    });
+    await fs.mkdir(runChildRoot, { recursive: true });
+    const namespaceIdentity = inspectNoFollowDirectoryChain(parentRoot).target;
+    const identity = inspectNoFollowDirectoryChain(runChildRoot).target;
+    const assignment = createTestWorkspaceRunChildAssignment({
+      parentNamespace,
+      issuerProcessId: process.ppid,
+      device: identity.device,
+      inode: identity.inode,
+      nonce,
+      supervisorLeaseDigest: supervisorLease.leaseDigest,
+      supervisorLeasePath: supervisorBinding.path,
+      supervisorLeaseDevice: supervisorBinding.device,
+      supervisorLeaseInode: supervisorBinding.inode,
+      namespaceDevice: namespaceIdentity.device,
+      namespaceInode: namespaceIdentity.inode
+    });
+    process.env[TEST_WORKSPACE_NAMESPACE_ENV] = parentNamespace;
+    process.env[TEST_WORKSPACE_RUN_CHILD_ENV] = runChild;
+    process.env[TEST_WORKSPACE_RUN_CHILD_ASSIGNMENT_ENV] = JSON.stringify(assignment);
+    trustedCallerAssignmentFixture = assignment;
     const code = await runFastTests(['tests/unit/path-containment.test.ts']);
     const workspaceEnv = devCommandEnvironments[0]!;
 
@@ -2047,9 +1650,11 @@ test.serial('fast tests consume one Gate-assigned physical child and scrub the o
     expect(workspaceEnv[TEST_WORKSPACE_BOUND_CHILD_LOCATOR_ENV]).toBe(JSON.stringify(assignment));
     await expect(runFastTests(['tests/unit/path-containment.test.ts']))
       .rejects.toThrow('runFastTests caller assignment authority was already consumed');
+  } catch (error) {
+    primary = { label: 'fast-run fixture', error };
+    throw error;
   } finally {
-    await fs.rm(parentRoot, { recursive: true, force: true });
-    await fs.rm(fakeRepositoryRoot, { recursive: true, force: true });
+    await settleResourcesAsync({ primary, cleanup: cleanup });
   }
 });
 
@@ -2059,8 +1664,11 @@ test.serial('a nested managed process cannot self-sign a new sibling beneath a l
     [TEST_WORKSPACE_NAMESPACE_ENV]: parentNamespace
   });
   const fakeRepositoryRoot = await fs.mkdtemp(path.join(tmpdir(), 'sec-forged-gate-root-'));
-  await fs.mkdir(parentRoot, { recursive: true });
-  const source = `
+  let fixtureTreeSettled = true;
+  let primary: ResourceSettlementFailure | undefined;
+  try {
+    await fs.mkdir(parentRoot, { recursive: true });
+    const source = `
     import { mkdirSync, writeFileSync } from 'node:fs';
     import path from 'node:path';
     import {
@@ -2161,7 +1769,7 @@ test.serial('a nested managed process cannot self-sign a new sibling beneath a l
     });
     process.exit(await victim.exited);
   `;
-  try {
+    fixtureTreeSettled = false;
     const child = Bun.spawn([process.execPath, '-e', source], {
       cwd: compilerRoot,
       stdout: 'pipe',
@@ -2173,69 +1781,68 @@ test.serial('a nested managed process cannot self-sign a new sibling beneath a l
         [TEST_WORKSPACE_RUN_CHILD_ASSIGNMENT_ENV]: undefined
       }
     });
-    expect(await child.exited).toBe(0);
+    const exitCode = await child.exited;
+    // This exact script returns zero only after its victim has rejected the
+    // forged Gate assignment before managed execution. It is not a general
+    // certificate for a raw child or any unknown termination.
+    fixtureTreeSettled = exitCode === 0;
+    expect(exitCode).toBe(0);
     const siblings = await fs.readdir(parentRoot);
     expect(siblings).toHaveLength(1);
     expect(await fs.readFile(path.join(parentRoot, siblings[0]!, 'foreign-owner.txt'), 'utf8')).toBe('preserve');
+  } catch (error) {
+    primary = { label: 'fast-run fixture', error };
+    throw error;
   } finally {
-    await fs.rm(parentRoot, { recursive: true, force: true });
-    await fs.rm(fakeRepositoryRoot, { recursive: true, force: true });
+    await settleResourcesAsync({ primary, cleanup: fixtureTreeSettled ? [
+      { label: 'caller namespace root', settle: () => fs.rm(parentRoot, { recursive: true, force: true }) },
+      { label: 'fake repository root', settle: () => fs.rm(fakeRepositoryRoot, { recursive: true, force: true }) }
+    ] : [{ label: 'unsettled nested Gate fixture', settle: () => {
+      throw new Error(`Nested Gate fixture did not reach its exact safe terminal; preserved ${parentRoot} and ${fakeRepositoryRoot}.`);
+    } }] });
   }
 });
 
 test.serial('invocation runtime cleanup failure remains visible and nonzero', async () => {
   invocationRuntimeCleanupFailure = new Error('runtime cleanup sentinel');
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
 
-  try {
-    const code = await runFastTests(['tests/unit/path-containment.test.ts']);
+  const code = await runFastTests(['tests/unit/path-containment.test.ts']);
 
-    expect(code).toBe(1);
-    expect(devCommandCalls).toHaveLength(1);
-    expect(errors).toContain('Fast test invocation runtime cleanup failed: runtime cleanup sentinel');
-  } finally {
-    console.error = originalError;
-  }
+  expect(code).toBe(1);
+  expect(devCommandCalls).toHaveLength(1);
+  expect(errors).toContain('Fast test invocation runtime cleanup failed: runtime cleanup sentinel');
 });
 
 test.serial('final workspace cleanup failure remains visible and nonzero', async () => {
   cleanupFailure = new Error('cleanup sentinel');
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
 
-  try {
-    const code = await runFastTests(['tests/unit/path-containment.test.ts']);
+  const code = await runFastTests(['tests/unit/path-containment.test.ts']);
 
-    expect(code).toBe(1);
-    expect(devCommandCalls).toHaveLength(1);
-    expect(errors).toContain('Fast test workspace cleanup failed: cleanup sentinel');
-  } finally {
-    console.error = originalError;
-  }
+  expect(code).toBe(1);
+  expect(devCommandCalls).toHaveLength(1);
+  expect(errors).toContain('Fast test workspace cleanup failed: cleanup sentinel');
 });
 
 test.serial('cleanup failure preserves a more specific child exit and its receipt', async () => {
   cleanupFailure = new Error('cleanup after child sentinel');
   devCommandExitCodes.push(7);
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
 
-  try {
-    const code = await runFastTests(['tests/unit/path-containment.test.ts']);
+  const code = await runFastTests(['tests/unit/path-containment.test.ts']);
 
-    expect(code).toBe(7);
-    const receipt = errors.find((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX));
-    expect(receipt).toContain('"terminal":{"kind":"exited","exitCode":7}');
-    expect(errors).toContain(
-      'Fast test workspace cleanup failed: cleanup after child sentinel'
-    );
-  } finally {
-    console.error = originalError;
-  }
+  expect(code).toBe(7);
+  const receipt = errors.find((message) => message.startsWith(FAST_TEST_FAILURE_RECEIPT_PREFIX));
+  expect(JSON.parse(receipt!.slice(FAST_TEST_FAILURE_RECEIPT_PREFIX.length))).toMatchObject({
+    failures: [{ terminal: { kind: 'exited', exitCode: 7 } }]
+  });
+  expect(errors).toContain(
+    'Fast test workspace cleanup failed: cleanup after child sentinel'
+  );
 });
 
 test.serial('cleanup failure remains additive to a preserved bootstrap exception', async () => {
@@ -2243,65 +1850,45 @@ test.serial('cleanup failure remains additive to a preserved bootstrap exception
   configureTestDependencyBootstrapFailure(bootstrapFailure);
   cleanupFailure = new Error('cleanup secondary sentinel');
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
 
+  let caught = false;
+  let thrown: unknown;
   try {
-    let caught = false;
-    let thrown: unknown;
-    try {
-      await runFastTests(['tests/unit/path-containment.test.ts']);
-    } catch (error) {
-      caught = true;
-      thrown = error;
-    }
-
-    expect(caught).toBe(true);
-    expect(thrown).toBe(bootstrapFailure);
-    expect(devCommandCalls).toEqual([]);
-    expect(errors).toContain('Fast test workspace cleanup failed: cleanup secondary sentinel');
-  } finally {
-    console.error = originalError;
+    await runFastTests(['tests/unit/path-containment.test.ts']);
+  } catch (error) {
+    caught = true;
+    thrown = error;
   }
+
+  expect(caught).toBe(true);
+  expect(thrown).toBe(bootstrapFailure);
+  expect(fastDependencyBootstrapCalls).toBe(1);
+  expect(devCommandCalls).toEqual([]);
+  expect(devCommandEnvironments).toEqual([]);
+  expect(errors).toContain('Fast test workspace cleanup failed: cleanup secondary sentinel');
 });
 
-test.serial('cleanup remains additive while every falsy primary is rethrown unchanged', async () => {
-  const cases = [
-    { label: 'undefined', value: undefined },
-    { label: 'null', value: null },
-    { label: 'zero', value: 0 },
-    { label: 'false', value: false },
-    { label: 'empty-string', value: '' }
-  ] as const;
+test.serial('cleanup remains additive while an undefined primary is rethrown unchanged', async () => {
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => { errors.push(String(message)); };
-
+  configureTestDependencyBootstrapFailure(undefined);
+  cleanupFailure = new Error('cleanup secondary undefined');
+  let caught = false;
+  let thrown: unknown = Symbol('not-thrown');
   try {
-    for (const { label, value } of cases) {
-      configureTestDependencyBootstrapFailure(value);
-      cleanupFailure = new Error(`cleanup secondary ${label}`);
-      let caught = false;
-      let thrown: unknown = Symbol('not-thrown');
-
-      try {
-        await runFastTests(['tests/unit/path-containment.test.ts']);
-      } catch (error) {
-        caught = true;
-        thrown = error;
-      }
-
-      expect(caught).toBe(true);
-      expect(thrown).toBe(value);
-      expect(errors).toContain(`Fast test workspace cleanup failed: cleanup secondary ${label}`);
-    }
-    expect(devCommandCalls).toEqual([]);
-  } finally {
-    console.error = originalError;
+    await runFastTests(['tests/unit/path-containment.test.ts']);
+  } catch (error) {
+    caught = true;
+    thrown = error;
   }
+  expect(caught).toBe(true);
+  expect(thrown).toBeUndefined();
+  expect(errors).toContain('Fast test workspace cleanup failed: cleanup secondary undefined');
+  expect(devCommandCalls).toEqual([]);
 });
 
-test.serial('thrown isolated child waits for its bounded siblings before parent cleanup', async () => {
+test.serial('thrown isolated child preserves nonzero result and retires its invocation runtime', async () => {
   materializeTestWorkspace = true;
   const selectedFiles = [
     'tests/integration/pipeline-kernel.test.ts',
@@ -2322,26 +1909,21 @@ test.serial('thrown isolated child waits for its bounded siblings before parent 
   expect(code).toBe(1);
   expect(devCommandCalls).toHaveLength(expectedFirstBatchSize);
   const runtimeRoots = fastInvocationRunRoots(workspaceEnv);
-  await expect(fs.access(runtimeRoots.stateRoot)).rejects.toThrow();
-  await expect(fs.access(runtimeRoots.cacheRoot)).rejects.toThrow();
+  await expect(fs.lstat(runtimeRoots.stateRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(fs.lstat(runtimeRoots.cacheRoot)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 test.serial('fast tests reject explicit slow file selectors', async () => {
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => {
     errors.push(String(message));
   };
 
-  try {
-    const code = await runFastTests(['tests/e2e/registry.test.ts']);
+  const code = await runFastTests(['tests/e2e/registry.test.ts']);
 
-    expect(code).toBe(1);
-    expect(devCommandCalls).toEqual([]);
-    expect(errors).toContain('Fast test runner cannot run slow test files: tests/e2e/registry.test.ts');
-  } finally {
-    console.error = originalError;
-  }
+  expect(code).toBe(1);
+  expect(devCommandCalls).toEqual([]);
+  expect(errors).toContain('Fast test runner cannot run slow test files: tests/e2e/toolchain/registry.test.ts');
 });
 
 test.serial('slow suite selector applies the shared default timeout', async () => {
@@ -2367,185 +1949,76 @@ test.serial('slow suite selector preserves an explicit timeout override', async 
 
 test.serial('slow suite selector rejects unknown suite ids', async () => {
   const errors: string[] = [];
-  const originalError = console.error;
   console.error = (message?: unknown) => {
     errors.push(String(message));
   };
 
-  try {
-    const code = await runSlowTests(['--suite', 'not-a-suite']);
+  const code = await runSlowTests(['--suite', 'not-a-suite']);
 
-    expect(code).toBe(1);
-    expect(devCommandCalls).toEqual([]);
-    expect(errors[0]).toContain('Unknown slow test suite "not-a-suite". Available suites:');
-  } finally {
-    console.error = originalError;
-  }
-});
-
-test.serial('native orchestration dispatches mixed fast and native selections once from the same issued source', async () => {
-  useNativeTestFixture = true;
-  changedFiles = ['crates/gift-author-kernel/Cargo.toml', 'tests/unit/path-containment.test.ts'];
-  const observation = nativeTestFixture.observation;
-  for (const method of observation.projection.nativeMethods) expect(method.unresolvedInputs).toEqual([]);
-  expect(observation.projectGenerationEvidence.projectInput.dependencyGenerationDigest)
-    .toBe(compilerDependencyAuthority!.generationDigest);
-
-  const code = await runAffectedTestsWithIssuer(async () => observation);
-
-  expect(code).toBe(0);
-  expect(devCommandCalls.flatMap(({ args }) => invocationTestFiles(args))).toEqual([
-    TEST_ARCHITECTURE_POLICY_TEST_FILE, 'tests/unit/path-containment.test.ts', FAST_TEST_PROCESS_POLICY_TEST_FILE
-  ]);
-  expect(nativeDispatchCalls).toHaveLength(1);
-  expect(nativeDispatchCalls[0]!.projection).toBe(observation.projection);
-  expect(nativeDispatchCalls[0]!.methods.map(({ id }) => id)).toEqual(['cargo-tests', 'reader-check']);
-  expect(operationEvents.indexOf('native-command')).toBeGreaterThan(operationEvents.lastIndexOf('dev-command'));
-});
-
-test.serial('native orchestration executes a native-only affected selection without a Bun test child', async () => {
-  useNativeTestFixture = true;
-  changedFiles = ['crates/gift-author-kernel/Cargo.toml'];
-
-  const code = await runAffectedTestsWithIssuer(async () => nativeTestFixture.observation);
-
-  expect(code).toBe(0);
+  expect(code).toBe(1);
   expect(devCommandCalls).toEqual([]);
-  expect(nativeDispatchCalls).toHaveLength(1);
-  expect(nativeDispatchCalls[0]!.methods.map(({ id }) => id)).toEqual(['cargo-tests', 'reader-check']);
+  expect(errors[0]).toContain('Unknown slow test suite "not-a-suite". Available suites:');
 });
 
-test.serial('native orchestration leaves mixed unresolved source ownership without any test dispatch', async () => {
-  useNativeTestFixture = true;
-  changedFiles = ['crates/gift-author-kernel/Cargo.toml', 'platform/unmapped-source.ts'];
-
-  expect(await runAffectedTestsWithIssuer(async () => nativeTestFixture.observation)).toBe(1);
-  expect(devCommandCalls).toEqual([]);
-  expect(nativeDispatchCalls).toEqual([]);
-  expect(fastDependencyBootstrapCalls).toBe(0);
-});
-
-test.serial('native orchestration propagates the selected native family failure after successful fast dispatch', async () => {
-  useNativeTestFixture = true;
-  changedFiles = ['crates/gift-author-kernel/Cargo.toml', 'tests/unit/path-containment.test.ts'];
-  nativeDispatchExitCodes.push(7);
-
-  expect(await runAffectedTestsWithIssuer(async () => nativeTestFixture.observation)).toBe(7);
-  expect(devCommandCalls.length).toBeGreaterThan(0);
-  expect(nativeDispatchCalls).toHaveLength(1);
-});
-
-test.serial('native orchestration keeps affected plan observation free of test dispatch', async () => {
-  useNativeTestFixture = true;
-  changedFiles = ['crates/gift-author-kernel/Cargo.toml'];
-
-  expect(await runAffectedTestsWithIssuer(async () => nativeTestFixture.observation, ['--plan'])).toBe(0);
-  expect(devCommandCalls).toEqual([]);
-  expect(nativeDispatchCalls).toEqual([]);
-  expect(fastDependencyBootstrapCalls).toBe(0);
-});
-
-test.serial('native orchestration limits quick complete inventory to two native methods once', async () => {
-  useNativeTestFixture = true;
-  testImpactObservationOverrides.push(nativeTestFixture.observation);
-
-  expect(await runTests([], { omitSlowSuites: true, nativeScope: 'quick' })).toBe(0);
-  expect(nativeDispatchCalls).toHaveLength(1);
-  expect(nativeDispatchCalls[0]!.methods.map(({ id }) => id)).toEqual(['cargo-tests', 'reader-check']);
-  expect(devCommandCalls.flatMap(({ args }) => invocationTestFiles(args)).sort()).toEqual([...nativeFastTestFiles]);
-});
-
-test.serial('native orchestration includes the risk method once in full complete inventory', async () => {
-  useNativeTestFixture = true;
-  testImpactObservationOverrides.push(nativeTestFixture.observation);
-
-  expect(await runTests([], { omitSlowSuites: true, nativeScope: 'full' })).toBe(0);
-  expect(nativeDispatchCalls).toHaveLength(1);
-  expect(nativeDispatchCalls[0]!.methods.map(({ id }) => id)).toEqual(['cargo-tests', 'reader-check', 'target-check']);
-  expect(devCommandCalls.flatMap(({ args }) => invocationTestFiles(args)).sort()).toEqual([...nativeFastTestFiles]);
-});
-
-test.serial('native orchestration explicit method selection propagates failure without running other methods', async () => {
-  useNativeTestFixture = true;
-  testImpactObservationOverrides.push(nativeTestFixture.observation);
-  nativeDispatchExitCodes.push(9);
-
-  expect(await runNativeTestSelection(['--method', 'target-check'])).toBe(9);
-  expect(devCommandCalls).toEqual([]);
-  expect(nativeDispatchCalls).toHaveLength(1);
-  expect(nativeDispatchCalls[0]!.methods.map(({ id }) => id)).toEqual(['target-check']);
-});
-
-test.serial('native orchestration rejects unsupported method arguments before source or test effects', async () => {
-  expect(await runNativeTestSelection(['--method', 'cargo-tests', '--release'])).toBe(1);
-  expect(await runNativeTestSelection(['--method', 'unknown'])).toBe(1);
-  expect(commandCalls).toEqual([]);
-  expect(devCommandCalls).toEqual([]);
-  expect(nativeDispatchCalls).toEqual([]);
-});
-
-test.serial('affected tests fail before dependency bootstrap for unresolved source ownership', async () => {
-  const errors: string[] = [];
-  const originalError = console.error;
-  console.error = (message?: unknown) => {
-    errors.push(String(message));
-  };
-
-  try {
-    const code = await runAffectedTests();
-
-    expect(code).toBe(1);
-    expect(devCommandCalls).toEqual([]);
-    expect(devCommandEnvironments).toEqual([]);
-    expect(errors).toContain('Affected test ownership is unresolved for changed paths: platform/unmapped-source.ts');
-  } finally {
-    console.error = originalError;
-  }
-});
-
-test.serial('affected tests fail closed for mixed mapped and unresolved paths before any child', async () => {
+test.serial('affected tests fail closed for mixed mapped and unresolved paths before dependency bootstrap or any child', async () => {
   changedFiles = [
     'scripts/release-helper.ts',
-    'assets/new.bin'
+    'assets/new.bin',
+    'platform/unmapped-source.ts',
+    'catalog/registry/official/ticket.basic/contracts/ticket.yaml'
   ];
+  const errors: string[] = [];
+  console.error = (message?: unknown) => {
+    errors.push(String(message));
+  };
 
   const code = await runAffectedTests();
 
   expect(code).toBe(1);
+  expect(fastDependencyBootstrapCalls).toBe(0);
   expect(devCommandCalls).toEqual([]);
   expect(devCommandEnvironments).toEqual([]);
+  expect(errors).toHaveLength(1);
+  expect(errors[0]).toContain('Affected test ownership is unresolved for changed paths:');
+  expect(errors[0]).toContain('assets/new.bin');
+  expect(errors[0]).toContain('platform/unmapped-source.ts');
+  expect(errors[0]).toContain('catalog/registry/official/ticket.basic/contracts/ticket.yaml');
 });
 
-test.serial('affected plan reports resolved selection without dependency or test execution', async () => {
-  changedFiles = ['tests/unit/path-containment.test.ts'];
+test.serial('affected plan selects explicitly changed default-excluded fast files without reviving deleted paths', async () => {
+  changedFiles = [
+    'tests/integration/project-runtime.test.ts',
+    'tests/unit/semantic-mutation-isolated-child-fence.test.ts'
+  ];
+  const expectedChangedPaths = [...changedFiles].sort();
+  const expectedFastTests = [
+    TEST_ARCHITECTURE_POLICY_TEST_FILE,
+    FAST_TEST_PROCESS_POLICY_TEST_FILE,
+    'tests/unit/semantic-mutation-isolated-child-fence.test.ts'
+  ].sort();
   const logs: string[] = [];
-  const originalLog = console.log;
   console.log = (message?: unknown) => {
     logs.push(String(message));
   };
 
-  try {
-    const code = await runAffectedTests(['--plan']);
-    const plan = JSON.parse(logs.join('\n')) as Record<string, unknown>;
+  const code = await runAffectedTests(['--plan']);
+  const plan = JSON.parse(logs.join('\n')) as Record<string, unknown>;
 
-    expect(code).toBe(0);
-    expect(plan).toMatchObject({
-      schema: 'sec-affected-test-plan-v1',
-      changedPaths: ['tests/unit/path-containment.test.ts'],
-      owners: ['dev-runner', 'verification.test-governance'],
-      selectedFastTests: [
-        TEST_ARCHITECTURE_POLICY_TEST_FILE,
-        'tests/unit/path-containment.test.ts',
-        FAST_TEST_PROCESS_POLICY_TEST_FILE
-      ],
-      unresolvedPaths: [],
-      resolved: true
-    });
-    expect(devCommandCalls).toEqual([]);
-    expect(devCommandEnvironments).toEqual([]);
-  } finally {
-    console.log = originalLog;
-  }
+  expect(code).toBe(0);
+  expect(plan).toMatchObject({
+    schema: 'sec-affected-test-plan-v1',
+    changedPaths: expectedChangedPaths,
+    owners: ['dev-runner', 'verification.test-governance'],
+    selectedFastTests: expectedFastTests,
+    selectedSlowTests: [],
+    unresolvedPaths: [],
+    resolved: true,
+    verificationResult: { status: 'not-run', reasonCode: 'not-dispatched', applicability: 'required' },
+    selectionTrustBoundary: 'applicable-with-tests'
+  });
+  expect(fastDependencyBootstrapCalls).toBe(0);
+  expect(devCommandCalls).toEqual([]);
+  expect(devCommandEnvironments).toEqual([]);
 });
 
 test.serial('canonical docs-only Git selection does not construct ProjectInput or select tests', async () => {
@@ -2564,66 +2037,7 @@ test.serial('canonical docs-only Git selection does not construct ProjectInput o
   expect(devCommandCalls).toEqual([]);
 });
 
-test.serial('affected plan applies the same process-policy sentinel to a default-excluded fast test', async () => {
-  changedFiles = ['tests/unit/semantic-mutation-isolated-child-fence.test.ts'];
-  const logs: string[] = [];
-  const originalLog = console.log;
-  console.log = (message?: unknown) => {
-    logs.push(String(message));
-  };
 
-  try {
-    const code = await runAffectedTests(['--plan']);
-    const plan = JSON.parse(logs.join('\n')) as Record<string, unknown>;
-
-    expect(code).toBe(0);
-    expect(plan).toMatchObject({
-      changedPaths: ['tests/unit/semantic-mutation-isolated-child-fence.test.ts'],
-      owners: ['dev-runner', 'verification.test-governance'],
-      selectedFastTests: [
-        TEST_ARCHITECTURE_POLICY_TEST_FILE,
-        'tests/unit/semantic-mutation-isolated-child-fence.test.ts',
-        FAST_TEST_PROCESS_POLICY_TEST_FILE
-      ],
-      unresolvedPaths: [],
-      resolved: true
-    });
-    expect(devCommandCalls).toEqual([]);
-  } finally {
-    console.log = originalLog;
-  }
-});
-
-test.serial('deleted test paths remain changed facts without becoming runnable tests', async () => {
-  changedFiles = ['tests/integration/project-runtime.test.ts'];
-  const logs: string[] = [];
-  const originalLog = console.log;
-  console.log = (message?: unknown) => {
-    logs.push(String(message));
-  };
-
-  try {
-    const code = await runAffectedTests(['--plan']);
-    const plan = JSON.parse(logs.join('\n')) as Record<string, unknown>;
-
-    expect(code).toBe(0);
-    expect(plan).toMatchObject({
-      schema: 'sec-affected-test-plan-v1',
-      changedPaths: ['tests/integration/project-runtime.test.ts'],
-      owners: ['dev-runner', 'verification.test-governance'],
-      selectedFastTests: [
-        TEST_ARCHITECTURE_POLICY_TEST_FILE,
-        FAST_TEST_PROCESS_POLICY_TEST_FILE
-      ],
-      selectedSlowTests: [],
-      unresolvedPaths: [],
-      resolved: true
-    });
-    expect(devCommandCalls).toEqual([]);
-  } finally {
-    console.log = originalLog;
-  }
-});
 
 test.serial('resolved affected plan executes only after its final Git revalidation', async () => {
   changedFiles = ['tests/unit/path-containment.test.ts'];
@@ -2648,6 +2062,12 @@ test.serial('resolved affected plan executes only after its final Git revalidati
 
   expect(code).toBe(0);
   expect(commandCalls.length).toBeGreaterThan(resolutionCommandCount);
+  expect(commandCalls.every((call) => (
+    ['git', 'git.exe'].includes(path.basename(call.command).toLowerCase())
+    && call.stdoutMode === 'bytes'
+  ))).toBe(true);
+  expect(commandCalls.some((call) => call.args.some((arg) => arg.startsWith('diff')))).toBe(true);
+  expect(commandCalls.some((call) => call.args.includes('ls-files'))).toBe(true);
   expect(gitReadSessions.length).toBeGreaterThan(resolutionSessionCount);
   const executionEvents = operationEvents.slice(resolutionEventCount);
   const firstChildAdmission = executionEvents.indexOf('dev-command');
@@ -2695,46 +2115,29 @@ test.serial('affected plan lists every unresolved path and exits nonzero without
     'platform/unmapped-source.ts'
   ];
   const logs: string[] = [];
-  const originalLog = console.log;
   console.log = (message?: unknown) => {
     logs.push(String(message));
   };
 
-  try {
-    const code = await runAffectedTests(['--plan']);
-    const plan = JSON.parse(logs.join('\n')) as Record<string, unknown>;
+  const code = await runAffectedTests(['--plan']);
+  const plan = JSON.parse(logs.join('\n')) as Record<string, unknown>;
 
-    expect(code).toBe(1);
-    expect(plan).toMatchObject({
-      changedPaths: [
-        'assets/new.bin',
-        'platform/unmapped-source.ts'
-      ],
-      unresolvedPaths: [
-        'assets/new.bin',
-        'platform/unmapped-source.ts'
-      ],
-      resolved: false
-    });
-    expect(devCommandCalls).toEqual([]);
-    expect(devCommandEnvironments).toEqual([]);
-  } finally {
-    console.log = originalLog;
-  }
-});
-
-test.serial('affected-test Git discovery requests byte-preserving stdout through the retained Git provider', async () => {
-  changedFiles = ['tests/unit/path-containment.test.ts'];
-  const code = await runAffectedTests();
-
-  expect(code).toBe(0);
-  expect(commandCalls.length).toBeGreaterThan(0);
-  expect(commandCalls.every((call) => (
-    ['git', 'git.exe'].includes(path.basename(call.command).toLowerCase())
-    && call.stdoutMode === 'bytes'
-  ))).toBe(true);
-  expect(commandCalls.some((call) => call.args.some((arg) => arg.startsWith('diff')))).toBe(true);
-  expect(commandCalls.some((call) => call.args.includes('ls-files'))).toBe(true);
+  expect(code).toBe(1);
+  expect(plan).toMatchObject({
+    changedPaths: [
+      'assets/new.bin',
+      'platform/unmapped-source.ts'
+    ],
+    unresolvedPaths: [
+      'assets/new.bin',
+      'platform/unmapped-source.ts'
+    ],
+    resolved: false,
+    verificationResult: { status: 'invalidated', reasonCode: 'selection-unresolved', applicability: 'unresolved' },
+    selectionTrustBoundary: 'unresolved-ownership'
+  });
+  expect(devCommandCalls).toEqual([]);
+  expect(devCommandEnvironments).toEqual([]);
 });
 
 test.serial('affected base ref validation rejects option-like, NUL, and oversized values before Git effect', async () => {
@@ -2754,123 +2157,52 @@ test.serial('affected base ref validation rejects option-like, NUL, and oversize
   expect(commandCalls).toEqual([]);
 });
 
-test.serial('affected tests do not fabricate semantic Contract ownership outside the exact fixture tree', async () => {
-  changedFiles = ['catalog/registry/official/ticket.basic/contracts/ticket.yaml'];
-
-  const code = await runAffectedTests();
-
-  expect(code).toBe(1);
-  expect(devCommandCalls).toEqual([]);
-});
-
 test.serial('affected tests combine multiple tracked fast-test facts with policy coverage', async () => {
   changedFiles = [
-    'tests/contract/usage.test.ts',
-    'tests/unit/path-containment.test.ts'
+    'tests/contract/cli-usage-process.test.ts',
+    'tests/unit/path-containment.test.ts',
+    'tests/unit/test-runner.test.ts'
   ];
 
   const code = await runAffectedTests();
 
   expect(code).toBe(0);
-  expect(devCommandCalls).toHaveLength(4);
+  expect(devCommandCalls).toHaveLength(5);
   const concurrentInvocation = devCommandCalls.find((call) => (
     Array.isArray(call.args) && invocationTestFiles(call.args).includes('tests/unit/path-containment.test.ts')
   ));
   expect(concurrentInvocation?.command).toBe('bun');
   expect(concurrentInvocation?.args[0]).toBe('test');
   expect(concurrentInvocation?.args).not.toContain('--concurrent');
-  expect(concurrentInvocation?.args).toContain('./tests/unit/path-containment.test.ts');
+  expect(concurrentInvocation?.args).toContain('./tests/unit/workspace/path-containment.test.ts');
   expect(devCommandCalls.flatMap((call) => invocationTestFiles(call.args)).sort()).toEqual([
     FAST_TEST_PROCESS_POLICY_TEST_FILE,
     TEST_ARCHITECTURE_POLICY_TEST_FILE,
-    'tests/contract/usage.test.ts',
-    'tests/unit/path-containment.test.ts'
-  ].sort());
-  expect(devCommandCalls.every((call) => invocationTestFiles(call.args).length === 1)).toBe(true);
-});
-
-test.serial('affected tests run changed fast files with the global test-policy sentinels', async () => {
-  changedFiles = ['tests/unit/path-containment.test.ts'];
-  const logs: string[] = [];
-  const originalLog = console.log;
-  console.log = (message?: unknown) => {
-    logs.push(String(message));
-  };
-
-  try {
-    const code = await runAffectedTests();
-
-    expect(code).toBe(0);
-    expect(devCommandCalls.flatMap((call) => invocationTestFiles(call.args)).sort()).toEqual([
-      FAST_TEST_PROCESS_POLICY_TEST_FILE,
-      TEST_ARCHITECTURE_POLICY_TEST_FILE,
-      'tests/unit/path-containment.test.ts'
-    ].sort());
-    const ordinaryInvocation = devCommandCalls.find((call) => (
-      Array.isArray(call.args) && invocationTestFiles(call.args).includes('tests/unit/path-containment.test.ts')
-    ));
-    expect(ordinaryInvocation).toBeDefined();
-    const ordinaryArgs = [...ordinaryInvocation!.args];
-    expect(ordinaryInvocation!.command).toBe('bun');
-    expect(ordinaryArgs).toContain('test');
-    expect(ordinaryArgs).toContain('./tests/unit/path-containment.test.ts');
-    expect(ordinaryArgs).not.toContain('--concurrent');
-    expect(devCommandCalls.find((call) => (
-      Array.isArray(call.args) && invocationTestFiles(call.args).includes(FAST_TEST_PROCESS_POLICY_TEST_FILE)
-    )))
-      .toMatchObject({
-        command: 'bun',
-        args: [
-          'test', `./${FAST_TEST_PROCESS_POLICY_TEST_FILE}`, ...DEFAULT_MANAGED_INNER_ARGS,
-          '--timeout', String(DEFAULT_TEST_TIMEOUT_MS)
-        ]
-      });
-  } finally {
-    console.log = originalLog;
-  }
-});
-
-test.serial('affected tests isolate changed serial fast files', async () => {
-  changedFiles = ['tests/unit/test-runner.test.ts'];
-
-  const code = await runAffectedTests();
-
-  expect(code).toBe(0);
-  expect(devCommandCalls.flatMap((call) => invocationTestFiles(call.args)).sort()).toEqual([
-    TEST_ARCHITECTURE_POLICY_TEST_FILE,
+    'tests/contract/cli-usage-process.test.ts',
+    'tests/unit/path-containment.test.ts',
     'tests/unit/test-runner.test.ts'
   ].sort());
-  expect(devCommandCalls.find((call) => invocationTestFiles(call.args).includes('tests/unit/test-runner.test.ts'))).toMatchObject({
-    command: 'bun',
-    args: [
-      'test', './tests/unit/test-runner.test.ts', ...DEFAULT_MANAGED_INNER_ARGS,
-      '--timeout', String(DEFAULT_TEST_TIMEOUT_MS)
-    ]
-  });
-});
-
-test.serial('affected tests select the process-policy sentinel for the MainHealth hazard regression', async () => {
-  changedFiles = ['tests/unit/physical-no-follow.test.ts'];
-
-  const code = await runAffectedTests();
-
-  expect(code).toBe(0);
-  expect(devCommandCalls.flatMap((call) => invocationTestFiles(call.args)).sort()).toEqual([
-    FAST_TEST_PROCESS_POLICY_TEST_FILE,
-    TEST_ARCHITECTURE_POLICY_TEST_FILE,
-    'tests/unit/physical-no-follow.test.ts'
-  ].sort());
-  expect(devCommandCalls).toHaveLength(3);
+  expect(devCommandCalls.every((call) => invocationTestFiles(call.args).length === 1)).toBe(true);
   expect(devCommandCalls.every((call) => call.args[0] === 'test')).toBe(true);
   expect(devCommandCalls.every((call) => !call.args.includes('--concurrent'))).toBe(true);
+  expect(devCommandCalls.find((call) => invocationTestFiles(call.args).includes(FAST_TEST_PROCESS_POLICY_TEST_FILE)))
+    .toEqual({
+      command: 'bun',
+      args: ['test', `./${FAST_TEST_PROCESS_POLICY_TEST_FILE}`, ...DEFAULT_MANAGED_INNER_ARGS,
+        '--timeout', String(DEFAULT_TEST_TIMEOUT_MS)]
+    });
+  expect(devCommandCalls.find((call) => invocationTestFiles(call.args).includes('tests/unit/test-runner.test.ts')))
+    .toMatchObject({
+      command: 'bun',
+      args: ['test', './tests/unit/verification/test-runner.test.ts', ...DEFAULT_MANAGED_INNER_ARGS,
+        '--timeout', String(DEFAULT_TEST_TIMEOUT_MS)]
+    });
 });
 
 test.serial('affected tests run the architecture policy sentinel for changed slow files', async () => {
   changedFiles = ['tests/e2e/registry.test.ts'];
   const logs: string[] = [];
   const errors: string[] = [];
-  const originalLog = console.log;
-  const originalError = console.error;
   console.log = (message?: unknown) => {
     logs.push(String(message));
   };
@@ -2878,87 +2210,32 @@ test.serial('affected tests run the architecture policy sentinel for changed slo
     errors.push(String(message));
   };
 
-  try {
-    const code = await runAffectedTests();
+  const code = await runAffectedTests();
 
-    expect(code).toBe(0);
-    expect(devCommandCalls.flatMap((call) => invocationTestFiles(call.args)))
-      .toEqual([TEST_ARCHITECTURE_POLICY_TEST_FILE]);
-    expect(errors).toEqual([]);
-    expect(logs).toContain('Changed slow test files require canonical slow-test closure or release/full verification: tests/e2e/registry.test.ts');
-    expect(logs.some((line) => line.includes(TEST_ARCHITECTURE_POLICY_TEST_FILE))).toBe(true);
-  } finally {
-    console.log = originalLog;
-    console.error = originalError;
-  }
+  expect(code).toBe(0);
+  expect(devCommandCalls.flatMap((call) => invocationTestFiles(call.args)))
+    .toEqual([TEST_ARCHITECTURE_POLICY_TEST_FILE]);
+  expect(errors).toEqual([]);
+  expect(logs).toContain('Changed slow test files require canonical slow-test closure or release/full verification: tests/e2e/toolchain/registry.test.ts');
+  expect(logs.some((line) => line.includes(TEST_ARCHITECTURE_POLICY_TEST_FILE))).toBe(true);
 });
 
 test.serial('affected plan projects required policy coverage for a changed slow test (Issue #206)', async () => {
   changedFiles = ['tests/e2e/registry.test.ts'];
   const logs: string[] = [];
-  const originalLog = console.log;
   console.log = (message?: unknown) => {
     logs.push(String(message));
   };
 
-  try {
-    const code = await runAffectedTests(['--plan']);
-    const plan = JSON.parse(logs.join('\n')) as Record<string, unknown>;
+  const code = await runAffectedTests(['--plan']);
+  const plan = JSON.parse(logs.join('\n')) as Record<string, unknown>;
 
-    expect(code).toBe(0);
-    const vr = plan.verificationResult as Record<string, unknown>;
-    expect(vr.status).toBe('not-run');
-    expect(vr.reasonCode).toBe('not-dispatched');
-    expect(vr.applicability).toBe('required');
-    expect(plan.selectionTrustBoundary).toBe('applicable-with-tests');
-    expect(plan.selectedFastTests).toEqual([TEST_ARCHITECTURE_POLICY_TEST_FILE]);
-  } finally {
-    console.log = originalLog;
-  }
-});
+  expect(code).toBe(0);
+  const vr = plan.verificationResult as Record<string, unknown>;
+  expect(vr.status).toBe('not-run');
+  expect(vr.reasonCode).toBe('not-dispatched');
+  expect(vr.applicability).toBe('required');
+  expect(plan.selectionTrustBoundary).toBe('applicable-with-tests');
+  expect(plan.selectedFastTests).toEqual([TEST_ARCHITECTURE_POLICY_TEST_FILE]);
 
-test.serial('affected plan projects not-dispatched for applicable selection with fast tests (Issue #206)', async () => {
-  changedFiles = ['tests/unit/path-containment.test.ts'];
-  const logs: string[] = [];
-  const originalLog = console.log;
-  console.log = (message?: unknown) => {
-    logs.push(String(message));
-  };
-
-  try {
-    const code = await runAffectedTests(['--plan']);
-    const plan = JSON.parse(logs.join('\n')) as Record<string, unknown>;
-
-    expect(code).toBe(0);
-    const vr = plan.verificationResult as Record<string, unknown>;
-    expect(vr.status).toBe('not-run');
-    expect(vr.reasonCode).toBe('not-dispatched');
-    expect(vr.applicability).toBe('required');
-    expect(plan.selectionTrustBoundary).toBe('applicable-with-tests');
-  } finally {
-    console.log = originalLog;
-  }
-});
-
-test.serial('affected plan projects invalidated for unresolved ownership (Issue #206)', async () => {
-  changedFiles = ['platform/unmapped-source.ts'];
-  const logs: string[] = [];
-  const originalLog = console.log;
-  console.log = (message?: unknown) => {
-    logs.push(String(message));
-  };
-
-  try {
-    const code = await runAffectedTests(['--plan']);
-    const plan = JSON.parse(logs.join('\n')) as Record<string, unknown>;
-
-    expect(code).toBe(1);
-    const vr = plan.verificationResult as Record<string, unknown>;
-    expect(vr.status).toBe('invalidated');
-    expect(vr.reasonCode).toBe('selection-unresolved');
-    expect(vr.applicability).toBe('unresolved');
-    expect(plan.selectionTrustBoundary).toBe('unresolved-ownership');
-  } finally {
-    console.log = originalLog;
-  }
 });

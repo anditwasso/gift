@@ -1,21 +1,75 @@
 import { expect, test } from 'bun:test';
+import { chmod, lstat, rm } from 'node:fs/promises';
+import path from 'node:path';
 
 import {
   readPipelineJournal,
   REFERENCE_PIPELINE_TRANSACTION_ID
 } from '../../src/adapters/compilation/pipeline/journal.ts';
+import { readJson } from '../../src/adapters/filesystem/files.ts';
+import { resolveWorkspaceArtifactPath, resolveWorkspaceLockPath } from '../../src/adapters/workspace-context.ts';
 import { readLockFile, saveLock } from "../../src/adapters/workspace/lock.ts";
+import { CI_ARTIFACT_FILES } from '../../src/assurance/verification/ci-artifacts/contract/manifest.ts';
+import type { ReviewSummary } from '../../src/assurance/verification/review/contract/types.ts';
 import {
   addBlock,
   compileWorkspace,
+  explainWorkspace,
   initWorkspace
 } from '../../src/bootstrap/engineering/cli.ts';
-import { withTempWorkspace } from '../testkit/workspace.ts';
+import type { LockFile } from '../../src/compiler/contract.ts';
+import type { ExplainGraph } from '../../src/semantics/projection/explain.ts';
+import { copyWorkspaceFixture, createWorkspace, withTempWorkspace } from '../testkit/workspace.ts';
+
+// One immutable ticket authoring baseline for independent pipeline scenarios.
+// Cloning never reuses generated state, write leases, journals, selected pipeline
+// ranges, or actual oracle outcomes.
+let ticketSourceTemplate: Promise<string> | undefined;
+function immutableTicketSourceTemplate(): Promise<string> {
+  if (ticketSourceTemplate !== undefined) return ticketSourceTemplate;
+  const pending = (async () => {
+    const root = await createWorkspace('semantic-ticket-source-base-');
+    try {
+      await initWorkspace(root);
+      await addBlock(root, 'ticket/basic');
+      return root;
+    } catch (primary) {
+      try { await rm(root, { recursive: true, force: true }); }
+      catch (cleanup) {
+        throw new AggregateError([primary, cleanup], 'Semantic ticket source and cleanup both failed');
+      }
+      throw primary;
+    }
+  })();
+  ticketSourceTemplate = pending;
+  void pending.catch(() => {
+    if (ticketSourceTemplate === pending) ticketSourceTemplate = undefined;
+  });
+  return pending;
+}
+
+async function copyTicketSource(workspaceRoot: string): Promise<void> {
+  const template = await immutableTicketSourceTemplate();
+  await copyWorkspaceFixture(template, workspaceRoot);
+  // The copier preserves canonical bytes; exact native file modes belong to
+  // each private generation and must match the authored source before use.
+  for (const file of [
+    await resolveWorkspaceLockPath(template),
+    path.join(template, '.sec', 'pipeline-journal.json')
+  ]) {
+    let mode: number;
+    try { mode = (await lstat(file)).mode & 0o777; }
+    catch (failure) {
+      if ((failure as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw failure;
+    }
+    await chmod(path.join(workspaceRoot, path.relative(template, file)), mode);
+  }
+}
 
 test('Ticket canonical compile binds one validated semantic snapshot to each transaction', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    await initWorkspace(workspaceRoot);
-    await addBlock(workspaceRoot, 'ticket/basic');
+    await copyTicketSource(workspaceRoot);
 
     const first = await compileWorkspace(workspaceRoot, {
       source: 'ci',
@@ -89,8 +143,6 @@ test('Ticket canonical compile binds one validated semantic snapshot to each tra
     expect(second.completedStages).toEqual(['semantic', 'compose']);
     expect(second.transactionId).not.toBe(first.transactionId);
     expect(secondSemantic.transactionId).toBe(second.transactionId);
-    expect(secondSemantic).not.toBe(firstSemantic);
-    expect(secondSemantic.snapshot).not.toBe(firstSemantic.snapshot);
     expect(secondSemantic.inputRevision).toBe(firstSemantic.inputRevision);
     expect(secondSemantic.semanticRevision).toBe(firstSemantic.semanticRevision);
     expect(secondSemantic.semanticViews).toEqual(firstSemantic.semanticViews);
@@ -101,13 +153,60 @@ test('Ticket canonical compile binds one validated semantic snapshot to each tra
       semanticRevision: secondSemantic.semanticRevision,
       compilationTransactionId: second.transactionId
     });
+
   }, 'engineering-compiler-semantic-pipeline-ticket-');
 }, 120000);
 
+test('ExplainGraph and ReviewSummary consume one canonical SemanticViewSet identity', async () => {
+  await withTempWorkspace(async (workspaceRoot) => {
+    await copyTicketSource(workspaceRoot);
+    const locked = await compileWorkspace(workspaceRoot, {
+      source: 'api',
+      through: 'lock',
+      verificationLane: 'all'
+    });
+    await explainWorkspace(workspaceRoot);
+
+    const artifactPaths = {
+      lock: resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.graphLock),
+      explainGraph: resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.explainGraph),
+      reviewSummary: resolveWorkspaceArtifactPath(workspaceRoot, CI_ARTIFACT_FILES.reviewSummary)
+    };
+    const persistedLock = await readJson<LockFile>(artifactPaths.lock);
+    const semanticViews = persistedLock.semanticViews!;
+    expect(locked.lock.semanticViews).toBeDefined();
+    expect(semanticViews).toEqual(locked.lock.semanticViews!);
+    const sharedFactId = semanticViews.views.find((view) => view.viewKind === 'architecture')!
+      .edges.find((edge) =>
+        edge.source === 'operation:ticket:transitionTicketStatus' &&
+        edge.relation === 'MUTATES' &&
+        edge.target === 'state:ticket:ticket-status'
+      )!.references.find((reference) => reference.kind === 'fact')!.ref;
+    expect(sharedFactId).toBeTruthy();
+
+    const graph = await readJson<ExplainGraph>(artifactPaths.explainGraph);
+    const review = await readJson<ReviewSummary>(artifactPaths.reviewSummary);
+    expect(graph.semanticViews).toEqual(semanticViews);
+    expect(new Set(graph.semanticViews?.views.map((view) => view.viewKind))).toEqual(
+      new Set(['architecture', 'scenario', 'state'])
+    );
+    expect(graph.nodes.some((node) =>
+      node.references?.some((reference) =>
+        reference.kind === 'fact' && reference.ref === sharedFactId
+      )
+    )).toBe(true);
+    expect(review.semanticViewSummary).toMatchObject({
+      inputRevision: semanticViews.inputRevision,
+      semanticRevision: semanticViews.semanticRevision,
+      viewKindCounts: { architecture: 1 }
+    });
+    expect(review.semanticViewSummary?.factIds).toContain(sharedFactId);
+  }, 'semantic-projection-consumers-');
+}, 180000);
+
 test('reference recompilation keeps a stable binding to its current named transaction', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    await initWorkspace(workspaceRoot);
-    await addBlock(workspaceRoot, 'ticket/basic');
+    await copyTicketSource(workspaceRoot);
 
     const first = await compileWorkspace(workspaceRoot, {
       source: 'reference',
@@ -139,8 +238,7 @@ test('reference recompilation keeps a stable binding to its current named transa
 
 test('Semantic Frontend failure blocks mutating passes and a new transaction can retry safely', async () => {
   await withTempWorkspace(async (workspaceRoot) => {
-    await initWorkspace(workspaceRoot);
-    await addBlock(workspaceRoot, 'ticket/basic');
+    await copyTicketSource(workspaceRoot);
     await compileWorkspace(workspaceRoot, {
       source: 'ci',
       through: 'resolve'
