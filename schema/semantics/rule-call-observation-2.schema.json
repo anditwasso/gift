@@ -206,7 +206,8 @@
                           },
                           "index": {
                             "type": "integer",
-                            "minimum": 0
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           }
                         }
                       },
@@ -380,7 +381,8 @@
                           },
                           "index": {
                             "type": "integer",
-                            "minimum": 0
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           }
                         }
                       },
@@ -595,12 +597,12 @@
                     "moduleId": {
                       "type": "string",
                       "minLength": 1,
-                      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                      "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
                     },
                     "export": {
                       "type": "string",
                       "minLength": 1,
-                      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                      "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
                     }
                   }
                 },
@@ -615,12 +617,12 @@
                     "moduleId": {
                       "type": "string",
                       "minLength": 1,
-                      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                      "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
                     },
                     "export": {
                       "type": "string",
                       "minLength": 1,
-                      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                      "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
                     }
                   }
                 }
@@ -648,12 +650,12 @@
                     "moduleId": {
                       "type": "string",
                       "minLength": 1,
-                      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                      "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
                     },
                     "export": {
                       "type": "string",
                       "minLength": 1,
-                      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                      "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
                     }
                   }
                 }

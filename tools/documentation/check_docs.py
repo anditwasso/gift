@@ -8,7 +8,8 @@ from __future__ import annotations
 from pathlib import Path
 import argparse, json, re, sys
 sys.dont_write_bytecode = True
-import collections, html
+import collections, hashlib, html
+from urllib.parse import unquote
 from source_inventory import (load, decode, local_path, capture_source_bytes, source_bytes,
     source_manifest_from_capture, assert_source_capture_current, EXCLUDED_FROM_SOURCE_HASH,
     requirement_projection, MANIFEST_PATH, REQUIREMENTS_PATH, baseline)
@@ -55,6 +56,60 @@ def markdown_visible_lines(text: str):
         yield line_number, line
     if fence:
         raise ValueError('unclosed fenced code block in documentation')
+
+
+def markdown_link_targets(text: str):
+    """Yield link destinations outside fenced examples, comments and code spans.
+
+    A destination may carry a percent-encoded path or fragment; callers decode
+    it before resolving, because the authored bytes and the rendered target
+    differ without being stale.
+    """
+    for _, line in markdown_visible_lines(text):
+        visible = re.sub(r'(`+).*?\1', '', line)
+        for matched in re.finditer(r'!?\[[^\]]*\]\(([^)\s]*)\)', visible):
+            if matched[1]:
+                yield matched[1]
+
+
+def markdown_link_errors(root: Path, documents: dict[str, str], anchors: dict[str, dict[str, list[int]]]) -> list[str]:
+    """Resolve authored relative links against current files and headings."""
+    errors: list[str] = []
+    for name, text in documents.items():
+        p = root / name
+        for target in markdown_link_targets(text):
+            if target.startswith(('http://', 'https://', 'mailto:')):
+                continue
+            if target.startswith('#'):
+                fragment = unquote(target[1:])
+                if fragment and fragment not in anchors[name]:
+                    errors.append(f'link anchor missing: {name} -> {target}')
+                continue
+            decoded = unquote(target)
+            path_part, _, fragment = decoded.partition('#')
+            if not path_part:
+                continue
+            q = (p.parent / path_part).resolve()
+            if not q.is_relative_to(root):
+                errors.append(f'link escapes source root: {name} -> {target}')
+                continue
+            if not q.is_file():
+                errors.append(f'link target missing: {name} -> {target}')
+                continue
+            if fragment and q.suffix == '.md':
+                target_name = q.relative_to(root).as_posix()
+                if target_name in anchors:
+                    present = fragment in anchors[target_name]
+                else:
+                    # A linked document outside the captured source set still
+                    # has to resolve its own heading for the consumer.
+                    try:
+                        present = fragment in anchor_locations(q.read_text(encoding='utf-8'))
+                    except (OSError, ValueError):
+                        present = False
+                if not present:
+                    errors.append(f'link anchor missing: {name} -> {target}')
+    return errors
 
 
 def heading_anchor_locations(headings) -> dict[str, list[int]]:
@@ -140,6 +195,168 @@ def checked_regressions(value, source_paths):
     return value['checks']
 
 
+def check_scoped_example(root: Path, project_path: Path, project, captured):
+    """Local membership/roots of self-contained finite examples, not a full Schema,
+    production Reader, external binding resolver or type checker.
+
+    Consume the original captured set and the existing scope-pattern grammar.
+    Empty source sets are valid drafts; missing selected roots are not.
+    """
+    from check_design import _scope_pattern_matches
+    sample = project_path.parent
+    scopes = []
+    declarations = project.get('sourceScopes')
+    if not isinstance(declarations, list):
+        raise ValueError('example sourceScopes must be an array')
+    for scope in declarations:
+        if (not isinstance(scope, dict) or not {'root', 'kind', 'editSource'} <= scope.keys()
+                or scope['kind'] not in ('semantic', 'native', 'asset', 'design', 'generated')
+                or not isinstance(scope['editSource'], dict)
+                or scope['editSource'].get('mode') not in ('file', 'projection', 'derived')):
+            raise ValueError('example invalid source scope declaration')
+        scope_root = sample if scope['root'] == '.' else local_path(sample, scope['root'])
+        includes, excludes = scope.get('include', ['**']), scope.get('exclude', [])
+        if not isinstance(includes, list) or not isinstance(excludes, list):
+            raise ValueError('example scope patterns must be arrays')
+        for pattern in includes + excludes:
+            _scope_pattern_matches('validation', pattern)
+        if scope['kind'] == 'semantic':
+            scopes.append((scope_root, includes, excludes))
+    supported = {'gift.author-module/1', 'gift.author-module/2',
+                 'gift.author-module/compact-design-draft', 'gift.author-module/design-converged'}
+    modules = {}
+    for name in sorted(captured):
+        path = root / name
+        matches = 0
+        for scope_root, includes, excludes in scopes:
+            if path.is_relative_to(scope_root):
+                relative = path.relative_to(scope_root).as_posix()
+                if (any(_scope_pattern_matches(relative, p) for p in includes)
+                        and not any(_scope_pattern_matches(relative, p) for p in excludes)):
+                    matches += 1
+        if not matches:
+            continue
+        if matches > 1:
+            raise ValueError('example overlapping semantic scopes: ' + name)
+        if path.suffix != '.json':
+            raise ValueError('example finite module check unsupported source: ' + name)
+        module = decode(source_bytes(root, name, captured), name)
+        if (not isinstance(module, dict) or not isinstance(module.get('schema'), str)
+                or module['schema'] not in supported):
+            raise ValueError('example module schema unsupported: ' + name)
+        module_id = module.get('moduleId')
+        if not isinstance(module_id, str) or not module_id:
+            raise ValueError('example module identity missing: ' + name)
+        if module_id in modules:
+            raise ValueError('example duplicate module identity: ' + module_id)
+        exports = module.get('exports', {})
+        if isinstance(exports, list):
+            if (module['schema'] not in ('gift.author-module/compact-design-draft',
+                                         'gift.author-module/design-converged')
+                    or not all(isinstance(name, str) for name in exports)
+                    or len(exports) != len(set(exports))):
+                raise ValueError('example invalid compact export set: ' + name)
+        elif not isinstance(exports, dict):
+            raise ValueError('example exports must be a map or supported short list: ' + name)
+        modules[module_id] = module
+    targets = project.get('targets', {})
+    if not isinstance(targets, dict):
+        raise ValueError('example targets must be an object')
+    if 'defaultTarget' in project:
+        if not isinstance(project['defaultTarget'], str) or project['defaultTarget'] not in targets:
+            raise ValueError('example default target missing')
+    for target in targets.values():
+        if not isinstance(target, dict) or not isinstance(target.get('outputRoots'), list):
+            raise ValueError('example target requires an outputRoots array')
+        roots, identities = target['outputRoots'], set()
+        for selected in roots:
+            if (not isinstance(selected, dict) or not isinstance(selected.get('moduleId'), str)
+                    or not selected['moduleId']):
+                raise ValueError('example root requires a module identity')
+            if 'export' in selected:
+                value = selected['export']
+                if (not isinstance(value, str)
+                        or any(0xD800 <= ord(c) <= 0xDFFF for c in value)):
+                    raise ValueError('example root export must be a scalar string')
+                # The old project/2 Identifier domain remains exact. This is a
+                # bounded selector check, not validation of the complete schema.
+                if project['schema'] == 'gift.project/2' and not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', value):
+                    raise ValueError('example project/2 root export requires ASCII Identifier')
+            if len(roots) > 1 and 'rootId' not in selected:
+                raise ValueError('example multiple roots require rootId')
+            if 'rootId' in selected:
+                if not isinstance(selected['rootId'], str) or not selected['rootId']:
+                    raise ValueError('example root identity must be nonempty text')
+                if selected['rootId'] in identities:
+                    raise ValueError('example duplicate root identity')
+                identities.add(selected['rootId'])
+            module = modules.get(selected['moduleId'])
+            if module is None:
+                raise ValueError('example root module missing from captured local set (external binding not checked): ' + selected['moduleId'])
+            if 'export' in selected and selected['export'] not in module.get('exports', {}):
+                raise ValueError('example root export missing: ' + repr(selected['export']))
+
+
+def check_design_supplies(captured):
+    """Check the existing first-layer design supply closures, never production trust.
+
+    Membership comes from each content declaration, not the directory or links.
+    This consumes only captured bytes; it does not reacquire files or rewrite metadata.
+    """
+    folder = 'schema/author/first-layer/'
+    algorithm = ('sha256(prefix || sorted(length64be(nameUTF8)||nameUTF8||length64be(bytes)||bytes)); '
+                 'prefix UTF8 Gift design supply content closure plus NUL')
+    for stem in ('semantic-supply', 'surface-supply'):
+        content_name, supply_name = folder + stem + '-content.json', folder + stem + '.json'
+        if content_name not in captured and supply_name not in captured:
+            continue
+        def fail(reason):
+            raise ValueError(content_name + ': design supply ' + reason)
+        if content_name not in captured or supply_name not in captured:
+            fail('pair is incomplete')
+        content = decode(captured[content_name], content_name)
+        supply = decode(captured[supply_name], supply_name)
+        if (not isinstance(content, dict)
+                or set(content) != {'purpose', 'digestAlgorithm', 'members', 'digest'}
+                or not isinstance(content['purpose'], str)
+                or content['digestAlgorithm'] != algorithm
+                or not isinstance(content['members'], list)):
+            fail('unsupported content declaration or algorithm')
+        members = {}
+        for member in content['members']:
+            if not isinstance(member, dict) or set(member) != {'path', 'bytes', 'sha256'}:
+                fail('invalid member metadata')
+            name = member['path']
+            if (not isinstance(name, str) or not name or any(c in name for c in '\\:\x00')
+                    or any(part in ('', '.', '..') for part in name.split('/'))
+                    or any(0xD800 <= ord(c) <= 0xDFFF for c in name)):
+                fail('invalid member path: ' + repr(name))
+            path = folder + name
+            if name in members or path in (content_name, supply_name):
+                fail('duplicate or self-containing member: ' + name)
+            if path not in captured:
+                fail('member missing from capture: ' + path)
+            data = captured[path]
+            if (type(member['bytes']) is not int or member['bytes'] != len(data)
+                    or member['sha256'] != hashlib.sha256(data).hexdigest()):
+                fail('member metadata drift: ' + path)
+            members[name] = data
+        digest = hashlib.sha256(b'Gift design supply content closure\0')
+        for name, data in sorted(members.items(), key=lambda item: item[0].encode('utf-8')):
+            encoded = name.encode('utf-8')
+            digest.update(len(encoded).to_bytes(8, 'big'))
+            digest.update(encoded)
+            digest.update(len(data).to_bytes(8, 'big'))
+            digest.update(data)
+        expected = 'sha256:' + digest.hexdigest()
+        if content['digest'] != expected:
+            fail('content digest drift')
+        if (not isinstance(supply, dict) or supply.get('schema') != 'gift.author-dialect-supply/1'
+                or not isinstance(supply.get('dialect'), dict)
+                or supply['dialect'].get('digest') != expected):
+            fail('manifest digest drift: ' + supply_name)
+
+
 def verify(root: Path, *, sealed: bool = False, captured=None) -> dict:
     root = root.resolve()
     errors = []
@@ -150,6 +367,12 @@ def verify(root: Path, *, sealed: bool = False, captured=None) -> dict:
               {name:data for name,data in captured.items() if name not in EXCLUDED_FROM_SOURCE_HASH})
     def read(path):return source_bytes(root,path,captured)
     def source_json(path):return decode(read(path),str(path))
+    check_design_supplies(captured)
+    if 'schema/author/first-layer/names.schema.json' in captured:
+        from codec_parameters import build_graph
+        # Bind the finite complete-base transformation to this same source set.
+        # Schema-engine and language-semantic evidence are separate consumers.
+        build_graph(captured)
     def projection_matches(name,value):
         if input_capture is not None:
             return name in input_capture and canonical(decode(input_capture[name],name))==canonical(value)
@@ -185,6 +408,12 @@ def verify(root: Path, *, sealed: bool = False, captured=None) -> dict:
         sample = project_path.parent
         example_projects += 1
         project = source_json(project_path)
+        if project.get('schema') in ('gift.project/2', 'gift.project/design-converged'):
+            try:
+                check_scoped_example(root, project_path, project, captured)
+            except (ValueError, KeyError, TypeError) as exc:
+                errors.append(str(project_path.relative_to(root)) + ': ' + str(exc))
+            continue
         if project.get('schema') != 'gift.project/1':
             errors.append('example project schema unsupported: ' + str(project_path.relative_to(root)))
             continue
@@ -217,14 +446,19 @@ def verify(root: Path, *, sealed: bool = False, captured=None) -> dict:
             q = (p.parent / source).resolve()
             if not inside(q):
                 errors.append('example rule source missing/outside: ' + str(p.relative_to(root)))
-            elif not re.search(r'^#{1,6}\s+' + re.escape(section) + r'\s*$', read(q).decode('utf-8'), re.M):
+            elif (section not in anchor_locations(read(q).decode('utf-8'))
+                  and not any(section in (line.lstrip('#').strip(), plain_heading(line.lstrip('#').strip()))
+                              for _, line in markdown_visible_lines(read(q).decode('utf-8'))
+                              if re.match(r'^#{1,6}\s+', line))):
                 errors.append('example rule section missing: ' + str(p.relative_to(root)) + ':' + section)
     # Check only the current text. There is no historical path resolver.
     anchors = {}
+    markdown_texts = {}
     for p in (p for p in files if p.suffix == '.md'):
         name = p.relative_to(root).as_posix()
+        markdown_texts[name] = read(p).decode('utf-8')
         try:
-            anchors[name] = anchor_locations(read(p).decode('utf-8'))
+            anchors[name] = anchor_locations(markdown_texts[name])
             for fragment, lines in anchors[name].items():
                 if len(lines) != 1:
                     errors.append(f'ambiguous current anchor: {name}#{fragment}')
@@ -233,6 +467,10 @@ def verify(root: Path, *, sealed: bool = False, captured=None) -> dict:
     for x in requirements:
         if x.get('fragment') not in anchors.get(x['path'], {}):
             errors.append('requirement anchor missing: ' + x['id'])
+    # A relative link is a claim that its target exists at the authored path.
+    # Resolve the decoded path, and keep the check inside the source root so a
+    # traversal spelling cannot read as a present neighbour.
+    errors.extend(markdown_link_errors(root, markdown_texts, anchors))
     # Declared current architecture and U decisions are checked at the actual package gate.
     # This is not a proof of arbitrary prose or an implementation's imports.
     design = {}

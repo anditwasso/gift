@@ -1,0 +1,47 @@
+{
+  "purpose": "local verifiable closure for the design supply digest, not production trust",
+  "digestAlgorithm": "sha256(prefix || sorted(length64be(nameUTF8)||nameUTF8||length64be(bytes)||bytes)); prefix UTF8 Gift design supply content closure plus NUL",
+  "members": [
+    {
+      "path": "SEMANTICS.md",
+      "bytes": 85530,
+      "sha256": "16af9fa7980b5daf502a4075819829873d3e6c5b27f3bcfd0b99a391ec634077"
+    },
+    {
+      "path": "codec-parameters.json",
+      "bytes": 102912,
+      "sha256": "bf445afd004ebf1ee5c8ea3fbb1391b7234022a6a6c9a473ff8b49c2663d6044"
+    },
+    {
+      "path": "complete-types.schema.json",
+      "bytes": 3892,
+      "sha256": "2cb91db9493915d5577bdd3ef6e9d65e1a04360902ac669d058631f4349804fe"
+    },
+    {
+      "path": "names.schema.json",
+      "bytes": 3077,
+      "sha256": "3cf91049891715aadeb0e9ab231ca62f89adedbb92a380f0b6bec26f5c6eb901"
+    },
+    {
+      "path": "surface-consumer-signatures.json",
+      "bytes": 440,
+      "sha256": "bea464a4ed2f554cca136e4d97da08f016eb84ff0fecb12ec907fd736f73314a"
+    },
+    {
+      "path": "surface-convergence.schema.json",
+      "bytes": 8440,
+      "sha256": "6b59bd1b9104ffa757458ff282d2aa109684ec66483fb92f64fdd549546facf6"
+    },
+    {
+      "path": "surface-inputs.json",
+      "bytes": 2187,
+      "sha256": "d6dd6a12731f9a67cf849b26c62966f1da068fb15357acc9f7f5b21110fc7104"
+    },
+    {
+      "path": "trait-body.schema.json",
+      "bytes": 9947,
+      "sha256": "d80c2424bb4fd9ac37e15603b5119c8187ead31b0170088f78152db23c443388"
+    }
+  ],
+  "digest": "sha256:c0e82b62a871f52856a09825697507bfec0559d51873b7e9436bbcd653a04103"
+}

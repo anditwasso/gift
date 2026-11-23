@@ -21,12 +21,12 @@
         "sourceLanguage": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
         },
         "context": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
         },
         "return": {
           "enum": [
@@ -35,7 +35,18 @@
             "source"
           ]
         }
-      }
+      },
+      "not": {
+        "required": [
+          "return"
+        ],
+        "properties": {
+          "return": {
+            "const": "diff"
+          }
+        }
+      },
+      "description": "New inline source has no author preimage. return=diff is invalid even with an interpretation context: use an explicit fixed author base via edits/files, a bound editRef, or a qualified context entry that actually names the existing source."
     },
     {
       "type": "object",
@@ -48,7 +59,7 @@
         "base": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
         },
         "edits": {
           "type": "array",
@@ -96,12 +107,12 @@
         "context": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
         },
         "entry": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
         },
         "return": {
           "enum": [
@@ -139,14 +150,14 @@
         "context": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
         },
         "files": {
           "type": "object",
           "propertyNames": {
             "type": "string",
             "minLength": 1,
-            "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+            "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
           },
           "additionalProperties": {
             "oneOf": [
@@ -163,7 +174,7 @@
         "base": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
         },
         "return": {
           "enum": [
@@ -172,7 +183,27 @@
             "source"
           ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "return"
+            ],
+            "properties": {
+              "return": {
+                "const": "diff"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "base"
+            ]
+          }
+        }
+      ],
+      "description": "A new multi-file candidate without base cannot request author diff. With base, producer must bind exact source revision and preserve all unchanged members; omitted file keys are not deletions."
     },
     {
       "type": "object",
@@ -185,7 +216,7 @@
         "editRef": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+          "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
         },
         "value": {
           "$ref": "#/$defs/Json"
@@ -219,7 +250,7 @@
             "propertyNames": {
               "type": "string",
               "minLength": 1,
-              "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+              "not": {"pattern": "[\\u0000-\\u001f\\u007f]"}
             },
             "additionalProperties": {
               "type": "string"

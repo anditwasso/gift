@@ -1,0 +1,113 @@
+{
+  "status": "DESIGN_SIGNATURES_NOT_EXECUTABLE_SUPPLY",
+  "namespace": "sem",
+  "exports": {
+    "Interpret": {
+      "input": "a payload admitted by semantic-convergence.schema.json and its profile-specific typing rules",
+      "result": "Profile-indexed interpreted declaration. ModelContract returns the existing Rule-declaration role; other profiles use resultRoles. Never a bare Boolean authorization or product completion.",
+      "owner": "SEMANTICS.md#consumer",
+      "effects": "none for interpretation; external methods require separate admitted execution",
+      "implementation": "NOT_IMPLEMENTED",
+      "resultRoles": {
+        "finite-observation": "model declaration with typed named formulas, not product satisfaction",
+        "observation-game": "strategy problem with observation and quantifier scope",
+        "stable-ground": "logic program plus nonmonotonic query domain",
+        "finite-probability": "joint probability model",
+        "borel-kernel": "measure and conditional kernel model",
+        "acyclic-scm": "causal model, not an identification conclusion",
+        "hybrid-real": "hybrid trace model",
+        "finite-quantum": "state and instrument model",
+        "explicit-system-f": "typed declaration bundle after profile typing",
+        "predicative-dependent": "typed declaration bundle with explicit assumptions",
+        "deep-handlers": "control/effect declaration bundle after capture checks",
+        "subobject-dispatch": "object model and method declarations",
+        "read-visibility": "history and a consistency predicate",
+        "norm-transition": "policy/event model with separate obligation occurrences",
+        "semantic-presentation": "typed theory or model class, never assumed consistent",
+        "model-contract": "existing Requirement Rule declaration with exactly one formal on:subjectTypeRef, not a Boolean judgment"
+      },
+      "profileContracts": {
+        "model-contract": {
+          "input": "ModelContract payload; linked subject type and exact finite-observation specifications/claim selectors",
+          "resultRole": "existing Requirement Rule declaration; one formal on:subjectTypeRef; independent obligations retained per source occurrence",
+          "requiredResolvedDependencies": [
+            "subject declaration",
+            "specification definition bytes and interpretation",
+            "selected formula and transitive symbols",
+            "observable vocabulary and fixed environment"
+          ],
+          "doesNotReturn": [
+            "product PASS",
+            "implementation binding",
+            "permission",
+            "execution receipt"
+          ],
+          "owner": "SEMANTICS.md#model-contract-use",
+          "effects": "pure linking only; no external evaluation"
+        },
+        "finite-observation": {
+          "owner": "SEMANTICS.md#model",
+          "requiredResolvedDependencies": [
+            "declared or legacy-inferred atomic vocabulary",
+            "total state valuation and admissible relation",
+            "profile-sorted state or trace formula"
+          ],
+          "resultRole": "model declaration; interpretation does not execute model checking"
+        },
+        "observation-game": {
+          "owner": "SEMANTICS.md#strategy",
+          "requiredResolvedDependencies": [
+            "information mode and exact finite transition horizon",
+            "complete observations/actions/environment transitions",
+            "actual observation realization for deployment claims"
+          ],
+          "resultRole": "strategy problem; full-information truth does not grant hidden observation"
+        },
+        "typed-program": {
+          "profiles": [
+            "explicit-system-f",
+            "predicative-dependent"
+          ],
+          "owner": "SEMANTICS.md#typed-product-elimination",
+          "requiredResolvedDependencies": [
+            "profile-specific types and pure term grammar",
+            "acyclic expandable declaration graph",
+            "typed product introduction and projection",
+            "explicit external assumptions"
+          ],
+          "resultRole": "typed declarations after the stated checks, not a normalization proof for arbitrary host recursion"
+        },
+        "cross-profile": {
+          "owner": "SEMANTICS.md#profile-bridge-admission",
+          "requiredResolvedDependencies": [
+            "source and target interpretations",
+            "same intended subject and observation maps",
+            "conclusion direction and valid premises"
+          ],
+          "resultRole": "original Claim/Requirement relation with exact residuals; no new public consumer"
+        }
+      }
+    },
+    "InterpretTrait": {
+      "input": "A payload admitted by trait-body.schema.json in the exact complete candidate Type/Expr/TypeParam graph, with resolved dialect binding and lexical declarations.",
+      "result": "An existing typed trait declaration or implementation witness with associated projections, method signatures/bodies and qualified obligations. Never runtime authority or program equivalence.",
+      "owner": "../../../docs/领域/计算基础/作者表示与实现分工.md#structured-trait-profile",
+      "effects": "pure interpretation and checking; method effects remain their declared bounds and require separately admitted execution",
+      "implementation": "NOT_IMPLEMENTED",
+      "requiredResolvedDependencies": [
+        "exact candidate Schema closure and trait body interpretation",
+        "self, trait and method binders with shared kind and substitution rules",
+        "real referenced declarations, supertraits and trait bounds",
+        "qualified coherence scope, associated-type equalities and method bodies",
+        "selected witness and target/open-export constraints when demanded"
+      ],
+      "doesNotReturn": [
+        "installed interpreter",
+        "permission",
+        "runtime dispatch proof",
+        "open Rust API qualification",
+        "product PASS"
+      ]
+    }
+  }
+}

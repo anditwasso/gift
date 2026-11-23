@@ -1,0 +1,8 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/gift-author-kernel",
+]
+default-members = [
+    "crates/gift-author-kernel",
+]
