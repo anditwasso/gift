@@ -14,7 +14,7 @@
 | `Vol7_Tour_Masterpieces_Blueprint` | 3 | 1,567 | 十课教程 + 5 大零 `@` 生产范例 + 10-Crate 蓝图 + 36 条黄金测试 |
 | `Vol8_Lean4_Core_Gate_16` | 16 | 11,311 | 16 个不可替代的 Gift 核心 Lean 4.36.0 机检门禁（0 sorry，23.5s 过核） |
 | `Vol8_Lean4_Extended_32` | 32 | 19,017 | 32 个学科基石与扩展机制 Lean 4.36.0 归档模块（0 sorry） |
-| `Vol9_Lossless_Full_SSOT_Archive` | 136 | 69,383 | M1–M43 全量 136 份原始设计规范与 14 份 ADR 台账（100% 无损保留） |
+| `Vol9_SSOT_Archive` | 136 | 69,383 | M1–M43 全量 136 份原始设计规范与 14 份 ADR 台账（100% 无损保留） |
 | **合计（Vol. 0 – Vol. 9）** | **197** | **105,581** | **唯一权威无损总库** |
 
 ## 2. 端到端双向可追溯链路

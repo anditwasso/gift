@@ -384,7 +384,7 @@ Layer 3 生态库与业务域交互时，**MUST** 经由以下 **8 个强制契�
 | **`Vol7_Tour_Masterpieces_Blueprint/`** | **工程导览、生产典范与落地蓝图**：语言精要导览、端到端生产典范、36 项黄金一致性测试详案（`GCT-01`..`GCT-36`）、10-Crate 工程蓝图、`v0.1 → v0.5 → v1.0 → Class B` 切线路线图与 12 项 Class B 前沿 | 36 GCT / 10 Crates / 12 Class B | **一致性与蓝图** |
 | **`Vol8_Lean4_Core_Gate_16/`** | **Lean 4.36.0 核心门禁套件（16 模块）**：不可替代的 Gift 专属核心形式化证明（`Gift02`–`Gift09`, `Gift11`, `Gift13`–`Gift15`, `Gift19`–`Gift21`, `Gift48` 端到端全栈熔合定理），CI 主干必跑门禁（~23.5s） | 16 模块 / 11,311 行 / 0 `sorry` | **机械化 CI 门禁** |
 | **`Vol8_Lean4_Extended_32/`** | **Lean 4.36.0 扩展与元理论套件（32 模块）**：编译器/求解器内部算法、Class B 前沿证明及 CS 基础元理论与 Law #1/#5 证明（`Gift01`, `Gift10`, `Gift12`, `Gift16`–`Gift18`, `Gift22`–`Gift47`） | 32 模块 / 19,013 行 / 0 `sorry` | **机械化扩展库** |
-| **`Vol9_Lossless_Full_SSOT_Archive/`** | **无损全量 SSOT 历史与 ADR 总库**：完整保留 `active_ssot/`（86 份源规范）、`adr_ledger/`（14 卷 134 条 `ADR-001..134`）与 `archive_superseded/`（36 份历史演进底稿），零知识流失 | 136 文件 / 134 ADRs / 69,383+ 行 | **只读溯源档案** |
+| **`Vol9_SSOT_Archive/`** | **无损全量 SSOT 历史与 ADR 总库**：完整保留 `active_ssot/`（86 份源规范）、`adr_ledger/`（14 卷 134 条 `ADR-001..134`）与 `archive_superseded/`（36 份历史演进底稿），零知识流失 | 136 文件 / 134 ADRs / 69,383+ 行 | **只读溯源档案** |
 
 ### 5.3 按角色阅读路径与规范冲突裁决优先级
 
@@ -398,7 +398,7 @@ Layer 3 生态库与业务域交互时，**MUST** 经由以下 **8 个强制契�
   2. **`Vol0_Governance_Index/`**（本文件官方主数值总账、五层十四域宪法、25 条最高审计宪法）
   3. **`Vol1`–`Vol6`**（冻结 Class A 语法、语义、安全、分布式、标准库与线缆协议规范）
   4. **`Vol7_Tour_Masterpieces_Blueprint/`**（一致性测试、导览、典范与 Class B 演进蓝图）
-  5. **`Vol8_Lean4_Extended_32/`** 与 **`Vol9_Lossless_Full_SSOT_Archive/`**（扩展证明库、`ADR-001..134` 溯源；其中 `archive_superseded/` 仅作历史参考，无规范效力）
+  5. **`Vol8_Lean4_Extended_32/`** 与 **`Vol9_SSOT_Archive/`**（扩展证明库、`ADR-001..134` 溯源；其中 `archive_superseded/` 仅作历史参考，无规范效力）
 
 ### 5.4 分阶段工程切线路线图（Phased Cutline: `v0.1 → v0.5 → v1.0 → Class B`）
 
