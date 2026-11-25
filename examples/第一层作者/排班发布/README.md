@@ -10,7 +10,7 @@
 
 同一`FeasiblePublication`要求同时约束真实editsView和previewsView。每个被接收编辑和每个可见预览的content都应用同一个硬关系；两个观察发生地址都指向装配中的同一个publication组件。根、事件或观察的名称相似不构成此关系。[Project](../scheduling.project.json)捕获原确认模块、时间与源发生合同及本例目标合同；没有复制确认行为体或改变其四类事件。
 
-静态资料遵守唯一[静态值解释](../../../docs/作者/结构化源码.md#typed-static-literal-codec)：整数限于该JSON精确可表示范围，集合用无重复元素数组承载，record按具名字段；顺序不改变集合含义。元素不合型、重复班次id、非法区间、空人员或悬空可到场对均拒绝，不能靠删掉该项“修复”。生产Reader/静态值codec资格尚未实现，结构Schema本身不证明这些语义。
+静态资料遵守唯一[静态值解释](../../../docs/archive/sec_original_design/作者/结构化源码.md#typed-static-literal-codec)：整数限于该JSON精确可表示范围，集合用无重复元素数组承载，record按具名字段；顺序不改变集合含义。元素不合型、重复班次id、非法区间、空人员或悬空可到场对均拒绝，不能靠删掉该项“修复”。生产Reader/静态值codec资格尚未实现，结构Schema本身不证明这些语义。
 
 ## 从要求到发布的完整推导
 

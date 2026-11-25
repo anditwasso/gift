@@ -4,8 +4,8 @@
   "members": [
     {
       "path": "SEMANTICS.md",
-      "bytes": 85530,
-      "sha256": "16af9fa7980b5daf502a4075819829873d3e6c5b27f3bcfd0b99a391ec634077"
+      "bytes": 85754,
+      "sha256": "e026d61b1f6030ef38d695434501dcf6f1cd53a1e201c0ff107bc1f121094c3f"
     },
     {
       "path": "codec-parameters.json",
@@ -38,5 +38,5 @@
       "sha256": "d80c2424bb4fd9ac37e15603b5119c8187ead31b0170088f78152db23c443388"
     }
   ],
-  "digest": "sha256:ce302ce0d1cfa5541362d9b6fd4f1fc0f9491c202747fddb4d34c796ab997ac4"
+  "digest": "sha256:078b54bafa80353950dd6ab58495137ea2c2fd57dc87cb7fe21bd694c34ae4f4"
 }

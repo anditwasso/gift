@@ -2,7 +2,7 @@
 
 本文件是`profile:shared-views-typescript-library`的修订`1`的完整设计内容，由`example:shared-views`工程持有。工程清单的`profileRef:{"id":"profile:shared-views-typescript-library","revision":"1"}`请求本内容，后续锁固定本文件及相交定义的准确字节/修订，不能只按名称追逐latest。
 
-这是已有[开放TargetProfile](../../../../docs/编译/目标/能力履行与接口差额.md#open-target-profile)的声明设计，不是`gift.target-profile-manifest/1`的实例，不宣称已安装目标、Method、Reader或工具链。它固定作者要求的输出和保持合同；实际生成另取得真实实现、lowering、工具链、资格及所求证据。下文没有实现body，产品含义、公开接口和失败责任仍已完整。
+这是已有[开放TargetProfile](../../../../docs/archive/sec_original_design/编译/目标/能力履行与接口差额.md#open-target-profile)的声明设计，不是`gift.target-profile-manifest/1`的实例，不宣称已安装目标、Method、Reader或工具链。它固定作者要求的输出和保持合同；实际生成另取得真实实现、lowering、工具链、资格及所求证据。下文没有实现body，产品含义、公开接口和失败责任仍已完整。
 
 ## 身份、源根与产品参数
 

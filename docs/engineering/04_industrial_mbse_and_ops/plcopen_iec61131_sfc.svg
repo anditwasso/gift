@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="389pt" height="457pt"
+ viewBox="0.00 0.00 388.53 457.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 453)">
+<title>plcopen_iec61131_sfc</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-453 384.53,-453 384.53,4 -4,4"/>
+<!-- pou_FB_EscrowVault -->
+<g id="node1" class="node">
+<title>pou_FB_EscrowVault</title>
+<polygon fill="none" stroke="black" points="327.03,-449 118.03,-449 118.03,-413 327.03,-413 327.03,-449"/>
+<text text-anchor="middle" x="222.53" y="-428.5" font-family="Helvetica,sans-Serif" font-size="10.00">POU FB_EscrowVault (IEC 61131&#45;3 SFC)</text>
+</g>
+<!-- step_FB_EscrowVault_INIT -->
+<g id="node2" class="node">
+<title>step_FB_EscrowVault_INIT</title>
+<path fill="none" stroke="black" d="M160.03,-330.5C160.03,-330.5 285.03,-330.5 285.03,-330.5 291.03,-330.5 297.03,-336.5 297.03,-342.5 297.03,-342.5 297.03,-354.5 297.03,-354.5 297.03,-360.5 291.03,-366.5 285.03,-366.5 285.03,-366.5 160.03,-366.5 160.03,-366.5 154.03,-366.5 148.03,-360.5 148.03,-354.5 148.03,-354.5 148.03,-342.5 148.03,-342.5 148.03,-336.5 154.03,-330.5 160.03,-330.5"/>
+<text text-anchor="middle" x="222.53" y="-346" font-family="Helvetica,sans-Serif" font-size="10.00">[INIT] FB_EscrowVault::INIT</text>
+</g>
+<!-- pou_FB_EscrowVault&#45;&gt;step_FB_EscrowVault_INIT -->
+<g id="edge1" class="edge">
+<title>pou_FB_EscrowVault&#45;&gt;step_FB_EscrowVault_INIT</title>
+<path fill="none" stroke="black" d="M222.53,-412.93C222.53,-402.47 222.53,-388.84 222.53,-376.9"/>
+<polygon fill="black" stroke="black" points="226.03,-376.55 222.53,-366.55 219.03,-376.55 226.03,-376.55"/>
+<text text-anchor="middle" x="247.03" y="-387.8" font-family="Helvetica,sans-Serif" font-size="9.00">entry_step</text>
+</g>
+<!-- tr_FB_EscrowVault_T_Transfer_0 -->
+<g id="node6" class="node">
+<title>tr_FB_EscrowVault_T_Transfer_0</title>
+<polygon fill="none" stroke="black" points="142.53,-284 11.63,-266 142.53,-248 273.43,-266 142.53,-284"/>
+<text text-anchor="middle" x="142.53" y="-263.5" font-family="Helvetica,sans-Serif" font-size="10.00">ST Guard: buyer_bal &gt;= amt</text>
+</g>
+<!-- step_FB_EscrowVault_INIT&#45;&gt;tr_FB_EscrowVault_T_Transfer_0 -->
+<g id="edge2" class="edge">
+<title>step_FB_EscrowVault_INIT&#45;&gt;tr_FB_EscrowVault_T_Transfer_0</title>
+<path fill="none" stroke="black" d="M205.56,-330.43C193.68,-318.47 177.68,-302.37 164.77,-289.38"/>
+<polygon fill="black" stroke="black" points="167.11,-286.77 157.58,-282.15 162.15,-291.71 167.11,-286.77"/>
+<text text-anchor="middle" x="204.03" y="-304.8" font-family="Helvetica,sans-Serif" font-size="9.00">Transfer</text>
+</g>
+<!-- step_FB_EscrowVault_buyer_bal -->
+<g id="node3" class="node">
+<title>step_FB_EscrowVault_buyer_bal</title>
+<path fill="none" stroke="black" d="M61.53,-165.5C61.53,-165.5 219.53,-165.5 219.53,-165.5 225.53,-165.5 231.53,-171.5 231.53,-177.5 231.53,-177.5 231.53,-189.5 231.53,-189.5 231.53,-195.5 225.53,-201.5 219.53,-201.5 219.53,-201.5 61.53,-201.5 61.53,-201.5 55.53,-201.5 49.53,-195.5 49.53,-189.5 49.53,-189.5 49.53,-177.5 49.53,-177.5 49.53,-171.5 55.53,-165.5 61.53,-165.5"/>
+<text text-anchor="middle" x="140.53" y="-181" font-family="Helvetica,sans-Serif" font-size="10.00">[STEP] FB_EscrowVault::buyer_bal</text>
+</g>
+<!-- tr_FB_EscrowVault_T_Release_1 -->
+<g id="node5" class="node">
+<title>tr_FB_EscrowVault_T_Release_1</title>
+<polygon fill="none" stroke="black" points="136.53,-119 -0.03,-101 136.53,-83 273.09,-101 136.53,-119"/>
+<text text-anchor="middle" x="136.53" y="-98.5" font-family="Helvetica,sans-Serif" font-size="10.00">ST Guard: escrow_bal &gt;= amt</text>
+</g>
+<!-- step_FB_EscrowVault_buyer_bal&#45;&gt;tr_FB_EscrowVault_T_Release_1 -->
+<g id="edge3" class="edge">
+<title>step_FB_EscrowVault_buyer_bal&#45;&gt;tr_FB_EscrowVault_T_Release_1</title>
+<path fill="none" stroke="black" d="M139.68,-165.43C139.16,-154.86 138.47,-141.06 137.87,-129.04"/>
+<polygon fill="black" stroke="black" points="141.37,-128.86 137.38,-119.05 134.38,-129.21 141.37,-128.86"/>
+<text text-anchor="middle" x="156.53" y="-139.8" font-family="Helvetica,sans-Serif" font-size="9.00">Release</text>
+</g>
+<!-- step_FB_EscrowVault_escrow_bal -->
+<g id="node4" class="node">
+<title>step_FB_EscrowVault_escrow_bal</title>
+<path fill="none" stroke="black" d="M137.03,-0.5C137.03,-0.5 302.03,-0.5 302.03,-0.5 308.03,-0.5 314.03,-6.5 314.03,-12.5 314.03,-12.5 314.03,-24.5 314.03,-24.5 314.03,-30.5 308.03,-36.5 302.03,-36.5 302.03,-36.5 137.03,-36.5 137.03,-36.5 131.03,-36.5 125.03,-30.5 125.03,-24.5 125.03,-24.5 125.03,-12.5 125.03,-12.5 125.03,-6.5 131.03,-0.5 137.03,-0.5"/>
+<text text-anchor="middle" x="219.53" y="-16" font-family="Helvetica,sans-Serif" font-size="10.00">[STEP] FB_EscrowVault::escrow_bal</text>
+</g>
+<!-- step_FB_EscrowVault_escrow_bal&#45;&gt;step_FB_EscrowVault_INIT -->
+<g id="edge4" class="edge">
+<title>step_FB_EscrowVault_escrow_bal&#45;&gt;step_FB_EscrowVault_INIT</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M254.3,-36.61C276.65,-50.31 301.53,-71.87 301.53,-100 301.53,-267 301.53,-267 301.53,-267 301.53,-291.22 283.09,-310.83 264.02,-324.63"/>
+<polygon fill="black" stroke="black" points="261.88,-321.85 255.57,-330.37 265.81,-327.64 261.88,-321.85"/>
+<text text-anchor="middle" x="341.03" y="-181.3" font-family="Helvetica,sans-Serif" font-size="9.00">cyclic_scan_jump</text>
+</g>
+<!-- tr_FB_EscrowVault_T_Release_1&#45;&gt;step_FB_EscrowVault_escrow_bal -->
+<g id="edge5" class="edge">
+<title>tr_FB_EscrowVault_T_Release_1&#45;&gt;step_FB_EscrowVault_escrow_bal</title>
+<path fill="none" stroke="black" d="M152.14,-84.86C164.11,-73.25 180.85,-57.01 194.66,-43.62"/>
+<polygon fill="black" stroke="black" points="197.23,-46 201.98,-36.52 192.36,-40.97 197.23,-46"/>
+<text text-anchor="middle" x="201.03" y="-57.8" font-family="Helvetica,sans-Serif" font-size="9.00">activates</text>
+</g>
+<!-- tr_FB_EscrowVault_T_Transfer_0&#45;&gt;step_FB_EscrowVault_buyer_bal -->
+<g id="edge6" class="edge">
+<title>tr_FB_EscrowVault_T_Transfer_0&#45;&gt;step_FB_EscrowVault_buyer_bal</title>
+<path fill="none" stroke="black" d="M142.11,-247.93C141.85,-237.47 141.51,-223.84 141.21,-211.9"/>
+<polygon fill="black" stroke="black" points="144.7,-211.46 140.95,-201.55 137.7,-211.63 144.7,-211.46"/>
+<text text-anchor="middle" x="163.03" y="-222.8" font-family="Helvetica,sans-Serif" font-size="9.00">activates</text>
+</g>
+</g>
+</svg>

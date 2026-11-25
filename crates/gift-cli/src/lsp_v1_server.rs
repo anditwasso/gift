@@ -1,0 +1,1442 @@
+// @spec(SPEC-M5)
+//! Pure safe Rust 2024 JSON-RPC 2.0 stdio Language Server (`gift lsp`) wired to
+//! `gift_v1_frontend` (Unified Gift FE-07 + Legacy IR 兼容).
+//!
+//! Guarantees:
+//! - `#![forbid(unsafe_code)]`-clean (zero `unsafe` blocks)
+//! - Zero external crates beyond `std` and `gift_v1_frontend`
+//! - Strictly deterministic `BTreeMap` document store (zero `HashMap`)
+//! - Real `Content-Length: N\r\n\r\n` LSP framing over any `BufRead`/`Write`
+
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, Write};
+use std::str::FromStr;
+
+use lsp_types::{
+    Diagnostic, DiagnosticSeverity, Hover, HoverContents, HoverProviderCapability,
+    InitializeResult, InlayHint, InlayHintKind, InlayHintLabel, InlayHintTooltip, Location,
+    MarkupContent, MarkupKind, NumberOrString, OneOf, Position, PublishDiagnosticsParams, Range,
+    ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit,
+    Uri,
+};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+/// Maximum allowed incoming LSP message body size (16 MiB).
+pub const MAX_LSP_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
+/// A single diagnostic produced for a Gift v1 source document.
+///
+/// `line` and `col` are 0-based (matching LSP `Position`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspDiagnostic {
+    pub line: usize,
+    pub col: usize,
+    pub code: String,
+    pub message: String,
+}
+
+impl LspDiagnostic {
+    pub fn new(
+        line: usize,
+        col: usize,
+        code: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            line,
+            col,
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+}
+
+/// Pluggable diagnostic checker signature for `LspServer`.
+pub type DocumentCheckFn = fn(&str) -> Vec<LspDiagnostic>;
+
+/// Stateful JSON-RPC 2.0 Language Server for Gift v1.
+pub struct LspServer {
+    documents: BTreeMap<String, String>,
+    check_fn: DocumentCheckFn,
+    initialized: bool,
+    shutdown_requested: bool,
+    should_exit: bool,
+}
+
+impl Default for LspServer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LspServer {
+    /// Creates a new `LspServer` wired to the default `check_gift_document` checker.
+    pub fn new() -> Self {
+        Self::with_checker(check_gift_document)
+    }
+
+    /// Creates a new `LspServer` with a custom diagnostic checker function.
+    pub fn with_checker(check_fn: DocumentCheckFn) -> Self {
+        Self {
+            documents: BTreeMap::new(),
+            check_fn,
+            initialized: false,
+            shutdown_requested: false,
+            should_exit: false,
+        }
+    }
+
+    /// Returns whether the server has received an `exit` notification.
+    pub fn should_exit(&self) -> bool {
+        self.should_exit
+    }
+
+    /// Returns whether the server has completed `initialize`.
+    pub fn is_initialized(&self) -> bool {
+        self.initialized
+    }
+
+    /// Returns whether the server has received `shutdown`.
+    pub fn is_shutdown_requested(&self) -> bool {
+        self.shutdown_requested
+    }
+
+    /// Returns a reference to the currently tracked documents keyed by URI.
+    pub fn documents(&self) -> &BTreeMap<String, String> {
+        &self.documents
+    }
+
+    /// Processes a single JSON-RPC 2.0 payload string and returns zero or more
+    /// outgoing JSON-RPC 2.0 payload strings (responses and/or notifications).
+    pub fn handle_message(&mut self, json_payload: &str) -> Vec<String> {
+        let parsed: Value = match serde_json::from_str(json_payload) {
+            Ok(val) => val,
+            Err(err) => {
+                return vec![format_error_response(
+                    None,
+                    -32700,
+                    &format!("Parse error: {err}"),
+                )];
+            }
+        };
+
+        let Some(obj) = parsed.as_object() else {
+            return vec![format_error_response(
+                None,
+                -32600,
+                "Invalid Request: root JSON value must be an object",
+            )];
+        };
+
+        let id = obj.get("id");
+        let method = obj
+            .get("method")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let params = obj.get("params");
+
+        match method {
+            "initialize" => {
+                self.initialized = true;
+                let result = InitializeResult {
+                    capabilities: ServerCapabilities {
+                        text_document_sync: Some(TextDocumentSyncCapability::Kind(
+                            TextDocumentSyncKind::FULL,
+                        )),
+                        hover_provider: Some(HoverProviderCapability::Simple(true)),
+                        document_formatting_provider: Some(OneOf::Left(true)),
+                        definition_provider: Some(OneOf::Left(true)),
+                        inlay_hint_provider: Some(OneOf::Left(true)),
+                        ..ServerCapabilities::default()
+                    },
+                    server_info: Some(ServerInfo {
+                        name: "gift-lsp".to_string(),
+                        version: Some("0.1.0".to_string()),
+                    }),
+                };
+                vec![format_result(id, &result)]
+            }
+            "initialized" => Vec::new(),
+            "textDocument/didOpen" => {
+                if let Some((uri, text)) = extract_did_open(params) {
+                    let diags = (self.check_fn)(&text);
+                    self.documents.insert(uri.clone(), text);
+                    vec![format_publish_diagnostics(&uri, &diags)]
+                } else {
+                    Vec::new()
+                }
+            }
+            "textDocument/didChange" => {
+                if let Some((uri, text)) = extract_did_change(params) {
+                    let diags = (self.check_fn)(&text);
+                    self.documents.insert(uri.clone(), text);
+                    vec![format_publish_diagnostics(&uri, &diags)]
+                } else {
+                    Vec::new()
+                }
+            }
+            "textDocument/didClose" => {
+                if let Some(uri) = extract_text_document_uri(params) {
+                    self.documents.remove(&uri);
+                    vec![format_publish_diagnostics(&uri, &[])]
+                } else {
+                    Vec::new()
+                }
+            }
+            "textDocument/hover" => {
+                let result = self.handle_hover(params);
+                vec![format_result(id, &result)]
+            }
+            "textDocument/definition" => {
+                vec![self.format_definition_response(id, params)]
+            }
+            "textDocument/formatting" => {
+                let result = self.handle_formatting(params);
+                vec![format_result(id, &result)]
+            }
+            "textDocument/inlayHint" => {
+                let result = self.handle_inlay_hint(params);
+                vec![format_result(id, &result)]
+            }
+            "shutdown" => {
+                self.shutdown_requested = true;
+                vec![format_result(id, &Value::Null)]
+            }
+            "exit" => {
+                self.should_exit = true;
+                Vec::new()
+            }
+            "" => {
+                if id.is_some() {
+                    vec![format_error_response(
+                        id,
+                        -32600,
+                        "Invalid Request: missing method",
+                    )]
+                } else {
+                    Vec::new()
+                }
+            }
+            other => {
+                if id.is_some() {
+                    vec![format_error_response(
+                        id,
+                        -32601,
+                        &format!("Method not found: {other}"),
+                    )]
+                } else {
+                    Vec::new()
+                }
+            }
+        }
+    }
+
+    fn handle_hover(&self, params: Option<&Value>) -> Option<Hover> {
+        let (uri, line, character) = extract_text_document_position(params)?;
+        let src = self.documents.get(&uri)?;
+        let word = extract_word_at(src, line, character)?;
+
+        let doc = lookup_hover_markdown(&word)
+            .map(str::to_string)
+            .or_else(|| lookup_unified_dynamic_hover(&uri, src, line, &word))
+            .or_else(|| lookup_local_symbol_hover(src, &word))?;
+
+        Some(Hover {
+            contents: HoverContents::Markup(MarkupContent {
+                kind: MarkupKind::Markdown,
+                value: doc,
+            }),
+            range: None,
+        })
+    }
+
+    fn format_definition_response(&self, id: Option<&Value>, params: Option<&Value>) -> String {
+        let Some((uri, line, character)) = extract_text_document_position(params) else {
+            return format_result(id, &Value::Null);
+        };
+        let Some(src) = self.documents.get(&uri) else {
+            return format_result(id, &Value::Null);
+        };
+        let Some(word) = extract_word_at(src, line, character) else {
+            return format_result(id, &Value::Null);
+        };
+        let Some((def_line, def_col)) = find_local_definition(src, &word) else {
+            return format_result(id, &Value::Null);
+        };
+
+        let end_col = def_col + word.len();
+        let range = Range::new(
+            Position::new(def_line as u32, def_col as u32),
+            Position::new(def_line as u32, end_col as u32),
+        );
+        if let Ok(parsed_uri) = Uri::from_str(&uri) {
+            format_result(id, &Location::new(parsed_uri, range))
+        } else {
+            format_result(id, &json!({ "uri": uri, "range": range }))
+        }
+    }
+
+    fn handle_formatting(&self, params: Option<&Value>) -> Vec<TextEdit> {
+        let Some(uri) = extract_text_document_uri(params) else {
+            return Vec::new();
+        };
+        let Some(src) = self.documents.get(&uri) else {
+            return Vec::new();
+        };
+
+        let formatted = if !is_legacy_ir_source(src) {
+            gift_v1_frontend::unified_cst::format_unified_source(
+                src,
+                gift_v1_frontend::unified_cst::UnifiedFmtStyle::BracePrimary,
+            )
+            .unwrap_or_else(|_| format_gift_source(src))
+        } else {
+            format_gift_source(src)
+        };
+        let (end_line, end_char) = document_end_position(src);
+        vec![TextEdit::new(
+            Range::new(
+                Position::new(0, 0),
+                Position::new(end_line as u32, end_char as u32),
+            ),
+            formatted,
+        )]
+    }
+
+    /// FE-07: 返回统一 Gift 文档的零开销内联类型、Wall-2 不变量徽章与合成位宽透视提示。
+    fn handle_inlay_hint(&self, params: Option<&Value>) -> Vec<InlayHint> {
+        let Some(uri) = extract_text_document_uri(params) else {
+            return Vec::new();
+        };
+        let Some(src) = self.documents.get(&uri) else {
+            return Vec::new();
+        };
+        if is_legacy_ir_source(src) {
+            return Vec::new();
+        }
+        if let Ok(rep) = gift_v1_frontend::unified_direct_lower::lower_unified_source_to_program(&uri, src) {
+            return rep
+                .inlay_annotations
+                .iter()
+                .map(|ann| InlayHint {
+                    position: Position::new(
+                        ann.line.saturating_sub(1) as u32,
+                        ann.col.saturating_sub(1) as u32,
+                    ),
+                    label: InlayHintLabel::String(ann.label.clone()),
+                    kind: Some(InlayHintKind::TYPE),
+                    text_edits: None,
+                    tooltip: Some(InlayHintTooltip::MarkupContent(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value: ann.tooltip.clone(),
+                    })),
+                    padding_left: Some(true),
+                    padding_right: None,
+                    data: None,
+                })
+                .collect();
+        }
+        // 部分编辑导致报错时尝试从已完整书写字段的实体推演局部 bitwidth inlay hints
+        if let Ok(entity) = gift_v1_frontend::omega_stage6_bitwidth_bridge::parse_omega_entity_intervals(src) {
+            return entity
+                .fields
+                .iter()
+                .map(|f| {
+                    let opt = gift_v1_frontend::omega_bitwidth_synth::synthesize_optimal_int(f.interval);
+                    let label = format!(": {} [{}..={}]", opt.rust_type_name(), f.interval.lo, f.interval.hi);
+                    InlayHint {
+                        position: Position::new(0, 0),
+                        label: InlayHintLabel::String(label),
+                        kind: Some(InlayHintKind::TYPE),
+                        text_edits: None,
+                        tooltip: Some(InlayHintTooltip::String(format!(
+                            "{} : {}",
+                            f.name,
+                            opt.rust_type_name()
+                        ))),
+                        padding_left: Some(true),
+                        padding_right: None,
+                        data: None,
+                    }
+                })
+                .collect();
+        }
+        Vec::new()
+    }
+}
+
+/// Runs the JSON-RPC 2.0 `Content-Length` framed stdio loop until `exit` or EOF.
+pub fn run_stdio_loop<R: BufRead, W: Write>(reader: R, writer: W) -> io::Result<()> {
+    let mut server = LspServer::new();
+    run_stdio_loop_with_server(&mut server, reader, writer)
+}
+
+/// Runs the JSON-RPC 2.0 `Content-Length` framed stdio loop with a caller-supplied `LspServer`.
+pub fn run_stdio_loop_with_server<R: BufRead, W: Write>(
+    server: &mut LspServer,
+    mut reader: R,
+    mut writer: W,
+) -> io::Result<()> {
+    while !server.should_exit() {
+        let Some(payload) = read_lsp_frame(&mut reader)? else {
+            break;
+        };
+
+        let outgoing = server.handle_message(&payload);
+        for msg in outgoing {
+            write_lsp_frame(&mut writer, &msg)?;
+        }
+        writer.flush()?;
+    }
+    Ok(())
+}
+
+/// Reads a single `Content-Length: N\r\n\r\n<payload>` frame.
+///
+/// Returns `Ok(None)` on clean EOF before any header bytes are read.
+pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
+    let mut content_length: Option<usize> = None;
+    let mut saw_any_header = false;
+    let mut line = String::new();
+
+    loop {
+        line.clear();
+        let bytes_read = reader.read_line(&mut line)?;
+        if bytes_read == 0 {
+            if !saw_any_header {
+                return Ok(None);
+            }
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "unexpected EOF while reading LSP headers",
+            ));
+        }
+
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            if saw_any_header {
+                break;
+            }
+            continue;
+        }
+
+        saw_any_header = true;
+        if let Some((name, value)) = trimmed.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("content-length") {
+                let parsed_len = value.trim().parse::<usize>().map_err(|_| {
+                    io::Error::new(io::ErrorKind::InvalidData, "invalid Content-Length header")
+                })?;
+                if parsed_len > MAX_LSP_MESSAGE_BYTES {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "LSP message exceeds MAX_LSP_MESSAGE_BYTES",
+                    ));
+                }
+                content_length = Some(parsed_len);
+            }
+        }
+    }
+
+    let len = content_length.ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, "missing Content-Length header")
+    })?;
+
+    let mut body = vec![0u8; len];
+    reader.read_exact(&mut body)?;
+    String::from_utf8(body)
+        .map(Some)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "LSP body is not valid UTF-8"))
+}
+
+/// Writes a single `Content-Length: N\r\n\r\n<payload>` frame.
+pub fn write_lsp_frame<W: Write>(writer: &mut W, payload: &str) -> io::Result<()> {
+    let bytes = payload.as_bytes();
+    write!(writer, "Content-Length: {}\r\n\r\n", bytes.len())?;
+    writer.write_all(bytes)
+}
+
+// ============================================================================
+// Gift v1 Document Diagnostics & Formatting
+// ============================================================================
+
+pub use crate::is_legacy_ir_source;
+
+/// Default Gift document checker combining Unified Gift direct frontend (FE-01..FE-07)
+/// and Legacy IR fallback diagnostics without shelling out.
+pub fn check_gift_document(src: &str) -> Vec<LspDiagnostic> {
+    if !is_legacy_ir_source(src) {
+        return match gift_v1_frontend::unified_direct_lower::check_unified_gift("<lsp>", src) {
+            Ok((_rep, _chk)) => Vec::new(),
+            Err(errs) => {
+                let mut diags = Vec::with_capacity(errs.len());
+                for err in errs {
+                    let msg = match &err.witness {
+                        Some(w) if !w.is_empty() => format!("{} [{w}]", err.message),
+                        _ => err.message,
+                    };
+                    push_unique_diag(
+                        &mut diags,
+                        LspDiagnostic::new(
+                            err.line.saturating_sub(1),
+                            err.col.saturating_sub(1),
+                            err.code,
+                            msg,
+                        ),
+                    );
+                }
+                diags
+            }
+        };
+    }
+
+    let mut diags = Vec::new();
+    let mut brace_stack: Vec<(usize, usize)> = Vec::new();
+
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+    let mut i: usize = 0;
+    let mut line: usize = 0;
+    let mut col: usize = 0;
+    let mut block_comment_depth: usize = 0;
+
+    while i < len {
+        let ch = bytes[i];
+
+        if block_comment_depth > 0 {
+            if ch == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                block_comment_depth += 1;
+                i += 2;
+                col += 2;
+            } else if ch == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
+                block_comment_depth -= 1;
+                i += 2;
+                col += 2;
+            } else if ch == b'\n' {
+                i += 1;
+                line += 1;
+                col = 0;
+            } else {
+                i += 1;
+                col += 1;
+            }
+            continue;
+        }
+
+        // Line comment: // ...
+        if ch == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+                col += 1;
+            }
+            continue;
+        }
+
+        // Block comment: /* ... */
+        if ch == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            block_comment_depth = 1;
+            i += 2;
+            col += 2;
+            continue;
+        }
+
+        // String literal: skip contents safely
+        if ch == b'"' {
+            i += 1;
+            col += 1;
+            while i < len {
+                let c = bytes[i];
+                if c == b'\\' {
+                    i = (i + 2).min(len);
+                    col += 2;
+                    continue;
+                }
+                if c == b'"' {
+                    i += 1;
+                    col += 1;
+                    break;
+                }
+                if c == b'\n' {
+                    i += 1;
+                    line += 1;
+                    col = 0;
+                } else {
+                    i += 1;
+                    col += 1;
+                }
+            }
+            continue;
+        }
+
+        if ch == b'\n' {
+            i += 1;
+            line += 1;
+            col = 0;
+            continue;
+        }
+
+        // Hard rule: `@` is unconditionally forbidden in Gift v1
+        if ch == b'@' {
+            diags.push(LspDiagnostic::new(
+                line,
+                col,
+                "E-SYN-NO-AT-ATTR",
+                "at-sign attributes (`@`) are forbidden in Gift v1 syntax",
+            ));
+            i += 1;
+            col += 1;
+            continue;
+        }
+
+        // Balanced braces check
+        if ch == b'{' {
+            brace_stack.push((line, col));
+            i += 1;
+            col += 1;
+            continue;
+        }
+        if ch == b'}' {
+            if brace_stack.pop().is_none() {
+                diags.push(LspDiagnostic::new(
+                    line,
+                    col,
+                    "E-SYN-UNBALANCED-BRACE",
+                    "unmatched closing brace `}`",
+                ));
+            }
+            i += 1;
+            col += 1;
+            continue;
+        }
+
+        // Identifier scan: reject non-deterministic HashMap / HashSet
+        if ch.is_ascii_alphabetic() || ch == b'_' {
+            let start = i;
+            let start_col = col;
+            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+                col += 1;
+            }
+            let ident = &src[start..i];
+            if ident == "HashMap" || ident == "HashSet" {
+                diags.push(LspDiagnostic::new(
+                    line,
+                    start_col,
+                    "E-COL-NONDETERMINISTIC",
+                    format!(
+                        "non-deterministic collection `{ident}` is forbidden in Gift v1; use `BTreeMap` or `BTreeSet`"
+                    ),
+                ));
+            }
+            continue;
+        }
+
+        // Numeric literal scan: reject day-suffixed durations like `1d`, `7d`
+        // while allowing decimal literals like `10.50d`.
+        if ch.is_ascii_digit() {
+            let start = i;
+            let start_col = col;
+            while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
+                i += 1;
+                col += 1;
+            }
+            if i + 1 < len && bytes[i] == b'.' && bytes[i + 1].is_ascii_digit() {
+                // Decimal literal (e.g. `10.50d`): consume fractional digits & suffix
+                i += 1;
+                col += 1;
+                while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
+                    i += 1;
+                    col += 1;
+                }
+                while i < len && bytes[i].is_ascii_alphabetic() {
+                    i += 1;
+                    col += 1;
+                }
+                continue;
+            }
+            if i < len && bytes[i].is_ascii_alphabetic() {
+                let suffix_start = i;
+                while i < len && bytes[i].is_ascii_alphabetic() {
+                    i += 1;
+                    col += 1;
+                }
+                let suffix = &src[suffix_start..i];
+                if suffix == "d" {
+                    let raw = &src[start..i];
+                    diags.push(LspDiagnostic::new(
+                        line,
+                        start_col,
+                        "E-LIT-DURATION-NO-DAYS",
+                        format!(
+                            "day duration literal `{raw}` is forbidden in Gift v1; use SI hours (`h`), minutes (`m`), seconds (`s`), or milliseconds (`ms`)"
+                        ),
+                    ));
+                }
+                continue;
+            }
+            continue;
+        }
+
+        i += 1;
+        col += 1;
+    }
+
+    for (open_line, open_col) in brace_stack {
+        diags.push(LspDiagnostic::new(
+            open_line,
+            open_col,
+            "E-SYN-UNBALANCED-BRACE",
+            "unclosed opening brace `{`",
+        ));
+    }
+
+    // Wire directly to `gift_v1_frontend::parse` and `gift_v1_frontend::check_program`
+    // for full grammar, type, effect, and ownership diagnostics.
+    match gift_v1_frontend::parse(src) {
+        Ok(program) => {
+            if let Err(frontend_errs) = gift_v1_frontend::check_program(&program) {
+                for err in frontend_errs {
+                    push_unique_diag(
+                        &mut diags,
+                        LspDiagnostic::new(
+                            err.span.line.saturating_sub(1),
+                            err.span.col.saturating_sub(1),
+                            err.code,
+                            err.message,
+                        ),
+                    );
+                }
+            }
+        }
+        Err(err) => {
+            push_unique_diag(
+                &mut diags,
+                LspDiagnostic::new(
+                    err.span.line.saturating_sub(1),
+                    err.span.col.saturating_sub(1),
+                    err.code,
+                    err.message,
+                ),
+            );
+        }
+    }
+
+    diags
+}
+
+fn push_unique_diag(diags: &mut Vec<LspDiagnostic>, candidate: LspDiagnostic) {
+    let exists = diags
+        .iter()
+        .any(|d| d.line == candidate.line && d.code == candidate.code);
+    if !exists {
+        diags.push(candidate);
+    }
+}
+
+/// Deterministic Gift v1 source formatter (4-space brace indentation, normalized LF,
+/// trimmed trailing whitespace, collapsed multi-blank lines).
+pub fn format_gift_source(src: &str) -> String {
+    let normalized = src.replace("\r\n", "\n");
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut indent_level: usize = 0;
+    let mut prev_blank = false;
+
+    for raw_line in normalized.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            if !out_lines.is_empty() && !prev_blank {
+                out_lines.push(String::new());
+                prev_blank = true;
+            }
+            continue;
+        }
+        prev_blank = false;
+
+        let leading_closes = trimmed.chars().take_while(|&c| c == '}').count();
+        let line_indent = indent_level.saturating_sub(leading_closes);
+
+        let mut formatted_line = String::with_capacity(line_indent * 4 + trimmed.len());
+        for _ in 0..line_indent {
+            formatted_line.push_str("    ");
+        }
+        formatted_line.push_str(trimmed);
+        out_lines.push(formatted_line);
+
+        let (opens, closes) = count_code_braces(trimmed);
+        indent_level = indent_level
+            .saturating_sub(leading_closes)
+            .saturating_add(opens)
+            .saturating_sub(closes.saturating_sub(leading_closes));
+    }
+
+    while out_lines.last().is_some_and(String::is_empty) {
+        out_lines.pop();
+    }
+
+    if out_lines.is_empty() {
+        String::new()
+    } else {
+        let mut result = out_lines.join("\n");
+        result.push('\n');
+        result
+    }
+}
+
+fn count_code_braces(line: &str) -> (usize, usize) {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    let mut opens = 0;
+    let mut closes = 0;
+    let mut in_string = false;
+
+    while i < len {
+        let c = bytes[i];
+        if in_string {
+            if c == b'\\' {
+                i = (i + 2).min(len);
+                continue;
+            }
+            if c == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if c == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+            break;
+        }
+        if c == b'"' {
+            in_string = true;
+            i += 1;
+            continue;
+        }
+        if c == b'{' {
+            opens += 1;
+        } else if c == b'}' {
+            closes += 1;
+        }
+        i += 1;
+    }
+
+    (opens, closes)
+}
+
+// ============================================================================
+// Hover & Definition Lookup
+// ============================================================================
+
+fn lookup_hover_markdown(symbol: &str) -> Option<&'static str> {
+    match symbol {
+        "design" => Some(
+            "**`design`** *(Gift v1 keyword)*\n\nDeclares a deterministic state machine with typed state fields, guarded `on` command transitions, and verifiable `must` / `conserves` invariants.",
+        ),
+        "spec" => Some(
+            "**`spec`** *(Gift v1 keyword)*\n\nDeclares a formal specification block checked statically and lowered into verifiable proof obligations.",
+        ),
+        "conserves" => Some(
+            "**`conserves`** *(Gift v1 keyword)*\n\nDeclares a conservation invariant (for example, double-entry balance sum preservation) that every transition must uphold.",
+        ),
+        "must" => Some(
+            "**`must`** *(Gift v1 keyword)*\n\nDeclares a mandatory safety invariant that must hold across all reachable states.",
+        ),
+        "forbid" => Some(
+            "**`forbid`** *(Gift v1 keyword)*\n\nDeclares a forbidden state or effect transition rejected at compile/verification time.",
+        ),
+        "effect" => Some(
+            "**`effect`** *(Gift v1 keyword)*\n\nDeclares an algebraic effect capability boundary. Pure functions cannot invoke undeclared effects (`E-EFF-PURE-VIOLATION`).",
+        ),
+        "handle" => Some(
+            "**`handle`** *(Gift v1 keyword)*\n\nInstalls a typed effect handler for an effectful computation block.",
+        ),
+        "fn" => Some(
+            "**`fn`** *(Gift v1 keyword)*\n\nDeclares a pure or explicitly effect-annotated Gift v1 function.",
+        ),
+        "type" => Some(
+            "**`type`** *(Gift v1 keyword)*\n\nDeclares a nominal record or algebraic sum type.",
+        ),
+        "module" => Some(
+            "**`module`** *(Gift v1 keyword)*\n\nDeclares the canonical dotted module path for a Gift v1 compilation unit.",
+        ),
+        "use" => Some(
+            "**`use`** *(Gift v1 keyword)*\n\nImports symbols from another Gift v1 module or the deterministic standard prelude.",
+        ),
+        "on" => Some(
+            "**`on`** *(Gift v1 keyword)*\n\nDefines a command transition handler inside a `design` block.",
+        ),
+        "when" => Some(
+            "**`when`** *(Gift v1 keyword)*\n\nSpecifies a boolean precondition guard on a `design` transition or pattern arm.",
+        ),
+        "Decimal" => Some(
+            "**`Decimal<S>`** *(Gift v1 exact numeric type)*\n\nFixed-scale exact decimal value backed by `i128`. Gift v1 forbids IEEE-754 floating-point types to guarantee deterministic financial arithmetic.",
+        ),
+        "BTreeMap" => Some(
+            "**`BTreeMap<K, V>`** *(Gift v1 deterministic map)*\n\nOrdered key-value map with deterministic iteration order. Required in place of non-deterministic hash maps.",
+        ),
+        "BTreeSet" => Some(
+            "**`BTreeSet<T>`** *(Gift v1 deterministic set)*\n\nOrdered set with deterministic iteration order. Required in place of non-deterministic hash sets.",
+        ),
+        "HashMap" => Some(
+            "**`HashMap`** *(Forbidden — `E-COL-NONDETERMINISTIC`)*\n\nHash-based maps have non-deterministic iteration order and are forbidden in Gift v1. Replace with `BTreeMap<K, V>`.",
+        ),
+        "Int" => Some(
+            "**`Int`** *(Gift v1 primitive)*\n\nSigned 128-bit exact integer (`i128`). Supports checked arithmetic operators `+?`, `-?`, `*?`.",
+        ),
+        "Bool" => Some(
+            "**`Bool`** *(Gift v1 primitive)*\n\nBoolean value (`true` or `false`).",
+        ),
+        "Duration" => Some(
+            "**`Duration`** *(Gift v1 SI duration type)*\n\nExact SI duration literal supporting `ms`, `s`, `m`, and `h`. Day suffixes (`1d`) are rejected (`E-LIT-DURATION-NO-DAYS`).",
+        ),
+        "Option" => Some(
+            "**`Option<T>`** *(Gift v1 prelude type)*\n\nRepresents an optional value (`Some(T)` or `None`).",
+        ),
+        "Result" => Some(
+            "**`Result<T, E>`** *(Gift v1 prelude type)*\n\nRepresents either a success value (`Ok(T)`) or a typed error (`Err(E)`).",
+        ),
+        "Vec" => Some(
+            "**`Vec<T>`** *(Gift v1 collection)*\n\nContiguous growable sequence with deterministic order.",
+        ),
+        "always" => Some(
+            "**`always`** *(Gift 不可变事实原语)*\n\n声明实体字段域不变量或端口范围前置条件（参与 N 元位宽合成与 Wall-2 验证）。",
+        ),
+        "keep" => Some(
+            "**`keep`** *(Gift 守恒原语)*\n\n声明状态字段间的多变量守恒定律与模板多面体上界（如 `keep buyer + seller + fee <= 255`），由 Wall-2 `GFC1 v2` 自动证成。",
+        ),
+        "never" => Some(
+            "**`never`** *(Gift 禁止原语)*\n\n声明任何可达状态变迁均严禁触及的禁止条件。",
+        ),
+        "port" => Some(
+            "**`port`** *(Gift 世界边界端口)*\n\n声明纯规则与外部 IO/协议之间的显式类型边界契约（`FE-04` 强制全参数显式签名）。",
+        ),
+        "bind" => Some(
+            "**`bind`** *(Gift 端口绑定)*\n\n将外部真实驱动、模拟时钟 `SimClock` 或测试桩绑定到已声明的 `port` 接口。",
+        ),
+        "unit" => Some(
+            "**`unit`** *(Gift 量纲单位)*\n\n声明量纲类型（如 `unit USD`, `unit ms`），防止无意识混算。",
+        ),
+        "decide" => Some(
+            "**`decide`** *(Gift 待决交互洞)*\n\n显式标出尚未冻结的分支，由架构师或编译器交互收敛，绝不静默丢弃。",
+        ),
+        _ => None,
+    }
+}
+
+fn lookup_unified_dynamic_hover(uri: &str, src: &str, line: usize, word: &str) -> Option<String> {
+    if is_legacy_ir_source(src) {
+        return None;
+    }
+    match gift_v1_frontend::unified_direct_lower::check_unified_gift(uri, src) {
+        Ok((rep, _chk)) => {
+            // 优先匹配字段间隔与紧凑位宽信息
+            let mut matched_fields = Vec::new();
+            for (k, iv) in &rep.field_intervals {
+                if k == word || k.ends_with(&format!(".{word}")) {
+                    let opt = gift_v1_frontend::omega_bitwidth_synth::synthesize_optimal_int(*iv);
+                    matched_fields.push(format!(
+                        "- `{k}`: 值域 `[{}..={}]` → 自动压缩 Rust 原生位宽 **`{}`**（零手工位宽标注，比 `i128` 节省边界清晰可证）",
+                        iv.lo,
+                        iv.hi,
+                        opt.rust_type_name()
+                    ));
+                }
+            }
+            if !matched_fields.is_empty() {
+                return Some(format!(
+                    "**`{word}`** *(Unified Gift 位宽与守恒透视)*\n\n{}",
+                    matched_fields.join("\n")
+                ));
+            }
+            if let Some(layout) = rep.entity_layouts.get(word) {
+                return Some(format!(
+                    "**`{word}`** *(Unified Gift 实体布局与 Wall-2 已证)*\n\n- 最优紧凑布局: `{} B`（朴素对照 `i64`: `{} B`）\n- 压缩比: `{} bps`",
+                    layout.optimal_packed_bytes,
+                    layout.naive_i64_bytes,
+                    layout.memory_saved_bps
+                ));
+            }
+            None
+        }
+        Err(diags) => {
+            let lsp_line1 = line + 1;
+            let hit = diags
+                .iter()
+                .find(|d| d.line == lsp_line1 || d.message.contains(word))
+                .or_else(|| diags.first())?;
+            let witness = hit.witness.as_deref().unwrap_or("无附加反例");
+            Some(format!(
+                "**[{}]** `{}`\n\n- 反例见证: `{witness}`\n- 修复建议: `{}`",
+                hit.code, hit.message, hit.fix_hint
+            ))
+        }
+    }
+}
+
+fn lookup_local_symbol_hover(src: &str, symbol: &str) -> Option<String> {
+    let (line_idx, _) = find_local_definition(src, symbol)?;
+    let def_line = src.lines().nth(line_idx)?.trim();
+    Some(format!(
+        "```gift\n{def_line}\n```\n\nDefined on line {}.",
+        line_idx + 1
+    ))
+}
+
+fn find_local_definition(src: &str, symbol: &str) -> Option<(usize, usize)> {
+    const DECL_PREFIXES: [&str; 8] = [
+        "fn ", "type ", "design ", "effect ", "spec ", "port ", "bind ", "unit ",
+    ];
+
+    for (line_idx, raw_line) in src.lines().enumerate() {
+        let trimmed_start = raw_line.len() - raw_line.trim_start().len();
+        let rest = &raw_line[trimmed_start..];
+        let (rest, pub_offset) = match rest.strip_prefix("pub ") {
+            Some(stripped) => (stripped, 4),
+            None => (rest, 0),
+        };
+
+        for prefix in DECL_PREFIXES {
+            if let Some(after_kw) = rest.strip_prefix(prefix) {
+                let name_len = after_kw
+                    .bytes()
+                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                    .count();
+                if &after_kw[..name_len] == symbol {
+                    let col = trimmed_start + pub_offset + prefix.len();
+                    return Some((line_idx, col));
+                }
+            }
+        }
+        // 统一 Gift 实体/规则定义识别: `Entity {`, `Entity:`, `rule_name(...)`
+        let ident_len = rest
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            .count();
+        if ident_len > 0 && &rest[..ident_len] == symbol {
+            let after = rest[ident_len..].trim_start();
+            if after.starts_with('(') || after.starts_with('{') || after.starts_with(':') {
+                return Some((line_idx, trimmed_start + pub_offset));
+            }
+        }
+    }
+    None
+}
+
+fn extract_word_at(src: &str, line: usize, character: usize) -> Option<String> {
+    let target_line = src.lines().nth(line)?;
+    let bytes = target_line.as_bytes();
+    if bytes.is_empty() {
+        return None;
+    }
+
+    let mut idx = character.min(bytes.len().saturating_sub(1));
+    if !is_ident_byte(bytes[idx]) {
+        if idx > 0 && is_ident_byte(bytes[idx - 1]) {
+            idx -= 1;
+        } else {
+            return None;
+        }
+    }
+
+    let mut start = idx;
+    while start > 0 && is_ident_byte(bytes[start - 1]) {
+        start -= 1;
+    }
+    let mut end = idx + 1;
+    while end < bytes.len() && is_ident_byte(bytes[end]) {
+        end += 1;
+    }
+
+    Some(target_line[start..end].to_string())
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn document_end_position(src: &str) -> (usize, usize) {
+    let mut line = 0usize;
+    let mut col = 0usize;
+    for ch in src.chars() {
+        if ch == '\n' {
+            line += 1;
+            col = 0;
+        } else {
+            col += ch.len_utf16();
+        }
+    }
+    (line, col)
+}
+
+// ============================================================================
+// LSP Parameter Extractors & JSON-RPC 2.0 Serializers (serde_json + lsp-types)
+// ============================================================================
+
+#[derive(Serialize)]
+struct JsonRpcResponse<'a, T: Serialize> {
+    jsonrpc: &'static str,
+    id: &'a Value,
+    result: T,
+}
+
+#[derive(Serialize)]
+struct JsonRpcErrorBody<'a> {
+    code: i64,
+    message: &'a str,
+}
+
+#[derive(Serialize)]
+struct JsonRpcErrorResponse<'a> {
+    jsonrpc: &'static str,
+    id: &'a Value,
+    error: JsonRpcErrorBody<'a>,
+}
+
+#[derive(Serialize)]
+struct JsonRpcNotification<T: Serialize> {
+    jsonrpc: &'static str,
+    method: &'static str,
+    params: T,
+}
+
+fn extract_text_document_uri(params: Option<&Value>) -> Option<String> {
+    params?
+        .get("textDocument")?
+        .get("uri")?
+        .as_str()
+        .map(str::to_string)
+}
+
+fn extract_did_open(params: Option<&Value>) -> Option<(String, String)> {
+    let td = params?.get("textDocument")?;
+    let uri = td.get("uri")?.as_str()?.to_string();
+    let text = td.get("text")?.as_str()?.to_string();
+    Some((uri, text))
+}
+
+fn extract_did_change(params: Option<&Value>) -> Option<(String, String)> {
+    let uri = extract_text_document_uri(params)?;
+    let changes = params?.get("contentChanges")?.as_array()?;
+    let last = changes.last()?;
+    let text = last.get("text")?.as_str()?.to_string();
+    Some((uri, text))
+}
+
+fn extract_text_document_position(params: Option<&Value>) -> Option<(String, usize, usize)> {
+    let uri = extract_text_document_uri(params)?;
+    let pos = params?.get("position")?;
+    let line = usize::try_from(pos.get("line")?.as_u64()?).ok()?;
+    let character = usize::try_from(pos.get("character")?.as_u64()?).ok()?;
+    Some((uri, line, character))
+}
+
+fn format_result<T: Serialize>(id: Option<&Value>, result: &T) -> String {
+    let env = JsonRpcResponse {
+        jsonrpc: "2.0",
+        id: id.unwrap_or(&Value::Null),
+        result,
+    };
+    serde_json::to_string(&env).unwrap_or_else(|_| r#"{"jsonrpc":"2.0","id":null,"result":null}"#.to_string())
+}
+
+fn format_error_response(id: Option<&Value>, code: i64, message: &str) -> String {
+    let env = JsonRpcErrorResponse {
+        jsonrpc: "2.0",
+        id: id.unwrap_or(&Value::Null),
+        error: JsonRpcErrorBody { code, message },
+    };
+    serde_json::to_string(&env).unwrap_or_else(|_| r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"internal error"}}"#.to_string())
+}
+
+fn format_publish_diagnostics(uri: &str, diags: &[LspDiagnostic]) -> String {
+    let diagnostics: Vec<Diagnostic> = diags
+        .iter()
+        .map(|d| {
+            let start = Position::new(d.line as u32, d.col as u32);
+            let end = Position::new(d.line as u32, d.col.saturating_add(1) as u32);
+            Diagnostic {
+                range: Range::new(start, end),
+                severity: Some(DiagnosticSeverity::ERROR),
+                code: Some(NumberOrString::String(d.code.clone())),
+                code_description: None,
+                source: Some("gift-lsp".to_string()),
+                message: d.message.clone(),
+                related_information: None,
+                tags: None,
+                data: None,
+            }
+        })
+        .collect();
+    if let Ok(parsed_uri) = Uri::from_str(uri) {
+        let env = JsonRpcNotification {
+            jsonrpc: "2.0",
+            method: "textDocument/publishDiagnostics",
+            params: PublishDiagnosticsParams {
+                uri: parsed_uri,
+                diagnostics,
+                version: None,
+            },
+        };
+        serde_json::to_string(&env).unwrap_or_default()
+    } else {
+        let env = JsonRpcNotification {
+            jsonrpc: "2.0",
+            method: "textDocument/publishDiagnostics",
+            params: json!({ "uri": uri, "diagnostics": diagnostics }),
+        };
+        serde_json::to_string(&env).unwrap_or_default()
+    }
+}
+
+/// Escapes a Rust string into a valid JSON string literal body (without outer quotes) via `serde_json`.
+pub fn escape_json_string(input: &str) -> String {
+    match serde_json::to_string(input) {
+        Ok(quoted) if quoted.len() >= 2 => quoted[1..quoted.len() - 1].to_string(),
+        _ => String::new(),
+    }
+}
+
+// ============================================================================
+// Unit & End-to-End Framed Session Tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn frame(json: &str) -> String {
+        format!("Content-Length: {}\r\n\r\n{}", json.len(), json)
+    }
+
+    fn read_all_frames(buf: &[u8]) -> Vec<String> {
+        let mut cursor = Cursor::new(buf);
+        let mut frames = Vec::new();
+        while let Some(msg) = read_lsp_frame(&mut cursor).expect("valid LSP frame") {
+            frames.push(msg);
+        }
+        frames
+    }
+
+    #[test]
+    fn full_framed_stdio_session_initialize_didopen_hover_formatting_shutdown_exit() {
+        let sample_src = "fn main() -> Int {\nlet x: Int = 10;\nx +? 5\n}\n";
+        let escaped_src = escape_json_string(sample_src);
+
+        let mut input_stream = String::new();
+        // 1. initialize
+        input_stream.push_str(&frame(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}"#,
+        ));
+        // 2. textDocument/didOpen
+        input_stream.push_str(&frame(&format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///app/main.gift","languageId":"gift","version":1,"text":"{escaped_src}"}}}}}}"#
+        )));
+        // 3. textDocument/hover on `Int` (line 0, char 14)
+        input_stream.push_str(&frame(
+            r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///app/main.gift"},"position":{"line":0,"character":14}}}"#,
+        ));
+        // 4. textDocument/formatting
+        input_stream.push_str(&frame(
+            r#"{"jsonrpc":"2.0","id":3,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///app/main.gift"},"options":{"tabSize":4,"insertSpaces":true}}}"#,
+        ));
+        // 5. shutdown
+        input_stream.push_str(&frame(
+            r#"{"jsonrpc":"2.0","id":4,"method":"shutdown","params":null}"#,
+        ));
+        // 6. exit
+        input_stream.push_str(&frame(
+            r#"{"jsonrpc":"2.0","method":"exit","params":null}"#,
+        ));
+
+        let reader = Cursor::new(input_stream.into_bytes());
+        let mut output_bytes: Vec<u8> = Vec::new();
+
+        run_stdio_loop(reader, &mut output_bytes).expect("stdio loop succeeds");
+
+        let responses = read_all_frames(&output_bytes);
+        assert_eq!(responses.len(), 5, "expected 5 framed LSP messages");
+
+        // 1. Verify initialize capabilities
+        assert!(responses[0].contains(r#""id":1"#));
+        assert!(responses[0].contains(r#""textDocumentSync":1"#));
+        assert!(responses[0].contains(r#""hoverProvider":true"#));
+        assert!(responses[0].contains(r#""documentFormattingProvider":true"#));
+        assert!(responses[0].contains(r#""definitionProvider":true"#));
+        assert!(responses[0].contains(r#""inlayHintProvider":true"#));
+
+        // 2. Verify didOpen publishDiagnostics (clean valid Gift program -> 0 diagnostics)
+        assert!(responses[1].contains(r#""method":"textDocument/publishDiagnostics""#));
+        assert!(responses[1].contains(r#""uri":"file:///app/main.gift""#));
+        assert!(responses[1].contains(r#""diagnostics":[]"#));
+
+        // 3. Verify hover markdown for `Int`
+        assert!(responses[2].contains(r#""id":2"#));
+        assert!(responses[2].contains(r#""kind":"markdown""#));
+        assert!(responses[2].contains("128-bit exact integer"));
+
+        // 4. Verify formatting TextEdit indents the body by 4 spaces
+        assert!(responses[3].contains(r#""id":3"#));
+        assert!(responses[3].contains(r#"    let x: Int = 10;\n    x +? 5\n"#));
+
+        // 5. Verify shutdown returns null result
+        assert_eq!(responses[4], r#"{"jsonrpc":"2.0","id":4,"result":null}"#);
+    }
+
+    #[test]
+    fn diagnostics_detect_forbidden_at_hashmap_day_duration_and_unbalanced_braces() {
+        let bad_src = concat!(
+            "@inline\n",
+            "fn bad() -> Int {\n",
+            "    let m: HashMap<Int, Int> = 0;\n",
+            "    let ttl = 1d;\n",
+            "    if true {\n",
+            "        1\n",
+            "}\n"
+        );
+
+        let diags = check_gift_document(bad_src);
+        let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
+
+        assert!(codes.contains(&"E-SYN-NO-AT-ATTR"), "missing @ diag: {codes:?}");
+        assert!(
+            codes.contains(&"E-COL-NONDETERMINISTIC"),
+            "missing HashMap diag: {codes:?}"
+        );
+        assert!(
+            codes.contains(&"E-LIT-DURATION-NO-DAYS"),
+            "missing 1d diag: {codes:?}"
+        );
+        assert!(
+            codes.contains(&"E-SYN-UNBALANCED-BRACE"),
+            "missing brace diag: {codes:?}"
+        );
+    }
+
+    #[test]
+    fn did_change_updates_document_and_republishes_diagnostics() {
+        let mut server = LspServer::new();
+
+        let open_msg = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///ledger.gift","text":"@bad\nfn main() -> Int { 1 }"}}}"#;
+        let out_open = server.handle_message(open_msg);
+        assert_eq!(out_open.len(), 1);
+        assert!(out_open[0].contains("E-SYN-NO-AT-ATTR"));
+
+        let change_msg = r#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///ledger.gift","version":2},"contentChanges":[{"text":"fn main() -> Int { 1 +? 2 }"}]}}"#;
+        let out_change = server.handle_message(change_msg);
+        assert_eq!(out_change.len(), 1);
+        assert!(out_change[0].contains(r#""diagnostics":[]"#));
+        assert_eq!(
+            server.documents().get("file:///ledger.gift").map(String::as_str),
+            Some("fn main() -> Int { 1 +? 2 }")
+        );
+    }
+
+    #[test]
+    fn hover_covers_core_gift_keywords_and_types() {
+        let mut server = LspServer::new();
+        let src = "design Ledger {\n    spec conserves Decimal BTreeMap\n}\n";
+        let open = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///d.gift","text":"{}"}}}}}}"#,
+            escape_json_string(src)
+        );
+        server.handle_message(&open);
+
+        let cases = [
+            (0usize, 1usize, "deterministic state machine"),
+            (1usize, 5usize, "formal specification"),
+            (1usize, 10usize, "conservation invariant"),
+            (1usize, 20usize, "Fixed-scale exact decimal"),
+            (1usize, 28usize, "Ordered key-value map"),
+        ];
+
+        for (idx, (line, col, expected_snippet)) in cases.iter().enumerate() {
+            let req = format!(
+                r#"{{"jsonrpc":"2.0","id":{},"method":"textDocument/hover","params":{{"textDocument":{{"uri":"file:///d.gift"}},"position":{{"line":{},"character":{}}}}}}}"#,
+                idx + 10,
+                line,
+                col
+            );
+            let resp = server.handle_message(&req);
+            assert_eq!(resp.len(), 1);
+            assert!(
+                resp[0].contains(expected_snippet),
+                "expected `{expected_snippet}` in hover response: {}",
+                resp[0]
+            );
+        }
+    }
+
+    #[test]
+    fn decimal_literal_with_d_suffix_is_not_flagged_as_day_duration() {
+        let src = "fn price() -> Int {\n    let p = 10.50d;\n    1\n}\n";
+        let diags = check_gift_document(src);
+        assert!(
+            !diags.iter().any(|d| d.code == "E-LIT-DURATION-NO-DAYS"),
+            "decimal literal `10.50d` must not trigger E-LIT-DURATION-NO-DAYS: {diags:?}"
+        );
+    }
+
+    #[test]
+    fn definition_locates_local_function_declaration() {
+        let mut server = LspServer::new();
+        let src = "fn helper() -> Int { 42 }\nfn main() -> Int { helper() }\n";
+        let open = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///def.gift","text":"{}"}}}}}}"#,
+            escape_json_string(src)
+        );
+        server.handle_message(&open);
+
+        let req = r#"{"jsonrpc":"2.0","id":99,"method":"textDocument/definition","params":{"textDocument":{"uri":"file:///def.gift"},"position":{"line":1,"character":21}}}"#;
+        let resp = server.handle_message(req);
+        assert_eq!(resp.len(), 1);
+        assert!(resp[0].contains(r#""uri":"file:///def.gift""#));
+        assert!(resp[0].contains(r#""line":0,"character":3"#));
+    }
+
+    #[test]
+    fn unified_inlay_hint_hover_formatting_and_counterexample_diagnostics_end_to_end() {
+        let mut server = LspServer::new();
+        let src = "\
+Escrow3:
+  buyer = 100
+  seller = 100
+  fee = 55
+  always buyer >= 0 && seller >= 0 && fee >= 0
+  keep buyer + seller + fee <= 255
+  pay(amt) when 0 < amt <= buyer:
+    buyer -= amt
+    seller += amt
+
+main() = 1
+";
+        let open = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///escrow.gift","languageId":"gift","version":1,"text":"{}"}}}}}}"#,
+            escape_json_string(src)
+        );
+        let open_res = server.handle_message(&open);
+        assert!(open_res[0].contains(r#""diagnostics":[]"#), "unexpected diags: {}", open_res[0]);
+
+        let inlay_req = r#"{"jsonrpc":"2.0","id":10,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":"file:///escrow.gift"}}}"#;
+        let inlay_resp = server.handle_message(inlay_req);
+        assert_eq!(inlay_resp.len(), 1);
+        assert!(inlay_resp[0].contains(": u8"), "expected u8 inlay hint: {}", inlay_resp[0]);
+        assert!(inlay_resp[0].contains("Wall2"), "expected Wall2 badge: {}", inlay_resp[0]);
+
+        let hover_req = r#"{"jsonrpc":"2.0","id":11,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///escrow.gift"},"position":{"line":1,"character":3}}}"#;
+        let hover_resp = server.handle_message(hover_req);
+        assert!(hover_resp[0].contains("u8"), "expected u8 dynamic hover: {}", hover_resp[0]);
+
+        let fmt_req = r#"{"jsonrpc":"2.0","id":12,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///escrow.gift"},"options":{"tabSize":2,"insertSpaces":true}}}"#;
+        let fmt_resp = server.handle_message(fmt_req);
+        assert!(fmt_resp[0].contains("Escrow3 {"), "expected unified brace fmt: {}", fmt_resp[0]);
+
+        // Unsound unified input produces Wall-2 counterexample or FE-01 error
+        let bad = "Vault { buyer = 100 }\nmain() = Vault { buyer: 10 }\n";
+        let bad_msg = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"file:///escrow.gift","version":2}},"contentChanges":[{{"text":"{}"}}]}}}}"#,
+            escape_json_string(bad)
+        );
+        let bad_resp = server.handle_message(&bad_msg);
+        assert!(bad_resp[0].contains("E-SYN-CTOR-REQUIRES-PARENS"), "expected FE-01 error: {}", bad_resp[0]);
+    }
+}

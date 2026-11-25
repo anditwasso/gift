@@ -4,6 +4,31 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use gift_author_kernel::{MAX_SOURCE_BYTES, binding, compile, reader, model::fail};
 
+const VERSION_BANNER: &str = "gift-author-kernel 0.1.0 (Gift v1.0 Stage 7-15 Multi-Crate)";
+
+const HELP_USAGE: &str = "\
+gift-author-kernel 0.1.0 (Gift v1.0 Stage 7-15 Multi-Crate)
+
+USAGE:
+    gift-author-kernel [FLAG]
+
+FLAGS:
+    (no args)                               Compile source from stdin
+    --read                                  Parse and output AST JSON from stdin
+    --names                                 Run binding analysis from stdin
+    --analyze                               Analyze project request JSON from stdin
+    --generate                              Generate project artifacts from stdin
+    --emit-m0                               Emit M0 module JSON from stdin
+    --emit-m0-rust-only                     Emit Rust-only M0 module JSON from stdin
+    --compile-gift                          Compile Gift request JSON from stdin
+    --diff-gift <old.gift> <new.gift>       Diff two Gift source files
+    --compile-workspace <dir>               Compile a Gift workspace directory
+    --diff-workspace <old_dir> <new_dir>    Diff two Gift workspace directories
+    --verify-report <report.json>           Independently verify a compile report
+    --lsp-diagnostics <file.gift>           Emit LSP diagnostics notification JSON
+    -V, --version                           Print version information and exit
+    -h, --help                              Print this help message and exit";
+
 fn read_bounded_file(path: &Path) -> Result<Vec<u8>, gift_author_kernel::model::Diagnostic> {
     let file = File::open(path)
         .map_err(|error| fail("InputFailure", "", format!("{}: {error}", path.display())))?;
@@ -19,6 +44,21 @@ fn read_bounded_file(path: &Path) -> Result<Vec<u8>, gift_author_kernel::model::
 
 fn main() {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    if arguments.len() == 1 && (arguments[0] == "--version" || arguments[0] == "-V") {
+        let mut stdout = io::stdout().lock();
+        if writeln!(stdout, "{VERSION_BANNER}").is_err() {
+            std::process::exit(2);
+        }
+        std::process::exit(0);
+    }
+    if arguments.len() == 1 && (arguments[0] == "--help" || arguments[0] == "-h") {
+        let mut stdout = io::stdout().lock();
+        if writeln!(stdout, "{HELP_USAGE}").is_err() {
+            std::process::exit(2);
+        }
+        std::process::exit(0);
+    }
+
     let read_only = arguments.len() == 1 && arguments[0] == "--read";
     let names_only = arguments.len() == 1 && arguments[0] == "--names";
     let analyze = arguments.len() == 1 && arguments[0] == "--analyze";
@@ -29,8 +69,32 @@ fn main() {
     let diff_gift = arguments.len() == 3 && arguments[0] == "--diff-gift";
     let compile_workspace = arguments.len() == 2 && arguments[0] == "--compile-workspace";
     let diff_workspace = arguments.len() == 3 && arguments[0] == "--diff-workspace";
+    let verify_report = arguments.len() == 2 && arguments[0] == "--verify-report";
+    let lsp_diagnostics = arguments.len() == 2 && arguments[0] == "--lsp-diagnostics";
 
-    let result = if compile_workspace {
+    let result = if verify_report {
+        let report_path = Path::new(&arguments[1]);
+        read_bounded_file(report_path).and_then(|report_bytes| {
+            match gift_author_kernel::kernel_checker::verify_compile_report_independently(&report_bytes) {
+                Ok(verdict) => serde_json::to_vec(&verdict)
+                    .map_err(|e| fail("OutputFailure", "", e.to_string())),
+                Err(err) => Err(fail(
+                    "KernelCheckFailed",
+                    &report_path.to_string_lossy(),
+                    err.to_string(),
+                )),
+            }
+        })
+    } else if lsp_diagnostics {
+        let gift_path = Path::new(&arguments[1]);
+        let uri = format!("file://{}", gift_path.to_string_lossy());
+        read_bounded_file(gift_path).and_then(|gift_bytes| {
+            let src = String::from_utf8(gift_bytes)
+                .map_err(|_| fail("InvalidGiftSyntax", &uri, "源文件必须为有效 UTF-8 文本"))?;
+            let notif = gift_author_kernel::lsp_bridge::lsp_diagnostics_notification(&uri, &src);
+            serde_json::to_vec(&notif).map_err(|e| fail("OutputFailure", "", e.to_string()))
+        })
+    } else if compile_workspace {
         let dir_path = Path::new(&arguments[1]);
         gift_author_kernel::workspace_gift::compile_workspace_dir_json(dir_path).and_then(|output| {
             if output.len() >= gift_author_kernel::project_input::MAX_RESULT_BYTES {

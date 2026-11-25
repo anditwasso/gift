@@ -100,13 +100,13 @@ Captures 的 required members 是 `len(&self)->usize` 与 `get(&self,usize)->Opt
 
 以下义务仍开放，不能用本片函数数冲销：
 
-1. **Captures trait 声明/impl/default 装配。** `core:interface` 是 operation input/output/errors/effects 端口，perform 固定产生 Result；不等于 Rust trait。[共同trait结构画像](../../../../../docs/领域/计算基础/作者表示与实现分工.md#structured-trait-profile)已给出约束、Self、关联投影、默认方法与覆盖接合；本工程的实际trait声明和实例仍须按该合同落源，不能把每个应用调用的 get/len 参数当最终 API。
+1. **Captures trait 声明/impl/default 装配。** `core:interface` 是 operation input/output/errors/effects 端口，perform 固定产生 Result；不等于 Rust trait。[共同trait结构画像](../../../../../docs/archive/sec_original_design/领域/计算基础/作者表示与实现分工.md#structured-trait-profile)已给出约束、Self、关联投影、默认方法与覆盖接合；本工程的实际trait声明和实例仍须按该合同落源，不能把每个应用调用的 get/len 参数当最终 API。
 2. **Matcher trait 与 `impl<M:Matcher> Matcher for &M`。** `lib.rs:546–1381` 的关联 Captures/Error、全部 default search/replace/iteration、两层 Result、空匹配前进和 trait 方法覆盖仍未迁入本片。不能从值层正确推导这些主体存在。
 3. **捕获替换解析接合。** `interpolate.rs` 的 `$`/`${}`/`$$`、ASCII 名字、u32 解析后转 usize、缺失名字与原追加顺序已有独立 Gift 作者体；剩余是机器借用/容器/外部memchr真实声明、函数签名及目标消费者资格，不能从已写源码推导这些已完成。
 4. **公开派生与格式协议。** 原 Clone/Copy/Debug/Eq/Hash/PartialEq 的准确集合、Rust Index/IndexMut trait 装配、BitSet Debug 的升序 0..=255 集合格式（含 alternate 等 Formatter 状态）、NoCaptures/NoError/LineMatchKind 派生输出、Error 的其他默认行为尚未完成 trait 资格。显式 Equal/Clone 函数只提供相交算法，不自动生成 impl，不得给 ByteSet/NoCaptures/NoError 新增原本没有的 Copy。
 5. **机器/借用/错误供给。** 上表全部名字需要实际模块、签名、约束和 Method/Target 绑定；泛型 primitive 拥有范围、Formatter 内部寿命、opaque native boundary、panic 和公开布局保持必须逐项验证。未绑定是 Needs，不能作为用户必须亲自补 Rust 的默认要求。
 
-准确规范 owner：私有表示归 [模块封装与复用库](../../../../../docs/作者/组合/模块封装与复用库.md) 与 [文法类型与求值](../../../../../docs/领域/计算基础/文法类型与求值.md)；结构接合归 [紧凑结构与同源编辑](../../../../../docs/作者/紧凑结构与同源编辑.md) 和原 universal-author-module Schema/codec 图。trait/关联约束归 [作者表示与实现分工](../../../../../docs/领域/计算基础/作者表示与实现分工.md) 及原目标实现责任；Borrow/Region/type application 归 [参数包与类型级值](../../../../../docs/作者/组合/参数包与类型级值.md) 与 [控制流与存储寿命](../../../../../docs/领域/对象与控制/控制流与存储寿命.md)。本片不在 case 文档里发明公共语法来绕过这些 owner。
+准确规范 owner：私有表示归 [模块封装与复用库](../../../../../docs/archive/sec_original_design/作者/组合/模块封装与复用库.md) 与 [文法类型与求值](../../../../../docs/archive/sec_original_design/领域/计算基础/文法类型与求值.md)；结构接合归 [紧凑结构与同源编辑](../../../../../docs/archive/sec_original_design/作者/紧凑结构与同源编辑.md) 和原 universal-author-module Schema/codec 图。trait/关联约束归 [作者表示与实现分工](../../../../../docs/archive/sec_original_design/领域/计算基础/作者表示与实现分工.md) 及原目标实现责任；Borrow/Region/type application 归 [参数包与类型级值](../../../../../docs/archive/sec_original_design/作者/组合/参数包与类型级值.md) 与 [控制流与存储寿命](../../../../../docs/archive/sec_original_design/领域/对象与控制/控制流与存储寿命.md)。本片不在 case 文档里发明公共语法来绕过这些 owner。
 
 ## 等价审查与尚未执行的验证
 

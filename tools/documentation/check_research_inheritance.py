@@ -80,7 +80,10 @@ def profile_families(root: Path, relative: str):
 
 def known_u_entries(root: Path):
     entries = set()
-    for path in sorted((root / 'docs/状态').glob('*.md')):
+    status_dir = root / 'docs/archive/sec_original_design/状态'
+    if not status_dir.is_dir():
+        status_dir = root / 'docs/状态'
+    for path in sorted(status_dir.glob('*.md')):
         text = path.read_text(encoding='utf-8')
         for match in re.finditer(r'^### (U\d{3})｜', text, re.MULTILINE):
             entries.add(match.group(1))

@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="786pt" height="937pt"
+ viewBox="0.00 0.00 786.00 937.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 933)">
+<title>saga_outcome_recovery</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-933 782,-933 782,4 -4,4"/>
+<text text-anchor="middle" x="389" y="-913.8" font-family="Times,serif" font-size="14.00">Saga &amp; 4&#45;Way Outcome Recovery Flow &#45; v1_0_spine_suite</text>
+<!-- saga_start -->
+<g id="node1" class="node">
+<title>saga_start</title>
+<path fill="none" stroke="black" d="M415,-906C415,-906 211,-906 211,-906 205,-906 199,-900 199,-894 199,-894 199,-882 199,-882 199,-876 205,-870 211,-870 211,-870 415,-870 415,-870 421,-870 427,-876 427,-882 427,-882 427,-894 427,-894 427,-900 421,-906 415,-906"/>
+<text text-anchor="middle" x="313" y="-884.3" font-family="Times,serif" font-size="14.00">Saga Start (v1_0_spine_suite)</text>
+</g>
+<!-- saga_step_1 -->
+<g id="node2" class="node">
+<title>saga_step_1</title>
+<path fill="none" stroke="black" d="M416.5,-819C416.5,-819 209.5,-819 209.5,-819 203.5,-819 197.5,-813 197.5,-807 197.5,-807 197.5,-795 197.5,-795 197.5,-789 203.5,-783 209.5,-783 209.5,-783 416.5,-783 416.5,-783 422.5,-783 428.5,-789 428.5,-795 428.5,-795 428.5,-807 428.5,-807 428.5,-813 422.5,-819 416.5,-819"/>
+<text text-anchor="middle" x="313" y="-797.3" font-family="Times,serif" font-size="14.00">Step 1: EscrowVault::Transfer</text>
+</g>
+<!-- saga_start&#45;&gt;saga_step_1 -->
+<g id="edge1" class="edge">
+<title>saga_start&#45;&gt;saga_step_1</title>
+<path fill="none" stroke="black" d="M313,-869.8C313,-858.16 313,-842.55 313,-829.24"/>
+<polygon fill="black" stroke="black" points="316.5,-829.18 313,-819.18 309.5,-829.18 316.5,-829.18"/>
+<text text-anchor="middle" x="341" y="-840.8" font-family="Times,serif" font-size="14.00">execute</text>
+</g>
+<!-- saga_step_2 -->
+<g id="node3" class="node">
+<title>saga_step_2</title>
+<path fill="none" stroke="black" d="M414,-732C414,-732 212,-732 212,-732 206,-732 200,-726 200,-720 200,-720 200,-708 200,-708 200,-702 206,-696 212,-696 212,-696 414,-696 414,-696 420,-696 426,-702 426,-708 426,-708 426,-720 426,-720 426,-726 420,-732 414,-732"/>
+<text text-anchor="middle" x="313" y="-710.3" font-family="Times,serif" font-size="14.00">Step 2: EscrowVault::Release</text>
+</g>
+<!-- saga_step_1&#45;&gt;saga_step_2 -->
+<g id="edge2" class="edge">
+<title>saga_step_1&#45;&gt;saga_step_2</title>
+<path fill="none" stroke="black" d="M313,-782.8C313,-771.16 313,-755.55 313,-742.24"/>
+<polygon fill="black" stroke="black" points="316.5,-742.18 313,-732.18 309.5,-742.18 316.5,-742.18"/>
+<text text-anchor="middle" x="341" y="-753.8" font-family="Times,serif" font-size="14.00">execute</text>
+</g>
+<!-- saga_step_3 -->
+<g id="node4" class="node">
+<title>saga_step_3</title>
+<path fill="none" stroke="black" d="M381.5,-645C381.5,-645 244.5,-645 244.5,-645 238.5,-645 232.5,-639 232.5,-633 232.5,-633 232.5,-621 232.5,-621 232.5,-615 238.5,-609 244.5,-609 244.5,-609 381.5,-609 381.5,-609 387.5,-609 393.5,-615 393.5,-621 393.5,-621 393.5,-633 393.5,-633 393.5,-639 387.5,-645 381.5,-645"/>
+<text text-anchor="middle" x="313" y="-623.3" font-family="Times,serif" font-size="14.00">Step 3: Effect::Audit</text>
+</g>
+<!-- saga_step_2&#45;&gt;saga_step_3 -->
+<g id="edge3" class="edge">
+<title>saga_step_2&#45;&gt;saga_step_3</title>
+<path fill="none" stroke="black" d="M313,-695.8C313,-684.16 313,-668.55 313,-655.24"/>
+<polygon fill="black" stroke="black" points="316.5,-655.18 313,-645.18 309.5,-655.18 316.5,-655.18"/>
+<text text-anchor="middle" x="341" y="-666.8" font-family="Times,serif" font-size="14.00">execute</text>
+</g>
+<!-- outcome_router -->
+<g id="node5" class="node">
+<title>outcome_router</title>
+<polygon fill="#e2e8f0" stroke="black" points="313,-558 146.76,-540 313,-522 479.24,-540 313,-558"/>
+<text text-anchor="middle" x="313" y="-536.3" font-family="Times,serif" font-size="14.00">4&#45;Way Outcome Router</text>
+</g>
+<!-- saga_step_3&#45;&gt;outcome_router -->
+<g id="edge4" class="edge">
+<title>saga_step_3&#45;&gt;outcome_router</title>
+<path fill="none" stroke="black" d="M313,-608.8C313,-597.16 313,-581.55 313,-568.24"/>
+<polygon fill="black" stroke="black" points="316.5,-568.18 313,-558.18 309.5,-568.18 316.5,-568.18"/>
+<text text-anchor="middle" x="376.5" y="-579.8" font-family="Times,serif" font-size="14.00">evaluate outcome</text>
+</g>
+<!-- outcome_ok -->
+<g id="node6" class="node">
+<title>outcome_ok</title>
+<path fill="#d4edda" stroke="black" d="M123.5,-471C123.5,-471 38.5,-471 38.5,-471 32.5,-471 26.5,-465 26.5,-459 26.5,-459 26.5,-447 26.5,-447 26.5,-441 32.5,-435 38.5,-435 38.5,-435 123.5,-435 123.5,-435 129.5,-435 135.5,-441 135.5,-447 135.5,-447 135.5,-459 135.5,-459 135.5,-465 129.5,-471 123.5,-471"/>
+<text text-anchor="middle" x="81" y="-449.3" font-family="Times,serif" font-size="14.00">Outcome::Ok</text>
+</g>
+<!-- outcome_router&#45;&gt;outcome_ok -->
+<g id="edge5" class="edge">
+<title>outcome_router&#45;&gt;outcome_ok</title>
+<path fill="none" stroke="black" d="M277,-525.81C239.61,-512.11 180.6,-490.49 137.09,-474.55"/>
+<polygon fill="black" stroke="black" points="138.09,-471.19 127.5,-471.04 135.68,-477.76 138.09,-471.19"/>
+<text text-anchor="middle" x="221" y="-492.8" font-family="Times,serif" font-size="14.00">Ok</text>
+</g>
+<!-- outcome_fail -->
+<g id="node7" class="node">
+<title>outcome_fail</title>
+<path fill="#f8d7da" stroke="black" d="M310,-471C310,-471 218,-471 218,-471 212,-471 206,-465 206,-459 206,-459 206,-447 206,-447 206,-441 212,-435 218,-435 218,-435 310,-435 310,-435 316,-435 322,-441 322,-447 322,-447 322,-459 322,-459 322,-465 316,-471 310,-471"/>
+<text text-anchor="middle" x="264" y="-449.3" font-family="Times,serif" font-size="14.00">Outcome::Fail</text>
+</g>
+<!-- outcome_router&#45;&gt;outcome_fail -->
+<g id="edge6" class="edge">
+<title>outcome_router&#45;&gt;outcome_fail</title>
+<path fill="none" stroke="firebrick" stroke-dasharray="5,2" d="M303.55,-522.61C296.64,-510.62 287.11,-494.09 279.14,-480.27"/>
+<polygon fill="firebrick" stroke="firebrick" points="281.95,-478.13 273.92,-471.21 275.89,-481.63 281.95,-478.13"/>
+<text text-anchor="middle" x="305.5" y="-492.8" font-family="Times,serif" font-size="14.00">Fail</text>
+</g>
+<!-- outcome_cancel -->
+<g id="node8" class="node">
+<title>outcome_cancel</title>
+<path fill="#fff3cd" stroke="black" d="M465.5,-471C465.5,-471 352.5,-471 352.5,-471 346.5,-471 340.5,-465 340.5,-459 340.5,-459 340.5,-447 340.5,-447 340.5,-441 346.5,-435 352.5,-435 352.5,-435 465.5,-435 465.5,-435 471.5,-435 477.5,-441 477.5,-447 477.5,-447 477.5,-459 477.5,-459 477.5,-465 471.5,-471 465.5,-471"/>
+<text text-anchor="middle" x="409" y="-449.3" font-family="Times,serif" font-size="14.00">Outcome::Cancel</text>
+</g>
+<!-- outcome_router&#45;&gt;outcome_cancel -->
+<g id="edge7" class="edge">
+<title>outcome_router&#45;&gt;outcome_cancel</title>
+<path fill="none" stroke="firebrick" stroke-dasharray="5,2" d="M330.16,-523.8C344.53,-511.08 365.29,-492.7 381.9,-477.99"/>
+<polygon fill="firebrick" stroke="firebrick" points="384.51,-480.36 389.68,-471.11 379.87,-475.12 384.51,-480.36"/>
+<text text-anchor="middle" x="391.5" y="-492.8" font-family="Times,serif" font-size="14.00">Cancel</text>
+</g>
+<!-- outcome_halt -->
+<g id="node9" class="node">
+<title>outcome_halt</title>
+<polygon fill="#e2d9f3" stroke="black" points="690.34,-445.54 690.34,-460.46 640.93,-471 571.07,-471 521.66,-460.46 521.66,-445.54 571.07,-435 640.93,-435 690.34,-445.54"/>
+<text text-anchor="middle" x="606" y="-449.3" font-family="Times,serif" font-size="14.00">Outcome::Halt</text>
+</g>
+<!-- outcome_router&#45;&gt;outcome_halt -->
+<g id="edge8" class="edge">
+<title>outcome_router&#45;&gt;outcome_halt</title>
+<path fill="none" stroke="firebrick" stroke-dasharray="5,2" d="M355.92,-526.55C406.45,-511.89 490.65,-487.46 547.22,-471.05"/>
+<polygon fill="firebrick" stroke="firebrick" points="548.47,-474.33 557.1,-468.19 546.52,-467.61 548.47,-474.33"/>
+<text text-anchor="middle" x="493.5" y="-492.8" font-family="Times,serif" font-size="14.00">Halt</text>
+</g>
+<!-- saga_committed -->
+<g id="node14" class="node">
+<title>saga_committed</title>
+<path fill="#d4edda" stroke="black" d="M124,-384C124,-384 12,-384 12,-384 6,-384 0,-378 0,-372 0,-372 0,-360 0,-360 0,-354 6,-348 12,-348 12,-348 124,-348 124,-348 130,-348 136,-354 136,-360 136,-360 136,-372 136,-372 136,-378 130,-384 124,-384"/>
+<text text-anchor="middle" x="68" y="-362.3" font-family="Times,serif" font-size="14.00">Saga Committed</text>
+</g>
+<!-- outcome_ok&#45;&gt;saga_committed -->
+<g id="edge9" class="edge">
+<title>outcome_ok&#45;&gt;saga_committed</title>
+<path fill="none" stroke="black" d="M78.37,-434.8C76.59,-423.16 74.2,-407.55 72.17,-394.24"/>
+<polygon fill="black" stroke="black" points="75.6,-393.53 70.63,-384.18 68.68,-394.59 75.6,-393.53"/>
+<text text-anchor="middle" x="103" y="-405.8" font-family="Times,serif" font-size="14.00">commit</text>
+</g>
+<!-- saga_comp_1 -->
+<g id="node10" class="node">
+<title>saga_comp_1</title>
+<polygon fill="#fde2e4" stroke="black" stroke-dasharray="5,2" points="454,-384 154,-384 154,-348 454,-348 454,-384"/>
+<text text-anchor="middle" x="304" y="-362.3" font-family="Times,serif" font-size="14.00">Compensate: Effect::Audit (idempotent)</text>
+</g>
+<!-- outcome_fail&#45;&gt;saga_comp_1 -->
+<g id="edge11" class="edge">
+<title>outcome_fail&#45;&gt;saga_comp_1</title>
+<path fill="none" stroke="firebrick" stroke-dasharray="5,2" d="M265.76,-434.67C267.26,-424.72 270.01,-412.22 275,-402 276.66,-398.61 278.7,-395.26 280.94,-392.07"/>
+<polygon fill="firebrick" stroke="firebrick" points="283.82,-394.07 287.16,-384.01 278.28,-389.79 283.82,-394.07"/>
+<text text-anchor="middle" x="326" y="-405.8" font-family="Times,serif" font-size="14.00">begin rollback</text>
+</g>
+<!-- outcome_cancel&#45;&gt;saga_comp_1 -->
+<g id="edge12" class="edge">
+<title>outcome_cancel&#45;&gt;saga_comp_1</title>
+<path fill="none" stroke="firebrick" stroke-dasharray="5,2" d="M401.17,-434.99C395.63,-424.42 387.34,-411.15 377,-402 371.5,-397.13 365.2,-392.8 358.67,-388.97"/>
+<polygon fill="firebrick" stroke="firebrick" points="360.11,-385.78 349.65,-384.08 356.77,-391.93 360.11,-385.78"/>
+<text text-anchor="middle" x="448.5" y="-405.8" font-family="Times,serif" font-size="14.00">drain &amp; rollback</text>
+</g>
+<!-- saga_halted -->
+<g id="node16" class="node">
+<title>saga_halted</title>
+<polygon fill="#e2d9f3" stroke="black" points="766.06,-358.54 766.06,-373.46 679.91,-384 558.09,-384 471.94,-373.46 471.94,-358.54 558.09,-348 679.91,-348 766.06,-358.54"/>
+<text text-anchor="middle" x="619" y="-362.3" font-family="Times,serif" font-size="14.00">Saga Halted (Quarantined)</text>
+</g>
+<!-- outcome_halt&#45;&gt;saga_halted -->
+<g id="edge10" class="edge">
+<title>outcome_halt&#45;&gt;saga_halted</title>
+<path fill="none" stroke="firebrick" stroke-dasharray="5,2" d="M608.63,-434.8C610.41,-423.16 612.8,-407.55 614.83,-394.24"/>
+<polygon fill="firebrick" stroke="firebrick" points="618.32,-394.59 616.37,-384.18 611.4,-393.53 618.32,-394.59"/>
+<text text-anchor="middle" x="696" y="-405.8" font-family="Times,serif" font-size="14.00">quarantine / fail&#45;closed</text>
+</g>
+<!-- saga_comp_2 -->
+<g id="node11" class="node">
+<title>saga_comp_2</title>
+<polygon fill="#fde2e4" stroke="black" stroke-dasharray="5,2" points="486.5,-297 121.5,-297 121.5,-261 486.5,-261 486.5,-297"/>
+<text text-anchor="middle" x="304" y="-275.3" font-family="Times,serif" font-size="14.00">Compensate: EscrowVault::Release (idempotent)</text>
+</g>
+<!-- saga_comp_1&#45;&gt;saga_comp_2 -->
+<g id="edge13" class="edge">
+<title>saga_comp_1&#45;&gt;saga_comp_2</title>
+<path fill="none" stroke="firebrick" stroke-dasharray="5,2" d="M304,-347.8C304,-336.16 304,-320.55 304,-307.24"/>
+<polygon fill="firebrick" stroke="firebrick" points="307.5,-307.18 304,-297.18 300.5,-307.18 307.5,-307.18"/>
+<text text-anchor="middle" x="340" y="-318.8" font-family="Times,serif" font-size="14.00">next undo</text>
+</g>
+<!-- saga_comp_3 -->
+<g id="node12" class="node">
+<title>saga_comp_3</title>
+<polygon fill="#fde2e4" stroke="black" stroke-dasharray="5,2" points="489,-210 119,-210 119,-174 489,-174 489,-210"/>
+<text text-anchor="middle" x="304" y="-188.3" font-family="Times,serif" font-size="14.00">Compensate: EscrowVault::Transfer (idempotent)</text>
+</g>
+<!-- saga_comp_2&#45;&gt;saga_comp_3 -->
+<g id="edge14" class="edge">
+<title>saga_comp_2&#45;&gt;saga_comp_3</title>
+<path fill="none" stroke="firebrick" stroke-dasharray="5,2" d="M304,-260.8C304,-249.16 304,-233.55 304,-220.24"/>
+<polygon fill="firebrick" stroke="firebrick" points="307.5,-220.18 304,-210.18 300.5,-220.18 307.5,-220.18"/>
+<text text-anchor="middle" x="340" y="-231.8" font-family="Times,serif" font-size="14.00">next undo</text>
+</g>
+<!-- idempotency_ledger -->
+<g id="node13" class="node">
+<title>idempotency_ledger</title>
+<path fill="#cfe2ff" stroke="black" d="M415,-119.73C415,-121.53 365.25,-123 304,-123 242.75,-123 193,-121.53 193,-119.73 193,-119.73 193,-90.27 193,-90.27 193,-88.47 242.75,-87 304,-87 365.25,-87 415,-88.47 415,-90.27 415,-90.27 415,-119.73 415,-119.73"/>
+<path fill="none" stroke="black" d="M415,-119.73C415,-117.92 365.25,-116.45 304,-116.45 242.75,-116.45 193,-117.92 193,-119.73"/>
+<text text-anchor="middle" x="304" y="-101.3" font-family="Times,serif" font-size="14.00">Idempotency Receipt Ledger</text>
+</g>
+<!-- saga_comp_3&#45;&gt;idempotency_ledger -->
+<g id="edge15" class="edge">
+<title>saga_comp_3&#45;&gt;idempotency_ledger</title>
+<path fill="none" stroke="firebrick" stroke-dasharray="5,2" d="M304,-173.8C304,-162.16 304,-146.55 304,-133.24"/>
+<polygon fill="firebrick" stroke="firebrick" points="307.5,-133.18 304,-123.18 300.5,-133.18 307.5,-133.18"/>
+<text text-anchor="middle" x="355" y="-144.8" font-family="Times,serif" font-size="14.00">record receipt</text>
+</g>
+<!-- idempotency_ledger&#45;&gt;idempotency_ledger -->
+<g id="edge16" class="edge">
+<title>idempotency_ledger&#45;&gt;idempotency_ledger</title>
+<path fill="none" stroke="firebrick" stroke-dasharray="5,2" d="M415.01,-111.42C426.01,-110.13 433,-107.99 433,-105 433,-103.08 430.13,-101.51 425.18,-100.3"/>
+<polygon fill="firebrick" stroke="firebrick" points="425.46,-96.79 415.01,-98.58 424.29,-103.7 425.46,-96.79"/>
+<text text-anchor="middle" x="519" y="-101.3" font-family="Times,serif" font-size="14.00">duplicate retry &#45;&gt; no&#45;op</text>
+</g>
+<!-- saga_compensated -->
+<g id="node15" class="node">
+<title>saga_compensated</title>
+<polygon fill="#fde2e4" stroke="black" stroke-dasharray="5,2" points="381,-36 227,-36 227,0 381,0 381,-36"/>
+<text text-anchor="middle" x="304" y="-14.3" font-family="Times,serif" font-size="14.00">Saga Compensated</text>
+</g>
+<!-- idempotency_ledger&#45;&gt;saga_compensated -->
+<g id="edge17" class="edge">
+<title>idempotency_ledger&#45;&gt;saga_compensated</title>
+<path fill="none" stroke="firebrick" stroke-dasharray="5,2" d="M304,-86.8C304,-75.16 304,-59.55 304,-46.24"/>
+<polygon fill="firebrick" stroke="firebrick" points="307.5,-46.18 304,-36.18 300.5,-46.18 307.5,-46.18"/>
+<text text-anchor="middle" x="388.5" y="-57.8" font-family="Times,serif" font-size="14.00">compensation complete</text>
+</g>
+</g>
+</svg>

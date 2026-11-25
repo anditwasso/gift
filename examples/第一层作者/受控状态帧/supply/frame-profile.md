@@ -1,6 +1,6 @@
 # 受控状态帧：专业观察与有限解释
 
-规范含义归[只改变指定位置](../../../../docs/作者/需求含义与实现责任.md#controlled-state-frame)；本画像固定以下实际供给的解释。
+规范含义归[只改变指定位置](../../../../docs/archive/sec_original_design/作者/需求含义与实现责任.md#controlled-state-frame)；本画像固定以下实际供给的解释。
 
 ## 固定专业供给 profile:controlled-value-frame:1
 

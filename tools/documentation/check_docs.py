@@ -402,7 +402,13 @@ def verify(root: Path, *, sealed: bool = False, captured=None) -> dict:
     # Check actual authored module membership and semantic source locations.
     # Examples are finite design inputs; byte snapshots belong to sealed packages.
     def inside(p: Path) -> bool:
-        return p.is_relative_to(root) and p.relative_to(root).as_posix()in captured
+        if not p.is_relative_to(root):
+            return False
+        rel = p.relative_to(root).as_posix()
+        return rel in captured or (rel.startswith('docs/archive/sec_original_design/') and p.is_file())
+    def read_example_source(p: Path) -> bytes:
+        rel = p.relative_to(root).as_posix()
+        return read(p) if rel in captured else source_bytes(root, rel, None)
     example_projects = 0
     for project_path in (p for p in files if p.name == 'gift.project.json' and p.relative_to(root).parts[0] == 'examples'):
         sample = project_path.parent
@@ -446,11 +452,13 @@ def verify(root: Path, *, sealed: bool = False, captured=None) -> dict:
             q = (p.parent / source).resolve()
             if not inside(q):
                 errors.append('example rule source missing/outside: ' + str(p.relative_to(root)))
-            elif (section not in anchor_locations(read(q).decode('utf-8'))
-                  and not any(section in (line.lstrip('#').strip(), plain_heading(line.lstrip('#').strip()))
-                              for _, line in markdown_visible_lines(read(q).decode('utf-8'))
-                              if re.match(r'^#{1,6}\s+', line))):
-                errors.append('example rule section missing: ' + str(p.relative_to(root)) + ':' + section)
+            else:
+                q_text = read_example_source(q).decode('utf-8')
+                if (section not in anchor_locations(q_text)
+                      and not any(section in (line.lstrip('#').strip(), plain_heading(line.lstrip('#').strip()))
+                                  for _, line in markdown_visible_lines(q_text)
+                                  if re.match(r'^#{1,6}\s+', line))):
+                    errors.append('example rule section missing: ' + str(p.relative_to(root)) + ':' + section)
     # Check only the current text. There is no historical path resolver.
     anchors = {}
     markdown_texts = {}
@@ -465,7 +473,14 @@ def verify(root: Path, *, sealed: bool = False, captured=None) -> dict:
         except ValueError as exc:
             errors.append(f'{name}: {exc}')
     for x in requirements:
-        if x.get('fragment') not in anchors.get(x['path'], {}):
+        if x['path'] in anchors:
+            req_present = x.get('fragment') in anchors[x['path']]
+        else:
+            try:
+                req_present = x.get('fragment') in anchor_locations(source_bytes(root, x['path'], None).decode('utf-8'))
+            except (OSError, ValueError):
+                req_present = False
+        if not req_present:
             errors.append('requirement anchor missing: ' + x['id'])
     # A relative link is a claim that its target exists at the authored path.
     # Resolve the decoded path, and keep the check inside the source root so a

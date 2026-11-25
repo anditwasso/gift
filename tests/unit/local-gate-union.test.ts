@@ -125,7 +125,7 @@ test('a selected native method preserves missing-native, module-graph and owners
 
 test('local affected plan selects docs doctor alone for pure active documentation', () => {
   const plan = buildLocalAffectedCheckPlan(affectedPlan(
-    ['docs/运行/保证/要求证据与裁决.md']
+    ['docs/spec/M1_LEXER_PHYSICAL.md']
   ));
 
   expect(gateIds(plan)).toEqual(['docs:doctor']);
@@ -133,21 +133,21 @@ test('local affected plan selects docs doctor alone for pure active documentatio
 });
 
 test('docs-only pre-compilation admission excludes Source Program roots and tool inputs', () => {
-  expect(isDocumentationOnlyAffectedSelection(['docs/运行/保证/要求证据与裁决.md'])).toBe(true);
-  expect(isDocumentationOnlyAffectedSelection(['docs/运行/保证/要求证据与裁决.md', '.documentation/source-manifest.json'])).toBe(false);
+  expect(isDocumentationOnlyAffectedSelection(['docs/spec/M1_LEXER_PHYSICAL.md'])).toBe(true);
+  expect(isDocumentationOnlyAffectedSelection(['docs/spec/M1_LEXER_PHYSICAL.md', '.documentation/source-manifest.json'])).toBe(false);
   expect(isDocumentationOnlyAffectedSelection(['examples/semantic-query/input.json'])).toBe(false);
   expect(isDocumentationOnlyAffectedSelection(['examples/documentation-example.ts'])).toBe(false);
   expect(isDocumentationOnlyAffectedSelection([])).toBe(false);
   expect(isDocumentationOnlyAffectedSelection(['.documentation/documents.json'])).toBe(false);
   expect(isDocumentationOnlyAffectedSelection(['.documentation/baseline.json'])).toBe(false);
   expect(isDocumentationOnlyAffectedSelection(['tools/documentation/check_docs.py'])).toBe(false);
-  expect(isDocumentationOnlyAffectedSelection(['docs/运行/保证/要求证据与裁决.md', 'src/index.ts'])).toBe(false);
+  expect(isDocumentationOnlyAffectedSelection(['docs/spec/M1_LEXER_PHYSICAL.md', 'src/index.ts'])).toBe(false);
 });
 
 test('local affected plan forms one ordered union for mixed TypeScript and docs changes', () => {
   const plan = buildLocalAffectedCheckPlan(affectedPlan(
     [
-      'docs/运行/保证/要求证据与裁决.md',
+      'docs/spec/M1_LEXER_PHYSICAL.md',
       'src/adapters/self-hosting/development/runner/check-runner.ts'
     ],
     [
@@ -277,7 +277,7 @@ test('actual compiler inputs preserve JSON typecheck and reverse selection witho
 
 test('documentation classification cannot discard semantic tests or claim unknown compiler inputs are unaffected', () => {
   expect(gateIds(buildLocalAffectedCheckPlan(affectedPlan(
-    ['docs/运行/保证/要求证据与裁决.md'], ['tests/unit/work-package-contract.test.ts']
+    ['docs/spec/M1_LEXER_PHYSICAL.md'], ['tests/unit/work-package-contract.test.ts']
   )))).toEqual(['docs:doctor', 'test:affected']);
   expect(buildLocalAffectedCheckPlan(affectedPlan(['examples/input.json'])).resolved).toBe(false);
 });

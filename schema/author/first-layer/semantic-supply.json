@@ -3,7 +3,7 @@
   "dialect": {
     "languageId": "gift.semantic-convergence",
     "revision": "design-semantic-boundaries",
-    "digest": "sha256:ce302ce0d1cfa5541362d9b6fd4f1fc0f9491c202747fddb4d34c796ab997ac4"
+    "digest": "sha256:078b54bafa80353950dd6ab58495137ea2c2fd57dc87cb7fe21bd694c34ae4f4"
   },
   "issuer": "design-specification-not-a-runtime-authority",
   "definitionKinds": [

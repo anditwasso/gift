@@ -147,7 +147,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/需求规则与供给合同.md",
+          "source": "../../../docs/archive/sec_original_design/作者/需求规则与供给合同.md",
           "section": "language.Providers",
           "scope": "完整相应章节，包括正常行为、失败、帧、进展、实现责任；不是仅按字段可解析便获得执行含义"
         },
@@ -219,7 +219,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/需求规则与供给合同.md",
+          "source": "../../../docs/archive/sec_original_design/作者/需求规则与供给合同.md",
           "section": "language.Diagnostics",
           "scope": "完整相应章节，包括正常行为、失败、帧、进展、实现责任；不是仅按字段可解析便获得执行含义"
         },
@@ -303,7 +303,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/需求规则与供给合同.md",
+          "source": "../../../docs/archive/sec_original_design/作者/需求规则与供给合同.md",
           "section": "language.Refactoring",
           "scope": "完整相应章节，包括正常行为、失败、帧、进展、实现责任；不是仅按字段可解析便获得执行含义"
         },
@@ -372,7 +372,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/需求规则与供给合同.md",
+          "source": "../../../docs/archive/sec_original_design/作者/需求规则与供给合同.md",
           "section": "language.Assistance",
           "scope": "完整相应章节，包括正常行为、失败、帧、进展、实现责任；不是仅按字段可解析便获得执行含义"
         },

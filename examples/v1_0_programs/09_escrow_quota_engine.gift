@@ -1,0 +1,45 @@
+type Quota = { rights: Int, spent: Int };
+type QuotaOp = Spend | Refund | TopUp;
+spec conserves quota_nonneg(r: Int, s: Int, amt: Int);
+
+fn available(q: Quota) -> Int {
+    return q.rights -? q.spent;
+}
+
+fn apply_quota(q: Quota, op: QuotaOp, amt: Int) -> Quota {
+    let avail = q.rights -? q.spent;
+    return match op {
+        QuotaOp.Spend => if amt > 0 {
+            if amt <= avail {
+                Quota { rights: q.rights, spent: q.spent +? amt }
+            } else {
+                Quota { rights: q.rights, spent: q.spent }
+            }
+        } else {
+            Quota { rights: q.rights, spent: q.spent }
+        },
+        QuotaOp.Refund => if amt > 0 {
+            if amt <= q.spent {
+                Quota { rights: q.rights, spent: q.spent -? amt }
+            } else {
+                Quota { rights: q.rights, spent: q.spent }
+            }
+        } else {
+            Quota { rights: q.rights, spent: q.spent }
+        },
+        QuotaOp.TopUp => if amt > 0 {
+            Quota { rights: q.rights +? amt, spent: q.spent }
+        } else {
+            Quota { rights: q.rights, spent: q.spent }
+        },
+    };
+}
+
+fn main() -> Int {
+    let q0 = Quota { rights: 1000, spent: 200 };
+    let q1 = apply_quota(q0, QuotaOp.Spend, 300);
+    let q2 = apply_quota(q1, QuotaOp.Spend, 900);
+    let q3 = apply_quota(q2, QuotaOp.Refund, 100);
+    let q4 = apply_quota(q3, QuotaOp.TopUp, 250);
+    return available(q4);
+}

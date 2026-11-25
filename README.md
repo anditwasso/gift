@@ -1,63 +1,25 @@
-# Gift — Engineering Workspace Compiler
+# Gift 语言统一工程单仓（Unified Monorepo）
 
-[中文说明](README.zh-CN.md)
+> **权威入口提示**：本仓库是 Gift 语言形式化规范、Lean 4.36.0 机械证明、Rust 2024 零 `unsafe` 编译器与工程治理控制面的唯一单仓（SSOT）。核心规范声明边界见 [`.documentation/baseline.json`](.documentation/baseline.json) 与 [`docs/README.md`](docs/README.md)。
 
-This repository retains the historical name `sec`; that name is not the current project definition or acronym. Gift is a local-first **Engineering Workspace Compiler** for connecting product goals, structured engineering semantics, governed source facts, implementation choices, verification evidence, and target-environment constraints.
+## 四层严格单向主从架构
 
-The project is a **development preview**. Start with [PROJECT_STATUS.md](PROJECT_STATUS.md) for the available source examples and their limitations.
+1. **层 1 · 唯一设计规范权威（SSOT）**：[`docs/spec/`](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)（`M1`–`M5`）与 [`docs/adr/`](docs/adr/README.md)。
+2. **层 2 · 形式化证明（Lean 4.36.0）**：`proofs/lean4/`（含全部 `Gift01`–`Gift49`+ 定理模块）。
+3. **层 3 · 下位编译器实现（Rust 2024，`#![forbid(unsafe_code)]`）**：`crates/`（含 `gift-v1-frontend`、`gift-cli` 统一二进制 `giftc` 及 `gate01`–`gate64`）。
+4. **层 0 · 只读自动投影**：[`llms.txt`](llms.txt) 与 [`docs/MASTER_STATUS_TABLE.md`](docs/MASTER_STATUS_TABLE.md)（由 `giftc docs-sync` 消费 `blake3` 哈希自动计算，严禁手写），配合 [`docs/engineering/`](docs/engineering/ARCHITECTURE_STANDARD.md) ISO/IEC/IEEE 42010 SVG 视图。
 
-The design aims to let people and AI express goals, behavior, and constraints while reusing existing languages, libraries, and tools to produce conventional source code. Its scope includes creating software and maintaining existing workspaces.
+## 历史设计与演进归档（物理隔离，只读对照）
 
-Gift supports two input paths: it can reconstruct relevant engineering facts from an existing workspace, or consume deliberately authored goals and constraints. Both paths feed the same responsibility chain:
+- [归档总索引](docs/archive/00_ARCHIVE_INDEX.md)
+- [原 `sec` 工程设计文档（272 篇）与根快照](docs/archive/sec_original_design/README.md)
+- [原 `sec` 替代草案与草稿封存（109 篇）](docs/archive/sec_alternatives/README.md)
+- [仓库开发与维护现行规范（Layer B）](docs/维护/README.md)
 
-```text
-Goal / Existing Workspace
-          ↓
-Governed Engineering Content
-          ↓
-Meaning + Requirements
-          ↓
-Implementation Selection
-          ↓
-Target Artifacts + Controlled Effects
-          ↓
-Readback + Verification + Evidence
+## 快速验证命令
+
+```bash
+cargo test --offline --workspace
+cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot
+bun run docs:doctor
 ```
-
-This diagram shows responsibility handoffs rather than a mandatory execution sequence. Checks occur where their claims and operation preconditions apply, including before an effect is admitted. The requested outcome determines where a task ends: analysis, a bounded design, an implementation candidate, a generated artifact, a settled operation, and a verified delivery are distinct results. A request for analysis or in-memory generation does not also save, execute, or publish its result.
-
-## Core boundaries
-
-Gift is not an unrestricted whole-repository AI code generator, a low-code runtime, or a template marketplace. Files, generated output, test results, tool responses, and AI statements do not become authoritative merely because they exist. Their identity, source, scope, effects, and evidence must remain explicit at the boundary where they are consumed.
-
-Author content, semantic interpretation, compilation, assurance, external effects, recovery, and publication remain separate responsibilities. Plans do not authorize writes, generated source does not prove adoption, and a process exit does not prove that an external effect settled. The specifications describe the target design; implementation and verification status must be checked separately. External operations require readback of their actual effects.
-
-## Read the design
-
-The canonical design corpus currently uses Chinese titles and paths:
-
-| Question | Canonical entry |
-|---|---|
-| **Single-entrypoint master consolidation** | **[Gift Master Architecture & Intent Language Synthesis](docs/架构/全仓总纲与意图语言统一架构.md)** |
-| What is the product and what constraints apply? | [Product scope and constraints](docs/产品/README.md) |
-| How is the complete system divided and connected? | [System architecture](docs/架构/总体设计.md) |
-| Where is a subsystem, interface, or concrete design? | [Documentation index](docs/README.md) · [Task routes](docs/任务路线.md) |
-| What can an authored product contain? | [Author deliverables](docs/作者/成品/README.md) · [Complete examples](examples/开发成品/README.md) |
-| Why was a design chosen, and what remains unresolved? | [Decisions](docs/决策/README.md) · [Open status](docs/状态/README.md) |
-| How is this specification maintained? | [Documentation maintenance](docs/维护/README.md) |
-
-The summaries in this root directory are reader-facing projections. Canonical definitions remain in their owning documents under `docs/**`. [The source boundary](.documentation/baseline.json) and [stable document identities](.documentation/documents.json) are authored inputs. Ordinary checks read the actual source; delivery builds generate a source manifest and requirement index in their target package. Authors do not refresh or commit those derived files after each edit. [The identity contract](docs/维护/文档身份与重组协议.md#documentation-identity-domains) defines strict package verification. Content identities and delivery labels do not certify implementation or release status.
-
-## Project status
-
-The repository's primary focus is the **Gift Declarative Intent Language** (structured semantic source + lossless declarative co-source projection; see [Master Synthesis](docs/架构/全仓总纲与意图语言统一架构.md) and [First-layer language](docs/作者/第一层语言.md)), implemented across the pure deterministic Rust author compiler kernel (`crates/gift-author-kernel/`) and TypeScript host (`src/`), alongside 32-family research-inheritance checks (`check_research_inheritance.py`), tests, specifications, and examples. Capabilities are at different stages of implementation and validation.
-
-See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the maturity boundary and a reproducible starting path.
-
-## Development and licensing
-
-Repository development rules are in [AGENTS.md](AGENTS.md), and contributor guidance is in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-Repository-owned software, tests, tools, executable examples, and build or workflow material are licensed under [MPL-2.0](LICENSE). Repository-owned documentation and specifications are licensed under [CC BY 4.0](LICENSES/CC-BY-4.0.txt). See the [license map](LICENSES/README.md), [authors](AUTHORS.md), and [citation metadata](CITATION.cff) for the exact scope and attribution.
-
-MPL-2.0 is used without Exhibit B. Using Gift on another project does not by itself apply MPL-2.0 to that project's source or generated output; copied Gift implementation material retains its license. Third-party components remain subject to their own licenses and notices.

@@ -1,0 +1,1657 @@
+#![forbid(unsafe_code)]
+
+//! Gift v1.0 Unified Deep-Check Static Analysis Pipeline (Gap #2).
+//!
+//! Wires all Gift v1.0 static analyzers into a single deterministic, pure-safe
+//! Rust 2024 entry point (`run_full_deep_check`):
+//! 1. Syntax & Zero-`@` (`E-SYN-NO-AT-ATTR`, `crate::parse`)
+//! 2. Type & Effect Containment (`crate::check_program`, `E-TYP-*`, `E-EFF-*`)
+//! 3. Determinism Ban (`HashMap`/`HashSet` -> `E-COL-NONDETERMINISTIC`,
+//!    day duration `1d` -> `E-LIT-DURATION-NO-DAYS`)
+//! 4. Zone C FFI Zero-Contamination (`extern`/`unsafe`/raw pointers in Zone A/B
+//!    -> `E-EFF-*` / `E-OWN-*`, backed by `crate::zone_c_ffi_gate`)
+//! 5. Stack-Depth & Unbounded-Loop Guard (`while true` / `loop` without
+//!    `max_iters`/`decreases` -> `E-VER-TERMINATION-UNPROVEN`, unbounded
+//!    recursion / excessive static call depth -> `E-OWN-STACK-OVERFLOW-BOUND`)
+//! 6. Exhaustiveness & Conservation Spec Check (`E-TYP-NON-EXHAUSTIVE-MATCH`,
+//!    `E-TYP-UNREACHABLE-ARM`, `E-VER-CONSERVATION-FAIL`)
+//!
+//! Guarantees:
+//! - `#![forbid(unsafe_code)]`
+//! - Zero `HashMap`/`HashSet` (strict `BTreeMap`/`BTreeSet` determinism)
+//! - Canonical 65-code `diagnostics_constitution` lookup + human & SARIF 2.1.0 output
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::diagnostics_constitution::{RenderedDiagnostic, lookup_code};
+use crate::zone_c_ffi_gate::{
+    ExecutionZone, ZoneCViolation, scan_surface_source_for_zone_c_violations,
+};
+use crate::{
+    BinOp, Block, DesignDecl, DesignSpecItem, Expr, FnDecl, Program, Stmt, check_program, parse,
+};
+
+/// Maximum statically allowed call-chain depth for Zone A stack-bound safety.
+pub const MAX_STATIC_STACK_FRAMES: usize = 32;
+
+/// Canonical ordered pass identifiers executed by [`run_full_deep_check`].
+pub const PASS_SYNTAX_AND_ZERO_AT: &str = "syntax_and_zero_at";
+pub const PASS_TYPE_AND_EFFECT_CONTAINMENT: &str = "type_and_effect_containment";
+pub const PASS_DETERMINISM_BAN: &str = "determinism_ban";
+pub const PASS_ZONE_C_FFI_ZERO_CONTAMINATION: &str = "zone_c_ffi_zero_contamination";
+pub const PASS_STACK_DEPTH_AND_UNBOUNDED_LOOP_GUARD: &str = "stack_depth_and_unbounded_loop_guard";
+pub const PASS_EXHAUSTIVENESS_AND_CONSERVATION_SPEC: &str = "exhaustiveness_and_conservation_spec";
+
+/// A single unified deep-check diagnostic finding enriched from the
+/// Gift v1.0 65-code diagnostic constitution.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DeepCheckFinding {
+    pub code: String,
+    pub line: usize,
+    pub col: usize,
+    pub message: String,
+    pub plain_explanation: String,
+    pub fix_hint: String,
+}
+
+/// Complete deterministic output of [`run_full_deep_check`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeepCheckReport {
+    pub file: String,
+    pub passed: bool,
+    pub passes_executed: Vec<String>,
+    pub findings: Vec<DeepCheckFinding>,
+    pub human_report: String,
+    pub sarif_json: String,
+}
+
+/// Run all 6 Gift v1.0 static analysis passes over `src` and return a unified
+/// [`DeepCheckReport`] with deduplicated, deterministically sorted findings,
+/// human-readable caret diagnostics, and a SARIF 2.1.0 JSON payload.
+pub fn run_full_deep_check(file: &str, src: &str) -> DeepCheckReport {
+    let passes_executed = vec![
+        PASS_SYNTAX_AND_ZERO_AT.to_string(),
+        PASS_TYPE_AND_EFFECT_CONTAINMENT.to_string(),
+        PASS_DETERMINISM_BAN.to_string(),
+        PASS_ZONE_C_FFI_ZERO_CONTAMINATION.to_string(),
+        PASS_STACK_DEPTH_AND_UNBOUNDED_LOOP_GUARD.to_string(),
+        PASS_EXHAUSTIVENESS_AND_CONSERVATION_SPEC.to_string(),
+    ];
+
+    let masked = mask_comments_and_strings(src);
+    let mut collector = FindingCollector::new();
+
+    // Pass 1: Syntax & Zero-`@`
+    scan_zero_at_attributes(&masked, &mut collector);
+    let parsed_program = match parse(src) {
+        Ok(prog) => Some(prog),
+        Err(diag) => {
+            let normalized = normalize_diagnostic_code(&diag.code);
+            collector.push(
+                normalized,
+                diag.span.line.max(1),
+                diag.span.col.max(1),
+                diag.message,
+            );
+            None
+        }
+    };
+
+    // Pass 2: Type & Effect Containment
+    scan_forbidden_float_types(&masked, &mut collector);
+    if let Some(ref prog) = parsed_program {
+        if let Err(diags) = check_program(prog) {
+            for diag in diags {
+                let normalized = normalize_diagnostic_code(&diag.code);
+                collector.push(
+                    normalized,
+                    diag.span.line.max(1),
+                    diag.span.col.max(1),
+                    diag.message,
+                );
+            }
+        }
+    }
+
+    // Pass 3: Determinism Ban (`HashMap`/`HashSet`, `1d` day duration)
+    scan_determinism_ban(&masked, &mut collector);
+
+    // Pass 4: Zone C FFI Zero-Contamination (`extern`/`unsafe`/raw pointers in Zone A/B)
+    scan_zone_c_zero_contamination(src, &masked, &mut collector);
+
+    // Pass 5: Stack-Depth & Unbounded-Loop Guard
+    scan_unbounded_loops(src, &masked, &mut collector);
+    if let Some(ref prog) = parsed_program {
+        check_static_stack_depth(prog, &mut collector);
+    }
+
+    // Pass 6: Exhaustiveness & Conservation Spec Check
+    if let Some(ref prog) = parsed_program {
+        check_exhaustiveness_and_conservation(prog, &mut collector);
+    }
+
+    let findings = collector.into_sorted_findings();
+    let passed = findings.is_empty();
+    let human_report = render_human_report(file, src, &passes_executed, &findings);
+    let sarif_json = render_multi_sarif_json(file, src, &findings);
+
+    DeepCheckReport {
+        file: file.to_string(),
+        passed,
+        passes_executed,
+        findings,
+        human_report,
+        sarif_json,
+    }
+}
+
+// ============================================================================
+// Finding Collector & Constitutional Normalization
+// ============================================================================
+
+struct FindingCollector {
+    seen: BTreeSet<(String, usize, usize)>,
+    items: Vec<DeepCheckFinding>,
+}
+
+impl FindingCollector {
+    fn new() -> Self {
+        Self {
+            seen: BTreeSet::new(),
+            items: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, code: &str, line: usize, col: usize, message: impl Into<String>) {
+        let safe_line = line.max(1);
+        let safe_col = col.max(1);
+        let key = (code.to_string(), safe_line, safe_col);
+        if !self.seen.insert(key) {
+            return;
+        }
+        let (plain_explanation, fix_hint) = resolve_constitution_guidance(code);
+        self.items.push(DeepCheckFinding {
+            code: code.to_string(),
+            line: safe_line,
+            col: safe_col,
+            message: message.into(),
+            plain_explanation,
+            fix_hint,
+        });
+    }
+
+    fn into_sorted_findings(mut self) -> Vec<DeepCheckFinding> {
+        self.items.sort_by(|a, b| {
+            a.line
+                .cmp(&b.line)
+                .then_with(|| a.col.cmp(&b.col))
+                .then_with(|| a.code.cmp(&b.code))
+                .then_with(|| a.message.cmp(&b.message))
+        });
+        self.items
+    }
+}
+
+/// Map frontend-internal diagnostic aliases onto canonical Gift v1.0 65-code
+/// catalog identifiers when an exact canonical counterpart exists.
+fn normalize_diagnostic_code(raw: &str) -> &str {
+    if lookup_code(raw).is_some() {
+        return raw;
+    }
+    match raw {
+        "E-PAT-NON-EXHAUSTIVE" => "E-TYP-NON-EXHAUSTIVE-MATCH",
+        "E-EFF-PURE-VIOLATION" => "E-EFF-CONTAINMENT",
+        "E-MOD-UNKNOWN-STD" | "E-MOD-UNKNOWN-SYMBOL" => "E-PKG-UNKNOWN-MODULE",
+        "E-LEX-UNEXPECTED" => "E-SYN-UNEXPECTED-CHAR",
+        "E-PAR-UNEXPECTED" => "E-SYN-UNEXPECTED-TOKEN",
+        _ => raw,
+    }
+}
+
+fn resolve_constitution_guidance(code: &str) -> (String, String) {
+    if let Some(spec) = lookup_code(code) {
+        return (
+            spec.plain_explanation.to_string(),
+            spec.fix_hint.to_string(),
+        );
+    }
+    let (explanation, hint) = if code.starts_with("E-SYN-") {
+        (
+            "The source code violates Gift v1.0 syntax rules.",
+            "Fix the highlighted token or punctuation so it matches Gift v1.0 grammar.",
+        )
+    } else if code.starts_with("E-TYP-") {
+        (
+            "The expression or declaration does not satisfy Gift v1.0 static type rules.",
+            "Align the expression type, variant, or field name with its declared type.",
+        )
+    } else if code.starts_with("E-EFF-") {
+        (
+            "An effectful operation crossed a boundary that does not permit that effect.",
+            "Declare the effect in a `with` clause, handle it locally, or isolate it in Zone C.",
+        )
+    } else if code.starts_with("E-OWN-") {
+        (
+            "The operation violates Gift v1.0 ownership, memory-safety, or stack-bound guarantees.",
+            "Keep data safely owned, remove raw pointers or unsafe blocks, and bound call depth.",
+        )
+    } else if code.starts_with("E-VER-") {
+        (
+            "A static verification, termination, or conservation requirement could not be proven.",
+            "Add explicit bounds or balance state updates so the specification holds on all paths.",
+        )
+    } else if code.starts_with("E-COL-") {
+        (
+            "The collection usage violates Gift v1.0 determinism or bounds rules.",
+            "Use deterministic ordered collections such as `BTreeMap` or `BTreeSet`.",
+        )
+    } else if code.starts_with("E-LIT-") {
+        (
+            "The literal format is invalid or ambiguous under Gift v1.0 rules.",
+            "Use exact SI duration suffixes (`ms`, `s`, `m`, `h`) or fixed-scale decimals (`10.50d`).",
+        )
+    } else {
+        (
+            "A Gift v1.0 static check rejected this construct.",
+            "Review the diagnostic message and update the highlighted line.",
+        )
+    };
+    (explanation.to_string(), hint.to_string())
+}
+
+// ============================================================================
+// Comment & String Masking (Preserves Exact 1-Based Line & Column Coordinates)
+// ============================================================================
+
+/// Replace the interior of string literals (`"..."`), line comments (`//...`),
+/// and block comments (`/* ... */`) with ASCII spaces while preserving every
+/// `\n` and character count so 1-based `(line, col)` coordinates match `src`.
+fn mask_comments_and_strings(src: &str) -> String {
+    let chars: Vec<char> = src.chars().collect();
+    let len = chars.len();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0usize;
+
+    while i < len {
+        let ch = chars[i];
+        // Line comment `// ...`
+        if ch == '/' && i + 1 < len && chars[i + 1] == '/' {
+            out.push(' ');
+            out.push(' ');
+            i += 2;
+            while i < len && chars[i] != '\n' {
+                out.push(' ');
+                i += 1;
+            }
+            continue;
+        }
+        // Block comment `/* ... */` (supports nesting)
+        if ch == '/' && i + 1 < len && chars[i + 1] == '*' {
+            let mut depth = 1usize;
+            out.push(' ');
+            out.push(' ');
+            i += 2;
+            while i < len && depth > 0 {
+                if chars[i] == '/' && i + 1 < len && chars[i + 1] == '*' {
+                    depth += 1;
+                    out.push(' ');
+                    out.push(' ');
+                    i += 2;
+                } else if chars[i] == '*' && i + 1 < len && chars[i + 1] == '/' {
+                    depth -= 1;
+                    out.push(' ');
+                    out.push(' ');
+                    i += 2;
+                } else if chars[i] == '\n' {
+                    out.push('\n');
+                    i += 1;
+                } else {
+                    out.push(' ');
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        // Double-quoted string literal `"..."`
+        if ch == '"' {
+            out.push(' ');
+            i += 1;
+            while i < len {
+                let c = chars[i];
+                if c == '\\' && i + 1 < len {
+                    out.push(' ');
+                    if chars[i + 1] == '\n' {
+                        out.push('\n');
+                    } else {
+                        out.push(' ');
+                    }
+                    i += 2;
+                } else if c == '"' {
+                    out.push(' ');
+                    i += 1;
+                    break;
+                } else if c == '\n' {
+                    out.push('\n');
+                    i += 1;
+                } else {
+                    out.push(' ');
+                    i += 1;
+                }
+            }
+            continue;
+        }
+
+        out.push(ch);
+        i += 1;
+    }
+
+    out
+}
+
+fn is_ident_start(ch: char) -> bool {
+    ch.is_ascii_alphabetic() || ch == '_'
+}
+
+fn is_ident_continue(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_'
+}
+
+/// Find every standalone occurrence of identifier `word` in `masked`, returning
+/// 1-based `(line, col)` coordinates in source order.
+fn find_ident_occurrences(masked: &str, word: &str) -> Vec<(usize, usize)> {
+    let mut hits = Vec::new();
+    for (line_idx, line_text) in masked.lines().enumerate() {
+        let chars: Vec<char> = line_text.chars().collect();
+        let mut i = 0usize;
+        while i < chars.len() {
+            if is_ident_start(chars[i]) {
+                let start = i;
+                while i < chars.len() && is_ident_continue(chars[i]) {
+                    i += 1;
+                }
+                let token: String = chars[start..i].iter().collect();
+                if token == word {
+                    hits.push((line_idx + 1, start + 1));
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
+    hits
+}
+
+/// Find every substring occurrence of `needle` in `masked`, returning 1-based
+/// `(line, col)` coordinates in source order.
+fn find_substring_occurrences(masked: &str, needle: &str) -> Vec<(usize, usize)> {
+    let mut hits = Vec::new();
+    if needle.is_empty() {
+        return hits;
+    }
+    for (line_idx, line_text) in masked.lines().enumerate() {
+        let mut search_start = 0usize;
+        while let Some(rel) = line_text[search_start..].find(needle) {
+            let byte_pos = search_start + rel;
+            let col = line_text[..byte_pos].chars().count() + 1;
+            hits.push((line_idx + 1, col));
+            search_start = byte_pos + needle.len();
+        }
+    }
+    hits
+}
+
+// ============================================================================
+// Pass 1: Syntax & Zero-`@`
+// ============================================================================
+
+fn scan_zero_at_attributes(masked: &str, collector: &mut FindingCollector) {
+    for (line_idx, line_text) in masked.lines().enumerate() {
+        for (col_idx, ch) in line_text.chars().enumerate() {
+            if ch == '@' {
+                collector.push(
+                    "E-SYN-NO-AT-ATTR",
+                    line_idx + 1,
+                    col_idx + 1,
+                    "`@` attribute syntax is forbidden in Gift v1.0",
+                );
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Pass 2 Supplement: Forbidden Floating-Point Types
+// ============================================================================
+
+fn scan_forbidden_float_types(masked: &str, collector: &mut FindingCollector) {
+    for float_ty in ["f32", "f64"] {
+        for (line, col) in find_ident_occurrences(masked, float_ty) {
+            collector.push(
+                "E-TYP-NO-FLOAT",
+                line,
+                col,
+                format!("floating-point type `{float_ty}` is forbidden in Gift v1.0"),
+            );
+        }
+    }
+}
+
+// ============================================================================
+// Pass 3: Determinism Ban (`HashMap`/`HashSet`, `1d` duration)
+// ============================================================================
+
+fn scan_determinism_ban(masked: &str, collector: &mut FindingCollector) {
+    for forbidden in ["HashMap", "HashSet"] {
+        for (line, col) in find_ident_occurrences(masked, forbidden) {
+            collector.push(
+                "E-COL-NONDETERMINISTIC",
+                line,
+                col,
+                format!(
+                    "nondeterministic collection `{forbidden}` is forbidden; use `BTreeMap`/`BTreeSet`"
+                ),
+            );
+        }
+    }
+
+    // Detect integer duration literals ending with `d` (e.g., `1d`, `30d`),
+    // while allowing fixed-scale decimals such as `10.50d`.
+    for (line_idx, line_text) in masked.lines().enumerate() {
+        let chars: Vec<char> = line_text.chars().collect();
+        let len = chars.len();
+        let mut i = 0usize;
+        while i < len {
+            if chars[i].is_ascii_digit() {
+                let prev_is_ident_or_dot =
+                    i > 0 && (is_ident_continue(chars[i - 1]) || chars[i - 1] == '.');
+                let start = i;
+                while i < len && chars[i].is_ascii_digit() {
+                    i += 1;
+                }
+                if !prev_is_ident_or_dot && i < len && chars[i] == 'd' {
+                    let next_is_ident = i + 1 < len && is_ident_continue(chars[i + 1]);
+                    if !next_is_ident {
+                        let raw: String = chars[start..=i].iter().collect();
+                        collector.push(
+                            "E-LIT-DURATION-NO-DAYS",
+                            line_idx + 1,
+                            start + 1,
+                            format!(
+                                "duration literal `{raw}` uses forbidden `d` day suffix; use hours like `24h`"
+                            ),
+                        );
+                    }
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Pass 4: Zone C FFI Zero-Contamination
+// ============================================================================
+
+fn infer_execution_zone(src: &str) -> ExecutionZone {
+    let lower = src.to_ascii_lowercase();
+    if lower.contains("dist_m2") || lower.contains("zone_b") {
+        ExecutionZone::ZoneBDistM2
+    } else {
+        ExecutionZone::ZoneACoreM0
+    }
+}
+
+fn scan_zone_c_zero_contamination(src: &str, masked: &str, collector: &mut FindingCollector) {
+    let zone = infer_execution_zone(src);
+    let violations = scan_surface_source_for_zone_c_violations(zone, masked);
+
+    for violation in violations {
+        match violation {
+            ZoneCViolation::DirectZoneAToFfi | ZoneCViolation::DirectZoneBToFfi => {
+                let mut locs = find_ident_occurrences(masked, "extern");
+                locs.extend(find_substring_occurrences(masked, "#[link"));
+                if locs.is_empty() {
+                    locs.push((1, 1));
+                }
+                for (line, col) in locs {
+                    collector.push(
+                        "E-EFF-CONTAINMENT",
+                        line,
+                        col,
+                        format!("Zone C FFI contamination in {zone}: {violation}"),
+                    );
+                }
+            }
+            ZoneCViolation::ForbiddenUnsafeBlock => {
+                let mut locs = find_ident_occurrences(masked, "unsafe");
+                if locs.is_empty() {
+                    locs.push((1, 1));
+                }
+                for (line, col) in locs {
+                    collector.push(
+                        "E-OWN-DANGLING-BORROW",
+                        line,
+                        col,
+                        format!("forbidden `unsafe` in {zone}: {violation}"),
+                    );
+                }
+            }
+            ZoneCViolation::RawPointerInSurfaceAbi => {
+                let mut locs = find_substring_occurrences(masked, "*const");
+                locs.extend(find_substring_occurrences(masked, "*mut"));
+                if locs.is_empty() {
+                    locs.push((1, 1));
+                }
+                for (line, col) in locs {
+                    collector.push(
+                        "E-OWN-DANGLING-BORROW",
+                        line,
+                        col,
+                        format!("raw pointer forbidden in {zone} surface ABI: {violation}"),
+                    );
+                }
+            }
+            ZoneCViolation::UnsanitizedIngressTaint => {
+                collector.push("E-VER-IFC-SECRET-LEAK", 1, 1, violation.to_string());
+            }
+            ZoneCViolation::UncontainedPanicBoundary => {
+                collector.push("E-EFF-CONTAINMENT", 1, 1, violation.to_string());
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Pass 5: Stack-Depth & Unbounded-Loop Guard
+// ============================================================================
+
+fn line_has_termination_bound(raw_lines: &[&str], one_based_line: usize) -> bool {
+    let idx = one_based_line.saturating_sub(1);
+    let check_line = |text: &str| {
+        let lower = text.to_ascii_lowercase();
+        lower.contains("max_iters") || lower.contains("decreases")
+    };
+    if let Some(curr) = raw_lines.get(idx) {
+        if check_line(curr) {
+            return true;
+        }
+    }
+    if idx > 0 {
+        if let Some(prev) = raw_lines.get(idx - 1) {
+            if check_line(prev) {
+                return true;
+            }
+        }
+    }
+    if let Some(next) = raw_lines.get(idx + 1) {
+        if check_line(next) {
+            return true;
+        }
+    }
+    false
+}
+
+fn scan_unbounded_loops(src: &str, masked: &str, collector: &mut FindingCollector) {
+    let raw_lines: Vec<&str> = src.lines().collect();
+
+    for (line_idx, line_text) in masked.lines().enumerate() {
+        let one_based_line = line_idx + 1;
+        let chars: Vec<char> = line_text.chars().collect();
+        let len = chars.len();
+        let mut i = 0usize;
+
+        while i < len {
+            if is_ident_start(chars[i]) {
+                let start = i;
+                while i < len && is_ident_continue(chars[i]) {
+                    i += 1;
+                }
+                let word: String = chars[start..i].iter().collect();
+
+                if word == "while" {
+                    // Check if the condition is `true` or `(true)`
+                    let mut j = i;
+                    while j < len && chars[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    let mut saw_lparen = false;
+                    if j < len && chars[j] == '(' {
+                        saw_lparen = true;
+                        j += 1;
+                        while j < len && chars[j].is_ascii_whitespace() {
+                            j += 1;
+                        }
+                    }
+                    if j < len && is_ident_start(chars[j]) {
+                        let cond_start = j;
+                        while j < len && is_ident_continue(chars[j]) {
+                            j += 1;
+                        }
+                        let cond: String = chars[cond_start..j].iter().collect();
+                        if cond == "true" {
+                            while j < len && chars[j].is_ascii_whitespace() {
+                                j += 1;
+                            }
+                            let closed_ok = !saw_lparen || (j < len && chars[j] == ')');
+                            if closed_ok && !line_has_termination_bound(&raw_lines, one_based_line)
+                            {
+                                collector.push(
+                                    "E-VER-TERMINATION-UNPROVEN",
+                                    one_based_line,
+                                    start + 1,
+                                    "unbounded `while true` loop requires a `max_iters` or `decreases` termination bound",
+                                );
+                            }
+                        }
+                    }
+                } else if word == "loop" {
+                    let mut j = i;
+                    while j < len && chars[j].is_ascii_whitespace() {
+                        j += 1;
+                    }
+                    if j < len
+                        && chars[j] == '{'
+                        && !line_has_termination_bound(&raw_lines, one_based_line)
+                    {
+                        collector.push(
+                            "E-VER-TERMINATION-UNPROVEN",
+                            one_based_line,
+                            start + 1,
+                            "unbounded `loop` requires a `max_iters` or `decreases` termination bound",
+                        );
+                    }
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
+}
+
+fn check_static_stack_depth(prog: &Program, collector: &mut FindingCollector) {
+    let mut fn_spans: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut call_graph: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+
+    for func in &prog.functions {
+        fn_spans.insert(
+            func.name.clone(),
+            (func.span.line.max(1), func.span.col.max(1)),
+        );
+        let mut callees = BTreeSet::new();
+        collect_calls_in_block(&func.body, &mut callees);
+        call_graph.insert(func.name.clone(), callees);
+
+        // Detect unconditional direct self-recursion (guaranteed stack overflow).
+        if block_has_unconditional_call_to(&func.body, &func.name) {
+            collector.push(
+                "E-OWN-STACK-OVERFLOW-BOUND",
+                func.span.line.max(1),
+                func.span.col.max(1),
+                format!(
+                    "function `{}` performs unconditional self-recursion without a terminating base case",
+                    func.name
+                ),
+            );
+        }
+    }
+
+    // Detect mutual recursion cycles and call chains exceeding MAX_STATIC_STACK_FRAMES.
+    for func in &prog.functions {
+        let mut active = BTreeSet::new();
+        let depth = compute_call_depth(&func.name, &call_graph, &mut active);
+        match depth {
+            CallDepthOutcome::Cycle(target) => {
+                let (line, col) = fn_spans
+                    .get(&func.name)
+                    .copied()
+                    .unwrap_or((func.span.line.max(1), func.span.col.max(1)));
+                collector.push(
+                    "E-OWN-STACK-OVERFLOW-BOUND",
+                    line,
+                    col,
+                    format!(
+                        "recursive call cycle `{}` -> `{}` has no statically provable stack bound",
+                        func.name, target
+                    ),
+                );
+            }
+            CallDepthOutcome::Depth(d) if d > MAX_STATIC_STACK_FRAMES => {
+                let (line, col) = fn_spans
+                    .get(&func.name)
+                    .copied()
+                    .unwrap_or((func.span.line.max(1), func.span.col.max(1)));
+                collector.push(
+                    "E-OWN-STACK-OVERFLOW-BOUND",
+                    line,
+                    col,
+                    format!(
+                        "static call depth {} from `{}` exceeds maximum safe stack bound ({})",
+                        d, func.name, MAX_STATIC_STACK_FRAMES
+                    ),
+                );
+            }
+            CallDepthOutcome::Depth(_) => {}
+        }
+    }
+}
+
+enum CallDepthOutcome {
+    Depth(usize),
+    Cycle(String),
+}
+
+fn compute_call_depth(
+    current: &str,
+    graph: &BTreeMap<String, BTreeSet<String>>,
+    active: &mut BTreeSet<String>,
+) -> CallDepthOutcome {
+    if !active.insert(current.to_string()) {
+        return CallDepthOutcome::Cycle(current.to_string());
+    }
+    let mut max_child = 0usize;
+    if let Some(callees) = graph.get(current) {
+        for callee in callees {
+            if !graph.contains_key(callee) {
+                continue;
+            }
+            match compute_call_depth(callee, graph, active) {
+                CallDepthOutcome::Cycle(c) => {
+                    active.remove(current);
+                    return CallDepthOutcome::Cycle(c);
+                }
+                CallDepthOutcome::Depth(d) => {
+                    if d > max_child {
+                        max_child = d;
+                    }
+                }
+            }
+        }
+    }
+    active.remove(current);
+    CallDepthOutcome::Depth(1 + max_child)
+}
+
+fn collect_calls_in_block(block: &Block, out: &mut BTreeSet<String>) {
+    for stmt in &block.stmts {
+        collect_calls_in_stmt(stmt, out);
+    }
+    if let Some(ref tail) = block.tail {
+        collect_calls_in_expr(tail, out);
+    }
+}
+
+fn collect_calls_in_stmt(stmt: &Stmt, out: &mut BTreeSet<String>) {
+    match stmt {
+        Stmt::Let { value, .. } | Stmt::Var { value, .. } | Stmt::Assign { value, .. } => {
+            collect_calls_in_expr(value, out);
+        }
+        Stmt::For {
+            start, end, body, ..
+        } => {
+            collect_calls_in_expr(start, out);
+            collect_calls_in_expr(end, out);
+            collect_calls_in_block(body, out);
+        }
+        Stmt::Return { value, .. } => collect_calls_in_expr(value, out),
+        Stmt::Expr { expr, .. } => collect_calls_in_expr(expr, out),
+    }
+}
+
+fn collect_calls_in_expr(expr: &Expr, out: &mut BTreeSet<String>) {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => {}
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => collect_calls_in_expr(inner, out),
+        Expr::BinOp { lhs, rhs, .. } => {
+            collect_calls_in_expr(lhs, out);
+            collect_calls_in_expr(rhs, out);
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            collect_calls_in_expr(cond, out);
+            collect_calls_in_expr(then_expr, out);
+            collect_calls_in_expr(else_expr, out);
+        }
+        Expr::Call { name, args } => {
+            out.insert(name.clone());
+            for arg in args {
+                collect_calls_in_expr(arg, out);
+            }
+        }
+        Expr::Perform { args, .. } => {
+            for arg in args {
+                collect_calls_in_expr(arg, out);
+            }
+        }
+        Expr::RecordLit { fields, .. } => {
+            for (_, val) in fields {
+                collect_calls_in_expr(val, out);
+            }
+        }
+        Expr::FieldAccess { target, .. } => collect_calls_in_expr(target, out),
+        Expr::Match { scrutinee, arms } => {
+            collect_calls_in_expr(scrutinee, out);
+            for arm in arms {
+                collect_calls_in_expr(&arm.body, out);
+            }
+        }
+        Expr::Block(block) => collect_calls_in_block(block, out),
+    }
+}
+
+fn block_has_unconditional_call_to(block: &Block, fn_name: &str) -> bool {
+    for stmt in &block.stmts {
+        let hit = match stmt {
+            Stmt::Let { value, .. }
+            | Stmt::Var { value, .. }
+            | Stmt::Assign { value, .. }
+            | Stmt::Return { value, .. } => expr_has_unconditional_call_to(value, fn_name),
+            Stmt::Expr { expr, .. } => expr_has_unconditional_call_to(expr, fn_name),
+            Stmt::For { start, end, .. } => {
+                expr_has_unconditional_call_to(start, fn_name)
+                    || expr_has_unconditional_call_to(end, fn_name)
+            }
+        };
+        if hit {
+            return true;
+        }
+    }
+    if let Some(ref tail) = block.tail {
+        return expr_has_unconditional_call_to(tail, fn_name);
+    }
+    false
+}
+
+fn expr_has_unconditional_call_to(expr: &Expr, fn_name: &str) -> bool {
+    match expr {
+        Expr::Call { name, args } => {
+            name == fn_name
+                || args
+                    .iter()
+                    .any(|arg| expr_has_unconditional_call_to(arg, fn_name))
+        }
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => expr_has_unconditional_call_to(inner, fn_name),
+        Expr::BinOp { lhs, rhs, .. } => {
+            expr_has_unconditional_call_to(lhs, fn_name)
+                || expr_has_unconditional_call_to(rhs, fn_name)
+        }
+        Expr::Block(block) => block_has_unconditional_call_to(block, fn_name),
+        Expr::FieldAccess { target, .. } => expr_has_unconditional_call_to(target, fn_name),
+        Expr::RecordLit { fields, .. } => fields
+            .iter()
+            .any(|(_, val)| expr_has_unconditional_call_to(val, fn_name)),
+        Expr::Perform { args, .. } => args
+            .iter()
+            .any(|arg| expr_has_unconditional_call_to(arg, fn_name)),
+        // Branching expressions (`if`, `match`) can carry a base case.
+        Expr::If { cond, .. } => expr_has_unconditional_call_to(cond, fn_name),
+        Expr::Match { scrutinee, .. } => expr_has_unconditional_call_to(scrutinee, fn_name),
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => false,
+    }
+}
+
+// ============================================================================
+// Pass 6: Exhaustiveness & Conservation Spec Check
+// ============================================================================
+
+fn check_exhaustiveness_and_conservation(prog: &Program, collector: &mut FindingCollector) {
+    let mut enum_variants: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for en in &prog.enums {
+        let variants: BTreeSet<String> = en.variants.iter().cloned().collect();
+        enum_variants.insert(en.name.clone(), variants);
+    }
+
+    for func in &prog.functions {
+        check_fn_match_exhaustiveness(func, &enum_variants, collector);
+    }
+
+    for spec in &prog.specs {
+        if spec.params.len() < 3 {
+            collector.push(
+                "E-VER-CONSERVATION-FAIL",
+                spec.span.line.max(1),
+                spec.span.col.max(1),
+                format!(
+                    "conservation spec `{}` requires at least 3 parameters (source, target, amount)",
+                    spec.name
+                ),
+            );
+        }
+    }
+
+    for design in &prog.designs {
+        check_design_conservation(design, collector);
+    }
+}
+
+fn check_fn_match_exhaustiveness(
+    func: &FnDecl,
+    enum_variants: &BTreeMap<String, BTreeSet<String>>,
+    collector: &mut FindingCollector,
+) {
+    check_block_matches(&func.body, enum_variants, collector);
+}
+
+fn check_block_matches(
+    block: &Block,
+    enum_variants: &BTreeMap<String, BTreeSet<String>>,
+    collector: &mut FindingCollector,
+) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let { value, .. }
+            | Stmt::Var { value, .. }
+            | Stmt::Assign { value, .. }
+            | Stmt::Return { value, .. } => {
+                check_expr_matches(value, enum_variants, collector);
+            }
+            Stmt::Expr { expr, .. } => check_expr_matches(expr, enum_variants, collector),
+            Stmt::For {
+                start, end, body, ..
+            } => {
+                check_expr_matches(start, enum_variants, collector);
+                check_expr_matches(end, enum_variants, collector);
+                check_block_matches(body, enum_variants, collector);
+            }
+        }
+    }
+    if let Some(ref tail) = block.tail {
+        check_expr_matches(tail, enum_variants, collector);
+    }
+}
+
+fn check_expr_matches(
+    expr: &Expr,
+    enum_variants: &BTreeMap<String, BTreeSet<String>>,
+    collector: &mut FindingCollector,
+) {
+    match expr {
+        Expr::Match { scrutinee, arms } => {
+            check_expr_matches(scrutinee, enum_variants, collector);
+            let mut seen_variants = BTreeSet::new();
+            let mut matched_enum: Option<&str> = None;
+
+            for arm in arms {
+                if matched_enum.is_none() {
+                    matched_enum = Some(arm.enum_name.as_str());
+                }
+                if !seen_variants.insert(arm.variant.clone()) {
+                    collector.push(
+                        "E-TYP-UNREACHABLE-ARM",
+                        arm.span.line.max(1),
+                        arm.span.col.max(1),
+                        format!(
+                            "duplicate match arm `{}.{}` is unreachable",
+                            arm.enum_name, arm.variant
+                        ),
+                    );
+                }
+                check_expr_matches(&arm.body, enum_variants, collector);
+            }
+
+            if let Some(enum_name) = matched_enum {
+                if let Some(expected_variants) = enum_variants.get(enum_name) {
+                    let missing: Vec<&str> = expected_variants
+                        .difference(&seen_variants)
+                        .map(String::as_str)
+                        .collect();
+                    if !missing.is_empty() {
+                        let (line, col) = arms
+                            .first()
+                            .map(|a| (a.span.line.max(1), a.span.col.max(1)))
+                            .unwrap_or((1, 1));
+                        collector.push(
+                            "E-TYP-NON-EXHAUSTIVE-MATCH",
+                            line,
+                            col,
+                            format!(
+                                "non-exhaustive match on `{enum_name}`: missing variant(s) {}",
+                                missing.join(", ")
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => check_expr_matches(inner, enum_variants, collector),
+        Expr::BinOp { lhs, rhs, .. } => {
+            check_expr_matches(lhs, enum_variants, collector);
+            check_expr_matches(rhs, enum_variants, collector);
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            check_expr_matches(cond, enum_variants, collector);
+            check_expr_matches(then_expr, enum_variants, collector);
+            check_expr_matches(else_expr, enum_variants, collector);
+        }
+        Expr::Call { args, .. } | Expr::Perform { args, .. } => {
+            for arg in args {
+                check_expr_matches(arg, enum_variants, collector);
+            }
+        }
+        Expr::RecordLit { fields, .. } => {
+            for (_, val) in fields {
+                check_expr_matches(val, enum_variants, collector);
+            }
+        }
+        Expr::FieldAccess { target, .. } => check_expr_matches(target, enum_variants, collector),
+        Expr::Block(block) => check_block_matches(block, enum_variants, collector),
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => {}
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeltaDirection {
+    Increase,
+    Decrease,
+    Identity,
+    Unknown,
+}
+
+fn classify_state_update_direction(state_name: &str, expr: &Expr) -> DeltaDirection {
+    match expr {
+        Expr::Var(v) if v == state_name => DeltaDirection::Identity,
+        Expr::BinOp { op, lhs, .. } => {
+            let lhs_is_self = matches!(lhs.as_ref(), Expr::Var(v) if v == state_name);
+            if !lhs_is_self {
+                return DeltaDirection::Unknown;
+            }
+            match op {
+                BinOp::Add | BinOp::CheckedAdd => DeltaDirection::Increase,
+                BinOp::Sub | BinOp::CheckedSub => DeltaDirection::Decrease,
+                _ => DeltaDirection::Unknown,
+            }
+        }
+        _ => DeltaDirection::Unknown,
+    }
+}
+
+fn check_design_conservation(design: &DesignDecl, collector: &mut FindingCollector) {
+    let state_names: BTreeSet<&str> = design.states.iter().map(|s| s.name.as_str()).collect();
+
+    for spec in &design.specs {
+        match spec {
+            DesignSpecItem::ConservesSingle(field) => {
+                if !state_names.contains(field.as_str()) {
+                    collector.push(
+                        "E-VER-CONSERVATION-FAIL",
+                        design.span.line.max(1),
+                        design.span.col.max(1),
+                        format!(
+                            "design `{}` declares `conserves {field}` but `{field}` is not a state field",
+                            design.name
+                        ),
+                    );
+                    continue;
+                }
+                for tr in &design.transitions {
+                    for (target, rhs) in &tr.updates {
+                        if target == field
+                            && classify_state_update_direction(field, rhs)
+                                != DeltaDirection::Identity
+                        {
+                            collector.push(
+                                "E-VER-CONSERVATION-FAIL",
+                                tr.span.line.max(1),
+                                tr.span.col.max(1),
+                                format!(
+                                    "transition `{}` in design `{}` mutates single-conserved field `{field}`",
+                                    tr.cmd_name, design.name
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+            DesignSpecItem::ConservesPair(a, b) => {
+                if !state_names.contains(a.as_str()) || !state_names.contains(b.as_str()) {
+                    collector.push(
+                        "E-VER-CONSERVATION-FAIL",
+                        design.span.line.max(1),
+                        design.span.col.max(1),
+                        format!(
+                            "design `{}` declares `conserves {a} + {b}` referencing an undeclared state field",
+                            design.name
+                        ),
+                    );
+                    continue;
+                }
+                for tr in &design.transitions {
+                    let update_a = tr.updates.iter().find(|(k, _)| k == a);
+                    let update_b = tr.updates.iter().find(|(k, _)| k == b);
+                    match (update_a, update_b) {
+                        (Some((_, rhs_a)), None) => {
+                            if classify_state_update_direction(a, rhs_a) != DeltaDirection::Identity
+                            {
+                                collector.push(
+                                    "E-VER-CONSERVATION-FAIL",
+                                    tr.span.line.max(1),
+                                    tr.span.col.max(1),
+                                    format!(
+                                        "transition `{}` in design `{}` updates `{a}` without balancing `{b}`",
+                                        tr.cmd_name, design.name
+                                    ),
+                                );
+                            }
+                        }
+                        (None, Some((_, rhs_b))) => {
+                            if classify_state_update_direction(b, rhs_b) != DeltaDirection::Identity
+                            {
+                                collector.push(
+                                    "E-VER-CONSERVATION-FAIL",
+                                    tr.span.line.max(1),
+                                    tr.span.col.max(1),
+                                    format!(
+                                        "transition `{}` in design `{}` updates `{b}` without balancing `{a}`",
+                                        tr.cmd_name, design.name
+                                    ),
+                                );
+                            }
+                        }
+                        (Some((_, rhs_a)), Some((_, rhs_b))) => {
+                            let dir_a = classify_state_update_direction(a, rhs_a);
+                            let dir_b = classify_state_update_direction(b, rhs_b);
+                            if (dir_a == DeltaDirection::Increase
+                                && dir_b == DeltaDirection::Increase)
+                                || (dir_a == DeltaDirection::Decrease
+                                    && dir_b == DeltaDirection::Decrease)
+                            {
+                                collector.push(
+                                    "E-VER-CONSERVATION-FAIL",
+                                    tr.span.line.max(1),
+                                    tr.span.col.max(1),
+                                    format!(
+                                        "transition `{}` in design `{}` moves `{a}` and `{b}` in the same direction, violating `{a} + {b}` conservation",
+                                        tr.cmd_name, design.name
+                                    ),
+                                );
+                            }
+                        }
+                        (None, None) => {}
+                    }
+                }
+            }
+            DesignSpecItem::Must(_) => {}
+        }
+    }
+}
+
+// ============================================================================
+// Human & SARIF 2.1.0 Multi-Finding Renderers
+// ============================================================================
+
+fn render_human_report(
+    file: &str,
+    src: &str,
+    passes_executed: &[String],
+    findings: &[DeepCheckFinding],
+) -> String {
+    if findings.is_empty() {
+        return format!(
+            "ok: `{file}` passed all {} deep-check passes ({}) with 0 findings.\n",
+            passes_executed.len(),
+            passes_executed.join(", ")
+        );
+    }
+
+    let mut out = String::new();
+    for (idx, finding) in findings.iter().enumerate() {
+        if idx > 0 {
+            out.push('\n');
+        }
+        let rendered = RenderedDiagnostic::render_human(
+            file,
+            src,
+            finding.line,
+            finding.col,
+            &finding.code,
+            &finding.message,
+        );
+        out.push_str(&rendered);
+    }
+    out
+}
+
+fn render_multi_sarif_json(file: &str, src: &str, findings: &[DeepCheckFinding]) -> String {
+    // Collect unique rules in deterministic BTreeMap order by code.
+    let mut rules: BTreeMap<&str, (&str, &str, &str)> = BTreeMap::new();
+    for f in findings {
+        rules.entry(f.code.as_str()).or_insert_with(|| {
+            if let Some(spec) = lookup_code(&f.code) {
+                (spec.title, spec.plain_explanation, spec.fix_hint)
+            } else {
+                (
+                    f.code.as_str(),
+                    f.plain_explanation.as_str(),
+                    f.fix_hint.as_str(),
+                )
+            }
+        });
+    }
+
+    let mut rules_json = String::new();
+    for (idx, (code, (title, explanation, fix_hint))) in rules.iter().enumerate() {
+        if idx > 0 {
+            rules_json.push_str(",\n");
+        }
+        rules_json.push_str(&format!(
+            concat!(
+                "            {{\n",
+                "              \"id\": \"{esc_code}\",\n",
+                "              \"name\": \"{esc_title}\",\n",
+                "              \"shortDescription\": {{ \"text\": \"{esc_title}\" }},\n",
+                "              \"fullDescription\": {{ \"text\": \"{esc_explanation}\" }},\n",
+                "              \"help\": {{ \"text\": \"{esc_fix}\" }}\n",
+                "            }}"
+            ),
+            esc_code = escape_json_str(code),
+            esc_title = escape_json_str(title),
+            esc_explanation = escape_json_str(explanation),
+            esc_fix = escape_json_str(fix_hint),
+        ));
+    }
+
+    let esc_file = escape_json_str(file);
+    let mut results_json = String::new();
+    for (idx, f) in findings.iter().enumerate() {
+        if idx > 0 {
+            results_json.push_str(",\n");
+        }
+        let snippet = extract_source_line(src, f.line);
+        let combined_message = if f.message.is_empty() {
+            f.plain_explanation.clone()
+        } else {
+            format!("{} — {}", f.message, f.plain_explanation)
+        };
+        results_json.push_str(&format!(
+            concat!(
+                "        {{\n",
+                "          \"ruleId\": \"{esc_code}\",\n",
+                "          \"level\": \"error\",\n",
+                "          \"message\": {{ \"text\": \"{esc_message}\" }},\n",
+                "          \"locations\": [\n",
+                "            {{\n",
+                "              \"physicalLocation\": {{\n",
+                "                \"artifactLocation\": {{ \"uri\": \"{esc_file}\" }},\n",
+                "                \"region\": {{\n",
+                "                  \"startLine\": {line},\n",
+                "                  \"startColumn\": {col},\n",
+                "                  \"snippet\": {{ \"text\": \"{esc_snippet}\" }}\n",
+                "                }}\n",
+                "              }}\n",
+                "            }}\n",
+                "          ]\n",
+                "        }}"
+            ),
+            esc_code = escape_json_str(&f.code),
+            esc_message = escape_json_str(&combined_message),
+            esc_file = esc_file,
+            line = f.line,
+            col = f.col,
+            esc_snippet = escape_json_str(snippet),
+        ));
+    }
+
+    let rules_block = if rules_json.is_empty() {
+        "[]".to_string()
+    } else {
+        format!("[\n{rules_json}\n          ]")
+    };
+    let results_block = if results_json.is_empty() {
+        "[]".to_string()
+    } else {
+        format!("[\n{results_json}\n      ]")
+    };
+
+    format!(
+        concat!(
+            "{{\n",
+            "  \"$schema\": \"https://json.schemastore.org/sarif-2.1.0.json\",\n",
+            "  \"version\": \"2.1.0\",\n",
+            "  \"runs\": [\n",
+            "    {{\n",
+            "      \"tool\": {{\n",
+            "        \"driver\": {{\n",
+            "          \"name\": \"giftc\",\n",
+            "          \"version\": \"1.0.0\",\n",
+            "          \"rules\": {rules_block}\n",
+            "        }}\n",
+            "      }},\n",
+            "      \"results\": {results_block}\n",
+            "    }}\n",
+            "  ]\n",
+            "}}\n"
+        ),
+        rules_block = rules_block,
+        results_block = results_block,
+    )
+}
+
+fn extract_source_line(src: &str, one_based_line: usize) -> &str {
+    src.lines()
+        .nth(one_based_line.saturating_sub(1))
+        .unwrap_or("")
+}
+
+fn escape_json_str(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\x08' => out.push_str("\\b"),
+            '\x0c' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+// ============================================================================
+// Comprehensive Unit Tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_program_passes_all_six_deep_check_passes() {
+        let src = r#"
+            type Ledger = { from_bal: Int, to_bal: Int };
+            type TxKind = Transfer | Fee | Refund;
+            spec conserves ledger_total(a: Int, b: Int, amt: Int);
+
+            fn adjust(kind: TxKind, amt: Int) -> Int {
+                match kind {
+                    TxKind.Transfer => amt,
+                    TxKind.Fee => amt +? 5,
+                    TxKind.Refund => 0 -? amt,
+                }
+            }
+
+            fn apply(l: Ledger, kind: TxKind, amt: Int) -> Ledger {
+                let delta = adjust(kind, amt);
+                Ledger {
+                    from_bal: l.from_bal -? delta,
+                    to_bal: l.to_bal +? delta,
+                }
+            }
+        "#;
+
+        let report = run_full_deep_check("ledger.gift", src);
+        assert!(
+            report.passed,
+            "expected clean program to pass, got findings: {:?}",
+            report.findings
+        );
+        assert!(report.findings.is_empty());
+        assert_eq!(report.file, "ledger.gift");
+        assert_eq!(report.passes_executed.len(), 6);
+        assert!(report.human_report.contains("passed all 6 deep-check passes"));
+        assert!(report.sarif_json.contains("\"version\": \"2.1.0\""));
+        assert!(report.sarif_json.contains("\"results\": []"));
+    }
+
+    #[test]
+    fn rejects_at_attribute_with_canonical_e_syn_no_at_attr() {
+        let src = "@inline\nfn id(x: Int) -> Int { x }\n";
+        let report = run_full_deep_check("at_test.gift", src);
+        assert!(!report.passed);
+        let finding = report
+            .findings
+            .iter()
+            .find(|f| f.code == "E-SYN-NO-AT-ATTR")
+            .expect("expected E-SYN-NO-AT-ATTR finding");
+        assert_eq!(finding.line, 1);
+        assert_eq!(finding.col, 1);
+        assert!(!finding.plain_explanation.is_empty());
+        assert!(!finding.fix_hint.is_empty());
+        assert!(report.human_report.contains("error[E-SYN-NO-AT-ATTR]"));
+        assert!(report.sarif_json.contains("\"ruleId\": \"E-SYN-NO-AT-ATTR\""));
+    }
+
+    #[test]
+    fn rejects_determinism_ban_hashmap_hashset_and_day_duration() {
+        let src = r#"
+            fn bad() -> Int {
+                let m = HashMap::new();
+                let s = HashSet::new();
+                let timeout = 1d;
+                0
+            }
+        "#;
+        let report = run_full_deep_check("nondet.gift", src);
+        assert!(!report.passed);
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.code == "E-COL-NONDETERMINISTIC" && f.message.contains("HashMap"))
+        );
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.code == "E-COL-NONDETERMINISTIC" && f.message.contains("HashSet"))
+        );
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.code == "E-LIT-DURATION-NO-DAYS")
+        );
+    }
+
+    #[test]
+    fn allows_fixed_scale_decimals_and_hour_durations() {
+        let src = r#"
+            fn pricing() -> Int {
+                let price = 10.50d;
+                let ttl = 24h;
+                1
+            }
+        "#;
+        let report = run_full_deep_check("valid_lits.gift", src);
+        assert!(
+            !report
+                .findings
+                .iter()
+                .any(|f| f.code == "E-LIT-DURATION-NO-DAYS"),
+            "valid decimal `10.50d` and duration `24h` must not trigger E-LIT-DURATION-NO-DAYS"
+        );
+    }
+
+    #[test]
+    fn rejects_zone_c_ffi_extern_and_unsafe_in_zone_a_and_b() {
+        let src = r#"
+            extern "C" fn raw_c_call() -> Int;
+            fn bad_zone_a() -> Int {
+                unsafe { 1 }
+            }
+        "#;
+        let report = run_full_deep_check("ffi_leak.gift", src);
+        assert!(!report.passed);
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.code.starts_with("E-EFF-") && f.message.contains("Zone C FFI"))
+        );
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.code.starts_with("E-OWN-") && f.message.contains("unsafe"))
+        );
+    }
+
+    #[test]
+    fn rejects_unbounded_while_true_and_allows_bounded_loop() {
+        let unbounded = "fn spin() -> Int {\n    while true {\n    }\n    0\n}\n";
+        let report_bad = run_full_deep_check("spin.gift", unbounded);
+        assert!(!report_bad.passed);
+        assert!(
+            report_bad
+                .findings
+                .iter()
+                .any(|f| f.code == "E-VER-TERMINATION-UNPROVEN")
+        );
+
+        let bounded = "// decreases remaining\nfn bounded_loop() -> Int {\n    // max_iters = 64\n    while true {\n    }\n    0\n}\n";
+        let report_bounded = run_full_deep_check("bounded.gift", bounded);
+        assert!(
+            !report_bounded
+                .findings
+                .iter()
+                .any(|f| f.code == "E-VER-TERMINATION-UNPROVEN"),
+            "loop annotated with max_iters must not trigger E-VER-TERMINATION-UNPROVEN"
+        );
+    }
+
+    #[test]
+    fn rejects_unconditional_recursion_stack_bound() {
+        let src = r#"
+            fn diverge(n: Int) -> Int {
+                diverge(n +? 1)
+            }
+        "#;
+        let report = run_full_deep_check("recurse.gift", src);
+        assert!(!report.passed);
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.code == "E-OWN-STACK-OVERFLOW-BOUND")
+        );
+    }
+
+    #[test]
+    fn rejects_non_exhaustive_match_and_type_effect_violations() {
+        let src = r#"
+            type TxKind = Transfer | Fee | Refund;
+            effect IO;
+
+            fn log_val(x: Int) -> Int with IO {
+                IO.write(x)
+            }
+
+            fn bad_match(k: TxKind, amt: Int) -> Int {
+                match k {
+                    TxKind.Transfer => amt,
+                    TxKind.Fee => amt +? 1,
+                }
+            }
+
+            fn pure_calling_io(x: Int) -> Int {
+                log_val(x)
+            }
+        "#;
+        let report = run_full_deep_check("types_eff.gift", src);
+        assert!(!report.passed);
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.code == "E-TYP-NON-EXHAUSTIVE-MATCH"),
+            "expected E-TYP-NON-EXHAUSTIVE-MATCH in {:?}",
+            report.findings
+        );
+        assert!(
+            report.findings.iter().any(|f| f.code.starts_with("E-EFF-")),
+            "expected E-EFF-* finding in {:?}",
+            report.findings
+        );
+    }
+
+    #[test]
+    fn rejects_forbidden_float_type() {
+        let src = "fn bad_float(x: f64) -> f64 { x }\n";
+        let report = run_full_deep_check("float.gift", src);
+        assert!(!report.passed);
+        assert!(report.findings.iter().any(|f| f.code == "E-TYP-NO-FLOAT"));
+    }
+
+    #[test]
+    fn rejects_unbalanced_design_conservation_transition() {
+        let src = r#"
+            design Vault {
+                state hot: Int = 100;
+                state cold: Int = 200;
+                spec conserves hot + cold;
+                on Leak(amt: Int) when amt > 0 {
+                    hot = hot -? amt;
+                }
+            }
+        "#;
+        let report = run_full_deep_check("vault.gift", src);
+        assert!(!report.passed);
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.code == "E-VER-CONSERVATION-FAIL"),
+            "expected E-VER-CONSERVATION-FAIL in {:?}",
+            report.findings
+        );
+    }
+
+    #[test]
+    fn ignores_forbidden_tokens_inside_comments_and_strings() {
+        let src = r#"
+            // @inline HashMap HashSet 1d extern unsafe while true f64
+            /* @attr HashMap 7d extern "C" unsafe *const */
+            fn clean_with_comments() -> Int {
+                let note = "@attr HashMap 1d extern unsafe while true";
+                42
+            }
+        "#;
+        let report = run_full_deep_check("comments.gift", src);
+        assert!(
+            report.passed,
+            "comments and strings must not trigger false positives: {:?}",
+            report.findings
+        );
+    }
+
+    #[test]
+    fn sarif_output_is_deterministic_and_escapes_special_chars() {
+        let src = "@bad\nlet m = HashMap::new();\n";
+        let r1 = run_full_deep_check("dir\\sub\"file.gift", src);
+        let r2 = run_full_deep_check("dir\\sub\"file.gift", src);
+        assert_eq!(r1, r2);
+        assert!(r1.sarif_json.contains("\"uri\": \"dir\\\\sub\\\"file.gift\""));
+        assert!(r1.sarif_json.contains("\"id\": \"E-SYN-NO-AT-ATTR\""));
+        assert!(r1.sarif_json.contains("\"id\": \"E-COL-NONDETERMINISTIC\""));
+    }
+}

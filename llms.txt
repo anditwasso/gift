@@ -1,0 +1,20 @@
+# Gift 语言唯一单仓导航图 (giftc docs-sync 自动投影，严禁手写)
+> 规模快照: 6 份规范(SSOT) | 50 个 Lean4 模块(1361 定理) | 9 Rust Crates | 54 Gates | 7 ADRs | 24 SVG
+
+## 单向主从权威链
+- [层1 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): 3 原语, 12+3 关键词, 48 LL(1), 14 Pratt, 16KiB 零运行时预算
+- [M1 词法物理](docs/spec/M1_LEXER_PHYSICAL.md): NFC+StreamSafe(K<=30)+Bidi拦截+FE-02续行律
+- [M2 句法CST](docs/spec/M2_SYNTAX_CST_FMT.md): FE-01圆括号构造/`{}`块, rowan CST, pretty幂等排版
+- [M3 模块作用域](docs/spec/M3_SCOPE_MODULE_EDITION.md): FE-03零遮蔽/`+=`/`-=`局部性, Tarjan DAG
+- [M4 语义证明](docs/spec/M4_SEMANTICS_TYPES_PROOFS.md): FE-04边界契约, FE-05 N元守恒位宽, QF_NIA诚实边界
+- [M5 工具链同步](docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md): FE-06统一CLI, FE-07 InlayHints, blake3 docs-sync
+- [ADR 裁决索引](docs/adr/README.md) | [层2 Lean4证明](proofs/lean4/) | [层3 Rust编译器](crates/)
+- [层0 完备矩阵总表](docs/MASTER_STATUS_TABLE.md) | [ISO42010工程架构](docs/engineering/ARCHITECTURE_STANDARD.md)
+
+## 术语同义词映射表
+- `struct`/`class`/`design`/`entity` => `Entity+Law` (`UpperIdent`+`always`/`keep`/`never`)
+- `fn`/`def`/`lambda` => `Causal Rule` (`LowerIdent(...) = ...`) | `if` => `when`/`else`
+- `effect`/`capability`/`interface` => `port`/`bind` | `u8..i128` => `always`自动合成
+- 常用门禁: `cargo test --offline --workspace` | `giftc docs-sync --verify-ssot` | `bun run docs:doctor`
+
+!! 历史隔离: docs/archive/ (含 Vol0-9 与 sec_original_design 278 / sec_alternatives 109) 仅作只读溯源，严禁作为现行规范 !!

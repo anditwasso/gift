@@ -6,7 +6,7 @@ description: 用于 frozen exact head 的独立架构、根因、状态图、证
 # exact-head-review
 
 ## 当前归属
-Review身份、失效与集成归[Review稳定性](../../../docs/运行/持久化提交与恢复.md#review稳定性批准与merge-queue)；结论强度归[证据与验收](../../../docs/运行/保证/要求证据与裁决.md#设计判断运行事实与最小证据载荷)；真实控制边界归[约束强制](../../../docs/架构/约束强制与整体一致性.md)。报告消费这些拥有者，不能重新定义保证。
+Review身份、失效与集成归[Review稳定性](../../../docs/archive/sec_original_design/运行/持久化提交与恢复.md#review稳定性批准与merge-queue)；结论强度归[证据与验收](../../../docs/archive/sec_original_design/运行/保证/要求证据与裁决.md#设计判断运行事实与最小证据载荷)；真实控制边界归[约束强制](../../../docs/archive/sec_original_design/架构/约束强制与整体一致性.md)。报告消费这些拥有者，不能重新定义保证。
 
 ## 触发
 - candidate已冻结且需要独立 Review、REQUEST_CHANGES处理或 trust-root审计。

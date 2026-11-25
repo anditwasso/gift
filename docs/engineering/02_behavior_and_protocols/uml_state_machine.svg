@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="3266pt" height="511pt"
+ viewBox="0.00 0.00 3266.00 511.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 507)">
+<title>uml_state_machine</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-507 3262,-507 3262,4 -4,4"/>
+<text text-anchor="middle" x="1629" y="-487.8" font-family="Times,serif" font-size="14.00">UML State Machine &#45; v1_0_spine_suite</text>
+<g id="clust1" class="cluster">
+<title>cluster_EscrowVault</title>
+<polygon fill="none" stroke="black" points="8,-8 8,-472 3250,-472 3250,-8 8,-8"/>
+<text text-anchor="middle" x="1629" y="-456.8" font-family="Times,serif" font-size="14.00">design EscrowVault</text>
+</g>
+<!-- EscrowVault_init -->
+<g id="node1" class="node">
+<title>EscrowVault_init</title>
+<ellipse fill="black" stroke="black" cx="616" cy="-432" rx="9" ry="9"/>
+</g>
+<!-- EscrowVault_ready -->
+<g id="node2" class="node">
+<title>EscrowVault_ready</title>
+<path fill="none" stroke="black" d="M463.5,-325.5C463.5,-325.5 768.5,-325.5 768.5,-325.5 774.5,-325.5 780.5,-331.5 780.5,-337.5 780.5,-337.5 780.5,-359.5 780.5,-359.5 780.5,-365.5 774.5,-371.5 768.5,-371.5 768.5,-371.5 463.5,-371.5 463.5,-371.5 457.5,-371.5 451.5,-365.5 451.5,-359.5 451.5,-359.5 451.5,-337.5 451.5,-337.5 451.5,-331.5 457.5,-325.5 463.5,-325.5"/>
+<text text-anchor="middle" x="616" y="-356.3" font-family="Times,serif" font-size="14.00">EscrowVault::Ready</text>
+<polyline fill="none" stroke="black" points="451.5,-348.5 780.5,-348.5 "/>
+<text text-anchor="middle" x="616" y="-333.3" font-family="Times,serif" font-size="14.00">buyer_bal: Int = 10000, escrow_bal: Int = 0</text>
+</g>
+<!-- EscrowVault_init&#45;&gt;EscrowVault_ready -->
+<g id="edge1" class="edge">
+<title>EscrowVault_init&#45;&gt;EscrowVault_ready</title>
+<path fill="none" stroke="black" d="M616,-422.89C616,-413.27 616,-396.65 616,-381.66"/>
+<polygon fill="black" stroke="black" points="619.5,-381.65 616,-371.65 612.5,-381.65 619.5,-381.65"/>
+<text text-anchor="middle" x="628.5" y="-393.8" font-family="Times,serif" font-size="14.00">init</text>
+</g>
+<!-- EscrowVault_final -->
+<g id="node6" class="node">
+<title>EscrowVault_final</title>
+<ellipse fill="none" stroke="black" cx="38" cy="-252" rx="18" ry="18"/>
+<ellipse fill="none" stroke="black" cx="38" cy="-252" rx="22" ry="22"/>
+</g>
+<!-- EscrowVault_ready&#45;&gt;EscrowVault_final -->
+<g id="edge4" class="edge">
+<title>EscrowVault_ready&#45;&gt;EscrowVault_final</title>
+<path fill="none" stroke="black" d="M451.41,-344.99C340.22,-338.62 191.87,-320.88 69,-274 67.18,-273.3 65.36,-272.48 63.56,-271.58"/>
+<polygon fill="black" stroke="black" points="65.32,-268.55 54.92,-266.5 61.77,-274.58 65.32,-268.55"/>
+<text text-anchor="middle" x="195" y="-295.8" font-family="Times,serif" font-size="14.00">finalize</text>
+</g>
+<!-- EscrowVault_on_Transfer -->
+<g id="node7" class="node">
+<title>EscrowVault_on_Transfer</title>
+<path fill="none" stroke="black" d="M536,-271C536,-271 90,-271 90,-271 84,-271 78,-265 78,-259 78,-259 78,-245 78,-245 78,-239 84,-233 90,-233 90,-233 536,-233 536,-233 542,-233 548,-239 548,-245 548,-245 548,-259 548,-259 548,-265 542,-271 536,-271"/>
+<text text-anchor="middle" x="313" y="-255.8" font-family="Times,serif" font-size="14.00">on Transfer</text>
+<text text-anchor="middle" x="313" y="-240.8" font-family="Times,serif" font-size="14.00">buyer_bal = buyer_bal &#45;? amt; escrow_bal = escrow_bal +? amt</text>
+</g>
+<!-- EscrowVault_ready&#45;&gt;EscrowVault_on_Transfer -->
+<g id="edge5" class="edge">
+<title>EscrowVault_ready&#45;&gt;EscrowVault_on_Transfer</title>
+<path fill="none" stroke="black" d="M528.43,-325.5C507.24,-319.81 484.73,-313.46 464,-307 432.61,-297.22 398.06,-284.98 369.93,-274.62"/>
+<polygon fill="black" stroke="black" points="370.86,-271.23 360.27,-271.04 368.43,-277.8 370.86,-271.23"/>
+<text text-anchor="middle" x="578.5" y="-295.8" font-family="Times,serif" font-size="14.00">on Transfer [buyer_bal &gt;= amt]</text>
+</g>
+<!-- EscrowVault_on_Release -->
+<g id="node8" class="node">
+<title>EscrowVault_on_Release</title>
+<path fill="none" stroke="black" d="M1024,-271C1024,-271 578,-271 578,-271 572,-271 566,-265 566,-259 566,-259 566,-245 566,-245 566,-239 572,-233 578,-233 578,-233 1024,-233 1024,-233 1030,-233 1036,-239 1036,-245 1036,-245 1036,-259 1036,-259 1036,-265 1030,-271 1024,-271"/>
+<text text-anchor="middle" x="801" y="-255.8" font-family="Times,serif" font-size="14.00">on Release</text>
+<text text-anchor="middle" x="801" y="-240.8" font-family="Times,serif" font-size="14.00">escrow_bal = escrow_bal &#45;? amt; buyer_bal = buyer_bal +? amt</text>
+</g>
+<!-- EscrowVault_ready&#45;&gt;EscrowVault_on_Release -->
+<g id="edge9" class="edge">
+<title>EscrowVault_ready&#45;&gt;EscrowVault_on_Release</title>
+<path fill="none" stroke="black" d="M659.37,-325.34C688.57,-310.43 726.97,-290.81 756.42,-275.77"/>
+<polygon fill="black" stroke="black" points="758.33,-278.73 765.65,-271.06 755.15,-272.49 758.33,-278.73"/>
+<text text-anchor="middle" x="835" y="-295.8" font-family="Times,serif" font-size="14.00">on Release [escrow_bal &gt;= amt]</text>
+</g>
+<!-- EscrowVault_invariant_check -->
+<g id="node3" class="node">
+<title>EscrowVault_invariant_check</title>
+<polygon fill="none" stroke="black" points="1806,-179 370,-141 1806,-103 3242,-141 1806,-179"/>
+<text text-anchor="middle" x="1806" y="-144.8" font-family="Times,serif" font-size="14.00">InvariantGate</text>
+<text text-anchor="middle" x="1806" y="-129.8" font-family="Times,serif" font-size="14.00">conserves buyer_bal + escrow_bal; must buyer_bal &gt;= 0; must escrow_bal &gt;= 0; conserves escrow_total(buyer: Int, escrow: Int, amt: Int); conserves settlement_principal(gross: Int, net: Int, fee: Int)</text>
+</g>
+<!-- EscrowVault_invariant_check&#45;&gt;EscrowVault_ready -->
+<g id="edge2" class="edge">
+<title>EscrowVault_invariant_check&#45;&gt;EscrowVault_ready</title>
+<path fill="none" stroke="black" d="M1653.63,-175.01C1483.79,-210.99 1200.7,-268.56 955,-307 901.77,-315.33 843.61,-322.85 790.72,-329.08"/>
+<polygon fill="black" stroke="black" points="790.09,-325.63 780.57,-330.27 790.9,-332.59 790.09,-325.63"/>
+<text text-anchor="middle" x="1431" y="-248.3" font-family="Times,serif" font-size="14.00">conserves OK</text>
+</g>
+<!-- EscrowVault_halt -->
+<g id="node5" class="node">
+<title>EscrowVault_halt</title>
+<polygon fill="#e2d9f3" stroke="black" points="393.92,-26.54 393.92,-41.46 333.63,-52 248.37,-52 188.08,-41.46 188.08,-26.54 248.37,-16 333.63,-16 393.92,-26.54"/>
+<text text-anchor="middle" x="291" y="-30.3" font-family="Times,serif" font-size="14.00">EscrowVault::Halt</text>
+</g>
+<!-- EscrowVault_invariant_check&#45;&gt;EscrowVault_halt -->
+<g id="edge3" class="edge">
+<title>EscrowVault_invariant_check&#45;&gt;EscrowVault_halt</title>
+<path fill="none" stroke="red" stroke-dasharray="5,2" d="M1419.29,-113.2C1081.17,-89.76 612.21,-57.26 401.4,-42.65"/>
+<polygon fill="red" stroke="red" points="401.47,-39.15 391.25,-41.95 400.98,-46.13 401.47,-39.15"/>
+<text text-anchor="middle" x="1066.5" y="-73.8" font-family="Times,serif" font-size="14.00">invariant violated</text>
+</g>
+<!-- EscrowVault_fail -->
+<g id="node4" class="node">
+<title>EscrowVault_fail</title>
+<path fill="#f8d7da" stroke="black" d="M242.5,-159C242.5,-159 125.5,-159 125.5,-159 119.5,-159 113.5,-153 113.5,-147 113.5,-147 113.5,-135 113.5,-135 113.5,-129 119.5,-123 125.5,-123 125.5,-123 242.5,-123 242.5,-123 248.5,-123 254.5,-129 254.5,-135 254.5,-135 254.5,-147 254.5,-147 254.5,-153 248.5,-159 242.5,-159"/>
+<text text-anchor="middle" x="184" y="-137.3" font-family="Times,serif" font-size="14.00">EscrowVault::Fail</text>
+</g>
+<!-- EscrowVault_on_Transfer&#45;&gt;EscrowVault_invariant_check -->
+<g id="edge6" class="edge">
+<title>EscrowVault_on_Transfer&#45;&gt;EscrowVault_invariant_check</title>
+<path fill="none" stroke="black" d="M519.65,-232.99C532.29,-231.96 544.81,-230.95 557,-230 837.55,-208.05 1153.75,-185.79 1397.81,-169.16"/>
+<polygon fill="black" stroke="black" points="1398.17,-172.64 1407.91,-168.47 1397.7,-165.66 1398.17,-172.64"/>
+<text text-anchor="middle" x="990" y="-200.8" font-family="Times,serif" font-size="14.00">verify</text>
+</g>
+<!-- EscrowVault_on_Transfer&#45;&gt;EscrowVault_fail -->
+<g id="edge7" class="edge">
+<title>EscrowVault_on_Transfer&#45;&gt;EscrowVault_fail</title>
+<path fill="none" stroke="orange" stroke-dasharray="5,2" d="M172.05,-232.93C151.62,-227.58 135.08,-220.73 128,-212 115.33,-196.38 129.72,-178.7 147.08,-165.01"/>
+<polygon fill="orange" stroke="orange" points="149.21,-167.78 155.17,-159.03 145.05,-162.16 149.21,-167.78"/>
+<text text-anchor="middle" x="163" y="-200.8" font-family="Times,serif" font-size="14.00">guard/fail</text>
+</g>
+<!-- EscrowVault_on_Transfer&#45;&gt;EscrowVault_halt -->
+<g id="edge8" class="edge">
+<title>EscrowVault_on_Transfer&#45;&gt;EscrowVault_halt</title>
+<path fill="none" stroke="red" stroke-dasharray="5,2" d="M183.41,-232.98C122.73,-221.42 60.21,-203.85 44,-179 25.54,-150.71 23.53,-129.87 44,-103 63.61,-77.27 140.68,-58.82 203.59,-47.69"/>
+<polygon fill="red" stroke="red" points="204.29,-51.12 213.55,-45.97 203.1,-44.22 204.29,-51.12"/>
+<text text-anchor="middle" x="74.5" y="-137.3" font-family="Times,serif" font-size="14.00">overflow</text>
+</g>
+<!-- EscrowVault_on_Release&#45;&gt;EscrowVault_invariant_check -->
+<g id="edge10" class="edge">
+<title>EscrowVault_on_Release&#45;&gt;EscrowVault_invariant_check</title>
+<path fill="none" stroke="black" d="M967.24,-232.97C1117.62,-216.66 1342.25,-192.3 1521.21,-172.89"/>
+<polygon fill="black" stroke="black" points="1521.75,-176.35 1531.31,-171.79 1520.99,-169.39 1521.75,-176.35"/>
+<text text-anchor="middle" x="1294" y="-200.8" font-family="Times,serif" font-size="14.00">verify</text>
+</g>
+<!-- EscrowVault_on_Release&#45;&gt;EscrowVault_fail -->
+<g id="edge11" class="edge">
+<title>EscrowVault_on_Release&#45;&gt;EscrowVault_fail</title>
+<path fill="none" stroke="orange" stroke-dasharray="5,2" d="M597.34,-232.98C583.69,-231.92 570.15,-230.92 557,-230 519.7,-227.4 252.5,-232.14 221,-212 205.8,-202.28 196.46,-184.13 190.97,-168.74"/>
+<polygon fill="orange" stroke="orange" points="194.28,-167.6 187.89,-159.15 187.61,-169.74 194.28,-167.6"/>
+<text text-anchor="middle" x="256" y="-200.8" font-family="Times,serif" font-size="14.00">guard/fail</text>
+</g>
+<!-- EscrowVault_on_Release&#45;&gt;EscrowVault_halt -->
+<g id="edge12" class="edge">
+<title>EscrowVault_on_Release&#45;&gt;EscrowVault_halt</title>
+<path fill="none" stroke="red" stroke-dasharray="5,2" d="M641.79,-232.99C499.55,-216.15 311.76,-191.74 300,-179 271.16,-147.74 276.62,-94.59 283.56,-62.35"/>
+<polygon fill="red" stroke="red" points="287.05,-62.81 285.93,-52.28 280.24,-61.21 287.05,-62.81"/>
+<text text-anchor="middle" x="330.5" y="-137.3" font-family="Times,serif" font-size="14.00">overflow</text>
+</g>
+</g>
+</svg>

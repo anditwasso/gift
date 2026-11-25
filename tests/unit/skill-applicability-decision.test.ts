@@ -109,12 +109,12 @@ test('operation authority source selection keeps changed guidance trusted withou
   const trustedRevision = '1'.repeat(40);
   const targetCandidate = '2'.repeat(40);
   const changedPaths = ['AGENTS.md', 'docs/开发/AI协作/规则装载与任务恢复.md',
-    'docs/运行/权限与资源管理.md'];
+    'docs/spec/M1_LEXER_PHYSICAL.md'];
   for (const [repositoryPath, expectedRevision] of [
     ['AGENTS.md', trustedRevision],
     ['docs/开发/AI协作/规则装载与任务恢复.md', trustedRevision],
-    ['docs/运行/权限与资源管理.md', targetCandidate],
-    ['docs/产品/产品要求与工作约束.md', trustedRevision]
+    ['docs/spec/M1_LEXER_PHYSICAL.md', targetCandidate],
+    ['docs/spec/00_CONSTITUTION_AND_NUMBERS.md', trustedRevision]
   ] as const) {
     expect(selectOperationAuthoritySourceRevision({
       repositoryPath, changedPaths, trustedRevision, targetCandidate

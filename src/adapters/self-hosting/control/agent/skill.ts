@@ -176,6 +176,10 @@ export function resolveMarkdownSkillCoverage(path: string): MarkdownSkillCoverag
     // document registration is an independent identity boundary.
     return { kind: 'repository-content', skills: [] };
   }
+  if (/^(?:crates|proofs|report)\//u.test(path)) {
+    // 编译器内核、形式化证明与分析报告属于仓库内容边界，按源码/证明规则校验。
+    return { kind: 'repository-content', skills: [] };
+  }
   if (!/^docs\//u.test(path)) return null;
 
   if (path === 'docs/开发/用途与任务范围.md') {

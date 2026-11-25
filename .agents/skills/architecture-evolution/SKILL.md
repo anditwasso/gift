@@ -6,7 +6,7 @@ description: 用于 SEC canonical authority、公共合同、identity/revision�
 # architecture-evolution
 
 ## 当前归属
-从[总体架构](../../../docs/架构/总体设计.md)定位系统责任，再沿[任务路线](../../../docs/任务路线.md)读取本次相交领域；边界必要性与全系统消费者闭包归[约束强制](../../../docs/架构/约束强制与整体一致性.md#system-control-closure)，设计与现实证据的区别归[保证](../../../docs/运行/保证/要求证据与裁决.md#设计判断运行事实与最小证据载荷)。已有同版依据直接复用，不全量预读这些链接。
+从[总体架构](../../../docs/archive/sec_original_design/架构/总体设计.md)定位系统责任，再沿[任务路线](../../../docs/archive/sec_original_design/任务路线.md)读取本次相交领域；边界必要性与全系统消费者闭包归[约束强制](../../../docs/archive/sec_original_design/架构/约束强制与整体一致性.md#system-control-closure)，设计与现实证据的区别归[保证](../../../docs/archive/sec_original_design/运行/保证/要求证据与裁决.md#设计判断运行事实与最小证据载荷)。已有同版依据直接复用，不全量预读这些链接。
 
 ## 触发
 - 用户要求重新设计、全面优化、修复根架构，或现有实现暴露第二 writer/loader/revision/pipeline、状态所有权不清、恢复不可闭合等系统问题。

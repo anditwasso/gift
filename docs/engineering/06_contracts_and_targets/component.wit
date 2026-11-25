@@ -1,0 +1,67 @@
+// Auto-emitted by gift-v1-frontend (wasm32-wasip2 Component Model WIT)
+// Project: v1_0_spine_suite | Schema-FP: 0x1cd93a19dc00aab7 | PTR=4 Stack: 624/16384 bytes
+package gift:v1-0-spine-suite@1.0.0;
+
+interface types {
+    record step-ctx {
+        logical-mono-ns: u64,
+        wall-clock-sec: u64,
+        sequence-no: u64,
+        schema-fp: u64,
+    }
+
+    record core-error {
+        code: string,
+        detail: string,
+    }
+
+    enum step-status {
+        accepted,
+        rejected,
+        faulted,
+    }
+
+    record batch-entry {
+        gross: s64,
+        fee-bps: s64,
+        state: s64,
+    }
+
+    record audit-record {
+        event-id: s64,
+        amount: s64,
+        level: s64,
+    }
+
+    record state-snapshot {
+        buyer-bal: s64,
+        escrow-bal: s64,
+        step-count: u64,
+    }
+
+    variant command {
+        transfer(s64),
+        release(s64),
+    }
+
+    record step-outcome {
+        status: step-status,
+        state: state-snapshot,
+        emitted-count: u32,
+    }
+}
+
+interface core-engine {
+    use types.{step-ctx, core-error, state-snapshot, command, step-outcome};
+
+    schema-fingerprint: func() -> u64;
+    initial-state: func() -> state-snapshot;
+    step: func(state: state-snapshot, cmd: command, ctx: step-ctx) -> result<step-outcome, core-error>;
+}
+
+world v1-0-spine-suite-edge {
+    import wasi:clocks/monotonic-clock@0.2.0;
+    export types;
+    export core-engine;
+    export wasi:http/incoming-handler@0.2.0;
+}

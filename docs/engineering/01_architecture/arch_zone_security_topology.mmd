@@ -1,0 +1,63 @@
+flowchart TB
+    subgraph cluster_zone_a_core_m0 ["Zone A: core_m0 Pure (Wall 2 Verified)"]
+        z_design_finance_escrow_EscrowVault["design finance.escrow::EscrowVault (2 states, 3 specs)"]
+        z_fn_compliance_audit_pipeline_compute_risk_score["fn compliance.audit_pipeline::compute_risk_score"]
+        z_fn_compliance_audit_pipeline_level_for_step["fn compliance.audit_pipeline::level_for_step"]
+        z_fn_compliance_audit_pipeline_log["fn compliance.audit_pipeline::log"]
+        z_fn_compliance_audit_pipeline_severity_weight["fn compliance.audit_pipeline::severity_weight"]
+        z_fn_finance_escrow_clamp_transfer["fn finance.escrow::clamp_transfer"]
+        z_fn_finance_escrow_main["fn finance.escrow::main"]
+        z_fn_finance_escrow_simulate_escrow_step["fn finance.escrow::simulate_escrow_step"]
+        z_fn_finance_settlement_accumulate_batch["fn finance.settlement::accumulate_batch"]
+        z_fn_finance_settlement_classify_round["fn finance.settlement::classify_round"]
+        z_fn_finance_settlement_main["fn finance.settlement::main"]
+        z_fn_finance_settlement_net_entry_value["fn finance.settlement::net_entry_value"]
+        z_fn_finance_settlement_state_multiplier["fn finance.settlement::state_multiplier"]
+        z_fn_tests_adversarial_negatives_log["fn tests.adversarial_negatives::log"]
+        z_fn_tests_adversarial_negatives_main["fn tests.adversarial_negatives::main"]
+        z_fn_tests_adversarial_negatives_missing_settled_arm["fn tests.adversarial_negatives::missing_settled_arm"]
+        z_fn_tests_adversarial_negatives_pure_audit_leak["fn tests.adversarial_negatives::pure_audit_leak"]
+        zone_a_core_m0_gate["Zone A: core_m0 Pure Kernel (Wall 2 / Zero-Alloc)"]
+    end
+    subgraph cluster_zone_b_dist_m2 ["Zone B: dist_m2 Effectful (Capability-Scoped)"]
+        z_eff_Audit["effect Audit"]
+        z_fn_compliance_audit_pipeline_emit_audit["fn compliance.audit_pipeline::emit_audit"]
+        z_fn_compliance_audit_pipeline_main["fn compliance.audit_pipeline::main"]
+        z_fn_compliance_audit_pipeline_run_audit_batch["fn compliance.audit_pipeline::run_audit_batch"]
+        z_fn_tests_adversarial_negatives_effectful_sink["fn tests.adversarial_negatives::effectful_sink"]
+        zone_b_dist_m2_gate["Zone B: dist_m2 Effectful Runtime (CPS / Capability-Scoped)"]
+    end
+    subgraph cluster_zone_c_host_adapter ["Zone C: HostAdapter FFI (Taint & Panic Barrier)"]
+        z_adapter_Audit["HostAdapter<Audit>"]
+        zone_c_host_adapter_gate["Zone C: Typed HostAdapter (Ingress Taint & Panic Containment)"]
+    end
+    z_adapter_Audit -.->|"panic-contained FFI"| zone_c_host_adapter_gate
+    z_design_finance_escrow_EscrowVault -->|"verified by Wall 2"| zone_a_core_m0_gate
+    z_eff_Audit -.->|"handled across Zone B->C"| z_adapter_Audit
+    z_eff_Audit -->|"dispatched in dist_m2"| zone_b_dist_m2_gate
+    z_fn_compliance_audit_pipeline_compute_risk_score -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_compliance_audit_pipeline_emit_audit -->|"with Audit"| z_eff_Audit
+    z_fn_compliance_audit_pipeline_emit_audit -->|"effectful execution"| zone_b_dist_m2_gate
+    z_fn_compliance_audit_pipeline_level_for_step -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_compliance_audit_pipeline_log -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_compliance_audit_pipeline_main -->|"with Audit"| z_eff_Audit
+    z_fn_compliance_audit_pipeline_main -->|"effectful execution"| zone_b_dist_m2_gate
+    z_fn_compliance_audit_pipeline_run_audit_batch -->|"with Audit"| z_eff_Audit
+    z_fn_compliance_audit_pipeline_run_audit_batch -->|"effectful execution"| zone_b_dist_m2_gate
+    z_fn_compliance_audit_pipeline_severity_weight -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_finance_escrow_clamp_transfer -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_finance_escrow_main -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_finance_escrow_simulate_escrow_step -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_finance_settlement_accumulate_batch -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_finance_settlement_classify_round -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_finance_settlement_main -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_finance_settlement_net_entry_value -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_finance_settlement_state_multiplier -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_tests_adversarial_negatives_effectful_sink -->|"with Audit"| z_eff_Audit
+    z_fn_tests_adversarial_negatives_effectful_sink -->|"effectful execution"| zone_b_dist_m2_gate
+    z_fn_tests_adversarial_negatives_log -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_tests_adversarial_negatives_main -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_tests_adversarial_negatives_missing_settled_arm -->|"pure execution"| zone_a_core_m0_gate
+    z_fn_tests_adversarial_negatives_pure_audit_leak -->|"pure execution"| zone_a_core_m0_gate
+    zone_b_dist_m2_gate -.->|"Zero-Contamination Pure Step ABI"| zone_a_core_m0_gate
+    zone_b_dist_m2_gate -.->|"Taint-Checked Capability Bridge"| zone_c_host_adapter_gate

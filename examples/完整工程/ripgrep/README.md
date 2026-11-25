@@ -1,8 +1,8 @@
 # ripgrep：通用意图语言的整工程检验案例
 
-**通用语言设计从 [第一层语言](../../../docs/作者/第一层语言.md#intent-language-product)进入；本案例从 [PRODUCT](intent/PRODUCT.md)进入。** 本目录保存 ripgrep 的要求、作者候选和真实反例，用来检验语言的表达、组合、固定解释及再次修改。案例的 [开发操作](intent/WHOLE-PRODUCT.md#case-development-surface)及[缺项](intent/WHOLE-PRODUCT.md#case-design-state)按实际范围审查；本目录不发布通用语言 V1，也尚不是可编译的完整 Gift 作者工程。
+**通用语言设计从 [第一层语言](../../../docs/archive/sec_original_design/作者/第一层语言.md#intent-language-product)进入；本案例从 [PRODUCT](intent/PRODUCT.md)进入。** 本目录保存 ripgrep 的要求、作者候选和真实反例，用来检验语言的表达、组合、固定解释及再次修改。案例的 [开发操作](intent/WHOLE-PRODUCT.md#case-development-surface)及[缺项](intent/WHOLE-PRODUCT.md#case-design-state)按实际范围审查；本目录不发布通用语言 V1，也尚不是可编译的完整 Gift 作者工程。
 
-本任务的成品是 **可用于开发不同工程的通用第一层意图语言及其开发面设计**。ripgrep 的 CLI、九库及工程资产保留为大型检验范围，用于抽取和反驳共同规则；它们的迁移完整性单独报告，不决定语言构造，也不作为先补齐九库才能交付语言的前置。按[总体责任分工](../../../docs/架构/总体设计.md#intent-to-source-responsibility-levels)，有效意图包含被引用定义的准确合同；不逐句或逐函数翻译 Rust。实现选择或创作、数据结构、存储/并发与目标生成由下层承担，作者明确固定的算法、资源或 ABI 仍须保持。
+本任务的成品是 **可用于开发不同工程的通用第一层意图语言及其开发面设计**。ripgrep 的 CLI、九库及工程资产保留为大型检验范围，用于抽取和反驳共同规则；它们的迁移完整性单独报告，不决定语言构造，也不作为先补齐九库才能交付语言的前置。按[总体责任分工](../../../docs/archive/sec_original_design/架构/总体设计.md#intent-to-source-responsibility-levels)，有效意图包含被引用定义的准确合同；不逐句或逐函数翻译 Rust。实现选择或创作、数据结构、存储/并发与目标生成由下层承担，作者明确固定的算法、资源或 ABI 仍须保持。
 
 **当前全工程第一层源仍未完整。** [gift.project.json](gift.project.json) 已选择新的 [第一层意图源](intent/README.md)，当前形成退出决定、参数来源合同和部分路径选择等局部草稿；真实输入、作用、完整公开库和工程输出尚未接合。参数来源的阶段函数、中间记录及其唯一串接实现已退役，准确输入与作用关系仍由产品合同拥有，后续须接到固定解释。这些局部定义不构成全工程覆盖。`author/` 已有算法、类型、数据和接口候选，其定义、独特规则与实现事实仍待逐项归位，不进入该新项目的活动源集合。`models/`、`methods/`、`patches/` 和 `materialize.ps1` 保存局部混合原型，其完整原生工程及十个 native 根不是本次终点。ripgrep 原有产品 Rust 源作为对照，目标 Rust 作为后续产物；真实标准库和外部 crate 可按准确合同成为目标依赖，不靠应用作者手写 Rust 包装填补 Gift 缺口。生产 Reader 与 Rust 生成链尚未执行。
 
@@ -47,7 +47,7 @@
 
 `author/` 与 `native-support/` 属已停止的逐函数草稿和手写包装路线，不在活动 Project 中；尚未完成安全退役的文件暂时留作来源与恢复现场，不再作为开发待办或新作者面。真实公开数据、合同和有条件观察必须按对应消费者承接，不能只因文件未选中就删掉，也不能将旧 AST 的局部 PASS 升级为产品完成。已有共同记录、借用、trait 与原生导入语义继续由原规范拥有；未采用的新增解释形状不因旧草稿需要就自动成为通用核心。
 
-声称本案例已完整迁移时，仍须闭合 CLI、九库、工程/资产装配、固定解释与实现/目标接合、逐项等价及再次修改。声称通用语言设计完成则另须通过[语言验收](../../../docs/运行/验收/第一层开发面.md#intent-language-delivery-acceptance)，两种声明不互相代替。原生产品 Rust 是对照与后续产物；不能保留几乎全部原产品实现再增加一个入口充作第一层减负。
+声称本案例已完整迁移时，仍须闭合 CLI、九库、工程/资产装配、固定解释与实现/目标接合、逐项等价及再次修改。声称通用语言设计完成则另须通过[语言验收](../../../docs/archive/sec_original_design/运行/验收/第一层开发面.md#intent-language-delivery-acceptance)，两种声明不互相代替。原生产品 Rust 是对照与后续产物；不能保留几乎全部原产品实现再增加一个入口充作第一层减负。
 
 ## 已核验的局部混合原型（不作为总目标完成）
 

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="975pt" height="206pt"
+ viewBox="0.00 0.00 975.00 206.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 202)">
+<title>cyclonedx_slsa_sbom</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-202 971,-202 971,4 -4,4"/>
+<!-- app_v1_0_spine_suite -->
+<g id="node1" class="node">
+<title>app_v1_0_spine_suite</title>
+<polygon fill="none" stroke="black" points="642,-117 355,-117 355,-81 642,-81 642,-117"/>
+<text text-anchor="middle" x="498.5" y="-96.5" font-family="Helvetica,sans-Serif" font-size="10.00">App v1_0_spine_suite@0.1.0 (SHA&#45;256: 3fb7b433afdc..)</text>
+</g>
+<!-- mod_compliance_audit_pipeline -->
+<g id="node2" class="node">
+<title>mod_compliance_audit_pipeline</title>
+<polygon fill="none" stroke="black" points="964.5,-198 719.5,-198 719.5,-162 964.5,-162 964.5,-198"/>
+<text text-anchor="middle" x="842" y="-177.5" font-family="Helvetica,sans-Serif" font-size="10.00">Module compliance.audit_pipeline (2647fcbd..)</text>
+</g>
+<!-- app_v1_0_spine_suite&#45;&gt;mod_compliance_audit_pipeline -->
+<g id="edge1" class="edge">
+<title>app_v1_0_spine_suite&#45;&gt;mod_compliance_audit_pipeline</title>
+<path fill="none" stroke="black" d="M569.9,-117.03C612.42,-127.78 667.74,-141.52 717,-153 726.58,-155.23 736.58,-157.5 746.57,-159.74"/>
+<polygon fill="black" stroke="black" points="746.03,-163.2 756.55,-161.95 747.55,-156.37 746.03,-163.2"/>
+<text text-anchor="middle" x="679.5" y="-149.8" font-family="Helvetica,sans-Serif" font-size="9.00">contains</text>
+</g>
+<!-- mod_finance_escrow -->
+<g id="node3" class="node">
+<title>mod_finance_escrow</title>
+<polygon fill="none" stroke="black" points="938,-144 746,-144 746,-108 938,-108 938,-144"/>
+<text text-anchor="middle" x="842" y="-123.5" font-family="Helvetica,sans-Serif" font-size="10.00">Module finance.escrow (de6c573a..)</text>
+</g>
+<!-- app_v1_0_spine_suite&#45;&gt;mod_finance_escrow -->
+<g id="edge2" class="edge">
+<title>app_v1_0_spine_suite&#45;&gt;mod_finance_escrow</title>
+<path fill="none" stroke="black" d="M642.35,-110.29C673.58,-112.76 706.08,-115.33 735.54,-117.66"/>
+<polygon fill="black" stroke="black" points="735.58,-121.18 745.82,-118.48 736.13,-114.2 735.58,-121.18"/>
+<text text-anchor="middle" x="679.5" y="-116.8" font-family="Helvetica,sans-Serif" font-size="9.00">contains</text>
+</g>
+<!-- mod_finance_settlement -->
+<g id="node4" class="node">
+<title>mod_finance_settlement</title>
+<polygon fill="none" stroke="black" points="948,-90 736,-90 736,-54 948,-54 948,-90"/>
+<text text-anchor="middle" x="842" y="-69.5" font-family="Helvetica,sans-Serif" font-size="10.00">Module finance.settlement (08048333..)</text>
+</g>
+<!-- app_v1_0_spine_suite&#45;&gt;mod_finance_settlement -->
+<g id="edge3" class="edge">
+<title>app_v1_0_spine_suite&#45;&gt;mod_finance_settlement</title>
+<path fill="none" stroke="black" d="M642.35,-87.71C670.14,-85.51 698.95,-83.23 725.72,-81.11"/>
+<polygon fill="black" stroke="black" points="726.18,-84.59 735.87,-80.31 725.63,-77.61 726.18,-84.59"/>
+<text text-anchor="middle" x="679.5" y="-89.8" font-family="Helvetica,sans-Serif" font-size="9.00">contains</text>
+</g>
+<!-- mod_tests_adversarial_negatives -->
+<g id="node5" class="node">
+<title>mod_tests_adversarial_negatives</title>
+<polygon fill="none" stroke="black" points="967,-36 717,-36 717,0 967,0 967,-36"/>
+<text text-anchor="middle" x="842" y="-15.5" font-family="Helvetica,sans-Serif" font-size="10.00">Module tests.adversarial_negatives (37e59ff9..)</text>
+</g>
+<!-- app_v1_0_spine_suite&#45;&gt;mod_tests_adversarial_negatives -->
+<g id="edge4" class="edge">
+<title>app_v1_0_spine_suite&#45;&gt;mod_tests_adversarial_negatives</title>
+<path fill="none" stroke="black" d="M569.9,-80.97C612.42,-70.22 667.74,-56.48 717,-45 726.58,-42.77 736.58,-40.5 746.57,-38.26"/>
+<polygon fill="black" stroke="black" points="747.55,-41.63 756.55,-36.05 746.03,-34.8 747.55,-41.63"/>
+<text text-anchor="middle" x="679.5" y="-60.8" font-family="Helvetica,sans-Serif" font-size="9.00">contains</text>
+</g>
+<!-- slsa_provenance -->
+<g id="node6" class="node">
+<title>slsa_provenance</title>
+<path fill="none" stroke="black" d="M261,-113.73C261,-115.53 202.51,-117 130.5,-117 58.49,-117 0,-115.53 0,-113.73 0,-113.73 0,-84.27 0,-84.27 0,-82.47 58.49,-81 130.5,-81 202.51,-81 261,-82.47 261,-84.27 261,-84.27 261,-113.73 261,-113.73"/>
+<path fill="none" stroke="black" d="M261,-113.73C261,-111.92 202.51,-110.45 130.5,-110.45 58.49,-110.45 0,-111.92 0,-113.73"/>
+<text text-anchor="middle" x="130.5" y="-96.5" font-family="Helvetica,sans-Serif" font-size="10.00">SLSA v1.0 Provenance (giftc Reproducible Builder)</text>
+</g>
+<!-- slsa_provenance&#45;&gt;app_v1_0_spine_suite -->
+<g id="edge5" class="edge">
+<title>slsa_provenance&#45;&gt;app_v1_0_spine_suite</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M261.05,-99C288.07,-99 316.78,-99 344.55,-99"/>
+<polygon fill="black" stroke="black" points="344.74,-102.5 354.74,-99 344.74,-95.5 344.74,-102.5"/>
+<text text-anchor="middle" x="308" y="-101.8" font-family="Helvetica,sans-Serif" font-size="9.00">attests_build</text>
+</g>
+</g>
+</svg>

@@ -379,8 +379,8 @@ async function validateExternalCapabilityLedger(
   }
   const policy = recordValue(parsed.policy, 'External capability ledger policy');
   exactKeys(policy, ['owner'], 'External capability ledger.policy');
-  if (policy.owner !== 'docs/架构/实现供给与替换.md') {
-    throw new Error('External capability ledger policy owner must be docs/架构/实现供给与替换.md.');
+  if (policy.owner !== 'docs/archive/sec_original_design/架构/实现供给与替换.md') {
+    throw new Error('External capability ledger policy owner must be docs/archive/sec_original_design/架构/实现供给与替换.md.');
   }
   if (!Array.isArray(parsed.providers) || parsed.providers.length === 0) {
     throw new Error('External capability providers must be a non-empty array.');

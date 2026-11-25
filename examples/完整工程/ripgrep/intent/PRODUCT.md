@@ -1,6 +1,6 @@
 # ripgrep：检验案例的产品意图候选
 
-本文件是 **ripgrep 案例的作者候选入口**，与本地合同一起提供真实要求和反例，检验[通用意图语言](../../../../docs/作者/第一层语言.md#intent-language-product)。它以 Project 的 `design` 内容保存；尚非取得完整固定解释的 `semantic` 模块，不能直接构建 `rg`。案例中的作者操作与落实责任见 [WHOLE-PRODUCT](WHOLE-PRODUCT.md#case-development-surface)。本文件的完成不代表通用语言版本完成。
+本文件是 **ripgrep 案例的作者候选入口**，与本地合同一起提供真实要求和反例，检验[通用意图语言](../../../../docs/archive/sec_original_design/作者/第一层语言.md#intent-language-product)。它以 Project 的 `design` 内容保存；尚非取得完整固定解释的 `semantic` 模块，不能直接构建 `rg`。案例中的作者操作与落实责任见 [WHOLE-PRODUCT](WHOLE-PRODUCT.md#case-development-surface)。本文件的完成不代表通用语言版本完成。
 
 ## 所求成品
 

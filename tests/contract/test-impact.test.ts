@@ -305,7 +305,7 @@ test('non-code source ownership and executable import impact remain independentl
   expect(selectTestsForSources(['.githooks/post-merge'], provider).fast)
     .toContain('tests/unit/install-hooks-fixture.test.ts');
 
-  const documentation = selectTestsForSources(['docs/产品/产品要求与工作约束.md'], provider);
+  const documentation = selectTestsForSources(['docs/spec/00_CONSTITUTION_AND_NUMBERS.md'], provider);
   expect(documentation.owners).toContain('adapters.self-hosting.control.documentation');
   expect(documentation.fast).toEqual([]);
   expect(documentation.slow).toEqual([]);

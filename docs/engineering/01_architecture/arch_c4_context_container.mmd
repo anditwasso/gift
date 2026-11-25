@@ -1,0 +1,27 @@
+flowchart TB
+    %% C4 Context & Container Architecture
+    subgraph cluster_actors ["Actors"]
+        actor_client["<<person>>\nOperator / API Client"]
+    end
+    subgraph sys_v1_0_spine_suite ["System Boundary: v1_0_spine_suite"]
+        c4_mod_compliance_audit_pipeline["<<component>>\nModule compliance.audit_pipeline (03_effectful_audit_pipeline.gift)"]
+        c4_mod_finance_escrow["<<component>>\nModule finance.escrow (02_verified_escrow_design.gift)"]
+        c4_mod_finance_settlement["<<component>>\nModule finance.settlement (01_settlement_engine.gift)"]
+        c4_mod_tests_adversarial_negatives["<<component>>\nModule tests.adversarial_negatives (04_adversarial_negatives.gift)"]
+        cnt_core_m0["<<container>>\nZone A: core_m0 Pure Kernel (1 designs, 16 pure fns)"]
+        cnt_dist_m2["<<container>>\nZone B: dist_m2 Effectful Orchestrator (4 effectful fns)"]
+        cnt_wall2_kernel["<<container>>\nWall 2 Proof & Conservation Kernel (GFC1 v2)"]
+        cnt_zone_c_host["<<container>>\nZone C: Typed HostAdapter Boundary (0 FFI adapters)"]
+    end
+    subgraph cluster_external ["External Systems & Packages"]
+        ext_eff_Audit["<<external_system>>\nExternal Audit Service (Effect Target)"]
+    end
+    actor_client -->|"Invokes commands & queries [Gift ABI]"| cnt_dist_m2
+    c4_mod_compliance_audit_pipeline -->|"hosted in"| cnt_dist_m2
+    c4_mod_finance_escrow -->|"hosted in"| cnt_core_m0
+    c4_mod_finance_settlement -->|"hosted in"| cnt_core_m0
+    c4_mod_tests_adversarial_negatives -->|"hosted in"| cnt_dist_m2
+    cnt_core_m0 -.->|"Verified by conservation invariants [GFC1]"| cnt_wall2_kernel
+    cnt_dist_m2 -->|"Dispatches pure steps [Zero-Alloc Step ABI]"| cnt_core_m0
+    cnt_dist_m2 -.->|"Delegates capability effects [CPS / OneShotLease]"| cnt_zone_c_host
+    cnt_zone_c_host -.->|"Taint-checked HostAdapter bridge"| ext_eff_Audit

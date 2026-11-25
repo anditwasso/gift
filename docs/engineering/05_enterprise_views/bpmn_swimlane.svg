@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="771pt" height="653pt"
+ viewBox="0.00 0.00 771.00 652.88" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 648.88)">
+<title>bpmn_swimlane</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-648.88 767,-648.88 767,4 -4,4"/>
+<g id="clust1" class="cluster">
+<title>cluster_lane_client</title>
+<polygon fill="#eef2ff" stroke="#e0e7ff" points="106,-8 106,-243.88 370,-243.88 370,-8 106,-8"/>
+<text text-anchor="middle" x="238" y="-228.68" font-family="Times,serif" font-size="14.00">Client</text>
+</g>
+<g id="clust2" class="cluster">
+<title>cluster_lane_api</title>
+<polygon fill="#ecfeff" stroke="#cffafe" points="378,-120.44 378,-374.88 691,-374.88 691,-120.44 378,-120.44"/>
+<text text-anchor="middle" x="534.5" y="-359.68" font-family="Times,serif" font-size="14.00">API/Entry</text>
+</g>
+<g id="clust3" class="cluster">
+<title>cluster_lane_core</title>
+<polygon fill="#fffbeb" stroke="#fef3c7" points="8,-276.88 8,-636.88 298,-636.88 298,-276.88 8,-276.88"/>
+<text text-anchor="middle" x="153" y="-621.68" font-family="Times,serif" font-size="14.00">Core Design</text>
+</g>
+<g id="clust4" class="cluster">
+<title>cluster_lane_storage</title>
+<polygon fill="#ecfdf5" stroke="#d1fae5" points="407,-407.88 407,-505.88 549,-505.88 549,-407.88 407,-407.88"/>
+<text text-anchor="middle" x="478" y="-490.68" font-family="Times,serif" font-size="14.00">Storage/Effects</text>
+</g>
+<!-- bpmn_start -->
+<g id="node1" class="node">
+<title>bpmn_start</title>
+<ellipse fill="none" stroke="black" cx="338" cy="-146.44" rx="23.59" ry="23.59"/>
+<text text-anchor="middle" x="338" y="-143.94" font-family="Helvetica,sans-Serif" font-size="10.00">Start</text>
+</g>
+<!-- task_client_send -->
+<g id="node2" class="node">
+<title>task_client_send</title>
+<path fill="none" stroke="black" d="M350,-52C350,-52 234,-52 234,-52 228,-52 222,-46 222,-40 222,-40 222,-28 222,-28 222,-22 228,-16 234,-16 234,-16 350,-16 350,-16 356,-16 362,-22 362,-28 362,-28 362,-40 362,-40 362,-46 356,-52 350,-52"/>
+<text text-anchor="middle" x="292" y="-31.5" font-family="Helvetica,sans-Serif" font-size="10.00">Submit Signed Command</text>
+</g>
+<!-- bpmn_start&#45;&gt;task_client_send -->
+<g id="edge1" class="edge">
+<title>bpmn_start&#45;&gt;task_client_send</title>
+<path fill="none" stroke="black" d="M329.24,-124.41C321.83,-106.61 311.16,-80.99 303.14,-61.74"/>
+<polygon fill="black" stroke="black" points="306.29,-60.21 299.22,-52.33 299.83,-62.9 306.29,-60.21"/>
+<text text-anchor="middle" x="339" y="-73.8" font-family="Times,serif" font-size="14.00">Initiate</text>
+</g>
+<!-- task_api_ingress -->
+<g id="node5" class="node">
+<title>task_api_ingress</title>
+<path fill="none" stroke="black" d="M670.5,-320.88C670.5,-320.88 563.5,-320.88 563.5,-320.88 557.5,-320.88 551.5,-314.88 551.5,-308.88 551.5,-308.88 551.5,-296.88 551.5,-296.88 551.5,-290.88 557.5,-284.88 563.5,-284.88 563.5,-284.88 670.5,-284.88 670.5,-284.88 676.5,-284.88 682.5,-290.88 682.5,-296.88 682.5,-296.88 682.5,-308.88 682.5,-308.88 682.5,-314.88 676.5,-320.88 670.5,-320.88"/>
+<text text-anchor="middle" x="617" y="-300.38" font-family="Helvetica,sans-Serif" font-size="10.00">Receive &amp; Parse (main)</text>
+</g>
+<!-- task_client_send&#45;&gt;task_api_ingress -->
+<g id="edge2" class="edge">
+<title>task_client_send&#45;&gt;task_api_ingress</title>
+<path fill="none" stroke="black" d="M340.99,-52.09C350.92,-56.93 360.81,-62.86 369,-70 437.95,-130.07 409.19,-184.81 479,-243.88 491.81,-254.72 526.81,-269.38 558.36,-281.25"/>
+<polygon fill="black" stroke="black" points="557.42,-284.64 568.01,-284.84 559.86,-278.08 557.42,-284.64"/>
+<text text-anchor="middle" x="508.5" y="-142.74" font-family="Times,serif" font-size="14.00">Request</text>
+</g>
+<!-- bpmn_end_ok -->
+<g id="node3" class="node">
+<title>bpmn_end_ok</title>
+<ellipse fill="none" stroke="black" cx="253" cy="-146.44" rx="39.39" ry="39.39"/>
+<ellipse fill="none" stroke="black" cx="253" cy="-146.44" rx="43.38" ry="43.38"/>
+<text text-anchor="middle" x="253" y="-143.94" font-family="Helvetica,sans-Serif" font-size="10.00">Confirmed</text>
+</g>
+<!-- bpmn_end_err -->
+<g id="node4" class="node">
+<title>bpmn_end_err</title>
+<ellipse fill="none" stroke="#e11d48" cx="153" cy="-146.44" rx="34.94" ry="34.94"/>
+<ellipse fill="none" stroke="#e11d48" cx="153" cy="-146.44" rx="38.96" ry="38.96"/>
+<text text-anchor="middle" x="153" y="-143.94" font-family="Helvetica,sans-Serif" font-size="10.00">Rejected</text>
+</g>
+<!-- gw_api_valid -->
+<g id="node6" class="node">
+<title>gw_api_valid</title>
+<polygon fill="none" stroke="black" points="607,-164.44 547.12,-146.44 607,-128.44 666.88,-146.44 607,-164.44"/>
+<text text-anchor="middle" x="607" y="-143.94" font-family="Helvetica,sans-Serif" font-size="10.00">XOR: Valid?</text>
+</g>
+<!-- task_api_ingress&#45;&gt;gw_api_valid -->
+<g id="edge3" class="edge">
+<title>task_api_ingress&#45;&gt;gw_api_valid</title>
+<path fill="none" stroke="black" d="M615.89,-284.76C614.16,-258.07 610.81,-206.29 608.75,-174.5"/>
+<polygon fill="black" stroke="black" points="612.22,-173.92 608.08,-164.17 605.24,-174.37 612.22,-173.92"/>
+<text text-anchor="middle" x="643" y="-255.68" font-family="Times,serif" font-size="14.00">Validate</text>
+</g>
+<!-- gw_api_valid&#45;&gt;bpmn_end_err -->
+<g id="edge5" class="edge">
+<title>gw_api_valid&#45;&gt;bpmn_end_err</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M599.84,-162.35C588.86,-184.51 565.57,-223.78 532,-239.88 465.68,-271.69 263.78,-278.21 201,-239.88 184.32,-229.7 173.19,-211.67 165.89,-194.14"/>
+<polygon fill="black" stroke="black" points="169.06,-192.61 162.22,-184.51 162.52,-195.1 169.06,-192.61"/>
+<text text-anchor="middle" x="397" y="-255.68" font-family="Times,serif" font-size="14.00">No (4xx Reject)</text>
+</g>
+<!-- task_core_design -->
+<g id="node8" class="node">
+<title>task_core_design</title>
+<path fill="none" stroke="black" d="M265,-582.88C265,-582.88 99,-582.88 99,-582.88 93,-582.88 87,-576.88 87,-570.88 87,-570.88 87,-558.88 87,-558.88 87,-552.88 93,-546.88 99,-546.88 99,-546.88 265,-546.88 265,-546.88 271,-546.88 277,-552.88 277,-558.88 277,-558.88 277,-570.88 277,-570.88 277,-576.88 271,-582.88 265,-582.88"/>
+<text text-anchor="middle" x="182" y="-562.38" font-family="Helvetica,sans-Serif" font-size="10.00">Execute EscrowVault State Machine</text>
+</g>
+<!-- gw_api_valid&#45;&gt;task_core_design -->
+<g id="edge4" class="edge">
+<title>gw_api_valid&#45;&gt;task_core_design</title>
+<path fill="none" stroke="black" d="M619.76,-160.77C639.86,-182.81 678.03,-229.15 692,-276.88 704.23,-318.68 709.26,-334.89 692,-374.88 658.36,-452.82 629.24,-468.54 553,-505.88 507.39,-528.22 379.85,-544.85 287.02,-554.45"/>
+<polygon fill="black" stroke="black" points="286.61,-550.97 277.01,-555.47 287.32,-557.94 286.61,-550.97"/>
+<text text-anchor="middle" x="725.5" y="-386.68" font-family="Times,serif" font-size="14.00">Yes (Valid)</text>
+</g>
+<!-- task_api_reply -->
+<g id="node7" class="node">
+<title>task_api_reply</title>
+<path fill="none" stroke="black" d="M521.5,-320.88C521.5,-320.88 398.5,-320.88 398.5,-320.88 392.5,-320.88 386.5,-314.88 386.5,-308.88 386.5,-308.88 386.5,-296.88 386.5,-296.88 386.5,-290.88 392.5,-284.88 398.5,-284.88 398.5,-284.88 521.5,-284.88 521.5,-284.88 527.5,-284.88 533.5,-290.88 533.5,-296.88 533.5,-296.88 533.5,-308.88 533.5,-308.88 533.5,-314.88 527.5,-320.88 521.5,-320.88"/>
+<text text-anchor="middle" x="460" y="-300.38" font-family="Helvetica,sans-Serif" font-size="10.00">Format &amp; Return Response</text>
+</g>
+<!-- task_api_reply&#45;&gt;bpmn_end_ok -->
+<g id="edge11" class="edge">
+<title>task_api_reply&#45;&gt;bpmn_end_ok</title>
+<path fill="none" stroke="black" d="M386.35,-291.09C341.29,-283.85 290.81,-274.3 283,-266.88 265.05,-249.82 257.2,-223.73 253.99,-200.29"/>
+<polygon fill="black" stroke="black" points="257.44,-199.65 252.85,-190.1 250.48,-200.42 257.44,-199.65"/>
+<text text-anchor="middle" x="310" y="-255.68" font-family="Times,serif" font-size="14.00">200 OK</text>
+</g>
+<!-- gw_core_guard -->
+<g id="node9" class="node">
+<title>gw_core_guard</title>
+<polygon fill="none" stroke="black" points="153,-451.88 16.44,-433.88 153,-415.88 289.56,-433.88 153,-451.88"/>
+<text text-anchor="middle" x="153" y="-431.38" font-family="Helvetica,sans-Serif" font-size="10.00">XOR: Domain Invariants Hold?</text>
+</g>
+<!-- task_core_design&#45;&gt;gw_core_guard -->
+<g id="edge6" class="edge">
+<title>task_core_design&#45;&gt;gw_core_guard</title>
+<path fill="none" stroke="black" d="M178.15,-546.75C173.25,-524.94 164.73,-487.04 158.98,-461.47"/>
+<polygon fill="black" stroke="black" points="162.38,-460.66 156.77,-451.67 155.55,-462.2 162.38,-460.66"/>
+<text text-anchor="middle" x="234.5" y="-517.68" font-family="Times,serif" font-size="14.00">Check Invariants</text>
+</g>
+<!-- task_core_compensate -->
+<g id="node10" class="node">
+<title>task_core_compensate</title>
+<path fill="none" stroke="black" d="M224.5,-320.88C224.5,-320.88 81.5,-320.88 81.5,-320.88 75.5,-320.88 69.5,-314.88 69.5,-308.88 69.5,-308.88 69.5,-296.88 69.5,-296.88 69.5,-290.88 75.5,-284.88 81.5,-284.88 81.5,-284.88 224.5,-284.88 224.5,-284.88 230.5,-284.88 236.5,-290.88 236.5,-296.88 236.5,-296.88 236.5,-308.88 236.5,-308.88 236.5,-314.88 230.5,-320.88 224.5,-320.88"/>
+<text text-anchor="middle" x="153" y="-300.38" font-family="Helvetica,sans-Serif" font-size="10.00">Emit Rejection / Compensation</text>
+</g>
+<!-- gw_core_guard&#45;&gt;task_core_compensate -->
+<g id="edge7" class="edge">
+<title>gw_core_guard&#45;&gt;task_core_compensate</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M153,-415.75C153,-394.16 153,-356.79 153,-331.23"/>
+<polygon fill="black" stroke="black" points="156.5,-331.08 153,-321.08 149.5,-331.08 156.5,-331.08"/>
+<text text-anchor="middle" x="202.5" y="-386.68" font-family="Times,serif" font-size="14.00">No (Violation)</text>
+</g>
+<!-- task_eff_db -->
+<g id="node11" class="node">
+<title>task_eff_db</title>
+<path fill="none" stroke="black" d="M528.5,-451.88C528.5,-451.88 427.5,-451.88 427.5,-451.88 421.5,-451.88 415.5,-445.88 415.5,-439.88 415.5,-439.88 415.5,-427.88 415.5,-427.88 415.5,-421.88 421.5,-415.88 427.5,-415.88 427.5,-415.88 528.5,-415.88 528.5,-415.88 534.5,-415.88 540.5,-421.88 540.5,-427.88 540.5,-427.88 540.5,-439.88 540.5,-439.88 540.5,-445.88 534.5,-451.88 528.5,-451.88"/>
+<text text-anchor="middle" x="478" y="-431.38" font-family="Helvetica,sans-Serif" font-size="10.00">Persist State &amp; Effects</text>
+</g>
+<!-- gw_core_guard&#45;&gt;task_eff_db -->
+<g id="edge9" class="edge">
+<title>gw_core_guard&#45;&gt;task_eff_db</title>
+<path fill="none" stroke="black" d="M289.89,-433.88C329.35,-433.88 370.88,-433.88 404.84,-433.88"/>
+<polygon fill="black" stroke="black" points="405.13,-437.38 415.13,-433.88 405.13,-430.38 405.13,-437.38"/>
+<text text-anchor="middle" x="352.51" y="-440.68" font-family="Times,serif" font-size="14.00">Yes (Approved)</text>
+</g>
+<!-- task_core_compensate&#45;&gt;bpmn_end_err -->
+<g id="edge8" class="edge">
+<title>task_core_compensate&#45;&gt;bpmn_end_err</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M153,-284.76C153,-263.31 153,-225.67 153,-195.22"/>
+<polygon fill="black" stroke="black" points="156.5,-195.2 153,-185.2 149.5,-195.2 156.5,-195.2"/>
+<text text-anchor="middle" x="202.5" y="-255.68" font-family="Times,serif" font-size="14.00">Domain Error</text>
+</g>
+<!-- task_eff_db&#45;&gt;task_api_reply -->
+<g id="edge10" class="edge">
+<title>task_eff_db&#45;&gt;task_api_reply</title>
+<path fill="none" stroke="black" d="M475.61,-415.75C472.6,-394.16 467.38,-356.79 463.82,-331.23"/>
+<polygon fill="black" stroke="black" points="467.25,-330.5 462.4,-321.08 460.32,-331.47 467.25,-330.5"/>
+<text text-anchor="middle" x="512" y="-386.68" font-family="Times,serif" font-size="14.00">Committed</text>
+</g>
+</g>
+</svg>

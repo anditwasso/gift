@@ -15,7 +15,7 @@ ripgrep:globset:parser 导出 Scalars / Range / Token / Tokens / Options / Error
 - InvalidScalar 是此显式标量接口的输入准入错误，位于 Rust &str 已合法解码域以外；它不被算成上游新增错误。Text-facing 适配闭合后，合法 Rust 输入的对应路径永远不能产生该错误。
 - 所有函数 effects 为空。解析只计算输入、状态、token 和错误值，没有文件、进程、时钟、网络、原生解析、正则引擎或宿主环境读取。物理内存、递归栈与目标资源耗尽仍由目标求值合同承担，不被纯度或 termination: total 消除。
 
-保留符号恰为 std:IntEq / IntCompare / BoolNot / SeqPrepend / SeqUncons，其含义来自[有限纯基底](../../../../../docs/领域/计算基础/文法类型与求值.md#successor-structured-std-int-add)。空序列使用已有 Expr.sequence，由准确预期型给出元素类型。本目录没有新增标准原语或自称已经存在的库供给。
+保留符号恰为 std:IntEq / IntCompare / BoolNot / SeqPrepend / SeqUncons，其含义来自[有限纯基底](../../../../../docs/archive/sec_original_design/领域/计算基础/文法类型与求值.md#successor-structured-std-int-add)。空序列使用已有 Expr.sequence，由准确预期型给出元素类型。本目录没有新增标准原语或自称已经存在的库供给。
 
 ## 上游符号到实际源码
 

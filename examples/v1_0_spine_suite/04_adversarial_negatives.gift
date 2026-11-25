@@ -1,0 +1,43 @@
+module tests.adversarial_negatives;
+
+// INTENTIONALLY INVALID GIFT v1.0 NEGATIVE DIAGNOSTIC FIXTURE
+//
+// Exercises multiple proof/static-checker rejections in one file:
+//   1. Non-exhaustive `match` on `OrderPhase` (omits `OrderPhase.Settled`).
+//   2. Pure effect violation (`E-EFF-PURE-VIOLATION`): pure `fn` performing `Audit.log(...)`.
+//   3. Pure effect violation (`E-EFF-PURE-VIOLATION`): pure `main()` calling `with Audit` fn.
+//
+// Lexer-level `@` rejection (`E-SYN-NO-AT-ATTR`):
+//   Uncommenting the line below triggers immediate lexer failure before parsing:
+//   @inline
+
+type OrderPhase = Created | Authorized | Settled;
+
+effect Audit {
+    fn log(code: Int) -> Int;
+}
+
+// NEGATIVE CASE 1: Non-exhaustive match (missing `OrderPhase.Settled` arm).
+fn missing_settled_arm(phase: OrderPhase) -> Int {
+    return match phase {
+        OrderPhase.Created => 1,
+        OrderPhase.Authorized => 2,
+    };
+}
+
+// NEGATIVE CASE 2: Pure function directly performing undeclared `Audit.log`.
+fn pure_audit_leak(code: Int) -> Int {
+    return perform Audit.log(code);
+}
+
+fn effectful_sink(code: Int) -> Int with Audit {
+    return perform Audit.log(code);
+}
+
+// NEGATIVE CASE 3: Pure `main` calling effectful `effectful_sink` without `with Audit`.
+fn main() -> Int {
+    let a = missing_settled_arm(OrderPhase.Settled);
+    let b = pure_audit_leak(401);
+    let c = effectful_sink(403);
+    return a +? b +? c;
+}

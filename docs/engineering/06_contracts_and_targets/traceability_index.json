@@ -1,0 +1,1190 @@
+{
+  "source_map_format": "GFTSPAN1",
+  "proof_format": "GFC1",
+  "entry_count": 91,
+  "entries": [
+    {
+      "diagram_id": "arch_module_dag",
+      "node_id": "mod::finance",
+      "symbol": "finance",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 1,
+        "col": 1,
+        "start_byte": 0,
+        "end_byte": 26
+      },
+      "proof_step_id": null
+    },
+    {
+      "diagram_id": "arch_c4_container",
+      "node_id": "c4::mod::finance",
+      "symbol": "finance",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 1,
+        "col": 1,
+        "start_byte": 0,
+        "end_byte": 26
+      },
+      "proof_step_id": null
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::spec::finance::conserves",
+      "symbol": "finance::conserves",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 11,
+        "col": 1,
+        "start_byte": 177,
+        "end_byte": 245
+      },
+      "proof_step_id": "GFC1::spec::finance::conserves::axiom_01"
+    },
+    {
+      "diagram_id": "data_ifc_stride",
+      "node_id": "sec::spec::finance::conserves",
+      "symbol": "finance::conserves",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 11,
+        "col": 1,
+        "start_byte": 177,
+        "end_byte": 245
+      },
+      "proof_step_id": "GFC1::spec::finance::conserves::axiom_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::finance::state_multiplier",
+      "symbol": "finance::state_multiplier",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 13,
+        "col": 1,
+        "start_byte": 247,
+        "end_byte": 477
+      },
+      "proof_step_id": "GFC1::fn::finance::state_multiplier::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::finance::state_multiplier",
+      "symbol": "finance::state_multiplier",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 13,
+        "col": 1,
+        "start_byte": 247,
+        "end_byte": 477
+      },
+      "proof_step_id": "GFC1::fn::finance::state_multiplier::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::finance::state_multiplier",
+      "symbol": "finance::state_multiplier",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 13,
+        "col": 1,
+        "start_byte": 247,
+        "end_byte": 477
+      },
+      "proof_step_id": "GFC1::fn::finance::state_multiplier::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::finance::net_entry_value",
+      "symbol": "finance::net_entry_value",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 22,
+        "col": 1,
+        "start_byte": 479,
+        "end_byte": 735
+      },
+      "proof_step_id": "GFC1::fn::finance::net_entry_value::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::finance::net_entry_value",
+      "symbol": "finance::net_entry_value",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 22,
+        "col": 1,
+        "start_byte": 479,
+        "end_byte": 735
+      },
+      "proof_step_id": "GFC1::fn::finance::net_entry_value::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::finance::net_entry_value",
+      "symbol": "finance::net_entry_value",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 22,
+        "col": 1,
+        "start_byte": 479,
+        "end_byte": 735
+      },
+      "proof_step_id": "GFC1::fn::finance::net_entry_value::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::finance::classify_round",
+      "symbol": "finance::classify_round",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 33,
+        "col": 1,
+        "start_byte": 737,
+        "end_byte": 1010
+      },
+      "proof_step_id": "GFC1::fn::finance::classify_round::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::finance::classify_round",
+      "symbol": "finance::classify_round",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 33,
+        "col": 1,
+        "start_byte": 737,
+        "end_byte": 1010
+      },
+      "proof_step_id": "GFC1::fn::finance::classify_round::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::finance::classify_round",
+      "symbol": "finance::classify_round",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 33,
+        "col": 1,
+        "start_byte": 737,
+        "end_byte": 1010
+      },
+      "proof_step_id": "GFC1::fn::finance::classify_round::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::finance::accumulate_batch",
+      "symbol": "finance::accumulate_batch",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 45,
+        "col": 1,
+        "start_byte": 1012,
+        "end_byte": 1394
+      },
+      "proof_step_id": "GFC1::fn::finance::accumulate_batch::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::finance::accumulate_batch",
+      "symbol": "finance::accumulate_batch",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 45,
+        "col": 1,
+        "start_byte": 1012,
+        "end_byte": 1394
+      },
+      "proof_step_id": "GFC1::fn::finance::accumulate_batch::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::finance::accumulate_batch",
+      "symbol": "finance::accumulate_batch",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 45,
+        "col": 1,
+        "start_byte": 1012,
+        "end_byte": 1394
+      },
+      "proof_step_id": "GFC1::fn::finance::accumulate_batch::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::finance::main",
+      "symbol": "finance::main",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 59,
+        "col": 1,
+        "start_byte": 1396,
+        "end_byte": 1640
+      },
+      "proof_step_id": "GFC1::fn::finance::main::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::finance::main",
+      "symbol": "finance::main",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 59,
+        "col": 1,
+        "start_byte": 1396,
+        "end_byte": 1640
+      },
+      "proof_step_id": "GFC1::fn::finance::main::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::finance::main",
+      "symbol": "finance::main",
+      "anchor": {
+        "file": "01_settlement_engine.gift",
+        "line": 59,
+        "col": 1,
+        "start_byte": 1396,
+        "end_byte": 1640
+      },
+      "proof_step_id": "GFC1::fn::finance::main::vc_01"
+    },
+    {
+      "diagram_id": "arch_module_dag",
+      "node_id": "mod::finance#2",
+      "symbol": "finance",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 1,
+        "col": 1,
+        "start_byte": 0,
+        "end_byte": 22
+      },
+      "proof_step_id": null
+    },
+    {
+      "diagram_id": "arch_c4_container",
+      "node_id": "c4::mod::finance#2",
+      "symbol": "finance",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 1,
+        "col": 1,
+        "start_byte": 0,
+        "end_byte": 22
+      },
+      "proof_step_id": null
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::spec::finance::conserves#2",
+      "symbol": "finance::conserves",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 3,
+        "col": 1,
+        "start_byte": 24,
+        "end_byte": 87
+      },
+      "proof_step_id": "GFC1::spec::finance::conserves::axiom_01"
+    },
+    {
+      "diagram_id": "data_ifc_stride",
+      "node_id": "sec::spec::finance::conserves#2",
+      "symbol": "finance::conserves",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 3,
+        "col": 1,
+        "start_byte": 24,
+        "end_byte": 87
+      },
+      "proof_step_id": "GFC1::spec::finance::conserves::axiom_01"
+    },
+    {
+      "diagram_id": "arch_domain_class",
+      "node_id": "class::design::finance::EscrowVault",
+      "symbol": "finance::EscrowVault",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 5,
+        "col": 1,
+        "start_byte": 89,
+        "end_byte": 551
+      },
+      "proof_step_id": "GFC1::design::finance::EscrowVault::inv_01"
+    },
+    {
+      "diagram_id": "behavior_uml_state_machine",
+      "node_id": "sm::design::finance::EscrowVault",
+      "symbol": "finance::EscrowVault",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 5,
+        "col": 1,
+        "start_byte": 89,
+        "end_byte": 551
+      },
+      "proof_step_id": "GFC1::design::finance::EscrowVault::inv_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::design::finance::EscrowVault",
+      "symbol": "finance::EscrowVault",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 5,
+        "col": 1,
+        "start_byte": 89,
+        "end_byte": 551
+      },
+      "proof_step_id": "GFC1::design::finance::EscrowVault::inv_01"
+    },
+    {
+      "diagram_id": "behavior_uml_state_machine",
+      "node_id": "sm::state::finance::EscrowVault::buyer_bal",
+      "symbol": "finance::EscrowVault::buyer_bal",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 6,
+        "col": 5,
+        "start_byte": 114,
+        "end_byte": 143
+      },
+      "proof_step_id": "GFC1::state::finance::EscrowVault::buyer_bal::typestate_01"
+    },
+    {
+      "diagram_id": "behavior_petri_net",
+      "node_id": "pn::place::finance::EscrowVault::buyer_bal",
+      "symbol": "finance::EscrowVault::buyer_bal",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 6,
+        "col": 5,
+        "start_byte": 114,
+        "end_byte": 143
+      },
+      "proof_step_id": "GFC1::state::finance::EscrowVault::buyer_bal::typestate_01"
+    },
+    {
+      "diagram_id": "behavior_uml_state_machine",
+      "node_id": "sm::state::finance::EscrowVault::escrow_bal",
+      "symbol": "finance::EscrowVault::escrow_bal",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 7,
+        "col": 5,
+        "start_byte": 148,
+        "end_byte": 174
+      },
+      "proof_step_id": "GFC1::state::finance::EscrowVault::escrow_bal::typestate_01"
+    },
+    {
+      "diagram_id": "behavior_petri_net",
+      "node_id": "pn::place::finance::EscrowVault::escrow_bal",
+      "symbol": "finance::EscrowVault::escrow_bal",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 7,
+        "col": 5,
+        "start_byte": 148,
+        "end_byte": 174
+      },
+      "proof_step_id": "GFC1::state::finance::EscrowVault::escrow_bal::typestate_01"
+    },
+    {
+      "diagram_id": "behavior_uml_state_machine",
+      "node_id": "sm::transition::finance::EscrowVault::Transfer",
+      "symbol": "finance::EscrowVault::Transfer",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 9,
+        "col": 5,
+        "start_byte": 180,
+        "end_byte": 309
+      },
+      "proof_step_id": "GFC1::on::finance::EscrowVault::Transfer::step_01"
+    },
+    {
+      "diagram_id": "behavior_sequence",
+      "node_id": "seq::on::finance::EscrowVault::Transfer",
+      "symbol": "finance::EscrowVault::Transfer",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 9,
+        "col": 5,
+        "start_byte": 180,
+        "end_byte": 309
+      },
+      "proof_step_id": "GFC1::on::finance::EscrowVault::Transfer::step_01"
+    },
+    {
+      "diagram_id": "behavior_saga_recovery",
+      "node_id": "saga::on::finance::EscrowVault::Transfer",
+      "symbol": "finance::EscrowVault::Transfer",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 9,
+        "col": 5,
+        "start_byte": 180,
+        "end_byte": 309
+      },
+      "proof_step_id": "GFC1::on::finance::EscrowVault::Transfer::step_01"
+    },
+    {
+      "diagram_id": "behavior_uml_state_machine",
+      "node_id": "sm::transition::finance::EscrowVault::Release",
+      "symbol": "finance::EscrowVault::Release",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 14,
+        "col": 5,
+        "start_byte": 315,
+        "end_byte": 444
+      },
+      "proof_step_id": "GFC1::on::finance::EscrowVault::Release::step_01"
+    },
+    {
+      "diagram_id": "behavior_sequence",
+      "node_id": "seq::on::finance::EscrowVault::Release",
+      "symbol": "finance::EscrowVault::Release",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 14,
+        "col": 5,
+        "start_byte": 315,
+        "end_byte": 444
+      },
+      "proof_step_id": "GFC1::on::finance::EscrowVault::Release::step_01"
+    },
+    {
+      "diagram_id": "behavior_saga_recovery",
+      "node_id": "saga::on::finance::EscrowVault::Release",
+      "symbol": "finance::EscrowVault::Release",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 14,
+        "col": 5,
+        "start_byte": 315,
+        "end_byte": 444
+      },
+      "proof_step_id": "GFC1::on::finance::EscrowVault::Release::step_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::spec::finance::EscrowVault::conserves",
+      "symbol": "finance::EscrowVault::conserves",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 19,
+        "col": 5,
+        "start_byte": 450,
+        "end_byte": 488
+      },
+      "proof_step_id": "GFC1::spec::finance::EscrowVault::conserves::axiom_01"
+    },
+    {
+      "diagram_id": "data_ifc_stride",
+      "node_id": "sec::spec::finance::EscrowVault::conserves",
+      "symbol": "finance::EscrowVault::conserves",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 19,
+        "col": 5,
+        "start_byte": 450,
+        "end_byte": 488
+      },
+      "proof_step_id": "GFC1::spec::finance::EscrowVault::conserves::axiom_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::spec::finance::EscrowVault::must",
+      "symbol": "finance::EscrowVault::must",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 20,
+        "col": 5,
+        "start_byte": 493,
+        "end_byte": 518
+      },
+      "proof_step_id": "GFC1::spec::finance::EscrowVault::must::axiom_01"
+    },
+    {
+      "diagram_id": "data_ifc_stride",
+      "node_id": "sec::spec::finance::EscrowVault::must",
+      "symbol": "finance::EscrowVault::must",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 20,
+        "col": 5,
+        "start_byte": 493,
+        "end_byte": 518
+      },
+      "proof_step_id": "GFC1::spec::finance::EscrowVault::must::axiom_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::spec::finance::EscrowVault::must#2",
+      "symbol": "finance::EscrowVault::must",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 21,
+        "col": 5,
+        "start_byte": 523,
+        "end_byte": 549
+      },
+      "proof_step_id": "GFC1::spec::finance::EscrowVault::must::axiom_01"
+    },
+    {
+      "diagram_id": "data_ifc_stride",
+      "node_id": "sec::spec::finance::EscrowVault::must#2",
+      "symbol": "finance::EscrowVault::must",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 21,
+        "col": 5,
+        "start_byte": 523,
+        "end_byte": 549
+      },
+      "proof_step_id": "GFC1::spec::finance::EscrowVault::must::axiom_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::finance::clamp_transfer",
+      "symbol": "finance::clamp_transfer",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 24,
+        "col": 1,
+        "start_byte": 553,
+        "end_byte": 748
+      },
+      "proof_step_id": "GFC1::fn::finance::clamp_transfer::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::finance::clamp_transfer",
+      "symbol": "finance::clamp_transfer",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 24,
+        "col": 1,
+        "start_byte": 553,
+        "end_byte": 748
+      },
+      "proof_step_id": "GFC1::fn::finance::clamp_transfer::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::finance::clamp_transfer",
+      "symbol": "finance::clamp_transfer",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 24,
+        "col": 1,
+        "start_byte": 553,
+        "end_byte": 748
+      },
+      "proof_step_id": "GFC1::fn::finance::clamp_transfer::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::finance::simulate_escrow_step",
+      "symbol": "finance::simulate_escrow_step",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 34,
+        "col": 1,
+        "start_byte": 750,
+        "end_byte": 983
+      },
+      "proof_step_id": "GFC1::fn::finance::simulate_escrow_step::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::finance::simulate_escrow_step",
+      "symbol": "finance::simulate_escrow_step",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 34,
+        "col": 1,
+        "start_byte": 750,
+        "end_byte": 983
+      },
+      "proof_step_id": "GFC1::fn::finance::simulate_escrow_step::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::finance::simulate_escrow_step",
+      "symbol": "finance::simulate_escrow_step",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 34,
+        "col": 1,
+        "start_byte": 750,
+        "end_byte": 983
+      },
+      "proof_step_id": "GFC1::fn::finance::simulate_escrow_step::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::finance::main#2",
+      "symbol": "finance::main",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 41,
+        "col": 1,
+        "start_byte": 985,
+        "end_byte": 1221
+      },
+      "proof_step_id": "GFC1::fn::finance::main::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::finance::main#2",
+      "symbol": "finance::main",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 41,
+        "col": 1,
+        "start_byte": 985,
+        "end_byte": 1221
+      },
+      "proof_step_id": "GFC1::fn::finance::main::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::finance::main#2",
+      "symbol": "finance::main",
+      "anchor": {
+        "file": "02_verified_escrow_design.gift",
+        "line": 41,
+        "col": 1,
+        "start_byte": 985,
+        "end_byte": 1221
+      },
+      "proof_step_id": "GFC1::fn::finance::main::vc_01"
+    },
+    {
+      "diagram_id": "arch_module_dag",
+      "node_id": "mod::compliance",
+      "symbol": "compliance",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 1,
+        "col": 1,
+        "start_byte": 0,
+        "end_byte": 33
+      },
+      "proof_step_id": null
+    },
+    {
+      "diagram_id": "arch_c4_container",
+      "node_id": "c4::mod::compliance",
+      "symbol": "compliance",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 1,
+        "col": 1,
+        "start_byte": 0,
+        "end_byte": 33
+      },
+      "proof_step_id": null
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::compliance::log",
+      "symbol": "compliance::log",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 12,
+        "col": 5,
+        "start_byte": 181,
+        "end_byte": 237
+      },
+      "proof_step_id": "GFC1::fn::compliance::log::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::compliance::log",
+      "symbol": "compliance::log",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 12,
+        "col": 5,
+        "start_byte": 181,
+        "end_byte": 237
+      },
+      "proof_step_id": "GFC1::fn::compliance::log::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::compliance::log",
+      "symbol": "compliance::log",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 12,
+        "col": 5,
+        "start_byte": 181,
+        "end_byte": 237
+      },
+      "proof_step_id": "GFC1::fn::compliance::log::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::compliance::severity_weight",
+      "symbol": "compliance::severity_weight",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 16,
+        "col": 1,
+        "start_byte": 317,
+        "end_byte": 492
+      },
+      "proof_step_id": "GFC1::fn::compliance::severity_weight::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::compliance::severity_weight",
+      "symbol": "compliance::severity_weight",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 16,
+        "col": 1,
+        "start_byte": 317,
+        "end_byte": 492
+      },
+      "proof_step_id": "GFC1::fn::compliance::severity_weight::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::compliance::severity_weight",
+      "symbol": "compliance::severity_weight",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 16,
+        "col": 1,
+        "start_byte": 317,
+        "end_byte": 492
+      },
+      "proof_step_id": "GFC1::fn::compliance::severity_weight::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::compliance::compute_risk_score",
+      "symbol": "compliance::compute_risk_score",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 24,
+        "col": 1,
+        "start_byte": 494,
+        "end_byte": 638
+      },
+      "proof_step_id": "GFC1::fn::compliance::compute_risk_score::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::compliance::compute_risk_score",
+      "symbol": "compliance::compute_risk_score",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 24,
+        "col": 1,
+        "start_byte": 494,
+        "end_byte": 638
+      },
+      "proof_step_id": "GFC1::fn::compliance::compute_risk_score::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::compliance::compute_risk_score",
+      "symbol": "compliance::compute_risk_score",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 24,
+        "col": 1,
+        "start_byte": 494,
+        "end_byte": 638
+      },
+      "proof_step_id": "GFC1::fn::compliance::compute_risk_score::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::compliance::level_for_step",
+      "symbol": "compliance::level_for_step",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 29,
+        "col": 1,
+        "start_byte": 640,
+        "end_byte": 834
+      },
+      "proof_step_id": "GFC1::fn::compliance::level_for_step::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::compliance::level_for_step",
+      "symbol": "compliance::level_for_step",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 29,
+        "col": 1,
+        "start_byte": 640,
+        "end_byte": 834
+      },
+      "proof_step_id": "GFC1::fn::compliance::level_for_step::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::compliance::level_for_step",
+      "symbol": "compliance::level_for_step",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 29,
+        "col": 1,
+        "start_byte": 640,
+        "end_byte": 834
+      },
+      "proof_step_id": "GFC1::fn::compliance::level_for_step::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::compliance::emit_audit",
+      "symbol": "compliance::emit_audit",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 41,
+        "col": 1,
+        "start_byte": 1000,
+        "end_byte": 1192
+      },
+      "proof_step_id": "GFC1::fn::compliance::emit_audit::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::compliance::emit_audit",
+      "symbol": "compliance::emit_audit",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 41,
+        "col": 1,
+        "start_byte": 1000,
+        "end_byte": 1192
+      },
+      "proof_step_id": "GFC1::fn::compliance::emit_audit::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::compliance::emit_audit",
+      "symbol": "compliance::emit_audit",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 41,
+        "col": 1,
+        "start_byte": 1000,
+        "end_byte": 1192
+      },
+      "proof_step_id": "GFC1::fn::compliance::emit_audit::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::compliance::run_audit_batch",
+      "symbol": "compliance::run_audit_batch",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 47,
+        "col": 1,
+        "start_byte": 1194,
+        "end_byte": 1556
+      },
+      "proof_step_id": "GFC1::fn::compliance::run_audit_batch::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::compliance::run_audit_batch",
+      "symbol": "compliance::run_audit_batch",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 47,
+        "col": 1,
+        "start_byte": 1194,
+        "end_byte": 1556
+      },
+      "proof_step_id": "GFC1::fn::compliance::run_audit_batch::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::compliance::run_audit_batch",
+      "symbol": "compliance::run_audit_batch",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 47,
+        "col": 1,
+        "start_byte": 1194,
+        "end_byte": 1556
+      },
+      "proof_step_id": "GFC1::fn::compliance::run_audit_batch::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::compliance::main",
+      "symbol": "compliance::main",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 61,
+        "col": 1,
+        "start_byte": 1558,
+        "end_byte": 1622
+      },
+      "proof_step_id": "GFC1::fn::compliance::main::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::compliance::main",
+      "symbol": "compliance::main",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 61,
+        "col": 1,
+        "start_byte": 1558,
+        "end_byte": 1622
+      },
+      "proof_step_id": "GFC1::fn::compliance::main::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::compliance::main",
+      "symbol": "compliance::main",
+      "anchor": {
+        "file": "03_effectful_audit_pipeline.gift",
+        "line": 61,
+        "col": 1,
+        "start_byte": 1558,
+        "end_byte": 1622
+      },
+      "proof_step_id": "GFC1::fn::compliance::main::vc_01"
+    },
+    {
+      "diagram_id": "arch_module_dag",
+      "node_id": "mod::tests",
+      "symbol": "tests",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 1,
+        "col": 1,
+        "start_byte": 0,
+        "end_byte": 35
+      },
+      "proof_step_id": null
+    },
+    {
+      "diagram_id": "arch_c4_container",
+      "node_id": "c4::mod::tests",
+      "symbol": "tests",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 1,
+        "col": 1,
+        "start_byte": 0,
+        "end_byte": 35
+      },
+      "proof_step_id": null
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::tests::log",
+      "symbol": "tests::log",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 17,
+        "col": 5,
+        "start_byte": 657,
+        "end_byte": 682
+      },
+      "proof_step_id": "GFC1::fn::tests::log::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::tests::log",
+      "symbol": "tests::log",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 17,
+        "col": 5,
+        "start_byte": 657,
+        "end_byte": 682
+      },
+      "proof_step_id": "GFC1::fn::tests::log::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::tests::log",
+      "symbol": "tests::log",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 17,
+        "col": 5,
+        "start_byte": 657,
+        "end_byte": 682
+      },
+      "proof_step_id": "GFC1::fn::tests::log::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::tests::missing_settled_arm",
+      "symbol": "tests::missing_settled_arm",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 21,
+        "col": 1,
+        "start_byte": 763,
+        "end_byte": 916
+      },
+      "proof_step_id": "GFC1::fn::tests::missing_settled_arm::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::tests::missing_settled_arm",
+      "symbol": "tests::missing_settled_arm",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 21,
+        "col": 1,
+        "start_byte": 763,
+        "end_byte": 916
+      },
+      "proof_step_id": "GFC1::fn::tests::missing_settled_arm::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::tests::missing_settled_arm",
+      "symbol": "tests::missing_settled_arm",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 21,
+        "col": 1,
+        "start_byte": 763,
+        "end_byte": 916
+      },
+      "proof_step_id": "GFC1::fn::tests::missing_settled_arm::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::tests::pure_audit_leak",
+      "symbol": "tests::pure_audit_leak",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 29,
+        "col": 1,
+        "start_byte": 996,
+        "end_byte": 1072
+      },
+      "proof_step_id": "GFC1::fn::tests::pure_audit_leak::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::tests::pure_audit_leak",
+      "symbol": "tests::pure_audit_leak",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 29,
+        "col": 1,
+        "start_byte": 996,
+        "end_byte": 1072
+      },
+      "proof_step_id": "GFC1::fn::tests::pure_audit_leak::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::tests::pure_audit_leak",
+      "symbol": "tests::pure_audit_leak",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 29,
+        "col": 1,
+        "start_byte": 996,
+        "end_byte": 1072
+      },
+      "proof_step_id": "GFC1::fn::tests::pure_audit_leak::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::tests::effectful_sink",
+      "symbol": "tests::effectful_sink",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 33,
+        "col": 1,
+        "start_byte": 1074,
+        "end_byte": 1160
+      },
+      "proof_step_id": "GFC1::fn::tests::effectful_sink::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::tests::effectful_sink",
+      "symbol": "tests::effectful_sink",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 33,
+        "col": 1,
+        "start_byte": 1074,
+        "end_byte": 1160
+      },
+      "proof_step_id": "GFC1::fn::tests::effectful_sink::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::tests::effectful_sink",
+      "symbol": "tests::effectful_sink",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 33,
+        "col": 1,
+        "start_byte": 1074,
+        "end_byte": 1160
+      },
+      "proof_step_id": "GFC1::fn::tests::effectful_sink::vc_01"
+    },
+    {
+      "diagram_id": "behavior_cfg",
+      "node_id": "cfg::fn::tests::main",
+      "symbol": "tests::main",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 38,
+        "col": 1,
+        "start_byte": 1251,
+        "end_byte": 1415
+      },
+      "proof_step_id": "GFC1::fn::tests::main::vc_01"
+    },
+    {
+      "diagram_id": "enterprise_call_graph",
+      "node_id": "call::fn::tests::main",
+      "symbol": "tests::main",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 38,
+        "col": 1,
+        "start_byte": 1251,
+        "end_byte": 1415
+      },
+      "proof_step_id": "GFC1::fn::tests::main::vc_01"
+    },
+    {
+      "diagram_id": "data_wall2_proof_dag",
+      "node_id": "proof::fn::tests::main",
+      "symbol": "tests::main",
+      "anchor": {
+        "file": "04_adversarial_negatives.gift",
+        "line": 38,
+        "col": 1,
+        "start_byte": 1251,
+        "end_byte": 1415
+      },
+      "proof_step_id": "GFC1::fn::tests::main::vc_01"
+    }
+  ]
+}

@@ -1,0 +1,390 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="7088pt" height="404pt"
+ viewBox="0.00 0.00 7088.00 404.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 400)">
+<title>arch_zone_security_topology</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-400 7084,-400 7084,4 -4,4"/>
+<text text-anchor="middle" x="3540" y="-7.8" font-family="Times,serif" font-size="14.00">Zone A/B/C Deployment &amp; Security Boundary Topology — v1_0_spine_suite</text>
+<g id="clust1" class="cluster">
+<title>cluster_zone_a_core_m0</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M20,-31C20,-31 5278,-31 5278,-31 5284,-31 5290,-37 5290,-43 5290,-43 5290,-181 5290,-181 5290,-187 5284,-193 5278,-193 5278,-193 20,-193 20,-193 14,-193 8,-187 8,-181 8,-181 8,-43 8,-43 8,-37 14,-31 20,-31"/>
+<text text-anchor="middle" x="2649" y="-177.8" font-family="Times,serif" font-size="14.00">zone_a_core_m0</text>
+</g>
+<g id="clust2" class="cluster">
+<title>cluster_zone_b_dist_m2</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M5310,-118C5310,-118 6576,-118 6576,-118 6582,-118 6588,-124 6588,-130 6588,-130 6588,-376 6588,-376 6588,-382 6582,-388 6576,-388 6576,-388 5310,-388 5310,-388 5304,-388 5298,-382 5298,-376 5298,-376 5298,-130 5298,-130 5298,-124 5304,-118 5310,-118"/>
+<text text-anchor="middle" x="5943" y="-372.8" font-family="Times,serif" font-size="14.00">zone_b_dist_m2</text>
+</g>
+<g id="clust3" class="cluster">
+<title>cluster_zone_c_host_adapter</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M6608,-31C6608,-31 7060,-31 7060,-31 7066,-31 7072,-37 7072,-43 7072,-43 7072,-181 7072,-181 7072,-187 7066,-193 7060,-193 7060,-193 6608,-193 6608,-193 6602,-193 6596,-187 6596,-181 6596,-181 6596,-43 6596,-43 6596,-37 6602,-31 6608,-31"/>
+<text text-anchor="middle" x="6834" y="-177.8" font-family="Times,serif" font-size="14.00">zone_c_host_adapter</text>
+</g>
+<!-- z_design_finance_escrow_EscrowVault -->
+<g id="node1" class="node">
+<title>z_design_finance_escrow_EscrowVault</title>
+<path fill="none" stroke="black" d="M3352.5,-162C3352.5,-162 2981.5,-162 2981.5,-162 2975.5,-162 2969.5,-156 2969.5,-150 2969.5,-150 2969.5,-138 2969.5,-138 2969.5,-132 2975.5,-126 2981.5,-126 2981.5,-126 3352.5,-126 3352.5,-126 3358.5,-126 3364.5,-132 3364.5,-138 3364.5,-138 3364.5,-150 3364.5,-150 3364.5,-156 3358.5,-162 3352.5,-162"/>
+<text text-anchor="middle" x="3167" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">design finance.escrow::EscrowVault (2 states, 3 specs)</text>
+</g>
+<!-- zone_a_core_m0_gate -->
+<g id="node18" class="node">
+<title>zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M2757,-75C2757,-75 2425,-75 2425,-75 2419,-75 2413,-69 2413,-63 2413,-63 2413,-51 2413,-51 2413,-45 2419,-39 2425,-39 2425,-39 2757,-39 2757,-39 2763,-39 2769,-45 2769,-51 2769,-51 2769,-63 2769,-63 2769,-69 2763,-75 2757,-75"/>
+<text text-anchor="middle" x="2591" y="-53.3" font-family="Helvetica,sans-Serif" font-size="14.00">Zone A: core_m0 Pure Kernel (Wall 2 / Zero&#45;Alloc)</text>
+</g>
+<!-- z_design_finance_escrow_EscrowVault&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge2" class="edge">
+<title>z_design_finance_escrow_EscrowVault&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M3051.48,-125.95C2954.48,-111.64 2816.15,-91.23 2716.46,-76.51"/>
+<polygon fill="black" stroke="black" points="2716.74,-73.02 2706.33,-75.02 2715.71,-79.94 2716.74,-73.02"/>
+<text text-anchor="middle" x="2976.5" y="-96.8" font-family="Times,serif" font-size="14.00">verified by Wall 2</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_compute_risk_score -->
+<g id="node2" class="node">
+<title>z_fn_compliance_audit_pipeline_compute_risk_score</title>
+<path fill="none" stroke="black" d="M2939.5,-162C2939.5,-162 2602.5,-162 2602.5,-162 2596.5,-162 2590.5,-156 2590.5,-150 2590.5,-150 2590.5,-138 2590.5,-138 2590.5,-132 2596.5,-126 2602.5,-126 2602.5,-126 2939.5,-126 2939.5,-126 2945.5,-126 2951.5,-132 2951.5,-138 2951.5,-138 2951.5,-150 2951.5,-150 2951.5,-156 2945.5,-162 2939.5,-162"/>
+<text text-anchor="middle" x="2771" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn compliance.audit_pipeline::compute_risk_score</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_compute_risk_score&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge5" class="edge">
+<title>z_fn_compliance_audit_pipeline_compute_risk_score&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M2734.57,-125.8C2706.18,-112.39 2666.6,-93.7 2636.19,-79.34"/>
+<polygon fill="black" stroke="black" points="2637.6,-76.14 2627.06,-75.03 2634.61,-82.47 2637.6,-76.14"/>
+<text text-anchor="middle" x="2745.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_level_for_step -->
+<g id="node3" class="node">
+<title>z_fn_compliance_audit_pipeline_level_for_step</title>
+<path fill="none" stroke="black" d="M2560,-162C2560,-162 2264,-162 2264,-162 2258,-162 2252,-156 2252,-150 2252,-150 2252,-138 2252,-138 2252,-132 2258,-126 2264,-126 2264,-126 2560,-126 2560,-126 2566,-126 2572,-132 2572,-138 2572,-138 2572,-150 2572,-150 2572,-156 2566,-162 2560,-162"/>
+<text text-anchor="middle" x="2412" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn compliance.audit_pipeline::level_for_step</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_level_for_step&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge8" class="edge">
+<title>z_fn_compliance_audit_pipeline_level_for_step&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M2448.22,-125.8C2476.46,-112.39 2515.82,-93.7 2546.07,-79.34"/>
+<polygon fill="black" stroke="black" points="2547.6,-82.48 2555.14,-75.03 2544.6,-76.16 2547.6,-82.48"/>
+<text text-anchor="middle" x="2566.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_log -->
+<g id="node4" class="node">
+<title>z_fn_compliance_audit_pipeline_log</title>
+<path fill="none" stroke="black" d="M2221.5,-162C2221.5,-162 2000.5,-162 2000.5,-162 1994.5,-162 1988.5,-156 1988.5,-150 1988.5,-150 1988.5,-138 1988.5,-138 1988.5,-132 1994.5,-126 2000.5,-126 2000.5,-126 2221.5,-126 2221.5,-126 2227.5,-126 2233.5,-132 2233.5,-138 2233.5,-138 2233.5,-150 2233.5,-150 2233.5,-156 2227.5,-162 2221.5,-162"/>
+<text text-anchor="middle" x="2111" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn compliance.audit_pipeline::log</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_log&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge9" class="edge">
+<title>z_fn_compliance_audit_pipeline_log&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M2200.45,-125.97C2214.68,-123.29 2229.24,-120.56 2243,-118 2303.85,-106.69 2319.02,-103.62 2380,-93 2411.19,-87.57 2445.02,-81.87 2476.26,-76.69"/>
+<polygon fill="black" stroke="black" points="2477.01,-80.11 2486.3,-75.02 2475.87,-73.21 2477.01,-80.11"/>
+<text text-anchor="middle" x="2433.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_severity_weight -->
+<g id="node5" class="node">
+<title>z_fn_compliance_audit_pipeline_severity_weight</title>
+<path fill="none" stroke="black" d="M1958.5,-162C1958.5,-162 1649.5,-162 1649.5,-162 1643.5,-162 1637.5,-156 1637.5,-150 1637.5,-150 1637.5,-138 1637.5,-138 1637.5,-132 1643.5,-126 1649.5,-126 1649.5,-126 1958.5,-126 1958.5,-126 1964.5,-126 1970.5,-132 1970.5,-138 1970.5,-138 1970.5,-150 1970.5,-150 1970.5,-156 1964.5,-162 1958.5,-162"/>
+<text text-anchor="middle" x="1804" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn compliance.audit_pipeline::severity_weight</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_severity_weight&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge14" class="edge">
+<title>z_fn_compliance_audit_pipeline_severity_weight&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M1920.68,-125.96C1940.14,-123.23 1960.13,-120.48 1979,-118 2071.31,-105.86 2094.38,-102.58 2187,-93 2257.42,-85.72 2334.85,-78.76 2402.92,-72.99"/>
+<polygon fill="black" stroke="black" points="2403.22,-76.48 2412.89,-72.15 2402.63,-69.5 2403.22,-76.48"/>
+<text text-anchor="middle" x="2240.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_finance_escrow_clamp_transfer -->
+<g id="node6" class="node">
+<title>z_fn_finance_escrow_clamp_transfer</title>
+<path fill="none" stroke="black" d="M1607.5,-162C1607.5,-162 1380.5,-162 1380.5,-162 1374.5,-162 1368.5,-156 1368.5,-150 1368.5,-150 1368.5,-138 1368.5,-138 1368.5,-132 1374.5,-126 1380.5,-126 1380.5,-126 1607.5,-126 1607.5,-126 1613.5,-126 1619.5,-132 1619.5,-138 1619.5,-138 1619.5,-150 1619.5,-150 1619.5,-156 1613.5,-162 1607.5,-162"/>
+<text text-anchor="middle" x="1494" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn finance.escrow::clamp_transfer</text>
+</g>
+<!-- z_fn_finance_escrow_clamp_transfer&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge15" class="edge">
+<title>z_fn_finance_escrow_clamp_transfer&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M1577.77,-125.95C1594.37,-122.98 1611.69,-120.15 1628,-118 1895.7,-82.67 2208.1,-68.05 2402.76,-62.06"/>
+<polygon fill="black" stroke="black" points="2402.91,-65.55 2412.8,-61.75 2402.7,-58.56 2402.91,-65.55"/>
+<text text-anchor="middle" x="1892.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_finance_escrow_main -->
+<g id="node7" class="node">
+<title>z_fn_finance_escrow_main</title>
+<path fill="none" stroke="black" d="M1338,-162C1338,-162 1180,-162 1180,-162 1174,-162 1168,-156 1168,-150 1168,-150 1168,-138 1168,-138 1168,-132 1174,-126 1180,-126 1180,-126 1338,-126 1338,-126 1344,-126 1350,-132 1350,-138 1350,-138 1350,-150 1350,-150 1350,-156 1344,-162 1338,-162"/>
+<text text-anchor="middle" x="1259" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn finance.escrow::main</text>
+</g>
+<!-- z_fn_finance_escrow_main&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge16" class="edge">
+<title>z_fn_finance_escrow_main&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M1321.11,-125.94C1333.58,-122.95 1346.65,-120.12 1359,-118 1474.29,-98.2 1504.28,-100.67 1621,-93 1892.47,-75.17 2207.31,-65.91 2402.86,-61.5"/>
+<polygon fill="black" stroke="black" points="2403.03,-65 2412.95,-61.27 2402.87,-58 2403.03,-65"/>
+<text text-anchor="middle" x="1674.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_finance_escrow_simulate_escrow_step -->
+<g id="node8" class="node">
+<title>z_fn_finance_escrow_simulate_escrow_step</title>
+<path fill="none" stroke="black" d="M1138,-162C1138,-162 864,-162 864,-162 858,-162 852,-156 852,-150 852,-150 852,-138 852,-138 852,-132 858,-126 864,-126 864,-126 1138,-126 1138,-126 1144,-126 1150,-132 1150,-138 1150,-138 1150,-150 1150,-150 1150,-156 1144,-162 1138,-162"/>
+<text text-anchor="middle" x="1001" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn finance.escrow::simulate_escrow_step</text>
+</g>
+<!-- z_fn_finance_escrow_simulate_escrow_step&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge17" class="edge">
+<title>z_fn_finance_escrow_simulate_escrow_step&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M1087.97,-125.97C1150.56,-114.48 1237.15,-100.16 1314,-93 1519.32,-73.87 2100.12,-64.06 2402.6,-60.13"/>
+<polygon fill="black" stroke="black" points="2402.85,-63.63 2412.8,-60 2402.76,-56.63 2402.85,-63.63"/>
+<text text-anchor="middle" x="1367.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_finance_settlement_accumulate_batch -->
+<g id="node9" class="node">
+<title>z_fn_finance_settlement_accumulate_batch</title>
+<path fill="none" stroke="black" d="M822,-162C822,-162 546,-162 546,-162 540,-162 534,-156 534,-150 534,-150 534,-138 534,-138 534,-132 540,-126 546,-126 546,-126 822,-126 822,-126 828,-126 834,-132 834,-138 834,-138 834,-150 834,-150 834,-156 828,-162 822,-162"/>
+<text text-anchor="middle" x="684" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn finance.settlement::accumulate_batch</text>
+</g>
+<!-- z_fn_finance_settlement_accumulate_batch&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge18" class="edge">
+<title>z_fn_finance_settlement_accumulate_batch&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M786.94,-125.96C805.57,-123.12 824.85,-120.34 843,-118 952.87,-103.84 980.43,-99.85 1091,-93 1562.33,-63.79 2118.34,-58.4 2402.73,-57.74"/>
+<polygon fill="black" stroke="black" points="2402.74,-61.24 2412.73,-57.72 2402.72,-54.24 2402.74,-61.24"/>
+<text text-anchor="middle" x="1144.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_finance_settlement_classify_round -->
+<g id="node10" class="node">
+<title>z_fn_finance_settlement_classify_round</title>
+<path fill="none" stroke="black" d="M504,-162C504,-162 256,-162 256,-162 250,-162 244,-156 244,-150 244,-150 244,-138 244,-138 244,-132 250,-126 256,-126 256,-126 504,-126 504,-126 510,-126 516,-132 516,-138 516,-138 516,-150 516,-150 516,-156 510,-162 504,-162"/>
+<text text-anchor="middle" x="380" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn finance.settlement::classify_round</text>
+</g>
+<!-- z_fn_finance_settlement_classify_round&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge19" class="edge">
+<title>z_fn_finance_settlement_classify_round&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M471.87,-125.96C489.47,-123.03 507.77,-120.23 525,-118 652.86,-101.48 685.26,-99.83 814,-93 1392.21,-62.33 2077.54,-57.82 2402.27,-57.59"/>
+<polygon fill="black" stroke="black" points="2402.73,-61.09 2412.73,-57.59 2402.72,-54.09 2402.73,-61.09"/>
+<text text-anchor="middle" x="867.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_finance_settlement_main -->
+<g id="node11" class="node">
+<title>z_fn_finance_settlement_main</title>
+<path fill="none" stroke="black" d="M213.5,-162C213.5,-162 28.5,-162 28.5,-162 22.5,-162 16.5,-156 16.5,-150 16.5,-150 16.5,-138 16.5,-138 16.5,-132 22.5,-126 28.5,-126 28.5,-126 213.5,-126 213.5,-126 219.5,-126 225.5,-132 225.5,-138 225.5,-138 225.5,-150 225.5,-150 225.5,-156 219.5,-162 213.5,-162"/>
+<text text-anchor="middle" x="121" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn finance.settlement::main</text>
+</g>
+<!-- z_fn_finance_settlement_main&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge20" class="edge">
+<title>z_fn_finance_settlement_main&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M192.2,-126C206.33,-123.02 221.09,-120.18 235,-118 351,-99.84 380.77,-99.54 498,-93 865.31,-72.5 1960.68,-62.54 2402.82,-59.26"/>
+<polygon fill="black" stroke="black" points="2402.85,-62.76 2412.82,-59.19 2402.8,-55.76 2402.85,-62.76"/>
+<text text-anchor="middle" x="551.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_finance_settlement_net_entry_value -->
+<g id="node12" class="node">
+<title>z_fn_finance_settlement_net_entry_value</title>
+<path fill="none" stroke="black" d="M5270,-162C5270,-162 5010,-162 5010,-162 5004,-162 4998,-156 4998,-150 4998,-150 4998,-138 4998,-138 4998,-132 5004,-126 5010,-126 5010,-126 5270,-126 5270,-126 5276,-126 5282,-132 5282,-138 5282,-138 5282,-150 5282,-150 5282,-156 5276,-162 5270,-162"/>
+<text text-anchor="middle" x="5140" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn finance.settlement::net_entry_value</text>
+</g>
+<!-- z_fn_finance_settlement_net_entry_value&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge21" class="edge">
+<title>z_fn_finance_settlement_net_entry_value&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M5042.84,-125.99C5024.65,-123.09 5005.77,-120.29 4988,-118 4869.79,-102.76 4840.01,-99.54 4721,-93 4346.26,-72.41 3226.98,-62.47 2779.2,-59.23"/>
+<polygon fill="black" stroke="black" points="2779.1,-55.73 2769.08,-59.16 2779.05,-62.73 2779.1,-55.73"/>
+<text text-anchor="middle" x="4959.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_finance_settlement_state_multiplier -->
+<g id="node13" class="node">
+<title>z_fn_finance_settlement_state_multiplier</title>
+<path fill="none" stroke="black" d="M4967.5,-162C4967.5,-162 4710.5,-162 4710.5,-162 4704.5,-162 4698.5,-156 4698.5,-150 4698.5,-150 4698.5,-138 4698.5,-138 4698.5,-132 4704.5,-126 4710.5,-126 4710.5,-126 4967.5,-126 4967.5,-126 4973.5,-126 4979.5,-132 4979.5,-138 4979.5,-138 4979.5,-150 4979.5,-150 4979.5,-156 4973.5,-162 4967.5,-162"/>
+<text text-anchor="middle" x="4839" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn finance.settlement::state_multiplier</text>
+</g>
+<!-- z_fn_finance_settlement_state_multiplier&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge22" class="edge">
+<title>z_fn_finance_settlement_state_multiplier&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M4742.31,-125.98C4724.6,-123.12 4706.27,-120.33 4689,-118 4581.84,-103.55 4554.93,-99.58 4447,-93 4127.09,-73.49 3183.93,-63.17 2779.08,-59.54"/>
+<polygon fill="black" stroke="black" points="2779.06,-56.04 2769.03,-59.45 2779,-63.04 2779.06,-56.04"/>
+<text text-anchor="middle" x="4663.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_tests_adversarial_negatives_log -->
+<g id="node14" class="node">
+<title>z_fn_tests_adversarial_negatives_log</title>
+<path fill="none" stroke="black" d="M4668.5,-162C4668.5,-162 4437.5,-162 4437.5,-162 4431.5,-162 4425.5,-156 4425.5,-150 4425.5,-150 4425.5,-138 4425.5,-138 4425.5,-132 4431.5,-126 4437.5,-126 4437.5,-126 4668.5,-126 4668.5,-126 4674.5,-126 4680.5,-132 4680.5,-138 4680.5,-138 4680.5,-150 4680.5,-150 4680.5,-156 4674.5,-162 4668.5,-162"/>
+<text text-anchor="middle" x="4553" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn tests.adversarial_negatives::log</text>
+</g>
+<!-- z_fn_tests_adversarial_negatives_log&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge25" class="edge">
+<title>z_fn_tests_adversarial_negatives_log&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M4466.22,-125.94C4449.59,-123.02 4432.29,-120.21 4416,-118 4293.08,-101.29 4261.86,-99.96 4138,-93 3648.6,-65.49 3070.96,-59.41 2779.47,-58.19"/>
+<polygon fill="black" stroke="black" points="2779.24,-54.69 2769.23,-58.15 2779.21,-61.69 2779.24,-54.69"/>
+<text text-anchor="middle" x="4389.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_tests_adversarial_negatives_main -->
+<g id="node15" class="node">
+<title>z_fn_tests_adversarial_negatives_main</title>
+<path fill="none" stroke="black" d="M4395.5,-162C4395.5,-162 4150.5,-162 4150.5,-162 4144.5,-162 4138.5,-156 4138.5,-150 4138.5,-150 4138.5,-138 4138.5,-138 4138.5,-132 4144.5,-126 4150.5,-126 4150.5,-126 4395.5,-126 4395.5,-126 4401.5,-126 4407.5,-132 4407.5,-138 4407.5,-138 4407.5,-150 4407.5,-150 4407.5,-156 4401.5,-162 4395.5,-162"/>
+<text text-anchor="middle" x="4273" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn tests.adversarial_negatives::main</text>
+</g>
+<!-- z_fn_tests_adversarial_negatives_main&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge26" class="edge">
+<title>z_fn_tests_adversarial_negatives_main&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M4184.12,-125.99C4165.94,-122.95 4146.89,-120.1 4129,-118 3949,-96.91 3903.04,-101.36 3722,-93 3390.54,-77.7 3004.13,-67.35 2779.56,-62.08"/>
+<polygon fill="black" stroke="black" points="2779.4,-58.58 2769.32,-61.84 2779.24,-65.58 2779.4,-58.58"/>
+<text text-anchor="middle" x="4080.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_tests_adversarial_negatives_missing_settled_arm -->
+<g id="node16" class="node">
+<title>z_fn_tests_adversarial_negatives_missing_settled_arm</title>
+<path fill="none" stroke="black" d="M4108,-162C4108,-162 3756,-162 3756,-162 3750,-162 3744,-156 3744,-150 3744,-150 3744,-138 3744,-138 3744,-132 3750,-126 3756,-126 3756,-126 4108,-126 4108,-126 4114,-126 4120,-132 4120,-138 4120,-138 4120,-150 4120,-150 4120,-156 4114,-162 4108,-162"/>
+<text text-anchor="middle" x="3932" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn tests.adversarial_negatives::missing_settled_arm</text>
+</g>
+<!-- z_fn_tests_adversarial_negatives_missing_settled_arm&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge27" class="edge">
+<title>z_fn_tests_adversarial_negatives_missing_settled_arm&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M3805.63,-125.98C3781.86,-123.08 3757.19,-120.28 3734,-118 3398.59,-85.07 3005.92,-69.44 2779.08,-62.64"/>
+<polygon fill="black" stroke="black" points="2779.17,-59.14 2769.07,-62.34 2778.96,-66.14 2779.17,-59.14"/>
+<text text-anchor="middle" x="3664.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_fn_tests_adversarial_negatives_pure_audit_leak -->
+<g id="node17" class="node">
+<title>z_fn_tests_adversarial_negatives_pure_audit_leak</title>
+<path fill="none" stroke="black" d="M3713.5,-162C3713.5,-162 3394.5,-162 3394.5,-162 3388.5,-162 3382.5,-156 3382.5,-150 3382.5,-150 3382.5,-138 3382.5,-138 3382.5,-132 3388.5,-126 3394.5,-126 3394.5,-126 3713.5,-126 3713.5,-126 3719.5,-126 3725.5,-132 3725.5,-138 3725.5,-138 3725.5,-150 3725.5,-150 3725.5,-156 3719.5,-162 3713.5,-162"/>
+<text text-anchor="middle" x="3554" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn tests.adversarial_negatives::pure_audit_leak</text>
+</g>
+<!-- z_fn_tests_adversarial_negatives_pure_audit_leak&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge28" class="edge">
+<title>z_fn_tests_adversarial_negatives_pure_audit_leak&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" d="M3438.26,-125.95C3416.6,-123.06 3394.13,-120.27 3373,-118 3170.64,-96.28 2938,-79.47 2779.43,-69.24"/>
+<polygon fill="black" stroke="black" points="2779.29,-65.72 2769.09,-68.58 2778.84,-72.71 2779.29,-65.72"/>
+<text text-anchor="middle" x="3320.5" y="-96.8" font-family="Times,serif" font-size="14.00">pure execution</text>
+</g>
+<!-- z_eff_Audit -->
+<g id="node19" class="node">
+<title>z_eff_Audit</title>
+<path fill="none" stroke="black" d="M6224.5,-270C6224.5,-270 6151.5,-270 6151.5,-270 6145.5,-270 6139.5,-264 6139.5,-258 6139.5,-258 6139.5,-246 6139.5,-246 6139.5,-240 6145.5,-234 6151.5,-234 6151.5,-234 6224.5,-234 6224.5,-234 6230.5,-234 6236.5,-240 6236.5,-246 6236.5,-246 6236.5,-258 6236.5,-258 6236.5,-264 6230.5,-270 6224.5,-270"/>
+<text text-anchor="middle" x="6188" y="-248.3" font-family="Helvetica,sans-Serif" font-size="14.00">effect Audit</text>
+</g>
+<!-- zone_b_dist_m2_gate -->
+<g id="node24" class="node">
+<title>zone_b_dist_m2_gate</title>
+<path fill="none" stroke="black" d="M6193.5,-162C6193.5,-162 5782.5,-162 5782.5,-162 5776.5,-162 5770.5,-156 5770.5,-150 5770.5,-150 5770.5,-138 5770.5,-138 5770.5,-132 5776.5,-126 5782.5,-126 5782.5,-126 6193.5,-126 6193.5,-126 6199.5,-126 6205.5,-132 6205.5,-138 6205.5,-138 6205.5,-150 6205.5,-150 6205.5,-156 6199.5,-162 6193.5,-162"/>
+<text text-anchor="middle" x="5988" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">Zone B: dist_m2 Effectful Runtime (CPS / Capability&#45;Scoped)</text>
+</g>
+<!-- z_eff_Audit&#45;&gt;zone_b_dist_m2_gate -->
+<g id="edge4" class="edge">
+<title>z_eff_Audit&#45;&gt;zone_b_dist_m2_gate</title>
+<path fill="none" stroke="black" d="M6155.87,-233.97C6121.56,-215.79 6067.08,-186.91 6029.54,-167.02"/>
+<polygon fill="black" stroke="black" points="6030.86,-163.75 6020.39,-162.16 6027.58,-169.94 6030.86,-163.75"/>
+<text text-anchor="middle" x="6195.5" y="-204.8" font-family="Times,serif" font-size="14.00">dispatched in dist_m2</text>
+</g>
+<!-- z_adapter_Audit -->
+<g id="node25" class="node">
+<title>z_adapter_Audit</title>
+<path fill="none" stroke="black" d="M6830,-162C6830,-162 6690,-162 6690,-162 6684,-162 6678,-156 6678,-150 6678,-150 6678,-138 6678,-138 6678,-132 6684,-126 6690,-126 6690,-126 6830,-126 6830,-126 6836,-126 6842,-132 6842,-138 6842,-138 6842,-150 6842,-150 6842,-156 6836,-162 6830,-162"/>
+<text text-anchor="middle" x="6760" y="-140.3" font-family="Helvetica,sans-Serif" font-size="14.00">HostAdapter&lt;Audit&gt;</text>
+</g>
+<!-- z_eff_Audit&#45;&gt;z_adapter_Audit -->
+<g id="edge3" class="edge">
+<title>z_eff_Audit&#45;&gt;z_adapter_Audit</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M6236.57,-246.18C6312.82,-238.14 6465.02,-220.12 6592,-193 6627.2,-185.48 6665.86,-174.62 6697.21,-165.13"/>
+<polygon fill="black" stroke="black" points="6698.58,-168.37 6707.12,-162.1 6696.54,-161.68 6698.58,-168.37"/>
+<text text-anchor="middle" x="6643" y="-204.8" font-family="Times,serif" font-size="14.00">handled across Zone B&#45;&gt;C</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_emit_audit -->
+<g id="node20" class="node">
+<title>z_fn_compliance_audit_pipeline_emit_audit</title>
+<path fill="none" stroke="black" d="M5591.5,-357C5591.5,-357 5318.5,-357 5318.5,-357 5312.5,-357 5306.5,-351 5306.5,-345 5306.5,-345 5306.5,-333 5306.5,-333 5306.5,-327 5312.5,-321 5318.5,-321 5318.5,-321 5591.5,-321 5591.5,-321 5597.5,-321 5603.5,-327 5603.5,-333 5603.5,-333 5603.5,-345 5603.5,-345 5603.5,-351 5597.5,-357 5591.5,-357"/>
+<text text-anchor="middle" x="5455" y="-335.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn compliance.audit_pipeline::emit_audit</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_emit_audit&#45;&gt;z_eff_Audit -->
+<g id="edge6" class="edge">
+<title>z_fn_compliance_audit_pipeline_emit_audit&#45;&gt;z_eff_Audit</title>
+<path fill="none" stroke="black" d="M5594.72,-320.97C5681.62,-310.68 5795.72,-297.72 5897,-288 5998.18,-278.29 6024.84,-287.31 6125,-270 6126.47,-269.75 6127.95,-269.47 6129.44,-269.19"/>
+<polygon fill="black" stroke="black" points="6130.31,-272.58 6139.36,-267.08 6128.85,-265.73 6130.31,-272.58"/>
+<text text-anchor="middle" x="5934.5" y="-291.8" font-family="Times,serif" font-size="14.00">with Audit</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_emit_audit&#45;&gt;zone_b_dist_m2_gate -->
+<g id="edge7" class="edge">
+<title>z_fn_compliance_audit_pipeline_emit_audit&#45;&gt;zone_b_dist_m2_gate</title>
+<path fill="none" stroke="black" d="M5484.47,-320.94C5524.04,-298.58 5597.01,-259.25 5663,-234 5740.95,-204.17 5832.97,-179.95 5899.15,-164.34"/>
+<polygon fill="black" stroke="black" points="5900.19,-167.69 5909.14,-162.01 5898.6,-160.88 5900.19,-167.69"/>
+<text text-anchor="middle" x="5729.5" y="-248.3" font-family="Times,serif" font-size="14.00">effectful execution</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_main -->
+<g id="node21" class="node">
+<title>z_fn_compliance_audit_pipeline_main</title>
+<path fill="none" stroke="black" d="M6213.5,-357C6213.5,-357 5978.5,-357 5978.5,-357 5972.5,-357 5966.5,-351 5966.5,-345 5966.5,-345 5966.5,-333 5966.5,-333 5966.5,-327 5972.5,-321 5978.5,-321 5978.5,-321 6213.5,-321 6213.5,-321 6219.5,-321 6225.5,-327 6225.5,-333 6225.5,-333 6225.5,-345 6225.5,-345 6225.5,-351 6219.5,-357 6213.5,-357"/>
+<text text-anchor="middle" x="6096" y="-335.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn compliance.audit_pipeline::main</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_main&#45;&gt;z_eff_Audit -->
+<g id="edge10" class="edge">
+<title>z_fn_compliance_audit_pipeline_main&#45;&gt;z_eff_Audit</title>
+<path fill="none" stroke="black" d="M6114.62,-320.8C6128.21,-308.24 6146.82,-291.05 6161.89,-277.12"/>
+<polygon fill="black" stroke="black" points="6164.44,-279.53 6169.41,-270.18 6159.69,-274.39 6164.44,-279.53"/>
+<text text-anchor="middle" x="6184.5" y="-291.8" font-family="Times,serif" font-size="14.00">with Audit</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_main&#45;&gt;zone_b_dist_m2_gate -->
+<g id="edge11" class="edge">
+<title>z_fn_compliance_audit_pipeline_main&#45;&gt;zone_b_dist_m2_gate</title>
+<path fill="none" stroke="black" d="M6056.42,-320.97C6035.33,-309.71 6011.11,-292.8 5998,-270 5980.73,-239.98 5981.06,-199 5983.79,-172.27"/>
+<polygon fill="black" stroke="black" points="5987.29,-172.45 5985.01,-162.1 5980.34,-171.62 5987.29,-172.45"/>
+<text text-anchor="middle" x="6064.5" y="-248.3" font-family="Times,serif" font-size="14.00">effectful execution</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_run_audit_batch -->
+<g id="node22" class="node">
+<title>z_fn_compliance_audit_pipeline_run_audit_batch</title>
+<path fill="none" stroke="black" d="M6568,-357C6568,-357 6256,-357 6256,-357 6250,-357 6244,-351 6244,-345 6244,-345 6244,-333 6244,-333 6244,-327 6250,-321 6256,-321 6256,-321 6568,-321 6568,-321 6574,-321 6580,-327 6580,-333 6580,-333 6580,-345 6580,-345 6580,-351 6574,-357 6568,-357"/>
+<text text-anchor="middle" x="6412" y="-335.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn compliance.audit_pipeline::run_audit_batch</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_run_audit_batch&#45;&gt;z_eff_Audit -->
+<g id="edge12" class="edge">
+<title>z_fn_compliance_audit_pipeline_run_audit_batch&#45;&gt;z_eff_Audit</title>
+<path fill="none" stroke="black" d="M6346.27,-320.94C6328.46,-315.75 6309.33,-309.64 6292,-303 6270.88,-294.9 6248.15,-284.22 6229.35,-274.81"/>
+<polygon fill="black" stroke="black" points="6230.69,-271.56 6220.18,-270.17 6227.52,-277.81 6230.69,-271.56"/>
+<text text-anchor="middle" x="6329.5" y="-291.8" font-family="Times,serif" font-size="14.00">with Audit</text>
+</g>
+<!-- z_fn_compliance_audit_pipeline_run_audit_batch&#45;&gt;zone_b_dist_m2_gate -->
+<g id="edge13" class="edge">
+<title>z_fn_compliance_audit_pipeline_run_audit_batch&#45;&gt;zone_b_dist_m2_gate</title>
+<path fill="none" stroke="black" d="M6400.72,-320.75C6380.2,-290.94 6333.71,-230.17 6278,-201 6246.13,-184.31 6209.95,-172.56 6174.22,-164.3"/>
+<polygon fill="black" stroke="black" points="6174.67,-160.82 6164.15,-162.06 6173.15,-167.65 6174.67,-160.82"/>
+<text text-anchor="middle" x="6425.5" y="-248.3" font-family="Times,serif" font-size="14.00">effectful execution</text>
+</g>
+<!-- z_fn_tests_adversarial_negatives_effectful_sink -->
+<g id="node23" class="node">
+<title>z_fn_tests_adversarial_negatives_effectful_sink</title>
+<path fill="none" stroke="black" d="M5936,-357C5936,-357 5634,-357 5634,-357 5628,-357 5622,-351 5622,-345 5622,-345 5622,-333 5622,-333 5622,-327 5628,-321 5634,-321 5634,-321 5936,-321 5936,-321 5942,-321 5948,-327 5948,-333 5948,-333 5948,-345 5948,-345 5948,-351 5942,-357 5936,-357"/>
+<text text-anchor="middle" x="5785" y="-335.3" font-family="Helvetica,sans-Serif" font-size="14.00">fn tests.adversarial_negatives::effectful_sink</text>
+</g>
+<!-- z_fn_tests_adversarial_negatives_effectful_sink&#45;&gt;z_eff_Audit -->
+<g id="edge23" class="edge">
+<title>z_fn_tests_adversarial_negatives_effectful_sink&#45;&gt;z_eff_Audit</title>
+<path fill="none" stroke="black" d="M5878.8,-320.97C5947.28,-308.12 6042.22,-289.42 6125,-270 6126.45,-269.66 6127.91,-269.31 6129.39,-268.95"/>
+<polygon fill="black" stroke="black" points="6130.38,-272.31 6139.24,-266.5 6128.69,-265.52 6130.38,-272.31"/>
+<text text-anchor="middle" x="6078.5" y="-291.8" font-family="Times,serif" font-size="14.00">with Audit</text>
+</g>
+<!-- z_fn_tests_adversarial_negatives_effectful_sink&#45;&gt;zone_b_dist_m2_gate -->
+<g id="edge24" class="edge">
+<title>z_fn_tests_adversarial_negatives_effectful_sink&#45;&gt;zone_b_dist_m2_gate</title>
+<path fill="none" stroke="black" d="M5783.78,-320.97C5783.75,-310.9 5784.96,-298.16 5790,-288 5819.41,-228.7 5886.57,-188.55 5934.51,-166.25"/>
+<polygon fill="black" stroke="black" points="5936.16,-169.34 5943.82,-162.02 5933.27,-162.96 5936.16,-169.34"/>
+<text text-anchor="middle" x="5895.5" y="-248.3" font-family="Times,serif" font-size="14.00">effectful execution</text>
+</g>
+<!-- zone_b_dist_m2_gate&#45;&gt;zone_a_core_m0_gate -->
+<g id="edge29" class="edge">
+<title>zone_b_dist_m2_gate&#45;&gt;zone_a_core_m0_gate</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M5770.21,-129.48C5573.48,-117.81 5275.97,-101.53 5017,-93 4183.04,-65.52 3187.12,-59.61 2779.23,-58.34"/>
+<polygon fill="black" stroke="black" points="2779.12,-54.84 2769.11,-58.31 2779.1,-61.84 2779.12,-54.84"/>
+<text text-anchor="middle" x="5489.5" y="-96.8" font-family="Times,serif" font-size="14.00">Zero&#45;Contamination Pure Step ABI</text>
+</g>
+<!-- zone_c_host_adapter_gate -->
+<g id="node26" class="node">
+<title>zone_c_host_adapter_gate</title>
+<path fill="none" stroke="black" d="M7051.5,-75C7051.5,-75 6616.5,-75 6616.5,-75 6610.5,-75 6604.5,-69 6604.5,-63 6604.5,-63 6604.5,-51 6604.5,-51 6604.5,-45 6610.5,-39 6616.5,-39 6616.5,-39 7051.5,-39 7051.5,-39 7057.5,-39 7063.5,-45 7063.5,-51 7063.5,-51 7063.5,-63 7063.5,-63 7063.5,-69 7057.5,-75 7051.5,-75"/>
+<text text-anchor="middle" x="6834" y="-53.3" font-family="Helvetica,sans-Serif" font-size="14.00">Zone C: Typed HostAdapter (Ingress Taint &amp; Panic Containment)</text>
+</g>
+<!-- zone_b_dist_m2_gate&#45;&gt;zone_c_host_adapter_gate -->
+<g id="edge30" class="edge">
+<title>zone_b_dist_m2_gate&#45;&gt;zone_c_host_adapter_gate</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M6157.42,-125.98C6301.45,-111.51 6507.64,-90.79 6654.48,-76.04"/>
+<polygon fill="black" stroke="black" points="6654.9,-79.51 6664.5,-75.03 6654.2,-72.55 6654.9,-79.51"/>
+<text text-anchor="middle" x="6577" y="-96.8" font-family="Times,serif" font-size="14.00">Taint&#45;Checked Capability Bridge</text>
+</g>
+<!-- z_adapter_Audit&#45;&gt;zone_c_host_adapter_gate -->
+<g id="edge1" class="edge">
+<title>z_adapter_Audit&#45;&gt;zone_c_host_adapter_gate</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M6774.98,-125.8C6785.71,-113.47 6800.33,-96.68 6812.33,-82.89"/>
+<polygon fill="black" stroke="black" points="6815.12,-85.02 6819.05,-75.18 6809.84,-80.42 6815.12,-85.02"/>
+<text text-anchor="middle" x="6872" y="-96.8" font-family="Times,serif" font-size="14.00">panic&#45;contained FFI</text>
+</g>
+</g>
+</svg>

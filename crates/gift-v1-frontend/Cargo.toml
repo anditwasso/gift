@@ -1,0 +1,21 @@
+[package]
+name = "gift-v1-frontend"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+gift-kernel-checker = { path = "../gift-kernel-checker" }
+gift-vm = { path = "../gift-vm" }
+pretty = "0.12.5"
+rowan = "0.16.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+unicode-bidi = "0.3.18"
+unicode-ident = "1.0.27"
+unicode-normalization = "0.1.26"
+
+[lib]
+path = "src/lib.rs"

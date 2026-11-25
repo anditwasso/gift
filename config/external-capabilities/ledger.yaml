@@ -3,7 +3,7 @@ status: revalidation-required
 binding:
   repository: sec-platform/sec
 policy:
-  owner: docs/架构/实现供给与替换.md
+  owner: docs/archive/sec_original_design/架构/实现供给与替换.md
 providers:
   - id: github-actions-local-runner
     category: workflow-runtime

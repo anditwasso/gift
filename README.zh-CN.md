@@ -1,51 +1,25 @@
-<!-- CTO-BOUNDARY-SSOT -->
-> **架构边界与单一权威声明（见 `BOUNDARY_MANIFEST.json`）**
-> - **唯一活跃编译内核**：`crates/gift-author-kernel/`（根目录 `Cargo.toml` 直接驱动 `cargo test` / `cargo build --bin gift-author-kernel`），通过 `--emit-m0` 提供 Rust + JS 双目标编译与 5 路 `M0BoundaryVerdict`。
-> - **历史方案完整隔离保存**：原有 TypeScript 控制面（`src/`、`tests/`、`package.json`、`tools/documentation/`）与 Rust 第 1 代 `/2` 原型（`src/lib.rs::compile`、`model.rs`、`typescript.rs`）均**原地冻结完整保存、零删除**，不与活跃 M0 内核形成反向依赖。
-> - **高频参考库**：`docs/`、`schema/`、`examples/` 完整保留供随时查阅与回归校验。
+# Gift 语言统一工程单仓（Unified Monorepo）
 
-# Gift — Engineering Workspace Compiler
+> **权威入口提示**：本仓库是 Gift 语言形式化规范、Lean 4.36.0 机械证明、Rust 2024 零 `unsafe` 编译器与工程治理控制面的唯一单仓（SSOT）。核心规范声明边界见 [`.documentation/baseline.json`](.documentation/baseline.json) 与 [`docs/README.md`](docs/README.md)。
 
-[English](README.md)
+## 四层严格单向主从架构
 
-Gift 是一套面向软件工程的本地优先开发与编译系统：把工程目标、可持续维护的作者内容和可用实现连接起来，形成具有明确来源与边界的目标工程，并支持持续修改、检查及明确获准的运行与交付。
+1. **层 1 · 唯一设计规范权威（SSOT）**：[`docs/spec/`](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)（`M1`–`M5`）与 [`docs/adr/`](docs/adr/README.md)。
+2. **层 2 · 形式化证明（Lean 4.36.0）**：`proofs/lean4/`（含全部 `Gift01`–`Gift49`+ 定理模块）。
+3. **层 3 · 下位编译器实现（Rust 2024，`#![forbid(unsafe_code)]`）**：`crates/`（含 `gift-v1-frontend`、`gift-cli` 统一二进制 `giftc` 及 `gate01`–`gate64`）。
+4. **层 0 · 只读自动投影**：[`llms.txt`](llms.txt) 与 [`docs/MASTER_STATUS_TABLE.md`](docs/MASTER_STATUS_TABLE.md)（由 `giftc docs-sync` 消费 `blake3` 哈希自动计算，严禁手写），配合 [`docs/engineering/`](docs/engineering/ARCHITECTURE_STANDARD.md) ISO/IEC/IEEE 42010 SVG 视图。
 
-项目目前处于**开发预览阶段**。现有源码示例、使用入口和限制见 [PROJECT_STATUS.md](PROJECT_STATUS.md)。
+## 历史设计与演进归档（物理隔离，只读对照）
 
-仓库沿用历史名称 `sec`，该名称不是当前项目定义的缩写。设计目标是让人和 AI 表达需求、行为和约束，复用现有语言、库与工具生成传统源码；新建软件和维护现有工程都在范围内。
+- [归档总索引](docs/archive/00_ARCHIVE_INDEX.md)
+- [原 `sec` 工程设计文档（272 篇）与根快照](docs/archive/sec_original_design/README.md)
+- [原 `sec` 替代草案与草稿封存（109 篇）](docs/archive/sec_alternatives/README.md)
+- [仓库开发与维护现行规范（Layer B）](docs/维护/README.md)
 
-## 系统怎样工作
+## 快速验证命令
 
-新工程从作者明确的目标、约束和定义进入；已有工程从准确捕获的源码、依赖及其他资产进入。两条路径经过相同的语义解释、实现选择和目标生成责任；生成结果需要实际写入或运行时，再由执行层处理准入、操作身份、读回与恢复。检查按所声明的性质和作用前提在相应边界发生，不等到发布结束才开始。
-
-任务在接受的结果处结束：分析、设计候选、内存源码、完整产物、已结算操作和已验证交付各有自己的完成条件。只要求分析或生成时，不额外保存、执行或发布。
-
-## 核心边界
-
-Gift 不是低代码运行时、模板市场或自由式整仓 AI 编码器。文件、生成结果、测试、工具输出与 AI 陈述不会因为存在就自动取得权威；其身份、来源、范围、作用与证据必须在实际消费边界保持明确。
-
-作者内容、语义解释、编译、保证评价、外部作用、恢复和发布由不同责任承担。计划不签发写权限，生成不证明采用，进程退出不证明外部作用已经结算；真实外部作用还须回读。规范描述目标设计，具体能力的实现与验证状态需要分别核对。
-
-## 阅读入口
-
-| 需要了解什么 | 入口 |
-|---|---|
-| **全仓总纲（声明式意图语言与六层单一真源）** | **[Gift 工程总纲](docs/架构/全仓总纲与意图语言统一架构.md)** |
-| 产品范围、目标与完整约束 | [产品](docs/产品/README.md) |
-| 系统怎样分责并与环境协作 | [总体架构](docs/架构/总体设计.md) |
-| 查找子系统、接口或具体设计 | [文档主题](docs/README.md) · [任务路线](docs/任务路线.md) |
-| 查看作者成果和完整范本 | [成品详解](docs/作者/成品/README.md) · [实际作者源](examples/开发成品/README.md) |
-| 为什么采用、还有什么未决 | [设计决定](docs/决策/README.md) · [未决状态](docs/状态/README.md) |
-| 修改和交付规范 | [维护](docs/维护/README.md) |
-
-需要把分散的主题作为**一整套同版本设计**阅读、审查或生成离线单文件时，直接进入[整套设计入口与责任交接](docs/README.md#unified-design-reading-delivery)。它索引所有现行机制，并给出仓库内已有的HTML构建命令；生成HTML是只读派生，不是第二套可写规范。历史依据只从[封存来源](alternatives/本地草稿封存/README.md)按需读取，不要求用旧ZIP拼回当前设计。
-
-根目录的英文 README、[架构概览](ARCHITECTURE.md)和[项目状态](PROJECT_STATUS.md)是面向公共读者的投影，不建立第二套设计权威。规范责任仍由 `docs/**` 中的实际正文承担；源边界和稳定文档身份由 `.documentation/**` 中的输入声明，普通核验读取真实源，交付时才在目标包生成源清单和要求索引，不要求每次编辑刷新或提交这些派生文件。
-
-## 状态、开发与开源
-
-仓库核心主线为 **Gift 声明式意图语言**（结构化语义真源 + 同源极简声明式投影，见[工程总纲](docs/架构/全仓总纲与意图语言统一架构.md)与[第一层语言](docs/作者/第一层语言.md)），包含纯确定性 Rust 作者编译内核（`crates/gift-author-kernel/`）、TypeScript 宿主实现（`src/`）、32 专业族研究承接检查（`check_research_inheritance.py`）、测试、设计规范与范本。各项能力的实现与验证进度不同，目前尚未声明稳定公共 API。
-
-开发规则见 [AGENTS.md](AGENTS.md)，贡献说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。仓库自有的软件、测试、工具、可执行范本以及构建和工作流材料采用 [MPL-2.0](LICENSE)；仓库自有的文档与规范采用 [CC BY 4.0](LICENSES/CC-BY-4.0.txt)。准确范围、署名和引用方式见[许可证映射](LICENSES/README.md)、[作者](AUTHORS.md)与[引用元数据](CITATION.cff)。
-
-MPL-2.0 不附加 Exhibit B。仅使用 Gift 处理其他工程，不会自动让目标工程或生成结果受 MPL 约束；实际复制的 Gift 实现材料继续保留原许可证。第三方内容仍适用其自身许可证与声明。
+```bash
+cargo test --offline --workspace
+cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot
+bun run docs:doctor
+```

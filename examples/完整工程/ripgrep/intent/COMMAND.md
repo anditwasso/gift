@@ -14,7 +14,7 @@
 | 允许的变化 | 约定范围内可变的文件/终端/IO 环境、并行文件结果次序、失败及取消 | 同一合格策略必须在线遵守可得信息；不能事后从不同实现各取一个结果 |
 | 正常功能和结束 | 合法输入下应提供所选模式的功能，错误/直接退出保留各自条件与清理区别 | 取得实现及目标接合；不能用全部失败或永不返回满足只有安全约束的空合同 |
 
-这复用[已有要求的观察与实现语义](../../../../docs/作者/第一层语言.md#first-layer-denotation-and-realizability)及[需求与实现分工](../../../../docs/作者/需求含义与实现责任.md#intent-primary-correction)。源码中的相同类型、相同字段名和合取条款次序都不创造这些关系。`req:composite` 可以把已解释要求绑定同一主体，但其静态 `when/forEach` 不能执行未来 argv 或 IO 的运行分支；不为本产品另设一个按 Rust 构造扩大的普通语言。
+这复用[已有要求的观察与实现语义](../../../../docs/archive/sec_original_design/作者/第一层语言.md#first-layer-denotation-and-realizability)及[需求与实现分工](../../../../docs/archive/sec_original_design/作者/需求含义与实现责任.md#intent-primary-correction)。源码中的相同类型、相同字段名和合取条款次序都不创造这些关系。`req:composite` 可以把已解释要求绑定同一主体，但其静态 `when/forEach` 不能执行未来 argv 或 IO 的运行分支；不为本产品另设一个按 Rust 构造扩大的普通语言。
 
 ## 输入决定与可观察准备边界
 
@@ -102,7 +102,7 @@ Search/Files 取得正常完成结果后，按该定义的 SearchOrFiles 分支�
 | globset 合同 | 通过真实的库使用与路径筛选关系接到同一候选；库的公开 API 根独立保留 | 机器解释、完整公开边界和实际使用映射；仅 import 库根不完成接合 |
 | JSON 消息格式 | JSON 模式和库 printer 选择各自的准确 Schema 入口，消息的路径、字节、偏移与统计来自同次真实搜索 | Schema 可检查单条值；消息可达性、流及部分写入、完整搜索和目标观察仍由真实关系闭合 |
 | RequestedExit | 上述同次模式结果、错误累计或实际失败位置产生唯一相符原因 | 结果生产与实际进程终结、目标清理/输出行为 |
-| 共同要求编译 | 按实际 Definition/Meaning/Requirement 路径接合；采用 Rule 时，真实字段和主体绑定沿[规则含义接合](../../../../docs/编译/内核/领域方法与整体根.md#bound-meaning-method)贡献同一产品含义 | 本产品的准确输入/观察定义及真实固定解释内容；未发布的观察细化不算已可用算法，不能预填 methodRef |
+| 共同要求编译 | 按实际 Definition/Meaning/Requirement 路径接合；采用 Rule 时，真实字段和主体绑定沿[规则含义接合](../../../../docs/archive/sec_original_design/编译/内核/领域方法与整体根.md#bound-meaning-method)贡献同一产品含义 | 本产品的准确输入/观察定义及真实固定解释内容；未发布的观察细化不算已可用算法，不能预填 methodRef |
 | 实现与 Target | 消费同一接受关系、输出根和相交保持义务，取得合格实现并生成实际命令 | 完整搜索/呈现供给、Rust 命令根与工程装配；生产实现不在本次实施范围 |
 
 “同一次调用的开放行为关系”可以复用于其他 CLI、服务请求和库会话；它不是把它们强制变成相同退出码或同一消息协议。`rg` 的具体模式、错误和统计政策仍属于这里及其被引用定义。现有区间示例的 Command 限定单个 UTF-8 stdin 数组、不读取 cwd 文件，不能成为本产品的默认合同；`product:system`、额外 Goal 或 workflow 包装也不能补出缺失含义。

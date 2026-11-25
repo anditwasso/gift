@@ -51,7 +51,7 @@ fn main() {
     output.push_str("];\n");
     output.push_str("pub const RULE_CAPTURE: &[(&str, &[u8])] = &[\n");
     let mut rule_paths=BTreeSet::from([
-        "crates/gift-author-kernel/Cargo.lock".to_owned(), "crates/gift-author-kernel/Cargo.toml".to_owned(),
+        "Cargo.lock".to_owned(), "crates/gift-author-kernel/Cargo.toml".to_owned(),
         "crates/gift-author-kernel/build.rs".to_owned(), "schema/source/binding-lock-1.schema.json".to_owned()]);
     collect_rule_sources(&root,&root.join("crates/gift-author-kernel/src"),&mut rule_paths);
     for path in rule_paths {

@@ -1,0 +1,34 @@
+use std.{auth, db, decimal, outbox, observe}
+type PosCents = Decimal<2> when self > 0.00
+type LedgerErr = | SameAccount | NotFound | InsufficientFunds | Overflow
+type TransferErr = | ..LedgerErr | Auth(AuthErr) | Db(DbErr) | Outbox(OutboxErr)
+type Receipt = | Posted(TxId, PosCents) | Duplicate(TxId)
+effect LedgerOps = Auth + Db + Outbox + Observe
+
+design Ledger(shard: ShardId) in Db {
+  var balances: Map<AccountId, Decimal<2>>
+  var applied: Set<TxId>
+  on transfer(id: TxId, from: AccountId, to: AccountId, amt: PosCents) -> Receipt ! LedgerErr when from != to else .SameAccount {
+    if !applied.insert(id) { return .Duplicate(id) }
+    let (src, dst) = (balances[from] ?? fail .NotFound, balances[to] ?? fail .NotFound)
+    if src < amt { fail .InsufficientFunds }
+    balances[from] = src -? amt; balances[to] = dst +? amt
+    .Posted(id, amt)
+  }
+}
+
+export fn post_transfer(actor: Principal<Teller>, shard: ShardId, id: TxId, from: AccountId, to: AccountId, amt: PosCents) with LedgerOps -> Receipt ! TransferErr {
+  Auth.require(actor, .Debit(shard, from))?
+  with Observe.span("ledger.transfer"), Db.tx(.Shard(shard)) {
+    var ledger = Ledger.load(shard)?
+    let out = ledger.transfer(id, from, to, amt)?
+    if out is .Posted(_, _) { Outbox.emit(.Transferred { id, shard, from, to, amt })? }
+    out
+  }
+}
+
+spec LedgerLaws on Ledger {
+  conserves balances.values().sum() residual 0.00
+  must balances.values().all(b => b >= 0.00)
+  on transfer { must old(applied.contains(id)) ==> balances == old(balances) }
+}

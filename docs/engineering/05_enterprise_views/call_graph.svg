@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1428pt" height="618pt"
+ viewBox="0.00 0.00 1428.00 618.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 614)">
+<title>call_graph</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-614 1424,-614 1424,4 -4,4"/>
+<g id="clust1" class="cluster">
+<title>cluster_mod_compliance_audit_pipeline</title>
+<polygon fill="none" stroke="black" points="38.5,-8 38.5,-137 1412,-137 1412,-8 38.5,-8"/>
+<text text-anchor="middle" x="725.25" y="-121.8" font-family="Times,serif" font-size="14.00">compliance.audit_pipeline</text>
+</g>
+<g id="clust2" class="cluster">
+<title>cluster_mod_effect_audit</title>
+<polygon fill="none" stroke="black" points="943,-145 943,-220 1120,-220 1120,-145 943,-145"/>
+<text text-anchor="middle" x="1031.5" y="-204.8" font-family="Times,serif" font-size="14.00">effect::Audit</text>
+</g>
+<g id="clust3" class="cluster">
+<title>cluster_mod_finance_escrow</title>
+<polygon fill="none" stroke="black" points="8,-336 8,-465 798.5,-465 798.5,-336 8,-336"/>
+<text text-anchor="middle" x="403.25" y="-449.8" font-family="Times,serif" font-size="14.00">finance.escrow</text>
+</g>
+<g id="clust4" class="cluster">
+<title>cluster_mod_finance_settlement</title>
+<polygon fill="none" stroke="black" points="38.5,-473 38.5,-602 1137,-602 1137,-473 38.5,-473"/>
+<text text-anchor="middle" x="587.75" y="-586.8" font-family="Times,serif" font-size="14.00">finance.settlement</text>
+</g>
+<g id="clust5" class="cluster">
+<title>cluster_mod_tests_adversarial_negatives</title>
+<polygon fill="none" stroke="black" points="323,-145 323,-328 813,-328 813,-145 323,-145"/>
+<text text-anchor="middle" x="568" y="-312.8" font-family="Times,serif" font-size="14.00">tests.adversarial_negatives</text>
+</g>
+<!-- fn_compliance_audit_pipeline_compute_risk_score -->
+<g id="node1" class="node">
+<title>fn_compliance_audit_pipeline_compute_risk_score</title>
+<path fill="none" stroke="black" d="M1127,-52C1127,-52 936,-52 936,-52 930,-52 924,-46 924,-40 924,-40 924,-28 924,-28 924,-22 930,-16 936,-16 936,-16 1127,-16 1127,-16 1133,-16 1139,-22 1139,-28 1139,-28 1139,-40 1139,-40 1139,-46 1133,-52 1127,-52"/>
+<text text-anchor="middle" x="1031.5" y="-31.5" font-family="Helvetica,sans-Serif" font-size="10.00">compute_risk_score\nin:1 | out:1 | ZoneA</text>
+</g>
+<!-- fn_compliance_audit_pipeline_severity_weight -->
+<g id="node7" class="node">
+<title>fn_compliance_audit_pipeline_severity_weight</title>
+<path fill="none" stroke="black" d="M1392,-68C1392,-68 1220,-68 1220,-68 1214,-68 1208,-62 1208,-56 1208,-56 1208,-44 1208,-44 1208,-38 1214,-32 1220,-32 1220,-32 1392,-32 1392,-32 1398,-32 1404,-38 1404,-44 1404,-44 1404,-56 1404,-56 1404,-62 1398,-68 1392,-68"/>
+<text text-anchor="middle" x="1306" y="-47.5" font-family="Helvetica,sans-Serif" font-size="10.00">severity_weight\nin:2 | out:0 | ZoneA</text>
+</g>
+<!-- fn_compliance_audit_pipeline_compute_risk_score&#45;&gt;fn_compliance_audit_pipeline_severity_weight -->
+<g id="edge1" class="edge">
+<title>fn_compliance_audit_pipeline_compute_risk_score&#45;&gt;fn_compliance_audit_pipeline_severity_weight</title>
+<path fill="none" stroke="black" d="M1139.03,-40.25C1158.35,-41.39 1178.51,-42.57 1197.85,-43.71"/>
+<polygon fill="black" stroke="black" points="1197.69,-47.21 1207.88,-44.3 1198.1,-40.22 1197.69,-47.21"/>
+<text text-anchor="middle" x="1173.5" y="-46.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_compliance_audit_pipeline_emit_audit -->
+<g id="node2" class="node">
+<title>fn_compliance_audit_pipeline_emit_audit</title>
+<path fill="none" stroke="black" d="M768,-52C768,-52 622,-52 622,-52 616,-52 610,-46 610,-40 610,-40 610,-28 610,-28 610,-22 616,-16 622,-16 622,-16 768,-16 768,-16 774,-16 780,-22 780,-28 780,-28 780,-40 780,-40 780,-46 774,-52 768,-52"/>
+<text text-anchor="middle" x="695" y="-31.5" font-family="Helvetica,sans-Serif" font-size="10.00">emit_audit\nin:1 | out:3 | ZoneB</text>
+</g>
+<!-- fn_compliance_audit_pipeline_emit_audit&#45;&gt;fn_compliance_audit_pipeline_compute_risk_score -->
+<g id="edge2" class="edge">
+<title>fn_compliance_audit_pipeline_emit_audit&#45;&gt;fn_compliance_audit_pipeline_compute_risk_score</title>
+<path fill="none" stroke="black" d="M780.41,-34C820.81,-34 869.84,-34 913.74,-34"/>
+<polygon fill="black" stroke="black" points="913.9,-37.5 923.9,-34 913.9,-30.5 913.9,-37.5"/>
+<text text-anchor="middle" x="864.5" y="-37.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_compliance_audit_pipeline_emit_audit&#45;&gt;fn_compliance_audit_pipeline_severity_weight -->
+<g id="edge3" class="edge">
+<title>fn_compliance_audit_pipeline_emit_audit&#45;&gt;fn_compliance_audit_pipeline_severity_weight</title>
+<path fill="none" stroke="black" d="M780.26,-47.44C794.5,-49.48 809.16,-51.42 823,-53 985.11,-71.52 1027.06,-70.48 1190,-62 1192.54,-61.87 1195.12,-61.72 1197.71,-61.56"/>
+<polygon fill="black" stroke="black" points="1198.07,-65.04 1207.81,-60.86 1197.59,-58.06 1198.07,-65.04"/>
+<text text-anchor="middle" x="1031.5" y="-71.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- port_audit_log -->
+<g id="node8" class="node">
+<title>port_audit_log</title>
+<path fill="none" stroke="black" d="M1100,-189C1100,-189 963,-189 963,-189 957,-189 951,-183 951,-177 951,-177 951,-165 951,-165 951,-159 957,-153 963,-153 963,-153 1100,-153 1100,-153 1106,-153 1112,-159 1112,-165 1112,-165 1112,-177 1112,-177 1112,-183 1106,-189 1100,-189"/>
+<text text-anchor="middle" x="1031.5" y="-168.5" font-family="Helvetica,sans-Serif" font-size="10.00">Audit.log\nin:3 | out:0 | ZoneB</text>
+</g>
+<!-- fn_compliance_audit_pipeline_emit_audit&#45;&gt;port_audit_log -->
+<g id="edge4" class="edge">
+<title>fn_compliance_audit_pipeline_emit_audit&#45;&gt;port_audit_log</title>
+<path fill="none" stroke="black" d="M780,-42.09C792.15,-46.3 803.67,-52.36 813,-61 823.93,-71.13 813.23,-81.75 823,-93 855.58,-130.53 877.47,-123.53 924,-141 932.45,-144.17 941.39,-147.19 950.35,-150.01"/>
+<polygon fill="black" stroke="black" points="949.48,-153.4 960.06,-152.98 951.53,-146.71 949.48,-153.4"/>
+<text text-anchor="middle" x="864.5" y="-138.8" font-family="Times,serif" font-size="14.00">effect:Audit</text>
+</g>
+<!-- fn_compliance_audit_pipeline_level_for_step -->
+<g id="node3" class="node">
+<title>fn_compliance_audit_pipeline_level_for_step</title>
+<path fill="none" stroke="black" d="M776.5,-106C776.5,-106 613.5,-106 613.5,-106 607.5,-106 601.5,-100 601.5,-94 601.5,-94 601.5,-82 601.5,-82 601.5,-76 607.5,-70 613.5,-70 613.5,-70 776.5,-70 776.5,-70 782.5,-70 788.5,-76 788.5,-82 788.5,-82 788.5,-94 788.5,-94 788.5,-100 782.5,-106 776.5,-106"/>
+<text text-anchor="middle" x="695" y="-85.5" font-family="Helvetica,sans-Serif" font-size="10.00">level_for_step\nin:1 | out:0 | ZoneA</text>
+</g>
+<!-- fn_compliance_audit_pipeline_log -->
+<g id="node4" class="node">
+<title>fn_compliance_audit_pipeline_log</title>
+<path fill="none" stroke="black" d="M172.5,-106C172.5,-106 63.5,-106 63.5,-106 57.5,-106 51.5,-100 51.5,-94 51.5,-94 51.5,-82 51.5,-82 51.5,-76 57.5,-70 63.5,-70 63.5,-70 172.5,-70 172.5,-70 178.5,-70 184.5,-76 184.5,-82 184.5,-82 184.5,-94 184.5,-94 184.5,-100 178.5,-106 172.5,-106"/>
+<text text-anchor="middle" x="118" y="-85.5" font-family="Helvetica,sans-Serif" font-size="10.00">log\nin:0 | out:0 | ZoneA</text>
+</g>
+<!-- fn_compliance_audit_pipeline_main -->
+<g id="node5" class="node">
+<title>fn_compliance_audit_pipeline_main</title>
+<path fill="none" stroke="black" d="M177.5,-52C177.5,-52 58.5,-52 58.5,-52 52.5,-52 46.5,-46 46.5,-40 46.5,-40 46.5,-28 46.5,-28 46.5,-22 52.5,-16 58.5,-16 58.5,-16 177.5,-16 177.5,-16 183.5,-16 189.5,-22 189.5,-28 189.5,-28 189.5,-40 189.5,-40 189.5,-46 183.5,-52 177.5,-52"/>
+<text text-anchor="middle" x="118" y="-31.5" font-family="Helvetica,sans-Serif" font-size="10.00">main\nin:0 | out:1 | ZoneB</text>
+</g>
+<!-- fn_compliance_audit_pipeline_run_audit_batch -->
+<g id="node6" class="node">
+<title>fn_compliance_audit_pipeline_run_audit_batch</title>
+<path fill="none" stroke="black" d="M488.5,-52C488.5,-52 316.5,-52 316.5,-52 310.5,-52 304.5,-46 304.5,-40 304.5,-40 304.5,-28 304.5,-28 304.5,-22 310.5,-16 316.5,-16 316.5,-16 488.5,-16 488.5,-16 494.5,-16 500.5,-22 500.5,-28 500.5,-28 500.5,-40 500.5,-40 500.5,-46 494.5,-52 488.5,-52"/>
+<text text-anchor="middle" x="402.5" y="-31.5" font-family="Helvetica,sans-Serif" font-size="10.00">run_audit_batch\nin:1 | out:2 | ZoneB</text>
+</g>
+<!-- fn_compliance_audit_pipeline_main&#45;&gt;fn_compliance_audit_pipeline_run_audit_batch -->
+<g id="edge5" class="edge">
+<title>fn_compliance_audit_pipeline_main&#45;&gt;fn_compliance_audit_pipeline_run_audit_batch</title>
+<path fill="none" stroke="black" d="M189.56,-34C221.17,-34 259.14,-34 294.15,-34"/>
+<polygon fill="black" stroke="black" points="294.43,-37.5 304.43,-34 294.43,-30.5 294.43,-37.5"/>
+<text text-anchor="middle" x="254.5" y="-37.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_compliance_audit_pipeline_run_audit_batch&#45;&gt;fn_compliance_audit_pipeline_emit_audit -->
+<g id="edge6" class="edge">
+<title>fn_compliance_audit_pipeline_run_audit_batch&#45;&gt;fn_compliance_audit_pipeline_emit_audit</title>
+<path fill="none" stroke="black" d="M500.64,-34C532.49,-34 567.82,-34 599.47,-34"/>
+<polygon fill="black" stroke="black" points="599.61,-37.5 609.61,-34 599.61,-30.5 599.61,-37.5"/>
+<text text-anchor="middle" x="550.5" y="-37.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_compliance_audit_pipeline_run_audit_batch&#45;&gt;fn_compliance_audit_pipeline_level_for_step -->
+<g id="edge7" class="edge">
+<title>fn_compliance_audit_pipeline_run_audit_batch&#45;&gt;fn_compliance_audit_pipeline_level_for_step</title>
+<path fill="none" stroke="black" d="M500.64,-52.06C529.83,-57.48 561.95,-63.45 591.48,-68.94"/>
+<polygon fill="black" stroke="black" points="590.91,-72.4 601.38,-70.78 592.19,-65.52 590.91,-72.4"/>
+<text text-anchor="middle" x="550.5" y="-68.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_finance_escrow_clamp_transfer -->
+<g id="node9" class="node">
+<title>fn_finance_escrow_clamp_transfer</title>
+<path fill="none" stroke="black" d="M778.5,-380C778.5,-380 611.5,-380 611.5,-380 605.5,-380 599.5,-374 599.5,-368 599.5,-368 599.5,-356 599.5,-356 599.5,-350 605.5,-344 611.5,-344 611.5,-344 778.5,-344 778.5,-344 784.5,-344 790.5,-350 790.5,-356 790.5,-356 790.5,-368 790.5,-368 790.5,-374 784.5,-380 778.5,-380"/>
+<text text-anchor="middle" x="695" y="-359.5" font-family="Helvetica,sans-Serif" font-size="10.00">clamp_transfer\nin:1 | out:0 | ZoneA</text>
+</g>
+<!-- fn_finance_escrow_escrowvault_step -->
+<g id="node10" class="node">
+<title>fn_finance_escrow_escrowvault_step</title>
+<path fill="none" stroke="black" d="M208,-434C208,-434 28,-434 28,-434 22,-434 16,-428 16,-422 16,-422 16,-410 16,-410 16,-404 22,-398 28,-398 28,-398 208,-398 208,-398 214,-398 220,-404 220,-410 220,-410 220,-422 220,-422 220,-428 214,-434 208,-434"/>
+<text text-anchor="middle" x="118" y="-413.5" font-family="Helvetica,sans-Serif" font-size="10.00">EscrowVault::step\nin:0 | out:0 | ZoneA</text>
+</g>
+<!-- fn_finance_escrow_main -->
+<g id="node11" class="node">
+<title>fn_finance_escrow_main</title>
+<path fill="none" stroke="black" d="M177.5,-380C177.5,-380 58.5,-380 58.5,-380 52.5,-380 46.5,-374 46.5,-368 46.5,-368 46.5,-356 46.5,-356 46.5,-350 52.5,-344 58.5,-344 58.5,-344 177.5,-344 177.5,-344 183.5,-344 189.5,-350 189.5,-356 189.5,-356 189.5,-368 189.5,-368 189.5,-374 183.5,-380 177.5,-380"/>
+<text text-anchor="middle" x="118" y="-359.5" font-family="Helvetica,sans-Serif" font-size="10.00">main\nin:0 | out:1 | ZoneB</text>
+</g>
+<!-- fn_finance_escrow_simulate_escrow_step -->
+<g id="node12" class="node">
+<title>fn_finance_escrow_simulate_escrow_step</title>
+<path fill="none" stroke="black" d="M504,-380C504,-380 301,-380 301,-380 295,-380 289,-374 289,-368 289,-368 289,-356 289,-356 289,-350 295,-344 301,-344 301,-344 504,-344 504,-344 510,-344 516,-350 516,-356 516,-356 516,-368 516,-368 516,-374 510,-380 504,-380"/>
+<text text-anchor="middle" x="402.5" y="-359.5" font-family="Helvetica,sans-Serif" font-size="10.00">simulate_escrow_step\nin:1 | out:1 | ZoneA</text>
+</g>
+<!-- fn_finance_escrow_main&#45;&gt;fn_finance_escrow_simulate_escrow_step -->
+<g id="edge8" class="edge">
+<title>fn_finance_escrow_main&#45;&gt;fn_finance_escrow_simulate_escrow_step</title>
+<path fill="none" stroke="black" d="M189.56,-362C216.5,-362 248.07,-362 278.49,-362"/>
+<polygon fill="black" stroke="black" points="278.75,-365.5 288.75,-362 278.75,-358.5 278.75,-365.5"/>
+<text text-anchor="middle" x="254.5" y="-365.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_finance_escrow_simulate_escrow_step&#45;&gt;fn_finance_escrow_clamp_transfer -->
+<g id="edge9" class="edge">
+<title>fn_finance_escrow_simulate_escrow_step&#45;&gt;fn_finance_escrow_clamp_transfer</title>
+<path fill="none" stroke="black" d="M516.23,-362C540.23,-362 565.49,-362 589.18,-362"/>
+<polygon fill="black" stroke="black" points="589.23,-365.5 599.23,-362 589.23,-358.5 589.23,-365.5"/>
+<text text-anchor="middle" x="550.5" y="-365.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_finance_settlement_accumulate_batch -->
+<g id="node13" class="node">
+<title>fn_finance_settlement_accumulate_batch</title>
+<path fill="none" stroke="black" d="M494,-520C494,-520 311,-520 311,-520 305,-520 299,-514 299,-508 299,-508 299,-496 299,-496 299,-490 305,-484 311,-484 311,-484 494,-484 494,-484 500,-484 506,-490 506,-496 506,-496 506,-508 506,-508 506,-514 500,-520 494,-520"/>
+<text text-anchor="middle" x="402.5" y="-499.5" font-family="Helvetica,sans-Serif" font-size="10.00">accumulate_batch\nin:1 | out:2 | ZoneA</text>
+</g>
+<!-- fn_finance_settlement_classify_round -->
+<g id="node14" class="node">
+<title>fn_finance_settlement_classify_round</title>
+<path fill="none" stroke="black" d="M777,-517C777,-517 613,-517 613,-517 607,-517 601,-511 601,-505 601,-505 601,-493 601,-493 601,-487 607,-481 613,-481 613,-481 777,-481 777,-481 783,-481 789,-487 789,-493 789,-493 789,-505 789,-505 789,-511 783,-517 777,-517"/>
+<text text-anchor="middle" x="695" y="-496.5" font-family="Helvetica,sans-Serif" font-size="10.00">classify_round\nin:1 | out:0 | ZoneA</text>
+</g>
+<!-- fn_finance_settlement_accumulate_batch&#45;&gt;fn_finance_settlement_classify_round -->
+<g id="edge10" class="edge">
+<title>fn_finance_settlement_accumulate_batch&#45;&gt;fn_finance_settlement_classify_round</title>
+<path fill="none" stroke="black" d="M506.08,-500.34C515.52,-500.21 524.94,-500.1 534,-500 552.37,-499.8 571.92,-499.64 590.82,-499.51"/>
+<polygon fill="black" stroke="black" points="590.96,-503.01 600.93,-499.44 590.91,-496.01 590.96,-503.01"/>
+<text text-anchor="middle" x="550.5" y="-503.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_finance_settlement_net_entry_value -->
+<g id="node16" class="node">
+<title>fn_finance_settlement_net_entry_value</title>
+<path fill="none" stroke="black" d="M781.5,-571C781.5,-571 608.5,-571 608.5,-571 602.5,-571 596.5,-565 596.5,-559 596.5,-559 596.5,-547 596.5,-547 596.5,-541 602.5,-535 608.5,-535 608.5,-535 781.5,-535 781.5,-535 787.5,-535 793.5,-541 793.5,-547 793.5,-547 793.5,-559 793.5,-559 793.5,-565 787.5,-571 781.5,-571"/>
+<text text-anchor="middle" x="695" y="-550.5" font-family="Helvetica,sans-Serif" font-size="10.00">net_entry_value\nin:2 | out:1 | ZoneA</text>
+</g>
+<!-- fn_finance_settlement_accumulate_batch&#45;&gt;fn_finance_settlement_net_entry_value -->
+<g id="edge11" class="edge">
+<title>fn_finance_settlement_accumulate_batch&#45;&gt;fn_finance_settlement_net_entry_value</title>
+<path fill="none" stroke="black" d="M506.33,-520.05C532.23,-524.6 560.11,-529.5 586.26,-534.08"/>
+<polygon fill="black" stroke="black" points="585.73,-537.54 596.18,-535.83 586.94,-530.65 585.73,-537.54"/>
+<text text-anchor="middle" x="550.5" y="-533.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_finance_settlement_main -->
+<g id="node15" class="node">
+<title>fn_finance_settlement_main</title>
+<path fill="none" stroke="black" d="M177.5,-553C177.5,-553 58.5,-553 58.5,-553 52.5,-553 46.5,-547 46.5,-541 46.5,-541 46.5,-529 46.5,-529 46.5,-523 52.5,-517 58.5,-517 58.5,-517 177.5,-517 177.5,-517 183.5,-517 189.5,-523 189.5,-529 189.5,-529 189.5,-541 189.5,-541 189.5,-547 183.5,-553 177.5,-553"/>
+<text text-anchor="middle" x="118" y="-532.5" font-family="Helvetica,sans-Serif" font-size="10.00">main\nin:0 | out:2 | ZoneB</text>
+</g>
+<!-- fn_finance_settlement_main&#45;&gt;fn_finance_settlement_accumulate_batch -->
+<g id="edge12" class="edge">
+<title>fn_finance_settlement_main&#45;&gt;fn_finance_settlement_accumulate_batch</title>
+<path fill="none" stroke="black" d="M189.56,-526.76C219.48,-523.26 255.09,-519.1 288.51,-515.2"/>
+<polygon fill="black" stroke="black" points="289.28,-518.63 298.8,-514 288.46,-511.68 289.28,-518.63"/>
+<text text-anchor="middle" x="254.5" y="-523.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_finance_settlement_main&#45;&gt;fn_finance_settlement_net_entry_value -->
+<g id="edge13" class="edge">
+<title>fn_finance_settlement_main&#45;&gt;fn_finance_settlement_net_entry_value</title>
+<path fill="none" stroke="black" d="M189.86,-537.58C272.47,-540.54 413.12,-545.45 534,-549 550.83,-549.49 568.66,-549.98 586.07,-550.43"/>
+<polygon fill="black" stroke="black" points="586.18,-553.93 596.27,-550.69 586.36,-546.94 586.18,-553.93"/>
+<text text-anchor="middle" x="402.5" y="-551.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_finance_settlement_state_multiplier -->
+<g id="node17" class="node">
+<title>fn_finance_settlement_state_multiplier</title>
+<path fill="none" stroke="black" d="M1117,-571C1117,-571 946,-571 946,-571 940,-571 934,-565 934,-559 934,-559 934,-547 934,-547 934,-541 940,-535 946,-535 946,-535 1117,-535 1117,-535 1123,-535 1129,-541 1129,-547 1129,-547 1129,-559 1129,-559 1129,-565 1123,-571 1117,-571"/>
+<text text-anchor="middle" x="1031.5" y="-550.5" font-family="Helvetica,sans-Serif" font-size="10.00">state_multiplier\nin:1 | out:0 | ZoneA</text>
+</g>
+<!-- fn_finance_settlement_net_entry_value&#45;&gt;fn_finance_settlement_state_multiplier -->
+<g id="edge14" class="edge">
+<title>fn_finance_settlement_net_entry_value&#45;&gt;fn_finance_settlement_state_multiplier</title>
+<path fill="none" stroke="black" d="M793.65,-553C834.45,-553 881.97,-553 923.69,-553"/>
+<polygon fill="black" stroke="black" points="923.88,-556.5 933.88,-553 923.88,-549.5 923.88,-556.5"/>
+<text text-anchor="middle" x="864.5" y="-556.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_tests_adversarial_negatives_effectful_sink -->
+<g id="node18" class="node">
+<title>fn_tests_adversarial_negatives_effectful_sink</title>
+<path fill="none" stroke="black" d="M775,-297C775,-297 615,-297 615,-297 609,-297 603,-291 603,-285 603,-285 603,-273 603,-273 603,-267 609,-261 615,-261 615,-261 775,-261 775,-261 781,-261 787,-267 787,-273 787,-273 787,-285 787,-285 787,-291 781,-297 775,-297"/>
+<text text-anchor="middle" x="695" y="-276.5" font-family="Helvetica,sans-Serif" font-size="10.00">effectful_sink\nin:1 | out:1 | ZoneB</text>
+</g>
+<!-- fn_tests_adversarial_negatives_effectful_sink&#45;&gt;port_audit_log -->
+<g id="edge15" class="edge">
+<title>fn_tests_adversarial_negatives_effectful_sink&#45;&gt;port_audit_log</title>
+<path fill="none" stroke="black" d="M780.07,-260.99C791.2,-258.2 802.42,-255.18 813,-252 870.05,-234.87 933.73,-210.52 977.37,-192.99"/>
+<polygon fill="black" stroke="black" points="978.95,-196.13 986.91,-189.14 976.33,-189.64 978.95,-196.13"/>
+<text text-anchor="middle" x="864.5" y="-251.8" font-family="Times,serif" font-size="14.00">effect:Audit</text>
+</g>
+<!-- fn_tests_adversarial_negatives_log -->
+<g id="node19" class="node">
+<title>fn_tests_adversarial_negatives_log</title>
+<path fill="none" stroke="black" d="M457,-297C457,-297 348,-297 348,-297 342,-297 336,-291 336,-285 336,-285 336,-273 336,-273 336,-267 342,-261 348,-261 348,-261 457,-261 457,-261 463,-261 469,-267 469,-273 469,-273 469,-285 469,-285 469,-291 463,-297 457,-297"/>
+<text text-anchor="middle" x="402.5" y="-276.5" font-family="Helvetica,sans-Serif" font-size="10.00">log\nin:0 | out:0 | ZoneA</text>
+</g>
+<!-- fn_tests_adversarial_negatives_main -->
+<g id="node20" class="node">
+<title>fn_tests_adversarial_negatives_main</title>
+<path fill="none" stroke="black" d="M462,-243C462,-243 343,-243 343,-243 337,-243 331,-237 331,-231 331,-231 331,-219 331,-219 331,-213 337,-207 343,-207 343,-207 462,-207 462,-207 468,-207 474,-213 474,-219 474,-219 474,-231 474,-231 474,-237 468,-243 462,-243"/>
+<text text-anchor="middle" x="402.5" y="-222.5" font-family="Helvetica,sans-Serif" font-size="10.00">main\nin:0 | out:3 | ZoneB</text>
+</g>
+<!-- fn_tests_adversarial_negatives_main&#45;&gt;fn_tests_adversarial_negatives_effectful_sink -->
+<g id="edge16" class="edge">
+<title>fn_tests_adversarial_negatives_main&#45;&gt;fn_tests_adversarial_negatives_effectful_sink</title>
+<path fill="none" stroke="black" d="M474.19,-238.14C509.88,-244.77 553.81,-252.94 592.98,-260.22"/>
+<polygon fill="black" stroke="black" points="592.36,-263.67 602.84,-262.05 593.64,-256.79 592.36,-263.67"/>
+<text text-anchor="middle" x="550.5" y="-258.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_tests_adversarial_negatives_missing_settled_arm -->
+<g id="node21" class="node">
+<title>fn_tests_adversarial_negatives_missing_settled_arm</title>
+<path fill="none" stroke="black" d="M793,-243C793,-243 597,-243 597,-243 591,-243 585,-237 585,-231 585,-231 585,-219 585,-219 585,-213 591,-207 597,-207 597,-207 793,-207 793,-207 799,-207 805,-213 805,-219 805,-219 805,-231 805,-231 805,-237 799,-243 793,-243"/>
+<text text-anchor="middle" x="695" y="-222.5" font-family="Helvetica,sans-Serif" font-size="10.00">missing_settled_arm\nin:1 | out:0 | ZoneA</text>
+</g>
+<!-- fn_tests_adversarial_negatives_main&#45;&gt;fn_tests_adversarial_negatives_missing_settled_arm -->
+<g id="edge17" class="edge">
+<title>fn_tests_adversarial_negatives_main&#45;&gt;fn_tests_adversarial_negatives_missing_settled_arm</title>
+<path fill="none" stroke="black" d="M474.19,-225C504.46,-225 540.65,-225 574.85,-225"/>
+<polygon fill="black" stroke="black" points="574.91,-228.5 584.91,-225 574.91,-221.5 574.91,-228.5"/>
+<text text-anchor="middle" x="550.5" y="-228.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_tests_adversarial_negatives_pure_audit_leak -->
+<g id="node22" class="node">
+<title>fn_tests_adversarial_negatives_pure_audit_leak</title>
+<path fill="none" stroke="black" d="M781,-189C781,-189 609,-189 609,-189 603,-189 597,-183 597,-177 597,-177 597,-165 597,-165 597,-159 603,-153 609,-153 609,-153 781,-153 781,-153 787,-153 793,-159 793,-165 793,-165 793,-177 793,-177 793,-183 787,-189 781,-189"/>
+<text text-anchor="middle" x="695" y="-168.5" font-family="Helvetica,sans-Serif" font-size="10.00">pure_audit_leak\nin:1 | out:1 | ZoneB</text>
+</g>
+<!-- fn_tests_adversarial_negatives_main&#45;&gt;fn_tests_adversarial_negatives_pure_audit_leak -->
+<g id="edge18" class="edge">
+<title>fn_tests_adversarial_negatives_main&#45;&gt;fn_tests_adversarial_negatives_pure_audit_leak</title>
+<path fill="none" stroke="black" d="M474.19,-211.86C508.11,-205.55 549.47,-197.87 587.12,-190.87"/>
+<polygon fill="black" stroke="black" points="587.93,-194.28 597.12,-189.01 586.65,-187.4 587.93,-194.28"/>
+<text text-anchor="middle" x="550.5" y="-202.8" font-family="Times,serif" font-size="14.00">calls</text>
+</g>
+<!-- fn_tests_adversarial_negatives_pure_audit_leak&#45;&gt;port_audit_log -->
+<g id="edge19" class="edge">
+<title>fn_tests_adversarial_negatives_pure_audit_leak&#45;&gt;port_audit_log</title>
+<path fill="none" stroke="black" d="M793.2,-171C839.74,-171 895.1,-171 940.65,-171"/>
+<polygon fill="black" stroke="black" points="940.81,-174.5 950.81,-171 940.81,-167.5 940.81,-174.5"/>
+<text text-anchor="middle" x="864.5" y="-174.8" font-family="Times,serif" font-size="14.00">effect:Audit</text>
+</g>
+</g>
+</svg>

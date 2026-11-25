@@ -21,14 +21,14 @@
 
 选择此方案而不强制 NFC/NFKC 的理由：标准化可以是显式查找或公开命名政策，不能默默改变已有协议字节；结构 Ref 已解决解析歧义，无须牺牲原名。写 UTF-16 的编辑器和写 UTF-8 的内核继续按原版本化坐标转换。
 
-Name、SourceRef与仅含三个互斥对象的StructuredSourceRef见[names.schema.json](names.schema.json)；其标量合法性仍在无损读取层检查。完整模块如何递归提升旧Ref/MemberName、保留独立旧串的原解析空间、闭合Requirement/shared/pattern-use的名字选择器，以及哪些Identifier与专业Body保持原义，唯一由[完整候选文法](../../../docs/作者/紧凑结构与同源编辑.md#final-first-layer-codec)及其[参数表](codec-parameters.json)规定。旧DefinitionRef保留形状，候选中的definitionId/import/export改用Name；改名为空或含分隔符时，递归声明引用共同更新，不因原Body的旧minLength拒绝已接受名字。新完整Body不得无条件交给只认识旧Ref的Reader；有限专业样本Schema不代替完整文法。工程根、包出口、源码直接运行/输入、原生选择及名称重构分别消费该同一名称域，不仅改模块声明。
+Name、SourceRef与仅含三个互斥对象的StructuredSourceRef见[names.schema.json](names.schema.json)；其标量合法性仍在无损读取层检查。完整模块如何递归提升旧Ref/MemberName、保留独立旧串的原解析空间、闭合Requirement/shared/pattern-use的名字选择器，以及哪些Identifier与专业Body保持原义，唯一由[完整候选文法](../../../docs/archive/sec_original_design/作者/紧凑结构与同源编辑.md#final-first-layer-codec)及其[参数表](codec-parameters.json)规定。旧DefinitionRef保留形状，候选中的definitionId/import/export改用Name；改名为空或含分隔符时，递归声明引用共同更新，不因原Body的旧minLength拒绝已接受名字。新完整Body不得无条件交给只认识旧Ref的Reader；有限专业样本Schema不代替完整文法。工程根、包出口、源码直接运行/输入、原生选择及名称重构分别消费该同一名称域，不仅改模块声明。
 
-控制及Method/Target供给的实际名称选择器也消费上述参数图，准确标记、迁移和真实消费者分别由[控制owner](../../../docs/作者/组合/稀疏控制与目标限定.md#converged-control-selectors)与[供给owner](../../../docs/编译/实现选择与设计搜索.md#converged-supply-selectors)承担。完整Type另接入[原Region/Scope存在类型](../../../docs/作者/组合/参数包与类型级值.md)的exists编码；本目录不复制其引入/消去和逃逸算法，不把专业模型中的数学存在量词当作运行资源见证。
+控制及Method/Target供给的实际名称选择器也消费上述参数图，准确标记、迁移和真实消费者分别由[控制owner](../../../docs/archive/sec_original_design/作者/组合/稀疏控制与目标限定.md#converged-control-selectors)与[供给owner](../../../docs/archive/sec_original_design/编译/实现选择与设计搜索.md#converged-supply-selectors)承担。完整Type另接入[原Region/Scope存在类型](../../../docs/archive/sec_original_design/作者/组合/参数包与类型级值.md)的exists编码；本目录不复制其引入/消去和逃逸算法，不把专业模型中的数学存在量词当作运行资源见证。
 
 <a id="legacy"></a>
 ## 旧需求声明的单源承接
 
-新容器的 requirement 声明空间增加现行原 owner 已定义的 `req:rule / req:subject / req:value-type / req:enum-value` 分派。不是新造四种业务能力，也不把它们强行改成 Bool Meaning。**复用其准确Body形状与语义，候选解码应用前述Name参数；不手写一个不完整的业务翻译器，也不声称旧二进制Reader自动接受新名字。** 新容器装载该已固定 requirement 方言；Body 始终由[原字段目录](../../../docs/作者/结构化源码.md#5-字段目录和完整含义)维护，其[完整机器Schema](../../requirements/requirement-declarations.schema.json)经参数图进入完整候选。convergence校准仅保留自己的专业范围；真实Reader仍须取得相应结构、语义与加载资格。
+新容器的 requirement 声明空间增加现行原 owner 已定义的 `req:rule / req:subject / req:value-type / req:enum-value` 分派。不是新造四种业务能力，也不把它们强行改成 Bool Meaning。**复用其准确Body形状与语义，候选解码应用前述Name参数；不手写一个不完整的业务翻译器，也不声称旧二进制Reader自动接受新名字。** 新容器装载该已固定 requirement 方言；Body 始终由[原字段目录](../../../docs/archive/sec_original_design/作者/结构化源码.md#5-字段目录和完整含义)维护，其[完整机器Schema](../../requirements/requirement-declarations.schema.json)经参数图进入完整候选。convergence校准仅保留自己的专业范围；真实Reader仍须取得相应结构、语义与加载资格。
 
 | 原声明 | 保留的结构与身份 | 新容器实际消费者 |
 |---|---|---|
@@ -75,10 +75,10 @@ Name、SourceRef与仅含三个互斥对象的StructuredSourceRef见[names.schem
 
 供给的 decoder、typeRules、effectRules、composition、migration、evidenceObligations 都定位到真实规范正文/机器结构；`consumer-signatures.json`声明输入输出，而非提供可执行代码。解释映像只在取得真实实现及资格以后才能产生运行 binding；当前设计源有准确数学解释，但生产 capability 为 NOT_IMPLEMENTED。这个明确差别避免把几个非空引用当成已部署解释器。
 
-同一供给框架另导出设计签名 `InterpretTrait`，仅用于 `bodySchemaRef=urn:gift:design-schema:first-layer-trait-body` 的专业 payload；不能把原 `Interpret` 的输入域静默扩大。其声明、实现、关联类型和方法分派由[开放 trait 结构画像](../../../docs/领域/计算基础/作者表示与实现分工.md#structured-trait-profile)拥有，专业 Schema 在准确候选图中消费递归 Type/Expr/TypeParam。typed binding slot 的 `sem:InterpretTrait` 沿同一 dialect 空间解析；它不注册生产插件，也不把 shape 检查当作 coherence、下游 Rust 导出或执行证据。缺绑定、缺类型器或缺目标资格分别保留对应 Need；旧 Body 和解释入口不改义。
+同一供给框架另导出设计签名 `InterpretTrait`，仅用于 `bodySchemaRef=urn:gift:design-schema:first-layer-trait-body` 的专业 payload；不能把原 `Interpret` 的输入域静默扩大。其声明、实现、关联类型和方法分派由[开放 trait 结构画像](../../../docs/archive/sec_original_design/领域/计算基础/作者表示与实现分工.md#structured-trait-profile)拥有，专业 Schema 在准确候选图中消费递归 Type/Expr/TypeParam。typed binding slot 的 `sem:InterpretTrait` 沿同一 dialect 空间解析；它不注册生产插件，也不把 shape 检查当作 coherence、下游 Rust 导出或执行证据。缺绑定、缺类型器或缺目标资格分别保留对应 Need；旧 Body 和解释入口不改义。
 
 <a id="supply-rule-dispatch"></a>
-供给的 `typeRulesRef/effectRulesRef` 在此按已固定 `bodySchemaRef` 分派：`urn:gift:design-schema:semantic-convergence` 继续消费[专业项类型规则](#terms)和[原消费/效果边界](#consumers)；`urn:gift:design-schema:first-layer-trait-body` 消费[开放trait的类型、默认/覆盖方法与效果规则](../../../docs/领域/计算基础/作者表示与实现分工.md#structured-trait-profile)。两者不能交叉套用，未知Body没有默认回退。解释的纯性与解释所得方法的执行效果分开核验，签名文件的owner引用不替代本分派入口。
+供给的 `typeRulesRef/effectRulesRef` 在此按已固定 `bodySchemaRef` 分派：`urn:gift:design-schema:semantic-convergence` 继续消费[专业项类型规则](#terms)和[原消费/效果边界](#consumers)；`urn:gift:design-schema:first-layer-trait-body` 消费[开放trait的类型、默认/覆盖方法与效果规则](../../../docs/archive/sec_original_design/领域/计算基础/作者表示与实现分工.md#structured-trait-profile)。两者不能交叉套用，未知Body没有默认回退。解释的纯性与解释所得方法的执行效果分开核验，签名文件的owner引用不替代本分派入口。
 
 处理顺序：冻结原输入→无损解码→按 profile 读结构→核名称与类型→核模型资格→形成准确 denotation/专业语义图→把要求及保持条件投给原 Requirement/Claim→按请求选择已有方法或创作→原 Target/Execution/Assurance 消费。一般程序进入原 CheckedProgram/降低，模型分析进入原合格查询/证据；都不另建可写 IR、身份库或权限库。
 
@@ -449,7 +449,7 @@ flowchart TD
   V["解释、观察、模型或要求改变"] --> C
 ```
 
-对组合的要求保持采用原[性质保持](../../../docs/编译/性质保持与开放环境.md#property-preservation-scope)，不复制另一套满足关系。闭合图中的硬规则可以合取，多个解释的全体合法组合不因此可判定；指定连接尚缺桥与语言完全无法表达是不同结论。这里的结构图和条件推导是设计，不是运行中的桥已安装。
+对组合的要求保持采用原[性质保持](../../../docs/archive/sec_original_design/编译/性质保持与开放环境.md#property-preservation-scope)，不复制另一套满足关系。闭合图中的硬规则可以合取，多个解释的全体合法组合不因此可判定；指定连接尚缺桥与语言完全无法表达是不同结论。这里的结构图和条件推导是设计，不是运行中的桥已安装。
 
 ### 依赖分层与失效不是全量重算
 

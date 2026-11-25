@@ -2,9 +2,9 @@
   "schema": "sec.research-family-inheritance/1",
   "scope": "研究原件中32个专业族的当前承接位置；本表只记录所有权与差额，不复制族定义，不签发实现资格。",
   "source": {
-    "profiles": "docs/信息/研究数据/profiles-31df7289e53e.psv",
-    "contracts": "docs/信息/研究数据/contracts-103e4996011c.psv",
-    "model": "docs/信息/研究数据/research_model.original-c64d0bc4452a.json.gz",
+    "profiles": "docs/archive/sec_original_design/信息/研究数据/profiles-31df7289e53e.psv",
+    "contracts": "docs/archive/sec_original_design/信息/研究数据/contracts-103e4996011c.psv",
+    "model": "docs/archive/sec_original_design/信息/研究数据/research_model.original-c64d0bc4452a.json.gz",
     "contract_total": 568
   },
   "families": [
@@ -14,7 +14,7 @@
       "contracts": 7,
       "status": "承接",
       "position": {
-        "path": "docs/信息/接入检索与派生.md",
+        "path": "docs/archive/sec_original_design/信息/接入检索与派生.md",
         "anchor": "information-organization"
       },
       "distinction": "一项内容可同时属于多个分类方案，同一方案内可多值；按轴计数不是总体划分，缺席不证明不存在。",
@@ -28,7 +28,7 @@
       "contracts": 13,
       "status": "承接",
       "position": {
-        "path": "docs/信息/对象关系与配置基线.md",
+        "path": "docs/archive/sec_original_design/信息/对象关系与配置基线.md",
         "anchor": "identity-transformation-boundary"
       },
       "distinction": "内容相同只共享可允许的不可变字节；同名、同摘要与重建副本不合并主体，拆合须给出去向。",
@@ -42,7 +42,7 @@
       "contracts": 17,
       "status": "承接",
       "position": {
-        "path": "docs/作者/结构化源码.md",
+        "path": "docs/archive/sec_original_design/作者/结构化源码.md",
         "anchor": "source-occurrence-role-binding"
       },
       "distinction": "一次表达发生的身份不能由名字、路径或同型对象替代；交换两个发生即改变含义。",
@@ -56,7 +56,7 @@
       "contracts": 22,
       "status": "承接",
       "position": {
-        "path": "docs/作者/共同语义关系.md",
+        "path": "docs/archive/sec_original_design/作者/共同语义关系.md",
         "anchor": "1-类型化关系"
       },
       "distinction": "关系类型给端点、方向、基数与成环规则；不同关系不压成一个dependsOn。",
@@ -96,7 +96,7 @@
       "contracts": 17,
       "status": "部分承接",
       "position": {
-        "path": "docs/编译/目标/泛型分发与实例归属.md",
+        "path": "docs/archive/sec_original_design/编译/目标/泛型分发与实例归属.md",
         "anchor": "泛型分发与实例归属"
       },
       "distinction": "擦除、字典传递与单态化是实现策略，须保持行为、ABI与对象身份。",
@@ -111,7 +111,7 @@
       "contracts": 23,
       "status": "承接",
       "position": {
-        "path": "docs/领域/计算基础/通用计算与任务语义.md",
+        "path": "docs/archive/sec_original_design/领域/计算基础/通用计算与任务语义.md",
         "anchor": "类型效果与错误语义"
       },
       "distinction": "值语义、程序效果与类型检查分别解释；纯注解不证明外部库无副作用。",
@@ -125,7 +125,7 @@
       "contracts": 23,
       "status": "承接",
       "position": {
-        "path": "docs/编译/组合前提与进展闭合.md",
+        "path": "docs/archive/sec_original_design/编译/组合前提与进展闭合.md",
         "anchor": "活性死锁和时限是另外的义务"
       },
       "distinction": "安全不变式不证明活性；公平只约束具有可执行条件的动作。",
@@ -139,7 +139,7 @@
       "contracts": 13,
       "status": "承接",
       "position": {
-        "path": "docs/领域/扩展语义与适配合同.md",
+        "path": "docs/archive/sec_original_design/领域/扩展语义与适配合同.md",
         "anchor": "temporal-range-values"
       },
       "distinction": "区间的时钟、单位、端点开闭与域须固定；表示计算不认证锚点来自真实发生。",
@@ -153,7 +153,7 @@
       "contracts": 13,
       "status": "承接",
       "position": {
-        "path": "docs/演进/兼容迁移与退役.md",
+        "path": "docs/archive/sec_original_design/演进/兼容迁移与退役.md",
         "anchor": "从旧合同到新合同的变更分类"
       },
       "distinction": "变更按表示、输入域、结果、前提与权限分别比较；旧请求按原固定语义解释。",
@@ -167,7 +167,7 @@
       "contracts": 19,
       "status": "承接",
       "position": {
-        "path": "docs/作者/工程源/身份断言与采纳.md",
+        "path": "docs/archive/sec_original_design/作者/工程源/身份断言与采纳.md",
         "anchor": "知识状态事实与权威"
       },
       "distinction": "未知、冲突与陈旧各有状态，空值不替代；事实、声明与权威根分开。",
@@ -181,7 +181,7 @@
       "contracts": 18,
       "status": "承接",
       "position": {
-        "path": "docs/运行/保证/解释与证据接纳.md",
+        "path": "docs/archive/sec_original_design/运行/保证/解释与证据接纳.md",
         "anchor": "evidence-interpretation-boundary"
       },
       "distinction": "材料、获准执行、逻辑支持与任务采用是四项独立资格，一项不推出另一项。",
@@ -195,7 +195,7 @@
       "contracts": 11,
       "status": "承接",
       "position": {
-        "path": "docs/运行/保证/解释与证据接纳.md",
+        "path": "docs/archive/sec_original_design/运行/保证/解释与证据接纳.md",
         "anchor": "metric-observation-identity"
       },
       "distinction": "采样、聚合窗口与重置纪元决定指标语义；分位数摘要不可平均成总体分位数。",
@@ -209,7 +209,7 @@
       "contracts": 15,
       "status": "承接",
       "position": {
-        "path": "docs/领域/仿真/测量校准与实验.md",
+        "path": "docs/archive/sec_original_design/领域/仿真/测量校准与实验.md",
         "anchor": "measurement-probability-model-values"
       },
       "distinction": "同一边际可以来自不同联合，不能用边际相同代替联合相同。",
@@ -223,7 +223,7 @@
       "contracts": 20,
       "status": "承接",
       "position": {
-        "path": "docs/领域/仿真/测量校准与实验.md",
+        "path": "docs/archive/sec_original_design/领域/仿真/测量校准与实验.md",
         "anchor": "causal-identification-and-intervention"
       },
       "distinction": "统计描述、预测、干预与反事实各自解释；同观察分布不推出同一干预分布。",
@@ -237,7 +237,7 @@
       "contracts": 14,
       "status": "承接",
       "position": {
-        "path": "docs/领域/计算基础/定量合同与误差传播.md",
+        "path": "docs/archive/sec_original_design/领域/计算基础/定量合同与误差传播.md",
         "anchor": "quantitative-composition"
       },
       "distinction": "相关分量不按独立相加，未知协方差不置零。",
@@ -251,7 +251,7 @@
       "contracts": 20,
       "status": "部分承接",
       "position": {
-        "path": "docs/产品/原则总纲与归属.md",
+        "path": "docs/archive/sec_original_design/产品/原则总纲与归属.md",
         "anchor": "2-事实规范权威决议与证据分离"
       },
       "distinction": "权威不能把错误命题变成物理事实，规范效力不产生执行能力。",
@@ -266,7 +266,7 @@
       "contracts": 19,
       "status": "承接",
       "position": {
-        "path": "docs/编译/实现选择与设计搜索.md",
+        "path": "docs/archive/sec_original_design/编译/实现选择与设计搜索.md",
         "anchor": "qualification-by-requested-exit"
       },
       "distinction": "资格按本次请求的出口确定，不提前要求未请求阶段的现实事实。",
@@ -280,7 +280,7 @@
       "contracts": 25,
       "status": "承接",
       "position": {
-        "path": "docs/领域/状态关系与流/关系查询与维护.md",
+        "path": "docs/archive/sec_original_design/领域/状态关系与流/关系查询与维护.md",
         "anchor": "1-三种容易混淆的查询与三种顺序"
       },
       "distinction": "开发查询、程序查询与编译查询不共享行更新、权限、缓存键或完成状态。",
@@ -294,7 +294,7 @@
       "contracts": 20,
       "status": "承接",
       "position": {
-        "path": "docs/运行/权限与资源管理.md",
+        "path": "docs/archive/sec_original_design/运行/权限与资源管理.md",
         "anchor": "budget-reservation-settlement"
       },
       "distinction": "分配额度不是可用容量，父额度不在每层复制；预留与结算分别有身份。",
@@ -308,7 +308,7 @@
       "contracts": 18,
       "status": "承接",
       "position": {
-        "path": "docs/运行/持久化提交与恢复.md",
+        "path": "docs/archive/sec_original_design/运行/持久化提交与恢复.md",
         "anchor": "joint-invariant-commit-and-current-result"
       },
       "distinction": "多文件改名不能普遍当作事务，原子可见与外部结算分开。",
@@ -322,7 +322,7 @@
       "contracts": 25,
       "status": "部分承接",
       "position": {
-        "path": "docs/运行/权限与资源管理.md",
+        "path": "docs/archive/sec_original_design/运行/权限与资源管理.md",
         "anchor": "权限能力策略与效果系统"
       },
       "distinction": "同类权限范围只可收窄；不受理、缺证据与拒绝分别保留原因。",
@@ -337,7 +337,7 @@
       "contracts": 21,
       "status": "承接",
       "position": {
-        "path": "docs/编译/内核/变换接纳与分析保持.md",
+        "path": "docs/archive/sec_original_design/编译/内核/变换接纳与分析保持.md",
         "anchor": "5-分析保持是有依赖的证明不是一个全局布尔值"
       },
       "distinction": "分析保持是有依赖的证明，不是一个全局布尔值。",
@@ -351,7 +351,7 @@
       "contracts": 11,
       "status": "承接",
       "position": {
-        "path": "docs/作者/组合/结构编辑与身份保持.md",
+        "path": "docs/archive/sec_original_design/作者/组合/结构编辑与身份保持.md",
         "anchor": "需求形状的局部编辑与原作者位置"
       },
       "distinction": "不是任意中文短语都能通过通用setter写进程序；编辑须绑定真实来源映射。",
@@ -365,7 +365,7 @@
       "contracts": 23,
       "status": "部分承接",
       "position": {
-        "path": "docs/运行/宿主生态与技术约束.md",
+        "path": "docs/archive/sec_original_design/运行/宿主生态与技术约束.md",
         "anchor": "host-运行时分发离线与远程执行"
       },
       "distinction": "Host 画像是观测与绑定输入，不是核心编译语义。",
@@ -380,7 +380,7 @@
       "contracts": 11,
       "status": "承接",
       "position": {
-        "path": "docs/作者/工程源/资产与非源码.md",
+        "path": "docs/archive/sec_original_design/作者/工程源/资产与非源码.md",
         "anchor": "媒体字体文档容器与压缩资产的解释边界"
       },
       "distinction": "扩展名、声明类型、探测结果、容器与内部codec分别保留。",
@@ -394,7 +394,7 @@
       "contracts": 17,
       "status": "承接",
       "position": {
-        "path": "docs/领域/产品交互与呈现.md",
+        "path": "docs/archive/sec_original_design/领域/产品交互与呈现.md",
         "anchor": "product-input-and-validation"
       },
       "distinction": "暂时非法的草稿不能自动改零或空，草稿与已提交正文分开。",
@@ -408,7 +408,7 @@
       "contracts": 11,
       "status": "承接",
       "position": {
-        "path": "docs/领域/产品交互与呈现.md",
+        "path": "docs/archive/sec_original_design/领域/产品交互与呈现.md",
         "anchor": "product-media-timeline"
       },
       "distinction": "位宽相同不证明颜色相同，样本数相同不证明时长与声道相同。",
@@ -422,7 +422,7 @@
       "contracts": 27,
       "status": "部分承接",
       "position": {
-        "path": "docs/领域/物理对象制造与寿命.md",
+        "path": "docs/archive/sec_original_design/领域/物理对象制造与寿命.md",
         "anchor": "physical-genealogy-and-life"
       },
       "distinction": "as-designed、as-built 与 as-installed 分开保留，谱系与守恒边界绑定。",
@@ -437,7 +437,7 @@
       "contracts": 18,
       "status": "承接",
       "position": {
-        "path": "docs/领域/学习与模型生命周期.md",
+        "path": "docs/archive/sec_original_design/领域/学习与模型生命周期.md",
         "anchor": "learning-adoption-and-recovery"
       },
       "distinction": "训练完成只产生候选，采用另行绑定模型包、兼容与回退。",
@@ -451,7 +451,7 @@
       "contracts": 9,
       "status": "承接",
       "position": {
-        "path": "docs/运行/保证/覆盖成熟度与验收范围.md",
+        "path": "docs/archive/sec_original_design/运行/保证/覆盖成熟度与验收范围.md",
         "anchor": "1-不存在覆盖所有未来证明"
       },
       "distinction": "覆盖只绑定精确系统、来源、时间与搜索策略，不能证明未知机制不存在。",

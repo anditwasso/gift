@@ -15,23 +15,11 @@
     "NOTICE",
     "REUSE.toml",
     ".documentation",
-    "alternatives",
     "docs/README.md",
-    "docs/内容索引.md",
-    "docs/任务路线.md",
-    "docs/产品",
-    "docs/作者",
-    "docs/依据",
-    "docs/信息",
-    "docs/决策",
     "docs/开发",
-    "docs/架构",
-    "docs/演进",
-    "docs/状态",
     "docs/维护",
-    "docs/编译",
-    "docs/运行",
-    "docs/领域",
+    "docs/spec",
+    "docs/adr",
     "schema",
     "examples",
     "tools"
@@ -41,7 +29,12 @@
     "docs",
     "schema"
   ],
-  "non_documentation_roots": [],
+  "non_documentation_roots": [
+    "docs/archive",
+    "docs/engineering",
+    "docs/MASTER_STATUS_TABLE.md",
+    "docs/.sync_lock.json"
+  ],
   "excluded_from_source_hash": [
     ".documentation/source-manifest.json",
     ".documentation/requirements.json",
@@ -50,6 +43,6 @@
   "entry": "../README.md",
   "delivery_number": "086",
   "archive_name": "SEC-086.zip",
-  "scope": "Current integrated target design; no historical-document navigation or dependency on previous packages.",
+  "scope": "Unified Gift Monorepo 当前活跃设计规范（docs/spec, docs/adr, docs/开发, docs/维护）与工具验证基线；原 sec 历史设计与 alternatives 已完整封存于 docs/archive/（见 non_documentation_roots）。",
   "authority_limit": "Content integrity only; not a signature, approval, product implementation or semantic-completeness proof."
 }

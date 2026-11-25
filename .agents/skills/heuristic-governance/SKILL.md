@@ -6,7 +6,7 @@ description: 用于新的 Agent 行为选择、重复系统性偏航、维护者
 # heuristic-governance
 
 ## 当前归属
-规则、Skill与客户端的责任方向归[工程行为路由](../../../docs/开发/AI协作/规则装载与任务恢复.md#engineering-behavior-routing)；根约束及保证强度归[原则](../../../docs/产品/原则总纲与归属.md)；必要边界和真实消费者归[约束强制](../../../docs/架构/约束强制与整体一致性.md#semantic-boundary-adequacy)。
+规则、Skill与客户端的责任方向归[工程行为路由](../../../docs/开发/AI协作/规则装载与任务恢复.md#engineering-behavior-routing)；根约束及保证强度归[原则](../../../docs/archive/sec_original_design/产品/原则总纲与归属.md)；必要边界和真实消费者归[约束强制](../../../docs/archive/sec_original_design/架构/约束强制与整体一致性.md#semantic-boundary-adequacy)。
 
 ## 触发
 - 新增或改变 Agent 的选择、回退、停止、委派或恢复行为。

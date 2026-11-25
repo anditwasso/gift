@@ -1,0 +1,14 @@
+flowchart LR
+    subgraph cluster_workspace ["Workspace & Packages"]
+        pkg_v1_0_spine_suite["package v1_0_spine_suite (1.0.0)"]
+    end
+    subgraph cluster_local ["Local Gift Modules"]
+        mod_compliance_audit_pipeline["module compliance.audit_pipeline (03_effectful_audit_pipeline.gift)"]
+        mod_finance_escrow["module finance.escrow (02_verified_escrow_design.gift)"]
+        mod_finance_settlement["module finance.settlement (01_settlement_engine.gift)"]
+        mod_tests_adversarial_negatives["module tests.adversarial_negatives (04_adversarial_negatives.gift)"]
+    end
+    pkg_v1_0_spine_suite -->|"owns module"| mod_compliance_audit_pipeline
+    pkg_v1_0_spine_suite -->|"owns module"| mod_finance_escrow
+    pkg_v1_0_spine_suite -->|"owns module"| mod_finance_settlement
+    pkg_v1_0_spine_suite -->|"owns module"| mod_tests_adversarial_negatives

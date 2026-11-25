@@ -8,6 +8,7 @@ sys.dont_write_bytecode=True
 
 MODULES=frozenset('contracts workspace semantics compiler assurance application execution adapters entry bootstrap'.split())
 TABLE_PATH='docs/架构/装配/模块与运行实例.md'
+ARCHIVED_TABLE_PATH='docs/archive/sec_original_design/架构/装配/模块与运行实例.md'
 class DesignError(ValueError):pass
 
 
@@ -204,8 +205,13 @@ def deliverable_model(root: Path, captured=None):
         source=sem.get('source'); section=sem.get('section')
         if not source or not section: raise DesignError(name+' rule lacks semantics source/section')
         doc=(sample/'contracts'/source).resolve()
-        if not doc.is_relative_to(root) or not present(doc): raise DesignError(name+' semantics source is missing/outside')
-        text=source_bytes(root,doc,captured).decode('utf-8')
+        archived_root=(root/'docs/archive/sec_original_design').resolve()
+        if doc.is_relative_to(archived_root) and doc.is_file():
+            text=source_bytes(root,doc,None).decode('utf-8')
+        elif not doc.is_relative_to(root) or not present(doc):
+            raise DesignError(name+' semantics source is missing/outside')
+        else:
+            text=source_bytes(root,doc,captured).decode('utf-8')
         if not re.search(r'^#{1,6}\s+'+re.escape(section)+r'\s*$',text,re.M):
             raise DesignError(name+' semantics section not found: '+section)
         checked.append({'name':name,'model':model_rel,'semantics':doc.relative_to(root).as_posix()})
@@ -222,10 +228,16 @@ def decision_model(root: Path, captured=None):
     """
     from check_docs import markdown_visible_lines
     rows=[];visible={}
-    paths=((root/'docs/状态').glob('*.md') if captured is None else
-           (root/name for name in captured if (root/name).parent==root/'docs/状态' and name.endswith('.md')))
+    status_dir=root/'docs/状态'
+    archived_status=root/'docs/archive/sec_original_design/状态'
+    has_live_captured=captured is not None and any((root/name).parent==status_dir and name.endswith('.md') for name in captured)
+    use_archive=(captured is None and not status_dir.is_dir() and archived_status.is_dir()) or (captured is not None and not has_live_captured and archived_status.is_dir())
+    effective_dir=archived_status if use_archive else status_dir
+    effective_captured=None if use_archive else captured
+    paths=(effective_dir.glob('*.md') if effective_captured is None else
+           (root/name for name in effective_captured if (root/name).parent==effective_dir and name.endswith('.md')))
     for p in sorted(paths):
-        t='\n'.join(line for _,line in markdown_visible_lines(source_bytes(root,p,captured).decode('utf-8'))) + '\n'
+        t='\n'.join(line for _,line in markdown_visible_lines(source_bytes(root,p,effective_captured).decode('utf-8'))) + '\n'
         visible[p]=t
         matches=list(re.finditer(r'^### (U\d{3})｜[^\n]*\n',t,re.M))
         for i,m in enumerate(matches):
@@ -261,7 +273,8 @@ def decision_model(root: Path, captured=None):
 def review(root: Path, captured=None):
     owns_capture=captured is None
     if owns_capture:captured=capture_source_bytes(root)
-    model=dependency_model(source_bytes(root,TABLE_PATH,captured));rows=decision_model(root,captured);graphs=[]
+    table_bytes=source_bytes(root,TABLE_PATH,captured) if TABLE_PATH in captured else source_bytes(root,ARCHIVED_TABLE_PATH,None)
+    model=dependency_model(table_bytes);rows=decision_model(root,captured);graphs=[]
     files=(root/name for name in captured)
     for p in (p for p in files if p.suffix == '.md'):
         text=source_bytes(root,p,captured).decode('utf-8');heading=None;fence=None;start=None;buffer=[]

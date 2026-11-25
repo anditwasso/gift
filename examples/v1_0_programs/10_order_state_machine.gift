@@ -1,0 +1,78 @@
+type OrderStatus = Draft | Paid | Shipped | Refunded;
+type OrderEvent = Pay | Ship | Refund;
+type Order = { status: OrderStatus, amount: Int, paid: Int };
+
+fn next_status(cur: OrderStatus, ev: OrderEvent) -> OrderStatus {
+    return match cur {
+        OrderStatus.Draft => match ev {
+            OrderEvent.Pay => OrderStatus.Paid,
+            OrderEvent.Ship => OrderStatus.Draft,
+            OrderEvent.Refund => OrderStatus.Draft,
+        },
+        OrderStatus.Paid => match ev {
+            OrderEvent.Pay => OrderStatus.Paid,
+            OrderEvent.Ship => OrderStatus.Shipped,
+            OrderEvent.Refund => OrderStatus.Refunded,
+        },
+        OrderStatus.Shipped => match ev {
+            OrderEvent.Pay => OrderStatus.Shipped,
+            OrderEvent.Ship => OrderStatus.Shipped,
+            OrderEvent.Refund => OrderStatus.Refunded,
+        },
+        OrderStatus.Refunded => match ev {
+            OrderEvent.Pay => OrderStatus.Refunded,
+            OrderEvent.Ship => OrderStatus.Refunded,
+            OrderEvent.Refund => OrderStatus.Refunded,
+        },
+    };
+}
+
+fn next_paid(cur: OrderStatus, ev: OrderEvent, amount: Int, paid: Int) -> Int {
+    return match cur {
+        OrderStatus.Draft => match ev {
+            OrderEvent.Pay => amount,
+            OrderEvent.Ship => paid,
+            OrderEvent.Refund => paid,
+        },
+        OrderStatus.Paid => match ev {
+            OrderEvent.Pay => paid,
+            OrderEvent.Ship => paid,
+            OrderEvent.Refund => 0,
+        },
+        OrderStatus.Shipped => match ev {
+            OrderEvent.Pay => paid,
+            OrderEvent.Ship => paid,
+            OrderEvent.Refund => 0,
+        },
+        OrderStatus.Refunded => match ev {
+            OrderEvent.Pay => paid,
+            OrderEvent.Ship => paid,
+            OrderEvent.Refund => paid,
+        },
+    };
+}
+
+fn apply_event(o: Order, ev: OrderEvent) -> Order {
+    let ns = next_status(o.status, ev);
+    let np = next_paid(o.status, ev, o.amount, o.paid);
+    return Order { status: ns, amount: o.amount, paid: np };
+}
+
+fn status_code(s: OrderStatus) -> Int {
+    return match s {
+        OrderStatus.Draft => 0,
+        OrderStatus.Paid => 1,
+        OrderStatus.Shipped => 2,
+        OrderStatus.Refunded => 3,
+    };
+}
+
+fn main() -> Int {
+    let o0 = Order { status: OrderStatus.Draft, amount: 2500, paid: 0 };
+    let o1 = apply_event(o0, OrderEvent.Pay);
+    let o2 = apply_event(o1, OrderEvent.Ship);
+    let o3 = apply_event(o2, OrderEvent.Refund);
+    let sc = status_code(o3.status);
+    let sum = o3.amount +? o3.paid;
+    return sum +? sc;
+}

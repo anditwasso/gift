@@ -762,7 +762,7 @@ class Book:
             else:
                 content='<h1>'+esc(name)+'</h1><p>独立二进制原件；不推断其正文已纳入文本阅读。</p>'
                 if Path(name).suffix.lower() in {'.png','.jpg','.jpeg','.webp','.gif'}:content+='<img class="binary-preview" src="data:'+self.mime(name)+';base64,'+b64(data)+'" alt="'+esc(name)+'">'
-            if name=='docs/架构/装配/模块与运行实例.md':
+            if name in ('docs/架构/装配/模块与运行实例.md', 'docs/archive/sec_original_design/架构/装配/模块与运行实例.md'):
                 import check_design
                 model=check_design.dependency_model(data)
                 image=check_design.dependency_svg(model);self.images+=1

@@ -56,7 +56,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/规格与静态资产.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/规格与静态资产.md",
           "section": "Definitions：可复用要求与策略包",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -105,7 +105,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/规格与静态资产.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/规格与静态资产.md",
           "section": "StaticValue：一个确定配置值，而非配置程序",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -134,7 +134,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/规格与静态资产.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/规格与静态资产.md",
           "section": "Resources：有真实成员的资源包",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -173,7 +173,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/片段与已有工程变化.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/片段与已有工程变化.md",
           "section": "Expression：精确计算片段",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -222,7 +222,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/片段与已有工程变化.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/片段与已有工程变化.md",
           "section": "ContextPatch：在一份准确基础上更改公开名称",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -265,7 +265,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/库与协议客户端.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/库与协议客户端.md",
           "section": "Library：没有运行容器的同步库",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -318,7 +318,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/库与协议客户端.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/库与协议客户端.md",
           "section": "SDK：同一行为的显式资源会话",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -371,7 +371,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/库与协议客户端.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/库与协议客户端.md",
           "section": "ProtocolClient：公开网络语义不能藏在SDK实现里",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -414,7 +414,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/命令与批处理程序.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/命令与批处理程序.md",
           "section": "Command：一个输入，一个完整结果",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -467,7 +467,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/命令与批处理程序.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/命令与批处理程序.md",
           "section": "BatchCommand：确定作业顺序与分项结果",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -510,7 +510,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/请求处理器与服务.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/请求处理器与服务.md",
           "section": "HttpHandler：固定路由，不默认联网",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -573,7 +573,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/请求处理器与服务.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/请求处理器与服务.md",
           "section": "Service：本地独立计算服务",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -626,7 +626,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/工作器组件与插件.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/工作器组件与插件.md",
           "section": "Worker：消息会话与结算",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -669,7 +669,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/工作器组件与插件.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/工作器组件与插件.md",
           "section": "Component：可嵌入的固定进口集合",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -712,7 +712,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/工作器组件与插件.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/工作器组件与插件.md",
           "section": "Plugin：加载、注册与卸载分开",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -765,7 +765,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/交互应用.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/交互应用.md",
           "section": "WebPanel：纯离线页面",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -818,7 +818,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/交互应用.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/交互应用.md",
           "section": "Desktop：有文件打开与保存的独立应用",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -871,7 +871,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/交互应用.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/交互应用.md",
           "section": "Mobile：后台与现场状态不能照抄桌面",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -952,7 +952,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/产品族与共同发行.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/产品族与共同发行.md",
           "section": "作者的确切选择",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -991,7 +991,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/查询批数据与持续流.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/查询批数据与持续流.md",
           "section": "Query：固定快照上的按键最新值",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1030,7 +1030,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/查询批数据与持续流.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/查询批数据与持续流.md",
           "section": "BatchData：有清单的有限数据转换",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1069,7 +1069,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/查询批数据与持续流.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/查询批数据与持续流.md",
           "section": "WindowStream：持续、可背压的精确事件时间聚合",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1108,7 +1108,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/数据与配置迁移.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/数据与配置迁移.md",
           "section": "作者意图、输入与后像",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1137,7 +1137,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/编译分析与生成工具.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/编译分析与生成工具.md",
           "section": "Compiler：从规则到可调用程序",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1166,7 +1166,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/编译分析与生成工具.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/编译分析与生成工具.md",
           "section": "Analyzer：观察不偷改输入",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1195,7 +1195,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/编译分析与生成工具.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/编译分析与生成工具.md",
           "section": "Generator：从同一规则生成文档和数据",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1246,7 +1246,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/模型概率与优化.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/模型概率与优化.md",
           "section": "Inference：精确线性评分组件",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1285,7 +1285,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/模型概率与优化.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/模型概率与优化.md",
           "section": "Trainer：可复现的有限岭回归",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1334,7 +1334,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/模型概率与优化.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/模型概率与优化.md",
           "section": "Sampler：概率目标与随机源分别固定",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1363,7 +1363,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/模型概率与优化.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/模型概率与优化.md",
           "section": "Optimizer：有限候选域内真正的最佳值",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1392,7 +1392,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/计算核固件与实时程序.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/计算核固件与实时程序.md",
           "section": "GpuKernel：有检查边界的整数批计算",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1441,7 +1441,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/计算核固件与实时程序.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/计算核固件与实时程序.md",
           "section": "Firmware：有启动与失效状态的设备控制",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1510,7 +1510,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/计算核固件与实时程序.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/计算核固件与实时程序.md",
           "section": "RealTime：可调度边界是交付条件",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1549,7 +1549,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/安装与部署.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/安装与部署.md",
           "section": "Installer：有归属的版本目录安装",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1588,7 +1588,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/安装与部署.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/安装与部署.md",
           "section": "Deployment：一份实际服务及其运行环境",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },
@@ -1637,7 +1637,7 @@
           }
         },
         "semantics": {
-          "source": "../../../docs/作者/成品/片段与已有工程变化.md",
+          "source": "../../../docs/archive/sec_original_design/作者/成品/片段与已有工程变化.md",
           "section": "NativeChange：交付一个原生工程的准确修改集",
           "scope": "本规则字段、全部相交共用条款及该成品的正常/失败/资源/方法与验收合同；不是实现或运行证据"
         },

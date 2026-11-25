@@ -1,0 +1,12 @@
+/// Entry point module for the Gift v1.0 multi-file workspace demo.
+module main;
+
+use ledger;
+use vault;
+
+/// Runs a deterministic ledger and vault settlement calculation.
+fn main() -> i64 {
+    let opening = ledger.settled_credit(250, 15);
+    let total = ledger.conserved_total(opening, 500, 100);
+    return total;
+}

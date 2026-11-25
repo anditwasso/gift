@@ -1,6 +1,6 @@
 # 同次调用的保留观察设计合同
 
-本文件固定`profile:retained-call:1`，与[实际声明](calls.d.ts)、[原生选择](calls.selection.json)、[普通selector类型](../call-values.module.json)及[观察定义](../observations.module.json)构成同一设计来源。它消费[原同次调用观察合同](../../../../docs/作者/组合/定义与接口.md#scoped-call-observation)，不建立运行日志系统，也没有已安装的Reader、native adapter或事实采集实现。
+本文件固定`profile:retained-call:1`，与[实际声明](calls.d.ts)、[原生选择](calls.selection.json)、[普通selector类型](../call-values.module.json)及[观察定义](../observations.module.json)构成同一设计来源。它消费[原同次调用观察合同](../../../../docs/archive/sec_original_design/作者/组合/定义与接口.md#scoped-call-observation)，不建立运行日志系统，也没有已安装的Reader、native adapter或事实采集实现。
 
 ## 来源、类型和阶段
 

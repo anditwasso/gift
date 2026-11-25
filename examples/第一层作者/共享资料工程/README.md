@@ -26,7 +26,7 @@ project → Workspace → Store / 两个ThresholdView
 project + Workspace + control → 目标设计合同 → 待实现的生成、构建、运行
 ```
 
-它消费[关系Formula定义](../../../docs/作者/需求含义与实现责任.md#composed-relation-definition)：新关系可由已有关系组合后继续被其他关系和Goal应用。原生type选择仅在候选格式中进入类型空间，旧selection /1不改义。声明与准确解释闭合不等于生产适配已加载，也不等于原生函数有实现。
+它消费[关系Formula定义](../../../docs/archive/sec_original_design/作者/需求含义与实现责任.md#composed-relation-definition)：新关系可由已有关系组合后继续被其他关系和Goal应用。原生type选择仅在候选格式中进入类型空间，旧selection /1不改义。声明与准确解释闭合不等于生产适配已加载，也不等于原生函数有实现。
 
 ## 应用实际拥有的内容
 
@@ -68,7 +68,7 @@ AtLeastBody/AboveBody只是两个有限整数比较的普通值解释；Threshol
 
 Store只拥有rows，ThresholdView只拥有自己的threshold，Workspace只拥有closed及成员拥有关系。没有一份同时复制全部子状态的可写工作区快照。构造成功的rows由CreationRequirement的同一个见证确定；初值5通过静态参数进入各自threshold。构造失败没有receiver/after state，临时成功子构造仍按原组件合同清理。
 
-所有接口操作和构造显式声明`termination:total`，含义沿[操作进展合同](../../../docs/作者/组合/定义与接口.md#component-call-progress)。这是正常域的终止义务，不是证明、时限或资源数值保证。互斥错误族与成功关系一同排除永拒、吞错及以永久Fault冒充总性：无效raw只能InvalidInput，有效超限只能CapacityExceeded，合法合格只能成功。Workspace开放时只负责准确委托，不再复制Store的raw验证；Closed路径不观察raw内容或成员。
+所有接口操作和构造显式声明`termination:total`，含义沿[操作进展合同](../../../docs/archive/sec_original_design/作者/组合/定义与接口.md#component-call-progress)。这是正常域的终止义务，不是证明、时限或资源数值保证。互斥错误族与成功关系一同排除永拒、吞错及以永久Fault冒充总性：无效raw只能InvalidInput，有效超限只能CapacityExceeded，合法合格只能成功。Workspace开放时只负责准确委托，不再复制Store的raw验证；Closed路径不观察raw内容或成员。
 
 View.read在同次调用完整事实中取得唯一来源Rows，并将实际output与KeepByThreshold相连；它不能拿旧快照、重新读取后的资料或自己编造的Rows满足关系。五个Workspace操作用Forwarded保持同次真实子调用的输入、成功结果及逐构造错误注入。read的child errors是Never，空ErrorMap有准确意义；set/replace的不同名义错误族必须显式映射，不因同名tag自动相等。close无child业务调用，完成入口持有的逐项一次结算；重复close的入口持有为空，不能二次释放。
 
@@ -88,7 +88,7 @@ R0是清单当前捕获的实际源。以下均为标准Git unified patch，按�
 | [D：04-pin-definition-file.patch](revisions/04-pin-definition-file.patch) | 加入KeepByThreshold的definition-file require | 必须落到真实产生筛选输出的实现，不是Bool检查器 |
 | [reset：05-reset-layout.patch](revisions/05-reset-layout.patch) | 删除该Control记录，保留同fileId空records | A/B/C全部保留；允许系统仍选原路径 |
 
-C的编辑对应绑定紧邻的R2前像：`Workspace/main → Workspace/pair/main`、`Workspace/preview → Workspace/pair/preview`，其来源、四个端口和拥有边一并对应；Store与closed恒等，pair为新增无状态边界。补丁本身仅表达文本差额，不证明稳定发生身份；上述对应及原[整体编辑合同](../../../docs/作者/组合/结构编辑与身份保持.md#whole-change-materialization)才是设计要求，生产身份保持工具仍待实现。收缩pair给旧新状态映射，对操作分类及有限合法历史归纳可证明本例C保持指定观察，完整论证见主例。A/B是有意行为改变，不能套用C的等义结论。
+C的编辑对应绑定紧邻的R2前像：`Workspace/main → Workspace/pair/main`、`Workspace/preview → Workspace/pair/preview`，其来源、四个端口和拥有边一并对应；Store与closed恒等，pair为新增无状态边界。补丁本身仅表达文本差额，不证明稳定发生身份；上述对应及原[整体编辑合同](../../../docs/archive/sec_original_design/作者/组合/结构编辑与身份保持.md#whole-change-materialization)才是设计要求，生产身份保持工具仍待实现。收缩pair给旧新状态映射，对操作分类及有限合法历史归纳可证明本例C保持指定观察，完整论证见主例。A/B是有意行为改变，不能套用C的等义结论。
 
 评分[5,8,9,5]在A后主结果[5,8,9,5]、预览[8,9]；B后分别[8,9]与[9]，C/D/reset保持B。只比较这些结果不足以证明调用、共享、寿命或错误保持；它们是政策判别向量。
 

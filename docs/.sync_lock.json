@@ -1,0 +1,170 @@
+{
+  "schema": "gift.ssot-sync-lock/1",
+  "total_specs": 6,
+  "total_lean_modules": 50,
+  "total_theorems": 1361,
+  "total_crates": 9,
+  "total_gates": 54,
+  "total_adrs": 7,
+  "total_svgs": 24,
+  "total_archive_docs": 446,
+  "host_lean_available": false,
+  "specs": {
+    "SPEC-CONST-00": {
+      "spec_file": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
+      "status": "frozen",
+      "cell": "I1-I5->O1-O4/All",
+      "spec_blake3": "2f034fedc922845650923d288059b87896c9b2c60ee07a36eb0a3b86fe5ac19d",
+      "lean_files": [
+        "proofs/lean4/Gift13_UnifiedCrossFeatureSoundness.lean",
+        "proofs/lean4/Gift15_FourTracksUnifiedPillar.lean",
+        "proofs/lean4/Gift48_EndToEndWholeStackFusion.lean"
+      ],
+      "lean_blake3": "930779d0be3a9b30e18a071c2603794114e7c837cdf0c3fe43326e280bde8a84",
+      "rust_files": [
+        "crates/gift-v1-frontend/src/spine_driver.rs"
+      ],
+      "rust_blake3": "9983c9e4fcc4dae94cc2965237718146758886be2ccc47fe0e903233b8566487",
+      "theorem_count": 74,
+      "sync_state": "IN_SYNC"
+    },
+    "SPEC-M1": {
+      "spec_file": "docs/spec/M1_LEXER_PHYSICAL.md",
+      "status": "frozen",
+      "cell": "I1,I4->O1,O3/Safety+Hyperproperty",
+      "spec_blake3": "9f54a1cdabd7c43430cad6fb4cd33507ef0461c211917a97c74a5ff2f0c82eee",
+      "lean_files": [
+        "proofs/lean4/Gift07_SecurityIfcTiniConstantTime.lean",
+        "proofs/lean4/Gift14_Omega48_LL1MachineCheck.lean"
+      ],
+      "lean_blake3": "864db238d6246fa9e2c8657e579923bc4b65220182f4eb89063495166217f5ff",
+      "rust_files": [
+        "crates/gift-v1-frontend/src/unified_lexer.rs"
+      ],
+      "rust_blake3": "6fdc52f69a06d4c25d1f5bfa8ea8749a3812ddc14ae3649c30da3a351c7d4b1d",
+      "theorem_count": 80,
+      "sync_state": "IN_SYNC"
+    },
+    "SPEC-M2": {
+      "spec_file": "docs/spec/M2_SYNTAX_CST_FMT.md",
+      "status": "frozen",
+      "cell": "I1,I5->O1,O4/Safety+Pareto",
+      "spec_blake3": "31922446c009e1f75ef3cb3f50bef7c6377c0149379a9dd74434c0b731a9c52f",
+      "lean_files": [
+        "proofs/lean4/Gift01_CoreSoundness.lean",
+        "proofs/lean4/Gift12_CausalUiPass5AndGrammarLL2.lean",
+        "proofs/lean4/Gift14_Omega48_LL1MachineCheck.lean",
+        "proofs/lean4/Gift16_ErgonomicsAndLanguagePitfallFixes.lean",
+        "proofs/lean4/Gift50_FrontEndLocalityAndContracts.lean"
+      ],
+      "lean_blake3": "7f80afb3923575dc393f5e29b45007604f4bbaed0b738367b9be7484bde441db",
+      "rust_files": [
+        "crates/gift-v1-frontend/src/unified_cst.rs",
+        "crates/gift-v1-frontend/src/unified_direct_lower.rs"
+      ],
+      "rust_blake3": "a686b854e169c2ccb888ab58a4370e3568db2635efa1d7556c5bb56dcbb2de69",
+      "theorem_count": 171,
+      "sync_state": "IN_SYNC"
+    },
+    "SPEC-M3": {
+      "spec_file": "docs/spec/M3_SCOPE_MODULE_EDITION.md",
+      "status": "frozen",
+      "cell": "I1,I5->O1,O3/Safety+Pareto",
+      "spec_blake3": "0d7e1382f203d308399fb6b63e22627b18486ba355523d64bc6b0827cd68eb41",
+      "lean_files": [
+        "proofs/lean4/Gift03_Mvs2aOwnershipPerceus.lean",
+        "proofs/lean4/Gift11_CoherenceOrphanRuleAndWire.lean",
+        "proofs/lean4/Gift19_SupplyChainCapabilitySandbox.lean",
+        "proofs/lean4/Gift33_BidirectionalSchemaLensMigration.lean",
+        "proofs/lean4/Gift50_FrontEndLocalityAndContracts.lean"
+      ],
+      "lean_blake3": "701be7d27661d6895681726f98523694e2ac27538d821de1dc3893143d9ccccb",
+      "rust_files": [
+        "crates/gift-v1-frontend/src/cross_module_linker.rs",
+        "crates/gift-v1-frontend/src/unified_direct_lower.rs"
+      ],
+      "rust_blake3": "12875ab865374c6a1737cb824e69c11e73aca3d95ec5a56c66c73acea486c5e0",
+      "theorem_count": 97,
+      "sync_state": "IN_SYNC"
+    },
+    "SPEC-M4": {
+      "spec_file": "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md",
+      "status": "frozen",
+      "cell": "I1,I3,I4->O1,O2,O3/Safety+Liveness+Hyperproperty",
+      "spec_blake3": "7a2c57dd33f1b4707936515c794a862b7f61852b88a85afada947453af915029",
+      "lean_files": [
+        "proofs/lean4/Gift01_CoreSoundness.lean",
+        "proofs/lean4/Gift02_Wall2Gfc1Kernel.lean",
+        "proofs/lean4/Gift03_Mvs2aOwnershipPerceus.lean",
+        "proofs/lean4/Gift04_EffectRowHandlerSoundness.lean",
+        "proofs/lean4/Gift05_PersistedCpsCrashBisim.lean",
+        "proofs/lean4/Gift06_DistributedCalmMpstLocks.lean",
+        "proofs/lean4/Gift07_SecurityIfcTiniConstantTime.lean",
+        "proofs/lean4/Gift08_TotalF64OrderAndDecimalDim.lean",
+        "proofs/lean4/Gift09_RelPlanQueryAlgebraRls.lean",
+        "proofs/lean4/Gift10_CompilerPassSimulation.lean",
+        "proofs/lean4/Gift11_CoherenceOrphanRuleAndWire.lean",
+        "proofs/lean4/Gift17_StructuredConcurrencyCancelDst.lean",
+        "proofs/lean4/Gift20_ZoneCFfiPanicFirewall.lean",
+        "proofs/lean4/Gift21_AiAgentUntrustedPolicyGate.lean",
+        "proofs/lean4/Gift22_NonlinearPolyConeIntervalCert.lean",
+        "proofs/lean4/Gift23_GiftVmBytecodeIsaAndFuel.lean",
+        "proofs/lean4/Gift24_StreamingBackpressureAndCronTz.lean",
+        "proofs/lean4/Gift25_DbspIncrementalViewZSet.lean",
+        "proofs/lean4/Gift26_LivenessWellFoundedAndFairness.lean",
+        "proofs/lean4/Gift27_ZanzibarRebacAndZedToken.lean",
+        "proofs/lean4/Gift28_MarangetPatternMatrixSoundness.lean",
+        "proofs/lean4/Gift29_EscrowCrdtZeroCoordSafety.lean",
+        "proofs/lean4/Gift30_QuorumConsensusRaftSafety.lean",
+        "proofs/lean4/Gift31_MarcoMusAndWitnessSoundness.lean",
+        "proofs/lean4/Gift32_BidirectionalUnificationMgu.lean",
+        "proofs/lean4/Gift33_BidirectionalSchemaLensMigration.lean",
+        "proofs/lean4/Gift34_SimdLaneEquivAndUndoJournal.lean",
+        "proofs/lean4/Gift36_CoreM0DoubleBufferAndBumpArena.lean",
+        "proofs/lean4/Gift37_VarianceSubtypingInvariance.lean",
+        "proofs/lean4/Gift38_LogicalRelationsStrongNorm.lean",
+        "proofs/lean4/Gift39_SeparationLogicFrameRule.lean",
+        "proofs/lean4/Gift40_ChcFixedPointAndAssumeGuarantee.lean",
+        "proofs/lean4/Gift41_HaltingRiceDiagonalizationLaw1.lean",
+        "proofs/lean4/Gift42_CapTheoremAndBft3fPlus1Law5.lean",
+        "proofs/lean4/Gift43_LamportClocksAndVectorCausality.lean",
+        "proofs/lean4/Gift45_SsaDominanceAndLivenessPass.lean",
+        "proofs/lean4/Gift46_ReynoldsParametricityFreeTheorems.lean",
+        "proofs/lean4/Gift47_LinearAffineTypesAndSessionDuality.lean",
+        "proofs/lean4/Gift49_OmegaElaborationSoundness.lean",
+        "proofs/lean4/Gift50_FrontEndLocalityAndContracts.lean"
+      ],
+      "lean_blake3": "fcb9cd644057b48dceddeea42e34ac4ff4babbe59208867656e317f65875880c",
+      "rust_files": [
+        "crates/gift-v1-frontend/src/design_sm_lowering.rs",
+        "crates/gift-v1-frontend/src/omega_stage6_bitwidth_bridge.rs",
+        "crates/gift-v1-frontend/src/unified_direct_lower.rs"
+      ],
+      "rust_blake3": "8f16319de6c23a31fed379570b41c7d7b242f72b658d167291b6e30a10a59ba2",
+      "theorem_count": 1086,
+      "sync_state": "IN_SYNC"
+    },
+    "SPEC-M5": {
+      "spec_file": "docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md",
+      "status": "frozen",
+      "cell": "I2,I5->O1,O2,O4/Pareto+Liveness",
+      "spec_blake3": "24c6aa21e13cdaafd1cc3fdba73e01000268d3373199c986d0814ad64a678910",
+      "lean_files": [
+        "proofs/lean4/Gift12_CausalUiPass5AndGrammarLL2.lean",
+        "proofs/lean4/Gift18_IncrementalSalsaAndCacheSoundness.lean",
+        "proofs/lean4/Gift35_ObservabilityObsSafeCardinality.lean",
+        "proofs/lean4/Gift44_MerkleTreeBlake3AndSlsaBinding.lean"
+      ],
+      "lean_blake3": "a642b5adc97516d4153d20e4a0fa5f083ece424f2f14eb850be0ddcc75acd6a2",
+      "rust_files": [
+        "crates/gift-cli/src/docs_publisher.rs",
+        "crates/gift-cli/src/lsp_v1_server.rs",
+        "crates/gift-cli/src/main.rs",
+        "crates/gift-cli/src/ssot_sync.rs"
+      ],
+      "rust_blake3": "de18ed596c77883491c375932f210841161aea3ad193ba581424539165527714",
+      "theorem_count": 80,
+      "sync_state": "IN_SYNC"
+    }
+  }
+}

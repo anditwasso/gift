@@ -1,6 +1,6 @@
 # 共享基础与 FNV 作者源码
 
-本页的FNV算法源是`fnv.gift`，使用[既有计算文本词法与文法](../../../../../docs/领域/计算基础/文法类型与求值.md)，不把Rust源码包成字符串或新DSL。其模块逻辑身份为`ripgrep:globset:fnv`；文件定位与此身份的SourceProfile绑定尚未接入最终工程，不能按文件存在自报已链接。另有[共享文本转换源码](text/SOURCE.md)供glob渲染消费，其准确有限范围单独说明。当前全工程源仍进行中。
+本页的FNV算法源是`fnv.gift`，使用[既有计算文本词法与文法](../../../../../docs/archive/sec_original_design/领域/计算基础/文法类型与求值.md)，不把Rust源码包成字符串或新DSL。其模块逻辑身份为`ripgrep:globset:fnv`；文件定位与此身份的SourceProfile绑定尚未接入最终工程，不能按文件存在自报已链接。另有[共享文本转换源码](text/SOURCE.md)供glob渲染消费，其准确有限范围单独说明。当前全工程源仍进行中。
 
 ## FNV 已写主体与准确映射
 

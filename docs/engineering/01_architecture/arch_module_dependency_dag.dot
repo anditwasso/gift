@@ -1,0 +1,22 @@
+digraph arch_module_dependency_dag {
+    rankdir=LR;
+    label="Module & Package Dependency DAG — v1_0_spine_suite";
+    node [shape=box, style=rounded, fontname="Helvetica"];
+    subgraph cluster_local {
+        label="local";
+        style="rounded,dashed";
+        mod_compliance_audit_pipeline [label="module compliance.audit_pipeline (03_effectful_audit_pipeline.gift)"];
+        mod_finance_escrow [label="module finance.escrow (02_verified_escrow_design.gift)"];
+        mod_finance_settlement [label="module finance.settlement (01_settlement_engine.gift)"];
+        mod_tests_adversarial_negatives [label="module tests.adversarial_negatives (04_adversarial_negatives.gift)"];
+    }
+    subgraph cluster_workspace {
+        label="workspace";
+        style="rounded,dashed";
+        pkg_v1_0_spine_suite [label="package v1_0_spine_suite (1.0.0)"];
+    }
+    pkg_v1_0_spine_suite -> mod_compliance_audit_pipeline [label="owns module"];
+    pkg_v1_0_spine_suite -> mod_finance_escrow [label="owns module"];
+    pkg_v1_0_spine_suite -> mod_finance_settlement [label="owns module"];
+    pkg_v1_0_spine_suite -> mod_tests_adversarial_negatives [label="owns module"];
+}

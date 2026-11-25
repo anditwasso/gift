@@ -1,0 +1,12 @@
+[package]
+name = "v1_0_workspace_demo"
+version = "1.0.0"
+edition = "2024"
+description = "Gift v1.0 multi-file workspace demonstration combining ledger, vault, and app entry modules."
+license = "Apache-2.0"
+
+[workspace]
+members = ["ledger", "vault", "app"]
+
+[dependencies]
+std = { version = "1.0.0" }

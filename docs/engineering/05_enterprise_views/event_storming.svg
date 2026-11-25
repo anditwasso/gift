@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1102pt" height="260pt"
+ viewBox="0.00 0.00 1102.00 260.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 256)">
+<title>event_storming</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-256 1098,-256 1098,4 -4,4"/>
+<!-- cmd_finance_settlement_main -->
+<g id="node1" class="node">
+<title>cmd_finance_settlement_main</title>
+<polygon fill="#dbeafe" stroke="#2563eb" points="128,-252 36,-252 36,-216 134,-216 134,-246 128,-252"/>
+<polyline fill="none" stroke="#2563eb" points="128,-252 128,-246 "/>
+<polyline fill="none" stroke="#2563eb" points="134,-246 128,-246 "/>
+<text text-anchor="middle" x="85" y="-231.5" font-family="Helvetica,sans-Serif" font-size="10.00">Command: main</text>
+</g>
+<!-- agg_finance_escrow_escrowvault -->
+<g id="node6" class="node">
+<title>agg_finance_escrow_escrowvault</title>
+<polygon fill="#fef9c3" stroke="#ca8a04" points="388,-144 262,-144 262,-108 394,-108 394,-138 388,-144"/>
+<polyline fill="none" stroke="#ca8a04" points="388,-144 388,-138 "/>
+<polyline fill="none" stroke="#ca8a04" points="394,-138 388,-138 "/>
+<text text-anchor="middle" x="328" y="-123.5" font-family="Helvetica,sans-Serif" font-size="10.00">Aggregate: EscrowVault</text>
+</g>
+<!-- cmd_finance_settlement_main&#45;&gt;agg_finance_escrow_escrowvault -->
+<g id="edge1" class="edge">
+<title>cmd_finance_settlement_main&#45;&gt;agg_finance_escrow_escrowvault</title>
+<path fill="none" stroke="black" d="M134.25,-219.38C146.02,-215.57 158.53,-211.31 170,-207 203.54,-194.39 212.06,-191.25 244,-175 259.17,-167.28 275.39,-157.96 289.43,-149.53"/>
+<polygon fill="black" stroke="black" points="291.57,-152.32 298.31,-144.14 287.94,-146.34 291.57,-152.32"/>
+<text text-anchor="middle" x="216" y="-202.8" font-family="Times,serif" font-size="14.00">handles</text>
+</g>
+<!-- cmd_escrowvault_exec -->
+<g id="node2" class="node">
+<title>cmd_escrowvault_exec</title>
+<polygon fill="#dbeafe" stroke="#2563eb" points="164,-198 0,-198 0,-162 170,-162 170,-192 164,-198"/>
+<polyline fill="none" stroke="#2563eb" points="164,-198 164,-192 "/>
+<polyline fill="none" stroke="#2563eb" points="170,-192 164,-192 "/>
+<text text-anchor="middle" x="85" y="-177.5" font-family="Helvetica,sans-Serif" font-size="10.00">Command: ExecuteEscrowVault</text>
+</g>
+<!-- cmd_escrowvault_exec&#45;&gt;agg_finance_escrow_escrowvault -->
+<g id="edge2" class="edge">
+<title>cmd_escrowvault_exec&#45;&gt;agg_finance_escrow_escrowvault</title>
+<path fill="none" stroke="black" d="M166.58,-161.94C194.13,-155.77 224.81,-148.9 251.9,-142.83"/>
+<polygon fill="black" stroke="black" points="252.71,-146.23 261.71,-140.63 251.18,-139.4 252.71,-146.23"/>
+<text text-anchor="middle" x="216" y="-159.8" font-family="Times,serif" font-size="14.00">handles</text>
+</g>
+<!-- cmd_finance_escrow_main -->
+<g id="node3" class="node">
+<title>cmd_finance_escrow_main</title>
+<polygon fill="#dbeafe" stroke="#2563eb" points="128,-144 36,-144 36,-108 134,-108 134,-138 128,-144"/>
+<polyline fill="none" stroke="#2563eb" points="128,-144 128,-138 "/>
+<polyline fill="none" stroke="#2563eb" points="134,-138 128,-138 "/>
+<text text-anchor="middle" x="85" y="-123.5" font-family="Helvetica,sans-Serif" font-size="10.00">Command: main</text>
+</g>
+<!-- cmd_finance_escrow_main&#45;&gt;agg_finance_escrow_escrowvault -->
+<g id="edge3" class="edge">
+<title>cmd_finance_escrow_main&#45;&gt;agg_finance_escrow_escrowvault</title>
+<path fill="none" stroke="black" d="M134.19,-126C167.86,-126 213.48,-126 251.89,-126"/>
+<polygon fill="black" stroke="black" points="252,-129.5 262,-126 252,-122.5 252,-129.5"/>
+<text text-anchor="middle" x="216" y="-129.8" font-family="Times,serif" font-size="14.00">handles</text>
+</g>
+<!-- cmd_compliance_audit_pipeline_main -->
+<g id="node4" class="node">
+<title>cmd_compliance_audit_pipeline_main</title>
+<polygon fill="#dbeafe" stroke="#2563eb" points="128,-90 36,-90 36,-54 134,-54 134,-84 128,-90"/>
+<polyline fill="none" stroke="#2563eb" points="128,-90 128,-84 "/>
+<polyline fill="none" stroke="#2563eb" points="134,-84 128,-84 "/>
+<text text-anchor="middle" x="85" y="-69.5" font-family="Helvetica,sans-Serif" font-size="10.00">Command: main</text>
+</g>
+<!-- cmd_compliance_audit_pipeline_main&#45;&gt;agg_finance_escrow_escrowvault -->
+<g id="edge4" class="edge">
+<title>cmd_compliance_audit_pipeline_main&#45;&gt;agg_finance_escrow_escrowvault</title>
+<path fill="none" stroke="black" d="M134.08,-82.56C165.39,-89.46 207.13,-98.7 244,-107 246.61,-107.59 249.27,-108.19 251.96,-108.8"/>
+<polygon fill="black" stroke="black" points="251.24,-112.22 261.77,-111.02 252.79,-105.4 251.24,-112.22"/>
+<text text-anchor="middle" x="216" y="-110.8" font-family="Times,serif" font-size="14.00">handles</text>
+</g>
+<!-- cmd_tests_adversarial_negatives_main -->
+<g id="node5" class="node">
+<title>cmd_tests_adversarial_negatives_main</title>
+<polygon fill="#dbeafe" stroke="#2563eb" points="128,-36 36,-36 36,0 134,0 134,-30 128,-36"/>
+<polyline fill="none" stroke="#2563eb" points="128,-36 128,-30 "/>
+<polyline fill="none" stroke="#2563eb" points="134,-30 128,-30 "/>
+<text text-anchor="middle" x="85" y="-15.5" font-family="Helvetica,sans-Serif" font-size="10.00">Command: main</text>
+</g>
+<!-- cmd_tests_adversarial_negatives_main&#45;&gt;agg_finance_escrow_escrowvault -->
+<g id="edge5" class="edge">
+<title>cmd_tests_adversarial_negatives_main&#45;&gt;agg_finance_escrow_escrowvault</title>
+<path fill="none" stroke="black" d="M134.22,-32.72C145.99,-36.52 158.5,-40.75 170,-45 203.45,-57.36 212.2,-59.87 244,-76 259.65,-83.94 276.34,-93.72 290.61,-102.51"/>
+<polygon fill="black" stroke="black" points="288.81,-105.51 299.15,-107.83 292.51,-99.57 288.81,-105.51"/>
+<text text-anchor="middle" x="216" y="-79.8" font-family="Times,serif" font-size="14.00">handles</text>
+</g>
+<!-- evt_escrowvault_transfer -->
+<g id="node7" class="node">
+<title>evt_escrowvault_transfer</title>
+<polygon fill="#ffedd5" stroke="#ea580c" points="553,-198 470,-198 470,-162 559,-162 559,-192 553,-198"/>
+<polyline fill="none" stroke="#ea580c" points="553,-198 553,-192 "/>
+<polyline fill="none" stroke="#ea580c" points="559,-192 553,-192 "/>
+<text text-anchor="middle" x="514.5" y="-177.5" font-family="Helvetica,sans-Serif" font-size="10.00">Event: Transfer</text>
+</g>
+<!-- agg_finance_escrow_escrowvault&#45;&gt;evt_escrowvault_transfer -->
+<g id="edge6" class="edge">
+<title>agg_finance_escrow_escrowvault&#45;&gt;evt_escrowvault_transfer</title>
+<path fill="none" stroke="black" d="M390.69,-144.06C413.22,-150.65 438.49,-158.05 460.23,-164.41"/>
+<polygon fill="black" stroke="black" points="459.36,-167.8 469.94,-167.25 461.33,-161.08 459.36,-167.8"/>
+<text text-anchor="middle" x="432" y="-163.8" font-family="Times,serif" font-size="14.00">emits</text>
+</g>
+<!-- evt_escrowvault_release -->
+<g id="node8" class="node">
+<title>evt_escrowvault_release</title>
+<polygon fill="#ffedd5" stroke="#ea580c" points="553,-144 470,-144 470,-108 559,-108 559,-138 553,-144"/>
+<polyline fill="none" stroke="#ea580c" points="553,-144 553,-138 "/>
+<polyline fill="none" stroke="#ea580c" points="559,-138 553,-138 "/>
+<text text-anchor="middle" x="514.5" y="-123.5" font-family="Helvetica,sans-Serif" font-size="10.00">Event: Release</text>
+</g>
+<!-- agg_finance_escrow_escrowvault&#45;&gt;evt_escrowvault_release -->
+<g id="edge8" class="edge">
+<title>agg_finance_escrow_escrowvault&#45;&gt;evt_escrowvault_release</title>
+<path fill="none" stroke="black" d="M394.05,-126C415.53,-126 439.16,-126 459.71,-126"/>
+<polygon fill="black" stroke="black" points="459.83,-129.5 469.83,-126 459.83,-122.5 459.83,-129.5"/>
+<text text-anchor="middle" x="432" y="-129.8" font-family="Times,serif" font-size="14.00">emits</text>
+</g>
+<!-- pol_compliance_audit_pipeline_emit_audit -->
+<g id="node9" class="node">
+<title>pol_compliance_audit_pipeline_emit_audit</title>
+<polygon fill="#f3e8ff" stroke="#9333ea" points="763.5,-198 665.5,-198 665.5,-162 769.5,-162 769.5,-192 763.5,-198"/>
+<polyline fill="none" stroke="#9333ea" points="763.5,-198 763.5,-192 "/>
+<polyline fill="none" stroke="#9333ea" points="769.5,-192 763.5,-192 "/>
+<text text-anchor="middle" x="717.5" y="-177.5" font-family="Helvetica,sans-Serif" font-size="10.00">Policy: emit_audit</text>
+</g>
+<!-- evt_escrowvault_transfer&#45;&gt;pol_compliance_audit_pipeline_emit_audit -->
+<g id="edge7" class="edge">
+<title>evt_escrowvault_transfer&#45;&gt;pol_compliance_audit_pipeline_emit_audit</title>
+<path fill="none" stroke="black" d="M559.11,-180C587.12,-180 623.92,-180 654.89,-180"/>
+<polygon fill="black" stroke="black" points="655.15,-183.5 665.15,-180 655.15,-176.5 655.15,-183.5"/>
+<text text-anchor="middle" x="606" y="-183.8" font-family="Times,serif" font-size="14.00">triggers</text>
+</g>
+<!-- pol_compliance_audit_pipeline_run_audit_batch -->
+<g id="node10" class="node">
+<title>pol_compliance_audit_pipeline_run_audit_batch</title>
+<polygon fill="#f3e8ff" stroke="#9333ea" points="776,-144 653,-144 653,-108 782,-108 782,-138 776,-144"/>
+<polyline fill="none" stroke="#9333ea" points="776,-144 776,-138 "/>
+<polyline fill="none" stroke="#9333ea" points="782,-138 776,-138 "/>
+<text text-anchor="middle" x="717.5" y="-123.5" font-family="Helvetica,sans-Serif" font-size="10.00">Policy: run_audit_batch</text>
+</g>
+<!-- evt_escrowvault_release&#45;&gt;pol_compliance_audit_pipeline_run_audit_batch -->
+<g id="edge9" class="edge">
+<title>evt_escrowvault_release&#45;&gt;pol_compliance_audit_pipeline_run_audit_batch</title>
+<path fill="none" stroke="black" d="M559.11,-126C583.49,-126 614.51,-126 642.56,-126"/>
+<polygon fill="black" stroke="black" points="642.74,-129.5 652.74,-126 642.74,-122.5 642.74,-129.5"/>
+<text text-anchor="middle" x="606" y="-129.8" font-family="Times,serif" font-size="14.00">triggers</text>
+</g>
+<!-- rm_query_projection -->
+<g id="node12" class="node">
+<title>rm_query_projection</title>
+<polygon fill="#dcfce7" stroke="#16a34a" points="1088,-171 876,-171 876,-135 1094,-135 1094,-165 1088,-171"/>
+<polyline fill="none" stroke="#16a34a" points="1088,-171 1088,-165 "/>
+<polyline fill="none" stroke="#16a34a" points="1094,-165 1088,-165 "/>
+<text text-anchor="middle" x="985" y="-150.5" font-family="Helvetica,sans-Serif" font-size="10.00">Read Model: v1_0_spine_suiteQueryView</text>
+</g>
+<!-- pol_compliance_audit_pipeline_emit_audit&#45;&gt;rm_query_projection -->
+<g id="edge10" class="edge">
+<title>pol_compliance_audit_pipeline_emit_audit&#45;&gt;rm_query_projection</title>
+<path fill="none" stroke="black" d="M769.69,-174.79C797,-172.02 831.83,-168.47 865.44,-165.06"/>
+<polygon fill="black" stroke="black" points="866.22,-168.5 875.82,-164 865.52,-161.53 866.22,-168.5"/>
+<text text-anchor="middle" x="829" y="-174.8" font-family="Times,serif" font-size="14.00">updates</text>
+</g>
+<!-- pol_compliance_audit_pipeline_run_audit_batch&#45;&gt;rm_query_projection -->
+<g id="edge11" class="edge">
+<title>pol_compliance_audit_pipeline_run_audit_batch&#45;&gt;rm_query_projection</title>
+<path fill="none" stroke="black" d="M782.09,-132.47C807.21,-135.02 836.9,-138.04 865.68,-140.97"/>
+<polygon fill="black" stroke="black" points="865.51,-144.47 875.81,-142 866.22,-137.5 865.51,-144.47"/>
+<text text-anchor="middle" x="829" y="-142.8" font-family="Times,serif" font-size="14.00">updates</text>
+</g>
+<!-- pol_tests_adversarial_negatives_pure_audit_leak -->
+<g id="node11" class="node">
+<title>pol_tests_adversarial_negatives_pure_audit_leak</title>
+<polygon fill="#f3e8ff" stroke="#9333ea" points="776,-90 653,-90 653,-54 782,-54 782,-84 776,-90"/>
+<polyline fill="none" stroke="#9333ea" points="776,-90 776,-84 "/>
+<polyline fill="none" stroke="#9333ea" points="782,-84 776,-84 "/>
+<text text-anchor="middle" x="717.5" y="-69.5" font-family="Helvetica,sans-Serif" font-size="10.00">Policy: pure_audit_leak</text>
+</g>
+<!-- pol_tests_adversarial_negatives_pure_audit_leak&#45;&gt;rm_query_projection -->
+<g id="edge12" class="edge">
+<title>pol_tests_adversarial_negatives_pure_audit_leak&#45;&gt;rm_query_projection</title>
+<path fill="none" stroke="black" d="M777.75,-90.08C818.45,-102.49 872.59,-119.01 915.19,-132.01"/>
+<polygon fill="black" stroke="black" points="914.34,-135.41 924.93,-134.98 916.38,-128.71 914.34,-135.41"/>
+<text text-anchor="middle" x="829" y="-115.8" font-family="Times,serif" font-size="14.00">updates</text>
+</g>
+<!-- rm_query_projection&#45;&gt;cmd_finance_settlement_main -->
+<g id="edge13" class="edge">
+<title>rm_query_projection&#45;&gt;cmd_finance_settlement_main</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M948.55,-171.18C898.6,-195.06 804.04,-234 718.5,-234 327,-234 327,-234 327,-234 264.5,-234 192.89,-234 144.07,-234"/>
+<polygon fill="black" stroke="black" points="144.01,-230.5 134.01,-234 144.01,-237.5 144.01,-230.5"/>
+<text text-anchor="middle" x="514.5" y="-237.8" font-family="Times,serif" font-size="14.00">informs</text>
+</g>
+</g>
+</svg>

@@ -38,6 +38,6 @@ CheckRecordedState只包含两个实际ObservationUse：稳定的anchors与state
 
 固定合格单点域后，always的四态合取只有一项，所以支持/反证分别保持P：T/F/NEITHER/BOTH均不变；点资格缺失则是解释前Need，不是用空域或NEITHER冒充定位成功。当前cut只在item内替换，普通外层参数冻结，内层定位返回后恢复兄弟项；原默认horizon、读取Scope/权限和选定history/branch不变。外层只迭代后态时，仍可显式读取有资格的较早前态；不能将迭代域误当历史可读域。内层未指定range的时态不因外层OnePoint被缩成单点。
 
-上述责任的唯一规范在[准确点消去](../../../docs/作者/需求含义与实现责任.md#exact-point-by-range)。有限模型还需检查同timestamp双cut、嵌套恢复、普通值不刷新、默认horizon、跨历史/Clock/实例/生命周期及权限不相容、缺快照/冲突、晚证据与晚发生。已有CallEndpoint.before与正常Ok/业务Err的after是限定特例；Fault/Cancel不能冒正常after。
+上述责任的唯一规范在[准确点消去](../../../docs/archive/sec_original_design/作者/需求含义与实现责任.md#exact-point-by-range)。有限模型还需检查同timestamp双cut、嵌套恢复、普通值不刷新、默认horizon、跨历史/Clock/实例/生命周期及权限不相容、缺快照/冲突、晚证据与晚发生。已有CallEndpoint.before与正常Ok/业务Err的after是限定特例；Fault/Cancel不能冒正常after。
 
 纯函数、声明与完整专业模型使写法可检查，不代表历史producer、保留/证明器、native适配、生产Reader或目标运行已实现。当前检查不要求永久全量日志；有资格的保留投影或静态模型可提供实际所需证据，缺少则保持Need。数学见证不签发真实发生或未来知识，新增核心构造的必要性也不能仅由某一旧时间戳编码失败推得。

@@ -1,8 +1,8 @@
 # 保序序列派生：作者源码、普通定义与修改
 
-本目录是[第一层值表达](../../../docs/作者/第一层语言.md#intent-value-expressions)的设计交付。[gift.project.json](gift.project.json)只建立当前目录的语义源码范围，未配置或假造已实现的生成目标；[sequence.module.json](sequence.module.json)完整定义普通有限序列库，[queries.module.json](queries.module.json)通过真实workspace import消费它。它们选择design-converged候选文法；生产Reader、绑定检查、编译和运行没有在此目录实现。
+本目录是[第一层值表达](../../../docs/archive/sec_original_design/作者/第一层语言.md#intent-value-expressions)的设计交付。[gift.project.json](gift.project.json)只建立当前目录的语义源码范围，未配置或假造已实现的生成目标；[sequence.module.json](sequence.module.json)完整定义普通有限序列库，[queries.module.json](queries.module.json)通过真实workspace import消费它。它们选择design-converged候选文法；生产Reader、绑定检查、编译和运行没有在此目录实现。
 
-应用作者使用的数学表面是`[E | x 来自 D, where P, let y=V, …]`；准确结构形与递归Expr槽归[短形owner](../../../docs/作者/紧凑结构与同源编辑.md#sequence-expression-surface)。queries中的Select、SelectedCount、PairSums、IndexedSelection与SelectionExists展示纯值定义、调用参数中的嵌套、外层依赖域/共享局部值、真实位置和值配对，以及直接在关系实参中的推导。它们是独立接口见证，不要求一个产品同时保存同一要求的多份等价源码。
+应用作者使用的数学表面是`[E | x 来自 D, where P, let y=V, …]`；准确结构形与递归Expr槽归[短形owner](../../../docs/archive/sec_original_design/作者/紧凑结构与同源编辑.md#sequence-expression-surface)。queries中的Select、SelectedCount、PairSums、IndexedSelection与SelectionExists展示纯值定义、调用参数中的嵌套、外层依赖域/共享局部值、真实位置和值配对，以及直接在关系实参中的推导。它们是独立接口见证，不要求一个产品同时保存同一要求的多份等价源码。
 
 普通序列模块不占用std前缀。项目捕获两个不同moduleId，由同次固定ModuleIndex唯一解析`sequence`导入和真实exports。Collect公开，EnumerateFrom私有；路径不替代模块身份。表面方法的依赖是此实际Collect定义及其展平定律，不是任何同名/同型回调。纯展开规格收到`sequence:Collect`仅是设计检查输入；未来绑定者还须证明它在同次ModuleUse引用这个合格出口。此例没有安装或签发该生产资格。
 
@@ -36,7 +36,7 @@
 | 需要位置 | 来源采用Enumerate，使用同一occurrence的index/value | 不能把任意b[k]替换为此配对，也不能把位置作为稳定实体id |
 | 评分变为optional | 在原字段存在性/Option合同下显式处理缺席政策 | 排除、默认、报错是不同决定；不能让模式generator偷偷选一种 |
 
-可选字段的`probe`仍须通过原[记录合同](../../../docs/领域/计算基础/通用计算与任务语义.md)取得真实导出与用途资格；本例没有伪造安装。合法缺席None、Present(None)、未知观察、非法字段和缺解释分别保持。普通if/match短构造可以容纳嵌套推导；完整op分支仍不递归猜短形。
+可选字段的`probe`仍须通过原[记录合同](../../../docs/archive/sec_original_design/领域/计算基础/通用计算与任务语义.md)取得真实导出与用途资格；本例没有伪造安装。合法缺席None、Present(None)、未知观察、非法字段和缺解释分别保持。普通if/match短构造可以容纳嵌套推导；完整op分支仍不递归猜短形。
 
 有限审查向量：Select输入评分`[5,3,5]`、阈值5返回两次5，SelectedCount为2；严格大于修改后为空。PairSums输入`[[1,2],[],[10]]`返回`[3,4,11]`：每组size只求一次，空组被条件排除，内域不提升到外层。`[10/x | x来自[0,2], where x≠0]`只在2处求投影；将除法let搬到where之前改变定义域。位置例中相同值的两个出现仍有不同index。这些是可审查的数学结果；结构和展开测试不代签实际执行。
 

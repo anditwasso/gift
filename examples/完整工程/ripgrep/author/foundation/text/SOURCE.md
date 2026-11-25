@@ -44,7 +44,7 @@ glob 消费者须 match Ok/Err。即使前序 parser 已证明 scalar 域，也�
 
 ## 真实标准接合与字段资格
 
-唯一使用的保留名称是现行[固定纯基底](../../../../../../docs/领域/计算基础/文法类型与求值.md#successor-structured-std-int-add)中的 `std:IntCompare`、`std:IntAdd`、`std:IntDivMod`、`std:SeqEmpty`、`std:SeqPrepend`、`std:TextConcat`。没有假造 CharFromInt、EncodeUtf8、FormatHex、TextAt、panic 等标准名称；也没有声明 native ripgrep callback。
+唯一使用的保留名称是现行[固定纯基底](../../../../../../docs/archive/sec_original_design/领域/计算基础/文法类型与求值.md#successor-structured-std-int-add)中的 `std:IntCompare`、`std:IntAdd`、`std:IntDivMod`、`std:SeqEmpty`、`std:SeqPrepend`、`std:TextConcat`。没有假造 CharFromInt、EncodeUtf8、FormatHex、TextAt、panic 等标准名称；也没有声明 native ripgrep callback。
 
 IntCompare 返回 Less/Equal/Greater 的 Ordering，必须经 match 转 Bool；IntDivMod 返回 Ok 的 `{quot:Int,rem:Int}` 或 Err，必须经 match 消费。`Expr.field` 只读取已知不可变数学 Int 记录中的 quot/rem，没有移出未知 non-Copy 资源再复用父对象。三函数不需要 Region 或外部生命周期供应。
 

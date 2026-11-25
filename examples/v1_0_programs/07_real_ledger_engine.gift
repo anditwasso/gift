@@ -1,0 +1,30 @@
+type Ledger = { from_bal: Int, to_bal: Int };
+type TxKind = Transfer | Fee | Refund;
+spec conserves ledger_total(a: Int, b: Int, amt: Int);
+
+fn effective_delta(kind: TxKind, amt: Int) -> Int {
+    return match kind {
+        TxKind.Transfer => amt,
+        TxKind.Fee => amt +? 5,
+        TxKind.Refund => 0 -? amt,
+    };
+}
+
+fn apply_tx(l: Ledger, kind: TxKind, amt: Int) -> Ledger {
+    let d = effective_delta(kind, amt);
+    let nf = l.from_bal -? d;
+    let nt = l.to_bal +? d;
+    return Ledger { from_bal: nf, to_bal: nt };
+}
+
+fn total_supply(l: Ledger) -> Int {
+    return l.from_bal +? l.to_bal;
+}
+
+fn main() -> Int {
+    let l0 = Ledger { from_bal: 1000, to_bal: 500 };
+    let l1 = apply_tx(l0, TxKind.Transfer, 200);
+    let l2 = apply_tx(l1, TxKind.Fee, 10);
+    let l3 = apply_tx(l2, TxKind.Refund, 50);
+    return total_supply(l3);
+}

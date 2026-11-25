@@ -1,0 +1,126 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:3fb7b433-afdc-587d-8418-6f82dfa74cab",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-01-01T00:00:00Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "giftc",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "component": {
+      "bom-ref": "pkg:gift/v1_0_spine_suite@0.1.0",
+      "type": "application",
+      "name": "v1_0_spine_suite",
+      "version": "0.1.0",
+      "purl": "pkg:gift/v1_0_spine_suite@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "3fb7b433afdc487df4186f82dfa74cab0e97b244c876b5cf3ce5fc4d440ce2e0" }
+      ],
+      "properties": [
+        { "name": "slsa:buildType", "value": "https://gift-lang.org/slsa/reproducible-build/v1" },
+        { "name": "slsa:builder.id", "value": "https://gift-lang.org/builders/giftc-v1" },
+        { "name": "gift:reproducible", "value": "true" }
+      ]
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "pkg:gift/v1_0_spine_suite/finance.settlement@0.1.0",
+      "type": "file",
+      "name": "01_settlement_engine.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/v1_0_spine_suite/finance.settlement@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "0804833340797ab38318b018bac6a9b270344bda12b98d0eaa70209538465d35" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/v1_0_spine_suite/finance.escrow@0.1.0",
+      "type": "file",
+      "name": "02_verified_escrow_design.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/v1_0_spine_suite/finance.escrow@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "de6c573a96d4e2f1e2ef760283758900b282f1f297589d758a1bfc847a39aac4" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/v1_0_spine_suite/compliance.audit_pipeline@0.1.0",
+      "type": "file",
+      "name": "03_effectful_audit_pipeline.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/v1_0_spine_suite/compliance.audit_pipeline@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "2647fcbd2c62373ce3bef5239b792ffa8bf7619e070338e1a484e887196cffd8" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    },
+    {
+      "bom-ref": "pkg:gift/v1_0_spine_suite/tests.adversarial_negatives@0.1.0",
+      "type": "file",
+      "name": "04_adversarial_negatives.gift",
+      "version": "0.1.0",
+      "scope": "required",
+      "purl": "pkg:gift/v1_0_spine_suite/tests.adversarial_negatives@0.1.0",
+      "hashes": [
+        { "alg": "SHA-256", "content": "37e59ff9e387031b757daa65b2574c779fec9da5a7fbaf7633b28201f19d41f8" }
+      ],
+      "properties": [
+        { "name": "gift:classification", "value": "GiftModule" }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:gift/v1_0_spine_suite/compliance.audit_pipeline@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/v1_0_spine_suite/finance.escrow@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/v1_0_spine_suite/finance.settlement@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/v1_0_spine_suite/tests.adversarial_negatives@0.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:gift/v1_0_spine_suite@0.1.0",
+      "dependsOn": ["pkg:gift/v1_0_spine_suite/compliance.audit_pipeline@0.1.0", "pkg:gift/v1_0_spine_suite/finance.escrow@0.1.0", "pkg:gift/v1_0_spine_suite/finance.settlement@0.1.0", "pkg:gift/v1_0_spine_suite/tests.adversarial_negatives@0.1.0"]
+    }
+  ],
+  "formulation": [
+    {
+      "bom-ref": "slsa-v1-provenance",
+      "workflows": [
+        {
+          "bom-ref": "giftc-deterministic-pipeline",
+          "uid": "slsa-provenance-3fb7b433afdc487d",
+          "name": "Pure Unified Gift Reproducible Build",
+          "taskTypes": ["build", "verify"]
+        }
+      ]
+    }
+  ]
+}

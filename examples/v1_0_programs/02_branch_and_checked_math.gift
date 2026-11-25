@@ -1,0 +1,13 @@
+fn max_fee(amount: Int, limit: Int) -> Int {
+    return if amount > limit {
+        limit *? 2
+    } else {
+        amount +? 10
+    };
+}
+
+fn main() -> Int {
+    let a = max_fee(50, 100);
+    let b = max_fee(200, 100);
+    return a +? b;
+}

@@ -1,0 +1,16 @@
+/// Deterministic vault state machine module for the Gift v1.0 workspace demo.
+module vault;
+
+/// Encapsulated custody vault preserving a non-negative balance invariant.
+design Vault {
+    /// Current settled vault balance in minor units.
+    state balance: i64;
+
+    /// Accepts strictly positive deposits into the vault.
+    on Deposit(amt: i64) when amt > 0 {
+        balance = balance + amt;
+    }
+
+    /// Conservation invariant guaranteeing the vault balance never goes negative.
+    spec conserves balance >= 0;
+}

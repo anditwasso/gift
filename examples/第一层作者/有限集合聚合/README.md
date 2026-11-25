@@ -29,7 +29,7 @@ FoldMap<T,M>(items:Set<T>, empty:M,
 
 准确签名为`FromSequenceWith<T>(items:Sequence<T>,equal:(T,T)->Bool !{})->Set<T>`和`UnionWith<T>(left:Set<T>,right:Set<T>,equal:(T,T)->Bool !{})->Set<T>`。这两个普通函数补充运行值引入，不改静态literal重复拒绝、序列重数或FoldMap的成员投影次数。`ReadonlyArray<T>`只适配准确有限Sequence；参数及返回的private FiniteSet<T>共同适配原Set<T>，不额外发行可命名native类型。
 
-形成先取得[准确T及其已接受相等E](../../../docs/领域/计算基础/文法类型与求值.md#typed-set-equality)，equal必须在本次域实现E，不从任意回调重新定义它。空输入同样需要唯一型/见证。Union两输入及输出必须同一T/E或取得保持该语义的准确对应；不能混合不相容的字典/表示或只因函数名一样放行。比较需纯、确定、有定义且取得所需终止；只用equal，不强迫无关的顺序/编码/哈希。原T名义身份、opaque表示权限、普通值/借用限制及noescape捕获继续适用；Int实例可用不证明任意T可用。
+形成先取得[准确T及其已接受相等E](../../../docs/archive/sec_original_design/领域/计算基础/文法类型与求值.md#typed-set-equality)，equal必须在本次域实现E，不从任意回调重新定义它。空输入同样需要唯一型/见证。Union两输入及输出必须同一T/E或取得保持该语义的准确对应；不能混合不相容的字典/表示或只因函数名一样放行。比较需纯、确定、有定义且取得所需终止；只用equal，不强迫无关的顺序/编码/哈希。原T名义身份、opaque表示权限、普通值/借用限制及noescape捕获继续适用；Int实例可用不证明任意T可用。
 
 FromSequenceWith先完整取得items及equal，再在有限参照中按输入出现次序维护代表序列：逐项与已有代表比较，有E相等代表则不新增，否则保留本项。结果成员恰为输入的E类；空输入返回空Set且不调用equal。最先出现的代表仅是可行实现见证；只有同类代表在已接受值观察中可替代时，才能消去代表及结果遍历顺序。Text的A/a不能用忽略大小写equal直接合并；业务归并须先形成键及必要代表政策。比较相等不改变仍可观察不同的原值。
 

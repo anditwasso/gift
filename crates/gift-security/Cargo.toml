@@ -1,0 +1,7 @@
+[package]
+name = "gift-security"
+version = "0.1.0"
+edition = "2024"
+description = "Gift vNext Mode 3 IFC/TINI, mandatory multi-tenant RLS, zero-RCE supply-chain capability sandbox, and AI Untrusted+HITL policy gate."
+
+[dependencies]

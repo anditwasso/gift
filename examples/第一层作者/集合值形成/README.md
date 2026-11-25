@@ -2,7 +2,7 @@
 
 [工程入口](../set-values.project.json)捕获[实际模块](sets.module.json)、原序列模块及[有限集合供给](../有限集合聚合/README.md)。这是可复用表达形成的完整源设计，没有可执行Target；生产Reader、native实现与目标资格仍未取得。
 
-开发者的三个决定可以写为以下中文设计记法；其准确有型形成规则由[原作者owner](../../../docs/作者/紧凑结构与同源编辑.md#set-value-formation)拥有：
+开发者的三个决定可以写为以下中文设计记法；其准确有型形成规则由[原作者owner](../../../docs/archive/sec_original_design/作者/紧凑结构与同源编辑.md#set-value-formation)拥有：
 
 ```text
 UniqueNonzeroCount(items) = 数量({x | x 属于序列 items，x ≠ 0})

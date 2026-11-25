@@ -1,0 +1,28 @@
+[package]
+name = "gift-cli"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "giftc"
+path = "src/main.rs"
+
+[dependencies]
+blake3 = { version = "1.8.7", features = ["pure"] }
+gift-v1-frontend = { path = "../gift-v1-frontend" }
+gift-vm = { path = "../gift-vm" }
+gift-kernel-checker = { path = "../gift-kernel-checker" }
+gift-codec = { path = "../gift-codec" }
+gift-security = { path = "../gift-security" }
+gift-numerics = { path = "../gift-numerics" }
+gift-runtime-ledger = { path = "../gift-runtime-ledger" }
+lsp-types = "0.97.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10.0"
+sha2 = "0.10.9"

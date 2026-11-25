@@ -3,7 +3,7 @@
   "dialect": {
     "languageId": "gift.surface-convergence",
     "revision": "design-surface-boundaries",
-    "digest": "sha256:c0e82b62a871f52856a09825697507bfec0559d51873b7e9436bbcd653a04103"
+    "digest": "sha256:4037afed9ee2258b8676e8be4f11e2174f89edb9bc116dc48d918e4d371f0138"
   },
   "issuer": "design-specification-not-a-runtime-authority",
   "definitionKinds": [

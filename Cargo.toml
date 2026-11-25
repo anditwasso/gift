@@ -2,7 +2,23 @@
 resolver = "2"
 members = [
     "crates/gift-author-kernel",
+    "crates/gift-kernel-checker",
+    "crates/gift-vm",
+    "crates/gift-numerics",
+    "crates/gift-cli",
+    "crates/gift-v1-frontend",
+    "crates/gift-security",
+    "crates/gift-codec",
+    "crates/gift-runtime-ledger",
 ]
 default-members = [
     "crates/gift-author-kernel",
+    "crates/gift-kernel-checker",
+    "crates/gift-vm",
+    "crates/gift-numerics",
+    "crates/gift-cli",
+    "crates/gift-v1-frontend",
+    "crates/gift-security",
+    "crates/gift-codec",
+    "crates/gift-runtime-ledger",
 ]

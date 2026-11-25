@@ -64,7 +64,7 @@ Closed `not_planned` design material should be visibly archived rather than left
 
 ## Verification
 
-Use the repository's current machine-selected verification closure rather than assuming that a fixed list of commands is always sufficient. For local development, the scripts in `package.json` expose the supported check/test entry points, while [`docs/运行/保证/README.md`](docs/运行/保证/README.md) leads to the canonical verification and evidence semantics.
+Use the repository's current machine-selected verification closure rather than assuming that a fixed list of commands is always sufficient. For local development, the scripts in `package.json` expose the supported check/test entry points, while [`docs/archive/sec_original_design/运行/保证/README.md`](docs/archive/sec_original_design/运行/保证/README.md) leads to the canonical verification and evidence semantics.
 
 Report which checks ran, their results, the revision they cover, and any material gaps. Distinguish failed, blocked, and unrun checks. Link detailed logs when needed rather than copying repeated progress reports into the PR description. Local checks and source review alone do not establish release readiness.
 

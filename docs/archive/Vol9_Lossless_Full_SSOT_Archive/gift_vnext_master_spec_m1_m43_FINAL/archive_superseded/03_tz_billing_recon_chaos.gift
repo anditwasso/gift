@@ -1,0 +1,57 @@
+use std.{time, db, decimal, outbox, reconcile, observe}
+type AnchorDay = u8 when self >= 1 && self <= 31
+type Plan = { sub_id: SubId, tz: TzId, anchor: AnchorDay, price: Decimal<2> when self > 0.00 }
+type Invoice = { due: WallTime, amt: Decimal<2> }
+type ReconRow = { tx_id: TxId, ledger: Decimal<2>?, gateway: Decimal<2>?, bank: Decimal<2>? }
+type ReconReport = { matched: U64, suspense: Decimal<2>, breaks: Vec<TxId> }
+type BillErr = | InvalidTz | Overflow | Db(DbErr) | Outbox(OutboxErr)
+effect BillingOps = Db + Outbox + Clock + Observe
+
+design BillingCycle(tenant: TenantId, ym: YearMonth) in Db {
+  var invoiced: Map<SubId, Invoice>
+  var total_billed: Decimal<2> = 0.00
+  var suspense: Decimal<2> = 0.00
+
+  on bill_plans(plans: Vec<Plan>) -> Decimal<2> ! BillErr {
+    var batch = 0.00
+    for p in plans {
+      if invoiced.contains(p.sub_id) { continue }
+      let due = time.clamp_month_day(ym, p.anchor).at_midnight(p.tz).resolve(.NextValid)?
+      invoiced[p.sub_id] = Invoice { due, amt: p.price }
+      batch = batch +? p.price
+    }
+    total_billed = total_billed +? batch
+    batch
+  }
+
+  on reconcile_3way(rows: Vec<ReconRow>) -> ReconReport ! BillErr {
+    var matched: U64 = 0
+    var breaks: Vec<TxId> = []
+    for r in rows {
+      let l = r.ledger ?? 0.00; let g = r.gateway ?? 0.00; let b = r.bank ?? 0.00
+      if l == g && g == b { matched = matched +? 1 }
+      else { suspense = suspense +? (l -? b).abs(); breaks.push(r.tx_id) }
+    }
+    ReconReport { matched, suspense, breaks }
+  }
+}
+
+export fn run_monthly_close(tenant: TenantId, ym: YearMonth, plans: Vec<Plan>, feed: Vec<ReconRow>) with BillingOps -> ReconReport ! BillErr {
+  with Observe.span("billing.close"), Db.tx(.Tenant(tenant)) {
+    var cycle = BillingCycle.load(tenant, ym)?
+    let billed = cycle.bill_plans(plans)?
+    let report = cycle.reconcile_3way(feed)?
+    Outbox.emit(.CycleClosed { tenant, ym, billed, breaks: report.breaks.len() })?
+    report
+  }
+}
+
+spec BillingInvariants on BillingCycle {
+  conserves total_billed - invoiced.values().sum_by(i => i.amt) residual 0.00
+  must suspense >= 0.00
+  simulate thirteen_month_chaos(start: 2024-01, months: 13, tz: "America/New_York", seeds: 1..=256) {
+    inject .CrashRestart(0.15), .DuplicateEvent(0.25), .ClockSkew(5s)
+    for m in 0..13 { run_monthly_close(tenant, start.add_months(m), anchor_31_plans, chaos_feed(m))? }
+    must no_double_charge() && feb_clamped_to_29_in_2024() && suspense == expected_breaks() by dst
+  }
+}

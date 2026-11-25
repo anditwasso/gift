@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1212.0 776.0" width="1212" height="776" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1e293b"/>
+    </marker>
+    <marker id="seq-arrow-dashed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#b45309"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1212.0" height="776.0" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="606.0" y="34" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">Sequence Diagram — v1_0_spine_suite</text>
+  <g id="lifelines">
+    <line x1="126.0" y1="108.0" x2="126.0" y2="704.0" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6,5"/>
+    <line x1="342.0" y1="108.0" x2="342.0" y2="704.0" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6,5"/>
+    <line x1="558.0" y1="108.0" x2="558.0" y2="704.0" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6,5"/>
+    <line x1="774.0" y1="108.0" x2="774.0" y2="704.0" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6,5"/>
+    <line x1="990.0" y1="108.0" x2="990.0" y2="704.0" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="6,5"/>
+  </g>
+  <g id="actors">
+    <rect x="54.0" y="68.5" width="148.0" height="42.0" rx="8" fill="#94a3b8" fill-opacity="0.20"/>
+    <rect x="52.0" y="66.0" width="148.0" height="42.0" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <text x="126.0" y="91.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e1b4b">Client</text>
+    <rect x="54.0" y="706.5" width="148.0" height="42.0" rx="8" fill="#94a3b8" fill-opacity="0.20"/>
+    <rect x="52.0" y="704.0" width="148.0" height="42.0" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.8"/>
+    <text x="126.0" y="729.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e1b4b">Client</text>
+    <rect x="270.0" y="68.5" width="148.0" height="42.0" rx="8" fill="#94a3b8" fill-opacity="0.20"/>
+    <rect x="268.0" y="66.0" width="148.0" height="42.0" rx="8" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <text x="342.0" y="91.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#164e63">EntryFn_main</text>
+    <rect x="270.0" y="706.5" width="148.0" height="42.0" rx="8" fill="#94a3b8" fill-opacity="0.20"/>
+    <rect x="268.0" y="704.0" width="148.0" height="42.0" rx="8" fill="#ecfeff" stroke="#0891b2" stroke-width="1.8"/>
+    <text x="342.0" y="729.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#164e63">EntryFn_main</text>
+    <rect x="486.0" y="68.5" width="148.0" height="42.0" rx="8" fill="#94a3b8" fill-opacity="0.20"/>
+    <rect x="484.0" y="66.0" width="148.0" height="42.0" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <text x="558.0" y="91.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#064e3b">DesignSM_EscrowV...</text>
+    <rect x="486.0" y="706.5" width="148.0" height="42.0" rx="8" fill="#94a3b8" fill-opacity="0.20"/>
+    <rect x="484.0" y="704.0" width="148.0" height="42.0" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+    <text x="558.0" y="729.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#064e3b">DesignSM_EscrowV...</text>
+    <rect x="702.0" y="68.5" width="148.0" height="42.0" rx="8" fill="#94a3b8" fill-opacity="0.20"/>
+    <rect x="700.0" y="66.0" width="148.0" height="42.0" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+    <text x="774.0" y="91.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#78350f">EffectHandler_Audit</text>
+    <rect x="702.0" y="706.5" width="148.0" height="42.0" rx="8" fill="#94a3b8" fill-opacity="0.20"/>
+    <rect x="700.0" y="704.0" width="148.0" height="42.0" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.8"/>
+    <text x="774.0" y="729.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#78350f">EffectHandler_Audit</text>
+    <rect x="918.0" y="68.5" width="148.0" height="42.0" rx="8" fill="#94a3b8" fill-opacity="0.20"/>
+    <rect x="916.0" y="66.0" width="148.0" height="42.0" rx="8" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <text x="990.0" y="91.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#881337">CompensationCoor...</text>
+    <rect x="918.0" y="706.5" width="148.0" height="42.0" rx="8" fill="#94a3b8" fill-opacity="0.20"/>
+    <rect x="916.0" y="704.0" width="148.0" height="42.0" rx="8" fill="#fff1f2" stroke="#e11d48" stroke-width="1.8"/>
+    <text x="990.0" y="729.5" text-anchor="middle" font-size="12.5" font-weight="700" fill="#881337">CompensationCoor...</text>
+  </g>
+  <g id="messages">
+    <line x1="126.0" y1="146.0" x2="339.0" y2="146.0" stroke="#1e293b" stroke-width="1.8" marker-end="url(#seq-arrow)"/>
+    <rect x="157.8" y="122.0" width="152.4" height="20" rx="10" fill="#e0e7ff" stroke="#1e293b" stroke-width="0.9"/>
+    <text x="234.0" y="135.8" text-anchor="middle" font-size="10.8" font-weight="600" fill="#0f172a">1. call main(request)</text>
+    <line x1="342.0" y1="200.0" x2="555.0" y2="200.0" stroke="#1e293b" stroke-width="1.8" marker-end="url(#seq-arrow)"/>
+    <rect x="322.6" y="176.0" width="254.8" height="20" rx="10" fill="#e0e7ff" stroke="#1e293b" stroke-width="0.9"/>
+    <text x="450.0" y="189.8" text-anchor="middle" font-size="10.8" font-weight="600" fill="#0f172a">2. dispatch on Transfer(amt: Int) ...</text>
+    <path d="M 558.0 244.0 L 606.0 244.0 L 606.0 266.0 L 561.0 266.0" fill="none" stroke="#1e293b" stroke-width="1.8" marker-end="url(#seq-arrow)"/>
+    <rect x="612.0" y="244.0" width="222.8" height="20" rx="10" fill="#e0e7ff" stroke="#1e293b" stroke-width="0.9"/>
+    <text x="723.4" y="257.8" text-anchor="middle" font-size="10.8" font-weight="600" fill="#0f172a">3. verify buyer_bal + escrow_bal</text>
+    <line x1="558.0" y1="308.0" x2="771.0" y2="308.0" stroke="#1e293b" stroke-width="1.8" marker-end="url(#seq-arrow)"/>
+    <rect x="586.6" y="284.0" width="158.8" height="20" rx="10" fill="#e0e7ff" stroke="#1e293b" stroke-width="0.9"/>
+    <text x="666.0" y="297.8" text-anchor="middle" font-size="10.8" font-weight="600" fill="#0f172a">4. handle Audit::log()</text>
+    <line x1="774.0" y1="362.0" x2="561.0" y2="362.0" stroke="#b45309" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#seq-arrow-dashed)"/>
+    <rect x="593.0" y="338.0" width="146.0" height="20" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="0.9"/>
+    <text x="666.0" y="351.8" text-anchor="middle" font-size="10.8" font-weight="600" fill="#0f172a">5. Ok(effect_result)</text>
+    <line x1="774.0" y1="416.0" x2="987.0" y2="416.0" stroke="#b45309" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#seq-arrow-dashed)"/>
+    <rect x="754.6" y="392.0" width="254.8" height="20" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="0.9"/>
+    <text x="882.0" y="405.8" text-anchor="middle" font-size="10.8" font-weight="600" fill="#0f172a">6. Fail | Cancel -&gt; trigger compen...</text>
+    <line x1="990.0" y1="470.0" x2="777.0" y2="470.0" stroke="#1e293b" stroke-width="1.8" marker-end="url(#seq-arrow)"/>
+    <rect x="757.8" y="446.0" width="248.4" height="20" rx="10" fill="#e0e7ff" stroke="#1e293b" stroke-width="0.9"/>
+    <text x="882.0" y="459.8" text-anchor="middle" font-size="10.8" font-weight="600" fill="#0f172a">7. compensate_idempotent(receipt_id)</text>
+    <line x1="990.0" y1="524.0" x2="561.0" y2="524.0" stroke="#b45309" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#seq-arrow-dashed)"/>
+    <rect x="697.8" y="500.0" width="152.4" height="20" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="0.9"/>
+    <text x="774.0" y="513.8" text-anchor="middle" font-size="10.8" font-weight="600" fill="#0f172a">8. rollback_confirmed</text>
+    <line x1="558.0" y1="578.0" x2="345.0" y2="578.0" stroke="#b45309" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#seq-arrow-dashed)"/>
+    <rect x="322.6" y="554.0" width="254.8" height="20" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="0.9"/>
+    <text x="450.0" y="567.8" text-anchor="middle" font-size="10.8" font-weight="600" fill="#0f172a">9. Outcome(Ok | Fail | Cancel | Halt)</text>
+    <line x1="342.0" y1="632.0" x2="129.0" y2="632.0" stroke="#b45309" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#seq-arrow-dashed)"/>
+    <rect x="135.4" y="608.0" width="197.2" height="20" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="0.9"/>
+    <text x="234.0" y="621.8" text-anchor="middle" font-size="10.8" font-weight="600" fill="#0f172a">10. return verified_response</text>
+  </g>
+</svg>

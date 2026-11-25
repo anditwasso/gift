@@ -69,9 +69,9 @@ Generate 五个分支分别调用一次 man/Bash/Zsh/Fish/PowerShell 内容生�
 
 ## 借用、字段和错误资源
 
-JSON 不从 HiArgs、Error、writer 或未知泛型 record 取 field 再复用被移动的对象。HiArgs/错误使用真实带 borrow mode 的 getter；写流是 Region 索引的 inout 参数；错误 Result payload 只移出一次。`Expr.field` 只用于明确的不可变 Text/Sequence 记录和 `SeqUncons` 的具体 head/tail，且其共享读取资格仍须由返回类型及选定 Method 证明。这消费现行 [record 读取合同](../../../../../docs/领域/计算基础/通用计算与任务语义.md#record-presence-place-row)，不是把“readonly”当 Copy 或把任何宿主对象当普通 record。
+JSON 不从 HiArgs、Error、writer 或未知泛型 record 取 field 再复用被移动的对象。HiArgs/错误使用真实带 borrow mode 的 getter；写流是 Region 索引的 inout 参数；错误 Result payload 只移出一次。`Expr.field` 只用于明确的不可变 Text/Sequence 记录和 `SeqUncons` 的具体 head/tail，且其共享读取资格仍须由返回类型及选定 Method 证明。这消费现行 [record 读取合同](../../../../../docs/archive/sec_original_design/领域/计算基础/通用计算与任务语义.md#record-presence-place-row)，不是把“readonly”当 Copy 或把任何宿主对象当普通 record。
 
-声明和 lambda 给出相应 noescape；其实际意义沿 [共同调用边界](../../../../../docs/作者/组合/结构编辑与身份保持.md#shared-callable-boundary)。noescape 不等于只执行一次，因此上表另外明确 scoped provider 的次数及同步责任。writer/cursor 的 r 由 provider 的每次调用引入，不能返回、捕获后保留、装箱藏匿或交给无 noescape 依据的调用。
+声明和 lambda 给出相应 noescape；其实际意义沿 [共同调用边界](../../../../../docs/archive/sec_original_design/作者/组合/结构编辑与身份保持.md#shared-callable-boundary)。noescape 不等于只执行一次，因此上表另外明确 scoped provider 的次数及同步责任。writer/cursor 的 r 由 provider 的每次调用引入，不能返回、捕获后保留、装箱藏匿或交给无 noescape 依据的调用。
 
 types 的 callback 返回原 Result，输出资源在正常、业务错误、Fault/取消时按原选定运行规则结算。不得直接替换成会把清理错误改装为 ScopeFailure 的通用 resource.scoped 而更改公开错误型；P buffered stream Drop 不等于额外一次可见的成功 flush，也不把 Drop 错误提升成先前不存在的 Result。process::exit 路径不运行普通 Rust 栈析构，Gift process exit 接合也不得改成正常 return。特殊故障/取消运行规则和 allocator 选择由整个目标闭合。
 

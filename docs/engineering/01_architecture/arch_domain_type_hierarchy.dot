@@ -1,0 +1,25 @@
+digraph arch_domain_type_hierarchy {
+    rankdir=TB;
+    label="Domain Type & Record/Enum Class Hierarchy — v1_0_spine_suite";
+    node [shape=record, fontname="Helvetica"];
+    subgraph cluster_mod_compliance_audit_pipeline {
+        label="module compliance.audit_pipeline";
+        type_AuditLevel [label="{&lt;&lt;enum&gt;&gt; AuditLevel|Info\lWarn\lCritical\l}"];
+        type_AuditRecord [label="{&lt;&lt;record&gt;&gt; AuditRecord|event_id: Int\lamount: Int\llevel: AuditLevel\l}"];
+    }
+    subgraph cluster_mod_finance_escrow {
+        label="module finance.escrow";
+        type_EscrowVault [label="{&lt;&lt;design&gt;&gt; EscrowVault|state buyer_bal: Int\lstate escrow_bal: Int\lon Transfer()\lon Release()\lspec conserves buyer_bal + escrow_bal\lspec must buyer_bal &gt;= 0\lspec must escrow_bal &gt;= 0\l}"];
+    }
+    subgraph cluster_mod_finance_settlement {
+        label="module finance.settlement";
+        type_BatchEntry [label="{&lt;&lt;record&gt;&gt; BatchEntry|gross: Int\lfee_bps: Int\lstate: SettlementState\l}"];
+        type_SettlementState [label="{&lt;&lt;enum&gt;&gt; SettlementState|Pending\lSettled\lReversed\lHalted\l}"];
+    }
+    subgraph cluster_mod_tests_adversarial_negatives {
+        label="module tests.adversarial_negatives";
+        type_OrderPhase [label="{&lt;&lt;enum&gt;&gt; OrderPhase|Created\lAuthorized\lSettled\l}"];
+    }
+    type_AuditRecord -> type_AuditLevel [label="has AuditLevel"];
+    type_BatchEntry -> type_SettlementState [label="has SettlementState"];
+}

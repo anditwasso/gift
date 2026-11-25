@@ -1,0 +1,41 @@
+module app.vault;
+use std.db;
+
+type TxKind = Deposit | Withdraw;
+spec conserves vault_total(a: Int, b: Int, amt: Int);
+
+fn identity<T>(x: T) -> T {
+    return x;
+}
+
+fn double_amt(x: Int) -> Int {
+    return x *? 2;
+}
+
+fn add_ten(x: Int) -> Int {
+    return x +? 10;
+}
+
+fn compute_pipeline(base: Int) -> Int {
+    let dec = 10.50d;
+    let timeout_ms = 30s;
+    var acc = base |> double_amt |> add_ten;
+    for i in 0..5 {
+        acc = acc +? i;
+    }
+    let _t = timeout_ms;
+    return acc +? dec;
+}
+
+design VaultEngine {
+    state balance: Int = 1000;
+    on Deposit(amt: Int) when amt > 0 {
+        balance = balance +? amt;
+    }
+    spec conserves balance;
+}
+
+fn main() -> Int {
+    let v = identity(compute_pipeline(20));
+    return v;
+}

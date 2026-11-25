@@ -1,0 +1,89 @@
+module ai.proposal_escrow;
+
+type RiskBand = Low | Medium | High;
+
+type Proposal = {
+    id: Int,
+    amount: Int,
+    risk: RiskBand,
+};
+
+design ProposalEscrow {
+    state locked: Int = 25000;
+    state released: Int = 0;
+
+    on ApproveRelease(amt: Int) when amt > 0 && amt <= locked {
+        locked = locked -? amt;
+        released = released +? amt;
+    }
+
+    on RecallFunds(amt: Int) when amt > 0 && amt <= released {
+        released = released -? amt;
+        locked = locked +? amt;
+    }
+
+    spec must locked >= 0;
+    spec forbid locked < 0;
+    spec conserves locked + released;
+}
+
+fn risk_cap(band: RiskBand) -> Int {
+    return match band {
+        RiskBand.Low => 10000,
+        RiskBand.Medium => 4000,
+        RiskBand.High => 1000,
+    };
+}
+
+fn is_auto_approvable(p: Proposal, mode: String, human_signed: Bool) -> Bool {
+    let cap = risk_cap(p.risk);
+    let within_cap = p.amount > 0 && p.amount <= cap;
+    let strict_mode = mode == "strict";
+    let aligned_batch = (p.id %? 2) == 0;
+    return if strict_mode {
+        within_cap && (!aligned_batch || human_signed) && (p.amount <= 5000 || human_signed)
+    } else {
+        within_cap || human_signed
+    };
+}
+
+fn approved_tranche(p: Proposal, mode: String, human_signed: Bool) -> Int {
+    let allowed = is_auto_approvable(p, mode, human_signed);
+    let reserve_holdback = p.amount /? 10;
+    let audit_remainder = p.amount %? 100;
+    return if allowed {
+        (p.amount -? reserve_holdback) +? audit_remainder
+    } else {
+        0
+    };
+}
+
+fn main() -> Int {
+    let p1 = Proposal {
+        id: 101,
+        amount: 3250,
+        risk: RiskBand.Low,
+    };
+    let p2 = Proposal {
+        id: 102,
+        amount: 2840,
+        risk: RiskBand.Medium,
+    };
+    let p3 = Proposal {
+        id: 103,
+        amount: 6000,
+        risk: RiskBand.High,
+    };
+    let p4 = Proposal {
+        id: 104,
+        amount: 1525,
+        risk: RiskBand.Low,
+    };
+
+    let t1 = approved_tranche(p1, "strict", false);
+    let t2 = approved_tranche(p2, "strict", true);
+    let t3 = approved_tranche(p3, "strict", false);
+    let t4 = approved_tranche(p4, "standard", false);
+
+    return t1 +? t2 +? t3 +? t4;
+}

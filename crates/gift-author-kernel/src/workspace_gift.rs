@@ -999,7 +999,8 @@ pub fn project_workspace_architecture_graph(
         let rev = crate::digest(src.as_bytes());
         module_revisions.insert(file.clone(), rev);
 
-        let desugared = parse_and_desugar(src, file, &profiles, &hole_bindings)
+        let (resolved_src, _) = materialize_cross_file_types(file, src, &dependency_graph, workspace);
+        let desugared = parse_and_desugar(&resolved_src, file, &profiles, &hole_bindings)
             .map_err(WorkspaceGraphBuildError::Diagnostic)?;
         let graph = project_architecture_graph(&desugared, &[]);
 
@@ -1218,6 +1219,195 @@ fn sanitize_rust_mod_ident(file_path: &str) -> String {
     out
 }
 
+
+// ============================================================================
+// Cross-File `record` / `enum` Type Resolution (Line-Number Preserving)
+// ============================================================================
+
+/// Extracts top-level `record <Name> { ... }` and `enum <Name> { ... }` declarations
+/// from a `.gift` source string in deterministic name order.
+pub fn extract_top_level_type_decls(src: &str) -> BTreeMap<String, String> {
+    let mut decls = BTreeMap::new();
+    let bytes = src.as_bytes();
+    let mut i = 0usize;
+    let mut brace_depth = 0usize;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'"' {
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'{' {
+            brace_depth += 1;
+            i += 1;
+            continue;
+        }
+        if b == b'}' {
+            brace_depth = brace_depth.saturating_sub(1);
+            i += 1;
+            continue;
+        }
+        if brace_depth == 0 && (b.is_ascii_alphabetic() || b == b'_') {
+            let kw_start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let kw = &src[kw_start..i];
+            if kw == "record" || kw == "enum" {
+                let mut j = i;
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                let name_start = j;
+                while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
+                    j += 1;
+                }
+                let name = &src[name_start..j];
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if !name.is_empty() && j < bytes.len() && bytes[j] == b'{' {
+                    let mut depth = 0usize;
+                    while j < bytes.len() {
+                        if bytes[j] == b'{' {
+                            depth += 1;
+                        } else if bytes[j] == b'}' {
+                            depth = depth.saturating_sub(1);
+                            if depth == 0 {
+                                j += 1;
+                                break;
+                            }
+                        }
+                        j += 1;
+                    }
+                    decls.insert(name.to_owned(), src[kw_start..j].to_owned());
+                    i = j;
+                    continue;
+                }
+            }
+            continue;
+        }
+        i += 1;
+    }
+    decls
+}
+
+/// Resolves cross-file `record`/`enum` references for `file` from its transitive upstream
+/// imports while preserving 100% of original line numbers in `file` (imported type blocks
+/// are appended strictly after the end of `file`, and any `alias.TypeName` qualification
+/// is normalized in-place on the same line).
+pub fn materialize_cross_file_types(
+    file: &str,
+    src: &str,
+    dep_graph: &WorkspaceDependencyGraph,
+    workspace: &WorkspaceGiftInput,
+) -> (String, Vec<String>) {
+    // Collect transitive upstream files in deterministic topological order.
+    let mut upstream_set: BTreeSet<String> = BTreeSet::new();
+    let mut stack: Vec<String> = dep_graph
+        .dependencies
+        .get(file)
+        .map(|s| s.iter().cloned().collect())
+        .unwrap_or_default();
+    while let Some(u) = stack.pop() {
+        if upstream_set.insert(u.clone()) {
+            if let Some(parents) = dep_graph.dependencies.get(&u) {
+                for p in parents {
+                    stack.push(p.clone());
+                }
+            }
+        }
+    }
+    if upstream_set.is_empty() {
+        return (src.to_owned(), Vec::new());
+    }
+
+    let local_types = extract_top_level_type_decls(src);
+    let mut upstream_types: BTreeMap<String, String> = BTreeMap::new();
+    for up_file in &dep_graph.topo_order {
+        if !upstream_set.contains(up_file) {
+            continue;
+        }
+        if let Some(up_src) = workspace.files.get(up_file) {
+            for (tname, tdecl) in extract_top_level_type_decls(up_src) {
+                if !local_types.contains_key(&tname) {
+                    upstream_types.entry(tname).or_insert(tdecl);
+                }
+            }
+        }
+    }
+    if upstream_types.is_empty() {
+        return (src.to_owned(), Vec::new());
+    }
+
+    // Rewrite `alias.TypeName` -> `TypeName` in-place on the same line for direct imports.
+    let mut effective_src = src.to_owned();
+    for edge in &dep_graph.edges {
+        if edge.from_file == file {
+            for tname in upstream_types.keys() {
+                let qualified = format!("{}.{tname}", edge.alias);
+                effective_src = replace_qualified_ident_token_aware(&effective_src, &qualified, tname);
+            }
+        }
+    }
+
+    // Fixpoint-collect all upstream types referenced directly or transitively by `effective_src`.
+    let mut needed: BTreeSet<String> = BTreeSet::new();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        let scan_pool: Vec<String> = std::iter::once(effective_src.clone())
+            .chain(needed.iter().filter_map(|k| upstream_types.get(k).cloned()))
+            .collect();
+        for (tname, _) in &upstream_types {
+            if needed.contains(tname) {
+                continue;
+            }
+            if scan_pool.iter().any(|text| contains_ident_token_aware(text, tname.as_str())) {
+                needed.insert(tname.clone());
+                changed = true;
+            }
+        }
+    }
+
+    if needed.is_empty() {
+        return (effective_src, Vec::new());
+    }
+
+    // Append needed upstream type declarations strictly AFTER all original lines so line numbers never shift.
+    if !effective_src.ends_with('\n') {
+        effective_src.push('\n');
+    }
+    let mut resolved_names = Vec::new();
+    for tname in &needed {
+        if let Some(decl) = upstream_types.get(tname) {
+            effective_src.push_str("\n// [cross-file resolved type]\n");
+            effective_src.push_str(decl);
+            effective_src.push('\n');
+            resolved_names.push(tname.clone());
+        }
+    }
+    (effective_src, resolved_names)
+}
+
 fn strip_crate_level_attrs(src: &str) -> String {
     let mut lines = Vec::new();
     for line in src.lines() {
@@ -1384,11 +1574,12 @@ pub fn compile_workspace(workspace: &WorkspaceGiftInput) -> Result<WorkspaceComp
             .get(file)
             .expect("topo_order file must exist");
         let mod_ident = sanitize_rust_mod_ident(file);
+        let (resolved_src, _) = materialize_cross_file_types(file, src, &dep_graph, workspace);
         let req = json!({
             "schema": "gift.m1-compile-request/1",
             "locator": file,
             "crate_name": mod_ident,
-            "source": src,
+            "source": resolved_src,
         });
         let req_bytes =
             serde_json::to_vec(&req).map_err(|e| fail("OutputFailure", file, e.to_string()))?;
@@ -1525,4 +1716,95 @@ pub fn diff_workspace_dirs_json(old_dir: &Path, new_dir: &Path) -> Result<Vec<u8
     })?;
     let diff = diff_workspace_graphs(&old_graph, &new_graph);
     serde_json::to_vec(&diff).map_err(|e| fail("OutputFailure", "", e.to_string()))
+}
+
+
+fn is_gift_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// Token-boundary-aware replacement of `needle` (e.g. `alias.TypeName`) skipping comments & strings.
+pub fn replace_qualified_ident_token_aware(src: &str, needle: &str, replacement: &str) -> String {
+    if needle.is_empty() {
+        return src.to_owned();
+    }
+    let bytes = src.as_bytes();
+    let nbytes = needle.as_bytes();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    let mut in_str = false;
+    let mut in_line_comment = false;
+    let mut in_block_comment = false;
+
+    while i < bytes.len() {
+        if in_line_comment {
+            if bytes[i] == b'\n' {
+                in_line_comment = false;
+            }
+            out.push(bytes[i] as char);
+            i += 1;
+            continue;
+        }
+        if in_block_comment {
+            if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                out.push_str("*/");
+                i += 2;
+                in_block_comment = false;
+            } else {
+                out.push(bytes[i] as char);
+                i += 1;
+            }
+            continue;
+        }
+        if in_str {
+            if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                out.push(bytes[i] as char);
+                out.push(bytes[i + 1] as char);
+                i += 2;
+                continue;
+            }
+            if bytes[i] == b'"' {
+                in_str = false;
+            }
+            out.push(bytes[i] as char);
+            i += 1;
+            continue;
+        }
+        if bytes[i] == b'"' {
+            in_str = true;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            in_line_comment = true;
+            out.push_str("//");
+            i += 2;
+            continue;
+        }
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            in_block_comment = true;
+            out.push_str("/*");
+            i += 2;
+            continue;
+        }
+        if i + nbytes.len() <= bytes.len() && &bytes[i..i + nbytes.len()] == nbytes {
+            let prev_ok = i == 0 || !is_gift_ident_byte(bytes[i - 1]);
+            let next_ok = i + nbytes.len() == bytes.len() || !is_gift_ident_byte(bytes[i + nbytes.len()]);
+            if prev_ok && next_ok {
+                out.push_str(replacement);
+                i += nbytes.len();
+                continue;
+            }
+        }
+        let ch = src[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Token-boundary-aware whole-identifier search skipping comments & strings.
+pub fn contains_ident_token_aware(src: &str, ident: &str) -> bool {
+    replace_qualified_ident_token_aware(src, ident, "\u{0000}") != src
 }

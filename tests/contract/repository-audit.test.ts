@@ -32,14 +32,14 @@ function git(repositoryRoot: string, args: readonly string[]): string {
 
 test('work tracking contract separates problem inventory from executable progress', () => {
   const contractPath = 'config/repository/work-tracking-contract.json';
-  const frontier = 'docs/状态/前沿与登记规则.md';
-  const mainline = 'docs/演进/实施/主线前沿与准入.md';
+  const frontier = 'docs/archive/sec_original_design/状态/前沿与登记规则.md';
+  const mainline = 'docs/archive/sec_original_design/演进/实施/主线前沿与准入.md';
   const problemFiles = [
-    'docs/状态/作者与接口.md',
-    'docs/状态/信息约束与验证.md',
-    'docs/状态/执行与恢复.md',
-    'docs/状态/编译与目标.md',
-    'docs/状态/语义与领域.md'
+    'docs/archive/sec_original_design/状态/作者与接口.md',
+    'docs/archive/sec_original_design/状态/信息约束与验证.md',
+    'docs/archive/sec_original_design/状态/执行与恢复.md',
+    'docs/archive/sec_original_design/状态/编译与目标.md',
+    'docs/archive/sec_original_design/状态/语义与领域.md'
   ];
   const tracked = [contractPath, frontier, mainline, 'config/repository/active-work-package.md', ...problemFiles];
   const valid = {

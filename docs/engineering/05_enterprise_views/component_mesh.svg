@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="900pt" height="339pt"
+ viewBox="0.00 0.00 899.96 339.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 335)">
+<title>component_mesh</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-335 895.96,-335 895.96,4 -4,4"/>
+<g id="clust1" class="cluster">
+<title>cluster_services</title>
+<path fill="none" stroke="#2563eb" d="M341.96,-8C341.96,-8 527.96,-8 527.96,-8 533.96,-8 539.96,-14 539.96,-20 539.96,-20 539.96,-233 539.96,-233 539.96,-239 533.96,-245 527.96,-245 527.96,-245 341.96,-245 341.96,-245 335.96,-245 329.96,-239 329.96,-233 329.96,-233 329.96,-20 329.96,-20 329.96,-14 335.96,-8 341.96,-8"/>
+<text text-anchor="middle" x="434.96" y="-229.8" font-family="Times,serif" font-size="14.00">Services</text>
+</g>
+<g id="clust2" class="cluster">
+<title>cluster_effect_ports</title>
+<path fill="none" stroke="#059669" d="M754.96,-21C754.96,-21 879.96,-21 879.96,-21 885.96,-21 891.96,-27 891.96,-33 891.96,-33 891.96,-311 891.96,-311 891.96,-317 885.96,-323 879.96,-323 879.96,-323 754.96,-323 754.96,-323 748.96,-323 742.96,-317 742.96,-311 742.96,-311 742.96,-33 742.96,-33 742.96,-27 748.96,-21 754.96,-21"/>
+<text text-anchor="middle" x="817.46" y="-307.8" font-family="Times,serif" font-size="14.00">Typed Effect Ports</text>
+</g>
+<!-- mesh_ingress -->
+<g id="node1" class="node">
+<title>mesh_ingress</title>
+<polygon fill="#eef2ff" stroke="black" points="195.94,-111 146.96,-135.49 49,-135.49 0.02,-111 49,-86.51 146.96,-86.51 195.94,-111"/>
+<text text-anchor="middle" x="97.98" y="-114" font-family="Helvetica,sans-Serif" font-size="10.00">Service Mesh Ingress</text>
+<text text-anchor="middle" x="97.98" y="-103" font-family="Helvetica,sans-Serif" font-size="10.00">(Envoy / mTLS)</text>
+</g>
+<!-- svc_finance_settlement -->
+<g id="node2" class="node">
+<title>svc_finance_settlement</title>
+<polygon fill="#f8fafc" stroke="black" points="509.96,-214 359.96,-214 359.96,-210 355.96,-210 355.96,-206 359.96,-206 359.96,-186 355.96,-186 355.96,-182 359.96,-182 359.96,-178 509.96,-178 509.96,-214"/>
+<polyline fill="none" stroke="black" points="359.96,-210 363.96,-210 363.96,-206 359.96,-206 "/>
+<polyline fill="none" stroke="black" points="359.96,-186 363.96,-186 363.96,-182 359.96,-182 "/>
+<text text-anchor="middle" x="434.96" y="-199" font-family="Helvetica,sans-Serif" font-size="10.00">Service: finance.settlement</text>
+<text text-anchor="middle" x="434.96" y="-188" font-family="Helvetica,sans-Serif" font-size="10.00">Zone A (core_m0)</text>
+</g>
+<!-- mesh_ingress&#45;&gt;svc_finance_settlement -->
+<g id="edge1" class="edge">
+<title>mesh_ingress&#45;&gt;svc_finance_settlement</title>
+<path fill="none" stroke="black" d="M154.99,-131.51C173.61,-137.92 194.54,-144.7 213.96,-150 258.38,-162.13 308.61,-172.85 349.84,-180.89"/>
+<polygon fill="black" stroke="black" points="349.36,-184.36 359.84,-182.82 350.69,-177.49 349.36,-184.36"/>
+<text text-anchor="middle" x="266.96" y="-177.8" font-family="Times,serif" font-size="14.00">HTTPS / mTLS</text>
+</g>
+<!-- svc_finance_escrow -->
+<g id="node3" class="node">
+<title>svc_finance_escrow</title>
+<polygon fill="#f8fafc" stroke="black" points="500.46,-160 369.46,-160 369.46,-156 365.46,-156 365.46,-152 369.46,-152 369.46,-132 365.46,-132 365.46,-128 369.46,-128 369.46,-124 500.46,-124 500.46,-160"/>
+<polyline fill="none" stroke="black" points="369.46,-156 373.46,-156 373.46,-152 369.46,-152 "/>
+<polyline fill="none" stroke="black" points="369.46,-132 373.46,-132 373.46,-128 369.46,-128 "/>
+<text text-anchor="middle" x="434.96" y="-145" font-family="Helvetica,sans-Serif" font-size="10.00">Service: finance.escrow</text>
+<text text-anchor="middle" x="434.96" y="-134" font-family="Helvetica,sans-Serif" font-size="10.00">Zone A (core_m0)</text>
+</g>
+<!-- mesh_ingress&#45;&gt;svc_finance_escrow -->
+<g id="edge2" class="edge">
+<title>mesh_ingress&#45;&gt;svc_finance_escrow</title>
+<path fill="none" stroke="black" d="M180.92,-118.58C235.42,-123.63 306.44,-130.2 359.36,-135.1"/>
+<polygon fill="black" stroke="black" points="359.08,-138.59 369.36,-136.02 359.72,-131.61 359.08,-138.59"/>
+<text text-anchor="middle" x="266.96" y="-134.8" font-family="Times,serif" font-size="14.00">HTTPS / mTLS</text>
+</g>
+<!-- svc_compliance_audit_pipeline -->
+<g id="node4" class="node">
+<title>svc_compliance_audit_pipeline</title>
+<polygon fill="#f8fafc" stroke="black" points="528.46,-106 341.46,-106 341.46,-102 337.46,-102 337.46,-98 341.46,-98 341.46,-78 337.46,-78 337.46,-74 341.46,-74 341.46,-70 528.46,-70 528.46,-106"/>
+<polyline fill="none" stroke="black" points="341.46,-102 345.46,-102 345.46,-98 341.46,-98 "/>
+<polyline fill="none" stroke="black" points="341.46,-78 345.46,-78 345.46,-74 341.46,-74 "/>
+<text text-anchor="middle" x="434.96" y="-91" font-family="Helvetica,sans-Serif" font-size="10.00">Service: compliance.audit_pipeline</text>
+<text text-anchor="middle" x="434.96" y="-80" font-family="Helvetica,sans-Serif" font-size="10.00">Zone B (dist_m2)</text>
+</g>
+<!-- mesh_ingress&#45;&gt;svc_compliance_audit_pipeline -->
+<g id="edge3" class="edge">
+<title>mesh_ingress&#45;&gt;svc_compliance_audit_pipeline</title>
+<path fill="none" stroke="black" d="M181.24,-103.57C192.23,-102.66 203.37,-101.77 213.96,-101 252.15,-98.21 294.11,-95.62 331.05,-93.49"/>
+<polygon fill="black" stroke="black" points="331.55,-96.97 341.33,-92.9 331.15,-89.98 331.55,-96.97"/>
+<text text-anchor="middle" x="266.96" y="-104.8" font-family="Times,serif" font-size="14.00">HTTPS / mTLS</text>
+</g>
+<!-- svc_tests_adversarial_negatives -->
+<g id="node5" class="node">
+<title>svc_tests_adversarial_negatives</title>
+<polygon fill="#f8fafc" stroke="black" points="531.96,-52 337.96,-52 337.96,-48 333.96,-48 333.96,-44 337.96,-44 337.96,-24 333.96,-24 333.96,-20 337.96,-20 337.96,-16 531.96,-16 531.96,-52"/>
+<polyline fill="none" stroke="black" points="337.96,-48 341.96,-48 341.96,-44 337.96,-44 "/>
+<polyline fill="none" stroke="black" points="337.96,-24 341.96,-24 341.96,-20 337.96,-20 "/>
+<text text-anchor="middle" x="434.96" y="-37" font-family="Helvetica,sans-Serif" font-size="10.00">Service: tests.adversarial_negatives</text>
+<text text-anchor="middle" x="434.96" y="-26" font-family="Helvetica,sans-Serif" font-size="10.00">Zone B (dist_m2)</text>
+</g>
+<!-- mesh_ingress&#45;&gt;svc_tests_adversarial_negatives -->
+<g id="edge4" class="edge">
+<title>mesh_ingress&#45;&gt;svc_tests_adversarial_negatives</title>
+<path fill="none" stroke="black" d="M156.8,-91.42C174.96,-85.67 195.18,-79.67 213.96,-75 250.75,-65.85 291.45,-57.72 327.75,-51.16"/>
+<polygon fill="black" stroke="black" points="328.63,-54.55 337.86,-49.35 327.4,-47.66 328.63,-54.55"/>
+<text text-anchor="middle" x="266.96" y="-78.8" font-family="Times,serif" font-size="14.00">HTTPS / mTLS</text>
+</g>
+<!-- port_cache -->
+<g id="node7" class="node">
+<title>port_cache</title>
+<path fill="#ecfdf5" stroke="black" d="M850.96,-287.98C850.96,-290.06 835.72,-291.75 816.96,-291.75 798.2,-291.75 782.96,-290.06 782.96,-287.98 782.96,-287.98 782.96,-254.02 782.96,-254.02 782.96,-251.94 798.2,-250.25 816.96,-250.25 835.72,-250.25 850.96,-251.94 850.96,-254.02 850.96,-254.02 850.96,-287.98 850.96,-287.98"/>
+<path fill="none" stroke="black" d="M850.96,-287.98C850.96,-285.9 835.72,-284.21 816.96,-284.21 798.2,-284.21 782.96,-285.9 782.96,-287.98"/>
+<text text-anchor="middle" x="816.96" y="-274" font-family="Helvetica,sans-Serif" font-size="10.00">Cache</text>
+<text text-anchor="middle" x="816.96" y="-263" font-family="Helvetica,sans-Serif" font-size="10.00">RESP / TLS</text>
+</g>
+<!-- svc_finance_settlement&#45;&gt;port_cache -->
+<g id="edge7" class="edge">
+<title>svc_finance_settlement&#45;&gt;port_cache</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M497.8,-214.04C514.64,-218.62 532.93,-223.29 549.96,-227 627.78,-243.97 719.66,-257.82 772.54,-265.2"/>
+<polygon fill="black" stroke="black" points="772.19,-268.69 782.58,-266.59 773.15,-261.75 772.19,-268.69"/>
+<text text-anchor="middle" x="641.46" y="-261.8" font-family="Times,serif" font-size="14.00">RESP / TLS (standby)</text>
+</g>
+<!-- port_db -->
+<g id="node8" class="node">
+<title>port_db</title>
+<path fill="#ecfdf5" stroke="black" d="M856.96,-228.98C856.96,-231.06 839.03,-232.75 816.96,-232.75 794.89,-232.75 776.96,-231.06 776.96,-228.98 776.96,-228.98 776.96,-195.02 776.96,-195.02 776.96,-192.94 794.89,-191.25 816.96,-191.25 839.03,-191.25 856.96,-192.94 856.96,-195.02 856.96,-195.02 856.96,-228.98 856.96,-228.98"/>
+<path fill="none" stroke="black" d="M856.96,-228.98C856.96,-226.9 839.03,-225.21 816.96,-225.21 794.89,-225.21 776.96,-226.9 776.96,-228.98"/>
+<text text-anchor="middle" x="816.96" y="-215" font-family="Helvetica,sans-Serif" font-size="10.00">Db</text>
+<text text-anchor="middle" x="816.96" y="-204" font-family="Helvetica,sans-Serif" font-size="10.00">SQL / TLS 1.3</text>
+</g>
+<!-- svc_finance_settlement&#45;&gt;port_db -->
+<g id="edge8" class="edge">
+<title>svc_finance_settlement&#45;&gt;port_db</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M510.13,-199.12C585.99,-202.32 701.68,-207.19 766.86,-209.93"/>
+<polygon fill="black" stroke="black" points="766.74,-213.43 776.88,-210.35 767.03,-206.44 766.74,-213.43"/>
+<text text-anchor="middle" x="641.46" y="-211.8" font-family="Times,serif" font-size="14.00">SQL / TLS 1.3 (standby)</text>
+</g>
+<!-- port_http -->
+<g id="node9" class="node">
+<title>port_http</title>
+<polygon fill="#ecfdf5" stroke="black" points="858.96,-173 778.96,-173 774.96,-169 774.96,-137 854.96,-137 858.96,-141 858.96,-173"/>
+<polyline fill="none" stroke="black" points="854.96,-169 774.96,-169 "/>
+<polyline fill="none" stroke="black" points="854.96,-169 854.96,-137 "/>
+<polyline fill="none" stroke="black" points="854.96,-169 858.96,-173 "/>
+<text text-anchor="middle" x="816.96" y="-158" font-family="Helvetica,sans-Serif" font-size="10.00">Http</text>
+<text text-anchor="middle" x="816.96" y="-147" font-family="Helvetica,sans-Serif" font-size="10.00">HTTPS / mTLS</text>
+</g>
+<!-- svc_finance_settlement&#45;&gt;port_http -->
+<g id="edge9" class="edge">
+<title>svc_finance_settlement&#45;&gt;port_http</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M510.13,-186.66C523.39,-185.06 537.08,-183.44 549.96,-182 624.56,-173.63 711.06,-165.06 764.65,-159.88"/>
+<polygon fill="black" stroke="black" points="765.3,-163.34 774.92,-158.9 764.63,-156.37 765.3,-163.34"/>
+<text text-anchor="middle" x="641.46" y="-185.8" font-family="Times,serif" font-size="14.00">HTTPS / mTLS (standby)</text>
+</g>
+<!-- port_queue -->
+<g id="node10" class="node">
+<title>port_queue</title>
+<polygon fill="#ecfdf5" stroke="black" points="849.96,-113 771.96,-113 771.96,-89 849.96,-89 861.96,-101 849.96,-113"/>
+<text text-anchor="middle" x="816.96" y="-104" font-family="Helvetica,sans-Serif" font-size="10.00">Queue</text>
+<text text-anchor="middle" x="816.96" y="-93" font-family="Helvetica,sans-Serif" font-size="10.00">AMQP / Outbox</text>
+</g>
+<!-- svc_finance_settlement&#45;&gt;port_queue -->
+<g id="edge10" class="edge">
+<title>svc_finance_settlement&#45;&gt;port_queue</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M510.2,-185.96C521.05,-181.99 531.42,-176.52 539.96,-169 548.94,-161.09 540.62,-151.48 549.96,-144 581.78,-118.51 693.58,-107.8 761.7,-103.56"/>
+<polygon fill="black" stroke="black" points="762.05,-107.04 771.83,-102.95 761.64,-100.05 762.05,-107.04"/>
+<text text-anchor="middle" x="641.46" y="-147.8" font-family="Times,serif" font-size="14.00">AMQP / Outbox (standby)</text>
+</g>
+<!-- port_audit -->
+<g id="node6" class="node">
+<title>port_audit</title>
+<polygon fill="#ecfdf5" stroke="black" points="854.96,-65 782.96,-65 778.96,-61 778.96,-29 850.96,-29 854.96,-33 854.96,-65"/>
+<polyline fill="none" stroke="black" points="850.96,-61 778.96,-61 "/>
+<polyline fill="none" stroke="black" points="850.96,-61 850.96,-29 "/>
+<polyline fill="none" stroke="black" points="850.96,-61 854.96,-65 "/>
+<text text-anchor="middle" x="816.96" y="-50" font-family="Helvetica,sans-Serif" font-size="10.00">Audit</text>
+<text text-anchor="middle" x="816.96" y="-39" font-family="Helvetica,sans-Serif" font-size="10.00">OTLP / gRPC</text>
+</g>
+<!-- svc_compliance_audit_pipeline&#45;&gt;port_audit -->
+<g id="edge5" class="edge">
+<title>svc_compliance_audit_pipeline&#45;&gt;port_audit</title>
+<path fill="none" stroke="black" d="M528.47,-81.42C587.17,-76.79 664.67,-69.85 732.96,-61 744.62,-59.49 757.14,-57.55 768.84,-55.59"/>
+<polygon fill="black" stroke="black" points="769.6,-59.01 778.86,-53.88 768.42,-52.11 769.6,-59.01"/>
+<text text-anchor="middle" x="641.46" y="-82.8" font-family="Times,serif" font-size="14.00">OTLP / gRPC</text>
+</g>
+<!-- svc_tests_adversarial_negatives&#45;&gt;port_audit -->
+<g id="edge6" class="edge">
+<title>svc_tests_adversarial_negatives&#45;&gt;port_audit</title>
+<path fill="none" stroke="black" d="M532.34,-37.3C607.84,-39.88 709.64,-43.36 768.5,-45.38"/>
+<polygon fill="black" stroke="black" points="768.51,-48.88 778.63,-45.72 768.75,-41.88 768.51,-48.88"/>
+<text text-anchor="middle" x="641.46" y="-47.8" font-family="Times,serif" font-size="14.00">OTLP / gRPC</text>
+</g>
+</g>
+</svg>

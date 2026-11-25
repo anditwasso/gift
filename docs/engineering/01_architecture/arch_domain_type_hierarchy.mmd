@@ -1,0 +1,44 @@
+classDiagram
+    class type_AuditLevel {
+        <<enum>>
+        Info
+        Warn
+        Critical
+    }
+    class type_AuditRecord {
+        <<record>>
+        event_id: Int
+        amount: Int
+        level: AuditLevel
+    }
+    class type_BatchEntry {
+        <<record>>
+        gross: Int
+        fee_bps: Int
+        state: SettlementState
+    }
+    class type_EscrowVault {
+        <<design>>
+        state buyer_bal: Int
+        state escrow_bal: Int
+        on Transfer()
+        on Release()
+        spec conserves buyer_bal + escrow_bal
+        spec must buyer_bal >= 0
+        spec must escrow_bal >= 0
+    }
+    class type_OrderPhase {
+        <<enum>>
+        Created
+        Authorized
+        Settled
+    }
+    class type_SettlementState {
+        <<enum>>
+        Pending
+        Settled
+        Reversed
+        Halted
+    }
+    type_AuditRecord *-- type_AuditLevel : has AuditLevel
+    type_BatchEntry *-- type_SettlementState : has SettlementState

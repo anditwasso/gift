@@ -6,7 +6,7 @@ description: 用于在 frozen Task Envelope 内实现一个 SEC 产品、修复�
 # worker-development
 
 ## 当前归属
-准入、读取和角色回交归[仓库行为路由](../../../docs/开发/AI协作/规则装载与任务恢复.md#engineering-behavior-routing)；验证与证据复用归[测试发现与执行](../../../docs/开发/测试发现与执行.md#developer-check-loop)，提交/未知效果归[持久化恢复](../../../docs/运行/持久化提交与恢复.md)，依赖代际与路径保留归[宿主生态](../../../docs/运行/宿主生态与技术约束.md#依赖解析物化与垃圾回收)。只消费与本Envelope相交的合同。
+准入、读取和角色回交归[仓库行为路由](../../../docs/开发/AI协作/规则装载与任务恢复.md#engineering-behavior-routing)；验证与证据复用归[测试发现与执行](../../../docs/开发/测试发现与执行.md#developer-check-loop)，提交/未知效果归[持久化恢复](../../../docs/archive/sec_original_design/运行/持久化提交与恢复.md)，依赖代际与路径保留归[宿主生态](../../../docs/archive/sec_original_design/运行/宿主生态与技术约束.md#依赖解析物化与垃圾回收)。只消费与本Envelope相交的合同。
 
 ## 触发
 - 已收到 exact base、branch、owned/forbidden paths、acceptance、focused verification closure，且需要的测试语义已经冻结。

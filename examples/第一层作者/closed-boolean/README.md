@@ -33,4 +33,4 @@
 
 实际采用还要取得真实 Reader、专业解释资格、所选方法和目标。此项目没有声明产品输出根、构建配置或运行实例，不能把“没有输出目标”报成整个软件交付成功。它只关闭本样本的局部命名/引用缺口，不证明任意一般关系都可有效求实现，更不替代区间工具的专业机器定义、两个产品根或真实运行。
 
-完整规范归属[结构载体](../../../docs/作者/紧凑结构与同源编辑.md#first-layer-closed-meaning-carrier)与[连续修改范本](../连续修改与反例.md#first-layer-closed-boolean-example)。开发者输入上面的两次需求，机械形成这些定义与 JSON 是系统应承担的工作，不是新增的手填表。
+完整规范归属[结构载体](../../../docs/archive/sec_original_design/作者/紧凑结构与同源编辑.md#first-layer-closed-meaning-carrier)与[连续修改范本](../连续修改与反例.md#first-layer-closed-boolean-example)。开发者输入上面的两次需求，机械形成这些定义与 JSON 是系统应承担的工作，不是新增的手填表。

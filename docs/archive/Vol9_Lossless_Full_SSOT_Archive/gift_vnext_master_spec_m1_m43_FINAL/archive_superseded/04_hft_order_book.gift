@@ -1,0 +1,59 @@
+use std.{collections, math}
+type Ticks = U64 when self > 0
+type Qty = U64 when self > 0
+type Side = | Bid | Ask
+type Order = { id: U64, side: Side, price: Ticks, qty: Qty }
+type Fill = { maker_id: U64, taker_id: U64, price: Ticks, qty: Qty }
+type BookErr = | BookFull | DuplicateId | NotFound | Overflow
+
+fn crosses(side: Side, taker: Ticks, maker: Ticks) -> Bool {
+  match side { .Bid => taker >= maker, .Ask => taker <= maker }
+}
+
+fn match_side(var contra: BoundedVec<Order, 1024>, var rest: BoundedVec<Order, 1024>, ord: Order) -> (BoundedVec<Fill, 64>, U64) ! BookErr {
+  var rem: U64 = ord.qty
+  var fills: BoundedVec<Fill, 64> = []
+  var consumed: UInt = 0
+  var vol: U64 = 0
+  for i in 0..contra.len() {
+    if rem == 0 || !crosses(ord.side, ord.price, contra[i].price) { break }
+    let qty = math.min(rem, contra[i].qty)
+    fills.try_push(Fill { maker_id: contra[i].id, taker_id: ord.id, price: contra[i].price, qty })?
+    if qty == contra[i].qty { consumed = consumed +? 1 } else { contra[i].qty = contra[i].qty -? qty }
+    rem = rem -? qty
+    vol = vol +? qty
+  }
+  contra.drain_prefix(consumed)
+  if rem > 0 { rest.insert_sorted(Order { ..ord, qty: rem })? }
+  (fills, vol)
+}
+
+design OrderBook {
+  var bids: BoundedVec<Order, 1024>
+  var asks: BoundedVec<Order, 1024>
+  var matched_vol: U64 = 0
+
+  on submit(ord: Order) -> BoundedVec<Fill, 64> ! BookErr
+    when !bids.has_id(ord.id) && !asks.has_id(ord.id) else .DuplicateId
+  {
+    let (fills, vol) = match ord.side {
+      .Bid => match_side(var asks, var bids, ord)?
+      .Ask => match_side(var bids, var asks, ord)?
+    }
+    matched_vol = matched_vol +? vol
+    fills
+  }
+
+  on cancel(side: Side, id: U64) -> Qty ! BookErr {
+    let removed = match side { .Bid => bids.remove_by_id(id), .Ask => asks.remove_by_id(id) }
+    let ord = removed ?? fail .NotFound
+    ord.qty
+  }
+}
+
+spec BookLaws on OrderBook {
+  must bids.is_empty() || asks.is_empty() || bids[0].price < asks[0].price
+  must bids.is_sorted_desc_by(o => o.price) && asks.is_sorted_asc_by(o => o.price)
+  must alloc_bytes == 0
+  on submit { must fills.sum_by(f => f.qty) + resting_delta(ord.id) == ord.qty }
+}

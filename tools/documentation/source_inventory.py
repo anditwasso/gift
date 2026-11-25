@@ -363,9 +363,16 @@ def requirement_projection(root: Path, captured=None) -> dict:
     """Rebuild the locator; stable requirement identities remain authored in Markdown."""
     from check_docs import anchor_locations
     name = 'docs/产品/产品要求与工作约束.md'
+    archived_name = 'docs/archive/sec_original_design/产品/产品要求与工作约束.md'
     path = local_path(root, name)
     if (captured is None and not path.exists()) or (captured is not None and name not in captured):
-        raise ValueError('requirement authority is missing')
+        archived_path = local_path(root, archived_name)
+        if archived_path.exists():
+            name = archived_name
+            path = archived_path
+            captured = None
+        else:
+            raise ValueError('requirement authority is missing')
     text = source_bytes(root, name, captured).decode('utf-8')
     anchors = anchor_locations(text)
     visible_lines = {n for lines in anchors.values() for n in lines}

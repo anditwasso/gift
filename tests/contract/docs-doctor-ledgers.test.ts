@@ -64,7 +64,7 @@ function externalLedger(): Record<string, unknown> {
     binding: {
       repository: 'sec-platform/sec'
     },
-    policy: { owner: 'docs/架构/实现供给与替换.md' },
+    policy: { owner: 'docs/archive/sec_original_design/架构/实现供给与替换.md' },
     providers: [
       {
         id: 'codegraph',

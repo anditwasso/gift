@@ -1,0 +1,63 @@
+module compliance.audit_pipeline;
+
+type AuditLevel = Info | Warn | Critical;
+
+type AuditRecord = {
+    event_id: Int,
+    amount: Int,
+    level: AuditLevel,
+};
+
+effect Audit {
+    fn log(event_id: Int, severity: Int, score: Int) -> Int;
+}
+
+// Pure helpers: zero effect annotations, deterministic checked arithmetic.
+fn severity_weight(level: AuditLevel) -> Int {
+    return match level {
+        AuditLevel.Info => 1,
+        AuditLevel.Warn => 3,
+        AuditLevel.Critical => 10,
+    };
+}
+
+fn compute_risk_score(rec: AuditRecord) -> Int {
+    let weight = severity_weight(rec.level);
+    return rec.amount *? weight +? rec.event_id;
+}
+
+fn level_for_step(step: Int) -> AuditLevel {
+    return if step == 0 {
+        AuditLevel.Info
+    } else if step == 1 {
+        AuditLevel.Warn
+    } else {
+        AuditLevel.Critical
+    };
+}
+
+// Effectful pipeline: declares `with Audit` (Gift v1.0 parser effect annotation syntax)
+// and performs `Audit.log(...)` while delegating scoring to pure helpers.
+fn emit_audit(rec: AuditRecord) -> Int with Audit {
+    let sev = severity_weight(rec.level);
+    let score = compute_risk_score(rec);
+    return perform Audit.log(rec.event_id, sev, score);
+}
+
+fn run_audit_batch(base_amount: Int) -> Int with Audit {
+    var checksum = 0;
+    for i in 0..3 {
+        let rec = AuditRecord {
+            event_id: 100 +? i,
+            amount: base_amount +? i *? 250,
+            level: level_for_step(i),
+        };
+        let logged = emit_audit(rec);
+        checksum = checksum +? logged;
+    }
+    return checksum;
+}
+
+fn main() -> Int with Audit {
+    return run_audit_batch(500);
+}

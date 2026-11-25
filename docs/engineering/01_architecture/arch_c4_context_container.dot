@@ -1,0 +1,36 @@
+digraph arch_c4_context_container {
+    rankdir=TB;
+    label="C4 Context & Container Architecture — v1_0_spine_suite";
+    node [shape=box, style=rounded, fontname="Helvetica"];
+    subgraph cluster_actors {
+        label="actors";
+        style="rounded,dashed";
+        actor_client [label="Operator / API Client"];
+    }
+    subgraph cluster_external {
+        label="external";
+        style="rounded,dashed";
+        ext_eff_Audit [label="External Audit Service (Effect Target)"];
+    }
+    subgraph cluster_sys_v1_0_spine_suite {
+        label="sys_v1_0_spine_suite";
+        style="rounded,dashed";
+        c4_mod_compliance_audit_pipeline [label="Module compliance.audit_pipeline (03_effectful_audit_pipeline.gift)"];
+        c4_mod_finance_escrow [label="Module finance.escrow (02_verified_escrow_design.gift)"];
+        c4_mod_finance_settlement [label="Module finance.settlement (01_settlement_engine.gift)"];
+        c4_mod_tests_adversarial_negatives [label="Module tests.adversarial_negatives (04_adversarial_negatives.gift)"];
+        cnt_core_m0 [label="Zone A: core_m0 Pure Kernel (1 designs, 16 pure fns)"];
+        cnt_dist_m2 [label="Zone B: dist_m2 Effectful Orchestrator (4 effectful fns)"];
+        cnt_wall2_kernel [label="Wall 2 Proof & Conservation Kernel (GFC1 v2)"];
+        cnt_zone_c_host [label="Zone C: Typed HostAdapter Boundary (0 FFI adapters)"];
+    }
+    actor_client -> cnt_dist_m2 [label="Invokes commands & queries [Gift ABI]"];
+    c4_mod_compliance_audit_pipeline -> cnt_dist_m2 [label="hosted in"];
+    c4_mod_finance_escrow -> cnt_core_m0 [label="hosted in"];
+    c4_mod_finance_settlement -> cnt_core_m0 [label="hosted in"];
+    c4_mod_tests_adversarial_negatives -> cnt_dist_m2 [label="hosted in"];
+    cnt_core_m0 -> cnt_wall2_kernel [label="Verified by conservation invariants [GFC1]", style=dashed];
+    cnt_dist_m2 -> cnt_core_m0 [label="Dispatches pure steps [Zero-Alloc Step ABI]"];
+    cnt_dist_m2 -> cnt_zone_c_host [label="Delegates capability effects [CPS / OneShotLease]", style=dashed];
+    cnt_zone_c_host -> ext_eff_Audit [label="Taint-checked HostAdapter bridge", style=dashed];
+}

@@ -1,0 +1,49 @@
+module finance.escrow;
+
+spec conserves escrow_total(buyer: Int, escrow: Int, amt: Int);
+
+design EscrowVault {
+    state buyer_bal: Int = 10000;
+    state escrow_bal: Int = 0;
+
+    on Transfer(amt: Int) when buyer_bal >= amt {
+        buyer_bal = buyer_bal -? amt;
+        escrow_bal = escrow_bal +? amt;
+    }
+
+    on Release(amt: Int) when escrow_bal >= amt {
+        escrow_bal = escrow_bal -? amt;
+        buyer_bal = buyer_bal +? amt;
+    }
+
+    spec conserves buyer_bal + escrow_bal;
+    spec must buyer_bal >= 0;
+    spec must escrow_bal >= 0;
+}
+
+fn clamp_transfer(requested: Int, available: Int) -> Int {
+    return if requested <= 0 {
+        0
+    } else if requested > available {
+        available
+    } else {
+        requested
+    };
+}
+
+fn simulate_escrow_step(buyer: Int, escrow: Int, requested: Int) -> Int {
+    let amt = clamp_transfer(requested, buyer);
+    let next_buyer = buyer -? amt;
+    let next_escrow = escrow +? amt;
+    return next_buyer +? next_escrow;
+}
+
+fn main() -> Int {
+    let after_lock = simulate_escrow_step(10000, 0, 3500);
+    let after_second = simulate_escrow_step(6500, 3500, 2000);
+    return if after_lock == after_second {
+        after_second
+    } else {
+        0
+    };
+}

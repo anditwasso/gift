@@ -1,0 +1,9 @@
+effect Db;
+
+fn audit_write(x: Int) -> Int with Db {
+    return x +? 1;
+}
+
+fn main() -> Int with Db {
+    return audit_write(41);
+}

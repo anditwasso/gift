@@ -2113,14 +2113,14 @@ export function projectRepositorySourceGovernance(
 
 const WORK_TRACKING_CONTRACT_PATH = 'config/repository/work-tracking-contract.json';
 const WORK_TRACKING_PROBLEM_FILES = Object.freeze([
-  'docs/状态/作者与接口.md',
-  'docs/状态/信息约束与验证.md',
-  'docs/状态/执行与恢复.md',
-  'docs/状态/编译与目标.md',
-  'docs/状态/语义与领域.md'
+  'docs/archive/sec_original_design/状态/作者与接口.md',
+  'docs/archive/sec_original_design/状态/信息约束与验证.md',
+  'docs/archive/sec_original_design/状态/执行与恢复.md',
+  'docs/archive/sec_original_design/状态/编译与目标.md',
+  'docs/archive/sec_original_design/状态/语义与领域.md'
 ] as const);
-const WORK_TRACKING_FRONTIER_PATH = 'docs/状态/前沿与登记规则.md';
-const WORK_TRACKING_MAINLINE_PATH = 'docs/演进/实施/主线前沿与准入.md';
+const WORK_TRACKING_FRONTIER_PATH = 'docs/archive/sec_original_design/状态/前沿与登记规则.md';
+const WORK_TRACKING_MAINLINE_PATH = 'docs/archive/sec_original_design/演进/实施/主线前沿与准入.md';
 
 type WorkTrackingContract = Readonly<{
   schema: 'sec-work-tracking-contract-v1';

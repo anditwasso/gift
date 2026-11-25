@@ -2022,7 +2022,7 @@ test.serial('affected plan selects explicitly changed default-excluded fast file
 });
 
 test.serial('canonical docs-only Git selection does not construct ProjectInput or select tests', async () => {
-  changedFiles = ['docs/运行/保证/要求证据与裁决.md'];
+  changedFiles = ['docs/spec/M1_LEXER_PHYSICAL.md'];
   const execution = await resolveAffectedTestExecutionWithIssuer({
     operation: compileAffectedTestSelectionSemanticOperation({ purpose: 'check-affected' }),
     issueTestImpactProjection: canonicalAffectedIssuer

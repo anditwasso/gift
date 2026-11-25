@@ -1,0 +1,115 @@
+module finance.clearinghouse;
+
+type Currency = Usd | Eur | Sgd;
+
+type Pair<A, B> = { first: A, second: B };
+
+type ClearingAccount = {
+    principal: Int,
+    settled: Int,
+    currency: Currency,
+};
+
+design ClearingVault {
+    state reserve: Int = 50000;
+    state settled_pool: Int = 0;
+
+    on Settle(amt: Int) when amt > 0 && amt <= reserve {
+        reserve = reserve -? amt;
+        settled_pool = settled_pool +? amt;
+    }
+
+    on Refund(amt: Int) when amt > 0 && amt <= settled_pool {
+        settled_pool = settled_pool -? amt;
+        reserve = reserve +? amt;
+    }
+
+    spec conserves reserve + settled_pool;
+    spec must reserve >= 0;
+    spec must settled_pool >= 0;
+    spec forbid reserve < 0;
+    spec forbid settled_pool < 0;
+}
+
+fn pick_first<T>(p: Pair<T, T>, take_first: Bool) -> T {
+    return if take_first {
+        p.first
+    } else {
+        p.second
+    };
+}
+
+fn fx_rate_bps(c: Currency) -> Int {
+    return match c {
+        Currency.Usd => 10000,
+        Currency.Eur => 10850,
+        Currency.Sgd => 7400,
+    };
+}
+
+fn tier_discount_bps(tier: String) -> Int {
+    return if tier == "vip" {
+        50
+    } else if tier == "institutional" {
+        30
+    } else {
+        10
+    };
+}
+
+fn is_expedited(amount: Int, tier: String, halted: Bool) -> Bool {
+    return !halted && (tier == "vip" || amount >= 10000);
+}
+
+fn apply_clearing_fee(gross: Int) -> Int {
+    let fee = (gross *? 25) /? 10000;
+    return gross -? fee;
+}
+
+fn round_to_lot(net: Int) -> Int {
+    let rem = net %? 10;
+    return net -? rem;
+}
+
+fn settle_account(acc: ClearingAccount, tier: String, halted: Bool) -> ClearingAccount {
+    let rate = fx_rate_bps(acc.currency);
+    let converted = (acc.principal *? rate) /? 10000;
+    let discount = tier_discount_bps(tier);
+    let expedited = is_expedited(converted, tier, halted);
+    let bonus = if expedited {
+        (converted *? discount) /? 10000
+    } else {
+        0
+    };
+    let cleared = converted |> apply_clearing_fee |> round_to_lot;
+    let final_settled = cleared +? bonus;
+    return ClearingAccount { ..acc, settled: acc.settled +? final_settled };
+}
+
+fn main() -> Int {
+    let usd_acc = ClearingAccount {
+        principal: 12000,
+        settled: 0,
+        currency: Currency.Usd,
+    };
+    let eur_acc = ClearingAccount {
+        principal: 8000,
+        settled: 0,
+        currency: Currency.Eur,
+    };
+    let sgd_acc = ClearingAccount {
+        principal: 15000,
+        settled: 0,
+        currency: Currency.Sgd,
+    };
+
+    let s1 = settle_account(usd_acc, "vip", false);
+    let s2 = settle_account(eur_acc, "institutional", false);
+    let s3 = settle_account(sgd_acc, "retail", true);
+
+    let pair = Pair<Int, Int> { first: s1.settled, second: s2.settled };
+    let primary_leg = pick_first<Int>(pair, true);
+    let secondary_leg = pick_first<Int>(pair, false);
+
+    return primary_leg +? secondary_leg +? s3.settled;
+}

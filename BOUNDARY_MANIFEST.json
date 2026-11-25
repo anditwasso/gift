@@ -116,6 +116,16 @@
     "axioms_doc": "crates/gift-author-kernel/M0_BOUNDARY_AXIOMS.md",
     "rust_only_cli_protocol": "gift-author-kernel --emit-m0-rust-only",
     "m1_surface_cli_protocol": "gift-author-kernel --compile-gift",
-    "diff_gift_cli_protocol": "gift-author-kernel --diff-gift <old.gift> <new.gift>"
+    "diff_gift_cli_protocol": "gift-author-kernel --diff-gift <old.gift> <new.gift>",
+    "verify_report_cli_protocol": "gift-author-kernel --verify-report <report.json>",
+    "lsp_diagnostics_cli_protocol": "gift-author-kernel --lsp-diagnostics <file.gift>",
+    "m1_stage6_status": "VERIFIED_259_TESTS_ZERO_WARNINGS",
+    "m1_stage6_modules": [
+      "crates/gift-author-kernel/src/smt_solver.rs",
+      "crates/gift-author-kernel/src/workspace_gift.rs",
+      "crates/gift-author-kernel/src/session_types.rs",
+      "crates/gift-author-kernel/src/rust_pure_bridge.rs",
+      "crates/gift-author-kernel/src/lsp_bridge.rs"
+    ]
   }
 }

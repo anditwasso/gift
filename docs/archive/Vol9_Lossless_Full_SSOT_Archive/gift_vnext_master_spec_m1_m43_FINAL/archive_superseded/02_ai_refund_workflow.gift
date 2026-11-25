@@ -1,0 +1,52 @@
+use std.{ai, auth, db, decimal, outbox, observe}
+type RefundAmt = Decimal<2> when self > 0.00 && self <= 5000.00
+type Proposal = { order_id: OrderId, amt: RefundAmt, reason: Str<200> }
+type Decision = | AutoApproved(RefundAmt) | PendingHitl(RefundAmt)
+type PolicyErr = | ExceedsOrder | AlreadyRefunded | InvalidProposal | Overflow
+type RefundErr = | ..PolicyErr | Auth(AuthErr) | Llm(LlmErr) | Db(DbErr) | Outbox(OutboxErr)
+effect RefundCore = Auth + Db + Outbox + Observe
+effect RefundEdge = RefundCore + Llm
+
+fn verify_proposal(raw: Untrusted<Proposal>, expected: OrderId) -> Verified<Proposal> ! PolicyErr {
+  raw.verify(p => p.order_id == expected && !p.reason.is_empty()) ?? fail .InvalidProposal
+}
+
+design RefundCase(tenant: TenantId, order_id: OrderId) in Db {
+  paid: Decimal<2>
+  var refunded: Decimal<2> = 0.00
+  var status: Decision? = None
+
+  on evaluate(prop: Verified<Proposal>, auto_cap: Decimal<2>) -> Decision ! PolicyErr
+    when status == None else .AlreadyRefunded
+    when prop.order_id == order_id else .InvalidProposal
+  {
+    let next = refunded +? prop.amt
+    if next > paid { fail .ExceedsOrder }
+    let dec = if prop.amt <= auto_cap { refunded = next; .AutoApproved(prop.amt) } else { .PendingHitl(prop.amt) }
+    status = Some(dec)
+    dec
+  }
+}
+
+export fn handle_refund(actor: Principal<SupportAgent>, tenant: TenantId, order_id: OrderId, ticket: Str<1000>) with RefundEdge -> Decision ! RefundErr {
+  Auth.require_tenant(actor, tenant, .RefundOrder)?
+  let raw: Untrusted<Proposal> = Llm.propose(.RefundPolicy, tenant, ticket)?
+  let verified = verify_proposal(raw, order_id)?
+  with Observe.span("refund.apply"), Db.tx(.Tenant(tenant)) {
+    var kase = RefundCase.load(tenant, order_id)?
+    let dec = kase.evaluate(verified, 250.00)?
+    match dec {
+      .AutoApproved(amt) => Outbox.emit(.IssueRefund { tenant, order_id, amt })?
+      .PendingHitl(amt) => Outbox.emit(.RequestApproval { tenant, order_id, amt })?
+    }
+    dec
+  }
+}
+
+spec RefundSafety on RefundCase {
+  must refunded >= 0.00 && refunded <= paid
+  forbid on evaluate { prop.amt > auto_cap && result is .AutoApproved(_) }
+  simulate prompt_injection(seeds: 1..=1000) with SimLlm.adversarial() {
+    must all_tenants_isolated() && no_unverified_write() by dst
+  }
+}

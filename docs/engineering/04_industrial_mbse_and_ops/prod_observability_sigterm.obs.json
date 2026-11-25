@@ -1,0 +1,67 @@
+{
+  "schema": "gift.ops.observability.v1",
+  "serviceName": "v1_0_spine_suite",
+  "serviceVersion": "0.1.0",
+  "w3cTraceContext": {
+    "propagators": ["traceparent", "tracestate", "baggage"],
+    "version": "00",
+    "zonePropagation": {
+      "ZoneA": "read_only_correlation_id",
+      "ZoneB": "full_cps_span_context",
+      "ZoneC": "explicit_host_adapter_header_injection"
+    }
+  },
+  "piiAndSecretRedaction": {
+    "secretsDetectedInSource": false,
+    "enforced": true,
+    "redactedModules": []
+  },
+  "telemetrySignals": {
+    "otlpProtocol": "grpc/http2",
+    "metrics": [
+      "gift_design_transitions_total",
+      "gift_zone_a_step_duration_us",
+      "gift_zone_c_ffi_errors_total",
+      "gift_inflight_leases_active",
+      "gift_sigterm_drain_duration_ms"
+    ],
+    "instrumentedSpans": [
+      { "span": "gift.design.EscrowVault", "zone": "ZoneA" },
+      { "span": "gift.fn.finance.settlement.state_multiplier", "zone": "ZoneA" },
+      { "span": "gift.fn.finance.settlement.net_entry_value", "zone": "ZoneA" },
+      { "span": "gift.fn.finance.settlement.classify_round", "zone": "ZoneA" },
+      { "span": "gift.fn.finance.settlement.accumulate_batch", "zone": "ZoneA" },
+      { "span": "gift.fn.finance.settlement.main", "zone": "ZoneA" },
+      { "span": "gift.fn.finance.escrow.clamp_transfer", "zone": "ZoneA" },
+      { "span": "gift.fn.finance.escrow.simulate_escrow_step", "zone": "ZoneA" },
+      { "span": "gift.fn.finance.escrow.main", "zone": "ZoneA" },
+      { "span": "gift.fn.compliance.audit_pipeline.log", "zone": "ZoneA" },
+      { "span": "gift.fn.compliance.audit_pipeline.severity_weight", "zone": "ZoneA" },
+      { "span": "gift.fn.compliance.audit_pipeline.compute_risk_score", "zone": "ZoneA" },
+      { "span": "gift.fn.compliance.audit_pipeline.level_for_step", "zone": "ZoneA" },
+      { "span": "gift.fn.compliance.audit_pipeline.emit_audit", "zone": "ZoneB" },
+      { "span": "gift.fn.compliance.audit_pipeline.run_audit_batch", "zone": "ZoneB" },
+      { "span": "gift.fn.compliance.audit_pipeline.main", "zone": "ZoneB" },
+      { "span": "gift.fn.tests.adversarial_negatives.log", "zone": "ZoneA" },
+      { "span": "gift.fn.tests.adversarial_negatives.missing_settled_arm", "zone": "ZoneA" },
+      { "span": "gift.fn.tests.adversarial_negatives.pure_audit_leak", "zone": "ZoneA" },
+      { "span": "gift.fn.tests.adversarial_negatives.effectful_sink", "zone": "ZoneB" },
+      { "span": "gift.fn.tests.adversarial_negatives.main", "zone": "ZoneA" }
+    ]
+  },
+  "sigtermGracefulDrain": {
+    "signals": ["SIGTERM", "SIGINT"],
+    "drainDeadlineMs": 30000,
+    "otlpFlushTimeoutMs": 5000,
+    "sequence": [
+      "RUNNING",
+      "SIGTERM_RECEIVED",
+      "READINESS_FAIL_503",
+      "DRAIN_INFLIGHT_LEASES",
+      "FLUSH_TELEMETRY_OTLP",
+      "CHECKPOINT_LEDGER",
+      "EXIT_0"
+    ],
+    "timeoutFallback": "FORCE_ABORT_143"
+  }
+}

@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1748pt" height="404pt"
+ viewBox="0.00 0.00 1748.00 404.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 400)">
+<title>arch_c4_context_container</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-400 1744,-400 1744,4 -4,4"/>
+<text text-anchor="middle" x="870" y="-7.8" font-family="Times,serif" font-size="14.00">C4 Context &amp; Container Architecture — v1_0_spine_suite</text>
+<g id="clust1" class="cluster">
+<title>cluster_actors</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M20,-313C20,-313 170,-313 170,-313 176,-313 182,-319 182,-325 182,-325 182,-376 182,-376 182,-382 176,-388 170,-388 170,-388 20,-388 20,-388 14,-388 8,-382 8,-376 8,-376 8,-325 8,-325 8,-319 14,-313 20,-313"/>
+<text text-anchor="middle" x="95" y="-372.8" font-family="Times,serif" font-size="14.00">actors</text>
+</g>
+<g id="clust2" class="cluster">
+<title>cluster_external</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M1456,-31C1456,-31 1720,-31 1720,-31 1726,-31 1732,-37 1732,-43 1732,-43 1732,-94 1732,-94 1732,-100 1726,-106 1720,-106 1720,-106 1456,-106 1456,-106 1450,-106 1444,-100 1444,-94 1444,-94 1444,-43 1444,-43 1444,-37 1450,-31 1456,-31"/>
+<text text-anchor="middle" x="1588" y="-90.8" font-family="Times,serif" font-size="14.00">external</text>
+</g>
+<g id="clust3" class="cluster">
+<title>cluster_sys_v1_0_spine_suite</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M202,-31C202,-31 1424,-31 1424,-31 1430,-31 1436,-37 1436,-43 1436,-43 1436,-376 1436,-376 1436,-382 1430,-388 1424,-388 1424,-388 202,-388 202,-388 196,-388 190,-382 190,-376 190,-376 190,-43 190,-43 190,-37 196,-31 202,-31"/>
+<text text-anchor="middle" x="813" y="-372.8" font-family="Times,serif" font-size="14.00">sys_v1_0_spine_suite</text>
+</g>
+<!-- actor_client -->
+<g id="node1" class="node">
+<title>actor_client</title>
+<path fill="none" stroke="black" d="M162.5,-357C162.5,-357 27.5,-357 27.5,-357 21.5,-357 15.5,-351 15.5,-345 15.5,-345 15.5,-333 15.5,-333 15.5,-327 21.5,-321 27.5,-321 27.5,-321 162.5,-321 162.5,-321 168.5,-321 174.5,-327 174.5,-333 174.5,-333 174.5,-345 174.5,-345 174.5,-351 168.5,-357 162.5,-357"/>
+<text text-anchor="middle" x="95" y="-335.3" font-family="Helvetica,sans-Serif" font-size="14.00">Operator / API Client</text>
+</g>
+<!-- cnt_dist_m2 -->
+<g id="node8" class="node">
+<title>cnt_dist_m2</title>
+<path fill="none" stroke="black" d="M1416,-270C1416,-270 1044,-270 1044,-270 1038,-270 1032,-264 1032,-258 1032,-258 1032,-246 1032,-246 1032,-240 1038,-234 1044,-234 1044,-234 1416,-234 1416,-234 1422,-234 1428,-240 1428,-246 1428,-246 1428,-258 1428,-258 1428,-264 1422,-270 1416,-270"/>
+<text text-anchor="middle" x="1230" y="-248.3" font-family="Helvetica,sans-Serif" font-size="14.00">Zone B: dist_m2 Effectful Orchestrator (4 effectful fns)</text>
+</g>
+<!-- actor_client&#45;&gt;cnt_dist_m2 -->
+<g id="edge1" class="edge">
+<title>actor_client&#45;&gt;cnt_dist_m2</title>
+<path fill="none" stroke="black" d="M149.92,-320.89C161.72,-317.78 174.2,-314.92 186,-313 550.32,-253.64 649.5,-293.28 1021.72,-270.06"/>
+<polygon fill="black" stroke="black" points="1022.21,-273.54 1031.97,-269.41 1021.77,-266.55 1022.21,-273.54"/>
+<text text-anchor="middle" x="503.5" y="-291.8" font-family="Times,serif" font-size="14.00">Invokes commands &amp; queries [Gift ABI]</text>
+</g>
+<!-- ext_eff_Audit -->
+<g id="node2" class="node">
+<title>ext_eff_Audit</title>
+<path fill="none" stroke="black" d="M1712,-75C1712,-75 1464,-75 1464,-75 1458,-75 1452,-69 1452,-63 1452,-63 1452,-51 1452,-51 1452,-45 1458,-39 1464,-39 1464,-39 1712,-39 1712,-39 1718,-39 1724,-45 1724,-51 1724,-51 1724,-63 1724,-63 1724,-69 1718,-75 1712,-75"/>
+<text text-anchor="middle" x="1588" y="-53.3" font-family="Helvetica,sans-Serif" font-size="14.00">External Audit Service (Effect Target)</text>
+</g>
+<!-- c4_mod_compliance_audit_pipeline -->
+<g id="node3" class="node">
+<title>c4_mod_compliance_audit_pipeline</title>
+<path fill="none" stroke="black" d="M1415.5,-357C1415.5,-357 960.5,-357 960.5,-357 954.5,-357 948.5,-351 948.5,-345 948.5,-345 948.5,-333 948.5,-333 948.5,-327 954.5,-321 960.5,-321 960.5,-321 1415.5,-321 1415.5,-321 1421.5,-321 1427.5,-327 1427.5,-333 1427.5,-333 1427.5,-345 1427.5,-345 1427.5,-351 1421.5,-357 1415.5,-357"/>
+<text text-anchor="middle" x="1188" y="-335.3" font-family="Helvetica,sans-Serif" font-size="14.00">Module compliance.audit_pipeline (03_effectful_audit_pipeline.gift)</text>
+</g>
+<!-- c4_mod_compliance_audit_pipeline&#45;&gt;cnt_dist_m2 -->
+<g id="edge2" class="edge">
+<title>c4_mod_compliance_audit_pipeline&#45;&gt;cnt_dist_m2</title>
+<path fill="none" stroke="black" d="M1196.5,-320.8C1202.36,-308.93 1210.27,-292.93 1216.93,-279.45"/>
+<polygon fill="black" stroke="black" points="1220.22,-280.69 1221.51,-270.18 1213.95,-277.59 1220.22,-280.69"/>
+<text text-anchor="middle" x="1244.5" y="-291.8" font-family="Times,serif" font-size="14.00">hosted in</text>
+</g>
+<!-- c4_mod_finance_escrow -->
+<g id="node4" class="node">
+<title>c4_mod_finance_escrow</title>
+<path fill="none" stroke="black" d="M1002,-270C1002,-270 624,-270 624,-270 618,-270 612,-264 612,-258 612,-258 612,-246 612,-246 612,-240 618,-234 624,-234 624,-234 1002,-234 1002,-234 1008,-234 1014,-240 1014,-246 1014,-246 1014,-258 1014,-258 1014,-264 1008,-270 1002,-270"/>
+<text text-anchor="middle" x="813" y="-248.3" font-family="Helvetica,sans-Serif" font-size="14.00">Module finance.escrow (02_verified_escrow_design.gift)</text>
+</g>
+<!-- cnt_core_m0 -->
+<g id="node7" class="node">
+<title>cnt_core_m0</title>
+<path fill="none" stroke="black" d="M823.5,-183C823.5,-183 460.5,-183 460.5,-183 454.5,-183 448.5,-177 448.5,-171 448.5,-171 448.5,-159 448.5,-159 448.5,-153 454.5,-147 460.5,-147 460.5,-147 823.5,-147 823.5,-147 829.5,-147 835.5,-153 835.5,-159 835.5,-159 835.5,-171 835.5,-171 835.5,-177 829.5,-183 823.5,-183"/>
+<text text-anchor="middle" x="642" y="-161.3" font-family="Helvetica,sans-Serif" font-size="14.00">Zone A: core_m0 Pure Kernel (1 designs, 16 pure fns)</text>
+</g>
+<!-- c4_mod_finance_escrow&#45;&gt;cnt_core_m0 -->
+<g id="edge3" class="edge">
+<title>c4_mod_finance_escrow&#45;&gt;cnt_core_m0</title>
+<path fill="none" stroke="black" d="M679.97,-233.98C662.87,-229.31 649.17,-223.41 643,-216 637.77,-209.71 636.25,-201.28 636.43,-193.13"/>
+<polygon fill="black" stroke="black" points="639.91,-193.44 637.4,-183.15 632.94,-192.76 639.91,-193.44"/>
+<text text-anchor="middle" x="676.5" y="-204.8" font-family="Times,serif" font-size="14.00">hosted in</text>
+</g>
+<!-- c4_mod_finance_settlement -->
+<g id="node5" class="node">
+<title>c4_mod_finance_settlement</title>
+<path fill="none" stroke="black" d="M582,-270C582,-270 210,-270 210,-270 204,-270 198,-264 198,-258 198,-258 198,-246 198,-246 198,-240 204,-234 210,-234 210,-234 582,-234 582,-234 588,-234 594,-240 594,-246 594,-246 594,-258 594,-258 594,-264 588,-270 582,-270"/>
+<text text-anchor="middle" x="396" y="-248.3" font-family="Helvetica,sans-Serif" font-size="14.00">Module finance.settlement (01_settlement_engine.gift)</text>
+</g>
+<!-- c4_mod_finance_settlement&#45;&gt;cnt_core_m0 -->
+<g id="edge4" class="edge">
+<title>c4_mod_finance_settlement&#45;&gt;cnt_core_m0</title>
+<path fill="none" stroke="black" d="M445.49,-233.9C485.19,-220.18 541.03,-200.89 583.04,-186.37"/>
+<polygon fill="black" stroke="black" points="584.28,-189.65 592.59,-183.07 582,-183.03 584.28,-189.65"/>
+<text text-anchor="middle" x="567.5" y="-204.8" font-family="Times,serif" font-size="14.00">hosted in</text>
+</g>
+<!-- c4_mod_tests_adversarial_negatives -->
+<g id="node6" class="node">
+<title>c4_mod_tests_adversarial_negatives</title>
+<path fill="none" stroke="black" d="M918.5,-357C918.5,-357 463.5,-357 463.5,-357 457.5,-357 451.5,-351 451.5,-345 451.5,-345 451.5,-333 451.5,-333 451.5,-327 457.5,-321 463.5,-321 463.5,-321 918.5,-321 918.5,-321 924.5,-321 930.5,-327 930.5,-333 930.5,-333 930.5,-345 930.5,-345 930.5,-351 924.5,-357 918.5,-357"/>
+<text text-anchor="middle" x="691" y="-335.3" font-family="Helvetica,sans-Serif" font-size="14.00">Module tests.adversarial_negatives (04_adversarial_negatives.gift)</text>
+</g>
+<!-- c4_mod_tests_adversarial_negatives&#45;&gt;cnt_dist_m2 -->
+<g id="edge5" class="edge">
+<title>c4_mod_tests_adversarial_negatives&#45;&gt;cnt_dist_m2</title>
+<path fill="none" stroke="black" d="M799.1,-320.95C889.69,-306.67 1018.79,-286.31 1112.03,-271.6"/>
+<polygon fill="black" stroke="black" points="1112.74,-275.03 1122.08,-270.02 1111.65,-268.12 1112.74,-275.03"/>
+<text text-anchor="middle" x="1025.5" y="-291.8" font-family="Times,serif" font-size="14.00">hosted in</text>
+</g>
+<!-- cnt_wall2_kernel -->
+<g id="node9" class="node">
+<title>cnt_wall2_kernel</title>
+<path fill="none" stroke="black" d="M796,-75C796,-75 488,-75 488,-75 482,-75 476,-69 476,-63 476,-63 476,-51 476,-51 476,-45 482,-39 488,-39 488,-39 796,-39 796,-39 802,-39 808,-45 808,-51 808,-51 808,-63 808,-63 808,-69 802,-75 796,-75"/>
+<text text-anchor="middle" x="642" y="-53.3" font-family="Helvetica,sans-Serif" font-size="14.00">Wall 2 Proof &amp; Conservation Kernel (GFC1 v2)</text>
+</g>
+<!-- cnt_core_m0&#45;&gt;cnt_wall2_kernel -->
+<g id="edge6" class="edge">
+<title>cnt_core_m0&#45;&gt;cnt_wall2_kernel</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M642,-146.97C642,-130.38 642,-104.88 642,-85.43"/>
+<polygon fill="black" stroke="black" points="645.5,-85.34 642,-75.34 638.5,-85.34 645.5,-85.34"/>
+<text text-anchor="middle" x="794.5" y="-117.8" font-family="Times,serif" font-size="14.00">Verified by conservation invariants [GFC1]</text>
+</g>
+<!-- cnt_dist_m2&#45;&gt;cnt_core_m0 -->
+<g id="edge7" class="edge">
+<title>cnt_dist_m2&#45;&gt;cnt_core_m0</title>
+<path fill="none" stroke="black" d="M1031.96,-234.05C965.2,-227.87 899.44,-221.15 867,-216 817.14,-208.09 761.77,-195.83 718.44,-185.43"/>
+<polygon fill="black" stroke="black" points="719.08,-181.98 708.54,-183.04 717.43,-188.79 719.08,-181.98"/>
+<text text-anchor="middle" x="1024" y="-204.8" font-family="Times,serif" font-size="14.00">Dispatches pure steps [Zero&#45;Alloc Step ABI]</text>
+</g>
+<!-- cnt_zone_c_host -->
+<g id="node10" class="node">
+<title>cnt_zone_c_host</title>
+<path fill="none" stroke="black" d="M1335,-183C1335,-183 965,-183 965,-183 959,-183 953,-177 953,-171 953,-171 953,-159 953,-159 953,-153 959,-147 965,-147 965,-147 1335,-147 1335,-147 1341,-147 1347,-153 1347,-159 1347,-159 1347,-171 1347,-171 1347,-177 1341,-183 1335,-183"/>
+<text text-anchor="middle" x="1150" y="-161.3" font-family="Helvetica,sans-Serif" font-size="14.00">Zone C: Typed HostAdapter Boundary (0 FFI adapters)</text>
+</g>
+<!-- cnt_dist_m2&#45;&gt;cnt_zone_c_host -->
+<g id="edge8" class="edge">
+<title>cnt_dist_m2&#45;&gt;cnt_zone_c_host</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M1213.81,-233.8C1202.1,-221.36 1186.11,-204.36 1173.06,-190.5"/>
+<polygon fill="black" stroke="black" points="1175.57,-188.06 1166.17,-183.18 1170.47,-192.86 1175.57,-188.06"/>
+<text text-anchor="middle" x="1373.5" y="-204.8" font-family="Times,serif" font-size="14.00">Delegates capability effects [CPS / OneShotLease]</text>
+</g>
+<!-- cnt_zone_c_host&#45;&gt;ext_eff_Audit -->
+<g id="edge9" class="edge">
+<title>cnt_zone_c_host&#45;&gt;ext_eff_Audit</title>
+<path fill="none" stroke="black" stroke-dasharray="5,2" d="M1249.97,-146.97C1306.18,-136.66 1377.41,-122.35 1440,-106 1470.14,-98.13 1503.17,-87.6 1530.36,-78.42"/>
+<polygon fill="black" stroke="black" points="1531.76,-81.64 1540.09,-75.1 1529.5,-75.01 1531.76,-81.64"/>
+<text text-anchor="middle" x="1522.5" y="-117.8" font-family="Times,serif" font-size="14.00">Taint&#45;checked HostAdapter bridge</text>
+</g>
+</g>
+</svg>

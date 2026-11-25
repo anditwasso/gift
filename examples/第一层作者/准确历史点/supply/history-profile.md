@@ -1,6 +1,6 @@
 # 准确 Workspace 历史点的有限观察与 Time 画像
 
-`profile:exact-workspace-history:1` 解释本目录 [history.d.ts](history.d.ts)、[history.selection.json](history.selection.json) 与作者模块 [history.module.json](../history.module.json)。它承接唯一规范 [准确点消为已有单点范围](../../../../docs/作者/需求含义与实现责任.md#exact-point-by-range) 和原观察/Time 合同，不新增 Formula operator、At 执行器、时间系统、通用历史服务或作者必填 cut 表。
+`profile:exact-workspace-history:1` 解释本目录 [history.d.ts](history.d.ts)、[history.selection.json](history.selection.json) 与作者模块 [history.module.json](../history.module.json)。它承接唯一规范 [准确点消为已有单点范围](../../../../docs/archive/sec_original_design/作者/需求含义与实现责任.md#exact-point-by-range) 和原观察/Time 合同，不新增 Formula operator、At 执行器、时间系统、通用历史服务或作者必填 cut 表。
 
 这是完整的有限专业设计解释及可实现见证，不是已运行的历史 producer、native adapter、生产 Reader、证明器或可执行 Target。真实采用未提供合格 History、运行实例和调用时，要求尚未激活，必须保留准确 Need。闭合模型提供的是该模型的事实，不签发现实发生。
 

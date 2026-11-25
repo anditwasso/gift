@@ -1,0 +1,7 @@
+[package]
+name = "gift-codec"
+version = "0.1.0"
+edition = "2024"
+description = "Canonical deterministic GFCBOR1 wire codec and permanent tombstone schema evolution validator for Pure Unified Gift."
+
+[dependencies]

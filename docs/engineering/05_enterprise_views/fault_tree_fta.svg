@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1078pt" height="479pt"
+ viewBox="0.00 0.00 1078.45 479.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 475)">
+<title>fault_tree_fta</title>
+<polygon fill="white" stroke="transparent" points="-4,4 -4,-475 1074.45,-475 1074.45,4 -4,4"/>
+<!-- fta_top -->
+<g id="node1" class="node">
+<title>fta_top</title>
+<polygon fill="#ffe4e6" stroke="#e11d48" points="758.47,-471 517.47,-471 517.47,-435 758.47,-435 758.47,-471"/>
+<text text-anchor="middle" x="637.97" y="-450.5" font-family="Helvetica,sans-Serif" font-size="10.00">TOP: v1_0_spine_suite Service / Safety Failure</text>
+</g>
+<!-- gate_or_root -->
+<g id="node2" class="node">
+<title>gate_or_root</title>
+<polygon fill="#ede9fe" stroke="#7c3aed" points="579,-348 696.93,-348 738.93,-384 537,-384 579,-348"/>
+<text text-anchor="middle" x="637.97" y="-363.5" font-family="Helvetica,sans-Serif" font-size="10.00">OR: Root Failure Gate</text>
+</g>
+<!-- fta_top&#45;&gt;gate_or_root -->
+<g id="edge1" class="edge">
+<title>fta_top&#45;&gt;gate_or_root</title>
+<path fill="none" stroke="black" d="M637.97,-434.8C637.97,-423.16 637.97,-407.55 637.97,-394.24"/>
+<polygon fill="black" stroke="black" points="641.47,-394.18 637.97,-384.18 634.47,-394.18 641.47,-394.18"/>
+<text text-anchor="middle" x="673.97" y="-405.8" font-family="Times,serif" font-size="14.00">caused by</text>
+</g>
+<!-- ie_domain_safety -->
+<g id="node3" class="node">
+<title>ie_domain_safety</title>
+<polygon fill="#f8fafc" stroke="#475569" points="530.47,-297 329.47,-297 329.47,-261 530.47,-261 530.47,-297"/>
+<text text-anchor="middle" x="429.97" y="-276.5" font-family="Helvetica,sans-Serif" font-size="10.00">IE1: Domain &amp; Arithmetic Safety Fault</text>
+</g>
+<!-- gate_or_root&#45;&gt;ie_domain_safety -->
+<g id="edge2" class="edge">
+<title>gate_or_root&#45;&gt;ie_domain_safety</title>
+<path fill="none" stroke="black" d="M595.87,-347.8C562.78,-334.27 516.54,-315.38 481.27,-300.97"/>
+<polygon fill="black" stroke="black" points="482.22,-297.57 471.64,-297.03 479.57,-304.05 482.22,-297.57"/>
+<text text-anchor="middle" x="557.97" y="-318.8" font-family="Times,serif" font-size="14.00">OR</text>
+</g>
+<!-- ie_dist_reliability -->
+<g id="node7" class="node">
+<title>ie_dist_reliability</title>
+<polygon fill="#f8fafc" stroke="#475569" points="717.47,-297 558.47,-297 558.47,-261 717.47,-261 717.47,-297"/>
+<text text-anchor="middle" x="637.97" y="-276.5" font-family="Helvetica,sans-Serif" font-size="10.00">IE2: Distributed &amp; Effect Fault</text>
+</g>
+<!-- gate_or_root&#45;&gt;ie_dist_reliability -->
+<g id="edge3" class="edge">
+<title>gate_or_root&#45;&gt;ie_dist_reliability</title>
+<path fill="none" stroke="black" d="M637.97,-347.8C637.97,-336.16 637.97,-320.55 637.97,-307.24"/>
+<polygon fill="black" stroke="black" points="641.47,-307.18 637.97,-297.18 634.47,-307.18 641.47,-307.18"/>
+<text text-anchor="middle" x="648.97" y="-318.8" font-family="Times,serif" font-size="14.00">OR</text>
+</g>
+<!-- ie_boundary_sec -->
+<g id="node13" class="node">
+<title>ie_boundary_sec</title>
+<polygon fill="#f8fafc" stroke="#475569" points="1001.97,-297 837.97,-297 837.97,-261 1001.97,-261 1001.97,-297"/>
+<text text-anchor="middle" x="919.97" y="-276.5" font-family="Helvetica,sans-Serif" font-size="10.00">IE3: Boundary &amp; Security Fault</text>
+</g>
+<!-- gate_or_root&#45;&gt;ie_boundary_sec -->
+<g id="edge12" class="edge">
+<title>gate_or_root&#45;&gt;ie_boundary_sec</title>
+<path fill="none" stroke="black" d="M694.69,-347.9C740.59,-334.07 805.3,-314.56 853.59,-300.01"/>
+<polygon fill="black" stroke="black" points="854.77,-303.31 863.33,-297.07 852.74,-296.61 854.77,-303.31"/>
+<text text-anchor="middle" x="806.97" y="-318.8" font-family="Times,serif" font-size="14.00">OR</text>
+</g>
+<!-- gate_or_domain -->
+<g id="node4" class="node">
+<title>gate_or_domain</title>
+<polygon fill="#ede9fe" stroke="#7c3aed" points="291.68,-174 408.25,-174 449.77,-210 250.17,-210 291.68,-174"/>
+<text text-anchor="middle" x="349.97" y="-189.5" font-family="Helvetica,sans-Serif" font-size="10.00">OR: Core Safety Gate</text>
+</g>
+<!-- ie_domain_safety&#45;&gt;gate_or_domain -->
+<g id="edge4" class="edge">
+<title>ie_domain_safety&#45;&gt;gate_or_domain</title>
+<path fill="none" stroke="black" d="M413.78,-260.8C402.07,-248.36 386.07,-231.36 373.03,-217.5"/>
+<polygon fill="black" stroke="black" points="375.53,-215.06 366.13,-210.18 370.44,-219.86 375.53,-215.06"/>
+<text text-anchor="middle" x="430.97" y="-231.8" font-family="Times,serif" font-size="14.00">caused by</text>
+</g>
+<!-- be_overflow -->
+<g id="node5" class="node">
+<title>be_overflow</title>
+<ellipse fill="#fff1f2" stroke="#be123c" cx="115.97" cy="-105" rx="115.93" ry="18"/>
+<text text-anchor="middle" x="115.97" y="-102.5" font-family="Helvetica,sans-Serif" font-size="10.00">BE1: Arithmetic Overflow / Underflow</text>
+</g>
+<!-- gate_or_domain&#45;&gt;be_overflow -->
+<g id="edge5" class="edge">
+<title>gate_or_domain&#45;&gt;be_overflow</title>
+<path fill="none" stroke="black" d="M302.89,-173.9C264.18,-159.84 209.33,-139.91 169.06,-125.28"/>
+<polygon fill="black" stroke="black" points="170,-121.91 159.41,-121.78 167.61,-128.48 170,-121.91"/>
+<text text-anchor="middle" x="258.97" y="-144.8" font-family="Times,serif" font-size="14.00">OR</text>
+</g>
+<!-- be_guard_violation -->
+<g id="node6" class="node">
+<title>be_guard_violation</title>
+<ellipse fill="#fff1f2" stroke="#be123c" cx="349.97" cy="-105" rx="100.15" ry="18"/>
+<text text-anchor="middle" x="349.97" y="-102.5" font-family="Helvetica,sans-Serif" font-size="10.00">BE2: Guard / Invariant Violation</text>
+</g>
+<!-- gate_or_domain&#45;&gt;be_guard_violation -->
+<g id="edge6" class="edge">
+<title>gate_or_domain&#45;&gt;be_guard_violation</title>
+<path fill="none" stroke="black" d="M349.97,-173.8C349.97,-162.16 349.97,-146.55 349.97,-133.24"/>
+<polygon fill="black" stroke="black" points="353.47,-133.18 349.97,-123.18 346.47,-133.18 353.47,-133.18"/>
+<text text-anchor="middle" x="360.97" y="-144.8" font-family="Times,serif" font-size="14.00">OR</text>
+</g>
+<!-- gate_or_dist -->
+<g id="node8" class="node">
+<title>gate_or_dist</title>
+<polygon fill="#ede9fe" stroke="#7c3aed" points="568.41,-174 707.52,-174 757.06,-210 518.87,-210 568.41,-174"/>
+<text text-anchor="middle" x="637.97" y="-189.5" font-family="Helvetica,sans-Serif" font-size="10.00">OR: Effect Reliability Gate</text>
+</g>
+<!-- ie_dist_reliability&#45;&gt;gate_or_dist -->
+<g id="edge7" class="edge">
+<title>ie_dist_reliability&#45;&gt;gate_or_dist</title>
+<path fill="none" stroke="black" d="M637.97,-260.8C637.97,-249.16 637.97,-233.55 637.97,-220.24"/>
+<polygon fill="black" stroke="black" points="641.47,-220.18 637.97,-210.18 634.47,-220.18 641.47,-220.18"/>
+<text text-anchor="middle" x="673.97" y="-231.8" font-family="Times,serif" font-size="14.00">caused by</text>
+</g>
+<!-- gate_and_partition -->
+<g id="node9" class="node">
+<title>gate_and_partition</title>
+<polygon fill="#fef3c7" stroke="#d97706" points="670.03,-105 619.5,-123 518.44,-123 467.91,-105 518.44,-87 619.5,-87 670.03,-105"/>
+<text text-anchor="middle" x="568.97" y="-102.5" font-family="Helvetica,sans-Serif" font-size="10.00">AND: Unmitigated Partition</text>
+</g>
+<!-- gate_or_dist&#45;&gt;gate_and_partition -->
+<g id="edge8" class="edge">
+<title>gate_or_dist&#45;&gt;gate_and_partition</title>
+<path fill="none" stroke="black" d="M624,-173.8C614.09,-161.59 600.62,-144.99 589.49,-131.28"/>
+<polygon fill="black" stroke="black" points="591.93,-128.73 582.91,-123.18 586.49,-133.15 591.93,-128.73"/>
+<text text-anchor="middle" x="618.97" y="-144.8" font-family="Times,serif" font-size="14.00">OR</text>
+</g>
+<!-- be_timeout -->
+<g id="node12" class="node">
+<title>be_timeout</title>
+<ellipse fill="#fff1f2" stroke="#be123c" cx="770.97" cy="-105" rx="83" ry="18"/>
+<text text-anchor="middle" x="770.97" y="-102.5" font-family="Helvetica,sans-Serif" font-size="10.00">BE4: Effect / RPC Timeout</text>
+</g>
+<!-- gate_or_dist&#45;&gt;be_timeout -->
+<g id="edge9" class="edge">
+<title>gate_or_dist&#45;&gt;be_timeout</title>
+<path fill="none" stroke="black" d="M664.88,-173.8C685.65,-160.52 714.53,-142.07 736.91,-127.77"/>
+<polygon fill="black" stroke="black" points="738.9,-130.64 745.45,-122.31 735.13,-124.75 738.9,-130.64"/>
+<text text-anchor="middle" x="723.97" y="-144.8" font-family="Times,serif" font-size="14.00">OR</text>
+</g>
+<!-- be_network_partition -->
+<g id="node10" class="node">
+<title>be_network_partition</title>
+<ellipse fill="#fff1f2" stroke="#be123c" cx="443.97" cy="-18" rx="108.81" ry="18"/>
+<text text-anchor="middle" x="443.97" y="-15.5" font-family="Helvetica,sans-Serif" font-size="10.00">BE3: Network Partition / Split&#45;Brain</text>
+</g>
+<!-- gate_and_partition&#45;&gt;be_network_partition -->
+<g id="edge10" class="edge">
+<title>gate_and_partition&#45;&gt;be_network_partition</title>
+<path fill="none" stroke="black" d="M543.67,-86.8C524.36,-73.67 497.6,-55.47 476.66,-41.23"/>
+<polygon fill="black" stroke="black" points="478.61,-38.33 468.37,-35.6 474.68,-44.11 478.61,-38.33"/>
+<text text-anchor="middle" x="530.97" y="-57.8" font-family="Times,serif" font-size="14.00">AND</text>
+</g>
+<!-- be_retry_exhausted -->
+<g id="node11" class="node">
+<title>be_retry_exhausted</title>
+<ellipse fill="#fff1f2" stroke="#be123c" cx="692.97" cy="-18" rx="121.71" ry="18"/>
+<text text-anchor="middle" x="692.97" y="-15.5" font-family="Helvetica,sans-Serif" font-size="10.00">BE5: Retry / Quorum Budget Exhausted</text>
+</g>
+<!-- gate_and_partition&#45;&gt;be_retry_exhausted -->
+<g id="edge11" class="edge">
+<title>gate_and_partition&#45;&gt;be_retry_exhausted</title>
+<path fill="none" stroke="black" d="M594.06,-86.8C613.01,-73.81 639.19,-55.87 659.85,-41.7"/>
+<polygon fill="black" stroke="black" points="662.06,-44.43 668.33,-35.89 658.11,-38.65 662.06,-44.43"/>
+<text text-anchor="middle" x="655.97" y="-57.8" font-family="Times,serif" font-size="14.00">AND</text>
+</g>
+<!-- gate_or_sec -->
+<g id="node14" class="node">
+<title>gate_or_sec</title>
+<polygon fill="#ede9fe" stroke="#7c3aed" points="892.44,-174 999.49,-174 1037.62,-210 854.32,-210 892.44,-174"/>
+<text text-anchor="middle" x="945.97" y="-189.5" font-family="Helvetica,sans-Serif" font-size="10.00">OR: Boundary Gate</text>
+</g>
+<!-- ie_boundary_sec&#45;&gt;gate_or_sec -->
+<g id="edge13" class="edge">
+<title>ie_boundary_sec&#45;&gt;gate_or_sec</title>
+<path fill="none" stroke="black" d="M925.23,-260.8C928.82,-249.05 933.66,-233.24 937.76,-219.84"/>
+<polygon fill="black" stroke="black" points="941.13,-220.76 940.71,-210.18 934.44,-218.71 941.13,-220.76"/>
+<text text-anchor="middle" x="970.97" y="-231.8" font-family="Times,serif" font-size="14.00">caused by</text>
+</g>
+<!-- be_secret_leak -->
+<g id="node15" class="node">
+<title>be_secret_leak</title>
+<ellipse fill="#fff1f2" stroke="#be123c" cx="970.97" cy="-105" rx="99.47" ry="18"/>
+<text text-anchor="middle" x="970.97" y="-102.5" font-family="Helvetica,sans-Serif" font-size="10.00">BE7: Secret / Ingress Taint Leak</text>
+</g>
+<!-- gate_or_sec&#45;&gt;be_secret_leak -->
+<g id="edge14" class="edge">
+<title>gate_or_sec&#45;&gt;be_secret_leak</title>
+<path fill="none" stroke="black" d="M951.03,-173.8C954.48,-162.05 959.13,-146.24 963.07,-132.84"/>
+<polygon fill="black" stroke="black" points="966.45,-133.76 965.92,-123.18 959.74,-131.78 966.45,-133.76"/>
+<text text-anchor="middle" x="970.97" y="-144.8" font-family="Times,serif" font-size="14.00">OR</text>
+</g>
+</g>
+</svg>
