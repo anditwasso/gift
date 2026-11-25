@@ -34,7 +34,7 @@ test('GitRefEffect exact local observation ignores unrelated refs beyond the old
     });
     expect(exact.status).toBe(0);
     expect(exact.stdout).toBe('refs/heads/target\n');
-    const opened = openProvider(root);
+    const opened = openProvider(root, 1);
     try {
       const receipt = await withWorkspaceWriteLease(path.join(root, '.git'), undefined, (coordinatedLease) => (
         deleteExactLocalGitRefs({ provider: opened.provider, coordinatedLease,

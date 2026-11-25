@@ -9,7 +9,11 @@ import { bindSemanticOperation, compileCapabilityBinding, compileSemanticOperati
 import { settleResources } from '../../../../execution/resource-settlement.ts';
 import { openProcessResourceSession } from '../../../runtime-state/physical/runtime/process-resource-session.ts';
 import { closeGitPhysicalProvider, openGitPhysicalProvider } from '../physical-provider.ts';
-import { MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_INPUT_BYTES, MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES, MAXIMUM_LOCAL_REF_DELETE_PROCESS_COUNT } from '../ref-effect.ts';
+import {
+  MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_INPUT_BYTES,
+  measureExactLocalGitRefDeleteBatchOutputBytes,
+  measureExactLocalGitRefDeleteBatchProcessCount
+} from '../ref-effect.ts';
 
 const CONTRACT = sha256({ test: 'git-ref-effect' }) as OperationDigest;
 const REQUIREMENT = 'git.ref-effect.process';
@@ -87,7 +91,9 @@ export function fixture(): string {
   }
 }
 
-function testOperation() {
+function testOperation(entryCount: number) {
+  // The admission ceiling is measured for the batch the test is about to delete.
+  const entries = Array.from({ length: entryCount }, () => ({ ref: 'refs/heads/topic', expectedOldSha: '' }));
   const plan = compileSemanticOperationPlan({
     operation: 'external-capabilities.git.ref-effect.test',
     intentDigest: CONTRACT,
@@ -97,8 +103,8 @@ function testOperation() {
     aggregateBudgets: [
       { resource: 'duration-ms', maximum: 10_000 },
       { resource: 'input-bytes', maximum: MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_INPUT_BYTES },
-      { resource: 'output-bytes', maximum: MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES },
-      { resource: 'processes', maximum: MAXIMUM_LOCAL_REF_DELETE_PROCESS_COUNT }
+      { resource: 'output-bytes', maximum: measureExactLocalGitRefDeleteBatchOutputBytes(entries) },
+      { resource: 'processes', maximum: measureExactLocalGitRefDeleteBatchProcessCount(entries) }
     ],
     requirements: [{
       id: REQUIREMENT,
@@ -114,8 +120,9 @@ function testOperation() {
   })]);
 }
 
-export function openProvider(root: string) {
-  const operation = testOperation();
+/** `entryCount` is the size of the local batch the caller is about to delete; other Effects admit none. */
+export function openProvider(root: string, entryCount = 0) {
+  const operation = testOperation(entryCount);
   const processSession = openProcessResourceSession({
     operation,
     requirementBindingContext: issueOperationRequirementBindingContext({

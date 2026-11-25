@@ -13,9 +13,9 @@ import {
   deleteExactLocalGitRefs,
   GitLocalRefDeleteAtomicityUnavailableError,
   GitLocalRefDeleteBlockedError,
-  MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES,
-  MAXIMUM_LOCAL_REF_DELETE_PROCESS_COUNT,
   measureExactLocalGitRefDeleteBatchAggregateInputBytes,
+  measureExactLocalGitRefDeleteBatchOutputBytes,
+  measureExactLocalGitRefDeleteBatchProcessCount,
   type GitLocalRefDeleteBatchReceipt
 } from '../../../providers/git/ref-effect.ts';
 import {
@@ -616,9 +616,9 @@ function compileLocalRefDeleteOperation(
       { resource: 'input-bytes', maximum: localEntries === undefined
         ? 1 : measureExactLocalGitRefDeleteBatchAggregateInputBytes(localEntries) },
       { resource: 'output-bytes', maximum: localEntries === undefined
-        ? 1024 * 1024 : MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES },
+        ? 1024 * 1024 : measureExactLocalGitRefDeleteBatchOutputBytes(localEntries) },
       { resource: 'processes', maximum: localEntries === undefined
-        ? 4 : MAXIMUM_LOCAL_REF_DELETE_PROCESS_COUNT }
+        ? 4 : measureExactLocalGitRefDeleteBatchProcessCount(localEntries) }
     ],
     requirements: [{ id: LOCAL_EFFECT_REQUIREMENT, contractDigest: LOCAL_EFFECT_CONTRACT,
       effectKinds: ['filesystem', 'process', 'provider'],

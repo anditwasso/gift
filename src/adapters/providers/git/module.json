@@ -431,11 +431,11 @@
           },
           {
             "resource": "output-bytes",
-            "maximum": 4857856
+            "maximum": 149864448
           },
           {
             "resource": "processes",
-            "maximum": 9
+            "maximum": 17200
           }
         ]
       },

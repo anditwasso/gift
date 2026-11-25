@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 import { sha256 } from '../../../contracts/canonical.ts';
@@ -20,11 +21,14 @@ const SMALL_STDOUT_BYTES = 4 * 1024;
 const STDERR_BYTES = 64 * 1024;
 const OUTPUT_ADMISSION_BYTES = PROCESS_COUNT * (STDERR_BYTES + SMALL_STDOUT_BYTES);
 export const MAXIMUM_LOCAL_REF_DELETE_PROCESS_COUNT = 9;
+// Ref-transaction process ceiling on Windows; module.json declares the whole batch (see below).
 const LOCAL_PROCESS_COUNT = process.platform === 'win32' ? MAXIMUM_LOCAL_REF_DELETE_PROCESS_COUNT : 6;
 const LOCAL_REF_STDOUT_BYTES = 2 * 1024 * 1024;
 const LOCAL_WORKTREE_STDOUT_BYTES = 128 * 1024;
 export const MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES = 6 * STDERR_BYTES + 2 * LOCAL_REF_STDOUT_BYTES
   + 2 * LOCAL_WORKTREE_STDOUT_BYTES + 2 * SMALL_STDOUT_BYTES;
+const LOCAL_BRANCH_CONFIG_FILE = 'config';
+const LOCAL_BRANCH_CONFIG_SECTION = 'branch';
 
 export type GitRefDeleteReceipt = Readonly<{
   readonly schema: 'sec-git-ref-delete-receipt';
@@ -62,6 +66,14 @@ export class GitLocalRefDeleteBlockedError extends Error {
   }
 }
 
+/** The local refs are deleted, but Git branch configuration that belonged to them remains. */
+export class GitLocalRefDeleteResidueError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'GitLocalRefDeleteResidueError';
+  }
+}
+
 export type GitLocalRefDeleteBatchReceipt = Readonly<{
   readonly schema: 'sec-git-local-ref-delete-batch-receipt';
   readonly providerIdentityDigest: OperationDigest;
@@ -96,12 +108,13 @@ function refKind(ref: string): 'local' | 'remote' | null {
   return 'remote';
 }
 
-function commandOptions(provider: GitPhysicalProviderCapability, stdoutBytes = SMALL_STDOUT_BYTES) {
+function commandOptions(provider: GitPhysicalProviderCapability, stdoutBytes = SMALL_STDOUT_BYTES,
+  stderrBytes = STDERR_BYTES) {
   return Object.freeze({
     env: provider.environment,
     envMode: 'replace' as const,
     maxStdoutBytes: stdoutBytes,
-    maxStderrBytes: STDERR_BYTES
+    maxStderrBytes: stderrBytes
   });
 }
 
@@ -360,6 +373,8 @@ export async function deleteExactGitRef(input: Readonly<{
  * Delete one or more already-authorized local refs under the cooperative
  * common-directory maintenance lease. Git makes the ref transaction atomic;
  * the lease coordinates participating SEC writers, not arbitrary native Git.
+ * The batch also retires every `branch.<name>` configuration section of the
+ * deleted refs, exactly as `git branch -d` does.
  */
 function encodeExactLocalGitRefDeleteBatchTranscript(
   entries: readonly Readonly<{ ref: string; expectedOldSha: string }>[]
@@ -405,6 +420,114 @@ export function measureExactLocalGitRefDeleteBatchAggregateInputBytes(
   return transcript.byteLength + 2 * patterns.byteLength;
 }
 
+type LocalRefDeleteEntry = Readonly<{ ref: string; expectedOldSha: string }>;
+
+/** One exact inventory and one independent readback bound the branch-configuration retirement of one batch. */
+export const LOCAL_REF_DELETE_BRANCH_CONFIG_PROCESS_COUNT = 2;
+const LOCAL_REF_DELETE_TRANSCRIPT_FRAMING = 'start\nprepare\ncommit\n';
+const MINIMUM_LOCAL_REF_DELETE_ENTRY_BYTES = `delete ${LOCAL_REF_PREFIX}a ${'0'.repeat(40)}\n`.length;
+
+/** Largest entry count the bounded transcript admits: every entry at its one-character branch name. */
+export const MAXIMUM_LOCAL_REF_DELETE_ENTRY_COUNT = Math.floor(
+  (MAXIMUM_LOCAL_REF_DELETE_INPUT_BYTES - LOCAL_REF_DELETE_TRANSCRIPT_FRAMING.length)
+  / MINIMUM_LOCAL_REF_DELETE_ENTRY_BYTES
+);
+
+/** Native process ceiling of one atomic local-ref batch on the running platform, with its branch-configuration retirement. */
+export function measureExactLocalGitRefDeleteBatchProcessCount(entries: readonly LocalRefDeleteEntry[]): number {
+  return LOCAL_PROCESS_COUNT + LOCAL_REF_DELETE_BRANCH_CONFIG_PROCESS_COUNT + entries.length;
+}
+
+/** Exact native output ceiling of the same batch. */
+export function measureExactLocalGitRefDeleteBatchOutputBytes(entries: readonly LocalRefDeleteEntry[]): number {
+  return MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES
+    + LOCAL_REF_DELETE_BRANCH_CONFIG_PROCESS_COUNT * LOCAL_REF_STDOUT_BYTES
+    + 2 * entries.length * SMALL_STDOUT_BYTES;
+}
+
+/** Product ceilings for the largest admissible batch, declared by this capability in module.json. */
+export const MAXIMUM_LOCAL_REF_DELETE_BATCH_PROCESS_COUNT = MAXIMUM_LOCAL_REF_DELETE_PROCESS_COUNT
+  + LOCAL_REF_DELETE_BRANCH_CONFIG_PROCESS_COUNT + MAXIMUM_LOCAL_REF_DELETE_ENTRY_COUNT;
+export const MAXIMUM_LOCAL_REF_DELETE_BATCH_OUTPUT_BYTES = MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES
+  + LOCAL_REF_DELETE_BRANCH_CONFIG_PROCESS_COUNT * LOCAL_REF_STDOUT_BYTES
+  + 2 * MAXIMUM_LOCAL_REF_DELETE_ENTRY_COUNT * SMALL_STDOUT_BYTES;
+
+function parseLocalBranchConfigSections(source: Uint8Array): ReadonlySet<string> {
+  // Git variable names cannot contain dots, so the text between the first and the last dot of one
+  // canonical key is the exact, case-sensitive name of its `branch` subsection.
+  const text = strictText(source, 'Git local branch configuration inventory');
+  const names = text.split('\0');
+  if (names.pop() !== '') throw new Error('Git local branch configuration inventory is not NUL-terminated.');
+  const sections = new Set<string>();
+  for (const name of names) {
+    const first = name.indexOf('.');
+    const last = name.lastIndexOf('.');
+    if (name.slice(0, first) === LOCAL_BRANCH_CONFIG_SECTION && last > first + 1) {
+      sections.add(name.slice(first + 1, last));
+    }
+  }
+  return sections;
+}
+
+async function observeLocalBranchConfigSections(
+  provider: GitPhysicalProviderCapability,
+  configFile: string
+): Promise<ReadonlySet<string>> {
+  const command = await runGitPhysicalCommandInternal(provider,
+    ['config', '--file', configFile, '--null', '--name-only', '--list'],
+    commandOptions(provider, LOCAL_REF_STDOUT_BYTES));
+  if (command.result.code !== 0 || command.result.stderr.length !== 0) {
+    throw new Error(`Git local branch configuration inventory is unavailable: ${childError(command.result.stderr)}`);
+  }
+  return parseLocalBranchConfigSections(command.result.stdout);
+}
+
+/**
+ * `git branch -d` takes the branch's own `branch.<name>` configuration with the ref; the
+ * ref transaction does not. Each removal is one Git lockfile transaction on the leased
+ * common directory, and an independent readback proves no deleted name keeps a section.
+ */
+async function retireLocalBranchConfigSections(
+  provider: GitPhysicalProviderCapability,
+  commonDir: string,
+  lease: WorkspaceWriteLeaseToken,
+  names: readonly string[],
+  present: ReadonlySet<string>
+): Promise<void> {
+  const sections = names.filter((name) => present.has(name)).sort();
+  if (sections.length === 0) return;
+  const configFile = path.join(commonDir, LOCAL_BRANCH_CONFIG_FILE);
+  await assertWorkspaceWriteLease(commonDir, lease);
+  for (const [index, section] of sections.entries()) {
+    const removal = await runGitPhysicalCommandInternal(provider,
+      ['config', '--file', configFile, '--remove-section', `${LOCAL_BRANCH_CONFIG_SECTION}.${section}`],
+      commandOptions(provider, SMALL_STDOUT_BYTES, SMALL_STDOUT_BYTES));
+    if (removal.result.code !== 0 || removal.result.stdout.byteLength !== 0
+        || removal.result.stderr.length !== 0) {
+      throw new GitLocalRefDeleteResidueError(
+        `Local refs were deleted but Git branch configuration remains for ${sections.slice(index).join(', ')}: `
+        + childError(removal.result.stderr)
+      );
+    }
+  }
+  await assertWorkspaceWriteLease(commonDir, lease);
+  let after: ReadonlySet<string>;
+  try {
+    after = await observeLocalBranchConfigSections(provider, configFile);
+  } catch (error) {
+    throw new GitLocalRefDeleteResidueError(
+      'Local refs were deleted but their Git branch configuration retirement could not be read back.',
+      { cause: error }
+    );
+  }
+  const remaining = sections.filter((section) => after.has(section));
+  if (remaining.length !== 0) {
+    throw new GitLocalRefDeleteResidueError(
+      `Local refs were deleted but Git branch configuration remains for ${remaining.join(', ')}.`
+    );
+  }
+}
+
 export async function deleteExactLocalGitRefs(input: Readonly<{
   readonly provider: GitPhysicalProviderCapability;
   readonly coordinatedLease: WorkspaceWriteLeaseToken;
@@ -428,9 +551,9 @@ export async function deleteExactLocalGitRefs(input: Readonly<{
     throw new Error('Git ref delete provider capability has already attempted its one Effect.');
   }
   assertGitPhysicalResourceAdmissionInternal(input.provider, {
-    processes: LOCAL_PROCESS_COUNT,
+    processes: measureExactLocalGitRefDeleteBatchProcessCount(entries),
     inputBytes: aggregateInputBytes,
-    outputBytes: MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES
+    outputBytes: measureExactLocalGitRefDeleteBatchOutputBytes(entries)
   });
   ATTEMPTED_GIT_REF_DELETE_PROVIDERS.add(input.provider);
 
@@ -450,6 +573,13 @@ export async function deleteExactLocalGitRefs(input: Readonly<{
     }
   }
   await assertWorkspaceWriteLease(commonDir, input.coordinatedLease);
+
+  // The inventory precedes the native effect: an unreadable configuration
+  // stops the batch before any ref is deleted rather than after.
+  const configFile = path.join(commonDir, LOCAL_BRANCH_CONFIG_FILE);
+  const branchConfig = existsSync(configFile)
+    ? await observeLocalBranchConfigSections(input.provider, configFile)
+    : null;
 
   let update: Awaited<ReturnType<typeof runGitPhysicalCommandInternal>>;
   let afterRefs: Awaited<ReturnType<typeof observeLocalRefSet>>;
@@ -476,6 +606,10 @@ export async function deleteExactLocalGitRefs(input: Readonly<{
     throw new GitRefDeleteOutcomeUnknownError(
       'Git local ref batch Effect or independent ref/worktree readback is ambiguous; this provider capability must not be replayed.'
     );
+  }
+  if (branchConfig !== null) {
+    await retireLocalBranchConfigSections(input.provider, commonDir, input.coordinatedLease,
+      refs.map((ref) => ref.slice(LOCAL_REF_PREFIX.length)), branchConfig);
   }
   const withoutDigest = Object.freeze({
     schema: 'sec-git-local-ref-delete-batch-receipt' as const,

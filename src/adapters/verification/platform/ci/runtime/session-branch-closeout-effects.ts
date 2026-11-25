@@ -14,7 +14,7 @@ import { assertWorkspaceWriteLease, type WorkspaceWriteLeaseToken } from '../../
 import { withAuthorityGitReadSession } from '../../../../providers/git-read/authority.ts';
 import { GIT_READ_DEFAULT_OPERATION_BUDGET } from '../../../../providers/git-read/runtime/budget.ts';
 import { assertGitPhysicalProviderReceipt, closeGitPhysicalProvider, openGitPhysicalProvider } from '../../../../providers/git/physical-provider.ts';
-import { MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES, MAXIMUM_LOCAL_REF_DELETE_PROCESS_COUNT, assertGitLocalRefDeleteBatchReceipt, deleteExactLocalGitRefs, measureExactLocalGitRefDeleteBatchAggregateInputBytes } from '../../../../providers/git/ref-effect.ts';
+import { assertGitLocalRefDeleteBatchReceipt, deleteExactLocalGitRefs, measureExactLocalGitRefDeleteBatchAggregateInputBytes, measureExactLocalGitRefDeleteBatchOutputBytes, measureExactLocalGitRefDeleteBatchProcessCount } from '../../../../providers/git/ref-effect.ts';
 import { assertProcessResourceSessionReceipt, openProcessResourceSession } from '../../../../runtime-state/physical/runtime/process-resource-session.ts';
 import { authorizeBranchCloseout, createBranchCloseoutOperationBinding, createBranchCloseoutOperationJournal, createBranchCloseoutOperationReceipt, createBranchCloseoutReceipt, parseBranchCloseoutOperationJournal, parseBranchCloseoutOperationReceipt, type BranchCloseoutOperationJournal } from '../../../../self-hosting/control/branch-lifecycle/branch-closeout-contract.ts';
 import { operationJournalFilePath, operationReceiptFilePath } from '../../../../self-hosting/control/branch-lifecycle/branch-closeout.ts';
@@ -122,8 +122,8 @@ export async function deleteHostedLocalRefCas(
     aggregateBudgets: [
       { resource: 'duration-ms', maximum: durationMs },
       { resource: 'input-bytes', maximum: measureExactLocalGitRefDeleteBatchAggregateInputBytes([localEntry]) },
-      { resource: 'output-bytes', maximum: MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES },
-      { resource: 'processes', maximum: MAXIMUM_LOCAL_REF_DELETE_PROCESS_COUNT }
+      { resource: 'output-bytes', maximum: measureExactLocalGitRefDeleteBatchOutputBytes([localEntry]) },
+      { resource: 'processes', maximum: measureExactLocalGitRefDeleteBatchProcessCount([localEntry]) }
     ],
     requirements: [{ id: HOSTED_LOCAL_REF_REQUIREMENT, contractDigest: HOSTED_LOCAL_REF_CONTRACT,
       effectKinds: ['filesystem', 'process', 'provider'],

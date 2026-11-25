@@ -27,8 +27,8 @@ import {
   assertGitLocalRefDeleteBatchReceipt,
   deleteExactLocalGitRefs,
   MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_INPUT_BYTES,
-  MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES,
-  MAXIMUM_LOCAL_REF_DELETE_PROCESS_COUNT,
+  measureExactLocalGitRefDeleteBatchOutputBytes,
+  measureExactLocalGitRefDeleteBatchProcessCount,
   type GitLocalRefDeleteBatchReceipt
 } from '../../../providers/git/ref-effect.ts';
 import { inspectNoFollowDirectoryChain, type PhysicalDirectoryChain } from '../../../runtime-state/physical/runtime/physical-no-follow.ts';
@@ -1924,7 +1924,10 @@ function assertAuthorizedObservation(
   return authorizedLocalState(authorization, observation);
 }
 
-function compileLocalRefEffectOperation(operationId: Digest) {
+function compileLocalRefEffectOperation(
+  operationId: Digest,
+  entries: Readonly<{ ref: string; expectedOldSha: string }[]>
+) {
   const plan = compileSemanticOperationPlan({
     operation: 'control.branch-lifecycle.merged-local-residue-ref-delete',
     intentDigest: operationId as OperationDigest,
@@ -1936,8 +1939,8 @@ function compileLocalRefEffectOperation(operationId: Digest) {
     aggregateBudgets: [
       { resource: 'duration-ms', maximum: LOCAL_REF_EFFECT_DURATION_MS },
       { resource: 'input-bytes', maximum: MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_INPUT_BYTES },
-      { resource: 'output-bytes', maximum: MAXIMUM_LOCAL_REF_DELETE_AGGREGATE_OUTPUT_BYTES },
-      { resource: 'processes', maximum: MAXIMUM_LOCAL_REF_DELETE_PROCESS_COUNT }
+      { resource: 'output-bytes', maximum: measureExactLocalGitRefDeleteBatchOutputBytes(entries) },
+      { resource: 'processes', maximum: measureExactLocalGitRefDeleteBatchProcessCount(entries) }
     ],
     requirements: [{
       id: LOCAL_REF_EFFECT_REQUIREMENT,
@@ -2016,7 +2019,10 @@ async function deleteExactTransaction(
   operationId: Digest,
   entries: readonly Readonly<{ branch: string; headSha: string }>[]
 ): Promise<GitLocalRefDeleteBatchReceipt> {
-  const operation = compileLocalRefEffectOperation(operationId);
+  const localEntries = entries.map((entry) => ({
+    ref: `refs/heads/${entry.branch}`, expectedOldSha: entry.headSha
+  }));
+  const operation = compileLocalRefEffectOperation(operationId, localEntries);
   const processSession = openProcessResourceSession({
     operation,
     requirementBindingContext: issueOperationRequirementBindingContext({
@@ -2052,10 +2058,7 @@ async function deleteExactTransaction(
         receipt = await deleteExactLocalGitRefs({
           provider: resolution.capability,
           coordinatedLease,
-          entries: entries.map((entry) => ({
-            ref: `refs/heads/${entry.branch}`,
-            expectedOldSha: entry.headSha
-          }))
+          entries: localEntries
         });
         assertGitLocalRefDeleteBatchReceipt(receipt);
       } catch (error) {
