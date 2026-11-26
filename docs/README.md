@@ -20,5 +20,7 @@
 - **自动生成只读投影**：[`docs/generated/README.md`](./generated/README.md)（ISO 42010 视图与元数据清单，标记 `linguist-generated=true`）。
 - **多语言契约源码**：[`contracts/README.md`](../contracts/README.md)（OpenAPI、Protobuf、WIT、TS/Python/no_std 绑定）。
 - **形式化证明工程**：[`proofs/README.md`](../proofs/README.md)（57 个分域 Lean 4.36.0 模块与 [`THEOREM_INDEX.md`](../proofs/THEOREM_INDEX.md)）。
-- **正向示例与测试夹具**：[`examples/README.md`](../examples/README.md) 与 [`tests/README.md`](../tests/README.md)。
+- **标准库源码**：[`std/README.md`](../std/README.md)（P-1 零重载 22 词语法编写的核心 7 模块标准库）。
+- **混合自举编译器源码**：[`compiler/README.md`](../compiler/README.md)（遵循 `EB-2` 三区切分的 `.gift` 混合自举前端与核验源码）。
+- **正向示例、测试与评测套件**：[`examples/README.md`](../examples/README.md)、[`tests/README.md`](../tests/README.md) 与 [`tests/eval/README.md`](../tests/eval/README.md)（含 `Gift-Eval-50` 评测套件）。
 - **历史只读归档**：[`docs/archive/00_ARCHIVE_INDEX.md`](./archive/00_ARCHIVE_INDEX.md)。

@@ -958,3 +958,7 @@ pub use bitemporal_audit as bitemporal_chisholm_v27;
 pub mod schema_lens;
 #[path = "temporal/calm_epoch.rs"]
 pub mod calm_epoch;
+
+// E-09 / SPEC-M5 1,000-seed deterministic simulation testing (DST) harness
+#[path = "distributed/dst_1000_harness.rs"]
+pub mod dst_1000_harness;

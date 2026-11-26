@@ -1,0 +1,204 @@
+// Gift E-10 EB-2 Hybrid Self-Hosting Compiler — Zone A (core_m0)
+// Module: compiler/zone_a/type_invariant_kernel.gift
+// Role: Structural type equivalence kernel, Zone A zero-heap / zero-raw-float / 16 KiB stack
+//       invariant enforcement, and break/continue loop-domain scope validation.
+// Constraints: Pure Zone A (zero heap, zero FFI/port, zero raw float, <= 16 KiB stack).
+
+type TypeCheckError =
+  | TypeMismatch(expected_id: Int, actual_id: Int)
+  | ZoneAHeapForbidden(type_id: Int)
+  | ZoneAFloatForbidden(type_id: Int)
+  | ZoneAPortForbidden(port_calls: Int)
+  | LoopControlOutsideFor(op_code: Int, loop_depth: Int)
+  | StackBudgetExceeded(bytes: Int)
+
+type ZoneKind =
+  | ZoneA
+  | ZoneB
+  | ZoneC
+
+type TypeTag =
+  | TyInt
+  | TyBool
+  | TyUnit
+  | TyNever
+  | TyDecimal(scale: Int)
+  | TyRecord(id: Int, stack_bytes: Int)
+  | TyBoundedArray(elem_bytes: Int, cap: Int)
+  | TyHeapList(elem_id: Int)
+  | TyRawFloat
+
+// Control operation codes for loop-domain scope checking:
+//   1 = enter 'for', 2 = leave 'for', 3 = 'break', 4 = 'continue', 0 = regular stmt.
+type ScopeCheckerState {
+  loop_depth: Int = 0
+  stack_bytes: Int = 0
+  checked_stmts: Int = 0
+  max_stack_bytes: Int = 16384
+
+  always loop_depth >= 0 && loop_depth <= 32
+  always stack_bytes >= 0 && stack_bytes <= max_stack_bytes
+  always checked_stmts >= 0
+  keep checked_stmts >= old(checked_stmts)
+  never stack_bytes > max_stack_bytes || loop_depth < 0
+
+  fn push_loop() -> Outcome<(), TypeCheckError> {
+    check loop_depth < 32 else {
+      Err(.LoopControlOutsideFor(op_code: 1, loop_depth: loop_depth))?
+    }
+    loop_depth += 1
+    checked_stmts += 1
+    Ok(())
+  }
+
+  fn pop_loop() -> Outcome<(), TypeCheckError> {
+    check loop_depth > 0 else {
+      Err(.LoopControlOutsideFor(op_code: 2, loop_depth: loop_depth))?
+    }
+    loop_depth -= 1
+    checked_stmts += 1
+    Ok(())
+  }
+
+  fn reserve_stack(frame_bytes: Int) -> Outcome<(), TypeCheckError> {
+    check frame_bytes >= 0 && stack_bytes + frame_bytes <= max_stack_bytes else {
+      Err(.StackBudgetExceeded(bytes: stack_bytes + frame_bytes))?
+    }
+    stack_bytes += frame_bytes
+    checked_stmts += 1
+    Ok(())
+  }
+}
+
+// Structural type equivalence with bottom-type (TyNever) compatibility for diverging branches.
+fn types_equivalent(lhs: TypeTag, rhs: TypeTag) -> Bool {
+  match lhs {
+    .TyNever => true
+    .TyInt => match rhs {
+      .TyInt | .TyNever => true
+      _ => false
+    }
+    .TyBool => match rhs {
+      .TyBool | .TyNever => true
+      _ => false
+    }
+    .TyUnit => match rhs {
+      .TyUnit | .TyNever => true
+      _ => false
+    }
+    .TyDecimal(ls) => match rhs {
+      .TyDecimal(rs) => ls == rs
+      .TyNever => true
+      _ => false
+    }
+    .TyRecord(lid, lbytes) => match rhs {
+      .TyRecord(rid, rbytes) => lid == rid && lbytes == rbytes
+      .TyNever => true
+      _ => false
+    }
+    .TyBoundedArray(lelem, lcap) => match rhs {
+      .TyBoundedArray(relem, rcap) => lelem == relem && lcap == rcap
+      .TyNever => true
+      _ => false
+    }
+    .TyHeapList(lid) => match rhs {
+      .TyHeapList(rid) => lid == rid
+      .TyNever => true
+      _ => false
+    }
+    .TyRawFloat => match rhs {
+      .TyRawFloat | .TyNever => true
+      _ => false
+    }
+  }
+}
+
+// Enforces Zone A physical invariants: zero heap allocation, zero raw float, exact stack footprint.
+fn verify_zone_a_type(ty: TypeTag) -> Outcome<Int, TypeCheckError> {
+  match ty {
+    .TyInt => Ok(8)
+    .TyBool => Ok(1)
+    .TyUnit => Ok(0)
+    .TyNever => Ok(0)
+    .TyDecimal(scale) => {
+      check scale >= 0 && scale <= 38 else {
+        Err(.TypeMismatch(expected_id: 38, actual_id: scale))?
+      }
+      Ok(16)
+    }
+    .TyRecord(id, stack_bytes) => {
+      check stack_bytes >= 0 && stack_bytes <= 16384 else {
+        Err(.StackBudgetExceeded(bytes: stack_bytes))?
+      }
+      Ok(stack_bytes)
+    }
+    .TyBoundedArray(elem_bytes, cap) => {
+      check elem_bytes >= 0 && cap >= 0 else {
+        Err(.TypeMismatch(expected_id: 0, actual_id: cap))?
+      }
+      bind total = elem_bytes * cap
+      check total <= 16384 else {
+        Err(.StackBudgetExceeded(bytes: total))?
+      }
+      Ok(total)
+    }
+    .TyHeapList(elem_id) => Err(.ZoneAHeapForbidden(type_id: elem_id))
+    .TyRawFloat => Err(.ZoneAFloatForbidden(type_id: 754))
+  }
+}
+
+// Enforces loop-domain keyword constraint: break (3) and continue (4) require loop_depth > 0.
+fn check_loop_control(op_code: Int, loop_depth: Int) -> Outcome<(), TypeCheckError> {
+  when op_code == 3 || op_code == 4 {
+    check loop_depth > 0 else {
+      Err(.LoopControlOutsideFor(op_code: op_code, loop_depth: loop_depth))?
+    }
+    Ok(())
+  } else {
+    Ok(())
+  }
+}
+
+// Bounded Zone A verification kernel auditing types, 16 KiB stack ceiling, zero port calls,
+// and break/continue scope discipline across a compiled function body.
+fn check_zone_a_function(
+  locals: [TypeTag],
+  control_ops: [Int],
+  port_calls: Int,
+) -> Outcome<Int, TypeCheckError> within 5ms {
+  check port_calls == 0 else {
+    Err(.ZoneAPortForbidden(port_calls: port_calls))?
+  }
+
+  bind total_stack = 0
+  for local_ty in locals {
+    bind frame_bytes = verify_zone_a_type(local_ty)?
+    check total_stack + frame_bytes <= 16384 else {
+      Err(.StackBudgetExceeded(bytes: total_stack + frame_bytes))?
+    }
+    total_stack += frame_bytes
+  }
+
+  bind depth = 0
+  for op in control_ops {
+    when op == 1 {
+      check depth < 32 else {
+        Err(.LoopControlOutsideFor(op_code: op, loop_depth: depth))?
+      }
+      depth += 1
+    } else when op == 2 {
+      check depth > 0 else {
+        Err(.LoopControlOutsideFor(op_code: op, loop_depth: depth))?
+      }
+      depth -= 1
+    } else {
+      check_loop_control(op, depth)?
+    }
+  }
+
+  check depth == 0 else {
+    Err(.LoopControlOutsideFor(op_code: 2, loop_depth: depth))?
+  }
+
+  Ok(total_stack)
+}

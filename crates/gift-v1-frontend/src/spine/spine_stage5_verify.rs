@@ -2646,19 +2646,122 @@ fn check_p1_delimiter_balance(tokens: &[P1Token], errors: &mut Vec<String>) {
     }
 }
 
-/// Scans P-1 Gift source code to extract `always`, `keep`, `never`, `check`, and `by`
-/// contract obligations, validates that all contract clauses and delimiters are properly
-/// closed and non-empty, and synthesizes a deterministic `GFC1-V2-P1:<counts>` Wall 2
-/// verification certificate.
-pub fn verify_p1_source_spine(source: &str) -> Result<P1VerificationCertificate, Vec<String>> {
+#[derive(Debug, Default)]
+struct P1AstVerifyCounts {
+    always_obligations: usize,
+    keep_obligations: usize,
+    never_obligations: usize,
+    check_call_obligations: usize,
+    other_assert_obligations: usize,
+}
+
+fn collect_p1_ast_asserts_expr(expr: &Expr, counts: &mut P1AstVerifyCounts) {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => {}
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            collect_p1_ast_asserts_expr(inner, counts);
+        }
+        Expr::BinOp { lhs, rhs, .. } => {
+            collect_p1_ast_asserts_expr(lhs, counts);
+            collect_p1_ast_asserts_expr(rhs, counts);
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            collect_p1_ast_asserts_expr(cond, counts);
+            collect_p1_ast_asserts_expr(then_expr, counts);
+            collect_p1_ast_asserts_expr(else_expr, counts);
+        }
+        Expr::Call { name, args } => {
+            if name == "check" {
+                counts.check_call_obligations = counts.check_call_obligations.saturating_add(1);
+            } else if matches!(name.as_str(), "assert" | "require" | "ensure") {
+                counts.other_assert_obligations =
+                    counts.other_assert_obligations.saturating_add(1);
+            }
+            for arg in args {
+                collect_p1_ast_asserts_expr(arg, counts);
+            }
+        }
+        Expr::Perform { args, .. } => {
+            for arg in args {
+                collect_p1_ast_asserts_expr(arg, counts);
+            }
+        }
+        Expr::RecordLit { fields, .. } => {
+            for (_, field_expr) in fields {
+                collect_p1_ast_asserts_expr(field_expr, counts);
+            }
+        }
+        Expr::FieldAccess { target, .. } => {
+            collect_p1_ast_asserts_expr(target, counts);
+        }
+        Expr::Match { scrutinee, arms } => {
+            collect_p1_ast_asserts_expr(scrutinee, counts);
+            for arm in arms {
+                collect_p1_ast_asserts_expr(&arm.body, counts);
+            }
+        }
+        Expr::Block(block) => {
+            collect_p1_ast_asserts_block(block, counts);
+        }
+    }
+}
+
+fn collect_p1_ast_asserts_stmt(stmt: &crate::Stmt, counts: &mut P1AstVerifyCounts) {
+    match stmt {
+        crate::Stmt::Let { value, .. }
+        | crate::Stmt::Var { value, .. }
+        | crate::Stmt::Assign { value, .. }
+        | crate::Stmt::Return { value, .. } => {
+            collect_p1_ast_asserts_expr(value, counts);
+        }
+        crate::Stmt::For {
+            start, end, body, ..
+        } => {
+            collect_p1_ast_asserts_expr(start, counts);
+            collect_p1_ast_asserts_expr(end, counts);
+            collect_p1_ast_asserts_block(body, counts);
+        }
+        crate::Stmt::Expr { expr, .. } => {
+            collect_p1_ast_asserts_expr(expr, counts);
+        }
+    }
+}
+
+fn collect_p1_ast_asserts_block(block: &crate::Block, counts: &mut P1AstVerifyCounts) {
+    for stmt in &block.stmts {
+        collect_p1_ast_asserts_stmt(stmt, counts);
+    }
+    if let Some(tail) = &block.tail {
+        collect_p1_ast_asserts_expr(tail, counts);
+    }
+}
+
+/// Combines strongly-typed [`crate::Program`] IR invariant/conservation/assertion
+/// nodes (plus live Wall 2 `GFC1 v2` certification when `designs`/`specs` are present)
+/// with P-1 surface contract clauses (`always`, `keep`, `never`, `check`, `by`) from
+/// `source` to synthesize a deterministic `GFC1-V2-P1` verification certificate.
+pub fn verify_p1_program_ir_spine(
+    program: &crate::Program,
+    source: &str,
+) -> Result<P1VerificationCertificate, Vec<String>> {
     let (tokens, mut errors) = lex_p1_source(source);
     check_p1_delimiter_balance(&tokens, &mut errors);
 
-    let mut always_obligations: usize = 0;
-    let mut keep_obligations: usize = 0;
-    let mut never_obligations: usize = 0;
-    let mut check_obligations: usize = 0;
-    let mut by_evidence_links: usize = 0;
+    let mut src_always_obligations: usize = 0;
+    let mut src_keep_obligations: usize = 0;
+    let mut src_never_obligations: usize = 0;
+    let mut src_check_obligations: usize = 0;
+    let mut src_by_evidence_links: usize = 0;
 
     let mut idx: usize = 0;
     let mut prev_sig: Option<&P1TokenKind> = None;
@@ -2759,11 +2862,11 @@ pub fn verify_p1_source_spine(source: &str) -> Result<P1VerificationCertificate,
                                 ));
                             }
                             _ => match kw.as_str() {
-                                "always" => always_obligations += 1,
-                                "keep" => keep_obligations += 1,
-                                "never" => never_obligations += 1,
-                                "check" => check_obligations += 1,
-                                "by" => by_evidence_links += 1,
+                                "always" => src_always_obligations += 1,
+                                "keep" => src_keep_obligations += 1,
+                                "never" => src_never_obligations += 1,
+                                "check" => src_check_obligations += 1,
+                                "by" => src_by_evidence_links += 1,
                                 _ => {}
                             },
                         }
@@ -2786,9 +2889,77 @@ pub fn verify_p1_source_spine(source: &str) -> Result<P1VerificationCertificate,
         idx += 1;
     }
 
+    // Extract invariant, conservation, and assertion nodes from strongly-typed `Program` IR.
+    let mut ast_counts = P1AstVerifyCounts::default();
+    ast_counts.keep_obligations = ast_counts
+        .keep_obligations
+        .saturating_add(program.specs.len());
+
+    for design in &program.designs {
+        for spec_item in &design.specs {
+            match spec_item {
+                DesignSpecItem::Must(Expr::UnaryNot(_)) => {
+                    ast_counts.never_obligations = ast_counts.never_obligations.saturating_add(1);
+                }
+                DesignSpecItem::Must(_) => {
+                    ast_counts.always_obligations = ast_counts.always_obligations.saturating_add(1);
+                }
+                DesignSpecItem::ConservesSingle(_) | DesignSpecItem::ConservesPair(_, _) => {
+                    ast_counts.keep_obligations = ast_counts.keep_obligations.saturating_add(1);
+                }
+            }
+        }
+        for tr in &design.transitions {
+            if let Some(guard) = &tr.guard {
+                ast_counts.other_assert_obligations =
+                    ast_counts.other_assert_obligations.saturating_add(1);
+                collect_p1_ast_asserts_expr(guard, &mut ast_counts);
+            }
+            for (_, upd_expr) in &tr.updates {
+                collect_p1_ast_asserts_expr(upd_expr, &mut ast_counts);
+            }
+        }
+    }
+
+    for func in &program.functions {
+        collect_p1_ast_asserts_block(&func.body, &mut ast_counts);
+    }
+
+    // Run live Wall 2 GFC1 v2 verification whenever the typed Program contains
+    // state-machine designs or top-level conservation specs.
+    let mut ir_by_evidence_links: usize = 0;
+    if !program.designs.is_empty() || !program.specs.is_empty() {
+        match verify_program_spine(program) {
+            Ok(verified) => {
+                let certified_designs = verified
+                    .design_certs
+                    .iter()
+                    .filter(|c| c.wall2_verified)
+                    .count();
+                ir_by_evidence_links = certified_designs.saturating_add(verified.spec_receipt_count);
+            }
+            Err(diags) => {
+                for diag in diags {
+                    errors.push(format!(
+                        "{}: design `{}` transition `{}`: {}",
+                        diag.code, diag.design_name, diag.transition, diag.reason
+                    ));
+                }
+            }
+        }
+    }
+
     if !errors.is_empty() {
         return Err(errors);
     }
+
+    let always_obligations = src_always_obligations.saturating_add(ast_counts.always_obligations);
+    let keep_obligations = src_keep_obligations.saturating_add(ast_counts.keep_obligations);
+    let never_obligations = src_never_obligations.saturating_add(ast_counts.never_obligations);
+    let check_obligations = src_check_obligations
+        .max(ast_counts.check_call_obligations)
+        .saturating_add(ast_counts.other_assert_obligations);
+    let by_evidence_links = src_by_evidence_links.saturating_add(ir_by_evidence_links);
 
     let wall2_gfc1_tag = format!(
         "GFC1-V2-P1:always={always_obligations},keep={keep_obligations},never={never_obligations},check={check_obligations},by={by_evidence_links}"
@@ -2803,6 +2974,23 @@ pub fn verify_p1_source_spine(source: &str) -> Result<P1VerificationCertificate,
         wall2_gfc1_tag,
         verified: true,
     })
+}
+
+/// Scans P-1 Gift source code, parses it into a strongly-typed [`crate::Program`]
+/// IR when available, and delegates to [`verify_p1_program_ir_spine`] to synthesize
+/// a deterministic `GFC1-V2-P1:<counts>` Wall 2 verification certificate.
+pub fn verify_p1_source_spine(source: &str) -> Result<P1VerificationCertificate, Vec<String>> {
+    let parsed_program = crate::parse(source).unwrap_or_else(|_| Program {
+        module: None,
+        uses: Vec::new(),
+        records: Vec::new(),
+        enums: Vec::new(),
+        specs: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        functions: Vec::new(),
+    });
+    verify_p1_program_ir_spine(&parsed_program, source)
 }
 
 #[cfg(test)]
@@ -3464,5 +3652,60 @@ mod tests {
         let errs_comment = verify_p1_source_spine(unclosed_comment)
             .expect_err("unclosed block comment must fail");
         assert!(errs_comment.iter().any(|e| e.contains("unclosed block comment")));
+    }
+
+    #[test]
+    fn p1_program_ir_spine_combines_ast_invariants_and_live_wall2_cert() {
+        let src = r#"
+            spec conserves ledger_total(alice: Int, bob: Int, amt: Int);
+
+            design Vault {
+                state alice: Int = 1000;
+                state bob: Int = 500;
+                on Transfer(amt: Int) when alice >= 100 {
+                    alice = alice -? 100;
+                    bob = bob +? 100;
+                }
+                spec must alice >= 0;
+                spec must bob >= 0;
+                spec conserves alice + bob;
+            }
+        "#;
+
+        let program = crate::parse(src).expect("valid Gift v1 vault must parse");
+        let ir_cert = verify_p1_program_ir_spine(&program, src)
+            .expect("typed Program IR Wall 2 verification must succeed");
+        let src_cert = verify_p1_source_spine(src)
+            .expect("verify_p1_source_spine should route through typed Program IR");
+
+        assert_eq!(ir_cert, src_cert);
+        assert_eq!(ir_cert.always_obligations, 2);
+        assert_eq!(ir_cert.keep_obligations, 2);
+        assert_eq!(ir_cert.never_obligations, 0);
+        assert_eq!(ir_cert.check_obligations, 1);
+        assert_eq!(ir_cert.by_evidence_links, 2);
+        assert!(ir_cert.verified);
+        assert_eq!(
+            ir_cert.wall2_gfc1_tag,
+            "GFC1-V2-P1:always=2,keep=2,never=0,check=1,by=2"
+        );
+
+        let leaking_src = r#"
+            design LeakingVault {
+                state alice: Int = 1000;
+                state bob: Int = 0;
+                on Leak(amt: Int) when alice >= 100 {
+                    alice = alice -? 100;
+                    bob = bob +? 95;
+                }
+                spec must alice >= 0;
+                spec must bob >= 0;
+                spec conserves alice + bob;
+            }
+        "#;
+        let leaking_prog = crate::parse(leaking_src).expect("leaking vault must parse");
+        let leak_errs = verify_p1_program_ir_spine(&leaking_prog, leaking_src)
+            .expect_err("leaking design must fail typed Program IR Wall 2 verification");
+        assert!(!leak_errs.is_empty());
     }
 }

@@ -1,16 +1,17 @@
 // @spec(SPEC-M5)
 #![forbid(unsafe_code)]
 
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-
 use crate::migrate_v24::migrate_source_v23_to_v24;
+use crate::server::run_stdio_lsp_loop;
 use crate::ssot_sync_v27::{SsotSyncConfig, SyncMode, run_ssot_sync};
+use gift_v1_frontend::spine_driver::{
+    spine_p1_build_source, spine_p1_check_source, spine_p1_run_source,
+};
 use gift_v1_frontend::v27_unified_lexer;
-
 
 pub fn try_dispatch_v27_subcommand(args: &[String]) -> Option<i32> {
     let (cmd, rest) = args.split_first()?;
@@ -20,17 +21,212 @@ pub fn try_dispatch_v27_subcommand(args: &[String]) -> Option<i32> {
         "ssot-v27" => Some(cmd_ssot_v27(rest)),
         "verify-wall2" => Some(cmd_verify_wall2(rest)),
         "v27-help" => Some(cmd_v27_help()),
+        "p1-check" => Some(cmd_p1_check(rest)),
+        "p1-build" => Some(cmd_p1_build(rest)),
+        "p1-run" => Some(cmd_p1_run(rest)),
+        "lsp-stdio" => Some(cmd_lsp_stdio(rest)),
         _ => None,
     }
 }
 
+fn read_p1_source_arg(cmd_name: &str, args: &[String]) -> Result<(String, String), i32> {
+    if args.is_empty() {
+        eprintln!("usage: giftc {cmd_name} <file.gift> | --inline <source>");
+        return Err(2);
+    }
+
+    if args[0] == "--inline" {
+        if args.len() < 2 {
+            eprintln!("{cmd_name}: missing source string after --inline");
+            return Err(2);
+        }
+        return Ok(("inline_p1".to_string(), args[1..].join(" ")));
+    }
+
+    let path = Path::new(&args[0]);
+    let module_name = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("p1_module")
+        .to_string();
+
+    match fs::read_to_string(path) {
+        Ok(content) => Ok((module_name, content)),
+        Err(err) => {
+            eprintln!("{cmd_name}: failed to read `{}`: {err}", path.display());
+            Err(2)
+        }
+    }
+}
+
+fn cmd_p1_check(args: &[String]) -> i32 {
+    let (module_name, source) = match read_p1_source_arg("p1-check", args) {
+        Ok(pair) => pair,
+        Err(code) => return code,
+    };
+
+    match spine_p1_check_source(&module_name, &source) {
+        Ok(report) => {
+            println!(
+                "p1-check ok: module={}, types={}, fns={}, units={}, stack_bytes={}, wall2_tag={}",
+                module_name,
+                report.hir_types,
+                report.hir_fns,
+                report.hir_units,
+                report.mir_stack_bytes,
+                report.wall2_tag
+            );
+            0
+        }
+        Err(diags) => {
+            for diag in diags {
+                eprintln!("p1-check error: {diag}");
+            }
+            1
+        }
+    }
+}
+
+fn cmd_p1_build(args: &[String]) -> i32 {
+    if args.is_empty() {
+        eprintln!("usage: giftc p1-build <file.gift> [--out <out.rs>] | --inline <source>");
+        return 2;
+    }
+
+    let (module_name, source, out_path) = if args[0] == "--inline" {
+        if args.len() < 2 {
+            eprintln!("p1-build: missing source string after --inline");
+            return 2;
+        }
+        ("inline_p1".to_string(), args[1..].join(" "), None)
+    } else {
+        let mut input_path: Option<PathBuf> = None;
+        let mut out_file: Option<PathBuf> = None;
+        let mut idx = 0;
+        while idx < args.len() {
+            match args[idx].as_str() {
+                "--out" | "-o" => {
+                    if idx + 1 >= args.len() {
+                        eprintln!("p1-build: missing output path after `{}`", args[idx]);
+                        return 2;
+                    }
+                    out_file = Some(PathBuf::from(&args[idx + 1]));
+                    idx += 2;
+                }
+                flag if flag.starts_with('-') => {
+                    eprintln!("p1-build: unknown option `{flag}`");
+                    return 2;
+                }
+                path_arg => {
+                    if input_path.is_some() {
+                        eprintln!("p1-build: expected a single input file, got extra `{path_arg}`");
+                        return 2;
+                    }
+                    input_path = Some(PathBuf::from(path_arg));
+                    idx += 1;
+                }
+            }
+        }
+        let Some(path) = input_path else {
+            eprintln!("usage: giftc p1-build <file.gift> [--out <out.rs>] | --inline <source>");
+            return 2;
+        };
+        let module_name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("p1_module")
+            .to_string();
+        let content = match fs::read_to_string(&path) {
+            Ok(src) => src,
+            Err(err) => {
+                eprintln!("p1-build: failed to read `{}`: {err}", path.display());
+                return 2;
+            }
+        };
+        (module_name, content, out_file)
+    };
+
+    match spine_p1_build_source(&module_name, &source) {
+        Ok((report, rust0_source)) => {
+            if let Some(target) = out_path {
+                if let Err(err) = fs::write(&target, &rust0_source) {
+                    eprintln!("p1-build: failed to write `{}`: {err}", target.display());
+                    return 2;
+                }
+            }
+            println!(
+                "p1-build ok: module={}, types={}, fns={}, units={}, stack_bytes={}, rust0_bytes={}, wall2_tag={}",
+                module_name,
+                report.hir_types,
+                report.hir_fns,
+                report.hir_units,
+                report.mir_stack_bytes,
+                report.rust0_bytes,
+                report.wall2_tag
+            );
+            0
+        }
+        Err(diags) => {
+            for diag in diags {
+                eprintln!("p1-build error: {diag}");
+            }
+            1
+        }
+    }
+}
+
+fn cmd_p1_run(args: &[String]) -> i32 {
+    let (module_name, source) = match read_p1_source_arg("p1-run", args) {
+        Ok(pair) => pair,
+        Err(code) => return code,
+    };
+
+    match spine_p1_run_source(&module_name, &source) {
+        Ok(report) => {
+            println!(
+                "p1-run ok: module={}, types={}, fns={}, units={}, stack_bytes={}, rust0_bytes={}, vm_steps={}, wall2_tag={}",
+                module_name,
+                report.hir_types,
+                report.hir_fns,
+                report.hir_units,
+                report.mir_stack_bytes,
+                report.rust0_bytes,
+                report.vm_steps,
+                report.wall2_tag
+            );
+            0
+        }
+        Err(diags) => {
+            for diag in diags {
+                eprintln!("p1-run error: {diag}");
+            }
+            1
+        }
+    }
+}
+
+fn cmd_lsp_stdio(args: &[String]) -> i32 {
+    if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
+        println!("usage: giftc lsp-stdio  # Run P-1 JSON-RPC 2.0 Content-Length stdio LSP server");
+        return 0;
+    }
+
+    match run_stdio_lsp_loop() {
+        Ok(()) => 0,
+        Err(err) => {
+            eprintln!("lsp-stdio failed: {err}");
+            1
+        }
+    }
+}
 
 fn cmd_v27_lex(args: &[String]) -> i32 {
     if args.is_empty() {
         eprintln!("usage: giftc v27-lex <file.gift> | --inline <source>");
         return 2;
     }
-
 
     let source = if args[0] == "--inline" {
         if args.len() < 2 {
@@ -49,14 +245,12 @@ fn cmd_v27_lex(args: &[String]) -> i32 {
         }
     };
 
-
     let output = v27_unified_lexer::lex(&source);
     println!(
         "v27-lex: tokens={}, diagnostics={}",
         output.tokens.len(),
         output.diagnostics.len()
     );
-
 
     if !output.diagnostics.is_empty() {
         for diag in &output.diagnostics {
@@ -65,15 +259,12 @@ fn cmd_v27_lex(args: &[String]) -> i32 {
         return 1;
     }
 
-
     0
 }
-
 
 fn cmd_migrate_v24(args: &[String]) -> i32 {
     let mut dry_run = false;
     let mut target_path: Option<PathBuf> = None;
-
 
     for arg in args {
         match arg.as_str() {
@@ -92,12 +283,10 @@ fn cmd_migrate_v24(args: &[String]) -> i32 {
         }
     }
 
-
     let Some(path) = target_path else {
         eprintln!("usage: giftc migrate-v24 [--dry-run] <file.gift>");
         return 2;
     };
-
 
     let source = match fs::read_to_string(&path) {
         Ok(content) => content,
@@ -107,10 +296,8 @@ fn cmd_migrate_v24(args: &[String]) -> i32 {
         }
     };
 
-
     let (migrated, stats) = migrate_source_v23_to_v24(&source);
     let changed = migrated != source;
-
 
     if dry_run {
         println!(
@@ -120,7 +307,6 @@ fn cmd_migrate_v24(args: &[String]) -> i32 {
         );
         return 0;
     }
-
 
     if changed {
         if let Err(err) = fs::write(&path, &migrated) {
@@ -138,16 +324,13 @@ fn cmd_migrate_v24(args: &[String]) -> i32 {
         );
     }
 
-
     0
 }
-
 
 fn parse_ssot_args(args: &[String]) -> Result<SsotSyncConfig, String> {
     let mut seen_verify = false;
     let mut seen_write = false;
     let mut repo_root: Option<PathBuf> = None;
-
 
     for arg in args {
         match arg.as_str() {
@@ -167,11 +350,9 @@ fn parse_ssot_args(args: &[String]) -> Result<SsotSyncConfig, String> {
         }
     }
 
-
     if seen_verify && seen_write {
         return Err("ssot-v27: `--verify` and `--write` cannot be used together".to_string());
     }
-
 
     let mode = if seen_write {
         SyncMode::WriteProjections
@@ -179,13 +360,11 @@ fn parse_ssot_args(args: &[String]) -> Result<SsotSyncConfig, String> {
         SyncMode::VerifyOnly
     };
 
-
     Ok(SsotSyncConfig::default_for(
         repo_root.unwrap_or_else(|| PathBuf::from(".")),
         mode,
     ))
 }
-
 
 fn cmd_ssot_v27(args: &[String]) -> i32 {
     let config = match parse_ssot_args(args) {
@@ -196,7 +375,6 @@ fn cmd_ssot_v27(args: &[String]) -> i32 {
             return 2;
         }
     };
-
 
     match run_ssot_sync(&config) {
         Ok(report) => {
@@ -210,11 +388,9 @@ fn cmd_ssot_v27(args: &[String]) -> i32 {
     }
 }
 
-
 fn cmd_verify_wall2(args: &[String]) -> i32 {
     let mut strict = false;
     let mut forward_args: Vec<&str> = Vec::new();
-
 
     for arg in args {
         match arg.as_str() {
@@ -229,13 +405,11 @@ fn cmd_verify_wall2(args: &[String]) -> i32 {
         }
     }
 
-
     let mut command = Command::new("gift-verifier");
     if strict {
         command.arg("--strict");
     }
     command.args(&forward_args);
-
 
     match command.status() {
         Ok(status) => status.code().unwrap_or(1),
@@ -246,7 +420,6 @@ fn cmd_verify_wall2(args: &[String]) -> i32 {
     }
 }
 
-
 fn cmd_v27_help() -> i32 {
     println!(
         "\
@@ -255,21 +428,47 @@ Gift CLI v2.7 Subcommands (SPEC-M5):
   migrate-v24 [--dry-run] <file.gift>    Migrate v2.3 source to v2.4
   ssot-v27 [--verify|--write] [root]     Verify or synchronize v2.7 SSOT
   verify-wall2 [--strict] [targets...]   Run standalone `gift-verifier` (Wall 2)
+  p1-check <file.gift> | --inline <src>  Run P-1 single-spine check (Stages 1-5)
+  p1-build <file.gift> [--out <rs>] | --inline <src>
+                                         Build P-1 source to Rust-0 (Stages 1-6A)
+  p1-run <file.gift> | --inline <src>    Run P-1 source on spine VM (Stages 1-6B)
+  lsp-stdio                              Start P-1 JSON-RPC 2.0 stdio LSP loop
   v27-help                               Show this help message"
     );
     0
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const VALID_P1_INLINE: &str = "\
+type Order(id: Int, amount: Int)
+
+unit Vault {
+    balance: Int = 0
+    always balance >= 0
+    keep balance >= old(balance)
+    never balance < 0
+}
+
+fn settle(o: Order) -> Int {
+    bind fee = 5
+    for i in 0..4 {
+        check i < 4
+        bind step = 1
+    }
+    when o.amount > fee {
+        o.amount - fee
+    } else {
+        0
+    }
+}
+";
 
     fn to_args(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_string()).collect()
     }
-
 
     #[test]
     fn test_dispatch_unknown_and_empty_return_none() {
@@ -281,7 +480,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn test_dispatch_v27_help_returns_zero() {
         assert_eq!(
@@ -289,7 +487,6 @@ mod tests {
             Some(0)
         );
     }
-
 
     #[test]
     fn test_v27_lex_inline_and_missing_arg_in_memory() {
@@ -307,24 +504,56 @@ mod tests {
         assert!(matches!(code, Some(0) | Some(1)));
     }
 
-
     #[test]
     fn test_migrate_v24_in_memory_and_ssot_flag_validation() {
         let (migrated, _stats) = migrate_source_v23_to_v24("fn id(x: Int) -> Int { x }");
         assert!(!migrated.is_empty());
 
-
         let conflict = parse_ssot_args(&to_args(&["--verify", "--write"]));
         assert!(conflict.is_err());
-
 
         let default_cfg = parse_ssot_args(&[]);
         assert!(default_cfg.is_ok());
 
-
         assert_eq!(
             try_dispatch_v27_subcommand(&to_args(&["ssot-v27", "--verify", "--write"])),
             Some(2)
+        );
+    }
+
+    #[test]
+    fn test_p1_check_build_run_and_lsp_stdio_dispatch() {
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["p1-check"])),
+            Some(2)
+        );
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["p1-build"])),
+            Some(2)
+        );
+        assert_eq!(try_dispatch_v27_subcommand(&to_args(&["p1-run"])), Some(2));
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["lsp-stdio", "--help"])),
+            Some(0)
+        );
+
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["p1-check", "--inline", VALID_P1_INLINE])),
+            Some(0)
+        );
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["p1-build", "--inline", VALID_P1_INLINE])),
+            Some(0)
+        );
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["p1-run", "--inline", VALID_P1_INLINE])),
+            Some(0)
+        );
+
+        let bad_p1 = "@pure\nfn bad() -> Int {\n    bind x = 1;\n    x\n}\n";
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["p1-check", "--inline", bad_p1])),
+            Some(1)
         );
     }
 }

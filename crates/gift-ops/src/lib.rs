@@ -9,11 +9,13 @@
 //! - [`worktree_settle`]：Git worktree 隔离执行、脏状态拦截与原子合并结算
 //! - [`control_plane_rt`]：`/livez`、`/readyz`、`/metrics`、OTLP Span 与 5 阶段优雅排空
 //! - [`pitr_gdpr`]：GDPR 安全 PITR 恢复（`shred_tombstones` 强制重放 + Merkle 账本门禁）
+//! - [`pkg_resolver`]：E-08 包管理器 `gift.lock` v2、PubGrub 依赖求解器与零 RCE 构建沙箱
 
 
 pub mod atomic_publish;
 pub mod control_plane_rt;
 pub mod pitr_gdpr;
+pub mod pkg_resolver;
 pub mod worktree_settle;
 
 

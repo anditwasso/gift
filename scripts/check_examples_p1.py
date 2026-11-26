@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Static P-1 positive-example gate for Gift (.gift) files (Track 10).
+"""Static P-1 positive-source gate for Gift (.gift) files (Track 10).
 
 Zero external dependencies (Python 3.11 standard library only).
 Loads the authoritative 22-keyword lexicon from docs/spec/ref/tokens.json and
-scans all positive `.gift` files under `examples/**/*.gift` and
-`tests/conformance/crucible/*.gift` after stripping `//` line comments,
-double-quoted strings, and single-quoted character literals.
+scans all positive `.gift` source directories across the repository when present:
+  - `examples/**/*.gift`
+  - `tests/conformance/crucible/*.gift`
+  - `std/**/*.gift`
+  - `compiler/**/*.gift`
+
+Each file is checked after stripping `//` line comments, double-quoted strings,
+and single-quoted character literals.
 
 Checks:
   (a) 0 forbidden semicolons (`;`)
@@ -27,10 +32,13 @@ from pathlib import Path
 
 EXPECTED_KEYWORD_COUNT = 22
 TOKENS_JSON_REL = Path("docs/spec/ref/tokens.json")
-SCAN_GLOBS: tuple[str, ...] = (
-    "examples/**/*.gift",
-    "tests/conformance/crucible/*.gift",
+SCAN_SPECS: tuple[tuple[str, str], ...] = (
+    ("examples", "examples/**/*.gift"),
+    ("tests/conformance/crucible", "tests/conformance/crucible/*.gift"),
+    ("std", "std/**/*.gift"),
+    ("compiler", "compiler/**/*.gift"),
 )
+SCAN_GLOBS: tuple[str, ...] = tuple(pattern for _, pattern in SCAN_SPECS)
 RETIRED_KEYWORDS: tuple[str, ...] = (
     "pub",
     "let",
@@ -207,14 +215,23 @@ def check_file(repo_root: Path, file_path: Path) -> list[Violation]:
     return violations
 
 
+def collect_target_files_by_dir(repo_root: Path) -> tuple[list[Path], list[tuple[str, int]]]:
+    """Collect sorted positive `.gift` files and per-directory counts for existing scan roots."""
+    found: set[Path] = set()
+    dir_counts: list[tuple[str, int]] = []
+    for base_dir, pattern in SCAN_SPECS:
+        if not (repo_root / base_dir).is_dir():
+            continue
+        matched = sorted(path.resolve() for path in repo_root.glob(pattern) if path.is_file())
+        dir_counts.append((base_dir, len(matched)))
+        found.update(matched)
+    return sorted(found), dir_counts
+
+
 def collect_target_files(repo_root: Path) -> list[Path]:
     """Collect and sort all positive `.gift` files across configured globs."""
-    found: set[Path] = set()
-    for pattern in SCAN_GLOBS:
-        for path in repo_root.glob(pattern):
-            if path.is_file():
-                found.add(path.resolve())
-    return sorted(found)
+    files, _ = collect_target_files_by_dir(repo_root)
+    return files
 
 
 def main() -> int:
@@ -227,7 +244,7 @@ def main() -> int:
         print("STATUS: FAIL")
         return 1
 
-    target_files = collect_target_files(repo_root)
+    target_files, dir_counts = collect_target_files_by_dir(repo_root)
     if not target_files:
         print("ERROR: no target .gift files found under configured paths", file=sys.stderr)
         print("STATUS: FAIL")
@@ -237,7 +254,9 @@ def main() -> int:
     for path in target_files:
         all_violations.extend(check_file(repo_root, path))
 
+    dir_summary = ", ".join(f"{name} ({count})" for name, count in dir_counts)
     print(f"Authoritative lexicon : {TOKENS_JSON_REL.as_posix()} ({len(keywords)} keywords)")
+    print(f"Scanned directories   : {dir_summary}")
     print(f"Files checked         : {len(target_files)}")
     print(f"Violations found      : {len(all_violations)}")
 

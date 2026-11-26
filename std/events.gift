@@ -1,0 +1,130 @@
+// Gift P-1 v0.5 Core Standard Library: std.events
+// Transactional Outbox/Inbox event envelopes, monotonic watermark progression,
+// and dead-letter quarantine isolation contracts.
+
+bind std.core.Outcome
+
+type DeliveryStatus =
+  | Pending
+  | Dispatched
+  | Acked
+  | DeadLettered
+
+type EventError =
+  | NonMonotonicWatermark(current_seq: Int, incoming_seq: Int)
+  | DuplicateEvent(event_id: Text)
+  | MaxAttemptsExceeded(attempts: Int, max_attempts: Int)
+  | EmptyTopic
+  | OutboxUnavailable(detail: Text)
+
+type EventEnvelope(
+  event_id: Text,
+  topic: Text,
+  partition_key: Text,
+  sequence_no: Int,
+  tenant_id: Text,
+  idempotency_key: Text,
+  payload_bytes: Int,
+  created_at_ms: Int,
+) {
+  always sequence_no >= 0 && payload_bytes >= 0 && created_at_ms >= 0
+  never sequence_no < 0 || payload_bytes < 0 || created_at_ms < 0
+}
+
+type DeadLetterRecord(
+  event_id: Text,
+  topic: Text,
+  attempts: Int,
+  max_attempts: Int,
+  reason: Text,
+  quarantined_at_ms: Int,
+) {
+  always max_attempts > 0 && attempts >= max_attempts && quarantined_at_ms >= 0
+  never max_attempts <= 0 || attempts < max_attempts
+}
+
+type MonotonicWatermark {
+  partition_id: Int = 0
+  high_watermark: Int = 0
+  dead_letter_count: Int = 0
+
+  always partition_id >= 0 && high_watermark >= 0 && dead_letter_count >= 0
+  keep partition_id == old(partition_id)
+  keep high_watermark >= old(high_watermark)
+  keep dead_letter_count >= old(dead_letter_count)
+  never high_watermark < 0 || dead_letter_count < 0
+
+  fn advance_watermark(next_seq: Int) -> Outcome<Int, EventError> {
+    check next_seq > high_watermark else {
+      Err(.NonMonotonicWatermark(
+        current_seq: high_watermark,
+        incoming_seq: next_seq,
+      ))?
+    }
+    high_watermark <- next_seq
+    Ok(high_watermark)
+  }
+
+  fn record_dead_letter(attempts: Int, max_attempts: Int) -> Outcome<Int, EventError> {
+    check max_attempts > 0 && attempts >= max_attempts else {
+      Err(.MaxAttemptsExceeded(attempts: attempts, max_attempts: max_attempts))?
+    }
+    dead_letter_count += 1
+    Ok(dead_letter_count)
+  }
+}
+
+port Outbox {
+  fn append(envelope: EventEnvelope) -> Outcome<Int, EventError> within 500ms
+  fn mark_dispatched(event_id: Text, sequence_no: Int) -> Outcome<DeliveryStatus, EventError> within 500ms
+}
+
+port Inbox {
+  fn consume_next(topic: Text, after_seq: Int) -> Outcome<EventEnvelope, EventError> within 1s
+  fn ack(event_id: Text, sequence_no: Int) -> Outcome<DeliveryStatus, EventError> within 500ms
+  fn route_dead_letter(record: DeadLetterRecord) -> Outcome<DeliveryStatus, EventError> within 500ms
+}
+
+fn validate_envelope(env: EventEnvelope) -> Outcome<(), EventError> {
+  check env.topic != "" else {
+    Err(.EmptyTopic)?
+  }
+  Ok(())
+}
+
+fn publish_transactional(env: EventEnvelope) -> Outcome<DeliveryStatus, EventError> ! Outbox {
+  validate_envelope(env)?
+  bind seq = within 500ms {
+    Outbox.append(env)
+  }?
+  within 500ms {
+    Outbox.mark_dispatched(env.event_id, seq)
+  }
+}
+
+fn handle_inbox_or_quarantine(
+  env: EventEnvelope,
+  attempts: Int,
+  max_attempts: Int,
+  now_ms: Int,
+  failure_reason: Text,
+) -> Outcome<DeliveryStatus, EventError> ! Inbox {
+  validate_envelope(env)?
+  when attempts >= max_attempts {
+    bind dlq = DeadLetterRecord(
+      event_id: env.event_id,
+      topic: env.topic,
+      attempts: attempts,
+      max_attempts: max_attempts,
+      reason: failure_reason,
+      quarantined_at_ms: now_ms,
+    )
+    within 500ms {
+      Inbox.route_dead_letter(dlq)
+    }
+  } else {
+    within 500ms {
+      Inbox.ack(env.event_id, env.sequence_no)
+    }
+  }
+}

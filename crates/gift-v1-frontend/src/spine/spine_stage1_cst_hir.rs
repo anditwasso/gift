@@ -1836,6 +1836,35 @@ pub struct P1Stage1HirOutput {
     pub decide_count: usize,
     pub keyword_audit_ok: bool,
     pub diagnostics: Vec<String>,
+    pub lowered_program: Option<crate::Program>,
+}
+
+/// 将 P-1 零重载源码通过表层规则校验、`v27_unified_lexer`、`v27_unified_cst`
+/// 与 `v27_unified_direct_lower::lower_p1_source_direct` 直接降级为强类型 `crate::Program` IR，
+/// 供 Stage 3 THIR 及下游单脊柱阶段直接消费。
+pub fn lower_p1_source_to_program(source: &str) -> Result<crate::Program, Vec<String>> {
+    let normalized = pre_normalize_source(source);
+    let mut diagnostics: Vec<String> = Vec::new();
+
+    if let Err(surface_errs) =
+        crate::v27_unified_cst::validate_p1_zero_overload_surface(&normalized)
+    {
+        diagnostics.extend(surface_errs);
+    }
+
+    match crate::v27_unified_direct_lower::lower_p1_source_direct(&normalized) {
+        Ok(program) => {
+            if diagnostics.is_empty() {
+                Ok(program)
+            } else {
+                Err(diagnostics)
+            }
+        }
+        Err(lower_errs) => {
+            diagnostics.extend(lower_errs);
+            Err(diagnostics)
+        }
+    }
 }
 
 /// 校验 P-1 22 词零重载关键字表（16 全局 + 4 上下文 + 2 循环域）与分类器严格一致。
@@ -1980,6 +2009,28 @@ pub fn lower_p1_source_to_stage1_hir(
         return Err(diagnostics);
     }
 
+    // 真实调用 v27_unified_cst + v27_unified_direct_lower::lower_p1_source_direct 生成强类型 Program IR。
+    let cst = crate::v27_unified_cst::parse(&lex_output.tokens);
+    let lowered_program = crate::v27_unified_direct_lower::lower_p1_source_direct(&normalized).ok();
+    if lowered_program.is_some() {
+        type_count = 0;
+        fn_count = 0;
+        unit_count = 0;
+        port_count = 0;
+        decide_count = 0;
+        for item in &cst.items {
+            match item {
+                crate::v27_unified_cst::CstItem::Type(_) => type_count += 1,
+                crate::v27_unified_cst::CstItem::Fn(_) => fn_count += 1,
+                crate::v27_unified_cst::CstItem::Unit(_) => unit_count += 1,
+                crate::v27_unified_cst::CstItem::Port(_) => port_count += 1,
+                crate::v27_unified_cst::CstItem::Decide(_) => decide_count += 1,
+                crate::v27_unified_cst::CstItem::Invariant(_)
+                | crate::v27_unified_cst::CstItem::TopBind(_) => {}
+            }
+        }
+    }
+
     Ok(P1Stage1HirOutput {
         module_name: module_name.to_string(),
         type_count,
@@ -1989,6 +2040,7 @@ pub fn lower_p1_source_to_stage1_hir(
         decide_count,
         keyword_audit_ok,
         diagnostics,
+        lowered_program,
     })
 }
 
@@ -2607,6 +2659,57 @@ decide RiskPolicy {
                 .iter()
                 .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LEGACY-DECL:")),
             "应包含遗留顶层关键字违规诊断: {legacy_errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_p1_stage1_hir_populates_real_lowered_program_and_direct_api() {
+        let src = r#"
+unit USD
+type Order { id: Int, amount: Int }
+type Status = Pending | Settled
+port audit_log(msg: Str) -> Unit
+fn settle(o: Order) -> Int ! audit_log {
+    bind next = o.amount + 1
+    next
+}
+decide add_one(x: Int) -> Int {
+    x + 1
+}
+always non_negative {
+    1 >= 0
+}
+"#;
+        let out = lower_p1_source_to_stage1_hir("finance.p1_direct", src)
+            .expect("标准 P-1 源码应通过 Stage 1 CST->Program 强类型降级");
+        assert_eq!(out.type_count, 2);
+        assert_eq!(out.fn_count, 1);
+        assert_eq!(out.unit_count, 1);
+        assert_eq!(out.port_count, 1);
+        assert_eq!(out.decide_count, 1);
+        let prog = out
+            .lowered_program
+            .as_ref()
+            .expect("lowered_program 必须填充真实 Program IR");
+        assert_eq!(prog.records.len(), 2);
+        assert_eq!(prog.enums.len(), 1);
+        assert_eq!(prog.effects.len(), 1);
+        assert_eq!(prog.functions.len(), 2);
+        assert_eq!(prog.designs.len(), 1);
+
+        let direct = lower_p1_source_to_program(src)
+            .expect("lower_p1_source_to_program 应返回强类型 Program");
+        assert_eq!(&direct, prog);
+
+        let err = lower_p1_source_to_program("fn bad() -> Int {
+    bind x = 1;
+    x
+}
+")
+            .expect_err("lower_p1_source_to_program 必须拦截非法分号");
+        assert!(
+            err.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")),
+            "expected semicolon diagnostic, got: {err:?}"
         );
     }
 }

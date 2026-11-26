@@ -1,0 +1,184 @@
+// Gift E-10 EB-2 Hybrid Self-Hosting Compiler — Zone B (dist_m2)
+// Module: compiler/zone_b/salsa_query_graph.gift
+// Role: Salsa-style incremental dependency fingerprint revision graph with early cutoff
+//       and explicit port-isolated structured diagnostic emission.
+// Constraints: Zone B deterministic incremental memoization; all external diagnostic I/O
+//              isolated behind explicit 'port DiagnosticSink' with 'within' deadlines.
+
+type QueryError =
+  | InvalidQueryId(query_id: Int)
+  | InvalidDependencyOrder(query_id: Int, dep_id: Int)
+  | InvalidRevision(rev: Int)
+  | DiagnosticPortError(code: Int)
+
+type QueryStatus =
+  | Fresh
+  | EarlyCutoffReused
+  | Recomputed
+
+type QueryEntry(
+  query_id: Int,
+  dep_id: Int,
+  verified_at: Int,
+  changed_at: Int,
+  fingerprint: Int,
+) {
+  always query_id >= 0
+  always verified_at >= 0 && changed_at >= 0 && changed_at <= verified_at
+}
+
+type DiagnosticRecord(
+  query_id: Int,
+  span_start: Int,
+  span_end: Int,
+  code: Int,
+) {
+  always query_id >= 0
+  always span_start >= 0 && span_end >= span_start
+}
+
+// Stateful revision ledger enforcing monotonic revision advancement and conservation
+// of evaluated queries across fresh, early-cutoff, and recomputed outcomes.
+type QueryRevisionGraph {
+  current_rev: Int = 1
+  fresh_hits: Int = 0
+  early_cutoff_hits: Int = 0
+  recomputed_hits: Int = 0
+
+  always current_rev >= 1
+  always fresh_hits >= 0 && early_cutoff_hits >= 0 && recomputed_hits >= 0
+  keep current_rev >= old(current_rev)
+  keep fresh_hits >= old(fresh_hits)
+  keep early_cutoff_hits >= old(early_cutoff_hits)
+  keep recomputed_hits >= old(recomputed_hits)
+  never current_rev < 1
+
+  fn bump_revision() -> Outcome<Int, QueryError> {
+    current_rev += 1
+    Ok(current_rev)
+  }
+
+  fn record_outcome(status: QueryStatus) -> Outcome<(), QueryError> {
+    match status {
+      .Fresh => {
+        fresh_hits += 1
+        Ok(())
+      }
+      .EarlyCutoffReused => {
+        early_cutoff_hits += 1
+        Ok(())
+      }
+      .Recomputed => {
+        recomputed_hits += 1
+        Ok(())
+      }
+    }
+  }
+}
+
+// Explicit Zone C boundary for structured diagnostics and 1-step JSON repair emission.
+port DiagnosticSink {
+  fn emit_diagnostic(diag: DiagnosticRecord) -> Outcome<(), QueryError> within 50ms
+  fn flush_revision(rev: Int, recomputed: Int, reused: Int) -> Outcome<Int, QueryError> within 50ms
+}
+
+// Deterministic structural fingerprint mixer for incremental early-cutoff equivalence.
+fn _compute_fingerprint(query_id: Int, dep_fingerprint: Int, input_hash: Int) -> Int {
+  bind prime = 2147483647
+  bind mixed = (query_id * 17 + dep_fingerprint * 31 + input_hash * 131) % prime
+  when mixed < 0 {
+    mixed + prime
+  } else {
+    mixed
+  }
+}
+
+// Core Salsa 2022 early-cutoff transition:
+//   1. If dependency changed_at <= entry.verified_at, reuse directly (Fresh).
+//   2. Otherwise recompute structural fingerprint; if identical, advance verified_at
+//      while preserving changed_at (EarlyCutoffReused) so downstream queries avoid recomputation.
+//   3. If fingerprint changed, advance both verified_at and changed_at (Recomputed).
+fn evaluate_query_early_cutoff(
+  entry: QueryEntry,
+  dep_changed_at: Int,
+  dep_fingerprint: Int,
+  input_hash: Int,
+  current_rev: Int,
+) -> (QueryEntry, QueryStatus) {
+  when dep_changed_at <= entry.verified_at {
+    (QueryEntry(..entry, verified_at: current_rev), .Fresh)
+  } else {
+    bind next_fp = _compute_fingerprint(entry.query_id, dep_fingerprint, input_hash)
+    when next_fp == entry.fingerprint {
+      (QueryEntry(..entry, verified_at: current_rev), .EarlyCutoffReused)
+    } else {
+      (
+        QueryEntry(
+          ..entry,
+          verified_at: current_rev,
+          changed_at: current_rev,
+          fingerprint: next_fp,
+        ),
+        .Recomputed,
+      )
+    }
+  }
+}
+
+// Runs a bounded topological incremental revision pass over a query table and emits
+// diagnostics through DiagnosticSink whenever an invalid dependency edge or error code occurs.
+fn run_incremental_pass(
+  entries: [QueryEntry],
+  input_hashes: [Int],
+  current_rev: Int,
+) -> Outcome<Int, QueryError> ! DiagnosticSink {
+  check current_rev >= 1 else {
+    Err(.InvalidRevision(rev: current_rev))?
+  }
+
+  bind recomputed = 0
+  bind reused = 0
+  bind prev_changed = 0
+  bind prev_fp = 0
+  bind idx = 0
+
+  for entry in entries {
+    when entry.dep_id >= entry.query_id && entry.dep_id >= 0 {
+      within 50ms {
+        DiagnosticSink.emit_diagnostic(DiagnosticRecord(
+          query_id: entry.query_id,
+          span_start: idx,
+          span_end: idx + 1,
+          code: 4001,
+        ))
+      }?
+      Err(.InvalidDependencyOrder(query_id: entry.query_id, dep_id: entry.dep_id))?
+    }
+
+    bind input_hash = input_hashes[idx]
+    bind (updated, status) = evaluate_query_early_cutoff(
+      entry,
+      prev_changed,
+      prev_fp,
+      input_hash,
+      current_rev,
+    )
+
+    match status {
+      .Fresh | .EarlyCutoffReused => {
+        reused += 1
+      }
+      .Recomputed => {
+        recomputed += 1
+      }
+    }
+
+    prev_changed <- updated.changed_at
+    prev_fp <- updated.fingerprint
+    idx += 1
+  }
+
+  within 50ms {
+    DiagnosticSink.flush_revision(current_rev, recomputed, reused)
+  }
+}

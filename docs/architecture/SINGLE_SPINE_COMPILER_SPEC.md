@@ -356,4 +356,19 @@ Zone A 与 `#![no_std]` 目标禁止堆分配闭包与特征对象虚表。`spin
 - **唯一面向用户表层语言**：全部面向用户的工作流统一针对 Gift 的 **P-1 零重载 22 词拐点（`ADR-072`）**，实施单一 `{ ... }` 块定界、严格 `LValue` 跃迁（`<-`/`+=`/`-=`）、零 `@`/`;`/`/*` 词元与 0 冲突 LL(1) + Pratt 解析；规范定义见 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md) 与 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)，并由 [`proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`](../../proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean) 提供机器核验。
 - **混合自举三区边界锁定（`EB-2` · `ADR-073`）**：编译器自举演进严格受 [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 的 `EB-2` 混合分区约束（Zone A `core_m0` 约 60% / Zone B `dist_m2` 约 30% / Zone C `app_host` 约 10%，见 **§1.6** 与 [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) **§4.4**），并按 [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md) 推进 v0.1 纵向单主干落地。
 - **历史核心 IR 降级**：`crates/gift-v1-frontend` 内仍保留的 7 项历史内部解析形式（`fn`/`design`/`spec`/`let`/`var`/`+?`）严格限定为统一前端过渡期的 **`[INTERNAL COMPATIBILITY IR]`**，**MUST NOT** 作为第二套用户语言暴露。
-- **显式 v1.1 长期扩展边界（`[Tier-B]`）**：(1) 递归载荷代数数据类型（Zone A 采用 `BoundedArena` / Zone B 采用 `AutoBox`）；(2) 捕获闭包与动态局部效应处理器；(3) 异步 `PersistedCps<S>` 运行时；(4) 外部 Z3/cvc5 SMT 工作进程池；(5) Zone B/C 真实网络/WAL/OTLP/PubGrub 宿主适配器（详见 [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) **§11**）。
+- **显式 v1.1 长期扩展边界（`[Tier-B]`）**：(1) 递归载荷代数数据类型（Zone A 采用 `BoundedArena` / Zone B 采用 `AutoBox`）；(2) 捕获闭包与动态局部效应处理器；(3) 异步 `PersistedCps<S>` 运行时；(4) 外部 Z3/cvc5 SMT 工作进程池的多求解器扩展（基础 SMT 常驻池与 Alethe→`GFC1` 桥接已落地，见 **§9**）；(5) Zone B/C 真实网络/WAL/OTLP/PubGrub 宿主适配器（详见 [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) **§11**）。
+
+---
+
+## 9. 当前单主干与配套生态落地状态
+
+以下条目记录本轮在单主干编译器、宿主协议适配、标准库、混合自举与评测套件上已落地的工程边界，均受前文不可旁路约束、Wall 2 零 `GfcRule::TrustHole` 基线与全仓 P-1 静检门禁约束：
+
+| 落地子系统 | 所在路径 / 边界 | 当前工程状态 |
+| :--- | :--- | :--- |
+| **真强类型 `Program` IR 6 阶贯通** | `crates/gift-v1-frontend`（Stage 1–6 主干） | Stage 1–6 单主干已贯通真强类型 `Program` IR 载荷流转，消除中间阶段字符串回退拼接，保持类型、效应与 `GFTSPAN1` 跨度连续性。 |
+| **LSP stdio JSON-RPC** | Zone C 宿主适配层（`giftc lsp`） | 已落地基于标准输入/输出（`stdio`）的 JSON-RPC 2.0 协议传输与请求分发，直接复用单主干诊断与 `GFTSPAN1` 源码定位。 |
+| **SMT 常驻池 + Alethe→`GFC1`** | Zone C 求解器适配 + Zone A `gift-kernel-checker` | 已落地有界 SMT 常驻工作进程池及 Alethe 证明项至 `GFC1` 证书转换桥接；外部求解产物须经 Zone A Wall 2 独立核验，不扩大 TCB 且维持零 `GfcRule::TrustHole`。 |
+| **`std/` 核心 7 模块** | [`std/README.md`](../../std/README.md) | 已落地采用 P-1 零重载 22 词语法编写的核心 7 模块标准库源码，并纳入 `scripts/check_examples_p1.py` 全仓正向 `.gift` 零违规门禁。 |
+| **`compiler/` 混合自举源码** | [`compiler/README.md`](../../compiler/README.md) | 已落地遵循 `EB-2` 三区切分（`ADR-073`）的 `.gift` 混合自举源码，同步纳入 `scripts/check_examples_p1.py` 静态门禁校验。 |
+| **`Gift-Eval-50` 套件** | [`tests/eval/README.md`](../../tests/eval/README.md) | 已建立 `Gift-Eval-50` 端到端评测套件，用于系统化回归评估单主干编译、形式化验证、证明级诊断与代码生成质量。 |

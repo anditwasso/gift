@@ -1,0 +1,162 @@
+// Gift P-1 v0.5 Core Standard Library: std.db
+// Transactional database port boundary, row-level tenant isolation context,
+// optimistic concurrency versioning, and idempotent commit contracts.
+
+bind std.core.Outcome
+
+type IsolationLevel =
+  | ReadCommitted
+  | RepeatableRead
+  | Serializable
+
+type TxStatus =
+  | Open
+  | Committed
+  | RolledBack
+
+type DbError =
+  | SerializationConflict(expected_version: Int, actual_version: Int)
+  | DuplicateIdempotencyKey(key: Text)
+  | TenantIsolationViolation(expected_tenant: Text, actual_tenant: Text)
+  | TxNotOpen(tx_id: Int)
+  | QueryTimeout(budget_ms: Int)
+  | ConstraintViolation(detail: Text)
+
+type TenantContext(
+  tenant_id: Text,
+  actor_id: Text,
+  rls_enforced: Bool,
+) {
+  always rls_enforced == true
+  never rls_enforced == false
+}
+
+type OccVersion(
+  entity_id: Text,
+  version: Int,
+) {
+  always version >= 0
+  never version < 0
+}
+
+type IdempotencyToken(
+  key: Text,
+  tenant_id: Text,
+  epoch: Int,
+) {
+  always epoch >= 0
+  never epoch < 0
+}
+
+type TxHandle(
+  tx_id: Int,
+  tenant_id: Text,
+  isolation: IsolationLevel,
+  base_version: Int,
+  status: TxStatus,
+) {
+  always tx_id > 0 && base_version >= 0
+  never tx_id <= 0 || base_version < 0
+}
+
+type CommitReceipt(
+  tx_id: Int,
+  idempotency_key: Text,
+  committed_version: Int,
+) {
+  always tx_id > 0 && committed_version > 0
+  never tx_id <= 0 || committed_version <= 0
+}
+
+type TxLedger {
+  active_txs: Int = 0
+  committed_txs: Int = 0
+  rolled_back_txs: Int = 0
+
+  always active_txs >= 0 && committed_txs >= 0 && rolled_back_txs >= 0
+  keep committed_txs >= old(committed_txs)
+  keep rolled_back_txs >= old(rolled_back_txs)
+  never active_txs < 0 || committed_txs < 0 || rolled_back_txs < 0
+
+  fn open_tx() -> Int {
+    active_txs += 1
+    active_txs
+  }
+
+  fn finish_commit() -> Outcome<Int, DbError> {
+    check active_txs > 0 else {
+      Err(.TxNotOpen(tx_id: 0))?
+    }
+    active_txs -= 1
+    committed_txs += 1
+    Ok(committed_txs)
+  }
+
+  fn finish_rollback() -> Outcome<Int, DbError> {
+    check active_txs > 0 else {
+      Err(.TxNotOpen(tx_id: 0))?
+    }
+    active_txs -= 1
+    rolled_back_txs += 1
+    Ok(rolled_back_txs)
+  }
+}
+
+port Db {
+  fn begin(ctx: TenantContext, isolation: IsolationLevel) -> Outcome<TxHandle, DbError> within 500ms
+  fn read_version(tx: TxHandle, entity_id: Text) -> Outcome<OccVersion, DbError> within 500ms
+  fn commit_idempotent(
+    tx: TxHandle,
+    token: IdempotencyToken,
+    expected_version: Int,
+  ) -> Outcome<CommitReceipt, DbError> within 1s
+  fn rollback(tx: TxHandle) -> Outcome<(), DbError> within 500ms
+}
+
+fn isolation_rank(level: IsolationLevel) -> Int {
+  match level {
+    .ReadCommitted => 1
+    .RepeatableRead => 2
+    .Serializable => 3
+  }
+}
+
+fn verify_tx_tenant(tx: TxHandle, token: IdempotencyToken) -> Outcome<(), DbError> {
+  check tx.tenant_id == token.tenant_id else {
+    Err(.TenantIsolationViolation(
+      expected_tenant: tx.tenant_id,
+      actual_tenant: token.tenant_id,
+    ))?
+  }
+  Ok(())
+}
+
+fn verify_occ_version(expected: Int, actual: OccVersion) -> Outcome<(), DbError> {
+  check expected == actual.version else {
+    Err(.SerializationConflict(
+      expected_version: expected,
+      actual_version: actual.version,
+    ))?
+  }
+  Ok(())
+}
+
+fn commit_serializable_idempotent(
+  ctx: TenantContext,
+  entity_id: Text,
+  token: IdempotencyToken,
+) -> Outcome<CommitReceipt, DbError> ! Db {
+  check token.key != "" else {
+    Err(.ConstraintViolation(detail: "empty idempotency key"))?
+  }
+  bind tx = within 500ms {
+    Db.begin(ctx, .Serializable)
+  }?
+  verify_tx_tenant(tx, token)?
+  bind current = within 500ms {
+    Db.read_version(tx, entity_id)
+  }?
+  within 1s {
+    Db.commit_idempotent(tx, token, current.version)
+  }
+}

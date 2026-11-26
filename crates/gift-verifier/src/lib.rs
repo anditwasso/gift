@@ -5,8 +5,10 @@
 #![deny(clippy::expect_used)]
 
 
+pub mod alethe_to_gfc1;
 pub mod gfc1_cert;
 pub mod rust0_ast_verifier;
+pub mod smt_worker_pool;
 
 
 use gfc1_cert::{BindingInputs, CertError, Gfc1V2Cert};

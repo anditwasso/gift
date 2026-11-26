@@ -842,16 +842,23 @@ pub struct SpineP1FullReport {
     pub vm_steps: u64,
 }
 
-/// Runs Stages 1 through 5 of the unified P-1 Single-Spine pipeline on `source`.
-pub fn spine_p1_check_source(
+/// Internal helper running Stages 1 through 5 of the unified P-1 Single-Spine pipeline,
+/// returning both the summary report and the Stage 1 strongly-typed [`crate::Program`] IR
+/// so downstream Stage 6A/6B passes reuse the exact same IR without re-parsing `source`.
+fn spine_p1_check_source_with_ir(
     module_name: &str,
     source: &str,
-) -> Result<SpineP1FullReport, Vec<String>> {
-    // Stage 1-2: P-1 Lexer/CST -> Stage 1 HIR
+) -> Result<(SpineP1FullReport, Option<crate::Program>), Vec<String>> {
+    // Stage 1-2: P-1 Lexer/CST -> Stage 1 HIR (+ strongly-typed Program IR)
     let hir = crate::spine_stage1_cst_hir::lower_p1_source_to_stage1_hir(module_name, source)?;
+    let program_ir = hir.lowered_program;
 
     // Stage 3: P-1 THIR (zone, loop control, decide holes, effect ports)
-    let thir = crate::spine_stage3_thir::check_p1_source_to_thir(source)?;
+    let thir = if let Some(program) = program_ir.as_ref() {
+        crate::spine_stage3_thir::check_p1_program_to_thir(program, source)?
+    } else {
+        crate::spine_stage3_thir::check_p1_source_to_thir(source)?
+    };
     if !thir.loop_control_valid {
         return Err(if thir.diagnostics.is_empty() {
             vec!["E-THIR-P1-LOOP-CTRL: P-1 Stage 3 loop control validation failed".to_string()]
@@ -861,7 +868,11 @@ pub fn spine_p1_check_source(
     }
 
     // Stage 4: P-1 MIR/M0-ANF (bounded loops, <= 16 KiB stack bound, Zone A zero-alloc)
-    let mir = crate::spine_stage4_mir::lower_p1_source_to_mir(source)?;
+    let mir = if let Some(program) = program_ir.as_ref() {
+        crate::spine_stage4_mir::lower_p1_program_to_mir(program, source)?
+    } else {
+        crate::spine_stage4_mir::lower_p1_source_to_mir(source)?
+    };
     if !mir.zero_alloc_zone_a_ok {
         return Err(vec![
             "E-MIR-P1-ZONE-A-ALLOC: P-1 Stage 4 Zone A zero-alloc check failed".to_string(),
@@ -869,14 +880,18 @@ pub fn spine_p1_check_source(
     }
 
     // Stage 5: P-1 Verification + Wall 2 GFC1 tag synthesis
-    let cert = crate::spine_stage5_verify::verify_p1_source_spine(source)?;
+    let cert = if let Some(program) = program_ir.as_ref() {
+        crate::spine_stage5_verify::verify_p1_program_ir_spine(program, source)?
+    } else {
+        crate::spine_stage5_verify::verify_p1_source_spine(source)?
+    };
     if !cert.verified {
         return Err(vec![
             "E-VER-P1-UNVERIFIED: P-1 Stage 5 Wall 2 verification failed".to_string(),
         ]);
     }
 
-    Ok(SpineP1FullReport {
+    let report = SpineP1FullReport {
         hir_types: hir.type_count,
         hir_fns: hir.fn_count,
         hir_units: hir.unit_count,
@@ -884,7 +899,17 @@ pub fn spine_p1_check_source(
         wall2_tag: cert.wall2_gfc1_tag,
         rust0_bytes: 0,
         vm_steps: 0,
-    })
+    };
+    Ok((report, program_ir))
+}
+
+/// Runs Stages 1 through 5 of the unified P-1 Single-Spine pipeline on `source`.
+pub fn spine_p1_check_source(
+    module_name: &str,
+    source: &str,
+) -> Result<SpineP1FullReport, Vec<String>> {
+    let (report, _program_ir) = spine_p1_check_source_with_ir(module_name, source)?;
+    Ok(report)
 }
 
 /// Runs Stages 1 through 6A of the unified P-1 Single-Spine pipeline, returning the
@@ -893,8 +918,12 @@ pub fn spine_p1_build_source(
     module_name: &str,
     source: &str,
 ) -> Result<(SpineP1FullReport, String), Vec<String>> {
-    let mut report = spine_p1_check_source(module_name, source)?;
-    let rust0 = crate::spine_stage6_rust0::emit_p1_source_to_rust0(module_name, source)?;
+    let (mut report, program_ir) = spine_p1_check_source_with_ir(module_name, source)?;
+    let rust0 = if let Some(program) = program_ir.as_ref() {
+        crate::spine_stage6_rust0::emit_p1_program_to_rust0(module_name, program, source)?
+    } else {
+        crate::spine_stage6_rust0::emit_p1_source_to_rust0(module_name, source)?
+    };
     if !rust0.forbid_unsafe {
         return Err(vec![
             "E-CGN-P1-UNSAFE: P-1 Stage 6A Rust-0 emission must enforce #![forbid(unsafe_code)]"
@@ -910,8 +939,24 @@ pub fn spine_p1_run_source(
     module_name: &str,
     source: &str,
 ) -> Result<SpineP1FullReport, Vec<String>> {
-    let (mut report, _rust0_source) = spine_p1_build_source(module_name, source)?;
-    let vm_prog = crate::spine_stage6_vm::compile_p1_source_to_vm(source)?;
+    let (mut report, program_ir) = spine_p1_check_source_with_ir(module_name, source)?;
+    let rust0 = if let Some(program) = program_ir.as_ref() {
+        crate::spine_stage6_rust0::emit_p1_program_to_rust0(module_name, program, source)?
+    } else {
+        crate::spine_stage6_rust0::emit_p1_source_to_rust0(module_name, source)?
+    };
+    if !rust0.forbid_unsafe {
+        return Err(vec![
+            "E-CGN-P1-UNSAFE: P-1 Stage 6A Rust-0 emission must enforce #![forbid(unsafe_code)]"
+                .to_string(),
+        ]);
+    }
+    report.rust0_bytes = rust0.rust_source.len();
+    let vm_prog = if let Some(program) = program_ir.as_ref() {
+        crate::spine_stage6_vm::compile_p1_program_to_vm(program, source)?
+    } else {
+        crate::spine_stage6_vm::compile_p1_source_to_vm(source)?
+    };
     let vm_res =
         crate::spine_stage6_vm::run_p1_vm_program(&vm_prog).map_err(|err| vec![err])?;
     if !vm_res.halted_cleanly {

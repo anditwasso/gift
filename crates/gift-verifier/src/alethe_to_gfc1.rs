@@ -1,0 +1,803 @@
+// @spec(SPEC-M4)
+#![forbid(unsafe_code)]
+
+use crate::gfc1_cert::{
+    FLAG_STRICT_NO_ASSUMED, FLAGS_KNOWN_MASK, GFC1_MAGIC, GFC1_VERSION_V2, MAX_PROOF_STEPS,
+    OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE, OPCODE_EQ_CHAIN, OPCODE_FARKAS, OPCODE_RUP,
+};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::fmt;
+
+const DOMAIN_PROOF_FRAME_V2: &[u8] = b"GIFT:GFC1:V2:PROOF_FRAME\0";
+const PROOF_FRAME_HEADER_LEN: usize = 12;
+const PROOF_FRAME_DIGEST_LEN: usize = 32;
+
+/// 支持转译到 Wall 2 `GFC1 v2` 的 Alethe 证明规则集合。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AletheRule {
+    Assume,
+    Resolution,
+    LiaGeneric,
+    EqCongruent,
+    AndElim,
+    OrIntro,
+}
+
+impl AletheRule {
+    /// 从 Alethe 规则名解析枚举值。
+    pub fn parse(name: &str) -> Result<Self, AletheError> {
+        match name {
+            "assume" => Ok(Self::Assume),
+            "resolution" | "th_resolution" => Ok(Self::Resolution),
+            "lia_generic" | "la_generic" => Ok(Self::LiaGeneric),
+            "eq_congruent" | "cong" | "eq_transitive" => Ok(Self::EqCongruent),
+            "and" | "and_elim" => Ok(Self::AndElim),
+            "or" | "or_intro" => Ok(Self::OrIntro),
+            other => Err(AletheError::UnsupportedRule(other.to_owned())),
+        }
+    }
+
+    /// 映射至 Wall 2 `GFC1 v2` 三原语字节码操作码（`Assume` 仅注册前提，不发射推理操作码）。
+    pub const fn to_gfc1_opcode(self) -> Option<u8> {
+        match self {
+            Self::Assume => None,
+            Self::Resolution | Self::AndElim | Self::OrIntro => Some(OPCODE_RUP),
+            Self::LiaGeneric => Some(OPCODE_FARKAS),
+            Self::EqCongruent => Some(OPCODE_EQ_CHAIN),
+        }
+    }
+}
+
+/// 单条 Alethe 证明步骤。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AletheStep {
+    pub id: String,
+    pub clause: Vec<String>,
+    pub rule: AletheRule,
+    pub premises: Vec<String>,
+    pub args: Vec<String>,
+}
+
+impl AletheStep {
+    /// 判断该步骤是否推导出空子句 `(cl)` 或字面 `false`。
+    pub fn is_empty_clause(&self) -> bool {
+        self.clause.is_empty()
+            || (self.clause.len() == 1 && self.clause.first().map(String::as_str) == Some("false"))
+    }
+}
+
+/// Wall 2 `GFC1 v2` 证明字节码帧（含 magic `b"GFC1"`、version `2`、step opcodes 与确定性摘要）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gfc1ProofFrame {
+    pub magic: [u8; 4],
+    pub version: u16,
+    pub flags: u16,
+    pub step_opcodes: Vec<u8>,
+    pub digest: [u8; 32],
+}
+
+impl Gfc1ProofFrame {
+    /// 构造带确定性域分隔 SHA-256 摘要的新帧。
+    pub fn new(flags: u16, step_opcodes: Vec<u8>) -> Self {
+        let digest = compute_frame_digest(GFC1_MAGIC, GFC1_VERSION_V2, flags, &step_opcodes);
+        Self {
+            magic: GFC1_MAGIC,
+            version: GFC1_VERSION_V2,
+            flags,
+            step_opcodes,
+            digest,
+        }
+    }
+
+    /// 编码为紧凑小端字节序列：`magic(4) || version(2) || flags(2) || count(4) || opcodes(N) || digest(32)`。
+    pub fn encode(&self) -> Result<Vec<u8>, AletheError> {
+        if self.step_opcodes.len() > MAX_PROOF_STEPS {
+            return Err(AletheError::TooManySteps(self.step_opcodes.len()));
+        }
+        let total = PROOF_FRAME_HEADER_LEN
+            .checked_add(self.step_opcodes.len())
+            .and_then(|n| n.checked_add(PROOF_FRAME_DIGEST_LEN))
+            .ok_or(AletheError::FrameTooShort)?;
+        let mut out = Vec::with_capacity(total);
+        out.extend_from_slice(&self.magic);
+        out.extend_from_slice(&self.version.to_le_bytes());
+        out.extend_from_slice(&self.flags.to_le_bytes());
+        out.extend_from_slice(&(self.step_opcodes.len() as u32).to_le_bytes());
+        out.extend_from_slice(&self.step_opcodes);
+        out.extend_from_slice(&self.digest);
+        Ok(out)
+    }
+}
+
+/// Alethe 解析、转译与 `GFC1 v2` 帧校验错误类型。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AletheError {
+    SyntaxError(String),
+    UnsupportedRule(String),
+    DuplicateStepId(String),
+    UnknownPremise { step_id: String, premise: String },
+    EmptyProof,
+    MissingEmptyClause,
+    TooManySteps(usize),
+    FrameTooShort,
+    BadMagic,
+    UnsupportedVersion(u16),
+    NonZeroReservedFlags,
+    InvalidOpcode(u8),
+    AssumedOpcodeInStrictMode,
+    TrailingBytes,
+    DigestMismatch,
+}
+
+impl fmt::Display for AletheError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SyntaxError(msg) => write!(f, "alethe syntax error: {msg}"),
+            Self::UnsupportedRule(r) => write!(f, "unsupported alethe rule: {r}"),
+            Self::DuplicateStepId(id) => write!(f, "duplicate alethe step id: {id}"),
+            Self::UnknownPremise { step_id, premise } => {
+                write!(f, "step `{step_id}` references unknown premise `{premise}`")
+            }
+            Self::EmptyProof => write!(f, "alethe proof contains no steps"),
+            Self::MissingEmptyClause => {
+                write!(f, "alethe proof does not terminate with empty clause (cl)")
+            }
+            Self::TooManySteps(n) => write!(f, "proof exceeds max step budget: {n}"),
+            Self::FrameTooShort => write!(f, "GFC1 proof frame is truncated"),
+            Self::BadMagic => write!(f, "invalid GFC1 magic header"),
+            Self::UnsupportedVersion(v) => write!(f, "unsupported GFC1 version: {v}"),
+            Self::NonZeroReservedFlags => write!(f, "non-zero reserved flags in GFC1 proof frame"),
+            Self::InvalidOpcode(op) => write!(f, "unknown GFC1 proof opcode: 0x{op:02x}"),
+            Self::AssumedOpcodeInStrictMode => {
+                write!(f, "assumed/trusted opcode 0xFF rejected in strict mode")
+            }
+            Self::TrailingBytes => write!(f, "trailing bytes after GFC1 proof frame"),
+            Self::DigestMismatch => write!(f, "GFC1 proof frame digest mismatch"),
+        }
+    }
+}
+
+impl std::error::Error for AletheError {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SExpr {
+    Atom(String),
+    List(Vec<SExpr>),
+}
+
+impl SExpr {
+    fn render(&self) -> String {
+        match self {
+            Self::Atom(a) => a.clone(),
+            Self::List(items) => {
+                let joined: Vec<String> = items.iter().map(Self::render).collect();
+                format!("({})", joined.join(" "))
+            }
+        }
+    }
+
+    fn as_atom(&self) -> Option<&str> {
+        match self {
+            Self::Atom(s) => Some(s.as_str()),
+            Self::List(_) => None,
+        }
+    }
+
+    fn as_list(&self) -> Option<&[SExpr]> {
+        match self {
+            Self::List(items) => Some(items.as_slice()),
+            Self::Atom(_) => None,
+        }
+    }
+}
+
+fn tokenize_sexpr(input: &str) -> Result<Vec<String>, AletheError> {
+    let mut tokens = Vec::new();
+    let mut chars = input.chars().peekable();
+
+    while let Some(&ch) = chars.peek() {
+        match ch {
+            c if c.is_whitespace() => {
+                chars.next();
+            }
+            ';' => {
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        break;
+                    }
+                }
+            }
+            '(' => {
+                chars.next();
+                tokens.push("(".to_owned());
+            }
+            ')' => {
+                chars.next();
+                tokens.push(")".to_owned());
+            }
+            '"' => {
+                chars.next();
+                let mut lit = String::from("\"");
+                let mut escaped = false;
+                let mut closed = false;
+                for c in chars.by_ref() {
+                    lit.push(c);
+                    if escaped {
+                        escaped = false;
+                    } else if c == '\\' {
+                        escaped = true;
+                    } else if c == '"' {
+                        closed = true;
+                        break;
+                    }
+                }
+                if !closed {
+                    return Err(AletheError::SyntaxError(
+                        "unterminated string literal".to_owned(),
+                    ));
+                }
+                tokens.push(lit);
+            }
+            _ => {
+                let mut atom = String::new();
+                while let Some(&c) = chars.peek() {
+                    if c.is_whitespace() || c == '(' || c == ')' || c == ';' {
+                        break;
+                    }
+                    atom.push(c);
+                    chars.next();
+                }
+                tokens.push(atom);
+            }
+        }
+    }
+    Ok(tokens)
+}
+
+fn parse_sexprs(tokens: &[String]) -> Result<Vec<SExpr>, AletheError> {
+    let mut pos = 0usize;
+    let mut exprs = Vec::new();
+    while pos < tokens.len() {
+        exprs.push(parse_one_sexpr(tokens, &mut pos)?);
+    }
+    Ok(exprs)
+}
+
+fn parse_one_sexpr(tokens: &[String], pos: &mut usize) -> Result<SExpr, AletheError> {
+    let tok = tokens
+        .get(*pos)
+        .ok_or_else(|| AletheError::SyntaxError("unexpected end of input".to_owned()))?;
+    *pos += 1;
+
+    match tok.as_str() {
+        "(" => {
+            let mut items = Vec::new();
+            loop {
+                let next = tokens.get(*pos).ok_or_else(|| {
+                    AletheError::SyntaxError("missing closing parenthesis".to_owned())
+                })?;
+                if next == ")" {
+                    *pos += 1;
+                    return Ok(SExpr::List(items));
+                }
+                items.push(parse_one_sexpr(tokens, pos)?);
+            }
+        }
+        ")" => Err(AletheError::SyntaxError(
+            "unexpected closing parenthesis".to_owned(),
+        )),
+        _ => Ok(SExpr::Atom(tok.clone())),
+    }
+}
+
+/// 解析 Alethe 证明文本为有序 `AletheStep` 序列，并校验步骤 ID 唯一性与前提引用完整性。
+pub fn parse_alethe_proof(input: &str) -> Result<Vec<AletheStep>, AletheError> {
+    let tokens = tokenize_sexpr(input)?;
+    let top_exprs = parse_sexprs(&tokens)?;
+    if top_exprs.is_empty() {
+        return Err(AletheError::EmptyProof);
+    }
+
+    // 兼容外层 `(proof ...)` 或单层列表包裹
+    let raw_steps: Vec<&SExpr> = if top_exprs.len() == 1
+        && let Some(first) = top_exprs.first()
+        && let Some(list) = first.as_list()
+    {
+        match list.first().and_then(SExpr::as_atom) {
+            Some("assume") | Some("step") => vec![first],
+            Some("proof") | Some("unsat") => list.iter().skip(1).collect(),
+            _ => list.iter().collect(),
+        }
+    } else {
+        top_exprs.iter().collect()
+    };
+
+    let mut steps = Vec::with_capacity(raw_steps.len());
+    let mut defined_ids: BTreeSet<String> = BTreeSet::new();
+
+    for expr in raw_steps {
+        let Some(items) = expr.as_list() else {
+            return Err(AletheError::SyntaxError(
+                "each Alethe proof step must be an s-expression list".to_owned(),
+            ));
+        };
+        let head = items
+            .first()
+            .and_then(SExpr::as_atom)
+            .ok_or_else(|| AletheError::SyntaxError("missing step command".to_owned()))?;
+
+        let step = match head {
+            "assume" => parse_assume_step(items)?,
+            "step" => parse_inference_step(items)?,
+            other => {
+                return Err(AletheError::SyntaxError(format!(
+                    "unsupported Alethe top-level command `{other}`"
+                )));
+            }
+        };
+
+        for prem in &step.premises {
+            if !defined_ids.contains(prem) {
+                return Err(AletheError::UnknownPremise {
+                    step_id: step.id.clone(),
+                    premise: prem.clone(),
+                });
+            }
+        }
+
+        if !defined_ids.insert(step.id.clone()) {
+            return Err(AletheError::DuplicateStepId(step.id.clone()));
+        }
+
+        steps.push(step);
+    }
+
+    if steps.is_empty() {
+        return Err(AletheError::EmptyProof);
+    }
+    Ok(steps)
+}
+
+fn parse_assume_step(items: &[SExpr]) -> Result<AletheStep, AletheError> {
+    if items.len() != 3 {
+        return Err(AletheError::SyntaxError(
+            "assume requires exactly 2 arguments: (assume <id> <term>)".to_owned(),
+        ));
+    }
+    let id = items
+        .get(1)
+        .and_then(SExpr::as_atom)
+        .ok_or_else(|| AletheError::SyntaxError("assume id must be an atom".to_owned()))?
+        .to_owned();
+    let formula = items
+        .get(2)
+        .ok_or_else(|| AletheError::SyntaxError("assume missing formula".to_owned()))?
+        .render();
+
+    Ok(AletheStep {
+        id,
+        clause: vec![formula],
+        rule: AletheRule::Assume,
+        premises: Vec::new(),
+        args: Vec::new(),
+    })
+}
+
+fn parse_inference_step(items: &[SExpr]) -> Result<AletheStep, AletheError> {
+    if items.len() < 5 {
+        return Err(AletheError::SyntaxError(
+            "step requires id, clause, and :rule".to_owned(),
+        ));
+    }
+    let id = items
+        .get(1)
+        .and_then(SExpr::as_atom)
+        .ok_or_else(|| AletheError::SyntaxError("step id must be an atom".to_owned()))?
+        .to_owned();
+
+    let clause_expr = items
+        .get(2)
+        .ok_or_else(|| AletheError::SyntaxError("step missing clause".to_owned()))?;
+    let clause = parse_clause(clause_expr)?;
+
+    let mut rule: Option<AletheRule> = None;
+    let mut premises = Vec::new();
+    let mut args = Vec::new();
+
+    let mut idx = 3usize;
+    while idx < items.len() {
+        let key = items
+            .get(idx)
+            .and_then(SExpr::as_atom)
+            .ok_or_else(|| AletheError::SyntaxError("expected keyword attribute".to_owned()))?;
+        let val = items
+            .get(idx + 1)
+            .ok_or_else(|| AletheError::SyntaxError(format!("missing value for {key}")))?;
+        match key {
+            ":rule" => {
+                let rule_name = val.as_atom().ok_or_else(|| {
+                    AletheError::SyntaxError(":rule value must be an atom".to_owned())
+                })?;
+                rule = Some(AletheRule::parse(rule_name)?);
+            }
+            ":premises" => {
+                let plist = val.as_list().ok_or_else(|| {
+                    AletheError::SyntaxError(":premises value must be a list".to_owned())
+                })?;
+                for p in plist {
+                    let pid = p.as_atom().ok_or_else(|| {
+                        AletheError::SyntaxError("premise id must be an atom".to_owned())
+                    })?;
+                    premises.push(pid.to_owned());
+                }
+            }
+            ":args" => {
+                let alist = val.as_list().ok_or_else(|| {
+                    AletheError::SyntaxError(":args value must be a list".to_owned())
+                })?;
+                for a in alist {
+                    args.push(a.render());
+                }
+            }
+            other => {
+                return Err(AletheError::SyntaxError(format!(
+                    "unsupported step attribute `{other}`"
+                )));
+            }
+        }
+        idx += 2;
+    }
+
+    let rule = rule.ok_or_else(|| AletheError::SyntaxError("step missing :rule".to_owned()))?;
+    Ok(AletheStep {
+        id,
+        clause,
+        rule,
+        premises,
+        args,
+    })
+}
+
+fn parse_clause(expr: &SExpr) -> Result<Vec<String>, AletheError> {
+    let Some(list) = expr.as_list() else {
+        return Err(AletheError::SyntaxError(
+            "clause must be a list starting with `cl`".to_owned(),
+        ));
+    };
+    if list.first().and_then(SExpr::as_atom) != Some("cl") {
+        return Err(AletheError::SyntaxError(
+            "clause must start with `cl`".to_owned(),
+        ));
+    }
+    Ok(list.iter().skip(1).map(SExpr::render).collect())
+}
+
+/// 将已解析的 Alethe 步骤序列转译为 Wall 2 `GFC1 v2` 字节码帧。
+pub fn translate_alethe_steps(
+    steps: &[AletheStep],
+    strict: bool,
+) -> Result<Gfc1ProofFrame, AletheError> {
+    if steps.is_empty() {
+        return Err(AletheError::EmptyProof);
+    }
+
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut opcodes = Vec::with_capacity(steps.len() + 1);
+
+    for step in steps {
+        for prem in &step.premises {
+            if !seen.contains(prem.as_str()) {
+                return Err(AletheError::UnknownPremise {
+                    step_id: step.id.clone(),
+                    premise: prem.clone(),
+                });
+            }
+        }
+        if !seen.insert(step.id.as_str()) {
+            return Err(AletheError::DuplicateStepId(step.id.clone()));
+        }
+        if let Some(op) = step.rule.to_gfc1_opcode() {
+            opcodes.push(op);
+        }
+    }
+
+    let Some(last) = steps.last() else {
+        return Err(AletheError::EmptyProof);
+    };
+    if !last.is_empty_clause() {
+        return Err(AletheError::MissingEmptyClause);
+    }
+
+    opcodes.push(OPCODE_EMPTY_CLAUSE);
+    if opcodes.len() > MAX_PROOF_STEPS {
+        return Err(AletheError::TooManySteps(opcodes.len()));
+    }
+
+    let flags = if strict { FLAG_STRICT_NO_ASSUMED } else { 0 };
+    let frame = Gfc1ProofFrame::new(flags, opcodes);
+    verify_gfc1_proof_frame(&frame, strict)?;
+    Ok(frame)
+}
+
+/// 端到端便捷入口：解析 Alethe 证明文本并转译为经过独立校验的 `GFC1 v2` 字节码帧。
+pub fn translate_alethe_str(input: &str, strict: bool) -> Result<Gfc1ProofFrame, AletheError> {
+    let steps = parse_alethe_proof(input)?;
+    translate_alethe_steps(&steps, strict)
+}
+
+/// 独立 Wall 2 帧校验函数：验证 magic、version、flags、操作码合法性、空子句终结性与确定性 SHA-256 摘要。
+pub fn verify_gfc1_proof_frame(
+    frame: &Gfc1ProofFrame,
+    strict: bool,
+) -> Result<(), AletheError> {
+    if frame.magic != GFC1_MAGIC {
+        return Err(AletheError::BadMagic);
+    }
+    if frame.version != GFC1_VERSION_V2 {
+        return Err(AletheError::UnsupportedVersion(frame.version));
+    }
+    if (frame.flags & !FLAGS_KNOWN_MASK) != 0 {
+        return Err(AletheError::NonZeroReservedFlags);
+    }
+    if frame.step_opcodes.is_empty() {
+        return Err(AletheError::EmptyProof);
+    }
+    if frame.step_opcodes.len() > MAX_PROOF_STEPS {
+        return Err(AletheError::TooManySteps(frame.step_opcodes.len()));
+    }
+
+    let enforce_strict = strict || (frame.flags & FLAG_STRICT_NO_ASSUMED) != 0;
+    for &op in &frame.step_opcodes {
+        match op {
+            OPCODE_EMPTY_CLAUSE | OPCODE_RUP | OPCODE_EQ_CHAIN | OPCODE_FARKAS => {}
+            OPCODE_ASSUMED_TRUSTED => {
+                if enforce_strict {
+                    return Err(AletheError::AssumedOpcodeInStrictMode);
+                }
+            }
+            other => return Err(AletheError::InvalidOpcode(other)),
+        }
+    }
+
+    if frame.step_opcodes.last().copied() != Some(OPCODE_EMPTY_CLAUSE) {
+        return Err(AletheError::MissingEmptyClause);
+    }
+
+    let expected = compute_frame_digest(
+        frame.magic,
+        frame.version,
+        frame.flags,
+        &frame.step_opcodes,
+    );
+    if !ct_eq_32(&expected, &frame.digest) {
+        return Err(AletheError::DigestMismatch);
+    }
+    Ok(())
+}
+
+/// 从原始字节流解码并执行独立 Wall 2 校验。
+pub fn decode_and_verify_gfc1_proof_frame(
+    bytes: &[u8],
+    strict: bool,
+) -> Result<Gfc1ProofFrame, AletheError> {
+    if bytes.len() < PROOF_FRAME_HEADER_LEN + PROOF_FRAME_DIGEST_LEN {
+        return Err(AletheError::FrameTooShort);
+    }
+
+    let magic_slice = bytes.get(0..4).ok_or(AletheError::FrameTooShort)?;
+    let mut magic = [0u8; 4];
+    magic.copy_from_slice(magic_slice);
+
+    let ver_slice = bytes.get(4..6).ok_or(AletheError::FrameTooShort)?;
+    let mut ver_bytes = [0u8; 2];
+    ver_bytes.copy_from_slice(ver_slice);
+    let version = u16::from_le_bytes(ver_bytes);
+
+    let flags_slice = bytes.get(6..8).ok_or(AletheError::FrameTooShort)?;
+    let mut flags_bytes = [0u8; 2];
+    flags_bytes.copy_from_slice(flags_slice);
+    let flags = u16::from_le_bytes(flags_bytes);
+
+    let count_slice = bytes.get(8..12).ok_or(AletheError::FrameTooShort)?;
+    let mut count_bytes = [0u8; 4];
+    count_bytes.copy_from_slice(count_slice);
+    let count = u32::from_le_bytes(count_bytes) as usize;
+    if count > MAX_PROOF_STEPS {
+        return Err(AletheError::TooManySteps(count));
+    }
+
+    let op_end = PROOF_FRAME_HEADER_LEN
+        .checked_add(count)
+        .ok_or(AletheError::FrameTooShort)?;
+    let digest_end = op_end
+        .checked_add(PROOF_FRAME_DIGEST_LEN)
+        .ok_or(AletheError::FrameTooShort)?;
+    if bytes.len() < digest_end {
+        return Err(AletheError::FrameTooShort);
+    }
+    if bytes.len() > digest_end {
+        return Err(AletheError::TrailingBytes);
+    }
+
+    let op_slice = bytes
+        .get(PROOF_FRAME_HEADER_LEN..op_end)
+        .ok_or(AletheError::FrameTooShort)?;
+    let digest_slice = bytes
+        .get(op_end..digest_end)
+        .ok_or(AletheError::FrameTooShort)?;
+    let mut digest = [0u8; 32];
+    digest.copy_from_slice(digest_slice);
+
+    let frame = Gfc1ProofFrame {
+        magic,
+        version,
+        flags,
+        step_opcodes: op_slice.to_vec(),
+        digest,
+    };
+    verify_gfc1_proof_frame(&frame, strict)?;
+    Ok(frame)
+}
+
+fn compute_frame_digest(magic: [u8; 4], version: u16, flags: u16, opcodes: &[u8]) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update((DOMAIN_PROOF_FRAME_V2.len() as u16).to_le_bytes());
+    h.update(DOMAIN_PROOF_FRAME_V2);
+    h.update(magic);
+    h.update(version.to_le_bytes());
+    h.update(flags.to_le_bytes());
+    h.update((opcodes.len() as u32).to_le_bytes());
+    h.update(opcodes);
+    h.finalize().into()
+}
+
+fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::smt_worker_pool::{NamedAssertion, SmtQueryResult, SmtWorkerConfig, SmtWorkerPool};
+
+    const SAMPLE_ALETHE_PROOF: &str = r#"
+; Alethe refutation exercising all 6 supported rules
+(assume h0 (and p q))
+(assume h1 (= a b))
+(assume h2 (>= x 10))
+(assume h3 (<= x 5))
+(step t1 (cl p) :rule and_elim :premises (h0))
+(step t2 (cl p r) :rule or_intro :premises (t1))
+(step t3 (cl (= (f a) (f b))) :rule eq_congruent :premises (h1))
+(step t4 (cl (not (>= x 10)) (not (<= x 5))) :rule lia_generic :premises (h2 h3) :args (1 1))
+(step t5 (cl) :rule resolution :premises (t4 h2 h3))
+"#;
+
+    #[test]
+    fn parse_and_translate_all_six_alethe_rules_roundtrip() {
+        let Ok(steps) = parse_alethe_proof(SAMPLE_ALETHE_PROOF) else {
+            panic!("sample Alethe proof must parse cleanly");
+        };
+        assert_eq!(steps.len(), 9);
+        assert_eq!(steps.first().map(|s| s.rule), Some(AletheRule::Assume));
+        assert_eq!(steps.get(4).map(|s| s.rule), Some(AletheRule::AndElim));
+        assert_eq!(steps.get(5).map(|s| s.rule), Some(AletheRule::OrIntro));
+        assert_eq!(steps.get(6).map(|s| s.rule), Some(AletheRule::EqCongruent));
+        assert_eq!(steps.get(7).map(|s| s.rule), Some(AletheRule::LiaGeneric));
+        assert_eq!(steps.get(8).map(|s| s.rule), Some(AletheRule::Resolution));
+
+        let Ok(frame) = translate_alethe_steps(&steps, true) else {
+            panic!("translation must succeed");
+        };
+        assert_eq!(frame.magic, *b"GFC1");
+        assert_eq!(frame.version, 2);
+        assert_eq!(frame.flags, FLAG_STRICT_NO_ASSUMED);
+        assert_eq!(
+            frame.step_opcodes,
+            vec![
+                OPCODE_RUP,
+                OPCODE_RUP,
+                OPCODE_EQ_CHAIN,
+                OPCODE_FARKAS,
+                OPCODE_RUP,
+                OPCODE_EMPTY_CLAUSE,
+            ]
+        );
+
+        let Ok(encoded) = frame.encode() else {
+            panic!("frame encoding must succeed");
+        };
+        let Ok(decoded) = decode_and_verify_gfc1_proof_frame(&encoded, true) else {
+            panic!("frame decoding and verification must succeed");
+        };
+        assert_eq!(decoded, frame);
+    }
+
+    #[test]
+    fn verifier_rejects_tampered_digest_bad_magic_and_strict_assumed() {
+        let Ok(frame) = translate_alethe_str(SAMPLE_ALETHE_PROOF, true) else {
+            panic!("translation must succeed");
+        };
+        let Ok(mut raw) = frame.encode() else {
+            panic!("encode must succeed");
+        };
+
+        // Tamper one byte in digest
+        if let Some(last) = raw.last_mut() {
+            *last ^= 0x01;
+        }
+        assert_eq!(
+            decode_and_verify_gfc1_proof_frame(&raw, true),
+            Err(AletheError::DigestMismatch)
+        );
+
+        // Bad magic
+        let mut bad_magic = frame.clone();
+        bad_magic.magic = *b"BAD!";
+        assert_eq!(
+            verify_gfc1_proof_frame(&bad_magic, true),
+            Err(AletheError::BadMagic)
+        );
+
+        // Strict mode rejects OPCODE_ASSUMED_TRUSTED
+        let assumed_frame = Gfc1ProofFrame::new(0, vec![OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE]);
+        assert!(verify_gfc1_proof_frame(&assumed_frame, false).is_ok());
+        assert_eq!(
+            verify_gfc1_proof_frame(&assumed_frame, true),
+            Err(AletheError::AssumedOpcodeInStrictMode)
+        );
+    }
+
+    #[test]
+    fn parser_rejects_unknown_premise_duplicate_id_and_missing_empty_clause() {
+        let dangling = "(step t1 (cl) :rule resolution :premises (missing_h0))";
+        assert!(matches!(
+            parse_alethe_proof(dangling),
+            Err(AletheError::UnknownPremise { .. })
+        ));
+
+        let dup = "(assume h0 p)\n(assume h0 q)";
+        assert!(matches!(
+            parse_alethe_proof(dup),
+            Err(AletheError::DuplicateStepId(_))
+        ));
+
+        let non_empty_end = "(assume h0 p)\n(step t1 (cl p) :rule or_intro :premises (h0))";
+        assert_eq!(
+            translate_alethe_str(non_empty_end, true),
+            Err(AletheError::MissingEmptyClause)
+        );
+    }
+
+    #[test]
+    fn end_to_end_smt_pool_proof_translates_into_verified_gfc1_v2_frame() {
+        let Ok(pool) = SmtWorkerPool::new_in_memory(SmtWorkerConfig::default()) else {
+            panic!("in-memory pool creation must succeed");
+        };
+        let decls = vec!["(declare-const amount Int)".to_owned()];
+        let assertions = vec![
+            NamedAssertion::new("h_min", "(>= amount 100)"),
+            NamedAssertion::new("h_max", "(<= amount 20)"),
+        ];
+        let Ok(SmtQueryResult::Unsat {
+            alethe_proof: Some(proof_text),
+            ..
+        }) = pool.check_sat_scoped(&decls, &assertions)
+        else {
+            panic!("expected Unsat with synthesized Alethe proof");
+        };
+
+        let Ok(frame) = translate_alethe_str(&proof_text, true) else {
+            panic!("synthesized Alethe proof must translate cleanly");
+        };
+        assert_eq!(frame.magic, *b"GFC1");
+        assert_eq!(frame.version, 2);
+        assert_eq!(frame.step_opcodes, vec![OPCODE_FARKAS, OPCODE_EMPTY_CLAUSE]);
+        assert!(verify_gfc1_proof_frame(&frame, true).is_ok());
+    }
+}

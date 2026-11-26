@@ -1,0 +1,154 @@
+// Gift E-10 EB-2 Hybrid Self-Hosting Compiler — Zone A (core_m0)
+// Module: compiler/zone_a/wall2_gfc1_verifier.gift
+// Role: Independent Wall 2 GFC1 v2 bytecode proof-step verification kernel.
+// Constraints: Minimal TCB, zero TrustHole acceptance, strict evidence lattice (Proven > Dst > Trust),
+//              zero heap, zero FFI/port, bounded proof-step verification.
+
+type VerifyError =
+  | InvalidMagic(magic: Int)
+  | UnsupportedVersion(version: Int)
+  | TrustHoleRejected(step_index: Int)
+  | PreconditionHashMismatch(step_index: Int, expected_hash: Int, actual_hash: Int)
+  | OutputHashMismatch(step_index: Int, expected_hash: Int, actual_hash: Int)
+  | RootHashMismatch(expected_root: Int, computed_root: Int)
+  | StepBudgetExceeded(step_count: Int)
+
+type EvidenceLevel =
+  | Proven
+  | Dst
+  | Trust
+
+type ProofStepOp =
+  | AxiomRef(axiom_id: Int)
+  | CongruenceStep(lhs_hash: Int, rhs_hash: Int)
+  | LinearArithStep(bound_hash: Int)
+  | InvariantStep(state_hash: Int)
+  | TrustHoleOp
+
+type ProofStep(
+  step_index: Int,
+  op: ProofStepOp,
+  input_hash: Int,
+  output_hash: Int,
+) {
+  always step_index >= 0
+}
+
+// GFC1 v2 wire header: magic = 0x47464331 (1195787057), version = 2, max 4096 steps.
+type Gfc1Header(
+  magic: Int,
+  version: Int,
+  step_count: Int,
+  initial_hash: Int,
+  root_hash: Int,
+) {
+  always step_count >= 0 && step_count <= 4096
+}
+
+type VerifierState {
+  verified_steps: Int = 0
+  current_hash: Int = 0
+  trust_holes: Int = 0
+
+  always verified_steps >= 0 && verified_steps <= 4096
+  always trust_holes == 0
+  keep verified_steps >= old(verified_steps)
+  never trust_holes > 0
+
+  fn record_verified_step(next_hash: Int) -> Outcome<(), VerifyError> {
+    check verified_steps < 4096 else {
+      Err(.StepBudgetExceeded(step_count: verified_steps + 1))?
+    }
+    current_hash <- next_hash
+    verified_steps += 1
+    Ok(())
+  }
+}
+
+// Pure deterministic modular mixing function (zero raw float, zero external crypto FFI).
+fn _mix_step_hash(acc: Int, tag: Int, arg_a: Int, arg_b: Int) -> Int {
+  bind prime = 2147483647
+  bind mixed = (acc * 31 + tag * 131 + arg_a * 17 + arg_b * 7) % prime
+  when mixed < 0 {
+    mixed + prime
+  } else {
+    mixed
+  }
+}
+
+// Verifies GFC1 v2 magic header, version, and static step ceiling.
+fn verify_gfc1_header(header: Gfc1Header) -> Outcome<(), VerifyError> {
+  check header.magic == 1195787057 else {
+    Err(.InvalidMagic(magic: header.magic))?
+  }
+  check header.version == 2 else {
+    Err(.UnsupportedVersion(version: header.version))?
+  }
+  check header.step_count >= 0 && header.step_count <= 4096 else {
+    Err(.StepBudgetExceeded(step_count: header.step_count))?
+  }
+  Ok(())
+}
+
+// Independently verifies a single GFC1 v2 proof step.
+// Strictly rejects TrustHoleOp to prevent proof laundering.
+fn verify_single_step(step: ProofStep, expected_in_hash: Int) -> Outcome<Int, VerifyError> {
+  check step.input_hash == expected_in_hash else {
+    Err(.PreconditionHashMismatch(
+      step_index: step.step_index,
+      expected_hash: expected_in_hash,
+      actual_hash: step.input_hash,
+    ))?
+  }
+
+  bind computed = match step.op {
+    .AxiomRef(axiom_id) => _mix_step_hash(expected_in_hash, 1, axiom_id, step.step_index)
+    .CongruenceStep(lhs_hash, rhs_hash) => _mix_step_hash(expected_in_hash, 2, lhs_hash, rhs_hash)
+    .LinearArithStep(bound_hash) => _mix_step_hash(expected_in_hash, 3, bound_hash, step.step_index)
+    .InvariantStep(state_hash) => _mix_step_hash(expected_in_hash, 4, state_hash, step.step_index)
+    .TrustHoleOp => {
+      Err(.TrustHoleRejected(step_index: step.step_index))?
+    }
+  }
+
+  check computed == step.output_hash else {
+    Err(.OutputHashMismatch(
+      step_index: step.step_index,
+      expected_hash: computed,
+      actual_hash: step.output_hash,
+    ))?
+  }
+
+  Ok(computed)
+}
+
+// Bounded end-to-end Wall 2 certificate checker.
+// Returns EvidenceLevel.Proven iff header, every proof step, and final root hash verify with 0 trust holes.
+fn verify_gfc1_certificate(
+  header: Gfc1Header,
+  steps: [ProofStep],
+) -> Outcome<EvidenceLevel, VerifyError> within 10ms {
+  verify_gfc1_header(header)?
+
+  bind acc_hash = header.initial_hash
+  bind seen_steps = 0
+
+  for step in steps {
+    check seen_steps < header.step_count else {
+      Err(.StepBudgetExceeded(step_count: seen_steps + 1))?
+    }
+    bind next_hash = verify_single_step(step, acc_hash)?
+    acc_hash <- next_hash
+    seen_steps += 1
+  }
+
+  check seen_steps == header.step_count else {
+    Err(.StepBudgetExceeded(step_count: seen_steps))?
+  }
+
+  check acc_hash == header.root_hash else {
+    Err(.RootHashMismatch(expected_root: header.root_hash, computed_root: acc_hash))?
+  }
+
+  Ok(.Proven)
+}

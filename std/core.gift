@@ -1,0 +1,162 @@
+// Gift P-1 v0.5 Core Standard Library: std.core
+// Fundamental algebraic types, unified 4-state Outcome lattice, bounded slices,
+// and monotonic cursor invariants under the 22-keyword zero-overload surface.
+
+type Ordering =
+  | Less
+  | Equal
+  | Greater
+
+type Option<T> =
+  | Some(value: T)
+  | None
+
+type Result<T, E> =
+  | Ok(value: T)
+  | Err(error: E)
+
+// Unified 4-state recovery and concurrency lattice: Ok <= Fail <= Cancel <= Halt.
+type Outcome<T, E> =
+  | Ok(value: T)
+  | Fail(error: E)
+  | Cancel
+  | Halt
+
+type CoreError =
+  | OutOfBounds(index: Int, len: Int)
+  | CapacityExceeded(requested: Int, cap: Int)
+  | InvalidRange(start: Int, end: Int)
+  | EmptyCollection
+
+type BoundedSlice<T>(
+  offset: Int,
+  len: Int,
+  cap: Int,
+) {
+  always offset >= 0 && len >= 0 && cap >= 0
+  always offset + len <= cap
+  never offset < 0 || len < 0 || offset + len > cap
+
+  fn is_empty() -> Bool {
+    len == 0
+  }
+
+  fn remaining_capacity() -> Int {
+    cap - (offset + len)
+  }
+
+  fn subslice(rel_start: Int, rel_end: Int) -> Outcome<BoundedSlice<T>, CoreError> {
+    check rel_start >= 0 && rel_end >= rel_start else {
+      Err(.InvalidRange(start: rel_start, end: rel_end))?
+    }
+    check rel_end <= len else {
+      Err(.OutOfBounds(index: rel_end, len: len))?
+    }
+    Ok(BoundedSlice(
+      offset: offset + rel_start,
+      len: rel_end - rel_start,
+      cap: cap,
+    ))
+  }
+}
+
+type BoundedCursor {
+  pos: Int = 0
+  limit: Int = 0
+
+  always pos >= 0 && limit >= 0 && pos <= limit
+  keep limit == old(limit)
+  keep pos >= old(pos)
+  never pos < 0 || pos > limit
+
+  fn remaining() -> Int {
+    limit - pos
+  }
+
+  fn advance(step: Int) -> Outcome<Int, CoreError> {
+    check step >= 0 else {
+      Err(.InvalidRange(start: pos, end: pos + step))?
+    }
+    check pos + step <= limit else {
+      Err(.OutOfBounds(index: pos + step, len: limit))?
+    }
+    pos += step
+    Ok(pos)
+  }
+}
+
+fn compare_int(left: Int, right: Int) -> Ordering {
+  when left < right {
+    .Less
+  } else when left > right {
+    .Greater
+  } else {
+    .Equal
+  }
+}
+
+fn is_some<T>(opt: Option<T>) -> Bool {
+  match opt {
+    .Some(_) => true
+    .None => false
+  }
+}
+
+fn option_unwrap_or<T>(opt: Option<T>, fallback: T) -> T {
+  match opt {
+    .Some(value: v) => v
+    .None => fallback
+  }
+}
+
+fn is_ok<T, E>(res: Result<T, E>) -> Bool {
+  match res {
+    .Ok(_) => true
+    .Err(_) => false
+  }
+}
+
+fn result_unwrap_or<T, E>(res: Result<T, E>, fallback: T) -> T {
+  match res {
+    .Ok(value: v) => v
+    .Err(_) => fallback
+  }
+}
+
+fn outcome_rank<T, E>(out: Outcome<T, E>) -> Int {
+  match out {
+    .Ok(_) => 0
+    .Fail(_) => 1
+    .Cancel => 2
+    .Halt => 3
+  }
+}
+
+// Monotonic permission-shrinking join on the 4-state Outcome lattice.
+fn join_outcome_rank(left_rank: Int, right_rank: Int) -> Int {
+  when left_rank >= right_rank {
+    left_rank
+  } else {
+    right_rank
+  }
+}
+
+fn clamp_int(value: Int, lo: Int, hi: Int) -> Outcome<Int, CoreError> {
+  check lo <= hi else {
+    Err(.InvalidRange(start: lo, end: hi))?
+  }
+  when value < lo {
+    Ok(lo)
+  } else when value > hi {
+    Ok(hi)
+  } else {
+    Ok(value)
+  }
+}
+
+fn check_index(index: Int, len: Int) -> Outcome<Int, CoreError> {
+  check index >= 0 && index < len else {
+    Err(.OutOfBounds(index: index, len: len))?
+  }
+  Ok(index)
+}

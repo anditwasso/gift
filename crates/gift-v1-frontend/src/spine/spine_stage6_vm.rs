@@ -1404,12 +1404,282 @@ fn find_p1_loop_exit_pc(ops: &[P1VmOp], start_pc: usize) -> usize {
     start_pc
 }
 
-/// 将 P-1 源码编译为确定性、带静态燃料预算的 [`P1VmProgram`] 字节码程序。
+fn p1_vm_program_is_empty(program: &crate::Program) -> bool {
+    program.records.is_empty()
+        && program.enums.is_empty()
+        && program.effects.is_empty()
+        && program.designs.is_empty()
+        && program.functions.is_empty()
+        && program.specs.is_empty()
+}
+
+fn format_p1_vm_ir_expr(expr: &Expr) -> String {
+    match expr {
+        Expr::IntLit(v) => v.to_string(),
+        Expr::DecimalLit { raw, .. } => raw.clone(),
+        Expr::DurationLit { raw, .. } => raw.clone(),
+        Expr::BoolLit(b) => b.to_string(),
+        Expr::StrLit(s) => format!("{s:?}"),
+        Expr::Var(name) => name.clone(),
+        Expr::UnaryNeg(inner) => format!("-({})", format_p1_vm_ir_expr(inner)),
+        Expr::UnaryNot(inner) => format!("!({})", format_p1_vm_ir_expr(inner)),
+        Expr::BinOp { op, lhs, rhs } => {
+            let sym = match op {
+                BinOp::CheckedAdd | BinOp::Add => "+",
+                BinOp::CheckedSub | BinOp::Sub => "-",
+                BinOp::CheckedMul | BinOp::Mul => "*",
+                BinOp::CheckedDiv => "/",
+                BinOp::CheckedMod => "%",
+                BinOp::Eq => "==",
+                BinOp::Ne => "!=",
+                BinOp::Lt => "<",
+                BinOp::Le => "<=",
+                BinOp::Gt => ">",
+                BinOp::Ge => ">=",
+                BinOp::And => "&&",
+                BinOp::Or => "||",
+            };
+            format!(
+                "{} {sym} {}",
+                format_p1_vm_ir_expr(lhs),
+                format_p1_vm_ir_expr(rhs)
+            )
+        }
+        Expr::If { cond, .. } => format!("if {}", format_p1_vm_ir_expr(cond)),
+        Expr::Call { name, .. } => format!("{name}(...)"),
+        Expr::Perform {
+            effect_name, op, ..
+        } => format!("{effect_name}.{op}(...)"),
+        Expr::RecordLit { type_name, .. } => format!("{type_name}{{...}}"),
+        Expr::FieldAccess { target, field } => {
+            format!("{}.{field}", format_p1_vm_ir_expr(target))
+        }
+        Expr::EnumVariant { enum_name, variant } => format!("{enum_name}.{variant}"),
+        Expr::Match { scrutinee, .. } => format!("match {}", format_p1_vm_ir_expr(scrutinee)),
+        Expr::Block(_) => "{...}".to_owned(),
+    }
+}
+
+fn compile_p1_ir_expr_to_vm(expr: &Expr, ops: &mut Vec<P1VmOp>, errors: &mut Vec<String>) {
+    match expr {
+        Expr::IntLit(v) => {
+            ops.push(P1VmOp::LoadConst(i64::try_from(*v).unwrap_or(i64::MAX)));
+        }
+        Expr::DecimalLit { mantissa, .. } => {
+            ops.push(P1VmOp::LoadConst(
+                i64::try_from(*mantissa).unwrap_or(i64::MAX),
+            ));
+        }
+        Expr::DurationLit { millis, .. } => {
+            ops.push(P1VmOp::LoadConst(
+                i64::try_from(*millis).unwrap_or(i64::MAX),
+            ));
+        }
+        Expr::BoolLit(b) => {
+            ops.push(P1VmOp::LoadConst(if *b { 1 } else { 0 }));
+        }
+        Expr::StrLit(_) | Expr::Var(_) | Expr::EnumVariant { .. } => {}
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) | Expr::FieldAccess { target: inner, .. } => {
+            compile_p1_ir_expr_to_vm(inner, ops, errors);
+        }
+        Expr::BinOp { lhs, rhs, .. } => {
+            compile_p1_ir_expr_to_vm(lhs, ops, errors);
+            compile_p1_ir_expr_to_vm(rhs, ops, errors);
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            compile_p1_ir_expr_to_vm(cond, ops, errors);
+            compile_p1_ir_expr_to_vm(then_expr, ops, errors);
+            compile_p1_ir_expr_to_vm(else_expr, ops, errors);
+        }
+        Expr::Call { name, args } => {
+            if matches!(name.as_str(), "check" | "always" | "keep" | "never") {
+                let clause = args
+                    .first()
+                    .map(format_p1_vm_ir_expr)
+                    .unwrap_or_else(|| "true".to_owned());
+                ops.push(P1VmOp::CheckInvariant(format!("{name} {clause}")));
+            } else {
+                for arg in args {
+                    compile_p1_ir_expr_to_vm(arg, ops, errors);
+                }
+            }
+        }
+        Expr::Perform { args, .. } => {
+            for arg in args {
+                compile_p1_ir_expr_to_vm(arg, ops, errors);
+            }
+        }
+        Expr::RecordLit { fields, .. } => {
+            for (_, fexpr) in fields {
+                compile_p1_ir_expr_to_vm(fexpr, ops, errors);
+            }
+        }
+        Expr::Match { scrutinee, arms } => {
+            compile_p1_ir_expr_to_vm(scrutinee, ops, errors);
+            for arm in arms {
+                compile_p1_ir_expr_to_vm(&arm.body, ops, errors);
+            }
+        }
+        Expr::Block(block) => {
+            compile_p1_ir_block_to_vm(block, ops, errors);
+        }
+    }
+}
+
+fn compile_p1_ir_block_to_vm(block: &Block, ops: &mut Vec<P1VmOp>, errors: &mut Vec<String>) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let { value, .. } | Stmt::Var { value, .. } | Stmt::Assign { value, .. } => {
+                compile_p1_ir_expr_to_vm(value, ops, errors);
+            }
+            Stmt::For {
+                start, end, body, ..
+            } => {
+                let bound = match (start, end) {
+                    (Expr::IntLit(lo), Expr::IntLit(hi)) => {
+                        if hi <= lo {
+                            0u32
+                        } else {
+                            let diff = hi.saturating_sub(*lo);
+                            match u32::try_from(diff) {
+                                Ok(b) => b,
+                                Err(_) => {
+                                    errors.push(format!(
+                                        "E-VM-P1-LOOP-BOUND-OVERFLOW: IR 循环范围 `{lo}..{hi}` 超出 u32 上限"
+                                    ));
+                                    0u32
+                                }
+                            }
+                        }
+                    }
+                    _ => 1u32,
+                };
+                ops.push(P1VmOp::LoopEnter(bound));
+                compile_p1_ir_block_to_vm(body, ops, errors);
+                ops.push(P1VmOp::LoopContinue);
+            }
+            Stmt::Return { value, .. } => {
+                compile_p1_ir_expr_to_vm(value, ops, errors);
+                ops.push(P1VmOp::ReturnVal);
+            }
+            Stmt::Expr { expr, .. } => {
+                compile_p1_ir_expr_to_vm(expr, ops, errors);
+            }
+        }
+    }
+    if let Some(tail) = &block.tail {
+        compile_p1_ir_expr_to_vm(tail, ops, errors);
+    }
+}
+
+/// 基于强类型 [`crate::Program`] IR 直接编译生成确定性、带静态燃料预算的 [`P1VmProgram`] 字节码。
 ///
-/// 编译前首先执行 `v27_unified_cst::validate_p1_zero_overload_surface` 表面边界校验，
-/// 随后将不变量断言（`always`/`keep`/`never`/`check`）、有界循环（`for`）、
-/// 循环控制流（`break`/`continue`）、整型常量与函数返回降低为线性 [`P1VmOp`] 流。
+/// 当 `program` 包含真实 IR 声明时，直接遍历 `specs`、`designs`、`functions` 与
+/// `Block`/`Stmt`/`Expr` 节点发射 [`P1VmOp`] 流，不再重复解析 `source`；当 `program` 为空
+/// 且 `source` 非空时兼容回退至 P-1 表面编译器。
+pub fn compile_p1_program_to_vm(
+    program: &crate::Program,
+    source: &str,
+) -> Result<P1VmProgram, Vec<String>> {
+    if !source.trim().is_empty() {
+        if let Err(surface_errs) =
+            crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
+        {
+            return Err(surface_errs);
+        }
+    }
+
+    if p1_vm_program_is_empty(program) {
+        if !source.trim().is_empty() {
+            return compile_p1_surface_source_to_vm(source);
+        }
+        return Err(vec![
+            "E-VM-P1-EMPTY-SOURCE: 输入的 P-1 程序不包含任何可执行代码".to_string(),
+        ]);
+    }
+
+    let mut ops: Vec<P1VmOp> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+
+    for spec in &program.specs {
+        ops.push(P1VmOp::CheckInvariant(format!("conserves {}", spec.name)));
+    }
+
+    for design in &program.designs {
+        for st in &design.states {
+            ops.push(P1VmOp::LoadConst(
+                i64::try_from(st.init).unwrap_or(i64::MAX),
+            ));
+        }
+        for spec in &design.specs {
+            match spec {
+                crate::DesignSpecItem::Must(expr) => {
+                    ops.push(P1VmOp::CheckInvariant(format!(
+                        "always {}",
+                        format_p1_vm_ir_expr(expr)
+                    )));
+                }
+                crate::DesignSpecItem::ConservesSingle(field) => {
+                    ops.push(P1VmOp::CheckInvariant(format!("keep conserves({field})")));
+                }
+                crate::DesignSpecItem::ConservesPair(a, b) => {
+                    ops.push(P1VmOp::CheckInvariant(format!(
+                        "keep conserves({a}, {b})"
+                    )));
+                }
+            }
+        }
+        for tr in &design.transitions {
+            if let Some(guard) = &tr.guard {
+                compile_p1_ir_expr_to_vm(guard, &mut ops, &mut errors);
+            }
+            for (_, expr) in &tr.updates {
+                compile_p1_ir_expr_to_vm(expr, &mut ops, &mut errors);
+            }
+            ops.push(P1VmOp::ReturnVal);
+        }
+    }
+
+    for func in &program.functions {
+        compile_p1_ir_block_to_vm(&func.body, &mut ops, &mut errors);
+        if !matches!(ops.last(), Some(P1VmOp::ReturnVal)) {
+            ops.push(P1VmOp::ReturnVal);
+        }
+    }
+
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+
+    if !matches!(ops.last(), Some(P1VmOp::Halt)) {
+        ops.push(P1VmOp::Halt);
+    }
+
+    let fuel_budget = compute_p1_fuel_budget(&ops);
+    Ok(P1VmProgram { ops, fuel_budget })
+}
+
+/// 将 P-1 源码编译为确定性、带静态燃料预算的 [`P1VmProgram`] 字节码程序
+/// （兼容委托至 [`compile_p1_program_to_vm`]）。
 pub fn compile_p1_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<String>> {
+    let parsed = crate::parse(source).unwrap_or(crate::Program {
+        module: None,
+        uses: Vec::new(),
+        records: Vec::new(),
+        enums: Vec::new(),
+        specs: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        functions: Vec::new(),
+    });
+    compile_p1_program_to_vm(&parsed, source)
+}
+
+fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<String>> {
     let mut errors: Vec<String> = Vec::new();
 
     if let Err(mut surface_errs) =
@@ -2220,5 +2490,94 @@ mod tests {
         let break_errs = compile_p1_source_to_vm(invalid_break)
             .expect_err("break outside loop must fail compilation");
         assert!(break_errs.iter().any(|e| e.contains("E-VM-P1-BREAK-OUTSIDE-LOOP")));
+    }
+
+    #[test]
+    fn test_p1_compile_and_run_directly_from_program_ir() {
+        let ir_program = crate::Program {
+            module: None,
+            uses: Vec::new(),
+            records: Vec::new(),
+            enums: Vec::new(),
+            specs: Vec::new(),
+            effects: Vec::new(),
+            designs: vec![crate::DesignDecl {
+                name: "Vault".to_owned(),
+                states: vec![crate::DesignStateDecl {
+                    name: "balance".to_owned(),
+                    ty: crate::Type::Int,
+                    init: 0,
+                    span: crate::Span::zero(),
+                }],
+                transitions: Vec::new(),
+                specs: vec![crate::DesignSpecItem::Must(Expr::BinOp {
+                    op: BinOp::Ge,
+                    lhs: Box::new(Expr::Var("balance".to_owned())),
+                    rhs: Box::new(Expr::IntLit(0)),
+                })],
+                span: crate::Span::zero(),
+            }],
+            functions: vec![FnDecl {
+                name: "settle".to_owned(),
+                type_params: Vec::new(),
+                params: Vec::new(),
+                ret_ty: crate::Type::Int,
+                effects: BTreeSet::new(),
+                body: Block {
+                    stmts: vec![
+                        Stmt::Let {
+                            name: "fee".to_owned(),
+                            ty: Some(crate::Type::Int),
+                            value: Expr::IntLit(5),
+                            span: crate::Span::zero(),
+                        },
+                        Stmt::For {
+                            var: "i".to_owned(),
+                            start: Expr::IntLit(0),
+                            end: Expr::IntLit(4),
+                            body: Block {
+                                stmts: vec![
+                                    Stmt::Expr {
+                                        expr: Expr::Call {
+                                            name: "check".to_owned(),
+                                            args: vec![Expr::BinOp {
+                                                op: BinOp::Lt,
+                                                lhs: Box::new(Expr::Var("i".to_owned())),
+                                                rhs: Box::new(Expr::IntLit(4)),
+                                            }],
+                                        },
+                                        span: crate::Span::zero(),
+                                    },
+                                    Stmt::Let {
+                                        name: "step".to_owned(),
+                                        ty: None,
+                                        value: Expr::IntLit(1),
+                                        span: crate::Span::zero(),
+                                    },
+                                ],
+                                tail: None,
+                                span: crate::Span::zero(),
+                            },
+                            span: crate::Span::zero(),
+                        },
+                    ],
+                    tail: Some(Box::new(Expr::IntLit(10))),
+                    span: crate::Span::zero(),
+                },
+                span: crate::Span::zero(),
+            }],
+        };
+
+        let vm_prog = compile_p1_program_to_vm(&ir_program, "")
+            .expect("IR-based P-1 VM compilation should succeed");
+        assert!(vm_prog.ops.contains(&P1VmOp::LoopEnter(4)));
+        assert!(vm_prog.ops.contains(&P1VmOp::LoadConst(5)));
+        assert!(vm_prog.ops.contains(&P1VmOp::LoadConst(1)));
+        assert_eq!(vm_prog.ops.last(), Some(&P1VmOp::Halt));
+
+        let res = run_p1_vm_program(&vm_prog).expect("IR-compiled VM program should execute cleanly");
+        assert!(res.halted_cleanly);
+        assert_eq!(res.invariants_checked, 5);
+        assert!(res.steps_executed <= vm_prog.fuel_budget);
     }
 }

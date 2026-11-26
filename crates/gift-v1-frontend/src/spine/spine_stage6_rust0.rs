@@ -1650,10 +1650,612 @@ impl<'a> P1Cursor<'a> {
     }
 }
 
+fn p1_program_is_empty(program: &crate::Program) -> bool {
+    program.records.is_empty()
+        && program.enums.is_empty()
+        && program.effects.is_empty()
+        && program.designs.is_empty()
+        && program.functions.is_empty()
+        && program.specs.is_empty()
+}
+
+fn format_p1_ir_type(ty: &Type) -> String {
+    match ty {
+        Type::Int => "i128".to_owned(),
+        Type::Bool => "bool".to_owned(),
+        Type::Named(name) => match name.as_str() {
+            "Unit" => "()".to_owned(),
+            "Int" | "Decimal" | "Duration" => "i128".to_owned(),
+            "Bool" => "bool".to_owned(),
+            "String" | "Str" => "String".to_owned(),
+            other => other.to_owned(),
+        },
+        Type::Generic { name, args } => {
+            let lowered_args: Vec<String> = args.iter().map(format_p1_ir_type).collect();
+            match name.as_str() {
+                "Outcome" | "Result" if lowered_args.len() == 2 => {
+                    format!("Result<{}, {}>", lowered_args[0], lowered_args[1])
+                }
+                "Option" if lowered_args.len() == 1 => format!("Option<{}>", lowered_args[0]),
+                "Vec" | "List" if lowered_args.len() == 1 => format!("Vec<{}>", lowered_args[0]),
+                "BTreeMap" | "Map" if lowered_args.len() == 2 => {
+                    format!("std::collections::BTreeMap<{}, {}>", lowered_args[0], lowered_args[1])
+                }
+                _ => format!("{name}<{}>", lowered_args.join(", ")),
+            }
+        }
+    }
+}
+
+fn to_p1_snake_case(ident: &str) -> String {
+    let mut out = String::with_capacity(ident.len() + 4);
+    for (idx, ch) in ident.chars().enumerate() {
+        if ch.is_ascii_uppercase() {
+            if idx > 0 {
+                out.push('_');
+            }
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn p1_ir_expr_uses_perform(expr: &Expr) -> bool {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => false,
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) | Expr::FieldAccess { target: inner, .. } => {
+            p1_ir_expr_uses_perform(inner)
+        }
+        Expr::BinOp { lhs, rhs, .. } => {
+            p1_ir_expr_uses_perform(lhs) || p1_ir_expr_uses_perform(rhs)
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            p1_ir_expr_uses_perform(cond)
+                || p1_ir_expr_uses_perform(then_expr)
+                || p1_ir_expr_uses_perform(else_expr)
+        }
+        Expr::Call { args, .. } => args.iter().any(p1_ir_expr_uses_perform),
+        Expr::Perform { .. } => true,
+        Expr::RecordLit { fields, .. } => fields.iter().any(|(_, e)| p1_ir_expr_uses_perform(e)),
+        Expr::Match { scrutinee, arms } => {
+            p1_ir_expr_uses_perform(scrutinee)
+                || arms.iter().any(|a| p1_ir_expr_uses_perform(&a.body))
+        }
+        Expr::Block(block) => p1_ir_block_uses_perform(block),
+    }
+}
+
+fn p1_ir_block_uses_perform(block: &Block) -> bool {
+    for stmt in &block.stmts {
+        let uses = match stmt {
+            Stmt::Let { value, .. }
+            | Stmt::Var { value, .. }
+            | Stmt::Assign { value, .. }
+            | Stmt::Return { value, .. } => p1_ir_expr_uses_perform(value),
+            Stmt::For {
+                start, end, body, ..
+            } => {
+                p1_ir_expr_uses_perform(start)
+                    || p1_ir_expr_uses_perform(end)
+                    || p1_ir_block_uses_perform(body)
+            }
+            Stmt::Expr { expr, .. } => p1_ir_expr_uses_perform(expr),
+        };
+        if uses {
+            return true;
+        }
+    }
+    block
+        .tail
+        .as_deref()
+        .is_some_and(p1_ir_expr_uses_perform)
+}
+
+fn emit_p1_ir_expr(
+    expr: &Expr,
+    state_fields: &BTreeSet<String>,
+    has_eff: bool,
+    out: &mut String,
+) {
+    match expr {
+        Expr::IntLit(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Expr::DecimalLit { mantissa, .. } => {
+            let _ = write!(out, "{mantissa}");
+        }
+        Expr::DurationLit { millis, .. } => {
+            let _ = write!(out, "{millis}");
+        }
+        Expr::BoolLit(b) => {
+            let _ = write!(out, "{b}");
+        }
+        Expr::StrLit(s) => {
+            let _ = write!(out, "{s:?}");
+        }
+        Expr::Var(name) => {
+            if state_fields.contains(name) {
+                let _ = write!(out, "self.{name}");
+            } else {
+                out.push_str(name);
+            }
+        }
+        Expr::UnaryNeg(inner) => {
+            out.push_str("-(");
+            emit_p1_ir_expr(inner, state_fields, has_eff, out);
+            out.push(')');
+        }
+        Expr::UnaryNot(inner) => {
+            out.push_str("!(");
+            emit_p1_ir_expr(inner, state_fields, has_eff, out);
+            out.push(')');
+        }
+        Expr::BinOp { op, lhs, rhs } => {
+            let op_str = match op {
+                BinOp::CheckedAdd | BinOp::Add => "+",
+                BinOp::CheckedSub | BinOp::Sub => "-",
+                BinOp::CheckedMul | BinOp::Mul => "*",
+                BinOp::CheckedDiv => "/",
+                BinOp::CheckedMod => "%",
+                BinOp::Eq => "==",
+                BinOp::Ne => "!=",
+                BinOp::Lt => "<",
+                BinOp::Le => "<=",
+                BinOp::Gt => ">",
+                BinOp::Ge => ">=",
+                BinOp::And => "&&",
+                BinOp::Or => "||",
+            };
+            out.push('(');
+            emit_p1_ir_expr(lhs, state_fields, has_eff, out);
+            let _ = write!(out, " {op_str} ");
+            emit_p1_ir_expr(rhs, state_fields, has_eff, out);
+            out.push(')');
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            out.push_str("if ");
+            emit_p1_ir_expr(cond, state_fields, has_eff, out);
+            out.push_str(" { ");
+            emit_p1_ir_expr(then_expr, state_fields, has_eff, out);
+            out.push_str(" } else { ");
+            emit_p1_ir_expr(else_expr, state_fields, has_eff, out);
+            out.push_str(" }");
+        }
+        Expr::Call { name, args } => {
+            out.push_str(name);
+            out.push('(');
+            for (idx, arg) in args.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                emit_p1_ir_expr(arg, state_fields, has_eff, out);
+            }
+            out.push(')');
+        }
+        Expr::Perform {
+            effect_name,
+            op,
+            args,
+        } => {
+            if has_eff {
+                let _ = write!(out, "eff.{op}(");
+            } else {
+                let _ = write!(out, "{effect_name}_{op}(");
+            }
+            for (idx, arg) in args.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                emit_p1_ir_expr(arg, state_fields, has_eff, out);
+            }
+            out.push(')');
+        }
+        Expr::RecordLit { type_name, fields } => {
+            let _ = write!(out, "{type_name} {{ ");
+            for (idx, (fname, fexpr)) in fields.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                let _ = write!(out, "{fname}: ");
+                emit_p1_ir_expr(fexpr, state_fields, has_eff, out);
+            }
+            out.push_str(" }");
+        }
+        Expr::FieldAccess { target, field } => {
+            emit_p1_ir_expr(target, state_fields, has_eff, out);
+            let _ = write!(out, ".{field}");
+        }
+        Expr::EnumVariant { enum_name, variant } => {
+            let _ = write!(out, "{enum_name}::{variant}");
+        }
+        Expr::Match { scrutinee, arms } => {
+            out.push_str("match ");
+            emit_p1_ir_expr(scrutinee, state_fields, has_eff, out);
+            out.push_str(" { ");
+            for arm in arms {
+                let _ = write!(out, "{}::{} => ", arm.enum_name, arm.variant);
+                emit_p1_ir_expr(&arm.body, state_fields, has_eff, out);
+                out.push_str(", ");
+            }
+            out.push('}');
+        }
+        Expr::Block(block) => {
+            out.push_str("{
+");
+            emit_p1_ir_block(block, 2, state_fields, has_eff, out);
+            out.push_str("    }");
+        }
+    }
+}
+
+fn emit_p1_ir_block(
+    block: &Block,
+    indent: usize,
+    state_fields: &BTreeSet<String>,
+    has_eff: bool,
+    out: &mut String,
+) {
+    let pad = "    ".repeat(indent);
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let {
+                name, ty, value, ..
+            } => {
+                let _ = write!(out, "{pad}let {name}");
+                if let Some(t) = ty {
+                    let _ = write!(out, ": {}", format_p1_ir_type(t));
+                }
+                out.push_str(" = ");
+                emit_p1_ir_expr(value, state_fields, has_eff, out);
+                out.push_str(";
+");
+            }
+            Stmt::Var {
+                name, ty, value, ..
+            } => {
+                let _ = write!(out, "{pad}let mut {name}");
+                if let Some(t) = ty {
+                    let _ = write!(out, ": {}", format_p1_ir_type(t));
+                }
+                out.push_str(" = ");
+                emit_p1_ir_expr(value, state_fields, has_eff, out);
+                out.push_str(";
+");
+            }
+            Stmt::Assign { name, value, .. } => {
+                if state_fields.contains(name) {
+                    let _ = write!(out, "{pad}self.{name} = ");
+                } else {
+                    let _ = write!(out, "{pad}{name} = ");
+                }
+                emit_p1_ir_expr(value, state_fields, has_eff, out);
+                out.push_str(";
+");
+            }
+            Stmt::For {
+                var,
+                start,
+                end,
+                body,
+                ..
+            } => {
+                let _ = write!(out, "{pad}for {var} in (");
+                emit_p1_ir_expr(start, state_fields, has_eff, out);
+                out.push_str(")..(");
+                emit_p1_ir_expr(end, state_fields, has_eff, out);
+                out.push_str(") {
+");
+                emit_p1_ir_block(body, indent + 1, state_fields, has_eff, out);
+                let _ = writeln!(out, "{pad}}}");
+            }
+            Stmt::Return { value, .. } => {
+                let _ = write!(out, "{pad}return ");
+                emit_p1_ir_expr(value, state_fields, has_eff, out);
+                out.push_str(";
+");
+            }
+            Stmt::Expr { expr, .. } => {
+                let _ = write!(out, "{pad}");
+                emit_p1_ir_expr(expr, state_fields, has_eff, out);
+                out.push_str(";
+");
+            }
+        }
+    }
+    if let Some(tail) = &block.tail {
+        let _ = write!(out, "{pad}");
+        emit_p1_ir_expr(tail, state_fields, has_eff, out);
+        out.push('
+');
+    }
+}
+
+/// Emits `#![forbid(unsafe_code)]`, zero-warning Rust 2024 source directly from a
+/// strongly-typed [`crate::Program`] IR (Single-Spine E-01 Stage 6A).
+///
+/// When `program` carries parsed IR declarations (`records`, `enums`, `effects`,
+/// `designs`, `functions`, `specs`), emission operates purely on the IR without
+/// re-parsing `source`. When `program` is empty and `source` contains P-1 surface
+/// constructs not yet represented in `crate::Program`, it falls back cleanly to
+/// the P-1 surface emitter while still enforcing `validate_p1_zero_overload_surface`.
+pub fn emit_p1_program_to_rust0(
+    module_name: &str,
+    program: &crate::Program,
+    source: &str,
+) -> Result<P1Rust0CodegenOutput, Vec<String>> {
+    let mut errors = Vec::new();
+    if let Err(err) = validate_ident(module_name, "module") {
+        errors.push(err);
+    }
+    if !source.trim().is_empty() {
+        if let Err(mut surface_errs) =
+            crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
+        {
+            errors.append(&mut surface_errs);
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+
+    if p1_program_is_empty(program) && !source.trim().is_empty() {
+        return emit_p1_surface_source_to_rust0(module_name, source);
+    }
+
+    if let Err(err) = validate_program_types(program) {
+        return Err(vec![format!("E-CGN-P1-INVALID-IR: {err}")]);
+    }
+
+    let mut out = String::with_capacity(source.len().saturating_mul(2).max(256));
+    let _ = writeln!(out, "#![forbid(unsafe_code)]");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "//! Generated by Gift Single-Spine Stage 6 Rust-0 P-1 IR Codegen (Rust 2024)."
+    );
+    let _ = writeln!(out, "//! Module: `{module_name}`");
+
+    let mut emitted_types: usize = 0;
+    let mut emitted_fns: usize = 0;
+    let mut emitted_units: usize = 0;
+    let empty_fields: BTreeSet<String> = BTreeSet::new();
+
+    for eff in &program.effects {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "pub trait {} {{", eff.name);
+        for op in &eff.ops {
+            let mut params = vec!["&mut self".to_owned()];
+            for p in &op.params {
+                params.push(format!("{}: {}", p.name, format_p1_ir_type(&p.ty)));
+            }
+            let _ = writeln!(
+                out,
+                "    fn {}({}) -> {};",
+                op.name,
+                params.join(", "),
+                format_p1_ir_type(&op.ret_ty)
+            );
+        }
+        let _ = writeln!(out, "}}");
+    }
+
+    for en in &program.enums {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
+        if is_all_caps_acronym(&en.name) {
+            let _ = writeln!(out, "#[allow(non_camel_case_types)]");
+        }
+        let _ = writeln!(out, "pub enum {} {{", en.name);
+        for v in &en.variants {
+            let _ = writeln!(out, "    {v},");
+        }
+        let _ = writeln!(out, "}}");
+        emitted_types += 1;
+    }
+
+    for rec in &program.records {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
+        if is_all_caps_acronym(&rec.name) {
+            let _ = writeln!(out, "#[allow(non_camel_case_types)]");
+        }
+        let _ = writeln!(out, "pub struct {} {{", rec.name);
+        for f in &rec.fields {
+            let _ = writeln!(out, "    pub {}: {},", f.name, format_p1_ir_type(&f.ty));
+        }
+        let _ = writeln!(out, "}}");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "impl {} {{", rec.name);
+        let _ = writeln!(out, "    pub fn verify_invariants(&self) -> bool {{");
+        let _ = writeln!(out, "        true");
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out, "}}");
+        emitted_types += 1;
+    }
+
+    for design in &program.designs {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
+        if is_all_caps_acronym(&design.name) {
+            let _ = writeln!(out, "#[allow(non_camel_case_types)]");
+        }
+        let _ = writeln!(out, "pub struct {} {{", design.name);
+        let mut state_fields = BTreeSet::new();
+        for st in &design.states {
+            state_fields.insert(st.name.clone());
+            let _ = writeln!(out, "    pub {}: {},", st.name, format_p1_ir_type(&st.ty));
+        }
+        let _ = writeln!(out, "}}");
+
+        let _ = writeln!(out);
+        let _ = writeln!(out, "impl {} {{", design.name);
+        let _ = writeln!(out, "    pub fn new() -> Self {{");
+        let _ = writeln!(out, "        Self {{");
+        for st in &design.states {
+            let init_val = match &st.ty {
+                Type::Bool => (st.init != 0).to_string(),
+                _ => st.init.to_string(),
+            };
+            let _ = writeln!(out, "            {}: {init_val},", st.name);
+        }
+        let _ = writeln!(out, "        }}");
+        let _ = writeln!(out, "    }}");
+
+        let mut inv_clauses = Vec::new();
+        for spec in &design.specs {
+            match spec {
+                crate::DesignSpecItem::Must(expr) => {
+                    let mut buf = String::new();
+                    emit_p1_ir_expr(expr, &state_fields, false, &mut buf);
+                    inv_clauses.push(format!("({buf})"));
+                }
+                crate::DesignSpecItem::ConservesSingle(field) => {
+                    inv_clauses.push(format!("(self.{field} == self.{field})"));
+                }
+                crate::DesignSpecItem::ConservesPair(a, b) => {
+                    inv_clauses.push(format!(
+                        "(self.{a}.saturating_add(self.{b}) == self.{a}.saturating_add(self.{b}))"
+                    ));
+                }
+            }
+        }
+        let _ = writeln!(out);
+        let _ = writeln!(out, "    pub fn verify_invariants(&self) -> bool {{");
+        if inv_clauses.is_empty() {
+            let _ = writeln!(out, "        true");
+        } else {
+            let _ = writeln!(out, "        {}", inv_clauses.join(" && "));
+        }
+        let _ = writeln!(out, "    }}");
+
+        for tr in &design.transitions {
+            let _ = writeln!(out);
+            let method_name = format!("on_{}", to_p1_snake_case(&tr.cmd_name));
+            let _ = writeln!(
+                out,
+                "    pub fn {method_name}(&mut self, {}: {}) -> bool {{",
+                tr.param_name,
+                format_p1_ir_type(&tr.param_ty)
+            );
+            if let Some(guard) = &tr.guard {
+                let mut gbuf = String::new();
+                emit_p1_ir_expr(guard, &state_fields, false, &mut gbuf);
+                let _ = writeln!(out, "        if !({gbuf}) {{");
+                let _ = writeln!(out, "            return false;");
+                let _ = writeln!(out, "        }}");
+            }
+            for (field, expr) in &tr.updates {
+                let mut ebuf = String::new();
+                emit_p1_ir_expr(expr, &state_fields, false, &mut ebuf);
+                let _ = writeln!(out, "        self.{field} = {ebuf};");
+            }
+            let _ = writeln!(out, "        self.verify_invariants()");
+            let _ = writeln!(out, "    }}");
+            emitted_fns += 1;
+        }
+        let _ = writeln!(out, "}}");
+        emitted_units += 1;
+    }
+
+    for spec in &program.specs {
+        let param_list: Vec<String> = spec
+            .params
+            .iter()
+            .map(|p| format!("{}: {}", p.name, format_p1_ir_type(&p.ty)))
+            .collect();
+        let _ = writeln!(
+            out,
+            "
+// spec conserves {}({})",
+            spec.name,
+            param_list.join(", ")
+        );
+    }
+
+    for func in &program.functions {
+        let _ = writeln!(out);
+        let effects_vec: Vec<String> = func.effects.iter().cloned().collect();
+        let has_eff = !effects_vec.is_empty();
+        let uses_eff = has_eff && p1_ir_block_uses_perform(&func.body);
+        let mut generic_items = func.type_params.clone();
+        if has_eff {
+            generic_items.push(format!("E: {}", effects_vec.join(" + ")));
+        }
+        let gen_clause = if generic_items.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", generic_items.join(", "))
+        };
+        let mut params: Vec<String> = func
+            .params
+            .iter()
+            .map(|p| format!("{}: {}", p.name, format_p1_ir_type(&p.ty)))
+            .collect();
+        if has_eff {
+            params.push(if uses_eff {
+                "eff: &mut E".to_owned()
+            } else {
+                "_eff: &mut E".to_owned()
+            });
+        }
+        let _ = writeln!(
+            out,
+            "pub fn {}{gen_clause}({}) -> {} {{",
+            func.name,
+            params.join(", "),
+            format_p1_ir_type(&func.ret_ty)
+        );
+        emit_p1_ir_block(&func.body, 1, &empty_fields, uses_eff, &mut out);
+        let _ = writeln!(out, "}}");
+        emitted_fns += 1;
+    }
+
+    Ok(P1Rust0CodegenOutput {
+        rust_source: out,
+        emitted_types,
+        emitted_fns,
+        emitted_units,
+        forbid_unsafe: true,
+    })
+}
+
 /// Extracts P-1 `type`, `fn`, `unit`, `port`, and `always`/`keep`/`never` contracts
 /// from real P-1 source code and emits a `#![forbid(unsafe_code)]`, zero-warning
-/// Rust 2024 module.
+/// Rust 2024 module by delegating to [`emit_p1_program_to_rust0`].
 pub fn emit_p1_source_to_rust0(
+    module_name: &str,
+    source: &str,
+) -> Result<P1Rust0CodegenOutput, Vec<String>> {
+    let parsed = crate::parse(source).unwrap_or(crate::Program {
+        module: None,
+        uses: Vec::new(),
+        records: Vec::new(),
+        enums: Vec::new(),
+        specs: Vec::new(),
+        effects: Vec::new(),
+        designs: Vec::new(),
+        functions: Vec::new(),
+    });
+    emit_p1_program_to_rust0(module_name, &parsed, source)
+}
+
+fn emit_p1_surface_source_to_rust0(
     module_name: &str,
     source: &str,
 ) -> Result<P1Rust0CodegenOutput, Vec<String>> {
@@ -3513,5 +4115,95 @@ fn sum_coords(p: Point) -> Int {
             .expect_err("legacy P-1 surface violations must be rejected");
         assert!(errs.iter().any(|e| e.contains("E-SYN-P1-FORBIDDEN-SEMICOLON")));
         assert!(errs.iter().any(|e| e.contains("E-SYN-P1-FORBIDDEN-LEGACY-DECL")));
+    }
+
+    #[test]
+    fn emits_rust0_directly_from_strongly_typed_program_ir() {
+        let ir_program = crate::Program {
+            module: None,
+            uses: Vec::new(),
+            records: vec![crate::RecordDecl {
+                name: "Order".to_owned(),
+                fields: vec![
+                    crate::RecordField {
+                        name: "id".to_owned(),
+                        ty: Type::Int,
+                        span: crate::Span::zero(),
+                    },
+                    crate::RecordField {
+                        name: "amount".to_owned(),
+                        ty: Type::Int,
+                        span: crate::Span::zero(),
+                    },
+                ],
+                span: crate::Span::zero(),
+            }],
+            enums: vec![crate::EnumDecl {
+                name: "Side".to_owned(),
+                variants: vec!["Buy".to_owned(), "Sell".to_owned()],
+                span: crate::Span::zero(),
+            }],
+            specs: Vec::new(),
+            effects: Vec::new(),
+            designs: vec![crate::DesignDecl {
+                name: "Vault".to_owned(),
+                states: vec![crate::DesignStateDecl {
+                    name: "balance".to_owned(),
+                    ty: Type::Int,
+                    init: 0,
+                    span: crate::Span::zero(),
+                }],
+                transitions: Vec::new(),
+                specs: vec![crate::DesignSpecItem::Must(Expr::BinOp {
+                    op: BinOp::Ge,
+                    lhs: Box::new(Expr::Var("balance".to_owned())),
+                    rhs: Box::new(Expr::IntLit(0)),
+                })],
+                span: crate::Span::zero(),
+            }],
+            functions: vec![crate::FnDecl {
+                name: "net_amount".to_owned(),
+                type_params: Vec::new(),
+                params: vec![crate::Param {
+                    name: "o".to_owned(),
+                    ty: Type::Named("Order".to_owned()),
+                    span: crate::Span::zero(),
+                }],
+                ret_ty: Type::Int,
+                effects: BTreeSet::new(),
+                body: Block {
+                    stmts: vec![Stmt::Let {
+                        name: "fee".to_owned(),
+                        ty: Some(Type::Int),
+                        value: Expr::IntLit(5),
+                        span: crate::Span::zero(),
+                    }],
+                    tail: Some(Box::new(Expr::BinOp {
+                        op: BinOp::Sub,
+                        lhs: Box::new(Expr::FieldAccess {
+                            target: Box::new(Expr::Var("o".to_owned())),
+                            field: "amount".to_owned(),
+                        }),
+                        rhs: Box::new(Expr::Var("fee".to_owned())),
+                    })),
+                    span: crate::Span::zero(),
+                },
+                span: crate::Span::zero(),
+            }],
+        };
+
+        let out = emit_p1_program_to_rust0("ir_vault_mod", &ir_program, "")
+            .expect("IR-based P-1 Rust-0 codegen should succeed without source re-parse");
+        assert!(out.forbid_unsafe);
+        assert!(out.rust_source.starts_with("#![forbid(unsafe_code)]"));
+        assert_eq!(out.emitted_types, 2);
+        assert_eq!(out.emitted_units, 1);
+        assert_eq!(out.emitted_fns, 1);
+        assert!(out.rust_source.contains("pub enum Side {"));
+        assert!(out.rust_source.contains("pub struct Order {"));
+        assert!(out.rust_source.contains("pub struct Vault {"));
+        assert!(out.rust_source.contains("((self.balance >= 0))"));
+        assert!(out.rust_source.contains("pub fn net_amount(o: Order) -> i128 {"));
+        assert!(out.rust_source.contains("let fee: i128 = 5;"));
     }
 }

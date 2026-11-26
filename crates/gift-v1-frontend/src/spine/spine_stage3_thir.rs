@@ -3225,8 +3225,7 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
     while i < len {
         let b = bytes[i];
 
-        if b == b'
-' {
+        if b == b'\n' {
             i += 1;
             line += 1;
             col = 1;
@@ -3242,8 +3241,7 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
         if b == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
             i += 2;
             col += 2;
-            while i < len && bytes[i] != b'
-' {
+            while i < len && bytes[i] != b'\n' {
                 let step = source[i..].chars().next().map_or(1, char::len_utf8);
                 i += step;
                 col += 1;
@@ -3257,8 +3255,7 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
             i += 2;
             col += 2;
             while i < len && depth > 0 {
-                if bytes[i] == b'
-' {
+                if bytes[i] == b'\n' {
                     i += 1;
                     line += 1;
                     col = 1;
@@ -3286,12 +3283,11 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
             i += 1;
             col += 1;
             while i < len {
-                if bytes[i] == b'\' {
+                if bytes[i] == b'\\' {
                     i += 1;
                     col += 1;
                     if i < len {
-                        if bytes[i] == b'
-' {
+                        if bytes[i] == b'\n' {
                             i += 1;
                             line += 1;
                             col = 1;
@@ -3305,8 +3301,7 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
                     i += 1;
                     col += 1;
                     break;
-                } else if bytes[i] == b'
-' {
+                } else if bytes[i] == b'\n' {
                     i += 1;
                     line += 1;
                     col = 1;
@@ -3325,27 +3320,25 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
         }
 
         // Single-quoted char literal
-        if b == b''' {
+        if b == b'\'' {
             let start_line = line;
             let start_col = col;
             i += 1;
             col += 1;
             while i < len {
-                if bytes[i] == b'\' {
+                if bytes[i] == b'\\' {
                     i += 1;
                     col += 1;
-                    if i < len && bytes[i] != b'
-' {
+                    if i < len && bytes[i] != b'\n' {
                         let step = source[i..].chars().next().map_or(1, char::len_utf8);
                         i += step;
                         col += 1;
                     }
-                } else if bytes[i] == b''' {
+                } else if bytes[i] == b'\'' {
                     i += 1;
                     col += 1;
                     break;
-                } else if bytes[i] == b'
-' {
+                } else if bytes[i] == b'\n' {
                     break;
                 } else {
                     let step = source[i..].chars().next().map_or(1, char::len_utf8);
@@ -3510,31 +3503,369 @@ fn is_unmediated_ffi_or_host_call(name: &str, next: Option<&P1Tok>) -> bool {
         || name.starts_with("c_ffi_")
 }
 
-/// Performs P-1 Stage 3 static semantic verification and `EB-2` three-zone
-/// classification directly on Gift P-1 source text.
-///
-/// Enforces four static rules:
-/// 1. `break` / `continue` must appear inside an active `for` loop scope
-///    (`E-SEM-LOOP-CONTROL-OUTSIDE-FOR`);
-/// 2. Counts explicit `decide` decision holes;
-/// 3. Extracts `port` / `effect` declarations and classifies the unit into
-///    `EB-2` `ZoneACoreM0`, `ZoneBDistM2`, or `ZoneCAppHost`;
-/// 4. Rejects unmediated FFI or host privilege escalation in Zone A
-///    (`E-ZONE-C-FFI-CONTAMINATION`).
-pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<String>> {
-    let tokens = tokenize_p1_source(source);
+struct P1ProgramScanState {
+    effect_ports_set: BTreeSet<String>,
+    has_port_decl: bool,
+    has_dynamic_heap: bool,
+    uses_host_ffi: bool,
+    explicit_zone_a: bool,
+    ast_decide_holes: usize,
+    raw_ffi_sites: Vec<(usize, usize, String)>,
+    diagnostics: Vec<String>,
+}
 
+fn is_unmediated_ffi_ident(name: &str) -> bool {
+    matches!(
+        name,
+        "ffi" | "host" | "host_ffi" | "raw_ffi" | "c_ffi" | "syscall"
+    ) || name.starts_with("ffi_")
+        || name.starts_with("host_")
+        || name.starts_with("c_ffi_")
+}
+
+fn inspect_p1_ir_ident(name: &str, state: &mut P1ProgramScanState) {
+    if is_zone_b_dynamic_heap_ident(name) {
+        state.has_dynamic_heap = true;
+    }
+    if matches!(
+        name,
+        "Untrusted" | "app_host" | "zone_c" | "ZoneC" | "HostAdapter" | "HostFfi"
+    ) || is_host_ffi_port_name(name)
+    {
+        state.uses_host_ffi = true;
+    }
+    if matches!(name, "core_m0" | "zone_a" | "ZoneA") {
+        state.explicit_zone_a = true;
+    }
+}
+
+fn inspect_p1_ir_type(ty: &Type, state: &mut P1ProgramScanState) {
+    match ty {
+        Type::Int | Type::Bool => {}
+        Type::Named(name) => {
+            inspect_p1_ir_ident(name, state);
+        }
+        Type::Generic { name, args } => {
+            inspect_p1_ir_ident(name, state);
+            for arg in args {
+                inspect_p1_ir_type(arg, state);
+            }
+        }
+    }
+}
+
+fn inspect_p1_ir_block(
+    block: &Block,
+    fn_name: &str,
+    fn_effects: &BTreeSet<String>,
+    declared_effects: &BTreeSet<String>,
+    state: &mut P1ProgramScanState,
+) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let {
+                ty, value, span, ..
+            }
+            | Stmt::Var {
+                ty, value, span, ..
+            } => {
+                if let Some(ann) = ty {
+                    inspect_p1_ir_type(ann, state);
+                }
+                inspect_p1_ir_expr(value, *span, fn_name, fn_effects, declared_effects, state);
+            }
+            Stmt::Assign { value, span, .. } | Stmt::Return { value, span } => {
+                inspect_p1_ir_expr(value, *span, fn_name, fn_effects, declared_effects, state);
+            }
+            Stmt::For {
+                start,
+                end,
+                body,
+                span,
+                ..
+            } => {
+                inspect_p1_ir_expr(start, *span, fn_name, fn_effects, declared_effects, state);
+                inspect_p1_ir_expr(end, *span, fn_name, fn_effects, declared_effects, state);
+                inspect_p1_ir_block(body, fn_name, fn_effects, declared_effects, state);
+            }
+            Stmt::Expr { expr, span } => {
+                inspect_p1_ir_expr(expr, *span, fn_name, fn_effects, declared_effects, state);
+            }
+        }
+    }
+    if let Some(tail) = &block.tail {
+        inspect_p1_ir_expr(tail, block.span, fn_name, fn_effects, declared_effects, state);
+    }
+}
+
+fn inspect_p1_ir_expr(
+    expr: &Expr,
+    span: Span,
+    fn_name: &str,
+    fn_effects: &BTreeSet<String>,
+    declared_effects: &BTreeSet<String>,
+    state: &mut P1ProgramScanState,
+) {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_) => {}
+        Expr::Var(name) => {
+            if name == "decide" {
+                state.ast_decide_holes += 1;
+            }
+            inspect_p1_ir_ident(name, state);
+        }
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
+            inspect_p1_ir_expr(inner, span, fn_name, fn_effects, declared_effects, state);
+        }
+        Expr::BinOp { lhs, rhs, .. } => {
+            inspect_p1_ir_expr(lhs, span, fn_name, fn_effects, declared_effects, state);
+            inspect_p1_ir_expr(rhs, span, fn_name, fn_effects, declared_effects, state);
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            inspect_p1_ir_expr(cond, span, fn_name, fn_effects, declared_effects, state);
+            inspect_p1_ir_expr(then_expr, span, fn_name, fn_effects, declared_effects, state);
+            inspect_p1_ir_expr(else_expr, span, fn_name, fn_effects, declared_effects, state);
+        }
+        Expr::Call { name, args } => {
+            if name == "decide" {
+                state.ast_decide_holes += 1;
+            }
+            inspect_p1_ir_ident(name, state);
+            if is_unmediated_ffi_ident(name) {
+                state.uses_host_ffi = true;
+                state.raw_ffi_sites.push((
+                    span.line.max(1),
+                    span.col.max(1),
+                    format!("unmediated host/FFI call `{name}` in `{fn_name}`"),
+                ));
+            }
+            for arg in args {
+                inspect_p1_ir_expr(arg, span, fn_name, fn_effects, declared_effects, state);
+            }
+        }
+        Expr::Perform {
+            effect_name,
+            op,
+            args,
+        } => {
+            state.effect_ports_set.insert(effect_name.clone());
+            if is_host_ffi_port_name(effect_name) {
+                state.uses_host_ffi = true;
+            } else {
+                state.has_dynamic_heap = true;
+            }
+            if !fn_effects.contains(effect_name)
+                && (declared_effects.contains(effect_name)
+                    || effect_name
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_uppercase()))
+            {
+                state.diagnostics.push(format!(
+                    "[E-EFF-UNDECLARED] line {}, col {}: function `{fn_name}` performs `{effect_name}.{op}` without declaring effect `{effect_name}`",
+                    span.line.max(1),
+                    span.col.max(1)
+                ));
+            }
+            for arg in args {
+                inspect_p1_ir_expr(arg, span, fn_name, fn_effects, declared_effects, state);
+            }
+        }
+        Expr::RecordLit { type_name, fields } => {
+            inspect_p1_ir_ident(type_name, state);
+            for (_, val) in fields {
+                inspect_p1_ir_expr(val, span, fn_name, fn_effects, declared_effects, state);
+            }
+        }
+        Expr::FieldAccess { target, .. } => {
+            inspect_p1_ir_expr(target, span, fn_name, fn_effects, declared_effects, state);
+        }
+        Expr::EnumVariant { enum_name, .. } => {
+            inspect_p1_ir_ident(enum_name, state);
+        }
+        Expr::Match { scrutinee, arms } => {
+            inspect_p1_ir_expr(scrutinee, span, fn_name, fn_effects, declared_effects, state);
+            for arm in arms {
+                inspect_p1_ir_expr(
+                    &arm.body,
+                    arm.span,
+                    fn_name,
+                    fn_effects,
+                    declared_effects,
+                    state,
+                );
+            }
+        }
+        Expr::Block(block) => {
+            inspect_p1_ir_block(block, fn_name, fn_effects, declared_effects, state);
+        }
+    }
+}
+
+/// Performs P-1 Stage 3 static semantic verification and `EB-2` three-zone
+/// classification directly over a lowered [`crate::Program`] IR alongside its
+/// original source text.
+///
+/// Traverses `program.records`, `program.enums`, `program.specs`,
+/// `program.effects`, `program.functions`, and `program.designs` for nominal
+/// type coherence, effect/port containment, and `EB-2` three-zone analysis,
+/// while enforcing P-1 loop-control scoping (`E-SEM-LOOP-CONTROL-OUTSIDE-FOR`),
+/// `decide` hole counting, and Zone A FFI isolation (`E-ZONE-C-FFI-CONTAMINATION`).
+pub fn check_p1_program_to_thir(
+    program: &crate::Program,
+    source: &str,
+) -> Result<P1ThirCheckSummary, Vec<String>> {
+    let mut state = P1ProgramScanState {
+        effect_ports_set: BTreeSet::new(),
+        has_port_decl: false,
+        has_dynamic_heap: false,
+        uses_host_ffi: false,
+        explicit_zone_a: false,
+        ast_decide_holes: 0,
+        raw_ffi_sites: Vec::new(),
+        diagnostics: Vec::new(),
+    };
+
+    // 1. Traverse `program.records` and `program.enums` for nominal type coherence & zone types.
+    let mut nominal_types: BTreeSet<String> = BTreeSet::new();
+    for rec in &program.records {
+        if !nominal_types.insert(rec.name.clone()) {
+            state.diagnostics.push(format!(
+                "[E-COH-OVERLAP] line {}, col {}: duplicate nominal type declaration `{}`",
+                rec.span.line.max(1),
+                rec.span.col.max(1),
+                rec.name
+            ));
+        }
+        for field in &rec.fields {
+            inspect_p1_ir_type(&field.ty, &mut state);
+        }
+    }
+    for en in &program.enums {
+        if !nominal_types.insert(en.name.clone()) {
+            state.diagnostics.push(format!(
+                "[E-COH-OVERLAP] line {}, col {}: enum `{}` collides with an existing type declaration",
+                en.span.line.max(1),
+                en.span.col.max(1),
+                en.name
+            ));
+        }
+    }
+    for spec in &program.specs {
+        for param in &spec.params {
+            inspect_p1_ir_type(&param.ty, &mut state);
+        }
+    }
+
+    // 2. Traverse `program.effects` (P-1 `port` / `effect` declarations).
+    let mut declared_effects: BTreeSet<String> = BTreeSet::new();
+    for eff in &program.effects {
+        declared_effects.insert(eff.name.clone());
+        state.effect_ports_set.insert(eff.name.clone());
+        state.has_port_decl = true;
+        if is_host_ffi_port_name(&eff.name) {
+            state.uses_host_ffi = true;
+        } else {
+            state.has_dynamic_heap = true;
+        }
+        for op in &eff.ops {
+            for param in &op.params {
+                inspect_p1_ir_type(&param.ty, &mut state);
+            }
+            inspect_p1_ir_type(&op.ret_ty, &mut state);
+        }
+    }
+
+    // 3. Traverse `program.functions` (signatures, effect rows, and body AST).
+    for func in &program.functions {
+        for param in &func.params {
+            inspect_p1_ir_type(&param.ty, &mut state);
+        }
+        inspect_p1_ir_type(&func.ret_ty, &mut state);
+        for eff_name in &func.effects {
+            state.effect_ports_set.insert(eff_name.clone());
+            if is_host_ffi_port_name(eff_name) {
+                state.uses_host_ffi = true;
+            } else {
+                state.has_dynamic_heap = true;
+            }
+        }
+        inspect_p1_ir_block(
+            &func.body,
+            &func.name,
+            &func.effects,
+            &declared_effects,
+            &mut state,
+        );
+    }
+
+    // 4. Traverse `program.designs` (states, transitions, and `always`/`keep`/`never` specs).
+    let empty_effects: BTreeSet<String> = BTreeSet::new();
+    for design in &program.designs {
+        for st in &design.states {
+            inspect_p1_ir_type(&st.ty, &mut state);
+        }
+        for tr in &design.transitions {
+            inspect_p1_ir_type(&tr.param_ty, &mut state);
+            if let Some(guard) = &tr.guard {
+                inspect_p1_ir_expr(
+                    guard,
+                    tr.span,
+                    &design.name,
+                    &empty_effects,
+                    &declared_effects,
+                    &mut state,
+                );
+            }
+            for (_, val_expr) in &tr.updates {
+                inspect_p1_ir_expr(
+                    val_expr,
+                    tr.span,
+                    &design.name,
+                    &empty_effects,
+                    &declared_effects,
+                    &mut state,
+                );
+            }
+        }
+        for spec_item in &design.specs {
+            match spec_item {
+                crate::DesignSpecItem::Must(expr) => {
+                    inspect_p1_ir_expr(
+                        expr,
+                        design.span,
+                        &design.name,
+                        &empty_effects,
+                        &declared_effects,
+                        &mut state,
+                    );
+                }
+                crate::DesignSpecItem::ConservesSingle(_)
+                | crate::DesignSpecItem::ConservesPair(_, _) => {}
+            }
+        }
+    }
+
+    // 5. Source-level lexical pass for loop control (`break`/`continue` in `for`),
+    //    `decide` hole counting, and raw FFI/unsafe/pointer syntax checks.
+    let tokens = tokenize_p1_source(source);
     let mut scopes: Vec<P1ScopeKind> = Vec::new();
     let mut pending_scope: Option<P1ScopeKind> = None;
     let mut loop_control_valid = true;
-    let mut decide_holes: usize = 0;
-    let mut effect_ports_set: BTreeSet<String> = BTreeSet::new();
-    let mut has_port_decl = false;
-    let mut has_dynamic_heap = false;
-    let mut uses_host_ffi = false;
-    let mut explicit_zone_a = false;
-    let mut raw_ffi_sites: Vec<(usize, usize, String)> = Vec::new();
-    let mut diagnostics: Vec<String> = Vec::new();
+    let mut source_decide_holes: usize = 0;
+    let mut seen_ffi_coords: BTreeSet<(usize, usize)> = state
+        .raw_ffi_sites
+        .iter()
+        .map(|(line, col, _)| (*line, *col))
+        .collect();
 
     for (idx, tok) in tokens.iter().enumerate() {
         let prev_is_dot = idx > 0 && tokens[idx - 1].kind == P1TokKind::Dot;
@@ -3555,12 +3886,14 @@ pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<S
                 }) = tokens.get(idx + 1)
                 {
                     if matches!(mutability.as_str(), "const" | "mut") {
-                        uses_host_ffi = true;
-                        raw_ffi_sites.push((
-                            tok.line,
-                            tok.col,
-                            format!("raw pointer `*{mutability}`"),
-                        ));
+                        state.uses_host_ffi = true;
+                        if seen_ffi_coords.insert((tok.line, tok.col)) {
+                            state.raw_ffi_sites.push((
+                                tok.line,
+                                tok.col,
+                                format!("raw pointer `*{mutability}`"),
+                            ));
+                        }
                     }
                 }
             }
@@ -3573,7 +3906,7 @@ pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<S
                         "break" | "continue" => {
                             if !is_inside_for_loop(&scopes) {
                                 loop_control_valid = false;
-                                diagnostics.push(format!(
+                                state.diagnostics.push(format!(
                                     "[E-SEM-LOOP-CONTROL-OUTSIDE-FOR] line {}, col {}: `{name}` is only allowed inside a `for` loop scope",
                                     tok.line, tok.col
                                 ));
@@ -3602,7 +3935,7 @@ pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<S
                             if is_legacy_decide_fn {
                                 pending_scope = Some(P1ScopeKind::FnBoundary);
                             } else {
-                                decide_holes += 1;
+                                source_decide_holes += 1;
                             }
                         }
                         "port" | "effect" => {
@@ -3611,13 +3944,13 @@ pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<S
                                 ..
                             }) = tokens.get(idx + 1)
                             {
-                                effect_ports_set.insert(port_name.clone());
-                                has_port_decl = true;
+                                state.effect_ports_set.insert(port_name.clone());
+                                state.has_port_decl = true;
                                 pending_scope = Some(P1ScopeKind::PortDecl);
                                 if is_host_ffi_port_name(port_name) {
-                                    uses_host_ffi = true;
+                                    state.uses_host_ffi = true;
                                 } else {
-                                    has_dynamic_heap = true;
+                                    state.has_dynamic_heap = true;
                                 }
                             }
                         }
@@ -3633,11 +3966,11 @@ pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<S
                                     .next()
                                     .is_some_and(|c| c.is_ascii_uppercase())
                                 {
-                                    effect_ports_set.insert(eff_name.clone());
+                                    state.effect_ports_set.insert(eff_name.clone());
                                     if is_host_ffi_port_name(eff_name) {
-                                        uses_host_ffi = true;
+                                        state.uses_host_ffi = true;
                                     } else {
-                                        has_dynamic_heap = true;
+                                        state.has_dynamic_heap = true;
                                     }
                                     scan += 1;
                                     if matches!(
@@ -3654,7 +3987,7 @@ pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<S
                             }
                         }
                         "bind" => {
-                            has_dynamic_heap = true;
+                            state.has_dynamic_heap = true;
                             pending_scope = None;
                         }
                         "type" | "unit" | "always" | "keep" | "never" | "check" | "match"
@@ -3664,29 +3997,35 @@ pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<S
                             }
                         }
                         "core_m0" | "zone_a" | "ZoneA" => {
-                            explicit_zone_a = true;
+                            state.explicit_zone_a = true;
                         }
                         "Untrusted" | "app_host" | "zone_c" | "ZoneC" | "HostAdapter"
                         | "HostFfi" => {
-                            uses_host_ffi = true;
+                            state.uses_host_ffi = true;
                         }
                         "extern" | "unsafe" => {
-                            uses_host_ffi = true;
-                            raw_ffi_sites.push((tok.line, tok.col, format!("`{name}`")));
+                            state.uses_host_ffi = true;
+                            if seen_ffi_coords.insert((tok.line, tok.col)) {
+                                state
+                                    .raw_ffi_sites
+                                    .push((tok.line, tok.col, format!("`{name}`")));
+                            }
                         }
                         _ => {
                             if is_zone_b_dynamic_heap_ident(name) {
-                                has_dynamic_heap = true;
+                                state.has_dynamic_heap = true;
                             }
                             if !is_inside_port_decl(&scopes)
                                 && is_unmediated_ffi_or_host_call(name, tokens.get(idx + 1))
                             {
-                                uses_host_ffi = true;
-                                raw_ffi_sites.push((
-                                    tok.line,
-                                    tok.col,
-                                    format!("unmediated host/FFI call `{name}`"),
-                                ));
+                                state.uses_host_ffi = true;
+                                if seen_ffi_coords.insert((tok.line, tok.col)) {
+                                    state.raw_ffi_sites.push((
+                                        tok.line,
+                                        tok.col,
+                                        format!("unmediated host/FFI call `{name}`"),
+                                    ));
+                                }
                             }
                         }
                     }
@@ -3700,45 +4039,73 @@ pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<S
         }
     }
 
-    let zone = if explicit_zone_a {
+    let decide_holes = source_decide_holes.max(state.ast_decide_holes);
+
+    let zone = if state.explicit_zone_a {
         crate::v27_unified_direct_lower::Eb2ExecutionZone::ZoneACoreM0
     } else {
-        crate::v27_unified_direct_lower::classify_eb2_zone(has_dynamic_heap, uses_host_ffi)
+        crate::v27_unified_direct_lower::classify_eb2_zone(
+            state.has_dynamic_heap,
+            state.uses_host_ffi,
+        )
     };
 
-    let zone_a_ffi_violation = (explicit_zone_a && uses_host_ffi)
-        || (!has_port_decl && !raw_ffi_sites.is_empty())
-        || raw_ffi_sites.iter().any(|(_, _, desc)| {
+    let zone_a_ffi_violation = (state.explicit_zone_a && state.uses_host_ffi)
+        || (!state.has_port_decl && !state.raw_ffi_sites.is_empty())
+        || state.raw_ffi_sites.iter().any(|(_, _, desc)| {
             desc.contains("`extern`")
                 || desc.contains("`unsafe`")
                 || desc.contains("raw pointer")
         });
 
     if zone_a_ffi_violation {
-        if raw_ffi_sites.is_empty() {
-            diagnostics.push(
+        if state.raw_ffi_sites.is_empty() {
+            state.diagnostics.push(
                 "[E-ZONE-C-FFI-CONTAMINATION] Zone A (`core_m0`) code must not invoke or depend on Zone C host/FFI boundaries"
                     .to_string(),
             );
         } else {
-            for (line, col, desc) in &raw_ffi_sites {
-                diagnostics.push(format!(
+            for (line, col, desc) in &state.raw_ffi_sites {
+                state.diagnostics.push(format!(
                     "[E-ZONE-C-FFI-CONTAMINATION] line {line}, col {col}: {desc} is forbidden in Zone A (`core_m0`); isolate host/FFI access behind a Zone C `port` and `Untrusted<T>`"
                 ));
             }
         }
     }
 
-    if diagnostics.is_empty() {
+    if state.diagnostics.is_empty() {
         Ok(P1ThirCheckSummary {
             zone,
             loop_control_valid,
             decide_holes,
-            effect_ports: effect_ports_set.into_iter().collect(),
-            diagnostics,
+            effect_ports: state.effect_ports_set.into_iter().collect(),
+            diagnostics: state.diagnostics,
         })
     } else {
-        Err(diagnostics)
+        Err(state.diagnostics)
+    }
+}
+
+/// Performs P-1 Stage 3 static semantic verification and `EB-2` three-zone
+/// classification on Gift P-1 source text by lowering via
+/// [`crate::v27_unified_direct_lower::lower_p1_source_direct`] and delegating
+/// to [`check_p1_program_to_thir`].
+pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<String>> {
+    match crate::v27_unified_direct_lower::lower_p1_source_direct(source) {
+        Ok(program) => check_p1_program_to_thir(&program, source),
+        Err(_) => {
+            let empty_program = Program {
+                module: None,
+                uses: Vec::new(),
+                records: Vec::new(),
+                enums: Vec::new(),
+                specs: Vec::new(),
+                effects: Vec::new(),
+                designs: Vec::new(),
+                functions: Vec::new(),
+            };
+            check_p1_program_to_thir(&empty_program, source)
+        }
     }
 }
 
@@ -4260,7 +4627,7 @@ mod tests {
 
 #[cfg(test)]
 mod p1_thir_checker_tests {
-    use super::{P1ThirCheckSummary, check_p1_source_to_thir};
+    use super::{P1ThirCheckSummary, check_p1_program_to_thir, check_p1_source_to_thir};
     use crate::v27_unified_direct_lower::Eb2ExecutionZone;
 
     #[test]
@@ -4442,6 +4809,39 @@ mod p1_thir_checker_tests {
                 .iter()
                 .any(|d| d.contains("E-ZONE-C-FFI-CONTAMINATION")),
             "expected E-ZONE-C-FFI-CONTAMINATION, got: {unsafe_errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_p1_program_to_thir_traverses_typed_ir_directly() {
+        let src = r#"
+type Order { id: Int, amount: Int }
+type Status = Open | Closed
+port audit_log(msg: Str) -> Unit
+fn settle(o: Order) -> Int ! audit_log {
+    o.amount + 1
+}
+always non_negative {
+    1 >= 0
+}
+"#;
+        let program = crate::v27_unified_direct_lower::lower_p1_source_direct(src)
+            .expect("canonical P-1 source must lower to Program IR");
+        let summary = check_p1_program_to_thir(&program, "")
+            .expect("typed Program IR must pass P-1 Stage 3 THIR without relying on source text");
+        assert_eq!(summary.zone, Eb2ExecutionZone::ZoneBDistM2);
+        assert!(summary.loop_control_valid);
+        assert_eq!(summary.effect_ports, vec!["audit_log".to_string()]);
+        assert!(summary.diagnostics.is_empty());
+
+        // Duplicate nominal type in Program IR must be caught via structured traversal.
+        let mut dup_program = program.clone();
+        dup_program.records.push(program.records[0].clone());
+        let dup_errs = check_p1_program_to_thir(&dup_program, "")
+            .expect_err("duplicate record in Program IR must fail with E-COH-OVERLAP");
+        assert!(
+            dup_errs.iter().any(|d| d.contains("E-COH-OVERLAP")),
+            "expected E-COH-OVERLAP, got: {dup_errs:?}"
         );
     }
 }

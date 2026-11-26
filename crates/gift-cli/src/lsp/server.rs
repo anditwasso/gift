@@ -1195,6 +1195,370 @@ pub fn escape_json_string(input: &str) -> String {
 }
 
 // ============================================================================
+// P-1 Zero-Dependency JSON-RPC 2.0 Stdio LSP Loop (E-03 / ADR-072 / ADR-073)
+// ============================================================================
+
+const P1_HOVER_MARKDOWN: &str = "\
+**Gift P-1 Zero-Overload Surface (22 Keywords & EB-2 Three-Zone Architecture)**\n\n\
+- **16 Global Keywords**: `type`, `fn`, `port`, `unit`, `bind`, `always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `decide`, `true`, `false`\n\
+- **4 Contextual Keywords**: `in`, `by`, `within`, `round`\n\
+- **2 Loop-Domain Keywords**: `break`, `continue`\n\n\
+**EB-2 Three-Zone Execution Model**:\n\
+- **Zone A (`core_m0`)**: Pure `#![no_std]`, zero dynamic heap allocation, <= 16 KiB stack bound, Wall-2 GFC1 verified.\n\
+- **Zone B (`dynamic_heap`)**: Deterministic managed collections (`BTreeMap`/`BTreeSet`/`Vec`) with bounded fuel.\n\
+- **Zone C (`app_host` / `Untrusted`)**: Explicit `port` / `bind` host FFI boundary isolated from Zone A.";
+
+fn p1_escape_json(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                use std::fmt::Write as _;
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn p1_skip_ws(bytes: &[u8], mut idx: usize) -> usize {
+    while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
+        idx += 1;
+    }
+    idx
+}
+
+fn p1_parse_json_string_at(s: &str, start: usize) -> Option<(String, usize)> {
+    let bytes = s.as_bytes();
+    if bytes.get(start) != Some(&b'"') {
+        return None;
+    }
+    let mut i = start + 1;
+    let mut out = String::new();
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => return Some((out, i + 1)),
+            b'\\' => {
+                i += 1;
+                let esc = *bytes.get(i)?;
+                i += 1;
+                match esc {
+                    b'"' => out.push('"'),
+                    b'\\' => out.push('\\'),
+                    b'/' => out.push('/'),
+                    b'b' => out.push('\u{0008}'),
+                    b'f' => out.push('\u{000c}'),
+                    b'n' => out.push('\n'),
+                    b'r' => out.push('\r'),
+                    b't' => out.push('\t'),
+                    b'u' => {
+                        let hex = s.get(i..i + 4)?;
+                        let code = u32::from_str_radix(hex, 16).ok()?;
+                        if let Some(ch) = char::from_u32(code) {
+                            out.push(ch);
+                        }
+                        i += 4;
+                    }
+                    other => out.push(other as char),
+                }
+            }
+            _ => {
+                let ch = s[i..].chars().next()?;
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+    None
+}
+
+fn p1_parse_json_string_value(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let (val, end) = p1_parse_json_string_at(trimmed, 0)?;
+    if trimmed[end..].trim().is_empty() {
+        Some(val)
+    } else {
+        None
+    }
+}
+
+fn p1_skip_json_value(s: &str, start: usize) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let first = *bytes.get(start)?;
+    match first {
+        b'"' => {
+            let (_str_val, end) = p1_parse_json_string_at(s, start)?;
+            Some(end)
+        }
+        b'{' | b'[' => {
+            let mut i = start;
+            let mut depth: usize = 0;
+            let mut in_string = false;
+            while i < bytes.len() {
+                let b = bytes[i];
+                if in_string {
+                    if b == b'\\' {
+                        i = (i + 2).min(bytes.len());
+                        continue;
+                    }
+                    if b == b'"' {
+                        in_string = false;
+                    }
+                    i += 1;
+                    continue;
+                }
+                match b {
+                    b'"' => in_string = true,
+                    b'{' | b'[' => depth += 1,
+                    b'}' | b']' => {
+                        depth = depth.checked_sub(1)?;
+                        if depth == 0 {
+                            return Some(i + 1);
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            None
+        }
+        _ => {
+            let mut i = start;
+            while i < bytes.len()
+                && !bytes[i].is_ascii_whitespace()
+                && !matches!(bytes[i], b',' | b'}' | b']')
+            {
+                i += 1;
+            }
+            if i > start { Some(i) } else { None }
+        }
+    }
+}
+
+fn p1_find_top_level_field<'a>(obj_json: &'a str, target_key: &str) -> Option<&'a str> {
+    let bytes = obj_json.as_bytes();
+    let mut i = p1_skip_ws(bytes, 0);
+    if bytes.get(i) != Some(&b'{') {
+        return None;
+    }
+    i += 1;
+
+    loop {
+        i = p1_skip_ws(bytes, i);
+        if bytes.get(i) == Some(&b'}') {
+            return None;
+        }
+        let (key, next_i) = p1_parse_json_string_at(obj_json, i)?;
+        i = p1_skip_ws(bytes, next_i);
+        if bytes.get(i) != Some(&b':') {
+            return None;
+        }
+        i = p1_skip_ws(bytes, i + 1);
+        let val_start = i;
+        let val_end = p1_skip_json_value(obj_json, val_start)?;
+        if key == target_key {
+            return Some(&obj_json[val_start..val_end]);
+        }
+        i = p1_skip_ws(bytes, val_end);
+        match bytes.get(i) {
+            Some(&b',') => i += 1,
+            Some(&b'}') => return None,
+            _ => return None,
+        }
+    }
+}
+
+fn p1_last_array_element(arr_json: &str) -> Option<&str> {
+    let bytes = arr_json.as_bytes();
+    let mut i = p1_skip_ws(bytes, 0);
+    if bytes.get(i) != Some(&b'[') {
+        return None;
+    }
+    i += 1;
+
+    let mut last: Option<&str> = None;
+    loop {
+        i = p1_skip_ws(bytes, i);
+        if bytes.get(i) == Some(&b']') {
+            return last;
+        }
+        let elem_start = i;
+        let elem_end = p1_skip_json_value(arr_json, elem_start)?;
+        last = Some(&arr_json[elem_start..elem_end]);
+        i = p1_skip_ws(bytes, elem_end);
+        match bytes.get(i) {
+            Some(&b',') => i += 1,
+            Some(&b']') => return last,
+            _ => return None,
+        }
+    }
+}
+
+fn p1_module_name_from_uri(uri: &str) -> String {
+    let tail = uri.rsplit('/').next().unwrap_or("p1_lsp_doc");
+    let stem = tail.strip_suffix(".gift").unwrap_or(tail);
+    if stem.is_empty() {
+        "p1_lsp_doc".to_string()
+    } else {
+        stem.to_string()
+    }
+}
+
+fn p1_parse_diag_parts(raw: &str) -> (usize, usize, String, String) {
+    let mut parts = raw.splitn(4, ':');
+    if let (Some(p0), Some(p1), Some(p2), Some(p3)) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    {
+        if let (Ok(line1), Ok(col1)) = (p1.trim().parse::<usize>(), p2.trim().parse::<usize>()) {
+            return (
+                line1.saturating_sub(1),
+                col1.saturating_sub(1),
+                p0.trim().to_string(),
+                p3.trim().to_string(),
+            );
+        }
+    }
+
+    if let Some((code, msg)) = raw.split_once(':') {
+        let code_trimmed = code.trim();
+        if code_trimmed.starts_with("E-") {
+            return (0, 0, code_trimmed.to_string(), msg.trim().to_string());
+        }
+    }
+
+    (0, 0, "E-P1-CHECK".to_string(), raw.trim().to_string())
+}
+
+fn p1_build_publish_diagnostics(uri: &str, text: &str) -> String {
+    let module_name = p1_module_name_from_uri(uri);
+    let diag_items = match gift_v1_frontend::spine_driver::spine_p1_check_source(&module_name, text)
+    {
+        Ok(_report) => String::new(),
+        Err(errs) => {
+            let mut items = Vec::with_capacity(errs.len());
+            for raw in errs {
+                let (line, col, code, msg) = p1_parse_diag_parts(&raw);
+                let end_col = col.saturating_add(1);
+                items.push(format!(
+                    r#"{{"range":{{"start":{{"line":{line},"character":{col}}},"end":{{"line":{line},"character":{end_col}}}}},"severity":1,"code":"{}","source":"gift-p1-lsp","message":"{}"}}"#,
+                    p1_escape_json(&code),
+                    p1_escape_json(&msg)
+                ));
+            }
+            items.join(",")
+        }
+    };
+
+    format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{{"uri":"{}","diagnostics":[{diag_items}]}}}}"#,
+        p1_escape_json(uri)
+    )
+}
+
+fn p1_is_exit_notification(raw_json: &str) -> bool {
+    p1_find_top_level_field(raw_json, "method")
+        .and_then(p1_parse_json_string_value)
+        .as_deref()
+        == Some("exit")
+}
+
+/// Zero-external-dependency JSON-RPC 2.0 message handler for the Gift P-1 LSP surface.
+///
+/// Handles `initialize`, `textDocument/didOpen`, `textDocument/didChange` (real-time
+/// `spine_p1_check_source` diagnostics), `textDocument/hover` (P-1 22 keywords & EB-2
+/// 3-zone documentation), `shutdown`, and `exit`.
+pub fn handle_p1_jsonrpc_message(raw_json: &str) -> Option<String> {
+    let trimmed = raw_json.trim();
+    if !trimmed.starts_with('{') || !trimmed.ends_with('}') {
+        return Some(
+            r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error: expected JSON object"}}"#
+                .to_string(),
+        );
+    }
+
+    let id_raw = p1_find_top_level_field(trimmed, "id");
+    let id_json = id_raw.unwrap_or("null");
+    let method = p1_find_top_level_field(trimmed, "method")
+        .and_then(p1_parse_json_string_value)
+        .unwrap_or_default();
+    let params = p1_find_top_level_field(trimmed, "params");
+
+    match method.as_str() {
+        "initialize" => Some(format!(
+            r#"{{"jsonrpc":"2.0","id":{id_json},"result":{{"capabilities":{{"textDocumentSync":1,"hoverProvider":true}},"serverInfo":{{"name":"gift-p1-lsp","version":"0.1.0"}}}}}}"#
+        )),
+        "initialized" | "exit" => None,
+        "textDocument/didOpen" => {
+            let td = params.and_then(|p| p1_find_top_level_field(p, "textDocument"))?;
+            let uri = p1_find_top_level_field(td, "uri").and_then(p1_parse_json_string_value)?;
+            let text =
+                p1_find_top_level_field(td, "text").and_then(p1_parse_json_string_value)?;
+            Some(p1_build_publish_diagnostics(&uri, &text))
+        }
+        "textDocument/didChange" => {
+            let p = params?;
+            let td = p1_find_top_level_field(p, "textDocument")?;
+            let uri = p1_find_top_level_field(td, "uri").and_then(p1_parse_json_string_value)?;
+            let changes = p1_find_top_level_field(p, "contentChanges")?;
+            let last_change = p1_last_array_element(changes)?;
+            let text = p1_find_top_level_field(last_change, "text")
+                .and_then(p1_parse_json_string_value)?;
+            Some(p1_build_publish_diagnostics(&uri, &text))
+        }
+        "textDocument/hover" => Some(format!(
+            r#"{{"jsonrpc":"2.0","id":{id_json},"result":{{"contents":{{"kind":"markdown","value":"{}"}}}}}}"#,
+            p1_escape_json(P1_HOVER_MARKDOWN)
+        )),
+        "shutdown" => Some(format!(r#"{{"jsonrpc":"2.0","id":{id_json},"result":null}}"#)),
+        "" => id_raw.map(|id| {
+            format!(
+                r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32600,"message":"Invalid Request: missing method"}}}}"#
+            )
+        }),
+        other => id_raw.map(|id| {
+            format!(
+                r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32601,"message":"Method not found: {}"}}}}"#,
+                p1_escape_json(other)
+            )
+        }),
+    }
+}
+
+/// Runs the P-1 JSON-RPC 2.0 `Content-Length: N\r\n\r\n<payload>` loop over any `BufRead`/`Write`.
+pub fn run_p1_stdio_loop_io<R: BufRead, W: Write>(mut reader: R, mut writer: W) -> io::Result<()> {
+    loop {
+        let Some(payload) = read_lsp_frame(&mut reader)? else {
+            break;
+        };
+        if p1_is_exit_notification(&payload) {
+            let _ = handle_p1_jsonrpc_message(&payload);
+            break;
+        }
+        if let Some(response) = handle_p1_jsonrpc_message(&payload) {
+            write_lsp_frame(&mut writer, &response)?;
+            writer.flush()?;
+        }
+    }
+    Ok(())
+}
+
+/// Runs the real `stdin`/`stdout` `Content-Length: N\r\n\r\n<payload>` JSON-RPC 2.0 event loop
+/// for the Gift P-1 Language Server until `exit` or EOF.
+pub fn run_stdio_lsp_loop() -> std::io::Result<()> {
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let reader = io::BufReader::new(stdin.lock());
+    let writer = stdout.lock();
+    run_p1_stdio_loop_io(reader, writer)
+}
+
+// ============================================================================
 // Unit & End-to-End Framed Session Tests
 // ============================================================================
 
@@ -1437,5 +1801,145 @@ main() = 1
         );
         let bad_resp = server.handle_message(&bad_msg);
         assert!(bad_resp[0].contains("E-SYN-CTOR-REQUIRES-PARENS"), "expected FE-01 error: {}", bad_resp[0]);
+    }
+
+    #[test]
+    fn p1_jsonrpc_initialize_didopen_ok_and_error_diagnostics() {
+        // 1. initialize
+        let init_req = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}"#;
+        let init_resp = handle_p1_jsonrpc_message(init_req)
+            .expect("initialize must return JSON-RPC response");
+        assert!(init_resp.contains(r#""id":1"#), "init: {init_resp}");
+        assert!(
+            init_resp.contains(r#""hoverProvider":true"#),
+            "init: {init_resp}"
+        );
+        assert!(
+            init_resp.contains(r#""name":"gift-p1-lsp""#),
+            "init: {init_resp}"
+        );
+
+        // 2. didOpen with valid P-1 source -> empty diagnostics
+        let valid_p1 = "\
+type Order(id: Int, amount: Int)
+
+unit Vault {
+    balance: Int = 0
+    always balance >= 0
+    keep balance >= old(balance)
+    never balance < 0
+}
+
+fn settle(o: Order) -> Int {
+    bind fee = 5
+    for i in 0..4 {
+        check i < 4
+        bind step = 1
+    }
+    when o.amount > fee {
+        o.amount - fee
+    } else {
+        0
+    }
+}
+";
+        let open_ok = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///p1/vault.gift","languageId":"gift","version":1,"text":"{}"}}}}}}"#,
+            p1_escape_json(valid_p1)
+        );
+        let ok_resp = handle_p1_jsonrpc_message(&open_ok)
+            .expect("didOpen must return publishDiagnostics");
+        assert!(
+            ok_resp.contains(r#""method":"textDocument/publishDiagnostics""#),
+            "ok_resp: {ok_resp}"
+        );
+        assert!(
+            ok_resp.contains(r#""uri":"file:///p1/vault.gift""#),
+            "ok_resp: {ok_resp}"
+        );
+        assert!(
+            ok_resp.contains(r#""diagnostics":[]"#),
+            "expected empty diagnostics for valid P-1 source: {ok_resp}"
+        );
+
+        // 3. didOpen with invalid P-1 source (forbidden `@` and `;`) -> non-empty error diagnostics
+        let bad_p1 = "@pure\nfn bad() -> Int {\n    bind x = 1;\n    x\n}\n";
+        let open_bad = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///p1/bad.gift","languageId":"gift","version":1,"text":"{}"}}}}}}"#,
+            p1_escape_json(bad_p1)
+        );
+        let bad_resp = handle_p1_jsonrpc_message(&open_bad)
+            .expect("didOpen error must return publishDiagnostics");
+        assert!(
+            bad_resp.contains(r#""method":"textDocument/publishDiagnostics""#),
+            "bad_resp: {bad_resp}"
+        );
+        assert!(
+            !bad_resp.contains(r#""diagnostics":[]"#),
+            "expected non-empty diagnostics for invalid P-1 source: {bad_resp}"
+        );
+        assert!(
+            bad_resp.contains(r#""severity":1"#),
+            "expected error severity in diagnostics: {bad_resp}"
+        );
+
+        // 4. didChange, hover (P-1 22 keywords + 3 zones), shutdown, exit
+        let change_ok = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"file:///p1/bad.gift","version":2}},"contentChanges":[{{"text":"{}"}}]}}}}"#,
+            p1_escape_json(valid_p1)
+        );
+        let change_resp = handle_p1_jsonrpc_message(&change_ok)
+            .expect("didChange must return publishDiagnostics");
+        assert!(
+            change_resp.contains(r#""diagnostics":[]"#),
+            "expected clean diagnostics after didChange fix: {change_resp}"
+        );
+
+        let hover_req = r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///p1/vault.gift"},"position":{"line":0,"character":1}}}"#;
+        let hover_resp =
+            handle_p1_jsonrpc_message(hover_req).expect("hover must return markdown docs");
+        assert!(hover_resp.contains("16 Global Keywords"), "hover: {hover_resp}");
+        assert!(hover_resp.contains("Zone A"), "hover: {hover_resp}");
+        assert!(hover_resp.contains("Zone C"), "hover: {hover_resp}");
+
+        let shutdown_resp = handle_p1_jsonrpc_message(
+            r#"{"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}"#,
+        )
+        .expect("shutdown must return null result");
+        assert_eq!(
+            shutdown_resp,
+            r#"{"jsonrpc":"2.0","id":3,"result":null}"#
+        );
+        assert_eq!(
+            handle_p1_jsonrpc_message(r#"{"jsonrpc":"2.0","method":"exit","params":null}"#),
+            None
+        );
+    }
+
+    #[test]
+    fn p1_framed_stdio_loop_roundtrip_initialize_didopen_shutdown_exit() {
+        let mut input = String::new();
+        input.push_str(&frame(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        ));
+        input.push_str(&frame(
+            r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///p1/bad.gift","text":"@bad\nfn f() -> Int { 1; }"}}}"#,
+        ));
+        input.push_str(&frame(
+            r#"{"jsonrpc":"2.0","id":2,"method":"shutdown","params":null}"#,
+        ));
+        input.push_str(&frame(
+            r#"{"jsonrpc":"2.0","method":"exit","params":null}"#,
+        ));
+
+        let mut output: Vec<u8> = Vec::new();
+        run_p1_stdio_loop_io(Cursor::new(input.into_bytes()), &mut output)
+            .expect("P-1 framed stdio loop must succeed");
+        let frames = read_all_frames(&output);
+        assert_eq!(frames.len(), 3, "expected init + diagnostics + shutdown");
+        assert!(frames[0].contains(r#""name":"gift-p1-lsp""#));
+        assert!(frames[1].contains(r#""method":"textDocument/publishDiagnostics""#));
+        assert!(!frames[1].contains(r#""diagnostics":[]"#));
+        assert_eq!(frames[2], r#"{"jsonrpc":"2.0","id":2,"result":null}"#);
     }
 }
