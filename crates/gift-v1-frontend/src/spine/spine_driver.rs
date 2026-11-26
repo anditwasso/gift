@@ -856,6 +856,16 @@ pub struct SpineP1FullReport {
     pub proof_erased_checks: usize,
     /// Total struct/state padding bytes eliminated by zero-padding alignment field reordering.
     pub layout_padding_bytes_saved: usize,
+    /// Number of bounded `Text` fields/bindings lowered to inline SSO `CompactString` / fixed stack buffers.
+    pub sso_strings_inlined: usize,
+    /// Number of fixed-scale `Decimal` fields/bindings lowered to zero-overhead scaled `i64`.
+    pub scaled_i64_decimals: usize,
+    /// Number of oversized enum variants automatically boxed to prevent enum size blowup.
+    pub auto_boxed_enum_variants: usize,
+    /// Number of small bounded `Map` collections lowered to stack-allocated small maps.
+    pub small_stack_maps: usize,
+    /// Number of iterator pipelines fused into single-pass zero-allocation loops.
+    pub fused_iter_pipelines: usize,
 }
 
 /// Reorders record fields and design state fields in a cloned [`Program`] to match
@@ -879,10 +889,16 @@ fn apply_layout_plan_to_program(
 
     for rec in &mut optimized.records {
         if let Some(order) = record_orders.get(rec.name.as_str()) {
+            let field_indices: std::collections::BTreeMap<&str, usize> = rec
+                .fields
+                .iter()
+                .enumerate()
+                .map(|(idx, f)| (f.name.as_str(), idx))
+                .collect();
             let mut reordered = Vec::with_capacity(rec.fields.len());
             for field_name in order {
-                if let Some(f) = rec.fields.iter().find(|f| f.name == *field_name) {
-                    reordered.push(f.clone());
+                if let Some(&idx) = field_indices.get(*field_name) {
+                    reordered.push(rec.fields[idx].clone());
                 }
             }
             if reordered.len() == rec.fields.len() {
@@ -908,10 +924,16 @@ fn apply_layout_plan_to_program(
 
     for design in &mut optimized.designs {
         if let Some(order) = design_orders.get(design.name.as_str()) {
+            let state_indices: std::collections::BTreeMap<&str, usize> = design
+                .states
+                .iter()
+                .enumerate()
+                .map(|(idx, st)| (st.name.as_str(), idx))
+                .collect();
             let mut reordered = Vec::with_capacity(design.states.len());
             for state_name in order {
-                if let Some(st) = design.states.iter().find(|st| st.name == *state_name) {
-                    reordered.push(st.clone());
+                if let Some(&idx) = state_indices.get(*state_name) {
+                    reordered.push(design.states[idx].clone());
                 }
             }
             if reordered.len() == design.states.len() {
@@ -1215,6 +1237,29 @@ fn spine_p1_check_source_with_ir(
             )
         });
 
+    // Stage 5C: Wave Y Full 8-Family Type Representation Synthesis & Closure/Iterator Fusion
+    let (
+        sso_strings_inlined,
+        scaled_i64_decimals,
+        auto_boxed_enum_variants,
+        small_stack_maps,
+        fused_iter_pipelines,
+    ) = if let Some(program) = program_ir.as_ref() {
+        let repr_plan =
+            crate::p1_type_representation_synth::synthesize_p1_type_representations(program);
+        let fusion_report =
+            crate::p1_closure_and_iter_fusion::analyze_p1_closures_and_iter_fusion(program);
+        (
+            repr_plan.sso_strings_inlined,
+            repr_plan.scaled_i64_decimals,
+            repr_plan.auto_boxed_enum_variants,
+            repr_plan.small_stack_maps,
+            fusion_report.fused_iter_pipelines,
+        )
+    } else {
+        (0, 0, 0, 0, 0)
+    };
+
     let report = SpineP1FullReport {
         hir_types: hir.type_count,
         hir_fns: hir.fn_count,
@@ -1231,6 +1276,11 @@ fn spine_p1_check_source_with_ir(
         nll_borrow_clean,
         proof_erased_checks,
         layout_padding_bytes_saved,
+        sso_strings_inlined,
+        scaled_i64_decimals,
+        auto_boxed_enum_variants,
+        small_stack_maps,
+        fused_iter_pipelines,
     };
     Ok((report, program_ir, erasure_layout_plan))
 }
@@ -1368,6 +1418,11 @@ fn settle(o: Order) -> Int {
         assert_eq!(ran.mir_opt_dce_removed, checked.mir_opt_dce_removed);
         assert_eq!(ran.proof_erased_checks, checked.proof_erased_checks);
         assert_eq!(ran.layout_padding_bytes_saved, checked.layout_padding_bytes_saved);
+        assert_eq!(ran.sso_strings_inlined, checked.sso_strings_inlined);
+        assert_eq!(ran.scaled_i64_decimals, checked.scaled_i64_decimals);
+        assert_eq!(ran.auto_boxed_enum_variants, checked.auto_boxed_enum_variants);
+        assert_eq!(ran.small_stack_maps, checked.small_stack_maps);
+        assert_eq!(ran.fused_iter_pipelines, checked.fused_iter_pipelines);
     }
 
     #[test]

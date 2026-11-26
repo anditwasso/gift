@@ -16,6 +16,8 @@ pub mod bitemporal_chisholm;
 pub mod dbsp_zset;
 #[path = "schema/epoch_migration_4d.rs"]
 pub mod epoch_migration_4d;
+#[path = "schema/p1_epoch_migration_checker.rs"]
+pub mod p1_epoch_migration_checker;
 #[path = "distributed/escrow_crdt.rs"]
 pub mod escrow_crdt;
 #[path = "distributed/gftrec01_replay.rs"]

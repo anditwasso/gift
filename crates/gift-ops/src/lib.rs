@@ -11,6 +11,7 @@
 //! - [`control_plane_rt`]：`/livez`、`/readyz`、`/metrics`、OTLP Span 与 5 阶段优雅排空
 //! - [`pitr_gdpr`]：GDPR 安全 PITR 恢复（`shred_tombstones` 强制重放 + Merkle 账本门禁）
 //! - [`pkg_resolver`]：E-08 包管理器 `gift.lock` v2、PubGrub 依赖求解器与零 RCE 构建沙箱
+//! - [`repro_build_cache`]：跨平台比特级可复现构建键与基于 `BTreeMap` 的有界 LRU 内容寻址缓存（`SPEC-M6`）
 
 
 pub mod atomic_publish;
@@ -18,6 +19,7 @@ pub mod composition_root_gen;
 pub mod control_plane_rt;
 pub mod pitr_gdpr;
 pub mod pkg_resolver;
+pub mod repro_build_cache;
 pub mod worktree_settle;
 
 

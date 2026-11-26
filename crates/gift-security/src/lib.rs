@@ -571,3 +571,4 @@ pub fn verify_ai_proposal(
 
 // v2.7 integrated modules
 pub mod zone_c_firewall;
+pub mod p1_ifc_ct_guard;

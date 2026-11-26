@@ -243,6 +243,16 @@ pub mod p1_multitarget_codegen;
 #[path = "diagrams/p1_diagram_bridge.rs"]
 pub mod p1_diagram_bridge;
 
+// Wave Y type representation synthesis, closure/iter fusion, diagnostic repair & canonical formatter
+#[path = "spine/p1_type_representation_synth.rs"]
+pub mod p1_type_representation_synth;
+#[path = "spine/p1_closure_and_iter_fusion.rs"]
+pub mod p1_closure_and_iter_fusion;
+#[path = "frontend/p1_diagnostic_repair_engine.rs"]
+pub mod p1_diagnostic_repair_engine;
+#[path = "frontend/p1_canonical_formatter.rs"]
+pub mod p1_canonical_formatter;
+
 pub use ir_core::*;
 pub use pratt_parser::parse;
 pub use v1_lexer::*;

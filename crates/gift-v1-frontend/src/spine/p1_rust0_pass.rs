@@ -17,6 +17,494 @@ use std::fmt::Write as _;
 /// Maximum byte size for a value record to automatically derive `Copy`.
 const SMALL_COPY_RECORD_MAX_BYTES: usize = 64;
 
+/// Maximum byte capacity for zero-heap inline `BoundedStr<N>` text representation.
+const BOUNDED_STR_MAX_INLINE_BYTES: usize = 24;
+
+/// Maximum entry capacity for contiguous stack-allocated `SmallLinearMap<K, V, N>`.
+const SMALL_LINEAR_MAP_MAX_CAP: usize = 16;
+
+/// Payload byte threshold above which a Zone B enum variant is automatically boxed
+/// (`Box<...>`) to prevent inflating the entire enum layout.
+const ZONE_B_ENUM_VARIANT_BOX_THRESHOLD_BYTES: usize = 64;
+
+/// Maximum decimal scale (`10^scale`) eligible for 8-byte `ScaledI64` fixed-point
+/// integer arithmetic.
+const NARROW_DECIMAL_MAX_SCALE: usize = 9;
+
+/// All 8 data-type optimal physical representation classes selected automatically
+/// by Stage 6A Rust-0 codegen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptimalPhysicalRepr {
+    /// Class 1: Primitive scalars and zero-cost `#[repr(transparent)]` units.
+    PrimitiveOrUnit,
+    /// Class 2: Known short-bounded `Text` (`<= 24B`) lowered to zero-heap `BoundedStr<N>`.
+    BoundedInlineText { max_bytes: usize },
+    /// Class 3: Static constant text lowered to `&'static str`.
+    StaticConstText,
+    /// Class 4: Narrow-range `Decimal` lowered to 8-byte `ScaledI64` integer arithmetic.
+    NarrowDecimalScaledI64,
+    /// Class 5: Proven-bounded small `Map`/`Set` (`N <= 16`) lowered to `SmallLinearMap<K, V, N>`.
+    SmallLinearCollection { cap: usize, is_set: bool },
+    /// Class 6: Unbounded deterministic heap collections (`String`, `Vec`, `BTreeMap`, `BTreeSet`).
+    DeterministicHeapCollection,
+    /// Class 7: Alignment-reordered value records (`Copy` if small, `&T` borrow if non-Copy).
+    CompactValueRecord,
+    /// Class 8: Oversized Zone B enum variant automatically boxed via `Box<...>`.
+    BoxedZoneBEnumVariant,
+}
+
+/// Classifies a lowered Rust-0 type into one of the 8 optimal physical representation classes.
+#[must_use]
+pub fn select_optimal_p1_type_repr(ty: &str) -> OptimalPhysicalRepr {
+    let trimmed = ty.trim();
+    if matches!(
+        trimmed,
+        "()" | "bool"
+            | "i8"
+            | "u8"
+            | "i16"
+            | "u16"
+            | "i32"
+            | "u32"
+            | "i64"
+            | "u64"
+            | "i128"
+            | "u128"
+            | "isize"
+            | "usize"
+            | "f32"
+            | "f64"
+            | "char"
+    ) {
+        return OptimalPhysicalRepr::PrimitiveOrUnit;
+    }
+    if trimmed == "&'static str" || trimmed == "&str" {
+        return OptimalPhysicalRepr::StaticConstText;
+    }
+    if trimmed == "ScaledI64" {
+        return OptimalPhysicalRepr::NarrowDecimalScaledI64;
+    }
+    if let Some(max_bytes) = parse_bounded_str_cap(trimmed) {
+        return OptimalPhysicalRepr::BoundedInlineText { max_bytes };
+    }
+    if let Some((_, val_ty, cap)) = parse_small_linear_map_parts(trimmed) {
+        return OptimalPhysicalRepr::SmallLinearCollection {
+            cap,
+            is_set: val_ty.trim() == "()",
+        };
+    }
+    if trimmed.starts_with("Box<") && trimmed.ends_with('>') {
+        return OptimalPhysicalRepr::BoxedZoneBEnumVariant;
+    }
+    if trimmed == "String"
+        || trimmed.starts_with("Vec<")
+        || trimmed.starts_with("std::collections::BTreeMap<")
+        || trimmed.starts_with("std::collections::BTreeSet<")
+    {
+        return OptimalPhysicalRepr::DeterministicHeapCollection;
+    }
+    OptimalPhysicalRepr::CompactValueRecord
+}
+
+fn parse_const_usize_arg(raw: &str) -> Option<usize> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut cleaned = String::with_capacity(trimmed.len());
+    for ch in trimmed.chars() {
+        if ch == '_' {
+            continue;
+        }
+        if !ch.is_ascii_digit() {
+            return None;
+        }
+        cleaned.push(ch);
+    }
+    if cleaned.is_empty() {
+        return None;
+    }
+    cleaned.parse::<usize>().ok()
+}
+
+fn parse_i128_literal(raw: &str) -> Option<i128> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (neg, digits) = if let Some(rest) = trimmed.strip_prefix('-') {
+        (true, rest.trim())
+    } else if let Some(rest) = trimmed.strip_prefix('+') {
+        (false, rest.trim())
+    } else {
+        (false, trimmed)
+    };
+    let mut cleaned = String::with_capacity(digits.len() + usize::from(neg));
+    if neg {
+        cleaned.push('-');
+    }
+    for ch in digits.chars() {
+        if ch == '_' {
+            continue;
+        }
+        if !ch.is_ascii_digit() {
+            return None;
+        }
+        cleaned.push(ch);
+    }
+    if cleaned.is_empty() || cleaned == "-" {
+        return None;
+    }
+    cleaned.parse::<i128>().ok()
+}
+
+fn is_static_string_literal(raw: &str) -> bool {
+    let bytes = raw.trim().as_bytes();
+    if bytes.len() < 2 || bytes[0] != b'"' || bytes[bytes.len() - 1] != b'"' {
+        return false;
+    }
+    let mut i = 1;
+    while i + 1 < bytes.len() {
+        if bytes[i] == b'\' {
+            if i + 2 >= bytes.len() {
+                return false;
+            }
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'"' {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn parse_bounded_str_cap(ty: &str) -> Option<usize> {
+    let inner = ty
+        .trim()
+        .strip_prefix("BoundedStr<")
+        .and_then(|s| s.strip_suffix('>'))?;
+    parse_const_usize_arg(inner)
+}
+
+fn parse_small_linear_map_parts(ty: &str) -> Option<(&str, &str, usize)> {
+    let inner = ty
+        .trim()
+        .strip_prefix("SmallLinearMap<")
+        .and_then(|s| s.strip_suffix('>'))?;
+    let parts = split_top_level(inner, b',');
+    if parts.len() != 3 {
+        return None;
+    }
+    let cap = parse_const_usize_arg(parts[2])?;
+    Some((parts[0].trim(), parts[1].trim(), cap))
+}
+
+fn strip_outer_parens(raw: &str) -> &str {
+    let mut s = raw.trim();
+    while s.starts_with('(') && s.ends_with(')') && s.len() >= 2 {
+        let mut depth: usize = 0;
+        let mut wraps_all = true;
+        for (idx, b) in s.bytes().enumerate() {
+            match b {
+                b'(' => depth += 1,
+                b')' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 && idx + 1 < s.len() {
+                        wraps_all = false;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if wraps_all && depth == 0 {
+            s = s[1..s.len() - 1].trim();
+        } else {
+            break;
+        }
+    }
+    s
+}
+
+fn extract_contract_len_upper_bounds(contracts: &P1Contracts) -> BTreeMap<String, usize> {
+    let mut bounds: BTreeMap<String, usize> = BTreeMap::new();
+    for clause in &contracts.always {
+        for conjunct in clause.split("&&") {
+            let expr = strip_outer_parens(conjunct);
+            let (lhs, rhs, strict) = if let Some((l, r)) = expr.split_once("<=") {
+                (l.trim(), r.trim(), false)
+            } else if let Some((l, r)) = expr.split_once('<') {
+                (l.trim(), r.trim(), true)
+            } else {
+                continue;
+            };
+            let Some(raw_n) = parse_const_usize_arg(rhs) else {
+                continue;
+            };
+            let max_len = if strict {
+                match raw_n.checked_sub(1) {
+                    Some(v) if v >= 1 => v,
+                    _ => continue,
+                }
+            } else {
+                raw_n
+            };
+            if max_len == 0 {
+                continue;
+            }
+            let field_name = if let Some(fname) = lhs.strip_suffix(".len()") {
+                Some(fname.trim())
+            } else {
+                lhs.strip_prefix("len(")
+                    .and_then(|s| s.strip_suffix(')'))
+                    .map(str::trim)
+            };
+            if let Some(fname) = field_name {
+                if !fname.is_empty()
+                    && fname
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                {
+                    bounds
+                        .entry(fname.to_owned())
+                        .and_modify(|cur| *cur = (*cur).min(max_len))
+                        .or_insert(max_len);
+                }
+            }
+        }
+    }
+    bounds
+}
+
+fn extract_contract_narrow_decimal_fields(
+    contracts: &P1Contracts,
+    fields: &[P1Field],
+) -> BTreeSet<String> {
+    let decimal_names: BTreeSet<&str> = fields
+        .iter()
+        .filter(|f| f.is_decimal)
+        .map(|f| f.name.as_str())
+        .collect();
+    if decimal_names.is_empty() {
+        return BTreeSet::new();
+    }
+
+    let mut min_bounds: BTreeMap<String, i128> = BTreeMap::new();
+    let mut max_bounds: BTreeMap<String, i128> = BTreeMap::new();
+
+    for clause in &contracts.always {
+        for conjunct in clause.split("&&") {
+            let expr = strip_outer_parens(conjunct);
+            if let Some((l, r)) = expr.split_once(">=") {
+                let lhs = l.trim();
+                if decimal_names.contains(lhs) {
+                    if let Some(val) = parse_i128_literal(r) {
+                        min_bounds
+                            .entry(lhs.to_owned())
+                            .and_modify(|cur| *cur = (*cur).max(val))
+                            .or_insert(val);
+                    }
+                }
+            } else if let Some((l, r)) = expr.split_once("<=") {
+                let lhs = l.trim();
+                if decimal_names.contains(lhs) {
+                    if let Some(val) = parse_i128_literal(r) {
+                        max_bounds
+                            .entry(lhs.to_owned())
+                            .and_modify(|cur| *cur = (*cur).min(val))
+                            .or_insert(val);
+                    }
+                }
+            } else if let Some((l, r)) = expr.split_once('>') {
+                let lhs = l.trim();
+                if decimal_names.contains(lhs) {
+                    if let Some(val) = parse_i128_literal(r).and_then(|v| v.checked_add(1)) {
+                        min_bounds
+                            .entry(lhs.to_owned())
+                            .and_modify(|cur| *cur = (*cur).max(val))
+                            .or_insert(val);
+                    }
+                }
+            } else if let Some((l, r)) = expr.split_once('<') {
+                let lhs = l.trim();
+                if decimal_names.contains(lhs) {
+                    if let Some(val) = parse_i128_literal(r).and_then(|v| v.checked_sub(1)) {
+                        max_bounds
+                            .entry(lhs.to_owned())
+                            .and_modify(|cur| *cur = (*cur).min(val))
+                            .or_insert(val);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut narrow = BTreeSet::new();
+    for name in decimal_names {
+        if let (Some(&lo), Some(&hi)) = (min_bounds.get(name), max_bounds.get(name)) {
+            if lo <= hi && lo >= i64::MIN as i128 && hi <= i64::MAX as i128 {
+                narrow.insert(name.to_owned());
+            }
+        }
+    }
+    narrow
+}
+
+fn refine_p1_fields_with_contracts(fields: &mut [P1Field], contracts: &P1Contracts) {
+    if !contracts.has_any() {
+        return;
+    }
+    let len_bounds = extract_contract_len_upper_bounds(contracts);
+    let narrow_decimals = extract_contract_narrow_decimal_fields(contracts, fields);
+
+    for field in fields.iter_mut() {
+        if field.ty == "String" {
+            if let Some(&cap) = len_bounds.get(&field.name) {
+                if (1..=BOUNDED_STR_MAX_INLINE_BYTES).contains(&cap) {
+                    field.ty = format!("BoundedStr<{cap}>");
+                    continue;
+                }
+            }
+        }
+        if field.is_decimal && field.ty == "i128" && narrow_decimals.contains(&field.name) {
+            field.ty = "ScaledI64".to_owned();
+            continue;
+        }
+        if let Some(&cap) = len_bounds.get(&field.name) {
+            if (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap) {
+                if let Some(inner) = field
+                    .ty
+                    .strip_prefix("std::collections::BTreeMap<")
+                    .and_then(|s| s.strip_suffix('>'))
+                {
+                    let kv = split_top_level(inner, b',');
+                    if kv.len() == 2 {
+                        field.ty = format!(
+                            "SmallLinearMap<{}, {}, {cap}>",
+                            kv[0].trim(),
+                            kv[1].trim()
+                        );
+                        continue;
+                    }
+                }
+                if let Some(inner) = field
+                    .ty
+                    .strip_prefix("std::collections::BTreeSet<")
+                    .and_then(|s| s.strip_suffix('>'))
+                {
+                    let elem = inner.trim();
+                    if !elem.is_empty() {
+                        field.ty = format!("SmallLinearMap<{elem}, (), {cap}>");
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn refine_p1_module_optimal_reprs(module: &mut P1Module) {
+    for decl in &mut module.types {
+        if let P1TypeKind::Record {
+            fields, contracts, ..
+        } = &mut decl.kind
+        {
+            refine_p1_fields_with_contracts(fields, contracts);
+        }
+    }
+    for unit in &mut module.units {
+        refine_p1_fields_with_contracts(&mut unit.fields, &unit.contracts);
+    }
+}
+
+fn emit_p1_optimal_repr_helpers(body: &str, out: &mut String) {
+    if body.contains("BoundedStr<") && !body.contains("pub struct BoundedStr<") {
+        let _ = writeln!(out);
+        let _ = writeln!(
+            out,
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]"
+        );
+        let _ = writeln!(out, "pub struct BoundedStr<const N: usize> {{");
+        let _ = writeln!(out, "    pub bytes: [u8; N],");
+        let _ = writeln!(out, "    pub len: u8,");
+        let _ = writeln!(out, "}}");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "impl<const N: usize> BoundedStr<N> {{");
+        let _ = writeln!(out, "    #[must_use]");
+        let _ = writeln!(out, "    #[inline(always)]");
+        let _ = writeln!(out, "    pub const fn len(&self) -> usize {{");
+        let _ = writeln!(out, "        self.len as usize");
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "    #[must_use]");
+        let _ = writeln!(out, "    #[inline(always)]");
+        let _ = writeln!(out, "    pub const fn is_empty(&self) -> bool {{");
+        let _ = writeln!(out, "        self.len == 0");
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out, "}}");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "impl<const N: usize> Default for BoundedStr<N> {{");
+        let _ = writeln!(out, "    #[inline]");
+        let _ = writeln!(out, "    fn default() -> Self {{");
+        let _ = writeln!(out, "        Self {{");
+        let _ = writeln!(out, "            bytes: [0_u8; N],");
+        let _ = writeln!(out, "            len: 0,");
+        let _ = writeln!(out, "        }}");
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out, "}}");
+    }
+
+    if body.contains("ScaledI64") && !body.contains("pub struct ScaledI64(") {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "#[repr(transparent)]");
+        let _ = writeln!(
+            out,
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]"
+        );
+        let _ = writeln!(out, "pub struct ScaledI64(pub i64);");
+    }
+
+    if body.contains("SmallLinearMap<") && !body.contains("pub struct SmallLinearMap<") {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
+        let _ = writeln!(
+            out,
+            "pub struct SmallLinearMap<K, V, const N: usize> {{"
+        );
+        let _ = writeln!(out, "    pub entries: [Option<(K, V)>; N],");
+        let _ = writeln!(out, "    pub len: usize,");
+        let _ = writeln!(out, "}}");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "impl<K, V, const N: usize> SmallLinearMap<K, V, N> {{");
+        let _ = writeln!(out, "    #[must_use]");
+        let _ = writeln!(out, "    #[inline(always)]");
+        let _ = writeln!(out, "    pub const fn len(&self) -> usize {{");
+        let _ = writeln!(out, "        self.len");
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "    #[must_use]");
+        let _ = writeln!(out, "    #[inline(always)]");
+        let _ = writeln!(out, "    pub const fn is_empty(&self) -> bool {{");
+        let _ = writeln!(out, "        self.len == 0");
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out, "}}");
+        let _ = writeln!(out);
+        let _ = writeln!(
+            out,
+            "impl<K, V, const N: usize> Default for SmallLinearMap<K, V, N> {{"
+        );
+        let _ = writeln!(out, "    #[inline]");
+        let _ = writeln!(out, "    fn default() -> Self {{");
+        let _ = writeln!(out, "        Self {{");
+        let _ = writeln!(out, "            entries: core::array::from_fn(|_| None),");
+        let _ = writeln!(out, "            len: 0,");
+        let _ = writeln!(out, "        }}");
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out, "}}");
+    }
+}
+
 /// Proof-erasure and zero-overhead optimization plan for Stage 6A Rust-0 emission.
 ///
 /// Consumes Wall 2 / Stage 5 verified integer intervals to lower proven-bounded
@@ -105,6 +593,7 @@ pub struct P1Rust0CodegenOutput {
 struct P1Field {
     name: String,
     ty: String,
+    is_decimal: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -331,20 +820,86 @@ fn format_p1_ir_type(ty: &Type) -> String {
         Type::Named(name) => match name.as_str() {
             "Unit" => "()".to_owned(),
             "Int" | "Decimal" | "Duration" => "i128".to_owned(),
+            "ScaledI64" | "NarrowDecimal" | "SmallDecimal" | "Decimal64" => "ScaledI64".to_owned(),
             "Bool" => "bool".to_owned(),
-            "String" | "Str" => "String".to_owned(),
-            other => other.to_owned(),
+            "StaticText" | "ConstText" | "StaticStr" | "LiteralText" | "&'static str" => {
+                "&'static str".to_owned()
+            }
+            "String" | "Str" | "Text" => "String".to_owned(),
+            other => {
+                if other.contains('<') && other.ends_with('>') {
+                    lower_p1_type_str(other).unwrap_or_else(|_| other.to_owned())
+                } else {
+                    other.to_owned()
+                }
+            }
         },
         Type::Generic { name, args } => {
-            let lowered_args: Vec<String> = args.iter().map(format_p1_ir_type).collect();
+            let lowered_args: Vec<String> = args
+                .iter()
+                .map(|a| match a {
+                    Type::Named(s) if s == "static" || s == "'static" => "static".to_owned(),
+                    Type::Named(s) if parse_const_usize_arg(s).is_some() => s.clone(),
+                    _ => format_p1_ir_type(a),
+                })
+                .collect();
             match name.as_str() {
+                "Text" | "Str" | "String" | "BoundedStr" if lowered_args.len() == 1 => {
+                    if lowered_args[0] == "static" {
+                        "&'static str".to_owned()
+                    } else if let Some(cap) = parse_const_usize_arg(&lowered_args[0]) {
+                        if (1..=BOUNDED_STR_MAX_INLINE_BYTES).contains(&cap) {
+                            format!("BoundedStr<{cap}>")
+                        } else {
+                            "String".to_owned()
+                        }
+                    } else {
+                        "String".to_owned()
+                    }
+                }
+                "Decimal" if !lowered_args.is_empty() && lowered_args.len() <= 2 => {
+                    if let Some(scale) = parse_const_usize_arg(&lowered_args[0]) {
+                        if scale <= NARROW_DECIMAL_MAX_SCALE {
+                            return "ScaledI64".to_owned();
+                        }
+                    }
+                    "i128".to_owned()
+                }
                 "Outcome" | "Result" if lowered_args.len() == 2 => {
                     format!("Result<{}, {}>", lowered_args[0], lowered_args[1])
                 }
                 "Option" if lowered_args.len() == 1 => format!("Option<{}>", lowered_args[0]),
+                "Box" if lowered_args.len() == 1 => format!("Box<{}>", lowered_args[0]),
                 "Vec" | "List" if lowered_args.len() == 1 => format!("Vec<{}>", lowered_args[0]),
+                "BTreeMap" | "Map" | "BoundedMap" | "SmallLinearMap" | "DetIndexMap"
+                    if lowered_args.len() == 3 =>
+                {
+                    if let Some(cap) = parse_const_usize_arg(&lowered_args[2]) {
+                        if (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap) {
+                            return format!(
+                                "SmallLinearMap<{}, {}, {cap}>",
+                                lowered_args[0], lowered_args[1]
+                            );
+                        }
+                    }
+                    format!(
+                        "std::collections::BTreeMap<{}, {}>",
+                        lowered_args[0], lowered_args[1]
+                    )
+                }
                 "BTreeMap" | "Map" | "HashMap" if lowered_args.len() == 2 => {
-                    format!("std::collections::BTreeMap<{}, {}>", lowered_args[0], lowered_args[1])
+                    format!(
+                        "std::collections::BTreeMap<{}, {}>",
+                        lowered_args[0], lowered_args[1]
+                    )
+                }
+                "BTreeSet" | "Set" | "BoundedSet" if lowered_args.len() == 2 => {
+                    if let Some(cap) = parse_const_usize_arg(&lowered_args[1]) {
+                        if (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap) {
+                            return format!("SmallLinearMap<{}, (), {cap}>", lowered_args[0]);
+                        }
+                    }
+                    format!("std::collections::BTreeSet<{}>", lowered_args[0])
                 }
                 "BTreeSet" | "Set" | "HashSet" if lowered_args.len() == 1 => {
                     format!("std::collections::BTreeSet<{}>", lowered_args[0])
@@ -353,6 +908,23 @@ fn format_p1_ir_type(ty: &Type) -> String {
             }
         }
     }
+}
+
+fn format_p1_ir_type_with_range(
+    ty: &Type,
+    item_name: &str,
+    ranges: &BTreeMap<String, VerifiedRange>,
+) -> String {
+    if let Type::Named(name) = ty {
+        if name == "Decimal" {
+            if let Some(vr) = ranges.get(item_name) {
+                if vr.min <= vr.max && vr.min >= i64::MIN as i128 && vr.max <= i64::MAX as i128 {
+                    return "ScaledI64".to_owned();
+                }
+            }
+        }
+    }
+    format_p1_ir_type(ty)
 }
 
 fn to_p1_snake_case(ident: &str) -> String {
@@ -681,7 +1253,12 @@ fn is_copy_rust_type(ty: &str, copy_types: &BTreeSet<String>) -> bool {
             | "f32"
             | "f64"
             | "char"
+            | "ScaledI64"
+            | "&'static str"
     ) {
+        return true;
+    }
+    if parse_bounded_str_cap(trimmed).is_some() {
         return true;
     }
     if copy_types.contains(trimmed) {
@@ -709,10 +1286,29 @@ fn estimate_rust_type_align_size(
         "bool" | "i8" | "u8" => return (1, 1),
         "i16" | "u16" => return (2, 2),
         "i32" | "u32" | "f32" | "char" => return (4, 4),
-        "i64" | "u64" | "f64" | "isize" | "usize" => return (8, 8),
+        "i64" | "u64" | "f64" | "isize" | "usize" | "ScaledI64" => return (8, 8),
+        "&'static str" | "&str" => return (8, 16),
         "i128" | "u128" => return (16, 16),
         "String" => return (8, 24),
         _ => {}
+    }
+    if let Some(cap) = parse_bounded_str_cap(trimmed) {
+        return (1, cap.saturating_add(1));
+    }
+    if trimmed.starts_with("Box<") && trimmed.ends_with('>') {
+        return (8, 8);
+    }
+    if let Some((k_ty, v_ty, cap)) = parse_small_linear_map_parts(trimmed) {
+        let (ak, sk) = estimate_rust_type_align_size(k_ty, type_layouts);
+        let (av, sv) = estimate_rust_type_align_size(v_ty, type_layouts);
+        let entry_align = ak.max(av).max(1);
+        let entry_size = align_up(sk.saturating_add(sv).saturating_add(1), entry_align);
+        let total_align = entry_align.max(8);
+        let total_size = align_up(
+            8_usize.saturating_add(entry_size.saturating_mul(cap)),
+            total_align,
+        );
+        return (total_align, total_size);
     }
     if trimmed.starts_with("Vec<")
         || trimmed.starts_with("std::collections::BTreeMap<")
@@ -1850,7 +2446,8 @@ fn emit_p1_program_to_rust0_internal(
         );
         let _ = writeln!(out, "pub struct {} {{", rec.name);
         for f in &ordered_fields {
-            let _ = writeln!(out, "    pub {}: {},", f.name, format_p1_ir_type(&f.ty));
+            let fty = format_p1_ir_type_with_range(&f.ty, &f.name, &erasure_plan.verified_ranges);
+            let _ = writeln!(out, "    pub {}: {fty},", f.name);
         }
         let _ = writeln!(out, "}}");
         let _ = writeln!(out);
@@ -1882,11 +2479,16 @@ fn emit_p1_program_to_rust0_internal(
             erasure_plan.enable_layout_opt,
             design_plan,
         );
+        let design_ranges_for_state = erasure_plan
+            .design_ranges
+            .get(&design.name)
+            .unwrap_or(&erasure_plan.verified_ranges);
         let _ = writeln!(out, "pub struct {} {{", design.name);
         let mut state_fields = BTreeSet::new();
         for st in &ordered_states {
             state_fields.insert(st.name.clone());
-            let _ = writeln!(out, "    pub {}: {},", st.name, format_p1_ir_type(&st.ty));
+            let st_ty = format_p1_ir_type_with_range(&st.ty, &st.name, design_ranges_for_state);
+            let _ = writeln!(out, "    pub {}: {st_ty},", st.name);
         }
         let _ = writeln!(out, "}}");
 
@@ -1899,9 +2501,14 @@ fn emit_p1_program_to_rust0_internal(
         let _ = writeln!(out, "    pub fn new() -> Self {{");
         let _ = writeln!(out, "        Self {{");
         for st in &ordered_states {
-            let init_val = match &st.ty {
-                Type::Bool => (st.init != 0).to_string(),
-                _ => st.init.to_string(),
+            let st_ty = format_p1_ir_type_with_range(&st.ty, &st.name, design_ranges_for_state);
+            let init_val = if st_ty == "ScaledI64" {
+                format!("ScaledI64({}_i64)", st.init)
+            } else {
+                match &st.ty {
+                    Type::Bool => (st.init != 0).to_string(),
+                    _ => st.init.to_string(),
+                }
             };
             let _ = writeln!(out, "            {}: {init_val},", st.name);
         }
@@ -2045,9 +2652,18 @@ fn emit_p1_program_to_rust0_internal(
         let effects_vec: Vec<String> = func.effects.iter().cloned().collect();
         let has_eff = !effects_vec.is_empty();
         let uses_eff = has_eff && p1_ir_block_uses_perform(&func.body);
-        let ret_ty_str = format_p1_ir_type(&func.ret_ty);
-        let ret_is_copy = is_copy_rust_type(&ret_ty_str, &ir_index.copy_types);
         let is_pure = !has_eff;
+        let raw_ret_ty_str = format_p1_ir_type(&func.ret_ty);
+        let ret_ty_str = if is_pure
+            && raw_ret_ty_str == "String"
+            && func.body.stmts.is_empty()
+            && matches!(func.body.tail.as_deref(), Some(Expr::StrLit(_)))
+        {
+            "&'static str".to_owned()
+        } else {
+            raw_ret_ty_str
+        };
+        let ret_is_copy = is_copy_rust_type(&ret_ty_str, &ir_index.copy_types);
         let is_unit_ret = ret_ty_str.trim() == "()";
 
         if is_pure && !is_unit_ret {
@@ -2078,7 +2694,8 @@ fn emit_p1_program_to_rust0_internal(
             .params
             .iter()
             .map(|p| {
-                let pty = format_p1_ir_type(&p.ty);
+                let pty =
+                    format_p1_ir_type_with_range(&p.ty, &p.name, &erasure_plan.verified_ranges);
                 let borrow_non_copy = erasure_plan.enable_layout_opt
                     && ir_index.non_copy_records.contains(&pty)
                     && ret_is_copy
@@ -2128,6 +2745,9 @@ fn emit_p1_program_to_rust0_internal(
         let _ = writeln!(out, "}}");
     }
 
+    let emitted_body = out.clone();
+    emit_p1_optimal_repr_helpers(&emitted_body, &mut out);
+
     Ok(P1Rust0CodegenOutput {
         rust_source: out,
         emitted_types,
@@ -2176,7 +2796,8 @@ fn emit_p1_surface_source_to_rust0_with_plan(
     }
 
     let cleaned = strip_p1_line_comments(source);
-    let module = parse_p1_module(&cleaned)?;
+    let mut module = parse_p1_module(&cleaned)?;
+    refine_p1_module_optimal_reprs(&mut module);
     let index = P1ModuleIndex::build(&module);
 
     let mut out = String::with_capacity(source.len().saturating_mul(2).max(256));
@@ -2225,6 +2846,9 @@ fn emit_p1_surface_source_to_rust0_with_plan(
         emit_p1_top_fn(fn_decl, &index, erasure_plan, layout_plan, &mut out);
         emitted_fns += 1;
     }
+
+    let emitted_body = out.clone();
+    emit_p1_optimal_repr_helpers(&emitted_body, &mut out);
 
     Ok(P1Rust0CodegenOutput {
         rust_source: out,
@@ -2526,6 +3150,7 @@ fn parse_p1_variant_payload(raw: &str) -> Result<(Vec<P1Field>, Vec<String>), St
             fields.push(P1Field {
                 name: fname.to_owned(),
                 ty: lower_p1_type_str(fty)?,
+                is_decimal: fty.trim() == "Decimal",
             });
         } else {
             tuple_tys.push(lower_p1_type_str(trimmed)?);
@@ -2683,14 +3308,21 @@ fn parse_p1_member_block(
                 cursor.skip_inline_ws();
                 if cursor.consume_byte(b':') {
                     let rest = cursor.read_line().trim().trim_end_matches(',');
-                    let ty_part = match find_top_level_byte(rest, b'=') {
-                        Some(eq_idx) => rest[..eq_idx].trim(),
-                        None => rest,
+                    let (ty_part, default_part) = match find_top_level_byte(rest, b'=') {
+                        Some(eq_idx) => (rest[..eq_idx].trim(), Some(rest[eq_idx + 1..].trim())),
+                        None => (rest, None),
                     };
                     validate_ident(field_name, "field")?;
+                    let mut lowered_ty = lower_p1_type_str(ty_part)?;
+                    if lowered_ty == "String"
+                        && default_part.is_some_and(is_static_string_literal)
+                    {
+                        lowered_ty = "&'static str".to_owned();
+                    }
                     fields.push(P1Field {
                         name: field_name.to_owned(),
-                        ty: lower_p1_type_str(ty_part)?,
+                        ty: lowered_ty,
+                        is_decimal: ty_part.trim() == "Decimal",
                     });
                 } else {
                     let _ = cursor.read_line();
@@ -2839,14 +3471,19 @@ fn parse_p1_field_list(raw: &str) -> Result<Vec<P1Field>, String> {
             .ok_or_else(|| format!("expected `name: Type` in `{trimmed}`"))?;
         let fname = trimmed[..colon_idx].trim();
         let rest = trimmed[colon_idx + 1..].trim();
-        let fty = match find_top_level_byte(rest, b'=') {
-            Some(eq_idx) => rest[..eq_idx].trim(),
-            None => rest,
+        let (fty, default_part) = match find_top_level_byte(rest, b'=') {
+            Some(eq_idx) => (rest[..eq_idx].trim(), Some(rest[eq_idx + 1..].trim())),
+            None => (rest, None),
         };
         validate_ident(fname, "field or parameter")?;
+        let mut lowered_ty = lower_p1_type_str(fty)?;
+        if lowered_ty == "String" && default_part.is_some_and(is_static_string_literal) {
+            lowered_ty = "&'static str".to_owned();
+        }
         fields.push(P1Field {
             name: fname.to_owned(),
-            ty: lower_p1_type_str(fty)?,
+            ty: lowered_ty,
+            is_decimal: fty.trim() == "Decimal",
         });
     }
     Ok(fields)
@@ -2857,6 +3494,18 @@ fn lower_p1_type_str(raw: &str) -> Result<String, String> {
     if trimmed.is_empty() || trimmed == "()" || trimmed == "Unit" {
         return Ok("()".to_owned());
     }
+    if matches!(
+        trimmed,
+        "&'static str" | "StaticText" | "ConstText" | "StaticStr" | "LiteralText"
+    ) {
+        return Ok("&'static str".to_owned());
+    }
+    if matches!(
+        trimmed,
+        "ScaledI64" | "NarrowDecimal" | "SmallDecimal" | "Decimal64"
+    ) {
+        return Ok("ScaledI64".to_owned());
+    }
 
     if let Some(lt_idx) = trimmed.find('<') {
         if trimmed.ends_with('>') {
@@ -2865,24 +3514,77 @@ fn lower_p1_type_str(raw: &str) -> Result<String, String> {
             let mut lowered_args = Vec::new();
             for arg in split_top_level(inner, b',') {
                 let a = arg.trim();
-                if !a.is_empty() {
+                if a.is_empty() {
+                    continue;
+                }
+                if a == "static" || a == "'static" {
+                    lowered_args.push("static".to_owned());
+                } else if parse_const_usize_arg(a).is_some() {
+                    lowered_args.push(a.to_owned());
+                } else {
                     lowered_args.push(lower_p1_type_str(a)?);
                 }
             }
             return match base {
+                "Text" | "Str" | "String" | "BoundedStr" if lowered_args.len() == 1 => {
+                    if lowered_args[0] == "static" {
+                        Ok("&'static str".to_owned())
+                    } else if let Some(cap) = parse_const_usize_arg(&lowered_args[0]) {
+                        if (1..=BOUNDED_STR_MAX_INLINE_BYTES).contains(&cap) {
+                            Ok(format!("BoundedStr<{cap}>"))
+                        } else {
+                            Ok("String".to_owned())
+                        }
+                    } else {
+                        Ok("String".to_owned())
+                    }
+                }
+                "Decimal" if !lowered_args.is_empty() && lowered_args.len() <= 2 => {
+                    if let Some(scale) = parse_const_usize_arg(&lowered_args[0]) {
+                        if scale <= NARROW_DECIMAL_MAX_SCALE {
+                            return Ok("ScaledI64".to_owned());
+                        }
+                    }
+                    Ok("i128".to_owned())
+                }
                 "Outcome" | "Result" if lowered_args.len() == 2 => {
                     Ok(format!("Result<{}, {}>", lowered_args[0], lowered_args[1]))
                 }
                 "Option" | "Maybe" if lowered_args.len() == 1 => {
                     Ok(format!("Option<{}>", lowered_args[0]))
                 }
+                "Box" if lowered_args.len() == 1 => Ok(format!("Box<{}>", lowered_args[0])),
                 "List" | "Vec" | "Seq" if lowered_args.len() == 1 => {
                     Ok(format!("Vec<{}>", lowered_args[0]))
+                }
+                "Map" | "BTreeMap" | "BoundedMap" | "SmallLinearMap" | "DetIndexMap"
+                    if lowered_args.len() == 3 =>
+                {
+                    if let Some(cap) = parse_const_usize_arg(&lowered_args[2]) {
+                        if (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap) {
+                            return Ok(format!(
+                                "SmallLinearMap<{}, {}, {cap}>",
+                                lowered_args[0], lowered_args[1]
+                            ));
+                        }
+                    }
+                    Ok(format!(
+                        "std::collections::BTreeMap<{}, {}>",
+                        lowered_args[0], lowered_args[1]
+                    ))
                 }
                 "Map" | "BTreeMap" | "HashMap" if lowered_args.len() == 2 => Ok(format!(
                     "std::collections::BTreeMap<{}, {}>",
                     lowered_args[0], lowered_args[1]
                 )),
+                "Set" | "BTreeSet" | "BoundedSet" if lowered_args.len() == 2 => {
+                    if let Some(cap) = parse_const_usize_arg(&lowered_args[1]) {
+                        if (1..=SMALL_LINEAR_MAP_MAX_CAP).contains(&cap) {
+                            return Ok(format!("SmallLinearMap<{}, (), {cap}>", lowered_args[0]));
+                        }
+                    }
+                    Ok(format!("std::collections::BTreeSet<{}>", lowered_args[0]))
+                }
                 "Set" | "BTreeSet" | "HashSet" if lowered_args.len() == 1 => {
                     Ok(format!("std::collections::BTreeSet<{}>", lowered_args[0]))
                 }
@@ -3058,6 +3760,43 @@ fn emit_p1_type_decl(
                 v.fields.iter().any(|f| f.ty.contains("f64"))
                     || v.tuple_tys.iter().any(|t| t.contains("f64"))
             });
+            let allow_zone_b_boxing = erasure_plan.enable_layout_opt && variants.len() >= 2;
+            let mut boxed_struct_variants: BTreeMap<&str, String> = BTreeMap::new();
+
+            if allow_zone_b_boxing {
+                for v in variants {
+                    if !v.fields.is_empty() {
+                        let (_, _, payload_size) = compute_fields_copy_and_layout(
+                            &v.fields,
+                            &index.copy_types,
+                            &index.type_layouts,
+                        );
+                        if payload_size > ZONE_B_ENUM_VARIANT_BOX_THRESHOLD_BYTES {
+                            let payload_struct_name = format!("{}{}Payload", decl.name, v.name);
+                            let v_has_float = v.fields.iter().any(|f| f.ty.contains("f64"));
+                            let v_derive = if v_has_float {
+                                "#[derive(Debug, Clone, PartialEq)]"
+                            } else {
+                                "#[derive(Debug, Clone, PartialEq, Eq)]"
+                            };
+                            let ordered_vfields = reorder_p1_fields_by_alignment(
+                                &v.fields,
+                                &index.type_layouts,
+                                erasure_plan.enable_layout_opt,
+                            );
+                            let _ = writeln!(out, "{v_derive}");
+                            let _ = writeln!(out, "pub struct {payload_struct_name}{gen_s} {{");
+                            for f in &ordered_vfields {
+                                let _ = writeln!(out, "    pub {}: {},", f.name, f.ty);
+                            }
+                            let _ = writeln!(out, "}}");
+                            let _ = writeln!(out);
+                            boxed_struct_variants.insert(v.name.as_str(), payload_struct_name);
+                        }
+                    }
+                }
+            }
+
             let derive_attr = match (has_payload, has_float) {
                 (false, false) => "#[derive(Debug, Clone, Copy, PartialEq, Eq)]",
                 (true, false) => "#[derive(Debug, Clone, PartialEq, Eq)]",
@@ -3068,19 +3807,57 @@ fn emit_p1_type_decl(
             let _ = writeln!(out, "pub enum {}{gen_s} {{", decl.name);
             for v in variants {
                 if !v.fields.is_empty() {
-                    let ordered_vfields = reorder_p1_fields_by_alignment(
-                        &v.fields,
-                        &index.type_layouts,
-                        erasure_plan.enable_layout_opt,
-                    );
-                    let body = ordered_vfields
-                        .iter()
-                        .map(|f| format!("{}: {}", f.name, f.ty))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let _ = writeln!(out, "    {} {{ {body} }},", v.name);
+                    if let Some(payload_struct_name) = boxed_struct_variants.get(v.name.as_str()) {
+                        let _ = writeln!(
+                            out,
+                            "    {}(Box<{payload_struct_name}{gen_s}>),",
+                            v.name
+                        );
+                    } else {
+                        let ordered_vfields = reorder_p1_fields_by_alignment(
+                            &v.fields,
+                            &index.type_layouts,
+                            erasure_plan.enable_layout_opt,
+                        );
+                        let body = ordered_vfields
+                            .iter()
+                            .map(|f| format!("{}: {}", f.name, f.ty))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let _ = writeln!(out, "    {} {{ {body} }},", v.name);
+                    }
                 } else if !v.tuple_tys.is_empty() {
-                    let _ = writeln!(out, "    {}({}),", v.name, v.tuple_tys.join(", "));
+                    let mut max_align: usize = 1;
+                    let mut total_size: usize = 0;
+                    for t in &v.tuple_tys {
+                        let (a, s) = estimate_rust_type_align_size(t, &index.type_layouts);
+                        if a > max_align {
+                            max_align = a;
+                        }
+                        total_size = total_size.saturating_add(s);
+                    }
+                    let aligned_size = align_up(total_size, max_align);
+                    if allow_zone_b_boxing
+                        && aligned_size > ZONE_B_ENUM_VARIANT_BOX_THRESHOLD_BYTES
+                    {
+                        if v.tuple_tys.len() == 1 {
+                            let inner = v.tuple_tys[0].trim();
+                            if inner.starts_with("Box<") && inner.ends_with('>') {
+                                let _ = writeln!(out, "    {}({inner}),", v.name);
+                            } else {
+                                let _ = writeln!(out, "    {}(Box<{inner}>),", v.name);
+                            }
+                        } else {
+                            let _ = writeln!(
+                                out,
+                                "    {}(Box<({})>),",
+                                v.name,
+                                v.tuple_tys.join(", ")
+                            );
+                        }
+                    } else {
+                        let _ = writeln!(out, "    {}({}),", v.name, v.tuple_tys.join(", "));
+                    }
                 } else {
                     let _ = writeln!(out, "    {},", v.name);
                 }
@@ -3241,22 +4018,27 @@ fn emit_p1_impl_block(
 ) {
     let gen_s = format_generics_suffix(generics);
     let field_names: BTreeSet<String> = fields.iter().map(|f| f.name.clone()).collect();
+    let scaled_fields: BTreeSet<String> = fields
+        .iter()
+        .filter(|f| f.ty == "ScaledI64")
+        .map(|f| f.name.clone())
+        .collect();
 
     let _ = writeln!(out, "impl{gen_s} {type_name}{gen_s} {{");
 
     // Always emit verify_invariants(&self) -> bool
     let mut inv_clauses = Vec::new();
     for expr in &contracts.always {
-        let lowered = lower_p1_contract_expr(expr, &field_names);
+        let lowered = lower_p1_contract_expr_with_scaled(expr, &field_names, &scaled_fields);
         inv_clauses.push(format!("({lowered})"));
     }
     for expr in &contracts.never {
-        let lowered = lower_p1_contract_expr(expr, &field_names);
+        let lowered = lower_p1_contract_expr_with_scaled(expr, &field_names, &scaled_fields);
         inv_clauses.push(format!("!({lowered})"));
     }
     for expr in &contracts.keep {
         if !expr.contains("old(") {
-            let lowered = lower_p1_contract_expr(expr, &field_names);
+            let lowered = lower_p1_contract_expr_with_scaled(expr, &field_names, &scaled_fields);
             inv_clauses.push(format!("({lowered})"));
         }
     }
@@ -3291,7 +4073,12 @@ fn emit_p1_impl_block(
         let keep_clauses: Vec<String> = contracts
             .keep
             .iter()
-            .map(|expr| format!("({})", lower_p1_contract_expr(expr, &field_names)))
+            .map(|expr| {
+                format!(
+                    "({})",
+                    lower_p1_contract_expr_with_scaled(expr, &field_names, &scaled_fields)
+                )
+            })
             .collect();
         let joined = keep_clauses.join(" && ");
         let uses_prev = joined.contains("prev.");
@@ -3410,7 +4197,15 @@ fn emit_p1_top_fn(
         let _ = writeln!(out, "/// Budget: within {budget}");
     }
     let is_pure = func.effects.is_empty();
-    let is_unit_ret = func.ret_ty.trim() == "()";
+    let effective_ret_ty: String = if is_pure
+        && func.ret_ty.trim() == "String"
+        && is_static_string_literal(func.body_raw.trim())
+    {
+        "&'static str".to_owned()
+    } else {
+        func.ret_ty.clone()
+    };
+    let is_unit_ret = effective_ret_ty.trim() == "()";
     if is_pure && !is_unit_ret {
         let _ = writeln!(out, "#[must_use]");
     }
@@ -3426,7 +4221,7 @@ fn emit_p1_top_fn(
         }
     }
     let (gen_clause, eff_param) = format_fn_generics_and_effects(&func.generics, &func.effects);
-    let ret_is_copy = is_copy_rust_type(func.ret_ty.trim(), &index.copy_types);
+    let ret_is_copy = is_copy_rust_type(effective_ret_ty.trim(), &index.copy_types);
     let mut params: Vec<String> = func
         .params
         .iter()
@@ -3434,7 +4229,7 @@ fn emit_p1_top_fn(
             let borrow_non_copy = erasure_plan.enable_layout_opt
                 && index.non_copy_records.contains(p.ty.trim())
                 && ret_is_copy
-                && func.ret_ty.trim() != p.ty.trim()
+                && effective_ret_ty.trim() != p.ty.trim()
                 && p1_body_only_borrows_param(&func.body_raw, &p.name);
             if borrow_non_copy {
                 format!("{}: &{}", p.name, p.ty)
@@ -3452,13 +4247,13 @@ fn emit_p1_top_fn(
         "pub fn {}{gen_clause}({}) -> {} {{",
         func.name,
         params.join(", "),
-        func.ret_ty
+        effective_ret_ty
     );
 
     let param_names: BTreeSet<String> = func.params.iter().map(|p| p.name.clone()).collect();
     if func.effects.is_empty() {
         if let Some((lowered_body, used_params)) =
-            try_lower_p1_pure_expr(&func.body_raw, &param_names, &func.ret_ty)
+            try_lower_p1_pure_expr(&func.body_raw, &param_names, &effective_ret_ty)
         {
             for p in &func.params {
                 if !used_params.contains(&p.name) {
@@ -3526,7 +4321,11 @@ fn format_fn_generics_and_effects(
     (gen_clause, eff_param)
 }
 
-fn lower_p1_contract_expr(expr: &str, field_names: &BTreeSet<String>) -> String {
+fn lower_p1_contract_expr_with_scaled(
+    expr: &str,
+    field_names: &BTreeSet<String>,
+    scaled_fields: &BTreeSet<String>,
+) -> String {
     let bytes = expr.as_bytes();
     let mut out = String::with_capacity(expr.len().saturating_add(32));
     let mut i: usize = 0;
@@ -3586,7 +4385,11 @@ fn lower_p1_contract_expr(expr: &str, field_names: &BTreeSet<String>) -> String 
                     };
                     if let Ok(inner) = c.read_balanced(b'(', b')') {
                         let inner_trimmed = inner.trim();
-                        let _ = write!(out, "prev.{inner_trimmed}");
+                        if scaled_fields.contains(inner_trimmed) {
+                            let _ = write!(out, "prev.{inner_trimmed}.0");
+                        } else {
+                            let _ = write!(out, "prev.{inner_trimmed}");
+                        }
                         i = c.pos;
                         prev_non_ws = Some(b')');
                         continue;
@@ -3600,7 +4403,11 @@ fn lower_p1_contract_expr(expr: &str, field_names: &BTreeSet<String>) -> String 
             }
             let followed_by_paren = bytes.get(look) == Some(&b'(');
             if field_names.contains(ident) && prev_non_ws != Some(b'.') && !followed_by_paren {
-                let _ = write!(out, "self.{ident}");
+                if scaled_fields.contains(ident) {
+                    let _ = write!(out, "self.{ident}.0");
+                } else {
+                    let _ = write!(out, "self.{ident}");
+                }
             } else {
                 out.push_str(ident);
             }
@@ -3627,11 +4434,14 @@ fn try_lower_p1_pure_expr(
     param_names: &BTreeSet<String>,
     ret_ty: &str,
 ) -> Option<(String, BTreeSet<String>)> {
-    if !matches!(ret_ty, "i128" | "u128" | "bool" | "f64") {
-        return None;
-    }
     let trimmed = body.trim();
     if trimmed.is_empty() {
+        return None;
+    }
+    if ret_ty == "&'static str" && is_static_string_literal(trimmed) {
+        return Some((trimmed.to_owned(), BTreeSet::new()));
+    }
+    if !matches!(ret_ty, "i128" | "u128" | "bool" | "f64") {
         return None;
     }
 
@@ -4454,7 +5264,22 @@ fn synthesize_p1_default_expr(
         "f64" => return Some("0.0_f64".to_owned()),
         "String" => return Some("String::new()".to_owned()),
         "&'static str" | "&str" => return Some("\"\"".to_owned()),
+        "ScaledI64" => return Some("ScaledI64(0_i64)".to_owned()),
         _ => {}
+    }
+
+    if let Some(cap) = parse_bounded_str_cap(trimmed) {
+        return Some(format!("BoundedStr::<{cap}>::default()"));
+    }
+    if parse_small_linear_map_parts(trimmed).is_some() {
+        return Some("SmallLinearMap::default()".to_owned());
+    }
+    if let Some(inner) = trimmed
+        .strip_prefix("Box<")
+        .and_then(|s| s.strip_suffix('>'))
+    {
+        let inner_expr = synthesize_p1_default_expr(inner, index, depth + 1)?;
+        return Some(format!("Box::new({inner_expr})"));
     }
 
     if trimmed.starts_with("Option<") && trimmed.ends_with('>') {
@@ -5442,5 +6267,277 @@ fn noop_unit(x: Int) -> () {
             .expect("AlignedQuote::is_bid should be emitted");
         assert!(price_pos < active_pos && price_pos < is_bid_pos);
     }
+    #[test]
+    fn emits_all_8_optimal_physical_reprs_bounded_str_static_str_scaled_i64_boxed_enum_and_small_linear_map() {
+        let surface_src = r#"
+unit USD
+
+type LargeSnapshot(
+  id: Int,
+  payload_a: Text,
+  payload_b: Text,
+  payload_c: Text,
+)
+
+type LedgerEvent =
+  | Ping
+  | Snapshot(LargeSnapshot)
+  | HeavyAudit(
+      tx_id: Int,
+      note_a: Text,
+      note_b: Text,
+      note_c: Text,
+    )
+
+type MarketQuote(
+  currency_code: Text<8>,
+  issuer: StaticText,
+  tag: Text = "SPOT",
+  long_memo: Text<48>,
+  price: Decimal<2>,
+  wide_precision: Decimal<12>,
+  slots: Map<Int, Int, 8>,
+  large_book: Map<Int, Int, 32>,
+  flags: Set<Int, 12>,
+)
+
+type ContractDrivenHeader(
+  active: Bool,
+  code: Text,
+  rate: Decimal,
+  mini_map: Map<Int, Int>,
+  mini_set: Set<Int>,
+) {
+  always code.len() <= 16
+  always rate >= 0 && rate <= 1000000
+  always mini_map.len() <= 8
+  always mini_set.len() <= 4
 }
+
+fn api_banner() -> Text {
+  "GIFT-V1-OPTIMAL"
+}
+"#;
+
+        let out = emit_p1_source_to_rust0("wave_y_optimal_reprs", surface_src)
+            .expect("all 8 optimal physical repr surface codegen should succeed");
+
+        // Gate 6 hygiene invariants.
+        assert!(out.forbid_unsafe);
+        assert!(out.rust_source.starts_with("#![forbid(unsafe_code)]"));
+        assert!(out.rust_source.contains("#[repr(transparent)]"));
+        assert!(out.rust_source.contains("#[must_use]"));
+        assert!(out.rust_source.contains("#[inline"));
+        assert!(out.rust_source.contains("#[cold]"));
+        assert!(!out.rust_source.contains("HashMap"));
+        assert!(!out.rust_source.contains("HashSet"));
+        assert!(!out.rust_source.contains("todo!("));
+        assert!(!out.rust_source.contains("unimplemented!("));
+
+        // 1. Short bounded Text (<= 24B) -> BoundedStr<N>; static const -> &'static str; > 24B -> String.
+        assert!(out.rust_source.contains("pub currency_code: BoundedStr<8>,"));
+        assert!(out.rust_source.contains("pub code: BoundedStr<16>,"));
+        assert!(out.rust_source.contains("pub issuer: &'static str,"));
+        assert!(out.rust_source.contains("pub tag: &'static str,"));
+        assert!(out.rust_source.contains("pub long_memo: String,"));
+        assert!(
+            out.rust_source
+                .contains("pub fn api_banner() -> &'static str {\n    \"GIFT-V1-OPTIMAL\"\n}")
+        );
+        assert!(out.rust_source.contains("pub struct BoundedStr<const N: usize> {"));
+
+        // 2. Narrow-range Decimal -> ScaledI64 (8B integer arithmetic); wide Decimal -> i128.
+        assert!(out.rust_source.contains("pub price: ScaledI64,"));
+        assert!(out.rust_source.contains("pub rate: ScaledI64,"));
+        assert!(out.rust_source.contains("pub wide_precision: i128,"));
+        assert!(out.rust_source.contains("pub struct ScaledI64(pub i64);"));
+        assert!(
+            out.rust_source
+                .contains("(self.rate.0 >= 0 && self.rate.0 <= 1000000)")
+        );
+
+        // 3. Zone B oversized enum variants (> 64B) automatically boxed with Box<...>;
+        //    small unit variant remains unboxed.
+        assert!(out.rust_source.contains("pub enum LedgerEvent {"));
+        assert!(out.rust_source.contains("    Ping,"));
+        assert!(out.rust_source.contains("    Snapshot(Box<LargeSnapshot>),"));
+        assert!(out.rust_source.contains("pub struct LedgerEventHeavyAuditPayload {"));
+        assert!(
+            out.rust_source
+                .contains("    HeavyAudit(Box<LedgerEventHeavyAuditPayload>),")
+        );
+
+        // 4. Proven-bounded small Map/Set (N <= 16) -> SmallLinearMap<K, V, N>;
+        //    larger Map (N = 32) falls back to deterministic std::collections::BTreeMap.
+        assert!(
+            out.rust_source
+                .contains("pub slots: SmallLinearMap<i128, i128, 8>,")
+        );
+        assert!(
+            out.rust_source
+                .contains("pub flags: SmallLinearMap<i128, (), 12>,")
+        );
+        assert!(
+            out.rust_source
+                .contains("pub mini_map: SmallLinearMap<i128, i128, 8>,")
+        );
+        assert!(
+            out.rust_source
+                .contains("pub mini_set: SmallLinearMap<i128, (), 4>,")
+        );
+        assert!(
+            out.rust_source
+                .contains("pub large_book: std::collections::BTreeMap<i128, i128>,")
+        );
+        assert!(
+            out.rust_source
+                .contains("pub struct SmallLinearMap<K, V, const N: usize> {")
+        );
+
+        // Verify all 8 OptimalPhysicalRepr classes classify accurately.
+        assert_eq!(
+            select_optimal_p1_type_repr("i128"),
+            OptimalPhysicalRepr::PrimitiveOrUnit
+        );
+        assert_eq!(
+            select_optimal_p1_type_repr("BoundedStr<16>"),
+            OptimalPhysicalRepr::BoundedInlineText { max_bytes: 16 }
+        );
+        assert_eq!(
+            select_optimal_p1_type_repr("&'static str"),
+            OptimalPhysicalRepr::StaticConstText
+        );
+        assert_eq!(
+            select_optimal_p1_type_repr("ScaledI64"),
+            OptimalPhysicalRepr::NarrowDecimalScaledI64
+        );
+        assert_eq!(
+            select_optimal_p1_type_repr("SmallLinearMap<i128, i128, 8>"),
+            OptimalPhysicalRepr::SmallLinearCollection {
+                cap: 8,
+                is_set: false
+            }
+        );
+        assert_eq!(
+            select_optimal_p1_type_repr("SmallLinearMap<i128, (), 4>"),
+            OptimalPhysicalRepr::SmallLinearCollection {
+                cap: 4,
+                is_set: true
+            }
+        );
+        assert_eq!(
+            select_optimal_p1_type_repr("std::collections::BTreeMap<i128, i128>"),
+            OptimalPhysicalRepr::DeterministicHeapCollection
+        );
+        assert_eq!(
+            select_optimal_p1_type_repr("MarketQuote"),
+            OptimalPhysicalRepr::CompactValueRecord
+        );
+        assert_eq!(
+            select_optimal_p1_type_repr("Box<LargeSnapshot>"),
+            OptimalPhysicalRepr::BoxedZoneBEnumVariant
+        );
+    }
+
+    #[test]
+    fn emits_optimal_physical_reprs_from_strongly_typed_program_ir_with_verified_ranges() {
+        let ir_program = crate::Program {
+            module: None,
+            uses: Vec::new(),
+            records: vec![crate::RecordDecl {
+                name: "OrderBookEntry".to_owned(),
+                fields: vec![
+                    crate::RecordField {
+                        name: "symbol".to_owned(),
+                        ty: Type::Generic {
+                            name: "Text".to_owned(),
+                            args: vec![Type::Named("12".to_owned())],
+                        },
+                        span: crate::Span::zero(),
+                    },
+                    crate::RecordField {
+                        name: "venue".to_owned(),
+                        ty: Type::Named("StaticText".to_owned()),
+                        span: crate::Span::zero(),
+                    },
+                    crate::RecordField {
+                        name: "price".to_owned(),
+                        ty: Type::Named("Decimal".to_owned()),
+                        span: crate::Span::zero(),
+                    },
+                    crate::RecordField {
+                        name: "levels".to_owned(),
+                        ty: Type::Generic {
+                            name: "Map".to_owned(),
+                            args: vec![Type::Int, Type::Int, Type::Named("8".to_owned())],
+                        },
+                        span: crate::Span::zero(),
+                    },
+                    crate::RecordField {
+                        name: "tags".to_owned(),
+                        ty: Type::Generic {
+                            name: "Set".to_owned(),
+                            args: vec![Type::Int, Type::Named("4".to_owned())],
+                        },
+                        span: crate::Span::zero(),
+                    },
+                ],
+                span: crate::Span::zero(),
+            }],
+            enums: Vec::new(),
+            specs: Vec::new(),
+            effects: Vec::new(),
+            designs: Vec::new(),
+            functions: vec![crate::FnDecl {
+                name: "engine_name".to_owned(),
+                type_params: Vec::new(),
+                params: Vec::new(),
+                ret_ty: Type::Named("Text".to_owned()),
+                effects: BTreeSet::new(),
+                body: Block {
+                    stmts: Vec::new(),
+                    tail: Some(Box::new(Expr::StrLit("gift-core-m0".to_owned()))),
+                    span: crate::Span::zero(),
+                },
+                span: crate::Span::zero(),
+            }],
+        };
+
+        let mut verified_ranges = BTreeMap::new();
+        verified_ranges.insert(
+            "price".to_owned(),
+            VerifiedRange {
+                var: "price".to_owned(),
+                min: 0,
+                max: 500_000_000,
+                proof_cert_id: "wall2-narrow-decimal".to_owned(),
+            },
+        );
+        let plan = P1ProofErasurePlan::with_verified_ranges(verified_ranges);
+        let out = emit_p1_program_to_rust0_with_ranges("wave_y_ir_reprs", &ir_program, "", &plan)
+            .expect("IR optimal physical repr emission should succeed");
+
+        assert!(out.forbid_unsafe);
+        assert!(out.rust_source.contains("pub symbol: BoundedStr<12>,"));
+        assert!(out.rust_source.contains("pub venue: &'static str,"));
+        assert!(out.rust_source.contains("pub price: ScaledI64,"));
+        assert!(
+            out.rust_source
+                .contains("pub levels: SmallLinearMap<i128, i128, 8>,")
+        );
+        assert!(
+            out.rust_source
+                .contains("pub tags: SmallLinearMap<i128, (), 4>,")
+        );
+        assert!(
+            out.rust_source
+                .contains("pub fn engine_name() -> &'static str {\n    \"gift-core-m0\"\n}")
+        );
+        assert!(!out.rust_source.contains("HashMap"));
+        assert!(!out.rust_source.contains("HashSet"));
+        assert!(!out.rust_source.contains("todo!("));
+        assert!(!out.rust_source.contains("unimplemented!("));
+    }
+}
+
 
