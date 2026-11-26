@@ -4,12 +4,15 @@ status: frozen
 cell: I4,I5->O3,O4/Rust0-TCB+Zero-Alloc
 discipline: Compilation/Formal-TCB
 axis: Rust0-Wall2-Constitution
+owns_goals: [G-13, G-14, G-15, G-16, G-19]
+covers_goals: [G-06, G-12, G-13, G-14, G-15, G-16, G-19]
 ---
 
 # Gift `Rust-0` 目标语言语法边界与独立 Wall 2 验证器宪法（`SPEC-M7`）
 
 > **权威定位**：冻结矩阵单元 `I4,I5 -> O3,O4` 规范，精确定义确定性 Rust 2024 子集 `Rust-0` 的目标语法黑白名单、抹除复杂 Rust 特性所需的 6 项底层补偿机制，以及独立极简 **Wall 2 验证器**（`crates/gift-verifier/`）。
 > **关联入口**：[宪法与总账](./00_CONSTITUTION_AND_NUMBERS.md) · [系统完备状态表](../MASTER_STATUS_TABLE.md) · [AI 索引](../../llms.txt)
+> **标的归属**：主责第 4 跳 $C \to M$ 全四公理 `G-13`–`G-16` 与元闭环 `G-19`（`decide` 待决洞与 `Untrusted<Proposal>` 的 Wall 2 独立核验），协覆盖 `G-06`（`GFC1` 无环信任）与 `G-12`（零开销效应与通道等价）。契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
 
 ## 一、双墙信任隔离架构（Two-Wall Trust Architecture）
 
@@ -72,3 +75,31 @@ rustc --edition 2024 -C overflow-checks=on -F unsafe_code  ──►  已验签�
   - `0..4` 魔数 `b"GFC1"`、`4..6` 版本 `2`、`6..8` 标志、`8..12` `stack_bound_bytes <= 16_384`、`12..16` `proof_payload_len <= 16 MiB`；
   - `16..48` `ast_sha256`（`GIFT:W2:AST:V2\0`）、`48..80` `vc_proof_sha256`（`GIFT:W2:VC:V2\0`）、`80..112` `source_blake3`（`GIFT:TC:SRC:V2\0`）、`112..144` `cert_envelope_blake3`（`GIFT:W2:GFC1:ENV:V2\0`）；
   - 失败关闭退出码：`0` 通过、`10` AST 拒绝、`11` 证书或哈希拒绝、`12` I/O 错误。
+
+## 6. `Rust-0` 工程权衡、6+6 吸收边界、Zone C 职责与三层分工（90% / 9% / 1%）
+
+### 6.1 裁剪约 70% 完整 Rust 复杂度的 10 项诚实权衡
+
+| # | 被裁剪特性 | 真实工程代价 | 核心缓解与边界 |
+| :-: | :--- | :--- | :--- |
+| 1 | `unsafe` / SIMD / 内联汇编 | 极限热点可能慢 10%–50%，无法写侵入式无锁结构 | 经压测证实的热点下沉至 Zone C 纯算子 |
+| 2 | `dyn Trait` 与动态插件 | 单态化代码膨胀；无 `dlopen` 运行期插件 | 核心控制泛型扇出；动态插件隔离于 Zone C |
+| 3 | `HashMap`（全用 `BTree`） | 百万级点查慢 2–4× | 吸收确定性固定种子 `DetIndexMap` 填平性能差 |
+| 4 | 显式生命周期 `'a` | 无法在结构体中直接持 `&'a str` 零拷贝视图 | 吸收 `(buf, start, len)` `SliceRef` + 区间擦除 |
+| 5 | `Rc`/`Mutex`/带环对象图 | 一般有向图需改写为 Arena + 整数下标 | Arena + Perceus `rc==1` 原地复用 |
+| 6 | 原生 `async fn`/`Pin` | 需桥接 Tokio；扁平状态机帧可能略大 | 编译器在 Zone B↔C 边界自动生成 `impl Future` 桥接 |
+| 7 | `wrapping_*` 回绕算术 | 无法手写 SHA-256/BLAKE3/LZ4 等回绕原语 | 统一交由 Zone C 已审计密码学/压缩库 |
+| 8 | 裸 `f32`/`f64` 浮点 | 无法直接利用硬件 FMA/向量化浮点流水线 | 金融用 `Decimal`/`I256`；AI/GPU/DSP 归 Zone C |
+| 9 | 过程宏与 `macro_rules!` | 丧失用户自定义内部 DSL | 封闭类型宇宙编译器内置结构归纳合成（零 `@` 宏） |
+| 10 | 后端复杂度转移 | 借用/卫生/布局复杂度 100% 转移至编译器后端 | 锁定在单一可审计后端 + 3 依赖独立 `gift-verifier` |
+
+### 6.2 6+6 机制边界：6 项核心吸收 vs 6 项永久 Zone C
+
+- **必须吸收进 Gift / `Rust-0`（6 项）**：① 确定性 `DetIndexMap`；② 零拷贝 `(buf, start, len)` `SliceRef` + 区间擦除；③ Perceus `rc == 1` 原地复用；④ 边界自动 `impl Future` 异步桥接；⑤ Zone C 自动防火墙（`catch_unwind` + `Untrusted<T>` + `within`）；⑥ 纯 Rust `crates/gift-ops/` 控制面原语。
+- **永久留在 Zone C、严禁吸收入 `Rust-0`（6 项）**：① `unsafe`/裸指针/SIMD/内联汇编；② `wrapping_*` 密码学与压缩底层；③ 裸 IEEE-754 浮点与 GPU/CUDA 核；④ `dyn Trait`/`dlopen` 动态插件；⑤ 重型外部基础设施驱动（Postgres/HTTP/gRPC/Kafka/S3）；⑥ 过程宏与 `build.rs` 任意构建期代码执行。
+
+### 6.3 Zone C 五大合法用途、三层语言分工与 L4–L8 后验补丁
+
+- **Zone C 原生 Rust 五大合法用途**：① Anti-NIH 外部生态驱动薄封装（~60%）；② OS 持久性与系统调用（`O_DIRECT` + `fsync`、`mlock`、`SIGTERM`、HSM/KMS）；③ `wrapping_*` 密码学与压缩原语；④ 经剖析证实的 SIMD/GPU 热点（~15%）；⑤ Brownfield 存量系统渐进接入。**铁律红线**：Zone C 严禁承载任何业务逻辑、状态机流转或资金守恒裁决。
+- **三层语言分工**：**~90% Gift（`Rust-0` 核心业务与状态机）** / **~9% Zone C Safe Rust（生态驱动与 OS 边界）** / **~1% Zone C C/Zig/ASM/CUDA（极限硅片算子）**。
+- **三道 L4–L8 低成本后验补丁**：① L4–L5：LLVM / Cranelift / `gift-vm` 三路 DDC + `zeroize` + `dudect` 常量时间检测；② L6：ELF `.stack_sizes` 硬核验 $\le 16\text{ KiB}$ + `--remap-path-prefix` 逐字节可复现构建；③ L7–L8：`O_DIRECT` + `fsync` 真落盘 + CRC32C / BLAKE3 端到端防介质静默坏数据。

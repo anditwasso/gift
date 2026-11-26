@@ -18,7 +18,7 @@
 - **Tier 3（统一 CLI 交付）**：
   - `gift-cli`（`giftc` 二进制；通过子进程黑盒调用 `gift-verifier`）
 
-> *(说明：[`WORKSPACE_MODULARIZATION_BLUEPRINT.md`](./WORKSPACE_MODULARIZATION_BLUEPRINT.md) 中把绘图引擎与一致性套件独立拆成 `gift-diagrams` / `gift-conformance` 的方案属于后续低内存演进规划，当前 `Cargo.toml` 尚未物理拆分；原 TS 自托管控制面完整编排待分期迁入 `gift-ops`，详见 [`LEGACY_SEC_ABSORPTION_LEDGER.md`](./LEGACY_SEC_ABSORPTION_LEDGER.md)。)*
+> *(说明：[`WORKSPACE_MODULARIZATION_BLUEPRINT.md`](./WORKSPACE_MODULARIZATION_BLUEPRINT.md) 中把绘图引擎与一致性套件独立拆成 `gift-diagrams` / `gift-conformance` 的方案属于后续低内存演进规划，当前 `Cargo.toml` 尚未物理拆分；原 TS 自托管控制面完整编排待分期迁入 `gift-ops`，详见 [`../archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md)。)*
 
 ---
 

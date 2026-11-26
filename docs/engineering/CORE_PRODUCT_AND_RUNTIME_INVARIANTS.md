@@ -65,8 +65,28 @@
    - **硬资格先于代价寻优（`D49`）**：不确定性不得折叠为单一置信度标量，必须以区间/保守近似与 MUS 核心传递；缺供给保持诚实 `Needs`，独立验证 Oracle 与生成实现分离（`D42`）；
    - **定量与误差边界（`D05`）**：物理量纲（$\mathbb{Z}^7$）、舍入残差与抽样假设属于可机检契约字段，而非普通注释；
    - **工作流与历史追溯（`D69–D70`）**：步骤绑定显式 `/value`、`/error` 角色与宿主触发路由，历史上溯保留完整载体而不只留摘要 hash；
-   - **控制面诚实迁移边界**：编译器主链已由 `~23.8 万行 Rust + 57 模块 Lean` 彻底取代；而自托管研发控制面、GitHub CI 会话编排与宿主/环境管理（`~14 MB` TS 原型及 11 份设计正文）仅在 `crates/gift-ops`（`1,836` 行）落地了底层原语，其余完整实现以只读形式保留于 [`legacy/sec-ts-control-plane/`](../../legacy/sec-ts-control-plane/README.md) 与 [`docs/archive/sec_control_plane_design/`](../archive/sec_control_plane_design/README.md) 待分期迁入 Rust（见 [`LEGACY_SEC_ABSORPTION_LEDGER.md`](./LEGACY_SEC_ABSORPTION_LEDGER.md)）。
+   - **控制面诚实迁移边界**：编译器主链已由 `~23.8 万行 Rust + 57 模块 Lean` 彻底取代；而自托管研发控制面、GitHub CI 会话编排与宿主/环境管理（`~14 MB` TS 原型及 11 份设计正文）仅在 `crates/gift-ops`（`1,836` 行）落地了底层原语，其余完整实现以只读形式保留于 [`legacy/sec-ts-control-plane/`](../../legacy/sec-ts-control-plane/README.md) 与 [`docs/archive/sec_control_plane_design/`](../archive/00_ARCHIVE_INDEX.md) 待分期迁入 Rust（见 [`../archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md)）。
 3. **构建并行度与 Windows 干净打包规则**：
    - 本地与 CI 默认以主机全并行运行；低内存受限容器通过 `bash scripts/verify_and_package_v27.sh --serial` 降核运行。
    - **Windows 路径长度预算**：分发包面向未开启系统长路径支持的 Windows 解压目标时，解压根目录长度保持 $\le 80$ 字符，确保深层追踪路径不触及 `260` 字符上限。
    - **包外隔离导出**：发布级 `.zip` 快照一律输出至仓库目录外（或显式启用 `--package` 输出到忽略目录 `dist/`），随包校验 `.sha256` 并检查不含 `node_modules/`、`target/` 与本机私有路径泄露。
+
+## 8. 提炼自原 `sec` 控制面的不可变公理：权威、持久化、栅栏与退役（`SEC-INV-1`–`SEC-INV-5`）
+
+本节无损提炼自原 `sec_control_plane_design/`（`持久化提交与恢复`、`协作与状态边界`、`工作身份与续接`、`权限与资源管理`、`Git冻结与资源退役`），作为 850 KB 原始草稿剪枝封存至 Git 历史（`2157b750` / `1e1258e5`）后的唯一活跃基线：
+
+1. **工作身份与执行权威分离（`SEC-INV-1`）**：`G`（根目标）与 `U`（稳定主题）独立于单次 Task/PR；计划可组合续接，但**执行许可与停止权威绝不从已合入 PR 或绿灯测试隐式继承**；显式停止指令具备最高抢占优先级。
+2. **单写者栅栏与原子发布（`SEC-INV-2`）**：单调递增栅栏令牌拒绝过期写入；持久化发布强制遵循 `同 FS 临时文件 -> fsync -> 前像校验(CAS) -> 原子 rename -> 父目录 fsync`；检测到非本执行体的脏工作区必须 fail-fast，严禁静默覆写或清空无关用户工作。
+3. **事务化变更、回读核验与崩溃恢复（`SEC-INV-3`）**：每次外部/持久化变更必须产出含前像哈希与目标回读摘要的结算回执（不轻信返回码）；中段崩溃必留显式可枚举恢复入口，杜绝静默半态，恢复流程严格幂等。
+4. **调试与外部能力权限边界（`SEC-INV-4`）**：诊断、观测与外部能力受限于显式资源域与 TTL 白名单，与写控制面严格隔离，严禁借调试通道隐式提权；越界请求默认 Fail-Closed 并留审计痕。
+5. **Git 冻结与资源退役协议（`SEC-INV-5`）**：退役分支同步清理本地 refs/config/worktree；退役资产彻底退出活跃构建与 CI，仅以只读 Git 提交锚点保留溯源。
+
+## 9. 提炼自原 `sec` 的定型资格链：五种完成态、`Q0–Q7` 与窄原生宿主契约
+
+本节无损提炼自原 `sec_control_plane_design/` 其余 6 份核心文稿（`约束强制与整体一致性`、`要求证据与裁决`、`验证与传输边界`、`主线前沿与准入`、`实现供给与替换`、`宿主生态与技术约束`）：
+
+1. **五种不可互换的“完成”语义**：**已设计（Designed）** $\ne$ **已实现（Implemented）** $\ne$ **已配置/已接入（Configured/Adopted）** $\ne$ **环境已定型（Environment-Qualified）** $\ne$ **生命周期已清算（Lifecycle-Settled）**。严禁以低阶完成态代签高阶准入。
+2. **使非法状态不可表示（Make Illegal States Unrepresentable）**：优先用类型系统、ADT、Schema 与状态机结构性强制规则，入口处一次性解析校验（Parse, Don't Validate），不靠散文约定与人工记忆兜底。
+3. **`Q0–Q7` 实现定型资格链**：`Q0 需求语义` → `Q1 形式化规约` → `Q2 结构静态强制` → `Q3 实现落地` → `Q4 隔离验证` → `Q5 环境定型` → `Q6 生产清算` → `Q7 演进与退役`。严禁跳级准入；上游规约/代码/环境指纹变化自动触发下游资格失效重验。
+4. **需求语义与验收证据严格分离**：需求语义单向定义系统目标，测试仅证明特定四元组 `(spec_version, code_revision, environment_fingerprint, transport_boundary)` 下的合规性，严禁以“测试已绿”反向窄化或篡改需求。
+5. **源程序过渡与窄原生宿主集成契约**：外部 C/Rust/OS 供给方仅在显式窄组合边界接入，必须明示前置条件、效应/传输边界、显式失败模式与可替换契约，严禁宿主假设反向泄漏进核心意图层。

@@ -5,7 +5,7 @@
 - **Milestone Alignment**: Milestones 62–70 — Single-Spine Assembly, Phase B/C/D/D+/D++/D+++ Convergence, Phase Ω Full-Feature Intersection, M69 All-Gaps Closure (`gate60`), & M70 7-Tail Zero-Remainder Closure (`gate61`) (`crates/gift-v1-frontend`, `crates/gift-kernel-checker`, `crates/gift-vm`, `crates/gift-cli`)
 - **Security & Determinism Baseline**: `#![forbid(unsafe_code)]`, zero `HashMap`/`HashSet` (`BTreeMap`/`BTreeSet` only), zero compile-time AI dependencies, zero `@` surface syntax (`E-SYN-NO-AT-ATTR`), zero `#[allow(...)]` warning suppressions in emitted code, zero `dyn` trait-object dispatch, live Wall 2 `GFC1` certification with zero `GfcRule::TrustHole`
 - **Cross-References**:
-  - [`docs/engineering/COMPILER_CONVERGENCE_LEDGER.md`](./COMPILER_CONVERGENCE_LEDGER.md)
+  - [`docs/engineering/../archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md)
   - [`docs/engineering/ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md)
   - [`docs/engineering/CLI_REFERENCE.md`](./CLI_REFERENCE.md)
 
@@ -213,7 +213,7 @@ Every rejected construct **MUST** emit a `UnifiedDiagnostic` conforming to the G
 
 ### 2.3 8-Prefix 65-Code Proof-Level Diagnostic Mutation Audit (`diagnostic_mutation_suite.rs`)
 
-Milestones 63–64 lock `diagnostic_mutation_suite.rs` to continuously verify both **24+ adversarial `.gift` mutations** across all 8 prefixes and **65/65 full Diagnostic Constitution catalog integrity** (`verify_all_65_diagnostic_codes_proof_grade`), including zero banned-jargon leaks and valid SARIF 2.1.0 projection. Full per-mutation details are governed by [`00_constitution_and_adrs/REQUIREMENTS_TRACEABILITY_MATRIX.md`](./00_constitution_and_adrs/REQUIREMENTS_TRACEABILITY_MATRIX.md) (`GIFT-REQ-VER-03`) and [`COMPILER_CONVERGENCE_LEDGER.md`](./COMPILER_CONVERGENCE_LEDGER.md).
+Milestones 63–64 lock `diagnostic_mutation_suite.rs` to continuously verify both **24+ adversarial `.gift` mutations** across all 8 prefixes and **65/65 full Diagnostic Constitution catalog integrity** (`verify_all_65_diagnostic_codes_proof_grade`), including zero banned-jargon leaks and valid SARIF 2.1.0 projection. Full per-mutation details are governed by [`00_constitution_and_adrs/REQUIREMENTS_TRACEABILITY_MATRIX.md`](./00_constitution_and_adrs/REQUIREMENTS_TRACEABILITY_MATRIX.md) (`GIFT-REQ-VER-03`) and [`../archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md).
 
 ---
 
@@ -480,12 +480,12 @@ Supply-chain attestation (`giftc repro`) requires that build outputs depend **so
 
 ## 7. Retirement & Release Verification Criteria
 
-A legacy track may be marked retired (`[x]`) in **§4.2** and in [`docs/engineering/COMPILER_CONVERGENCE_LEDGER.md`](./COMPILER_CONVERGENCE_LEDGER.md), and a milestone locked for release, **ONLY** when:
+A legacy track may be marked retired (`[x]`) in **§4.2** and in [`docs/engineering/../archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md), and a milestone locked for release, **ONLY** when:
 
 1. Zero `gift-cli` production call sites invoke any legacy bypass path directly.
 2. All workspace tests (`gift-v1-frontend`, `gift-kernel-checker`, `gift-vm`, `gift-cli`, `diagnostic_mutation_suite.rs`, `spine_self_host_suite.rs`, and conformance gates `gate41`–`gate61`) pass through the single spine with `0` errors and `0` warnings.
 3. All combinatorial, differential, formatter, LSP, MUS, tamper-detection, and reproducibility suites (`combinatorial_fuzzer.rs`, `spine_workspace_fuzzer.rs`, `adversarial_lexer_parser_fuzzer.rs`, `spine_everything_master_fuzzer.rs` [12 dimensions], `spine_fmt_idempotence_fuzzer.rs` [300+ cases], `spine_lsp_trace_fuzzer.rs` [250 cases], `spine_diagnostic_mus_minimizer_verifier.rs` [8/8 prefixes], `spine_repro_determinism_verifier.rs` [180 permutations + 150+ wire tamper mutations], and `giftc cross-crate`) pass with `0` panics, proof-level rejection on invalid inputs, clean live `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` compilation for both Rust-0 and `#![no_std]`, zero SHA-256 drift, zero wire false-accepts, and bit-exact 3-engine parity.
-4. `00_constitution_and_adrs/*`, `ARCHITECTURE_STANDARD.md`, `CLI_REFERENCE.md`, `COMPILER_CONVERGENCE_LEDGER.md`, `spec/*`, `lean4_omega_bridge/*`, and `SINGLE_SPINE_COMPILER_SPEC.md` remain synchronized with zero architectural drift via `giftc docs-sync`.
+4. `00_constitution_and_adrs/*`, `ARCHITECTURE_STANDARD.md`, `CLI_REFERENCE.md`, `../archive/00_ARCHIVE_INDEX.md`, `spec/*`, `lean4_omega_bridge/*`, and `SINGLE_SPINE_COMPILER_SPEC.md` remain synchronized with zero architectural drift via `giftc docs-sync`.
 
 ---
 
