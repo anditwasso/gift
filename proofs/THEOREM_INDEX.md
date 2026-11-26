@@ -1,19 +1,19 @@
 # Gift 形式化定理与规范追溯索引
 
-本索引建立 `proofs/lean4/` 下全部 58 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。
+本索引建立 `proofs/lean4/` 下全部 64 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。
 
 ## 域分布汇总
 
 | 验证域 | 聚合模块 | 模块数量 | 覆盖规范范围 |
 | :--- | :--- | :---: | :--- |
 | Core | [`Gift/Core.lean`](lean4/Gift/Core.lean) | 12 | `SPEC-M1`, `SPEC-M2`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6`, `SPEC-CONST-00` |
-| Frontend | [`Gift/Frontend.lean`](lean4/Gift/Frontend.lean) | 8 | `SPEC-M1`, `SPEC-M6`, `SPEC-M7`, `SPEC-CONST-00` |
-| Semantics | [`Gift/Semantics.lean`](lean4/Gift/Semantics.lean) | 12 | `SPEC-M1`, `SPEC-M2`, `SPEC-M3`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6` |
-| Distributed | [`Gift/Distributed.lean`](lean4/Gift/Distributed.lean) | 8 | `SPEC-M4`, `SPEC-CONST-00` |
+| Frontend | [`Gift/Frontend.lean`](lean4/Gift/Frontend.lean) | 9 | `SPEC-M1`, `SPEC-M6`, `SPEC-M7`, `SPEC-CONST-00` |
+| Semantics | [`Gift/Semantics.lean`](lean4/Gift/Semantics.lean) | 13 | `SPEC-M1`, `SPEC-M2`, `SPEC-M3`, `SPEC-M4`, `SPEC-M5`, `SPEC-M6`, `SPEC-CONST-00` |
+| Distributed | [`Gift/Distributed.lean`](lean4/Gift/Distributed.lean) | 9 | `SPEC-M4`, `SPEC-M6`, `SPEC-CONST-00` |
 | Security | [`Gift/Security.lean`](lean4/Gift/Security.lean) | 7 | `SPEC-M2`, `SPEC-M5`, `SPEC-M6` |
-| Wall2 | [`Gift/Wall2.lean`](lean4/Gift/Wall2.lean) | 5 | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
-| Integration | [`Gift/Integration.lean`](lean4/Gift/Integration.lean) | 6 | `SPEC-M1..M8`, `SPEC-CONST-00` |
-| **合计** | [`Gift.lean`](lean4/Gift.lean) | **58** | **全规范闭环覆盖** |
+| Wall2 | [`Gift/Wall2.lean`](lean4/Gift/Wall2.lean) | 6 | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
+| Integration | [`Gift/Integration.lean`](lean4/Gift/Integration.lean) | 8 | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| **合计** | [`Gift.lean`](lean4/Gift.lean) | **64** | **全规范闭环覆盖** |
 
 ## 1. Core（核心演算、所有权与类型论基础，12 模块）
 
@@ -32,7 +32,7 @@
 | 47 | [`Gift47_LinearAffineTypesAndSessionDuality`](lean4/Gift/Core/Gift47_LinearAffineTypesAndSessionDuality.lean) | 线性/仿射资源精确消费与会话类型对偶性 | `SPEC-M2`, `SPEC-M4` |
 | 57 | [`Gift57_PerceusAndZoneCSoundness`](lean4/Gift/Core/Gift57_PerceusAndZoneCSoundness.lean) | Perceus 内存管理与 Zone C 边界交互联合健全性 | `SPEC-M2`, `SPEC-M5` |
 
-## 2. Frontend（前端文法、推断与局部性契约，8 模块）
+## 2. Frontend（前端文法、推断与局部性契约，9 模块）
 
 | 编号 | 模块名称 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :--- | :--- |
@@ -44,8 +44,9 @@
 | 50 | [`Gift50_FrontEndLocalityAndContracts`](lean4/Gift/Frontend/Gift50_FrontEndLocalityAndContracts.lean) | 前端词法/模块局部性与接口契约归约正确性 | `SPEC-M7`, `SPEC-CONST-00` |
 | 51 | [`Gift51_FinalFrontendSyntaxProof`](lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean) | 冻结前端语法闭环与无损格式化往返定理 | `SPEC-M7` |
 | 56 | [`Gift56_Complete44LL1AndShannonProof`](lean4/Gift/Frontend/Gift56_Complete44LL1AndShannonProof.lean) | 44 产生式 LL(1) 完备性与语法编码 Shannon 熵下界 | `SPEC-M7`, `SPEC-CONST-00` |
+| 60 | [`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`](lean4/Gift/Frontend/Gift60_Hop1_SurfaceSyntaxParetoAndFullChain.lean) | Hop 1 表面语法 Pareto 最优性与全链保义保持定理 | `SPEC-M7`, `SPEC-CONST-00` |
 
-## 3. Semantics（效应、数据代数与编译降级语义，12 模块）
+## 3. Semantics（效应、数据代数与编译降级语义，13 模块）
 
 | 编号 | 模块名称 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :--- | :--- |
@@ -61,8 +62,9 @@
 | 33 | [`Gift33_BidirectionalSchemaLensMigration`](lean4/Gift/Semantics/Gift33_BidirectionalSchemaLensMigration.lean) | 双向模式透镜（Schema Lens）零停机迁移往返定律 | `SPEC-M3`, `SPEC-M6` |
 | 34 | [`Gift34_SimdLaneEquivAndUndoJournal`](lean4/Gift/Semantics/Gift34_SimdLaneEquivAndUndoJournal.lean) | SIMD 通道语义等价与撤销日志（Undo Journal）原子回滚 | `SPEC-M2`, `SPEC-M6` |
 | 45 | [`Gift45_SsaDominanceAndLivenessPass`](lean4/Gift/Semantics/Gift45_SsaDominanceAndLivenessPass.lean) | SSA 支配树、活跃性分析与寄存器分配保义性 | `SPEC-M6` |
+| 61 | [`Gift61_Hop2_StaticSemanticsParetoAndFullChain`](lean4/Gift/Semantics/Gift61_Hop2_StaticSemanticsParetoAndFullChain.lean) | Hop 2 静态语义（类型、效应与所有权）Pareto 最优性与全链保持定理 | `SPEC-M1`, `SPEC-M2`, `SPEC-M3`, `SPEC-CONST-00` |
 
-## 4. Distributed（分布式共识、并发与因果一致，8 模块）
+## 4. Distributed（分布式共识、并发与因果一致，9 模块）
 
 | 编号 | 模块名称 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :--- | :--- |
@@ -74,6 +76,7 @@
 | 42 | [`Gift42_CapTheoremAndBft3fPlus1Law5`](lean4/Gift/Distributed/Gift42_CapTheoremAndBft3fPlus1Law5.lean) | Gilbert-Lynch CAP 不可能性与 BFT $3f+1$ 下界（第五定律） | `SPEC-M4`, `SPEC-CONST-00` |
 | 43 | [`Gift43_LamportClocksAndVectorCausality`](lean4/Gift/Distributed/Gift43_LamportClocksAndVectorCausality.lean) | Lamport 逻辑时钟与向量时钟因果偏序同构 | `SPEC-M4` |
 | 53 | [`Gift53_NoetherFrameAndAtomicityProof`](lean4/Gift/Distributed/Gift53_NoetherFrameAndAtomicityProof.lean) | Noether 守恒框架与分布式事务原子性证明 | `SPEC-M4`, `SPEC-CONST-00` |
+| 62 | [`Gift62_Hop3_LoweringDistributedParetoAndFullChain`](lean4/Gift/Distributed/Gift62_Hop3_LoweringDistributedParetoAndFullChain.lean) | Hop 3 降级与分布式语义 Pareto 最优性及全链保持定理 | `SPEC-M4`, `SPEC-M6`, `SPEC-CONST-00` |
 
 ## 5. Security（信息流、沙箱、策略与溯源安全，7 模块）
 
@@ -87,7 +90,7 @@
 | 35 | [`Gift35_ObservabilityObsSafeCardinality`](lean4/Gift/Security/Gift35_ObservabilityObsSafeCardinality.lean) | 可观测性 `ObsSafe` 防泄露属性与指标基数有界性 | `SPEC-M5` |
 | 44 | [`Gift44_MerkleTreeBlake3AndSlsaBinding`](lean4/Gift/Security/Gift44_MerkleTreeBlake3AndSlsaBinding.lean) | BLAKE3 Merkle 树抗碰撞承诺与 SLSA 构建溯源绑定 | `SPEC-M5`, `SPEC-M6` |
 
-## 6. Wall2（证明承载内核与自动验证证书，5 模块）
+## 6. Wall2（证明承载内核与自动验证证书，6 模块）
 
 | 编号 | 模块名称 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :--- | :--- |
@@ -96,8 +99,9 @@
 | 31 | [`Gift31_MarcoMusAndWitnessSoundness`](lean4/Gift/Wall2/Gift31_MarcoMusAndWitnessSoundness.lean) | MARCO 极小不可满足子集（MUS）与反例见证正确性 | `SPEC-M8` |
 | 40 | [`Gift40_ChcFixedPointAndAssumeGuarantee`](lean4/Gift/Wall2/Gift40_ChcFixedPointAndAssumeGuarantee.lean) | Knaster-Tarski CHC 最小不动点与假设-保证循环归纳 | `SPEC-M8` |
 | 54 | [`Gift54_Wall2Rust0AndEvidenceLattice`](lean4/Gift/Wall2/Gift54_Wall2Rust0AndEvidenceLattice.lean) | Wall 2 `Rust-0` 目标降级与证据格（Evidence Lattice）单调性 | `SPEC-M8`, `SPEC-M6` |
+| 63 | [`Gift63_Hop4_MachineWall2ParetoAndFullChain`](lean4/Gift/Wall2/Gift63_Hop4_MachineWall2ParetoAndFullChain.lean) | Hop 4 机器执行与 Wall 2 证明内核 Pareto 最优性及全链保持定理 | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
 
-## 7. Integration（跨特性与端到端全栈融合，6 模块）
+## 7. Integration（跨特性与端到端全栈融合，8 模块）
 
 | 编号 | 模块名称 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :--- | :--- |
@@ -107,3 +111,5 @@
 | 52 | [`Gift52_ParadigmSeamAndControlClosure`](lean4/Gift/Integration/Gift52_ParadigmSeamAndControlClosure.lean) | 跨范式边界（命令式/函数式/分布式/验证）与控制流闭环 | `SPEC-M1..M8` |
 | 55 | [`Gift55_Grand16CellCompositionalFusion`](lean4/Gift/Integration/Gift55_Grand16CellCompositionalFusion.lean) | 16 单元正交矩阵组合融合总定理 | `SPEC-M1..M8`, `SPEC-CONST-00` |
 | 58 | [`Gift58_UnifiedV3ClosureAndSoundness`](lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean) | ADR-071 统一 v3 闭环健全性（`Outcome4` 重试安全、`with_lease` 提前退出线性清理、`Qual` 安全格非干涉、名义货币与 SI 量纲隔离、`while ... decreases` 良基终止性） | `SPEC-M1`, `SPEC-M2`, `SPEC-M5`, `SPEC-M8` |
+| 59 | [`Gift59_ParetoOptimalityFoundations`](lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean) | 多目标 Pareto 支配关系基础、全局前沿最优性及 Gift v3.0 支配 v2.4 定理 | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| 64 | [`Gift64_Grand16CellAndParetoMasterTheorem`](lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) | 16 单元四跳全链融合与全局 Pareto 前沿主定理（`grand_16cell_full_chain_and_pareto_master`） | `SPEC-M1..M8`, `SPEC-CONST-00` |

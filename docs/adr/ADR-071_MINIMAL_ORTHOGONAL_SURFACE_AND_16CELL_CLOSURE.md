@@ -10,7 +10,7 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
 
 - **状态**：`已采纳（Accepted & Frozen）`
 - **日期**：2026-11-27
-- **裁决范围**：[`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf)、[`scripts/check_ll1_grammar.py`](../../scripts/check_ll1_grammar.py)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md)、[`docs/spec/M3_SCOPE_MODULE_EDITION.md`](../spec/M3_SCOPE_MODULE_EDITION.md)、[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md)
+- **裁决范围**：[`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf)、[`scripts/check_ll1_grammar.py`](../../scripts/check_ll1_grammar.py)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md)、[`docs/spec/M3_SCOPE_MODULE_EDITION.md`](../spec/M3_SCOPE_MODULE_EDITION.md)、[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md)、[`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean)
 - **前序承接**：[`ADR-056`](./ADR-056_FE01_PAREN_CTOR_BRACE_BLOCK_ORTHOGONALITY.md)、[`ADR-057`](./ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md)、[`ADR-058`](./ADR-058_FE03_LEXICAL_ZERO_SHADOW_ENTITY_LOCALITY.md)、[`ADR-063`](./ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)、[`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)、[`ADR-068`](./ADR-068_SINGLE_SURFACE_NO_LEGACY.md)、[`ADR-070`](./ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md)
 
 ## 1. 背景与问题陈述
@@ -71,9 +71,27 @@ axis: Minimal-Orthogonal-Surface-16Cell-Closure
    - **完备性（Completeness）**：6 顶层原语与 `type` 和类型/记录、元组、`while ... decreases` 覆盖自举核验器与领域契约的全部表达需求，且 `decide("reason")` 显式保留受控未决槽位。
    - **最优性（Optimality）**：消除历史文法中的双重模式与关键字重载，以最小正交语法面支撑 `SPEC-M2` 至 `SPEC-M4` 的机械一致性。
 
-## 5. 知识图谱关联边（Knowledge Graph Edges）
+## 5. 帕累托前沿与 16 单元全链形式化证明映射（`Gift59`–`Gift64`）
+
+为将 [`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) 确立的帕累托权衡拐点（`P-1`–`P-10`）与 [`PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md) 定义的 4 跳 × 4 公理证明矩阵（`G-01`–`G-20`）统一纳入机械化证明基线，Lean 4 形式化证明库扩展至 **64 个模块（`Gift01`–`Gift64`）**。其中 `Gift59`–`Gift64` 构成帕累托最优与 16 单元全链形式化闭环专章，逐跳覆盖从帕累托基础公理、四跳单跳最优性与全链保义到总定理收口的端到端组合体系：
+
+| Lean 4 模块 | 证明域与核心命题 | 覆盖 16 单元 / 元目标 | 对接规范与帕累托拐点 |
+| :--- | :--- | :--- | :--- |
+| **`Gift59_ParetoOptimalityFoundations`** | **多目标帕累托支配关系基础与全局前沿最优性**：形式化多目标支配偏序、非支配前沿判定准则，并证明 Gift v3.0 极简正交表层严格支配历史 v2.4 表层，排除了被否决方案的支配可能。 | `G-04`、`G-20` | [`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) `P-1`–`P-10`、`SPEC-CONST-00` |
+| **`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`** | **Hop 1 表层语法帕累托最优性与全链保义保持**：形式化六顶层原语 `FIRST` 不交、0 冲突 LL(1) 唯一解析、`LValue` 句法限定与 `let`/`var` 分离，证明第 1 跳（$I \to S$）的唯一性、保真性、完备性与帕累托最优性。 | `G-01`、`G-02`、`G-03`、`G-04` | `ADR-071` §2–§3、`SPEC-M1`/`SPEC-M2`、`P-1`/`P-5` |
+| **`Gift61_Hop2_StaticSemanticsParetoAndFullChain`** | **Hop 2 静态语义（类型、效应与所有权）帕累托最优性与全链保持**：证明第 2 跳（$S \to T$）两相静态推导可判定终止、效应行与所有权安全以及区间/八边形最优位宽合成边界，并确立 `QF_NIA` 诚实拒止边界。 | `G-05`、`G-06`、`G-07`、`G-08` | `SPEC-M3`/`SPEC-M4`、`ADR-060`、`P-9` |
+| **`Gift62_Hop3_LoweringDistributedParetoAndFullChain`** | **Hop 3 降级与分布式语义帕累托最优性及全链保持**：形式化第 3 跳（$T \to C$）核心 IR 编译遍前后向模拟、无锁单调性、分布式并发安全与双向模式透镜跨版本演化保真性。 | `G-09`、`G-10`、`G-11`、`G-12` | `SPEC-M4`/`SPEC-M6`、`P-10` |
+| **`Gift63_Hop4_MachineWall2ParetoAndFullChain`** | **Hop 4 机器执行与 Wall 2 证明内核帕累托最优性及全链保持**：形式化第 4 跳（$C \to M$）零 `unsafe` 内存安全、Perceus 原地复用、16 KiB 静态栈红线以及统一证据格（`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`）下 Wall 2 `GFC1` 独立复验防空洞性。 | `G-13`、`G-14`、`G-15`、`G-16`、`G-19` | `SPEC-M6`/`SPEC-M7`/`SPEC-M8`、`SPEC-CONST-00` §1.4 |
+| **`Gift64_Grand16CellAndParetoMasterTheorem`** | **16 单元四跳全链融合与全局帕累托前沿主定理（`grand_16cell_full_chain_and_pareto_master`）**：将 `Gift59`–`Gift63` 复合为端到端精化关系 $f_4 \circ f_3 \circ f_2 \circ f_1 : I \to M$，证明可证区（`G-01`–`G-20`）与显式诚实边界（`HB-*`/`DEL-*`）构成全空间的不交完备划分，完成 64 模块形式化闭环。 | `G-17`、`G-18`、`G-19`、`G-20` | `SPEC-CONST-00`、`SPEC-M8` |
+
+**诚实校验边界**：`Gift01`–`Gift64` 统一受控于 `proofs/lean4/` Lake 工程配置（`autoImplicit = false`、`warningAsError = true`）与 `0 sorry / 0 custom axiom` 门禁约束；在无编译器调用的静态文档更新周期内，实机内核类型检查与逐模块定理计数以本地执行 `lake build` 及 [`scripts/verify_lean_zero_sorry.sh`](../../scripts/verify_lean_zero_sorry.sh) 的实测输出为准。
+
+## 6. 知识图谱关联边（Knowledge Graph Edges）
 
 - `[supersedes]` $\to$ [`ADR-063`](./ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)（表层文法产生式部分，继承其 16 单元闭环公理）
+- `[refines]` $\to$ [`ADR-067`](./ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)（将帕累托拐点 `P-1`–`P-10` 映射至 `Gift59`–`Gift64` 形式化闭环）
 - `[refines]` $\to$ [`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md)
+- `[refines]` $\to$ [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)
 - `[governs]` $\to$ [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf)
 - `[verified_by]` $\to$ [`scripts/check_ll1_grammar.py`](../../scripts/check_ll1_grammar.py)
+- `[verified_by]` $\to$ [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean)

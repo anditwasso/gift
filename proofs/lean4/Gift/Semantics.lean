@@ -1,4 +1,4 @@
--- Domain aggregator for Gift.Semantics (12 modules)
+-- Domain aggregator for Gift.Semantics (13 modules)
 import Gift.Semantics.Gift04_EffectRowHandlerSoundness
 import Gift.Semantics.Gift05_PersistedCpsCrashBisim
 import Gift.Semantics.Gift08_TotalF64OrderAndDecimalDim
@@ -11,3 +11,4 @@ import Gift.Semantics.Gift25_DbspIncrementalViewZSet
 import Gift.Semantics.Gift33_BidirectionalSchemaLensMigration
 import Gift.Semantics.Gift34_SimdLaneEquivAndUndoJournal
 import Gift.Semantics.Gift45_SsaDominanceAndLivenessPass
+import Gift.Semantics.Gift61_Hop2_StaticSemanticsParetoAndFullChain

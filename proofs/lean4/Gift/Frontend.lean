@@ -1,4 +1,4 @@
--- Domain aggregator for Gift.Frontend (8 modules)
+-- Domain aggregator for Gift.Frontend (9 modules)
 import Gift.Frontend.Gift12_CausalUiPass5AndGrammarLL2
 import Gift.Frontend.Gift14_Complete44LL1Grammar
 import Gift.Frontend.Gift28_MarangetPatternMatrixSoundness
@@ -7,3 +7,4 @@ import Gift.Frontend.Gift49_OmegaElaborationSoundness
 import Gift.Frontend.Gift50_FrontEndLocalityAndContracts
 import Gift.Frontend.Gift51_FinalFrontendSyntaxProof
 import Gift.Frontend.Gift56_Complete44LL1AndShannonProof
+import Gift.Frontend.Gift60_Hop1_SurfaceSyntaxParetoAndFullChain

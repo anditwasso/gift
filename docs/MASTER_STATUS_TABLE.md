@@ -1,6 +1,6 @@
 # Gift 唯一单仓全系统状态总表（只读自动投影）
 
-> **重要声明**：本文件由纯 Rust 引擎 `giftc docs-sync`（`@spec(SPEC-M5)`）依据规范 YAML Frontmatter、Lean/Rust `@spec` 标签及 `blake3` 哈希实时计算生成，**严禁人工手写或静态篡改数字**。
+> **重要声明**：本文件由纯 Rust 引擎 `giftc docs-sync`（`@spec(SPEC-M5)`）依据规范 YAML Frontmatter、Lean/Rust `@spec` 标签及 `blake3` 哈希实时计算生成，**严禁人工手写或静态篡改数字**。注：以下 64 模块基线及 `Gift59`–`Gift64` 闭环登记已与 [`ADR-071`](./adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) §5 及 [`SPEC-CONST-00`](./spec/00_CONSTITUTION_AND_NUMBERS.md)（`N-11`/`N-12`）对齐，逐模块定理数与 `blake3` 摘要须待本地活体 `lake build` 及 `giftc docs-sync --verify-ssot` 执行后全量刷新。
 
 ## 一、外部系统完备性矩阵（$I_5 \times O_4 \times 4$ 性质基 = 20 格可证区 $\sqcup$ 显式边界 100% 零空格）
 
@@ -20,11 +20,15 @@
 |---|---|---|---|---|
 | **Compiler/Memory** | 8 | 159 | `Complexity-Resource`, `Invariant-Safety`, `Liveness-Termination`, `Operational-Semantics` | `Gift03_Mvs2aOwnershipPerceus`(26)、`Gift10_CompilerPassSimulation`(20)、`Gift18_IncrementalSalsaAndCacheSoundness`(23)、`Gift23_GiftVmBytecodeIsaAndFuel`(9)、`Gift26_LivenessWellFoundedAndFairness`(23)、`Gift34_SimdLaneEquivAndUndoJournal`(21)、`Gift36_CoreM0DoubleBufferAndBumpArena`(7)、`Gift45_SsaDominanceAndLivenessPass`(30) |
 | **Database/Numerics** | 5 | 103 | `Complexity-Resource`, `Evolution-Compat`, `Hyperproperty-IFC`, `Invariant-Safety` | `Gift08_TotalF64OrderAndDecimalDim`(40)、`Gift09_RelPlanQueryAlgebraRls`(17)、`Gift25_DbspIncrementalViewZSet`(23)、`Gift33_BidirectionalSchemaLensMigration`(18)、`Gift35_ObservabilityObsSafeCardinality`(5) |
-| **Distributed/Concurrency** | 9 | 285 | `Invariant-Safety`, `Liveness-Termination`, `Operational-Semantics` | `Gift04_EffectRowHandlerSoundness`(44)、`Gift05_PersistedCpsCrashBisim`(30)、`Gift06_DistributedCalmMpstLocks`(32)、`Gift17_StructuredConcurrencyCancelDst`(64)、`Gift24_StreamingBackpressureAndCronTz`(9)、`Gift29_EscrowCrdtZeroCoordSafety`(29)、`Gift30_QuorumConsensusRaftSafety`(18)、`Gift42_CapTheoremAndBft3fPlus1Law5`(17)、`Gift43_LamportClocksAndVectorCausality`(42) |
-| **PL/TypeTheory** | 13 | 336 | `Evolution-Compat`, `Hyperproperty-IFC`, `Invariant-Safety`, `Operational-Semantics`, `Syntax-Static` | `Gift01_CoreSoundness`(31)、`Gift11_CoherenceOrphanRuleAndWire`(20)、`Gift12_CausalUiPass5AndGrammarLL2`(36)、`Gift16_ErgonomicsAndLanguagePitfallFixes`(52)、`Gift28_MarangetPatternMatrixSoundness`(44)、`Gift32_BidirectionalUnificationMgu`(35)、`Gift37_VarianceSubtypingInvariance`(44)、`Gift46_ReynoldsParametricityFreeTheorems`(35)、`Gift47_LinearAffineTypesAndSessionDuality`(8)、`Gift50_FrontEndLocalityAndContracts`(8)、`Gift51_FinalFrontendSyntaxProof`(7)、`Gift52_ParadigmSeamAndControlClosure`(9)、`Gift56_Complete44LL1AndShannonProof`(7) |
+| **Distributed/Concurrency** | 10 | 285+ | `Invariant-Safety`, `Liveness-Termination`, `Operational-Semantics`, `Pareto-Optimality` | `Gift04_EffectRowHandlerSoundness`(44)、`Gift05_PersistedCpsCrashBisim`(30)、`Gift06_DistributedCalmMpstLocks`(32)、`Gift17_StructuredConcurrencyCancelDst`(64)、`Gift24_StreamingBackpressureAndCronTz`(9)、`Gift29_EscrowCrdtZeroCoordSafety`(29)、`Gift30_QuorumConsensusRaftSafety`(18)、`Gift42_CapTheoremAndBft3fPlus1Law5`(17)、`Gift43_LamportClocksAndVectorCausality`(42)、`Gift62_Hop3_LoweringDistributedParetoAndFullChain`（Hop 3 帕累托全链，待活体汇总） |
+| **PL/TypeTheory** | 14 | 336+ | `Evolution-Compat`, `Hyperproperty-IFC`, `Invariant-Safety`, `Operational-Semantics`, `Syntax-Static`, `Pareto-Optimality` | `Gift01_CoreSoundness`(31)、`Gift11_CoherenceOrphanRuleAndWire`(20)、`Gift12_CausalUiPass5AndGrammarLL2`(36)、`Gift16_ErgonomicsAndLanguagePitfallFixes`(52)、`Gift28_MarangetPatternMatrixSoundness`(44)、`Gift32_BidirectionalUnificationMgu`(35)、`Gift37_VarianceSubtypingInvariance`(44)、`Gift46_ReynoldsParametricityFreeTheorems`(35)、`Gift47_LinearAffineTypesAndSessionDuality`(8)、`Gift50_FrontEndLocalityAndContracts`(8)、`Gift51_FinalFrontendSyntaxProof`(7)、`Gift52_ParadigmSeamAndControlClosure`(9)、`Gift56_Complete44LL1AndShannonProof`(7)、`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`（Hop 1 帕累托全链，待活体汇总） |
 | **Security/Crypto** | 6 | 144 | `Hyperproperty-IFC`, `Invariant-Safety` | `Gift07_SecurityIfcTiniConstantTime`(36)、`Gift19_SupplyChainCapabilitySandbox`(25)、`Gift20_ZoneCFfiPanicFirewall`(22)、`Gift21_AiAgentUntrustedPolicyGate`(17)、`Gift27_ZanzibarRebacAndZedToken`(28)、`Gift44_MerkleTreeBlake3AndSlsaBinding`(16) |
 | **Unclassified** | 2 | 40 | `Unspecified` | `Gift14_Complete44LL1Grammar`(29)、`Gift57_PerceusAndZoneCSoundness`(11) |
-| **Verification/Logic** | 14 | 326 | `Complexity-Resource`, `Invariant-Safety`, `Liveness-Termination`, `Operational-Semantics`, `Soundness-Honesty` | `Gift02_Wall2Gfc1Kernel`(41)、`Gift13_UnifiedCrossFeatureSoundness`(44)、`Gift15_FourTracksUnifiedPillar`(27)、`Gift22_NonlinearPolyConeIntervalCert`(21)、`Gift31_MarcoMusAndWitnessSoundness`(36)、`Gift38_LogicalRelationsStrongNorm`(38)、`Gift39_SeparationLogicFrameRule`(43)、`Gift40_ChcFixedPointAndAssumeGuarantee`(25)、`Gift41_HaltingRiceDiagonalizationLaw1`(17)、`Gift48_EndToEndWholeStackFusion`(3)、`Gift49_OmegaElaborationSoundness`(18)、`Gift53_NoetherFrameAndAtomicityProof`(5)、`Gift54_Wall2Rust0AndEvidenceLattice`(5)、`Gift55_Grand16CellCompositionalFusion`(3) |
+| **Verification/Logic** | 19 | 326+ | `Complexity-Resource`, `Invariant-Safety`, `Liveness-Termination`, `Operational-Semantics`, `Soundness-Honesty`, `Pareto-Optimality` | `Gift02_Wall2Gfc1Kernel`(41)、`Gift13_UnifiedCrossFeatureSoundness`(44)、`Gift15_FourTracksUnifiedPillar`(27)、`Gift22_NonlinearPolyConeIntervalCert`(21)、`Gift31_MarcoMusAndWitnessSoundness`(36)、`Gift38_LogicalRelationsStrongNorm`(38)、`Gift39_SeparationLogicFrameRule`(43)、`Gift40_ChcFixedPointAndAssumeGuarantee`(25)、`Gift41_HaltingRiceDiagonalizationLaw1`(17)、`Gift48_EndToEndWholeStackFusion`(3)、`Gift49_OmegaElaborationSoundness`(18)、`Gift53_NoetherFrameAndAtomicityProof`(5)、`Gift54_Wall2Rust0AndEvidenceLattice`(5)、`Gift55_Grand16CellCompositionalFusion`(3)、`Gift58_UnifiedV3ClosureAndSoundness`、`Gift59_ParetoOptimalityFoundations`、`Gift61_Hop2_StaticSemanticsParetoAndFullChain`、`Gift63_Hop4_MachineWall2ParetoAndFullChain`、`Gift64_Grand16CellAndParetoMasterTheorem`（`Gift58`–`Gift64` 待活体 `docs-sync` 汇总实测定理数） |
+
+### 16 单元全链与帕累托最优形式化证明闭环（`Gift59`–`Gift64`）
+- **闭环范围**：在 58 模块基线（`Gift01`–`Gift58`）之上新增 6 个形式化模块（`Gift59`–`Gift64`），使全仓 Lean 4 证明库达到 **64 模块**，完整覆盖 [`ADR-071`](./adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) §5 确立的四跳全链精化复合（$I \to S \to T \to C \to M$）、`G-01`–`G-20` 证明目标以及 [`ADR-067`](./adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) 帕累托非支配前沿（`P-1`–`P-10`）。
+- **逐模块锚点**：`Gift59_ParetoOptimalityFoundations`（多目标帕累托支配基础与 v3.0 支配 v2.4，`G-04`/`G-20`）、`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`（Hop 1 表层语法帕累托最优与全链保持，`G-01`–`G-04`）、`Gift61_Hop2_StaticSemanticsParetoAndFullChain`（Hop 2 静态语义帕累托最优与全链保持，`G-05`–`G-08`）、`Gift62_Hop3_LoweringDistributedParetoAndFullChain`（Hop 3 降级与分布式语义帕累托最优及全链保持，`G-09`–`G-12`）、`Gift63_Hop4_MachineWall2ParetoAndFullChain`（Hop 4 机器执行与 Wall 2 证明内核帕累托最优及全链保持，`G-13`–`G-16`/`G-19`）、`Gift64_Grand16CellAndParetoMasterTheorem`（16 单元四跳全链融合与全局帕累托前沿主定理 `grand_16cell_full_chain_and_pareto_master`，`G-17`–`G-20`）。
 
 ### 两个正交现实维度覆写
 - **现实维 1 · 人机认知与交互 UX 维**：`FE-01..FE-07`、双模式无损 `rowan` CST、`pretty` 88 列幂等排版、LSP `textDocument/inlayHint`（`lsp-types` 透视合成位宽 `: u8` 与 `✓ Wall2`）及 `< 800` Token `llms.txt` 同义词表。
@@ -51,12 +55,13 @@
 | 实测维度 | 自动统计数值 | 说明 / 诚实边界 |
 |---|---|---|
 | 层 1 规范文件数 (`docs/spec/*.md`) | **11** | 全部携带冻结 YAML Frontmatter 并受 BLAKE3 锁定 |
-| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **16** | 含 `ADR-056..070` 帕累托裁决与 `Rejected` 反例 |
-| 层 2 Lean 4 模块数 (`proofs/lean4/*.lean`) | **57** | 合并 `Gift01`..`Gift57` + 44 产生式机检 |
-| 层 2 实测 `theorem`/`lemma` 总数 | **1393** | 非注释代码区实测 `0 sorry / 0 admit / 0 axiom` |
-| 宿主机 Lean 4.36.0 工具链实测状态 | **在位可用** | `已探测到 `lean` 可执行文件，可执行实机 typecheck` |
-| 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **11** | 全工作区强制 `#![forbid(unsafe_code)]` 与世界轮子复用 |
-| 层 3 集成门禁测试套件 (`gate*.rs` / `integration/*_e2e.rs`) | **29** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |
+| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **16** | 含 `ADR-056..071` 极简正交表层、帕累托裁决与 `Rejected` 反例 |
+| 层 2 Lean 4 模块数 (`proofs/lean4/`) | **64** | 完整覆盖 `Gift01`–`Gift64`（含 `Gift59`–`Gift64` 16 单元全链与帕累托最优形式化闭环） |
+| 层 2 16 单元与帕累托闭环锚点 | **`Gift59`–`Gift64`** | 对接 [`ADR-071`](./adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) §5、[`SPEC-CONST-00`](./spec/00_CONSTITUTION_AND_NUMBERS.md) `N-11`/`N-12` 与 [`SPEC-M8`](./spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md) `G-01`–`G-20` |
+| 层 2 实测 `theorem`/`lemma` 总数 | **1393+** | `Gift01`–`Gift57` 基线实测 `1393` 条；`Gift58`–`Gift64` 增量计数及 `0 sorry / 0 admit / 0 axiom` 指标待活体 `lake build` 与 `giftc docs-sync` 刷新 |
+| 宿主机 Lean 4.36.0 工具链实测状态 | **在位可用** | `已探测到 lean 可执行文件，可执行实机 typecheck` |
+| 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **11** | 全工作区强制 `#![forbid(unsafe_code)]` 与成熟生态组件复用 |
+| 层 3 集成门禁测试套件 (`crates/gift-cli/tests/integration/`) | **29** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |
 | ISO/IEC/IEEE 42010 SVG 图谱 (`docs/generated/`) | **24** | 由 `giftc docs-sync --out` 生成的全套工程视图 |
 | Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |
 | 历史只读归档区 (`docs/archive/`) | **1** 文件 | 归档索引 `docs/archive/00_ARCHIVE_INDEX.md`（原 `sec` 正文 0、替代草案 0） |

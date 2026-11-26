@@ -56,9 +56,10 @@ M0 抽象机在架构上遵循“控制结构封闭、领域内容开放”的�
 
 ## 2. 4 跳 × 4 公理封闭证明总纲（索引）
 
-Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心公理”的二维正交结构进行组织，构成 16 格核心封闭证明矩阵，并结合 4 项跨层边界证明义务，共同组成 `G-01` 至 `G-20` 共 20 项证明目标，底层由 `T-01` 至 `T-30` 共 30 项形式化理论支撑。
+Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心公理”的二维正交结构进行组织，构成 16 格核心封闭证明矩阵，并结合 4 项跨层边界证明义务，共同组成 `G-01` 至 `G-20` 共 20 项证明目标，底层由 `T-01` 至 `T-30` 共 30 项形式化理论支撑，并由 64 模块 Lean 4 形式化证明库（`Gift01`–`Gift64`）承载机械化校验。
 
 - **单一规范真源声明**：本文档仅保留上述总纲级索引，不重复列举 16 格矩阵明细或 `G-01`..`G-20` 逐项定理状态。完整的 16 格封闭矩阵、`G-01`..`G-20` 证明目标台账与 `T-01`..`T-30` 理论索引唯一归属并维护于 [`PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
+- **帕累托最优与 16 单元全链闭环锚点（`Gift59`–`Gift64`）**：在 `Gift01`–`Gift58` 基线之上，新增 6 模块帕累托最优与四跳全链形式化闭环：`Gift59_ParetoOptimalityFoundations`（多目标支配偏序与 Gift v3.0 支配 v2.4）、`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`（Hop 1 表层语法）、`Gift61_Hop2_StaticSemanticsParetoAndFullChain`（Hop 2 静态语义）、`Gift62_Hop3_LoweringDistributedParetoAndFullChain`（Hop 3 降级与分布式语义）、`Gift63_Hop4_MachineWall2ParetoAndFullChain`（Hop 4 机器执行与 Wall 2 内核）及 `Gift64_Grand16CellAndParetoMasterTheorem`（16 单元全链与帕累托前沿主定理 `grand_16cell_full_chain_and_pareto_master`）；逐模块映射细则见 [`ADR-071`](../adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) §5，帕累托拐点与否决方案登记见 [`ADR-067`](../adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)。
 
 ## 3. 冻结主数值总账（Frozen Numbers Ledger · ADR-071 Unified）
 
@@ -74,7 +75,8 @@ Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心�
 | N-08 | 标准库分层模块数量 | `7` 核心 + `23` 扩展 | v1.0 核心 7 模块（`std.core`..`std.time`）+ v1.1+/Zone-C 23 扩展模块，真源见 [`stdlib.sig`](./ref/stdlib.sig) |
 | N-09 | Wasm 客户端体积预算 | `< 16 KiB` | 面向客户端边界的 Wasm 产物硬性体积预算（详见 [`M6_UI_CLIENT_BOUNDARY_PASS5.md`](./M6_UI_CLIENT_BOUNDARY_PASS5.md)） |
 | N-10 | 活跃 Rust 2024 Crates 数量 | `11` | 当前活跃工作区 crate 总数，以根目录 [`Cargo.toml`](../../Cargo.toml) 为唯一机器可读真源 |
-| N-11 | Lean 4 形式化验证工程 | `proofs/lean4/` | 纳入 Lake 工程统一校验的形式化证明模块集合，以 `proofs/lean4/` 工程配置为机器可读真源 |
+| N-11 | Lean 4 形式化证明模块数 | `64` | `Gift01`–`Gift64` 完整形式化证明库，纳入 [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean) 与 `proofs/lean4/` Lake 工程统一校验（`0 sorry / 0 custom axiom` 门禁） |
+| N-12 | 帕累托最优与 16 单元全链闭环锚点 | `Gift59`–`Gift64` | `Gift59_ParetoOptimalityFoundations` 至 `Gift64_Grand16CellAndParetoMasterTheorem`（主定理 `grand_16cell_full_chain_and_pareto_master`），映射见 [`ADR-071`](../adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) §5 与 [`ADR-067`](../adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) |
 
 ## 知识图谱关联边
 
@@ -84,5 +86,8 @@ Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心�
 - `[refines]` $\to$ [`M6_UI_CLIENT_BOUNDARY_PASS5.md`](./M6_UI_CLIENT_BOUNDARY_PASS5.md)
 - `[refines]` $\to$ [`tokens.json`](./ref/tokens.json)
 - `[refines]` $\to$ [`stdlib.sig`](./ref/stdlib.sig)
+- `[refines]` $\to$ [`Gift.lean`](../../proofs/lean4/Gift.lean)
 - `[realizes]` $\to$ [`ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md`](../adr/ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)
+- `[realizes]` $\to$ [`ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md`](../adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md)
 - `[realizes]` $\to$ [`ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md`](../adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md)
+- `[realizes]` $\to$ [`ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`](../adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md)
