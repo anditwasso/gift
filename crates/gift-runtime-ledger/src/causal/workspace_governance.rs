@@ -397,8 +397,8 @@ mod tests {
     fn semantic_impact_propagates_deterministically_and_handles_cycles() {
         let mut graph = ImpactGraph::new();
         graph.add_edge("SPEC-M2", "Gift14");
-        graph.add_edge("SPEC-M2", "unified_cst.rs");
-        graph.add_edge("unified_cst.rs", "spine_stage1_cst_hir.rs");
+        graph.add_edge("SPEC-M2", "v27_unified_cst.rs");
+        graph.add_edge("v27_unified_cst.rs", "spine_stage1_cst_hir.rs");
         graph.add_edge("spine_stage1_cst_hir.rs", "giftc");
         graph.add_edge("giftc", "SPEC-M2");
 

@@ -1,0 +1,21 @@
+// 负向诊断用例（状态不变式验证层）：实体状态跃迁违背 `always` 账本守恒不变量
+// 预期错误码：E-INV-CONSERVATION-VIOLATED（及不变量未证出 E-INV-ALWAYS-UNPROVEN）
+// 规则依据：docs/spec/00_CONSTITUTION_AND_NUMBERS.md §1.2 & §2（状态不变式 `always` 守恒律）、docs/spec/ref/error_codes.json
+
+unit USD
+
+type LedgerVault {
+  buyer: USD = 100USD
+  seller: USD = 0USD
+  total_supply: USD = 100USD
+
+  always buyer >= 0USD && seller >= 0USD
+  always buyer + seller == total_supply
+
+  // 仅单边增加 seller 余额而未等额扣减 buyer，直接破坏总供应量守恒不变量
+  fn mint_leak(amt: USD) -> USD {
+    check amt > 0USD else { 0USD }
+    seller += amt
+    seller
+  }
+}

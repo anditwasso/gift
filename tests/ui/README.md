@@ -1,0 +1,43 @@
+# Gift 静态诊断负向测试黄金集（`tests/ui/`）
+
+本目录收录 Gift 编译器的**负向静态诊断回归测试夹具**，用以检验词法分析、LL(1) 句法分析、类型检查、Zone A 全停机与效应隔离以及 `always` 状态不变式验证器对非法程序的确定性拒绝行为。所有用例均预期在静态检查阶段以非零状态码退出，并命中对应规范错误码。
+
+规范依据以仓库单一真源为准，参见[宪政总纲](../../docs/spec/00_CONSTITUTION_AND_NUMBERS.md)、[M1 词法物理层规约](../../docs/spec/M1_LEXER_PHYSICAL.md)、[M2 句法与无损 CST 规约](../../docs/spec/M2_SYNTAX_CST_FMT.md)、[词法记号真源 `tokens.json`](../../docs/spec/ref/tokens.json) 与[诊断错误码真源 `error_codes.json`](../../docs/spec/ref/error_codes.json)。
+
+## 1. P-1 零重载 22 关键字负向诊断黄金集（`tests/ui/p1_neg_*.gift`，8 份）
+
+本组用例严格遵循 P-1 零重载 `16 + 4 + 2 = 22` 冻结表层语法，每份夹具以最小单故障模式精确触发一项规范硬拦截约束：
+
+| 用例文件 | 校验阶段 | 触发违例 | 预期错误码 | 规范依据 |
+| --- | --- | --- | --- | --- |
+| [`p1_neg_semicolon.gift`](./p1_neg_semicolon.gift) | 词法层（M1） | 使用被物理移除的分号 `;` 终结语句 | `E-SYN-NO-SEMICOLON` | [SPEC-M1 §3.1 / §5](../../docs/spec/M1_LEXER_PHYSICAL.md)、[`tokens.json`](../../docs/spec/ref/tokens.json) |
+| [`p1_neg_at_attr.gift`](./p1_neg_at_attr.gift) | 词法层（M1） | 使用被永久禁用的 `@` 属性前缀（`@inline`） | `E-SYN-NO-AT-ATTR` | [SPEC-M1 §3.4](../../docs/spec/M1_LEXER_PHYSICAL.md)、[`error_codes.json`](../../docs/spec/ref/error_codes.json) |
+| [`p1_neg_block_comment.gift`](./p1_neg_block_comment.gift) | 词法层（M1） | 使用被物理移除的 `/* ... */` 块注释 | `E-LEX-NO-BLOCK-COMMENT` | [SPEC-M1 §3.2](../../docs/spec/M1_LEXER_PHYSICAL.md)、[`tokens.json`](../../docs/spec/ref/tokens.json) |
+| [`p1_neg_optional_chain.gift`](./p1_neg_optional_chain.gift) | 词法/句法层（M1/M2） | 使用被永久禁用的可选链运算符 `?.` | `E-SYN-FORBIDDEN-OPT-CHAIN` | [SPEC-M1 §3.4](../../docs/spec/M1_LEXER_PHYSICAL.md)、[`error_codes.json`](../../docs/spec/ref/error_codes.json) |
+| [`p1_neg_retired_keywords.gift`](./p1_neg_retired_keywords.gift) | 词法/句法层（M1/M2） | 使用已淘汰关键字 `pub`、`let`、`var`、`if`、`while`、`return` | `E-SYN-EXPECTED-ITEM` / `E-SYN-UNEXPECTED-TOKEN` | [总纲 §1.2 / N-02](../../docs/spec/00_CONSTITUTION_AND_NUMBERS.md)、[SPEC-M1 §3.3](../../docs/spec/M1_LEXER_PHYSICAL.md) |
+| [`p1_neg_unbounded_loop.gift`](./p1_neg_unbounded_loop.gift) | 全停机验证层（Zone A） | `for n > 0 by n` 循环体使终止秩递增，违反良基停机性 | `E-TOT-UNBOUNDED-LOOP` | [总纲 §1.2](../../docs/spec/00_CONSTITUTION_AND_NUMBERS.md)、[SPEC-M2 §1 / §3](../../docs/spec/M2_SYNTAX_CST_FMT.md) |
+| [`p1_neg_zone_a_effect.gift`](./p1_neg_zone_a_effect.gift) | 效应隔离层（Zone A） | Zone A 纯核函数直接调用外部副作用端口 `AuditSink.emit` | `E-EFF-CORE-M0-IMPURE` / `E-EFF-CAPABILITY-MISSING` | [总纲 §1.2](../../docs/spec/00_CONSTITUTION_AND_NUMBERS.md)、[`error_codes.json`](../../docs/spec/ref/error_codes.json) |
+| [`p1_neg_conservation_breach.gift`](./p1_neg_conservation_breach.gift) | 不变式验证层（M4） | 单边增发 `seller += amt` 违背 `always buyer + seller == total_supply` | `E-INV-CONSERVATION-VIOLATED` / `E-INV-ALWAYS-UNPROVEN` | [总纲 §1.2 / §2](../../docs/spec/00_CONSTITUTION_AND_NUMBERS.md)、[`error_codes.json`](../../docs/spec/ref/error_codes.json) |
+
+## 2. 既有负向诊断回归夹具（`tests/ui/fail/*.gift`，7 份）
+
+本组夹具由集成测试套件 [`differential_e2e.rs`](../../crates/gift-cli/tests/integration/differential_e2e.rs) 与 [`single_spine_oracle_e2e.rs`](../../crates/gift-cli/tests/integration/single_spine_oracle_e2e.rs) 直接消费，覆盖 v2.4 基线与 v1.0 单主干兼容诊断回归：
+
+| 用例文件 | 校验阶段 | 触发违例 | 预期错误码 | 备注 |
+| --- | --- | --- | --- | --- |
+| [`fail/reject_at_attr.gift`](./fail/reject_at_attr.gift) | 词法层 | `@inline` 属性前缀 | `E-SYN-NO-AT-ATTR` | v2.4 基线回归夹具 |
+| [`fail/reject_duration_unit.gift`](./fail/reject_duration_unit.gift) | 词法层 | 模糊日历时长单位 `1d` | `E-LIT-DURATION-NO-DAYS` | 仅允许精确 SI/时钟单位 `ns\|us\|ms\|s\|min\|h` |
+| [`fail/reject_non_exhaustive_match.gift`](./fail/reject_non_exhaustive_match.gift) | 类型检查层 | 对开放类型 `Str` 缺少兜底分支的 `match` | `E-TYP-NON-EXHAUSTIVE-MATCH` | 穷尽性校验回归 |
+| [`fail/reject_type_mismatch.gift`](./fail/reject_type_mismatch.gift) | 类型检查层 | `Int + Bool` 算术运算两侧类型不相容 | `E-TYP-MISMATCH` | 基础类型相容性回归 |
+| [`fail/reject_undeclared_effect.gift`](./fail/reject_undeclared_effect.gift) | 降级与端口边界层 | 调用未经 `port` 声明的外部动作 `write_log` | `E-LOW-UNKNOWN-CALLEE` | 外部动作端口封闭性回归 |
+| [`fail/reject_unknown_type.gift`](./fail/reject_unknown_type.gift) | 类型检查层 | 引用未声明类型 `HashMap` | `E-TYP-UNKNOWN-TYPE` | 类型宇宙封闭性回归 |
+| [`fail/adversarial_negatives.gift`](./fail/adversarial_negatives.gift) | 复合证明/静态检验层 | 非穷尽 `match`、纯函数泄露 `Audit.log` 及调用有副作用函数 | `E-EFF-PURE-VIOLATION` 等 | v1.0 单主干复合对抗夹具 |
+
+## 3. 本地校验命令
+
+本目录仅存放静态负向测试源文件与索引文档；在具备完整 Rust 工具链的本地环境中，可通过以下集成测试入口复测既有诊断夹具：
+
+```bash
+cargo test -p gift-cli --test differential_e2e
+cargo test -p gift-cli --test single_spine_oracle_e2e
+```

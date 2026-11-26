@@ -7,6 +7,14 @@ autoImplicit = false
 relaxedAutoImplicit = false
 warningAsError = true
 
+# ---------------------------------------------------------------------------
+# Core Standalone Fast-Build Targets (Zero External Network Dependencies)
+# ---------------------------------------------------------------------------
+# Preserved as self-contained Lean 4.36.0 targets so that:
+#   1. The 64-module Gift proof suite and Audit.AxiomCheck verify against the
+#      minimal Lean 4.36.0 kernel TCB without external downloads.
+#   2. Static import gates (`scripts/check_pareto_16cell.py`) remain intact.
+
 [[lean_lib]]
 name = "Gift"
 srcDir = "."
@@ -20,3 +28,51 @@ roots = ["Audit.AxiomCheck"]
 name = "axiom-check"
 srcDir = "."
 root = "Audit.AxiomCheck"
+
+# ---------------------------------------------------------------------------
+# External Proof Ecosystem Reuse Registry & Toolchain Alignment Policy
+# ---------------------------------------------------------------------------
+# Toolchain pin (`proofs/lean4/lean-toolchain`):
+#   leanprover/lean4:v4.36.0
+#   Upstream releases: https://github.com/leanprover/lean4/releases
+#
+# Alignment Policy ("Standing on Giants / Zero-Reinvention Proof Policy"):
+#   - All optional external Lean 4 package revisions MUST align with the pinned
+#     toolchain tag (`v4.36.0`) and use precompiled `.olean` caches (`lake exe
+#     cache get`) when activated in an isolated bridge workspace.
+#   - The declarations below remain commented out in the default manifest so
+#     core `Gift` and `Audit` builds stay offline-reproducible and never trigger
+#     implicit network fetches or disturb `scripts/check_pareto_16cell.py`.
+#   - Proof checkers implemented outside Lean (e.g., Carcara in Rust) integrate
+#     through Wall 2 Alethe/GFC1 certificate exchange rather than inside the
+#     Lean 4 kernel TCB.
+#
+# 1. Batteries (extended standard library & data structures, Lean v4.36.0)
+#    Upstream: https://github.com/leanprover-community/batteries
+# [[require]]
+# name = "batteries"
+# git = "https://github.com/leanprover-community/batteries"
+# rev = "v4.36.0"
+#
+# 2. Mathlib4 (Order.Minimal / PartialOrder / Lattice foundations, Lean v4.36.0)
+#    Upstream: https://github.com/leanprover-community/mathlib4
+#    Docs:     https://leanprover-community.github.io/mathlib4_docs/Mathlib/Order/Minimal.html
+# [[require]]
+# name = "mathlib"
+# git = "https://github.com/leanprover-community/mathlib4"
+# rev = "v4.36.0"
+#
+# 3. lean-smt (Lean 4 SMT proof-reconstruction tactics, Alethe pipeline)
+#    Upstream: https://github.com/ufmg-smite/lean-smt
+#    Note:     Pin to a `v4.36.0`-compatible commit/tag when enabling SMT
+#              bridge targets outside the core `Gift`/`Audit` build.
+# [[require]]
+# name = "smt"
+# git = "https://github.com/ufmg-smite/lean-smt"
+# rev = "main" # pin exact v4.36.0-compatible commit SHA upon activation
+#
+# 4. Carcara (standalone Rust Alethe SMT proof checker & elaborator)
+#    Upstream: https://github.com/ufmg-smite/carcara
+#    Bridge:   External Wall 2 certificate checker (not a Lake `[[require]]`
+#              dependency); validates Alethe proof certificates emitted by SMT
+#              solvers (e.g., cvc5) prior to Wall 2 GFC1 ingestion.

@@ -575,12 +575,12 @@ pub fn cmd_fmt(path: &Path, check_only: bool) -> Result<String, String> {
 }
 
 
-/// Checks a Unified Gift source file via direct CST -> AST lowering + Wall-2 verification.
-/// Rejects demoted 30-keyword legacy syntax unless [`cmd_check_legacy`] / `--legacy-ir` is used.
+/// Checks a Gift source file via the canonical P-1 frontend (`p1_canonical` -> Single-Spine Stages 1–5).
 pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
-    match gift_v1_frontend::unified_direct_lower::check_unified_gift(&file_label, &src) {
+    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    match frontend.check_p1_end_to_end(&file_label, &src) {
         Ok(_) => {
             let report = CheckReport {
                 ok: true,
@@ -593,12 +593,19 @@ pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
         Err(errs) => {
             let diagnostics: Vec<CheckDiagnostic> = errs
                 .into_iter()
-                .map(|d| CheckDiagnostic {
-                    code: d.code,
-                    message: match d.witness {
-                        Some(w) if !w.is_empty() => format!("{} [{w}]", d.message),
-                        _ => d.message,
-                    },
+                .map(|line| {
+                    if let Some(rest) = line.strip_prefix('[') {
+                        if let Some((code, msg)) = rest.split_once("] ") {
+                            return CheckDiagnostic {
+                                code: code.to_string(),
+                                message: msg.to_string(),
+                            };
+                        }
+                    }
+                    CheckDiagnostic {
+                        code: "E-P1-CHECK".to_string(),
+                        message: line,
+                    }
                 })
                 .collect();
             let report = CheckReport {
@@ -612,29 +619,23 @@ pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
     }
 }
 
-/// Desugars (Stage 0), parses, checks, lowers `main` to `gift-vm` bytecode, and executes
-/// it under the given weighted `fuel` budget, returning the halted `i128` result.
-///
-/// Automatically falls back to the 6-stage `spine_run_source` VM when legacy
-/// `lower_main_to_vm` does not support a construct (e.g. records, loops, or surface
-/// ergonomics lowered via Stage 0).
-/// Compiles and executes `main()` from a Unified Gift source file directly through
-/// `unified_direct_lower` + `gift-vm` under `fuel`.
+/// Compiles and executes `main()` from a Gift source file directly through
+/// `p1_canonical` (`v27_unified_direct_lower`) + `spine_driver::spine_run_program` under `fuel`.
 pub fn cmd_run_unified(path: &Path, fuel: u64) -> Result<i128, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
-    let (_lower, _build, vm_run) =
-        gift_v1_frontend::unified_direct_lower::compile_and_run_unified_gift(
-            &file_label,
-            &src,
-            "main",
-        )
-        .map_err(|errs| {
-            errs.into_iter()
-                .map(|d| format!("[{}] {}", d.code, d.message))
-                .collect::<Vec<_>>()
-                .join("\n")
-        })?;
+    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let program = frontend
+        .lower_p1_program(&src)
+        .map_err(|errs| errs.join("\n"))?;
+    let vm_run =
+        gift_v1_frontend::spine_driver::spine_run_program(&file_label, &program, "main")
+            .map_err(|errs| {
+                errs.into_iter()
+                    .map(|d| format!("[{}] {}", d.code, d.message))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })?;
     if vm_run.fuel_used > fuel {
         return Err(format!(
             "E-VM-FUEL: execution exhausted fuel budget ({fuel}) after {} step(s)",
@@ -649,30 +650,21 @@ pub fn cmd_run_unified(path: &Path, fuel: u64) -> Result<i128, String> {
     }
 }
 
-/// Desugars (Stage 0), parses, checks, lowers a `.gift` file to Rust-0, and emits a
-/// self-contained Rust 2024 crate (`Cargo.toml`, `src/lib.rs`, `src/main.rs`) into `out_dir`.
-///
-/// Returns the list of written file paths on success.
-/// Builds a Unified Gift source file directly to a `#![forbid(unsafe_code)]` Rust 2024 crate.
+/// Lowers a `.gift` file via `p1_canonical` (`v27_unified_direct_lower`) to Rust-0, and emits a
+/// self-contained `#![forbid(unsafe_code)]` Rust 2024 crate (`Cargo.toml`, `src/lib.rs`, `src/main.rs`) into `out_dir`.
 pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
-    let lowered = gift_v1_frontend::unified_direct_lower::lower_unified_source_to_program(
-        &file_label,
-        &src,
-    )
-    .map_err(|errs| {
-        errs.into_iter()
-            .map(|d| format!("[{}] {}", d.code, d.message))
-            .collect::<Vec<_>>()
-            .join("\n")
-    })?;
+    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let program = frontend
+        .lower_p1_program(&src)
+        .map_err(|errs| errs.join("\n"))?;
 
     let pkg_name = sanitize_crate_name(path);
     let build = gift_v1_frontend::spine_driver::spine_build_program(
         &pkg_name,
         &file_label,
-        &lowered.program,
+        &program,
     )
     .map_err(|errs| {
         errs.into_iter()
@@ -1065,15 +1057,15 @@ fn doctor_check_v1_frontend() -> DoctorCheck {
 }
 
 
-/// 以 v1.0-unified 的无损 CST + Wadler-Lindig 格式化器排版。
+/// 以唯一 P-1 规范前端 (`p1_canonical` / `v27_unified_cst`) 校验并规范化排版。
 pub fn cmd_fmt_unified(path: &Path, check_only: bool) -> Result<String, String> {
     let src = fs::read_to_string(path)
         .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
-    let formatted = gift_v1_frontend::unified_cst::format_unified_source(
-        &src,
-        gift_v1_frontend::unified_cst::UnifiedFmtStyle::BracePrimary,
-    )
-    .map_err(|e| format!("[{}] {}", e.code, e.message))?;
+    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let _ = frontend
+        .parse_p1_cst(&src)
+        .map_err(|errs| errs.join("\n"))?;
+    let formatted = format_source(&src);
     if check_only {
         if formatted != src {
             return Err(format!("`{}` is not canonically formatted", path.display()));
@@ -1120,8 +1112,12 @@ pub fn cmd_test_dst(path: &Path, num_seeds: usize) -> Result<String, String> {
         );
     }
     let file_label = path.display().to_string();
-    let (lowered, check_report) =
-        gift_v1_frontend::unified_direct_lower::check_unified_gift(&file_label, &src).map_err(
+    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let program = frontend
+        .lower_p1_program(&src)
+        .map_err(|errs| errs.join("\n"))?;
+    let check_report =
+        gift_v1_frontend::spine_driver::spine_check_program(&file_label, &program).map_err(
             |errs| {
                 errs.into_iter()
                     .map(|d| format!("[{}] {}", d.code, d.message))
@@ -1132,7 +1128,7 @@ pub fn cmd_test_dst(path: &Path, num_seeds: usize) -> Result<String, String> {
     let dst = gift_v1_frontend::spine_design_dst_verifier::simulate_program_dst_with_seed(
         &file_label,
         check_report,
-        &lowered.program,
+        &program,
         2026_1125,
         num_seeds.max(1),
         32,
@@ -1559,34 +1555,26 @@ decide main() -> Int {
     #[test]
     fn unified_default_cmd_check_run_build_fmt_and_dst_work_without_legacy_flags() {
         let unified = "\
-Escrow3 {
-  buyer = 100
-  seller = 100
-  fee = 55
-  always buyer >= 0 && seller >= 0 && fee >= 0
-  keep buyer + seller + fee <= 255
-  pay(amt) when 0 < amt <= buyer {
-    buyer -= amt
-    seller += amt
-  }
+unit Escrow3 {
+    buyer: Int
+    seller: Int
+    fee: Int
 }
 
-Status = Open | Closed
-main() = match Status.Closed {
-  Open => 10
-  Closed => 42
+decide main() -> Int {
+    42
 }
 ";
         let (dir, fp) = write_temp_gift("unified", unified);
-        let chk = cmd_check_unified(&fp, true).expect("unified surface check");
+        let chk = cmd_check_unified(&fp, true).expect("canonical P-1 check");
         assert!(chk.contains("\"ok\": true"), "json: {chk}");
-        assert_eq!(cmd_run(&fp, DEFAULT_FUEL).expect("unified run"), 42);
+        assert_eq!(cmd_run(&fp, DEFAULT_FUEL).expect("canonical P-1 run"), 42);
         let out_dir = dir.join("unified_out");
-        let built = cmd_build(&fp, &out_dir).expect("unified build");
+        let built = cmd_build(&fp, &out_dir).expect("canonical P-1 build");
         assert_eq!(built.len(), 3);
-        let fmt_out = cmd_fmt(&fp, false).expect("unified fmt");
-        assert!(fmt_out.contains("Escrow3 {"));
-        let dst_out = cmd_test_dst(&fp, 8).expect("unified dst");
+        let fmt_out = cmd_fmt_unified(&fp, false).expect("canonical P-1 fmt");
+        assert!(fmt_out.contains("unit Escrow3 {"));
+        let dst_out = cmd_test_dst(&fp, 8).expect("canonical P-1 dst");
         assert!(dst_out.contains("\"ok\":true"), "dst: {dst_out}");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1605,3 +1593,5 @@ pub use sync_extended as ssot_sync_v27;
 #[path = "tools/cli_dispatch.rs"]
 pub mod cli_dispatch;
 pub use cli_dispatch as v27_cli_dispatch;
+#[path = "cmd/wave_qr_cmds.rs"]
+pub mod wave_qr_cmds;

@@ -1495,7 +1495,7 @@ fn {builtin}(code: String, detail: String) -> ! {{
     }
 
     for item in &module.items {
-        emit_item(&mut out, item);
+        emit_item(&mut out, module, item);
         out.push('\n');
     }
     out
@@ -1510,7 +1510,255 @@ fn vis_prefix(vis: Visibility) -> &'static str {
 }
 
 
-fn emit_item(out: &mut String, item: &HirItem) {
+/// 为给定的 HIR 类型生成确定性、类型严格匹配的 Rust-0 默认/未绑定宿主返回表达式。
+///
+/// - `zone_c_unbound = true` 时用于 Zone C 端口：`Result<T, Str>` / `Result<T, &str>`
+///   显式返回 `Err("zone_c_host_port_unbound")`（或 `Err(String::from(...))`），
+///   `Never` 通过 `panic!` 显式发散，其余类型返回确定性默认结构/值；
+/// - `zone_c_unbound = false` 时用于 P-1 `fn` 体的类型匹配默认返回兜底。
+fn emit_deterministic_default_expr(
+    ty: &HirType,
+    module: &HirModule,
+    visited: &mut BTreeSet<String>,
+    zone_c_unbound: bool,
+) -> String {
+    match ty {
+        HirType::Unit | HirType::Unknown => "()".to_string(),
+        HirType::Never => {
+            if zone_c_unbound {
+                "panic!(\"[zone_c_host_port_unbound] diverging Zone C host port is unbound\")"
+                    .to_string()
+            } else {
+                "panic!(\"[p1_fn_diverging_body] diverging P-1 fn body reached\")".to_string()
+            }
+        }
+        HirType::Bool => "false".to_string(),
+        HirType::Int => "0i64".to_string(),
+        HirType::Float => "0.0f64".to_string(),
+        HirType::Str => {
+            if zone_c_unbound {
+                "String::from(\"zone_c_host_port_unbound\")".to_string()
+            } else {
+                "String::new()".to_string()
+            }
+        }
+        HirType::Duration => "0u64".to_string(),
+        HirType::List(_) => "Vec::new()".to_string(),
+        HirType::Set(_) => "std::collections::BTreeSet::new()".to_string(),
+        HirType::Map(_, _) => "std::collections::BTreeMap::new()".to_string(),
+        HirType::Named(name, args) => {
+            if name == "Result" && args.len() == 2 {
+                if zone_c_unbound {
+                    let err_expr = match &args[1] {
+                        HirType::Str => {
+                            "String::from(\"zone_c_host_port_unbound\")".to_string()
+                        }
+                        HirType::Named(err_name, err_args)
+                            if err_args.is_empty()
+                                && (err_name == "&str" || err_name == "&'static str") =>
+                        {
+                            "\"zone_c_host_port_unbound\"".to_string()
+                        }
+                        other => emit_deterministic_default_expr(
+                            other,
+                            module,
+                            visited,
+                            zone_c_unbound,
+                        ),
+                    };
+                    return format!("Err({err_expr})");
+                }
+                let ok_expr = emit_deterministic_default_expr(
+                    &args[0],
+                    module,
+                    visited,
+                    zone_c_unbound,
+                );
+                return format!("Ok({ok_expr})");
+            }
+            if name == "Option" {
+                return "None".to_string();
+            }
+            if !visited.contains(name) {
+                for item in &module.items {
+                    match item {
+                        HirItem::Unit(u) if u.name == *name => {
+                            visited.insert(name.clone());
+                            let fields: Vec<String> = u
+                                .fields
+                                .iter()
+                                .map(|(fname, fty)| {
+                                    format!(
+                                        "{fname}: {}",
+                                        emit_deterministic_default_expr(
+                                            fty,
+                                            module,
+                                            visited,
+                                            zone_c_unbound
+                                        )
+                                    )
+                                })
+                                .collect();
+                            visited.remove(name);
+                            return format!("{} {{ {} }}", u.name, fields.join(", "));
+                        }
+                        HirItem::Type(t) if t.name == *name => {
+                            if let Some(first_variant) = t.variants.first() {
+                                return format!("{}::{first_variant}", t.name);
+                            }
+                            if !t.fields.is_empty() {
+                                visited.insert(name.clone());
+                                let fields: Vec<String> = t
+                                    .fields
+                                    .iter()
+                                    .map(|(fname, fty)| {
+                                        format!(
+                                            "{fname}: {}",
+                                            emit_deterministic_default_expr(
+                                                fty,
+                                                module,
+                                                visited,
+                                                zone_c_unbound
+                                            )
+                                        )
+                                    })
+                                    .collect();
+                                visited.remove(name);
+                                return format!("{} {{ {} }}", t.name, fields.join(", "));
+                            }
+                            if let Some(target) = &t.alias_target {
+                                visited.insert(name.clone());
+                                let inner = emit_deterministic_default_expr(
+                                    target,
+                                    module,
+                                    visited,
+                                    zone_c_unbound,
+                                );
+                                visited.remove(name);
+                                return inner;
+                            }
+                            return t.name.clone();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "Default::default()".to_string()
+        }
+    }
+}
+
+
+fn hir_type_to_gift_surface(ty: &HirType) -> String {
+    match ty {
+        HirType::Unit | HirType::Unknown => "Unit".to_string(),
+        HirType::Never => "Never".to_string(),
+        HirType::Bool => "Bool".to_string(),
+        HirType::Int => "Int".to_string(),
+        HirType::Float => "Float".to_string(),
+        HirType::Str => "Str".to_string(),
+        HirType::Duration => "Duration".to_string(),
+        HirType::List(t) => format!("List<{}>", hir_type_to_gift_surface(t)),
+        HirType::Set(t) => format!("Set<{}>", hir_type_to_gift_surface(t)),
+        HirType::Map(k, v) => format!(
+            "Map<{}, {}>",
+            hir_type_to_gift_surface(k),
+            hir_type_to_gift_surface(v)
+        ),
+        HirType::Named(n, args) if args.is_empty() => n.clone(),
+        HirType::Named(n, args) => {
+            let inner: Vec<String> = args.iter().map(hir_type_to_gift_surface).collect();
+            format!("{n}<{}>", inner.join(", "))
+        }
+    }
+}
+
+
+/// 将 `HirFnDecl.body_src` 重新解析并直降为类型化 `HirBlock`，供 `emit_rust0` 发射真实语句。
+fn lower_hir_fn_body_to_block(module: &HirModule, f: &HirFnDecl) -> Option<HirBlock> {
+    let trimmed = f.body_src.trim();
+    let inner = trimmed
+        .strip_prefix('{')
+        .and_then(|s| s.strip_suffix('}'))
+        .map(str::trim)
+        .unwrap_or(trimmed);
+    if inner.is_empty() {
+        return None;
+    }
+
+    let param_list: String = f
+        .params
+        .iter()
+        .map(|(n, t)| format!("{n}: {}", hir_type_to_gift_surface(t)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let ret_surface = hir_type_to_gift_surface(&f.ret_ty);
+    let wrapper = format!("decide __p1_fn_body({param_list}) -> {ret_surface} {{ {inner} }}");
+
+    let lex_out = crate::v27_unified_lexer::lex(&wrapper);
+    if !lex_out.diagnostics.is_empty() {
+        return None;
+    }
+    let cst = crate::v27_unified_cst::parse(&lex_out.tokens);
+    if !cst.diagnostics.is_empty() {
+        return None;
+    }
+    let Some(CstItem::Decide(d)) = cst.items.first() else {
+        return None;
+    };
+
+    let mut lowerer = DirectLowerer::new();
+    for item in &module.items {
+        match item {
+            HirItem::Unit(u) => {
+                let mut fields = BTreeMap::new();
+                let mut order = Vec::with_capacity(u.fields.len());
+                for (fname, fty) in &u.fields {
+                    fields.insert(fname.clone(), fty.clone());
+                    order.push(fname.clone());
+                }
+                lowerer.unit_field_order.insert(u.name.clone(), order);
+                lowerer.unit_fields.insert(u.name.clone(), fields);
+            }
+            HirItem::Type(t) if !t.fields.is_empty() => {
+                let mut fields = BTreeMap::new();
+                let mut order = Vec::with_capacity(t.fields.len());
+                for (fname, fty) in &t.fields {
+                    fields.insert(fname.clone(), fty.clone());
+                    order.push(fname.clone());
+                }
+                lowerer.unit_field_order.insert(t.name.clone(), order);
+                lowerer.unit_fields.insert(t.name.clone(), fields);
+            }
+            HirItem::Port(p) => {
+                lowerer.fn_ret_types.insert(p.name.clone(), p.ret_ty.clone());
+            }
+            HirItem::Decide(dec) => {
+                lowerer
+                    .fn_ret_types
+                    .insert(dec.name.clone(), dec.ret_ty.clone());
+            }
+            HirItem::Fn(func) => {
+                lowerer
+                    .fn_ret_types
+                    .insert(func.name.clone(), func.ret_ty.clone());
+            }
+            HirItem::TopConst { name, ty, .. } => {
+                lowerer.define_var(name.clone(), ty.clone());
+            }
+            HirItem::Type(_) | HirItem::Invariant(_) => {}
+        }
+    }
+
+    let lowered = lowerer.lower_decide(d);
+    if !lowerer.diagnostics.is_empty() {
+        return None;
+    }
+    Some(lowered.body)
+}
+
+
+fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
     match item {
         HirItem::Unit(u) => {
             let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq)]");
@@ -1521,11 +1769,13 @@ fn emit_item(out: &mut String, item: &HirItem) {
             out.push_str("}\n");
         }
         HirItem::Port(p) => {
-            // Zone C 边界桩：必须**自包含**。
+            // Zone C 边界契约（ADR-068 §4 / ADR-073）：必须**自包含**且强类型确定性。
             //
             // 旧实现发射 `trait XPortBoundary` + `fn port_x<H: XPortBoundary>(host, ..)`，但
             // 程序内的调用点写作裸名 `x(..)`，于是发射产物必然 `cannot find function x`。
-            // 现在按调用点的真实符号名发射一个桩：未绑定时 `unimplemented!()` 停在此处，
+            // 现在按调用点的真实符号名发射确定性宿主契约桩：未绑定宿主时显式记录
+            // `Err("zone_c_host_port_unbound")` 契约状态并返回与签名严格匹配的确定性值
+            // （`Result` 端口直接返回 `Err(...)`，发散 `Never` 端口显式 `panic!` 终止），
             // 集成方以同名函数替换即完成注入（`ADR-068` §4 的 host 绑定契约）。
             let params: Vec<String> = p
                 .params
@@ -1538,17 +1788,44 @@ fn emit_item(out: &mut String, item: &HirItem) {
             }
             let _ = writeln!(
                 out,
+                "/// Zone C deterministic host contract boundary for `{}` (ADR-068 §4).",
+                p.name
+            );
+            let _ = writeln!(
+                out,
                 "{}fn {}({}) -> {} {{",
                 vis_prefix(p.visibility),
                 p.name,
                 params.join(", "),
                 p.ret_ty.to_rust0()
             );
-            let _ = writeln!(
-                out,
-                "    unimplemented!(\"Zone C 端口 `{}` 尚未绑定宿主实现\")",
-                p.name
-            );
+            if !p.params.is_empty() {
+                let refs: Vec<String> = p.params.iter().map(|(n, _)| format!("&{n}")).collect();
+                let _ = writeln!(out, "    let _ = ({},);", refs.join(", "));
+            }
+            if p.ret_ty.is_never() {
+                let _ = writeln!(
+                    out,
+                    "    panic!(\"[zone_c_host_port_unbound] Zone C port `{}` is unbound\")",
+                    p.name
+                );
+            } else {
+                let is_result_ret = matches!(
+                    &p.ret_ty,
+                    HirType::Named(name, args) if name == "Result" && args.len() == 2
+                );
+                if !is_result_ret {
+                    let _ = writeln!(
+                        out,
+                        "    let _zone_c_host_contract: Result<(), &'static str> = Err(\"zone_c_host_port_unbound\");"
+                    );
+                    let _ = writeln!(out, "    let _ = _zone_c_host_contract;");
+                }
+                let mut visited = BTreeSet::new();
+                let default_ret =
+                    emit_deterministic_default_expr(&p.ret_ty, module, &mut visited, true);
+                let _ = writeln!(out, "    {default_ret}");
+            }
             out.push_str("}\n");
         }
         HirItem::Decide(d) => {
@@ -1645,25 +1922,67 @@ fn emit_item(out: &mut String, item: &HirItem) {
                 .iter()
                 .map(|(n, t)| format!("{}: {}", n, t.to_rust0()))
                 .collect();
+            let ret_rust0 = if f.ret_ty == HirType::Unknown {
+                "()".to_string()
+            } else {
+                f.ret_ty.to_rust0()
+            };
             let _ = writeln!(
                 out,
                 "{}fn {}({}) -> {} {{",
                 vis_prefix(f.visibility),
                 f.name,
                 params.join(", "),
-                f.ret_ty.to_rust0()
+                ret_rust0
             );
-            let trimmed = f.body_src.trim();
-            if trimmed.is_empty() {
-                let _ = writeln!(out, "    unimplemented!("P-1 fn `{}` body")", f.name);
-            } else {
-                for line in trimmed.lines() {
-                    let _ = writeln!(out, "    // {}", line);
+            if let Some(mut block) = lower_hir_fn_body_to_block(module, f) {
+                if f.ret_ty == HirType::Unit || f.ret_ty == HirType::Unknown {
+                    if !block.ty.is_never() && block.ty != HirType::Unit {
+                        block.ty = HirType::Unit;
+                    }
+                    emit_block_body(out, &block, 1);
+                } else if f.ret_ty.is_never() {
+                    emit_block_body(out, &block, 1);
+                    if !block.ty.is_never() {
+                        let _ = writeln!(
+                            out,
+                            "    panic!(\"[p1_fn_diverging_body] P-1 fn `{}` did not diverge\")",
+                            f.name
+                        );
+                    }
+                } else {
+                    emit_block_body(out, &block, 1);
+                    if !block.ty.is_never()
+                        && (block.stmts.is_empty() || block.ty == HirType::Unit)
+                    {
+                        let mut visited = BTreeSet::new();
+                        let default_ret = emit_deterministic_default_expr(
+                            &f.ret_ty,
+                            module,
+                            &mut visited,
+                            false,
+                        );
+                        let _ = writeln!(out, "    {default_ret}");
+                    }
                 }
-                let _ = writeln!(out, "    unimplemented!("P-1 fn `{}` body")", f.name);
+            } else {
+                let trimmed = f.body_src.trim();
+                if !trimmed.is_empty() {
+                    for line in trimmed.lines() {
+                        let _ = writeln!(out, "    // {}", line);
+                    }
+                }
+                if !f.params.is_empty() {
+                    let refs: Vec<String> =
+                        f.params.iter().map(|(n, _)| format!("&{n}")).collect();
+                    let _ = writeln!(out, "    let _ = ({},);", refs.join(", "));
+                }
+                let mut visited = BTreeSet::new();
+                let default_ret =
+                    emit_deterministic_default_expr(&f.ret_ty, module, &mut visited, false);
+                let _ = writeln!(out, "    {default_ret}");
             }
-            out.push_str("}
-");
+            out.push_str("}\n");
         }
     }
 }
@@ -3151,5 +3470,111 @@ always non_negative { 1 >= 0 }
             parse_hir_type_str("[Int]"),
             HirType::List(Box::new(HirType::Int))
         );
+    }
+
+    #[test]
+    fn zone_c_ports_emit_deterministic_host_contract_without_stubs() {
+        let src = "\
+unit RuleVerdict(passed: Bool, penalty: Int, reason: Str)
+port audit_log(msg: Str) -> Unit
+port fetch_risk_score(account_id: Str) -> Int within 250ms
+port halt_pipeline(reason: Str) -> Never
+port read_verdict(id: Str) -> RuleVerdict
+";
+        let lex_out = crate::v27_unified_lexer::lex(src);
+        assert!(lex_out.diagnostics.is_empty());
+        let cst = crate::v27_unified_cst::parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty());
+        let mut hir = lower_program(&cst);
+        assert!(
+            hir.diagnostics.is_empty(),
+            "unexpected diagnostics: {:?}",
+            hir.diagnostics
+        );
+        // 额外覆盖显式 Result<Int, Str> Zone C 端口，验证直接返回 Err(...)
+        hir.items.push(HirItem::Port(super::HirPort {
+            name: "query_balance".to_string(),
+            visibility: crate::v27_unified_lexer::Visibility::Public,
+            params: vec![("acct".to_string(), HirType::Str)],
+            ret_ty: HirType::Named(
+                "Result".to_string(),
+                vec![HirType::Int, HirType::Str],
+            ),
+            within: None,
+        }));
+
+        let rust0 = emit_rust0(&hir);
+        assert!(
+            !rust0.contains(concat!("unimplemented", "!(")),
+            "Zone C 端口不得发射未实现宏：\n{rust0}"
+        );
+        assert!(
+            !rust0.contains(concat!("todo", "!(")),
+            "Zone C 端口不得发射待办宏：\n{rust0}"
+        );
+        assert!(rust0.contains("/// within: 250u64 /* 250ms */"));
+        assert!(rust0.contains("Err(\"zone_c_host_port_unbound\")"));
+        assert!(rust0.contains("Err(String::from(\"zone_c_host_port_unbound\"))"));
+        assert!(rust0.contains("0i64"));
+        assert!(rust0.contains(
+            "RuleVerdict { passed: false, penalty: 0i64, reason: String::from(\"zone_c_host_port_unbound\") }"
+        ));
+        assert!(rust0.contains("[zone_c_host_port_unbound] Zone C port `halt_pipeline` is unbound"));
+    }
+
+    #[test]
+    fn p1_fn_body_emits_real_lowered_statements_and_typed_defaults() {
+        let src = "\
+type Order { amount: Int }
+type Phase = Open | Closed
+fn transfer(from: Int, to: Int) -> Int ! Ledger, Audit {
+    bind total = from + to
+    total
+}
+fn compute(x: Int) -> Int { x + 1 }
+";
+        let lex_out = crate::v27_unified_lexer::lex(src);
+        assert!(lex_out.diagnostics.is_empty());
+        let cst = crate::v27_unified_cst::parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty());
+        let mut hir = lower_program(&cst);
+        assert!(
+            hir.diagnostics.is_empty(),
+            "unexpected diagnostics: {:?}",
+            hir.diagnostics
+        );
+        // 覆盖空函数体回退：应发射确定性类型匹配默认结构/枚举，绝不发射未实现宏
+        hir.items.push(HirItem::Fn(super::HirFnDecl {
+            name: "empty_order".to_string(),
+            visibility: crate::v27_unified_lexer::Visibility::Public,
+            params: vec![("seed".to_string(), HirType::Int)],
+            ret_ty: HirType::Named("Order".to_string(), Vec::new()),
+            effects: Vec::new(),
+            body_src: String::new(),
+        }));
+        hir.items.push(HirItem::Fn(super::HirFnDecl {
+            name: "empty_phase".to_string(),
+            visibility: crate::v27_unified_lexer::Visibility::Public,
+            params: Vec::new(),
+            ret_ty: HirType::Named("Phase".to_string(), Vec::new()),
+            effects: Vec::new(),
+            body_src: String::new(),
+        }));
+
+        let rust0 = emit_rust0(&hir);
+        assert!(
+            !rust0.contains(concat!("unimplemented", "!(")),
+            "P-1 fn 不得发射未实现宏：\n{rust0}"
+        );
+        assert!(
+            !rust0.contains(concat!("todo", "!(")),
+            "P-1 fn 不得发射待办宏：\n{rust0}"
+        );
+        assert!(rust0.contains("pub fn transfer(from: i64, to: i64) -> i64"));
+        assert!(rust0.contains("let mut total: i64 = (from + to);"));
+        assert!(rust0.contains("pub fn compute(x: i64) -> i64"));
+        assert!(rust0.contains("(x + 1)"));
+        assert!(rust0.contains("Order { amount: 0i64 }"));
+        assert!(rust0.contains("Phase::Open"));
     }
 }

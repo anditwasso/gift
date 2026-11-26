@@ -150,30 +150,13 @@ pub mod spine_driver;
 pub mod combinatorial_fuzzer;
 #[path = "frontend/surface_desugarer.rs"]
 pub mod surface_desugarer;
-#[path = "frontend/omega_lexer.rs"]
-pub mod omega_lexer;
 #[path = "codegen/omega_bitwidth_synth.rs"]
 pub mod omega_bitwidth_synth;
-#[path = "frontend/omega_elaborator.rs"]
-pub mod omega_elaborator;
-#[path = "fuzzers/omega_fuzzer.rs"]
-pub mod omega_fuzzer;
-#[path = "frontend/omega_fmt.rs"]
-pub mod omega_fmt;
 #[path = "codegen/omega_stage6_bitwidth_bridge.rs"]
 pub mod omega_stage6_bitwidth_bridge;
-#[path = "fuzzers/omega_pareto_proof.rs"]
-pub mod omega_pareto_proof;
-#[path = "frontend/unified_lexer.rs"]
-pub mod unified_lexer;
-#[path = "frontend/unified_cst.rs"]
-pub mod unified_cst;
-#[path = "frontend/unified_direct_lower.rs"]
-pub mod unified_direct_lower;
 
-// Canonical unified aliases for active bitwidth synthesis and Pareto proof engines (FE-05/FE-06).
+// Canonical unified aliases for active bitwidth synthesis engines (FE-05/FE-06).
 pub use omega_bitwidth_synth as bitwidth_synth;
-pub use omega_pareto_proof as pareto_proof;
 pub use omega_stage6_bitwidth_bridge as stage6_bitwidth_bridge;
 #[path = "fuzzers/diagnostic_mutation_suite.rs"]
 pub mod diagnostic_mutation_suite;
@@ -230,11 +213,9 @@ pub mod spine_diagnostic_mus_minimizer_verifier;
 #[path = "fuzzers/spine_repro_determinism_verifier.rs"]
 pub mod spine_repro_determinism_verifier;
 
-// Wave R Track 1 canonical & legacy compatibility modules
+// Canonical P-1 frontend facade
 #[path = "frontend/p1_canonical.rs"]
 pub mod p1_canonical;
-#[path = "frontend/legacy_compat.rs"]
-pub mod legacy_compat;
 
 // Wave R Track 3 split frontend core modules
 #[path = "frontend/ir_core.rs"]

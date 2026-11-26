@@ -69,9 +69,6 @@ pub struct DeepCheckReport {
 /// Run all 6 Gift v1.0 static analysis passes over `src` and return a unified
 /// [`DeepCheckReport`] with deduplicated, deterministically sorted findings,
 /// human-readable caret diagnostics, and a SARIF 2.1.0 JSON payload.
-#[deprecated(
-    note = "Legacy v1 deep-check pipeline; migrate to `unified_check_pipeline::check_p1_canonical_pipeline` or `frontend::p1_canonical::P1CanonicalFrontend::check_p1_end_to_end` (ADR-072/ADR-073)"
-)]
 pub fn run_full_deep_check(file: &str, src: &str) -> DeepCheckReport {
     let passes_executed = vec![
         PASS_SYNTAX_AND_ZERO_AT.to_string(),
@@ -1386,7 +1383,6 @@ fn escape_json_str(input: &str) -> String {
 // ============================================================================
 
 #[cfg(test)]
-#[allow(deprecated)]
 mod tests {
     use super::*;
 

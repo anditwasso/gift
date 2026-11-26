@@ -21,8 +21,89 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  ssot-and-p1-static-gates:
+    name: Fast SSOT, Grammar, Pareto & P1 Static Gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run SSOT projection generator
+        run: python3 scripts/gen_ssot_projections.py
+
+      - name: Run LL(1) grammar static gate
+        run: python3 scripts/check_ll1_grammar.py
+
+      - name: Run 16-cell Pareto static gate
+        run: python3 scripts/check_pareto_16cell.py
+
+      - name: Run P1 examples static gate
+        run: python3 scripts/check_examples_p1.py
+
+      - name: Run SSOT & repository hygiene static gate
+        run: python3 scripts/check_ssot.py
+
+      - name: Validate Gift-Eval-50 manifest JSON and 50-task completeness
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - << 'EOF'
+          import json
+          from collections import Counter
+          from pathlib import Path
+
+          manifest_path = Path("tests/eval/gift_eval_50_manifest.json")
+          assert manifest_path.is_file(), f"Missing manifest: {manifest_path}"
+          data = json.loads(manifest_path.read_text(encoding="utf-8"))
+          assert isinstance(data, dict), "Manifest root must be a JSON object"
+          assert data.get("total_tasks") == 50, f"Expected total_tasks == 50, got {data.get('total_tasks')!r}"
+
+          tasks = data.get("tasks")
+          assert isinstance(tasks, list) and len(tasks) == 50, f"Expected 50 tasks, got {len(tasks) if isinstance(tasks, list) else type(tasks).__name__}"
+
+          required_keys = {
+              "id",
+              "domain",
+              "zone",
+              "title",
+              "owner_spec",
+              "evidence_tier",
+              "difficulty",
+              "invariants",
+              "dst_required",
+              "oracle",
+          }
+          seen_ids = set()
+          for idx, task in enumerate(tasks, start=1):
+              assert isinstance(task, dict), f"Task #{idx} must be a JSON object"
+              missing = required_keys - set(task.keys())
+              assert not missing, f"Task #{idx} missing keys: {sorted(missing)}"
+              tid = task["id"]
+              assert isinstance(tid, str) and tid.strip(), f"Task #{idx} has invalid id: {tid!r}"
+              assert tid not in seen_ids, f"Duplicate task id: {tid}"
+              seen_ids.add(tid)
+
+          domain_quotas = data.get("domain_quotas")
+          if isinstance(domain_quotas, dict):
+              actual_counts = dict(Counter(task["domain"] for task in tasks))
+              assert actual_counts == domain_quotas, (
+                  f"Domain quota mismatch: actual={actual_counts} vs expected={domain_quotas}"
+              )
+
+          print(f"OK: {manifest_path} is valid JSON with {len(tasks)} unique complete tasks.")
+          EOF
+
   rust-workspace:
     name: Pure Rust 2024 Workspace, Wasm (<16KiB) & SSOT
+    needs: ssot-and-p1-static-gates
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -71,6 +152,7 @@ jobs:
 
   lean4-proofs:
     name: Lean 4.36.0 Formal Kernel & Zero-Sorry Gate
+    needs: ssot-and-p1-static-gates
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

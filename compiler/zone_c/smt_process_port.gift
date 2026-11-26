@@ -1,0 +1,131 @@
+// Gift E-10 EB-2 Hybrid Self-Hosting Compiler — Zone C (app_host)
+// Module: compiler/zone_c/smt_process_port.gift
+// Role: External Z3/cvc5 SMT-LIB2 subprocess communication port (SmtProcessPort),
+//       hard timeout budget enforcement, and Alethe raw receipt taint isolation.
+// Constraints: Pure P-1 22-keyword Zone C contract, solver output is Untrusted
+//              and never bypasses independent Zone A Wall 2 GFC1 v2 verification.
+
+type SolverKind =
+  | Z3
+  | Cvc5
+
+type RawSolverStatus =
+  | RawSat
+  | RawUnsat
+  | RawUnknown
+  | RawError(code: Int)
+
+type SmtProcessError =
+  | InvalidTimeoutBudget(ms: Int)
+  | QueryTooLarge(bytes: Int, max_bytes: Int)
+  | SolverTimeout(ms: Int)
+  | SolverCrashContained(exit_code: Int)
+  | QueryIdMismatch(expected: Int, actual: Int)
+  | NonUnsatReceipt
+  | MalformedAletheHeader(magic: Int)
+  | ProofTooLarge(steps: Int, max_steps: Int)
+  | InvalidReceiptHash(hash: Int)
+
+type SmtQueryPacket(solver: SolverKind, query_id: Int, script_hash: Int, byte_len: Int, timeout_ms: Int) {
+  always query_id >= 0 && script_hash >= 0
+  always byte_len > 0 && byte_len <= 1048576
+  always timeout_ms >= 10 && timeout_ms <= 30000
+}
+
+type UntrustedAletheReceipt(query_id: Int, status: RawSolverStatus, header_magic: Int, step_count: Int, elapsed_ms: Int, receipt_hash: Int) {
+  always query_id >= 0 && step_count >= 0 && elapsed_ms >= 0
+}
+
+type SanitizedProofEnvelope(query_id: Int, step_count: Int, receipt_hash: Int, verified_for_wall2: Bool) {
+  always query_id >= 0 && step_count > 0 && step_count <= 65536
+  always receipt_hash > 0
+}
+
+// Stateful Zone C SMT subprocess ledger enforcing monotonic audit counters.
+type SmtSubprocessLedger {
+  queries_dispatched: Int = 0
+  unsat_receipts: Int = 0
+  timeouts_hit: Int = 0
+  crashes_contained: Int = 0
+
+  always queries_dispatched >= 0 && unsat_receipts >= 0
+  always timeouts_hit >= 0 && crashes_contained >= 0
+  keep queries_dispatched >= old(queries_dispatched)
+  keep unsat_receipts >= old(unsat_receipts)
+  keep timeouts_hit >= old(timeouts_hit)
+  never unsat_receipts > queries_dispatched
+
+  fn record_dispatch() -> Outcome<(), SmtProcessError> {
+    queries_dispatched += 1
+    Ok(())
+  }
+
+  fn record_timeout() -> Outcome<(), SmtProcessError> {
+    timeouts_hit += 1
+    Ok(())
+  }
+}
+
+// Explicit Zone C capability port isolating external Z3/cvc5 SMT-LIB2 child processes.
+port SmtProcessPort {
+  fn spawn_and_query(packet: SmtQueryPacket) -> Outcome<UntrustedAletheReceipt, SmtProcessError> within 30s
+  fn terminate_solver(query_id: Int) -> Outcome<(), SmtProcessError> within 200ms
+}
+
+// Enforces hard timeout ceiling [10ms, 30000ms] so external solvers never hang builds.
+fn validate_timeout_budget(requested_ms: Int) -> Outcome<Int, SmtProcessError> {
+  check requested_ms >= 10 && requested_ms <= 30000 else {
+    Err(.InvalidTimeoutBudget(ms: requested_ms))?
+  }
+  Ok(requested_ms)
+}
+
+// Isolates raw Alethe proof receipt from untrusted child-process stdout.
+// Checks query_id binding, UNSAT status, Alethe magic 0x414C5448 (1095521352),
+// bounded step count, and non-zero hash. Sets verified_for_wall2 = false so
+// Zone A Wall 2 GFC1 v2 verifier remains the sole soundness root.
+fn sanitize_alethe_receipt(receipt: UntrustedAletheReceipt, expected_query_id: Int, max_steps: Int) -> Outcome<SanitizedProofEnvelope, SmtProcessError> {
+  check receipt.query_id == expected_query_id else {
+    Err(.QueryIdMismatch(expected: expected_query_id, actual: receipt.query_id))?
+  }
+
+  match receipt.status {
+    .RawUnsat => {
+      check receipt.header_magic == 1095521352 else {
+        Err(.MalformedAletheHeader(magic: receipt.header_magic))?
+      }
+      check receipt.step_count > 0 && receipt.step_count <= max_steps && receipt.step_count <= 65536 else {
+        Err(.ProofTooLarge(steps: receipt.step_count, max_steps: max_steps))?
+      }
+      check receipt.receipt_hash > 0 else {
+        Err(.InvalidReceiptHash(hash: receipt.receipt_hash))?
+      }
+      Ok(SanitizedProofEnvelope(query_id: receipt.query_id, step_count: receipt.step_count, receipt_hash: receipt.receipt_hash, verified_for_wall2: false))
+    }
+    .RawSat | .RawUnknown => Err(.NonUnsatReceipt)
+    .RawError(code) => Err(.SolverCrashContained(exit_code: code))
+  }
+}
+
+// Dispatches a bounded SMT-LIB2 obligation over SmtProcessPort and sanitizes its
+// Alethe receipt, forcing solver termination if elapsed time exceeds budget.
+fn dispatch_smt_obligation(solver: SolverKind, query_id: Int, script_hash: Int, byte_len: Int, requested_ms: Int) -> Outcome<SanitizedProofEnvelope, SmtProcessError> ! SmtProcessPort {
+  check byte_len > 0 && byte_len <= 1048576 else {
+    Err(.QueryTooLarge(bytes: byte_len, max_bytes: 1048576))?
+  }
+  bind budget_ms = validate_timeout_budget(requested_ms)?
+  bind packet = SmtQueryPacket(solver: solver, query_id: query_id, script_hash: script_hash, byte_len: byte_len, timeout_ms: budget_ms)
+
+  bind raw_receipt = within 30s {
+    SmtProcessPort.spawn_and_query(packet)
+  }?
+
+  when raw_receipt.elapsed_ms > budget_ms {
+    within 200ms {
+      SmtProcessPort.terminate_solver(query_id)
+    }?
+    Err(.SolverTimeout(ms: raw_receipt.elapsed_ms))?
+  }
+
+  sanitize_alethe_receipt(raw_receipt, query_id, 65536)
+}

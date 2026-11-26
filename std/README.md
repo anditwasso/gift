@@ -1,6 +1,6 @@
-# Gift 标准库 `std/`（E-07 / E-11 · 30 模块完整分级总览）
+# Gift 标准库 `std/`（E-07 / E-11 · 34 模块完整分级总览）
 
-本目录存放 Gift 语言的 P-1 `.gift` 标准库源码，覆盖 `v0.5` 核心 7 模块与 `v1.0` 全生态 23 模块（共计 **30 个**模块），对应工程路线图 `E-07`、`E-11` 及 [`ADR-073`](../docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 确立的分阶段交付切线。全部源码遵循 [`tokens.json`](../docs/spec/ref/tokens.json) 与 [`grammar.ebnf`](../docs/spec/ref/grammar.ebnf) 锁定的 **P-1 零重载 22 关键字表层语法**（16 全局 + 4 上下文 + 2 循环域；0 分号 `;`、0 `@` 属性、0 `/*` 块注释、0 `?.` 可选链、0 已淘汰关键字 `pub`/`let`/`var`/`if`/`while`/`return`/`as`/`decreases`/`with_lease`）。
+本目录存放 Gift 语言的 P-1 `.gift` 标准库源码，覆盖 `v0.5` 核心 7 模块与 `v1.0` 全生态 27 模块（共计 **34 个**模块），与 [`std_prelude_registry.rs`](../crates/gift-v1-frontend/src/workspace/std_prelude_registry.rs) 注册的 30 个规范模块、2 个辅助模块（`std.ffi`、`std.test`）以及 2 个基础内核模块（`std.core`、`std.security`）达成 **34/34（100%）** 一一对齐，对应工程路线图 `E-07`、`E-11` 及 [`ADR-073`](../docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 确立的分阶段交付切线。全部源码遵循 [`tokens.json`](../docs/spec/ref/tokens.json) 与 [`grammar.ebnf`](../docs/spec/ref/grammar.ebnf) 锁定的 **P-1 零重载 22 关键字表层语法**（16 全局 + 4 上下文 + 2 循环域；0 分号 `;`、0 `@` 属性、0 `/*` 块注释、0 `?.` 可选链、0 已淘汰关键字 `pub`/`let`/`var`/`if`/`while`/`return`/`as`/`decreases`/`with_lease`）。
 
 ## 1. `v0.5` 核心 7 模块总览
 
@@ -16,9 +16,9 @@
 | 06 | [`events.gift`](./events.gift) | `std.events` | `DeliveryStatus`、`EventEnvelope`、`DeadLetterRecord`、`MonotonicWatermark`、`port Outbox`、`port Inbox` | 事务性 Outbox/Inbox 边界；分区高水位严格单调递增（`keep high_watermark >= old(high_watermark)`）；超限消息死信隔离不变量 `attempts >= max_attempts` |
 | 07 | [`auth.gift`](./auth.gift) | `std.auth` | `Role`、`Permission`、`AuthDecision`、`AbacContext`、`RebacTuple`、`AccessRequest`、`LeastPrivilegeKernel`、`port RelationStore` | 默认拒绝不变量（`always default_deny == true`）；RBAC 最小权限（审计员只读）、ABAC 租户隔离与 MFA、ReBAC 关系与 Zanzibar `ZedToken` 新鲜度联合裁决 |
 
-## 2. `v1.0` 全生态 23 模块总览
+## 2. `v1.0` 全生态 27 模块总览
 
-在 `v0.5` 核心 7 模块之上，`v1.0` 全生态按四大领域批次扩展 23 个模块，覆盖纯值容器与量纲算术、结构化并发与分布式工作流、协议编解码与密码/观测/仿真测试，以及 AI、UI、FFI、定时与检索边界：
+在 `v0.5` 核心 7 模块之上，`v1.0` 全生态按五大领域批次扩展 27 个模块，覆盖纯值容器与量纲算术、结构化并发与分布式工作流、协议编解码与密码/观测/仿真测试、AI/UI/FFI/定时/检索边界，以及确定性分析、变更捕获、静态内存与定宽向量原语：
 
 | 序号 | 模块文件 | 模块路径 | 所属层级 / 批次 | 核心职责与关键边界机制 |
 | :---: | :--- | :--- | :--- | :--- |
@@ -45,10 +45,15 @@
 | 28 | [`ffi.gift`](./ffi.gift) | `std.ffi` | `v1.0` · AI、UI、FFI、定时与检索 | Zone C 强类型宿主适配器契约、入口污点防火墙、ABI 长度校验与 Panic 隔离边界 |
 | 29 | [`cron.gift`](./cron.gift) | `std.cron` | `v1.0` · AI、UI、FFI、定时与检索 | 确定性定时任务清单 `CronManifest`、租约护栏触发 `CronTick` 与单调防重入窗口 |
 | 30 | [`search.gift`](./search.gift) | `std.search` | `v1.0` · AI、UI、FFI、定时与检索 | 有界全文/索引检索端口 `SearchIndex`、四级确定性平局决胜排序与查询代价预算上限 |
+| 31 | [`analytics.gift`](./analytics.gift) | `std.analytics` | `v1.0` · 分析、变更捕获与底层确定性原语 | 确定性流式聚合窗口 `AggWindow`、精确整数直方图 `ExactHistogramWindow` 桶计数守恒与零浮点基点分位统计契约 |
+| 32 | [`cdc.gift`](./cdc.gift) | `std.cdc` | `v1.0` · 分析、变更捕获与底层确定性原语 | 变更数据捕获 `CdcEvent` 污点入口校验、单调 LSN 水位线 `MonotonicLsnCursor`、幂等重放判定与下游表投影 `TableProjection` 契约 |
+| 33 | [`mem.gift`](./mem.gift) | `std.mem` | `v1.0` · 分析、变更捕获与底层确定性原语 | 零堆静态区域 `StaticArena` 单调分配、固定容量 `FixedSlab` 槽位守恒（`used_slots + free_slots == capacity_slots`）、2 次幂对齐与不相交切片校验 |
+| 34 | [`simd.gift`](./simd.gift) | `std.simd` | `v1.0` · 分析、变更捕获与底层确定性原语 | 定宽向量通道 `Lane4I64` / `Lane8I32`、固定二叉树确定性规约、掩码选择 `lane_select` 与无平台漂移 32 位饱和算术契约 |
 
 ## 3. 权威规范与参考示例
 
 - **词法与文法真源**：[`docs/spec/ref/tokens.json`](../docs/spec/ref/tokens.json)、[`docs/spec/ref/grammar.ebnf`](../docs/spec/ref/grammar.ebnf)、[`docs/spec/ref/stdlib.sig`](../docs/spec/ref/stdlib.sig)
+- **注册表真源**：[`crates/gift-v1-frontend/src/workspace/std_prelude_registry.rs`](../crates/gift-v1-frontend/src/workspace/std_prelude_registry.rs)
 - **宪政与语义规范**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../docs/spec/00_CONSTITUTION_AND_NUMBERS.md)、[`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`](../docs/spec/M4_SEMANTICS_TYPES_PROOFS.md)
 - **架构裁决与阶段切线**：[`ADR-072`](../docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](../docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](../docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md)
 - **P-1 表层参考示例**：[`examples/basics/01_ledger_transfer.gift`](../examples/basics/01_ledger_transfer.gift)、[`examples/basics/03_port_boundary_audit.gift`](../examples/basics/03_port_boundary_audit.gift)

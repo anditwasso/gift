@@ -444,7 +444,7 @@ fn run_stages_1_to_5(
 }
 
 /// Runs Stages 3 through 5 directly on a resolved in-memory `Program` AST
-/// (shared core for both legacy source parsing and `unified_direct_lower`).
+/// (shared core for canonical `v27_unified_direct_lower` / `p1_canonical` lowering).
 pub fn spine_check_program(
     file_name: &str,
     program: &Program,

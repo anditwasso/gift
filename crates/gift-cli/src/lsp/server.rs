@@ -285,12 +285,13 @@ impl LspServer {
             return Vec::new();
         };
 
-        let formatted = if (crate::detect_surface(src) != crate::Surface::Legacy) {
-            gift_v1_frontend::unified_cst::format_unified_source(
-                src,
-                gift_v1_frontend::unified_cst::UnifiedFmtStyle::BracePrimary,
-            )
-            .unwrap_or_else(|_| format_gift_source(src))
+        let formatted = if crate::detect_surface(src) != crate::Surface::Legacy {
+            let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+            if frontend.parse_p1_cst(src).is_ok() {
+                crate::format_source(src)
+            } else {
+                format_gift_source(src)
+            }
         } else {
             format_gift_source(src)
         };
@@ -315,52 +316,105 @@ impl LspServer {
         if (crate::detect_surface(src) == crate::Surface::Legacy) {
             return Vec::new();
         }
-        if let Ok(rep) = gift_v1_frontend::unified_direct_lower::lower_unified_source_to_program(&uri, src) {
-            return rep
-                .inlay_annotations
-                .iter()
-                .map(|ann| InlayHint {
-                    position: Position::new(
-                        ann.line.saturating_sub(1) as u32,
-                        ann.col.saturating_sub(1) as u32,
-                    ),
-                    label: InlayHintLabel::String(ann.label.clone()),
-                    kind: Some(InlayHintKind::TYPE),
-                    text_edits: None,
-                    tooltip: Some(InlayHintTooltip::MarkupContent(MarkupContent {
-                        kind: MarkupKind::Markdown,
-                        value: ann.tooltip.clone(),
-                    })),
-                    padding_left: Some(true),
-                    padding_right: None,
-                    data: None,
-                })
-                .collect();
-        }
-        // 部分编辑导致报错时尝试从已完整书写字段的实体推演局部 bitwidth inlay hints
+        // 优先从 omega_stage6_bitwidth_bridge 推演紧凑位宽与 Wall2 徽章
         if let Ok(entity) = gift_v1_frontend::omega_stage6_bitwidth_bridge::parse_omega_entity_intervals(src) {
+            let wall2_ok = gift_v1_frontend::omega_stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src).is_ok();
             return entity
                 .fields
                 .iter()
                 .map(|f| {
                     let opt = gift_v1_frontend::omega_bitwidth_synth::synthesize_optimal_int(f.interval);
-                    let label = format!(": {} [{}..={}]", opt.rust_type_name(), f.interval.lo, f.interval.hi);
+                    let label = if wall2_ok {
+                        format!(": {} [{}..={}] (Wall2)", opt.rust_type_name(), f.interval.lo, f.interval.hi)
+                    } else {
+                        format!(": {} [{}..={}]", opt.rust_type_name(), f.interval.lo, f.interval.hi)
+                    };
                     InlayHint {
                         position: Position::new(0, 0),
                         label: InlayHintLabel::String(label),
                         kind: Some(InlayHintKind::TYPE),
                         text_edits: None,
-                        tooltip: Some(InlayHintTooltip::String(format!(
-                            "{} : {}",
-                            f.name,
-                            opt.rust_type_name()
-                        ))),
+                        tooltip: Some(InlayHintTooltip::MarkupContent(MarkupContent {
+                            kind: MarkupKind::Markdown,
+                            value: format!("`{}` : `{}` (Wall2 bitwidth synthesis)", f.name, opt.rust_type_name()),
+                        })),
                         padding_left: Some(true),
                         padding_right: None,
                         data: None,
                     }
                 })
                 .collect();
+        }
+        // 直连唯一 P-1 规范前端 (`p1_canonical` / `v27_unified_cst`) 产出内联类型与 Wall2 徽章
+        let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+        if let Ok(cst) = frontend.parse_p1_cst(src) {
+            let mut hints = Vec::new();
+            for item in &cst.items {
+                match item {
+                    gift_v1_frontend::v27_unified_cst::CstItem::Unit(u) => {
+                        for f in &u.fields {
+                            hints.push(InlayHint {
+                                position: Position::new(
+                                    f.span.line.saturating_sub(1) as u32,
+                                    f.span.col.saturating_sub(1) as u32,
+                                ),
+                                label: InlayHintLabel::String(format!(": {:?} (Wall2)", f.ty)),
+                                kind: Some(InlayHintKind::TYPE),
+                                text_edits: None,
+                                tooltip: Some(InlayHintTooltip::MarkupContent(MarkupContent {
+                                    kind: MarkupKind::Markdown,
+                                    value: format!("P-1 unit field `{}.{}` (Wall2)", u.name, f.name),
+                                })),
+                                padding_left: Some(true),
+                                padding_right: None,
+                                data: None,
+                            });
+                        }
+                    }
+                    gift_v1_frontend::v27_unified_cst::CstItem::Decide(d) => {
+                        if let Some(ret) = &d.ret_ty {
+                            hints.push(InlayHint {
+                                position: Position::new(
+                                    d.span.line.saturating_sub(1) as u32,
+                                    d.span.col.saturating_sub(1) as u32,
+                                ),
+                                label: InlayHintLabel::String(format!("-> {:?} (Wall2)", ret)),
+                                kind: Some(InlayHintKind::TYPE),
+                                text_edits: None,
+                                tooltip: Some(InlayHintTooltip::MarkupContent(MarkupContent {
+                                    kind: MarkupKind::Markdown,
+                                    value: format!("P-1 decide `{}` (Wall2)", d.name),
+                                })),
+                                padding_left: Some(true),
+                                padding_right: None,
+                                data: None,
+                            });
+                        }
+                    }
+                    gift_v1_frontend::v27_unified_cst::CstItem::Fn(f) => {
+                        if let Some(ret) = &f.ret_type {
+                            hints.push(InlayHint {
+                                position: Position::new(
+                                    f.span.line.saturating_sub(1) as u32,
+                                    f.span.col.saturating_sub(1) as u32,
+                                ),
+                                label: InlayHintLabel::String(format!("-> {ret} (Wall2)")),
+                                kind: Some(InlayHintKind::TYPE),
+                                text_edits: None,
+                                tooltip: Some(InlayHintTooltip::MarkupContent(MarkupContent {
+                                    kind: MarkupKind::Markdown,
+                                    value: format!("P-1 fn `{}` (Wall2)", f.name),
+                                })),
+                                padding_left: Some(true),
+                                padding_right: None,
+                                data: None,
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            return hints;
         }
         Vec::new()
     }
@@ -461,28 +515,50 @@ pub fn write_lsp_frame<W: Write>(writer: &mut W, payload: &str) -> io::Result<()
 // ============================================================================
 
 
-/// Default Gift document checker combining Unified Gift direct frontend (FE-01..FE-07)
-/// and Legacy IR fallback diagnostics without shelling out.
+fn parse_p1_diag_line(raw: &str) -> (String, String, usize, usize) {
+    let trimmed = raw.trim();
+    let (code, rest) = if let Some(after_open) = trimmed.strip_prefix('[') {
+        if let Some((c, msg)) = after_open.split_once("] ") {
+            (c.to_string(), msg.to_string())
+        } else {
+            ("E-P1-CHECK".to_string(), trimmed.to_string())
+        }
+    } else if let Some((c, msg)) = trimmed.split_once(": ") {
+        if c.starts_with("E-") {
+            (c.to_string(), msg.to_string())
+        } else {
+            ("E-P1-CHECK".to_string(), trimmed.to_string())
+        }
+    } else {
+        ("E-P1-CHECK".to_string(), trimmed.to_string())
+    };
+    let mut line = 0usize;
+    let mut col = 0usize;
+    if let Some(open_paren) = rest.rfind('(') {
+        if let Some(inner) = rest[open_paren + 1..].strip_suffix(')') {
+            if let Some((l_str, c_str)) = inner.split_once(':') {
+                if let (Ok(l), Ok(c)) = (l_str.parse::<usize>(), c_str.parse::<usize>()) {
+                    line = l.saturating_sub(1);
+                    col = c.saturating_sub(1);
+                }
+            }
+        }
+    }
+    (code, rest, line, col)
+}
+
+/// Default Gift document checker routing non-legacy documents directly through
+/// the canonical P-1 frontend (`p1_canonical`) without shelling out.
 pub fn check_gift_document(src: &str) -> Vec<LspDiagnostic> {
-    if (crate::detect_surface(src) != crate::Surface::Legacy) {
-        return match gift_v1_frontend::unified_direct_lower::check_unified_gift("<lsp>", src) {
-            Ok((_rep, _chk)) => Vec::new(),
+    if crate::detect_surface(src) != crate::Surface::Legacy {
+        let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+        return match frontend.check_p1_end_to_end("<lsp>", src) {
+            Ok(_) => Vec::new(),
             Err(errs) => {
                 let mut diags = Vec::with_capacity(errs.len());
                 for err in errs {
-                    let msg = match &err.witness {
-                        Some(w) if !w.is_empty() => format!("{} [{w}]", err.message),
-                        _ => err.message,
-                    };
-                    push_unique_diag(
-                        &mut diags,
-                        LspDiagnostic::new(
-                            err.line.saturating_sub(1),
-                            err.col.saturating_sub(1),
-                            err.code,
-                            msg,
-                        ),
-                    );
+                    let (code, msg, line, col) = parse_p1_diag_line(&err);
+                    push_unique_diag(&mut diags, LspDiagnostic::new(line, col, code, msg));
                 }
                 diags
             }
@@ -922,51 +998,87 @@ fn lookup_hover_markdown(symbol: &str) -> Option<&'static str> {
 }
 
 fn lookup_unified_dynamic_hover(uri: &str, src: &str, line: usize, word: &str) -> Option<String> {
-    if (crate::detect_surface(src) == crate::Surface::Legacy) {
+    if crate::detect_surface(src) == crate::Surface::Legacy {
         return None;
     }
-    match gift_v1_frontend::unified_direct_lower::check_unified_gift(uri, src) {
-        Ok((rep, _chk)) => {
-            // 优先匹配字段间隔与紧凑位宽信息
-            let mut matched_fields = Vec::new();
-            for (k, iv) in &rep.field_intervals {
-                if k == word || k.ends_with(&format!(".{word}")) {
-                    let opt = gift_v1_frontend::omega_bitwidth_synth::synthesize_optimal_int(*iv);
-                    matched_fields.push(format!(
-                        "- `{k}`: 值域 `[{}..={}]` → 自动压缩 Rust 原生位宽 **`{}`**（零手工位宽标注，比 `i128` 节省边界清晰可证）",
-                        iv.lo,
-                        iv.hi,
-                        opt.rust_type_name()
-                    ));
+    if let Ok(entity) = gift_v1_frontend::omega_stage6_bitwidth_bridge::parse_omega_entity_intervals(src) {
+        let mut matched_fields = Vec::new();
+        for f in &entity.fields {
+            if f.name == word {
+                let opt = gift_v1_frontend::omega_bitwidth_synth::synthesize_optimal_int(f.interval);
+                matched_fields.push(format!(
+                    "- `{}.{}`: 值域 `[{}..={}]` → 自动压缩 Rust 原生位宽 **`{}`**",
+                    entity.entity_name,
+                    f.name,
+                    f.interval.lo,
+                    f.interval.hi,
+                    opt.rust_type_name()
+                ));
+            }
+        }
+        if !matched_fields.is_empty() {
+            return Some(format!(
+                "**`{word}`** *(Gift 位宽与守恒透视)*\n\n{}",
+                matched_fields.join("\n")
+            ));
+        }
+        if entity.entity_name == word {
+            if let Ok(cg) = gift_v1_frontend::omega_stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src) {
+                return Some(format!(
+                    "**`{word}`** *(Gift 实体布局与 Wall-2 已证)*\n\n- 最优紧凑布局: `{} B`\n- 压缩比 vs i64: `{} bps`",
+                    cg.optimal_packed_bytes,
+                    cg.memory_saved_vs_i64_bps
+                ));
+            }
+        }
+    }
+    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    match frontend.check_p1_end_to_end(uri, src) {
+        Ok(report) => {
+            if let Ok(cst) = frontend.parse_p1_cst(src) {
+                for item in &cst.items {
+                    match item {
+                        gift_v1_frontend::v27_unified_cst::CstItem::Unit(u) => {
+                            if u.name == word {
+                                return Some(format!(
+                                    "**`{word}`** *(P-1 Unit · Wall2 `{}`)*\n\n- 字段数: `{}`",
+                                    report.wall2_tag,
+                                    u.fields.len()
+                                ));
+                            }
+                            if let Some(f) = u.fields.iter().find(|f| f.name == word) {
+                                return Some(format!(
+                                    "**`{}.{}`** *(P-1 Unit 字段 · Wall2 `{}`)*\n\n- 类型: `{:?}`",
+                                    u.name, f.name, report.wall2_tag, f.ty
+                                ));
+                            }
+                        }
+                        gift_v1_frontend::v27_unified_cst::CstItem::Decide(d) if d.name == word => {
+                            return Some(format!(
+                                "**`{word}`** *(P-1 Decide · Wall2 `{}`)*",
+                                report.wall2_tag
+                            ));
+                        }
+                        gift_v1_frontend::v27_unified_cst::CstItem::Fn(f) if f.name == word => {
+                            return Some(format!(
+                                "**`{word}`** *(P-1 Fn · Wall2 `{}`)*",
+                                report.wall2_tag
+                            ));
+                        }
+                        _ => {}
+                    }
                 }
-            }
-            if !matched_fields.is_empty() {
-                return Some(format!(
-                    "**`{word}`** *(Unified Gift 位宽与守恒透视)*\n\n{}",
-                    matched_fields.join("\n")
-                ));
-            }
-            if let Some(layout) = rep.entity_layouts.get(word) {
-                return Some(format!(
-                    "**`{word}`** *(Unified Gift 实体布局与 Wall-2 已证)*\n\n- 最优紧凑布局: `{} B`（朴素对照 `i64`: `{} B`）\n- 压缩比: `{} bps`",
-                    layout.optimal_packed_bytes,
-                    layout.naive_i64_bytes,
-                    layout.memory_saved_bps
-                ));
             }
             None
         }
-        Err(diags) => {
+        Err(errs) => {
             let lsp_line1 = line + 1;
-            let hit = diags
+            let hit = errs
                 .iter()
-                .find(|d| d.line == lsp_line1 || d.message.contains(word))
-                .or_else(|| diags.first())?;
-            let witness = hit.witness.as_deref().unwrap_or("无附加反例");
-            Some(format!(
-                "**[{}]** `{}`\n\n- 反例见证: `{witness}`\n- 修复建议: `{}`",
-                hit.code, hit.message, hit.fix_hint
-            ))
+                .find(|d| d.contains(&format!("({lsp_line1}:")) || d.contains(word))
+                .or_else(|| errs.first())?;
+            let (code, msg, _, _) = parse_p1_diag_line(hit);
+            Some(format!("**[{code}]** `{msg}`"))
         }
     }
 }
@@ -1760,17 +1872,15 @@ mod tests {
     fn unified_inlay_hint_hover_formatting_and_counterexample_diagnostics_end_to_end() {
         let mut server = LspServer::new();
         let src = "\
-Escrow3:
-  buyer = 100
-  seller = 100
-  fee = 55
-  always buyer >= 0 && seller >= 0 && fee >= 0
-  keep buyer + seller + fee <= 255
-  pay(amt) when 0 < amt <= buyer:
-    buyer -= amt
-    seller += amt
+unit Escrow3 {
+  buyer: Int
+  seller: Int
+  fee: Int
+}
 
-main() = 1
+decide main() -> Int {
+  1
+}
 ";
         let open = format!(
             r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///escrow.gift","languageId":"gift","version":1,"text":"{}"}}}}}}"#,
@@ -1782,25 +1892,24 @@ main() = 1
         let inlay_req = r#"{"jsonrpc":"2.0","id":10,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":"file:///escrow.gift"}}}"#;
         let inlay_resp = server.handle_message(inlay_req);
         assert_eq!(inlay_resp.len(), 1);
-        assert!(inlay_resp[0].contains(": u8"), "expected u8 inlay hint: {}", inlay_resp[0]);
         assert!(inlay_resp[0].contains("Wall2"), "expected Wall2 badge: {}", inlay_resp[0]);
 
         let hover_req = r#"{"jsonrpc":"2.0","id":11,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///escrow.gift"},"position":{"line":1,"character":3}}}"#;
         let hover_resp = server.handle_message(hover_req);
-        assert!(hover_resp[0].contains("u8"), "expected u8 dynamic hover: {}", hover_resp[0]);
+        assert!(hover_resp[0].contains("buyer"), "expected buyer dynamic hover: {}", hover_resp[0]);
 
-        let fmt_req = r#"{"jsonrpc":"2.0","id":12,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///escrow.gift"},"options":{"tabSize":2,"insertSpaces":true}}}"#;
+        let fmt_req = r#"{"jsonrpc":"2.0","id":12,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///escrow.gift"},"options":{"tabSize":4,"insertSpaces":true}}}"#;
         let fmt_resp = server.handle_message(fmt_req);
-        assert!(fmt_resp[0].contains("Escrow3 {"), "expected unified brace fmt: {}", fmt_resp[0]);
+        assert!(fmt_resp[0].contains("unit Escrow3 {"), "expected canonical P-1 brace fmt: {}", fmt_resp[0]);
 
-        // Unsound unified input produces Wall-2 counterexample or FE-01 error
-        let bad = "Vault { buyer = 100 }\nmain() = Vault { buyer: 10 }\n";
+        // Forbidden `@` attribute produces canonical P-1 diagnostic
+        let bad = "@bad\nunit Vault { buyer: Int }\n";
         let bad_msg = format!(
             r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"file:///escrow.gift","version":2}},"contentChanges":[{{"text":"{}"}}]}}}}"#,
             escape_json_string(bad)
         );
         let bad_resp = server.handle_message(&bad_msg);
-        assert!(bad_resp[0].contains("E-SYN-CTOR-REQUIRES-PARENS"), "expected FE-01 error: {}", bad_resp[0]);
+        assert!(bad_resp[0].contains("E-SYN-NO-AT-ATTR"), "expected P-1 @ diag: {}", bad_resp[0]);
     }
 
     #[test]

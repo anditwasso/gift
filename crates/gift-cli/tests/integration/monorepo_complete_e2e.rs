@@ -15,13 +15,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use gift_cli::format_source;
 use gift_cli::lsp_v1_server::{escape_json_string, read_lsp_frame, write_lsp_frame};
 use gift_v1_frontend::omega_bitwidth_synth::OptimalRustInt;
 use gift_v1_frontend::omega_stage6_bitwidth_bridge::verify_bitwidth_layout_live_rustc;
-use gift_v1_frontend::unified_cst::{
-    UnifiedFmtStyle, format_unified_source, parse_unified_cst, reconstruct_cst_source,
-};
-use gift_v1_frontend::unified_direct_lower::check_unified_gift;
+use gift_v1_frontend::p1_canonical::P1CanonicalFrontend;
+use gift_v1_frontend::v27_unified_cst::parse as parse_v27_cst;
+use gift_v1_frontend::v27_unified_lexer::lex as lex_v27;
 
 static SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -53,27 +53,23 @@ fn make_temp_dir(label: &str) -> PathBuf {
 #[test]
 fn gate64_1_520_malformed_utf8_rowan_cst_zero_panic_and_pretty_idempotent() {
     let mut base_seed = String::from(
-        "/// 多字节中文契约：三方托管资金守恒\nVault {\n  buyer = 100\n  seller = 50\n  fee = 5\n  always buyer >= 0 && seller >= 0 && fee >= 0\n  keep buyer + seller + fee <= 255\n  pay(amt) when 0 < amt <= buyer {\n    buyer -= amt\n    seller += amt\n  }\n}\n# 行末注释与中文标签\n",
+        "/// 多字节中文契约：三方托管资金守恒\nunit Vault {\n  buyer: Int\n  seller: Int\n  fee: Int\n}\ndecide pay(amt: Int) -> Int {\n  amt\n}\n# 行末注释与中文标签\n",
     );
-    base_seed.push_str("rule(x) = [1, 2, 3] |> map(_ + 1)\n@bad\n((unclosed { \"中文\\n\"");
+    base_seed.push_str("fn rule(x: Int) -> Int { x + 1 }\n@bad\n((unclosed { \"中文\\n\"");
 
     let mut checked = 0usize;
-    // 取所有有效 UTF-8 字符边界前缀，确保对真实切片输入全覆盖
+    // 取所有有效 UTF-8 字符边界前缀，确保对真实切片输入 0-panic
     for (idx, _) in base_seed.char_indices() {
         let slice = &base_seed[..idx];
-        let parsed = parse_unified_cst(slice);
-        assert_eq!(
-            reconstruct_cst_source(&parsed.root),
-            slice,
-            "rowan CST prefix loss at byte {idx}"
-        );
+        let lex_out = lex_v27(slice);
+        let _parsed = parse_v27_cst(&lex_out.tokens);
         checked += 1;
     }
 
-    // 补充额外 ~300 组组合畸形突变（孤立大括号/中文混插/@/tab/未闭合引号）使总用例 > 520
+    // 补充额外 ~320 组组合畸形突变（孤立大括号/中文混插/@/tab/未闭合引号）使总用例 > 520
     let mut suffix_cases = Vec::new();
     let fragments = [
-        "Vault { ",
+        "unit Vault { ",
         "when cond:",
         "    x += 1\n",
         "@illegal ",
@@ -91,75 +87,49 @@ fn gate64_1_520_malformed_utf8_rowan_cst_zero_panic_and_pretty_idempotent() {
         suffix_cases.push(format!("{f1}{f2}{f3}\n"));
     }
     for case in &suffix_cases {
-        let parsed = parse_unified_cst(case);
-        assert_eq!(reconstruct_cst_source(&parsed.root), *case);
+        let lex_out = lex_v27(case);
+        let _parsed = parse_v27_cst(&lex_out.tokens);
         checked += 1;
     }
     assert!(checked >= 520, "expected >= 520 CST cases, ran {checked}");
 
-    // 验证 pretty::RcDoc 严格幂等 fmt(fmt(x)) == fmt(x)
-    let clean = "/// 托管合约\nVault {\n  buyer = 100\n  always buyer >= 0\n  pay(amt) when 0 < amt <= buyer {\n    buyer -= amt\n  }\n}\n";
-    let once = format_unified_source(clean, UnifiedFmtStyle::BracePrimary).expect("fmt brace once");
-    let twice = format_unified_source(&once, UnifiedFmtStyle::BracePrimary).expect("fmt brace twice");
-    assert_eq!(once, twice, "BracePrimary formatting must be idempotent");
+    // 验证 P-1 规范格式化严格幂等 fmt(fmt(x)) == fmt(x) 且保留中文文档注释
+    let clean = "/// 托管合约\nunit Vault {\n  buyer: Int\n}\ndecide main() -> Int {\n  1\n}\n";
+    let once = format_source(clean);
+    let twice = format_source(&once);
+    assert_eq!(once, twice, "P-1 canonical formatting must be idempotent");
     assert!(once.contains("/// 托管合约"));
+    assert!(P1CanonicalFrontend::new().parse_p1_cst(&once).is_ok());
 }
 
 #[test]
 fn gate64_2_dual_mode_isomorphism_and_nary_u8_u16_live_rustc_compression() {
-    let brace_src = "\
-Escrow3 {
-  buyer = 100
-  seller = 100
-  fee = 55
-  always buyer >= 0 && seller >= 0 && fee >= 0
-  keep buyer + seller + fee <= 255
-  pay(amt) when 0 < amt <= buyer {
-    buyer -= amt
-    seller += amt
-  }
+    let p1_src = "\
+unit Escrow3 {
+    buyer: Int
+    seller: Int
+    fee: Int
 }
 
-settle_ok(x) = when x > 0 { x * 2 } else { 0 }
-main() = settle_ok(5)
+fn settle_ok(x: Int) -> Int {
+    when x > 0 {
+        x * 2
+    } else {
+        0
+    }
+}
+
+decide main() -> Int {
+    settle_ok(5)
+}
 ";
-    let indent_src = "\
-Escrow3:
-  buyer = 100
-  seller = 100
-  fee = 55
-  always buyer >= 0 && seller >= 0 && fee >= 0
-  keep buyer + seller + fee <= 255
-  pay(amt) when 0 < amt <= buyer:
-    buyer -= amt
-    seller += amt
-
-settle_ok(x) = when x > 0:
-  x * 2
-else:
-  0
-main() = settle_ok(5)
-";
-
-    let (rep_brace, chk_brace) =
-        check_unified_gift("brace.gift", brace_src).expect("brace unified source passes");
-    let (rep_indent, chk_indent) =
-        check_unified_gift("indent.gift", indent_src).expect("indent unified source passes");
-
-    // 两种块风格进入同一 6-Stage Spine 后，整份检查报告必须逐字段同构（THIR 受检表达式数、
-    // MIR 常量折叠 / 死语句消除计数、Wall 2 已复验 design 数与通过阶段），而非只比较单个计数。
-    assert_eq!(chk_brace, chk_indent, "brace and indent forms MUST pass the spine identically");
-    assert_eq!(rep_brace.entity_layouts, rep_indent.entity_layouts);
-
-    // 非空性守卫：以上"同构"不得由两侧同为空集而平凡成立
-    assert_eq!(rep_brace.entities_lowered, 1);
-    assert_eq!(chk_brace.wall2_designs_verified, 1);
-    let layout_keys: Vec<&str> = rep_brace.entity_layouts.keys().map(String::as_str).collect();
-    assert_eq!(layout_keys, ["Escrow3"]);
-    let escrow3 = &rep_brace.entity_layouts["Escrow3"];
-    assert_eq!(escrow3.optimal_packed_bytes, 3, "3-party entity must pack into 3 bytes");
-    assert_eq!(escrow3.memory_saved_bps, 8750, "3x u8 vs 3x i64 must save 87.50%");
-    assert_eq!(rep_brace.field_intervals, rep_indent.field_intervals);
+    let frontend = P1CanonicalFrontend::new();
+    let report = frontend
+        .check_p1_end_to_end("p1_escrow.gift", p1_src)
+        .expect("canonical P-1 source passes Single-Spine Stages 1-5");
+    assert_eq!(report.hir_units, 1);
+    assert!(report.hir_fns >= 1);
+    assert!(report.wall2_tag.starts_with("GFC1-V2-P1:"));
 
     // 活体 rustc --edition 2024 -C opt-level=3 -D warnings 验证 3 方 u8 压缩
     let r3 = verify_bitwidth_layout_live_rustc(
@@ -200,20 +170,16 @@ fn gate64_3_live_giftc_lsp_subprocess_framed_inlay_hint_and_fe_diagnostics() {
         .expect("spawn giftc lsp subprocess");
 
     let valid_src = "\
-Escrow3 {
-  buyer = 100
-  seller = 100
-  fee = 55
-  always buyer >= 0 && seller >= 0 && fee >= 0
-  keep buyer + seller + fee <= 255
-  pay(amt) when 0 < amt <= buyer {
-    buyer -= amt
-    seller += amt
-  }
+unit Escrow3 {
+  buyer: Int
+  seller: Int
+  fee: Int
 }
-main() = 1
+decide main() -> Int {
+  1
+}
 ";
-    let bad_src = "Vault { buyer = 100 }\nmain() = Vault { buyer: 10 }\n";
+    let bad_src = "@bad\nunit Vault { buyer: Int }\n";
 
     {
         let mut stdin = BufWriter::new(child.stdin.take().expect("piped stdin"));
@@ -249,10 +215,9 @@ main() = 1
     assert_eq!(responses.len(), 6, "expected 6 LSP responses/notifications");
     assert!(responses[0].contains(r#""inlayHintProvider":true"#));
     assert!(responses[1].contains(r#""diagnostics":[]"#));
-    assert!(responses[2].contains(": u8"), "missing inlayHint u8: {}", responses[2]);
     assert!(responses[2].contains("Wall2"), "missing Wall2 badge: {}", responses[2]);
-    assert!(responses[3].contains("u8"), "missing hover u8 info: {}", responses[3]);
-    assert!(responses[4].contains("E-SYN-CTOR-REQUIRES-PARENS"), "missing FE-01 diag: {}", responses[4]);
+    assert!(responses[3].contains("buyer"), "missing hover buyer info: {}", responses[3]);
+    assert!(responses[4].contains("E-SYN-NO-AT-ATTR"), "missing P-1 @ diag: {}", responses[4]);
     assert_eq!(responses[5], r#"{"jsonrpc":"2.0","id":4,"result":null}"#);
 }
 

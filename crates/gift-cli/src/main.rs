@@ -130,22 +130,20 @@ fn dispatch(args: &[String]) -> ExitCode {
 
 fn handle_migrate(args: &[String]) -> ExitCode {
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
-        let _ = write_stdout_line("Usage: giftc migrate <file.gift>  # Lossless rowan CST migration to v2.4 single-brace style");
+        let _ = write_stdout_line("Usage: giftc migrate <file.gift>  # Canonical P-1 surface check & single-brace formatting");
         return ExitCode::SUCCESS;
     }
     let path = &args[0];
     match std::fs::read_to_string(path) {
         Ok(src) => {
-            match gift_v1_frontend::unified_cst::format_unified_source(
-                &src,
-                gift_v1_frontend::unified_cst::UnifiedFmtStyle::BracePrimary,
-            ) {
-                Ok(migrated) => match write_stdout_line(&migrated) {
+            let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+            match frontend.parse_p1_cst(&src) {
+                Ok(_) => match write_stdout_line(&gift_cli::format_source(&src)) {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(code) => code,
                 },
-                Err(e) => {
-                    write_stderr_line(&format!("E-MIGRATE-FAILED: {e}"));
+                Err(errs) => {
+                    write_stderr_line(&format!("E-MIGRATE-FAILED: {}", errs.join("; ")));
                     ExitCode::FAILURE
                 }
             }

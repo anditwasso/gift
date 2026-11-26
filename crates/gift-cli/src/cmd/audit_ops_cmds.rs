@@ -1162,19 +1162,51 @@ fn handle_pareto(args: &[String]) -> ExitCode {
         write_stderr_line("error: `giftc pareto` does not accept extra positional arguments");
         return ExitCode::from(2);
     }
-    match gift_v1_frontend::omega_pareto_proof::run_omega_pareto_dominance_proof() {
-        Ok(report) => {
-            let json = serde_json::to_string_pretty(&report)
-                .unwrap_or_else(|_| "{\"ok\":true}".to_string());
-            match write_stdout_line(&json) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(code) => code,
-            }
+    const P1_PARETO_SAMPLE: &str = "\
+type Account { balance: Int, active: Bool }
+type Status = Pending | Settled | Failed
+unit Ledger { total: Int }
+fn credit(a: Int, amt: Int) -> Int {
+    bind next = a + amt
+    next
+}
+";
+    const BITWIDTH_PARETO_SAMPLE: &str = "Escrow3 {\n  buyer = 100\n  seller = 100\n  fee = 55\n  always buyer >= 0 && seller >= 0 && fee >= 0\n  keep buyer + seller + fee <= 255\n  pay(amt) when 0 < amt <= buyer {\n    buyer -= amt\n    seller += amt\n  }\n}";
+    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    let p1_report = match frontend.check_p1_end_to_end("pareto_p1_canonical", P1_PARETO_SAMPLE) {
+        Ok(rep) => rep,
+        Err(errs) => {
+            write_stderr_line(&format!("error: pareto P-1 check failed: {}", errs.join("; ")));
+            return ExitCode::from(1);
         }
+    };
+    let bw = match gift_v1_frontend::omega_stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(
+        BITWIDTH_PARETO_SAMPLE,
+    ) {
+        Ok(cg) => cg,
         Err(e) => {
-            write_stderr_line(&format!("error: pareto proof failed: {e}"));
-            ExitCode::from(1)
+            write_stderr_line(&format!("error: pareto bitwidth synthesis failed: {e}"));
+            return ExitCode::from(1);
         }
+    };
+    let report = serde_json::json!({
+        "ok": true,
+        "frontend": "p1_canonical",
+        "keyword_budget": gift_v1_frontend::p1_canonical::P1_KEYWORD_BUDGET,
+        "global_keywords": gift_v1_frontend::p1_canonical::P1_GLOBAL_KEYWORDS.len(),
+        "contextual_keywords": gift_v1_frontend::p1_canonical::P1_CONTEXTUAL_KEYWORDS.len(),
+        "loop_domain_keywords": gift_v1_frontend::p1_canonical::P1_LOOP_DOMAIN_KEYWORDS.len(),
+        "grammar_productions": gift_v1_frontend::v27_unified_cst::GRAMMAR_PRODUCTION_COUNT,
+        "wall2_tag": p1_report.wall2_tag,
+        "mir_stack_bytes": p1_report.mir_stack_bytes,
+        "bitwidth_optimal_packed_bytes": bw.optimal_packed_bytes,
+        "bitwidth_memory_saved_vs_i64_bps": bw.memory_saved_vs_i64_bps,
+    });
+    let json = serde_json::to_string_pretty(&report)
+        .unwrap_or_else(|_| "{\"ok\":true}".to_string());
+    match write_stdout_line(&json) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
     }
 }
 

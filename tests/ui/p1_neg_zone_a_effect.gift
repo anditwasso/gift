@@ -1,0 +1,13 @@
+// 负向诊断用例（Zone A 效应隔离层）：Zone A 纯核函数中违规调用外部副作用 `port`
+// 预期错误码：E-EFF-CORE-M0-IMPURE（伴随效应能力缺失 E-EFF-CAPABILITY-MISSING）
+// 规则依据：docs/spec/00_CONSTITUTION_AND_NUMBERS.md §1.2（三区物理边界与 Zone A core_m0 零 I/O 纯度约束）、docs/spec/ref/error_codes.json
+
+port AuditSink {
+  fn emit(msg: Text) -> Outcome<Int, Text>
+}
+
+// Zone A 纯核函数未声明外部端口能力，禁止直接触发外部 I/O 副作用
+fn pure_fee_kernel(amt: Int) -> Int {
+  bind _ = AuditSink.emit("fee_computed")
+  amt + 1
+}

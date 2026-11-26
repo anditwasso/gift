@@ -5,6 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::cmd::wave_qr_cmds::{
+    cmd_dst_1000, cmd_eval_50, cmd_p1_canonical, cmd_pkg_resolve, cmd_smt_verify,
+};
 use crate::migrate_v24::migrate_source_v23_to_v24;
 use crate::server::run_stdio_lsp_loop;
 use crate::ssot_sync_v27::{SsotSyncConfig, SyncMode, run_ssot_sync};
@@ -12,6 +15,41 @@ use gift_v1_frontend::spine_driver::{
     spine_p1_build_source, spine_p1_check_source, spine_p1_run_source,
 };
 use gift_v1_frontend::v27_unified_lexer;
+
+pub const V27_SUBCOMMANDS: &[&str] = &[
+    "v27-lex",
+    "migrate-v24",
+    "ssot-v27",
+    "verify-wall2",
+    "v27-help",
+    "p1-check",
+    "p1-build",
+    "p1-run",
+    "lsp-stdio",
+    "smt-verify",
+    "pkg-resolve",
+    "dst-1000",
+    "eval-50",
+    "p1-canonical",
+];
+
+pub const V27_HELP_TEXT: &str = "\
+Gift CLI v2.7 Subcommands (SPEC-M5):
+  v27-lex <file.gift> | --inline <src>   Lex source with v2.7 unified lexer
+  migrate-v24 [--dry-run] <file.gift>    Migrate v2.3 source to v2.4
+  ssot-v27 [--verify|--write] [root]     Verify or synchronize v2.7 SSOT
+  verify-wall2 [--strict] [targets...]   Run standalone `gift-verifier` (Wall 2)
+  p1-check <file.gift> | --inline <src>  Run P-1 single-spine check (Stages 1-5)
+  p1-build <file.gift> [--out <rs>] | --inline <src>
+                                         Build P-1 source to Rust-0 (Stages 1-6A)
+  p1-run <file.gift> | --inline <src>    Run P-1 source on spine VM (Stages 1-6B)
+  lsp-stdio                              Start P-1 JSON-RPC 2.0 stdio LSP loop
+  smt-verify [options...]                Run SMT/Alethe-to-GFC1 Wall 2 verification
+  pkg-resolve [options...]               Run zero-RCE PubGrub/MVS package resolver
+  dst-1000 [options...]                  Run 1000-seed deterministic simulation harness
+  eval-50 [options...]                   Run Eval-50 closed-loop benchmark suite
+  p1-canonical [options...]              Check/format source with P-1 canonical frontend
+  v27-help                               Show this help message";
 
 pub fn try_dispatch_v27_subcommand(args: &[String]) -> Option<i32> {
     let (cmd, rest) = args.split_first()?;
@@ -25,6 +63,11 @@ pub fn try_dispatch_v27_subcommand(args: &[String]) -> Option<i32> {
         "p1-build" => Some(cmd_p1_build(rest)),
         "p1-run" => Some(cmd_p1_run(rest)),
         "lsp-stdio" => Some(cmd_lsp_stdio(rest)),
+        "smt-verify" => Some(cmd_smt_verify(rest)),
+        "pkg-resolve" => Some(cmd_pkg_resolve(rest)),
+        "dst-1000" => Some(cmd_dst_1000(rest)),
+        "eval-50" => Some(cmd_eval_50(rest)),
+        "p1-canonical" => Some(cmd_p1_canonical(rest)),
         _ => None,
     }
 }
@@ -421,25 +464,14 @@ fn cmd_verify_wall2(args: &[String]) -> i32 {
 }
 
 fn cmd_v27_help() -> i32 {
-    println!(
-        "\
-Gift CLI v2.7 Subcommands (SPEC-M5):
-  v27-lex <file.gift> | --inline <src>   Lex source with v2.7 unified lexer
-  migrate-v24 [--dry-run] <file.gift>    Migrate v2.3 source to v2.4
-  ssot-v27 [--verify|--write] [root]     Verify or synchronize v2.7 SSOT
-  verify-wall2 [--strict] [targets...]   Run standalone `gift-verifier` (Wall 2)
-  p1-check <file.gift> | --inline <src>  Run P-1 single-spine check (Stages 1-5)
-  p1-build <file.gift> [--out <rs>] | --inline <src>
-                                         Build P-1 source to Rust-0 (Stages 1-6A)
-  p1-run <file.gift> | --inline <src>    Run P-1 source on spine VM (Stages 1-6B)
-  lsp-stdio                              Start P-1 JSON-RPC 2.0 stdio LSP loop
-  v27-help                               Show this help message"
-    );
+    println!("{V27_HELP_TEXT}");
     0
 }
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     const VALID_P1_INLINE: &str = "\
@@ -486,6 +518,54 @@ fn settle(o: Order) -> Int {
             try_dispatch_v27_subcommand(&to_args(&["v27-help"])),
             Some(0)
         );
+    }
+
+    #[test]
+    fn test_v27_subcommand_list_and_help_coverage() {
+        let expected = [
+            "v27-lex",
+            "migrate-v24",
+            "ssot-v27",
+            "verify-wall2",
+            "v27-help",
+            "p1-check",
+            "p1-build",
+            "p1-run",
+            "lsp-stdio",
+            "smt-verify",
+            "pkg-resolve",
+            "dst-1000",
+            "eval-50",
+            "p1-canonical",
+        ];
+        assert_eq!(V27_SUBCOMMANDS, expected);
+
+        let unique: BTreeSet<&str> = V27_SUBCOMMANDS.iter().copied().collect();
+        assert_eq!(unique.len(), expected.len());
+
+        for subcmd in V27_SUBCOMMANDS {
+            assert!(
+                V27_HELP_TEXT.contains(subcmd),
+                "V27_HELP_TEXT missing subcommand `{subcmd}`"
+            );
+        }
+    }
+
+    #[test]
+    fn test_wave_qr_subcommands_dispatch_returns_some() {
+        for subcmd in [
+            "smt-verify",
+            "pkg-resolve",
+            "dst-1000",
+            "eval-50",
+            "p1-canonical",
+        ] {
+            let result = try_dispatch_v27_subcommand(&to_args(&[subcmd, "--help"]));
+            assert!(
+                result.is_some(),
+                "expected subcommand `{subcmd}` to be dispatched"
+            );
+        }
     }
 
     #[test]

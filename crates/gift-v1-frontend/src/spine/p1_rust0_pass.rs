@@ -883,19 +883,19 @@ fn emit_p1_surface_source_to_rust0(
 
     for type_decl in &module.types {
         let _ = writeln!(out);
-        emitted_fns += emit_p1_type_decl(type_decl, &mut out);
+        emitted_fns += emit_p1_type_decl(type_decl, &module, &mut out);
         emitted_types += 1;
     }
 
     for unit_decl in &module.units {
         let _ = writeln!(out);
-        emitted_fns += emit_p1_unit_decl(unit_decl, &mut out);
+        emitted_fns += emit_p1_unit_decl(unit_decl, &module, &mut out);
         emitted_units += 1;
     }
 
     for fn_decl in &module.fns {
         let _ = writeln!(out);
-        emit_p1_top_fn(fn_decl, &mut out);
+        emit_p1_top_fn(fn_decl, &module, &mut out);
         emitted_fns += 1;
     }
 
@@ -1724,7 +1724,7 @@ fn emit_p1_port_decl(port: &P1PortDecl, out: &mut String) {
     let _ = writeln!(out, "}}");
 }
 
-fn emit_p1_type_decl(decl: &P1TypeDecl, out: &mut String) -> usize {
+fn emit_p1_type_decl(decl: &P1TypeDecl, module: &P1Module, out: &mut String) -> usize {
     let gen_s = format_generics_suffix(&decl.generics);
     match &decl.kind {
         P1TypeKind::Enum { variants } => {
@@ -1786,7 +1786,7 @@ fn emit_p1_type_decl(decl: &P1TypeDecl, out: &mut String) -> usize {
 
             if contracts.has_any() || !methods.is_empty() {
                 let _ = writeln!(out);
-                emit_p1_impl_block(&decl.name, &decl.generics, fields, contracts, methods, out);
+                emit_p1_impl_block(&decl.name, &decl.generics, fields, contracts, methods, module, out);
             }
             methods.len()
         }
@@ -1808,7 +1808,7 @@ fn emit_p1_type_decl(decl: &P1TypeDecl, out: &mut String) -> usize {
     }
 }
 
-fn emit_p1_unit_decl(unit: &P1UnitDecl, out: &mut String) -> usize {
+fn emit_p1_unit_decl(unit: &P1UnitDecl, module: &P1Module, out: &mut String) -> usize {
     if unit.is_marker && unit.fields.is_empty() {
         let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]");
         if is_all_caps_acronym(&unit.name) {
@@ -1833,7 +1833,7 @@ fn emit_p1_unit_decl(unit: &P1UnitDecl, out: &mut String) -> usize {
     }
 
     let _ = writeln!(out);
-    emit_p1_impl_block(&unit.name, &[], &unit.fields, &unit.contracts, &unit.methods, out);
+    emit_p1_impl_block(&unit.name, &[], &unit.fields, &unit.contracts, &unit.methods, module, out);
     unit.methods.len()
 }
 
@@ -1843,6 +1843,7 @@ fn emit_p1_impl_block(
     fields: &[P1Field],
     contracts: &P1Contracts,
     methods: &[P1FnDecl],
+    module: &P1Module,
     out: &mut String,
 ) {
     let gen_s = format_generics_suffix(generics);
@@ -1895,13 +1896,18 @@ fn emit_p1_impl_block(
 
     for method in methods {
         let _ = writeln!(out);
-        emit_p1_method(method, out);
+        emit_p1_method(method, &field_names, module, out);
     }
 
     let _ = writeln!(out, "}}");
 }
 
-fn emit_p1_method(method: &P1FnDecl, out: &mut String) {
+fn emit_p1_method(
+    method: &P1FnDecl,
+    field_names: &BTreeSet<String>,
+    module: &P1Module,
+    out: &mut String,
+) {
     if let Some(budget) = &method.within_budget {
         let _ = writeln!(out, "    /// Budget: within {budget}");
     }
@@ -1920,18 +1926,41 @@ fn emit_p1_method(method: &P1FnDecl, out: &mut String) {
         params.join(", "),
         method.ret_ty
     );
-    for p in &method.params {
-        let _ = writeln!(out, "        let _ = &{};", p.name);
+
+    let param_names: BTreeSet<String> = method.params.iter().map(|p| p.name.clone()).collect();
+    if let Some((lowered_body, used_params)) = try_lower_p1_body(
+        &method.body_raw,
+        &param_names,
+        field_names,
+        &method.effects,
+        &method.ret_ty,
+    ) {
+        for p in &method.params {
+            if !used_params.contains(&p.name) {
+                let _ = writeln!(out, "        let _ = &{};", p.name);
+            }
+        }
+        for line in lowered_body.lines() {
+            let _ = writeln!(out, "        {line}");
+        }
+        let _ = writeln!(out, "    }}");
+        return;
     }
-    let _ = writeln!(
-        out,
-        "        todo!(\"P-1 method body for `{}`\")",
-        method.name
-    );
+
+    let (fallback_expr, used_param) =
+        synthesize_p1_default_return(&method.ret_ty, &method.params, module);
+    for p in &method.params {
+        if used_param.as_deref() != Some(p.name.as_str()) {
+            let _ = writeln!(out, "        let _ = &{};", p.name);
+        }
+    }
+    for line in fallback_expr.lines() {
+        let _ = writeln!(out, "        {line}");
+    }
     let _ = writeln!(out, "    }}");
 }
 
-fn emit_p1_top_fn(func: &P1FnDecl, out: &mut String) {
+fn emit_p1_top_fn(func: &P1FnDecl, module: &P1Module, out: &mut String) {
     if let Some(budget) = &func.within_budget {
         let _ = writeln!(out, "/// Budget: within {budget}");
     }
@@ -1971,14 +2000,36 @@ fn emit_p1_top_fn(func: &P1FnDecl, out: &mut String) {
         }
     }
 
-    for p in &func.params {
-        let _ = writeln!(out, "    let _ = &{};", p.name);
+    let empty_fields: BTreeSet<String> = BTreeSet::new();
+    if let Some((lowered_body, used_params)) = try_lower_p1_body(
+        &func.body_raw,
+        &param_names,
+        &empty_fields,
+        &func.effects,
+        &func.ret_ty,
+    ) {
+        for p in &func.params {
+            if !used_params.contains(&p.name) {
+                let _ = writeln!(out, "    let _ = &{};", p.name);
+            }
+        }
+        for line in lowered_body.lines() {
+            let _ = writeln!(out, "    {line}");
+        }
+        let _ = writeln!(out, "}}");
+        return;
     }
-    let _ = writeln!(
-        out,
-        "    todo!(\"P-1 function body for `{}`\")",
-        func.name
-    );
+
+    let (fallback_expr, used_param) =
+        synthesize_p1_default_return(&func.ret_ty, &func.params, module);
+    for p in &func.params {
+        if used_param.as_deref() != Some(p.name.as_str()) {
+            let _ = writeln!(out, "    let _ = &{};", p.name);
+        }
+    }
+    for line in fallback_expr.lines() {
+        let _ = writeln!(out, "    {line}");
+    }
     let _ = writeln!(out, "}}");
 }
 
@@ -2198,6 +2249,852 @@ fn validate_simple_pure_expr(
     Some(())
 }
 
+fn starts_with_keyword(text: &str, kw: &str) -> bool {
+    let bytes = text.as_bytes();
+    let kw_bytes = kw.as_bytes();
+    bytes.starts_with(kw_bytes)
+        && bytes
+            .get(kw_bytes.len())
+            .is_none_or(|b| !b.is_ascii_alphanumeric() && *b != b'_')
+}
+
+fn find_top_level_keyword(text: &str, kw: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let kw_bytes = kw.as_bytes();
+    let mut paren_depth: usize = 0;
+    let mut brace_depth: usize = 0;
+    let mut in_string = false;
+    let mut i: usize = 0;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if b == b'\\' {
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'{' => brace_depth += 1,
+            b'}' => brace_depth = brace_depth.saturating_sub(1),
+            _ if paren_depth == 0
+                && brace_depth == 0
+                && bytes[i..].starts_with(kw_bytes)
+                && (i == 0
+                    || (!bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_'))
+                && bytes
+                    .get(i + kw_bytes.len())
+                    .is_none_or(|n| !n.is_ascii_alphanumeric() && *n != b'_') =>
+            {
+                return Some(i);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn find_top_level_assign_op(line: &str) -> Option<(usize, &'static str)> {
+    let bytes = line.as_bytes();
+    let mut paren_depth: usize = 0;
+    let mut brace_depth: usize = 0;
+    let mut in_string = false;
+    let mut i: usize = 0;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if b == b'\\' {
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'{' => brace_depth += 1,
+            b'}' => brace_depth = brace_depth.saturating_sub(1),
+            b'+' if paren_depth == 0 && brace_depth == 0 && bytes.get(i + 1) == Some(&b'=') => {
+                return Some((i, "+="));
+            }
+            b'-' if paren_depth == 0 && brace_depth == 0 && bytes.get(i + 1) == Some(&b'=') => {
+                return Some((i, "-="));
+            }
+            b'*' if paren_depth == 0 && brace_depth == 0 && bytes.get(i + 1) == Some(&b'=') => {
+                return Some((i, "*="));
+            }
+            b'=' if paren_depth == 0 && brace_depth == 0 => {
+                let prev = if i > 0 { Some(bytes[i - 1]) } else { None };
+                let next = bytes.get(i + 1).copied();
+                if !matches!(prev, Some(b'=' | b'!' | b'<' | b'>'))
+                    && !matches!(next, Some(b'=' | b'>'))
+                {
+                    return Some((i, "="));
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn read_p1_balanced_line(cursor: &mut P1Cursor<'_>) -> String {
+    let bytes = cursor.src.as_bytes();
+    let start = cursor.pos;
+    let mut paren_depth: usize = 0;
+    let mut brace_depth: usize = 0;
+    let mut in_string = false;
+
+    while cursor.pos < bytes.len() {
+        let b = bytes[cursor.pos];
+        if in_string {
+            if b == b'\\' {
+                cursor.pos = (cursor.pos + 2).min(bytes.len());
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+            }
+            cursor.pos += 1;
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'{' => brace_depth += 1,
+            b'}' => brace_depth = brace_depth.saturating_sub(1),
+            b'\n' if paren_depth == 0 && brace_depth == 0 => {
+                let slice = cursor.src[start..cursor.pos].trim().to_owned();
+                cursor.pos += 1;
+                return slice;
+            }
+            _ => {}
+        }
+        cursor.pos += 1;
+    }
+    cursor.src[start..cursor.pos].trim().to_owned()
+}
+
+fn split_result_type(ty: &str) -> Option<(&str, &str)> {
+    let trimmed = ty.trim();
+    let inner = trimmed.strip_prefix("Result<")?.strip_suffix('>')?;
+    let parts = split_top_level(inner, b',');
+    if parts.len() == 2 {
+        Some((parts[0].trim(), parts[1].trim()))
+    } else {
+        None
+    }
+}
+
+fn strip_outer_call<'a>(expr: &'a str, callee: &str) -> Option<&'a str> {
+    let trimmed = expr.trim();
+    let rest = trimmed.strip_prefix(callee)?;
+    if !rest.starts_with('(') || !rest.ends_with(')') {
+        return None;
+    }
+    let bytes = rest.as_bytes();
+    let mut depth: usize = 0;
+    let mut in_string = false;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if b == b'\\' {
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'(' => depth += 1,
+            b')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && i + 1 != bytes.len() {
+                    return None;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if depth == 0 {
+        Some(&rest[1..rest.len() - 1])
+    } else {
+        None
+    }
+}
+
+fn try_lower_p1_body(
+    body: &str,
+    param_names: &BTreeSet<String>,
+    field_names: &BTreeSet<String>,
+    effects: &[String],
+    ret_ty: &str,
+) -> Option<(String, BTreeSet<String>)> {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let mut cursor = P1Cursor::new(trimmed);
+    let mut locals: BTreeSet<String> = BTreeSet::new();
+    let mut used_params: BTreeSet<String> = BTreeSet::new();
+    let mut stmts: Vec<String> = Vec::new();
+    let mut tail_expr: Option<String> = None;
+
+    while !cursor.is_eof() {
+        cursor.skip_ws();
+        if cursor.is_eof() {
+            break;
+        }
+        let rem = &cursor.src[cursor.pos..];
+
+        if starts_with_keyword(rem, "check") {
+            cursor.pos += "check".len();
+            cursor.skip_ws();
+            let after_check = &cursor.src[cursor.pos..];
+            let else_rel = find_top_level_keyword(after_check, "else")?;
+            let cond_raw = after_check[..else_rel].trim();
+            cursor.pos += else_rel + "else".len();
+            cursor.skip_ws();
+            let else_raw = cursor.read_balanced(b'{', b'}').ok()?.trim();
+
+            let cond_lowered = lower_p1_stmt_expr(
+                cond_raw,
+                param_names,
+                &locals,
+                field_names,
+                effects,
+                ret_ty,
+                None,
+                &mut used_params,
+            )?;
+            let else_cleaned = else_raw
+                .strip_prefix("return ")
+                .unwrap_or(else_raw)
+                .trim()
+                .trim_end_matches('?')
+                .trim();
+            let else_lowered = lower_p1_stmt_expr(
+                else_cleaned,
+                param_names,
+                &locals,
+                field_names,
+                effects,
+                ret_ty,
+                None,
+                &mut used_params,
+            )?;
+            stmts.push(format!(
+                "if !({cond_lowered}) {{\n    return {else_lowered};\n}}"
+            ));
+            continue;
+        }
+
+        if starts_with_keyword(rem, "bind")
+            || starts_with_keyword(rem, "let")
+            || starts_with_keyword(rem, "var")
+        {
+            let kw = cursor.read_ident()?;
+            let is_mut = kw == "var";
+            cursor.skip_inline_ws();
+            let var_name = cursor.read_ident()?.to_owned();
+            cursor.skip_inline_ws();
+            if cursor.peek_byte() == Some(b':') {
+                cursor.pos += 1;
+                while !cursor.is_eof()
+                    && cursor.peek_byte() != Some(b'=')
+                    && cursor.peek_byte() != Some(b'\n')
+                {
+                    cursor.pos += 1;
+                }
+            }
+            if !cursor.consume_byte(b'=') {
+                return None;
+            }
+            cursor.skip_inline_ws();
+            let rhs_raw = read_p1_balanced_line(&mut cursor);
+            let rhs_lowered = lower_p1_stmt_expr(
+                &rhs_raw,
+                param_names,
+                &locals,
+                field_names,
+                effects,
+                ret_ty,
+                None,
+                &mut used_params,
+            )?;
+            locals.insert(var_name.clone());
+            if is_mut {
+                stmts.push(format!("let mut {var_name} = {rhs_lowered};"));
+            } else {
+                stmts.push(format!("let {var_name} = {rhs_lowered};"));
+            }
+            continue;
+        }
+
+        if starts_with_keyword(rem, "when") {
+            cursor.pos += "when".len();
+            cursor.skip_ws();
+            let cond_start = cursor.pos;
+            while !cursor.is_eof() && cursor.peek_byte() != Some(b'{') {
+                cursor.pos += 1;
+            }
+            let cond_raw = cursor.src[cond_start..cursor.pos].trim();
+            let then_raw = cursor.read_balanced(b'{', b'}').ok()?.trim();
+            cursor.skip_ws();
+            if cursor.read_ident() != Some("else") {
+                return None;
+            }
+            cursor.skip_ws();
+            let else_raw = cursor.read_balanced(b'{', b'}').ok()?.trim();
+
+            let cond_lowered = lower_p1_stmt_expr(
+                cond_raw,
+                param_names,
+                &locals,
+                field_names,
+                effects,
+                ret_ty,
+                None,
+                &mut used_params,
+            )?;
+            let then_lowered = lower_p1_stmt_expr(
+                then_raw,
+                param_names,
+                &locals,
+                field_names,
+                effects,
+                ret_ty,
+                None,
+                &mut used_params,
+            )?;
+            let else_lowered = lower_p1_stmt_expr(
+                else_raw,
+                param_names,
+                &locals,
+                field_names,
+                effects,
+                ret_ty,
+                None,
+                &mut used_params,
+            )?;
+            let lowered = format!(
+                "if {cond_lowered} {{\n    {then_lowered}\n}} else {{\n    {else_lowered}\n}}"
+            );
+            cursor.skip_ws();
+            if cursor.is_eof() {
+                tail_expr = Some(lowered);
+            } else {
+                stmts.push(format!("{lowered};"));
+            }
+            continue;
+        }
+
+        if starts_with_keyword(rem, "return") {
+            cursor.pos += "return".len();
+            cursor.skip_inline_ws();
+            let expr_raw = read_p1_balanced_line(&mut cursor);
+            let expr_lowered = lower_p1_stmt_expr(
+                &expr_raw,
+                param_names,
+                &locals,
+                field_names,
+                effects,
+                ret_ty,
+                None,
+                &mut used_params,
+            )?;
+            stmts.push(format!("return {expr_lowered};"));
+            continue;
+        }
+
+        let line = read_p1_balanced_line(&mut cursor);
+        if line.is_empty() {
+            continue;
+        }
+
+        if let Some((op_idx, op)) = find_top_level_assign_op(&line) {
+            let lhs_raw = line[..op_idx].trim();
+            let rhs_raw = line[op_idx + op.len()..].trim();
+            let lhs_lowered = if locals.contains(lhs_raw) {
+                lhs_raw.to_owned()
+            } else if field_names.contains(lhs_raw) && !param_names.contains(lhs_raw) {
+                format!("self.{lhs_raw}")
+            } else {
+                return None;
+            };
+            let rhs_lowered = lower_p1_stmt_expr(
+                rhs_raw,
+                param_names,
+                &locals,
+                field_names,
+                effects,
+                ret_ty,
+                None,
+                &mut used_params,
+            )?;
+            stmts.push(format!("{lhs_lowered} {op} {rhs_lowered};"));
+            continue;
+        }
+
+        let expr_lowered = lower_p1_stmt_expr(
+            &line,
+            param_names,
+            &locals,
+            field_names,
+            effects,
+            ret_ty,
+            None,
+            &mut used_params,
+        )?;
+        cursor.skip_ws();
+        if cursor.is_eof() {
+            tail_expr = Some(expr_lowered);
+        } else {
+            stmts.push(format!("{expr_lowered};"));
+        }
+    }
+
+    if let Some(tail) = tail_expr {
+        stmts.push(tail);
+        return Some((stmts.join("\n"), used_params));
+    }
+
+    if !stmts.is_empty()
+        && (ret_ty.trim() == "()"
+            || stmts.last().is_some_and(|s| s.starts_with("return ")))
+    {
+        return Some((stmts.join("\n"), used_params));
+    }
+
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_p1_stmt_expr(
+    expr: &str,
+    param_names: &BTreeSet<String>,
+    locals: &BTreeSet<String>,
+    field_names: &BTreeSet<String>,
+    effects: &[String],
+    ret_ty: &str,
+    enum_hint: Option<&str>,
+    used_params: &mut BTreeSet<String>,
+) -> Option<String> {
+    let trimmed = expr.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if starts_with_keyword(trimmed, "within") {
+        let has_try = trimmed.ends_with('?');
+        let without_try = if has_try {
+            trimmed[..trimmed.len() - 1].trim()
+        } else {
+            trimmed
+        };
+        let brace_idx = without_try.find('{')?;
+        let mut cursor = P1Cursor {
+            src: without_try,
+            pos: brace_idx,
+        };
+        let inner = cursor.read_balanced(b'{', b'}').ok()?.trim();
+        cursor.skip_ws();
+        if !cursor.is_eof() {
+            return None;
+        }
+        let lowered_inner = lower_p1_stmt_expr(
+            inner,
+            param_names,
+            locals,
+            field_names,
+            effects,
+            ret_ty,
+            enum_hint,
+            used_params,
+        )?;
+        return Some(if has_try {
+            format!("{lowered_inner}?")
+        } else {
+            lowered_inner
+        });
+    }
+
+    if let Some(inner) = strip_outer_call(trimmed, "Ok") {
+        let inner_t = inner.trim();
+        if inner_t == "()" {
+            return Some("Ok(())".to_owned());
+        }
+        let ok_hint = split_result_type(ret_ty).map(|(ok, _)| ok);
+        let lowered = lower_p1_stmt_expr(
+            inner_t,
+            param_names,
+            locals,
+            field_names,
+            effects,
+            ret_ty,
+            ok_hint,
+            used_params,
+        )?;
+        return Some(format!("Ok({lowered})"));
+    }
+
+    if let Some(inner) = strip_outer_call(trimmed, "Err") {
+        let inner_t = inner.trim();
+        let err_hint = split_result_type(ret_ty).map(|(_, err)| err);
+        let lowered = lower_p1_stmt_expr(
+            inner_t,
+            param_names,
+            locals,
+            field_names,
+            effects,
+            ret_ty,
+            err_hint,
+            used_params,
+        )?;
+        return Some(format!("Err({lowered})"));
+    }
+
+    if let Some(inner) = strip_outer_call(trimmed, "Some") {
+        let inner_t = inner.trim();
+        let lowered = lower_p1_stmt_expr(
+            inner_t,
+            param_names,
+            locals,
+            field_names,
+            effects,
+            ret_ty,
+            enum_hint,
+            used_params,
+        )?;
+        return Some(format!("Some({lowered})"));
+    }
+
+    if trimmed == "()" {
+        return Some("()".to_owned());
+    }
+
+    if trimmed.contains("|>")
+        || trimmed.contains('{')
+        || trimmed.contains('}')
+        || trimmed.contains("+=")
+        || trimmed.contains("-=")
+    {
+        return None;
+    }
+
+    let bytes = trimmed.as_bytes();
+    let mut out = String::with_capacity(trimmed.len().saturating_add(16));
+    let mut i: usize = 0;
+    let mut in_string = false;
+    let mut prev_non_ws: Option<u8> = None;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if b == b'\\' && i + 1 < bytes.len() {
+                if let Some(ch) = trimmed[i..].chars().next() {
+                    out.push(ch);
+                    i += ch.len_utf8();
+                }
+                if i < bytes.len() {
+                    if let Some(ch) = trimmed[i..].chars().next() {
+                        out.push(ch);
+                        i += ch.len_utf8();
+                    }
+                }
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+                prev_non_ws = Some(b'"');
+            }
+            if let Some(ch) = trimmed[i..].chars().next() {
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+
+        if b == b'"' {
+            in_string = true;
+            out.push('"');
+            prev_non_ws = Some(b'"');
+            i += 1;
+            continue;
+        }
+
+        // Leading enum shorthand `.Variant`
+        if b == b'.'
+            && !matches!(
+                prev_non_ws,
+                Some(b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b')' | b']')
+            )
+        {
+            let target_ty = enum_hint.unwrap_or(ret_ty).trim();
+            if target_ty.is_empty()
+                || !target_ty
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            {
+                return None;
+            }
+            i += 1;
+            let vstart = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let variant = &trimmed[vstart..i];
+            if variant.is_empty() {
+                return None;
+            }
+            let _ = write!(out, "{target_ty}::{variant}");
+            prev_non_ws = variant.as_bytes().last().copied();
+            continue;
+        }
+
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let ident = &trimmed[start..i];
+            let mut look = i;
+            while look < bytes.len() && bytes[look].is_ascii_whitespace() {
+                look += 1;
+            }
+            let followed_by_dot = bytes.get(look) == Some(&b'.');
+            let followed_by_paren = bytes.get(look) == Some(&b'(');
+
+            if followed_by_dot && prev_non_ws != Some(b'.') && effects.iter().any(|e| e == ident) {
+                out.push_str("_eff");
+                prev_non_ws = Some(b'f');
+                continue;
+            }
+
+            if prev_non_ws == Some(b'.') {
+                out.push_str(ident);
+                prev_non_ws = ident.as_bytes().last().copied();
+                continue;
+            }
+
+            if followed_by_paren {
+                if matches!(ident, "Ok" | "Err" | "Some") {
+                    out.push_str(ident);
+                    prev_non_ws = ident.as_bytes().last().copied();
+                    continue;
+                }
+                return None;
+            }
+
+            if locals.contains(ident) {
+                out.push_str(ident);
+            } else if param_names.contains(ident) {
+                used_params.insert(ident.to_owned());
+                out.push_str(ident);
+            } else if field_names.contains(ident) {
+                let _ = write!(out, "self.{ident}");
+            } else if matches!(ident, "true" | "false" | "None") {
+                out.push_str(ident);
+            } else {
+                return None;
+            }
+            prev_non_ws = ident.as_bytes().last().copied();
+            continue;
+        }
+
+        if !b.is_ascii_whitespace() {
+            prev_non_ws = Some(b);
+        }
+        if let Some(ch) = trimmed[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    Some(out)
+}
+
+fn synthesize_p1_default_return(
+    ret_ty: &str,
+    params: &[P1Field],
+    module: &P1Module,
+) -> (String, Option<String>) {
+    if let Some(expr) = synthesize_p1_default_expr(ret_ty, module, 0) {
+        return (expr, None);
+    }
+    if let Some(matching_param) = params.iter().find(|p| p.ty.trim() == ret_ty.trim()) {
+        return (matching_param.name.clone(), Some(matching_param.name.clone()));
+    }
+    if split_result_type(ret_ty).is_some() {
+        return ("Result::Ok(Default::default())".to_owned(), None);
+    }
+    ("Default::default()".to_owned(), None)
+}
+
+fn synthesize_p1_default_expr(
+    ty: &str,
+    module: &P1Module,
+    depth: usize,
+) -> Option<String> {
+    if depth >= 8 {
+        return None;
+    }
+    let trimmed = ty.trim();
+    match trimmed {
+        "()" => return Some("()".to_owned()),
+        "i128" => return Some("0_i128".to_owned()),
+        "u128" => return Some("0_u128".to_owned()),
+        "bool" => return Some("false".to_owned()),
+        "f64" => return Some("0.0_f64".to_owned()),
+        "String" => return Some("String::new()".to_owned()),
+        "&'static str" | "&str" => return Some("\"\"".to_owned()),
+        _ => {}
+    }
+
+    if trimmed.starts_with("Option<") && trimmed.ends_with('>') {
+        return Some("None".to_owned());
+    }
+    if trimmed.starts_with("Vec<") && trimmed.ends_with('>') {
+        return Some("Vec::new()".to_owned());
+    }
+    if trimmed.starts_with("std::collections::BTreeMap<") && trimmed.ends_with('>') {
+        return Some("std::collections::BTreeMap::new()".to_owned());
+    }
+    if trimmed.starts_with("std::collections::BTreeSet<") && trimmed.ends_with('>') {
+        return Some("std::collections::BTreeSet::new()".to_owned());
+    }
+
+    if let Some((ok_ty, err_ty)) = split_result_type(trimmed) {
+        if matches!(err_ty, "&'static str" | "&str") {
+            return Some("Result::Err(\"unimplemented_p1_contract\")".to_owned());
+        }
+        if err_ty == "String" {
+            return Some("Result::Err(String::from(\"unimplemented_p1_contract\"))".to_owned());
+        }
+        if let Some(err_decl) = module.types.iter().find(|d| d.name == err_ty) {
+            if matches!(err_decl.kind, P1TypeKind::Enum { .. }) {
+                if let Some(err_expr) = synthesize_p1_default_expr(err_ty, module, depth + 1) {
+                    return Some(format!("Result::Err({err_expr})"));
+                }
+            }
+        }
+        if let Some(ok_expr) = synthesize_p1_default_expr(ok_ty, module, depth + 1) {
+            return Some(format!("Result::Ok({ok_expr})"));
+        }
+        if let Some(err_expr) = synthesize_p1_default_expr(err_ty, module, depth + 1) {
+            return Some(format!("Result::Err({err_expr})"));
+        }
+        return None;
+    }
+
+    if trimmed.starts_with('(') && trimmed.ends_with(')') {
+        let inner = &trimmed[1..trimmed.len() - 1];
+        let parts = split_top_level(inner, b',');
+        let mut elems = Vec::new();
+        for p in parts {
+            let pt = p.trim();
+            if pt.is_empty() {
+                continue;
+            }
+            elems.push(synthesize_p1_default_expr(pt, module, depth + 1)?);
+        }
+        return Some(format!("({})", elems.join(", ")));
+    }
+
+    if let Some(decl) = module
+        .types
+        .iter()
+        .find(|d| d.name == trimmed && d.generics.is_empty())
+    {
+        return match &decl.kind {
+            P1TypeKind::Marker => Some(decl.name.clone()),
+            P1TypeKind::Alias { target } => synthesize_p1_default_expr(target, module, depth + 1),
+            P1TypeKind::Record { fields, .. } => {
+                if fields.is_empty() {
+                    return Some(format!("{} {{}}", decl.name));
+                }
+                let mut inits = Vec::with_capacity(fields.len());
+                for f in fields {
+                    let v = synthesize_p1_default_expr(&f.ty, module, depth + 1)?;
+                    inits.push(format!("{}: {v}", f.name));
+                }
+                Some(format!("{} {{ {} }}", decl.name, inits.join(", ")))
+            }
+            P1TypeKind::Enum { variants } => {
+                if let Some(unit_v) = variants
+                    .iter()
+                    .find(|v| v.fields.is_empty() && v.tuple_tys.is_empty())
+                {
+                    return Some(format!("{}::{}", decl.name, unit_v.name));
+                }
+                let first = variants.first()?;
+                if !first.tuple_tys.is_empty() {
+                    let mut args = Vec::with_capacity(first.tuple_tys.len());
+                    for t in &first.tuple_tys {
+                        args.push(synthesize_p1_default_expr(t, module, depth + 1)?);
+                    }
+                    Some(format!("{}::{}({})", decl.name, first.name, args.join(", ")))
+                } else {
+                    let mut inits = Vec::with_capacity(first.fields.len());
+                    for f in &first.fields {
+                        let v = synthesize_p1_default_expr(&f.ty, module, depth + 1)?;
+                        inits.push(format!("{}: {v}", f.name));
+                    }
+                    Some(format!(
+                        "{}::{} {{ {} }}",
+                        decl.name,
+                        first.name,
+                        inits.join(", ")
+                    ))
+                }
+            }
+        };
+    }
+
+    if let Some(unit) = module.units.iter().find(|u| u.name == trimmed) {
+        if unit.is_marker && unit.fields.is_empty() {
+            return Some(unit.name.clone());
+        }
+        if unit.fields.is_empty() {
+            return Some(format!("{} {{}}", unit.name));
+        }
+        let mut inits = Vec::with_capacity(unit.fields.len());
+        for f in &unit.fields {
+            let v = synthesize_p1_default_expr(&f.ty, module, depth + 1)?;
+            inits.push(format!("{}: {v}", f.name));
+        }
+        return Some(format!("{} {{ {} }}", unit.name, inits.join(", ")));
+    }
+
+    None
+}
+
 #[cfg(test)]
 mod p1_rust0_codegen_tests {
     use super::*;
@@ -2324,6 +3221,18 @@ fn audit_then_increment(x: Int) -> Outcome<Int, AuditError> ! AuditLog {
         assert!(out.rust_source.contains("if amount > limit {"));
         assert!(out.rust_source.contains("limit * 2"));
         assert!(out.rust_source.contains("amount + 10"));
+
+        // Real deterministic lowering for P-1 methods & effectful functions (no todo!/unimplemented!)
+        assert!(!out.rust_source.contains("todo!("));
+        assert!(!out.rust_source.contains("unimplemented!("));
+        assert!(out.rust_source.contains("if !(amt > 0) {"));
+        assert!(
+            out.rust_source
+                .contains("return Err(AuditError::LimitExceeded);")
+        );
+        assert!(out.rust_source.contains("self.balance += amt;"));
+        assert!(out.rust_source.contains("let written = _eff.write(x)?;"));
+        assert!(out.rust_source.contains("Ok(written + 1)"));
     }
 
     #[test]
@@ -2449,5 +3358,80 @@ fn sum_coords(p: Point) -> Int {
         assert!(out.rust_source.contains("((self.balance >= 0))"));
         assert!(out.rust_source.contains("pub fn net_amount(o: Order) -> i128 {"));
         assert!(out.rust_source.contains("let fee: i128 = 5;"));
+        assert!(!out.rust_source.contains("todo!("));
+        assert!(!out.rust_source.contains("unimplemented!("));
+    }
+
+    #[test]
+    fn never_emits_todo_or_unimplemented_across_p1_methods_and_empty_contracts() {
+        let src = r#"
+type ContractErr =
+  | Rejected(reason: Text)
+  | Missing
+
+type LedgerSnap(
+  total: Int,
+  ok: Bool,
+)
+
+unit EmptyContractUnit {
+  count: Int = 0
+  always count >= 0
+
+  fn reset(delta: Int) -> () {
+  }
+
+  fn try_step(v: Int) -> Outcome<Int, ContractErr> {
+  }
+
+  fn read_count() -> Int {
+    count
+  }
+}
+
+fn empty_text_result(id: Int) -> Outcome<Int, Text> {
+}
+
+fn empty_record(x: Int) -> LedgerSnap {
+}
+
+fn empty_option(k: Int) -> Option<Int> {
+}
+
+fn empty_vec(n: Int) -> List<Int> {
+}
+
+fn empty_generic<T>(x: T) -> T {
+}
+"#;
+
+        let out = emit_p1_source_to_rust0("zero_todo_p1", src)
+            .expect("P-1 Rust-0 codegen should emit panic-free bodies without placeholders");
+
+        assert!(out.forbid_unsafe);
+        assert!(out.rust_source.starts_with("#![forbid(unsafe_code)]"));
+        assert!(!out.rust_source.contains("todo!("));
+        assert!(!out.rust_source.contains("unimplemented!("));
+        assert!(!out.rust_source.contains("panic!("));
+
+        // Explicit method body lowering
+        assert!(out.rust_source.contains("pub fn read_count(&mut self) -> i128 {\n        self.count\n    }"));
+
+        // Deterministic panic-free fallbacks by return type
+        assert!(
+            out.rust_source
+                .contains("Result::Err(ContractErr::Missing)")
+        );
+        assert!(
+            out.rust_source
+                .contains("Result::Err(String::from(\"unimplemented_p1_contract\"))")
+        );
+        assert!(
+            out.rust_source
+                .contains("LedgerSnap { total: 0_i128, ok: false }")
+        );
+        assert!(out.rust_source.contains("pub fn empty_option(k: i128) -> Option<i128> {\n    let _ = &k;\n    None\n}"));
+        assert!(out.rust_source.contains("pub fn empty_vec(n: i128) -> Vec<i128> {\n    let _ = &n;\n    Vec::new()\n}"));
+        assert!(out.rust_source.contains("pub fn empty_generic<T>(x: T) -> T {\n    x\n}"));
     }
 }

@@ -27,6 +27,41 @@ default-members = [
     "crates/gift-verifier",
 ]
 
+# ==== Anti-NIH 世界最优 Rust 轮子工作区依赖锁定 ====
+# 集中管理全仓 SOTA 外部依赖版本与默认 feature 边界，各子 crate 按需通过 `*.workspace = true` 显式引入。
+[workspace.dependencies]
+# --- 1. 编译器 / 词法 / CST / 增量图 / 诊断 / LSP ---
+logos = "0.14"
+rowan = "0.15"
+salsa = "0.18"
+lsp-server = "0.7"
+lsp-types = "0.97"
+miette = "7"
+clap = "4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+# --- 2. 包管理 / 密码学 / 规范编解码 / 精确金融 / 时区时间 ---
+pubgrub = "0.2"
+blake3 = "1.5"
+sha2 = "0.10"
+subtle = "2.6"
+ciborium = "0.2"
+rust_decimal = "1.36"
+jiff = "0.1"
+
+# --- 3. Zone C 宿主生态适配器 ---
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+tonic = "0.12"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres"] }
+rustls = "0.23"
+jsonwebtoken = "9"
+
+# --- 4. 验证与属性测试 ---
+proptest = "1.5"
+
 # ==== 构建经济性（本仓的验证手段是断言与诊断码，不依赖 backtrace 行号） ====
 #
 # 默认 `dev`/`test` 档位携带全量 DWARF 调试信息：本仓曾因此把 `target/` 撑到 28 GB，
@@ -57,4 +92,3 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
-

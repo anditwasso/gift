@@ -1,0 +1,9 @@
+// 负向诊断用例（P-1 词法/句法层）：禁止 `?.` 可选链运算符，必须使用显式 `match`、`check` 或后缀 `?` 传播
+// 预期错误码：E-SYN-FORBIDDEN-OPT-CHAIN
+// 规则依据：docs/spec/M1_LEXER_PHYSICAL.md §3.4、docs/spec/ref/tokens.json（ForbiddenOptChain）、docs/spec/ref/error_codes.json
+
+type Profile(name: Text)
+
+fn read_name(p: Option<Profile>) -> Option<Text> {
+  p?.name
+}
