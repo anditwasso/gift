@@ -31,5 +31,5 @@ axis: Soundness-Honesty
 
 ## 知识图谱关联边（Knowledge Graph Edges）
 - `[refines]` $\to$ [SPEC-M4](../spec/M4_SEMANTICS_TYPES_PROOFS.md)
-- `[proves]` $\to$ `proofs/lean4/Gift49_OmegaElaborationSoundness.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift49_OmegaElaborationSoundness.lean`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/omega_stage6_bitwidth_bridge.rs`

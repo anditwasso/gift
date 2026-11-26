@@ -22,4 +22,4 @@ axis: Paradigm-Closure
 
 ## 知识图谱关联边（Knowledge Graph Edges）
 - `[refines]` $\to$ [SPEC-M2 句法与 CST 层](../spec/M2_SYNTAX_CST_FMT.md)
-- `[proves]` $\to$ `proofs/lean4/Gift51_FinalFrontendSyntaxProof.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean`

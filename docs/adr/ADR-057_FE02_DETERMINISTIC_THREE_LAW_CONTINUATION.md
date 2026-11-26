@@ -29,4 +29,4 @@ axis: Physical-Determinism
 
 ## 知识图谱关联边（Knowledge Graph Edges）
 - `[refines]` $\to$ [SPEC-M1](../spec/M1_LEXER_PHYSICAL.md)
-- `[proves]` $\to$ `proofs/lean4/Gift14_Complete44LL1Grammar.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`

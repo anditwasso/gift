@@ -36,7 +36,7 @@ axis: Single-Surface-No-Legacy
 
 | 期 | 目标 | 完成判据（机器可验） |
 | :---: | :--- | :--- |
-| **P1 · 主链换向（已完成）** | `check` 默认走 v2.4 原生管线；旧 30 关键字表面经 `is_legacy_ir_source` 要求 `--legacy-ir`；v1.0-unified 表面保留为 `cmd_check_unified` 供既有门禁使用，不再作为 CLI 默认 | 实测：`examples/self_host_crucible/` 六份在默认 `giftc check` 下全部退出码 0；`07_real_ledger_engine.gift` 默认返回 `E-IR-LEGACY-REQUIRES-FLAG`、加 `--legacy-ir` 返回 `OK`；全量套件绿 |
+| **P1 · 主链换向（已完成）** | `check` 默认走 v2.4 原生管线；旧 30 关键字表面经 `is_legacy_ir_source` 要求 `--legacy-ir`；v1.0-unified 表面保留为 `cmd_check_unified` 供既有门禁使用，不再作为 CLI 默认 | 实测：`tests/conformance/crucible/` 六份在默认 `giftc check` 下全部退出码 0；`07_real_ledger_engine.gift` 默认返回 `E-IR-LEGACY-REQUIRES-FLAG`、加 `--legacy-ir` 返回 `OK`；全量套件绿 |
 | **P2 · 表面迁移** | 43 个依赖 v1.0-unified 的文件按"等价重写 / 保留为负例"分类迁移：`examples/v1_0_*` 24 个、`crates/gift-cli/tests/*.rs` 19 个。负例的断言对象从"降级后可运行"改为"词法/句法阶段直接拒绝" | 全量套件绿；`grep -rl '^module \|^fn \|^effect ' examples/ crates/gift-cli/tests/` 仅命中显式标注的 `--legacy-ir` 兼容用例；每处负例有对应断言 |
 | **P3 · 删除** | 删除 v1.0-unified 解析/降级路径（`unified_direct_lower` 的 legacy 分支、`error_recovering_cst`、`omega_*`、`formatter`）、`--legacy-ir` 全部分支，并把 `v27_*` 更名并入唯一管线命名 | 全量套件绿；`grep -rn "legacy-ir\|v27_unified\|omega_lexer\|error_recovering_cst" crates/` 为 0 命中；`docs-sync --verify-ssot` 返回 `IN_SYNC` |
 
@@ -63,6 +63,6 @@ axis: Single-Surface-No-Legacy
 
 | 编号 | 缺口 | 现状证据 | 接通所需的贯通改动 |
 | :---: | :--- | :--- | :--- |
-| **GAP-01** | 量纲数值（`100USD`、`10.50d`）不在表层 | v2.4 词法器只产出 `IntLit`/`FloatLit`/`DurationLit`（后缀 `ns/us/ms/s/m`）；`HirType` 只有 `Int`/`Float`/`Duration`；`decimal_units_lowering.rs` 的 `UnitDim`/`QuantityType`/`SurfaceQtyExpr`→`ErasedI128Expr` 无任何表层入口 | 词法加单位后缀 → `CstType`/`HirType` 加 `Decimal<C, scale>` → 发射 `i128` + 标度对齐的 checked 运算 → `v27_interp` 同步 → 新增义务：同名单位才可加减比较、标度必须对齐。**后果**：`examples/v2_4_programs/` 的金额目前一律 `Int`，属迁移遗留，不是设计裁决 |
+| **GAP-01** | 量纲数值（`100USD`、`10.50d`）不在表层 | v2.4 词法器只产出 `IntLit`/`FloatLit`/`DurationLit`（后缀 `ns/us/ms/s/m`）；`HirType` 只有 `Int`/`Float`/`Duration`；`decimal_units_lowering.rs` 的 `UnitDim`/`QuantityType`/`SurfaceQtyExpr`→`ErasedI128Expr` 无任何表层入口 | 词法加单位后缀 → `CstType`/`HirType` 加 `Decimal<C, scale>` → 发射 `i128` + 标度对齐的 checked 运算 → `v27_interp` 同步 → 新增义务：同名单位才可加减比较、标度必须对齐。**后果**：`examples/basics/` 的金额目前一律 `Int`，属迁移遗留，不是设计裁决 |
 | **GAP-02** | v2.4 无类型检查器 | `cmd_check` 只做 lex→parse→lower；`v27_final_paradigm_checker` 有独立 AST 与 `E-PAR-*`/`E-TYP-*` 族，但未接入 HIR | 增加 HIR→检查器适配层；当前已用降级期义务（操作数相容、未知类型名、未绑定变量、空集合歧义、非穷尽匹配）覆盖最常见错误 |
-| **GAP-03** | 无模块系统 | v2.4 顶层项只有 `unit`/`port`/`decide`/不变式/`bind`；`examples/v1_0_workspace_demo` 的多文件结构在 v2.4 无对应物 | 需要 `use`/`module` 或等价的工作区装配层；在此之前多文件示例保留为 v1.0-unified 夹具 |
+| **GAP-03** | 无模块系统 | v2.4 顶层项只有 `unit`/`port`/`decide`/不变式/`bind`；`examples/workspaces/vault_ledger` 的多文件结构在 v2.4 无对应物 | 需要 `use`/`module` 或等价的工作区装配层；在此之前多文件示例保留为 v1.0-unified 夹具 |

@@ -21,7 +21,7 @@ covers_goals: [G-08, G-13, G-17, G-18, G-20]
   - 以 `unit` / `decide` 起首的源码进入 v2.4 原生管线；
   - 以 `Entity` / `rule` / `record` / `enum` 或 `Name { ... }` 起首的源码进入统一前端管线；
   - 旧版 30 关键字表层（`fn` / `module` / `let` / `+?` 等）由唯一拒绝码 `E-MIG-LEGACY-SURFACE-REMOVED` 静态拒收，不设任何放行开关（参见 [`ADR-068`](../adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)）。
-- **单主干收敛状态（P1 已达成，P2/P3 待完成）**：`giftc check` 默认路径已切换为 v2.4 原生管线；`examples/self_host_crucible/` 下全部 6 份模块在默认 `giftc check` 下均以退出码 `0` 通过。
+- **单主干收敛状态（P1 已达成，P2/P3 待完成）**：`giftc check` 默认路径已切换为 v2.4 原生管线；`tests/conformance/crucible/` 下全部 6 份模块在默认 `giftc check` 下均以退出码 `0` 通过。
 
 ### 1.2 结构化诊断、`decide` 有类型洞与接口压缩摘要
 
@@ -37,13 +37,13 @@ covers_goals: [G-08, G-13, G-17, G-18, G-20]
 
 ## 3. 冯·诺依曼不动点自举验证套件
 
-- `examples/self_host_crucible/` 与机器可读清单 [`docs/spec/ref/self_host_crucible_manifest.json`](./ref/self_host_crucible_manifest.json)（`schema: gift.self-host-crucible-manifest/1`）构成前端表达力与静态核验能力的自举不动点基准：
+- `tests/conformance/crucible/` 与机器可读清单 [`docs/spec/ref/self_host_crucible_manifest.json`](./ref/self_host_crucible_manifest.json)（`schema: gift.self-host-crucible-manifest/1`）构成前端表达力与静态核验能力的自举不动点基准：
 
 | 编号 | 源文件 | 安全域 | 覆盖目标 | 关键语法与语义构造 |
 | :--- | :--- | :---: | :--- | :--- |
-| `CRUCIBLE-01` | `examples/self_host_crucible/01_wall2_gfc1_verifier.gift` | `ZoneA` | `G-02`, `G-07`, `G-09`, `G-14`, `G-17`, `G-20` | 有界 `for`、`Err(...)?` `Never` 早退、Arena 索引边界、局部栈累加器 |
-| `CRUCIBLE-02` | `examples/self_host_crucible/02_workspace_governance.gift` | `ZoneB` | `G-02`, `G-05`, `G-07`, `G-09`, `G-16`, `G-18` | 纯值方法 + 唯一更新 `<-`、Perceus 原地复用、`[:]` 映射字面量、无 `else` 语句级 `when` |
-| `CRUCIBLE-03` | `examples/self_host_crucible/03_escrow_clearing_noether.gift` | `ZoneA+ZoneB` | `G-01`, `G-03`, `G-06`, `G-11`, `G-13`, `G-14`, `G-15`, `G-16` | `unit USD`、`always`/`keep`/`never`、`_` 私有规则、`Untrusted<USD>`、`within 3s` |
+| `CRUCIBLE-01` | `tests/conformance/crucible/wall2_gfc1_verifier.gift` | `ZoneA` | `G-02`, `G-07`, `G-09`, `G-14`, `G-17`, `G-20` | 有界 `for`、`Err(...)?` `Never` 早退、Arena 索引边界、局部栈累加器 |
+| `CRUCIBLE-02` | `tests/conformance/crucible/workspace_governance.gift` | `ZoneB` | `G-02`, `G-05`, `G-07`, `G-09`, `G-16`, `G-18` | 纯值方法 + 唯一更新 `<-`、Perceus 原地复用、`[:]` 映射字面量、无 `else` 语句级 `when` |
+| `CRUCIBLE-03` | `tests/conformance/crucible/escrow_clearing_noether.gift` | `ZoneA+ZoneB` | `G-01`, `G-03`, `G-06`, `G-11`, `G-13`, `G-14`, `G-15`, `G-16` | `unit USD`、`always`/`keep`/`never`、`_` 私有规则、`Untrusted<USD>`、`within 3s` |
 
 ## 4. AI-Native Token 经济学与可证伪评测协议（`LLM-1`–`LLM-10`）
 

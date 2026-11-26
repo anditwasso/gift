@@ -38,7 +38,7 @@ covers_goals: [G-02, G-09]
 
 ## 知识图谱关联边
 - `[depends_on]` $\to$ [SPEC-M2 句法与 CST 层](./M2_SYNTAX_CST_FMT.md)
-- `[proves]` $\to$ `proofs/lean4/Gift50_FrontEndLocalityAndContracts.lean`
-- `[proves]` $\to$ `proofs/lean4/Gift52_ParadigmSeamAndControlClosure.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift50_FrontEndLocalityAndContracts.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Integration/Gift52_ParadigmSeamAndControlClosure.lean`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/cross_module_linker.rs`
 - `[refines]` $\to$ `crates/gift-runtime-ledger/src/workspace_governance.rs`

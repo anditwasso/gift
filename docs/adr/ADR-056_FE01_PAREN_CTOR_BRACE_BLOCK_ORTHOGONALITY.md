@@ -28,4 +28,4 @@ axis: Orthogonal-Syntax
 
 ## 知识图谱关联边（Knowledge Graph Edges）
 - `[refines]` $\to$ [SPEC-M2](../spec/M2_SYNTAX_CST_FMT.md)
-- `[proves]` $\to$ `proofs/lean4/Gift14_Complete44LL1Grammar.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`

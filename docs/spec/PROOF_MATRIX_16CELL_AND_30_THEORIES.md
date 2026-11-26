@@ -79,7 +79,7 @@ covers_goals: []
 ## 4. 香农最优编码与冯·诺依曼自举试炼场
 
 - **香农信源–信道最优**：完整 Gift `v2.9` EBNF（44 条 LL(1) 规则 + 14 全局关键词）可装入 `< 650` Token；在文法约束解码（GCD）下下一 Token 掩码呈 $O(1)$ 计算，兼顾零句法错与单位 Token 最大语义比特率。
-- **冯·诺依曼自举试炼场**（`examples/self_host_crucible/`）：
+- **冯·诺依曼自举试炼场**（`tests/conformance/crucible/`）：
   1. `01_lexer_fsm.gift` —— 确定性词法状态机（14 关键词、`<-`/`+=`/`-=`，零 `?.`/`@`）；
   2. `02_ledger_transition.gift` —— 含 `keep` 守恒与 `round half_even` 的账本跃迁；
   3. `03_risk_rule_engine.gift` —— 含 `port` + `within` 预算、重入防护与穷尽 `match` 的风控引擎。
@@ -116,7 +116,7 @@ covers_goals: []
 | **`TR-17`** | HoTT 单价公理 | 跨版本演化由编译器可核验的**双向同构/透镜**承担：旧版本已证的 `always`/`keep` 与存量数据沿同构自动输运，消灭手写迁移脚本 | `SPEC-M3` §3、`Gift33` |
 | **`TR-18`** | 免疫系统 / 反脆弱膜 | 五层隔离膜各司其职：畸形字节 → `rowan` `ErrorNode`；外部脏输入 → `Untrusted<T>`；跨挂起旧状态 → `StaleView<E>`；不可判定非线性 → `HB-01`；断连未知态 → `FatalUnknown` 锁定膜 | `SPEC-M4` §2、`SPEC-M7` |
 | **`TR-19`** | 伽罗瓦连接 | 一切"编译器自动算出"（位宽收缩、静态栈深、效应闭包、污点格、良基秩）统一建模为显式 $(\alpha, \gamma)$：$\gamma(\alpha(c)) = c$ 处静默擦除开销；$\gamma(\alpha(c)) \supsetneq c$ 处必须点名缺失信息（反例或守卫），禁黑盒启发式 | `SPEC-M4` §1（Phase 2）、`Gift22` |
-| **`TR-20`** | 冯·诺依曼自复制 | **不动点验真**：用 Gift 自身语法写出 Wall 2 内核与工作区治理引擎；凡写这 300–500 行时卡手之处，即唯一值得修的语法缺陷 | `examples/self_host_crucible/`、`SPEC-M5` §3 |
+| **`TR-20`** | 冯·诺依曼自复制 | **不动点验真**：用 Gift 自身语法写出 Wall 2 内核与工作区治理引擎；凡写这 300–500 行时卡手之处，即唯一值得修的语法缺陷 | `tests/conformance/crucible/`、`SPEC-M5` §3 |
 
 ### 5.3 第三批 10 门（类型论、格论与编码下界）
 

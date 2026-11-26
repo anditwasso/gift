@@ -4,21 +4,21 @@
   "programs": [
     {
       "id": "CRUCIBLE-01",
-      "file": "examples/self_host_crucible/01_wall2_gfc1_verifier.gift",
+      "file": "tests/conformance/crucible/wall2_gfc1_verifier.gift",
       "zone": "ZoneA",
       "proves_goals": ["G-02", "G-07", "G-09", "G-14", "G-17", "G-20"],
       "key_constructs": ["bounded for", "Err(...)? Never exit", "arena index bounds", "local stack accumulator"]
     },
     {
       "id": "CRUCIBLE-02",
-      "file": "examples/self_host_crucible/02_workspace_governance.gift",
+      "file": "tests/conformance/crucible/workspace_governance.gift",
       "zone": "ZoneB",
       "proves_goals": ["G-02", "G-05", "G-07", "G-09", "G-16", "G-18"],
       "key_constructs": ["pure-value methods + unique <-", "Perceus in-place reuse", "[:] map literal", "for + break : Never", "statement when without else"]
     },
     {
       "id": "CRUCIBLE-03",
-      "file": "examples/self_host_crucible/03_escrow_clearing_noether.gift",
+      "file": "tests/conformance/crucible/escrow_clearing_noether.gift",
       "zone": "ZoneA+ZoneB",
       "proves_goals": ["G-01", "G-03", "G-06", "G-11", "G-13", "G-14", "G-15", "G-16"],
       "key_constructs": ["unit USD", "always/keep/never", "_ private rule", "Untrusted<USD>", "round(..., HalfEven)", "within 3s", "invariant-closed port call"]

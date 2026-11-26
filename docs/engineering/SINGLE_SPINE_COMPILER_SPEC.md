@@ -267,7 +267,7 @@ Milestones 62–70 progressively converged all CLI entry points onto the 6-stage
 | `giftc multitarget <file.gift> [--out <dir>]` | `spine_multitarget_emitter` (Stages 0–6M) | `wasm32-wasip2` WIT + `#![no_std]` (`<= 16 KiB`) + OpenAPI 3.1/Protobuf v3/TS/Python |
 | `giftc dst <file.gift> [--seeds 100] [--steps 50]` | `spine_design_dst_verifier` (Stage 5 Wall 2 + `real_design_dst`) | Wall 2 static proof + 5,000-step `SplitMix64` DST |
 | `giftc hygiene <dir_or_files...> [--entry main] [--out <dir>]` | `spine_deadcode_hygiene_pass` (Stages 0–6A) | Whole-program reachability pruning & zero-`#[allow]` Rust 2024 crate |
-| `giftc self-host` | `spine_self_host_suite` (Zero-I/O Stages 0–6B) | Flagship `examples/v1_0_spine_suite/` end-to-end self-verification |
+| `giftc self-host` | `spine_self_host_suite` (Zero-I/O Stages 0–6B) | Flagship `examples/blueprints/` end-to-end self-verification |
 | `giftc perf [--iterations <N>]` | `spine_live_perf_verifier` (Stage 6A live `rustc -O3 -D warnings`) | 1,000,000-step zero-alloc `step_in_place` throughput & conservation gate |
 | `giftc nostd-check <file_or_dir...>` | `spine_nostd_live_verifier` (Stages 0–6M live `rustc`) | Live `rustc --crate-type lib -O3 -D warnings` Rust-0 & `#![no_std]` (`<= 16 KiB`) gate |
 | `giftc cross-crate [<file.gift> \| --batch <N>] [--entry main]` | `spine_cross_crate_kernel_bridge` (Stages 0–6 + Wall 2 + `gift-vm` + `rustc`) | 3-engine cross-crate proof & bit-exact execution equivalence verifier |
@@ -474,7 +474,7 @@ Supply-chain attestation (`giftc repro`) requires that build outputs depend **so
 | **LSP & `GFTSPAN1` Span Bounds Oracle** | `spine_lsp_trace_fuzzer.rs` | `250/250` LSP & `GFTSPAN1` cases stay strictly within UTF-8/byte/line bounds; `0` panics on malformed edits |
 | **MARCO MUS & 8/8 Prefix Fix-It Self-Healing** | `spine_diagnostic_mus_minimizer_verifier.rs` | Minimal unsatisfiable core verified; `8/8` error prefixes mechanically self-heal to clean zero-warning Rust-0 |
 | **SHA-256 Repro Builds & Wire Tamper Fuzzing** | `spine_repro_determinism_verifier.rs` | `180/180` multi-file workspace permutation builds yield `0` SHA-256 drift; `150+` byte-level `GFTSPAN1`/`GFI1`/`GFC1` corruption mutations achieve `false_accepts == 0` |
-| **3-Engine Cross-Crate CLI Closure & Production Blueprints** | `giftc cross-crate`, `spine_self_host_suite.rs`, `examples/v1_0_production_blueprints/` | `gift-v1-frontend` × `gift-kernel-checker` × `gift-vm` (incl. `EffectHandlerTable` 3-trace Flagship 03) × live `rustc -O3 -D warnings` `100%` bit-exact; 3 production blueprints verified |
+| **3-Engine Cross-Crate CLI Closure & Production Blueprints** | `giftc cross-crate`, `spine_self_host_suite.rs`, `examples/blueprints/` | `gift-v1-frontend` × `gift-kernel-checker` × `gift-vm` (incl. `EffectHandlerTable` 3-trace Flagship 03) × live `rustc -O3 -D warnings` `100%` bit-exact; 3 production blueprints verified |
 
 ---
 
@@ -491,6 +491,6 @@ A legacy track may be marked retired (`[x]`) in **§4.2** and in [`docs/engineer
 
 ## 8. Single-Language Convergence & `[INTERNAL COMPATIBILITY IR]` Boundary (`ADR-054`)
 
-- **Sole User-Facing Surface**: All user-facing workflows target Gift's **3-primitive / 14+3+2-keyword / single `{ ... }` block / `<= 44` LL(1) / 14-level Pratt** language specified normatively in [`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md), [`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md), and machine-checked in [`proofs/lean4/Gift14_Complete44LL1Grammar.lean`](../../proofs/lean4/Gift14_Complete44LL1Grammar.lean).
+- **Sole User-Facing Surface**: All user-facing workflows target Gift's **3-primitive / 14+3+2-keyword / single `{ ... }` block / `<= 44` LL(1) / 14-level Pratt** language specified normatively in [`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md), [`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md), and machine-checked in [`proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`](../../proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean).
 - **Legacy Core-IR Demotion**: Legacy 7-construct / 30-keyword syntax (`fn`/`design`/`spec`/`let`/`var`/`+?`) documented in §1.5 above is strictly an **`[INTERNAL COMPATIBILITY IR]`** used during the unified frontend transition and MUST NOT be exposed as a second user language.
 - **Explicit v1.1 Long-Horizon Boundaries (`[Tier-B]`)**: (1) Recursive Payload ADTs (`BoundedArena` in Zone A / `AutoBox` in Zone B); (2) Capturing closures & dynamic local `handle ... with`; (3) Async `PersistedCps<S>` runtime (`ALG-16`); (4) External Z3/cvc5 SMT worker pool; (5) Zone B/C real network/WAL/OTLP/PubGrub host adapters (`ALG-19..26`).

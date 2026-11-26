@@ -27,5 +27,5 @@ axis: Referential-Locality
 
 ## 知识图谱关联边（Knowledge Graph Edges）
 - `[refines]` $\to$ [SPEC-M3](../spec/M3_SCOPE_MODULE_EDITION.md)
-- `[proves]` $\to$ `proofs/lean4/Gift50_FrontEndLocalityAndContracts.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift50_FrontEndLocalityAndContracts.lean`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/unified_direct_lower.rs`

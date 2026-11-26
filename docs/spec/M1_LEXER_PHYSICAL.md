@@ -34,6 +34,6 @@ covers_goals: [G-01, G-04, G-20]
 
 ## 知识图谱关联边
 - `[depends_on]` $\to$ [总纲 SPEC-CONST-00](./00_CONSTITUTION_AND_NUMBERS.md)
-- `[proves]` $\to$ `proofs/lean4/Gift14_Complete44LL1Grammar.lean`
-- `[proves]` $\to$ `proofs/lean4/Gift51_FinalFrontendSyntaxProof.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/unified_lexer.rs`

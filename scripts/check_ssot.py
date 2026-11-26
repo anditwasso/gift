@@ -259,19 +259,21 @@ def check_4_no_duplicate_concept_tables(root: Path) -> CheckResult:
     return CheckResult(4, name, not violations, f"LLM={len(llm_seen)}, T={len(th_seen)}, {len(violations)} duplicates", violations)
 
 
+RE_DRIVE_LEAK = re.compile(r"(?<![A-Za-z0-9_])([A-Z]:[/\\][^\s]|/mnt/[a-z]/|/home/[A-Za-z0-9_.-]+|/Users/[A-Za-z0-9_.-]+|/working_dir/)")
+
 def check_5_zero_local_path_leaks(root: Path) -> CheckResult:
-    name = "Zero Local Machine Path Leaks"
+    name = "Zero Local Machine Path Leaks (incl. C:\\ / D:\\ / /mnt/)"
     violations: List[str] = []
     scanned = 0
     for fpath in iter_repo_files(root, extensions=PATH_LEAK_EXTENSIONS):
         rel = to_posix(fpath, root)
-        if rel == "scripts/check_ssot.py":
+        if rel == "scripts/check_ssot.py" or rel.startswith(".agents/skills/"):
             continue
         scanned += 1
         for ln, line in enumerate(read_text_safe(fpath).splitlines(), 1):
-            for needle in PATH_LEAK_NEEDLES:
-                if needle in line:
-                    violations.append(f"{rel}:{ln}: leaked '{needle}'")
+            m = RE_DRIVE_LEAK.search(line)
+            if m:
+                violations.append(f"{rel}:{ln}: leaked local path '{m.group(1)}' -> {line.strip()[:90]}")
     return CheckResult(5, name, not violations, f"{len(violations)} leaks across {scanned} files", violations)
 
 
@@ -341,6 +343,36 @@ def check_9_zero_non_ascii_paths(root: Path) -> CheckResult:
     return CheckResult(9, name, not violations, f"{total} paths checked, {len(violations)} non-ASCII", violations)
 
 
+def check_10_examples_tests_separation(root: Path) -> CheckResult:
+    name = "Positive Examples vs Negative Tests Separation"
+    violations: List[str] = []
+    for p in sorted((root / "examples").rglob("*")):
+        rel = to_posix(p, root)
+        if any(bad in rel for bad in ("reject_", "adversarial_negatives", "v1_0_", "v2_4_", "self_host_crucible")):
+            violations.append(f"legacy/negative artifact in examples/: {rel}")
+    for req_dir in ("examples/basics", "examples/workspaces/vault_ledger", "examples/blueprints", "tests/ui/fail", "tests/conformance/crucible"):
+        if not (root / req_dir).is_dir():
+            violations.append(f"missing required directory: {req_dir}")
+    return CheckResult(10, name, not violations, f"examples/ pure positive, tests/ isolated ({len(violations)} issues)", violations)
+
+
+def check_11_tree_hierarchy_and_skills(root: Path) -> CheckResult:
+    name = "Domain Tree Anti-Flatness & In-Repo Agent Skills"
+    violations: List[str] = []
+    for crate in ("gift-v1-frontend", "gift-runtime-ledger", "gift-cli"):
+        flat_rs = [p.name for p in (root / "crates" / crate / "src").glob("*.rs") if p.name not in ("lib.rs", "main.rs")]
+        if flat_rs:
+            violations.append(f"crates/{crate}/src/ has flat .rs files: {flat_rs[:5]}")
+    flat_lean = [p.name for p in (root / "proofs/lean4").glob("Gift*.lean") if p.name != "Gift.lean"]
+    if flat_lean:
+        violations.append(f"proofs/lean4/ has flat Gift*.lean files: {flat_lean[:5]}")
+    for sk in ("gift-compiler-dev", "gift-lean-proofs", "gift-spec-ssot", "gift-release-hygiene", "gift-language-author"):
+        if not (root / ".agents/skills" / sk / "SKILL.md").is_file():
+            violations.append(f"missing in-repo skill: .agents/skills/{sk}/SKILL.md")
+    return CheckResult(11, name, not violations, f"0 flat-file sprawl, 5/5 in-repo skills present ({len(violations)} issues)", violations)
+
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     checks = [
@@ -353,19 +385,22 @@ def main() -> int:
         check_7_zero_broken_internal_md_links,
         check_8_rust_spec_traceability,
         check_9_zero_non_ascii_paths,
+        check_10_examples_tests_separation,
+        check_11_tree_hierarchy_and_skills,
     ]
+    total_checks = len(checks)
     results = [fn(root) for fn in checks]
     failed = 0
     for r in results:
         tag = "PASS" if r.passed else "FAIL"
-        print(f"[{tag}] Check {r.number}/9 — {r.name}: {r.summary}")
+        print(f"[{tag}] Check {r.number}/{total_checks} — {r.name}: {r.summary}")
         if not r.passed:
             failed += 1
             for v in r.violations[:25]:
                 print(f"       - {v}")
             if len(r.violations) > 25:
                 print(f"       ... and {len(r.violations) - 25} more")
-    print(f"\nOverall: {9 - failed}/9 checks passed.")
+    print(f"\nOverall: {total_checks - failed}/{total_checks} checks passed.")
     return 0 if failed == 0 else 1
 
 

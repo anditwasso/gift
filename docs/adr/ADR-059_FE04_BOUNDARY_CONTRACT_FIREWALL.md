@@ -28,5 +28,5 @@ axis: Soundness-Honesty
 
 ## 知识图谱关联边（Knowledge Graph Edges）
 - `[refines]` $\to$ [SPEC-M4](../spec/M4_SEMANTICS_TYPES_PROOFS.md)
-- `[proves]` $\to$ `proofs/lean4/Gift50_FrontEndLocalityAndContracts.lean`
-- `[depends_on]` $\to$ `proofs/lean4/Gift32_BidirectionalUnificationMgu.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift50_FrontEndLocalityAndContracts.lean`
+- `[depends_on]` $\to$ `proofs/lean4/Gift/Frontend/Gift32_BidirectionalUnificationMgu.lean`

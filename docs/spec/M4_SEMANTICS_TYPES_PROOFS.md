@@ -132,8 +132,8 @@ $$\texttt{Ok} \sqsubset \texttt{Fail} \sqsubset \texttt{Cancel} \sqsubset \textt
 
 ## 知识图谱关联边
 - `[depends_on]` $\to$ [SPEC-M3 名称与模块层](./M3_SCOPE_MODULE_EDITION.md)
-- `[proves]` $\to$ `proofs/lean4/Gift52_ParadigmSeamAndControlClosure.lean`
-- `[proves]` $\to$ `proofs/lean4/Gift53_NoetherFrameAndAtomicityProof.lean`
-- `[proves]` $\to$ `proofs/lean4/Gift54_Wall2Rust0AndEvidenceLattice.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Integration/Gift52_ParadigmSeamAndControlClosure.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Distributed/Gift53_NoetherFrameAndAtomicityProof.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Wall2/Gift54_Wall2Rust0AndEvidenceLattice.lean`
 - `[refines]` $\to$ `crates/gift-kernel-checker/src/rust0_ast_verifier.rs`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/final_paradigm_checker.rs`

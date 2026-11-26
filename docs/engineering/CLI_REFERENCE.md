@@ -62,7 +62,7 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 | 19 | `multitarget` | 单主干多目标发射器（`wasm32-wasip2` WIT + `#![no_std]` `<= 16 KiB` + OpenAPI 3.1/Protobuf v3/TS/Python） | Phase D/D+（单主干多目标发射） | 默认目录 `gift_multitarget/` + JSON 摘要 |
 | 20 | `dst` | Wall 2 静态形式化证明 + `5,000` 步 `SplitMix64` 确定性仿真测试 | Phase D/D+（单主干 `design` DST 门禁） | `stdout` `SpineDesignDstReport` JSON |
 | 21 | `hygiene` | 全程序可达性死代码清理、未使用局部变量 `_` 卫生化与零 `#[allow]` Rust 2024 构建器 | 深度硬化阶段/D++（单主干卫生构建） | `stdout` `HygienePassReport` JSON / 可选 `--out <dir>` |
-| 22 | `self-host` | 零 I/O 旗舰 `examples/v1_0_spine_suite/` 6 阶段单主干 + Wall 2 + 5,000 步 DST + `10,000 bps` 质量 + 线协议往返自检 | 深度硬化阶段/D++（零 I/O 旗舰自举验证） | `stdout` `SpineSelfHostSuiteReport` JSON |
+| 22 | `self-host` | 零 I/O 旗舰 `examples/blueprints/` 6 阶段单主干 + Wall 2 + 5,000 步 DST + `10,000 bps` 质量 + 线协议往返自检 | 深度硬化阶段/D++（零 I/O 旗舰自举验证） | `stdout` `SpineSelfHostSuiteReport` JSON |
 | 23 | `perf` | 活体 `rustc --edition 2024 -C opt-level=3 -D warnings` 1,000,000 步零分配 `step_in_place` 吞吐与守恒律验证器 | 泛型与多模块硬化阶段/D+++（活体零分配性能门禁） | `stdout` `LiveMillionStepPerfReport` JSON |
 | 24 | `nostd-check` | 活体 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` `#![no_std]` + `PTR=4 <= 16 KiB` 栈红线与 `#![forbid(unsafe_code)]` Rust-0 库验证器 | 泛型与多模块硬化阶段/D+++（活体嵌入式 `#![no_std]` 门禁） | `stdout` `LiveNoStdVerifyReport` JSON |
 | 25 | `cross-crate` | 3 引擎跨 Crate 证明与执行等价验证器（`gift-v1-frontend` 6 阶段单主干 × `gift-kernel-checker` 活体 Wall 2 `GFC1` × `gift-vm` 寄存器字节码 × 活体 `rustc -O3 -D warnings`） | 全生态收敛阶段/全特性交叉验证阶段（3 引擎跨 Crate 闭环门禁） | `stdout` `CrossCrateVerificationReceipt` / 批处理摘要 JSON |
@@ -715,9 +715,9 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 
 ---
 
-### 3.22 `giftc self-host`（零 I/O 旗舰 `examples/v1_0_spine_suite/` 全链路自举验证）
+### 3.22 `giftc self-host`（零 I/O 旗舰 `examples/blueprints/` 全链路自举验证）
 
-调用 `spine_self_host_suite.rs`（`run_spine_flagship_self_host_suite`），在**零文件系统 I/O**（全部旗舰 `.gift` 语料通过 `include_str!` 静态内嵌于二进制）条件下，对 `examples/v1_0_spine_suite/` 全部 4 份旗舰规范文件与 1 份 v1.0 人体工学语法糖展示程序执行端到端单主干自检：
+调用 `spine_self_host_suite.rs`（`run_spine_flagship_self_host_suite`），在**零文件系统 I/O**（全部旗舰 `.gift` 语料通过 `include_str!` 静态内嵌于二进制）条件下，对 `examples/blueprints/` 全部 4 份旗舰规范文件与 1 份 v1.0 人体工学语法糖展示程序执行端到端单主干自检：
 
 1. `01_settlement_engine.gift`：结算引擎 6 阶段单主干编译、`10,000 bps` 代码质量审计、`GFTSPAN1`/`GFI1`/`GFC1` 线协议往返与 `gift-vm` 执行。
 2. `02_verified_escrow_design.gift`：托管状态机 Stage 5 活体 Wall 2 `GFC1` 零 `TrustHole` 证明 + **5,000 步**（`100` 种子 × `50` 步）`SplitMix64` DST 仿真 + `10,000 bps` 质量审计 + 线协议往返。
@@ -898,7 +898,7 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 - **实战示例**：
   ```bash
   # 单文件 3 引擎跨 Crate 证明与执行等价验证（默认入口 main）
-  giftc cross-crate examples/v1_0_spine_suite/01_settlement_engine.gift
+  giftc cross-crate examples/blueprints/settlement_engine.gift
 
   # 指定自定义入口函数执行单文件 3 引擎闭环验证
   giftc cross-crate examples/settlement_vault.gift --entry settle_batch

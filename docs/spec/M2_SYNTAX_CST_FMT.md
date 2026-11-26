@@ -50,11 +50,11 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 | **`SH-3`** | Zone A 禁递归 ADT，故必须用 `List<T>` + `Int` 索引；`terms[idx]` 若返回 `Option` 则 `?` 噪音满屏，若 panic 则违背零崩溃强制不变量 | **依赖区间索引擦除**：上游经 `check 0 <= lhs < terms.len() else { ... }` 或 `always` 证明区间后，允许零拆包零开销索引 `terms[lhs]`，Phase 2 证明通过即擦除边界检查 | 未证明即静态拒绝 `E-VER-INDEX-UNPROVED` | `SPEC-M4` §1 · 已实现（`final_paradigm_checker.rs`） |
 | **`SH-4`** | `check cond else { ... }` 的 `else` 分支究竟应具有什么类型，是否需要特例控制流补丁 | `else` 分支强制类型 `Never`（$\bot$），由逻辑爆炸原理自动保证早退，**禁止**特例硬编码 | 报 `E-TYP-GUARD-MUST-BE-NEVER` | `SPEC-M2` §3 · 已冻结（实现侧命名待收口） |
 | **`SH-5`** | 核验 `step.id == index` 需同时拿到下标与元素；遍历 Map 需确定性序 | 序列经 `.indexed()` 返回 `(Int, T)` 并支持解构 `for (i, step) in dag.steps.indexed()`；`Map` 遍历由类型系统保证底层恒为 `BTreeMap` 字典序 | 消灭遍历非确定性 | `SPEC-M2` §3 · 已冻结 |
-| **`SH-6`** | 从 `Bytes` 解析 `GFC1 v2` 魔数与变长步长，但禁裸指针算术 | 用实体自身写带不变式游标 `ByteCursor { buf: Bytes; pos = 0; always 0 <= pos <= buf.len() }`，配合经 `SH-3` 区间证明的 `buf.slice(pos, pos + n)` | 100% 零拷贝、零 `unsafe` 解码 | `examples/self_host_crucible/` · 仅示例 |
+| **`SH-6`** | 从 `Bytes` 解析 `GFC1 v2` 魔数与变长步长，但禁裸指针算术 | 用实体自身写带不变式游标 `ByteCursor { buf: Bytes; pos = 0; always 0 <= pos <= buf.len() }`，配合经 `SH-3` 区间证明的 `buf.slice(pos, pos + n)` | 100% 零拷贝、零 `unsafe` 解码 | `tests/conformance/crucible/` · 仅示例 |
 | **`SH-7`** | `verify_gfc1(dag: GfcProofDag)` 传入 64 KiB 证明 DAG，表层无 `&`，是否发生深拷贝 | MVS-2A 默认对**一切只读入参**按不可变借用降级到 Rust-0；仅在真实消费转移时 move | 零拷贝、零 `&`、零 `'a` 噪音 | `SPEC-M7` · 已冻结 |
 | **`SH-8`** | `_check_acyclic` 返回 `Result<(), CycleErr>` 而外层返回 `Result<Int, VerifyErr>`，无 `impl From` 体系时 `?` 如何通过 | 当且仅当目标错误类型中存在**唯一一个单载荷变体**承载源错误时，`?` 自动完成唯一变体提升；0 个或 $\ge 2$ 个匹配变体则静态要求显式 `match` | 零隐式歧义、零 `From` 样板 | `SPEC-M4` §1 · 已冻结 |
 | **`SH-9`** | `Ok(())` 的双括号是否应被语法糖消除 | 保留标准 `()` 与 `Ok(())`，**不引入** `void` 或隐式 `Ok` 魔法 | 守住弗雷格组合性与零特例底线（`TR-05`） | `SPEC-M2` §3 · 已冻结 |
-| **`SH-10`** | 经 `SH-1`–`SH-9` 回写后的 Wall 2 内核是否真的零痛点 | 34 行真代码零新增关键字解决局部累加器、嵌套早退、依赖区间零越界索引、唯一变体上抬四大死角 | 端到端可编译样例 | `examples/self_host_crucible/01_wall2_gfc1_verifier.gift` · 仅示例 |
+| **`SH-10`** | 经 `SH-1`–`SH-9` 回写后的 Wall 2 内核是否真的零痛点 | 34 行真代码零新增关键字解决局部累加器、嵌套早退、依赖区间零越界索引、唯一变体上抬四大死角 | 端到端可编译样例 | `tests/conformance/crucible/wall2_gfc1_verifier.gift` · 仅示例 |
 | **`SH-11`** | `<-` 原先只定义顶层裸字段；写 `LeaseManager` 需往 `Map` 插键值与改嵌套字段 | **精确 `LValue` 文法**：`LValue ::= LowerIdent ('.' LowerIdent | '[' Expr ']')*`；顶层键写入 `leases[id] <- lease` 为总成功 Upsert（Zone A 定界容器须先证 `len() < cap`）；嵌套路径写 `leases[id].state <- ...` 必须先证键存在，确保 0 panic | 未证键存在即静态拒绝 | 本版新增 · 未实现 |
 | **`SH-12`** | `for` 内 `when existing.state == .Active { check ... }` 不需要 `else`，死守必写 `else` 会逼出 `else { () }` 噪音 | 允许省略 `else`，**当且仅当**分支体类型为 `()` 或 `Never`；分支产出非 `()` 却省略则静态硬报 | 报 `E-TYP-WHEN-MISSING-ELSE` | `SPEC-M2` §3 · 已冻结（实现侧命名待收口） |
 | **`SH-13`** | `leases = [:]` 无法从空 Map 推导键值类型，必须同时给类型与默认值 | 实体字段统一产生式 `LowerIdent [':' Type] ['=' Expr]`（`:` 与 `=` 至少出现其一），严格 LL(1)，覆盖必填 / 推导默认 / 显式类型默认三形态 | 单一产生式，零二义 | `SPEC-M2` §2 · 已冻结 |
@@ -64,13 +64,13 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 | **`SH-17`** | `keep next_token >= old(next_token)` 是否在运行期深拷贝整个大表 | 按 `old(...)` 的**自由变量足迹**精准快照：此例仅保存 1 个 8 字节标量，验证通过后在 Release 彻底擦除 | 0 字节运行期拷贝 | `SPEC-M4` §2 · 已实现（`old(` 见于 13 个源文件） |
 | **`SH-18`** | `within 3s { Net.send(req) }` 的超时/断连如何进入类型而不丢失 | `within d { ... }` 的静态结果类型是**恢复格具体化** `Outcome4<T, E>`：`Ok ⊑ DomainErr ⊑ Retryable ⊑ FatalUnknown`；超时落 `Retryable`、协议错落 `DomainErr`、断连未知态落 `FatalUnknown` 且**静态禁止自动重试或静默回滚** | 调用方必须处理或用 `?` 传播 | `SPEC-M4` §2 · 已冻结（仓内存在两份 `Outcome4` 定义，待合并） |
 | **`SH-19`** | `{}` 已被代码块独占，`Set` 字面量还剩什么定界符 | `[]` 独占 `List`、`[:]` 独占 `Map`、`{}` 独占代码块；`Set` 统一走构造器 `Set([a, b])` / `Set([])` | 零新定界符、零 LL(1) 冲突 | `SPEC-M2` §2 · 已冻结 |
-| **`SH-20`** | 两轮炼钢后完整 `LeaseManager` + `ImpactGraph` BFS 是否真的写得出来 | 38 行实测：`acquire` 用 `for` + `when` 无 `else` + `SH-11` 复合路径写 + `SH-16` 构造点门禁；`commit` 用三次 `check ... else { Err(...)? }` 前置证明后 `leases[id].state <- ...` | 端到端可编译样例 | `examples/self_host_crucible/02_workspace_governance.gift` · 仅示例 |
+| **`SH-20`** | 两轮炼钢后完整 `LeaseManager` + `ImpactGraph` BFS 是否真的写得出来 | 38 行实测：`acquire` 用 `for` + `when` 无 `else` + `SH-11` 复合路径写 + `SH-16` 构造点门禁；`commit` 用三次 `check ... else { Err(...)? }` 前置证明后 `leases[id].state <- ...` | 端到端可编译样例 | `tests/conformance/crucible/workspace_governance.gift` · 仅示例 |
 
 **收紧说明**：`SH-11`、`SH-16` 是本版**新增**的冻结裁决（此前只存在于设计讨论，未进入任何规范）；`SH-14` 的组合子语义尚未在 `stdlib_30.sig` 冻结；`SH-6`/`SH-10`/`SH-20` 目前仅有样例、无门禁断言。这三类状态均按实情标注，不得据本表声称已实现。
 
 ## 知识图谱关联边
 - `[depends_on]` $\to$ [SPEC-M1 词法物理层](./M1_LEXER_PHYSICAL.md)
 - `[refines]` $\to$ [ADR-063 16格与纯值唯一跃迁](../adr/ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)
-- `[proves]` $\to$ `proofs/lean4/Gift51_FinalFrontendSyntaxProof.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/unified_cst.rs`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/final_paradigm_checker.rs`

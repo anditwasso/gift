@@ -1,30 +1,23 @@
-# 编码代理协作规范（AGENTS.md）
+# AGENTS.md — Gift 单一仓库代理协作规范
 
-本文件规定自动化编码代理（Coding Agents）在 Gift 仓库中执行阅读、修改、验证与文档维护任务时必须遵守的工程纪律。文中关键词 **MUST**（必须）、**MUST NOT**（严禁）、**SHOULD**（应当）与 **MAY**（可以）按 RFC 2119 语义解释。
+本文件定义所有 AI 代理与自动化协作者在 Gift 单一仓库中的强制行为准则。文中的 **MUST**、**MUST NOT**、**SHOULD** 与 **MAY** 均按 RFC 2119 规范解释。
 
-## 1. 权威来源与单一写入者（SSOT / Single-Writer）
+## 1. 仓库内技能目录（`.agents/skills/`）
 
-- 仓库内关键事实的权威来源限定为：[Cargo.toml](Cargo.toml)（11 个活跃 crate）、[BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json)（模块与依赖边界）、[docs/spec/00_CONSTITUTION_AND_NUMBERS.md](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)（核心数字常量）及 [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md)（实现与验证状态）。
-- 代理 **MUST** 遵循单一写入者原则：派生文档仅作索引与指针，**MUST NOT** 在多处手工抄录易漂移的指标或自行定义第二套状态表。只读自动投影（`llms.txt`、`docs/MASTER_STATUS_TABLE.md`、`docs/.sync_lock.json`）由 `giftc docs-sync` 生成。
+代理在执行对应任务前 **MUST** 优先加载并遵循 `.agents/skills/` 中对应的技能说明：
 
-## 2. 零漂移原则与文档写入准入
+| 技能名称 | 路径 | 强制触发条件 |
+| :--- | :--- | :--- |
+| `gift-compiler-dev` | [`.agents/skills/gift-compiler-dev/SKILL.md`](.agents/skills/gift-compiler-dev/SKILL.md) | 修改 `crates/` 下 Rust 2024 编译器、前端、核查器、运行时或执行工作区测试与重构时。 |
+| `gift-lean-proofs` | [`.agents/skills/gift-lean-proofs/SKILL.md`](.agents/skills/gift-lean-proofs/SKILL.md) | 编写或维护 `proofs/lean4/Gift/` 形式化模块、执行 Lake 构建与公理审计时。 |
+| `gift-spec-ssot` | [`.agents/skills/gift-spec-ssot/SKILL.md`](.agents/skills/gift-spec-ssot/SKILL.md) | 起草、融合或审计 `docs/spec/`、`docs/adr/` 与 `docs/engineering/` 文档时。 |
+| `gift-release-hygiene` | [`.agents/skills/gift-release-hygiene/SKILL.md`](.agents/skills/gift-release-hygiene/SKILL.md) | 执行提交、PR、隐私路径清理、许可证合规与干净归档打包时。 |
+| `gift-language-author` | [`.agents/skills/gift-language-author/SKILL.md`](.agents/skills/gift-language-author/SKILL.md) | 编写或修复 `.gift` 源码、`examples/` 正例或 `tests/` 负例夹具时。 |
 
-- 写 `docs/` 前 **MUST** 核对 [docs/GOVERNANCE.md#documentation-write-admission](docs/GOVERNANCE.md#documentation-write-admission)。
-- 任何涉及语言表层（`ADR-068`，14 个全局关键字、零 `@` 属性）、6 阶段单主干编译器、11 个 Rust crate、57 个 Lean 4.36.0 模块或 CLI 接口的修改，代理 **MUST** 在同一变更集中同步更新对应规范、ADR 或状态表。
-- 代理 **MUST** 在变更完成后运行 `python3 scripts/check_ssot.py`，确保文档、清单与代码之间无静态漂移。
+## 2. 单一事实来源（SSOT）与单写者纪律
 
-## 3. 禁止伪造验证（No Fabricated Verification）
-
-- 代理 **MUST NOT** 宣称已通过任何未实际执行的编译、测试、证明检查或审计脚本。
-- 汇报任务结果时，代理 **MUST** 如实区分“已实际执行并通过的命令”与“因环境限制未执行的检查”；标准验证入口为 `python3 scripts/check_ssot.py` 与 `bash scripts/verify_all.sh`。
-- 代理 **MUST NOT** 将仅存在于 `docs/spec/` 的规范条目或 `ADR-068` 中的 `GAP-01..03` 表述为已完成实现。
-
-## 4. 安全、边界与形式化硬约束
-
-- 代理 **MUST NOT** 移除或放宽任何 crate 中的 `#![forbid(unsafe_code)]`。
-- 代理 **MUST NOT** 在 `proofs/lean4/` 中引入 `sorry`、`admit` 或任何自定义公理，且 **MUST** 维持 `proofs/lean4/Audit/AxiomCheck.lean` 审计通过。
-- 代理 **MUST NOT** 破坏 `gift-verifier`（3 依赖 Wall 2 验证器）的依赖边界，亦 **MUST NOT** 破坏 `gift-client-wasm` 的 `no_std` 属性及 `< 16 KiB` 产物体积预算。
-
-## 5. 工作跟踪与提交纪律
-
-- 代理 **SHOULD** 依据 [.github/work-tracking-contract.json](.github/work-tracking-contract.json) 与 [CONTRIBUTING.md](CONTRIBUTING.md) 组织分支、提交信息（Conventional Commits）与变更说明，并优先参考 [docs/engineering/ARCHITECTURE_STANDARD.md](docs/engineering/ARCHITECTURE_STANDARD.md) 与 [docs/engineering/ARCHITECTURE_RUNBOOK.md](docs/engineering/ARCHITECTURE_RUNBOOK.md)。
+1. **权威层级**：机器可读制品（`Cargo.toml`、JSON Schema、EBNF、`proofs/lean4/`）**MUST** 优先于 Markdown 散文；每个概念与主表仅允许唯一归属文件。
+2. **只读投影保护**：`llms.txt`、`docs/MASTER_STATUS_TABLE.md` 与 `docs/engineering/01..06/`、`atlas/` 为自动生成只读视图，代理 **MUST NOT** 手工编辑。
+3. **并发隔离与串行落盘**：并发子代理 **MUST** 保持只读纯文本输出；所有文件写入、静态校验与原子提交 **MUST** 由主协调者串行执行。
+4. **禁止伪造验证**：代理 **MUST NOT** 编造或推测未实际执行的编译、测试或证明结论；受限环境未运行 `cargo`/`lean` 时必须如实声明并运行 `python3 scripts/check_ssot.py`。
+5. **安全与路径卫生**：全工作区维持 `#![forbid(unsafe_code)]`、`Proven > Dst > Trust` 证据格序（禁止空洞证明规避）与零本机路径泄漏；`examples/` 仅留正向程序，负向夹具置于 `tests/`。
