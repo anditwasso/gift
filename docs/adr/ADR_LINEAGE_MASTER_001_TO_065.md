@@ -1,15 +1,15 @@
 ---
 id: ADR-LINEAGE-MASTER-001-065
-title: Gift 不可变架构决策谱系总表（ADR-001 至 ADR-066）
+title: Gift 不可变架构决策谱系总表（ADR-001 至 ADR-069）
 version: v2.9
 status: frozen
 date: 2026-11-26
 format: MADR v3.0 / ISO/IEC/IEEE 42010:2022 Clause 5.8
 ssot_layer: 1
-coverage: ADR-001..ADR-066
+coverage: ADR-001..ADR-069
 ---
 
-# Gift 不可变架构决策谱系总表（`ADR-001` – `ADR-066`）
+# Gift 不可变架构决策谱系总表（`ADR-001` – `ADR-069`）
 
 > **治理铁律**：历史 ADR 永不删号或重排编号；被取代条款显式标记为 `已取代` 并指向后继决策，跨全部演进代际形成可审计 DAG。
 
@@ -39,3 +39,11 @@ coverage: ADR-001..ADR-066
 - `SPEC-M6` UI/客户端边界与 `< 16 KiB` Wasm（`ADR-042`、`ADR-065`）
 - `SPEC-M7` `Rust-0` 语法边界与独立 Wall 2 TCB（`ADR-017`、`ADR-018`、`ADR-020`、`ADR-021`、`ADR-022`、`ADR-065`）
 - `SPEC-M8` 16 格证明矩阵、30 理论与自举试炼场（`ADR-063`、`ADR-064`、`ADR-065`）
+
+## Gen 6 补充演进裁决（`ADR-067` – `ADR-069`）
+
+| ADR | 标题 | 状态 | 权威文件 |
+| :---: | :--- | :---: | :--- |
+| **`ADR-067`** | 语法帕累托权衡拐点与永久否决方案登记 | 已采纳 | [`ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md`](ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) |
+| **`ADR-068`** | 单一表层终态——分期删除 30 关键字 legacy 与 `v27_*` 对照实现 | 已采纳（P1 完成） | [`ADR-068_SINGLE_SURFACE_NO_LEGACY.md`](ADR-068_SINGLE_SURFACE_NO_LEGACY.md) |
+| **`ADR-069`** | 全仓世界标准归一、编译器架构总收敛与老设计/垃圾处置清单 | 已采纳 | [`ADR-069_WORLD_STANDARD_UNIFICATION_AND_LEGACY_DISPOSITION.md`](ADR-069_WORLD_STANDARD_UNIFICATION_AND_LEGACY_DISPOSITION.md) |

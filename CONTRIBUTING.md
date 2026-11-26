@@ -46,8 +46,8 @@ bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
 ## Issue、PR 与文档变更规范
 
 - Issue 只追踪具体且有真实消费者与清晰退出条件的缺陷或有界提案；
-- 文档改动遵守[`规格写作与完整性.md`](docs/维护/规格写作与完整性.md#documentation-write-admission)；
-- [`legacy/sec-ts-control-plane/`](legacy/sec-ts-control-plane/README.md) 与 [`docs/archive/sec_control_plane_design/`](docs/archive/sec_control_plane_design/README.md) 仅用于分期向 `crates/gift-ops` 迁入控制面能力时的只读对照。
+- 文档改动遵守[`规格写作与完整性.md`](docs/GOVERNANCE.md#documentation-write-admission#documentation-write-admission)；
+- [`legacy/sec-ts-control-plane/`](legacy/sec-ts-control-plane/README.md) 与 [`docs/archive/sec_control_plane_design/`](docs/archive/00_ARCHIVE_INDEX.md) 仅用于分期向 `crates/gift-ops` 迁入控制面能力时的只读对照。
 
 ## 许可协议
 

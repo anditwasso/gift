@@ -10,6 +10,8 @@
 //! 2. 扫描 `proofs/lean4/*.lean`（提取 `@spec`/`@discipline`/`@axis`、实测定理计数与非注释零 `sorry/axiom` 检查）与 `crates/**/*.rs` 注释级 `@spec(...)`；
 //! 3. 调用 `blake3` 计算并锁定每个 `@spec(ID)` 的 Spec / Lean / Rust 三方内容哈希到 `docs/.sync_lock.json`，检出 `OUT_OF_SYNC` 失步；
 //! 4. 纯自动投影全中文 `< 800` Token `llms.txt` 与只读 `docs/MASTER_STATUS_TABLE.md`（外部 $I_5 \times O_4 \times 4$ 完备矩阵 + 内部 6 学科 7 轴 + 2 现实维 + 实测数字总表）。
+//! 5. 强制 `G-01`–`G-20` 证明目标的**唯一归属契约**（`SPEC-M8` §2.1 的 I1–I6：主责唯一、覆盖完备、抬头散文与 Frontmatter 双向一致），见 [`verify_goal_ownership`]；
+//! 6. 强制诊断码的**实现 / 声明 / 豁免三方绑定**（`docs/spec/ref/diagnostics_pending.json` contract D0–D5：源码引号字面量为唯一实现判据），见 [`verify_diagnostic_bindings`]。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -25,6 +27,12 @@ struct SpecFrontmatter {
     cell: String,
     discipline: String,
     axis: String,
+    /// 本规范**主责**的证明目标编号（`G-01`–`G-20`）。缺失视为未声明（硬错误），`[]` 视为显式放弃主责。
+    #[serde(default)]
+    owns_goals: Option<Vec<String>>,
+    /// 本规范**详细规约**的全部证明目标编号（含主责与被协覆盖）。语义严格排除"仅引述/仅索引"。
+    #[serde(default)]
+    covers_goals: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone)]
@@ -36,7 +44,14 @@ struct SpecFileRecord {
     axis: String,
     rel_path: String,
     blake3_hex: String,
+    /// Frontmatter 原始 `owns_goals`；`None` 表示未声明该键。
+    owns_goals: Option<Vec<String>>,
+    /// Frontmatter 原始 `covers_goals`；`None` 表示未声明该键。
+    covers_goals: Option<Vec<String>>,
+    /// 规范化后的全文（用于校验 §二 归属表投影与抬头散文一致性）。
+    body: String,
 }
+
 
 #[derive(Debug, Clone)]
 struct LeanModuleRecord {
@@ -215,6 +230,24 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
             "BROKEN_LINKS: 活跃规范文档存在 {} 处断链: {}",
             broken_links.len(),
             broken_links.join("; ")
+        ));
+    }
+
+    let goal_drift = verify_goal_ownership(&specs);
+    if !goal_drift.is_empty() {
+        return Err(format!(
+            "GOAL_OWNERSHIP_DRIFT: `G-01`–`G-20` 唯一归属契约违反 {} 条（见 `SPEC-M8` §2.1）: {}",
+            goal_drift.len(),
+            goal_drift.join(" | ")
+        ));
+    }
+
+    let diag_drift = verify_diagnostic_bindings(repo_root);
+    if !diag_drift.is_empty() {
+        return Err(format!(
+            "DIAGNOSTICS_DRIFT: 诊断码「实现 / 声明 / 豁免」三方绑定违反 {} 条（见 `docs/spec/ref/diagnostics_pending.json` contract D1–D5）: {}",
+            diag_drift.len(),
+            diag_drift.join(" | ")
         ));
     }
 
@@ -445,9 +478,28 @@ fn collect_spec_records(repo_root: &Path, spec_dir: &Path) -> Result<Vec<SpecFil
             axis: fm.axis,
             rel_path,
             blake3_hex: hash,
+            owns_goals: fm.owns_goals,
+            covers_goals: fm.covers_goals,
+            body: text.to_string(),
         });
     }
     Ok(out)
+}
+
+/// 抽取 Frontmatter 结束之后、首个二级标题 `## ` 之前的散文区。
+fn extract_header_block(text: &str) -> String {
+    let Some(rest) = text.strip_prefix("---\n") else {
+        return String::new();
+    };
+    let Some(end) = rest.find("\n---") else {
+        return String::new();
+    };
+    let after = &rest[end + 4..];
+    let after = after.strip_prefix('\n').unwrap_or(after);
+    match after.find("\n## ") {
+        Some(idx) => after[..idx].to_string(),
+        None => after.to_string(),
+    }
 }
 
 fn extract_yaml_frontmatter(text: &str) -> Option<&str> {
@@ -1054,8 +1106,6 @@ pub fn verify_active_markdown_links(repo_root: &Path) -> Vec<String> {
         "docs/adr",
         "docs/engineering",
         "docs/engineering/00_constitution_and_adrs",
-        "docs/开发",
-        "docs/维护",
     ] {
         let dir = repo_root.join(dir_rel);
         if let Ok(entries) = fs::read_dir(&dir) {
@@ -1160,12 +1210,583 @@ pub fn audit_rust_spec_coverage(repo_root: &Path) -> (usize, usize) {
 
 
 /// 核验 `docs/spec/ref/` 机器可读基准文件是否齐全非空（消除 SSOT 空心化）。
+/// 冻结的证明目标总数（[`SPEC-CONST-00`](../../docs/spec/00_CONSTITUTION_AND_NUMBERS.md) §一：`G-01`–`G-20`）。
+pub const TOTAL_PROOF_GOALS: usize = 20;
+
+/// 规范编号序列 `G-01`…`G-20`。
+pub fn proof_goal_ids() -> Vec<String> {
+    (1..=TOTAL_PROOF_GOALS).map(|i| format!("G-{i:02}")).collect()
+}
+
+/// 抽取文本中所有形如 `G-<两位数字>` 的目标编号，并展开 `G-05`–`G-08` 形式的区间记法。
+///
+/// 左边界须为非字母数字，避免误匹配 `XG-01`；区间分隔符容忍 `` ` ``、空格与 `-`/`–`/`—`。
+fn extract_goal_tokens(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i + 4 <= bytes.len() {
+        let is_goal = &bytes[i..i + 2] == b"G-"
+            && bytes[i + 2].is_ascii_digit()
+            && bytes[i + 3].is_ascii_digit()
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric());
+        if !is_goal {
+            i += 1;
+            continue;
+        }
+        let start: usize = text[i + 2..i + 4].parse().unwrap_or(0);
+
+        // 向前探区间分隔符：容忍 `G-05`–`G-08`、`G-05` - `G-08`、`G-05`-`G-08` 三种写法。
+        let mut k = i + 4;
+        let mut saw_dash = false;
+        while k < bytes.len() {
+            match bytes[k] {
+                b'`' | b' ' => k += 1,
+                b'-' => {
+                    saw_dash = true;
+                    k += 1;
+                }
+                // `–`(U+2013) 与 `—`(U+2014) 的 UTF-8 首字节相同，整体跳过 3 字节。
+                0xE2 => {
+                    saw_dash = true;
+                    k += 3;
+                }
+                _ => break,
+            }
+        }
+        let range_end = if saw_dash
+            && k + 4 <= bytes.len()
+            && &bytes[k..k + 2] == b"G-"
+            && bytes[k + 2].is_ascii_digit()
+            && bytes[k + 3].is_ascii_digit()
+        {
+            text[k + 2..k + 4].parse::<usize>().ok().filter(|e| *e >= start && *e <= 99)
+        } else {
+            None
+        };
+
+        if let Some(end) = range_end {
+            for n in start..=end {
+                out.push(format!("G-{n:02}"));
+            }
+            i = k + 4;
+        } else {
+            out.push(text[i..i + 4].to_string());
+            i += 4;
+        }
+    }
+    out
+}
+
+/// 抽取单元格中全部 `SPEC-*` 标识，并标记其是否紧随主责记号 `（主）`。
+fn extract_spec_tokens_with_owner_mark(cell: &str) -> Vec<(String, bool)> {
+    let bytes = cell.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i + 5 <= bytes.len() {
+        if &bytes[i..i + 5] == b"SPEC-" {
+            let start = i;
+            let mut end = i + 5;
+            while end < bytes.len() {
+                let b = bytes[end];
+                if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' {
+                    end += 1;
+                } else {
+                    break;
+                }
+            }
+            // 归属列写作 `` `SPEC-M2`（主）· `SPEC-M1` ``，故须先剥掉标识自身的反引号再判定主责记号。
+            let tail = cell[end..]
+                .trim_start()
+                .trim_start_matches('`')
+                .trim_start();
+            let marks_owner = tail.starts_with("（主）") || tail.starts_with("(主)");
+            out.push((cell[start..end].to_string(), marks_owner));
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// 解析 `SPEC-M8` §二 归属表中每一行的 `归属规范（主 / 协）` 列。
+///
+/// 返回 `Vec<(目标编号, [(规范 ID, 是否主责)], 出处文件)>`。
+fn parse_goal_registry_rows(specs: &[SpecFileRecord]) -> Vec<(String, Vec<(String, bool)>, String)> {
+    let mut rows = Vec::new();
+    for spec in specs {
+        for line in spec.body.lines() {
+            let trimmed = line.trim_start();
+            if !trimmed.starts_with("| **`G-") {
+                continue;
+            }
+            let cells: Vec<&str> = trimmed.split('|').collect();
+            let Some(goal) = extract_goal_tokens(cells.get(1).copied().unwrap_or("")).into_iter().next()
+            else {
+                continue;
+            };
+            let owner_cell = cells
+                .iter()
+                .rev()
+                .find(|c| !c.trim().is_empty())
+                .copied()
+                .unwrap_or("");
+            rows.push((
+                goal,
+                extract_spec_tokens_with_owner_mark(owner_cell),
+                spec.rel_path.clone(),
+            ));
+        }
+    }
+    rows
+}
+
+/// 校验 `G-01`–`G-20` 目标坐标的唯一归属契约（`SPEC-M8` §2.1 的 I1–I5 不变量）。
+///
+/// 返回空 `Vec` 表示全部通过；否则每条为一条违规描述。
+fn verify_goal_ownership(specs: &[SpecFileRecord]) -> Vec<String> {
+    let mut errors: Vec<String> = Vec::new();
+    let expected: BTreeSet<String> = proof_goal_ids().into_iter().collect();
+
+    let mut owners: BTreeMap<String, String> = BTreeMap::new();
+    let mut covers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+
+    // I0：声明完整性 + I2 单调包含 + I5 编号合法
+    for spec in specs {
+        let owns_decl = spec.owns_goals.as_ref();
+        let covers_decl = spec.covers_goals.as_ref();
+        if owns_decl.is_none() || covers_decl.is_none() {
+            let missing = match (owns_decl.is_none(), covers_decl.is_none()) {
+                (true, true) => "`owns_goals` 与 `covers_goals`",
+                (true, false) => "`owns_goals`",
+                _ => "`covers_goals`",
+            };
+            errors.push(format!(
+                "[I0] {} ({}) 未声明 {missing}；`SPEC-M8` §2.1 要求每份规范显式声明，\
+                 以 `[]` 表示显式不承担（禁止省略靠默认值蒙混）",
+                spec.rel_path, spec.id
+            ));
+            continue;
+        }
+        let owns = owns_decl.expect("already checked");
+        let cov = covers_decl.expect("already checked");
+
+        let mut cov_set = BTreeSet::new();
+        for goal in cov {
+            if !expected.contains(goal) {
+                errors.push(format!(
+                    "[I5] {} 的 `covers_goals` 出现非法编号 `{goal}`（合法域为 `G-01`–`G-20`）",
+                    spec.rel_path
+                ));
+                continue;
+            }
+            cov_set.insert(goal.clone());
+        }
+        for goal in owns {
+            if !expected.contains(goal) {
+                errors.push(format!(
+                    "[I5] {} 的 `owns_goals` 出现非法编号 `{goal}`（合法域为 `G-01`–`G-20`）",
+                    spec.rel_path
+                ));
+                continue;
+            }
+            if !cov_set.contains(goal) {
+                errors.push(format!(
+                    "[I2] {} 的 `owns_goals` 含 `{goal}` 但 `covers_goals` 未包含它（主责必须被自身覆盖）",
+                    spec.rel_path
+                ));
+            }
+            if let Some(prev) = owners.get(goal) {
+                errors.push(format!(
+                    "[I1] `{goal}` 存在两个主责规范：`{prev}` 与 `{}`（每个目标必须恰有一个主责）",
+                    spec.id
+                ));
+            } else {
+                owners.insert(goal.clone(), spec.id.clone());
+            }
+        }
+        covers.insert(spec.id.clone(), cov_set);
+    }
+
+    // I1：主责集合必须恰好等于冻结全域
+    //
+    // 适用范围：当且仅当至少一份规范声明了非空 `covers_goals` 时，本契约的全域不变量生效。
+    // 轻量夹具仓（所有规范一律显式 `[]`）只受 I0/I2/I5 约束；真实仓库的非空性由
+    // `real_repo_goal_ownership_is_consistent` 单独强制，避免以"全部清空"规避门禁。
+    let matrix_declared = covers.values().any(|set| !set.is_empty());
+    let owned: BTreeSet<String> = owners.keys().cloned().collect();
+    if matrix_declared {
+        for goal in expected.difference(&owned) {
+            errors.push(format!("[I1] `{goal}` 无任何主责规范（`owns_goals` 全域出现缺口）"));
+        }
+    }
+
+    // I3：覆盖并集必须恰好等于冻结全域
+    let mut covered: BTreeSet<String> = BTreeSet::new();
+    for set in covers.values() {
+        covered.extend(set.iter().cloned());
+    }
+    if matrix_declared {
+        for goal in expected.difference(&covered) {
+            errors.push(format!(
+                "[I3] `{goal}` 未被任何规范 `covers_goals` 覆盖（规约真空，证明义务无人承担）"
+            ));
+        }
+    }
+
+    // I4：§二 归属表必须与 Frontmatter 契约双向一致
+    let rows = parse_goal_registry_rows(specs);
+    if rows.is_empty() && matrix_declared {
+        errors.push(
+            "[I4] 未在任何 `docs/spec/*.md` 中找到 `G-01`–`G-20` 归属表（形如 `| **`G-xx`** | … | `SPEC-xx`（主） |`）"
+                .to_string(),
+        );
+    }
+    let mut seen_in_table: BTreeSet<String> = BTreeSet::new();
+    for (goal, specs_in_row, source) in &rows {
+        if !seen_in_table.insert(goal.clone()) {
+            errors.push(format!("[I4] `{goal}` 在归属表中重复出现（`{source}`）"));
+            continue;
+        }
+        if !expected.contains(goal) {
+            errors.push(format!("[I5] 归属表出现非法编号 `{goal}`（`{source}`）"));
+            continue;
+        }
+        let declared_coverers: BTreeSet<String> = covers
+            .iter()
+            .filter(|(_, set)| set.contains(goal))
+            .map(|(id, _)| id.clone())
+            .collect();
+        let table_coverers: BTreeSet<String> =
+            specs_in_row.iter().map(|(id, _)| id.clone()).collect();
+        if declared_coverers != table_coverers {
+            let only_decl: Vec<&String> = declared_coverers.difference(&table_coverers).collect();
+            let only_table: Vec<&String> = table_coverers.difference(&declared_coverers).collect();
+            errors.push(format!(
+                "[I4] `{goal}` 归属表与 Frontmatter 不一致：仅在 `covers_goals` 中 {only_decl:?}，\
+                 仅在表中 {only_table:?}（`{source}`）"
+            ));
+        }
+        let marked_owners: Vec<&String> = specs_in_row
+            .iter()
+            .filter(|(_, is_owner)| *is_owner)
+            .map(|(id, _)| id)
+            .collect();
+        match (marked_owners.as_slice(), owners.get(goal)) {
+            ([single], Some(declared)) if *single == declared => {}
+            ([], _) => errors.push(format!(
+                "[I4] `{goal}` 归属表未标注主责（缺 `（主）` 记号，`{source}`）"
+            )),
+            (many, _) => errors.push(format!(
+                "[I4] `{goal}` 归属表标注了 {} 个主责 {many:?}，实际主责为 {:?}（`{source}`）",
+                many.len(),
+                owners.get(goal)
+            )),
+        }
+    }
+    if matrix_declared {
+        for goal in expected.difference(&seen_in_table) {
+            errors.push(format!("[I4] 归属表缺少 `{goal}` 行"));
+        }
+    }
+
+    // I6：抬头散文声明必须与 `covers_goals` 集合相等（散文不得脱离契约）
+    for spec in specs {
+        let Some(cov) = covers.get(&spec.id) else {
+            continue;
+        };
+        if cov.is_empty() {
+            continue;
+        }
+        let prose: BTreeSet<String> = extract_goal_tokens(&extract_header_block(&spec.body))
+            .into_iter()
+            .collect();
+        if &prose != cov {
+            let only_prose: Vec<&String> = prose.difference(cov).collect();
+            let only_contract: Vec<&String> = cov.difference(&prose).collect();
+            errors.push(format!(
+                "[I6] {} 抬头散文与 `covers_goals` 失配：散文多出 {only_prose:?}，契约多出 {only_contract:?}",
+                spec.rel_path
+            ));
+        }
+    }
+
+    errors
+}
+
+/// 从仓库根装载 `docs/spec/` 后校验目标归属契约（供测试与 `giftc doctor` 直接调用）。
+pub fn verify_goal_ownership_at(repo_root: &Path) -> Vec<String> {
+    let spec_dir = repo_root.join("docs").join("spec");
+    match collect_spec_records(repo_root, &spec_dir) {
+        Ok(specs) => verify_goal_ownership(&specs),
+        Err(err) => vec![format!("[I0] 无法装载 docs/spec/: {err}")],
+    }
+}
+
+#[cfg(test)]
+#[path = "ssot_sync_goal_ownership_tests.rs"]
+mod goal_ownership_tests;
+
+#[cfg(test)]
+#[path = "ssot_sync_diagnostics_tests.rs"]
+mod diagnostics_tests;
+
+/// 诊断码豁免账本的仓库相对路径（`SPEC-M5` 机器可读基准的一部分）。
+pub const DIAGNOSTICS_PENDING_REL: &str = "docs/spec/ref/diagnostics_pending.json";
+
+#[derive(Debug, Deserialize)]
+struct DiagnosticsPendingDoc {
+    schema: String,
+    total: usize,
+    entries: Vec<DiagnosticsPendingEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DiagnosticsPendingEntry {
+    code: String,
+    owner_spec: String,
+    declared_in: Vec<String>,
+    reason: String,
+}
+
+/// 按冻结形状扫描诊断码：`E-<段>(-<段>)+`，每段为非空大写字母数字，左边界不得为 ASCII 字母数字。
+///
+/// 左边界规则直接来自一次真实误判：`ADR-LINEAGE-MASTER-001-065` 曾被朴素正则捕获成
+/// `E-MASTER-001-065`，故本函数与 `extract_goal_tokens` 共用同一套边界语义。
+fn scan_diagnostic_codes(text: &str) -> BTreeSet<String> {
+    let bytes = text.as_bytes();
+    let mut out = BTreeSet::new();
+    let mut i = 0usize;
+    while i + 2 <= bytes.len() {
+        let starts = bytes[i] == b'E' && bytes[i + 1] == b'-';
+        let boundary_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+        if !starts || !boundary_ok {
+            i += 1;
+            continue;
+        }
+        let mut end = i + 2;
+        while end < bytes.len() && (bytes[end].is_ascii_uppercase() || bytes[end].is_ascii_digit() || bytes[end] == b'-') {
+            end += 1;
+        }
+        let token = &text[i..end];
+        let segments: Vec<&str> = token.split('-').skip(1).collect();
+        let well_formed = segments.len() >= 2
+            && segments
+                .iter()
+                .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()))
+            && segments.iter().any(|s| s.bytes().any(|b| b.is_ascii_uppercase()));
+        if well_formed {
+            out.insert(token.to_string());
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// 收集 `crates/**/*.rs` 中以**双引号字面量**出现的诊断码——这是"已实现"的唯一判据。
+fn collect_implemented_diagnostic_codes(repo_root: &Path) -> Result<BTreeSet<String>, String> {
+    let mut files = Vec::new();
+    gather_files_with_ext(&repo_root.join("crates"), "rs", &mut files)?;
+    let mut out = BTreeSet::new();
+    for path in files {
+        let raw = fs::read(&path).map_err(|e| format!("读取 {} 失败: {e}", path.display()))?;
+        let text = String::from_utf8_lossy(&raw);
+        let mut rest = text.as_ref();
+        while let Some(open) = rest.find('"') {
+            let after = &rest[open + 1..];
+            let Some(close) = after.find('"') else { break };
+            let literal = &after[..close];
+            if literal.starts_with("E-") && !literal.contains(char::is_whitespace) {
+                let scanned = scan_diagnostic_codes(literal);
+                if scanned.len() == 1 && scanned.iter().next().map(String::as_str) == Some(literal) {
+                    out.insert(literal.to_string());
+                }
+            }
+            rest = &after[close + 1..];
+        }
+    }
+    Ok(out)
+}
+
+/// 递归收集 JSON 中所有 `"code"` 字段的诊断码，**刻意跳过 `"aliases"` 子树**。
+///
+/// 语义依据：`aliases` 记录的是历史拼写，不构成"本码会被发射"的声明；若把它计入声明集，
+/// 别名就会被误判为"声明但未实现"，从而逼迫实现者去实现一个本应废弃的名字。
+fn collect_codes_from_json(value: &serde_json::Value, out: &mut BTreeSet<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, child) in map {
+                if key == "aliases" {
+                    continue;
+                }
+                if key == "code" {
+                    if let Some(text) = child.as_str() {
+                        out.extend(scan_diagnostic_codes(text));
+                    }
+                    continue;
+                }
+                collect_codes_from_json(child, out);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                collect_codes_from_json(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 收集层 1 规范（`docs/spec/**` + `docs/adr/**`）声明的全部诊断码。
+fn collect_documented_diagnostic_codes(repo_root: &Path) -> Result<BTreeSet<String>, String> {
+    let mut files = Vec::new();
+    gather_files_with_ext(&repo_root.join("docs").join("spec"), "md", &mut files)?;
+    gather_files_with_ext(&repo_root.join("docs").join("spec").join("ref"), "json", &mut files)?;
+    gather_files_with_ext(&repo_root.join("docs").join("adr"), "md", &mut files)?;
+    let mut out = BTreeSet::new();
+    for path in files {
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel == DIAGNOSTICS_PENDING_REL {
+            continue;
+        }
+        let raw = fs::read(&path).map_err(|e| format!("读取 {rel} 失败: {e}"))?;
+        let text = String::from_utf8_lossy(&raw);
+        if rel.ends_with(".json") {
+            let value: serde_json::Value = match serde_json::from_str(&text) {
+                Ok(value) => value,
+                // 非严格 JSON 的基准文件退化为文本扫描，宁可多报也不静默漏检。
+                Err(_) => {
+                    out.extend(scan_diagnostic_codes(&text));
+                    continue;
+                }
+            };
+            collect_codes_from_json(&value, &mut out);
+        } else {
+            out.extend(scan_diagnostic_codes(&text));
+        }
+    }
+    Ok(out)
+}
+
+/// 校验诊断码的"实现 / 声明 / 豁免"三方绑定（D0–D5）。
+///
+/// 背景：仓内曾并存三套互不相符的诊断登记——`error_codes.json`（101 条，`source` 字段声称的
+/// 文件里并无该字面量）、`diagnostics_catalog.json`（35 条，含 10 条仓内不存在的陈旧条目）、
+/// 以及源码中真实存在的 352 条字面量。本函数把"源码字面量"定为唯一实现判据，
+/// 把豁免固化为受管账本，任何第三态都被判为漂移。
+pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
+    let mut errors = Vec::new();
+    let pending_path = repo_root.join(DIAGNOSTICS_PENDING_REL);
+    let raw = match fs::read_to_string(&pending_path) {
+        Ok(raw) => raw,
+        Err(err) => {
+            // 存在性契约由 `verify_spec_ref_artifacts` 统一持有（`docs/spec/ref/` 存在即必须齐备）；
+            // 此处对"无基准目录"的临时夹具仓不重复判死，避免两条规则给出互相矛盾的口径。
+            if !repo_root.join("docs/spec/ref").is_dir() {
+                return Vec::new();
+            }
+            return vec![format!(
+                "[D0] 缺少诊断豁免账本 {DIAGNOSTICS_PENDING_REL}: {err}"
+            )];
+        }
+    };
+    let doc: DiagnosticsPendingDoc = match serde_json::from_str(&raw) {
+        Ok(doc) => doc,
+        Err(err) => return vec![format!("[D0] {DIAGNOSTICS_PENDING_REL} JSON 解析失败: {err}")],
+    };
+    if doc.schema != "gift.diagnostics-pending/1" {
+        errors.push(format!(
+            "[D0] 豁免账本 schema 非法：期望 `gift.diagnostics-pending/1`，实为 `{}`",
+            doc.schema
+        ));
+    }
+    if doc.total != doc.entries.len() {
+        errors.push(format!(
+            "[D0] 豁免账本 `total`（{}）与 `entries` 实际条数（{}）不一致",
+            doc.total,
+            doc.entries.len()
+        ));
+    }
+
+    let implemented = match collect_implemented_diagnostic_codes(repo_root) {
+        Ok(set) => set,
+        Err(err) => return vec![format!("[D0] 无法扫描 crates/ 实现侧诊断码: {err}")],
+    };
+    let documented = match collect_documented_diagnostic_codes(repo_root) {
+        Ok(set) => set,
+        Err(err) => return vec![format!("[D0] 无法扫描 docs/ 声明侧诊断码: {err}")],
+    };
+    let spec_ids: BTreeSet<String> = match collect_spec_records(repo_root, &repo_root.join("docs/spec")) {
+        Ok(specs) => specs.into_iter().map(|s| s.id).collect(),
+        Err(err) => return vec![format!("[D0] 无法装载 docs/spec/: {err}")],
+    };
+
+    let mut pending: BTreeSet<String> = BTreeSet::new();
+    for entry in &doc.entries {
+        if !pending.insert(entry.code.clone()) {
+            errors.push(format!("[D4] 豁免账本重复登记 `{}`", entry.code));
+        }
+        if !spec_ids.contains(&entry.owner_spec) {
+            errors.push(format!(
+                "[D1] `{}` 的 `owner_spec` 为 `{}`，不在 docs/spec 的 frontmatter id 集合内",
+                entry.code, entry.owner_spec
+            ));
+        }
+        if entry.reason.trim().is_empty() {
+            errors.push(format!("[D1] `{}` 缺少豁免理由 `reason`", entry.code));
+        }
+        if entry.declared_in.is_empty() {
+            errors.push(format!("[D1] `{}` 未给出 `declared_in`，属匿名豁免", entry.code));
+            continue;
+        }
+        for rel in &entry.declared_in {
+            if !repo_root.join(rel).exists() {
+                errors.push(format!(
+                    "[D1] `{}` 的 `declared_in` 指向不存在的文件 `{rel}`",
+                    entry.code
+                ));
+            }
+        }
+        if implemented.contains(&entry.code) {
+            errors.push(format!(
+                "[D2] `{}` 已在源码实现，必须从豁免账本移除（否则豁免账本会掩盖真实回归）",
+                entry.code
+            ));
+        }
+        if !documented.contains(&entry.code) {
+            errors.push(format!(
+                "[D5] `{}` 已无任何层 1 文档引用，属过期豁免，应删除",
+                entry.code
+            ));
+        }
+    }
+
+    for code in documented.difference(&implemented) {
+        if !pending.contains(code) {
+            errors.push(format!(
+                "[D3] `{code}` 被层 1 文档声明，但源码无该字面量且不在豁免账本中（禁止第三条路径）"
+            ));
+        }
+    }
+
+    errors
+}
+
+
 pub fn verify_spec_ref_artifacts(repo_root: &Path) -> Vec<String> {
     let required = [
         "docs/spec/ref/grammar_44.ebnf",
         "docs/spec/ref/stdlib_30.sig",
         "docs/spec/ref/wire_formats.schema.json",
         "docs/spec/ref/diagnostics_catalog.json",
+        "docs/spec/ref/diagnostics_pending.json",
         "docs/spec/ref/self_host_crucible_manifest.json",
     ];
     let mut missing = Vec::new();
@@ -1201,10 +1822,25 @@ mod tests {
         fs::create_dir_all(dir.join("proofs/lean4")).unwrap();
         fs::create_dir_all(dir.join("crates/gift-cli/src")).unwrap();
         fs::create_dir_all(dir.join("crates/gift-cli/tests")).unwrap();
+        fs::create_dir_all(dir.join("docs/spec/ref")).unwrap();
+        for rel in [
+            "docs/spec/ref/grammar_44.ebnf",
+            "docs/spec/ref/stdlib_30.sig",
+            "docs/spec/ref/wire_formats.schema.json",
+            "docs/spec/ref/diagnostics_catalog.json",
+            "docs/spec/ref/self_host_crucible_manifest.json",
+        ] {
+            fs::write(dir.join(rel), "placeholder\n").unwrap();
+        }
+        fs::write(
+            dir.join(DIAGNOSTICS_PENDING_REL),
+            "{\n  \"schema\": \"gift.diagnostics-pending/1\",\n  \"total\": 0,\n  \"entries\": []\n}\n",
+        )
+        .unwrap();
 
         fs::write(
             dir.join("docs/spec/M1_TEST.md"),
-            "---\nid: SPEC-M1\nstatus: frozen\ncell: I1,I4->O1,O3/Safety\ndiscipline: PL/Lexing\naxis: Determinism\n---\n# Test\n",
+            "---\nid: SPEC-M1\nstatus: frozen\ncell: I1,I4->O1,O3/Safety\ndiscipline: PL/Lexing\naxis: Determinism\nowns_goals: []\ncovers_goals: []\n---\n# Test\n",
         )
         .unwrap();
         fs::write(
@@ -1251,7 +1887,7 @@ mod tests {
         // Tamper Spec -> verify-ssot MUST detect OUT_OF_SYNC: SPEC-M1(Spec)
         fs::write(
             dir.join("docs/spec/M1_TEST.md"),
-            "---\nid: SPEC-M1\nstatus: frozen\ncell: I1,I4->O1,O3/Safety\ndiscipline: PL/Lexing\naxis: Determinism\n---\n# Tampered\n",
+            "---\nid: SPEC-M1\nstatus: frozen\ncell: I1,I4->O1,O3/Safety\ndiscipline: PL/Lexing\naxis: Determinism\nowns_goals: []\ncovers_goals: []\n---\n# Tampered\n",
         )
         .unwrap();
         let err = sync_monorepo_ssot(&dir, true).unwrap_err();

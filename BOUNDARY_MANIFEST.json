@@ -1,52 +1,48 @@
 {
-  "schema": "sec.cto-boundary-manifest/1",
-  "authoritative_compiler_kernel": {
-    "path": "crates/gift-author-kernel",
+  "schema": "gift.monorepo-boundary-manifest/3",
+  "edition": "v2.9-unified",
+  "ssot_authority": {
+    "layer1_specs": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
+    "layer1_spec_refs": "docs/spec/ref/",
+    "layer1_adrs": "docs/adr/README.md",
+    "layer1_adr_lineage": "docs/adr/ADR_LINEAGE_MASTER_001_TO_065.md",
+    "layer2_proofs": "proofs/lean4/",
+    "layer3_compiler": "crates/",
+    "layer0_projections": [
+      "llms.txt",
+      "docs/MASTER_STATUS_TABLE.md",
+      "docs/.sync_lock.json",
+      "docs/engineering/"
+    ],
+    "governance": "docs/GOVERNANCE.md",
+    "sync_command": "giftc docs-sync --verify-ssot ."
+  },
+  "active_compiler_workspace": {
     "workspace_entry": "Cargo.toml",
-    "cli_protocol": "gift-author-kernel --emit-m0",
     "status": "ACTIVE_SINGLE_SOURCE_OF_TRUTH",
-    "evolution_generations_preserved": {
-      "gen1_legacy_v2_prototype": {
-        "scope": "gift:finite-ordered-records/2 (gift.author-module/2 -> TS)",
-        "files": [
-          "crates/gift-author-kernel/src/lib.rs (compile/Term)",
-          "crates/gift-author-kernel/src/model.rs",
-          "crates/gift-author-kernel/src/typescript.rs",
-          "crates/gift-author-kernel/tests/compilation.rs"
-        ],
-        "policy": "PRESERVED_FROZEN_ISOLATED"
-      },
-      "gen2_design_converged_semantic_core": {
-        "scope": "codec-parameters/2 lexical/type/body/effect/callable + TargetProfile emit()",
-        "files": [
-          "crates/gift-author-kernel/src/source.rs",
-          "crates/gift-author-kernel/src/grammar.rs",
-          "crates/gift-author-kernel/src/expansion.rs",
-          "crates/gift-author-kernel/src/reader.rs",
-          "crates/gift-author-kernel/src/binding.rs",
-          "crates/gift-author-kernel/src/lexical.rs",
-          "crates/gift-author-kernel/src/semantic_types.rs",
-          "crates/gift-author-kernel/src/header_seeds.rs",
-          "crates/gift-author-kernel/src/type_constraints.rs",
-          "crates/gift-author-kernel/src/body_analysis.rs",
-          "crates/gift-author-kernel/src/signature_resolution.rs",
-          "crates/gift-author-kernel/src/effect_analysis.rs",
-          "crates/gift-author-kernel/src/callable_analysis.rs",
-          "crates/gift-author-kernel/src/rust_target.rs (emit)"
-        ],
-        "policy": "ACTIVE_SEMANTIC_SPINE"
-      },
-      "gen3_m0_closed_dual_target_emitter": {
-        "scope": "Ceremony-free M0 closed emitter (single module & gift.m0-workspace/1, parameterized polymorphism monomorphization, dual Rust lib.rs + JS index.mjs, 5-way M0BoundaryVerdict)",
-        "files": [
-          "crates/gift-author-kernel/src/rust_target.rs (emit_m0_crate/emit_m0_workspace_crate/emit_m0_module_json)",
-          "crates/gift-author-kernel/src/main.rs (--emit-m0)",
-          "crates/gift-author-kernel/M0_BOUNDARY_AXIOMS.md",
-          "crates/gift-author-kernel/tests/m0_closure.rs"
-        ],
-        "policy": "ACTIVE_PRIMARY_DELIVERY_SURFACE"
-      }
-    }
+    "crate_count": 12,
+    "active_crates": [
+      "crates/gift-numerics",
+      "crates/gift-codec",
+      "crates/gift-security",
+      "crates/gift-kernel-checker",
+      "crates/gift-vm",
+      "crates/gift-runtime-ledger",
+      "crates/gift-v1-frontend",
+      "crates/gift-verifier",
+      "crates/gift-ops",
+      "crates/gift-client-wasm",
+      "crates/gift-cli"
+    ],
+    "frozen_compat_crates": [
+      "crates/gift-author-kernel"
+    ],
+    "invariants": [
+      "#![forbid(unsafe_code)] across all 12 workspace crates",
+      "deterministic BTreeMap/BTreeSet serialization",
+      "independent 3-dependency Wall 2 verifier (crates/gift-verifier: syn, sha2, blake3)",
+      "zero build/runtime dependency on TypeScript, Bun, Node, or Python in active compiler chain"
+    ]
   },
   "core_closure_lock": {
     "schema": "gift.core-closure-lock/1",
@@ -59,52 +55,37 @@
       "causal_dependency_and_invalidation",
       "honest_halting_and_sovereignty"
     ],
-    "exclusion_axioms": [
-      "A1_NO_CONTINUOUS_STOCHASTIC",
-      "A2_NO_IN_STEP_ONTOLOGY_MUTATION",
-      "A3_NO_OPEN_PRAGMATICS_OR_GAME_EQUILIBRIA",
-      "A4_NO_SELF_VERIFICATION_OR_SELF_AUTH",
-      "A5_NO_ILLUSORY_LOSSLESS_INVERSE_FUNCTOR"
-    ],
-    "irreducible_rules": [
-      "R1_NON_COLLAPSE",
-      "R2_NON_AMPLIFICATION_ON_PARTIALITY",
-      "R3_LEXICOGRAPHIC_HARD_FIRST",
-      "R4_TRANSITIVE_POS_NEG_INVALIDATION",
-      "R5_MODALITY_AUTHORITY_ORTHOGONALITY",
-      "R6_HONEST_BUDGET_EXHAUSTION"
-    ],
     "domain_keywords_in_l1_forbidden": true,
-    "verification_module": "crates/gift-author-kernel/src/core_closure_lock.rs"
+    "canonical_module": "crates/gift-kernel-checker/src/core_closure_lock.rs"
   },
-  "active_contracts_and_vectors": [
-    "schema/author/first-layer/codec-parameters.json",
-    "schema/",
-    "examples/第一层作者/names-and-roots/"
-  ],
-  "frozen_legacy_ts_control_plane": {
-    "paths": [
-      "legacy/sec-ts-control-plane/README.md",
-      "legacy/sec-ts-control-plane/src/adapters/",
-      "legacy/sec-ts-control-plane/src/bootstrap/development/",
-      "legacy/sec-ts-control-plane/src/application/",
-      "legacy/sec-ts-control-plane/src/execution/",
-      "legacy/sec-ts-control-plane/src/contracts/",
-      "legacy/sec-ts-control-plane/workflows/",
-      "legacy/sec-ts-control-plane/config-repository/",
-      "legacy/sec-ts-control-plane/tools/documentation/"
-    ],
-    "policy": "ARCHIVED_READONLY_CONTROL_PLANE_FOR_RUST_MIGRATION",
-    "git_archive_commit": "2157b750",
-    "rule": "Self-hosting control plane, GitHub CI orchestration workflows, and host/env adapters preserved read-only under legacy/sec-ts-control-plane/ (and docs/archive/sec_control_plane_design/) for phased migration into crates/gift-ops; dead compiler/catalog/test TS trees pruned to Git 2157b750. Active Rust crates MUST have zero runtime or build dependency on TypeScript/Bun."
+  "single_surface_convergence": {
+    "governing_adr": "docs/adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md",
+    "canonical_surface": "Gift v2.4+ (14 global + 3 contextual + 2 loop keywords, single `{ ... }` block, `=` vs `<-`/`+=`/`-=`, <=44 LL(1))",
+    "canonical_grammar": "docs/spec/ref/grammar_44.ebnf",
+    "open_gaps": [
+      "GAP-01 (surface unit-quantity literals)",
+      "GAP-02 (HIR paradigm type-checker wiring)",
+      "GAP-03 (v2.4 multi-file module assembly)"
+    ]
   },
-  "reference_documentation": {
-    "paths": [
-      "docs/",
-      "config/",
-      "examples/"
+  "frozen_compat_archive_crates": {
+    "crates/gift-author-kernel": {
+      "status": "FROZEN_COMPAT_ARCHIVE",
+      "rule": "Retained strictly for historical M0 author-kernel compatibility and reader/conformance regression parity; core engines have been absorbed into gift-kernel-checker, gift-security, and gift-runtime-ledger. No new features or active CLI dependencies permitted."
+    }
+  },
+  "quarantined_legacy_control_plane": {
+    "path": "legacy/sec-ts-control-plane/",
+    "policy": "READONLY_QUARANTINED_NON_NORMATIVE",
+    "rule": "Redundant 1,040 TS source files pruned to Git history (1e1258e5) after distilling all enduring invariants into CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md and crates/gift-ops; retains only README.md and tools/documentation/ for gate65 and gift-author-kernel/tests/reader.rs parity."
+  },
+  "readonly_historical_archives": {
+    "path": "docs/archive/",
+    "index": "docs/archive/00_ARCHIVE_INDEX.md",
+    "partitions": [
+      "docs/archive/00_ARCHIVE_INDEX.md (all raw historical drafts pruned to Git commits 2157b750 and 1e1258e5 after 100% truth distillation)"
     ],
-    "policy": "UNIFIED_SINGLE_SOURCE_CORPUS"
+    "policy": "READONLY_ISOLATED_NON_NORMATIVE"
   },
   "target_evolution_policy": {
     "m0_js_policy": "FROZEN_COMPAT_ONLY",
@@ -112,63 +93,6 @@
     "m1_js_expansion": "FORBIDDEN",
     "zero_ai_inside_compiler": true,
     "ai_role": "EXTERNAL_USER_ONLY",
-    "architecture_graph_projection": "DETERMINISTIC_BTREE_MERMAID",
-    "axioms_doc": "crates/gift-author-kernel/M0_BOUNDARY_AXIOMS.md",
-    "rust_only_cli_protocol": "gift-author-kernel --emit-m0-rust-only",
-    "m1_surface_cli_protocol": "gift-author-kernel --compile-gift",
-    "diff_gift_cli_protocol": "gift-author-kernel --diff-gift <old.gift> <new.gift>",
-    "verify_report_cli_protocol": "gift-author-kernel --verify-report <report.json>",
-    "lsp_diagnostics_cli_protocol": "gift-author-kernel --lsp-diagnostics <file.gift>",
-    "m1_stage6_status": "VERIFIED_259_TESTS_ZERO_WARNINGS",
-    "m1_stage6_modules": [
-      "crates/gift-author-kernel/src/smt_solver.rs",
-      "crates/gift-author-kernel/src/workspace_gift.rs",
-      "crates/gift-author-kernel/src/session_types.rs",
-      "crates/gift-author-kernel/src/rust_pure_bridge.rs",
-      "crates/gift-author-kernel/src/lsp_bridge.rs"
-    ]
-  },
-  "sovereign_rust_workspace": {
-    "crate_count": 12,
-    "crates": [
-      "gift-kernel-checker",
-      "gift-vm",
-      "gift-numerics",
-      "gift-codec",
-      "gift-security",
-      "gift-runtime-ledger",
-      "gift-v1-frontend",
-      "gift-cli",
-      "gift-verifier",
-      "gift-client-wasm",
-      "gift-ops",
-      "gift-author-kernel"
-    ],
-    "forbid_unsafe_code": true
-  },
-  "legacy_ts_control_plane": {
-    "status": "ARCHIVED_CONTROL_PLANE_PENDING_RUST_MIGRATION",
-    "isolated_root": "legacy/sec-ts-control-plane",
-    "git_archive_commit": "2157b750",
-    "retained_archives": [
-      "src/adapters/self-hosting/",
-      "src/adapters/verification/",
-      "src/adapters/runtime-state/",
-      "src/adapters/{repository,providers,toolchain,filesystem,mutation,release,upgrade,workspace}/",
-      "src/bootstrap/development/",
-      "src/application/",
-      "src/execution/",
-      "src/contracts/",
-      "workflows/",
-      "config-repository/",
-      "tools/documentation/"
-    ],
-    "pruned_superseded_trees": [
-      "src/compiler/",
-      "src/semantics/",
-      "catalog/",
-      "tests/"
-    ],
-    "rust_replacement": "crates/gift-ops (core primitives landed; full control-plane migration pending)"
+    "architecture_graph_projection": "DETERMINISTIC_BTREE_SVG_AND_MERMAID"
   }
 }

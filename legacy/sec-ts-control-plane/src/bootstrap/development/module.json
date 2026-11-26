@@ -1,7 +1,0 @@
-{
-  "importGraph": "runtime",
-  "externalEntrypoints": [
-    "src/bootstrap/development/runner-cli.ts"
-  ],
-  "preDependencyBootstrap": true
-}
