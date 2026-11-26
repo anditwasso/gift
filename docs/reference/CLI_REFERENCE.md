@@ -321,13 +321,13 @@ giftc <COMMAND> [OPTIONS] [ARGS]
   giftc docs-sync <dir> [--out <dir> | -o <dir>]
   ```
 - **选项**：
-  - `--out <dir>`, `-o <dir>`：目标仓库工程文档根目录；默认值 `docs/engineering`。
+  - `--out <dir>`, `-o <dir>`：目标仓库工程文档根目录；默认值 `docs/generated`。
 - **退出码**：`0`（同步完成，向 `stdout` 输出结构化同步摘要 JSON）、`1`（解析或写入失败）、`2`（参数错误）。
 - **输出 Schema**：
   ```json
   {
     "ok": true,
-    "docs_dir": "docs/engineering",
+    "docs_dir": "docs/generated",
     "diagrams_projected": 24,
     "files_written": 32
   }
@@ -903,7 +903,7 @@ giftc <COMMAND> [OPTIONS] [ARGS]
   # 指定自定义入口函数执行单文件 3 引擎闭环验证
   giftc cross-crate examples/settlement_vault.gift --entry settle_batch
 
-  # 确定性 20 用例跨 Crate 差分批处理门禁（CI / Gate 59 推荐）
+  # 确定性 20 用例跨 Crate 差分批处理门禁（CI 跨 Crate 回归门禁推荐）
   giftc cross-crate --batch 20
   ```
 - **输出 Schema（单文件模式：`CrossCrateVerificationReceipt`）**：
@@ -1022,10 +1022,10 @@ jobs:
           giftc repro . --epoch "${SOURCE_DATE_EPOCH:-1764000000}" > reports/repro_attestation.json
 
       - name: 9. 24-Diagram Engineering Atlas & Zero-Drift Docs Sync
-        run: giftc docs-sync . --out docs/engineering
+        run: giftc docs-sync . --out docs/generated
 ```
 
-### 4.2 本地 Git `pre-commit` 极速门禁钩子
+### 4.2 本地 Git `pre-commit` 快速门禁钩子
 
 ```bash
 #!/usr/bin/env bash

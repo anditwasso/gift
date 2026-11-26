@@ -20,7 +20,7 @@ axis: Zero-Drift-Projection
 
 ## 裁决方案
 1. **统一单语言 CLI（`FE-06`）**：`giftc check`、`build`、`run`、`fmt`、`lsp`、`test`、`docs-sync` 等全部主命令默认直接使用统一前端（`unified_lexer` $\to$ `unified_cst` $\to$ `unified_direct_lower`）；旧 30 关键字 IR 降格至内部 `--legacy-ir` 兼容标志，彻底消解 `giftc omega` 分裂。
-2. **X 光透视型 LSP（`FE-07`）**：`lsp_v1_server.rs` 宣告 `"inlayHintProvider": true` 并响应 `"textDocument/inlayHint"`，在编辑器内无侵入投影推断类型、紧窄化位宽区间（如 `: u8 [0..=255]`）与 `✓ Wall2` 验证标记，同时提供悬停反例与一键修复。
+2. **X 光透视型 LSP（`FE-07`）**：`crates/gift-cli/src/lsp/server.rs` 宣告 `"inlayHintProvider": true` 并响应 `"textDocument/inlayHint"`，在编辑器内无侵入投影推断类型、紧窄化位宽区间（如 `: u8 [0..=255]`）与 `✓ Wall2` 验证标记，同时提供悬停反例与一键修复。
 
 ## 被否决方案与最小反例
 - **否决方案 A（保留 `giftc omega` 平行入口）**：持续迫使用户、示例与文档在两种语法间人工搬运。

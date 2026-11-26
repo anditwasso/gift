@@ -17,7 +17,7 @@
 ## 2. 单一事实来源（SSOT）与单写者纪律
 
 1. **权威层级**：机器可读制品（`Cargo.toml`、JSON Schema、EBNF、`proofs/lean4/`）**MUST** 优先于 Markdown 散文；每个概念与主表仅允许唯一归属文件。
-2. **只读投影保护**：`llms.txt`、`docs/MASTER_STATUS_TABLE.md` 与 `docs/generated/01..06/`、`atlas/` 为自动生成只读视图，代理 **MUST NOT** 手工编辑。
+2. **只读投影保护**：`llms.txt`、`docs/MASTER_STATUS_TABLE.md` 与 `docs/generated/`（含 `views/`、`contracts/` 与 `engineering_manifest.json`）为自动生成只读视图，代理 **MUST NOT** 手工编辑（须通过 `giftc docs-sync . --out docs/generated` 刷新）。
 3. **并发隔离与串行落盘**：并发子代理 **MUST** 保持只读纯文本输出；所有文件写入、静态校验与原子提交 **MUST** 由主协调者串行执行。
 4. **禁止伪造验证**：代理 **MUST NOT** 编造或推测未实际执行的编译、测试或证明结论；受限环境未运行 `cargo`/`lean` 时必须如实声明并运行 `python3 scripts/check_ssot.py`。
 5. **安全与路径卫生**：全工作区维持 `#![forbid(unsafe_code)]`、`Proven > Dst > Trust` 证据格序（禁止空洞证明规避）与零本机路径泄漏；`examples/` 仅留正向程序，负向夹具置于 `tests/`。

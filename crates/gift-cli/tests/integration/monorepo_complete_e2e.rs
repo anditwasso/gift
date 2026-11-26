@@ -292,7 +292,7 @@ fn gate64_4_live_docs_sync_verify_ssot_and_blake3_out_of_sync_detection() {
     fs::create_dir_all(tmp.join("docs/adr")).unwrap();
     fs::create_dir_all(tmp.join("docs/archive/sec_original_design")).unwrap();
     fs::create_dir_all(tmp.join("docs/archive/sec_alternatives")).unwrap();
-    fs::create_dir_all(tmp.join("docs/engineering")).unwrap();
+    fs::create_dir_all(tmp.join("docs/generated")).unwrap();
     fs::create_dir_all(tmp.join("proofs/lean4")).unwrap();
     fs::create_dir_all(tmp.join("crates/demo/src")).unwrap();
     fs::create_dir_all(tmp.join("crates/demo/tests")).unwrap();

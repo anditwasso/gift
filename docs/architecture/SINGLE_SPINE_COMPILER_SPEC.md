@@ -2,10 +2,10 @@
 
 - **Document ID**: `GIFT-SPEC-SPINE-Spine Baseline-2026`
 - **Normative Standards**: ISO/IEC/IEEE 42010:2022, RFC 2119 / RFC 8174 (`MUST`, `MUST NOT`, `SHALL`, `SHOULD`)
-- **Milestone Alignment**: Milestones 62–70 — Single-Spine Assembly, Phase B/C/D/D+/D++/D+++ Convergence, Full-Feature Intersection Full-Feature Intersection, M69 All-Gaps Closure (`gate60`), & Spine Baseline 7-Tail Zero-Remainder Closure (`gate61`) (`crates/gift-v1-frontend`, `crates/gift-kernel-checker`, `crates/gift-vm`, `crates/gift-cli`)
+- **Architecture Alignment**: Single-Spine Assembly, Phase B/C/D Convergence, Full-Feature Intersection, & Spine Baseline Zero-Remainder Closure (`crates/gift-v1-frontend`, `crates/gift-kernel-checker`, `crates/gift-vm`, `crates/gift-cli`)
 - **Security & Determinism Baseline**: `#![forbid(unsafe_code)]`, zero `HashMap`/`HashSet` (`BTreeMap`/`BTreeSet` only), zero compile-time AI dependencies, zero `@` surface syntax (`E-SYN-NO-AT-ATTR`), zero `#[allow(...)]` warning suppressions in emitted code, zero `dyn` trait-object dispatch, live Wall 2 `GFC1` certification with zero `GfcRule::TrustHole`
 - **Cross-References**:
-  - [`docs/generated/../archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md)
+  - [`docs/archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md)
   - [`docs/architecture/ARCHITECTURE_STANDARD.md`](../architecture/ARCHITECTURE_STANDARD.md)
   - [`docs/reference/CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)
 
@@ -213,13 +213,13 @@ Every rejected construct **MUST** emit a `UnifiedDiagnostic` conforming to the G
 
 ### 2.3 8-Prefix 65-Code Proof-Level Diagnostic Mutation Audit (`diagnostic_mutation_suite.rs`)
 
-Milestones 63–64 lock `diagnostic_mutation_suite.rs` to continuously verify both **24+ adversarial `.gift` mutations** across all 8 prefixes and **65/65 full Diagnostic Constitution catalog integrity** (`verify_all_65_diagnostic_codes_proof_grade`), including zero banned-jargon leaks and valid SARIF 2.1.0 projection. Full per-mutation details are governed by [`00_constitution_and_adrs/REQUIREMENTS_TRACEABILITY_MATRIX.md`](../governance/REQUIREMENTS_TRACEABILITY_MATRIX.md) (`GIFT-REQ-VER-03`) and [`../archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md).
+Milestones 63–64 lock `diagnostic_mutation_suite.rs` to continuously verify both **24+ adversarial `.gift` mutations** across all 8 prefixes and **65/65 full Diagnostic Constitution catalog integrity** (`verify_all_65_diagnostic_codes_proof_grade`), including zero banned-jargon leaks and valid SARIF 2.1.0 projection. Full per-mutation details are governed by [`docs/governance/REQUIREMENTS_TRACEABILITY_MATRIX.md`](../governance/REQUIREMENTS_TRACEABILITY_MATRIX.md) (`GIFT-REQ-VER-03`) and [`docs/archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md).
 
 ---
 
 ## 3. Grammar-Guided `.gift` Source Text Combinatorial Fuzzer & Batched Live `rustc` Differential Oracle
 
-To enforce end-to-end compiler soundness beyond hand-written unit tests, `combinatorial_fuzzer.rs` provides a deterministic, grammar-guided `.gift` source text generator and **3-Way Differential Oracle** scaled from 500 cases (M63) to **1,000 + 200 ergonomic cases** (M64 Gate 55) and **2,000+ cases** (M65 Gate 56) with batched live `rustc` execution (`run_live_rustc_differential_batch`).
+To enforce end-to-end compiler soundness beyond hand-written unit tests, `combinatorial_fuzzer.rs` provides a deterministic, grammar-guided `.gift` source text generator and **3-Way Differential Oracle** scaled from 500 cases to **1,000 + 200 ergonomic cases** (Phase D Convergence) and **2,000+ cases** (Deep Hardening) with batched live `rustc` execution (`run_live_rustc_differential_batch`).
 
 ### 3.1 Grammar-Guided Generation Scope
 
@@ -276,7 +276,7 @@ Milestones 62–70 progressively converged all CLI entry points onto the 6-stage
 
 | Legacy Module / Path | Legacy Role | Single-Spine Replacement | Retirement Status / Gate |
 | :--- | :--- | :--- | :--- |
-| `gift-cli` default `check` / `build` / `run` legacy dispatch | Invoked standalone `check_program`, `lower_to_rust0`, `lower_main_to_vm` directly | Unified default routing through Stage 0 `desugar_surface_gift` + `spine_driver` alongside `spine`, `fuzz`, `workspace`, `audit`, `multitarget`, `dst` | [x] Routed default and Phase D/D+ commands through 6-stage single spine; Stage-0 bypass eliminated in Spine Baseline (`gate61`) |
+| `gift-cli` default `check` / `build` / `run` legacy dispatch | Invoked standalone `check_program`, `lower_to_rust0`, `lower_main_to_vm` directly | Unified default routing through Stage 0 `desugar_surface_gift` + `spine_driver` alongside `spine`, `fuzz`, `workspace`, `audit`, `multitarget`, `dst` | [x] Routed default and Phase D/D+ commands through 6-stage single spine; Stage-0 bypass eliminated in Spine Baseline (`crates/gift-cli/tests/integration/`) |
 | Surface sugar helpers (`loops_and_pipelines.rs`, `closures_hof_lowering.rs` ad-hoc hooks) | Scattered per-feature surface rewrites | `surface_desugarer.rs` inside Stage 0–2 | [x] Consolidated `|>`, `|x|`, `A | B`, `when`, `.Variant`, `{ ..base, f: v }`, N-ary `spec conserves`, top-level `handle`, and generic unit enums (M63–Spine Baseline) |
 | `module_resolver.rs` | Early single-pass module resolver | `cross_module_linker` + `spine_workspace_compiler` | [x] Superseded by Stage 1–2 Kahn DAG workspace linker (M63–M64) |
 | `unifier_mgu.rs` | Standalone MGU unifier stub | `type_inference_engine` inside `spine_stage3_thir` | [x] Superseded by Stage 3 `type_inference_engine` (M63) |
@@ -292,7 +292,7 @@ Milestones 62–70 progressively converged all CLI entry points onto the 6-stage
 
 ## 5. Phase D & D+ Deep Hardening Architecture (Deep Hardening)
 
-Building on the Milestone 64 Phase D Convergence Lock (`gate55` PASS; consolidated in [`docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md`](../spec/M6_UI_CLIENT_BOUNDARY_PASS5.md) and [`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)), **Deep Hardening Deep Hardening (Milestone 65 / `gate56`)** eliminates the final subtle soundness, hygiene, target-compilation, and adversarial-fuzzing gaps across the single spine without adding any new language keywords or expanding the Wall 2 TCB.
+Building on the Phase D Convergence Lock (consolidated in [`docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md`](../spec/M6_UI_CLIENT_BOUNDARY_PASS5.md) and [`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)), **Deep Hardening** eliminates the final subtle soundness, hygiene, target-compilation, and adversarial-fuzzing gaps across the single spine without adding any new language keywords or expanding the Wall 2 TCB.
 
 ### 5.1 N-ary Conservation Law Desugaring (`surface_desugarer.rs`)
 
@@ -361,13 +361,13 @@ Deep Hardening expands fuzzing coverage beyond single-file valid/invalid program
      - Hostile `@` attribute placements (`@unsafe`, `@extern`, `@derive`), malformed `design`/`on`/`spec conserves` clauses, and random byte/token splices of valid `.gift` programs.
    - **Hard Invariant**: `500/500` cases **MUST** terminate deterministically with `0` panics, `0` stack overflows, `0` infinite loops, and structured `UnifiedDiagnostic` output on every malformed input.
 
-### 5.6 Flagship Self-Host Verification Suite (`spine_self_host_suite.rs`) & Gate 55 / Gate 56 Verification Matrices
+### 5.6 Flagship Self-Host Verification Suite (`spine_self_host_suite.rs`) & Phase D / Deep Hardening Verification Matrices
 
 `spine_self_host_suite.rs` exercises representative end-to-end flagship `.gift` systems—multi-party N-ary conservation escrow `design` machines, multi-module finance/settlement workspaces, ergonomic pipe/closure/or-pattern/spread pipelines, and `#![no_std]` embedded state controllers—simultaneously across all 6 stages, quality auditing, proof erasure, multi-target emission, live `rustc` (`Rust-0` + `#![no_std]`), 5,000-step DST, Salsa `GFI1` early cutoff, and binary wire bundles (`GFTSPAN1`/`GFI1`/`GFC1`).
 
-#### Gate 55 Verification Matrix (Milestone 64 — Phase D Convergence)
+#### Phase D Convergence Verification Matrix
 
-| Gate 55 Check Axis | Target Module / Engine | Quantitative Acceptance Gate |
+| Verification Axis | Target Module / Engine | Quantitative Acceptance Gate |
 | :--- | :--- | :--- |
 | **Combinatorial + Ergonomic Fuzzer** | `combinatorial_fuzzer.rs` | `1,000` combinatorial + `200` ergonomic cases; `0` panics, `0` failures |
 | **Live `rustc` Differential Batch** | `run_live_rustc_differential_batch` | `50/50` live `rustc --edition 2024 -C opt-level=3 -D warnings` vs `gift-vm` bit-exact |
@@ -377,9 +377,9 @@ Deep Hardening expands fuzzing coverage beyond single-file valid/invalid program
 | **Multi-Target & Wire Bundle** | `spine_multitarget_emitter.rs`, `spine_wire_bundle_emitter.rs` | `wasm32-wasip2` WIT (`zero_wasi_default_deny: true`), `#![no_std]` `<= 16 KiB`, OpenAPI 3.1/Protobuf v3/TS/Python, `GFTSPAN1`/`GFI1`/`GFC1` roundtrip |
 | **Design DST & Salsa Incremental** | `spine_design_dst_verifier.rs`, `spine_incremental_salsa_bridge.rs` | `100` seeds × `50` steps = `5,000` transitions (`100%` invariants held); `GFI1` body-only early cutoff bit-exact |
 
-#### Gate 56 Verification Matrix (Milestone 65 — Deep Hardening Deep Hardening)
+#### Deep Hardening Verification Matrix
 
-| Gate 56 Check Axis | Target Module / Engine | Quantitative Acceptance Gate |
+| Verification Axis | Target Module / Engine | Quantitative Acceptance Gate |
 | :--- | :--- | :--- |
 | **N-ary Conservation Desugaring & Proof** | `surface_desugarer.rs` + `vcgen_wall2_certifier.rs` + `spine_design_dst_verifier.rs` | `k >= 3` multi-party `spec conserves f1 + f2 + ... + fk;` passes Wall 2 `GFC1` + 5,000-step DST; unbalanced mutant fails closed with `E-VER-CONSERVATION-VIOLATED` counterexample |
 | **Whole-Program Reachability & Zero-`#[allow]` Hygiene** | `spine_deadcode_hygiene_pass.rs` | `0` `#[allow(...)]` attributes in emitted Rust-0 and `#![no_std]` code; dead helpers pruned cleanly; `0` `-D warnings` diagnostics |
@@ -391,9 +391,9 @@ Deep Hardening expands fuzzing coverage beyond single-file valid/invalid program
 
 ---
 
-## 6. Full-Feature Intersection Full-Feature Intersection & Reproducible Verification Architecture (Full-Feature Intersection & Reproducible Verification)
+## 6. Full-Feature Intersection & Reproducible Verification Architecture
 
-**Full-Feature Intersection (Milestone 68 / `gate59`)**, extended through **M69 (`gate60`)** and **Spine Baseline (`gate61`)**, closes the final verification frontier between isolated per-feature test suites and real-world production programs where **every language, workspace, formatter, LSP, diagnostic, wire tamper-detection, and reproducible-build invariant collides simultaneously**. All verification engines execute strictly through the non-bypassable 6-stage single spine with `#![forbid(unsafe_code)]`, `BTreeMap`/`BTreeSet` determinism, zero floating-point arithmetic, and zero `GfcRule::TrustHole`.
+**Full-Feature Intersection**, extended through the **Spine Baseline** integration suite (`crates/gift-cli/tests/integration/`), closes the final verification frontier between isolated per-feature test suites and real-world production programs where **every language, workspace, formatter, LSP, diagnostic, wire tamper-detection, and reproducible-build invariant collides simultaneously**. All verification engines execute strictly through the non-bypassable 6-stage single spine with `#![forbid(unsafe_code)]`, `BTreeMap`/`BTreeSet` determinism, zero floating-point arithmetic, and zero `GfcRule::TrustHole`.
 
 ### 6.1 Cross-Module Generic Function & Generic Record Propagation (`spine_workspace_compiler.rs` + `spine_workspace_fuzzer.rs`)
 
@@ -409,7 +409,7 @@ Earlier phases monomorphized generic functions (`fn f<T>(...)`) and generic reco
 
 ### 6.2 12-Dimension "Everything-At-Once" Master Combinatorial Fuzzer (`spine_everything_master_fuzzer.rs`)
 
-Testing language features one axis at a time can miss interaction bugs at desugaring, monomorphization, ownership, and codegen boundaries. `spine_everything_master_fuzzer.rs` generates deterministic `SplitMix64` programs that **simultaneously combine all 12 Gift v1.0 feature dimensions inside every unified test case** (expanded from 10 dimensions in M68 to 12 orthogonal dimensions in Spine Baseline `gate61`):
+Testing language features one axis at a time can miss interaction bugs at desugaring, monomorphization, ownership, and codegen boundaries. `spine_everything_master_fuzzer.rs` generates deterministic `SplitMix64` programs that **simultaneously combine all 12 Gift v1.0 feature dimensions inside every unified test case** (expanded from 10 dimensions to 12 orthogonal dimensions in the Spine Baseline integration suite):
 
 | # | Intersected Feature Dimension | Interaction Surface Exercised |
 | :-: | :--- | :--- |
@@ -464,7 +464,7 @@ Supply-chain attestation (`giftc repro`) requires that build outputs depend **so
 - **Zero SHA-256 Drift Invariant**: Computes SHA-256 digests across all emitted artifacts—Stage 6A Rust-0 (`src/lib.rs`, `src/main.rs`, `Cargo.toml`), `GFTSPAN1`/`GFI1`/`GFC1` binary wire bundles, Stage 6B `gift-vm` bytecode images, and `ReproBuildAttestation` JSON—and asserts **180/180 bit-exact identical SHA-256 hashes** (`zero_sha256_drift == true`).
 - **100% Wire Contract Tamper Detection**: Runs **150+ byte-level corruption mutations** across `GFTSPAN1`/`GFI1`/`GFC1` wire bundles and asserts **100% tamper detection (`false_accepts == 0`)**.
 
-### 6.7 Gate 59–61 Verification Matrix (Milestones 68–70 — Full-Feature Intersection & Zero-Remainder Lock)
+### 6.7 Full-Feature Intersection & Reproducible Verification Matrix
 
 | Gate Check Axis | Target Module / CLI Entry | Quantitative Acceptance Gate |
 | :--- | :--- | :--- |
@@ -480,12 +480,12 @@ Supply-chain attestation (`giftc repro`) requires that build outputs depend **so
 
 ## 7. Retirement & Release Verification Criteria
 
-A legacy track may be marked retired (`[x]`) in **§4.2** and in [`docs/generated/../archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md), and a milestone locked for release, **ONLY** when:
+A legacy track may be marked retired (`[x]`) in **§4.2** and in [`docs/archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md), and a release baseline locked, **ONLY** when:
 
 1. Zero `gift-cli` production call sites invoke any legacy bypass path directly.
-2. All workspace tests (`gift-v1-frontend`, `gift-kernel-checker`, `gift-vm`, `gift-cli`, `diagnostic_mutation_suite.rs`, `spine_self_host_suite.rs`, and conformance gates `gate41`–`gate61`) pass through the single spine with `0` errors and `0` warnings.
+2. All workspace tests (`gift-v1-frontend`, `gift-kernel-checker`, `gift-vm`, `gift-cli`, `diagnostic_mutation_suite.rs`, `spine_self_host_suite.rs`, and the consolidated CLI integration suite `crates/gift-cli/tests/integration/main.rs`) pass through the single spine with `0` errors and `0` warnings.
 3. All combinatorial, differential, formatter, LSP, MUS, tamper-detection, and reproducibility suites (`combinatorial_fuzzer.rs`, `spine_workspace_fuzzer.rs`, `adversarial_lexer_parser_fuzzer.rs`, `spine_everything_master_fuzzer.rs` [12 dimensions], `spine_fmt_idempotence_fuzzer.rs` [300+ cases], `spine_lsp_trace_fuzzer.rs` [250 cases], `spine_diagnostic_mus_minimizer_verifier.rs` [8/8 prefixes], `spine_repro_determinism_verifier.rs` [180 permutations + 150+ wire tamper mutations], and `giftc cross-crate`) pass with `0` panics, proof-level rejection on invalid inputs, clean live `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` compilation for both Rust-0 and `#![no_std]`, zero SHA-256 drift, zero wire false-accepts, and bit-exact 3-engine parity.
-4. `00_constitution_and_adrs/*`, `ARCHITECTURE_STANDARD.md`, `CLI_REFERENCE.md`, `../archive/00_ARCHIVE_INDEX.md`, `spec/*`, `lean4_omega_bridge/*`, and `SINGLE_SPINE_COMPILER_SPEC.md` remain synchronized with zero architectural drift via `giftc docs-sync`.
+4. [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md), [`docs/adr/`](../adr/README.md) (`docs/adr/*`), [`docs/architecture/ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md), [`docs/reference/CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md), [`docs/archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md), `docs/spec/*`, `proofs/lean4/*`, and [`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) remain synchronized with zero architectural drift via `giftc docs-sync` and `python3 scripts/check_ssot.py`.
 
 ---
 

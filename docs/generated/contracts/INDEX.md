@@ -4,7 +4,7 @@
 
 OpenAPI 3.1, Protobuf, TypeScript/Python SDK bindings, Wasm WIT, Embedded #![no_std] targets, Traceability, and Benchmarks.
 
-## Artifacts in `06_contracts_and_targets/`
+## Artifacts in `docs/generated/contracts/` & `contracts/`
 
 | File | Description |
 | --- | --- |

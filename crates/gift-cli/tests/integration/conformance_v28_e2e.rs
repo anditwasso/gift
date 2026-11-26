@@ -80,10 +80,22 @@ fn gate69_spec_m6_and_boundary_manifest() {
     assert!(!root.join("legacy/sec-ts-control-plane").exists(), "legacy TS control plane retired per ADR-070");
 }
 
+fn collect_lean_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap().filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_lean_files(&path, out);
+        } else if path.extension().and_then(|s| s.to_str()) == Some("lean") {
+            out.push(path);
+        }
+    }
+}
+
 #[test]
 fn gate71_lean_57_modules_zero_sorry() {
     let lean_dir = repo_root().join("proofs/lean4");
-    let files: Vec<_> = fs::read_dir(&lean_dir).unwrap().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().and_then(|s| s.to_str()) == Some("lean")).collect();
+    let mut files = Vec::new();
+    collect_lean_files(&lean_dir, &mut files);
     assert!(files.len() >= 57, "expected >= 57 Lean modules, got {}", files.len());
 }
 

@@ -1,7 +1,7 @@
 // @spec(SPEC-M4)
 //! Gift Rust-0 (#19): 无染色直线代码降级引擎与三端（Tokio / Embassy no_std / DST）等价桥接
 //!
-//! 可直接独立编译测试：`rustc --edition 2024 --test crates/gift-runtime-ledger/src/cps_async_bridge.rs`
+//! 可直接独立编译测试：`rustc --edition 2024 --test crates/gift-runtime-ledger/src/distributed/cps_async_bridge.rs`
 
 
 use core::cmp::Reverse;

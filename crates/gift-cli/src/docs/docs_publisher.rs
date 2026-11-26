@@ -26,6 +26,9 @@ use gift_v1_frontend::graph_projector::{ProjectedArtifacts, project_all_engineer
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
+/// Canonical default output directory for generated project engineering docs.
+pub const DEFAULT_DOCS_OUT_DIR: &str = "docs/generated";
+
 /// Canonical ISO/IEC/IEEE 42010 directory slugs under `docs_root`.
 const DIR_ARCH: &str = "01_architecture";
 const DIR_BEHAVIOR: &str = "02_behavior_and_protocols";
@@ -1073,6 +1076,11 @@ mod tests {
         assert!(out_dir.join("ENGINEERING_MANIFEST.json").is_file());
 
         let _ = fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn default_docs_out_dir_is_docs_generated() {
+        assert_eq!(DEFAULT_DOCS_OUT_DIR, "docs/generated");
     }
 
     #[test]

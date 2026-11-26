@@ -3,10 +3,10 @@
 //! Gate 53: 6-Stage Single-Spine Total Assembly & `.gift`-Text Combinatorial Fuzzer 3-Way Oracle.
 //!
 //! Verifies:
-//! 1. All 4 real multi-feature `.gift` programs in `examples/blueprints/` through
-//!    the unified 6-stage single spine (`spine_driver`).
+//! 1. Real multi-feature `.gift` programs in `examples/blueprints/` and
+//!    `tests/ui/fail/adversarial_negatives.gift` through the unified 6-stage single spine (`spine_driver`).
 //! 2. Live `rustc --edition 2024 -C opt-level=3 -D warnings` compilation & native binary
-//!    execution of Rust-0 code emitted from REAL `.gift` source text (`01_settlement_engine.gift`),
+//!    execution of Rust-0 code emitted from REAL `.gift` source text (`settlement_engine.gift`),
 //!    asserting bit-exact parity with `spine_run_source` (`gift-vm`).
 //! 3. Live 200-case Grammar-Guided `.gift`-Text Combinatorial Fuzzer 3-Way Oracle
 //!    (`combinatorial_fuzzer::run_combinatorial_oracle`): 0 panics, 0 failures.
@@ -33,14 +33,14 @@ fn repo_root() -> PathBuf {
 fn gate53_real_gift_suite_runs_through_6_stage_spine_and_matches_live_rustc_opt3() {
     let suite_dir = repo_root().join("examples/blueprints");
 
-    // 1. 01_settlement_engine.gift: full check + Rust-0 build + VM run + live rustc -D warnings parity
-    let settlement_src = fs::read_to_string(suite_dir.join("01_settlement_engine.gift"))
-        .expect("read 01_settlement_engine.gift");
+    // 1. settlement_engine.gift: full check + Rust-0 build + VM run + live rustc -D warnings parity
+    let settlement_src = fs::read_to_string(suite_dir.join("settlement_engine.gift"))
+        .expect("read settlement_engine.gift");
     let check_rep =
-        spine_check_source("01_settlement_engine.gift", &settlement_src).expect("check must pass");
+        spine_check_source("settlement_engine.gift", &settlement_src).expect("check must pass");
     assert_eq!(check_rep.stages_passed.len(), 4);
 
-    let vm_run = spine_run_source("01_settlement_engine.gift", &settlement_src, "main")
+    let vm_run = spine_run_source("settlement_engine.gift", &settlement_src, "main")
         .expect("vm run must pass");
     let expected_int = match vm_run.value {
         VmVal::Int(n) => n,
@@ -50,7 +50,7 @@ fn gate53_real_gift_suite_runs_through_6_stage_spine_and_matches_live_rustc_opt3
 
     let built = spine_build_source(
         "settlement_engine",
-        "01_settlement_engine.gift",
+        "settlement_engine.gift",
         &settlement_src,
     )
     .expect("spine build must pass");
@@ -102,23 +102,23 @@ fn gate53_real_gift_suite_runs_through_6_stage_spine_and_matches_live_rustc_opt3
     );
     let _ = fs::remove_dir_all(&tmp_dir);
 
-    // 2. 02_verified_escrow_design.gift: passes live Wall 2 certification
-    let escrow_src = fs::read_to_string(suite_dir.join("02_verified_escrow_design.gift"))
-        .expect("read 02_verified_escrow_design.gift");
+    // 2. verified_escrow_design.gift: passes live Wall 2 certification
+    let escrow_src = fs::read_to_string(suite_dir.join("verified_escrow_design.gift"))
+        .expect("read verified_escrow_design.gift");
     let escrow_rep =
-        spine_check_source("02_verified_escrow_design.gift", &escrow_src).expect("escrow passes");
+        spine_check_source("verified_escrow_design.gift", &escrow_src).expect("escrow passes");
     assert!(escrow_rep.wall2_designs_verified >= 1);
 
-    // 3. 03_effectful_audit_pipeline.gift: passes Rémy effect row & static evidence lowering
-    let audit_src = fs::read_to_string(suite_dir.join("03_effectful_audit_pipeline.gift"))
-        .expect("read 03_effectful_audit_pipeline.gift");
+    // 3. effectful_audit_pipeline.gift: passes Rémy effect row & static evidence lowering
+    let audit_src = fs::read_to_string(suite_dir.join("effectful_audit_pipeline.gift"))
+        .expect("read effectful_audit_pipeline.gift");
     let _audit_rep =
-        spine_check_source("03_effectful_audit_pipeline.gift", &audit_src).expect("audit passes");
+        spine_check_source("effectful_audit_pipeline.gift", &audit_src).expect("audit passes");
 
-    // 4. 04_adversarial_negatives.gift: rejected with proof-level diagnostic
-    let neg_src = fs::read_to_string(suite_dir.join("04_adversarial_negatives.gift"))
-        .expect("read 04_adversarial_negatives.gift");
-    let neg_err = spine_check_source("04_adversarial_negatives.gift", &neg_src)
+    // 4. tests/ui/fail/adversarial_negatives.gift: rejected with proof-level diagnostic
+    let neg_src = fs::read_to_string(repo_root().join("tests/ui/fail/adversarial_negatives.gift"))
+        .expect("read tests/ui/fail/adversarial_negatives.gift");
+    let neg_err = spine_check_source("adversarial_negatives.gift", &neg_src)
         .expect_err("adversarial negative file must be rejected");
     assert!(!neg_err.is_empty());
     assert!(neg_err[0].render_human().contains("error["));

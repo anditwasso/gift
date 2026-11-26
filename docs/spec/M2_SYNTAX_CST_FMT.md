@@ -72,5 +72,5 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 - `[depends_on]` $\to$ [SPEC-M1 词法物理层](./M1_LEXER_PHYSICAL.md)
 - `[refines]` $\to$ [ADR-063 16格与纯值唯一跃迁](../adr/ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean`
-- `[refines]` $\to$ `crates/gift-v1-frontend/src/unified_cst.rs`
-- `[refines]` $\to$ `crates/gift-v1-frontend/src/final_paradigm_checker.rs`
+- `[refines]` $\to$ `crates/gift-v1-frontend/src/frontend/unified_cst.rs`
+- `[refines]` $\to$ `crates/gift-v1-frontend/src/fuzzers/final_paradigm_checker.rs`

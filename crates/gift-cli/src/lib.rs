@@ -1383,12 +1383,12 @@ pub fn cmd_bindgen(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     Ok(written)
 }
 
-/// Publish all 24 standalone SVGs, international standards, polyglot contracts, Wasm WIT,
 /// 执行唯一单仓 `docs-sync`（读取 YAML/Lean/Rust `@spec`、`blake3` 三方失步检测与投影 `llms.txt` / `MASTER_STATUS_TABLE.md`）。
 pub fn cmd_docs_sync_monorepo(repo_root: &Path, verify_only: bool) -> Result<String, String> {
     docs_publisher::sync_monorepo_ssot(repo_root, verify_only)
 }
 
+/// Publish all 24 standalone SVGs, international standards, polyglot contracts, Wasm WIT,
 /// `#![no_std]` target, bidirectional traceability, and perf parity directly into `docs/generated/`.
 pub fn cmd_docs_sync(target: &Path, docs_root: &Path) -> Result<String, String> {
     let mut gift_files = BTreeMap::new();

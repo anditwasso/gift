@@ -160,7 +160,7 @@ fn handle_lsp(args: &[String]) -> ExitCode {
     }
     let stdin = io::stdin();
     let stdout = io::stdout();
-    match lsp_v1_server::run_stdio_loop(stdin.lock(), stdout.lock()) {
+    match server::run_stdio_loop(stdin.lock(), stdout.lock()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             write_stderr_line(&format!("lsp error: {e}"));
@@ -271,7 +271,7 @@ fn handle_docs_sync(args: &[String]) -> ExitCode {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
-    if let Some(code) = gift_cli::v27_cli_dispatch::try_dispatch_v27_subcommand(&args[1..]) {
+    if let Some(code) = gift_cli::cli_dispatch::try_dispatch_v27_subcommand(&args[1..]) {
         std::process::exit(code);
     }
     dispatch(&args[1..])

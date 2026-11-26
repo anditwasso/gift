@@ -12,8 +12,12 @@
 # 1. 快速静态 SSOT 与文档卫生门禁
 python3 scripts/check_ssot.py
 
-# 2. 全量验证（Rust 工作区 + Lean 4 证明与公理检查 + SSOT 静态门禁）
-bash scripts/verify_all.sh
+# 2. 刷新 docs/generated 只读投影并校验 BLAKE3 同步锁
+cargo run --offline -p gift-cli --bin giftc -- docs-sync . --out docs/generated
+cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot .
+
+# 3. 一键全量验证（SSOT 静态门禁 + Rust 工作区 + Wasm 体积预算 + Lean 4 证明与公理检查）
+just verify
 ```
 
 ### 1.2 受限容器 `--serial` 串行模式

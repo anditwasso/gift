@@ -25,7 +25,7 @@ covers_goals: [G-02, G-09]
 ## 3. `edition`、HoTT 透镜迁移 `giftc migrate` 与零 `@` 测试隔离
 - `giftc migrate` 在 `rowan` CST 上执行带自动优先级括号保全的无损改写，并核验 $\text{CoreIR}(\text{after}) = \text{CoreIR}(\text{before})$（同构输运零语义漂移）；
 - `*.test.gift` / `*.dst.gift` 通过 `bind` 将 `port` 注入为 `SimClock`/`SimNet`/`MockDb`，正式构建物理隔离测试文件；
-- 工作区治理原语（单调围栏原子写租约、语义影响传播图、隔离验证恢复收据）以纯 Rust 固化于 `crates/gift-runtime-ledger/src/workspace_governance.rs`。
+- 工作区治理原语（单调围栏原子写租约、语义影响传播图、隔离验证恢复收据）以纯 Rust 固化于 `crates/gift-runtime-ledger/src/causal/workspace_governance.rs`。
 
 ## 4. 边界契约与本地重规划不变量（`ADR-070`）
 
@@ -40,5 +40,5 @@ covers_goals: [G-02, G-09]
 - `[depends_on]` $\to$ [SPEC-M2 句法与 CST 层](./M2_SYNTAX_CST_FMT.md)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift50_FrontEndLocalityAndContracts.lean`
 - `[proves]` $\to$ `proofs/lean4/Gift/Integration/Gift52_ParadigmSeamAndControlClosure.lean`
-- `[refines]` $\to$ `crates/gift-v1-frontend/src/cross_module_linker.rs`
-- `[refines]` $\to$ `crates/gift-runtime-ledger/src/workspace_governance.rs`
+- `[refines]` $\to$ `crates/gift-v1-frontend/src/workspace/cross_module_linker.rs`
+- `[refines]` $\to$ `crates/gift-runtime-ledger/src/causal/workspace_governance.rs`

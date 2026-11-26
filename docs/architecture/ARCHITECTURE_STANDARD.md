@@ -1,6 +1,6 @@
 # Gift 统一架构工程规范（v2.0 · ISO/IEC/IEEE 42010 SSOT）（ARCHITECTURE STANDARD）
 
-- **文档标识**：`GIFT-STD-ARCH-42010-2026` · **Version `v2.0`** · **Layer 0 Root**: [`../spec/00_CONSTITUTION_AND_NUMBERS.md`](./../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`ADR_REGISTRY.md`](./../adr/ADR_LINEAGE_MASTER.md) · [`REQUIREMENTS_TRACEABILITY_MATRIX.md`](../governance/REQUIREMENTS_TRACEABILITY_MATRIX.md)
+- **文档标识**：`GIFT-STD-ARCH-42010-2026` · **Version `v2.0`** · **Layer 0 Root**: [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`ADR_LINEAGE_MASTER.md`](../adr/ADR_LINEAGE_MASTER.md) · [`REQUIREMENTS_TRACEABILITY_MATRIX.md`](../governance/REQUIREMENTS_TRACEABILITY_MATRIX.md)
 - **遵循标准**：ISO/IEC/IEEE 42010:2022（系统与软件工程——架构描述）、RFC 2119 / RFC 8174（规范性关键词）
 - **适用范围**：Pure Unified Gift **11-Crate** Rust 2024 编译器、静态分析器、确定性虚拟机、Wall 2 证明核验器、纯 Rust 控制面与工程图谱投影工具链（与 `Cargo.toml` 及 `ADR-066` 完全对齐）
 - **基线版本**：`giftc 0.1.0 (Pure Unified Gift v1.0)` / Rust Edition `2024`
@@ -45,26 +45,26 @@
                         +---------------------------------------+
                         |               gift-cli                |
                         |  (bin: giftc — 统一 CLI / LSP / Ops)  |
-                        +--+----+----+----+----+----+----+------+
-                           |    |    |    |    |    |    |
-          +----------------+    |    |    |    |    |    +--------------------+
-          v                     v    v    v    v    v                         v
-+-------------------+  +--------+ +--+ +--+ +--+ +--+---------------+  +------+--------------+
-| gift-v1-frontend  |  |gift-vm | |  | |  | |  | |gift-runtime-     |  | gift-author-kernel  |（已按 ADR-070 退役）
-| (40 模块前端/IR/  |  |(字节码 | |  | |  | |  | |ledger            |  | (独立 M0/M1 权威核  |
-|  24图谱/Rust-0)   |  | 与燃料)| |  | |  | |  | |(Belnap 账本状态机)|  |  心，零双向耦合)     |
-+----+---------+----+  +--------+ |  | |  | |  | +------------------+  +---------------------+
-     |         |                  |  | |  | |  |
-     v         +--------->--------+  | |  | |  +------> [gift-security]  (零外部依赖, 纯 std)
-+----+----------------+              | |  | +---------> [gift-numerics]  (零外部依赖, 纯 std)
-| gift-kernel-checker |<-------------+ |  +-----------> [gift-codec]     (零外部依赖, 纯 std)
-| (Wall 2 GFC1 v2 TCB)|                +--------------> [gift-vm]        (仅 serde/serde_json)
+                        +--+----+----+----+----+----+-----------+
+                           |    |    |    |    |    |
+          +----------------+    |    |    |    |    +------------------+
+          v                     v    v    v    v                       v
++-------------------+  +--------+ +--+ +--+ +--+---------------+  +----+------------------+
+| gift-v1-frontend  |  |gift-vm | |  | |  | |gift-runtime-     |  | 独立 TCB / Ops / Wasm |
+| (前端/HIR/MIR/    |  |(字节码 | |  | |  | |ledger            |  | - gift-verifier (TCB) |
+|  24图谱/Rust-0)   |  | 与燃料)| |  | |  | |(Belnap 账本状态机)|  | - gift-ops (Day-2 SRE)|
++----+---------+----+  +--------+ |  | |  | +------------------+  | - gift-client-wasm    |
+     |         |                  |  | |  |                       +-----------------------+
+     v         +--------->--------+  | |  +------> [gift-security]  (零外部依赖, 纯 std)
++----+----------------+              | +---------> [gift-numerics]  (零外部依赖, 纯 std)
+| gift-kernel-checker |<-------------+-----------> [gift-codec]     (零外部依赖, 纯 std)
+| (Wall 2 GFC1 v2 TCB)|
 +---------------------+
 ```
 
-### 2.2 11-Crate 职责矩阵与依赖边界（外加 3 个核心独立 Crate）
+### 2.2 11-Crate 职责矩阵与依赖边界
 
-> 现役 `Cargo.toml` 另含独立 TCB/运维/客户端 crate：**`gift-verifier`**（仅 `{syn, sha2, blake3}` 独立 Wall 2 验证器）、**`gift-ops`**（纯 Rust Day-2 原子发布/Worktree CAS/控制面/PITR）与 **`gift-client-wasm`**（`< 16 KiB` `no_std` 客户端）；`gift-author-kernel` 固定为 `FROZEN_COMPAT_ONLY` 历史兼容核。（已按 ADR-070 退役）
+> 权威成员清单以根目录 [`Cargo.toml`](../../Cargo.toml) 与 [`BOUNDARY_MANIFEST.json`](../../BOUNDARY_MANIFEST.json) 为准；历史兼容核已按 [`ADR-070`](../adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) 正式退役，现役工作区收敛为下表所列 **11 个** Rust 2024 crate。
 
 | # | Crate 名称 | Rust Edition | 外部依赖约束 | 核心架构职责 |
 | :-: | :--- | :---: | :--- | :--- |
@@ -74,9 +74,11 @@
 | 4 | `gift-numerics` | `2024` | **零外部依赖（纯 `std`）** | 精确十进制 `Decimal<S>`、复式记账守恒（`transfer_double_entry`）、位级全序 `TotalF64Bits` 与 $\mathbb{Z}^7$ SI 量纲代数 |
 | 5 | `gift-security` | `2024` | **零外部依赖（纯 `std`）** | Mode 3 信息流控制（`check_ifc_tini`）、观测安全脱敏（`obs_safe_emit`）、多租户强制行级隔离（`eval_rls_plan`） |
 | 6 | `gift-runtime-ledger` | `2024` | `serde`, `serde_json` | 分布式凭证账本：Belnap 四值态 `UnknownDisconnect(⊥)` 下严格禁止自动冲正（`ForbiddenAutoVoidOnUnknown`）与盲目补偿（`ForbiddenCtdOnUnknown`），仅允许只读探针收敛 |
-| 7 | `gift-author-kernel` | `2024` | `num-bigint`, `serde`, `sha2`, `jsonschema`, `syn`, `unicode-normalization` | 独立权威作者内核（Gen1/Gen2/Gen3 M0 闭环发射器、核心封闭锁 `core_closure_lock.rs`、SMT 桥接与 `M0BoundaryVerdict`） |（已按 ADR-070 退役）
-| 8 | `gift-v1-frontend` | `2024` | `gift-kernel-checker`, `gift-vm`, `serde`, `serde_json` | 完整编译前端与分析中枢（40 个模块）：词法/语法、类型/效应/MVS-2A 借用、Maranget 穷尽性、IFC、Zone C 门禁、6 阶段深度检查、Rust-0 零分配代码生成、6 轴 24 图谱引擎与 `GFTSPAN1`/`GFI1`/`GFC1` 线协议 |
-| 9 | `gift-cli` | `2024` | 上述 7 个运行/编译 crate + `serde`/`serde_json` | 统一可执行文件 `giftc`：封装全套命令行子命令、可复现构建证明（`ops_repro.rs`）、生产优雅关停（`ShutdownCoordinator`）与 JSON-RPC 2.0 `lsp_v1_server` |
+| 7 | `gift-v1-frontend` | `2024` | `gift-kernel-checker`, `gift-vm`, `serde`, `serde_json` | 完整编译前端与分析中枢：词法/语法、类型/效应/MVS-2A 借用、Maranget 穷尽性、IFC、Zone C 门禁、6 阶段深度检查、Rust-0 零分配代码生成、6 轴 24 图谱引擎与 `GFTSPAN1`/`GFI1`/`GFC1` 线协议 |
+| 8 | `gift-cli` | `2024` | 上述核心运行/编译 crate + `serde`/`serde_json` | 统一可执行文件 `giftc`：封装全套命令行子命令、可复现构建证明（`ops_repro.rs`）、生产优雅关停（`ShutdownCoordinator`）与 JSON-RPC 2.0 `lsp::server`（集成测试统一收口于 `crates/gift-cli/tests/integration/main.rs`） |
+| 9 | `gift-verifier` | `2024` | `syn`, `sha2`, `blake3`（3 依赖极小 TCB） | 独立 Wall 2 源码与证书复核器，失效封闭地核验 Rust-0 产物与 `GFC1` 证明证书 |
+| 10 | `gift-ops` | `2024` | 纯 Rust 运维控制面依赖 | Day-2 原子发布、Worktree CAS、隔离控制面探针（`/livez`、`/readyz`、`/metrics`）与 GDPR 合规 PITR 灾备原语 |
+| 11 | `gift-client-wasm` | `2024` | `#![no_std]` 零环境权威客户端 | `SPEC-M6` `< 16 KiB` 共享 Wasm 校验器（`wasm32-unknown-unknown`、`GFCBOR1` 规范编码） |
 
 ### 2.3 确定性集合与禁止项规范
 
@@ -115,7 +117,7 @@
                   ├── [Backend C] 6 轴 24 图工程图谱投影 (graph_projector)
                   ├── [Backend D] API 文档生成 (doc_generator -> Markdown + HTML)
                   ├── [Backend E] 规范格式化 (formatter + TriviaMap)
-                  └── [Backend F] JSON-RPC 2.0 LSP 语义服务 (lsp_v1_server)
+                  └── [Backend F] JSON-RPC 2.0 LSP 语义服务 (lsp::server)
 ```
 
 ### 3.2 `SemanticProjectIR` 核心语义实体
@@ -215,7 +217,7 @@ Gift v1.0 通过编译期强制执行的 **3-Zone 选择性控制模型**（定�
 
 由 `crates/gift-v1-frontend/src/perf_zero_alloc_codegen.rs` 与 `idiomatic_rust_optimizer.rs` 驱动，Gift v1.0 的 Zone A（`core_m0`）代码生成满足硬实时与高频金融撮合级吞吐要求。
 
-### 6.1 极致发布编译配置（`PerfProfileConfig::extreme_release()`）
+### 6.1 高性能发布编译配置（`PerfProfileConfig::extreme_release()`）
 
 生成的 `[profile.release]` 配置 **MUST** 默认锁定以下参数：
 
@@ -250,7 +252,7 @@ panic = "abort"
    - 词法扫描器在剥离语义词元的同时，将所有 `//` 行注释、`///` 文档注释以及语义空行精确索引至旁路 `TriviaMap`（按 1-based 行号与附着锚点存储）。
    - 规范格式化重建源码时，`TriviaMap` 将注释无损回贴至原锚点位置，保证 `fmt(fmt(src)) == fmt(src)` 幂等性且零注释丢失。
 2. **弹性错误恢复与局部解析**：
-   - `ast_graph_extract.rs` 的递归下降提取器与 `lsp_v1_server.rs` 对不完整或含语法错误的在编源码（Partial Syntax）**MUST NOT** 发生 panic；在遇到局部语法残缺时通过同步点（`;`、`}`、顶级关键字 `module`/`type`/`design`/`fn`）继续恢复解析，保证单文件编辑期间 LSP 诊断、悬停提示与局部图谱投影持续可用。
+   - `ast_graph_extract.rs` 的递归下降提取器与 `lsp::server`（`crates/gift-cli/src/lsp/server.rs`）对不完整或含语法错误的在编源码（Partial Syntax）**MUST NOT** 发生 panic；在遇到局部语法残缺时通过同步点（`;`、`}`、顶级关键字 `module`/`type`/`design`/`fn`）继续恢复解析，保证单文件编辑期间 LSP 诊断、悬停提示与局部图谱投影持续可用。
 3. **零 `@` 词法防火墙**：
    - 词法层在屏蔽字符串字面量与注释后全局扫描 `@` 字符，第一时间定位精确行列并报告 `E-SYN-NO-AT-ATTR`，防止非规范属性语法污染 CST。
 
@@ -377,7 +379,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 | **`ALG-26`** | 确定性 `GFTREC01`/`GSP2` WAL 回放与彩虹纪元热切换排空 | `[Tier-B]` | 配套 `DEL-09`（Raft/PITR/systemd）；受 `HB-05` 约束 | `GIFT-REQ-SYS-02` · **P1/P3** (`Gift42`) |
 
 - **10 项显式委派外部生态契约（`DEL-01..DEL-10`）**：`DEL-01` 底层寄存器与调用约定（`rustc`/LLVM/WIT）、`DEL-02` DWARF/PDB 编码、`DEL-03` Sigstore/TUF+`cargo-vet`、`DEL-04` OS cgroups v2、`DEL-05` 版本锁定 `ICU4X` + `jiff` TZDB（受 `HB-07` 约束）、`DEL-06` OTLP/Prometheus、`DEL-07` 宿主 Rust 自举链、`DEL-08` LLVM/`lld`/Zig-CC 交叉链接与 `TargetDataLayout`、`DEL-09` 持久存储与编排、`DEL-10` Zone C 原子指令与 `BINSEC/Rel` 恒定时间审计（受 `HB-08` 约束）。
-- **8 项诚实边界（`HB-01..HB-08`）**与 **3 层证明分层（Tier P1/P2/P3）** 详见 [`../spec/00_CONSTITUTION_AND_NUMBERS.md`](./../spec/00_CONSTITUTION_AND_NUMBERS.md)。
+- **8 项诚实边界（`HB-01..HB-08`）**与 **3 层证明分层（Tier P1/P2/P3）** 详见 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)。
 
 ---
 

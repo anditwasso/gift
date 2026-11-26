@@ -11,372 +11,372 @@
   "total_files": 55,
   "files": [
     {
-      "path": "01_architecture/INDEX.md",
+      "path": "views/01_architecture/INDEX.md",
       "category": "01_architecture",
       "kind": "markdown",
-      "bytes": 3235,
-      "sha256": "22abecad2872c2b867b876dea5fd4e1766586aa44b2140413199603e215de5c4"
+      "bytes": 3224,
+      "sha256": "4b987f929359e9be2ec180243f4ded13948e95fb83d77971f59a303e3ec6620f"
     },
     {
-      "path": "01_architecture/arch_c4_context_container.dot",
+      "path": "views/01_architecture/arch_c4_context_container.dot",
       "category": "01_architecture",
       "kind": "dot",
       "bytes": 2145,
       "sha256": "08178155a55767cc6a2a3c280e491ed8fd9b981c7accb6408297f9b849ce4b6a"
     },
     {
-      "path": "01_architecture/arch_c4_context_container.mmd",
+      "path": "views/01_architecture/arch_c4_context_container.mmd",
       "category": "01_architecture",
       "kind": "mermaid",
       "bytes": 1878,
       "sha256": "893df314f8098c81518a3c11ef5e353c2c6509687e61070c1c5aaebc822593e0"
     },
     {
-      "path": "01_architecture/arch_c4_context_container.svg",
+      "path": "views/01_architecture/arch_c4_context_container.svg",
       "category": "01_architecture",
       "kind": "svg",
       "bytes": 11887,
       "sha256": "b486632dce19f7ec211a8dc6583efaee09ad8832bd65342999077249531fa881"
     },
     {
-      "path": "01_architecture/arch_domain_type_hierarchy.dot",
+      "path": "views/01_architecture/arch_domain_type_hierarchy.dot",
       "category": "01_architecture",
       "kind": "dot",
       "bytes": 1520,
       "sha256": "cc22812f8067b4bbed3b7663a74eade57d8623c21c8f77e0b3063fdba4c8dc57"
     },
     {
-      "path": "01_architecture/arch_domain_type_hierarchy.mmd",
+      "path": "views/01_architecture/arch_domain_type_hierarchy.mmd",
       "category": "01_architecture",
       "kind": "mermaid",
       "bytes": 969,
       "sha256": "2933d52e0282b4cff6e05413a02e983e21482cdd442c0d35c25172e726da2aa3"
     },
     {
-      "path": "01_architecture/arch_domain_type_hierarchy.svg",
+      "path": "views/01_architecture/arch_domain_type_hierarchy.svg",
       "category": "01_architecture",
       "kind": "svg",
       "bytes": 7907,
       "sha256": "2efd5f4fc42abddf8efa17894b031c43fc333f178e28e6f77c5476929831e4ea"
     },
     {
-      "path": "01_architecture/arch_module_dependency_dag.dot",
+      "path": "views/01_architecture/arch_module_dependency_dag.dot",
       "category": "01_architecture",
       "kind": "dot",
       "bytes": 1173,
       "sha256": "0b113bde48c59c4271804533556349bb38faa6943f931e08273f5b75632a0869"
     },
     {
-      "path": "01_architecture/arch_module_dependency_dag.mmd",
+      "path": "views/01_architecture/arch_module_dependency_dag.mmd",
       "category": "01_architecture",
       "kind": "mermaid",
       "bytes": 872,
       "sha256": "7b1397f2bfa63cb5daed086728347bbd971a1c1c34a909b03898b75e2e1ffd85"
     },
     {
-      "path": "01_architecture/arch_module_dependency_dag.svg",
+      "path": "views/01_architecture/arch_module_dependency_dag.svg",
       "category": "01_architecture",
       "kind": "svg",
       "bytes": 6272,
       "sha256": "cd513a21e8d89743f6e231766ec1ef8a87d3fc80d722494ec4f12cab9ae06056"
     },
     {
-      "path": "01_architecture/arch_zone_security_topology.dot",
+      "path": "views/01_architecture/arch_zone_security_topology.dot",
       "category": "01_architecture",
       "kind": "dot",
       "bytes": 5827,
       "sha256": "62474d2bbce1fd6579be5dc04d0c1f24fdd3e94d971b859f4f5aa14d4cadaafe"
     },
     {
-      "path": "01_architecture/arch_zone_security_topology.mmd",
+      "path": "views/01_architecture/arch_zone_security_topology.mmd",
       "category": "01_architecture",
       "kind": "mermaid",
       "bytes": 5118,
       "sha256": "6e7df1e6cc2474fa819c9e05364b7d97eef0c5fa880362b86cd62b4923ffeab2"
     },
     {
-      "path": "01_architecture/arch_zone_security_topology.svg",
+      "path": "views/01_architecture/arch_zone_security_topology.svg",
       "category": "01_architecture",
       "kind": "svg",
       "bytes": 34250,
       "sha256": "11e060df110ec08ebc820a0d3f6eec07711c402dd7de18625147636ddf5fa419"
     },
     {
-      "path": "01_architecture/c4_workspace.dsl",
+      "path": "views/01_architecture/c4_workspace.dsl",
       "category": "01_architecture",
       "kind": "standard",
       "bytes": 3016,
       "sha256": "cbc036e2d9b4ac322c3ae9e5273bf6c23c69da885fbf4e8a5b1737c0c5922977"
     },
     {
-      "path": "02_behavior_and_protocols/INDEX.md",
+      "path": "views/02_behavior_and_protocols/INDEX.md",
       "category": "02_behavior_and_protocols",
       "kind": "markdown",
-      "bytes": 3043,
-      "sha256": "e486c731042b32a81e6547d8f86f059e80436af6f0f95aa8b417862b1328e9f1"
+      "bytes": 3032,
+      "sha256": "66ea826230ee9b0035f6eb1ff370c92f438927ee40315eab3a868430732a6b2d"
     },
     {
-      "path": "02_behavior_and_protocols/control_flow_graph.svg",
+      "path": "views/02_behavior_and_protocols/control_flow_graph.svg",
       "category": "02_behavior_and_protocols",
       "kind": "svg",
       "bytes": 41368,
       "sha256": "6e7daaa15b8c917ea765e535843f4040d72eb20dc267670475544a69411f8b7a"
     },
     {
-      "path": "02_behavior_and_protocols/petri_net.pnml",
+      "path": "views/02_behavior_and_protocols/petri_net.pnml",
       "category": "02_behavior_and_protocols",
       "kind": "standard",
       "bytes": 3340,
       "sha256": "e49c7197639c982af9e5c219806b20f091c56b5191e222a0b829b544c70fdeff"
     },
     {
-      "path": "02_behavior_and_protocols/petri_net_model.svg",
+      "path": "views/02_behavior_and_protocols/petri_net_model.svg",
       "category": "02_behavior_and_protocols",
       "kind": "svg",
       "bytes": 8880,
       "sha256": "34723ed60c79fcec0ebe49c5b31f2308fe117bffd9b5a9edabb2c03031e39d0f"
     },
     {
-      "path": "02_behavior_and_protocols/saga_outcome_recovery.svg",
+      "path": "views/02_behavior_and_protocols/saga_outcome_recovery.svg",
       "category": "02_behavior_and_protocols",
       "kind": "svg",
       "bytes": 15381,
       "sha256": "f786b24f40d2881610830cc13778651ccc7ccb37d76fbe0a92c93cda606b838e"
     },
     {
-      "path": "02_behavior_and_protocols/sequence_diagram.svg",
+      "path": "views/02_behavior_and_protocols/sequence_diagram.svg",
       "category": "02_behavior_and_protocols",
       "kind": "svg",
       "bytes": 8922,
       "sha256": "a04225e3f7d309077cefef3792f8ddf923a53be58fd5fe6e80f815f942e37ba3"
     },
     {
-      "path": "02_behavior_and_protocols/uml_state_machine.svg",
+      "path": "views/02_behavior_and_protocols/uml_state_machine.svg",
       "category": "02_behavior_and_protocols",
       "kind": "svg",
       "bytes": 10979,
       "sha256": "f0eccfa944e76464d79809e992102707b7befa0b5625ab1a01e29400b10f12cf"
     },
     {
-      "path": "03_data_security_and_proofs/INDEX.md",
+      "path": "views/03_data_security_and_proofs/INDEX.md",
       "category": "03_data_security_and_proofs",
       "kind": "markdown",
-      "bytes": 3403,
-      "sha256": "21d4b9460c232d46dda619bd553e907f992f3d11d1c1756f0f1489b68c9b62ba"
+      "bytes": 3392,
+      "sha256": "c9b86d38be5f01ca7ce38c031c2e41e9f9f19cbbc15a72c1cd18f3ceb4972105"
     },
     {
-      "path": "03_data_security_and_proofs/erd_schema_epoch.svg",
+      "path": "views/03_data_security_and_proofs/erd_schema_epoch.svg",
       "category": "03_data_security_and_proofs",
       "kind": "svg",
       "bytes": 10933,
       "sha256": "7208c139a6b4d1dfab5b069be422990a64310874131afd5e3efa29b964844776"
     },
     {
-      "path": "03_data_security_and_proofs/ifc_tini_stride.svg",
+      "path": "views/03_data_security_and_proofs/ifc_tini_stride.svg",
       "category": "03_data_security_and_proofs",
       "kind": "svg",
       "bytes": 30025,
       "sha256": "333707ade72586f7ccabad8d4bc66545772026e9bdb2c55c996b81139a6f2f62"
     },
     {
-      "path": "03_data_security_and_proofs/mvs2a_borrow_lifetime.svg",
+      "path": "views/03_data_security_and_proofs/mvs2a_borrow_lifetime.svg",
       "category": "03_data_security_and_proofs",
       "kind": "svg",
       "bytes": 96098,
       "sha256": "d210051d2f23c8cd1fc17a270ca6e00718808bf0b811068792b7b34494e24626"
     },
     {
-      "path": "03_data_security_and_proofs/stack_redline_fuel_heatmap.svg",
+      "path": "views/03_data_security_and_proofs/stack_redline_fuel_heatmap.svg",
       "category": "03_data_security_and_proofs",
       "kind": "svg",
       "bytes": 11834,
       "sha256": "61e9802fd255841f7cff9fc5bb1e16629392f48981cb5dae48b216321a0b6000"
     },
     {
-      "path": "03_data_security_and_proofs/wall2_gfc1_proof_dag.svg",
+      "path": "views/03_data_security_and_proofs/wall2_gfc1_proof_dag.svg",
       "category": "03_data_security_and_proofs",
       "kind": "svg",
       "bytes": 64106,
       "sha256": "13f5a96da222eebb147a898b9ebb6a49ccdf020e6711254bec55d4e661df5ebb"
     },
     {
-      "path": "04_industrial_mbse_and_ops/INDEX.md",
+      "path": "views/04_industrial_mbse_and_ops/INDEX.md",
       "category": "04_industrial_mbse_and_ops",
       "kind": "markdown",
-      "bytes": 3272,
-      "sha256": "8d0623c085746533396bbfa7a2d9a638ccc7b824430e6286f43a4aa7e63ca7ea"
+      "bytes": 3261,
+      "sha256": "d833b81649204be5e6b95078721259043fd399d7cfed9f27caf9cb5302748791"
     },
     {
-      "path": "04_industrial_mbse_and_ops/cyclonedx_slsa_sbom.cdx.json",
+      "path": "views/04_industrial_mbse_and_ops/cyclonedx_slsa_sbom.cdx.json",
       "category": "04_industrial_mbse_and_ops",
       "kind": "standard",
       "bytes": 4134,
       "sha256": "91a63640eb6c84c3fd984636b2386f06cabc62390f8ba455bac890c1f9954910"
     },
     {
-      "path": "04_industrial_mbse_and_ops/cyclonedx_slsa_sbom.svg",
+      "path": "views/04_industrial_mbse_and_ops/cyclonedx_slsa_sbom.svg",
       "category": "04_industrial_mbse_and_ops",
       "kind": "svg",
       "bytes": 5246,
       "sha256": "a083384af3f5efd16eb1290f6c58911257460d93a6fd781121b6c8f2bf0b3e06"
     },
     {
-      "path": "04_industrial_mbse_and_ops/plcopen_iec61131_sfc.svg",
+      "path": "views/04_industrial_mbse_and_ops/plcopen_iec61131_sfc.svg",
       "category": "04_industrial_mbse_and_ops",
       "kind": "svg",
       "bytes": 6518,
       "sha256": "e8445ed16bcdf5276fd742379b8d7c590ddec2e4c4ed2f6addb4660aaabb51ff"
     },
     {
-      "path": "04_industrial_mbse_and_ops/plcopen_iec61131_sfc.xml",
+      "path": "views/04_industrial_mbse_and_ops/plcopen_iec61131_sfc.xml",
       "category": "04_industrial_mbse_and_ops",
       "kind": "standard",
       "bytes": 3636,
       "sha256": "5308c40d65251404de4d85ff7f3e7bd3fe963947e6bd560134f647aede4e8890"
     },
     {
-      "path": "04_industrial_mbse_and_ops/prod_observability_sigterm.obs.json",
+      "path": "views/04_industrial_mbse_and_ops/prod_observability_sigterm.obs.json",
       "category": "04_industrial_mbse_and_ops",
       "kind": "standard",
       "bytes": 2894,
       "sha256": "af02b772716e24380c8ede5d2a81bfba3dfa2bdf3ff88763b56ce068763c19ab"
     },
     {
-      "path": "04_industrial_mbse_and_ops/prod_observability_sigterm.svg",
+      "path": "views/04_industrial_mbse_and_ops/prod_observability_sigterm.svg",
       "category": "04_industrial_mbse_and_ops",
       "kind": "svg",
       "bytes": 34310,
       "sha256": "b53c19f3118685771afc6eba6175bc5eaabec42d08e0e2d8022af5282aea4456"
     },
     {
-      "path": "04_industrial_mbse_and_ops/sysml_v2_mbse.svg",
+      "path": "views/04_industrial_mbse_and_ops/sysml_v2_mbse.svg",
       "category": "04_industrial_mbse_and_ops",
       "kind": "svg",
       "bytes": 22753,
       "sha256": "6c9a03de26ed520ca4ebcbadb40d33c5ce55f2efd3fcf64f043d353a1b1e8788"
     },
     {
-      "path": "04_industrial_mbse_and_ops/sysml_v2_mbse.sysml",
+      "path": "views/04_industrial_mbse_and_ops/sysml_v2_mbse.sysml",
       "category": "04_industrial_mbse_and_ops",
       "kind": "standard",
       "bytes": 3018,
       "sha256": "b8915ffa61afc64d4381881dea28d3d1d0485e91627c7f4624cd8f0b123e7f56"
     },
     {
-      "path": "05_enterprise_views/INDEX.md",
+      "path": "views/05_enterprise_views/INDEX.md",
       "category": "05_enterprise_views",
       "kind": "markdown",
-      "bytes": 3049,
-      "sha256": "a0c2dd9c26ae4e7508b75cccd45dba8511e432b0ef482f837478db766730c879"
+      "bytes": 3038,
+      "sha256": "7dfc70395704165fb48cbdccd5921ff54b47cc0e8e1154a910ff75ec5503b91d"
     },
     {
-      "path": "05_enterprise_views/bpmn_swimlane.svg",
+      "path": "views/05_enterprise_views/bpmn_swimlane.svg",
       "category": "05_enterprise_views",
       "kind": "svg",
       "bytes": 11982,
       "sha256": "20d422d158cbd3c70c8290ed4cdba94129fbe26e315e73dc451fd82110e99517"
     },
     {
-      "path": "05_enterprise_views/call_graph.svg",
+      "path": "views/05_enterprise_views/call_graph.svg",
       "category": "05_enterprise_views",
       "kind": "svg",
       "bytes": 24338,
       "sha256": "fa26123b39c10977f0fb7276f1c68af02e5800ce21666e2640a940c26f8dcf8c"
     },
     {
-      "path": "05_enterprise_views/component_mesh.svg",
+      "path": "views/05_enterprise_views/component_mesh.svg",
       "category": "05_enterprise_views",
       "kind": "svg",
       "bytes": 13323,
       "sha256": "d447684578ee769d1a314d57ce0a4c14b3e50352ff2f60c11adaef8d2fa17250"
     },
     {
-      "path": "05_enterprise_views/dfd_data_flow.svg",
+      "path": "views/05_enterprise_views/dfd_data_flow.svg",
       "category": "05_enterprise_views",
       "kind": "svg",
       "bytes": 13526,
       "sha256": "40de7e84f7a0f60b1b61d17230b837fa142d2776f08f6ec31032c3a5396a125e"
     },
     {
-      "path": "05_enterprise_views/event_storming.svg",
+      "path": "views/05_enterprise_views/event_storming.svg",
       "category": "05_enterprise_views",
       "kind": "svg",
       "bytes": 13020,
       "sha256": "93ed98d9a81dff5b7fc8d9dc6c52efc4c93ca10ff8fc04c13fc219d219444a33"
     },
     {
-      "path": "05_enterprise_views/fault_tree_fta.svg",
+      "path": "views/05_enterprise_views/fault_tree_fta.svg",
       "category": "05_enterprise_views",
       "kind": "svg",
       "bytes": 11588,
       "sha256": "ad36298696cc0079117757e9f32116eb72d88a2676de1f4c3263a64f64d107c8"
     },
     {
-      "path": "06_contracts_and_targets/INDEX.md",
-      "category": "06_contracts_and_targets",
+      "path": "contracts/INDEX.md",
+      "category": "contracts",
       "kind": "markdown",
-      "bytes": 1176,
-      "sha256": "0878f4a8ecbbc75ab909e635b26c07d959b542731b08133d525097ce0f7ea886"
+      "bytes": 1285,
+      "sha256": "93e59960a76bfa23018aef29dd323ed0423c01e41bc26aab64f25aac9e6a1a76"
     },
     {
-      "path": "06_contracts_and_targets/client.d.ts",
-      "category": "06_contracts_and_targets",
+      "path": "../../contracts/client.d.ts",
+      "category": "contracts",
       "kind": "contract",
       "bytes": 4659,
       "sha256": "e5af237073321763e38ba6be264430cd86edbf563394c7a1ae26c574ee53506c"
     },
     {
-      "path": "06_contracts_and_targets/client.py",
-      "category": "06_contracts_and_targets",
+      "path": "../../contracts/client.py",
+      "category": "contracts",
       "kind": "contract",
       "bytes": 4785,
       "sha256": "088f68d5a5ea1db2c35b618d40314fbd5d03a3a1b739906d284955c920395e27"
     },
     {
-      "path": "06_contracts_and_targets/component.wit",
-      "category": "06_contracts_and_targets",
+      "path": "../../contracts/component.wit",
+      "category": "contracts",
       "kind": "contract",
       "bytes": 1473,
       "sha256": "2c018231bb79799226f688c66146769e7a3eb00808038aa55b21c5f46b1b9dee"
     },
     {
-      "path": "06_contracts_and_targets/embedded_no_std.rs",
-      "category": "06_contracts_and_targets",
+      "path": "../../contracts/embedded_no_std.rs",
+      "category": "contracts",
       "kind": "contract",
       "bytes": 5821,
       "sha256": "4d99871ce9806520be4f9ddc7823b3b37514b9784d7dfc313a9f3df444f1e700"
     },
     {
-      "path": "06_contracts_and_targets/openapi_3_1.json",
-      "category": "06_contracts_and_targets",
+      "path": "../../contracts/openapi_3_1.json",
+      "category": "contracts",
       "kind": "contract",
       "bytes": 21619,
       "sha256": "f46379f63ee0fc39fa839675c2705870927a865a079965ae4ae8806eb319b63c"
     },
     {
-      "path": "06_contracts_and_targets/perf_parity.md",
-      "category": "06_contracts_and_targets",
+      "path": "contracts/perf_parity.md",
+      "category": "contracts",
       "kind": "markdown",
       "bytes": 286,
       "sha256": "f836bfaf02de084d0bd3d1d3d2c81edaa0bea069325798300355d2859e21ba1d"
     },
     {
-      "path": "06_contracts_and_targets/service.proto",
-      "category": "06_contracts_and_targets",
+      "path": "../../contracts/service.proto",
+      "category": "contracts",
       "kind": "contract",
       "bytes": 4416,
       "sha256": "19950e8c23f44a87f445a507e6bff389c4bb0aeae1a87001c7df54c6fdd6d7e6"
     },
     {
-      "path": "06_contracts_and_targets/traceability_index.json",
-      "category": "06_contracts_and_targets",
+      "path": "contracts/traceability_index.json",
+      "category": "contracts",
       "kind": "contract",
       "bytes": 34517,
       "sha256": "d4a809b0fad40b9265ad76384018b0ee089c23fa0f3521ab6f4f1cc1fb3ba00c"
     },
     {
-      "path": "06_contracts_and_targets/wasm_policy.json",
-      "category": "06_contracts_and_targets",
+      "path": "contracts/wasm_policy.json",
+      "category": "contracts",
       "kind": "contract",
       "bytes": 1949,
       "sha256": "57504c2b9d6e2a185815ab7559f636f59aa1e0bf0709869e19b493c727c43787"
@@ -385,15 +385,18 @@
       "path": "README.md",
       "category": "root",
       "kind": "markdown",
-      "bytes": 12384,
-      "sha256": "ba3488d5a86540fb867a1b81d98c6460487f4b0700fbcf96d8057d6ea1893229"
+      "bytes": 766,
+      "sha256": "b5322c18c0f44b506c1dd24fed05e5befe82e58d2701508030390dc87965d14f"
     },
     {
       "path": "atlas/engineering_graphs.html",
       "category": "atlas",
       "kind": "html",
       "bytes": 851914,
-      "sha256": "76d943f2ddc19dca28316170e7fb94ab2d76186b93d7164948c5e6bf215d631d"
+      "sha256": "76d943f2ddc19dca28316170e7fb94ab2d76186b93d7164948c5e6bf215d631d",
+      "status": "on-demand",
+      "gitignored": true,
+      "regenerate_command": "giftc docs-sync"
     }
   ]
 }

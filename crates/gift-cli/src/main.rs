@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use gift_cli::{
     DEFAULT_FUEL, GIFTC_VERSION, cmd_bindgen, cmd_build, cmd_build_workspace, cmd_check,
     cmd_check_deep, cmd_doc, cmd_docs_sync, cmd_doctor, cmd_fmt, cmd_project, cmd_repro, cmd_run,
-    cmd_test_dst, cmd_verify_gfc1, cmd_workspace, lsp_v1_server,
+    cmd_test_dst, cmd_verify_gfc1, cmd_workspace, server,
 };
 use gift_v1_frontend::spine_stage1_cst_hir::SourceFile;
 

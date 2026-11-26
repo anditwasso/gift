@@ -77,9 +77,9 @@ fn scratch_dir(label: &str) -> PathBuf {
 /// 它们写于 v2.4 草案期（如用单个 `|` 表示和类型变体），在最终表层下会被词法层拒绝。
 /// 本清单是**棘轮**：修好一个就必须从清单里删除，否则测试失败——不允许静默扩大技术债。
 const KNOWN_NON_CONFORMANT: &[&str] = &[
-    "01_wall2_gfc1_verifier.gift",
-    "02_workspace_governance.gift",
-    "03_escrow_clearing_noether.gift",
+    "wall2_gfc1_verifier.gift",
+    "workspace_governance.gift",
+    "escrow_clearing_noether.gift",
 ];
 
 #[test]

@@ -1,4 +1,4 @@
-// crates/gift-client-wasm/js/gift_client_wasm.ts — Zero-dependency Wasm ABI wrapper (<50 LOC)
+// crates/gift-client-wasm/ts/index.ts — Zero-dependency Wasm ABI wrapper (<50 LOC)
 export interface GiftWasmAbi extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
   gift_scratch_ptr(): number;

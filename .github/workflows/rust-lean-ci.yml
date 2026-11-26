@@ -41,10 +41,13 @@ jobs:
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
 
+      - name: Run static SSOT & repository hygiene checks
+        run: python3 scripts/check_ssot.py
+
       - name: Check all workspace targets cleanly
         run: cargo check --workspace --all-targets --locked
 
-      - name: Run full workspace test suite (12 crates)
+      - name: Run full workspace test suite (11 crates)
         run: cargo test --workspace --locked
 
       - name: Build wasm32-unknown-unknown release and enforce <16 KiB budget
@@ -58,11 +61,12 @@ jobs:
           echo "gift_client_wasm.wasm size=${size_bytes} bytes (budget < 16384 bytes)"
           test "$size_bytes" -lt 16384
 
-      - name: Run giftc doctor & SSOT zero-drift verification
+      - name: Run giftc doctor & docs/generated SSOT zero-drift verification
         shell: bash
         run: |
           set -euo pipefail
           cargo run -p gift-cli --bin giftc --locked -- doctor
+          cargo run -p gift-cli --bin giftc --locked -- docs-sync . --out docs/generated
           cargo run -p gift-cli --bin giftc --locked -- docs-sync --verify-ssot .
 
   lean4-proofs:

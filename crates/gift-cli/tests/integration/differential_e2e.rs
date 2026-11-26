@@ -6,7 +6,7 @@
 //! 判据链（每一环都必须独立成立，不接受"总之一致就行"）：
 //!
 //! 1. `examples/basics/` 的**正例**在默认 `giftc check` 下零诊断；
-//! 2. 文件名含 `_reject_` 的**负例**各自命中其声明的诊断码——且该码必须在实现中存在，
+//! 2. `tests/ui/fail/reject_*.gift` 的**负例**各自命中其声明的诊断码——且该码必须在实现中存在，
 //!    不允许用"任意错误"充数；
 //! 3. 正例中带执行入口者，`giftc run`（HIR 参考解释器）与 `emit_rust0 → rustc → 运行`
 //!    （Rust-0 后端）给出**同一整数结果**。两个后端独立实现同一语义，任一漂移即失败。
@@ -25,6 +25,27 @@ use gift_v1_frontend::v27_unified_direct_lower::{emit_rust0, rename_decide};
 fn programs_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/basics")
+}
+
+
+fn negative_fixtures_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/ui/fail")
+}
+
+
+fn negative_programs() -> Vec<PathBuf> {
+    let dir = negative_fixtures_dir();
+    let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("读取 {} 失败: {e}", dir.display()))
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.extension().and_then(|s| s.to_str()) == Some("gift")
+                && name_of(p).starts_with("reject_")
+        })
+        .collect();
+    out.sort();
+    out
 }
 
 
@@ -49,18 +70,19 @@ fn name_of(path: &Path) -> String {
 
 
 fn is_negative(path: &Path) -> bool {
-    name_of(path).contains("_reject_")
+    let name = name_of(path);
+    name.starts_with("reject_") || name.contains("_reject_")
 }
 
 
 /// 负例文件名 → 期望诊断码。新增负例必须在此登记，否则下面的完备性断言会失败。
 const NEGATIVE_CODES: &[(&str, &str)] = &[
-    ("04_reject_at_attr.gift", "E-SYN-NO-AT-ATTR"),
-    ("05_reject_undeclared_effect.gift", "E-LOW-UNKNOWN-CALLEE"),
-    ("06_reject_type_mismatch.gift", "E-TYP-MISMATCH"),
-    ("08_reject_non_exhaustive_match.gift", "E-TYP-NON-EXHAUSTIVE-MATCH"),
-    ("13_reject_duration_unit.gift", "E-TYP-UNBOUND-VAR"),
-    ("14_reject_unknown_type.gift", "E-TYP-UNKNOWN-TYPE"),
+    ("reject_at_attr.gift", "E-SYN-NO-AT-ATTR"),
+    ("reject_undeclared_effect.gift", "E-LOW-UNKNOWN-CALLEE"),
+    ("reject_type_mismatch.gift", "E-TYP-MISMATCH"),
+    ("reject_non_exhaustive_match.gift", "E-TYP-NON-EXHAUSTIVE-MATCH"),
+    ("reject_duration_unit.gift", "E-TYP-UNBOUND-VAR"),
+    ("reject_unknown_type.gift", "E-TYP-UNKNOWN-TYPE"),
 ];
 
 
@@ -94,10 +116,7 @@ fn gate74_1_positive_programs_check_clean() {
 #[test]
 fn gate74_2_negative_programs_hit_declared_codes() {
     let mut seen: Vec<String> = Vec::new();
-    for path in programs() {
-        if !is_negative(&path) {
-            continue;
-        }
+    for path in negative_programs() {
         let name = name_of(&path);
         let expected = NEGATIVE_CODES
             .iter()

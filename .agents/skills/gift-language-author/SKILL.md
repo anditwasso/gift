@@ -5,7 +5,7 @@ description: 编写并修复符合 Gift v2.4+ 统一表层语法（ADR-068）的
 
 # Gift v2.4+ 语言编写规范
 
-编写或修改任何 `.gift` 源程序时，严格遵循本规范与 `ADR-068` 单一统一表层语法。
+编写或修改任何 `.gift` 源程序时，严格遵循本规范、`ADR-068` 单一统一表层语法及 `docs/spec/ref/` 下的机器可读参考契约（`grammar.ebnf`、`stdlib.sig`、`ast.schema.json`、`tokens.json`、`error_codes.json`）。
 
 ## 1. 统一表层语法（ADR-068）
 
@@ -26,7 +26,8 @@ description: 编写并修复符合 Gift v2.4+ 统一表层语法（ADR-068）的
 4. 使用裸位宽类型 `u64`/`i32`：改用语义化类型与 `unit`。
 5. 混用 `:` 缩进块：所有块体必须使用 `{ ... }` 包裹。
 
-## 4. `decide` 空洞两阶段工作流与自愈循环
+## 4. `decide` 空洞两阶段工作流与夹具归属
 
 1. 先定义 `Entity`/`unit`/`port`/`always`/`keep`/`never` 与 `rule` 骨架，未决体暂写为 `decide` 并通过 `giftc check`。
 2. 逐洞填充具体迁移逻辑，反复执行 `giftc check --llm-compact <file.gift>` 按 `code | file:line:col | counterexample | patch` 修复直至零诊断。
+3. **文件归属**：纯正向教学与参考蓝图置于 `examples/`（`basics/`、`workspaces/`、`blueprints/`）；预期报错的负向诊断用例置于 `tests/ui/fail/`；自举一致性压力模块置于 `tests/conformance/crucible/`，变更后执行 `python3 scripts/check_ssot.py` 校验隔离规则。

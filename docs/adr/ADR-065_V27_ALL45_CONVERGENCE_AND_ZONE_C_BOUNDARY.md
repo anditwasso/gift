@@ -37,7 +37,7 @@ ADR-065: Gift v2.7 全量 45 项收敛与 Zone C 防火墙边界锁定
 ## 6. 双语言控制面运维割裂：遗留 TypeScript SEC 控制面导致工具链依赖 Node/TS 运行时，难以提供纯 Rust 原子发布、Git worktree 隔离结算、5 阶段优雅排空与 GDPR 防复活 PITR。
 
 
-本 ADR 正式锁定 Gift v2.7 全量 45 项（#1–#45） 的最终架构收敛，作为 v2.7 合仓、门禁验收（gate65–gate72）与长期演进的唯一权威决策记录（SSOT）。
+本 ADR 正式锁定 Gift v2.7 全量 45 项（#1–#45） 的最终架构收敛，作为 v2.7 合仓、领域集成验收（现统一收归 `crates/gift-cli/tests/integration/`）与长期演进的唯一权威决策记录（SSOT）。
 
 
 ________________
@@ -62,7 +62,7 @@ Gift v2.7 通过 13 个并行 Track（Track01–Track12 + Track06-Fix） 与 4 �
 ### 2.3 工具链治理、数据语义与 Wire 协议闭环（Track10 / Track11 / Track12：#35–#45）
 * SSOT 与迁移工具（#35–#38）：ssot_sync.rs 执行 4 大硬失败门禁（Rust @spec 100%、文档 0 死链、Lean 56+ 模块 0-sorry、docs/spec/ref 4 件套 + .sync_lock.json 与 <= 800 Token llms.txt）；migrate_v24.rs 无损迁移 v2.3 -> v2.4；fmt_and_doctor.rs 提供 100 列 / 2 空格零配置格式化（侧车 TriviaMap）与 giftc doctor。
 * 双时态、演化与 CALM（#39–#41）：追加式双时态账本 + Belnap FOUR 四值逻辑 + Chisholm 义务追踪；双向 @schema_lens 保障 N-1/N+1 混合集群无损往返与非阻塞 PostgreSQL DDL；CALM 单调性静态分析自动插入最小 Epoch Seal 屏障。
-* Wire 协议与端到端门禁（#42–#45）：零 unsafe 字节级编解码器覆盖 GFC1 v2、GFI1 v2、GFTSPAN1、GSP2、GFCBOR1（含 5 重防 DoS 硬限）及 22 域密码学域分离注册表（11 项 Wall 2 SHA-256 + 11 项非 TCB BLAKE3）；gate65–gate72 与 verify_and_package_v27.sh 构成全链路发布闸口。
+* Wire 协议与端到端门禁（#42–#45）：零 unsafe 字节级编解码器覆盖 GFC1 v2、GFI1 v2、GFTSPAN1、GSP2、GFCBOR1（含 5 重防 DoS 硬限）及 22 域密码学域分离注册表（11 项 Wall 2 SHA-256 + 11 项非 TCB BLAKE3）；领域集成测试套件（`crates/gift-cli/tests/integration/`）与 `scripts/verify_all.sh` 构成全链路发布闸口。
 
 
 ________________
@@ -172,15 +172,15 @@ ________________
 ### 8.1 正向收益
 * 单一语言与单一主干：编译前端、形式化证明、Wall 2 审计、Wasm 客户端校验与 Day-2 控制面全栈统一于零 unsafe Rust 2024 + Lean 4.36.0，彻底消除 Node/TS 运行时依赖与双轨语法漂移。
 * 可证明的安全与确定性：Zone C 零污染与 Perceus 原地复用均具 Lean 4 机械化证明；1,000-seed DST、22 域密码学域分离与独立 3 依赖 Wall 2 构建起纵深防御闭环。
-### 8.2 强制验收门禁（gate65–gate72）
-* gate65：3 个自举 Crucible .gift 端到端编通 + Wall 2 Verifier 签发与篡改拒收；
-* gate66：1,000-seed 确定性仿真（DST）跨调度零分叉；
-* gate67：Mode 3 信息流污点（IFC）+ Zone C Panic 防火墙零污染压测；
-* gate68：DetIndexMap/SliceRef/Perceus 零堆分配与 no_std 16 KiB 栈验证；
-* gate69：SPEC-M6 Wasm < 16 KiB 体积与 StaleView<E> 4 态幂等验证；
-* gate70：gift-ops 原子发布 + GDPR PITR shred_tombstones 防复活验证；
-* gate71：giftc migrate + ssot_sync --verify-ssot 100% 覆盖与零死链门禁；
-* gate72：双时态 Chisholm + @schema_lens N-1/N+1 双向往返无损验证。
+### 8.2 强制领域验收门禁（统一收归 `crates/gift-cli/tests/integration/`）
+* 验收项 1（自举与 Wall 2）：3 个自举 Crucible `.gift`（`tests/conformance/crucible/`）端到端编通 + Wall 2 Verifier 签发与篡改拒收；
+* 验收项 2（确定性仿真）：1,000-seed 确定性仿真（DST）跨调度零分叉；
+* 验收项 3（安全与防火墙）：Mode 3 信息流污点（IFC）+ Zone C Panic 防火墙零污染压测；
+* 验收项 4（零堆分配与栈预算）：`DetIndexMap`/`SliceRef`/Perceus 零堆分配与 `no_std` 16 KiB 栈验证；
+* 验收项 5（Wasm 客户端）：`SPEC-M6` Wasm `< 16 KiB` 体积与 `StaleView<E>` 4 态幂等验证；
+* 验收项 6（运维与 PITR）：`gift-ops` 原子发布 + GDPR PITR `shred_tombstones` 防复活验证；
+* 验收项 7（迁移与 SSOT）：`giftc migrate` + `docs-sync --verify-ssot` 与 `scripts/check_ssot.py` 100% 覆盖与零死链门禁；
+* 验收项 8（双时态与模式透镜）：双时态 Chisholm + `@schema_lens` N-1/N+1 双向往返无损验证。
 
 
 本决策自 2026-11-26 起生效，作为 Gift v2.7 全量 45 项合仓与发布的不可变架构契约。

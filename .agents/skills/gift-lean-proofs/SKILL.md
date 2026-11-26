@@ -20,6 +20,7 @@ description: 适用于在 proofs/lean4/ 中编写、重构或审计 Gift Lean 4.
 - 顶层伞形入口：`proofs/lean4/Gift.lean`，仅导入七个领域聚合模块。
 - 领域聚合模块：`Gift/Core.lean`、`Gift/Frontend.lean`、`Gift/Semantics.lean`、`Gift/Distributed.lean`、`Gift/Security.lean`、`Gift/Wall2.lean`、`Gift/Integration.lean`。
 - 领域子目录：`proofs/lean4/Gift/{Core,Frontend,Semantics,Distributed,Security,Wall2,Integration}/`，新增模块须同步导入对应领域聚合文件。
+- 公理审计入口：`proofs/lean4/Audit/AxiomCheck.lean`，校验全部导入模块的公理白名单与安全性。
 
 ## 3. TCB 公理白名单与证明纪律
 
@@ -32,7 +33,8 @@ description: 适用于在 proofs/lean4/ 中编写、重构或审计 Gift Lean 4.
 cd proofs/lean4 && lake build
 cd proofs/lean4 && lake exe axiom-check
 bash scripts/verify_lean_zero_sorry.sh
+python3 scripts/check_ssot.py
 ```
 
-- 每次新增、迁移或修改模块后，同步更新 `proofs/THEOREM_INDEX.md`。
+- 每次新增、迁移或修改模块后，同步更新 `proofs/THEOREM_INDEX.md` 与 `proofs/README.md`，确保所有模块相对链接无断链。
 - 若运行环境未安装 Lean 工具链，明确声明未执行内核构建，禁止伪造通过结论。

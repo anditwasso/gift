@@ -7,12 +7,13 @@ description: 在 Gift 单体仓库中编写、修订或整合规范文档、架�
 
 在 Gift 单体仓库中新增、修改或重构任何规范、ADR 或工程文档时，严格执行以下指令。
 
-## 1. 四层单向 SSOT 权威链
+## 1. 四层单向 SSOT 权威链与目录分层
 
-所有仓库事实服从自顶向下的单向权威链：`Cargo.toml`/JSON/EBNF/Lean > `docs/spec/` 与 `docs/adr/` > `docs/generated/` > 自动生成投影。
+所有仓库事实服从自顶向下的单向权威链：`Cargo.toml` / `docs/spec/ref/`（`grammar.ebnf`、`stdlib.sig`、`ast.schema.json` 等）/ `contracts/` / Lean 4 > `docs/spec/` 与 `docs/adr/` > `docs/generated/` > 自动生成投影。
 
 - 每个概念注册表、状态台账与拓扑清单在全仓仅允许存在唯一归属文件。
 - 禁止跨文档复制粘贴 crate 列表、`LLM-1..10` 条目、`T-01..30` 清单或冻结数值，一律使用相对路径链接引用。
+- 遵循 Diataxis 文档分层（`docs/architecture/`、`docs/reference/`、`docs/guides/`、`docs/governance/`），将自动生成工程视图固定输出至 `docs/generated/`，对外发布的跨语言接口契约统一维护在 `contracts/`。
 - 合并新结论时，优先深度融合至既有权威文档，禁止新建零散平行副本。
 
 ## 2. 文档结构与命名规则

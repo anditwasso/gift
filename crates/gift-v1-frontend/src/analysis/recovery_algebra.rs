@@ -1,7 +1,7 @@
 // @spec(SPEC-M4)
 //! Gift Rust-0 (#21): 4 态结果格、5 级幂等格、8 条恢复代数律（R1–R8）与 6×6 嵌套矩阵静态检查器
 //!
-//! 可直接独立编译测试：`rustc --edition 2024 --test crates/gift-v1-frontend/src/recovery_algebra.rs`
+//! 可直接独立编译测试：`rustc --edition 2024 --test crates/gift-v1-frontend/src/analysis/recovery_algebra.rs`
 
 
 pub const E_REC_RETRY_NON_IDEMPOTENT: &str = "E-REC-RETRY-NON-IDEMPOTENT";

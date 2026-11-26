@@ -462,7 +462,7 @@
       "code": "E-SEC-ZONE-C-FFI-IN-ZONE-A",
       "domain": "E-SEC",
       "severity": "error",
-      "source": "gate65_to_gate72_v28_e2e.rs",
+      "source": "conformance_v28_e2e.rs",
       "aliases": ["E-ZON-FFI-IN-ZONE-A"],
       "description": "Raw unsafe, extern \"C\", #[link], or tokio:: construct is forbidden in Zone A core_m0 / dist_m2"
     },

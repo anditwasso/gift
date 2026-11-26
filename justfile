@@ -6,6 +6,11 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 ssot:
     python3 scripts/check_ssot.py
 
+# Refresh auto-generated projections under docs/generated and verify SSOT lock
+docs-sync:
+    cargo run --offline -p gift-cli --bin giftc -- docs-sync . --out docs/generated
+    cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot .
+
 # Run serial Rust workspace tests (safe for constrained containers)
 test-serial:
     CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1 cargo test --workspace --locked --jobs 1 -- --test-threads=1
@@ -25,4 +30,5 @@ proofs:
 
 # Run full repository verification pipeline
 verify:
+    python3 scripts/check_ssot.py
     bash scripts/verify_all.sh

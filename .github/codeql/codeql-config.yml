@@ -1,8 +1,8 @@
 name: "Gift CodeQL"
 
 paths-ignore:
-  - "legacy/**"
   - "docs/archive/**"
+  - "docs/generated/**"
   - "target/**"
 
 queries:

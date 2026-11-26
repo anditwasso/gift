@@ -3,7 +3,7 @@
   "authorities": {
     "rootGoals": "docs/reference/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md",
     "specs": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
-    "decisions": "docs/adr/ADR-066_Truth_Alignment_And_Conflict_Resolution.md"
+    "decisions": "docs/adr/ADR-066_TRUTH_ALIGNMENT_AND_CONFLICT_RESOLUTION.md"
   },
   "identities": {
     "G": {

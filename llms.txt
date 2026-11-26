@@ -1,5 +1,5 @@
 # Gift 语言唯一单仓导航图 (giftc docs-sync 自动投影，严禁手写)
-> 规模快照: 11 份规范(SSOT) | 57 个 Lean4 模块(1393 定理) | 12 Rust Crates | 53 Gates | 13 ADRs | 24 SVG
+> 规模快照: 11 份规范(SSOT) | 57 个 Lean4 模块(1393 定理) | 11 Rust Crates | 15 ADRs (ADR-056..070) | 24 SVG
 
 ## 单向主从权威链
 - [层1 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): 3 原语, 14+3+2 关键词, 44 LL(1), 14 Pratt, 16KiB 零运行时预算
@@ -12,12 +12,12 @@
 - [M7 Rust-0/Wall2](docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md): Rust-0子集宪法, 独立3依赖 gift-verifier, GFC1v2
 - [M8 16格闭包](docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md): 4x4=16格闭环, 30理论, 自举坩埚
 - [信息架构](docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md) | [ADR索引](docs/adr/README.md) | [层2 Lean4](proofs/lean4/) | [层3 Rust](crates/)
-- [层0 完备矩阵总表](docs/MASTER_STATUS_TABLE.md) | [ISO42010工程架构](docs/engineering/ARCHITECTURE_STANDARD.md)
+- [层0 完备矩阵总表](docs/MASTER_STATUS_TABLE.md) | [ISO42010工程架构](docs/architecture/ARCHITECTURE_STANDARD.md)
 
 ## 术语同义词映射表
 - `struct`/`class`/`design`/`entity` => `Entity+Law` (`UpperIdent`+`always`/`keep`/`never`)
 - `fn`/`def`/`lambda` => `Causal Rule` (`LowerIdent(...) = ...`) | `if` => `when`/`else`
 - `effect`/`capability`/`interface` => `port`/`bind` | `u8..i128` => `always`自动合成
-- 常用门禁: `cargo test --offline` | `giftc docs-sync --verify-ssot .` | `giftc doctor`
+- 常用门禁: `python3 scripts/check_ssot.py` | `cargo test --workspace --locked` | `giftc docs-sync . --out docs/generated` | `giftc docs-sync --verify-ssot .` | `giftc doctor`
 
-!! 历史隔离: docs/archive/ (含 Vol0-9 与 sec_original_design 1 / sec_alternatives 1) 与 legacy/sec-ts-control-plane/ 仅作只读溯源，严禁作为现行规范 !!
+!! 历史隔离: docs/archive/ 仅作只读溯源，严禁作为现行规范 !!

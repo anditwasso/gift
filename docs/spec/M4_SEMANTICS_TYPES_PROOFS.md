@@ -31,7 +31,7 @@ covers_goals: [G-05, G-06, G-07, G-08, G-10, G-11, G-14, G-15, G-19]
 | **恢复格** | `Ok` $\sqsubset$ `DomainErr` $\sqsubset$ `Retryable` $\sqsubset$ `FatalUnknown` | 取上界（更不确定） | `within d { ... }` 的静态结果类型即其具体化 `Outcome4<T, E>`；断连未知态落 `FatalUnknown` 并静态禁自动重试 |
 | **安全乘积格** | $\mathcal{C} \times \mathcal{I}$（保密性 × 完整性） | 分量各自取上界 | 污点传播与 `Untrusted<T>` 上抬按乘积格计算，禁跨分量抵消 |
 
-**实现现状（诚实边界）**：`Outcome4` 在 `crates/gift-v1-frontend/src/recovery_algebra.rs` 与 `crates/gift-v1-frontend/src/structured_concurrency_lowering.rs` 中**各有一份定义**，属重复实现，必须合并为单一权威类型后本节才算机检可用。
+**实现现状（诚实边界）**：`Outcome4` 在 `crates/gift-v1-frontend/src/analysis/recovery_algebra.rs` 与 `crates/gift-v1-frontend/src/analysis/structured_concurrency_lowering.rs` 中**各有一份定义**，属重复实现，必须合并为单一权威类型后本节才算机检可用。
 
 ### 2.1.1 `Outcome4` 四态的定序证明（为什么是 `Ok ⊑ Fail ⊑ Cancel ⊑ Halt`）
 
@@ -136,4 +136,4 @@ $$\texttt{Ok} \sqsubset \texttt{Fail} \sqsubset \texttt{Cancel} \sqsubset \textt
 - `[proves]` $\to$ `proofs/lean4/Gift/Distributed/Gift53_NoetherFrameAndAtomicityProof.lean`
 - `[proves]` $\to$ `proofs/lean4/Gift/Wall2/Gift54_Wall2Rust0AndEvidenceLattice.lean`
 - `[refines]` $\to$ `crates/gift-kernel-checker/src/rust0_ast_verifier.rs`
-- `[refines]` $\to$ `crates/gift-v1-frontend/src/final_paradigm_checker.rs`
+- `[refines]` $\to$ `crates/gift-v1-frontend/src/fuzzers/final_paradigm_checker.rs`

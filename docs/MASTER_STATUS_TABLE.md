@@ -51,12 +51,12 @@
 | 实测维度 | 自动统计数值 | 说明 / 诚实边界 |
 |---|---|---|
 | 层 1 规范文件数 (`docs/spec/*.md`) | **11** | 全部携带冻结 YAML Frontmatter 并受 BLAKE3 锁定 |
-| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **13** | 含 `ADR-056..065` 帕累托裁决与 `Rejected` 反例 |
+| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **16** | 含 `ADR-056..070` 帕累托裁决与 `Rejected` 反例 |
 | 层 2 Lean 4 模块数 (`proofs/lean4/*.lean`) | **57** | 合并 `Gift01`..`Gift57` + 44 产生式机检 |
 | 层 2 实测 `theorem`/`lemma` 总数 | **1393** | 非注释代码区实测 `0 sorry / 0 admit / 0 axiom` |
 | 宿主机 Lean 4.36.0 工具链实测状态 | **在位可用** | `已探测到 `lean` 可执行文件，可执行实机 typecheck` |
-| 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **12** | 全工作区强制 `#![forbid(unsafe_code)]` 与世界轮子复用 |
-| 层 3 集成门禁测试套件 (`gate*.rs`) | **53** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |
+| 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **11** | 全工作区强制 `#![forbid(unsafe_code)]` 与世界轮子复用 |
+| 层 3 集成门禁测试套件 (`gate*.rs` / `integration/*_e2e.rs`) | **29** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |
 | ISO/IEC/IEEE 42010 SVG 图谱 (`docs/generated/`) | **24** | 由 `giftc docs-sync --out` 生成的全套工程视图 |
 | Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |
-| 历史只读归档区 (`docs/archive/`) | **15** 文件 | 含 `Vol0–9`、历史控制面 正文 (1) 与替代草案 (1) |
+| 历史只读归档区 (`docs/archive/`) | **1** 文件 | 归档索引 `docs/archive/00_ARCHIVE_INDEX.md`（原 `sec` 正文 0、替代草案 0） |

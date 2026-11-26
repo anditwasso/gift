@@ -146,7 +146,7 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
             .and_then(|s| s.to_str())
             .is_some_and(|n| n.starts_with("ADR-") && n.ends_with(".md"))
     });
-    let total_svgs = count_files_recursive(&repo_root.join("docs").join("engineering"), |p| {
+    let total_svgs = count_files_recursive(&repo_root.join("docs").join("generated"), |p| {
         p.extension().and_then(|s| s.to_str()) == Some("svg")
     });
     let total_archive_docs = count_files_recursive(&repo_root.join("docs").join("archive"), |p| {
@@ -587,7 +587,10 @@ fn collect_rust_sources(
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        if rel_path.contains("/tests/gate") && rel_path.ends_with(".rs") {
+        if (rel_path.contains("/tests/gate")
+            || (rel_path.contains("/tests/integration/") && rel_path.ends_with("_e2e.rs")))
+            && rel_path.ends_with(".rs")
+        {
             gate_count += 1;
         }
         let raw = fs::read(&path).map_err(|e| format!("读取 {rel_path} 失败: {e}"))?;
@@ -1060,7 +1063,7 @@ fn render_master_status_table(
     let _ = writeln!(out, "| 实测维度 | 自动统计数值 | 说明 / 诚实边界 |");
     let _ = writeln!(out, "|---|---|---|");
     let _ = writeln!(out, "| 层 1 规范文件数 (`docs/spec/*.md`) | **{}** | 全部携带冻结 YAML Frontmatter 并受 BLAKE3 锁定 |", lock.total_specs);
-    let _ = writeln!(out, "| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **{}** | 含 `ADR-056..065` 帕累托裁决与 `Rejected` 反例 |", lock.total_adrs);
+    let _ = writeln!(out, "| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **{}** | 含 `ADR-056..070` 帕累托裁决与 `Rejected` 反例 |", lock.total_adrs);
     let _ = writeln!(out, "| 层 2 Lean 4 模块数 (`proofs/lean4/*.lean`) | **{}** | 合并 `Gift01`..`Gift57` + 44 产生式机检 |", lock.total_lean_modules);
     let _ = writeln!(out, "| 层 2 实测 `theorem`/`lemma` 总数 | **{}** | 非注释代码区实测 `0 sorry / 0 admit / 0 axiom` |", lock.total_theorems);
     let _ = writeln!(
@@ -1070,7 +1073,7 @@ fn render_master_status_table(
         if lock.host_lean_available { "已探测到 `lean` 可执行文件，可执行实机 typecheck" } else { "静态零 sorry/axiom/unsafe 审计通过；活体 Lean check 于缺工具链宿主诚实跳过" }
     );
     let _ = writeln!(out, "| 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **{}** | 全工作区强制 `#![forbid(unsafe_code)]` 与世界轮子复用 |", lock.total_crates);
-    let _ = writeln!(out, "| 层 3 集成门禁测试套件 (`gate*.rs`) | **{}** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |", lock.total_gates);
+    let _ = writeln!(out, "| 层 3 集成门禁测试套件 (`gate*.rs` / `integration/*_e2e.rs`) | **{}** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |", lock.total_gates);
     let _ = writeln!(out, "| ISO/IEC/IEEE 42010 SVG 图谱 (`docs/generated/`) | **{}** | 由 `giftc docs-sync --out` 生成的全套工程视图 |", lock.total_svgs);
     let _ = writeln!(out, "| Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |");
     let _ = writeln!(
@@ -1104,8 +1107,7 @@ pub fn verify_active_markdown_links(repo_root: &Path) -> Vec<String> {
     for dir_rel in [
         "docs/spec",
         "docs/adr",
-        "docs/engineering",
-        "docs/generated/00_constitution_and_adrs",
+        "docs/generated",
     ] {
         let dir = repo_root.join(dir_rel);
         if let Ok(entries) = fs::read_dir(&dir) {
@@ -1818,7 +1820,7 @@ mod tests {
         fs::create_dir_all(dir.join("docs/spec")).unwrap();
         fs::create_dir_all(dir.join("docs/adr")).unwrap();
         fs::create_dir_all(dir.join("docs/archive")).unwrap();
-        fs::create_dir_all(dir.join("docs/engineering")).unwrap();
+        fs::create_dir_all(dir.join("docs/generated")).unwrap();
         fs::create_dir_all(dir.join("proofs/lean4")).unwrap();
         fs::create_dir_all(dir.join("crates/gift-cli/src")).unwrap();
         fs::create_dir_all(dir.join("crates/gift-cli/tests")).unwrap();

@@ -12,10 +12,11 @@ description: 在 Gift 单一代码库中执行提交、PR、公开发布与归�
 - 严禁在源码、配置、注释或文档中保留任何盘符路径（`C:\`、`D:\` 等）及宿主机绝对路径前缀（`/mnt/`、`/home/`、`/Users/`、`/working_dir/`）。
 - 仅使用相对于仓库根目录的纯 ASCII 路径。
 
-## 2. 正向示例与负向测试严格隔离
+## 2. 目录分层与正负向测试严格隔离
 
 - 仅在 `examples/` 存放可独立通过校验并运行的 100% 正向示例程序（`basics/`、`workspaces/`、`blueprints/`）。
 - 严禁将任何 `reject_*` 或对抗性负向夹具混入 `examples/`；负向夹具统一置于 `tests/ui/fail/`，自举一致性套件置于 `tests/conformance/crucible/`。
+- 保持手写规范（`docs/spec/`、`docs/adr/`）与自动生成工程视图（`docs/generated/`）及对外跨语言契约（`contracts/`）物理分离，不遗留已退役的旧目录或单文件巨型静态图谱。
 
 ## 3. 洁净 Git 纪律与合规配置
 

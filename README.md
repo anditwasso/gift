@@ -12,7 +12,7 @@ Gift 是一门面向确定性执行与形式化可验证系统的编程语言及
 
 仓库严格区分已验证实现、规范文本与开放缺口（详见 [PROJECT_STATUS.md](PROJECT_STATUS.md) 与 [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md)）：
 
-- **已实现并验证**：11 个活跃 Rust 2024 crate、`proofs/lean4/` 下 57 个 Lean 4.36.0 模块，以及静态 SSOT 门禁。
+- **已实现并验证**：11 个活跃 Rust 2024 crate、`proofs/lean4/` 下 57 个 Lean 4.36.0 模块，以及 13 项静态 SSOT 门禁。
 - **已规范**：语言表层、核心语义、数字约束与架构决策记录于 [`docs/spec/`](docs/spec/00_CONSTITUTION_AND_NUMBERS.md) 与 [`docs/adr/`](docs/adr/README.md)。
 - **已知开放缺口**：`ADR-068` 所登记的 `GAP-01..03` 尚未完成闭环，具体范围与状态以总状态表为准。
 
@@ -22,9 +22,11 @@ Gift 是一门面向确定性执行与形式化可验证系统的编程语言及
 # 快速静态 SSOT 审计（文档、清单与状态一致性检查）
 python3 scripts/check_ssot.py
 
-# 全量本地验证（Rust 工作区 + Lean 4 证明与公理检查 + SSOT 静态门禁）
-bash scripts/verify_all.sh
+# 一键全量本地验证（静态 SSOT + Rust 工作区 + Wasm 体积门禁 + Lean 4 证明与公理检查）
+just verify
 ```
+
+完整分步说明见 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)。
 
 ## 文档与工程索引
 
@@ -39,6 +41,8 @@ bash scripts/verify_all.sh
 | [docs/architecture/ARCHITECTURE_STANDARD.md](docs/architecture/ARCHITECTURE_STANDARD.md) | 详细架构标准 |
 | [docs/guides/ARCHITECTURE_RUNBOOK.md](docs/guides/ARCHITECTURE_RUNBOOK.md) | 工程构建、验证与运维手册 |
 | [docs/reference/CLI_REFERENCE.md](docs/reference/CLI_REFERENCE.md) | `giftc` 命令行参考手册 |
+| [docs/generated/README.md](docs/generated/README.md) | 自动生成的只读工程投影与视图索引 |
+| [contracts/README.md](contracts/README.md) | 跨语言契约与目标接口绑定索引 |
 | [proofs/README.md](proofs/README.md) | Lean 4.36.0 形式化验证工程与定理索引 |
 | [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json) | 机读模块边界与依赖约束清单 |
 
