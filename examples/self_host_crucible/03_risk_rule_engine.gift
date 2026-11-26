@@ -111,7 +111,6 @@ decide evaluate_risk_rules(
 
 
   bind critical_rules = Set(["AML", "KYC", "SANCTION", "VELOCITY"])
-  bind empty_trace = [:]
   bind rule_weights = [
     "AML": 25,
     "KYC": 15,

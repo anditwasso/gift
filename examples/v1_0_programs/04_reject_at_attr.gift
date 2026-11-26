@@ -1,4 +1,0 @@
-@inline
-fn main() -> Int {
-    return 1;
-}

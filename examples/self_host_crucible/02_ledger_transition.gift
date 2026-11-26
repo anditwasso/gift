@@ -146,7 +146,6 @@ decide apply_transfer(
   )
   bind next_fee_pool = fee_pool
   bind tx_status = "PENDING"
-  bind empty_ext = [:]
   bind audit_tags = [
     "kind": "ledger_transfer",
     "rounding": "half_even",

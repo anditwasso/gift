@@ -201,7 +201,10 @@ impl<'a> CstBuilder<'a> {
 
     fn is_sync_point(item: &LosslessLexItem<'a>) -> bool {
         if item.class == LosslessTokenClass::Keyword
-            && matches!(item.text, "port" | "bind" | "unit" | "always" | "keep" | "never")
+            && matches!(
+                item.text,
+                "port" | "bind" | "unit" | "always" | "keep" | "never" | "decide" | "check" | "for"
+            )
         {
             return true;
         }
@@ -225,6 +228,9 @@ impl<'a> CstBuilder<'a> {
                     "port" => self.parse_top_decl(UnifiedSyntaxKind::PortDecl),
                     "bind" => self.parse_top_decl(UnifiedSyntaxKind::BindDecl),
                     "unit" => self.parse_top_decl(UnifiedSyntaxKind::UnitDecl),
+                    "decide" | "always" | "keep" | "never" => {
+                        self.parse_top_decl(UnifiedSyntaxKind::RuleDecl);
+                    }
                     _ => self.recover_sync_node(),
                 }
             } else if item.class == LosslessTokenClass::UpperIdent {

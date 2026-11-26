@@ -4,11 +4,13 @@ status: frozen
 cell: I1,I5->O1,O3/Safety+Pareto
 discipline: Compiler/Modularity
 axis: Referential-Locality
+owns_goals: [G-09]
+covers_goals: [G-02, G-09]
 ---
 
 # M3 · 名称作用域、模块化与演化规约（$\text{AST} \times \text{Graph}_{\text{pkg}} \to \text{HIR}$）
 
-> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，覆盖 `G-07`、`G-10`、`G-19`。
+> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)。主责 `G-09`（`GFCBOR1` 单射与 HoTT 双向下透镜迁移），协覆盖 `G-02`（静态绑定与作用域子域）。标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
 
 ## 1. `FE-03` 零字段遮蔽、局部栈纯度与前导 `_` 可见性
 1. **实体内零字段遮蔽**：参数或局部绑定严禁与所属实体字段同名（`E-SCOPE-FIELD-SHADOW`）。

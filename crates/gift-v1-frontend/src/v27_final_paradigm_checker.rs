@@ -736,7 +736,7 @@ impl<'a> FinalParadigmChecker<'a> {
                     self.diags.push(
                         UnifiedDiagnostic::error(
                             DiagDomain::Typ,
-                            "CHECK-ELSE-MUST-DIVERGE",
+                            "GUARD-MUST-BE-NEVER",
                             span.clone(),
                             format!(
                                 "`check cond else {{ ... }}` branch must diverge with type `Never`, got `{else_ty}`"
@@ -1052,7 +1052,7 @@ impl<'a> FinalParadigmChecker<'a> {
                             self.diags.push(
                                 UnifiedDiagnostic::error(
                                     DiagDomain::Typ,
-                                    "WHEN-NO-ELSE-NON-UNIT",
+                                    "WHEN-MISSING-ELSE",
                                     span.clone(),
                                     format!(
                                         "`when` without `else` must produce `Unit`, got `{then_ty}`"
@@ -1925,8 +1925,8 @@ mod tests {
         let codes: BTreeSet<String> = diags.iter().map(|d| d.code.full_code()).collect();
         assert!(codes.contains("E-VER-UNBOUNDED-FOR"));
         assert!(codes.contains("E-VER-LOOP-NON-TERMINATING"));
-        assert!(codes.contains("E-TYP-CHECK-ELSE-MUST-DIVERGE"));
-        assert!(codes.contains("E-TYP-WHEN-NO-ELSE-NON-UNIT"));
+        assert!(codes.contains("E-TYP-GUARD-MUST-BE-NEVER"));
+        assert!(codes.contains("E-TYP-WHEN-MISSING-ELSE"));
 
 
         // Valid `check ... else { diverge }` + valid unit `when` without `else`

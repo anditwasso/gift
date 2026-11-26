@@ -1,0 +1,13 @@
+// v2.4 Zone C 边界：v1.0 的 `effect` 已随 30 关键字表层删除；
+// 一切外部动作必须声明为 `port`，并带 `within` 超时预算。
+// 本文件只做静态检查（`giftc check`）：`run` 需要宿主绑定该端口，解释器会明确报告未绑定。
+port audit_write(x: Int) -> Int within 100ms
+
+decide audit_then_increment(x: Int) -> Int {
+    bind written = audit_write(x)
+    written + 1
+}
+
+decide main() -> Int {
+    audit_then_increment(41)
+}

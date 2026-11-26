@@ -300,7 +300,7 @@ fn gate64_4_live_docs_sync_verify_ssot_and_blake3_out_of_sync_detection() {
 
     fs::write(
         tmp.join("docs/spec/M1.md"),
-        "---\nid: SPEC-M1\nstatus: frozen\ncell: I1->O1/Safety\ndiscipline: PL\naxis: Determinism\n---\n# Original\n",
+        "---\nid: SPEC-M1\nstatus: frozen\ncell: I1->O1/Safety\ndiscipline: PL\naxis: Determinism\nowns_goals: []\ncovers_goals: []\n---\n# Original\n",
     )
     .unwrap();
     fs::write(

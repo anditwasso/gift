@@ -96,18 +96,27 @@ fn gate49_one_command_engineering_graph_projection_and_cli_suite() {
     // 3. `giftc fmt` formatting + `--check` idempotency
     let fmt_dir = make_temp_dir("fmt");
     let messy = fmt_dir.join("messy.gift");
+    // v2.4 表层：缩进故意写乱，注释必须逐字保留（`--legacy-ir` 已随 ADR-068 删除）。
     std::fs::write(
         &messy,
-        "use std.time;\nuse std.collections;\n// comment preserved\nfn main()->Int{\nreturn 1+2;\n}\n",
+        "// comment preserved
+unit Box(
+v: Int,
+)
+
+decide main() -> Int {
+b.v
+}
+",
     )
     .unwrap();
     let fmt_run = Command::new(giftc_bin())
-        .args(["fmt", messy.to_str().unwrap(), "--legacy-ir"])
+        .args(["fmt", messy.to_str().unwrap()])
         .output()
         .expect("run giftc fmt");
     assert!(fmt_run.status.success());
     let fmt_check = Command::new(giftc_bin())
-        .args(["fmt", messy.to_str().unwrap(), "--check", "--legacy-ir"])
+        .args(["fmt", messy.to_str().unwrap(), "--check"])
         .output()
         .expect("run giftc fmt --check");
     assert!(
@@ -136,13 +145,38 @@ fn gate49_one_command_engineering_graph_projection_and_cli_suite() {
     assert!(html_doc.contains("<!DOCTYPE html>"));
 
     // 5. `giftc test` multi-seed DST execution
+    //
+    // DST 的对象是 v1.0-unified 的 `spec`/`design` 模型（v2.4 没有这两个构造），
+    // 因此夹具必须写成 unified 表层；`demo_vault` 是 legacy 30 关键字，已被 ADR-068 拒绝。
+    let dst_fixture = make_temp_dir("dst").join("escrow3.gift");
+    std::fs::write(
+        &dst_fixture,
+        "Escrow3 {
+  buyer = 100
+  seller = 100
+  always 0 <= buyer && buyer <= 1000
+}
+
+main() = 0
+",
+    )
+    .unwrap();
     let test_run = Command::new(giftc_bin())
-        .args(["test", demo_vault.to_str().unwrap(), "--seeds", "50", "--legacy-ir"])
+        .args(["test", dst_fixture.to_str().unwrap(), "--seeds", "50"])
         .output()
         .expect("run giftc test");
     assert!(test_run.status.success());
     let test_json = String::from_utf8_lossy(&test_run.stdout);
-    assert!(test_json.contains("\"failed\": 0") || test_json.contains("\"failed\":0"));
+    // unified DST 的报告形态是 `{"ok":true,...,"summary":"... 0 failed"}`（legacy 的
+    // `"failed": 0` 字段已随 30 关键字表层删除），因此按实际契约断言两处。
+    assert!(
+        test_json.contains("\"ok\":true"),
+        "DST 报告必须标记 ok=true：{test_json}"
+    );
+    assert!(
+        test_json.contains("0 failed"),
+        "DST 报告必须显式声明零失败：{test_json}"
+    );
 
     // 6. `giftc repro` deterministic reproducible build attestation
     let r1 = Command::new(giftc_bin())

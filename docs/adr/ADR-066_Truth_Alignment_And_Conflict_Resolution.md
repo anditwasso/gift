@@ -39,7 +39,7 @@ axis: Conflict-Resolution
   1. **语言前端 / 语义分析 / 业务目录 / 文档脚本**：已被 **`~23.8 万行 Rust`（`gift-v1-frontend` `173,534` 行、`gift-author-kernel` `32,148` 行、`gift-cli` `13,151` 行等）+ `57` 个 Lean `4.36.0` 模块** 彻底重写超越；
   2. **自托管研发控制面 + GitHub CI 会话编排 + 宿主/环境管理**（`src/adapters/{self-hosting,verification,runtime-state,repository,providers,toolchain,...}/`、`src/bootstrap/development/`、`src/application/`、`src/execution/` 及 5 个编排 `.yml`，共 `1,044` 文件 / `~14 MB`）：目前 Rust 侧 [`crates/gift-ops`](../../crates/gift-ops/src/lib.rs)（`1,836` 行）仅实现了 4 个基础本地原语（`atomic_publish`、`worktree_settle`、`control_plane_rt`、`pitr_gdpr`），**尚未完成 `1:1` 迁移**。
 - **裁决结果**：**只读归档保留控制面参考，同时保持活跃工作流 100% 纯 Rust + Lean**：
-  - 将自托管控制面/GitHub CI/宿主环境管理的 `1,044` 个 TS 参考文件、5 个原 GitHub 编排工作流（`legacy/sec-ts-control-plane/workflows/`）、动态工作选择模板（`config-repository/`）与 11 份控制面设计规范（[`docs/archive/sec_control_plane_design/`](../archive/sec_control_plane_design/README.md)）作为只读归档保留，供后续分期迁入 `crates/gift-ops`；
+  - 将自托管控制面/GitHub CI/宿主环境管理的 `1,044` 个 TS 参考文件、5 个原 GitHub 编排工作流（`legacy/sec-ts-control-plane/workflows/`）、动态工作选择模板（`config-repository/`）与 11 份控制面设计规范（[`docs/archive/sec_control_plane_design/`](../archive/00_ARCHIVE_INDEX.md)）作为只读归档保留，供后续分期迁入 `crates/gift-ops`；
   - 彻底剪枝已被超越的旧 TS 语言编译器/业务目录/TS 测试（`src/compiler/`、`src/semantics/`、`catalog/`、`tests/`、`node_modules/`），活跃 `.github/workflows/` 仅保留纯 Rust + Lean CI（`rust-lean-ci.yml` + `codeql-analysis.yml`），严禁任何 Bun/TS 执行。
 
 ### 冲突 4：双作者前端边界（`gift-author-kernel` vs `gift-v1-frontend`）

@@ -285,7 +285,7 @@ impl LspServer {
             return Vec::new();
         };
 
-        let formatted = if !is_legacy_ir_source(src) {
+        let formatted = if (crate::detect_surface(src) != crate::Surface::Legacy) {
             gift_v1_frontend::unified_cst::format_unified_source(
                 src,
                 gift_v1_frontend::unified_cst::UnifiedFmtStyle::BracePrimary,
@@ -312,7 +312,7 @@ impl LspServer {
         let Some(src) = self.documents.get(&uri) else {
             return Vec::new();
         };
-        if is_legacy_ir_source(src) {
+        if (crate::detect_surface(src) == crate::Surface::Legacy) {
             return Vec::new();
         }
         if let Ok(rep) = gift_v1_frontend::unified_direct_lower::lower_unified_source_to_program(&uri, src) {
@@ -460,12 +460,11 @@ pub fn write_lsp_frame<W: Write>(writer: &mut W, payload: &str) -> io::Result<()
 // Gift v1 Document Diagnostics & Formatting
 // ============================================================================
 
-pub use crate::is_legacy_ir_source;
 
 /// Default Gift document checker combining Unified Gift direct frontend (FE-01..FE-07)
 /// and Legacy IR fallback diagnostics without shelling out.
 pub fn check_gift_document(src: &str) -> Vec<LspDiagnostic> {
-    if !is_legacy_ir_source(src) {
+    if (crate::detect_surface(src) != crate::Surface::Legacy) {
         return match gift_v1_frontend::unified_direct_lower::check_unified_gift("<lsp>", src) {
             Ok((_rep, _chk)) => Vec::new(),
             Err(errs) => {
@@ -923,7 +922,7 @@ fn lookup_hover_markdown(symbol: &str) -> Option<&'static str> {
 }
 
 fn lookup_unified_dynamic_hover(uri: &str, src: &str, line: usize, word: &str) -> Option<String> {
-    if is_legacy_ir_source(src) {
+    if (crate::detect_surface(src) == crate::Surface::Legacy) {
         return None;
     }
     match gift_v1_frontend::unified_direct_lower::check_unified_gift(uri, src) {

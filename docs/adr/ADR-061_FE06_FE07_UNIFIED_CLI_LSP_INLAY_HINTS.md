@@ -6,6 +6,10 @@ discipline: Toolchain/Systems-UX
 axis: Zero-Drift-Projection
 ---
 
+> **状态更新（ADR-068 取代第 1 条的一半）**：本 ADR 把"旧 30 关键字 IR"降级为 `--legacy-ir` 兼容标志；
+> `ADR-068` 已进一步**删除**该标志与整条 30 关键字表层（唯一拒绝码 `E-MIG-LEGACY-SURFACE-REMOVED`）。
+> 本文件保留原裁决文本作为历史记录，实施状态以 `ADR-068` 为准。
+
 # ADR-061：`FE-06` 统一 `giftc` CLI 与 `FE-07` 原生 LSP `textDocument/inlayHint`
 
 - **状态**：已裁决锁定（Accepted & Locked）

@@ -495,11 +495,50 @@ mod tests {
 
 
     fn http_get(addr: SocketAddr, path: &str) -> String {
-        let mut s = TcpStream::connect(addr).expect("connect");
-        let req = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        // 连接重试：`ControlPlaneServer::spawn` 在子线程内绑定监听套接字，返回时监听可能尚未就绪；
+        // 全量并行测试时调度延迟可达数百毫秒。此处以**有界**退避消除时序偶发，而不是放宽任何断言：
+        // 超过预算仍连不上即视为真实失败。
+        // 并行全量测试时子线程可能被调度饥饿数十秒；预算放宽到 30s 仍是有界等待，
+        // 超时即判真实失败，不放宽任何行为断言。
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        let mut s = loop {
+            match TcpStream::connect(addr) {
+                Ok(stream) => break stream,
+                Err(err) if std::time::Instant::now() < deadline => {
+                    let _ = err;
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(err) => panic!("控制面 {addr} 在 30s 预算内未开始监听：{err}"),
+            }
+        };
+        let req = format!("GET {path} HTTP/1.1
+Host: localhost
+Connection: close
+
+");
         s.write_all(req.as_bytes()).expect("write");
+        // 逐块读取：服务端以 `Connection: close` 收尾，高并发下关闭可能先于内核缓冲被读空，
+        // `read_to_string` 会把这种**正常收尾**报成 `ConnectionReset`。此处只把"对端关闭"
+        // 当作流结束，其余错误仍然失败——不放宽任何断言（状态行与载荷由调用方继续断言）。
         let mut resp = String::new();
-        s.read_to_string(&mut resp).expect("read");
+        let mut buf = [0u8; 4096];
+        loop {
+            match s.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => resp.push_str(&String::from_utf8_lossy(&buf[..n])),
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        std::io::ErrorKind::ConnectionReset
+                            | std::io::ErrorKind::ConnectionAborted
+                            | std::io::ErrorKind::UnexpectedEof
+                    ) =>
+                {
+                    break;
+                }
+                Err(err) => panic!("read: {err}"),
+            }
+        }
         resp
     }
 

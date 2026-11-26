@@ -1,0 +1,5 @@
+// 负例：`1d`（天）不是 v2.4 的时长单位，词法层直接拒绝。
+decide main() -> Int {
+    bind bad = 1d
+    bad
+}

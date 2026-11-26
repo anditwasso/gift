@@ -22,7 +22,7 @@
 //! 15. TypeArgs            -> '<' Type (',' Type)* ','? '>'
 //! 16. Block               -> '{' Stmt* '}'
 //! 17. Stmt                -> BindStmt | CheckStmt | ForStmt | WhenStmt | MatchStmt | ExprOrTransStmt
-//! 18. BindStmt            -> 'bind' Pattern (':' Type)? '=' Expr ';'?
+//! 18. BindStmt            -> 'bind' Pattern '=' Expr ';'?   （局部类型标注不属语言：可推导）
 //! 19. CheckStmt           -> 'check' Expr WithinClause? 'else' Block
 //! 20. ForStmt             -> 'for' Ident 'in' Expr ByClause? WithinClause? Block
 //! 21. ByClause            -> 'by' Expr
@@ -186,7 +186,6 @@ pub enum TransitionOp {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindStmt {
     pub pattern: Pattern,
-    pub ty: Option<CstType>,
     pub value: Expr,
     pub span: Span,
 }
@@ -900,12 +899,8 @@ impl<'a> Parser<'a> {
     fn parse_bind_stmt(&mut self) -> Option<BindStmt> {
         let kw = self.bump();
         let pattern = self.parse_pattern()?;
-        let ty = if self.peek_kind() == TokenKind::Colon {
-            self.bump();
-            Some(self.parse_type()?)
-        } else {
-            None
-        };
+        // 局部类型标注已被删除：`bind` 的类型 100% 由右侧表达式决定。
+        // 若此处见到 `:`，交给 `expect('=')` 产生明确的语法诊断，而不是静默忽略。
         self.expect(TokenKind::Eq, "`=`")?;
         let value = self.parse_expr()?;
         let mut span = kw.span.merge(value.span());
@@ -914,7 +909,6 @@ impl<'a> Parser<'a> {
         }
         Some(BindStmt {
             pattern,
-            ty,
             value,
             span,
         })

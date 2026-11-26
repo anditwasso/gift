@@ -350,7 +350,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 | 编号 | 算法 / 发明 | 层级 | 精确理论界 / SOTA 对标 | 覆盖需求 & 证明层级 |
 | :--- | :--- | :---: | :--- | :--- |
 | **`ALG-01`** | UTF-8 Stream-Safe NFC ($K \le 30$) + 零 Bidi 词法器（`INV-01`） | `[Tier-A]` | $\Theta(N)$ 下界；ASCII 快路径 | `GIFT-REQ-LEX-01` · **P1** (`Gift14`) |
-| **`ALG-02`** | 双模式 `{ ... }` / `:` LL(1)+Pratt + Rowan 容错 CST（`INV-01`） | `[Tier-A/B]` | $\Theta(N)$ 批处理（`error_recovering_cst` 待与 `omega_elaborator` 合一） | `GIFT-REQ-SYN-01` · **P1** (`Gift14`) |
+| **`ALG-02`** | 单一 `{ ... }` 块 LL(1)+Pratt + Rowan 容错 CST（`INV-01`） | `[Tier-A/B]` | $\Theta(N)$ 批处理（`error_recovering_cst` 待与 `omega_elaborator` 合一） | `GIFT-REQ-SYN-01` · **P1** (`Gift14`) |
 | **`ALG-03`** | 带 `flat_width` 记忆化的 Wadler-Lindig 规范 `{ ... }` 格式化器 | `[Tier-A]` | $O(N)$ 均摊（Bernardy 2017 为全局非贪心 SOTA） | `GIFT-REQ-SYN-02` · **P3** (100/300 例幂等) |
 | **`ALG-04`** | Tarjan SCC + 字典序 Kahn 模块链接器 | `[Tier-A]` | $O(V \log V + E)$（字典序排序下界） | `GIFT-REQ-SYN-03` · **P3** (`Gift12/19`) |
 | **`ALG-05`** | DK 双向推导 + Rank-1 HM MGU + 强制边界契约 | `[Tier-A]` | 合一 $O(N\alpha(N))$；HM DEXPTIME-complete（受实例化预算约束） | `GIFT-REQ-TYP-01` · **P1** (`Gift32/49`) |

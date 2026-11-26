@@ -12,7 +12,7 @@
 //! 5. 保留 FE-04 模块私有可见性（`_helper` -> `pub(crate)`）并输出确定性 Rust-0 源码。
 
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 
@@ -65,6 +65,34 @@ impl HirType {
     }
 
 
+    /// 是否含有未判定的成分（`Unknown` 或其参数含 `Unknown`）。
+    ///
+    /// 用于拒发「Rust 无法推断」的形态：`BTreeMap<_, _>` 这类注解在初始化式也给不出键值类型时
+    /// 必然 `E0282`，必须在降级期而不是在 `rustc` 那里失败。
+    pub fn has_unknown(&self) -> bool {
+        match self {
+            Self::Unknown => true,
+            Self::List(t) | Self::Set(t) => t.has_unknown(),
+            Self::Map(k, v) => k.has_unknown() || v.has_unknown(),
+            Self::Named(_, args) => args.iter().any(Self::has_unknown),
+            _ => false,
+        }
+    }
+
+
+    /// 是否为 Rust 侧的 `Copy` 类型。
+    ///
+    /// Gift 的值语义是「一切值可自由重复使用」，而 Rust 的 `String`/`Vec`/`BTreeMap`/结构体都会移动。
+    /// 因此发射器在**值位**必须对非 `Copy` 类型补 `.clone()`，否则第二次使用即为 `use of moved value`。
+    /// `Copy` 类型不加克隆是为了不引入无意义的 `i64.clone()`。
+    pub fn is_copy(&self) -> bool {
+        matches!(
+            self,
+            Self::Unit | Self::Never | Self::Bool | Self::Int | Self::Float | Self::Duration
+        )
+    }
+
+
     pub fn to_rust0(&self) -> String {
         match self {
             Self::Unit => "()".to_string(),
@@ -92,14 +120,54 @@ impl HirType {
 }
 
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HirModule {
-    pub items: Vec<HirItem>,
-    pub diagnostics: Vec<LowerDiagnostic>,
+/// 内建发散原语。与 `DirectLowerer::new` 登记的内建表必须逐字一致，
+/// 否则会出现"降级期认为有、发射期不存在"的悬空符号。
+pub const BUILTIN_DIVERGING: [&str; 4] = ["reject", "abort", "halt", "fail"];
+
+
+/// 纯方法注册表的唯一权威：`(接收者类型, 方法名, 实参数)` → 结果类型。
+///
+/// 设计纪律：**发射器只承认本表**。未登记的组合在降级期报
+/// [`E-LOW-UNSUPPORTED-METHOD`] 并终止，绝不把无法在 Rust 中成立的方法名带进发射阶段。
+/// 这样 `giftc check` 的通过才是 `giftc build` 可编译的充分条件，而不是两套互不相干的判据。
+///
+/// 语义契约（与 `SPEC-M4` §2.4 一致）：
+/// - `List.get(i)` 越界返回元素类型的零值，与 `Map.get(k)` 缺键同构 —— 二者都是**全函数**，
+///   越界不得作为控制流分支依赖（需要分支请用 `match` 或 `when` 与长度比较）。
+/// - 所有方法均为零可变接收者（`&recv`），与 FE-04「纯值方法」一致。
+fn resolve_pure_method(receiver: &HirType, method: &str, argc: usize) -> Option<HirType> {
+    use HirType::{Bool, Duration, Float, Int, List, Map, Set, Str};
+    let arity_ok = |n: usize| argc == n;
+    match (receiver, method) {
+        // 集合与序列共有的观察
+        (Set(_) | List(_), "contains") if arity_ok(1) => Some(Bool),
+        (Set(_) | List(_), "is_empty") if arity_ok(0) => Some(Bool),
+        (Set(_) | List(_), "len") if arity_ok(0) => Some(Int),
+        (Set(t), "to_list") | (List(t), "to_list") if arity_ok(0) => Some(List(t.clone())),
+        (Set(_), "is_disjoint") if arity_ok(1) => Some(Bool),
+        (List(t), "get") if arity_ok(1) => Some((**t).clone()),
+        // Map
+        (Map(k, _), "contains") if arity_ok(1) => Some(Bool),
+        (Map(_, _), "is_empty") if arity_ok(0) => Some(Bool),
+        (Map(_, _), "len") if arity_ok(0) => Some(Int),
+        (Map(_, v), "get") if arity_ok(1) => Some((**v).clone()),
+        // Str
+        (Str, "contains") if arity_ok(1) => Some(Bool),
+        (Str, "is_empty") if arity_ok(0) => Some(Bool),
+        (Str, "len") if arity_ok(0) => Some(Int),
+        // 到文本
+        (Int | Bool | Str | Float | Duration, "to_string") if arity_ok(0) => Some(Str),
+        // 接收者类型未知时无法判定，按未登记处理（宁可报错也不发射可疑代码）
+        _ => None,
+    }
 }
 
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HirModule {
+    pub items: Vec<HirItem>,
+    pub diagnostics: Vec<LowerDiagnostic>,
+}#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HirItem {
     Unit(HirUnit),
     Port(HirPort),
@@ -273,9 +341,100 @@ pub fn lower_program(program: &CstProgram) -> HirModule {
     for item in &program.items {
         items.push(lowerer.lower_item(item));
     }
-    HirModule {
+    let mut module = HirModule {
         items,
         diagnostics: lowerer.diagnostics,
+    };
+    // 类型名闭包校验：`HashMap` / `VaultEngine` 这类未声明名字必须在 `check` 期就被拒绝，
+    // 否则会一路进入发射器变成 `cannot find type`，把可诊断错误推迟到 rustc。
+    let unknown = unknown_type_names(&module);
+    for name in unknown {
+        module.diagnostics.push(LowerDiagnostic {
+            code: "E-TYP-UNKNOWN-TYPE",
+            message: format!(
+                "类型 `{name}` 未声明：v2.4 的类型宇宙只含内建原语（Unit/Never/Bool/Int/Float/Str/Duration/List/Set/Map）与本文件 `unit` 声明"
+            ),
+            span: Span::new(0, 0, 0, 0),
+        });
+    }
+    module
+}
+
+
+/// 收集模块中出现的、未声明的 `Named` 类型名。
+fn unknown_type_names(module: &HirModule) -> BTreeSet<String> {
+    const BUILTIN: [&str; 9] = [
+        "Unit", "Never", "Bool", "Int", "Float", "Str", "Duration", "List", "Set",
+    ];
+    let mut declared: BTreeSet<String> = BUILTIN.iter().map(|s| (*s).to_string()).collect();
+    declared.insert("Map".to_string());
+    for item in &module.items {
+        if let HirItem::Unit(u) = item {
+            declared.insert(u.name.clone());
+        }
+    }
+    let mut found: BTreeSet<String> = BTreeSet::new();
+    let mut visit_ty = |ty: &HirType, found: &mut BTreeSet<String>| {
+        match ty {
+            HirType::Named(name, args) => {
+                if !declared.contains(name) {
+                    found.insert(name.clone());
+                }
+                for a in args {
+                    walk_ty(a, &declared, found);
+                }
+            }
+            HirType::List(t) | HirType::Set(t) => walk_ty(t, &declared, found),
+            HirType::Map(k, v) => {
+                walk_ty(k, &declared, found);
+                walk_ty(v, &declared, found);
+            }
+            _ => {}
+        }
+    };
+    for item in &module.items {
+        match item {
+            HirItem::Unit(u) => {
+                for (_, ty) in &u.fields {
+                    visit_ty(ty, &mut found);
+                }
+            }
+            HirItem::Port(p) => {
+                for (_, ty) in &p.params {
+                    visit_ty(ty, &mut found);
+                }
+                visit_ty(&p.ret_ty, &mut found);
+            }
+            HirItem::Decide(d) => {
+                for (_, ty) in &d.params {
+                    visit_ty(ty, &mut found);
+                }
+                visit_ty(&d.ret_ty, &mut found);
+            }
+            HirItem::TopConst { ty, .. } => visit_ty(ty, &mut found),
+            HirItem::Invariant(_) => {}
+        }
+    }
+    found
+}
+
+
+fn walk_ty(ty: &HirType, declared: &BTreeSet<String>, found: &mut BTreeSet<String>) {
+    match ty {
+        HirType::Named(name, args) => {
+            if !declared.contains(name) {
+                found.insert(name.clone());
+            }
+            for a in args {
+                walk_ty(a, declared, found);
+            }
+        }
+        HirType::List(t) | HirType::Set(t) => walk_ty(t, declared, found),
+        HirType::Map(k, v) => {
+            walk_ty(k, declared, found);
+            walk_ty(v, declared, found);
+        }
+        _ => {}
     }
 }
 
@@ -283,6 +442,8 @@ pub fn lower_program(program: &CstProgram) -> HirModule {
 struct DirectLowerer {
     fn_ret_types: BTreeMap<String, HirType>,
     unit_fields: BTreeMap<String, BTreeMap<String, HirType>>,
+    /// `unit` 字段的**声明顺序**（位置实参绑定依据，不可由 `unit_fields` 的键序代偿）。
+    unit_field_order: BTreeMap<String, Vec<String>>,
     scopes: Vec<BTreeMap<String, HirType>>,
     loop_depth: u32,
     diagnostics: Vec<LowerDiagnostic>,
@@ -299,6 +460,7 @@ impl DirectLowerer {
         Self {
             fn_ret_types,
             unit_fields: BTreeMap::new(),
+            unit_field_order: BTreeMap::new(),
             scopes: vec![BTreeMap::new()],
             loop_depth: 0,
             diagnostics: Vec::new(),
@@ -333,6 +495,12 @@ impl DirectLowerer {
     }
 
 
+    /// 名字是否已绑定（与"绑定后类型未知"区分开）。
+    fn is_bound(&self, name: &str) -> bool {
+        self.scopes.iter().any(|scope| scope.contains_key(name))
+    }
+
+
     fn register_signatures(&mut self, items: &[CstItem]) {
         for item in items {
             match item {
@@ -341,6 +509,10 @@ impl DirectLowerer {
                     for f in &u.fields {
                         fields.insert(f.name.clone(), Self::lower_type(&f.ty));
                     }
+                    // 声明顺序必须单独保存：`unit_fields` 是 BTreeMap（按名排序），
+                    // 而位置实参 `Ctor(a, b)` 的绑定依据是**声明序**。
+                    self.unit_field_order
+                        .insert(u.name.clone(), u.fields.iter().map(|f| f.name.clone()).collect());
                     self.unit_fields.insert(u.name.clone(), fields);
                 }
                 CstItem::Port(p) => {
@@ -401,11 +573,7 @@ impl DirectLowerer {
             CstItem::Invariant(inv) => HirItem::Invariant(self.lower_invariant(inv)),
             CstItem::TopBind(b) => {
                 let value = self.lower_expr(&b.value);
-                let ty = b
-                    .ty
-                    .as_ref()
-                    .map(Self::lower_type)
-                    .unwrap_or_else(|| value.ty.clone());
+                let ty = value.ty.clone();
                 let name = match &b.pattern {
                     Pattern::Ident(n, _) => {
                         self.define_var(n.clone(), ty.clone());
@@ -524,13 +692,27 @@ impl DirectLowerer {
     fn lower_stmt(&mut self, stmt: &Stmt) -> (HirStmt, HirType) {
         match stmt {
             Stmt::Bind(BindStmt {
-                pattern, ty, value, ..
+                pattern, value, ..
             }) => {
                 let hir_val = self.lower_expr(value);
-                let resolved_ty = ty
-                    .as_ref()
-                    .map(Self::lower_type)
-                    .unwrap_or_else(|| hir_val.ty.clone());
+                // 唯一的类型来源是右侧表达式：语言里不存在局部类型标注。
+                let resolved_ty = hir_val.ty.clone();
+                // 空集合字面量自身不含元素类型证据。若又无显式注解，Rust 侧的
+                // `BTreeMap::new()` / `BTreeSet::from([])` 无法推断参数类型（E0282）。
+                // 这是语言层的真实歧义，必须在 `check` 期拒绝，而不是让 `build` 阶段崩在 rustc。
+                let is_empty_collection_literal = matches!(
+                    &hir_val.kind,
+                    HirExprKind::MapLit(v) if v.is_empty()
+                ) || matches!(&hir_val.kind, HirExprKind::SetLit(v) if v.is_empty())
+                    || matches!(&hir_val.kind, HirExprKind::ListLit(v) if v.is_empty());
+                if is_empty_collection_literal && resolved_ty.has_unknown() {
+                    self.diagnostics.push(LowerDiagnostic {
+                        code: "E-LOW-AMBIGUOUS-EMPTY-COLLECTION",
+                        message: "空集合字面量 `[:]`/`Set([])`/`[]` 缺少类型证据且无使用处可推断：请给它一个使用处（实参、字段初值、返回值），或删除这个无用绑定。v2.4 不要求局部类型标注，标注不是本诊断的解"
+                            .to_string(),
+                        span: value.span(),
+                    });
+                }
                 let hir_pat = self.lower_pattern(pattern, &resolved_ty);
                 (
                     HirStmt::Bind {
@@ -553,7 +735,7 @@ impl DirectLowerer {
                 // 强制校验：check cond else { e : Never }
                 if !hir_else.ty.is_never() {
                     self.diagnostics.push(LowerDiagnostic {
-                        code: "E-TYPE-CHECK-ELSE-NOT-NEVER",
+                        code: "E-TYP-GUARD-MUST-BE-NEVER",
                         message: format!(
                             "`check ... else {{ ... }}` 的 else 分支必须发散为 `Never`，实际类型为 `{}`",
                             hir_else.ty.to_rust0()
@@ -609,7 +791,7 @@ impl DirectLowerer {
                 (HirStmt::Expr(expr), ty)
             }
             Stmt::Match(m) => {
-                let expr = self.lower_match(m);
+                let expr = self.lower_match_checked(m);
                 let ty = expr.ty.clone();
                 (HirStmt::Expr(expr), ty)
             }
@@ -644,7 +826,7 @@ impl DirectLowerer {
                 // 无 else 的 when 必须为 Unit（或发散 Never）
                 if then_block.ty != HirType::Unit && !then_block.ty.is_never() {
                     self.diagnostics.push(LowerDiagnostic {
-                        code: "E-TYPE-WHEN-NO-ELSE-NON-UNIT",
+                        code: "E-TYP-WHEN-MISSING-ELSE",
                         message: format!(
                             "无 `else` 分支的 `when` 体必须为 `Unit` 类型，实际为 `{}`",
                             then_block.ty.to_rust0()
@@ -678,6 +860,35 @@ impl DirectLowerer {
             },
             ty,
         }
+    }
+
+
+    /// 带穷尽性义务的 `match` 降级。
+    ///
+    /// `Str` 在 v2.4 中是**开放类型**：任何有限个字面量分支都不能穷尽它，必须显式兜底
+    /// （`_` 或绑定变量）。此义务此前完全缺失，于是非穷尽匹配会一路发射成 Rust 侧
+    /// `non-exhaustive patterns`，把可诊断错误推迟到编译后端。
+    fn lower_match_checked(&mut self, m: &MatchExpr) -> HirExpr {
+        let expr = self.lower_match(m);
+        let HirExprKind::Match { scrutinee, arms } = &expr.kind else {
+            return expr;
+        };
+        let open = matches!(scrutinee.ty, HirType::Str);
+        let has_catch_all = arms.iter().any(|arm| {
+            matches!(
+                arm.pattern,
+                HirPattern::Wildcard | HirPattern::Ident(_)
+            )
+        });
+        if open && !has_catch_all {
+            self.diagnostics.push(LowerDiagnostic {
+                code: "E-TYP-NON-EXHAUSTIVE-MATCH",
+                message: "`match` 的被匹配值是 `Str`（开放类型），必须显式兜底：`_ => { .. }`"
+                    .to_string(),
+                span: m.span,
+            });
+        }
+        expr
     }
 
 
@@ -778,8 +989,19 @@ impl DirectLowerer {
                 kind: HirExprKind::Wildcard,
                 ty: HirType::Unknown,
             },
-            Expr::Ident { name, .. } => {
+            Expr::Ident { name, span } => {
                 let ty = self.lookup_var(name);
+                if !self.is_bound(name) {
+                    // 未绑定标识符此前被静默降级为 Unknown 类型的 `Var`，于是 `1d` 这类
+                    // "数字后紧跟非单位字母"会一路通过 `check`。必须在降级期点名。
+                    self.diagnostics.push(LowerDiagnostic {
+                        code: "E-TYP-UNBOUND-VAR",
+                        message: format!(
+                            "标识符 `{name}` 未绑定：既不是参数/局部绑定，也不是已声明函数。                             若本意是时长字面量，注意合法单位为 ns/us/ms/s/m（不含天 `d`）"
+                        ),
+                        span: *span,
+                    });
+                }
                 HirExpr {
                     kind: HirExprKind::Var(name.clone()),
                     ty,
@@ -828,6 +1050,50 @@ impl DirectLowerer {
             Expr::Binary { op, lhs, rhs, .. } => {
                 let hl = self.lower_expr(lhs);
                 let hr = self.lower_expr(rhs);
+                // 操作数义务：算术须两侧同为数值（或同为 `Duration`；`Str + Str` 允许拼接），
+                // 比较须同类型。此前这些义务无人承担，`10 + true` 会一路降到发射器才炸。
+                let numeric = |t: &HirType| {
+                    matches!(t, HirType::Int | HirType::Float | HirType::Duration)
+                };
+                let operands_ok = match op {
+                    BinaryOp::Add => {
+                        (numeric(&hl.ty) && numeric(&hr.ty))
+                            || (hl.ty == HirType::Str && hr.ty == HirType::Str)
+                    }
+                    BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
+                        numeric(&hl.ty) && numeric(&hr.ty)
+                    }
+                    BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => hl.ty == hr.ty,
+                    BinaryOp::Or | BinaryOp::And => {
+                        hl.ty == HirType::Bool && hr.ty == HirType::Bool
+                    }
+                    BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Range | BinaryOp::RangeInclusive => true,
+                };
+                if !operands_ok {
+                    self.diagnostics.push(LowerDiagnostic {
+                        code: "E-TYP-MISMATCH",
+                        message: format!(
+                            "运算符 `{}` 的操作数类型不相容：左侧 `{}`，右侧 `{}`",
+                            match op {
+                                BinaryOp::Add => "+",
+                                BinaryOp::Sub => "-",
+                                BinaryOp::Mul => "*",
+                                BinaryOp::Div => "/",
+                                BinaryOp::Rem => "%",
+                                BinaryOp::Lt => "<",
+                                BinaryOp::Le => "<=",
+                                BinaryOp::Gt => ">",
+                                BinaryOp::Ge => ">=",
+                                BinaryOp::Or => "||",
+                                BinaryOp::And => "&&",
+                                _ => "?",
+                            },
+                            hl.ty.to_rust0(),
+                            hr.ty.to_rust0()
+                        ),
+                        span: expr.span(),
+                    });
+                }
                 let ty = match op {
                     BinaryOp::Or
                     | BinaryOp::And
@@ -856,12 +1122,53 @@ impl DirectLowerer {
                 }
             }
             Expr::Call { callee, args, .. } => {
-                let lowered_args = self.lower_args(args);
-                let ty = self
-                    .fn_ret_types
-                    .get(callee)
-                    .cloned()
-                    .unwrap_or(HirType::Unknown);
+                let mut lowered_args = self.lower_args(args);
+                // 内建发散原语的规范元数是二元 `(code, detail)`：前导函数按此签名发射。
+                // 源侧允许只写诊断码，此处补齐，使 HIR 成为唯一形态（发射器无需特判）。
+                if BUILTIN_DIVERGING.contains(&callee.as_str()) {
+                    match lowered_args.len() {
+                        0 => {
+                            self.diagnostics.push(LowerDiagnostic {
+                                code: "E-LOW-DIVERGE-ARITY",
+                                message: format!(
+                                    "内建发散原语 `{callee}` 至少需要一个诊断码实参"
+                                ),
+                                span: expr.span(),
+                            });
+                        }
+                        1 => lowered_args.push((
+                            None,
+                            HirExpr {
+                                kind: HirExprKind::Literal(Literal::Str(String::new())),
+                                ty: HirType::Str,
+                            },
+                        )),
+                        2 => {}
+                        n => {
+                            self.diagnostics.push(LowerDiagnostic {
+                                code: "E-LOW-DIVERGE-ARITY",
+                                message: format!(
+                                    "内建发散原语 `{callee}` 至多接受二元 `(code, detail)`，实际 {n} 个"
+                                ),
+                                span: expr.span(),
+                            });
+                        }
+                    }
+                }
+                let ty = match self.fn_ret_types.get(callee) {
+                    Some(ty) => ty.clone(),
+                    None => {
+                        self.diagnostics.push(LowerDiagnostic {
+                            code: "E-LOW-UNKNOWN-CALLEE",
+                            message: format!(
+                                "调用 `{callee}(..)` 无对应声明：v2.4 只允许调用同文件的 `decide`、\
+                                 `port` 或内建发散原语（`reject`/`abort`/`halt`/`fail`）"
+                            ),
+                            span: expr.span(),
+                        });
+                        HirType::Unknown
+                    }
+                };
                 HirExpr {
                     kind: HirExprKind::Call {
                         callee: callee.clone(),
@@ -873,7 +1180,60 @@ impl DirectLowerer {
             Expr::Construct {
                 type_name, args, ..
             } => {
-                let fields = self.lower_args(args);
+                // 位置实参必须解析为声明字段名：Rust 结构体初始化不接受 `_0: ..` 占位。
+                let declared: Vec<String> = self
+                    .unit_field_order
+                    .get(type_name)
+                    .cloned()
+                    .unwrap_or_default();
+                let raw = self.lower_args(args);
+                let mut fields: Vec<(Option<String>, HirExpr)> = Vec::with_capacity(raw.len());
+                for (idx, (name, value)) in raw.into_iter().enumerate() {
+                    match name {
+                        Some(field) => {
+                            if !declared.is_empty() && !declared.iter().any(|k| *k == field) {
+                                self.diagnostics.push(LowerDiagnostic {
+                                    code: "E-LOW-UNKNOWN-CTOR-FIELD",
+                                    message: format!(
+                                        "`{type_name}` 没有字段 `{field}`；已声明字段：{}",
+                                        declared.join(", ")
+                                    ),
+                                    span: expr.span(),
+                                });
+                            }
+                            fields.push((Some(field), value));
+                        }
+                        None => match declared.get(idx) {
+                            Some(k) => fields.push((Some(k.clone()), value)),
+                            None => {
+                                self.diagnostics.push(LowerDiagnostic {
+                                    code: "E-LOW-CTOR-ARITY",
+                                    message: format!(
+                                        "`{type_name}` 只有 {} 个字段，构造时给出第 {} 个位置实参",
+                                        declared.len(),
+                                        idx + 1
+                                    ),
+                                    span: expr.span(),
+                                });
+                                fields.push((None, value));
+                            }
+                        },
+                    }
+                }
+                if !declared.is_empty() {
+                    for k in &declared {
+                        if !fields.iter().any(|(n, _)| n.as_deref() == Some(k.as_str())) {
+                            self.diagnostics.push(LowerDiagnostic {
+                                code: "E-LOW-MISSING-CTOR-FIELD",
+                                message: format!(
+                                    "`{type_name}` 构造缺少字段 `{k}`：v2.4 要求具名构造覆盖全部字段\
+                                     （不提供隐式默认值）"
+                                ),
+                                span: expr.span(),
+                            });
+                        }
+                    }
+                }
                 HirExpr {
                     kind: HirExprKind::Construct {
                         type_name: type_name.clone(),
@@ -890,10 +1250,21 @@ impl DirectLowerer {
             } => {
                 let hr = self.lower_expr(receiver);
                 let hargs = self.lower_args(args);
-                let ty = match method.as_str() {
-                    "contains" | "is_empty" => HirType::Bool,
-                    "len" => HirType::Int,
-                    _ => HirType::Unknown,
+                let ty = match resolve_pure_method(&hr.ty, method, hargs.len()) {
+                    Some(ty) => ty,
+                    None => {
+                        self.diagnostics.push(LowerDiagnostic {
+                            code: "E-LOW-UNSUPPORTED-METHOD",
+                            message: format!(
+                                "纯方法 `.{method}(..)` 未在注册表中登记：接收者 `{}`、实参 {} 个。\
+                                 可用方法见 `SPEC-M4` §2.4；自定义行为请写成顶层 `decide` 函数",
+                                hr.ty.to_rust0(),
+                                hargs.len()
+                            ),
+                            span: expr.span(),
+                        });
+                        HirType::Unknown
+                    }
                 };
                 HirExpr {
                     kind: HirExprKind::PureMethodCall {
@@ -978,7 +1349,7 @@ impl DirectLowerer {
                 }
             }
             Expr::When(w) => self.lower_when(w),
-            Expr::Match(m) => self.lower_match(m),
+            Expr::Match(m) => self.lower_match_checked(m),
         }
     }
 
@@ -999,6 +1370,32 @@ impl DirectLowerer {
 /// 将 HIR 降级输出为确定性 Rust-0 IR 源码文本。
 pub fn emit_rust0(module: &HirModule) -> String {
     let mut out = String::from("// Generated by Gift v2.4+ Direct Lowerer (Rust-0 IR)\n");
+
+    // 发散原语前导。它们在内建表中被登记为 `Never`，但此前从未被发射，
+    // 于是任何 `check ... else { reject(..) }` 的产物都必然 `cannot find function`。
+    // 用户若自行声明同名 `decide`/`port`，以用户声明为准（此处让路）。
+    let defined: BTreeSet<&str> = module
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            HirItem::Decide(d) => Some(d.name.as_str()),
+            HirItem::Port(p) => Some(p.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    for builtin in BUILTIN_DIVERGING {
+        if defined.contains(builtin) {
+            continue;
+        }
+        let _ = writeln!(
+            out,
+            "#[allow(dead_code)]
+fn {builtin}(code: String, detail: String) -> ! {{
+    panic!(\"[{{code}}] {{detail}}\")
+}}"
+        );
+    }
+
     for item in &module.items {
         emit_item(&mut out, item);
         out.push('\n');
@@ -1026,22 +1423,35 @@ fn emit_item(out: &mut String, item: &HirItem) {
             out.push_str("}\n");
         }
         HirItem::Port(p) => {
+            // Zone C 边界桩：必须**自包含**。
+            //
+            // 旧实现发射 `trait XPortBoundary` + `fn port_x<H: XPortBoundary>(host, ..)`，但
+            // 程序内的调用点写作裸名 `x(..)`，于是发射产物必然 `cannot find function x`。
+            // 现在按调用点的真实符号名发射一个桩：未绑定时 `unimplemented!()` 停在此处，
+            // 集成方以同名函数替换即完成注入（`ADR-068` §4 的 host 绑定契约）。
             let params: Vec<String> = p
                 .params
                 .iter()
                 .map(|(n, t)| format!("{}: {}", n, t.to_rust0()))
                 .collect();
             if let Some(w) = &p.within {
-                let _ = writeln!(out, "// port within: {}", fmt_expr(w));
+                let _ = writeln!(out, "/// Zone C 端口 `{}` 的超时预算（静态声明，运行期由宿主实施）。", p.name);
+                let _ = writeln!(out, "/// within: {}", fmt_expr(w));
             }
             let _ = writeln!(
                 out,
-                "{}fn port_{}({}) -> {} {{ todo!(\"port boundary\") }}",
+                "{}fn {}({}) -> {} {{",
                 vis_prefix(p.visibility),
                 p.name,
                 params.join(", "),
                 p.ret_ty.to_rust0()
             );
+            let _ = writeln!(
+                out,
+                "    unimplemented!(\"Zone C 端口 `{}` 尚未绑定宿主实现\")",
+                p.name
+            );
+            out.push_str("}\n");
         }
         HirItem::Decide(d) => {
             if let Some(w) = &d.within {
@@ -1055,14 +1465,24 @@ fn emit_item(out: &mut String, item: &HirItem) {
                 .iter()
                 .map(|(n, t)| format!("{}: {}", n, t.to_rust0()))
                 .collect();
-            let _ = writeln!(
-                out,
-                "{}fn {}({}) -> {} {{",
-                vis_prefix(d.visibility),
-                d.name,
-                params.join(", "),
-                d.ret_ty.to_rust0()
-            );
+            if d.ret_ty == HirType::Unknown {
+                let _ = writeln!(
+                    out,
+                    "{}fn {}({}) {{",
+                    vis_prefix(d.visibility),
+                    d.name,
+                    params.join(", ")
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "{}fn {}({}) -> {} {{",
+                    vis_prefix(d.visibility),
+                    d.name,
+                    params.join(", "),
+                    d.ret_ty.to_rust0()
+                );
+            }
             emit_block_body(out, &d.body, 1);
             out.push_str("}\n");
         }
@@ -1095,14 +1515,21 @@ fn emit_block_body(out: &mut String, block: &HirBlock, indent: usize) {
         let is_last = idx + 1 == block.stmts.len();
         match stmt {
             HirStmt::Bind { pattern, ty, value } => {
-                let _ = writeln!(
-                    out,
-                    "{}let mut {}: {} = {};",
-                    pad,
-                    fmt_pattern(pattern),
-                    ty.to_rust0(),
-                    fmt_expr(value)
-                );
+                let binding = fmt_pattern(pattern);
+                let rendered = fmt_expr(value);
+                if *ty == HirType::Unknown {
+                    // `let x: _ = ..` 不是合法 Rust：类型未判定时交给推断，不给注解。
+                    let _ = writeln!(out, "{pad}let mut {binding} = {rendered};");
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "{}let mut {}: {} = {};",
+                        pad,
+                        binding,
+                        ty.to_rust0(),
+                        rendered
+                    );
+                }
             }
             HirStmt::Check {
                 cond,
@@ -1126,9 +1553,30 @@ fn emit_block_body(out: &mut String, block: &HirBlock, indent: usize) {
                 if let Some(b) = fuel_bound {
                     let _ = writeln!(out, "{}let mut __fuel: i64 = {};", pad, fmt_expr(b));
                 }
+                // 区间 `a..b` 在类型上被归为 `List<Int>`，但它本身已是 Iterator，
+                // 不能再借出 `.iter()`；因此必须先按表达式形状判区间，再按容器类型分派。
+                let is_range = matches!(
+                    &iter.kind,
+                    HirExprKind::Binary {
+                        op: BinaryOp::Range | BinaryOp::RangeInclusive,
+                        ..
+                    }
+                );
+                let base = if is_range {
+                    fmt_expr(iter)
+                } else {
+                    match &iter.ty {
+                        // `for x in v` 会按值移出 Vec，后续再读 v 即失效；一律借出并克隆元素。
+                        HirType::List(_) | HirType::Set(_) => {
+                            format!("(&{}).iter().cloned()", fmt_expr(iter))
+                        }
+                        HirType::Map(_, _) => format!("(&{}).keys().cloned()", fmt_expr(iter)),
+                        _ => fmt_expr(iter),
+                    }
+                };
                 let iter_code = match step {
-                    Some(s) => format!("({}).step_by(({}) as usize)", fmt_expr(iter), fmt_expr(s)),
-                    None => fmt_expr(iter),
+                    Some(s) => format!("({base}).step_by(({}) as usize)", fmt_expr(s)),
+                    None => base,
                 };
                 let _ = writeln!(out, "{}for {} in {} {{", pad, var, iter_code);
                 if fuel_bound.is_some() {
@@ -1149,7 +1597,8 @@ fn emit_block_body(out: &mut String, block: &HirBlock, indent: usize) {
                     out,
                     "{}{} {} {};",
                     pad,
-                    fmt_expr(target),
+                    // 赋值左侧是 lvalue：绝不能克隆，否则对临时值赋值。
+                    fmt_place(target),
                     op_str,
                     fmt_expr(value)
                 );
@@ -1166,10 +1615,15 @@ fn emit_block_body(out: &mut String, block: &HirBlock, indent: usize) {
 }
 
 
+/// 模式位的字面量渲染。
+///
+/// 与表达式位不同：Rust 的 `match` 分支模式不接受任意表达式，`"x".to_string()` 会被判
+/// `expected a pattern, found an expression`。因此串字面量必须输出裸 `&str` 字面量，
+/// 并配合 [`fmt_match_scrutinee`] 把 `String` 被匹配值借出为 `&str`，两侧类型才闭合。
 fn fmt_pattern(pat: &HirPattern) -> String {
     match pat {
         HirPattern::Wildcard => "_".to_string(),
-        HirPattern::Literal(l) => fmt_literal(l),
+        HirPattern::Literal(l) => fmt_pattern_literal(l),
         HirPattern::Ident(n) => n.clone(),
         HirPattern::Construct { name, fields } => {
             let parts: Vec<String> = fields
@@ -1181,6 +1635,75 @@ fn fmt_pattern(pat: &HirPattern) -> String {
                 .collect();
             format!("{} {{ {} }}", name, parts.join(", "))
         }
+    }
+}
+
+
+fn fmt_pattern_literal(lit: &Literal) -> String {
+    match lit {
+        Literal::Str(s) => format!("{s:?}"),
+        other => fmt_literal(other),
+    }
+}
+
+
+/// `match` 被匹配值的渲染：`String` 必须 `.as_str()`，否则 `&str` 字面量模式类型不匹配。
+fn fmt_match_scrutinee(scrutinee: &HirExpr) -> String {
+    let rendered = fmt_expr(scrutinee);
+    match &scrutinee.ty {
+        HirType::Str => format!("({rendered}).as_str()"),
+        _ => rendered,
+    }
+}
+
+
+/// 位置（lvalue）渲染：赋值目标、方法接收者、字段/下标基座。
+///
+/// 与 [`fmt_expr`] 的唯一差别是**不做值克隆**：这些位置只被借出或写入，
+/// 克隆会要么产生对临时值的赋值（编译错误），要么把整容器复制一遍。
+fn fmt_place(expr: &HirExpr) -> String {
+    match &expr.kind {
+        HirExprKind::Var(n) => n.clone(),
+        HirExprKind::FieldAccess { receiver, field } => {
+            format!("{}.{}", fmt_place(receiver), field)
+        }
+        HirExprKind::Index { target, index } => {
+            format!("({})[({}) as usize]", fmt_place(target), fmt_expr(index))
+        }
+        // 其余形态是右值表达式，作为位置使用时只能整体求值（例如 `f().field`）。
+        _ => fmt_expr(expr),
+    }
+}
+
+
+/// 纯方法的 Rust 发射：逐条对应 [`resolve_pure_method`] 的登记项。
+///
+/// 此处不得出现「按方法名猜语义」的兜底分支——未登记的方法在降级期已被拒绝，
+/// 走到这里的组合必然是注册表内的确定形态。
+fn fmt_pure_method(receiver: &HirExpr, method: &str, args: &[(Option<String>, HirExpr)]) -> String {
+    let recv = fmt_place(receiver);
+    let a0 = args.first().map(|(_, e)| fmt_expr(e)).unwrap_or_default();
+    match (method, &receiver.ty) {
+        ("contains", HirType::Map(_, _)) => format!("(&{recv}).contains_key(&{a0})"),
+        ("contains", HirType::Str) => format!("((&{recv}).contains(({a0}).as_str()))"),
+        ("contains", _) => format!("((&{recv}).contains(&{a0}))"),
+        ("is_empty", _) => format!("(&{recv}).is_empty()"),
+        ("len", _) => format!("((&{recv}).len() as i64)"),
+        ("is_disjoint", _) => format!("(&{recv}).is_disjoint(&{a0})"),
+        ("to_list", HirType::List(_)) => format!("({recv}).clone()"),
+        ("to_list", _) => format!("(&{recv}).iter().cloned().collect::<Vec<_>>()"),
+        // `List.get(i)` 与 `Map.get(k)` 同为全函数：越界/缺键返回元素类型零值（`SPEC-M4` §2.4）。
+        ("get", HirType::Map(_, _)) => {
+            format!("(&{recv}).get(&{a0}).cloned().unwrap_or_default()")
+        }
+        ("get", _) => format!(
+            "{{ let __idx = ({a0}) as usize; (&{recv}).get(__idx).cloned().unwrap_or_default() }}"
+        ),
+        ("to_string", _) => format!("({recv}).to_string()"),
+        // 注册表与发射器必须同步演进；不匹配即为实现缺陷，宁可编译期显式失败也不静默产出。
+        _ => format!(
+            "compile_error!(\"E-LOW-EMITTER-DRIFT: 方法 `{method}` 已登记但发射器缺少对应分支\")"
+        ),
     }
 }
 
@@ -1202,7 +1725,14 @@ fn fmt_expr(expr: &HirExpr) -> String {
     match &expr.kind {
         HirExprKind::Literal(l) => fmt_literal(l),
         HirExprKind::Wildcard => "_".to_string(),
-        HirExprKind::Var(n) => n.clone(),
+        // 值位：Gift 的变量可无限次重复使用，Rust 侧非 `Copy` 类型必须克隆才能第二次读。
+        HirExprKind::Var(n) => {
+            if expr.ty.is_copy() {
+                n.clone()
+            } else {
+                format!("{n}.clone()")
+            }
+        }
         HirExprKind::Break => "break".to_string(),
         HirExprKind::Continue => "continue".to_string(),
         HirExprKind::Unary { op, expr } => {
@@ -1251,15 +1781,18 @@ fn fmt_expr(expr: &HirExpr) -> String {
             receiver,
             method,
             args,
-        } => {
-            let parts: Vec<String> = args.iter().map(|(_, e)| fmt_expr(e)).collect();
-            format!("(&{}).{}({})", fmt_expr(receiver), method, parts.join(", "))
-        }
+        } => fmt_pure_method(receiver, method, args),
         HirExprKind::FieldAccess { receiver, field } => {
-            format!("{}.{}", fmt_expr(receiver), field)
+            // 取字段用**位置**渲染，避免把接收者整体移走；非 `Copy` 字段再补克隆，
+            // 否则 `x.field` 会把 `field` 从 `x` 里移出，后续使用 `x` 即报 partial move。
+            let place = format!("{}.{}", fmt_place(receiver), field);
+            if expr.ty.is_copy() { place } else { format!("{place}.clone()") }
         }
         HirExprKind::Index { target, index } => {
-            format!("{}[{}]", fmt_expr(target), fmt_expr(index))
+            // Rust 序列下标类型为 `usize`，Gift 的 `Int` 是 `i64`：必须显式收敛，
+            // 否则 `[String] cannot be indexed by i64` 直接编译失败。
+            let place = format!("({})[({}) as usize]", fmt_place(target), fmt_expr(index));
+            if expr.ty.is_copy() { place } else { format!("{place}.clone()") }
         }
         HirExprKind::ListLit(elems) => {
             let parts: Vec<String> = elems.iter().map(fmt_expr).collect();
@@ -1296,7 +1829,7 @@ fn fmt_expr(expr: &HirExpr) -> String {
             buf
         }
         HirExprKind::Match { scrutinee, arms } => {
-            let mut buf = format!("match {} {{\n", fmt_expr(scrutinee));
+            let mut buf = format!("match {} {{\n", fmt_match_scrutinee(scrutinee));
             for arm in arms {
                 let _ = writeln!(buf, "    {} => {{", fmt_pattern(&arm.pattern));
                 emit_block_body(&mut buf, &arm.body, 2);
@@ -1305,5 +1838,132 @@ fn fmt_expr(expr: &HirExpr) -> String {
             buf.push('}');
             buf
         }
+    }
+}
+
+/// 把某个 `decide` 的声明与全部调用点一起改名。
+///
+/// 用途有二：
+/// 1. `giftc build` 需要把入口 `main` 暴露为 `gift_main`，避免与生成的 `bin/main.rs` 冲突；
+/// 2. 对拍门禁需要在一个文件里同时放下发射产物与合成的 `fn main()`，此时入口不能仍叫 `main`。
+///
+/// 只改 `Call.callee` 与声明名；`Port`/`Unit` 同名符号不在本函数职责内（改它们需要同步类型引用）。
+pub fn rename_decide(module: &mut HirModule, from: &str, to: &str) {
+    for item in &mut module.items {
+        match item {
+            HirItem::Decide(d) => {
+                if d.name == from {
+                    d.name = to.to_string();
+                }
+                rename_block(&mut d.body, from, to);
+            }
+            HirItem::Invariant(inv) => rename_block(&mut inv.body, from, to),
+            HirItem::TopConst { value, .. } => rename_expr(value, from, to),
+            HirItem::Unit(_) | HirItem::Port(_) => {}
+        }
+    }
+}
+
+
+fn rename_block(block: &mut HirBlock, from: &str, to: &str) {
+    for stmt in &mut block.stmts {
+        match stmt {
+            HirStmt::Bind { value, .. } => rename_expr(value, from, to),
+            HirStmt::Check {
+                cond, else_block, ..
+            } => {
+                rename_expr(cond, from, to);
+                rename_block(else_block, from, to);
+            }
+            HirStmt::BoundedFor {
+                iter,
+                step,
+                fuel_bound,
+                body,
+                ..
+            } => {
+                rename_expr(iter, from, to);
+                if let Some(s) = step {
+                    rename_expr(s, from, to);
+                }
+                if let Some(b) = fuel_bound {
+                    rename_expr(b, from, to);
+                }
+                rename_block(body, from, to);
+            }
+            HirStmt::StateTransition { target, value, .. } => {
+                rename_expr(target, from, to);
+                rename_expr(value, from, to);
+            }
+            HirStmt::Expr(e) => rename_expr(e, from, to),
+        }
+    }
+}
+
+
+fn rename_expr(expr: &mut HirExpr, from: &str, to: &str) {
+    match &mut expr.kind {
+        HirExprKind::Call { callee, args } => {
+            if callee == from {
+                *callee = to.to_string();
+            }
+            for (_, a) in args {
+                rename_expr(a, from, to);
+            }
+        }
+        HirExprKind::Construct { fields, .. } => {
+            for (_, e) in fields {
+                rename_expr(e, from, to);
+            }
+        }
+        HirExprKind::PureMethodCall { receiver, args, .. } => {
+            rename_expr(receiver, from, to);
+            for (_, a) in args {
+                rename_expr(a, from, to);
+            }
+        }
+        HirExprKind::FieldAccess { receiver, .. } => rename_expr(receiver, from, to),
+        HirExprKind::Index { target, index } => {
+            rename_expr(target, from, to);
+            rename_expr(index, from, to);
+        }
+        HirExprKind::Unary { expr: inner, .. } => rename_expr(inner, from, to),
+        HirExprKind::Binary { lhs, rhs, .. } => {
+            rename_expr(lhs, from, to);
+            rename_expr(rhs, from, to);
+        }
+        HirExprKind::ListLit(items) | HirExprKind::SetLit(items) => {
+            for i in items {
+                rename_expr(i, from, to);
+            }
+        }
+        HirExprKind::MapLit(entries) => {
+            for (k, v) in entries {
+                rename_expr(k, from, to);
+                rename_expr(v, from, to);
+            }
+        }
+        HirExprKind::When {
+            cond,
+            then_block,
+            else_block,
+        } => {
+            rename_expr(cond, from, to);
+            rename_block(then_block, from, to);
+            if let Some(b) = else_block {
+                rename_block(b, from, to);
+            }
+        }
+        HirExprKind::Match { scrutinee, arms } => {
+            rename_expr(scrutinee, from, to);
+            for arm in arms {
+                rename_block(&mut arm.body, from, to);
+            }
+        }
+        HirExprKind::Literal(_)
+        | HirExprKind::Wildcard
+        | HirExprKind::Var(_)
+        | HirExprKind::Break
+        | HirExprKind::Continue => {}
     }
 }

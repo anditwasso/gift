@@ -128,7 +128,6 @@ decide scan_token_stream(
     last_kind: "NONE",
     halted: false,
   )
-  bind empty_meta = [:]
   bind counts = [
     "KW": 0,
     "IDENT": 0,

@@ -133,69 +133,447 @@ fn sanitize_crate_name(path: &Path) -> String {
     out
 }
 
-/// Runs Stage 0 surface ergonomics desugaring (pipes `|>`, generic functions & records,
-/// record spreads, leading-dot `.Variant`, N-ary `spec conserves`, or-patterns, guards).
+/// 源文件所属表层。
 ///
-/// Falls back to the original source if Stage 0 returns an error so Stage 1 `parse`
-/// emits the canonical `FrontendDiag` structure expected by `CheckReport` callers.
-fn desugar_stage0(src: &str) -> String {
-    match gift_v1_frontend::surface_desugarer::desugar_surface_gift(src) {
-        Ok(report) => report.canonical_source,
-        Err(_) => src.to_string(),
-    }
+/// 判别规则是**单 Token、零回溯**的：只看首个判决性顶层关键字。
+/// `port` / `bind` / `always` / `keep` / `never` 在两条现役管线上同名，故不用作判据；
+/// `spec` / `design` / `effect` 亦两侧同名，跳过并继续向下找。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Surface {
+    /// v2.4+ 原生表层（`unit` / `decide` / `port` / 不变式）。
+    V24,
+    /// v1.0-unified 表层（`Entity` / `rule` / `record` / `enum`）。
+    Unified,
+    /// 已删除的 30 关键字表层（`fn` / `module` / `let` / `+?` …）。
+    Legacy,
 }
 
-/// Desugars (Stage 0), parses, and type/effect/ownership-checks a `.gift` file.
-///
-/// Returns `Ok(formatted_output)` when the file passes with zero diagnostics,
-/// or `Err(formatted_output)` containing the exact diagnostic codes when parsing
-/// or semantic checking fails.
-/// 判断输入是否显式使用已降级的旧版 30 关键字内部 IR 语法。
-pub fn is_legacy_ir_source(src: &str) -> bool {
-    if src.contains("+?") || src.contains("-?") || src.contains("*?") || src.contains("/*") {
-        return true;
+
+/// 判定源文件表层。规则见 [`Surface`] 文档；无法判定时按 v2.4 处理。
+pub fn detect_surface(src: &str) -> Surface {
+    // 关键：运算符判定必须只看**代码**。注释里谈论 `+?` 不应把整份文件判成 legacy
+    // （本仓库的示例文件恰恰在注释里解释这一历史语法）。
+    let code_only: String = src
+        .lines()
+        .map(code_skeleton)
+        .collect::<Vec<_>>()
+        .join("\n");
+    if code_only.contains("+?") || code_only.contains("-?") || code_only.contains("*?") {
+        return Surface::Legacy;
     }
-    for raw_line in src.lines() {
-        let t = raw_line.trim_start();
-        if t.starts_with("//") || t.starts_with('#') || t.is_empty() {
+    for raw in src.lines() {
+        let t = raw.trim_start();
+        if t.is_empty() || t.starts_with("//") || t.starts_with('#') {
             continue;
         }
         let rest = t.strip_prefix("pub ").unwrap_or(t);
-        if [
-            "fn ", "design ", "module ", "effect ", "spec ", "type ", "let ", "var ", "use ",
-            "handle ",
-        ]
-        .iter()
-        .any(|kw| rest.starts_with(kw))
+        let head: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        // unified 的顶层记录声明写作 `Name { field = ... }` / `Name = { ... }`：
+        // 首个判决性记号是**大写标识符**，其后紧跟 `{` 或 `=`。v2.4 的顶层项只能以
+        // `unit`/`port`/`decide`/不变式/`bind` 开头，因此这一判别不会误伤。
+        let after_head = rest[head.len()..].trim_start();
+        if head
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_uppercase())
+            && (after_head.starts_with('{') || after_head.starts_with('='))
         {
-            return true;
+            return Surface::Unified;
+        }
+        match head.as_str() {
+            "Entity" | "rule" | "record" | "enum" => return Surface::Unified,
+            "unit" | "decide" => return Surface::V24,
+            "fn" | "module" | "let" | "use" | "var" | "handle" | "type" => {
+                return Surface::Legacy;
+            }
+            _ => {}
         }
     }
-    false
+    Surface::V24
 }
 
-fn format_legacy_ir_error(file_label: &str, json: bool) -> Result<String, String> {
+
+/// 30 关键字表层已删除的**唯一**拒绝点。
+///
+/// 用 `E-MIG-LEGACY-SURFACE-REMOVED` 而不是「语法错误」，是为了让迁移者拿到确定结论：
+/// 这不是写错了一个字符，而是整条表层已被 `ADR-068` 删除。
+fn legacy_surface_removed(file_label: &str, json: bool) -> Result<String, String> {
     let report = CheckReport {
         ok: false,
         file: file_label.to_string(),
         diagnostic_count: 1,
         diagnostics: vec![CheckDiagnostic {
-            code: "E-IR-LEGACY-REQUIRES-FLAG".to_string(),
-            message: "legacy 30-keyword syntax is demoted to internal compatibility IR; pass `--legacy-ir` or rewrite in Unified Gift".to_string(),
+            code: "E-MIG-LEGACY-SURFACE-REMOVED".to_string(),
+            message: "30 关键字表层（fn / module / let / +? 等）已按 ADR-068 删除；                      请改用 v2.4 表层（unit / decide / port）或 v1.0-unified（Entity / rule）"
+                .to_string(),
         }],
+    };
+    Err(format_check_report(&report, json)?)
+}
+
+
+/// 在 v2.4+ 原生管线上编译源码：lex → parse → lower，任一段有诊断即返回渲染后的错误。
+///
+/// 这是 `check` / `build` / `run` 三个命令的共同前置，保证三者对同一文件给出**同一份**诊断。
+pub fn compile_v24(
+    file_label: &str,
+    src: &str,
+) -> Result<gift_v1_frontend::v27_unified_direct_lower::HirModule, String> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    let lex_out = gift_v1_frontend::v27_unified_lexer::lex(src);
+    for d in &lex_out.diagnostics {
+        found.push((d.code.to_string(), d.message.clone()));
+    }
+    let mut module = None;
+    if found.is_empty() {
+        let cst = gift_v1_frontend::v27_unified_cst::parse(&lex_out.tokens);
+        for d in &cst.diagnostics {
+            found.push((d.code.to_string(), d.message.clone()));
+        }
+        if found.is_empty() {
+            let hir = gift_v1_frontend::v27_unified_direct_lower::lower_program(&cst);
+            for d in &hir.diagnostics {
+                found.push((d.code.to_string(), d.message.clone()));
+            }
+            if found.is_empty() {
+                module = Some(hir);
+            }
+        }
+    }
+    let _ = file_label;
+    match module {
+        Some(m) => Ok(m),
+        None => Err(found
+            .into_iter()
+            .map(|(code, message)| format!("[{code}] {message}"))
+            .collect::<Vec<_>>()
+            .join("
+")),
+    }
+}
+
+
+/// 以 v2.4+ 原生管线检查源码：`v27_unified_lexer` → `v27_unified_cst` → `v27_unified_direct_lower`。
+pub fn cmd_check_v24(path: &Path, json: bool) -> Result<String, String> {
+    let src = read_bounded_utf8(path)?;
+    let file_label = path.display().to_string();
+    match compile_v24(&file_label, &src) {
+        Ok(_) => {
+            let report = CheckReport {
+                ok: true,
+                file: file_label,
+                diagnostic_count: 0,
+                diagnostics: Vec::new(),
+            };
+            format_check_report(&report, json)
+        }
+        Err(rendered) => Err(render_v24_failure(&file_label, &rendered, json)?),
+    }
+}
+
+
+/// 把 `[CODE] message` 行列表还原为结构化报告后渲染。
+fn render_v24_failure(
+    file_label: &str,
+    rendered: &str,
+    json: bool,
+) -> Result<String, String> {
+    let mut found: Vec<CheckDiagnostic> = Vec::new();
+    for line in rendered.lines() {
+        if let Some(rest) = line.strip_prefix('[') {
+            if let Some((code, message)) = rest.split_once("] ") {
+                found.push(CheckDiagnostic {
+                    code: code.to_string(),
+                    message: message.to_string(),
+                });
+                continue;
+            }
+        }
+        if !line.is_empty() {
+            found.push(CheckDiagnostic {
+                code: "E-V24-UNCATEGORIZED".to_string(),
+                message: line.to_string(),
+            });
+        }
+    }
+    let report = CheckReport {
+        ok: false,
+        file: file_label.to_string(),
+        diagnostic_count: found.len(),
+        diagnostics: found,
     };
     format_check_report(&report, json)
 }
 
-/// Checks a Unified Gift source file via direct CST -> AST lowering + Wall-2 verification.
-/// Rejects demoted 30-keyword legacy syntax unless [`cmd_check_legacy`] / `--legacy-ir` is used.
+
+/// 检查入口：按 [`detect_surface`] 分派到现役管线，legacy 表层给出唯一拒绝码。
 pub fn cmd_check(path: &Path, json: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
+    match detect_surface(&src) {
+        Surface::Legacy => legacy_surface_removed(&path.display().to_string(), json),
+        Surface::Unified => cmd_check_unified(path, json),
+        Surface::V24 => cmd_check_v24(path, json),
+    }
+}
+
+/// v2.4+ 构建：把 HIR 发射为可直接 `cargo build` 的 Rust crate。
+///
+/// 产物结构与 v1.0 路径保持同一契约（`Cargo.toml` + `src/lib.rs` + `src/main.rs`），
+/// 使 `gate41` 一类"构建产物必须被 rustc 接受"的断言对新表层同样成立。
+pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
+    let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
-    if is_legacy_ir_source(&src) {
-        return Err(format_legacy_ir_error(&file_label, json)?);
+    let module = compile_v24(&file_label, &src)?;
+    let rust_body = gift_v1_frontend::v27_unified_direct_lower::emit_rust0(&module);
+    let pkg_name = sanitize_crate_name(path);
+
+    let src_dir = out_dir.join("src");
+    fs::create_dir_all(&src_dir).map_err(|err| {
+        format!(
+            "E-IO-MKDIR: failed to create output directory `{}`: {err}",
+            src_dir.display()
+        )
+    })?;
+
+    let cargo_toml_path = out_dir.join("Cargo.toml");
+    let lib_rs_path = src_dir.join("lib.rs");
+    let main_rs_path = src_dir.join("main.rs");
+
+    let cargo_toml = format!(
+        "[package]\nname = \"{pkg_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{pkg_name}\"\npath = \"src/main.rs\"\n"
+    );
+    let lib_rs = if rust_body.trim_start().starts_with("#![forbid(unsafe_code)]") {
+        rust_body
+    } else {
+        format!("#![forbid(unsafe_code)]\n\n{rust_body}\n")
+    };
+    // 入口约定：`decide main` 即程序入口。缺失时退化为"库可编译但无可执行入口"。
+    let has_entry = module.items.iter().any(|item| {
+        matches!(
+            item,
+            gift_v1_frontend::v27_unified_direct_lower::HirItem::Decide(d) if d.name == "main"
+        )
+    });
+    let main_rs = if has_entry {
+        format!(
+            "#![forbid(unsafe_code)]\n\nfn main() {{\n    let result = {pkg_name}::main();\n    println!(\"{{result}}\");\n}}\n"
+        )
+    } else {
+        "#![forbid(unsafe_code)]\n\nfn main() {\n    eprintln!(\"gift: 本程序未声明 `decide main`，无可执行入口\");\n    std::process::exit(3);\n}\n".to_string()
+    };
+
+    fs::write(&cargo_toml_path, cargo_toml).map_err(|err| {
+        format!(
+            "E-IO-WRITE: failed to write `{}`: {err}",
+            cargo_toml_path.display()
+        )
+    })?;
+    fs::write(&lib_rs_path, lib_rs)
+        .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", lib_rs_path.display()))?;
+    fs::write(&main_rs_path, main_rs)
+        .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", main_rs_path.display()))?;
+
+    Ok(vec![
+        cargo_toml_path.display().to_string(),
+        lib_rs_path.display().to_string(),
+        main_rs_path.display().to_string(),
+    ])
+}
+
+
+/// v2.4+ 执行：先校验不变式，再用参考解释器执行 `decide main`，返回其整数结果。
+///
+/// 为什么不是"编译产物直跑"：`run` 的契约包含**燃料上限**（可判定终止性），而外部进程
+/// 无法在 Rust 侧被计量。解释器与 `emit_rust0` 互为对拍（见 `gate74`），两者不一致即缺陷。
+pub fn cmd_run_v24(path: &Path, fuel: u64) -> Result<i128, String> {
+    let src = read_bounded_utf8(path)?;
+    let file_label = path.display().to_string();
+    let module = compile_v24(&file_label, &src)?;
+
+    if fuel == 0 {
+        return Err("E-VM-FUEL: 燃料预算为 0，拒绝执行".to_string());
     }
 
+    gift_v1_frontend::v27_interp::check_invariants(&module, fuel).map_err(|t| {
+        format!(
+            "E-VER-INVARIANT-BROKEN [{}]: {}",
+            t.code, t.message
+        )
+    })?;
+
+    match gift_v1_frontend::v27_interp::run_entry(
+        &module,
+        "main",
+        &[],
+        fuel,
+    ) {
+        Ok(gift_v1_frontend::v27_interp::Value::Int(n)) => Ok(n as i128),
+        Ok(other) => Err(format!(
+            "E-VM-NON-INT: `decide main` 返回非整数值 `{other:?}`"
+        )),
+        Err(t) => Err(format!("[{}] {}", t.code, t.message)),
+    }
+}
+
+
+/// v2.4 表层格式化：缩进与空白规范化，**逐字保留注释与字面量**。
+///
+/// 为什么不复用 CST 重排：v2.4 词法器不产出注释 Token，任何基于 Token 的重排都会删注释。
+/// 因此这里只做与表层无关的空白规范化：以 `{`/`}` 的层级决定缩进，余下内容原样保留。
+/// 该操作幂等，且对两条现役表层同样适用。
+pub fn cmd_fmt_v24(path: &Path, check_only: bool) -> Result<String, String> {
+    let src = read_bounded_utf8(path)?;
+    let formatted = format_source(&src);
+    if check_only {
+        if formatted == src {
+            Ok(format!("{}: already canonical", path.display()))
+        } else {
+            Err(format!(
+                "E-FMT-DIFF: `{}` 与规范空白不一致（运行 `giftc fmt <file>` 修正）",
+                path.display()
+            ))
+        }
+    } else {
+        fs::write(path, &formatted)
+            .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", path.display()))?;
+        Ok(format!("{}: formatted", path.display()))
+    }
+}
+
+
+/// 去掉行内注释与字符串内容后的"代码骨架"，用于安全地统计花括号。
+fn code_skeleton(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut in_str = false;
+    let mut escaped = false;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+                out.push('"');
+            }
+            continue;
+        }
+        match ch {
+            '"' => {
+                in_str = true;
+                out.push('"');
+            }
+            '/' if chars.peek() == Some(&'/') => break,
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+
+/// 空白规范化：统一换行为 `\n`、按花括号层级重排缩进、去行尾空白、压缩连续空行、补末尾换行。
+pub fn format_source(src: &str) -> String {
+    let normalized = src.replace("\r\n", "\n").replace('\r', "\n");
+    let mut out = String::with_capacity(normalized.len() + 16);
+    let mut depth: usize = 0;
+    let mut blank_run = 0usize;
+    for raw in normalized.lines() {
+        let trimmed_end = raw.trim_end();
+        if trimmed_end.trim().is_empty() {
+            blank_run += 1;
+            // 连续空行最多保留两行：既允许顶层项之间的呼吸，又不让空行吞掉结构。
+            if blank_run <= 2 {
+                out.push('\n');
+            }
+            continue;
+        }
+        blank_run = 0;
+        let skeleton = code_skeleton(trimmed_end);
+        let body = trimmed_end.trim_start();
+        // 深度必须涵盖整个括号族：只数 `{}` 会让多行参数表、列表与映射的续行
+        // 全部回落到语句层级，格式化后反而破坏可读性。
+        let leading_closes = skeleton
+            .chars()
+            .take_while(|c| c.is_whitespace() || matches!(c, ')' | ']' | '}'))
+            .filter(|c| matches!(c, ')' | ']' | '}'))
+            .count();
+        let line_depth = depth.saturating_sub(leading_closes);
+        for _ in 0..line_depth {
+            out.push_str("    ");
+        }
+        out.push_str(body);
+        out.push('\n');
+        let opens = skeleton
+            .chars()
+            .filter(|c| matches!(c, '{' | '(' | '['))
+            .count();
+        let closes = skeleton
+            .chars()
+            .filter(|c| matches!(c, '}' | ')' | ']'))
+            .count();
+        depth = depth.saturating_add(opens).saturating_sub(closes);
+    }
+    while out.ends_with("\n\n") {
+        out.pop();
+    }
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+
+/// 构建入口：按表层分派。
+pub fn cmd_build(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
+    let src = read_bounded_utf8(path)?;
+    match detect_surface(&src) {
+        Surface::Legacy => Err(
+            "[E-MIG-LEGACY-SURFACE-REMOVED] 30 关键字表层已按 ADR-068 删除；请改用 v2.4 表层"
+                .to_string(),
+        ),
+        Surface::Unified => cmd_build_unified(path, out_dir),
+        Surface::V24 => cmd_build_v24(path, out_dir),
+    }
+}
+
+
+/// 执行入口：按表层分派。
+pub fn cmd_run(path: &Path, fuel: u64) -> Result<i128, String> {
+    let src = read_bounded_utf8(path)?;
+    match detect_surface(&src) {
+        Surface::Legacy => Err(
+            "[E-MIG-LEGACY-SURFACE-REMOVED] 30 关键字表层已按 ADR-068 删除；请改用 v2.4 表层"
+                .to_string(),
+        ),
+        Surface::Unified => cmd_run_unified(path, fuel),
+        Surface::V24 => cmd_run_v24(path, fuel),
+    }
+}
+
+
+/// 格式化入口：按表层分派到各自的排版器。
+pub fn cmd_fmt(path: &Path, check_only: bool) -> Result<String, String> {
+    let src = read_bounded_utf8(path)?;
+    match detect_surface(&src) {
+        Surface::Legacy => Err(
+            "[E-MIG-LEGACY-SURFACE-REMOVED] 30 关键字表层已按 ADR-068 删除，无格式化义务"
+                .to_string(),
+        ),
+        Surface::Unified => cmd_fmt_unified(path, check_only),
+        Surface::V24 => cmd_fmt_v24(path, check_only),
+    }
+}
+
+
+/// Checks a Unified Gift source file via direct CST -> AST lowering + Wall-2 verification.
+/// Rejects demoted 30-keyword legacy syntax unless [`cmd_check_legacy`] / `--legacy-ir` is used.
+pub fn cmd_check_unified(path: &Path, json: bool) -> Result<String, String> {
+    let src = read_bounded_utf8(path)?;
+    let file_label = path.display().to_string();
     match gift_v1_frontend::unified_direct_lower::check_unified_gift(&file_label, &src) {
         Ok(_) => {
             let report = CheckReport {
@@ -228,60 +606,6 @@ pub fn cmd_check(path: &Path, json: bool) -> Result<String, String> {
     }
 }
 
-/// Legacy compatibility IR checker (`giftc check --legacy-ir <file.gift>`).
-pub fn cmd_check_legacy(path: &Path, json: bool) -> Result<String, String> {
-    let src = read_bounded_utf8(path)?;
-    let file_label = path.display().to_string();
-    let canonical_src = desugar_stage0(&src);
-
-    let program = match gift_v1_frontend::parse(&canonical_src) {
-        Ok(prog) => prog,
-        Err(d) => {
-            let diagnostics: Vec<CheckDiagnostic> = vec![CheckDiagnostic {
-                code: d.code.to_string(),
-                message: d.message.to_string(),
-            }];
-            let report = CheckReport {
-                ok: false,
-                file: file_label,
-                diagnostic_count: diagnostics.len(),
-                diagnostics,
-            };
-            let formatted = format_check_report(&report, json)?;
-            return Err(formatted);
-        }
-    };
-
-    match gift_v1_frontend::check_program(&program) {
-        Ok(_) => {
-            let report = CheckReport {
-                ok: true,
-                file: file_label,
-                diagnostic_count: 0,
-                diagnostics: Vec::new(),
-            };
-            format_check_report(&report, json)
-        }
-        Err(errs) => {
-            let diagnostics: Vec<CheckDiagnostic> = errs
-                .into_iter()
-                .map(|d| CheckDiagnostic {
-                    code: d.code.to_string(),
-                    message: d.message.to_string(),
-                })
-                .collect();
-            let report = CheckReport {
-                ok: false,
-                file: file_label,
-                diagnostic_count: diagnostics.len(),
-                diagnostics,
-            };
-            let formatted = format_check_report(&report, json)?;
-            Err(formatted)
-        }
-    }
-}
-
 /// Desugars (Stage 0), parses, checks, lowers `main` to `gift-vm` bytecode, and executes
 /// it under the given weighted `fuel` budget, returning the halted `i128` result.
 ///
@@ -290,15 +614,9 @@ pub fn cmd_check_legacy(path: &Path, json: bool) -> Result<String, String> {
 /// ergonomics lowered via Stage 0).
 /// Compiles and executes `main()` from a Unified Gift source file directly through
 /// `unified_direct_lower` + `gift-vm` under `fuel`.
-pub fn cmd_run(path: &Path, fuel: u64) -> Result<i128, String> {
+pub fn cmd_run_unified(path: &Path, fuel: u64) -> Result<i128, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
-    if is_legacy_ir_source(&src) {
-        return Err(
-            "[E-IR-LEGACY-REQUIRES-FLAG] legacy 30-keyword syntax is demoted to internal compatibility IR; pass `--legacy-ir` or rewrite in Unified Gift"
-                .to_string(),
-        );
-    }
     let (_lower, _build, vm_run) =
         gift_v1_frontend::unified_direct_lower::compile_and_run_unified_gift(
             &file_label,
@@ -325,88 +643,14 @@ pub fn cmd_run(path: &Path, fuel: u64) -> Result<i128, String> {
     }
 }
 
-/// Legacy compatibility IR runner (`giftc run --legacy-ir <file.gift>`).
-pub fn cmd_run_legacy(path: &Path, fuel: u64) -> Result<i128, String> {
-    let src = read_bounded_utf8(path)?;
-    let canonical_src = desugar_stage0(&src);
-
-    let program = gift_v1_frontend::parse(&canonical_src)
-        .map_err(|d| format!("[{}] {}", d.code, d.message))?;
-
-    gift_v1_frontend::check_program(&program).map_err(|errs| {
-        errs.into_iter()
-            .map(|d| format!("[{}] {}", d.code, d.message))
-            .collect::<Vec<_>>()
-            .join("\n")
-    })?;
-
-    match gift_v1_frontend::lower_main_to_vm(&program) {
-        Ok(bytecode) => {
-            let (outcome, steps) = vm_run(&bytecode, fuel);
-            match outcome {
-                VmOutcome::Halted(value) => Ok(value),
-                VmOutcome::OutOfFuel => Err(format!(
-                    "E-VM-FUEL: execution exhausted fuel budget ({fuel}) after {steps} step(s)"
-                )),
-                VmOutcome::ArithmeticOverflow => Err(format!(
-                    "E-VM-OVERFLOW: checked i128 arithmetic overflow after {steps} step(s)"
-                )),
-                VmOutcome::PcOutOfBounds => Err(format!(
-                    "E-VM-PC: program counter out of bounds after {steps} step(s)"
-                )),
-            }
-        }
-        Err(lower_err) => {
-            let file_label = path.display().to_string();
-            match gift_v1_frontend::spine_driver::spine_run_source(
-                &file_label,
-                &canonical_src,
-                "main",
-            ) {
-                Ok(run) => {
-                    if run.fuel_used > fuel {
-                        return Err(format!(
-                            "E-VM-FUEL: execution exhausted fuel budget ({fuel}) after {} step(s)",
-                            run.fuel_used
-                        ));
-                    }
-                    match run.value {
-                        gift_v1_frontend::vm_full_compiler::VmVal::Int(v) => Ok(v),
-                        other => Err(format!(
-                            "E-VM-NON-INT: `main` returned non-integer value `{other}`"
-                        )),
-                    }
-                }
-                Err(diags) => {
-                    let spine_msg = diags
-                        .into_iter()
-                        .map(|d| format!("[{}] {}", d.code, d.message))
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    Err(format!(
-                        "E-VM-LOWER: [{}] {}\n{spine_msg}",
-                        lower_err.code, lower_err.message
-                    ))
-                }
-            }
-        }
-    }
-}
-
 /// Desugars (Stage 0), parses, checks, lowers a `.gift` file to Rust-0, and emits a
 /// self-contained Rust 2024 crate (`Cargo.toml`, `src/lib.rs`, `src/main.rs`) into `out_dir`.
 ///
 /// Returns the list of written file paths on success.
 /// Builds a Unified Gift source file directly to a `#![forbid(unsafe_code)]` Rust 2024 crate.
-pub fn cmd_build(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
+pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
-    if is_legacy_ir_source(&src) {
-        return Err(
-            "[E-IR-LEGACY-REQUIRES-FLAG] legacy 30-keyword syntax is demoted to internal compatibility IR; pass `--legacy-ir` or rewrite in Unified Gift"
-                .to_string(),
-        );
-    }
     let lowered = gift_v1_frontend::unified_direct_lower::lower_unified_source_to_program(
         &file_label,
         &src,
@@ -461,84 +705,6 @@ pub fn cmd_build(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     };
     let main_rs = format!(
         "#![forbid(unsafe_code)]\n\nfn main() {{\n    let result = {entry_call};\n    println!(\"{{result:?}}\");\n}}\n"
-    );
-
-    fs::write(&cargo_toml_path, cargo_toml).map_err(|err| {
-        format!(
-            "E-IO-WRITE: failed to write `{}`: {err}",
-            cargo_toml_path.display()
-        )
-    })?;
-    fs::write(&lib_rs_path, lib_rs)
-        .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", lib_rs_path.display()))?;
-    fs::write(&main_rs_path, main_rs).map_err(|err| {
-        format!(
-            "E-IO-WRITE: failed to write `{}`: {err}",
-            main_rs_path.display()
-        )
-    })?;
-
-    Ok(vec![
-        cargo_toml_path.display().to_string(),
-        lib_rs_path.display().to_string(),
-        main_rs_path.display().to_string(),
-    ])
-}
-
-/// Legacy compatibility IR builder (`giftc build --legacy-ir <file.gift>`).
-pub fn cmd_build_legacy(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
-    let src = read_bounded_utf8(path)?;
-    let canonical_src = desugar_stage0(&src);
-
-    let desugared_program = gift_v1_frontend::parse(&canonical_src)
-        .map_err(|d| format!("[{}] {}", d.code, d.message))?;
-
-    gift_v1_frontend::check_program(&desugared_program).map_err(|errs| {
-        errs.into_iter()
-            .map(|d| format!("[{}] {}", d.code, d.message))
-            .collect::<Vec<_>>()
-            .join("\n")
-    })?;
-
-    // Preserve native Rust generic signatures (`pub fn f<T>`) when the raw source
-    // already parses and checks cleanly without requiring Stage 0 monomorphization.
-    let emit_program = match gift_v1_frontend::parse(&src) {
-        Ok(raw_prog)
-            if raw_prog.functions.iter().any(|f| !f.type_params.is_empty())
-                && gift_v1_frontend::check_program(&raw_prog).is_ok() =>
-        {
-            raw_prog
-        }
-        _ => desugared_program,
-    };
-
-    let rust_body = gift_v1_frontend::lower_to_rust0(&emit_program);
-
-    let pkg_name = sanitize_crate_name(path);
-    let src_dir = out_dir.join("src");
-    fs::create_dir_all(&src_dir).map_err(|err| {
-        format!(
-            "E-IO-MKDIR: failed to create output directory `{}`: {err}",
-            src_dir.display()
-        )
-    })?;
-
-    let cargo_toml_path = out_dir.join("Cargo.toml");
-    let lib_rs_path = src_dir.join("lib.rs");
-    let main_rs_path = src_dir.join("main.rs");
-
-    let cargo_toml = format!(
-        "[package]\nname = \"{pkg_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{pkg_name}\"\npath = \"src/main.rs\"\n"
-    );
-
-    let lib_rs = if rust_body.trim_start().starts_with("#![forbid(unsafe_code)]") {
-        rust_body
-    } else {
-        format!("#![forbid(unsafe_code)]\n\n{rust_body}\n")
-    };
-
-    let main_rs = format!(
-        "#![forbid(unsafe_code)]\n\nfn main() {{\n    let result = {pkg_name}::gift_main();\n    println!(\"{{result}}\");\n}}\n"
     );
 
     fs::write(&cargo_toml_path, cargo_toml).map_err(|err| {
@@ -893,17 +1059,10 @@ fn doctor_check_v1_frontend() -> DoctorCheck {
 }
 
 
-/// Format a `.gift` source file canonically (`giftc fmt <file.gift> [--check]`).
-/// Format a Unified Gift source file canonically using lossless CST + Wadler-Lindig formatter.
-pub fn cmd_fmt(path: &Path, check_only: bool) -> Result<String, String> {
+/// 以 v1.0-unified 的无损 CST + Wadler-Lindig 格式化器排版。
+pub fn cmd_fmt_unified(path: &Path, check_only: bool) -> Result<String, String> {
     let src = fs::read_to_string(path)
         .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
-    if is_legacy_ir_source(&src) {
-        return Err(
-            "[E-IR-LEGACY-REQUIRES-FLAG] legacy 30-keyword syntax requires `--legacy-ir` for formatting"
-                .to_string(),
-        );
-    }
     let formatted = gift_v1_frontend::unified_cst::format_unified_source(
         &src,
         gift_v1_frontend::unified_cst::UnifiedFmtStyle::BracePrimary,
@@ -920,26 +1079,6 @@ pub fn cmd_fmt(path: &Path, check_only: bool) -> Result<String, String> {
             .map_err(|e| format!("failed to write `{}`: {e}", path.display()))?;
     }
     Ok(formatted)
-}
-
-/// Legacy IR formatter (`giftc fmt --legacy-ir <file.gift>`).
-pub fn cmd_fmt_legacy(path: &Path, check_only: bool) -> Result<String, String> {
-    let src = fs::read_to_string(path)
-        .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
-    let cfg = gift_v1_frontend::formatter::FormatConfig::default();
-    let out = gift_v1_frontend::formatter::format_gift_source(&src, &cfg)
-        .map_err(|e| format!("format error: {e:?}"))?;
-    if check_only {
-        if out.changed {
-            return Err(format!("`{}` is not canonically formatted", path.display()));
-        }
-        return Ok(format!("ok: `{}` is canonically formatted", path.display()));
-    }
-    if out.changed {
-        fs::write(path, &out.formatted)
-            .map_err(|e| format!("failed to write `{}`: {e}", path.display()))?;
-    }
-    Ok(out.formatted)
 }
 
 /// Generate deterministic Markdown and HTML API documentation (`giftc doc <file.gift> [--out <dir>]`).
@@ -968,9 +1107,9 @@ pub fn cmd_doc(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
 pub fn cmd_test_dst(path: &Path, num_seeds: usize) -> Result<String, String> {
     let src = fs::read_to_string(path)
         .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
-    if is_legacy_ir_source(&src) {
+    if detect_surface(&src) == Surface::Legacy {
         return Err(
-            "[E-IR-LEGACY-REQUIRES-FLAG] legacy 30-keyword syntax requires `--legacy-ir` for `giftc test`"
+            "[E-MIG-LEGACY-SURFACE-REMOVED] 30 关键字表层已按 ADR-068 删除；`giftc test` 只服务现役表层"
                 .to_string(),
         );
     }
@@ -1010,62 +1149,6 @@ pub fn cmd_test_dst(path: &Path, num_seeds: usize) -> Result<String, String> {
     } else {
         Err(payload.to_string())
     }
-}
-
-/// Legacy compatibility IR DST runner (`giftc test --legacy-ir <file.gift>`).
-pub fn cmd_test_dst_legacy(path: &Path, num_seeds: usize) -> Result<String, String> {
-    let src = fs::read_to_string(path)
-        .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
-    let cfg = gift_v1_frontend::test_dst_runner::DstConfig {
-        initial_seed: 2026_1125,
-        num_seeds: num_seeds.max(1),
-        steps_per_seed: 32,
-        fault_rate_bps: 1500,
-    };
-    if src.contains("design ") {
-        let report = gift_v1_frontend::real_design_dst::run_real_user_design_dst(&src, &cfg);
-        return if report.failed > 0 {
-            Err(report.to_json())
-        } else {
-            Ok(report.to_json())
-        };
-    }
-    let targets = gift_v1_frontend::test_dst_runner::discover_test_and_design_targets(&src);
-    let mut results = Vec::new();
-    let run_targets = if targets.is_empty() {
-        vec!["default_conservation".to_string()]
-    } else {
-        targets
-    };
-    for t in &run_targets {
-        let res = gift_v1_frontend::test_dst_runner::run_conservation_dst(
-            t,
-            &cfg,
-            |rng, _step, _fault| {
-                let delta = rng.next_range(1, 500);
-                let a = 10_000_i64 - delta;
-                let b = delta;
-                if a + b == 10_000 {
-                    Ok(())
-                } else {
-                    Err("conservation drift".to_string())
-                }
-            },
-        );
-        results.push(res);
-    }
-    let passed = results.iter().filter(|r| r.passed).count();
-    let failed = results.len() - passed;
-    let report = gift_v1_frontend::test_dst_runner::DstSuiteReport {
-        total: results.len(),
-        passed,
-        failed,
-        results,
-    };
-    if failed > 0 {
-        return Err(report.to_json());
-    }
-    Ok(report.to_json())
 }
 
 /// Validate a `gift.toml` multi-package workspace and compute deterministic lockfile digest (`giftc workspace <gift.toml>`).
@@ -1408,59 +1491,61 @@ fn main() -> Int {
     }
 
     #[test]
-    fn cmd_check_accepts_stage0_surface_ergonomics_and_operators() {
-        let (dir, file_path) = write_temp_gift("check", ERGONOMIC_SURFACE_PROGRAM);
+    fn legacy_stage0_surface_is_rejected_by_every_entry_point() {
+        let (dir, file_path) = write_temp_gift("legacy_reject", ERGONOMIC_SURFACE_PROGRAM);
 
-        // Unified default rejects demoted legacy syntax without --legacy-ir
-        let legacy_err = cmd_check(&file_path, true)
-            .expect_err("default cmd_check must require --legacy-ir on legacy syntax");
-        assert!(legacy_err.contains("E-IR-LEGACY-REQUIRES-FLAG"));
+        // 文本与 JSON 两种形态都必须给出同一个唯一迁移码。
+        let text_err = cmd_check(&file_path, false)
+            .expect_err("legacy 表层不得通过 `check`");
+        assert!(
+            text_err.contains("E-MIG-LEGACY-SURFACE-REMOVED"),
+            "文本诊断缺少唯一迁移码：{text_err}"
+        );
+        let json_err = cmd_check(&file_path, true)
+            .expect_err("legacy 表层不得通过 `check --json`");
+        let report: CheckReport = serde_json::from_str(&json_err)
+            .unwrap_or_else(|_| panic!("JSON 诊断不可解析：{json_err}"));
+        assert!(!report.ok);
+        assert_eq!(report.diagnostics[0].code, "E-MIG-LEGACY-SURFACE-REMOVED");
 
-        let text_out = cmd_check_legacy(&file_path, false)
-            .expect("cmd_check_legacy (text) must succeed on Stage 0 surface program");
-        assert!(text_out.contains("OK:"), "unexpected check output: {text_out}");
-
-        let json_out = cmd_check_legacy(&file_path, true)
-            .expect("cmd_check_legacy (json) must succeed on Stage 0 surface program");
-        let report: CheckReport =
-            serde_json::from_str(&json_out).expect("parse CheckReport JSON");
-        assert!(report.ok);
-        assert_eq!(report.diagnostic_count, 0);
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn cmd_run_executes_stage0_surface_program_via_spine_fallback() {
-        let (dir, file_path) = write_temp_gift("run", ERGONOMIC_SURFACE_PROGRAM);
-
-        let value = cmd_run_legacy(&file_path, DEFAULT_FUEL)
-            .expect("cmd_run_legacy must execute Stage 0 ergonomic program via spine VM fallback");
-        // q = Point { x: 10, y: 20 } -> base = 30 -> piped = id(add_five(30)) = 35
-        // q_div = 35 /? 5 = 7, r_mod = 35 %? 4 = 3 -> 35 + 7 + 3 = 45
-        assert_eq!(value, 45);
+        // run / build / fmt 同样不接受。
+        assert!(cmd_run(&file_path, DEFAULT_FUEL).is_err());
+        assert!(cmd_build(&file_path, &dir.join("out")).is_err());
+        assert!(cmd_fmt(&file_path, true).is_err());
 
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn cmd_build_emits_rust0_crate_for_stage0_surface_program() {
-        let (dir, file_path) = write_temp_gift("build", ERGONOMIC_SURFACE_PROGRAM);
+    fn v24_run_and_build_are_end_to_end() {
+        let source = "\
+unit Point(
+    x: Int,
+    y: Int,
+)
+
+decide main() -> Int {
+    bind p = Point(x: 10, y: 20)
+    bind sum = p.x + p.y
+    sum * 2
+}
+";
+        let (dir, file_path) = write_temp_gift("v24_e2e", source);
+
+        let checked = cmd_check(&file_path, false).expect("v2.4 程序必须通过 check");
+        assert!(checked.contains("OK:"), "unexpected check output: {checked}");
+
+        let value = cmd_run(&file_path, DEFAULT_FUEL).expect("v2.4 程序必须可执行");
+        assert_eq!(value, 60, "(10 + 20) * 2 必须为 60");
+
         let out_dir = dir.join("out_crate");
-
-        let written = cmd_build_legacy(&file_path, &out_dir)
-            .expect("cmd_build_legacy must emit Rust-0 crate for Stage 0 surface program");
-        assert_eq!(written.len(), 3);
-
+        let written = cmd_build(&file_path, &out_dir).expect("v2.4 构建必须产出 crate");
+        assert_eq!(written.len(), 3, "必须产出 Cargo.toml + src/lib.rs + src/main.rs");
         let lib_rs = fs::read_to_string(out_dir.join("src").join("lib.rs"))
             .expect("read emitted src/lib.rs");
         assert!(lib_rs.contains("#![forbid(unsafe_code)]"));
         assert!(lib_rs.contains("pub struct Point"));
-        assert!(lib_rs.contains(".checked_div("));
-        assert!(lib_rs.contains(".checked_rem("));
-        assert!(lib_rs.contains("&&"));
-        assert!(lib_rs.contains("||"));
-        assert!(lib_rs.contains('!'));
+        assert!(lib_rs.contains("pub fn main"), "入口必须以 `main` 暴露：\n{lib_rs}");
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -1487,7 +1572,7 @@ main() = match Status.Closed {
 }
 ";
         let (dir, fp) = write_temp_gift("unified", unified);
-        let chk = cmd_check(&fp, true).expect("unified default check");
+        let chk = cmd_check_unified(&fp, true).expect("unified surface check");
         assert!(chk.contains("\"ok\": true"), "json: {chk}");
         assert_eq!(cmd_run(&fp, DEFAULT_FUEL).expect("unified run"), 42);
         let out_dir = dir.join("unified_out");

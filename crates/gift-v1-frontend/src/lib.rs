@@ -5039,6 +5039,7 @@ mod tests {
 pub mod v27_unified_lexer;
 pub mod v27_unified_cst;
 pub mod v27_unified_direct_lower;
+pub mod v27_interp;
 pub mod llm_compact_diag;
 pub mod v27_final_paradigm_checker;
 pub mod perceus_reuse_lower;
@@ -5050,3 +5051,6 @@ pub mod v27_polyglot_sdk_bindgen;
 
 #[cfg(test)]
 mod self_host_crucible_tests;
+
+#[cfg(test)]
+mod v27_backend_compiles_tests;

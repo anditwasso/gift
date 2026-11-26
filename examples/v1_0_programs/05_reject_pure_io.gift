@@ -1,9 +1,0 @@
-effect IO;
-
-fn write_log(x: Int) -> Int with IO {
-    return x;
-}
-
-fn main() -> Int {
-    return write_log(42);
-}

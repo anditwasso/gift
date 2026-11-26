@@ -1,0 +1,39 @@
+// ============================================================================
+// Gift v2.4 账本转账：核算净额。
+// 表层：`unit` 记录 + `decide` 函数；`decide main` 是执行入口（`giftc run`）。
+// 数值语义：v2.4 的 `Int` 运算在发射产物中走 Rust 的 checked 运算，
+// 溢出即陷入，因此不再需要 30 关键字表层的 `+?` / `-?` 标记。
+// ============================================================================
+
+unit TransferResult(
+    from_balance: Int,
+    to_balance: Int,
+    net_total: Int,
+)
+
+decide transfer_balance(
+    from_bal: Int,
+    to_bal: Int,
+    amt: Int,
+) -> TransferResult {
+    check amt > 0 else {
+        reject("E-INV-INVALID-AMOUNT", "transfer amount must be positive")
+    }
+    check amt <= from_bal else {
+        reject("E-INV-INSUFFICIENT-FUNDS", "transfer exceeds source balance")
+    }
+
+    bind new_from = from_bal - amt
+    bind new_to = to_bal + amt
+
+    TransferResult(
+        from_balance: new_from,
+        to_balance: new_to,
+        net_total: new_from + new_to,
+    )
+}
+
+decide main() -> Int {
+    bind result = transfer_balance(700, 300, 250)
+    result.net_total
+}

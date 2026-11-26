@@ -232,19 +232,19 @@
       "description": "Match arm guard expression must evaluate to Bool"
     },
     {
-      "code": "E-TYP-CHECK-ELSE-MUST-DIVERGE",
+      "code": "E-TYP-GUARD-MUST-BE-NEVER",
       "domain": "E-TYP",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "aliases": ["E-TYPE-CHECK-ELSE-NOT-NEVER"],
+      "aliases": ["E-TYP-CHECK-ELSE-MUST-DIVERGE", "E-TYPE-CHECK-ELSE-NOT-NEVER"],
       "description": "Else branch of 'check cond else { ... }' must diverge with type Never"
     },
     {
-      "code": "E-TYP-WHEN-NO-ELSE-NON-UNIT",
+      "code": "E-TYP-WHEN-MISSING-ELSE",
       "domain": "E-TYP",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "aliases": ["E-TYPE-WHEN-NO-ELSE-NON-UNIT"],
+      "aliases": ["E-TYP-WHEN-NO-ELSE-NON-UNIT", "E-TYPE-WHEN-NO-ELSE-NON-UNIT"],
       "description": "A 'when' expression without an 'else' branch must produce Unit (or Never)"
     },
     {

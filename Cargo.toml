@@ -28,3 +28,35 @@ default-members = [
     "crates/gift-client-wasm",
     "crates/gift-verifier",
 ]
+
+# ==== 构建经济性（本仓的验证手段是断言与诊断码，不依赖 backtrace 行号） ====
+#
+# 默认 `dev`/`test` 档位携带全量 DWARF 调试信息：本仓曾因此把 `target/` 撑到 28 GB，
+# 且每次链接都要搬运这些段。这里显式关闭调试信息，并保持 `incremental` 以利编辑期迭代。
+# 需要定位崩溃行号时，用 `RUSTFLAGS="-C debuginfo=2"` 单次覆盖即可，不必改档位。
+[profile.dev]
+debug = 0
+incremental = true
+
+[profile.test]
+debug = false
+incremental = true
+
+# release 默认已不带调试信息；这里再显式剥掉调试段，避免依赖 crate 的 `debug` 设置渗入。
+# 注意：`gift-wasm-client` 继承本档位但自行 `strip = "symbols"`，覆盖此处设置。
+[profile.release]
+debug = 0
+strip = "debuginfo"
+incremental = false
+
+# SPEC-M6 生命线 2（#27）：`< 16 KiB` 共享 Wasm 校验器的发布构建档位。
+# 采用独立 profile 而非修改全局 `release`，避免 `opt-level = "z"` / `lto = "fat"` 拖慢全部 gate 测试构建。
+# 体积门禁必须以 `--profile gift-wasm-client` 构建后再断言产物字节数。
+[profile.gift-wasm-client]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+

@@ -4,11 +4,13 @@ status: frozen
 cell: I1,I4->O1,O3/Safety+Hyperproperty
 discipline: PL/Lexing-Security
 axis: Physical-Determinism
+owns_goals: []
+covers_goals: [G-01, G-04, G-20]
 ---
 
 # M1 · 词法物理层规约（$\Sigma_{\text{UTF-8}}^* \to \text{Tok}^*$）
 
-> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，覆盖 `G-01`（物理词法安全与线性确定性）及 `FE-02` 无分号续行律。
+> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，主责 `G-01`（词法 `FIRST` 不交子域）与 `G-04`（单遍 $O(|S|)$ 零回溯扫描），协覆盖 `G-20`（`14+3+2` 词汇熵侧），并冻结 `FE-02` 无分号续行律。标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
 
 ## 1. UTF-8 NFC、Stream-Safe $K \le 30$ 与零 Bidi 防线
 1. 单遍 $O(|S|)$ 物理预检：拒绝非法 UTF-8、代理项、BOM（`U+FEFF`）、`NUL` 与裸 `\r`；`CRLF` 规范化为 `LF`。

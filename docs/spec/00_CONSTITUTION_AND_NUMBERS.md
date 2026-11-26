@@ -4,6 +4,8 @@ status: frozen
 cell: I1-I5->O1-O4/All
 discipline: Meta/Foundations
 axis: Constitutional-SSOT
+owns_goals: []
+covers_goals: []
 ---
 
 # Gift 统一工程宪法与冻结主数值总账（`GIFT-CONST-SSOT v2.4`）

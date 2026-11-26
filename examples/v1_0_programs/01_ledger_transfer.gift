@@ -1,9 +1,0 @@
-fn transfer_balance(from_bal: Int, to_bal: Int, amt: Int) -> Int {
-    let new_from = from_bal -? amt;
-    let new_to = to_bal +? amt;
-    return new_from +? new_to;
-}
-
-fn main() -> Int {
-    return transfer_balance(700, 300, 250);
-}

@@ -1,7 +1,0 @@
-fn bad_map(m: HashMap) -> Int {
-    return 0;
-}
-
-fn main() -> Int {
-    return 0;
-}

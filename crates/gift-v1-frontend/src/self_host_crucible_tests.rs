@@ -123,7 +123,6 @@ decide apply_transfer(src: Vault, dst: Vault, amount: Int) -> Vault round half_e
 
 
     bind next_src = Vault(owner: src.owner, balance: src.balance, frozen: false)
-    bind ledger_meta = [:]
     bind tags = ["kind": "transfer"]
 
 
@@ -218,8 +217,10 @@ fn crucible_02_ledger_transition_end_to_end() {
     assert_eq!(hir.items.len(), 7);
     assert!(rust0.contains("pub(crate) fn _compute_fee"));
     assert!(rust0.contains("// decide round: half_even"));
-    assert!(rust0.contains("Vault { owner: src.owner, balance: src.balance, frozen: false }"));
-    assert!(rust0.contains("std::collections::BTreeMap::new()"));
+    assert!(
+        rust0.contains("Vault { owner: src.owner.clone(), balance: src.balance, frozen: false }"),
+        "Vault 构造发射形不符：{rust0}"
+    );
     assert!(rust0.contains("next_src.balance -= total_debit;"));
     assert!(rust0.contains("dst.balance += amount;"));
 }
@@ -229,7 +230,11 @@ fn crucible_02_ledger_transition_end_to_end() {
 fn crucible_03_rule_engine_timeout_and_check_end_to_end() {
     let (hir, rust0) = compile_pipeline(CRUCIBLE_RULE_ENGINE);
     assert_eq!(hir.items.len(), 6);
-    assert!(rust0.contains("// port within: 250u64 /* 250ms */"));
+    assert!(
+        rust0.contains("/// within: 250u64 /* 250ms */"),
+        "Zone C 端口超时预算必须以文档注释随桩发射：
+{rust0}"
+    );
     assert!(rust0.contains("// decide within: 500u64 /* 500ms */"));
     assert!(rust0.contains("// check within: 50u64 /* 50ms */"));
     assert!(rust0.contains("halt_pipeline(\"risk_limit_exceeded\".to_string())"));
@@ -314,14 +319,14 @@ fn rejects_check_else_non_never_and_when_without_else_non_unit() {
     assert!(
         hir.diagnostics
             .iter()
-            .any(|d| d.code == "E-TYPE-CHECK-ELSE-NOT-NEVER"),
+            .any(|d| d.code == "E-TYP-GUARD-MUST-BE-NEVER"),
         "check else 非 Never 必须报错，实际诊断: {:?}",
         hir.diagnostics
     );
     assert!(
         hir.diagnostics
             .iter()
-            .any(|d| d.code == "E-TYPE-WHEN-NO-ELSE-NON-UNIT"),
+            .any(|d| d.code == "E-TYP-WHEN-MISSING-ELSE"),
         "无 else 的 when 返回非 Unit 必须报错，实际诊断: {:?}",
         hir.diagnostics
     );

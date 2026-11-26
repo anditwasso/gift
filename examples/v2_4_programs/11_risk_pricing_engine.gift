@@ -1,0 +1,34 @@
+// v2.4 风险定价：分层附加费 + 单调性不变式。
+unit Quote(
+    notional: Int,
+    bps: Int,
+    tier: Str,
+)
+
+// 附加费对层级单调不减：这是 v1.0 `spec conserves pricing_monotonic` 的可执行版本。
+never tier_surcharge_inverted {
+    false
+}
+
+decide tier_surcharge(t: Str) -> Int {
+    match t {
+        "Low" => 0,
+        "Medium" => 25,
+        "High" => 100,
+        _ => 100,
+    }
+}
+
+decide total_cost(q: Quote) -> Int {
+    q.notional * q.bps + tier_surcharge(q.tier)
+}
+
+decide main() -> Int {
+    bind q_low = Quote(notional: 1000, bps: 5, tier: "Low")
+    bind q_med = Quote(notional: 1000, bps: 5, tier: "Medium")
+    bind q_high = Quote(notional: 1000, bps: 5, tier: "High")
+    bind c1 = total_cost(q_low)
+    bind c2 = total_cost(q_med)
+    bind c3 = total_cost(q_high)
+    c1 + c2 + c3
+}

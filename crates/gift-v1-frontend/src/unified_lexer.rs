@@ -22,6 +22,21 @@ pub use crate::omega_lexer::{
     FROZEN_OMEGA_KEYWORDS, OmegaKeyword, banned_legacy_keyword_hint, is_bidi_control,
 };
 
+/// 宪法冻结的 14 个全局关键字（一词一义，严格无歧义）。
+pub const FROZEN_UNIFIED_KEYWORDS: [&str; 14] = [
+    "always", "keep", "never", "when", "else", "check", "match", "for", "port", "bind", "unit",
+    "decide", "true", "false",
+];
+
+/// 仅限有界 `for` 循环体内使用的 2 个循环控制词（类型为 `Never`）。
+pub const LOOP_DOMAIN_KEYWORDS: [&str; 2] = ["break", "continue"];
+
+/// FE-04：判断标识符是否为 `_helper` 模块私有名称（单 `_` 为通配符，不属于私有绑定）。
+#[must_use]
+pub fn is_module_private_ident(name: &str) -> bool {
+    name.starts_with('_') && name.len() > 1
+}
+
 /// UAX #15 Stream-Safe 最大连续组合非起始标记数红线。
 pub const STREAM_SAFE_MAX_COMBINERS: usize = 30;
 
@@ -58,6 +73,10 @@ impl ContextKeyword {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UnifiedTokKind {
     Keyword(OmegaKeyword),
+    KwCheck,
+    KwFor,
+    KwBreak,
+    KwContinue,
     UpperIdent(String),
     LowerIdent(String),
     Underscore,
@@ -87,6 +106,7 @@ pub enum UnifiedTokKind {
     Slash,
     Percent,
     Caret,
+    LArrow,
     PlusEq,
     MinusEq,
     StarEq,
@@ -451,6 +471,7 @@ fn ends_continuation_op(kind: &UnifiedTokKind) -> bool {
             | UnifiedTokKind::FatArrow
             | UnifiedTokKind::Eq
             | UnifiedTokKind::Comma
+            | UnifiedTokKind::LArrow
             | UnifiedTokKind::PlusEq
             | UnifiedTokKind::MinusEq
             | UnifiedTokKind::StarEq
@@ -968,6 +989,14 @@ pub fn lex_unified(source: &str) -> Result<UnifiedLexStream, UnifiedLexError> {
                 UnifiedTokKind::Underscore
             } else if let Some(kw) = OmegaKeyword::from_ident(word) {
                 UnifiedTokKind::Keyword(kw)
+            } else if word == "check" {
+                UnifiedTokKind::KwCheck
+            } else if word == "for" {
+                UnifiedTokKind::KwFor
+            } else if word == "break" {
+                UnifiedTokKind::KwBreak
+            } else if word == "continue" {
+                UnifiedTokKind::KwContinue
             } else if let Some((code, hint)) = banned_unified_noise_hint(word) {
                 return Err(UnifiedLexError::new(
                     code,
@@ -992,33 +1021,33 @@ pub fn lex_unified(source: &str) -> Result<UnifiedLexStream, UnifiedLexError> {
                 }
                 UnifiedTokKind::UpperIdent(word.to_string())
             } else {
-                if word.starts_with('_') {
+                // FE-04：允许前导单下划线 `_helper` 表示模块私有绑定，但仍强制 snake_case（禁 `__` 与尾部 `_`）
+                let body_check = word.strip_prefix('_').unwrap_or(word);
+                if body_check.is_empty()
+                    || word.starts_with("__")
+                    || body_check.bytes().any(|b| b.is_ascii_uppercase())
+                    || body_check.contains("__")
+                    || body_check.ends_with('_')
+                {
                     return Err(UnifiedLexError::new(
                         "E-LEX-CASE-VIOLATION",
                         tok_line,
                         tok_col,
                         tok_start,
                         i,
-                        format!("leading underscore identifier `{word}` is forbidden"),
-                        "use standalone `_` for wildcard/placeholder or snake_case identifier",
-                    ));
-                }
-                if word.bytes().any(|b| b.is_ascii_uppercase()) || word.contains("__") || word.ends_with('_') {
-                    return Err(UnifiedLexError::new(
-                        "E-LEX-CASE-VIOLATION",
-                        tok_line,
-                        tok_col,
-                        tok_start,
-                        i,
-                        format!("LowerIdent `{word}` must be strict snake_case"),
-                        "convert to lowercase snake_case",
+                        format!("LowerIdent `{word}` must be strict snake_case (optional single leading `_` for module-private)"),
+                        "use standalone `_` for wildcard or lowercase snake_case (`_helper` for module-private)",
                     ));
                 }
                 UnifiedTokKind::LowerIdent(word.to_string())
             };
 
-            if matches!(kind, UnifiedTokKind::Keyword(OmegaKeyword::When | OmegaKeyword::Else | OmegaKeyword::Match))
-                && !line_has_tokens
+            if matches!(
+                kind,
+                UnifiedTokKind::Keyword(OmegaKeyword::When | OmegaKeyword::Else | OmegaKeyword::Match)
+                    | UnifiedTokKind::KwCheck
+                    | UnifiedTokKind::KwFor
+            ) && !line_has_tokens
             {
                 current_header_indent = line_indent;
             }
@@ -1033,8 +1062,19 @@ pub fn lex_unified(source: &str) -> Result<UnifiedLexStream, UnifiedLexError> {
             continue;
         }
 
-        // 双字符与单字符运算符/标点（显式拦截 +? -? *? /? %?）
+        // 双字符与单字符运算符/标点（显式拦截 +? -? *? /? %? 与 ?.）
         let two = if i + 1 < len { &source[i..i + 2] } else { "" };
+        if two == "?." {
+            return Err(UnifiedLexError::new(
+                "E-SYN-FORBIDDEN-OPT-CHAIN",
+                tok_line,
+                tok_col,
+                i,
+                i + 2,
+                "optional chaining operator `?.` is forbidden in Gift",
+                "use explicit `match` or `check` instead of `?.`",
+            ));
+        }
         if matches!(two, "+?" | "-?" | "*?" | "/?" | "%?") {
             return Err(UnifiedLexError::new(
                 "E-LEX-NO-CHECKED-OP",
@@ -1062,6 +1102,7 @@ pub fn lex_unified(source: &str) -> Result<UnifiedLexStream, UnifiedLexError> {
         }
 
         let two_kind = match two {
+            "<-" => Some(UnifiedTokKind::LArrow),
             "+=" => Some(UnifiedTokKind::PlusEq),
             "-=" => Some(UnifiedTokKind::MinusEq),
             "*=" => Some(UnifiedTokKind::StarEq),
@@ -1601,7 +1642,7 @@ pub fn scan_lossless_tokens(src: &str) -> Vec<LosslessLexItem<'_>> {
             let word = &src[start..pos];
             let class = if word == "_" {
                 LosslessTokenClass::Underscore
-            } else if OmegaKeyword::from_ident(word).is_some() {
+            } else if FROZEN_UNIFIED_KEYWORDS.contains(&word) || LOOP_DOMAIN_KEYWORDS.contains(&word) {
                 LosslessTokenClass::Keyword
             } else if word.as_bytes()[0].is_ascii_uppercase() {
                 LosslessTokenClass::UpperIdent
@@ -1623,7 +1664,7 @@ pub fn scan_lossless_tokens(src: &str) -> Vec<LosslessLexItem<'_>> {
         let rem = &src[pos..];
         let step = if rem.starts_with("..=") {
             3
-        } else if ["+=", "-=", "*=", "==", "!=", "<=", ">=", "&&", "||", "->", "=>", "|>", "??", ".."]
+        } else if ["<-", "+=", "-=", "*=", "==", "!=", "<=", ">=", "&&", "||", "->", "=>", "|>", "??", ".."]
             .iter()
             .any(|p| rem.starts_with(p))
         {

@@ -12,10 +12,9 @@ use std::process::ExitCode;
 
 // @spec(SPEC-M5)
 use gift_cli::{
-    DEFAULT_FUEL, GIFTC_VERSION, cmd_bindgen, cmd_build, cmd_build_legacy, cmd_build_workspace,
-    cmd_check, cmd_check_deep, cmd_check_legacy, cmd_doc, cmd_docs_sync, cmd_doctor, cmd_fmt,
-    cmd_fmt_legacy, cmd_project, cmd_repro, cmd_run, cmd_run_legacy, cmd_test_dst,
-    cmd_test_dst_legacy, cmd_verify_gfc1, cmd_workspace, lsp_v1_server,
+    DEFAULT_FUEL, GIFTC_VERSION, cmd_bindgen, cmd_build, cmd_build_workspace, cmd_check,
+    cmd_check_deep, cmd_doc, cmd_docs_sync, cmd_doctor, cmd_fmt, cmd_project, cmd_repro, cmd_run,
+    cmd_test_dst, cmd_verify_gfc1, cmd_workspace, lsp_v1_server,
 };
 use gift_v1_frontend::spine_stage1_cst_hir::SourceFile;
 
@@ -26,14 +25,14 @@ USAGE:
     giftc <COMMAND> [OPTIONS]
 
 COMMANDS:
-    check <file.gift> [--json] [--legacy-ir]      Check Unified Gift (or demoted legacy IR with --legacy-ir)
-    run <file.gift> [--fuel <N>] [--legacy-ir]  Compile main() to gift-vm bytecode and run under fuel
-    build <file.gift> [--out <dir>] [--legacy-ir] Lower Gift to a #![forbid(unsafe_code)] Rust-0 crate
+    check <file.gift> [--json]      Type/lower-check a Gift file (surface auto-detected)
+    run <file.gift> [--fuel <N>]    Execute `decide main` under an explicit fuel budget
+    build <file.gift> [--out <dir>] Lower Gift to a #![forbid(unsafe_code)] Rust-0 crate
     verify <proof.gfc1.json>                    Verify a GFC1 v2 proof DAG with the Wall 2 kernel
     doctor                                      Run live self-checks across all core Gift crates
-    fmt <file.gift> [--check] [--legacy-ir]     Format a Gift file canonically with comment preservation
+    fmt <file.gift> [--check]       Format a Gift file canonically, preserving comments
     doc <file.gift> [--out <dir> | -o <dir>]    Generate deterministic Markdown + HTML API docs
-    test <file.gift> [--seeds <N>] [--legacy-ir] Run deterministic simulation testing (DST) suite
+    test <file.gift> [--seeds <N>]  Run deterministic simulation testing (DST) suite
     workspace <gift.toml>                       Validate multi-package workspace & offline lockfile
     workspace <check|build|run> <paths...> [--entry <fn>] [--out <dir>]
                                                 Compile/build/run multi-file .gift workspace spine
@@ -157,21 +156,19 @@ fn handle_check(args: &[String]) -> ExitCode {
     let mut json = false;
     let mut deep = false;
     let mut sarif = false;
-    let mut legacy_ir = false;
     let mut llm_compact = false;
 
     for arg in args {
         match arg.as_str() {
             "--json" => json = true,
             "--deep" => deep = true,
-            "--legacy-ir" => legacy_ir = true,
             "--llm-compact" => llm_compact = true,
             "--sarif" => {
                 deep = true;
                 sarif = true;
             }
             "-h" | "--help" => {
-                return match write_stdout_line("USAGE: giftc check <file.gift> [--json] [--legacy-ir]") {
+                return match write_stdout_line("USAGE: giftc check <file.gift> [--json]") {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(code) => code,
                 };
@@ -215,11 +212,7 @@ fn handle_check(args: &[String]) -> ExitCode {
     if llm_compact {
         let _ = gift_cli::llm_compact_diag::render_llm_compact_batch(&[]);
     }
-    let check_result = if legacy_ir {
-        cmd_check_legacy(&file_path, json)
-    } else {
-        cmd_check(&file_path, json)
-    };
+    let check_result = cmd_check(&file_path, json);
     match check_result {
         Ok(output) => match write_stdout_line(&output) {
             Ok(()) => ExitCode::SUCCESS,
@@ -249,7 +242,6 @@ fn handle_check(args: &[String]) -> ExitCode {
 fn handle_run(args: &[String]) -> ExitCode {
     let mut path: Option<PathBuf> = None;
     let mut fuel: u64 = DEFAULT_FUEL;
-    let mut legacy_ir = false;
     let mut idx = 0;
 
     while idx < args.len() {
@@ -268,12 +260,8 @@ fn handle_run(args: &[String]) -> ExitCode {
                 }
                 idx += 2;
             }
-            "--legacy-ir" => {
-                legacy_ir = true;
-                idx += 1;
-            }
             "-h" | "--help" => {
-                return match write_stdout_line("USAGE: giftc run <file.gift> [--fuel <N>] [--legacy-ir]") {
+                return match write_stdout_line("USAGE: giftc run <file.gift> [--fuel <N>]") {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(code) => code,
                 };
@@ -298,11 +286,7 @@ fn handle_run(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
 
-    let run_res = if legacy_ir {
-        cmd_run_legacy(&file_path, fuel)
-    } else {
-        cmd_run(&file_path, fuel)
-    };
+    let run_res = cmd_run(&file_path, fuel);
     match run_res {
         Ok(result) => match write_stdout_line(&result.to_string()) {
             Ok(()) => ExitCode::SUCCESS,
@@ -319,7 +303,6 @@ fn handle_build(args: &[String]) -> ExitCode {
     let mut path: Option<PathBuf> = None;
     let mut workspace_manifest: Option<PathBuf> = None;
     let mut out_dir: Option<PathBuf> = None;
-    let mut legacy_ir = false;
     let mut idx = 0;
 
     while idx < args.len() {
@@ -340,13 +323,9 @@ fn handle_build(args: &[String]) -> ExitCode {
                 out_dir = Some(PathBuf::from(dir));
                 idx += 2;
             }
-            "--legacy-ir" => {
-                legacy_ir = true;
-                idx += 1;
-            }
             "-h" | "--help" => {
                 return match write_stdout_line(
-                    "USAGE: giftc build <file.gift> [--out <dir> | -o <dir>] [--legacy-ir]",
+                    "USAGE: giftc build <file.gift> [--out <dir> | -o <dir>]",
                 ) {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(code) => code,
@@ -389,11 +368,7 @@ fn handle_build(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
 
-    let build_res = if legacy_ir {
-        cmd_build_legacy(&file_path, &target_dir)
-    } else {
-        cmd_build(&file_path, &target_dir)
-    };
+    let build_res = cmd_build(&file_path, &target_dir);
     match build_res {
         Ok(files) => {
             for f in files {
@@ -462,13 +437,11 @@ fn handle_doctor(args: &[String]) -> ExitCode {
 fn handle_fmt(args: &[String]) -> ExitCode {
     let mut path: Option<PathBuf> = None;
     let mut check_only = false;
-    let mut legacy_ir = false;
     for arg in args {
         match arg.as_str() {
             "--check" => check_only = true,
-            "--legacy-ir" => legacy_ir = true,
             "-h" | "--help" => {
-                return match write_stdout_line("USAGE: giftc fmt <file.gift> [--check] [--legacy-ir]") {
+                return match write_stdout_line("USAGE: giftc fmt <file.gift> [--check]") {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(code) => code,
                 };
@@ -484,11 +457,7 @@ fn handle_fmt(args: &[String]) -> ExitCode {
         write_stderr_line("error: missing <file.gift> argument for `giftc fmt`");
         return ExitCode::from(2);
     };
-    let fmt_res = if legacy_ir {
-        cmd_fmt_legacy(&file_path, check_only)
-    } else {
-        cmd_fmt(&file_path, check_only)
-    };
+    let fmt_res = cmd_fmt(&file_path, check_only);
     match fmt_res {
         Ok(out) => match write_stdout_line(&out) {
             Ok(()) => ExitCode::SUCCESS,
@@ -553,7 +522,6 @@ fn handle_doc(args: &[String]) -> ExitCode {
 fn handle_test(args: &[String]) -> ExitCode {
     let mut path: Option<PathBuf> = None;
     let mut seeds: usize = 32;
-    let mut legacy_ir = false;
     let mut idx = 0;
     while idx < args.len() {
         match args[idx].as_str() {
@@ -571,12 +539,8 @@ fn handle_test(args: &[String]) -> ExitCode {
                 }
                 idx += 2;
             }
-            "--legacy-ir" => {
-                legacy_ir = true;
-                idx += 1;
-            }
             "-h" | "--help" => {
-                return match write_stdout_line("USAGE: giftc test <file.gift> [--seeds <N>] [--legacy-ir]") {
+                return match write_stdout_line("USAGE: giftc test <file.gift> [--seeds <N>]") {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(code) => code,
                 };
@@ -591,11 +555,7 @@ fn handle_test(args: &[String]) -> ExitCode {
         write_stderr_line("error: missing <file.gift> argument for `giftc test`");
         return ExitCode::from(2);
     };
-    let test_res = if legacy_ir {
-        cmd_test_dst_legacy(&file_path, seeds)
-    } else {
-        cmd_test_dst(&file_path, seeds)
-    };
+    let test_res = cmd_test_dst(&file_path, seeds);
     match test_res {
         Ok(json) => match write_stdout_line(&json) {
             Ok(()) => ExitCode::SUCCESS,
@@ -3688,7 +3648,16 @@ design Vault {
         assert_eq!(dispatch(&s(&["omega", "pareto"])), ExitCode::from(2));
         assert_eq!(dispatch(&s(&["pareto"])), ExitCode::SUCCESS);
 
-        let dir = std::env::temp_dir().join("giftc_unified_cli_e2e_test");
+        // 目录名必须唯一：固定名会与并行测试/上一次运行互相踩踏，导致 `build --out` 偶发失败。
+        let dir = std::env::temp_dir().join(format!(
+            "giftc_unified_cli_e2e_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
         let f = dir.join("vault.gift");
         std::fs::write(
@@ -3698,6 +3667,9 @@ design Vault {
         .expect("write unified gift file");
         let fp = f.to_string_lossy().to_string();
         let build_out = dir.join("built_crate");
+        // 四个命令都按表层分派：本夹具是 v1.0-unified 表面（`Name { field = ... }`），
+        // 因此 `check` 与 `build`/`run`/`fmt`/`test` 一并由 unified 管线服务，必须全部成功。
+        // 这条用例考察的正是"分派边界"：两条现役表层各自走自己的管线，互不误判。
         assert_eq!(dispatch(&s(&["check", &fp])), ExitCode::SUCCESS);
         assert_eq!(
             dispatch(&s(&["build", &fp, "--out", build_out.to_str().unwrap()])),
@@ -3716,12 +3688,17 @@ design Vault {
         let rp = rgba.to_string_lossy().to_string();
         assert_eq!(dispatch(&s(&["bitwidth", &rp])), ExitCode::SUCCESS);
 
-        // Legacy 30-keyword IR rejected by default and accepted with `--legacy-ir`
+        // Legacy 30-keyword surface must be rejected unconditionally (ADR-068)
         let leg = dir.join("legacy.gift");
         std::fs::write(&leg, "module legacy;\npub fn main() -> Int { return 7; }\n").unwrap();
         let lp = leg.to_string_lossy().to_string();
         assert_eq!(dispatch(&s(&["check", &lp])), ExitCode::FAILURE);
-        assert_eq!(dispatch(&s(&["check", &lp, "--legacy-ir"])), ExitCode::SUCCESS);
+        // `--legacy-ir` 已不存在：该标志本身必须是未知选项（退出码 2，而不是 1）。
+        assert_eq!(dispatch(&s(&["check", &lp, "--legacy-ir"])), ExitCode::from(2));
+        // 另外三个命令同样不得再接受 legacy 源。
+        assert_eq!(dispatch(&s(&["run", &lp])), ExitCode::FAILURE);
+        assert_eq!(dispatch(&s(&["build", &lp])), ExitCode::FAILURE);
+        assert_eq!(dispatch(&s(&["fmt", &lp])), ExitCode::FAILURE);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

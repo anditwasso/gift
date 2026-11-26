@@ -1,0 +1,22 @@
+# 本文件只保留**必须在仓库层**成立的设置：覆盖 `$CARGO_HOME/config.toml` 的构建档位。
+#
+# 并发（`[build] jobs`、`RUST_TEST_THREADS`）不在这里 —— 它属于环境契约，已写入
+# `D:\Environment\.tools\share\cargo\config.toml`，对所有仓库生效。
+#
+# ==== 调试信息：本仓取「全关」 ====
+#
+# 事实依据：`$CARGO_HOME/config.toml` 设有 `[profile.dev] / [profile.test]
+# debug = "line-tables-only"`，而 Cargo 的**配置层优先级高于清单层**
+# （`[profile.*]` 允许出现在 config 中），所以只在 `Cargo.toml` 写 `debug = 0` 不生效：
+# 实测 rustc 仍收到 `-C debuginfo=line-tables-only`，`libgift_vm.rlib` 因此多出约 111 KiB
+# （513 KiB vs 402 KiB）。仓库内 `.cargo/config.toml` 是更近的一层配置，在此覆盖即可稳定生效。
+#
+# 验证方法（与 `-C debuginfo=0` 基线逐字节相同才算通过）：
+#   cargo build -p gift-vm -v 2>&1 | grep -o 'debuginfo=[a-z0-9-]*'   # 期望：无输出
+#
+# 需要行号栈时用 `RUSTFLAGS="-C debuginfo=1"` 单次覆盖，不必改档位。
+[profile.dev]
+debug = "none"
+
+[profile.test]
+debug = "none"

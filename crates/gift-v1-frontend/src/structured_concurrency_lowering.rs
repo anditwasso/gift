@@ -14,7 +14,13 @@ use std::fmt::{self, Write};
 /// 4-way recovery algebra for Gift v1.0 structured concurrency.
 ///
 /// Precedence lattice for structured joins:
-/// `Ok` (0) < `Cancel` (1) < `Fail` (2) < `Halt` (3).
+/// `Ok` (0) < `Fail` (1) < `Cancel` (2) < `Halt` (3).
+///
+/// 定序依据（`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md` §2.1.1）：`join` 不得增加许可。
+/// `Cancel` 覆盖超时与竞速失败，其分支**可能已提交外部副作用**（`lower_timeout` 在超时点
+/// 直接产出 `Cancel`），因此其许可集严格小于 `Fail`（业务拒绝、状态已知、可安全重试）。
+/// 若把 `Cancel` 排在 `Fail` 之下，`Fail ⊔ Cancel = Fail` 会宣称"可自动重试"，
+/// 从而丢弃"超时分支可能已提交"这一事实，造成重复扣款/重复下单。
 ///
 /// - `Ok(T)`: normal completion with a value.
 /// - `Fail(E)`: recoverable domain/typed failure.
@@ -56,13 +62,21 @@ impl<T, E> Outcome4<T, E> {
     }
 
     /// Returns the deterministic severity rank in the 4-way join lattice:
-    /// `Ok => 0`, `Cancel => 1`, `Fail => 2`, `Halt => 3`.
+    /// `Ok => 0`, `Fail => 1`, `Cancel => 2`, `Halt => 3`.
+    ///
+    /// 该序必须与权威格 [`crate::recovery_algebra::Outcome4`]（`#[repr(u8)]` 的
+    /// `Ok < Fail < Cancel < Halt`）**逐对一致**；`recovery_algebra` 的 `join`/`meet`
+    /// 定义上确界、下确界，本函数只给出同一格的数值化投影。
+    ///
+    /// 注意：格序（严重度）与重试许可是两条**独立**规则——`recovery_algebra` R1 规定
+    /// 仅 `Fail` 允许在单次调用链内自动重试，而 `Cancel`（协作取消/超时）必须由调用方
+    /// 重新发起。二者并不矛盾：`Cancel` 在格上更高，但重试权限更低。
     #[must_use]
     pub fn severity_rank(&self) -> u8 {
         match self {
             Self::Ok(_) => 0,
-            Self::Cancel(_) => 1,
-            Self::Fail(_) => 2,
+            Self::Fail(_) => 1,
+            Self::Cancel(_) => 2,
             Self::Halt(_) => 3,
         }
     }
@@ -129,12 +143,15 @@ impl<T, E> Outcome4<T, E> {
     }
 
     /// Joins two branch outcomes deterministically using the 4-way lattice:
-    /// `Halt > Fail > Cancel > Ok`, preserving the left branch on equal severity.
+    /// `Halt > Cancel > Fail > Ok`, preserving the left branch on equal severity.
+    ///
+    /// `Cancel` 先于 `Fail`：超时/竞速失败的分支可能已对外提交，必须在合并结果中
+    /// 保留其"状态未知、禁止自动重试"的义务（见 §2.1.1 的许可单调性）。
     pub fn join_pair<U>(self, other: Outcome4<U, E>) -> Outcome4<(T, U), E> {
         match (self, other) {
             (Self::Halt(r), _) | (_, Outcome4::Halt(r)) => Outcome4::Halt(r),
-            (Self::Fail(e), _) | (_, Outcome4::Fail(e)) => Outcome4::Fail(e),
             (Self::Cancel(r), _) | (_, Outcome4::Cancel(r)) => Outcome4::Cancel(r),
+            (Self::Fail(e), _) | (_, Outcome4::Fail(e)) => Outcome4::Fail(e),
             (Self::Ok(a), Outcome4::Ok(b)) => Outcome4::Ok((a, b)),
         }
     }
@@ -142,8 +159,8 @@ impl<T, E> Outcome4<T, E> {
     /// Deterministically joins an ordered list of branch outcomes.
     ///
     /// - Any `Halt` wins (first in lexical order).
+    /// - Else any `Cancel` wins (first in lexical order) —— 超时分支可能已提交。
     /// - Else any `Fail` wins (first in lexical order).
-    /// - Else any `Cancel` wins (first in lexical order).
     /// - Else returns `Ok(values)` in exact input order.
     pub fn join_all(outcomes: Vec<Self>) -> Outcome4<Vec<T>, E> {
         let mut values = Vec::with_capacity(outcomes.len());
@@ -167,10 +184,10 @@ impl<T, E> Outcome4<T, E> {
             }
         }
 
-        if let Some(err) = first_fail {
-            Outcome4::Fail(err)
-        } else if let Some(reason) = first_cancel {
+        if let Some(reason) = first_cancel {
             Outcome4::Cancel(reason)
+        } else if let Some(err) = first_fail {
+            Outcome4::Fail(err)
         } else {
             Outcome4::Ok(values)
         }
@@ -180,8 +197,8 @@ impl<T, E> Outcome4<T, E> {
     ///
     /// - Any `Halt` dominates and is returned immediately (first in lexical order).
     /// - Else the first `Ok(v)` in lexical order wins.
-    /// - Else the first `Fail(e)` in lexical order is returned.
-    /// - Else the first `Cancel(r)` is returned (or `"empty race"` if empty).
+    /// - Else the first `Cancel(r)` in lexical order is returned（超时分支可能已提交）。
+    /// - Else the first `Fail(e)` is returned (or `"empty race"` if empty).
     pub fn race_all(outcomes: Vec<Self>) -> Self {
         let mut first_ok: Option<T> = None;
         let mut first_fail: Option<E> = None;
@@ -210,10 +227,10 @@ impl<T, E> Outcome4<T, E> {
 
         if let Some(v) = first_ok {
             Self::Ok(v)
-        } else if let Some(err) = first_fail {
-            Self::Fail(err)
         } else if let Some(reason) = first_cancel {
             Self::Cancel(reason)
+        } else if let Some(err) = first_fail {
+            Self::Fail(err)
         } else {
             Self::Cancel("empty race".to_string())
         }
@@ -733,9 +750,9 @@ mod tests {
         assert!(fail.is_fail() && !fail.is_ok());
         assert!(halt.is_halt() && !halt.is_ok());
 
-        assert!(ok.severity_rank() < cancel.severity_rank());
-        assert!(cancel.severity_rank() < fail.severity_rank());
-        assert!(fail.severity_rank() < halt.severity_rank());
+        assert!(ok.severity_rank() < fail.severity_rank());
+        assert!(fail.severity_rank() < cancel.severity_rank());
+        assert!(cancel.severity_rank() < halt.severity_rank());
     }
 
     #[test]
@@ -775,9 +792,14 @@ mod tests {
             Outcome4::<i32, &str>::Ok(1).join_pair(Outcome4::Ok("a")),
             Outcome4::Ok((1, "a"))
         );
+        // 安全秩：超时/竞速失败的 Cancel 分支可能已对外提交，必须压过业务拒绝 Fail。
         assert_eq!(
             Outcome4::<i32, &str>::Cancel("c1".to_string()).join_pair(Outcome4::<i32, &str>::Fail("f1")),
-            Outcome4::Fail("f1")
+            Outcome4::Cancel("c1".to_string())
+        );
+        assert_eq!(
+            Outcome4::<i32, &str>::Fail("f1").join_pair(Outcome4::<i32, &str>::Cancel("c1".to_string())),
+            Outcome4::Cancel("c1".to_string())
         );
         assert_eq!(
             Outcome4::<i32, &str>::Fail("f1").join_pair(Outcome4::<i32, &str>::Halt("h1".to_string())),
@@ -791,12 +813,16 @@ mod tests {
         ]);
         assert_eq!(all_ok, Outcome4::Ok(vec![10, 20, 30]));
 
-        let fail_beats_cancel = Outcome4::join_all(vec![
+        // 同一安全秩在 join_all 上必须一致：Cancel 压过 Fail。
+        let cancel_beats_fail = Outcome4::join_all(vec![
             Outcome4::<i32, &str>::Ok(10),
-            Outcome4::Cancel("sibling cancelled".to_string()),
+            Outcome4::Cancel("sibling timed out".to_string()),
             Outcome4::Fail("root cause"),
         ]);
-        assert_eq!(fail_beats_cancel, Outcome4::Fail("root cause"));
+        assert_eq!(
+            cancel_beats_fail,
+            Outcome4::Cancel("sibling timed out".to_string())
+        );
 
         let halt_beats_all = Outcome4::join_all(vec![
             Outcome4::<i32, &str>::Fail("root cause"),
@@ -821,9 +847,15 @@ mod tests {
         ]);
         assert_eq!(halt_dominates_ok, Outcome4::Halt("fatal".to_string()));
 
-        let all_failed = Outcome4::race_all(vec![
+        let timeout_dominates_failures = Outcome4::race_all(vec![
             Outcome4::<&str, &str>::Cancel("c".to_string()),
             Outcome4::Fail("e1"),
+            Outcome4::Fail("e2"),
+        ]);
+        assert_eq!(timeout_dominates_failures, Outcome4::Cancel("c".to_string()));
+
+        let all_failed = Outcome4::race_all(vec![
+            Outcome4::<&str, &str>::Fail("e1"),
             Outcome4::Fail("e2"),
         ]);
         assert_eq!(all_failed, Outcome4::Fail("e1"));

@@ -821,3 +821,130 @@ mod tests {
         assert!(diags.is_empty(), "Expected no diagnostics, got: {diags:?}");
     }
 }
+/// 两处 `Outcome4` 定义的**格序一致性**守门测试。
+///
+/// 背景：`recovery_algebra::Outcome4` 是无载荷 4 态格（`#[repr(u8)]`，`Ok < Fail < Cancel < Halt`），
+/// `structured_concurrency_lowering::Outcome4<T, E>` 是带载荷和类型。二者语义同一，但曾出现序不一致
+/// （后者把 `Cancel` 排在 `Fail` 之下），等价于同一格存在两种上确界。本测试穷举 4x4，断言带载荷
+/// 类型的 `severity_rank` 与权威格的 `Ord` 逐对同号，防止再次分叉。
+#[cfg(test)]
+mod outcome4_lattice_conformance_tests {
+    use super::Outcome4 as LatticeOutcome;
+    use crate::structured_concurrency_lowering::Outcome4 as PayloadOutcome;
+
+    #[test]
+    fn payload_outcome4_rank_agrees_with_authoritative_lattice() {
+        let payload: [PayloadOutcome<u8, u8>; 4] = [
+            PayloadOutcome::Ok(1),
+            PayloadOutcome::Fail(2),
+            PayloadOutcome::Cancel("cancel".to_string()),
+            PayloadOutcome::Halt("halt".to_string()),
+        ];
+        let lattice = [
+            LatticeOutcome::Ok,
+            LatticeOutcome::Fail,
+            LatticeOutcome::Cancel,
+            LatticeOutcome::Halt,
+        ];
+
+        assert_eq!(LatticeOutcome::ALL, lattice, "4 态格的声明序即权威序");
+
+        for i in 0..4 {
+            for j in 0..4 {
+                let payload_cmp = payload[i].severity_rank().cmp(&payload[j].severity_rank());
+                let lattice_cmp = lattice[i].cmp(&lattice[j]);
+                assert_eq!(
+                    payload_cmp, lattice_cmp,
+                    "带载荷 Outcome4 与权威格在 ({i}, {j}) 上的序不一致：                     payload {} vs lattice {}",
+                    payload[i].severity_rank(),
+                    lattice[i] as u8
+                );
+            }
+        }
+
+        // join/meet 必须分别是上确界与下确界。
+        for i in 0..4 {
+            for j in 0..4 {
+                let hi = if lattice[i] >= lattice[j] { lattice[i] } else { lattice[j] };
+                let lo = if lattice[i] <= lattice[j] { lattice[i] } else { lattice[j] };
+                assert_eq!(lattice[i].join(lattice[j]), hi, "join 必须是上确界（({i}, {j})）");
+                assert_eq!(lattice[i].meet(lattice[j]), lo, "meet 必须是下确界（({i}, {j})）");
+            }
+        }
+    }
+
+    /// 许可位：`1` 可当作成功、`2` 可自动重试、`4` 可对账后重发。
+    ///
+    /// 取值由 `docs/spec/M4_SEMANTICS_TYPES_PROOFS.md` §2.1.1 的表格冻结：
+    /// `Ok=7`、`Fail=6`、`Cancel=4`、`Halt=0`。
+    fn permissions(state: LatticeOutcome) -> u8 {
+        match state {
+            LatticeOutcome::Ok => 0b111,
+            LatticeOutcome::Fail => 0b110,
+            LatticeOutcome::Cancel => 0b100,
+            LatticeOutcome::Halt => 0b000,
+        }
+    }
+
+    /// 决定性测试：**合并不得增加许可**（$\text{Perm}(a \sqcup b) \subseteq \text{Perm}(a) \cap \text{Perm}(b)$）。
+    ///
+    /// 该性质唯一确定 `Ok < Fail < Cancel < Halt`。若把序改回 `Ok < Cancel < Fail < Halt`，
+    /// 则 `join(Fail, Cancel) = Fail` 会授予"可自动重试"（`0b010`），而 `Cancel` 侧并不具备该许可，
+    /// 本测试即刻失败——这正是重复扣款/重复下单漏洞的形式化拦截面。
+    #[test]
+    fn join_never_grants_permission_absent_from_both_inputs() {
+        for a in LatticeOutcome::ALL {
+            for b in LatticeOutcome::ALL {
+                let joined = a.join(b);
+                let allowed = permissions(a) & permissions(b);
+                assert_eq!(
+                    permissions(joined) & !allowed,
+                    0,
+                    "join({a:?}, {b:?}) = {joined:?} 凭空授予了许可位 {:03b}",
+                    permissions(joined) & !allowed
+                );
+                // 严重度序必须与许可集逆序严格对应（4 个态许可位互不相同）。
+                assert_eq!(
+                    permissions(joined),
+                    permissions(if a >= b { a } else { b }),
+                    "join 的许可位必须等于两个输入许可位的交集（({a:?}, {b:?})）"
+                );
+            }
+        }
+
+        // 四态许可位两两不同 ⇒ 序是严格的，不存在并列。
+        let bits: std::collections::BTreeSet<u8> =
+            LatticeOutcome::ALL.iter().map(|s| permissions(*s)).collect();
+        assert_eq!(bits.len(), 4, "四态的许可集必须互不相同，否则格序退化为偏序并列");
+        assert_eq!(permissions(LatticeOutcome::Ok), 0b111);
+        assert_eq!(permissions(LatticeOutcome::Halt), 0b000);
+        // 精确钉死被否决的序会破坏的那一格。
+        assert_eq!(
+            LatticeOutcome::Fail.join(LatticeOutcome::Cancel),
+            LatticeOutcome::Cancel,
+            "Fail ⊔ Cancel 必须是 Cancel：任一侧超时都可能已提交，合并后不得宣称可自动重试"
+        );
+    }
+
+    /// 有界格的五条公理：交换、结合、幂等、吸收、上/下界性。
+    #[test]
+    fn join_meet_satisfy_bounded_lattice_axioms() {
+        for a in LatticeOutcome::ALL {
+            assert_eq!(a.join(a), a, "幂等律");
+            assert_eq!(a.meet(a), a, "幂等律");
+            assert!(a.join(a) >= a && a.meet(a) <= a, "界性");
+            for b in LatticeOutcome::ALL {
+                assert_eq!(a.join(b), b.join(a), "交换律");
+                assert_eq!(a.meet(b), b.meet(a), "交换律");
+                assert!(a.join(b) >= a && a.join(b) >= b, "join 是上界");
+                assert!(a.meet(b) <= a && a.meet(b) <= b, "meet 是下界");
+                assert_eq!(a.join(a.meet(b)), a, "吸收律");
+                assert_eq!(a.meet(a.join(b)), a, "吸收律");
+                for c in LatticeOutcome::ALL {
+                    assert_eq!(a.join(b).join(c), a.join(b.join(c)), "结合律");
+                    assert_eq!(a.meet(b).meet(c), a.meet(b.meet(c)), "结合律");
+                }
+            }
+        }
+    }
+}
