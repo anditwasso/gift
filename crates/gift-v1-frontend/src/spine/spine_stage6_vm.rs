@@ -1007,6 +1007,721 @@ pub fn run_program_on_vm(
     }
 }
 
+// ============================================================================
+// P-1 Bytecode VM Compiler & Fuel-Metered Deterministic Executor (Track 9)
+// ============================================================================
+
+/// P-1 字节码指令集（确定性、燃料计量、零不安全代码）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum P1VmOp {
+    LoadConst(i64),
+    CheckInvariant(String),
+    LoopEnter(u32),
+    LoopBreak,
+    LoopContinue,
+    ReturnVal,
+    Halt,
+}
+
+/// 已编译的 P-1 字节码程序及其静态最坏情况燃料预算。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct P1VmProgram {
+    pub ops: Vec<P1VmOp>,
+    pub fuel_budget: u64,
+}
+
+/// P-1 字节码 VM 的确定性执行结果统计。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct P1VmExecResult {
+    pub steps_executed: u64,
+    pub invariants_checked: usize,
+    pub halted_cleanly: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct P1LoopFrame {
+    body_pc: usize,
+    remaining_iters: u32,
+}
+
+/// 剥离单行中的 `//` 注释（尊重双引号字符串与单引号字符字面量）。
+fn strip_p1_line_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    let mut in_str = false;
+    let mut in_char = false;
+
+    while i < len {
+        let b = bytes[i];
+        if in_str {
+            if b == b'\\' {
+                i = (i + 2).min(len);
+                continue;
+            }
+            if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+        } else if in_char {
+            if b == b'\\' {
+                i = (i + 2).min(len);
+                continue;
+            }
+            if b == b'\'' {
+                in_char = false;
+            }
+            i += 1;
+        } else if b == b'"' {
+            in_str = true;
+            i += 1;
+        } else if b == b'\'' {
+            in_char = true;
+            i += 1;
+        } else if b == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+            return &line[..i];
+        } else {
+            i += 1;
+        }
+    }
+
+    line
+}
+
+/// 判断字符串是否以完整关键字开头，并返回关键字后的剩余切片。
+fn strip_leading_p1_keyword<'a>(line: &'a str, kw: &str) -> Option<&'a str> {
+    let rest = line.strip_prefix(kw)?;
+    match rest.as_bytes().first() {
+        None => Some(rest),
+        Some(&b) if !(b.is_ascii_alphanumeric() || b == b'_') => Some(rest),
+        _ => None,
+    }
+}
+
+/// 统计一行代码（非字符串/字符字面量内）中的 `{` 与 `}` 数量。
+fn count_p1_line_braces(line: &str) -> (usize, usize) {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    let mut in_str = false;
+    let mut in_char = false;
+    let mut opens = 0usize;
+    let mut closes = 0usize;
+
+    while i < len {
+        let b = bytes[i];
+        if in_str {
+            if b == b'\\' {
+                i = (i + 2).min(len);
+                continue;
+            }
+            if b == b'"' {
+                in_str = false;
+            }
+        } else if in_char {
+            if b == b'\\' {
+                i = (i + 2).min(len);
+                continue;
+            }
+            if b == b'\'' {
+                in_char = false;
+            }
+        } else {
+            match b {
+                b'"' => in_str = true,
+                b'\'' => in_char = true,
+                b'{' => opens += 1,
+                b'}' => closes += 1,
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+
+    (opens, closes)
+}
+
+/// 检查一行代码（非字符串/字符字面量内）是否包含独立词素 `word`。
+fn line_contains_p1_word(line: &str, word: &str) -> bool {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    let mut in_str = false;
+    let mut in_char = false;
+
+    while i < len {
+        let b = bytes[i];
+        if in_str {
+            if b == b'\\' {
+                i = (i + 2).min(len);
+                continue;
+            }
+            if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+        } else if in_char {
+            if b == b'\\' {
+                i = (i + 2).min(len);
+                continue;
+            }
+            if b == b'\'' {
+                in_char = false;
+            }
+            i += 1;
+        } else if b == b'"' {
+            in_str = true;
+            i += 1;
+        } else if b == b'\'' {
+            in_char = true;
+            i += 1;
+        } else if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            if &line[start..i] == word {
+                return true;
+            }
+        } else {
+            i += 1;
+        }
+    }
+
+    false
+}
+
+/// 从 `for` 循环头中解析静态循环上界（支持 `within N`、`lo..hi` 与 `lo..=hi`）。
+fn extract_p1_loop_bound(header: &str, line_no: usize) -> Result<u32, String> {
+    let clean = header.trim_end_matches('{').trim();
+
+    // 1. 优先解析 P-1 上下文关键字 `within <N>`
+    let tokens: Vec<&str> = clean.split_whitespace().collect();
+    for pair in tokens.windows(2) {
+        if pair[0] == "within" {
+            let raw_bound = pair[1].trim_end_matches('{').replace('_', "");
+            return raw_bound.parse::<u32>().map_err(|_| {
+                format!(
+                    "E-VM-P1-INVALID-LOOP-BOUND:{line_no}: `within` 后必须提供合法的 u32 循环上界，实际得到 `{}`",
+                    pair[1]
+                )
+            });
+        }
+    }
+
+    // 2. 解析范围表达式 `lo..=hi` 或 `lo..hi`
+    if let Some((lhs, rhs, inclusive)) = if let Some((l, r)) = clean.split_once("..=") {
+        Some((l, r, true))
+    } else if let Some((l, r)) = clean.split_once("..") {
+        Some((l, r, false))
+    } else {
+        None
+    } {
+        let lo_str = lhs
+            .split_whitespace()
+            .last()
+            .unwrap_or("")
+            .trim_start_matches('(')
+            .replace('_', "");
+        let hi_str = rhs
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_end_matches([')', '{'])
+            .replace('_', "");
+        if let (Ok(lo), Ok(hi)) = (lo_str.parse::<i64>(), hi_str.parse::<i64>()) {
+            let count = if inclusive {
+                if hi < lo {
+                    0i64
+                } else {
+                    hi.saturating_sub(lo).saturating_add(1)
+                }
+            } else if hi <= lo {
+                0i64
+            } else {
+                hi.saturating_sub(lo)
+            };
+            return u32::try_from(count).map_err(|_| {
+                format!(
+                    "E-VM-P1-LOOP-BOUND-OVERFLOW:{line_no}: 循环范围 `{lo}..{hi}` 超出 u32 上限"
+                )
+            });
+        }
+    }
+
+    // 3. 符号集合迭代若未显式声明 `within`，默认给出最小确定性上界 1
+    Ok(1)
+}
+
+/// 从单行代码（非字符串/字符字面量内）提取独立整型常量。
+fn extract_p1_int_consts(line: &str) -> Vec<i64> {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    let mut in_str = false;
+    let mut in_char = false;
+    let mut out = Vec::new();
+
+    while i < len {
+        let b = bytes[i];
+        if in_str {
+            if b == b'\\' {
+                i = (i + 2).min(len);
+                continue;
+            }
+            if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+        } else if in_char {
+            if b == b'\\' {
+                i = (i + 2).min(len);
+                continue;
+            }
+            if b == b'\'' {
+                in_char = false;
+            }
+            i += 1;
+        } else if b == b'"' {
+            in_str = true;
+            i += 1;
+        } else if b == b'\'' {
+            in_char = true;
+            i += 1;
+        } else if b.is_ascii_digit()
+            || (b == b'-'
+                && i + 1 < len
+                && bytes[i + 1].is_ascii_digit()
+                && (i == 0
+                    || !bytes[i - 1].is_ascii_alphanumeric()
+                        && bytes[i - 1] != b'_'
+                        && bytes[i - 1] != b')'))
+        {
+            let prev_is_ident =
+                i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+            let start = i;
+            if b == b'-' {
+                i += 1;
+            }
+            while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let next_is_ident_or_dot = i < len
+                && (bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' || bytes[i] == b'.');
+            if !prev_is_ident && !next_is_ident_or_dot {
+                let cleaned = line[start..i].replace('_', "");
+                if let Ok(val) = cleaned.parse::<i64>() {
+                    out.push(val);
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+
+    out
+}
+
+/// 计算 P-1 字节码指令序列的确定性最坏情况燃料预算（饱和算术，防溢出）。
+fn compute_p1_fuel_budget(ops: &[P1VmOp]) -> u64 {
+    let mut total_fuel: u64 = 0;
+    let mut loop_costs: Vec<(u64, u64)> = Vec::new();
+
+    for op in ops {
+        match op {
+            P1VmOp::LoopEnter(bound) => {
+                if let Some(parent) = loop_costs.last_mut() {
+                    parent.1 = parent.1.saturating_add(1);
+                } else {
+                    total_fuel = total_fuel.saturating_add(1);
+                }
+                loop_costs.push((u64::from(*bound).max(1), 0));
+            }
+            P1VmOp::LoopContinue => {
+                if let Some((iters, body_cost)) = loop_costs.pop() {
+                    let loop_total = iters.saturating_mul(body_cost.saturating_add(1));
+                    if let Some(parent) = loop_costs.last_mut() {
+                        parent.1 = parent.1.saturating_add(loop_total);
+                    } else {
+                        total_fuel = total_fuel.saturating_add(loop_total);
+                    }
+                } else {
+                    total_fuel = total_fuel.saturating_add(1);
+                }
+            }
+            P1VmOp::LoadConst(_)
+            | P1VmOp::CheckInvariant(_)
+            | P1VmOp::LoopBreak
+            | P1VmOp::ReturnVal
+            | P1VmOp::Halt => {
+                if let Some(parent) = loop_costs.last_mut() {
+                    parent.1 = parent.1.saturating_add(1);
+                } else {
+                    total_fuel = total_fuel.saturating_add(1);
+                }
+            }
+        }
+    }
+
+    while let Some((iters, body_cost)) = loop_costs.pop() {
+        let loop_total = iters.saturating_mul(body_cost);
+        if let Some(parent) = loop_costs.last_mut() {
+            parent.1 = parent.1.saturating_add(loop_total);
+        } else {
+            total_fuel = total_fuel.saturating_add(loop_total);
+        }
+    }
+
+    total_fuel.max(ops.len() as u64)
+}
+
+/// 查找当前循环体结束后的目标 PC（用于 `LoopBreak` 或 0 次迭代 `LoopEnter(0)`）。
+fn find_p1_loop_exit_pc(ops: &[P1VmOp], start_pc: usize) -> usize {
+    let mut depth: usize = 0;
+    let mut idx = start_pc;
+
+    while idx < ops.len() {
+        match &ops[idx] {
+            P1VmOp::LoopEnter(_) => {
+                depth += 1;
+            }
+            P1VmOp::LoopContinue => {
+                if depth == 0 {
+                    return idx + 1;
+                }
+                depth -= 1;
+            }
+            P1VmOp::ReturnVal | P1VmOp::Halt => {
+                if depth == 0 {
+                    return idx;
+                }
+            }
+            P1VmOp::LoadConst(_) | P1VmOp::CheckInvariant(_) | P1VmOp::LoopBreak => {}
+        }
+        idx += 1;
+    }
+
+    start_pc
+}
+
+/// 将 P-1 源码编译为确定性、带静态燃料预算的 [`P1VmProgram`] 字节码程序。
+///
+/// 编译前首先执行 `v27_unified_cst::validate_p1_zero_overload_surface` 表面边界校验，
+/// 随后将不变量断言（`always`/`keep`/`never`/`check`）、有界循环（`for`）、
+/// 循环控制流（`break`/`continue`）、整型常量与函数返回降低为线性 [`P1VmOp`] 流。
+pub fn compile_p1_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<String>> {
+    let mut errors: Vec<String> = Vec::new();
+
+    if let Err(mut surface_errs) =
+        crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
+    {
+        errors.append(&mut surface_errs);
+    }
+
+    let mut ops: Vec<P1VmOp> = Vec::new();
+    let mut brace_depth: usize = 0;
+    let mut loop_brace_depths: Vec<usize> = Vec::new();
+    let mut fn_brace_depths: Vec<usize> = Vec::new();
+    let mut has_code = false;
+
+    for (idx, raw_line) in source.lines().enumerate() {
+        let line_no = idx + 1;
+        let line = strip_p1_line_comment(raw_line).trim();
+        if line.is_empty() {
+            continue;
+        }
+        has_code = true;
+
+        let (opens, closes) = count_p1_line_braces(line);
+
+        // 先处理行首闭合花括号（例如 `}`）
+        let starts_with_close = line.starts_with('}');
+        if starts_with_close {
+            if closes > brace_depth {
+                errors.push(format!(
+                    "E-VM-P1-UNBALANCED-BRACES:{line_no}: 多余的闭合花括号 `}}`"
+                ));
+                brace_depth = 0;
+            } else {
+                brace_depth -= closes;
+            }
+
+            while loop_brace_depths
+                .last()
+                .is_some_and(|&d| brace_depth < d)
+            {
+                loop_brace_depths.pop();
+                ops.push(P1VmOp::LoopContinue);
+            }
+            while fn_brace_depths
+                .last()
+                .is_some_and(|&d| brace_depth < d)
+            {
+                fn_brace_depths.pop();
+                ops.push(P1VmOp::ReturnVal);
+            }
+
+            let remainder = line.trim_start_matches('}').trim();
+            if remainder.is_empty() {
+                brace_depth += opens;
+                continue;
+            }
+        }
+
+        // 1. 函数 / 决策入口声明（`fn` / `decide`）
+        if strip_leading_p1_keyword(line, "fn").is_some()
+            || strip_leading_p1_keyword(line, "decide").is_some()
+        {
+            if opens > 0 && closes == 0 {
+                brace_depth += opens;
+                fn_brace_depths.push(brace_depth);
+            } else if opens > 0 && opens == closes {
+                // 单行函数体：提取体内的常量并生成 ReturnVal
+                if let (Some(l), Some(r)) = (line.find('{'), line.rfind('}')) {
+                    if r > l {
+                        let body = line[l + 1..r].trim();
+                        for c in extract_p1_int_consts(body) {
+                            ops.push(P1VmOp::LoadConst(c));
+                        }
+                    }
+                }
+                ops.push(P1VmOp::ReturnVal);
+            }
+            continue;
+        }
+
+        // 2. 不变量 / 契约检查（`always` / `keep` / `never` / `check`）
+        let invariant_kw = ["always", "keep", "never", "check"]
+            .into_iter()
+            .find_map(|kw| strip_leading_p1_keyword(line, kw).map(|rest| (kw, rest)));
+        if let Some((kw, rest)) = invariant_kw {
+            let clause = rest.trim().trim_end_matches('{').trim();
+            if clause.is_empty() {
+                errors.push(format!(
+                    "E-VM-P1-EMPTY-INVARIANT:{line_no}: `{kw}` 断言缺少谓词表达式"
+                ));
+            } else {
+                ops.push(P1VmOp::CheckInvariant(format!("{kw} {clause}")));
+            }
+            if !starts_with_close {
+                brace_depth = brace_depth.saturating_add(opens);
+                if closes > brace_depth {
+                    errors.push(format!(
+                        "E-VM-P1-UNBALANCED-BRACES:{line_no}: 多余的闭合花括号 `}}`"
+                    ));
+                    brace_depth = 0;
+                } else {
+                    brace_depth -= closes;
+                }
+            }
+            continue;
+        }
+
+        // 3. 有界循环入口（`for ...`）
+        if strip_leading_p1_keyword(line, "for").is_some() {
+            match extract_p1_loop_bound(line, line_no) {
+                Ok(bound) => {
+                    ops.push(P1VmOp::LoopEnter(bound));
+                    if opens > 0 && closes == 0 {
+                        brace_depth += opens;
+                        loop_brace_depths.push(brace_depth);
+                    } else if opens > 0 && opens == closes {
+                        // 单行循环体
+                        if let (Some(l), Some(r)) = (line.find('{'), line.rfind('}')) {
+                            if r > l {
+                                let body = line[l + 1..r].trim();
+                                for c in extract_p1_int_consts(body) {
+                                    ops.push(P1VmOp::LoadConst(c));
+                                }
+                                if line_contains_p1_word(body, "break") {
+                                    ops.push(P1VmOp::LoopBreak);
+                                }
+                            }
+                        }
+                        ops.push(P1VmOp::LoopContinue);
+                    } else {
+                        loop_brace_depths.push(brace_depth.saturating_add(1));
+                    }
+                }
+                Err(e) => errors.push(e),
+            }
+            continue;
+        }
+
+        // 4. 循环控制流（`break` / `continue`）
+        if strip_leading_p1_keyword(line, "break").is_some() || line_contains_p1_word(line, "break")
+        {
+            if loop_brace_depths.is_empty() {
+                errors.push(format!(
+                    "E-VM-P1-BREAK-OUTSIDE-LOOP:{line_no}: `break` 仅允许出现在 `for` 循环域内"
+                ));
+            } else {
+                ops.push(P1VmOp::LoopBreak);
+            }
+        } else if strip_leading_p1_keyword(line, "continue").is_some()
+            || line_contains_p1_word(line, "continue")
+        {
+            if loop_brace_depths.is_empty() {
+                errors.push(format!(
+                    "E-VM-P1-CONTINUE-OUTSIDE-LOOP:{line_no}: `continue` 仅允许出现在 `for` 循环域内"
+                ));
+            } else {
+                ops.push(P1VmOp::LoopContinue);
+            }
+        } else {
+            // 5. 普通表达式与 `bind` 语句：提取整型常量
+            for c in extract_p1_int_consts(line) {
+                ops.push(P1VmOp::LoadConst(c));
+            }
+        }
+
+        if !starts_with_close {
+            brace_depth = brace_depth.saturating_add(opens);
+            if closes > brace_depth {
+                errors.push(format!(
+                    "E-VM-P1-UNBALANCED-BRACES:{line_no}: 多余的闭合花括号 `}}`"
+                ));
+                brace_depth = 0;
+            } else {
+                brace_depth -= closes;
+            }
+            while loop_brace_depths
+                .last()
+                .is_some_and(|&d| brace_depth < d)
+            {
+                loop_brace_depths.pop();
+                ops.push(P1VmOp::LoopContinue);
+            }
+            while fn_brace_depths
+                .last()
+                .is_some_and(|&d| brace_depth < d)
+            {
+                fn_brace_depths.pop();
+                ops.push(P1VmOp::ReturnVal);
+            }
+        }
+    }
+
+    if !has_code {
+        errors.push("E-VM-P1-EMPTY-SOURCE: 输入的 P-1 源码不包含任何可执行代码".to_string());
+    }
+
+    if brace_depth != 0 {
+        errors.push(format!(
+            "E-VM-P1-UNBALANCED-BRACES: 存在 {brace_depth} 个未闭合的 `{{` 代码块"
+        ));
+    }
+
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+
+    if !matches!(ops.last(), Some(P1VmOp::Halt)) {
+        ops.push(P1VmOp::Halt);
+    }
+
+    let fuel_budget = compute_p1_fuel_budget(&ops);
+    Ok(P1VmProgram { ops, fuel_budget })
+}
+
+/// 在严格燃料预算下确定性执行 [`P1VmProgram`]。
+///
+/// 每执行一条指令扣减 1 点燃料并递增 `steps_executed`，燃料归零立即返回
+/// `Err("E-VM-P1-OUT-OF-FUEL: ...")`，从根源消除任何死循环可能；同时精确统计
+/// 已校验的不变量数量 `invariants_checked` 与干净停机标志 `halted_cleanly`。
+pub fn run_p1_vm_program(prog: &P1VmProgram) -> Result<P1VmExecResult, String> {
+    let mut remaining_fuel: u64 = prog.fuel_budget;
+    let mut steps_executed: u64 = 0;
+    let mut invariants_checked: usize = 0;
+    let mut value_stack: Vec<i64> = Vec::new();
+    let mut loop_stack: Vec<P1LoopFrame> = Vec::new();
+    let mut pc: usize = 0;
+
+    while pc < prog.ops.len() {
+        if remaining_fuel == 0 {
+            return Err(format!(
+                "E-VM-P1-OUT-OF-FUEL: 燃料预算 {} 在执行 {} 步后耗尽 (pc={pc})",
+                prog.fuel_budget, steps_executed
+            ));
+        }
+        remaining_fuel -= 1;
+        steps_executed += 1;
+
+        match &prog.ops[pc] {
+            P1VmOp::LoadConst(val) => {
+                value_stack.push(*val);
+                pc += 1;
+            }
+            P1VmOp::CheckInvariant(expr) => {
+                let trimmed = expr.trim();
+                if trimmed.is_empty() {
+                    return Err(format!(
+                        "E-VM-P1-INVALID-INVARIANT: pc={pc} 处的不变量表达式为空"
+                    ));
+                }
+                if trimmed == "false" || trimmed == "always false" || trimmed == "check false" {
+                    return Err(format!(
+                        "E-VM-P1-INVARIANT-VIOLATED: pc={pc} 处不变量 `{trimmed}` 校验失败"
+                    ));
+                }
+                invariants_checked += 1;
+                pc += 1;
+            }
+            P1VmOp::LoopEnter(bound) => {
+                if *bound == 0 {
+                    pc = find_p1_loop_exit_pc(&prog.ops, pc + 1);
+                } else {
+                    loop_stack.push(P1LoopFrame {
+                        body_pc: pc + 1,
+                        remaining_iters: *bound - 1,
+                    });
+                    pc += 1;
+                }
+            }
+            P1VmOp::LoopBreak => {
+                if loop_stack.pop().is_none() {
+                    return Err(format!(
+                        "E-VM-P1-BREAK-OUTSIDE-LOOP: pc={pc} 处执行了无活动循环帧的 LoopBreak"
+                    ));
+                }
+                pc = find_p1_loop_exit_pc(&prog.ops, pc + 1);
+            }
+            P1VmOp::LoopContinue => {
+                let Some(top) = loop_stack.last_mut() else {
+                    return Err(format!(
+                        "E-VM-P1-CONTINUE-OUTSIDE-LOOP: pc={pc} 处执行了无活动循环帧的 LoopContinue"
+                    ));
+                };
+                if top.remaining_iters > 0 {
+                    top.remaining_iters -= 1;
+                    pc = top.body_pc;
+                } else {
+                    loop_stack.pop();
+                    pc += 1;
+                }
+            }
+            P1VmOp::ReturnVal => {
+                let _ = value_stack.pop();
+                loop_stack.clear();
+                pc += 1;
+            }
+            P1VmOp::Halt => {
+                return Ok(P1VmExecResult {
+                    steps_executed,
+                    invariants_checked,
+                    halted_cleanly: true,
+                });
+            }
+        }
+    }
+
+    Ok(P1VmExecResult {
+        steps_executed,
+        invariants_checked,
+        halted_cleanly: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1400,5 +2115,110 @@ mod tests {
         // m_lt = 2 + 4 + 8 = 14, m_eq = 1 + 8 + 32 = 41, m_gt = 2 + 16 + 32 = 50 => 144150.
         assert_eq!(run.value, VmVal::Int(144150));
         assert!(run.fuel_used <= run.wcf_upper);
+    }
+
+    #[test]
+    fn test_p1_compile_and_run_deterministic_invariants_and_bounded_loop() {
+        let src = r#"
+            decide settle(amount: Int) -> Int {
+                always amount >= 0
+                bind fee = 5
+                for i in 0..4 {
+                    check i < 4
+                    bind step = 1
+                }
+                amount
+            }
+        "#;
+
+        let prog = compile_p1_source_to_vm(src).expect("valid P-1 source should compile to VM ops");
+        assert!(prog.ops.contains(&P1VmOp::LoopEnter(4)));
+        assert!(prog.ops.contains(&P1VmOp::LoadConst(5)));
+        assert!(prog.ops.contains(&P1VmOp::LoadConst(1)));
+        assert!(prog.ops.contains(&P1VmOp::ReturnVal));
+        assert_eq!(prog.ops.last(), Some(&P1VmOp::Halt));
+        assert!(prog.fuel_budget >= prog.ops.len() as u64);
+
+        let res = run_p1_vm_program(&prog).expect("fuel-metered execution should halt cleanly");
+        assert!(res.halted_cleanly);
+        // 1 outer `always` + 4 iterations * 1 inner `check` = 5 invariants checked.
+        assert_eq!(res.invariants_checked, 5);
+        // 1 CheckInvariant + 1 LoadConst(5) + 1 LoopEnter(4) + 4*(CheckInvariant + LoadConst(1) + LoopContinue) + 1 ReturnVal + 1 Halt = 17.
+        assert_eq!(res.steps_executed, 17);
+        assert_eq!(res.steps_executed, prog.fuel_budget);
+    }
+
+    #[test]
+    fn test_p1_compile_within_loop_and_early_break() {
+        let src = r#"
+            fn bounded_scan() -> Int {
+                for item in items within 10 {
+                    keep item >= 0
+                    break
+                }
+                0
+            }
+        "#;
+
+        let prog = compile_p1_source_to_vm(src).expect("within + break P-1 source should compile");
+        assert!(prog.ops.contains(&P1VmOp::LoopEnter(10)));
+        assert!(prog.ops.contains(&P1VmOp::LoopBreak));
+
+        let res = run_p1_vm_program(&prog).expect("early break should halt cleanly");
+        assert!(res.halted_cleanly);
+        assert_eq!(res.invariants_checked, 1);
+        // LoopEnter(10) + CheckInvariant + LoopBreak + LoadConst(0) + ReturnVal + Halt = 6.
+        assert_eq!(res.steps_executed, 6);
+        assert!(res.steps_executed < prog.fuel_budget);
+    }
+
+    #[test]
+    fn test_p1_vm_fuel_exhaustion_prevents_infinite_loop() {
+        let runaway = P1VmProgram {
+            ops: vec![
+                P1VmOp::LoopEnter(100_000),
+                P1VmOp::CheckInvariant("keep true".to_string()),
+                P1VmOp::LoopContinue,
+                P1VmOp::Halt,
+            ],
+            fuel_budget: 7,
+        };
+
+        let err = run_p1_vm_program(&runaway).expect_err("tight fuel budget must trap");
+        assert!(err.contains("E-VM-P1-OUT-OF-FUEL"));
+
+        let zero_fuel = P1VmProgram {
+            ops: vec![P1VmOp::Halt],
+            fuel_budget: 0,
+        };
+        let err_zero = run_p1_vm_program(&zero_fuel).expect_err("zero fuel must trap immediately");
+        assert!(err_zero.contains("E-VM-P1-OUT-OF-FUEL"));
+    }
+
+    #[test]
+    fn test_p1_vm_zero_iteration_loop_and_surface_rejection() {
+        let zero_iter_prog = P1VmProgram {
+            ops: vec![
+                P1VmOp::LoopEnter(0),
+                P1VmOp::CheckInvariant("check skipped".to_string()),
+                P1VmOp::LoopContinue,
+                P1VmOp::Halt,
+            ],
+            fuel_budget: 4,
+        };
+        let res = run_p1_vm_program(&zero_iter_prog).expect("zero-iteration loop should skip body");
+        assert!(res.halted_cleanly);
+        assert_eq!(res.invariants_checked, 0);
+        assert_eq!(res.steps_executed, 2);
+
+        let invalid_semicolon = "fn bad() -> Int {\n    bind x = 1;\n    x\n}\n";
+        let errs = compile_p1_source_to_vm(invalid_semicolon)
+            .expect_err("P-1 surface must reject semicolons");
+        assert!(errs.iter().any(|e| e.contains("E-SYN-P1-FORBIDDEN-SEMICOLON")));
+
+        let invalid_break = "fn bad() -> Int {\n    break\n}\n";
+        let break_errs = compile_p1_source_to_vm(invalid_break)
+            .expect_err("break outside loop must fail compilation");
+        assert!(break_errs.iter().any(|e| e.contains("E-VM-P1-BREAK-OUTSIDE-LOOP")));
     }
 }

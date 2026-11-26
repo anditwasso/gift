@@ -825,3 +825,167 @@ pub fn verify_final_paradigm_and_rust0(
     )
     .map_err(|e| e.to_string())
 }
+
+// ============================================================================
+// Unified Single-Spine P-1 End-to-End Driver (Track 10 — ADR-072 / ADR-073)
+// ============================================================================
+
+/// End-to-end report produced by the unified P-1 Single-Spine pipeline (Stages 1 through 6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpineP1FullReport {
+    pub hir_types: usize,
+    pub hir_fns: usize,
+    pub hir_units: usize,
+    pub mir_stack_bytes: usize,
+    pub wall2_tag: String,
+    pub rust0_bytes: usize,
+    pub vm_steps: u64,
+}
+
+/// Runs Stages 1 through 5 of the unified P-1 Single-Spine pipeline on `source`.
+pub fn spine_p1_check_source(
+    module_name: &str,
+    source: &str,
+) -> Result<SpineP1FullReport, Vec<String>> {
+    // Stage 1-2: P-1 Lexer/CST -> Stage 1 HIR
+    let hir = crate::spine_stage1_cst_hir::lower_p1_source_to_stage1_hir(module_name, source)?;
+
+    // Stage 3: P-1 THIR (zone, loop control, decide holes, effect ports)
+    let thir = crate::spine_stage3_thir::check_p1_source_to_thir(source)?;
+    if !thir.loop_control_valid {
+        return Err(if thir.diagnostics.is_empty() {
+            vec!["E-THIR-P1-LOOP-CTRL: P-1 Stage 3 loop control validation failed".to_string()]
+        } else {
+            thir.diagnostics
+        });
+    }
+
+    // Stage 4: P-1 MIR/M0-ANF (bounded loops, <= 16 KiB stack bound, Zone A zero-alloc)
+    let mir = crate::spine_stage4_mir::lower_p1_source_to_mir(source)?;
+    if !mir.zero_alloc_zone_a_ok {
+        return Err(vec![
+            "E-MIR-P1-ZONE-A-ALLOC: P-1 Stage 4 Zone A zero-alloc check failed".to_string(),
+        ]);
+    }
+
+    // Stage 5: P-1 Verification + Wall 2 GFC1 tag synthesis
+    let cert = crate::spine_stage5_verify::verify_p1_source_spine(source)?;
+    if !cert.verified {
+        return Err(vec![
+            "E-VER-P1-UNVERIFIED: P-1 Stage 5 Wall 2 verification failed".to_string(),
+        ]);
+    }
+
+    Ok(SpineP1FullReport {
+        hir_types: hir.type_count,
+        hir_fns: hir.fn_count,
+        hir_units: hir.unit_count,
+        mir_stack_bytes: mir.estimated_stack_bytes,
+        wall2_tag: cert.wall2_gfc1_tag,
+        rust0_bytes: 0,
+        vm_steps: 0,
+    })
+}
+
+/// Runs Stages 1 through 6A of the unified P-1 Single-Spine pipeline, returning the
+/// full report alongside the emitted `#![forbid(unsafe_code)]` Rust-0 source code.
+pub fn spine_p1_build_source(
+    module_name: &str,
+    source: &str,
+) -> Result<(SpineP1FullReport, String), Vec<String>> {
+    let mut report = spine_p1_check_source(module_name, source)?;
+    let rust0 = crate::spine_stage6_rust0::emit_p1_source_to_rust0(module_name, source)?;
+    if !rust0.forbid_unsafe {
+        return Err(vec![
+            "E-CGN-P1-UNSAFE: P-1 Stage 6A Rust-0 emission must enforce #![forbid(unsafe_code)]"
+                .to_string(),
+        ]);
+    }
+    report.rust0_bytes = rust0.rust_source.len();
+    Ok((report, rust0.rust_source))
+}
+
+/// Runs the complete unified P-1 Single-Spine pipeline (Stages 1 through 6A + 6B VM execution).
+pub fn spine_p1_run_source(
+    module_name: &str,
+    source: &str,
+) -> Result<SpineP1FullReport, Vec<String>> {
+    let (mut report, _rust0_source) = spine_p1_build_source(module_name, source)?;
+    let vm_prog = crate::spine_stage6_vm::compile_p1_source_to_vm(source)?;
+    let vm_res =
+        crate::spine_stage6_vm::run_p1_vm_program(&vm_prog).map_err(|err| vec![err])?;
+    if !vm_res.halted_cleanly {
+        return Err(vec![
+            "E-VM-P1-ABNORMAL-HALT: P-1 Stage 6B VM execution did not halt cleanly".to_string(),
+        ]);
+    }
+    report.vm_steps = vm_res.steps_executed;
+    Ok(report)
+}
+
+#[cfg(test)]
+mod p1_driver_tests {
+    use super::*;
+
+    const VALID_P1_SOURCE: &str = r#"
+type Order(id: Int, amount: Int)
+
+unit Vault {
+    balance: Int = 0
+    always balance >= 0
+    keep balance >= old(balance)
+    never balance < 0
+}
+
+fn settle(o: Order) -> Int {
+    bind fee = 5
+    for i in 0..4 {
+        check i < 4
+        bind step = 1
+    }
+    when o.amount > fee {
+        o.amount - fee
+    } else {
+        0
+    }
+}
+"#;
+
+    #[test]
+    fn spine_p1_check_build_and_run_end_to_end() {
+        let checked = spine_p1_check_source("p1_vault_demo", VALID_P1_SOURCE)
+            .expect("P-1 check must pass Stages 1-5");
+        assert_eq!(checked.hir_types, 1);
+        assert_eq!(checked.hir_fns, 1);
+        assert_eq!(checked.hir_units, 1);
+        assert!(checked.mir_stack_bytes > 0 && checked.mir_stack_bytes <= 16_384);
+        assert!(checked.wall2_tag.starts_with("GFC1-V2-P1:"));
+        assert_eq!(checked.rust0_bytes, 0);
+        assert_eq!(checked.vm_steps, 0);
+
+        let (built_report, rust0_src) = spine_p1_build_source("p1_vault_demo", VALID_P1_SOURCE)
+            .expect("P-1 build must pass Stages 1-6A");
+        assert!(rust0_src.starts_with("#![forbid(unsafe_code)]"));
+        assert!(rust0_src.contains("pub struct Order"));
+        assert!(rust0_src.contains("pub struct Vault"));
+        assert_eq!(built_report.rust0_bytes, rust0_src.len());
+        assert!(built_report.rust0_bytes > 0);
+
+        let ran = spine_p1_run_source("p1_vault_demo", VALID_P1_SOURCE)
+            .expect("P-1 run must pass Stages 1-6B");
+        assert_eq!(ran.hir_types, 1);
+        assert_eq!(ran.hir_fns, 1);
+        assert_eq!(ran.hir_units, 1);
+        assert!(ran.rust0_bytes > 0);
+        assert!(ran.vm_steps > 0);
+        assert_eq!(ran.wall2_tag, checked.wall2_tag);
+    }
+
+    #[test]
+    fn spine_p1_rejects_semicolon_and_at_attribute() {
+        let bad = "@pure\nfn bad() -> Int {\n    bind x = 1;\n    x\n}\n";
+        let errs = spine_p1_run_source("p1_bad", bad)
+            .expect_err("P-1 driver must reject forbidden semicolon and `@` attribute");
+        assert!(!errs.is_empty());
+    }
+}

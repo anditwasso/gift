@@ -5,12 +5,14 @@ fn handle_check(args: &[String]) -> ExitCode {
     let mut deep = false;
     let mut sarif = false;
     let mut llm_compact = false;
+    let mut p1_pipeline = false;
 
     for arg in args {
         match arg.as_str() {
             "--json" => json = true,
             "--deep" => deep = true,
             "--llm-compact" => llm_compact = true,
+            "--p1" => p1_pipeline = true,
             "--sarif" => {
                 deep = true;
                 sarif = true;
@@ -39,6 +41,29 @@ fn handle_check(args: &[String]) -> ExitCode {
         write_stderr_line("error: missing <file.gift> argument for `giftc check`");
         return ExitCode::from(2);
     };
+
+    if p1_pipeline {
+        let source = match std::fs::read_to_string(&file_path) {
+            Ok(s) => s,
+            Err(e) => {
+                write_stderr_line(&format!(
+                    "error: failed to read `{}`: {e}",
+                    file_path.display()
+                ));
+                return ExitCode::FAILURE;
+            }
+        };
+        return match cmd_p1_pipeline_check(&source) {
+            Ok(output) => match write_stdout_line(&output) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(code) => code,
+            },
+            Err(err_output) => {
+                write_stderr_line(&err_output);
+                ExitCode::FAILURE
+            }
+        };
+    }
 
     if deep {
         return match cmd_check_deep(&file_path, sarif) {
@@ -658,3 +683,66 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
     }
 }
 
+/// Runs the unified P-1 Single-Spine end-to-end pipeline (Stages 1 through 6)
+/// on a P-1 `.gift` source string and returns a deterministic JSON report.
+pub fn cmd_p1_pipeline_check(source: &str) -> Result<String, String> {
+    let report = gift_v1_frontend::spine_driver::spine_p1_run_source("p1_cli_pipeline", source)
+        .map_err(|errs| errs.join("\n"))?;
+    let payload = serde_json::json!({
+        "ok": true,
+        "pipeline": "p1_single_spine",
+        "hir_types": report.hir_types,
+        "hir_fns": report.hir_fns,
+        "hir_units": report.hir_units,
+        "mir_stack_bytes": report.mir_stack_bytes,
+        "wall2_tag": report.wall2_tag,
+        "rust0_bytes": report.rust0_bytes,
+        "vm_steps": report.vm_steps,
+    });
+    Ok(payload.to_string())
+}
+
+#[cfg(test)]
+mod p1_pipeline_cmd_tests {
+    use super::*;
+
+    #[test]
+    fn cmd_p1_pipeline_check_runs_full_single_spine_and_rejects_invalid_surface() {
+        let valid = r#"
+type Order(id: Int, amount: Int)
+
+unit Vault {
+    balance: Int = 0
+    always balance >= 0
+    keep balance >= old(balance)
+    never balance < 0
+}
+
+fn settle(o: Order) -> Int {
+    bind fee = 5
+    for i in 0..4 {
+        check i < 4
+        bind step = 1
+    }
+    when o.amount > fee {
+        o.amount - fee
+    } else {
+        0
+    }
+}
+"#;
+        let json_out = cmd_p1_pipeline_check(valid)
+            .expect("valid P-1 source must pass full CLI single-spine pipeline");
+        assert!(json_out.contains("\"ok\":true"));
+        assert!(json_out.contains("\"pipeline\":\"p1_single_spine\""));
+        assert!(json_out.contains("\"hir_types\":1"));
+        assert!(json_out.contains("\"hir_fns\":1"));
+        assert!(json_out.contains("\"hir_units\":1"));
+        assert!(json_out.contains("GFC1-V2-P1:"));
+
+        let invalid = "@pure\nfn bad() -> Int {\n    bind x = 1;\n    x\n}\n";
+        let err = cmd_p1_pipeline_check(invalid)
+            .expect_err("invalid P-1 source must be rejected by CLI single-spine pipeline");
+        assert!(!err.is_empty());
+    }
+}

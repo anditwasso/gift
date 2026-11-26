@@ -1422,6 +1422,1591 @@ fn expr_uses_eff(expr: &Expr, ctx: &LowerCtx<'_>) -> bool {
     }
 }
 
+// ============================================================================
+// P-1 Native Rust 2024 Codegen (Track 8 — ADR-072 / ADR-073)
+// ============================================================================
+
+/// Output produced by the P-1 native Rust 2024 code generator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct P1Rust0CodegenOutput {
+    pub rust_source: String,
+    pub emitted_types: usize,
+    pub emitted_fns: usize,
+    pub emitted_units: usize,
+    pub forbid_unsafe: bool,
+}
+
+#[derive(Debug, Clone)]
+struct P1Field {
+    name: String,
+    ty: String,
+}
+
+#[derive(Debug, Clone, Default)]
+struct P1Contracts {
+    always: Vec<String>,
+    keep: Vec<String>,
+    never: Vec<String>,
+}
+
+impl P1Contracts {
+    fn has_any(&self) -> bool {
+        !self.always.is_empty() || !self.keep.is_empty() || !self.never.is_empty()
+    }
+}
+
+#[derive(Debug, Clone)]
+struct P1EnumVariant {
+    name: String,
+    fields: Vec<P1Field>,
+    tuple_tys: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+struct P1FnDecl {
+    name: String,
+    generics: Vec<String>,
+    params: Vec<P1Field>,
+    ret_ty: String,
+    effects: Vec<String>,
+    within_budget: Option<String>,
+    body_raw: String,
+}
+
+#[derive(Debug, Clone)]
+enum P1TypeKind {
+    Enum {
+        variants: Vec<P1EnumVariant>,
+    },
+    Record {
+        fields: Vec<P1Field>,
+        contracts: P1Contracts,
+        methods: Vec<P1FnDecl>,
+    },
+    Alias {
+        target: String,
+    },
+    Marker,
+}
+
+#[derive(Debug, Clone)]
+struct P1TypeDecl {
+    name: String,
+    generics: Vec<String>,
+    kind: P1TypeKind,
+}
+
+#[derive(Debug, Clone)]
+struct P1UnitDecl {
+    name: String,
+    fields: Vec<P1Field>,
+    contracts: P1Contracts,
+    methods: Vec<P1FnDecl>,
+    is_marker: bool,
+}
+
+#[derive(Debug, Clone)]
+struct P1PortDecl {
+    name: String,
+    methods: Vec<P1FnDecl>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct P1Module {
+    types: Vec<P1TypeDecl>,
+    units: Vec<P1UnitDecl>,
+    ports: Vec<P1PortDecl>,
+    fns: Vec<P1FnDecl>,
+}
+
+struct P1Cursor<'a> {
+    src: &'a str,
+    pos: usize,
+}
+
+impl<'a> P1Cursor<'a> {
+    fn new(src: &'a str) -> Self {
+        Self { src, pos: 0 }
+    }
+
+    fn is_eof(&self) -> bool {
+        self.pos >= self.src.len()
+    }
+
+    fn peek_byte(&self) -> Option<u8> {
+        self.src.as_bytes().get(self.pos).copied()
+    }
+
+    fn skip_ws(&mut self) {
+        let bytes = self.src.as_bytes();
+        while self.pos < bytes.len() && bytes[self.pos].is_ascii_whitespace() {
+            self.pos += 1;
+        }
+    }
+
+    fn skip_inline_ws(&mut self) {
+        let bytes = self.src.as_bytes();
+        while self.pos < bytes.len() && matches!(bytes[self.pos], b' ' | b'\t' | b'\r') {
+            self.pos += 1;
+        }
+    }
+
+    fn consume_byte(&mut self, expected: u8) -> bool {
+        if self.peek_byte() == Some(expected) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn read_ident(&mut self) -> Option<&'a str> {
+        let bytes = self.src.as_bytes();
+        let start = self.pos;
+        let first = *bytes.get(start)?;
+        if !(first.is_ascii_alphabetic() || first == b'_') {
+            return None;
+        }
+        self.pos += 1;
+        while self.pos < bytes.len()
+            && (bytes[self.pos].is_ascii_alphanumeric() || bytes[self.pos] == b'_')
+        {
+            self.pos += 1;
+        }
+        Some(&self.src[start..self.pos])
+    }
+
+    fn read_line(&mut self) -> &'a str {
+        let bytes = self.src.as_bytes();
+        let start = self.pos;
+        while self.pos < bytes.len() && bytes[self.pos] != b'\n' {
+            self.pos += 1;
+        }
+        let line = &self.src[start..self.pos];
+        if self.pos < bytes.len() && bytes[self.pos] == b'\n' {
+            self.pos += 1;
+        }
+        line
+    }
+
+    fn read_balanced(&mut self, open: u8, close: u8) -> Result<&'a str, String> {
+        if self.peek_byte() != Some(open) {
+            return Err(format!(
+                "expected `{}` at byte offset {}",
+                open as char, self.pos
+            ));
+        }
+        let bytes = self.src.as_bytes();
+        self.pos += 1;
+        let content_start = self.pos;
+        let mut depth: usize = 1;
+        let mut in_string = false;
+
+        while self.pos < bytes.len() {
+            let b = bytes[self.pos];
+            if in_string {
+                if b == b'\\' {
+                    self.pos = (self.pos + 2).min(bytes.len());
+                    continue;
+                }
+                if b == b'"' {
+                    in_string = false;
+                }
+                self.pos += 1;
+                continue;
+            }
+            if b == b'"' {
+                in_string = true;
+                self.pos += 1;
+                continue;
+            }
+            if b == open {
+                depth += 1;
+            } else if b == close {
+                depth -= 1;
+                if depth == 0 {
+                    let content = &self.src[content_start..self.pos];
+                    self.pos += 1;
+                    return Ok(content);
+                }
+            }
+            self.pos += 1;
+        }
+
+        Err(format!(
+            "unclosed `{}` starting at byte offset {}",
+            open as char,
+            content_start.saturating_sub(1)
+        ))
+    }
+
+    fn peek_next_non_ws_byte(&self) -> Option<u8> {
+        let bytes = self.src.as_bytes();
+        let mut idx = self.pos;
+        while idx < bytes.len() && bytes[idx].is_ascii_whitespace() {
+            idx += 1;
+        }
+        bytes.get(idx).copied()
+    }
+}
+
+/// Extracts P-1 `type`, `fn`, `unit`, `port`, and `always`/`keep`/`never` contracts
+/// from real P-1 source code and emits a `#![forbid(unsafe_code)]`, zero-warning
+/// Rust 2024 module.
+pub fn emit_p1_source_to_rust0(
+    module_name: &str,
+    source: &str,
+) -> Result<P1Rust0CodegenOutput, Vec<String>> {
+    let mut errors = Vec::new();
+    if let Err(err) = validate_ident(module_name, "module") {
+        errors.push(err);
+    }
+    if let Err(mut surface_errs) = crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
+    {
+        errors.append(&mut surface_errs);
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+
+    let cleaned = strip_p1_line_comments(source);
+    let module = parse_p1_module(&cleaned)?;
+
+    let mut out = String::with_capacity(source.len().saturating_mul(2).max(256));
+    let _ = writeln!(out, "#![forbid(unsafe_code)]");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "//! Generated by Gift Single-Spine Stage 6 Rust-0 P-1 Native Codegen (Rust 2024)."
+    );
+    let _ = writeln!(out, "//! Module: `{module_name}`");
+
+    let mut emitted_types: usize = 0;
+    let mut emitted_fns: usize = 0;
+    let mut emitted_units: usize = 0;
+
+    for port_decl in &module.ports {
+        let _ = writeln!(out);
+        emit_p1_port_decl(port_decl, &mut out);
+    }
+
+    for type_decl in &module.types {
+        let _ = writeln!(out);
+        emitted_fns += emit_p1_type_decl(type_decl, &mut out);
+        emitted_types += 1;
+    }
+
+    for unit_decl in &module.units {
+        let _ = writeln!(out);
+        emitted_fns += emit_p1_unit_decl(unit_decl, &mut out);
+        emitted_units += 1;
+    }
+
+    for fn_decl in &module.fns {
+        let _ = writeln!(out);
+        emit_p1_top_fn(fn_decl, &mut out);
+        emitted_fns += 1;
+    }
+
+    Ok(P1Rust0CodegenOutput {
+        rust_source: out,
+        emitted_types,
+        emitted_fns,
+        emitted_units,
+        forbid_unsafe: true,
+    })
+}
+
+fn strip_p1_line_comments(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut out = String::with_capacity(source.len());
+    let mut i: usize = 0;
+    let mut in_string = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if b == b'\\' && i + 1 < bytes.len() {
+                if let Some(ch) = source[i..].chars().next() {
+                    out.push(ch);
+                    i += ch.len_utf8();
+                }
+                if i < bytes.len() {
+                    if let Some(ch) = source[i..].chars().next() {
+                        out.push(ch);
+                        i += ch.len_utf8();
+                    }
+                }
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+            }
+            if let Some(ch) = source[i..].chars().next() {
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+
+        if b == b'"' {
+            in_string = true;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+
+        if let Some(ch) = source[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    out
+}
+
+fn parse_p1_module(cleaned: &str) -> Result<P1Module, Vec<String>> {
+    let mut cursor = P1Cursor::new(cleaned);
+    let mut module = P1Module::default();
+    let mut errors = Vec::new();
+
+    while !cursor.is_eof() {
+        cursor.skip_ws();
+        if cursor.is_eof() {
+            break;
+        }
+
+        let Some(kw) = cursor.read_ident() else {
+            let line = cursor.read_line().trim();
+            if !line.is_empty() {
+                errors.push(format!(
+                    "E-SYN-P1-UNEXPECTED-TOKEN: unexpected top-level line `{line}`"
+                ));
+            }
+            continue;
+        };
+
+        match kw {
+            "bind" | "module" | "import" | "export" => {
+                let _ = cursor.read_line();
+            }
+            "type" => match parse_p1_type_decl(&mut cursor) {
+                Ok(decl) => module.types.push(decl),
+                Err(err) => errors.push(err),
+            },
+            "unit" => match parse_p1_unit_decls(&mut cursor) {
+                Ok(mut decls) => module.units.append(&mut decls),
+                Err(err) => errors.push(err),
+            },
+            "port" => match parse_p1_port_decl(&mut cursor) {
+                Ok(decl) => module.ports.push(decl),
+                Err(err) => errors.push(err),
+            },
+            "fn" => match parse_p1_fn_decl(&mut cursor, true) {
+                Ok(decl) => module.fns.push(decl),
+                Err(err) => errors.push(err),
+            },
+            other => {
+                errors.push(format!(
+                    "E-SYN-P1-UNEXPECTED-DECL: unsupported top-level declaration `{other}`"
+                ));
+                let _ = cursor.read_line();
+            }
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(module)
+    } else {
+        Err(errors)
+    }
+}
+
+fn parse_p1_generics(cursor: &mut P1Cursor<'_>) -> Result<Vec<String>, String> {
+    cursor.skip_inline_ws();
+    if cursor.peek_byte() != Some(b'<') {
+        return Ok(Vec::new());
+    }
+    let raw = cursor.read_balanced(b'<', b'>')?;
+    let mut params = Vec::new();
+    for part in split_top_level(raw, b',') {
+        let trimmed = part.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        validate_ident(trimmed, "generic parameter")?;
+        params.push(trimmed.to_owned());
+    }
+    Ok(params)
+}
+
+fn parse_p1_type_decl(cursor: &mut P1Cursor<'_>) -> Result<P1TypeDecl, String> {
+    cursor.skip_inline_ws();
+    let name = cursor
+        .read_ident()
+        .ok_or_else(|| "expected type name after `type`".to_owned())?;
+    validate_ident(name, "type")?;
+    let generics = parse_p1_generics(cursor)?;
+    cursor.skip_inline_ws();
+
+    match cursor.peek_byte() {
+        Some(b'=') => {
+            cursor.pos += 1;
+            if cursor.peek_next_non_ws_byte() == Some(b'|') {
+                let variants = parse_p1_enum_variants(cursor)?;
+                Ok(P1TypeDecl {
+                    name: name.to_owned(),
+                    generics,
+                    kind: P1TypeKind::Enum { variants },
+                })
+            } else {
+                let rest = cursor.read_line().trim();
+                if rest.contains('|') {
+                    let variants = parse_p1_inline_variants(rest)?;
+                    Ok(P1TypeDecl {
+                        name: name.to_owned(),
+                        generics,
+                        kind: P1TypeKind::Enum { variants },
+                    })
+                } else {
+                    let target = lower_p1_type_str(rest)?;
+                    Ok(P1TypeDecl {
+                        name: name.to_owned(),
+                        generics,
+                        kind: P1TypeKind::Alias { target },
+                    })
+                }
+            }
+        }
+        Some(b'(') => {
+            let fields_src = cursor.read_balanced(b'(', b')')?;
+            let mut fields = parse_p1_field_list(fields_src)?;
+            cursor.skip_inline_ws();
+            let (extra_fields, contracts, methods) = if cursor.peek_byte() == Some(b'{') {
+                let block_src = cursor.read_balanced(b'{', b'}')?;
+                parse_p1_member_block(block_src)?
+            } else {
+                (Vec::new(), P1Contracts::default(), Vec::new())
+            };
+            fields.extend(extra_fields);
+            Ok(P1TypeDecl {
+                name: name.to_owned(),
+                generics,
+                kind: P1TypeKind::Record {
+                    fields,
+                    contracts,
+                    methods,
+                },
+            })
+        }
+        Some(b'{') => {
+            let block_src = cursor.read_balanced(b'{', b'}')?;
+            let (fields, contracts, methods) = parse_p1_member_block(block_src)?;
+            Ok(P1TypeDecl {
+                name: name.to_owned(),
+                generics,
+                kind: P1TypeKind::Record {
+                    fields,
+                    contracts,
+                    methods,
+                },
+            })
+        }
+        _ => {
+            let _ = cursor.read_line();
+            Ok(P1TypeDecl {
+                name: name.to_owned(),
+                generics,
+                kind: P1TypeKind::Marker,
+            })
+        }
+    }
+}
+
+fn parse_p1_enum_variants(cursor: &mut P1Cursor<'_>) -> Result<Vec<P1EnumVariant>, String> {
+    let mut variants = Vec::new();
+    while cursor.peek_next_non_ws_byte() == Some(b'|') {
+        cursor.skip_ws();
+        cursor.consume_byte(b'|');
+        cursor.skip_inline_ws();
+        let vname = cursor
+            .read_ident()
+            .ok_or_else(|| "expected enum variant name after `|`".to_owned())?;
+        validate_ident(vname, "enum variant")?;
+        cursor.skip_inline_ws();
+        let (fields, tuple_tys) = if cursor.peek_byte() == Some(b'(') {
+            let payload = cursor.read_balanced(b'(', b')')?;
+            parse_p1_variant_payload(payload)?
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        variants.push(P1EnumVariant {
+            name: vname.to_owned(),
+            fields,
+            tuple_tys,
+        });
+    }
+    if variants.is_empty() {
+        return Err("enum declaration must define at least one variant".to_owned());
+    }
+    Ok(variants)
+}
+
+fn parse_p1_inline_variants(raw: &str) -> Result<Vec<P1EnumVariant>, String> {
+    let mut variants = Vec::new();
+    for segment in split_top_level(raw, b'|') {
+        let trimmed = segment.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut c = P1Cursor::new(trimmed);
+        let vname = c
+            .read_ident()
+            .ok_or_else(|| format!("expected enum variant name in `{trimmed}`"))?;
+        validate_ident(vname, "enum variant")?;
+        c.skip_inline_ws();
+        let (fields, tuple_tys) = if c.peek_byte() == Some(b'(') {
+            let payload = c.read_balanced(b'(', b')')?;
+            parse_p1_variant_payload(payload)?
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        variants.push(P1EnumVariant {
+            name: vname.to_owned(),
+            fields,
+            tuple_tys,
+        });
+    }
+    if variants.is_empty() {
+        return Err("enum declaration must define at least one variant".to_owned());
+    }
+    Ok(variants)
+}
+
+fn parse_p1_variant_payload(raw: &str) -> Result<(Vec<P1Field>, Vec<String>), String> {
+    let parts = split_top_level(raw, b',');
+    let mut fields = Vec::new();
+    let mut tuple_tys = Vec::new();
+    for part in parts {
+        let trimmed = part.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(colon_idx) = find_top_level_byte(trimmed, b':') {
+            let fname = trimmed[..colon_idx].trim();
+            let fty = trimmed[colon_idx + 1..].trim();
+            validate_ident(fname, "variant field")?;
+            fields.push(P1Field {
+                name: fname.to_owned(),
+                ty: lower_p1_type_str(fty)?,
+            });
+        } else {
+            tuple_tys.push(lower_p1_type_str(trimmed)?);
+        }
+    }
+    Ok((fields, tuple_tys))
+}
+
+fn parse_p1_unit_decls(cursor: &mut P1Cursor<'_>) -> Result<Vec<P1UnitDecl>, String> {
+    cursor.skip_inline_ws();
+    let first_name = cursor
+        .read_ident()
+        .ok_or_else(|| "expected unit name after `unit`".to_owned())?;
+    validate_ident(first_name, "unit")?;
+    cursor.skip_inline_ws();
+
+    match cursor.peek_byte() {
+        Some(b'(') => {
+            let fields_src = cursor.read_balanced(b'(', b')')?;
+            let mut fields = parse_p1_field_list(fields_src)?;
+            cursor.skip_inline_ws();
+            let (extra_fields, contracts, methods) = if cursor.peek_byte() == Some(b'{') {
+                let block_src = cursor.read_balanced(b'{', b'}')?;
+                parse_p1_member_block(block_src)?
+            } else {
+                (Vec::new(), P1Contracts::default(), Vec::new())
+            };
+            fields.extend(extra_fields);
+            Ok(vec![P1UnitDecl {
+                name: first_name.to_owned(),
+                fields,
+                contracts,
+                methods,
+                is_marker: false,
+            }])
+        }
+        Some(b'{') => {
+            let block_src = cursor.read_balanced(b'{', b'}')?;
+            let (fields, contracts, methods) = parse_p1_member_block(block_src)?;
+            Ok(vec![P1UnitDecl {
+                name: first_name.to_owned(),
+                fields,
+                contracts,
+                methods,
+                is_marker: false,
+            }])
+        }
+        Some(b',') => {
+            let mut units = vec![P1UnitDecl {
+                name: first_name.to_owned(),
+                fields: Vec::new(),
+                contracts: P1Contracts::default(),
+                methods: Vec::new(),
+                is_marker: true,
+            }];
+            while cursor.consume_byte(b',') {
+                cursor.skip_inline_ws();
+                let next_name = cursor
+                    .read_ident()
+                    .ok_or_else(|| "expected unit name after `,`".to_owned())?;
+                validate_ident(next_name, "unit")?;
+                units.push(P1UnitDecl {
+                    name: next_name.to_owned(),
+                    fields: Vec::new(),
+                    contracts: P1Contracts::default(),
+                    methods: Vec::new(),
+                    is_marker: true,
+                });
+                cursor.skip_inline_ws();
+            }
+            let _ = cursor.read_line();
+            Ok(units)
+        }
+        _ => {
+            let _ = cursor.read_line();
+            Ok(vec![P1UnitDecl {
+                name: first_name.to_owned(),
+                fields: Vec::new(),
+                contracts: P1Contracts::default(),
+                methods: Vec::new(),
+                is_marker: true,
+            }])
+        }
+    }
+}
+
+fn parse_p1_port_decl(cursor: &mut P1Cursor<'_>) -> Result<P1PortDecl, String> {
+    cursor.skip_inline_ws();
+    let name = cursor
+        .read_ident()
+        .ok_or_else(|| "expected port name after `port`".to_owned())?;
+    validate_ident(name, "port")?;
+    cursor.skip_ws();
+    let body_src = cursor.read_balanced(b'{', b'}')?;
+    let mut inner = P1Cursor::new(body_src);
+    let mut methods = Vec::new();
+    while !inner.is_eof() {
+        inner.skip_ws();
+        if inner.is_eof() {
+            break;
+        }
+        if inner.read_ident() == Some("fn") {
+            methods.push(parse_p1_fn_decl(&mut inner, false)?);
+        } else {
+            let _ = inner.read_line();
+        }
+    }
+    Ok(P1PortDecl {
+        name: name.to_owned(),
+        methods,
+    })
+}
+
+fn parse_p1_member_block(
+    block_src: &str,
+) -> Result<(Vec<P1Field>, P1Contracts, Vec<P1FnDecl>), String> {
+    let mut cursor = P1Cursor::new(block_src);
+    let mut fields = Vec::new();
+    let mut contracts = P1Contracts::default();
+    let mut methods = Vec::new();
+
+    while !cursor.is_eof() {
+        cursor.skip_ws();
+        if cursor.is_eof() {
+            break;
+        }
+        let Some(ident) = cursor.read_ident() else {
+            let _ = cursor.read_line();
+            continue;
+        };
+
+        match ident {
+            "always" => {
+                let expr = cursor.read_line().trim();
+                if !expr.is_empty() {
+                    contracts.always.push(expr.to_owned());
+                }
+            }
+            "keep" => {
+                let expr = cursor.read_line().trim();
+                if !expr.is_empty() {
+                    contracts.keep.push(expr.to_owned());
+                }
+            }
+            "never" => {
+                let expr = cursor.read_line().trim();
+                if !expr.is_empty() {
+                    contracts.never.push(expr.to_owned());
+                }
+            }
+            "fn" => {
+                methods.push(parse_p1_fn_decl(&mut cursor, true)?);
+            }
+            field_name => {
+                cursor.skip_inline_ws();
+                if cursor.consume_byte(b':') {
+                    let rest = cursor.read_line().trim().trim_end_matches(',');
+                    let ty_part = match find_top_level_byte(rest, b'=') {
+                        Some(eq_idx) => rest[..eq_idx].trim(),
+                        None => rest,
+                    };
+                    validate_ident(field_name, "field")?;
+                    fields.push(P1Field {
+                        name: field_name.to_owned(),
+                        ty: lower_p1_type_str(ty_part)?,
+                    });
+                } else {
+                    let _ = cursor.read_line();
+                }
+            }
+        }
+    }
+
+    Ok((fields, contracts, methods))
+}
+
+fn parse_p1_fn_decl(cursor: &mut P1Cursor<'_>, expect_body: bool) -> Result<P1FnDecl, String> {
+    cursor.skip_inline_ws();
+    let name = cursor
+        .read_ident()
+        .ok_or_else(|| "expected function name after `fn`".to_owned())?;
+    validate_ident(name, "function")?;
+    let generics = parse_p1_generics(cursor)?;
+    cursor.skip_inline_ws();
+    let params_src = cursor.read_balanced(b'(', b')')?;
+    let params = parse_p1_field_list(params_src)?;
+
+    let header = if expect_body {
+        read_fn_header_until_brace(cursor)?
+    } else {
+        cursor.read_line().trim().to_owned()
+    };
+
+    let (ret_ty, effects, within_budget) = parse_p1_fn_header(&header)?;
+
+    let body_raw = if expect_body {
+        cursor.read_balanced(b'{', b'}')?.trim().to_owned()
+    } else {
+        String::new()
+    };
+
+    Ok(P1FnDecl {
+        name: name.to_owned(),
+        generics,
+        params,
+        ret_ty,
+        effects,
+        within_budget,
+        body_raw,
+    })
+}
+
+fn read_fn_header_until_brace(cursor: &mut P1Cursor<'_>) -> Result<String, String> {
+    let bytes = cursor.src.as_bytes();
+    let start = cursor.pos;
+    let mut angle_depth: usize = 0;
+    let mut paren_depth: usize = 0;
+
+    while cursor.pos < bytes.len() {
+        match bytes[cursor.pos] {
+            b'<' => angle_depth += 1,
+            b'>' => angle_depth = angle_depth.saturating_sub(1),
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'{' if angle_depth == 0 && paren_depth == 0 => {
+                return Ok(cursor.src[start..cursor.pos].trim().to_owned());
+            }
+            _ => {}
+        }
+        cursor.pos += 1;
+    }
+
+    Err(format!(
+        "expected `{{` to start function body after `{}`",
+        cursor.src[start..cursor.pos].trim()
+    ))
+}
+
+fn parse_p1_fn_header(header: &str) -> Result<(String, Vec<String>, Option<String>), String> {
+    let (before_within, within_budget) = split_keyword_clause(header, "within");
+    let (before_eff, effects) = if let Some(bang_idx) = find_top_level_byte(before_within, b'!') {
+        let eff_raw = before_within[bang_idx + 1..].trim();
+        let mut effs = Vec::new();
+        for part in split_top_level(eff_raw, b',') {
+            let trimmed = part.trim();
+            if !trimmed.is_empty() {
+                validate_ident(trimmed, "port effect")?;
+                effs.push(trimmed.to_owned());
+            }
+        }
+        (before_within[..bang_idx].trim(), effs)
+    } else {
+        (before_within.trim(), Vec::new())
+    };
+
+    let ret_ty = if let Some(arrow_idx) = find_top_level_arrow(before_eff) {
+        let ty_raw = before_eff[arrow_idx + 2..].trim();
+        lower_p1_type_str(ty_raw)?
+    } else {
+        "()".to_owned()
+    };
+
+    Ok((ret_ty, effects, within_budget))
+}
+
+fn split_keyword_clause<'a>(text: &'a str, kw: &str) -> (&'a str, Option<String>) {
+    let bytes = text.as_bytes();
+    let kw_bytes = kw.as_bytes();
+    let mut angle_depth: usize = 0;
+    let mut paren_depth: usize = 0;
+    let mut i: usize = 0;
+
+    while i < bytes.len() {
+        match bytes[i] {
+            b'<' => angle_depth += 1,
+            b'>' => angle_depth = angle_depth.saturating_sub(1),
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            _ if angle_depth == 0
+                && paren_depth == 0
+                && bytes[i..].starts_with(kw_bytes)
+                && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
+                && bytes
+                    .get(i + kw_bytes.len())
+                    .is_none_or(|b| !b.is_ascii_alphanumeric() && *b != b'_') =>
+            {
+                let rest = text[i + kw_bytes.len()..].trim();
+                let clause = if rest.is_empty() {
+                    None
+                } else {
+                    Some(rest.to_owned())
+                };
+                return (text[..i].trim(), clause);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    (text.trim(), None)
+}
+
+fn parse_p1_field_list(raw: &str) -> Result<Vec<P1Field>, String> {
+    let mut fields = Vec::new();
+    for item in split_top_level(raw, b',') {
+        let trimmed = item.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let colon_idx = find_top_level_byte(trimmed, b':')
+            .ok_or_else(|| format!("expected `name: Type` in `{trimmed}`"))?;
+        let fname = trimmed[..colon_idx].trim();
+        let rest = trimmed[colon_idx + 1..].trim();
+        let fty = match find_top_level_byte(rest, b'=') {
+            Some(eq_idx) => rest[..eq_idx].trim(),
+            None => rest,
+        };
+        validate_ident(fname, "field or parameter")?;
+        fields.push(P1Field {
+            name: fname.to_owned(),
+            ty: lower_p1_type_str(fty)?,
+        });
+    }
+    Ok(fields)
+}
+
+fn lower_p1_type_str(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "()" || trimmed == "Unit" {
+        return Ok("()".to_owned());
+    }
+
+    if let Some(lt_idx) = trimmed.find('<') {
+        if trimmed.ends_with('>') {
+            let base = trimmed[..lt_idx].trim();
+            let inner = &trimmed[lt_idx + 1..trimmed.len() - 1];
+            let mut lowered_args = Vec::new();
+            for arg in split_top_level(inner, b',') {
+                let a = arg.trim();
+                if !a.is_empty() {
+                    lowered_args.push(lower_p1_type_str(a)?);
+                }
+            }
+            return match base {
+                "Outcome" | "Result" if lowered_args.len() == 2 => {
+                    Ok(format!("Result<{}, {}>", lowered_args[0], lowered_args[1]))
+                }
+                "Option" | "Maybe" if lowered_args.len() == 1 => {
+                    Ok(format!("Option<{}>", lowered_args[0]))
+                }
+                "List" | "Vec" | "Seq" if lowered_args.len() == 1 => {
+                    Ok(format!("Vec<{}>", lowered_args[0]))
+                }
+                "Map" if lowered_args.len() == 2 => Ok(format!(
+                    "std::collections::BTreeMap<{}, {}>",
+                    lowered_args[0], lowered_args[1]
+                )),
+                "Set" if lowered_args.len() == 1 => {
+                    Ok(format!("std::collections::BTreeSet<{}>", lowered_args[0]))
+                }
+                other => {
+                    validate_ident(other, "generic type")?;
+                    Ok(format!("{other}<{}>", lowered_args.join(", ")))
+                }
+            };
+        }
+    }
+
+    match trimmed {
+        "Int" | "Decimal" | "Duration" => Ok("i128".to_owned()),
+        "UInt" | "Nat" => Ok("u128".to_owned()),
+        "Bool" => Ok("bool".to_owned()),
+        "Str" | "Text" | "String" => Ok("String".to_owned()),
+        "Float" => Ok("f64".to_owned()),
+        other => {
+            validate_ident(other, "type")?;
+            Ok(other.to_owned())
+        }
+    }
+}
+
+fn split_top_level(input: &str, delim: u8) -> Vec<&str> {
+    let bytes = input.as_bytes();
+    let mut parts = Vec::new();
+    let mut start: usize = 0;
+    let mut paren_depth: usize = 0;
+    let mut angle_depth: usize = 0;
+    let mut brace_depth: usize = 0;
+    let mut in_string = false;
+    let mut i: usize = 0;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if b == b'\\' {
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'<' => angle_depth += 1,
+            b'>' => angle_depth = angle_depth.saturating_sub(1),
+            b'{' => brace_depth += 1,
+            b'}' => brace_depth = brace_depth.saturating_sub(1),
+            c if c == delim && paren_depth == 0 && angle_depth == 0 && brace_depth == 0 => {
+                parts.push(&input[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    parts.push(&input[start..]);
+    parts
+}
+
+fn find_top_level_byte(input: &str, target: u8) -> Option<usize> {
+    let bytes = input.as_bytes();
+    let mut paren_depth: usize = 0;
+    let mut angle_depth: usize = 0;
+    let mut brace_depth: usize = 0;
+    let mut in_string = false;
+    let mut i: usize = 0;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if b == b'\\' {
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'<' => angle_depth += 1,
+            b'>' => angle_depth = angle_depth.saturating_sub(1),
+            b'{' => brace_depth += 1,
+            b'}' => brace_depth = brace_depth.saturating_sub(1),
+            c if c == target && paren_depth == 0 && angle_depth == 0 && brace_depth == 0 => {
+                return Some(i);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn find_top_level_arrow(input: &str) -> Option<usize> {
+    let bytes = input.as_bytes();
+    let mut paren_depth: usize = 0;
+    let mut angle_depth: usize = 0;
+    let mut i: usize = 0;
+
+    while i + 1 < bytes.len() {
+        match bytes[i] {
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'<' => angle_depth += 1,
+            b'>' => angle_depth = angle_depth.saturating_sub(1),
+            b'-' if bytes[i + 1] == b'>' && paren_depth == 0 && angle_depth == 0 => {
+                return Some(i);
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn is_all_caps_acronym(name: &str) -> bool {
+    name.len() > 1
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn format_generics_suffix(generics: &[String]) -> String {
+    if generics.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", generics.join(", "))
+    }
+}
+
+fn emit_p1_port_decl(port: &P1PortDecl, out: &mut String) {
+    if is_all_caps_acronym(&port.name) {
+        let _ = writeln!(out, "#[allow(non_camel_case_types)]");
+    }
+    let _ = writeln!(out, "pub trait {} {{", port.name);
+    for method in &port.methods {
+        if let Some(budget) = &method.within_budget {
+            let _ = writeln!(out, "    /// Budget: within {budget}");
+        }
+        let gen_s = format_generics_suffix(&method.generics);
+        let mut params = vec!["&mut self".to_owned()];
+        for p in &method.params {
+            params.push(format!("{}: {}", p.name, p.ty));
+        }
+        let _ = writeln!(
+            out,
+            "    fn {}{gen_s}({}) -> {};",
+            method.name,
+            params.join(", "),
+            method.ret_ty
+        );
+    }
+    let _ = writeln!(out, "}}");
+}
+
+fn emit_p1_type_decl(decl: &P1TypeDecl, out: &mut String) -> usize {
+    let gen_s = format_generics_suffix(&decl.generics);
+    match &decl.kind {
+        P1TypeKind::Enum { variants } => {
+            let has_payload = variants
+                .iter()
+                .any(|v| !v.fields.is_empty() || !v.tuple_tys.is_empty());
+            let has_float = variants.iter().any(|v| {
+                v.fields.iter().any(|f| f.ty.contains("f64"))
+                    || v.tuple_tys.iter().any(|t| t.contains("f64"))
+            });
+            let derive_attr = match (has_payload, has_float) {
+                (false, false) => "#[derive(Debug, Clone, Copy, PartialEq, Eq)]",
+                (true, false) => "#[derive(Debug, Clone, PartialEq, Eq)]",
+                (false, true) => "#[derive(Debug, Clone, Copy, PartialEq)]",
+                (true, true) => "#[derive(Debug, Clone, PartialEq)]",
+            };
+            let _ = writeln!(out, "{derive_attr}");
+            if is_all_caps_acronym(&decl.name) {
+                let _ = writeln!(out, "#[allow(non_camel_case_types)]");
+            }
+            let _ = writeln!(out, "pub enum {}{gen_s} {{", decl.name);
+            for v in variants {
+                if !v.fields.is_empty() {
+                    let body = v
+                        .fields
+                        .iter()
+                        .map(|f| format!("{}: {}", f.name, f.ty))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let _ = writeln!(out, "    {} {{ {body} }},", v.name);
+                } else if !v.tuple_tys.is_empty() {
+                    let _ = writeln!(out, "    {}({}),", v.name, v.tuple_tys.join(", "));
+                } else {
+                    let _ = writeln!(out, "    {},", v.name);
+                }
+            }
+            let _ = writeln!(out, "}}");
+            0
+        }
+        P1TypeKind::Record {
+            fields,
+            contracts,
+            methods,
+        } => {
+            let has_float = fields.iter().any(|f| f.ty.contains("f64"));
+            if has_float {
+                let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq)]");
+            } else {
+                let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
+            }
+            if is_all_caps_acronym(&decl.name) {
+                let _ = writeln!(out, "#[allow(non_camel_case_types)]");
+            }
+            let _ = writeln!(out, "pub struct {}{gen_s} {{", decl.name);
+            for f in fields {
+                let _ = writeln!(out, "    pub {}: {},", f.name, f.ty);
+            }
+            let _ = writeln!(out, "}}");
+
+            if contracts.has_any() || !methods.is_empty() {
+                let _ = writeln!(out);
+                emit_p1_impl_block(&decl.name, &decl.generics, fields, contracts, methods, out);
+            }
+            methods.len()
+        }
+        P1TypeKind::Alias { target } => {
+            if is_all_caps_acronym(&decl.name) {
+                let _ = writeln!(out, "#[allow(non_camel_case_types)]");
+            }
+            let _ = writeln!(out, "pub type {}{gen_s} = {target};", decl.name);
+            0
+        }
+        P1TypeKind::Marker => {
+            let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]");
+            if is_all_caps_acronym(&decl.name) {
+                let _ = writeln!(out, "#[allow(non_camel_case_types)]");
+            }
+            let _ = writeln!(out, "pub struct {}{gen_s};", decl.name);
+            0
+        }
+    }
+}
+
+fn emit_p1_unit_decl(unit: &P1UnitDecl, out: &mut String) -> usize {
+    if unit.is_marker && unit.fields.is_empty() {
+        let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]");
+        if is_all_caps_acronym(&unit.name) {
+            let _ = writeln!(out, "#[allow(non_camel_case_types)]");
+        }
+        let _ = writeln!(out, "pub struct {};", unit.name);
+    } else {
+        let has_float = unit.fields.iter().any(|f| f.ty.contains("f64"));
+        if has_float {
+            let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq)]");
+        } else {
+            let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
+        }
+        if is_all_caps_acronym(&unit.name) {
+            let _ = writeln!(out, "#[allow(non_camel_case_types)]");
+        }
+        let _ = writeln!(out, "pub struct {} {{", unit.name);
+        for f in &unit.fields {
+            let _ = writeln!(out, "    pub {}: {},", f.name, f.ty);
+        }
+        let _ = writeln!(out, "}}");
+    }
+
+    let _ = writeln!(out);
+    emit_p1_impl_block(&unit.name, &[], &unit.fields, &unit.contracts, &unit.methods, out);
+    unit.methods.len()
+}
+
+fn emit_p1_impl_block(
+    type_name: &str,
+    generics: &[String],
+    fields: &[P1Field],
+    contracts: &P1Contracts,
+    methods: &[P1FnDecl],
+    out: &mut String,
+) {
+    let gen_s = format_generics_suffix(generics);
+    let field_names: BTreeSet<String> = fields.iter().map(|f| f.name.clone()).collect();
+
+    let _ = writeln!(out, "impl{gen_s} {type_name}{gen_s} {{");
+
+    // Always emit verify_invariants(&self) -> bool
+    let mut inv_clauses = Vec::new();
+    for expr in &contracts.always {
+        let lowered = lower_p1_contract_expr(expr, &field_names);
+        inv_clauses.push(format!("({lowered})"));
+    }
+    for expr in &contracts.never {
+        let lowered = lower_p1_contract_expr(expr, &field_names);
+        inv_clauses.push(format!("!({lowered})"));
+    }
+    for expr in &contracts.keep {
+        if !expr.contains("old(") {
+            let lowered = lower_p1_contract_expr(expr, &field_names);
+            inv_clauses.push(format!("({lowered})"));
+        }
+    }
+
+    let _ = writeln!(out, "    pub fn verify_invariants(&self) -> bool {{");
+    if inv_clauses.is_empty() {
+        let _ = writeln!(out, "        true");
+    } else {
+        let _ = writeln!(out, "        {}", inv_clauses.join(" && "));
+    }
+    let _ = writeln!(out, "    }}");
+
+    if !contracts.keep.is_empty() {
+        let keep_clauses: Vec<String> = contracts
+            .keep
+            .iter()
+            .map(|expr| format!("({})", lower_p1_contract_expr(expr, &field_names)))
+            .collect();
+        let joined = keep_clauses.join(" && ");
+        let uses_prev = joined.contains("prev.");
+        let prev_param = if uses_prev { "prev" } else { "_prev" };
+        let _ = writeln!(out);
+        let _ = writeln!(
+            out,
+            "    pub fn verify_keep_invariants(&self, {prev_param}: &Self) -> bool {{"
+        );
+        let _ = writeln!(out, "        {joined}");
+        let _ = writeln!(out, "    }}");
+    }
+
+    for method in methods {
+        let _ = writeln!(out);
+        emit_p1_method(method, out);
+    }
+
+    let _ = writeln!(out, "}}");
+}
+
+fn emit_p1_method(method: &P1FnDecl, out: &mut String) {
+    if let Some(budget) = &method.within_budget {
+        let _ = writeln!(out, "    /// Budget: within {budget}");
+    }
+    let (gen_clause, eff_param) = format_fn_generics_and_effects(&method.generics, &method.effects);
+    let mut params = vec!["&mut self".to_owned()];
+    for p in &method.params {
+        params.push(format!("{}: {}", p.name, p.ty));
+    }
+    if let Some(ep) = eff_param {
+        params.push(ep);
+    }
+    let _ = writeln!(
+        out,
+        "    pub fn {}{gen_clause}({}) -> {} {{",
+        method.name,
+        params.join(", "),
+        method.ret_ty
+    );
+    for p in &method.params {
+        let _ = writeln!(out, "        let _ = &{};", p.name);
+    }
+    let _ = writeln!(
+        out,
+        "        todo!(\"P-1 method body for `{}`\")",
+        method.name
+    );
+    let _ = writeln!(out, "    }}");
+}
+
+fn emit_p1_top_fn(func: &P1FnDecl, out: &mut String) {
+    if let Some(budget) = &func.within_budget {
+        let _ = writeln!(out, "/// Budget: within {budget}");
+    }
+    let (gen_clause, eff_param) = format_fn_generics_and_effects(&func.generics, &func.effects);
+    let mut params: Vec<String> = func
+        .params
+        .iter()
+        .map(|p| format!("{}: {}", p.name, p.ty))
+        .collect();
+    if let Some(ep) = eff_param {
+        params.push(ep);
+    }
+
+    let _ = writeln!(
+        out,
+        "pub fn {}{gen_clause}({}) -> {} {{",
+        func.name,
+        params.join(", "),
+        func.ret_ty
+    );
+
+    let param_names: BTreeSet<String> = func.params.iter().map(|p| p.name.clone()).collect();
+    if func.effects.is_empty() {
+        if let Some((lowered_body, used_params)) =
+            try_lower_p1_pure_expr(&func.body_raw, &param_names, &func.ret_ty)
+        {
+            for p in &func.params {
+                if !used_params.contains(&p.name) {
+                    let _ = writeln!(out, "    let _ = &{};", p.name);
+                }
+            }
+            for line in lowered_body.lines() {
+                let _ = writeln!(out, "    {line}");
+            }
+            let _ = writeln!(out, "}}");
+            return;
+        }
+    }
+
+    for p in &func.params {
+        let _ = writeln!(out, "    let _ = &{};", p.name);
+    }
+    let _ = writeln!(
+        out,
+        "    todo!(\"P-1 function body for `{}`\")",
+        func.name
+    );
+    let _ = writeln!(out, "}}");
+}
+
+fn format_fn_generics_and_effects(
+    generics: &[String],
+    effects: &[String],
+) -> (String, Option<String>) {
+    let mut parts = generics.to_vec();
+    let eff_param = if effects.is_empty() {
+        None
+    } else {
+        parts.push(format!("E: {}", effects.join(" + ")));
+        Some("_eff: &mut E".to_owned())
+    };
+    let gen_clause = if parts.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", parts.join(", "))
+    };
+    (gen_clause, eff_param)
+}
+
+fn lower_p1_contract_expr(expr: &str, field_names: &BTreeSet<String>) -> String {
+    let bytes = expr.as_bytes();
+    let mut out = String::with_capacity(expr.len().saturating_add(32));
+    let mut i: usize = 0;
+    let mut in_string = false;
+    let mut prev_non_ws: Option<u8> = None;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if b == b'\\' && i + 1 < bytes.len() {
+                if let Some(ch) = expr[i..].chars().next() {
+                    out.push(ch);
+                    i += ch.len_utf8();
+                }
+                if i < bytes.len() {
+                    if let Some(ch) = expr[i..].chars().next() {
+                        out.push(ch);
+                        i += ch.len_utf8();
+                    }
+                }
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+                prev_non_ws = Some(b'"');
+            }
+            if let Some(ch) = expr[i..].chars().next() {
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+
+        if b == b'"' {
+            in_string = true;
+            out.push('"');
+            prev_non_ws = Some(b'"');
+            i += 1;
+            continue;
+        }
+
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let ident = &expr[start..i];
+            if ident == "old" {
+                let mut look = i;
+                while look < bytes.len() && bytes[look].is_ascii_whitespace() {
+                    look += 1;
+                }
+                if bytes.get(look) == Some(&b'(') {
+                    let mut c = P1Cursor {
+                        src: expr,
+                        pos: look,
+                    };
+                    if let Ok(inner) = c.read_balanced(b'(', b')') {
+                        let inner_trimmed = inner.trim();
+                        let _ = write!(out, "prev.{inner_trimmed}");
+                        i = c.pos;
+                        prev_non_ws = Some(b')');
+                        continue;
+                    }
+                }
+            }
+
+            let mut look = i;
+            while look < bytes.len() && bytes[look].is_ascii_whitespace() {
+                look += 1;
+            }
+            let followed_by_paren = bytes.get(look) == Some(&b'(');
+            if field_names.contains(ident) && prev_non_ws != Some(b'.') && !followed_by_paren {
+                let _ = write!(out, "self.{ident}");
+            } else {
+                out.push_str(ident);
+            }
+            prev_non_ws = ident.as_bytes().last().copied();
+            continue;
+        }
+
+        if !b.is_ascii_whitespace() {
+            prev_non_ws = Some(b);
+        }
+        if let Some(ch) = expr[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+
+    out
+}
+
+fn try_lower_p1_pure_expr(
+    body: &str,
+    param_names: &BTreeSet<String>,
+    ret_ty: &str,
+) -> Option<(String, BTreeSet<String>)> {
+    if !matches!(ret_ty, "i128" | "u128" | "bool" | "f64") {
+        return None;
+    }
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if let Some(after_when) = trimmed.strip_prefix("when ") {
+        let mut cursor = P1Cursor::new(after_when);
+        let cond_start = cursor.pos;
+        while !cursor.is_eof() && cursor.peek_byte() != Some(b'{') {
+            cursor.pos += 1;
+        }
+        let cond_raw = after_when[cond_start..cursor.pos].trim();
+        let then_raw = cursor.read_balanced(b'{', b'}').ok()?.trim();
+        cursor.skip_ws();
+        if cursor.read_ident() != Some("else") {
+            return None;
+        }
+        cursor.skip_ws();
+        let else_raw = cursor.read_balanced(b'{', b'}').ok()?.trim();
+        cursor.skip_ws();
+        if !cursor.is_eof() {
+            return None;
+        }
+
+        let mut used = BTreeSet::new();
+        validate_simple_pure_expr(cond_raw, param_names, &mut used)?;
+        validate_simple_pure_expr(then_raw, param_names, &mut used)?;
+        validate_simple_pure_expr(else_raw, param_names, &mut used)?;
+        let lowered = format!("if {cond_raw} {{\n    {then_raw}\n}} else {{\n    {else_raw}\n}}");
+        return Some((lowered, used));
+    }
+
+    let mut used = BTreeSet::new();
+    validate_simple_pure_expr(trimmed, param_names, &mut used)?;
+    Some((trimmed.to_owned(), used))
+}
+
+fn validate_simple_pure_expr(
+    expr: &str,
+    param_names: &BTreeSet<String>,
+    used: &mut BTreeSet<String>,
+) -> Option<()> {
+    if expr.is_empty()
+        || expr.contains('\n')
+        || expr.contains('"')
+        || expr.contains('{')
+        || expr.contains('}')
+        || expr.contains('?')
+        || expr.contains("|>")
+        || expr.contains("+=")
+        || expr.contains("-=")
+    {
+        return None;
+    }
+
+    let bytes = expr.as_bytes();
+    let mut i: usize = 0;
+    let mut prev_non_ws: Option<u8> = None;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let ident = &expr[start..i];
+            let mut look = i;
+            while look < bytes.len() && bytes[look].is_ascii_whitespace() {
+                look += 1;
+            }
+            if bytes.get(look) == Some(&b'(') {
+                return None;
+            }
+            if prev_non_ws != Some(b'.') {
+                if param_names.contains(ident) {
+                    used.insert(ident.to_owned());
+                } else if ident != "true" && ident != "false" {
+                    return None;
+                }
+            }
+            prev_non_ws = ident.as_bytes().last().copied();
+            continue;
+        }
+        if !b.is_ascii_whitespace() {
+            prev_non_ws = Some(b);
+        }
+        i += 1;
+    }
+
+    Some(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1764,5 +3349,169 @@ mod tests {
         assert!(artifact.lib_rs.contains("if timeout > grace {"));
         assert!(!artifact.lib_rs.contains("if (timeout > grace)"));
         assert!(artifact.hot_path_zero_alloc);
+    }
+}
+
+#[cfg(test)]
+mod p1_rust0_codegen_tests {
+    use super::*;
+
+    #[test]
+    fn emits_forbid_unsafe_and_maps_p1_types_fns_units_ports_and_contracts() {
+        let src = r#"
+// Gift P-1 end-to-end sample covering type, unit, port, fn, and always/keep/never.
+bind std.decimal.HalfEven
+
+type AuditError =
+  | PortUnavailable(detail: Text)
+  | LimitExceeded
+
+type TransferResult(
+  from_balance: Int,
+  to_balance: Int,
+  net_total: Int,
+) {
+  always from_balance >= 0 && to_balance >= 0
+  always net_total == from_balance + to_balance
+}
+
+unit USD, EUR
+
+unit Vault {
+  balance: Int = 0
+  always balance >= 0
+  keep balance >= old(balance)
+  never balance < 0
+
+  fn deposit(amt: Int) -> Outcome<(), AuditError> {
+    check amt > 0 else {
+      Err(.LimitExceeded)?
+    }
+    balance += amt
+    Ok(())
+  }
+}
+
+port AuditLog {
+  fn write(x: Int) -> Outcome<Int, AuditError> within 100ms
+}
+
+fn max_fee(amount: Int, limit: Int) -> Int {
+  when amount > limit {
+    limit * 2
+  } else {
+    amount + 10
+  }
+}
+
+fn audit_then_increment(x: Int) -> Outcome<Int, AuditError> ! AuditLog {
+  bind written = within 100ms {
+    AuditLog.write(x)
+  }?
+  Ok(written + 1)
+}
+"#;
+
+        let out = emit_p1_source_to_rust0("vault_settlement", src)
+            .expect("P-1 Rust-0 codegen should succeed");
+
+        assert!(out.forbid_unsafe);
+        assert!(out.rust_source.starts_with("#![forbid(unsafe_code)]"));
+        assert!(!out.rust_source.contains("unsafe {"));
+        assert_eq!(out.emitted_types, 2);
+        assert_eq!(out.emitted_units, 3);
+        assert_eq!(out.emitted_fns, 3);
+
+        // Sum type & product record with verify_invariants
+        assert!(out.rust_source.contains("pub enum AuditError {"));
+        assert!(out.rust_source.contains("PortUnavailable { detail: String },"));
+        assert!(out.rust_source.contains("LimitExceeded,"));
+        assert!(out.rust_source.contains("pub struct TransferResult {"));
+        assert!(out.rust_source.contains("pub from_balance: i128,"));
+        assert!(out.rust_source.contains("pub fn verify_invariants(&self) -> bool {"));
+        assert!(
+            out.rust_source
+                .contains("(self.from_balance >= 0 && self.to_balance >= 0)")
+        );
+        assert!(
+            out.rust_source
+                .contains("(self.net_total == self.from_balance + self.to_balance)")
+        );
+
+        // Units & contracts
+        assert!(out.rust_source.contains("pub struct USD;"));
+        assert!(out.rust_source.contains("pub struct EUR;"));
+        assert!(out.rust_source.contains("pub struct Vault {"));
+        assert!(out.rust_source.contains("pub balance: i128,"));
+        assert!(
+            out.rust_source
+                .contains("(self.balance >= 0) && !(self.balance < 0)")
+        );
+        assert!(
+            out.rust_source
+                .contains("pub fn verify_keep_invariants(&self, prev: &Self) -> bool {")
+        );
+        assert!(out.rust_source.contains("(self.balance >= prev.balance)"));
+        assert!(
+            out.rust_source
+                .contains("pub fn deposit(&mut self, amt: i128) -> Result<(), AuditError> {")
+        );
+
+        // Port trait & effectful function
+        assert!(out.rust_source.contains("pub trait AuditLog {"));
+        assert!(out.rust_source.contains("/// Budget: within 100ms"));
+        assert!(
+            out.rust_source
+                .contains("fn write(&mut self, x: i128) -> Result<i128, AuditError>;")
+        );
+        assert!(
+            out.rust_source.contains(
+                "pub fn audit_then_increment<E: AuditLog>(x: i128, _eff: &mut E) -> Result<i128, AuditError> {"
+            )
+        );
+
+        // Pure function implementation body
+        assert!(
+            out.rust_source
+                .contains("pub fn max_fee(amount: i128, limit: i128) -> i128 {")
+        );
+        assert!(out.rust_source.contains("if amount > limit {"));
+        assert!(out.rust_source.contains("limit * 2"));
+        assert!(out.rust_source.contains("amount + 10"));
+    }
+
+    #[test]
+    fn maps_paren_unit_with_contracts_and_rejects_p1_surface_violations() {
+        let valid = r#"
+unit Point(x: Int, y: Int) {
+  always x >= 0 && y >= 0
+  never x < 0
+}
+
+fn sum_coords(p: Point) -> Int {
+  p.x + p.y
+}
+"#;
+        let out = emit_p1_source_to_rust0("geometry_p1", valid)
+            .expect("valid P-1 paren unit should emit");
+        assert!(out.forbid_unsafe);
+        assert!(out.rust_source.starts_with("#![forbid(unsafe_code)]"));
+        assert_eq!(out.emitted_units, 1);
+        assert_eq!(out.emitted_fns, 1);
+        assert!(out.rust_source.contains("pub struct Point {"));
+        assert!(out.rust_source.contains("pub x: i128,"));
+        assert!(out.rust_source.contains("pub y: i128,"));
+        assert!(
+            out.rust_source
+                .contains("(self.x >= 0 && self.y >= 0) && !(self.x < 0)")
+        );
+        assert!(out.rust_source.contains("pub fn sum_coords(p: Point) -> i128 {"));
+        assert!(out.rust_source.contains("p.x + p.y"));
+
+        let invalid = "pub fn legacy() -> Int { 1; }\n";
+        let errs = emit_p1_source_to_rust0("bad_p1", invalid)
+            .expect_err("legacy P-1 surface violations must be rejected");
+        assert!(errs.iter().any(|e| e.contains("E-SYN-P1-FORBIDDEN-SEMICOLON")));
+        assert!(errs.iter().any(|e| e.contains("E-SYN-P1-FORBIDDEN-LEGACY-DECL")));
     }
 }

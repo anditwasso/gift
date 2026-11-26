@@ -1822,6 +1822,177 @@ fn find_use_span(
 }
 
 // ============================================================================
+// P-1 Zero-Overload Stage 1 CST -> HIR Bridge (ADR-072 / ADR-073)
+// ============================================================================
+
+/// Stage 1 P-1 零重载表层到 HIR 的降级摘要输出（ADR-072 / ADR-073）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct P1Stage1HirOutput {
+    pub module_name: String,
+    pub type_count: usize,
+    pub fn_count: usize,
+    pub unit_count: usize,
+    pub port_count: usize,
+    pub decide_count: usize,
+    pub keyword_audit_ok: bool,
+    pub diagnostics: Vec<String>,
+}
+
+/// 校验 P-1 22 词零重载关键字表（16 全局 + 4 上下文 + 2 循环域）与分类器严格一致。
+fn verify_p1_keyword_table_audit() -> bool {
+    use crate::v27_unified_lexer::{
+        P1_CONTEXTUAL_KEYWORDS, P1_GLOBAL_KEYWORDS, P1_LOOP_DOMAIN_KEYWORDS, P1KeywordClass,
+        classify_p1_keyword,
+    };
+
+    P1_GLOBAL_KEYWORDS.len() == 16
+        && P1_CONTEXTUAL_KEYWORDS.len() == 4
+        && P1_LOOP_DOMAIN_KEYWORDS.len() == 2
+        && P1_GLOBAL_KEYWORDS
+            .iter()
+            .all(|kw| classify_p1_keyword(kw) == P1KeywordClass::Global)
+        && P1_CONTEXTUAL_KEYWORDS
+            .iter()
+            .all(|kw| classify_p1_keyword(kw) == P1KeywordClass::Contextual)
+        && P1_LOOP_DOMAIN_KEYWORDS
+            .iter()
+            .all(|kw| classify_p1_keyword(kw) == P1KeywordClass::LoopDomain)
+}
+
+/// 将 P-1 零重载源码桥接降级为 Single-Spine Stage 1 HIR 摘要：
+/// 1. 预规范化源码（剥离 UTF-8 BOM 并统一 LF 换行）；
+/// 2. 调用 `crate::v27_unified_cst::validate_p1_zero_overload_surface` 校验无分号、无 `@` 属性、
+///    无 `/*` 块注释、无 `?.` 可选链与无遗留膨胀顶层关键字；
+/// 3. 调用 `crate::v27_unified_lexer::lex` 扫描完整词法流，回收词法诊断并统计顶层
+///    `type` / `fn` / `unit` / `port` / `decide` 声明数量。
+pub fn lower_p1_source_to_stage1_hir(
+    module_name: &str,
+    source: &str,
+) -> Result<P1Stage1HirOutput, Vec<String>> {
+    use crate::v27_unified_lexer::TokenKind as P1TokenKind;
+
+    let normalized = pre_normalize_source(source);
+    let mut diagnostics: Vec<String> = Vec::new();
+
+    if let Err(surface_errs) =
+        crate::v27_unified_cst::validate_p1_zero_overload_surface(&normalized)
+    {
+        diagnostics.extend(surface_errs);
+    }
+
+    let lex_output = crate::v27_unified_lexer::lex(&normalized);
+    for diag in &lex_output.diagnostics {
+        diagnostics.push(format!(
+            "{}:{}:{}: {}",
+            diag.code, diag.span.line, diag.span.col, diag.message
+        ));
+    }
+
+    let mut brace_depth: usize = 0;
+    let mut paren_depth: usize = 0;
+    let mut bracket_depth: usize = 0;
+
+    let mut type_count: usize = 0;
+    let mut fn_count: usize = 0;
+    let mut unit_count: usize = 0;
+    let mut port_count: usize = 0;
+    let mut decide_count: usize = 0;
+
+    let has_surface_semicolon = diagnostics
+        .iter()
+        .any(|d| d.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:"));
+
+    for tok in &lex_output.tokens {
+        match tok.kind {
+            P1TokenKind::LBrace => {
+                brace_depth = brace_depth.saturating_add(1);
+            }
+            P1TokenKind::RBrace => {
+                brace_depth = brace_depth.saturating_sub(1);
+            }
+            P1TokenKind::LParen => {
+                paren_depth = paren_depth.saturating_add(1);
+            }
+            P1TokenKind::RParen => {
+                paren_depth = paren_depth.saturating_sub(1);
+            }
+            P1TokenKind::LBracket => {
+                bracket_depth = bracket_depth.saturating_add(1);
+            }
+            P1TokenKind::RBracket => {
+                bracket_depth = bracket_depth.saturating_sub(1);
+            }
+            P1TokenKind::Semicolon => {
+                if !has_surface_semicolon {
+                    diagnostics.push(format!(
+                        "E-SYN-P1-FORBIDDEN-SEMICOLON:{}:{}: P-1 词法流禁止分号 `;`",
+                        tok.span.line, tok.span.col
+                    ));
+                }
+            }
+            P1TokenKind::KwType
+                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
+            {
+                type_count += 1;
+            }
+            P1TokenKind::KwFn
+                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
+            {
+                fn_count += 1;
+            }
+            P1TokenKind::KwUnit
+                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
+            {
+                unit_count += 1;
+            }
+            P1TokenKind::KwPort
+                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
+            {
+                port_count += 1;
+            }
+            P1TokenKind::KwDecide
+                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
+            {
+                decide_count += 1;
+            }
+            P1TokenKind::Ident
+                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
+            {
+                match tok.lexeme.as_str() {
+                    "type" => type_count += 1,
+                    "fn" => fn_count += 1,
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if brace_depth != 0 || paren_depth != 0 || bracket_depth != 0 {
+        diagnostics.push(format!(
+            "E-SYN-P1-UNBALANCED-DELIMITER:0:0: P-1 词法流存在未闭合分隔符 (brace={brace_depth}, paren={paren_depth}, bracket={bracket_depth})"
+        ));
+    }
+
+    let keyword_audit_ok = verify_p1_keyword_table_audit() && diagnostics.is_empty();
+
+    if !diagnostics.is_empty() || !keyword_audit_ok {
+        return Err(diagnostics);
+    }
+
+    Ok(P1Stage1HirOutput {
+        module_name: module_name.to_string(),
+        type_count,
+        fn_count,
+        unit_count,
+        port_count,
+        decide_count,
+        keyword_audit_ok,
+        diagnostics,
+    })
+}
+
+// ============================================================================
 // Unit Tests
 // ============================================================================
 
@@ -2356,6 +2527,86 @@ pub fn double(x: Int) -> Int { x +? x }
             priv_diag.fix_hint.contains("`pub`"),
             "fix_hint must explain how to promote visibility, got: {}",
             priv_diag.fix_hint
+        );
+    }
+
+    #[test]
+    fn test_p1_stage1_hir_lowering_valid_program() {
+        let src = r#"
+// ADR-072 / ADR-073 合法 P-1 源码
+unit USD
+type Order(id: Int, amount: Int)
+type Receipt(ok: Bool)
+
+port Ledger {
+    fn record(x: Int) -> Bool
+}
+
+fn settle(o: Order) -> Int {
+    bind next = o.amount + 1
+    when next > 0 {
+        next
+    } else {
+        decide("reject")
+    }
+}
+
+decide RiskPolicy {
+    when true {
+        true
+    } else {
+        false
+    }
+}
+"#;
+        let out = lower_p1_source_to_stage1_hir("finance.p1_ledger", src)
+            .expect("合法 P-1 程序应通过 Stage 1 CST->HIR 降级桥接");
+        assert_eq!(out.module_name, "finance.p1_ledger");
+        assert_eq!(out.type_count, 2);
+        assert_eq!(out.fn_count, 1);
+        assert_eq!(out.unit_count, 1);
+        assert_eq!(out.port_count, 1);
+        assert_eq!(out.decide_count, 1);
+        assert!(out.keyword_audit_ok);
+        assert!(out.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn test_p1_stage1_hir_rejects_semicolon_and_at_attr() {
+        let with_semicolon = "fn bad() -> Int {\n    bind x = 1;\n    x\n}\n";
+        let semi_errs = lower_p1_source_to_stage1_hir("bad.semi", with_semicolon)
+            .expect_err("P-1 Stage 1 必须拦截非法分号 `;`");
+        assert!(
+            semi_errs
+                .iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")),
+            "应包含分号违规诊断: {semi_errs:?}"
+        );
+
+        let with_at = "@pure\nfn bad_attr() -> Int {\n    1\n}\n";
+        let at_errs = lower_p1_source_to_stage1_hir("bad.attr", with_at)
+            .expect_err("P-1 Stage 1 必须拦截非法 `@` 属性");
+        assert!(
+            at_errs
+                .iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")),
+            "应包含 P-1 `@` 表层违规诊断: {at_errs:?}"
+        );
+        assert!(
+            at_errs
+                .iter()
+                .any(|e| e.starts_with("E-SYN-NO-AT-ATTR:")),
+            "应包含词法层 `@` 拦截诊断: {at_errs:?}"
+        );
+
+        let with_legacy = "pub fn legacy() -> Int {\n    1\n}\n";
+        let legacy_errs = lower_p1_source_to_stage1_hir("bad.legacy", with_legacy)
+            .expect_err("P-1 Stage 1 必须拦截遗留顶层关键字");
+        assert!(
+            legacy_errs
+                .iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LEGACY-DECL:")),
+            "应包含遗留顶层关键字违规诊断: {legacy_errs:?}"
         );
     }
 }

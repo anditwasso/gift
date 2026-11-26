@@ -2316,6 +2316,805 @@ fn expr_to_rust_str(expr: &Expr) -> String {
 }
 
 // ============================================================================
+// Part 4: P-1 Stage 4 MIR/M0-ANF Bounded-Loop, Stack-Bound & Zero-Alloc Lowering
+// ============================================================================
+
+/// Hard M0-ANF static stack frame upper bound for Zone A (16 KiB).
+pub const P1_MIR_MAX_STACK_BYTES: usize = 16_384;
+
+/// Stage 4 MIR/M0-ANF lowering summary for P-1 source covering basic-block CFG
+/// construction, bounded loop control flow (`for`/`break`/`continue`/`within`),
+/// static stack-frame upper bound (`<= 16_384` bytes), and Zone A zero-heap
+/// allocation verification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct P1MirLoweringArtifact {
+    pub basic_block_count: usize,
+    pub bounded_loop_count: usize,
+    pub has_within_fuel_bound: bool,
+    pub zero_alloc_zone_a_ok: bool,
+    pub estimated_stack_bytes: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum P1TokKind {
+    Ident(String),
+    IntLit(usize),
+    DoubleColon,
+    FatArrow,
+    LBrace,
+    RBrace,
+    LParen,
+    RParen,
+    LBracket,
+    RBracket,
+    LAngle,
+    RAngle,
+    Semi,
+    Comma,
+    Colon,
+    Dot,
+    Bang,
+}
+
+fn tokenize_p1_source(source: &str) -> Vec<P1TokKind> {
+    let mut tokens = Vec::new();
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+
+    while i < len {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        // Skip `//` line comments
+        if b == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        // Skip `/* ... */` block comments safely
+        if b == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(len);
+            continue;
+        }
+        // Skip string literals with escape sequences
+        if b == b'"' {
+            i += 1;
+            while i < len {
+                if bytes[i] == b'\\' {
+                    i = (i + 2).min(len);
+                } else if bytes[i] == b'"' {
+                    i += 1;
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        // Skip char literals with escape sequences
+        if b == b'\'' {
+            i += 1;
+            while i < len {
+                if bytes[i] == b'\\' {
+                    i = (i + 2).min(len);
+                } else if bytes[i] == b'\'' || bytes[i] == b'\n' {
+                    i += 1;
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        // Identifiers and keywords
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            i += 1;
+            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            tokens.push(P1TokKind::Ident(source[start..i].to_string()));
+            continue;
+        }
+        // Integer / duration literals (e.g. `1024`, `16_384`, `200ms`)
+        if b.is_ascii_digit() {
+            let mut val: usize = 0;
+            while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
+                if bytes[i].is_ascii_digit() {
+                    val = val
+                        .saturating_mul(10)
+                        .saturating_add(usize::from(bytes[i] - b'0'));
+                }
+                i += 1;
+            }
+            // Consume optional duration/unit suffix (e.g. `ms`, `s`, `us`, `ns`)
+            while i < len && bytes[i].is_ascii_alphabetic() {
+                i += 1;
+            }
+            tokens.push(P1TokKind::IntLit(val));
+            continue;
+        }
+        // Two-byte punctuators
+        if b == b':' && i + 1 < len && bytes[i + 1] == b':' {
+            tokens.push(P1TokKind::DoubleColon);
+            i += 2;
+            continue;
+        }
+        if b == b'=' && i + 1 < len && bytes[i + 1] == b'>' {
+            tokens.push(P1TokKind::FatArrow);
+            i += 2;
+            continue;
+        }
+        // Single-byte punctuators
+        match b {
+            b'{' => tokens.push(P1TokKind::LBrace),
+            b'}' => tokens.push(P1TokKind::RBrace),
+            b'(' => tokens.push(P1TokKind::LParen),
+            b')' => tokens.push(P1TokKind::RParen),
+            b'[' => tokens.push(P1TokKind::LBracket),
+            b']' => tokens.push(P1TokKind::RBracket),
+            b'<' => tokens.push(P1TokKind::LAngle),
+            b'>' => tokens.push(P1TokKind::RAngle),
+            b';' => tokens.push(P1TokKind::Semi),
+            b',' => tokens.push(P1TokKind::Comma),
+            b':' => tokens.push(P1TokKind::Colon),
+            b'.' => tokens.push(P1TokKind::Dot),
+            b'!' => tokens.push(P1TokKind::Bang),
+            _ => {}
+        }
+        i += 1;
+    }
+
+    tokens
+}
+
+fn p1_primitive_size(ty_name: &str) -> usize {
+    match ty_name {
+        "Unit" | "Never" => 0,
+        "Bool" | "u8" | "i8" | "Byte" => 1,
+        "u16" | "i16" => 2,
+        "u32" | "i32" | "f32" => 4,
+        "Int" | "Float" | "Duration" | "u64" | "i64" | "f64" | "usize" | "isize" => 8,
+        "i128" | "u128" | "Str" => 16,
+        _ => 16,
+    }
+}
+
+fn parse_p1_type_stack_bytes(
+    tokens: &[P1TokKind],
+    idx: usize,
+    unit_sizes: &BTreeMap<String, usize>,
+) -> usize {
+    // Fixed-size stack array: `[ElemTy; N]`
+    if matches!(tokens.get(idx), Some(P1TokKind::LBracket)) {
+        if let (
+            Some(P1TokKind::Ident(elem)),
+            Some(P1TokKind::Semi),
+            Some(P1TokKind::IntLit(count)),
+            Some(P1TokKind::RBracket),
+        ) = (
+            tokens.get(idx + 1),
+            tokens.get(idx + 2),
+            tokens.get(idx + 3),
+            tokens.get(idx + 4),
+        ) {
+            let elem_sz = unit_sizes
+                .get(elem)
+                .copied()
+                .unwrap_or_else(|| p1_primitive_size(elem));
+            return elem_sz.saturating_mul(*count);
+        }
+    }
+
+    let Some(P1TokKind::Ident(ty_name)) = tokens.get(idx) else {
+        return 16;
+    };
+
+    // Fixed-capacity core_m0 containers:
+    // - `BoundedStr<N>` / `Buffer<N>` / `StackBuf<N>`
+    // - `BoundedVec<T, N>` / `BoundedSet<T, N>` / `StackArray<T, N>`
+    // - `BoundedMap<K, V, N>`
+    if matches!(tokens.get(idx + 1), Some(P1TokKind::LAngle)) {
+        match ty_name.as_str() {
+            "BoundedStr" | "Buffer" | "StackBuf" => {
+                if let (Some(P1TokKind::IntLit(cap)), Some(P1TokKind::RAngle)) =
+                    (tokens.get(idx + 2), tokens.get(idx + 3))
+                {
+                    return cap.saturating_add(8);
+                }
+            }
+            "BoundedVec" | "BoundedSet" | "StackArray" => {
+                if let (
+                    Some(P1TokKind::Ident(elem)),
+                    Some(P1TokKind::Comma),
+                    Some(P1TokKind::IntLit(cap)),
+                    Some(P1TokKind::RAngle),
+                ) = (
+                    tokens.get(idx + 2),
+                    tokens.get(idx + 3),
+                    tokens.get(idx + 4),
+                    tokens.get(idx + 5),
+                ) {
+                    let elem_sz = unit_sizes
+                        .get(elem)
+                        .copied()
+                        .unwrap_or_else(|| p1_primitive_size(elem));
+                    return elem_sz.saturating_mul(*cap).saturating_add(16);
+                }
+            }
+            "BoundedMap" => {
+                if let (
+                    Some(P1TokKind::Ident(k_ty)),
+                    Some(P1TokKind::Comma),
+                    Some(P1TokKind::Ident(v_ty)),
+                    Some(P1TokKind::Comma),
+                    Some(P1TokKind::IntLit(cap)),
+                    Some(P1TokKind::RAngle),
+                ) = (
+                    tokens.get(idx + 2),
+                    tokens.get(idx + 3),
+                    tokens.get(idx + 4),
+                    tokens.get(idx + 5),
+                    tokens.get(idx + 6),
+                    tokens.get(idx + 7),
+                ) {
+                    let k_sz = unit_sizes
+                        .get(k_ty)
+                        .copied()
+                        .unwrap_or_else(|| p1_primitive_size(k_ty));
+                    let v_sz = unit_sizes
+                        .get(v_ty)
+                        .copied()
+                        .unwrap_or_else(|| p1_primitive_size(v_ty));
+                    return k_sz
+                        .saturating_add(v_sz)
+                        .saturating_mul(*cap)
+                        .saturating_add(32);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    unit_sizes
+        .get(ty_name)
+        .copied()
+        .unwrap_or_else(|| p1_primitive_size(ty_name))
+}
+
+fn collect_p1_unit_sizes(tokens: &[P1TokKind]) -> BTreeMap<String, usize> {
+    let mut unit_sizes = BTreeMap::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        if let Some(P1TokKind::Ident(kw)) = tokens.get(i) {
+            if kw == "unit" {
+                if let Some(P1TokKind::Ident(unit_name)) = tokens.get(i + 1) {
+                    let (open_tok, close_tok) = match tokens.get(i + 2) {
+                        Some(P1TokKind::LParen) => (P1TokKind::LParen, P1TokKind::RParen),
+                        Some(P1TokKind::LBrace) => (P1TokKind::LBrace, P1TokKind::RBrace),
+                        _ => {
+                            i += 1;
+                            continue;
+                        }
+                    };
+                    let mut j = i + 3;
+                    let mut depth = 1usize;
+                    let mut total = 0usize;
+                    while j < tokens.len() && depth > 0 {
+                        if tokens[j] == open_tok {
+                            depth += 1;
+                        } else if tokens[j] == close_tok {
+                            depth -= 1;
+                            if depth == 0 {
+                                break;
+                            }
+                        } else if depth == 1 && tokens[j] == P1TokKind::Colon {
+                            let field_sz = parse_p1_type_stack_bytes(tokens, j + 1, &unit_sizes);
+                            total = total.saturating_add(field_sz.max(8));
+                        }
+                        j += 1;
+                    }
+                    unit_sizes.insert(unit_name.clone(), total.max(8));
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    unit_sizes
+}
+
+fn find_matching_p1_brace(tokens: &[P1TokKind], open_idx: usize) -> Option<usize> {
+    if tokens.get(open_idx) != Some(&P1TokKind::LBrace) {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (idx, tok) in tokens.iter().enumerate().skip(open_idx) {
+        match tok {
+            P1TokKind::LBrace => depth += 1,
+            P1TokKind::RBrace => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(idx);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn check_p1_zone_a_zero_alloc(tokens: &[P1TokKind], errors: &mut Vec<String>) -> bool {
+    let mut ok = true;
+    for idx in 0..tokens.len() {
+        match tokens.get(idx) {
+            Some(P1TokKind::Ident(base)) => {
+                // 1. Qualified heap constructors or allocator paths (`Box::new`, `Vec::new`, `std::alloc`, etc.)
+                if matches!(
+                    tokens.get(idx + 1),
+                    Some(P1TokKind::DoubleColon | P1TokKind::Dot)
+                ) {
+                    if let Some(P1TokKind::Ident(member)) = tokens.get(idx + 2) {
+                        let is_heap_ctor = matches!(
+                            base.as_str(),
+                            "Box"
+                                | "Vec"
+                                | "String"
+                                | "Rc"
+                                | "Arc"
+                                | "HashMap"
+                                | "HashSet"
+                                | "BTreeMap"
+                                | "BTreeSet"
+                                | "LinkedList"
+                                | "VecDeque"
+                                | "Heap"
+                        ) && matches!(
+                            member.as_str(),
+                            "new" | "with_capacity" | "from" | "from_iter" | "alloc" | "allocate"
+                        );
+                        let is_alloc_path = base == "alloc"
+                            || (base == "std" && member == "alloc")
+                            || (base == "core" && member == "alloc");
+                        if is_heap_ctor || is_alloc_path {
+                            ok = false;
+                            errors.push(format!(
+                                "E-MIR-ZONE-A-HEAP-ALLOC: dynamic heap allocation primitive `{base}::{member}` is forbidden in Zone A (M0-ANF)"
+                            ));
+                        }
+                    }
+                }
+                // 2. Dynamic heap generic container types (`Box<T>`, `Vec<T>`, `HashMap<K, V>`, etc.)
+                if matches!(tokens.get(idx + 1), Some(P1TokKind::LAngle))
+                    && matches!(
+                        base.as_str(),
+                        "Box"
+                            | "Vec"
+                            | "Rc"
+                            | "Arc"
+                            | "HashMap"
+                            | "HashSet"
+                            | "BTreeMap"
+                            | "BTreeSet"
+                            | "LinkedList"
+                            | "VecDeque"
+                    )
+                {
+                    ok = false;
+                    errors.push(format!(
+                        "E-MIR-ZONE-A-HEAP-ALLOC: dynamic heap container type `{base}<...>` is forbidden in Zone A (M0-ANF); use fixed-capacity `Bounded*` types"
+                    ));
+                }
+                // 3. Heap-allocating macros (`vec!`, `format!`)
+                if matches!(tokens.get(idx + 1), Some(P1TokKind::Bang))
+                    && matches!(base.as_str(), "vec" | "format")
+                {
+                    ok = false;
+                    errors.push(format!(
+                        "E-MIR-ZONE-A-HEAP-ALLOC: heap-allocating macro `{base}!` is forbidden in Zone A (M0-ANF)"
+                    ));
+                }
+                // 4. Direct raw allocator calls (`malloc(...)`, `calloc(...)`, `realloc(...)`, `alloc(...)`, `heap_alloc(...)`)
+                if matches!(tokens.get(idx + 1), Some(P1TokKind::LParen))
+                    && matches!(
+                        base.as_str(),
+                        "malloc"
+                            | "calloc"
+                            | "realloc"
+                            | "alloc"
+                            | "alloc_zeroed"
+                            | "heap_alloc"
+                            | "box_new"
+                    )
+                {
+                    ok = false;
+                    errors.push(format!(
+                        "E-MIR-ZONE-A-HEAP-ALLOC: raw dynamic heap allocator call `{base}(...)` is forbidden in Zone A (M0-ANF)"
+                    ));
+                }
+            }
+            Some(P1TokKind::Dot) => {
+                // 5. Heap-allocating conversion methods (`.to_owned()`, `.to_vec()`, `.into_boxed_slice()`)
+                if let (Some(P1TokKind::Ident(method)), Some(P1TokKind::LParen)) =
+                    (tokens.get(idx + 1), tokens.get(idx + 2))
+                {
+                    if matches!(method.as_str(), "to_owned" | "to_vec" | "into_boxed_slice") {
+                        ok = false;
+                        errors.push(format!(
+                            "E-MIR-ZONE-A-HEAP-ALLOC: heap-allocating method `.{method}()` is forbidden in Zone A (M0-ANF)"
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    ok
+}
+
+struct P1BodySummary {
+    basic_block_count: usize,
+    bounded_loop_count: usize,
+    has_within_fuel_bound: bool,
+    frame_bytes: usize,
+    callees: BTreeSet<String>,
+}
+
+fn analyze_p1_body(
+    body_tokens: &[P1TokKind],
+    unit_sizes: &BTreeMap<String, usize>,
+    errors: &mut Vec<String>,
+) -> P1BodySummary {
+    let mut basic_block_count: usize = 1; // Entry basic block
+    let mut bounded_loop_count: usize = 0;
+    let mut has_within_fuel_bound = false;
+    let mut frame_bytes: usize = 32; // Base M0-ANF prologue/epilogue frame
+    let mut callees = BTreeSet::new();
+
+    let mut brace_depth: usize = 0;
+    let mut loop_brace_depths: Vec<usize> = Vec::new();
+    let mut pending_for_loop = false;
+
+    for (idx, tok) in body_tokens.iter().enumerate() {
+        match tok {
+            P1TokKind::LBrace => {
+                brace_depth += 1;
+                if pending_for_loop {
+                    loop_brace_depths.push(brace_depth);
+                    pending_for_loop = false;
+                }
+            }
+            P1TokKind::RBrace => {
+                if loop_brace_depths.last().copied() == Some(brace_depth) {
+                    loop_brace_depths.pop();
+                }
+                brace_depth = brace_depth.saturating_sub(1);
+            }
+            P1TokKind::FatArrow => {
+                // Each `match` arm introduces a dedicated target basic block and ANF slot.
+                basic_block_count += 1;
+                frame_bytes = frame_bytes.saturating_add(8);
+            }
+            P1TokKind::Ident(kw) => match kw.as_str() {
+                "while" | "loop" => {
+                    errors.push(format!(
+                        "E-MIR-P1-UNBOUNDED-LOOP: unbounded loop construct `{kw}` is forbidden in P-1 M0-ANF; use bounded `for ... within <bound>`"
+                    ));
+                }
+                "for" => {
+                    bounded_loop_count += 1;
+                    // Bounded `for` lowers into header, body, and exit basic blocks.
+                    basic_block_count += 3;
+                    // Loop induction variable + bound + fuel counter register frame.
+                    frame_bytes = frame_bytes.saturating_add(32);
+                    pending_for_loop = true;
+                }
+                "within" => {
+                    has_within_fuel_bound = true;
+                    if matches!(body_tokens.get(idx + 1), Some(P1TokKind::IntLit(0))) {
+                        errors.push(
+                            "E-MIR-P1-ZERO-FUEL: `within` fuel bound must be strictly greater than zero"
+                                .to_string(),
+                        );
+                    }
+                }
+                "break" | "continue" => {
+                    if loop_brace_depths.is_empty() {
+                        errors.push(format!(
+                            "E-MIR-P1-LOOP-CTRL: `{kw}` is only valid inside a bounded `for` loop"
+                        ));
+                    } else {
+                        basic_block_count += 1;
+                    }
+                }
+                "when" => {
+                    // `when` lowers into then_bb + merge_bb.
+                    basic_block_count += 2;
+                    frame_bytes = frame_bytes.saturating_add(8);
+                }
+                "else" => {
+                    let is_else_when = matches!(
+                        body_tokens.get(idx + 1),
+                        Some(P1TokKind::Ident(next_kw)) if next_kw == "when"
+                    );
+                    if !is_else_when {
+                        basic_block_count += 1;
+                    }
+                }
+                "check" => {
+                    // `check cond else { Never }` lowers into pass_bb + diverge_bb.
+                    basic_block_count += 2;
+                    frame_bytes = frame_bytes.saturating_add(8);
+                }
+                "bind" => {
+                    if matches!(body_tokens.get(idx + 1), Some(P1TokKind::Ident(_)))
+                        && matches!(body_tokens.get(idx + 2), Some(P1TokKind::Colon))
+                    {
+                        let ty_bytes =
+                            parse_p1_type_stack_bytes(body_tokens, idx + 3, unit_sizes);
+                        frame_bytes = frame_bytes.saturating_add(ty_bytes);
+                    } else {
+                        frame_bytes = frame_bytes.saturating_add(16);
+                    }
+                }
+                other => {
+                    if matches!(body_tokens.get(idx + 1), Some(P1TokKind::LParen)) {
+                        callees.insert(other.to_string());
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+
+    P1BodySummary {
+        basic_block_count,
+        bounded_loop_count,
+        has_within_fuel_bound,
+        frame_bytes,
+        callees,
+    }
+}
+
+fn compute_p1_call_graph_stack_depth(
+    name: &str,
+    frames: &BTreeMap<String, (usize, BTreeSet<String>)>,
+    color: &mut BTreeMap<String, u8>,
+    memo: &mut BTreeMap<String, usize>,
+    stack_path: &mut Vec<String>,
+    errors: &mut Vec<String>,
+) -> usize {
+    if let Some(&cached) = memo.get(name) {
+        return cached;
+    }
+    if color.get(name).copied() == Some(1) {
+        errors.push(format!(
+            "E-MEM-STACK-CYCLE: recursion cycle detected in P-1 M0-ANF call graph: {} -> {name}",
+            stack_path.join(" -> ")
+        ));
+        return 0;
+    }
+
+    color.insert(name.to_string(), 1);
+    stack_path.push(name.to_string());
+
+    let (self_bytes, callees) = match frames.get(name) {
+        Some(entry) => entry,
+        None => {
+            stack_path.pop();
+            color.insert(name.to_string(), 2);
+            return 0;
+        }
+    };
+
+    let mut max_callee_depth = 0usize;
+    for callee in callees {
+        if frames.contains_key(callee) {
+            let depth = compute_p1_call_graph_stack_depth(
+                callee, frames, color, memo, stack_path, errors,
+            );
+            if depth > max_callee_depth {
+                max_callee_depth = depth;
+            }
+        }
+    }
+
+    stack_path.pop();
+    let total = self_bytes.saturating_add(max_callee_depth);
+    color.insert(name.to_string(), 2);
+    memo.insert(name.to_string(), total);
+    total
+}
+
+/// Lowers P-1 source code into Stage 4 MIR/M0-ANF control-flow and memory
+/// summary statistics, verifying:
+/// 1. Basic-block and bounded-loop (`for`/`break`/`continue`/`within`) CFG structure;
+/// 2. Acyclic M0-ANF static stack frame upper bound (`<= 16_384` bytes hard boundary);
+/// 3. Zone A zero dynamic heap allocation primitive compliance.
+pub fn lower_p1_source_to_mir(source: &str) -> Result<P1MirLoweringArtifact, Vec<String>> {
+    let tokens = tokenize_p1_source(source);
+    if tokens.is_empty() {
+        return Err(vec![
+            "E-MIR-P1-EMPTY: P-1 source is empty; expected at least one declaration or expression"
+                .to_string(),
+        ]);
+    }
+
+    let mut errors: Vec<String> = Vec::new();
+
+    // Global brace-balance verification.
+    let mut global_brace_depth: isize = 0;
+    for tok in &tokens {
+        match tok {
+            P1TokKind::LBrace => global_brace_depth += 1,
+            P1TokKind::RBrace => {
+                global_brace_depth -= 1;
+                if global_brace_depth < 0 {
+                    errors.push(
+                        "E-MIR-P1-UNBALANCED-BRACE: unexpected closing `}` in P-1 source"
+                            .to_string(),
+                    );
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    if global_brace_depth > 0 {
+        errors.push(
+            "E-MIR-P1-UNBALANCED-BRACE: unclosed `{` block in P-1 source".to_string(),
+        );
+    }
+
+    // Zone A zero-heap-allocation verification across full token stream.
+    let zero_alloc_zone_a_ok = check_p1_zone_a_zero_alloc(&tokens, &mut errors);
+
+    // Collect `unit` record sizes for accurate static stack-frame estimation.
+    let unit_sizes = collect_p1_unit_sizes(&tokens);
+
+    let mut total_basic_blocks: usize = 0;
+    let mut total_bounded_loops: usize = 0;
+    let mut has_within_fuel_bound = false;
+    let mut fn_frames: BTreeMap<String, (usize, BTreeSet<String>)> = BTreeMap::new();
+
+    let mut i = 0;
+    let mut found_fn_decl = false;
+    while i < tokens.len() {
+        if let Some(P1TokKind::Ident(kw)) = tokens.get(i) {
+            if kw == "decide" || kw == "fn" {
+                if let Some(P1TokKind::Ident(fn_name)) = tokens.get(i + 1) {
+                    found_fn_decl = true;
+                    let mut j = i + 2;
+                    let mut param_bytes: usize = 0;
+
+                    // Parse parameter list `(...)`
+                    if matches!(tokens.get(j), Some(P1TokKind::LParen)) {
+                        j += 1;
+                        let mut paren_depth = 1usize;
+                        while j < tokens.len() && paren_depth > 0 {
+                            match &tokens[j] {
+                                P1TokKind::LParen => paren_depth += 1,
+                                P1TokKind::RParen => {
+                                    paren_depth -= 1;
+                                    if paren_depth == 0 {
+                                        j += 1;
+                                        break;
+                                    }
+                                }
+                                P1TokKind::Colon if paren_depth == 1 => {
+                                    let ty_sz =
+                                        parse_p1_type_stack_bytes(&tokens, j + 1, &unit_sizes);
+                                    param_bytes = param_bytes.saturating_add(ty_sz);
+                                }
+                                _ => {}
+                            }
+                            j += 1;
+                        }
+                    }
+
+                    // Scan signature header up to body `{` for `within` bound
+                    while j < tokens.len() && tokens[j] != P1TokKind::LBrace {
+                        if let P1TokKind::Ident(hdr_kw) = &tokens[j] {
+                            if hdr_kw == "within" {
+                                has_within_fuel_bound = true;
+                                if matches!(tokens.get(j + 1), Some(P1TokKind::IntLit(0))) {
+                                    errors.push(
+                                        "E-MIR-P1-ZERO-FUEL: `within` fuel bound must be strictly greater than zero"
+                                            .to_string(),
+                                    );
+                                }
+                            }
+                        }
+                        j += 1;
+                    }
+
+                    if let Some(close_idx) = find_matching_p1_brace(&tokens, j) {
+                        let body_slice = &tokens[j + 1..close_idx];
+                        let summary = analyze_p1_body(body_slice, &unit_sizes, &mut errors);
+                        total_basic_blocks =
+                            total_basic_blocks.saturating_add(summary.basic_block_count);
+                        total_bounded_loops =
+                            total_bounded_loops.saturating_add(summary.bounded_loop_count);
+                        has_within_fuel_bound |= summary.has_within_fuel_bound;
+
+                        let frame_bytes = summary.frame_bytes.saturating_add(param_bytes);
+                        fn_frames.insert(fn_name.clone(), (frame_bytes, summary.callees));
+                        i = close_idx + 1;
+                        continue;
+                    }
+                }
+            } else if kw == "within" {
+                has_within_fuel_bound = true;
+                if matches!(tokens.get(i + 1), Some(P1TokKind::IntLit(0))) {
+                    errors.push(
+                        "E-MIR-P1-ZERO-FUEL: `within` fuel bound must be strictly greater than zero"
+                            .to_string(),
+                    );
+                }
+            }
+        }
+        i += 1;
+    }
+
+    if !found_fn_decl {
+        let summary = analyze_p1_body(&tokens, &unit_sizes, &mut errors);
+        total_basic_blocks = summary.basic_block_count;
+        total_bounded_loops = summary.bounded_loop_count;
+        has_within_fuel_bound |= summary.has_within_fuel_bound;
+        fn_frames.insert("<root>".to_string(), (summary.frame_bytes, summary.callees));
+    }
+
+    // Compute worst-case acyclic call-graph stack depth across all functions.
+    let mut color: BTreeMap<String, u8> = BTreeMap::new();
+    let mut memo: BTreeMap<String, usize> = BTreeMap::new();
+    let mut stack_path: Vec<String> = Vec::new();
+    let mut estimated_stack_bytes: usize = 0;
+
+    let fn_names: Vec<String> = fn_frames.keys().cloned().collect();
+    for name in &fn_names {
+        let depth = compute_p1_call_graph_stack_depth(
+            name,
+            &fn_frames,
+            &mut color,
+            &mut memo,
+            &mut stack_path,
+            &mut errors,
+        );
+        if depth > estimated_stack_bytes {
+            estimated_stack_bytes = depth;
+        }
+    }
+
+    if estimated_stack_bytes > P1_MIR_MAX_STACK_BYTES {
+        errors.push(format!(
+            "E-MEM-STACK-EXCEEDED: estimated M0-ANF static stack frame {estimated_stack_bytes} bytes exceeds {P1_MIR_MAX_STACK_BYTES}-byte hard boundary"
+        ));
+    }
+
+    if errors.is_empty() {
+        Ok(P1MirLoweringArtifact {
+            basic_block_count: total_basic_blocks,
+            bounded_loop_count: total_bounded_loops,
+            has_within_fuel_bound,
+            zero_alloc_zone_a_ok,
+            estimated_stack_bytes,
+        })
+    } else {
+        Err(errors)
+    }
+}
+
+// ============================================================================
 // Unit Tests
 // ============================================================================
 
@@ -2603,5 +3402,185 @@ mod tests {
             func.mir.blocks.len() >= 6,
             "if/else with nested for-loops should preserve multi-block CFG structure"
         );
+    }
+}
+
+#[cfg(test)]
+mod p1_mir_lowering_tests {
+    use super::{P1_MIR_MAX_STACK_BYTES, P1MirLoweringArtifact, lower_p1_source_to_mir};
+
+    #[test]
+    fn test_p1_mir_bounded_loop_within_break_continue_succeeds() {
+        let src = r#"
+            unit Cursor(pos: Int, total: Int)
+
+            decide _step(v: Int) -> Int {
+                bind next = v + 1
+                next
+            }
+
+            decide scan_bounded(limit: Int) -> Cursor within 200ms {
+                bind cur = Cursor(pos: 0, total: 0)
+                for idx in 0..limit by 1 within 1024 {
+                    check idx < limit else {
+                        break
+                    }
+                    when idx == 10 {
+                        continue
+                    } else {
+                        cur.total += _step(idx)
+                    }
+                    match idx {
+                        0 => { cur.pos += 1 },
+                        _ => { cur.pos += 2 }
+                    }
+                }
+                cur
+            }
+        "#;
+
+        let artifact: P1MirLoweringArtifact =
+            lower_p1_source_to_mir(src).expect("valid P-1 bounded-loop source should lower cleanly");
+
+        assert_eq!(artifact.bounded_loop_count, 1);
+        assert!(artifact.has_within_fuel_bound);
+        assert!(artifact.zero_alloc_zone_a_ok);
+        assert!(
+            artifact.basic_block_count >= 10,
+            "expected multi-block CFG for decide + for + check + when/else + match + break/continue, got {}",
+            artifact.basic_block_count
+        );
+        assert!(artifact.estimated_stack_bytes > 0);
+        assert!(artifact.estimated_stack_bytes <= P1_MIR_MAX_STACK_BYTES);
+    }
+
+    #[test]
+    fn test_p1_mir_rejects_unbounded_loop_and_invalid_loop_control() {
+        let unbounded_src = r#"
+            decide spin(n: Int) -> Int {
+                while n > 0 {
+                    n
+                }
+                0
+            }
+        "#;
+        let errs = lower_p1_source_to_mir(unbounded_src)
+            .expect_err("unbounded `while` loop must be rejected in P-1 M0-ANF");
+        assert!(
+            errs.iter().any(|e| e.contains("E-MIR-P1-UNBOUNDED-LOOP")),
+            "expected E-MIR-P1-UNBOUNDED-LOOP, got: {errs:?}"
+        );
+
+        let stray_break_src = r#"
+            decide bad_break(x: Int) -> Int {
+                when x > 0 {
+                    break
+                }
+                x
+            }
+        "#;
+        let break_errs = lower_p1_source_to_mir(stray_break_src)
+            .expect_err("`break` outside a `for` loop must be rejected");
+        assert!(
+            break_errs.iter().any(|e| e.contains("E-MIR-P1-LOOP-CTRL")),
+            "expected E-MIR-P1-LOOP-CTRL, got: {break_errs:?}"
+        );
+
+        let zero_fuel_src = r#"
+            decide bad_fuel(n: Int) -> Int {
+                for i in 0..n within 0 {
+                    i
+                }
+                0
+            }
+        "#;
+        let fuel_errs = lower_p1_source_to_mir(zero_fuel_src)
+            .expect_err("`within 0` fuel bound must be rejected");
+        assert!(
+            fuel_errs.iter().any(|e| e.contains("E-MIR-P1-ZERO-FUEL")),
+            "expected E-MIR-P1-ZERO-FUEL, got: {fuel_errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_p1_mir_enforces_16kb_stack_hard_limit_and_acyclic_calls() {
+        let within_budget_src = r#"
+            decide small_stack_buf(n: Int) -> Int {
+                bind ring: BoundedVec<Int, 64> = 0
+                for i in 0..n within 64 {
+                    i
+                }
+                0
+            }
+        "#;
+        let ok = lower_p1_source_to_mir(within_budget_src)
+            .expect("fixed-capacity BoundedVec within 16 KiB should pass");
+        assert!(ok.zero_alloc_zone_a_ok);
+        assert!(ok.estimated_stack_bytes <= P1_MIR_MAX_STACK_BYTES);
+        assert!(ok.estimated_stack_bytes >= 512);
+
+        let over_budget_src = r#"
+            decide stack_overflow_risk() -> Int {
+                bind giant: [u8; 16384] = 0
+                0
+            }
+        "#;
+        let stack_errs = lower_p1_source_to_mir(over_budget_src)
+            .expect_err("stack frame exceeding 16_384 bytes must be rejected");
+        assert!(
+            stack_errs.iter().any(|e| e.contains("E-MEM-STACK-EXCEEDED")),
+            "expected E-MEM-STACK-EXCEEDED, got: {stack_errs:?}"
+        );
+
+        let recursive_src = r#"
+            decide ping(n: Int) -> Int {
+                pong(n)
+            }
+            decide pong(n: Int) -> Int {
+                ping(n)
+            }
+        "#;
+        let cycle_errs = lower_p1_source_to_mir(recursive_src)
+            .expect_err("mutual recursion cycle must be rejected in M0-ANF");
+        assert!(
+            cycle_errs.iter().any(|e| e.contains("E-MEM-STACK-CYCLE")),
+            "expected E-MEM-STACK-CYCLE, got: {cycle_errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_p1_mir_verifies_zone_a_zero_dynamic_heap_alloc() {
+        let heap_samples = [
+            "decide f() -> Int { bind b = Box::new(1)\n 0 }",
+            "decide f() -> Int { bind v = Vec::new()\n 0 }",
+            "decide f() -> Int { bind v = vec![1, 2, 3]\n 0 }",
+            "decide f() -> Int { bind p = malloc(64)\n 0 }",
+            "decide f(x: Vec<Int>) -> Int { 0 }",
+        ];
+        for sample in heap_samples {
+            let errs = lower_p1_source_to_mir(sample)
+                .expect_err("Zone A dynamic heap allocation primitive must be rejected");
+            assert!(
+                errs.iter().any(|e| e.contains("E-MIR-ZONE-A-HEAP-ALLOC")),
+                "expected E-MIR-ZONE-A-HEAP-ALLOC for `{sample}`, got: {errs:?}"
+            );
+        }
+
+        // Comments and string literals mentioning heap primitives must not trigger false positives.
+        let clean_with_comments = r#"
+            // Box::new(1) Vec::new() malloc(128)
+            decide clean_core(n: Int) -> Int {
+                bind note = "Vec::new() Box::new(42) malloc(64)"
+                for i in 0..n within 32 {
+                    i
+                }
+                0
+            }
+        "#;
+        let artifact = lower_p1_source_to_mir(clean_with_comments)
+            .expect("heap primitives inside comments/strings should not fail Zone A check");
+        assert!(artifact.zero_alloc_zone_a_ok);
+        assert_eq!(artifact.bounded_loop_count, 1);
+        assert!(artifact.has_within_fuel_bound);
     }
 }

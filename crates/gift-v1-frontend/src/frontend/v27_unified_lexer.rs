@@ -157,6 +157,11 @@ pub enum TokenKind {
     KwDecide,
     KwTrue,
     KwFalse,
+    // P-1 增量 2 个全局关键字 + 2 个循环域关键字（4 个上下文关键字保持 Ident）
+    KwType,
+    KwFn,
+    KwBreak,
+    KwContinue,
 
 
     // 标识符、单下划线与字面量
@@ -639,6 +644,8 @@ impl<'a> Lexer<'a> {
         let text = &self.src[start..self.pos];
         let kind = match text {
             "_" => TokenKind::Underscore,
+            "type" => TokenKind::KwType,
+            "fn" => TokenKind::KwFn,
             "always" => TokenKind::KwAlways,
             "keep" => TokenKind::KwKeep,
             "never" => TokenKind::KwNever,
@@ -653,6 +660,8 @@ impl<'a> Lexer<'a> {
             "decide" => TokenKind::KwDecide,
             "true" => TokenKind::KwTrue,
             "false" => TokenKind::KwFalse,
+            "break" => TokenKind::KwBreak,
+            "continue" => TokenKind::KwContinue,
             _ => TokenKind::Ident,
         };
         self.push(kind, start, line, col);
@@ -673,7 +682,7 @@ impl<'a> Lexer<'a> {
 mod p1_keyword_tests {
     use super::{
         P1_CONTEXTUAL_KEYWORDS, P1_GLOBAL_KEYWORDS, P1_LOOP_DOMAIN_KEYWORDS, P1KeywordClass,
-        classify_p1_keyword,
+        TokenKind, classify_p1_keyword, lex,
     };
     use std::collections::BTreeSet;
 
@@ -739,6 +748,111 @@ mod p1_keyword_tests {
 
         for ident in ["Account", "amount", "_helper", "_"] {
             assert_eq!(classify_p1_keyword(ident), P1KeywordClass::NotAKeyword);
+        }
+    }
+
+    #[test]
+    fn lex_produces_real_tokens_for_all_22_p1_keywords() {
+        let expected_global: [(&str, TokenKind); 16] = [
+            ("type", TokenKind::KwType),
+            ("fn", TokenKind::KwFn),
+            ("port", TokenKind::KwPort),
+            ("unit", TokenKind::KwUnit),
+            ("bind", TokenKind::KwBind),
+            ("always", TokenKind::KwAlways),
+            ("keep", TokenKind::KwKeep),
+            ("never", TokenKind::KwNever),
+            ("when", TokenKind::KwWhen),
+            ("else", TokenKind::KwElse),
+            ("check", TokenKind::KwCheck),
+            ("match", TokenKind::KwMatch),
+            ("for", TokenKind::KwFor),
+            ("decide", TokenKind::KwDecide),
+            ("true", TokenKind::KwTrue),
+            ("false", TokenKind::KwFalse),
+        ];
+        let expected_contextual: [(&str, TokenKind); 4] = [
+            ("in", TokenKind::Ident),
+            ("by", TokenKind::Ident),
+            ("within", TokenKind::Ident),
+            ("round", TokenKind::Ident),
+        ];
+        let expected_loop_domain: [(&str, TokenKind); 2] = [
+            ("break", TokenKind::KwBreak),
+            ("continue", TokenKind::KwContinue),
+        ];
+
+        assert_eq!(expected_global.len(), P1_GLOBAL_KEYWORDS.len());
+        assert_eq!(expected_contextual.len(), P1_CONTEXTUAL_KEYWORDS.len());
+        assert_eq!(expected_loop_domain.len(), P1_LOOP_DOMAIN_KEYWORDS.len());
+
+        let mut all_expected = Vec::with_capacity(22);
+        all_expected.extend_from_slice(&expected_global);
+        all_expected.extend_from_slice(&expected_contextual);
+        all_expected.extend_from_slice(&expected_loop_domain);
+        assert_eq!(all_expected.len(), 22);
+
+        for &(kw, expected_kind) in &all_expected {
+            let out = lex(kw);
+            assert!(
+                out.diagnostics.is_empty(),
+                "关键字 `{kw}` 不应产生词法诊断: {:?}",
+                out.diagnostics
+            );
+            assert_eq!(out.tokens.len(), 2, "关键字 `{kw}` 应产出 1 个 Token + Eof");
+            assert_eq!(
+                out.tokens[0].kind, expected_kind,
+                "关键字 `{kw}` 的 TokenKind 不匹配"
+            );
+            assert_eq!(out.tokens[0].lexeme, kw);
+            assert_eq!(out.tokens[1].kind, TokenKind::Eof);
+        }
+
+        let combined = all_expected
+            .iter()
+            .map(|(kw, _)| *kw)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let stream = lex(&combined);
+        assert!(
+            stream.diagnostics.is_empty(),
+            "22 词联合扫描不应产生词法诊断: {:?}",
+            stream.diagnostics
+        );
+        assert_eq!(stream.tokens.len(), 23);
+        for (idx, &(kw, expected_kind)) in all_expected.iter().enumerate() {
+            assert_eq!(stream.tokens[idx].kind, expected_kind);
+            assert_eq!(stream.tokens[idx].lexeme, kw);
+        }
+        assert_eq!(stream.tokens[22].kind, TokenKind::Eof);
+    }
+
+    #[test]
+    fn lex_keeps_identifier_prefixes_and_retired_words_as_ident() {
+        let non_keywords = [
+            "type_id",
+            "fn_name",
+            "breaker",
+            "continued",
+            "pub",
+            "let",
+            "var",
+            "if",
+            "while",
+            "return",
+            "as",
+        ];
+        for word in non_keywords {
+            let out = lex(word);
+            assert!(out.diagnostics.is_empty());
+            assert_eq!(out.tokens.len(), 2);
+            assert_eq!(
+                out.tokens[0].kind,
+                TokenKind::Ident,
+                "`{word}` 必须保持为 TokenKind::Ident"
+            );
+            assert_eq!(out.tokens[0].lexeme, word);
+            assert_eq!(out.tokens[1].kind, TokenKind::Eof);
         }
     }
 }
