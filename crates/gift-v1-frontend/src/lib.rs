@@ -5152,6 +5152,7 @@ pub mod v27_unified_direct_lower;
 pub mod v27_interp;
 #[path = "workspace/llm_compact_diag.rs"]
 pub mod llm_compact_diag;
+#[cfg(any(test, feature = "fuzz-harness"))]
 #[path = "fuzzers/v27_final_paradigm_checker.rs"]
 pub mod v27_final_paradigm_checker;
 #[path = "analysis/perceus_reuse_lower.rs"]

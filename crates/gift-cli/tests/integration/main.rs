@@ -1,18 +1,18 @@
 #![forbid(unsafe_code)]
-// Unified integration test binary consolidating all CLI & E2E verification gates.
+// Unified integration test binary organized by domain.
 
-mod gate49_complete_toolchain_e2e;
-mod gate50_master_24atlas_perf_and_closures_e2e;
-mod gate51_deep_closures_and_inrepo_docs_e2e;
-mod gate52_compiler_root_fixes_e2e;
-mod gate53_single_spine_and_fuzzer_oracle_e2e;
-mod gate54_phase_b_500fuzz_live_rustc_and_8prefix_diag_e2e;
-mod gate55_phase_d_1000fuzz_workspace_quality_and_65codes_e2e;
-mod gate56_phase_d_plus_2000fuzz_ws300_nostd_rustc_and_20cli_e2e;
-mod gate57_phase_d_pp_generics_diamond_ws_1000adv_perf1m_and_22cli_e2e;
-mod gate58_phase_d_ppp_nested_generics_effect_rustc_ws_design_and_24cli_e2e;
-mod gate59_phase_omega_everything500_cross_mod_generics_fmt_lsp_repro_and_25cli_e2e;
-mod gate64_unified_monorepo_complete_e2e;
-mod gate65_to_gate72_v28_e2e;
-mod gate73_v24_native_surface_conformance;
-mod gate74_v24_differential_e2e;
+mod cli_toolchain_e2e;
+mod atlas_perf_e2e;
+mod inrepo_docs_e2e;
+mod compiler_root_fixes_e2e;
+mod single_spine_oracle_e2e;
+mod fuzz_rustc_diag_e2e;
+mod workspace_quality_e2e;
+mod nostd_workspace_cli_e2e;
+mod generics_diamond_perf_e2e;
+mod nested_generics_effects_e2e;
+mod cross_mod_fmt_lsp_repro_e2e;
+mod monorepo_complete_e2e;
+mod conformance_v28_e2e;
+mod native_surface_conformance_e2e;
+mod differential_e2e;

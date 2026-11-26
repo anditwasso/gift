@@ -6,8 +6,9 @@
 
 #[path = "tools/llm_compact_diag.rs"]
 pub mod llm_compact_diag;
-#[path = "lsp/lsp_v1_server.rs"]
-pub mod lsp_v1_server;
+#[path = "lsp/server.rs"]
+pub mod server;
+pub use server as lsp_v1_server;
 #[path = "tools/ops_repro.rs"]
 pub mod ops_repro;
 #[path = "docs/docs_publisher.rs"]
@@ -1591,13 +1592,16 @@ main() = match Status.Closed {
     }
 }
 
-#[path = "tools/migrate_v24.rs"]
-pub mod migrate_v24;
+#[path = "tools/migrate.rs"]
+pub mod migrate;
+pub use migrate as migrate_v24;
 
 #[path = "tools/fmt_and_doctor.rs"]
 pub mod fmt_and_doctor;
 
-#[path = "ssot/ssot_sync_v27.rs"]
-pub mod ssot_sync_v27;
-#[path = "tools/v27_cli_dispatch.rs"]
-pub mod v27_cli_dispatch;
+#[path = "ssot/sync_extended.rs"]
+pub mod sync_extended;
+pub use sync_extended as ssot_sync_v27;
+#[path = "tools/cli_dispatch.rs"]
+pub mod cli_dispatch;
+pub use cli_dispatch as v27_cli_dispatch;

@@ -25,15 +25,15 @@ covers_goals: [G-08, G-13, G-17, G-18, G-20]
 
 ### 1.2 结构化诊断、`decide` 有类型洞与接口压缩摘要
 
-- **`--llm-compact` 结构化诊断**：`giftc check --llm-compact`（`crates/gift-cli/src/llm_compact_diag.rs`）将单条因果诊断压缩至 `< 40 Token`，采用固定四段单行格式 `code | file:line:col | counterexample | patch`。
+- **`--llm-compact` 结构化诊断**：`giftc check --llm-compact`（`crates/gift-cli/src/tools/llm_compact_diag.rs`）将单条因果诊断压缩至 `< 40 Token`，采用固定四段单行格式 `code | file:line:col | counterexample | patch`。
 - **`decide` 有类型洞（Typed Holes）工作流**：允许先编写含 `decide` 洞的契约骨架并通过 `giftc check` 锁定全局类型、效应行与不变式约束，再逐洞独立填充局部实现并分别通过 Wall 2 核验。
 - **`< 450 Token` 语法与诊断速查卡**：在 `llms.txt` 顶部内联不超过 450 Token 的最小语法范例与高频禁用模式清单（详述见 §4.1 与 `LLM-9`）。
 - **`GFI1` 接口摘要（10x–30x 跨文件上下文压缩）**：从二进制接口产物确定性投影导出签名、效应行、边界容量约束及 `always` / `keep` / `never` 律法，隐藏私有实现体。
 
 ## 2. `FE-07` 增量 LSP（Salsa 2022）与零外部运行时 `docs-sync`
 
-- **Salsa 2022 增量引擎与内联提示**：LSP 服务端（`crates/gift-cli/src/lsp_v1_server.rs`）基于 Salsa 2022 与 `GFI1` 四哈希早停防火墙构建，原生支持 `textDocument/inlayHint`（透视推导类型、效应行、合成位宽与 `✓ Wall2` 徽章）及 `textDocument/hover`。
-- **纯 Rust 零外部运行时 `giftc docs-sync`**（`crates/gift-cli/src/ssot_sync.rs`，`#![forbid(unsafe_code)]`）：一次执行三方 `blake3` 漂移检测、活跃文档零断链校验、`@spec(...)` 审计、`G-01`–`G-20` 目标归属校验、诊断码三方绑定校验（[`diagnostics_pending.json`](./ref/diagnostics_pending.json) D0–D5），并自动投影 `llms.txt`（`<= 800 Token`）与只读 `docs/MASTER_STATUS_TABLE.md`。
+- **Salsa 2022 增量引擎与内联提示**：LSP 服务端（`crates/gift-cli/src/lsp/server.rs`）基于 Salsa 2022 与 `GFI1` 四哈希早停防火墙构建，原生支持 `textDocument/inlayHint`（透视推导类型、效应行、合成位宽与 `✓ Wall2` 徽章）及 `textDocument/hover`。
+- **纯 Rust 零外部运行时 `giftc docs-sync`**（`crates/gift-cli/src/ssot/ssot_sync.rs`，`#![forbid(unsafe_code)]`）：一次执行三方 `blake3` 漂移检测、活跃文档零断链校验、`@spec(...)` 审计、`G-01`–`G-20` 目标归属校验、诊断码三方绑定校验（[`diagnostics_pending.json`](./ref/diagnostics_pending.json) D0–D5），并自动投影 `llms.txt`（`<= 800 Token`）与只读 `docs/MASTER_STATUS_TABLE.md`。
 
 ## 3. 冯·诺依曼不动点自举验证套件
 
@@ -64,7 +64,7 @@ covers_goals: [G-08, G-13, G-17, G-18, G-20]
 | `LLM-3` | **五大高 KL 散度语法陷阱与收益准则**：显式隔离 5 类高频幻觉源（误写 `fn`/`let`/`struct`/`return`、大括号构造 `Vault {}`、悬空 `if`、手写位宽 `u64`、混用 `{}` 与 `:`）。引入 KL 散度成本的设计必须换取不可替代的形式化收益。 | `SPEC-M1` §2、`SPEC-M2` §2 |
 | `LLM-4` | **跨文件上下文 10x–30x 压缩杠杆**：通过 `llms.txt` 与 `GFI1` 边界契约桩暴露导出签名、效应行与律法并隐藏私有实现体，将多文件上下文压缩 10x–30x。 | `llms.txt`、`SPEC-M6` §2.1 |
 | `LLM-5` | **LL(1) 零词法反馈文法与 CFG 受限解码**：$\le 44$ 条 LL(1) 产生式可直接编译为确定性 PDA Token 掩码，接入 XGrammar / Outlines / SGLang / vLLM，目标实现 $p_{\text{syntax}} = 1$ 与 `< 0.1 ms/token` 掩码延迟。 | 未实现（尚未集成 CFG 受限解码运行时） |
-| `LLM-6` | **`--llm-compact` 四段紧凑诊断**：单条结构化诊断硬限 `< 40 Token`，输出 `code \| file:line:col \| counterexample \| patch`。 | 已实现（`crates/gift-cli/src/llm_compact_diag.rs`） |
+| `LLM-6` | **`--llm-compact` 四段紧凑诊断**：单条结构化诊断硬限 `< 40 Token`，输出 `code \| file:line:col \| counterexample \| patch`。 | 已实现（`crates/gift-cli/src/tools/llm_compact_diag.rs`） |
 | `LLM-7` | **`decide` 有类型洞两阶段分治合成**：先生成契约骨架锁定全局不变量，再逐洞在局部上下文内独立填充并经 Wall 2 核验，打破长程生成的指数级注意力衰减。 | `SPEC-M4` §4 |
 | `LLM-8` | **`Compile@1` 与 `BugFree@k` 双维度区分**：分别度量编译首过率与安全/守恒缺陷逃逸率，禁止以编译通过率替代缺陷逃逸率。 | `SPEC-M7` |
 | `LLM-9` | **`< 450 Token` 零样本语法卡**：在 `llms.txt` 顶部内联不超过 450 Token 的核心三原语范例与禁用反模式清单，配合 Prompt Caching 降低零样本幻觉。 | 与 §4.1 第二行对应同一对象 |

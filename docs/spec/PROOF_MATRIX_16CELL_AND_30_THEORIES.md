@@ -59,7 +59,7 @@ covers_goals: []
    - `covers_goals`：本规范**详细规约**的全部目标编号（含 `owns_goals` 与被协作者身份覆盖的部分）。
    - `covers_goals` 的语义严格排除"仅引述/仅索引"：总纲（`SPEC-CONST-00`）、信息架构（`SPEC-INFO-01`/`SPEC-INFO-02`）与本矩阵自身（`SPEC-M8`）一律声明 `[]`，不参与归属分配。
 2. **上表是 Frontmatter 的人工投影**：`归属规范（主 / 协）` 列的 `SPEC-*` 集合必须与 `{S | 目标 ∈ covers_goals(S)}` 完全相等；`（主）` 项必须与 `owns_goals` 的持有者一致。
-3. **五条不变量由 `giftc docs-sync` 强制**（实现见 `crates/gift-cli/src/ssot_sync.rs::verify_goal_ownership`，接入 `sync_monorepo_ssot` 硬门禁）：
+3. **五条不变量由 `giftc docs-sync` 强制**（实现见 `crates/gift-cli/src/ssot/ssot_sync.rs::verify_goal_ownership`，接入 `sync_monorepo_ssot` 硬门禁）：
    - **I1 完备且唯一**：$\biguplus_{S} \texttt{owns\_goals}(S) = \{G\text{-}01, \dots, G\text{-}20\}$（每个目标恰有一个主责规范，无遗漏无重叠）；
    - **I2 单调包含**：$\texttt{owns\_goals}(S) \subseteq \texttt{covers\_goals}(S)$；
    - **I3 全域覆盖**：$\bigcup_{S} \texttt{covers\_goals}(S) = \{G\text{-}01, \dots, G\text{-}20\}$；

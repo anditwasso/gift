@@ -18,8 +18,9 @@ pub mod dbsp_zset;
 pub mod epoch_migration_4d;
 #[path = "distributed/escrow_crdt.rs"]
 pub mod escrow_crdt;
-#[path = "causal/pass5_causal_ui.rs"]
-pub mod pass5_causal_ui;
+#[path = "causal/projection.rs"]
+pub mod projection;
+pub use projection as pass5_causal_ui;
 #[path = "causal/workspace_governance.rs"]
 pub mod workspace_governance;
 
@@ -950,8 +951,9 @@ pub mod det_collections;
 pub mod slice_ref;
 #[path = "distributed/cps_async_bridge.rs"]
 pub mod cps_async_bridge;
-#[path = "temporal/bitemporal_chisholm_v27.rs"]
-pub mod bitemporal_chisholm_v27;
+#[path = "temporal/bitemporal_audit.rs"]
+pub mod bitemporal_audit;
+pub use bitemporal_audit as bitemporal_chisholm_v27;
 #[path = "schema/schema_lens.rs"]
 pub mod schema_lens;
 #[path = "temporal/calm_epoch.rs"]

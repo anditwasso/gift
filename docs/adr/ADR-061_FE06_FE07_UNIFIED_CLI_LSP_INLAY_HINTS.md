@@ -32,6 +32,6 @@ axis: Zero-Drift-Projection
 ## 知识图谱关联边（Knowledge Graph Edges）
 - `[refines]` $\to$ [SPEC-M5](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)
 - `[refines]` $\to$ `crates/gift-cli/src/main.rs`
-- `[refines]` $\to$ `crates/gift-cli/src/lsp_v1_server.rs`
+- `[refines]` $\to$ `crates/gift-cli/src/lsp/server.rs`
 
 > **历史语境说明（`ADR-068` / `ADR-070` 对齐）**：本 ADR 中提及的 `Gift Ω` / `giftc omega` 与旧 30 关键字仅作为废除分裂子品牌时的历史对比语境；现行唯一规范已统一收敛为单一 Gift v2.4+ 表层（`14+3+2` 关键词、单一 `{ ... }` 块、`<=44` LL(1)）。

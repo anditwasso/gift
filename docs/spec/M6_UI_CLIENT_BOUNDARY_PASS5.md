@@ -11,7 +11,7 @@ covers_goals: [G-09, G-10, G-12, G-16]
 # M6 · UI/客户端边界与 Pass-5 因果 UI 规约（$\text{Manifest} \times \text{StaleView} \to \text{UiPatchBatch}$）
 
 > 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)。主责 `G-12`（DBSP $O(|\Delta|)$ 增量视图与零开销效应），协覆盖 `G-09`（`GFI1` 契约指纹）、`G-10`（`StaleView<E>` 崩溃双模拟）、`G-16`（`< 16 KiB` 共享 Wasm 与无闪烁 Pass-5 UI）。标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
-> **实现载体**：`crates/gift-client-wasm/`（`lib.rs`、`validator.rs`、`stale_view.rs`、`wasm_abi.rs`、`js/gift_client_wasm.ts`）与 `crates/gift-client-wasm/tests/spec_m6_live_abi_tests.rs`。
+> **实现载体**：`crates/gift-client-wasm/`（`lib.rs`、`validator.rs`、`stale_view.rs`、`wasm_abi.rs`、`ts/index.ts`）与 `crates/gift-client-wasm/tests/spec_m6_live_abi_tests.rs`。
 > **SSOT 锚点**：`GFI1` `SchemaWireManifest`（`schema_fp: u64`）。
 
 ## 1. 架构边界与明确非目标（Non-Goals）

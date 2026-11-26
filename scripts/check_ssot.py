@@ -387,6 +387,26 @@ def check_12_diataxis_generated_and_single_test_bin(root: Path) -> CheckResult:
         violations.append(f"unmerged flat CLI gate test binaries: {[p.name for p in flat_gates[:5]]}")
     return CheckResult(12, name, not violations, f"Diataxis + docs/generated + contracts + 1 CLI test bin ({len(violations)} issues)", violations)
 
+def check_13_module_hygiene_and_main_budget(root: Path) -> CheckResult:
+    name = "Module Naming Hygiene, Domain Test Names & Slim CLI main.rs"
+    violations: List[str] = []
+    for bad in (
+        "crates/gift-runtime-ledger/src/causal/pass5_causal_ui.rs",
+        "crates/gift-runtime-ledger/src/temporal/bitemporal_chisholm_v27.rs",
+        "crates/gift-cli/src/lsp/lsp_v1_server.rs",
+        "crates/gift-cli/src/tools/migrate_v24.rs",
+        "crates/gift-cli/src/ssot/ssot_sync_v27.rs",
+    ):
+        if (root / bad).exists():
+            violations.append(f"version-suffixed/colliding module remains: {bad}")
+    gate_tests = list((root / "crates/gift-cli/tests").rglob("gate*.rs"))
+    if gate_tests:
+        violations.append(f"chronological gate*.rs test names remain: {[p.name for p in gate_tests[:5]]}")
+    main_lines = len(read_text_safe(root / "crates/gift-cli/src/main.rs").splitlines())
+    if main_lines > 400:
+        violations.append(f"crates/gift-cli/src/main.rs too large ({main_lines}L > 400L)")
+    return CheckResult(13, name, not violations, f"main.rs={main_lines}L, 0 gate* names, 0 colliding suffixes ({len(violations)} issues)", violations)
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     checks = [
@@ -402,6 +422,7 @@ def main() -> int:
         check_10_examples_tests_separation,
         check_11_tree_hierarchy_and_skills,
         check_12_diataxis_generated_and_single_test_bin,
+        check_13_module_hygiene_and_main_budget,
     ]
     total_checks = len(checks)
     results = [fn(root) for fn in checks]
