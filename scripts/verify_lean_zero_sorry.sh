@@ -18,7 +18,7 @@ STRICT_VERSION=0
 usage() {
   cat <<'EOF'
 Usage: scripts/verify_lean_zero_sorry.sh [OPTIONS]
-  --dir <path>       Directory containing .lean proof files (default: lean)
+  --dir <path>       Directory containing .lean proof files (default: proofs/lean4)
   --static-only      Run static zero-sorry/zero-axiom audit only
   --require-lean     Fail with exit code 2 if Lean 4 / Lake is not installed (CI mode)
   --strict-version   Fail if installed Lean version does not contain 4.36.0
@@ -184,11 +184,12 @@ if [[ -f "lakefile.lean" || -f "lakefile.toml" ]] && command -v lake >/dev/null 
   echo "    Running `lake build`..."
   lake build
 else
-  echo "    No lakefile found in CWD; checking each .lean file directly via `lean`..."
-  for f in "${LEAN_FILES[@]}"; do
-    echo "    Checking $f ..."
-    lean "$f"
-  done
+  JOBS=4
+  if command -v nproc >/dev/null 2>&1; then
+    JOBS="$(nproc)"
+  fi
+  echo "    No lakefile found in CWD; checking ${#LEAN_FILES[@]} .lean files in parallel (jobs=$JOBS)..."
+  printf '%s\0' "${LEAN_FILES[@]}" | xargs -0 -n 1 -P "$JOBS" lean
 fi
 
 

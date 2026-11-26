@@ -1,85 +1,62 @@
-# Contributing to the Engineering Workspace Compiler
+# Contributing to the Gift Language & Engineering Workspace Compiler
 
-Gift is in development preview. Its interfaces and contribution workflow may change before a stable release.
+Gift (`v2.9` Pure Unified Monorepo) is built cleanly on **Rust 2024** (`12` workspace crates), **Lean `4.36.0`** (`57` formal kernel modules under `proofs/lean4/`), and a `< 16 KiB` zero-WASI WebAssembly boundary (`gift-client-wasm`). Legacy TypeScript/Bun control-plane sources are frozen under `legacy/sec-ts-control-plane/` and are excluded from active builds and CI.
 
 ## Before contributing
 
 Read these entry points first:
 
-1. [`README.md`](README.md) — public project overview.
-2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — public architecture projection.
-3. [`PROJECT_STATUS.md`](PROJECT_STATUS.md) — current public maturity boundary.
-4. [`AGENTS.md`](AGENTS.md) — repository development and authority rules.
-5. [`docs/README.md`](docs/README.md) — canonical design-document index.
+1. [`README.md`](README.md) — public project overview and quickstart.
+2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — 12-crate DAG, Lean formal boundary, and invariant architecture.
+3. [`PROJECT_STATUS.md`](PROJECT_STATUS.md) — current verified metrics and scope boundary.
+4. [`AGENTS.md`](AGENTS.md) — repository authority, document write-admission, and development rules.
+5. [`docs/README.md`](docs/README.md) — canonical specification (`docs/spec/`), ADR (`docs/adr/`), and engineering (`docs/engineering/`) index.
 
-The public summaries project the canonical design. If a summary conflicts with its owning specification, check the specification's scope and accepted revision, then correct the summary and any affected consumers. If the specification itself is contradicted by evidence or another applicable rule, resolve that conflict at the owning document before changing the design.
+The public summaries project the canonical specifications under `docs/spec/` and `docs/adr/`. Never let `docs/` summaries or auto-generated projections (`docs/MASTER_STATUS_TABLE.md`, `llms.txt`, `docs/.sync_lock.json`) drift from source code or specifications.
 
 ## Development environment
 
-The current implementation uses Bun and TypeScript. Use the repository-pinned runtime/toolchain declarations rather than copying version numbers from documentation:
+Use the Rust and Lean toolchains pinned at the repository root:
 
-- `.bun-version`
-- `package.json`
-- `bun.lock`
+- `Cargo.toml` & `Cargo.lock` — 12-crate workspace (`edition = "2024"`).
+- `wasm32-unknown-unknown` target via `rustup target add wasm32-unknown-unknown`.
+- Lean `4.36.0` via `elan` (for `proofs/lean4/` formal verification).
 
-Install dependencies from the repository root with the package manager declared in `package.json`.
+## Core invariants and engineering boundaries
 
-Before making a change, follow the development entry point in [`AGENTS.md`](AGENTS.md). It resolves the current work state and the scope of the operation.
+A contribution must preserve the project's formal and architectural redlines:
 
-## Change principles
+- **Zero `unsafe` in TCB & active crates**: active non-wasm/non-frozen crates enforce `#![forbid(unsafe_code)]`;
+- **Wall 2 verifier minimality**: `gift-verifier` keeps strictly `{syn, sha2, blake3}` runtime dependencies;
+- **Zero sorry / axiom in Lean**: `proofs/lean4/*.lean` allows `0 sorry`, `0 admit`, and `0` custom `axiom`;
+- **Single source of truth & SSOT lock**: every architectural or spec change must regenerate projections cleanly via `giftc docs-sync .` and pass `giftc docs-sync --verify-ssot .` with `0` broken active links;
+- **Single authority**: do not introduce a duplicate parser, verifier, state store, or legacy TypeScript dependency into the active workspace.
 
-A contribution should preserve the project's core engineering boundaries:
+## Local verification before push
 
-- one active writer and interpretation authority for the same object, operation, revision, and scope, while preserving independent observations and explicit conflicts;
-- explicit identity, revision, authority, effect, failure, recovery, and evidence boundaries where they matter;
-- AI output is proposal or bounded execution input, not self-authenticating engineering truth;
-- unknown or unsupported states fail honestly rather than being converted into success;
-- planning and observation do not silently mutate the target workspace;
-- existing programming languages and external tools are reusable providers/targets, not concepts to duplicate without a real semantic need;
-- a new abstraction needs a real producer, consumer, distinct invariant, and lifecycle rather than only a new name.
+Run the full pure-Rust + Wasm + Lean + SSOT suite using full host parallelism:
 
-## Keep changes focused
+```bash
+cargo check --offline --all-targets
+cargo test --offline
+cargo build --offline -p gift-client-wasm --target wasm32-unknown-unknown --release
+cargo run --offline -p gift-cli --bin giftc -- doctor
+cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot .
+bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
+```
 
-Group changes around a concrete behavior or defect, including its affected callers and checks. Keep unrelated architecture, dependency, workflow, documentation, and product changes separate.
+Report the exact checks executed, revision covered, and observed counts (no skipped checks or stale results).
 
-Describe the problem, resulting behavior, and validation in the pull request. Update the same PR as the change develops; when a replacement is necessary, link the predecessor and successor and explain what carries over. Keep temporary diagnostic workflows and exploratory output out of the final product change. The branch lifecycle and publication rules are in [`AGENTS.md`](AGENTS.md).
+## Issue, PR, and branch lifecycle
 
-Do not introduce a second parser, resolver, state store, verification truth, source-of-truth document, or compatibility path when an existing owner can be extended. If a temporary migration path is necessary, give it an explicit retirement condition.
+- Open Issues track concrete, bounded defects or design proposals anchored to a real owner/consumer on `main`.
+- Keep PRs focused, with a clear summary of root cause, changed invariants, and exact verification output.
+- Do not modify `legacy/sec-ts-control-plane/` or `docs/archive/` except for archival hygiene or pointer fixes.
 
-## Issue lifecycle and comments
+## Documentation updates
 
-GitHub Issues track bounded defects and proposed work. Repository execution is bound to the selected Work Package or operation and its actual admission rules; an Issue, branch, or pull request does not create that authority. Long-term design belongs in the canonical specifications, and transient state belongs to its owning control or runtime record.
-
-An open Issue should represent one current-main residual with a real owner or consumer, current evidence, bounded scope, and an observable exit condition. Long-lived architecture and product truth belongs in the canonical documents under `docs/**`; current machine state belongs to its owning repository/runtime projection. Do not create Program indexes, speculative capability parking lots, research corpora, execution handoffs, or recurring progress threads as open Issues.
-
-When current main changes, update the Issue body to state the remaining defect rather than appending another layer of stale “current” prose. Comments should add independent evidence, a material design/implementation decision, a counterexample, or a terminal receipt. Do not use comments for repeated status summaries, retry/poke messages, copied planning templates, provider quota/upsell prose, or machine transport that has a better canonical carrier.
-
-Use close reasons consistently:
-
-- `completed` — the bounded Issue result is implemented/adopted and read back;
-- `duplicate` — another Issue/owner already contains the same responsibility;
-- `not_planned` — historical/superseded/deferred material without a current executable trigger.
-
-Closed `not_planned` design material should be visibly archived rather than left looking like active backlog. Preserve genuinely useful history, but collapse or summarize it so historical plans cannot be mistaken for current authority.
-
-## Verification
-
-Use the repository's current machine-selected verification closure rather than assuming that a fixed list of commands is always sufficient. For local development, the scripts in `package.json` expose the supported check/test entry points, while [`docs/archive/sec_original_design/运行/保证/README.md`](docs/archive/sec_original_design/运行/保证/README.md) leads to the canonical verification and evidence semantics.
-
-Report which checks ran, their results, the revision they cover, and any material gaps. Distinguish failed, blocked, and unrun checks. Link detailed logs when needed rather than copying repeated progress reports into the PR description. Local checks and source review alone do not establish release readiness.
-
-## Documentation
-
-Use the [documentation write-admission rules](docs/维护/规格写作与完整性.md#documentation-write-admission) to select the documentation change. A lasting change to behavior, public contracts, architecture, guarantees, or rationale belongs in its owning specification and affected consumers. Existing documentation errors, omissions, ambiguities, and necessary wording or navigation fixes can also be corrected without first changing code. A private implementation change with no such difference leaves the specification unchanged. Public summaries project the resulting design and link to its owner.
-
-Stable documentation should avoid embedding transient branch names, pull-request numbers, current commit SHAs, or temporary provider state unless the document is explicitly an historical record.
-
-## Public API and compatibility
-
-The project has not yet declared a stable public API. Do not infer compatibility guarantees from the current package version, file layout, CLI command shape, or internal TypeScript types. Any future compatibility guarantee must be explicitly versioned and released.
+Follow the [documentation write-admission rules](docs/维护/规格写作与完整性.md#documentation-write-admission). Whenever `docs/spec/`, `docs/adr/`, or `proofs/lean4/` changes, run `cargo run --offline -p gift-cli --bin giftc -- docs-sync .` so `docs/MASTER_STATUS_TABLE.md`, `llms.txt`, and `docs/.sync_lock.json` stay bit-for-bit synchronized, then verify with `--verify-ssot .`.
 
 ## Licensing
 
-By submitting a contribution, you represent that you have the right to provide it under the license assigned to its destination files. Software and executable engineering material are contributed under MPL-2.0; documentation and specifications are contributed under CC BY 4.0. The exact repository classification is in [`LICENSES/README.md`](LICENSES/README.md) and [`REUSE.toml`](REUSE.toml).
-
-Do not submit material whose license is incompatible with that destination. Third-party material must retain its copyright, license, provenance, and any required notices; identify it explicitly in the pull request.
+Software and executable engineering material are contributed under **MPL-2.0**; documentation and specifications are contributed under **CC BY 4.0**. Exact classifications live in [`LICENSES/README.md`](LICENSES/README.md) and [`REUSE.toml`](REUSE.toml). Third-party material must retain original copyright, license, and provenance notices.

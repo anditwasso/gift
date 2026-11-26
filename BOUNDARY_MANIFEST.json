@@ -152,10 +152,16 @@
     "migrated_assets": [
       "src",
       "tests",
+      "catalog",
+      "tools/documentation",
       "package.json",
       "tsconfig.json",
       "bun.lock",
-      "tools/documentation"
+      "bunfig.toml",
+      "knip.json",
+      ".bun-version",
+      ".prettierrc.json",
+      "mise.toml"
     ],
     "rust_replacement": "crates/gift-ops"
   }
