@@ -1,16 +1,19 @@
-/// Deterministic vault state machine module for the Gift v1.0 workspace demo.
-module vault;
+// Deterministic vault state machine module for the Gift P-1 workspace demo.
+// Encapsulated custody vault preserving non-negative and monotonic balance invariants.
 
-/// Encapsulated custody vault preserving a non-negative balance invariant.
-design Vault {
-    /// Current settled vault balance in minor units.
-    state balance: i64;
+type VaultError =
+  | NonPositiveDeposit(amount: Int)
 
-    /// Accepts strictly positive deposits into the vault.
-    on Deposit(amt: i64) when amt > 0 {
-        balance = balance + amt;
-    }
+type Vault {
+  balance: Int = 0
 
-    /// Conservation invariant guaranteeing the vault balance never goes negative.
-    spec conserves balance >= 0;
+  always balance >= 0
+  keep balance >= old(balance)
+  never balance < 0
+
+  fn deposit(amt: Int) -> Outcome<(), VaultError> {
+    check amt > 0 else { Err(.NonPositiveDeposit(amount: amt))? }
+    balance += amt
+    Ok(())
+  }
 }

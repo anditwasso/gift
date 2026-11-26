@@ -1,71 +1,88 @@
-module gateway.rate_limiter;
+// Gift P-1 22-keyword zero-overload blueprint: Rate-Limited API Gateway.
+// Demonstrates `port Telemetry`, `type TokenBucket` with conservation invariants,
+// algebraic `RouteVerdict` evaluation, and bounded `for` window aggregation.
 
-type RouteVerdict = Allow | Throttle | Block;
+type RouteVerdict =
+  | Allow
+  | Throttle
+  | Block
 
-effect Telemetry {
-    fn record(code: Int) -> Int;
+type GatewayError =
+  | NonPositiveAmount(amount: Int)
+  | InsufficientTokens(available: Int, required: Int)
+  | ExceedsConsumed(available: Int, requested: Int)
+  | TelemetryFailed(code: Int)
+
+port Telemetry {
+  fn record(code: Int) -> Outcome<Int, GatewayError>
 }
 
-handle Telemetry {
-    fn record(code: Int) -> Int {
-        code +? 10
+type TokenBucket {
+  tokens: Int = 1000
+  consumed: Int = 0
+
+  always tokens >= 0 && consumed >= 0
+  keep tokens + consumed == old(tokens) + old(consumed)
+  never tokens < 0 || consumed < 0
+
+  fn consume(cost: Int) -> Outcome<(), GatewayError> {
+    check cost > 0 else { Err(.NonPositiveAmount(amount: cost))? }
+    check cost <= tokens else {
+      Err(.InsufficientTokens(available: tokens, required: cost))?
     }
-}
+    tokens -= cost
+    consumed += cost
+    Ok(())
+  }
 
-design TokenBucket {
-    state tokens: Int = 1000;
-    state consumed: Int = 0;
-
-    on Consume(cost: Int) when cost > 0 && cost <= tokens {
-        tokens = tokens -? cost;
-        consumed = consumed +? cost;
+  fn replenish(amt: Int) -> Outcome<(), GatewayError> {
+    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
+    check amt <= consumed else {
+      Err(.ExceedsConsumed(available: consumed, requested: amt))?
     }
-
-    on Replenish(amt: Int) when amt > 0 && amt <= consumed {
-        consumed = consumed -? amt;
-        tokens = tokens +? amt;
-    }
-
-    spec must tokens >= 0;
-    spec forbid tokens < 0;
-    spec conserves tokens + consumed;
+    consumed -= amt
+    tokens += amt
+    Ok(())
+  }
 }
 
 fn verdict_code(v: RouteVerdict) -> Int {
-    return match v {
-        RouteVerdict.Allow => 200,
-        RouteVerdict.Throttle => 429,
-        RouteVerdict.Block => 403,
-    };
+  match v {
+    .Allow => 200
+    .Throttle => 429
+    .Block => 403
+  }
 }
 
 fn evaluate_request(rps: Int, quota: Int, blocked_ip: Bool, burst_ok: Bool) -> RouteVerdict {
-    let ratio = (rps *? 100) /? quota;
-    let over_limit = ratio >= 100;
-    let high_load = ratio >= 80 && !burst_ok;
-    return if blocked_ip || ratio >= 150 {
-        RouteVerdict.Block
-    } else if over_limit || high_load {
-        RouteVerdict.Throttle
-    } else {
-        RouteVerdict.Allow
-    };
+  bind ratio = (rps * 100) / quota
+  bind over_limit = ratio >= 100
+  bind high_load = ratio >= 80 && !burst_ok
+  when blocked_ip || ratio >= 150 {
+    .Block
+  } else when over_limit || high_load {
+    .Throttle
+  } else {
+    .Allow
+  }
 }
 
-fn evaluate_window(quota: Int) -> Int {
-    var total_score = 0;
-    for i in 0..5 {
-        let rps = 60 +? i *? 35;
-        let blocked_ip = (i %? 4) == 3;
-        let burst_ok = (i %? 2) == 0;
-        let verdict = evaluate_request(rps, quota, blocked_ip, burst_ok);
-        let code = verdict_code(verdict);
-        let recorded = perform Telemetry.record(code);
-        total_score = total_score +? recorded;
-    }
-    return total_score;
+fn evaluate_window(quota: Int) -> Outcome<Int, GatewayError> ! Telemetry {
+  bind total_score = 0
+  for i in 0..5 {
+    bind rps = 60 + i * 35
+    bind blocked_ip = (i % 4) == 3
+    bind burst_ok = (i % 2) == 0
+    bind verdict = evaluate_request(rps, quota, blocked_ip, burst_ok)
+    bind code = verdict_code(verdict)
+    bind recorded = within 50ms {
+      Telemetry.record(code)
+    }?
+    total_score += recorded
+  }
+  Ok(total_score)
 }
 
-fn main() -> Int {
-    return evaluate_window(120);
+fn main() -> Outcome<Int, GatewayError> ! Telemetry {
+  evaluate_window(120)
 }

@@ -1,14 +1,16 @@
-// v2.4 分支与受检算术：`when` 是表达式，算术溢出在发射产物中走 Rust checked 运算。
-decide max_fee(amount: Int, limit: Int) -> Int {
-    when amount > limit {
-        limit * 2
-    } else {
-        amount + 10
-    }
+// Gift P-1 22-keyword zero-overload branching and checked arithmetic example.
+// `when`/`else` is an expression; `Int` arithmetic is deterministically checked.
+
+fn max_fee(amount: Int, limit: Int) -> Int {
+  when amount > limit {
+    limit * 2
+  } else {
+    amount + 10
+  }
 }
 
-decide main() -> Int {
-    bind a = max_fee(50, 100)
-    bind b = max_fee(200, 100)
-    a + b
+fn main() -> Int {
+  bind a = max_fee(50, 100)
+  bind b = max_fee(200, 100)
+  a + b
 }

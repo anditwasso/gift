@@ -109,5 +109,10 @@ end Gift.Audit
 #print axioms Gift.Hop4.hop4_g16_pareto_optimal
 #print axioms Gift.Grand16Cell.grand_16cell_full_chain_and_pareto_master
 #print axioms Gift.Grand16Cell.grand_lexicographic_and_edge_boundary_closure
+#print axioms Gift.Pareto.intent_boundary_decomposition_unique_frontier
+#print axioms Gift.Pareto.four_phase_reduces_to_two_part_lexicographic_pareto
+#print axioms Gift.Hop4.eb2_hybrid_three_zone_self_hosting_optimal
+#print axioms Gift.Hop4.eb3_vertical_spine_monotonic_soundness
+#print axioms Gift.Grand16Cell.grand_full_boundary_and_self_hosting_closure
 
 def main : IO UInt32 := Gift.Audit.main

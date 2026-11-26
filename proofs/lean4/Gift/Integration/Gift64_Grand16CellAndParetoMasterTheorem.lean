@@ -391,4 +391,24 @@ theorem grand_lexicographic_and_edge_boundary_closure :
    @Gift.Pareto.core_ground_is_lexicographic_pareto_special_case,
    @Gift.Pareto.amortized_kl_tax_dominated_by_permanent_structural_gain⟩
 
+/-- **Crown-Jewel Full Boundary & Self-Hosting Closure (`grand_full_boundary_and_self_hosting_closure`)**:
+    Composes `grand_lexicographic_and_edge_boundary_closure` with the intent-boundary
+    decomposition, four-phase-to-two-part lexicographic Pareto reduction, hybrid three-zone
+    self-hosting optimality (EB2), and vertical-spine monotonic soundness (EB3):
+    - `Gift.Pareto.intent_boundary_decomposition_unique_frontier`
+    - `Gift.Pareto.four_phase_reduces_to_two_part_lexicographic_pareto`
+    - `Gift.Hop4.eb2_hybrid_three_zone_self_hosting_optimal`
+    - `Gift.Hop4.eb3_vertical_spine_monotonic_soundness` -/
+theorem grand_full_boundary_and_self_hosting_closure :
+    TheoremStatement (@grand_lexicographic_and_edge_boundary_closure) ∧
+    TheoremStatement (@Gift.Pareto.intent_boundary_decomposition_unique_frontier) ∧
+    TheoremStatement (@Gift.Pareto.four_phase_reduces_to_two_part_lexicographic_pareto) ∧
+    TheoremStatement (@Gift.Hop4.eb2_hybrid_three_zone_self_hosting_optimal) ∧
+    TheoremStatement (@Gift.Hop4.eb3_vertical_spine_monotonic_soundness) :=
+  ⟨@grand_lexicographic_and_edge_boundary_closure,
+   @Gift.Pareto.intent_boundary_decomposition_unique_frontier,
+   @Gift.Pareto.four_phase_reduces_to_two_part_lexicographic_pareto,
+   @Gift.Hop4.eb2_hybrid_three_zone_self_hosting_optimal,
+   @Gift.Hop4.eb3_vertical_spine_monotonic_soundness⟩
+
 end Gift.Grand16Cell

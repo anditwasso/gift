@@ -1,12 +1,12 @@
-/// Entry point module for the Gift v1.0 multi-file workspace demo.
-module main;
+// Entry point module for the Gift P-1 multi-file workspace demo.
+// Uses explicit `bind` module imports with zero `module` or `use` boilerplate.
 
-use ledger;
-use vault;
+bind ledger
+bind vault
 
-/// Runs a deterministic ledger and vault settlement calculation.
-fn main() -> i64 {
-    let opening = ledger.settled_credit(250, 15);
-    let total = ledger.conserved_total(opening, 500, 100);
-    return total;
+// Runs a deterministic ledger and vault settlement calculation.
+fn main() -> Int {
+  bind opening = ledger.settled_credit(250, 15)
+  bind total = ledger.conserved_total(opening, 500, 100)
+  total
 }

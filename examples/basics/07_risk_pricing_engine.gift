@@ -1,34 +1,60 @@
-// v2.4 风险定价：分层附加费 + 单调性不变式。
-unit Quote(
-    notional: Int,
-    bps: Int,
-    tier: Str,
-)
+// Gift P-1 22-keyword zero-overload risk pricing engine.
+// Demonstrates algebraic `RiskTier`, tiered surcharges, and entity-scoped
+// `always`/`never` monotonicity invariants inside `type PricingSchedule`.
 
-// 附加费对层级单调不减：这是 v1.0 `spec conserves pricing_monotonic` 的可执行版本。
-never tier_surcharge_inverted {
-    false
+type RiskTier =
+  | Low
+  | Medium
+  | High
+
+type Quote(
+  notional: Int,
+  bps: Int,
+  tier: RiskTier,
+) {
+  always notional > 0 && bps >= 0
 }
 
-decide tier_surcharge(t: Str) -> Int {
+type PricingSchedule {
+  low_surcharge: Int = 0
+  med_surcharge: Int = 25
+  high_surcharge: Int = 100
+
+  always low_surcharge >= 0
+  always low_surcharge <= med_surcharge && med_surcharge <= high_surcharge
+  never low_surcharge > med_surcharge || med_surcharge > high_surcharge
+
+  fn tier_surcharge(t: RiskTier) -> Int {
     match t {
-        "Low" => 0,
-        "Medium" => 25,
-        "High" => 100,
-        _ => 100,
+      .Low => low_surcharge
+      .Medium => med_surcharge
+      .High => high_surcharge
     }
-}
+  }
 
-decide total_cost(q: Quote) -> Int {
+  fn total_cost(q: Quote) -> Int {
     q.notional * q.bps + tier_surcharge(q.tier)
+  }
 }
 
-decide main() -> Int {
-    bind q_low = Quote(notional: 1000, bps: 5, tier: "Low")
-    bind q_med = Quote(notional: 1000, bps: 5, tier: "Medium")
-    bind q_high = Quote(notional: 1000, bps: 5, tier: "High")
-    bind c1 = total_cost(q_low)
-    bind c2 = total_cost(q_med)
-    bind c3 = total_cost(q_high)
-    c1 + c2 + c3
+fn tier_surcharge(t: RiskTier) -> Int {
+  match t {
+    .Low => 0
+    .Medium => 25
+    .High => 100
+  }
+}
+
+fn total_cost(q: Quote) -> Int {
+  q.notional * q.bps + tier_surcharge(q.tier)
+}
+
+fn main() -> Int {
+  bind q_low = Quote(notional: 1000, bps: 5, tier: .Low)
+  bind q_med = Quote(notional: 1000, bps: 5, tier: .Medium)
+  bind q_high = Quote(notional: 1000, bps: 5, tier: .High)
+  bind c1 = total_cost(q_low)
+  bind c2 = total_cost(q_med)
+  bind c3 = total_cost(q_high)
+  c1 + c2 + c3
 }

@@ -1,63 +1,73 @@
-module compliance.audit_pipeline;
+// Gift P-1 22-keyword zero-overload blueprint: Effectful Audit Pipeline.
+// Demonstrates pure scoring helpers separated from the Zone C `port Audit` boundary,
+// explicit `! Audit` effect rows, `within 100ms` deadlines, and bounded `for` iteration.
 
-type AuditLevel = Info | Warn | Critical;
+type AuditLevel =
+  | Info
+  | Warn
+  | Critical
 
-type AuditRecord = {
-    event_id: Int,
-    amount: Int,
-    level: AuditLevel,
-};
+type AuditError =
+  | AuditLogFailed(event_id: Int)
 
-effect Audit {
-    fn log(event_id: Int, severity: Int, score: Int) -> Int;
+type AuditRecord(
+  event_id: Int,
+  amount: Int,
+  level: AuditLevel,
+)
+
+port Audit {
+  fn log(event_id: Int, severity: Int, score: Int) -> Outcome<Int, AuditError>
 }
 
 // Pure helpers: zero effect annotations, deterministic checked arithmetic.
 fn severity_weight(level: AuditLevel) -> Int {
-    return match level {
-        AuditLevel.Info => 1,
-        AuditLevel.Warn => 3,
-        AuditLevel.Critical => 10,
-    };
+  match level {
+    .Info => 1
+    .Warn => 3
+    .Critical => 10
+  }
 }
 
 fn compute_risk_score(rec: AuditRecord) -> Int {
-    let weight = severity_weight(rec.level);
-    return rec.amount *? weight +? rec.event_id;
+  bind weight = severity_weight(rec.level)
+  rec.amount * weight + rec.event_id
 }
 
 fn level_for_step(step: Int) -> AuditLevel {
-    return if step == 0 {
-        AuditLevel.Info
-    } else if step == 1 {
-        AuditLevel.Warn
-    } else {
-        AuditLevel.Critical
-    };
+  when step == 0 {
+    .Info
+  } else when step == 1 {
+    .Warn
+  } else {
+    .Critical
+  }
 }
 
-// Effectful pipeline: declares `with Audit` (Gift v1.0 parser effect annotation syntax)
-// and performs `Audit.log(...)` while delegating scoring to pure helpers.
-fn emit_audit(rec: AuditRecord) -> Int with Audit {
-    let sev = severity_weight(rec.level);
-    let score = compute_risk_score(rec);
-    return perform Audit.log(rec.event_id, sev, score);
+// Effectful pipeline: declares `! Audit` effect row and invokes `Audit.log(...)`
+// inside an explicit `within 100ms` timeout budget.
+fn emit_audit(rec: AuditRecord) -> Outcome<Int, AuditError> ! Audit {
+  bind sev = severity_weight(rec.level)
+  bind score = compute_risk_score(rec)
+  within 100ms {
+    Audit.log(rec.event_id, sev, score)
+  }
 }
 
-fn run_audit_batch(base_amount: Int) -> Int with Audit {
-    var checksum = 0;
-    for i in 0..3 {
-        let rec = AuditRecord {
-            event_id: 100 +? i,
-            amount: base_amount +? i *? 250,
-            level: level_for_step(i),
-        };
-        let logged = emit_audit(rec);
-        checksum = checksum +? logged;
-    }
-    return checksum;
+fn run_audit_batch(base_amount: Int) -> Outcome<Int, AuditError> ! Audit {
+  bind checksum = 0
+  for i in 0..3 {
+    bind rec = AuditRecord(
+      event_id: 100 + i,
+      amount: base_amount + i * 250,
+      level: level_for_step(i),
+    )
+    bind logged = emit_audit(rec)?
+    checksum += logged
+  }
+  Ok(checksum)
 }
 
-fn main() -> Int with Audit {
-    return run_audit_batch(500);
+fn main() -> Outcome<Int, AuditError> ! Audit {
+  run_audit_batch(500)
 }

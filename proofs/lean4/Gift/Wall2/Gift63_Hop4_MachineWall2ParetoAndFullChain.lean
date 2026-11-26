@@ -851,4 +851,222 @@ theorem hop4_full_chain_soundness
    hop4_g15_fuel_stack_complete step ops fuel st h_fuel extActual frames h_ext h_budget,
    hop4_feasible_universe_pareto_optimal⟩
 
+/-! ## 6. Edge-Boundary Closure (`EB-2` Three-Zone Self-Hosting & `EB-3` Vertical-Spine Monotonicity) -/
+
+/-- Abstract infinite-space three-zone self-hosting partition model (`EB-2`):
+    - `zoneA_tcb`: size of the verified pure Zone A (`core_m0`) Wall 2 TCB kernel.
+    - `zoneB_arena`: size of the deterministic effectful Zone B arena/compiler middle layer.
+    - `zoneC_host`: size of the isolated Zone C OS/FFI host runtime boundary.
+    - `hasOsIO`: `true` iff the self-hosted toolchain satisfies host OS/FFI I/O completeness.
+    - `pureKernelSound`: `true` iff Wall 2 sound kernel verification holds over the TCB. -/
+structure SelfHostPartition where
+  zoneA_tcb       : Nat
+  zoneB_arena     : Nat
+  zoneC_host      : Nat
+  hasOsIO         : Bool
+  pureKernelSound : Bool
+  deriving DecidableEq, Repr
+
+/-- Law EB2-A (Host OS/FFI Completeness Law):
+    Achieving host OS/FFI I/O completeness (`hasOsIO = true`) requires a non-zero Zone C
+    host boundary (`0 < p.zoneC_host`). -/
+def LawEB2_HostOsIO (p : SelfHostPartition) : Prop :=
+  p.hasOsIO = true → 0 < p.zoneC_host
+
+/-- Law EB2-B (Wall 2 Minimal Kernel Lower Bound):
+    Maintaining a sound Wall 2 pure verification kernel (`pureKernelSound = true`) requires
+    a Zone A TCB of at least the minimal kernel size `K_min` (forced by Law 4A). -/
+def LawEB2_Wall2MinKernel (K_min : Nat) (p : SelfHostPartition) : Prop :=
+  p.pureKernelSound = true → K_min ≤ p.zoneA_tcb
+
+/-- Universal feasibility predicate over the infinite space `SelfHostPartition`. -/
+def FeasibleSelfHost (K_min : Nat) (p : SelfHostPartition) : Prop :=
+  LawEB2_HostOsIO p ∧ LawEB2_Wall2MinKernel K_min p
+
+/-- Componentwise weak Pareto dominance on `(zoneA_tcb, hasOsIO, pureKernelSound)`:
+    1. Smaller Zone A TCB (`a.zoneA_tcb ≤ b.zoneA_tcb`),
+    2. Host OS/FFI completeness (`b.hasOsIO = true → a.hasOsIO = true`),
+    3. Pure Wall 2 kernel soundness (`b.pureKernelSound = true → a.pureKernelSound = true`). -/
+def WeaklyDominatesSelfHost (a b : SelfHostPartition) : Prop :=
+  a.zoneA_tcb ≤ b.zoneA_tcb ∧
+  (b.hasOsIO = true → a.hasOsIO = true) ∧
+  (b.pureKernelSound = true → a.pureKernelSound = true)
+
+/-- Strict Pareto dominance on `(zoneA_tcb, hasOsIO, pureKernelSound)`:
+    `a` weakly dominates `b` and strictly improves at least one of the three axes. -/
+def StrictlyDominatesSelfHost (a b : SelfHostPartition) : Prop :=
+  WeaklyDominatesSelfHost a b ∧
+  (a.zoneA_tcb < b.zoneA_tcb ∨
+   (b.hasOsIO = false ∧ a.hasOsIO = true) ∨
+   (b.pureKernelSound = false ∧ a.pureKernelSound = true))
+
+/-- Canonical Gift hybrid three-zone self-hosting partition attaining the minimal Wall 2
+    kernel boundary `K_min` while isolating effectful arena (`zoneB_arena`) and OS/FFI
+    host (`zoneC_host`) responsibilities. -/
+def hybridThreeZonePartition (K_min arenaSize hostSize : Nat) : SelfHostPartition :=
+  { zoneA_tcb       := K_min
+    zoneB_arena     := arenaSize
+    zoneC_host      := hostSize
+    hasOsIO         := true
+    pureKernelSound := true }
+
+/-- Part (a): Pure Zone A (`zoneC_host = 0`) cannot satisfy host OS/FFI completeness. -/
+theorem eb2_pure_zoneA_no_os_io
+    (K_min : Nat) (p : SelfHostPartition)
+    (h_feas : FeasibleSelfHost K_min p)
+    (h_no_host : p.zoneC_host = 0) :
+    p.hasOsIO = false := by
+  cases h_io : p.hasOsIO with
+  | false => rfl
+  | true =>
+    have h_pos : 0 < p.zoneC_host := h_feas.1 h_io
+    omega
+
+/-- Part (b): Pure Zone C (`zoneA_tcb = 0`) violates the Wall 2 minimal trusted kernel bound
+    (`1 ≤ K_min`) and cannot sustain a sound pure kernel. -/
+theorem eb2_pure_zoneC_breaks_wall2
+    (K_min : Nat) (p : SelfHostPartition)
+    (hK : 1 ≤ K_min)
+    (h_feas : FeasibleSelfHost K_min p)
+    (h_no_tcb : p.zoneA_tcb = 0) :
+    p.pureKernelSound = false ∧ ¬ (K_min ≤ p.zoneA_tcb) := by
+  constructor
+  · cases h_snd : p.pureKernelSound with
+    | false => rfl
+    | true =>
+      have h_lb : K_min ≤ p.zoneA_tcb := h_feas.2 h_snd
+      omega
+  · omega
+
+/-- Feasibility of `hybridThreeZonePartition K_min arenaSize hostSize` for any positive
+    Zone C host boundary `0 < hostSize`. -/
+theorem hybridThreeZonePartition_feasible
+    (K_min arenaSize hostSize : Nat)
+    (h_host : 0 < hostSize) :
+    FeasibleSelfHost K_min (hybridThreeZonePartition K_min arenaSize hostSize) :=
+  ⟨fun _ => h_host, fun _ => Nat.le_refl K_min⟩
+
+/-- Universal non-dominance: any partition `h` attaining the minimal Wall 2 kernel bound
+    `h.zoneA_tcb = K_min` with `h.hasOsIO = true` and `h.pureKernelSound = true` is not
+    strictly dominated on `(zoneA_tcb, hasOsIO, pureKernelSound)` by any feasible partition `q`. -/
+theorem eb2_any_minimal_hybrid_undominated
+    (K_min : Nat) (h q : SelfHostPartition)
+    (h_tcb_min : h.zoneA_tcb = K_min)
+    (h_io : h.hasOsIO = true)
+    (h_snd : h.pureKernelSound = true)
+    (h_feas_q : FeasibleSelfHost K_min q) :
+    ¬ StrictlyDominatesSelfHost q h := by
+  intro ⟨⟨_, _, h_snd_dom⟩, h_strict⟩
+  have hq_snd : q.pureKernelSound = true := h_snd_dom h_snd
+  have hq_lb : K_min ≤ q.zoneA_tcb := h_feas_q.2 hq_snd
+  rcases h_strict with h_lt | ⟨h_io_f, _⟩ | ⟨h_snd_f, _⟩
+  · omega
+  · rw [h_io] at h_io_f
+    cases h_io_f
+  · rw [h_snd] at h_snd_f
+    cases h_snd_f
+
+/-- Required Export (`EB-2`): Universal infinite-space hybrid three-zone self-hosting
+    optimality theorem:
+    (a) Pure Zone A (`zoneC_host = 0`) cannot satisfy host OS/FFI completeness;
+    (b) Pure Zone C (`zoneA_tcb = 0`) violates the Wall 2 minimal trusted kernel bound;
+    (c) Hybrid three-zone partitioning (`zoneA_tcb > 0 ∧ zoneB_arena > 0 ∧ zoneC_host > 0 ∧
+        pureKernelSound = true ∧ hasOsIO = true`) simultaneously satisfies host completeness
+        and minimal kernel boundaries, and is not strictly dominated on
+        `(zoneA_tcb, hasOsIO, pureKernelSound)` by any feasible partition. -/
+theorem eb2_hybrid_three_zone_self_hosting_optimal :
+    (∀ (K_min : Nat) (p : SelfHostPartition),
+      FeasibleSelfHost K_min p →
+      p.zoneC_host = 0 →
+      p.hasOsIO = false) ∧
+    (∀ (K_min : Nat) (p : SelfHostPartition),
+      1 ≤ K_min →
+      FeasibleSelfHost K_min p →
+      p.zoneA_tcb = 0 →
+      p.pureKernelSound = false ∧ ¬ (K_min ≤ p.zoneA_tcb)) ∧
+    (∀ (K_min arenaSize hostSize : Nat),
+      1 ≤ K_min →
+      0 < arenaSize →
+      0 < hostSize →
+      let h := hybridThreeZonePartition K_min arenaSize hostSize
+      (h.zoneA_tcb > 0 ∧ h.zoneB_arena > 0 ∧ h.zoneC_host > 0 ∧
+       h.pureKernelSound = true ∧ h.hasOsIO = true) ∧
+      FeasibleSelfHost K_min h ∧
+      (∀ (q : SelfHostPartition),
+        FeasibleSelfHost K_min q →
+        ¬ StrictlyDominatesSelfHost q h)) :=
+  ⟨eb2_pure_zoneA_no_os_io,
+   eb2_pure_zoneC_breaks_wall2,
+   fun K_min arenaSize hostSize hK hA hH =>
+     ⟨⟨by change 0 < K_min; omega, hA, hH, rfl, rfl⟩,
+      hybridThreeZonePartition_feasible K_min arenaSize hostSize hH,
+      fun q hq =>
+        eb2_any_minimal_hybrid_undominated K_min
+          (hybridThreeZonePartition K_min arenaSize hostSize) q
+          rfl rfl rfl hq⟩⟩
+
+/-- Vertical-spine delivery phases (`EB-3`):
+    - `v01`: Vertical-spine MVP with minimal Wall 2 verification kernel,
+    - `v05`: Mid-stage expansion adding effects, MVS-2A, and distributed proofs,
+    - `v10`: Full v1.0 release across all 16 Hop 1–4 cells and Zone C firewall. -/
+inductive DeliveryPhase where
+  | v01
+  | v05
+  | v10
+  deriving DecidableEq, Repr
+
+/-- Adjacent phase progression relation along the vertical spine (`v01 → v05 → v10`). -/
+inductive PhaseStep : DeliveryPhase → DeliveryPhase → Prop where
+  | v01_to_v05 : PhaseStep .v01 .v05
+  | v05_to_v10 : PhaseStep .v05 .v10
+
+/-- Invariant-preserving vertical-spine evolution chain over an arbitrary verified-capability
+    counter `verifiedCap : DeliveryPhase → Nat` and Wall 2 soundness predicate
+    `wall2Sound : DeliveryPhase → Prop`:
+    1. `baseSound`: phase `v01` already satisfies Wall 2 soundness,
+    2. `stepCapGrowth`: every adjacent phase step strictly expands verified capability coverage
+       by a positive additive increment (`∃ delta, 0 < delta ∧ verifiedCap q = verifiedCap p + delta`),
+    3. `stepSoundPreserved`: every adjacent phase step preserves Wall 2 soundness
+       (`wall2Sound p → wall2Sound q`). -/
+structure InvariantPreservingChain
+    (verifiedCap : DeliveryPhase → Nat)
+    (wall2Sound : DeliveryPhase → Prop) : Prop where
+  baseSound : wall2Sound .v01
+  stepCapGrowth :
+    ∀ p q : DeliveryPhase, PhaseStep p q →
+      ∃ delta : Nat, 0 < delta ∧ verifiedCap q = verifiedCap p + delta
+  stepSoundPreserved :
+    ∀ p q : DeliveryPhase, PhaseStep p q →
+      wall2Sound p → wall2Sound q
+
+/-- Required Export (`EB-3`): Vertical-spine monotonic verification coverage and
+    end-to-end Wall 2 soundness theorem.
+    For every invariant-preserving evolution chain over `(verifiedCap, wall2Sound)`,
+    verified capability coverage is strictly monotonically increasing
+    (`verifiedCap .v01 < verifiedCap .v05 ∧ verifiedCap .v05 < verifiedCap .v10`)
+    and Wall 2 soundness holds across all three phases (`v01`, `v05`, `v10`). -/
+theorem eb3_vertical_spine_monotonic_soundness
+    (verifiedCap : DeliveryPhase → Nat)
+    (wall2Sound : DeliveryPhase → Prop)
+    (h_chain : InvariantPreservingChain verifiedCap wall2Sound) :
+    (verifiedCap .v01 < verifiedCap .v05 ∧
+     verifiedCap .v05 < verifiedCap .v10 ∧
+     verifiedCap .v01 < verifiedCap .v10) ∧
+    (wall2Sound .v01 ∧ wall2Sound .v05 ∧ wall2Sound .v10) ∧
+    (∀ p : DeliveryPhase, wall2Sound p) := by
+  rcases h_chain.stepCapGrowth .v01 .v05 PhaseStep.v01_to_v05 with ⟨d05, hd05_pos, hcap05⟩
+  rcases h_chain.stepCapGrowth .v05 .v10 PhaseStep.v05_to_v10 with ⟨d10, hd10_pos, hcap10⟩
+  have h_lt_01_05 : verifiedCap .v01 < verifiedCap .v05 := by omega
+  have h_lt_05_10 : verifiedCap .v05 < verifiedCap .v10 := by omega
+  have h_lt_01_10 : verifiedCap .v01 < verifiedCap .v10 := Nat.lt_trans h_lt_01_05 h_lt_05_10
+  have h_s01 : wall2Sound .v01 := h_chain.baseSound
+  have h_s05 : wall2Sound .v05 := h_chain.stepSoundPreserved .v01 .v05 PhaseStep.v01_to_v05 h_s01
+  have h_s10 : wall2Sound .v10 := h_chain.stepSoundPreserved .v05 .v10 PhaseStep.v05_to_v10 h_s05
+  refine ⟨⟨h_lt_01_05, h_lt_05_10, h_lt_01_10⟩, ⟨h_s01, h_s05, h_s10⟩, ?_⟩
+  intro p
+  cases p with
+  | v01 => exact h_s01
+  | v05 => exact h_s05
+  | v10 => exact h_s10
+
 end Gift.Hop4

@@ -1,89 +1,95 @@
-module ai.proposal_escrow;
+// Gift P-1 22-keyword zero-overload blueprint: Audited AI Proposal Escrow.
+// Demonstrates `type` ADTs/records/entities, `always`/`keep`/`never` conservation invariants,
+// `fn`, `bind`, `check ... else`, `when`/`else`, `match`, and `Outcome<T, E>`.
 
-type RiskBand = Low | Medium | High;
+type RiskBand =
+  | Low
+  | Medium
+  | High
 
-type Proposal = {
-    id: Int,
-    amount: Int,
-    risk: RiskBand,
-};
+type Proposal(
+  id: Int,
+  amount: Int,
+  risk: RiskBand,
+) {
+  always amount > 0
+}
 
-design ProposalEscrow {
-    state locked: Int = 25000;
-    state released: Int = 0;
+type EscrowError =
+  | NonPositiveAmount(amount: Int)
+  | InsufficientLocked(available: Int, required: Int)
+  | InsufficientReleased(available: Int, required: Int)
 
-    on ApproveRelease(amt: Int) when amt > 0 && amt <= locked {
-        locked = locked -? amt;
-        released = released +? amt;
+type ProposalEscrow {
+  locked: Int = 25000
+  released: Int = 0
+
+  always locked >= 0 && released >= 0
+  keep locked + released == old(locked) + old(released)
+  never locked < 0 || released < 0
+
+  fn approve_release(amt: Int) -> Outcome<(), EscrowError> {
+    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
+    check amt <= locked else {
+      Err(.InsufficientLocked(available: locked, required: amt))?
     }
+    locked -= amt
+    released += amt
+    Ok(())
+  }
 
-    on RecallFunds(amt: Int) when amt > 0 && amt <= released {
-        released = released -? amt;
-        locked = locked +? amt;
+  fn recall_funds(amt: Int) -> Outcome<(), EscrowError> {
+    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
+    check amt <= released else {
+      Err(.InsufficientReleased(available: released, required: amt))?
     }
-
-    spec must locked >= 0;
-    spec forbid locked < 0;
-    spec conserves locked + released;
+    released -= amt
+    locked += amt
+    Ok(())
+  }
 }
 
 fn risk_cap(band: RiskBand) -> Int {
-    return match band {
-        RiskBand.Low => 10000,
-        RiskBand.Medium => 4000,
-        RiskBand.High => 1000,
-    };
+  match band {
+    .Low => 10000
+    .Medium => 4000
+    .High => 1000
+  }
 }
 
-fn is_auto_approvable(p: Proposal, mode: String, human_signed: Bool) -> Bool {
-    let cap = risk_cap(p.risk);
-    let within_cap = p.amount > 0 && p.amount <= cap;
-    let strict_mode = mode == "strict";
-    let aligned_batch = (p.id %? 2) == 0;
-    return if strict_mode {
-        within_cap && (!aligned_batch || human_signed) && (p.amount <= 5000 || human_signed)
-    } else {
-        within_cap || human_signed
-    };
+fn is_auto_approvable(p: Proposal, mode: Text, human_signed: Bool) -> Bool {
+  bind cap = risk_cap(p.risk)
+  bind within_cap = p.amount > 0 && p.amount <= cap
+  bind strict_mode = mode == "strict"
+  bind aligned_batch = (p.id % 2) == 0
+  when strict_mode {
+    within_cap && (!aligned_batch || human_signed) && (p.amount <= 5000 || human_signed)
+  } else {
+    within_cap || human_signed
+  }
 }
 
-fn approved_tranche(p: Proposal, mode: String, human_signed: Bool) -> Int {
-    let allowed = is_auto_approvable(p, mode, human_signed);
-    let reserve_holdback = p.amount /? 10;
-    let audit_remainder = p.amount %? 100;
-    return if allowed {
-        (p.amount -? reserve_holdback) +? audit_remainder
-    } else {
-        0
-    };
+fn approved_tranche(p: Proposal, mode: Text, human_signed: Bool) -> Int {
+  bind allowed = is_auto_approvable(p, mode, human_signed)
+  bind reserve_holdback = p.amount / 10
+  bind audit_remainder = p.amount % 100
+  when allowed {
+    (p.amount - reserve_holdback) + audit_remainder
+  } else {
+    0
+  }
 }
 
 fn main() -> Int {
-    let p1 = Proposal {
-        id: 101,
-        amount: 3250,
-        risk: RiskBand.Low,
-    };
-    let p2 = Proposal {
-        id: 102,
-        amount: 2840,
-        risk: RiskBand.Medium,
-    };
-    let p3 = Proposal {
-        id: 103,
-        amount: 6000,
-        risk: RiskBand.High,
-    };
-    let p4 = Proposal {
-        id: 104,
-        amount: 1525,
-        risk: RiskBand.Low,
-    };
+  bind p1 = Proposal(id: 101, amount: 3250, risk: .Low)
+  bind p2 = Proposal(id: 102, amount: 2840, risk: .Medium)
+  bind p3 = Proposal(id: 103, amount: 6000, risk: .High)
+  bind p4 = Proposal(id: 104, amount: 1525, risk: .Low)
 
-    let t1 = approved_tranche(p1, "strict", false);
-    let t2 = approved_tranche(p2, "strict", true);
-    let t3 = approved_tranche(p3, "strict", false);
-    let t4 = approved_tranche(p4, "standard", false);
+  bind t1 = approved_tranche(p1, "strict", false)
+  bind t2 = approved_tranche(p2, "strict", true)
+  bind t3 = approved_tranche(p3, "strict", false)
+  bind t4 = approved_tranche(p4, "standard", false)
 
-    return t1 +? t2 +? t3 +? t4;
+  t1 + t2 + t3 + t4
 }

@@ -1,34 +1,39 @@
-// v2.4 账本引擎：v1.0 的和类型 `TxKind = Transfer | Fee | Refund` 改为标签串，
-// 由 `match` + 兜底分支裁决；守恒量 `total_supply` 与 v1.0 等价。
-unit Ledger(
-    from_bal: Int,
-    to_bal: Int,
+// Gift P-1 22-keyword zero-overload ledger engine with algebraic `TxKind` sum type
+// and exhaustive `match` dispatch preserving `total_supply`.
+
+type TxKind =
+  | Transfer
+  | Fee
+  | Refund
+
+type Ledger(
+  from_bal: Int,
+  to_bal: Int,
 )
 
-decide effective_delta(kind: Str, amt: Int) -> Int {
-    match kind {
-        "Transfer" => amt,
-        "Fee" => amt + 5,
-        "Refund" => 0 - amt,
-        _ => 0,
-    }
+fn effective_delta(kind: TxKind, amt: Int) -> Int {
+  match kind {
+    .Transfer => amt
+    .Fee => amt + 5
+    .Refund => 0 - amt
+  }
 }
 
-decide apply_tx(l: Ledger, kind: Str, amt: Int) -> Ledger {
-    bind d = effective_delta(kind, amt)
-    bind nf = l.from_bal - d
-    bind nt = l.to_bal + d
-    Ledger(from_bal: nf, to_bal: nt)
+fn apply_tx(l: Ledger, kind: TxKind, amt: Int) -> Ledger {
+  bind d = effective_delta(kind, amt)
+  bind nf = l.from_bal - d
+  bind nt = l.to_bal + d
+  Ledger(from_bal: nf, to_bal: nt)
 }
 
-decide total_supply(l: Ledger) -> Int {
-    l.from_bal + l.to_bal
+fn total_supply(l: Ledger) -> Int {
+  l.from_bal + l.to_bal
 }
 
-decide main() -> Int {
-    bind l0 = Ledger(from_bal: 1000, to_bal: 500)
-    bind l1 = apply_tx(l0, "Transfer", 200)
-    bind l2 = apply_tx(l1, "Fee", 10)
-    bind l3 = apply_tx(l2, "Refund", 50)
-    total_supply(l3)
+fn main() -> Int {
+  bind l0 = Ledger(from_bal: 1000, to_bal: 500)
+  bind l1 = apply_tx(l0, .Transfer, 200)
+  bind l2 = apply_tx(l1, .Fee, 10)
+  bind l3 = apply_tx(l2, .Refund, 50)
+  total_supply(l3)
 }

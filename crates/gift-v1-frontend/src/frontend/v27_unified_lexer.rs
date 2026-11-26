@@ -1,13 +1,17 @@
 // @spec(SPEC-M1)
+// @spec(ADR-072) P-1 22 词零重载词法规范对齐（16 全局 + 4 上下文 + 2 循环域）
+// @spec(ADR-073) 词典序约束多目标帕累托与边缘边界锁定
 #![forbid(unsafe_code)]
 
 
-//! Gift v2.4+ 最终收敛词法分析器（ADR-063 / ADR-064）。
+//! Gift 统一词法分析器（对齐 `ADR-072` / `ADR-073` P-1 22 词零重载规范与 `docs/spec/ref/tokens.json` SSOT）。
 //!
 //! 约束清单：
-//! - 严格冻结 14 个全局关键字；
-//! - 3 个上下文关键字 (`by`, `within`, `round`) 与 2 个循环域关键字 (`break`, `continue`)
-//!   在词法层保留为 `Ident`，由 LL(1) 解析器与降级器按语法域判定；
+//! - P-1 22 词零重载 SSOT（`P1_GLOBAL_KEYWORDS[16]` + `P1_CONTEXTUAL_KEYWORDS[4]` + `P1_LOOP_DOMAIN_KEYWORDS[2]`）：
+//!   16 个全局关键字 (`type`, `fn`, `port`, `unit`, `bind`, `always`, `keep`, `never`,
+//!   `when`, `else`, `check`, `match`, `for`, `decide`, `true`, `false`)、
+//!   4 个上下文关键字 (`in`, `by`, `within`, `round`) 与 2 个循环域关键字 (`break`, `continue`)；
+//! - 保留既有 `GLOBAL_KEYWORDS`（14 词）与 `TokenKind` 公开枚举签名，确保下游 CST/降级器/CLI 100% 编译兼容；
 //! - 单一 `{ ... }` 块模式（零缩进 Token）；
 //! - 显式区分单下划线 `_` 与 `_helper` 模块私有标识符（FE-04）；
 //! - 硬拒绝 `?.` 可选链与 `@` 属性前缀。
@@ -26,6 +30,54 @@ pub const CONTEXTUAL_KEYWORDS: [&str; 3] = ["by", "within", "round"];
 
 /// 2 个循环域关键字（类型 `Never`，仅在 `for` 循环体内有效）。
 pub const LOOP_KEYWORDS: [&str; 2] = ["break", "continue"];
+
+
+/// P-1 零重载规范（ADR-072 / ADR-073，`docs/spec/ref/tokens.json` SSOT）16 个全局关键字表。
+pub const P1_GLOBAL_KEYWORDS: [&str; 16] = [
+    "type", "fn", "port", "unit", "bind", "always", "keep", "never", "when", "else", "check",
+    "match", "for", "decide", "true", "false",
+];
+
+
+/// P-1 零重载规范（ADR-072 / ADR-073，`docs/spec/ref/tokens.json` SSOT）4 个上下文关键字表。
+pub const P1_CONTEXTUAL_KEYWORDS: [&str; 4] = ["in", "by", "within", "round"];
+
+
+/// P-1 零重载规范（ADR-072 / ADR-073，`docs/spec/ref/tokens.json` SSOT）2 个循环域关键字表。
+pub const P1_LOOP_DOMAIN_KEYWORDS: [&str; 2] = ["break", "continue"];
+
+
+/// P-1 22 词零重载关键字分类结果（ADR-072 / ADR-073）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum P1KeywordClass {
+    /// 16 个全局保留关键字（`P1_GLOBAL_KEYWORDS`）。
+    Global,
+    /// 4 个上下文关键字（`P1_CONTEXTUAL_KEYWORDS`）。
+    Contextual,
+    /// 2 个循环域关键字（`P1_LOOP_DOMAIN_KEYWORDS`）。
+    LoopDomain,
+    /// 非 P-1 关键字（普通标识符或已退役的膨胀关键字）。
+    NotAKeyword,
+}
+
+
+/// 按 `ADR-072` / `ADR-073` P-1 22 词零重载规范对词素分类。
+///
+/// 与 `docs/spec/ref/tokens.json` 22/22 严格一致，并显式拒绝已退役的膨胀关键字
+/// （如 `pub`、`let`、`var`、`if`、`while`、`return`、`as`）。
+pub fn classify_p1_keyword(lexeme: &str) -> P1KeywordClass {
+    match lexeme {
+        "type" | "fn" | "port" | "unit" | "bind" | "always" | "keep" | "never" | "when"
+        | "else" | "check" | "match" | "for" | "decide" | "true" | "false" => {
+            P1KeywordClass::Global
+        }
+        "in" | "by" | "within" | "round" => P1KeywordClass::Contextual,
+        "break" | "continue" => P1KeywordClass::LoopDomain,
+        // 显式拒绝已退役的膨胀关键字
+        "pub" | "let" | "var" | "if" | "while" | "return" | "as" => P1KeywordClass::NotAKeyword,
+        _ => P1KeywordClass::NotAKeyword,
+    }
+}
 
 
 /// 源码字节与行列区间。
@@ -613,5 +665,80 @@ impl<'a> Lexer<'a> {
             lexeme: self.src[start..self.pos].to_string(),
             span: Span::new(start as u32, self.pos as u32, line, col),
         });
+    }
+}
+
+
+#[cfg(test)]
+mod p1_keyword_tests {
+    use super::{
+        P1_CONTEXTUAL_KEYWORDS, P1_GLOBAL_KEYWORDS, P1_LOOP_DOMAIN_KEYWORDS, P1KeywordClass,
+        classify_p1_keyword,
+    };
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn p1_keyword_tables_are_complete_22_and_disjoint() {
+        assert_eq!(P1_GLOBAL_KEYWORDS.len(), 16);
+        assert_eq!(P1_CONTEXTUAL_KEYWORDS.len(), 4);
+        assert_eq!(P1_LOOP_DOMAIN_KEYWORDS.len(), 2);
+
+        let mut unique = BTreeSet::new();
+        for kw in P1_GLOBAL_KEYWORDS
+            .iter()
+            .chain(P1_CONTEXTUAL_KEYWORDS.iter())
+            .chain(P1_LOOP_DOMAIN_KEYWORDS.iter())
+        {
+            assert!(unique.insert(*kw), "重复的 P-1 关键字: {kw}");
+        }
+        assert_eq!(unique.len(), 22);
+    }
+
+    #[test]
+    fn classify_p1_keyword_matches_all_22_tiers() {
+        for kw in P1_GLOBAL_KEYWORDS {
+            assert_eq!(
+                classify_p1_keyword(kw),
+                P1KeywordClass::Global,
+                "全局关键字分类不匹配: {kw}"
+            );
+        }
+        for kw in P1_CONTEXTUAL_KEYWORDS {
+            assert_eq!(
+                classify_p1_keyword(kw),
+                P1KeywordClass::Contextual,
+                "上下文关键字分类不匹配: {kw}"
+            );
+        }
+        for kw in P1_LOOP_DOMAIN_KEYWORDS {
+            assert_eq!(
+                classify_p1_keyword(kw),
+                P1KeywordClass::LoopDomain,
+                "循环域关键字分类不匹配: {kw}"
+            );
+        }
+    }
+
+    #[test]
+    fn classify_p1_keyword_rejects_retired_bloated_keywords_and_identifiers() {
+        let retired = [
+            "pub", "let", "var", "if", "while", "return", "as", "mut", "const", "struct", "enum",
+            "class", "impl", "trait", "async", "await", "import", "export", "try", "catch",
+            "throw", "switch", "case", "loop",
+        ];
+        for kw in retired {
+            assert_eq!(
+                classify_p1_keyword(kw),
+                P1KeywordClass::NotAKeyword,
+                "已退役膨胀关键字必须被拒绝: {kw}"
+            );
+            assert!(!P1_GLOBAL_KEYWORDS.contains(&kw));
+            assert!(!P1_CONTEXTUAL_KEYWORDS.contains(&kw));
+            assert!(!P1_LOOP_DOMAIN_KEYWORDS.contains(&kw));
+        }
+
+        for ident in ["Account", "amount", "_helper", "_"] {
+            assert_eq!(classify_p1_keyword(ident), P1KeywordClass::NotAKeyword);
+        }
     }
 }

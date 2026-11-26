@@ -1,30 +1,35 @@
-# Gift 单仓导航与 ADR-071 速查卡
+# Gift LLM Context Contract (ADR-073 EB-1, <450 tokens)
 
-## ADR-071 统一表层速查卡 (<450 Token)
+## P-1 Zero-Overload 22-Keyword Surface (16 + 4 + 2, 0 LL(1) conflicts)
+- Global (16): `type` `fn` `port` `unit` `bind` `always` `keep` `never` `when` `else` `check` `match` `for` `decide` `true` `false`
+- Contextual (4): `in` `by` `within` `round`
+- Loop-domain (2): `break` `continue`
+- Roles: `type` records/ADTs/entities; `unit` dimensions/currency; `fn` funcs/methods/port ops; `decide("reason")` expr hole (blocks `Proven`); `bind` explicit import.
+- Syntax: `{...}` blocks; `T(..base, k: v)` update; `<-`/`+=`/`-=` state transition; `|>` pipe; `?` propagate; `DecLit` only (no raw float); durations `ns|us|ms|s|min|h`.
+- Forbidden: `;` `?.` `@` `/*` `pub` `let` `var` `if` `while` `decreases` `with_lease` `return` `as`.
+
 ```gift
 unit USD
-unit Vault(buyer: USD, seller: USD)
+type Vault(buyer: USD, seller: USD)
 always pos { buyer >= 0 && seller >= 0 }
 keep cons { buyer + seller == old(buyer) + old(seller) }
-port Ledger(amt: USD) -> Result<(), Text> within 3s
-
-settle(v: Vault, amt: USD) -> Result<Vault, Text> {
+port Ledger(amt: USD) -> Outcome<(), Text> within 3s
+fn settle(v: Vault, amt: USD) -> Outcome<Vault, Text> {
   check 0 < amt <= v.buyer else { Err("bad")? }
-  bind fee = round(amt / 100, HalfEven)
   v.buyer -= amt
-  v.seller += amt - fee
+  v.seller += amt - round(amt / 100, HalfEven)
   for i in 0..2 { when i == 1 { break } }
-  Ok(v)
+  Ok(Vault(..v, buyer: v.buyer))
 }
-todo_rule(x: USD) -> USD { decide("pending") }
 ```
-- 构造与定界: `Name(k: v)` 圆括号构造 | `{ ... }` 块 | `[a, b]` List | `[k: v]`/`[:]` Map | `Set([...])` Set
-- 状态与洞: 纯值 `a.f(b)` + 唯一 `<-`/`+=`/`-=` 跃迁 | `decide("reason")` 专用有类型洞(阻断 `Proven`)
-- 禁反模式: 禁 `fn`/`let`/`mut`/`struct`/`return`/`async`/`unsafe`/`while`/`loop` | 禁 `@` 与 `;` | 禁 `Vault {}` 与手写 `u64` | 禁裸 `arr[i]`(已证走 `core_m0::verified_index`) | 禁直写 `StaleSnapshot<E>`(用 `OccHandle<E>`)
 
-## 单向主从权威链
-- [SPEC-00 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): 3原语, 14+3+2词, <=44 LL(1), 14 Pratt, 0 `@`, 16KiB
-- [M1 词法](docs/spec/M1_LEXER_PHYSICAL.md) | [M2 句法CST](docs/spec/M2_SYNTAX_CST_FMT.md) | [M3 作用域](docs/spec/M3_SCOPE_MODULE_EDITION.md) | [M4 语义证明](docs/spec/M4_SEMANTICS_TYPES_PROOFS.md)
-- [M5 工具链/LLM](docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) | [M6 客户端/v1.2](docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md) | [M7 Rust-0/Wall2](docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md) | [M8 16格/30理论](docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)
-- [信息架构](docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md) | [总表](docs/MASTER_STATUS_TABLE.md) | [ISO42010](docs/architecture/ARCHITECTURE_STANDARD.md) | [ADR](docs/adr/README.md) | [Lean4](proofs/lean4/) | [Crates](crates/)
-- 门禁: `python3 scripts/check_ssot.py` | `cargo test --workspace --locked` | `giftc docs-sync --verify-ssot .` | `docs/archive/` 仅只读溯源
+## EB-2 Hybrid Self-Hosting Zone Split (Zone C -> Zone B -> Zone A)
+- Zone A (`core_m0`, ~60%): lexer, LL(1) parser/fmt, static checker, Wall 2 `GFC1` verifier (0 heap/FFI/`unsafe`, <=16 KiB stack).
+- Zone B (`dist_m2`, ~30%): CST/AST/HIR/MIR arenas, Salsa queries, error recovery, 1-step JSON repair (no OS/FFI).
+- Zone C (`app_host`, ~10%): OS/CLI, LSP, SMT (`z3`/`cvc5`), LLVM/`rustc` behind `port` + `Untrusted<T>`.
+
+## Canonical Entries & Gates
+- Spec SSOT: `docs/spec/00_CONSTITUTION_AND_NUMBERS.md`, `docs/spec/ref/tokens.json`, `docs/spec/ref/grammar.ebnf`, `docs/spec/M1..M6`
+- Decisions & guides: `docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md`, `docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md`, `docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`
+- Metrics & proofs: `docs/generated/SSOT_METRICS_SNAPSHOT.md`, `proofs/THEOREM_INDEX.md` (64 Lean 4 modules, 1705 theorems, 0 sorry)
+- Repair & CI: `giftc check --json`, `scripts/check_ssot.py`, `scripts/check_ll1_grammar.py`, `scripts/check_pareto_16cell.py`

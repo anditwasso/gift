@@ -16,10 +16,15 @@ Verifies four mechanical gates across the Gift monorepo:
        `giftOptimal_dominates_overloaded_19kw`,
        `core_ground_is_lexicographic_pareto_special_case`,
        `amortized_kl_tax_dominated_by_permanent_structural_gain`,
+       `intent_boundary_decomposition_unique_frontier`,
+       `four_phase_reduces_to_two_part_lexicographic_pareto`,
        `hop1_g04_pareto_optimal`, `hop2_g08_pareto_optimal`,
        `hop3_g12_pareto_optimal`, `hop4_g16_pareto_optimal`,
+       `eb2_hybrid_three_zone_self_hosting_optimal`,
+       `eb3_vertical_spine_monotonic_soundness`,
        `grand_16cell_full_chain_and_pareto_master`,
-       `grand_lexicographic_and_edge_boundary_closure`.
+       `grand_lexicographic_and_edge_boundary_closure`,
+       `grand_full_boundary_and_self_hosting_closure`.
      - `Gift42` declares `flp_async_consensus_impossible`.
      - Proof interconnection imports hold (13/13):
        `Gift61` imports `Gift41`; `Gift62` imports `Gift42`;
@@ -37,9 +42,14 @@ Verifies four mechanical gates across the Gift monorepo:
        `return`, `as`).
      - 100% 22/22 bidirectional symmetry between `docs/spec/ref/tokens.json`
        and `docs/spec/ref/grammar.ebnf` with ZERO bloated keywords.
-  4. Proof Matrix Specification Coverage:
+  4. Proof Matrix Specification Coverage & Boundary Contracts:
      - `docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md`
-       exists (and is non-empty).
+       exists and is non-empty.
+     - `docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md` and
+       `docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md` both exist and are
+       non-empty.
+     - Root `llms.txt` exists, is non-empty, and has `<= 450` whitespace-delimited
+       words (strict EB-1 contract).
      - `docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md` maps all 20 goals
        (`G-01`..`G-20`) to `Gift01..Gift64`, all 8 global objectives
        (`O1`..`O8`), Selective Control, all 5 Impossibility Laws, and all 3
@@ -73,6 +83,10 @@ TOKENS_JSON_REL = Path("docs/spec/ref/tokens.json")
 GRAMMAR_EBNF_REL = Path("docs/spec/ref/grammar.ebnf")
 PROOF_MATRIX_REL = Path("docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md")
 ADR073_REL = Path("docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md")
+DESIGN_EPISTEMOLOGY_REL = Path("docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md")
+V01_SPINE_CHECKLIST_REL = Path("docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md")
+LLMS_TXT_REL = Path("llms.txt")
+LLMS_TXT_MAX_WORDS = 450
 
 # Gate 2: Required universal theorems per owning Lean 4 module.
 REQUIRED_UNIVERSAL_THEOREMS: Tuple[Tuple[int, str], ...] = (
@@ -80,12 +94,17 @@ REQUIRED_UNIVERSAL_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (59, "giftOptimal_dominates_overloaded_19kw"),
     (59, "core_ground_is_lexicographic_pareto_special_case"),
     (59, "amortized_kl_tax_dominated_by_permanent_structural_gain"),
+    (59, "intent_boundary_decomposition_unique_frontier"),
+    (59, "four_phase_reduces_to_two_part_lexicographic_pareto"),
     (60, "hop1_g04_pareto_optimal"),
     (61, "hop2_g08_pareto_optimal"),
     (62, "hop3_g12_pareto_optimal"),
     (63, "hop4_g16_pareto_optimal"),
+    (63, "eb2_hybrid_three_zone_self_hosting_optimal"),
+    (63, "eb3_vertical_spine_monotonic_soundness"),
     (64, "grand_16cell_full_chain_and_pareto_master"),
     (64, "grand_lexicographic_and_edge_boundary_closure"),
+    (64, "grand_full_boundary_and_self_hosting_closure"),
 )
 REQUIRED_IMPOSSIBILITY_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (42, "flp_async_consensus_impossible"),
@@ -997,20 +1016,65 @@ def strip_yaml_frontmatter(markdown_text: str) -> str:
     return markdown_text
 
 
+def _check_nonempty_file(
+    repo_root: Path,
+    rel_path: Path,
+    label: str,
+    violations: List[str],
+) -> bool:
+    path = repo_root / rel_path
+    if not path.is_file():
+        violations.append(f"Missing required {label}: {rel_path.as_posix()}")
+        return False
+    content = path.read_text(encoding="utf-8", errors="replace")
+    if not content.strip():
+        violations.append(f"Required {label} is empty: {rel_path.as_posix()}")
+        return False
+    return True
+
+
 def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
     gate_name = (
-        "16-Cell Proof Matrix Spec Coverage "
-        "(G-01..G-20, O1..O8, Selective Control, 5 Laws, ADR-073, EB-1..EB-3)"
+        "16-Cell Proof Matrix Spec & Boundary Contracts "
+        "(G-01..G-20, O1..O8, Selective Control, 5 Laws, ADR-073, EB-1..EB-3, Guides/Spine/llms.txt)"
     )
     doc_path = repo_root / PROOF_MATRIX_REL
-    adr073_path = repo_root / ADR073_REL
     violations: List[str] = []
 
-    adr073_exists = adr073_path.is_file() and adr073_path.stat().st_size > 0
-    if not adr073_path.is_file():
-        violations.append(f"Missing required ADR file: {ADR073_REL.as_posix()}")
-    elif adr073_path.stat().st_size == 0:
-        violations.append(f"Required ADR file is empty: {ADR073_REL.as_posix()}")
+    adr073_exists = _check_nonempty_file(repo_root, ADR073_REL, "ADR file", violations)
+    design_epistemology_exists = _check_nonempty_file(
+        repo_root, DESIGN_EPISTEMOLOGY_REL, "design epistemology guide", violations
+    )
+    v01_spine_checklist_exists = _check_nonempty_file(
+        repo_root, V01_SPINE_CHECKLIST_REL, "v0.1 vertical spine checklist", violations
+    )
+
+    llms_path = repo_root / LLMS_TXT_REL
+    llms_exists = False
+    llms_word_count: Optional[int] = None
+    llms_within_limit = False
+    if not llms_path.is_file():
+        violations.append(f"Missing required EB-1 contract file: {LLMS_TXT_REL.as_posix()}")
+    else:
+        llms_text = llms_path.read_text(encoding="utf-8", errors="replace")
+        llms_word_count = len(llms_text.split())
+        if llms_word_count == 0:
+            violations.append(f"Required EB-1 contract file is empty: {LLMS_TXT_REL.as_posix()}")
+        else:
+            llms_exists = True
+            if llms_word_count > LLMS_TXT_MAX_WORDS:
+                violations.append(
+                    f"EB-1 violation: {LLMS_TXT_REL.as_posix()} has {llms_word_count} words "
+                    f"(strictly must be <= {LLMS_TXT_MAX_WORDS} whitespace-delimited words)"
+                )
+            else:
+                llms_within_limit = True
+
+    llms_status = (
+        f"{llms_word_count}/{LLMS_TXT_MAX_WORDS}w"
+        if llms_word_count is not None
+        else "missing"
+    )
 
     if not doc_path.is_file():
         violations.append(f"Missing file: {PROOF_MATRIX_REL.as_posix()}")
@@ -1020,11 +1084,23 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
             passed=False,
             summary=(
                 f"Spec file missing: {PROOF_MATRIX_REL.as_posix()}; "
-                f"adr073={'present' if adr073_exists else 'missing'}"
+                f"adr073={'present' if adr073_exists else 'missing'}; "
+                f"epistemology_guide={'present' if design_epistemology_exists else 'missing'}; "
+                f"v01_spine_checklist={'present' if v01_spine_checklist_exists else 'missing'}; "
+                f"llms_txt={llms_status}"
             ),
             details={
                 "adr073_path": ADR073_REL.as_posix(),
                 "adr073_exists": adr073_exists,
+                "design_epistemology_path": DESIGN_EPISTEMOLOGY_REL.as_posix(),
+                "design_epistemology_exists": design_epistemology_exists,
+                "v01_spine_checklist_path": V01_SPINE_CHECKLIST_REL.as_posix(),
+                "v01_spine_checklist_exists": v01_spine_checklist_exists,
+                "llms_txt_path": LLMS_TXT_REL.as_posix(),
+                "llms_txt_exists": llms_exists,
+                "llms_txt_word_count": llms_word_count,
+                "llms_txt_max_words": LLMS_TXT_MAX_WORDS,
+                "llms_txt_within_limit": llms_within_limit,
                 "found_edge_boundaries": [],
                 "missing_edge_boundaries": list(EXPECTED_EDGE_BOUNDARIES),
             },
@@ -1124,6 +1200,9 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
         f"selective_control={'yes' if has_selective_control else 'no'}; "
         f"{len(found_laws)}/5 impossibility laws; "
         f"adr073={'present' if adr073_exists else 'missing'}; "
+        f"epistemology_guide={'present' if design_epistemology_exists else 'missing'}; "
+        f"v01_spine_checklist={'present' if v01_spine_checklist_exists else 'missing'}; "
+        f"llms_txt={llms_status}; "
         f"{len(found_edge_boundaries)}/3 edge boundaries (EB-1..EB-3)"
     )
     return GateResult(
@@ -1142,6 +1221,15 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
             "missing_impossibility_laws": missing_laws,
             "adr073_path": ADR073_REL.as_posix(),
             "adr073_exists": adr073_exists,
+            "design_epistemology_path": DESIGN_EPISTEMOLOGY_REL.as_posix(),
+            "design_epistemology_exists": design_epistemology_exists,
+            "v01_spine_checklist_path": V01_SPINE_CHECKLIST_REL.as_posix(),
+            "v01_spine_checklist_exists": v01_spine_checklist_exists,
+            "llms_txt_path": LLMS_TXT_REL.as_posix(),
+            "llms_txt_exists": llms_exists,
+            "llms_txt_word_count": llms_word_count,
+            "llms_txt_max_words": LLMS_TXT_MAX_WORDS,
+            "llms_txt_within_limit": llms_within_limit,
             "found_edge_boundaries": found_edge_boundaries,
             "missing_edge_boundaries": missing_edge_boundaries,
         },

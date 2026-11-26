@@ -1,49 +1,64 @@
-module finance.escrow;
+// Gift P-1 22-keyword zero-overload blueprint: Verified Escrow Design.
+// Demonstrates `type EscrowVault` with `always`/`keep`/`never` conservation invariants,
+// `check ... else` guards, `when`/`else` clamping, and deterministic step simulation.
 
-spec conserves escrow_total(buyer: Int, escrow: Int, amt: Int);
+type EscrowError =
+  | NonPositiveAmount(amount: Int)
+  | InsufficientBuyerFunds(available: Int, required: Int)
+  | InsufficientEscrowFunds(available: Int, required: Int)
 
-design EscrowVault {
-    state buyer_bal: Int = 10000;
-    state escrow_bal: Int = 0;
+type EscrowVault {
+  buyer_bal: Int = 10000
+  escrow_bal: Int = 0
 
-    on Transfer(amt: Int) when buyer_bal >= amt {
-        buyer_bal = buyer_bal -? amt;
-        escrow_bal = escrow_bal +? amt;
+  always buyer_bal >= 0 && escrow_bal >= 0
+  keep buyer_bal + escrow_bal == old(buyer_bal) + old(escrow_bal)
+  never buyer_bal < 0 || escrow_bal < 0
+
+  fn transfer(amt: Int) -> Outcome<(), EscrowError> {
+    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
+    check buyer_bal >= amt else {
+      Err(.InsufficientBuyerFunds(available: buyer_bal, required: amt))?
     }
+    buyer_bal -= amt
+    escrow_bal += amt
+    Ok(())
+  }
 
-    on Release(amt: Int) when escrow_bal >= amt {
-        escrow_bal = escrow_bal -? amt;
-        buyer_bal = buyer_bal +? amt;
+  fn release(amt: Int) -> Outcome<(), EscrowError> {
+    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
+    check escrow_bal >= amt else {
+      Err(.InsufficientEscrowFunds(available: escrow_bal, required: amt))?
     }
-
-    spec conserves buyer_bal + escrow_bal;
-    spec must buyer_bal >= 0;
-    spec must escrow_bal >= 0;
+    escrow_bal -= amt
+    buyer_bal += amt
+    Ok(())
+  }
 }
 
 fn clamp_transfer(requested: Int, available: Int) -> Int {
-    return if requested <= 0 {
-        0
-    } else if requested > available {
-        available
-    } else {
-        requested
-    };
+  when requested <= 0 {
+    0
+  } else when requested > available {
+    available
+  } else {
+    requested
+  }
 }
 
 fn simulate_escrow_step(buyer: Int, escrow: Int, requested: Int) -> Int {
-    let amt = clamp_transfer(requested, buyer);
-    let next_buyer = buyer -? amt;
-    let next_escrow = escrow +? amt;
-    return next_buyer +? next_escrow;
+  bind amt = clamp_transfer(requested, buyer)
+  bind next_buyer = buyer - amt
+  bind next_escrow = escrow + amt
+  next_buyer + next_escrow
 }
 
 fn main() -> Int {
-    let after_lock = simulate_escrow_step(10000, 0, 3500);
-    let after_second = simulate_escrow_step(6500, 3500, 2000);
-    return if after_lock == after_second {
-        after_second
-    } else {
-        0
-    };
+  bind after_lock = simulate_escrow_step(10000, 0, 3500)
+  bind after_second = simulate_escrow_step(6500, 3500, 2000)
+  when after_lock == after_second {
+    after_second
+  } else {
+    0
+  }
 }

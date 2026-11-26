@@ -667,4 +667,53 @@ theorem amortized_kl_tax_dominated_by_permanent_structural_gain
   rw [Nat.mul_one] at hmul
   exact Nat.lt_of_lt_of_le hN hmul
 
+/-- **Theorem 8 (Intent-Boundary Decomposition & Unique Lexicographic Frontier)**:
+    Formalizes the decomposition "requirements = core hard human intent
+    (`FeasibleUniverse B`) + marginal Pareto trade-offs (`StrictlyDominates`)":
+    for every design `g` satisfying `UniversalParetoOptimal B g`, across the
+    entire unconstrained design universe `UniversalLangDesign`:
+    1. `g` satisfies hard-intent feasibility (`FeasibleUniverse B g`),
+    2. `g` is undominated among all feasible designs satisfying hard intent, and
+    3. every infeasible design `L` that violates hard intent (including any
+       attempt to trade away hard intent for marginal metric gains) is strictly
+       lexicographically dominated by `g` (`LexDominates B g L`). -/
+theorem intent_boundary_decomposition_unique_frontier
+    (B : PhysicalBounds) (g : UniversalLangDesign)
+    (hopt : UniversalParetoOptimal B g) :
+    FeasibleUniverse B g ∧
+    (∀ L : UniversalLangDesign, FeasibleUniverse B L → ¬ StrictlyDominates L g) ∧
+    (∀ L : UniversalLangDesign, ¬ FeasibleUniverse B L → LexDominates B g L) := by
+  rcases hopt with ⟨hg_feas, hg_undom⟩
+  refine ⟨hg_feas, hg_undom, ?_⟩
+  intro L hL_infeas
+  exact Or.inl ⟨hg_feas, hL_infeas⟩
+
+/-- **Theorem 9 (Four-Phase Engineering Closure Reduces to Two-Part Lexicographic Pareto)**:
+    Formalizes the mathematical equivalence between the four-phase engineering
+    closure:
+    - Phase 1: exact physical/mathematical boundary specification `B`,
+    - Phase 2: hard-ground feasibility (`FeasibleUniverse B g`),
+    - Phase 3: marginal Pareto non-domination over all feasible designs
+      (`∀ L, FeasibleUniverse B L → ¬ StrictlyDominates L g`), and
+    - Phase 4: zero-counterexample verification closure
+      (`¬ (∃ L, LexDominates B L g)`),
+    and two-part lexicographic Pareto optimality
+    (`UniversalParetoOptimal B g ∧ ∀ L, ¬ LexDominates B L g`). -/
+theorem four_phase_reduces_to_two_part_lexicographic_pareto
+    (B : PhysicalBounds) (g : UniversalLangDesign) :
+    (FeasibleUniverse B g ∧
+      (∀ L : UniversalLangDesign, FeasibleUniverse B L → ¬ StrictlyDominates L g) ∧
+      (¬ (∃ L : UniversalLangDesign, LexDominates B L g))) ↔
+    (UniversalParetoOptimal B g ∧
+      ∀ L : UniversalLangDesign, ¬ LexDominates B L g) := by
+  constructor
+  · intro ⟨hg_feas, hg_undom, hno_ce⟩
+    refine ⟨⟨hg_feas, hg_undom⟩, ?_⟩
+    intro L hlex
+    exact hno_ce ⟨L, hlex⟩
+  · intro ⟨hopt, hlex_undom⟩
+    refine ⟨hopt.1, hopt.2, ?_⟩
+    intro ⟨L, hlex⟩
+    exact hlex_undom L hlex
+
 end Gift.Pareto

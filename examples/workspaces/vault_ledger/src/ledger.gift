@@ -1,19 +1,16 @@
-/// Deterministic ledger arithmetic module for the Gift v1.0 workspace demo.
-module ledger;
+// Deterministic ledger arithmetic module for the Gift P-1 workspace demo.
+// File-is-module: module name `ledger` is derived from the file path.
 
-use std.collections;
-
-/// Base opening credit expressed as an exact fixed-point `Decimal` literal.
-/// Computes a deterministic settled total from a base deposit and fee.
-fn settled_credit(deposit: i64, fee: i64) -> i64 {
-    let base_credit = 100.00d;
-    let net_deposit = deposit -? fee;
-    return base_credit +? net_deposit;
+// Computes a deterministic settled total from a base opening credit, deposit, and fee.
+fn settled_credit(deposit: Int, fee: Int) -> Int {
+  bind base_credit = 100
+  bind net_deposit = deposit - fee
+  base_credit + net_deposit
 }
 
-/// Computes the deterministic transfer total across two ledger accounts.
-fn conserved_total(from_balance: i64, to_balance: i64, amount: i64) -> i64 {
-    let next_from = from_balance -? amount;
-    let next_to = to_balance +? amount;
-    return next_from +? next_to;
+// Computes the deterministic conserved total across two ledger accounts.
+fn conserved_total(from_balance: Int, to_balance: Int, amount: Int) -> Int {
+  bind next_from = from_balance - amount
+  bind next_to = to_balance + amount
+  next_from + next_to
 }

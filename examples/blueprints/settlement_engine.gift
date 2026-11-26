@@ -1,67 +1,83 @@
-module finance.settlement;
+// Gift P-1 22-keyword zero-overload blueprint: Batch Settlement Engine.
+// Demonstrates algebraic `SettlementState`, entity-level principal conservation
+// inside `type SettlementPrincipal`, `when`/`else`, `match`, and bounded `for` loops.
 
-type SettlementState = Pending | Settled | Reversed | Halted;
+type SettlementState =
+  | Pending
+  | Settled
+  | Reversed
+  | Halted
 
-type BatchEntry = {
-    gross: Int,
-    fee_bps: Int,
-    state: SettlementState,
-};
+type BatchEntry(
+  gross: Int,
+  fee_bps: Int,
+  state: SettlementState,
+) {
+  always gross >= 0 && fee_bps >= 0
+}
 
-spec conserves settlement_principal(gross: Int, net: Int, fee: Int);
+type SettlementPrincipal {
+  gross: Int = 0
+  net: Int = 0
+  fee: Int = 0
+
+  always gross >= 0 && net >= 0 && fee >= 0
+  always gross == net + fee
+  keep gross == net + fee
+  never net < 0 || fee < 0
+}
 
 fn state_multiplier(s: SettlementState) -> Int {
-    return match s {
-        SettlementState.Pending => 1,
-        SettlementState.Settled => 2,
-        SettlementState.Reversed => 0,
-        SettlementState.Halted => 0,
-    };
+  match s {
+    .Pending => 1
+    .Settled => 2
+    .Reversed | .Halted => 0
+  }
 }
 
 fn net_entry_value(entry: BatchEntry) -> Int {
-    let fee = entry.fee_bps *? 2;
-    let adjusted = if entry.gross > fee {
-        entry.gross -? fee
-    } else {
-        0
-    };
-    let mult = state_multiplier(entry.state);
-    return adjusted *? mult;
+  bind fee = entry.fee_bps * 2
+  bind adjusted = when entry.gross > fee {
+    entry.gross - fee
+  } else {
+    0
+  }
+  bind mult = state_multiplier(entry.state)
+  adjusted * mult
 }
 
 fn classify_round(idx: Int) -> SettlementState {
-    return if idx == 0 {
-        SettlementState.Pending
-    } else if idx == 1 {
-        SettlementState.Settled
-    } else if idx == 2 {
-        SettlementState.Reversed
-    } else {
-        SettlementState.Halted
-    };
+  when idx == 0 {
+    .Pending
+  } else when idx == 1 {
+    .Settled
+  } else when idx == 2 {
+    .Reversed
+  } else {
+    .Halted
+  }
 }
 
 fn accumulate_batch(base_gross: Int, fee_bps: Int, rounds: Int) -> Int {
-    var total = 0;
-    for i in 0..rounds {
-        let step_gross = base_gross +? i *? 50;
-        let entry = BatchEntry {
-            gross: step_gross,
-            fee_bps: fee_bps,
-            state: classify_round(i),
-        };
-        total = total +? net_entry_value(entry);
-    }
-    return total;
+  bind total = 0
+  for i in 0..rounds {
+    bind step_gross = base_gross + i * 50
+    bind entry = BatchEntry(
+      gross: step_gross,
+      fee_bps: fee_bps,
+      state: classify_round(i),
+    )
+    total += net_entry_value(entry)
+  }
+  total
 }
 
 fn main() -> Int {
-    let batch_total = accumulate_batch(1000, 15, 4);
-    let closing = BatchEntry {
-        gross: 500,
-        fee_bps: 10,
-        state: SettlementState.Settled,
-    };
-    return batch_total +? net_entry_value(closing);
+  bind batch_total = accumulate_batch(1000, 15, 4)
+  bind closing = BatchEntry(
+    gross: 500,
+    fee_bps: 10,
+    state: .Settled,
+  )
+  batch_total + net_entry_value(closing)
 }

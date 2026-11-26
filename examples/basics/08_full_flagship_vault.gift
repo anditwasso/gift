@@ -1,43 +1,47 @@
-// v2.4 旗舰金库：v1.0 的 `module` / `use` / `design` / `|>` 管道 / 十进制时长
-// 都已随 30 关键字表层删除。等价表达是：
-//   - 状态机 → `unit` + `decide` 跃迁；
-//   - 管道 `x |> f |> g` → 嵌套调用 `g(f(x))`；
-//   - `10.50d` / `30s` → 显式 `Duration` 或纯 `Int` 业务量。
-unit VaultState(
-    balance: Int,
-)
+// Gift P-1 22-keyword zero-overload flagship vault example.
+// Demonstrates `type` records with `always` invariants, `fn` pipelines (`|>`),
+// bounded `for i in 0..5` loops with `+=`, and `check ... else` with `Outcome<T, E>`.
 
-decide identity(x: Int) -> Int {
-    x
+type VaultError =
+  | InvalidDeposit(amount: Int)
+
+type VaultState(
+  balance: Int,
+) {
+  always balance >= 0
 }
 
-decide double_amt(x: Int) -> Int {
-    x * 2
+fn identity(x: Int) -> Int {
+  x
 }
 
-decide add_ten(x: Int) -> Int {
-    x + 10
+fn double_amt(x: Int) -> Int {
+  x * 2
 }
 
-decide compute_pipeline(base: Int) -> Int {
-    bind seeded = add_ten(double_amt(base))
-    bind acc = seeded
-    for i in 0..5 by 1 within 16 {
-        acc += i
-    }
-    acc + 10
+fn add_ten(x: Int) -> Int {
+  x + 10
 }
 
-decide deposit(state: VaultState, amt: Int) -> VaultState {
-    check amt > 0 else {
-        reject("E-INV-INVALID-DEPOSIT", "deposit amount must be positive")
-    }
-    VaultState(balance: state.balance + amt)
+fn compute_pipeline(base: Int) -> Int {
+  bind seeded = base |> double_amt |> add_ten
+  bind acc = seeded
+  for i in 0..5 {
+    acc += i
+  }
+  acc + 10
 }
 
-decide main() -> Int {
-    bind v = identity(compute_pipeline(20))
-    bind initial = VaultState(balance: 1000)
-    bind deposited = deposit(initial, 250)
-    v + deposited.balance
+fn deposit(state: VaultState, amt: Int) -> Outcome<VaultState, VaultError> {
+  check amt > 0 else {
+    Err(.InvalidDeposit(amount: amt))?
+  }
+  Ok(VaultState(balance: state.balance + amt))
+}
+
+fn main() -> Outcome<Int, VaultError> {
+  bind v = compute_pipeline(20) |> identity
+  bind initial = VaultState(balance: 1000)
+  bind deposited = deposit(initial, 250)?
+  Ok(v + deposited.balance)
 }

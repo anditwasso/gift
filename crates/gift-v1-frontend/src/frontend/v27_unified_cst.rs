@@ -1,8 +1,16 @@
-// @spec(SPEC-M2)
+// @spec(SPEC-M2) @adr(ADR-072, ADR-073)
 #![forbid(unsafe_code)]
 
 
-//! Gift v2.4+ 真 LL(1) CST 解析器（ADR-063 / ADR-064）。
+//! Gift P-1 零重载真 LL(1) CST 解析器（对齐 ADR-072 / ADR-073，承接 ADR-063 / ADR-064）。
+//!
+//! 规范对齐与架构边界：
+//! - **P-1 22 词零重载表层（ADR-072）**：锁定 `16` 全局 + `4` 上下文（`in`/`by`/`within`/`round`）+ `2` 循环域（`break`/`continue`）
+//!   的零重载正交表层（`docs/spec/ref/grammar.ebnf`），物理禁止 `;`、`@`、`/*`、`?.` 及遗留膨胀顶层声明关键字
+//!   （由 `validate_p1_zero_overload_surface` 执行静态契约检查）。
+//! - **EB-2 混合自举三区边界（ADR-073）**：本模块归属 Zone A（`core_m0` ~60% 纯核 LL(1) 解析与语法契约判定）与
+//!   Zone B（`dist_m2` ~30% 托管 CST 树构造）交界，严格零 `unsafe`、零 OS/FFI 依赖、零反向耦合 Zone C（`app_host` ~10%）。
+//! - **下游兼容性冻结**：保留既有 42 条运行期产生式（<= 44）及全部公开 CST 类型与 `parse` 签名，确保零破坏平滑演进。
 //!
 //! 严格单 Token 前瞻（仅 `peek()`，零回溯、零 `peek2()`），共 42 条产生式（<= 44）：
 //!  1. Program             -> Item* EOF
@@ -1614,5 +1622,274 @@ impl Pattern {
             | Self::Ident(_, s)
             | Self::Construct { span: s, .. } => *s,
         }
+    }
+}
+
+
+/// ADR-072 / ADR-073 P-1 零重载表层禁止的遗留膨胀顶层声明关键字。
+const P1_FORBIDDEN_TOP_LEVEL_KEYWORDS: [&str; 15] = [
+    "pub",
+    "use",
+    "entity",
+    "struct",
+    "enum",
+    "let",
+    "var",
+    "mut",
+    "if",
+    "while",
+    "async",
+    "unsafe",
+    "decreases",
+    "with_lease",
+    "return",
+];
+
+
+/// 静态校验源码是否满足 ADR-072 / ADR-073 锁定的 P-1 22 词零重载物理边界契约。
+///
+/// 校验规则（自动跳过字符串字面量与 `//` 单行注释，零 `unwrap()` 风险）：
+/// - 禁止分号 `;`（`E-SYN-P1-FORBIDDEN-SEMICOLON`）；
+/// - 禁止 `@` 属性前缀（`E-SYN-P1-FORBIDDEN-ATTR`）；
+/// - 禁止 `/*` 块注释（`E-SYN-P1-FORBIDDEN-BLOCK-COMMENT`）；
+/// - 禁止 `?.` 可选链操作符（`E-SYN-P1-FORBIDDEN-OPT-CHAIN`）；
+/// - 禁止遗留膨胀关键字顶层声明（`E-SYN-P1-FORBIDDEN-LEGACY-DECL`）。
+pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>> {
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut i: usize = 0;
+    let mut line: usize = 1;
+    let mut col: usize = 1;
+    let mut brace_depth: usize = 0;
+    let mut at_line_start = true;
+    let mut in_string = false;
+    let mut in_line_comment = false;
+    let mut violations: Vec<String> = Vec::new();
+
+    while i < len {
+        let b = bytes[i];
+
+        if in_line_comment {
+            if b == b'\n' {
+                in_line_comment = false;
+                line += 1;
+                col = 1;
+                at_line_start = true;
+            } else if (b & 0xC0) != 0x80 {
+                col += 1;
+            }
+            i += 1;
+            continue;
+        }
+
+        if in_string {
+            if b == b'\\' {
+                if bytes.get(i + 1) == Some(&b'\n') {
+                    line += 1;
+                    col = 1;
+                    i += 2;
+                } else if bytes.get(i + 1).is_some_and(u8::is_ascii) {
+                    col += 2;
+                    i += 2;
+                } else {
+                    col += 1;
+                    i += 1;
+                }
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+                col += 1;
+                i += 1;
+                continue;
+            }
+            if b == b'\n' {
+                line += 1;
+                col = 1;
+            } else if (b & 0xC0) != 0x80 {
+                col += 1;
+            }
+            i += 1;
+            continue;
+        }
+
+        match b {
+            b'\n' => {
+                line += 1;
+                col = 1;
+                at_line_start = true;
+                i += 1;
+            }
+            b' ' | b'\t' | b'\r' => {
+                col += 1;
+                i += 1;
+            }
+            b'"' => {
+                in_string = true;
+                at_line_start = false;
+                col += 1;
+                i += 1;
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                in_line_comment = true;
+                col += 2;
+                i += 2;
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                violations.push(format!(
+                    "E-SYN-P1-FORBIDDEN-BLOCK-COMMENT:{line}:{col}: P-1 物理边界禁止 `/*` 块注释，仅允许 `//` 单行注释"
+                ));
+                at_line_start = false;
+                col += 2;
+                i += 2;
+            }
+            b';' => {
+                violations.push(format!(
+                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{line}:{col}: P-1 物理边界禁止分号 `;`，请使用确定性换行分隔语句"
+                ));
+                at_line_start = false;
+                col += 1;
+                i += 1;
+            }
+            b'@' => {
+                violations.push(format!(
+                    "E-SYN-P1-FORBIDDEN-ATTR:{line}:{col}: P-1 物理边界禁止 `@` 属性前缀"
+                ));
+                at_line_start = false;
+                col += 1;
+                i += 1;
+            }
+            b'?' if bytes.get(i + 1) == Some(&b'.') => {
+                violations.push(format!(
+                    "E-SYN-P1-FORBIDDEN-OPT-CHAIN:{line}:{col}: P-1 物理边界禁止 `?.` 可选链，请使用显式模式匹配或后缀 `?`"
+                ));
+                at_line_start = false;
+                col += 2;
+                i += 2;
+            }
+            b'{' => {
+                brace_depth = brace_depth.saturating_add(1);
+                at_line_start = false;
+                col += 1;
+                i += 1;
+            }
+            b'}' => {
+                brace_depth = brace_depth.saturating_sub(1);
+                at_line_start = false;
+                col += 1;
+                i += 1;
+            }
+            b'A'..=b'Z' | b'a'..=b'z' | b'_' => {
+                let start = i;
+                let start_col = col;
+                while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                    col += 1;
+                }
+                if brace_depth == 0 && at_line_start {
+                    let ident = &source[start..i];
+                    if P1_FORBIDDEN_TOP_LEVEL_KEYWORDS.contains(&ident) {
+                        violations.push(format!(
+                            "E-SYN-P1-FORBIDDEN-LEGACY-DECL:{line}:{start_col}: P-1 22 词零重载表层禁止顶层遗留膨胀关键字 `{ident}`"
+                        ));
+                    }
+                }
+                at_line_start = false;
+            }
+            _ => {
+                at_line_start = false;
+                if (b & 0xC0) != 0x80 {
+                    col += 1;
+                }
+                i += 1;
+            }
+        }
+    }
+
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(violations)
+    }
+}
+
+
+#[cfg(test)]
+mod p1_zero_overload_surface_tests {
+    use super::validate_p1_zero_overload_surface;
+
+    #[test]
+    fn accepts_clean_p1_zero_overload_program() {
+        let src = r#"
+// ADR-072 / ADR-073 P-1 合法源码（字符串与注释内的符号不误报）
+// ; @ /* ?. pub use entity struct
+bind std.decimal.HalfEven
+
+unit USD
+type Point(x: Int, y: Int)
+
+fn move_x(p: Point, dx: Int) -> Point {
+    bind next = p.x + dx
+    when next >= 0 {
+        Point(x: next, y: p.y)
+    } else {
+        decide("todo; @tag /* block */ ?.chain \"escaped\"")
+    }
+}
+"#;
+        assert_eq!(validate_p1_zero_overload_surface(src), Ok(()));
+    }
+
+    #[test]
+    fn rejects_forbidden_semicolon_attr_block_comment_and_opt_chain() {
+        let src = "@derive(Eq)\n/* legacy */\nfn f(a: Box) -> Int {\n    bind x = a?.v;\n    x\n}\n";
+        let Err(errs) = validate_p1_zero_overload_surface(src) else {
+            panic!("预期检测到 P-1 物理边界违规");
+        };
+        assert!(
+            errs.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")),
+            "应报告 @ 属性违规: {errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-BLOCK-COMMENT:")),
+            "应报告 /* 块注释违规: {errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-OPT-CHAIN:")),
+            "应报告 ?. 可选链违规: {errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")),
+            "应报告分号违规: {errs:?}"
+        );
+    }
+
+    #[test]
+    fn rejects_legacy_bloated_top_level_declarations() {
+        let src = "pub fn a() -> Int { 1 }\nuse std.io\nentity Vault { b: Int }\nstruct S { x: Int }\nlet k = 1\nvar m = 2\n";
+        let Err(errs) = validate_p1_zero_overload_surface(src) else {
+            panic!("预期检测到遗留膨胀顶层声明关键字违规");
+        };
+        assert_eq!(errs.len(), 6, "应精确检出 6 处顶层遗留关键字: {errs:?}");
+        for kw in ["`pub`", "`use`", "`entity`", "`struct`", "`let`", "`var`"] {
+            assert!(
+                errs.iter()
+                    .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LEGACY-DECL:") && e.contains(kw)),
+                "缺少对 {kw} 的诊断: {errs:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn handles_escaped_quotes_before_forbidden_semicolon() {
+        let src = "fn f() -> Str { \"a\\\";b\" };\n";
+        let Err(errs) = validate_p1_zero_overload_surface(src) else {
+            panic!("预期仅检测到字符串外的尾随分号");
+        };
+        assert_eq!(errs.len(), 1, "字符串内分号不应误报: {errs:?}");
+        assert!(errs[0].starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:1:26:"));
     }
 }

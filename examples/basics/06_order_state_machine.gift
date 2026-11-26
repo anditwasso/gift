@@ -1,92 +1,89 @@
-// v2.4 订单状态机：两个标签串（状态 / 事件）驱动转移。
-// v1.0 的和类型嵌套 `match` 改为「外层 match 状态、内层 match 事件」，两层都必须兜底。
-unit Order(
-    status: Str,
-    amount: Int,
-    paid: Int,
-)
+// Gift P-1 22-keyword zero-overload order state machine.
+// Algebraic `OrderStatus` and `OrderEvent` sum types drive exhaustive `match` transitions.
 
-decide next_status(cur: Str, ev: Str) -> Str {
-    match cur {
-        "Draft" => {
-            match ev {
-                "Pay" => "Paid",
-                "Ship" => "Draft",
-                "Refund" => "Draft",
-                _ => "Draft",
-            }
-        },
-        "Paid" => {
-            match ev {
-                "Pay" => "Paid",
-                "Ship" => "Shipped",
-                "Refund" => "Refunded",
-                _ => "Paid",
-            }
-        },
-        "Shipped" => {
-            match ev {
-                "Pay" => "Shipped",
-                "Ship" => "Shipped",
-                "Refund" => "Refunded",
-                _ => "Shipped",
-            }
-        },
-        "Refunded" => "Refunded",
-        _ => cur,
+type OrderStatus =
+  | Draft
+  | Paid
+  | Shipped
+  | Refunded
+
+type OrderEvent =
+  | Pay
+  | Ship
+  | Refund
+
+type Order(
+  status: OrderStatus,
+  amount: Int,
+  paid: Int,
+) {
+  always amount >= 0 && paid >= 0 && paid <= amount
+}
+
+fn next_status(cur: OrderStatus, ev: OrderEvent) -> OrderStatus {
+  match cur {
+    .Draft => {
+      match ev {
+        .Pay => .Paid
+        .Ship | .Refund => .Draft
+      }
     }
-}
-
-decide next_paid(cur: Str, ev: Str, amount: Int, paid: Int) -> Int {
-    match cur {
-        "Draft" => {
-            match ev {
-                "Pay" => amount,
-                _ => paid,
-            }
-        },
-        "Paid" => {
-            match ev {
-                "Pay" => paid,
-                "Ship" => paid,
-                "Refund" => 0,
-                _ => paid,
-            }
-        },
-        "Shipped" => {
-            match ev {
-                "Pay" => paid,
-                "Ship" => paid,
-                "Refund" => 0,
-                _ => paid,
-            }
-        },
-        _ => paid,
+    .Paid => {
+      match ev {
+        .Pay => .Paid
+        .Ship => .Shipped
+        .Refund => .Refunded
+      }
     }
-}
-
-decide apply_event(o: Order, ev: Str) -> Order {
-    bind ns = next_status(o.status, ev)
-    bind np = next_paid(o.status, ev, o.amount, o.paid)
-    Order(status: ns, amount: o.amount, paid: np)
-}
-
-decide status_code(s: Str) -> Int {
-    match s {
-        "Draft" => 0,
-        "Paid" => 1,
-        "Shipped" => 2,
-        "Refunded" => 3,
-        _ => 0 - 1,
+    .Shipped => {
+      match ev {
+        .Pay | .Ship => .Shipped
+        .Refund => .Refunded
+      }
     }
+    .Refunded => .Refunded
+  }
 }
 
-decide main() -> Int {
-    bind o0 = Order(status: "Draft", amount: 2500, paid: 0)
-    bind o1 = apply_event(o0, "Pay")
-    bind o2 = apply_event(o1, "Ship")
-    bind o3 = apply_event(o2, "Refund")
-    bind sc = status_code(o3.status)
-    bind sum = o3.amount + o3.paid
-    sum + sc
+fn next_paid(cur: OrderStatus, ev: OrderEvent, amount: Int, paid: Int) -> Int {
+  match cur {
+    .Draft => {
+      match ev {
+        .Pay => amount
+        .Ship | .Refund => paid
+      }
+    }
+    .Paid | .Shipped => {
+      match ev {
+        .Pay | .Ship => paid
+        .Refund => 0
+      }
+    }
+    .Refunded => paid
+  }
+}
+
+fn apply_event(o: Order, ev: OrderEvent) -> Order {
+  bind ns = next_status(o.status, ev)
+  bind np = next_paid(o.status, ev, o.amount, o.paid)
+  Order(status: ns, amount: o.amount, paid: np)
+}
+
+fn status_code(s: OrderStatus) -> Int {
+  match s {
+    .Draft => 0
+    .Paid => 1
+    .Shipped => 2
+    .Refunded => 3
+  }
+}
+
+fn main() -> Int {
+  bind o0 = Order(status: .Draft, amount: 2500, paid: 0)
+  bind o1 = apply_event(o0, .Pay)
+  bind o2 = apply_event(o1, .Ship)
+  bind o3 = apply_event(o2, .Refund)
+  bind sc = status_code(o3.status)
+  bind sum = o3.amount + o3.paid
+  sum + sc
 }
