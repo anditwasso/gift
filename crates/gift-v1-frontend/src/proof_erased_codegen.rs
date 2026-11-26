@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Wall 2 Proof-Driven Bounds & Overflow Check Elimination for Release Rust-0 codegen.
 //!

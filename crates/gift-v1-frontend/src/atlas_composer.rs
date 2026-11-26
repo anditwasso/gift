@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Self-contained Visual HTML5 Engineering Atlas & JSON Index Composer.
 //!

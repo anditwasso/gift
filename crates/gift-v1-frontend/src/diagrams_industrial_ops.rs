@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! `diagrams_industrial_ops`: Standalone deterministic Industrial MBSE, Automation,
 //! Supply-Chain & Production Operations diagram and standard artifact projector

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Extreme high-performance Rust 2024 code generation, release-profile emission,
 //! and static zero-allocation hot-path auditing for Gift v1.0.

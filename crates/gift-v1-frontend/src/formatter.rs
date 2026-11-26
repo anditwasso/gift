@@ -1,3 +1,4 @@
+// @spec(SPEC-M2)
 //! Canonical deterministic `gift fmt` formatter for Gift v1 source code.
 //!
 //! Guarantees:

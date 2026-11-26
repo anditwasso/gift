@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! `graph_projector`: Master One-Command 24-Diagram Engineering Atlas Projector for Gift v1.0.
 //!

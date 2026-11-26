@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
 //! Gate 62 — Gift Ω (The Causal Reality Language) Real Executable Compiler &
@@ -15,7 +16,7 @@
 //! 5. 200-case combinatorial Gift Ω fuzzer + 15-case live `rustc --edition 2024
 //!    -C opt-level=3 -D warnings` vs `gift-vm` 3-way differential oracle passes
 //!    with 0 failures and 0 warnings.
-//! 6. Both Lean 4 mechanized bridge modules (`Gift14_Omega48_LL1MachineCheck.lean`
+//! 6. Both Lean 4 mechanized bridge modules (`Gift14_Complete44LL1Grammar.lean`
 //!    and `Gift49_OmegaElaborationSoundness.lean`) exist in-repo and contain
 //!    zero `sorry`, zero custom `axiom`, and zero `unsafe` proofs.
 
@@ -144,7 +145,7 @@ fn gate62_4_omega_200_case_fuzzer_and_15_live_rustc_o3_zero_warnings() {
 fn gate62_5_lean4_omega_bridge_zero_sorry_zero_axiom_audit() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let lean_dir = manifest_dir.join("../../proofs/lean4");
-    let f14 = lean_dir.join("Gift14_Omega48_LL1MachineCheck.lean");
+    let f14 = lean_dir.join("Gift14_Complete44LL1Grammar.lean");
     let f49 = lean_dir.join("Gift49_OmegaElaborationSoundness.lean");
     let f50 = lean_dir.join("Gift50_FrontEndLocalityAndContracts.lean");
 

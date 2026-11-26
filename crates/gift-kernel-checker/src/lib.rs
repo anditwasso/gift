@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Independent Wall 2 Trusted Computing Base (TCB): `GFC1 v2` Proof Kernel.
 //!
@@ -13,6 +14,9 @@
 //! - Single linear `O(|P|)` verification pass
 //! - Checked `i128` integer arithmetic (zero overflow)
 //! - Zero-hole strict mode (`GfcRule::TrustHole` is unconditionally rejected)
+
+pub mod rust0_ast_verifier;
+pub mod core_closure_lock;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -669,3 +673,6 @@ pub fn verify_gfc1_proof(dag: &GfcProofDag) -> Result<GfcVerifyReceipt, GfcVerif
         verified_target: dag.target.clone(),
     })
 }
+
+// v2.7 integrated modules
+pub mod wire_codecs;

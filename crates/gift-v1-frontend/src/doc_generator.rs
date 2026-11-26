@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Deterministic `gift doc` Markdown and self-contained HTML documentation
 //! generator for Gift v1 source modules.

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Gift v1.0 `Decimal<S>` Literals (`10.50d`), `Duration` SI Literals (`30s`, `5m`),
 //! and Z^7 Dimensional Type Checking & Zero-Cost `i128` Erasure.

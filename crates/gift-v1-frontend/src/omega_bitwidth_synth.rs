@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Gift Ω Automatic Optimal Bit-Width & Machine Layout Synthesizer.
 //!

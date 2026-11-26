@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M3)
 
 //! Multi-File `.gift` Workspace Cross-Module Compiler, Whole-Program Merger,
 //! Function Inliner, Cross-Module `design` Wall 2 + Multi-Seed DST Verifier,

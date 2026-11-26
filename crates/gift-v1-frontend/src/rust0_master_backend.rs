@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Master Optimizing Rust-0 Codegen Backend for Gift v1.0.
 //!

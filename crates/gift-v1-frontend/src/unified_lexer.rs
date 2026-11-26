@@ -1709,3 +1709,32 @@ mod tests {
         assert_eq!(rebuilt, broken);
     }
 }
+
+/// Gift v2.4 Final Frozen 14-Keyword + `<-` + `[:]` Surface Lexical Recognizer (`SPEC-M1`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct V24SurfaceLexSummary {
+    pub has_check_guard: bool,
+    pub has_bounded_for: bool,
+    pub has_loop_ctrl: bool,
+    pub has_left_arrow_mutation: bool,
+    pub has_empty_map_lit: bool,
+    pub v24_keywords_seen: usize,
+}
+
+pub fn lex_v24_surface_summary(source: &str) -> V24SurfaceLexSummary {
+    let mut s = V24SurfaceLexSummary::default();
+    s.has_left_arrow_mutation = source.contains("<-");
+    s.has_empty_map_lit = source.contains("[:]");
+    for tok in source.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+        match tok {
+            "check" => { s.has_check_guard = true; s.v24_keywords_seen += 1; }
+            "for" => { s.has_bounded_for = true; s.v24_keywords_seen += 1; }
+            "break" | "continue" => { s.has_loop_ctrl = true; s.v24_keywords_seen += 1; }
+            "always" | "keep" | "never" | "when" | "else" | "match" | "port" | "bind" | "unit" | "decide" | "true" | "false" => {
+                s.v24_keywords_seen += 1;
+            }
+            _ => {}
+        }
+    }
+    s
+}

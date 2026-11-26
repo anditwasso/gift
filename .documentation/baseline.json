@@ -4,7 +4,6 @@
   "source_roots": [
     "AGENTS.md",
     "README.md",
-    "README.zh-CN.md",
     "ARCHITECTURE.md",
     "PROJECT_STATUS.md",
     "CONTRIBUTING.md",
@@ -21,8 +20,7 @@
     "docs/spec",
     "docs/adr",
     "schema",
-    "examples",
-    "tools"
+    "examples"
   ],
   "source_manifest": "source-manifest.json",
   "audited_namespaces": [

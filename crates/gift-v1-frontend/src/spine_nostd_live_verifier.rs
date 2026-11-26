@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Live `rustc` Verifier for Stage 6A Rust-0 and Embedded `#![no_std]` Artifacts.
 //!

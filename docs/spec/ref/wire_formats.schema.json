@@ -1,0 +1,62 @@
+{
+  "schema": "gift.wire-formats-catalog/2",
+  "frozen": true,
+  "formats": [
+    {
+      "id": "GFC1_V2",
+      "magic": "GFC1v2",
+      "purpose": "Wall 2 independent proof DAG certificate (zero TrustHole 0xFF in strict mode)",
+      "hash": "SHA-256",
+      "fields": ["magic[6]", "version:u16", "source_sha256[32]", "step_count:u32", "steps[GfcStep]"]
+    },
+    {
+      "id": "GFI1_V2",
+      "magic": "GFI1v2",
+      "purpose": "Salsa incremental module interface summary & 4-hash early-cutoff firewall",
+      "hash": "BLAKE3",
+      "fields": ["magic[6]", "ast_hash[32]", "sig_hash[32]", "effect_hash[32]", "proof_hash[32]", "exports[]"]
+    },
+    {
+      "id": "GFTSPAN1",
+      "magic": "GFTSPAN1",
+      "purpose": "Bidirectional source-map span table linking surface Gift <-> CoreIR <-> Rust-0",
+      "hash": "BLAKE3",
+      "fields": ["magic[8]", "file_table[]", "span_entries[(start,end,line,col,ir_id)]"]
+    },
+    {
+      "id": "GSP2",
+      "magic": "GSP2",
+      "purpose": "Production symbolication & stacktrace reverse-mapping table",
+      "hash": "BLAKE3",
+      "fields": ["magic[4]", "build_digest[32]", "symbol_map[(rust_sym,gift_path,line)]"]
+    },
+    {
+      "id": "GFCBOR1",
+      "magic": "GFCBOR1",
+      "purpose": "RFC 8949 deterministic canonical CBOR with bounded nesting & length DoS caps",
+      "hash": "BLAKE3",
+      "fields": ["magic[7]", "crc32c:u32", "canonical_cbor_payload[]"]
+    },
+    {
+      "id": "GFPLG1",
+      "magic": "GFPLG1",
+      "purpose": "gift-vm 16-byte register bytecode module with static WCF_upper fuel header",
+      "hash": "BLAKE3",
+      "fields": ["magic[6]", "wcf_upper:u64", "const_pool[]", "instrs[16B*]"]
+    },
+    {
+      "id": "GFENV1",
+      "magic": "GFENV1",
+      "purpose": "GDPR crypto-shredding envelope & CDC tombstone framing",
+      "hash": "BLAKE3",
+      "fields": ["magic[6]", "tenant_id:u64", "key_epoch:u32", "ciphertext[]"]
+    },
+    {
+      "id": "GFTREC01",
+      "magic": "GFTREC01",
+      "purpose": "Deterministic shadow-replay & DST fault-injection journal",
+      "hash": "BLAKE3",
+      "fields": ["magic[8]", "seed:u64", "events[(vtime,prio,node,seq,payload)]"]
+    }
+  ]
+}

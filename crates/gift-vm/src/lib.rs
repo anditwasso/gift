@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! `gift-vm`: Register-based typed bytecode VM with weighted fuel metering,
 //! checked integer arithmetic, and Path-C DDC expression compilation.

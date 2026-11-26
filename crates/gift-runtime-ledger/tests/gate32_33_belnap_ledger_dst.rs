@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
 use gift_runtime_ledger::{

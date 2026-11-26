@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Rémy-style Algebraic Effect Row Polymorphism, Effect Handler Elimination,
 //! and Zero-Cost Static Evidence-Passing Lowering for Rust 2024.

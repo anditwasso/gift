@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! `gift-v1-frontend`: Lexer, Pratt parser, static type/effect checker,
 //! `gift-vm` bytecode lowerer, and Rust-0 code generator for Gift v1.
@@ -11,6 +12,9 @@
 //! - Strict effect containment (`E-EFF-PURE-VIOLATION` / `E-EFF-CONTAINMENT`)
 
 
+pub mod final_paradigm_checker;
+pub mod lean_exporter;
+pub mod quint_exporter;
 pub mod borrow_nll;
 pub mod coherence_orphan;
 pub mod ifc_checker;
@@ -87,6 +91,11 @@ pub mod omega_pareto_proof;
 pub mod unified_lexer;
 pub mod unified_cst;
 pub mod unified_direct_lower;
+
+// Canonical unified aliases for active bitwidth synthesis and Pareto proof engines (FE-05/FE-06).
+pub use omega_bitwidth_synth as bitwidth_synth;
+pub use omega_pareto_proof as pareto_proof;
+pub use omega_stage6_bitwidth_bridge as stage6_bitwidth_bridge;
 pub mod diagnostic_mutation_suite;
 pub mod spine_workspace_compiler;
 pub mod spine_proof_erasure_bridge;
@@ -5025,3 +5034,19 @@ mod tests {
         assert!(diags3.iter().any(|d| d.code == "E-TYP-UNKNOWN-VARIANT"));
     }
 }
+
+// v2.7 integrated modules
+pub mod v27_unified_lexer;
+pub mod v27_unified_cst;
+pub mod v27_unified_direct_lower;
+pub mod llm_compact_diag;
+pub mod v27_final_paradigm_checker;
+pub mod perceus_reuse_lower;
+pub mod recovery_algebra;
+pub mod v27_lean_exporter;
+pub mod v27_quint_exporter;
+pub mod pass5_causal_ui;
+pub mod v27_polyglot_sdk_bindgen;
+
+#[cfg(test)]
+mod self_host_crucible_tests;

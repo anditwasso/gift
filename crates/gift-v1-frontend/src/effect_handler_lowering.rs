@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Algebraic Effect Row Capability Attenuation (`Db.Tx <: Db`) & Zero-Cost
 //! Static Evidence-Passing Lowering for Gift v1.0.

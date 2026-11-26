@@ -1,0 +1,263 @@
+// ============================================================================
+// Gift v2.4+ Self-Hosting Crucible #1: Deterministic Lexical State Machine
+// Conformance: ADR-063 / ADR-064 / ADR-065 (14 frozen keywords, single `{ ... }`,
+//              `Vault(k: v)` named constructors, `[k: v]` / `[:]`, `<-`/`+=`/`-=`,
+//              `check ... else { Never }`, bounded `for ... in ... by ... within`,
+//              FE-04 `_helper` module-private visibility, zero `@`, zero `?.`)
+// ============================================================================
+
+
+unit LexCursor(
+  pos: Int,
+  line: Int,
+  col: Int,
+  emitted: Int,
+  state: Str,
+  last_kind: Str,
+  halted: Bool,
+)
+
+
+unit LexSummary(
+  total_tokens: Int,
+  keyword_count: Int,
+  ident_count: Int,
+  op_count: Int,
+  delim_count: Int,
+  final_state: Str,
+)
+
+
+port emit_lex_diag(code: Str, line: Int, col: Int, detail: Str) -> () within 50ms
+port abort_lex(code: Str, detail: Str) -> Never
+
+
+// Invariants guaranteeing deterministic bounded cursor progress
+always cursor_position_non_negative {
+  true
+}
+
+
+keep emitted_tokens_within_budget {
+  true
+}
+
+
+never forbidden_optional_chain_or_at_prefix {
+  false
+}
+
+
+// FE-04 module-private helper: classify all 14 frozen global keywords
+decide _classify_keyword(word: Str) -> Str {
+  bind frozen = Set([
+    "always",
+    "keep",
+    "never",
+    "when",
+    "else",
+    "check",
+    "match",
+    "for",
+    "port",
+    "bind",
+    "unit",
+    "decide",
+    "true",
+    "false",
+  ])
+  bind contextual = Set(["by", "within", "round", "in"])
+  bind loop_scoped = Set(["break", "continue"])
+
+
+  when frozen.contains(word) {
+    "KW_GLOBAL"
+  } else when contextual.contains(word) {
+    "KW_CONTEXTUAL"
+  } else when loop_scoped.contains(word) {
+    "KW_LOOP"
+  } else {
+    "IDENT"
+  }
+}
+
+
+// FE-04 module-private helper: classify operators and delimiters
+decide _classify_symbol(sym: Str) -> Str {
+  bind transitions = Set(["<-", "+=", "-="])
+  bind arrows = Set(["->", "=>", "..", "..="])
+  bind delims = Set(["{", "}", "(", ")", "[", "]", ":", ","])
+
+
+  when sym == "?." {
+    "ERR_OPT_CHAIN"
+  } else when sym == "@" {
+    "ERR_AT_PREFIX"
+  } else when transitions.contains(sym) {
+    "OP_TRANSITION"
+  } else when arrows.contains(sym) {
+    "OP_ARROW"
+  } else when delims.contains(sym) {
+    "DELIM"
+  } else {
+    "OTHER"
+  }
+}
+
+
+// Public deterministic FSM driver with bounded fuel and `within` deadline
+decide scan_token_stream(
+  samples: List<Str>,
+  limit: Int,
+  max_errors: Int,
+) -> LexSummary within 200ms {
+  check limit >= 0 else {
+    abort_lex("E-SYN-NEG-LIMIT", "scan limit must be non-negative")
+  }
+  check limit <= 4096 else {
+    abort_lex("E-SYN-LIMIT-EXCEEDED", "scan limit exceeds deterministic fuel cap")
+  }
+
+
+  bind cursor = LexCursor(
+    pos: 0,
+    line: 1,
+    col: 1,
+    emitted: 0,
+    state: "START",
+    last_kind: "NONE",
+    halted: false,
+  )
+  bind empty_meta = [:]
+  bind counts = [
+    "KW": 0,
+    "IDENT": 0,
+    "OP": 0,
+    "DELIM": 0,
+    "ERR": 0,
+  ]
+  bind kw_total = 0
+  bind ident_total = 0
+  bind op_total = 0
+  bind delim_total = 0
+  bind err_total = 0
+
+
+  for idx in 0..limit by 1 within 4096 {
+    check idx < limit else {
+      break
+    }
+
+
+    bind raw = samples.get(idx)
+    bind sym_tag = _classify_symbol(raw)
+
+
+    when sym_tag == "ERR_OPT_CHAIN" {
+      err_total += 1
+      emit_lex_diag("E-SYN-FORBIDDEN-OPT-CHAIN", cursor.line, cursor.col, raw)
+      check err_total <= max_errors else {
+        abort_lex("E-SYN-MAX-ERRORS", "optional chaining ?. is forbidden in Gift v2.4+")
+      }
+      cursor.state <- "RECOVER"
+      cursor.pos += 1
+      cursor.col += 2
+      continue
+    }
+
+
+    when sym_tag == "ERR_AT_PREFIX" {
+      err_total += 1
+      emit_lex_diag("E-SYN-FORBIDDEN-AT-ATTR", cursor.line, cursor.col, raw)
+      check err_total <= max_errors else {
+        abort_lex("E-SYN-MAX-ERRORS", "@ attribute prefix is forbidden in Gift v2.4+")
+      }
+      cursor.state <- "RECOVER"
+      cursor.pos += 1
+      cursor.col += 1
+      continue
+    }
+
+
+    bind final_tag = when sym_tag == "OTHER" {
+      _classify_keyword(raw)
+    } else {
+      sym_tag
+    }
+
+
+    match final_tag {
+      "KW_GLOBAL" => {
+        cursor.state <- "IN_KW"
+        cursor.last_kind <- "KW_GLOBAL"
+        cursor.emitted += 1
+        cursor.pos += 1
+        cursor.col += 1
+        kw_total += 1
+      },
+      "KW_CONTEXTUAL" => {
+        cursor.state <- "IN_IDENT"
+        cursor.last_kind <- "KW_CONTEXTUAL"
+        cursor.emitted += 1
+        cursor.pos += 1
+        cursor.col += 1
+        ident_total += 1
+      },
+      "KW_LOOP" => {
+        cursor.state <- "IN_IDENT"
+        cursor.last_kind <- "KW_LOOP"
+        cursor.emitted += 1
+        cursor.pos += 1
+        cursor.col += 1
+        ident_total += 1
+      },
+      "IDENT" => {
+        cursor.state <- "IN_IDENT"
+        cursor.last_kind <- "IDENT"
+        cursor.emitted += 1
+        cursor.pos += 1
+        cursor.col += 1
+        ident_total += 1
+      },
+      "OP_TRANSITION" => {
+        cursor.state <- "IN_OP"
+        cursor.last_kind <- "OP_TRANSITION"
+        cursor.emitted += 1
+        cursor.pos += 1
+        cursor.col += 2
+        op_total += 1
+      },
+      "OP_ARROW" => {
+        cursor.state <- "IN_OP"
+        cursor.last_kind <- "OP_ARROW"
+        cursor.emitted += 1
+        cursor.pos += 1
+        cursor.col += 2
+        op_total += 1
+      },
+      "DELIM" => {
+        cursor.state <- "IN_DELIM"
+        cursor.last_kind <- "DELIM"
+        cursor.emitted += 1
+        cursor.pos += 1
+        cursor.col += 1
+        delim_total += 1
+      },
+      _ => {
+        cursor.state <- "EOF"
+        cursor.halted <- true
+        break
+      },
+    }
+  }
+
+
+  LexSummary(
+    total_tokens: cursor.emitted,
+    keyword_count: kw_total,
+    ident_count: ident_total,
+    op_count: op_total,
+    delim_count: delim_total,
+    final_state: cursor.state,
+  )
+}

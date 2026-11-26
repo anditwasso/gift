@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M2)
 
 //! Lossless, error-recovering Concrete Syntax Tree (CST) for Gift v1.0.
 //!

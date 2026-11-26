@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M2)
 
 //! Stage 1 -> Stage 2 of the Gift v1.0 6-Stage Single-Spine Compiler.
 //!
@@ -31,6 +32,14 @@ use crate::{
     Block, DesignDecl, EnumDecl, Expr, FnDecl, FrontendDiag, Keyword, Program, RecordDecl, Span,
     Stmt, TokenKind, lex, parse,
 };
+
+
+/// Verifies lossless byte-exact roundtrip through the canonical `rowan` CST engine
+/// (`crate::unified_cst`) for Stage 1 single-spine convergence.
+pub fn verify_stage1_rowan_cst_lossless(source: &str) -> bool {
+    let parsed = crate::unified_cst::parse_unified_cst(source);
+    crate::unified_cst::reconstruct_cst_source(&parsed.root) == source
+}
 
 // ============================================================================
 // Public Stage 1 -> 2 Spine Types

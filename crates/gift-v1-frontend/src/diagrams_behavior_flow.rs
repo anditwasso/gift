@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! `diagrams_behavior_flow`: Pure-`std`, strictly deterministic generator for 5 world-standard
 //! Behavioral, Protocol & Concurrency Engineering Diagrams from Gift v1.0 source files:

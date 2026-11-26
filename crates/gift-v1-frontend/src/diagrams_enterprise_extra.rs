@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! `diagrams_enterprise_extra`: Standalone, deterministic Enterprise Engineering
 //! Diagram synthesizer for Pure Unified Gift v1.0 source maps.

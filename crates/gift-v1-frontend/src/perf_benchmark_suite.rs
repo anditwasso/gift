@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Standalone quantitative performance parity verifier comparing a Gift-style
 //! `#[repr(C)] #[repr(align(64))]` zero-allocation double-buffered state machine

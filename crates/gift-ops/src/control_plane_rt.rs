@@ -1,0 +1,566 @@
+// @spec(SPEC-M5)
+use crate::{OpsError, OpsResult};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+
+/// 5 阶段有序优雅排空状态机（与 `ShutdownCoordinator` 生产锁对齐）。
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShutdownPhase {
+    Running = 0,
+    IngressFence = 1,
+    InFlightDrain = 2,
+    CheckpointLeaseRelease = 3,
+    OutboxSettle = 4,
+    ObserveFlush = 5,
+    Terminated = 6,
+}
+
+
+impl ShutdownPhase {
+    fn from_u8(v: u8) -> Self {
+        match v {
+            0 => Self::Running,
+            1 => Self::IngressFence,
+            2 => Self::InFlightDrain,
+            3 => Self::CheckpointLeaseRelease,
+            4 => Self::OutboxSettle,
+            5 => Self::ObserveFlush,
+            _ => Self::Terminated,
+        }
+    }
+}
+
+
+/// OTLP/JSON 兼容 Span 状态码。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum OtlpStatusCode {
+    Unset = 0,
+    Ok = 1,
+    Error = 2,
+}
+
+
+/// OTLP/JSON 兼容 Span 结构（使用 `BTreeMap` 保证确定性属性输出）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OtlpSpan {
+    pub trace_id: String,
+    pub span_id: String,
+    pub parent_span_id: Option<String>,
+    pub name: String,
+    pub start_time_unix_nano: u128,
+    pub end_time_unix_nano: u128,
+    pub status: OtlpStatusCode,
+    pub attributes: BTreeMap<String, String>,
+}
+
+
+/// OTLP 批量导出载荷。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OtlpTraceBatch {
+    pub service_name: String,
+    pub service_version: String,
+    pub spans: Vec<OtlpSpan>,
+}
+
+
+/// 线程安全 OTLP Span 缓冲器。
+#[derive(Debug)]
+pub struct SpanRecorder {
+    service_name: String,
+    service_version: String,
+    spans: Mutex<Vec<OtlpSpan>>,
+}
+
+
+impl SpanRecorder {
+    pub fn new(service_name: impl Into<String>, service_version: impl Into<String>) -> Self {
+        Self {
+            service_name: service_name.into(),
+            service_version: service_version.into(),
+            spans: Mutex::new(Vec::new()),
+        }
+    }
+
+
+    pub fn record(&self, span: OtlpSpan) {
+        if let Ok(mut guard) = self.spans.lock() {
+            guard.push(span);
+        }
+    }
+
+
+    pub fn now_unix_nano() -> u128 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    }
+
+
+    pub fn drain_batch(&self) -> OtlpTraceBatch {
+        let drained = match self.spans.lock() {
+            Ok(mut guard) => std::mem::take(&mut *guard),
+            Err(_) => Vec::new(),
+        };
+        OtlpTraceBatch {
+            service_name: self.service_name.clone(),
+            service_version: self.service_version.clone(),
+            spans: drained,
+        }
+    }
+}
+
+
+/// Prometheus 文本格式（0.0.4）指标注册表。
+#[derive(Debug, Default)]
+pub struct MetricsRegistry {
+    pub http_requests_total: AtomicU64,
+    pub atomic_publishes_total: AtomicU64,
+    pub worktree_settlements_total: AtomicU64,
+    pub pitr_tombstones_replayed_total: AtomicU64,
+}
+
+
+impl MetricsRegistry {
+    /// 渲染符合 Prometheus text exposition format 0.0.4 的确定性指标文本。
+    pub fn render_prometheus(&self, coord: &ShutdownCoordinator) -> String {
+        let mut metrics: BTreeMap<&'static str, (&'static str, &'static str, u64)> =
+            BTreeMap::new();
+        metrics.insert(
+            "gift_ops_atomic_publishes_total",
+            (
+                "Total atomic filesystem publish batches completed",
+                "counter",
+                self.atomic_publishes_total.load(Ordering::Relaxed),
+            ),
+        );
+        metrics.insert(
+            "gift_ops_http_requests_total",
+            (
+                "Total control-plane HTTP probe/metrics requests served",
+                "counter",
+                self.http_requests_total.load(Ordering::Relaxed),
+            ),
+        );
+        metrics.insert(
+            "gift_ops_in_flight_requests",
+            (
+                "Current in-flight operations tracked by shutdown coordinator",
+                "gauge",
+                coord.in_flight(),
+            ),
+        );
+        metrics.insert(
+            "gift_ops_pitr_tombstones_replayed_total",
+            (
+                "Total GDPR shred tombstones replayed during PITR restores",
+                "counter",
+                self.pitr_tombstones_replayed_total.load(Ordering::Relaxed),
+            ),
+        );
+        metrics.insert(
+            "gift_ops_ready",
+            (
+                "Control-plane readiness state (1=ready, 0=draining/unready)",
+                "gauge",
+                u64::from(coord.is_ready()),
+            ),
+        );
+        metrics.insert(
+            "gift_ops_shutdown_phase",
+            (
+                "Current graceful shutdown coordinator phase (0=Running..6=Terminated)",
+                "gauge",
+                coord.phase() as u64,
+            ),
+        );
+        metrics.insert(
+            "gift_ops_worktree_settlements_total",
+            (
+                "Total Git worktree atomic settlements completed",
+                "counter",
+                self.worktree_settlements_total.load(Ordering::Relaxed),
+            ),
+        );
+
+
+        let mut out = String::new();
+        for (name, (help, kind, val)) in metrics {
+            out.push_str(&format!("# HELP {name} {help}\n"));
+            out.push_str(&format!("# TYPE {name} {kind}\n"));
+            out.push_str(&format!("{name} {val}\n"));
+        }
+        out
+    }
+}
+
+
+/// 排空执行结果报告。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DrainReport {
+    pub clean: bool,
+    /// 干净排空返回 `0`，宽限期超时返回 `124`。
+    pub exit_code: i32,
+    pub remaining_in_flight: u64,
+    pub flushed_spans: usize,
+}
+
+
+/// 优雅 `SIGTERM` 排空协调器（5 阶段预算：0% / 40% / 30% / 20% / 10%）。
+#[derive(Debug)]
+pub struct ShutdownCoordinator {
+    grace_period: Duration,
+    ready: AtomicBool,
+    stop_accept: AtomicBool,
+    phase: AtomicU8,
+    in_flight: AtomicU64,
+}
+
+
+impl ShutdownCoordinator {
+    pub const DEFAULT_GRACE_MS: u64 = 25_000;
+
+
+    pub fn new(grace_period: Duration) -> Self {
+        Self {
+            grace_period,
+            ready: AtomicBool::new(true),
+            stop_accept: AtomicBool::new(false),
+            phase: AtomicU8::new(ShutdownPhase::Running as u8),
+            in_flight: AtomicU64::new(0),
+        }
+    }
+
+
+    /// `/livez` 即使在排空期间也保持存活（直到进程退出）。
+    pub fn is_live(&self) -> bool {
+        self.phase() != ShutdownPhase::Terminated
+    }
+
+
+    /// `/readyz` 在收到 `SIGTERM` 触发阶段 1 后立即翻转为 `false`（503）。
+    pub fn is_ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
+    }
+
+
+    pub fn phase(&self) -> ShutdownPhase {
+        ShutdownPhase::from_u8(self.phase.load(Ordering::Acquire))
+    }
+
+
+    pub fn in_flight(&self) -> u64 {
+        self.in_flight.load(Ordering::Acquire)
+    }
+
+
+    pub fn enter_in_flight(&self) {
+        self.in_flight.fetch_add(1, Ordering::AcqRel);
+    }
+
+
+    pub fn leave_in_flight(&self) {
+        self.in_flight.fetch_sub(1, Ordering::AcqRel);
+    }
+
+
+    /// 触发阶段 1（Ingress Fence）：立即将 `/readyz` 置为 `503`。
+    pub fn trigger_sigterm(&self) {
+        self.ready.store(false, Ordering::Release);
+        self.phase
+            .store(ShutdownPhase::IngressFence as u8, Ordering::Release);
+    }
+
+
+    /// 执行 5 阶段有序排空并在阶段 5 强制 flush OTLP Span。
+    pub fn execute_ordered_drain<F1, F2, F3>(
+        &self,
+        recorder: &SpanRecorder,
+        mut checkpoint_leases: F1,
+        mut settle_outbox: F2,
+        mut flush_telemetry: F3,
+    ) -> DrainReport
+    where
+        F1: FnMut(),
+        F2: FnMut(),
+        F3: FnMut(OtlpTraceBatch),
+    {
+        self.trigger_sigterm();
+
+
+        let total_ms = self.grace_period.as_millis().max(10) as u64;
+        let in_flight_budget = Duration::from_millis((total_ms * 40) / 100);
+
+
+        // 阶段 2：等待在途请求 / 事务排空（40% 预算）
+        self.phase
+            .store(ShutdownPhase::InFlightDrain as u8, Ordering::Release);
+        let deadline = Instant::now() + in_flight_budget;
+        while self.in_flight() > 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+
+
+        // 阶段 3：PersistedCps 检查点落盘与租约释放（30% 预算）
+        self.phase
+            .store(ShutdownPhase::CheckpointLeaseRelease as u8, Ordering::Release);
+        checkpoint_leases();
+
+
+        // 阶段 4：在途 Outbox 结算（20% 预算，永不重置超时 DISPATCHING）
+        self.phase
+            .store(ShutdownPhase::OutboxSettle as u8, Ordering::Release);
+        settle_outbox();
+
+
+        // 阶段 5：观测数据 Flush 与关闭监听（10% 预算）
+        self.phase
+            .store(ShutdownPhase::ObserveFlush as u8, Ordering::Release);
+        let batch = recorder.drain_batch();
+        let flushed_spans = batch.spans.len();
+        flush_telemetry(batch);
+
+
+        self.stop_accept.store(true, Ordering::Release);
+        self.phase
+            .store(ShutdownPhase::Terminated as u8, Ordering::Release);
+
+
+        let remaining = self.in_flight();
+        let clean = remaining == 0;
+        DrainReport {
+            clean,
+            exit_code: if clean { 0 } else { 124 },
+            remaining_in_flight: remaining,
+            flushed_spans,
+        }
+    }
+}
+
+
+/// 纯标准库控制面 HTTP 服务（提供 `/livez`、`/readyz`、`/metrics`）。
+pub struct ControlPlaneServer {
+    local_addr: SocketAddr,
+    coordinator: Arc<ShutdownCoordinator>,
+    handle: Option<JoinHandle<()>>,
+}
+
+
+impl ControlPlaneServer {
+    pub fn spawn(
+        bind_addr: &str,
+        coordinator: Arc<ShutdownCoordinator>,
+        metrics: Arc<MetricsRegistry>,
+    ) -> OpsResult<Self> {
+        let listener = TcpListener::bind(bind_addr).map_err(|source| OpsError::Io {
+            context: format!("绑定控制面端口 {bind_addr}"),
+            source,
+        })?;
+        listener.set_nonblocking(true).map_err(|source| OpsError::Io {
+            context: "设置监听套接字非阻塞".to_string(),
+            source,
+        })?;
+        let local_addr = listener.local_addr().map_err(|source| OpsError::Io {
+            context: "读取绑定地址".to_string(),
+            source,
+        })?;
+
+
+        let coord_clone = Arc::clone(&coordinator);
+        let handle = thread::spawn(move || {
+            while !coord_clone.stop_accept.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let _ = handle_http_connection(stream, &coord_clone, &metrics);
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+
+        Ok(Self {
+            local_addr,
+            coordinator,
+            handle: Some(handle),
+        })
+    }
+
+
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+
+    pub fn stop(mut self) {
+        self.coordinator.stop_accept.store(true, Ordering::Release);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+
+fn handle_http_connection(
+    mut stream: TcpStream,
+    coord: &ShutdownCoordinator,
+    metrics: &MetricsRegistry,
+) -> OpsResult<()> {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut reader = BufReader::new(stream.try_clone().map_err(|source| OpsError::Io {
+        context: "克隆控制面连接".to_string(),
+        source,
+    })?);
+    let mut request_line = String::new();
+    let _ = reader.read_line(&mut request_line);
+    metrics.http_requests_total.fetch_add(1, Ordering::Relaxed);
+
+
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("");
+
+
+    let (status, content_type, body) = match (method, path) {
+        ("GET", "/livez") => {
+            if coord.is_live() {
+                ("200 OK", "text/plain; charset=utf-8", "ok\n".to_string())
+            } else {
+                (
+                    "503 Service Unavailable",
+                    "text/plain; charset=utf-8",
+                    "terminated\n".to_string(),
+                )
+            }
+        }
+        ("GET", "/readyz") => {
+            if coord.is_ready() {
+                ("200 OK", "text/plain; charset=utf-8", "ready\n".to_string())
+            } else {
+                (
+                    "503 Service Unavailable",
+                    "text/plain; charset=utf-8",
+                    "draining\n".to_string(),
+                )
+            }
+        }
+        ("GET", "/metrics") => (
+            "200 OK",
+            "text/plain; version=0.0.4; charset=utf-8",
+            metrics.render_prometheus(coord),
+        ),
+        ("GET", _) => (
+            "404 Not Found",
+            "text/plain; charset=utf-8",
+            "not found\n".to_string(),
+        ),
+        _ => (
+            "405 Method Not Allowed",
+            "text/plain; charset=utf-8",
+            "method not allowed\n".to_string(),
+        ),
+    };
+
+
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream
+        .write_all(response.as_bytes())
+        .map_err(|source| OpsError::Io {
+            context: "写回控制面 HTTP 响应".to_string(),
+            source,
+        })?;
+    let _ = stream.flush();
+    Ok(())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+
+    fn http_get(addr: SocketAddr, path: &str) -> String {
+        let mut s = TcpStream::connect(addr).expect("connect");
+        let req = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        s.write_all(req.as_bytes()).expect("write");
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).expect("read");
+        resp
+    }
+
+
+    #[test]
+    fn probes_metrics_and_five_phase_graceful_drain() {
+        let coord = Arc::new(ShutdownCoordinator::new(Duration::from_millis(200)));
+        let metrics = Arc::new(MetricsRegistry::default());
+        let recorder = SpanRecorder::new("gift-ops", "0.1.0");
+
+
+        let server =
+            ControlPlaneServer::spawn("127.0.0.1:0", Arc::clone(&coord), Arc::clone(&metrics))
+                .expect("spawn");
+        let addr = server.local_addr();
+
+
+        assert!(http_get(addr, "/livez").starts_with("HTTP/1.1 200 OK"));
+        assert!(http_get(addr, "/readyz").starts_with("HTTP/1.1 200 OK"));
+
+
+        let prom = http_get(addr, "/metrics");
+        assert!(prom.contains("# TYPE gift_ops_ready gauge"));
+        assert!(prom.contains("gift_ops_ready 1"));
+
+
+        // 触发 SIGTERM 阶段 1：/readyz 立即 503，/livez 保持 200
+        coord.trigger_sigterm();
+        assert!(http_get(addr, "/readyz").starts_with("HTTP/1.1 503 Service Unavailable"));
+        assert!(http_get(addr, "/livez").starts_with("HTTP/1.1 200 OK"));
+
+
+        // 记录一条 OTLP Span 并执行完整 5 阶段排空
+        let now = SpanRecorder::now_unix_nano();
+        recorder.record(OtlpSpan {
+            trace_id: "0123456789abcdef0123456789abcdef".to_string(),
+            span_id: "0123456789abcdef".to_string(),
+            parent_span_id: None,
+            name: "gift.ops.settle".to_string(),
+            start_time_unix_nano: now,
+            end_time_unix_nano: now + 1_000,
+            status: OtlpStatusCode::Ok,
+            attributes: BTreeMap::from([("component".to_string(), "gift-ops".to_string())]),
+        });
+
+
+        let mut exported = 0usize;
+        let report = coord.execute_ordered_drain(
+            &recorder,
+            || {},
+            || {},
+            |batch| {
+                exported = batch.spans.len();
+            },
+        );
+        assert!(report.clean);
+        assert_eq!(report.exit_code, 0);
+        assert_eq!(report.flushed_spans, 1);
+        assert_eq!(exported, 1);
+
+
+        server.stop();
+    }
+}

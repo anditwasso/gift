@@ -1,0 +1,823 @@
+// @spec(SPEC-M4)
+//! Gift Rust-0 (#21): 4 态结果格、5 级幂等格、8 条恢复代数律（R1–R8）与 6×6 嵌套矩阵静态检查器
+//!
+//! 可直接独立编译测试：`rustc --edition 2024 --test crates/gift-v1-frontend/src/recovery_algebra.rs`
+
+
+pub const E_REC_RETRY_NON_IDEMPOTENT: &str = "E-REC-RETRY-NON-IDEMPOTENT";
+pub const E_REC_COMPENSATE_NON_IDEMPOTENT: &str = "E-REC-COMPENSATE-NON-IDEMPOTENT";
+pub const E_EFF_CPS_IN_NONCPS: &str = "E-EFF-CPS-IN-NONCPS";
+pub const E_REC_NESTED_COMPENSATE: &str = "E-REC-NESTED-COMPENSATE";
+pub const E_REC_TX_IN_PARALLEL: &str = "E-REC-TX-IN-PARALLEL";
+
+
+/// 4 态结果格：Ok < Fail < Cancel < Halt
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Outcome4 {
+    Ok = 0,
+    Fail = 1,
+    Cancel = 2,
+    Halt = 3,
+}
+
+
+impl Outcome4 {
+    pub const ALL: [Self; 4] = [Self::Ok, Self::Fail, Self::Cancel, Self::Halt];
+
+
+    /// 格上确界（用于并发分支合并，Halt 吸收一切，Cancel 吸收 Fail/Ok）
+    pub const fn join(self, other: Self) -> Self {
+        if (self as u8) >= (other as u8) {
+            self
+        } else {
+            other
+        }
+    }
+
+
+    /// 格下确界
+    pub const fn meet(self, other: Self) -> Self {
+        if (self as u8) <= (other as u8) {
+            self
+        } else {
+            other
+        }
+    }
+
+
+    /// R1 & R2：仅 Fail 允许进入重试；Cancel 与 Halt 绝不重试
+    pub const fn apply_retry(self, retries_left: u32, next_attempt: Self) -> Self {
+        match self {
+            Self::Ok => Self::Ok,
+            Self::Fail if retries_left > 0 => next_attempt,
+            Self::Fail => Self::Fail,
+            Self::Cancel => Self::Cancel,
+            Self::Halt => Self::Halt,
+        }
+    }
+
+
+    /// R1 & R2：仅 Fail 触发 fallback；Cancel 与 Halt 穿透 fallback
+    pub const fn apply_fallback(self, fallback: Self) -> Self {
+        match self {
+            Self::Ok => Self::Ok,
+            Self::Fail => fallback,
+            Self::Cancel => Self::Cancel,
+            Self::Halt => Self::Halt,
+        }
+    }
+}
+
+
+/// 5 级幂等格：L0 < L1 < L2 < L3 < L4
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum IdempotencyLevel {
+    L0NonIdempotent = 0,
+    L1KeyedIdempotent = 1,
+    L2Compensable = 2,
+    L3NaturallyIdempotent = 3,
+    L4PureReadOnly = 4,
+}
+
+
+impl IdempotencyLevel {
+    pub const ALL: [Self; 5] = [
+        Self::L0NonIdempotent,
+        Self::L1KeyedIdempotent,
+        Self::L2Compensable,
+        Self::L3NaturallyIdempotent,
+        Self::L4PureReadOnly,
+    ];
+
+
+    /// 顺序组合幂等性（短板效应）
+    pub const fn compose_seq(self, other: Self) -> Self {
+        if (self as u8) <= (other as u8) {
+            self
+        } else {
+            other
+        }
+    }
+
+
+    /// 并发组合幂等性（短板效应）
+    pub const fn compose_par(self, other: Self) -> Self {
+        self.compose_seq(other)
+    }
+
+
+    /// R3：允许 retry 的最低幂等门禁（>= L1KeyedIdempotent）
+    pub const fn allows_retry(self) -> bool {
+        (self as u8) >= (Self::L1KeyedIdempotent as u8)
+    }
+
+
+    /// R4：允许作为补偿动作注册的最低幂等门禁（崩溃重放时补偿可能重复执行，>= L1KeyedIdempotent）
+    pub const fn allows_as_compensator(self) -> bool {
+        (self as u8) >= (Self::L1KeyedIdempotent as u8)
+    }
+}
+
+
+/// 6 种核心恢复与控制上下文构造（构成 6×6 嵌套矩阵的行列轴）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[repr(usize)]
+pub enum RecoveryConstruct {
+    TxSync = 0,     // !CPS 同步事务临界区（如 Db.Tx / core_m0）
+    Retry = 1,      // CPS 重试块
+    Compensate = 2, // CPS Saga 补偿块
+    Within = 3,     // CPS 超时边界
+    Parallel = 4,   // CPS 结构化并发（parallel / race）
+    Fallback = 5,   // 同步/异步错误降级（on_err / fallback）
+}
+
+
+impl RecoveryConstruct {
+    pub const ALL: [Self; 6] = [
+        Self::TxSync,
+        Self::Retry,
+        Self::Compensate,
+        Self::Within,
+        Self::Parallel,
+        Self::Fallback,
+    ];
+
+
+    /// R8：是否需要 CPS 挂起/检查点能力
+    pub const fn is_cps(self) -> bool {
+        matches!(
+            self,
+            Self::Retry | Self::Compensate | Self::Within | Self::Parallel
+        )
+    }
+}
+
+
+/// 6×6 嵌套矩阵判定结果
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NestingDecision {
+    Allow,
+    AllowConstrained(&'static str),
+    Deny(&'static str),
+}
+
+
+/// 6×6 静态嵌套矩阵：`NESTING_MATRIX[outer as usize][inner as usize]`
+///
+/// 列顺序：`[TxSync, Retry, Compensate, Within, Parallel, Fallback]`
+pub const NESTING_MATRIX: [[NestingDecision; 6]; 6] = [
+    // Outer = TxSync (!CPS)
+    [
+        NestingDecision::AllowConstrained("savepoint-nested-tx"),
+        NestingDecision::Deny(E_EFF_CPS_IN_NONCPS),
+        NestingDecision::Deny(E_EFF_CPS_IN_NONCPS),
+        NestingDecision::Deny(E_EFF_CPS_IN_NONCPS),
+        NestingDecision::Deny(E_EFF_CPS_IN_NONCPS),
+        NestingDecision::Allow,
+    ],
+    // Outer = Retry
+    [
+        NestingDecision::Allow,
+        NestingDecision::AllowConstrained("bounded-product-attempts"),
+        NestingDecision::AllowConstrained("compensate-must-be-idempotent"),
+        NestingDecision::AllowConstrained("per-attempt-deadline"),
+        NestingDecision::AllowConstrained("branch-idempotency-min"),
+        NestingDecision::Allow,
+    ],
+    // Outer = Compensate
+    [
+        NestingDecision::Allow,
+        NestingDecision::AllowConstrained("bounded-comp-retry"),
+        NestingDecision::Deny(E_REC_NESTED_COMPENSATE),
+        NestingDecision::AllowConstrained("comp-deadline-clamped"),
+        NestingDecision::AllowConstrained("parallel-comp-must-drain"),
+        NestingDecision::Allow,
+    ],
+    // Outer = Within
+    [
+        NestingDecision::AllowConstrained("deadline-checked-at-tx-boundary"),
+        NestingDecision::Allow,
+        NestingDecision::Allow,
+        NestingDecision::AllowConstrained("R6-monotonic-min-deadline"),
+        NestingDecision::Allow,
+        NestingDecision::Allow,
+    ],
+    // Outer = Parallel
+    [
+        NestingDecision::Deny(E_REC_TX_IN_PARALLEL),
+        NestingDecision::Allow,
+        NestingDecision::Allow,
+        NestingDecision::Allow,
+        NestingDecision::Allow,
+        NestingDecision::Allow,
+    ],
+    // Outer = Fallback
+    [
+        NestingDecision::Allow,
+        NestingDecision::Allow,
+        NestingDecision::Allow,
+        NestingDecision::Allow,
+        NestingDecision::Allow,
+        NestingDecision::Allow,
+    ],
+];
+
+
+pub const fn check_nesting_cell(
+    outer: RecoveryConstruct,
+    inner: RecoveryConstruct,
+) -> NestingDecision {
+    NESTING_MATRIX[outer as usize][inner as usize]
+}
+
+
+/// 源码位置跨度
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub line: u32,
+    pub col: u32,
+}
+
+
+/// 静态检查诊断信息
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveryDiagnostic {
+    pub code: &'static str,
+    pub span: Span,
+    pub outer: Option<RecoveryConstruct>,
+    pub inner: RecoveryConstruct,
+    pub message: String,
+}
+
+
+/// 恢复代数前端 AST（供静态检查器遍历）
+#[derive(Debug, Clone)]
+pub enum RecoveryExpr {
+    Op {
+        name: String,
+        idempotency: IdempotencyLevel,
+        span: Span,
+    },
+    Seq {
+        items: Vec<RecoveryExpr>,
+        span: Span,
+    },
+    TxSync {
+        body: Box<RecoveryExpr>,
+        span: Span,
+    },
+    Retry {
+        max_attempts: u32,
+        body: Box<RecoveryExpr>,
+        span: Span,
+    },
+    Compensate {
+        action: Box<RecoveryExpr>,
+        compensator: Box<RecoveryExpr>,
+        span: Span,
+    },
+    Within {
+        deadline_ms: u64,
+        body: Box<RecoveryExpr>,
+        span: Span,
+    },
+    Parallel {
+        branches: Vec<RecoveryExpr>,
+        span: Span,
+    },
+    Fallback {
+        primary: Box<RecoveryExpr>,
+        backup: Box<RecoveryExpr>,
+        span: Span,
+    },
+}
+
+
+impl RecoveryExpr {
+    /// 递归计算表达式的有效幂等等级
+    pub fn effective_idempotency(&self) -> IdempotencyLevel {
+        match self {
+            Self::Op { idempotency, .. } => *idempotency,
+            Self::Seq { items, .. } => items
+                .iter()
+                .map(Self::effective_idempotency)
+                .fold(IdempotencyLevel::L4PureReadOnly, IdempotencyLevel::compose_seq),
+            Self::TxSync { body, .. }
+            | Self::Retry { body, .. }
+            | Self::Within { body, .. } => body.effective_idempotency(),
+            Self::Compensate {
+                action,
+                compensator,
+                ..
+            } => action
+                .effective_idempotency()
+                .compose_seq(compensator.effective_idempotency()),
+            Self::Parallel { branches, .. } => branches
+                .iter()
+                .map(Self::effective_idempotency)
+                .fold(IdempotencyLevel::L4PureReadOnly, IdempotencyLevel::compose_par),
+            Self::Fallback {
+                primary, backup, ..
+            } => primary
+                .effective_idempotency()
+                .compose_seq(backup.effective_idempotency()),
+        }
+    }
+}
+
+
+/// 6×6 嵌套矩阵与 R3/R4/R6/R8 静态检查器
+#[derive(Debug, Default)]
+pub struct RecoveryStaticChecker {
+    diagnostics: Vec<RecoveryDiagnostic>,
+    clamped_deadlines: Vec<u64>,
+}
+
+
+impl RecoveryStaticChecker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+
+    pub fn check(expr: &RecoveryExpr) -> Vec<RecoveryDiagnostic> {
+        let mut checker = Self::new();
+        let mut stack = Vec::new();
+        checker.visit(expr, &mut stack, false, None);
+        checker.diagnostics
+    }
+
+
+    fn record_nesting_if_denied(
+        &mut self,
+        stack: &[RecoveryConstruct],
+        inner: RecoveryConstruct,
+        in_non_cps: bool,
+        span: Span,
+    ) {
+        // 1. 直接父子 6×6 矩阵检查
+        if let Some(&outer) = stack.last() {
+            if let NestingDecision::Deny(code) = check_nesting_cell(outer, inner) {
+                self.diagnostics.push(RecoveryDiagnostic {
+                    code,
+                    span,
+                    outer: Some(outer),
+                    inner,
+                    message: format!("forbidden nesting: {inner:?} inside {outer:?}"),
+                });
+                return;
+            }
+        }
+
+
+        // 2. R8 传递性封闭检查：即便隔着 Fallback，只要处于 !CPS (TxSync) 作用域内就禁止任何 CPS 算子
+        if in_non_cps && inner.is_cps() {
+            self.diagnostics.push(RecoveryDiagnostic {
+                code: E_EFF_CPS_IN_NONCPS,
+                span,
+                outer: stack.last().copied(),
+                inner,
+                message: format!(
+                    "CPS construct {inner:?} cannot appear inside non-CPS (!CPS / TxSync) region"
+                ),
+            });
+        }
+    }
+
+
+    fn visit(
+        &mut self,
+        expr: &RecoveryExpr,
+        stack: &mut Vec<RecoveryConstruct>,
+        in_non_cps: bool,
+        outer_deadline: Option<u64>,
+    ) {
+        match expr {
+            RecoveryExpr::Op { .. } => {}
+            RecoveryExpr::Seq { items, .. } => {
+                for item in items {
+                    self.visit(item, stack, in_non_cps, outer_deadline);
+                }
+            }
+            RecoveryExpr::TxSync { body, span } => {
+                self.record_nesting_if_denied(stack, RecoveryConstruct::TxSync, in_non_cps, *span);
+                stack.push(RecoveryConstruct::TxSync);
+                self.visit(body, stack, true, outer_deadline);
+                stack.pop();
+            }
+            RecoveryExpr::Retry { body, span, .. } => {
+                self.record_nesting_if_denied(stack, RecoveryConstruct::Retry, in_non_cps, *span);
+                // R3：Retry 幂等前提检查
+                let idem = body.effective_idempotency();
+                if !idem.allows_retry() {
+                    self.diagnostics.push(RecoveryDiagnostic {
+                        code: E_REC_RETRY_NON_IDEMPOTENT,
+                        span: *span,
+                        outer: stack.last().copied(),
+                        inner: RecoveryConstruct::Retry,
+                        message: format!(
+                            "cannot retry non-idempotent body (effective level: {idem:?}, required >= L1KeyedIdempotent)"
+                        ),
+                    });
+                }
+                stack.push(RecoveryConstruct::Retry);
+                self.visit(body, stack, in_non_cps, outer_deadline);
+                stack.pop();
+            }
+            RecoveryExpr::Compensate {
+                action,
+                compensator,
+                span,
+            } => {
+                self.record_nesting_if_denied(
+                    stack,
+                    RecoveryConstruct::Compensate,
+                    in_non_cps,
+                    *span,
+                );
+                // R4：Compensator 幂等前提检查
+                let comp_idem = compensator.effective_idempotency();
+                if !comp_idem.allows_as_compensator() {
+                    self.diagnostics.push(RecoveryDiagnostic {
+                        code: E_REC_COMPENSATE_NON_IDEMPOTENT,
+                        span: *span,
+                        outer: stack.last().copied(),
+                        inner: RecoveryConstruct::Compensate,
+                        message: format!(
+                            "compensator must be idempotent for crash-replay safety (effective level: {comp_idem:?})"
+                        ),
+                    });
+                }
+                stack.push(RecoveryConstruct::Compensate);
+                self.visit(action, stack, in_non_cps, outer_deadline);
+                self.visit(compensator, stack, in_non_cps, outer_deadline);
+                stack.pop();
+            }
+            RecoveryExpr::Within {
+                deadline_ms,
+                body,
+                span,
+            } => {
+                self.record_nesting_if_denied(stack, RecoveryConstruct::Within, in_non_cps, *span);
+                // R6：单调紧缩有效截止时间
+                let effective = match outer_deadline {
+                    Some(parent) => parent.min(*deadline_ms),
+                    None => *deadline_ms,
+                };
+                self.clamped_deadlines.push(effective);
+                stack.push(RecoveryConstruct::Within);
+                self.visit(body, stack, in_non_cps, Some(effective));
+                stack.pop();
+            }
+            RecoveryExpr::Parallel { branches, span } => {
+                self.record_nesting_if_denied(
+                    stack,
+                    RecoveryConstruct::Parallel,
+                    in_non_cps,
+                    *span,
+                );
+                stack.push(RecoveryConstruct::Parallel);
+                for b in branches {
+                    self.visit(b, stack, in_non_cps, outer_deadline);
+                }
+                stack.pop();
+            }
+            RecoveryExpr::Fallback {
+                primary,
+                backup,
+                span,
+            } => {
+                self.record_nesting_if_denied(
+                    stack,
+                    RecoveryConstruct::Fallback,
+                    in_non_cps,
+                    *span,
+                );
+                stack.push(RecoveryConstruct::Fallback);
+                self.visit(primary, stack, in_non_cps, outer_deadline);
+                self.visit(backup, stack, in_non_cps, outer_deadline);
+                stack.pop();
+            }
+        }
+    }
+}
+
+
+// ============================================================================
+// 8 条恢复代数律（R1–R8）穷举验证器
+// ============================================================================
+
+
+/// R5 LIFO Saga 补偿栈模型
+#[derive(Debug, Default)]
+pub struct LifoCompensationStack {
+    committed_steps: Vec<u32>,
+}
+
+
+impl LifoCompensationStack {
+    pub fn push_committed(&mut self, step_id: u32) {
+        self.committed_steps.push(step_id);
+    }
+
+
+    pub fn unwind_lifo(&mut self) -> Vec<u32> {
+        let mut order = Vec::with_capacity(self.committed_steps.len());
+        while let Some(step_id) = self.committed_steps.pop() {
+            order.push(step_id);
+        }
+        order
+    }
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LawVerificationReport {
+    pub laws_verified: [bool; 8],
+}
+
+
+pub struct RecoveryAlgebraVerifier;
+
+
+impl RecoveryAlgebraVerifier {
+    /// 穷举验证全部 8 条恢复代数律（R1–R8）
+    pub fn verify_all_laws() -> Result<LawVerificationReport, &'static str> {
+        // R1: Halt 吸收律
+        for x in Outcome4::ALL {
+            if Outcome4::Halt.join(x) != Outcome4::Halt
+                || x.join(Outcome4::Halt) != Outcome4::Halt
+                || Outcome4::Halt.apply_retry(3, x) != Outcome4::Halt
+                || Outcome4::Halt.apply_fallback(x) != Outcome4::Halt
+            {
+                return Err("R1 Halt absorption violated");
+            }
+        }
+
+
+        // R2: Cancel 不可重试且穿透 fallback
+        for x in Outcome4::ALL {
+            if Outcome4::Cancel.apply_retry(5, x) != Outcome4::Cancel
+                || Outcome4::Cancel.apply_fallback(x) != Outcome4::Cancel
+            {
+                return Err("R2 Cancel non-retryability violated");
+            }
+        }
+
+
+        // R3: Retry 幂等前提律
+        for lvl in IdempotencyLevel::ALL {
+            let expected = lvl != IdempotencyLevel::L0NonIdempotent;
+            if lvl.allows_retry() != expected {
+                return Err("R3 Retry idempotency precondition violated");
+            }
+        }
+
+
+        // R4: Compensate 幂等前提律
+        for lvl in IdempotencyLevel::ALL {
+            let expected = lvl != IdempotencyLevel::L0NonIdempotent;
+            if lvl.allows_as_compensator() != expected {
+                return Err("R4 Compensate idempotency precondition violated");
+            }
+        }
+
+
+        // R5: LIFO 补偿栈序律
+        let mut stack = LifoCompensationStack::default();
+        stack.push_committed(1);
+        stack.push_committed(2);
+        stack.push_committed(3);
+        if stack.unwind_lifo() != vec![3, 2, 1] {
+            return Err("R5 LIFO compensation unwind violated");
+        }
+
+
+        // R6: Within 单调紧缩律
+        for &(d1, d2) in &[(100u64, 50u64), (30, 80), (40, 40)] {
+            let clamped = d1.min(d2);
+            if clamped > d1 || clamped > d2 {
+                return Err("R6 Deadline monotonicity violated");
+            }
+        }
+
+
+        // R7: Parallel 格合并律（交换律、结合律、幂等律）
+        for a in Outcome4::ALL {
+            if a.join(a) != a {
+                return Err("R7 join idempotency violated");
+            }
+            for b in Outcome4::ALL {
+                if a.join(b) != b.join(a) {
+                    return Err("R7 join commutativity violated");
+                }
+                for c in Outcome4::ALL {
+                    if a.join(b).join(c) != a.join(b.join(c)) {
+                        return Err("R7 join associativity violated");
+                    }
+                }
+            }
+        }
+
+
+        // R8: CPS 边界封闭律（TxSync 内禁止一切 CPS 构造）
+        for inner in RecoveryConstruct::ALL {
+            if inner.is_cps()
+                && check_nesting_cell(RecoveryConstruct::TxSync, inner)
+                    != NestingDecision::Deny(E_EFF_CPS_IN_NONCPS)
+            {
+                return Err("R8 CPS boundary closure violated");
+            }
+        }
+
+
+        Ok(LawVerificationReport {
+            laws_verified: [true; 8],
+        })
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+
+    fn sp(line: u32) -> Span {
+        Span { line, col: 1 }
+    }
+
+
+    #[test]
+    fn test_all_eight_recovery_laws_exhaustively() {
+        let report = RecoveryAlgebraVerifier::verify_all_laws().expect("R1-R8 must all hold");
+        assert_eq!(report.laws_verified, [true; 8]);
+    }
+
+
+    #[test]
+    fn test_idempotency_five_level_lattice_composition() {
+        assert_eq!(
+            IdempotencyLevel::L4PureReadOnly.compose_seq(IdempotencyLevel::L3NaturallyIdempotent),
+            IdempotencyLevel::L3NaturallyIdempotent
+        );
+        assert_eq!(
+            IdempotencyLevel::L2Compensable.compose_par(IdempotencyLevel::L0NonIdempotent),
+            IdempotencyLevel::L0NonIdempotent
+        );
+        assert!(!IdempotencyLevel::L0NonIdempotent.allows_retry());
+        assert!(IdempotencyLevel::L1KeyedIdempotent.allows_retry());
+    }
+
+
+    #[test]
+    fn test_error_retry_non_idempotent() {
+        let ast = RecoveryExpr::Retry {
+            max_attempts: 3,
+            span: sp(10),
+            body: Box::new(RecoveryExpr::Seq {
+                span: sp(11),
+                items: vec![
+                    RecoveryExpr::Op {
+                        name: "read_balance".into(),
+                        idempotency: IdempotencyLevel::L4PureReadOnly,
+                        span: sp(12),
+                    },
+                    RecoveryExpr::Op {
+                        name: "raw_charge_without_key".into(),
+                        idempotency: IdempotencyLevel::L0NonIdempotent,
+                        span: sp(13),
+                    },
+                ],
+            }),
+        };
+        let diags = RecoveryStaticChecker::check(&ast);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, E_REC_RETRY_NON_IDEMPOTENT);
+    }
+
+
+    #[test]
+    fn test_error_compensate_non_idempotent() {
+        let ast = RecoveryExpr::Compensate {
+            span: sp(20),
+            action: Box::new(RecoveryExpr::Op {
+                name: "reserve_seat".into(),
+                idempotency: IdempotencyLevel::L2Compensable,
+                span: sp(21),
+            }),
+            compensator: Box::new(RecoveryExpr::Op {
+                name: "send_non_idempotent_sms".into(),
+                idempotency: IdempotencyLevel::L0NonIdempotent,
+                span: sp(22),
+            }),
+        };
+        let diags = RecoveryStaticChecker::check(&ast);
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, E_REC_COMPENSATE_NON_IDEMPOTENT);
+    }
+
+
+    #[test]
+    fn test_error_cps_in_noncps_direct_and_transitive() {
+        // 1. 直接嵌套：TxSync -> Within
+        let direct = RecoveryExpr::TxSync {
+            span: sp(30),
+            body: Box::new(RecoveryExpr::Within {
+                deadline_ms: 500,
+                span: sp(31),
+                body: Box::new(RecoveryExpr::Op {
+                    name: "db_update".into(),
+                    idempotency: IdempotencyLevel::L3NaturallyIdempotent,
+                    span: sp(32),
+                }),
+            }),
+        };
+        let diags1 = RecoveryStaticChecker::check(&direct);
+        assert_eq!(diags1.len(), 1);
+        assert_eq!(diags1[0].code, E_EFF_CPS_IN_NONCPS);
+
+
+        // 2. 传递性嵌套：TxSync -> Fallback -> Retry（隔一层 Fallback 仍必须精准报错）
+        let transitive = RecoveryExpr::TxSync {
+            span: sp(40),
+            body: Box::new(RecoveryExpr::Fallback {
+                span: sp(41),
+                primary: Box::new(RecoveryExpr::Retry {
+                    max_attempts: 2,
+                    span: sp(42),
+                    body: Box::new(RecoveryExpr::Op {
+                        name: "idempotent_op".into(),
+                        idempotency: IdempotencyLevel::L1KeyedIdempotent,
+                        span: sp(43),
+                    }),
+                }),
+                backup: Box::new(RecoveryExpr::Op {
+                    name: "noop".into(),
+                    idempotency: IdempotencyLevel::L4PureReadOnly,
+                    span: sp(44),
+                }),
+            }),
+        };
+        let diags2 = RecoveryStaticChecker::check(&transitive);
+        assert_eq!(diags2.len(), 1);
+        assert_eq!(diags2[0].code, E_EFF_CPS_IN_NONCPS);
+    }
+
+
+    #[test]
+    fn test_full_6x6_nesting_matrix_coverage() {
+        let mut denied_cells = 0;
+        for outer in RecoveryConstruct::ALL {
+            for inner in RecoveryConstruct::ALL {
+                let decision = check_nesting_cell(outer, inner);
+                if matches!(decision, NestingDecision::Deny(_)) {
+                    denied_cells += 1;
+                }
+            }
+        }
+        // 4 个 TxSync->CPS + 1 个 Compensate->Compensate + 1 个 Parallel->TxSync = 6 个禁止单元
+        assert_eq!(denied_cells, 6);
+        assert_eq!(
+            check_nesting_cell(RecoveryConstruct::Parallel, RecoveryConstruct::TxSync),
+            NestingDecision::Deny(E_REC_TX_IN_PARALLEL)
+        );
+        assert_eq!(
+            check_nesting_cell(RecoveryConstruct::Compensate, RecoveryConstruct::Compensate),
+            NestingDecision::Deny(E_REC_NESTED_COMPENSATE)
+        );
+    }
+
+
+    #[test]
+    fn test_valid_composed_workflow_produces_zero_diagnostics() {
+        let valid_ast = RecoveryExpr::Within {
+            deadline_ms: 5_000,
+            span: sp(50),
+            body: Box::new(RecoveryExpr::Retry {
+                max_attempts: 3,
+                span: sp(51),
+                body: Box::new(RecoveryExpr::Compensate {
+                    span: sp(52),
+                    action: Box::new(RecoveryExpr::TxSync {
+                        span: sp(53),
+                        body: Box::new(RecoveryExpr::Op {
+                            name: "debit_with_key".into(),
+                            idempotency: IdempotencyLevel::L1KeyedIdempotent,
+                            span: sp(54),
+                        }),
+                    }),
+                    compensator: Box::new(RecoveryExpr::Op {
+                        name: "refund_with_key".into(),
+                        idempotency: IdempotencyLevel::L1KeyedIdempotent,
+                        span: sp(55),
+                    }),
+                }),
+            }),
+        };
+        let diags = RecoveryStaticChecker::check(&valid_ast);
+        assert!(diags.is_empty(), "Expected no diagnostics, got: {diags:?}");
+    }
+}

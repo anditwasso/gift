@@ -1,3 +1,4 @@
+// @spec(SPEC-M5)
 #![forbid(unsafe_code)]
 
 //! Gate 64: Gift 唯一单仓融合、完整前端 (`FE-01..FE-07`)、世界轮子与 BLAKE3 `docs-sync` 全链路门禁。
@@ -271,8 +272,8 @@ fn gate64_4_live_docs_sync_verify_ssot_and_blake3_out_of_sync_detection() {
         "real monorepo docs-sync --verify-ssot failed:\nstdout: {stdout}\nstderr: {stderr}"
     );
     assert!(stdout.contains(r#""sync_status": "IN_SYNC""#));
-    assert!(stdout.contains(r#""total_specs": 6"#));
-    assert!(stdout.contains(r#""total_lean_modules": 50"#));
+    assert!(stdout.contains(r#""total_specs": 11"#));
+    assert!(stdout.contains(r#""total_lean_modules": 57"#));
 
     let llms = fs::read_to_string(root.join("llms.txt")).expect("read llms.txt");
     assert!(gift_cli::ssot_sync::estimate_llm_tokens(&llms) < 800);

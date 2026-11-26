@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Gift v1.0 **Bounded Loops & Fused `|>` Pipeline Lowering** to Zero-Alloc Rust Iterators.
 //!

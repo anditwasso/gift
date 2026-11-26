@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Whole-Program Reachability & Rust-0 Dead-Code / Unused-Binding Hygiene Pass.
 //!

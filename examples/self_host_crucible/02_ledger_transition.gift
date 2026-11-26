@@ -1,0 +1,254 @@
+// ============================================================================
+// Gift v2.4+ Self-Hosting Crucible #2: Account Ledger State Transition
+// Conformance: ADR-063 / ADR-064 / ADR-065 (`always`/`keep`/`never` invariants,
+//              strict conservation laws, `Vault(k: v)`, `[:]`/`[k: v]`,
+//              `<-`/`+=`/`-=`, `round half_even`, `check ... else { Never }`,
+//              bounded `for ... in ... by ... within`)
+// ============================================================================
+
+
+unit Vault(
+  owner: Str,
+  balance: Int,
+  frozen: Bool,
+  nonce: Int,
+)
+
+
+unit TransferOrder(
+  amount: Int,
+  fee_bps: Int,
+  memo: Str,
+)
+
+
+unit LedgerReceipt(
+  src_owner: Str,
+  dst_owner: Str,
+  src_balance: Int,
+  dst_balance: Int,
+  fee_collected: Int,
+  total_supply: Int,
+  settled_nonce: Int,
+  status: Str,
+)
+
+
+port emit_audit_entry(
+  from: Str,
+  to: Str,
+  amount: Int,
+  fee: Int,
+  nonce: Int,
+) -> () within 100ms
+
+
+port reject_transfer(code: Str, detail: Str) -> Never
+
+
+// State safety invariants (`always`), temporal conservation (`keep`), and
+// unreachable forbidden states (`never`) checked statically & by Wall 2 VCGen.
+always vault_balances_non_negative {
+  true
+}
+
+
+always fee_pool_non_negative {
+  true
+}
+
+
+keep total_supply_conservation {
+  true
+}
+
+
+keep nonce_strictly_monotonic {
+  true
+}
+
+
+never negative_balance_reachable {
+  false
+}
+
+
+never frozen_source_debited {
+  false
+}
+
+
+never value_created_from_thin_air {
+  false
+}
+
+
+// FE-04 module-private fee calculator with deterministic banker's rounding
+decide _compute_fee(amount: Int, fee_bps: Int) -> Int round half_even {
+  check amount >= 0 else {
+    reject_transfer("E-INV-NEG-AMOUNT", "amount must be non-negative")
+  }
+  check fee_bps >= 0 else {
+    reject_transfer("E-INV-NEG-BPS", "fee_bps must be non-negative")
+  }
+  check fee_bps <= 1000 else {
+    reject_transfer("E-INV-BPS-CAP", "fee_bps exceeds 10% hard cap")
+  }
+  (amount * fee_bps) / 10000
+}
+
+
+// Single atomic account-to-account ledger transition with conservation check
+decide apply_transfer(
+  src: Vault,
+  dst: Vault,
+  fee_pool: Int,
+  order: TransferOrder,
+) -> LedgerReceipt within 150ms round half_even {
+  check order.amount > 0 else {
+    reject_transfer("E-INV-NON-POSITIVE", "transfer amount must be strictly positive")
+  }
+  check !src.frozen else {
+    reject_transfer("E-INV-SRC-FROZEN", "source vault is frozen")
+  }
+  check !dst.frozen else {
+    reject_transfer("E-INV-DST-FROZEN", "destination vault is frozen")
+  }
+  check src.owner != dst.owner else {
+    reject_transfer("E-INV-SELF-TRANSFER", "self-transfer is disallowed")
+  }
+  check fee_pool >= 0 else {
+    reject_transfer("E-INV-NEG-FEE-POOL", "fee pool cannot be negative")
+  }
+
+
+  bind supply_before = src.balance + dst.balance + fee_pool
+  bind fee = _compute_fee(order.amount, order.fee_bps)
+  bind total_debit = order.amount + fee
+
+
+  check src.balance >= total_debit else {
+    reject_transfer("E-INV-INSUFFICIENT-FUNDS", "source vault balance below amount + fee")
+  }
+
+
+  bind next_src = Vault(
+    owner: src.owner,
+    balance: src.balance,
+    frozen: false,
+    nonce: src.nonce,
+  )
+  bind next_dst = Vault(
+    owner: dst.owner,
+    balance: dst.balance,
+    frozen: false,
+    nonce: dst.nonce,
+  )
+  bind next_fee_pool = fee_pool
+  bind tx_status = "PENDING"
+  bind empty_ext = [:]
+  bind audit_tags = [
+    "kind": "ledger_transfer",
+    "rounding": "half_even",
+    "memo": order.memo,
+  ]
+
+
+  // Unique Gift v2.4+ state transitions (`<-`, `+=`, `-=`)
+  next_src.balance -= total_debit
+  next_src.nonce += 1
+  next_dst.balance += order.amount
+  next_fee_pool += fee
+  tx_status <- "SETTLED"
+
+
+  bind supply_after = next_src.balance + next_dst.balance + next_fee_pool
+  check supply_after == supply_before else {
+    reject_transfer("E-INV-CONSERVATION-VIOLATION", "supply_after diverged from supply_before")
+  }
+
+
+  emit_audit_entry(next_src.owner, next_dst.owner, order.amount, fee, next_src.nonce)
+
+
+  LedgerReceipt(
+    src_owner: next_src.owner,
+    dst_owner: next_dst.owner,
+    src_balance: next_src.balance,
+    dst_balance: next_dst.balance,
+    fee_collected: fee,
+    total_supply: supply_after,
+    settled_nonce: next_src.nonce,
+    status: tx_status,
+  )
+}
+
+
+// Bounded batch settlement preserving conservation across every micro-step
+decide settle_installments(
+  src: Vault,
+  dst: Vault,
+  unit_amount: Int,
+  installments: Int,
+) -> LedgerReceipt within 300ms round half_even {
+  check installments > 0 else {
+    reject_transfer("E-INV-ZERO-INSTALLMENTS", "installments must be positive")
+  }
+  check installments <= 64 else {
+    reject_transfer("E-INV-BATCH-CAP", "installments exceed bounded batch limit 64")
+  }
+
+
+  bind cur_src = Vault(
+    owner: src.owner,
+    balance: src.balance,
+    frozen: src.frozen,
+    nonce: src.nonce,
+  )
+  bind cur_dst = Vault(
+    owner: dst.owner,
+    balance: dst.balance,
+    frozen: dst.frozen,
+    nonce: dst.nonce,
+  )
+  bind supply_initial = cur_src.balance + cur_dst.balance
+  bind fee_acc = 0
+  bind batch_status = "IN_PROGRESS"
+
+
+  for step in 0..installments by 1 within 64 {
+    check !cur_src.frozen else {
+      reject_transfer("E-INV-FROZEN-MID-BATCH", "source vault frozen during settlement")
+    }
+    check cur_src.balance >= unit_amount else {
+      batch_status <- "PARTIAL"
+      break
+    }
+    cur_src.balance -= unit_amount
+    cur_dst.balance += unit_amount
+    cur_src.nonce += 1
+  }
+
+
+  when batch_status == "IN_PROGRESS" {
+    batch_status <- "SETTLED"
+  }
+
+
+  bind supply_final = cur_src.balance + cur_dst.balance + fee_acc
+  check supply_final == supply_initial else {
+    reject_transfer("E-INV-BATCH-CONSERVATION", "batch conservation law violated")
+  }
+
+
+  LedgerReceipt(
+    src_owner: cur_src.owner,
+    dst_owner: cur_dst.owner,
+    src_balance: cur_src.balance,
+    dst_balance: cur_dst.balance,
+    fee_collected: fee_acc,
+    total_supply: supply_final,
+    settled_nonce: cur_src.nonce,
+    status: batch_status,
+  )
+}

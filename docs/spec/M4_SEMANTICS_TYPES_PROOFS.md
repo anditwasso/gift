@@ -6,63 +6,35 @@ discipline: Verification/TypeTheory-Numerics-Security
 axis: Soundness-Honesty
 ---
 
-# M4 · 静态语义、自动证明与诚实边界规约（$\text{HIR} \to \text{Verified CoreIR}$）
+# M4 · 静态语义、两相证明、安全与独立 Wall 2 规约（$\text{HIR} \to \text{Verified CoreIR}$）
 
-> **覆盖单元**：完整前端设计第 12–16 单元（隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)），定型 `FE-04` 边界契约防火墙、Maranget 决策树、`FE-05` $N$ 元守恒位宽防崖与 `QF_NIA` 诚实边界、并发恢复格及零泄漏诊断。
+> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，覆盖 `G-08`–`G-18`。
 
----
+## 1. 两相严格解耦、边界防火墙与参数自由定理
+1. **Phase 1（零 SMT 可判定结构合一）**：双向 Rank-1 HM + 效应行 + 结构纯能力约束 `T: { ... }`（与脏 `port` 彻底解耦）+ 禁多态递归 + 禁运行期 `Any`/反射（`E-TYP-NO-RUNTIME-TYPE-INSPECT`，保全雷诺兹免费定理），绝不调用 SMT，保证亚 50ms 响应。
+2. **Phase 2（伽罗瓦抽象解释 + Wall 1/2）**：在 Phase 1 定型后的单态 MIR 上运行 `Karr ⊗ Octagon ⊗ Interval`、依赖区间索引擦除（`E-VER-INDEX-UNPROVED`）与 `GFC1 v2` 证明。
+3. **`FE-04` 错误半径 $= 1$**：`port` 与导出实体公开签名强制显式类型（`E-TYPE-BOUNDARY-SIGNATURE-REQUIRED`）；唯一变体错误由 `?` 自动上抬，零 `From` 样板。
 
-## 单元 12 · `FE-04` 边界契约防火墙、Rank-1 HM 与禁多态递归
+## 2. 跨特性安全防线（5 大有界半格闭合）
+- **作用域闭包非逃逸**：捕获局部 `port`/`bind` 的闭包严禁逃逸出作用域（`E-EFF-CLOSURE-ESCAPE`）；
+- **跨挂起 `StaleView` 衰减**：跨越可挂起 `port` 的实体绑定自动衰减为 `StaleView<E>`（`E-TYP-STALE-AFTER-SUSPEND`）；
+- **插值污点同态**：`Secret<T>` 严禁进入字符串插值（`E-SEC-SECRET-IN-INTERP`）；`Untrusted<T>` 插值结果自动染毒为 `Untrusted<Text>`；
+- **事务不变式原子性与帧规则**：实体变迁一旦开始字段跃迁，在不变式闭合前静态禁绝可观察外部 `port` 与重入调用（`E-VER-INVARIANT-BROKEN-AT-CALL`）；仅重验写足迹相交律法（分离逻辑帧规则）；
+- **`match` 守卫只读借用**：`when` 守卫内绑定变量仅授予共享不可变借用，杜绝部分移动。
 
-1. **私有因果规则 100% 零标注推导**：
-   采用 Rank-1 Hindley–Milner 合一（`Gift32`）与 Pierce–Turner / Dunfield–Krishnaswami 双向类型检查，配合实例化深度预算（`E-TYP-INST-LIMIT`），全部私有规则零手工类型标注。
-2. **端口与导出实体强制显式签名（`E-TYPE-BOUNDARY-SIGNATURE-REQUIRED`）**：
-   所有 `port` 成员签名与所有导出 `entity` 公共变迁/构造签名**必须显式声明参数类型及非单元返回类型**；缺失时立即报错 **`E-TYPE-BOUNDARY-SIGNATURE-REQUIRED`**。该防火墙将类型推导错误严格截断在单函数内部（Wadler 攻击 2 闭环，`Gift50` 与 `Gift32` 桥接证明错误半径 $= 1$），并支撑 `GFI1` `sig_hash` 早停。
-3. **静默禁止多态递归（`E-TYP-POLY-RECURSION`）**：
-   静态检测递归调用链中的非同构类型参数扩张并直接拒止，保证单态化必终止。
+## 3. 数值、量纲、$N$ 元守恒布局与 `QF_NIA` 诚实边界
+- $\mathbb{Z}^k$ 量纲编译期消去；`Decimal` 强制 `I256` 单舍入 `round` 与显式分账余数守恒；
+- $N$ 元（$n \ge 3$）守恒自动合成 `u8..i128`，按对齐降序排列实现零内部填充最小 `#[repr(C)]` 体积；Zone A 相对 `schema.lock` 位宽拓宽在 `--strict` 下硬拦截（`E-OWN-LAYOUT-WIDENED`）；
+- 非线性越界触发 `HB-01`（`E-VER-NONLINEAR-UNPROVED`），绝不伪造证明。
 
----
+## 4. `decide` 防洗白与独立 Wall 2 审验最终 `.rs`
+- 证据格单调交 $\text{Ev}(f) = \text{SelfEv}(f) \sqcap \bigsqcap \text{Ev}(g)$ 封死传递 `decide` 洗白（`E-VER-PROOF-LAUNDERING`）；
+- 独立极小 Wall 2 验证器（`crates/gift-kernel-checker/src/rust0_ast_verifier.rs`）直接核验最终生成的 Rust-0 `.rs` 文本与 `GFC1 v2` 证书，将前端彻底移出 TCB。
 
-## 单元 13 · Maranget 决策树模式穷尽与冗余消除
-
-全部 `match` 表达式经 DAG 共享 Maranget 模式矩阵引擎编译（`pattern_decision_tree.rs`、`Gift28`）：
-- 未覆盖分支发射 **`E-TYP-NON-EXHAUSTIVE`** 并附具体反例见证构造子；
-- 死分支/重复分支发射 **`E-TYP-UNREACHABLE-ARM`**；
-- 带 `when` 守卫的模式分支按确定性顺序生成回溯测试矩阵。
-
----
-
-## 单元 14 · `FE-05` 位宽防崖、$N$ 元守恒推演与诚实 `QF_NIA` 边界
-
-1. **自由阿贝尔群 $\mathbb{Z}^k$ 量纲代数与单次舍入 `Decimal`**：
-   量纲检查在编译期纯静态消去（`Gift08`/`Gift35`），零运行开销；`Decimal` 强制单次明确 `round(...)` 精度界定；浮点计算隔离在 Zone C `TotalF64`。
-2. **$N$ 元（$n \ge 3$）Karr 仿射 $\otimes$ 模板多面体 $\otimes$ Octagon 守恒位宽收缩**：
-   针对 `always f_i >= 0` 且满足线性守恒律 `keep f_1 + f_2 + ... + f_n <= M`（或 `== M`，含 3 方托管、4 方清算等 $n \ge 3$ 实体），联合域精确推导出每个字段上界 $f_i \le M$（`Gift49` 证明 $n \ge 3$ 健全性及 3 方 `u8` / 4 方 `u16` 定理），自动生成按对齐降序排列的 `#[repr(C)]` `u8`/`u16`/`u32`/`u64`/`i128` 紧凑内存布局（实测省 $7500$–$9375\text{ bps}$）。
-3. **防崖双重哨兵**：
-   - 当字段越过 `port` 边界的推断值域超出锁定线协议/边界位宽时，硬报 **`E-RANGE-PORT-OVERFLOW`** 并阻断构建。
-   - 当热路径实体结构体相对 `schema.lock` 发生位宽或字节体积拓宽时，主动比对 `schema.lock` 并发射 **`W-OWN-LAYOUT-WIDENED`** 告警，杜绝静默缓存行越界。
-4. **诚实非线性（`QF_NIA`）边界（`HB-01`）**：
-   变量相乘/相除等非线性表达式若无法通过线性多面体定界，**拒绝伪造无溢出证明**（`E-VER-NONLINEAR-UNPROVED`），强制要求显式前置守卫、调用 `round(...)` 或显式 `decide "..."` 审批。
-
----
-
-## 单元 15 · 并发、超时（`within`）、流式管道与 4 态恢复格 + IFC/TINI
-
-基于无染色 `PersistedCps<S>` 降低异步/持久状态机：支持 `within` 确定性超时、`|>` 有界背压流管道、统一 4 态恢复格（`Ok | DomainErr | Retryable | FatalUnknown`，无损映射核心格 `Ok ⊑ Fail ⊑ Cancel ⊑ Halt`），以及全路径 Mode 3 `Secret<T>` / `Untrusted<T>` 信息流无干涉检查（`Gift07`、`gift-security`）。
-
----
-
-## 单元 16 · `decide` 4 阶段生命周期、QuickXplain/MARCO MUS 与零泄漏诊断防火墙
-
-- `decide "决策依据"` 按 4 阶段演化：`Draft（草稿） -> Guarded（带守卫） -> Verified（已证明替换） -> Sealed（已审计签章）`；`--strict` 发布门禁默认拦截未消解的 `Draft`/`decide`。
-- 约束冲突经 QuickXplain + 有界 MARCO MUS（`Gift31`）提取最小不可满足核心并经 `GFTSPAN1` 精确定位至源码；8 前缀 / 65 诊断码（及前端规范扩展码）严格屏蔽内部 `.rs` 路径、Rust IR 行号及学术黑话，统一生成 SARIF 2.1.0。
-
----
-
-## 知识图谱关联边（Knowledge Graph Edges）
+## 知识图谱关联边
 - `[depends_on]` $\to$ [SPEC-M3 名称与模块层](./M3_SCOPE_MODULE_EDITION.md)
-- `[refines]` $\to$ [ADR-059 FE-04 边界契约防火墙](../adr/ADR-059_FE04_BOUNDARY_CONTRACT_FIREWALL.md)
-- `[refines]` $\to$ [ADR-060 FE-05 N元守恒位宽与QFNIA诚实边界](../adr/ADR-060_FE05_NARY_CONSERVATION_BITWIDTH_AND_QFNIA_HONESTY.md)
-- `[proves]` $\to$ `proofs/lean4/Gift49_OmegaElaborationSoundness.lean` (`@spec(SPEC-M4)`)
-- `[proves]` $\to$ `proofs/lean4/Gift50_FrontEndLocalityAndContracts.lean` (`@spec(SPEC-M4)`)
-- `[refines]` $\to$ `crates/gift-v1-frontend/src/omega_stage6_bitwidth_bridge.rs` (`@spec(SPEC-M4)`)
+- `[proves]` $\to$ `proofs/lean4/Gift52_ParadigmSeamAndControlClosure.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift53_NoetherFrameAndAtomicityProof.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift54_Wall2Rust0AndEvidenceLattice.lean`
+- `[refines]` $\to$ `crates/gift-kernel-checker/src/rust0_ast_verifier.rs`
+- `[refines]` $\to$ `crates/gift-v1-frontend/src/final_paradigm_checker.rs`

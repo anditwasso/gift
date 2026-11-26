@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 //! Typed MIR / SSA Middle-End IR and Fixed-Point Optimizer.
 //!
 //! Provides a pure-`std`, zero-`unsafe`, deterministic (`BTreeMap`/`BTreeSet`)

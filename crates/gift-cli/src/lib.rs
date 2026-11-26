@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! `gift-cli`: Unified `giftc` compiler, VM runner, Rust-0 builder, Wall 2 `GFC1`
 //! proof verifier, and 7-crate `doctor` self-verification library for Pure Unified Gift v1.0.
 
+pub mod llm_compact_diag;
 pub mod lsp_v1_server;
 pub mod ops_repro;
 pub mod docs_publisher;
@@ -1498,3 +1500,10 @@ main() = match Status.Closed {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+pub mod migrate_v24;
+
+pub mod fmt_and_doctor;
+
+pub mod ssot_sync_v27;
+pub mod v27_cli_dispatch;

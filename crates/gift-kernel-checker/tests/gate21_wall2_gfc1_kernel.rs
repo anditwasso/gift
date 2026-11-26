@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 use gift_kernel_checker::{
     GFC1_V2_MAGIC, GfcFormula, GfcProofDag, GfcRule, GfcStep, GfcTerm, GfcVerifyError,
     verify_gfc1_proof,

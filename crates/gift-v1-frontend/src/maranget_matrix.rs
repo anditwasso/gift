@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Nested Maranget Pattern-Matrix Exhaustiveness & Redundancy Checker for Gift v1.0.
 //!

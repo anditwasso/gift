@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! End-to-End Formal Verification & Static Evidence-Passing Audit for Gift v1.0
 //! Algebraic Effect Rows across the 6-Stage Single Spine.

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Gift v1.0 Built-in Collections & Error-Sum Lifting (`| ..SubErr`) Rust-0 Lowering.
 //!

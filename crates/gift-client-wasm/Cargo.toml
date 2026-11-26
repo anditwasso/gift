@@ -1,0 +1,14 @@
+[package]
+name = "gift-client-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "Gift SPEC-M6 no_std <16 KiB shared validator & StaleView<E> 4-state machine"
+license = "Apache-2.0"
+
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+
+[dependencies]
+# 零外部依赖：确保 wasm32-unknown-unknown 产物严格 < 16 KiB

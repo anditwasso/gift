@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Zero-downtime schema evolution, typestate remapping, and persisted-CPS epoch migration.
 

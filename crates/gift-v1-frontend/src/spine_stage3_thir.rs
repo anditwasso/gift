@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Stage 2 -> Stage 3 Single-Spine THIR Checker (`spine_stage3_thir`).
 //!

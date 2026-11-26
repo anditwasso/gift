@@ -1,3 +1,4 @@
+// @spec(SPEC-M5)
 //! Gate 57 (Milestone 66 — Phase D++ Full-Universe Convergence):
 //! - 200-case generic/polymorphic `.gift` combinatorial fuzzer + 25-case live `rustc -O3 -D warnings` bit-exact differential batch
 //! - 5-module Diamond DAG workspace + 40-sequence `GFI1` incremental early-cutoff / signature-recheck fuzzer

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Zero-Drift Polyglot SDK & API Contract Generation (`giftc bindgen`) for Gift v1.0.
 //!

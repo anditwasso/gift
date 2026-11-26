@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Deterministic `SplitMix64`-driven Fixed-Point `Decimal` & Civil-Safe SI `Duration`
 //! Combinatorial Fuzzer, 3-Way Single-Spine Oracle, and Live

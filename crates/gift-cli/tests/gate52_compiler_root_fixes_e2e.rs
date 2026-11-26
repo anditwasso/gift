@@ -1,3 +1,4 @@
+// @spec(SPEC-M5)
 #![forbid(unsafe_code)]
 
 //! Gate 52: End-to-End Verification of All 10 M61 Compiler Root-Fix Engines.

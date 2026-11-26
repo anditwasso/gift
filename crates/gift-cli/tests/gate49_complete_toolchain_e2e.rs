@@ -1,3 +1,4 @@
+// @spec(SPEC-M5)
 #![forbid(unsafe_code)]
 
 //! Gate 49: Complete Gift v1.0 World-Standard Toolchain End-to-End Integration Gate.

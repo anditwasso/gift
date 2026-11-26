@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Multi-Target Deployment Codegen for Gift v1.0:
 //! 1. **Wasm / Edge (`wasm32-wasip2` Component Model WIT + Zero-WASI 5-cap Policy JSON)**

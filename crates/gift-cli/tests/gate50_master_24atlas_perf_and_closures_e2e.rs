@@ -1,3 +1,4 @@
+// @spec(SPEC-M5)
 #![forbid(unsafe_code)]
 
 //! Gate 50: Master 24-Diagram Native SVG Atlas, Unified Deep Check, Multi-File Workspace Build,

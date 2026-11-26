@@ -1,3 +1,4 @@
+// @spec(SPEC-M5)
 //! Gate 59 (Milestone 68 — Phase Ω Full-Feature Intersection & Reproducible Convergence):
 //! - 500-case "Everything-At-Once" 10-dimension master fuzzer + 25-case live `rustc -O3 -D warnings` diff
 //! - 80-case cross-module generic workspace fuzzer + 15-case live `rustc -O3 -D warnings` diff

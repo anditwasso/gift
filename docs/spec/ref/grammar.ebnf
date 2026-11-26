@@ -1,0 +1,78 @@
+// Gift v2.4+ (ADR-063 / ADR-064) Frozen Single-Mode { ... } LL(1) Grammar
+// Version: 2.7.0
+// SSOT Alignment:
+//   - crates/gift-v1-frontend/src/unified_cst.rs (42 core productions + 2 left-factored BracketLit tails = 44)
+//   - proofs/lean4/Gift14_Complete44LL1Grammar.lean (44-production kernel-verified LL(1) grammar, 14 frozen global keywords)
+//   - crates/gift-cli/src/ssot_sync.rs (Gate D: validate_ebnf)
+//
+// Constraints:
+//   - Strict single-token lookahead LL(1): zero backtracking, zero peek2()
+//   - Single block delimiter mode: '{' ... '}' only (colon indentation blocks forbidden: E-SYN-BLOCK-BRACE-ONLY)
+//   - 14 frozen global keywords: always, keep, never, when, else, check, match, for, port, bind, unit, decide, true, false
+//   - 3 contextual keywords (lexed as Ident): by, within, round (+ 'in' in ForStmt header)
+//   - 2 loop-domain keywords (lexed as Ident, type Never): break, continue
+//   - Unique state-transition operators: '<-', '+=', '-='
+//   - Forbidden lexemes: '?.' (E-SYN-FORBIDDEN-OPT-CHAIN), '@' (E-SYN-NO-AT-ATTR)
+//   - Lexical terminals (defined in tokens.json): Ident, Literal, EOF
+
+
+// 1. Program Entry & Top-Level Items
+Program         ::= Item* EOF
+Item            ::= UnitDecl | PortDecl | DecideDecl | InvariantDecl | BindStmt
+UnitDecl        ::= 'unit' Ident ( '(' FieldList ')' | '{' FieldList '}' )
+PortDecl        ::= 'port' Ident '(' ParamList ')' RetType? WithinClause? ';'?
+DecideDecl      ::= 'decide' Ident '(' ParamList ')' RetType? WithinClause? RoundClause? Block
+InvariantDecl   ::= ( 'always' | 'keep' | 'never' ) Ident Block
+
+
+// 2. Fields, Parameters, Clauses & Types
+FieldList       ::= ( Field ( ',' Field )* ','? )?
+Field           ::= Ident ':' Type
+ParamList       ::= ( Param ( ',' Param )* ','? )?
+Param           ::= Ident ':' Type
+RetType         ::= '->' Type
+WithinClause    ::= 'within' Expr
+RoundClause     ::= 'round' Ident
+Type            ::= Ident TypeArgs? | '[' Type ( ':' Type )? ']' | '(' ')'
+TypeArgs        ::= '<' Type ( ',' Type )* ','? '>'
+
+
+// 3. Single-Mode Brace Block & Statements
+Block           ::= '{' Stmt* '}'
+Stmt            ::= BindStmt | CheckStmt | ForStmt | WhenStmt | MatchStmt | ExprOrTransStmt
+BindStmt        ::= 'bind' Pattern ( ':' Type )? '=' Expr ';'?
+CheckStmt       ::= 'check' Expr WithinClause? 'else' Block
+ForStmt         ::= 'for' Ident 'in' Expr ByClause? WithinClause? Block
+ByClause        ::= 'by' Expr
+WhenStmt        ::= 'when' Expr Block ( 'else' ( WhenStmt | Block ) )?
+MatchStmt       ::= 'match' Expr '{' MatchArm* '}'
+MatchArm        ::= Pattern '=>' ( Block | Expr ) ','?
+ExprOrTransStmt ::= Expr ( ( '<-' | '+=' | '-=' ) Expr )? ';'?
+
+
+// 4. Patterns
+Pattern         ::= '_' | Literal | Ident ( '(' PatternFields? ')' )?
+PatternFields   ::= PatternField ( ',' PatternField )* ','?
+PatternField    ::= Ident ( ':' Pattern )?
+
+
+// 5. Expression Precedence Hierarchy (LL(1))
+Expr            ::= LogicOr
+LogicOr         ::= LogicAnd ( '||' LogicAnd )*
+LogicAnd        ::= Equality ( '&&' Equality )*
+Equality        ::= Comparison ( ( '==' | '!=' ) Comparison )*
+Comparison      ::= Range ( ( '<' | '<=' | '>' | '>=' ) Range )*
+Range           ::= Additive ( ( '..' | '..=' ) Additive )?
+Additive        ::= Multiplicative ( ( '+' | '-' ) Multiplicative )*
+Multiplicative  ::= Unary ( ( '*' | '/' | '%' ) Unary )*
+Unary           ::= ( '!' | '-' ) Unary | Postfix
+Postfix         ::= Primary ( '.' Ident ( '(' ArgList ')' )? | '[' Expr ']' )*
+Primary         ::= Literal | '_' | Ident ( '(' ArgList ')' )? | '(' Expr ')' | BracketLit | WhenStmt | MatchStmt
+
+
+// 6. Left-Factored Bracket Literals & Argument Lists
+BracketLit      ::= '[' ( ']' | ':' ']' | Expr ( ':' Expr MapTail | ListTail ) ']' )
+ArgList         ::= ( Arg ( ',' Arg )* ','? )?
+Arg             ::= Expr ( ':' Expr )?
+ListTail        ::= ( ',' Expr )* ','?
+MapTail         ::= ( ',' Expr ':' Expr )* ','?

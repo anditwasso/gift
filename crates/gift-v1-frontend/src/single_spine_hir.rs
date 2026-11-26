@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Unified Single-Spine Multi-File Semantic HIR (`SemanticProjectIR`).
 //!

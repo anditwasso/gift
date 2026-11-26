@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Generic Type Parameters `<T, U>`, Deterministic Monomorphization Mangling,
 //! and Static Polymorphic Recursion Rejection (`E-TYP-POLY-RECURSION`) for Gift v1.0.

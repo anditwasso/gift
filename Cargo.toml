@@ -10,6 +10,9 @@ members = [
     "crates/gift-security",
     "crates/gift-codec",
     "crates/gift-runtime-ledger",
+    "crates/gift-ops",
+    "crates/gift-client-wasm",
+    "crates/gift-verifier",
 ]
 default-members = [
     "crates/gift-author-kernel",
@@ -21,4 +24,7 @@ default-members = [
     "crates/gift-security",
     "crates/gift-codec",
     "crates/gift-runtime-ledger",
+    "crates/gift-ops",
+    "crates/gift-client-wasm",
+    "crates/gift-verifier",
 ]

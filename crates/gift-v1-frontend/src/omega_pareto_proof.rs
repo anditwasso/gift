@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Executable, Reproducible Pareto Dominance & Quantitative Proof Verifier
 //! for **Gift Ω (Omega)** vs **Gift v1.0 Legacy**.

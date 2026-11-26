@@ -1,3 +1,4 @@
+// @spec(SPEC-M5)
 #![forbid(unsafe_code)]
 
 //! Gate 53: 6-Stage Single-Spine Total Assembly & `.gift`-Text Combinatorial Fuzzer 3-Way Oracle.

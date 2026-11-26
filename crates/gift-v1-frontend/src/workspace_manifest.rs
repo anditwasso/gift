@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M3)
 
 //! Gift v1.0 multi-file workspace manifest (`gift.toml`), dependency DAG resolution,
 //! and offline lockfile (`gift.lock`) verification.

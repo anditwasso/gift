@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 #![deny(missing_debug_implementations)]
+// @spec(SPEC-M4)
 
 //! Gift vNext Security Core (`gift-security`)
 //!
@@ -9,6 +10,8 @@
 //! - `RelPlan` mandatory multi-tenant Row-Level Security (RLS) predicate injection & evaluation.
 //! - Zero-RCE supply-chain capability sandbox (`Cap`, `PkgManifest`, `verify_supply_chain_budgets`).
 //! - AI `Untrusted<AgentProposal>` taint isolation and mandatory HITL policy gate (`VerifiedAction`).
+
+pub mod merkle_slsa;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -565,3 +568,6 @@ pub fn verify_ai_proposal(
         hitl_approved: approval.approved,
     })
 }
+
+// v2.7 integrated modules
+pub mod zone_c_firewall;

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Stage 3->4 of the Gift v1.0 6-Stage Single-Spine Compiler:
 //! AST -> Typed MIR / SSA + CFG Ownership Dataflow + Maranget Decision Trees.

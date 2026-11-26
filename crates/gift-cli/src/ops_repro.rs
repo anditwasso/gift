@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Production operations, secret redaction, graceful shutdown coordination,
 //! and deterministic reproducible build attestation for Gift v1.0.

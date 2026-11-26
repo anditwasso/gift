@@ -20,6 +20,10 @@ axis: Pareto-Rationale
 | **ADR-060** | `FE-05` | $N$ 元守恒律位宽收缩、端口/布局防崖哨兵与 `QF_NIA` 诚实边界 | [ADR-060](./ADR-060_FE05_NARY_CONSERVATION_BITWIDTH_AND_QFNIA_HONESTY.md) |
 | **ADR-061** | `FE-06/07` | 统一单语言 `giftc` CLI（`--legacy-ir` 降级）+ 原生 LSP `inlayHint` | [ADR-061](./ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md) |
 | **ADR-062** | `Docs-Sync` | 纯 Rust BLAKE3 三方失步锁、`llms.txt` 与 20 格 / 6 学科 7 轴矩阵投影 | [ADR-062](./ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md) |
+| **ADR-063** | `16-Cell` | 4×4 证明总纲、纯值方法 + 唯一 `<-` + Perceus 与 `Never` 早退统一 | [ADR-063](./ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md) |
+| **ADR-064** | `Shannon` | 香农信源–信道最优、6 意图槽位、`TD-1..TD-5` 与 20 证明目标 | [ADR-064](./ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md) |
+
+> 全历史连续编号谱系见 [ADR_LINEAGE.md](./ADR_LINEAGE.md)。
 
 ---
 

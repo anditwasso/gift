@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! `diagrams_arch_c4`: Standalone, deterministic Architecture & Structural Engineering
 //! Diagram synthesizer for Pure Unified Gift v1.0 source maps.

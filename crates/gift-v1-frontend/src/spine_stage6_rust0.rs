@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Stage 5->6 Rust-0 Master Codegen Bridge for Gift v1.0.
 //!

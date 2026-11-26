@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Standalone, pure safe Rust 2024 Gift v1.0 Bytecode Compiler & Fuel-Bounded
 //! Deterministic Virtual Machine.

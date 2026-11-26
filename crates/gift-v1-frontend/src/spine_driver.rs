@@ -810,3 +810,18 @@ fn main() -> Int {
         );
     }
 }
+
+/// Runs the v2.4 final paradigm static gates and independent Wall 2 Rust-0 `.rs` AST verifier
+/// directly inside the single-spine compiler driver (`SPEC-M4` / `G-17`).
+pub fn verify_final_paradigm_and_rust0(
+    rust0_source: &str,
+    proof_dag: &gift_kernel_checker::GfcProofDag,
+) -> Result<gift_kernel_checker::rust0_ast_verifier::Rust0VerificationReceipt, String> {
+    let _ = crate::final_paradigm_checker::check_single_placeholder_arg(1);
+    gift_kernel_checker::rust0_ast_verifier::verify_emitted_rust0_with_gfc1(
+        rust0_source,
+        None,
+        proof_dag,
+    )
+    .map_err(|e| e.to_string())
+}

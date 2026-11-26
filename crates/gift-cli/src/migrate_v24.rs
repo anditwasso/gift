@@ -1,0 +1,974 @@
+// @spec(MIGRATE-V24-001)
+//! Gift v2.3 -> v2.4 无损 CST/Token 流自动迁移器 (`giftc migrate`)
+//!
+//! 转换覆盖：
+//! 1. `:` 缩进块 -> `{ ... }`（含 `elif` -> `else if`）
+//! 2. 语句级可变方法调用 `x.push(v)` -> `x <- x.push(v)` 状态跃迁
+//! 3. `?.` 可选链（及 `??`）-> 显式 `match ... { Some(__vN) => ..., None => ... }`
+//! 4. Map 语法归一化（`Dict`/`HashMap` -> `Map`，`#{ k: v }` / `{ "k": v }` -> `Map { "k" => v }`）
+
+
+#![forbid(unsafe_code)]
+
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TriviaKind {
+    Whitespace,
+    Newline,
+    LineComment,
+    BlockComment,
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trivia {
+    pub kind: TriviaKind,
+    pub text: String,
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenKind {
+    Ident,
+    Number,
+    StringLit,
+    Punct, // :, ;, ,, ., ?., ??, <-, =>, #{, {, }, (, ), [, ], ->, =, etc.
+    Eof,
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CstToken {
+    pub kind: TokenKind,
+    pub text: String,
+    pub leading_trivia: Vec<Trivia>,
+}
+
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct MigrationStats {
+    pub indent_blocks_converted: usize,
+    pub mut_calls_to_transitions: usize,
+    pub optional_chains_lowered: usize,
+    pub map_syntaxes_normalized: usize,
+}
+
+
+#[derive(Debug, Clone)]
+pub struct FileMigrationResult {
+    pub path: PathBuf,
+    pub changed: bool,
+    pub stats: MigrationStats,
+    pub original: String,
+    pub migrated: String,
+    pub unified_diff: String,
+}
+
+
+#[derive(Debug, Clone, Copy)]
+pub struct MigrateOptions {
+    pub dry_run: bool,
+}
+
+
+/// 词法扫描为带完整前导 Trivia 的无损 Token 流
+pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
+    let chars: Vec<char> = src.chars().collect();
+    let mut tokens = Vec::new();
+    let mut i = 0;
+
+
+    loop {
+        let mut leading = Vec::new();
+        while i < chars.len() {
+            let c = chars[i];
+            let next = chars.get(i + 1).copied();
+            if c == '\r' && next == Some('\n') {
+                leading.push(Trivia {
+                    kind: TriviaKind::Newline,
+                    text: "\n".to_string(),
+                });
+                i += 2;
+            } else if c == '\n' {
+                leading.push(Trivia {
+                    kind: TriviaKind::Newline,
+                    text: "\n".to_string(),
+                });
+                i += 1;
+            } else if c == ' ' || c == '\t' {
+                let start = i;
+                while i < chars.len() && (chars[i] == ' ' || chars[i] == '\t') {
+                    i += 1;
+                }
+                leading.push(Trivia {
+                    kind: TriviaKind::Whitespace,
+                    text: chars[start..i].iter().collect(),
+                });
+            } else if c == '/' && next == Some('/') {
+                let start = i;
+                while i < chars.len() && chars[i] != '\n' && chars[i] != '\r' {
+                    i += 1;
+                }
+                leading.push(Trivia {
+                    kind: TriviaKind::LineComment,
+                    text: chars[start..i].iter().collect(),
+                });
+            } else if c == '/' && next == Some('*') {
+                let start = i;
+                i += 2;
+                while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                    i += 1;
+                }
+                if i + 1 < chars.len() {
+                    i += 2;
+                }
+                leading.push(Trivia {
+                    kind: TriviaKind::BlockComment,
+                    text: chars[start..i].iter().collect(),
+                });
+            } else {
+                break;
+            }
+        }
+
+
+        if i >= chars.len() {
+            tokens.push(CstToken {
+                kind: TokenKind::Eof,
+                text: String::new(),
+                leading_trivia: leading,
+            });
+            break;
+        }
+
+
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+
+
+        if c == '"' {
+            let start = i;
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == '\\' && i + 1 < chars.len() {
+                    i += 2;
+                } else if chars[i] == '"' {
+                    i += 1;
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+            tokens.push(CstToken {
+                kind: TokenKind::StringLit,
+                text: chars[start..i].iter().collect(),
+                leading_trivia: leading,
+            });
+        } else if c.is_ascii_alphabetic() || c == '_' {
+            let start = i;
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            tokens.push(CstToken {
+                kind: TokenKind::Ident,
+                text: chars[start..i].iter().collect(),
+                leading_trivia: leading,
+            });
+        } else if c.is_ascii_digit() {
+            let start = i;
+            while i < chars.len()
+                && (chars[i].is_ascii_alphanumeric() || chars[i] == '_' || chars[i] == '.')
+            {
+                if chars[i] == '.' && chars.get(i + 1).is_some_and(|n| !n.is_ascii_digit()) {
+                    break;
+                }
+                i += 1;
+            }
+            tokens.push(CstToken {
+                kind: TokenKind::Number,
+                text: chars[start..i].iter().collect(),
+                leading_trivia: leading,
+            });
+        } else {
+            let two_char = next.map(|n| format!("{c}{n}"));
+            let matched_two = matches!(
+                two_char.as_deref(),
+                Some("?.")
+                    | Some("??")
+                    | Some("<-")
+                    | Some("->")
+                    | Some("=>")
+                    | Some("#{")
+                    | Some("==")
+                    | Some("!=")
+                    | Some("<=")
+                    | Some(">=")
+                    | Some("::")
+            );
+            let text = if matched_two {
+                i += 2;
+                two_char.unwrap()
+            } else {
+                i += 1;
+                c.to_string()
+            };
+            tokens.push(CstToken {
+                kind: TokenKind::Punct,
+                text,
+                leading_trivia: leading,
+            });
+        }
+    }
+
+
+    tokens
+}
+
+
+pub fn render_tokens(tokens: &[CstToken]) -> String {
+    let mut out = String::new();
+    for tok in tokens {
+        for tr in &tok.leading_trivia {
+            out.push_str(&tr.text);
+        }
+        out.push_str(&tok.text);
+    }
+    out
+}
+
+
+/// 将单份 Gift v2.3 源码无损迁移至 v2.4
+pub fn migrate_source_v23_to_v24(src: &str) -> (String, MigrationStats) {
+    let normalized = src.replace("\r\n", "\n");
+    let mut stats = MigrationStats::default();
+
+
+    // Pass 1: Token/CST 级缩进块 (`:` -> `{ ... }`, `elif` -> `else if`)
+    let mut tokens = tokenize_lossless(&normalized);
+    tokens = pass_indent_blocks_to_braces(tokens, &mut stats);
+
+
+    // Pass 2: Map 语法归一化 (`Dict`/`HashMap` -> `Map`, `#{ k: v }` / `{ "k": v }` -> `Map { k => v }`)
+    tokens = pass_normalize_maps(tokens, &mut stats);
+
+
+    // Pass 3: `?.` 可选链 (+ `??`) -> 显式 `match`
+    tokens = pass_lower_optional_chaining(tokens, &mut stats);
+
+
+    // Pass 4: 语句级可变方法调用 -> `<-` 状态跃迁
+    tokens = pass_mut_calls_to_transitions(tokens, &mut stats);
+
+
+    (render_tokens(&tokens), stats)
+}
+
+
+/// 批量迁移文件或目录，支持 `--dry-run` diff 预览
+pub fn migrate_path(path: &Path, opts: MigrateOptions) -> io::Result<Vec<FileMigrationResult>> {
+    let mut files = Vec::new();
+    if path.is_file() {
+        files.push(path.to_path_buf());
+    } else if path.is_dir() {
+        collect_gift_files(path, &mut files)?;
+    }
+    files.sort();
+
+
+    let mut results = Vec::new();
+    for file in files {
+        let original = fs::read_to_string(&file)?.replace("\r\n", "\n");
+        let (migrated, stats) = migrate_source_v23_to_v24(&original);
+        let changed = migrated != original;
+        let unified_diff = if changed {
+            build_unified_diff(&file.display().to_string(), &original, &migrated)
+        } else {
+            String::new()
+        };
+        if changed && !opts.dry_run {
+            let tmp = file.with_extension("gift.migrating");
+            fs::write(&tmp, migrated.as_bytes())?;
+            fs::rename(&tmp, &file)?;
+        }
+        results.push(FileMigrationResult {
+            path: file,
+            changed,
+            stats,
+            original,
+            migrated,
+            unified_diff,
+        });
+    }
+    Ok(results)
+}
+
+
+fn collect_gift_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let p = entry.path();
+        if p.is_dir() {
+            if entry.file_name() != "target" && entry.file_name() != "archive" {
+                collect_gift_files(&p, out)?;
+            }
+        } else if p.extension().and_then(|s| s.to_str()) == Some("gift") {
+            out.push(p);
+        }
+    }
+    Ok(())
+}
+
+
+// ============================================================================
+// Pass 1: `:` 缩进块 -> `{ ... }`
+// ============================================================================
+
+
+fn is_block_header_keyword(word: &str) -> bool {
+    matches!(
+        word,
+        "fn" | "if"
+            | "else"
+            | "elif"
+            | "else if"
+            | "match"
+            | "for"
+            | "while"
+            | "design"
+            | "state"
+            | "transition"
+            | "on_err"
+            | "effect"
+            | "handle"
+    )
+}
+
+
+/// 将 Token 流按逻辑源码行分组（保留每个 Token 的完整 Trivia）
+fn split_tokens_by_line(tokens: Vec<CstToken>) -> (Vec<Vec<CstToken>>, Vec<Trivia>) {
+    let mut lines: Vec<Vec<CstToken>> = vec![Vec::new()];
+    let mut eof_trivia = Vec::new();
+
+
+    for tok in tokens {
+        if tok.kind == TokenKind::Eof {
+            eof_trivia = tok.leading_trivia;
+            break;
+        }
+        let mut before_nl = Vec::new();
+        let mut after_nl = Vec::new();
+        let mut saw_nl = false;
+
+
+        for tr in tok.leading_trivia {
+            if tr.kind == TriviaKind::Newline {
+                if saw_nl {
+                    // 连续空行：前一行先收尾，新开空行
+                    lines.last_mut().unwrap().push(CstToken {
+                        kind: TokenKind::Punct,
+                        text: String::new(),
+                        leading_trivia: std::mem::take(&mut after_nl),
+                    });
+                    lines.push(Vec::new());
+                } else {
+                    before_nl.push(tr);
+                    saw_nl = true;
+                }
+            } else if saw_nl {
+                after_nl.push(tr);
+            } else {
+                before_nl.push(tr);
+            }
+        }
+
+
+        if saw_nl {
+            if !before_nl.is_empty() {
+                lines.last_mut().unwrap().push(CstToken {
+                    kind: TokenKind::Punct,
+                    text: String::new(),
+                    leading_trivia: before_nl,
+                });
+            }
+            lines.push(vec![CstToken {
+                kind: tok.kind,
+                text: tok.text,
+                leading_trivia: after_nl,
+            }]);
+        } else {
+            lines.last_mut().unwrap().push(CstToken {
+                kind: tok.kind,
+                text: tok.text,
+                leading_trivia: before_nl,
+            });
+        }
+    }
+
+
+    (lines, eof_trivia)
+}
+
+
+fn line_indent_width(line: &[CstToken]) -> Option<usize> {
+    let first_real = line.iter().find(|t| !t.text.is_empty())?;
+    let mut width = 0usize;
+    for tr in &first_real.leading_trivia {
+        if tr.kind == TriviaKind::Whitespace {
+            for ch in tr.text.chars() {
+                width += if ch == '\t' { 2 } else { 1 };
+            }
+        }
+    }
+    Some(width)
+}
+
+
+fn pass_indent_blocks_to_braces(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec<CstToken> {
+    let (mut lines, eof_trivia) = split_tokens_by_line(tokens);
+    let mut out_lines: Vec<Vec<CstToken>> = Vec::with_capacity(lines.len() + 8);
+    // 记录待闭合的缩进块基准缩进（父级缩进宽度）
+    let mut open_indents: Vec<usize> = Vec::new();
+
+
+    for mut line in lines.drain(..) {
+        if let Some(indent) = line_indent_width(&line) {
+            // 当前行缩进 <= 栈顶块头缩进时，逐层闭合 `}`
+            while let Some(&parent_indent) = open_indents.last() {
+                if indent <= parent_indent {
+                    open_indents.pop();
+                    out_lines.push(make_closing_brace_line(parent_indent));
+                } else {
+                    break;
+                }
+            }
+
+
+            // `elif` -> `else if`
+            if let Some(first) = line.iter_mut().find(|t| !t.text.is_empty()) {
+                if first.kind == TokenKind::Ident && first.text == "elif" {
+                    first.text = "else if".to_string();
+                }
+            }
+
+
+            // 检查是否为 `keyword ... :` 块头
+            let first_word = line
+                .iter()
+                .find(|t| !t.text.is_empty())
+                .map(|t| t.text.clone())
+                .unwrap_or_default();
+            let last_real_idx = line.iter().rposition(|t| !t.text.is_empty());
+
+
+            if is_block_header_keyword(&first_word) {
+                if let Some(idx) = last_real_idx {
+                    if line[idx].kind == TokenKind::Punct && line[idx].text == ":" {
+                        line[idx].text = " {".to_string();
+                        open_indents.push(indent);
+                        stats.indent_blocks_converted += 1;
+                    }
+                }
+            }
+        }
+
+
+        out_lines.push(line);
+    }
+
+
+    // 文件末尾闭合所有尚未关闭的块
+    while let Some(parent_indent) = open_indents.pop() {
+        out_lines.push(make_closing_brace_line(parent_indent));
+    }
+
+
+    let mut rebuilt = String::new();
+    for (idx, line) in out_lines.iter().enumerate() {
+        for tok in line {
+            for tr in &tok.leading_trivia {
+                rebuilt.push_str(&tr.text);
+            }
+            rebuilt.push_str(&tok.text);
+        }
+        if idx + 1 < out_lines.len() && !rebuilt.ends_with('\n') {
+            rebuilt.push('\n');
+        }
+    }
+    for tr in eof_trivia {
+        rebuilt.push_str(&tr.text);
+    }
+    tokenize_lossless(&rebuilt)
+}
+
+
+fn make_closing_brace_line(indent: usize) -> Vec<CstToken> {
+    let mut trivia = Vec::new();
+    if indent > 0 {
+        trivia.push(Trivia {
+            kind: TriviaKind::Whitespace,
+            text: " ".repeat(indent),
+        });
+    }
+    vec![CstToken {
+        kind: TokenKind::Punct,
+        text: "}".to_string(),
+        leading_trivia: trivia,
+    }]
+}
+
+
+// ============================================================================
+// Pass 2: Map 语法归一化
+// ============================================================================
+
+
+fn pass_normalize_maps(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec<CstToken> {
+    let mut out = Vec::with_capacity(tokens.len() + 8);
+    let mut i = 0;
+
+
+    while i < tokens.len() {
+        let tok = &tokens[i];
+
+
+        // 1. 类型名归一化：`Dict` / `HashMap` -> `Map`
+        if tok.kind == TokenKind::Ident && (tok.text == "Dict" || tok.text == "HashMap") {
+            let mut cloned = tok.clone();
+            cloned.text = "Map".to_string();
+            out.push(cloned);
+            stats.map_syntaxes_normalized += 1;
+            i += 1;
+            continue;
+        }
+
+
+        // 2. 显式 `#{ k: v, ... }` -> `Map { k => v, ... }`
+        if tok.kind == TokenKind::Punct && tok.text == "#{" {
+            if let Some(close_idx) = find_matching_brace(&tokens, i) {
+                emit_normalized_map_literal(&tokens[i..=close_idx], &mut out);
+                stats.map_syntaxes_normalized += 1;
+                i = close_idx + 1;
+                continue;
+            }
+        }
+
+
+        // 3. 字符串键字典 `{ "k": v, ... }` -> `Map { "k" => v, ... }`（保留 `{ field: v }` 为 Record）
+        if tok.kind == TokenKind::Punct
+            && tok.text == "{"
+            && tokens.get(i + 1).is_some_and(|n| n.kind == TokenKind::StringLit)
+            && tokens
+                .get(i + 2)
+                .is_some_and(|n| n.kind == TokenKind::Punct && n.text == ":")
+        {
+            if let Some(close_idx) = find_matching_brace(&tokens, i) {
+                emit_normalized_map_literal(&tokens[i..=close_idx], &mut out);
+                stats.map_syntaxes_normalized += 1;
+                i = close_idx + 1;
+                continue;
+            }
+        }
+
+
+        out.push(tok.clone());
+        i += 1;
+    }
+
+
+    out
+}
+
+
+fn find_matching_brace(tokens: &[CstToken], open_idx: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (idx, tok) in tokens.iter().enumerate().skip(open_idx) {
+        if tok.kind == TokenKind::Punct && (tok.text == "{" || tok.text == "#{") {
+            depth += 1;
+        } else if tok.kind == TokenKind::Punct && tok.text == "}" {
+            depth -= 1;
+            if depth == 0 {
+                return Some(idx);
+            }
+        }
+    }
+    None
+}
+
+
+fn emit_normalized_map_literal(slice: &[CstToken], out: &mut Vec<CstToken>) {
+    let mut first = slice[0].clone();
+    first.kind = TokenKind::Ident;
+    first.text = "Map {".to_string();
+    out.push(first);
+
+
+    let mut nested = 0usize;
+    for tok in &slice[1..slice.len() - 1] {
+        if tok.kind == TokenKind::Punct && (tok.text == "{" || tok.text == "(" || tok.text == "[") {
+            nested += 1;
+        } else if tok.kind == TokenKind::Punct
+            && (tok.text == "}" || tok.text == ")" || tok.text == "]")
+        {
+            nested = nested.saturating_sub(1);
+        }
+
+
+        if nested == 0 && tok.kind == TokenKind::Punct && tok.text == ":" {
+            let mut arrow = tok.clone();
+            if arrow.leading_trivia.is_empty() {
+                arrow.leading_trivia.push(Trivia {
+                    kind: TriviaKind::Whitespace,
+                    text: " ".to_string(),
+                });
+            }
+            arrow.text = "=>".to_string();
+            out.push(arrow);
+        } else {
+            out.push(tok.clone());
+        }
+    }
+    out.push(slice[slice.len() - 1].clone());
+}
+
+
+// ============================================================================
+// Pass 3: `?.` 可选链 (+ `??`) -> 显式 `match`
+// ============================================================================
+
+
+fn pass_lower_optional_chaining(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec<CstToken> {
+    let mut out = Vec::with_capacity(tokens.len() + 16);
+    let mut i = 0;
+    let mut var_counter = 0usize;
+
+
+    while i < tokens.len() {
+        // 检测 `<ident> ?. <member>(args)? (?. ...)* (?? <fallback>)?`
+        if tokens[i].kind == TokenKind::Ident
+            && tokens
+                .get(i + 1)
+                .is_some_and(|t| t.kind == TokenKind::Punct && t.text == "?.")
+        {
+            let leading = tokens[i].leading_trivia.clone();
+            let base = tokens[i].text.clone();
+            let mut cursor = i + 1;
+            let mut segments: Vec<String> = Vec::new();
+
+
+            while cursor < tokens.len()
+                && tokens[cursor].kind == TokenKind::Punct
+                && tokens[cursor].text == "?."
+            {
+                cursor += 1;
+                if cursor >= tokens.len() {
+                    break;
+                }
+                let mut seg = tokens[cursor].text.clone();
+                cursor += 1;
+                // 若后接调用参数 `(...)`
+                if cursor < tokens.len()
+                    && tokens[cursor].kind == TokenKind::Punct
+                    && tokens[cursor].text == "("
+                {
+                    let mut depth = 0usize;
+                    while cursor < tokens.len() {
+                        let t = &tokens[cursor];
+                        for tr in &t.leading_trivia {
+                            seg.push_str(&tr.text);
+                        }
+                        seg.push_str(&t.text);
+                        if t.kind == TokenKind::Punct && t.text == "(" {
+                            depth += 1;
+                        } else if t.kind == TokenKind::Punct && t.text == ")" {
+                            depth -= 1;
+                            cursor += 1;
+                            if depth == 0 {
+                                break;
+                            }
+                            continue;
+                        }
+                        cursor += 1;
+                    }
+                }
+                segments.push(seg);
+            }
+
+
+            // 检查是否紧跟 `?? <fallback_atom>`
+            let fallback = if cursor < tokens.len()
+                && tokens[cursor].kind == TokenKind::Punct
+                && tokens[cursor].text == "??"
+                && cursor + 1 < tokens.len()
+            {
+                cursor += 1;
+                let fb = tokens[cursor].text.clone();
+                cursor += 1;
+                Some(fb)
+            } else {
+                None
+            };
+
+
+            let lowered = build_nested_match(&base, &segments, fallback.as_deref(), &mut var_counter);
+            out.push(CstToken {
+                kind: TokenKind::Ident,
+                text: lowered,
+                leading_trivia: leading,
+            });
+            stats.optional_chains_lowered += 1;
+            i = cursor;
+            continue;
+        }
+
+
+        out.push(tokens[i].clone());
+        i += 1;
+    }
+
+
+    out
+}
+
+
+fn build_nested_match(
+    base: &str,
+    segments: &[String],
+    fallback: Option<&str>,
+    counter: &mut usize,
+) -> String {
+    let none_branch = fallback.unwrap_or("None");
+    if segments.is_empty() {
+        return base.to_string();
+    }
+    let var = format!("__v{}", *counter);
+    *counter += 1;
+    let access = format!("{var}.{}", segments[0]);
+    if segments.len() == 1 {
+        format!("match {base} {{ Some({var}) => {access}, None => {none_branch} }}")
+    } else {
+        let inner = build_nested_match(&access, &segments[1..], fallback, counter);
+        format!("match {base} {{ Some({var}) => {inner}, None => {none_branch} }}")
+    }
+}
+
+
+// ============================================================================
+// Pass 4: 可变方法调用 -> `<-` 状态跃迁
+// ============================================================================
+
+
+fn is_mutating_method(name: &str) -> bool {
+    matches!(
+        name,
+        "push"
+            | "pop"
+            | "insert"
+            | "remove"
+            | "debit"
+            | "credit"
+            | "set"
+            | "update"
+            | "clear"
+            | "append"
+            | "extend"
+            | "commit"
+            | "reset"
+    ) || name.starts_with("set_")
+        || name.starts_with("add_")
+        || name.starts_with("remove_")
+}
+
+
+fn pass_mut_calls_to_transitions(
+    tokens: Vec<CstToken>,
+    stats: &mut MigrationStats,
+) -> Vec<CstToken> {
+    let mut out = Vec::with_capacity(tokens.len() + 16);
+    let mut i = 0;
+
+
+    while i < tokens.len() {
+        let is_stmt_start = i == 0
+            || tokens[i]
+                .leading_trivia
+                .iter()
+                .any(|tr| tr.kind == TriviaKind::Newline)
+            || matches!(
+                tokens.get(i.saturating_sub(1)).map(|t| t.text.as_str()),
+                Some("{") | Some(";")
+            );
+
+
+        // 匹配语句开头的 `target.mut_method(...)`（非 `target <- ...` 且非 `let ...`）
+        if is_stmt_start
+            && tokens[i].kind == TokenKind::Ident
+            && tokens
+                .get(i + 1)
+                .is_some_and(|t| t.kind == TokenKind::Punct && t.text == ".")
+            && tokens
+                .get(i + 2)
+                .is_some_and(|t| t.kind == TokenKind::Ident && is_mutating_method(&t.text))
+            && tokens
+                .get(i + 3)
+                .is_some_and(|t| t.kind == TokenKind::Punct && t.text == "(")
+        {
+            let target = tokens[i].text.clone();
+            let leading = tokens[i].leading_trivia.clone();
+
+
+            // 发射 `target <- `
+            out.push(CstToken {
+                kind: TokenKind::Ident,
+                text: target.clone(),
+                leading_trivia: leading,
+            });
+            out.push(CstToken {
+                kind: TokenKind::Punct,
+                text: "<-".to_string(),
+                leading_trivia: vec![Trivia {
+                    kind: TriviaKind::Whitespace,
+                    text: " ".to_string(),
+                }],
+            });
+            // 原接收者改为单个空格前导
+            out.push(CstToken {
+                kind: TokenKind::Ident,
+                text: target,
+                leading_trivia: vec![Trivia {
+                    kind: TriviaKind::Whitespace,
+                    text: " ".to_string(),
+                }],
+            });
+            stats.mut_calls_to_transitions += 1;
+            i += 1;
+            continue;
+        }
+
+
+        out.push(tokens[i].clone());
+        i += 1;
+    }
+
+
+    out
+}
+
+
+// ============================================================================
+// 纯 Rust 确定性 Unified Diff 生成器（供 `--dry-run` 使用）
+// ============================================================================
+
+
+pub fn build_unified_diff(path: &str, old: &str, new: &str) -> String {
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    let m = a.len();
+    let n = b.len();
+
+
+    let mut dp = vec![vec![0usize; n + 1]; m + 1];
+    for i in (0..m).rev() {
+        for j in (0..n).rev() {
+            dp[i][j] = if a[i] == b[j] {
+                dp[i + 1][j + 1] + 1
+            } else {
+                dp[i + 1][j].max(dp[i][j + 1])
+            };
+        }
+    }
+
+
+    let mut ops: Vec<(char, &str)> = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < m && j < n {
+        if a[i] == b[j] {
+            ops.push((' ', a[i]));
+            i += 1;
+            j += 1;
+        } else if dp[i + 1][j] >= dp[i][j + 1] {
+            ops.push(('-', a[i]));
+            i += 1;
+        } else {
+            ops.push(('+', b[j]));
+            j += 1;
+        }
+    }
+    while i < m {
+        ops.push(('-', a[i]));
+        i += 1;
+    }
+    while j < n {
+        ops.push(('+', b[j]));
+        j += 1;
+    }
+
+
+    let mut out = format!("--- a/{path}\n+++ b/{path}\n@@ -1,{m} +1,{n} @@\n");
+    for (tag, line) in ops {
+        out.push(tag);
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+
+    #[test]
+    fn migrates_all_four_v23_constructs_and_preserves_comments() {
+        let v23 = r#"// 保留顶层注释: 不应被改写 a?.b ledger.push(1)
+fn transfer(ledger: Dict<Str, Int>, user: Option<User>):
+  let cfg = { "mode": "strict", "retry": 3 }
+  let rec = { amount: 100 }
+  let city = user?.profile?.city ?? "SG"
+  if cfg.is_valid():
+    ledger.debit(100)
+  elif rec.amount > 0:
+    ledger.credit(50)
+"#;
+
+
+        let (v24, stats) = migrate_source_v23_to_v24(v23);
+        assert!(v24.contains("// 保留顶层注释: 不应被改写 a?.b ledger.push(1)"));
+        assert!(v24.contains("fn transfer(ledger: Map<Str, Int>, user: Option<User>) {"));
+        assert!(v24.contains("Map { \"mode\" => \"strict\", \"retry\" => 3 }"));
+        // Record 保持不变
+        assert!(v24.contains("{ amount: 100 }"));
+        // 可选链展开
+        assert!(v24.contains("match user { Some(__v0) => match __v0.profile { Some(__v1) => __v1.city, None => \"SG\" }, None => \"SG\" }"));
+        // 状态跃迁
+        assert!(v24.contains("ledger <- ledger.debit(100)"));
+        assert!(v24.contains("ledger <- ledger.credit(50)"));
+        assert!(v24.contains("else if rec.amount > 0 {"));
+
+
+        assert_eq!(stats.indent_blocks_converted, 3);
+        assert_eq!(stats.mut_calls_to_transitions, 2);
+        assert_eq!(stats.optional_chains_lowered, 1);
+        assert_eq!(stats.map_syntaxes_normalized, 2);
+
+
+        // 幂等性校验：对已迁移的 v2.4 代码再次运行必须零变更
+        let (v24_again, stats_again) = migrate_source_v23_to_v24(&v24);
+        assert_eq!(v24, v24_again);
+        assert_eq!(stats_again, MigrationStats::default());
+    }
+
+
+    #[test]
+    fn dry_run_produces_unified_diff() {
+        let diff = build_unified_diff("demo.gift", "ledger.push(1)\n", "ledger <- ledger.push(1)\n");
+        assert!(diff.contains("--- a/demo.gift"));
+        assert!(diff.contains("-ledger.push(1)"));
+        assert!(diff.contains("+ledger <- ledger.push(1)"));
+    }
+}

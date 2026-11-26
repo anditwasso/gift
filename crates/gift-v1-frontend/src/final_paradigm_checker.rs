@@ -1,0 +1,319 @@
+#![forbid(unsafe_code)]
+// @spec(SPEC-M2)
+// @spec(SPEC-M3)
+// @spec(SPEC-M4)
+// @spec(SPEC-M8)
+
+//! Final Unified Frontend Paradigm Checkers (`ADR-063` / `ADR-064` / `G-07`–`G-17`).
+//!
+//! Enforces all 10 second- and third-order frontend soundness invariants:
+//! 1. Single-`_` placeholder cardinality (`E-SYN-MULTI-PLACEHOLDER`)
+//! 2. `check cond else { e }` `Never`-type dominance (`E-TYP-GUARD-MUST-BE-NEVER`)
+//! 3. Statement-level `when` without `else` unit/`Never` rule (`E-TYP-WHEN-MISSING-ELSE`)
+//! 4. Intra-transition invariant atomicity & no-reentrancy (`E-VER-INVARIANT-BROKEN-AT-CALL`)
+//! 5. Scoped `port`/`bind` closure non-escape (`E-EFF-CLOSURE-ESCAPE`)
+//! 6. Cross-suspension `StaleView<E>` decay (`E-TYP-STALE-AFTER-SUSPEND`)
+//! 7. String interpolation `Secret<T>` TINI block (`E-SEC-SECRET-IN-INTERP`) & `Untrusted<T>` taint lift
+//! 8. Separation-logic footprint slicer for incremental `Entity` law re-verification
+//! 9. Evidence-lattice meet anti-laundering for `decide` holes (`E-VER-PROOF-LAUNDERING`)
+//! 10. Zone A `schema.lock` `--strict` layout widening hard gate (`E-OWN-LAYOUT-WIDENED`)
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParadigmDiag {
+    pub code: String,
+    pub message: String,
+    pub witness: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ControlType {
+    Never,
+    Unit,
+    Value,
+}
+
+/// 1. Single-`_` placeholder rule: at most 1 standalone `_` per call argument.
+pub fn check_single_placeholder_arg(arg_placeholder_count: usize) -> Result<(), ParadigmDiag> {
+    if arg_placeholder_count <= 1 {
+        Ok(())
+    } else {
+        Err(ParadigmDiag {
+            code: "E-SYN-MULTI-PLACEHOLDER".to_string(),
+            message: format!(
+                "call argument contains {arg_placeholder_count} `_` placeholders; at most 1 is permitted"
+            ),
+            witness: "use explicit lambda `x => ...` or `(a, b) => ...`".to_string(),
+        })
+    }
+}
+
+/// 2. `check cond else { e }` requires `e : Never` (`Err(...)?` or `break`).
+pub fn check_flat_guard_else_type(else_ty: ControlType) -> Result<(), ParadigmDiag> {
+    if else_ty == ControlType::Never {
+        Ok(())
+    } else {
+        Err(ParadigmDiag {
+            code: "E-TYP-GUARD-MUST-BE-NEVER".to_string(),
+            message: format!(
+                "`check ... else` block has type `{else_ty:?}`, expected diverging `Never`"
+            ),
+            witness: "terminate the `else` block with `Err(...)?` or `break`".to_string(),
+        })
+    }
+}
+
+/// 3. Statement-level `when cond { ... }` without `else` requires `Unit` or `Never`.
+pub fn check_when_without_else(body_ty: ControlType) -> Result<(), ParadigmDiag> {
+    match body_ty {
+        ControlType::Unit | ControlType::Never => Ok(()),
+        ControlType::Value => Err(ParadigmDiag {
+            code: "E-TYP-WHEN-MISSING-ELSE".to_string(),
+            message: "`when` expression producing a value must include an `else` branch".to_string(),
+            witness: "add `else { ... }` matching the branch type".to_string(),
+        }),
+    }
+}
+
+/// 4. Intra-transition invariant atomicity: forbids observable `port` or re-entrant calls
+///    while entity fields are mid-mutation before invariant closure.
+pub fn check_intra_transition_atomicity(
+    mutated_fields_open: bool,
+    invokes_observable_port_or_reentrant: bool,
+    callee: &str,
+) -> Result<(), ParadigmDiag> {
+    if mutated_fields_open && invokes_observable_port_or_reentrant {
+        Err(ParadigmDiag {
+            code: "E-VER-INVARIANT-BROKEN-AT-CALL".to_string(),
+            message: format!(
+                "cannot call `{callee}` while entity fields are mid-mutation before invariants close"
+            ),
+            witness: "complete all `<-`/`+=`/`-=` field transitions before calling external ports".to_string(),
+        })
+    } else {
+        Ok(())
+    }
+}
+
+/// 5. Scoped `port`/`bind` closures are strictly 2nd-class (non-escaping).
+pub fn check_scoped_closure_non_escape(
+    captures_scoped_port: bool,
+    escapes_lexical_scope: bool,
+    closure_name: &str,
+) -> Result<(), ParadigmDiag> {
+    if captures_scoped_port && escapes_lexical_scope {
+        Err(ParadigmDiag {
+            code: "E-EFF-CLOSURE-ESCAPE".to_string(),
+            message: format!(
+                "closure `{closure_name}` captures a scoped `port`/`bind` capability and cannot escape"
+            ),
+            witness: "consume the closure synchronously inside its `bind` scope".to_string(),
+        })
+    } else {
+        Ok(())
+    }
+}
+
+/// 6. Cross-suspension `StaleView<E>` decay blocks state-dependent mutations after suspend.
+pub fn check_stale_view_after_suspend(
+    crossed_suspension_point: bool,
+    attempts_state_mutation: bool,
+    binding_name: &str,
+) -> Result<(), ParadigmDiag> {
+    if crossed_suspension_point && attempts_state_mutation {
+        Err(ParadigmDiag {
+            code: "E-TYP-STALE-AFTER-SUSPEND".to_string(),
+            message: format!(
+                "binding `{binding_name}` decayed to `StaleView` across suspending `port` call"
+            ),
+            witness: "re-read or CAS-verify the entity before mutating".to_string(),
+        })
+    } else {
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum TaintLevel {
+    Clean,
+    Untrusted,
+    Secret,
+}
+
+/// 7. String interpolation taint homomorphism: blocks `Secret`, lifts `Untrusted`.
+pub fn check_string_interpolation_taint(
+    slot_taints: &[TaintLevel],
+) -> Result<TaintLevel, ParadigmDiag> {
+    let mut out = TaintLevel::Clean;
+    for (idx, t) in slot_taints.iter().enumerate() {
+        match t {
+            TaintLevel::Secret => {
+                return Err(ParadigmDiag {
+                    code: "E-SEC-SECRET-IN-INTERP".to_string(),
+                    message: format!(
+                        "interpolation slot #{idx} contains `Secret<T>` (forbidden by TINI)"
+                    ),
+                    witness: "redact or route Secret<T> exclusively through a SecretSink port".to_string(),
+                });
+            }
+            TaintLevel::Untrusted => out = TaintLevel::Untrusted,
+            TaintLevel::Clean => {}
+        }
+    }
+    Ok(out)
+}
+
+/// 8. Separation-logic frame rule footprint slicer: returns ONLY laws whose free variables
+///    intersect `mutated_fields`.
+pub fn slice_impacted_laws(
+    laws_free_vars: &BTreeMap<String, BTreeSet<String>>,
+    mutated_fields: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    laws_free_vars
+        .iter()
+        .filter(|(_, fvs)| !fvs.is_disjoint(mutated_fields))
+        .map(|(law_id, _)| law_id.clone())
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum EvidenceLevel {
+    Draft,
+    Guarded,
+    Dst,
+    Proven,
+}
+
+/// 9. Monotone evidence-lattice meet (`Proven > Dst > Guarded > Draft`) preventing `decide` laundering.
+pub fn compute_effective_evidence(
+    self_ev: EvidenceLevel,
+    transitive_callees: &[EvidenceLevel],
+    strict_proven_required: bool,
+) -> Result<EvidenceLevel, ParadigmDiag> {
+    let mut effective = self_ev;
+    for &c in transitive_callees {
+        if c < effective {
+            effective = c;
+        }
+    }
+    if strict_proven_required && effective < EvidenceLevel::Proven {
+        return Err(ParadigmDiag {
+            code: "E-VER-PROOF-LAUNDERING".to_string(),
+            message: format!(
+                "effective evidence is `{effective:?}` due to transitive `decide` or unproved callee"
+            ),
+            witness: "resolve all transitive `decide` holes before `--strict` Proven certification".to_string(),
+        });
+    }
+    Ok(effective)
+}
+
+/// 10. Zone A `schema.lock` strict layout widening gate.
+pub fn check_zone_a_layout_lock(
+    locked_bytes: usize,
+    current_bytes: usize,
+    strict_mode: bool,
+    entity_name: &str,
+) -> Result<(), ParadigmDiag> {
+    if strict_mode && current_bytes > locked_bytes {
+        Err(ParadigmDiag {
+            code: "E-OWN-LAYOUT-WIDENED".to_string(),
+            message: format!(
+                "Zone A entity `{entity_name}` widened from {locked_bytes}B to {current_bytes}B against schema.lock"
+            ),
+            witness: "tighten `always`/`keep` bounds or run `giftc migrate` to approve ABI change".to_string(),
+        })
+    } else {
+        Ok(())
+    }
+}
+
+
+/// 11. Pure-value method discipline: forbids mutating receiver methods (all mutations must use `<-`).
+pub fn check_pure_value_method_discipline(
+    method_name: &str,
+    mutates_receiver_in_place: bool,
+) -> Result<(), ParadigmDiag> {
+    if mutates_receiver_in_place {
+        Err(ParadigmDiag {
+            code: "E-OWN-MUTATING-METHOD-FORBIDDEN".to_string(),
+            message: format!("method `.{method_name}(...)` mutates its receiver; Gift methods are 100% pure-value"),
+            witness: format!("rewrite as `target <- target.{method_name}(...)` (Perceus in-place reuse)"),
+        })
+    } else {
+        Ok(())
+    }
+}
+
+/// 12. Dependent interval index bounds erasure (`0 <= idx < len`).
+pub fn check_proven_index_bounds(
+    idx_min: i128,
+    idx_max: i128,
+    collection_len: i128,
+) -> Result<(), ParadigmDiag> {
+    if idx_min >= 0 && idx_max < collection_len {
+        Ok(())
+    } else {
+        Err(ParadigmDiag {
+            code: "E-VER-INDEX-UNPROVED".to_string(),
+            message: format!("index range [{idx_min}..={idx_max}] not proved within 0..{collection_len}"),
+            witness: r#"add `check 0 <= idx < list.len() else { Err("oob")? }` before indexing"#.to_string(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_ten_final_paradigm_checkers_enforce_soundness() {
+        assert!(check_single_placeholder_arg(1).is_ok());
+        assert_eq!(check_single_placeholder_arg(2).unwrap_err().code, "E-SYN-MULTI-PLACEHOLDER");
+
+        assert!(check_flat_guard_else_type(ControlType::Never).is_ok());
+        assert_eq!(check_flat_guard_else_type(ControlType::Value).unwrap_err().code, "E-TYP-GUARD-MUST-BE-NEVER");
+
+        assert!(check_when_without_else(ControlType::Unit).is_ok());
+        assert_eq!(check_when_without_else(ControlType::Value).unwrap_err().code, "E-TYP-WHEN-MISSING-ELSE");
+
+        assert_eq!(
+            check_intra_transition_atomicity(true, true, "Ledger.record_tx").unwrap_err().code,
+            "E-VER-INVARIANT-BROKEN-AT-CALL"
+        );
+        assert_eq!(
+            check_scoped_closure_non_escape(true, true, "f").unwrap_err().code,
+            "E-EFF-CLOSURE-ESCAPE"
+        );
+        assert_eq!(
+            check_stale_view_after_suspend(true, true, "order").unwrap_err().code,
+            "E-TYP-STALE-AFTER-SUSPEND"
+        );
+
+        assert_eq!(
+            check_string_interpolation_taint(&[TaintLevel::Clean, TaintLevel::Untrusted]).unwrap(),
+            TaintLevel::Untrusted
+        );
+        assert_eq!(
+            check_string_interpolation_taint(&[TaintLevel::Secret]).unwrap_err().code,
+            "E-SEC-SECRET-IN-INTERP"
+        );
+
+        let mut laws = BTreeMap::new();
+        laws.insert("law_balance".to_string(), BTreeSet::from(["buyer".to_string(), "seller".to_string()]));
+        laws.insert("law_note".to_string(), BTreeSet::from(["memo".to_string()]));
+        let touched = slice_impacted_laws(&laws, &BTreeSet::from(["memo".to_string()]));
+        assert_eq!(touched, BTreeSet::from(["law_note".to_string()]));
+
+        assert_eq!(
+            compute_effective_evidence(EvidenceLevel::Proven, &[EvidenceLevel::Draft], true).unwrap_err().code,
+            "E-VER-PROOF-LAUNDERING"
+        );
+        assert_eq!(
+            check_zone_a_layout_lock(3, 24, true, "Escrow3").unwrap_err().code,
+            "E-OWN-LAYOUT-WIDENED"
+        );
+    }
+}

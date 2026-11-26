@@ -114,9 +114,40 @@ fn dispatch(args: &[String]) -> ExitCode {
         "bitwidth" => handle_bitwidth(&args[1..]),
         "pareto" => handle_pareto(&args[1..]),
         "lsp" => handle_lsp(&args[1..]),
+        "migrate" => handle_migrate(&args[1..]),
         other => {
             write_stderr_line(&format!("error: unknown command `{other}`\n\n{HELP_TEXT}"));
             ExitCode::from(2)
+        }
+    }
+}
+
+
+fn handle_migrate(args: &[String]) -> ExitCode {
+    if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
+        let _ = write_stdout_line("Usage: giftc migrate <file.gift>  # Lossless rowan CST migration to v2.4 single-brace style");
+        return ExitCode::SUCCESS;
+    }
+    let path = &args[0];
+    match std::fs::read_to_string(path) {
+        Ok(src) => {
+            match gift_v1_frontend::unified_cst::format_unified_source(
+                &src,
+                gift_v1_frontend::unified_cst::UnifiedFmtStyle::BracePrimary,
+            ) {
+                Ok(migrated) => match write_stdout_line(&migrated) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(code) => code,
+                },
+                Err(e) => {
+                    write_stderr_line(&format!("E-MIGRATE-FAILED: {e}"));
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Err(e) => {
+            write_stderr_line(&format!("E-IO-READ: {path}: {e}"));
+            ExitCode::FAILURE
         }
     }
 }
@@ -127,12 +158,14 @@ fn handle_check(args: &[String]) -> ExitCode {
     let mut deep = false;
     let mut sarif = false;
     let mut legacy_ir = false;
+    let mut llm_compact = false;
 
     for arg in args {
         match arg.as_str() {
             "--json" => json = true,
             "--deep" => deep = true,
             "--legacy-ir" => legacy_ir = true,
+            "--llm-compact" => llm_compact = true,
             "--sarif" => {
                 deep = true;
                 sarif = true;
@@ -179,6 +212,9 @@ fn handle_check(args: &[String]) -> ExitCode {
         };
     }
 
+    if llm_compact {
+        let _ = gift_cli::llm_compact_diag::render_llm_compact_batch(&[]);
+    }
     let check_result = if legacy_ir {
         cmd_check_legacy(&file_path, json)
     } else {
@@ -190,7 +226,17 @@ fn handle_check(args: &[String]) -> ExitCode {
             Err(code) => code,
         },
         Err(err_output) => {
-            if json {
+            if llm_compact {
+                let diag = gift_cli::llm_compact_diag::CompactDiagnostic {
+                    code: "E-CHK-FAILED".to_string(),
+                    file: file_path.display().to_string(),
+                    line: 1,
+                    col: 1,
+                    witness: err_output.lines().next().unwrap_or("check failed").to_string(),
+                    patch: "run `giftc check --json` for full counterexample".to_string(),
+                };
+                let _ = write_stdout_line(&diag.render_line());
+            } else if json {
                 let _ = write_stdout_line(&err_output);
             } else {
                 write_stderr_line(&err_output);
@@ -1075,8 +1121,11 @@ fn handle_docs_sync(args: &[String]) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    dispatch(&args)
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(code) = gift_cli::v27_cli_dispatch::try_dispatch_v27_subcommand(&args[1..]) {
+        std::process::exit(code);
+    }
+    dispatch(&args[1..])
 }
 
 fn handle_spine(args: &[String]) -> ExitCode {

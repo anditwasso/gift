@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Gift v1.0 Runtime Belnap Voucher Ledger & Deterministic Simulation Testing (DST) Runner.
 //!
@@ -8,6 +9,13 @@
 //! - Hard ban on automatic voiding or CTD compensation while a voucher is in `UnknownDisconnect(⊥)`.
 //! - Exact integer budget conservation (`available + locked + committed == initial_budget`).
 //! - Seeded xorshift64 4-point fault injection (`PreWrite`, `PreSend`, `PreRecv`, `PreCommit`).
+
+pub mod bitemporal_chisholm;
+pub mod dbsp_zset;
+pub mod epoch_migration_4d;
+pub mod escrow_crdt;
+pub mod pass5_causal_ui;
+pub mod workspace_governance;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -928,3 +936,11 @@ fn fnv1a_mix_u64(mut hash: u64, value: u64) -> u64 {
     }
     hash
 }
+
+// v2.7 integrated modules
+pub mod det_collections;
+pub mod slice_ref;
+pub mod cps_async_bridge;
+pub mod bitemporal_chisholm_v27;
+pub mod schema_lens;
+pub mod calm_epoch;

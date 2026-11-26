@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M3)
 
 //! Deterministic Grammar-Guided Multi-File `.gift` Workspace Combinatorial Fuzzer,
 //! 3-Way Workspace Oracle, and Live `rustc --edition 2024 -C opt-level=3 -D warnings`

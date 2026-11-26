@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M3)
 
 //! Multi-File `module`/`use`, 4-Tier Visibility (`Public`, `PubPkg`, `PubSuper`,
 //! `Private`), and Acyclic Topological Dependency Resolver for Gift v1.0.

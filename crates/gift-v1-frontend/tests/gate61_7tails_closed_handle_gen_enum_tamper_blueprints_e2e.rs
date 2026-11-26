@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 //! Gate 61: Milestone 70 Remaining 7-Tail Zero-Remainder Closure & Production Blueprints E2E.
 //!
 //! Verifies end-to-end:

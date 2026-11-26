@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Single-Spine Binary Wire Bundle Emitter (`GFTSPAN1` + `GFI1` + `GFC1`) &
 //! Bidirectional Traceability Bridge for Gift v1.0.

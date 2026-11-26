@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Bidirectional Hindley-Milner Type Inference, Let-Polymorphism, and
 //! Generic Struct/Enum Instantiation Engine for Gift v1.0.

@@ -1,0 +1,65 @@
+// Self-Host Crucible #2: Workspace Governance (`LeaseManager` + `ImpactGraph` BFS)
+// Demonstrates: Pure-value collection methods (`with`/`pushed`/`set`) + unique `<-` transition
+// lowered by MVS-2A + Perceus refcount=1 in-place reuse, `[:]`, bounded `for` + `break : Never`.
+
+LeaseState {
+  | Active
+  | Committed(digest: Text)
+  | Aborted(reason: Text)
+}
+
+WriteLease {
+  id: Text
+  owner: Text
+  token: Int
+  paths: Set<Text>
+  state: LeaseState
+  always token >= 1
+}
+
+LeaseManager {
+  next_token = 1
+  leases: Map<Text, WriteLease> = [:]
+
+  always next_token >= 1
+  keep next_token >= old(next_token)
+
+  acquire(id: Text, owner: Text, paths: Set<Text>) -> Result<WriteLease, Text> {
+    for (_, existing) in leases {
+      when existing.state == .Active {
+        check existing.paths.is_disjoint(paths) else { Err("E-GOV-WRITE-CONFLICT")? }
+      }
+    }
+    token = next_token
+    next_token += 1
+    lease = WriteLease(id, owner, token, paths, state: .Active)
+    leases <- leases.set(id, lease)
+    Ok(lease)
+  }
+
+  commit(id: Text, token: Int, digest: Text) -> Result<(), Text> {
+    check id in leases else { Err("E-GOV-UNKNOWN-LEASE")? }
+    current = leases[id]
+    check current.state == .Active else { Err("E-GOV-LEASE-NOT-ACTIVE")? }
+    check current.token == token else { Err("E-GOV-STALE-FENCING-TOKEN")? }
+    leases <- leases.set(id, { ..current, state: .Committed(digest) })
+    Ok(())
+  }
+}
+
+propagate_impact(edges: Map<Text, Set<Text>>, roots: Set<Text>) -> Set<Text> {
+  visited: Set<Text> = roots
+  queue: List<Text> = roots.to_list()
+  for _ in 0..edges.len() + roots.len() {
+    check !queue.is_empty() else { break }
+    (node, rest) = queue.pop_front()
+    queue <- rest
+    for next in edges.get(node) ?? Set([]) {
+      when !(next in visited) {
+        visited <- visited.with(next)
+        queue <- queue.pushed(next)
+      }
+    }
+  }
+  visited
+}

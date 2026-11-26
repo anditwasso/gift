@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Stage 5 -> 6 Full-Feature `gift-vm` Bridge.
 //!

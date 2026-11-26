@@ -1,3 +1,4 @@
+-- @spec(SPEC-M6)
 -- @spec(SPEC-M2) @spec(SPEC-M5) @discipline(PL/TypeTheory) @axis(Syntax-Static)
 /-
   Gift12_CausalUiPass5AndGrammarLL2.lean

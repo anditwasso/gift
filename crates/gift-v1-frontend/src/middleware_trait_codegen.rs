@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Middleware-decoupled Rust 2024 code generator for Gift effect declarations
 //! (e.g., `with Db + Http + Queue + Cache + Clock + Auth`).

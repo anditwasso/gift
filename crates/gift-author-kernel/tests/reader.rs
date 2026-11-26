@@ -9,7 +9,7 @@ fn vectors(name:&str)->Value { serde_json::from_slice(&std::fs::read(root().join
 #[test]
 fn graph_matches_original_independent_producer() {
     let code=r#"import json,pathlib,sys
-sys.path.insert(0,'tools/documentation')
+sys.path.insert(0,'legacy/sec-ts-control-plane/tools/documentation')
 from codec_parameters import build_graph,MANIFEST
 p=pathlib.Path(MANIFEST)
 m=json.loads(p.read_bytes())

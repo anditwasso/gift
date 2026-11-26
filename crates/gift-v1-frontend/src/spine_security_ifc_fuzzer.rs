@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Deterministic `SplitMix64`-Driven Mode 3 Information Flow Control (`Secret<T>`
 //! Taint Non-Interference), RFC-2451 Ordered Covered-Type Coherence Orphan-Rule,

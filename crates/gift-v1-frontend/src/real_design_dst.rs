@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Real user-code `design` state-machine parser and Deterministic Simulation
 //! Testing (DST) executor for Gift v1.0.

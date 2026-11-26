@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! RFC-2451 Ordered Covered-Type Coherence & Orphan Rule Checker for Gift v1.
 //!

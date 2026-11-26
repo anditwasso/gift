@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Real CFG fixed-point dataflow analysis for definite initialization,
 //! move-in-loop detection, partial move tracking, and exact last-use

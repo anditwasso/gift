@@ -1,0 +1,864 @@
+// @spec(SPEC-M4)
+// @spec(SPEC-M7)
+use std::collections::{BTreeMap, BTreeSet};
+use syn::visit::{self, Visit};
+use syn::{
+    Attribute, Expr, ExprAsync, ExprAwait, ExprCall, ExprIndex, ExprMethodCall, ExprUnsafe,
+    Fields, FnArg, ImplItemFn, Item, ItemEnum, ItemForeignMod, ItemFn, ItemImpl, ItemMacro,
+    ItemStatic, ItemStruct, ItemTrait, Lifetime, Macro, Pat, Path, ReturnType, Signature,
+    StaticMutability, Stmt, TraitItemFn, Type, TypeBareFn, TypeTraitObject, UseName, UseRename,
+};
+
+
+/// `core_m0` 静态栈帧硬上限：16 KiB。
+pub const CORE_M0_MAX_STACK_BYTES: usize = 16 * 1024;
+/// 每个函数调用帧的保守序言/寄存器保存开销（字节）。
+const FRAME_PROLOGUE_BYTES: usize = 64;
+/// 未知外部类型的保守栈上界估计（字节）。
+const UNKNOWN_TYPE_CONSERVATIVE_BYTES: usize = 64;
+/// 类型展开最大递归深度（防止自引用类型导致估算发散）。
+const MAX_TYPE_DEPTH: usize = 16;
+
+
+/// Rust-0 允许调用的纯编译期/无 panic 宏白名单。
+const ALLOWED_MACROS: &[&str] = &["matches", "cfg", "stringify"];
+
+
+/// Rust-0 禁止调用的潜在 panic / 未检查方法名黑名单。
+const FORBIDDEN_METHODS: &[&str] = &[
+    "unwrap",
+    "expect",
+    "unwrap_err",
+    "expect_err",
+    "unwrap_unchecked",
+    "unwrap_err_unchecked",
+    "index",
+    "index_mut",
+];
+
+
+/// Rust-0 禁止引入或使用的非确定性/堆哈希集合标识符。
+const FORBIDDEN_COLLECTIONS: &[&str] = &["HashMap", "HashSet", "RandomState"];
+
+
+/// Rust-0 禁止的底层不安全/ABI 绕过属性。
+const FORBIDDEN_ATTRS: &[&str] = &[
+    "unsafe",
+    "no_mangle",
+    "export_name",
+    "link_section",
+    "proc_macro",
+    "proc_macro_derive",
+    "proc_macro_attribute",
+    "macro_export",
+    "macro_use",
+];
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rust0Config {
+    pub max_stack_bytes: usize,
+    pub forbid_heap_alloc: bool,
+}
+
+impl Rust0Config {
+    pub fn strict_core_m0() -> Self {
+        Self {
+            max_stack_bytes: CORE_M0_MAX_STACK_BYTES,
+            forbid_heap_alloc: true,
+        }
+    }
+}
+
+
+impl Default for Rust0Config {
+    fn default() -> Self {
+        Self {
+            max_stack_bytes: CORE_M0_MAX_STACK_BYTES,
+            forbid_heap_alloc: false,
+        }
+    }
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AstViolation {
+    pub code: &'static str,
+    pub context: String,
+    pub detail: String,
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AstAuditReport {
+    pub function_count: usize,
+    pub local_frame_bytes: BTreeMap<String, usize>,
+    pub max_call_chain_stack_bytes: usize,
+}
+
+
+#[derive(Debug, Clone)]
+enum TypeDef {
+    Struct(Vec<Type>),
+    Enum(Vec<Vec<Type>>),
+}
+
+
+pub fn verify_rust0_source(
+    source: &str,
+    cfg: Rust0Config,
+) -> Result<AstAuditReport, Vec<AstViolation>> {
+    let file = syn::parse_file(source).map_err(|err| {
+        vec![AstViolation {
+            code: "E-W2-PARSE",
+            context: "<file>".to_owned(),
+            detail: format!("syn::parse_file failed: {err}"),
+        }]
+    })?;
+
+
+    let mut visitor = Rust0Visitor {
+        forbid_heap_alloc: cfg.forbid_heap_alloc,
+        violations: Vec::new(),
+        current_fn: "<module>".to_owned(),
+        type_defs: BTreeMap::new(),
+        fn_local_frames: BTreeMap::new(),
+        call_graph: BTreeMap::new(),
+    };
+
+
+    // Pass 1：收集本文件内所有 struct/enum 定义，供静态栈帧估算器使用
+    visitor.collect_type_defs(&file.items);
+
+
+    // Pass 2：全量 AST 规则检查（unsafe / 宏 / 生命周期 / dyn / HashMap / async / 索引 / unwrap）
+    visitor.visit_file(&file);
+
+
+    // Pass 3：逐函数静态栈帧估算 + 局部调用图递归与传递栈深检查
+    for item in &file.items {
+        match item {
+            Item::Fn(func) => {
+                let name = func.sig.ident.to_string();
+                visitor.audit_function_stack(&name, &func.sig, &func.block.stmts, cfg);
+            }
+            Item::Impl(imp) => {
+                for impl_item in &imp.items {
+                    if let syn::ImplItem::Fn(method) = impl_item {
+                        let name = format!("impl::{}", method.sig.ident);
+                        visitor.audit_function_stack(&name, &method.sig, &method.block.stmts, cfg);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+
+    let max_chain = visitor.check_call_chain_bounds(cfg.max_stack_bytes);
+
+
+    if visitor.violations.is_empty() {
+        Ok(AstAuditReport {
+            function_count: visitor.fn_local_frames.len(),
+            local_frame_bytes: visitor.fn_local_frames,
+            max_call_chain_stack_bytes: max_chain,
+        })
+    } else {
+        Err(visitor.violations)
+    }
+}
+
+
+struct Rust0Visitor {
+    forbid_heap_alloc: bool,
+    violations: Vec<AstViolation>,
+    current_fn: String,
+    type_defs: BTreeMap<String, TypeDef>,
+    fn_local_frames: BTreeMap<String, usize>,
+    call_graph: BTreeMap<String, BTreeSet<String>>,
+}
+
+
+impl Rust0Visitor {
+    fn push(&mut self, code: &'static str, detail: impl Into<String>) {
+        self.violations.push(AstViolation {
+            code,
+            context: self.current_fn.clone(),
+            detail: detail.into(),
+        });
+    }
+
+
+    fn collect_type_defs(&mut self, items: &[Item]) {
+        for item in items {
+            match item {
+                Item::Struct(ItemStruct { ident, fields, .. }) => {
+                    self.type_defs
+                        .insert(ident.to_string(), TypeDef::Struct(extract_field_types(fields)));
+                }
+                Item::Enum(ItemEnum {
+                    ident, variants, ..
+                }) => {
+                    let vtypes = variants
+                        .iter()
+                        .map(|v| extract_field_types(&v.fields))
+                        .collect();
+                    self.type_defs.insert(ident.to_string(), TypeDef::Enum(vtypes));
+                }
+                Item::Mod(m) => {
+                    if let Some((_, sub_items)) = &m.content {
+                        self.collect_type_defs(sub_items);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+
+    fn check_sig(&mut self, sig: &Signature) {
+        if sig.unsafety.is_some() {
+            self.push("E-W2-UNSAFE", format!("unsafe fn `{}` is forbidden", sig.ident));
+        }
+        if sig.asyncness.is_some() {
+            self.push("E-W2-ASYNC", format!("async fn `{}` is forbidden", sig.ident));
+        }
+        if sig.abi.is_some() {
+            self.push("E-W2-UNSAFE", format!("extern ABI on fn `{}` is forbidden", sig.ident));
+        }
+    }
+
+
+    fn audit_function_stack(
+        &mut self,
+        fn_name: &str,
+        sig: &Signature,
+        stmts: &[Stmt],
+        cfg: Rust0Config,
+    ) {
+        let prev = std::mem::replace(&mut self.current_fn, fn_name.to_owned());
+        let mut total = FRAME_PROLOGUE_BYTES;
+
+
+        // 参数槽位大小
+        for arg in &sig.inputs {
+            let sz = match arg {
+                FnArg::Receiver(r) => {
+                    if r.reference.is_some() {
+                        8
+                    } else {
+                        UNKNOWN_TYPE_CONSERVATIVE_BYTES
+                    }
+                }
+                FnArg::Typed(pt) => self.estimate_type_size(&pt.ty, 0),
+            };
+            total = total.saturating_add(align8(sz));
+        }
+
+
+        // 返回值槽位大小
+        if let ReturnType::Type(_, ret_ty) = &sig.output {
+            total = total.saturating_add(align8(self.estimate_type_size(ret_ty, 0)));
+        }
+
+
+        // 局部绑定与表达式临时大数组估算 + 调用图边采集
+        let mut callees = BTreeSet::new();
+        let mut body_bytes = 0usize;
+        self.estimate_stmts_stack(stmts, &mut body_bytes, &mut callees);
+        total = total.saturating_add(body_bytes);
+
+
+        if total > cfg.max_stack_bytes {
+            self.push(
+                "E-W2-STACK-OVERFLOW",
+                format!(
+                    "function `{fn_name}` estimated frame {total} B exceeds core_m0 limit {} B",
+                    cfg.max_stack_bytes
+                ),
+            );
+        }
+
+
+        self.fn_local_frames.insert(fn_name.to_owned(), total);
+        self.call_graph.insert(fn_name.to_owned(), callees);
+        self.current_fn = prev;
+    }
+
+
+    fn estimate_stmts_stack(
+        &mut self,
+        stmts: &[Stmt],
+        acc: &mut usize,
+        callees: &mut BTreeSet<String>,
+    ) {
+        for stmt in stmts {
+            match stmt {
+                Stmt::Local(local) => {
+                    let annotated = match &local.pat {
+                        Pat::Type(pt) => Some(self.estimate_type_size(&pt.ty, 0)),
+                        _ => None,
+                    };
+                    let init_sz = local.init.as_ref().map(|init| {
+                        self.scan_expr_calls_and_temps(&init.expr, callees)
+                    });
+                    let slot = match (annotated, init_sz) {
+                        (Some(a), Some(b)) => a.max(b),
+                        (Some(a), None) => a,
+                        (None, Some(b)) => b,
+                        (None, None) => 16,
+                    };
+                    *acc = acc.saturating_add(align8(slot));
+                }
+                Stmt::Expr(expr, _) => {
+                    let temp = self.scan_expr_calls_and_temps(expr, callees);
+                    if temp > 64 {
+                        *acc = acc.saturating_add(align8(temp));
+                    }
+                }
+                Stmt::Item(_) | Stmt::Macro(_) => {}
+            }
+        }
+    }
+
+
+    fn scan_expr_calls_and_temps(
+        &mut self,
+        expr: &Expr,
+        callees: &mut BTreeSet<String>,
+    ) -> usize {
+        match expr {
+            Expr::Repeat(rep) => {
+                let elem_sz = self.scan_expr_calls_and_temps(&rep.expr, callees).max(1);
+                match parse_usize_const(&rep.len) {
+                    Some(n) => elem_sz.saturating_mul(n),
+                    None => {
+                        self.push(
+                            "E-W2-STACK-OVERFLOW",
+                            "non-literal array repeat length cannot be statically bounded",
+                        );
+                        CORE_M0_MAX_STACK_BYTES.saturating_add(1)
+                    }
+                }
+            }
+            Expr::Array(arr) => {
+                let mut sum = 0usize;
+                for elem in &arr.elems {
+                    sum = sum.saturating_add(self.scan_expr_calls_and_temps(elem, callees).max(1));
+                }
+                sum
+            }
+            Expr::Tuple(t) => {
+                let mut sum = 0usize;
+                for elem in &t.elems {
+                    sum = sum.saturating_add(align8(self.scan_expr_calls_and_temps(elem, callees)));
+                }
+                sum
+            }
+            Expr::Struct(st) => {
+                let mut sum = 0usize;
+                for f in &st.fields {
+                    sum = sum.saturating_add(align8(self.scan_expr_calls_and_temps(&f.expr, callees)));
+                }
+                if let Some(last) = st.path.segments.last() {
+                    let named = self.estimate_named_type(&last.ident.to_string(), 0);
+                    sum.max(named)
+                } else {
+                    sum
+                }
+            }
+            Expr::Call(ExprCall { func, args, .. }) => {
+                if let Expr::Path(ep) = func.as_ref()
+                    && let Some(last) = ep.path.segments.last()
+                {
+                    callees.insert(last.ident.to_string());
+                }
+                for a in args {
+                    self.scan_expr_calls_and_temps(a, callees);
+                }
+                16
+            }
+            Expr::MethodCall(mc) => {
+                self.scan_expr_calls_and_temps(&mc.receiver, callees);
+                for a in &mc.args {
+                    self.scan_expr_calls_and_temps(a, callees);
+                }
+                16
+            }
+            Expr::Block(b) => {
+                let mut sub = 0usize;
+                self.estimate_stmts_stack(&b.block.stmts, &mut sub, callees);
+                sub
+            }
+            Expr::If(ei) => {
+                self.scan_expr_calls_and_temps(&ei.cond, callees);
+                let mut then_b = 0usize;
+                self.estimate_stmts_stack(&ei.then_branch.stmts, &mut then_b, callees);
+                let else_b = ei
+                    .else_branch
+                    .as_ref()
+                    .map(|(_, e)| self.scan_expr_calls_and_temps(e, callees))
+                    .unwrap_or(0);
+                then_b.max(else_b)
+            }
+            Expr::Match(em) => {
+                self.scan_expr_calls_and_temps(&em.expr, callees);
+                let mut max_arm = 0usize;
+                for arm in &em.arms {
+                    let arm_sz = self.scan_expr_calls_and_temps(&arm.body, callees);
+                    max_arm = max_arm.max(arm_sz);
+                }
+                max_arm
+            }
+            Expr::Binary(b) => {
+                self.scan_expr_calls_and_temps(&b.left, callees);
+                self.scan_expr_calls_and_temps(&b.right, callees);
+                16
+            }
+            Expr::Unary(u) => self.scan_expr_calls_and_temps(&u.expr, callees),
+            Expr::Return(r) => r
+                .expr
+                .as_ref()
+                .map(|e| self.scan_expr_calls_and_temps(e, callees))
+                .unwrap_or(0),
+            Expr::Lit(l) => match &l.lit {
+                syn::Lit::Bool(_) | syn::Lit::Byte(_) => 1,
+                syn::Lit::Char(_) => 4,
+                syn::Lit::Int(li) => match li.suffix() {
+                    "u8" | "i8" => 1,
+                    "u16" | "i16" => 2,
+                    "u32" | "i32" => 4,
+                    "u128" | "i128" => 16,
+                    _ => 8,
+                },
+                syn::Lit::Float(_) => 8,
+                syn::Lit::Str(_) => 16,
+                syn::Lit::ByteStr(bs) => bs.value().len(),
+                _ => 8,
+            },
+            _ => 8,
+        }
+    }
+
+
+    fn estimate_type_size(&mut self, ty: &Type, depth: usize) -> usize {
+        if depth > MAX_TYPE_DEPTH {
+            self.push(
+                "E-W2-STACK-OVERFLOW",
+                "type nesting depth exceeds MAX_TYPE_DEPTH (possible recursive type)",
+            );
+            return CORE_M0_MAX_STACK_BYTES.saturating_add(1);
+        }
+        match ty {
+            Type::Path(tp) => {
+                if let Some(seg) = tp.path.segments.last() {
+                    let ident = seg.ident.to_string();
+                    match ident.as_str() {
+                        "Option" => first_generic_type(&seg.arguments)
+                            .map(|t| self.estimate_type_size(t, depth + 1).saturating_add(8))
+                            .unwrap_or(16),
+                        "Result" => {
+                            let (a, b) = two_generic_types(&seg.arguments);
+                            let sa = a.map(|t| self.estimate_type_size(t, depth + 1)).unwrap_or(8);
+                            let sb = b.map(|t| self.estimate_type_size(t, depth + 1)).unwrap_or(8);
+                            sa.max(sb).saturating_add(8)
+                        }
+                        _ => self.estimate_named_type(&ident, depth),
+                    }
+                } else {
+                    UNKNOWN_TYPE_CONSERVATIVE_BYTES
+                }
+            }
+            Type::Array(arr) => {
+                let elem = self.estimate_type_size(&arr.elem, depth + 1);
+                match parse_usize_const(&arr.len) {
+                    Some(n) => elem.saturating_mul(n),
+                    None => {
+                        self.push(
+                            "E-W2-STACK-OVERFLOW",
+                            "non-literal [T; N] array length cannot be statically bounded",
+                        );
+                        CORE_M0_MAX_STACK_BYTES.saturating_add(1)
+                    }
+                }
+            }
+            Type::Tuple(tup) => tup
+                .elems
+                .iter()
+                .fold(0usize, |acc, e| acc.saturating_add(align8(self.estimate_type_size(e, depth + 1)))),
+            Type::Reference(r) => match r.elem.as_ref() {
+                Type::Slice(_) => 16,
+                Type::Path(p) if p.path.is_ident("str") => 16,
+                _ => 8,
+            },
+            Type::Group(g) => self.estimate_type_size(&g.elem, depth + 1),
+            Type::Paren(p) => self.estimate_type_size(&p.elem, depth + 1),
+            _ => UNKNOWN_TYPE_CONSERVATIVE_BYTES,
+        }
+    }
+
+
+    fn estimate_named_type(&mut self, ident: &str, depth: usize) -> usize {
+        match ident {
+            "bool" | "u8" | "i8" => 1,
+            "u16" | "i16" => 2,
+            "u32" | "i32" | "f32" | "char" => 4,
+            "u64" | "i64" | "f64" | "usize" | "isize" => 8,
+            "u128" | "i128" => 16,
+            "String" | "Vec" => 24,
+            other => match self.type_defs.get(other).cloned() {
+                Some(TypeDef::Struct(fields)) => fields
+                    .iter()
+                    .fold(0usize, |acc, f| acc.saturating_add(align8(self.estimate_type_size(f, depth + 1)))),
+                Some(TypeDef::Enum(variants)) => {
+                    let max_v = variants
+                        .iter()
+                        .map(|v| {
+                            v.iter().fold(0usize, |acc, f| {
+                                acc.saturating_add(align8(self.estimate_type_size(f, depth + 1)))
+                            })
+                        })
+                        .max()
+                        .unwrap_or(0);
+                    8usize.saturating_add(max_v)
+                }
+                None => UNKNOWN_TYPE_CONSERVATIVE_BYTES,
+            },
+        }
+    }
+
+
+    fn check_call_chain_bounds(&mut self, limit: usize) -> usize {
+        let mut memo: BTreeMap<String, usize> = BTreeMap::new();
+        let mut visiting: BTreeSet<String> = BTreeSet::new();
+        let fn_names: Vec<String> = self.fn_local_frames.keys().cloned().collect();
+        let mut global_max = 0usize;
+
+
+        for name in fn_names {
+            let depth = self.dfs_stack(&name, &mut visiting, &mut memo);
+            if depth > limit {
+                let prev = std::mem::replace(&mut self.current_fn, name.clone());
+                self.push(
+                    "E-W2-STACK-OVERFLOW",
+                    format!("transitive call-chain stack {depth} B exceeds core_m0 limit {limit} B"),
+                );
+                self.current_fn = prev;
+            }
+            global_max = global_max.max(depth);
+        }
+        global_max
+    }
+
+
+    fn dfs_stack(
+        &mut self,
+        node: &str,
+        visiting: &mut BTreeSet<String>,
+        memo: &mut BTreeMap<String, usize>,
+    ) -> usize {
+        if let Some(&cached) = memo.get(node) {
+            return cached;
+        }
+        if !visiting.insert(node.to_owned()) {
+            let prev = std::mem::replace(&mut self.current_fn, node.to_owned());
+            self.push(
+                "E-W2-RECURSION",
+                format!("recursive call cycle detected involving `{node}` (unbounded stack)"),
+            );
+            self.current_fn = prev;
+            return CORE_M0_MAX_STACK_BYTES.saturating_add(1);
+        }
+
+
+        let own = self.fn_local_frames.get(node).copied().unwrap_or(0);
+        let callees = self.call_graph.get(node).cloned().unwrap_or_default();
+        let mut max_child = 0usize;
+        for callee in callees {
+            if self.fn_local_frames.contains_key(&callee) {
+                let c = self.dfs_stack(&callee, visiting, memo);
+                max_child = max_child.max(c);
+            }
+        }
+        visiting.remove(node);
+        let total = own.saturating_add(max_child);
+        memo.insert(node.to_owned(), total);
+        total
+    }
+}
+
+
+impl<'ast> Visit<'ast> for Rust0Visitor {
+    fn visit_item_fn(&mut self, i: &'ast ItemFn) {
+        let prev = std::mem::replace(&mut self.current_fn, i.sig.ident.to_string());
+        self.check_sig(&i.sig);
+        visit::visit_item_fn(self, i);
+        self.current_fn = prev;
+    }
+
+
+    fn visit_impl_item_fn(&mut self, i: &'ast ImplItemFn) {
+        let prev = std::mem::replace(&mut self.current_fn, format!("impl::{}", i.sig.ident));
+        self.check_sig(&i.sig);
+        visit::visit_impl_item_fn(self, i);
+        self.current_fn = prev;
+    }
+
+
+    fn visit_trait_item_fn(&mut self, i: &'ast TraitItemFn) {
+        let prev = std::mem::replace(&mut self.current_fn, format!("trait::{}", i.sig.ident));
+        self.check_sig(&i.sig);
+        visit::visit_trait_item_fn(self, i);
+        self.current_fn = prev;
+    }
+
+
+    fn visit_item_trait(&mut self, i: &'ast ItemTrait) {
+        if i.unsafety.is_some() {
+            self.push("E-W2-UNSAFE", format!("unsafe trait `{}` is forbidden", i.ident));
+        }
+        visit::visit_item_trait(self, i);
+    }
+
+
+    fn visit_item_impl(&mut self, i: &'ast ItemImpl) {
+        if i.unsafety.is_some() {
+            self.push("E-W2-UNSAFE", "unsafe impl block is forbidden");
+        }
+        visit::visit_item_impl(self, i);
+    }
+
+
+    fn visit_item_foreign_mod(&mut self, i: &'ast ItemForeignMod) {
+        self.push("E-W2-UNSAFE", "extern foreign block is forbidden in Rust-0");
+        visit::visit_item_foreign_mod(self, i);
+    }
+
+
+    fn visit_item_static(&mut self, i: &'ast ItemStatic) {
+        if matches!(i.mutability, StaticMutability::Mut(_)) {
+            self.push("E-W2-UNSAFE", format!("static mut `{}` is forbidden", i.ident));
+        }
+        visit::visit_item_static(self, i);
+    }
+
+
+    fn visit_expr_unsafe(&mut self, i: &'ast ExprUnsafe) {
+        self.push("E-W2-UNSAFE", "unsafe { ... } block is forbidden in Rust-0");
+        visit::visit_expr_unsafe(self, i);
+    }
+
+
+    fn visit_type_bare_fn(&mut self, i: &'ast TypeBareFn) {
+        if i.unsafety.is_some() || i.abi.is_some() {
+            self.push("E-W2-UNSAFE", "unsafe/extern fn pointer type is forbidden");
+        }
+        visit::visit_type_bare_fn(self, i);
+    }
+
+
+    fn visit_attribute(&mut self, i: &'ast Attribute) {
+        if let Some(first) = i.path().segments.first() {
+            let name = first.ident.to_string();
+            if FORBIDDEN_ATTRS.contains(&name.as_str()) {
+                self.push(
+                    "E-W2-UNSAFE",
+                    format!("forbidden attribute `#[{name}(...)]` in Rust-0"),
+                );
+            }
+        }
+        visit::visit_attribute(self, i);
+    }
+
+
+    fn visit_item_macro(&mut self, i: &'ast ItemMacro) {
+        if i.ident.is_some() || i.mac.path.is_ident("macro_rules") {
+            self.push("E-W2-MACRO", "custom macro_rules! definition is forbidden in Rust-0");
+            return;
+        }
+        visit::visit_item_macro(self, i);
+    }
+
+
+    fn visit_macro(&mut self, i: &'ast Macro) {
+        let name = i
+            .path
+            .segments
+            .last()
+            .map(|s| s.ident.to_string())
+            .unwrap_or_default();
+        if !ALLOWED_MACROS.contains(&name.as_str()) {
+            self.push(
+                "E-W2-MACRO",
+                format!("macro invocation `{name}!` is not in Rust-0 whitelist"),
+            );
+        }
+        visit::visit_macro(self, i);
+    }
+
+
+    fn visit_lifetime(&mut self, i: &'ast Lifetime) {
+        self.push(
+            "E-W2-LIFETIME",
+            format!("explicit lifetime `'{}` is forbidden in Rust-0", i.ident),
+        );
+        visit::visit_lifetime(self, i);
+    }
+
+
+    fn visit_type_trait_object(&mut self, i: &'ast TypeTraitObject) {
+        self.push("E-W2-DYN", "dynamic dispatch `dyn Trait` is forbidden in Rust-0");
+        visit::visit_type_trait_object(self, i);
+    }
+
+
+    fn visit_path(&mut self, i: &'ast Path) {
+        for seg in &i.segments {
+            let ident = seg.ident.to_string();
+            if FORBIDDEN_COLLECTIONS.contains(&ident.as_str()) {
+                self.push(
+                    "E-W2-HASH-COLL",
+                    format!("non-deterministic collection `{ident}` is forbidden in Rust-0"),
+                );
+            }
+        }
+        visit::visit_path(self, i);
+    }
+
+
+    fn visit_use_name(&mut self, i: &'ast UseName) {
+        let ident = i.ident.to_string();
+        if FORBIDDEN_COLLECTIONS.contains(&ident.as_str()) {
+            self.push("E-W2-HASH-COLL", format!("importing `{ident}` is forbidden in Rust-0"));
+        }
+        visit::visit_use_name(self, i);
+    }
+
+
+    fn visit_use_rename(&mut self, i: &'ast UseRename) {
+        let ident = i.ident.to_string();
+        if FORBIDDEN_COLLECTIONS.contains(&ident.as_str()) {
+            self.push("E-W2-HASH-COLL", format!("importing `{ident}` is forbidden in Rust-0"));
+        }
+        visit::visit_use_rename(self, i);
+    }
+
+
+    fn visit_expr_async(&mut self, i: &'ast ExprAsync) {
+        self.push("E-W2-ASYNC", "async block is forbidden in Rust-0");
+        visit::visit_expr_async(self, i);
+    }
+
+
+    fn visit_expr_await(&mut self, i: &'ast ExprAwait) {
+        self.push("E-W2-ASYNC", "`.await` expression is forbidden in Rust-0");
+        visit::visit_expr_await(self, i);
+    }
+
+
+    fn visit_expr_index(&mut self, i: &'ast ExprIndex) {
+        self.push(
+            "E-W2-INDEX",
+            "slice/array indexing `x[i]` can panic; use `.get(i)` instead",
+        );
+        visit::visit_expr_index(self, i);
+    }
+
+
+    fn visit_expr_path(&mut self, i: &'ast syn::ExprPath) {
+        if self.forbid_heap_alloc {
+            let segs: Vec<String> = i.path.segments.iter().map(|s| s.ident.to_string()).collect();
+            if segs.len() >= 2 {
+                let owner = segs[segs.len() - 2].as_str();
+                let func = segs[segs.len() - 1].as_str();
+                if matches!((owner, func),
+                    ("Vec", "new" | "with_capacity")
+                    | ("Box", "new")
+                    | ("String", "from" | "new" | "with_capacity")
+                    | ("ToString", "to_string")
+                    | ("ToOwned", "to_owned")
+                ) {
+                    self.push("E-W2-HEAP-ALLOC", format!("heap-allocating call `{owner}::{func}` is forbidden in core_m0"));
+                }
+            }
+        }
+        visit::visit_expr_path(self, i);
+    }
+
+    fn visit_expr_method_call(&mut self, i: &'ast ExprMethodCall) {
+        if self.forbid_heap_alloc {
+            let m = i.method.to_string();
+            if matches!(m.as_str(), "to_string" | "to_owned") {
+                self.push("E-W2-HEAP-ALLOC", format!("heap-allocating method `.{m}()` is forbidden in core_m0"));
+            }
+        }
+        let method = i.method.to_string();
+        if FORBIDDEN_METHODS.contains(&method.as_str()) {
+            self.push(
+                "E-W2-PANIC-CALL",
+                format!("potentially panicking method `.{method}()` is forbidden in Rust-0"),
+            );
+        }
+        visit::visit_expr_method_call(self, i);
+    }
+}
+
+
+fn extract_field_types(fields: &Fields) -> Vec<Type> {
+    match fields {
+        Fields::Named(f) => f.named.iter().map(|x| x.ty.clone()).collect(),
+        Fields::Unnamed(f) => f.unnamed.iter().map(|x| x.ty.clone()).collect(),
+        Fields::Unit => Vec::new(),
+    }
+}
+
+
+fn first_generic_type(args: &syn::PathArguments) -> Option<&Type> {
+    if let syn::PathArguments::AngleBracketed(ab) = args {
+        for arg in &ab.args {
+            if let syn::GenericArgument::Type(t) = arg {
+                return Some(t);
+            }
+        }
+    }
+    None
+}
+
+
+fn two_generic_types(args: &syn::PathArguments) -> (Option<&Type>, Option<&Type>) {
+    let mut first = None;
+    let mut second = None;
+    if let syn::PathArguments::AngleBracketed(ab) = args {
+        for arg in &ab.args {
+            if let syn::GenericArgument::Type(t) = arg {
+                if first.is_none() {
+                    first = Some(t);
+                } else {
+                    second = Some(t);
+                    break;
+                }
+            }
+        }
+    }
+    (first, second)
+}
+
+
+fn parse_usize_const(expr: &Expr) -> Option<usize> {
+    if let Expr::Lit(el) = expr
+        && let syn::Lit::Int(li) = &el.lit
+    {
+        return li.base10_parse::<usize>().ok();
+    }
+    None
+}
+
+
+const fn align8(sz: usize) -> usize {
+    if sz == 0 {
+        0
+    } else {
+        (sz.saturating_add(7)) & !7
+    }
+}

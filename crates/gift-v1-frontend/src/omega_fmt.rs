@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M2)
 
 //! Lossless, canonical, strictly deterministic **Gift Ω Formatter**.
 //!

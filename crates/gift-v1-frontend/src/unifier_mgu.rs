@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Damas-Milner / Robinson First-Order Type Unifier with Occurs Check & Idempotent MGU.
 //!

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M3)
 
 //! Gift v1.0 Multi-File Workspace Builder (`giftc build --workspace gift.toml`).
 //!

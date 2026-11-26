@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Phase D Extreme Rust Codegen Quality & Zero-Allocation Static Auditor.
 //!

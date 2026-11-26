@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M1)
 
 //! Gift Ω Off-Side Layout Lexer (`GIFT-Ω-SPEC-02`).
 //!

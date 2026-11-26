@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! MVS-2A Non-Lexical Lifetimes (NLL) Borrow & Aliasing Disjointness Static Checker.
 //!

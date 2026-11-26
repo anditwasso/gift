@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Deterministic `SplitMix64`-Driven Maranget Pattern Decision Tree & CFG
 //! Ownership/Move Combinatorial Fuzzer & 3-Way Oracle (Stages 3 & 4 Focus).

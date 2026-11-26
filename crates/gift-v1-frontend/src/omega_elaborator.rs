@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Gift Ω (Omega) 3-Primitive Parser & Total-Inference Elaborator.
 //!

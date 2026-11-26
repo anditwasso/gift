@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M5)
+// @spec(SPEC-INFO-01)
+// @spec(SPEC-INFO-02)
 
 //! 单仓 SSOT 知识图谱同步引擎（`giftc docs-sync` 与 `giftc docs-sync --verify-ssot`）。
 //!
@@ -100,6 +102,7 @@ pub struct MonorepoDocsSyncReport {
     pub llms_tokens_estimated: usize,
     pub host_lean_available: bool,
     pub out_of_sync_ids: Vec<String>,
+    pub broken_active_links: usize,
 }
 
 /// 在唯一单仓 `repo_root` 上执行 `giftc docs-sync`（写出投影与锁，或仅在 `--verify-ssot` 模式下核验零漂移）。
@@ -205,6 +208,24 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
             "Lean 4 静态审计失败：发现 {static_lean_unsafe_hits} 处非注释 sorry/admit/axiom"
         ));
     }
+
+    let broken_links = verify_active_markdown_links(repo_root);
+    if !broken_links.is_empty() {
+        return Err(format!(
+            "BROKEN_LINKS: 活跃规范文档存在 {} 处断链: {}",
+            broken_links.len(),
+            broken_links.join("; ")
+        ));
+    }
+
+    let missing_refs = verify_spec_ref_artifacts(repo_root);
+    if !missing_refs.is_empty() && repo_root.join("docs/spec/ref").exists() {
+        return Err(format!(
+            "MISSING_SPEC_REF: docs/spec/ref 缺少基准文件: {}",
+            missing_refs.join(", ")
+        ));
+    }
+    let _spec_cov = audit_rust_spec_coverage(repo_root);
 
     let lock = MonorepoSyncLock {
         schema: "gift.ssot-sync-lock/1".to_string(),
@@ -314,6 +335,7 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
             llms_tokens_estimated: llms_tokens,
             host_lean_available,
             out_of_sync_ids: Vec::new(),
+            broken_active_links: 0,
         };
         return serde_json::to_string_pretty(&report).map_err(|e| format!("序列化失败: {e}"));
     }
@@ -337,6 +359,7 @@ pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String,
         llms_tokens_estimated: llms_tokens,
         host_lean_available,
         out_of_sync_ids: Vec::new(),
+        broken_active_links: 0,
     };
     serde_json::to_string_pretty(&report).map_err(|e| format!("序列化失败: {e}"))
 }
@@ -784,24 +807,27 @@ fn render_llms_txt(
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "## 单向主从权威链");
-    let _ = writeln!(out, "- [层1 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): 3 原语, 12+3 关键词, 48 LL(1), 14 Pratt, 16KiB 零运行时预算");
+    let _ = writeln!(out, "- [层1 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): 3 原语, 14+3+2 关键词, 44 LL(1), 14 Pratt, 16KiB 零运行时预算");
     let _ = writeln!(out, "- [M1 词法物理](docs/spec/M1_LEXER_PHYSICAL.md): NFC+StreamSafe(K<=30)+Bidi拦截+FE-02续行律");
     let _ = writeln!(out, "- [M2 句法CST](docs/spec/M2_SYNTAX_CST_FMT.md): FE-01圆括号构造/`{{}}`块, rowan CST, pretty幂等排版");
-    let _ = writeln!(out, "- [M3 模块作用域](docs/spec/M3_SCOPE_MODULE_EDITION.md): FE-03零遮蔽/`+=`/`-=`局部性, Tarjan DAG");
+    let _ = writeln!(out, "- [M3 模块作用域](docs/spec/M3_SCOPE_MODULE_EDITION.md): FE-03零遮蔽/`<-`/`+=`/`-=`局部性, Tarjan DAG");
     let _ = writeln!(out, "- [M4 语义证明](docs/spec/M4_SEMANTICS_TYPES_PROOFS.md): FE-04边界契约, FE-05 N元守恒位宽, QF_NIA诚实边界");
     let _ = writeln!(out, "- [M5 工具链同步](docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md): FE-06统一CLI, FE-07 InlayHints, blake3 docs-sync");
-    let _ = writeln!(out, "- [ADR 裁决索引](docs/adr/README.md) | [层2 Lean4证明](proofs/lean4/) | [层3 Rust编译器](crates/)");
+    let _ = writeln!(out, "- [M6 客户端边界](docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md): <16KiB Wasm, StaleView 4态, DbspZSet 增量UI");
+    let _ = writeln!(out, "- [M7 Rust-0/Wall2](docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md): Rust-0子集宪法, 独立3依赖 gift-verifier, GFC1v2");
+    let _ = writeln!(out, "- [M8 16格闭包](docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md): 4x4=16格闭环, 30理论, 自举坩埚");
+    let _ = writeln!(out, "- [信息架构](docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md) | [ADR索引](docs/adr/README.md) | [层2 Lean4](proofs/lean4/) | [层3 Rust](crates/)");
     let _ = writeln!(out, "- [层0 完备矩阵总表](docs/MASTER_STATUS_TABLE.md) | [ISO42010工程架构](docs/engineering/ARCHITECTURE_STANDARD.md)");
     let _ = writeln!(out);
     let _ = writeln!(out, "## 术语同义词映射表");
     let _ = writeln!(out, "- `struct`/`class`/`design`/`entity` => `Entity+Law` (`UpperIdent`+`always`/`keep`/`never`)");
     let _ = writeln!(out, "- `fn`/`def`/`lambda` => `Causal Rule` (`LowerIdent(...) = ...`) | `if` => `when`/`else`");
     let _ = writeln!(out, "- `effect`/`capability`/`interface` => `port`/`bind` | `u8..i128` => `always`自动合成");
-    let _ = writeln!(out, "- 常用门禁: `cargo test --offline --workspace` | `giftc docs-sync --verify-ssot` | `bun run docs:doctor`");
+    let _ = writeln!(out, "- 常用门禁: `cargo test --offline` | `giftc docs-sync --verify-ssot .` | `giftc doctor`");
     let _ = writeln!(out);
     let _ = writeln!(
         out,
-        "!! 历史隔离: docs/archive/ (含 Vol0-9 与 sec_original_design {sec_orig_count} / sec_alternatives {sec_alt_count}) 仅作只读溯源，严禁作为现行规范 !!"
+        "!! 历史隔离: docs/archive/ (含 Vol0-9 与 sec_original_design {sec_orig_count} / sec_alternatives {sec_alt_count}) 与 legacy/sec-ts-control-plane/ 仅作只读溯源，严禁作为现行规范 !!"
     );
     Ok(out)
 }
@@ -982,8 +1008,8 @@ fn render_master_status_table(
     let _ = writeln!(out, "| 实测维度 | 自动统计数值 | 说明 / 诚实边界 |");
     let _ = writeln!(out, "|---|---|---|");
     let _ = writeln!(out, "| 层 1 规范文件数 (`docs/spec/*.md`) | **{}** | 全部携带冻结 YAML Frontmatter 并受 BLAKE3 锁定 |", lock.total_specs);
-    let _ = writeln!(out, "| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **{}** | 含 `ADR-056..062` 帕累托裁决与 `Rejected` 反例 |", lock.total_adrs);
-    let _ = writeln!(out, "| 层 2 Lean 4 模块数 (`proofs/lean4/*.lean`) | **{}** | 合并 `Gift01`..`Gift50` + 核心门禁 |", lock.total_lean_modules);
+    let _ = writeln!(out, "| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **{}** | 含 `ADR-056..065` 帕累托裁决与 `Rejected` 反例 |", lock.total_adrs);
+    let _ = writeln!(out, "| 层 2 Lean 4 模块数 (`proofs/lean4/*.lean`) | **{}** | 合并 `Gift01`..`Gift57` + 44 产生式机检 |", lock.total_lean_modules);
     let _ = writeln!(out, "| 层 2 实测 `theorem`/`lemma` 总数 | **{}** | 非注释代码区实测 `0 sorry / 0 admit / 0 axiom` |", lock.total_theorems);
     let _ = writeln!(
         out,
@@ -1002,6 +1028,146 @@ fn render_master_status_table(
     );
 
     out
+}
+
+
+/// 纯 Rust 活跃规范文档相对链接体检器（零 Python/Node 外部依赖）。
+pub fn verify_active_markdown_links(repo_root: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    for rel in [
+        "AGENTS.md",
+        "ARCHITECTURE.md",
+        "PROJECT_STATUS.md",
+        "docs/README.md",
+        "docs/GOVERNANCE.md",
+        "docs/archive/00_ARCHIVE_INDEX.md",
+    ] {
+        let p = repo_root.join(rel);
+        if p.is_file() {
+            files.push(p);
+        }
+    }
+    for dir_rel in ["docs/spec", "docs/adr"] {
+        let dir = repo_root.join(dir_rel);
+        if let Ok(entries) = fs::read_dir(&dir) {
+            let mut md_paths: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("md"))
+                .collect();
+            md_paths.sort();
+            files.extend(md_paths);
+        }
+    }
+
+    let mut broken = Vec::new();
+    for file in files {
+        let Ok(content) = fs::read_to_string(&file) else {
+            continue;
+        };
+        let parent = file.parent().unwrap_or(repo_root);
+        let rel_src = file
+            .strip_prefix(repo_root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let mut in_fence = false;
+        for (line_idx, line) in content.lines().enumerate() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("```") {
+                in_fence = !in_fence;
+                continue;
+            }
+            if in_fence {
+                continue;
+            }
+            let bytes = line.as_bytes();
+            let mut i = 0usize;
+            let mut in_code = false;
+            while i < bytes.len() {
+                if bytes[i] == b'`' {
+                    in_code = !in_code;
+                    i += 1;
+                    continue;
+                }
+                if !in_code && bytes[i] == b']' && i + 1 < bytes.len() && bytes[i + 1] == b'(' {
+                    let start = i + 2;
+                    if let Some(rel_end) = line[start..].find(')') {
+                        let raw_target = line[start..start + rel_end].trim();
+                        let target = raw_target.split('#').next().unwrap_or("").trim();
+                        let is_external = target.is_empty()
+                            || target.starts_with("http://")
+                            || target.starts_with("https://")
+                            || target.starts_with("mailto:")
+                            || target.starts_with('#')
+                            || target.contains(' ');
+                        if !is_external {
+                            let resolved = parent.join(target);
+                            if !resolved.exists() {
+                                broken.push(format!("{}:{} -> `{target}`", rel_src, line_idx + 1));
+                            }
+                        }
+                        i = start + rel_end + 1;
+                        continue;
+                    }
+                }
+                i += 1;
+            }
+        }
+    }
+    broken
+}
+
+
+/// 统计现役 Rust 生产源码（不含 `gift-author-kernel` 冻结归档壳）的 `@spec(...)` 标注覆盖率。
+pub fn audit_rust_spec_coverage(repo_root: &Path) -> (usize, usize) {
+    let mut total = 0usize;
+    let mut tagged = 0usize;
+    let crates_dir = repo_root.join("crates");
+    if let Ok(entries) = fs::read_dir(&crates_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name == "gift-author-kernel" {
+                continue;
+            }
+            let src_dir = entry.path().join("src");
+            if let Ok(files) = fs::read_dir(&src_dir) {
+                for f in files.flatten() {
+                    let p = f.path();
+                    if p.extension().and_then(|s| s.to_str()) == Some("rs") {
+                        total += 1;
+                        if let Ok(text) = fs::read_to_string(&p) {
+                            if text.contains("@spec(") {
+                                tagged += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (tagged, total)
+}
+
+
+/// 核验 `docs/spec/ref/` 机器可读基准文件是否齐全非空（消除 SSOT 空心化）。
+pub fn verify_spec_ref_artifacts(repo_root: &Path) -> Vec<String> {
+    let required = [
+        "docs/spec/ref/grammar_44.ebnf",
+        "docs/spec/ref/stdlib_30.sig",
+        "docs/spec/ref/wire_formats.schema.json",
+        "docs/spec/ref/diagnostics_catalog.json",
+        "docs/spec/ref/self_host_crucible_manifest.json",
+    ];
+    let mut missing = Vec::new();
+    for rel in required {
+        let p = repo_root.join(rel);
+        let ok = fs::metadata(&p).map(|m| m.is_file() && m.len() > 0).unwrap_or(false);
+        if !ok {
+            missing.push(rel.to_string());
+        }
+    }
+    missing
 }
 
 #[cfg(test)]
@@ -1108,10 +1274,24 @@ mod tests {
             .unwrap();
         // Read-only verify if lock exists, otherwise check collection without writing
         let specs = collect_spec_records(repo_root, &repo_root.join("docs/spec")).unwrap();
-        assert_eq!(specs.len(), 6);
+        assert!(specs.len() >= 11);
         let leans = collect_lean_modules(repo_root, &repo_root.join("proofs/lean4")).unwrap();
-        assert_eq!(leans.len(), 50);
+        assert!(leans.len() >= 57);
         let hits: usize = leans.iter().map(|m| m.unsafe_or_sorry_hits).sum();
         assert_eq!(hits, 0, "Lean 4 codebase must have zero non-comment sorry/admit/axiom");
+    }
+
+    #[test]
+    fn pure_rust_active_markdown_link_doctor_catches_broken_links() {
+        let dir = temp_monorepo("broken_links");
+        fs::write(
+            dir.join("docs/README.md"),
+            "# Index\n- [Valid](spec/M1_TEST.md)\n- [Missing](spec/DOES_NOT_EXIST.md)\n",
+        )
+        .unwrap();
+        let err = sync_monorepo_ssot(&dir, false).expect_err("broken link must be rejected");
+        assert!(err.contains("BROKEN_LINKS"), "expected BROKEN_LINKS, got: {err}");
+        assert!(err.contains("DOES_NOT_EXIST.md"), "expected target name, got: {err}");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

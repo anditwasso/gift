@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Weakest-Precondition Verification Condition Generator (VCGen),
 //! Linear Arithmetic & Conservation Decision Procedure, Live Wall 2

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Deterministic `SplitMix64`-Driven Bounded Loop Totality, Static `WCF_upper`
 //! Fuel-Bound & Stack-Bound Combinatorial Fuzzer and 3-Way Oracle.

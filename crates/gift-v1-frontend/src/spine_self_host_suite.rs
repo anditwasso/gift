@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Flagship Spine Self-Verification Suite for Gift v1.0.
 //!

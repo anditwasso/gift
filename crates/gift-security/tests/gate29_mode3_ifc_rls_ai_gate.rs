@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 use std::collections::{BTreeMap, BTreeSet};
 
 use gift_security::{

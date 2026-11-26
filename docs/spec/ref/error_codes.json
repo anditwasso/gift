@@ -1,0 +1,736 @@
+{
+  "version": "2.7.0",
+  "spec_alignment": "Gift v2.4+ (ADR-063 / ADR-064) + SPEC-M6 + Wall 2 + SSOT",
+  "canonical_compiler_prefixes": [
+    "E-SYN",
+    "E-TYP",
+    "E-PAR",
+    "E-EFF",
+    "E-REC",
+    "E-INV",
+    "E-SEC",
+    "E-VER"
+  ],
+  "extension_gate_prefixes": [
+    "E-M6",
+    "E-W2",
+    "E-SSOT"
+  ],
+  "codes": [
+    {
+      "code": "E-SYN-UNEXPECTED-TOKEN",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "Unexpected token encountered during single-token LL(1) parsing"
+    },
+    {
+      "code": "E-SYN-EXPECTED-IDENT",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "Expected identifier token in declaration, field, parameter, or member position"
+    },
+    {
+      "code": "E-SYN-BLOCK-BRACE-ONLY",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "Colon indentation block syntax is removed in Gift v2.4+; blocks must use '{ ... }'"
+    },
+    {
+      "code": "E-SYN-EXPECTED-ITEM",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "Top-level item must start with unit, port, decide, always, keep, never, or bind"
+    },
+    {
+      "code": "E-SYN-UNIT-BODY",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "Unit declaration must use '(FieldList)' or '{ FieldList }' body syntax"
+    },
+    {
+      "code": "E-SYN-EXPECTED-TYPE",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "Expected a valid type expression (Named, List/Map bracket type, or Unit '()')"
+    },
+    {
+      "code": "E-SYN-FOR-IN",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "For loop header is missing contextual keyword 'in'"
+    },
+    {
+      "code": "E-SYN-EXPECTED-PATTERN",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "Expected wildcard, literal, identifier, or constructor pattern"
+    },
+    {
+      "code": "E-SYN-FORBIDDEN-TRAILING-CLOSURE",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "Trailing closure '{ ... }' syntax after call or identifier is forbidden in Gift v2.4+"
+    },
+    {
+      "code": "E-SYN-LOOP-CTRL-OUTSIDE-LOOP",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "Loop-domain keyword 'break' or 'continue' used outside a bounded for loop body"
+    },
+    {
+      "code": "E-SYN-EXPECTED-EXPR",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "Expected a primary expression"
+    },
+    {
+      "code": "E-SYN-INVALID-NAMED-ARG",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_cst.rs",
+      "description": "Left-hand side of a named call/constructor argument 'k: v' must be an identifier"
+    },
+    {
+      "code": "E-SYN-FORBIDDEN-OPT-CHAIN",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_lexer.rs",
+      "description": "Optional chaining operator '?.' is forbidden in Gift v2.4+; use explicit match or check"
+    },
+    {
+      "code": "E-SYN-NO-AT-ATTR",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_lexer.rs",
+      "description": "Attribute prefix '@' is forbidden in Gift v2.4+ surface syntax"
+    },
+    {
+      "code": "E-SYN-LEX-UNTERMINATED-COMMENT",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_lexer.rs",
+      "aliases": ["E-LEX-UNTERMINATED-COMMENT"],
+      "description": "Unterminated nested block comment '/* ... */'"
+    },
+    {
+      "code": "E-SYN-LEX-UNEXPECTED-CHAR",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_lexer.rs",
+      "aliases": ["E-LEX-UNEXPECTED-CHAR"],
+      "description": "Unrecognized character or bare '&'/'|'/'?' outside valid tokens"
+    },
+    {
+      "code": "E-SYN-LEX-INVALID-ESCAPE",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_lexer.rs",
+      "aliases": ["E-LEX-INVALID-ESCAPE"],
+      "description": "Invalid escape sequence inside string literal"
+    },
+    {
+      "code": "E-SYN-LEX-UNTERMINATED-STRING",
+      "domain": "E-SYN",
+      "severity": "error",
+      "source": "unified_lexer.rs",
+      "aliases": ["E-LEX-UNTERMINATED-STRING"],
+      "description": "String literal not closed before newline or EOF"
+    },
+    {
+      "code": "E-TYP-RET-MISMATCH",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Function body type does not match declared return type"
+    },
+    {
+      "code": "E-TYP-LET-MISMATCH",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Binding initializer type does not match annotated type"
+    },
+    {
+      "code": "E-TYP-UNKNOWN-IDENT",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Unresolved identifier or unknown slot target"
+    },
+    {
+      "code": "E-TYP-UNKNOWN-METHOD",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Method not found on receiver type"
+    },
+    {
+      "code": "E-TYP-ARG-ARITY",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Argument count does not match method or function signature"
+    },
+    {
+      "code": "E-TYP-ARG-MISMATCH",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Argument type does not match expected parameter type"
+    },
+    {
+      "code": "E-TYP-SLOT-INIT-MISMATCH",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Loop slot initializer type does not match declared slot type"
+    },
+    {
+      "code": "E-TYP-SLOT-ASSIGN-MISMATCH",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Value assigned via '<-' does not match slot type"
+    },
+    {
+      "code": "E-TYP-SLOT-NON-NUMERIC",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Operators '+=' and '-=' require a numeric slot (Int, UInt, or Dec)"
+    },
+    {
+      "code": "E-TYP-SLOT-OP-MISMATCH",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Right-hand operand of '+=' or '-=' does not match slot numeric type"
+    },
+    {
+      "code": "E-TYP-COND-NOT-BOOL",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Condition of check or when expression must evaluate to Bool"
+    },
+    {
+      "code": "E-TYP-GUARD-NOT-BOOL",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Match arm guard expression must evaluate to Bool"
+    },
+    {
+      "code": "E-TYP-CHECK-ELSE-MUST-DIVERGE",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "aliases": ["E-TYPE-CHECK-ELSE-NOT-NEVER"],
+      "description": "Else branch of 'check cond else { ... }' must diverge with type Never"
+    },
+    {
+      "code": "E-TYP-WHEN-NO-ELSE-NON-UNIT",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "aliases": ["E-TYPE-WHEN-NO-ELSE-NON-UNIT"],
+      "description": "A 'when' expression without an 'else' branch must produce Unit (or Never)"
+    },
+    {
+      "code": "E-TYP-WHEN-BRANCH-MISMATCH",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Then and else branches of 'when' have incompatible types"
+    },
+    {
+      "code": "E-TYP-NON-EXHAUSTIVE-MATCH",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Maranget matrix exhaustiveness check found a missing witness pattern"
+    },
+    {
+      "code": "E-TYP-REDUNDANT-ARM",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Unreachable match arm already covered by earlier arms"
+    },
+    {
+      "code": "E-TYP-MATCH-ARM-MISMATCH",
+      "domain": "E-TYP",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Match arm body type is incompatible with preceding arms"
+    },
+    {
+      "code": "E-PAR-MUT-RECEIVER",
+      "domain": "E-PAR",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Mutable receiver 'mut self' is forbidden; all methods must be pure value receivers"
+    },
+    {
+      "code": "E-PAR-PURE-CALL-DISCARD",
+      "domain": "E-PAR",
+      "severity": "warning",
+      "source": "final_paradigm_checker.rs",
+      "description": "Return value of a pure method call is discarded without binding or state transition"
+    },
+    {
+      "code": "E-PAR-SLOT-OUTSIDE-FOR",
+      "domain": "E-PAR",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "MVS-2A mutable slot declaration is only permitted inside a bounded for loop"
+    },
+    {
+      "code": "E-PAR-IMMUTABLE-REBIND",
+      "domain": "E-PAR",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Cannot apply '<-', '+=', or '-=' to an immutable value binding under MVS-2A"
+    },
+    {
+      "code": "E-PAR-INDUCTION-VAR-MUTATED",
+      "domain": "E-PAR",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Cannot mutate a bounded for loop induction variable"
+    },
+    {
+      "code": "E-PAR-SLOT-CAPTURE",
+      "domain": "E-PAR",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "MVS-2A forbids capturing or mutating a local for-loop slot inside a closure"
+    },
+    {
+      "code": "E-PAR-SLOT-OUT-OF-SCOPE",
+      "domain": "E-PAR",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Local for-loop slot cannot be mutated outside its owning loop scope"
+    },
+    {
+      "code": "E-PAR-LOOP-CTRL-OUTSIDE-LOOP",
+      "domain": "E-PAR",
+      "severity": "error",
+      "source": "unified_direct_lower.rs",
+      "aliases": ["E-SEM-LOOP-CTRL-OUTSIDE-LOOP"],
+      "description": "Direct lowerer detected 'break' or 'continue' outside any enclosing for loop"
+    },
+    {
+      "code": "E-EFF-CPS-IN-NONCPS",
+      "domain": "E-EFF",
+      "severity": "error",
+      "source": "recovery_algebra.rs",
+      "description": "CPS construct (Retry, Compensate, Within, Parallel) is forbidden inside a !CPS / TxSync region (Law R8)"
+    },
+    {
+      "code": "E-EFF-UNHANDLED-EFFECT",
+      "domain": "E-EFF",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "Effect row contains an unhandled effect not discharged by an enclosing handler or port"
+    },
+    {
+      "code": "E-EFF-CAPABILITY-MISSING",
+      "domain": "E-EFF",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "Call requires a port capability not declared in the enclosing signature"
+    },
+    {
+      "code": "E-EFF-ROW-MISMATCH",
+      "domain": "E-EFF",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "Effect row unification failed between caller and callee signatures"
+    },
+    {
+      "code": "E-EFF-CORE-M0-IMPURE",
+      "domain": "E-EFF",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "Zone A core_m0 kernel forbids non-deterministic or I/O effects"
+    },
+    {
+      "code": "E-REC-RETRY-NON-IDEMPOTENT",
+      "domain": "E-REC",
+      "severity": "error",
+      "source": "recovery_algebra.rs",
+      "description": "Retry body has effective idempotency L0NonIdempotent; requires >= L1KeyedIdempotent (Law R3)"
+    },
+    {
+      "code": "E-REC-COMPENSATE-NON-IDEMPOTENT",
+      "domain": "E-REC",
+      "severity": "error",
+      "source": "recovery_algebra.rs",
+      "description": "Saga compensator has effective idempotency L0NonIdempotent; requires >= L1KeyedIdempotent for crash-replay safety (Law R4)"
+    },
+    {
+      "code": "E-REC-NESTED-COMPENSATE",
+      "domain": "E-REC",
+      "severity": "error",
+      "source": "recovery_algebra.rs",
+      "description": "Directly nested Compensate inside Compensate is forbidden by the 6x6 recovery nesting matrix"
+    },
+    {
+      "code": "E-REC-TX-IN-PARALLEL",
+      "domain": "E-REC",
+      "severity": "error",
+      "source": "recovery_algebra.rs",
+      "description": "Synchronous TxSync critical section inside Parallel branch is forbidden by the 6x6 recovery nesting matrix"
+    },
+    {
+      "code": "E-REC-UNBOUNDED-RECURSION",
+      "domain": "E-REC",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "Direct or mutual recursion lacks a statically verified decreasing measure"
+    },
+    {
+      "code": "E-REC-NON-MONOTONIC-DEADLINE",
+      "domain": "E-REC",
+      "severity": "error",
+      "source": "recovery_algebra.rs",
+      "description": "Nested within deadline cannot exceed parent deadline budget (Law R6)"
+    },
+    {
+      "code": "E-INV-CONFLICT-MUS",
+      "domain": "E-INV",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "MARCO MUS solver detected a minimal unsatisfiable subset among always/keep/never invariants"
+    },
+    {
+      "code": "E-INV-CONSERVATION-VIOLATED",
+      "domain": "E-INV",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "Transition violates declared conservation invariant"
+    },
+    {
+      "code": "E-INV-ALWAYS-UNPROVEN",
+      "domain": "E-INV",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "State invariant 'always' could not be discharged across all transition paths"
+    },
+    {
+      "code": "E-INV-NEVER-REACHABLE",
+      "domain": "E-INV",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "Forbidden predicate 'never' is reachable under a valid state transition"
+    },
+    {
+      "code": "E-INV-KEEP-FRAME-BROKEN",
+      "domain": "E-INV",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "Frame invariant 'keep' is not preserved across transition"
+    },
+    {
+      "code": "E-SEC-TAINT-UNVALIDATED-INGRESS",
+      "domain": "E-SEC",
+      "severity": "error",
+      "source": "zone_c_firewall.rs",
+      "description": "Untrusted<T> value from Zone C cannot enter core_m0 or dist_m2 without explicit validate()"
+    },
+    {
+      "code": "E-SEC-SECRET-LEAKAGE",
+      "domain": "E-SEC",
+      "severity": "error",
+      "source": "zone_c_firewall.rs",
+      "description": "Secret<T> value leaked to Response DTO, log sink, or unredacted panic payload"
+    },
+    {
+      "code": "E-SEC-ZONE-C-FFI-IN-ZONE-A",
+      "domain": "E-SEC",
+      "severity": "error",
+      "source": "gate65_to_gate72_v28_e2e.rs",
+      "aliases": ["E-ZON-FFI-IN-ZONE-A"],
+      "description": "Raw unsafe, extern \"C\", #[link], or tokio:: construct is forbidden in Zone A core_m0 / dist_m2"
+    },
+    {
+      "code": "E-SEC-ZONE-C-PANIC-CONTAINED",
+      "domain": "E-SEC",
+      "severity": "error",
+      "source": "zone_c_firewall.rs",
+      "description": "Zone C foreign call panicked; contained by catch_unwind, redacted to PanicKind, and resource quarantined"
+    },
+    {
+      "code": "E-SEC-ZONE-C-DEADLINE-EXCEEDED",
+      "domain": "E-SEC",
+      "severity": "error",
+      "source": "zone_c_firewall.rs",
+      "description": "Zone C foreign call exceeded within deadline budget and resource was quarantined"
+    },
+    {
+      "code": "E-SEC-ZONE-C-FUEL-EXHAUSTED",
+      "domain": "E-SEC",
+      "severity": "error",
+      "source": "zone_c_firewall.rs",
+      "description": "Zone C foreign call exhausted deterministic fuel budget and resource was quarantined"
+    },
+    {
+      "code": "E-SEC-FIREWALL-AUDIT-MISSING",
+      "domain": "E-SEC",
+      "severity": "error",
+      "source": "zone_c_firewall.rs",
+      "description": "Generated Zone C wrapper failed static firewall audit (missing catch_unwind, Untrusted, deadline, or fuel)"
+    },
+    {
+      "code": "E-VER-UNBOUNDED-FOR",
+      "domain": "E-VER",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "For loop lacks a statically verifiable finite iteration upper bound"
+    },
+    {
+      "code": "E-VER-LOOP-NON-TERMINATING",
+      "domain": "E-VER",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "For range step is 0, causing a non-terminating loop"
+    },
+    {
+      "code": "E-VER-LOOP-BOUND-EXCEEDED",
+      "domain": "E-VER",
+      "severity": "error",
+      "source": "final_paradigm_checker.rs",
+      "description": "Static for loop iteration count or collection capacity exceeds policy maximum bound"
+    },
+    {
+      "code": "E-VER-PROOF-TIMEOUT",
+      "domain": "E-VER",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "SMT verification query exceeded deterministic resource/time budget"
+    },
+    {
+      "code": "E-VER-COUNTEREXAMPLE-FOUND",
+      "domain": "E-VER",
+      "severity": "error",
+      "source": "llm_compact_diag.rs",
+      "description": "Verification condition falsified with concrete counterexample model"
+    },
+    {
+      "code": "E-M6-SCHEMA-DRIFT",
+      "domain": "E-M6",
+      "severity": "error",
+      "source": "M6_UI_CLIENT_BOUNDARY_PASS5.md",
+      "description": "Client X-Gift-Schema-FP header or CausalEpoch schema_fp does not match server GFI1 SchemaWireManifest fingerprint"
+    },
+    {
+      "code": "E-M6-WASM-BUDGET",
+      "domain": "E-M6",
+      "severity": "error",
+      "source": "M6_UI_CLIENT_BOUNDARY_PASS5.md",
+      "description": "Release gift-client-wasm .wasm binary size is >= 16,384 bytes (16 KiB hard ceiling)"
+    },
+    {
+      "code": "E-M6-INFLIGHT-CONFLICT",
+      "domain": "E-M6",
+      "severity": "error",
+      "source": "M6_UI_CLIENT_BOUNDARY_PASS5.md",
+      "description": "StaleView<E> in Submitting state received begin_submit with a different command_fp"
+    },
+    {
+      "code": "E-M6-MUST-RECOVER",
+      "domain": "E-M6",
+      "severity": "error",
+      "source": "M6_UI_CLIENT_BOUNDARY_PASS5.md",
+      "description": "StaleView<E> in StaleConflict state rejected begin_submit prior to calling recover_with()"
+    },
+    {
+      "code": "E-M6-CAUSAL-OUT-OF-ORDER",
+      "domain": "E-M6",
+      "severity": "error",
+      "source": "pass5_causal_ui.rs",
+      "description": "Pass-5 Causal UI projection received logical_clock lower than last committed causal watermark"
+    },
+    {
+      "code": "E-W2-PARSE",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "rust0_ast_verifier.rs",
+      "description": "Wall 2 verifier failed to parse generated Rust-0 source via syn::parse_file"
+    },
+    {
+      "code": "E-W2-UNSAFE",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "rust0_ast_verifier.rs",
+      "description": "Wall 2 Rust-0 verifier rejected forbidden unsafe block/fn/trait/impl, extern ABI, static mut, or unsafe attribute"
+    },
+    {
+      "code": "E-W2-MACRO",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "rust0_ast_verifier.rs",
+      "description": "Wall 2 Rust-0 verifier rejected macro_rules! definition or non-whitelisted macro invocation"
+    },
+    {
+      "code": "E-W2-LIFETIME",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "rust0_ast_verifier.rs",
+      "description": "Wall 2 Rust-0 verifier rejected explicit lifetime annotation in core_m0 artifact"
+    },
+    {
+      "code": "E-W2-DYN",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "rust0_ast_verifier.rs",
+      "description": "Wall 2 Rust-0 verifier rejected dynamic dispatch trait object (dyn Trait)"
+    },
+    {
+      "code": "E-W2-HASH-COLL",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "rust0_ast_verifier.rs",
+      "description": "Wall 2 Rust-0 verifier rejected non-deterministic HashMap, HashSet, or RandomState"
+    },
+    {
+      "code": "E-W2-ASYNC",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "rust0_ast_verifier.rs",
+      "description": "Wall 2 Rust-0 verifier rejected async fn, async block, or await expression in core_m0"
+    },
+    {
+      "code": "E-W2-INDEX",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "rust0_ast_verifier.rs",
+      "description": "Wall 2 Rust-0 verifier rejected unchecked slice/array indexing xs[i] (use .get())"
+    },
+    {
+      "code": "E-W2-PANIC-CALL",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "rust0_ast_verifier.rs",
+      "description": "Wall 2 Rust-0 verifier rejected panicking method call (unwrap, expect, unwrap_err, index, etc.)"
+    },
+    {
+      "code": "E-W2-STACK-OVERFLOW",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "rust0_ast_verifier.rs",
+      "description": "Wall 2 static stack estimator detected single-frame or transitive call-chain stack > 16 KiB"
+    },
+    {
+      "code": "E-W2-RECURSION",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "rust0_ast_verifier.rs",
+      "description": "Wall 2 call-graph audit detected direct or mutual recursion causing unbounded stack"
+    },
+    {
+      "code": "E-W2-CERT",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "main.rs",
+      "description": "GFC1 v2 certificate binary integrity, hash binding, or strict-mode proof check failed"
+    },
+    {
+      "code": "E-W2-IO",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "main.rs",
+      "description": "Wall 2 verifier failed to read input Rust-0, GFC1 certificate, Gift source, or binary artifact"
+    },
+    {
+      "code": "E-W2-GATE-EXEC",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "giftc_build_gate.patch",
+      "description": "giftc build gate failed to spawn independent gift-verifier process (Fail-Closed)"
+    },
+    {
+      "code": "E-W2-GATE-DENIED",
+      "domain": "E-W2",
+      "severity": "error",
+      "source": "giftc_build_gate.patch",
+      "description": "Wall 2 verifier rejected build artifact; generated Rust-0 file purged before rustc invocation"
+    },
+    {
+      "code": "E-SSOT-SPEC-001",
+      "domain": "E-SSOT",
+      "severity": "error",
+      "source": "ssot_sync.rs",
+      "description": "Active Rust source file is missing required '@spec(<ID>)' traceability tag"
+    },
+    {
+      "code": "E-SSOT-SPEC-002",
+      "domain": "E-SSOT",
+      "severity": "error",
+      "source": "ssot_sync.rs",
+      "description": "'@spec(<ID>)' references a specification ID not registered in active docs/spec/ frontmatter"
+    },
+    {
+      "code": "E-SSOT-LINK-001",
+      "domain": "E-SSOT",
+      "severity": "error",
+      "source": "ssot_sync.rs",
+      "description": "Broken Markdown link, anchor, or Obsidian wikilink detected in active documentation"
+    },
+    {
+      "code": "E-SSOT-LEAN-001",
+      "domain": "E-SSOT",
+      "severity": "error",
+      "source": "ssot_sync.rs",
+      "description": "Lean 4 proof module count in proofs/lean4 is below the minimum gate threshold (56)"
+    },
+    {
+      "code": "E-SSOT-LEAN-002",
+      "domain": "E-SSOT",
+      "severity": "error",
+      "source": "ssot_sync.rs",
+      "description": "Forbidden proof placeholder ('sorry', 'admit', or 'axiom') detected in Lean 4 proof module"
+    },
+    {
+      "code": "E-SSOT-REF-001",
+      "domain": "E-SSOT",
+      "severity": "error",
+      "source": "ssot_sync.rs",
+      "description": "Missing required reference file in docs/spec/ref/ (grammar.ebnf, tokens.json, ast_schema.json, error_codes.json)"
+    },
+    {
+      "code": "E-SSOT-REF-002",
+      "domain": "E-SSOT",
+      "severity": "error",
+      "source": "ssot_sync.rs",
+      "description": "Validation failed for docs/spec/ref/ EBNF syntax or JSON schema contract"
+    },
+    {
+      "code": "E-SSOT-LLMS-001",
+      "domain": "E-SSOT",
+      "severity": "error",
+      "source": "ssot_sync.rs",
+      "description": "Projected llms.txt exceeds hard token budget ceiling (800 tokens)"
+    },
+    {
+      "code": "E-SSOT-LOCK-001",
+      "domain": "E-SSOT",
+      "severity": "error",
+      "source": "ssot_sync.rs",
+      "description": ".sync_lock.json is missing or out of sync with current workspace BLAKE3 layer digests"
+    }
+  ]
+}

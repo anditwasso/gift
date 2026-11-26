@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Gift v1.0 **Closures & Higher-Order Function (HOF) Lowering** to Zero-Cost Rust 2024 Iterators.
 //!

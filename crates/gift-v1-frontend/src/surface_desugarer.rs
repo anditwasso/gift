@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M2)
 
 //! Deterministic, zero-loss Surface-to-Canonical Gift v1.0 Source Desugarer.
 //!

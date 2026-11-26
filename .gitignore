@@ -49,3 +49,10 @@ _handoff/
 !.codex/agents/
 !.codex/agents/*.toml
 /target/
+
+# >>> GIFT_LEGACY_TS_ISOLATION >>>
+/legacy/sec-ts-control-plane/node_modules/
+/legacy/sec-ts-control-plane/dist/
+/legacy/sec-ts-control-plane/.tsbuildinfo
+/legacy/sec-ts-control-plane/coverage/
+# <<< GIFT_LEGACY_TS_ISOLATION <<<

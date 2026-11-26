@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! MARCO Minimal Unsatisfiable Core (MUS) Extraction, Multi-Error Recovery,
 //! and Fix-It Self-Healing Convergence Verifier for Gift v1.0.

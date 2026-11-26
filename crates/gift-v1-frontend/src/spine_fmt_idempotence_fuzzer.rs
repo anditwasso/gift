@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M2)
 
 //! Canonical Formatter Idempotence & Semantic Preservation Fuzzer for Gift v1.0.
 //!

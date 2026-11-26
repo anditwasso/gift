@@ -1,0 +1,1500 @@
+// @spec(SPEC-M4)
+//! Gift Rust-0 (#19): 无染色直线代码降级引擎与三端（Tokio / Embassy no_std / DST）等价桥接
+//!
+//! 可直接独立编译测试：`rustc --edition 2024 --test crates/gift-runtime-ledger/src/cps_async_bridge.rs`
+
+
+use core::cmp::Reverse;
+use core::future::Future;
+use core::pin::Pin;
+use core::task::{Context, Poll, Waker};
+use std::collections::{BTreeMap, BinaryHeap};
+
+
+/// 宿主调用描述（纯数据 Yield 接缝，绝不向 core_m0/dist_m2 泄露 Future 或运行时句柄）
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostCall {
+    YieldValue(i64),
+    StreamNext { stream_id: u32, cursor: usize },
+    SleepUntil { deadline_ms: u64 },
+}
+
+
+/// 宿主驱动返回的确定性应答
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HostReply {
+    Ack,
+    StreamItem(Option<i64>),
+    TimerFired { now_ms: u64 },
+}
+
+
+/// 单步推进结果
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepResult<Out> {
+    Yielded(HostCall),
+    Ready(Out),
+    Cancelled,
+    TimedOut,
+}
+
+
+/// 持久化状态机检查点快照（对应 GSP2 确定性快照模型）
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CpsSnapshot {
+    pub schema_hash: u64,
+    pub state_tag: u32,
+    pub acc: i64,
+    pub step_index: usize,
+    pub stream_cursor: usize,
+    pub drained_losers: u32,
+    pub cancel_requested: bool,
+}
+
+
+/// 状态机恢复或调度错误
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CpsError {
+    SchemaHashMismatch { expected: u64, actual: u64 },
+    InvalidStateTag(u32),
+}
+
+
+/// 持久化 CPS 状态机统一契约
+pub trait PersistedCps: Send + Unpin {
+    type Output: Clone + PartialEq + core::fmt::Debug + Send;
+
+
+    fn schema_hash(&self) -> u64;
+    fn step(&mut self, reply: Option<HostReply>, now_ms: u64) -> StepResult<Self::Output>;
+    fn request_cancel(&mut self);
+    fn is_cancelled(&self) -> bool;
+    fn drained_losers(&self) -> u32;
+    fn checkpoint(&self) -> CpsSnapshot;
+    fn restore(&mut self, snap: &CpsSnapshot) -> Result<(), CpsError>;
+}
+
+
+/// 无染色直线代码 IR（用户代码无需 async/await 染色）
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StraightLineExpr {
+    PureCompute {
+        delta: i64,
+        work_ticks: u64,
+    },
+    Yield {
+        value: i64,
+    },
+    Seq(Vec<StraightLineExpr>),
+    Parallel {
+        left: Box<StraightLineExpr>,
+        right: Box<StraightLineExpr>,
+    },
+    Race {
+        left: Box<StraightLineExpr>,
+        right: Box<StraightLineExpr>,
+    },
+    Within {
+        deadline_ms: u64,
+        body: Box<StraightLineExpr>,
+    },
+    ForInStream {
+        stream_id: u32,
+        yield_each: bool,
+        multiplier: i64,
+    },
+}
+
+
+/// 确定性 FNV-1a 64-bit 结构哈希（与源码位置无关，保障跨编译期快照兼容性）
+fn fnv1a_hash_expr(expr: &StraightLineExpr, mut h: u64) -> u64 {
+    const PRIME: u64 = 0x1000_0000_01b3;
+    let mix = |acc: &mut u64, val: u64| {
+        *acc ^= val;
+        *acc = acc.wrapping_mul(PRIME);
+    };
+    match expr {
+        StraightLineExpr::PureCompute { delta, work_ticks } => {
+            mix(&mut h, 0x01);
+            mix(&mut h, *delta as u64);
+            mix(&mut h, *work_ticks);
+        }
+        StraightLineExpr::Yield { value } => {
+            mix(&mut h, 0x02);
+            mix(&mut h, *value as u64);
+        }
+        StraightLineExpr::Seq(items) => {
+            mix(&mut h, 0x03);
+            mix(&mut h, items.len() as u64);
+            for item in items {
+                h = fnv1a_hash_expr(item, h);
+            }
+        }
+        StraightLineExpr::Parallel { left, right } => {
+            mix(&mut h, 0x04);
+            h = fnv1a_hash_expr(left, h);
+            h = fnv1a_hash_expr(right, h);
+        }
+        StraightLineExpr::Race { left, right } => {
+            mix(&mut h, 0x05);
+            h = fnv1a_hash_expr(left, h);
+            h = fnv1a_hash_expr(right, h);
+        }
+        StraightLineExpr::Within { deadline_ms, body } => {
+            mix(&mut h, 0x06);
+            mix(&mut h, *deadline_ms);
+            h = fnv1a_hash_expr(body, h);
+        }
+        StraightLineExpr::ForInStream {
+            stream_id,
+            yield_each,
+            multiplier,
+        } => {
+            mix(&mut h, 0x07);
+            mix(&mut h, *stream_id as u64);
+            mix(&mut h, u64::from(*yield_each));
+            mix(&mut h, *multiplier as u64);
+        }
+    }
+    h
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BranchSide {
+    Left,
+    Right,
+}
+
+
+impl BranchSide {
+    fn flip(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+}
+
+
+/// 降级后的递归状态机节点（全部状态显式驻留，无隐式调用栈）
+#[derive(Debug, Clone)]
+enum LoweredNode {
+    Pure {
+        delta: i64,
+        work_ticks: u64,
+        slept: bool,
+        done: bool,
+        cancelled: bool,
+    },
+    YieldOnce {
+        value: i64,
+        yielded: bool,
+        done: bool,
+        cancelled: bool,
+    },
+    Seq {
+        steps: Vec<LoweredNode>,
+        idx: usize,
+        acc: i64,
+        cancelled: bool,
+    },
+    Parallel {
+        left: Box<LoweredNode>,
+        right: Box<LoweredNode>,
+        left_res: Option<StepResult<i64>>,
+        right_res: Option<StepResult<i64>>,
+        waiting_on: Option<BranchSide>,
+        drained_losers: u32,
+        cancelled: bool,
+    },
+    Race {
+        left: Box<LoweredNode>,
+        right: Box<LoweredNode>,
+        left_stashed: Option<HostCall>,
+        right_stashed: Option<HostCall>,
+        left_done: Option<StepResult<i64>>,
+        right_done: Option<StepResult<i64>>,
+        waiting_on: Option<BranchSide>,
+        next_poll: BranchSide,
+        winner: Option<(BranchSide, i64)>,
+        drained_losers: u32,
+        cancelled: bool,
+    },
+    Within {
+        deadline_ms: u64,
+        body: Box<LoweredNode>,
+        timed_out: bool,
+        cancelled: bool,
+    },
+    ForInStream {
+        stream_id: u32,
+        cursor: usize,
+        acc: i64,
+        yield_each: bool,
+        multiplier: i64,
+        awaiting_stream: bool,
+        pending_yield: Option<i64>,
+        done: bool,
+        cancelled: bool,
+    },
+}
+
+
+impl LoweredNode {
+    fn from_expr(expr: &StraightLineExpr) -> Self {
+        match expr {
+            StraightLineExpr::PureCompute { delta, work_ticks } => Self::Pure {
+                delta: *delta,
+                work_ticks: *work_ticks,
+                slept: false,
+                done: false,
+                cancelled: false,
+            },
+            StraightLineExpr::Yield { value } => Self::YieldOnce {
+                value: *value,
+                yielded: false,
+                done: false,
+                cancelled: false,
+            },
+            StraightLineExpr::Seq(items) => Self::Seq {
+                steps: items.iter().map(Self::from_expr).collect(),
+                idx: 0,
+                acc: 0,
+                cancelled: false,
+            },
+            StraightLineExpr::Parallel { left, right } => Self::Parallel {
+                left: Box::new(Self::from_expr(left)),
+                right: Box::new(Self::from_expr(right)),
+                left_res: None,
+                right_res: None,
+                waiting_on: None,
+                drained_losers: 0,
+                cancelled: false,
+            },
+            StraightLineExpr::Race { left, right } => Self::Race {
+                left: Box::new(Self::from_expr(left)),
+                right: Box::new(Self::from_expr(right)),
+                left_stashed: None,
+                right_stashed: None,
+                left_done: None,
+                right_done: None,
+                waiting_on: None,
+                next_poll: BranchSide::Left,
+                winner: None,
+                drained_losers: 0,
+                cancelled: false,
+            },
+            StraightLineExpr::Within { deadline_ms, body } => Self::Within {
+                deadline_ms: *deadline_ms,
+                body: Box::new(Self::from_expr(body)),
+                timed_out: false,
+                cancelled: false,
+            },
+            StraightLineExpr::ForInStream {
+                stream_id,
+                yield_each,
+                multiplier,
+            } => Self::ForInStream {
+                stream_id: *stream_id,
+                cursor: 0,
+                acc: 0,
+                yield_each: *yield_each,
+                multiplier: *multiplier,
+                awaiting_stream: false,
+                pending_yield: None,
+                done: false,
+                cancelled: false,
+            },
+        }
+    }
+
+
+    fn request_cancel(&mut self) {
+        match self {
+            Self::Pure { cancelled, .. }
+            | Self::YieldOnce { cancelled, .. }
+            | Self::ForInStream { cancelled, .. } => {
+                *cancelled = true;
+            }
+            Self::Seq {
+                steps,
+                idx,
+                cancelled,
+                ..
+            } => {
+                *cancelled = true;
+                if let Some(active) = steps.get_mut(*idx) {
+                    active.request_cancel();
+                }
+            }
+            Self::Parallel {
+                left,
+                right,
+                cancelled,
+                ..
+            }
+            | Self::Race {
+                left,
+                right,
+                cancelled,
+                ..
+            } => {
+                *cancelled = true;
+                left.request_cancel();
+                right.request_cancel();
+            }
+            Self::Within {
+                body, cancelled, ..
+            } => {
+                *cancelled = true;
+                body.request_cancel();
+            }
+        }
+    }
+
+
+    fn is_cancelled(&self) -> bool {
+        match self {
+            Self::Pure { cancelled, .. }
+            | Self::YieldOnce { cancelled, .. }
+            | Self::Seq { cancelled, .. }
+            | Self::Parallel { cancelled, .. }
+            | Self::Race { cancelled, .. }
+            | Self::Within { cancelled, .. }
+            | Self::ForInStream { cancelled, .. } => *cancelled,
+        }
+    }
+
+
+    fn drained_losers(&self) -> u32 {
+        match self {
+            Self::Pure { .. } | Self::YieldOnce { .. } | Self::ForInStream { .. } => 0,
+            Self::Seq { steps, .. } => steps.iter().map(Self::drained_losers).sum(),
+            Self::Parallel {
+                left,
+                right,
+                drained_losers,
+                ..
+            }
+            | Self::Race {
+                left,
+                right,
+                drained_losers,
+                ..
+            } => *drained_losers + left.drained_losers() + right.drained_losers(),
+            Self::Within { body, .. } => body.drained_losers(),
+        }
+    }
+
+
+    fn state_tag(&self) -> u32 {
+        match self {
+            Self::Pure { done, .. } => 10 + u32::from(*done),
+            Self::YieldOnce { yielded, done, .. } => {
+                20 + u32::from(*yielded) + 2 * u32::from(*done)
+            }
+            Self::Seq { idx, .. } => 30 + (*idx as u32),
+            Self::Parallel { .. } => 40,
+            Self::Race { .. } => 50,
+            Self::Within { timed_out, .. } => 60 + u32::from(*timed_out),
+            Self::ForInStream { done, .. } => 70 + u32::from(*done),
+        }
+    }
+
+
+    fn step(&mut self, mut reply: Option<HostReply>, now_ms: u64) -> StepResult<i64> {
+        match self {
+            Self::Pure {
+                delta,
+                work_ticks,
+                slept,
+                done,
+                cancelled,
+            } => {
+                if *cancelled {
+                    *done = true;
+                    return StepResult::Cancelled;
+                }
+                if *done {
+                    return StepResult::Ready(*delta);
+                }
+                if *work_ticks > 0 && !*slept {
+                    *slept = true;
+                    return StepResult::Yielded(HostCall::SleepUntil {
+                        deadline_ms: now_ms.saturating_add(*work_ticks),
+                    });
+                }
+                *done = true;
+                StepResult::Ready(*delta)
+            }
+
+
+            Self::YieldOnce {
+                value,
+                yielded,
+                done,
+                cancelled,
+            } => {
+                if *cancelled {
+                    *done = true;
+                    return StepResult::Cancelled;
+                }
+                if !*yielded {
+                    *yielded = true;
+                    return StepResult::Yielded(HostCall::YieldValue(*value));
+                }
+                *done = true;
+                StepResult::Ready(*value)
+            }
+
+
+            Self::Seq {
+                steps,
+                idx,
+                acc,
+                cancelled,
+            } => {
+                while *idx < steps.len() {
+                    if *cancelled {
+                        steps[*idx].request_cancel();
+                    }
+                    let res = steps[*idx].step(reply.take(), now_ms);
+                    match res {
+                        StepResult::Yielded(call) => return StepResult::Yielded(call),
+                        StepResult::Ready(v) => {
+                            *acc = acc.saturating_add(v);
+                            *idx += 1;
+                        }
+                        StepResult::Cancelled => return StepResult::Cancelled,
+                        StepResult::TimedOut => return StepResult::TimedOut,
+                    }
+                }
+                if *cancelled {
+                    StepResult::Cancelled
+                } else {
+                    StepResult::Ready(*acc)
+                }
+            }
+
+
+            Self::Parallel {
+                left,
+                right,
+                left_res,
+                right_res,
+                waiting_on,
+                drained_losers,
+                cancelled,
+            } => {
+                if *cancelled {
+                    left.request_cancel();
+                    right.request_cancel();
+                }
+
+
+                // 优先将 HostReply 路由回发起挂起的分支
+                if let Some(side) = waiting_on.take() {
+                    let branch = match side {
+                        BranchSide::Left => left.as_mut(),
+                        BranchSide::Right => right.as_mut(),
+                    };
+                    match branch.step(reply.take(), now_ms) {
+                        StepResult::Yielded(call) => {
+                            *waiting_on = Some(side);
+                            return StepResult::Yielded(call);
+                        }
+                        other => {
+                            let failed = matches!(other, StepResult::Cancelled | StepResult::TimedOut);
+                            match side {
+                                BranchSide::Left => {
+                                    *left_res = Some(other);
+                                    if failed && right_res.is_none() {
+                                        right.request_cancel();
+                                    }
+                                }
+                                BranchSide::Right => {
+                                    *right_res = Some(other);
+                                    if failed && left_res.is_none() {
+                                        left.request_cancel();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+
+                // 确定性词法轮询序 (Left = 0, Right = 1)
+                loop {
+                    if left_res.is_none() {
+                        match left.step(None, now_ms) {
+                            StepResult::Yielded(call) => {
+                                *waiting_on = Some(BranchSide::Left);
+                                return StepResult::Yielded(call);
+                            }
+                            other => {
+                                if matches!(other, StepResult::Cancelled | StepResult::TimedOut)
+                                    && right_res.is_none()
+                                {
+                                    right.request_cancel();
+                                }
+                                if right_res.as_ref().is_some_and(|r| {
+                                    matches!(r, StepResult::Cancelled | StepResult::TimedOut)
+                                }) {
+                                    *drained_losers += 1;
+                                }
+                                *left_res = Some(other);
+                                continue;
+                            }
+                        }
+                    }
+                    if right_res.is_none() {
+                        match right.step(None, now_ms) {
+                            StepResult::Yielded(call) => {
+                                *waiting_on = Some(BranchSide::Right);
+                                return StepResult::Yielded(call);
+                            }
+                            other => {
+                                if matches!(other, StepResult::Cancelled | StepResult::TimedOut)
+                                    && left_res.is_none()
+                                {
+                                    left.request_cancel();
+                                }
+                                if left_res.as_ref().is_some_and(|l| {
+                                    matches!(l, StepResult::Cancelled | StepResult::TimedOut)
+                                }) {
+                                    *drained_losers += 1;
+                                }
+                                *right_res = Some(other);
+                                continue;
+                            }
+                        }
+                    }
+                    break;
+                }
+
+
+                // 两个分支均已完结（含 Mandatory Loser Drain），按结果格合并
+                match (left_res.clone(), right_res.clone()) {
+                    (Some(StepResult::Ready(l)), Some(StepResult::Ready(r))) => {
+                        StepResult::Ready(l.saturating_add(r))
+                    }
+                    (Some(StepResult::TimedOut), _) | (_, Some(StepResult::TimedOut)) => {
+                        StepResult::TimedOut
+                    }
+                    _ => StepResult::Cancelled,
+                }
+            }
+
+
+            Self::Race {
+                left,
+                right,
+                left_stashed,
+                right_stashed,
+                left_done,
+                right_done,
+                waiting_on,
+                next_poll,
+                winner,
+                drained_losers,
+                cancelled,
+            } => {
+                if *cancelled {
+                    left.request_cancel();
+                    right.request_cancel();
+                }
+
+
+                // 1. 交付上一次 Yield 的 HostReply
+                if let Some(side) = waiting_on.take() {
+                    let res = match side {
+                        BranchSide::Left => left.step(reply.take(), now_ms),
+                        BranchSide::Right => right.step(reply.take(), now_ms),
+                    };
+                    match res {
+                        StepResult::Yielded(call) => match side {
+                            BranchSide::Left => *left_stashed = Some(call),
+                            BranchSide::Right => *right_stashed = Some(call),
+                        },
+                        terminal => match side {
+                            BranchSide::Left => *left_done = Some(terminal),
+                            BranchSide::Right => *right_done = Some(terminal),
+                        },
+                    }
+                }
+
+
+                // 2. 检查是否产生胜者；若产生则立刻取消败者
+                if winner.is_none() {
+                    if let Some(StepResult::Ready(v)) = left_done {
+                        *winner = Some((BranchSide::Left, *v));
+                        right.request_cancel();
+                        *right_stashed = None;
+                    } else if let Some(StepResult::Ready(v)) = right_done {
+                        *winner = Some((BranchSide::Right, *v));
+                        left.request_cancel();
+                        *left_stashed = None;
+                    }
+                }
+
+
+                // 3. Mandatory Loser Drain：在返回胜者前必须彻底排空败者分支
+                if let Some((win_side, win_val)) = *winner {
+                    let loser_done = match win_side {
+                        BranchSide::Left => right_done,
+                        BranchSide::Right => left_done,
+                    };
+                    let loser_node = match win_side {
+                        BranchSide::Left => right.as_mut(),
+                        BranchSide::Right => left.as_mut(),
+                    };
+                    if loser_done.is_none() {
+                        match loser_node.step(None, now_ms) {
+                            StepResult::Yielded(call) => {
+                                *waiting_on = Some(win_side.flip());
+                                return StepResult::Yielded(call);
+                            }
+                            terminal => {
+                                *loser_done = Some(terminal);
+                                *drained_losers += 1;
+                            }
+                        }
+                    }
+                    return StepResult::Ready(win_val);
+                }
+
+
+                // 4. 尚无胜者：按公平轮转序 (Left <-> Right) 推进两个分支
+                for _ in 0..2 {
+                    let side = *next_poll;
+                    *next_poll = side.flip();
+                    match side {
+                        BranchSide::Left if left_done.is_none() => {
+                            if let Some(call) = left_stashed.take() {
+                                *waiting_on = Some(BranchSide::Left);
+                                return StepResult::Yielded(call);
+                            }
+                            match left.step(None, now_ms) {
+                                StepResult::Yielded(call) => {
+                                    *waiting_on = Some(BranchSide::Left);
+                                    return StepResult::Yielded(call);
+                                }
+                                StepResult::Ready(v) => {
+                                    *left_done = Some(StepResult::Ready(v));
+                                    *winner = Some((BranchSide::Left, v));
+                                    right.request_cancel();
+                                    *right_stashed = None;
+                                    // 立即尝试排空败者
+                                    if right_done.is_none() {
+                                        match right.step(None, now_ms) {
+                                            StepResult::Yielded(call) => {
+                                                *waiting_on = Some(BranchSide::Right);
+                                                return StepResult::Yielded(call);
+                                            }
+                                            terminal => {
+                                                *right_done = Some(terminal);
+                                                *drained_losers += 1;
+                                            }
+                                        }
+                                    }
+                                    return StepResult::Ready(v);
+                                }
+                                terminal => {
+                                    *left_done = Some(terminal);
+                                }
+                            }
+                        }
+                        BranchSide::Right if right_done.is_none() => {
+                            if let Some(call) = right_stashed.take() {
+                                *waiting_on = Some(BranchSide::Right);
+                                return StepResult::Yielded(call);
+                            }
+                            match right.step(None, now_ms) {
+                                StepResult::Yielded(call) => {
+                                    *waiting_on = Some(BranchSide::Right);
+                                    return StepResult::Yielded(call);
+                                }
+                                StepResult::Ready(v) => {
+                                    *right_done = Some(StepResult::Ready(v));
+                                    *winner = Some((BranchSide::Right, v));
+                                    left.request_cancel();
+                                    *left_stashed = None;
+                                    if left_done.is_none() {
+                                        match left.step(None, now_ms) {
+                                            StepResult::Yielded(call) => {
+                                                *waiting_on = Some(BranchSide::Left);
+                                                return StepResult::Yielded(call);
+                                            }
+                                            terminal => {
+                                                *left_done = Some(terminal);
+                                                *drained_losers += 1;
+                                            }
+                                        }
+                                    }
+                                    return StepResult::Ready(v);
+                                }
+                                terminal => {
+                                    *right_done = Some(terminal);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+
+
+                // 若两分支均未 Ready（同时 Cancelled/TimedOut）
+                if matches!(left_done, Some(StepResult::TimedOut))
+                    || matches!(right_done, Some(StepResult::TimedOut))
+                {
+                    StepResult::TimedOut
+                } else {
+                    StepResult::Cancelled
+                }
+            }
+
+
+            Self::Within {
+                deadline_ms,
+                body,
+                timed_out,
+                cancelled,
+            } => {
+                if *cancelled {
+                    body.request_cancel();
+                }
+                if now_ms >= *deadline_ms && !*timed_out {
+                    *timed_out = true;
+                    body.request_cancel();
+                }
+                match body.step(reply, now_ms) {
+                    StepResult::Yielded(HostCall::SleepUntil {
+                        deadline_ms: inner_dl,
+                    }) => {
+                        // R6 截止时间单调紧缩律：内层睡眠不得超出外层 within 截止时间
+                        StepResult::Yielded(HostCall::SleepUntil {
+                            deadline_ms: inner_dl.min(*deadline_ms),
+                        })
+                    }
+                    StepResult::Yielded(call) => StepResult::Yielded(call),
+                    StepResult::Ready(v) => {
+                        if *timed_out {
+                            StepResult::TimedOut
+                        } else {
+                            StepResult::Ready(v)
+                        }
+                    }
+                    StepResult::Cancelled => {
+                        if *timed_out {
+                            StepResult::TimedOut
+                        } else {
+                            StepResult::Cancelled
+                        }
+                    }
+                    StepResult::TimedOut => StepResult::TimedOut,
+                }
+            }
+
+
+            Self::ForInStream {
+                stream_id,
+                cursor,
+                acc,
+                yield_each,
+                multiplier,
+                awaiting_stream,
+                pending_yield,
+                done,
+                cancelled,
+            } => {
+                if *cancelled {
+                    *done = true;
+                    return StepResult::Cancelled;
+                }
+                if *done {
+                    return StepResult::Ready(*acc);
+                }
+
+
+                // 处理上一次 YieldValue 的确认
+                if pending_yield.take().is_some() {
+                    // 继续拉取下一个流元素
+                }
+
+
+                // 处理 StreamNext 应答
+                if *awaiting_stream {
+                    *awaiting_stream = false;
+                    if let Some(HostReply::StreamItem(maybe_item)) = reply {
+                        match maybe_item {
+                            Some(item) => {
+                                let scaled = item.saturating_mul(*multiplier);
+                                *acc = acc.saturating_add(scaled);
+                                *cursor += 1;
+                                if *yield_each {
+                                    *pending_yield = Some(scaled);
+                                    return StepResult::Yielded(HostCall::YieldValue(scaled));
+                                }
+                            }
+                            None => {
+                                *done = true;
+                                return StepResult::Ready(*acc);
+                            }
+                        }
+                    }
+                }
+
+
+                *awaiting_stream = true;
+                StepResult::Yielded(HostCall::StreamNext {
+                    stream_id: *stream_id,
+                    cursor: *cursor,
+                })
+            }
+        }
+    }
+}
+
+
+/// 统一降级后的可持久化状态机
+#[derive(Debug, Clone)]
+pub struct LoweredCpsMachine {
+    schema_hash: u64,
+    root: LoweredNode,
+}
+
+
+/// 无染色直线代码降级引擎
+pub struct CpsLoweringEngine;
+
+
+impl CpsLoweringEngine {
+    pub fn lower(expr: &StraightLineExpr) -> LoweredCpsMachine {
+        let schema_hash = fnv1a_hash_expr(expr, 0xcbf2_9ce4_8422_2325);
+        LoweredCpsMachine {
+            schema_hash,
+            root: LoweredNode::from_expr(expr),
+        }
+    }
+}
+
+
+impl PersistedCps for LoweredCpsMachine {
+    type Output = i64;
+
+
+    fn schema_hash(&self) -> u64 {
+        self.schema_hash
+    }
+
+
+    fn step(&mut self, reply: Option<HostReply>, now_ms: u64) -> StepResult<Self::Output> {
+        self.root.step(reply, now_ms)
+    }
+
+
+    fn request_cancel(&mut self) {
+        self.root.request_cancel();
+    }
+
+
+    fn is_cancelled(&self) -> bool {
+        self.root.is_cancelled()
+    }
+
+
+    fn drained_losers(&self) -> u32 {
+        self.root.drained_losers()
+    }
+
+
+    fn checkpoint(&self) -> CpsSnapshot {
+        let (acc, step_index, stream_cursor) = match &self.root {
+            LoweredNode::Seq { idx, acc, .. } => (*acc, *idx, 0),
+            LoweredNode::ForInStream { cursor, acc, .. } => (*acc, 0, *cursor),
+            _ => (0, 0, 0),
+        };
+        CpsSnapshot {
+            schema_hash: self.schema_hash,
+            state_tag: self.root.state_tag(),
+            acc,
+            step_index,
+            stream_cursor,
+            drained_losers: self.drained_losers(),
+            cancel_requested: self.is_cancelled(),
+        }
+    }
+
+
+    fn restore(&mut self, snap: &CpsSnapshot) -> Result<(), CpsError> {
+        if snap.schema_hash != self.schema_hash {
+            return Err(CpsError::SchemaHashMismatch {
+                expected: self.schema_hash,
+                actual: snap.schema_hash,
+            });
+        }
+        match &mut self.root {
+            LoweredNode::Seq { idx, acc, .. } => {
+                *idx = snap.step_index;
+                *acc = snap.acc;
+            }
+            LoweredNode::ForInStream {
+                cursor,
+                acc,
+                awaiting_stream,
+                pending_yield,
+                done,
+                ..
+            } => {
+                *cursor = snap.stream_cursor;
+                *acc = snap.acc;
+                *awaiting_stream = false;
+                *pending_yield = None;
+                *done = snap.state_tag == 71;
+            }
+            _ => {}
+        }
+        if snap.cancel_requested {
+            self.request_cancel();
+        }
+        Ok(())
+    }
+}
+
+
+/// 宿主环境抽象（三端执行器共享同一语义环境，保证可比性）
+pub trait HostBridge: Send + Unpin {
+    fn dispatch(&mut self, call: HostCall, now_ms: u64) -> (HostReply, u64);
+    fn yielded_values(&self) -> &[i64];
+}
+
+
+/// 确定性内存宿主桩（用于 Tokio / Embassy / DST 三端等价性测试与离线仿真）
+#[derive(Debug, Clone, Default)]
+pub struct DeterministicHost {
+    streams: BTreeMap<u32, Vec<i64>>,
+    yielded: Vec<i64>,
+    tick_per_yield_ms: u64,
+}
+
+
+impl DeterministicHost {
+    pub fn new(tick_per_yield_ms: u64) -> Self {
+        Self {
+            streams: BTreeMap::new(),
+            yielded: Vec::new(),
+            tick_per_yield_ms,
+        }
+    }
+
+
+    pub fn with_stream(mut self, stream_id: u32, items: Vec<i64>) -> Self {
+        self.streams.insert(stream_id, items);
+        self
+    }
+}
+
+
+impl HostBridge for DeterministicHost {
+    fn dispatch(&mut self, call: HostCall, now_ms: u64) -> (HostReply, u64) {
+        match call {
+            HostCall::YieldValue(v) => {
+                self.yielded.push(v);
+                (HostReply::Ack, now_ms.saturating_add(self.tick_per_yield_ms))
+            }
+            HostCall::StreamNext { stream_id, cursor } => {
+                let item = self
+                    .streams
+                    .get(&stream_id)
+                    .and_then(|vec| vec.get(cursor).copied());
+                (
+                    HostReply::StreamItem(item),
+                    now_ms.saturating_add(self.tick_per_yield_ms),
+                )
+            }
+            HostCall::SleepUntil { deadline_ms } => {
+                let next_now = now_ms.max(deadline_ms);
+                (HostReply::TimerFired { now_ms: next_now }, next_now)
+            }
+        }
+    }
+
+
+    fn yielded_values(&self) -> &[i64] {
+        &self.yielded
+    }
+}
+
+
+// ============================================================================
+// 桥接端 1：Tokio `impl Future` 适配器（标准 Future 契约，可直接交给 tokio::spawn）
+// ============================================================================
+
+
+pub struct TokioCpsFuture<M: PersistedCps, H: HostBridge> {
+    machine: M,
+    host: H,
+    pending_reply: Option<HostReply>,
+    now_ms: u64,
+}
+
+
+impl<M: PersistedCps, H: HostBridge> TokioCpsFuture<M, H> {
+    pub fn new(machine: M, host: H) -> Self {
+        Self {
+            machine,
+            host,
+            pending_reply: None,
+            now_ms: 0,
+        }
+    }
+
+
+    pub fn host(&self) -> &H {
+        &self.host
+    }
+
+
+    pub fn machine(&self) -> &M {
+        &self.machine
+    }
+}
+
+
+impl<M: PersistedCps, H: HostBridge> Future for TokioCpsFuture<M, H> {
+    type Output = StepResult<M::Output>;
+
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = self.get_mut();
+        let reply = this.pending_reply.take();
+        match this.machine.step(reply, this.now_ms) {
+            StepResult::Yielded(call) => {
+                let (next_reply, next_now) = this.host.dispatch(call, this.now_ms);
+                this.pending_reply = Some(next_reply);
+                this.now_ms = next_now;
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }
+            terminal => Poll::Ready(terminal),
+        }
+    }
+}
+
+
+/// 工厂函数：将任意 PersistedCps 桥接为 Tokio 兼容的 `impl Future`
+pub fn into_tokio_future<M: PersistedCps, H: HostBridge>(
+    machine: M,
+    host: H,
+) -> TokioCpsFuture<M, H> {
+    TokioCpsFuture::new(machine, host)
+}
+
+
+/// 零依赖标准 Future 轮询执行器（使用 Rust 2024 稳定的 Waker::noop()）
+pub fn drive_future_to_ready<F: Future + Unpin>(mut fut: F) -> (F::Output, F) {
+    let waker = Waker::noop();
+    let mut cx = Context::from_waker(waker);
+    loop {
+        if let Poll::Ready(out) = Pin::new(&mut fut).poll(&mut cx) {
+            return (out, fut);
+        }
+    }
+}
+
+
+// ============================================================================
+// 桥接端 2：Embassy `no_std` 零堆分配静态任务桥接
+// ============================================================================
+
+
+/// `no_std` 固定容量唤醒槽（仅使用 core 原语，无堆分配）
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoStdWakerSlot {
+    pub wake_count: u32,
+}
+
+
+/// Embassy 风格 `no_std` 静态容量 CPS 任务包装器
+pub struct EmbassyCpsTask<M: PersistedCps, H: HostBridge, const TRACE_CAP: usize> {
+    machine: M,
+    host: H,
+    pending_reply: Option<HostReply>,
+    now_ms: u64,
+    waker_slot: NoStdWakerSlot,
+    trace_ring: [Option<u8>; TRACE_CAP],
+    trace_len: usize,
+}
+
+
+impl<M: PersistedCps, H: HostBridge, const TRACE_CAP: usize> EmbassyCpsTask<M, H, TRACE_CAP> {
+    pub fn new(machine: M, host: H) -> Self {
+        Self {
+            machine,
+            host,
+            pending_reply: None,
+            now_ms: 0,
+            waker_slot: NoStdWakerSlot::default(),
+            trace_ring: [None; TRACE_CAP],
+            trace_len: 0,
+        }
+    }
+
+
+    pub fn poll_embassy(&mut self, cx: &mut Context<'_>) -> Poll<StepResult<M::Output>> {
+        let reply = self.pending_reply.take();
+        match self.machine.step(reply, self.now_ms) {
+            StepResult::Yielded(call) => {
+                let tag = match call {
+                    HostCall::YieldValue(_) => 1,
+                    HostCall::StreamNext { .. } => 2,
+                    HostCall::SleepUntil { .. } => 3,
+                };
+                if self.trace_len < TRACE_CAP {
+                    self.trace_ring[self.trace_len] = Some(tag);
+                    self.trace_len += 1;
+                }
+                let (next_reply, next_now) = self.host.dispatch(call, self.now_ms);
+                self.pending_reply = Some(next_reply);
+                self.now_ms = next_now;
+                self.waker_slot.wake_count = self.waker_slot.wake_count.saturating_add(1);
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }
+            terminal => Poll::Ready(terminal),
+        }
+    }
+
+
+    pub fn run_to_completion_no_std(&mut self) -> StepResult<M::Output> {
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        loop {
+            if let Poll::Ready(out) = self.poll_embassy(&mut cx) {
+                return out;
+            }
+        }
+    }
+
+
+    pub fn host(&self) -> &H {
+        &self.host
+    }
+
+
+    pub fn machine(&self) -> &M {
+        &self.machine
+    }
+
+
+    pub fn wake_count(&self) -> u32 {
+        self.waker_slot.wake_count
+    }
+}
+
+
+// ============================================================================
+// 桥接端 3：确定性仿真调度器（DST）与锁定事件优先级队列 EventPQ
+// ============================================================================
+
+
+/// 锁定事件优先级：P_CANCEL(0) < P_COMPLETION(1) < P_TIMER(2) < P_SPAWN(3) < P_POOL_WAKE(4)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum EventPriority {
+    PCancel = 0,
+    PCompletion = 1,
+    PTimer = 2,
+    PSpawn = 3,
+    PPoolWake = 4,
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DstEvent {
+    at_ms: u64,
+    priority: EventPriority,
+    seq: u64,
+    reply: Option<HostReply>,
+}
+
+
+impl Ord for DstEvent {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        (self.at_ms, self.priority, self.seq).cmp(&(other.at_ms, other.priority, other.seq))
+    }
+}
+
+
+impl PartialOrd for DstEvent {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+
+/// 确定性仿真调度器（支持在指定 Yield 序号触发崩溃与快照恢复验证）
+pub struct DstScheduler<H: HostBridge> {
+    host: H,
+    pq: BinaryHeap<Reverse<DstEvent>>,
+    now_ms: u64,
+    next_seq: u64,
+    yield_count: usize,
+    crash_restarts: usize,
+}
+
+
+impl<H: HostBridge> DstScheduler<H> {
+    pub fn new(host: H) -> Self {
+        Self {
+            host,
+            pq: BinaryHeap::new(),
+            now_ms: 0,
+            next_seq: 0,
+            yield_count: 0,
+            crash_restarts: 0,
+        }
+    }
+
+
+    fn enqueue(&mut self, at_ms: u64, priority: EventPriority, reply: Option<HostReply>) {
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.pq.push(Reverse(DstEvent {
+            at_ms,
+            priority,
+            seq,
+            reply,
+        }));
+    }
+
+
+    /// 运行状态机直至终态；若提供 `crash_at_yield`，则在对应 Yield 点模拟宕机并用快照重建状态机
+    pub fn run_with_fault_injection(
+        &mut self,
+        expr: &StraightLineExpr,
+        crash_at_yield: Option<usize>,
+    ) -> Result<(StepResult<i64>, LoweredCpsMachine), CpsError> {
+        let mut machine = CpsLoweringEngine::lower(expr);
+        self.enqueue(0, EventPriority::PSpawn, None);
+
+
+        while let Some(Reverse(ev)) = self.pq.pop() {
+            self.now_ms = self.now_ms.max(ev.at_ms);
+            match machine.step(ev.reply, self.now_ms) {
+                StepResult::Yielded(call) => {
+                    self.yield_count += 1;
+                    let priority = match call {
+                        HostCall::SleepUntil { .. } => EventPriority::PTimer,
+                        HostCall::YieldValue(_) | HostCall::StreamNext { .. } => {
+                            EventPriority::PCompletion
+                        }
+                    };
+                    let (reply, next_ms) = self.host.dispatch(call, self.now_ms);
+
+
+                    if crash_at_yield == Some(self.yield_count) {
+                        // 模拟崩溃：仅保留持久化快照，重建干净状态机并恢复
+                        let snap = machine.checkpoint();
+                        let mut fresh = CpsLoweringEngine::lower(expr);
+                        fresh.restore(&snap)?;
+                        machine = fresh;
+                        self.crash_restarts += 1;
+                    }
+
+
+                    self.enqueue(next_ms, priority, Some(reply));
+                }
+                terminal => return Ok((terminal, machine)),
+            }
+        }
+        Ok((StepResult::Cancelled, machine))
+    }
+
+
+    pub fn host(&self) -> &H {
+        &self.host
+    }
+
+
+    pub fn crash_restarts(&self) -> usize {
+        self.crash_restarts
+    }
+}
+
+
+/// 三端等价性运行结果汇总
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TriBackendReport {
+    pub tokio_result: StepResult<i64>,
+    pub embassy_result: StepResult<i64>,
+    pub dst_result: StepResult<i64>,
+    pub yielded_trace: Vec<i64>,
+    pub drained_losers: u32,
+}
+
+
+/// 断言 Tokio / Embassy no_std / DST 三端执行结果、Yield 轨迹与败者排空次数完全位级等价
+pub fn assert_tri_backend_equivalence(
+    expr: &StraightLineExpr,
+    host_template: &DeterministicHost,
+) -> TriBackendReport {
+    // 1. Tokio Future 端
+    let tokio_fut = into_tokio_future(CpsLoweringEngine::lower(expr), host_template.clone());
+    let (tokio_result, tokio_done) = drive_future_to_ready(tokio_fut);
+    let tokio_yields = tokio_done.host().yielded_values().to_vec();
+    let tokio_drains = tokio_done.machine().drained_losers();
+
+
+    // 2. Embassy no_std 端
+    let mut embassy_task: EmbassyCpsTask<_, _, 64> =
+        EmbassyCpsTask::new(CpsLoweringEngine::lower(expr), host_template.clone());
+    let embassy_result = embassy_task.run_to_completion_no_std();
+    let embassy_yields = embassy_task.host().yielded_values().to_vec();
+    let embassy_drains = embassy_task.machine().drained_losers();
+
+
+    // 3. DST 确定性仿真端
+    let mut dst = DstScheduler::new(host_template.clone());
+    let (dst_result, dst_machine) = dst
+        .run_with_fault_injection(expr, None)
+        .expect("DST execution should succeed");
+    let dst_yields = dst.host().yielded_values().to_vec();
+    let dst_drains = dst_machine.drained_losers();
+
+
+    assert_eq!(tokio_result, embassy_result, "Tokio vs Embassy result mismatch");
+    assert_eq!(tokio_result, dst_result, "Tokio vs DST result mismatch");
+    assert_eq!(tokio_yields, embassy_yields, "Tokio vs Embassy yield trace mismatch");
+    assert_eq!(tokio_yields, dst_yields, "Tokio vs DST yield trace mismatch");
+    assert_eq!(tokio_drains, embassy_drains, "Tokio vs Embassy drain count mismatch");
+    assert_eq!(tokio_drains, dst_drains, "Tokio vs DST drain count mismatch");
+
+
+    TriBackendReport {
+        tokio_result,
+        embassy_result,
+        dst_result,
+        yielded_trace: dst_yields,
+        drained_losers: dst_drains,
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+
+    #[test]
+    fn test_parallel_and_tri_backend_equivalence() {
+        let expr = StraightLineExpr::Parallel {
+            left: Box::new(StraightLineExpr::Seq(vec![
+                StraightLineExpr::Yield { value: 10 },
+                StraightLineExpr::PureCompute {
+                    delta: 5,
+                    work_ticks: 10,
+                },
+            ])),
+            right: Box::new(StraightLineExpr::Seq(vec![
+                StraightLineExpr::Yield { value: 20 },
+                StraightLineExpr::PureCompute {
+                    delta: 7,
+                    work_ticks: 5,
+                },
+            ])),
+        };
+        let host = DeterministicHost::new(2);
+        let report = assert_tri_backend_equivalence(&expr, &host);
+        assert_eq!(report.tokio_result, StepResult::Ready(42));
+        assert_eq!(report.yielded_trace, vec![10, 20]);
+    }
+
+
+    #[test]
+    fn test_race_forces_mandatory_loser_drain() {
+        // Left 需要 3 次 Yield，Right 只需 1 次 Yield -> Right 胜出并强制排空 Left
+        let slow_left = StraightLineExpr::Seq(vec![
+            StraightLineExpr::Yield { value: 1 },
+            StraightLineExpr::Yield { value: 2 },
+            StraightLineExpr::Yield { value: 3 },
+        ]);
+        let fast_right = StraightLineExpr::Yield { value: 99 };
+        let expr = StraightLineExpr::Race {
+            left: Box::new(slow_left),
+            right: Box::new(fast_right),
+        };
+        let host = DeterministicHost::new(1);
+        let report = assert_tri_backend_equivalence(&expr, &host);
+        assert_eq!(report.tokio_result, StepResult::Ready(99));
+        assert_eq!(report.drained_losers, 1, "Loser branch must be drained before Race returns");
+    }
+
+
+    #[test]
+    fn test_within_timeout_and_success_boundaries() {
+        let slow_body = StraightLineExpr::PureCompute {
+            delta: 100,
+            work_ticks: 50,
+        };
+        let timed_out_expr = StraightLineExpr::Within {
+            deadline_ms: 20,
+            body: Box::new(slow_body.clone()),
+        };
+        let ok_expr = StraightLineExpr::Within {
+            deadline_ms: 80,
+            body: Box::new(slow_body),
+        };
+        let host = DeterministicHost::new(1);
+
+
+        let r_timeout = assert_tri_backend_equivalence(&timed_out_expr, &host);
+        assert_eq!(r_timeout.dst_result, StepResult::TimedOut);
+
+
+        let r_ok = assert_tri_backend_equivalence(&ok_expr, &host);
+        assert_eq!(r_ok.dst_result, StepResult::Ready(100));
+    }
+
+
+    #[test]
+    fn test_for_in_stream_yield_and_dst_crash_restore() {
+        let expr = StraightLineExpr::ForInStream {
+            stream_id: 7,
+            yield_each: true,
+            multiplier: 3,
+        };
+        let host = DeterministicHost::new(1).with_stream(7, vec![2, 4, 6]);
+
+
+        // 1. 验证三端等价性
+        let report = assert_tri_backend_equivalence(&expr, &host);
+        assert_eq!(report.tokio_result, StepResult::Ready(36));
+        assert_eq!(report.yielded_trace, vec![6, 12, 18]);
+
+
+        // 2. 验证 DST 在 Yield 点崩溃并从快照恢复后，结果仍然完全一致
+        let mut dst = DstScheduler::new(host);
+        let (res, _machine) = dst
+            .run_with_fault_injection(&expr, Some(2))
+            .expect("restore should succeed");
+        assert_eq!(dst.crash_restarts(), 1);
+        assert_eq!(res, StepResult::Ready(36));
+    }
+
+
+    #[test]
+    fn test_snapshot_schema_hash_mismatch_rejected() {
+        let expr_a = StraightLineExpr::Yield { value: 1 };
+        let expr_b = StraightLineExpr::Yield { value: 2 };
+        let machine_a = CpsLoweringEngine::lower(&expr_a);
+        let mut machine_b = CpsLoweringEngine::lower(&expr_b);
+        let snap = machine_a.checkpoint();
+        assert!(matches!(
+            machine_b.restore(&snap),
+            Err(CpsError::SchemaHashMismatch { .. })
+        ));
+    }
+}

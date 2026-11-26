@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M3)
 
 //! Salsa-style multi-file incremental compilation engine with `GFI1` 4-hash Early Cutoff.
 //!

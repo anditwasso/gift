@@ -9,7 +9,7 @@ axis: Physical-Determinism
 # ADR-057：`FE-02` 无分号三条确定性续行律与禁混写律
 
 - **状态**：已裁决锁定（Accepted & Locked）
-- **精化规范**：[SPEC-M1](../spec/M1_LEXER_PHYSICAL.md) · 机检定理位于 `Gift14_Omega48_LL1MachineCheck.lean`
+- **精化规范**：[SPEC-M1](../spec/M1_LEXER_PHYSICAL.md) · 机检定理位于 `Gift14_Complete44LL1Grammar.lean`
 
 ## 背景与核心冲突
 无分号语言的多行表达式切片极易陷入两种历史缺陷：Go 风格基于行尾有限词元的隐式分号插入（导致行首 `|>` 或跨行管线静默截断），或 Python 反斜杠 `\` 续行（行尾一旦多出隐藏空格即编译失败）。
@@ -29,4 +29,4 @@ axis: Physical-Determinism
 
 ## 知识图谱关联边（Knowledge Graph Edges）
 - `[refines]` $\to$ [SPEC-M1](../spec/M1_LEXER_PHYSICAL.md)
-- `[proves]` $\to$ `proofs/lean4/Gift14_Omega48_LL1MachineCheck.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift14_Complete44LL1Grammar.lean`

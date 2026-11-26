@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Canonical deterministic `GFCBOR1` wire codec and permanent-tombstone
 //! schema evolution validator for Pure Unified Gift.

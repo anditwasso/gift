@@ -41,9 +41,8 @@ theorem noFieldShadow_disjoint_elem (fields locals : List Nat) (x : Nat)
       · rfl
       · rw [hm] at hno; cases hno
     · simp only [hxeq, ↓reduceIte] at hx
-      cases hm : memNat hd fields <;> rw [hm] at hno <;> dsimp at hno
-      · exact ih hno hx
-      · cases hno
+      cases hm : memNat hd fields <;> rw [hm] at hno <;> simp at hno
+      exact ih hno hx
 
 /-- 变量解析归属类别。 -/
 inductive ScopeOrigin where

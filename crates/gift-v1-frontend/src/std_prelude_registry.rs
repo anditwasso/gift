@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Canonical `std.prelude` and 30-Module `std.*` Static Signature Registry for Gift v1.0.
 //!

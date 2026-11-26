@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Deterministic `SplitMix64`-Driven Polymorphic & Generic `.gift` Program Fuzzer,
 //! Idempotent Generic Call Pre-Normalizer, 3-Way Single-Spine Oracle, and Live

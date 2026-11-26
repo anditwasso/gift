@@ -1,0 +1,369 @@
+// @spec(SPEC-M5)
+use crate::{OpsError, OpsResult};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+
+/// 单条待发布产物。
+#[derive(Debug, Clone)]
+pub struct PublishArtifact {
+    /// 相对于发布根目录的规范 POSIX 路径（禁止 `..` 与绝对路径）。
+    pub relative_path: String,
+    pub bytes: Vec<u8>,
+}
+
+
+/// 清单中记录的单个文件摘要条目。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ManifestEntry {
+    pub blake3: String,
+    pub size_bytes: u64,
+}
+
+
+/// 待签名清单主体（`BTreeMap` 保证键按字典序确定性序列化）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PublishManifestPayload {
+    pub schema_version: String,
+    pub release_id: String,
+    pub entries: BTreeMap<String, ManifestEntry>,
+}
+
+
+/// 带 BLAKE3 keyed-MAC 签名的完整发布清单。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SignedPublishManifest {
+    pub payload: PublishManifestPayload,
+    pub signature_blake3_mac: String,
+}
+
+
+/// 原子文件系统发布器（同文件系统临时文件 → `sync_all` → `rename` → 目录 `fsync` → BLAKE3 清单签名）。
+#[derive(Debug, Clone)]
+pub struct AtomicPublisher {
+    publish_root: PathBuf,
+    signing_key: [u8; 32],
+}
+
+
+impl AtomicPublisher {
+    pub const MANIFEST_FILENAME: &'static str = "PUBLISH_MANIFEST.json";
+
+
+    pub fn new(publish_root: impl Into<PathBuf>, signing_key: [u8; 32]) -> Self {
+        Self {
+            publish_root: publish_root.into(),
+            signing_key,
+        }
+    }
+
+
+    /// 原子发布一批产物并原子落盘 `PUBLISH_MANIFEST.json`。
+    pub fn publish_batch(
+        &self,
+        release_id: impl Into<String>,
+        artifacts: &[PublishArtifact],
+    ) -> OpsResult<SignedPublishManifest> {
+        fs::create_dir_all(&self.publish_root).map_err(|source| OpsError::Io {
+            context: format!("创建发布根目录 {}", self.publish_root.display()),
+            source,
+        })?;
+
+
+        let mut entries = BTreeMap::new();
+
+
+        for artifact in artifacts {
+            let rel = validate_relative_path(&artifact.relative_path)?;
+            let target_path = self.publish_root.join(&rel);
+            atomic_write_file(&target_path, &artifact.bytes)?;
+
+
+            let hash = blake3::hash(&artifact.bytes).to_hex().to_string();
+            entries.insert(
+                artifact.relative_path.clone(),
+                ManifestEntry {
+                    blake3: hash,
+                    size_bytes: artifact.bytes.len() as u64,
+                },
+            );
+        }
+
+
+        let payload = PublishManifestPayload {
+            schema_version: "gift.atomic-publish.v1".to_string(),
+            release_id: release_id.into(),
+            entries,
+        };
+
+
+        let signature_blake3_mac = sign_payload(&self.signing_key, &payload)?;
+        let signed = SignedPublishManifest {
+            payload,
+            signature_blake3_mac,
+        };
+
+
+        let manifest_bytes = serde_json::to_vec_pretty(&signed)?;
+        let manifest_path = self.publish_root.join(Self::MANIFEST_FILENAME);
+        atomic_write_file(&manifest_path, &manifest_bytes)?;
+
+
+        Ok(signed)
+    }
+
+
+    /// 校验磁盘上的 `PUBLISH_MANIFEST.json` 签名以及每个已发布文件的 BLAKE3 完整性。
+    pub fn verify_published_root(&self) -> OpsResult<SignedPublishManifest> {
+        let manifest_path = self.publish_root.join(Self::MANIFEST_FILENAME);
+        let raw = fs::read(&manifest_path).map_err(|source| OpsError::Io {
+            context: format!("读取发布清单 {}", manifest_path.display()),
+            source,
+        })?;
+        let signed: SignedPublishManifest = serde_json::from_slice(&raw)?;
+
+
+        let expected_sig = sign_payload(&self.signing_key, &signed.payload)?;
+        let expected_hash = blake3::Hash::from_hex(&expected_sig).map_err(|_| {
+            OpsError::ManifestSignatureMismatch {
+                expected: expected_sig.clone(),
+                actual: signed.signature_blake3_mac.clone(),
+            }
+        })?;
+        let actual_hash = blake3::Hash::from_hex(&signed.signature_blake3_mac).map_err(|_| {
+            OpsError::ManifestSignatureMismatch {
+                expected: expected_sig.clone(),
+                actual: signed.signature_blake3_mac.clone(),
+            }
+        })?;
+
+
+        // blake3::Hash::eq 内部为恒定时间比较，防时序侧信道
+        if expected_hash != actual_hash {
+            return Err(OpsError::ManifestSignatureMismatch {
+                expected: expected_sig,
+                actual: signed.signature_blake3_mac,
+            });
+        }
+
+
+        for (rel_str, entry) in &signed.payload.entries {
+            let rel = validate_relative_path(rel_str)?;
+            let target_path = self.publish_root.join(rel);
+            let disk_bytes = fs::read(&target_path).map_err(|source| OpsError::Io {
+                context: format!("读取待验签产物 {}", target_path.display()),
+                source,
+            })?;
+            let actual_blake3 = blake3::hash(&disk_bytes).to_hex().to_string();
+            if actual_blake3 != entry.blake3 {
+                return Err(OpsError::ArtifactHashMismatch {
+                    path: rel_str.clone(),
+                    expected: entry.blake3.clone(),
+                    actual: actual_blake3,
+                });
+            }
+        }
+
+
+        Ok(signed)
+    }
+}
+
+
+/// 同文件系统原子写入原语：
+/// 1. 在目标文件同级目录创建唯一临时文件（避免跨挂载点 `EXDEV`）
+/// 2. 写入全部字节并执行 `File::sync_all()`（刷盘数据与元数据）
+/// 3. 原子 `fs::rename` 覆盖目标路径
+/// 4. 对父目录执行 `fsync`，确保持久化目录项变更
+pub fn atomic_write_file(target_path: &Path, bytes: &[u8]) -> OpsResult<()> {
+    let parent = target_path.parent().ok_or_else(|| {
+        OpsError::InvalidRelativePath(target_path.to_path_buf())
+    })?;
+    fs::create_dir_all(parent).map_err(|source| OpsError::Io {
+        context: format!("创建父目录 {}", parent.display()),
+        source,
+    })?;
+
+
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_name = format!(".gift-pub-{pid}-{seq}.tmp");
+    let tmp_path = parent.join(tmp_name);
+
+
+    let write_res = (|| -> OpsResult<()> {
+        let mut tmp_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .map_err(|source| OpsError::Io {
+                context: format!("创建同文件系统临时文件 {}", tmp_path.display()),
+                source,
+            })?;
+
+
+        tmp_file.write_all(bytes).map_err(|source| OpsError::Io {
+            context: format!("写入临时文件 {}", tmp_path.display()),
+            source,
+        })?;
+
+
+        tmp_file.sync_all().map_err(|source| OpsError::Io {
+            context: format!("fsync 临时文件 {}", tmp_path.display()),
+            source,
+        })?;
+
+
+        Ok(())
+    })();
+
+
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+
+
+    if let Err(source) = fs::rename(&tmp_path, target_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(OpsError::Io {
+            context: format!(
+                "原子重命名 {} -> {}",
+                tmp_path.display(),
+                target_path.display()
+            ),
+            source,
+        });
+    }
+
+
+    fsync_dir(parent)?;
+    Ok(())
+}
+
+
+fn sign_payload(signing_key: &[u8; 32], payload: &PublishManifestPayload) -> OpsResult<String> {
+    let canonical = serde_json::to_vec(payload)?;
+    Ok(blake3::keyed_hash(signing_key, &canonical)
+        .to_hex()
+        .to_string())
+}
+
+
+fn validate_relative_path(raw: &str) -> OpsResult<PathBuf> {
+    if raw.is_empty() {
+        return Err(OpsError::InvalidRelativePath(PathBuf::from(raw)));
+    }
+    let path = Path::new(raw);
+    if path.is_absolute() {
+        return Err(OpsError::InvalidRelativePath(path.to_path_buf()));
+    }
+    for comp in path.components() {
+        match comp {
+            Component::Normal(_) => {}
+            _ => return Err(OpsError::InvalidRelativePath(path.to_path_buf())),
+        }
+    }
+    Ok(path.to_path_buf())
+}
+
+
+#[cfg(unix)]
+fn fsync_dir(dir: &Path) -> OpsResult<()> {
+    let dir_file = File::open(dir).map_err(|source| OpsError::Io {
+        context: format!("打开父目录以执行 fsync {}", dir.display()),
+        source,
+    })?;
+    dir_file.sync_all().map_err(|source| OpsError::Io {
+        context: format!("父目录 fsync {}", dir.display()),
+        source,
+    })
+}
+
+
+#[cfg(not(unix))]
+fn fsync_dir(_dir: &Path) -> OpsResult<()> {
+    Ok(())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::TestTempDir as TempDir;
+
+
+    #[test]
+    fn atomic_publish_and_verify_roundtrip() {
+        let tmp = TempDir::new().expect("tempdir");
+        let key = [0x42u8; 32];
+        let publisher = AtomicPublisher::new(tmp.path(), key);
+
+
+        let manifest = publisher
+            .publish_batch(
+                "rel-2026-11-26",
+                &[
+                    PublishArtifact {
+                        relative_path: "bin/gift-ctl".to_string(),
+                        bytes: b"ELF-mock-binary-v1".to_vec(),
+                    },
+                    PublishArtifact {
+                        relative_path: "config/routes.json".to_string(),
+                        bytes: br#"{"routes":["/livez","/readyz"]}"#.to_vec(),
+                    },
+                ],
+            )
+            .expect("publish ok");
+
+
+        assert_eq!(manifest.payload.entries.len(), 2);
+        let verified = publisher.verify_published_root().expect("verify ok");
+        assert_eq!(manifest, verified);
+    }
+
+
+    #[test]
+    fn detects_post_publish_tampering_and_path_traversal() {
+        let tmp = TempDir::new().expect("tempdir");
+        let key = [0x11u8; 32];
+        let publisher = AtomicPublisher::new(tmp.path(), key);
+
+
+        // 拦截路径穿越
+        let err = publisher
+            .publish_batch(
+                "rel-bad",
+                &[PublishArtifact {
+                    relative_path: "../escape.txt".to_string(),
+                    bytes: b"boom".to_vec(),
+                }],
+            )
+            .unwrap_err();
+        assert!(matches!(err, OpsError::InvalidRelativePath(_)));
+
+
+        // 正常发布后篡改落盘文件
+        publisher
+            .publish_batch(
+                "rel-ok",
+                &[PublishArtifact {
+                    relative_path: "state.json".to_string(),
+                    bytes: b"clean".to_vec(),
+                }],
+            )
+            .expect("publish ok");
+        fs::write(tmp.path().join("state.json"), b"tampered").expect("tamper");
+
+
+        let verify_err = publisher.verify_published_root().unwrap_err();
+        assert!(matches!(verify_err, OpsError::ArtifactHashMismatch { .. }));
+    }
+}

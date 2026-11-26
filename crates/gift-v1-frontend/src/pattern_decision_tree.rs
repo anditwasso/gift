@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Exhaustive nested pattern compilation using Maranget's decision-tree algorithm.
 //!

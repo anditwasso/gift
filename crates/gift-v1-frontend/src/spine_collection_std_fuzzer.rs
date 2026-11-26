@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Deterministic `SplitMix64`-driven Standard Library (`use std.*` 30-Module Registry)
 //! & Deterministic Collections (`Option<T>`, `Vec<T>`, `BTreeMap<K, V>`, `BTreeSet<T>`

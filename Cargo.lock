@@ -315,6 +315,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "gift-client-wasm"
+version = "0.1.0"
+
+[[package]]
 name = "gift-codec"
 version = "0.1.0"
 
@@ -331,6 +335,15 @@ name = "gift-numerics"
 version = "0.1.0"
 
 [[package]]
+name = "gift-ops"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gift-runtime-ledger"
 version = "0.1.0"
 dependencies = [
@@ -341,6 +354,10 @@ dependencies = [
 [[package]]
 name = "gift-security"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "sha2",
+]
 
 [[package]]
 name = "gift-v1-frontend"
@@ -356,6 +373,15 @@ dependencies = [
  "unicode-bidi",
  "unicode-ident",
  "unicode-normalization",
+]
+
+[[package]]
+name = "gift-verifier"
+version = "0.2.0"
+dependencies = [
+ "blake3",
+ "sha2",
+ "syn 2.0.119",
 ]
 
 [[package]]

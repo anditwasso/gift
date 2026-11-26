@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Deterministic Grammar-Guided `.gift` Source Text Combinatorial Program
 //! Generator, 6-Stage Single-Spine 3-Way Oracle Harness, and Live

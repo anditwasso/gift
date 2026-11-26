@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Bridge from the 6-Stage Single-Spine `.gift` compiler pipeline into
 //! `real_design_dst` / `test_dst_runner` for multi-seed Deterministic

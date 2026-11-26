@@ -357,6 +357,46 @@
     {
       "document_id": "urn:uuid:ddd73fd2-b9c8-411c-89b2-524de019551c",
       "path": "schema/tools/README.md"
+    },
+    {
+      "document_id": "urn:uuid:1aac5de9-57da-5a00-8a32-b6205c1d8994",
+      "path": "docs/spec/INFORMATION_REPRESENTATION_STANDARD.md"
+    },
+    {
+      "document_id": "urn:uuid:fcd85f78-7975-5efc-a67c-588236d4a122",
+      "path": "docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md"
+    },
+    {
+      "document_id": "urn:uuid:048f2fce-2740-5b1c-b046-12ff46ed7ce3",
+      "path": "docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md"
+    },
+    {
+      "document_id": "urn:uuid:301c0821-fdb4-5fa5-a193-0f8fdc0c0d9d",
+      "path": "docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md"
+    },
+    {
+      "document_id": "urn:uuid:c46e4f30-66a0-516c-9283-37aad33e19a9",
+      "path": "docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md"
+    },
+    {
+      "document_id": "urn:uuid:3b667b37-ea43-582a-bc18-1faf0696fb18",
+      "path": "docs/adr/ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md"
+    },
+    {
+      "document_id": "urn:uuid:ea53f90b-bf16-5eb8-a8cc-29cfc07efe3b",
+      "path": "docs/adr/ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md"
+    },
+    {
+      "document_id": "urn:uuid:92a6b0b9-dc39-59f3-800b-a075f57ae164",
+      "path": "docs/adr/ADR-065_v27_All45_Convergence_And_ZoneC_Boundary.md"
+    },
+    {
+      "document_id": "urn:uuid:d6c666f8-c0df-5f6b-88e3-f9e6246e4ae9",
+      "path": "docs/adr/ADR_LINEAGE.md"
+    },
+    {
+      "document_id": "urn:uuid:4fb254b8-ae0c-54b4-90a3-0a128e45282d",
+      "path": "docs/adr/ADR_LINEAGE_MASTER_001_TO_065.md"
     }
   ]
 }

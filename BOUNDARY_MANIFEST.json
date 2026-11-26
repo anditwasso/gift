@@ -84,17 +84,17 @@
   ],
   "frozen_legacy_ts_control_plane": {
     "paths": [
-      "src/",
-      "tests/",
-      "package.json",
-      "bun.lock",
-      "bunfig.toml",
-      "tsconfig.json",
-      "knip.json",
-      "tools/documentation/"
+      "legacy/sec-ts-control-plane/src/",
+      "legacy/sec-ts-control-plane/tests/",
+      "legacy/sec-ts-control-plane/package.json",
+      "legacy/sec-ts-control-plane/bun.lock",
+      "legacy/sec-ts-control-plane/bunfig.toml",
+      "legacy/sec-ts-control-plane/tsconfig.json",
+      "legacy/sec-ts-control-plane/knip.json",
+      "legacy/sec-ts-control-plane/tools/documentation/"
     ],
     "policy": "PRESERVED_READONLY_FROZEN_HOST",
-    "rule": "Retained intact for zero-loss history and optional host shelling; Rust kernel MUST have zero runtime or build dependency on TypeScript/Bun."
+    "rule": "Physically quarantined under legacy/sec-ts-control-plane/; Rust kernel MUST have zero runtime or build dependency on TypeScript/Bun."
   },
   "reference_documentation": {
     "paths": [
@@ -127,5 +127,36 @@
       "crates/gift-author-kernel/src/rust_pure_bridge.rs",
       "crates/gift-author-kernel/src/lsp_bridge.rs"
     ]
+  },
+  "sovereign_rust_workspace": {
+    "crate_count": 12,
+    "crates": [
+      "gift-kernel-checker",
+      "gift-vm",
+      "gift-numerics",
+      "gift-codec",
+      "gift-security",
+      "gift-runtime-ledger",
+      "gift-v1-frontend",
+      "gift-cli",
+      "gift-verifier",
+      "gift-client-wasm",
+      "gift-ops",
+      "gift-author-kernel"
+    ],
+    "forbid_unsafe_code": true
+  },
+  "legacy_ts_control_plane": {
+    "status": "FROZEN_ISOLATED",
+    "isolated_root": "legacy/sec-ts-control-plane",
+    "migrated_assets": [
+      "src",
+      "tests",
+      "package.json",
+      "tsconfig.json",
+      "bun.lock",
+      "tools/documentation"
+    ],
+    "rust_replacement": "crates/gift-ops"
   }
 }

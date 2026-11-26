@@ -1,3 +1,4 @@
+// @spec(SPEC-M5)
 //! Gate 58 (Milestone 67 — Phase D+++ Full-Ecosystem Cross-Crate Convergence):
 //! - Nested generic calls + generic records (`type Pair<A, B>`) 100-case oracle + 20-case live `rustc -O3 -D warnings` diff
 //! - Effectful `.gift` programs (`! Db, Audit, Clock`) 25-case live `rustc -O3 -D warnings` static evidence-passing diff vs `gift-vm`

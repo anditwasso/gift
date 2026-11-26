@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Live 1,000,000-Step Zero-Allocation Performance & Conservation Verifier.
 //!

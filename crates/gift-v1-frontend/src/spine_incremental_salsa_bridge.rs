@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M3)
 
 //! Incremental Salsa + `GFI1` 4-Hash Early-Cutoff Bridge for the 6-Stage Single-Spine
 //! Workspace Compiler.

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Mode 3 IFC/TINI Static Information Flow Checker for Gift v1.
 //!

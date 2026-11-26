@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Gift v1.0 Zone C FFI, Typed Host-Adapter Contract, Ingress Taint,
 //! Panic-Containment, and Zero-Contamination verifier.

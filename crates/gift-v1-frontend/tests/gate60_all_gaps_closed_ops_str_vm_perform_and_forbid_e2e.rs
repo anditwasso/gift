@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 //! Gate 60: Milestone 69 All-Gaps Zero-Remainder Root-Fix E2E Verification.
 //!
 //! Verifies all real compiler gaps closed in M69:

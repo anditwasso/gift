@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! 200-Case Gift Ω Combinatorial Fuzzer & Live `rustc -O3 -D warnings` vs
 //! `gift-vm` 3-Way Oracle.

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Cross-Crate End-to-End Proof & Execution Equivalence Bridge for Gift v1.0.
 //!

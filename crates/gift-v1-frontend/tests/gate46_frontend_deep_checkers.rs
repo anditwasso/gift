@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
 //! Gate 46: Integration tests for all 5 deep compiler analysis modules in `gift-v1-frontend`:

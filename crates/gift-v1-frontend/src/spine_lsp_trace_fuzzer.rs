@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Deterministic `SplitMix64`-Driven LSP Traceability, Bidirectional Source Map
 //! (`TraceabilityIndex`), Diagnostic Span, Zero-Jargon Policy, and `GFTSPAN1`

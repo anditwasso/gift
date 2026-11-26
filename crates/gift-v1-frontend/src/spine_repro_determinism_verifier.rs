@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Bit-for-Bit Reproducible Builds Verifier (SHA-256 Determinism Theorem) &
 //! Binary Wire Contract Tamper-Detection Fuzzer for the 6-Stage Single-Spine

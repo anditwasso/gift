@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! `ast_graph_extract`: Standalone, resilient, token-aware structural AST extractor
 //! for multi-file Pure Unified Gift v1.0 projects.

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! `diagrams_data_security`: Standalone deterministic generator for 5 world-standard
 //! Data, Memory, Security & Verification Engineering Diagrams for Pure Unified Gift v1.0:

@@ -1,3 +1,4 @@
+// @spec(SPEC-M5)
 //! Gate 56 (Milestone 65 — Phase D+ Deep Hardening):
 //! - 2,000-case combinatorial + ergonomic `.gift` fuzzer (`0` panics, `0` failures)
 //! - 100-case stateful `design` + borrow-first `&str` combinatorial oracle (`0` panics, `0` failures)

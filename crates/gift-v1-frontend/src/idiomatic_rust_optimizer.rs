@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 //! Idiomatic, zero-copy Rust 2024 code quality optimizer for Gift-generated Rust code.
 //!
 //! Transforms Gift Rust IR functions into clippy-clean, zero-warning, `#![forbid(unsafe_code)]`

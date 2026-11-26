@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Phase Ω "Everything-At-Once" 10-Dimension Orthogonal Feature Intersection Fuzzer,
 //! 3-Way Single-Spine Oracle (500 Cases), and Live

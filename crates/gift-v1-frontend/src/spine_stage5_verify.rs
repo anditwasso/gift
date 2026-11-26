@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Stage 4->5 of the Gift v1.0 6-Stage Single-Spine Compiler:
 //! Live Wall 2 Conservation & Non-Negativity Verification, Counterexample Witness

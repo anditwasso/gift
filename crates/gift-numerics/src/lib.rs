@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! `gift-numerics`: Pure `std` deterministic numerics aligned 1:1 with
 //! Vol. 5 and Lean 4 `Gift08_TotalF64OrderAndDecimalDim.lean`.

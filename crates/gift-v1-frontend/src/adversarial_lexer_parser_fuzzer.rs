@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M1)
 
 //! Deterministic Adversarial Lexer, CST, Desugarer, and Single-Spine Parser Fuzzer
 //! for Gift v1.0.

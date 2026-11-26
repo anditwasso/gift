@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeMap, BTreeSet};

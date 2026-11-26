@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Gift v1.0 Protocol/Interface Coherence, Deterministic Method Resolution,
 //! and Whole-Program Generic Monomorphization.

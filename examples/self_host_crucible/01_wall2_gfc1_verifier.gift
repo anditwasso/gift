@@ -1,0 +1,46 @@
+// Self-Host Crucible #1: Wall 2 `GFC1 v2` Proof DAG Verifier in Final Frozen Gift v2.4 Syntax
+// Demonstrates: Zone A total bounded loop, Err(...)? Never early-exit, pure-value methods,
+// unique `<-`/`+=` local slots, and zero-`unsafe` arena index bounds.
+
+GfcRule {
+  | Axiom
+  | EqRefl
+  | LinearConserve(lhs: Int, rhs: Int)
+  | TrustHole
+}
+
+GfcStep {
+  id: Int
+  rule: GfcRule
+  deps: List<Int>
+  always id >= 0
+}
+
+GfcProofDag {
+  steps: List<GfcStep>
+  always steps.len() <= 65536
+}
+
+_check_step(i: Int, step: GfcStep) -> Result<(), Text> {
+  check step.id == i else { Err("E-VER-NON-TOPO-ID")? }
+  for dep in step.deps {
+    check 0 <= dep < i else { Err("E-VER-CYCLE-OR-OOB-DEP")? }
+  }
+  Ok(())
+}
+
+verify_gfc1(dag: GfcProofDag) -> Result<Int, Text> {
+  verified = 0
+  for (i, step) in dag.steps.indexed() {
+    _check_step(i, step)?
+    match step.rule {
+      .TrustHole => Err("E-VER-TRUST-HOLE-FORBIDDEN")?
+      .Axiom | .EqRefl => verified += 1
+      .LinearConserve(l, r) => {
+        check 0 <= l < i && 0 <= r < i else { Err("E-VER-INVALID-CONSERVE-REF")? }
+        verified += 1
+      }
+    }
+  }
+  Ok(verified)
+}

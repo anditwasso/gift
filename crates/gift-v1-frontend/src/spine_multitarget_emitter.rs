@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Unified 6-Stage Single-Spine Multi-Target Emitter for Gift v1.0.
 //!

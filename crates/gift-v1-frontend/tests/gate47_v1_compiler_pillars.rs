@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
 //! Gate 47: Integration tests for all 9 Gift v1.0 compiler pillar modules in `gift-v1-frontend`:

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Stage 5 -> Stage 6A Proof-Erasure Bridge for Gift v1.0.
 //!

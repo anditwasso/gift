@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Bidirectional Engineering Diagram <-> Source (`GFTSPAN1`) <-> Proof (`GFC1`)
 //! Traceability & Impact-Radius Analysis.

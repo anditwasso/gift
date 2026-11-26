@@ -5,3 +5,5 @@ edition = "2024"
 description = "Gift vNext Mode 3 IFC/TINI, mandatory multi-tenant RLS, zero-RCE supply-chain capability sandbox, and AI Untrusted+HITL policy gate."
 
 [dependencies]
+serde = { version = "1.0", features = ["derive"] }
+sha2 = "0.10.9"

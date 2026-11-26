@@ -1,3 +1,4 @@
+// @spec(SPEC-M5)
 #![forbid(unsafe_code)]
 
 //! Gate 51: Final Deep-Water Closures & World-Standard In-Repo Engineering Docs Sync Gate.

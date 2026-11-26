@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 
 //! Phase C Proof-Level Diagnostic & Adversarial Mutation Completeness Verifier.
 //!

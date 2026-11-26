@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M4)
 
 //! Gift v1 **16 KB Acyclic Call-Graph Stack Bound Analyzer** (`core_m0`).
 //!

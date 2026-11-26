@@ -1,3 +1,4 @@
+// @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
 //! Gate 63 — Gift Ω Full-Throttle Closure:
@@ -10,7 +11,7 @@
 //! 4. Executable 6-dimension Pareto dominance proof (`omega_pareto_proof`) comparing
 //!    Gift Ω vs Gift v1.0 legacy on identical spine/VM/Wall 2/DST engines.
 //! 5. 500-case combinatorial Gift Ω fuzzer + 25 live `rustc -O3 -D warnings` diff.
-//! 6. Live Lean 4.36.0 kernel machine-check of BOTH `Gift14_Omega48_LL1MachineCheck.lean`
+//! 6. Live Lean 4.36.0 kernel machine-check of BOTH `Gift14_Complete44LL1Grammar.lean`
 //!    (dual-mode `{ ... }` + `:` LL(1), 37 theorems) and `Gift49_OmegaElaborationSoundness.lean`
 //!    (13 theorems + 4 examples) — exit code 0, 0 errors, 0 warnings, 0 `sorry`.
 
@@ -224,14 +225,14 @@ fn gate63_6_live_lean4_kernel_machine_check_zero_sorry_zero_axiom() {
     let lean_dir = manifest_dir.join("../../proofs/lean4");
     assert!(lean_dir.is_dir(), "Missing {}", lean_dir.display());
 
-    // 1. Always audit all 50 Lean 4 modules in proofs/lean4/ for zero non-comment sorry/axiom/unsafe
+    // 1. Always audit all 57 Lean 4 modules in proofs/lean4/ for zero non-comment sorry/axiom/unsafe
     let mut lean_files: Vec<std::path::PathBuf> = std::fs::read_dir(&lean_dir)
         .expect("read proofs/lean4")
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("lean"))
         .collect();
     lean_files.sort();
-    assert_eq!(lean_files.len(), 50, "Expected all 50 Lean 4 modules in proofs/lean4");
+    assert_eq!(lean_files.len(), 57, "Expected all 57 Lean 4 modules in proofs/lean4");
 
     for file in &lean_files {
         let content = std::fs::read_to_string(file).expect("read lean file");
@@ -272,7 +273,7 @@ fn gate63_6_live_lean4_kernel_machine_check_zero_sorry_zero_axiom() {
     };
 
     for name in [
-        "Gift14_Omega48_LL1MachineCheck.lean",
+        "Gift14_Complete44LL1Grammar.lean",
         "Gift49_OmegaElaborationSoundness.lean",
         "Gift50_FrontEndLocalityAndContracts.lean",
     ] {
