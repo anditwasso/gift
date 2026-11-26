@@ -35,23 +35,23 @@
 | 规范 ID | 权威正文 (`Spec`) | 学科 / 轴 (`YAML`) | Spec `blake3` (前12位) | Lean4 模块 / 定理数 | Lean `blake3` | Rust 绑定文件数 | Rust `blake3` | 状态 |
 |---|---|---|---|---|---|---|---|---|
 | `SPEC-CONST-00` | `docs/spec/00_CONSTITUTION_AND_NUMBERS.md` | `Meta/Foundations` / `Constitutional-SSOT` | `2fb4429bd4e2` | 5 模块 / **84** 定理 | `73b844de6a9e` | 1 | `10640d7adb58` | `IN_SYNC` |
-| `SPEC-INFO-01` | `docs/spec/INFORMATION_REPRESENTATION_STANDARD.md` | `Meta/Information-Org` / `Zero-Drift-Projection` | `bb89de0553d5` | 1 模块 / **3** 定理 | `e9872ec27c3b` | 1 | `9f8e0ab520f1` | `IN_SYNC` |
-| `SPEC-INFO-02` | `docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md` | `Information-Architecture` / `6Dim-Zero-Drift` | `41122273db81` | 1 模块 / **7** 定理 | `f4a203610919` | 1 | `9f8e0ab520f1` | `IN_SYNC` |
+| `SPEC-INFO-01` | `docs/spec/INFORMATION_REPRESENTATION_STANDARD.md` | `Meta/Information-Org` / `Zero-Drift-Projection` | `bb89de0553d5` | 1 模块 / **3** 定理 | `e9872ec27c3b` | 1 | `a0865ee1481d` | `IN_SYNC` |
+| `SPEC-INFO-02` | `docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md` | `Information-Architecture` / `6Dim-Zero-Drift` | `484ecb7f91c2` | 1 模块 / **7** 定理 | `f4a203610919` | 1 | `a0865ee1481d` | `IN_SYNC` |
 | `SPEC-M1` | `docs/spec/M1_LEXER_PHYSICAL.md` | `PL/Lexing-Security` / `Physical-Determinism` | `394ee97a756e` | 2 模块 / **43** 定理 | `3c4724c37d75` | 4 | `8784038dc0c0` | `IN_SYNC` |
 | `SPEC-M2` | `docs/spec/M2_SYNTAX_CST_FMT.md` | `PL/Grammar-CST` / `Orthogonal-Syntax` | `ed26994535af` | 7 模块 / **150** 定理 | `5e9abd92af1c` | 11 | `957e3fea0e3f` | `IN_SYNC` |
 | `SPEC-M3` | `docs/spec/M3_SCOPE_MODULE_EDITION.md` | `Compiler/Modularity` / `Referential-Locality` | `45bd1656cf49` | 7 模块 / **113** 定理 | `fbbee0444984` | 11 | `7c841d244a72` | `IN_SYNC` |
 | `SPEC-M4` | `docs/spec/M4_SEMANTICS_TYPES_PROOFS.md` | `Verification/TypeTheory-Numerics-Security` / `Soundness-Honesty` | `57351543ef3e` | 44 模块 / **1112** 定理 | `9f84d85f72e4` | 107 | `aa91529d3f38` | `IN_SYNC` |
-| `SPEC-M5` | `docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md` | `Toolchain/Systems-UX` / `Zero-Drift-Projection` | `fceb53b591b5` | 6 模块 / **88** 定理 | `9cc0ddc93578` | 63 | `fa2661855e43` | `IN_SYNC` |
+| `SPEC-M5` | `docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md` | `Toolchain/Systems-UX` / `Zero-Drift-Projection` | `fceb53b591b5` | 6 模块 / **88** 定理 | `9cc0ddc93578` | 63 | `dd5db262d2f9` | `IN_SYNC` |
 | `SPEC-M6` | `docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md` | `Client-Boundary/Incremental-DBSP` / `Wasm-StaleView-Projection` | `d6198b474cd3` | 1 模块 / **36** 定理 | `61659f402650` | 7 | `014d367dcebd` | `IN_SYNC` |
-| `SPEC-M7` | `docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md` | `Compilation/Formal-TCB` / `Rust0-Wall2-Constitution` | `33ceb03f7a92` | 1 模块 / **5** 定理 | `55762b1928f0` | 1 | `a5c41bf15434` | `IN_SYNC` |
-| `SPEC-M8` | `docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md` | `Formal-Methods/Info-Theory` / `4Hop-4Axiom-Completeness` | `02a056ea1043` | 1 模块 / **3** 定理 | `e9872ec27c3b` | 1 | `71721626fe49` | `IN_SYNC` |
+| `SPEC-M7` | `docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md` | `Compilation/Formal-TCB` / `Rust0-Wall2-Constitution` | `7a8c3998c999` | 1 模块 / **5** 定理 | `55762b1928f0` | 1 | `a5c41bf15434` | `IN_SYNC` |
+| `SPEC-M8` | `docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md` | `Formal-Methods/Info-Theory` / `4Hop-4Axiom-Completeness` | `6ee35c890903` | 1 模块 / **3** 定理 | `e9872ec27c3b` | 1 | `71721626fe49` | `IN_SYNC` |
 
 ### 全仓实测动态统计快照（禁止手工填写）
 
 | 实测维度 | 自动统计数值 | 说明 / 诚实边界 |
 |---|---|---|
 | 层 1 规范文件数 (`docs/spec/*.md`) | **11** | 全部携带冻结 YAML Frontmatter 并受 BLAKE3 锁定 |
-| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **10** | 含 `ADR-056..065` 帕累托裁决与 `Rejected` 反例 |
+| 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **11** | 含 `ADR-056..065` 帕累托裁决与 `Rejected` 反例 |
 | 层 2 Lean 4 模块数 (`proofs/lean4/*.lean`) | **57** | 合并 `Gift01`..`Gift57` + 44 产生式机检 |
 | 层 2 实测 `theorem`/`lemma` 总数 | **1393** | 非注释代码区实测 `0 sorry / 0 admit / 0 axiom` |
 | 宿主机 Lean 4.36.0 工具链实测状态 | **在位可用** | `已探测到 `lean` 可执行文件，可执行实机 typecheck` |
@@ -59,4 +59,4 @@
 | 层 3 集成门禁测试套件 (`gate*.rs`) | **57** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |
 | ISO/IEC/IEEE 42010 SVG 图谱 (`docs/engineering/`) | **24** | 由 `giftc docs-sync --out` 生成的全套工程视图 |
 | Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |
-| 历史只读归档区 (`docs/archive/`) | **457** 文件 | 含 `Vol0–9`、原 `sec` 正文 (278) 与替代草案 (109) |
+| 历史只读归档区 (`docs/archive/`) | **15** 文件 | 含 `Vol0–9`、原 `sec` 正文 (1) 与替代草案 (1) |

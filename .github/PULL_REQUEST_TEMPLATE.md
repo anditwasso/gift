@@ -1,18 +1,18 @@
-## Problem and resulting behavior
+## 问题与变更后行为
 
-<!-- Describe the trigger or need, the previous behavior, and what this change does. -->
+<!-- 说明触发背景或需求、改造前行为以及本次变更后的精确行为。 -->
 
-## Scope and ownership
+## 作用范围与所有权
 
-<!-- Identify the responsible module or document and any scope left open. If this replaces another PR, link it and explain why. -->
+<!-- 写明负责模块或规范文档及任何仍保持开放的边界；若替代其他 PR，请关联前驱并说明延续内容。 -->
 
-## Validation
+## 验证证据
 
-<!-- List the checks, results, and revision covered. State failed, blocked, or unrun checks and link detailed evidence where needed. Remove this guidance when filling in the description. -->
+<!-- 列出实际执行的检查命令、覆盖修订、实测计数与结果；明确区分失败、阻塞与未执行项。 -->
 
-## Checklist
+## 提交前核对清单
 
-- [ ] I kept unrelated and user-owned work out of this change.
-- [ ] I updated the owning documentation when product or architecture behavior changed.
-- [ ] I did not add secrets, personal data, generated credentials, or private environment paths.
-- [ ] New material follows `LICENSES/README.md` and `REUSE.toml`; third-party material retains its license, provenance, and required notices.
+- [ ] 本次改动未混入无关代码或他人未提交工作。
+- [ ] 如涉及稳定产品行为或架构边界变化，已同步更新对应规范拥有者与 `giftc docs-sync`。
+- [ ] 未提交任何密钥、个人隐私数据、凭证缓存或构建机本机绝对路径。
+- [ ] 新增代码与文档符合 `LICENSES/README.md` 与 `REUSE.toml` 许可要求。

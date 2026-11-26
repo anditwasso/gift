@@ -1,6 +1,6 @@
 # 当前文档输入与可重建元数据
 
-本目录服务当前设计库，不是目标工程必须复制的一套平台。准确责任、格式、算法、失败边界和迁移由[身份域合同](../docs/维护/文档身份与重组协议.md#documentation-identity-domains)唯一拥有；[写入准入](../docs/维护/规格写作与完整性.md#documentation-write-admission)决定哪些变化需要进入规范。
+本目录保存当前文档基线与稳定身份元数据。准确分层、身份域合同、写入准入与归档边界由[文档身份与来源保全](../docs/维护/文档身份与来源保全.md#documentation-identity-domains)和[规格写作与完整性](../docs/维护/规格写作与完整性.md#documentation-write-admission)唯一拥有；纯 Rust SSOT 校验与自动投影由 `cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot .` 与 `doctor` 统一执行。
 
 `baseline.json`是纯输入边界声明，使用`sec.documentation-baseline/2`，自身进入源身份，不再保存生成摘要。其中`delivery_number`和`archive_name`只标识当前文档交付载体/归档约定，**不是设计版本、latest选择器或规范权威**；当前目标设计始终由live `main`中`documents.json`定位的现行正文共同承担。`documents.json`保存已接受的稳定文档ID与当前位置；`known-regressions.json`保存人工选择的有限检查条件；它们不是可随意丢弃的缓存。`.documentation/README.md`是普通说明输入。未知元数据先分类，不自动取得权威。
 
@@ -10,7 +10,7 @@
 
 `python -B tools/documentation/check_docs.py`只读核对实际源、稳定身份、要求、材料和章节，不读取本地两份派生文件，因而旧副本不会阻止编辑。`--sealed`专门验证本库已封存包：本库包含REQ权威正文，要求两份准确投影齐备，缺失、陈旧或伪造均拒绝。通用发行读者按实际边界要求REQ投影，没有REQ源时拒绝孤立索引，细则仍由身份域合同拥有。核验不联网、不读取历史、不运行Gift，只依赖Python 3.10以上标准库。没有全语义/敌对并发文件系统的保证，不把有限回归词句表当语义审查。
 
-`figures.json`只允许作为本地可重建、Git 忽略的离线阅读缓存；其删除、重渲染或损坏不改变源身份。被阅读或发行选择后，实际字节由制品输入与外层manifest绑定；图源匹配、解压预算、SVG安全、引擎来源与未渲染状态由[阅读构建](../docs/维护/阅读构建.md)负责。不需要显示缓存的路径不加载它，缓存自填hash不签发规范或执行权限。
+`figures.json`、`source-manifest.json` 与 `requirements.json` 均属于本地可重建、Git 忽略的衍生缓存，不进入权威规范输入，也不会阻止日常 Rust/Lean/SSOT 校验；产品不变量与打包卫生规则见[核心产品与运行时不变量](../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)。
 
 本文档库不保存旧址查询表、父稿谱系或逐版制作日记。必要研究、论文/标准版本、产品恢复前像与独立来源继续按各自合同保存。源根覆盖当前设计、示例和制作工具；`config/repository/`及`config/external-capabilities/ledger.yaml`由相应机器消费者拥有，不因此成为文档规范。
 

@@ -1,55 +1,73 @@
-# Gift Unified Monorepo v2.9 Production Architecture & SRE Runbook
+# Gift 统一单仓 `v2.9` 生产架构与 SRE 运维手册
 
+> **路径**：`docs/engineering/ARCHITECTURE_RUNBOOK_V29.md`
+> **基线**：Rust 2024 Edition · `#![forbid(unsafe_code)]` · 12-Crate 无环 DAG · 独立 Wall 2（`gift-verifier`）· 纯 Rust 原语（`gift-ops`）· `< 16 KiB` Wasm（`gift-client-wasm`：实测 **6,149 bytes**）· Lean `4.36.0`（`57` 模块，`0 sorry`）
 
-> **Path**: `docs/engineering/ARCHITECTURE_RUNBOOK_V29.md`
-> **Baseline**: Rust 2024 Edition · `#![forbid(unsafe_code)]` · 12-Crate Acyclic DAG · Standalone Wall 2 (`gift-verifier`) · Pure-Rust Control Plane (`gift-ops`) · `< 16 KiB` Wasm (`gift-client-wasm`: verified **6,149 bytes**)
+---
 
+## 一、12-Crate 无环 DAG（以 `Cargo.toml` 真实拓扑为准）
 
-## 1. 12-Crate Acyclic DAG & Low-Memory Build Iron Laws
+- **Tier 0（独立核心 / TCB / 运维原语 / Wasm 侧车）**：
+  - `gift-numerics`、`gift-codec`、`gift-security`、`gift-verifier`（仅 `{syn, sha2, blake3}` 独立 Wall 2 审计器）、`gift-ops`（`1,836` 行 Day-2 原子发布/Worktree CAS/SIGTERM 优雅退场/PITR 控制面原语）、`gift-client-wasm`（`< 16 KiB` `no_std` 客户端）
+- **Tier 1（内核校验、虚拟机与账本）**：
+  - `gift-kernel-checker`（`wire_codecs` 22 域）、`gift-vm`（`GFVM1`）、`gift-runtime-ledger`（`det_collections`、`slice_ref`、`cps_async_bridge`、`recovery_algebra`、`bitemporal_chisholm`、`calm_epoch`、`schema_lens`、`workspace_governance`）
+- **Tier 2（统一编译器前端核心）**：
+  - `gift-v1-frontend`（`14+3+2` 关键词 LL(1) 词法/CST/HIR、范式检查、Perceus、Zone C 防火墙、Lean/Quint 导出、多语言 Bindgen 与 24 SVG 投影）
+- **冻结兼容核**：
+  - `gift-author-kernel`（`FROZEN_COMPAT_ONLY`：结构化 JSON Schema `/2` Reader 与 M0 `core_closure_lock`）
+- **Tier 3（统一 CLI 交付）**：
+  - `gift-cli`（`giftc` 二进制；通过子进程黑盒调用 `gift-verifier`）
 
+> *(说明：[`WORKSPACE_MODULARIZATION_BLUEPRINT.md`](./WORKSPACE_MODULARIZATION_BLUEPRINT.md) 中把绘图引擎与一致性套件独立拆成 `gift-diagrams` / `gift-conformance` 的方案属于后续低内存演进规划，当前 `Cargo.toml` 尚未物理拆分；原 TS 自托管控制面完整编排待分期迁入 `gift-ops`，详见 [`LEGACY_SEC_ABSORPTION_LEDGER.md`](./LEGACY_SEC_ABSORPTION_LEDGER.md)。)*
 
-### Workspace Topology (Tier 0 → Tier 4)
-- **Tier 0**: `gift-numerics`, `gift-codec`, `gift-security`, `gift-verifier` (standalone Wall 2 `{syn, sha2, blake3}`), `gift-ops` (Day-2 control plane), `gift-client-wasm` (`no_std` Wasm sidecar, verified `6,149 B`)
-- **Tier 1**: `gift-kernel-checker` (`wire_codecs` 22 domains), `gift-vm` (`GFVM1`), `gift-runtime-ledger` (`det_collections`, `slice_ref`, `cps_async_bridge`, `recovery_algebra`, `bitemporal_chisholm`, `calm_epoch`, `schema_lens`)
-- **Tier 2**: `gift-v1-frontend` (14-keyword LL(1) lexer/CST, paradigm checker, Perceus, Zone C gate, Lean/Quint exporters, polyglot bindgen)
-- **Tier 3**: `gift-author-kernel` (frozen compatibility kernel) / conformance & diagram suites
-- **Tier 4**: `gift-cli` (`giftc` unified binary invoking `gift-verifier` as a black-box subprocess)
+---
 
+## 二、全量校验、受限容器串行模式与 Windows 打包规范
 
-### Sandbox / CI Low-Memory Build Locks
+### 默认主机全并行验证
 ```bash
-export CARGO_BUILD_JOBS=1
-export RUST_TEST_THREADS=1
-export CARGO_INCREMENTAL=0
-export RUSTFLAGS="-C debuginfo=0 -C link-arg=-fuse-ld=bfd"
-export CARGO_TARGET_DIR="/var/tmp/cargo_target"
-export ELAN_HOME="/var/tmp/elan"
+cargo check --workspace --offline --all-targets
+cargo test --workspace --offline
+cargo build --offline -p gift-client-wasm --target wasm32-unknown-unknown --release
+cargo run --offline -p gift-cli --bin giftc -- doctor
+cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot .
+bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
 ```
-- Monitor ALL volumes (`df -h / /var/tmp /tmp /working_dir` and `free -h`) before every run.
-- Never overlap toolchain installs (`elan`/`rustup`) with concurrent subagents.
-- Run one centralized serial `cargo test --offline -p <crate> -- --test-threads=1` pass after merging patches.
 
+### 低内存容器受限模式（`--serial`）
+```bash
+bash scripts/verify_and_package_v27.sh --serial
+```
+在内存受限的 Linux 容器中使用 `--serial` 锁定 `CARGO_BUILD_JOBS=1`、`RUST_TEST_THREADS=1` 与 `CARGO_INCREMENTAL=0`。
 
-## 2. `giftc` & `gift-verifier` Toolchain Reference
-- `giftc check [--json | --llm-compact] <file.gift>` — Full static check & MARCO MUS compact diagnostics.
-- `giftc build --strict -o <out> <file.gift>` — Lowers to Rust-0, invokes standalone `gift-verifier --strict` (fail-closed deletion on reject).
-- `giftc run [--fuel <N>] <file.gift>` — Deterministic `GFVM1` execution (Path C DDC oracle).
-- `giftc docs-sync --verify-ssot .` — Hard gate: 100% `@spec` coverage, 0 `sorry` across 57 Lean 4 modules, 0 broken links, `IN_SYNC` BLAKE3 lock.
-- `giftc migrate-v24 [--dry-run] <file.gift>` — Lossless v2.3 → v2.4+ migration.
-- `giftc fmt --check <path>` / `giftc doctor --offline .` — Canonical formatting & workspace DAG/health check.
-- `gift-verifier --rust0 <f.rs> --cert <f.gfc1> --strict --max-stack 16384` — Exit codes: `0` PASS, `10` AST reject, `11` cert/hash reject, `12` I/O error.
+### Windows 解压与清洁分发卫生
+- **Windows `MAX_PATH` 根目录上限**：面向未开启长路径注册表（`LongPathsEnabled=1`）的 Windows 环境解压时，解压根目录路径长度须 $\le 80$ 字符，以免深层文件路径触发 `260` 字符截断。
+- **包外干净导出**：构建源码分发压缩包一律输出到仓库根目录之外（或显式使用 `--package` 输出到已忽略目录 `dist/`），配套校验 `.sha256`，并核查非对象文件不含 `target/`、`node_modules/` 与构建机本机路径泄露。
 
+---
 
-## 3. Day-2 `gift-ops` SRE & Disaster Recovery SOP
-- **Atomic Publish (`gift_ops::atomic_publish`)**: Same-filesystem temp file → `sync_all()` → atomic `rename` → parent dir `fsync` → BLAKE3 keyed-MAC `PUBLISH_MANIFEST.json`. Constant-time verification before traffic cutover.
-- **Git Worktree CAS (`gift_ops::worktree_settle`)**: Clean-tree guard → RAII isolated worktree → deterministic diff policy audit (blocks `legacy/`) → CAS ref check (`BaseRefDrifted` fail-closed).
-- **Control Plane (`gift_ops::control_plane_rt`)**: Isolated `:9090` probes (`/livez` stays `200` through drain; `/readyz` flips `503` at Phase 1; `/metrics` deterministic Prometheus `0.0.4`) + 5-phase `SIGTERM` graceful drain (`25,000 ms` grace).
-- **GDPR PITR (`gift_ops::pitr_gdpr`)**: Restoring any historical snapshot MUST replay all future `shred_tombstones` and verify Merkle root integrity fail-closed so erased subjects can never resurrect.
+## 三、`giftc` 与 `gift-verifier` 常用入口
+- `giftc check [--json | --llm-compact] <file.gift>` —— 全量静态检查与 MARCO MUS 紧凑诊断；
+- `giftc build --strict -o <out> <file.gift>` —— 降级生成 Rust-0 并调用独立 `gift-verifier --strict`（拒绝即失败关闭清理）；
+- `giftc run [--fuel <N>] <file.gift>` —— `GFVM1` 确定性执行；
+- `giftc docs-sync [--verify-ssot] .` —— 纯 Rust BLAKE3 同步/零漂移校验与活跃文档全链路断链扫描；
+- `giftc migrate-v24 [--dry-run] <file.gift>` —— `v2.3 → v2.4+` 无损语法迁移；
+- `giftc fmt --check <path>` / `giftc doctor` —— 规范格式化检查与全工作区核心健康自检；
+- `gift-verifier --rust0 <f.rs> --cert <f.gfc1> --strict --max-stack 16384` —— 退出码：`0` 通过、`10` AST 拒绝、`11` 证书或哈希拒绝、`12` I/O 错误。
 
+---
 
-## 4. `SPEC-M6` Client Integration (`< 16 KiB` Wasm)
+## 四、Day-2 `gift-ops` SRE 与灾备原语（当前纯 Rust 已落地子集）
+- **原子发布（`gift_ops::atomic_publish`）**：同文件系统临时文件写入 → `sync_all()` → 原子 `rename` → 父目录 `fsync` → BLAKE3 密钥清单 `PUBLISH_MANIFEST.json`，切换前恒定时间校验；
+- **Worktree CAS 结算（`gift_ops::worktree_settle`）**：工作树洁净门禁 → RAII 隔离工作树 → 确定性 Diff 策略审计（封锁未授权修改 `legacy/`）→ `BaseRefDrifted` 失败关闭；
+- **控制面探针与优雅关停（`gift_ops::control_plane_rt`）**：`/livez` 全程 `200`、`/readyz` 在 Phase 1 翻转 `503`、`/metrics` 确定性 Prometheus `0.0.4` 指标及 5 阶段 `SIGTERM` 排空（`25,000 ms` 宽限期）；
+- **GDPR PITR 防复活（`gift_ops::pitr_gdpr`）**：恢复历史快照时强制重放全部后续 `shred_tombstones` 并验证 Merkle 根，失败即中断，杜绝已抹除主体复活。
+
+---
+
+## 五、`SPEC-M6` 客户端集成（`< 16 KiB` Wasm）
 ```bash
 cargo build --offline -p gift-client-wasm --target wasm32-unknown-unknown --release
-# Verified artifact: 6,149 bytes (6.0 KiB < 16,384 bytes budget)
+# 实测产物体积: 6,149 bytes (< 16,384 bytes 预算)
 ```
-- Thin TypeScript wrapper (`crates/gift-client-wasm/js/gift_client_wasm.ts`, `< 50 LOC`) calls Wasm validator + `StaleView<E>` 4-phase state machine and attaches `X-Gift-Schema-FP` and 128-bit lowercase-hex `Idempotency-Key` headers on every write.
+轻薄前端封装（`crates/gift-client-wasm/js/gift_client_wasm.ts`）调用 Wasm 校验器与 `StaleView<E>` 4 态机，并在每次写请求附带 `X-Gift-Schema-FP` 与 128 位小写十六进制 `Idempotency-Key`。

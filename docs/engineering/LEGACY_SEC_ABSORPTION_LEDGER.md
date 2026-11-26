@@ -1,11 +1,9 @@
-# 原 `sec` TypeScript 控制面（63.7 万行）吸纳与退役台账
+# 原 `sec` TypeScript 资产吸纳、退役与待迁移诚实台账
 
-本台账明确划分原 `sec` TS/Bun 控制面（`src/` 1,320 文件）中 **已由 Gift 语言降维淘汰的 60%** 与 **具备独立工程价值并向纯 Rust 吸纳的 40%**：
+> **Truth Alignment 注记（`ADR-066`）**：严格按源码与行级事实核账——**语言与编译器核心**已由 `~23.8 万行` Rust + `57` 模块 Lean 彻底重写超越；而**自托管研发控制面 + GitHub CI 编排 + 宿主/环境管理**在 Rust 侧目前仅落地了核心底层原语（`crates/gift-ops` `1,836` 行 + `workspace_governance.rs`），完整平台能力以只读形式保留在 [`legacy/sec-ts-control-plane/`](../../legacy/sec-ts-control-plane/README.md) 与 [`docs/archive/sec_control_plane_design/`](../archive/sec_control_plane_design/README.md) 待后续分期迁入 Rust（严禁执行 TS/Bun）。
 
-| 原 `sec` 子系统 | 占比 | 处置状态 | 纯 Rust 规范落位 |
-| :--- | :---: | :--- | :--- |
-| `src/compiler/ir/`, `align/`, `projection/`, `semantics/policies/`, `tools/documentation/` | ~60% | **已完全取代（冻结只读）** | `gift-v1-frontend` + `gift-kernel-checker` + `gift-cli/src/ssot_sync.rs`（纯 Rust BLAKE3 + 断链体检） |
-| `src/adapters/filesystem/write-lease*.ts`（单写者原子写租约） | ~10% | **已纯 Rust 吸纳** | `crates/gift-runtime-ledger/src/workspace_governance.rs` (`LeaseManager`, `WriteLease`) |
-| `src/compiler/semantic-impact/`（语义变更影响传播图） | ~10% | **已纯 Rust 吸纳** | `crates/gift-runtime-ledger/src/workspace_governance.rs` (`ImpactGraph`, `ImpactReport`) |
-| `src/application/semantic-mutation-recovery*.ts`（隔离验证会话与恢复收据） | ~10% | **已纯 Rust 吸纳** | `crates/gift-runtime-ledger/src/workspace_governance.rs` (`VerificationSession`, `RecoveryReceipt`) |
-| `src/adapters/providers/git/`, `src/adapters/mutation/atomic-source-publish.ts`, `hosted-action-coordination.ts` | ~10% | **待下阶段纯 Rust 吸纳（`gift-ops`）** | 规划落位 `crates/gift-cli/src/ops_repro.rs` 扩展，吸纳完成后整包迁出 `src/` 至只读归档仓 |
+| 子系统 | 原 `sec` TS / 资产规模 | 当前状态 | 真实落位与剩余边界 |
+| :--- | :--- | :--- | :--- |
+| **语言前端 / IR / 类型与效应 / 证明 / 格式化 / CLI / 图谱** | `src/compiler/*`、`semantics/*`、`tools/documentation/*`、`catalog/`、TS `tests/`、老语言文稿 `Vol0–Vol9` | **已完全替代并剪枝** | 已由 `~23.8 万行 Rust`（`gift-v1-frontend` `173,534` 行、`gift-author-kernel` `32,148` 行、`gift-cli` `13,151` 行等）+ `57` 个 Lean `4.36.0` 模块全面超越；可复用工程不变量已压缩进 [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](./CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)，仅保留 `tools/documentation/codec_parameters.py` 等 3 个 `.py` 供 `reader.rs` 测试调用。 |
+| **本地写租约、影响传播、隔离会话原型** | `write-lease*.ts`、`semantic-impact/`、`semantic-mutation-recovery*.ts`、工作树原子发布/PITR 基础原语 | **核心原语已迁入 Rust** | 已在 `crates/gift-runtime-ledger/src/workspace_governance.rs`（`LeaseManager`、`ImpactGraph`、`VerificationSession`）及 `crates/gift-ops/src/`（`atomic_publish.rs`、`worktree_settle.rs`、`control_plane_rt.rs`、`pitr_gdpr.rs`，合计 `1,836` 行）提供纯 Rust 内核实现。 |
+| **自托管研发控制面 + GitHub CI 编排 + 宿主/环境管理** | `src/adapters/{self-hosting, verification, runtime-state, repository, providers, toolchain, filesystem, mutation, release, upgrade, workspace}/`、`src/bootstrap/development/`、`workflows/*.yml`（共 `1,044` 个文件 / `~14 MB`） | **保留只读归档，待分期 Rust 迁移** | 当前 `gift-ops` 尚未重写 GitHub Actions `repository_dispatch`/`workflow_run` 会话状态机、`--github-credential-store` `0700/0600` 校验、`WorkPackage`/`rolling-plan` 调度、Linux `flock`/Windows ACL 隔离池及 `generation-*` 依赖物化器。源码、工作流与 11 份设计规格完整保存于 `legacy/sec-ts-control-plane/`（`src/`, `workflows/`, `config-repository/`）与 `docs/archive/sec_control_plane_design/`；活跃 CI 先运行轻量 [`rust-lean-ci.yml`](../../.github/workflows/rust-lean-ci.yml)。 |

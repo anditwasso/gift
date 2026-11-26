@@ -1,5 +1,6 @@
 Gift v2.7 跨 Track 接口对齐与 12-Crate 总线接线清单
-Spec Anchor: @spec(CLI-MAIN-001) | Scope: Gift Unified Monorepo v2.7 (Tracks 01–12 + Track 06-Fix + Integration 04) 硬约束: 全仓 #![forbid(unsafe_code)]、零循环依赖（Strict Acyclic DAG）、生产二进制 giftc 零链接 gift-conformance、彻底移除 gift-author-kernel 与 6 个已淘汰前端模块。
+Spec Anchor: @spec(SPEC-M5) | Scope: Gift Unified Monorepo v2.7–v2.9 (Tracks 01–12 + Track 06-Fix + Integration 04)
+> **现状对齐注记（`ADR-066`）**：本文记录 v2.7 模块化拆解与 12-Crate 目标路线；实际 `Cargo.toml` 当前工作区 12 个 crate 为 `gift-numerics`、`gift-codec`、`gift-security`、`gift-verifier`、`gift-ops`、`gift-kernel-checker`、`gift-vm`、`gift-runtime-ledger`、`gift-v1-frontend`、`gift-client-wasm`、`gift-author-kernel`（冻结兼容壳）与 `gift-cli`（SVG 投影与 conformance 套件仍内嵌于 `gift-v1-frontend` / `gift-cli`，拆分为 `gift-diagrams` / `gift-conformance` 属于规划演进）。
 
 
 ________________

@@ -6,7 +6,7 @@ description: 用于 SEC canonical authority、公共合同、identity/revision�
 # architecture-evolution
 
 ## 当前归属
-从[总体架构](../../../docs/archive/sec_original_design/架构/总体设计.md)定位系统责任，再沿[任务路线](../../../docs/archive/sec_original_design/任务路线.md)读取本次相交领域；边界必要性与全系统消费者闭包归[约束强制](../../../docs/archive/sec_original_design/架构/约束强制与整体一致性.md#system-control-closure)，设计与现实证据的区别归[保证](../../../docs/archive/sec_original_design/运行/保证/要求证据与裁决.md#设计判断运行事实与最小证据载荷)。已有同版依据直接复用，不全量预读这些链接。
+从[总体架构](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)定位系统责任，再沿[任务路线](../../../docs/README.md)读取本次相交领域；边界必要性与全系统消费者闭包归[约束强制](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)，设计与现实证据的区别归[保证](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)。已有同版依据直接复用，不全量预读这些链接。
 
 ## 触发
 - 用户要求重新设计、全面优化、修复根架构，或现有实现暴露第二 writer/loader/revision/pipeline、状态所有权不清、恢复不可闭合等系统问题。
@@ -41,7 +41,7 @@ description: 用于 SEC canonical authority、公共合同、identity/revision�
 - 明确区分设计已冻结、实现已进入main、验证已通过和现实能力已闭合；不得互相冒充。
 
 ## 停止与恢复
-- 仅设计授权在其设计交付成立时结束；已授权实现中的架构冻结是阶段交接，不是总任务终态。相交unknown/blocker按[规则装载与任务恢复](../../../docs/开发/AI协作/规则装载与任务恢复.md)交原owner，独立合法工作继续。
+- 仅设计授权在其设计交付成立时结束；已授权实现中的架构冻结是阶段交接，不是总任务终态。相交unknown/blocker按[规则装载与任务恢复](../../../docs/开发/README.md)交原owner，独立合法工作继续。
 - 新 evidence 改变对象边界、owner或第一性约束时整套受影响模型回退重算。
 
 ## 禁止捷径

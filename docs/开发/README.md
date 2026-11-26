@@ -1,36 +1,27 @@
-# 开发操作与客户端
+# 仓库开发与工具协作规范（Pure Rust 2024 + Lean 4.36.0）
 
-> **信息层级**：第一层 · 核心规范层（人机协作、六工具协议与原生宿主接合） ｜ **导航**：[Gift 工程总纲](../archive/sec_original_design/架构/全仓总纲与意图语言统一架构.md) · [文档总入口](../archive/sec_original_design/README.md) · [全库索引](../archive/sec_original_design/内容索引.md)
+> **权威入口**：语言语义与冻结数值见 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)；产品、认知边界、双时态与运维不变量见 [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](../engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)；架构拓扑与命令行细节见 [`ARCHITECTURE_RUNBOOK_V29.md`](../engineering/ARCHITECTURE_RUNBOOK_V29.md)；冲突裁决见 [`ADR-066`](../adr/ADR-066_Truth_Alignment_And_Conflict_Resolution.md)。
 
-说明怎样使用能力，而不替代作者成果。开发任务沿开放意图、真实对象和有类型组合进入相交拥有者；六工具协议、已识别能力目录、请求见证、连续编辑、测试输入与AI协作分别承担输入、结果及作用合同，不以固定任务分类限定可表达意图。准确对象与动作已知时直接进入。
+---
 
-[返回上层](../archive/sec_original_design/README.md)
+## 1. 开发工作流铁律
 
-## 建议从这里进入
-
-[用途与任务范围](用途与任务范围.md) → [需求到交付主链](需求到交付主链.md) → [六工具与请求](工具协议/六工具与请求.md) → [测试发现与执行](测试发现与执行.md) → [编辑审查与客户端](编辑审查与客户端.md)
-
-已有完整定义与短作者输入怎样进入上述主链，见[第一层编译承接](第一层编译承接.md#first-layer-compiler-delegation)及[继承合同的实际消费者](第一层编译承接.md#inherited-contract-elaboration)。系统取得已有合同、可推导内容与有效委派，只将真正需要有权决定的差异交回；缺解释、实现或目标方法不默认要求应用作者维护内部IR。原六工具、准确候选、确定编译与真实作用仍按各自范围工作。
-
-## 子主题
-
-| 入口 | 责任 |
-|---|---|
-| [第一层编译承接](第一层编译承接.md) | 第一层请求、合同继承与同源候选怎样接入原语义、编译、保证及获准作用；下层缺项准确返回而不转嫁实现劳动。 |
-| [AI上下文与委派](AI协作/README.md) | 先取得需求和准确作者内容，再按任务读取相交依赖；模型输出不获得指令或权限地位。 |
-| [工作区观察与捕获](工作区观察与捕获.md) | 固定文件、索引、缓冲等内容层的有限切面；区分取得策略、一致性保证、偏斜与未知。 |
-| [版本控制与集成](版本控制与集成.md) | 从选定内容到准确提交、引用推进、集成和真实查回；不把读取成功当写入授权。 |
-| [导入观察与原生资产](原生维护/导入观察与原生资产.md) | 采用范围内的设计规范；实现状态另查未决 |
-| [六工具及可协商扩展](工具协议/README.md) | 六个顶层工具保持；候选变更、运行、调试、进程交互与作者辅助分别写明字段及失败边界。 |
-
-本仓库自身的实施接合分别由[工作身份与续接](仓库维护/工作身份与续接.md)、[验证与传输边界](仓库维护/验证与传输边界.md)和[Git冻结与资源退役](仓库维护/Git冻结与资源退役.md)拥有；目标工程的通用开发流程从上述正文进入。
-
-## 本主题正文
-
-| 文件 | 内容定位 |
-|---|---|
-| [测试发现与执行](测试发现与执行.md) | 开发者测试面：发现、选择、固定期望、运行与复跑；开发检查、案例发现与失败后再修改 |
-| [用途与任务范围](用途与任务范围.md) | 全工程日常开发的实际主面；从已有工程和已生成源码继续开发 |
-| [编辑审查与客户端](编辑审查与客户端.md) | 完整开发动作与客户端合同；人类主面已选 Code-OSS / VS Code Extension-first，CLI/AI/headless共享同一authority |
-| [编辑检查与失败继续](编辑检查与失败继续.md) | 打开、新建与接入；用户怎样发起一次变化 |
-| [需求到交付主链](需求到交付主链.md) | 从需求到可持续工程的确定交接；从任务目标到一次可完成开发工作的操作协议 |
+1. **单一真相与最小可信基**：
+   - 层 1 规范在 [`docs/spec/`](../spec/00_CONSTITUTION_AND_NUMBERS.md) 与 [`docs/adr/`](../adr/README.md)；层 2 机械证明在 `proofs/lean4/`（57 模块、0 `sorry`）；层 3 为 `crates/`（12 个 Rust 2024 crate）。
+   - `llms.txt`、`docs/MASTER_STATUS_TABLE.md` 与 `docs/.sync_lock.json` 是 `giftc docs-sync` 的只读自动投影，**严禁手工修改**。
+2. **观察、修改与真实作用分离**：
+   - 只读读取、检索、静态分析不得静默修改工作区；每次逻辑运行保持单一活跃候选，避免多写者修改同一所有者。
+   - **六工具边界职责**：读取/捕获观察、候选中编辑、编译/检查、隔离测试执行、VCS 提交/结算与外部能力准入各自保持明确前后置条件，局部通过不代签全链完成。
+3. **验证与放行闭合**：
+   - 本地与 CI 默认以主机全并行执行：
+     - `cargo check --workspace --offline --all-targets`
+     - `cargo test --workspace --offline`
+     - `cargo build --offline -p gift-client-wasm --target wasm32-unknown-unknown --release`（`< 16 KiB`）
+     - `cargo run --offline -p gift-cli --bin giftc -- doctor`
+     - `cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot .`
+     - `bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version`
+   - 低内存容器使用 `bash scripts/verify_and_package_v27.sh --serial`。
+4. **文档维护与工作追踪**：
+   - 文档写入准入与变更闭合遵循 [`docs/维护/规格写作与完整性.md`](../维护/规格写作与完整性.md)；
+   - 工作身份层级遵循 [`config/repository/work-tracking-contract.json`](../../config/repository/work-tracking-contract.json)。
+   - 原 TS/Bun 控制面文档已合并提炼进 `CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`，完整历史保留于 Git 提交 `2157b750`。

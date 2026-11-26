@@ -1,10 +1,9 @@
 {
   "schema": "sec-work-tracking-contract-v1",
   "authorities": {
-    "rootGoals": "docs/archive/sec_original_design/状态/前沿与登记规则.md#目标到问题的总览",
-    "problemRegistry": "docs/archive/sec_original_design/状态/前沿与登记规则.md#已知问题主登记",
-    "implementationMainline": "docs/archive/sec_original_design/演进/实施/主线前沿与准入.md#实现交付按同一主链闭合不再先建设一套库生态",
-    "activeWorkPackage": "config/repository/active-work-package.md"
+    "rootGoals": "docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md",
+    "specs": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
+    "decisions": "docs/adr/ADR-066_Truth_Alignment_And_Conflict_Resolution.md"
   },
   "identities": {
     "G": {

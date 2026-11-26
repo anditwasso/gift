@@ -6,7 +6,7 @@ description: 判断 frozen Work Package 是否值得分成独立并行结果，�
 # task-delegation
 
 ## 当前归属
-任务授权与交接归[规则装载](../../../docs/开发/AI协作/规则装载与任务恢复.md#委派与长任务恢复)；实际子任务、取消和join归[任务寿命](../../../docs/archive/sec_original_design/领域/计算基础/通用计算与任务语义.md#structured-task-lifecycle)，共享预算归[资源管理](../../../docs/archive/sec_original_design/运行/权限与资源管理.md)。角色配置提供指引，不能代签实际调度或独立性。
+任务授权与交接归[规则装载](../../../docs/开发/README.md)；实际子任务、取消和join归[任务寿命](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)，共享预算归[资源管理](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)。角色配置提供指引，不能代签实际调度或独立性。
 
 ## 触发
 - frozen Work Package 存在两个以上真正独立、并行收益大于协调成本的 seam，或必须隔离独立 Reviewer。

@@ -1,6 +1,8 @@
-# Gift v1.0 Compiler Convergence Ledger
+# Gift v1.0–v2.9 Compiler Convergence Ledger
 
-This ledger tracks the autonomous hourly 10-way compiler-core convergence loop across rounds so each run starts from exact verified state without repeating closed work.
+> **Truth Alignment Note (`ADR-066`)**: Entries M60–M74 below are retained as milestone history notes; active canonical constants are frozen in [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) (`14+3+2` keywords, `{ ... }`-only, `<= 44` LL(1) rules in `proofs/lean4/Gift14_Complete44LL1Grammar.lean`, `12` workspace crates in `Cargo.toml`, `57` Lean `4.36.0` modules, `1,393` theorems).
+
+This ledger tracks the autonomous compiler-core convergence loop across rounds so each run starts from exact verified state without repeating closed work.
 
 ## Current Phase
 - **Active Phase**: Milestone 74 — ISO/IEC/IEEE 42010 SSOT Fusion & 10-Way Extreme Architecture Convergence

@@ -1036,6 +1036,8 @@ pub fn verify_active_markdown_links(repo_root: &Path) -> Vec<String> {
     let mut files = Vec::new();
     for rel in [
         "AGENTS.md",
+        "README.md",
+        "CONTRIBUTING.md",
         "ARCHITECTURE.md",
         "PROJECT_STATUS.md",
         "docs/README.md",
@@ -1047,7 +1049,14 @@ pub fn verify_active_markdown_links(repo_root: &Path) -> Vec<String> {
             files.push(p);
         }
     }
-    for dir_rel in ["docs/spec", "docs/adr"] {
+    for dir_rel in [
+        "docs/spec",
+        "docs/adr",
+        "docs/engineering",
+        "docs/engineering/00_constitution_and_adrs",
+        "docs/开发",
+        "docs/维护",
+    ] {
         let dir = repo_root.join(dir_rel);
         if let Ok(entries) = fs::read_dir(&dir) {
             let mut md_paths: Vec<PathBuf> = entries

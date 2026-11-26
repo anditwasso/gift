@@ -1,10 +1,10 @@
-# Support
+# 支持说明
 
-Gift is an active development preview without a stable support or compatibility commitment.
+Gift 当前处于开发预览阶段，暂不提供稳定版长期支持或向后兼容承诺。
 
-- Use a GitHub issue for a reproducible defect in the current `main` branch.
-- Use a feature request for a concrete product need or a bounded design proposal.
-- Include the exact commit, environment, inputs, minimal reproduction, observed result, expected result, and relevant logs with secrets removed.
-- Use the private process in [SECURITY.md](SECURITY.md) for vulnerabilities.
+- 发现当前 `main` 分支上可复现的缺陷，请提交 GitHub Issue；
+- 若有明确产品需求或有界设计提案，请提交 Feature Request；
+- 反馈问题时请附上精确提交哈希、运行环境、最小复现输入、实测结果与期望结果，并脱敏所有日志秘密信息；
+- 安全漏洞请遵循 [SECURITY.md](SECURITY.md) 中的私有披露流程。
 
-Questions that depend on private environments, unsupported historical revisions, customized forks, or unprovided external services may not be reproducible by the maintainer. The repository documentation and issue tracker are the public support record; no response-time guarantee is currently offered.
+依赖私有环境、过时历史版本、定制分支或不可达外部服务的问题可能无法在主仓复现。公开文档与 Issue 追踪器构成全部公开支持记录。

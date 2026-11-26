@@ -1,62 +1,54 @@
-# Contributing to the Gift Language & Engineering Workspace Compiler
+# 贡献指南（Gift 统一单仓 · 纯 Rust 2024 + Lean 4.36.0）
 
-Gift (`v2.9` Pure Unified Monorepo) is built cleanly on **Rust 2024** (`12` workspace crates), **Lean `4.36.0`** (`57` formal kernel modules under `proofs/lean4/`), and a `< 16 KiB` zero-WASI WebAssembly boundary (`gift-client-wasm`). Legacy TypeScript/Bun control-plane sources are frozen under `legacy/sec-ts-control-plane/` and are excluded from active builds and CI.
+Gift（`v2.9` 统一单仓版）以 **Rust 2024 Edition**（`12` 个 Workspace Crate）、**Lean `4.36.0`**（`proofs/lean4/` 共 `57` 个零 `sorry` 形式化模块）与 **`< 16 KiB` 零 WASI WebAssembly 客户端边界**（`gift-client-wasm`）作为唯一活跃技术栈。原 `sec` 自托管控制面、GitHub CI 会话编排与宿主/环境管理参考代码以只读形式保留在 [`legacy/sec-ts-control-plane/`](legacy/sec-ts-control-plane/README.md) 供分期迁移至纯 Rust，不参与活跃构建与 CI 执行。
 
-## Before contributing
+## 贡献前必读入口
 
-Read these entry points first:
+1. [`README.md`](README.md) —— 仓库四层主从架构与快速验证入口；
+2. [`ARCHITECTURE.md`](ARCHITECTURE.md) —— 单向权威流向与可信边界说明；
+3. [`PROJECT_STATUS.md`](PROJECT_STATUS.md) —— 实测验证基线与当前状态入口；
+4. [`AGENTS.md`](AGENTS.md) —— 仓库治理、写入准入与变更恢复铁律；
+5. [`docs/README.md`](docs/README.md) —— 规范正文（`docs/spec/`）、决策记录（`docs/adr/`）、核心不变量（[`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)）与归档边界总索引。
 
-1. [`README.md`](README.md) — public project overview and quickstart.
-2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — 12-crate DAG, Lean formal boundary, and invariant architecture.
-3. [`PROJECT_STATUS.md`](PROJECT_STATUS.md) — current verified metrics and scope boundary.
-4. [`AGENTS.md`](AGENTS.md) — repository authority, document write-admission, and development rules.
-5. [`docs/README.md`](docs/README.md) — canonical specification (`docs/spec/`), ADR (`docs/adr/`), and engineering (`docs/engineering/`) index.
+> **严格单向真理源**：不得绕过规范正文手工篡改层 0 只读自动投影（`llms.txt`、`docs/MASTER_STATUS_TABLE.md`、`docs/.sync_lock.json`）。
 
-The public summaries project the canonical specifications under `docs/spec/` and `docs/adr/`. Never let `docs/` summaries or auto-generated projections (`docs/MASTER_STATUS_TABLE.md`, `llms.txt`, `docs/.sync_lock.json`) drift from source code or specifications.
+## 开发环境依赖
 
-## Development environment
+根目录已锁定的最小工具链：
 
-Use the Rust and Lean toolchains pinned at the repository root:
+- **Rust 工具链**（`Cargo.toml` + `Cargo.lock`，`edition = "2024"`）；
+- **WebAssembly 目标**：通过 `rustup target add wasm32-unknown-unknown` 安装；
+- **Lean `4.36.0`**：通过 `elan` 安装，供 `proofs/lean4/` 核验。
 
-- `Cargo.toml` & `Cargo.lock` — 12-crate workspace (`edition = "2024"`).
-- `wasm32-unknown-unknown` target via `rustup target add wasm32-unknown-unknown`.
-- Lean `4.36.0` via `elan` (for `proofs/lean4/` formal verification).
+## 核心红线与工程不变量
 
-## Core invariants and engineering boundaries
+提交变更必须持续满足以下全部红线：
 
-A contribution must preserve the project's formal and architectural redlines:
+- **全仓现役零 `unsafe`**：全部活跃非 Wasm/非冻结 crate 强制启用 `#![forbid(unsafe_code)]`；
+- **Wall 2 审计器极简可信基**：`gift-verifier` 严格维持 `{syn, sha2, blake3}` 三依赖；
+- **Lean 零妥协形式核验**：`proofs/lean4/*.lean` 严格保持 `0 sorry`、`0 admit`、`0` 自定义 `axiom`；
+- **零断链与 BLAKE3 零漂移**：任何规范或架构变更都必须执行 `giftc docs-sync .` 同步投影，并通过 `giftc docs-sync --verify-ssot .`（`broken_active_links == 0`）；
+- **唯一权威**：禁止向活跃构建中重新引入 TypeScript/Bun 依赖，禁止制造平行的语法解析器或状态真相源。
 
-- **Zero `unsafe` in TCB & active crates**: active non-wasm/non-frozen crates enforce `#![forbid(unsafe_code)]`;
-- **Wall 2 verifier minimality**: `gift-verifier` keeps strictly `{syn, sha2, blake3}` runtime dependencies;
-- **Zero sorry / axiom in Lean**: `proofs/lean4/*.lean` allows `0 sorry`, `0 admit`, and `0` custom `axiom`;
-- **Single source of truth & SSOT lock**: every architectural or spec change must regenerate projections cleanly via `giftc docs-sync .` and pass `giftc docs-sync --verify-ssot .` with `0` broken active links;
-- **Single authority**: do not introduce a duplicate parser, verifier, state store, or legacy TypeScript dependency into the active workspace.
-
-## Local verification before push
-
-Run the full pure-Rust + Wasm + Lean + SSOT suite using full host parallelism:
+## 推送前本地验证命令（默认最大并行）
 
 ```bash
-cargo check --offline --all-targets
-cargo test --offline
+cargo check --workspace --offline --all-targets
+cargo test --workspace --offline
 cargo build --offline -p gift-client-wasm --target wasm32-unknown-unknown --release
 cargo run --offline -p gift-cli --bin giftc -- doctor
 cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot .
 bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
 ```
 
-Report the exact checks executed, revision covered, and observed counts (no skipped checks or stale results).
+低内存受限容器可改用 `bash scripts/verify_and_package_v27.sh --serial`。汇报验证结果时请如实给出实际执行的命令、覆盖修订、实测用例数及剩余边界，不得用局部测试通过代签全局完成。
 
-## Issue, PR, and branch lifecycle
+## Issue、PR 与文档变更规范
 
-- Open Issues track concrete, bounded defects or design proposals anchored to a real owner/consumer on `main`.
-- Keep PRs focused, with a clear summary of root cause, changed invariants, and exact verification output.
-- Do not modify `legacy/sec-ts-control-plane/` or `docs/archive/` except for archival hygiene or pointer fixes.
+- Issue 只追踪具体且有真实消费者与清晰退出条件的缺陷或有界提案；
+- 文档改动遵守[`规格写作与完整性.md`](docs/维护/规格写作与完整性.md#documentation-write-admission)；
+- [`legacy/sec-ts-control-plane/`](legacy/sec-ts-control-plane/README.md) 与 [`docs/archive/sec_control_plane_design/`](docs/archive/sec_control_plane_design/README.md) 仅用于分期向 `crates/gift-ops` 迁入控制面能力时的只读对照。
 
-## Documentation updates
+## 许可协议
 
-Follow the [documentation write-admission rules](docs/维护/规格写作与完整性.md#documentation-write-admission). Whenever `docs/spec/`, `docs/adr/`, or `proofs/lean4/` changes, run `cargo run --offline -p gift-cli --bin giftc -- docs-sync .` so `docs/MASTER_STATUS_TABLE.md`, `llms.txt`, and `docs/.sync_lock.json` stay bit-for-bit synchronized, then verify with `--verify-ssot .`.
-
-## Licensing
-
-Software and executable engineering material are contributed under **MPL-2.0**; documentation and specifications are contributed under **CC BY 4.0**. Exact classifications live in [`LICENSES/README.md`](LICENSES/README.md) and [`REUSE.toml`](REUSE.toml). Third-party material must retain original copyright, license, and provenance notices.
+软件与可执行工程代码依据 **MPL-2.0** 协议贡献；设计规范与文档依据 **CC BY 4.0** 协议贡献。详见 [`LICENSES/README.md`](LICENSES/README.md) 与 [`REUSE.toml`](REUSE.toml)。

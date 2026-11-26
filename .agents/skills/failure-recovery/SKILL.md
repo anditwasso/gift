@@ -6,7 +6,7 @@ description: 用于测试、Gate、Review、candidate、进程或控制面失败
 # failure-recovery
 
 ## 当前归属
-尝试最终性、未知作用与重试归[提交与恢复](../../../docs/archive/sec_original_design/运行/持久化提交与恢复.md#attempt-finality-and-retry)；仓库续作与代际准入归[规则装载](../../../docs/开发/AI协作/规则装载与任务恢复.md#sec自身仓库开发的行为准入工作身份与恢复)；内容保留与可重建缓存的区别归[存储保留](../../../docs/archive/sec_original_design/信息/存储保留与恢复.md)。
+尝试最终性、未知作用与重试归[提交与恢复](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)；仓库续作与代际准入归[规则装载](../../../docs/开发/README.md)；内容保留与可重建缓存的区别归[存储保留](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)。
 
 ## 触发
 - focused/Gate失败、Review changes、candidate invalidation、capsule损坏、remote stale或基础设施故障。

@@ -2,7 +2,7 @@
 
 - **文档标识**：`GIFT-STD-ARCH-42010-2026` · **Version `v2.0`** · **Layer 0 Root**: [`00_constitution_and_adrs/CONSTITUTION.md`](./00_constitution_and_adrs/CONSTITUTION.md) · [`ADR_REGISTRY.md`](./00_constitution_and_adrs/ADR_REGISTRY.md) · [`REQUIREMENTS_TRACEABILITY_MATRIX.md`](./00_constitution_and_adrs/REQUIREMENTS_TRACEABILITY_MATRIX.md)
 - **遵循标准**：ISO/IEC/IEEE 42010:2022（系统与软件工程——架构描述）、RFC 2119 / RFC 8174（规范性关键词）
-- **适用范围**：Pure Unified Gift 9-Crate Rust 2024 编译器、静态分析器、确定性虚拟机、Wall 2 证明核验器与工程图谱投影工具链（`sec_repo`）
+- **适用范围**：Pure Unified Gift **12-Crate** Rust 2024 编译器、静态分析器、确定性虚拟机、Wall 2 证明核验器、纯 Rust 控制面与工程图谱投影工具链（与 `Cargo.toml` 及 `ADR-066` 完全对齐）
 - **基线版本**：`giftc 0.1.0 (Pure Unified Gift v1.0)` / Rust Edition `2024`
 - **安全基线**：全工作区强制 `#![forbid(unsafe_code)]`、零 `HashMap`/`HashSet`（严格 `BTreeMap`/`BTreeSet` 确定性集合）、零编译期 AI 依赖
 
@@ -31,15 +31,15 @@
 - **5 项原语**：`state_and_invariant`、`transition_and_effect_boundary`、`conflict_preservation_and_blame`、`causal_dependency_and_invalidation`、`honest_halting_and_sovereignty`。
 - **5 项排除公理**：`A1_NO_CONTINUOUS_STOCHASTIC`、`A2_NO_IN_STEP_ONTOLOGY_MUTATION`、`A3_NO_OPEN_PRAGMATICS_OR_GAME_EQUILIBRIA`、`A4_NO_SELF_VERIFICATION_OR_SELF_AUTH`、`A5_NO_ILLUSORY_LOSSLESS_INVERSE_FUNCTOR`。
 - **6 项不可约规则**：`R1_NON_COLLAPSE`、`R2_NON_AMPLIFICATION_ON_PARTIALITY`、`R3_LEXICOGRAPHIC_HARD_FIRST`、`R4_TRANSITIVE_POS_NEG_INVALIDATION`、`R5_MODALITY_AUTHORITY_ORTHOGONALITY`、`R6_HONEST_BUDGET_EXHAUSTION`。
-- **零 `@` 语法约束**：Gift v1.0 表层语法 **MUST NOT** 引入 `@` 属性标注；任何位于字符串/注释之外的 `@` 词元 **MUST** 触发诊断码 `E-SYN-NO-AT-ATTR`。用户层唯一语言已收敛为 **3 原语 + 12 全局关键词 + 3 上下文关键词 + 双模式 `{ ... }` 主风格/可选 `:` 缩进**（`ADR-043..055`）。
+- **零 `@` 语法与收敛语法约束**：Gift v1.0/v2.9 表层语法 **MUST NOT** 引入 `@` 属性标注；任何位于字符串/注释之外的 `@` 词元 **MUST** 触发诊断码 `E-SYN-NO-AT-ATTR`。用户层唯一语言已收敛为 **3 原语 + 14 全局 + 3 上下文 + 2 循环关键词（共 19 词） + 单一 `{ ... }` 块定界 + `<-` 唯一状态跃迁 + `<= 44` 严格 LL(1) 外层产生式**（`ADR-063`–`ADR-066`、`Gift14_Complete44LL1Grammar.lean`）。
 
 ---
 
-## 2. 9-Crate `#![forbid(unsafe_code)]` Rust 2024 工作区 DAG
+## 2. 12-Crate `#![forbid(unsafe_code)]` Rust 2024 工作区 DAG
 
 ### 2.1 工作区拓扑与严格无环依赖图
 
-工作区根目录 `Cargo.toml`（`resolver = "2"`）包含严格无环的 9 个 Rust 2024 crate。所有 9 个 crate **MUST** 在根模块声明 `#![forbid(unsafe_code)]`，且严禁对任何 TypeScript/Bun 遗留宿主产生编译期或运行期依赖。
+工作区根目录 `Cargo.toml`（`resolver = "2"`）包含严格无环的 **12 个** Rust 2024 crate。所有现役非 Wasm/非冻结 crate **MUST** 在根模块声明 `#![forbid(unsafe_code)]`，且严禁对任何 TypeScript/Bun 遗留宿主产生编译期或运行期依赖。
 
 ```text
                         +---------------------------------------+
@@ -62,7 +62,9 @@
 +---------------------+
 ```
 
-### 2.2 9-Crate 职责矩阵与依赖边界
+### 2.2 12-Crate 职责矩阵与依赖边界（外加 3 个核心独立 Crate）
+
+> 现役 `Cargo.toml` 另含独立 TCB/运维/客户端 crate：**`gift-verifier`**（仅 `{syn, sha2, blake3}` 独立 Wall 2 验证器）、**`gift-ops`**（纯 Rust Day-2 原子发布/Worktree CAS/控制面/PITR）与 **`gift-client-wasm`**（`< 16 KiB` `no_std` 客户端）；`gift-author-kernel` 固定为 `FROZEN_COMPAT_ONLY` 历史兼容核。
 
 | # | Crate 名称 | Rust Edition | 外部依赖约束 | 核心架构职责 |
 | :-: | :--- | :---: | :--- | :--- |
@@ -326,7 +328,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 任何提交至 `sec_repo` 的架构变更 **MUST** 通过以下工程门禁：
 
-1. **安全红线门禁**：全工作区 9 个 crate 零 `unsafe`（`#![forbid(unsafe_code)]`），`giftc doctor` 返回 `overall_healthy: true`（7/7 核心自检全绿）。
+1. **安全红线门禁**：全工作区现役 Rust crate 零 `unsafe`（`#![forbid(unsafe_code)]`），`giftc doctor` 返回 `overall_healthy: true`（7/7 核心自检全绿），`giftc docs-sync --verify-ssot .` 返回 `IN_SYNC` 且 `broken_active_links == 0`。
 2. **深度静态门禁**：目标工程通过 `giftc check <file.gift> --deep --sarif`，6 阶段检查零错误。
 3. **证明无洞门禁**：所有交付 `GFC1` 证明包通过 `giftc verify <proof.gfc1.json>`，零 `TrustHole`。
 4. **图谱与构建可复现门禁**：`giftc project` 完整产出 24 张原生 `<svg>` 与 10 份标准导出物，`giftc repro` 产出的构建摘要在相同 `--epoch` 下逐字节一致。
@@ -337,7 +339,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 - **Rank-1 多态（`GIFT-REQ-TYP-01`）**：全称量词 `∀` 仅允许出现在函数最外层签名。一阶合一（Robinson MGU + 路径压缩）为 $O(N \alpha(N))$；完整 Rank-1 `let`-多态最坏情况为 **DEXPTIME-complete**（Mairson 1990），工程上通过 DAG 共享与实例化深度预算（`E-TYP-INST-LIMIT`）有界化。
 - **为何拒绝 System F（Rank-N）无标注推导**：Wells (1999) 已证明完整 System F 的无标注类型推导**严格不可判定**。Gift 用原语 3（`port`/`bind` 静态单态化证据传递）替代高阶多态，同时保持零标注与零虚表。
-- **双模式 LL(1) + 14 级 Pratt 解析（`GIFT-REQ-SYN-01`）**：外层 48 条产生式严格 LL(1)（Lean 4 `Gift14` 实证 `ll1ConflictCount = 0`），显式 `{ ... }` 与可选 `:` 缩进共享同一不可变 CST（`FIRST({) ∩ FIRST(:) = ∅`）；表达式内核采用 14 级 `(lbp, rbp)` Pratt 解析，链式不等式 `0 < x <= n` 单次求值去糖。
+- **单一 `{ ... }` LL(1) + 14 级 Pratt 解析（`GIFT-REQ-SYN-01`）**：外层 $\le 44$ 条产生式严格 LL(1)（Lean 4 `Gift14_Complete44LL1Grammar` 实证 `ll1ConflictCount = 0`），统一使用单一显式 `{ ... }` 块定界（`ADR-063`–`ADR-066` 已退役 `:` 缩进块）；表达式内核采用 14 级 `(lbp, rbp)` Pratt 解析，链式不等式 `0 < x <= n` 单次求值去糖。
 
 ---
 

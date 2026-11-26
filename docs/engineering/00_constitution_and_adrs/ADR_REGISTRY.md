@@ -1,43 +1,30 @@
-# Gift Consolidated Architectural Decision Registry (`ADR-001` – `ADR-055`)
+# Gift 架构决策摘要注册表（`ADR-001` – `ADR-066`）
 
-- **Doc ID**: `GIFT-ADR-REG-2026`
-- **Format**: MADR v3.0 · ISO/IEC/IEEE 42010:2022 Clause 5.8
-- **SSOT Layer**: `0` (Decision & Rationale Ledger)
+- **文档编号**：`GIFT-ADR-REG-2026`
+- **规范格式**：MADR v3.0 · ISO/IEC/IEEE 42010:2022 Clause 5.8
+- **层 0 定位**：完整连续谱系见 [`ADR_LINEAGE_MASTER_001_TO_065.md`](../../adr/ADR_LINEAGE_MASTER_001_TO_065.md) 与 [`docs/adr/README.md`](../../adr/README.md)
 
----
-
-## 1. Two-Dimensional Orthogonal Adjudication Legend
-
-- **Decision Status**: `✅ Mainline Locked` | `⚡ Reserve (Rule 24 Gated)` | `⛔ Negative Ban` | `📜 Superseded`
-- **Activation Phase**: `Phase 1 (Core v1.0)` | `Phase 2 (Scale-Up / v1.1)` | `Permanent`
+> **对齐说明（`ADR-066`）**：下表中 `ADR-044`（`12` 关键词）与 `ADR-053`（`:` 缩进双模式）已被 [`ADR-063`](../../adr/ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)–[`ADR-066`](../../adr/ADR-066_Truth_Alignment_And_Conflict_Resolution.md) 正式取代（收口为 `14+3+2` 关键词、单一 `{ ... }`、$\le 44$ 条 LL(1)、`12` Crate 与双轨归档政策）。
 
 ---
 
-## 2. Historical & Core Foundation Decisions (`ADR-001` – `ADR-042`)
+## 一、历史与基础架构决策（`ADR-001` – `ADR-042`）
 
-| ADR Range | Domain | Status | Core Decision Summary & Pareto Rationale |
+| 编号区间 | 领域 | 状态 | 核心裁决摘要 |
 | :--- | :--- | :---: | :--- |
-| **`ADR-001`–`ADR-013`** | `ai_repo` Exoskeleton & Governance | `✅ Mainline` | `G1–G10` falsification SOP, `Rule 34` 5-primitive M0 closure, `M0→M1` 5-Gate, Rust-Only M1+, Zero-AI-Inside-Compiler, `THEORY_PRESERVATION_MANIFEST.json`, `TransactionalKVStateGuard`, Weight/Metadata/MCP/LoRA supply-chain bans. |
-| **`ADR-014`–`ADR-025`** | Core Compiler, Wire & Memory | `✅ Mainline` | 6-Stage Single-Spine pipeline, `GFTSPAN1`/`GFI1`/`GFC1` binary wire contracts, MVS-2A borrow-first + `#[repr(C, align(64))]`, Wall 2 de Bruijn minimal TCB (`{syn, sha2}`), `gift-vm` deterministic `wcf_upper` fuel, 16 KiB Zone A stack redline. |
-| **`ADR-026`–`ADR-035`** | Numerics, Security & Distributed | `✅ Mainline` | Free abelian $\mathbb{Z}^7$ `unit` erasure, single-rounding `Decimal<S>`, SI-only `Duration` (ban `1d`), Mode 3 IFC/TINI `Secret<T>`, `Untrusted<T>` taint firewall, Zone C `catch_unwind`, `GFCBOR1` tombstone schema evolution, `PersistedCps<S>` & 4-way Outcome lattice. |
-| **`ADR-036`–`ADR-042`** | Diagnostics, Tooling & ISO 42010 | `✅ Mainline` | 8-prefix / 65-code zero-jargon diagnostic constitution, MARCO/QuickXplain MUS slicing, Salsa 2022 4-hash `GFI1` early cutoff, `giftc docs-sync` 24-SVG deterministic AST projection, zero-`<script>` offline HTML atlas. |
+| **`ADR-001`–`ADR-013`** | 基础治理与内核底线 | `✅ 主线锁定` | `G1–G10` 证伪 SOP、Rule 34 `M0` 五原语封闭、`M0→M1` 五闸门、纯 Rust、编译期零 AI、供应链限制。 |
+| **`ADR-014`–`ADR-025`** | 编译器主干与内存 | `✅ 主线锁定` | 6 阶段单主干编译、`GFTSPAN1`/`GFI1`/`GFC1` 线协议、MVS-2A 借用优先、`#[repr(C, align(64))]`、Wall 2 极简 TCB、`gift-vm` 燃料上限与 16 KiB 栈红线。 |
+| **`ADR-026`–`ADR-035`** | 数值、安全与分布式 | `✅ 主线锁定` | 自由阿贝尔群 $\mathbb{Z}^7$ 量纲、单舍入 `Decimal<S>`、SI 唯一定时长（禁用 `1d`）、Mode 3 IFC/TINI `Secret<T>`、`Untrusted<T>` 污点墙、Zone C `catch_unwind`、`GFCBOR1` 墓碑演进、`PersistedCps<S>` 与四态恢复。 |
+| **`ADR-036`–`ADR-042`** | 诊断、工具链与 42010 | `✅ 主线锁定` | 8 前缀零黑话诊断宪法、MARCO/QuickXplain MUS、Salsa 2022 四哈希早停、`giftc docs-sync` 24 张 SVG 投影与无 `<script>` 离线图集。 |
 
 ---
 
-## 3. Gift Surface Re-Architecture & Convergence Decisions (`ADR-043` – `ADR-055`)
+## 二、表层语法重构与收口决策（`ADR-043` – `ADR-066`）
 
-| ADR ID | Title | Status | Phase | Rejected Alternatives & Formal Rationale |
-| :--- | :--- | :---: | :---: | :--- |
-| **`ADR-043`** | **3-Primitive Causal Reality Surface** | `✅ Mainline` | `Phase 1` | Collapsed 8-construct/30-keyword legacy surface into 3 Felleisen-irreducible primitives (`Entity+Law`, `Causal Rule`, `port`/`bind`), desugaring 100% losslessly onto Rule 34's 5 M0 kernel primitives (`+0` Wall 2 TCB). |
-| **`ADR-044`** | **Frozen 12 Global + 3 Contextual Keywords** | `✅ Mainline` | `Phase 1` | Rejected 30–67 keyword Algol-68 bloat (`fn`/`let`/`var`/`design`/`spec`/`perform`/`with`). `-60.0%` keyword budget verified by `omega_pareto_proof`. |
-| **`ADR-045`** | **Zero-`@` & Zero-Macro Surface** | `✅ Mainline` | `Phase 1` | Rejected Rust-style `@attr` soup and proc-macro RCE vectors; all comptime reflection runs inside air-gapped `gift-vm`. |
-| **`ADR-046`** | **Zero-Turbofish `<T>` & Rank-1 HM** | `✅ Mainline` | `Phase 1` | Rejected full System F inference (Wells 1999 undecidable) and `::<T>` turbofish noise; locked Rank-1 HM + Dunfield–Krishnaswami bidirectional propagation with instantiation depth budget. |
-| **`ADR-047`** | **Zero `+?`/`-?`/`*?` Flow-SMT Arithmetic** | `✅ Mainline` | `Phase 1` | **Supersedes** legacy explicit `+?`/`-?`/`*?` operator clutter; normal `+ - * / %` are statically proven safe and erased by Flow-SMT/Template-Polyhedra or fail closed in Zone A / lift in Zone B. |
-| **`ADR-048`** | **Compiler-Synthesized Optimal Bitwidths (`u8..i128`)** | `✅ Mainline` | `Phase 1` | Eliminates manual `u8/u32/i64` sizing on entities; `always`/`keep`/`never` bounds synthesize optimal `#[repr(C)]` alignment-descending layouts (`8750–9375 bps` RAM savings verified live via `rustc -O3`). |
-| **`ADR-049`** | **Mandatory `port` & Exported `entity` Boundary Signatures** | `✅ Mainline` | `Phase 1` | Resolves Wadler Attack 2 (global inference error-drift across module boundaries) while keeping 100% zero-annotation inference inside private rules. |
-| **`ADR-050`** | **Entity-Only Mutation & Immutable External Params** | `✅ Mainline` | `Phase 1` | Resolves Hickey Attack 5; prevents aliasing action-at-a-distance while preserving clean MVS-2A NLL borrow compilation. |
-| **`ADR-051`** | **Single-Level `_` Placeholder & `14`-Level Pratt** | `✅ Mainline` | `Phase 1` | Scopes `_` strictly to 1 call level to prevent ambiguous nested capture; single-eval ANF desugaring for chained inequalities `0 < x <= n`. |
-| **`ADR-052`** | **3-Tier Proof Stratification (`P1/P2/P3`) & `GFC1` TV** | `✅ Mainline` | `Phase 1` | Balances mathematical certainty with compiler velocity: Lean 4.36.0 for TCB/semantics (`P1`), `GFC1 v2` Translation Validation for e-graph/SMT (`P2`), SplitMix64 3-way fuzzing for determinism (`P3`). |
-| **`ADR-053`** | **Dual-Mode `{ ... }` Primary + Optional `:` Indent LL(1)** | `✅ Mainline` | `Phase 1` | Resolves Lattner Attack 1 (indent fragility on copy-paste/LLM output). Proved `FIRST({) ∩ FIRST(:) = ∅`, `CLOSE(}) ∩ CLOSE(DEDENT) = ∅`, `ll1ConflictCount = 0` in Lean 4 `Gift14` (37 thms). |
-| **`ADR-054`** | **Single User-Facing Gift Language & Legacy IR Demotion** | `✅ Mainline` | `Phase 1` | Eliminates "Gift v1.0 vs Gift Ω" split. Only ONE user language exists (3 primitives / 12 keywords); legacy 30-keyword syntax is strictly `[INTERNAL COMPATIBILITY IR]` during unified frontend migration. |
-| **`ADR-055`** | **5-Layer ISO/IEC/IEEE 42010 SSOT Doc Fusion & `ALG-19..26`** | `✅ Mainline` | `Phase 1→2` | Fuses all scattered milestone snapshots into 5 SSOT layers, expands `ALG-01..18` with `ALG-19..26` + `DEL-01..10` + `HB-06..08` for 100% lifecycle closure, and enforces `giftc docs-sync --verify-ssot`. |
+| ADR 编号 | 主题 | 状态 | 核心演进说明 |
+| :--- | :--- | :---: | :--- |
+| **`ADR-043`** | **3 原语因果现实表层** | `✅ 主线锁定` | 将早期 30 关键词结构收拢为 `Entity+Law`、`Causal Rule`、`port/bind` 三大原语，无损降级至 `M0`。 |
+| **`ADR-044`** | **旧版 `12+3` 关键词表** | `📜 已被取代` | 后继演化由 `ADR-063`/`ADR-064` 补全 `check`/`for`/`break`/`continue`，定型为 `14+3+2`。 |
+| **`ADR-045`–`ADR-052`** | **零 `@`/零 Turbofish/Flow-SMT/位宽/边界/P1–P3 分层证明** | `✅ 主线锁定` | 封禁 `@` 与 `::<T>`，确立 Flow-SMT 自动溢出擦除、`u8..i128` 位宽合成、`port`/导出强制契约签名与 `P1/P2/P3` 三级证明分层。 |
+| **`ADR-053`–`ADR-055`** | **双模式缩进（旧）/单语言入口/ISO 42010 SSOT 融合** | `📜 部分取代` | `:` 缩进方案已由 `ADR-063`–`ADR-066` 彻底废除，仅保留单一 `{ ... }`；单语言与 SSOT 理念继承并固化。 |
+| **`ADR-056`–`ADR-066`** | **前端全定型、`v2.9` 收口与全仓对齐** | `✅ 主线锁定` | 正文详列于 [`docs/adr/README.md`](../../adr/README.md)：涵盖 `FE-01..FE-07`、BLAKE3 `docs-sync`、4×4 16 格闭环、香农 6 意图槽、独立 Wall 2、`gift-ops` 原语、`< 16 KiB` Wasm 与全仓冲突消解。 |

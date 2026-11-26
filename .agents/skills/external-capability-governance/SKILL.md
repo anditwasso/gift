@@ -6,7 +6,7 @@ description: 选择、引入、升级、替换或退役外部能力、通用自�
 # external-capability-governance
 
 ## 当前归属
-采用与接合归[实现供给](../../../docs/archive/sec_original_design/架构/实现供给与替换.md)；版本、共享代际和locator寿命归[宿主生态](../../../docs/archive/sec_original_design/运行/宿主生态与技术约束.md#依赖解析物化与垃圾回收)；继承及剩余证明归[证据复用](../../../docs/archive/sec_original_design/运行/保证/要求证据与裁决.md#成熟成果复用与剩余验证责任)，替换退出归[兼容迁移](../../../docs/archive/sec_original_design/演进/兼容迁移与退役.md)。只展开本次会改变选择的部分。
+采用与接合归[实现供给](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)；版本、共享代际和locator寿命归[宿主生态](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)；继承及剩余证明归[证据复用](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)，替换退出归[兼容迁移](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)。只展开本次会改变选择的部分。
 
 ## 触发
 - 新外部能力、Provider、CLI/API/SDK、wrapper/Adapter 或能力退役。

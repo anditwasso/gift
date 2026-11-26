@@ -1,3 +1,0 @@
-# Small HTML authoring dependencies. No browser, npm or product runtime.
-markdown-it-py==4.2.0
-mdurl==0.1.2

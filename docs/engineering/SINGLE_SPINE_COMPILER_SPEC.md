@@ -292,7 +292,7 @@ Milestones 62–70 progressively converged all CLI entry points onto the 6-stage
 
 ## 5. Phase D & D+ Deep Hardening Architecture (Milestones 64–65)
 
-Building on the Milestone 64 Phase D Convergence Lock (`gate55` PASS; full specification in [`PHASE_D_CODEGEN_QUALITY_AND_MULTITARGET_SPEC.md`](./PHASE_D_CODEGEN_QUALITY_AND_MULTITARGET_SPEC.md)), **Phase D+ Deep Hardening (Milestone 65 / `gate56`)** eliminates the final subtle soundness, hygiene, target-compilation, and adversarial-fuzzing gaps across the single spine without adding any new language keywords or expanding the Wall 2 TCB.
+Building on the Milestone 64 Phase D Convergence Lock (`gate55` PASS; consolidated in [`docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md`](../spec/M6_UI_CLIENT_BOUNDARY_PASS5.md) and [`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)), **Phase D+ Deep Hardening (Milestone 65 / `gate56`)** eliminates the final subtle soundness, hygiene, target-compilation, and adversarial-fuzzing gaps across the single spine without adding any new language keywords or expanding the Wall 2 TCB.
 
 ### 5.1 N-ary Conservation Law Desugaring (`surface_desugarer.rs`)
 
@@ -387,7 +387,7 @@ Phase D+ expands fuzzing coverage beyond single-file valid/invalid programs to t
 | **Live Dual `rustc` (`Rust-0` + `#![no_std]`)** | `spine_nostd_live_verifier.rs` | Both `#![forbid(unsafe_code)]` Rust-0 and `#![no_std]` (`PTR=4 <= 16 KiB`, zero `std`/`alloc`) compile cleanly under live `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` |
 | **Multi-File Workspace Fuzzer & 500-Case Adversarial Lexer/Parser Fuzzer** | `spine_workspace_fuzzer.rs`, `adversarial_lexer_parser_fuzzer.rs` | Multi-file DAG workspaces pass 3-way oracle (`0` panics, `0` parity mismatches); `500/500` adversarial lexer/parser mutations terminate cleanly with `0` panics |
 | **Flagship Self-Host Suite & 20-Subcommand CLI Parity** | `spine_self_host_suite.rs`, `crates/gift-cli` | All flagship `.gift` workloads pass end-to-end single-spine verification, `10,000 bps` audit, and 20-subcommand `giftc` CLI contract (`spine`, `fuzz`, `workspace`, `audit`, `multitarget`, `dst`) |
-| **Zero-Drift Documentation Sync** | `CLI_REFERENCE.md`, `SINGLE_SPINE_COMPILER_SPEC.md`, `PHASE_D_CODEGEN_QUALITY_AND_MULTITARGET_SPEC.md` | All 20 `giftc` subcommands and Phase D/D+ hardening invariants synchronized with zero architectural drift |
+| **Zero-Drift Documentation Sync** | `CLI_REFERENCE.md`, `SINGLE_SPINE_COMPILER_SPEC.md`, `docs/spec/` | All `giftc` subcommands and Phase D/D+ hardening invariants synchronized with zero architectural drift |
 
 ---
 
@@ -491,6 +491,6 @@ A legacy track may be marked retired (`[x]`) in **§4.2** and in [`docs/engineer
 
 ## 7. Single-Language Convergence & `[INTERNAL COMPATIBILITY IR]` Boundary (`ADR-054`)
 
-- **Sole User-Facing Surface**: All user-facing workflows target Gift's **3-primitive / 12-keyword / dual-mode (`{ ... }` primary + optional `:` indent) / 14-level Pratt** language specified normatively in [`spec/02_FORMAL_GRAMMAR_AND_ZERO_NOISE_LEXER.md`](./spec/02_FORMAL_GRAMMAR_AND_ZERO_NOISE_LEXER.md) and machine-checked in [`lean4_omega_bridge/Gift14_Omega48_LL1MachineCheck.lean`](./lean4_omega_bridge/Gift14_Omega48_LL1MachineCheck.lean).
+- **Sole User-Facing Surface**: All user-facing workflows target Gift's **3-primitive / 14+3+2-keyword / single `{ ... }` block / `<= 44` LL(1) / 14-level Pratt** language specified normatively in [`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md), [`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md), and machine-checked in [`proofs/lean4/Gift14_Complete44LL1Grammar.lean`](../../proofs/lean4/Gift14_Complete44LL1Grammar.lean).
 - **Legacy Core-IR Demotion**: Legacy 7-construct / 30-keyword syntax (`fn`/`design`/`spec`/`let`/`var`/`+?`) documented in §1.5 above is strictly an **`[INTERNAL COMPATIBILITY IR]`** used during the unified frontend transition and MUST NOT be exposed as a second user language.
 - **Explicit v1.1 Long-Horizon Boundaries (`[Tier-B]`)**: (1) Recursive Payload ADTs (`BoundedArena` in Zone A / `AutoBox` in Zone B); (2) Capturing closures & dynamic local `handle ... with`; (3) Async `PersistedCps<S>` runtime (`ALG-16`); (4) External Z3/cvc5 SMT worker pool; (5) Zone B/C real network/WAL/OTLP/PubGrub host adapters (`ALG-19..26`).

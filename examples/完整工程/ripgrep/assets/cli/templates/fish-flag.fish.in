@@ -1,1 +1,0 @@
-complete -c rg !SHORT! -l !LONG! -d '!DOC!'

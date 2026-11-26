@@ -7,4 +7,4 @@
   - `cargo build --offline -p gift-client-wasm --target wasm32-unknown-unknown --release`
   - `cargo run --offline -p gift-cli --bin giftc -- doctor`
   - `cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot .`
-- 遗留 TS 控制面已物理归档至 `legacy/sec-ts-control-plane/`（现役 Rust 运维控制面为 `crates/gift-ops`）；原 `sec` 项目状态快照归档见 [`docs/archive/sec_original_design/root_snapshots/PROJECT_STATUS.md`](docs/archive/sec_original_design/root_snapshots/PROJECT_STATUS.md)。
+- 遗留 TS 控制面已物理退役并剪枝至 Git 历史 `2157b750`（现役 Rust 运维控制面为 `crates/gift-ops`）；冲突权衡见 [`docs/adr/ADR-066_Truth_Alignment_And_Conflict_Resolution.md`](docs/adr/ADR-066_Truth_Alignment_And_Conflict_Resolution.md)，历史归档入口见 [`docs/archive/00_ARCHIVE_INDEX.md`](docs/archive/00_ARCHIVE_INDEX.md)。

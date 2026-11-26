@@ -15,24 +15,24 @@
 - [M6 · UI/客户端边界与 Pass-5 因果投影规约](spec/M6_UI_CLIENT_BOUNDARY_PASS5.md)：`< 16 KiB` Wasm 校验、`StaleView<E>` 4 态机与 `DbspZSet` 增量投影。
 - [M7 · `Rust-0` 语法边界与独立 Wall 2 验证器宪法](spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)：`Rust-0` 允许/禁用语法清单、6 项补偿机制与 `GFC1 v2` 双哈希证书。
 - [M8 · 16 格证明矩阵、30 学科理论与自举坩埚闭环](spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)：`G-01`–`G-20` 四跳四公理闭环、`T-01`–`T-30` 与冯·诺依曼自举坩埚。
-- [架构决策记录（ADR）](adr/README.md)：含 `ADR-056`–`ADR-065` 等帕累托裁决与被否决方案（`Rejected`）、最小反例与诚实边界 `HB-*`。
+- [架构决策记录（ADR）](adr/README.md)：含 `ADR-056`–`ADR-066` 等帕累托裁决与冲突权衡。
 - [不可变架构决策谱系总表（ADR-001 – ADR-065）](adr/ADR_LINEAGE_MASTER_001_TO_065.md)：5 代演进总览、替代链与全规范域映射。
 
 ## 二、层 0 只读自动投影与 ISO 42010 工程视图
 
 - [系统完备性总表与实测投影（MASTER_STATUS_TABLE）](MASTER_STATUS_TABLE.md)（由 `giftc docs-sync` 自动生成，严禁手写）
+- [核心产品、认知分离与运行时不变量](engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)：从原 `sec` 体系提炼的产品底线、`M0` 边界、双时态/Belnap/Ops 与工程卫生总纲。
 - [ISO/IEC/IEEE 42010 工程架构标准与 SVG 视图](engineering/ARCHITECTURE_STANDARD.md)
 - [编译栈信息损耗审计与 Zone C 原生边界架构](engineering/COMPILATION_STACK_DROPS_AND_ZONEC_BOUNDARY.md)：8 层编译栈损耗分类与 6 类 Zone C 触发边界。
-- [v2.9 生产架构与 SRE 运维手册](engineering/ARCHITECTURE_RUNBOOK_V29.md)：12-Crate 无环 DAG、低内存构建与 Day-2 `gift-ops` 灾备流程。
+- [v2.9 生产架构与 SRE 运维手册](engineering/ARCHITECTURE_RUNBOOK_V29.md)：12-Crate 无环 DAG、并行/串行构建、Windows 打包规范与 `gift-ops` 灾备流程。
 
 ## 三、仓库开发与文档维护协议（Layer B · 现行有效）
 
-- [仓库开发规范](开发/README.md)：Agent 协作、工具协议、Git 冻结与工作身份续接。
+- [仓库开发规范](开发/README.md)：纯 Rust + Lean 开发协议、六工具观察/写入分离与校验边界。
 - [文档维护体系](维护/README.md)：文档身份域、规格写作与完整变化闭合门禁。
 
 ## 四、历史设计与替代方案归档（只读隔离，不作现行规范）
 
-- [完整历史归档总索引](archive/00_ARCHIVE_INDEX.md)：统一收录全部历史卷宗与 `sec` 早期方案：
-  - `Vol0 ~ Vol9` 历史卷宗与 M1–M43 文档（`archive/` 根目录）
-  - 原 `sec` 工程设计与规范正文 272 篇（[`archive/sec_original_design/`](archive/sec_original_design/README.md)）
-  - 原 `sec` 替代草案与封存草稿 109 篇（[`archive/sec_alternatives/`](archive/sec_alternatives/README.md)）
+- [完整历史归档总索引](archive/00_ARCHIVE_INDEX.md)：保留历史演化指针与 Git 存档锚点（`2157b750`）：
+  - 原 `sec` 工程设计摘要与索引（[`archive/sec_original_design/`](archive/sec_original_design/README.md)）
+  - 原 `sec` 替代草案说明（[`archive/sec_alternatives/`](archive/sec_alternatives/README.md)）

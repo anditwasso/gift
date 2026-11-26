@@ -1,45 +1,41 @@
 ---
 id: ADR-LINEAGE-MASTER-001-065
-title: Gift Immutable Architecture Decision Lineage Master (ADR-001 to ADR-065)
+title: Gift 不可变架构决策谱系总表（ADR-001 至 ADR-066）
 version: v2.9
 status: frozen
 date: 2026-11-26
 format: MADR v3.0 / ISO/IEC/IEEE 42010:2022 Clause 5.8
 ssot_layer: 1
-coverage: ADR-001..ADR-065
+coverage: ADR-001..ADR-066
 ---
 
+# Gift 不可变架构决策谱系总表（`ADR-001` – `ADR-066`）
 
-# Gift Immutable Architecture Decision Lineage Master (`ADR-001` – `ADR-065`)
+> **治理铁律**：历史 ADR 永不删号或重排编号；被取代条款显式标记为 `已取代` 并指向后继决策，跨全部演进代际形成可审计 DAG。
 
+## 演进代际总览
 
-> **Governance Iron Law**: Historical ADRs are never deleted or renumbered. Superseded clauses are explicitly marked `Superseded` with forward pointers forming an auditable DAG across all 5 evolution generations (`60 Accepted` / `5 Superseded`).
-
-
-## Evolution Generations Overview
-
-
-| Generation | Version | ADR Range | Count | Core Architectural Theme | Status |
+| 代际 | 版本 | ADR 范围 | 条目数 | 核心架构主题 | 状态分布 |
 | :--- | :---: | :---: | :-: | :--- | :--- |
-| **Gen 1** | `v0.x` | `ADR-001`–`ADR-013` | 13 | Core kernel, falsification SOP, Rule 34 M0 5 primitives, exclusion axioms, pure Rust & supply-chain bans | 13 Accepted |
-| **Gen 2** | `v1.0` | `ADR-014`–`ADR-042` | 29 | 9-Crate single-spine compiler, wire codecs (`GFTSPAN1`/`GFI1`/`GFC1`/`GFCBOR1`), MVS-2A, Wall 2, `gift-vm`, numerics, IFC, CPS/CALM, 8-prefix diagnostics | 28 Accepted / 1 Superseded (`ADR-040`) |
-| **Gen 3** | `v2.0` | `ADR-043`–`ADR-055` | 13 | Gift Ω 3-primitive minimal syntax, Flow-SMT bitwidth synthesis, ISO 42010 SSOT fusion | 10 Accepted / 3 Superseded (`ADR-044`, `ADR-053`, `ADR-054`) |
-| **Gen 4** | `v2.4+` | `ADR-056`–`ADR-064` | 9 | `FE-01..FE-07`, 14 frozen global keywords, single `{ ... }` block mode, 4×4 16-cell proof closure (`ADR-063`), Shannon 6-slot optimality (`ADR-064`) | 8 Accepted / 1 Superseded (`ADR-057` indent clause) |
-| **Gen 5** | `v2.7–v2.9` | `ADR-065` | 1 | All-45 backlog convergence, standalone Wall 2 TCB (`gift-verifier`), Zone C firewall, `SPEC-M6` `<16 KiB` Wasm (`6,149 B`), pure-Rust `gift-ops` & TS physical quarantine | 1 Accepted |
+| **Gen 1** | `v0.x` | `ADR-001`–`ADR-013` | 13 | 核心内核、证伪方法论、Rule 34 M0 五原语、排除公理、纯 Rust 与供应链禁令 | 13 项已采纳 |
+| **Gen 2** | `v1.0` | `ADR-014`–`ADR-042` | 29 | 单主干编译器、线协议编解码（`GFTSPAN1`/`GFI1`/`GFC1`/`GFCBOR1`）、MVS-2A、Wall 2、`gift-vm`、数值代数、IFC、CPS/CALM、8 前缀诊断 | 28 项已采纳 / 1 项已取代（`ADR-040`） |
+| **Gen 3** | `v2.0` | `ADR-043`–`ADR-055` | 13 | Gift 3 原语极简语法、Flow-SMT 位宽合成、ISO 42010 SSOT 融合 | 10 项已采纳 / 3 项已取代（`ADR-044`、`ADR-053`、`ADR-054`） |
+| **Gen 4** | `v2.4+` | `ADR-056`–`ADR-064` | 9 | `FE-01..FE-07`、14 全局关键词、单一 `{ ... }` 块定界、4×4 16 格证明闭环（`ADR-063`）、香农 6 意图槽最优（`ADR-064`） | 8 项已采纳 / 1 项已取代（`ADR-057` 缩进条款） |
+| **Gen 5** | `v2.7–v2.9` | `ADR-065`–`ADR-066` | 2 | All-45 全域收敛、独立 Wall 2 TCB（`gift-verifier`）、Zone C 防火墙、`SPEC-M6` `< 16 KiB` Wasm（`6,149 B`）、`gift-ops` 原语、全仓真理对齐与双轨归档收口 | 2 项已采纳 |
 
+## 关键替代演进链
 
-## Key Supersession Chains
-- `ADR-040` (30-keyword surface) → `ADR-043`/`ADR-044` (3 primitives / 12 keywords) → `ADR-063`/`ADR-064` (14 frozen global keywords + 3 contextual + 2 loop-scoped).
-- `ADR-053` / `ADR-057` (dual `{ ... }` + `:` indent mode) → `ADR-063`/`ADR-064`/`ADR-065` (single `{ ... }` block mode, `<= 44` strict LL(1) rules in `Gift14_Complete44LL1Grammar.lean`).
-- `ADR-054` (transitional dual CLI/frontend) → `ADR-061` (`FE-06` unified `giftc` CLI) → `ADR-065` (12-crate pure-Rust workspace + `legacy/sec-ts-control-plane/` physical quarantine).
+- `ADR-040`（30 关键词旧表层）→ `ADR-043`/`ADR-044`（3 原语 / 12 关键词）→ `ADR-063`/`ADR-064`（`14` 全局 + `3` 上下文 + `2` 循环关键词）。
+- `ADR-053` / `ADR-057`（`{ ... }` 与 `:` 缩进双模式）→ `ADR-063`/`ADR-064`/`ADR-065`（统一单一 `{ ... }` 块定界与 $\le 44$ 条严格 LL(1) 规则，由 `Gift14_Complete44LL1Grammar.lean` 机检通过）。
+- `ADR-054`（过渡双入口）→ `ADR-061`（`FE-06` 统一 `giftc` CLI）→ `ADR-065`（12-Crate 纯 Rust 工作区）→ `ADR-066`（真理对齐、冲突权衡与遗留控制面只读归档保留）。
 
+## 全规范域绑定映射（`SPEC-M1`–`SPEC-M8`、`SPEC-INFO-01/02`）
 
-## Full Spec Domain Binding (`SPEC-M1`–`SPEC-M8`, `SPEC-INFO-01/02`)
-- `SPEC-M1` Lexer & Physical (`ADR-028`, `ADR-044`, `ADR-045`, `ADR-057`)
-- `SPEC-M2` Syntax, LL(1) CST & Fmt (`ADR-043`, `ADR-051`, `ADR-053`, `ADR-056`, `ADR-063`, `ADR-064`)
-- `SPEC-M3` Scope, Modules & Edition (`ADR-013`, `ADR-024`, `ADR-039`, `ADR-049`, `ADR-050`, `ADR-058`, `ADR-059`)
-- `SPEC-M4` Semantics, Types, Memory & Proofs (`ADR-002`, `ADR-004`, `ADR-012`, `ADR-014`, `ADR-016`–`ADR-027`, `ADR-029`–`ADR-030`, `ADR-034`, `ADR-046`–`ADR-048`, `ADR-052`, `ADR-060`)
-- `SPEC-M5` Toolchain, CLI, LSP & SSOT (`ADR-001`, `ADR-003`, `ADR-007`, `ADR-011`, `ADR-036`–`ADR-038`, `ADR-041`, `ADR-055`, `ADR-061`, `ADR-062`)
-- `SPEC-M6` UI/Client Boundary & `<16 KiB` Wasm (`ADR-042`, `ADR-065`)
-- `SPEC-M7` `Rust-0` Syntax Boundary & Wall 2 TCB (`ADR-017`, `ADR-018`, `ADR-020`, `ADR-021`, `ADR-022`, `ADR-065`)
-- `SPEC-M8` 16-Cell Proof Matrix, 30 Theories & Crucible (`ADR-063`, `ADR-064`, `ADR-065`)
+- `SPEC-M1` 词法物理层（`ADR-028`、`ADR-044`、`ADR-045`、`ADR-057`）
+- `SPEC-M2` 句法、LL(1) CST 与格式化（`ADR-043`、`ADR-051`、`ADR-053`、`ADR-056`、`ADR-063`、`ADR-064`）
+- `SPEC-M3` 作用域、模块与版次演化（`ADR-013`、`ADR-024`、`ADR-039`、`ADR-049`、`ADR-050`、`ADR-058`、`ADR-059`）
+- `SPEC-M4` 静态语义、类型、内存与证明（`ADR-002`、`ADR-004`、`ADR-012`、`ADR-014`、`ADR-016`–`ADR-027`、`ADR-029`–`ADR-030`、`ADR-034`、`ADR-046`–`ADR-048`、`ADR-052`、`ADR-060`）
+- `SPEC-M5` 工具链、CLI、LSP 与 SSOT 同步（`ADR-001`、`ADR-003`、`ADR-007`、`ADR-011`、`ADR-036`–`ADR-038`、`ADR-041`、`ADR-055`、`ADR-061`、`ADR-062`、`ADR-066`）
+- `SPEC-M6` UI/客户端边界与 `< 16 KiB` Wasm（`ADR-042`、`ADR-065`）
+- `SPEC-M7` `Rust-0` 语法边界与独立 Wall 2 TCB（`ADR-017`、`ADR-018`、`ADR-020`、`ADR-021`、`ADR-022`、`ADR-065`）
+- `SPEC-M8` 16 格证明矩阵、30 理论与自举试炼场（`ADR-063`、`ADR-064`、`ADR-065`）

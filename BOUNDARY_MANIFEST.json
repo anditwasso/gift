@@ -84,27 +84,27 @@
   ],
   "frozen_legacy_ts_control_plane": {
     "paths": [
-      "legacy/sec-ts-control-plane/src/",
-      "legacy/sec-ts-control-plane/tests/",
-      "legacy/sec-ts-control-plane/package.json",
-      "legacy/sec-ts-control-plane/bun.lock",
-      "legacy/sec-ts-control-plane/bunfig.toml",
-      "legacy/sec-ts-control-plane/tsconfig.json",
-      "legacy/sec-ts-control-plane/knip.json",
+      "legacy/sec-ts-control-plane/README.md",
+      "legacy/sec-ts-control-plane/src/adapters/",
+      "legacy/sec-ts-control-plane/src/bootstrap/development/",
+      "legacy/sec-ts-control-plane/src/application/",
+      "legacy/sec-ts-control-plane/src/execution/",
+      "legacy/sec-ts-control-plane/src/contracts/",
+      "legacy/sec-ts-control-plane/workflows/",
+      "legacy/sec-ts-control-plane/config-repository/",
       "legacy/sec-ts-control-plane/tools/documentation/"
     ],
-    "policy": "PRESERVED_READONLY_FROZEN_HOST",
-    "rule": "Physically quarantined under legacy/sec-ts-control-plane/; Rust kernel MUST have zero runtime or build dependency on TypeScript/Bun."
+    "policy": "ARCHIVED_READONLY_CONTROL_PLANE_FOR_RUST_MIGRATION",
+    "git_archive_commit": "2157b750",
+    "rule": "Self-hosting control plane, GitHub CI orchestration workflows, and host/env adapters preserved read-only under legacy/sec-ts-control-plane/ (and docs/archive/sec_control_plane_design/) for phased migration into crates/gift-ops; dead compiler/catalog/test TS trees pruned to Git 2157b750. Active Rust crates MUST have zero runtime or build dependency on TypeScript/Bun."
   },
   "reference_documentation": {
     "paths": [
       "docs/",
-      "alternatives/",
-      "catalog/",
       "config/",
       "examples/"
     ],
-    "policy": "HIGH_FREQUENCY_REFERENCE_CORPUS"
+    "policy": "UNIFIED_SINGLE_SOURCE_CORPUS"
   },
   "target_evolution_policy": {
     "m0_js_policy": "FROZEN_COMPAT_ONLY",
@@ -147,22 +147,28 @@
     "forbid_unsafe_code": true
   },
   "legacy_ts_control_plane": {
-    "status": "FROZEN_ISOLATED",
+    "status": "ARCHIVED_CONTROL_PLANE_PENDING_RUST_MIGRATION",
     "isolated_root": "legacy/sec-ts-control-plane",
-    "migrated_assets": [
-      "src",
-      "tests",
-      "catalog",
-      "tools/documentation",
-      "package.json",
-      "tsconfig.json",
-      "bun.lock",
-      "bunfig.toml",
-      "knip.json",
-      ".bun-version",
-      ".prettierrc.json",
-      "mise.toml"
+    "git_archive_commit": "2157b750",
+    "retained_archives": [
+      "src/adapters/self-hosting/",
+      "src/adapters/verification/",
+      "src/adapters/runtime-state/",
+      "src/adapters/{repository,providers,toolchain,filesystem,mutation,release,upgrade,workspace}/",
+      "src/bootstrap/development/",
+      "src/application/",
+      "src/execution/",
+      "src/contracts/",
+      "workflows/",
+      "config-repository/",
+      "tools/documentation/"
     ],
-    "rust_replacement": "crates/gift-ops"
+    "pruned_superseded_trees": [
+      "src/compiler/",
+      "src/semantics/",
+      "catalog/",
+      "tests/"
+    ],
+    "rust_replacement": "crates/gift-ops (core primitives landed; full control-plane migration pending)"
   }
 }

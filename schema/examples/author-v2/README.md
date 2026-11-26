@@ -8,7 +8,7 @@
 
 示例对照的非法情况包括：decimal 直接填 JSON `1.20`、bytes 缺编码、float 直接填 JSON `0.5`、lambda 的 `break` 穿越其词法外层循环，以及将 `scope {}` 静默等同于空记录 `{}`。前三项由选定新Schema显式拒绝或要求合格值构造；后两项由准确文本与控制 Checker 负责，不把 Schema 的结构合法性当作完整执行语义资格。该文件是工程设计示例，不增加测试Runner、IR账本或另一个作者源格式。
 
-[workflow-values.module.json](workflow-values.module.json)是同样不加入最小工程sourceScopes的独立值边界范本，消费[唯一工作流算法](../../../docs/archive/sec_original_design/领域/状态关系与流/工作流执行与激活.md#workflow-value-bindings)。Parent把合法`a-b`和普通`value`记录字段绑定给Child，Done省略映射继承子流程原值；Projected以Identifier形参n调用Identity，再由当前Read原始outcome的`/value`构造公开记录，Done继承的是投影结果。ErrorRelay仅在准确受管错误画像、函数Effect与Method均合格时从Attempt的失败outcome取`/error`，按非记录errors的value槽交付；缺该画像/降低则保原源和准确Need，不能宣称已运行。UnitOnly说明纯单terminal无需Effect或持久台账。activationRoutes属于具体组件/触发实例，不为本范本虚构UI、时钟或外部对象；输入绑定结构的合法/非法载荷另由相交验证核对。
+[workflow-values.module.json](workflow-values.module.json)是同样不加入最小工程sourceScopes的独立值边界范本（工作流值绑定语义详见[核心产品与运行时不变量](../../../docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)及 Git 历史 `2157b750`）。Parent把合法`a-b`和普通`value`记录字段绑定给Child，Done省略映射继承子流程原值；Projected以Identifier形参n调用Identity，再由当前Read原始outcome的`/value`构造公开记录，Done继承的是投影结果。ErrorRelay仅在准确受管错误画像、函数Effect与Method均合格时从Attempt的失败outcome取`/error`，按非记录errors的value槽交付；缺该画像/降低则保原源和准确Need，不能宣称已运行。UnitOnly说明纯单terminal无需Effect或持久台账。activationRoutes属于具体组件/触发实例，不为本范本虚构UI、时钟或外部对象；输入绑定结构的合法/非法载荷另由相交验证核对。
 
 此范本的语义反例包括：把compute形参改成a-b；把错误outcome替换为失败步骤result；把Read的显式投影误读成原Int；将record.value当整记录包裹；将传入Int省略绑定直接变成Unit；循环中按最近同名step选outcome；投影失败后重放已做Effect。前者中的名字/联合结构可由Schema限制，真实Type、发生点、画像/权限、Own、外部结算与迁移仍由原消费者裁决，不能拿结构正例当运行PASS。
 
@@ -18,4 +18,4 @@
 
 第二次修改基于第一次固定前像，把 `design/limit.module.json` 中唯一 `body.value.value` 从字符串 `"3"` 改为字符串 `"5"`，保留 `moduleId`、Definition 键、公开名和类型合同。整数统一用规范十进制字符串，即使此值落入宿主安全整数范围也不另写 JSON number。结构化编辑可在准确前像上定位 `/definitions/Limit/body/value/value`，但该 Pointer 不是跨修订身份，重命名或并发变化后须重取来源与复证。新候选改变常量内容修订及其真实依赖消费者，不改变包的公开定位，也不因正文变化重选无关依赖。真实保存比较当前文件前像与权限，冲突保留双方内容；未要求保存时只返回候选。版本 `0.1.0` 是此例作者选择，不意味着已发布；若外部已发行同标签，重新发布不同内容必须由发行 Owner 拒绝或形成明确新版本，不能凭本地编辑覆盖外部包。
 
-读回需取得实际写入的新作者字节及源修订。这个结果只证明相应源保存，不能据此声称源码生成、包上传、业务接受或运行观察已完成。旧 `/1` 输入须经过[全字段迁移](../../../docs/archive/sec_original_design/作者/工程源/清单模块与绑定锁.md#successor-author-project-contract)，不得仅改 schema 标签进入本例。
+读回需取得实际写入的新作者字节及源修订。这个结果只证明相应源保存，不能据此声称源码生成、包上传、业务接受或运行观察已完成。旧 `/1` 输入的全字段迁移合同见 Git 历史 `2157b750` 与[核心作者内核说明](../../../crates/gift-author-kernel/README.md)，不得仅改 schema 标签进入本例。
