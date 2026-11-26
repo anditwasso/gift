@@ -22,9 +22,9 @@ fn gate65_crucible_v24_pipeline() {
     assert!(!lex("when x?.y { keep z }").diagnostics.is_empty());
     assert!(!lex("@attr keep x = 1").diagnostics.is_empty());
     for rel in [
-        "examples/self_host_crucible/01_lexer_fsm.gift",
-        "examples/self_host_crucible/02_ledger_transition.gift",
-        "examples/self_host_crucible/03_risk_rule_engine.gift",
+        "tests/conformance/crucible/lexer_fsm.gift",
+        "tests/conformance/crucible/ledger_transition.gift",
+        "tests/conformance/crucible/risk_rule_engine.gift",
     ] {
         let src = fs::read_to_string(repo_root().join(rel)).expect(rel);
         let out = lex(&src);

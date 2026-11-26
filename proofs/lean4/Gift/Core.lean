@@ -1,0 +1,13 @@
+-- Domain aggregator for Gift.Core (12 modules)
+import Gift.Core.Gift01_CoreSoundness
+import Gift.Core.Gift03_Mvs2aOwnershipPerceus
+import Gift.Core.Gift11_CoherenceOrphanRuleAndWire
+import Gift.Core.Gift16_ErgonomicsAndLanguagePitfallFixes
+import Gift.Core.Gift36_CoreM0DoubleBufferAndBumpArena
+import Gift.Core.Gift37_VarianceSubtypingInvariance
+import Gift.Core.Gift38_LogicalRelationsStrongNorm
+import Gift.Core.Gift39_SeparationLogicFrameRule
+import Gift.Core.Gift41_HaltingRiceDiagonalizationLaw1
+import Gift.Core.Gift46_ReynoldsParametricityFreeTheorems
+import Gift.Core.Gift47_LinearAffineTypesAndSessionDuality
+import Gift.Core.Gift57_PerceusAndZoneCSoundness

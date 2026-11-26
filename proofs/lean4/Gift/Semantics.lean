@@ -1,0 +1,13 @@
+-- Domain aggregator for Gift.Semantics (12 modules)
+import Gift.Semantics.Gift04_EffectRowHandlerSoundness
+import Gift.Semantics.Gift05_PersistedCpsCrashBisim
+import Gift.Semantics.Gift08_TotalF64OrderAndDecimalDim
+import Gift.Semantics.Gift09_RelPlanQueryAlgebraRls
+import Gift.Semantics.Gift10_CompilerPassSimulation
+import Gift.Semantics.Gift18_IncrementalSalsaAndCacheSoundness
+import Gift.Semantics.Gift23_GiftVmBytecodeIsaAndFuel
+import Gift.Semantics.Gift24_StreamingBackpressureAndCronTz
+import Gift.Semantics.Gift25_DbspIncrementalViewZSet
+import Gift.Semantics.Gift33_BidirectionalSchemaLensMigration
+import Gift.Semantics.Gift34_SimdLaneEquivAndUndoJournal
+import Gift.Semantics.Gift45_SsaDominanceAndLivenessPass

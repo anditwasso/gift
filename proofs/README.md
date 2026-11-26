@@ -4,7 +4,7 @@
 
 ## 1. 验证范围
 
-证明套件位于 `proofs/lean4/`，由 57 个顶层 Lean 4 模块（`Gift01_CoreSoundness` 至 `Gift57_PerceusAndZoneCSoundness`）及根聚合模块 `Gift.lean` 构成，按七个正交验证域组织（完整模块映射见 [THEOREM_INDEX.md](THEOREM_INDEX.md)）：
+证明套件位于 `proofs/lean4/Gift/`，由按七大验证域分目录组织的 57 个 Lean 4 模块（`Gift/{Core,Frontend,Semantics,Distributed,Security,Wall2,Integration}/`）、7 个域聚合模块与顶层伞形入口 `Gift.lean` 构成，按七个正交验证域组织（完整模块映射见 [THEOREM_INDEX.md](THEOREM_INDEX.md)）：
 
 - **Core（12 模块）**：核心演算类型健全性、MVS-2A 非词法借用与 Perceus 内存复用、协议一致性、逻辑关系强规范化、分离逻辑框架规则与参数多态性。
 - **Frontend（8 模块）**：44 条产生式 LL(1)/LL(2) 文法无歧义性、Maranget 模式矩阵完备性、双向类型统一（MGU）、表面语法繁化与信息论编码下界。

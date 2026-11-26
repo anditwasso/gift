@@ -33,7 +33,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn crucible_files() -> Vec<PathBuf> {
-    let dir = repo_root().join("examples/self_host_crucible");
+    let dir = repo_root().join("tests/conformance/crucible");
     let mut out: Vec<PathBuf> = fs::read_dir(&dir)
         .unwrap_or_else(|err| panic!("读取 {} 失败：{err}", dir.display()))
         .filter_map(Result::ok)

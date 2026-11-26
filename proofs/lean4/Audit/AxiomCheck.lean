@@ -25,9 +25,7 @@ inductive AuditViolation where
   deriving Repr
 
 def isGiftModule (modName : Name) : Bool :=
-  match modName with
-  | .str .anonymous s => s.startsWith "Gift"
-  | _ => false
+  modName.getRoot == `Gift
 
 def collectTransitiveAxioms (env : Environment) (declName : Name) : Array Name :=
   let (_, state) := ((Lean.CollectAxioms.collect declName).run env).run {}

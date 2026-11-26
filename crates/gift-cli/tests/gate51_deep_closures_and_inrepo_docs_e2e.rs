@@ -104,7 +104,7 @@ fn gate51_deep_water_compiler_subsystems_all_verified() {
 #[test]
 fn gate51_cli_bindgen_and_inrepo_docs_sync() {
     let root = workspace_root();
-    let demo_dir = root.join("examples/v1_0_workspace_demo");
+    let demo_dir = root.join("examples/workspaces/vault_ledger");
 
     // 1. Live `giftc bindgen`
     let bindgen_out = make_temp_dir("bindgen");

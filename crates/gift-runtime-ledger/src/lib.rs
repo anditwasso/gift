@@ -10,11 +10,17 @@
 //! - Exact integer budget conservation (`available + locked + committed == initial_budget`).
 //! - Seeded xorshift64 4-point fault injection (`PreWrite`, `PreSend`, `PreRecv`, `PreCommit`).
 
+#[path = "temporal/bitemporal_chisholm.rs"]
 pub mod bitemporal_chisholm;
+#[path = "collections/dbsp_zset.rs"]
 pub mod dbsp_zset;
+#[path = "schema/epoch_migration_4d.rs"]
 pub mod epoch_migration_4d;
+#[path = "distributed/escrow_crdt.rs"]
 pub mod escrow_crdt;
+#[path = "causal/pass5_causal_ui.rs"]
 pub mod pass5_causal_ui;
+#[path = "causal/workspace_governance.rs"]
 pub mod workspace_governance;
 
 use serde::{Deserialize, Serialize};
@@ -938,9 +944,15 @@ fn fnv1a_mix_u64(mut hash: u64, value: u64) -> u64 {
 }
 
 // v2.7 integrated modules
+#[path = "collections/det_collections.rs"]
 pub mod det_collections;
+#[path = "collections/slice_ref.rs"]
 pub mod slice_ref;
+#[path = "distributed/cps_async_bridge.rs"]
 pub mod cps_async_bridge;
+#[path = "temporal/bitemporal_chisholm_v27.rs"]
 pub mod bitemporal_chisholm_v27;
+#[path = "schema/schema_lens.rs"]
 pub mod schema_lens;
+#[path = "temporal/calm_epoch.rs"]
 pub mod calm_epoch;

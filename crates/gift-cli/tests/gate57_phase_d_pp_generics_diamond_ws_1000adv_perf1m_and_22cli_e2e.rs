@@ -127,7 +127,7 @@ fn gate57_decimal_ownership_totality_fuzzers_and_live_22cli_hygiene_selfhost() {
     let sh_stdout = String::from_utf8_lossy(&sh_out.stdout);
     assert!(sh_stdout.contains("\"ok\":true") || sh_stdout.contains("\"ok\": true"));
 
-    let settlement_path = format!("{manifest_dir}/../../examples/v1_0_spine_suite/01_settlement_engine.gift");
+    let settlement_path = format!("{manifest_dir}/../../examples/blueprints/settlement_engine.gift");
     let hyg_out = Command::new(giftc_bin)
         .args(["hygiene", &settlement_path, "--entry", "main"])
         .output()

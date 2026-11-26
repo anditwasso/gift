@@ -6,7 +6,7 @@
 //!
 //! 判据链（每一环都必须独立成立，不接受"总之一致就行"）：
 //!
-//! 1. `examples/v2_4_programs/` 的**正例**在默认 `giftc check` 下零诊断；
+//! 1. `examples/basics/` 的**正例**在默认 `giftc check` 下零诊断；
 //! 2. 文件名含 `_reject_` 的**负例**各自命中其声明的诊断码——且该码必须在实现中存在，
 //!    不允许用"任意错误"充数；
 //! 3. 正例中带执行入口者，`giftc run`（HIR 参考解释器）与 `emit_rust0 → rustc → 运行`
@@ -25,7 +25,7 @@ use gift_v1_frontend::v27_unified_direct_lower::{emit_rust0, rename_decide};
 
 fn programs_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/v2_4_programs")
+        .join("../../examples/basics")
 }
 
 

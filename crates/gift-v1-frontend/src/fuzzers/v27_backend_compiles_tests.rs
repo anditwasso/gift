@@ -8,7 +8,7 @@
 //! 若它产出的 Rust 无法被 `rustc` 接受，则「v2.4 是终态表层」这一主张不成立，
 //! `build` 只能是空壳。本门禁把该主张变成可判据事实：
 //!
-//! 1. 对 `examples/self_host_crucible/` 中**词法/语法/降级全程零诊断**的程序，
+//! 1. 对 `tests/conformance/crucible/` 中**词法/语法/降级全程零诊断**的程序，
 //!    发射 Rust 并调用真实 `rustc --edition 2024` 编译；
 //! 2. 编译失败时打印完整 stderr 与生成的源码，便于直接定位；
 //! 3. 未安装 `rustc` 时输出 `HONEST-SKIP` 而非伪绿（与 wasm 体积门禁同一纪律）。
@@ -35,7 +35,7 @@ fn repo_root() -> PathBuf {
 
 
 fn crucible_sources() -> Vec<PathBuf> {
-    let dir = repo_root().join("examples").join("self_host_crucible");
+    let dir = repo_root().join("tests").join("conformance").join("crucible");
     let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("读取 {} 失败: {e}", dir.display()))
         .filter_map(|entry| entry.ok().map(|e| e.path()))

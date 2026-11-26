@@ -1,0 +1,9 @@
+-- Domain aggregator for Gift.Distributed (8 modules)
+import Gift.Distributed.Gift06_DistributedCalmMpstLocks
+import Gift.Distributed.Gift17_StructuredConcurrencyCancelDst
+import Gift.Distributed.Gift26_LivenessWellFoundedAndFairness
+import Gift.Distributed.Gift29_EscrowCrdtZeroCoordSafety
+import Gift.Distributed.Gift30_QuorumConsensusRaftSafety
+import Gift.Distributed.Gift42_CapTheoremAndBft3fPlus1Law5
+import Gift.Distributed.Gift43_LamportClocksAndVectorCausality
+import Gift.Distributed.Gift53_NoetherFrameAndAtomicityProof

@@ -2,7 +2,7 @@
 //! Gate 61: Milestone 70 Remaining 7-Tail Zero-Remainder Closure & Production Blueprints E2E.
 //!
 //! Verifies end-to-end:
-//! 1. All 3 real-world production blueprints under `examples/v1_0_production_blueprints/` compile
+//! 1. All 3 real-world production blueprints under `examples/blueprints/` compile
 //!    through Stages 0-6, pass Wall 2 + DST + `gift-vm`, AND execute bit-for-bit identically
 //!    on live `rustc --edition 2024 -C opt-level=3 -D warnings`.
 //! 2. Top-level `handle Effect { fn op(...) }` + generic enum `type Outcome<T, E> = Ok | Err;`
@@ -72,17 +72,17 @@ fn gate61_01_all_3_production_blueprints_pass_spine_dst_vm_and_live_rustc_parity
     let blueprints = [
         (
             "01_multi_currency_clearinghouse.gift",
-            include_str!("../../../examples/v1_0_production_blueprints/01_multi_currency_clearinghouse.gift"),
+            include_str!("../../../examples/blueprints/multi_currency_clearinghouse.gift"),
             "bp01",
         ),
         (
             "02_rate_limited_api_gateway.gift",
-            include_str!("../../../examples/v1_0_production_blueprints/02_rate_limited_api_gateway.gift"),
+            include_str!("../../../examples/blueprints/rate_limited_api_gateway.gift"),
             "bp02",
         ),
         (
             "03_audited_ai_proposal_escrow.gift",
-            include_str!("../../../examples/v1_0_production_blueprints/03_audited_ai_proposal_escrow.gift"),
+            include_str!("../../../examples/blueprints/audited_ai_proposal_escrow.gift"),
             "bp03",
         ),
     ];

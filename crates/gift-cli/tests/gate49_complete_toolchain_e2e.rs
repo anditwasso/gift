@@ -47,7 +47,7 @@ fn make_temp_dir(tag: &str) -> PathBuf {
 #[test]
 fn gate49_one_command_engineering_graph_projection_and_cli_suite() {
     let root = workspace_root();
-    let demo_dir = root.join("examples/v1_0_workspace_demo");
+    let demo_dir = root.join("examples/workspaces/vault_ledger");
     let demo_toml = demo_dir.join("gift.toml");
     let demo_vault = demo_dir.join("src/vault.gift");
     assert!(demo_toml.is_file(), "workspace demo gift.toml must exist");

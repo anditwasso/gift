@@ -32,7 +32,7 @@ fn make_temp_dir(tag: &str) -> PathBuf {
 #[test]
 fn gate50_master_24_diagram_native_svg_atlas_and_multi_standard_exports() {
     let root = workspace_root();
-    let demo_dir = root.join("examples/v1_0_workspace_demo");
+    let demo_dir = root.join("examples/workspaces/vault_ledger");
     let out_dir = make_temp_dir("atlas24");
 
     let run = Command::new(giftc_bin())
@@ -76,7 +76,7 @@ fn gate50_master_24_diagram_native_svg_atlas_and_multi_standard_exports() {
 #[test]
 fn gate50_unified_deep_check_workspace_build_and_real_design_dst() {
     let root = workspace_root();
-    let demo_dir = root.join("examples/v1_0_workspace_demo");
+    let demo_dir = root.join("examples/workspaces/vault_ledger");
     let flat_ws_dir = make_temp_dir("flat_ws_src");
     std::fs::create_dir_all(flat_ws_dir.join("src")).unwrap();
     std::fs::write(

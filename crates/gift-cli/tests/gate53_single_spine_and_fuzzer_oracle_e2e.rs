@@ -4,7 +4,7 @@
 //! Gate 53: 6-Stage Single-Spine Total Assembly & `.gift`-Text Combinatorial Fuzzer 3-Way Oracle.
 //!
 //! Verifies:
-//! 1. All 4 real multi-feature `.gift` programs in `examples/v1_0_spine_suite/` through
+//! 1. All 4 real multi-feature `.gift` programs in `examples/blueprints/` through
 //!    the unified 6-stage single spine (`spine_driver`).
 //! 2. Live `rustc --edition 2024 -C opt-level=3 -D warnings` compilation & native binary
 //!    execution of Rust-0 code emitted from REAL `.gift` source text (`01_settlement_engine.gift`),
@@ -32,7 +32,7 @@ fn repo_root() -> PathBuf {
 
 #[test]
 fn gate53_real_gift_suite_runs_through_6_stage_spine_and_matches_live_rustc_opt3() {
-    let suite_dir = repo_root().join("examples/v1_0_spine_suite");
+    let suite_dir = repo_root().join("examples/blueprints");
 
     // 1. 01_settlement_engine.gift: full check + Rust-0 build + VM run + live rustc -D warnings parity
     let settlement_src = fs::read_to_string(suite_dir.join("01_settlement_engine.gift"))
@@ -152,7 +152,7 @@ fn gate53_combinatorial_gift_fuzzer_200_cases_and_live_giftc_cli() {
     let fuzz_stdout = String::from_utf8_lossy(&fuzz_out.stdout);
     assert!(fuzz_stdout.contains("\"panics_caught\":0"));
 
-    let settlement_path = repo_root().join("examples/v1_0_spine_suite/01_settlement_engine.gift");
+    let settlement_path = repo_root().join("examples/blueprints/settlement_engine.gift");
     let spine_out = Command::new(giftc)
         .args(["spine", "check"])
         .arg(&settlement_path)

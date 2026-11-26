@@ -167,7 +167,7 @@ fn gate58_std_collections_security_ifc_and_live_24cli_perf_nostd() {
     let perf_stdout = String::from_utf8_lossy(&perf_out.stdout);
     assert!(perf_stdout.contains("\"hot_path_heap_allocations\":0") || perf_stdout.contains("\"hot_path_heap_allocations\": 0"));
 
-    let escrow_path = format!("{manifest_dir}/../../examples/v1_0_spine_suite/02_verified_escrow_design.gift");
+    let escrow_path = format!("{manifest_dir}/../../examples/blueprints/verified_escrow_design.gift");
     let nostd_out = Command::new(giftc_bin)
         .args(["nostd-check", &escrow_path])
         .output()

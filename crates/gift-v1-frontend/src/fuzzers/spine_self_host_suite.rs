@@ -4,7 +4,7 @@
 //! Flagship Spine Self-Verification Suite for Gift v1.0.
 //!
 //! Zero-I/O-dependency (`include_str!`) self-verification harness that exercises
-//! all four canonical `.gift` flagship suite files in `examples/v1_0_spine_suite/`
+//! all four canonical `.gift` flagship suite files in `examples/blueprints/`
 //! plus an ergonomic v1.0 surface-syntax showcase through the entire 6-stage
 //! single-spine compiler:
 //! - Stage 0: Surface ergonomics desugaring (`surface_desugarer`)
@@ -33,21 +33,21 @@ use crate::surface_desugarer::desugar_surface_gift;
 use crate::vm_full_compiler::{EffectHandlerTable, VmVal};
 use serde::{Deserialize, Serialize};
 
-/// Canonical flagship fixture 01: Settlement engine (`examples/v1_0_spine_suite/01_settlement_engine.gift`).
+/// Canonical flagship fixture 01: Settlement engine (`examples/blueprints/settlement_engine.gift`).
 pub const SETTLEMENT_ENGINE_GIFT: &str =
-    include_str!("../../../examples/v1_0_spine_suite/01_settlement_engine.gift");
+    include_str!("../../../../examples/blueprints/settlement_engine.gift");
 
-/// Canonical flagship fixture 02: Verified escrow design (`examples/v1_0_spine_suite/02_verified_escrow_design.gift`).
+/// Canonical flagship fixture 02: Verified escrow design (`examples/blueprints/verified_escrow_design.gift`).
 pub const VERIFIED_ESCROW_DESIGN_GIFT: &str =
-    include_str!("../../../examples/v1_0_spine_suite/02_verified_escrow_design.gift");
+    include_str!("../../../../examples/blueprints/verified_escrow_design.gift");
 
-/// Canonical flagship fixture 03: Effectful audit pipeline (`examples/v1_0_spine_suite/03_effectful_audit_pipeline.gift`).
+/// Canonical flagship fixture 03: Effectful audit pipeline (`examples/blueprints/effectful_audit_pipeline.gift`).
 pub const EFFECTFUL_AUDIT_PIPELINE_GIFT: &str =
-    include_str!("../../../examples/v1_0_spine_suite/03_effectful_audit_pipeline.gift");
+    include_str!("../../../../examples/blueprints/effectful_audit_pipeline.gift");
 
-/// Canonical flagship fixture 04: Adversarial negatives (`examples/v1_0_spine_suite/04_adversarial_negatives.gift`).
+/// Canonical flagship fixture 04: Adversarial negatives (`tests/ui/fail/adversarial_negatives.gift`).
 pub const ADVERSARIAL_NEGATIVES_GIFT: &str =
-    include_str!("../../../examples/v1_0_spine_suite/04_adversarial_negatives.gift");
+    include_str!("../../../../tests/ui/fail/adversarial_negatives.gift");
 
 /// Ergonomic Gift v1.0 showcase exercising Stage 0 desugaring (pipes `|>`,
 /// inline pipe closures `|v|`, or-patterns `.Basic | .Plus`, leading-dot
@@ -142,7 +142,7 @@ pub struct SpineSelfHostSuiteReport {
 }
 
 /// Runs the complete zero-I/O Flagship Spine Self-Verification Suite across all four
-/// canonical `examples/v1_0_spine_suite/*.gift` files plus the ergonomic v1.0 showcase.
+/// canonical `examples/blueprints/*.gift` files plus the ergonomic v1.0 showcase.
 pub fn run_spine_flagship_self_host_suite() -> Result<SpineSelfHostSuiteReport, String> {
     let settlement = verify_settlement_engine()?;
     let escrow = verify_verified_escrow_design()?;

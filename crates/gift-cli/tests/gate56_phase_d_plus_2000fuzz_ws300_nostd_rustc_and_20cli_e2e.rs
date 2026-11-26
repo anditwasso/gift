@@ -8,7 +8,7 @@
 //! - Live `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` verification on `#![no_std]` (`PTR=4 <= 16 KiB`) + Rust-0
 //! - Whole-program reachability deadcode pruning & zero-`#[allow(...)]` hygiene pass
 //! - Static monomorphized effect-row evidence passing soundness suite (12+ scenarios, zero `dyn`)
-//! - Flagship `examples/v1_0_spine_suite/` self-host verification suite
+//! - Flagship `examples/blueprints/` self-host verification suite
 //! - Live `giftc` CLI execution of new Phase D subcommands (`audit`, `multitarget`, `dst`, `workspace`)
 
 #![forbid(unsafe_code)]
@@ -202,7 +202,7 @@ pub fn main() -> Int {
     // 5. Live `giftc` CLI binary check for new Phase D subcommands (`audit`, `dst`, `multitarget`)
     let giftc_bin = env!("CARGO_BIN_EXE_giftc");
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let escrow_path = format!("{manifest_dir}/../../examples/v1_0_spine_suite/02_verified_escrow_design.gift");
+    let escrow_path = format!("{manifest_dir}/../../examples/blueprints/verified_escrow_design.gift");
 
     let audit_out = Command::new(giftc_bin)
         .args(["audit", &escrow_path, "--strict"])
