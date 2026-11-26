@@ -20,7 +20,7 @@ proofs of fundamental distributed consensus safety properties (Lamport / Ongaro)
    appends preserve `LogMatching` across all reachable cluster states.
 
 Verification target:
-  `/home/spark/.local/lean4/bin/lean Gift30_QuorumConsensusRaftSafety.lean`
+  `lean Gift30_QuorumConsensusRaftSafety.lean`
   (exit code 0, zero `sorry`, zero custom `axiom`, zero `admit`).
 -/
 

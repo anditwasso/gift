@@ -1,25 +1,38 @@
-# 总体架构说明（Unified Gift Monorepo v2.9）
+# 架构概览
 
-本文档为面向读者的总览投影；唯一设计规范权威位于 [`docs/spec/`](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)（11 份冻结规范：`SPEC-CONST-00`、`SPEC-M1`–`SPEC-M8`、`SPEC-INFO-01`、`SPEC-INFO-02`）与 [`docs/adr/`](docs/adr/README.md)（`ADR-001`–`ADR-070`），只读全景矩阵投影见 [`docs/MASTER_STATUS_TABLE.md`](docs/MASTER_STATUS_TABLE.md)。
+本文档提供 Gift 编译器与形式化验证仓库的单页架构索引。完整架构规范、运行手册、工作区清单与机读边界定义分别位于 [docs/engineering/ARCHITECTURE_STANDARD.md](docs/engineering/ARCHITECTURE_STANDARD.md)、[docs/engineering/ARCHITECTURE_RUNBOOK.md](docs/engineering/ARCHITECTURE_RUNBOOK.md)、[Cargo.toml](Cargo.toml) 与 [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json)。
 
-## 单向主从链路
+## 编译模型与语言表层
 
-```text
-层 1: docs/spec/*.md + docs/adr/*.md  (SSOT 宪法 + M1..M8 + SPEC-INFO-01/02)
-          │
-          ▼
-层 2: proofs/lean4/Gift*.lean         (Lean 4.36.0 形式化证明 · 57 模块 · 1,393+ 定理)
-          │
-          ▼
-层 3: crates/*                        (11 个纯 Rust 2024 Crate · giftc / gift-verifier / gift-ops / gift-client-wasm)
-          │  giftc docs-sync (blake3)
-          ▼
-层 0: llms.txt + docs/MASTER_STATUS_TABLE.md + docs/engineering/ (24 张 ISO 42010 SVG)
-```
+- **统一语言表层**：遵循 [ADR-068](docs/adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)，采用单一统一表层语法，包含 14 个全局关键字与零 `@` 属性，核心数字与不变量定义于 [docs/spec/00_CONSTITUTION_AND_NUMBERS.md](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)。
+- **6 阶段单主干编译器**：前端解析、类型与内核核验、验证制品生成及运行时执行沿单主干管线推进，避免多套并行语义分支；命令行接口说明见 [docs/engineering/CLI_REFERENCE.md](docs/engineering/CLI_REFERENCE.md)。
+- **内存安全约束**：全部 Rust 代码遵循 Rust 2024 Edition，并统一启用 `#![forbid(unsafe_code)]`。
 
-## 关键复用与隔离策略
+## Rust 2024 工作区（11 个活跃 Crate）
 
-- **词法/Unicode/Bidi**：`unicode-normalization`（NFC / Stream-Safe）、`unicode-bidi`（UAX #9 双向控制拦截）、`unicode-ident`（UAX #31 标识符）。
-- **句法 CST/格式化**：`rowan`（无损红绿树）、`pretty`（Wadler-Lindig 最优排版）。
-- **密码摘要/同步/Wall 2 TCB**：`blake3`、`sha2`、`serde_yaml_ng`、`serde_json`、`lsp-types`、`syn`（`gift-verifier` 严格限 `{syn, sha2, blake3}` 三依赖）。
-- **遗留隔离与知识提炼**：遗留 TS 控制面已退役并剪枝（Git `2157b750`，仅保留最小 Python 测试夹具），核心工程不变量已提炼至 [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)，冲突裁决见 [`ADR-066`](docs/adr/ADR-066_Truth_Alignment_And_Conflict_Resolution.md)，边界见 [`BOUNDARY_MANIFEST.json`](BOUNDARY_MANIFEST.json) 与 [`docs/archive/00_ARCHIVE_INDEX.md`](docs/archive/00_ARCHIVE_INDEX.md)。
+工作区成员定义以 [Cargo.toml](Cargo.toml) 为准：
+
+| Crate | 职责与关键约束 |
+| :--- | :--- |
+| `gift-numerics` | 确定性数值原语与受控算术运算 |
+| `gift-codec` | 规范化二进制编解码与线格式读写 |
+| `gift-security` | 安全原语、签名校验与信任边界封装 |
+| `gift-kernel-checker` | 编译器内核级静态核验与不变量检查 |
+| `gift-vm` | 确定性虚拟机执行引擎 |
+| `gift-runtime-ledger` | 运行时状态账本与执行记录管理 |
+| `gift-v1-frontend` | Gift 单一统一表层词法、语法与前端降级 |
+| `gift-verifier` | 独立 Wall 2 验证器，严格限定为 3 个依赖 |
+| `gift-ops` | 运维诊断、审计辅助与发布支持组件 |
+| `gift-client-wasm` | `no_std` WebAssembly 客户端，产物体积预算 `< 16 KiB` |
+| `gift-cli` | 命令行工具入口，构建 `giftc` 可执行文件 |
+
+## 形式化证明层（Lean 4.36.0）
+
+[`proofs/lean4/`](proofs/README.md) 目录承载与编译器核心性质对应的机械化形式证明：
+
+- **规模与公理纪律**：共 57 个 Lean 4.36.0 模块，严格维持 `0 sorry`、`0 admit`、`0 custom axiom`。
+- **构建与审计入口**：由 `proofs/lean4/lakefile.toml`、`proofs/lean4/lean-toolchain`、`proofs/lean4/Gift.lean` 定义构建拓扑，并由 `proofs/lean4/Audit/AxiomCheck.lean` 执行公理依赖审计。
+
+## 决策记录与边界验证
+
+所有架构演进均记录于 [docs/adr/README.md](docs/adr/README.md)。依赖拓扑、边界预算及文档一致性由 `python3 scripts/check_ssot.py` 与 `bash scripts/verify_all.sh` 统一校验。

@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Permanent SSOT and public-release hygiene checker for the Gift monorepo.
+
+Zero external dependencies (Python 3.8+ standard library only).
+Exits 0 if and only if all 9 checks pass; exits 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional, Set, Tuple
+from urllib.parse import unquote
+
+try:
+    import tomllib  # type: ignore[import-not-found]
+except ImportError:
+    tomllib = None
+
+IGNORED_DIRS: Set[str] = {".git", "target", ".lake", "node_modules"}
+NON_ADR_ARCHIVE_EXCLUDED_PREFIXES: Tuple[str, ...] = ("docs/adr/", "docs/archive/")
+NON_ADR_ARCHIVE_EXCLUDED_FILES: Set[str] = {"CHANGELOG.md"}
+
+PATH_LEAK_EXTENSIONS: Set[str] = {".md", ".rs", ".lean", ".toml", ".yml", ".json", ".sh"}
+PATH_LEAK_NEEDLES: Tuple[str, ...] = ("/home/spark", "/Users/", "/working_dir/", "C:\\Users\\")
+
+BANNED_PROSE_TERMS: Tuple[str, ...] = (
+    "世界最标准",
+    "世界标准",
+    "世界级",
+    "神级",
+    "核爆",
+    "焊死",
+    "炼钢炉",
+    "防洗白",
+    "一键解锁",
+    "开发绿灯",
+    "All45",
+    "sec_repo",
+    "Sovereign Pure-Rust",
+)
+
+LLM_OWNER_REL = "docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md"
+THEORY_OWNER_REL = "docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md"
+FINAL_SPEC_H2 = "## 知识图谱关联边"
+
+RE_STALE_CRATE_COUNT = re.compile(r"\b12-?[Cc]rate")
+RE_RETIRED_CRATE = re.compile(r"gift-author-kernel", re.IGNORECASE)
+RE_RETIRED_ALLOW = re.compile(r"ADR-070|退役|retired", re.IGNORECASE)
+
+RE_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+RE_H2 = re.compile(r"^## (?!#)(.*)$")
+RE_H2_CHINESE_NUM = re.compile(r"^##\s+[一二三四五六七八九十百千]+[、.．\s]")
+RE_H2_ARABIC_NUM = re.compile(r"^##\s+(\d+)\.(?:\s|$)")
+
+RE_MD_TABLE_SEP = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
+RE_LLM_ID_PREFIX = re.compile(r"^LLM-(10|[1-9])(?:\b|$)")
+RE_THEORY_ID_PREFIX = re.compile(r"^T-(0[1-9]|[12][0-9]|30)(?:\b|$)")
+RE_INLINE_CODE = re.compile(r"(`+)([^`]*?)\1")
+RE_MD_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+
+
+@dataclass
+class CheckResult:
+    number: int
+    name: str
+    passed: bool
+    summary: str
+    violations: List[str] = field(default_factory=list)
+
+
+def to_posix(path: Path, root: Path) -> str:
+    return path.relative_to(root).as_posix()
+
+
+def read_text_safe(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def iter_repo_files(root: Path, *, extensions: Optional[Set[str]] = None) -> Iterable[Path]:
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+        base = Path(dirpath)
+        for fname in sorted(filenames):
+            fpath = base / fname
+            if extensions is None or fpath.suffix.lower() in extensions:
+                yield fpath
+
+
+def is_non_adr_archive_md(rel_posix: str) -> bool:
+    if rel_posix in NON_ADR_ARCHIVE_EXCLUDED_FILES:
+        return False
+    return not any(rel_posix.startswith(p) for p in NON_ADR_ARCHIVE_EXCLUDED_PREFIXES)
+
+
+def iter_lines_outside_code_fences(text: str) -> Iterable[Tuple[int, str]]:
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    for idx, line in enumerate(text.splitlines(), start=1):
+        m = RE_FENCE.match(line)
+        if m:
+            marker = m.group(1)
+            if not in_fence:
+                in_fence, fence_char, fence_len = True, marker[0], len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len and line.strip() == marker:
+                in_fence, fence_char, fence_len = False, "", 0
+            continue
+        if not in_fence:
+            yield idx, line
+
+
+def parse_cargo_workspace_members(cargo_toml: Path) -> List[str]:
+    text = read_text_safe(cargo_toml)
+    if tomllib is not None:
+        return [str(m) for m in tomllib.loads(text).get("workspace", {}).get("members", [])]
+    m = re.search(r"members\s*=\s*\[(.*?)\]", text, re.S)
+    return re.findall(r'"([^"]+)"', m.group(1)) if m else []
+
+
+def extract_manifest_crates(data: object) -> List[str]:
+    if not isinstance(data, dict):
+        raise ValueError("BOUNDARY_MANIFEST.json must be a JSON object")
+    for key in ("crates", "workspace_crates", "members", "packages", "active_crates"):
+        if key in data:
+            val = data[key]
+            if isinstance(val, list):
+                out = []
+                for item in val:
+                    if isinstance(item, str):
+                        out.append(item.rsplit("/", 1)[-1])
+                    elif isinstance(item, dict):
+                        name = item.get("name") or item.get("crate") or item.get("id") or item.get("path", "")
+                        out.append(str(name).rsplit("/", 1)[-1])
+                return out
+            if isinstance(val, dict):
+                return [str(k).rsplit("/", 1)[-1] for k in val.keys()]
+    # Nested workspace.crates fallback
+    ws = data.get("active_compiler_workspace") or data.get("workspace")
+    if isinstance(ws, dict):
+        return extract_manifest_crates(ws)
+    raise ValueError("No crate list found in BOUNDARY_MANIFEST.json")
+
+
+def split_md_table_cells(line: str) -> Optional[List[str]]:
+    s = line.strip()
+    if "|" not in s or RE_MD_TABLE_SEP.match(s):
+        return None
+    if not s.startswith("|") and s.count("|") < 2:
+        return None
+    inner = s.strip("|")
+    cells = [c.strip() for c in inner.split("|")]
+    return cells if len(cells) >= 2 else None
+
+
+def clean_md_cell(cell: str) -> str:
+    c = cell.strip()
+    m = re.match(r"^\[([^\]]+)\]\([^)]+\)$", c)
+    if m:
+        c = m.group(1).strip()
+    return c.strip("*_` \t")
+
+
+def check_1_workspace_crate_ssot(root: Path) -> CheckResult:
+    name = "Workspace Crate SSOT Match"
+    cargo_members = [m.rsplit("/", 1)[-1] for m in parse_cargo_workspace_members(root / "Cargo.toml")]
+    manifest_data = json.loads(read_text_safe(root / "BOUNDARY_MANIFEST.json"))
+    manifest_crates = extract_manifest_crates(manifest_data)
+    cset, mset = set(cargo_members), set(manifest_crates)
+    violations = []
+    for x in sorted(cset - mset):
+        violations.append(f"In Cargo.toml but missing in BOUNDARY_MANIFEST.json: {x}")
+    for x in sorted(mset - cset):
+        violations.append(f"In BOUNDARY_MANIFEST.json but missing in Cargo.toml: {x}")
+    passed = not violations and len(cset) > 0
+    return CheckResult(1, name, passed, f"{len(cset)} Cargo crates == {len(mset)} manifest crates", violations)
+
+
+def check_2_stale_crate_count_and_retired(root: Path) -> CheckResult:
+    name = "Zero Stale Crate Count or Retired Crate Active Claims"
+    violations: List[str] = []
+    scanned = 0
+    for md in iter_repo_files(root, extensions={".md"}):
+        rel = to_posix(md, root)
+        if not is_non_adr_archive_md(rel):
+            continue
+        scanned += 1
+        for ln, line in enumerate(read_text_safe(md).splitlines(), 1):
+            if RE_STALE_CRATE_COUNT.search(line):
+                violations.append(f"{rel}:{ln}: stale 12-crate -> {line.strip()[:100]}")
+            if RE_RETIRED_CRATE.search(line) and not RE_RETIRED_ALLOW.search(line):
+                violations.append(f"{rel}:{ln}: active gift-author-kernel -> {line.strip()[:100]}")
+    return CheckResult(2, name, not violations, f"{len(violations)} issues across {scanned} active .md files", violations)
+
+
+def check_3_spec_h2_contract(root: Path) -> CheckResult:
+    name = "Spec H2 Numbering & Trailing Graph-Edge Contract"
+    spec_files = sorted((root / "docs" / "spec").glob("*.md"))
+    violations: List[str] = []
+    for md in spec_files:
+        rel = to_posix(md, root)
+        h2s = [(ln, line.strip()) for ln, line in iter_lines_outside_code_fences(read_text_safe(md)) if RE_H2.match(line)]
+        if not h2s:
+            violations.append(f"{rel}: no H2 headings")
+            continue
+        expected = 1
+        for ln, h in h2s:
+            if RE_H2_CHINESE_NUM.match(h):
+                violations.append(f"{rel}:{ln}: Chinese numeral H2 -> {h}")
+            m = RE_H2_ARABIC_NUM.match(h)
+            if m:
+                actual = int(m.group(1))
+                if actual != expected:
+                    violations.append(f"{rel}:{ln}: expected ## {expected}., got ## {actual}. -> {h}")
+                expected = actual + 1
+        if h2s[-1][1] != FINAL_SPEC_H2:
+            violations.append(f"{rel}:{h2s[-1][0]}: final H2 must be '{FINAL_SPEC_H2}', got '{h2s[-1][1]}'")
+    return CheckResult(3, name, not violations, f"{len(spec_files)} spec files checked, {len(violations)} issues", violations)
+
+
+def check_4_no_duplicate_concept_tables(root: Path) -> CheckResult:
+    name = "Zero Duplicate Concept Master Tables"
+    violations: List[str] = []
+    llm_seen: Dict[str, List[int]] = {}
+    th_seen: Dict[str, List[int]] = {}
+    for md in iter_repo_files(root, extensions={".md"}):
+        rel = to_posix(md, root)
+        if rel.startswith("docs/archive/"):
+            continue
+        for ln, line in iter_lines_outside_code_fences(read_text_safe(md)):
+            cells = split_md_table_cells(line)
+            if not cells:
+                continue
+            first = clean_md_cell(cells[0])
+            ml = RE_LLM_ID_PREFIX.match(first)
+            if ml:
+                cid = f"LLM-{ml.group(1)}"
+                if rel == LLM_OWNER_REL:
+                    llm_seen.setdefault(cid, []).append(ln)
+                else:
+                    violations.append(f"{rel}:{ln}: duplicate {cid} outside {LLM_OWNER_REL}")
+            mt = RE_THEORY_ID_PREFIX.match(first)
+            if mt:
+                tid = f"T-{mt.group(1)}"
+                if rel == THEORY_OWNER_REL:
+                    th_seen.setdefault(tid, []).append(ln)
+                else:
+                    violations.append(f"{rel}:{ln}: duplicate {tid} outside {THEORY_OWNER_REL}")
+    for cid, lns in sorted(llm_seen.items()):
+        if len(lns) > 1:
+            violations.append(f"{LLM_OWNER_REL}: duplicate {cid} at lines {lns}")
+    for tid, lns in sorted(th_seen.items()):
+        if len(lns) > 1:
+            violations.append(f"{THEORY_OWNER_REL}: duplicate {tid} at lines {lns}")
+    return CheckResult(4, name, not violations, f"LLM={len(llm_seen)}, T={len(th_seen)}, {len(violations)} duplicates", violations)
+
+
+def check_5_zero_local_path_leaks(root: Path) -> CheckResult:
+    name = "Zero Local Machine Path Leaks"
+    violations: List[str] = []
+    scanned = 0
+    for fpath in iter_repo_files(root, extensions=PATH_LEAK_EXTENSIONS):
+        rel = to_posix(fpath, root)
+        if rel == "scripts/check_ssot.py":
+            continue
+        scanned += 1
+        for ln, line in enumerate(read_text_safe(fpath).splitlines(), 1):
+            for needle in PATH_LEAK_NEEDLES:
+                if needle in line:
+                    violations.append(f"{rel}:{ln}: leaked '{needle}'")
+    return CheckResult(5, name, not violations, f"{len(violations)} leaks across {scanned} files", violations)
+
+
+def check_6_public_grade_prose_guard(root: Path) -> CheckResult:
+    name = "Public-Grade Prose Guard"
+    pats = [(t, re.compile(re.escape(t), re.IGNORECASE)) for t in BANNED_PROSE_TERMS]
+    violations: List[str] = []
+    scanned = 0
+    for md in iter_repo_files(root, extensions={".md"}):
+        rel = to_posix(md, root)
+        if not is_non_adr_archive_md(rel):
+            continue
+        scanned += 1
+        for ln, line in enumerate(read_text_safe(md).splitlines(), 1):
+            prose_line = re.sub(r"\]\([^)]+\)", "]()", line)
+            for term, pat in pats:
+                if pat.search(prose_line):
+                    violations.append(f"{rel}:{ln}: banned term '{term}' -> {line.strip()[:90]}")
+    return CheckResult(6, name, not violations, f"{len(violations)} banned prose matches across {scanned} .md files", violations)
+
+
+def check_7_zero_broken_internal_md_links(root: Path) -> CheckResult:
+    name = "Zero Broken Internal Markdown Links"
+    violations: List[str] = []
+    checked = 0
+    for md in iter_repo_files(root, extensions={".md"}):
+        rel = to_posix(md, root)
+        for ln, line in iter_lines_outside_code_fences(read_text_safe(md)):
+            scrubbed = RE_INLINE_CODE.sub("", line)
+            for m in RE_MD_LINK.finditer(scrubbed):
+                raw = m.group(1).strip()
+                if not raw or raw.startswith(("#", "http://", "https://", "mailto:")):
+                    continue
+                target = raw.split()[0].split("#", 1)[0].split("?", 1)[0]
+                if not target:
+                    continue
+                checked += 1
+                resolved = (root / unquote(target).lstrip("/")) if target.startswith("/") else (md.parent / unquote(target))
+                if not resolved.resolve().exists():
+                    violations.append(f"{rel}:{ln}: broken link ({target})")
+    return CheckResult(7, name, not violations, f"{checked} links checked, {len(violations)} broken", violations)
+
+
+def check_8_rust_spec_traceability(root: Path) -> CheckResult:
+    name = "100% Rust @spec(...) Traceability"
+    violations: List[str] = []
+    total = 0
+    crates_dir = root / "crates"
+    for rs in sorted(crates_dir.glob("*/src/**/*.rs")):
+        total += 1
+        if "@spec(" not in read_text_safe(rs):
+            violations.append(f"{to_posix(rs, root)}: missing @spec(...)")
+    return CheckResult(8, name, not violations and total > 0, f"{total - len(violations)}/{total} Rust src files mapped", violations)
+
+
+def check_9_zero_non_ascii_paths(root: Path) -> CheckResult:
+    name = "Zero Non-ASCII Paths"
+    violations: List[str] = []
+    total = 0
+    for dp, dn, fn in os.walk(root):
+        dn[:] = sorted(d for d in dn if d not in IGNORED_DIRS)
+        for item in dn + sorted(fn):
+            total += 1
+            rel = os.path.relpath(os.path.join(dp, item), root)
+            if not rel.isascii():
+                violations.append(f"non-ASCII path: {rel}")
+    return CheckResult(9, name, not violations, f"{total} paths checked, {len(violations)} non-ASCII", violations)
+
+
+def main() -> int:
+    root = Path(__file__).resolve().parent.parent
+    checks = [
+        check_1_workspace_crate_ssot,
+        check_2_stale_crate_count_and_retired,
+        check_3_spec_h2_contract,
+        check_4_no_duplicate_concept_tables,
+        check_5_zero_local_path_leaks,
+        check_6_public_grade_prose_guard,
+        check_7_zero_broken_internal_md_links,
+        check_8_rust_spec_traceability,
+        check_9_zero_non_ascii_paths,
+    ]
+    results = [fn(root) for fn in checks]
+    failed = 0
+    for r in results:
+        tag = "PASS" if r.passed else "FAIL"
+        print(f"[{tag}] Check {r.number}/9 — {r.name}: {r.summary}")
+        if not r.passed:
+            failed += 1
+            for v in r.violations[:25]:
+                print(f"       - {v}")
+            if len(r.violations) > 25:
+                print(f"       ... and {len(r.violations) - 25} more")
+    print(f"\nOverall: {9 - failed}/9 checks passed.")
+    return 0 if failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

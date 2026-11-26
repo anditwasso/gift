@@ -1,0 +1,82 @@
+name = "gift-proofs"
+version = "1.0.0"
+defaultTargets = ["Gift", "Audit"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+warningAsError = true
+
+[[lean_lib]]
+name = "Gift"
+srcDir = "."
+roots = [
+  "Gift",
+  "Gift01_CoreSoundness",
+  "Gift02_Wall2Gfc1Kernel",
+  "Gift03_Mvs2aOwnershipPerceus",
+  "Gift04_EffectRowHandlerSoundness",
+  "Gift05_PersistedCpsCrashBisim",
+  "Gift06_DistributedCalmMpstLocks",
+  "Gift07_SecurityIfcTiniConstantTime",
+  "Gift08_TotalF64OrderAndDecimalDim",
+  "Gift09_RelPlanQueryAlgebraRls",
+  "Gift10_CompilerPassSimulation",
+  "Gift11_CoherenceOrphanRuleAndWire",
+  "Gift12_CausalUiPass5AndGrammarLL2",
+  "Gift13_UnifiedCrossFeatureSoundness",
+  "Gift14_Complete44LL1Grammar",
+  "Gift15_FourTracksUnifiedPillar",
+  "Gift16_ErgonomicsAndLanguagePitfallFixes",
+  "Gift17_StructuredConcurrencyCancelDst",
+  "Gift18_IncrementalSalsaAndCacheSoundness",
+  "Gift19_SupplyChainCapabilitySandbox",
+  "Gift20_ZoneCFfiPanicFirewall",
+  "Gift21_AiAgentUntrustedPolicyGate",
+  "Gift22_NonlinearPolyConeIntervalCert",
+  "Gift23_GiftVmBytecodeIsaAndFuel",
+  "Gift24_StreamingBackpressureAndCronTz",
+  "Gift25_DbspIncrementalViewZSet",
+  "Gift26_LivenessWellFoundedAndFairness",
+  "Gift27_ZanzibarRebacAndZedToken",
+  "Gift28_MarangetPatternMatrixSoundness",
+  "Gift29_EscrowCrdtZeroCoordSafety",
+  "Gift30_QuorumConsensusRaftSafety",
+  "Gift31_MarcoMusAndWitnessSoundness",
+  "Gift32_BidirectionalUnificationMgu",
+  "Gift33_BidirectionalSchemaLensMigration",
+  "Gift34_SimdLaneEquivAndUndoJournal",
+  "Gift35_ObservabilityObsSafeCardinality",
+  "Gift36_CoreM0DoubleBufferAndBumpArena",
+  "Gift37_VarianceSubtypingInvariance",
+  "Gift38_LogicalRelationsStrongNorm",
+  "Gift39_SeparationLogicFrameRule",
+  "Gift40_ChcFixedPointAndAssumeGuarantee",
+  "Gift41_HaltingRiceDiagonalizationLaw1",
+  "Gift42_CapTheoremAndBft3fPlus1Law5",
+  "Gift43_LamportClocksAndVectorCausality",
+  "Gift44_MerkleTreeBlake3AndSlsaBinding",
+  "Gift45_SsaDominanceAndLivenessPass",
+  "Gift46_ReynoldsParametricityFreeTheorems",
+  "Gift47_LinearAffineTypesAndSessionDuality",
+  "Gift48_EndToEndWholeStackFusion",
+  "Gift49_OmegaElaborationSoundness",
+  "Gift50_FrontEndLocalityAndContracts",
+  "Gift51_FinalFrontendSyntaxProof",
+  "Gift52_ParadigmSeamAndControlClosure",
+  "Gift53_NoetherFrameAndAtomicityProof",
+  "Gift54_Wall2Rust0AndEvidenceLattice",
+  "Gift55_Grand16CellCompositionalFusion",
+  "Gift56_Complete44LL1AndShannonProof",
+  "Gift57_PerceusAndZoneCSoundness"
+]
+
+[[lean_lib]]
+name = "Audit"
+srcDir = "."
+roots = ["Audit.AxiomCheck"]
+
+[[lean_exe]]
+name = "axiom-check"
+srcDir = "."
+root = "Audit.AxiomCheck"

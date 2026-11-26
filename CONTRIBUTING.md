@@ -1,54 +1,40 @@
-# 贡献指南（Gift 统一单仓 · 纯 Rust 2024 + Lean 4.36.0）
+# 贡献指南
 
-Gift（`v2.9` 统一单仓版）以 **Rust 2024 Edition**（`12` 个 Workspace Crate）、**Lean `4.36.0`**（`proofs/lean4/` 共 `57` 个零 `sorry` 形式化模块）与 **`< 16 KiB` 零 WASI WebAssembly 客户端边界**（`gift-client-wasm`）作为唯一活跃技术栈。原 `sec` 自托管控制面、GitHub CI 会话编排与宿主/环境管理参考代码以只读形式保留在 [`legacy/sec-ts-control-plane/`](docs/archive/00_ARCHIVE_INDEX.md) 供分期迁移至纯 Rust，不参与活跃构建与 CI 执行。
+欢迎向 Gift 仓库提交代码、形式化证明、文档修订与缺陷报告。参与协作前，请先阅读 [docs/GOVERNANCE.md](docs/GOVERNANCE.md) 与 [.github/CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md)。若发现安全漏洞，请勿提交公开 Issue，而应按 [.github/SECURITY.md](.github/SECURITY.md) 指引私下报告；常规使用问题请参阅 [.github/SUPPORT.md](.github/SUPPORT.md)。
 
-## 贡献前必读入口
+当前仓库地址暂为 [`https://github.com/sec-platform/sec`](https://github.com/sec-platform/sec)，计划后续更名为 `gift`。
 
-1. [`README.md`](README.md) —— 仓库四层主从架构与快速验证入口；
-2. [`ARCHITECTURE.md`](ARCHITECTURE.md) —— 单向权威流向与可信边界说明；
-3. [`PROJECT_STATUS.md`](PROJECT_STATUS.md) —— 实测验证基线与当前状态入口；
-4. [`AGENTS.md`](AGENTS.md) —— 仓库治理、写入准入与变更恢复铁律；
-5. [`docs/README.md`](docs/README.md) —— 规范正文（`docs/spec/`）、决策记录（`docs/adr/`）、核心不变量（[`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)）与归档边界总索引。
+## 工作跟踪契约
 
-> **严格单向真理源**：不得绕过规范正文手工篡改层 0 只读自动投影（`llms.txt`、`docs/MASTER_STATUS_TABLE.md`、`docs/.sync_lock.json`）。
+本仓库的工作身份层级、工单分类与状态流转以 [.github/work-tracking-contract.json](.github/work-tracking-contract.json) 为唯一机读契约：
 
-## 开发环境依赖
+- 所有功能开发、缺陷修复、架构演进及 `ADR-068` `GAP-01..03` 相关变更均须关联对应的 Issue 或 ADR 编号。
+- 涉及跨 crate 依赖、验证器依赖上限或 Wasm 产物体积预算的变更，须同步对照 [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json) 与 [docs/spec/00_CONSTITUTION_AND_NUMBERS.md](docs/spec/00_CONSTITUTION_AND_NUMBERS.md) 进行核查。
+- 若变更影响模块状态、数量或规范覆盖范围，须在同一 Pull Request 中同步更新 [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md)。
 
-根目录已锁定的最小工具链：
+## Pull Request 流程
 
-- **Rust 工具链**（`Cargo.toml` + `Cargo.lock`，`edition = "2024"`）；
-- **WebAssembly 目标**：通过 `rustup target add wasm32-unknown-unknown` 安装；
-- **Lean `4.36.0`**：通过 `elan` 安装，供 `proofs/lean4/` 核验。
+1. 从默认分支切出主题明确的特性或修复分支，保持单次 PR 变更范围聚焦、可独立审阅。
+2. Rust 代码须遵循 Rust 2024 Edition，严禁绕过 `#![forbid(unsafe_code)]`，并满足 `gift-verifier`（3 依赖）与 `gift-client-wasm`（`no_std`、`< 16 KiB`）的边界要求。
+3. Lean 4 证明变更须兼容 `proofs/lean4/lean-toolchain`（Lean 4.36.0），保持 `0 sorry`、`0 admit`、`0 custom axiom`，并通过 `proofs/lean4/Audit/AxiomCheck.lean` 审计。
+4. 在 PR 描述中简要说明变更动机、关联工单或 ADR 编号，以及本地实际执行的验证命令与输出摘要。
 
-## 核心红线与工程不变量
+## 提交信息规范（Conventional Commits）
 
-提交变更必须持续满足以下全部红线：
+提交标题须采用 `<type>(<scope>): <subject>` 格式，保持简明、客观的陈述语气：
 
-- **全仓现役零 `unsafe`**：全部活跃非 Wasm/非冻结 crate 强制启用 `#![forbid(unsafe_code)]`；
-- **Wall 2 审计器极简可信基**：`gift-verifier` 严格维持 `{syn, sha2, blake3}` 三依赖；
-- **Lean 零妥协形式核验**：`proofs/lean4/*.lean` 严格保持 `0 sorry`、`0 admit`、`0` 自定义 `axiom`；
-- **零断链与 BLAKE3 零漂移**：任何规范或架构变更都必须执行 `giftc docs-sync .` 同步投影，并通过 `giftc docs-sync --verify-ssot .`（`broken_active_links == 0`）；
-- **唯一权威**：禁止向活跃构建中重新引入 TypeScript/Bun 依赖，禁止制造平行的语法解析器或状态真相源。
+- 常用 `<type>`：`feat`、`fix`、`proof`、`docs`、`refactor`、`test`、`ci`、`chore`。
+- 常用 `<scope>`：具体 crate 名（如 `gift-verifier`、`gift-v1-frontend`）、`lean4`、`spec`、`adr`、`ssot`。
+- 示例：`fix(gift-verifier): enforce strict wire framing bounds`、`proof(lean4): close lemma in core semantics`。
 
-## 推送前本地验证命令（默认最大并行）
+## 本地验证
+
+提交 Pull Request 前，请按需在本地运行以下验证脚本（详细环境要求见 [docs/engineering/ARCHITECTURE_RUNBOOK.md](docs/engineering/ARCHITECTURE_RUNBOOK.md)）：
 
 ```bash
-cargo check --workspace --offline --all-targets
-cargo test --workspace --offline
-cargo build --offline -p gift-client-wasm --target wasm32-unknown-unknown --release
-cargo run --offline -p gift-cli --bin giftc -- doctor
-cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot .
-bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
+# 1. 快速静态 SSOT 审计
+python3 scripts/check_ssot.py
+
+# 2. 全量验证（Rust 工作区 + Lean 4 证明与公理检查 + SSOT 静态门禁）
+bash scripts/verify_all.sh
 ```
-
-低内存受限容器可改用 `bash scripts/verify_and_package_v27.sh --serial`。汇报验证结果时请如实给出实际执行的命令、覆盖修订、实测用例数及剩余边界，不得用局部测试通过代签全局完成。
-
-## Issue、PR 与文档变更规范
-
-- Issue 只追踪具体且有真实消费者与清晰退出条件的缺陷或有界提案；
-- 文档改动遵守[`规格写作与完整性.md`](docs/GOVERNANCE.md#documentation-write-admission#documentation-write-admission)；
-- [`legacy/sec-ts-control-plane/`](docs/archive/00_ARCHIVE_INDEX.md) 与 [`docs/archive/sec_control_plane_design/`](docs/archive/00_ARCHIVE_INDEX.md) 仅用于分期向 `crates/gift-ops` 迁入控制面能力时的只读对照。
-
-## 许可协议
-
-软件与可执行工程代码依据 **MPL-2.0** 协议贡献；设计规范与文档依据 **CC BY 4.0** 协议贡献。详见 [`LICENSES/README.md`](LICENSES/README.md) 与 [`REUSE.toml`](REUSE.toml)。

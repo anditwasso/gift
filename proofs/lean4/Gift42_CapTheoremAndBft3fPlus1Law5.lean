@@ -31,7 +31,7 @@ proofs of **Gift's Fundamental Law #5 (Machine-Checked Distributed Limits)**:
      `N ≥ 3f + 1` is tight.
 
 Verification target:
-  `/home/spark/.local/lean4/bin/lean Gift42_CapTheoremAndBft3fPlus1Law5.lean`
+  `lean Gift42_CapTheoremAndBft3fPlus1Law5.lean`
   (exit code 0, zero `sorry`, zero custom `axiom`, zero `admit`).
 -/
 

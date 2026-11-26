@@ -84,3 +84,7 @@
 # *.bat   text eol=crlf
 # *.cmd   text eol=crlf
 # *.ps1   text eol=crlf
+
+# Generated engineering views and visual artifacts
+docs/engineering/atlas/** linguist-generated=true -diff
+docs/engineering/**/*.svg linguist-generated=true -diff

@@ -1,25 +1,49 @@
-# Gift Unified Monorepo (`v2.9 Sovereign Pure-Rust Edition`)
+# Gift
 
-> **权威入口**：本仓库是 Gift 语言形式化规范、Lean 4.36.0 机械证明、纯 Rust 2024（`#![forbid(unsafe_code)]`）11-Crate 编译器与运维控制面的唯一单仓（SSOT）。工程治理与文档规范见 [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md) 与 [`docs/README.md`](docs/README.md)。
+Gift 是一门面向确定性执行与形式化可验证系统的编程语言及其编译器工具链。当前公共代码库暂保留于 [`https://github.com/sec-platform/sec`](https://github.com/sec-platform/sec)，后续计划更名为 `gift`。
 
-## 四层严格单向主从架构
+## 核心构成
 
-1. **层 1 · 唯一设计规范权威（SSOT）**：[`docs/spec/`](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)（11 份规范：`SPEC-CONST-00`、`SPEC-M1`–`SPEC-M8`、`SPEC-INFO-01`、`SPEC-INFO-02` + `docs/spec/ref/` 机器可读基准）与 [`docs/adr/`](docs/adr/README.md)（`ADR-056`–`ADR-070` 及 [`ADR_LINEAGE_MASTER.md`](docs/adr/ADR_LINEAGE_MASTER.md)）。
-2. **层 2 · 形式化证明（Lean 4.36.0）**：`proofs/lean4/`（全部 **57** 个 `.lean` 模块，0 `sorry` / 0 `admit` / 0 自定义 `axiom`，**1,393+** 定理）。
-3. **层 3 · 纯 Rust 2024 工作区**：`crates/`（11 个 crate：含 `gift-v1-frontend`、`gift-cli` 统一二进制 `giftc`、独立 3 依赖 Wall 2 验证器 `gift-verifier`、`< 16 KiB` `no_std` Wasm 客户端 `gift-client-wasm`、`gift-ops` 纯 Rust 控制面及全套 E2E 门禁）。
-4. **层 0 · 只读自动投影与核心工程视图**：[`llms.txt`](llms.txt) 与 [`docs/MASTER_STATUS_TABLE.md`](docs/MASTER_STATUS_TABLE.md)（由 `giftc docs-sync` 消费 `blake3` 哈希自动计算，严禁手写），配合 [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)、[`ARCHITECTURE_STANDARD.md`](docs/engineering/ARCHITECTURE_STANDARD.md)（24 张 ISO/IEC/IEEE 42010 SVG 视图）与 [`ARCHITECTURE_RUNBOOK_V29.md`](docs/engineering/ARCHITECTURE_RUNBOOK_V29.md)。
+- **语言与编译管线**：依据 [ADR-068](docs/adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) 采用单一统一表层语法，定义 14 个全局关键字与零 `@` 属性，由 6 阶段单主干编译器完成前端解析、核验与目标生成。
+- **Rust 2024 工作区**：包含 11 个活跃 crate，全工作区强制启用 `#![forbid(unsafe_code)]`，涵盖数值核、编解码、安全边界、内核检查器、虚拟机、运行时账本、前端、独立 3 依赖 Wall 2 验证器（`gift-verifier`）、运维组件、`no_std` WebAssembly 客户端（`gift-client-wasm`，体积预算 `< 16 KiB`）以及命令行入口 `giftc`（`gift-cli`）。
+- **形式化证明**：[`proofs/lean4/`](proofs/README.md) 包含 57 个 Lean 4.36.0 模块，保持 `0 sorry`、`0 admit` 与 `0 custom axiom`，配备 Lake 构建与公理审计配置（`proofs/lean4/lakefile.toml`、`proofs/lean4/lean-toolchain`、`proofs/lean4/Gift.lean`、`proofs/lean4/Audit/AxiomCheck.lean`）。
 
-## 工程治理与历史隔离边界
+## 项目状态概览
 
-- [工程治理与文档协议](docs/GOVERNANCE.md)：单向权威链、规范写入准入、完整变化一次闭合、ASMRVE 审查与 Hosted CI 预算红线。
-- [归档总索引](docs/archive/00_ARCHIVE_INDEX.md)：全部历史卷宗、旧版中文治理原文与过渡期工程台账已统一归档至 `docs/archive/`（只读隔离）；原 `legacy/`、`schema/`、`examples/第一层作者/` 与 `gift-author-kernel` 已按 [`ADR-070`](docs/adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) 彻底退役至 Git 历史，全仓边界清单见 [`BOUNDARY_MANIFEST.json`](BOUNDARY_MANIFEST.json) 与 [`ADR-069`](docs/adr/ADR-069_WORLD_STANDARD_UNIFICATION_AND_LEGACY_DISPOSITION.md)。
+仓库严格区分已验证实现、规范文本与开放缺口（详见 [PROJECT_STATUS.md](PROJECT_STATUS.md) 与 [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md)）：
 
-## 快速验证命令（纯 Rust 2024 + Lean 4.36.0）
+- **已实现并验证**：11 个活跃 Rust 2024 crate、`proofs/lean4/` 下 57 个 Lean 4.36.0 模块，以及静态 SSOT 门禁。
+- **已规范**：语言表层、核心语义、数字约束与架构决策记录于 [`docs/spec/`](docs/spec/00_CONSTITUTION_AND_NUMBERS.md) 与 [`docs/adr/`](docs/adr/README.md)。
+- **已知开放缺口**：`ADR-068` 所登记的 `GAP-01..03` 尚未完成闭环，具体范围与状态以总状态表为准。
+
+## 本地验证
 
 ```bash
-cargo test --offline --workspace
-cargo build --offline -p gift-client-wasm --target wasm32-unknown-unknown --profile gift-wasm-client
-cargo run --offline -p gift-cli --bin giftc -- doctor
-cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot .
-bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
+# 快速静态 SSOT 审计（文档、清单与状态一致性检查）
+python3 scripts/check_ssot.py
+
+# 全量本地验证（Rust 工作区 + Lean 4 证明与公理检查 + SSOT 静态门禁）
+bash scripts/verify_all.sh
 ```
+
+## 文档与工程索引
+
+| 路径 | 说明 |
+| :--- | :--- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 单页架构概览与 11-crate 边界说明 |
+| [PROJECT_STATUS.md](PROJECT_STATUS.md) | 实施、规范与开放缺口摘要指针 |
+| [docs/README.md](docs/README.md) | 仓库文档总目录 |
+| [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md) | 单一事实来源（SSOT）总状态表 |
+| [docs/spec/00_CONSTITUTION_AND_NUMBERS.md](docs/spec/00_CONSTITUTION_AND_NUMBERS.md) | 语言宪法与冻结核心数值总账 |
+| [docs/adr/README.md](docs/adr/README.md) | 架构决策记录（ADR）索引 |
+| [docs/engineering/ARCHITECTURE_STANDARD.md](docs/engineering/ARCHITECTURE_STANDARD.md) | 详细架构标准 |
+| [docs/engineering/ARCHITECTURE_RUNBOOK.md](docs/engineering/ARCHITECTURE_RUNBOOK.md) | 工程构建、验证与运维手册 |
+| [docs/engineering/CLI_REFERENCE.md](docs/engineering/CLI_REFERENCE.md) | `giftc` 命令行参考手册 |
+| [proofs/README.md](proofs/README.md) | Lean 4.36.0 形式化验证工程与定理索引 |
+| [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json) | 机读模块边界与依赖约束清单 |
+
+## 治理、协作与安全
+
+- **项目治理与协作**：请参阅 [docs/GOVERNANCE.md](docs/GOVERNANCE.md)、[CONTRIBUTING.md](CONTRIBUTING.md)、[AGENTS.md](AGENTS.md) 与 [CHANGELOG.md](CHANGELOG.md)。
+- **安全披露**：安全漏洞报告流程见 [.github/SECURITY.md](.github/SECURITY.md)。
+- **行为准则与支持**：社区准则与支持渠道见 [.github/CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md) 与 [.github/SUPPORT.md](.github/SUPPORT.md)。
