@@ -1,4 +1,4 @@
-// @spec(SPEC-M2) @adr(ADR-072, ADR-073)
+// @spec(SPEC-M2) @adr(ADR-072, ADR-073, ADR-074)
 #![forbid(unsafe_code)]
 
 
@@ -18,7 +18,7 @@
 //!  3. UnitDecl            -> 'unit' Ident ( '(' FieldList ')' | '{' FieldList '}' )
 //!  4. PortDecl            -> 'port' Ident '(' ParamList ')' RetType? WithinClause?
 //!  5. DecideDecl          -> 'decide' Ident '(' ParamList ')' RetType? WithinClause? RoundClause? Block
-//!  6. InvariantDecl       -> ('always' | 'keep' | 'never') Ident Block
+//!  6. InvariantDecl       -> ('always' | 'keep' | 'never') Ident ('by' Path)? Block ('by' Path)?
 //!  7. FieldList           -> (Field (',' Field)* ','?)?
 //!  8. Field               -> Ident ':' Type
 //!  9. ParamList           -> (Param (',' Param)* ','?)?
@@ -31,15 +31,15 @@
 //! 16. Block               -> '{' Stmt* '}'
 //! 17. Stmt                -> BindStmt | CheckStmt | ForStmt | WhenStmt | MatchStmt | ExprOrTransStmt
 //! 18. BindStmt            -> 'bind' Pattern '=' Expr ';'?   （局部类型标注不属语言：可推导）
-//! 19. CheckStmt           -> 'check' Expr WithinClause? 'else' Block
+//! 19. CheckStmt           -> 'check' Expr WithinClause? 'else' (Block | '.' Ident ('(' ArgList ')')?)
 //! 20. ForStmt             -> 'for' Ident 'in' Expr ByClause? WithinClause? Block
 //! 21. ByClause            -> 'by' Expr
 //! 22. WhenStmt            -> 'when' Expr Block ('else' (WhenStmt | Block))?
 //! 23. MatchStmt           -> 'match' Expr '{' MatchArm* '}'
 //! 24. MatchArm            -> Pattern '=>' (Block | Expr) ','?
 //! 25. ExprOrTransStmt     -> Expr (('<-' | '+=' | '-=') Expr)? ';'?
-//! 26. Pattern             -> '_' | Literal | Ident ('(' PatternFields? ')')?
-//! 27. PatternFields       -> PatternField (',' PatternField)* ','?
+//! 26. Pattern             -> '_' | Literal | '.'? Ident ('(' PatternFields? ')')?
+//! 27. PatternFields       -> (PatternField (',' PatternField)* (',' '..')? | '..') ','?
 //! 28. PatternField        -> Ident (':' Pattern)?
 //! 29. Expr                -> LogicOr
 //! 30. LogicOr             -> LogicAnd ('||' LogicAnd)*
@@ -50,8 +50,8 @@
 //! 35. Additive            -> Multiplicative (('+' | '-') Multiplicative)*
 //! 36. Multiplicative      -> Unary (('*' | '/' | '%') Unary)*
 //! 37. Unary               -> ('!' | '-') Unary | Postfix
-//! 38. Postfix             -> Primary ('.' Ident ('(' ArgList ')')? | '[' Expr ']')*
-//! 39. Primary             -> Literal | '_' | Ident ('(' ArgList ')')? | '(' Expr ')' | BracketLit | WhenStmt | MatchStmt
+//! 38. Postfix             -> Primary ('.' Ident? ('(' ArgList ')')? | '[' Expr (',' Expr)* ','? ']')*
+//! 39. Primary             -> Literal | '_' | '.' Ident? ('(' ArgList ')')? | Ident ('(' ArgList ')')? | '(' Expr ')' | BracketLit | WhenStmt | MatchStmt
 //! 40. BracketLit          -> '[' (']' | ':' ']' | Expr (':' Expr MapTail | ListTail) ']')
 //! 41. ArgList             -> (Arg (',' Arg)* ','?)?
 //! 42. Arg                 -> Expr (':' Expr)?
@@ -98,6 +98,8 @@ pub struct CstFnDecl {
     pub ret_type: Option<String>,
     pub effects: Vec<String>,
     pub body_src: String,
+    /// ADR-074：保留已解析的函数体 CST 块，供 LSP 残缺输入联想恢复与下游直接遍历。
+    pub body: Block,
     pub span: Span,
 }
 
@@ -175,6 +177,8 @@ pub enum InvariantKind {
 pub struct InvariantDecl {
     pub kind: InvariantKind,
     pub name: String,
+    /// ADR-074：`always`/`keep`/`never ... by Path` 可选证据槽路径。
+    pub proof_by: Option<String>,
     pub body: Block,
     pub span: Span,
 }
@@ -299,6 +303,8 @@ pub enum Pattern {
     Construct {
         name: String,
         fields: Vec<PatternField>,
+        /// ADR-074：模式尾部是否包含 `..` 省略剩余字段（如 `Order(id, ..)`）。
+        has_rest: bool,
         span: Span,
     },
 }
@@ -406,6 +412,8 @@ pub enum Expr {
     Index {
         target: Box<Expr>,
         index: Box<Expr>,
+        /// ADR-074：多维数组索引的附加维度（如 `m[i, j]` 中的 `[j]`；一维索引为空）。
+        extra_indices: Vec<Expr>,
         span: Span,
     },
     ListLit {
@@ -424,6 +432,15 @@ pub enum Expr {
     },
     When(WhenExpr),
     Match(MatchExpr),
+    /// ADR-074 LSP 实时联想残缺输入恢复：`expr.` 后遇换行或 `}` 时保留接收者子树，不丢弃函数体。
+    IncompleteMemberAccess {
+        base: Box<Expr>,
+        span: Span,
+    },
+    /// ADR-074 LSP 实时联想残缺输入恢复：`== .` / `else .` 后遇换行或 `}` 时保留前导点占位节点，不丢弃函数体。
+    IncompleteLeadingDotVariant {
+        span: Span,
+    },
 }
 
 
@@ -444,7 +461,9 @@ impl Expr {
             | Self::Index { span: s, .. }
             | Self::ListLit { span: s, .. }
             | Self::MapLit { span: s, .. }
-            | Self::SetLit { span: s, .. } => *s,
+            | Self::SetLit { span: s, .. }
+            | Self::IncompleteMemberAccess { span: s, .. }
+            | Self::IncompleteLeadingDotVariant { span: s } => *s,
             Self::When(w) => w.span,
             Self::Match(m) => m.span,
         }
@@ -922,6 +941,7 @@ impl<'a> Parser<'a> {
             ret_type,
             effects,
             body_src,
+            body,
             span,
         })
     }
@@ -1076,6 +1096,20 @@ impl<'a> Parser<'a> {
     }
 
 
+    fn parse_dotted_path(&mut self, label: &str) -> Option<(String, Span)> {
+        let (mut path, start_span) = self.expect_ident(label)?;
+        let mut end_span = start_span;
+        while self.peek_kind() == TokenKind::Dot {
+            self.bump();
+            let (seg, seg_span) = self.expect_ident("路径段")?;
+            path.push('.');
+            path.push_str(&seg);
+            end_span = seg_span;
+        }
+        Some((path, start_span.merge(end_span)))
+    }
+
+
     fn parse_invariant_decl(&mut self) -> Option<InvariantDecl> {
         let kw = self.bump();
         let kind = match kw.kind {
@@ -1085,14 +1119,29 @@ impl<'a> Parser<'a> {
             _ => unreachable!(),
         };
         let (name, _) = self.expect_ident("不变式名称")?;
+        let mut proof_by = if self.is_contextual("by") {
+            self.bump();
+            let (path, _) = self.parse_dotted_path("证据路径")?;
+            Some(path)
+        } else {
+            None
+        };
         if self.reject_colon_block_if_present() {
             return None;
         }
         let body = self.parse_block()?;
-        let span = kw.span.merge(body.span);
+        let mut end_span = body.span;
+        if proof_by.is_none() && self.is_contextual("by") {
+            self.bump();
+            let (path, path_span) = self.parse_dotted_path("证据路径")?;
+            proof_by = Some(path);
+            end_span = path_span;
+        }
+        let span = kw.span.merge(end_span);
         Some(InvariantDecl {
             kind,
             name,
+            proof_by,
             body,
             span,
         })
@@ -1313,7 +1362,17 @@ impl<'a> Parser<'a> {
         if self.reject_colon_block_if_present() {
             return None;
         }
-        let else_block = self.parse_block()?;
+        // ADR-074: `check cond else .Variant(...)` 单变体早退语法（含 LSP `else .` 残缺输入恢复）
+        let else_block = if self.peek_kind() == TokenKind::Dot {
+            let variant_expr = self.parse_leading_dot_variant()?;
+            let vspan = variant_expr.span();
+            Block {
+                stmts: vec![Stmt::Expr(variant_expr)],
+                span: vspan,
+            }
+        } else {
+            self.parse_block()?
+        };
         let span = kw.span.merge(else_block.span);
         Some(Stmt::Check {
             cond,
@@ -1473,40 +1532,26 @@ impl<'a> Parser<'a> {
                 let tok = self.bump();
                 Some(Pattern::Literal(Literal::Bool(false), tok.span))
             }
+            TokenKind::Dot => {
+                let dot_tok = self.bump();
+                let (vname, vspan) = self.expect_ident("前导点变体模式")?;
+                let full_name = format!(".{vname}");
+                let name_span = dot_tok.span.merge(vspan);
+                if self.peek_kind() == TokenKind::LParen {
+                    self.parse_pattern_construct_fields(full_name, name_span)
+                } else {
+                    Some(Pattern::Construct {
+                        name: full_name,
+                        fields: Vec::new(),
+                        has_rest: false,
+                        span: name_span,
+                    })
+                }
+            }
             TokenKind::Ident => {
                 let tok = self.bump();
                 if self.peek_kind() == TokenKind::LParen {
-                    self.bump();
-                    let mut fields = Vec::new();
-                    while self.peek_kind() != TokenKind::RParen
-                        && self.peek_kind() != TokenKind::Eof
-                    {
-                        let (fname, fstart) = self.expect_ident("模式字段")?;
-                        let (binding, fend) = if self.peek_kind() == TokenKind::Colon {
-                            self.bump();
-                            let pat = self.parse_pattern()?;
-                            let end = pat.span();
-                            (Some(pat), end)
-                        } else {
-                            (None, fstart)
-                        };
-                        fields.push(PatternField {
-                            name: fname,
-                            binding,
-                            span: fstart.merge(fend),
-                        });
-                        if self.peek_kind() == TokenKind::Comma {
-                            self.bump();
-                        } else {
-                            break;
-                        }
-                    }
-                    let close = self.expect(TokenKind::RParen, "`)`")?;
-                    Some(Pattern::Construct {
-                        name: tok.lexeme,
-                        fields,
-                        span: tok.span.merge(close.span),
-                    })
+                    self.parse_pattern_construct_fields(tok.lexeme, tok.span)
                 } else {
                     Some(Pattern::Ident(tok.lexeme, tok.span))
                 }
@@ -1521,6 +1566,57 @@ impl<'a> Parser<'a> {
                 None
             }
         }
+    }
+
+
+    /// 解析构造模式字段列表，支持 ADR-074 尾部 `..` 字段省略语法（如 `Order(id, ..)`）。
+    fn parse_pattern_construct_fields(&mut self, name: String, name_span: Span) -> Option<Pattern> {
+        self.bump(); // `(`
+        let mut fields = Vec::new();
+        let mut has_rest = false;
+        while self.peek_kind() != TokenKind::RParen && self.peek_kind() != TokenKind::Eof {
+            if self.peek_kind() == TokenKind::DotDot {
+                let rest_tok = self.bump();
+                has_rest = true;
+                if self.peek_kind() == TokenKind::Comma {
+                    self.bump();
+                }
+                if self.peek_kind() != TokenKind::RParen {
+                    self.error(
+                        "E-SYN-PATTERN-REST-NOT-TRAILING",
+                        "模式省略符 `..` 必须位于字段列表尾部",
+                        rest_tok.span,
+                    );
+                }
+                break;
+            }
+            let (fname, fstart) = self.expect_ident("模式字段")?;
+            let (binding, fend) = if self.peek_kind() == TokenKind::Colon {
+                self.bump();
+                let pat = self.parse_pattern()?;
+                let end = pat.span();
+                (Some(pat), end)
+            } else {
+                (None, fstart)
+            };
+            fields.push(PatternField {
+                name: fname,
+                binding,
+                span: fstart.merge(fend),
+            });
+            if self.peek_kind() == TokenKind::Comma {
+                self.bump();
+            } else {
+                break;
+            }
+        }
+        let close = self.expect(TokenKind::RParen, "`)`")?;
+        Some(Pattern::Construct {
+            name,
+            fields,
+            has_rest,
+            span: name_span.merge(close.span),
+        })
     }
 
 
@@ -1700,12 +1796,79 @@ impl<'a> Parser<'a> {
     }
 
 
+    /// 判断 `.` 后是否已遇到换行或块/分隔边界，触发 LSP 实时联想残缺输入恢复。
+    fn is_incomplete_dot_boundary(&self, dot_span: Span) -> bool {
+        let next = self.peek();
+        next.span.line > dot_span.line
+            || matches!(
+                next.kind,
+                TokenKind::RBrace
+                    | TokenKind::Eof
+                    | TokenKind::RParen
+                    | TokenKind::RBracket
+                    | TokenKind::Comma
+                    | TokenKind::Semicolon
+            )
+            || (self.in_header_expr && next.kind == TokenKind::LBrace)
+    }
+
+
+    /// 解析 ADR-074 前导点变体表达式 `.Variant` / `.Variant(...)`，
+    /// 并在 `== .` / `else .` 后遇换行或 `}` 时恢复为 `IncompleteLeadingDotVariant`。
+    fn parse_leading_dot_variant(&mut self) -> Option<Expr> {
+        let dot_tok = self.bump();
+        if self.is_incomplete_dot_boundary(dot_tok.span) {
+            self.error(
+                "E-SYN-INCOMPLETE-LEADING-DOT-VARIANT",
+                "前导点变体 `.` 后缺少变体标识符（已触发 LSP 残缺输入恢复）",
+                dot_tok.span,
+            );
+            return Some(Expr::IncompleteLeadingDotVariant {
+                span: dot_tok.span,
+            });
+        }
+        let (variant, vspan) = self.expect_ident("前导点变体")?;
+        if self.peek_kind() == TokenKind::LParen {
+            self.bump();
+            let args = self.parse_arg_list();
+            let close = self.expect(TokenKind::RParen, "`)`")?;
+            self.reject_trailing_closure_if_present();
+            let span = dot_tok.span.merge(close.span);
+            Some(Expr::Construct {
+                type_name: format!(".{variant}"),
+                args,
+                span,
+            })
+        } else {
+            let span = dot_tok.span.merge(vspan);
+            Some(Expr::Construct {
+                type_name: format!(".{variant}"),
+                args: Vec::new(),
+                span,
+            })
+        }
+    }
+
+
     fn parse_postfix(&mut self) -> Option<Expr> {
         let mut expr = self.parse_primary()?;
         loop {
             match self.peek_kind() {
                 TokenKind::Dot => {
-                    self.bump();
+                    let dot_tok = self.bump();
+                    if self.is_incomplete_dot_boundary(dot_tok.span) {
+                        let span = expr.span().merge(dot_tok.span);
+                        self.error(
+                            "E-SYN-INCOMPLETE-MEMBER-ACCESS",
+                            "成员访问 `.` 后缺少成员标识符（已触发 LSP 残缺输入恢复）",
+                            dot_tok.span,
+                        );
+                        expr = Expr::IncompleteMemberAccess {
+                            base: Box::new(expr),
+                            span,
+                        };
+                        break;
+                    }
                     let (member, mspan) = self.expect_ident("成员")?;
                     if self.peek_kind() == TokenKind::LParen {
                         self.bump();
@@ -1731,11 +1894,20 @@ impl<'a> Parser<'a> {
                 TokenKind::LBracket => {
                     self.bump();
                     let index = self.parse_expr()?;
+                    let mut extra_indices = Vec::new();
+                    while self.peek_kind() == TokenKind::Comma {
+                        self.bump();
+                        if self.peek_kind() == TokenKind::RBracket {
+                            break;
+                        }
+                        extra_indices.push(self.parse_expr()?);
+                    }
                     let close = self.expect(TokenKind::RBracket, "`]`")?;
                     let span = expr.span().merge(close.span);
                     expr = Expr::Index {
                         target: Box::new(expr),
                         index: Box::new(index),
+                        extra_indices,
                         span,
                     };
                 }
@@ -1798,6 +1970,7 @@ impl<'a> Parser<'a> {
                 Some(inner)
             }
             TokenKind::LBracket => self.parse_bracket_lit(),
+            TokenKind::Dot => self.parse_leading_dot_variant(),
             TokenKind::Ident => {
                 let tok = self.bump();
                 // 循环域关键字 break / continue（类型 Never）
@@ -2497,5 +2670,434 @@ fn bad_continue(x: Int) -> Int {
             "循环外 break/continue 应各报 1 条诊断: {:?}",
             cst.diagnostics
         );
+    }
+}
+#[cfg(test)]
+mod adr074_syntax_and_lsp_recovery_tests {
+    use super::{
+        BinaryOp, CallArg, CstItem, Expr, InvariantKind, Literal, Pattern, Stmt, parse,
+    };
+    use crate::v27_unified_lexer::lex;
+
+    #[test]
+    fn parses_check_else_single_leading_dot_variant() {
+        let src = r#"
+decide withdraw(bal: Int, amt: Int) -> Result {
+    check amt > 0 else .InvalidAmount(amt)
+    check bal >= amt else .InsufficientFunds(have: bal, need: amt)
+    check bal != 0 within 50ms else .ZeroBalance
+    .Ok(bal - amt)
+}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(
+            cst.diagnostics.is_empty(),
+            "check cond else .Variant(...) 不应产生语法诊断: {:?}",
+            cst.diagnostics
+        );
+        assert_eq!(cst.items.len(), 1);
+
+        let CstItem::Decide(dec) = &cst.items[0] else {
+            panic!("期望 CstItem::Decide，实际: {:?}", cst.items[0]);
+        };
+        assert_eq!(dec.body.stmts.len(), 4);
+
+        match &dec.body.stmts[0] {
+            Stmt::Check {
+                within, else_block, ..
+            } => {
+                assert!(within.is_none());
+                assert_eq!(else_block.stmts.len(), 1);
+                match &else_block.stmts[0] {
+                    Stmt::Expr(Expr::Construct {
+                        type_name, args, ..
+                    }) => {
+                        assert_eq!(type_name, ".InvalidAmount");
+                        assert_eq!(args.len(), 1);
+                        assert!(matches!(
+                            &args[0],
+                            CallArg::Positional(Expr::Ident { name, .. }) if name == "amt"
+                        ));
+                    }
+                    other => panic!("期望 .InvalidAmount(amt)，实际: {other:?}"),
+                }
+            }
+            other => panic!("期望 Stmt::Check，实际: {other:?}"),
+        }
+
+        match &dec.body.stmts[1] {
+            Stmt::Check { else_block, .. } => match &else_block.stmts[0] {
+                Stmt::Expr(Expr::Construct {
+                    type_name, args, ..
+                }) => {
+                    assert_eq!(type_name, ".InsufficientFunds");
+                    assert_eq!(args.len(), 2);
+                    assert!(matches!(&args[0], CallArg::Named { name, .. } if name == "have"));
+                    assert!(matches!(&args[1], CallArg::Named { name, .. } if name == "need"));
+                }
+                other => panic!("期望 .InsufficientFunds(have: bal, need: amt)，实际: {other:?}"),
+            },
+            other => panic!("期望 Stmt::Check，实际: {other:?}"),
+        }
+
+        match &dec.body.stmts[2] {
+            Stmt::Check {
+                within, else_block, ..
+            } => {
+                assert!(within.is_some());
+                assert!(matches!(
+                    &else_block.stmts[0],
+                    Stmt::Expr(Expr::Construct { type_name, args, .. })
+                        if type_name == ".ZeroBalance" && args.is_empty()
+                ));
+            }
+            other => panic!("期望带 within 的 Stmt::Check，实际: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_pattern_trailing_dotdot_field_omission() {
+        let src = r#"
+decide inspect(order: Order) -> Int {
+    bind Order(id, ..) = order
+    match order {
+        Order(id: oid, ..) => oid
+        .Archived(..) => 0
+        _ => 1
+    }
+}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(
+            cst.diagnostics.is_empty(),
+            "模式尾部 `..` 省略字段不应产生语法诊断: {:?}",
+            cst.diagnostics
+        );
+        let CstItem::Decide(dec) = &cst.items[0] else {
+            panic!("期望 CstItem::Decide");
+        };
+        assert_eq!(dec.body.stmts.len(), 2);
+
+        match &dec.body.stmts[0] {
+            Stmt::Bind(b) => match &b.pattern {
+                Pattern::Construct {
+                    name,
+                    fields,
+                    has_rest,
+                    ..
+                } => {
+                    assert_eq!(name, "Order");
+                    assert_eq!(fields.len(), 1);
+                    assert_eq!(fields[0].name, "id");
+                    assert!(*has_rest);
+                }
+                other => panic!("期望 Pattern::Construct(Order(id, ..))，实际: {other:?}"),
+            },
+            other => panic!("期望 Stmt::Bind，实际: {other:?}"),
+        }
+
+        match &dec.body.stmts[1] {
+            Stmt::Match(m) => {
+                assert_eq!(m.arms.len(), 3);
+                assert!(matches!(
+                    &m.arms[0].pattern,
+                    Pattern::Construct { name, fields, has_rest: true, .. }
+                        if name == "Order" && fields.len() == 1 && fields[0].name == "id"
+                ));
+                assert!(matches!(
+                    &m.arms[1].pattern,
+                    Pattern::Construct { name, fields, has_rest: true, .. }
+                        if name == ".Archived" && fields.is_empty()
+                ));
+            }
+            other => panic!("期望 Stmt::Match，实际: {other:?}"),
+        }
+
+        // 非尾部的 `..` 应报告明确诊断
+        let bad_src = "decide bad(o: Order) -> Int {\n    bind Order(.., id) = o\n    id\n}\n";
+        let bad_cst = parse(&lex(bad_src).tokens);
+        assert!(
+            bad_cst
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-PATTERN-REST-NOT-TRAILING"),
+            "非尾部 `..` 应报告 E-SYN-PATTERN-REST-NOT-TRAILING: {:?}",
+            bad_cst.diagnostics
+        );
+    }
+
+    #[test]
+    fn parses_multidimensional_array_index() {
+        let src = r#"
+decide lookup(m: Grid, cube: Cube, arr: [Int], i: Int, j: Int, k: Int) -> Int {
+    bind a = m[i, j]
+    bind b = cube[i, j, k]
+    bind c = arr[0]
+    a + b + c
+}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(
+            cst.diagnostics.is_empty(),
+            "多维数组索引 `m[i, j]` 不应产生语法诊断: {:?}",
+            cst.diagnostics
+        );
+        let CstItem::Decide(dec) = &cst.items[0] else {
+            panic!("期望 CstItem::Decide");
+        };
+        assert_eq!(dec.body.stmts.len(), 4);
+
+        match &dec.body.stmts[0] {
+            Stmt::Bind(b) => match &b.value {
+                Expr::Index {
+                    target,
+                    index,
+                    extra_indices,
+                    ..
+                } => {
+                    assert!(matches!(target.as_ref(), Expr::Ident { name, .. } if name == "m"));
+                    assert!(matches!(index.as_ref(), Expr::Ident { name, .. } if name == "i"));
+                    assert_eq!(extra_indices.len(), 1);
+                    assert!(matches!(&extra_indices[0], Expr::Ident { name, .. } if name == "j"));
+                }
+                other => panic!("期望二维 Expr::Index，实际: {other:?}"),
+            },
+            other => panic!("期望 Stmt::Bind，实际: {other:?}"),
+        }
+
+        match &dec.body.stmts[1] {
+            Stmt::Bind(b) => match &b.value {
+                Expr::Index { extra_indices, .. } => {
+                    assert_eq!(extra_indices.len(), 2);
+                }
+                other => panic!("期望三维 Expr::Index，实际: {other:?}"),
+            },
+            other => panic!("期望 Stmt::Bind，实际: {other:?}"),
+        }
+
+        match &dec.body.stmts[2] {
+            Stmt::Bind(b) => match &b.value {
+                Expr::Index {
+                    index,
+                    extra_indices,
+                    ..
+                } => {
+                    assert!(matches!(index.as_ref(), Expr::Literal(Literal::Int(v), _) if v == "0"));
+                    assert!(extra_indices.is_empty());
+                }
+                other => panic!("期望一维 Expr::Index，实际: {other:?}"),
+            },
+            other => panic!("期望 Stmt::Bind，实际: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_invariant_optional_by_path_evidence_slot() {
+        let src = r#"
+always non_negative by std.proof.Linear {
+    balance >= 0
+}
+keep conservation {
+    total == sum
+} by proofs.ledger.Conservation
+never overflow by BoundCheck {
+    count > 1000
+}
+always plain_rule {
+    true
+}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(
+            cst.diagnostics.is_empty(),
+            "always/keep/never ... by Path 不应产生语法诊断: {:?}",
+            cst.diagnostics
+        );
+        assert_eq!(cst.items.len(), 4);
+
+        match &cst.items[0] {
+            CstItem::Invariant(inv) => {
+                assert_eq!(inv.kind, InvariantKind::Always);
+                assert_eq!(inv.name, "non_negative");
+                assert_eq!(inv.proof_by.as_deref(), Some("std.proof.Linear"));
+            }
+            other => panic!("期望 Invariant(Always)，实际: {other:?}"),
+        }
+        match &cst.items[1] {
+            CstItem::Invariant(inv) => {
+                assert_eq!(inv.kind, InvariantKind::Keep);
+                assert_eq!(inv.name, "conservation");
+                assert_eq!(inv.proof_by.as_deref(), Some("proofs.ledger.Conservation"));
+            }
+            other => panic!("期望 Invariant(Keep)，实际: {other:?}"),
+        }
+        match &cst.items[2] {
+            CstItem::Invariant(inv) => {
+                assert_eq!(inv.kind, InvariantKind::Never);
+                assert_eq!(inv.name, "overflow");
+                assert_eq!(inv.proof_by.as_deref(), Some("BoundCheck"));
+            }
+            other => panic!("期望 Invariant(Never)，实际: {other:?}"),
+        }
+        match &cst.items[3] {
+            CstItem::Invariant(inv) => {
+                assert_eq!(inv.kind, InvariantKind::Always);
+                assert_eq!(inv.name, "plain_rule");
+                assert_eq!(inv.proof_by, None);
+            }
+            other => panic!("期望无 by 的 Invariant(Always)，实际: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn recovers_lsp_incomplete_member_access_without_dropping_fn_body() {
+        let src = r#"
+fn complete_member_newline(user: User) -> Int {
+    bind a = user.
+    bind b = 42
+    b
+}
+decide complete_member_rbrace(user: User) -> Int {
+    user.profile.
+}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert_eq!(
+            cst.items.len(),
+            2,
+            "LSP 残缺成员访问不应丢弃函数体或后续顶层项: {:?}",
+            cst.items
+        );
+        let incomplete_errs: Vec<_> = cst
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "E-SYN-INCOMPLETE-MEMBER-ACCESS")
+            .collect();
+        assert_eq!(
+            incomplete_errs.len(),
+            2,
+            "两处残缺 `expr.` 均应记录恢复诊断: {:?}",
+            cst.diagnostics
+        );
+
+        let CstItem::Fn(f) = &cst.items[0] else {
+            panic!("期望 CstItem::Fn");
+        };
+        assert_eq!(f.body.stmts.len(), 3, "后续语句不应被丢弃: {:?}", f.body.stmts);
+        assert!(matches!(
+            &f.body.stmts[0],
+            Stmt::Bind(b) if matches!(
+                &b.value,
+                Expr::IncompleteMemberAccess { base, .. }
+                    if matches!(base.as_ref(), Expr::Ident { name, .. } if name == "user")
+            )
+        ));
+        assert!(matches!(&f.body.stmts[1], Stmt::Bind(_)));
+        assert!(matches!(&f.body.stmts[2], Stmt::Expr(Expr::Ident { name, .. }) if name == "b"));
+
+        let CstItem::Decide(d) = &cst.items[1] else {
+            panic!("期望 CstItem::Decide");
+        };
+        assert_eq!(d.body.stmts.len(), 1);
+        assert!(matches!(
+            &d.body.stmts[0],
+            Stmt::Expr(Expr::IncompleteMemberAccess { base, .. })
+                if matches!(
+                    base.as_ref(),
+                    Expr::FieldAccess { field, .. } if field == "profile"
+                )
+        ));
+    }
+
+    #[test]
+    fn recovers_lsp_incomplete_leading_dot_variant_without_dropping_fn_body() {
+        let src = r#"
+fn complete_eq_dot_newline(status: Status) -> Bool {
+    bind matched = status == .
+    matched
+}
+decide complete_else_dot_newline(x: Int) -> Result {
+    check x > 0 else .
+    .Ok(x)
+}
+decide complete_else_dot_rbrace(x: Int) -> Result {
+    check x > 0 else .}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert_eq!(
+            cst.items.len(),
+            3,
+            "LSP 残缺前导点变体不应丢弃任何函数体: {:?}",
+            cst.items
+        );
+        let incomplete_errs: Vec<_> = cst
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "E-SYN-INCOMPLETE-LEADING-DOT-VARIANT")
+            .collect();
+        assert_eq!(
+            incomplete_errs.len(),
+            3,
+            "三处残缺 `== .` / `else .` 均应记录恢复诊断: {:?}",
+            cst.diagnostics
+        );
+
+        let CstItem::Fn(f) = &cst.items[0] else {
+            panic!("期望 CstItem::Fn");
+        };
+        assert_eq!(f.body.stmts.len(), 2, "后续语句不应被丢弃: {:?}", f.body.stmts);
+        assert!(matches!(
+            &f.body.stmts[0],
+            Stmt::Bind(b) if matches!(
+                &b.value,
+                Expr::Binary {
+                    op: BinaryOp::Eq,
+                    rhs,
+                    ..
+                } if matches!(rhs.as_ref(), Expr::IncompleteLeadingDotVariant { .. })
+            )
+        ));
+
+        let CstItem::Decide(d1) = &cst.items[1] else {
+            panic!("期望 CstItem::Decide(1)");
+        };
+        assert_eq!(d1.body.stmts.len(), 2, "else . 后面的 .Ok(x) 不应被丢弃");
+        assert!(matches!(
+            &d1.body.stmts[0],
+            Stmt::Check { else_block, .. }
+                if matches!(
+                    else_block.stmts.first(),
+                    Some(Stmt::Expr(Expr::IncompleteLeadingDotVariant { .. }))
+                )
+        ));
+        assert!(matches!(
+            &d1.body.stmts[1],
+            Stmt::Expr(Expr::Construct { type_name, .. }) if type_name == ".Ok"
+        ));
+
+        let CstItem::Decide(d2) = &cst.items[2] else {
+            panic!("期望 CstItem::Decide(2)");
+        };
+        assert_eq!(d2.body.stmts.len(), 1);
+        assert!(matches!(
+            &d2.body.stmts[0],
+            Stmt::Check { else_block, .. }
+                if matches!(
+                    else_block.stmts.first(),
+                    Some(Stmt::Expr(Expr::IncompleteLeadingDotVariant { .. }))
+                )
+        ));
     }
 }

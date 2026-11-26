@@ -1,23 +1,26 @@
-# Gift LLM Context Contract (ADR-073 EB-1, <450 tokens)
+# Gift LLM Context Contract (ADR-073 EB-1, <450 words)
 
 ## P-1 Zero-Overload 22-Keyword Surface (16 + 4 + 2, 0 LL(1) conflicts)
 - Global (16): `type` `fn` `port` `unit` `bind` `always` `keep` `never` `when` `else` `check` `match` `for` `decide` `true` `false`
 - Contextual (4): `in` `by` `within` `round`
 - Loop-domain (2): `break` `continue`
-- Roles: `type` records/ADTs/entities; `unit` dimensions/currency; `fn` funcs/methods/port ops; `decide("reason")` expr hole (blocks `Proven`); `bind` explicit import.
-- Syntax: `{...}` blocks; `T(..base, k: v)` update; `<-`/`+=`/`-=` state transition; `|>` pipe; `?` propagate; `DecLit` only (no raw float); durations `ns|us|ms|s|min|h`.
+- Roles: `type` records/ADTs/entities; `unit` dimensions/currency; `fn` funcs/methods/port ops; `port` Zone C boundaries; `decide("reason")` expr hole (blocks `Proven`); `bind` explicit import (`bind a.b`) and immutable local binding (`bind x = e`).
+- Default Prelude: `Untrusted`, `Outcome`, `Option`, `Decimal`, `HalfEven` (no redundant imports).
+- Syntax: `{...}` blocks; `always`/`keep`/`never expr` inside `type` blocks (no `{}`, optional `by Path`); `check c else .Variant` or `else { ... }`; `T(..base, k: v)` update and `..` pattern ellipsis; `m[i, j]` multi-dim index; `<-`/`+=`/`-=` state transition; `|>` pipe; `?` propagate; `for pat in xs` / `for cond by rank`; `DecLit` only (no raw float); durations `ns|us|ms|s|min|h`; `_name` private.
 - Forbidden: `;` `?.` `@` `/*` `pub` `let` `var` `if` `while` `decreases` `with_lease` `return` `as`.
 
 ```gift
 unit USD
-type Vault(buyer: USD, seller: USD)
-always pos { buyer >= 0 && seller >= 0 }
-keep cons { buyer + seller == old(buyer) + old(seller) }
+type Vault(buyer: USD, seller: USD) {
+  always buyer >= 0USD && seller >= 0USD
+  keep buyer + seller == old(buyer) + old(seller) by Noether
+}
 port Ledger(amt: USD) -> Outcome<(), Text> within 3s
-fn settle(v: Vault, amt: USD) -> Outcome<Vault, Text> {
-  check 0 < amt <= v.buyer else { Err("bad")? }
+fn settle(v: Vault, amt: USD) -> Outcome<Vault, Err> {
+  check 0USD < amt && amt <= v.buyer else .BadAmt
+  bind fee = round(amt / 100, HalfEven)
   v.buyer -= amt
-  v.seller += amt - round(amt / 100, HalfEven)
+  v.seller += amt - fee
   for i in 0..2 { when i == 1 { break } }
   Ok(Vault(..v, buyer: v.buyer))
 }

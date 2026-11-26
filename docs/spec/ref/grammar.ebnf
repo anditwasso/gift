@@ -11,7 +11,7 @@
        * NO pub, let, var, if, while, decreases, with_lease, return, as, ';', '@', '?.', '/*', raw FloatLit.
    - Semantic orthogonality (ADR-067 P-1) with full self-hosting in 0-conflict LL(1):
        * type   : data records (type Point(x: Int)), sum ADTs (type Expr = | Lit(Int) | Add(Expr, Expr)),
-                  type aliases, and stateful entities with invariants (type Escrow { ... always ... keep ... never ... }).
+                  type aliases, and stateful entities with invariants (type Escrow { ... always ... keep ... never ... (by Path)? }).
        * unit   : strictly physical dimensions and currencies (unit USD; unit Speed = Meter / Second).
        * fn     : strictly executable functions (top-level functions, entity methods, and port signatures).
        * decide : strictly expression-level typed holes decide("reason") (LLM-7).
@@ -19,9 +19,12 @@
        * bind   : strictly module imports (bind std.decimal.HalfEven) and immutable local bindings (bind x = e).
        * for    : collection loops (for x in xs) and bounded well-founded loops (for cond by rank).
        * when/else : WhenExpr (mandatory else), WhenStmt (optional else), and match arm guard when.
-       * LValue-restricted state transitions (<-, +=, -=), postfix ?, pipeline |>, tuples,
-         dot-shorthand (.Variant), record update (Vault(..base, f: v)), exact DecLit, DurationLit (min),
-         UnitSuffix, and round(expr, mode).
+       * check/else : Block or dot-shorthand early-exit variant (check c else .Variant(...)).
+       * LValue-restricted state transitions (<-, +=, -=), postfix ?, pipeline |> (above comparisons),
+         non-associative Comparison/Equality, multi-dimensional indexing (m[i, j]), tuples,
+         dot-shorthand (.Variant), trailing '..' pattern field omission, record update (Vault(..base, f: v)),
+         full exact numeric/string literals (IntLit, DecLit, HexLit, BinLit, OctLit, SciLit, DurationLit,
+         UnitSuffix, StrLit, RawStrLit, ByteStrLit, TripleStrLit), and round(expr, mode).
    - Mechanically verified by scripts/check_ll1_grammar.py:
        * 0 undefined nonterminals, 0 unreachable nonterminals, 0 ';', 0 LL(1) conflicts.
 *)
@@ -57,7 +60,7 @@ TypeMemberListRest   ::= ('Newline' 'Newline'* TypeMemberList)? ;
 TypeMember           ::= InvariantDecl
                        | FnDecl
                        | TypeFieldDecl ;
-InvariantDecl        ::= ('always' | 'keep' | 'never') Expr ;
+InvariantDecl        ::= ('always' | 'keep' | 'never') Expr ('by' Path)? ;
 TypeFieldDecl        ::= 'Ident' ':' Type ('=' Expr)? ;
 
 TypeRhs              ::= 'Ident' TypeRhsAfterIdent
@@ -147,7 +150,7 @@ Stmt                 ::= BindStmt
                        | NonIdentStmtExpr ;
 
 BindStmt             ::= 'bind' Pattern (':' Type)? '=' Expr ;
-CheckStmt            ::= 'check' Expr 'else' Block ;
+CheckStmt            ::= 'check' Expr 'else' (Block | '.' 'UpperIdent' ('(' ArgList? ')')?) ;
 WhenStmt             ::= 'when' Expr Block ('else' (WhenStmt | Block))? ;
 ForStmt              ::= 'for' ForHeader Block ;
 BreakStmt            ::= 'break' ;
@@ -180,13 +183,13 @@ NonIdentNonParenExpr ::= NonIdentNonParenPrimary PostfixTail ExprTail
 LValueOrCallTail     ::= '(' ArgList? ')' PostfixTail ExprTail
                        | LValueOrExprTail ;
 LValueOrExprTail     ::= '.' 'Ident' LValueOrCallTail
-                       | '[' Expr ']' LValueOrExprTail
+                       | '[' Expr (',' Expr)* ']' LValueOrExprTail
                        | AssignOp Expr
                        | '?' PostfixTail ExprTail
                        | ExprTail ;
 AssignOp             ::= '<-' | '+=' | '-=' ;
 
-(* === Patterns (paths, dot-shorthand variants, tuples, record fields, or-patterns) === *)
+(* === Patterns (paths, dot-shorthand variants, tuples, record fields with trailing '..', or-patterns) === *)
 Pattern              ::= PatternAtom ('|' PatternAtom)* ;
 PatternAtom          ::= 'Ident' PathTailOpt ('(' PatternArgList? ')')?
                        | NonIdentPatternAtom ;
@@ -198,7 +201,8 @@ TuplePatternInner    ::= Pattern TuplePatternRest ;
 TuplePatternRest     ::= (',' TuplePatternMore)? ;
 TuplePatternMore     ::= TuplePatternInner? ;
 
-PatternArgList       ::= PatternArg PatternArgListTail ;
+PatternArgList       ::= PatternArg PatternArgListTail
+                       | '..' ','? ;
 PatternArgListTail   ::= (',' PatternArgListMore)? ;
 PatternArgListMore   ::= PatternArgList? ;
 PatternArg           ::= 'Ident' PatternArgAfterIdent
@@ -206,20 +210,20 @@ PatternArg           ::= 'Ident' PatternArgAfterIdent
 PatternArgAfterIdent ::= ':' Pattern
                        | PathTailOpt ('(' PatternArgList? ')')? ('|' PatternAtom)* ;
 
-(* === Expressions (Pratt precedence ladder + pipeline |> + structured control expressions) === *)
-Expr                 ::= Pipeline ;
-Pipeline             ::= LogicOr ('|>' LogicOr)* ;
+(* === Expressions (Pratt precedence ladder + pipeline |> above comparisons + non-associative comparisons) === *)
+Expr                 ::= LogicOr ;
 LogicOr              ::= LogicAnd ('||' LogicAnd)* ;
 LogicAnd             ::= Equality ('&&' Equality)* ;
-Equality             ::= Comparison (('==' | '!=') Comparison)* ;
-Comparison           ::= Range (('<' | '<=' | '>' | '>=') Range)* ;
+Equality             ::= Comparison (('==' | '!=') Comparison)? ;
+Comparison           ::= Pipeline (('<' | '<=' | '>' | '>=') Pipeline)? ;
+Pipeline             ::= Range ('|>' Range)* ;
 Range                ::= Additive (('..' | '..=') Additive)? ;
 Additive             ::= Multiplicative (('+' | '-') Multiplicative)* ;
 Multiplicative       ::= Unary (('*' | '/' | '%') Unary)* ;
 Unary                ::= ('!' | '-') Unary
                        | Postfix ;
 Postfix              ::= Primary PostfixTail ;
-PostfixTail          ::= ('.' 'Ident' ('(' ArgList? ')')? | '[' Expr ']' | '?')* ;
+PostfixTail          ::= ('.' 'Ident' ('(' ArgList? ')')? | '[' Expr (',' Expr)* ']' | '?')* ;
 
 Primary                         ::= 'Ident' ('(' ArgList? ')')?
                                   | '(' TupleExprInner? ')'
@@ -239,15 +243,15 @@ NonIdentNonWhenNonParenPrimary  ::= Literal
 
 NonIdentStmtExpr     ::= NonIdentNonWhenPrimary PostfixTail ExprTail
                        | ('!' | '-') Unary ExprTail ;
-ExprTail             ::= MultTail AddTail RangeTail CompTail EqTail AndTail OrTail PipeTail ;
+ExprTail             ::= MultTail AddTail RangeTail PipeTail CompTail EqTail AndTail OrTail ;
 MultTail             ::= (('*' | '/' | '%') Unary)* ;
 AddTail              ::= (('+' | '-') Multiplicative)* ;
 RangeTail            ::= (('..' | '..=') Additive)? ;
-CompTail             ::= (('<' | '<=' | '>' | '>=') Range)* ;
-EqTail               ::= (('==' | '!=') Comparison)* ;
+PipeTail             ::= ('|>' Range)* ;
+CompTail             ::= (('<' | '<=' | '>' | '>=') Pipeline)? ;
+EqTail               ::= (('==' | '!=') Comparison)? ;
 AndTail              ::= ('&&' Equality)* ;
 OrTail               ::= ('||' LogicAnd)* ;
-PipeTail             ::= ('|>' LogicOr)* ;
 
 WhenExpr             ::= 'when' Expr Block 'else' (WhenExpr | Block) ;
 MatchExpr            ::= 'match' Expr '{' 'Newline'* MatchArmList '}' ;
@@ -281,11 +285,18 @@ ArgListMore          ::= ArgList? ;
 Arg                  ::= '..' Expr
                        | Expr (':' Expr)? ;
 
-(* === Lexical Literal Terminals (exact DecLit, DurationLit with 'min', zero FloatLit) === *)
+(* === Lexical Literal Terminals (exact DecLit/SciLit, DurationLit with 'min', zero FloatLit) === *)
 Literal              ::= 'IntLit'
                        | 'DecLit'
+                       | 'HexLit'
+                       | 'BinLit'
+                       | 'OctLit'
+                       | 'SciLit'
                        | 'DurationLit'
                        | 'UnitSuffix'
                        | 'StrLit'
+                       | 'RawStrLit'
+                       | 'ByteStrLit'
+                       | 'TripleStrLit'
                        | 'true'
                        | 'false' ;

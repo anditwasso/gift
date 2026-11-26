@@ -6,6 +6,10 @@
 //!
 //! Provides a strictly deterministic, zero-`unsafe` static registry of:
 //! - Auto-imported `std.prelude` types, constructors, and coherent effects
+//! - Canonical P1 core prelude symbols (`CORE_P1_PRELUDE_SYMBOLS`) eliminating
+//!   repetitive top-of-file `bind` boilerplate in `.gift` sources
+//! - Zero-keyword deterministic bounded iteration method combinators
+//!   (`DETERMINISTIC_ITER_COMBINATORS`)
 //! - All 30 canonical `std.*` modules plus `std.ffi` and `std.test` helpers
 //! - Layer-2 function signatures (`StdFnSig`) encoding required effect capabilities
 //!   and taint-boundary (`returns_untrusted`) contracts.
@@ -126,6 +130,42 @@ pub const STD_PRELUDE_SYMBOLS: [&str; 35] = [
     "Display",
     "Debug",
     "Into",
+];
+
+/// Canonical P1 core auto-imported prelude symbols available in every `.gift`
+/// source file without repetitive top-of-file `bind` import boilerplate.
+///
+/// Scoped authority effects (`Db`, `Http`, `Clock`, `Ai`, `Ffi`, etc.) remain
+/// strictly excluded and require explicit capability imports.
+pub const CORE_P1_PRELUDE_SYMBOLS: [&str; 9] = [
+    "Untrusted",
+    "Outcome",
+    "Option",
+    "Result",
+    "Decimal",
+    "HalfEven",
+    "Text",
+    "Bytes",
+    "Unit",
+];
+
+/// Zero-keyword deterministic bounded iteration method combinators registered on
+/// Gift iterators and ranges:
+/// - `.rev()`
+/// - `.step(n)`
+/// - `.indexed()`
+/// - `.take(n)`
+/// - `.filter(...)`
+/// - `.map(...)`
+/// - `.fold(...)`
+pub const DETERMINISTIC_ITER_COMBINATORS: [&str; 7] = [
+    "rev",
+    "step",
+    "indexed",
+    "take",
+    "filter",
+    "map",
+    "fold",
 ];
 
 /// Complete static table of canonical `std.*`, `std.ffi`, and `std.test` function signatures.
@@ -349,6 +389,30 @@ pub fn is_prelude_symbol(symbol: &str) -> bool {
     std_prelude_symbols().contains(symbol)
 }
 
+/// Returns the deterministic set of P1 core auto-imported prelude symbols.
+pub fn core_p1_prelude_symbols() -> BTreeSet<&'static str> {
+    CORE_P1_PRELUDE_SYMBOLS.iter().copied().collect()
+}
+
+/// Returns `true` if `name` is a canonical P1 core prelude symbol auto-imported
+/// without explicit `bind` statements.
+pub fn is_core_prelude_symbol(name: &str) -> bool {
+    CORE_P1_PRELUDE_SYMBOLS.iter().any(|&symbol| symbol == name)
+}
+
+/// Returns the deterministic set of zero-keyword bounded iteration combinators.
+pub fn deterministic_iter_combinators() -> BTreeSet<&'static str> {
+    DETERMINISTIC_ITER_COMBINATORS.iter().copied().collect()
+}
+
+/// Returns `true` if `name` is a registered zero-keyword deterministic bounded
+/// iteration method combinator (`rev`, `step`, `indexed`, `take`, `filter`, `map`, `fold`).
+pub fn is_deterministic_iter_combinator(name: &str) -> bool {
+    DETERMINISTIC_ITER_COMBINATORS
+        .iter()
+        .any(|&combinator| combinator == name)
+}
+
 /// Builds the complete deterministic flat `BTreeMap` index of `(module, name) -> StdFnSig`.
 pub fn std_fn_registry() -> BTreeMap<(&'static str, &'static str), StdFnSig> {
     let mut registry = BTreeMap::new();
@@ -530,6 +594,75 @@ mod tests {
         assert!(!is_prelude_symbol("Ai"));
         assert!(!is_prelude_symbol("Ffi"));
         assert!(!is_prelude_symbol("Clock"));
+    }
+
+    #[test]
+    fn core_p1_prelude_symbols_are_complete_unique_and_pure() {
+        let symbols = core_p1_prelude_symbols();
+        assert_eq!(CORE_P1_PRELUDE_SYMBOLS.len(), 9);
+        assert_eq!(symbols.len(), CORE_P1_PRELUDE_SYMBOLS.len());
+
+        for expected in [
+            "Untrusted",
+            "Outcome",
+            "Option",
+            "Result",
+            "Decimal",
+            "HalfEven",
+            "Text",
+            "Bytes",
+            "Unit",
+        ] {
+            assert!(
+                is_core_prelude_symbol(expected),
+                "missing core P1 prelude symbol: {expected}"
+            );
+            assert!(symbols.contains(expected));
+        }
+
+        let owned = String::from("Decimal");
+        assert!(is_core_prelude_symbol(&owned));
+
+        for rejected in ["Db", "Http", "Ai", "Ffi", "Clock", "decimal", "HashMap", ""] {
+            assert!(
+                !is_core_prelude_symbol(rejected),
+                "unexpected core P1 prelude symbol accepted: {rejected}"
+            );
+        }
+    }
+
+    #[test]
+    fn deterministic_iter_combinators_cover_zero_keyword_methods() {
+        let combinators = deterministic_iter_combinators();
+        assert_eq!(DETERMINISTIC_ITER_COMBINATORS.len(), 7);
+        assert_eq!(combinators.len(), DETERMINISTIC_ITER_COMBINATORS.len());
+
+        for expected in ["rev", "step", "indexed", "take", "filter", "map", "fold"] {
+            assert!(
+                is_deterministic_iter_combinator(expected),
+                "missing deterministic iter combinator: {expected}"
+            );
+            assert!(combinators.contains(expected));
+        }
+
+        let owned = String::from("indexed");
+        assert!(is_deterministic_iter_combinator(&owned));
+
+        for rejected in [
+            "while",
+            "loop",
+            "par_iter",
+            "unbounded",
+            "for_each",
+            "REV",
+            ".rev",
+            "",
+        ] {
+            assert!(
+                !is_deterministic_iter_combinator(rejected),
+                "unexpected iter combinator accepted: {rejected}"
+            );
+        }
     }
 
     #[test]

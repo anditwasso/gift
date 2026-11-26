@@ -8,6 +8,7 @@
 - **SSOT 权威交叉索引**：
   - **语言宪法、冻结数值与 P-1 零重载 22 词拐点（`ADR-072`）**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
   - **边缘边界锁定、字典序帕累托理论与 `EB-2` 混合自举分区（`ADR-073`）**：[`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)
+  - **全局语法精炼、人机 LSP 帕累托与十域意图图谱（`ADR-074`）**：[`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) · [`docs/guides/GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md`](../guides/GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md)
   - **16 格证明矩阵（`G-01`..`G-20`）、30 门理论（`T-01`..`T-30`）与 Token 经济学**：[`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)
   - **实时指标与仓库验证快照**：[`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)
   - **表层词法、语法与 Wall 2 规范**：[`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md) · [`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md) · [`docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md`](../spec/M6_UI_CLIENT_BOUNDARY_PASS5.md) · [`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
@@ -133,6 +134,7 @@ Gift v1.0 的全部编译、静态分析、形式化证明核验、虚拟机执�
 依据正交四层信息架构，本工程实现蓝图 **MUST NOT** 复写归属 `docs/spec/` 的关键词主表、文法产生式清单、运算符优先级表、证明矩阵或 Token 经济学主表：
 
 - **P-1 零重载 22 词拐点（`ADR-072`）**：全部面向用户的表层语法、关键词分区、单一 `{ ... }` 块定界、严格 `LValue` 跃迁（`<-`/`+=`/`-=`）与零 `@`/`;`/`/*` 词法规则均由 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)、[`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md) 与 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 规范性拥有，并由 [`proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`](../../proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean) 提供机器核验的 LL(1) 零冲突证明。
+- **全局语法精炼与统一预导入符号源（`ADR-074`）**：在维持 P-1 零重载 22 词表与 0 冲突 LL(1) 文法约束的前提下，6 项三方双赢表层语法精炼、`CORE_P1_PRELUDE_SYMBOLS` 唯一预导入符号清单及十域意图示范分别由 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 与 [`docs/guides/GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md`](../guides/GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md) 规范性拥有，并在 Stage 0–2 脱糖与前端解析层落位（不扩充 Wall 2 TCB）。
 - **16 格证明矩阵、30 门理论与 Token 经济学**：唯一归属 [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
 - **实时定量指标与验证快照**：唯一归属 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)。
 - **内部兼容 IR 边界**：`crates/gift-v1-frontend/src/lib.rs` 中仍保留的 7 项历史内部解析形式仅作为降级过渡期的 `[INTERNAL COMPATIBILITY IR]`，**MUST NOT** 对外暴露为第二套用户语言（见 **§8**）。
@@ -372,3 +374,7 @@ Zone A 与 `#![no_std]` 目标禁止堆分配闭包与特征对象虚表。`spin
 | **`std/` 核心 7 模块** | [`std/README.md`](../../std/README.md) | 已落地采用 P-1 零重载 22 词语法编写的核心 7 模块标准库源码，并纳入 `scripts/check_examples_p1.py` 全仓正向 `.gift` 零违规门禁。 |
 | **`compiler/` 混合自举源码** | [`compiler/README.md`](../../compiler/README.md) | 已落地遵循 `EB-2` 三区切分（`ADR-073`）的 `.gift` 混合自举源码，同步纳入 `scripts/check_examples_p1.py` 静态门禁校验。 |
 | **`Gift-Eval-50` 套件** | [`tests/eval/README.md`](../../tests/eval/README.md) | 已建立 `Gift-Eval-50` 端到端评测套件，用于系统化回归评估单主干编译、形式化验证、证明级诊断与代码生成质量。 |
+### 9.1 `ADR-074` 语法升级与常驻 LSP 联想恢复索引
+
+- **`ADR-074` 语法精炼与十域图谱索引**：6 项人类/AI/编译器三方双赢表层语法优化在 Stage 0–2（`unified_lexer.rs`、`unified_cst.rs`、`surface_desugarer.rs`）完成规范化降级，保持 P-1 零重载 22 词表、LL(1) 零冲突及零 Wall 2 TCB 扩充；完整裁决与十域范式见 [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 与 [`docs/guides/GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md`](../guides/GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md)。
+- **常驻 LSP 联想、容错恢复与有界内存索引**：`giftc lsp`（`crates/gift-cli/src/lsp/server.rs`）结合 `error_recovering_cst` 与增量 Salsa/`GFI1` 缓存实现编辑态容错恢复与实时符号联想补全，直接共享前端唯一预导入符号表 `CORE_P1_PRELUDE_SYMBOLS`，并对文档缓存与诊断索引实施显式有界内存回收；工具链规约见 [`docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)，双向需求追溯见 [`docs/governance/REQUIREMENTS_TRACEABILITY_MATRIX.md`](../governance/REQUIREMENTS_TRACEABILITY_MATRIX.md)（`GIFT-REQ-SYN-04`、`GIFT-REQ-LSP-01`、`GIFT-REQ-STD-01`）。

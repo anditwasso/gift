@@ -2,7 +2,7 @@
 
 本目录维护 Gift 项目现行生效的架构决策记录（Architecture Decision Records, ADR），并将已被后继裁决取代的历史 ADR 物理隔离至 [`superseded/`](./superseded/) 子目录。新增或修订 ADR 须使用 [`ADR-000_TEMPLATE.md`](./ADR-000_TEMPLATE.md)；历史代际 `ADR-001..ADR-055` 的演进脉络与取代链见 [`ADR_LINEAGE_MASTER.md`](./ADR_LINEAGE_MASTER.md)。
 
-## 1. 现行生效 ADR 索引（Active ADRs，15 份）
+## 1. 现行生效 ADR 索引（Active ADRs，16 份）
 
 | 编号 | 文件名 | 裁决主题 | 代际 | 状态 |
 | :--- | :--- | :--- | :---: | :---: |
@@ -21,6 +21,7 @@
 | `ADR-070` | [`ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md`](./ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) | 历史兼容模块退役完成与实现阶段准入裁决 | Gen 6 | `accepted` |
 | `ADR-072` | [`ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md`](./ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) | P-1 零重载 22 关键字自举拐点、正交四层零漂移信息架构、四阶段闭环研发管线与无限空间全局帕累托最优框架 | Gen 6 | `accepted` |
 | `ADR-073` | [`ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md`](./ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) | 词典序约束多目标帕累托统一理论、双半圆证伪闭环与三大边缘边界锁定（EB-1 / EB-2 / EB-3） | Gen 6 | `accepted` |
+| `ADR-074` | [`ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md`](./ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) | 全域语法精炼、人/AI/LSP 三方严格帕雷托化简、伪优雅陷阱台账与全球生态迁移硬边界 | Gen 6 | `accepted` |
 
 ## 2. 已取代历史 ADR 归档索引（`superseded/` Historical ADRs，3 份）
 

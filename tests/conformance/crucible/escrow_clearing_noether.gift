@@ -1,9 +1,7 @@
 // Self-Host Crucible #3: Multi-Party Escrow Clearing with Units, Taint, Conservation & Timeout
-// P-1 Zero-Overload 22-Keyword Self-Hosting Syntax: `bind`, `unit USD`, `type` ADT/entity, `port`,
-// `fn`, `when`/`else`, `always`/`keep`/`never`, `Untrusted<USD>`, `round(..., HalfEven)`, `within 3s`, `Outcome<T, E>`.
-
-bind std.decimal.HalfEven
-bind std.security.Untrusted
+// P-1 Zero-Overload 22-Keyword Self-Hosting Syntax with Default Prelude (`Untrusted`, `Outcome`, `HalfEven`):
+// `unit USD`, `type` ADT/entity, `port`, `fn`, `bind`, `check ... else .Variant`, `when`/`else`,
+// `always`/`keep`/`never`, `round(..., HalfEven)`, `within 3s`.
 
 unit USD
 
@@ -38,12 +36,10 @@ type Escrow {
 
   fn settle(raw_amt: Untrusted<USD>) -> Outcome<Text, EscrowError> {
     bind amt = verify_positive(raw_amt)?
-    check status == .Open else { Err(.EscrowClosed)? }
+    check status == .Open else .EscrowClosed
     bind cut = _calc_fee(amt)
     bind total_debit = amt + cut
-    check 0USD < total_debit && total_debit <= buyer else {
-      Err(.InsufficientFunds(available: buyer, required: total_debit))?
-    }
+    check 0USD < total_debit && total_debit <= buyer else .InsufficientFunds(available: buyer, required: total_debit)
 
     buyer -= total_debit
     seller += amt

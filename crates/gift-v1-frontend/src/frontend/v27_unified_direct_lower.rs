@@ -1,8 +1,8 @@
-// @spec(SPEC-M4) @adr(ADR-072, ADR-073)
+// @spec(SPEC-M4) @adr(ADR-072, ADR-073, ADR-074)
 #![forbid(unsafe_code)]
 
 
-//! Gift v2.4+ CST -> HIR / Rust-0 IR 直接降级器（对齐 ADR-072 / ADR-073，承接 ADR-063 / ADR-064）。
+//! Gift v2.4+ CST -> HIR / Rust-0 IR 直接降级器（对齐 ADR-072 / ADR-073 / ADR-074，承接 ADR-063 / ADR-064）。
 //!
 //! EB-2 混合自举三区路由契约（ADR-073）：
 //! - `ZoneACoreM0`（`core_m0`）：无动态堆、无宿主 FFI 的确定性纯核；
@@ -825,21 +825,49 @@ impl DirectLowerer {
                 within,
                 else_block,
                 span,
+                ..
             } => {
                 let hir_cond = self.lower_expr(cond);
                 let hir_within = within.as_ref().map(|e| self.lower_expr(e));
-                let hir_else = self.lower_block(else_block);
-                // 强制校验：check cond else { e : Never }
-                if !hir_else.ty.is_never() {
-                    self.diagnostics.push(LowerDiagnostic {
-                        code: "E-TYP-GUARD-MUST-BE-NEVER",
-                        message: format!(
-                            "`check ... else {{ ... }}` 的 else 分支必须发散为 `Never`，实际类型为 `{}`",
-                            hir_else.ty.to_rust0()
-                        ),
-                        span: *span,
-                    });
-                }
+                let hir_else = if let Some((variant_name, variant_args)) =
+                    extract_leading_dot_check_variant(else_block)
+                {
+                    // ADR-074：`check cond else .Variant(...)` 自动脱糖为发散的
+                    // `when !cond { return Outcome::Fail(.Variant(...)) }`。
+                    let lowered_args = self.lower_args(variant_args);
+                    let variant_hir = HirExpr {
+                        kind: HirExprKind::Construct {
+                            type_name: variant_name.to_string(),
+                            fields: lowered_args,
+                        },
+                        ty: HirType::Named(variant_name.to_string(), Vec::new()),
+                    };
+                    let fail_call = HirExpr {
+                        kind: HirExprKind::Call {
+                            callee: "Outcome::Fail".to_string(),
+                            args: vec![(None, variant_hir)],
+                        },
+                        ty: HirType::Never,
+                    };
+                    HirBlock {
+                        stmts: vec![HirStmt::Expr(fail_call)],
+                        ty: HirType::Never,
+                    }
+                } else {
+                    let block = self.lower_block(else_block);
+                    // 强制校验：check cond else { e : Never }
+                    if !block.ty.is_never() {
+                        self.diagnostics.push(LowerDiagnostic {
+                            code: "E-TYP-GUARD-MUST-BE-NEVER",
+                            message: format!(
+                                "`check ... else {{ ... }}` 的 else 分支必须发散为 `Never`，实际类型为 `{}`",
+                                block.ty.to_rust0()
+                            ),
+                            span: *span,
+                        });
+                    }
+                    block
+                };
                 (
                     HirStmt::Check {
                         cond: hir_cond,
@@ -1277,6 +1305,17 @@ impl DirectLowerer {
             Expr::Construct {
                 type_name, args, ..
             } => {
+                // ADR-074：前导点枚举变体 `.Variant(...)` 不受 `unit` 字段序约束，直接降级透传。
+                if type_name.starts_with('.') {
+                    let fields = self.lower_args(args);
+                    return HirExpr {
+                        kind: HirExprKind::Construct {
+                            type_name: type_name.clone(),
+                            fields,
+                        },
+                        ty: HirType::Named(type_name.clone(), Vec::new()),
+                    };
+                }
                 // 位置实参必须解析为声明字段名：Rust 结构体初始化不接受 `_0: ..` 占位。
                 let declared: Vec<String> = self
                     .unit_field_order
@@ -1393,21 +1432,30 @@ impl DirectLowerer {
                     ty,
                 }
             }
-            Expr::Index { target, index, .. } => {
-                let ht = self.lower_expr(target);
-                let hi = self.lower_expr(index);
-                let ty = match &ht.ty {
-                    HirType::List(e) => (**e).clone(),
-                    HirType::Map(_, v) => (**v).clone(),
-                    _ => HirType::Unknown,
-                };
-                HirExpr {
-                    kind: HirExprKind::Index {
-                        target: Box::new(ht),
-                        index: Box::new(hi),
-                    },
-                    ty,
+            Expr::Index {
+                target,
+                index,
+                extra_indices,
+                ..
+            } => {
+                // ADR-074：多维数组索引 `m[i, j, ...]` 降级为嵌套确定性 `HirExprKind::Index`。
+                let mut acc = self.lower_expr(target);
+                for dim_expr in std::iter::once(index.as_ref()).chain(extra_indices.iter()) {
+                    let hi = self.lower_expr(dim_expr);
+                    let ty = match &acc.ty {
+                        HirType::List(e) => (**e).clone(),
+                        HirType::Map(_, v) => (**v).clone(),
+                        _ => HirType::Unknown,
+                    };
+                    acc = HirExpr {
+                        kind: HirExprKind::Index {
+                            target: Box::new(acc),
+                            index: Box::new(hi),
+                        },
+                        ty,
+                    };
                 }
+                acc
             }
             Expr::ListLit { elements, .. } => {
                 let elems: Vec<HirExpr> = elements.iter().map(|e| self.lower_expr(e)).collect();
@@ -1447,6 +1495,20 @@ impl DirectLowerer {
             }
             Expr::When(w) => self.lower_when(w),
             Expr::Match(m) => self.lower_match_checked(m),
+            Expr::IncompleteMemberAccess { base, .. } => {
+                let hr = self.lower_expr(base);
+                HirExpr {
+                    kind: HirExprKind::FieldAccess {
+                        receiver: Box::new(hr),
+                        field: String::new(),
+                    },
+                    ty: HirType::Unknown,
+                }
+            }
+            Expr::IncompleteLeadingDotVariant { .. } => HirExpr {
+                kind: HirExprKind::Wildcard,
+                ty: HirType::Unknown,
+            },
         }
     }
 
@@ -2105,14 +2167,18 @@ fn fmt_pattern(pat: &HirPattern) -> String {
         HirPattern::Literal(l) => fmt_pattern_literal(l),
         HirPattern::Ident(n) => n.clone(),
         HirPattern::Construct { name, fields } => {
-            let parts: Vec<String> = fields
-                .iter()
-                .map(|(k, sub)| match sub {
-                    Some(p) => format!("{}: {}", k, fmt_pattern(p)),
-                    None => k.clone(),
-                })
-                .collect();
-            format!("{} {{ {} }}", name, parts.join(", "))
+            if fields.is_empty() {
+                format!("{name} {{ .. }}")
+            } else {
+                let parts: Vec<String> = fields
+                    .iter()
+                    .map(|(k, sub)| match sub {
+                        Some(p) => format!("{}: {}", k, fmt_pattern(p)),
+                        None => k.clone(),
+                    })
+                    .collect();
+                format!("{} {{ {} }}", name, parts.join(", "))
+            }
         }
     }
 }
@@ -2243,7 +2309,11 @@ fn fmt_expr(expr: &HirExpr) -> String {
         }
         HirExprKind::Call { callee, args } => {
             let parts: Vec<String> = args.iter().map(|(_, e)| fmt_expr(e)).collect();
-            format!("{}({})", callee, parts.join(", "))
+            if callee == "Outcome::Fail" {
+                format!("return Outcome::Fail({})", parts.join(", "))
+            } else {
+                format!("{}({})", callee, parts.join(", "))
+            }
         }
         HirExprKind::Construct { type_name, fields } => {
             let parts: Vec<String> = fields
@@ -2896,10 +2966,28 @@ fn lower_cst_expr_to_core(expr: &Expr) -> crate::Expr {
             target: Box::new(lower_cst_expr_to_core(receiver)),
             field: field.clone(),
         },
-        Expr::Index { target, index, .. } => crate::Expr::Call {
-            name: "__index".to_string(),
-            args: vec![lower_cst_expr_to_core(target), lower_cst_expr_to_core(index)],
-        },
+        Expr::Index {
+            target,
+            index,
+            extra_indices,
+            ..
+        } => {
+            // ADR-074：多维数组索引 `m[i, j, ...]` 确定性降级为嵌套 `__index` 表达式。
+            let mut acc = crate::Expr::Call {
+                name: "__index".to_string(),
+                args: vec![
+                    lower_cst_expr_to_core(target),
+                    lower_cst_expr_to_core(index),
+                ],
+            };
+            for extra in extra_indices {
+                acc = crate::Expr::Call {
+                    name: "__index".to_string(),
+                    args: vec![acc, lower_cst_expr_to_core(extra)],
+                };
+            }
+            acc
+        }
         Expr::ListLit { elements, .. } => crate::Expr::Call {
             name: "__list".to_string(),
             args: elements.iter().map(lower_cst_expr_to_core).collect(),
@@ -2917,6 +3005,14 @@ fn lower_cst_expr_to_core(expr: &Expr) -> crate::Expr {
         },
         Expr::When(w) => lower_cst_when_to_core(w),
         Expr::Match(m) => lower_cst_match_to_core(m),
+        Expr::IncompleteMemberAccess { base, .. } => crate::Expr::FieldAccess {
+            target: Box::new(lower_cst_expr_to_core(base)),
+            field: String::new(),
+        },
+        Expr::IncompleteLeadingDotVariant { .. } => crate::Expr::EnumVariant {
+            enum_name: "_".to_string(),
+            variant: String::new(),
+        },
     }
 }
 
@@ -2928,34 +3024,124 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
     for (idx, stmt) in block.stmts.iter().enumerate() {
         let is_last = idx + 1 == total;
         match stmt {
-            Stmt::Bind(b) => {
-                let name = match &b.pattern {
-                    Pattern::Ident(n, _) => n.clone(),
-                    _ => "_".to_string(),
-                };
-                stmts.push(crate::Stmt::Let {
-                    name,
-                    ty: None,
-                    value: lower_cst_expr_to_core(&b.value),
-                    span: to_core_span(b.span),
-                });
-            }
+            Stmt::Bind(b) => match &b.pattern {
+                Pattern::Ident(n, _) => {
+                    stmts.push(crate::Stmt::Let {
+                        name: n.clone(),
+                        ty: None,
+                        value: lower_cst_expr_to_core(&b.value),
+                        span: to_core_span(b.span),
+                    });
+                }
+                Pattern::Construct {
+                    fields,
+                    has_rest: _,
+                    ..
+                } => {
+                    // ADR-074：构造解构模式（含尾部 `..` 省略字段）确定性透传，仅绑定显式字段。
+                    if fields.is_empty() {
+                        stmts.push(crate::Stmt::Let {
+                            name: "_".to_string(),
+                            ty: None,
+                            value: lower_cst_expr_to_core(&b.value),
+                            span: to_core_span(b.span),
+                        });
+                    } else {
+                        let tmp_name = format!("__pat_{idx}");
+                        stmts.push(crate::Stmt::Let {
+                            name: tmp_name.clone(),
+                            ty: None,
+                            value: lower_cst_expr_to_core(&b.value),
+                            span: to_core_span(b.span),
+                        });
+                        for field in fields {
+                            let bound_name = match &field.binding {
+                                Some(Pattern::Ident(alias, _)) => alias.clone(),
+                                Some(Pattern::Wildcard(_)) => "_".to_string(),
+                                None => field.name.clone(),
+                                _ => field.name.clone(),
+                            };
+                            stmts.push(crate::Stmt::Let {
+                                name: bound_name,
+                                ty: None,
+                                value: crate::Expr::FieldAccess {
+                                    target: Box::new(crate::Expr::Var(tmp_name.clone())),
+                                    field: field.name.clone(),
+                                },
+                                span: to_core_span(field.span),
+                            });
+                        }
+                    }
+                }
+                _ => {
+                    stmts.push(crate::Stmt::Let {
+                        name: "_".to_string(),
+                        ty: None,
+                        value: lower_cst_expr_to_core(&b.value),
+                        span: to_core_span(b.span),
+                    });
+                }
+            },
             Stmt::Check {
                 cond,
                 else_block,
                 span,
                 ..
             } => {
-                stmts.push(crate::Stmt::Expr {
-                    expr: crate::Expr::If {
-                        cond: Box::new(lower_cst_expr_to_core(cond)),
-                        then_expr: Box::new(crate::Expr::BoolLit(true)),
-                        else_expr: Box::new(crate::Expr::Block(lower_cst_block_to_core(
-                            else_block,
-                        ))),
-                    },
-                    span: to_core_span(*span),
-                });
+                if let Some((variant_name, variant_args)) =
+                    extract_leading_dot_check_variant(else_block)
+                {
+                    // ADR-074：`check cond else .Variant(...)` 自动脱糖为
+                    // `when !cond { return Outcome::Fail(.Variant(...)) }`。
+                    let variant_expr = if variant_args.is_empty() {
+                        crate::Expr::EnumVariant {
+                            enum_name: "_".to_string(),
+                            variant: variant_name.trim_start_matches('.').to_string(),
+                        }
+                    } else {
+                        crate::Expr::Call {
+                            name: variant_name.to_string(),
+                            args: lower_cst_call_args_to_core(variant_args),
+                        }
+                    };
+                    let outcome_fail = crate::Expr::Call {
+                        name: "Outcome::Fail".to_string(),
+                        args: vec![variant_expr],
+                    };
+                    let check_span = to_core_span(*span);
+                    stmts.push(crate::Stmt::Expr {
+                        expr: crate::Expr::If {
+                            cond: Box::new(crate::Expr::UnaryNot(Box::new(
+                                lower_cst_expr_to_core(cond),
+                            ))),
+                            then_expr: Box::new(crate::Expr::Block(crate::Block {
+                                stmts: vec![crate::Stmt::Return {
+                                    value: outcome_fail,
+                                    span: to_core_span(else_block.span),
+                                }],
+                                tail: None,
+                                span: to_core_span(else_block.span),
+                            })),
+                            else_expr: Box::new(crate::Expr::Block(crate::Block {
+                                stmts: Vec::new(),
+                                tail: None,
+                                span: check_span,
+                            })),
+                        },
+                        span: check_span,
+                    });
+                } else {
+                    stmts.push(crate::Stmt::Expr {
+                        expr: crate::Expr::If {
+                            cond: Box::new(lower_cst_expr_to_core(cond)),
+                            then_expr: Box::new(crate::Expr::BoolLit(true)),
+                            else_expr: Box::new(crate::Expr::Block(lower_cst_block_to_core(
+                                else_block,
+                            ))),
+                        },
+                        span: to_core_span(*span),
+                    });
+                }
             }
             Stmt::For {
                 var,
@@ -3124,6 +3310,44 @@ fn lower_fn_body_src(
     }
 }
 
+
+const ADR074_EVIDENCE_META_CALL: &str = "__evidence_by";
+
+/// 识别 ADR-074 `check cond else .Variant(...)` 在 CST 中的单变体早退块形态。
+fn extract_leading_dot_check_variant(else_block: &Block) -> Option<(&str, &[CallArg])> {
+    if else_block.stmts.len() != 1 {
+        return None;
+    }
+    match &else_block.stmts[0] {
+        Stmt::Expr(Expr::Construct {
+            type_name, args, ..
+        }) if type_name.starts_with('.') => Some((type_name.as_str(), args.as_slice())),
+        _ => None,
+    }
+}
+
+/// 从降级后的 `crate::Program` IR 契约元数据中提取所有不变量 `by Path` 证据槽（ADR-074）。
+pub fn extract_invariant_evidence(program: &crate::Program) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for design in &program.designs {
+        for spec in &design.specs {
+            if let crate::DesignSpecItem::Must(crate::Expr::Call { name, args }) = spec {
+                if name == ADR074_EVIDENCE_META_CALL && args.len() == 3 {
+                    if let (
+                        crate::Expr::StrLit(_kind),
+                        crate::Expr::StrLit(inv_name),
+                        crate::Expr::StrLit(proof_path),
+                    ) = (&args[0], &args[1], &args[2])
+                    {
+                        out.insert(inv_name.clone(), proof_path.clone());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// 将 P-1 `CstProgram` 真实直接降级为规范 `crate::Program`（记录/枚举/函数/效果/状态机不变式）。
 pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<String>> {
     if !cst.diagnostics.is_empty() {
@@ -3206,7 +3430,11 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
                     .map(parse_core_type_str)
                     .unwrap_or_else(|| crate::Type::Named("Unit".to_string()));
                 let effects: BTreeSet<String> = f.effects.iter().cloned().collect();
-                let body = lower_fn_body_src(&f.params, f.ret_type.as_deref(), &f.body_src, span);
+                let body = if !f.body.stmts.is_empty() {
+                    lower_cst_block_to_core(&f.body)
+                } else {
+                    lower_fn_body_src(&f.params, f.ret_type.as_deref(), &f.body_src, span)
+                };
                 program.functions.push(crate::FnDecl {
                     name: f.name.clone(),
                     type_params: Vec::new(),
@@ -3293,11 +3521,27 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
                     InvariantKind::Never => crate::Expr::UnaryNot(Box::new(raw_expr)),
                     InvariantKind::Always | InvariantKind::Keep => raw_expr,
                 };
+                let mut specs = vec![crate::DesignSpecItem::Must(cond)];
+                if let Some(proof_path) = &inv.proof_by {
+                    let kind_tag = match inv.kind {
+                        InvariantKind::Always => "always",
+                        InvariantKind::Keep => "keep",
+                        InvariantKind::Never => "never",
+                    };
+                    specs.push(crate::DesignSpecItem::Must(crate::Expr::Call {
+                        name: ADR074_EVIDENCE_META_CALL.to_string(),
+                        args: vec![
+                            crate::Expr::StrLit(kind_tag.to_string()),
+                            crate::Expr::StrLit(inv.name.clone()),
+                            crate::Expr::StrLit(proof_path.clone()),
+                        ],
+                    }));
+                }
                 program.designs.push(crate::DesignDecl {
                     name: inv.name.clone(),
                     states: Vec::new(),
                     transitions: Vec::new(),
-                    specs: vec![crate::DesignSpecItem::Must(cond)],
+                    specs,
                     span,
                 });
             }
@@ -3577,4 +3821,232 @@ fn compute(x: Int) -> Int { x + 1 }
         assert!(rust0.contains("Order { amount: 0i64 }"));
         assert!(rust0.contains("Phase::Open"));
     }
+    #[test]
+    fn adr074_check_else_variant_desugars_to_when_not_return_outcome_fail() {
+        let src = "\
+fn withdraw(balance: Int, amount: Int) -> Int {
+    check amount > 0 else .InvalidAmount(amount)
+    check balance >= amount else .InsufficientFunds
+    balance - amount
 }
+";
+        let program =
+            lower_p1_source_direct(src).expect("ADR-074 check else .Variant should lower cleanly");
+        assert_eq!(program.functions.len(), 1);
+        let body = &program.functions[0].body;
+        assert_eq!(body.stmts.len(), 2);
+
+        // 第一条：`check amount > 0 else .InvalidAmount(amount)`
+        match &body.stmts[0] {
+            crate::Stmt::Expr {
+                expr:
+                    crate::Expr::If {
+                        cond,
+                        then_expr,
+                        else_expr,
+                    },
+                ..
+            } => {
+                assert!(
+                    matches!(cond.as_ref(), crate::Expr::UnaryNot(_)),
+                    "check cond 必须脱糖为 !cond，实际: {cond:?}"
+                );
+                let crate::Expr::Block(then_blk) = then_expr.as_ref() else {
+                    panic!("then 分支应为 Block");
+                };
+                assert_eq!(then_blk.stmts.len(), 1);
+                match &then_blk.stmts[0] {
+                    crate::Stmt::Return {
+                        value: crate::Expr::Call { name, args },
+                        ..
+                    } => {
+                        assert_eq!(name, "Outcome::Fail");
+                        assert_eq!(args.len(), 1);
+                        assert_eq!(
+                            args[0],
+                            crate::Expr::Call {
+                                name: ".InvalidAmount".to_string(),
+                                args: vec![crate::Expr::Var("amount".to_string())],
+                            }
+                        );
+                    }
+                    other => panic!(
+                        "期望 Return Outcome::Fail(.InvalidAmount(amount))，实际: {other:?}"
+                    ),
+                }
+                assert!(matches!(
+                    else_expr.as_ref(),
+                    crate::Expr::Block(b) if b.stmts.is_empty() && b.tail.is_none()
+                ));
+            }
+            other => panic!("期望脱糖为 If，实际: {other:?}"),
+        }
+
+        // 第二条：`check balance >= amount else .InsufficientFunds`（无参单元变体）
+        match &body.stmts[1] {
+            crate::Stmt::Expr {
+                expr:
+                    crate::Expr::If {
+                        cond, then_expr, ..
+                    },
+                ..
+            } => {
+                assert!(matches!(cond.as_ref(), crate::Expr::UnaryNot(_)));
+                let crate::Expr::Block(then_blk) = then_expr.as_ref() else {
+                    panic!("then 分支应为 Block");
+                };
+                match &then_blk.stmts[0] {
+                    crate::Stmt::Return {
+                        value: crate::Expr::Call { name, args },
+                        ..
+                    } => {
+                        assert_eq!(name, "Outcome::Fail");
+                        assert_eq!(
+                            args,
+                            &vec![crate::Expr::EnumVariant {
+                                enum_name: "_".to_string(),
+                                variant: "InsufficientFunds".to_string(),
+                            }]
+                        );
+                    }
+                    other => panic!(
+                        "期望 Return Outcome::Fail(.InsufficientFunds)，实际: {other:?}"
+                    ),
+                }
+            }
+            other => panic!("期望脱糖为 If，实际: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn adr074_pattern_trailing_rest_passes_through_in_match_and_bind() {
+        let src = "\
+type Order { id: Int, amount: Int, tag: Str }
+fn inspect_order(o: Order) -> Int {
+    bind Order(amount, ..) = o
+    match o {
+        Order(id: oid, ..) => oid + amount
+        Order(..) => 0
+        _ => 0
+    }
+}
+";
+        let program =
+            lower_p1_source_direct(src).expect("ADR-074 trailing `..` pattern should lower cleanly");
+        assert_eq!(program.functions.len(), 1);
+        let body = &program.functions[0].body;
+        // bind Order(amount, ..) = o 解构为临时绑定 + 字段提取，跳过 `..`
+        assert_eq!(body.stmts.len(), 2);
+        assert!(matches!(
+            &body.stmts[1],
+            crate::Stmt::Let {
+                name,
+                value: crate::Expr::FieldAccess { field, .. },
+                ..
+            } if name == "amount" && field == "amount"
+        ));
+        match body.tail.as_deref() {
+            Some(crate::Expr::Match { arms, .. }) => {
+                assert_eq!(arms.len(), 3);
+                assert_eq!(arms[0].variant, "Order");
+                assert_eq!(arms[1].variant, "Order");
+                assert_eq!(arms[2].variant, "_");
+            }
+            other => panic!("期望尾部 Match 表达式，实际: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn adr074_multidim_index_lowers_to_nested_deterministic_index() {
+        let src = "\
+fn read_cell(m: [[Int]], i: Int, j: Int) -> Int {
+    m[i, j]
+}
+fn read_cube(c: [[[Int]]], x: Int, y: Int, z: Int) -> Int {
+    c[x, y + 1, z]
+}
+";
+        let program =
+            lower_p1_source_direct(src).expect("ADR-074 multi-dim index should lower cleanly");
+        assert_eq!(program.functions.len(), 2);
+
+        // m[i, j] -> __index(__index(m, i), j)
+        let expected_2d = crate::Expr::Call {
+            name: "__index".to_string(),
+            args: vec![
+                crate::Expr::Call {
+                    name: "__index".to_string(),
+                    args: vec![
+                        crate::Expr::Var("m".to_string()),
+                        crate::Expr::Var("i".to_string()),
+                    ],
+                },
+                crate::Expr::Var("j".to_string()),
+            ],
+        };
+        assert_eq!(program.functions[0].body.tail.as_deref(), Some(&expected_2d));
+
+        // c[x, y + 1, z] -> __index(__index(__index(c, x), y + 1), z)
+        let expected_3d = crate::Expr::Call {
+            name: "__index".to_string(),
+            args: vec![
+                crate::Expr::Call {
+                    name: "__index".to_string(),
+                    args: vec![
+                        crate::Expr::Call {
+                            name: "__index".to_string(),
+                            args: vec![
+                                crate::Expr::Var("c".to_string()),
+                                crate::Expr::Var("x".to_string()),
+                            ],
+                        },
+                        crate::Expr::BinOp {
+                            op: crate::BinOp::Add,
+                            lhs: Box::new(crate::Expr::Var("y".to_string())),
+                            rhs: Box::new(crate::Expr::IntLit(1)),
+                        },
+                    ],
+                },
+                crate::Expr::Var("z".to_string()),
+            ],
+        };
+        assert_eq!(program.functions[1].body.tail.as_deref(), Some(&expected_3d));
+    }
+
+    #[test]
+    fn adr074_invariant_by_proof_evidence_preserved_in_program_metadata() {
+        let src = "\
+always non_negative { 1 >= 0 } by LedgerProof.NonNegative
+keep conservation { 2 + 3 == 5 } by Proof.Conservation
+never negative_bal by Safety.NoUnderflow { 0 < 0 }
+always plain_inv { true }
+";
+        let program = lower_p1_source_direct(src)
+            .expect("ADR-074 invariant `by Path` should lower cleanly");
+        assert_eq!(program.designs.len(), 4);
+        assert_eq!(program.designs[0].name, "non_negative");
+        assert_eq!(program.designs[0].specs.len(), 2);
+        assert_eq!(program.designs[1].name, "conservation");
+        assert_eq!(program.designs[1].specs.len(), 2);
+        assert_eq!(program.designs[2].name, "negative_bal");
+        assert_eq!(program.designs[2].specs.len(), 2);
+        assert_eq!(program.designs[3].name, "plain_inv");
+        assert_eq!(program.designs[3].specs.len(), 1);
+
+        let evidence = super::extract_invariant_evidence(&program);
+        assert_eq!(
+            evidence.get("non_negative").map(String::as_str),
+            Some("LedgerProof.NonNegative")
+        );
+        assert_eq!(
+            evidence.get("conservation").map(String::as_str),
+            Some("Proof.Conservation")
+        );
+        assert_eq!(
+            evidence.get("negative_bal").map(String::as_str),
+            Some("Safety.NoUnderflow")
+        );
+        assert!(!evidence.contains_key("plain_inv"));
+    }
+}
+

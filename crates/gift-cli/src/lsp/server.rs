@@ -13,17 +13,88 @@ use std::io::{self, BufRead, Write};
 use std::str::FromStr;
 
 use lsp_types::{
-    Diagnostic, DiagnosticSeverity, Hover, HoverContents, HoverProviderCapability,
-    InitializeResult, InlayHint, InlayHintKind, InlayHintLabel, InlayHintTooltip, Location,
-    MarkupContent, MarkupKind, NumberOrString, OneOf, Position, PublishDiagnosticsParams, Range,
-    ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit,
-    Uri,
+    CompletionItem, CompletionItemKind, CompletionOptions, Diagnostic, DiagnosticSeverity,
+    Documentation, Hover, HoverContents, HoverProviderCapability, InitializeResult, InlayHint,
+    InlayHintKind, InlayHintLabel, InlayHintTooltip, Location, MarkupContent, MarkupKind,
+    NumberOrString, OneOf, Position, PublishDiagnosticsParams, Range, ServerCapabilities,
+    ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit, Uri,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 
 /// Maximum allowed incoming LSP message body size (16 MiB).
 pub const MAX_LSP_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Maximum number of historical revision snapshots retained per document in `IncrementalLspDb`.
+pub const MAX_REVISION_HISTORY: usize = 64;
+
+/// Maximum number of simultaneously open documents retained in `IncrementalLspDb` (LRU eviction).
+pub const MAX_OPEN_DOCUMENTS: usize = 512;
+
+/// Kind of a deterministic IDE completion candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum LspCompletionKind {
+    Field,
+    Method,
+    EnumMember,
+    Keyword,
+    Type,
+}
+
+/// A single deterministic completion item produced by `IncrementalLspDb::complete_at_position`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LspCompletionItem {
+    pub label: String,
+    pub kind: LspCompletionKind,
+    pub detail: String,
+    pub insert_text: String,
+    pub documentation: Option<String>,
+}
+
+impl LspCompletionItem {
+    pub fn new(
+        label: impl Into<String>,
+        kind: LspCompletionKind,
+        detail: impl Into<String>,
+        insert_text: impl Into<String>,
+        documentation: Option<String>,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            kind,
+            detail: detail.into(),
+            insert_text: insert_text.into(),
+            documentation,
+        }
+    }
+
+    /// Converts this deterministic completion candidate into an LSP 3.17 `CompletionItem`.
+    pub fn into_lsp_types(self) -> CompletionItem {
+        let kind = match self.kind {
+            LspCompletionKind::Field => CompletionItemKind::FIELD,
+            LspCompletionKind::Method => CompletionItemKind::METHOD,
+            LspCompletionKind::EnumMember => CompletionItemKind::ENUM_MEMBER,
+            LspCompletionKind::Keyword => CompletionItemKind::KEYWORD,
+            LspCompletionKind::Type => CompletionItemKind::STRUCT,
+        };
+        CompletionItem {
+            label: self.label,
+            kind: Some(kind),
+            detail: Some(self.detail),
+            documentation: self.documentation.map(Documentation::String),
+            insert_text: Some(self.insert_text),
+            ..CompletionItem::default()
+        }
+    }
+}
+
+/// Bounded historical revision snapshot retained per document in `IncrementalLspDb`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevisionSnapshot {
+    pub revision: u64,
+    pub content_digest: u64,
+    pub interface_digest: u64,
+}
 
 /// A single diagnostic produced for a Gift v1 source document.
 ///
@@ -72,6 +143,10 @@ pub struct IncrementalMetrics {
     pub full_rechecks: u64,
     /// Number of downstream dependent module rechecks triggered by interface changes.
     pub downstream_rechecks: u64,
+    /// Number of documents explicitly closed and freed via `close_document` / `didClose`.
+    pub closed_documents: u64,
+    /// Number of least-recently-used documents evicted when exceeding `MAX_OPEN_DOCUMENTS`.
+    pub evicted_documents: u64,
 }
 
 /// Per-document deterministic query-graph state tracked by `IncrementalLspDb`.
@@ -618,6 +693,14 @@ fn check_single_function(
 /// Uses strictly ordered `BTreeMap` / `BTreeSet` storage (zero `HashMap` / `HashSet`).
 pub struct IncrementalLspDb {
     documents: BTreeMap<String, DocumentQueryState>,
+    /// Bounded per-document revision history (`<= MAX_REVISION_HISTORY` entries per URI).
+    revision_history: BTreeMap<String, Vec<RevisionSnapshot>>,
+    /// Monotonically increasing logical access clock for deterministic LRU eviction.
+    access_clock: u64,
+    /// Maps `uri -> last_access_tick` for O(log N) deterministic LRU updates.
+    lru_uri_to_tick: BTreeMap<String, u64>,
+    /// Maps `last_access_tick -> uri` ordered oldest-first for O(log N) LRU eviction.
+    lru_tick_to_uri: BTreeMap<u64, String>,
     /// Reverse dependency adjacency: `provider_uri -> BTreeSet<dependent_uri>`.
     dependents: BTreeMap<String, BTreeSet<String>>,
     /// Forward dependency adjacency: `dependent_uri -> BTreeSet<provider_uri>`.
@@ -644,6 +727,10 @@ impl IncrementalLspDb {
     pub fn with_checker(check_fn: DocumentCheckFn) -> Self {
         Self {
             documents: BTreeMap::new(),
+            revision_history: BTreeMap::new(),
+            access_clock: 0,
+            lru_uri_to_tick: BTreeMap::new(),
+            lru_tick_to_uri: BTreeMap::new(),
             dependents: BTreeMap::new(),
             dependencies: BTreeMap::new(),
             module_index: BTreeMap::new(),
@@ -687,9 +774,25 @@ impl IncrementalLspDb {
             .insert(provider_uri.to_string());
     }
 
-    /// Removes a closed document and cleans up its dependency edges.
-    pub fn remove_document(&mut self, uri: &str) {
-        self.documents.remove(uri);
+    /// Returns the bounded revision history for a document URI (at most `MAX_REVISION_HISTORY`).
+    pub fn revision_history(&self, uri: &str) -> &[RevisionSnapshot] {
+        self.revision_history
+            .get(uri)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    /// Returns the number of currently open documents retained in the database.
+    pub fn open_document_count(&self) -> usize {
+        self.documents.len()
+    }
+
+    fn purge_document_state(&mut self, uri: &str) -> bool {
+        let existed = self.documents.remove(uri).is_some();
+        self.revision_history.remove(uri);
+        if let Some(old_tick) = self.lru_uri_to_tick.remove(uri) {
+            self.lru_tick_to_uri.remove(&old_tick);
+        }
         if let Some(providers) = self.dependencies.remove(uri) {
             for provider in providers {
                 if let Some(deps) = self.dependents.get_mut(&provider) {
@@ -697,7 +800,88 @@ impl IncrementalLspDb {
                 }
             }
         }
+        self.dependents.remove(uri);
         self.module_index.retain(|_, indexed_uri| indexed_uri != uri);
+        existed
+    }
+
+    fn touch_lru(&mut self, uri: &str) {
+        self.access_clock = self.access_clock.saturating_add(1);
+        let tick = self.access_clock;
+        if let Some(old_tick) = self.lru_uri_to_tick.insert(uri.to_string(), tick) {
+            self.lru_tick_to_uri.remove(&old_tick);
+        }
+        self.lru_tick_to_uri.insert(tick, uri.to_string());
+    }
+
+    fn record_revision(
+        &mut self,
+        uri: &str,
+        revision: u64,
+        content_digest: u64,
+        interface_digest: u64,
+    ) {
+        let history = self.revision_history.entry(uri.to_string()).or_default();
+        history.push(RevisionSnapshot {
+            revision,
+            content_digest,
+            interface_digest,
+        });
+        if history.len() > MAX_REVISION_HISTORY {
+            let excess = history.len() - MAX_REVISION_HISTORY;
+            history.drain(0..excess);
+        }
+    }
+
+    fn evict_lru_if_needed(&mut self) -> Vec<String> {
+        let mut evicted = Vec::new();
+        while self.documents.len() > MAX_OPEN_DOCUMENTS {
+            let Some((_, oldest_uri)) = self.lru_tick_to_uri.pop_first() else {
+                break;
+            };
+            self.lru_uri_to_tick.remove(&oldest_uri);
+            if self.purge_document_state(&oldest_uri) {
+                self.metrics.evicted_documents += 1;
+                evicted.push(oldest_uri);
+            }
+        }
+        evicted
+    }
+
+    /// Immediately frees all cached state, revision history, LRU tracking, and dependency
+    /// edges for a closed document (`textDocument/didClose`).
+    pub fn close_document(&mut self, uri: &str) -> bool {
+        let existed = self.purge_document_state(uri);
+        if existed {
+            self.metrics.closed_documents += 1;
+        }
+        existed
+    }
+
+    /// Removes a closed document and cleans up its dependency edges.
+    pub fn remove_document(&mut self, uri: &str) {
+        let _ = self.close_document(uri);
+    }
+
+    /// Context-aware incomplete-input completion engine for continuous IDE sessions.
+    ///
+    /// - `expr.`: resolves local/entity type and returns exact fields + deterministic methods
+    ///   (`.rev()`, `.step()`, `.indexed()`, etc.).
+    /// - `== .` / `!= .` / `else .`: resolves LHS enum type or enclosing function return error
+    ///   type and emits **only** legal variant candidates (zero noise).
+    /// - Top-level / statement anchor positions: emits Gift anchor keywords (`type`/`fn`/`port`/
+    ///   `bind`/`check`/`when`/`match`/`for`) and Prelude types (`Untrusted`/`Outcome`/`Option`/
+    ///   `Decimal`).
+    pub fn complete_at_position(
+        &self,
+        uri: &str,
+        line: usize,
+        col: usize,
+    ) -> Vec<LspCompletionItem> {
+        let Some(doc) = self.documents.get(uri) else {
+            return Vec::new();
+        };
+        complete_in_source(&doc.source, line, col)
     }
 
     fn sync_module_dependencies(&mut self, uri: &str, structure: &DocumentStructure) {
@@ -752,8 +936,7 @@ impl IncrementalLspDb {
         // Fast path 1: Exact content cache hit
         if let Some(prev) = self.documents.get(uri) {
             if prev.content_digest == content_digest && prev.source == text {
-                self.metrics.cache_hits += 1;
-                return IncrementalUpdateOutcome {
+                let outcome = IncrementalUpdateOutcome {
                     uri: uri.to_string(),
                     revision: prev.revision,
                     interface_digest: prev.interface_digest,
@@ -763,6 +946,9 @@ impl IncrementalLspDb {
                     rechecked_dependents: Vec::new(),
                     diagnostics: prev.cached_diagnostics.clone(),
                 };
+                self.metrics.cache_hits += 1;
+                self.touch_lru(uri);
+                return outcome;
             }
         }
 
@@ -831,6 +1017,9 @@ impl IncrementalLspDb {
                         structure_balanced: true,
                     },
                 );
+                self.touch_lru(uri);
+                self.record_revision(uri, next_revision, content_digest, structure.interface_digest);
+                let _ = self.evict_lru_if_needed();
 
                 return IncrementalUpdateOutcome {
                     uri: uri.to_string(),
@@ -884,6 +1073,9 @@ impl IncrementalLspDb {
                 structure_balanced: structure.balanced,
             },
         );
+        self.touch_lru(uri);
+        self.record_revision(uri, next_revision, content_digest, structure.interface_digest);
+        let _ = self.evict_lru_if_needed();
 
         // If an existing module changed its top-level interface, recheck downstream dependents.
         let mut rechecked_dependents = Vec::new();
@@ -1027,6 +1219,10 @@ impl LspServer {
                             TextDocumentSyncKind::FULL,
                         )),
                         hover_provider: Some(HoverProviderCapability::Simple(true)),
+                        completion_provider: Some(CompletionOptions {
+                            trigger_characters: Some(vec![".".to_string()]),
+                            ..CompletionOptions::default()
+                        }),
                         document_formatting_provider: Some(OneOf::Left(true)),
                         definition_provider: Some(OneOf::Left(true)),
                         inlay_hint_provider: Some(OneOf::Left(true)),
@@ -1044,6 +1240,9 @@ impl LspServer {
                 if let Some((uri, text)) = extract_did_open(params) {
                     let outcome = self.db.update_document_incremental(&uri, &text);
                     self.documents.insert(uri.clone(), text);
+                    if self.documents.len() > MAX_OPEN_DOCUMENTS {
+                        self.documents.retain(|u, _| self.db.document(u).is_some());
+                    }
                     vec![format_publish_diagnostics(&uri, &outcome.diagnostics)]
                 } else {
                     Vec::new()
@@ -1053,6 +1252,9 @@ impl LspServer {
                 if let Some((uri, text)) = extract_did_change(params) {
                     let outcome = self.db.update_document_incremental(&uri, &text);
                     self.documents.insert(uri.clone(), text);
+                    if self.documents.len() > MAX_OPEN_DOCUMENTS {
+                        self.documents.retain(|u, _| self.db.document(u).is_some());
+                    }
                     let mut out = vec![format_publish_diagnostics(&uri, &outcome.diagnostics)];
                     for dep_uri in &outcome.rechecked_dependents {
                         if let Some(dep_diags) = self.db.cached_diagnostics(dep_uri) {
@@ -1067,11 +1269,15 @@ impl LspServer {
             "textDocument/didClose" => {
                 if let Some(uri) = extract_text_document_uri(params) {
                     self.documents.remove(&uri);
-                    self.db.remove_document(&uri);
+                    let _ = self.db.close_document(&uri);
                     vec![format_publish_diagnostics(&uri, &[])]
                 } else {
                     Vec::new()
                 }
+            }
+            "textDocument/completion" => {
+                let result = self.handle_completion(params);
+                vec![format_result(id, &result)]
             }
             "textDocument/hover" => {
                 let result = self.handle_hover(params);
@@ -1119,6 +1325,27 @@ impl LspServer {
                 }
             }
         }
+    }
+
+    /// Delegates context-aware completion at `(line, col)` to the underlying `IncrementalLspDb`.
+    pub fn complete_at_position(
+        &self,
+        uri: &str,
+        line: usize,
+        col: usize,
+    ) -> Vec<LspCompletionItem> {
+        self.db.complete_at_position(uri, line, col)
+    }
+
+    fn handle_completion(&self, params: Option<&Value>) -> Vec<CompletionItem> {
+        let Some((uri, line, character)) = extract_text_document_position(params) else {
+            return Vec::new();
+        };
+        self.db
+            .complete_at_position(&uri, line, character)
+            .into_iter()
+            .map(LspCompletionItem::into_lsp_types)
+            .collect()
     }
 
     fn handle_hover(&self, params: Option<&Value>) -> Option<Hover> {
@@ -1815,6 +2042,1123 @@ fn count_code_braces(line: &str) -> (usize, usize) {
     }
 
     (opens, closes)
+}
+
+// ============================================================================
+// Context-Aware Incomplete-Input Completion Engine (Wave W Track 5)
+// ============================================================================
+
+#[derive(Debug, Default)]
+struct CompletionSchemaIndex {
+    /// Record / entity / unit / struct fields: `TypeName -> Vec<(field_name, field_type)>`.
+    records: BTreeMap<String, Vec<(String, String)>>,
+    /// Enum / algebraic sum variants: `EnumName -> Vec<VariantName>`.
+    enums: BTreeMap<String, Vec<String>>,
+    /// Functions accepting a receiver as first parameter: `TypeName -> Vec<(fn_name, signature)>`.
+    methods: BTreeMap<String, Vec<(String, String)>>,
+}
+
+#[derive(Debug, Default)]
+struct EnclosingFnContext {
+    locals: BTreeMap<String, String>,
+    ret_type: Option<String>,
+    ret_err_type: Option<String>,
+}
+
+fn slice_line_prefix_at_col(line_str: &str, col: usize) -> &str {
+    let mut utf16_offset = 0usize;
+    let mut byte_idx = 0usize;
+    for (idx, ch) in line_str.char_indices() {
+        if utf16_offset >= col {
+            return &line_str[..idx];
+        }
+        utf16_offset += ch.len_utf16();
+        byte_idx = idx + ch.len_utf8();
+    }
+    &line_str[..byte_idx]
+}
+
+fn strip_line_comment(raw: &str) -> &str {
+    let bytes = raw.as_bytes();
+    let mut i = 0usize;
+    let mut in_string = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if b == b'\\' {
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_string = true;
+            i += 1;
+            continue;
+        }
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            return &raw[..i];
+        }
+        i += 1;
+    }
+    raw
+}
+
+fn leading_ident(s: &str) -> Option<(&str, &str)> {
+    let trimmed = s.trim_start();
+    let bytes = trimmed.as_bytes();
+    if bytes.is_empty() || !is_scan_ident_start(bytes[0]) {
+        return None;
+    }
+    let mut i = 1usize;
+    while i < bytes.len() && is_scan_ident_continue(bytes[i]) {
+        i += 1;
+    }
+    Some((&trimmed[..i], &trimmed[i..]))
+}
+
+fn base_type_name(raw_ty: &str) -> &str {
+    let trimmed = raw_ty.trim().trim_start_matches('&');
+    let trimmed = trimmed.strip_prefix("mut ").unwrap_or(trimmed).trim();
+    let end = trimmed
+        .bytes()
+        .take_while(|b| is_scan_ident_continue(*b))
+        .count();
+    &trimmed[..end]
+}
+
+fn split_top_level_args(s: &str, delim: u8) -> Vec<&str> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut angle_depth = 0usize;
+    let mut paren_depth = 0usize;
+    let mut brace_depth = 0usize;
+    let mut bracket_depth = 0usize;
+
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'<' => angle_depth += 1,
+            b'>' => angle_depth = angle_depth.saturating_sub(1),
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'{' => brace_depth += 1,
+            b'}' => brace_depth = brace_depth.saturating_sub(1),
+            b'[' => bracket_depth += 1,
+            b']' => bracket_depth = bracket_depth.saturating_sub(1),
+            _ if b == delim
+                && angle_depth == 0
+                && paren_depth == 0
+                && brace_depth == 0
+                && bracket_depth == 0 =>
+            {
+                out.push(s[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    let tail = s[start..].trim();
+    if !tail.is_empty() {
+        out.push(tail);
+    }
+    out
+}
+
+fn extract_generic_args(raw_ty: &str) -> Vec<&str> {
+    let trimmed = raw_ty.trim();
+    let Some(open) = trimmed.find('<') else {
+        return Vec::new();
+    };
+    let bytes = trimmed.as_bytes();
+    let mut depth = 0usize;
+    let mut close = None;
+    for (i, &b) in bytes.iter().enumerate().skip(open) {
+        if b == b'<' {
+            depth += 1;
+        } else if b == b'>' {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                close = Some(i);
+                break;
+            }
+        }
+    }
+    let Some(close_idx) = close else {
+        return Vec::new();
+    };
+    split_top_level_args(&trimmed[open + 1..close_idx], b',')
+}
+
+fn clean_type_expr(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches([',', ';', '{']);
+    let bytes = trimmed.as_bytes();
+    let mut depth_angle = 0usize;
+    let mut depth_paren = 0usize;
+    let mut end = bytes.len();
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'<' => depth_angle += 1,
+            b'>' => depth_angle = depth_angle.saturating_sub(1),
+            b'(' => depth_paren += 1,
+            b')' => depth_paren = depth_paren.saturating_sub(1),
+            b'=' | b'{' | b';' | b',' if depth_angle == 0 && depth_paren == 0 => {
+                end = i;
+                break;
+            }
+            _ => {}
+        }
+    }
+    trimmed[..end].trim().to_string()
+}
+
+fn parse_field_list(raw_fields: &str) -> Vec<(String, String)> {
+    let mut fields = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for segment in split_top_level_args(raw_fields, b',') {
+        for sub_line in segment.lines() {
+            let trimmed = strip_line_comment(sub_line).trim().trim_end_matches([',', ';']);
+            if trimmed.is_empty() {
+                continue;
+            }
+            let Some((first_word, after_word)) = leading_ident(trimmed) else {
+                continue;
+            };
+            if matches!(
+                first_word,
+                "always"
+                    | "keep"
+                    | "never"
+                    | "on"
+                    | "when"
+                    | "else"
+                    | "fn"
+                    | "decide"
+                    | "spec"
+                    | "must"
+                    | "forbid"
+                    | "check"
+                    | "for"
+                    | "match"
+                    | "bind"
+                    | "let"
+            ) {
+                continue;
+            }
+            let after_word = after_word.trim_start();
+            let Some(after_colon) = after_word.strip_prefix(':') else {
+                continue;
+            };
+            let ty = clean_type_expr(after_colon);
+            if !ty.is_empty() && seen.insert(first_word.to_string()) {
+                fields.push((first_word.to_string(), ty));
+            }
+        }
+    }
+    fields
+}
+
+fn parse_enum_variants_from_rhs(rhs: &str) -> Vec<String> {
+    let mut variants = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for part in rhs.split('|') {
+        let candidate = strip_line_comment(part).trim();
+        if candidate.is_empty() {
+            continue;
+        }
+        if let Some((ident, _)) = leading_ident(candidate) {
+            if ident.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                && seen.insert(ident.to_string())
+            {
+                variants.push(ident.to_string());
+            }
+        }
+    }
+    variants
+}
+
+fn parse_enum_variants_from_brace_body(body: &str) -> Vec<String> {
+    let mut variants = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for raw_line in body.lines() {
+        let clean = strip_line_comment(raw_line).trim();
+        for piece in clean.split([',', '|']) {
+            let p = piece.trim();
+            if p.is_empty() || p.contains(':') {
+                continue;
+            }
+            if let Some((ident, _)) = leading_ident(p) {
+                if ident.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    && seen.insert(ident.to_string())
+                {
+                    variants.push(ident.to_string());
+                }
+            }
+        }
+    }
+    variants
+}
+
+fn build_completion_schema_index(src: &str) -> CompletionSchemaIndex {
+    let mut index = CompletionSchemaIndex::default();
+
+    // Built-in Prelude sum types
+    index
+        .enums
+        .insert("Option".to_string(), vec!["None".to_string(), "Some".to_string()]);
+    index
+        .enums
+        .insert("Outcome".to_string(), vec!["Err".to_string(), "Ok".to_string()]);
+    index
+        .enums
+        .insert("Result".to_string(), vec!["Err".to_string(), "Ok".to_string()]);
+
+    let lines: Vec<&str> = src.lines().collect();
+    let mut idx = 0usize;
+    while idx < lines.len() {
+        let raw = strip_line_comment(lines[idx]).trim();
+        if raw.is_empty() {
+            idx += 1;
+            continue;
+        }
+        let rest = raw.strip_prefix("pub ").unwrap_or(raw).trim_start();
+
+        // 1. `type Name = VarA | VarB` (single- or multi-line sum type),
+        //    `type Name(field: Ty, ...)`, or `type Name { ... }`
+        if let Some(after_type) = rest.strip_prefix("type ") {
+            if let Some((type_name, after_name)) = leading_ident(after_type) {
+                let after_name = after_name.trim_start();
+                if let Some(after_eq) = after_name.strip_prefix('=') {
+                    let mut combined = after_eq.to_string();
+                    let mut look = idx + 1;
+                    while look < lines.len() {
+                        let next_clean = strip_line_comment(lines[look]).trim();
+                        if next_clean.starts_with('|') {
+                            combined.push(' ');
+                            combined.push_str(next_clean);
+                            look += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    let variants = parse_enum_variants_from_rhs(&combined);
+                    if !variants.is_empty() {
+                        index.enums.insert(type_name.to_string(), variants);
+                    }
+                    idx = look;
+                    continue;
+                }
+                if let Some(after_lparen) = after_name.strip_prefix('(') {
+                    let mut combined = after_lparen.to_string();
+                    let mut look = idx + 1;
+                    while !combined.contains(')') && look < lines.len() {
+                        combined.push('\n');
+                        combined.push_str(strip_line_comment(lines[look]));
+                        look += 1;
+                    }
+                    let inner = combined.split(')').next().unwrap_or("");
+                    let fields = parse_field_list(inner);
+                    if !fields.is_empty() {
+                        index.records.insert(type_name.to_string(), fields);
+                    }
+                    idx = look;
+                    continue;
+                }
+                if let Some(open_pos) = after_name.find('{') {
+                    let (body, next_idx) = collect_brace_block(&lines, idx, &after_name[open_pos + 1..]);
+                    let fields = parse_field_list(&body);
+                    if !fields.is_empty() {
+                        index.records.insert(type_name.to_string(), fields);
+                    } else {
+                        let variants = parse_enum_variants_from_brace_body(&body);
+                        if !variants.is_empty() {
+                            index.enums.insert(type_name.to_string(), variants);
+                        }
+                    }
+                    idx = next_idx;
+                    continue;
+                }
+            }
+        }
+
+        // 2. `enum Name { VarA, VarB }`
+        if let Some(after_enum) = rest.strip_prefix("enum ") {
+            if let Some((enum_name, after_name)) = leading_ident(after_enum) {
+                if let Some(open_pos) = after_name.find('{') {
+                    let (body, next_idx) = collect_brace_block(&lines, idx, &after_name[open_pos + 1..]);
+                    let variants = parse_enum_variants_from_brace_body(&body);
+                    if !variants.is_empty() {
+                        index.enums.insert(enum_name.to_string(), variants);
+                    }
+                    idx = next_idx;
+                    continue;
+                }
+            }
+        }
+
+        // 3. `unit Name { ... }`, `design Name { ... }`, `record Name { ... }`, `Entity Name { ... }`
+        let record_decl = rest
+            .strip_prefix("unit ")
+            .or_else(|| rest.strip_prefix("design "))
+            .or_else(|| rest.strip_prefix("record "))
+            .or_else(|| rest.strip_prefix("Entity "));
+        if let Some(after_kw) = record_decl {
+            if let Some((rec_name, after_name)) = leading_ident(after_kw) {
+                if let Some(open_pos) = after_name.find('{') {
+                    let (body, next_idx) = collect_brace_block(&lines, idx, &after_name[open_pos + 1..]);
+                    let fields = parse_field_list(&body);
+                    if !fields.is_empty() {
+                        index.records.insert(rec_name.to_string(), fields);
+                    }
+                    idx = next_idx;
+                    continue;
+                }
+            }
+        }
+
+        // 4. Unified record shorthand `Order { id: Int, ... }`
+        if let Some((ident, after_ident)) = leading_ident(rest) {
+            if ident.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                let after_trimmed = after_ident.trim_start();
+                if let Some(after_brace) = after_trimmed.strip_prefix('{') {
+                    let (body, next_idx) = collect_brace_block(&lines, idx, after_brace);
+                    let fields = parse_field_list(&body);
+                    if !fields.is_empty() {
+                        index.records.insert(ident.to_string(), fields);
+                    }
+                    idx = next_idx;
+                    continue;
+                }
+            }
+        }
+
+        // 5. `fn name(self: TypeName, ...)` receiver methods
+        if let Some(after_fn) = rest.strip_prefix("fn ").or_else(|| rest.strip_prefix("decide ")) {
+            if let Some((fn_name, after_name)) = leading_ident(after_fn) {
+                if let Some(open_paren) = after_name.find('(') {
+                    if let Some(close_paren) = after_name[open_paren + 1..].find(')') {
+                        let params_str = &after_name[open_paren + 1..open_paren + 1 + close_paren];
+                        let params = parse_field_list(params_str);
+                        if let Some((first_param_name, first_param_ty)) = params.first() {
+                            if first_param_name == "self" {
+                                let recv_ty = base_type_name(first_param_ty).to_string();
+                                if !recv_ty.is_empty() {
+                                    index
+                                        .methods
+                                        .entry(recv_ty)
+                                        .or_default()
+                                        .push((fn_name.to_string(), rest.to_string()));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        idx += 1;
+    }
+
+    index
+}
+
+fn collect_brace_block(lines: &[&str], start_line: usize, first_line_after_open: &str) -> (String, usize) {
+    let mut body = String::new();
+    let mut depth: usize = 1;
+
+    let consume = |segment: &str, body_out: &mut String, d: &mut usize| {
+        for ch in segment.chars() {
+            if ch == '{' {
+                *d += 1;
+                body_out.push(ch);
+            } else if ch == '}' {
+                *d = d.saturating_sub(1);
+                if *d == 0 {
+                    break;
+                }
+                body_out.push(ch);
+            } else {
+                body_out.push(ch);
+            }
+        }
+    };
+
+    consume(first_line_after_open, &mut body, &mut depth);
+    let mut idx = start_line + 1;
+    while depth > 0 && idx < lines.len() {
+        body.push('\n');
+        let clean = strip_line_comment(lines[idx]);
+        consume(clean, &mut body, &mut depth);
+        idx += 1;
+    }
+    (body, idx)
+}
+
+fn parse_fn_header_signature(header: &str) -> Option<(Vec<(String, String)>, Option<String>, Option<String>)> {
+    let trimmed = strip_line_comment(header).trim();
+    let rest = trimmed.strip_prefix("pub ").unwrap_or(trimmed).trim_start();
+    let after_kw = rest
+        .strip_prefix("fn ")
+        .or_else(|| rest.strip_prefix("decide "))
+        .or_else(|| rest.strip_prefix("rule "))?;
+    let (_fn_name, after_name) = leading_ident(after_kw)?;
+    let open_paren = after_name.find('(')?;
+    let rest_after_open = &after_name[open_paren + 1..];
+    let close_paren = rest_after_open.find(')')?;
+    let params_str = &rest_after_open[..close_paren];
+    let params = parse_field_list(params_str);
+
+    let after_params = rest_after_open[close_paren + 1..].trim();
+    let mut ret_type: Option<String> = None;
+    let mut ret_err_type: Option<String> = None;
+
+    if let Some(after_arrow) = after_params.strip_prefix("->") {
+        let ret_section = after_arrow.split('{').next().unwrap_or(after_arrow).trim();
+        if let Some((ok_part, err_part)) = ret_section.split_once('!') {
+            let ok_clean = clean_type_expr(ok_part);
+            if !ok_clean.is_empty() {
+                ret_type = Some(ok_clean);
+            }
+            let err_clean = clean_type_expr(err_part);
+            if !err_clean.is_empty() {
+                ret_err_type = Some(err_clean);
+            }
+        } else {
+            let full_ret = clean_type_expr(ret_section);
+            if !full_ret.is_empty() {
+                let base = base_type_name(&full_ret);
+                if base == "Outcome" || base == "Result" {
+                    let gargs = extract_generic_args(&full_ret);
+                    if let Some(err_arg) = gargs.get(1) {
+                        ret_err_type = Some((*err_arg).to_string());
+                    }
+                }
+                ret_type = Some(full_ret);
+            }
+        }
+    }
+
+    Some((params, ret_type, ret_err_type))
+}
+
+fn infer_rhs_type(
+    rhs: &str,
+    locals: &BTreeMap<String, String>,
+    schema: &CompletionSchemaIndex,
+) -> Option<String> {
+    let trimmed = strip_line_comment(rhs).trim().trim_end_matches(';');
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.contains("..") {
+        return Some("Range".to_string());
+    }
+    if trimmed.starts_with('[') {
+        return Some("Vec".to_string());
+    }
+    if let Some((ident, after)) = leading_ident(trimmed) {
+        let after_trim = after.trim_start();
+        if (after_trim.starts_with('(') || after_trim.starts_with('{'))
+            && ident.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        {
+            return Some(ident.to_string());
+        }
+        if after_trim.is_empty() {
+            return locals.get(ident).cloned();
+        }
+        if after_trim.starts_with('.') {
+            return resolve_dotted_expr_type(trimmed, locals, schema);
+        }
+    }
+    None
+}
+
+fn resolve_dotted_expr_type(
+    expr: &str,
+    locals: &BTreeMap<String, String>,
+    schema: &CompletionSchemaIndex,
+) -> Option<String> {
+    let cleaned = expr.trim().trim_start_matches('(').trim_end_matches(')').trim();
+    if cleaned.contains("..") {
+        return Some("Range".to_string());
+    }
+    if cleaned.ends_with(".rev()")
+        || cleaned.ends_with(".indexed()")
+        || (cleaned.contains(".step(") && cleaned.ends_with(')'))
+    {
+        return Some("Range".to_string());
+    }
+
+    let mut segments = cleaned.split('.');
+    let first = segments.next()?.trim();
+    let first_ident = first.split('(').next().unwrap_or(first).trim();
+    let mut current_ty = if let Some(ty) = locals.get(first_ident) {
+        ty.clone()
+    } else if schema.records.contains_key(first_ident) || schema.enums.contains_key(first_ident) {
+        first_ident.to_string()
+    } else {
+        return None;
+    };
+
+    for seg in segments {
+        let seg_clean = seg.trim();
+        if seg_clean.is_empty() {
+            continue;
+        }
+        let seg_name = seg_clean.split('(').next().unwrap_or(seg_clean).trim();
+        if matches!(seg_name, "rev" | "step" | "indexed") {
+            current_ty = "Range".to_string();
+            continue;
+        }
+        let base = base_type_name(&current_ty);
+        let fields = schema.records.get(base)?;
+        let (_, field_ty) = fields.iter().find(|(fname, _)| fname == seg_name)?;
+        current_ty = field_ty.clone();
+    }
+
+    Some(current_ty)
+}
+
+fn collect_enclosing_fn_context(
+    lines: &[&str],
+    cursor_line: usize,
+    schema: &CompletionSchemaIndex,
+) -> (EnclosingFnContext, usize) {
+    let mut ctx = EnclosingFnContext::default();
+    let mut brace_depth = 0usize;
+    let mut fn_start_line: Option<usize> = None;
+
+    let limit = cursor_line.min(lines.len().saturating_sub(1));
+    for (i, raw_line) in lines.iter().enumerate().take(limit + 1) {
+        let clean = strip_line_comment(raw_line);
+        if brace_depth == 0 {
+            if let Some((params, ret_ty, ret_err_ty)) = parse_fn_header_signature(clean) {
+                ctx = EnclosingFnContext {
+                    locals: BTreeMap::new(),
+                    ret_type: ret_ty,
+                    ret_err_type: ret_err_ty,
+                };
+                for (pname, pty) in params {
+                    ctx.locals.insert(pname, pty);
+                }
+                fn_start_line = Some(i);
+            }
+        }
+        if i < cursor_line {
+            let (opens, closes) = count_code_braces(clean);
+            brace_depth = brace_depth.saturating_add(opens).saturating_sub(closes);
+            if brace_depth == 0 {
+                fn_start_line = None;
+            }
+        }
+    }
+
+    // Collect local `bind` / `let` / `for` declarations from the enclosing function start up to cursor_line
+    if let Some(start) = fn_start_line {
+        for raw_line in lines.iter().take(limit + 1).skip(start) {
+            let trimmed = strip_line_comment(raw_line).trim();
+            if let Some(after_bind) = trimmed
+                .strip_prefix("bind ")
+                .or_else(|| trimmed.strip_prefix("let "))
+            {
+                let after_mut = after_bind.strip_prefix("mut ").unwrap_or(after_bind);
+                if let Some((var_name, after_name)) = leading_ident(after_mut) {
+                    let after_name = after_name.trim_start();
+                    if let Some(after_colon) = after_name.strip_prefix(':') {
+                        let ty = clean_type_expr(after_colon);
+                        if !ty.is_empty() {
+                            ctx.locals.insert(var_name.to_string(), ty);
+                        }
+                    } else if let Some(after_eq) = after_name.strip_prefix('=') {
+                        if let Some(inferred) = infer_rhs_type(after_eq, &ctx.locals, schema) {
+                            ctx.locals.insert(var_name.to_string(), inferred);
+                        }
+                    }
+                }
+            } else if let Some(after_for) = trimmed.strip_prefix("for ") {
+                if let Some((var_name, after_name)) = leading_ident(after_for) {
+                    let after_in = after_name.trim_start().strip_prefix("in ").unwrap_or("");
+                    if after_in.contains("..") {
+                        ctx.locals.insert(var_name.to_string(), "Int".to_string());
+                    } else if let Some(iter_ty) = infer_rhs_type(after_in, &ctx.locals, schema) {
+                        let gargs = extract_generic_args(&iter_ty);
+                        if let Some(elem_ty) = gargs.first() {
+                            ctx.locals
+                                .insert(var_name.to_string(), (*elem_ty).to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    (ctx, brace_depth)
+}
+
+fn extract_trailing_expr(s: &str) -> &str {
+    let trimmed = s.trim_end();
+    let bytes = trimmed.as_bytes();
+    if bytes.is_empty() {
+        return "";
+    }
+    let mut i = bytes.len();
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+
+    while i > 0 {
+        let b = bytes[i - 1];
+        if b == b')' {
+            paren_depth += 1;
+            i -= 1;
+            continue;
+        }
+        if b == b'(' {
+            if paren_depth > 0 {
+                paren_depth -= 1;
+                i -= 1;
+                continue;
+            }
+            break;
+        }
+        if b == b']' {
+            bracket_depth += 1;
+            i -= 1;
+            continue;
+        }
+        if b == b'[' {
+            if bracket_depth > 0 {
+                bracket_depth -= 1;
+                i -= 1;
+                continue;
+            }
+            break;
+        }
+        if paren_depth > 0 || bracket_depth > 0 {
+            i -= 1;
+            continue;
+        }
+        if b.is_ascii_alphanumeric() || b == b'_' || b == b'.' {
+            i -= 1;
+            continue;
+        }
+        // Allow `..=` inclusive range token inside receiver expression
+        if b == b'=' && i >= 3 && bytes[i - 2] == b'.' && bytes[i - 3] == b'.' {
+            i -= 1;
+            continue;
+        }
+        break;
+    }
+
+    trimmed[i..].trim()
+}
+
+fn ends_with_keyword(s: &str, kw: &str) -> bool {
+    let trimmed = s.trim_end();
+    let Some(prefix) = trimmed.strip_suffix(kw) else {
+        return false;
+    };
+    prefix
+        .as_bytes()
+        .last()
+        .is_none_or(|b| !is_scan_ident_continue(*b))
+}
+
+fn deterministic_iterable_methods() -> Vec<LspCompletionItem> {
+    vec![
+        LspCompletionItem::new(
+            "indexed",
+            LspCompletionKind::Method,
+            "fn(self) -> IndexedIter",
+            "indexed()",
+            Some("Yields deterministic `(index, item)` pairs in canonical order.".to_string()),
+        ),
+        LspCompletionItem::new(
+            "len",
+            LspCompletionKind::Method,
+            "fn(self) -> Int",
+            "len()",
+            Some("Returns the exact deterministic element count.".to_string()),
+        ),
+        LspCompletionItem::new(
+            "rev",
+            LspCompletionKind::Method,
+            "fn(self) -> RevIter",
+            "rev()",
+            Some("Reverses iteration order deterministically.".to_string()),
+        ),
+        LspCompletionItem::new(
+            "step",
+            LspCompletionKind::Method,
+            "fn(self, n: Int) -> StepIter",
+            "step(n)",
+            Some("Advances deterministic iteration by stride `n`.".to_string()),
+        ),
+    ]
+}
+
+fn builtin_methods_for_type(base_ty: &str) -> Vec<LspCompletionItem> {
+    match base_ty {
+        "Range" | "RangeInclusive" => deterministic_iterable_methods(),
+        "Vec" | "Slice" | "Array" | "List" | "BTreeSet" => {
+            let mut items = deterministic_iterable_methods();
+            items.push(LspCompletionItem::new(
+                "is_empty",
+                LspCompletionKind::Method,
+                "fn(self) -> Bool",
+                "is_empty()",
+                Some("Returns `true` when the collection contains zero elements.".to_string()),
+            ));
+            items
+        }
+        "BTreeMap" => {
+            let mut items = deterministic_iterable_methods();
+            items.push(LspCompletionItem::new(
+                "contains_key",
+                LspCompletionKind::Method,
+                "fn(self, key: K) -> Bool",
+                "contains_key(key)",
+                Some("Checks whether the ordered map contains `key`.".to_string()),
+            ));
+            items.push(LspCompletionItem::new(
+                "get",
+                LspCompletionKind::Method,
+                "fn(self, key: K) -> Option<V>",
+                "get(key)",
+                Some("Looks up `key` in deterministic `BTreeMap` order.".to_string()),
+            ));
+            items.push(LspCompletionItem::new(
+                "is_empty",
+                LspCompletionKind::Method,
+                "fn(self) -> Bool",
+                "is_empty()",
+                Some("Returns `true` when the ordered map has no entries.".to_string()),
+            ));
+            items.push(LspCompletionItem::new(
+                "keys",
+                LspCompletionKind::Method,
+                "fn(self) -> KeysIter",
+                "keys()",
+                Some("Iterates over map keys in strictly ascending order.".to_string()),
+            ));
+            items.push(LspCompletionItem::new(
+                "values",
+                LspCompletionKind::Method,
+                "fn(self) -> ValuesIter",
+                "values()",
+                Some("Iterates over map values in canonical key order.".to_string()),
+            ));
+            items
+        }
+        "Untrusted" => vec![
+            LspCompletionItem::new(
+                "parse",
+                LspCompletionKind::Method,
+                "fn(self) -> Outcome<T, ParseError>",
+                "parse()",
+                Some("Parses Zone C `Untrusted` payload across the taint boundary.".to_string()),
+            ),
+            LspCompletionItem::new(
+                "validate",
+                LspCompletionKind::Method,
+                "fn(self) -> Outcome<T, ValidationError>",
+                "validate()",
+                Some("Sanitizes Zone C `Untrusted` input into a verified value.".to_string()),
+            ),
+        ],
+        "Outcome" | "Result" => vec![
+            LspCompletionItem::new(
+                "is_err",
+                LspCompletionKind::Method,
+                "fn(self) -> Bool",
+                "is_err()",
+                Some("Returns `true` if this outcome is an error variant.".to_string()),
+            ),
+            LspCompletionItem::new(
+                "is_ok",
+                LspCompletionKind::Method,
+                "fn(self) -> Bool",
+                "is_ok()",
+                Some("Returns `true` if this outcome is a success value.".to_string()),
+            ),
+            LspCompletionItem::new(
+                "map",
+                LspCompletionKind::Method,
+                "fn(self, f) -> Outcome<U, E>",
+                "map(f)",
+                Some("Transforms the success value while preserving the error.".to_string()),
+            ),
+            LspCompletionItem::new(
+                "map_err",
+                LspCompletionKind::Method,
+                "fn(self, f) -> Outcome<T, F>",
+                "map_err(f)",
+                Some("Transforms the error value while preserving success.".to_string()),
+            ),
+        ],
+        "Option" => vec![
+            LspCompletionItem::new(
+                "is_none",
+                LspCompletionKind::Method,
+                "fn(self) -> Bool",
+                "is_none()",
+                Some("Returns `true` when the option is `.None`.".to_string()),
+            ),
+            LspCompletionItem::new(
+                "is_some",
+                LspCompletionKind::Method,
+                "fn(self) -> Bool",
+                "is_some()",
+                Some("Returns `true` when the option holds a value.".to_string()),
+            ),
+            LspCompletionItem::new(
+                "map",
+                LspCompletionKind::Method,
+                "fn(self, f) -> Option<U>",
+                "map(f)",
+                Some("Transforms the contained value if present.".to_string()),
+            ),
+            LspCompletionItem::new(
+                "unwrap_or",
+                LspCompletionKind::Method,
+                "fn(self, default: T) -> T",
+                "unwrap_or(default)",
+                Some("Returns the contained value or a deterministic fallback.".to_string()),
+            ),
+        ],
+        "Decimal" => vec![
+            LspCompletionItem::new(
+                "abs",
+                LspCompletionKind::Method,
+                "fn(self) -> Decimal",
+                "abs()",
+                Some("Returns the exact absolute decimal value.".to_string()),
+            ),
+            LspCompletionItem::new(
+                "round",
+                LspCompletionKind::Method,
+                "fn(self, scale: Int) -> Decimal",
+                "round(scale)",
+                Some("Rounds deterministically to `scale` fractional digits.".to_string()),
+            ),
+            LspCompletionItem::new(
+                "scale",
+                LspCompletionKind::Method,
+                "fn(self) -> Int",
+                "scale()",
+                Some("Returns the fixed decimal scale.".to_string()),
+            ),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+fn filter_and_sort_completions(
+    items: Vec<LspCompletionItem>,
+    typed_prefix: &str,
+) -> Vec<LspCompletionItem> {
+    let mut dedup: BTreeMap<(LspCompletionKind, String), LspCompletionItem> = BTreeMap::new();
+    for item in items {
+        if typed_prefix.is_empty() || item.label.starts_with(typed_prefix) {
+            dedup.entry((item.kind, item.label.clone())).or_insert(item);
+        }
+    }
+    dedup.into_values().collect()
+}
+
+fn emit_enum_variant_completions(
+    enum_name: &str,
+    schema: &CompletionSchemaIndex,
+    typed_prefix: &str,
+) -> Vec<LspCompletionItem> {
+    let base = base_type_name(enum_name);
+    let Some(variants) = schema.enums.get(base) else {
+        return Vec::new();
+    };
+    let items: Vec<LspCompletionItem> = variants
+        .iter()
+        .map(|variant| {
+            LspCompletionItem::new(
+                variant.clone(),
+                LspCompletionKind::EnumMember,
+                format!("{base}.{variant}"),
+                variant.clone(),
+                Some(format!("Variant `.{variant}` of enum `{base}`.")),
+            )
+        })
+        .collect();
+    filter_and_sort_completions(items, typed_prefix)
+}
+
+fn anchor_completions(
+    brace_depth: usize,
+    fn_ctx: &EnclosingFnContext,
+    typed_prefix: &str,
+) -> Vec<LspCompletionItem> {
+    let mut items = Vec::new();
+
+    if brace_depth == 0 {
+        // Top-level anchor keywords
+        let top_keywords = [
+            ("type", "Nominal record or algebraic sum type declaration"),
+            ("fn", "Pure or explicitly effect-annotated function declaration"),
+            ("port", "World boundary I/O capability port contract"),
+            ("bind", "Bind an implementation or simulation stub to a `port`"),
+            ("unit", "State unit / dimension declaration with invariants"),
+            ("decide", "Explicit interactive decision hole"),
+        ];
+        for (kw, doc) in top_keywords {
+            items.push(LspCompletionItem::new(
+                kw,
+                LspCompletionKind::Keyword,
+                "Gift top-level keyword",
+                kw,
+                Some(doc.to_string()),
+            ));
+        }
+    } else {
+        // Statement-level anchor keywords
+        let stmt_keywords = [
+            ("bind", "Immutable local variable binding"),
+            ("check", "Static or runtime invariant assertion with `else` error branch"),
+            ("when", "Guarded conditional branch"),
+            ("match", "Exhaustive pattern matching expression"),
+            ("for", "Deterministic bounded loop (`for i in 0..n`)"),
+            ("else", "Fallback or error branch"),
+        ];
+        for (kw, doc) in stmt_keywords {
+            items.push(LspCompletionItem::new(
+                kw,
+                LspCompletionKind::Keyword,
+                "Gift statement keyword",
+                kw,
+                Some(doc.to_string()),
+            ));
+        }
+        // In-scope locals
+        for (var_name, var_ty) in &fn_ctx.locals {
+            items.push(LspCompletionItem::new(
+                var_name.clone(),
+                LspCompletionKind::Field,
+                format!("local: {var_ty}"),
+                var_name.clone(),
+                None,
+            ));
+        }
+    }
+
+    // Core Prelude types available at both top-level and statement anchors
+    let prelude_types = [
+        ("Untrusted", "Zone C tainted external boundary wrapper (`Untrusted<T>`)"),
+        ("Outcome", "Typed deterministic result (`Outcome<T, E>`)"),
+        ("Option", "Optional value (`Option<T>`)"),
+        ("Decimal", "Fixed-scale exact decimal (`Decimal<S>`)"),
+    ];
+    for (ty, doc) in prelude_types {
+        items.push(LspCompletionItem::new(
+            ty,
+            LspCompletionKind::Type,
+            "Gift Prelude type",
+            ty,
+            Some(doc.to_string()),
+        ));
+    }
+
+    filter_and_sort_completions(items, typed_prefix)
+}
+
+fn complete_in_source(src: &str, line: usize, col: usize) -> Vec<LspCompletionItem> {
+    let lines: Vec<&str> = src.lines().collect();
+    let line_str = lines.get(line).copied().unwrap_or("");
+    let line_prefix = slice_line_prefix_at_col(line_str, col);
+
+    let typed_len = line_prefix
+        .as_bytes()
+        .iter()
+        .rev()
+        .take_while(|b| is_scan_ident_continue(**b))
+        .count();
+    let split_idx = line_prefix.len() - typed_len;
+    let before_typed = &line_prefix[..split_idx];
+    let typed_prefix = &line_prefix[split_idx..];
+
+    let schema = build_completion_schema_index(src);
+    let (fn_ctx, brace_depth) = collect_enclosing_fn_context(&lines, line, &schema);
+
+    // Trigger 1 & 2: Dot-triggered completion (`.` right before typed_prefix)
+    if let Some(before_dot_raw) = before_typed.strip_suffix('.') {
+        // Guard against `..` range operator being mistaken for member access
+        if before_dot_raw.ends_with('.') {
+            return Vec::new();
+        }
+        let before_dot = before_dot_raw.trim_end();
+
+        // Mode A: Leading-dot variant completion after `else .` -> strictly return error / enum variants (0 noise)
+        if ends_with_keyword(before_dot, "else") {
+            if let Some(err_ty) = fn_ctx.ret_err_type.as_deref() {
+                return emit_enum_variant_completions(err_ty, &schema, typed_prefix);
+            }
+            if let Some(ret_ty) = fn_ctx.ret_type.as_deref() {
+                return emit_enum_variant_completions(ret_ty, &schema, typed_prefix);
+            }
+            return Vec::new();
+        }
+
+        // Mode B: Leading-dot variant completion after `== .` or `!= .` -> strictly LHS enum variants (0 noise)
+        if let Some(lhs_raw) = before_dot
+            .strip_suffix("==")
+            .or_else(|| before_dot.strip_suffix("!="))
+        {
+            let lhs_expr = extract_trailing_expr(lhs_raw);
+            if let Some(lhs_ty) = resolve_dotted_expr_type(lhs_expr, &fn_ctx.locals, &schema) {
+                return emit_enum_variant_completions(&lhs_ty, &schema, typed_prefix);
+            }
+            return Vec::new();
+        }
+
+        // Mode C: Member access `expr.` -> exact entity/record fields + deterministic methods
+        let receiver_expr = extract_trailing_expr(before_dot);
+        if receiver_expr.is_empty() {
+            return Vec::new();
+        }
+
+        let mut items = Vec::new();
+        if let Some(resolved_ty) = resolve_dotted_expr_type(receiver_expr, &fn_ctx.locals, &schema)
+        {
+            let base = base_type_name(&resolved_ty);
+            if let Some(fields) = schema.records.get(base) {
+                for (fname, fty) in fields {
+                    items.push(LspCompletionItem::new(
+                        fname.clone(),
+                        LspCompletionKind::Field,
+                        format!("{base}.{fname}: {fty}"),
+                        fname.clone(),
+                        Some(format!("Field `{fname}: {fty}` on `{base}`.")),
+                    ));
+                }
+            }
+            if let Some(user_methods) = schema.methods.get(base) {
+                for (mname, msig) in user_methods {
+                    items.push(LspCompletionItem::new(
+                        mname.clone(),
+                        LspCompletionKind::Method,
+                        msig.clone(),
+                        format!("{mname}()"),
+                        Some(format!("Method `{mname}` on `{base}`.")),
+                    ));
+                }
+            }
+            items.extend(builtin_methods_for_type(base));
+        }
+
+        return filter_and_sort_completions(items, typed_prefix);
+    }
+
+    // Trigger 3: Top-level / statement anchor completion
+    anchor_completions(brace_depth, &fn_ctx, typed_prefix)
 }
 
 // ============================================================================
@@ -3134,4 +4478,183 @@ fn settle(o: Order) -> Int {
         assert!(doc_state.fn_body_digests.contains_key("alpha"));
         assert!(doc_state.fn_body_digests.contains_key("beta"));
     }
+    #[test]
+    fn completion_dot_member_access_resolves_entity_fields_and_deterministic_methods() {
+        let mut db = IncrementalLspDb::new();
+        let src = "\
+type Order(id: Int, amount: Decimal, items: Vec<Int>)
+
+fn process(order: Order) -> Int {
+    order.
+    order.items.
+    for i in (0..10).
+}
+";
+        let _ = db.update_document_incremental("file:///order.gift", src);
+
+        // 1. `order.` -> exact fields of `Order` (id, amount, items), zero unrelated noise
+        let order_items = db.complete_at_position("file:///order.gift", 3, 10);
+        let order_labels: Vec<&str> = order_items.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(order_labels, vec!["amount", "id", "items"]);
+        assert!(order_items.iter().all(|c| c.kind == LspCompletionKind::Field));
+
+        // 2. `order.items.` -> chained field type `Vec<Int>` deterministic methods
+        let vec_items = db.complete_at_position("file:///order.gift", 4, 16);
+        let vec_labels: Vec<&str> = vec_items.iter().map(|c| c.label.as_str()).collect();
+        assert!(vec_labels.contains(&"rev"), "missing .rev(): {vec_labels:?}");
+        assert!(vec_labels.contains(&"step"), "missing .step(): {vec_labels:?}");
+        assert!(vec_labels.contains(&"indexed"), "missing .indexed(): {vec_labels:?}");
+        assert!(vec_labels.contains(&"len"), "missing .len(): {vec_labels:?}");
+
+        // 3. `(0..10).` -> deterministic range iterator methods
+        let range_items = db.complete_at_position("file:///order.gift", 5, 21);
+        let range_labels: Vec<&str> = range_items.iter().map(|c| c.label.as_str()).collect();
+        assert!(range_labels.contains(&"rev"), "missing range .rev(): {range_labels:?}");
+        assert!(range_labels.contains(&"step"), "missing range .step(): {range_labels:?}");
+        assert!(range_labels.contains(&"indexed"), "missing range .indexed(): {range_labels:?}");
+    }
+
+    #[test]
+    fn completion_leading_dot_variants_for_else_and_eq_have_zero_noise() {
+        let mut db = IncrementalLspDb::new();
+        let src = "\
+type OrderStatus = Pending | Paid | Cancelled
+type PaymentError = InsufficientFunds | CardExpired | FraudBlocked
+
+fn settle(status: OrderStatus, balance: Int) -> Outcome<Int, PaymentError> {
+    check balance > 0 else .
+    when status == .
+}
+";
+        let _ = db.update_document_incremental("file:///settle.gift", src);
+
+        // 1. `else .` -> ONLY `PaymentError` variants (0 noise, no `OrderStatus` or keywords)
+        let else_items = db.complete_at_position("file:///settle.gift", 4, 28);
+        let else_labels: Vec<&str> = else_items.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(
+            else_labels,
+            vec!["CardExpired", "FraudBlocked", "InsufficientFunds"]
+        );
+        assert!(else_items.iter().all(|c| c.kind == LspCompletionKind::EnumMember));
+
+        // 2. `status == .` -> ONLY `OrderStatus` variants (0 noise, no `PaymentError` or keywords)
+        let eq_items = db.complete_at_position("file:///settle.gift", 5, 20);
+        let eq_labels: Vec<&str> = eq_items.iter().map(|c| c.label.as_str()).collect();
+        assert_eq!(eq_labels, vec!["Cancelled", "Paid", "Pending"]);
+        assert!(eq_items.iter().all(|c| c.kind == LspCompletionKind::EnumMember));
+    }
+
+    #[test]
+    fn completion_top_level_and_statement_anchors_include_keywords_and_prelude() {
+        let mut db = IncrementalLspDb::new();
+        let src = "\nfn demo() -> Int {\n    \n}\n";
+        let _ = db.update_document_incremental("file:///anchors.gift", src);
+
+        // Top-level anchor (line 0, col 0)
+        let top_items = db.complete_at_position("file:///anchors.gift", 0, 0);
+        let top_labels: Vec<&str> = top_items.iter().map(|c| c.label.as_str()).collect();
+        for kw in ["type", "fn", "port", "bind", "Untrusted", "Outcome", "Option", "Decimal"] {
+            assert!(
+                top_labels.contains(&kw),
+                "missing top-level anchor `{kw}` in {top_labels:?}"
+            );
+        }
+
+        // Statement-level anchor inside fn body (line 2, col 4)
+        let stmt_items = db.complete_at_position("file:///anchors.gift", 2, 4);
+        let stmt_labels: Vec<&str> = stmt_items.iter().map(|c| c.label.as_str()).collect();
+        for kw in ["bind", "check", "when", "match", "for", "Untrusted", "Outcome", "Option", "Decimal"] {
+            assert!(
+                stmt_labels.contains(&kw),
+                "missing statement anchor `{kw}` in {stmt_labels:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn incremental_db_did_close_revision_cap_and_lru_eviction_bound_memory() {
+        fn noop_checker(_src: &str) -> Vec<LspDiagnostic> {
+            Vec::new()
+        }
+
+        let mut db = IncrementalLspDb::with_checker(noop_checker);
+
+        // 1. Revision history cap (`MAX_REVISION_HISTORY = 64`)
+        for rev in 1..=80usize {
+            let src = format!("fn f() -> Int {{ {rev} }}\n");
+            let _ = db.update_document_incremental("file:///rev_cap.gift", &src);
+        }
+        let hist = db.revision_history("file:///rev_cap.gift");
+        assert_eq!(hist.len(), MAX_REVISION_HISTORY);
+        assert_eq!(hist.first().unwrap().revision, 17);
+        assert_eq!(hist.last().unwrap().revision, 80);
+
+        // 2. `close_document` immediately releases document cache & revision history
+        assert!(db.close_document("file:///rev_cap.gift"));
+        assert!(!db.close_document("file:///rev_cap.gift"));
+        assert!(db.document("file:///rev_cap.gift").is_none());
+        assert!(db.revision_history("file:///rev_cap.gift").is_empty());
+        assert_eq!(db.metrics().closed_documents, 1);
+
+        // 3. LRU eviction cap (`MAX_OPEN_DOCUMENTS = 512`)
+        let total_docs = MAX_OPEN_DOCUMENTS + 8;
+        for i in 0..total_docs {
+            let uri = format!("file:///doc_{i:04}.gift");
+            let _ = db.update_document_incremental(&uri, "fn f() -> Int { 1 }\n");
+        }
+        assert_eq!(db.open_document_count(), MAX_OPEN_DOCUMENTS);
+        assert_eq!(db.metrics().evicted_documents, 8);
+        // Oldest 8 documents (0..8) were evicted, newest 512 remain
+        assert!(db.document("file:///doc_0000.gift").is_none());
+        assert!(db.document("file:///doc_0007.gift").is_none());
+        assert!(db.document("file:///doc_0008.gift").is_some());
+        assert!(db.document(&format!("file:///doc_{:04}.gift", total_docs - 1)).is_some());
+    }
+
+    #[test]
+    fn stdio_loop_dispatches_completion_and_did_close() {
+        let src = "\
+type ErrKind = BadInput | Timeout
+
+fn run() -> Outcome<Int, ErrKind> {
+    check true else .
+}
+";
+        let mut input = String::new();
+        input.push_str(&frame(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        ));
+        input.push_str(&frame(&format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///ide.gift","version":1,"text":"{}"}}}}}}"#,
+            escape_json_string(src)
+        )));
+        input.push_str(&frame(
+            r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///ide.gift"},"position":{"line":3,"character":21}}}"#,
+        ));
+        input.push_str(&frame(
+            r#"{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file:///ide.gift"}}}"#,
+        ));
+        input.push_str(&frame(
+            r#"{"jsonrpc":"2.0","id":3,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///ide.gift"},"position":{"line":3,"character":21}}}"#,
+        ));
+        input.push_str(&frame(
+            r#"{"jsonrpc":"2.0","method":"exit","params":null}"#,
+        ));
+
+        let mut server = LspServer::new();
+        let mut output: Vec<u8> = Vec::new();
+        run_stdio_loop_with_server(&mut server, Cursor::new(input.into_bytes()), &mut output)
+            .expect("stdio loop with completion & didClose succeeds");
+
+        let frames = read_all_frames(&output);
+        assert_eq!(frames.len(), 5, "expected init + didOpen diag + completion + didClose diag + post-close completion");
+        assert!(frames[0].contains(r#""completionProvider""#), "init missing completionProvider: {}", frames[0]);
+        assert!(frames[2].contains("BadInput"), "expected BadInput variant: {}", frames[2]);
+        assert!(frames[2].contains("Timeout"), "expected Timeout variant: {}", frames[2]);
+        assert!(frames[3].contains(r#""diagnostics":[]"#), "didClose must clear diagnostics");
+        assert!(frames[4].contains(r#""result":[]"#), "post-close completion must be empty: {}", frames[4]);
+        assert!(server.incremental_db().document("file:///ide.gift").is_none());
+        assert_eq!(server.incremental_metrics().closed_documents, 1);
+    }
+
 }
