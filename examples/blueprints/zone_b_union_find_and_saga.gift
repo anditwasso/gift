@@ -1,0 +1,189 @@
+// Gift P-1 22-keyword zero-overload blueprint: Zone B Union-Find and Cross-Port Saga.
+// Demonstrates Zone B general-purpose graph algorithm execution (disjoint-set
+// connected-component aggregation with bounded path traversal and union by size)
+// combined with explicit cross-port distributed saga synchronization and compensation.
+
+type SyncError =
+  | InvalidNodeId(node: Int)
+  | TopologyPublishFailed(epoch: Int, code: Int)
+  | SagaCheckpointFailed(epoch: Int, code: Int)
+
+type LinkEdge(
+  left: Int,
+  right: Int,
+) {
+  always left >= 0 && left < 6
+  always right >= 0 && right < 6
+}
+
+type ComponentSummary(
+  epoch: Int,
+  component_count: Int,
+  max_component_size: Int,
+) {
+  always epoch >= 0
+  always component_count >= 1 && component_count <= 6
+  always max_component_size >= 1 && max_component_size <= 6
+}
+
+// Stateful saga ledger tracking monotonic sync epochs and commit/compensation conservation.
+type SyncLedger {
+  epoch: Int = 0
+  committed_syncs: Int = 0
+  compensated_syncs: Int = 0
+
+  always epoch >= 0 && committed_syncs >= 0 && compensated_syncs >= 0
+  always committed_syncs + compensated_syncs == epoch
+  keep epoch >= old(epoch)
+  keep committed_syncs + compensated_syncs == epoch
+  never committed_syncs < 0 || compensated_syncs < 0
+
+  fn record_commit() -> Outcome<Int, SyncError> {
+    epoch += 1
+    committed_syncs += 1
+    Ok(epoch)
+  }
+
+  fn record_compensation() -> Outcome<Int, SyncError> {
+    epoch += 1
+    compensated_syncs += 1
+    Ok(epoch)
+  }
+}
+
+port TopologyStore {
+  fn publish_components(epoch: Int, components: Int, max_size: Int) -> Outcome<Int, SyncError> within 150ms
+  fn rollback_epoch(epoch: Int) -> Outcome<(), SyncError> within 100ms
+}
+
+port SagaCoordinator {
+  fn commit_checkpoint(epoch: Int, receipt: Int) -> Outcome<Int, SyncError> within 100ms
+  fn record_compensation(epoch: Int, reason_code: Int) -> Outcome<(), SyncError> within 100ms
+}
+
+// Zone B pure helper: bounded root lookup in a 6-node disjoint-set forest.
+fn find_root(parent: [Int], node: Int) -> Int {
+  bind cur = node
+  bind hops = 6
+  for cur != parent[cur] && hops > 0 by hops {
+    bind next = parent[cur]
+    when next == cur {
+      break
+    }
+    cur <- next
+    hops -= 1
+  }
+  cur
+}
+
+// Zone B general algorithm: connected-component aggregation via union by size.
+fn aggregate_components(
+  epoch: Int,
+  links: [LinkEdge],
+) -> Outcome<ComponentSummary, SyncError> {
+  bind parent = [0, 1, 2, 3, 4, 5]
+  bind comp_size = [1, 1, 1, 1, 1, 1]
+  bind components = 6
+
+  for link in links {
+    check link.left >= 0 && link.left < 6 else {
+      Err(.InvalidNodeId(node: link.left))?
+    }
+    check link.right >= 0 && link.right < 6 else {
+      Err(.InvalidNodeId(node: link.right))?
+    }
+
+    bind root_a = find_root(parent, link.left)
+    bind root_b = find_root(parent, link.right)
+
+    // Path compression toward canonical roots.
+    parent[link.left] <- root_a
+    parent[link.right] <- root_b
+
+    when root_a == root_b {
+      continue
+    }
+
+    when comp_size[root_a] >= comp_size[root_b] {
+      parent[root_b] <- root_a
+      comp_size[root_a] += comp_size[root_b]
+    } else {
+      parent[root_a] <- root_b
+      comp_size[root_b] += comp_size[root_a]
+    }
+    components -= 1
+  }
+
+  bind max_size = 1
+  for node in 0..6 {
+    when parent[node] != node {
+      continue
+    }
+    when comp_size[node] > max_size {
+      max_size <- comp_size[node]
+    }
+  }
+
+  Ok(ComponentSummary(
+    epoch: epoch,
+    component_count: components,
+    max_component_size: max_size,
+  ))
+}
+
+// Cross-port saga orchestration: compute topology in Zone B, publish to TopologyStore,
+// commit via SagaCoordinator, and run compensating rollback on partial failure.
+fn sync_cluster_topology(
+  epoch: Int,
+  links: [LinkEdge],
+) -> Outcome<Int, SyncError> ! TopologyStore, SagaCoordinator {
+  bind summary = aggregate_components(epoch, links)?
+
+  bind publish_res = within 150ms {
+    TopologyStore.publish_components(
+      summary.epoch,
+      summary.component_count,
+      summary.max_component_size,
+    )
+  }
+
+  match publish_res {
+    Ok(receipt) => {
+      bind commit_res = within 100ms {
+        SagaCoordinator.commit_checkpoint(summary.epoch, receipt)
+      }
+      match commit_res {
+        Ok(checkpoint_id) => Ok(checkpoint_id)
+        Err(err) => {
+          within 100ms {
+            TopologyStore.rollback_epoch(summary.epoch)
+          }?
+          within 100ms {
+            SagaCoordinator.record_compensation(summary.epoch, 502)
+          }?
+          Err(err)
+        }
+      }
+    }
+    Err(err) => {
+      within 100ms {
+        SagaCoordinator.record_compensation(summary.epoch, 503)
+      }?
+      Err(err)
+    }
+  }
+}
+
+fn build_cluster_links() -> [LinkEdge] {
+  [
+    LinkEdge(left: 0, right: 1),
+    LinkEdge(left: 1, right: 2),
+    LinkEdge(left: 3, right: 4),
+    LinkEdge(left: 0, right: 2),
+  ]
+}
+
+fn main() -> Outcome<Int, SyncError> ! TopologyStore, SagaCoordinator {
+  bind links = build_cluster_links()
+  sync_cluster_topology(1, links)
+}

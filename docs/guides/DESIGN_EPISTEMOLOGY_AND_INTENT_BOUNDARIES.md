@@ -124,8 +124,39 @@ $$\forall L \in \mathcal{U},\quad \text{Feasible}(L) \longrightarrow \neg\, \tex
 | **第 4 跳（$C \to M$ 机器与 Wall 2）** | **独立证明复验非零 TCB 下界**（Wall 1 / Wall 2 物理分离）与零 `unsafe` 内存安全–原生吞吐耦合边界 | [`Gift63_Hop4_MachineWall2ParetoAndFullChain.lean`](../../proofs/lean4/Gift/Wall2/Gift63_Hop4_MachineWall2ParetoAndFullChain.lean)（`hop4_g13_bit_exact_unique`、`hop4_g16_pareto_optimal`） |
 | **16 单元与全栈元闭环** | 四跳精化复合 $f_4 \circ f_3 \circ f_2 \circ f_1$ 闭合、8 轴全局前沿饱和与三大边缘边界词典序闭合 | [`Gift64_Grand16CellAndParetoMasterTheorem.lean`](../../proofs/lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean)（`all_16_cells_formally_proved`、`all_4_hops_and_global_pareto_optimal`、`grand_16cell_full_chain_and_pareto_master`、`grand_lexicographic_and_edge_boundary_closure`） |
 
-## 5. 知识图谱关联边
+## 5. 语言谱系定位与工程证明边界
 
+在编程语言理论与形式化方法的交汇处，混淆“工程编程语言”与“通用定理证明助理”的职责边界，往往会导致两种对称的结构性退化：要么为通用工程语言塞入交互式策略语言与全依赖类型宇宙层级，破坏流式解析确定性与选择性控制原则；要么试图将证明助理直接当作分布式生产运行时使用，引入高昂的机械证明税与宿主 I/O 污染。Gift 的谱系定位建立在**正交分工与可判定边界诚实划界**之上。
+
+### 5.1 四类语言谱系对照
+
+下表从核心使命、表达疆域、验证范式及边界关系四个维度，将 Gift 与计算机科学中的四类典型语言形态严格区分：
+
+| 语言谱系类别 | 代表语言 / Gift 定位 | 核心使命与表达疆域 | 验证与证明边界 | 与 Gift 的边界关系 |
+| :--- | :--- | :--- | :--- | :--- |
+| **通用工程编程语言** | **Gift（定位为“可验证意图工程语言”）**；对照 Rust、Go、Java、TypeScript | 构建、演化与验证生产级业务核心、动态数据结构与算法、分布式编排及编译器工具链；兼顾原生吞吐、内存安全与零机械样板。 | 面向工程可判定疆域：静态类型/效应/MVS-2A 借用、Maranget 穷尽性、16 KiB 栈与有界停机、SMT 自动判定、Wall 2（`GFC1`）独立复验与 Zone B DST 确定性仿真。 | **Gift 的主疆域**：在通用工程编程语言范式内以三区隔离（Zone A/B/C）与选择性控制闭合“意图表达—自动验证—原生执行”闭环。 |
+| **证明助理（Proof Assistants）** | Lean 4、Coq（Rocq）、Isabelle/HOL | 专职高阶数学定理证明、通用归纳构造、全依赖类型宇宙与编程语言元理论形式化（如无限空间帕雷托定理与不可能性下界）。 | 面向不可自动判定的高阶逻辑与依赖类型证明，依赖人工构造的策略脚本（tactics）、交互式证明状态与极小类型论内核核验。 | **正交协作伙伴**：超出自动判定边界的高阶证明通过 `by` 证据槽外包至 Lean 4 核验，两者互不替代、互不膨胀。 |
+| **领域特定语言（DSL）** | SQL、Terraform HCL、Rego、状态机或规则配置语言 | 针对单一受限问题域（关系查询、声明式资源编排、访问控制策略）压缩领域样板，牺牲通用图灵完备计算与跨层组合能力。 | 仅覆盖所属窄域的语法或受限逻辑检查，通常缺乏通用数据结构、跨区效应隔离与独立编译器自举能力。 | **被覆盖或经端口集成**：Gift 通过 `type`/`unit`/`fn`/`decide` 与 `always`/`keep`/`never` 原生承载核心领域建模与状态机规约，无需额外拼装多套异构 DSL；外部查询引擎经 Zone C 端口适配。 |
+| **脚本与竞赛卡常子集** | Python / Shell 胶水脚本；C/C++ 裸指针与竞赛微优化子集 | 侧重一次性原型胶水、动态弱类型快速试错，或绕过安全边界的极限手写指针偏移、非受检内存布局与平台特化指令微调。 | 通常以放弃静态完备性、确定性重放或内存安全不变量为代价，缺乏可机器复验的零污染证明链。 | **严格隔离于防火墙之外**：通用动态算法归属 Zone B（`dist_m2`），极少数确有硬件或内核访问需求的底层 `unsafe` 算子隔离于 Zone C（`app_host`）并受 `HostAdapterContract` 约束。 |
+
+### 5.2 22 词 P-1 零重载表层与 Lean 4 的正交分工
+
+1. **22 词表层已完整覆盖工程编程语言疆域**：
+   - 依据 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 Layer 0 词表契约（[`tokens.json`](../spec/ref/tokens.json)、[`M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)），Gift 的 **`16 + 4 + 2 = 22` 词 `P-1` 零重载表层**已经完整覆盖工程编程语言疆域内的一切领域意图建模、状态机跃迁、通用算法与分布式效应编排，以及全部**可自动判定证明**。
+   - 具体而言，Zone A（`core_m0`）内的类型与效应包含、MVS-2A 借用安全、Maranget 模式穷尽、16 KiB 静态栈与有界停机、线性和有界非线性算术不变式（`QF_LIA` / 有界 `QF_NIA`，受 [`ADR-060`](../adr/ADR-060_FE05_NARY_CONSERVATION_BITWIDTH_AND_QFNIA_HONESTY.md) 诚实降级约束）均由编译器与 SMT 求解器自动判定，并输出 `GFC1` 证书交由独立 Wall 2 核验器复核（参见 [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)）；Zone B（`dist_m2`）内的动态数据结构、通用图/树算法与分布式 Saga 则由类型化 `port` 边界与 DST 确定性仿真覆盖。
+
+2. **超出自动判定边界的高阶证明经 `by` 证据槽桥接 Lean 4**：
+   - 由停机问题与 Rice 定理（[`Gift41_HaltingRiceDiagonalizationLaw1.lean`](../../proofs/lean4/Gift/Core/Gift41_HaltingRiceDiagonalizationLaw1.lean)）以及高阶非线性算术不可判定性所决定，任意试图在工程语言中承诺“无界高阶性质一律全自动判定”的声称在数学上均不成立。
+   - 对于超出自动判定边界的高阶数学定理、复杂归纳不变量与语言元理论（例如本仓库 [`Gift59`](../../proofs/lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean)–[`Gift64`](../../proofs/lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) 的无限空间全称帕雷托定理），Gift **不**通过向表层文法引入策略脚本、证明项语法或全依赖类型宇宙来强行内化，而是通过显式的 **`by` 证据槽**桥接外部证明助理 **Lean 4** 完成核验，并将可审计的证明产物接入统一四级证据格（参见 [`M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md) 与 [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)）。
+
+3. **正交分工、互不膨胀**：
+   - **Gift 侧**坚守 `22` 词 0 冲突 LL(1) 文法、选择性控制与三区物理隔离，聚焦可验证工程意图、确定性执行与原生性能，绝不演化为臃肿的半吊子证明助理。
+   - **Lean 4 侧**专职高阶数学定理证明与元理论形式化，依托极小依赖类型内核提供 0 `sorry`、0 自定义 `axiom` 的数学信任根，绝不因迁就生产 I/O 或分布式运行时而牺牲证明内核的纯粹性。
+   - 两者以 `by` 证据槽与可核验证书为清晰接口，形成**正交分工、互不膨胀**的稳定双层结构。
+
+## 6. 知识图谱关联边
+
+- `[explains]` $\to$ [`ADR-060`](../adr/ADR-060_FE05_NARY_CONSERVATION_BITWIDTH_AND_QFNIA_HONESTY.md)
 - `[explains]` $\to$ [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
 - `[explains]` $\to$ [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)
 - `[grounded_in]` $\to$ [`Gift59_ParetoOptimalityFoundations.lean`](../../proofs/lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean)
@@ -136,6 +167,11 @@ $$\forall L \in \mathcal{U},\quad \text{Feasible}(L) \longrightarrow \neg\, \tex
 - `[grounded_in]` $\to$ [`Gift64_Grand16CellAndParetoMasterTheorem.lean`](../../proofs/lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean)
 - `[references]` $\to$ [`Gift41_HaltingRiceDiagonalizationLaw1.lean`](../../proofs/lean4/Gift/Core/Gift41_HaltingRiceDiagonalizationLaw1.lean)
 - `[references]` $\to$ [`Gift42_CapTheoremAndBft3fPlus1Law5.lean`](../../proofs/lean4/Gift/Distributed/Gift42_CapTheoremAndBft3fPlus1Law5.lean)
+- `[references]` $\to$ [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)
+- `[references]` $\to$ [`M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)
+- `[references]` $\to$ [`M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md)
+- `[references]` $\to$ [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
+- `[references]` $\to$ [`tokens.json`](../spec/ref/tokens.json)
 - `[references]` $\to$ [`SPEC-INFO-02`](../spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md)
 - `[references]` $\to$ [`SPEC-M8`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)
 - `[references]` $\to$ [`SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md)

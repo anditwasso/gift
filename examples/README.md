@@ -6,21 +6,32 @@
 
 ```text
 examples/
-├── basics/                         # 渐进式单文件语法与核心原语教程（01..08）
+├── basics/                         # 渐进式单文件语法与核心原语教程（01..09）
 ├── workspaces/
 │   └── vault_ledger/               # 多文件工作区示范工程（gift.toml + src/）
-└── blueprints/                     # 6 份生产级与单主干参考蓝图
+└── blueprints/                     # 7 份生产级与单主干参考蓝图
 ```
 
-## 1. `examples/basics/`（8 份单文件渐进教程）
+## 1. `examples/basics/`（9 份单文件渐进教程）
 
-从 `01_ledger_transfer.gift` 至 `08_full_flagship_vault.gift`，按概念复杂度递增编排，覆盖受检算术、端口边界审计、账本引擎、托管配额、订单状态机、风险定价与完整金库状态机。
+从 [`01_ledger_transfer.gift`](basics/01_ledger_transfer.gift) 至 [`09_bounded_dijkstra_zone_a.gift`](basics/09_bounded_dijkstra_zone_a.gift)，按概念复杂度递增编排，覆盖受检算术、端口边界审计、账本引擎、托管配额、订单状态机、风险定价、完整金库状态机与纯 Zone A 定长图最短路松弛核：
+
+- [`01_ledger_transfer.gift`](basics/01_ledger_transfer.gift) — 账本转账与受检不变量基础
+- [`02_branch_and_checked_math.gift`](basics/02_branch_and_checked_math.gift) — 条件分支与受检算术
+- [`03_port_boundary_audit.gift`](basics/03_port_boundary_audit.gift) — `port` 外部边界与 `within` 预算审计
+- [`04_real_ledger_engine.gift`](basics/04_real_ledger_engine.gift) — 复式账本核心引擎
+- [`05_escrow_quota_engine.gift`](basics/05_escrow_quota_engine.gift) — 托管配额控制引擎
+- [`06_order_state_machine.gift`](basics/06_order_state_machine.gift) — 订单代数状态机
+- [`07_risk_pricing_engine.gift`](basics/07_risk_pricing_engine.gift) — 风险定价引擎
+- [`08_full_flagship_vault.gift`](basics/08_full_flagship_vault.gift) — 完整金库状态机与管线组合
+- [`09_bounded_dijkstra_zone_a.gift`](basics/09_bounded_dijkstra_zone_a.gift) — 纯 Zone A 有界循环（`for ... by`、`break`/`continue`、`always`/`keep`/`within`）表达定长图最短路松弛核，自动证明有界性与非负单调距离不变量
 
 ## 2. `examples/workspaces/vault_ledger/`（多文件工作区示范）
 
-演示标准多模块工程布局（`gift.toml` 及 `src/{ledger,vault,main}.gift`）。
+演示标准多模块工程布局（[`gift.toml`](workspaces/vault_ledger/gift.toml) 及 `src/{ledger,vault,main}.gift`）。
 
-## 3. `examples/blueprints/`（6 份生产与单主干蓝图）
+## 3. `examples/blueprints/`（7 份生产与单主干蓝图）
 
-- `multi_currency_clearinghouse.gift`、`rate_limited_api_gateway.gift`、`audited_ai_proposal_escrow.gift`
-- `settlement_engine.gift`、`verified_escrow_design.gift`、`effectful_audit_pipeline.gift`
+- [`multi_currency_clearinghouse.gift`](blueprints/multi_currency_clearinghouse.gift)、[`rate_limited_api_gateway.gift`](blueprints/rate_limited_api_gateway.gift)、[`audited_ai_proposal_escrow.gift`](blueprints/audited_ai_proposal_escrow.gift)
+- [`settlement_engine.gift`](blueprints/settlement_engine.gift)、[`verified_escrow_design.gift`](blueprints/verified_escrow_design.gift)、[`effectful_audit_pipeline.gift`](blueprints/effectful_audit_pipeline.gift)
+- [`zone_b_union_find_and_saga.gift`](blueprints/zone_b_union_find_and_saga.gift) — Zone B 通用算法（并查集连通分量聚合）与跨 `port`（`TopologyStore`、`SagaCoordinator`）分布式 Saga 状态同步与补偿编排

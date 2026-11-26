@@ -1,4 +1,6 @@
 // @spec(SPEC-M2)
+// @spec(ADR-072)
+// @spec(ADR-073)
 //! Canonical deterministic `gift fmt` formatter for Gift v1 source code.
 //!
 //! Guarantees:
@@ -908,5 +910,147 @@ return 0;
         assert!(!second.changed);
         assert!(second.diff_lines.is_empty());
         assert!(check_formatted(&first.formatted).expect("formatted output must pass check"));
+    }
+}
+
+/// Verifies that P-1 canonically formatted Gift source contains no code-region `;`,
+/// no `@` attribute syntax, and no `/*` block comments outside string/char literals
+/// and `//` line comments (`ADR-072` / `ADR-073`).
+pub fn verify_p1_canonical_format(formatted: &str) -> Result<(), String> {
+    for (line_idx, raw_line) in formatted.lines().enumerate() {
+        let line_no = line_idx + 1;
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let bytes = line.as_bytes();
+        let mut i = 0;
+        let mut in_string = false;
+        let mut escape = false;
+
+        while i < bytes.len() {
+            let b = bytes[i];
+            if in_string {
+                if escape {
+                    escape = false;
+                } else if b == b'\\' {
+                    escape = true;
+                } else if b == b'"' {
+                    in_string = false;
+                }
+                i += 1;
+                continue;
+            }
+
+            if b == b'"' {
+                in_string = true;
+                i += 1;
+                continue;
+            }
+
+            if b == b'\'' {
+                if i + 3 < bytes.len() && bytes[i + 1] == b'\\' && bytes[i + 3] == b'\'' {
+                    i += 4;
+                    continue;
+                }
+                if i + 2 < bytes.len()
+                    && bytes[i + 1] != b'\\'
+                    && bytes[i + 1] != b'\''
+                    && bytes[i + 2] == b'\''
+                {
+                    i += 3;
+                    continue;
+                }
+            }
+
+            if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+                break;
+            }
+
+            if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+                return Err(format!(
+                    "P-1 canonical format violation at line {}, col {}: forbidden block comment '/*' (ADR-072/ADR-073)",
+                    line_no,
+                    i + 1
+                ));
+            }
+
+            if b == b'@' {
+                return Err(format!(
+                    "P-1 canonical format violation at line {}, col {}: forbidden '@' attribute syntax ({})",
+                    line_no,
+                    i + 1,
+                    ERR_SYN_NO_AT_ATTR
+                ));
+            }
+
+            if b == b';' {
+                return Err(format!(
+                    "P-1 canonical format violation at line {}, col {}: forbidden code-region ';' (ADR-072/ADR-073)",
+                    line_no,
+                    i + 1
+                ));
+            }
+
+            i += 1;
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod p1_canonical_format_tests {
+    use super::*;
+
+    #[test]
+    fn test_verify_p1_canonical_format_accepts_clean_source() {
+        let src = "\
+/// P-1 canonical module doc with @mention, ; and /* inside doc comment
+use std.io
+
+// Line comment with ; @attr and /* block marker
+fn transfer(src: Int, dst: Int) -> Int {
+    let msg: Str = \"semi; at@ block/* \\\"escaped\\\"\"
+    let semi_ch = ';'
+    let at_ch = '@'
+    return src
+}
+";
+        assert!(verify_p1_canonical_format(src).is_ok());
+    }
+
+    #[test]
+    fn test_verify_p1_canonical_format_rejects_code_semicolon() {
+        let src = "fn main() {
+    let x = 1;
+}
+";
+        let err = verify_p1_canonical_format(src)
+            .expect_err("must reject code-region semicolon");
+        assert!(err.contains("line 2"));
+        assert!(err.contains("';'"));
+    }
+
+    #[test]
+    fn test_verify_p1_canonical_format_rejects_at_attribute() {
+        let src = "@derive(Debug)
+fn main() {
+}
+";
+        let err = verify_p1_canonical_format(src)
+            .expect_err("must reject '@' attribute");
+        assert!(err.contains("line 1"));
+        assert!(err.contains(ERR_SYN_NO_AT_ATTR));
+    }
+
+    #[test]
+    fn test_verify_p1_canonical_format_rejects_block_comment() {
+        let src = "fn main() {
+    /* forbidden block comment */
+    return 0
+}
+";
+        let err = verify_p1_canonical_format(src)
+            .expect_err("must reject '/*' block comment");
+        assert!(err.contains("line 2"));
+        assert!(err.contains("'/*'"));
     }
 }

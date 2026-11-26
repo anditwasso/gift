@@ -1,0 +1,180 @@
+// Gift P-1 22-keyword zero-overload Zone A bounded Dijkstra relaxation kernel.
+// Demonstrates pure Zone A bounded loops (`for ... by ...`, `for ... in ...`,
+// `break`, `continue`), `always`/`keep`/`never` non-negative and monotone
+// distance invariants, and explicit `within` execution budgets without ports.
+
+type RouteError =
+  | NegativeWeight(weight: Int)
+  | InvalidNode(node: Int)
+  | UnreachableTarget(target: Int)
+
+type Edge(
+  from_node: Int,
+  to_node: Int,
+  weight: Int,
+) {
+  always from_node >= 0 && from_node < 4
+  always to_node >= 0 && to_node < 4
+  always weight >= 0
+}
+
+type ShortestPathSnapshot(
+  source: Int,
+  target: Int,
+  distance: Int,
+  settled_nodes: Int,
+) {
+  always source >= 0 && source < 4
+  always target >= 0 && target < 4
+  always distance >= 0
+  always settled_nodes >= 0 && settled_nodes <= 4
+}
+
+// Fixed-size 4-node state entity encoding non-negative and monotone relaxation invariants.
+type ShortestPathState {
+  d0: Int = 0
+  d1: Int = 1000000
+  d2: Int = 1000000
+  d3: Int = 1000000
+  settled_count: Int = 0
+
+  always d0 >= 0 && d1 >= 0 && d2 >= 0 && d3 >= 0
+  always settled_count >= 0 && settled_count <= 4
+  keep d0 <= old(d0) && d1 <= old(d1) && d2 <= old(d2) && d3 <= old(d3)
+  keep settled_count >= old(settled_count)
+  never d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0
+
+  fn distance_of(node: Int) -> Int {
+    match node {
+      0 => d0
+      1 => d1
+      2 => d2
+      _ => d3
+    }
+  }
+
+  fn relax_edge(edge: Edge) -> Outcome<Bool, RouteError> {
+    check edge.weight >= 0 else {
+      Err(.NegativeWeight(weight: edge.weight))?
+    }
+    bind base = distance_of(edge.from_node)
+    when base >= 1000000 {
+      Ok(false)
+    } else {
+      bind candidate = base + edge.weight
+      bind current = distance_of(edge.to_node)
+      when candidate < current {
+        when edge.to_node == 0 {
+          d0 <- candidate
+        } else when edge.to_node == 1 {
+          d1 <- candidate
+        } else when edge.to_node == 2 {
+          d2 <- candidate
+        } else {
+          d3 <- candidate
+        }
+        Ok(true)
+      } else {
+        Ok(false)
+      }
+    }
+  }
+
+  fn mark_settled() -> Outcome<(), RouteError> {
+    check settled_count < 4 else {
+      Err(.InvalidNode(node: settled_count))?
+    }
+    settled_count += 1
+    Ok(())
+  }
+}
+
+fn build_demo_edges() -> [Edge] {
+  [
+    Edge(from_node: 0, to_node: 1, weight: 4),
+    Edge(from_node: 0, to_node: 2, weight: 2),
+    Edge(from_node: 2, to_node: 1, weight: 1),
+    Edge(from_node: 1, to_node: 3, weight: 5),
+    Edge(from_node: 2, to_node: 3, weight: 8),
+  ]
+}
+
+// Pure Zone A shortest-path relaxation kernel with explicit termination rank
+// (`for remaining > 0 by remaining`) and deterministic `within 5ms` budget.
+fn run_bounded_dijkstra(
+  source: Int,
+  target: Int,
+  edges: [Edge],
+) -> Outcome<ShortestPathSnapshot, RouteError> within 5ms {
+  check source >= 0 && source < 4 else {
+    Err(.InvalidNode(node: source))?
+  }
+  check target >= 0 && target < 4 else {
+    Err(.InvalidNode(node: target))?
+  }
+
+  bind inf = 1000000
+  bind dist = [inf, inf, inf, inf]
+  bind settled = [false, false, false, false]
+  dist[source] <- 0
+
+  bind remaining = 4
+  bind settled_total = 0
+
+  for remaining > 0 by remaining {
+    bind best_node = -1
+    bind best_dist = inf
+
+    for node in 0..4 {
+      when settled[node] {
+        continue
+      }
+      bind cur = dist[node]
+      when cur < best_dist {
+        best_dist <- cur
+        best_node <- node
+      }
+    }
+
+    when best_node < 0 {
+      break
+    }
+
+    settled[best_node] <- true
+    settled_total += 1
+    remaining -= 1
+
+    for edge in edges {
+      when edge.from_node != best_node {
+        continue
+      }
+      check edge.weight >= 0 else {
+        Err(.NegativeWeight(weight: edge.weight))?
+      }
+      bind candidate = best_dist + edge.weight
+      when candidate < dist[edge.to_node] {
+        dist[edge.to_node] <- candidate
+      }
+    }
+  }
+
+  bind final_dist = dist[target]
+  check final_dist < inf else {
+    Err(.UnreachableTarget(target: target))?
+  }
+
+  Ok(ShortestPathSnapshot(
+    source: source,
+    target: target,
+    distance: final_dist,
+    settled_nodes: settled_total,
+  ))
+}
+
+fn main() -> Outcome<Int, RouteError> {
+  bind edges = build_demo_edges()
+  bind snap = within 5ms {
+    run_bounded_dijkstra(0, 3, edges)
+  }?
+  Ok(snap.distance)
+}

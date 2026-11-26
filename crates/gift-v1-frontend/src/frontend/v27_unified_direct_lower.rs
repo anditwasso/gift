@@ -1,8 +1,13 @@
-// @spec(SPEC-M4)
+// @spec(SPEC-M4) @adr(ADR-072, ADR-073)
 #![forbid(unsafe_code)]
 
 
-//! Gift v2.4+ CST -> HIR / Rust-0 IR 直接降级器（ADR-063 / ADR-064）。
+//! Gift v2.4+ CST -> HIR / Rust-0 IR 直接降级器（对齐 ADR-072 / ADR-073，承接 ADR-063 / ADR-064）。
+//!
+//! EB-2 混合自举三区路由契约（ADR-073）：
+//! - `ZoneACoreM0`（`core_m0`）：无动态堆、无宿主 FFI 的确定性纯核；
+//! - `ZoneBDistM2`（`dist_m2`）：托管动态堆/算法/编排层（严禁直接调用宿主 FFI）；
+//! - `ZoneCAppHost`（`app_host`）：宿主 FFI 适配边界，严格单向隔离（仅允许 `ZoneC -> ZoneB -> ZoneA`）。
 //!
 //! 核心静态降级不变量：
 //! 1. `check cond else { e : Never }`：强制校验 `else` 分支类型为 `HirType::Never`；
@@ -1965,5 +1970,101 @@ fn rename_expr(expr: &mut HirExpr, from: &str, to: &str) {
         | HirExprKind::Var(_)
         | HirExprKind::Break
         | HirExprKind::Continue => {}
+    }
+}
+
+// ============================================================================
+// EB-2 Three-Zone Execution Routing (ADR-072 / ADR-073)
+// ============================================================================
+
+/// EB-2 混合自举三区执行域分类（对齐 ADR-072 / ADR-073）。
+///
+/// 变体顺序严格遵循内向单向依赖序：`ZoneACoreM0 < ZoneBDistM2 < ZoneCAppHost`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Eb2ExecutionZone {
+    /// Zone A（`core_m0`）：无动态堆、无宿主 FFI 的确定性纯核。
+    ZoneACoreM0,
+    /// Zone B（`dist_m2`）：动态堆、复杂算法与分布式编排层，零宿主 FFI 污染。
+    ZoneBDistM2,
+    /// Zone C（`app_host`）：宿主 FFI 边界隔离层，禁止被 Zone A / Zone B 反向依赖。
+    ZoneCAppHost,
+}
+
+impl Eb2ExecutionZone {
+    /// 判断 `self` 执行区是否允许在 EB-2 单向边界下依赖 `target` 执行区。
+    ///
+    /// 合法依赖流向严格向内：`ZoneCAppHost -> ZoneBDistM2 -> ZoneACoreM0`。
+    pub const fn can_depend_on(self, target: Self) -> bool {
+        matches!(
+            (self, target),
+            (Self::ZoneACoreM0, Self::ZoneACoreM0)
+                | (Self::ZoneBDistM2, Self::ZoneACoreM0 | Self::ZoneBDistM2)
+                | (
+                    Self::ZoneCAppHost,
+                    Self::ZoneACoreM0 | Self::ZoneBDistM2 | Self::ZoneCAppHost
+                )
+        )
+    }
+
+    /// 判断该执行区是否处于 Zone C 宿主 FFI 物理隔离域。
+    pub const fn is_zone_c_isolated(self) -> bool {
+        matches!(self, Self::ZoneCAppHost)
+    }
+}
+
+/// 按 ADR-073 EB-2 三区契约，根据动态堆需求与宿主 FFI 使用情况分类目标执行区。
+///
+/// - 纯核（`!has_dynamic_heap && !uses_host_ffi`）-> [`Eb2ExecutionZone::ZoneACoreM0`]
+/// - 动态堆/算法/编排（`has_dynamic_heap && !uses_host_ffi`）-> [`Eb2ExecutionZone::ZoneBDistM2`]
+/// - 宿主 FFI（`uses_host_ffi`，无论是否使用动态堆）-> [`Eb2ExecutionZone::ZoneCAppHost`]
+pub fn classify_eb2_zone(has_dynamic_heap: bool, uses_host_ffi: bool) -> Eb2ExecutionZone {
+    if uses_host_ffi {
+        Eb2ExecutionZone::ZoneCAppHost
+    } else if has_dynamic_heap {
+        Eb2ExecutionZone::ZoneBDistM2
+    } else {
+        Eb2ExecutionZone::ZoneACoreM0
+    }
+}
+
+#[cfg(test)]
+mod eb2_zone_routing_tests {
+    use super::{Eb2ExecutionZone, classify_eb2_zone};
+
+    #[test]
+    fn eb2_routes_pure_core_to_zone_a() {
+        let zone = classify_eb2_zone(false, false);
+        assert_eq!(zone, Eb2ExecutionZone::ZoneACoreM0);
+        assert!(!zone.is_zone_c_isolated());
+        assert!(zone.can_depend_on(Eb2ExecutionZone::ZoneACoreM0));
+        assert!(!zone.can_depend_on(Eb2ExecutionZone::ZoneBDistM2));
+        assert!(!zone.can_depend_on(Eb2ExecutionZone::ZoneCAppHost));
+    }
+
+    #[test]
+    fn eb2_routes_dynamic_heap_and_orchestration_to_zone_b() {
+        let zone = classify_eb2_zone(true, false);
+        assert_eq!(zone, Eb2ExecutionZone::ZoneBDistM2);
+        assert!(!zone.is_zone_c_isolated());
+        assert!(zone.can_depend_on(Eb2ExecutionZone::ZoneACoreM0));
+        assert!(zone.can_depend_on(Eb2ExecutionZone::ZoneBDistM2));
+        assert!(!zone.can_depend_on(Eb2ExecutionZone::ZoneCAppHost));
+    }
+
+    #[test]
+    fn eb2_routes_host_ffi_to_isolated_zone_c() {
+        let ffi_no_heap = classify_eb2_zone(false, true);
+        let ffi_with_heap = classify_eb2_zone(true, true);
+        assert_eq!(ffi_no_heap, Eb2ExecutionZone::ZoneCAppHost);
+        assert_eq!(ffi_with_heap, Eb2ExecutionZone::ZoneCAppHost);
+        assert!(ffi_no_heap.is_zone_c_isolated());
+        assert!(ffi_with_heap.is_zone_c_isolated());
+
+        // Zone C 仅允许向内依赖 Zone B / Zone A；Zone A / Zone B 严禁反向耦合 Zone C
+        assert!(Eb2ExecutionZone::ZoneCAppHost.can_depend_on(Eb2ExecutionZone::ZoneACoreM0));
+        assert!(Eb2ExecutionZone::ZoneCAppHost.can_depend_on(Eb2ExecutionZone::ZoneBDistM2));
+        assert!(Eb2ExecutionZone::ZoneCAppHost.can_depend_on(Eb2ExecutionZone::ZoneCAppHost));
+        assert!(!Eb2ExecutionZone::ZoneACoreM0.can_depend_on(Eb2ExecutionZone::ZoneCAppHost));
+        assert!(!Eb2ExecutionZone::ZoneBDistM2.can_depend_on(Eb2ExecutionZone::ZoneCAppHost));
     }
 }

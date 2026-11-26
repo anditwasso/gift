@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M4)
+// @spec(ADR-072, ADR-073)
 
 //! Gift v1.0 65-Code Diagnostic Constitution.
 //!
@@ -880,6 +881,27 @@ fn escape_json_str(input: &str) -> String {
     out
 }
 
+/// P-1 zero-overload surface and Zone C boundary diagnostic codes aligned with
+/// `ADR-072` (P-1 16+4+2 surface, Class A lexical removals) and `ADR-073` (`EB-1`/`EB-2`).
+pub const P1_AND_BOUNDARY_DIAG_CODES: [(&str, &str); 4] = [
+    (
+        "E-LEX-RETIRED-SEMICOLON",
+        "Semicolons `;` are retired in the ADR-072 P-1 surface; terminate statements with newlines under deterministic FE-02 continuation rules.",
+    ),
+    (
+        "E-LEX-RETIRED-AT-ATTR",
+        "At-sign `@` attributes are retired in the ADR-072 P-1 surface; declare behavior explicitly with canonical Gift keywords.",
+    ),
+    (
+        "E-LEX-RETIRED-KEYWORD",
+        "Retired Class B mechanical keywords (such as `let`, `var`, `pub`, `use`, `entity`, `if`, `while`) are rejected under ADR-072/ADR-073 EB-1; use the 22-keyword P-1 surface.",
+    ),
+    (
+        "E-ZONE-C-FFI-CONTAMINATION",
+        "Zone C FFI or host-boundary values must stay isolated behind an explicit `port` and `Untrusted<T>` wrapper without leaking into Zone A/B pure code.",
+    ),
+];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1065,5 +1087,28 @@ mod tests {
         assert!(sarif.contains("\"uri\": \"dir\\\\file.gift\""));
         assert!(sarif.contains("bad escape \\\"\\\\q\\\"\\nnext line"));
         assert!(sarif.contains("let s = \\\"quote\\\\slash\\\";"));
+    }
+
+    #[test]
+    fn p1_and_boundary_diag_codes_cover_adr072_adr073_contracts() {
+        assert_eq!(P1_AND_BOUNDARY_DIAG_CODES.len(), 4);
+        let expected = [
+            "E-LEX-RETIRED-SEMICOLON",
+            "E-LEX-RETIRED-AT-ATTR",
+            "E-LEX-RETIRED-KEYWORD",
+            "E-ZONE-C-FFI-CONTAMINATION",
+        ];
+        let mut seen = BTreeSet::new();
+        for (code, desc) in P1_AND_BOUNDARY_DIAG_CODES {
+            assert!(seen.insert(code), "duplicate P-1/boundary code: {code}");
+            assert!(!desc.is_empty(), "empty description for {code}");
+            assert!(
+                contains_banned_jargon(desc).is_none(),
+                "banned jargon in {code}: {desc}"
+            );
+        }
+        for code in expected {
+            assert!(seen.contains(code), "missing P-1/boundary code: {code}");
+        }
     }
 }

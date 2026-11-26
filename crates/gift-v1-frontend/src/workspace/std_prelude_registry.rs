@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M4)
+// @spec(ADR-073:EB-3)
 
 //! Canonical `std.prelude` and 30-Module `std.*` Static Signature Registry for Gift v1.0.
 //!
@@ -392,6 +393,48 @@ pub fn untrusted_boundary_fns() -> Vec<StdFnSig> {
         .collect()
 }
 
+/// `ADR-073` `EB-3` phased engineering cutline tier for `std.*` modules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub enum Eb3StdTier {
+    /// `v0.1` 5-Target Vertical Spine: minimal core pure and testing modules required
+    /// to close the end-to-end vertical compiler/VM/check/build/run spine.
+    V01VerticalSpine,
+    /// `v0.5` Production Core: Zone A/B/C isolation, I/O ports, persistence,
+    /// networking, observability, and deterministic simulation modules.
+    V05ProductionCore,
+    /// `v1.0` Full Ecosystem: advanced distributed, analytics, AI, and Pass-5 UI modules.
+    V10FullEcosystem,
+}
+
+/// Classifies a `std.*` module path into its `ADR-073` `EB-3` phased engineering cutline tier.
+pub fn classify_std_module_tier(module_name: &str) -> Eb3StdTier {
+    match module_name {
+        "std.prelude"
+        | "std.mem"
+        | "std.collections"
+        | "std.math"
+        | "std.decimal"
+        | "std.units"
+        | "std.text"
+        | "std.bytes"
+        | "std.codec"
+        | "std.test" => Eb3StdTier::V01VerticalSpine,
+        "std.sync"
+        | "std.task"
+        | "std.stream"
+        | "std.time"
+        | "std.db"
+        | "std.net"
+        | "std.http"
+        | "std.auth"
+        | "std.crypto"
+        | "std.observe"
+        | "std.env"
+        | "std.ffi" => Eb3StdTier::V05ProductionCore,
+        _ => Eb3StdTier::V10FullEcosystem,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,5 +530,47 @@ mod tests {
         assert!(!is_prelude_symbol("Ai"));
         assert!(!is_prelude_symbol("Ffi"));
         assert!(!is_prelude_symbol("Clock"));
+    }
+
+    #[test]
+    fn eb3_std_tier_classification_partitions_catalog() {
+        assert_eq!(
+            classify_std_module_tier("std.collections"),
+            Eb3StdTier::V01VerticalSpine
+        );
+        assert_eq!(
+            classify_std_module_tier("std.decimal"),
+            Eb3StdTier::V01VerticalSpine
+        );
+        assert_eq!(
+            classify_std_module_tier("std.db"),
+            Eb3StdTier::V05ProductionCore
+        );
+        assert_eq!(
+            classify_std_module_tier("std.ffi"),
+            Eb3StdTier::V05ProductionCore
+        );
+        assert_eq!(
+            classify_std_module_tier("std.ai"),
+            Eb3StdTier::V10FullEcosystem
+        );
+        assert_eq!(
+            classify_std_module_tier("std.ui"),
+            Eb3StdTier::V10FullEcosystem
+        );
+
+        let catalog = std_module_catalog();
+        let mut v01 = 0usize;
+        let mut v05 = 0usize;
+        let mut v10 = 0usize;
+        for module in &catalog {
+            match classify_std_module_tier(module) {
+                Eb3StdTier::V01VerticalSpine => v01 += 1,
+                Eb3StdTier::V05ProductionCore => v05 += 1,
+                Eb3StdTier::V10FullEcosystem => v10 += 1,
+            }
+        }
+        assert!(v01 > 0 && v05 > 0 && v10 > 0);
+        assert_eq!(v01 + v05 + v10, catalog.len());
     }
 }

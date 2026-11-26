@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M1)
+// @spec(ADR-072) P-1 22 词零重载词法规范编译安全对齐（16 全局 + 4 上下文 + 2 循环域，SSOT: docs/spec/ref/tokens.json）
+// @spec(ADR-073) 词典序约束多目标帕累托与边缘边界锁定（零歧义、零重载关键字集）
 
 //! Gift 统一词法与物理层分析器（Unified Lexer · M1 单元 1–4）。
 //!
@@ -1778,4 +1780,101 @@ pub fn lex_v24_surface_summary(source: &str) -> V24SurfaceLexSummary {
         }
     }
     s
+}
+
+/// P-1 22 词零重载规范完整关键字表（16 全局 + 4 上下文 + 2 循环域）。
+/// 与 `docs/spec/ref/tokens.json` 中 `keywords` 列表 22/22 逐项严格一致（`ADR-072` / `ADR-073`）。
+pub const UNIFIED_P1_KEYWORDS_22: [&str; 22] = [
+    // 16 global keywords
+    "type",
+    "fn",
+    "port",
+    "unit",
+    "bind",
+    "always",
+    "keep",
+    "never",
+    "when",
+    "else",
+    "check",
+    "match",
+    "for",
+    "decide",
+    "true",
+    "false",
+    // 4 contextual keywords
+    "in",
+    "by",
+    "within",
+    "round",
+    // 2 loop-domain keywords
+    "break",
+    "continue",
+];
+
+/// 判断给定词素是否属于 P-1 22 词零重载规范关键字集（`ADR-072` / `ADR-073`）。
+#[must_use]
+pub fn is_p1_zero_overload_keyword(lexeme: &str) -> bool {
+    UNIFIED_P1_KEYWORDS_22.contains(&lexeme)
+}
+
+/// 判断给定词素是否属于已淘汰的臃肿/遗留关键字（`ADR-072` / `ADR-073`）。
+#[must_use]
+pub fn is_retired_bloated_keyword(lexeme: &str) -> bool {
+    matches!(
+        lexeme,
+        "pub" | "let" | "var" | "if" | "while" | "return" | "as" | "decreases" | "with_lease"
+    )
+}
+
+#[cfg(test)]
+mod p1_zero_overload_tests {
+    use super::{
+        UNIFIED_P1_KEYWORDS_22, is_p1_zero_overload_keyword, is_retired_bloated_keyword,
+    };
+
+    #[test]
+    fn p1_keywords_table_has_22_unique_entries_matching_ssot() {
+        assert_eq!(UNIFIED_P1_KEYWORDS_22.len(), 22);
+        for (i, &kw) in UNIFIED_P1_KEYWORDS_22.iter().enumerate() {
+            assert!(is_p1_zero_overload_keyword(kw), "missing p1 keyword: {kw}");
+            assert!(
+                !is_retired_bloated_keyword(kw),
+                "p1 keyword must not be classified as retired: {kw}"
+            );
+            for &other in &UNIFIED_P1_KEYWORDS_22[i + 1..] {
+                assert_ne!(kw, other, "duplicate p1 keyword: {kw}");
+            }
+        }
+        assert!(!is_p1_zero_overload_keyword("foo"));
+        assert!(!is_p1_zero_overload_keyword(""));
+    }
+
+    #[test]
+    fn retired_bloated_keywords_are_detected_and_disjoint_from_p1() {
+        let retired = [
+            "pub",
+            "let",
+            "var",
+            "if",
+            "while",
+            "return",
+            "as",
+            "decreases",
+            "with_lease",
+        ];
+        for kw in retired {
+            assert!(
+                is_retired_bloated_keyword(kw),
+                "expected retired bloated keyword: {kw}"
+            );
+            assert!(
+                !is_p1_zero_overload_keyword(kw),
+                "retired keyword must not appear in P-1 22-keyword set: {kw}"
+            );
+        }
+        assert!(!is_retired_bloated_keyword("bind"));
+        assert!(!is_retired_bloated_keyword("when"));
+        assert!(!is_retired_bloated_keyword("for"));
+    }
 }

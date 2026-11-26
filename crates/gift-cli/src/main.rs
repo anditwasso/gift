@@ -1,9 +1,15 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M5)
+// @spec(ADR-072) P-1 zero-overload 22-keyword surface, 4-layer zero-drift SSOT & 4-stage closed-loop pipeline
+// @spec(ADR-073) Lexicographic constrained Pareto & EB-1/EB-2/EB-3 edge boundary locks
 
 //! `giftc`: Unified Pure Unified Gift v1.0 compiler, verifier, formatter, doc generator,
 //! DST runner, workspace manager, engineering graph projector, Phase D quality auditor,
 //! multi-target emitter, and JSON-RPC 2.0 LSP CLI.
+//!
+//! Traceability: governed by `SPEC-M5`, `ADR-072` (P-1 zero-overload `16+4+2` surface,
+//! 4-layer zero-drift SSOT, 4-stage closed-loop pipeline) and `ADR-073` (EB-1 `< 450`-token
+//! `llms.txt` + 1-step JSON repair, EB-2 3-zone hybrid self-hosting, EB-3 phased cutlines).
 
 use std::collections::BTreeSet;
 use std::io::{self, Write};

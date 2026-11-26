@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M2)
+// @spec(ADR-072)
+// @spec(ADR-073)
 
 //! Gift 统一单遍无损 CST、0-Panic SyncSet 恢复与 Wadler-Lindig 幂等格式化器（M2 单元 5–8）。
 //!
@@ -551,5 +553,143 @@ mod tests {
         assert_eq!(once, twice);
         assert!(once.contains("Vault {"));
         assert!(once.contains("/// Vault contract"));
+    }
+}
+
+/// P-1 零重载边界契约表层违规审计统计（对齐 ADR-072 / ADR-073）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct P1CstSurfaceAudit {
+    pub semicolon_violations: usize,
+    pub at_attr_violations: usize,
+    pub block_comment_violations: usize,
+}
+
+/// 扫描源码并统计违反 P-1 零重载边界契约的非法 `;`、`@` 与 `/*` 出现次数。
+///
+/// 扫描过程严格跳过 `//` 单行注释、双引号字符串字面量与单引号字符字面量（含转义序列），
+/// 对任意 UTF-8 或未闭合字面量输入均保证 0-panic。
+pub fn audit_p1_cst_surface(source: &str) -> P1CstSurfaceAudit {
+    let mut audit = P1CstSurfaceAudit::default();
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+
+    while i < len {
+        match bytes[i] {
+            b'/' if i + 1 < len && bytes[i + 1] == b'/' => {
+                i += 2;
+                while i < len && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < len && bytes[i + 1] == b'*' => {
+                audit.block_comment_violations += 1;
+                i += 2;
+            }
+            b'"' => {
+                i += 1;
+                while i < len {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                        if i < len {
+                            i += 1;
+                        }
+                    } else if bytes[i] == b'"' {
+                        i += 1;
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b'\'' => {
+                i += 1;
+                while i < len {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                        if i < len {
+                            i += 1;
+                        }
+                    } else if bytes[i] == b'\'' {
+                        i += 1;
+                        break;
+                    } else if bytes[i] == b'\n' {
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b';' => {
+                audit.semicolon_violations += 1;
+                i += 1;
+            }
+            b'@' => {
+                audit.at_attr_violations += 1;
+                i += 1;
+            }
+            _ => {
+                i += 1;
+            }
+        }
+    }
+
+    audit
+}
+
+#[cfg(test)]
+mod p1_cst_surface_audit_tests {
+    use super::{P1CstSurfaceAudit, audit_p1_cst_surface};
+
+    #[test]
+    fn p1_surface_audit_clean_source_and_skipped_literals_report_zero() {
+        let src = r#"
+// 注释里的 ; @ /* 都必须被忽略
+/// 文档注释里的 ; @ /* 也必须被忽略
+entity Vault {
+  label = "字符串中的 ; @ /* 与转义 \" ; @"
+  sep = ';'
+  sigil = '@'
+  quote = '\''
+}
+"#;
+        assert_eq!(
+            audit_p1_cst_surface(src),
+            P1CstSurfaceAudit {
+                semicolon_violations: 0,
+                at_attr_violations: 0,
+                block_comment_violations: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn p1_surface_audit_counts_semicolon_at_attr_and_block_comment_violations() {
+        let src = "@derive(Debug)\nentity Vault {\n  x = 1;\n  /* legacy block */\n  y = 2; // ok ;\n  @pure\n}\n";
+        assert_eq!(
+            audit_p1_cst_surface(src),
+            P1CstSurfaceAudit {
+                semicolon_violations: 2,
+                at_attr_violations: 2,
+                block_comment_violations: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn p1_surface_audit_handles_unterminated_literals_and_trailing_slash_zero_panic() {
+        assert_eq!(
+            audit_p1_cst_surface("x = \"unterminated \\"),
+            P1CstSurfaceAudit::default()
+        );
+        assert_eq!(
+            audit_p1_cst_surface("c = 'a\nx = 1;"),
+            P1CstSurfaceAudit {
+                semicolon_violations: 1,
+                at_attr_violations: 0,
+                block_comment_violations: 0,
+            }
+        );
+        assert_eq!(audit_p1_cst_surface("/"), P1CstSurfaceAudit::default());
     }
 }

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
-// @spec(SPEC-M4)
+// @spec(SPEC-M4) @adr(ADR-072, ADR-073)
 
-//! Gift v1.0 Unified Deep-Check Static Analysis Pipeline (Gap #2).
+//! Gift v1.0 Unified Deep-Check Static Analysis Pipeline (Gap #2; aligned with ADR-072 / ADR-073).
 //!
 //! Wires all Gift v1.0 static analyzers into a single deterministic, pure-safe
 //! Rust 2024 entry point (`run_full_deep_check`):
@@ -1654,5 +1654,78 @@ mod tests {
         assert!(r1.sarif_json.contains("\"uri\": \"dir\\\\sub\\\"file.gift\""));
         assert!(r1.sarif_json.contains("\"id\": \"E-SYN-NO-AT-ATTR\""));
         assert!(r1.sarif_json.contains("\"id\": \"E-COL-NONDETERMINISTIC\""));
+    }
+}
+
+// ============================================================================
+// ADR-072 / ADR-073 Pipeline Invariants (EB-2 Three-Zone & P-1 Surface)
+// ============================================================================
+
+/// 核验 ADR-072 / ADR-073 管线核心不变量：
+/// 1. EB-2 三区执行域路由与单向依赖边界（`ZoneC -> ZoneB -> ZoneA`，禁止反向耦合 Zone C）；
+/// 2. Zone C 宿主 FFI 零污染门禁（Zone A / Zone B 拒绝 `extern` / `unsafe`）；
+/// 3. P-1 22 词零重载表层契约（合法源码通过，`;` / `@` / `/*` / `?.` / 遗留顶层关键字被拒绝）。
+pub fn verify_adr073_pipeline_invariants() -> bool {
+    use crate::v27_unified_cst::validate_p1_zero_overload_surface;
+    use crate::v27_unified_direct_lower::{Eb2ExecutionZone, classify_eb2_zone};
+
+    // 1. EB-2 三区路由与单向边界校验
+    let zone_a = classify_eb2_zone(false, false);
+    let zone_b = classify_eb2_zone(true, false);
+    let zone_c_pure_ffi = classify_eb2_zone(false, true);
+    let zone_c_heap_ffi = classify_eb2_zone(true, true);
+
+    let routing_ok = zone_a == Eb2ExecutionZone::ZoneACoreM0
+        && zone_b == Eb2ExecutionZone::ZoneBDistM2
+        && zone_c_pure_ffi == Eb2ExecutionZone::ZoneCAppHost
+        && zone_c_heap_ffi == Eb2ExecutionZone::ZoneCAppHost
+        && !zone_a.is_zone_c_isolated()
+        && !zone_b.is_zone_c_isolated()
+        && zone_c_pure_ffi.is_zone_c_isolated()
+        && zone_c_heap_ffi.is_zone_c_isolated();
+
+    let unidirectional_ok = zone_a.can_depend_on(Eb2ExecutionZone::ZoneACoreM0)
+        && !zone_a.can_depend_on(Eb2ExecutionZone::ZoneBDistM2)
+        && !zone_a.can_depend_on(Eb2ExecutionZone::ZoneCAppHost)
+        && zone_b.can_depend_on(Eb2ExecutionZone::ZoneACoreM0)
+        && zone_b.can_depend_on(Eb2ExecutionZone::ZoneBDistM2)
+        && !zone_b.can_depend_on(Eb2ExecutionZone::ZoneCAppHost)
+        && zone_c_pure_ffi.can_depend_on(Eb2ExecutionZone::ZoneACoreM0)
+        && zone_c_pure_ffi.can_depend_on(Eb2ExecutionZone::ZoneBDistM2)
+        && zone_c_pure_ffi.can_depend_on(Eb2ExecutionZone::ZoneCAppHost);
+
+    // 2. Zone C 零污染静态门禁校验
+    let ffi_probe = r#"extern "C" fn raw_host_hook() { unsafe {} }"#;
+    let zone_c_gate_ok =
+        !scan_surface_source_for_zone_c_violations(ExecutionZone::ZoneACoreM0, ffi_probe)
+            .is_empty()
+            && !scan_surface_source_for_zone_c_violations(ExecutionZone::ZoneBDistM2, ffi_probe)
+                .is_empty();
+
+    // 3. P-1 22 词零重载表层契约校验
+    let p1_valid_sample =
+        "unit Account { balance: Int }\ndecide credit(a: Account, amt: Int) -> Int {\n    a.balance + amt\n}\n";
+    let p1_forbidden_samples = [
+        "unit A { x: Int };\n",
+        "@inline\ndecide f() -> Int { 1 }\n",
+        "/* block comment */\ndecide f() -> Int { 1 }\n",
+        "decide f(x: Int) -> Int { x?.y }\n",
+        "pub fn legacy() -> Int { 1 }\n",
+    ];
+    let p1_surface_ok = validate_p1_zero_overload_surface(p1_valid_sample).is_ok()
+        && p1_forbidden_samples
+            .iter()
+            .all(|sample| validate_p1_zero_overload_surface(sample).is_err());
+
+    routing_ok && unidirectional_ok && zone_c_gate_ok && p1_surface_ok
+}
+
+#[cfg(test)]
+mod adr073_pipeline_invariants_tests {
+    use super::verify_adr073_pipeline_invariants;
+
+    #[test]
+    fn adr073_three_zone_boundary_and_p1_surface_invariants_hold() {
+        assert!(verify_adr073_pipeline_invariants());
     }
 }
