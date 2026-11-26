@@ -368,8 +368,6 @@ fn check_p1_zone_a_zero_alloc(tokens: &[P1TokKind], errors: &mut Vec<String>) ->
                                 | "String"
                                 | "Rc"
                                 | "Arc"
-                                | "HashMap"
-                                | "HashSet"
                                 | "BTreeMap"
                                 | "BTreeSet"
                                 | "LinkedList"
@@ -390,7 +388,7 @@ fn check_p1_zone_a_zero_alloc(tokens: &[P1TokKind], errors: &mut Vec<String>) ->
                         }
                     }
                 }
-                // 2. Dynamic heap generic container types (`Box<T>`, `Vec<T>`, `HashMap<K, V>`, etc.)
+                // 2. Dynamic heap generic container types (`Box<T>`, `Vec<T>`, `std::collections::BTreeMap<K, V>`, etc.)
                 if matches!(tokens.get(idx + 1), Some(P1TokKind::LAngle))
                     && matches!(
                         base.as_str(),
@@ -398,8 +396,6 @@ fn check_p1_zone_a_zero_alloc(tokens: &[P1TokKind], errors: &mut Vec<String>) ->
                             | "Vec"
                             | "Rc"
                             | "Arc"
-                            | "HashMap"
-                            | "HashSet"
                             | "BTreeMap"
                             | "BTreeSet"
                             | "LinkedList"
@@ -643,8 +639,6 @@ fn check_p1_ast_type_zone_a(ty: &Type, errors: &mut Vec<String>) -> bool {
                     | "Vec"
                     | "Rc"
                     | "Arc"
-                    | "HashMap"
-                    | "HashSet"
                     | "BTreeMap"
                     | "BTreeSet"
                     | "LinkedList"

@@ -2,9 +2,6 @@
 // Zone B/C network boundary ports for HTTP and RPC with mandatory `within`
 // timeout budgets and bounded payload contracts.
 
-bind std.core.Outcome
-bind std.security.Untrusted
-
 type HttpMethod =
   | Get
   | Post
@@ -80,15 +77,11 @@ fn http_send_bounded(
   req: HttpRequest,
   max_body_bytes: Int,
 ) -> Outcome<HttpResponse, NetError> ! HttpClient {
-  check req.body_bytes <= max_body_bytes else {
-    Err(.PayloadTooLarge(size_bytes: req.body_bytes, limit_bytes: max_body_bytes))?
-  }
+  check req.body_bytes <= max_body_bytes else .PayloadTooLarge(size_bytes: req.body_bytes, limit_bytes: max_body_bytes)
   bind resp = within 5s {
     HttpClient.send(req)
   }?
-  check resp.body_bytes <= req.max_response_bytes else {
-    Err(.PayloadTooLarge(size_bytes: resp.body_bytes, limit_bytes: req.max_response_bytes))?
-  }
+  check resp.body_bytes <= req.max_response_bytes else .PayloadTooLarge(size_bytes: resp.body_bytes, limit_bytes: req.max_response_bytes)
   Ok(resp)
 }
 
@@ -114,14 +107,10 @@ fn rpc_call_bounded(
   req: RpcRequest,
   max_payload_bytes: Int,
 ) -> Outcome<RpcResponse, NetError> ! RpcClient {
-  check req.payload_bytes <= max_payload_bytes else {
-    Err(.PayloadTooLarge(size_bytes: req.payload_bytes, limit_bytes: max_payload_bytes))?
-  }
+  check req.payload_bytes <= max_payload_bytes else .PayloadTooLarge(size_bytes: req.payload_bytes, limit_bytes: max_payload_bytes)
   bind resp = within 2s {
     RpcClient.call(req)
   }?
-  check resp.status_code == 0 else {
-    Err(.RpcProtocolError(code: resp.status_code, detail: "non-zero rpc status"))?
-  }
+  check resp.status_code == 0 else .RpcProtocolError(code: resp.status_code, detail: "non-zero rpc status")
   Ok(resp)
 }

@@ -2,8 +2,7 @@
 // UntrustedProposal taint isolation, Zone A policy and conservation gates,
 // HITL human approval verification, and deterministic replay ledger.
 
-bind std.core.Outcome
-bind std.security.{Qual, Untrusted, Verified, AuthzProof}
+bind std.security.{Qual, Verified, AuthzProof}
 
 type ProposalKind =
   | StateMutation
@@ -89,9 +88,7 @@ type AiReplayLedger {
     verdict_code: Int,
     now_ms: Int,
   ) -> Outcome<ReplayLogEntry, AiError> {
-    check expected_seq == next_seq else {
-      Err(.ReplaySequenceMismatch(expected: next_seq, actual: expected_seq))?
-    }
+    check expected_seq == next_seq else .ReplaySequenceMismatch(expected: next_seq, actual: expected_seq)
     bind entry = ReplayLogEntry(
       seq: next_seq,
       proposal_id: proposal.proposal_id,
@@ -126,13 +123,9 @@ fn evaluate_policy_gate(
   gate: ZoneAPolicyGate,
 ) -> Outcome<Verified<UntrustedProposal>, AiError> {
   bind p = wrapped.payload
-  check p.requested_units <= gate.max_total_units else {
-    Err(.PolicyBudgetExceeded(requested: p.requested_units, limit: gate.max_total_units))?
-  }
+  check p.requested_units <= gate.max_total_units else .PolicyBudgetExceeded(requested: p.requested_units, limit: gate.max_total_units)
   when gate.require_zero_delta {
-    check p.conservation_delta == 0 else {
-      Err(.ConservationViolation(delta: p.conservation_delta))?
-    }
+    check p.conservation_delta == 0 else .ConservationViolation(delta: p.conservation_delta)
   }
   Ok(Qual(payload: p, conf_rank: 0, integ_rank: 1))
 }
@@ -142,12 +135,8 @@ fn verify_hitl_approval(
   approval: HitlApproval,
   now_ms: Int,
 ) -> Outcome<Verified<UntrustedProposal>, AiError> {
-  check approval.approved && approval.proposal_id == proposal.proposal_id else {
-    Err(.HitlApprovalMissing(ticket_id: approval.ticket_id))?
-  }
-  check approval.proof.is_valid_at(now_ms) else {
-    Err(.ExpiredHitlProof(expires_at_ms: approval.proof.expires_at_ms, now_ms: now_ms))?
-  }
+  check approval.approved && approval.proposal_id == proposal.proposal_id else .HitlApprovalMissing(ticket_id: approval.ticket_id)
+  check approval.proof.is_valid_at(now_ms) else .ExpiredHitlProof(expires_at_ms: approval.proof.expires_at_ms, now_ms: now_ms)
   Ok(Qual(payload: proposal, conf_rank: 0, integ_rank: 1))
 }
 

@@ -77,10 +77,8 @@ type RiskEngine {
   never reentrancy_depth > 1
 
   fn _acquire_guard(account_id: Text) -> Outcome<GuardLease, RiskError> {
-    check reentrancy_depth == 0 else {
-      Err(.ReentrantEvaluation(depth: reentrancy_depth))?
-    }
-    check !locked else { Err(.GuardLocked)? }
+    check reentrancy_depth == 0 else .ReentrantEvaluation(depth: reentrancy_depth)
+    check !locked else .GuardLocked
     locked <- true
     reentrancy_depth += 1
     Ok(GuardLease(account_id: account_id, depth: reentrancy_depth))
@@ -119,7 +117,7 @@ type RiskEngine {
     rules: List<RiskRule>,
     score_limit: Int,
   ) -> Outcome<RuleVerdict, RiskError> {
-    check ctx.tx_amount > 0 else { Err(.InvalidAmount(amount: ctx.tx_amount))? }
+    check ctx.tx_amount > 0 else .InvalidAmount(amount: ctx.tx_amount)
 
     bind guard = _acquire_guard(ctx.account_id)?
     bind live_score = within 250ms {
@@ -129,10 +127,8 @@ type RiskEngine {
       RiskOracle.query_sanction_tier(guard.account_id)
     }?
 
-    check live_score >= 0 else { Err(.NegativeRiskScore(score: live_score))? }
-    check live_score <= score_limit else {
-      Err(.ScoreLimitExceeded(score: live_score, limit: score_limit))?
-    }
+    check live_score >= 0 else .NegativeRiskScore(score: live_score)
+    check live_score <= score_limit else .ScoreLimitExceeded(score: live_score, limit: score_limit)
 
     bind penalty = _score_penalty(live_score)
     for rule in rules {

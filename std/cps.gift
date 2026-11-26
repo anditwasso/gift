@@ -2,8 +2,6 @@
 // PersistedCps state snapshots, monotonic Epoch numbering,
 // and Axiom A2 cross-generation safe drain migration contracts.
 
-bind std.core.Outcome
-
 type MigrationPhase =
   | Active
   | Draining
@@ -66,29 +64,23 @@ type AxiomA2Migrator {
   never in_flight_frames < 0 || current_epoch > target_epoch
 
   fn begin_drain(next_epoch: Int) -> Outcome<MigrationPhase, CpsError> {
-    check next_epoch == current_epoch + 1 else {
-      Err(.EpochStepInvalid(
-        current_epoch: current_epoch,
-        target_epoch: next_epoch,
-      ))?
-    }
+    check next_epoch == current_epoch + 1 else .EpochStepInvalid(
+      current_epoch: current_epoch,
+      target_epoch: next_epoch,
+    )
     target_epoch <- next_epoch
     draining <- true
     Ok(.Draining)
   }
 
   fn register_frame() -> Outcome<Int, CpsError> {
-    check draining == false else {
-      Err(.NonZeroInFlightOnCutover(in_flight_frames: in_flight_frames))?
-    }
+    check draining == false else .NonZeroInFlightOnCutover(in_flight_frames: in_flight_frames)
     in_flight_frames += 1
     Ok(in_flight_frames)
   }
 
   fn drain_one_frame() -> Outcome<Int, CpsError> {
-    check in_flight_frames > 0 else {
-      Err(.NonZeroInFlightOnCutover(in_flight_frames: in_flight_frames))?
-    }
+    check in_flight_frames > 0 else .NonZeroInFlightOnCutover(in_flight_frames: in_flight_frames)
     in_flight_frames -= 1
     drained_frames += 1
     Ok(in_flight_frames)
@@ -96,18 +88,12 @@ type AxiomA2Migrator {
 
   // Axiom A2: cross-generation cutover requires zero in-flight frames from the old epoch.
   fn commit_cutover(elapsed_ms: Int, budget_ms: Int) -> Outcome<DrainReceipt, CpsError> {
-    check elapsed_ms <= budget_ms else {
-      Err(.DrainBudgetExceeded(elapsed_ms: elapsed_ms, budget_ms: budget_ms))?
-    }
-    check in_flight_frames == 0 else {
-      Err(.NonZeroInFlightOnCutover(in_flight_frames: in_flight_frames))?
-    }
-    check target_epoch == current_epoch + 1 else {
-      Err(.EpochStepInvalid(
-        current_epoch: current_epoch,
-        target_epoch: target_epoch,
-      ))?
-    }
+    check elapsed_ms <= budget_ms else .DrainBudgetExceeded(elapsed_ms: elapsed_ms, budget_ms: budget_ms)
+    check in_flight_frames == 0 else .NonZeroInFlightOnCutover(in_flight_frames: in_flight_frames)
+    check target_epoch == current_epoch + 1 else .EpochStepInvalid(
+      current_epoch: current_epoch,
+      target_epoch: target_epoch,
+    )
     bind prev_epoch = current_epoch
     current_epoch <- target_epoch
     draining <- false
@@ -130,21 +116,15 @@ fn verify_snapshot_integrity(
   snapshot: PersistedCps,
   active_epoch: EpochId,
 ) -> Outcome<(), CpsError> {
-  check snapshot.workflow_id != "" else {
-    Err(.EmptyWorkflowId)?
-  }
-  check snapshot.epoch >= active_epoch.generation else {
-    Err(.EpochRegression(
-      current_epoch: active_epoch.generation,
-      incoming_epoch: snapshot.epoch,
-    ))?
-  }
-  check snapshot.schema_hash == active_epoch.schema_hash else {
-    Err(.SchemaHashMismatch(
-      expected_hash: active_epoch.schema_hash,
-      actual_hash: snapshot.schema_hash,
-    ))?
-  }
+  check snapshot.workflow_id != "" else .EmptyWorkflowId
+  check snapshot.epoch >= active_epoch.generation else .EpochRegression(
+    current_epoch: active_epoch.generation,
+    incoming_epoch: snapshot.epoch,
+  )
+  check snapshot.schema_hash == active_epoch.schema_hash else .SchemaHashMismatch(
+    expected_hash: active_epoch.schema_hash,
+    actual_hash: snapshot.schema_hash,
+  )
   Ok(())
 }
 

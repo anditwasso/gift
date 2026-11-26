@@ -2,8 +2,7 @@
 // Bounded full-text and indexed search port, deterministic tie-break ordering,
 // and hard query execution cost budgets.
 
-bind std.core.{Ordering, Outcome}
-bind std.security.Untrusted
+bind std.core.Ordering
 
 type IndexMode =
   | LexicalBm25
@@ -77,12 +76,8 @@ type QueryBudgetTracker {
     docs: Int,
     budget: QueryBudget,
   ) -> Outcome<Int, SearchError> {
-    check cost_units <= budget.max_cost_units else {
-      Err(.CostBudgetExceeded(cost_units: cost_units, max_cost: budget.max_cost_units))?
-    }
-    check docs <= budget.max_scanned_docs else {
-      Err(.ScanCapReached(scanned_docs: docs, max_docs: budget.max_scanned_docs))?
-    }
+    check cost_units <= budget.max_cost_units else .CostBudgetExceeded(cost_units: cost_units, max_cost: budget.max_cost_units)
+    check docs <= budget.max_scanned_docs else .ScanCapReached(scanned_docs: docs, max_docs: budget.max_scanned_docs)
     spent_cost_units += cost_units
     scanned_docs += docs
     executed_queries += 1
@@ -122,12 +117,8 @@ fn validate_search_query(
   req: SearchQuery,
   hard_cap: Int,
 ) -> Outcome<(), SearchError> {
-  check req.query_text != "" else {
-    Err(.EmptyQuery)?
-  }
-  check req.limit <= hard_cap else {
-    Err(.LimitExceeded(requested: req.limit, max_limit: hard_cap))?
-  }
+  check req.query_text != "" else .EmptyQuery
+  check req.limit <= hard_cap else .LimitExceeded(requested: req.limit, max_limit: hard_cap)
   Ok(())
 }
 
@@ -136,15 +127,9 @@ fn verify_search_page(
   budget: QueryBudget,
 ) -> Outcome<SearchPage, SearchError> {
   bind page = wrapped.payload
-  check page.total_scanned <= budget.max_scanned_docs else {
-    Err(.ScanCapReached(scanned_docs: page.total_scanned, max_docs: budget.max_scanned_docs))?
-  }
-  check page.cost_units <= budget.max_cost_units else {
-    Err(.CostBudgetExceeded(cost_units: page.cost_units, max_cost: budget.max_cost_units))?
-  }
-  check page.returned_count <= budget.max_results else {
-    Err(.LimitExceeded(requested: page.returned_count, max_limit: budget.max_results))?
-  }
+  check page.total_scanned <= budget.max_scanned_docs else .ScanCapReached(scanned_docs: page.total_scanned, max_docs: budget.max_scanned_docs)
+  check page.cost_units <= budget.max_cost_units else .CostBudgetExceeded(cost_units: page.cost_units, max_cost: budget.max_cost_units)
+  check page.returned_count <= budget.max_results else .LimitExceeded(requested: page.returned_count, max_limit: budget.max_results)
   Ok(page)
 }
 

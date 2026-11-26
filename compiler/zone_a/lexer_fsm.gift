@@ -90,9 +90,7 @@ type LexerState {
   never forbidden_hits > 0 && emitted > source_len
 
   fn advance_to(next_pos: Int) -> Outcome<(), LexError> {
-    check next_pos >= pos && next_pos <= source_len else {
-      Err(.InvalidSpan(start: pos, end: next_pos))?
-    }
+    check next_pos >= pos && next_pos <= source_len else .InvalidSpan(start: pos, end: next_pos)
     pos <- next_pos
     emitted += 1
     Ok(())
@@ -162,18 +160,10 @@ fn _is_ascii_alnum(b: Int) -> Bool {
 // Enforces P-1 forbidden lexeme invariants:
 //   ASCII 59 (semicolon), ASCII 64 (at-sign), ASCII 63+46 (opt-chain), ASCII 47+42 (block comment).
 fn check_forbidden_lexeme(curr: Int, next: Int, offset: Int) -> Outcome<(), LexError> {
-  check curr != 59 else {
-    Err(.ForbiddenSemicolon(offset: offset))?
-  }
-  check curr != 64 else {
-    Err(.ForbiddenAtAttr(offset: offset))?
-  }
-  check !(curr == 63 && next == 46) else {
-    Err(.ForbiddenOptChain(offset: offset))?
-  }
-  check !(curr == 47 && next == 42) else {
-    Err(.ForbiddenBlockComment(offset: offset))?
-  }
+  check curr != 59 else .ForbiddenSemicolon(offset: offset)
+  check curr != 64 else .ForbiddenAtAttr(offset: offset)
+  check !(curr == 63 && next == 46) else .ForbiddenOptChain(offset: offset)
+  check !(curr == 47 && next == 42) else .ForbiddenBlockComment(offset: offset)
   Ok(())
 }
 
@@ -183,9 +173,7 @@ fn scan_next_token(
   pos: Int,
   source_len: Int,
 ) -> Outcome<(TokenSpan, Int), LexError> {
-  check pos >= 0 && pos <= source_len else {
-    Err(.InvalidSpan(start: pos, end: source_len))?
-  }
+  check pos >= 0 && pos <= source_len else .InvalidSpan(start: pos, end: source_len)
 
   when pos == source_len {
     Ok((TokenSpan(kind: .Eof, start: pos, end: pos), pos))
@@ -273,7 +261,7 @@ fn scan_next_token(
       }
       Ok((TokenSpan(kind: ident_kind, start: pos, end: end_pos), end_pos))
     } else {
-      Err(.InvalidByte(offset: pos, byte: curr))
+      Outcome.Fail(.InvalidByte(offset: pos, byte: curr))
     }
   }
 }
@@ -284,9 +272,7 @@ fn lex_source_bounded(
   source_len: Int,
   max_tokens: Int,
 ) -> Outcome<Int, LexError> within 5ms {
-  check source_len >= 0 && max_tokens >= 0 else {
-    Err(.InvalidSpan(start: 0, end: source_len))?
-  }
+  check source_len >= 0 && max_tokens >= 0 else .InvalidSpan(start: 0, end: source_len)
 
   bind pos = 0
   bind count = 0
@@ -318,9 +304,7 @@ fn lex_source_bounded(
     }
 
     bind (span, next_pos) = scan_next_token(bytes, pos, source_len)?
-    check next_pos > pos else {
-      Err(.InvalidSpan(start: pos, end: next_pos))?
-    }
+    check next_pos > pos else .InvalidSpan(start: pos, end: next_pos)
     pos <- next_pos
     count += 1
     remaining -= 1

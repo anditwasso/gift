@@ -7,9 +7,9 @@
 //! pipeline and `EB-2` three-zone classification live in a dedicated submodule,
 //! re-exported verbatim by `spine_stage3_thir`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Block, Expr, Program, Span, Stmt, Type};
+use crate::{BinOp, Block, Expr, Program, Span, Stmt, Type};
 
 // ============================================================================
 // P-1 Stage 3 Static Semantics & EB-2 Three-Zone Type/Effect Checker
@@ -29,12 +29,21 @@ pub struct P1ThirCheckSummary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum P1TokKind {
     Ident(String),
+    IntLit(i128),
+    SuffixedNum(String),
     LBrace,
     RBrace,
     LParen,
+    RParen,
     Dot,
     Comma,
+    Colon,
     DoubleColon,
+    Eq,
+    Plus,
+    Minus,
+    Slash,
+    CmpOp,
     Star,
     Other,
 }
@@ -194,19 +203,23 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
             continue;
         }
 
-        // Numeric literal (including decimal/SI suffixes such as `12.50d`, `500ms`)
+        // Numeric literal (including bare integers and decimal/SI/unit suffixes such as `12.50d`, `500ms`, `0USD`)
         if b.is_ascii_digit() {
+            let start = i;
             let start_line = line;
             let start_col = col;
+            let mut has_dot = false;
             while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
                 i += 1;
                 col += 1;
             }
+            let digits_end = i;
             if i < len
                 && bytes[i] == b'.'
                 && i + 1 < len
                 && bytes[i + 1].is_ascii_digit()
             {
+                has_dot = true;
                 i += 1;
                 col += 1;
                 while i < len && (bytes[i].is_ascii_digit() || bytes[i] == b'_') {
@@ -214,12 +227,28 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
                     col += 1;
                 }
             }
+            let suffix_start = i;
             while i < len && bytes[i].is_ascii_alphabetic() {
                 i += 1;
                 col += 1;
             }
+            let suffix = &source[suffix_start..i];
+            let kind = if !has_dot && suffix.is_empty() {
+                let cleaned: String = source[start..digits_end]
+                    .chars()
+                    .filter(|c| *c != '_')
+                    .collect();
+                match cleaned.parse::<i128>() {
+                    Ok(v) => P1TokKind::IntLit(v),
+                    Err(_) => P1TokKind::Other,
+                }
+            } else if !suffix.is_empty() {
+                P1TokKind::SuffixedNum(suffix.to_string())
+            } else {
+                P1TokKind::Other
+            };
             tokens.push(P1Tok {
-                kind: P1TokKind::Other,
+                kind,
                 line: start_line,
                 col: start_col,
             });
@@ -255,13 +284,43 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
             });
             continue;
         }
+        if b == b'-' && i + 1 < len && bytes[i + 1] == b'>' {
+            i += 2;
+            col += 2;
+            tokens.push(P1Tok {
+                kind: P1TokKind::Other,
+                line: start_line,
+                col: start_col,
+            });
+            continue;
+        }
+        if (b == b'=' || b == b'!' || b == b'<' || b == b'>')
+            && i + 1 < len
+            && bytes[i + 1] == b'='
+        {
+            i += 2;
+            col += 2;
+            tokens.push(P1Tok {
+                kind: P1TokKind::CmpOp,
+                line: start_line,
+                col: start_col,
+            });
+            continue;
+        }
 
         let kind = match b {
             b'{' => P1TokKind::LBrace,
             b'}' => P1TokKind::RBrace,
             b'(' => P1TokKind::LParen,
+            b')' => P1TokKind::RParen,
             b'.' => P1TokKind::Dot,
             b',' => P1TokKind::Comma,
+            b':' => P1TokKind::Colon,
+            b'=' => P1TokKind::Eq,
+            b'+' => P1TokKind::Plus,
+            b'-' => P1TokKind::Minus,
+            b'/' => P1TokKind::Slash,
+            b'<' | b'>' => P1TokKind::CmpOp,
             b'*' => P1TokKind::Star,
             _ => P1TokKind::Other,
         };
@@ -550,6 +609,972 @@ fn inspect_p1_ir_expr(
     }
 }
 
+
+/// Contextual Zero-Identity Unit Inference rule:
+/// when the expected type is any declared linear unit dimension `unit T`
+/// (e.g., `USD`, `Meter`, `Second`), a bare integer literal `0` is uniquely
+/// unambiguous as the additive zero identity and is inferred as `0T`.
+/// Any non-zero bare integer literal (e.g., `5`, `-1`, `10`) is strictly
+/// rejected to preserve dimensional soundness.
+pub fn is_unit_zero_identity_compatible(expected_unit: &str, literal: i128) -> bool {
+    !expected_unit.trim().is_empty() && literal == 0
+}
+
+fn collect_declared_unit_dimensions(
+    program: &Program,
+    tokens: &[P1Tok],
+    source: &str,
+) -> BTreeSet<String> {
+    let mut units = BTreeSet::new();
+
+    for (idx, tok) in tokens.iter().enumerate() {
+        let prev_is_dot = idx > 0 && tokens[idx - 1].kind == P1TokKind::Dot;
+        if prev_is_dot {
+            continue;
+        }
+        if let P1TokKind::Ident(kw) = &tok.kind {
+            if kw == "unit" {
+                let mut scan = idx + 1;
+                while let Some(P1Tok {
+                    kind: P1TokKind::Ident(unit_name),
+                    ..
+                }) = tokens.get(scan)
+                {
+                    let is_stateful_or_record = matches!(
+                        tokens.get(scan + 1).map(|t| &t.kind),
+                        Some(P1TokKind::LBrace | P1TokKind::LParen)
+                    );
+                    if !is_stateful_or_record {
+                        units.insert(unit_name.clone());
+                    }
+                    if matches!(
+                        tokens.get(scan + 1).map(|t| &t.kind),
+                        Some(P1TokKind::Comma)
+                    ) {
+                        scan += 2;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if source.trim().is_empty() {
+        for rec in &program.records {
+            if rec.fields.is_empty() {
+                units.insert(rec.name.clone());
+            }
+        }
+    }
+
+    units
+}
+
+fn extract_bare_int_literal(expr: &Expr) -> Option<i128> {
+    match expr {
+        Expr::IntLit(v) => Some(*v),
+        Expr::UnaryNeg(inner) => match inner.as_ref() {
+            Expr::IntLit(v) => Some(v.saturating_neg()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn is_unit_dimension_binary_op(op: BinOp) -> bool {
+    matches!(
+        op,
+        BinOp::Add
+            | BinOp::Sub
+            | BinOp::CheckedAdd
+            | BinOp::CheckedSub
+            | BinOp::Eq
+            | BinOp::Ne
+            | BinOp::Lt
+            | BinOp::Le
+            | BinOp::Gt
+            | BinOp::Ge
+    )
+}
+
+fn unit_name_from_type<'a>(ty: &'a Type, declared_units: &BTreeSet<String>) -> Option<&'a str> {
+    match ty {
+        Type::Named(name) if declared_units.contains(name) => Some(name.as_str()),
+        _ => None,
+    }
+}
+
+struct P1UnitIrContext<'a> {
+    declared_units: &'a BTreeSet<String>,
+    record_field_units: &'a BTreeMap<(String, String), String>,
+    fn_param_units: &'a BTreeMap<String, Vec<Option<String>>>,
+    fn_ret_units: &'a BTreeMap<String, String>,
+    current_ret_unit: Option<String>,
+    diagnostics: &'a mut Vec<String>,
+}
+
+fn check_ir_expr_unit(
+    expr: &Expr,
+    expected_unit: Option<&str>,
+    var_units: &BTreeMap<String, String>,
+    var_record_types: &BTreeMap<String, String>,
+    span: Span,
+    owner_name: &str,
+    ctx: &mut P1UnitIrContext<'_>,
+) -> Option<String> {
+    if let Some(lit) = extract_bare_int_literal(expr) {
+        if let Some(unit_name) = expected_unit {
+            if is_unit_zero_identity_compatible(unit_name, lit) {
+                return Some(unit_name.to_string());
+            }
+            ctx.diagnostics.push(format!(
+                "[E-TYP-UNIT-MISMATCH] line {}, col {}: bare integer literal `{lit}` is not compatible with unit `{unit_name}` in `{owner_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)",
+                span.line.max(1),
+                span.col.max(1)
+            ));
+            return Some(unit_name.to_string());
+        }
+        return None;
+    }
+
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::EnumVariant { .. } => None,
+        Expr::Var(name) => {
+            let actual = var_units.get(name).cloned();
+            if let (Some(exp), Some(act)) = (expected_unit, actual.as_deref()) {
+                if exp != act {
+                    ctx.diagnostics.push(format!(
+                        "[E-TYP-UNIT-MISMATCH] line {}, col {}: expected unit `{exp}`, found `{act}` for `{name}` in `{owner_name}`",
+                        span.line.max(1),
+                        span.col.max(1)
+                    ));
+                }
+            }
+            actual
+        }
+        Expr::UnaryNeg(inner) => check_ir_expr_unit(
+            inner,
+            expected_unit,
+            var_units,
+            var_record_types,
+            span,
+            owner_name,
+            ctx,
+        ),
+        Expr::UnaryNot(inner) => {
+            check_ir_expr_unit(
+                inner,
+                None,
+                var_units,
+                var_record_types,
+                span,
+                owner_name,
+                ctx,
+            );
+            None
+        }
+        Expr::BinOp { op, lhs, rhs } => {
+            if is_unit_dimension_binary_op(*op) {
+                let lhs_lit = extract_bare_int_literal(lhs);
+                let rhs_lit = extract_bare_int_literal(rhs);
+                let lhs_unit = if lhs_lit.is_some() {
+                    None
+                } else {
+                    check_ir_expr_unit(
+                        lhs,
+                        None,
+                        var_units,
+                        var_record_types,
+                        span,
+                        owner_name,
+                        ctx,
+                    )
+                };
+                let rhs_unit = if rhs_lit.is_some() {
+                    None
+                } else {
+                    check_ir_expr_unit(
+                        rhs,
+                        None,
+                        var_units,
+                        var_record_types,
+                        span,
+                        owner_name,
+                        ctx,
+                    )
+                };
+
+                let resolved_unit = match (&lhs_unit, &rhs_unit) {
+                    (Some(u), None) => {
+                        if let Some(lit) = rhs_lit {
+                            if !is_unit_zero_identity_compatible(u, lit) {
+                                ctx.diagnostics.push(format!(
+                                    "[E-TYP-UNIT-MISMATCH] line {}, col {}: cannot combine unit `{u}` with bare non-zero integer literal `{lit}` in `{owner_name}` (only `0` is inferred as `0{u}`)",
+                                    span.line.max(1),
+                                    span.col.max(1)
+                                ));
+                            }
+                        }
+                        Some(u.clone())
+                    }
+                    (None, Some(u)) => {
+                        if let Some(lit) = lhs_lit {
+                            if !is_unit_zero_identity_compatible(u, lit) {
+                                ctx.diagnostics.push(format!(
+                                    "[E-TYP-UNIT-MISMATCH] line {}, col {}: cannot combine bare non-zero integer literal `{lit}` with unit `{u}` in `{owner_name}` (only `0` is inferred as `0{u}`)",
+                                    span.line.max(1),
+                                    span.col.max(1)
+                                ));
+                            }
+                        }
+                        Some(u.clone())
+                    }
+                    (Some(lu), Some(ru)) => {
+                        if lu != ru {
+                            ctx.diagnostics.push(format!(
+                                "[E-TYP-UNIT-MISMATCH] line {}, col {}: incompatible unit dimensions `{lu}` and `{ru}` in `{owner_name}`",
+                                span.line.max(1),
+                                span.col.max(1)
+                            ));
+                        }
+                        Some(lu.clone())
+                    }
+                    (None, None) => None,
+                };
+
+                match op {
+                    BinOp::Add | BinOp::Sub | BinOp::CheckedAdd | BinOp::CheckedSub => {
+                        resolved_unit
+                    }
+                    _ => None,
+                }
+            } else {
+                let lhs_unit = check_ir_expr_unit(
+                    lhs,
+                    None,
+                    var_units,
+                    var_record_types,
+                    span,
+                    owner_name,
+                    ctx,
+                );
+                let rhs_unit = check_ir_expr_unit(
+                    rhs,
+                    None,
+                    var_units,
+                    var_record_types,
+                    span,
+                    owner_name,
+                    ctx,
+                );
+                match op {
+                    BinOp::Mul | BinOp::CheckedMul => match (lhs_unit, rhs_unit) {
+                        (Some(u), None) | (None, Some(u)) => Some(u),
+                        _ => None,
+                    },
+                    BinOp::CheckedDiv | BinOp::CheckedMod => match (lhs_unit, rhs_unit) {
+                        (Some(u), None) => Some(u),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            }
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            check_ir_expr_unit(
+                cond,
+                None,
+                var_units,
+                var_record_types,
+                span,
+                owner_name,
+                ctx,
+            );
+            let then_u = check_ir_expr_unit(
+                then_expr,
+                expected_unit,
+                var_units,
+                var_record_types,
+                span,
+                owner_name,
+                ctx,
+            );
+            let else_u = check_ir_expr_unit(
+                else_expr,
+                expected_unit,
+                var_units,
+                var_record_types,
+                span,
+                owner_name,
+                ctx,
+            );
+            then_u.or(else_u)
+        }
+        Expr::Call { name, args } => {
+            let param_units = ctx.fn_param_units.get(name).cloned();
+            for (idx, arg) in args.iter().enumerate() {
+                let arg_exp = param_units
+                    .as_ref()
+                    .and_then(|ps| ps.get(idx))
+                    .and_then(|opt| opt.as_deref());
+                check_ir_expr_unit(
+                    arg,
+                    arg_exp,
+                    var_units,
+                    var_record_types,
+                    span,
+                    owner_name,
+                    ctx,
+                );
+            }
+            ctx.fn_ret_units.get(name).cloned()
+        }
+        Expr::Perform { args, .. } => {
+            for arg in args {
+                check_ir_expr_unit(
+                    arg,
+                    None,
+                    var_units,
+                    var_record_types,
+                    span,
+                    owner_name,
+                    ctx,
+                );
+            }
+            None
+        }
+        Expr::RecordLit { type_name, fields } => {
+            for (field_name, val) in fields {
+                let field_exp = ctx
+                    .record_field_units
+                    .get(&(type_name.clone(), field_name.clone()))
+                    .cloned();
+                check_ir_expr_unit(
+                    val,
+                    field_exp.as_deref(),
+                    var_units,
+                    var_record_types,
+                    span,
+                    owner_name,
+                    ctx,
+                );
+            }
+            None
+        }
+        Expr::FieldAccess { target, field } => {
+            check_ir_expr_unit(
+                target,
+                None,
+                var_units,
+                var_record_types,
+                span,
+                owner_name,
+                ctx,
+            );
+            if let Expr::Var(target_name) = target.as_ref() {
+                if let Some(rec_ty) = var_record_types.get(target_name) {
+                    if let Some(unit_name) = ctx
+                        .record_field_units
+                        .get(&(rec_ty.clone(), field.clone()))
+                    {
+                        return Some(unit_name.clone());
+                    }
+                }
+            }
+            None
+        }
+        Expr::Match { scrutinee, arms } => {
+            check_ir_expr_unit(
+                scrutinee,
+                None,
+                var_units,
+                var_record_types,
+                span,
+                owner_name,
+                ctx,
+            );
+            let mut arm_unit = None;
+            for arm in arms {
+                let u = check_ir_expr_unit(
+                    &arm.body,
+                    expected_unit,
+                    var_units,
+                    var_record_types,
+                    arm.span,
+                    owner_name,
+                    ctx,
+                );
+                if arm_unit.is_none() {
+                    arm_unit = u;
+                }
+            }
+            arm_unit
+        }
+        Expr::Block(block) => {
+            let mut local_units = var_units.clone();
+            let mut local_rec_types = var_record_types.clone();
+            check_ir_block_unit(
+                block,
+                expected_unit,
+                &mut local_units,
+                &mut local_rec_types,
+                owner_name,
+                ctx,
+            )
+        }
+    }
+}
+
+fn check_ir_block_unit(
+    block: &Block,
+    expected_tail_unit: Option<&str>,
+    var_units: &mut BTreeMap<String, String>,
+    var_record_types: &mut BTreeMap<String, String>,
+    owner_name: &str,
+    ctx: &mut P1UnitIrContext<'_>,
+) -> Option<String> {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let {
+                name,
+                ty,
+                value,
+                span,
+            }
+            | Stmt::Var {
+                name,
+                ty,
+                value,
+                span,
+            } => {
+                let ann_unit = ty
+                    .as_ref()
+                    .and_then(|t| unit_name_from_type(t, ctx.declared_units));
+                let inferred = check_ir_expr_unit(
+                    value,
+                    ann_unit,
+                    var_units,
+                    var_record_types,
+                    *span,
+                    owner_name,
+                    ctx,
+                );
+                if let Some(u) = ann_unit {
+                    var_units.insert(name.clone(), u.to_string());
+                } else if let Some(u) = inferred {
+                    var_units.insert(name.clone(), u);
+                }
+                if let Some(Type::Named(rec_name)) = ty {
+                    if !ctx.declared_units.contains(rec_name) {
+                        var_record_types.insert(name.clone(), rec_name.clone());
+                    }
+                }
+            }
+            Stmt::Assign { name, value, span } => {
+                let target_unit = var_units.get(name).cloned();
+                check_ir_expr_unit(
+                    value,
+                    target_unit.as_deref(),
+                    var_units,
+                    var_record_types,
+                    *span,
+                    owner_name,
+                    ctx,
+                );
+            }
+            Stmt::For {
+                start,
+                end,
+                body,
+                span,
+                ..
+            } => {
+                check_ir_expr_unit(
+                    start,
+                    None,
+                    var_units,
+                    var_record_types,
+                    *span,
+                    owner_name,
+                    ctx,
+                );
+                check_ir_expr_unit(
+                    end,
+                    None,
+                    var_units,
+                    var_record_types,
+                    *span,
+                    owner_name,
+                    ctx,
+                );
+                let mut loop_units = var_units.clone();
+                let mut loop_rec_types = var_record_types.clone();
+                check_ir_block_unit(
+                    body,
+                    None,
+                    &mut loop_units,
+                    &mut loop_rec_types,
+                    owner_name,
+                    ctx,
+                );
+            }
+            Stmt::Return { value, span } => {
+                let ret_unit = ctx.current_ret_unit.clone();
+                check_ir_expr_unit(
+                    value,
+                    ret_unit.as_deref(),
+                    var_units,
+                    var_record_types,
+                    *span,
+                    owner_name,
+                    ctx,
+                );
+            }
+            Stmt::Expr { expr, span } => {
+                check_ir_expr_unit(
+                    expr,
+                    None,
+                    var_units,
+                    var_record_types,
+                    *span,
+                    owner_name,
+                    ctx,
+                );
+            }
+        }
+    }
+    if let Some(tail) = &block.tail {
+        check_ir_expr_unit(
+            tail,
+            expected_tail_unit,
+            var_units,
+            var_record_types,
+            block.span,
+            owner_name,
+            ctx,
+        )
+    } else {
+        None
+    }
+}
+
+fn check_p1_ir_unit_types(
+    program: &Program,
+    declared_units: &BTreeSet<String>,
+    diagnostics: &mut Vec<String>,
+) {
+    if declared_units.is_empty() {
+        return;
+    }
+
+    let mut record_field_units: BTreeMap<(String, String), String> = BTreeMap::new();
+    for rec in &program.records {
+        for field in &rec.fields {
+            if let Some(u) = unit_name_from_type(&field.ty, declared_units) {
+                record_field_units.insert((rec.name.clone(), field.name.clone()), u.to_string());
+            }
+        }
+    }
+
+    let mut fn_param_units: BTreeMap<String, Vec<Option<String>>> = BTreeMap::new();
+    let mut fn_ret_units: BTreeMap<String, String> = BTreeMap::new();
+    for func in &program.functions {
+        let p_units = func
+            .params
+            .iter()
+            .map(|p| unit_name_from_type(&p.ty, declared_units).map(str::to_string))
+            .collect();
+        fn_param_units.insert(func.name.clone(), p_units);
+        if let Some(u) = unit_name_from_type(&func.ret_ty, declared_units) {
+            fn_ret_units.insert(func.name.clone(), u.to_string());
+        }
+    }
+
+    let mut ctx = P1UnitIrContext {
+        declared_units,
+        record_field_units: &record_field_units,
+        fn_param_units: &fn_param_units,
+        fn_ret_units: &fn_ret_units,
+        current_ret_unit: None,
+        diagnostics,
+    };
+
+    for func in &program.functions {
+        let mut var_units: BTreeMap<String, String> = BTreeMap::new();
+        let mut var_record_types: BTreeMap<String, String> = BTreeMap::new();
+        for param in &func.params {
+            if let Some(u) = unit_name_from_type(&param.ty, declared_units) {
+                var_units.insert(param.name.clone(), u.to_string());
+            } else if let Type::Named(rec_name) = &param.ty {
+                var_record_types.insert(param.name.clone(), rec_name.clone());
+            }
+        }
+        let ret_unit = unit_name_from_type(&func.ret_ty, declared_units).map(str::to_string);
+        ctx.current_ret_unit = ret_unit.clone();
+        check_ir_block_unit(
+            &func.body,
+            ret_unit.as_deref(),
+            &mut var_units,
+            &mut var_record_types,
+            &func.name,
+            &mut ctx,
+        );
+    }
+
+    ctx.current_ret_unit = None;
+    for design in &program.designs {
+        let mut design_var_units: BTreeMap<String, String> = BTreeMap::new();
+        let design_rec_types: BTreeMap<String, String> = BTreeMap::new();
+        for st in &design.states {
+            if let Some(u) = unit_name_from_type(&st.ty, declared_units) {
+                if !is_unit_zero_identity_compatible(u, st.init) {
+                    ctx.diagnostics.push(format!(
+                        "[E-TYP-UNIT-MISMATCH] line {}, col {}: bare integer initializer `{}` is not compatible with state `{}: {u}` in `{}` (only zero-identity `0` is implicitly inferred as `0{u}`)",
+                        st.span.line.max(1),
+                        st.span.col.max(1),
+                        st.init,
+                        st.name,
+                        design.name
+                    ));
+                }
+                design_var_units.insert(st.name.clone(), u.to_string());
+            }
+        }
+        for tr in &design.transitions {
+            let mut tr_units = design_var_units.clone();
+            if let Some(u) = unit_name_from_type(&tr.param_ty, declared_units) {
+                tr_units.insert(tr.param_name.clone(), u.to_string());
+            }
+            if let Some(guard) = &tr.guard {
+                check_ir_expr_unit(
+                    guard,
+                    None,
+                    &tr_units,
+                    &design_rec_types,
+                    tr.span,
+                    &design.name,
+                    &mut ctx,
+                );
+            }
+            for (field_name, val_expr) in &tr.updates {
+                let target_u = design_var_units.get(field_name).cloned();
+                check_ir_expr_unit(
+                    val_expr,
+                    target_u.as_deref(),
+                    &tr_units,
+                    &design_rec_types,
+                    tr.span,
+                    &design.name,
+                    &mut ctx,
+                );
+            }
+        }
+        for spec_item in &design.specs {
+            if let crate::DesignSpecItem::Must(expr) = spec_item {
+                check_ir_expr_unit(
+                    expr,
+                    None,
+                    &design_var_units,
+                    &design_rec_types,
+                    design.span,
+                    &design.name,
+                    &mut ctx,
+                );
+            }
+        }
+    }
+}
+
+fn is_scale_op(tok: Option<&P1Tok>) -> bool {
+    matches!(tok.map(|t| &t.kind), Some(P1TokKind::Star | P1TokKind::Slash))
+}
+
+fn check_p1_source_unit_tokens(
+    tokens: &[P1Tok],
+    declared_units: &BTreeSet<String>,
+    diagnostics: &mut Vec<String>,
+) {
+    if declared_units.is_empty() {
+        return;
+    }
+
+    let mut var_units: BTreeMap<String, String> = BTreeMap::new();
+    let mut reported_coords: BTreeSet<(usize, usize)> = BTreeSet::new();
+
+    for (idx, tok) in tokens.iter().enumerate() {
+        if let P1TokKind::Ident(var_name) = &tok.kind {
+            if matches!(tokens.get(idx + 1).map(|t| &t.kind), Some(P1TokKind::Colon)) {
+                if let Some(P1Tok {
+                    kind: P1TokKind::Ident(ty_name),
+                    ..
+                }) = tokens.get(idx + 2)
+                {
+                    if declared_units.contains(ty_name) {
+                        var_units.insert(var_name.clone(), ty_name.clone());
+
+                        if matches!(tokens.get(idx + 3).map(|t| &t.kind), Some(P1TokKind::Eq)) {
+                            match (tokens.get(idx + 4), tokens.get(idx + 5)) {
+                                (
+                                    Some(P1Tok {
+                                        kind: P1TokKind::IntLit(lit),
+                                        line,
+                                        col,
+                                    }),
+                                    next_after,
+                                ) if !is_scale_op(next_after) => {
+                                    if !is_unit_zero_identity_compatible(ty_name, *lit)
+                                        && reported_coords.insert((*line, *col))
+                                    {
+                                        diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{lit}` is not compatible with unit `{ty_name}` for `{var_name}` (only zero-identity `0` is implicitly inferred as `0{ty_name}`)"
+                                        ));
+                                    }
+                                }
+                                (
+                                    Some(P1Tok {
+                                        kind: P1TokKind::Minus,
+                                        line,
+                                        col,
+                                    }),
+                                    Some(P1Tok {
+                                        kind: P1TokKind::IntLit(lit),
+                                        ..
+                                    }),
+                                ) if !is_scale_op(tokens.get(idx + 6)) => {
+                                    let signed = lit.saturating_neg();
+                                    if !is_unit_zero_identity_compatible(ty_name, signed)
+                                        && reported_coords.insert((*line, *col))
+                                    {
+                                        diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{signed}` is not compatible with unit `{ty_name}` for `{var_name}` (only zero-identity `0` is implicitly inferred as `0{ty_name}`)"
+                                        ));
+                                    }
+                                }
+                                (
+                                    Some(P1Tok {
+                                        kind: P1TokKind::SuffixedNum(suffix),
+                                        line,
+                                        col,
+                                    }),
+                                    _,
+                                ) if declared_units.contains(suffix) && suffix != ty_name => {
+                                    if reported_coords.insert((*line, *col)) {
+                                        diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: unit literal `{suffix}` is not compatible with expected unit `{ty_name}` for `{var_name}`"
+                                        ));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if var_units.is_empty() {
+        return;
+    }
+
+    for (idx, tok) in tokens.iter().enumerate() {
+        match &tok.kind {
+            P1TokKind::Eq => {
+                if idx > 0 {
+                    if let P1TokKind::Ident(lhs_name) = &tokens[idx - 1].kind {
+                        if let Some(unit_name) = var_units.get(lhs_name) {
+                            match (tokens.get(idx + 1), tokens.get(idx + 2)) {
+                                (
+                                    Some(P1Tok {
+                                        kind: P1TokKind::IntLit(lit),
+                                        line,
+                                        col,
+                                    }),
+                                    next_after,
+                                ) if !is_scale_op(next_after) => {
+                                    if !is_unit_zero_identity_compatible(unit_name, *lit)
+                                        && reported_coords.insert((*line, *col))
+                                    {
+                                        diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{lit}` cannot be assigned to `{lhs_name}: {unit_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)"
+                                        ));
+                                    }
+                                }
+                                (
+                                    Some(P1Tok {
+                                        kind: P1TokKind::Minus,
+                                        line,
+                                        col,
+                                    }),
+                                    Some(P1Tok {
+                                        kind: P1TokKind::IntLit(lit),
+                                        ..
+                                    }),
+                                ) if !is_scale_op(tokens.get(idx + 3)) => {
+                                    let signed = lit.saturating_neg();
+                                    if !is_unit_zero_identity_compatible(unit_name, signed)
+                                        && reported_coords.insert((*line, *col))
+                                    {
+                                        diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: bare integer literal `{signed}` cannot be assigned to `{lhs_name}: {unit_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)"
+                                        ));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+            P1TokKind::Plus | P1TokKind::Minus | P1TokKind::CmpOp => {
+                if idx > 0 {
+                    if let P1TokKind::Ident(lhs_name) = &tokens[idx - 1].kind {
+                        if let Some(unit_name) = var_units.get(lhs_name) {
+                            match (tokens.get(idx + 1), tokens.get(idx + 2)) {
+                                (
+                                    Some(P1Tok {
+                                        kind: P1TokKind::IntLit(lit),
+                                        line,
+                                        col,
+                                    }),
+                                    next_after,
+                                ) if !is_scale_op(next_after) => {
+                                    if !is_unit_zero_identity_compatible(unit_name, *lit)
+                                        && reported_coords.insert((*line, *col))
+                                    {
+                                        diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: cannot combine `{lhs_name}: {unit_name}` with bare non-zero integer literal `{lit}` (only `0` is inferred as `0{unit_name}`)"
+                                        ));
+                                    }
+                                }
+                                (
+                                    Some(P1Tok {
+                                        kind: P1TokKind::Minus,
+                                        line,
+                                        col,
+                                    }),
+                                    Some(P1Tok {
+                                        kind: P1TokKind::IntLit(lit),
+                                        ..
+                                    }),
+                                ) if !is_scale_op(tokens.get(idx + 3)) => {
+                                    let signed = lit.saturating_neg();
+                                    if !is_unit_zero_identity_compatible(unit_name, signed)
+                                        && reported_coords.insert((*line, *col))
+                                    {
+                                        diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: cannot combine `{lhs_name}: {unit_name}` with bare non-zero integer literal `{signed}` (only `0` is inferred as `0{unit_name}`)"
+                                        ));
+                                    }
+                                }
+                                (
+                                    Some(P1Tok {
+                                        kind: P1TokKind::SuffixedNum(suffix),
+                                        line,
+                                        col,
+                                    }),
+                                    _,
+                                ) if declared_units.contains(suffix) && suffix != unit_name => {
+                                    if reported_coords.insert((*line, *col)) {
+                                        diagnostics.push(format!(
+                                            "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: incompatible unit dimensions `{unit_name}` and `{suffix}`"
+                                        ));
+                                    }
+                                }
+                                (
+                                    Some(P1Tok {
+                                        kind: P1TokKind::Ident(rhs_name),
+                                        line,
+                                        col,
+                                    }),
+                                    _,
+                                ) => {
+                                    if let Some(rhs_unit) = var_units.get(rhs_name) {
+                                        if rhs_unit != unit_name
+                                            && reported_coords.insert((*line, *col))
+                                        {
+                                            diagnostics.push(format!(
+                                                "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: incompatible unit dimensions `{unit_name}` and `{rhs_unit}`"
+                                            ));
+                                        }
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+
+                if idx > 0 {
+                    if let P1Tok {
+                        kind: P1TokKind::IntLit(lit),
+                        line,
+                        col,
+                    } = &tokens[idx - 1]
+                    {
+                        let prev_is_scale = idx >= 2 && is_scale_op(tokens.get(idx - 2));
+                        if !prev_is_scale {
+                            if let Some(P1Tok {
+                                kind: P1TokKind::Ident(rhs_name),
+                                ..
+                            }) = tokens.get(idx + 1)
+                            {
+                                let next_is_call_or_scale = matches!(
+                                    tokens.get(idx + 2).map(|t| &t.kind),
+                                    Some(P1TokKind::LParen | P1TokKind::Star | P1TokKind::Slash)
+                                );
+                                if !next_is_call_or_scale {
+                                    if let Some(unit_name) = var_units.get(rhs_name) {
+                                        let before_minus = if idx >= 3 {
+                                            tokens.get(idx - 3)
+                                        } else {
+                                            None
+                                        };
+                                        let is_negated = idx >= 2
+                                            && tokens[idx - 2].kind == P1TokKind::Minus
+                                            && !matches!(
+                                                before_minus.map(|t| &t.kind),
+                                                Some(
+                                                    P1TokKind::Ident(_)
+                                                        | P1TokKind::IntLit(_)
+                                                        | P1TokKind::SuffixedNum(_)
+                                                        | P1TokKind::RParen
+                                                )
+                                            );
+                                        let signed = if is_negated {
+                                            lit.saturating_neg()
+                                        } else {
+                                            *lit
+                                        };
+                                        if !is_unit_zero_identity_compatible(unit_name, signed)
+                                            && reported_coords.insert((*line, *col))
+                                        {
+                                            diagnostics.push(format!(
+                                                "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: cannot combine bare non-zero integer literal `{signed}` with `{rhs_name}: {unit_name}` (only `0` is inferred as `0{unit_name}`)"
+                                            ));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Performs P-1 Stage 3 static semantic verification and `EB-2` three-zone
 /// classification directly over a lowered [`crate::Program`] IR alongside its
 /// original source text.
@@ -695,8 +1720,17 @@ pub fn check_p1_program_to_thir(
     }
 
     // 5. Source-level lexical pass for loop control (`break`/`continue` in `for`),
-    //    `decide` hole counting, and raw FFI/unsafe/pointer syntax checks.
+    //    `decide` hole counting, raw FFI/unsafe/pointer syntax checks, and
+    //    contextual Zero-Identity Unit Inference (`0` -> `0T`, non-zero rejected).
     let tokens = tokenize_p1_source(source);
+    let declared_units = collect_declared_unit_dimensions(program, &tokens, source);
+    if !declared_units.is_empty() {
+        if !program.functions.is_empty() || !program.designs.is_empty() {
+            check_p1_ir_unit_types(program, &declared_units, &mut state.diagnostics);
+        } else {
+            check_p1_source_unit_tokens(&tokens, &declared_units, &mut state.diagnostics);
+        }
+    }
     let mut scopes: Vec<P1ScopeKind> = Vec::new();
     let mut pending_scope: Option<P1ScopeKind> = None;
     let mut loop_control_valid = true;
@@ -871,10 +1905,19 @@ pub fn check_p1_program_to_thir(
                     }
                 }
             }
-            P1TokKind::LParen
+            P1TokKind::IntLit(_)
+            | P1TokKind::SuffixedNum(_)
+            | P1TokKind::LParen
+            | P1TokKind::RParen
             | P1TokKind::Dot
             | P1TokKind::Comma
+            | P1TokKind::Colon
             | P1TokKind::DoubleColon
+            | P1TokKind::Eq
+            | P1TokKind::Plus
+            | P1TokKind::Minus
+            | P1TokKind::Slash
+            | P1TokKind::CmpOp
             | P1TokKind::Other => {}
         }
     }
@@ -952,7 +1995,10 @@ pub fn check_p1_source_to_thir(source: &str) -> Result<P1ThirCheckSummary, Vec<S
 
 #[cfg(test)]
 mod p1_thir_checker_tests {
-    use super::{P1ThirCheckSummary, check_p1_program_to_thir, check_p1_source_to_thir};
+    use super::{
+        P1ThirCheckSummary, check_p1_program_to_thir, check_p1_source_to_thir,
+        is_unit_zero_identity_compatible,
+    };
     use crate::v27_unified_direct_lower::Eb2ExecutionZone;
 
     #[test]
@@ -1167,6 +2213,88 @@ always non_negative {
         assert!(
             dup_errs.iter().any(|d| d.contains("E-COH-OVERLAP")),
             "expected E-COH-OVERLAP, got: {dup_errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_p1_unit_zero_identity_helper_allows_zero_and_rejects_nonzero() {
+        assert!(is_unit_zero_identity_compatible("USD", 0));
+        assert!(is_unit_zero_identity_compatible("Meter", 0));
+        assert!(is_unit_zero_identity_compatible("Second", 0));
+
+        assert!(!is_unit_zero_identity_compatible("USD", 1));
+        assert!(!is_unit_zero_identity_compatible("USD", 5));
+        assert!(!is_unit_zero_identity_compatible("USD", -1));
+        assert!(!is_unit_zero_identity_compatible("Meter", 10));
+        assert!(!is_unit_zero_identity_compatible("Second", i128::MAX));
+        assert!(!is_unit_zero_identity_compatible("", 0));
+        assert!(!is_unit_zero_identity_compatible("   ", 0));
+    }
+
+    #[test]
+    fn test_p1_zero_identity_unit_inference_accepts_zero_and_blocks_nonzero() {
+        let valid_state_unit_src = r#"
+            unit USD
+            unit Escrow {
+                buyer: USD = 0
+                always buyer >= 0
+            }
+        "#;
+        check_p1_source_to_thir(valid_state_unit_src)
+            .expect("zero-identity `buyer: USD = 0` and `buyer >= 0` must pass");
+
+        let valid_fn_unit_src = r#"
+            unit USD
+            unit Meter
+            unit Second
+            fn check_limits(buyer: USD, dist: Meter, elapsed: Second) -> Bool {
+                buyer >= 0 && dist >= 0 && elapsed == 0
+            }
+            fn zero_usd() -> USD {
+                0
+            }
+        "#;
+        check_p1_source_to_thir(valid_fn_unit_src)
+            .expect("zero-identity comparisons and return `0` for `unit T` must pass");
+
+        let bad_add_src = r#"
+            unit USD
+            fn bad_add(buyer: USD) -> USD {
+                buyer + 5
+            }
+        "#;
+        let add_errs = check_p1_source_to_thir(bad_add_src)
+            .expect_err("non-zero bare int `buyer + 5` must be rejected");
+        assert!(
+            add_errs.iter().any(|d| d.contains("E-TYP-UNIT-MISMATCH")),
+            "expected E-TYP-UNIT-MISMATCH for `buyer + 5`, got: {add_errs:?}"
+        );
+
+        let bad_cmp_src = r#"
+            unit USD
+            fn bad_cmp(buyer: USD) -> Bool {
+                buyer >= 10
+            }
+        "#;
+        let cmp_errs = check_p1_source_to_thir(bad_cmp_src)
+            .expect_err("non-zero bare int `buyer >= 10` must be rejected");
+        assert!(
+            cmp_errs.iter().any(|d| d.contains("E-TYP-UNIT-MISMATCH")),
+            "expected E-TYP-UNIT-MISMATCH for `buyer >= 10`, got: {cmp_errs:?}"
+        );
+
+        let bad_init_src = r#"
+            unit USD
+            unit Escrow {
+                buyer: USD = 5
+                always buyer >= 0
+            }
+        "#;
+        let init_errs = check_p1_source_to_thir(bad_init_src)
+            .expect_err("non-zero bare int `buyer: USD = 5` must be rejected");
+        assert!(
+            init_errs.iter().any(|d| d.contains("E-TYP-UNIT-MISMATCH")),
+            "expected E-TYP-UNIT-MISMATCH for `buyer: USD = 5`, got: {init_errs:?}"
         );
     }
 }

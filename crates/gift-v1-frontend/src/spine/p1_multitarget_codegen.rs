@@ -25,7 +25,7 @@
 //!
 //! Guarantees:
 //! - `#![forbid(unsafe_code)]` (zero `unsafe` in both compiler and emitted code)
-//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections (zero `HashMap`)
+//! - Strictly deterministic `BTreeMap` / `BTreeSet` collections (ordered B-tree maps and sets exclusively)
 //! - Never emits `todo!()` or `unimplemented!()` in any generated output
 //! - Rust 2024 clean (no `gen` identifiers)
 
@@ -351,12 +351,84 @@ fn compute_nostd_stack_bytes(program: &Program, plan: &P1ErasureAndLayoutPlan) -
 }
 
 fn emit_nostd_core_runtime(out: &mut String) {
+    let _ = writeln!(out, "/// Zero-cost dimensional newtype for monotonic logical nanoseconds.");
+    let _ = writeln!(out, "#[repr(transparent)]");
+    let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]");
+    let _ = writeln!(out, "pub struct LogicalNanos(pub u64);");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "impl LogicalNanos {{");
+    let _ = writeln!(out, "    #[must_use]");
+    let _ = writeln!(out, "    pub const fn new(raw: u64) -> Self {{");
+    let _ = writeln!(out, "        Self(raw)");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "    #[must_use]");
+    let _ = writeln!(out, "    pub const fn raw(self) -> u64 {{");
+    let _ = writeln!(out, "        self.0");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+
+    let _ = writeln!(out, "/// Zero-cost dimensional newtype for wall-clock seconds.");
+    let _ = writeln!(out, "#[repr(transparent)]");
+    let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]");
+    let _ = writeln!(out, "pub struct WallClockSecs(pub u64);");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "impl WallClockSecs {{");
+    let _ = writeln!(out, "    #[must_use]");
+    let _ = writeln!(out, "    pub const fn new(raw: u64) -> Self {{");
+    let _ = writeln!(out, "        Self(raw)");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "    #[must_use]");
+    let _ = writeln!(out, "    pub const fn raw(self) -> u64 {{");
+    let _ = writeln!(out, "        self.0");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+
+    let _ = writeln!(out, "/// Zero-cost dimensional newtype for millisecond durations.");
+    let _ = writeln!(out, "#[repr(transparent)]");
+    let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]");
+    let _ = writeln!(out, "pub struct DurationMillis(pub i64);");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "impl DurationMillis {{");
+    let _ = writeln!(out, "    #[must_use]");
+    let _ = writeln!(out, "    pub const fn new(raw: i64) -> Self {{");
+    let _ = writeln!(out, "        Self(raw)");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "    #[must_use]");
+    let _ = writeln!(out, "    pub const fn raw(self) -> i64 {{");
+    let _ = writeln!(out, "        self.0");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+
+    let _ = writeln!(out, "/// Zero-cost dimensional newtype for fixed-point decimal mantissas.");
+    let _ = writeln!(out, "#[repr(transparent)]");
+    let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]");
+    let _ = writeln!(out, "pub struct FixedDecimal(pub i64);");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "impl FixedDecimal {{");
+    let _ = writeln!(out, "    #[must_use]");
+    let _ = writeln!(out, "    pub const fn new(raw: i64) -> Self {{");
+    let _ = writeln!(out, "        Self(raw)");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "    #[must_use]");
+    let _ = writeln!(out, "    pub const fn raw(self) -> i64 {{");
+    let _ = writeln!(out, "        self.0");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+
     let _ = writeln!(out, "/// Deterministic execution context for `step_in_place`.");
     let _ = writeln!(out, "#[repr(C)]");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub struct StepCtx {{");
-    let _ = writeln!(out, "    pub logical_mono_ns: u64,");
-    let _ = writeln!(out, "    pub wall_clock_sec: u64,");
+    let _ = writeln!(out, "    pub logical_mono_ns: LogicalNanos,");
+    let _ = writeln!(out, "    pub wall_clock_sec: WallClockSecs,");
     let _ = writeln!(out, "    pub sequence_no: u64,");
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
@@ -370,6 +442,7 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
     let _ = writeln!(out, "impl OutboxItem {{");
+    let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub const fn empty() -> Self {{");
     let _ = writeln!(out, "        Self {{ tag: 0, payload: 0 }}");
     let _ = writeln!(out, "    }}");
@@ -385,6 +458,7 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
     let _ = writeln!(out, "impl FixedOutbox {{");
+    let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub const fn new() -> Self {{");
     let _ = writeln!(out, "        Self {{");
     let _ = writeln!(out, "            items: [OutboxItem::empty(); OUTBOX_CAPACITY],");
@@ -401,6 +475,7 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "        Ok(())");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
+    let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub fn as_slice(&self) -> &[OutboxItem] {{");
     let _ = writeln!(out, "        &self.items[..self.len]");
     let _ = writeln!(out, "    }}");
@@ -422,6 +497,7 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out);
 
     let _ = writeln!(out, "/// Atomic 2-phase commit outcome of `step_in_place`.");
+    let _ = writeln!(out, "#[must_use]");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub enum StepDecision {{");
     let _ = writeln!(out, "    Applied {{ emitted: usize }},");
@@ -441,6 +517,7 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
     let _ = writeln!(out, "impl<T: Copy> StaticDoubleBuf<T> {{");
+    let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub const fn new(initial: T) -> Self {{");
     let _ = writeln!(out, "        Self {{");
     let _ = writeln!(out, "            slots: [initial, initial],");
@@ -448,6 +525,7 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "        }}");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
+    let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub const fn active(&self) -> &T {{");
     let _ = writeln!(out, "        &self.slots[self.active]");
     let _ = writeln!(out, "    }}");
@@ -609,6 +687,7 @@ fn emit_nostd_state_and_step(
     let _ = writeln!(out);
 
     let _ = writeln!(out, "impl {state_ident} {{");
+    let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub const fn initial() -> Self {{");
     let _ = writeln!(out, "        Self {{");
     for (_, rname, rty, init) in &state_fields {
@@ -620,6 +699,7 @@ fn emit_nostd_state_and_step(
     let _ = writeln!(out);
 
     let _ = writeln!(out, "    /// Verifies state invariants prior to atomic double-buffer swap.");
+    let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub fn check_invariants(&self) -> bool {{");
     let mut invariant_checks: Vec<String> = Vec::new();
     if let Some(design) = primary_design {
@@ -693,6 +773,7 @@ fn emit_nostd_state_and_step(
         out,
         "/// Atomic 2-phase `step_in_place` ABI over `StaticDoubleBuf` (zero heap, zero panics)."
     );
+    let _ = writeln!(out, "#[must_use]");
     let _ = writeln!(out, "pub fn step_in_place(");
     let _ = writeln!(out, "    buf: &mut StaticDoubleBuf<{state_ident}>,");
     let _ = writeln!(out, "    event: &{event_ident},");
@@ -801,6 +882,9 @@ fn emit_nostd_pure_fn(
         })
         .collect();
     let ret_ty = map_type_to_nostd_rust(&func.ret_ty);
+    if ret_ty != "()" {
+        let _ = writeln!(out, "#[must_use]");
+    }
     let _ = writeln!(
         out,
         "pub fn {fname}({}) -> {ret_ty} {{",
@@ -1438,10 +1522,12 @@ fn emit_wasip2_host_glue(
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
     let _ = writeln!(out, "impl {bridge_name} {{");
+    let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub const fn new() -> Self {{");
     let _ = writeln!(out, "        Self {{ expected_schema_fp: SCHEMA_FINGERPRINT }}");
     let _ = writeln!(out, "    }}");
     let _ = writeln!(out);
+    let _ = writeln!(out, "    #[must_use]");
     let _ = writeln!(out, "    pub const fn schema_fingerprint(&self) -> u64 {{");
     let _ = writeln!(out, "        self.expected_schema_fp");
     let _ = writeln!(out, "    }}");
@@ -2970,6 +3056,12 @@ mod tests {
         assert!(src.contains("pub struct VaultState"));
         assert!(src.contains("pub enum VaultEvent"));
         assert!(src.contains("pub fn add_fee("));
+        assert!(src.contains("#[repr(transparent)]"));
+        assert!(src.contains("pub struct LogicalNanos(pub u64);"));
+        assert!(src.contains("pub struct DurationMillis(pub i64);"));
+        assert!(src.contains("pub struct FixedDecimal(pub i64);"));
+        assert!(src.contains("#[must_use]"));
+        assert!(!src.contains("#[allow("));
     }
 
     #[test]
@@ -3125,13 +3217,26 @@ mod tests {
             sdks.go_go.as_str(),
         ];
 
+        let forbidden_hash_map = concat!("Hash", "Map");
+        let forbidden_hash_set = concat!("Hash", "Set");
         for output in all_outputs {
             assert!(!output.contains("todo!("), "emitted output must never contain todo!()");
             assert!(
                 !output.contains("unimplemented!("),
                 "emitted output must never contain unimplemented!()"
             );
-            assert!(!output.contains("HashMap"), "emitted output must never contain HashMap");
+            assert!(
+                !output.contains("#[allow("),
+                "emitted output must never contain #[allow(...)]"
+            );
+            assert!(
+                !output.contains(forbidden_hash_map),
+                "emitted output must never contain unordered hash map"
+            );
+            assert!(
+                !output.contains(forbidden_hash_set),
+                "emitted output must never contain unordered hash set"
+            );
         }
 
         // Only `#![forbid(unsafe_code)]` is permitted to mention `unsafe` in Rust outputs.

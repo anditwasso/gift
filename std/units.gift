@@ -2,7 +2,6 @@
 // Dimensional unit system (Meter, Second, Millis, BasisPoints, Cents)
 // with derived dimensions and exact dimension-safe conversions.
 
-bind std.core.Outcome
 bind std.decimal.RoundMode
 
 unit Meter
@@ -96,46 +95,34 @@ type MeterBudget {
   never consumed_m < 0 || consumed_m > limit_m
 
   fn record_travel(step: DistanceMeters) -> Outcome<Int, UnitError> {
-    check consumed_m + step.meters <= limit_m else {
-      Err(.Overflow(value: consumed_m + step.meters))?
-    }
+    check consumed_m + step.meters <= limit_m else .Overflow(value: consumed_m + step.meters)
     consumed_m += step.meters
     Ok(consumed_m)
   }
 }
 
 fn make_distance_meters(raw: Int) -> Outcome<DistanceMeters, UnitError> {
-  check raw >= 0 else {
-    Err(.NegativeQuantity(value: raw, dim: .DimMeter))?
-  }
+  check raw >= 0 else .NegativeQuantity(value: raw, dim: .DimMeter)
   Ok(DistanceMeters(meters: raw))
 }
 
 fn make_time_seconds(raw: Int) -> Outcome<TimeSeconds, UnitError> {
-  check raw >= 0 else {
-    Err(.NegativeQuantity(value: raw, dim: .DimSecond))?
-  }
+  check raw >= 0 else .NegativeQuantity(value: raw, dim: .DimSecond)
   Ok(TimeSeconds(seconds: raw))
 }
 
 fn make_time_millis(raw: Int) -> Outcome<TimeMillis, UnitError> {
-  check raw >= 0 else {
-    Err(.NegativeQuantity(value: raw, dim: .DimMillis))?
-  }
+  check raw >= 0 else .NegativeQuantity(value: raw, dim: .DimMillis)
   Ok(TimeMillis(millis: raw))
 }
 
 fn make_rate_bps(raw: Int) -> Outcome<RateBps, UnitError> {
-  check raw >= 0 && raw <= 10000 else {
-    Err(.InvalidBasisPoints(bps: raw))?
-  }
+  check raw >= 0 && raw <= 10000 else .InvalidBasisPoints(bps: raw)
   Ok(RateBps(bps: raw))
 }
 
 fn make_money_cents(raw: Int) -> Outcome<MoneyCents, UnitError> {
-  check raw >= 0 else {
-    Err(.NegativeQuantity(value: raw, dim: .DimCents))?
-  }
+  check raw >= 0 else .NegativeQuantity(value: raw, dim: .DimCents)
   Ok(MoneyCents(cents: raw))
 }
 
@@ -152,9 +139,7 @@ fn speed_meters_per_second(
   distance: DistanceMeters,
   elapsed: TimeSeconds,
 ) -> Outcome<Int, UnitError> {
-  check elapsed.seconds > 0 else {
-    Err(.DivisionByZero)?
-  }
+  check elapsed.seconds > 0 else .DivisionByZero
   Ok(distance.meters / elapsed.seconds)
 }
 
@@ -169,9 +154,7 @@ fn unit_scale_to_base(kind: UnitKind) -> Int {
 }
 
 fn accumulate_millis_ticks(tick_count: Int, step: TimeMillis) -> Outcome<TimeMillis, UnitError> {
-  check tick_count >= 0 else {
-    Err(.NegativeQuantity(value: tick_count, dim: .DimMillis))?
-  }
+  check tick_count >= 0 else .NegativeQuantity(value: tick_count, dim: .DimMillis)
   bind total = 0
   for _ in 0..tick_count {
     total += step.millis

@@ -2,8 +2,6 @@
 // Transactional Outbox/Inbox event envelopes, monotonic watermark progression,
 // and dead-letter quarantine isolation contracts.
 
-bind std.core.Outcome
-
 type DeliveryStatus =
   | Pending
   | Dispatched
@@ -55,20 +53,16 @@ type MonotonicWatermark {
   never high_watermark < 0 || dead_letter_count < 0
 
   fn advance_watermark(next_seq: Int) -> Outcome<Int, EventError> {
-    check next_seq > high_watermark else {
-      Err(.NonMonotonicWatermark(
-        current_seq: high_watermark,
-        incoming_seq: next_seq,
-      ))?
-    }
+    check next_seq > high_watermark else .NonMonotonicWatermark(
+      current_seq: high_watermark,
+      incoming_seq: next_seq,
+    )
     high_watermark <- next_seq
     Ok(high_watermark)
   }
 
   fn record_dead_letter(attempts: Int, max_attempts: Int) -> Outcome<Int, EventError> {
-    check max_attempts > 0 && attempts >= max_attempts else {
-      Err(.MaxAttemptsExceeded(attempts: attempts, max_attempts: max_attempts))?
-    }
+    check max_attempts > 0 && attempts >= max_attempts else .MaxAttemptsExceeded(attempts: attempts, max_attempts: max_attempts)
     dead_letter_count += 1
     Ok(dead_letter_count)
   }
@@ -86,9 +80,7 @@ port Inbox {
 }
 
 fn validate_envelope(env: EventEnvelope) -> Outcome<(), EventError> {
-  check env.topic != "" else {
-    Err(.EmptyTopic)?
-  }
+  check env.topic != "" else .EmptyTopic
   Ok(())
 }
 

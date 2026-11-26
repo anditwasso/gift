@@ -77,18 +77,14 @@ type ArenaLedger {
   never cst_len > capacity || hir_len > capacity
 
   fn alloc_cst_slot() -> Outcome<Int, ArenaError> {
-    check cst_len < capacity else {
-      Err(.ArenaCapacityExceeded(requested: cst_len + 1, capacity: capacity))?
-    }
+    check cst_len < capacity else .ArenaCapacityExceeded(requested: cst_len + 1, capacity: capacity)
     bind allocated = cst_len
     cst_len += 1
     Ok(allocated)
   }
 
   fn alloc_hir_slot() -> Outcome<Int, ArenaError> {
-    check hir_len < capacity else {
-      Err(.ArenaCapacityExceeded(requested: hir_len + 1, capacity: capacity))?
-    }
+    check hir_len < capacity else .ArenaCapacityExceeded(requested: hir_len + 1, capacity: capacity)
     bind allocated = hir_len
     hir_len += 1
     lowered_nodes += 1
@@ -131,20 +127,16 @@ fn validate_child_slice(node: CstNode, arena_len: Int) -> Outcome<(), ArenaError
   when node.child_count == 0 {
     Ok(())
   } else {
-    check node.first_child > node.id else {
-      Err(.InvalidChildRange(
+    check node.first_child > node.id else .InvalidChildRange(
         parent_idx: node.id,
         first_child: node.first_child,
         child_count: node.child_count,
-      ))?
-    }
-    check node.first_child + node.child_count <= arena_len else {
-      Err(.InvalidChildRange(
+      )
+    check node.first_child + node.child_count <= arena_len else .InvalidChildRange(
         parent_idx: node.id,
         first_child: node.first_child,
         child_count: node.child_count,
-      ))?
-    }
+      )
     Ok(())
   }
 }
@@ -156,12 +148,8 @@ fn traverse_and_lower_arena(
   arena_len: Int,
   root_idx: Int,
 ) -> Outcome<Int, ArenaError> within 20ms {
-  check arena_len >= 0 && arena_len <= 8192 else {
-    Err(.ArenaCapacityExceeded(requested: arena_len, capacity: 8192))?
-  }
-  check root_idx >= 0 && root_idx < arena_len else {
-    Err(.InvalidNodeIndex(node_idx: root_idx, arena_len: arena_len))?
-  }
+  check arena_len >= 0 && arena_len <= 8192 else .ArenaCapacityExceeded(requested: arena_len, capacity: 8192)
+  check root_idx >= 0 && root_idx < arena_len else .InvalidNodeIndex(node_idx: root_idx, arena_len: arena_len)
 
   bind cursor = root_idx
   bind lowered = 0
@@ -169,9 +157,7 @@ fn traverse_and_lower_arena(
 
   for remaining > 0 && cursor < arena_len by remaining {
     bind node = cst_nodes[cursor]
-    check node.id == cursor else {
-      Err(.InvalidNodeIndex(node_idx: node.id, arena_len: arena_len))?
-    }
+    check node.id == cursor else .InvalidNodeIndex(node_idx: node.id, arena_len: arena_len)
     validate_child_slice(node, arena_len)?
 
     bind hir_node = lower_cst_node(node, lowered)

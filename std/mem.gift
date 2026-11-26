@@ -2,8 +2,6 @@
 // Zero-heap static Arena regions, fixed-capacity Slab slot conservation,
 // alignment boundary verification, and disjoint mutable span contracts.
 
-bind std.core.Outcome
-
 type AllocPolicy =
   | BumpStatic
   | FixedSlab
@@ -55,14 +53,10 @@ type StaticArena {
   }
 
   fn arena_alloc(size_bytes: Int, align_bytes: Int) -> Outcome<RegionSpan, MemError> {
-    check size_bytes > 0 else {
-      Err(.InvalidRegionSize(size_bytes: size_bytes))?
-    }
+    check size_bytes > 0 else .InvalidRegionSize(size_bytes: size_bytes)
     bind aligned_start = align_up(cursor_bytes, align_bytes)?
     bind next_cursor = aligned_start + size_bytes
-    check next_cursor <= capacity_bytes else {
-      Err(.OutOfCapacity(requested: size_bytes, available: capacity_bytes - aligned_start))?
-    }
+    check next_cursor <= capacity_bytes else .OutOfCapacity(requested: size_bytes, available: capacity_bytes - aligned_start)
     cursor_bytes <- next_cursor
     alloc_count += 1
     Ok(RegionSpan(
@@ -89,21 +83,15 @@ type FixedSlab {
   never used_slots < 0 || free_slots < 0 || used_slots > capacity_slots
 
   fn acquire_slot() -> Outcome<Int, MemError> {
-    check free_slots > 0 else {
-      Err(.SlabFull(capacity_slots: capacity_slots))?
-    }
+    check free_slots > 0 else .SlabFull(capacity_slots: capacity_slots)
     used_slots += 1
     free_slots -= 1
     Ok(used_slots)
   }
 
   fn release_slot(slot_index: Int) -> Outcome<Int, MemError> {
-    check slot_index >= 0 && slot_index < capacity_slots else {
-      Err(.OutOfBoundsSlot(slot_index: slot_index, capacity_slots: capacity_slots))?
-    }
-    check used_slots > 0 else {
-      Err(.DoubleFree(slot_index: slot_index))?
-    }
+    check slot_index >= 0 && slot_index < capacity_slots else .OutOfBoundsSlot(slot_index: slot_index, capacity_slots: capacity_slots)
+    check used_slots > 0 else .DoubleFree(slot_index: slot_index)
     used_slots -= 1
     free_slots += 1
     Ok(free_slots)
@@ -123,12 +111,8 @@ fn is_valid_alignment(align_bytes: Int) -> Bool {
 }
 
 fn align_up(offset: Int, align_bytes: Int) -> Outcome<Int, MemError> {
-  check offset >= 0 else {
-    Err(.InvalidRegionSize(size_bytes: offset))?
-  }
-  check is_valid_alignment(align_bytes) else {
-    Err(.InvalidAlignment(align_bytes: align_bytes))?
-  }
+  check offset >= 0 else .InvalidRegionSize(size_bytes: offset)
+  check is_valid_alignment(align_bytes) else .InvalidAlignment(align_bytes: align_bytes)
   bind rem = offset % align_bytes
   when rem == 0 {
     Ok(offset)
@@ -140,16 +124,11 @@ fn align_up(offset: Int, align_bytes: Int) -> Outcome<Int, MemError> {
 fn verify_disjoint_spans(left: RegionSpan, right: RegionSpan) -> Outcome<(), MemError> {
   bind left_end = left.offset + left.len
   bind right_end = right.offset + right.len
-  when left_end <= right.offset || right_end <= left.offset {
-    Ok(())
-  } else {
-    Err(.OverlappingSpans(left_end: left_end, right_start: right.offset))?
-  }
+  check left_end <= right.offset || right_end <= left.offset else .OverlappingSpans(left_end: left_end, right_start: right.offset)
+  Ok(())
 }
 
 fn check_slab_handle(handle: SlabHandle, capacity_slots: Int) -> Outcome<(), MemError> {
-  check handle.slot_index < capacity_slots else {
-    Err(.OutOfBoundsSlot(slot_index: handle.slot_index, capacity_slots: capacity_slots))?
-  }
+  check handle.slot_index < capacity_slots else .OutOfBoundsSlot(slot_index: handle.slot_index, capacity_slots: capacity_slots)
   Ok(())
 }

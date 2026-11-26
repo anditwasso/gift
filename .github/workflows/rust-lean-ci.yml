@@ -51,6 +51,9 @@ jobs:
       - name: Run SSOT & repository hygiene static gate
         run: python3 scripts/check_ssot.py
 
+      - name: Run Rust-0 codegen quality static gate (Gate 6)
+        run: python3 scripts/check_rust0_codegen_quality.py
+
       - name: Validate Gift-Eval-50 manifest JSON and 50-task completeness
         shell: bash
         run: |

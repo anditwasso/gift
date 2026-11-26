@@ -95,6 +95,38 @@ Gift 单主干编译器（Stage 0–6）以**逐字节确定性**与**可预测�
    7. 所有 `design` 状态结构体具备 `#[repr(C)]` 与 `#[repr(align(64))]`；
    8. 生成的 `[profile.release]` 配置为 `opt-level = 3`、`lto = "fat"`、`codegen-units = 1`。
 
+### 2.6 `unit` 量纲零开销新类型生成契约与线性量纲零元推导规则
+
+Gift 的物理与金融量纲类型（`unit`）在编译期提供强名义量纲安全，并在 Stage 6 Rust-0 降级中保持严格零运行期开销：
+
+1. **零开销 `#[repr(transparent)]` 新类型生成契约**：
+   - 每个 `unit` 声明（如 `unit USD = Dec`、`unit Ms = Int`、`unit Meter = Dec`）**MUST** 降级为单字段 `#[repr(transparent)]` 包装新类型（例如 `#[repr(transparent)] #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Usd(pub i64);` 或对应标量底层表示），确保 `size_of::<UnitT>() == size_of::<Inner>()` 且 `align_of::<UnitT>() == align_of::<Inner>()`，零堆分配、零标签字节、零额外内存填充，并直接按底层标量 ABI 穿透寄存器传递。
+   - 不同量纲之间由名义新类型在 Rust 类型层彻底隔离，杜绝隐式混算；合法的同量纲加减、标量倍乘与量纲比较方法均标注 `#[must_use]` 与 `#[inline]`，并在满足 Wall 2 `VerifiedRange` 证书条件时执行无分支算术擦除。
+2. **线性量纲零元 `0` 上下文自动推导规则**：
+   - 针对**线性量纲**（满足 $0 \cdot u = 0$、原点重合的比率标度，如货币金额、时长、字节数、长度、质量等），在期望类型为线性量纲 `U` 的双向类型检查上下文（变量绑定、记录字段初始化、函数实参、`return`、比较运算 `x > 0` / `x == 0`、加减运算 `x + 0`）中，裸零字面量 `0`（及 `0.0`）**SHALL** 由 Stage 3 THIR 自动推导并特化为 `U(0)`，避免开发者在每个零值后重复粘贴单位后缀。
+   - **严禁非零裸数混算红线**：上下文自动推导 **MUST** 严格限定于字面量零元 `0`（及静态精确求值为零的线性零常量）。任何**非零裸数字面量**（如 `balance + 1`、`amount >= 100`、`timeout = 500`）与带量纲值混用时，编译器 **MUST** 在 Stage 3 THIR 立即拒绝并输出量纲不匹配诊断，强制显式书写带单位字面量，彻底阻断隐式单位提升引发的量纲混算故障。
+   - 针对**仿射量纲**（原点非零的相对标度，如摄氏度/华氏度温标），裸 `0` **MUST NOT** 触发自动推导，必须显式标注单位。
+
+### 2.7 Rust-0 顶级代码质量清单与 CI Gate 6 门禁锚点
+
+为将生成的 Rust-0 代码锁定在系统级零开销基线，全仓除运行期/单元级审计器 [`rust_codegen_quality_auditor.rs`](../../crates/gift-v1-frontend/src/codegen/rust_codegen_quality_auditor.rs) 外，另在 CI 快速静态门禁中建立 **CI Gate 6**，强制核验以下七项顶级代码质量不变量：
+
+| 质量维度 | 强制规范要求（RFC 2119） | 工程目的与退化防线 |
+| :--- | :--- | :--- |
+| **`#[must_use]` 返回值约束** | 所有纯函数、构造器、`unit` 量纲运算方法及返回 `Result` 的非单元函数 **MUST** 标注 `#[must_use]`。 | 配合 `-D warnings` 阻断静默丢弃纯计算结果或错误通道。 |
+| **`#[inline]` / `#[cold]` 分层提示** | 跨模块短小纯函数标 `#[inline]`，Zone A 热路径叶子核与 `step_in_place` 标 `#[inline(always)]`，溢出/守卫拒绝/Zone C 失败分支标 `#[cold]`。 | 消除热循环调用开销并将低概率错误块移出热路径指令缓存（I-Cache）。 |
+| **Wall 2 证明擦除** | 仅当 Stage 5 `VerifiedRange` 经无损 `i128` 区间算术证明不溢出时降级为 `wrapping_*` 并附 `proof_cert_id` 注释；否则失效封闭保留 `checked_*`。 | 在 `#![forbid(unsafe_code)]` 红线内消除冗余运行期溢出分支。 |
+| **零填充对齐布局** | 记录与状态机结构体按字段自然对齐降序重排（同对齐保持声明序）；`design` 状态机强制 `#[repr(C)]` + `#[repr(align(64))]`；`unit` 强制 `#[repr(transparent)]`。 | 消除结构体内部对齐空洞与多核缓存行伪共享，锁定确定性内存布局。 |
+| **`0 #[allow(...)]` 零告警豁免** | 生成的 Rust-0 代码与目标 Crate **MUST NOT** 出现任何 `#[allow(...)]` 或 `#![allow(...)]` 告警抑制属性。 | 确保生成代码在 `rustc --edition 2024 -C opt-level=3 -D warnings` 下原生零告警通过，禁止掩盖死代码或潜在缺陷。 |
+| **`0 HashMap` 零随机哈希容器** | 生成代码与编译器确定性分析热路径 **MUST NOT** 使用 `HashMap`、`HashSet` 或 `RandomState`。 | 统一采用确定性 `BTreeMap` / `BTreeSet` 或稠密句柄表，保障跨平台逐字节确定性。 |
+| **`0 线性扫描` 零热路径退化** | 热路径状态分发、符号查找、模式匹配与证书检索 **MUST NOT** 退化为无界线性扫描（如热循环 `iter().find(...)` / 朴素 `if-else` 链）。 | 强制降级为 `match` 跳表、Maranget 最优决策树、稠密 `u32` 索引表或 $O(\log N)$ `BTreeMap`/二分查找。 |
+
+#### CI Gate 6 门禁锚点
+
+- **工作流与任务锚点**：[`.github/workflows/rust-lean-ci.yml`](../../.github/workflows/rust-lean-ci.yml) $	o$ `jobs.ssot-and-p1-static-gates`（快速静态门禁任务）第 6 项门禁步骤 **`Run Rust-0 codegen quality static gate (Gate 6)`**。
+- **执行入口**：`python3 scripts/check_rust0_codegen_quality.py`（紧随 `gen_ssot_projections.py`、`check_ll1_grammar.py`、`check_pareto_16cell.py`、`check_examples_p1.py`、`check_ssot.py` 之后执行）。
+- **阻断语义**：Gate 6 属于前置快速阻断门禁；任一上述 7 项代码质量不变量违规即直接失败并阻断下游 `rust-workspace` 与 `lean4-proofs` 任务执行，与内建 [`rust_codegen_quality_auditor.rs`](../../crates/gift-v1-frontend/src/codegen/rust_codegen_quality_auditor.rs) 共同构成静态与编译期双层防线。
+
 ---
 
 ## 3. `sota-wheels` 21/21 外部 Rust 生态轮子接入矩阵与 Zone C 隔离契约

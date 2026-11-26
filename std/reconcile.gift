@@ -2,8 +2,6 @@
 // Three-way ledger reconciliation state machine, drift canary detection,
 // and conflict arbitration Halt contracts.
 
-bind std.core.Outcome
-
 type LedgerSide =
   | InternalCore
   | PaymentRail
@@ -75,9 +73,7 @@ type ReconcileMachine {
   never matched_batches > batches_checked || halted_conflicts < 0
 
   fn record_match() -> Outcome<Int, ReconcileError> {
-    check halted == false else {
-      Err(.ConflictHaltActive(batch_id: "", halted_conflicts: halted_conflicts))?
-    }
+    check halted == false else .ConflictHaltActive(batch_id: "", halted_conflicts: halted_conflicts)
     batches_checked += 1
     matched_batches += 1
     consecutive_drifts <- 0
@@ -85,9 +81,7 @@ type ReconcileMachine {
   }
 
   fn record_canary_drift(max_consecutive: Int) -> Outcome<ArbitrationVerdict, ReconcileError> {
-    check halted == false else {
-      Err(.ConflictHaltActive(batch_id: "", halted_conflicts: halted_conflicts))?
-    }
+    check halted == false else .ConflictHaltActive(batch_id: "", halted_conflicts: halted_conflicts)
     batches_checked += 1
     drift_alerts += 1
     consecutive_drifts += 1
@@ -144,9 +138,7 @@ fn reconcile_batch_or_halt(
   batch_id: Text,
   threshold: CanaryThreshold,
 ) -> Outcome<ReconcileReport, ReconcileError> ! LedgerReconciler {
-  check batch_id != "" else {
-    Err(.EmptyBatchId)?
-  }
+  check batch_id != "" else .EmptyBatchId
   bind snap = within 2s {
     LedgerReconciler.fetch_tri_snapshot(batch_id)
   }?

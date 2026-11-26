@@ -2,8 +2,6 @@
 // Deterministic scheduled job manifest, lease-guarded CronTick dispatch,
 // and monotonic anti-reentry execution window.
 
-bind std.core.Outcome
-
 type CronStatus =
   | Scheduled
   | Running
@@ -70,12 +68,8 @@ type ReentryGuard {
   }
 
   fn commit_tick(now_ms: Int, token: Int) -> Outcome<Int, CronError> {
-    check now_ms >= last_fired_ms else {
-      Err(.ClockRegression(last_ms: last_fired_ms, now_ms: now_ms))?
-    }
-    check token > last_fencing_token else {
-      Err(.FencingTokenStale(expected_min: last_fencing_token + 1, actual: token))?
-    }
+    check now_ms >= last_fired_ms else .ClockRegression(last_ms: last_fired_ms, now_ms: now_ms)
+    check token > last_fencing_token else .FencingTokenStale(expected_min: last_fencing_token + 1, actual: token)
     last_fired_ms <- now_ms
     last_fencing_token <- token
     tick_count += 1
@@ -105,9 +99,7 @@ fn next_scheduled_slot(
   last_slot_ms: Int,
   interval_ms: Int,
 ) -> Outcome<Int, CronError> {
-  check last_slot_ms >= 0 && interval_ms > 0 else {
-    Err(.InvalidCadence(interval_ms: interval_ms))?
-  }
+  check last_slot_ms >= 0 && interval_ms > 0 else .InvalidCadence(interval_ms: interval_ms)
   Ok(last_slot_ms + interval_ms)
 }
 
@@ -115,9 +107,7 @@ fn verify_lease_freshness(
   lease: CronLease,
   now_ms: Int,
 ) -> Outcome<(), CronError> {
-  check now_ms < lease.expires_at_ms else {
-    Err(.LeaseExpired(lease_until_ms: lease.expires_at_ms, now_ms: now_ms))?
-  }
+  check now_ms < lease.expires_at_ms else .LeaseExpired(lease_until_ms: lease.expires_at_ms, now_ms: now_ms)
   Ok(())
 }
 
@@ -127,13 +117,9 @@ fn check_reentry_window(
   reentry_window_ms: Int,
   now_ms: Int,
 ) -> Outcome<(), CronError> {
-  check now_ms >= last_fired_ms else {
-    Err(.ClockRegression(last_ms: last_fired_ms, now_ms: now_ms))?
-  }
+  check now_ms >= last_fired_ms else .ClockRegression(last_ms: last_fired_ms, now_ms: now_ms)
   bind next_allowed = last_fired_ms + reentry_window_ms
-  check now_ms >= next_allowed else {
-    Err(.ReentryBlocked(job_id: job_id, next_allowed_ms: next_allowed))?
-  }
+  check now_ms >= next_allowed else .ReentryBlocked(job_id: job_id, next_allowed_ms: next_allowed)
   Ok(())
 }
 
@@ -144,9 +130,7 @@ fn trigger_cron_tick(
   scheduled_ms: Int,
   tick_seq: Int,
 ) -> Outcome<CronTick, CronError> ! CronClock, CronLeaseStore {
-  check manifest.enabled else {
-    Err(.JobDisabled(job_id: manifest.job_id))?
-  }
+  check manifest.enabled else .JobDisabled(job_id: manifest.job_id)
   bind now_ms = within 50ms {
     CronClock.now_epoch_ms()
   }?

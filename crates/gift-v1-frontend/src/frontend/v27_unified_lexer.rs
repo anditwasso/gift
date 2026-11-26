@@ -1,6 +1,7 @@
 // @spec(SPEC-M1)
 // @spec(ADR-072) P-1 22 词零重载词法规范对齐（16 全局 + 4 上下文 + 2 循环域）
 // @spec(ADR-073) 词典序约束多目标帕累托与边缘边界锁定
+// @spec(ADR-074) 7 类扩展字面量全量对齐（HexLit/BinLit/OctLit/SciLit/RawStrLit/ByteStrLit/TripleStrLit）
 #![forbid(unsafe_code)]
 
 
@@ -171,6 +172,14 @@ pub enum TokenKind {
     FloatLit,
     DurationLit,
     StrLit,
+    // ADR-074 7 类扩展字面量（与 docs/spec/ref/tokens.json & grammar.ebnf 100% 对齐）
+    HexLit,
+    BinLit,
+    OctLit,
+    SciLit,
+    RawStrLit,
+    ByteStrLit,
+    TripleStrLit,
 
 
     // 唯一状态跃迁运算符
@@ -246,6 +255,14 @@ pub fn lex(source: &str) -> LexOutput {
         tokens: scanner.tokens,
         diagnostics: scanner.diagnostics,
     }
+}
+
+
+#[derive(Clone, Copy)]
+enum Radix {
+    Hex,
+    Bin,
+    Oct,
 }
 
 
@@ -511,8 +528,37 @@ impl<'a> Lexer<'a> {
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
             }
-            b'"' => self.scan_string(start, line, col),
+            b'"' => {
+                if self.peek() == Some(b'"') && self.peek_next() == Some(b'"') {
+                    self.advance();
+                    self.advance();
+                    self.scan_triple_string(start, line, col);
+                } else {
+                    self.scan_string(start, line, col);
+                }
+            }
             b'0'..=b'9' => self.scan_number(start, line, col),
+            b'r' => {
+                if let Some(hash_count) = self.peek_raw_string_hashes(self.pos) {
+                    self.scan_raw_string(start, line, col, hash_count, false);
+                } else {
+                    self.scan_ident_or_keyword(start, line, col);
+                }
+            }
+            b'b' => {
+                if self.peek() == Some(b'"') {
+                    self.scan_byte_string(start, line, col);
+                } else if self.peek() == Some(b'r') {
+                    if let Some(hash_count) = self.peek_raw_string_hashes(self.pos + 1) {
+                        self.advance();
+                        self.scan_raw_string(start, line, col, hash_count, true);
+                    } else {
+                        self.scan_ident_or_keyword(start, line, col);
+                    }
+                } else {
+                    self.scan_ident_or_keyword(start, line, col);
+                }
+            }
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => self.scan_ident_or_keyword(start, line, col),
             other => {
                 self.diagnostics.push(LexDiagnostic {
@@ -576,7 +622,279 @@ impl<'a> Lexer<'a> {
     }
 
 
+    fn peek_raw_string_hashes(&self, offset: usize) -> Option<usize> {
+        let mut idx = offset;
+        while self.bytes.get(idx) == Some(&b'#') {
+            idx += 1;
+        }
+        if self.bytes.get(idx) == Some(&b'"') {
+            Some(idx - offset)
+        } else {
+            None
+        }
+    }
+
+
+    fn scan_raw_string(
+        &mut self,
+        start: usize,
+        line: u32,
+        col: u32,
+        hash_count: usize,
+        is_byte: bool,
+    ) {
+        for _ in 0..hash_count {
+            self.advance();
+        }
+        // 消费起始 '"'
+        self.advance();
+        let content_start = self.pos;
+        while let Some(b) = self.advance() {
+            if is_byte && !b.is_ascii() && (b & 0xC0) != 0x80 {
+                self.diagnostics.push(LexDiagnostic {
+                    code: "E-LEX-NON-ASCII-BYTE-LIT",
+                    message: format!("原始字节串字面量仅允许 ASCII 字符 (0x{:02X})", b),
+                    span: Span::new(start as u32, self.pos as u32, line, col),
+                });
+            }
+            if b == b'"' {
+                let content_end = self.pos - 1;
+                let mut matched_hashes = 0;
+                while matched_hashes < hash_count && self.peek() == Some(b'#') {
+                    self.advance();
+                    matched_hashes += 1;
+                }
+                if matched_hashes == hash_count {
+                    let kind = if is_byte {
+                        TokenKind::ByteStrLit
+                    } else {
+                        TokenKind::RawStrLit
+                    };
+                    self.tokens.push(Token {
+                        kind,
+                        lexeme: self.src[content_start..content_end].to_string(),
+                        span: Span::new(start as u32, self.pos as u32, line, col),
+                    });
+                    return;
+                }
+            }
+        }
+        let msg = if is_byte {
+            "原始字节串字面量在文件末尾未闭合"
+        } else {
+            "原始字符串字面量在文件末尾未闭合"
+        };
+        self.diagnostics.push(LexDiagnostic {
+            code: "E-LEX-UNTERMINATED-STRING",
+            message: msg.to_string(),
+            span: Span::new(start as u32, self.pos as u32, line, col),
+        });
+    }
+
+
+    fn hex_digit_value(b: u8) -> Option<u8> {
+        match b {
+            b'0'..=b'9' => Some(b - b'0'),
+            b'a'..=b'f' => Some(b - b'a' + 10),
+            b'A'..=b'F' => Some(b - b'A' + 10),
+            _ => None,
+        }
+    }
+
+
+    fn scan_byte_string(&mut self, start: usize, line: u32, col: u32) {
+        // 消费起始 '"'
+        self.advance();
+        let mut value = String::new();
+        while let Some(b) = self.advance() {
+            match b {
+                b'"' => {
+                    self.tokens.push(Token {
+                        kind: TokenKind::ByteStrLit,
+                        lexeme: value,
+                        span: Span::new(start as u32, self.pos as u32, line, col),
+                    });
+                    return;
+                }
+                b'\\' => {
+                    let Some(esc) = self.advance() else {
+                        break;
+                    };
+                    match esc {
+                        b'n' => value.push('\n'),
+                        b'r' => value.push('\r'),
+                        b't' => value.push('\t'),
+                        b'"' => value.push('"'),
+                        b'\\' => value.push('\\'),
+                        b'0' => value.push('\0'),
+                        b'x' => {
+                            let hi = self.peek().and_then(Self::hex_digit_value);
+                            let lo = self.peek_next().and_then(Self::hex_digit_value);
+                            if let (Some(h), Some(l)) = (hi, lo) {
+                                self.advance();
+                                self.advance();
+                                value.push(((h << 4) | l) as char);
+                            } else {
+                                self.diagnostics.push(LexDiagnostic {
+                                    code: "E-LEX-INVALID-ESCAPE",
+                                    message: "无效的字节串十六进制转义 `\\xHH`".to_string(),
+                                    span: Span::new(start as u32, self.pos as u32, line, col),
+                                });
+                            }
+                        }
+                        other => {
+                            self.diagnostics.push(LexDiagnostic {
+                                code: "E-LEX-INVALID-ESCAPE",
+                                message: format!("无效的字节串转义 `\\{}`", other as char),
+                                span: Span::new(start as u32, self.pos as u32, line, col),
+                            });
+                            value.push(other as char);
+                        }
+                    }
+                }
+                b'\n' => {
+                    self.diagnostics.push(LexDiagnostic {
+                        code: "E-LEX-UNTERMINATED-STRING",
+                        message: "字节串字面量未闭合".to_string(),
+                        span: Span::new(start as u32, self.pos as u32, line, col),
+                    });
+                    return;
+                }
+                other if !other.is_ascii() => {
+                    if (other & 0xC0) != 0x80 {
+                        self.diagnostics.push(LexDiagnostic {
+                            code: "E-LEX-NON-ASCII-BYTE-LIT",
+                            message: format!("字节串字面量仅允许 ASCII 字符 (0x{:02X})", other),
+                            span: Span::new(start as u32, self.pos as u32, line, col),
+                        });
+                    }
+                }
+                other => value.push(other as char),
+            }
+        }
+        self.diagnostics.push(LexDiagnostic {
+            code: "E-LEX-UNTERMINATED-STRING",
+            message: "字节串字面量在文件末尾未闭合".to_string(),
+            span: Span::new(start as u32, self.pos as u32, line, col),
+        });
+    }
+
+
+    fn scan_triple_string(&mut self, start: usize, line: u32, col: u32) {
+        let mut value = String::new();
+        let mut seg_start = self.pos;
+        while let Some(b) = self.advance() {
+            match b {
+                b'"' if self.peek() == Some(b'"') && self.peek_next() == Some(b'"') => {
+                    value.push_str(&self.src[seg_start..self.pos - 1]);
+                    self.advance();
+                    self.advance();
+                    self.tokens.push(Token {
+                        kind: TokenKind::TripleStrLit,
+                        lexeme: value,
+                        span: Span::new(start as u32, self.pos as u32, line, col),
+                    });
+                    return;
+                }
+                b'\\' => {
+                    value.push_str(&self.src[seg_start..self.pos - 1]);
+                    let Some(esc) = self.advance() else {
+                        break;
+                    };
+                    match esc {
+                        b'n' => value.push('\n'),
+                        b'r' => value.push('\r'),
+                        b't' => value.push('\t'),
+                        b'"' => value.push('"'),
+                        b'\\' => value.push('\\'),
+                        other => {
+                            self.diagnostics.push(LexDiagnostic {
+                                code: "E-LEX-INVALID-ESCAPE",
+                                message: format!("无效的多行字符串转义 `\\{}`", other as char),
+                                span: Span::new(start as u32, self.pos as u32, line, col),
+                            });
+                            value.push(other as char);
+                        }
+                    }
+                    seg_start = self.pos;
+                }
+                _ => {}
+            }
+        }
+        self.diagnostics.push(LexDiagnostic {
+            code: "E-LEX-UNTERMINATED-STRING",
+            message: "多行三引号字符串字面量在文件末尾未闭合".to_string(),
+            span: Span::new(start as u32, self.pos as u32, line, col),
+        });
+    }
+
+
+    fn scan_radix_number(&mut self, start: usize, line: u32, col: u32, radix: Radix) {
+        // 消费进制前缀 'x'/'X'/'b'/'B'/'o'/'O'
+        self.advance();
+        let mut has_digit = false;
+        let mut has_invalid_digit = false;
+        while let Some(b) = self.peek() {
+            if b == b'_' {
+                self.advance();
+            } else if b.is_ascii_alphanumeric() {
+                let valid = match radix {
+                    Radix::Hex => b.is_ascii_hexdigit(),
+                    Radix::Bin => matches!(b, b'0' | b'1'),
+                    Radix::Oct => matches!(b, b'0'..=b'7'),
+                };
+                if valid {
+                    has_digit = true;
+                } else {
+                    has_invalid_digit = true;
+                }
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        if !has_digit || has_invalid_digit {
+            let label = match radix {
+                Radix::Hex => "十六进制",
+                Radix::Bin => "二进制",
+                Radix::Oct => "八进制",
+            };
+            self.diagnostics.push(LexDiagnostic {
+                code: "E-LEX-INVALID-RADIX-LIT",
+                message: format!("无效的{label}整数字面量"),
+                span: Span::new(start as u32, self.pos as u32, line, col),
+            });
+            return;
+        }
+        let kind = match radix {
+            Radix::Hex => TokenKind::HexLit,
+            Radix::Bin => TokenKind::BinLit,
+            Radix::Oct => TokenKind::OctLit,
+        };
+        self.push(kind, start, line, col);
+    }
+
+
     fn scan_number(&mut self, start: usize, line: u32, col: u32) {
+        // ADR-074: 非十进制整数字面量（0x / 0b / 0o）
+        if self.bytes[start] == b'0' {
+            match self.peek() {
+                Some(b'x' | b'X') => {
+                    self.scan_radix_number(start, line, col, Radix::Hex);
+                    return;
+                }
+                Some(b'b' | b'B') => {
+                    self.scan_radix_number(start, line, col, Radix::Bin);
+                    return;
+                }
+                Some(b'o' | b'O') => {
+                    self.scan_radix_number(start, line, col, Radix::Oct);
+                    return;
+                }
+                _ => {}
+            }
+        }
+
         while let Some(b) = self.peek() {
             if b.is_ascii_digit() || b == b'_' {
                 self.advance();
@@ -587,7 +905,9 @@ impl<'a> Lexer<'a> {
 
 
         // 区分浮点小数点与范围运算符 `..`
+        let mut has_fraction = false;
         if self.peek() == Some(b'.') && self.peek_next().is_some_and(|n| n.is_ascii_digit()) {
+            has_fraction = true;
             self.advance();
             while let Some(b) = self.peek() {
                 if b.is_ascii_digit() || b == b'_' {
@@ -596,6 +916,40 @@ impl<'a> Lexer<'a> {
                     break;
                 }
             }
+        }
+
+
+        // ADR-074: 科学计数法指数后缀 `[eE][+-]?[0-9][0-9_]*`
+        if matches!(self.peek(), Some(b'e' | b'E')) {
+            self.advance();
+            if matches!(self.peek(), Some(b'+' | b'-')) {
+                self.advance();
+            }
+            let mut has_exp_digit = false;
+            while let Some(b) = self.peek() {
+                if b.is_ascii_digit() {
+                    has_exp_digit = true;
+                    self.advance();
+                } else if b == b'_' {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+            if !has_exp_digit {
+                self.diagnostics.push(LexDiagnostic {
+                    code: "E-LEX-INVALID-EXPONENT",
+                    message: "科学计数法字面量缺少有效指数数字".to_string(),
+                    span: Span::new(start as u32, self.pos as u32, line, col),
+                });
+                return;
+            }
+            self.push(TokenKind::SciLit, start, line, col);
+            return;
+        }
+
+
+        if has_fraction {
             self.push(TokenKind::FloatLit, start, line, col);
             return;
         }
@@ -854,5 +1208,242 @@ mod p1_keyword_tests {
             assert_eq!(out.tokens[0].lexeme, word);
             assert_eq!(out.tokens[1].kind, TokenKind::Eof);
         }
+    }
+}
+
+#[cfg(test)]
+mod adr074_literal_tests {
+    use super::{TokenKind, lex};
+
+    #[test]
+    fn lex_hex_bin_oct_literals_and_invalid_radix_diagnostics() {
+        let valid_cases: [(&str, TokenKind); 9] = [
+            ("0x0", TokenKind::HexLit),
+            ("0xDEAD_BEEF", TokenKind::HexLit),
+            ("0Xff_0a", TokenKind::HexLit),
+            ("0b0", TokenKind::BinLit),
+            ("0b1010_0101", TokenKind::BinLit),
+            ("0B11", TokenKind::BinLit),
+            ("0o0", TokenKind::OctLit),
+            ("0o755", TokenKind::OctLit),
+            ("0O12_34", TokenKind::OctLit),
+        ];
+
+        for &(src, expected_kind) in &valid_cases {
+            let out = lex(src);
+            assert!(
+                out.diagnostics.is_empty(),
+                "合法进制字面量 `{src}` 不应产生诊断: {:?}",
+                out.diagnostics
+            );
+            assert_eq!(out.tokens.len(), 2);
+            assert_eq!(out.tokens[0].kind, expected_kind);
+            assert_eq!(out.tokens[0].lexeme, src);
+            assert_eq!(out.tokens[1].kind, TokenKind::Eof);
+        }
+
+        let range_out = lex("0x10..0x20");
+        assert!(range_out.diagnostics.is_empty());
+        assert_eq!(range_out.tokens.len(), 4);
+        assert_eq!(range_out.tokens[0].kind, TokenKind::HexLit);
+        assert_eq!(range_out.tokens[0].lexeme, "0x10");
+        assert_eq!(range_out.tokens[1].kind, TokenKind::DotDot);
+        assert_eq!(range_out.tokens[2].kind, TokenKind::HexLit);
+        assert_eq!(range_out.tokens[2].lexeme, "0x20");
+
+        for bad in ["0x", "0x___", "0x1G", "0b", "0b102", "0o", "0o78"] {
+            let out = lex(bad);
+            assert_eq!(
+                out.diagnostics.len(),
+                1,
+                "非法进制字面量 `{bad}` 应产出 1 条诊断"
+            );
+            assert_eq!(out.diagnostics[0].code, "E-LEX-INVALID-RADIX-LIT");
+        }
+    }
+
+    #[test]
+    fn lex_sci_literals_and_numeric_disambiguation() {
+        let valid_sci = [
+            "1e6",
+            "1E6",
+            "1e+6",
+            "1e-6",
+            "2.5e-3",
+            "6.022_140_76e23",
+            "0e0",
+            "1_000E+1_0",
+        ];
+        for src in valid_sci {
+            let out = lex(src);
+            assert!(
+                out.diagnostics.is_empty(),
+                "合法科学计数法 `{src}` 不应产生诊断: {:?}",
+                out.diagnostics
+            );
+            assert_eq!(out.tokens.len(), 2);
+            assert_eq!(out.tokens[0].kind, TokenKind::SciLit);
+            assert_eq!(out.tokens[0].lexeme, src);
+            assert_eq!(out.tokens[1].kind, TokenKind::Eof);
+        }
+
+        for bad in ["1e", "1e+", "2.5E-", "1e_"] {
+            let out = lex(bad);
+            assert_eq!(out.diagnostics.len(), 1);
+            assert_eq!(out.diagnostics[0].code, "E-LEX-INVALID-EXPONENT");
+        }
+
+        // 确认既有十进制、浮点、范围与时长字面量完全兼容
+        let compat = lex("42 3.14 1..10 250ms");
+        assert!(compat.diagnostics.is_empty());
+        assert_eq!(compat.tokens[0].kind, TokenKind::IntLit);
+        assert_eq!(compat.tokens[1].kind, TokenKind::FloatLit);
+        assert_eq!(compat.tokens[2].kind, TokenKind::IntLit);
+        assert_eq!(compat.tokens[3].kind, TokenKind::DotDot);
+        assert_eq!(compat.tokens[4].kind, TokenKind::IntLit);
+        assert_eq!(compat.tokens[5].kind, TokenKind::DurationLit);
+    }
+
+    #[test]
+    fn lex_raw_string_literals_and_hash_delimiters() {
+        let cases: [(&str, &str); 3] = [
+            (r#"r"hello\nworld""#, r"hello\nworld"),
+            (r##"r#"say "hi" \t {x}"#"##, r#"say "hi" \t {x}"#),
+            (r###"r##"inner "# still raw"##"###, r##"inner "# still raw"##),
+        ];
+
+        for &(src, expected_lexeme) in &cases {
+            let out = lex(src);
+            assert!(
+                out.diagnostics.is_empty(),
+                "合法原始字符串 `{src}` 不应产生诊断: {:?}",
+                out.diagnostics
+            );
+            assert_eq!(out.tokens.len(), 2);
+            assert_eq!(out.tokens[0].kind, TokenKind::RawStrLit);
+            assert_eq!(out.tokens[0].lexeme, expected_lexeme);
+            assert_eq!(out.tokens[1].kind, TokenKind::Eof);
+        }
+
+        let unterminated = lex(r#"r"unterminated"#);
+        assert_eq!(unterminated.diagnostics.len(), 1);
+        assert_eq!(
+            unterminated.diagnostics[0].code,
+            "E-LEX-UNTERMINATED-STRING"
+        );
+
+        // `r` 前缀标识符与上下文关键字 `round` 不受影响
+        let idents = lex("r round result");
+        assert!(idents.diagnostics.is_empty());
+        assert_eq!(idents.tokens[0].kind, TokenKind::Ident);
+        assert_eq!(idents.tokens[1].kind, TokenKind::Ident);
+        assert_eq!(idents.tokens[2].kind, TokenKind::Ident);
+    }
+
+    #[test]
+    fn lex_byte_string_literals_and_ascii_enforcement() {
+        let out = lex(r#"b"GET /\r\n\t\0\x41\\""#);
+        assert!(out.diagnostics.is_empty(), "{:?}", out.diagnostics);
+        assert_eq!(out.tokens.len(), 2);
+        assert_eq!(out.tokens[0].kind, TokenKind::ByteStrLit);
+        assert_eq!(out.tokens[0].lexeme, "GET /\r\n\t\0A\\");
+
+        let raw_bytes = lex(r#"br"raw\nbytes""#);
+        assert!(raw_bytes.diagnostics.is_empty());
+        assert_eq!(raw_bytes.tokens[0].kind, TokenKind::ByteStrLit);
+        assert_eq!(raw_bytes.tokens[0].lexeme, r"raw\nbytes");
+
+        let raw_hash_bytes = lex(r##"br#"a "b""#"##);
+        assert!(raw_hash_bytes.diagnostics.is_empty());
+        assert_eq!(raw_hash_bytes.tokens[0].kind, TokenKind::ByteStrLit);
+        assert_eq!(raw_hash_bytes.tokens[0].lexeme, r#"a "b""#);
+
+        let non_ascii = lex("b\"你好\"");
+        assert!(!non_ascii.diagnostics.is_empty());
+        assert_eq!(non_ascii.diagnostics[0].code, "E-LEX-NON-ASCII-BYTE-LIT");
+
+        let bad_hex = lex(r#"b"\xZZ""#);
+        assert_eq!(bad_hex.diagnostics.len(), 1);
+        assert_eq!(bad_hex.diagnostics[0].code, "E-LEX-INVALID-ESCAPE");
+
+        let unterminated = lex(r#"b"abc"#);
+        assert_eq!(unterminated.diagnostics.len(), 1);
+        assert_eq!(
+            unterminated.diagnostics[0].code,
+            "E-LEX-UNTERMINATED-STRING"
+        );
+
+        // `b`/`br` 前缀关键字与标识符不受影响
+        let kw_check = lex("bind by break br");
+        assert!(kw_check.diagnostics.is_empty());
+        assert_eq!(kw_check.tokens[0].kind, TokenKind::KwBind);
+        assert_eq!(kw_check.tokens[1].kind, TokenKind::Ident);
+        assert_eq!(kw_check.tokens[2].kind, TokenKind::KwBreak);
+        assert_eq!(kw_check.tokens[3].kind, TokenKind::Ident);
+    }
+
+    #[test]
+    fn lex_triple_string_literals_and_empty_str_disambiguation() {
+        let multiline = lex("\"\"\"line1\nline2\nline3\"\"\" after");
+        assert!(multiline.diagnostics.is_empty(), "{:?}", multiline.diagnostics);
+        assert_eq!(multiline.tokens.len(), 3);
+        assert_eq!(multiline.tokens[0].kind, TokenKind::TripleStrLit);
+        assert_eq!(multiline.tokens[0].lexeme, "line1\nline2\nline3");
+        assert_eq!(multiline.tokens[1].kind, TokenKind::Ident);
+        assert_eq!(multiline.tokens[1].lexeme, "after");
+        assert_eq!(multiline.tokens[1].span.line, 3);
+
+        let embedded = lex("\"\"\"a \"b\" \"\"c\"\" d\"\"\"");
+        assert!(embedded.diagnostics.is_empty());
+        assert_eq!(embedded.tokens[0].kind, TokenKind::TripleStrLit);
+        assert_eq!(embedded.tokens[0].lexeme, "a \"b\" \"\"c\"\" d");
+
+        let utf8_multi = lex("\"\"\"你好\n世界\"\"\"");
+        assert!(utf8_multi.diagnostics.is_empty());
+        assert_eq!(utf8_multi.tokens[0].kind, TokenKind::TripleStrLit);
+        assert_eq!(utf8_multi.tokens[0].lexeme, "你好\n世界");
+
+        let empty_triple = lex("\"\"\"\"\"\"");
+        assert!(empty_triple.diagnostics.is_empty());
+        assert_eq!(empty_triple.tokens[0].kind, TokenKind::TripleStrLit);
+        assert_eq!(empty_triple.tokens[0].lexeme, "");
+
+        // 空双引号字符串仍精确识别为 StrLit
+        let empty_normal = lex("\"\"");
+        assert!(empty_normal.diagnostics.is_empty());
+        assert_eq!(empty_normal.tokens[0].kind, TokenKind::StrLit);
+        assert_eq!(empty_normal.tokens[0].lexeme, "");
+
+        let unterminated = lex("\"\"\"unclosed\nline");
+        assert_eq!(unterminated.diagnostics.len(), 1);
+        assert_eq!(
+            unterminated.diagnostics[0].code,
+            "E-LEX-UNTERMINATED-STRING"
+        );
+    }
+
+    #[test]
+    fn lex_all_seven_adr074_literals_in_single_stream() {
+        let src = "0xDEAD_BEEF 0b1010_0101 0o755 2.5e-3 r\"raw\\n\" b\"abc\" \"\"\"multi\nline\"\"\"";
+        let out = lex(src);
+        assert!(
+            out.diagnostics.is_empty(),
+            "7 类字面量联合扫描不应产生诊断: {:?}",
+            out.diagnostics
+        );
+        let kinds: Vec<TokenKind> = out.tokens.iter().map(|t| t.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                TokenKind::HexLit,
+                TokenKind::BinLit,
+                TokenKind::OctLit,
+                TokenKind::SciLit,
+                TokenKind::RawStrLit,
+                TokenKind::ByteStrLit,
+                TokenKind::TripleStrLit,
+                TokenKind::Eof,
+            ]
+        );
     }
 }

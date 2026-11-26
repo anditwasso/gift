@@ -86,12 +86,8 @@ fn aggregate_components(
   bind components = 6
 
   for link in links {
-    check link.left >= 0 && link.left < 6 else {
-      Err(.InvalidNodeId(node: link.left))?
-    }
-    check link.right >= 0 && link.right < 6 else {
-      Err(.InvalidNodeId(node: link.right))?
-    }
+    check link.left >= 0 && link.left < 6 else .InvalidNodeId(node: link.left)
+    check link.right >= 0 && link.right < 6 else .InvalidNodeId(node: link.right)
 
     bind root_a = find_root(parent, link.left)
     bind root_b = find_root(parent, link.right)

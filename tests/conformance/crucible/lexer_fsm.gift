@@ -123,8 +123,8 @@ type LexerFsm {
   }
 
   fn scan_token_stream(samples: List<Text>, limit: Int) -> Outcome<LexSummary, LexError> {
-    check limit >= 0 else { Err(.NegativeLimit(limit: limit))? }
-    check limit <= 4096 else { Err(.LimitExceeded(limit: limit, cap: 4096))? }
+    check limit >= 0 else .NegativeLimit(limit: limit)
+    check limit <= 4096 else .LimitExceeded(limit: limit, cap: 4096)
 
     bind bound = when limit < samples.len() { limit } else { samples.len() }
     bind idx = 0

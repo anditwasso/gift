@@ -70,32 +70,22 @@ port HostStdioPort {
 // Ingress taint sanitizer: rejects empty paths, null bytes (0), backslashes (92),
 // parent traversal ('..' = 46, 46), and directory depth > 64.
 fn normalize_host_path(raw: Untrusted<[Int]>, max_len: Int) -> Outcome<NormalizedPath, HostIoError> {
-  check raw.byte_len > 0 else {
-    Err(.EmptyPath)?
-  }
-  check raw.byte_len <= max_len && raw.byte_len <= 4096 else {
-    Err(.PathTooLong(len: raw.byte_len, max_len: max_len))?
-  }
+  check raw.byte_len > 0 else .EmptyPath
+  check raw.byte_len <= max_len && raw.byte_len <= 4096 else .PathTooLong(len: raw.byte_len, max_len: max_len)
 
   bind idx = 0
   bind depth = 0
   bind rem = raw.byte_len
   for rem > 0 && idx < raw.byte_len by rem {
     bind curr = raw.raw[idx]
-    check curr != 0 else {
-      Err(.NullByteRejected(offset: idx))?
-    }
-    check curr != 92 else {
-      Err(.BackslashRejected(offset: idx))?
-    }
+    check curr != 0 else .NullByteRejected(offset: idx)
+    check curr != 92 else .BackslashRejected(offset: idx)
     when curr == 46 && idx + 1 < raw.byte_len && raw.raw[idx + 1] == 46 {
       Err(.TraversalRejected(offset: idx))?
     }
     when curr == 47 {
       depth += 1
-      check depth <= 64 else {
-        Err(.DepthExceeded(depth: depth, max_depth: 64))?
-      }
+      check depth <= 64 else .DepthExceeded(depth: depth, max_depth: 64)
     }
     idx += 1
     rem -= 1

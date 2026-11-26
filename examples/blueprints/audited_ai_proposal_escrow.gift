@@ -29,20 +29,16 @@ type ProposalEscrow {
   never locked < 0 || released < 0
 
   fn approve_release(amt: Int) -> Outcome<(), EscrowError> {
-    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
-    check amt <= locked else {
-      Err(.InsufficientLocked(available: locked, required: amt))?
-    }
+    check amt > 0 else .NonPositiveAmount(amount: amt)
+    check amt <= locked else .InsufficientLocked(available: locked, required: amt)
     locked -= amt
     released += amt
     Ok(())
   }
 
   fn recall_funds(amt: Int) -> Outcome<(), EscrowError> {
-    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
-    check amt <= released else {
-      Err(.InsufficientReleased(available: released, required: amt))?
-    }
+    check amt > 0 else .NonPositiveAmount(amount: amt)
+    check amt <= released else .InsufficientReleased(available: released, required: amt)
     released -= amt
     locked += amt
     Ok(())

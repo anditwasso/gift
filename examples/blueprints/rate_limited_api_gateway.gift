@@ -26,20 +26,16 @@ type TokenBucket {
   never tokens < 0 || consumed < 0
 
   fn consume(cost: Int) -> Outcome<(), GatewayError> {
-    check cost > 0 else { Err(.NonPositiveAmount(amount: cost))? }
-    check cost <= tokens else {
-      Err(.InsufficientTokens(available: tokens, required: cost))?
-    }
+    check cost > 0 else .NonPositiveAmount(amount: cost)
+    check cost <= tokens else .InsufficientTokens(available: tokens, required: cost)
     tokens -= cost
     consumed += cost
     Ok(())
   }
 
   fn replenish(amt: Int) -> Outcome<(), GatewayError> {
-    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
-    check amt <= consumed else {
-      Err(.ExceedsConsumed(available: consumed, requested: amt))?
-    }
+    check amt > 0 else .NonPositiveAmount(amount: amt)
+    check amt <= consumed else .ExceedsConsumed(available: consumed, requested: amt)
     consumed -= amt
     tokens += amt
     Ok(())

@@ -2,7 +2,6 @@
 // Structured TraceSpan records, deterministic cardinality-bounded metric
 // counters, and an audit log port that blocks Secret values from log sinks.
 
-bind std.core.Outcome
 bind std.security.ConfLevel
 bind std.security.conf_rank
 
@@ -72,20 +71,16 @@ type MetricCounter {
   never value < 0 || label_cardinality < 0 || label_cardinality > max_cardinality
 
   fn increment(delta: Int) -> Outcome<Int, ObserveError> {
-    check delta >= 0 else {
-      Err(.NegativeCounterDelta(delta: delta))?
-    }
+    check delta >= 0 else .NegativeCounterDelta(delta: delta)
     value += delta
     Ok(value)
   }
 
   fn register_label_series() -> Outcome<Int, ObserveError> {
-    check label_cardinality + 1 <= max_cardinality else {
-      Err(.CardinalityLimitExceeded(
-        current: label_cardinality + 1,
-        max_allowed: max_cardinality,
-      ))?
-    }
+    check label_cardinality + 1 <= max_cardinality else .CardinalityLimitExceeded(
+      current: label_cardinality + 1,
+      max_allowed: max_cardinality,
+    )
     label_cardinality += 1
     Ok(label_cardinality)
   }
@@ -108,12 +103,8 @@ fn severity_rank(level: LogSeverity) -> Int {
 }
 
 fn check_log_redaction(entry: LogEntry) -> Outcome<LogEntry, ObserveError> {
-  check conf_rank(entry.max_conf) < 2 else {
-    Err(.SecretInLogBlocked(event_name: entry.event_name))?
-  }
-  check entry.trace_id != "" else {
-    Err(.EmptyTraceId(operation: entry.event_name))?
-  }
+  check conf_rank(entry.max_conf) < 2 else .SecretInLogBlocked(event_name: entry.event_name)
+  check entry.trace_id != "" else .EmptyTraceId(operation: entry.event_name)
   Ok(entry)
 }
 
@@ -123,12 +114,8 @@ fn record_safe_log(entry: LogEntry) -> Outcome<(), ObserveError> ! AuditLogPort 
 }
 
 fn finish_and_emit_span(span: TraceSpan) -> Outcome<Int, ObserveError> ! AuditLogPort {
-  check span.trace_id != "" else {
-    Err(.EmptyTraceId(operation: span.operation))?
-  }
-  check span.end_ms >= span.start_ms else {
-    Err(.InvalidSpanWindow(start_ms: span.start_ms, end_ms: span.end_ms))?
-  }
+  check span.trace_id != "" else .EmptyTraceId(operation: span.operation)
+  check span.end_ms >= span.start_ms else .InvalidSpanWindow(start_ms: span.start_ms, end_ms: span.end_ms)
   bind _ = AuditLogPort.emit_span(span)?
   Ok(span.duration_ms())
 }
@@ -139,11 +126,7 @@ fn flush_metric_counter(
   cardinality: Int,
   max_cardinality: Int,
 ) -> Outcome<(), ObserveError> ! AuditLogPort {
-  check value >= 0 else {
-    Err(.NegativeCounterDelta(delta: value))?
-  }
-  check cardinality <= max_cardinality else {
-    Err(.CardinalityLimitExceeded(current: cardinality, max_allowed: max_cardinality))?
-  }
+  check value >= 0 else .NegativeCounterDelta(delta: value)
+  check cardinality <= max_cardinality else .CardinalityLimitExceeded(current: cardinality, max_allowed: max_cardinality)
   AuditLogPort.emit_counter(name, value)
 }

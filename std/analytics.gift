@@ -2,8 +2,6 @@
 // Deterministic streaming aggregation windows, exact integer histograms,
 // and zero-float quantile statistics contracts.
 
-bind std.core.Outcome
-
 type WindowKind =
   | Tumbling
   | Hopping
@@ -80,9 +78,7 @@ type ExactHistogramWindow {
   never total_count < 0 || bucket_low < 0 || bucket_mid < 0 || bucket_high < 0
 
   fn observe_sample(value_minor: Int, event_ms: Int) -> Outcome<Int, AnalyticsError> {
-    check event_ms >= window_start_ms && event_ms < window_end_ms else {
-      Err(.WindowClosed(window_end_ms: window_end_ms, event_ms: event_ms))?
-    }
+    check event_ms >= window_start_ms && event_ms < window_end_ms else .WindowClosed(window_end_ms: window_end_ms, event_ms: event_ms)
     when total_count == 0 {
       min_seen <- value_minor
       max_seen <- value_minor
@@ -103,7 +99,7 @@ type ExactHistogramWindow {
   }
 
   fn exact_mean_trunc() -> Outcome<Int, AnalyticsError> {
-    check total_count > 0 else { Err(.EmptyHistogram)? }
+    check total_count > 0 else .EmptyHistogram
     Ok(total_sum / total_count)
   }
 }
@@ -115,19 +111,15 @@ port AnalyticsStore {
 }
 
 fn validate_window(win: AggWindow) -> Outcome<(), AnalyticsError> {
-  check win.metric_name != "" else { Err(.EmptyMetricName)? }
-  check win.end_ms > win.start_ms else {
-    Err(.InvalidWindow(start_ms: win.start_ms, end_ms: win.end_ms))?
-  }
+  check win.metric_name != "" else .EmptyMetricName
+  check win.end_ms > win.start_ms else .InvalidWindow(start_ms: win.start_ms, end_ms: win.end_ms)
   Ok(())
 }
 
 // Zero-float exact ceiling order-statistic rank in basis points (0..=10000).
 fn quantile_rank_ceil(total_count: Int, quantile_bps: Int) -> Outcome<Int, AnalyticsError> {
-  check total_count > 0 else { Err(.EmptyHistogram)? }
-  check quantile_bps >= 0 && quantile_bps <= 10000 else {
-    Err(.QuantileOutOfRange(quantile_bps: quantile_bps))?
-  }
+  check total_count > 0 else .EmptyHistogram
+  check quantile_bps >= 0 && quantile_bps <= 10000 else .QuantileOutOfRange(quantile_bps: quantile_bps)
   bind rank = (total_count * quantile_bps + 9999) / 10000
   when rank < 1 { Ok(1) } else when rank > total_count { Ok(total_count) } else { Ok(rank) }
 }
@@ -138,9 +130,7 @@ fn record_and_rollup(
   quantile_bps: Int,
 ) -> Outcome<QuantileSummary, AnalyticsError> ! AnalyticsStore {
   validate_window(win)?
-  check quantile_bps >= 0 && quantile_bps <= 10000 else {
-    Err(.QuantileOutOfRange(quantile_bps: quantile_bps))?
-  }
+  check quantile_bps >= 0 && quantile_bps <= 10000 else .QuantileOutOfRange(quantile_bps: quantile_bps)
   bind _ = within 500ms { AnalyticsStore.emit_fact(fact) }?
   within 1s { AnalyticsStore.window_rollup(win, quantile_bps) }
 }

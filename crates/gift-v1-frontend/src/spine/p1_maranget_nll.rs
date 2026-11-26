@@ -130,7 +130,11 @@ impl TypeRegistry {
     pub fn field_types_of(&self, type_name: Option<&str>, ctor_name: &str, arity: usize) -> Vec<Option<String>> {
         if let Some(ty) = type_name {
             if let Some(ctors) = self.constructors_of(ty) {
-                if let Some(sig) = ctors.iter().find(|c| c.name == ctor_name) {
+                let mut ctor_index: BTreeMap<&str, &CtorSig> = BTreeMap::new();
+                for sig in ctors {
+                    ctor_index.entry(sig.name.as_str()).or_insert(sig);
+                }
+                if let Some(&sig) = ctor_index.get(ctor_name) {
                     if sig.field_types.len() == arity {
                         return sig.field_types.clone();
                     }
@@ -1535,10 +1539,13 @@ fn analyze_expr_matches(
                 diagnostics,
             );
 
-            let inferred_ty = arms
-                .iter()
-                .find(|a| a.enum_name != "_" && !a.enum_name.is_empty())
-                .map(|a| a.enum_name.clone());
+            let mut named_arms: BTreeMap<usize, &str> = BTreeMap::new();
+            for (idx, arm) in arms.iter().enumerate() {
+                if arm.enum_name != "_" && !arm.enum_name.is_empty() {
+                    named_arms.insert(idx, arm.enum_name.as_str());
+                }
+            }
+            let inferred_ty = named_arms.values().next().map(|ty| (*ty).to_owned());
 
             let rows: Vec<PatternRow> = arms
                 .iter()

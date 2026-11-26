@@ -34,9 +34,7 @@ type LeaseManager {
   fn acquire(id: Text, owner: Text, paths: Set<Text>) -> Outcome<WriteLease, LeaseError> {
     for (_, existing) in leases {
       when existing.state == .Active {
-        check existing.paths.is_disjoint(paths) else {
-          Err(.WriteConflict(existing_id: existing.id))?
-        }
+        check existing.paths.is_disjoint(paths) else .WriteConflict(existing_id: existing.id)
       }
     }
     bind token = next_token
@@ -53,23 +51,19 @@ type LeaseManager {
   }
 
   fn commit(id: Text, token: Int, digest: Text) -> Outcome<(), LeaseError> {
-    check leases.contains(id) else { Err(.UnknownLease(id: id))? }
+    check leases.contains(id) else .UnknownLease(id: id)
     bind current = leases[id]
-    check current.state == .Active else { Err(.LeaseNotActive(id: id))? }
-    check current.token == token else {
-      Err(.StaleFencingToken(expected: current.token, actual: token))?
-    }
+    check current.state == .Active else .LeaseNotActive(id: id)
+    check current.token == token else .StaleFencingToken(expected: current.token, actual: token)
     leases <- leases.set(id, WriteLease(..current, state: .Committed(digest: digest)))
     Ok(())
   }
 
   fn abort(id: Text, token: Int, reason: Text) -> Outcome<(), LeaseError> {
-    check leases.contains(id) else { Err(.UnknownLease(id: id))? }
+    check leases.contains(id) else .UnknownLease(id: id)
     bind current = leases[id]
-    check current.state == .Active else { Err(.LeaseNotActive(id: id))? }
-    check current.token == token else {
-      Err(.StaleFencingToken(expected: current.token, actual: token))?
-    }
+    check current.state == .Active else .LeaseNotActive(id: id)
+    check current.token == token else .StaleFencingToken(expected: current.token, actual: token)
     leases <- leases.set(id, WriteLease(..current, state: .Aborted(reason: reason)))
     Ok(())
   }

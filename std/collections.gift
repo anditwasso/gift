@@ -2,7 +2,7 @@
 // Zero-heap deterministic collections (BoundedVec, BoundedMap, BoundedSet, RingBuf)
 // with explicit prohibition of non-deterministic hash tables.
 
-bind std.core.{Ordering, Outcome, compare_int}
+bind std.core.{Ordering, compare_int}
 
 type OrderPolicy =
   | InsertionOrder
@@ -30,20 +30,20 @@ type BoundedVec<T> {
   fn remaining() -> Int { cap - len }
 
   fn push_slot() -> Outcome<Int, CollectionError> {
-    check len < cap else { Err(.CapacityExceeded(len: len, cap: cap))? }
+    check len < cap else .CapacityExceeded(len: len, cap: cap)
     bind slot = len
     len += 1
     Ok(slot)
   }
 
   fn pop_slot() -> Outcome<Int, CollectionError> {
-    check len > 0 else { Err(.EmptyCollection)? }
+    check len > 0 else .EmptyCollection
     len -= 1
     Ok(len)
   }
 
   fn check_index(index: Int) -> Outcome<Int, CollectionError> {
-    check index >= 0 && index < len else { Err(.OutOfBounds(index: index, len: len))? }
+    check index >= 0 && index < len else .OutOfBounds(index: index, len: len)
     Ok(index)
   }
 }
@@ -62,15 +62,15 @@ type BoundedMap<K, V> {
     when already_present {
       Ok(len)
     } else {
-      check len < cap else { Err(.CapacityExceeded(len: len, cap: cap))? }
+      check len < cap else .CapacityExceeded(len: len, cap: cap)
       len += 1
       Ok(len)
     }
   }
 
   fn remove_slot(key_rank: Int, present: Bool) -> Outcome<Int, CollectionError> {
-    check present else { Err(.KeyNotFound(key_rank: key_rank))? }
-    check len > 0 else { Err(.EmptyCollection)? }
+    check present else .KeyNotFound(key_rank: key_rank)
+    check len > 0 else .EmptyCollection
     len -= 1
     Ok(len)
   }
@@ -87,15 +87,15 @@ type BoundedSet<T> {
   never uses_hash_table || !sorted_members || len < 0 || len > cap
 
   fn insert_unique(key_rank: Int, exists: Bool) -> Outcome<Int, CollectionError> {
-    check !exists else { Err(.DuplicateKey(key_rank: key_rank))? }
-    check len < cap else { Err(.CapacityExceeded(len: len, cap: cap))? }
+    check !exists else .DuplicateKey(key_rank: key_rank)
+    check len < cap else .CapacityExceeded(len: len, cap: cap)
     len += 1
     Ok(len)
   }
 
   fn remove_member(key_rank: Int, exists: Bool) -> Outcome<Int, CollectionError> {
-    check exists else { Err(.KeyNotFound(key_rank: key_rank))? }
-    check len > 0 else { Err(.EmptyCollection)? }
+    check exists else .KeyNotFound(key_rank: key_rank)
+    check len > 0 else .EmptyCollection
     len -= 1
     Ok(len)
   }
@@ -113,14 +113,14 @@ type RingBuf<T> {
   fn tail_index() -> Int { (head + len) % cap }
 
   fn enqueue_slot() -> Outcome<Int, CollectionError> {
-    check len < cap else { Err(.CapacityExceeded(len: len, cap: cap))? }
+    check len < cap else .CapacityExceeded(len: len, cap: cap)
     bind slot = (head + len) % cap
     len += 1
     Ok(slot)
   }
 
   fn dequeue_slot() -> Outcome<Int, CollectionError> {
-    check len > 0 else { Err(.EmptyCollection)? }
+    check len > 0 else .EmptyCollection
     bind slot = head
     head <- (head + 1) % cap
     len -= 1
@@ -129,9 +129,7 @@ type RingBuf<T> {
 }
 
 fn require_deterministic_backing(uses_hash_table: Bool) -> Outcome<Bool, CollectionError> {
-  check !uses_hash_table else {
-    Err(.NonDeterministicHashForbidden(reason: "hash table iteration order is forbidden in std.collections"))?
-  }
+  check !uses_hash_table else .NonDeterministicHashForbidden(reason: "hash table iteration order is forbidden in std.collections")
   Ok(true)
 }
 
@@ -144,9 +142,7 @@ fn policy_rank(policy: OrderPolicy) -> Int {
 }
 
 fn count_bounded_range(start: Int, end: Int, cap: Int) -> Outcome<Int, CollectionError> {
-  check start >= 0 && end >= start && end <= cap else {
-    Err(.OutOfBounds(index: end, len: cap))?
-  }
+  check start >= 0 && end >= start && end <= cap else .OutOfBounds(index: end, len: cap)
   bind total = 0
   for _ in start..end {
     total += 1

@@ -2,8 +2,6 @@
 // Flat confidentiality x integrity security lattice (Qual<T, C, I>),
 // Principal and AuthzProof records, and anti-downgrade invariants.
 
-bind std.core.Outcome
-
 type ConfLevel =
   | Public
   | Internal
@@ -93,12 +91,8 @@ type InformationFlowGuard {
   ) -> Outcome<Int, SecurityError> {
     bind from_r = conf_rank(from_level)
     bind to_r = conf_rank(to_level)
-    check justification != "" else {
-      Err(.MissingAuditJustification)?
-    }
-    check to_r <= from_r else {
-      Err(.ConfidentialityDowngrade(from_rank: from_r, to_rank: to_r))?
-    }
+    check justification != "" else .MissingAuditJustification
+    check to_r <= from_r else .ConfidentialityDowngrade(from_rank: from_r, to_rank: to_r)
     audited_declassifications += 1
     Ok(audited_declassifications)
   }
@@ -144,14 +138,10 @@ fn check_flow_non_interference(
 ) -> Outcome<(), SecurityError> {
   bind sc = conf_rank(source_conf)
   bind dc = conf_rank(sink_conf)
-  check sc <= dc else {
-    Err(.ConfidentialityDowngrade(from_rank: sc, to_rank: dc))?
-  }
+  check sc <= dc else .ConfidentialityDowngrade(from_rank: sc, to_rank: dc)
   bind si = integ_rank(source_integ)
   bind di = integ_rank(sink_integ)
-  check si >= di else {
-    Err(.IntegrityDowngrade(from_rank: si, to_rank: di))?
-  }
+  check si >= di else .IntegrityDowngrade(from_rank: si, to_rank: di)
   Ok(())
 }
 
@@ -167,9 +157,7 @@ fn endorse_verified<T>(
   input: Untrusted<T>,
   validator_passed: Bool,
 ) -> Outcome<Verified<T>, SecurityError> {
-  check validator_passed else {
-    Err(.IntegrityDowngrade(from_rank: 0, to_rank: 1))?
-  }
+  check validator_passed else .IntegrityDowngrade(from_rank: 0, to_rank: 1)
   Ok(Qual(payload: input.payload, conf_rank: 0, integ_rank: 1))
 }
 
@@ -177,14 +165,10 @@ fn validate_principal_clearance(
   principal: Principal,
   required: ConfLevel,
 ) -> Outcome<(), SecurityError> {
-  check principal.active else {
-    Err(.InactivePrincipal(principal_id: principal.principal_id))?
-  }
+  check principal.active else .InactivePrincipal(principal_id: principal.principal_id)
   bind req_r = conf_rank(required)
   bind act_r = conf_rank(principal.clearance)
-  check act_r >= req_r else {
-    Err(.InsufficientClearance(required_rank: req_r, actual_rank: act_r))?
-  }
+  check act_r >= req_r else .InsufficientClearance(required_rank: req_r, actual_rank: act_r)
   Ok(())
 }
 
@@ -192,8 +176,6 @@ fn validate_authz_proof(
   proof: AuthzProof,
   now_ms: Int,
 ) -> Outcome<AuthzProof, SecurityError> {
-  check proof.is_valid_at(now_ms) else {
-    Err(.ExpiredAuthzProof(expires_at_ms: proof.expires_at_ms, now_ms: now_ms))?
-  }
+  check proof.is_valid_at(now_ms) else .ExpiredAuthzProof(expires_at_ms: proof.expires_at_ms, now_ms: now_ms)
   Ok(proof)
 }

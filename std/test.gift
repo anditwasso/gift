@@ -2,8 +2,6 @@
 // Deterministic simulation testing seed contract (DstSeed), four-point fault
 // injection scheduling, and invariant assertion helpers.
 
-bind std.core.Outcome
-
 type FaultPoint =
   | BeforeWrite
   | AfterWriteBeforeCommit
@@ -71,20 +69,14 @@ type DstScheduler {
   never current_step > max_steps || injected_faults > max_faults
 
   fn advance_step() -> Outcome<Int, TestError> {
-    check current_step < max_steps else {
-      Err(.StepBudgetExceeded(step: current_step + 1, max_steps: max_steps))?
-    }
+    check current_step < max_steps else .StepBudgetExceeded(step: current_step + 1, max_steps: max_steps)
     current_step += 1
     Ok(current_step)
   }
 
   fn record_fault(plan: FaultPlan) -> Outcome<Int, TestError> {
-    check plan.trigger_step <= max_steps else {
-      Err(.StepBudgetExceeded(step: plan.trigger_step, max_steps: max_steps))?
-    }
-    check injected_faults < max_faults else {
-      Err(.FaultBudgetExceeded(injected: injected_faults + 1, max_faults: max_faults))?
-    }
+    check plan.trigger_step <= max_steps else .StepBudgetExceeded(step: plan.trigger_step, max_steps: max_steps)
+    check injected_faults < max_faults else .FaultBudgetExceeded(injected: injected_faults + 1, max_faults: max_faults)
     injected_faults += 1
     Ok(injected_faults)
   }
@@ -109,9 +101,7 @@ fn assert_true(
   condition: Bool,
   step: Int,
 ) -> Outcome<AssertionReport, TestError> {
-  check condition else {
-    Err(.AssertionFailed(label: label, step: step))?
-  }
+  check condition else .AssertionFailed(label: label, step: step)
   Ok(AssertionReport(
     label: label,
     passed: true,
@@ -127,9 +117,7 @@ fn assert_eq_int(
   actual: Int,
   step: Int,
 ) -> Outcome<AssertionReport, TestError> {
-  check expected == actual else {
-    Err(.EqualityFailed(label: label, expected: expected, actual: actual))?
-  }
+  check expected == actual else .EqualityFailed(label: label, expected: expected, actual: actual)
   Ok(AssertionReport(
     label: label,
     passed: true,
@@ -144,9 +132,7 @@ fn assert_invariant(
   holds: Bool,
   step: Int,
 ) -> Outcome<(), TestError> {
-  check holds else {
-    Err(.InvariantViolation(label: label, step: step))?
-  }
+  check holds else .InvariantViolation(label: label, step: step)
   Ok(())
 }
 
@@ -155,13 +141,11 @@ fn assert_replay_equal(
   first_hash: Text,
   second_hash: Text,
 ) -> Outcome<(), TestError> {
-  check first_hash == second_hash else {
-    Err(.NonDeterministicReplay(
-      label: label,
-      first_hash: first_hash,
-      second_hash: second_hash,
-    ))?
-  }
+  check first_hash == second_hash else .NonDeterministicReplay(
+    label: label,
+    first_hash: first_hash,
+    second_hash: second_hash,
+  )
   Ok(())
 }
 
@@ -169,9 +153,7 @@ fn run_fault_step(
   seed: DstSeed,
   plan: FaultPlan,
 ) -> Outcome<DstSeed, TestError> ! DstHarness {
-  check plan.trigger_step <= seed.max_steps else {
-    Err(.StepBudgetExceeded(step: plan.trigger_step, max_steps: seed.max_steps))?
-  }
+  check plan.trigger_step <= seed.max_steps else .StepBudgetExceeded(step: plan.trigger_step, max_steps: seed.max_steps)
   bind _ = DstHarness.schedule_fault(plan)?
   Ok(DstHarness.derive_next_seed(seed))
 }

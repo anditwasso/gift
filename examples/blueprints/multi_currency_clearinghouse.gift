@@ -32,20 +32,16 @@ type ClearingVault {
   never reserve < 0 || settled_pool < 0
 
   fn settle(amt: Int) -> Outcome<(), ClearingError> {
-    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
-    check amt <= reserve else {
-      Err(.InsufficientReserve(available: reserve, required: amt))?
-    }
+    check amt > 0 else .NonPositiveAmount(amount: amt)
+    check amt <= reserve else .InsufficientReserve(available: reserve, required: amt)
     reserve -= amt
     settled_pool += amt
     Ok(())
   }
 
   fn refund(amt: Int) -> Outcome<(), ClearingError> {
-    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
-    check amt <= settled_pool else {
-      Err(.InsufficientSettledPool(available: settled_pool, required: amt))?
-    }
+    check amt > 0 else .NonPositiveAmount(amount: amt)
+    check amt <= settled_pool else .InsufficientSettledPool(available: settled_pool, required: amt)
     settled_pool -= amt
     reserve += amt
     Ok(())

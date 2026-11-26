@@ -74,9 +74,7 @@ port SmtProcessPort {
 
 // Enforces hard timeout ceiling [10ms, 30000ms] so external solvers never hang builds.
 fn validate_timeout_budget(requested_ms: Int) -> Outcome<Int, SmtProcessError> {
-  check requested_ms >= 10 && requested_ms <= 30000 else {
-    Err(.InvalidTimeoutBudget(ms: requested_ms))?
-  }
+  check requested_ms >= 10 && requested_ms <= 30000 else .InvalidTimeoutBudget(ms: requested_ms)
   Ok(requested_ms)
 }
 
@@ -85,21 +83,13 @@ fn validate_timeout_budget(requested_ms: Int) -> Outcome<Int, SmtProcessError> {
 // bounded step count, and non-zero hash. Sets verified_for_wall2 = false so
 // Zone A Wall 2 GFC1 v2 verifier remains the sole soundness root.
 fn sanitize_alethe_receipt(receipt: UntrustedAletheReceipt, expected_query_id: Int, max_steps: Int) -> Outcome<SanitizedProofEnvelope, SmtProcessError> {
-  check receipt.query_id == expected_query_id else {
-    Err(.QueryIdMismatch(expected: expected_query_id, actual: receipt.query_id))?
-  }
+  check receipt.query_id == expected_query_id else .QueryIdMismatch(expected: expected_query_id, actual: receipt.query_id)
 
   match receipt.status {
     .RawUnsat => {
-      check receipt.header_magic == 1095521352 else {
-        Err(.MalformedAletheHeader(magic: receipt.header_magic))?
-      }
-      check receipt.step_count > 0 && receipt.step_count <= max_steps && receipt.step_count <= 65536 else {
-        Err(.ProofTooLarge(steps: receipt.step_count, max_steps: max_steps))?
-      }
-      check receipt.receipt_hash > 0 else {
-        Err(.InvalidReceiptHash(hash: receipt.receipt_hash))?
-      }
+      check receipt.header_magic == 1095521352 else .MalformedAletheHeader(magic: receipt.header_magic)
+      check receipt.step_count > 0 && receipt.step_count <= max_steps && receipt.step_count <= 65536 else .ProofTooLarge(steps: receipt.step_count, max_steps: max_steps)
+      check receipt.receipt_hash > 0 else .InvalidReceiptHash(hash: receipt.receipt_hash)
       Ok(SanitizedProofEnvelope(query_id: receipt.query_id, step_count: receipt.step_count, receipt_hash: receipt.receipt_hash, verified_for_wall2: false))
     }
     .RawSat | .RawUnknown => Err(.NonUnsatReceipt)
@@ -110,9 +100,7 @@ fn sanitize_alethe_receipt(receipt: UntrustedAletheReceipt, expected_query_id: I
 // Dispatches a bounded SMT-LIB2 obligation over SmtProcessPort and sanitizes its
 // Alethe receipt, forcing solver termination if elapsed time exceeds budget.
 fn dispatch_smt_obligation(solver: SolverKind, query_id: Int, script_hash: Int, byte_len: Int, requested_ms: Int) -> Outcome<SanitizedProofEnvelope, SmtProcessError> ! SmtProcessPort {
-  check byte_len > 0 && byte_len <= 1048576 else {
-    Err(.QueryTooLarge(bytes: byte_len, max_bytes: 1048576))?
-  }
+  check byte_len > 0 && byte_len <= 1048576 else .QueryTooLarge(bytes: byte_len, max_bytes: 1048576)
   bind budget_ms = validate_timeout_budget(requested_ms)?
   bind packet = SmtQueryPacket(solver: solver, query_id: query_id, script_hash: script_hash, byte_len: byte_len, timeout_ms: budget_ms)
 

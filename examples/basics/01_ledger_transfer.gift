@@ -20,12 +20,8 @@ fn transfer_balance(
   to_bal: Int,
   amt: Int,
 ) -> Outcome<TransferResult, TransferError> {
-  check amt > 0 else {
-    Err(.InvalidAmount(amount: amt))?
-  }
-  check amt <= from_bal else {
-    Err(.InsufficientFunds(available: from_bal, required: amt))?
-  }
+  check amt > 0 else .InvalidAmount(amount: amt)
+  check amt <= from_bal else .InsufficientFunds(available: from_bal, required: amt)
 
   bind new_from = from_bal - amt
   bind new_to = to_bal + amt

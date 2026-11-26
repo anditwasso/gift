@@ -16,20 +16,16 @@ type EscrowVault {
   never buyer_bal < 0 || escrow_bal < 0
 
   fn transfer(amt: Int) -> Outcome<(), EscrowError> {
-    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
-    check buyer_bal >= amt else {
-      Err(.InsufficientBuyerFunds(available: buyer_bal, required: amt))?
-    }
+    check amt > 0 else .NonPositiveAmount(amount: amt)
+    check buyer_bal >= amt else .InsufficientBuyerFunds(available: buyer_bal, required: amt)
     buyer_bal -= amt
     escrow_bal += amt
     Ok(())
   }
 
   fn release(amt: Int) -> Outcome<(), EscrowError> {
-    check amt > 0 else { Err(.NonPositiveAmount(amount: amt))? }
-    check escrow_bal >= amt else {
-      Err(.InsufficientEscrowFunds(available: escrow_bal, required: amt))?
-    }
+    check amt > 0 else .NonPositiveAmount(amount: amt)
+    check escrow_bal >= amt else .InsufficientEscrowFunds(available: escrow_bal, required: amt)
     escrow_bal -= amt
     buyer_bal += amt
     Ok(())

@@ -2,9 +2,6 @@
 // Strongly-typed HTTP request/response contracts, mandatory idempotency keys,
 // bounded header/payload budgets, and deterministic status code classification.
 
-bind std.core.Outcome
-bind std.security.Untrusted
-
 type HttpMethod =
   | Get
   | Post
@@ -98,9 +95,7 @@ port HttpTransport {
 }
 
 fn classify_status(code: Int) -> Outcome<StatusClass, HttpError> {
-  check code >= 100 && code <= 599 else {
-    Err(.InvalidStatusCode(code: code))?
-  }
+  check code >= 100 && code <= 599 else .InvalidStatusCode(code: code)
   when code < 200 {
     Ok(.Informational)
   } else when code < 300 {
@@ -131,22 +126,12 @@ fn validate_request_bounds(
   max_headers: Int,
   max_header_bytes: Int,
 ) -> Outcome<HttpRequest, HttpError> {
-  check req.tls_only else {
-    Err(.TlsRequired(host: req.host))?
-  }
-  check req.header_count <= max_headers else {
-    Err(.HeaderCountExceeded(count: req.header_count, limit: max_headers))?
-  }
-  check req.header_bytes <= max_header_bytes else {
-    Err(.HeaderBytesExceeded(bytes: req.header_bytes, limit: max_header_bytes))?
-  }
-  check req.body_bytes <= req.max_body_bytes else {
-    Err(.PayloadTooLarge(bytes: req.body_bytes, limit: req.max_body_bytes))?
-  }
+  check req.tls_only else .TlsRequired(host: req.host)
+  check req.header_count <= max_headers else .HeaderCountExceeded(count: req.header_count, limit: max_headers)
+  check req.header_bytes <= max_header_bytes else .HeaderBytesExceeded(bytes: req.header_bytes, limit: max_header_bytes)
+  check req.body_bytes <= req.max_body_bytes else .PayloadTooLarge(bytes: req.body_bytes, limit: req.max_body_bytes)
   when method_requires_idempotency(req.method) {
-    check req.idempotency_key != "" else {
-      Err(.MissingIdempotencyKey(method: req.method))?
-    }
+    check req.idempotency_key != "" else .MissingIdempotencyKey(method: req.method)
   }
   Ok(req)
 }
@@ -157,15 +142,11 @@ fn send_idempotent_request(
   max_headers: Int,
   max_header_bytes: Int,
 ) -> Outcome<HttpResponse, HttpError> ! HttpTransport {
-  check key.raw != "" else {
-    Err(.InvalidIdempotencyKey(length_bytes: key.length_bytes))?
-  }
+  check key.raw != "" else .InvalidIdempotencyKey(length_bytes: key.length_bytes)
   bind checked = validate_request_bounds(req, max_headers, max_header_bytes)?
   bind resp = within 5s {
     HttpTransport.send(checked)
   }?
-  check resp.body_bytes <= checked.max_response_bytes else {
-    Err(.PayloadTooLarge(bytes: resp.body_bytes, limit: checked.max_response_bytes))?
-  }
+  check resp.body_bytes <= checked.max_response_bytes else .PayloadTooLarge(bytes: resp.body_bytes, limit: checked.max_response_bytes)
   Ok(resp)
 }

@@ -56,9 +56,7 @@ type VerifierState {
   never trust_holes > 0
 
   fn record_verified_step(next_hash: Int) -> Outcome<(), VerifyError> {
-    check verified_steps < 4096 else {
-      Err(.StepBudgetExceeded(step_count: verified_steps + 1))?
-    }
+    check verified_steps < 4096 else .StepBudgetExceeded(step_count: verified_steps + 1)
     current_hash <- next_hash
     verified_steps += 1
     Ok(())
@@ -78,28 +76,20 @@ fn _mix_step_hash(acc: Int, tag: Int, arg_a: Int, arg_b: Int) -> Int {
 
 // Verifies GFC1 v2 magic header, version, and static step ceiling.
 fn verify_gfc1_header(header: Gfc1Header) -> Outcome<(), VerifyError> {
-  check header.magic == 1195787057 else {
-    Err(.InvalidMagic(magic: header.magic))?
-  }
-  check header.version == 2 else {
-    Err(.UnsupportedVersion(version: header.version))?
-  }
-  check header.step_count >= 0 && header.step_count <= 4096 else {
-    Err(.StepBudgetExceeded(step_count: header.step_count))?
-  }
+  check header.magic == 1195787057 else .InvalidMagic(magic: header.magic)
+  check header.version == 2 else .UnsupportedVersion(version: header.version)
+  check header.step_count >= 0 && header.step_count <= 4096 else .StepBudgetExceeded(step_count: header.step_count)
   Ok(())
 }
 
 // Independently verifies a single GFC1 v2 proof step.
 // Strictly rejects TrustHoleOp to prevent proof laundering.
 fn verify_single_step(step: ProofStep, expected_in_hash: Int) -> Outcome<Int, VerifyError> {
-  check step.input_hash == expected_in_hash else {
-    Err(.PreconditionHashMismatch(
+  check step.input_hash == expected_in_hash else .PreconditionHashMismatch(
       step_index: step.step_index,
       expected_hash: expected_in_hash,
       actual_hash: step.input_hash,
-    ))?
-  }
+    )
 
   bind computed = match step.op {
     .AxiomRef(axiom_id) => _mix_step_hash(expected_in_hash, 1, axiom_id, step.step_index)
@@ -111,13 +101,11 @@ fn verify_single_step(step: ProofStep, expected_in_hash: Int) -> Outcome<Int, Ve
     }
   }
 
-  check computed == step.output_hash else {
-    Err(.OutputHashMismatch(
+  check computed == step.output_hash else .OutputHashMismatch(
       step_index: step.step_index,
       expected_hash: computed,
       actual_hash: step.output_hash,
-    ))?
-  }
+    )
 
   Ok(computed)
 }
@@ -134,21 +122,15 @@ fn verify_gfc1_certificate(
   bind seen_steps = 0
 
   for step in steps {
-    check seen_steps < header.step_count else {
-      Err(.StepBudgetExceeded(step_count: seen_steps + 1))?
-    }
+    check seen_steps < header.step_count else .StepBudgetExceeded(step_count: seen_steps + 1)
     bind next_hash = verify_single_step(step, acc_hash)?
     acc_hash <- next_hash
     seen_steps += 1
   }
 
-  check seen_steps == header.step_count else {
-    Err(.StepBudgetExceeded(step_count: seen_steps))?
-  }
+  check seen_steps == header.step_count else .StepBudgetExceeded(step_count: seen_steps)
 
-  check acc_hash == header.root_hash else {
-    Err(.RootHashMismatch(expected_root: header.root_hash, computed_root: acc_hash))?
-  }
+  check acc_hash == header.root_hash else .RootHashMismatch(expected_root: header.root_hash, computed_root: acc_hash)
 
   Ok(.Proven)
 }

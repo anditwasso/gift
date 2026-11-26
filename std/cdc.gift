@@ -2,9 +2,6 @@
 // Change Data Capture (CDC) event envelopes, monotonic LSN watermarks,
 // idempotent replay guards, and downstream table projection contracts.
 
-bind std.core.Outcome
-bind std.security.Untrusted
-
 type CdcOp =
   | Insert
   | Update
@@ -64,9 +61,7 @@ type MonotonicLsnCursor {
   never committed_lsn < 0 || applied_count < 0 || skipped_duplicates < 0
 
   fn apply_or_skip(event_lsn: Int) -> Outcome<ProjectionStatus, CdcError> {
-    check event_lsn > 0 else {
-      Err(.LsnRegression(current_lsn: committed_lsn, incoming_lsn: event_lsn))?
-    }
+    check event_lsn > 0 else .LsnRegression(current_lsn: committed_lsn, incoming_lsn: event_lsn)
     when event_lsn <= committed_lsn {
       skipped_duplicates += 1
       Ok(.SkippedIdempotent)
@@ -78,9 +73,7 @@ type MonotonicLsnCursor {
   }
 
   fn checkpoint_advance(next_lsn: Int) -> Outcome<Int, CdcError> {
-    check next_lsn >= committed_lsn else {
-      Err(.LsnRegression(current_lsn: committed_lsn, incoming_lsn: next_lsn))?
-    }
+    check next_lsn >= committed_lsn else .LsnRegression(current_lsn: committed_lsn, incoming_lsn: next_lsn)
     committed_lsn <- next_lsn
     Ok(committed_lsn)
   }
@@ -97,11 +90,9 @@ port ProjectionSink {
 
 fn verify_cdc_event(raw: Untrusted<CdcEvent>, max_bytes: Int) -> Outcome<CdcEvent, CdcError> {
   bind ev = raw.payload
-  check ev.table_name != "" else { Err(.EmptyTableName)? }
-  check ev.idempotency_key != "" else { Err(.EmptyIdempotencyKey)? }
-  check ev.payload_bytes <= max_bytes else {
-    Err(.PayloadTooLarge(bytes: ev.payload_bytes, max_bytes: max_bytes))?
-  }
+  check ev.table_name != "" else .EmptyTableName
+  check ev.idempotency_key != "" else .EmptyIdempotencyKey
+  check ev.payload_bytes <= max_bytes else .PayloadTooLarge(bytes: ev.payload_bytes, max_bytes: max_bytes)
   Ok(ev)
 }
 

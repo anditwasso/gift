@@ -51,17 +51,13 @@ type ParserCursor {
   never brace_depth < 0 || brace_depth > 64
 
   fn enter_block() -> Outcome<(), ParseError> {
-    check brace_depth < 64 else {
-      Err(.NestingDepthExceeded(pos: pos, depth: brace_depth))?
-    }
+    check brace_depth < 64 else .NestingDepthExceeded(pos: pos, depth: brace_depth)
     brace_depth += 1
     Ok(())
   }
 
   fn leave_block() -> Outcome<(), ParseError> {
-    check brace_depth > 0 else {
-      Err(.UnbalancedBrace(pos: pos, depth: brace_depth))?
-    }
+    check brace_depth > 0 else .UnbalancedBrace(pos: pos, depth: brace_depth)
     brace_depth -= 1
     Ok(())
   }
@@ -109,16 +105,14 @@ fn classify_for_header(
   pos: Int,
 ) -> Outcome<ForHeaderMode, ParseError> {
   when first_tok == 31 {
-    check separator_tok == 17 else {
-      Err(.InvalidForHeader(pos: pos, tok_code: separator_tok))?
-    }
+    check separator_tok == 17 else .InvalidForHeader(pos: pos, tok_code: separator_tok)
     Ok(.CollectionForIn)
   } else when first_tok == 30 && separator_tok == 17 {
     Ok(.CollectionForIn)
   } else when separator_tok == 18 {
     Ok(.BoundedForBy)
   } else {
-    Err(.InvalidForHeader(pos: pos, tok_code: separator_tok))
+    Outcome.Fail(.InvalidForHeader(pos: pos, tok_code: separator_tok))
   }
 }
 
@@ -128,9 +122,7 @@ fn parse_top_level_stream(
   token_count: Int,
   max_steps: Int,
 ) -> Outcome<Int, ParseError> within 5ms {
-  check token_count >= 0 && max_steps >= 0 else {
-    Err(.StepBudgetExceeded(pos: 0))?
-  }
+  check token_count >= 0 && max_steps >= 0 else .StepBudgetExceeded(pos: 0)
 
   bind idx = 0
   bind depth = 0
@@ -149,9 +141,7 @@ fn parse_top_level_stream(
 
     // Track single-mode brace blocks without recursion.
     when tok == 40 {
-      check depth < 64 else {
-        Err(.NestingDepthExceeded(pos: idx, depth: depth))?
-      }
+      check depth < 64 else .NestingDepthExceeded(pos: idx, depth: depth)
       depth += 1
       idx += 1
       remaining -= 1
@@ -159,9 +149,7 @@ fn parse_top_level_stream(
     }
 
     when tok == 41 {
-      check depth > 0 else {
-        Err(.UnbalancedBrace(pos: idx, depth: depth))?
-      }
+      check depth > 0 else .UnbalancedBrace(pos: idx, depth: depth)
       depth -= 1
       idx += 1
       remaining -= 1
@@ -187,9 +175,7 @@ fn parse_top_level_stream(
     }
   }
 
-  check depth == 0 else {
-    Err(.UnbalancedBrace(pos: idx, depth: depth))?
-  }
+  check depth == 0 else .UnbalancedBrace(pos: idx, depth: depth)
 
   Ok(items)
 }

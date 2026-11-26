@@ -2,8 +2,6 @@
 // Transactional database port boundary, row-level tenant isolation context,
 // optimistic concurrency versioning, and idempotent commit contracts.
 
-bind std.core.Outcome
-
 type IsolationLevel =
   | ReadCommitted
   | RepeatableRead
@@ -84,18 +82,14 @@ type TxLedger {
   }
 
   fn finish_commit() -> Outcome<Int, DbError> {
-    check active_txs > 0 else {
-      Err(.TxNotOpen(tx_id: 0))?
-    }
+    check active_txs > 0 else .TxNotOpen(tx_id: 0)
     active_txs -= 1
     committed_txs += 1
     Ok(committed_txs)
   }
 
   fn finish_rollback() -> Outcome<Int, DbError> {
-    check active_txs > 0 else {
-      Err(.TxNotOpen(tx_id: 0))?
-    }
+    check active_txs > 0 else .TxNotOpen(tx_id: 0)
     active_txs -= 1
     rolled_back_txs += 1
     Ok(rolled_back_txs)
@@ -122,22 +116,18 @@ fn isolation_rank(level: IsolationLevel) -> Int {
 }
 
 fn verify_tx_tenant(tx: TxHandle, token: IdempotencyToken) -> Outcome<(), DbError> {
-  check tx.tenant_id == token.tenant_id else {
-    Err(.TenantIsolationViolation(
-      expected_tenant: tx.tenant_id,
-      actual_tenant: token.tenant_id,
-    ))?
-  }
+  check tx.tenant_id == token.tenant_id else .TenantIsolationViolation(
+    expected_tenant: tx.tenant_id,
+    actual_tenant: token.tenant_id,
+  )
   Ok(())
 }
 
 fn verify_occ_version(expected: Int, actual: OccVersion) -> Outcome<(), DbError> {
-  check expected == actual.version else {
-    Err(.SerializationConflict(
-      expected_version: expected,
-      actual_version: actual.version,
-    ))?
-  }
+  check expected == actual.version else .SerializationConflict(
+    expected_version: expected,
+    actual_version: actual.version,
+  )
   Ok(())
 }
 
@@ -146,9 +136,7 @@ fn commit_serializable_idempotent(
   entity_id: Text,
   token: IdempotencyToken,
 ) -> Outcome<CommitReceipt, DbError> ! Db {
-  check token.key != "" else {
-    Err(.ConstraintViolation(detail: "empty idempotency key"))?
-  }
+  check token.key != "" else .ConstraintViolation(detail: "empty idempotency key")
   bind tx = within 500ms {
     Db.begin(ctx, .Serializable)
   }?

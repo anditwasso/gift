@@ -2,8 +2,6 @@
 // Bounded byte buffers, explicit big-endian/little-endian integer codecs,
 // and zero-out-of-bounds byte slicing.
 
-bind std.core.Outcome
-
 type Endian =
   | BigEndian
   | LittleEndian
@@ -48,12 +46,8 @@ type BytesSlice(
   }
 
   fn subslice(rel_start: Int, rel_end: Int) -> Outcome<BytesSlice, BytesError> {
-    check rel_start >= 0 && rel_end >= rel_start else {
-      Err(.InvalidRange(start: rel_start, end: rel_end))?
-    }
-    check rel_end <= len else {
-      Err(.OutOfBounds(offset: rel_start, needed: rel_end - rel_start, len: len))?
-    }
+    check rel_start >= 0 && rel_end >= rel_start else .InvalidRange(start: rel_start, end: rel_end)
+    check rel_end <= len else .OutOfBounds(offset: rel_start, needed: rel_end - rel_start, len: len)
     Ok(BytesSlice(
       offset: offset + rel_start,
       len: rel_end - rel_start,
@@ -82,24 +76,16 @@ type BytesBuf {
   }
 
   fn reserve_write(count: Int) -> Outcome<Int, BytesError> {
-    check count >= 0 else {
-      Err(.InvalidRange(start: len, end: len + count))?
-    }
-    check len + count <= cap else {
-      Err(.CapacityExceeded(requested: len + count, cap: cap))?
-    }
+    check count >= 0 else .InvalidRange(start: len, end: len + count)
+    check len + count <= cap else .CapacityExceeded(requested: len + count, cap: cap)
     bind write_offset = len
     len += count
     Ok(write_offset)
   }
 
   fn consume_read(count: Int) -> Outcome<BytesSlice, BytesError> {
-    check count >= 0 else {
-      Err(.InvalidRange(start: read_pos, end: read_pos + count))?
-    }
-    check read_pos + count <= len else {
-      Err(.OutOfBounds(offset: read_pos, needed: count, len: len))?
-    }
+    check count >= 0 else .InvalidRange(start: read_pos, end: read_pos + count)
+    check read_pos + count <= len else .OutOfBounds(offset: read_pos, needed: count, len: len)
     bind start = read_pos
     read_pos += count
     Ok(BytesSlice(offset: start, len: count, cap: cap))
@@ -107,16 +93,12 @@ type BytesBuf {
 }
 
 fn check_u8(value: Int) -> Outcome<Int, BytesError> {
-  check value >= 0 && value <= 0xFF else {
-    Err(.ByteOutOfRange(value: value))?
-  }
+  check value >= 0 && value <= 0xFF else .ByteOutOfRange(value: value)
   Ok(value)
 }
 
 fn encode_u16(value: Int, endian: Endian) -> Outcome<EncodedU16, BytesError> {
-  check value >= 0 && value <= 0xFFFF else {
-    Err(.IntegerOutOfRange(value: value, max_value: 0xFFFF))?
-  }
+  check value >= 0 && value <= 0xFFFF else .IntegerOutOfRange(value: value, max_value: 0xFFFF)
   bind hi = (value / 256) % 256
   bind lo = value % 256
   match endian {
@@ -135,9 +117,7 @@ fn decode_u16(b0: Int, b1: Int, endian: Endian) -> Outcome<Int, BytesError> {
 }
 
 fn encode_u32(value: Int, endian: Endian) -> Outcome<EncodedU32, BytesError> {
-  check value >= 0 && value <= 0xFFFFFFFF else {
-    Err(.IntegerOutOfRange(value: value, max_value: 0xFFFFFFFF))?
-  }
+  check value >= 0 && value <= 0xFFFFFFFF else .IntegerOutOfRange(value: value, max_value: 0xFFFFFFFF)
   bind b_hi = (value / 16777216) % 256
   bind b_m1 = (value / 65536) % 256
   bind b_m2 = (value / 256) % 256
@@ -166,9 +146,7 @@ fn decode_u32(
 }
 
 fn rolling_checksum_step(byte_count: Int, seed: Int) -> Outcome<Int, BytesError> {
-  check byte_count >= 0 else {
-    Err(.InvalidRange(start: 0, end: byte_count))?
-  }
+  check byte_count >= 0 else .InvalidRange(start: 0, end: byte_count)
   bind acc = seed % 65521
   for idx in 0..byte_count {
     acc <- (acc + (idx % 256) + 1) % 65521

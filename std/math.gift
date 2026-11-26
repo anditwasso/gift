@@ -2,7 +2,7 @@
 // Exact integer checked/saturating arithmetic, zero-NaN fixed-point scaled math,
 // and monotonic boundary clamping.
 
-bind std.core.{Ordering, Outcome, compare_int}
+bind std.core.{Ordering, compare_int}
 bind std.decimal.RoundMode
 
 type MathError =
@@ -71,9 +71,7 @@ fn max_int(left: Int, right: Int) -> Int {
 }
 
 fn clamp_int_bounded(value: Int, lo: Int, hi: Int) -> Outcome<Int, MathError> {
-  check lo <= hi else {
-    Err(.InvalidBounds(lo: lo, hi: hi))?
-  }
+  check lo <= hi else .InvalidBounds(lo: lo, hi: hi)
   when value < lo {
     Ok(lo)
   } else when value > hi {
@@ -84,30 +82,18 @@ fn clamp_int_bounded(value: Int, lo: Int, hi: Int) -> Outcome<Int, MathError> {
 }
 
 fn checked_add(left: Int, right: Int, min_val: Int, max_val: Int) -> Outcome<Int, MathError> {
-  check min_val <= max_val else {
-    Err(.InvalidBounds(lo: min_val, hi: max_val))?
-  }
+  check min_val <= max_val else .InvalidBounds(lo: min_val, hi: max_val)
   bind sum = left + right
-  check sum <= max_val else {
-    Err(.Overflow(value: sum, max_val: max_val))?
-  }
-  check sum >= min_val else {
-    Err(.Underflow(value: sum, min_val: min_val))?
-  }
+  check sum <= max_val else .Overflow(value: sum, max_val: max_val)
+  check sum >= min_val else .Underflow(value: sum, min_val: min_val)
   Ok(sum)
 }
 
 fn checked_sub(left: Int, right: Int, min_val: Int, max_val: Int) -> Outcome<Int, MathError> {
-  check min_val <= max_val else {
-    Err(.InvalidBounds(lo: min_val, hi: max_val))?
-  }
+  check min_val <= max_val else .InvalidBounds(lo: min_val, hi: max_val)
   bind diff = left - right
-  check diff <= max_val else {
-    Err(.Overflow(value: diff, max_val: max_val))?
-  }
-  check diff >= min_val else {
-    Err(.Underflow(value: diff, min_val: min_val))?
-  }
+  check diff <= max_val else .Overflow(value: diff, max_val: max_val)
+  check diff >= min_val else .Underflow(value: diff, min_val: min_val)
   Ok(diff)
 }
 
@@ -128,9 +114,7 @@ fn _pow10_scaled(exp: Int) -> Int {
 }
 
 fn fixed_make(raw: Int, scale: Int) -> Outcome<FixedScaled, MathError> {
-  check scale >= 0 && scale <= 12 else {
-    Err(.InvalidScale(scale: scale))?
-  }
+  check scale >= 0 && scale <= 12 else .InvalidScale(scale: scale)
   Ok(FixedScaled(raw: raw, scale: scale))
 }
 
@@ -139,9 +123,7 @@ fn fixed_mul_round(
   right: FixedScaled,
   mode: RoundMode,
 ) -> Outcome<FixedScaled, MathError> {
-  check left.scale == right.scale else {
-    Err(.ScaleMismatch(left_scale: left.scale, right_scale: right.scale))?
-  }
+  check left.scale == right.scale else .ScaleMismatch(left_scale: left.scale, right_scale: right.scale)
   bind divisor = _pow10_scaled(left.scale)
   bind scaled = FixedScaled(raw: (left.raw * right.raw) / divisor, scale: left.scale)
   Ok(round(scaled, mode))
@@ -152,20 +134,14 @@ fn fixed_div_round(
   denominator: FixedScaled,
   mode: RoundMode,
 ) -> Outcome<FixedScaled, MathError> {
-  check numerator.scale == denominator.scale else {
-    Err(.ScaleMismatch(left_scale: numerator.scale, right_scale: denominator.scale))?
-  }
-  check denominator.raw != 0 else {
-    Err(.DivisionByZero)?
-  }
+  check numerator.scale == denominator.scale else .ScaleMismatch(left_scale: numerator.scale, right_scale: denominator.scale)
+  check denominator.raw != 0 else .DivisionByZero
   bind factor = _pow10_scaled(numerator.scale)
   bind scaled = FixedScaled(raw: (numerator.raw * factor) / denominator.raw, scale: numerator.scale)
   Ok(round(scaled, mode))
 }
 
 fn compare_fixed(left: FixedScaled, right: FixedScaled) -> Outcome<Ordering, MathError> {
-  check left.scale == right.scale else {
-    Err(.ScaleMismatch(left_scale: left.scale, right_scale: right.scale))?
-  }
+  check left.scale == right.scale else .ScaleMismatch(left_scale: left.scale, right_scale: right.scale)
   Ok(compare_int(left.raw, right.raw))
 }

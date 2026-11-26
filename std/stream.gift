@@ -2,8 +2,6 @@
 // Bounded backpressure StreamChunk, monotonic partition Watermark,
 // and dead-letter quarantine isolation contracts.
 
-bind std.core.Outcome
-
 type BackpressureMode =
   | Block
   | DropNewest
@@ -79,23 +77,19 @@ type BackpressurePipeline {
   }
 
   fn admit_chunk() -> Outcome<Int, StreamError> {
-    check in_flight_chunks < max_in_flight else {
-      Err(.BackpressureOverflow(
-        in_flight: in_flight_chunks,
-        max_in_flight: max_in_flight,
-      ))?
-    }
+    check in_flight_chunks < max_in_flight else .BackpressureOverflow(
+      in_flight: in_flight_chunks,
+      max_in_flight: max_in_flight,
+    )
     in_flight_chunks += 1
     Ok(in_flight_chunks)
   }
 
   fn commit_watermark(next_wm: Watermark) -> Outcome<Int, StreamError> {
-    check next_wm.offset > high_watermark else {
-      Err(.WatermarkRegression(
-        current_offset: high_watermark,
-        incoming_offset: next_wm.offset,
-      ))?
-    }
+    check next_wm.offset > high_watermark else .WatermarkRegression(
+      current_offset: high_watermark,
+      incoming_offset: next_wm.offset,
+    )
     when in_flight_chunks > 0 {
       in_flight_chunks -= 1
     }
@@ -104,9 +98,7 @@ type BackpressurePipeline {
   }
 
   fn quarantine_chunk(attempts: Int, max_retries: Int) -> Outcome<Int, StreamError> {
-    check max_retries > 0 && attempts >= max_retries else {
-      Err(.DeadLetterThresholdUnmet(attempts: attempts, max_retries: max_retries))?
-    }
+    check max_retries > 0 && attempts >= max_retries else .DeadLetterThresholdUnmet(attempts: attempts, max_retries: max_retries)
     when in_flight_chunks > 0 {
       in_flight_chunks -= 1
     }
@@ -122,15 +114,11 @@ port StreamBroker {
 }
 
 fn validate_chunk(chunk: StreamChunk) -> Outcome<(), StreamError> {
-  check chunk.stream_id != "" else {
-    Err(.EmptyStreamId)?
-  }
-  check chunk.payload_bytes <= chunk.max_bytes else {
-    Err(.ChunkOversized(
-      payload_bytes: chunk.payload_bytes,
-      max_bytes: chunk.max_bytes,
-    ))?
-  }
+  check chunk.stream_id != "" else .EmptyStreamId
+  check chunk.payload_bytes <= chunk.max_bytes else .ChunkOversized(
+    payload_bytes: chunk.payload_bytes,
+    max_bytes: chunk.max_bytes,
+  )
   Ok(())
 }
 

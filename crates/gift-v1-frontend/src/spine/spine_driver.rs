@@ -1007,8 +1007,47 @@ fn apply_erasure_and_layout_to_rust0(
     out
 }
 
+/// Shared process-wide Assume-Guarantee summary cache for P-1 Stage 5 Portfolio verification,
+/// enabling cross-module contract reuse and `(module_name, source_digest)` fast-path hits.
+fn p1_ag_cache() -> &'static std::sync::Mutex<crate::spine_stage5_verify::AssumeGuaranteeCache> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<crate::spine_stage5_verify::AssumeGuaranteeCache>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        std::sync::Mutex::new(crate::spine_stage5_verify::AssumeGuaranteeCache::new())
+    })
+}
+
+/// Bridges Stage 5B's [`crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan`] into
+/// Stage 6A's [`crate::spine_stage6_rust0::P1ProofErasurePlan`] so Wall 2 proof-erasure,
+/// zero-padding layout optimization, and inline/cold hints flow directly into
+/// [`crate::spine_stage6_rust0::emit_p1_program_to_rust0_optimized`].
+fn build_rust0_erasure_plan(
+    program: &crate::Program,
+    plan: &crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan,
+) -> crate::spine_stage6_rust0::P1ProofErasurePlan {
+    let mut erasure_plan = if !program.designs.is_empty() {
+        if let Ok(verified_prog) = verify_program_spine(program) {
+            let meta = crate::spine_stage5_verify::derive_proof_erasure_metadata(
+                program,
+                &verified_prog,
+            );
+            crate::spine_stage6_rust0::P1ProofErasurePlan::from_design_metadata(&meta)
+        } else {
+            crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized()
+        }
+    } else {
+        crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized()
+    };
+    erasure_plan.enable_layout_opt = true;
+    erasure_plan.enable_inline_hints = true;
+    erasure_plan.enable_proof_erasure =
+        plan.wall2_verified && plan.erasure_plan.wall2_certified;
+    erasure_plan
+}
+
 /// Emits Stage 6A Rust-0 source while threading the Stage 5B proof-erasure and
-/// zero-padding layout plan into both IR struct ordering and Rust-0 attributes.
+/// zero-padding layout plan into both IR struct ordering and Rust-0 zero-overhead codegen.
 fn emit_p1_rust0_with_plan(
     module_name: &str,
     program_ir: Option<&crate::Program>,
@@ -1018,16 +1057,24 @@ fn emit_p1_rust0_with_plan(
     let rust0 = match (program_ir, erasure_layout_plan) {
         (Some(program), Some(plan)) => {
             let optimized_program = apply_layout_plan_to_program(program, plan);
-            let mut emitted = crate::spine_stage6_rust0::emit_p1_program_to_rust0(
+            let erasure_plan = build_rust0_erasure_plan(&optimized_program, plan);
+            let mut emitted = crate::spine_stage6_rust0::emit_p1_program_to_rust0_optimized(
                 module_name,
                 &optimized_program,
                 source,
+                &erasure_plan,
             )?;
             emitted.rust_source = apply_erasure_and_layout_to_rust0(&emitted.rust_source, plan);
             emitted
         }
         (Some(program), None) => {
-            crate::spine_stage6_rust0::emit_p1_program_to_rust0(module_name, program, source)?
+            let erasure_plan = crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized();
+            crate::spine_stage6_rust0::emit_p1_program_to_rust0_optimized(
+                module_name,
+                program,
+                source,
+                &erasure_plan,
+            )?
         }
         (None, _) => crate::spine_stage6_rust0::emit_p1_source_to_rust0(module_name, source)?,
     };
@@ -1114,9 +1161,39 @@ fn spine_p1_check_source_with_ir(
         (0, 0, 0, 0)
     };
 
-    // Stage 5: P-1 Verification + Wall 2 GFC1 tag synthesis
+    // Stage 5: P-1 Verification with cross-module Assume-Guarantee cache + 3-tier SMT Portfolio
     let cert = if let Some(program) = program_ir.as_ref() {
-        crate::spine_stage5_verify::verify_p1_program_ir_spine(program, source)?
+        let portfolio = {
+            let mut ag_cache = p1_ag_cache()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            crate::spine_stage5_verify::verify_p1_program_with_portfolio(
+                program,
+                source,
+                &mut ag_cache,
+            )?
+        };
+        let hard_conflicts: Vec<String> = portfolio
+            .tier3_rescues
+            .iter()
+            .filter(|r| {
+                !r.mus_cores.is_empty()
+                    || r.trigger_reason.contains("conflicting")
+                    || r.trigger_reason.contains("contradicts")
+                    || r.trigger_reason.contains("conflicts")
+                    || r.trigger_reason.contains("counterexample")
+            })
+            .map(|r| {
+                format!(
+                    "E-VER-P1-PORTFOLIO-CONFLICT: obligation `{}` failed 3-tier SMT portfolio verification: {}",
+                    r.obligation_id, r.trigger_reason
+                )
+            })
+            .collect();
+        if !hard_conflicts.is_empty() {
+            return Err(hard_conflicts);
+        }
+        portfolio.base_certificate
     } else {
         crate::spine_stage5_verify::verify_p1_source_spine(source)?
     };
@@ -1321,6 +1398,47 @@ fn compute(p: PaddedOrder) -> Int {
         assert!(
             amount_pos < active_pos,
             "zero-padding layout must reorder 8-byte `amount` before 1-byte `active`"
+        );
+        assert!(
+            rust0_src.contains("wrapping_add"),
+            "Wall 2 proof-erased Rust-0 codegen must lower proven-safe `10 + 20` to `wrapping_add`"
+        );
+        assert!(
+            rust0_src.contains("proof-erased by Wall 2"),
+            "Wall 2 proof-erased Rust-0 codegen must annotate erased arithmetic"
+        );
+    }
+
+    #[test]
+    fn spine_p1_portfolio_verification_uses_ag_cache_and_rejects_conflicts() {
+        let clean_src = r#"
+unit RiskVault {
+    exposure: Int = 100
+    limit: Int = 1000
+    always exposure >= 0
+    always exposure <= limit
+    never exposure > limit
+}
+"#;
+        let first = spine_p1_check_source("p1_risk_vault", clean_src)
+            .expect("consistent QF_IDL bounds must pass portfolio verification");
+        let second = spine_p1_check_source("p1_risk_vault", clean_src)
+            .expect("repeated verification must succeed via Assume-Guarantee cache");
+        assert_eq!(first, second);
+
+        let conflicting_src = r#"
+unit BrokenVault {
+    balance: Int = 10
+    always balance >= 20
+    always balance <= 5
+}
+"#;
+        let errs = spine_p1_check_source("p1_broken_vault", conflicting_src)
+            .expect_err("conflicting invariants must be rejected by 3-tier SMT portfolio");
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("E-VER-P1-PORTFOLIO-CONFLICT")),
+            "expected E-VER-P1-PORTFOLIO-CONFLICT, got: {errs:?}"
         );
     }
 

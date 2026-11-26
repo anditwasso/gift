@@ -374,7 +374,7 @@ pub fn lower_program(program: &CstProgram) -> HirModule {
         items,
         diagnostics: lowerer.diagnostics,
     };
-    // 类型名闭包校验：`HashMap` / `VaultEngine` 这类未声明名字必须在 `check` 期就被拒绝，
+    // 类型名闭包校验：`BTreeMap` / `VaultEngine` 这类未声明名字必须在 `check` 期就被拒绝，
     // 否则会一路进入发射器变成 `cannot find type`，把可诊断错误推迟到 rustc。
     let unknown = unknown_type_names(&module);
     for name in unknown {

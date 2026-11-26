@@ -2,8 +2,6 @@
 // 4-state Outcome and Belnap voucher state machine, CTD compensation guard,
 // forbidding auto-voiding or premature compensation on UnknownDisconnect.
 
-bind std.core.Outcome
-
 type BelnapTruth =
   | Neither
   | TrueOnly
@@ -76,9 +74,7 @@ type CtdCompensationGuard {
 
   // CTD guard: never auto-void or prematurely compensate an UnknownDisconnect voucher.
   fn authorize_compensation(voucher: BelnapVoucher) -> Outcome<Int, SagaError> {
-    check voucher.voucher_id != "" else {
-      Err(.EmptyVoucherId)?
-    }
+    check voucher.voucher_id != "" else .EmptyVoucherId
     match voucher.state {
       .UnknownDisconnect => Err(.AutoVoidOnDisconnectForbidden(voucher_id: voucher.voucher_id))?
       .HaltedConflict => Err(.BelnapConflictHalted(voucher_id: voucher.voucher_id))?
@@ -91,22 +87,18 @@ type CtdCompensationGuard {
         state: voucher.state,
       ))?
       .Confirmed => {
-        check compensated_steps < completed_steps else {
-          Err(.StepCountUnderflow(
-            completed: completed_steps,
-            compensated: compensated_steps,
-          ))?
-        }
+        check compensated_steps < completed_steps else .StepCountUnderflow(
+          completed: completed_steps,
+          compensated: compensated_steps,
+        )
         compensated_steps += 1
         Ok(compensated_steps)
       }
       .Compensating => {
-        check compensated_steps < completed_steps else {
-          Err(.StepCountUnderflow(
-            completed: completed_steps,
-            compensated: compensated_steps,
-          ))?
-        }
+        check compensated_steps < completed_steps else .StepCountUnderflow(
+          completed: completed_steps,
+          compensated: compensated_steps,
+        )
         compensated_steps += 1
         Ok(compensated_steps)
       }
@@ -151,9 +143,7 @@ fn evaluate_ctd_action(voucher: BelnapVoucher) -> SagaAction {
 fn execute_guarded_compensation(
   voucher: BelnapVoucher,
 ) -> Outcome<VoucherState, SagaError> ! SagaCoordinator {
-  check voucher.voucher_id != "" else {
-    Err(.EmptyVoucherId)?
-  }
+  check voucher.voucher_id != "" else .EmptyVoucherId
   match evaluate_ctd_action(voucher) {
     .HoldForReconcile => Err(.AutoVoidOnDisconnectForbidden(voucher_id: voucher.voucher_id))?
     .EscalateHalt => Err(.BelnapConflictHalted(voucher_id: voucher.voucher_id))?

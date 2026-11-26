@@ -33,9 +33,7 @@ fn compute_pipeline(base: Int) -> Int {
 }
 
 fn deposit(state: VaultState, amt: Int) -> Outcome<VaultState, VaultError> {
-  check amt > 0 else {
-    Err(.InvalidDeposit(amount: amt))?
-  }
+  check amt > 0 else .InvalidDeposit(amount: amt)
   Ok(VaultState(balance: state.balance + amt))
 }
 

@@ -132,9 +132,7 @@ fn run_incremental_pass(
   input_hashes: [Int],
   current_rev: Int,
 ) -> Outcome<Int, QueryError> ! DiagnosticSink {
-  check current_rev >= 1 else {
-    Err(.InvalidRevision(rev: current_rev))?
-  }
+  check current_rev >= 1 else .InvalidRevision(rev: current_rev)
 
   bind recomputed = 0
   bind reused = 0

@@ -2,8 +2,6 @@
 // Fixed-width vector lanes (Lane4I64 / Lane8I32), deterministic tree reductions,
 // and platform-independent saturating lane arithmetic contracts.
 
-bind std.core.Outcome
-
 type ReduceOp =
   | Sum
   | Min

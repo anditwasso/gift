@@ -80,33 +80,19 @@ fn sha256_digests_equal(a: Sha256Digest, b: Sha256Digest) -> Bool {
 
 // Verifies untrusted backend receipt against an independently recomputed SHA-256 digest.
 fn verify_deterministic_artifact(receipt: UntrustedArtifactReceipt, recomputed: Sha256Digest, expected_module_id: Int) -> Outcome<CertifiedBinaryArtifact, EmitterError> {
-  check receipt.exit_code == 0 else {
-    Err(.BackendCrashContained(exit_code: receipt.exit_code))?
-  }
-  check receipt.module_id == expected_module_id else {
-    Err(.ModuleIdMismatch(expected: expected_module_id, actual: receipt.module_id))?
-  }
-  check receipt.artifact_bytes > 0 else {
-    Err(.EmptyArtifactOutput)?
-  }
-  check sha256_digests_equal(receipt.digest, recomputed) else {
-    Err(.NondeterministicDigest(expected_w0: receipt.digest.w0, actual_w0: recomputed.w0))?
-  }
+  check receipt.exit_code == 0 else .BackendCrashContained(exit_code: receipt.exit_code)
+  check receipt.module_id == expected_module_id else .ModuleIdMismatch(expected: expected_module_id, actual: receipt.module_id)
+  check receipt.artifact_bytes > 0 else .EmptyArtifactOutput
+  check sha256_digests_equal(receipt.digest, recomputed) else .NondeterministicDigest(expected_w0: receipt.digest.w0, actual_w0: recomputed.w0)
 
   Ok(CertifiedBinaryArtifact(module_id: receipt.module_id, artifact_bytes: receipt.artifact_bytes, digest: recomputed, deterministic_verified: true))
 }
 
 // End-to-end deterministic code-emission gate over TargetBackendPort.
 fn emit_and_certify_module(backend: BackendKind, module_id: Int, ir_bytes: [Int], ir_byte_len: Int, opt_level: Int) -> Outcome<CertifiedBinaryArtifact, EmitterError> ! TargetBackendPort {
-  check ir_byte_len > 0 else {
-    Err(.EmptyModuleIr)?
-  }
-  check ir_byte_len <= 33554432 else {
-    Err(.ModuleTooLarge(bytes: ir_byte_len, max_bytes: 33554432))?
-  }
-  check opt_level >= 0 && opt_level <= 3 else {
-    Err(.InvalidOptLevel(level: opt_level))?
-  }
+  check ir_byte_len > 0 else .EmptyModuleIr
+  check ir_byte_len <= 33554432 else .ModuleTooLarge(bytes: ir_byte_len, max_bytes: 33554432)
+  check opt_level >= 0 && opt_level <= 3 else .InvalidOptLevel(level: opt_level)
 
   bind req = EmitRequest(backend: backend, module_id: module_id, ir_byte_len: ir_byte_len, opt_level: opt_level, reproducible_seed: 20261126)
 

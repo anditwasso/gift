@@ -3,8 +3,6 @@
 // `type LedgerPair`, `Vault(..base, f: v)` record updates, algebraic `SettlementStatus`
 // and `LedgerError` sum types, `fn`, `round(..., HalfEven)`, `within 100ms`, and `Outcome<T, E>`.
 
-bind std.decimal.HalfEven
-
 type SettlementStatus =
   | Pending
   | InProgress
@@ -74,22 +72,20 @@ type LedgerPair {
   never src.balance < 0 || dst.balance < 0 || fee_pool < 0
 
   fn _compute_fee(amount: Int, fee_bps: Int) -> Outcome<Int, LedgerError> {
-    check amount > 0 else { Err(.NonPositiveAmount(amount: amount))? }
-    check fee_bps >= 0 else { Err(.NegativeBps(fee_bps: fee_bps))? }
-    check fee_bps <= 1000 else { Err(.BpsCapExceeded(fee_bps: fee_bps, cap: 1000))? }
+    check amount > 0 else .NonPositiveAmount(amount: amount)
+    check fee_bps >= 0 else .NegativeBps(fee_bps: fee_bps)
+    check fee_bps <= 1000 else .BpsCapExceeded(fee_bps: fee_bps, cap: 1000)
     Ok(round(amount * fee_bps / 10000, HalfEven))
   }
 
   fn apply_transfer(order: TransferOrder) -> Outcome<LedgerReceipt, LedgerError> {
-    check !src.frozen else { Err(.VaultFrozen(owner: src.owner))? }
-    check !dst.frozen else { Err(.VaultFrozen(owner: dst.owner))? }
-    check src.owner != dst.owner else { Err(.SelfTransfer(owner: src.owner))? }
+    check !src.frozen else .VaultFrozen(owner: src.owner)
+    check !dst.frozen else .VaultFrozen(owner: dst.owner)
+    check src.owner != dst.owner else .SelfTransfer(owner: src.owner)
 
     bind fee = _compute_fee(order.amount, order.fee_bps)?
     bind total_debit = order.amount + fee
-    check src.balance >= total_debit else {
-      Err(.InsufficientFunds(available: src.balance, required: total_debit))?
-    }
+    check src.balance >= total_debit else .InsufficientFunds(available: src.balance, required: total_debit)
 
     src <- Vault(..src, balance: src.balance - total_debit, nonce: src.nonce + 1)
     dst <- Vault(..dst, balance: dst.balance + order.amount)
@@ -116,15 +112,13 @@ type LedgerPair {
     unit_amount: Int,
     installments: Int,
   ) -> Outcome<LedgerReceipt, LedgerError> {
-    check unit_amount > 0 else { Err(.NonPositiveAmount(amount: unit_amount))? }
-    check 1 <= installments && installments <= 64 else {
-      Err(.InvalidInstallments(count: installments))?
-    }
-    check !dst.frozen else { Err(.VaultFrozen(owner: dst.owner))? }
+    check unit_amount > 0 else .NonPositiveAmount(amount: unit_amount)
+    check 1 <= installments && installments <= 64 else .InvalidInstallments(count: installments)
+    check !dst.frozen else .VaultFrozen(owner: dst.owner)
 
     status <- .InProgress
     for _ in 0..installments {
-      check !src.frozen else { Err(.VaultFrozen(owner: src.owner))? }
+      check !src.frozen else .VaultFrozen(owner: src.owner)
       when src.balance < unit_amount {
         status <- .Partial
         break

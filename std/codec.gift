@@ -2,8 +2,6 @@
 // GFCBOR1 canonical deterministic wire codec, SchemaWireManifest verification,
 // and strict nesting depth and payload size DoS boundary guards.
 
-bind std.core.Outcome
-bind std.security.Untrusted
 bind std.security.Verified
 
 type WireFormat =
@@ -74,28 +72,20 @@ type DecodeCursor {
   never pos > limit || depth < 0 || depth > max_depth || items_seen > max_items
 
   fn enter_container() -> Outcome<Int, CodecError> {
-    check depth + 1 <= max_depth else {
-      Err(.DepthLimitExceeded(depth: depth + 1, max_depth: max_depth))?
-    }
+    check depth + 1 <= max_depth else .DepthLimitExceeded(depth: depth + 1, max_depth: max_depth)
     depth += 1
     Ok(depth)
   }
 
   fn exit_container() -> Outcome<Int, CodecError> {
-    check depth > 0 else {
-      Err(.NonCanonicalEncoding(reason: "unbalanced container close"))?
-    }
+    check depth > 0 else .NonCanonicalEncoding(reason: "unbalanced container close")
     depth -= 1
     Ok(depth)
   }
 
   fn consume_item(byte_count: Int) -> Outcome<Int, CodecError> {
-    check byte_count >= 0 && pos + byte_count <= limit else {
-      Err(.PayloadTooLarge(byte_len: pos + byte_count, max_bytes: limit))?
-    }
-    check items_seen + 1 <= max_items else {
-      Err(.CollectionLimitExceeded(items: items_seen + 1, max_items: max_items))?
-    }
+    check byte_count >= 0 && pos + byte_count <= limit else .PayloadTooLarge(byte_len: pos + byte_count, max_bytes: limit)
+    check items_seen + 1 <= max_items else .CollectionLimitExceeded(items: items_seen + 1, max_items: max_items)
     pos += byte_count
     items_seen += 1
     Ok(pos)
@@ -126,12 +116,8 @@ fn default_dos_limits() -> DosLimits {
 }
 
 fn validate_manifest(manifest: SchemaWireManifest) -> Outcome<SchemaWireManifest, CodecError> {
-  check manifest.magic == "GFCBOR1" else {
-    Err(.UnknownWireMagic(magic: manifest.magic))?
-  }
-  check manifest.schema_hash_hex != "" else {
-    Err(.NonCanonicalEncoding(reason: "empty schema hash"))?
-  }
+  check manifest.magic == "GFCBOR1" else .UnknownWireMagic(magic: manifest.magic)
+  check manifest.schema_hash_hex != "" else .NonCanonicalEncoding(reason: "empty schema hash")
   Ok(manifest)
 }
 
@@ -139,18 +125,10 @@ fn check_frame_dos_bounds(
   frame: EncodedFrame,
   limits: DosLimits,
 ) -> Outcome<EncodedFrame, CodecError> {
-  check frame.canonical else {
-    Err(.NonCanonicalEncoding(reason: "non-canonical wire frame"))?
-  }
-  check frame.byte_len <= limits.max_payload_bytes else {
-    Err(.PayloadTooLarge(byte_len: frame.byte_len, max_bytes: limits.max_payload_bytes))?
-  }
-  check frame.nesting_depth <= limits.max_depth else {
-    Err(.DepthLimitExceeded(depth: frame.nesting_depth, max_depth: limits.max_depth))?
-  }
-  check frame.item_count <= limits.max_collection_items else {
-    Err(.CollectionLimitExceeded(items: frame.item_count, max_items: limits.max_collection_items))?
-  }
+  check frame.canonical else .NonCanonicalEncoding(reason: "non-canonical wire frame")
+  check frame.byte_len <= limits.max_payload_bytes else .PayloadTooLarge(byte_len: frame.byte_len, max_bytes: limits.max_payload_bytes)
+  check frame.nesting_depth <= limits.max_depth else .DepthLimitExceeded(depth: frame.nesting_depth, max_depth: limits.max_depth)
+  check frame.item_count <= limits.max_collection_items else .CollectionLimitExceeded(items: frame.item_count, max_items: limits.max_collection_items)
   Ok(frame)
 }
 
@@ -160,15 +138,11 @@ fn decode_verified_gfcbor1(
   limits: DosLimits,
 ) -> Outcome<Verified<EncodedFrame>, CodecError> ! CanonicalCodec {
   bind manifest = validate_manifest(expected)?
-  check raw.payload.magic == manifest.magic else {
-    Err(.UnknownWireMagic(magic: raw.payload.magic))?
-  }
-  check raw.payload.schema_hash_hex == manifest.schema_hash_hex else {
-    Err(.SchemaHashMismatch(
-      expected_hex: manifest.schema_hash_hex,
-      actual_hex: raw.payload.schema_hash_hex,
-    ))?
-  }
+  check raw.payload.magic == manifest.magic else .UnknownWireMagic(magic: raw.payload.magic)
+  check raw.payload.schema_hash_hex == manifest.schema_hash_hex else .SchemaHashMismatch(
+    expected_hex: manifest.schema_hash_hex,
+    actual_hex: raw.payload.schema_hash_hex,
+  )
   bind _ = check_frame_dos_bounds(raw.payload, limits)?
   CanonicalCodec.decode_gfcbor1(raw, manifest, limits)
 }

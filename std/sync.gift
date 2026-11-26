@@ -2,8 +2,6 @@
 // Deterministic BoundedChannel, semaphore Permit accounting,
 // and strictly monotonic FencingToken lease guards.
 
-bind std.core.Outcome
-
 type ChannelState =
   | Open
   | Draining
@@ -61,21 +59,15 @@ type BoundedChannel {
   }
 
   fn try_send() -> Outcome<Int, SyncError> {
-    check closed == false else {
-      Err(.ChannelClosed(channel_id: channel_id))?
-    }
-    check buffered < capacity else {
-      Err(.ChannelFull(buffered: buffered, capacity: capacity))?
-    }
+    check closed == false else .ChannelClosed(channel_id: channel_id)
+    check buffered < capacity else .ChannelFull(buffered: buffered, capacity: capacity)
     buffered += 1
     sent_total += 1
     Ok(buffered)
   }
 
   fn try_recv() -> Outcome<Int, SyncError> {
-    check buffered > 0 else {
-      Err(.ChannelEmpty(channel_id: channel_id))?
-    }
+    check buffered > 0 else .ChannelEmpty(channel_id: channel_id)
     buffered -= 1
     recv_total += 1
     Ok(buffered)
@@ -103,17 +95,13 @@ type Semaphore {
   never available_permits < 0 || available_permits > max_permits
 
   fn acquire(weight: Int) -> Outcome<Int, SyncError> {
-    check weight > 0 && weight <= available_permits else {
-      Err(.PermitsExhausted(requested: weight, available: available_permits))?
-    }
+    check weight > 0 && weight <= available_permits else .PermitsExhausted(requested: weight, available: available_permits)
     available_permits -= weight
     Ok(available_permits)
   }
 
   fn release(weight: Int) -> Outcome<Int, SyncError> {
-    check weight > 0 && available_permits + weight <= max_permits else {
-      Err(.PermitOverflow(available: available_permits, max_permits: max_permits))?
-    }
+    check weight > 0 && available_permits + weight <= max_permits else .PermitOverflow(available: available_permits, max_permits: max_permits)
     available_permits += weight
     Ok(available_permits)
   }
@@ -129,16 +117,12 @@ type FencingGuard {
   never highest_seq < 0 || rejected_stale < 0
 
   fn accept_token(token: FencingToken, now_ms: Int) -> Outcome<Int, SyncError> {
-    check token.resource_id != "" else {
-      Err(.EmptyResourceId)?
-    }
-    check now_ms <= token.lease_until_ms else {
-      Err(.LeaseExpired(
-        token_seq: token.token_seq,
-        now_ms: now_ms,
-        lease_until_ms: token.lease_until_ms,
-      ))?
-    }
+    check token.resource_id != "" else .EmptyResourceId
+    check now_ms <= token.lease_until_ms else .LeaseExpired(
+      token_seq: token.token_seq,
+      now_ms: now_ms,
+      lease_until_ms: token.lease_until_ms,
+    )
     check token.token_seq > highest_seq else {
       rejected_stale += 1
       Err(.StaleFencingToken(
@@ -163,14 +147,10 @@ fn acquire_and_verify_lease(
   ttl_ms: Int,
   min_seq: Int,
 ) -> Outcome<FencingToken, SyncError> ! LockService {
-  check resource_id != "" else {
-    Err(.EmptyResourceId)?
-  }
+  check resource_id != "" else .EmptyResourceId
   bind token = within 500ms {
     LockService.acquire_fencing_token(resource_id, holder_id, ttl_ms)
   }?
-  check token.token_seq > min_seq else {
-    Err(.StaleFencingToken(highest_seq: min_seq, incoming_seq: token.token_seq))?
-  }
+  check token.token_seq > min_seq else .StaleFencingToken(highest_seq: min_seq, incoming_seq: token.token_seq)
   Ok(token)
 }

@@ -54,9 +54,7 @@ type ShortestPathState {
   }
 
   fn relax_edge(edge: Edge) -> Outcome<Bool, RouteError> {
-    check edge.weight >= 0 else {
-      Err(.NegativeWeight(weight: edge.weight))?
-    }
+    check edge.weight >= 0 else .NegativeWeight(weight: edge.weight)
     bind base = distance_of(edge.from_node)
     when base >= 1000000 {
       Ok(false)
@@ -81,9 +79,7 @@ type ShortestPathState {
   }
 
   fn mark_settled() -> Outcome<(), RouteError> {
-    check settled_count < 4 else {
-      Err(.InvalidNode(node: settled_count))?
-    }
+    check settled_count < 4 else .InvalidNode(node: settled_count)
     settled_count += 1
     Ok(())
   }
@@ -106,12 +102,8 @@ fn run_bounded_dijkstra(
   target: Int,
   edges: [Edge],
 ) -> Outcome<ShortestPathSnapshot, RouteError> within 5ms {
-  check source >= 0 && source < 4 else {
-    Err(.InvalidNode(node: source))?
-  }
-  check target >= 0 && target < 4 else {
-    Err(.InvalidNode(node: target))?
-  }
+  check source >= 0 && source < 4 else .InvalidNode(node: source)
+  check target >= 0 && target < 4 else .InvalidNode(node: target)
 
   bind inf = 1000000
   bind dist = [inf, inf, inf, inf]
@@ -148,9 +140,7 @@ fn run_bounded_dijkstra(
       when edge.from_node != best_node {
         continue
       }
-      check edge.weight >= 0 else {
-        Err(.NegativeWeight(weight: edge.weight))?
-      }
+      check edge.weight >= 0 else .NegativeWeight(weight: edge.weight)
       bind candidate = best_dist + edge.weight
       when candidate < dist[edge.to_node] {
         dist[edge.to_node] <- candidate
@@ -159,9 +149,7 @@ fn run_bounded_dijkstra(
   }
 
   bind final_dist = dist[target]
-  check final_dist < inf else {
-    Err(.UnreachableTarget(target: target))?
-  }
+  check final_dist < inf else .UnreachableTarget(target: target)
 
   Ok(ShortestPathSnapshot(
     source: source,

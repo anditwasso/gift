@@ -46,12 +46,8 @@ type BoundedSlice<T>(
   }
 
   fn subslice(rel_start: Int, rel_end: Int) -> Outcome<BoundedSlice<T>, CoreError> {
-    check rel_start >= 0 && rel_end >= rel_start else {
-      Err(.InvalidRange(start: rel_start, end: rel_end))?
-    }
-    check rel_end <= len else {
-      Err(.OutOfBounds(index: rel_end, len: len))?
-    }
+    check rel_start >= 0 && rel_end >= rel_start else .InvalidRange(start: rel_start, end: rel_end)
+    check rel_end <= len else .OutOfBounds(index: rel_end, len: len)
     Ok(BoundedSlice(
       offset: offset + rel_start,
       len: rel_end - rel_start,
@@ -74,12 +70,8 @@ type BoundedCursor {
   }
 
   fn advance(step: Int) -> Outcome<Int, CoreError> {
-    check step >= 0 else {
-      Err(.InvalidRange(start: pos, end: pos + step))?
-    }
-    check pos + step <= limit else {
-      Err(.OutOfBounds(index: pos + step, len: limit))?
-    }
+    check step >= 0 else .InvalidRange(start: pos, end: pos + step)
+    check pos + step <= limit else .OutOfBounds(index: pos + step, len: limit)
     pos += step
     Ok(pos)
   }
@@ -142,9 +134,7 @@ fn join_outcome_rank(left_rank: Int, right_rank: Int) -> Int {
 }
 
 fn clamp_int(value: Int, lo: Int, hi: Int) -> Outcome<Int, CoreError> {
-  check lo <= hi else {
-    Err(.InvalidRange(start: lo, end: hi))?
-  }
+  check lo <= hi else .InvalidRange(start: lo, end: hi)
   when value < lo {
     Ok(lo)
   } else when value > hi {
@@ -155,8 +145,6 @@ fn clamp_int(value: Int, lo: Int, hi: Int) -> Outcome<Int, CoreError> {
 }
 
 fn check_index(index: Int, len: Int) -> Outcome<Int, CoreError> {
-  check index >= 0 && index < len else {
-    Err(.OutOfBounds(index: index, len: len))?
-  }
+  check index >= 0 && index < len else .OutOfBounds(index: index, len: len)
   Ok(index)
 }

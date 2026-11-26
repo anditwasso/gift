@@ -2,8 +2,7 @@
 // Zone C strongly typed host adapter contracts, ingress taint firewall,
 // and deterministic panic isolation boundary.
 
-bind std.core.Outcome
-bind std.security.{Qual, Untrusted, Verified}
+bind std.security.{Qual, Verified}
 
 type AbiLayout =
   | CStruct
@@ -100,15 +99,9 @@ fn validate_call_frame(
   spec: HostAdapterSpec,
   frame: FfiCallFrame,
 ) -> Outcome<(), FfiError> {
-  check frame.symbol == spec.symbol else {
-    Err(.UnvalidatedIngress(symbol: frame.symbol))?
-  }
-  check frame.input_bytes <= spec.max_in_bytes else {
-    Err(.PayloadLimitExceeded(bytes: frame.input_bytes, max_bytes: spec.max_in_bytes))?
-  }
-  check frame.expected_out_bytes <= spec.max_out_bytes else {
-    Err(.PayloadLimitExceeded(bytes: frame.expected_out_bytes, max_bytes: spec.max_out_bytes))?
-  }
+  check frame.symbol == spec.symbol else .UnvalidatedIngress(symbol: frame.symbol)
+  check frame.input_bytes <= spec.max_in_bytes else .PayloadLimitExceeded(bytes: frame.input_bytes, max_bytes: spec.max_in_bytes)
+  check frame.expected_out_bytes <= spec.max_out_bytes else .PayloadLimitExceeded(bytes: frame.expected_out_bytes, max_bytes: spec.max_out_bytes)
   Ok(())
 }
 
@@ -119,16 +112,10 @@ fn inspect_panic_boundary(
   expected_out_bytes: Int,
 ) -> Outcome<Untrusted<RawHostOutput>, FfiError> {
   bind raw = wrapped.payload
-  check !raw.panicked else {
-    Err(.ForeignPanicCaught(symbol: raw.symbol, code: raw.panic_code))?
-  }
-  check raw.out_bytes <= spec.max_out_bytes else {
-    Err(.PayloadLimitExceeded(bytes: raw.out_bytes, max_bytes: spec.max_out_bytes))?
-  }
+  check !raw.panicked else .ForeignPanicCaught(symbol: raw.symbol, code: raw.panic_code)
+  check raw.out_bytes <= spec.max_out_bytes else .PayloadLimitExceeded(bytes: raw.out_bytes, max_bytes: spec.max_out_bytes)
   when expected_out_bytes > 0 {
-    check raw.out_bytes == expected_out_bytes else {
-      Err(.AbiMismatch(expected_bytes: expected_out_bytes, actual_bytes: raw.out_bytes))?
-    }
+    check raw.out_bytes == expected_out_bytes else .AbiMismatch(expected_bytes: expected_out_bytes, actual_bytes: raw.out_bytes)
   }
   Ok(wrapped)
 }
@@ -138,9 +125,7 @@ fn endorse_host_output(
   schema_valid: Bool,
 ) -> Outcome<Verified<RawHostOutput>, FfiError> {
   bind raw = wrapped.payload
-  check schema_valid && raw.status_code == 0 else {
-    Err(.UnvalidatedIngress(symbol: raw.symbol))?
-  }
+  check schema_valid && raw.status_code == 0 else .UnvalidatedIngress(symbol: raw.symbol)
   Ok(Qual(payload: raw, conf_rank: 0, integ_rank: 1))
 }
 
@@ -150,9 +135,7 @@ fn call_zone_c_adapter(
   circuit_open: Bool,
   schema_valid: Bool,
 ) -> Outcome<Verified<RawHostOutput>, FfiError> ! ZoneCHost {
-  check !circuit_open else {
-    Err(.CircuitBreakerOpen(symbol: spec.symbol))?
-  }
+  check !circuit_open else .CircuitBreakerOpen(symbol: spec.symbol)
   validate_call_frame(spec, frame)?
   bind raw = within 2s {
     ZoneCHost.invoke_isolated(spec, frame)

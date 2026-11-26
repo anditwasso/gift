@@ -28,13 +28,9 @@ type GfcProofDag {
   always steps.len() <= 65536
 
   fn _check_step(i: Int, step: GfcStep) -> Outcome<(), GfcVerifyError> {
-    check step.id == i else {
-      Err(.NonTopoId(step_id: step.id, expected: i))?
-    }
+    check step.id == i else .NonTopoId(step_id: step.id, expected: i)
     for dep in step.deps {
-      check 0 <= dep && dep < i else {
-        Err(.CycleOrOobDep(dep: dep, step_id: i))?
-      }
+      check 0 <= dep && dep < i else .CycleOrOobDep(dep: dep, step_id: i)
     }
     Ok(())
   }

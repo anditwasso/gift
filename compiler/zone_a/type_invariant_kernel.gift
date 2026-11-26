@@ -43,27 +43,21 @@ type ScopeCheckerState {
   never stack_bytes > max_stack_bytes || loop_depth < 0
 
   fn push_loop() -> Outcome<(), TypeCheckError> {
-    check loop_depth < 32 else {
-      Err(.LoopControlOutsideFor(op_code: 1, loop_depth: loop_depth))?
-    }
+    check loop_depth < 32 else .LoopControlOutsideFor(op_code: 1, loop_depth: loop_depth)
     loop_depth += 1
     checked_stmts += 1
     Ok(())
   }
 
   fn pop_loop() -> Outcome<(), TypeCheckError> {
-    check loop_depth > 0 else {
-      Err(.LoopControlOutsideFor(op_code: 2, loop_depth: loop_depth))?
-    }
+    check loop_depth > 0 else .LoopControlOutsideFor(op_code: 2, loop_depth: loop_depth)
     loop_depth -= 1
     checked_stmts += 1
     Ok(())
   }
 
   fn reserve_stack(frame_bytes: Int) -> Outcome<(), TypeCheckError> {
-    check frame_bytes >= 0 && stack_bytes + frame_bytes <= max_stack_bytes else {
-      Err(.StackBudgetExceeded(bytes: stack_bytes + frame_bytes))?
-    }
+    check frame_bytes >= 0 && stack_bytes + frame_bytes <= max_stack_bytes else .StackBudgetExceeded(bytes: stack_bytes + frame_bytes)
     stack_bytes += frame_bytes
     checked_stmts += 1
     Ok(())
@@ -121,25 +115,17 @@ fn verify_zone_a_type(ty: TypeTag) -> Outcome<Int, TypeCheckError> {
     .TyUnit => Ok(0)
     .TyNever => Ok(0)
     .TyDecimal(scale) => {
-      check scale >= 0 && scale <= 38 else {
-        Err(.TypeMismatch(expected_id: 38, actual_id: scale))?
-      }
+      check scale >= 0 && scale <= 38 else .TypeMismatch(expected_id: 38, actual_id: scale)
       Ok(16)
     }
     .TyRecord(id, stack_bytes) => {
-      check stack_bytes >= 0 && stack_bytes <= 16384 else {
-        Err(.StackBudgetExceeded(bytes: stack_bytes))?
-      }
+      check stack_bytes >= 0 && stack_bytes <= 16384 else .StackBudgetExceeded(bytes: stack_bytes)
       Ok(stack_bytes)
     }
     .TyBoundedArray(elem_bytes, cap) => {
-      check elem_bytes >= 0 && cap >= 0 else {
-        Err(.TypeMismatch(expected_id: 0, actual_id: cap))?
-      }
+      check elem_bytes >= 0 && cap >= 0 else .TypeMismatch(expected_id: 0, actual_id: cap)
       bind total = elem_bytes * cap
-      check total <= 16384 else {
-        Err(.StackBudgetExceeded(bytes: total))?
-      }
+      check total <= 16384 else .StackBudgetExceeded(bytes: total)
       Ok(total)
     }
     .TyHeapList(elem_id) => Err(.ZoneAHeapForbidden(type_id: elem_id))
@@ -150,9 +136,7 @@ fn verify_zone_a_type(ty: TypeTag) -> Outcome<Int, TypeCheckError> {
 // Enforces loop-domain keyword constraint: break (3) and continue (4) require loop_depth > 0.
 fn check_loop_control(op_code: Int, loop_depth: Int) -> Outcome<(), TypeCheckError> {
   when op_code == 3 || op_code == 4 {
-    check loop_depth > 0 else {
-      Err(.LoopControlOutsideFor(op_code: op_code, loop_depth: loop_depth))?
-    }
+    check loop_depth > 0 else .LoopControlOutsideFor(op_code: op_code, loop_depth: loop_depth)
     Ok(())
   } else {
     Ok(())
@@ -166,39 +150,29 @@ fn check_zone_a_function(
   control_ops: [Int],
   port_calls: Int,
 ) -> Outcome<Int, TypeCheckError> within 5ms {
-  check port_calls == 0 else {
-    Err(.ZoneAPortForbidden(port_calls: port_calls))?
-  }
+  check port_calls == 0 else .ZoneAPortForbidden(port_calls: port_calls)
 
   bind total_stack = 0
   for local_ty in locals {
     bind frame_bytes = verify_zone_a_type(local_ty)?
-    check total_stack + frame_bytes <= 16384 else {
-      Err(.StackBudgetExceeded(bytes: total_stack + frame_bytes))?
-    }
+    check total_stack + frame_bytes <= 16384 else .StackBudgetExceeded(bytes: total_stack + frame_bytes)
     total_stack += frame_bytes
   }
 
   bind depth = 0
   for op in control_ops {
     when op == 1 {
-      check depth < 32 else {
-        Err(.LoopControlOutsideFor(op_code: op, loop_depth: depth))?
-      }
+      check depth < 32 else .LoopControlOutsideFor(op_code: op, loop_depth: depth)
       depth += 1
     } else when op == 2 {
-      check depth > 0 else {
-        Err(.LoopControlOutsideFor(op_code: op, loop_depth: depth))?
-      }
+      check depth > 0 else .LoopControlOutsideFor(op_code: op, loop_depth: depth)
       depth -= 1
     } else {
       check_loop_control(op, depth)?
     }
   }
 
-  check depth == 0 else {
-    Err(.LoopControlOutsideFor(op_code: 2, loop_depth: depth))?
-  }
+  check depth == 0 else .LoopControlOutsideFor(op_code: 2, loop_depth: depth)
 
   Ok(total_stack)
 }

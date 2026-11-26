@@ -754,7 +754,11 @@ fn sccp_expr(
                     .iter()
                     .all(|(k, v)| k == field || is_expr_pure(v, pure_fns));
                 if all_others_pure {
-                    if let Some((_, val)) = fields.iter().find(|(k, _)| k == field) {
+                    let mut field_index: BTreeMap<&str, &Expr> = BTreeMap::new();
+                    for (k, v) in fields {
+                        field_index.entry(k.as_str()).or_insert(v);
+                    }
+                    if let Some(&val) = field_index.get(field.as_str()) {
                         *folded += 1;
                         Some(val.clone())
                     } else {
@@ -770,13 +774,21 @@ fn sccp_expr(
         Expr::Match { scrutinee, arms } => {
             sccp_expr(scrutinee, env, pure_fns, folded);
             if let Expr::EnumVariant { enum_name, variant } = scrutinee.as_ref() {
-                if let Some(matched) = arms
-                    .iter_mut()
-                    .find(|a| a.enum_name == *enum_name && a.variant == *variant)
-                {
-                    sccp_expr(&mut matched.body, env, pure_fns, folded);
+                let matched_idx = {
+                    let mut arm_index: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+                    for (idx, arm) in arms.iter().enumerate() {
+                        arm_index
+                            .entry((arm.enum_name.as_str(), arm.variant.as_str()))
+                            .or_insert(idx);
+                    }
+                    arm_index
+                        .get(&(enum_name.as_str(), variant.as_str()))
+                        .copied()
+                };
+                if let Some(idx) = matched_idx {
+                    sccp_expr(&mut arms[idx].body, env, pure_fns, folded);
                     *folded += 1;
-                    Some(matched.body.clone())
+                    Some(arms[idx].body.clone())
                 } else {
                     None
                 }

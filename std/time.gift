@@ -2,7 +2,7 @@
 // Monotonic Instant, non-negative Duration, MonotonicClock port,
 // and lease-window invariants forbidding unanchored wall-clock arithmetic.
 
-bind std.core.{Ordering, Outcome, compare_int}
+bind std.core.{Ordering, compare_int}
 
 type ClockSource =
   | Monotonic
@@ -30,9 +30,7 @@ type Duration(
   }
 
   fn sub_checked(other: Duration) -> Outcome<Duration, TimeError> {
-    check ms >= other.ms else {
-      Err(.NegativeDuration(ms: ms - other.ms))?
-    }
+    check ms >= other.ms else .NegativeDuration(ms: ms - other.ms)
     Ok(Duration(ms: ms - other.ms))
   }
 }
@@ -52,19 +50,13 @@ type Instant(
   }
 
   fn elapsed_since(earlier: Instant) -> Outcome<Duration, TimeError> {
-    check is_monotonic() && earlier.is_monotonic() else {
-      Err(.UnanchoredWallClockForbidden(context: "elapsed_since requires monotonic instants"))?
-    }
-    check mono_ms >= earlier.mono_ms else {
-      Err(.ClockRegression(prev_ms: earlier.mono_ms, observed_ms: mono_ms))?
-    }
+    check is_monotonic() && earlier.is_monotonic() else .UnanchoredWallClockForbidden(context: "elapsed_since requires monotonic instants")
+    check mono_ms >= earlier.mono_ms else .ClockRegression(prev_ms: earlier.mono_ms, observed_ms: mono_ms)
     Ok(Duration(ms: mono_ms - earlier.mono_ms))
   }
 
   fn plus_duration(delta: Duration) -> Outcome<Instant, TimeError> {
-    check is_monotonic() else {
-      Err(.UnanchoredWallClockForbidden(context: "deadline arithmetic forbids unanchored wall clock"))?
-    }
+    check is_monotonic() else .UnanchoredWallClockForbidden(context: "deadline arithmetic forbids unanchored wall clock")
     Ok(Instant(mono_ms: mono_ms + delta.ms, source: .Monotonic))
   }
 }
@@ -98,24 +90,16 @@ type LeaseWindow {
   }
 
   fn observe(sample: Instant) -> Outcome<Int, TimeError> {
-    check sample.is_monotonic() else {
-      Err(.UnanchoredWallClockForbidden(context: "lease observation forbids unanchored wall clock"))?
-    }
-    check sample.mono_ms >= last_seen_ms else {
-      Err(.ClockRegression(prev_ms: last_seen_ms, observed_ms: sample.mono_ms))?
-    }
+    check sample.is_monotonic() else .UnanchoredWallClockForbidden(context: "lease observation forbids unanchored wall clock")
+    check sample.mono_ms >= last_seen_ms else .ClockRegression(prev_ms: last_seen_ms, observed_ms: sample.mono_ms)
     last_seen_ms <- sample.mono_ms
-    check last_seen_ms < expires_at_ms else {
-      Err(.LeaseExpired(now_ms: last_seen_ms, expires_at_ms: expires_at_ms))?
-    }
+    check last_seen_ms < expires_at_ms else .LeaseExpired(now_ms: last_seen_ms, expires_at_ms: expires_at_ms)
     Ok(expires_at_ms - last_seen_ms)
   }
 }
 
 fn duration_from_ms(ms: Int) -> Outcome<Duration, TimeError> {
-  check ms >= 0 else {
-    Err(.NegativeDuration(ms: ms))?
-  }
+  check ms >= 0 else .NegativeDuration(ms: ms)
   Ok(Duration(ms: ms))
 }
 
@@ -127,9 +111,7 @@ fn require_monotonic_for_lease(source: ClockSource) -> Outcome<Bool, TimeError> 
 }
 
 fn acquire_lease_window(ttl: Duration) -> Outcome<LeaseWindow, TimeError> ! MonotonicClock {
-  check ttl.ms > 0 else {
-    Err(.InvalidLeaseTtl(ttl_ms: ttl.ms))?
-  }
+  check ttl.ms > 0 else .InvalidLeaseTtl(ttl_ms: ttl.ms)
   bind start = within 50ms {
     MonotonicClock.now()
   }?
@@ -143,9 +125,7 @@ fn acquire_lease_window(ttl: Duration) -> Outcome<LeaseWindow, TimeError> ! Mono
 }
 
 fn repeat_duration(count: Int, step: Duration) -> Outcome<Duration, TimeError> {
-  check count >= 0 else {
-    Err(.NegativeDuration(ms: count))?
-  }
+  check count >= 0 else .NegativeDuration(ms: count)
   bind total_ms = 0
   for _ in 0..count {
     total_ms += step.ms

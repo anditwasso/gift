@@ -7,6 +7,7 @@
 //! [`emit_p1_program_to_rust0`] and [`emit_p1_source_to_rust0`].
 
 use super::{validate_ident, validate_program_types};
+use crate::p1_proof_erasure_layout::{ErasedCheckKind, P1ErasureAndLayoutPlan, StructLayoutPlan};
 use crate::proof_erased_codegen::VerifiedRange;
 use crate::spine_stage5_verify::DesignProofErasureMetadata;
 use crate::{BinOp, Block, Expr, Stmt, Type};
@@ -342,8 +343,11 @@ fn format_p1_ir_type(ty: &Type) -> String {
                 }
                 "Option" if lowered_args.len() == 1 => format!("Option<{}>", lowered_args[0]),
                 "Vec" | "List" if lowered_args.len() == 1 => format!("Vec<{}>", lowered_args[0]),
-                "BTreeMap" | "Map" if lowered_args.len() == 2 => {
+                "BTreeMap" | "Map" | "HashMap" if lowered_args.len() == 2 => {
                     format!("std::collections::BTreeMap<{}, {}>", lowered_args[0], lowered_args[1])
+                }
+                "BTreeSet" | "Set" | "HashSet" if lowered_args.len() == 1 => {
+                    format!("std::collections::BTreeSet<{}>", lowered_args[0])
                 }
                 _ => format!("{name}<{}>", lowered_args.join(", ")),
             }
@@ -545,7 +549,7 @@ impl<'a> P1ModuleIndex<'a> {
             units_by_name.insert(unit.name.as_str(), unit);
             if unit.is_marker && unit.fields.is_empty() {
                 copy_types.insert(unit.name.clone());
-                type_layouts.insert(unit.name.clone(), (1, 0));
+                type_layouts.insert(unit.name.clone(), (16, 16));
             }
         }
 
@@ -787,6 +791,129 @@ fn reorder_ir_design_states_by_alignment<'a>(
         });
     }
     ordered
+}
+
+fn reorder_p1_fields_with_plan<'a>(
+    fields: &'a [P1Field],
+    type_layouts: &BTreeMap<String, (usize, usize)>,
+    enable_layout_opt: bool,
+    struct_plan: Option<&StructLayoutPlan>,
+) -> Vec<&'a P1Field> {
+    if let Some(plan) = struct_plan {
+        let mut by_name: BTreeMap<&str, &'a P1Field> = BTreeMap::new();
+        for f in fields {
+            by_name.insert(f.name.as_str(), f);
+        }
+        let mut ordered = Vec::with_capacity(fields.len());
+        for pf in &plan.optimized_fields {
+            if let Some(f) = by_name.remove(pf.name.as_str()) {
+                ordered.push(f);
+            }
+        }
+        for f in fields {
+            if by_name.contains_key(f.name.as_str()) {
+                ordered.push(f);
+            }
+        }
+        if ordered.len() == fields.len() {
+            return ordered;
+        }
+    }
+    reorder_p1_fields_by_alignment(fields, type_layouts, enable_layout_opt)
+}
+
+fn reorder_ir_record_fields_with_plan<'a>(
+    fields: &'a [crate::RecordField],
+    type_layouts: &BTreeMap<String, (usize, usize)>,
+    enable_layout_opt: bool,
+    struct_plan: Option<&StructLayoutPlan>,
+) -> Vec<&'a crate::RecordField> {
+    if let Some(plan) = struct_plan {
+        let mut by_name: BTreeMap<&str, &'a crate::RecordField> = BTreeMap::new();
+        for f in fields {
+            by_name.insert(f.name.as_str(), f);
+        }
+        let mut ordered = Vec::with_capacity(fields.len());
+        for pf in &plan.optimized_fields {
+            if let Some(f) = by_name.remove(pf.name.as_str()) {
+                ordered.push(f);
+            }
+        }
+        for f in fields {
+            if by_name.contains_key(f.name.as_str()) {
+                ordered.push(f);
+            }
+        }
+        if ordered.len() == fields.len() {
+            return ordered;
+        }
+    }
+    reorder_ir_record_fields_by_alignment(fields, type_layouts, enable_layout_opt)
+}
+
+fn reorder_ir_design_states_with_plan<'a>(
+    states: &'a [crate::DesignStateDecl],
+    type_layouts: &BTreeMap<String, (usize, usize)>,
+    enable_layout_opt: bool,
+    struct_plan: Option<&StructLayoutPlan>,
+) -> Vec<&'a crate::DesignStateDecl> {
+    if let Some(plan) = struct_plan {
+        let mut by_name: BTreeMap<&str, &'a crate::DesignStateDecl> = BTreeMap::new();
+        for st in states {
+            by_name.insert(st.name.as_str(), st);
+        }
+        let mut ordered = Vec::with_capacity(states.len());
+        for pf in &plan.optimized_fields {
+            if let Some(st) = by_name.remove(pf.name.as_str()) {
+                ordered.push(st);
+            }
+        }
+        for st in states {
+            if by_name.contains_key(st.name.as_str()) {
+                ordered.push(st);
+            }
+        }
+        if ordered.len() == states.len() {
+            return ordered;
+        }
+    }
+    reorder_ir_design_states_by_alignment(states, type_layouts, enable_layout_opt)
+}
+
+#[derive(Debug, Default)]
+struct OwnerErasureBudget {
+    overflow_add: usize,
+    overflow_sub: usize,
+    overflow_mul: usize,
+    div_zero: usize,
+    bounds: usize,
+}
+
+fn build_owner_erasure_budgets(
+    plan: &P1ErasureAndLayoutPlan,
+) -> BTreeMap<String, OwnerErasureBudget> {
+    let mut budgets: BTreeMap<String, OwnerErasureBudget> = BTreeMap::new();
+    if !(plan.wall2_verified && plan.erasure_plan.wall2_certified) {
+        return budgets;
+    }
+    for site in &plan.erasure_plan.erased_sites {
+        let entry = budgets.entry(site.owner.clone()).or_default();
+        match site.kind {
+            ErasedCheckKind::Overflow => match site.op_label.as_str() {
+                "+" | "+?" => entry.overflow_add = entry.overflow_add.saturating_add(1),
+                "-" | "-?" => entry.overflow_sub = entry.overflow_sub.saturating_add(1),
+                "*" | "*?" => entry.overflow_mul = entry.overflow_mul.saturating_add(1),
+                _ => {}
+            },
+            ErasedCheckKind::DivZero => {
+                entry.div_zero = entry.div_zero.saturating_add(1);
+            }
+            ErasedCheckKind::Bounds => {
+                entry.bounds = entry.bounds.saturating_add(1);
+            }
+        }
+    }
+    budgets
 }
 
 fn ir_expr_stats(expr: &Expr) -> (usize, bool) {
@@ -1099,6 +1226,7 @@ struct IrEmitCtx<'a> {
     has_eff: bool,
     erasure_enabled: bool,
     ranges: &'a BTreeMap<String, VerifiedRange>,
+    erased_budget: Option<&'a mut OwnerErasureBudget>,
     erased_in_stmt: bool,
     used_cold_overflow: &'a mut bool,
 }
@@ -1149,7 +1277,28 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
                         | BinOp::CheckedMul
                 )
             {
-                if eval_ir_expr_interval(expr, ctx.ranges).is_some() {
+                let proven_overflow_free = if eval_ir_expr_interval(expr, ctx.ranges).is_some() {
+                    true
+                } else if let Some(budget) = ctx.erased_budget.as_deref_mut() {
+                    match op {
+                        BinOp::Add | BinOp::CheckedAdd if budget.overflow_add > 0 => {
+                            budget.overflow_add -= 1;
+                            true
+                        }
+                        BinOp::Sub | BinOp::CheckedSub if budget.overflow_sub > 0 => {
+                            budget.overflow_sub -= 1;
+                            true
+                        }
+                        BinOp::Mul | BinOp::CheckedMul if budget.overflow_mul > 0 => {
+                            budget.overflow_mul -= 1;
+                            true
+                        }
+                        _ => false,
+                    }
+                } else {
+                    false
+                };
+                if proven_overflow_free {
                     let wrapping_method = match op {
                         BinOp::Add | BinOp::CheckedAdd => "wrapping_add",
                         BinOp::Sub | BinOp::CheckedSub => "wrapping_sub",
@@ -1177,6 +1326,14 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
                 return;
             }
 
+            if ctx.erasure_enabled && matches!(op, BinOp::CheckedDiv | BinOp::CheckedMod) {
+                if let Some(budget) = ctx.erased_budget.as_deref_mut() {
+                    if budget.div_zero > 0 {
+                        budget.div_zero -= 1;
+                        ctx.erased_in_stmt = true;
+                    }
+                }
+            }
             let op_str = match op {
                 BinOp::CheckedAdd | BinOp::Add => "+",
                 BinOp::CheckedSub | BinOp::Sub => "-",
@@ -1212,6 +1369,20 @@ fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
             out.push_str(" }");
         }
         Expr::Call { name, args } => {
+            if ctx.erasure_enabled {
+                let leaf = name.rsplit('.').next().unwrap_or(name.as_str());
+                if matches!(
+                    leaf,
+                    "get" | "at" | "index" | "nth" | "slice" | "vec_get" | "array_get" | "bounds_get"
+                ) {
+                    if let Some(budget) = ctx.erased_budget.as_deref_mut() {
+                        if budget.bounds > 0 {
+                            budget.bounds -= 1;
+                            ctx.erased_in_stmt = true;
+                        }
+                    }
+                }
+            }
             out.push_str(name);
             out.push('(');
             for (idx, arg) in args.iter().enumerate() {
@@ -1299,6 +1470,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     } else {
                         ctx.ranges
                     },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
                 };
@@ -1339,6 +1511,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     } else {
                         ctx.ranges
                     },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
                 };
@@ -1377,6 +1550,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     } else {
                         ctx.ranges
                     },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
                 };
@@ -1408,6 +1582,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     } else {
                         ctx.ranges
                     },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
                 };
@@ -1429,6 +1604,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     } else {
                         ctx.ranges
                     },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
                 };
@@ -1450,6 +1626,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
                     } else {
                         ctx.ranges
                     },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
                     erased_in_stmt: false,
                     used_cold_overflow: ctx.used_cold_overflow,
                 };
@@ -1474,6 +1651,7 @@ fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: 
             } else {
                 ctx.ranges
             },
+            erased_budget: ctx.erased_budget.as_deref_mut(),
             erased_in_stmt: false,
             used_cold_overflow: ctx.used_cold_overflow,
         };
@@ -1498,27 +1676,57 @@ pub fn emit_p1_program_to_rust0(
     program: &crate::Program,
     source: &str,
 ) -> Result<P1Rust0CodegenOutput, Vec<String>> {
-    emit_p1_program_to_rust0_optimized(
+    emit_p1_program_to_rust0_internal(
         module_name,
         program,
         source,
         &P1ProofErasurePlan::default_optimized(),
+        None,
     )
 }
 
 /// Emits zero-overhead, `#![forbid(unsafe_code)]`, zero-warning Rust 2024 source
 /// from a strongly-typed [`crate::Program`] IR (or P-1 surface fallback) under
-/// an explicit [`P1ProofErasurePlan`]:
-/// - Alignment-descending struct field reordering to eliminate padding;
-/// - Automatic `Copy` derivation for small value records and `&T` borrowing for non-Copy records;
-/// - `#[inline]` / `#[inline(always)]` on Zone A pure functions and `#[cold]` on error/violation helpers;
-/// - Wall 2 proof-erased `wrapping_*` arithmetic (with `// proof-erased by Wall 2`) and
-///   `checked_*` fallback for unproven bounds.
+/// an explicit Stage 5B [`P1ErasureAndLayoutPlan`]:
+/// - Applies exact alignment-descending struct and design-state field reordering from `plan`;
+/// - Emits `#[repr(transparent)]` zero-cost newtypes for `unit <Name>` declarations;
+/// - Emits `#[must_use]` and `#[inline]`/`#[inline(always)]` on Zone A pure functions;
+/// - Emits Wall 2 proof-erased `wrapping_*` arithmetic with `// proof-erased by Wall 2`
+///   annotations and `checked_*` fallback for unproven operations;
+/// - Guarantees zero `#[allow(...)]`, zero `todo!()`, zero `unimplemented!()`, and zero
+///   `HashMap`/`HashSet`.
 pub fn emit_p1_program_to_rust0_optimized(
     module_name: &str,
     program: &crate::Program,
     source: &str,
+    plan: &crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan,
+) -> Result<P1Rust0CodegenOutput, Vec<String>> {
+    let erasure_plan = P1ProofErasurePlan {
+        verified_ranges: BTreeMap::new(),
+        design_ranges: BTreeMap::new(),
+        enable_layout_opt: true,
+        enable_inline_hints: true,
+        enable_proof_erasure: plan.wall2_verified && plan.erasure_plan.wall2_certified,
+    };
+    emit_p1_program_to_rust0_internal(module_name, program, source, &erasure_plan, Some(plan))
+}
+
+/// Emits optimized Rust 2024 source using an explicit interval-based [`P1ProofErasurePlan`].
+pub fn emit_p1_program_to_rust0_with_ranges(
+    module_name: &str,
+    program: &crate::Program,
+    source: &str,
     erasure_plan: &P1ProofErasurePlan,
+) -> Result<P1Rust0CodegenOutput, Vec<String>> {
+    emit_p1_program_to_rust0_internal(module_name, program, source, erasure_plan, None)
+}
+
+fn emit_p1_program_to_rust0_internal(
+    module_name: &str,
+    program: &crate::Program,
+    source: &str,
+    erasure_plan: &P1ProofErasurePlan,
+    layout_plan: Option<&P1ErasureAndLayoutPlan>,
 ) -> Result<P1Rust0CodegenOutput, Vec<String>> {
     let mut errors = Vec::new();
     if let Err(err) = validate_ident(module_name, "module") {
@@ -1536,7 +1744,12 @@ pub fn emit_p1_program_to_rust0_optimized(
     }
 
     if p1_program_is_empty(program) && !source.trim().is_empty() {
-        return emit_p1_surface_source_to_rust0_with_plan(module_name, source, erasure_plan);
+        return emit_p1_surface_source_to_rust0_with_plan(
+            module_name,
+            source,
+            erasure_plan,
+            layout_plan,
+        );
     }
 
     if let Err(err) = validate_program_types(program) {
@@ -1544,6 +1757,23 @@ pub fn emit_p1_program_to_rust0_optimized(
     }
 
     let ir_index = ProgramIrIndex::build(program);
+    let mut record_layout_map: BTreeMap<&str, &StructLayoutPlan> = BTreeMap::new();
+    let mut design_layout_map: BTreeMap<&str, &StructLayoutPlan> = BTreeMap::new();
+    let mut owner_budgets: BTreeMap<String, OwnerErasureBudget> = BTreeMap::new();
+    if let Some(lp) = layout_plan {
+        for sl in &lp.struct_layouts {
+            record_layout_map.insert(sl.struct_name.as_str(), sl);
+        }
+        for dl in &lp.design_state_layouts {
+            let design_name = dl
+                .struct_name
+                .strip_suffix("State")
+                .unwrap_or(dl.struct_name.as_str());
+            design_layout_map.insert(design_name, dl);
+        }
+        owner_budgets = build_owner_erasure_budgets(lp);
+    }
+
     let mut out = String::with_capacity(source.len().saturating_mul(2).max(256));
     let _ = writeln!(out, "#![forbid(unsafe_code)]");
     let _ = writeln!(out);
@@ -1552,6 +1782,17 @@ pub fn emit_p1_program_to_rust0_optimized(
         "//! Generated by Gift Single-Spine Stage 6 Rust-0 P-1 IR Codegen (Rust 2024)."
     );
     let _ = writeln!(out, "//! Module: `{module_name}`");
+    if let Some(lp) = layout_plan {
+        let _ = writeln!(
+            out,
+            "//! Wall 2 Proof Erasure & Layout Plan: tag=`{}`, verified={}, erased_checks={}, residual_checks={}, padding_bytes_saved={}",
+            lp.wall2_gfc1_tag,
+            lp.wall2_verified,
+            lp.erasure_plan.total_erased_checks,
+            lp.erasure_plan.residual_runtime_checks,
+            lp.total_padding_bytes_saved,
+        );
+    }
 
     let mut emitted_types: usize = 0;
     let mut emitted_fns: usize = 0;
@@ -1582,9 +1823,6 @@ pub fn emit_p1_program_to_rust0_optimized(
     for en in &program.enums {
         let _ = writeln!(out);
         let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
-        if is_all_caps_acronym(&en.name) {
-            let _ = writeln!(out, "#[allow(non_camel_case_types)]");
-        }
         let _ = writeln!(out, "pub enum {} {{", en.name);
         for v in &en.variants {
             let _ = writeln!(out, "    {v},");
@@ -1595,18 +1833,20 @@ pub fn emit_p1_program_to_rust0_optimized(
 
     for rec in &program.records {
         let _ = writeln!(out);
-        if erasure_plan.enable_layout_opt && ir_index.copy_types.contains(&rec.name) {
+        let rec_plan = record_layout_map.get(rec.name.as_str()).copied();
+        let derive_copy = erasure_plan.enable_layout_opt
+            && (ir_index.copy_types.contains(&rec.name)
+                || rec_plan.is_some_and(|lp| lp.derive_copy && lp.all_fields_copy));
+        if derive_copy {
             let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
         } else {
             let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
         }
-        if is_all_caps_acronym(&rec.name) {
-            let _ = writeln!(out, "#[allow(non_camel_case_types)]");
-        }
-        let ordered_fields = reorder_ir_record_fields_by_alignment(
+        let ordered_fields = reorder_ir_record_fields_with_plan(
             &rec.fields,
             &ir_index.type_layouts,
             erasure_plan.enable_layout_opt,
+            rec_plan,
         );
         let _ = writeln!(out, "pub struct {} {{", rec.name);
         for f in &ordered_fields {
@@ -1615,6 +1855,7 @@ pub fn emit_p1_program_to_rust0_optimized(
         let _ = writeln!(out, "}}");
         let _ = writeln!(out);
         let _ = writeln!(out, "impl {} {{", rec.name);
+        let _ = writeln!(out, "    #[must_use]");
         if erasure_plan.enable_inline_hints {
             let _ = writeln!(out, "    #[inline(always)]");
         }
@@ -1627,14 +1868,19 @@ pub fn emit_p1_program_to_rust0_optimized(
 
     for design in &program.designs {
         let _ = writeln!(out);
-        let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
-        if is_all_caps_acronym(&design.name) {
-            let _ = writeln!(out, "#[allow(non_camel_case_types)]");
+        let design_plan = design_layout_map.get(design.name.as_str()).copied();
+        if erasure_plan.enable_layout_opt
+            && design_plan.is_some_and(|lp| lp.derive_copy && lp.all_fields_copy)
+        {
+            let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
+        } else {
+            let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
         }
-        let ordered_states = reorder_ir_design_states_by_alignment(
+        let ordered_states = reorder_ir_design_states_with_plan(
             &design.states,
             &ir_index.type_layouts,
             erasure_plan.enable_layout_opt,
+            design_plan,
         );
         let _ = writeln!(out, "pub struct {} {{", design.name);
         let mut state_fields = BTreeSet::new();
@@ -1646,6 +1892,7 @@ pub fn emit_p1_program_to_rust0_optimized(
 
         let _ = writeln!(out);
         let _ = writeln!(out, "impl {} {{", design.name);
+        let _ = writeln!(out, "    #[must_use]");
         if erasure_plan.enable_inline_hints {
             let _ = writeln!(out, "    #[inline]");
         }
@@ -1671,6 +1918,7 @@ pub fn emit_p1_program_to_rust0_optimized(
                         has_eff: false,
                         erasure_enabled: false,
                         ranges: &empty_ranges,
+                        erased_budget: None,
                         erased_in_stmt: false,
                         used_cold_overflow: &mut used_cold_overflow,
                     };
@@ -1688,6 +1936,7 @@ pub fn emit_p1_program_to_rust0_optimized(
             }
         }
         let _ = writeln!(out);
+        let _ = writeln!(out, "    #[must_use]");
         if erasure_plan.enable_inline_hints {
             if inv_clauses.len() <= 3 {
                 let _ = writeln!(out, "    #[inline(always)]");
@@ -1737,6 +1986,7 @@ pub fn emit_p1_program_to_rust0_optimized(
                     has_eff: false,
                     erasure_enabled: false,
                     ranges: &empty_ranges,
+                    erased_budget: None,
                     erased_in_stmt: false,
                     used_cold_overflow: &mut used_cold_overflow,
                 };
@@ -1749,6 +1999,7 @@ pub fn emit_p1_program_to_rust0_optimized(
                 }
                 let _ = writeln!(out, "        }}");
             }
+            let owner_key = format!("{}::on_{}", design.name, tr.cmd_name);
             for (field, expr) in &tr.updates {
                 let mut ebuf = String::new();
                 let mut upd_ctx = IrEmitCtx {
@@ -1756,6 +2007,7 @@ pub fn emit_p1_program_to_rust0_optimized(
                     has_eff: false,
                     erasure_enabled: erasure_plan.enable_proof_erasure,
                     ranges: design_ranges,
+                    erased_budget: owner_budgets.get_mut(&owner_key),
                     erased_in_stmt: false,
                     used_cold_overflow: &mut used_cold_overflow,
                 };
@@ -1795,9 +2047,22 @@ pub fn emit_p1_program_to_rust0_optimized(
         let uses_eff = has_eff && p1_ir_block_uses_perform(&func.body);
         let ret_ty_str = format_p1_ir_type(&func.ret_ty);
         let ret_is_copy = is_copy_rust_type(&ret_ty_str, &ir_index.copy_types);
+        let is_pure = !has_eff;
+        let is_unit_ret = ret_ty_str.trim() == "()";
 
-        if erasure_plan.enable_inline_hints && !has_eff {
-            let _ = writeln!(out, "{}", ir_inline_attr_for_pure_fn(&func.body));
+        if is_pure && !is_unit_ret {
+            let _ = writeln!(out, "#[must_use]");
+        }
+        if erasure_plan.enable_inline_hints && is_pure {
+            let inline_attr = layout_plan
+                .and_then(|lp| lp.erasure_plan.fn_inline_hints.get(&func.name).copied())
+                .map_or_else(
+                    || Some(ir_inline_attr_for_pure_fn(&func.body)),
+                    |hint| hint.as_rust_attr(),
+                );
+            if let Some(attr) = inline_attr {
+                let _ = writeln!(out, "{attr}");
+            }
         }
 
         let mut generic_items = func.type_params.clone();
@@ -1843,8 +2108,9 @@ pub fn emit_p1_program_to_rust0_optimized(
         let mut fn_ctx = IrEmitCtx {
             state_fields: &empty_fields,
             has_eff: uses_eff,
-            erasure_enabled: erasure_plan.enable_proof_erasure && !has_eff,
+            erasure_enabled: erasure_plan.enable_proof_erasure && is_pure,
             ranges: &erasure_plan.verified_ranges,
+            erased_budget: owner_budgets.get_mut(&func.name),
             erased_in_stmt: false,
             used_cold_overflow: &mut used_cold_overflow,
         };
@@ -1895,6 +2161,7 @@ fn emit_p1_surface_source_to_rust0_with_plan(
     module_name: &str,
     source: &str,
     erasure_plan: &P1ProofErasurePlan,
+    layout_plan: Option<&P1ErasureAndLayoutPlan>,
 ) -> Result<P1Rust0CodegenOutput, Vec<String>> {
     let mut errors = Vec::new();
     if let Err(err) = validate_ident(module_name, "module") {
@@ -1920,6 +2187,17 @@ fn emit_p1_surface_source_to_rust0_with_plan(
         "//! Generated by Gift Single-Spine Stage 6 Rust-0 P-1 Native Codegen (Rust 2024)."
     );
     let _ = writeln!(out, "//! Module: `{module_name}`");
+    if let Some(lp) = layout_plan {
+        let _ = writeln!(
+            out,
+            "//! Wall 2 Proof Erasure & Layout Plan: tag=`{}`, verified={}, erased_checks={}, residual_checks={}, padding_bytes_saved={}",
+            lp.wall2_gfc1_tag,
+            lp.wall2_verified,
+            lp.erasure_plan.total_erased_checks,
+            lp.erasure_plan.residual_runtime_checks,
+            lp.total_padding_bytes_saved,
+        );
+    }
 
     let mut emitted_types: usize = 0;
     let mut emitted_fns: usize = 0;
@@ -1932,19 +2210,19 @@ fn emit_p1_surface_source_to_rust0_with_plan(
 
     for type_decl in &module.types {
         let _ = writeln!(out);
-        emitted_fns += emit_p1_type_decl(type_decl, &index, erasure_plan, &mut out);
+        emitted_fns += emit_p1_type_decl(type_decl, &index, erasure_plan, layout_plan, &mut out);
         emitted_types += 1;
     }
 
     for unit_decl in &module.units {
         let _ = writeln!(out);
-        emitted_fns += emit_p1_unit_decl(unit_decl, &index, erasure_plan, &mut out);
+        emitted_fns += emit_p1_unit_decl(unit_decl, &index, erasure_plan, layout_plan, &mut out);
         emitted_units += 1;
     }
 
     for fn_decl in &module.fns {
         let _ = writeln!(out);
-        emit_p1_top_fn(fn_decl, &index, erasure_plan, &mut out);
+        emit_p1_top_fn(fn_decl, &index, erasure_plan, layout_plan, &mut out);
         emitted_fns += 1;
     }
 
@@ -2601,11 +2879,11 @@ fn lower_p1_type_str(raw: &str) -> Result<String, String> {
                 "List" | "Vec" | "Seq" if lowered_args.len() == 1 => {
                     Ok(format!("Vec<{}>", lowered_args[0]))
                 }
-                "Map" if lowered_args.len() == 2 => Ok(format!(
+                "Map" | "BTreeMap" | "HashMap" if lowered_args.len() == 2 => Ok(format!(
                     "std::collections::BTreeMap<{}, {}>",
                     lowered_args[0], lowered_args[1]
                 )),
-                "Set" if lowered_args.len() == 1 => {
+                "Set" | "BTreeSet" | "HashSet" if lowered_args.len() == 1 => {
                     Ok(format!("std::collections::BTreeSet<{}>", lowered_args[0]))
                 }
                 other => {
@@ -2733,13 +3011,6 @@ fn find_top_level_arrow(input: &str) -> Option<usize> {
     None
 }
 
-fn is_all_caps_acronym(name: &str) -> bool {
-    name.len() > 1
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
-}
-
 fn format_generics_suffix(generics: &[String]) -> String {
     if generics.is_empty() {
         String::new()
@@ -2749,9 +3020,6 @@ fn format_generics_suffix(generics: &[String]) -> String {
 }
 
 fn emit_p1_port_decl(port: &P1PortDecl, out: &mut String) {
-    if is_all_caps_acronym(&port.name) {
-        let _ = writeln!(out, "#[allow(non_camel_case_types)]");
-    }
     let _ = writeln!(out, "pub trait {} {{", port.name);
     for method in &port.methods {
         if let Some(budget) = &method.within_budget {
@@ -2777,6 +3045,7 @@ fn emit_p1_type_decl(
     decl: &P1TypeDecl,
     index: &P1ModuleIndex<'_>,
     erasure_plan: &P1ProofErasurePlan,
+    layout_plan: Option<&P1ErasureAndLayoutPlan>,
     out: &mut String,
 ) -> usize {
     let gen_s = format_generics_suffix(&decl.generics);
@@ -2796,9 +3065,6 @@ fn emit_p1_type_decl(
                 (true, true) => "#[derive(Debug, Clone, PartialEq)]",
             };
             let _ = writeln!(out, "{derive_attr}");
-            if is_all_caps_acronym(&decl.name) {
-                let _ = writeln!(out, "#[allow(non_camel_case_types)]");
-            }
             let _ = writeln!(out, "pub enum {}{gen_s} {{", decl.name);
             for v in variants {
                 if !v.fields.is_empty() {
@@ -2827,8 +3093,19 @@ fn emit_p1_type_decl(
             contracts,
             methods,
         } => {
+            let struct_plan_idx: BTreeMap<&str, &_> = layout_plan
+                .map(|lp| {
+                    lp.struct_layouts
+                        .iter()
+                        .map(|sl| (sl.struct_name.as_str(), sl))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let struct_plan = struct_plan_idx.get(decl.name.as_str()).copied();
             let has_float = fields.iter().any(|f| f.ty.contains("f64"));
-            let is_copy = erasure_plan.enable_layout_opt && index.copy_types.contains(&decl.name);
+            let is_copy = erasure_plan.enable_layout_opt
+                && (index.copy_types.contains(&decl.name)
+                    || struct_plan.is_some_and(|sp| sp.derive_copy && sp.all_fields_copy));
             let derive_attr = match (is_copy, has_float) {
                 (true, false) => "#[derive(Debug, Clone, Copy, PartialEq, Eq)]",
                 (false, false) => "#[derive(Debug, Clone, PartialEq, Eq)]",
@@ -2836,13 +3113,11 @@ fn emit_p1_type_decl(
                 (false, true) => "#[derive(Debug, Clone, PartialEq)]",
             };
             let _ = writeln!(out, "{derive_attr}");
-            if is_all_caps_acronym(&decl.name) {
-                let _ = writeln!(out, "#[allow(non_camel_case_types)]");
-            }
-            let ordered_fields = reorder_p1_fields_by_alignment(
+            let ordered_fields = reorder_p1_fields_with_plan(
                 fields,
                 &index.type_layouts,
                 erasure_plan.enable_layout_opt,
+                struct_plan,
             );
             let _ = writeln!(out, "pub struct {}{gen_s} {{", decl.name);
             for f in &ordered_fields {
@@ -2866,17 +3141,11 @@ fn emit_p1_type_decl(
             methods.len()
         }
         P1TypeKind::Alias { target } => {
-            if is_all_caps_acronym(&decl.name) {
-                let _ = writeln!(out, "#[allow(non_camel_case_types)]");
-            }
             let _ = writeln!(out, "pub type {}{gen_s} = {target};", decl.name);
             0
         }
         P1TypeKind::Marker => {
             let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]");
-            if is_all_caps_acronym(&decl.name) {
-                let _ = writeln!(out, "#[allow(non_camel_case_types)]");
-            }
             let _ = writeln!(out, "pub struct {}{gen_s};", decl.name);
             0
         }
@@ -2887,38 +3156,63 @@ fn emit_p1_unit_decl(
     unit: &P1UnitDecl,
     index: &P1ModuleIndex<'_>,
     erasure_plan: &P1ProofErasurePlan,
+    layout_plan: Option<&P1ErasureAndLayoutPlan>,
     out: &mut String,
 ) -> usize {
     if unit.is_marker && unit.fields.is_empty() {
-        let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]");
-        if is_all_caps_acronym(&unit.name) {
-            let _ = writeln!(out, "#[allow(non_camel_case_types)]");
-        }
-        let _ = writeln!(out, "pub struct {};", unit.name);
-    } else {
-        let has_float = unit.fields.iter().any(|f| f.ty.contains("f64"));
-        let is_copy = erasure_plan.enable_layout_opt && index.copy_types.contains(&unit.name);
-        let derive_attr = match (is_copy, has_float) {
-            (true, false) => "#[derive(Debug, Clone, Copy, PartialEq, Eq)]",
-            (false, false) => "#[derive(Debug, Clone, PartialEq, Eq)]",
-            (true, true) => "#[derive(Debug, Clone, Copy, PartialEq)]",
-            (false, true) => "#[derive(Debug, Clone, PartialEq)]",
-        };
-        let _ = writeln!(out, "{derive_attr}");
-        if is_all_caps_acronym(&unit.name) {
-            let _ = writeln!(out, "#[allow(non_camel_case_types)]");
-        }
-        let ordered_fields = reorder_p1_fields_by_alignment(
-            &unit.fields,
-            &index.type_layouts,
-            erasure_plan.enable_layout_opt,
+        let _ = writeln!(out, "#[repr(transparent)]");
+        let _ = writeln!(
+            out,
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]"
         );
-        let _ = writeln!(out, "pub struct {} {{", unit.name);
-        for f in &ordered_fields {
-            let _ = writeln!(out, "    pub {}: {},", f.name, f.ty);
+        let _ = writeln!(out, "pub struct {}(pub i128);", unit.name);
+        if unit.contracts.has_any() || !unit.methods.is_empty() {
+            let _ = writeln!(out);
+            emit_p1_impl_block(
+                &unit.name,
+                &[],
+                &unit.fields,
+                &unit.contracts,
+                &unit.methods,
+                index,
+                erasure_plan,
+                out,
+            );
         }
-        let _ = writeln!(out, "}}");
+        return unit.methods.len();
     }
+
+    let struct_plan = layout_plan.and_then(|lp| {
+        lp.struct_layouts
+            .iter()
+            .chain(lp.design_state_layouts.iter())
+            .find(|sl| {
+                sl.struct_name == unit.name
+                    || sl.struct_name.strip_suffix("State") == Some(unit.name.as_str())
+            })
+    });
+    let has_float = unit.fields.iter().any(|f| f.ty.contains("f64"));
+    let is_copy = erasure_plan.enable_layout_opt
+        && (index.copy_types.contains(&unit.name)
+            || struct_plan.is_some_and(|sp| sp.derive_copy && sp.all_fields_copy));
+    let derive_attr = match (is_copy, has_float) {
+        (true, false) => "#[derive(Debug, Clone, Copy, PartialEq, Eq)]",
+        (false, false) => "#[derive(Debug, Clone, PartialEq, Eq)]",
+        (true, true) => "#[derive(Debug, Clone, Copy, PartialEq)]",
+        (false, true) => "#[derive(Debug, Clone, PartialEq)]",
+    };
+    let _ = writeln!(out, "{derive_attr}");
+    let ordered_fields = reorder_p1_fields_with_plan(
+        &unit.fields,
+        &index.type_layouts,
+        erasure_plan.enable_layout_opt,
+        struct_plan,
+    );
+    let _ = writeln!(out, "pub struct {} {{", unit.name);
+    for f in &ordered_fields {
+        let _ = writeln!(out, "    pub {}: {},", f.name, f.ty);
+    }
+    let _ = writeln!(out, "}}");
 
     let _ = writeln!(out);
     emit_p1_impl_block(
@@ -2967,6 +3261,7 @@ fn emit_p1_impl_block(
         }
     }
 
+    let _ = writeln!(out, "    #[must_use]");
     if erasure_plan.enable_inline_hints {
         if inv_clauses.len() <= 3 {
             let _ = writeln!(out, "    #[inline(always)]");
@@ -2984,6 +3279,7 @@ fn emit_p1_impl_block(
 
     if erasure_plan.enable_inline_hints && contracts.has_any() {
         let _ = writeln!(out);
+        let _ = writeln!(out, "    #[must_use]");
         let _ = writeln!(out, "    #[cold]");
         let _ = writeln!(out, "    #[inline(never)]");
         let _ = writeln!(out, "    pub fn contract_violation_failed(&self) -> bool {{");
@@ -3001,6 +3297,7 @@ fn emit_p1_impl_block(
         let uses_prev = joined.contains("prev.");
         let prev_param = if uses_prev { "prev" } else { "_prev" };
         let _ = writeln!(out);
+        let _ = writeln!(out, "    #[must_use]");
         if erasure_plan.enable_inline_hints {
             if keep_clauses.len() <= 3 {
                 let _ = writeln!(out, "    #[inline(always)]");
@@ -3034,7 +3331,12 @@ fn emit_p1_method(
     if let Some(budget) = &method.within_budget {
         let _ = writeln!(out, "    /// Budget: within {budget}");
     }
-    if erasure_plan.enable_inline_hints && method.effects.is_empty() {
+    let is_pure = method.effects.is_empty();
+    let is_unit_ret = method.ret_ty.trim() == "()";
+    if is_pure && !is_unit_ret {
+        let _ = writeln!(out, "    #[must_use]");
+    }
+    if erasure_plan.enable_inline_hints && is_pure {
         let _ = writeln!(out, "    {}", surface_inline_attr_for_pure_fn(&method.body_raw));
     }
     let (gen_clause, eff_param) = format_fn_generics_and_effects(&method.generics, &method.effects);
@@ -3101,13 +3403,27 @@ fn emit_p1_top_fn(
     func: &P1FnDecl,
     index: &P1ModuleIndex<'_>,
     erasure_plan: &P1ProofErasurePlan,
+    layout_plan: Option<&P1ErasureAndLayoutPlan>,
     out: &mut String,
 ) {
     if let Some(budget) = &func.within_budget {
         let _ = writeln!(out, "/// Budget: within {budget}");
     }
-    if erasure_plan.enable_inline_hints && func.effects.is_empty() {
-        let _ = writeln!(out, "{}", surface_inline_attr_for_pure_fn(&func.body_raw));
+    let is_pure = func.effects.is_empty();
+    let is_unit_ret = func.ret_ty.trim() == "()";
+    if is_pure && !is_unit_ret {
+        let _ = writeln!(out, "#[must_use]");
+    }
+    if erasure_plan.enable_inline_hints && is_pure {
+        let inline_attr = layout_plan
+            .and_then(|lp| lp.erasure_plan.fn_inline_hints.get(&func.name).copied())
+            .map_or_else(
+                || Some(surface_inline_attr_for_pure_fn(&func.body_raw)),
+                |hint| hint.as_rust_attr(),
+            );
+        if let Some(attr) = inline_attr {
+            let _ = writeln!(out, "{attr}");
+        }
     }
     let (gen_clause, eff_param) = format_fn_generics_and_effects(&func.generics, &func.effects);
     let ret_is_copy = is_copy_rust_type(func.ret_ty.trim(), &index.copy_types);
@@ -4240,7 +4556,7 @@ fn synthesize_p1_default_expr(
 
     if let Some(unit) = index.units_by_name.get(trimmed) {
         if unit.is_marker && unit.fields.is_empty() {
-            return Some(unit.name.clone());
+            return Some(format!("{}(0_i128)", unit.name));
         }
         if unit.fields.is_empty() {
             return Some(format!("{} {{}}", unit.name));
@@ -4342,9 +4658,14 @@ fn audit_then_increment(x: Int) -> Outcome<Int, AuditError> ! AuditLog {
                 .contains("(self.net_total == self.from_balance + self.to_balance)")
         );
 
-        // Units & contracts
-        assert!(out.rust_source.contains("pub struct USD;"));
-        assert!(out.rust_source.contains("pub struct EUR;"));
+        // Units & contracts (transparent i128 newtypes, zero #[allow(...)])
+        assert!(out.rust_source.contains("#[repr(transparent)]"));
+        assert!(out.rust_source.contains(
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]"
+        ));
+        assert!(out.rust_source.contains("pub struct USD(pub i128);"));
+        assert!(out.rust_source.contains("pub struct EUR(pub i128);"));
+        assert!(!out.rust_source.contains("#[allow("));
         assert!(out.rust_source.contains("pub struct Vault {"));
         assert!(out.rust_source.contains("pub balance: i128,"));
         assert!(
@@ -4880,7 +5201,7 @@ fn invoice_total(inv: Invoice) -> Int {
         );
 
         let plan = P1ProofErasurePlan::with_verified_ranges(verified_ranges);
-        let out = emit_p1_program_to_rust0_optimized("proof_erased_mod", &ir_program, "", &plan)
+        let out = emit_p1_program_to_rust0_with_ranges("proof_erased_mod", &ir_program, "", &plan)
             .expect("optimized IR Rust-0 emission should succeed");
 
         assert!(out.forbid_unsafe);
@@ -4931,4 +5252,195 @@ fn invoice_total(inv: Invoice) -> Int {
         assert!(out.rust_source.contains(".checked_mul("));
         assert!(out.rust_source.contains("fn __gift_cold_arith_overflow() -> i128"));
     }
+
+    #[test]
+    fn emits_world_class_rust0_transparent_units_must_use_plan_erasure_and_zero_allow() {
+        // 1. P-1 surface: transparent unit newtypes, Zone A #[must_use] + #[inline],
+        //    deterministic BTreeMap/BTreeSet, and zero #[allow( / todo!( / unimplemented!(.
+        let surface_src = r#"
+unit USD, EUR
+unit Meter
+
+type PricePoint(
+  active: Bool,
+  amount: Int,
+  tag: Bool,
+)
+
+fn double_amount(p: PricePoint) -> Int {
+  p.amount * 2
 }
+
+fn noop_unit(x: Int) -> () {
+}
+"#;
+        let surface_out = emit_p1_source_to_rust0("wave_x_surface", surface_src)
+            .expect("P-1 surface codegen should succeed");
+
+        assert!(surface_out.forbid_unsafe);
+        assert!(surface_out.rust_source.starts_with("#![forbid(unsafe_code)]"));
+        assert!(surface_out.rust_source.contains(
+            "#[repr(transparent)]\n#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]\npub struct USD(pub i128);"
+        ));
+        assert!(surface_out.rust_source.contains(
+            "#[repr(transparent)]\n#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]\npub struct EUR(pub i128);"
+        ));
+        assert!(surface_out.rust_source.contains(
+            "#[repr(transparent)]\n#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]\npub struct Meter(pub i128);"
+        ));
+        assert!(surface_out.rust_source.contains(
+            "#[must_use]\n#[inline(always)]\npub fn double_amount(p: PricePoint) -> i128 {"
+        ));
+        assert!(!surface_out.rust_source.contains("#[must_use]\n#[inline(always)]\npub fn noop_unit"));
+        assert!(!surface_out.rust_source.contains("#[must_use]\n#[inline]\npub fn noop_unit"));
+        assert!(!surface_out.rust_source.contains("#[allow("));
+        assert!(!surface_out.rust_source.contains("todo!("));
+        assert!(!surface_out.rust_source.contains("unimplemented!("));
+        assert!(!surface_out.rust_source.contains("HashMap"));
+        assert!(!surface_out.rust_source.contains("HashSet"));
+        assert!(!surface_out.rust_source.contains(".clone()"));
+
+        // 2. Strongly-typed Program IR with Stage 5B P1ErasureAndLayoutPlan via
+        //    emit_p1_program_to_rust0_optimized: alignment reordering + Wall 2 proof erasure.
+        let ir_program = crate::Program {
+            module: None,
+            uses: Vec::new(),
+            records: vec![crate::RecordDecl {
+                name: "AlignedQuote".to_owned(),
+                fields: vec![
+                    crate::RecordField {
+                        name: "is_bid".to_owned(),
+                        ty: Type::Bool,
+                        span: crate::Span::zero(),
+                    },
+                    crate::RecordField {
+                        name: "price".to_owned(),
+                        ty: Type::Int,
+                        span: crate::Span::zero(),
+                    },
+                    crate::RecordField {
+                        name: "active".to_owned(),
+                        ty: Type::Bool,
+                        span: crate::Span::zero(),
+                    },
+                ],
+                span: crate::Span::zero(),
+            }],
+            enums: Vec::new(),
+            specs: Vec::new(),
+            effects: Vec::new(),
+            designs: Vec::new(),
+            functions: vec![crate::FnDecl {
+                name: "bounded_add".to_owned(),
+                type_params: Vec::new(),
+                params: vec![
+                    crate::Param {
+                        name: "x".to_owned(),
+                        ty: Type::Int,
+                        span: crate::Span::zero(),
+                    },
+                    crate::Param {
+                        name: "y".to_owned(),
+                        ty: Type::Int,
+                        span: crate::Span::zero(),
+                    },
+                ],
+                ret_ty: Type::Int,
+                effects: BTreeSet::new(),
+                body: Block {
+                    stmts: vec![Stmt::Expr {
+                        expr: Expr::Call {
+                            name: "check".to_owned(),
+                            args: vec![Expr::BinOp {
+                                op: BinOp::And,
+                                lhs: Box::new(Expr::BinOp {
+                                    op: BinOp::And,
+                                    lhs: Box::new(Expr::BinOp {
+                                        op: BinOp::Ge,
+                                        lhs: Box::new(Expr::Var("x".to_owned())),
+                                        rhs: Box::new(Expr::IntLit(0)),
+                                    }),
+                                    rhs: Box::new(Expr::BinOp {
+                                        op: BinOp::Le,
+                                        lhs: Box::new(Expr::Var("x".to_owned())),
+                                        rhs: Box::new(Expr::IntLit(1_000)),
+                                    }),
+                                }),
+                                rhs: Box::new(Expr::BinOp {
+                                    op: BinOp::And,
+                                    lhs: Box::new(Expr::BinOp {
+                                        op: BinOp::Ge,
+                                        lhs: Box::new(Expr::Var("y".to_owned())),
+                                        rhs: Box::new(Expr::IntLit(0)),
+                                    }),
+                                    rhs: Box::new(Expr::BinOp {
+                                        op: BinOp::Le,
+                                        lhs: Box::new(Expr::Var("y".to_owned())),
+                                        rhs: Box::new(Expr::IntLit(1_000)),
+                                    }),
+                                }),
+                            }],
+                        },
+                        span: crate::Span::zero(),
+                    }],
+                    tail: Some(Box::new(Expr::BinOp {
+                        op: BinOp::CheckedAdd,
+                        lhs: Box::new(Expr::Var("x".to_owned())),
+                        rhs: Box::new(Expr::Var("y".to_owned())),
+                    })),
+                    span: crate::Span::zero(),
+                },
+                span: crate::Span::zero(),
+            }],
+        };
+
+        let cert = crate::spine_stage5_verify::P1VerificationCertificate {
+            always_obligations: 1,
+            keep_obligations: 0,
+            never_obligations: 0,
+            check_obligations: 1,
+            by_evidence_links: 1,
+            wall2_gfc1_tag: "GFC1-V2-P1:always=1,check=1,by=1".to_owned(),
+            verified: true,
+        };
+        let plan = crate::p1_proof_erasure_layout::build_p1_proof_erasure_and_layout(
+            &ir_program,
+            &cert,
+        );
+        assert!(plan.wall2_verified);
+        assert!(plan.erasure_plan.erased_overflow_ops >= 1);
+
+        let opt_out =
+            emit_p1_program_to_rust0_optimized("wave_x_plan_mod", &ir_program, "", &plan)
+                .expect("P1ErasureAndLayoutPlan Rust-0 emission should succeed");
+
+        assert!(opt_out.forbid_unsafe);
+        assert!(opt_out.rust_source.starts_with("#![forbid(unsafe_code)]"));
+        assert!(opt_out.rust_source.contains("#[must_use]"));
+        assert!(opt_out.rust_source.contains("#[inline"));
+        assert!(opt_out.rust_source.contains(".wrapping_add("));
+        assert!(opt_out.rust_source.contains("// proof-erased by Wall 2"));
+        assert!(!opt_out.rust_source.contains("#[allow("));
+        assert!(!opt_out.rust_source.contains("todo!("));
+        assert!(!opt_out.rust_source.contains("unimplemented!("));
+        assert!(!opt_out.rust_source.contains("HashMap"));
+        assert!(!opt_out.rust_source.contains("HashSet"));
+        assert!(!opt_out.rust_source.contains(".clone()"));
+
+        // Verify alignment-descending reordering from P1ErasureAndLayoutPlan: price (i128) before bools.
+        let price_pos = opt_out
+            .rust_source
+            .find("pub price: i128,")
+            .expect("AlignedQuote::price should be emitted");
+        let active_pos = opt_out
+            .rust_source
+            .find("pub active: bool,")
+            .expect("AlignedQuote::active should be emitted");
+        let is_bid_pos = opt_out
+            .rust_source
+            .find("pub is_bid: bool,")
+            .expect("AlignedQuote::is_bid should be emitted");
+        assert!(price_pos < active_pos && price_pos < is_bid_pos);
+    }
+}
+

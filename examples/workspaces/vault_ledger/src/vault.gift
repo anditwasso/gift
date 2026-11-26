@@ -12,7 +12,7 @@ type Vault {
   never balance < 0
 
   fn deposit(amt: Int) -> Outcome<(), VaultError> {
-    check amt > 0 else { Err(.NonPositiveDeposit(amount: amt))? }
+    check amt > 0 else .NonPositiveDeposit(amount: amt)
     balance += amt
     Ok(())
   }

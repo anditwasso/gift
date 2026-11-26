@@ -2,7 +2,6 @@
 // Unified RBAC / ABAC / ReBAC authorization adjudication kernel
 // with default-deny and least-privilege invariants.
 
-bind std.core.Outcome
 bind std.security.{Principal, AuthzProof}
 
 type Role =
@@ -127,20 +126,16 @@ fn _permission_label(perm: Permission) -> Text {
 fn check_rbac(role: Role, perm: Permission) -> Outcome<(), AuthError> {
   match role {
     .Auditor => {
-      check permission_rank(perm) == 1 else {
-        Err(.InsufficientPrivilege(
-          required_rank: permission_rank(perm),
-          actual_rank: 1,
-        ))?
-      }
+      check permission_rank(perm) == 1 else .InsufficientPrivilege(
+        required_rank: permission_rank(perm),
+        actual_rank: 1,
+      )
       Ok(())
     }
     _ => {
       bind req_r = permission_rank(perm)
       bind act_r = role_rank(role)
-      check act_r >= req_r else {
-        Err(.InsufficientPrivilege(required_rank: req_r, actual_rank: act_r))?
-      }
+      check act_r >= req_r else .InsufficientPrivilege(required_rank: req_r, actual_rank: act_r)
       Ok(())
     }
   }
@@ -152,19 +147,13 @@ fn check_abac(
   perm: Permission,
   ctx: AbacContext,
 ) -> Outcome<(), AuthError> {
-  check principal.active else {
-    Err(.InactivePrincipal(principal_id: principal.principal_id))?
-  }
-  check principal.tenant_id == ctx.actor_tenant && ctx.actor_tenant == ctx.resource_tenant else {
-    Err(.CrossTenantDenied(
-      actor_tenant: ctx.actor_tenant,
-      resource_tenant: ctx.resource_tenant,
-    ))?
-  }
+  check principal.active else .InactivePrincipal(principal_id: principal.principal_id)
+  check principal.tenant_id == ctx.actor_tenant && ctx.actor_tenant == ctx.resource_tenant else .CrossTenantDenied(
+    actor_tenant: ctx.actor_tenant,
+    resource_tenant: ctx.resource_tenant,
+  )
   when permission_rank(perm) >= 2 {
-    check ctx.mfa_verified else {
-      Err(.MfaRequired(action: _permission_label(perm)))?
-    }
+    check ctx.mfa_verified else .MfaRequired(action: _permission_label(perm))
   }
   Ok(())
 }
@@ -174,18 +163,12 @@ fn check_rebac(
   req: AccessRequest,
   rel: RebacTuple,
 ) -> Outcome<(), AuthError> {
-  check rel.subject_id == req.principal.principal_id && rel.object_id == req.resource_id else {
-    Err(.RebacRelationMissing(relation: req.required_relation))?
-  }
-  check rel.relation == req.required_relation else {
-    Err(.RebacRelationMissing(relation: req.required_relation))?
-  }
-  check rel.zed_token >= req.min_zed_token else {
-    Err(.StaleZedToken(
-      required_token: req.min_zed_token,
-      actual_token: rel.zed_token,
-    ))?
-  }
+  check rel.subject_id == req.principal.principal_id && rel.object_id == req.resource_id else .RebacRelationMissing(relation: req.required_relation)
+  check rel.relation == req.required_relation else .RebacRelationMissing(relation: req.required_relation)
+  check rel.zed_token >= req.min_zed_token else .StaleZedToken(
+    required_token: req.min_zed_token,
+    actual_token: rel.zed_token,
+  )
   Ok(())
 }
 
