@@ -14,9 +14,12 @@ Verifies four mechanical gates across the Gift monorepo:
      - `Gift59..Gift64` declare the exact universal theorems:
        `giftOptimal_no_feasible_dominator`,
        `giftOptimal_dominates_overloaded_19kw`,
+       `core_ground_is_lexicographic_pareto_special_case`,
+       `amortized_kl_tax_dominated_by_permanent_structural_gain`,
        `hop1_g04_pareto_optimal`, `hop2_g08_pareto_optimal`,
        `hop3_g12_pareto_optimal`, `hop4_g16_pareto_optimal`,
-       `grand_16cell_full_chain_and_pareto_master`.
+       `grand_16cell_full_chain_and_pareto_master`,
+       `grand_lexicographic_and_edge_boundary_closure`.
      - `Gift42` declares `flp_async_consensus_impossible`.
      - Proof interconnection imports hold (13/13):
        `Gift61` imports `Gift41`; `Gift62` imports `Gift42`;
@@ -35,9 +38,12 @@ Verifies four mechanical gates across the Gift monorepo:
      - 100% 22/22 bidirectional symmetry between `docs/spec/ref/tokens.json`
        and `docs/spec/ref/grammar.ebnf` with ZERO bloated keywords.
   4. Proof Matrix Specification Coverage:
+     - `docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md`
+       exists (and is non-empty).
      - `docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md` maps all 20 goals
        (`G-01`..`G-20`) to `Gift01..Gift64`, all 8 global objectives
-       (`O1`..`O8`), Selective Control, and all 5 Impossibility Laws.
+       (`O1`..`O8`), Selective Control, all 5 Impossibility Laws, and all 3
+       Edge Boundaries (`EB-1`, `EB-2`, `EB-3`).
 
 Exits 0 iff all 4 gates pass; exits 1 otherwise.
 """
@@ -66,16 +72,20 @@ LEAN_GIFT_REL = Path("proofs/lean4/Gift")
 TOKENS_JSON_REL = Path("docs/spec/ref/tokens.json")
 GRAMMAR_EBNF_REL = Path("docs/spec/ref/grammar.ebnf")
 PROOF_MATRIX_REL = Path("docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md")
+ADR073_REL = Path("docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md")
 
 # Gate 2: Required universal theorems per owning Lean 4 module.
 REQUIRED_UNIVERSAL_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (59, "giftOptimal_no_feasible_dominator"),
     (59, "giftOptimal_dominates_overloaded_19kw"),
+    (59, "core_ground_is_lexicographic_pareto_special_case"),
+    (59, "amortized_kl_tax_dominated_by_permanent_structural_gain"),
     (60, "hop1_g04_pareto_optimal"),
     (61, "hop2_g08_pareto_optimal"),
     (62, "hop3_g12_pareto_optimal"),
     (63, "hop4_g16_pareto_optimal"),
     (64, "grand_16cell_full_chain_and_pareto_master"),
+    (64, "grand_lexicographic_and_edge_boundary_closure"),
 )
 REQUIRED_IMPOSSIBILITY_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (42, "flp_async_consensus_impossible"),
@@ -178,6 +188,16 @@ IMPOSSIBILITY_LAW_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         "Law 5 (CAP / FLP / Two-Generals / BFT)",
         re.compile(r"(?:\bCAP\b|\bFLP\b|Two[- ]Generals|两将军)", re.IGNORECASE),
     ),
+)
+
+EXPECTED_EDGE_BOUNDARIES: Tuple[str, ...] = ("EB-1", "EB-2", "EB-3")
+
+EDGE_BOUNDARY_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple(
+    (
+        eb_id,
+        re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(eb_id)}(?![A-Za-z0-9_-])"),
+    )
+    for eb_id in EXPECTED_EDGE_BOUNDARIES
 )
 
 # Shared regexes.
@@ -978,16 +998,37 @@ def strip_yaml_frontmatter(markdown_text: str) -> str:
 
 
 def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
+    gate_name = (
+        "16-Cell Proof Matrix Spec Coverage "
+        "(G-01..G-20, O1..O8, Selective Control, 5 Laws, ADR-073, EB-1..EB-3)"
+    )
     doc_path = repo_root / PROOF_MATRIX_REL
+    adr073_path = repo_root / ADR073_REL
     violations: List[str] = []
 
+    adr073_exists = adr073_path.is_file() and adr073_path.stat().st_size > 0
+    if not adr073_path.is_file():
+        violations.append(f"Missing required ADR file: {ADR073_REL.as_posix()}")
+    elif adr073_path.stat().st_size == 0:
+        violations.append(f"Required ADR file is empty: {ADR073_REL.as_posix()}")
+
     if not doc_path.is_file():
+        violations.append(f"Missing file: {PROOF_MATRIX_REL.as_posix()}")
         return GateResult(
             gate_id=4,
-            name="16-Cell Proof Matrix Spec Coverage (G-01..G-20, O1..O8, Selective Control, 5 Laws)",
+            name=gate_name,
             passed=False,
-            summary=f"Spec file missing: {PROOF_MATRIX_REL.as_posix()}",
-            violations=[f"Missing file: {PROOF_MATRIX_REL.as_posix()}"],
+            summary=(
+                f"Spec file missing: {PROOF_MATRIX_REL.as_posix()}; "
+                f"adr073={'present' if adr073_exists else 'missing'}"
+            ),
+            details={
+                "adr073_path": ADR073_REL.as_posix(),
+                "adr073_exists": adr073_exists,
+                "found_edge_boundaries": [],
+                "missing_edge_boundaries": list(EXPECTED_EDGE_BOUNDARIES),
+            },
+            violations=violations,
         )
 
     raw_text = doc_path.read_text(encoding="utf-8", errors="replace")
@@ -1063,17 +1104,31 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
                 f"Missing Impossibility Law `{label}` in {PROOF_MATRIX_REL.as_posix()}"
             )
 
+    # 5. Verify Edge Boundaries (EB-1, EB-2, EB-3) are mapped in the document body.
+    found_edge_boundaries: List[str] = []
+    missing_edge_boundaries: List[str] = []
+    for eb_id, pattern in EDGE_BOUNDARY_PATTERNS:
+        if pattern.search(body_text):
+            found_edge_boundaries.append(eb_id)
+        else:
+            missing_edge_boundaries.append(eb_id)
+            violations.append(
+                f"Missing Edge Boundary mapping `{eb_id}` in {PROOF_MATRIX_REL.as_posix()}"
+            )
+
     mapped_count = len(EXPECTED_GOALS) - len(unmapped_goals)
     passed = len(violations) == 0
     summary = (
         f"{mapped_count}/20 goals (G-01..G-20) mapped; "
         f"{len(found_objectives)}/8 global objectives (O1..O8); "
         f"selective_control={'yes' if has_selective_control else 'no'}; "
-        f"{len(found_laws)}/5 impossibility laws"
+        f"{len(found_laws)}/5 impossibility laws; "
+        f"adr073={'present' if adr073_exists else 'missing'}; "
+        f"{len(found_edge_boundaries)}/3 edge boundaries (EB-1..EB-3)"
     )
     return GateResult(
         gate_id=4,
-        name="16-Cell Proof Matrix Spec Coverage (G-01..G-20, O1..O8, Selective Control, 5 Laws)",
+        name=gate_name,
         passed=passed,
         summary=summary,
         details={
@@ -1085,6 +1140,10 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
             "has_selective_control": has_selective_control,
             "found_impossibility_laws": found_laws,
             "missing_impossibility_laws": missing_laws,
+            "adr073_path": ADR073_REL.as_posix(),
+            "adr073_exists": adr073_exists,
+            "found_edge_boundaries": found_edge_boundaries,
+            "missing_edge_boundaries": missing_edge_boundaries,
         },
         violations=violations,
     )

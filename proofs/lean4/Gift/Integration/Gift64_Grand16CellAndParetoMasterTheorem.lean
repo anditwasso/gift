@@ -38,6 +38,8 @@ machine-checked whole-stack master theorem covering:
 - **G-20 (`Gift.Pareto`, Universal Global Pareto Optimality over Infinite Design Space)**:
   - `Gift.Pareto.giftOptimal_universal_pareto_optimal`
   - `Gift.Pareto.giftOptimal_no_feasible_dominator`
+  - `Gift.Pareto.core_ground_is_lexicographic_pareto_special_case`
+  - `Gift.Pareto.amortized_kl_tax_dominated_by_permanent_structural_gain`
 
 Pure Lean 4.36.0 core: zero `sorry`, zero custom `axiom`, zero `admit`, zero `partial`,
 zero finite comparative scoring tables in primary theorems, `autoImplicit = false` compatible.
@@ -375,5 +377,18 @@ theorem grand_16cell_full_chain_and_pareto_master :
    g18_unified_v3_closure,
    all_4_hops_and_global_pareto_optimal,
    coord_holds⟩
+
+/-- **Crown-Jewel Extended Closure (`grand_lexicographic_and_edge_boundary_closure`)**:
+    Composes `grand_16cell_full_chain_and_pareto_master` with both universal `Gift.Pareto`
+    lexicographic and edge-boundary theorems:
+    - `Gift.Pareto.core_ground_is_lexicographic_pareto_special_case`
+    - `Gift.Pareto.amortized_kl_tax_dominated_by_permanent_structural_gain` -/
+theorem grand_lexicographic_and_edge_boundary_closure :
+    TheoremStatement (@grand_16cell_full_chain_and_pareto_master) ∧
+    TheoremStatement (@Gift.Pareto.core_ground_is_lexicographic_pareto_special_case) ∧
+    TheoremStatement (@Gift.Pareto.amortized_kl_tax_dominated_by_permanent_structural_gain) :=
+  ⟨@grand_16cell_full_chain_and_pareto_master,
+   @Gift.Pareto.core_ground_is_lexicographic_pareto_special_case,
+   @Gift.Pareto.amortized_kl_tax_dominated_by_permanent_structural_gain⟩
 
 end Gift.Grand16Cell

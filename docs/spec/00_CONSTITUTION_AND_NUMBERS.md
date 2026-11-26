@@ -71,6 +71,19 @@ M0 抽象机在架构上遵循“控制结构封闭、领域内容开放”的�
   3. **Stage 3 · 编译器前端、双墙核验与自举试炼实现**：于 Rust 2024 工作区（`crates/`）同步实现词法/无损 CST、两相语义证明、单主干降级与独立极小 TCB Wall 2（`crates/gift-verifier/`），并以 `tests/conformance/crucible/` 自举基准与全工作区测试验真；
   4. **Stage 4 · 自动投影、实测快照与零漂移闭环同步**：由 `giftc docs-sync` 依据 `blake3` 摘要刷新 Layer 2 实测快照 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)、[`MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md) 与 Layer 3 只读视图；任何实测漂移或自举反例确定性回流至 Stage 1，形成严格闭环。
 
+### 1.6 统一字典序帕累托理论与三项锁定边缘边界（EB-1 至 EB-3）
+
+依据 [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)，Gift 将全局语言与编译器设计优化严格形式化为三层**统一字典序帕累托理论（Unified Lexicographic Pareto Theory）**，并在此框架下锁定三项不可越界的工程边缘边界：
+
+- **统一字典序帕累托三层结构**：
+  1. **第一优先级 · 硬可行域底线（Hard Ground = Priority-1 Feasibility）**：由形式化不可能性定理（LL(1) 流式解析与词表正交下界、停机/Rice 不可判定边界、CAP/FLP/BFT $3f+1$ 下界、独立复验极小 Wall 2 TCB 下界）及架构刚性不变量（`Zone A/B/C` 物理隔离、四级证据格交汇律、编译核零外部推理依赖）共同界定严格可行域 $\mathcal{F}$；任何违背第一优先级约束的设计均属于不可行解，不得以软指标收益进行补偿置换。
+  2. **第二优先级 · 软权衡帕累托前沿（Soft Trade-offs = Pareto Frontier）**：在可行域 $\mathcal{F}$ 内部，沿 8 轴全局目标向量（`O1`–`O8`）求取全称非支配帕累托前沿 $\mathcal{P}(\mathcal{F})$；前沿上任意两项可行设计之间仅存在耦合轴权衡而无严格支配关系，所有语法与架构裁决均须锚定于该前沿。
+  3. **第三优先级 · 实证校准与权重收敛（Empirical Calibration = Weight Convergence）**：对于前沿 $\mathcal{P}(\mathcal{F})$ 内部无法仅由先验定理唯一决定的偏好权重（对应 $\mathcal{T}_{11}$ 人机可用性边界），依托可复现基准测试、自举试炼（`tests/conformance/crucible/`）与真实工程指标实施闭环校准，驱动权重向量经验收敛而不动摇第一优先级硬可行域。
+- **三项锁定边缘边界（Locked Edge Boundaries，证据与裁决详见 [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)）**：
+  - **`EB-1` · 原生正交语法与 LLM 预训练先验边界（Native Syntax vs LLM Priors）**：坚守 P-1 零重载 `16 + 4 + 2 = 22` 词表与 0 冲突 LL(1) 正交文法，禁止为迁就传统语言在 LLM 预训练语料中的统计先验而回退冗余关键字或破坏正交性；面向大语言模型的生成质量与首通率统一由编译器外部的结构化机器诊断、规范格式化器与紧凑接口摘要予以补偿。
+  - **`EB-2` · 混合 `60/30/10` 自举划分边界（Hybrid 60/30/10 Self-Hosting Split）**：确立编译器与运行时演进的混合自举比例——约 `60%` 声明式语义校验、IR 变换、静态分析与领域核心逻辑归属 Gift 自举实现（Zone A/B）；约 `30%` 高性能低层宿主管线、并发调度与基础运行时保留于 Rust 实现；约 `10%` 极小独立复验核（Wall 2）与外部求解器/生态桥接严格锚定于隔离边界（Zone C / 独立 TCB），兼顾自举闭环与极小 TCB 确定性。
+  - **`EB-3` · v0.1 垂直主干切线边界（v0.1 Vertical Spine Cutline）**：划定 v0.1 首个端到端垂直主干切片的刚性交付切线，优先贯通“P-1 词法/无损 CST $\to$ 确定性类型与不变式校验 $\to$ 单主干 IR 降级 $\to$ Rust 代码生成与可执行产物 $\to$ 独立 Wall 2 核验”最小闭环；非核心扩展库、高阶增量优化与 Zone C 广度适配统一后置，防止范围蔓延削弱单主干交付确定性。
+
 ## 2. 4 跳 × 4 公理封闭证明总纲（索引）
 
 Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心公理”的二维正交结构进行组织，构成 16 格核心封闭证明矩阵，并结合 4 项跨层边界证明义务，共同组成 `G-01` 至 `G-20` 共 20 项证明目标，底层由 `T-01` 至 `T-30` 共 30 项形式化理论支撑，并由 Lean 4 形式化证明库（`Gift01`–`Gift64`）承载机械化校验。
@@ -113,3 +126,4 @@ Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心�
 - `[realizes]` $\to$ [`ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md`](../adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md)
 - `[realizes]` $\to$ [`ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`](../adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md)
 - `[realizes]` $\to$ [`ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
+- `[realizes]` $\to$ [`ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)

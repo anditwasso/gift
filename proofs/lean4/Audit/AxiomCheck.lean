@@ -101,10 +101,13 @@ end Gift.Audit
 #print axioms Gift58_UnifiedV3ClosureAndSoundness.while_decreases_postcondition
 #print axioms Gift.Pareto.giftOptimal_universal_pareto_optimal
 #print axioms Gift.Pareto.giftOptimal_no_feasible_dominator
+#print axioms Gift.Pareto.core_ground_is_lexicographic_pareto_special_case
+#print axioms Gift.Pareto.amortized_kl_tax_dominated_by_permanent_structural_gain
 #print axioms Gift.Hop1.hop1_g04_pareto_optimal
 #print axioms Gift.Hop2.hop2_g08_pareto_optimal
 #print axioms Gift.Hop3.hop3_g12_pareto_optimal
 #print axioms Gift.Hop4.hop4_g16_pareto_optimal
 #print axioms Gift.Grand16Cell.grand_16cell_full_chain_and_pareto_master
+#print axioms Gift.Grand16Cell.grand_lexicographic_and_edge_boundary_closure
 
 def main : IO UInt32 := Gift.Audit.main

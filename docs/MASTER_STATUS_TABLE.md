@@ -68,3 +68,15 @@
 | ISO/IEC/IEEE 42010 SVG 图谱 (`docs/generated/`) | **24** | 由 `giftc docs-sync --out` 生成的全套工程视图 |
 | Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |
 | 历史只读归档区 (`docs/archive/`) | **1** 文件 | 归档索引 `docs/archive/00_ARCHIVE_INDEX.md`（原 `sec` 正文 0、替代草案 0） |
+
+## 四、EB-3 分阶段交付边界（v0.1 最小活体闭环 vs v0.5/v1.0 生态扩张）
+
+> **边界裁决依据**：依据 [`ADR-073`](./adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)（边际边界锁定与词典序帕累托理论）之 **EB-3 分阶段交付约束**，严格区分可独立编译运行与复验的 **v0.1 最小活体闭环**（逐项验收标准见 [`V01_VERTICAL_SPINE_CHECKLIST.md`](./architecture/V01_VERTICAL_SPINE_CHECKLIST.md)）与后续 **v0.5 / v1.0 生态扩张**，避免将远期生态特性与首版核心垂直脊柱相混淆。
+
+| 交付维度 | v0.1 最小活体闭环（垂直脊柱） | v0.5 / v1.0 生态扩张边界 | 验收与状态锚点 |
+|---|---|---|---|
+| **前端语法与无损解析** | P-1 零重载 22 关键字（`16+4+2`）子集、物理预检 $\Phi$、0 冲突 LL(1) + Pratt、`rowan` 无损 CST 与 88 列幂等排版 | 完整 `edition` 自动化迁移（`giftc migrate`）、跨版本语法演进评估与全量诊断修复建议 | [`V01_VERTICAL_SPINE_CHECKLIST.md`](./architecture/V01_VERTICAL_SPINE_CHECKLIST.md) / [`SPEC-M2`](./spec/M2_SYNTAX_CST_FMT.md) |
+| **静态语义与类型核验** | 两相可判定检查（Phase 1 双向 Rank-1 HM + 效应行 + 名义协议；Phase 2 线性/区间与 `QF_NIA` 显式 fail-closed）、证据格反空洞传播 | 高阶增量 `salsa` 全仓早截断、复杂非线性多面体/CHC 求解扩展与跨包双向 Schema 透镜演进 | [`ADR-073`](./adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) / [`SPEC-M4`](./spec/M4_SEMANTICS_TYPES_PROOFS.md) |
+| **代码生成与独立 Wall 2 复验** | 单脊柱 CoreIR → Rust-0（`#![forbid(unsafe_code)]`）输出、本地 `rustc` 编译执行及独立极小 TCB（`crates/gift-verifier/`，`{syn, sha2, blake3}`）`GFC1 v2` 复验 | 多目标后端（Wasm WIT、嵌入式 `no_std` 静态栈预算验证）、多语言 SDK 绑定与全量性能对等基准 | [`V01_VERTICAL_SPINE_CHECKLIST.md`](./architecture/V01_VERTICAL_SPINE_CHECKLIST.md) / [`SPEC-M7`](./spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md) |
+| **分布式、客户端与并发运行期** | 单机确定性执行、有界超时 `within d`、`Outcome<T, E>` 四态恢复格与基础效应桩（含可控模拟测试） | 持久化 CPS 崩溃恢复、多节点 Raft/CRDT 协议簇、DBSP 增量视图、客户端 Pass-5 投影与大规模 DST 故障注入 | [`ADR-073`](./adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) / [`SPEC-M6`](./spec/M6_UI_CLIENT_BOUNDARY_PASS5.md) |
+| **形式化证明与工具链闭环** | 核心子集定理本地 `lake build` 核验、`giftc` 最小构建/检查/复验 CLI 与静态 SSOT 门禁 | 64 模块（`Gift01`–`Gift64`）全量 0 `sorry`/0 `axiom` 闭环、全功能 LSP（`inlayHint` 与反例直达）、`giftc docs-sync` 实时投影及 `Gift-Eval-50`（v1.1+）人机经验基准 | [`ADR-073`](./adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) / [`SPEC-M5`](./spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) |

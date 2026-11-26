@@ -1,12 +1,13 @@
 # Gift 统一架构工程规范（v2.0 · ISO/IEC/IEEE 42010 工程蓝图）（ARCHITECTURE STANDARD）
 
 - **文档标识**：`GIFT-STD-ARCH-42010-2026` · **Version `v2.0`**
-- **信息架构定位**：正交四层信息架构中的**工程实现蓝图（`docs/architecture/`）** —— 唯一规范 Rust 2024 工作区 Crate 边界、单主干 `SemanticProjectIR` 数据流、3-Zone 安全边界、线协议（`GFI1`/`GFTSPAN1`/`GFC1`）与构建/验证门禁；语言表层词表、证明矩阵与动态指标均通过 SSOT 链接委托至各自唯一真源。
+- **信息架构定位**：正交四层信息架构中的**工程实现蓝图（`docs/architecture/`）** —— 唯一规范 Rust 2024 工作区 Crate 边界、单主干 `SemanticProjectIR` 数据流、3-Zone 安全边界与 `EB-2` 混合自举分区切分、线协议（`GFI1`/`GFTSPAN1`/`GFC1`）与构建/验证门禁；语言表层词表、证明矩阵与动态指标均通过 SSOT 链接委托至各自唯一真源。
 - **SSOT 权威交叉索引**：
   - **语言宪法、冻结数值与 P-1 零重载 22 词拐点（`ADR-072`）**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
+  - **边缘边界锁定、字典序帕累托理论与 `EB-2` 混合自举分区（`ADR-073`）**：[`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)
   - **16 格证明矩阵（`G-01`–`G-20`）、30 门理论（`T-01`–`T-30`）与 Token 经济学**：[`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)
   - **实时指标与仓库验证快照**：[`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)
-  - **单主干编译器实现规范、ADR 谱系与需求追溯**：[`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) · [`ADR_LINEAGE_MASTER.md`](../adr/ADR_LINEAGE_MASTER.md) · [`REQUIREMENTS_TRACEABILITY_MATRIX.md`](../governance/REQUIREMENTS_TRACEABILITY_MATRIX.md)
+  - **单主干编译器实现规范、v0.1 纵向单主干核对清单、ADR 谱系与需求追溯**：[`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) · [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md) · [`ADR_LINEAGE_MASTER.md`](../adr/ADR_LINEAGE_MASTER.md) · [`REQUIREMENTS_TRACEABILITY_MATRIX.md`](../governance/REQUIREMENTS_TRACEABILITY_MATRIX.md)
 - **遵循标准**：ISO/IEC/IEEE 42010:2022（系统与软件工程——架构描述）、RFC 2119 / RFC 8174（规范性关键词）
 - **适用范围**：Pure Unified Gift **11-Crate** Rust 2024 编译器、静态分析器、确定性虚拟机、Wall 2 证明核验器、纯 Rust 控制面与工程图谱投影工具链（与根目录 [`Cargo.toml`](../../Cargo.toml) 完全对齐）
 - **安全基线**：全工作区强制 `#![forbid(unsafe_code)]`、零 `HashMap`/`HashSet`（严格 `BTreeMap`/`BTreeSet` 确定性集合）、零编译期 AI 依赖
@@ -23,7 +24,7 @@
 
 | 利益相关方（Stakeholder） | 核心架构关注点（Concerns） | 对应架构视点（Viewpoint） | 权威产出物 |
 | :--- | :--- | :--- | :--- |
-| **语言与编译器工程师** | 模块无环性、单主干语义一致性、增量编译早停、语法错误恢复 | 工作区 DAG 视点、Single-Spine HIR 视点、Salsa/`GFI1` 增量视点 | `Cargo.toml`、`SemanticProjectIR`、`wire_contracts.rs` |
+| **语言与编译器工程师** | 模块无环性、单主干语义一致性、增量编译早停、语法错误恢复、混合自举分区边界 | 工作区 DAG 视点、Single-Spine HIR 视点、Salsa/`GFI1` 增量视点、`EB-2` 自举分区视点 | `Cargo.toml`、`SemanticProjectIR`、`wire_contracts.rs` |
 | **形式化验证与安全审计员** | 零 `unsafe` TCB、3-Zone 物理隔离、IFC/TINI 无干涉、Wall 2 证明无洞 | 3-Zone 安全边界视点、Wall 2 `GFC1` 追溯视点 | `gift-kernel-checker`、`gift-security`、`zone_c_ffi_gate.rs` |
 | **高性能系统与底层架构师** | 热路径零堆分配、证明擦除、16 KiB 栈红线、确定性燃料上界 | Rust-0 零分配代码生成视点、资源界限视点 | `perf_zero_alloc_codegen.rs`、`stack_bound.rs` |
 | **企业架构与工业 MBSE 团队** | 多视角图谱零漂移、C4/UML/SysML v2/IEC 61131-3/SBOM 同步 | 6 轴 24 图正交投影矩阵视点 | `graph_projector.rs`、`engineering_manifest.json` |
@@ -33,6 +34,7 @@
 
 - **核心封闭边界（Core Closure Lock）**：M0 五项不可约控制原语、五项排除公理（`A1`–`A5`）、六项不可约规则（`R1`–`R6`）及统一四级证据格（`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`）的唯一规范真源为 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) 与机器可读清单 [`BOUNDARY_MANIFEST.json`](../../BOUNDARY_MANIFEST.json)（`schema: "gift.core-closure-lock/1"`），本文档不复写宪法细则。
 - **表层语法对齐（P-1 零重载 22 词拐点 · `ADR-072`）**：编译器前端严格对齐 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 确立的 **P-1 零重载 22 词拐点**（P-1 Zero-Overload 22-Keyword knee），实施单一 `{ ... }` 块定界、严格 `LValue` 状态跃迁（`<-`/`+=`/`-=`）、零 `@`/`;`/`/*` 词法禁令（任何位于字符串/注释之外的 `@` 词元 **MUST** 触发 `E-SYN-NO-AT-ATTR`）与 0 冲突 LL(1) + Pratt 解析；完整词表与文法产生式以 [`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md) 及 [`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md) 为唯一权威。
+- **边缘边界与自举分区对齐（`EB-2` · `ADR-073`）**：编译器自身的混合自举三区切分遵循 [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 所锁定的 `EB-2` 边界约束（详见 **§4.4**），其 v0.1 阶段纵向落地核对项由 [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md) 统一维护。
 
 ---
 
@@ -161,6 +163,19 @@ Gift v1.0 通过编译期强制执行的 **3-Zone 选择性控制模型**（定�
 - **观测脱敏**：`obs_safe_emit(SecLevel::High, payload)` 恒返回 `None`；`SecretString` 在 `Debug`/`Display` 中恒输出 `[REDACTED]`，并在 `Drop` 时执行逐字节清零 + `black_box` + `compiler_fence(Ordering::SeqCst)`。
 - **强制行级隔离（RLS）**：`eval_rls_plan(tenant_id, plan)` 在查询计划根部强制注入租户谓词，杜绝跨租户数据泄露。
 
+### 4.4 `EB-2` 混合自举三区切分规范（Hybrid Self-Hosting Zone Split · `ADR-073`）
+
+依据 [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 所锁定的 **`EB-2` 边缘边界约束**，Gift 编译器自身的自举演进 **MUST** 遵循严格的三区混合职责切分（Hybrid Self-Hosting Zone Split），不得为追求单一区域自举而放宽 Zone A 终止性或零堆分配红线，亦不得将宿主 I/O 或外部求解器逻辑渗入纯验证核心：
+
+| 自举分区 | 逻辑模块域 | 目标代码占比 | 编译器自举职责边界 | 强制静态与运行时约束 |
+| :--- | :--- | :---: | :--- | :--- |
+| **Zone A** | `core_m0` | 约 **60%** | 纯词法扫描、无状态核心语法解析、双向类型/效应/所有权检查器、Maranget 穷尽性判定与 **Wall 2 `GFC1` 独立核验核心** | `#![no_std]`、零堆分配、16 KiB 静态栈红线、有界终止与逐比特确定性；严禁直接接触 FFI 或宿主 I/O |
+| **Zone B** | `dist_m2` | 约 **30%** | 递归 AST/CST/HIR 图结构管理、**Salsa 增量查询数据库**与 `GFI1` 早停调度、结构化诊断（`UnifiedDiagnostic` / MARCO MUS 最小不可满足核与修复建议） | 托管堆分配与递归表示，保持重放确定性；严禁直接调用原生 FFI 或 `unsafe` |
+| **Zone C** | `app_host` | 约 **10%** | 操作系统文件系统与进程 I/O、JSON-RPC 2.0 **LSP** 传输适配、有界外部 **SMT** 求解器进程池（Z3/cvc5）以及 **LLVM**/原生代码发射与链接桥接 | 唯一允许跨越宿主边界的区域；须满足 §4.2 `HostAdapterContract`、入站污点净化与 `catch_unwind` 防火墙 |
+
+- **单向依赖与零逆向污染**：自举编译器内部依赖流 **MUST** 保持 `app_host (Zone C) -> dist_m2 (Zone B) -> core_m0 (Zone A)` 单向无环；Zone A 核验逻辑 **MUST NOT** 反向依赖 Zone B 增量缓存或 Zone C 外部求解器实现，外部 SMT 输出仅可作为待检 `GFC1 v2` 证书递交至 Zone A 的 Wall 2 核验器。
+- **阶段映射与落地追溯**：各编译阶段到 `EB-2` 分区的具体映射见 [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) **§1.6**；v0.1 阶段最小可运行纵向主干的逐项验收标准见 [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md)。
+
 ---
 
 ## 5. 6 轴 24 图正交工程投影矩阵（6-Axis 24-Diagram Orthogonal Projection Matrix）
@@ -275,7 +290,7 @@ pub fn can_early_cutoff(old: &GiftInterfaceTuple, new: &GiftInterfaceTuple) -> b
 }
 ```
 
-- **早停生效条件**：若仅修改了函数内部实现（导致 `ast_hash` 变化），但 `sig_hash`、`effect_hash` 与 `proof_hash` 三者全部相等，则 `can_early_cutoff` 返回 `true`，所有下游依赖模块 **SHALL** 直接复用缓存的类型检查、Wall 2 证明与 Rust-0 代码生成结果，彻底截断级联重编译。
+- **早停生效条件**：若仅修改了函数内部实现（导致 `ast_hash` 变化），但 `sig_hash`、`effect_hash` 与 `proof_hash` 三者全部相等，则 `can_early_cutoff` 返回 `true`，所有下游依赖模块 **SHALL** 直接复用缓存的类型检查、Wall 2 证明与 Rust-0 代码生成结果，阻断级联重编译。
 - **耐久度与 `ModuleSlot` 间接层**：标准库与离线 sysroot 归入 `High` 耐久度层，活跃编辑源码归入 `Low` 耐久度层；跨文件引用通过 `ModuleSlot` 间接句柄解耦，避免单文件文本变更导致全图缓存失效。
 
 ---
@@ -311,11 +326,11 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 ## 10. 构建与合规性验证门禁清单
 
-任何提交至 Gift 单仓的架构变更 **MUST** 通过以下工程门禁（实时门禁指标与状态汇总于 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)）：
+任何提交至 Gift 单仓的架构变更 **MUST** 通过以下工程门禁（实时门禁指标与状态汇总于 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)，v0.1 纵向单主干验收项见 [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md)）：
 
 1. **安全与 SSOT 卫生门禁**：全工作区现役 Rust crate 零 `unsafe`（`#![forbid(unsafe_code)]`），`python3 scripts/check_ssot.py` 全项通过，`giftc doctor` 返回 `overall_healthy: true`，`giftc docs-sync --verify-ssot .` 返回 `IN_SYNC` 且 `broken_active_links == 0`。
 2. **深度静态与单主干门禁**：目标工程通过 `giftc check <file.gift> --deep --sarif`，6 阶段检查零错误；生成的 Rust-0 与 `#![no_std]` 产物通过实机 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings`（零 `#[allow]`、零 `dyn`、10,000 bps 质量审计，详见 [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) **§6.4**）。
-3. **证明无洞门禁**：所有交付 `GFC1` 证明包通过 `giftc verify <proof.gfc1.json>`，零 `TrustHole`。
+3. **证明无洞与分区隔离门禁**：所有交付 `GFC1` 证明包通过 `giftc verify <proof.gfc1.json>`，零 `TrustHole`；自举分区模块严格遵守 **§4.4** `EB-2` 边界与 `ADR-073` 单向依赖规则。
 4. **图谱与构建可复现门禁**：`giftc project` 完整产出 24 张原生 `<svg>` 与 10 份标准导出物，`giftc repro` 产出的构建摘要在相同 `SOURCE_DATE_EPOCH` 下逐字节一致。
 
 ---
@@ -324,8 +339,9 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 遵循正交四层信息架构，本文档不复写归属 `docs/spec/` 的形式化语言理论、16 格证明矩阵或 Token 经济学主表，仅锁定工程边界归属：
 
-- **语言宪法、冻结数值与诚实边界（`HB-01`–`HB-08`）**：唯一归属 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md) 与 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（P-1 零重载 22 词拐点）。
+- **语言宪法、冻结数值与诚实边界（`HB-01`–`HB-08`）**：唯一归属 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)（P-1 零重载 22 词拐点）与 [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)（边缘边界锁定、`EB-2` 混合自举分区与字典序帕累托理论）。
 - **形式化语言理论、16 格证明矩阵（`G-01`–`G-20`）、30 门理论（`T-01`–`T-30`）与 Token 经济学**：唯一归属 [`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](../spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)（词法与静态语义细节分别见 [`M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md)、[`M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md) 与 [`M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md)）。
+- **v0.1 纵向单主干落地清单**：唯一归属 [`V01_VERTICAL_SPINE_CHECKLIST.md`](./V01_VERTICAL_SPINE_CHECKLIST.md)。
 - **子系统落地层级边界**：
   - **`[Tier-A]` 现役主干子系统（`ALG-01`–`ALG-18`）**：覆盖词法/CST/格式化、Kahn 链接、双向 Rank-1 HM、Maranget 决策树、按需单态化、模板多面体/VCGen/Wall 2 `GFC1`、量纲代数、QuickXplain/MARCO MUS、MVS-2A 借用、静态栈红线、静态效应证据与 IFC/Zone C 门禁、Salsa/`GFI1`/`GFTSPAN1` 与三路差分模糊测试（实机指标见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)）。
   - **`[Tier-B]` v1.1 宿主/运维扩展子系统（`ALG-19`–`ALG-26`）**：ABI 布局钉死与跨区 FFI 封送、`GFTSPAN1`→DWARF/PDB 调试投影、能力有界 PubGrub + Merkle `gift.lock v2`、Zone B/C 可失败分配与 `MemoryBudget`、全链路 `SchemaLens` 墓碑演化、IFC 安全零分配遥测与 `traceparent` 透传、3 路 DDC 自举门禁、确定性 WAL 回放与彩虹纪元热切换。

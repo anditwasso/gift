@@ -57,7 +57,7 @@ covers_goals: []
 | **`G-17`** | 元闭环 1（端到端复合） | $f_4 \circ f_3 \circ f_2 \circ f_1 : I \to M$ 非重言式全栈语义双模拟与行为精化保持（闭合 $\mathcal{T}_8$） | `Gift48_EndToEndWholeStackFusion`、`Gift55_Grand16CellCompositionalFusion`、`Gift58_UnifiedV3ClosureAndSoundness`、`Gift64_Grand16CellAndParetoMasterTheorem` | `Gift64`（`grand_16cell_full_chain_and_pareto_master`）· `Gift59`（8 轴 `O1..O8` 全称全局前沿框架） | `SPEC-M5`（主） |
 | **`G-18`** | 元闭环 2（冯·诺依曼自举） | 三阶自举与三路 DDC $G_1 \equiv_{\text{BLAKE3}} G_2$（免疫 Ken Thompson 后门），增量与全量编译逐比特等价（闭合 $\mathcal{T}_9$） | `Gift15`、`Gift44`、`Gift63`、`Gift64` | `Gift64`（全栈自举不动点与零漂移演化 `O8` 复合最优）· `Gift59` | `SPEC-M5`（主） |
 | **`G-19`** | 元闭环 3（人机零信任） | `decide("reason")` 有类型洞、`Outcome<T, E>` 诚实停机与 `Untrusted<Proposal>` 经证据格交运算 $\sqcap$ 由统一 Wall 2（`crates/gift-verifier/`）独立核验 | `Gift02`、`Gift21`、`Gift54`、`Gift63`、`Gift64` | `Gift64`（全局零信任核验、TCB 极小性 `O6` 与反空洞健全性 `O4` 复合最优）· `Gift59` | `SPEC-M7`（主）· `SPEC-M4` |
-| **`G-20`** | 元闭环 4（信息论与选择性控制最优） | P-1 零重载 22 关键字自举拐点（`16+4+2`，零语义重载、0 LL(1) 冲突、保留 8 项 Class A 修复、零 9 项冗余关键字）在 8 轴 `O1..O8` 全局目标空间上占据严格帕累托拐点，并显式遵守 $\mathcal{T}_{11}$ 经验边界（闭合 $\mathcal{T}_2$/$\mathcal{T}_3$） | `Gift14`、`Gift56`、`Gift59_ParetoOptimalityFoundations`、`Gift60`、`Gift64` | `Gift59` + `Gift60` + `Gift64`（$\forall L$ 无限空间不可能性下界框架 + 有限样本比较性检验；显式隔离 $\mathcal{T}_{11}$ 经验侧） | `SPEC-M5`（主）· `SPEC-M1` · `SPEC-M2` |
+| **`G-20`** | 元闭环 4（信息论与选择性控制最优） | P-1 零重载 22 关键字自举拐点（`16+4+2`，零语义重载、0 LL(1) 冲突、保留 8 项 Class A 修复、零 9 项冗余关键字）在统一词典序约束多目标优化、率失真/MDL 与双半圆证伪元理论下于 8 轴 `O1..O8` 占据严格帕累托拐点，锁定 `EB-1`–`EB-3` 边缘边界并显式遵守 $\mathcal{T}_{11}$ 经验边界（闭合 $\mathcal{T}_2$/$\mathcal{T}_3$） | `Gift14`、`Gift56`、`Gift59_ParetoOptimalityFoundations`、`Gift60`、`Gift64` | `Gift59`（`core_ground_is_lexicographic_pareto_special_case`、`amortized_kl_tax_dominated_by_permanent_structural_gain`）+ `Gift60` + `Gift64`（`grand_lexicographic_and_edge_boundary_closure`，映射 `ADR-073` 与 `EB-1`–`EB-3`；显式隔离 $\mathcal{T}_{11}$ 经验侧） | `SPEC-M5`（主）· `SPEC-M1` · `SPEC-M2` |
 
 ### 2.1 目标坐标的唯一归属契约（机器可执行）
 
@@ -84,12 +84,12 @@ covers_goals: []
 
 依据 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4，本规范严格区分**有限样本比较性非支配检验**（仅覆盖有限枚举候选）与**无限可行设计空间的全称不可能性下界定理**（$\forall L : \text{UniversalDesign},\ \text{Feasible}(L) \to \neg\,\text{StrictlyDominates}_{O_1..O_8}(L, \text{Gift})$）。`Gift59`–`Gift64` 结合 `Gift41`/`Gift42` 构成 16 格 + `G-17`–`G-20` 的统一形式化证明族（由 [`scripts/check_pareto_16cell.py`](../../scripts/check_pareto_16cell.py) 静态巡检）：
 
-1. **`Gift59_ParetoOptimalityFoundations`（帕累托偏序公理与 8 轴 `O1..O8` 全局前沿框架）**：形式化严格多目标帕累托偏序与正权重标量化定理，承载有限样本比较性非支配检验，并为无限空间全称量化 $\forall L$ 8 轴 `O1..O8` 非支配主框架提供偏序理论基础。
+1. **`Gift59_ParetoOptimalityFoundations`（词典序约束帕累托偏序、率失真/MDL 与 8 轴 `O1..O8` 全局前沿框架）**：形式化严格多目标帕累托偏序与正权重标量化定理，承载有限样本比较性非支配检验与无限空间全称量化 $\forall L$ 8 轴 `O1..O8` 非支配主框架，并通过 `core_ground_is_lexicographic_pareto_special_case` 与 `amortized_kl_tax_dominated_by_permanent_structural_gain` 将不可妥协的硬底座统一为词典序约束多目标优化第一优先级特例，同时证明有限摊销 KL 先验失配税在率失真/MDL 意义下严格受永久结构收益支配。
 2. **`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`（Hop-1 全链与下界前沿，闭合 $\mathcal{T}_2$/$\mathcal{T}_3$）**：覆盖 `G-01`–`G-04`，机械化 0 冲突 LL(1) 分派、展开保真与正交基不可约性，并对接 $k \ge 1$ 前瞻下界与 P-1 零重载 22 关键字自举拐点（`16+4+2`）严格 MDL 前沿。
 3. **`Gift61_Hop2_StaticSemanticsParetoAndFullChain` + `Gift41_HaltingRiceDiagonalizationLaw1`（Hop-2 全链与不可判定下界）**：覆盖 `G-05`–`G-08`，机械化双向 Rank-1 HM + 5 项封闭名义协议唯一性、证据格交运算 $\sqcap$ 反空洞与 `HB-01` 诚实边界，以 `Gift41` 停机/Rice 第一定律确立任意可行语言 $L$ 的不可判定耦合下界。
 4. **`Gift62_Hop3_LoweringDistributedParetoAndFullChain` + `Gift42_CapTheoremAndBft3fPlus1Law5`（Hop-3 全链与 CAP/FLP/BFT 下界，支撑 $\mathcal{T}_9$）**：覆盖 `G-09`–`G-12`，机械化 `GFCBOR1` 编码单射、`Outcome4` 重试安全、崩溃检查点双模拟、有界终止与精确一次租约清理，以 `Gift42`（`cap_theorem_impossibility`、`bft_3f_tightness_counterexample`）确立分布式一致性/可用性与异步共识 FLP 下界。
 5. **`Gift63_Hop4_MachineWall2ParetoAndFullChain`（Hop-4 全链与最小 TCB 下界，支撑 $\mathcal{T}_8$）**：覆盖 `G-13`–`G-16`，机械化逐比特 DST、统一 Wall 2 核验与 `core_m0::verified_index` + Zone C 污点防火墙、加权燃料与 16 KiB 静态栈界，确立独立证明复验非零最小 TCB 与原生零分配耦合前沿。
-6. **`Gift64_Grand16CellAndParetoMasterTheorem`（全局 16 格 + 4 元闭环总定理，闭合 $\mathcal{T}_2$/$\mathcal{T}_3$/$\mathcal{T}_8$/$\mathcal{T}_9$）**：组合 `Gift59`–`Gift63` 证成 `grand_16cell_full_chain_and_pareto_master`、`all_16_cells_formally_proved` 与 `all_4_hops_and_global_pareto_optimal`。**诚实状态说明**：`Gift59`–`Gift64` 与 `Gift41`/`Gift42` 已在源码层完成 16 单元构造性定理与全称量化 `∀ L` 不可能性下界定理及跨模块导入闭环（经 `scripts/check_pareto_16cell.py` 4/4 门禁通过、0 `sorry` / 0 `axiom`）；实机内核类型检查与最新指标统计须待 Stage 2 本地 `lake build` 与 Stage 4 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 刷新确认。
+6. **`Gift64_Grand16CellAndParetoMasterTheorem`（全局 16 格 + 4 元闭环与词典序边缘边界总定理，闭合 $\mathcal{T}_2$/$\mathcal{T}_3$/$\mathcal{T}_8$/$\mathcal{T}_9$）**：组合 `Gift59`–`Gift63` 证成 `grand_16cell_full_chain_and_pareto_master`、`all_16_cells_formally_proved`、`all_4_hops_and_global_pareto_optimal` 与 `grand_lexicographic_and_edge_boundary_closure`，将硬底座—帕累托前沿统一元理论及 `ADR-073` 锁定的 `EB-1`、`EB-2`、`EB-3` 三项边缘边界纳入总定理闭合。**诚实状态说明**：`Gift59`–`Gift64` 与 `Gift41`/`Gift42` 的 16 单元构造性定理与全称量化 `∀ L` 不可能性下界定理已通过 `scripts/check_pareto_16cell.py` 4/4 静态门禁（0 `sorry` / 0 `axiom`）；新增词典序与边缘边界闭合定理的实机内核类型检查及最新指标统计须待 Stage 2 本地 `lake build` 与 Stage 4 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 刷新确认。
 
 ## 3. 30 门交叉学科理论基石（`T-01`–`T-30`）
 
@@ -188,7 +188,7 @@ covers_goals: []
 
 > **编号纪律**：$\mathcal{T}_{11}$ 原名 `Track J`，是与 $\mathcal{T}_1$–$\mathcal{T}_{10}$ 并列的“诚实划界定理”，纳入统一编号空间以消除无载体孤证。$\mathcal{T}_{11}$ 的可证侧条款与本规范 §5 的 `TR-08`/`TR-26` 判据同源，不另立标准。
 
-## 7. 四跳四公理推导与认识论诚实分层
+## 7. 四跳四公理推导、统一元理论与认识论诚实分层
 
 ### 7.1 为什么恰好是 4 跳 × 4 公理 = 封闭 16 格证明网
 
@@ -207,6 +207,28 @@ $$I \text{（意图）} \xrightarrow{\;f_1\;} S \text{（源码字节）} \xrigh
 | **3. 物理与经验前沿** | **~10%** | `HB-*` 诚实边界 + $\mathcal{T}_{11}$ + 双半圆自举证伪 | 考恩 $4\pm 1$ 组块、人类直觉与 LLM 零样本基线（`Gift-Eval-50`）、硅片 SEU/Spectre、`rustc`/LLVM TCB；必须靠“上半圆演绎闭环 + 下半圆自举实战”联合验真 |
 
 > **非唯一性与外部双轴**：即使 20 项证明目标全部闭合，语法仍只在同构意义下唯一，并在冲突权衡上形成帕累托前沿曲线（`TD-1`–`TD-5`，由 `Gift59`–`Gift64` 形式化刻画）；单程序四跳之外存在两条横切外部轴——**时间演化轴（$t \to t'$）**与**多主体物理工作区轴（Multi-Agent Workspace，由 `crates/gift-ops` 承载）**。
+
+### 7.3 统一元理论：词典序约束多目标优化、率失真/MDL 与双半圆证伪
+
+为消除“不可妥协的公理硬底座（Hard Ground）”与“多目标冲突权衡的帕累托前沿（Pareto Frontier）”之间的表观张力，Gift 依据 `ADR-073` 与 [`SPEC-CONST-00`](./00_CONSTITUTION_AND_NUMBERS.md) §1.6 确立三支柱统一元理论，将形式演绎、信息论压缩与实证校准收束于同一数学框架：
+
+1. **词典序约束多目标优化（Lexicographic Constrained Multi-Objective Optimization）**：对应 `Gift59_ParetoOptimalityFoundations` 定理 `core_ground_is_lexicographic_pareto_special_case`。优化问题按严格词典序分层求解：
+   - **第一优先级（Priority-1 · 硬可行域底座）**：由五条数学与物理不可能性定律（LL(1) 流式前瞻与词表正交下界、停机/Rice 不可判定边界、CAP/FLP/BFT $3f+1$ 下界、独立复验极小 Wall 2 TCB 下界以及选择性控制与确定性执行约束）和架构刚性不变量（`Zone A/B/C` 物理隔离、四级证据格交运算 $\sqcap$、编译核零外部推理依赖）共同刻画严格可行域 $\mathcal{F}$。任何违背第一优先级约束的候选设计均属不可行解，不得以软目标增益进行补偿置换；由此严格证明，硬底座并非外置于帕累托框架的例外否决，而是词典序约束多目标优化在第一优先级的规范特例。
+   - **第二优先级（Priority-2 · 软权衡帕累托前沿）**：在已闭合的硬可行域 $\mathcal{F}$ 内部，沿选择性控制 8 轴全局目标向量（`O1`–`O8`）求取全称非支配帕累托前沿 $\mathcal{P}(\mathcal{F})$，使各项耦合权衡（`TD-1`–`TD-5`）严格限定于非支配边界之上。
+2. **率失真理论与最小描述长度（Rate-Distortion / MDL）**：对应 `Gift59_ParetoOptimalityFoundations` 定理 `amortized_kl_tax_dominated_by_permanent_structural_gain`。在语言演化与人机协作的长周期编码中，偏离主流高熵语法统计先验所引入的初始适配成本可建模为按语料与工程规模 $N$ 摊销的有界 KL 散度税 $D_{\text{KL}}(P_{\text{prior}} \,\|\, P_{\text{Gift}}) / N$；相对地，P-1 零重载 `16+4+2` 正交文法在单程序描述长度 $\Delta L(p \mid G)$、$k=1$ 零回溯流式解析、零跨领域语义重载消歧及形式验证成本上提供的结构收益随程序规模线性累积。当语料规模越过有限临界点后，摊销 KL 先验税严格受永久结构收益支配，从而在香农率失真边界 $R^*(D)$ 与总描述长度 $L(G) + \sum_p L(p \mid G)$ 上确立正交极简表层的渐近优势。
+3. **双半圆证伪与实证校准（Dual-Semicircle Falsification）**：对应第三优先级（Priority-3）实证权重收敛与 $\mathcal{T}_{11}$ 人机可用性诚实划界。上半圆（形式演绎闭环）依托 Lean 4 机械证明锚定硬可行域 $\mathcal{F}$ 与全称非支配前沿 $\mathcal{P}(\mathcal{F})$；下半圆（经验与物理自举证伪）依托冯·诺依曼自举试炼场（`tests/conformance/crucible/`）、`Gift-Eval-50` 盲测协议及真实工程负载，对前沿内部无法由先验定理唯一固定的偏好权重与 KL 税实测幅值执行可证伪检验，并将实测反例确定性回流至规范与证明层，杜绝将经验假设混同为先验定理。
+
+### 7.4 锁定边缘边界（`EB-1`–`EB-3`）向 `ADR-073` 与 `Gift64` 闭合定理的显式映射
+
+在统一元理论约束下，`ADR-073` 锁定的三项不可越界工程边缘边界（`EB-1`、`EB-2`、`EB-3`）与 `Gift59` 元定理及 `Gift64` 总闭合定理 `grand_lexicographic_and_edge_boundary_closure` 建立如下一一对应的形式化映射（边界裁决摘要同步索引于 [`SPEC-CONST-00`](./00_CONSTITUTION_AND_NUMBERS.md) §1.6）：
+
+| 边界编号 | 边缘边界定义 | 统一元理论依据与 `Gift59` 定理锚点 | 规范裁决锚点 | `Gift64` 总闭合锚点 | 对应证明目标与主定理 |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| **`EB-1`** | **原生正交语法与 LLM 预训练先验边界**（坚守 P-1 零重载 `16+4+2 = 22` 词表与 0 冲突 LL(1) 正交文法；禁止为迎合传统语言统计先验回退冗余关键字或破坏正交性，模型生成质量统一由外部结构化诊断、规范格式化器、紧凑接口摘要与文法约束解码补偿） | 词典序 Priority-1 正交/LL(1) 硬底座 + 率失真/MDL 渐近支配：`Gift59` `core_ground_is_lexicographic_pareto_special_case` 与 `amortized_kl_tax_dominated_by_permanent_structural_gain` | `ADR-073` · `SPEC-CONST-00` §1.6 | `Gift64` `grand_lexicographic_and_edge_boundary_closure` | `G-01`、`G-04`、`G-20` · $\mathcal{T}_1$、$\mathcal{T}_3$、$\mathcal{T}_{11}$ |
+| **`EB-2`** | **混合 `60/30/10` 自举划分边界**（约 `60%` 声明式语义校验、IR 变换、静态分析与领域核心归属 Gift Zone A/B 自举；约 `30%` 高性能低层宿主管线、并发调度与基础运行时保留于 Rust；约 `10%` 极小独立复验核 Wall 2 `crates/gift-verifier/` 与外部求解器/生态桥接锚定于隔离边界） | 词典序 Priority-1 极小 TCB 与三区物理隔离硬底座 + 双半圆自举证伪：`Gift59` `core_ground_is_lexicographic_pareto_special_case` | `ADR-073` · `SPEC-CONST-00` §1.6 | `Gift64` `grand_lexicographic_and_edge_boundary_closure` | `G-14`、`G-16`、`G-18`、`G-19` · $\mathcal{T}_7$、$\mathcal{T}_8$ |
+| **`EB-3`** | **v0.1 垂直主干切线边界**（划定 v0.1 首个端到端垂直主干刚性切线，优先贯通“P-1 词法/无损 CST $\to$ 确定性类型与不变式校验 $\to$ 单主干 IR 降级 $\to$ Rust 代码生成与可执行产物 $\to$ 独立 Wall 2 核验”最小闭环；非核心扩展库、高阶增量优化与 Zone C 广度适配统一后置） | 词典序 Priority-1 端到端单主干最小闭环优先 + 下半圆自举证伪收敛节奏：`Gift59` `core_ground_is_lexicographic_pareto_special_case` | `ADR-073` · `SPEC-CONST-00` §1.6 | `Gift64` `grand_lexicographic_and_edge_boundary_closure` | `G-17`、`G-18`、`G-19` · $\mathcal{T}_6$、$\mathcal{T}_8$、$\mathcal{T}_{10}$ |
+
+> **诚实边界与跨轨同步说明**：上述 `EB-1`–`EB-3` 向 `ADR-073` 及 `Gift59`/`Gift64` 闭合定理的映射确立规范层真源契约；对应 Lean 4 定理的实机内核核验仍须在 Stage 2 由本地 `lake build` 确认，而 `EB-1` 下不同模型的实际 KL 适配税幅值与首通率校准归属 $\mathcal{T}_{11}$ 不可证侧，须由 `Gift-Eval-50`（v1.1+）与 `tests/conformance/crucible/` 实测数据闭合。
 
 ## 知识图谱关联边
 

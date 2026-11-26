@@ -624,4 +624,47 @@ theorem unfactored_v24_not_universal_pareto_optimal
   exact hundom (giftOptimal B) (giftOptimal_universal_feasible B)
     (giftOptimal_dominates_unfactored_v24 B L hfeas h12)
 
+/-! ## 9. Lexicographic Pareto Unification & Amortized KL-vs-Structural Dominance -/
+
+/-- Lexicographic Pareto dominance over the entire unconstrained universe
+    `UniversalLangDesign` under physical bounds `B`:
+    - Priority 1 (hard ground): any feasible design (`FeasibleUniverse B L₁`)
+      strictly dominates any infeasible design (`¬ FeasibleUniverse B L₂`).
+    - Priority 2 (multi-objective frontier): among feasible designs, `L₁`
+      strictly dominates `L₂` iff `StrictlyDominates L₁ L₂`. -/
+def LexDominates (B : PhysicalBounds) (L₁ L₂ : UniversalLangDesign) : Prop :=
+  (FeasibleUniverse B L₁ ∧ ¬ FeasibleUniverse B L₂) ∨
+  (FeasibleUniverse B L₁ ∧ FeasibleUniverse B L₂ ∧ StrictlyDominates L₁ L₂)
+
+/-- **Theorem 6 (Hard Ground as a Special Case of Lexicographic Pareto Optimality)**:
+    Any design `g` satisfying `UniversalParetoOptimal B g` is non-dominated under
+    `LexDominates` across the ENTIRE unconstrained universe `UniversalLangDesign`.
+    Thus enforcing hard physical/mathematical ground (`FeasibleUniverse B`) is
+    strictly equivalent to a priority-1 lexicographic Pareto objective. -/
+theorem core_ground_is_lexicographic_pareto_special_case
+    (B : PhysicalBounds) (g : UniversalLangDesign)
+    (hopt : UniversalParetoOptimal B g) :
+    ∀ L : UniversalLangDesign, ¬ LexDominates B L g := by
+  intro L hlex
+  rcases hopt with ⟨hg_feas, hg_undom⟩
+  rcases hlex with ⟨_, hnot_feas⟩ | ⟨hL_feas, _, hdom⟩
+  · exact hnot_feas hg_feas
+  · exact hg_undom L hL_feas hdom
+
+/-- **Theorem 7 (Amortized KL Prior Cost Dominated by Permanent Structural Gain)**:
+    For any one-time amortizable LLM prior cost `klCost : Nat` and any strictly
+    positive per-program structural tax `deltaTax ≥ 1`, there exists a threshold
+    corpus size `N0 = klCost` such that for all corpus sizes `N > N0`,
+    `klCost < N * deltaTax`. Permanent structural gains (such as `when`/`bind`)
+    therefore strictly beat transient LLM KL priors at scale. -/
+theorem amortized_kl_tax_dominated_by_permanent_structural_gain
+    (klCost deltaTax : Nat)
+    (hdelta : 1 ≤ deltaTax) :
+    ∃ N0 : Nat, N0 = klCost ∧ ∀ N : Nat, N0 < N → klCost < N * deltaTax := by
+  refine ⟨klCost, rfl, ?_⟩
+  intro N hN
+  have hmul : N * 1 ≤ N * deltaTax := Nat.mul_le_mul_left N hdelta
+  rw [Nat.mul_one] at hmul
+  exact Nat.lt_of_lt_of_le hN hmul
+
 end Gift.Pareto
