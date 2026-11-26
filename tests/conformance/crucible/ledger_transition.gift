@@ -1,17 +1,17 @@
-// Self-Host Crucible #5: Account Ledger State Transition (ADR-071 Unified Syntax)
+// Self-Host Crucible #5: Account Ledger State Transition (14+3+2 Surgical Self-Hosting Syntax)
 // Demonstrates: real non-vacuous `always`/`keep`/`never` conservation invariants inside
-// `entity LedgerPair`, `Vault(..base, f: v)` record updates, algebraic `SettlementStatus`
+// `unit LedgerPair`, `Vault(..base, f: v)` record updates, algebraic `SettlementStatus`
 // and `LedgerError` sum types, `round(..., HalfEven)`, `within 100ms`, and `Outcome<T, E>`.
 
-use std.decimal.HalfEven
+bind std.decimal.HalfEven
 
-type SettlementStatus =
+unit SettlementStatus =
   | Pending
   | InProgress
   | Partial
   | Settled
 
-type LedgerError =
+unit LedgerError =
   | NonPositiveAmount(amount: Int)
   | NegativeBps(fee_bps: Int)
   | BpsCapExceeded(fee_bps: Int, cap: Int)
@@ -21,22 +21,24 @@ type LedgerError =
   | InvalidInstallments(count: Int)
   | AuditFailed(reason: Text)
 
-type Vault = {
+unit Vault(
   owner: Text,
   balance: Int,
   frozen: Bool,
   nonce: Int,
-  always balance >= 0 && nonce >= 0,
+) {
+  always balance >= 0 && nonce >= 0
 }
 
-type TransferOrder = {
+unit TransferOrder(
   amount: Int,
   fee_bps: Int,
   memo: Text,
-  always amount > 0 && 0 <= fee_bps && fee_bps <= 1000,
+) {
+  always amount > 0 && 0 <= fee_bps && fee_bps <= 1000
 }
 
-type LedgerReceipt = {
+unit LedgerReceipt(
   src_owner: Text,
   dst_owner: Text,
   src_balance: Int,
@@ -45,10 +47,10 @@ type LedgerReceipt = {
   total_supply: Int,
   settled_nonce: Int,
   status: SettlementStatus,
-}
+)
 
 port AuditLog {
-  fn emit_entry(
+  decide emit_entry(
     from: Text,
     to: Text,
     amount: Int,
@@ -57,7 +59,7 @@ port AuditLog {
   ) -> Outcome<(), LedgerError>
 }
 
-entity LedgerPair {
+unit LedgerPair {
   src: Vault
   dst: Vault
   fee_pool: Int = 0
@@ -71,20 +73,20 @@ entity LedgerPair {
   keep !old(src.frozen) || src.balance == old(src.balance)
   never src.balance < 0 || dst.balance < 0 || fee_pool < 0
 
-  fn _compute_fee(amount: Int, fee_bps: Int) -> Outcome<Int, LedgerError> {
+  decide _compute_fee(amount: Int, fee_bps: Int) -> Outcome<Int, LedgerError> {
     check amount > 0 else { Err(.NonPositiveAmount(amount: amount))? }
     check fee_bps >= 0 else { Err(.NegativeBps(fee_bps: fee_bps))? }
     check fee_bps <= 1000 else { Err(.BpsCapExceeded(fee_bps: fee_bps, cap: 1000))? }
     Ok(round(amount * fee_bps / 10000, HalfEven))
   }
 
-  fn apply_transfer(order: TransferOrder) -> Outcome<LedgerReceipt, LedgerError> {
+  decide apply_transfer(order: TransferOrder) -> Outcome<LedgerReceipt, LedgerError> {
     check !src.frozen else { Err(.VaultFrozen(owner: src.owner))? }
     check !dst.frozen else { Err(.VaultFrozen(owner: dst.owner))? }
     check src.owner != dst.owner else { Err(.SelfTransfer(owner: src.owner))? }
 
-    let fee = _compute_fee(order.amount, order.fee_bps)?
-    let total_debit = order.amount + fee
+    bind fee = _compute_fee(order.amount, order.fee_bps)?
+    bind total_debit = order.amount + fee
     check src.balance >= total_debit else {
       Err(.InsufficientFunds(available: src.balance, required: total_debit))?
     }
@@ -110,7 +112,7 @@ entity LedgerPair {
     ))
   }
 
-  fn settle_installments(
+  decide settle_installments(
     unit_amount: Int,
     installments: Int,
   ) -> Outcome<LedgerReceipt, LedgerError> {
@@ -123,7 +125,7 @@ entity LedgerPair {
     status <- .InProgress
     for _ in 0..installments {
       check !src.frozen else { Err(.VaultFrozen(owner: src.owner))? }
-      if src.balance < unit_amount {
+      when src.balance < unit_amount {
         status <- .Partial
         break
       }
@@ -131,7 +133,7 @@ entity LedgerPair {
       dst <- Vault(..dst, balance: dst.balance + unit_amount)
     }
 
-    if status == .InProgress {
+    when status == .InProgress {
       status <- .Settled
     }
 

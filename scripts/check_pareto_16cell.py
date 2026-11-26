@@ -1,30 +1,38 @@
 #!/usr/bin/env python3
-"""Mechanical verification gate for the Gift 16-Cell Proof Matrix and Pareto Frontier.
+"""Static verification gate for the Gift 16-Cell Proof Matrix and Universal Pareto Frontier.
 
 Zero external dependencies (Python 3.8+ standard library only).
+Never invokes cargo, rustc, lean, or lake.
 
 Verifies four mechanical gates across the Gift monorepo:
-  1. All 64 Lean 4 leaf modules (`Gift01`..`Gift64`) exist under `proofs/lean4/Gift/`
-     with 0 `sorry` (including `sorryAx`), 0 `axiom`, 0 `admit`, 0 `partial` in code,
-     and 0 broken `Gift.*` imports.
-  2. All 6 Pareto/16-cell modules (`Gift59`..`Gift64`) exist and declare all 7
-     required master theorems:
-       - `giftV30_dominates_giftV24`
-       - `giftV30_global_pareto_optimal`
-       - `hop1_g04_pareto_optimal`
-       - `hop2_g08_pareto_optimal`
-       - `hop3_g12_pareto_optimal`
-       - `hop4_g16_pareto_optimal`
-       - `grand_16cell_full_chain_and_pareto_master`
-  3. Independently computes multi-objective Pareto dominance over the 6D Global
-     Design Space (`Rust`, `TypeScript`, `Go`, `OCaml`, `Lean4`, `GiftV24_Broken`,
-     `GiftV30_ADR071`) and all 4 Hop-level design spaces (`G-04`, `G-08`, `G-12`,
-     `G-16`), asserting mathematically that `GiftV30_ADR071` strictly dominates
-     `GiftV24_Broken` and sits strictly on every Pareto frontier (0 dominating
-     competitors).
-  4. Verifies `docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md` maps all 20 goals
-     (`G-01`..`G-20`) to `Gift*` modules and contains 0 stale `14 + 3 + 2`,
-     `<= 44`, or `三大不可约原语` claims.
+  1. Lean 4 64-Module Suite & Zero-Escape Audit:
+     All 64 leaf modules (`Gift01`..`Gift64`) exist under `proofs/lean4/Gift/`
+     with sorry=0 (including `sorryAx`), axiom=0, admit=0, partial=0, and
+     broken_imports=0 (skipping `--`, single-line `/-! ... -/`, and nested
+     `/- ... -/` comments plus string/char literals).
+  2. Universal forall-L Pareto & Proof Interconnection Check:
+     - `Gift59..Gift64` declare the exact universal theorems:
+       `giftOptimal_no_feasible_dominator`, `hop1_g04_pareto_optimal`,
+       `hop2_g08_pareto_optimal`, `hop3_g12_pareto_optimal`,
+       `hop4_g16_pareto_optimal`, `grand_16cell_full_chain_and_pareto_master`.
+     - `Gift42` declares `flp_async_consensus_impossible`.
+     - Proof interconnection imports hold:
+       `Gift61` imports `Gift41`; `Gift62` imports `Gift42`;
+       `Gift60..Gift63` import `Gift59`;
+       `Gift64` imports `Gift48` and `Gift58..Gift63`.
+     - Primary Pareto theorems do NOT rely (directly or transitively) on
+       finite 7-language `LangDesign` enums.
+  3. Surgical 14+3+2 Self-Hosting Grammar Symmetry:
+     - `docs/spec/ref/tokens.json` declares the exact 14+3+2 (+ contextual `in`)
+       keyword vocabulary with zero bloated ADR-071 keywords
+       (`pub`, `let`, `var`, `if`, `while`, `decreases`, `with_lease`,
+       `return`, `as`).
+     - Every keyword terminal in `docs/spec/ref/grammar.ebnf` matches
+       `docs/spec/ref/tokens.json`.
+  4. Proof Matrix Specification Coverage:
+     - `docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md` maps all 20 goals
+       (`G-01`..`G-20`) to `Gift01..Gift64`, all 8 global objectives
+       (`O1`..`O8`), Selective Control, and all 5 Impossibility Laws.
 
 Exits 0 iff all 4 gates pass; exits 1 otherwise.
 """
@@ -37,38 +45,145 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 
 # ---------------------------------------------------------------------------
 # Constants & Canonical Requirements
 # ---------------------------------------------------------------------------
 
-EXPECTED_LEAF_RANGE = range(1, 65)       # Gift01..Gift64
-PARETO_MODULE_RANGE = range(59, 65)      # Gift59..Gift64
+EXPECTED_LEAF_RANGE = range(1, 65)   # Gift01..Gift64
+PARETO_MODULE_RANGE = range(59, 65)  # Gift59..Gift64
 EXPECTED_GOALS: Tuple[str, ...] = tuple(f"G-{i:02d}" for i in range(1, 21))
 
-REQUIRED_THEOREMS: Tuple[str, ...] = (
-    "giftV30_dominates_giftV24",
-    "giftV30_global_pareto_optimal",
-    "hop1_g04_pareto_optimal",
-    "hop2_g08_pareto_optimal",
-    "hop3_g12_pareto_optimal",
-    "hop4_g16_pareto_optimal",
-    "grand_16cell_full_chain_and_pareto_master",
-)
-
-PROOF_MATRIX_REL = Path("docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md")
 LEAN_ROOT_REL = Path("proofs/lean4")
 LEAN_GIFT_REL = Path("proofs/lean4/Gift")
+TOKENS_JSON_REL = Path("docs/spec/ref/tokens.json")
+GRAMMAR_EBNF_REL = Path("docs/spec/ref/grammar.ebnf")
+PROOF_MATRIX_REL = Path("docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md")
 
+# Gate 2: Required universal theorems per owning Lean 4 module.
+REQUIRED_UNIVERSAL_THEOREMS: Tuple[Tuple[int, str], ...] = (
+    (59, "giftOptimal_no_feasible_dominator"),
+    (60, "hop1_g04_pareto_optimal"),
+    (61, "hop2_g08_pareto_optimal"),
+    (62, "hop3_g12_pareto_optimal"),
+    (63, "hop4_g16_pareto_optimal"),
+    (64, "grand_16cell_full_chain_and_pareto_master"),
+)
+REQUIRED_IMPOSSIBILITY_THEOREMS: Tuple[Tuple[int, str], ...] = (
+    (42, "flp_async_consensus_impossible"),
+)
+
+# Gate 2: Required module-to-module proof interconnection imports.
+REQUIRED_IMPORTS: Dict[int, Tuple[int, ...]] = {
+    60: (59,),
+    61: (41, 59),
+    62: (42, 59),
+    63: (59,),
+    64: (48, 58, 59, 60, 61, 62, 63),
+}
+
+# Gate 2: Finite 7-language enum symbols forbidden in primary Pareto proofs.
+FINITE_ENUM_SEED_SYMBOLS: FrozenSet[str] = frozenset(
+    {"LangDesign", "allLangDesigns", "langScore"}
+)
+
+# Gate 3: Surgical 14+3+2 (+ contextual `in`) keyword budget.
+FROZEN_GLOBAL_14: Tuple[str, ...] = (
+    "always",
+    "keep",
+    "never",
+    "when",
+    "else",
+    "check",
+    "match",
+    "for",
+    "port",
+    "bind",
+    "unit",
+    "decide",
+    "true",
+    "false",
+)
+CONTEXTUAL_3: Tuple[str, ...] = ("by", "within", "round")
+CONTEXTUAL_IN: str = "in"
+LOOP_DOMAIN_2: Tuple[str, ...] = ("break", "continue")
+
+EXPECTED_SURGICAL_KEYWORDS: Set[str] = (
+    set(FROZEN_GLOBAL_14)
+    | set(CONTEXTUAL_3)
+    | {CONTEXTUAL_IN}
+    | set(LOOP_DOMAIN_2)
+)
+
+FORBIDDEN_ADR071_KEYWORDS: Tuple[str, ...] = (
+    "pub",
+    "let",
+    "var",
+    "if",
+    "while",
+    "decreases",
+    "with_lease",
+    "return",
+    "as",
+)
+
+# Gate 4: 8 Global Objectives (O1..O8), Selective Control, and 5 Impossibility Laws.
+SUBSCRIPT_DIGITS = "₀₁₂₃₄₅₆₇₈₉"
+
+OBJECTIVE_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple(
+    (
+        f"O{i}",
+        re.compile(
+            rf"(?<![A-Za-z0-9_-])O(?:[-_]?{i}|{SUBSCRIPT_DIGITS[i]})(?![A-Za-z0-9_])"
+        ),
+    )
+    for i in range(1, 9)
+)
+
+RE_SELECTIVE_CONTROL = re.compile(
+    r"(?:selective\s+control|选择性控制)",
+    re.IGNORECASE,
+)
+
+IMPOSSIBILITY_LAW_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    (
+        "Law 1 (Halting / Rice / QF_NIA)",
+        re.compile(r"(?:Halting|Rice|QF_NIA|停机|不可判定)", re.IGNORECASE),
+    ),
+    (
+        "Law 2 (Specification-Intent Gap)",
+        re.compile(
+            r"(?:Spec(?:ification)?\s*[-–—]\s*Intent|Intent\s+Gap|规约\s*[-–—]\s*意图)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Law 3 (External Oracle Drift)",
+        re.compile(r"(?:Oracle|预言机)", re.IGNORECASE),
+    ),
+    (
+        "Law 4 (Hardware / Compiler TCB)",
+        re.compile(
+            r"(?:Hardware\s*/\s*rustc|Compiler\s+TCB|Hardware.*TCB|硬件\s*/\s*rustc|硬件.*TCB)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "Law 5 (CAP / FLP / Two-Generals / BFT)",
+        re.compile(r"(?:\bCAP\b|\bFLP\b|Two[- ]Generals|两将军)", re.IGNORECASE),
+    ),
+)
+
+# Shared regexes.
 RE_LEAF_MODULE = re.compile(r"^Gift(\d{2})_.*\.lean$")
 RE_IMPORT_GIFT = re.compile(
     r"^\s*import\s+(Gift(?:\.[A-Za-z0-9_']+)*)(?:\s|$)",
     re.MULTILINE,
 )
+RE_GIFT_NUM_IN_IMPORT = re.compile(r"(?:^|\.)Gift(\d{2})(?:_|$)")
 
-# Forbidden Lean 4 proof/totality escape hatches in code (after comment/string strip).
 RE_FORBIDDEN_SORRY = re.compile(r"(?<![A-Za-z0-9_'])(?:sorry|sorryAx)(?![A-Za-z0-9_'])")
 RE_FORBIDDEN_ADMIT = re.compile(r"(?<![A-Za-z0-9_'])admit(?![A-Za-z0-9_'])")
 RE_FORBIDDEN_PARTIAL = re.compile(r"(?<![A-Za-z0-9_'])partial(?![A-Za-z0-9_'])")
@@ -76,12 +191,19 @@ RE_FORBIDDEN_AXIOM = re.compile(
     r"(?:^|;)\s*(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|local|scoped)\s+)*axiom(?:\s|$)"
 )
 
-# Stale pre-ADR-071 claims forbidden in PROOF_MATRIX_16CELL_AND_30_THEORIES.md.
-STALE_SPEC_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
-    ("14 + 3 + 2", re.compile(r"14\s*\+\s*3\s*\+\s*2")),
-    ("<= 44", re.compile(r"(?:<=|\\le|≤)\s*44\b")),
-    ("三大不可约原语", re.compile(r"三大不可约原语")),
+RE_DECL_HEADER = re.compile(
+    r"^\s*(?:@\[[^\]]*\]\s*)*"
+    r"(?:(?:private|protected|noncomputable|local|scoped)\s+)*"
+    r"(theorem|lemma|def|abbrev|inductive|structure|class|instance)\s+"
+    r"([A-Za-z_][A-Za-z0-9_']*)",
+    re.MULTILINE,
 )
+RE_SECTION_BOUNDARY = re.compile(
+    r"^\s*(?:namespace|section|end)\b",
+    re.MULTILINE,
+)
+RE_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_']*")
+RE_LOWER_KW_TERMINAL = re.compile(r"^[a-z][a-z0-9_]*$")
 
 RE_GOAL_ROW = re.compile(
     r"^\|\s*(?:\*\*)?`?(G-(?:0[1-9]|1[0-9]|20))`?(?:\*\*)?\s*\|"
@@ -104,12 +226,13 @@ class GateResult:
 
 
 # ---------------------------------------------------------------------------
-# Lean 4 Lexing Helpers (Comment & String Stripping)
+# Lean 4 Lexing & Discovery Helpers
 # ---------------------------------------------------------------------------
 
 def strip_lean_comments_and_strings(source: str) -> str:
-    """Strip Lean 4 `--` line comments, nested `/- ... -/` block comments,
-    and double-quoted string literals while preserving exact line numbers."""
+    """Strip Lean 4 `--` line comments, single-line `/-! ... -/` and nested
+    `/- ... -/` block comments, double-quoted strings, and char literals while
+    preserving exact 1-indexed line numbers."""
     out: List[str] = []
     i = 0
     n = len(source)
@@ -151,6 +274,7 @@ def strip_lean_comments_and_strings(source: str) -> str:
                 while i < n and source[i] != "\n":
                     i += 1
             elif ch2 == "/-":
+                # Handles `/- ... -/`, `/-- ... -/`, and single-line `/-! ... -/`.
                 block_depth += 1
                 out.append(" ")
                 i += 2
@@ -158,6 +282,17 @@ def strip_lean_comments_and_strings(source: str) -> str:
                 in_string = True
                 out.append(" ")
                 i += 1
+            elif ch == "'" and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] in "_'")):
+                # Skip single-quoted character literals like `'"'` or `'\n'`.
+                if i + 2 < n and source[i + 1] == "\\" and i + 3 < n and source[i + 3] == "'":
+                    out.append(" ")
+                    i += 4
+                elif i + 2 < n and source[i + 1] != "\n" and source[i + 2] == "'":
+                    out.append(" ")
+                    i += 3
+                else:
+                    out.append(ch)
+                    i += 1
             else:
                 out.append(ch)
                 i += 1
@@ -186,6 +321,44 @@ def rel_posix(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
+def extract_imported_gift_nums(cleaned_lean: str) -> Set[int]:
+    """Extract all leaf module numbers (`GiftXX`) imported in a Lean 4 file."""
+    nums: Set[int] = set()
+    for m in RE_IMPORT_GIFT.finditer(cleaned_lean):
+        mod_name = m.group(1)
+        num_m = RE_GIFT_NUM_IN_IMPORT.search(mod_name)
+        if num_m:
+            nums.add(int(num_m.group(1)))
+    return nums
+
+
+def extract_lean_declarations(
+    cleaned_lean: str, rel_path: str
+) -> List[Tuple[str, str, int, str]]:
+    """Extract `(kind, name, lineno, body_text)` tuples for declarations in a
+    comment-stripped Lean 4 file."""
+    matches = list(RE_DECL_HEADER.finditer(cleaned_lean))
+    boundaries = sorted(
+        {m.start() for m in matches}
+        | {m.start() for m in RE_SECTION_BOUNDARY.finditer(cleaned_lean)}
+        | {len(cleaned_lean)}
+    )
+    decls: List[Tuple[str, str, int, str]] = []
+    for m in matches:
+        start = m.start()
+        end = len(cleaned_lean)
+        for b in boundaries:
+            if b > start:
+                end = b
+                break
+        kind = m.group(1)
+        name = m.group(2)
+        lineno = cleaned_lean[:start].count("\n") + 1
+        body = cleaned_lean[start:end]
+        decls.append((kind, name, lineno, body))
+    return decls
+
+
 # ---------------------------------------------------------------------------
 # Gate 1: All 64 Lean 4 Leaf Modules, Zero Forbidden Constructs & Imports
 # ---------------------------------------------------------------------------
@@ -206,7 +379,6 @@ def check_gate1_lean_modules(repo_root: Path) -> GateResult:
 
     all_gift_files, leaf_by_num = discover_lean_files(repo_root)
 
-    # Check Gift01..Gift64 existence and uniqueness.
     missing_nums = [n for n in EXPECTED_LEAF_RANGE if n not in leaf_by_num]
     duplicate_nums = {
         n: [rel_posix(p, repo_root) for p in paths]
@@ -218,7 +390,6 @@ def check_gate1_lean_modules(repo_root: Path) -> GateResult:
     for n, paths in duplicate_nums.items():
         violations.append(f"Duplicate Lean 4 leaf module Gift{n:02d}: {', '.join(paths)}")
 
-    # Scan all .lean files under proofs/lean4/Gift/ plus proofs/lean4/Gift.lean if present.
     scan_files = list(all_gift_files)
     umbrella = lean_root / "Gift.lean"
     if umbrella.is_file():
@@ -289,307 +460,381 @@ def check_gate1_lean_modules(repo_root: Path) -> GateResult:
 
 
 # ---------------------------------------------------------------------------
-# Gate 2: Gift59..Gift64 & Required Master Theorem Declarations
+# Gate 2: Universal forall-L Pareto & Proof Interconnection Check
 # ---------------------------------------------------------------------------
 
-def check_gate2_pareto_theorems(repo_root: Path) -> GateResult:
+def check_gate2_universal_pareto_and_interconnection(repo_root: Path) -> GateResult:
     _, leaf_by_num = discover_lean_files(repo_root)
     violations: List[str] = []
 
-    pareto_files: List[Path] = []
-    present_nums: List[int] = []
-    for n in PARETO_MODULE_RANGE:
-        paths = leaf_by_num.get(n, [])
-        if not paths:
-            violations.append(f"Missing Pareto/16-cell Lean 4 module: Gift{n:02d}_*.lean")
-        else:
-            present_nums.append(n)
-            pareto_files.extend(paths)
+    target_nums = sorted({42} | set(PARETO_MODULE_RANGE))
+    cleaned_by_num: Dict[int, List[Tuple[str, str]]] = {}
 
-    theorem_locations: Dict[str, List[str]] = {name: [] for name in REQUIRED_THEOREMS}
-    decl_patterns = {
-        name: re.compile(
+    for num in target_nums:
+        paths = leaf_by_num.get(num, [])
+        if not paths:
+            violations.append(f"Missing required Lean 4 module: Gift{num:02d}_*.lean")
+            cleaned_by_num[num] = []
+            continue
+        entries: List[Tuple[str, str]] = []
+        for p in sorted(paths):
+            raw = p.read_text(encoding="utf-8", errors="replace")
+            entries.append((rel_posix(p, repo_root), strip_lean_comments_and_strings(raw)))
+        cleaned_by_num[num] = entries
+
+    # 1. Verify exact required theorems in Gift59..Gift64 and Gift42.
+    all_required_theorems = REQUIRED_UNIVERSAL_THEOREMS + REQUIRED_IMPOSSIBILITY_THEOREMS
+    theorem_locations: Dict[str, List[str]] = {name: [] for _, name in all_required_theorems}
+
+    for mod_num, thm_name in all_required_theorems:
+        pattern = re.compile(
             r"^\s*(?:@\[[^\]]*\]\s*)*"
             r"(?:(?:private|protected|noncomputable|local|scoped)\s+)*"
             r"(?:theorem|lemma)\s+"
-            + re.escape(name)
+            + re.escape(thm_name)
             + r"(?:\s|:|\(|\{|\[|$)",
             re.MULTILINE,
         )
-        for name in REQUIRED_THEOREMS
-    }
-
-    for fpath in sorted(pareto_files):
-        raw = fpath.read_text(encoding="utf-8", errors="replace")
-        cleaned = strip_lean_comments_and_strings(raw)
-        rel = rel_posix(fpath, repo_root)
-        for thm_name, pattern in decl_patterns.items():
+        for rel, cleaned in cleaned_by_num.get(mod_num, []):
             for m in pattern.finditer(cleaned):
                 lineno = cleaned[: m.start()].count("\n") + 1
                 theorem_locations[thm_name].append(f"{rel}:{lineno}")
 
-    missing_theorems: List[str] = []
-    for thm_name in REQUIRED_THEOREMS:
         if not theorem_locations[thm_name]:
-            missing_theorems.append(thm_name)
             violations.append(
-                f"Missing required theorem declaration in Gift59..Gift64: `{thm_name}`"
+                f"Missing required theorem `{thm_name}` in Gift{mod_num:02d}"
             )
 
+    # 2. Verify proof interconnection imports.
+    import_report: Dict[str, Dict[str, object]] = {}
+    for mod_num, req_imports in sorted(REQUIRED_IMPORTS.items()):
+        actual_imports: Set[int] = set()
+        for _, cleaned in cleaned_by_num.get(mod_num, []):
+            actual_imports |= extract_imported_gift_nums(cleaned)
+        missing_imports = [r for r in req_imports if r not in actual_imports]
+        import_report[f"Gift{mod_num:02d}"] = {
+            "required": [f"Gift{r:02d}" for r in req_imports],
+            "found": [f"Gift{n:02d}" for n in sorted(actual_imports)],
+            "missing": [f"Gift{r:02d}" for r in missing_imports],
+        }
+        for req in missing_imports:
+            violations.append(
+                f"Missing proof interconnection import: Gift{mod_num:02d} must import Gift{req:02d}"
+            )
+
+    # 3. Verify primary Pareto theorems do NOT rely on finite 7-language `LangDesign` enums.
+    # Build declaration graph across Gift59..Gift64 and compute transitive taint from LangDesign.
+    decl_bodies: Dict[str, List[Tuple[str, int, Set[str]]]] = {}
+    for mod_num in PARETO_MODULE_RANGE:
+        for rel, cleaned in cleaned_by_num.get(mod_num, []):
+            for kind, name, lineno, body in extract_lean_declarations(cleaned, rel):
+                # Strip the declaration's own header name from its referenced identifier set.
+                header_match = RE_DECL_HEADER.match(body)
+                tail = body[header_match.end() :] if header_match else body
+                refs = set(RE_IDENT.findall(tail))
+                decl_bodies.setdefault(name, []).append((rel, lineno, refs))
+
+    tainted: Dict[str, str] = {sym: sym for sym in FINITE_ENUM_SEED_SYMBOLS}
+    changed = True
+    while changed:
+        changed = False
+        for decl_name, entries in decl_bodies.items():
+            if decl_name in tainted:
+                continue
+            for _, _, refs in entries:
+                hit = next((r for r in sorted(refs) if r in tainted), None)
+                if hit is not None:
+                    tainted[decl_name] = f"{decl_name} -> {tainted[hit]}"
+                    changed = True
+                    break
+
+    primary_theorem_names = [name for _, name in REQUIRED_UNIVERSAL_THEOREMS]
+    tainted_primary: Dict[str, str] = {}
+    for thm_name in primary_theorem_names:
+        if thm_name in tainted:
+            tainted_primary[thm_name] = tainted[thm_name]
+            violations.append(
+                f"Primary Pareto theorem `{thm_name}` relies on finite `LangDesign` enum "
+                f"(dependency chain: {tainted[thm_name]})"
+            )
+
+    found_theorems = sum(1 for locs in theorem_locations.values() if locs)
+    total_req_edges = sum(len(v) for v in REQUIRED_IMPORTS.values())
+    missing_edges = sum(
+        len(entry["missing"])  # type: ignore[arg-type]
+        for entry in import_report.values()
+    )
     passed = len(violations) == 0
-    found_theorems = len(REQUIRED_THEOREMS) - len(missing_theorems)
     summary = (
-        f"{len(present_nums)}/6 Pareto modules (Gift59..Gift64) found; "
-        f"{found_theorems}/{len(REQUIRED_THEOREMS)} required theorems declared"
+        f"{found_theorems}/{len(all_required_theorems)} universal/impossibility theorems declared; "
+        f"{total_req_edges - missing_edges}/{total_req_edges} interconnection imports verified; "
+        f"primary_langdesign_taint={len(tainted_primary)}"
     )
     return GateResult(
         gate_id=2,
-        name="Gift59..Gift64 Modules & Required Theorem Declarations",
+        name="Universal forall-L Pareto & Proof Interconnection Check",
         passed=passed,
         summary=summary,
         details={
-            "pareto_modules_found": [f"Gift{n:02d}" for n in present_nums],
             "theorem_locations": theorem_locations,
-            "missing_theorems": missing_theorems,
+            "import_interconnection": import_report,
+            "tainted_primary_theorems": tainted_primary,
         },
         violations=violations,
     )
 
 
 # ---------------------------------------------------------------------------
-# Gate 3: Independent Multi-Objective Pareto Optimality Engine
+# Gate 3: Surgical 14+3+2 Self-Hosting Grammar Symmetry
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True)
-class DesignSpace:
-    space_id: str
-    title: str
-    objectives: Tuple[str, ...]
-    # Map from candidate design name -> objective vector (higher is better on every axis).
-    vectors: Dict[str, Tuple[int, ...]]
+def strip_ebnf_comments(source: str) -> str:
+    """Strip nested `(* ... *)` EBNF comments while preserving line numbers."""
+    out: List[str] = []
+    i = 0
+    n = len(source)
+    depth = 0
+    while i < n:
+        ch = source[i]
+        ch2 = source[i : i + 2]
+        if depth > 0:
+            if ch2 == "(*":
+                depth += 1
+                i += 2
+            elif ch2 == "*)":
+                depth -= 1
+                i += 2
+            elif ch == "\n":
+                out.append("\n")
+                i += 1
+            else:
+                i += 1
+        else:
+            if ch2 == "(*":
+                depth += 1
+                out.append(" ")
+                i += 2
+            else:
+                out.append(ch)
+                i += 1
+    return "".join(out)
 
 
-CANDIDATES: Tuple[str, ...] = (
-    "Rust",
-    "TypeScript",
-    "Go",
-    "OCaml",
-    "Lean4",
-    "GiftV24_Broken",
-    "GiftV30_ADR071",
-)
-
-# 6D Global Design Space + 4 Hop-Level Design Spaces (G-04, G-08, G-12, G-16).
-# All dimensions are oriented for maximization on a [0, 100] integer scale so
-# exact integer arithmetic avoids any floating-point ambiguity.
-DESIGN_SPACES: Tuple[DesignSpace, ...] = (
-    DesignSpace(
-        space_id="global_6d",
-        title="6D Global Design Space",
-        objectives=(
-            "surface_orthogonality_ll1",
-            "formal_soundness_wall2",
-            "determinism_dst_replay",
-            "zero_cost_runtime_safety",
-            "cognitive_ergonomics",
-            "ecosystem_interop_maturity",
-        ),
-        vectors={
-            "Rust":           (45, 70, 55, 95, 50, 95),
-            "TypeScript":     (50, 35, 30, 30, 80, 98),
-            "Go":             (80, 30, 40, 65, 85, 92),
-            "OCaml":          (70, 65, 50, 70, 72, 75),
-            "Lean4":          (55, 98, 75, 45, 45, 55),
-            "GiftV24_Broken": (48, 78, 82, 84, 62, 60),
-            "GiftV30_ADR071": (96, 92, 96, 92, 88, 72),
-        },
-    ),
-    DesignSpace(
-        space_id="hop1_g04",
-        title="Hop 1 (I -> S, G-04) Surface & Parsing Optimality",
-        objectives=(
-            "ll1_zero_conflict_determinism",
-            "shannon_token_compactness",
-            "syntax_error_locality",
-            "delimiter_keyword_orthogonality",
-        ),
-        vectors={
-            "Rust":           (35, 60, 65, 55),
-            "TypeScript":     (30, 70, 60, 45),
-            "Go":             (82, 78, 80, 76),
-            "OCaml":          (58, 82, 62, 72),
-            "Lean4":          (40, 68, 55, 52),
-            "GiftV24_Broken": (42, 74, 70, 48),
-            "GiftV30_ADR071": (100, 92, 95, 98),
-        },
-    ),
-    DesignSpace(
-        space_id="hop2_g08",
-        title="Hop 2 (S -> T, G-08) Typing, Bitwidth & Verification Optimality",
-        objectives=(
-            "phase1_hm_decidability_speed",
-            "refinement_bitwidth_synthesis",
-            "incremental_salsa_cutoff",
-            "constructive_mus_diagnostics",
-        ),
-        vectors={
-            "Rust":           (82, 40, 78, 84),
-            "TypeScript":     (75, 20, 85, 74),
-            "Go":             (96, 15, 90, 70),
-            "OCaml":          (92, 35, 72, 68),
-            "Lean4":          (45, 96, 60, 58),
-            "GiftV24_Broken": (80, 76, 80, 72),
-            "GiftV30_ADR071": (94, 94, 92, 95),
-        },
-    ),
-    DesignSpace(
-        space_id="hop3_g12",
-        title="Hop 3 (T -> C, G-12) Core IR, Effects & Distributed Optimality",
-        objectives=(
-            "zero_cost_static_effect_evidence",
-            "crash_bisim_calm_safety",
-            "incremental_dbsp_efficiency",
-            "bidirectional_schema_lens",
-        ),
-        vectors={
-            "Rust":           (72, 48, 60, 35),
-            "TypeScript":     (30, 25, 45, 40),
-            "Go":             (45, 40, 50, 35),
-            "OCaml":          (78, 52, 55, 45),
-            "Lean4":          (65, 80, 40, 60),
-            "GiftV24_Broken": (80, 82, 78, 76),
-            "GiftV30_ADR071": (96, 95, 90, 92),
-        },
-    ),
-    DesignSpace(
-        space_id="hop4_g16",
-        title="Hop 4 (C -> M, G-16) Runtime, Memory & Wall-2 Bare-Metal Optimality",
-        objectives=(
-            "zero_alloc_perceus_reuse",
-            "bounded_16k_stack_guarantee",
-            "wall2_tcb_minimality",
-            "bit_exact_dst_replay",
-        ),
-        vectors={
-            "Rust":           (96, 70, 55, 60),
-            "TypeScript":     (20, 20, 25, 30),
-            "Go":             (55, 45, 45, 40),
-            "OCaml":          (60, 40, 50, 45),
-            "Lean4":          (72, 35, 95, 65),
-            "GiftV24_Broken": (82, 74, 68, 84),
-            "GiftV30_ADR071": (94, 96, 94, 98),
-        },
-    ),
-)
+def extract_ebnf_keywords(ebnf_source: str) -> Dict[str, List[int]]:
+    """Extract all lowercase-identifier keyword terminals (`'kw'` or `"kw"`)
+    from EBNF productions, mapping keyword -> sorted list of line numbers."""
+    cleaned = strip_ebnf_comments(ebnf_source)
+    kw_lines: Dict[str, List[int]] = {}
+    i = 0
+    n = len(cleaned)
+    line = 1
+    while i < n:
+        ch = cleaned[i]
+        if ch == "\n":
+            line += 1
+            i += 1
+        elif ch in ("'", '"'):
+            quote = ch
+            start_line = line
+            i += 1
+            buf: List[str] = []
+            while i < n and cleaned[i] != quote:
+                if cleaned[i] == "\\" and i + 1 < n:
+                    buf.append(cleaned[i + 1])
+                    i += 2
+                else:
+                    if cleaned[i] == "\n":
+                        line += 1
+                    buf.append(cleaned[i])
+                    i += 1
+            if i < n and cleaned[i] == quote:
+                i += 1
+            terminal = "".join(buf)
+            if RE_LOWER_KW_TERMINAL.match(terminal):
+                kw_lines.setdefault(terminal, []).append(start_line)
+        else:
+            i += 1
+    return {k: sorted(set(v)) for k, v in sorted(kw_lines.items())}
 
 
-def strictly_dominates(a: Sequence[int], b: Sequence[int]) -> bool:
-    """Return True iff `a` strictly Pareto-dominates `b`:
-    forall i, a[i] >= b[i] AND exists j, a[j] > b[j]."""
-    if len(a) != len(b):
-        raise ValueError(f"Dimension mismatch: {len(a)} vs {len(b)}")
-    return all(x >= y for x, y in zip(a, b)) and any(x > y for x, y in zip(a, b))
+def extract_tokens_json_keywords(data: Dict[str, object]) -> Tuple[Set[str], Dict[str, List[str]]]:
+    """Collect declared keyword lexemes from both categorized 14+3+2 arrays and
+    flat `keywords` / `tokens` entries in `tokens.json`."""
+    buckets: Dict[str, List[str]] = {}
+    all_kws: Set[str] = set()
+
+    for key in (
+        "frozen_global_keywords",
+        "contextual_keywords",
+        "loop_domain_keywords",
+        "keywords",
+    ):
+        val = data.get(key)
+        if isinstance(val, list):
+            items = [str(x) for x in val]
+            buckets[key] = items
+            all_kws.update(items)
+
+    tokens_list = data.get("tokens")
+    token_kws: List[str] = []
+    if isinstance(tokens_list, list):
+        for entry in tokens_list:
+            if not isinstance(entry, dict):
+                continue
+            cat = str(entry.get("category", "")).lower()
+            lex = entry.get("lexeme")
+            if "keyword" in cat and isinstance(lex, str) and lex:
+                token_kws.append(lex)
+                all_kws.add(lex)
+    if token_kws:
+        buckets["tokens_keyword_entries"] = token_kws
+
+    return all_kws, buckets
 
 
-def dominating_competitors(space: DesignSpace, target: str) -> List[str]:
-    """Return all candidates in `space` that strictly Pareto-dominate `target`."""
-    t_vec = space.vectors[target]
-    return [
-        name
-        for name, vec in space.vectors.items()
-        if name != target and strictly_dominates(vec, t_vec)
-    ]
-
-
-def pareto_frontier(space: DesignSpace) -> List[str]:
-    """Return all Pareto-optimal candidates in `space` (0 dominating competitors)."""
-    return [
-        name
-        for name in space.vectors
-        if not dominating_competitors(space, name)
-    ]
-
-
-def check_gate3_pareto_optimality() -> GateResult:
+def check_gate3_surgical_14_3_2_grammar_symmetry(repo_root: Path) -> GateResult:
+    tokens_path = repo_root / TOKENS_JSON_REL
+    ebnf_path = repo_root / GRAMMAR_EBNF_REL
     violations: List[str] = []
-    space_reports: Dict[str, Dict[str, object]] = {}
 
-    for space in DESIGN_SPACES:
-        # Structural integrity check: all 7 candidates present with matching arity.
-        dim = len(space.objectives)
-        missing_cands = [c for c in CANDIDATES if c not in space.vectors]
-        if missing_cands:
+    if not tokens_path.is_file():
+        violations.append(f"Missing spec file: {TOKENS_JSON_REL.as_posix()}")
+    if not ebnf_path.is_file():
+        violations.append(f"Missing spec file: {GRAMMAR_EBNF_REL.as_posix()}")
+    if violations:
+        return GateResult(
+            gate_id=3,
+            name="Surgical 14+3+2 Self-Hosting Grammar Symmetry",
+            passed=False,
+            summary="Missing required grammar/token spec file(s)",
+            violations=violations,
+        )
+
+    try:
+        tokens_data = json.loads(tokens_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return GateResult(
+            gate_id=3,
+            name="Surgical 14+3+2 Self-Hosting Grammar Symmetry",
+            passed=False,
+            summary=f"Invalid JSON in {TOKENS_JSON_REL.as_posix()}: {exc}",
+            violations=[f"JSON parse error in {TOKENS_JSON_REL.as_posix()}: {exc}"],
+        )
+
+    if not isinstance(tokens_data, dict):
+        return GateResult(
+            gate_id=3,
+            name="Surgical 14+3+2 Self-Hosting Grammar Symmetry",
+            passed=False,
+            summary=f"Top-level JSON object expected in {TOKENS_JSON_REL.as_posix()}",
+            violations=[f"Top-level JSON in {TOKENS_JSON_REL.as_posix()} is not an object"],
+        )
+
+    tokens_kws, buckets = extract_tokens_json_keywords(tokens_data)
+
+    # 1. Verify categorized 14+3+2 buckets when present.
+    if "frozen_global_keywords" in buckets:
+        fg = set(buckets["frozen_global_keywords"])
+        expected_fg = set(FROZEN_GLOBAL_14)
+        if fg != expected_fg:
+            missing = sorted(expected_fg - fg)
+            extra = sorted(fg - expected_fg)
             violations.append(
-                f"[{space.space_id}] Missing candidates: {', '.join(missing_cands)}"
+                f"tokens.json `frozen_global_keywords` mismatch (expected exact 14): "
+                f"missing={missing}, extra={extra}"
             )
-            continue
-
-        for name, vec in space.vectors.items():
-            if len(vec) != dim:
-                violations.append(
-                    f"[{space.space_id}] Candidate `{name}` has {len(vec)} dims, expected {dim}"
-                )
-
-        # Mathematical order sanity check: strict dominance is irreflexive and asymmetric.
-        names = list(space.vectors.keys())
-        for a in names:
-            if strictly_dominates(space.vectors[a], space.vectors[a]):
-                violations.append(f"[{space.space_id}] Irreflexivity failed for {a}")
-            for b in names:
-                if a != b and (
-                    strictly_dominates(space.vectors[a], space.vectors[b])
-                    and strictly_dominates(space.vectors[b], space.vectors[a])
-                ):
-                    violations.append(
-                        f"[{space.space_id}] Asymmetry failed for ({a}, {b})"
-                    )
-
-        # Core assertion 1: GiftV30_ADR071 strictly dominates GiftV24_Broken.
-        v30 = space.vectors["GiftV30_ADR071"]
-        v24 = space.vectors["GiftV24_Broken"]
-        dom_v24 = strictly_dominates(v30, v24)
-        if not dom_v24:
+    if "loop_domain_keywords" in buckets:
+        ld = set(buckets["loop_domain_keywords"])
+        expected_ld = set(LOOP_DOMAIN_2)
+        if ld != expected_ld:
+            missing = sorted(expected_ld - ld)
+            extra = sorted(ld - expected_ld)
             violations.append(
-                f"[{space.space_id}] GiftV30_ADR071 {v30} does NOT strictly dominate "
-                f"GiftV24_Broken {v24}"
+                f"tokens.json `loop_domain_keywords` mismatch (expected exact 2): "
+                f"missing={missing}, extra={extra}"
             )
-
-        # Core assertion 2: GiftV30_ADR071 has 0 dominating competitors (on Pareto frontier).
-        v30_dominators = dominating_competitors(space, "GiftV30_ADR071")
-        if v30_dominators:
+    if "contextual_keywords" in buckets:
+        ck = set(buckets["contextual_keywords"])
+        allowed_ck_3 = set(CONTEXTUAL_3)
+        allowed_ck_4 = set(CONTEXTUAL_3) | {CONTEXTUAL_IN}
+        if ck not in (allowed_ck_3, allowed_ck_4):
             violations.append(
-                f"[{space.space_id}] GiftV30_ADR071 is dominated by: "
-                f"{', '.join(v30_dominators)}"
+                f"tokens.json `contextual_keywords` mismatch (expected {sorted(allowed_ck_3)} "
+                f"or {sorted(allowed_ck_4)}, got {sorted(ck)})"
             )
 
-        # Core assertion 3: GiftV24_Broken is strictly off the Pareto frontier.
-        frontier = pareto_frontier(space)
-        if "GiftV24_Broken" in frontier:
+    # 2. Verify exact 14+3+2 (+ contextual `in`) union in tokens.json.
+    missing_surgical = sorted(EXPECTED_SURGICAL_KEYWORDS - tokens_kws)
+    extra_in_tokens = sorted(tokens_kws - EXPECTED_SURGICAL_KEYWORDS)
+    bloated_in_tokens = [kw for kw in FORBIDDEN_ADR071_KEYWORDS if kw in tokens_kws]
+
+    if missing_surgical:
+        violations.append(
+            f"tokens.json missing required 14+3+2 (+ contextual `in`) keyword(s): "
+            f"{', '.join(missing_surgical)}"
+        )
+    if bloated_in_tokens:
+        violations.append(
+            f"tokens.json contains forbidden bloated ADR-071 keyword(s): "
+            f"{', '.join(bloated_in_tokens)}"
+        )
+    non_bloated_extra = [kw for kw in extra_in_tokens if kw not in bloated_in_tokens]
+    if non_bloated_extra:
+        violations.append(
+            f"tokens.json contains unexpected extra keyword(s) outside 14+3+2 (+ `in`): "
+            f"{', '.join(non_bloated_extra)}"
+        )
+
+    # 3. Verify every keyword in grammar.ebnf matches tokens.json and contains 0 bloated keywords.
+    ebnf_text = ebnf_path.read_text(encoding="utf-8", errors="replace")
+    ebnf_kw_map = extract_ebnf_keywords(ebnf_text)
+    ebnf_kws = set(ebnf_kw_map.keys())
+
+    bloated_in_ebnf = [kw for kw in FORBIDDEN_ADR071_KEYWORDS if kw in ebnf_kws]
+    undeclared_in_ebnf = sorted(ebnf_kws - tokens_kws)
+    outside_surgical_in_ebnf = sorted(ebnf_kws - EXPECTED_SURGICAL_KEYWORDS)
+
+    for kw in bloated_in_ebnf:
+        lines_str = ",".join(str(ln) for ln in ebnf_kw_map[kw][:5])
+        violations.append(
+            f"grammar.ebnf contains forbidden bloated ADR-071 keyword `{kw}` (line {lines_str})"
+        )
+    for kw in undeclared_in_ebnf:
+        lines_str = ",".join(str(ln) for ln in ebnf_kw_map[kw][:5])
+        violations.append(
+            f"grammar.ebnf uses keyword `{kw}` (line {lines_str}) not declared in tokens.json"
+        )
+    for kw in outside_surgical_in_ebnf:
+        if kw not in bloated_in_ebnf and kw not in undeclared_in_ebnf:
+            lines_str = ",".join(str(ln) for ln in ebnf_kw_map[kw][:5])
             violations.append(
-                f"[{space.space_id}] GiftV24_Broken unexpectedly sits on Pareto frontier"
+                f"grammar.ebnf uses keyword `{kw}` (line {lines_str}) outside 14+3+2 (+ `in`)"
             )
-
-        space_reports[space.space_id] = {
-            "title": space.title,
-            "dimensions": dim,
-            "v30_dominates_v24": dom_v24,
-            "v30_dominating_competitors": v30_dominators,
-            "pareto_frontier": frontier,
-        }
 
     passed = len(violations) == 0
     summary = (
-        f"5/5 spaces verified (1 global 6D + 4 hop-level 4D); "
-        f"GiftV30_ADR071 strictly dominates GiftV24_Broken and has 0 dominating competitors"
-        if passed
-        else f"Pareto dominance verification failed with {len(violations)} violation(s)"
+        f"tokens.json={len(tokens_kws)} keywords (expected 20 = 14+3+2+`in`), "
+        f"bloated_in_tokens={len(bloated_in_tokens)}, "
+        f"grammar.ebnf={len(ebnf_kws)} keywords, "
+        f"bloated_in_ebnf={len(bloated_in_ebnf)}, "
+        f"undeclared_in_ebnf={len(undeclared_in_ebnf)}"
     )
     return GateResult(
         gate_id=3,
-        name="Independent Multi-Objective Pareto Optimality (Global 6D + 4 Hops)",
+        name="Surgical 14+3+2 Self-Hosting Grammar Symmetry",
         passed=passed,
         summary=summary,
-        details={"spaces": space_reports},
+        details={
+            "tokens_keywords_count": len(tokens_kws),
+            "tokens_keywords": sorted(tokens_kws),
+            "missing_surgical_keywords": missing_surgical,
+            "bloated_in_tokens": bloated_in_tokens,
+            "extra_in_tokens": extra_in_tokens,
+            "ebnf_keywords_count": len(ebnf_kws),
+            "ebnf_keywords": sorted(ebnf_kws),
+            "bloated_in_ebnf": bloated_in_ebnf,
+            "undeclared_in_ebnf": undeclared_in_ebnf,
+        },
         violations=violations,
     )
 
@@ -598,6 +843,20 @@ def check_gate3_pareto_optimality() -> GateResult:
 # Gate 4: PROOF_MATRIX_16CELL_AND_30_THEORIES.md Audit
 # ---------------------------------------------------------------------------
 
+def strip_yaml_frontmatter(markdown_text: str) -> str:
+    """Strip leading YAML frontmatter (`--- ... ---`) so frontmatter metadata
+    such as `cell: I1..I5->O1..O4` does not collide with body checks."""
+    if not markdown_text.startswith("---"):
+        return markdown_text
+    lines = markdown_text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return markdown_text
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            return "".join(lines[idx + 1 :])
+    return markdown_text
+
+
 def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
     doc_path = repo_root / PROOF_MATRIX_REL
     violations: List[str] = []
@@ -605,27 +864,26 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
     if not doc_path.is_file():
         return GateResult(
             gate_id=4,
-            name="16-Cell Proof Matrix Spec Alignment (G-01..G-20 & Zero Stale Claims)",
+            name="16-Cell Proof Matrix Spec Coverage (G-01..G-20, O1..O8, Selective Control, 5 Laws)",
             passed=False,
             summary=f"Spec file missing: {PROOF_MATRIX_REL.as_posix()}",
             violations=[f"Missing file: {PROOF_MATRIX_REL.as_posix()}"],
         )
 
-    text = doc_path.read_text(encoding="utf-8", errors="replace")
-    lines = text.splitlines()
+    raw_text = doc_path.read_text(encoding="utf-8", errors="replace")
+    body_text = strip_yaml_frontmatter(raw_text)
+    lines = raw_text.splitlines()
 
-    # 1. Verify all 20 goals (G-01..G-20) are mapped to Gift* modules in the table.
+    # 1. Verify all 20 goals (G-01..G-20) are mapped to Gift01..Gift64 in the table.
     goal_to_modules: Dict[str, List[str]] = {}
-    for lineno, line in enumerate(lines, start=1):
+    for line in lines:
         m = RE_GOAL_ROW.match(line)
         if not m:
             continue
         goal_id = m.group(1)
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        # Extract all GiftXX references from non-ID cells of the row.
         rest = " | ".join(cells[1:]) if len(cells) > 1 else ""
         refs = [f"Gift{num}" for num in RE_GIFT_MODULE_REF.findall(rest)]
-        # Deduplicate while preserving order.
         unique_refs = list(dict.fromkeys(refs))
         if goal_id in goal_to_modules:
             goal_to_modules[goal_id] = list(
@@ -654,38 +912,59 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
                         f"(expected Gift01..Gift64)"
                     )
 
-    # 2. Verify 0 stale pre-ADR-071 claims anywhere in the document.
-    stale_hits: Dict[str, int] = {label: 0 for label, _ in STALE_SPEC_PATTERNS}
-    for lineno, line in enumerate(lines, start=1):
-        for label, pattern in STALE_SPEC_PATTERNS:
-            if pattern.search(line):
-                stale_hits[label] += 1
-                violations.append(
-                    f"Stale claim [{label}] at {PROOF_MATRIX_REL.as_posix()}:{lineno}: "
-                    f"{line.strip()[:120]}"
-                )
+    # 2. Verify all 8 global objectives (O1..O8) are mapped in the document body.
+    found_objectives: List[str] = []
+    missing_objectives: List[str] = []
+    for label, pattern in OBJECTIVE_PATTERNS:
+        if pattern.search(body_text):
+            found_objectives.append(label)
+        else:
+            missing_objectives.append(label)
+            violations.append(
+                f"Missing global objective `{label}` in {PROOF_MATRIX_REL.as_posix()}"
+            )
+
+    # 3. Verify Selective Control is explicitly documented.
+    has_selective_control = bool(RE_SELECTIVE_CONTROL.search(body_text))
+    if not has_selective_control:
+        violations.append(
+            f"Missing `Selective Control` (`选择性控制`) coverage in {PROOF_MATRIX_REL.as_posix()}"
+        )
+
+    # 4. Verify all 5 Impossibility Laws are explicitly mapped.
+    found_laws: List[str] = []
+    missing_laws: List[str] = []
+    for label, pattern in IMPOSSIBILITY_LAW_PATTERNS:
+        if pattern.search(body_text):
+            found_laws.append(label)
+        else:
+            missing_laws.append(label)
+            violations.append(
+                f"Missing Impossibility Law `{label}` in {PROOF_MATRIX_REL.as_posix()}"
+            )
 
     mapped_count = len(EXPECTED_GOALS) - len(unmapped_goals)
-    total_stale = sum(stale_hits.values())
     passed = len(violations) == 0
     summary = (
-        f"{mapped_count}/20 goals (G-01..G-20) mapped to Gift* modules; "
-        f"stale_claims={total_stale} "
-        f"(14+3+2={stale_hits['14 + 3 + 2']}, "
-        f"<=44={stale_hits['<= 44']}, "
-        f"三大不可约原语={stale_hits['三大不可约原语']})"
+        f"{mapped_count}/20 goals (G-01..G-20) mapped; "
+        f"{len(found_objectives)}/8 global objectives (O1..O8); "
+        f"selective_control={'yes' if has_selective_control else 'no'}; "
+        f"{len(found_laws)}/5 impossibility laws"
     )
     return GateResult(
         gate_id=4,
-        name="16-Cell Proof Matrix Spec Alignment (G-01..G-20 & Zero Stale Claims)",
+        name="16-Cell Proof Matrix Spec Coverage (G-01..G-20, O1..O8, Selective Control, 5 Laws)",
         passed=passed,
         summary=summary,
         details={
             "mapped_goals_count": mapped_count,
             "unmapped_goals": unmapped_goals,
             "out_of_range_refs": out_of_range_refs,
-            "stale_hits": stale_hits,
-            "goal_to_modules": goal_to_modules,
+            "found_objectives": found_objectives,
+            "missing_objectives": missing_objectives,
+            "has_selective_control": has_selective_control,
+            "found_impossibility_laws": found_laws,
+            "missing_impossibility_laws": missing_laws,
         },
         violations=violations,
     )
@@ -699,8 +978,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     default_root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(
         description=(
-            "Mechanical verification gate for the Gift 16-Cell Proof Matrix "
-            "(Gift01..Gift64) and Multi-Objective Pareto Optimality Frontier."
+            "Pure-Python static verification gate for the Gift 16-Cell Proof Matrix "
+            "(Gift01..Gift64), Universal forall-L Pareto Frontier, and Surgical 14+3+2 Grammar."
         )
     )
     parser.add_argument(
@@ -723,8 +1002,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     results: List[GateResult] = [
         check_gate1_lean_modules(repo_root),
-        check_gate2_pareto_theorems(repo_root),
-        check_gate3_pareto_optimality(),
+        check_gate2_universal_pareto_and_interconnection(repo_root),
+        check_gate3_surgical_14_3_2_grammar_symmetry(repo_root),
         check_gate4_proof_matrix_doc(repo_root),
     ]
 
@@ -747,7 +1026,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
-        print("=== Gift 16-Cell Proof Matrix & Pareto Frontier Gate ===")
+        print("=== Gift 16-Cell Proof Matrix & Universal Pareto Gate ===")
         for r in results:
             tag = "PASS" if r.passed else "FAIL"
             print(f"[{tag}] Gate {r.gate_id}: {r.name}")

@@ -1,13 +1,17 @@
 -- @spec(SPEC-M4)
 -- @discipline Type-Theory/Verification
 -- @axis Hop2-FullChain-Pareto
-/-!
-# Gift61: Hop-2 Static Semantics Full Chain (G-05..G-08) & Pareto Optimality
 
-Self-contained Lean 4.36.0 formalization (pure Lean 4 core, zero imports,
-`autoImplicit = false`, `relaxedAutoImplicit = false`, `warningAsError = true`
-compatible) mechanizing all four Hop-2 static-semantics cells and Hop-2
-verification design-space Pareto optimality inside `namespace Gift.Hop2`:
+import Gift.Core.Gift41_HaltingRiceDiagonalizationLaw1
+import Gift.Integration.Gift59_ParetoOptimalityFoundations
+
+/-!
+# Gift61: Hop-2 Static Semantics Full Chain (G-05..G-08) & Universal Pareto Optimality
+
+Pure Lean 4.36.0 formalization (`autoImplicit = false`,
+`relaxedAutoImplicit = false`, `warningAsError = true`, zero Mathlib)
+mechanizing all four Hop-2 static-semantics cells and the universal
+infinite-space Hop-2 Pareto optimality theorem inside `namespace Gift.Hop2`:
 
 1. **G-05 (`hop2_g05_nominal_unique`)**: Closed nominal protocol set
    (`Eq`, `Ord`, `Hash`, `Codec`, `Add`) + RFC-2451 crate-ownership anchor
@@ -21,14 +25,15 @@ verification design-space Pareto optimality inside `namespace Gift.Hop2`:
    decision procedure (`Phase1_HM` always terminates decidably; `Phase2`
    decidably resolves linear/interval fragments and classifies `QF_NIA` as the
    honest `HB-01` boundary with zero false-accept).
-4. **G-08 (`hop2_g08_pareto_optimal`)**: Formal 4D Hop-2 verification design
-   space `(IdeSub50ms, ZeroFalseAccept, InvariantStrength, LowAnnotationTax)`
-   across `{dynamicNoVerify, pureHMNoProof, fullDepTypeSlow, giftV30TwoPhase}`
-   proving `giftV30TwoPhase` is strictly Pareto-optimal and uniquely satisfies
-   the Hop-2 production gate.
+4. **G-08 (`hop2_g08_pareto_optimal`)**: Universal infinite-space Hop-2
+   Pareto optimality theorem over all feasible `StaticLanguageDesign` points,
+   directly invoking `Gift41.three_valued_verifier_must_return_unknown`
+   (Fundamental Law #1: Halting/Rice undecidability) and cross-linked to
+   `Gift.Pareto.ParetoDominates` (`Gift59`), proving that `GiftSelectiveControl`
+   cannot be strictly dominated by any feasible static language design.
 
-All theorems are proved constructively with ZERO `sorry`, ZERO `axiom`,
-ZERO `admit`, and ZERO `partial`.
+All theorems are proved with ZERO `sorry`, ZERO `axiom`, ZERO `admit`,
+and ZERO `partial`.
 -/
 
 namespace Gift.Hop2
@@ -750,175 +755,323 @@ theorem hop2_g07_decidable_boundary :
   exact ⟨phase1HM_decidable_total, runPhase2_sound, runPhase2_linear_decidable,
     runPhase2_qfNia_honest_hb01⟩
 
-/-! ## Section 4: G-08 — Formal 4D Hop-2 Verification Design-Space Pareto Optimality -/
+/-! ## Section 4: G-08 — Universal Infinite-Space Hop-2 Pareto Optimality (Law #1) -/
 
-/-- The four candidate Hop-2 static-semantics & verification architectures. -/
-inductive Hop2Design where
-  | dynamicNoVerify
-  | pureHMNoProof
-  | fullDepTypeSlow
-  | giftV30TwoPhase
+/-- Abstract specification of an arbitrary static-semantics language design
+    in the infinite Hop-2 design space. Each boolean axis records whether the
+    design achieves the corresponding architectural capability:
+    - `turingComplete`: language embeds universal computation (`Gift41.ComputabilityModel`)
+    - `soundZeroFalseAccept`: static verifier has zero false-accept for semantic safety
+    - `decidableTotalCheck`: static verifier is a total terminating decision procedure
+    - `zeroMechanicalTax`: compiler automates mechanical plumbing (MVS-2A, effects, witnesses)
+    - `zeroIntentAnnotation`: programmer never supplies intent contracts or proof hints -/
+structure StaticLanguageDesign where
+  turingComplete       : Bool
+  soundZeroFalseAccept : Bool
+  decidableTotalCheck  : Bool
+  zeroMechanicalTax    : Bool
+  zeroIntentAnnotation : Bool
   deriving DecidableEq, Repr
 
-/-- 4D Hop-2 evaluation vector on a normalized `0..10` scale:
-    `(IdeSub50ms, ZeroFalseAccept, InvariantStrength, LowAnnotationTax)`. -/
-structure Hop2Score where
-  ideSub50ms        : Nat
-  zeroFalseAccept   : Nat
-  invariantStrength : Nat
-  lowAnnotationTax  : Nat
-  deriving DecidableEq, Repr
+/-- Gift's Selective Control static-semantics design point:
+    Turing-complete, sound with zero false-accept, decidable total static
+    checking (Phase-1 HM + decidable Phase-2 linear/interval core + honest
+    `HB-01` unknown boundary), zero mechanical annotation tax, and minimal
+    necessary human intent annotations (`zeroIntentAnnotation = false`). -/
+def GiftSelectiveControl : StaticLanguageDesign :=
+  { turingComplete       := true
+  , soundZeroFalseAccept := true
+  , decidableTotalCheck  := true
+  , zeroMechanicalTax    := true
+  , zeroIntentAnnotation := false }
 
-/-- Architectural 4D scores for each Hop-2 verification design point. -/
-def hop2Score : Hop2Design → Hop2Score
-  | .dynamicNoVerify =>
-    { ideSub50ms := 10, zeroFalseAccept := 0, invariantStrength := 0, lowAnnotationTax := 10 }
-  | .pureHMNoProof =>
-    { ideSub50ms := 10, zeroFalseAccept := 6, invariantStrength := 3, lowAnnotationTax := 9 }
-  | .fullDepTypeSlow =>
-    { ideSub50ms := 2, zeroFalseAccept := 10, invariantStrength := 10, lowAnnotationTax := 2 }
-  | .giftV30TwoPhase =>
-    { ideSub50ms := 9, zeroFalseAccept := 10, invariantStrength := 8, lowAnnotationTax := 8 }
+/-- Computational realizability of a static language design's verifier.
+    Whenever a design `L` claims Turing completeness, zero false-accept
+    soundness, and decidable total static checking, it must realize a sound
+    total 3-valued static verifier `v3 : Gift41.Prog → Gift41.Verdict`
+    (`Gift41.SoundVerdict3 M Safe v3`) for any computability model `M` and
+    non-trivial semantic safety property `Safe`. Furthermore, claiming
+    `zeroIntentAnnotation = true` requires `v3` to decide every program
+    without ever returning `.unknown`. -/
+def RealizesStaticVerifier (L : StaticLanguageDesign) : Prop :=
+  ∀ (M : Gift41.ComputabilityModel) (Safe : Gift41.Sem → Prop),
+    Gift41.NonTrivial M Safe →
+    L.turingComplete = true →
+    L.soundZeroFalseAccept = true →
+    L.decidableTotalCheck = true →
+    ∃ v3 : Gift41.Prog → Gift41.Verdict,
+      Gift41.SoundVerdict3 M Safe v3 ∧
+      (L.zeroIntentAnnotation = true → ∀ p : Gift41.Prog, v3 p ≠ .unknown)
 
-/-- Strict Pareto dominance: `a` is at least as good as `b` on all 4 axes and
-    strictly better on at least one axis. -/
-def dominates (a b : Hop2Score) : Prop :=
-  a.ideSub50ms ≥ b.ideSub50ms ∧
-  a.zeroFalseAccept ≥ b.zeroFalseAccept ∧
-  a.invariantStrength ≥ b.invariantStrength ∧
-  a.lowAnnotationTax ≥ b.lowAnnotationTax ∧
-  (a.ideSub50ms > b.ideSub50ms ∨
-   a.zeroFalseAccept > b.zeroFalseAccept ∨
-   a.invariantStrength > b.invariantStrength ∨
-   a.lowAnnotationTax > b.lowAnnotationTax)
+/-- Feasibility predicate defining the universal infinite-space Hop-2
+    feasible universe: a design `L` is feasible iff it is computationally
+    realizable by a sound static verifier (`RealizesStaticVerifier L`). -/
+def FeasibleHop2 (L : StaticLanguageDesign) : Prop :=
+  RealizesStaticVerifier L
 
-/-- `d` is Pareto-optimal in the Hop-2 design space iff no design strictly dominates it. -/
-def isParetoOptimal (d : Hop2Design) : Prop :=
-  ∀ other : Hop2Design, ¬ dominates (hop2Score other) (hop2Score d)
+/-- Universal feasible-universe predicate for Hop-2 static-semantics designs
+    (aligned with `Gift.Pareto.FeasibleUniverse` and cross-linked to
+    `Gift.Pareto.ParetoDominates` in `Gift59_ParetoOptimalityFoundations`). -/
+def Hop2FeasibleUniverse : StaticLanguageDesign → Prop :=
+  FeasibleHop2
 
-/-- `a` strictly outperforms `b` on at least one of the 4 Hop-2 axes. -/
-def strictlyBeatsOnSomeAxis (a b : Hop2Score) : Prop :=
-  a.ideSub50ms > b.ideSub50ms ∨
-  a.zeroFalseAccept > b.zeroFalseAccept ∨
-  a.invariantStrength > b.invariantStrength ∨
-  a.lowAnnotationTax > b.lowAnnotationTax
+/-- Canonical numeric lift of a boolean architectural capability (`false ↦ 0`, `true ↦ 1`). -/
+def boolScore : Bool → Nat
+  | false => 0
+  | true  => 1
 
-/-- Hop-2 production gate: interactive IDE responsiveness (`≥ 8`), zero false-accept
-    soundness (`= 10`), strong invariant/IFC coverage (`≥ 8`), and low annotation tax (`≥ 8`). -/
-def meetsHop2ProductionGate (s : Hop2Score) : Prop :=
-  s.ideSub50ms ≥ 8 ∧
-  s.zeroFalseAccept = 10 ∧
-  s.invariantStrength ≥ 8 ∧
-  s.lowAnnotationTax ≥ 8
+/-- 5-dimensional Hop-2 objective vector for any `StaticLanguageDesign`,
+    bridging directly into `Gift.Pareto.ParetoDominates`. -/
+def hop2ObjectiveVec (L : StaticLanguageDesign) (i : Fin 5) : Nat :=
+  match i.val with
+  | 0 => boolScore L.turingComplete
+  | 1 => boolScore L.soundZeroFalseAccept
+  | 2 => boolScore L.decidableTotalCheck
+  | 3 => boolScore L.zeroMechanicalTax
+  | _ => boolScore L.zeroIntentAnnotation
 
-theorem dominates_irrefl (s : Hop2Score) : ¬ dominates s s := by
-  intro h
-  rcases h.2.2.2.2 with h1 | h2 | h3 | h4
-  · exact Nat.lt_irrefl _ h1
-  · exact Nat.lt_irrefl _ h2
-  · exact Nat.lt_irrefl _ h3
-  · exact Nat.lt_irrefl _ h4
+/-- Componentwise weak dominance: `a` is at least as capable as `b` on all
+    five Hop-2 static-semantics axes. -/
+def WeaklyDominates (a b : StaticLanguageDesign) : Prop :=
+  boolScore b.turingComplete       ≤ boolScore a.turingComplete ∧
+  boolScore b.soundZeroFalseAccept ≤ boolScore a.soundZeroFalseAccept ∧
+  boolScore b.decidableTotalCheck  ≤ boolScore a.decidableTotalCheck ∧
+  boolScore b.zeroMechanicalTax    ≤ boolScore a.zeroMechanicalTax ∧
+  boolScore b.zeroIntentAnnotation ≤ boolScore a.zeroIntentAnnotation
 
-theorem dominates_asymm (a b : Hop2Score) (hab : dominates a b) (hba : dominates b a) : False := by
-  rcases hab.2.2.2.2 with h1 | h2 | h3 | h4
-  · have hge : b.ideSub50ms ≥ a.ideSub50ms := hba.1
-    omega
-  · have hge : b.zeroFalseAccept ≥ a.zeroFalseAccept := hba.2.1
-    omega
-  · have hge : b.invariantStrength ≥ a.invariantStrength := hba.2.2.1
-    omega
-  · have hge : b.lowAnnotationTax ≥ a.lowAnnotationTax := hba.2.2.2.1
-    omega
+/-- Strict Pareto dominance over the 5-dimensional Hop-2 static-semantics space:
+    `a` weakly dominates `b` on all 5 axes and strictly improves on at least one axis. -/
+def StrictlyDominates (a b : StaticLanguageDesign) : Prop :=
+  WeaklyDominates a b ∧
+  (boolScore b.turingComplete       < boolScore a.turingComplete ∨
+   boolScore b.soundZeroFalseAccept < boolScore a.soundZeroFalseAccept ∨
+   boolScore b.decidableTotalCheck  < boolScore a.decidableTotalCheck ∨
+   boolScore b.zeroMechanicalTax    < boolScore a.zeroMechanicalTax ∨
+   boolScore b.zeroIntentAnnotation < boolScore a.zeroIntentAnnotation)
 
-/-- `giftV30TwoPhase` is undominated across the entire 4-design Hop-2 space. -/
-theorem giftV30TwoPhase_pareto_optimal : isParetoOptimal .giftV30TwoPhase := by
-  intro other hdom
-  cases other with
-  | dynamicNoVerify =>
-    dsimp [dominates, hop2Score] at hdom
-    have hfail : 0 ≥ 10 := hdom.2.1
-    omega
-  | pureHMNoProof =>
-    dsimp [dominates, hop2Score] at hdom
-    have hfail : 6 ≥ 10 := hdom.2.1
-    omega
-  | fullDepTypeSlow =>
-    dsimp [dominates, hop2Score] at hdom
-    have hfail : 2 ≥ 9 := hdom.1
-    omega
-  | giftV30TwoPhase =>
-    exact dominates_irrefl (hop2Score .giftV30TwoPhase) hdom
-
-/-- `giftV30TwoPhase` strictly outperforms every competing Hop-2 architecture
-    on at least one axis. -/
-theorem giftV30TwoPhase_strictly_beats_all_others (other : Hop2Design)
-    (hne : other ≠ .giftV30TwoPhase) :
-    strictlyBeatsOnSomeAxis (hop2Score .giftV30TwoPhase) (hop2Score other) := by
-  cases other with
-  | dynamicNoVerify =>
-    dsimp [strictlyBeatsOnSomeAxis, hop2Score]
-    exact Or.inr (Or.inl (by decide))
-  | pureHMNoProof =>
-    dsimp [strictlyBeatsOnSomeAxis, hop2Score]
-    exact Or.inr (Or.inl (by decide))
-  | fullDepTypeSlow =>
-    dsimp [strictlyBeatsOnSomeAxis, hop2Score]
-    exact Or.inl (by decide)
-  | giftV30TwoPhase =>
-    exact absurd rfl hne
-
-/-- `giftV30TwoPhase` is the unique architecture satisfying all four Hop-2
-    production gate criteria simultaneously. -/
-theorem giftV30TwoPhase_unique_production_gate (d : Hop2Design) :
-    meetsHop2ProductionGate (hop2Score d) ↔ d = .giftV30TwoPhase := by
+/-- Exact equivalence between Hop-2 `StrictlyDominates` and
+    `Gift.Pareto.ParetoDominates` from `Gift59_ParetoOptimalityFoundations`. -/
+theorem strictlyDominates_iff_paretoDominates (a b : StaticLanguageDesign) :
+    StrictlyDominates a b ↔
+    Gift.Pareto.ParetoDominates (hop2ObjectiveVec a) (hop2ObjectiveVec b) := by
   constructor
-  · intro hgate
-    cases d with
-    | dynamicNoVerify =>
-      dsimp [meetsHop2ProductionGate, hop2Score] at hgate
-      have hfail : (0 : Nat) = 10 := hgate.2.1
-      omega
-    | pureHMNoProof =>
-      dsimp [meetsHop2ProductionGate, hop2Score] at hgate
-      have hfail : (6 : Nat) = 10 := hgate.2.1
-      omega
-    | fullDepTypeSlow =>
-      dsimp [meetsHop2ProductionGate, hop2Score] at hgate
-      have hfail : 2 ≥ 8 := hgate.1
-      omega
-    | giftV30TwoPhase =>
-      rfl
-  · intro heq
-    rw [heq]
-    dsimp [meetsHop2ProductionGate, hop2Score]
-    exact ⟨by decide, rfl, by decide, by decide⟩
+  · intro ⟨⟨h0, h1, h2, h3, h4⟩, hStrict⟩
+    refine ⟨?_, ?_⟩
+    · intro ⟨v, hv⟩
+      match v, hv with
+      | 0, _     => exact h0
+      | 1, _     => exact h1
+      | 2, _     => exact h2
+      | 3, _     => exact h3
+      | 4, _     => exact h4
+      | n + 5, h => exact absurd h (Nat.not_lt.mpr (Nat.le_add_left 5 n))
+    · rcases hStrict with h | h | h | h | h
+      · exact ⟨⟨0, by decide⟩, h⟩
+      · exact ⟨⟨1, by decide⟩, h⟩
+      · exact ⟨⟨2, by decide⟩, h⟩
+      · exact ⟨⟨3, by decide⟩, h⟩
+      · exact ⟨⟨4, by decide⟩, h⟩
+  · intro ⟨hle, j, hj⟩
+    refine ⟨⟨hle ⟨0, by decide⟩, hle ⟨1, by decide⟩, hle ⟨2, by decide⟩,
+             hle ⟨3, by decide⟩, hle ⟨4, by decide⟩⟩, ?_⟩
+    rcases j with ⟨v, hv⟩
+    match v, hv, hj with
+    | 0, _, hj    => exact Or.inl hj
+    | 1, _, hj    => exact Or.inr (Or.inl hj)
+    | 2, _, hj    => exact Or.inr (Or.inr (Or.inl hj))
+    | 3, _, hj    => exact Or.inr (Or.inr (Or.inr (Or.inl hj)))
+    | 4, _, hj    => exact Or.inr (Or.inr (Or.inr (Or.inr hj)))
+    | n + 5, h, _ => exact absurd h (Nat.not_lt.mpr (Nat.le_add_left 5 n))
 
-/-- **G-08 Main Export**: Formal 4D Hop-2 Pareto optimality proving
-    `giftV30TwoPhase` is strictly Pareto-optimal, strictly beats every
-    alternative on at least one axis, and uniquely satisfies the Hop-2
-    production gate. -/
+theorem strictlyDominates_irrefl (L : StaticLanguageDesign) :
+    ¬ StrictlyDominates L L := by
+  intro h
+  exact Gift.Pareto.pareto_irrefl (hop2ObjectiveVec L)
+    ((strictlyDominates_iff_paretoDominates L L).mp h)
+
+theorem strictlyDominates_asymm (a b : StaticLanguageDesign)
+    (hab : StrictlyDominates a b) : ¬ StrictlyDominates b a := by
+  intro hba
+  exact Gift.Pareto.pareto_asymm
+    ((strictlyDominates_iff_paretoDominates a b).mp hab)
+    ((strictlyDominates_iff_paretoDominates b a).mp hba)
+
+private theorem eq_true_of_one_le_boolScore {b : Bool} (h : 1 ≤ boolScore b) :
+    b = true := by
+  cases b with
+  | true  => rfl
+  | false => exact absurd h (by decide)
+
+private theorem eq_true_of_zero_lt_boolScore {b : Bool} (h : 0 < boolScore b) :
+    b = true := by
+  cases b with
+  | true  => rfl
+  | false => exact absurd h (by decide)
+
+private theorem not_one_lt_boolScore (b : Bool) : ¬ (1 < boolScore b) := by
+  cases b <;> decide
+
+/-- `GiftSelectiveControl` is a member of the feasible Hop-2 universe:
+    because `zeroIntentAnnotation = false`, its 3-valued static verifier
+    honestly exposes `.unknown` at the undecidable boundary without false-accept. -/
+theorem giftSelectiveControl_feasible : FeasibleHop2 GiftSelectiveControl := by
+  intro _ _ _ _ _ _
+  refine ⟨fun _ => Gift41.Verdict.unknown, ⟨?_, ?_⟩, ?_⟩
+  · intro _ h
+    cases h
+  · intro _ h
+    cases h
+  · intro h
+    cases h
+
+/-- **Universal Hop-2 Quadrilemma Impossibility**:
+    Directly invoking `Gift41.three_valued_verifier_must_return_unknown`
+    (Fundamental Law #1: Halting/Rice undecidability), no feasible static
+    language design `L` can simultaneously achieve Turing completeness,
+    zero false-accept soundness, decidable total checking, and zero human
+    intent annotation. -/
+theorem hop2_universal_quadrilemma_impossible
+    (M : Gift41.ComputabilityModel)
+    (Safe : Gift41.Sem → Prop)
+    (hNT : Gift41.NonTrivial M Safe)
+    (L : StaticLanguageDesign)
+    (hFeas : FeasibleHop2 L) :
+    ¬ (L.turingComplete = true ∧
+       L.soundZeroFalseAccept = true ∧
+       L.decidableTotalCheck = true ∧
+       L.zeroIntentAnnotation = true) := by
+  intro ⟨hTC, hSound, hDec, hZero⟩
+  obtain ⟨v3, hV3Sound, hNoUnk⟩ := hFeas M Safe hNT hTC hSound hDec
+  obtain ⟨p, hpUnk⟩ := Gift41.three_valued_verifier_must_return_unknown M Safe hNT v3 hV3Sound
+  exact hNoUnk hZero p hpUnk
+
+/-- **Zero-Intent Forces Coupled Regression**:
+    Any feasible static language design `L` claiming `zeroIntentAnnotation = true`
+    must strictly regress on at least one of the three core static-semantics axes:
+    Turing completeness, zero false-accept soundness, or decidable total checking. -/
+theorem zero_intent_forces_regression
+    (M : Gift41.ComputabilityModel)
+    (Safe : Gift41.Sem → Prop)
+    (hNT : Gift41.NonTrivial M Safe)
+    (L : StaticLanguageDesign)
+    (hFeas : FeasibleHop2 L)
+    (hZero : L.zeroIntentAnnotation = true) :
+    L.turingComplete = false ∨
+    L.soundZeroFalseAccept = false ∨
+    L.decidableTotalCheck = false := by
+  cases hTC : L.turingComplete with
+  | false => exact Or.inl rfl
+  | true =>
+    cases hSound : L.soundZeroFalseAccept with
+    | false => exact Or.inr (Or.inl rfl)
+    | true =>
+      cases hDec : L.decidableTotalCheck with
+      | false => exact Or.inr (Or.inr rfl)
+      | true =>
+        exact False.elim
+          (hop2_universal_quadrilemma_impossible M Safe hNT L hFeas ⟨hTC, hSound, hDec, hZero⟩)
+
+/-- **Selective Control Minimum-Annotation Lower Bound**:
+    Any feasible static language design `L` that preserves Turing completeness,
+    zero false-accept soundness, and decidable total checking MUST have
+    `L.zeroIntentAnnotation = false`: minimal human intent annotation is a
+    mathematically forced lower bound under Fundamental Law #1. -/
+theorem selective_control_min_annotation_lower_bound
+    (M : Gift41.ComputabilityModel)
+    (Safe : Gift41.Sem → Prop)
+    (hNT : Gift41.NonTrivial M Safe)
+    (L : StaticLanguageDesign)
+    (hFeas : FeasibleHop2 L)
+    (hTC : L.turingComplete = true)
+    (hSound : L.soundZeroFalseAccept = true)
+    (hDec : L.decidableTotalCheck = true) :
+    L.zeroIntentAnnotation = false := by
+  cases hZero : L.zeroIntentAnnotation with
+  | false => rfl
+  | true =>
+    exact False.elim
+      (hop2_universal_quadrilemma_impossible M Safe hNT L hFeas ⟨hTC, hSound, hDec, hZero⟩)
+
+/-- **Universal Infinite-Space Hop-2 Global Pareto Optimality**:
+    Over the entire infinite space of feasible static language designs `L`,
+    NO feasible design `L` can strictly Pareto-dominate `GiftSelectiveControl`. -/
+theorem hop2_universal_global_pareto_optimal
+    (M : Gift41.ComputabilityModel)
+    (Safe : Gift41.Sem → Prop)
+    (hNT : Gift41.NonTrivial M Safe) :
+    ∀ L : StaticLanguageDesign, FeasibleHop2 L → ¬ StrictlyDominates L GiftSelectiveControl := by
+  intro L hFeas ⟨⟨hTC, hSound, hDec, _, _⟩, hStrict⟩
+  have hTC_t : L.turingComplete = true := eq_true_of_one_le_boolScore hTC
+  have hSound_t : L.soundZeroFalseAccept = true := eq_true_of_one_le_boolScore hSound
+  have hDec_t : L.decidableTotalCheck = true := eq_true_of_one_le_boolScore hDec
+  rcases hStrict with h1 | h2 | h3 | h4 | h5
+  · exact not_one_lt_boolScore L.turingComplete h1
+  · exact not_one_lt_boolScore L.soundZeroFalseAccept h2
+  · exact not_one_lt_boolScore L.decidableTotalCheck h3
+  · exact not_one_lt_boolScore L.zeroMechanicalTax h4
+  · have hZero_t : L.zeroIntentAnnotation = true := eq_true_of_zero_lt_boolScore h5
+    exact hop2_universal_quadrilemma_impossible M Safe hNT L hFeas
+      ⟨hTC_t, hSound_t, hDec_t, hZero_t⟩
+
+/-- Cross-link to `Gift.Pareto.ParetoDominates` over `Hop2FeasibleUniverse`:
+    no feasible design `L` Pareto-dominates `GiftSelectiveControl` in the
+    general `Gift.Pareto` order of `Gift59_ParetoOptimalityFoundations`. -/
+theorem hop2_universal_pareto_in_gift_pareto
+    (M : Gift41.ComputabilityModel)
+    (Safe : Gift41.Sem → Prop)
+    (hNT : Gift41.NonTrivial M Safe) :
+    ∀ L : StaticLanguageDesign, Hop2FeasibleUniverse L →
+      ¬ Gift.Pareto.ParetoDominates (hop2ObjectiveVec L) (hop2ObjectiveVec GiftSelectiveControl) := by
+  intro L hFeas hDom
+  exact hop2_universal_global_pareto_optimal M Safe hNT L hFeas
+    ((strictlyDominates_iff_paretoDominates L GiftSelectiveControl).mpr hDom)
+
+/-- **G-08 Main Export**: Universal Infinite-Space Hop-2 Pareto Optimality
+    directly grounded in `Gift41.three_valued_verifier_must_return_unknown`
+    and cross-linked to `Gift.Pareto.ParetoDominates`. -/
 theorem hop2_g08_pareto_optimal :
-    isParetoOptimal .giftV30TwoPhase ∧
-    (∀ other : Hop2Design, other ≠ .giftV30TwoPhase →
-      strictlyBeatsOnSomeAxis (hop2Score .giftV30TwoPhase) (hop2Score other)) ∧
-    (∀ d : Hop2Design,
-      meetsHop2ProductionGate (hop2Score d) ↔ d = .giftV30TwoPhase) := by
-  exact ⟨giftV30TwoPhase_pareto_optimal,
-    giftV30TwoPhase_strictly_beats_all_others,
-    giftV30TwoPhase_unique_production_gate⟩
+    FeasibleHop2 GiftSelectiveControl ∧
+    (∀ (M : Gift41.ComputabilityModel) (Safe : Gift41.Sem → Prop),
+      Gift41.NonTrivial M Safe →
+      (∀ L : StaticLanguageDesign, FeasibleHop2 L →
+        ¬ (L.turingComplete = true ∧
+           L.soundZeroFalseAccept = true ∧
+           L.decidableTotalCheck = true ∧
+           L.zeroIntentAnnotation = true)) ∧
+      (∀ L : StaticLanguageDesign, FeasibleHop2 L →
+        L.zeroIntentAnnotation = true →
+        L.turingComplete = false ∨ L.soundZeroFalseAccept = false ∨ L.decidableTotalCheck = false) ∧
+      (∀ L : StaticLanguageDesign, FeasibleHop2 L →
+        L.turingComplete = true → L.soundZeroFalseAccept = true → L.decidableTotalCheck = true →
+        L.zeroIntentAnnotation = false) ∧
+      (∀ L : StaticLanguageDesign, FeasibleHop2 L →
+        ¬ StrictlyDominates L GiftSelectiveControl) ∧
+      (∀ L : StaticLanguageDesign, Hop2FeasibleUniverse L →
+        ¬ Gift.Pareto.ParetoDominates (hop2ObjectiveVec L) (hop2ObjectiveVec GiftSelectiveControl))) := by
+  refine ⟨giftSelectiveControl_feasible, ?_⟩
+  intro M Safe hNT
+  exact ⟨fun L hFeas => hop2_universal_quadrilemma_impossible M Safe hNT L hFeas,
+         fun L hFeas hZero => zero_intent_forces_regression M Safe hNT L hFeas hZero,
+         fun L hFeas hTC hS hD => selective_control_min_annotation_lower_bound M Safe hNT L hFeas hTC hS hD,
+         hop2_universal_global_pareto_optimal M Safe hNT,
+         hop2_universal_pareto_in_gift_pareto M Safe hNT⟩
 
 /-! ## Section 5: Unified Hop-2 Full-Chain Closure (`G-05 ∧ G-06 ∧ G-07 ∧ G-08`) -/
 
 /-- Master Hop-2 static-semantics closure theorem uniting all four cells
-    (`G-05`, `G-06`, `G-07`, `G-08`). -/
+    (`G-05`, `G-06`, `G-07`, `G-08`) with universal infinite-space Pareto optimality. -/
 theorem hop2_full_chain_closure :
     (∀ p : Protocol, p = .eq ∨ p = .ord ∨ p = .hash ∨ p = .codec ∨ p = .add) ∧
     (evMeet .draft .proven = .draft) ∧
     (∀ ob : Obligation, runPhase2 ob = .proven → obligationHolds ob) ∧
-    isParetoOptimal .giftV30TwoPhase := by
-  exact ⟨hop2_g05_nominal_unique.1,
+    (∀ (M : Gift41.ComputabilityModel) (Safe : Gift41.Sem → Prop),
+      Gift41.NonTrivial M Safe →
+      ∀ L : StaticLanguageDesign, FeasibleHop2 L →
+        ¬ StrictlyDominates L GiftSelectiveControl) := by
+  refine ⟨hop2_g05_nominal_unique.1,
     hop2_g06_soundness.1,
-    hop2_g07_decidable_boundary.2.1,
-    hop2_g08_pareto_optimal.1⟩
+    hop2_g07_decidable_boundary.2.1, ?_⟩
+  intro M Safe hNT
+  exact (hop2_g08_pareto_optimal.2 M Safe hNT).2.2.2.1
 
 end Gift.Hop2

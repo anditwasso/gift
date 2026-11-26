@@ -1,23 +1,27 @@
-(* Gift Minimal Orthogonal Surface Grammar — ADR-071 Closed LL(1) EBNF *)
+(* Gift Surgical Self-Hosting 14+3+2 Surface Grammar — Closed LL(1) EBNF *)
 (* @spec(SPEC-M2) *)
 (*
-   Contract (ADR-071):
-   - 6 orthogonal top-level declarations: use, type, entity, fn, port, unit (+ optional pub).
-   - Zero keyword/delimiter overloading:
-       * {} is 100% blocks (record update uses Vault(..base, f: v); maps use [k: v] / [:]).
-       * decide("reason") is exclusively an unresolved typed hole expression.
-       * if/else for branches (IfExpr requires else; IfStmt allows optional else).
-       * when exclusively for match arm guards.
-       * check cond else { ... } for flat guards.
-       * let (immutable) vs var (mutable) local bindings with optional ': Type'.
-       * <-, +=, -= syntactically restricted to LValue targets.
-       * with_lease for scoped exact-once linearity.
-       * while cond decreases expr { ... } and for Pattern in Expr { ... }.
-       * within Expr Block for bounded latency/budget scopes.
-       * Postfix ?, | sum/or-patterns, tuples (A, B), Path ::= Ident ('.' Ident)*.
-       * Zero ';' terminators; explicit 'Newline' statement separation.
+   Contract (14+3+2 + contextual 'in' inside 'for'):
+   - Exact keyword surface (20 total keyword lexemes, 100% symmetric with tokens.json):
+       * 14 global: always, keep, never, when, else, check, match, for, port, bind, unit, decide, true, false
+       *  3 contextual: by, within, round
+       *  2 loop-domain: break, continue
+       *  1 for-contextual: in (strictly inside 'for' header)
+   - Zero forbidden keywords/tokens:
+       * NO pub, let, var, if, while, decreases, with_lease, return, as, ';', '@', '?.', '/*', FloatLit.
+   - Full self-hosting in 0-conflict LL(1):
+       * unit   : dimensions (unit USD), derived units (unit Speed = Meter / Second),
+                  product records (unit Point(x: Int)), sum ADTs (unit Expr = | Lit(Int) | Add(Expr, Expr)),
+                  and stateful entities (unit Escrow { ... always ... keep ... never ... decide ... }).
+       * decide : top-level functions, entity methods, port signatures, and typed holes decide("reason").
+       * bind   : module imports (bind std.decimal.HalfEven) and local bindings (bind x = e).
+       * for    : collection loops (for x in xs) and bounded well-founded loops (for cond by rank).
+       * when/else : WhenExpr (mandatory else), WhenStmt (optional else), and match arm guard when.
+       * LValue-restricted state transitions (<-, +=, -=), postfix ?, pipeline |>, tuples,
+         dot-shorthand (.Variant), record update (Vault(..base, f: v)), exact DecLit, DurationLit (min),
+         UnitSuffix, and round(expr, mode).
    - Mechanically verified by scripts/check_ll1_grammar.py:
-       * 0 undefined nonterminals, 0 unreachable nonterminals, 0 LL(1) FIRST/FIRST or FIRST/FOLLOW conflicts.
+       * 0 undefined nonterminals, 0 unreachable nonterminals, 0 ';', 0 LL(1) conflicts.
 *)
 
 (* === Top-Level Program & Declarations === *)
@@ -25,69 +29,64 @@ Program              ::= 'Newline'* ItemList 'EOF' ;
 ItemList             ::= (Item ItemListRest)? ;
 ItemListRest         ::= ('Newline' 'Newline'* ItemList)? ;
 
-Item                 ::= 'pub'? TopDecl ;
-TopDecl              ::= UseDecl
-                       | TypeDecl
-                       | EntityDecl
-                       | FnDecl
-                       | PortDecl
-                       | UnitDecl ;
+Item                 ::= BindImportDecl
+                       | UnitDecl
+                       | DecideDecl
+                       | PortDecl ;
 
-(* === 1. Imports & Re-exports (explicit, non-wildcard) === *)
-UseDecl              ::= 'use' 'Ident' UseTail ;
-UseTail              ::= ('.' UseAfterDot | 'as' 'Ident')? ;
-UseAfterDot          ::= 'Ident' UseTail
-                       | '{' UseItemList? '}' ;
-UseItemList          ::= UseItem UseItemListTail ;
-UseItemListTail      ::= (',' UseItemListMore)? ;
-UseItemListMore      ::= UseItemList? ;
-UseItem              ::= 'Ident' ('as' 'Ident')? ;
+(* === 1. Imports (bind — explicit, non-wildcard, zero 'as') === *)
+BindImportDecl       ::= 'bind' 'Ident' BindImportTail ;
+BindImportTail       ::= ('.' BindImportAfterDot)? ;
+BindImportAfterDot   ::= 'Ident' BindImportTail
+                       | '{' BindImportItemList? '}' ;
+BindImportItemList   ::= 'Ident' BindImportItemTail ;
+BindImportItemTail   ::= (',' BindImportItemMore)? ;
+BindImportItemMore   ::= BindImportItemList? ;
 
-(* === 2. Types (records, sum types, generics, field defaults) === *)
-TypeDecl             ::= 'type' 'Ident' TypeParams? TypeDeclBody ;
-TypeDeclBody         ::= '(' FieldList? ')'
-                       | '=' TypeRhs ;
-TypeRhs              ::= 'Ident' TypeRhsAfterIdent
+(* === 2. Units (dimensions, product records, sum ADTs, and stateful entities) === *)
+UnitDecl             ::= 'unit' 'Ident' TypeParams? UnitDeclBody? ;
+UnitDeclBody         ::= '(' FieldList? ')' UnitEntityBlock?
+                       | UnitEntityBlock
+                       | '=' UnitRhs ;
+UnitEntityBlock      ::= '{' 'Newline'* UnitMemberList '}' ;
+UnitMemberList       ::= (UnitMember UnitMemberListRest)? ;
+UnitMemberListRest   ::= ('Newline' 'Newline'* UnitMemberList)? ;
+UnitMember           ::= InvariantDecl
+                       | DecideDecl
+                       | UnitFieldDecl ;
+InvariantDecl        ::= ('always' | 'keep' | 'never') Expr ;
+UnitFieldDecl        ::= 'Ident' ':' Type ('=' Expr)? ;
+
+UnitRhs              ::= 'Ident' UnitRhsAfterIdent
                        | '|' Variant VariantMore
-                       | NonIdentType ;
-TypeRhsAfterIdent    ::= '.' PathTail TypeArgs?
-                       | TypeArgs
+                       | NonIdentType '?'? ;
+UnitRhsAfterIdent    ::= '.' PathTail UnitRhsAfterPath
+                       | TypeArgs '?'?
                        | '(' VariantPayload? ')' VariantMore
+                       | ('*' | '/') Path (('*' | '/') Path)*
                        | VariantMore ;
+UnitRhsAfterPath     ::= TypeArgs '?'?
+                       | (('*' | '/') Path)* ;
 Variant              ::= 'Ident' ('(' VariantPayload? ')')? ;
 VariantMore          ::= ('|' Variant VariantMore)? ;
 VariantPayload       ::= VariantField VariantPayloadTail ;
 VariantPayloadTail   ::= (',' VariantPayloadMore)? ;
 VariantPayloadMore   ::= VariantPayload? ;
 VariantField         ::= 'Ident' VariantFieldAfterIdent
-                       | NonIdentType ;
+                       | NonIdentType '?'? ;
 VariantFieldAfterIdent ::= ':' Type ('=' Expr)?
-                       | PathTailOpt TypeArgs? ;
+                         | PathTailOpt TypeArgs? '?'? ;
 
-(* === 3. Entities (stateful domain containers) === *)
-EntityDecl           ::= 'entity' 'Ident' TypeParams? ('(' FieldList? ')')? '{' 'Newline'* EntityMemberList '}' ;
-EntityMemberList     ::= (EntityMember EntityMemberListRest)? ;
-EntityMemberListRest ::= ('Newline' 'Newline'* EntityMemberList)? ;
-EntityMember         ::= InvariantDecl
-                       | 'pub'? FnDecl
-                       | EntityFieldDecl ;
-InvariantDecl        ::= ('always' | 'keep') 'Ident' Block ;
-EntityFieldDecl      ::= 'var' 'Ident' ':' Type ('=' Expr)? ;
+(* === 3. Functions & Methods (decide) === *)
+DecideDecl           ::= 'decide' 'Ident' TypeParams? '(' ParamList? ')' RetType? EffectRow? WithinClause? Block ;
 
-(* === 4. Functions (pure & effectful) === *)
-FnDecl               ::= 'fn' 'Ident' TypeParams? '(' ParamList? ')' RetType? EffectRow? WithinClause? Block ;
-
-(* === 5. Ports (external effect / FFI interfaces) === *)
+(* === 4. Ports (external effect / Zone C FFI interfaces) === *)
 PortDecl             ::= 'port' 'Ident' TypeParams? PortBody ;
 PortBody             ::= '{' 'Newline'* PortMemberList '}'
                        | '(' ParamList? ')' RetType? EffectRow? WithinClause? ;
 PortMemberList       ::= (PortMember PortMemberListRest)? ;
 PortMemberListRest   ::= ('Newline' 'Newline'* PortMemberList)? ;
-PortMember           ::= 'fn' 'Ident' TypeParams? '(' ParamList? ')' RetType? EffectRow? WithinClause? ;
-
-(* === 6. Units (physical & currency dimensions) === *)
-UnitDecl             ::= 'unit' 'Ident' ('=' UnitExpr)? ;
-UnitExpr             ::= Path (('*' | '/') Path)* ;
+PortMember           ::= 'decide' 'Ident' TypeParams? '(' ParamList? ')' RetType? EffectRow? WithinClause? ;
 
 (* === Shared Signature Clauses & Right-Factored Lists === *)
 TypeParams           ::= '<' TypeParamList '>' ;
@@ -114,8 +113,7 @@ Path                 ::= 'Ident' PathTailOpt ;
 PathTailOpt          ::= ('.' 'Ident' PathTailOpt)? ;
 PathTail             ::= 'Ident' PathTailOpt ;
 
-Type                 ::= Path TypeArgs?
-                       | NonIdentType ;
+Type                 ::= (Path TypeArgs? | NonIdentType) '?'? ;
 NonIdentType         ::= '[' Type (':' Type)? ']'
                        | '(' TupleTypeInner? ')' ;
 TupleTypeInner       ::= Type TupleTypeRest ;
@@ -132,27 +130,45 @@ Block                ::= '{' 'Newline'* StmtList '}' ;
 StmtList             ::= (Stmt StmtListRest)? ;
 StmtListRest         ::= ('Newline' 'Newline'* StmtList)? ;
 
-Stmt                 ::= LetStmt
-                       | VarStmt
+Stmt                 ::= BindStmt
                        | CheckStmt
-                       | IfStmt
-                       | WhileStmt
+                       | WhenStmt
                        | ForStmt
-                       | ReturnStmt
                        | BreakStmt
                        | ContinueStmt
                        | 'Ident' LValueOrCallTail
                        | NonIdentStmtExpr ;
 
-LetStmt              ::= 'let' Pattern (':' Type)? '=' Expr ;
-VarStmt              ::= 'var' 'Ident' (':' Type)? '=' Expr ;
+BindStmt             ::= 'bind' Pattern (':' Type)? '=' Expr ;
 CheckStmt            ::= 'check' Expr 'else' Block ;
-IfStmt               ::= 'if' Expr Block ('else' (IfStmt | Block))? ;
-WhileStmt            ::= 'while' Expr 'decreases' Expr Block ;
-ForStmt              ::= 'for' Pattern 'in' Expr Block ;
-ReturnStmt           ::= 'return' Expr? ;
+WhenStmt             ::= 'when' Expr Block ('else' (WhenStmt | Block))? ;
+ForStmt              ::= 'for' ForHeader Block ;
 BreakStmt            ::= 'break' ;
 ContinueStmt         ::= 'continue' ;
+
+(* Left-factored 0-conflict LL(1) 'for' header: collection (for pat in xs) and bounded (for cond by rank) *)
+ForHeader            ::= '_' 'in' Expr
+                       | 'Ident' ForAfterIdent
+                       | '(' ForParenTail
+                       | NonIdentNonParenExpr 'by' Expr ;
+ForAfterIdent        ::= 'in' Expr
+                       | ('(' ArgList? ')')? PostfixTail ExprTail 'by' Expr ;
+ForParenTail         ::= ')' PostfixTail ExprTail 'by' Expr
+                       | '_' ForTuplePatRest ')' 'in' Expr
+                       | Expr ForAfterParenExpr ;
+ForAfterParenExpr    ::= ',' ForParenMore ')' ForAfterTuple
+                       | ')' PostfixTail ExprTail 'by' Expr ;
+ForAfterTuple        ::= 'in' Expr
+                       | PostfixTail ExprTail 'by' Expr ;
+ForTuplePatRest      ::= (',' ForTuplePatMore)? ;
+ForTuplePatMore      ::= (ForTuplePatElem ForTuplePatRest)? ;
+ForTuplePatElem      ::= '_' | 'Ident' | '(' ForTuplePatInner ')' ;
+ForTuplePatInner     ::= ForTuplePatElem ForTuplePatRest ;
+ForParenMore         ::= (ForParenElem ForParenMoreTail)? ;
+ForParenMoreTail     ::= (',' ForParenMore)? ;
+ForParenElem         ::= '_' | Expr ;
+NonIdentNonParenExpr ::= NonIdentNonParenPrimary PostfixTail ExprTail
+                       | ('!' | '-') Unary ExprTail ;
 
 LValueOrCallTail     ::= '(' ArgList? ')' PostfixTail ExprTail
                        | LValueOrExprTail ;
@@ -163,12 +179,13 @@ LValueOrExprTail     ::= '.' 'Ident' LValueOrCallTail
                        | ExprTail ;
 AssignOp             ::= '<-' | '+=' | '-=' ;
 
-(* === Patterns (paths, tuples, record fields, or-patterns) === *)
+(* === Patterns (paths, dot-shorthand variants, tuples, record fields, or-patterns) === *)
 Pattern              ::= PatternAtom ('|' PatternAtom)* ;
 PatternAtom          ::= 'Ident' PathTailOpt ('(' PatternArgList? ')')?
                        | NonIdentPatternAtom ;
 NonIdentPatternAtom  ::= '_'
                        | Literal
+                       | '.' 'Ident' ('(' PatternArgList? ')')?
                        | '(' TuplePatternInner? ')' ;
 TuplePatternInner    ::= Pattern TuplePatternRest ;
 TuplePatternRest     ::= (',' TuplePatternMore)? ;
@@ -182,8 +199,9 @@ PatternArg           ::= 'Ident' PatternArgAfterIdent
 PatternArgAfterIdent ::= ':' Pattern
                        | PathTailOpt ('(' PatternArgList? ')')? ('|' PatternAtom)* ;
 
-(* === Expressions (Pratt precedence ladder + structured control expressions) === *)
-Expr                 ::= LogicOr ;
+(* === Expressions (Pratt precedence ladder + pipeline |> + structured control expressions) === *)
+Expr                 ::= Pipeline ;
+Pipeline             ::= LogicOr ('|>' LogicOr)* ;
 LogicOr              ::= LogicAnd ('||' LogicAnd)* ;
 LogicAnd             ::= Equality ('&&' Equality)* ;
 Equality             ::= Comparison (('==' | '!=') Comparison)* ;
@@ -196,20 +214,25 @@ Unary                ::= ('!' | '-') Unary
 Postfix              ::= Primary PostfixTail ;
 PostfixTail          ::= ('.' 'Ident' ('(' ArgList? ')')? | '[' Expr ']' | '?')* ;
 
-Primary              ::= 'Ident' ('(' ArgList? ')')?
-                       | IfExpr
-                       | NonIdentNonIfPrimary ;
-NonIdentNonIfPrimary ::= Literal
-                       | '(' TupleExprInner? ')'
-                       | BracketLit
-                       | MatchExpr
-                       | WithinExpr
-                       | WithLeaseExpr
-                       | DecideHole ;
+Primary                         ::= 'Ident' ('(' ArgList? ')')?
+                                  | '(' TupleExprInner? ')'
+                                  | WhenExpr
+                                  | NonIdentNonWhenNonParenPrimary ;
+NonIdentNonWhenPrimary          ::= '(' TupleExprInner? ')'
+                                  | NonIdentNonWhenNonParenPrimary ;
+NonIdentNonParenPrimary         ::= WhenExpr
+                                  | NonIdentNonWhenNonParenPrimary ;
+NonIdentNonWhenNonParenPrimary  ::= Literal
+                                  | '.' 'Ident' ('(' ArgList? ')')?
+                                  | BracketLit
+                                  | MatchExpr
+                                  | WithinExpr
+                                  | RoundExpr
+                                  | DecideHole ;
 
-NonIdentStmtExpr     ::= NonIdentNonIfPrimary PostfixTail ExprTail
+NonIdentStmtExpr     ::= NonIdentNonWhenPrimary PostfixTail ExprTail
                        | ('!' | '-') Unary ExprTail ;
-ExprTail             ::= MultTail AddTail RangeTail CompTail EqTail AndTail OrTail ;
+ExprTail             ::= MultTail AddTail RangeTail CompTail EqTail AndTail OrTail PipeTail ;
 MultTail             ::= (('*' | '/' | '%') Unary)* ;
 AddTail              ::= (('+' | '-') Multiplicative)* ;
 RangeTail            ::= (('..' | '..=') Additive)? ;
@@ -217,14 +240,19 @@ CompTail             ::= (('<' | '<=' | '>' | '>=') Range)* ;
 EqTail               ::= (('==' | '!=') Comparison)* ;
 AndTail              ::= ('&&' Equality)* ;
 OrTail               ::= ('||' LogicAnd)* ;
+PipeTail             ::= ('|>' LogicOr)* ;
 
-IfExpr               ::= 'if' Expr Block 'else' (IfExpr | Block) ;
+WhenExpr             ::= 'when' Expr Block 'else' (WhenExpr | Block) ;
 MatchExpr            ::= 'match' Expr '{' 'Newline'* MatchArmList '}' ;
 MatchArmList         ::= (MatchArm MatchArmListRest)? ;
 MatchArmListRest     ::= ((',' | 'Newline') 'Newline'* MatchArmList)? ;
-MatchArm             ::= Pattern ('when' Expr)? '=>' (Block | Expr) ;
+MatchArm             ::= Pattern ('when' Expr)? '=>' MatchArmBody ;
+MatchArmBody         ::= Block
+                       | WhenExpr PostfixTail ExprTail
+                       | 'Ident' LValueOrCallTail
+                       | NonIdentStmtExpr ;
 WithinExpr           ::= 'within' Expr Block ;
-WithLeaseExpr        ::= 'with_lease' 'Ident' '=' Expr Block ;
+RoundExpr            ::= 'round' '(' Expr ',' Expr ')' ;
 DecideHole           ::= 'decide' '(' 'StrLit' ')' ;
 
 TupleExprInner       ::= Expr TupleExprRest ;
@@ -246,5 +274,11 @@ ArgListMore          ::= ArgList? ;
 Arg                  ::= '..' Expr
                        | Expr (':' Expr)? ;
 
-(* === Lexical Literal Terminals === *)
-Literal              ::= 'IntLit' | 'DecLit' | 'StrLit' | 'BoolLit' ;
+(* === Lexical Literal Terminals (exact DecLit, DurationLit with 'min', zero FloatLit) === *)
+Literal              ::= 'IntLit'
+                       | 'DecLit'
+                       | 'DurationLit'
+                       | 'UnitSuffix'
+                       | 'StrLit'
+                       | 'true'
+                       | 'false' ;

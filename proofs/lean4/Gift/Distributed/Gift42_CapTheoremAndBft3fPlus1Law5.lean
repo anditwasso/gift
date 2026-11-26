@@ -522,3 +522,322 @@ end Gift42.CapTheoremAndBft3fPlus1Law5
 #print axioms Gift42.CapTheoremAndBft3fPlus1Law5.bft_safety_not_both_conflicting
 #print axioms Gift42.CapTheoremAndBft3fPlus1Law5.bft_liveness_honest_quorum_exists
 #print axioms Gift42.CapTheoremAndBft3fPlus1Law5.bft_3f_tightness_counterexample
+
+
+/-! ============================================================================
+    SECTION 7: FLP (1985) ASYNCHRONOUS DETERMINISTIC CRASH-FAULT CONSENSUS IMPOSSIBILITY
+    ============================================================================ -/
+
+namespace Gift42.CapTheoremAndBft3fPlus1Law5
+
+/-- Deterministic asynchronous consensus protocol over `N` processes (`Fin N`)
+    deciding binary values (`Bool`).
+    Each process starts from `init p input`, exposes a local decision register
+    `decision st : Option Bool`, and executes atomic deterministic transitions
+    `deliver p st om` upon receiving either no message (`none`) or an in-flight
+    message (`some m`), producing a new local state and outgoing `(dest, msg)` pairs. -/
+structure AsyncProtocol (N : Nat) where
+  LocalState : Type
+  Msg : Type
+  init : Fin N → Bool → LocalState
+  decision : LocalState → Option Bool
+  deliver : Fin N → LocalState → Option Msg → LocalState × List (Fin N × Msg)
+
+/-- Global configuration of an asynchronous distributed system:
+    local states of all `N` processes plus the unordered pool of in-flight messages. -/
+structure AsyncConfig {N : Nat} (P : AsyncProtocol N) where
+  procState : Fin N → P.LocalState
+  msgPool : List (Fin N × P.Msg)
+
+/-- Initial global configuration for a given binary input assignment `inputs : Fin N → Bool`
+    and an empty message pool. -/
+def initAsyncConfig {N : Nat} (P : AsyncProtocol N) (inputs : Fin N → Bool) : AsyncConfig P :=
+  { procState := fun p => P.init p (inputs p)
+    msgPool := [] }
+
+/-- Pointwise state update for a single process `p : Fin N`. -/
+def updateProc {N : Nat} {α : Type} (f : Fin N → α) (p : Fin N) (v : α) : Fin N → α :=
+  fun q => if q = p then v else f q
+
+/-- Nondeterministic removal of a single occurrence of `x` from a list (message pool),
+    avoiding any decidable-equality requirement on `P.Msg`. -/
+inductive RemoveOne {α : Type} : α → List α → List α → Prop where
+  | head (x : α) (xs : List α) : RemoveOne x (x :: xs) xs
+  | tail (x y : α) {xs ys : List α} : RemoveOne x xs ys → RemoveOne x (y :: xs) (y :: ys)
+
+/-- Atomic scheduling event in the FLP asynchronous model:
+    either a null-message step (`nullStep p`) or delivery of message `m` to process `p`. -/
+inductive AsyncEvent {N : Nat} (P : AsyncProtocol N) where
+  | nullStep (p : Fin N)
+  | recvMsg (p : Fin N) (m : P.Msg)
+
+/-- Apply a deterministic delivery transition at process `p` with incoming message `om`
+    and remaining message pool `rest`. -/
+def applyDeliver {N : Nat} (P : AsyncProtocol N)
+    (c : AsyncConfig P) (p : Fin N) (om : Option P.Msg)
+    (rest : List (Fin N × P.Msg)) : AsyncConfig P :=
+  let res := P.deliver p (c.procState p) om
+  { procState := updateProc c.procState p res.1
+    msgPool := rest ++ res.2 }
+
+/-- Single-step asynchronous transition relation `Step P c e c'`. -/
+inductive Step {N : Nat} (P : AsyncProtocol N) :
+    AsyncConfig P → AsyncEvent P → AsyncConfig P → Prop where
+  | nullStep (c : AsyncConfig P) (p : Fin N) :
+      Step P c (AsyncEvent.nullStep p) (applyDeliver P c p none c.msgPool)
+  | recvMsg (c : AsyncConfig P) (p : Fin N) (m : P.Msg) (rest : List (Fin N × P.Msg)) :
+      RemoveOne (p, m) c.msgPool rest →
+      Step P c (AsyncEvent.recvMsg p m) (applyDeliver P c p (some m) rest)
+
+/-- Reflexive-transitive multi-step reachability in the asynchronous model. -/
+inductive Reach {N : Nat} (P : AsyncProtocol N) :
+    AsyncConfig P → AsyncConfig P → Prop where
+  | refl (c : AsyncConfig P) : Reach P c c
+  | step {c₁ c₂ c₃ : AsyncConfig P} {e : AsyncEvent P} :
+      Step P c₁ e c₂ → Reach P c₂ c₃ → Reach P c₁ c₃
+
+/-- Exact `k`-step reachability in the asynchronous model. -/
+inductive ReachN {N : Nat} (P : AsyncProtocol N) :
+    Nat → AsyncConfig P → AsyncConfig P → Prop where
+  | zero (c : AsyncConfig P) : ReachN P 0 c c
+  | succ {k : Nat} {c₁ c₂ c₃ : AsyncConfig P} {e : AsyncEvent P} :
+      Step P c₁ e c₂ → ReachN P k c₂ c₃ → ReachN P (k + 1) c₁ c₃
+
+/-- Transitivity of multi-step asynchronous reachability. -/
+theorem reach_trans {N : Nat} {P : AsyncProtocol N} :
+    ∀ {c₁ c₂ c₃ : AsyncConfig P}, Reach P c₁ c₂ → Reach P c₂ c₃ → Reach P c₁ c₃
+  | _, _, _, Reach.refl _, h23 => h23
+  | _, _, _, Reach.step hs h12, h23 => Reach.step hs (reach_trans h12 h23)
+
+/-- Any exact `k`-step execution induces a multi-step reachability witness. -/
+theorem reachN_to_reach {N : Nat} {P : AsyncProtocol N} :
+    ∀ {k : Nat} {c₁ c₂ : AsyncConfig P}, ReachN P k c₁ c₂ → Reach P c₁ c₂
+  | _, _, _, ReachN.zero c => Reach.refl c
+  | _, _, _, ReachN.succ hs hr => Reach.step hs (reachN_to_reach hr)
+
+/-- Appending a single step to the end of a `k`-step execution yields a `(k + 1)`-step execution. -/
+theorem reachN_snoc {N : Nat} {P : AsyncProtocol N} :
+    ∀ {k : Nat} {c₁ c₂ c₃ : AsyncConfig P} {e : AsyncEvent P},
+      ReachN P k c₁ c₂ → Step P c₂ e c₃ → ReachN P (k + 1) c₁ c₃
+  | _, _, _, _, _, ReachN.zero _, hs => ReachN.succ hs (ReachN.zero _)
+  | _, _, _, _, _, ReachN.succ hs' hr', hs => ReachN.succ hs' (reachN_snoc hr' hs)
+
+/-- Whenever `N > 0`, a `k`-step execution (via null steps on process `0`) always exists. -/
+theorem exists_reachN_nullSteps {N : Nat} (P : AsyncProtocol N) (hN : 0 < N)
+    (c₀ : AsyncConfig P) (k : Nat) :
+    ∃ c : AsyncConfig P, ReachN P k c₀ c := by
+  induction k with
+  | zero => exact ⟨c₀, ReachN.zero c₀⟩
+  | succ k ih =>
+    obtain ⟨c_k, hReach⟩ := ih
+    let p₀ : Fin N := ⟨0, hN⟩
+    exact ⟨applyDeliver P c_k p₀ none c_k.msgPool,
+      reachN_snoc hReach (Step.nullStep c_k p₀)⟩
+
+/-! ### Decision and Valence Predicates -/
+
+/-- Configuration `c` has decided value `v` if some process `p` holds `decision = some v`. -/
+def Decided {N : Nat} (P : AsyncProtocol N) (c : AsyncConfig P) (v : Bool) : Prop :=
+  ∃ p : Fin N, P.decision (c.procState p) = some v
+
+/-- Configuration `c` has reached some decision value. -/
+def HasDecided {N : Nat} (P : AsyncProtocol N) (c : AsyncConfig P) : Prop :=
+  ∃ v : Bool, Decided P c v
+
+/-- Decision value `v` is reachable from configuration `c`. -/
+def ReachableDecision {N : Nat} (P : AsyncProtocol N) (c : AsyncConfig P) (v : Bool) : Prop :=
+  ∃ c' : AsyncConfig P, Reach P c c' ∧ Decided P c' v
+
+/-- Configuration `c` is `v`-univalent: `v` is reachable as a decision, while `!v` is not. -/
+def Univalent {N : Nat} (P : AsyncProtocol N) (c : AsyncConfig P) (v : Bool) : Prop :=
+  ReachableDecision P c v ∧ ¬ ReachableDecision P c (!v)
+
+/-- Configuration `c` is bivalent: both `false` (0) and `true` (1) remain reachable decisions. -/
+def Bivalent {N : Nat} (P : AsyncProtocol N) (c : AsyncConfig P) : Prop :=
+  ReachableDecision P c false ∧ ReachableDecision P c true
+
+/-- Backward closure of `ReachableDecision` along reachable executions. -/
+theorem reach_preserves_reachableDecision_backward {N : Nat} {P : AsyncProtocol N}
+    {c₁ c₂ : AsyncConfig P} {v : Bool}
+    (h12 : Reach P c₁ c₂) (hd : ReachableDecision P c₂ v) :
+    ReachableDecision P c₁ v := by
+  obtain ⟨c₃, h23, hdec⟩ := hd
+  exact ⟨c₃, reach_trans h12 h23, hdec⟩
+
+/-- No configuration can be simultaneously bivalent and univalent. -/
+theorem bivalent_not_univalent {N : Nat} (P : AsyncProtocol N) (c : AsyncConfig P)
+    (hBiv : Bivalent P c) (v : Bool) : ¬ Univalent P c v := by
+  intro hUni
+  cases v with
+  | false => exact hUni.2 hBiv.2
+  | true => exact hUni.2 hBiv.1
+
+/-- Once a configuration is univalent, no reachable descendant can ever become bivalent. -/
+theorem univalent_cannot_reach_bivalent {N : Nat} (P : AsyncProtocol N)
+    {c₁ c₂ : AsyncConfig P} {v : Bool}
+    (hUni : Univalent P c₁ v) (hReach : Reach P c₁ c₂) :
+    ¬ Bivalent P c₂ := by
+  intro hBiv
+  cases v with
+  | false => exact hUni.2 (reach_preserves_reachableDecision_backward hReach hBiv.2)
+  | true => exact hUni.2 (reach_preserves_reachableDecision_backward hReach hBiv.1)
+
+/-! ### Consensus Safety, Validity, Bounded-Step Termination, and Adversarial Delay -/
+
+/-- **Decision Irrevocability**: once a process writes a decision value `v`,
+    no subsequent asynchronous step may erase or overwrite that process's decision. -/
+def DecisionIrrevocable {N : Nat} (P : AsyncProtocol N) : Prop :=
+  ∀ (c₁ c₂ : AsyncConfig P) (e : AsyncEvent P) (p : Fin N) (v : Bool),
+    Step P c₁ e c₂ →
+    P.decision (c₁.procState p) = some v →
+    P.decision (c₂.procState p) = some v
+
+/-- **Agreement** in a configuration `c`: no two processes in `c` decide conflicting values. -/
+def ConfigAgreement {N : Nat} (P : AsyncProtocol N) (c : AsyncConfig P) : Prop :=
+  ∀ (v w : Bool), Decided P c v → Decided P c w → v = w
+
+/-- **Validity**: from a uniform initial assignment where every process starts with `v`,
+    any reachable decision must equal `v`. -/
+def ConsensusValidity {N : Nat} (P : AsyncProtocol N) : Prop :=
+  ∀ (v w : Bool) (c : AsyncConfig P),
+    Reach P (initAsyncConfig P (fun _ => v)) c →
+    Decided P c w →
+    w = v
+
+/-- **Bounded-Step Termination** from `c₀`: there exists a finite bound `B : Nat` such that
+    every `B`-step execution starting from `c₀` has already reached a decision. -/
+def BoundedTermination {N : Nat} (P : AsyncProtocol N) (c₀ : AsyncConfig P) : Prop :=
+  ∃ B : Nat, ∀ c : AsyncConfig P, ReachN P B c₀ c → HasDecided P c
+
+/-- **Universal Bounded-Step Termination** across all initial binary input assignments. -/
+def AllInputsBoundedTermination {N : Nat} (P : AsyncProtocol N) : Prop :=
+  ∀ inputs : Fin N → Bool, BoundedTermination P (initAsyncConfig P inputs)
+
+/-- Complete bounded-step binary consensus specification combining decision irrevocability,
+    reachable agreement, validity, and bounded-step termination. -/
+structure SolvesBoundedConsensus {N : Nat} (P : AsyncProtocol N) : Prop where
+  irrevocable : DecisionIrrevocable P
+  agreement : ∀ (inputs : Fin N → Bool) (c : AsyncConfig P),
+    Reach P (initAsyncConfig P inputs) c → ConfigAgreement P c
+  validity : ConsensusValidity P
+  termination : AllInputsBoundedTermination P
+
+/-- **Bivalence-Preserving Adversarial Delay (FLP Lemma 3 Step Condition)**:
+    from any bivalent configuration `c`, the asynchronous scheduler can choose a valid
+    step `e` (delaying messages or scheduling around a potentially crashed process)
+    that transitions to a bivalent successor configuration `c'`. -/
+def BivalencePreservingAdversary {N : Nat} (P : AsyncProtocol N) : Prop :=
+  ∀ c : AsyncConfig P, Bivalent P c →
+    ∃ (e : AsyncEvent P) (c' : AsyncConfig P), Step P c e c' ∧ Bivalent P c'
+
+/-- Decision irrevocability lifts from single steps to arbitrary multi-step executions. -/
+theorem decision_irrevocable_reach {N : Nat} {P : AsyncProtocol N}
+    (hIrr : DecisionIrrevocable P) :
+    ∀ {c₁ c₂ : AsyncConfig P}, Reach P c₁ c₂ →
+      ∀ (p : Fin N) (v : Bool),
+        P.decision (c₁.procState p) = some v → P.decision (c₂.procState p) = some v
+  | _, _, Reach.refl _, _, _, hd => hd
+  | _, _, Reach.step hs hr, p, v, hd =>
+      decision_irrevocable_reach hIrr hr p v (hIrr _ _ _ p v hs hd)
+
+/-- Under decision irrevocability and reachable agreement, no bivalent configuration
+    can have already decided any value. -/
+theorem bivalent_not_hasDecided_from_init {N : Nat} (P : AsyncProtocol N)
+    (c₀ c : AsyncConfig P)
+    (hIrr : DecisionIrrevocable P)
+    (hAgree : ∀ c' : AsyncConfig P, Reach P c₀ c' → ConfigAgreement P c')
+    (hReach₀ : Reach P c₀ c)
+    (hBiv : Bivalent P c) :
+    ¬ HasDecided P c := by
+  intro ⟨v, p, hp⟩
+  have hOpp : ReachableDecision P c (!v) := by
+    cases v with
+    | false => exact hBiv.2
+    | true => exact hBiv.1
+  obtain ⟨c', hReach_cc', hDecOpp⟩ := hOpp
+  have hReach₀' : Reach P c₀ c' := reach_trans hReach₀ hReach_cc'
+  have hDecV' : Decided P c' v :=
+    ⟨p, decision_irrevocable_reach hIrr hReach_cc' p v hp⟩
+  have hEq : v = !v := hAgree c' hReach₀' v (!v) hDecV' hDecOpp
+  cases v with
+  | false => exact Bool.noConfusion hEq
+  | true => exact Bool.noConfusion hEq
+
+/-- Under validity and bounded-step termination (with `N > 0`), each uniform initial
+    configuration `fun _ => v` is `v`-univalent. -/
+theorem flp_uniform_init_univalent {N : Nat} (P : AsyncProtocol N) (hN : 0 < N)
+    (hCons : SolvesBoundedConsensus P) (v : Bool) :
+    Univalent P (initAsyncConfig P (fun _ => v)) v := by
+  constructor
+  · obtain ⟨B, hTerm⟩ := hCons.termination (fun _ => v)
+    obtain ⟨cB, hReachB⟩ := exists_reachN_nullSteps P hN (initAsyncConfig P (fun _ => v)) B
+    obtain ⟨w, hDecW⟩ := hTerm cB hReachB
+    have hReach : Reach P (initAsyncConfig P (fun _ => v)) cB := reachN_to_reach hReachB
+    have hw : w = v := hCons.validity v w cB hReach hDecW
+    rw [hw] at hDecW
+    exact ⟨cB, hReach, hDecW⟩
+  · intro ⟨c', hReach', hDecOpp⟩
+    have hEq : (!v) = v := hCons.validity v (!v) c' hReach' hDecOpp
+    cases v with
+    | false => exact Bool.noConfusion hEq
+    | true => exact Bool.noConfusion hEq
+
+/-- **FLP Bivalent Step Existence (`flp_bivalent_step_exists`)**:
+    From any bivalent configuration `c` reachable from `c₀`, a bivalence-preserving
+    asynchronous adversary can always advance by one valid step `e` to a successor
+    configuration `c'` that remains bivalent and strictly undecided. -/
+theorem flp_bivalent_step_exists {N : Nat} (P : AsyncProtocol N)
+    (c₀ c : AsyncConfig P)
+    (hAdv : BivalencePreservingAdversary P)
+    (hIrr : DecisionIrrevocable P)
+    (hAgree : ∀ c' : AsyncConfig P, Reach P c₀ c' → ConfigAgreement P c')
+    (hReach₀ : Reach P c₀ c)
+    (hBiv : Bivalent P c) :
+    ∃ (e : AsyncEvent P) (c' : AsyncConfig P),
+      Step P c e c' ∧ Bivalent P c' ∧ ¬ HasDecided P c' := by
+  obtain ⟨e, c', hStep, hBiv'⟩ := hAdv c hBiv
+  have hReach₀' : Reach P c₀ c' := reach_trans hReach₀ (Reach.step hStep (Reach.refl c'))
+  refine ⟨e, c', hStep, hBiv', ?_⟩
+  exact bivalent_not_hasDecided_from_init P c₀ c' hIrr hAgree hReach₀' hBiv'
+
+/-- **Inductive Bivalent Execution Construction (`flp_bivalent_reachN_exists`)**:
+    By induction on `k : Nat`, from any bivalent configuration `c₀`, a bivalence-preserving
+    adversary can construct an execution of arbitrary finite length `k` ending in a
+    bivalent configuration. -/
+theorem flp_bivalent_reachN_exists {N : Nat} (P : AsyncProtocol N)
+    (hAdv : BivalencePreservingAdversary P)
+    (c₀ : AsyncConfig P) (hBiv₀ : Bivalent P c₀) (k : Nat) :
+    ∃ c : AsyncConfig P, ReachN P k c₀ c ∧ Bivalent P c := by
+  induction k with
+  | zero => exact ⟨c₀, ReachN.zero c₀, hBiv₀⟩
+  | succ k ih =>
+    obtain ⟨c_k, hReach, hBiv_k⟩ := ih
+    obtain ⟨e, c_next, hStep, hBiv_next⟩ := hAdv c_k hBiv_k
+    exact ⟨c_next, reachN_snoc hReach hStep, hBiv_next⟩
+
+/-- **FLP (1985) Asynchronous Deterministic Crash-Fault Consensus Impossibility
+    (`flp_async_consensus_impossible`)**:
+    No deterministic asynchronous protocol `P` with a bivalent initial configuration
+    `initAsyncConfig P inputs₀` and a bivalence-preserving adversarial delay schedule
+    can guarantee bounded-step termination together with agreement (with irrevocable
+    decisions) and validity (`SolvesBoundedConsensus P`). -/
+theorem flp_async_consensus_impossible {N : Nat} (P : AsyncProtocol N)
+    (inputs₀ : Fin N → Bool)
+    (hBiv₀ : Bivalent P (initAsyncConfig P inputs₀))
+    (hAdv : BivalencePreservingAdversary P) :
+    ¬ SolvesBoundedConsensus P := by
+  intro hCons
+  obtain ⟨B, hTerm⟩ := hCons.termination inputs₀
+  obtain ⟨cB, hReachB, hBivB⟩ :=
+    flp_bivalent_reachN_exists P hAdv (initAsyncConfig P inputs₀) hBiv₀ B
+  have hDecB : HasDecided P cB := hTerm cB hReachB
+  have hReach : Reach P (initAsyncConfig P inputs₀) cB := reachN_to_reach hReachB
+  exact bivalent_not_hasDecided_from_init P (initAsyncConfig P inputs₀) cB
+    hCons.irrevocable (hCons.agreement inputs₀) hReach hBivB hDecB
+
+end Gift42.CapTheoremAndBft3fPlus1Law5
+
+#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.flp_uniform_init_univalent
+#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.flp_bivalent_step_exists
+#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.flp_bivalent_reachN_exists
+#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.flp_async_consensus_impossible

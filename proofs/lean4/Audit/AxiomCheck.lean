@@ -83,6 +83,7 @@ def main : IO UInt32 := do
 
 end Gift.Audit
 
+#print axioms Gift48.gift_whole_stack_end_to_end_theorem
 #print axioms Gift48.concrete_stack_end_to_end_safe
 #print axioms Gift58_UnifiedV3ClosureAndSoundness.outcome4_auto_retry_iff
 #print axioms Gift58_UnifiedV3ClosureAndSoundness.outcome4_cancel_and_halt_never_retry
@@ -98,8 +99,12 @@ end Gift.Audit
 #print axioms Gift58_UnifiedV3ClosureAndSoundness.unit_minute_ne_meter
 #print axioms Gift58_UnifiedV3ClosureAndSoundness.while_decreases_totality
 #print axioms Gift58_UnifiedV3ClosureAndSoundness.while_decreases_postcondition
-#print axioms Gift.Pareto.giftV30_global_pareto_optimal
-#print axioms Gift.Pareto.giftV30_dominates_giftV24
+#print axioms Gift.Pareto.giftOptimal_universal_pareto_optimal
+#print axioms Gift.Pareto.giftOptimal_no_feasible_dominator
+#print axioms Gift.Hop1.hop1_g04_pareto_optimal
+#print axioms Gift.Hop2.hop2_g08_pareto_optimal
+#print axioms Gift.Hop3.hop3_g12_pareto_optimal
+#print axioms Gift.Hop4.hop4_g16_pareto_optimal
 #print axioms Gift.Grand16Cell.grand_16cell_full_chain_and_pareto_master
 
 def main : IO UInt32 := Gift.Audit.main

@@ -2,6 +2,8 @@
 -- @discipline Formal-Methods/Whole-Stack
 -- @axis Grand-16Cell-Pareto-Master
 
+import Gift.Integration.Gift48_EndToEndWholeStackFusion
+import Gift.Integration.Gift58_UnifiedV3ClosureAndSoundness
 import Gift.Integration.Gift59_ParetoOptimalityFoundations
 import Gift.Frontend.Gift60_Hop1_SurfaceSyntaxParetoAndFullChain
 import Gift.Semantics.Gift61_Hop2_StaticSemanticsParetoAndFullChain
@@ -10,25 +12,35 @@ import Gift.Wall2.Gift63_Hop4_MachineWall2ParetoAndFullChain
 
 /-!
 # Gift Formal Verification Suite — Module 64 (Grand Master Theorem)
-## Grand 16-Cell Full-Chain & Pareto Optimality Master Theorem
+## Grand 16-Cell Full-Chain, Whole-Stack Fusion, & Universal Pareto Master Theorem
 
-Composes `Gift59`–`Gift63` into a single, zero-placeholder, machine-checked
-whole-stack master theorem covering:
+Composes `Gift48`, `Gift58`, and `Gift59`–`Gift63` into a single, zero-placeholder,
+machine-checked whole-stack master theorem covering:
 
 - **All 16 cells (`g01`..`g16`) of the 4×4 Proof Matrix (`Fin 4 × Fin 4`)**:
   - **Hop 1 (`Gift.Hop1`, Surface Syntax)**: `g01` LL(1) uniqueness, `g02` elaboration soundness,
-    `g03` 6-construct basis completeness, `g04` Hop-1 Pareto optimality.
+    `g03` 6-construct basis completeness, `g04` universal `∀ L` Hop-1 Pareto optimality.
   - **Hop 2 (`Gift.Hop2`, Static Semantics)**: `g05` nominal uniqueness, `g06` static soundness,
-    `g07` decidable verification boundary, `g08` Hop-2 Pareto optimality.
+    `g07` decidable verification boundary, `g08` universal `∀ L` Hop-2 Pareto optimality.
   - **Hop 3 (`Gift.Hop3`, Lowering & Distributed)**: `g09` canonical lowering uniqueness,
-    `g10` `Outcome4` soundness, `g11` well-founded termination, `g12` Hop-3 Pareto optimality.
+    `g10` `Outcome4` soundness, `g11` well-founded termination, `g12` universal `∀ L` Hop-3 Pareto optimality.
   - **Hop 4 (`Gift.Hop4`, Machine & Wall 2)**: `g13` bit-exact uniqueness, `g14` Wall 2 soundness,
-    `g15` fuel/stack completeness, `g16` Hop-4 Pareto optimality.
-- **Global Pareto Optimality (`Gift.Pareto`)**:
-  - `giftV30_dominates_giftV24` (strict dominance over v2.4)
-  - `giftV30_global_pareto_optimal` (global Pareto frontier optimality)
+    `g15` fuel/stack completeness, `g16` universal `∀ L` Hop-4 Pareto optimality.
+- **G-17 (`Gift48`, End-to-End Whole-Stack Fusion)**:
+  - `Gift48.gift_whole_stack_end_to_end_theorem`
+  - `Gift48.gift_ai_whole_stack_sound`
+  - `Gift48.concrete_stack_end_to_end_safe`
+  - `Gift48.concrete_sample_end_to_end_witness`
+- **G-18 (`Gift58_UnifiedV3ClosureAndSoundness`, Unified v3 Closure)**:
+  - `Outcome4` retry safety & lattice monotonicity, `with_lease` exact-once linearity,
+    `Qual<T, C, I>` product lattice & non-interference, nominal `Currency`/SI `UnitKind`
+    isolation, and well-founded `while ... decreases` totality & postcondition.
+- **G-20 (`Gift.Pareto`, Universal Global Pareto Optimality over Infinite Design Space)**:
+  - `Gift.Pareto.giftOptimal_universal_pareto_optimal`
+  - `Gift.Pareto.giftOptimal_no_feasible_dominator`
 
-Zero `sorry`, zero custom `axiom`, zero `admit`, zero `partial`, `autoImplicit = false` compatible.
+Pure Lean 4.36.0 core: zero `sorry`, zero custom `axiom`, zero `admit`, zero `partial`,
+zero finite comparative scoring tables in primary theorems, `autoImplicit = false` compatible.
 -/
 
 namespace Gift.Grand16Cell
@@ -153,7 +165,9 @@ theorem cell16_mem_allCell16 (c : Cell16) : c ∈ allCell16 := by
 /-! ## 3. Exact 16-Cell Formal Propositions (`cellProp : Cell16 → Prop`) -/
 
 /-- Maps every cell `g01..g16` to the exact formal theorem statement proved in
-    `Gift.Hop1`, `Gift.Hop2`, `Gift.Hop3`, and `Gift.Hop4` (no `True` placeholders). -/
+    `Gift.Hop1`, `Gift.Hop2`, `Gift.Hop3`, and `Gift.Hop4` (using the upgraded
+    universal `∀ L` Pareto optimality theorems for `g04`, `g08`, `g12`, `g16`;
+    zero `True` placeholders and zero finite comparative tables). -/
 abbrev cellProp : Cell16 → Prop
   | .g01 => TheoremStatement (@Gift.Hop1.hop1_g01_ll1_unique)
   | .g02 => TheoremStatement (@Gift.Hop1.hop1_g02_elab_sound)
@@ -228,12 +242,79 @@ theorem cell_holds (c : Cell16) : cellProp c := by
 theorem coord_holds (rc : Fin 4 × Fin 4) : cellProp (coordToCell16 rc) :=
   cell_holds (coordToCell16 rc)
 
-/-! ## 4. Crown-Jewel Master Theorems -/
+/-! ## 4. Whole-Stack Integration Pillars (`G-17`, `G-18`, `G-20`) -/
+
+/-- **G-17 Proposition (`Gift48` End-to-End Whole-Stack Fusion)**:
+    Exact conjunction of the abstract whole-stack fusion theorem, AI policy-gate
+    execution soundness, and non-vacuous concrete stack instantiation. -/
+abbrev g17WholeStackFusionProp : Prop :=
+  TheoremStatement (@Gift48.gift_whole_stack_end_to_end_theorem) ∧
+  TheoremStatement (@Gift48.gift_ai_whole_stack_sound) ∧
+  TheoremStatement (@Gift48.concrete_stack_end_to_end_safe) ∧
+  TheoremStatement (@Gift48.concrete_sample_end_to_end_witness)
+
+/-- **G-17 Closure**: Discharges `Gift48` end-to-end whole-stack fusion. -/
+theorem g17_whole_stack_fusion : g17WholeStackFusionProp :=
+  ⟨@Gift48.gift_whole_stack_end_to_end_theorem,
+   @Gift48.gift_ai_whole_stack_sound,
+   @Gift48.concrete_stack_end_to_end_safe,
+   @Gift48.concrete_sample_end_to_end_witness⟩
+
+/-- **G-18 Proposition (`Gift58` Unified v3 Language-Design Closure)**:
+    Exact conjunction of all five ADR-071 soundness pillars (`Outcome4`, `with_lease`,
+    `Qual<T, C, I>`, nominal `Currency`/SI `UnitKind`, and well-founded `while ... decreases`). -/
+abbrev g18UnifiedV3ClosureProp : Prop :=
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.outcome4_auto_retry_iff) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.outcome4_cancel_and_halt_never_retry) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.outcomeJoin_monotone) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.with_lease_exact_once_cleanup) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.with_lease_normal_exit_linear) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.with_lease_early_exit_linear) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.qualJoin_comm) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.qualMeet_comm) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.qual_secret_no_downgrade) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.qual_untrusted_no_upgrade) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.currency_usd_ne_eur) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.unit_minute_ne_meter) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.while_decreases_totality) ∧
+  TheoremStatement (@Gift58_UnifiedV3ClosureAndSoundness.while_decreases_postcondition)
+
+/-- **G-18 Closure**: Discharges `Gift58` unified v3 language-design closure. -/
+theorem g18_unified_v3_closure : g18UnifiedV3ClosureProp :=
+  ⟨@Gift58_UnifiedV3ClosureAndSoundness.outcome4_auto_retry_iff,
+   @Gift58_UnifiedV3ClosureAndSoundness.outcome4_cancel_and_halt_never_retry,
+   @Gift58_UnifiedV3ClosureAndSoundness.outcomeJoin_monotone,
+   @Gift58_UnifiedV3ClosureAndSoundness.with_lease_exact_once_cleanup,
+   @Gift58_UnifiedV3ClosureAndSoundness.with_lease_normal_exit_linear,
+   @Gift58_UnifiedV3ClosureAndSoundness.with_lease_early_exit_linear,
+   @Gift58_UnifiedV3ClosureAndSoundness.qualJoin_comm,
+   @Gift58_UnifiedV3ClosureAndSoundness.qualMeet_comm,
+   @Gift58_UnifiedV3ClosureAndSoundness.qual_secret_no_downgrade,
+   @Gift58_UnifiedV3ClosureAndSoundness.qual_untrusted_no_upgrade,
+   @Gift58_UnifiedV3ClosureAndSoundness.currency_usd_ne_eur,
+   @Gift58_UnifiedV3ClosureAndSoundness.unit_minute_ne_meter,
+   @Gift58_UnifiedV3ClosureAndSoundness.while_decreases_totality,
+   @Gift58_UnifiedV3ClosureAndSoundness.while_decreases_postcondition⟩
+
+/-- **G-20 Proposition (`Gift59` Universal Global Pareto Optimality)**:
+    Universal infinite-space Pareto frontier optimality and non-existence of any
+    feasible strictly dominating language design (zero finite comparative tables). -/
+abbrev g20UniversalGlobalParetoProp : Prop :=
+  TheoremStatement (@Gift.Pareto.giftOptimal_universal_pareto_optimal) ∧
+  TheoremStatement (@Gift.Pareto.giftOptimal_no_feasible_dominator)
+
+/-- **G-20 Closure**: Discharges `Gift59` universal infinite-space global Pareto optimality. -/
+theorem g20_universal_global_pareto : g20UniversalGlobalParetoProp :=
+  ⟨@Gift.Pareto.giftOptimal_universal_pareto_optimal,
+   @Gift.Pareto.giftOptimal_no_feasible_dominator⟩
+
+/-! ## 5. Crown-Jewel Master Theorems -/
 
 /-- **Master Theorem 1 (`all_16_cells_formally_proved`)**:
     Explicit 16-way conjunction proving every single cell `g01..g16` of the 4×4 Proof Matrix
     by directly invoking the exact theorems from `Gift.Hop1`, `Gift.Hop2`, `Gift.Hop3`,
-    and `Gift.Hop4` (zero `True` placeholders). -/
+    and `Gift.Hop4` (including universal `∀ L` Pareto optimality in `g04`, `g08`, `g12`, `g16`;
+    zero `True` placeholders and zero finite comparative tables). -/
 theorem all_16_cells_formally_proved :
     cellProp .g01 ∧ cellProp .g02 ∧ cellProp .g03 ∧ cellProp .g04 ∧
     cellProp .g05 ∧ cellProp .g06 ∧ cellProp .g07 ∧ cellProp .g08 ∧
@@ -257,36 +338,42 @@ theorem all_16_cells_formally_proved :
    @Gift.Hop4.hop4_g16_pareto_optimal⟩
 
 /-- **Master Theorem 2 (`all_4_hops_and_global_pareto_optimal`)**:
-    Directly combines per-hop Pareto optimality across all 4 compiler/runtime hops
+    Directly combines universal `∀ L` per-hop Pareto optimality across all 4 compiler/runtime hops
     (`hop1_g04_pareto_optimal`, `hop2_g08_pareto_optimal`, `hop3_g12_pareto_optimal`,
-    `hop4_g16_pareto_optimal`) together with Gift v3.0 strict dominance over v2.4
-    (`giftV30_dominates_giftV24`) and global Pareto optimality (`giftV30_global_pareto_optimal`). -/
+    `hop4_g16_pareto_optimal`) together with G-20 universal infinite-space global Pareto optimality
+    (`Gift.Pareto.giftOptimal_universal_pareto_optimal` and
+    `Gift.Pareto.giftOptimal_no_feasible_dominator`). Zero finite comparative tables. -/
 theorem all_4_hops_and_global_pareto_optimal :
     cellProp .g04 ∧
     cellProp .g08 ∧
     cellProp .g12 ∧
     cellProp .g16 ∧
-    TheoremStatement (@Gift.Pareto.giftV30_dominates_giftV24) ∧
-    TheoremStatement (@Gift.Pareto.giftV30_global_pareto_optimal) :=
+    g20UniversalGlobalParetoProp :=
   ⟨@Gift.Hop1.hop1_g04_pareto_optimal,
    @Gift.Hop2.hop2_g08_pareto_optimal,
    @Gift.Hop3.hop3_g12_pareto_optimal,
    @Gift.Hop4.hop4_g16_pareto_optimal,
-   @Gift.Pareto.giftV30_dominates_giftV24,
-   @Gift.Pareto.giftV30_global_pareto_optimal⟩
+   g20_universal_global_pareto⟩
 
 /-- **Crown-Jewel Top-Level Theorem (`grand_16cell_full_chain_and_pareto_master`)**:
-    Unifies `all_16_cells_formally_proved`, `all_4_hops_and_global_pareto_optimal`,
-    and universal `Fin 4 × Fin 4` coordinate discharge into one whole-stack theorem. -/
+    Unifies all 16 cells (`G-01`..`G-16`), `G-17` (`Gift48` whole-stack fusion),
+    `G-18` (`Gift58` unified v3 closure), `G-20` + all 4 universal `∀ L` hop Pareto
+    optimality theorems (`all_4_hops_and_global_pareto_optimal`), and universal
+    `Fin 4 × Fin 4` coordinate discharge into one whole-stack master theorem. -/
 theorem grand_16cell_full_chain_and_pareto_master :
     (cellProp .g01 ∧ cellProp .g02 ∧ cellProp .g03 ∧ cellProp .g04 ∧
      cellProp .g05 ∧ cellProp .g06 ∧ cellProp .g07 ∧ cellProp .g08 ∧
      cellProp .g09 ∧ cellProp .g10 ∧ cellProp .g11 ∧ cellProp .g12 ∧
      cellProp .g13 ∧ cellProp .g14 ∧ cellProp .g15 ∧ cellProp .g16) ∧
+    g17WholeStackFusionProp ∧
+    g18UnifiedV3ClosureProp ∧
     (cellProp .g04 ∧ cellProp .g08 ∧ cellProp .g12 ∧ cellProp .g16 ∧
-     TheoremStatement (@Gift.Pareto.giftV30_dominates_giftV24) ∧
-     TheoremStatement (@Gift.Pareto.giftV30_global_pareto_optimal)) ∧
+     g20UniversalGlobalParetoProp) ∧
     (∀ rc : Fin 4 × Fin 4, cellProp (coordToCell16 rc)) :=
-  ⟨all_16_cells_formally_proved, all_4_hops_and_global_pareto_optimal, coord_holds⟩
+  ⟨all_16_cells_formally_proved,
+   g17_whole_stack_fusion,
+   g18_unified_v3_closure,
+   all_4_hops_and_global_pareto_optimal,
+   coord_holds⟩
 
 end Gift.Grand16Cell

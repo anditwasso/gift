@@ -10,37 +10,37 @@ covers_goals: [G-01, G-04, G-20]
 
 # M1 · 词法物理层规约（$\Sigma_{\text{UTF-8}}^* \to \text{Tok}^*$）
 
-> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，与 `ADR-071` 统一设计契约完全对齐，主责 `G-01`（词法 `FIRST` 不交子域）与 `G-04`（单遍 $O(|S|)$ 零回溯扫描），协覆盖 `G-20`（低熵确定性词法表面），并冻结 `FE-02` 无分号续行律。完整机器可读词法表唯一归属 [`tokens.json`](./ref/tokens.json)；标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
+> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，与 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 外科手术式自举 `14+3+2` 词表及 [`ADR-071`](../adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 保留的 Class A 词法安全与续行修复完全对齐，主责 `G-01`（词法 `FIRST` 不交子域）与 `G-04`（单遍 $O(|S|)$ 零回溯扫描），协覆盖 `G-20`（低熵确定性词法表面与严格 MDL 最优），并冻结 `FE-02` 4 律无分号续行。机器可读词法表唯一归属 [`tokens.json`](./ref/tokens.json)（v4.0.0，已与 `ADR-072` `14+3+2` 100% 同步）；标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
 
 ## 1. UTF-8 NFC、Stream-Safe $K \le 30$ 与 Bidi 安全防线
 
 1. **单遍 $O(|S|)$ 物理预检**：输入字节流必须为合法 UTF-8；静态拒绝代理项、字节序标记 BOM（`U+FEFF`）、`NUL`（`U+0000`）与裸 `\r`；所有 `CRLF`（`\r\n`）在扫描前确定性规范化为 `LF`（`\n`）。
 2. **字符串与注释域的 Unicode 规范化约束**：调用 `unicode-normalization` 强制字符串字面量与注释（及完整源文本流）满足 $\text{NFC}(S) = S$，且连续非起始组合标记长度严格受 UAX #15 Stream-Safe 上限 $K \le 30$ 约束（越界报 `E-SYN-STREAM-SAFE-OVERFLOW`）。
 3. **零 Bidi 视觉欺骗防线**：调用 `unicode-bidi` 对全部字符串字面量与注释硬拦截全部 12 个 UAX #9 双向格式控制字符（`E-LEX-BIDI`，消除 CVE-2021-42574 类攻击），保证视觉词元序 $\equiv$ 逻辑词元序。
-4. **物理安全收敛**：由于 `ADR-071` 将全部代码标识符锁定为严格 ASCII（见 §2），非 ASCII Unicode 标量值仅合法出现于字符串字面量与单行注释中，结合 NFC + Stream-Safe + Bidi 预检，在物理层彻底消除标识符同形异义字混淆。
+4. **物理安全收敛**：由于全部代码标识符锁定为严格 ASCII（见 §2），非 ASCII Unicode 标量值仅合法出现于字符串字面量与单行注释中，结合 NFC + Stream-Safe + Bidi 预检，在物理层彻底消除标识符同形异义字混淆。
 
-## 2. 严格 ASCII 标识符、28 冻结关键字与可见性分层
+## 2. 严格 ASCII 标识符、`14+3+2` 冻结词表与可见性分层
 
-1. **严格 ASCII 标识符（`ADR-071` 锁定）**：
-   - **`UpperIdent`**：严格匹配 ASCII 正则 `[A-Z][A-Za-z0-9]*`（PascalCase，禁止内部 `_`），独占公开/默认作用域的 `type`、`entity`、和类型变体构造子、`port` 与 `unit` 名称。
+1. **严格 ASCII 标识符（保留 `ADR-071` Class A 修复）**：
+   - **`UpperIdent`**：严格匹配 ASCII 正则 `[A-Z][A-Za-z0-9]*`（PascalCase，禁止内部 `_`），独占公开/默认作用域的数据记录、实体、和类型变体构造子、`port` 与 `unit` 名称。
    - **`_UpperIdent`**：严格匹配 `_[A-Z][A-Za-z0-9]*`（单个前导 `_`，总长度 $\ge 2$），静态表示模块私有（`ModulePrivate`）类型、实体、变体、端口或量纲。
-   - **`LowerIdent`**：严格匹配 `[a-z][a-z0-9_]*`（`snake_case`），用于字段、函数、方法、参数与局部绑定。
-   - **`_LowerIdent`**：严格匹配 `_[a-z][a-z0-9_]*`（单个前导 `_`，总长度 $\ge 2$），静态表示模块私有（`ModulePrivate`）函数、内部规则与辅助方法。
+   - **`LowerIdent`**：严格匹配 `[a-z][a-z0-9_]*`（`snake_case`），用于字段、规则、方法、参数与局部绑定。
+   - **`_LowerIdent`**：严格匹配 `_[a-z][a-z0-9_]*`（单个前导 `_`，总长度 $\ge 2$），静态表示模块私有（`ModulePrivate`）规则、内部辅助函数与方法。
    - **`Underscore` 通配符**：单个 `_`（长度 $= 1$）独占通配符模式与单占位符，不属于私有标识符。
    - **硬拦截规则**：标识符位置出现任何非 ASCII 字符或双前导下划线 `__...` 均静态报错（`E-LEX-NON-ASCII-IDENT` / `E-LEX-INVALID-IDENT`）。
-2. **`ADR-071` 28 冻结关键字（零词法–句法反馈）**：
-   - **6 正交核心构造词**：`type`、`entity`、`fn`、`port`、`unit`、`use`。
-   - **可见性、绑定、控制流与循环词**：`pub`、`let`、`var`、`if`、`else`、`match`、`when`、`check`、`for`、`in`、`while`、`decreases`、`break`、`continue`。
-   - **契约、边界、舍入、租约、空洞与布尔字面量**：`always`、`keep`、`within`、`round`、`with_lease`、`decide`、`true`、`false`。
-   - 其中 `decide` 专用于未决类型化空洞表达式 `decide("reason")`，`when` 专用于 `match` 分支守卫，`break`/`continue` 仅限 `for`/`while` 循环体内（类型为 `Never` $\bot$，循环外使用报 `E-SYN-LOOP-CTRL-OUTSIDE-LOOP`）。完整记号枚举、词法模式与诊断映射以 [`tokens.json`](./ref/tokens.json) 为唯一机器可读真源。
+2. **`ADR-072` 外科手术式自举 `14+3+2` 冻结词表（零新增全局词、与活体 Rust 前端 100% 对齐）**：
+   - **14 个全局保留关键字（Global Keywords）**：12 项核心 `OmegaKeyword`（`always`、`keep`、`never`、`when`、`else`、`match`、`port`、`bind`、`unit`、`decide`、`true`、`false`，见 `omega_lexer.rs`）+ 2 项控制与守卫关键字（`check`、`for`，见 `unified_lexer.rs`）。
+   - **3 个上下文关键字（Contextual Keywords，`ContextKeyword`）**：`by`、`within`、`round` —— 仅在对应句法子句上下文识别，不侵占全局 `LowerIdent` 标识符空间。
+   - **2 个循环作用域控制词（Loop-Scoped Keywords）**：`break`、`continue` —— 仅限有界 `for` 循环体内（静态类型为 `Never` $\bot$，循环外使用报 `E-SYN-LOOP-CTRL-OUTSIDE-LOOP`）。
+   - **零词法–句法反馈**：`decide("reason")` 专用于未决类型化空洞表达式，`never` 保留直接禁令表达（遵守 `ADR-067` `P-3` 零德摩根取反），`when` 统一承载条件分支与 `match` 守卫，`check ... else` 专职扁平 `Never` 早退。[`ADR-071`](../adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 的 Class B 28 全局词扩张已由 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 正式取代。
 
 ## 3. `;`、`/* */` 与永久封禁词法记号的一致性裁决
 
-与 [`tokens.json`](./ref/tokens.json) 及 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)（`N-03`）保持 100% 严格一致，消除历史上文档与词法表之间的全部矛盾：
+与 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)（`N-03`）及 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 保留的 Class A 词法修复保持严格一致：
 
 1. **分号 `;` 物理移除与硬封禁**：词法层不存在 `Semicolon` 记号（`semicolon_token: false`）；源码中出现 `;` 直接静态报错 `E-SYN-NO-SEMICOLON`，语句终结唯一由 §5 的 `FE-02` 确定性换行续行律裁决。
 2. **块注释 `/* */` 物理移除与单行注释唯一制**：词法层硬封禁 `/*` 块注释起始符（`E-LEX-NO-BLOCK-COMMENT`），全语言唯一使用 `//` 单行注释、`///` 项级文档注释与 `//!` 模块级文档注释，以无损旁路 Trivia 保留（内部同样受 §1 NFC、Stream-Safe $K \le 30$ 与 Bidi 预检约束）。
-3. **其余永久封禁词法记号**：`@`（`E-SYN-NO-AT-ATTR`）、`?.`（`E-SYN-FORBIDDEN-OPT-CHAIN`）、`loop`、`mut`、`struct`、`trait`、`impl`、`unsafe`、手写位宽 `u8..i128`、双模式 `:` 缩进块与尾随闭包。
+3. **其余永久封禁词法记号**：`@`（`E-SYN-NO-AT-ATTR`）、`?.`（`E-SYN-FORBIDDEN-OPT-CHAIN`）、`loop`、`mut`、`struct`、`trait`、`impl`、`unsafe`、手写位宽 `u8..i128`、双模式 `:` 缩进块、尾随闭包，以及 `ADR-067` §2.5 记录的高频误写词 `if`（由 LL(1) 掩码与 `--llm-compact` 引导至 `when`）。
 
 ## 4. 数值、量纲与字符串字面量消歧规则
 
@@ -66,12 +66,12 @@ covers_goals: [G-01, G-04, G-20]
 
 ## 5. `FE-02` 无分号续行律与无 ASI 悬挂算符免疫
 
-在全语言唯一 `{ ... }` 块定界与零 `;` 契约下（扩展自 [ADR-057](../adr/ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md) 并在 `ADR-071` 中显式纳入成员链续行），物理换行仅在满足以下 **4 条确定性续行条件**之一时被抑制（不产出语句终结 `Newline`）：
+在全语言唯一 `{ ... }` 块定界与零 `;` 契约下（扩展自 [ADR-057](../adr/ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md) 并在 Class A 修复中显式纳入成员链续行），物理换行仅在满足以下 **4 条确定性续行条件**之一时被抑制（不产出语句终结 `Newline`）：
 
 1. **括号抑换行律**：位于 `(...)` 或 `[...]` 内部的所有换行符均被抑制。
 2. **行尾算符续行律**：当前行最后一个非注释有效词元为二元中缀运算符、`=`、`<-`、`+=`、`-=`、`,`、`=>` 或 `|>`。
 3. **行首管道续行律**：下一行首个非空白非注释词元为 `|>`。
-4. **行首成员/方法链续行律（`ADR-071` 显式扩展）**：当前行最后一个有效词元可作为后缀接收者（标识符、字面量、`)`、`]`、`}`），且下一行首个非空白非注释词元为 `.` 时，自动续接为同一逻辑表达式，原生支持多行方法链：
+4. **行首成员/方法链续行律（Class A 显式扩展）**：当前行最后一个有效词元可作为后缀接收者（标识符、字面量、`)`、`]`、`}`），且下一行首个非空白非注释词元为 `.` 时，自动续接为同一逻辑表达式，原生支持多行方法链：
    ```gift
    queue
      .pushed(a)
@@ -85,6 +85,7 @@ covers_goals: [G-01, G-04, G-20]
 - `[depends_on]` $\to$ [总纲 SPEC-CONST-00](./00_CONSTITUTION_AND_NUMBERS.md)
 - `[refines]` $\to$ [tokens.json 词法记号真源](./ref/tokens.json)
 - `[refines]` $\to$ [ADR-057 FE-02 确定性续行律](../adr/ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md)
+- `[realizes]` $\to$ [ADR-072 外科手术式 14+3+2 与全局帕累托](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
 - `[supports]` $\to$ [SPEC-M2 句法结构与无损 CST](./M2_SYNTAX_CST_FMT.md)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean`

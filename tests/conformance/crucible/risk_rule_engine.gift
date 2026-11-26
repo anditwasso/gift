@@ -1,27 +1,27 @@
-// Self-Host Crucible #6: Risk Rule Engine (ADR-071 Unified Syntax)
-// Demonstrates: real non-vacuous reentrancy & penalty invariants inside `entity RiskEngine`,
+// Self-Host Crucible #6: Risk Rule Engine (14+3+2 Surgical Self-Hosting Syntax)
+// Demonstrates: real non-vacuous reentrancy & penalty invariants inside `unit RiskEngine`,
 // algebraic `Verdict`, `SanctionTier`, `RiskRule`, and `RiskError` sum types (zero string tags),
-// `with_lease` scoped reentrancy guard, `when` match guards, `within` Zone C timeouts, `Outcome<T, E>`.
+// linear `GuardLease` bound with `bind`, `when` branch & match guards, `within` Zone C timeouts, `Outcome<T, E>`.
 
-type Verdict =
+unit Verdict =
   | Allow
   | Review(reason: Text)
   | Escalate(reason: Text)
   | Block(reason: Text)
 
-type SanctionTier =
+unit SanctionTier =
   | Clear
   | Watchlist
   | HardBlock
 
-type RiskRule =
+unit RiskRule =
   | Aml
   | Kyc
   | Sanction
   | Velocity
   | Custom(weight: Int)
 
-type RiskError =
+unit RiskError =
   | ReentrantEvaluation(depth: Int)
   | GuardLocked
   | InvalidAmount(amount: Int)
@@ -29,38 +29,41 @@ type RiskError =
   | ScoreLimitExceeded(score: Int, limit: Int)
   | OracleFailed(reason: Text)
 
-type RiskContext = {
+unit RiskContext(
   account_id: Text,
   tx_amount: Int,
   base_score: Int,
-  always tx_amount > 0 && base_score >= 0,
+) {
+  always tx_amount > 0 && base_score >= 0
 }
 
-type RuleVerdict = {
+unit RuleVerdict(
   account_id: Text,
   verdict: Verdict,
   penalty: Int,
   guard_released: Bool,
-  always penalty >= 0,
+) {
+  always penalty >= 0
 }
 
-type GuardLease = {
+unit GuardLease(
   account_id: Text,
   depth: Int,
-  always depth == 1,
+) {
+  always depth == 1
 }
 
 port RiskOracle {
-  fn fetch_risk_score(account_id: Text) -> Outcome<Int, RiskError>
-  fn query_sanction_tier(account_id: Text) -> Outcome<SanctionTier, RiskError>
-  fn record_decision(
+  decide fetch_risk_score(account_id: Text) -> Outcome<Int, RiskError>
+  decide query_sanction_tier(account_id: Text) -> Outcome<SanctionTier, RiskError>
+  decide record_decision(
     account_id: Text,
     verdict: Verdict,
     penalty: Int,
   ) -> Outcome<(), RiskError>
 }
 
-entity RiskEngine {
+unit RiskEngine {
   reentrancy_depth: Int = 0
   locked: Bool = false
   last_penalty: Int = 0
@@ -73,7 +76,7 @@ entity RiskEngine {
   keep evaluations >= old(evaluations)
   never reentrancy_depth > 1
 
-  fn _acquire_guard(account_id: Text) -> Outcome<GuardLease, RiskError> {
+  decide _acquire_guard(account_id: Text) -> Outcome<GuardLease, RiskError> {
     check reentrancy_depth == 0 else {
       Err(.ReentrantEvaluation(depth: reentrancy_depth))?
     }
@@ -83,24 +86,24 @@ entity RiskEngine {
     Ok(GuardLease(account_id: account_id, depth: reentrancy_depth))
   }
 
-  fn _release_guard() {
-    reentrancy_depth -= 1
+  decide _release_guard(guard: GuardLease) {
+    reentrancy_depth -= guard.depth
     locked <- false
   }
 
-  fn _score_penalty(score: Int) -> Int {
-    if score >= 90 {
+  decide _score_penalty(score: Int) -> Int {
+    when score >= 90 {
       70
-    } else if score >= 75 {
+    } else when score >= 75 {
       45
-    } else if score >= 50 {
+    } else when score >= 50 {
       20
     } else {
       0
     }
   }
 
-  fn _classify_verdict(penalty: Int, tier: SanctionTier) -> Verdict {
+  decide _classify_verdict(penalty: Int, tier: SanctionTier) -> Verdict {
     match tier {
       .HardBlock => .Block(reason: "sanction_hard_block")
       _ when penalty >= 80 => .Block(reason: "policy_hard_block")
@@ -111,56 +114,56 @@ entity RiskEngine {
     }
   }
 
-  fn evaluate_risk_rules(
+  decide evaluate_risk_rules(
     ctx: RiskContext,
     rules: List<RiskRule>,
     score_limit: Int,
   ) -> Outcome<RuleVerdict, RiskError> {
     check ctx.tx_amount > 0 else { Err(.InvalidAmount(amount: ctx.tx_amount))? }
 
-    with_lease guard = _acquire_guard(ctx.account_id)? {
-      let live_score = within 250ms {
-        RiskOracle.fetch_risk_score(guard.account_id)
-      }?
-      let sanction_tier = within 150ms {
-        RiskOracle.query_sanction_tier(guard.account_id)
-      }?
+    bind guard = _acquire_guard(ctx.account_id)?
+    bind live_score = within 250ms {
+      RiskOracle.fetch_risk_score(guard.account_id)
+    }?
+    bind sanction_tier = within 150ms {
+      RiskOracle.query_sanction_tier(guard.account_id)
+    }?
 
-      check live_score >= 0 else { Err(.NegativeRiskScore(score: live_score))? }
-      check live_score <= score_limit else {
-        Err(.ScoreLimitExceeded(score: live_score, limit: score_limit))?
-      }
-
-      var penalty = _score_penalty(live_score)
-      for rule in rules {
-        match rule {
-          .Sanction => penalty += 50
-          .Aml => penalty += 25
-          .Kyc => penalty += 15
-          .Velocity => penalty += 10
-          .Custom(w) when w > 0 => penalty += w
-          .Custom(_) => penalty += 0
-        }
-        if penalty >= 80 {
-          break
-        }
-      }
-
-      let final_verdict = _classify_verdict(penalty, sanction_tier)
-      last_penalty <- penalty
-      evaluations += 1
-
-      within 100ms {
-        RiskOracle.record_decision(guard.account_id, final_verdict, penalty)
-      }?
-
-      _release_guard()
-      Ok(RuleVerdict(
-        account_id: guard.account_id,
-        verdict: final_verdict,
-        penalty: penalty,
-        guard_released: !locked,
-      ))
+    check live_score >= 0 else { Err(.NegativeRiskScore(score: live_score))? }
+    check live_score <= score_limit else {
+      Err(.ScoreLimitExceeded(score: live_score, limit: score_limit))?
     }
+
+    bind penalty = _score_penalty(live_score)
+    for rule in rules {
+      match rule {
+        .Sanction => penalty += 50
+        .Aml => penalty += 25
+        .Kyc => penalty += 15
+        .Velocity => penalty += 10
+        .Custom(w) when w > 0 => penalty += w
+        .Custom(_) => penalty += 0
+      }
+      when penalty >= 80 {
+        break
+      }
+    }
+
+    bind final_verdict = _classify_verdict(penalty, sanction_tier)
+    last_penalty <- penalty
+    evaluations += 1
+
+    within 100ms {
+      RiskOracle.record_decision(guard.account_id, final_verdict, penalty)
+    }?
+
+    bind account_id = guard.account_id
+    _release_guard(guard)
+    Ok(RuleVerdict(
+      account_id: account_id,
+      verdict: final_verdict,
+      penalty: penalty,
+      guard_released: !locked,
+    ))
   }
 }

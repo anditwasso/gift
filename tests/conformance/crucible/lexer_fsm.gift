@@ -1,9 +1,9 @@
-// Self-Host Crucible #4: Deterministic Lexical State Machine (ADR-071 Unified Syntax)
-// Demonstrates: real non-vacuous `always`/`keep`/`never` invariants inside `entity LexerFsm`,
+// Self-Host Crucible #4: Deterministic Lexical State Machine (14+3+2 Surgical Self-Hosting Syntax)
+// Demonstrates: real non-vacuous `always`/`keep`/`never` invariants inside `unit LexerFsm`,
 // algebraic `TokenKind` / `LexState` / `LexError` sum types (zero stringly-typed tags),
-// `while ... decreases`, `when` match guard, `within` port deadline, and `Outcome<T, E>`.
+// `for cond by rank`, `when` branch & match guard, `within` port deadline, and `Outcome<T, E>`.
 
-type TokenKind =
+unit TokenKind =
   | KwGlobal
   | KwContextual
   | KwLoop
@@ -16,7 +16,7 @@ type TokenKind =
   | Other
   | Eof
 
-type LexState =
+unit LexState =
   | Start
   | InKw
   | InIdent
@@ -25,13 +25,13 @@ type LexState =
   | Recover
   | Halted
 
-type LexError =
+unit LexError =
   | NegativeLimit(limit: Int)
   | LimitExceeded(limit: Int, cap: Int)
   | MaxErrorsExceeded(errors: Int, cap: Int)
   | DiagPortFailed(reason: Text)
 
-type LexSummary = {
+unit LexSummary(
   total_tokens: Int,
   keyword_count: Int,
   ident_count: Int,
@@ -39,14 +39,15 @@ type LexSummary = {
   delim_count: Int,
   error_count: Int,
   final_state: LexState,
-  always total_tokens == keyword_count + ident_count + op_count + delim_count,
+) {
+  always total_tokens == keyword_count + ident_count + op_count + delim_count
 }
 
 port LexDiagnostics {
-  fn emit_diag(code: Text, line: Int, col: Int, detail: Text) -> Outcome<(), LexError>
+  decide emit_diag(code: Text, line: Int, col: Int, detail: Text) -> Outcome<(), LexError>
 }
 
-entity LexerFsm {
+unit LexerFsm {
   pos: Int = 0
   line: Int = 1
   col: Int = 1
@@ -68,75 +69,68 @@ entity LexerFsm {
   keep pos >= old(pos) && emitted >= old(emitted) && err_total >= old(err_total)
   never last_kind == .ErrOptChain || last_kind == .ErrAtPrefix
 
-  fn _classify_keyword(word: Text) -> TokenKind {
-    let global_kw = Set([
-      "type",
-      "entity",
-      "fn",
-      "port",
-      "unit",
-      "use",
-      "if",
-      "else",
-      "when",
-      "check",
-      "match",
-      "for",
-      "while",
-      "let",
-      "var",
+  decide _classify_keyword(word: Text) -> TokenKind {
+    bind global_kw = Set([
       "always",
       "keep",
       "never",
-      "with_lease",
+      "when",
+      "else",
+      "check",
+      "match",
+      "for",
+      "port",
+      "bind",
+      "unit",
+      "decide",
       "true",
       "false",
     ])
-    let contextual_kw = Set(["decreases", "within", "round", "in", "by"])
-    let loop_kw = Set(["break", "continue"])
+    bind contextual_kw = Set(["by", "within", "round", "in"])
+    bind loop_kw = Set(["break", "continue"])
 
-    if global_kw.contains(word) {
+    when global_kw.contains(word) {
       .KwGlobal
-    } else if contextual_kw.contains(word) {
+    } else when contextual_kw.contains(word) {
       .KwContextual
-    } else if loop_kw.contains(word) {
+    } else when loop_kw.contains(word) {
       .KwLoop
     } else {
       .Ident
     }
   }
 
-  fn _classify_symbol(sym: Text) -> TokenKind {
-    let transitions = Set(["<-", "+=", "-="])
-    let arrows = Set(["->", "=>", "..", "..="])
-    let delims = Set(["{", "}", "(", ")", "[", "]", ":", ","])
+  decide _classify_symbol(sym: Text) -> TokenKind {
+    bind transitions = Set(["<-", "+=", "-="])
+    bind arrows = Set(["->", "=>", "|>", "..", "..="])
+    bind delims = Set(["{", "}", "(", ")", "[", "]", ":", ","])
 
-    if sym == "?." {
+    when sym == "?." {
       .ErrOptChain
-    } else if sym == "@" {
+    } else when sym == "@" {
       .ErrAtPrefix
-    } else if transitions.contains(sym) {
+    } else when transitions.contains(sym) {
       .OpTransition
-    } else if arrows.contains(sym) {
+    } else when arrows.contains(sym) {
       .OpArrow
-    } else if delims.contains(sym) {
+    } else when delims.contains(sym) {
       .Delim
     } else {
       .Other
     }
   }
 
-  fn scan_token_stream(samples: List<Text>, limit: Int) -> Outcome<LexSummary, LexError> {
+  decide scan_token_stream(samples: List<Text>, limit: Int) -> Outcome<LexSummary, LexError> {
     check limit >= 0 else { Err(.NegativeLimit(limit: limit))? }
     check limit <= 4096 else { Err(.LimitExceeded(limit: limit, cap: 4096))? }
 
-    let bound = if limit < samples.len() { limit } else { samples.len() }
-    var idx = 0
+    bind bound = when limit < samples.len() { limit } else { samples.len() }
+    bind idx = 0
 
-    while idx < bound && !halted decreases bound - idx {
-      let raw = samples[idx]
-      let sym_kind = _classify_symbol(raw)
-      let final_kind = if sym_kind == .Other {
+    for idx < bound && !halted by bound - idx {
+      bind raw = samples[idx]
+      bind sym_kind = _classify_symbol(raw)
+      bind final_kind = when sym_kind == .Other {
         _classify_keyword(raw)
       } else {
         sym_kind

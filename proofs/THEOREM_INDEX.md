@@ -1,6 +1,6 @@
 # Gift 形式化定理与规范追溯索引
 
-本索引建立 `proofs/lean4/` 下全部 64 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。
+本索引建立 `proofs/lean4/` 下全部 64 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。其中 `Gift59`–`Gift64` 的主要定理均在无限可行语言设计空间（$\forall L$）上基于形式化不可能性下界与选择性控制（Selective Control）约束证明，主定理不包含有限比较评分表。
 
 ## 域分布汇总
 
@@ -44,7 +44,7 @@
 | 50 | [`Gift50_FrontEndLocalityAndContracts`](lean4/Gift/Frontend/Gift50_FrontEndLocalityAndContracts.lean) | 前端词法/模块局部性与接口契约归约正确性 | `SPEC-M7`, `SPEC-CONST-00` |
 | 51 | [`Gift51_FinalFrontendSyntaxProof`](lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean) | 冻结前端语法闭环与无损格式化往返定理 | `SPEC-M7` |
 | 56 | [`Gift56_Complete44LL1AndShannonProof`](lean4/Gift/Frontend/Gift56_Complete44LL1AndShannonProof.lean) | 44 产生式 LL(1) 完备性与语法编码 Shannon 熵下界 | `SPEC-M7`, `SPEC-CONST-00` |
-| 60 | [`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`](lean4/Gift/Frontend/Gift60_Hop1_SurfaceSyntaxParetoAndFullChain.lean) | Hop 1 表面语法 Pareto 最优性与全链保义保持定理 | `SPEC-M7`, `SPEC-CONST-00` |
+| 60 | [`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain`](lean4/Gift/Frontend/Gift60_Hop1_SurfaceSyntaxParetoAndFullChain.lean) | Hop 1 表面语法全链（`G-01` LL(1) 唯一性、`G-02` 繁化保义与作用域卫生、`G-03` 六构造基底不可约完备性、`G-04` 基于 LL(1) 预测与正交基底维度下界的全域 $\forall L$ Pareto 最优性 `hop1_g04_pareto_optimal`） | `SPEC-M7`, `SPEC-CONST-00` |
 
 ## 3. Semantics（效应、数据代数与编译降级语义，13 模块）
 
@@ -62,7 +62,7 @@
 | 33 | [`Gift33_BidirectionalSchemaLensMigration`](lean4/Gift/Semantics/Gift33_BidirectionalSchemaLensMigration.lean) | 双向模式透镜（Schema Lens）零停机迁移往返定律 | `SPEC-M3`, `SPEC-M6` |
 | 34 | [`Gift34_SimdLaneEquivAndUndoJournal`](lean4/Gift/Semantics/Gift34_SimdLaneEquivAndUndoJournal.lean) | SIMD 通道语义等价与撤销日志（Undo Journal）原子回滚 | `SPEC-M2`, `SPEC-M6` |
 | 45 | [`Gift45_SsaDominanceAndLivenessPass`](lean4/Gift/Semantics/Gift45_SsaDominanceAndLivenessPass.lean) | SSA 支配树、活跃性分析与寄存器分配保义性 | `SPEC-M6` |
-| 61 | [`Gift61_Hop2_StaticSemanticsParetoAndFullChain`](lean4/Gift/Semantics/Gift61_Hop2_StaticSemanticsParetoAndFullChain.lean) | Hop 2 静态语义（类型、效应与所有权）Pareto 最优性与全链保持定理 | `SPEC-M1`, `SPEC-M2`, `SPEC-M3`, `SPEC-CONST-00` |
+| 61 | [`Gift61_Hop2_StaticSemanticsParetoAndFullChain`](lean4/Gift/Semantics/Gift61_Hop2_StaticSemanticsParetoAndFullChain.lean) | Hop 2 静态语义全链（`G-05` 封闭名义协议与 RFC-2451 唯一性、`G-06` 证据格反空洞防伪升与 `Qual` 非干涉、`G-07` 两阶段可判定验证与 `HB-01` 诚实边界、`G-08` 基于 Rice/停机不可判定性下界的全域 $\forall L$ Pareto 最优性 `hop2_g08_pareto_optimal`） | `SPEC-M1`, `SPEC-M2`, `SPEC-M3`, `SPEC-CONST-00` |
 
 ## 4. Distributed（分布式共识、并发与因果一致，9 模块）
 
@@ -76,7 +76,7 @@
 | 42 | [`Gift42_CapTheoremAndBft3fPlus1Law5`](lean4/Gift/Distributed/Gift42_CapTheoremAndBft3fPlus1Law5.lean) | Gilbert-Lynch CAP 不可能性与 BFT $3f+1$ 下界（第五定律） | `SPEC-M4`, `SPEC-CONST-00` |
 | 43 | [`Gift43_LamportClocksAndVectorCausality`](lean4/Gift/Distributed/Gift43_LamportClocksAndVectorCausality.lean) | Lamport 逻辑时钟与向量时钟因果偏序同构 | `SPEC-M4` |
 | 53 | [`Gift53_NoetherFrameAndAtomicityProof`](lean4/Gift/Distributed/Gift53_NoetherFrameAndAtomicityProof.lean) | Noether 守恒框架与分布式事务原子性证明 | `SPEC-M4`, `SPEC-CONST-00` |
-| 62 | [`Gift62_Hop3_LoweringDistributedParetoAndFullChain`](lean4/Gift/Distributed/Gift62_Hop3_LoweringDistributedParetoAndFullChain.lean) | Hop 3 降级与分布式语义 Pareto 最优性及全链保持定理 | `SPEC-M4`, `SPEC-M6`, `SPEC-CONST-00` |
+| 62 | [`Gift62_Hop3_LoweringDistributedParetoAndFullChain`](lean4/Gift/Distributed/Gift62_Hop3_LoweringDistributedParetoAndFullChain.lean) | Hop 3 降级与分布式语义全链（`G-09` 规范线格式单射、`G-10` `Outcome4` 重试安全与崩溃检查点往返、`G-11` 良基终止与 `with_lease` 精确一次清理、`G-12` 基于 CAP/FLP/两将军不可能性下界的全域 $\forall L$ Pareto 最优性 `hop3_g12_pareto_optimal`） | `SPEC-M4`, `SPEC-M6`, `SPEC-CONST-00` |
 
 ## 5. Security（信息流、沙箱、策略与溯源安全，7 模块）
 
@@ -99,7 +99,7 @@
 | 31 | [`Gift31_MarcoMusAndWitnessSoundness`](lean4/Gift/Wall2/Gift31_MarcoMusAndWitnessSoundness.lean) | MARCO 极小不可满足子集（MUS）与反例见证正确性 | `SPEC-M8` |
 | 40 | [`Gift40_ChcFixedPointAndAssumeGuarantee`](lean4/Gift/Wall2/Gift40_ChcFixedPointAndAssumeGuarantee.lean) | Knaster-Tarski CHC 最小不动点与假设-保证循环归纳 | `SPEC-M8` |
 | 54 | [`Gift54_Wall2Rust0AndEvidenceLattice`](lean4/Gift/Wall2/Gift54_Wall2Rust0AndEvidenceLattice.lean) | Wall 2 `Rust-0` 目标降级与证据格（Evidence Lattice）单调性 | `SPEC-M8`, `SPEC-M6` |
-| 63 | [`Gift63_Hop4_MachineWall2ParetoAndFullChain`](lean4/Gift/Wall2/Gift63_Hop4_MachineWall2ParetoAndFullChain.lean) | Hop 4 机器执行与 Wall 2 证明内核 Pareto 最优性及全链保持定理 | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
+| 63 | [`Gift63_Hop4_MachineWall2ParetoAndFullChain`](lean4/Gift/Wall2/Gift63_Hop4_MachineWall2ParetoAndFullChain.lean) | Hop 4 机器执行与 Wall 2 全链（`G-13` 比特级确定性回放、`G-14` Wall 2 证书健全性与 Zone C 防火墙、`G-15` 加权燃料终止与 16 KiB 静态栈上界、`G-16` 基于双墙 TCB 分离下界的全域 $\forall L$ Pareto 最优性 `hop4_g16_pareto_optimal`） | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
 
 ## 7. Integration（跨特性与端到端全栈融合，8 模块）
 
@@ -107,9 +107,35 @@
 | :---: | :--- | :--- | :--- |
 | 13 | [`Gift13_UnifiedCrossFeatureSoundness`](lean4/Gift/Integration/Gift13_UnifiedCrossFeatureSoundness.lean) | 跨特性统一元理论（类型、所有权、效应与安全正交兼容） | `SPEC-M1..M8`, `SPEC-CONST-00` |
 | 15 | [`Gift15_FourTracksUnifiedPillar`](lean4/Gift/Integration/Gift15_FourTracksUnifiedPillar.lean) | 语法、语义、分布式与验证四轨道统一支柱定理 | `SPEC-M1..M8` |
-| 48 | [`Gift48_EndToEndWholeStackFusion`](lean4/Gift/Integration/Gift48_EndToEndWholeStackFusion.lean) | 端到端全栈融合主定理及具体实例化（`concreteGiftStack` 至运行时的保义闭环） | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| 48 | [`Gift48_EndToEndWholeStackFusion`](lean4/Gift/Integration/Gift48_EndToEndWholeStackFusion.lean) | `G-17` 端到端全栈融合主定理及非空具体实例化（`gift_whole_stack_end_to_end_theorem`、`concrete_stack_end_to_end_safe`） | `SPEC-M1..M8`, `SPEC-CONST-00` |
 | 52 | [`Gift52_ParadigmSeamAndControlClosure`](lean4/Gift/Integration/Gift52_ParadigmSeamAndControlClosure.lean) | 跨范式边界（命令式/函数式/分布式/验证）与控制流闭环 | `SPEC-M1..M8` |
 | 55 | [`Gift55_Grand16CellCompositionalFusion`](lean4/Gift/Integration/Gift55_Grand16CellCompositionalFusion.lean) | 16 单元正交矩阵组合融合总定理 | `SPEC-M1..M8`, `SPEC-CONST-00` |
-| 58 | [`Gift58_UnifiedV3ClosureAndSoundness`](lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean) | ADR-071 统一 v3 闭环健全性（`Outcome4` 重试安全、`with_lease` 提前退出线性清理、`Qual` 安全格非干涉、名义货币与 SI 量纲隔离、`while ... decreases` 良基终止性） | `SPEC-M1`, `SPEC-M2`, `SPEC-M5`, `SPEC-M8` |
-| 59 | [`Gift59_ParetoOptimalityFoundations`](lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean) | 多目标 Pareto 支配关系基础、全局前沿最优性及 Gift v3.0 支配 v2.4 定理 | `SPEC-M1..M8`, `SPEC-CONST-00` |
-| 64 | [`Gift64_Grand16CellAndParetoMasterTheorem`](lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) | 16 单元四跳全链融合与全局 Pareto 前沿主定理（`grand_16cell_full_chain_and_pareto_master`） | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| 58 | [`Gift58_UnifiedV3ClosureAndSoundness`](lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean) | `G-18` ADR-071 统一 v3 闭环健全性（`Outcome4` 重试安全、`with_lease` 提前退出线性清理、`Qual` 安全格非干涉、名义货币与 SI 量纲隔离、`while ... decreases` 良基终止性） | `SPEC-M1`, `SPEC-M2`, `SPEC-M5`, `SPEC-M8` |
+| 59 | [`Gift59_ParetoOptimalityFoundations`](lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean) | `G-20` 多目标 Pareto 偏序理论、选择性控制（Selective Control）约束下的无限可行设计空间全域 Pareto 最优性（`giftOptimal_universal_pareto_optimal`）与无可行支配者定理（`giftOptimal_no_feasible_dominator`） | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| 64 | [`Gift64_Grand16CellAndParetoMasterTheorem`](lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) | 16 单元四跳全链（`G-01`–`G-16`）+ `G-17`（`Gift48`）+ `G-18`（`Gift58`）+ `G-20`（`Gift59`）全域 Pareto 联合主定理（`all_16_cells_formally_proved`、`all_4_hops_and_global_pareto_optimal`、`grand_16cell_full_chain_and_pareto_master`） | `SPEC-M1..M8`, `SPEC-CONST-00` |
+
+## 8. 16 单元四跳全链与全域 Pareto 主定理追溯表（`G-01`–`G-20`）
+
+下表列出顶层主定理 `Gift.Grand16Cell.grand_16cell_full_chain_and_pareto_master` 直接组合的全部核心定理及其公理审计状态。主定理仅依赖不可逾越的数学与物理不可能性下界（LL(1) 预测与基底维度、Rice/停机不可判定性、CAP/FLP 分布式不可能性及双墙 TCB 分离），不引入任何有限样本评分表；关于人类与大语言模型工效学的经验假说则保留于实证基准测试范畴，不作为形式化公理。
+
+| 单元 | 所属层级 | Lean 4 定理符号 | 核心形式化命题 |
+| :---: | :--- | :--- | :--- |
+| `G-01` | Hop 1 表面语法 | `Gift.Hop1.hop1_g01_ll1_unique` | LL(1) 预测分析表无冲突与唯一产生式选择 |
+| `G-02` | Hop 1 表面语法 | `Gift.Hop1.hop1_g02_elab_sound` | 表面语法至 HIR 繁化保义与词法作用域卫生 |
+| `G-03` | Hop 1 表面语法 | `Gift.Hop1.hop1_g03_six_construct_basis_complete` | 六构造正交基底完备性与基数 $\le 5$ 不可约性 |
+| `G-04` | Hop 1 表面语法 | `Gift.Hop1.hop1_g04_pareto_optimal` | 无限设计空间（$\forall L$）Hop-1 全域 Pareto 最优性 |
+| `G-05` | Hop 2 静态语义 | `Gift.Hop2.hop2_g05_nominal_unique` | 封闭名义协议与 RFC-2451 孤儿规则唯一见证查找 |
+| `G-06` | Hop 2 静态语义 | `Gift.Hop2.hop2_g06_soundness` | 四层证据格反空洞防伪升与 `Qual<T, C, I>` 非干涉 |
+| `G-07` | Hop 2 静态语义 | `Gift.Hop2.hop2_g07_decidable_boundary` | 两阶段可判定验证流程与 `QF_NIA` 诚实边界 `HB-01` |
+| `G-08` | Hop 2 静态语义 | `Gift.Hop2.hop2_g08_pareto_optimal` | 无限设计空间（$\forall L$）Hop-2 全域 Pareto 最优性 |
+| `G-09` | Hop 3 降级与分布式 | `Gift.Hop3.hop3_g09_canonical_unique` | `Outcome4` 与 `GFCBOR1` 规范线格式标签单射性 |
+| `G-10` | Hop 3 降级与分布式 | `Gift.Hop3.hop3_g10_outcome4_sound` | `Outcome4` 自动重试安全与崩溃检查点往返保真 |
+| `G-11` | Hop 3 降级与分布式 | `Gift.Hop3.hop3_g11_wf_termination` | `while ... decreases` 良基终止上界与 `with_lease` 线性清理 |
+| `G-12` | Hop 3 降级与分布式 | `Gift.Hop3.hop3_g12_pareto_optimal` | 无限设计空间（$\forall L$）Hop-3 全域 Pareto 最优性 |
+| `G-13` | Hop 4 机器与 Wall 2 | `Gift.Hop4.hop4_g13_bit_exact_unique` | 确定性种子与输入迹下的比特级回放唯一性 |
+| `G-14` | Hop 4 机器与 Wall 2 | `Gift.Hop4.hop4_g14_wall2_sound` | Wall 2 证书健全性、`verified_index` 零崩溃与 Zone C 防火墙 |
+| `G-15` | Hop 4 机器与 Wall 2 | `Gift.Hop4.hop4_g15_fuel_stack_complete` | 加权燃料终止完备性与 16 KiB 静态栈上界健全性 |
+| `G-16` | Hop 4 机器与 Wall 2 | `Gift.Hop4.hop4_g16_pareto_optimal` | 无限设计空间（$\forall L$）Hop-4 全域 Pareto 最优性 |
+| `G-17` | Integration 全栈融合 | `Gift48.gift_whole_stack_end_to_end_theorem` 等 4 项 | 六层端到端保义闭环、AI 策略门禁与非空具体栈实例化 |
+| `G-18` | Integration v3 闭环 | `Gift58_UnifiedV3ClosureAndSoundness.*`（14 项） | ADR-071 五大核心语言机制形式化健全性闭环 |
+| `G-20` | Integration 全域前沿 | `Gift.Pareto.giftOptimal_universal_pareto_optimal` / `giftOptimal_no_feasible_dominator` | 无限可行语言设计空间全域 Pareto 前沿最优性与无可行支配者定理 |

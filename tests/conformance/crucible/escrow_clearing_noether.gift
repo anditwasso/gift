@@ -1,27 +1,27 @@
 // Self-Host Crucible #3: Multi-Party Escrow Clearing with Units, Taint, Conservation & Timeout
-// Unified ADR-071 Syntax: `use`, `unit USD`, `type`, `entity`, `port`, `fn`, `let`, `if`/`else`,
-// `always`/`keep`/`never`, `Untrusted<USD>`, `round(..., HalfEven)`, `within 3s`, `Outcome<T, E>`.
+// Surgical Self-Hosting 14+3+2 Syntax: `bind`, `unit USD`, `unit` ADT/entity, `port`, `decide`,
+// `when`/`else`, `always`/`keep`/`never`, `Untrusted<USD>`, `round(..., HalfEven)`, `within 3s`, `Outcome<T, E>`.
 
-use std.decimal.HalfEven
-use std.security.Untrusted
+bind std.decimal.HalfEven
+bind std.security.Untrusted
 
 unit USD
 
-type EscrowStatus =
+unit EscrowStatus =
   | Open
   | Closed
 
-type EscrowError =
+unit EscrowError =
   | EscrowClosed
   | NonPositiveAmount
   | InsufficientFunds(available: USD, required: USD)
   | LedgerRejected(reason: Text)
 
 port Ledger {
-  fn record_tx(from: Text, to: Text, amt: USD) -> Outcome<Text, EscrowError>
+  decide record_tx(from: Text, to: Text, amt: USD) -> Outcome<Text, EscrowError>
 }
 
-entity Escrow {
+unit Escrow {
   owner: Text
   buyer: USD = 100USD
   seller: USD = 0USD
@@ -32,15 +32,15 @@ entity Escrow {
   keep buyer + seller + fee == old(buyer) + old(seller) + old(fee)
   never status == .Closed && buyer > 0USD
 
-  fn _calc_fee(amt: USD) -> USD {
+  decide _calc_fee(amt: USD) -> USD {
     round(amt * 1 / 100, HalfEven)
   }
 
-  fn settle(raw_amt: Untrusted<USD>) -> Outcome<Text, EscrowError> {
-    let amt = verify_positive(raw_amt)?
+  decide settle(raw_amt: Untrusted<USD>) -> Outcome<Text, EscrowError> {
+    bind amt = verify_positive(raw_amt)?
     check status == .Open else { Err(.EscrowClosed)? }
-    let cut = _calc_fee(amt)
-    let total_debit = amt + cut
+    bind cut = _calc_fee(amt)
+    bind total_debit = amt + cut
     check 0USD < total_debit && total_debit <= buyer else {
       Err(.InsufficientFunds(available: buyer, required: total_debit))?
     }
@@ -48,7 +48,7 @@ entity Escrow {
     buyer -= total_debit
     seller += amt
     fee += cut
-    status <- if buyer == 0USD { .Closed } else { .Open }
+    status <- when buyer == 0USD { .Closed } else { .Open }
 
     within 3s {
       Ledger.record_tx(from: owner, to: "seller", amt: amt)
