@@ -32,7 +32,7 @@ covers_goals: []
 | :---: | :--- | :--- | :--- |
 | **Dim 1** | **二维证明与覆盖矩阵** | 静态完备性、缺口发现与诚实边界（$4\times 4$ 16 格、$I_5\times O_4\times 4$ 20 格、$6\times 7+2$） | `docs/spec/00_CONSTITUTION_AND_NUMBERS.md`、`docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md`、`docs/MASTER_STATUS_TABLE.md` |
 | **Dim 2** | **有类型知识图谱 DAG** | 因果依赖边（`[depends_on]`、`[refines]`、`[proves]`、`[mitigates]`、`[supersedes]`） | Obsidian 兼容 `docs/` 关系边 + `docs/engineering/01_architecture/arch_module_dependency_dag.svg` |
-| **Dim 3** | **不可变 ADR 谱系** | 按时间顺序记录帕累托裁决、被否决方案与最小反例 | `docs/adr/ADR_LINEAGE_MASTER_001_TO_065.md`、`docs/adr/ADR-*.md` |
+| **Dim 3** | **不可变 ADR 谱系** | 按时间顺序记录帕累托裁决、被否决方案与最小反例 | `docs/adr/ADR_LINEAGE_MASTER.md`、`docs/adr/ADR-*.md` |
 | **Dim 4** | **状态机与线协议** | 并发序、崩溃双模拟、`StaleView<E>`、`GFTSPAN1`/`GFI1`/`GFC1`/`GFCBOR1`/`GFVM1` | `docs/engineering/02_behavior_and_protocols/INDEX.md`、`docs/spec/ref/wire_formats.schema.json` |
 | **Dim 5** | **机器可读基准四件套** | `grammar_44.ebnf`、`stdlib_30.sig`、`wire_formats.schema.json`、`diagnostics_catalog.json` | `docs/spec/ref/*`、`BOUNDARY_MANIFEST.json` |
 | **Dim 6** | **BLAKE3 自动投影总账** | 真实实测计数、Spec–Lean–Rust 三方失步检测与 `< 800` Token AI 摘要索引 | `docs/.sync_lock.json`、`docs/MASTER_STATUS_TABLE.md`、`llms.txt` |
@@ -72,7 +72,7 @@ covers_goals: []
 | 编号 | 断层 | 当前状态 | 证据 / 判据 |
 | :---: | :--- | :--- | :--- |
 | **`G-1`** | 活跃 SSOT 过薄，实现级细节（EBNF / `std.*` 签名 / 线协议字节布局 / 诊断码表）躺在禁用归档区 | **已关闭** | `docs/spec/ref/` 已齐备 `grammar_44.ebnf`、`stdlib_30.sig`、`wire_formats.schema.json`、`diagnostics_catalog.json`、`self_host_crucible_manifest.json`、`diagnostics_pending.json`，并纳入 `verify_spec_ref_artifacts` 硬门禁 |
-| **`G-2`** | 三套 ADR 编号碰撞且缺连续映射 | **已关闭** | `docs/adr/ADR_LINEAGE_MASTER_001_TO_065.md` + `ADR_LINEAGE_MASTER_001_TO_065.md` 给出全历史映射与取代关系 |
+| **`G-2`** | 三套 ADR 编号碰撞且缺连续映射 | **已关闭** | `docs/adr/ADR_LINEAGE_MASTER.md` + `ADR_LINEAGE_MASTER.md` 给出全历史映射与取代关系 |
 | **`G-3`** | BLAKE3 锁的 Rust 覆盖率不足（曾仅 13 个文件带 `@spec`） | **已关闭** | `audit_rust_spec_coverage` 在 `docs-sync` 内运行；任一规范缺少 Rust 绑定即 `OUT_OF_SYNC` |
 | **`G-4`** | Lean 模块缺活体联合编译（曾仅正则静态扫描） | **已关闭（活体可用）** | `host_lean_available: true`；57 模块 / 1393 定理 / 0 非注释 `sorry`/`axiom`；静态审计仍保留为第一道闸 |
 | **`G-5`** | `docs/engineering/` 视图与流水账定位模糊：示例投影图易被误读为编译器自身架构，里程碑流水账与状态表重复 | **部分关闭** | 24 张 SVG 已按 ISO 42010 视点归档；但"示例视图 vs 编译器自身架构"的区分仍只靠文件名与正文说明，缺少机器可判的标记位 |

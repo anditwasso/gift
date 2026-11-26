@@ -1,6 +1,6 @@
 # 贡献指南（Gift 统一单仓 · 纯 Rust 2024 + Lean 4.36.0）
 
-Gift（`v2.9` 统一单仓版）以 **Rust 2024 Edition**（`12` 个 Workspace Crate）、**Lean `4.36.0`**（`proofs/lean4/` 共 `57` 个零 `sorry` 形式化模块）与 **`< 16 KiB` 零 WASI WebAssembly 客户端边界**（`gift-client-wasm`）作为唯一活跃技术栈。原 `sec` 自托管控制面、GitHub CI 会话编排与宿主/环境管理参考代码以只读形式保留在 [`legacy/sec-ts-control-plane/`](legacy/sec-ts-control-plane/README.md) 供分期迁移至纯 Rust，不参与活跃构建与 CI 执行。
+Gift（`v2.9` 统一单仓版）以 **Rust 2024 Edition**（`12` 个 Workspace Crate）、**Lean `4.36.0`**（`proofs/lean4/` 共 `57` 个零 `sorry` 形式化模块）与 **`< 16 KiB` 零 WASI WebAssembly 客户端边界**（`gift-client-wasm`）作为唯一活跃技术栈。原 `sec` 自托管控制面、GitHub CI 会话编排与宿主/环境管理参考代码以只读形式保留在 [`legacy/sec-ts-control-plane/`](docs/archive/00_ARCHIVE_INDEX.md) 供分期迁移至纯 Rust，不参与活跃构建与 CI 执行。
 
 ## 贡献前必读入口
 
@@ -47,7 +47,7 @@ bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
 
 - Issue 只追踪具体且有真实消费者与清晰退出条件的缺陷或有界提案；
 - 文档改动遵守[`规格写作与完整性.md`](docs/GOVERNANCE.md#documentation-write-admission#documentation-write-admission)；
-- [`legacy/sec-ts-control-plane/`](legacy/sec-ts-control-plane/README.md) 与 [`docs/archive/sec_control_plane_design/`](docs/archive/00_ARCHIVE_INDEX.md) 仅用于分期向 `crates/gift-ops` 迁入控制面能力时的只读对照。
+- [`legacy/sec-ts-control-plane/`](docs/archive/00_ARCHIVE_INDEX.md) 与 [`docs/archive/sec_control_plane_design/`](docs/archive/00_ARCHIVE_INDEX.md) 仅用于分期向 `crates/gift-ops` 迁入控制面能力时的只读对照。
 
 ## 许可协议
 

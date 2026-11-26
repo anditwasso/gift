@@ -15,19 +15,19 @@
 - [M6 · UI/客户端边界与 Pass-5 因果投影规约](spec/M6_UI_CLIENT_BOUNDARY_PASS5.md)：`< 16 KiB` Wasm 校验、`StaleView<E>` 4 态机与 `DbspZSet` 增量投影。
 - [M7 · `Rust-0` 语法边界与独立 Wall 2 验证器宪法](spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)：`Rust-0` 允许/禁用语法清单、6 项补偿机制与 `GFC1 v2` 双哈希证书。
 - [M8 · 16 格证明矩阵、30 学科理论与自举坩埚闭环](spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md)：`G-01`–`G-20` 四跳四公理闭环、`T-01`–`T-30` 与冯·诺依曼自举坩埚。
-- [架构决策记录（ADR）](adr/README.md)：`ADR-056`–`ADR-069` 帕累托裁决、单一表层收敛与世界标准处置。
-- [不可变架构决策谱系总表（ADR-001 – ADR-069）](adr/ADR_LINEAGE_MASTER_001_TO_065.md)：6 代演进总览、替代链与全规范域映射。
+- [架构决策记录（ADR）](adr/README.md)：`ADR-056`–`ADR-070` 帕累托裁决、单一表层收敛与世界标准处置。
+- [不可变架构决策谱系总表（ADR-001 – ADR-069）](adr/ADR_LINEAGE_MASTER.md)：6 代演进总览、替代链与全规范域映射。
 
 ## 二、层 0 只读自动投影与 ISO 42010 工程视图
 
 - [系统完备性总表与实测投影（MASTER_STATUS_TABLE）](MASTER_STATUS_TABLE.md)（由 `giftc docs-sync` 自动生成，严禁手写）
 - [核心产品、认知分离与运行时不变量](engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)：产品底线、`M0` 边界、双时态/Belnap/Ops 与工程卫生总纲。
-- [统一编译器主架构总览（ISO/IEC/IEEE 42010）](engineering/COMPILER_UNIFIED_ARCHITECTURE.md)：4 层 SSOT、单一表层、6 阶段主干、3 依赖 Wall 2 与 12-Crate 真实拓扑。
+- [统一编译器主架构总览（ISO/IEC/IEEE 42010）](engineering/COMPILER_UNIFIED_ARCHITECTURE.md)：4 层 SSOT、单一表层、6 阶段主干、3 依赖 Wall 2 与 11-Crate 真实拓扑。
 - [单一主干编译器架构规范](engineering/SINGLE_SPINE_COMPILER_SPEC.md)：6 阶段 Single Spine 编译器流水线详规。
 - [45 项深度工程收口路线图与生态驱动边界](engineering/ENGINEERING_ROADMAP_45_CLOSURE.md)：v1.0/v1.1/v1.2 三级门禁与 Anti-NIH 商业生态驱动策略。
 - [ISO/IEC/IEEE 42010 工程架构标准与 SVG 视图](engineering/ARCHITECTURE_STANDARD.md)
 - [编译栈信息损耗审计与 Zone C 原生边界架构](engineering/COMPILATION_STACK_DROPS_AND_ZONEC_BOUNDARY.md)：8 层编译栈损耗分类与 6 类 Zone C 触发边界。
-- [v2.9 生产架构与 SRE 运维手册](engineering/ARCHITECTURE_RUNBOOK_V29.md)：12-Crate 无环 DAG、构建锁与 `gift-ops` 灾备流程。
+- [v2.9 生产架构与 SRE 运维手册](engineering/ARCHITECTURE_RUNBOOK_V29.md)：11-Crate 无环 DAG、构建锁与 `gift-ops` 灾备流程。
 - [CLI 全量命令参考](engineering/CLI_REFERENCE.md)
 
 ## 三、工程治理与文档协议（现行有效，纯 ASCII）

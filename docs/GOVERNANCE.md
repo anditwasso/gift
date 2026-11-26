@@ -7,7 +7,7 @@
 <a id="documentation-identity-domains"></a>
 
 1. **Strict Unidirectional SSOT Chain** (see [`SPEC-INFO-02`](spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md)):
-   - **Layer 1 (Normative SSOT)**: [`docs/spec/*.md`](spec/00_CONSTITUTION_AND_NUMBERS.md) (11 specs + `docs/spec/ref/` machine-readable contracts) and [`docs/adr/ADR-*.md`](adr/README.md) (`ADR-056`–`ADR-069` + [`ADR_LINEAGE_MASTER_001_TO_065.md`](adr/ADR_LINEAGE_MASTER_001_TO_065.md)).
+   - **Layer 1 (Normative SSOT)**: [`docs/spec/*.md`](spec/00_CONSTITUTION_AND_NUMBERS.md) (11 specs + `docs/spec/ref/` machine-readable contracts) and [`docs/adr/ADR-*.md`](adr/README.md) (`ADR-056`–`ADR-070` + [`ADR_LINEAGE_MASTER.md`](adr/ADR_LINEAGE_MASTER.md)).
    - **Layer 2 (Machine-Checked Proofs)**: `proofs/lean4/Gift01..Gift57.lean` (57 Lean 4.36.0 modules, `0 sorry` / `0 admit` / `0 custom axiom`), bound upstream via `-- @spec(<ID>)`.
    - **Layer 3 (Sovereign Pure-Rust Implementation)**: `crates/` (12 Rust 2024 crates, `#![forbid(unsafe_code)]`), bound upstream via `// @spec(<ID>)`.
    - **Layer 0 (Read-Only Auto-Projections)**: [`llms.txt`](../llms.txt), [`docs/MASTER_STATUS_TABLE.md`](MASTER_STATUS_TABLE.md), and `docs/.sync_lock.json` — generated exclusively by `giftc docs-sync .` and **never hand-edited**.

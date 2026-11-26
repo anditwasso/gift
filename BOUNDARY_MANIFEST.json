@@ -1,11 +1,11 @@
 {
-  "schema": "gift.monorepo-boundary-manifest/3",
-  "edition": "v2.9-unified",
+  "schema": "gift.monorepo-boundary-manifest/4",
+  "edition": "v2.9-dev-greenlight",
   "ssot_authority": {
     "layer1_specs": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
     "layer1_spec_refs": "docs/spec/ref/",
     "layer1_adrs": "docs/adr/README.md",
-    "layer1_adr_lineage": "docs/adr/ADR_LINEAGE_MASTER_001_TO_065.md",
+    "layer1_adr_lineage": "docs/adr/ADR_LINEAGE_MASTER.md",
     "layer2_proofs": "proofs/lean4/",
     "layer3_compiler": "crates/",
     "layer0_projections": [
@@ -15,12 +15,13 @@
       "docs/engineering/"
     ],
     "governance": "docs/GOVERNANCE.md",
+    "verify_script": "scripts/verify_all.sh",
     "sync_command": "giftc docs-sync --verify-ssot ."
   },
   "active_compiler_workspace": {
     "workspace_entry": "Cargo.toml",
     "status": "ACTIVE_SINGLE_SOURCE_OF_TRUTH",
-    "crate_count": 12,
+    "crate_count": 11,
     "active_crates": [
       "crates/gift-numerics",
       "crates/gift-codec",
@@ -34,29 +35,33 @@
       "crates/gift-client-wasm",
       "crates/gift-cli"
     ],
-    "frozen_compat_crates": [
-      "crates/gift-author-kernel"
-    ],
     "invariants": [
-      "#![forbid(unsafe_code)] across all 12 workspace crates",
+      "#![forbid(unsafe_code)] across all 11 active workspace crates",
+      "100% active Rust src @spec(...) traceability",
       "deterministic BTreeMap/BTreeSet serialization",
       "independent 3-dependency Wall 2 verifier (crates/gift-verifier: syn, sha2, blake3)",
-      "zero build/runtime dependency on TypeScript, Bun, Node, or Python in active compiler chain"
+      "zero non-ASCII paths in entire repository working tree",
+      "zero TypeScript, Bun, Node, or Python dependency in active compiler chain"
     ]
   },
-  "core_closure_lock": {
-    "schema": "gift.core-closure-lock/1",
-    "locked": true,
-    "primitive_count": 5,
-    "primitives": [
-      "state_and_invariant",
-      "transition_and_effect_boundary",
-      "conflict_preservation_and_blame",
-      "causal_dependency_and_invalidation",
-      "honest_halting_and_sovereignty"
+  "retired_legacy_assets": {
+    "governing_adr": "docs/adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md",
+    "retired_paths": [
+      "crates/gift-author-kernel/",
+      "schema/",
+      "legacy/sec-ts-control-plane/",
+      "examples/第一层作者/",
+      "examples/reference-workspace/",
+      "config/external-capabilities/",
+      "config/verification/",
+      "scripts/isolate_legacy_ts_control_plane.sh",
+      "scripts/verify_and_package_v27.sh"
     ],
-    "domain_keywords_in_l1_forbidden": true,
-    "canonical_module": "crates/gift-kernel-checker/src/core_closure_lock.rs"
+    "git_recovery_anchors": [
+      "2157b750",
+      "1e1258e5",
+      "a691c990"
+    ]
   },
   "single_surface_convergence": {
     "governing_adr": "docs/adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md",
@@ -67,32 +72,5 @@
       "GAP-02 (HIR paradigm type-checker wiring)",
       "GAP-03 (v2.4 multi-file module assembly)"
     ]
-  },
-  "frozen_compat_archive_crates": {
-    "crates/gift-author-kernel": {
-      "status": "FROZEN_COMPAT_ARCHIVE",
-      "rule": "Retained strictly for historical M0 author-kernel compatibility and reader/conformance regression parity; core engines have been absorbed into gift-kernel-checker, gift-security, and gift-runtime-ledger. No new features or active CLI dependencies permitted."
-    }
-  },
-  "quarantined_legacy_control_plane": {
-    "path": "legacy/sec-ts-control-plane/",
-    "policy": "READONLY_QUARANTINED_NON_NORMATIVE",
-    "rule": "Redundant 1,040 TS source files pruned to Git history (1e1258e5) after distilling all enduring invariants into CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md and crates/gift-ops; retains only README.md and tools/documentation/ for gate65 and gift-author-kernel/tests/reader.rs parity."
-  },
-  "readonly_historical_archives": {
-    "path": "docs/archive/",
-    "index": "docs/archive/00_ARCHIVE_INDEX.md",
-    "partitions": [
-      "docs/archive/00_ARCHIVE_INDEX.md (all raw historical drafts pruned to Git commits 2157b750 and 1e1258e5 after 100% truth distillation)"
-    ],
-    "policy": "READONLY_ISOLATED_NON_NORMATIVE"
-  },
-  "target_evolution_policy": {
-    "m0_js_policy": "FROZEN_COMPAT_ONLY",
-    "m1_primary_target": "rust_only",
-    "m1_js_expansion": "FORBIDDEN",
-    "zero_ai_inside_compiler": true,
-    "ai_role": "EXTERNAL_USER_ONLY",
-    "architecture_graph_projection": "DETERMINISTIC_BTREE_SVG_AND_MERMAID"
   }
 }

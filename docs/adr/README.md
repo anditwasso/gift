@@ -1,8 +1,8 @@
-# Gift 架构决策记录总索引（MADR v3.0 · `ADR-056` – `ADR-069`）
+# Gift 架构决策记录总索引（MADR v3.0 · `ADR-056` – `ADR-070`）
 
-本目录收录 **Unified Gift Monorepo（`v2.9+`）** 的全部现役架构决策记录（MADR v3.0 格式）。全历史 6 代演进谱系（`ADR-001` – `ADR-069`）与被取代条款映射见 [`ADR_LINEAGE_MASTER_001_TO_065.md`](ADR_LINEAGE_MASTER_001_TO_065.md)。
+本目录收录 **Unified Gift Monorepo（`v2.9+`）** 的全部现役架构决策记录（MADR v3.0 格式）。全历史 6 代演进谱系（`ADR-001` – `ADR-070`）与被取代条款映射见 [`ADR_LINEAGE_MASTER.md`](ADR_LINEAGE_MASTER.md)。
 
-## 现役架构决策目录（14 份）
+## 现役架构决策目录（15 份）
 
 | ADR | 核心裁决主题 | 状态 |
 | :---: | :--- | :---: |

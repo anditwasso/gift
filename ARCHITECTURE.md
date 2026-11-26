@@ -1,6 +1,6 @@
 # 总体架构说明（Unified Gift Monorepo v2.9）
 
-本文档为面向读者的总览投影；唯一设计规范权威位于 [`docs/spec/`](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)（11 份冻结规范：`SPEC-CONST-00`、`SPEC-M1`–`SPEC-M8`、`SPEC-INFO-01`、`SPEC-INFO-02`）与 [`docs/adr/`](docs/adr/README.md)（`ADR-001`–`ADR-069`），只读全景矩阵投影见 [`docs/MASTER_STATUS_TABLE.md`](docs/MASTER_STATUS_TABLE.md)。
+本文档为面向读者的总览投影；唯一设计规范权威位于 [`docs/spec/`](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)（11 份冻结规范：`SPEC-CONST-00`、`SPEC-M1`–`SPEC-M8`、`SPEC-INFO-01`、`SPEC-INFO-02`）与 [`docs/adr/`](docs/adr/README.md)（`ADR-001`–`ADR-070`），只读全景矩阵投影见 [`docs/MASTER_STATUS_TABLE.md`](docs/MASTER_STATUS_TABLE.md)。
 
 ## 单向主从链路
 
@@ -11,7 +11,7 @@
 层 2: proofs/lean4/Gift*.lean         (Lean 4.36.0 形式化证明 · 57 模块 · 1,393+ 定理)
           │
           ▼
-层 3: crates/*                        (12 个纯 Rust 2024 Crate · giftc / gift-verifier / gift-ops / gift-client-wasm)
+层 3: crates/*                        (11 个纯 Rust 2024 Crate · giftc / gift-verifier / gift-ops / gift-client-wasm)
           │  giftc docs-sync (blake3)
           ▼
 层 0: llms.txt + docs/MASTER_STATUS_TABLE.md + docs/engineering/ (24 张 ISO 42010 SVG)

@@ -1,15 +1,15 @@
 ---
-id: ADR-LINEAGE-MASTER-001-065
-title: Gift 不可变架构决策谱系总表（ADR-001 至 ADR-069）
+id: ADR-LINEAGE-MASTER
+title: Gift 不可变架构决策谱系总表（ADR-001 至 ADR-070）
 version: v2.9
 status: frozen
 date: 2026-11-26
 format: MADR v3.0 / ISO/IEC/IEEE 42010:2022 Clause 5.8
 ssot_layer: 1
-coverage: ADR-001..ADR-069
+coverage: ADR-001..ADR-070
 ---
 
-# Gift 不可变架构决策谱系总表（`ADR-001` – `ADR-069`）
+# Gift 不可变架构决策谱系总表（`ADR-001` – `ADR-070`）
 
 > **治理铁律**：历史 ADR 永不删号或重排编号；被取代条款显式标记为 `已取代` 并指向后继决策，跨全部演进代际形成可审计 DAG。
 

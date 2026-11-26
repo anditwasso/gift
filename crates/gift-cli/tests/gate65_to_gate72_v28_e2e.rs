@@ -78,7 +78,7 @@ fn gate69_spec_m6_and_boundary_manifest() {
     let root = repo_root();
     assert!(root.join("docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md").is_file());
     assert!(root.join("BOUNDARY_MANIFEST.json").is_file());
-    assert!(root.join("legacy/sec-ts-control-plane").is_dir());
+    assert!(!root.join("legacy/sec-ts-control-plane").exists(), "legacy TS control plane retired per ADR-070");
 }
 
 #[test]

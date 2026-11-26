@@ -1,6 +1,6 @@
 # Gift 统一架构工程规范（v2.0 · ISO/IEC/IEEE 42010 SSOT）（ARCHITECTURE STANDARD）
 
-- **文档标识**：`GIFT-STD-ARCH-42010-2026` · **Version `v2.0`** · **Layer 0 Root**: [`00_constitution_and_adrs/CONSTITUTION.md`](./00_constitution_and_adrs/CONSTITUTION.md) · [`ADR_REGISTRY.md`](./00_constitution_and_adrs/ADR_REGISTRY.md) · [`REQUIREMENTS_TRACEABILITY_MATRIX.md`](./00_constitution_and_adrs/REQUIREMENTS_TRACEABILITY_MATRIX.md)
+- **文档标识**：`GIFT-STD-ARCH-42010-2026` · **Version `v2.0`** · **Layer 0 Root**: [`00_constitution_and_adrs/CONSTITUTION.md`](./00_constitution_and_adrs/CONSTITUTION.md) · [`ADR_REGISTRY.md`](./../adr/ADR_LINEAGE_MASTER.md) · [`REQUIREMENTS_TRACEABILITY_MATRIX.md`](./00_constitution_and_adrs/REQUIREMENTS_TRACEABILITY_MATRIX.md)
 - **遵循标准**：ISO/IEC/IEEE 42010:2022（系统与软件工程——架构描述）、RFC 2119 / RFC 8174（规范性关键词）
 - **适用范围**：Pure Unified Gift **12-Crate** Rust 2024 编译器、静态分析器、确定性虚拟机、Wall 2 证明核验器、纯 Rust 控制面与工程图谱投影工具链（与 `Cargo.toml` 及 `ADR-066` 完全对齐）
 - **基线版本**：`giftc 0.1.0 (Pure Unified Gift v1.0)` / Rust Edition `2024`

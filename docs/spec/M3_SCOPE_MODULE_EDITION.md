@@ -33,3 +33,12 @@ covers_goals: [G-02, G-09]
 - `[proves]` $\to$ `proofs/lean4/Gift52_ParadigmSeamAndControlClosure.lean`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/cross_module_linker.rs`
 - `[refines]` $\to$ `crates/gift-runtime-ledger/src/workspace_governance.rs`
+
+## 6. 吸收自历史 Schema 与控制面的边界契约精华（`ADR-070`）
+
+以下 4 项概念精华自已退役的 `schema/` 与 `examples/reference-workspace/` 无损提炼至现役 `SPEC-M3`，原 JSON Schema 与 YAML 原型已彻底退出活跃工作树：
+
+1. **局部重规划契约（Local Replanning Contract）**：当局部意图或约束发生变更时，编译器通过 `GFI1` 与 Salsa `SyncSet` 界定受影响因果子图半径，仅在失效闭包内触发有界重算，严禁借局部变更绕过全局不变量或扩大写权限。
+2. **两阶段绑定选型与锁定（Selection vs. Binding-Lock）**：原生宿主/外部依赖绑定严格分离为“策略选型（`gift.toml`）”与“确定性哈希锁定（`gift.lock` + `GFI1` 4-Hash）”，锁文件固定精确版本、ABI 摘要与允许能力集，保障跨机器可复现构建。
+3. **显式目标画像（Target Profile）**：目标运行时约束（`core_m0` 零堆分配与 `<= 16 KiB` 栈界、Zone B 托管运行时、`< 16 KiB` `no_std` Wasm 客户端）通过显式构建 Profile（如 `Cargo.toml [profile.gift-wasm-client]`）声明，禁止用零散隐式 feature flag 拼凑安全边界。
+4. **受控人工豁免逃生舱（Audited Override with TTL）**：针对强证明体系中的紧急运维例外，任何人工豁免必须以结构化契约显式声明五要素——**签发主体、精确作用范围（scope）、硬过期时间（TTL）、审计理由与复核条件**——严禁无期限静默绕过门禁。

@@ -43,4 +43,4 @@ $$I \xrightarrow{f_1\;\text{编码}} S \xrightarrow{f_2\;\text{解析}} T \xrigh
 - `[refines]` $\to$ [SPEC-M4 静态语义与证明层](./M4_SEMANTICS_TYPES_PROOFS.md)
 - `[refines]` $\to$ [SPEC-M5 工具链与投影层](./M5_TOOLCHAIN_CLI_LSP_PARETO.md)
 - `[depends_on]` $\to$ [ADR 决策索引](../adr/README.md)
-- `[supersedes]` $\to$ [ADR 不可变谱系总表](../adr/ADR_LINEAGE_MASTER_001_TO_065.md)（历史归档 `docs/archive/00_ARCHIVE_INDEX.md` 已物理隔离）
+- `[supersedes]` $\to$ [ADR 不可变谱系总表](../adr/ADR_LINEAGE_MASTER.md)（历史归档 `docs/archive/00_ARCHIVE_INDEX.md` 已物理隔离）

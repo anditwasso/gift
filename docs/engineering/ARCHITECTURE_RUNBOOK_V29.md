@@ -36,7 +36,7 @@ bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
 
 ### 低内存容器受限模式（`--serial`）
 ```bash
-bash scripts/verify_and_package_v27.sh --serial
+bash scripts/verify_all.sh --serial
 ```
 在内存受限的 Linux 容器中使用 `--serial` 锁定 `CARGO_BUILD_JOBS=1`、`RUST_TEST_THREADS=1` 与 `CARGO_INCREMENTAL=0`。
 

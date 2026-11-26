@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/gift-author-kernel",
     "crates/gift-kernel-checker",
     "crates/gift-vm",
     "crates/gift-numerics",
@@ -15,7 +14,6 @@ members = [
     "crates/gift-verifier",
 ]
 default-members = [
-    "crates/gift-author-kernel",
     "crates/gift-kernel-checker",
     "crates/gift-vm",
     "crates/gift-numerics",
