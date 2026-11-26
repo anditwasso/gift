@@ -10,7 +10,7 @@ covers_goals: []
 
 # Gift `v2.4+`–`v2.9` 顶层形式闭包：16 格证明矩阵、30 学科理论与冯·诺依曼自举坩埚（`SPEC-M8`）
 
-## 一、三大不可约原语、六维正交意图槽与冻结词表
+## 1. 三大不可约原语、六维正交意图槽与冻结词表
 
 - **三大不可约原语**：
   1. **P1 实体与法则（`Entity + Law`）**：`unit Name(...)` + `always` / `keep` / `never`（对象与精化谓词 $\{x : T \mid \phi(x)\}$）；
@@ -23,7 +23,7 @@ covers_goals: []
   - **2 循环控制关键词**：`break : Never`、`continue : Never`（严格限 `for` 体内；底类型 $\bot$ 无缝并入分支类型并绑定 Perceus 早退释放）；
   - **零句法噪音**：`0` `@` 属性、`0` `;` 分号、`0` `let`/`var`/`mut`、`0` `async`/`await`/`unsafe`、单一 `{ ... }` 代码块与 $\le 44$ 条严格 LL(1) 外层产生式。
 
-## 二、4 跳 × 4 公理 = 16 格证明矩阵（`G-01`–`G-20`）
+## 2. 4 跳 × 4 公理 = 16 格证明矩阵（`G-01`–`G-20`）
 
 主链：$I \xrightarrow{f_1} S \xrightarrow{f_2} T \xrightarrow{f_3} C \xrightarrow{f_4} M$ × `{唯一性, 健全性, 完备性, 最优性}`。
 
@@ -72,11 +72,11 @@ covers_goals: []
 > **迁移说明**：在引入本契约前，`M1`–`M5` 头部曾以散文声明"覆盖 `G-xx`"，其中 `SPEC-M2` 误引第 2 跳完备性坐标 `G-07`、`SPEC-M3` 误引 `G-07`/`G-10`/`G-19`、`SPEC-M4` 声称覆盖 `G-08`–`G-18` 而实际只规约第 2 跳、`SPEC-M6`/`SPEC-M7` 完全缺失声明。该四类偏差已在同一批次按上表收口，并由 `I4` 防止复发。
 
 
-## 三、30 门交叉学科理论基石（`T-01`–`T-30`）
+## 3. 30 门交叉学科理论基石（`T-01`–`T-30`）
 
 1. **T-01** Curry-Howard 同构（`always`/`keep`/`never`/`check`）· **T-02** Knuth LL(1) DPDA（`Gift14`）· **T-03** Hindley-Milner 与 Robinson MGU（`Gift32`）· **T-04** 精化类型（`Gift22`）· **T-05** Tait-Girard 逻辑关系强规范化（`Gift38`）· **T-06** Reynolds 参数化与自由定理（`Gift46`）· **T-07** Plotkin-Pretnar 代数效应（`Gift04`）· **T-08** Girard 线性/仿射逻辑（`Gift47`）· **T-09** 分离逻辑帧规则（`Gift39`）· **T-10** Perceus 精确引用计数与 FBIP（`Gift03`, `Gift57`）· **T-11** Maranget 模式决策矩阵（`Gift28`）· **T-12** CompCert 前后向遍模拟（`Gift10`）· **T-13** 抽象解释（`Karr ⊗ Octagon ⊗ Interval`, `ADR-060`）· **T-14** Knaster-Tarski CHC 不动点与假设–保证（`Gift40`）· **T-15** MARCO 最小不可满足子集（`Gift31`）· **T-16** Gödel/Turing/Rice 第一定律对角线界限（`Gift41`）· **T-17** Shannon 信源–信道编码与 Kraft-McMillan（`Gift56`）· **T-18** Kolmogorov 描述复杂度（`Gift56`）· **T-19** Noether 守恒律（`keep`, `Gift53`）· **T-20** 自由阿贝尔群 $\mathbb{Z}^7$ 量纲代数（`unit`, `Gift08`）· **T-21** Goguen-Meseguer IFC/TINI 无干涉（`Gift07`）· **T-22** 恒定时间密码安全（`Gift07`）· **T-23** Merkle 树与 SLSA 供应链绑定（`Gift44`, `Gift19`）· **T-24** CAP 与 BFT $3f+1$ 定律（`Gift42`）· **T-25** CALM 单调性定理（`Gift06`）· **T-26** 多方会话类型 MPST（`Gift06`, `Gift47`）· **T-27** Lamport 时钟、向量因果序与 WF1 公平性（`Gift26`, `Gift43`）· **T-28** DBSP 增量 Z-Set 微积分（`Gift25`）· **T-29** 双向透镜（`GetPut`/`PutGet`/`PutPut`, `Gift33`）· **T-30** Salsa 2022 早停截断增量记忆化（`Gift18`）。
 
-## 四、香农最优编码与冯·诺依曼自举试炼场
+## 4. 香农最优编码与冯·诺依曼自举试炼场
 
 - **香农信源–信道最优**：完整 Gift `v2.9` EBNF（44 条 LL(1) 规则 + 14 全局关键词）可装入 `< 650` Token；在文法约束解码（GCD）下下一 Token 掩码呈 $O(1)$ 计算，兼顾零句法错与单位 Token 最大语义比特率。
 - **冯·诺依曼自举试炼场**（`examples/self_host_crucible/`）：
@@ -84,7 +84,7 @@ covers_goals: []
   2. `02_ledger_transition.gift` —— 含 `keep` 守恒与 `round half_even` 的账本跃迁；
   3. `03_risk_rule_engine.gift` —— 含 `port` + `within` 预算、重入防护与穷尽 `match` 的风控引擎。
 
-## 五、30 门理论 → 冻结前端硬规则（可判据映射）
+## 5. 30 门理论 → 冻结前端硬规则（可判据映射）
 
 §三 只给出理论**引用**，本节给出每门理论在表层语法与静态语义上**派生出的可判定规则**。这是"理论不再只是装饰"的唯一判据：每一行都必须能指向一条可被门禁或类型检查器机械执行的约束，或明确标注为"未落地"。
 
@@ -139,7 +139,7 @@ covers_goals: []
 
 **诚实边界**：`TR-01`（对称资源流）、`TR-12`（半格单调 CRDT 编译）、`TR-13`（结构归纳自动合成）、`TR-25`（`decide` 后置契约）目前在仓内**只有语义承诺、无完整实现**；它们不构成已交付能力，实现状态以 `crates/` 实测为准，禁止把本节当作实现证明。
 
-## 六、十条不可约主定理（$\mathcal{T}_1$–$\mathcal{T}_{10}$）与第十一条诚实划界
+## 6. 十条不可约主定理（$\mathcal{T}_1$–$\mathcal{T}_{10}$）与第十一条诚实划界
 
 `G-01`–`G-20` 是**覆盖单元**（跳 × 公理），`$\mathcal{T}_1$–$\mathcal{T}_{10}$ 是**命题单元**（要证的定理本身）。二者不是同一编号空间的替代关系：一个 $\mathcal{T}$ 可横跨多个 `G` 单元，一个 `G` 单元也可被多条 $\mathcal{T}$ 支撑。演进把控的唯一提问方式是：**"它推进了 $\mathcal{T}_1$–$\mathcal{T}_{10}$ 里的哪一条？"**——推进则做，不推进一律砍掉。
 
@@ -151,7 +151,7 @@ covers_goals: []
 | **$\mathcal{T}_4$** | 两相语义可判定与安全 | Phase 1（双向 Rank-1 HM + 效应行 + 结构纯约束 + 禁多态递归）零 SMT 必终止且产出唯一主类型；进展与保型：闭包不逃逸、`StaleView` 不误写、`Secret<T>` 满足 TINI 且禁入插值、守卫无部分移动 | 结构操作语义 + 逻辑关系 + IFC 格 | 类型检查 100% 可判定且亚 50 ms | `G-05`、`G-06` | 理论齐备，待活体 `lake build` |
 | **$\mathcal{T}_5$** | 精确数值、$\mathbb{Z}^k$ 量纲与最优布局 | 量纲消去（0 运行开销）；`I256` 单舍入 + 显式余数 $\sum a_i + \rho = \text{total}$；`Karr ⊗ Octagon ⊗ Interval` 上 $N$ 元守恒合成位宽永不溢出且对齐降序 `#[repr(C)]` 达最小体积；越界 `QF_NIA` 强制 fail-closed | 多面体抽象解释 + 自由阿贝尔群 | 兼得数学精确、极限压缩与零静默溢出 | `G-08` | 理论齐备，待活体 `lake build` |
 | **$\mathcal{T}_6$** | 事务原子性与崩溃并发双模拟 | 不变式原子性：跃迁启动后至闭合前静态禁绝可观察 `port` 与重入；崩溃/超时双模拟：`within d` + `PersistedCps<S>` + 4 态恢复格 + 拉取式 `\|>` 与参考语义弱双模拟，有界超时无死锁且首错/取消点一致 | Hoare 逻辑 + 定时会话类型 + 弱双模拟 | 并发、挂起、断电与超时绝不撕裂不变式 | `G-10`、`G-11` | 理论齐备，待活体 `lake build` |
-| **$\mathcal{T}_7$** | 证据格防洗白与 de Bruijn TCB | $\text{Ev}(f) = \text{SelfEv}(f) \sqcap \bigsqcap_{g \in \text{Call}^*(f)} \text{Ev}(g)$，传递依赖中任何 `decide` 洞阻断 `Proven`；独立极小 `{syn, sha2}` 内核直接解析**最终 Rust-0 `.rs`** 并在 $O(\|P\|)$ 内复验 `GFC1 v2`（禁 `TrustHole`） | 格论 + 翻译验证 | 前端或求解器有 Bug 也绝过不了 Wall 2 | `G-14`、`G-19` | 对话裁决为"未完成"；本仓 `gift-verifier` 已按直接审 `.rs` 设计，**须复测**后改判 |
+| **$\mathcal{T}_7$** | 证据格防空洞证明（Anti-Vacuity）与 de Bruijn TCB | $\text{Ev}(f) = \text{SelfEv}(f) \sqcap \bigsqcap_{g \in \text{Call}^*(f)} \text{Ev}(g)$，传递依赖中任何 `decide` 洞阻断 `Proven`；独立极小 `{syn, sha2}` 内核直接解析**最终 Rust-0 `.rs`** 并在 $O(\|P\|)$ 内复验 `GFC1 v2`（禁 `TrustHole`） | 格论 + 翻译验证 | 前端或求解器有 Bug 也绝过不了 Wall 2 | `G-14`、`G-19` | 对话裁决为"未完成"；本仓 `gift-verifier` 已按直接审 `.rs` 设计，**须复测**后改判 |
 | **$\mathcal{T}_8$** | 全栈语义等价双模拟 | 对任意良类型且过 Wall 2 的 $P$：$\llbracket P\rrbracket_{\text{Surface}} \approx \llbracket \mathcal{E}(P)\rrbracket_{\text{CoreIR}} \approx \llbracket \text{VM}(P)\rrbracket_{\text{gift-vm}} \approx \llbracket \text{Rust0}(P)\rrbracket_{\text{rustc -O3}}$，且 Zone A 静态栈深 $\le 16$ KiB | 遍模拟 + 双模拟 | 表层写并证出的语义逐比特等于机器码 | `G-13`、`G-17` | **未闭环**（单主干未收口） |
 | **$\mathcal{T}_9$** | 增量等价、诊断极小与零漂移演化 | `GFI1` 早停与全量编译逐比特等价且 `SyncSet` 把语法错误爆炸半径锁进单 `{}`；诊断输出 1-极小 MARCO MUS + 真实反例 + 零 IR 泄漏；`blake3` 覆盖 100% 生产 Rust 且 `migrate` 满足 $\text{CoreIR}(\text{after}) = \text{CoreIR}(\text{before})$ | 数据处理不等式 + MUS + 哈希承诺 | IDE/诊断/文档/证明/迁移 100% 忠实 | `G-12`、`G-09` | **未闭环**（`@spec` 覆盖与单主干待收口） |
 | **$\mathcal{T}_{10}$** | 不可判定边界诚实闭合 | 严格给出 5 类不可能性下界（停机/Rice/`QF_NIA`、规约–意图鸿沟、外部预言机漂移、硬件/`rustc` TCB、CAP/FLP/两将军），并证明「可证区 $\mathcal{T}_1..\mathcal{T}_9$ $\sqcup$ 显式诚实边界 $\text{HB-*}/\text{DEL-*}$ = 全空间」 | 对角线法 + 分布式下界 | 消灭一切虚假宣称与隐藏假设 | `G-07`、`G-20` | 理论齐备，待活体 `lake build` |
@@ -165,17 +165,17 @@ covers_goals: []
 
 > **编号纪律**：$\mathcal{T}_{11}$ 原名 `Track J`，是对话中与 $\mathcal{T}_1$–$\mathcal{T}_{10}$ 并列产出的"诚实划界定理"，此处补入统一编号空间以免再次成为无载体孤证。$\mathcal{T}_{11}$ 的可证侧条款与本规范 §五 的 `TR-08`/`TR-26` 判据同源，不另立标准。
 
-## 8. 四跳四公理推导、认识论诚实分层与 30 大跨学科理论总账
+## 7. 四跳四公理推导与认识论诚实分层
 
-### 8.1 为什么恰好是 4 跳 × 4 公理 = 封闭 16 格证明网
+### 7.1 为什么恰好是 4 跳 × 4 公理 = 封闭 16 格证明网
 
 任何语言将人类意图转化为物理机器执行，必须且仅须经历 **4 次不可约信息载体相变**：
 
 $$I \text{（意图）} \xrightarrow{\;f_1\;} S \text{（源码字节）} \xrightarrow{\;f_2\;} T \text{（语法树）} \xrightarrow{\;f_3\;} C \text{（已证语义核）} \xrightarrow{\;f_4\;} M \text{（物理裸机）}$$
 
-对任意带结构映射 $f_k : X \to Y$，全部正交问题由 **3 条纯数学映射公理（唯一性、保真性、完备性）+ 1 条物理资源公理（最优性）** 穷尽。四跳首尾复合 $F = f_4 \circ f_3 \circ f_2 \circ f_1$ 将 `G-01`–`G-20` 焊死为单一端到端双模拟总定理（`Gift48` + `Gift55`）。
+对任意带结构映射 $f_k : X \to Y$，全部正交问题由 **3 条纯数学映射公理（唯一性、保真性、完备性）+ 1 条物理资源公理（最优性）** 穷尽。四跳首尾复合 $F = f_4 \circ f_3 \circ f_2 \circ f_1$ 将 `G-01`–`G-20` 静态封闭约束为单一端到端双模拟总定理（`Gift48` + `Gift55`）。
 
-### 8.2 认识论诚实分层与双半圆方法论
+### 7.2 认识论诚实分层与双半圆方法论
 
 | 层级 | 占比 | 验证机制 | 代表范围 |
 | :--- | :---: | :--- | :--- |
@@ -185,37 +185,9 @@ $$I \text{（意图）} \xrightarrow{\;f_1\;} S \text{（源码字节）} \xrigh
 
 > **非唯一性与外部双轴**：即使 20 项证明目标全部闭合，语法仍只在同构意义下唯一，并在冲突权衡上形成帕累托前沿曲线（`TD-1`–`TD-5`）；单程序四跳之外存在两条横切外部轴——**时间演化轴（$t \to t'$）**与**多主体物理工作区轴（Multi-Agent Workspace，由 `crates/gift-ops` 承载）**。
 
-### 8.3 30 大世界基础理论完整映射总账（严格对齐 v2.4+ 单一表层）
+## 知识图谱关联边
 
-| # | 理论名称（English） | 理论名称（中文） | 精确落地的 Gift 前端/编译器规则 |
-| :-: | :--- | :--- | :--- |
-| 1 | Noether's Theorem | 诺特定理（对称性 $\iff$ 守恒律） | 对称资源流自动守恒 + `keep` 守恒律零冗余表达 |
-| 2 | Grothendieck & Yoneda Lemma | 格罗滕迪克与米田引理 | `Entity`（Provide）与 `port`（Require）态射对偶，无 `trait`/`impl` 碎片 |
-| 3 | Girard's Linear Logic | 吉拉尔线性逻辑 | 区分可复制 `Value` 与线性 `Resource`，结构上杜绝双花与泄漏 |
-| 4 | Tarski's Stratification | 塔斯基真值分层定理 | 对象语言（执行体）与元语言（`always`/`keep`/`never`/`by` 纯谓词）严格分层 |
-| 5 | Frege's Compositionality | 弗雷格组合性原则 | 任意代码切片剥离上下文含义不变（`=` vs `<-`、`FE-04` 边界锁） |
-| 6 | Landauer's Erasure Principle | 兰道尔信息擦除原理 | 可逆纯计算极简隐身（`=`/`|>`），不可逆擦除显式醒目（`<-`/`port`/`round`/`decide`） |
-| 7 | Ashby's Requisite Variety | 阿什比必要多样性定律 | 内部机械扰动由编译器吸收（0 噪音）；外部物理 4 态扰动格必须显式面对 |
-| 8 | Simon & Cowan $4\pm 1$ Limit | 西蒙-考恩 $4\pm 1$ 组块定律 | 任意单行代码所需并发心智组块严格 $\le 4$ |
-| 9 | Hurwicz–Myerson Mechanism Design | 赫维茨-迈尔森机制设计 | 激励相容：保留强不变式 + `check ... else`/`decide` 比删弱不变式更省力 |
-| 10 | Dijkstra Correctness-by-Construction | 戴克斯特拉构造即正确 | 80% 正确性由结构构造保证，SMT/Wall 2 守最后 20% 数值契约 |
-| 11 | Parnas Information Hiding | 帕纳斯信息隐藏 | `Entity` 仅持有不变式秘密，存储与部署拓扑秘密 100% 锁在 `bind` 边界 |
-| 12 | Knaster–Tarski & CALM Theorem | 塔斯基不动点与 CALM 定理 | 单调 `keep` 实体自动编译为无锁、零共识分布式 CRDT 副本 |
-| 13 | PolyP Structural Induction | 封闭类型宇宙结构归纳 | 零 `@` 宏，编译器按代数结构自动合成 `Eq`/`Ord`/`Hash`/`Codec`/`Diff` |
-| 14 | Alexander's Strong Centers | 亚历山大强中心与尺度层级 | `giftc fmt` 规范化实体内部序：字段（核）→ 律法 → `_私有` → 公开变迁 |
-| 15 | Kahneman System 1 / System 2 | 卡尼曼双系统风险对齐律 | 视觉显著性 $\propto$ 语义危险度（`<-`/`check`/`port`/`within`/`round`/`decide`/`?`） |
-| 16 | Lamport Causal Light Cone | 相对论光锥与兰波特逻辑时钟 | 永久禁止环境全局 `Clock.now()`，物理时间仅经显式 `port`/`within` 进入 |
-| 17 | HoTT Univalence | 同伦类型论单价公理 | `schema.lock` + 双向同构透镜 `giftc migrate` 自动输运存量数据与证明 |
-| 18 | Taleb & Immune Membranes | 塔勒布反脆弱与多层免疫膜 | `ErrorNode` / `Untrusted<T>` / `StaleView<E>` / `HB-01` / `FatalUnknown` 五层隔离膜 |
-| 19 | Galois Connection | 伽罗瓦连接（抽象解释心脏） | 位宽收缩、栈深、效应与污点统一建模为 $(\alpha, \gamma)$ 精确抽象域 |
-| 20 | von Neumann Self-Hosting | 冯·诺依曼不动点自举 | 用 Gift v2.4+ 自举编写 Wall 2 核验器与治理引擎作为终极试金石 |
-| 21 | Curry–Howard–Lambek | 柯里-霍华德-兰贝克对应 | `Never`（$\bot$）统一 `check ... else`、`Err(...)?`、`break`；`()`（$\top$）统一无 `else` 的 `when` |
-| 22 | Reynolds Free Theorems | 雷诺兹参数多态免费定理 | 纯泛型永久封禁运行期 `Any`/`typeof`/向下转型 |
-| 23 | Separation Logic Frame Rule | 分离逻辑帧规则 | 实体局部变迁仅重验写足迹相交的律法，不相交律法免证保留 |
-| 24 | BHK Constructive Witness | BHK 构造性见证 | 所有静态拒绝码强制携带合法域可执行反例/环路见证 |
-| 25 | Refinement Calculus | 精化演算（Back / Morgan） | `decide "理由" -> T` 支持自顶向下可验证增量精化开发 |
-| 26 | Green's 6 Cognitive Dimensions | 格林记法认知六维度 | 低黏滞度、零隐藏依赖、抗过早承诺、抗笔误、渐进可评估、领域贴近 |
-| 27 | Birkhoff Bounded Lattices | 伯克霍夫有界半格公理 | 分区/可见性/证据/恢复/安全 5 大格汇合与分支书写顺序无关 |
-| 28 | Rissanen MDL Principle | 里萨宁最小描述长度原理 | 裁决 `check`/`never`/`for` 保留而 `:` 缩进/尾随闭包/手写位宽永久切除 |
-| 29 | Tofte–Talpin Regions, SSA & Perceus | 区域演算、SSA 与 Perceus | 唯一 `{ ... }` 嵌套区域 + MVS-2A + Perceus `rc==1` 实现 0 `'a` 零堆分配 |
-| 30 | Shannon Information Theory | 香农信源/信道/Kraft/率失真/DPI | 机械细节 0 bit、LL(1) 即时前缀码、$R^*(D)$ 拐点 14 词、`GFI1` 最小充分统计量 |
+- `[depends_on]` $\to$ [SPEC-00 语言宪法与冻结数值总账](./00_CONSTITUTION_AND_NUMBERS.md)
+- `[refines]` $\to$ [SPEC-M4 静态语义、两相证明与安全规范](./M4_SEMANTICS_TYPES_PROOFS.md)
+- `[realizes]` $\to$ [ADR-063 前端表层语法收敛与 16 单元证明闭环](../adr/ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)
+- `[realizes]` $\to$ [ADR-064 香农意图槽位模型与 20 项证明目标](../adr/ADR-064_SHANNON_INTENT_SLOTS_AND_20_PROOF_GOALS.md)

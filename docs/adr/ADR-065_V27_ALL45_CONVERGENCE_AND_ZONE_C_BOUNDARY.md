@@ -1,3 +1,9 @@
+---
+id: ADR-065
+status: accepted
+generation: "Gen 6"
+---
+
 ________________
 
 
@@ -19,16 +25,16 @@ ________________
 
 
 ADR-065: Gift v2.7 全量 45 项收敛与 Zone C 防火墙边界锁定
-1. 背景与决策动因（Context）
+## 1. 背景与决策动因（Context）
 在 Gift 从 v2.4 迈向 v2.7 的全仓收敛阶段，代码库与规范体系面临六类结构性张力：
 
 
-1. 前端语法与双轨冗余：历史单体 crates/gift-v1-frontend/（约 161K LOC）混杂编译器核心、24 个 SVG 图表生成器、重型组合 Fuzzer 与 6 个已淘汰的双轨前端文件，且旧版 crates/gift-author-kernel/ 仍被工作区成员依赖，导致受限容器下链接峰值内存高与认知漂移。
-2. 表面极简与底层高性能的张力：Gift v2.4+ 最终收敛语法冻结为 14 个全局关键字、单一 { ... } 块模式、无生命周期 'a、无 async/await 染色、无 unsafe、无可变接收者方法；但运行时仍需实现零堆分配 core_m0、原地复用、结构化并发与 16 KiB 硬栈界。
-3. 外部原生生态互操作与零污染矛盾：业务系统不可避免地需要调用 Rust crate、C/Zig FFI、内联汇编或 CUDA 核（Zone C），但外部代码的 Panic、未校验载荷或 Secret<T> 泄漏绝不能污染 core_m0（Zone A）与 dist_m2（Zone B）。
-4. 验证信任根（TCB）膨胀风险：若 Wall 2 验证器与主编译器共享重型依赖（serde/tokio/clap/anyhow）或在同进程执行，编译器缺陷可能同时绕过自检。
-5. 前后端契约漂移与过度造轮子风险：客户端需要同源校验、乐观并发防重提与增量状态投影，但 Gift 不应重造 CSS、DOM 或视图框架。
-6. 双语言控制面运维割裂：遗留 TypeScript SEC 控制面导致工具链依赖 Node/TS 运行时，难以提供纯 Rust 原子发布、Git worktree 隔离结算、5 阶段优雅排空与 GDPR 防复活 PITR。
+## 1. 前端语法与双轨冗余：历史单体 crates/gift-v1-frontend/（约 161K LOC）混杂编译器核心、24 个 SVG 图表生成器、重型组合 Fuzzer 与 6 个已淘汰的双轨前端文件，且旧版 crates/gift-author-kernel/ 仍被工作区成员依赖，导致受限容器下链接峰值内存高与认知漂移。
+## 2. 表面极简与底层高性能的张力：Gift v2.4+ 最终收敛语法冻结为 14 个全局关键字、单一 { ... } 块模式、无生命周期 'a、无 async/await 染色、无 unsafe、无可变接收者方法；但运行时仍需实现零堆分配 core_m0、原地复用、结构化并发与 16 KiB 硬栈界。
+## 3. 外部原生生态互操作与零污染矛盾：业务系统不可避免地需要调用 Rust crate、C/Zig FFI、内联汇编或 CUDA 核（Zone C），但外部代码的 Panic、未校验载荷或 Secret<T> 泄漏绝不能污染 core_m0（Zone A）与 dist_m2（Zone B）。
+## 4. 验证信任根（TCB）膨胀风险：若 Wall 2 验证器与主编译器共享重型依赖（serde/tokio/clap/anyhow）或在同进程执行，编译器缺陷可能同时绕过自检。
+## 5. 前后端契约漂移与过度造轮子风险：客户端需要同源校验、乐观并发防重提与增量状态投影，但 Gift 不应重造 CSS、DOM 或视图框架。
+## 6. 双语言控制面运维割裂：遗留 TypeScript SEC 控制面导致工具链依赖 Node/TS 运行时，难以提供纯 Rust 原子发布、Git worktree 隔离结算、5 阶段优雅排空与 GDPR 防复活 PITR。
 
 
 本 ADR 正式锁定 Gift v2.7 全量 45 项（#1–#45） 的最终架构收敛，作为 v2.7 合仓、门禁验收（gate65–gate72）与长期演进的唯一权威决策记录（SSOT）。
@@ -37,14 +43,14 @@ ADR-065: Gift v2.7 全量 45 项收敛与 Zone C 防火墙边界锁定
 ________________
 
 
-2. 决策一：v2.7 全量 45 项收敛与 Monorepo 无环 DAG 架构（#1–#45）
+## 2. 决策一：v2.7 全量 45 项收敛与 Monorepo 无环 DAG 架构（#1–#45）
 Gift v2.7 通过 13 个并行 Track（Track01–Track12 + Track06-Fix） 与 4 个集成包（Integration01–Integration04） 完成 100% 全量 #1–#45 收敛：
-2.1 前端语法与形式化对齐（Track01 / Track02 / Track06 / Track06-Fix）
+### 2.1 前端语法与形式化对齐（Track01 / Track02 / Track06 / Track06-Fix）
 * 14 个冻结全局关键字（#3, #10）：always, keep, never, when, else, check, match, for, port, bind, unit, decide, true, false；3 个上下文关键字（by, within, round）与 2 个循环域关键字（break, continue）在词法层保留为 Ident。
 * 真 LL(1) 单一主干与单一 { ... } 块（#6, #11, #12）：严格单 Token 前瞻（零回溯、零 peek2()），42 条 CST 产生式（<= 44），与 Gift14_Complete44LL1Grammar.lean（Lean 4 Core 零 sorry/admit/自定义 axiom/native_decide）完全对齐；硬拒绝 ?. 与 @ 属性前缀；FE-04 明确区分通配符 _ 与模块私有标识符 _helper（降级为 pub(crate)）。
 * 范式与诊断统一（#13–#16）：零可变接收者方法、MVS-2A 槽位跃迁（<-/+=/-=）、Maranget 模式矩阵完备性、有界 for 终止性与 check ... else { Never } 发散性；统一 8 前缀错误码（E-SYN/E-TYP/E-PAR/E-EFF/E-REC/E-INV/E-SEC/E-VER）、MARCO MUS 最小冲突核与 --llm-compact 低 Token 输出。
 * Lean 4 机械化与多目标导出（#24–#26）：57 个 Lean 4.36.0 零 sorry 模块（含 Gift57_PerceusAndZoneCSoundness.lean）及生产级 HIR -> Lean 4 / Quint (TLA+) 导出器。
-2.2 单体物理拆分、6 文件清理与 gift-author-kernel 彻底退役（Track08：#1, #2, #5, #30, #31）
+### 2.2 单体物理拆分、6 文件清理与 gift-author-kernel 彻底退役（Track08：#1, #2, #5, #30, #31）
 * 原单体 gift-v1-frontend 物理拆分为严格单向无环 DAG：
    * Tier 0–1：gift-numerics, gift-codec, gift-security, gift-kernel-checker, gift-vm, gift-runtime-ledger
    * Tier 2：gift-v1-frontend（纯编译器核心 + author_compat，严禁依赖图表/Fuzzer/CLI）
@@ -53,7 +59,7 @@ Gift v2.7 通过 13 个并行 Track（Track01–Track12 + Track06-Fix） 与 4 �
    * Tier 4：gift-cli（仅链接 gift-v1-frontend + gift-diagrams，生产二进制零链接 gift-conformance）
 * 物理清理 6 个历史双轨文件：error_recovering_cst.rs、omega_lexer.rs、omega_elaborator.rs、omega_fmt.rs、formatter.rs、surface_desugarer.rs；彻底删除 crates/gift-author-kernel/。
 * 通过 .cargo/config.toml 锁定低内存确定性构建：jobs = 1、-C link-arg=-fuse-ld=bfd、-C debuginfo=0、offline = true。
-2.3 工具链治理、数据语义与 Wire 协议闭环（Track10 / Track11 / Track12：#35–#45）
+### 2.3 工具链治理、数据语义与 Wire 协议闭环（Track10 / Track11 / Track12：#35–#45）
 * SSOT 与迁移工具（#35–#38）：ssot_sync.rs 执行 4 大硬失败门禁（Rust @spec 100%、文档 0 死链、Lean 56+ 模块 0-sorry、docs/spec/ref 4 件套 + .sync_lock.json 与 <= 800 Token llms.txt）；migrate_v24.rs 无损迁移 v2.3 -> v2.4；fmt_and_doctor.rs 提供 100 列 / 2 空格零配置格式化（侧车 TriviaMap）与 giftc doctor。
 * 双时态、演化与 CALM（#39–#41）：追加式双时态账本 + Belnap FOUR 四值逻辑 + Chisholm 义务追踪；双向 @schema_lens 保障 N-1/N+1 混合集群无损往返与非阻塞 PostgreSQL DDL；CALM 单调性静态分析自动插入最小 Epoch Seal 屏障。
 * Wire 协议与端到端门禁（#42–#45）：零 unsafe 字节级编解码器覆盖 GFC1 v2、GFI1 v2、GFTSPAN1、GSP2、GFCBOR1（含 5 重防 DoS 硬限）及 22 域密码学域分离注册表（11 项 Wall 2 SHA-256 + 11 项非 TCB BLAKE3）；gate65–gate72 与 verify_and_package_v27.sh 构成全链路发布闸口。
@@ -62,7 +68,7 @@ Gift v2.7 通过 13 个并行 Track（Track01–Track12 + Track06-Fix） 与 4 �
 ________________
 
 
-3. 决策二：Rust-0 吸收 6 大核心机制（Six-Mechanism Absorption）
+## 3. 决策二：Rust-0 吸收 6 大核心机制（Six-Mechanism Absorption）
 为了保持 Gift 表面语法的极简性与纯值语义，同时获得系统级零开销性能与静态可验证性，编译器在 HIR -> Rust-0 降级层吸收以下 6 大机制，严禁将其复杂性泄露至 Gift 表面语法：
 
 
@@ -106,29 +112,29 @@ ________________
 ________________
 
 
-4. 决策三：Zone C 防火墙边界（Zone C Firewall Boundary）
+## 4. 决策三：Zone C 防火墙边界（Zone C Firewall Boundary）
 Zone C 囊括全部非形式化外部原生执行后端：NativeBackendKind::{RustCrate, CFfi, ZigFfi, InlineAsm, CudaKernel}。为防止外部缺陷破坏 Zone A（core_m0）与 Zone B（dist_m2）的数学不变量，本 ADR 强制锁定四重防火墙边界（crates/gift-security/src/zone_c_firewall.rs）：
 
 
-1. 强制污点隔离（Ingress Taint Sealing）：Zone C 所有外部返回值必须由编译器自动包裹为 Untrusted<T>，禁止直接解包进入 core_m0 或 dist_m2。唯一合法净化通道为显式调用 Untrusted::validate(validator) -> Result<Validated<T>, E>，再通过 Validated::into_core_m0() / into_dist_m2() 签发 CoreM0Ingress<T> / DistM2Ingress<T> 类型见证。
-2. Panic 收容与 Secret<T> 零泄漏（Panic Containment）：所有跨 Zone C 边界调用均由 catch_unwind(AssertUnwindSafe(...)) 收容，并将任意异常载荷映射为封闭、脱敏的 PanicKind（AssertionFailed, IndexOutOfBounds, ArithmeticOverflow, ExplicitPanic, ForeignAbort, UnknownNonStringPayload）封装在 HostPanicErr { adapter_id, op_id, span_id, backend, panic_kind } 中，彻底剔除动态用户字符串，阻断 Secret<T> 借 Panic 消息侧信道外泄。
-3. 统一失败代数与确定性预算：所有边界异常统一收敛至 HostFailure::{Panic, Timeout, FuelExhausted, TaintRejected, AdapterError}；within 截止时间通过确定性虚拟时钟 DeadlineBudget 与燃料预算 FuelBudget 执行，避免宿主机时钟抖动导致 DST 分叉。
-4. 自动句柄隔离（QuarantineLedger）与机械化证明：发生 Panic、Timeout 或 FuelExhausted 时，防火墙自动记录 QuarantineEvent 并回滚/隔离受损外部资源句柄。Gift57_PerceusAndZoneCSoundness.lean Part II 已在 Lean 4 内核中无 sorry 机械化证明：Zone C 任意故障对 core_m0 状态与不变量构成严格零污染（Zero Contamination）。
+## 1. 强制污点隔离（Ingress Taint Sealing）：Zone C 所有外部返回值必须由编译器自动包裹为 Untrusted<T>，禁止直接解包进入 core_m0 或 dist_m2。唯一合法净化通道为显式调用 Untrusted::validate(validator) -> Result<Validated<T>, E>，再通过 Validated::into_core_m0() / into_dist_m2() 签发 CoreM0Ingress<T> / DistM2Ingress<T> 类型见证。
+## 2. Panic 收容与 Secret<T> 零泄漏（Panic Containment）：所有跨 Zone C 边界调用均由 catch_unwind(AssertUnwindSafe(...)) 收容，并将任意异常载荷映射为封闭、脱敏的 PanicKind（AssertionFailed, IndexOutOfBounds, ArithmeticOverflow, ExplicitPanic, ForeignAbort, UnknownNonStringPayload）封装在 HostPanicErr { adapter_id, op_id, span_id, backend, panic_kind } 中，彻底剔除动态用户字符串，阻断 Secret<T> 借 Panic 消息侧信道外泄。
+## 3. 统一失败代数与确定性预算：所有边界异常统一收敛至 HostFailure::{Panic, Timeout, FuelExhausted, TaintRejected, AdapterError}；within 截止时间通过确定性虚拟时钟 DeadlineBudget 与燃料预算 FuelBudget 执行，避免宿主机时钟抖动导致 DST 分叉。
+## 4. 自动句柄隔离（QuarantineLedger）与机械化证明：发生 Panic、Timeout 或 FuelExhausted 时，防火墙自动记录 QuarantineEvent 并回滚/隔离受损外部资源句柄。Gift57_PerceusAndZoneCSoundness.lean Part II 已在 Lean 4 内核中无 sorry 机械化证明：Zone C 任意故障对 core_m0 状态与不变量构成严格零污染（Zero Contamination）。
 
 
 ________________
 
 
-5. 决策四：独立 {syn, sha2, blake3} Wall 2 最小可信计算基（gift-verifier）
+## 5. 决策四：独立 {syn, sha2, blake3} Wall 2 最小可信计算基（gift-verifier）
 为彻底切断主编译器缺陷对安全验收的共模影响，Wall 2 独立验证器 crates/gift-verifier（#7, #22, #23）被锁定为独立进程、极简 TCB 二进制：
 
 
-1. 三依赖硬红线：crates/gift-verifier/Cargo.toml 仅允许以下 3 个直接依赖，严禁引入 serde、serde_json、tokio、clap、anyhow 或任何主编译器 crate：
+## 1. 三依赖硬红线：crates/gift-verifier/Cargo.toml 仅允许以下 3 个直接依赖，严禁引入 serde、serde_json、tokio、clap、anyhow 或任何主编译器 crate：
    * syn = { version = "2.0", default-features = false, features = ["full", "parsing", "visit"] }
    * sha2 = { version = "0.10", default-features = false, features = ["std"] }
    * blake3 = { version = "1.5", default-features = false, features = ["std"] }
-2. Fail-Closed 构建闸口（giftc_build_gate.patch）：giftc build 在生成 generated_core_m0.rs 与 generated_core_m0.gfc1 后、调用 rustc --edition 2024 之前，必须以独立子进程执行 gift-verifier --rust0 <rs> --cert <gfc1> --gift-src <gift> [--strict]。若退出码非零，立即删除已落盘的 .rs 产物并返回 E-W2-GATE-DENIED。
-3. 双轨静态与密码学审计：
+## 2. Fail-Closed 构建闸口（giftc_build_gate.patch）：giftc build 在生成 generated_core_m0.rs 与 generated_core_m0.gfc1 后、调用 rustc --edition 2024 之前，必须以独立子进程执行 gift-verifier --rust0 <rs> --cert <gfc1> --gift-src <gift> [--strict]。若退出码非零，立即删除已落盘的 .rs 产物并返回 E-W2-GATE-DENIED。
+## 3. 双轨静态与密码学审计：
    * Rust-0 AST 审计（rust0_ast_verifier.rs）：三遍扫描（类型收集 → 全量 AST 规则检查 → 逐函数栈帧 + 调用图传递栈深检查），强拦截 E-W2-UNSAFE、E-W2-MACRO、E-W2-LIFETIME、E-W2-DYN、E-W2-HASH-COLL、E-W2-ASYNC、E-W2-INDEX、E-W2-PANIC 及超 16 KiB 栈深。
    * GFC1 v2 凭证审计（gfc1_cert.rs）：常量时间比对尾部域分隔 SHA-256 摘要，校验严格升序无重叠段目录、.gift 源码 BLAKE3 / Rust-0 AST SHA-256 / 二进制 BLAKE3 三重绑定；--strict 模式下硬拒 OPCODE_ASSUMED_TRUSTED (0xFF) 并要求证明链以 OPCODE_EMPTY_CLAUSE (0x00) 闭合。
 
@@ -136,37 +142,37 @@ ________________
 ________________
 
 
-6. 决策五：SPEC-M6 客户端边界与 4 条生命线（#9, #27, #28, #29）
+## 6. 决策五：SPEC-M6 客户端边界与 4 条生命线（#9, #27, #28, #29）
 SPEC-M6 明确划定 Gift 与前端生态的职责边界：绝不重造 CSS 布局引擎、DOM/Virtual DOM 或替代 React/Vue/Svelte/SwiftUI/Compose。后端确定性状态机与任意客户端视图层之间仅通过锚定于 GFI1 SchemaWireManifest（64-bit FNV-1a 指纹 schema_fp）的 4 条生命线进行强治理：
 
 
-1. 生命线 1（#9）— Polyglot SDK 零漂移（polyglot_sdk_bindgen.rs）：从 SchemaWireManifest 确定性生成 OpenAPI 3.1 YAML、强类型 TypeScript fetch 客户端与 Wasm Component Model WIT。请求自动携带 X-Gift-Schema-FP: <16-hex>（漂移即返回 409 E-M6-SCHEMA-DRIFT）；Secret<T> 标注 writeOnly: true 并从所有 Response DTO 静态剔除；i64/u64/ScaledI64 一律编码为十进制字符串防 IEEE-754 精度丢失。
-2. 生命线 2（#27）— < 16 KiB 共享 Wasm 同源校验（crates/gift-client-wasm）：#![cfg_attr(not(test), no_std)]、零 alloc、零外部依赖、opt-level = "z" + lto = true + panic = "abort" + strip = "symbols"，确保 wasm32-unknown-unknown 发布产物严格 < 16,384 bytes（超限触发 E-M6-WASM-BUDGET），与后端 100% 同源执行字段区间、字节长、ASCII 字母数字、定点边界与 lhs <= rhs 跨字段不变量校验。
-3. 生命线 3（#28）— StaleView<E> 4 态恢复与防重复提交：严格限定 {Fresh, Submitting, StaleConflict, Recovered} 四态，基于 (schema_fp, entity_id, base_version, command_fp, client_nonce) 双路 FNV-1a-64 派生 128-bit 确定性 IdempotencyToken；同 command_fp 重提复用令牌，异 command_fp 并发写拒收（E-M6-INFLIGHT-CONFLICT），过期冲突未 recover_with 禁止盲目提交（E-M6-MUST-RECOVER）。
-4. 生命线 4（#29）— Pass-5 因果 UI 与 DbspZSet<T> 增量投影：以有限支撑阿贝尔群 DbspZSet<T> 实现线性算子、双线性 join_delta、O(|Δ| log |S|) distinct_delta 及互逆积分/微分算子，由 Pass5CausalUiEngine 校验 CausalEpoch { logical_clock, causal_tx_id, schema_fp }（倒退即拒收 E-M6-CAUSAL-OUT-OF-ORDER），向任意宿主框架输出 O(|Δ|) 确定性 UiPatchBatch<V>。
+## 1. 生命线 1（#9）— Polyglot SDK 零漂移（polyglot_sdk_bindgen.rs）：从 SchemaWireManifest 确定性生成 OpenAPI 3.1 YAML、强类型 TypeScript fetch 客户端与 Wasm Component Model WIT。请求自动携带 X-Gift-Schema-FP: <16-hex>（漂移即返回 409 E-M6-SCHEMA-DRIFT）；Secret<T> 标注 writeOnly: true 并从所有 Response DTO 静态剔除；i64/u64/ScaledI64 一律编码为十进制字符串防 IEEE-754 精度丢失。
+## 2. 生命线 2（#27）— < 16 KiB 共享 Wasm 同源校验（crates/gift-client-wasm）：#![cfg_attr(not(test), no_std)]、零 alloc、零外部依赖、opt-level = "z" + lto = true + panic = "abort" + strip = "symbols"，确保 wasm32-unknown-unknown 发布产物严格 < 16,384 bytes（超限触发 E-M6-WASM-BUDGET），与后端 100% 同源执行字段区间、字节长、ASCII 字母数字、定点边界与 lhs <= rhs 跨字段不变量校验。
+## 3. 生命线 3（#28）— StaleView<E> 4 态恢复与防重复提交：严格限定 {Fresh, Submitting, StaleConflict, Recovered} 四态，基于 (schema_fp, entity_id, base_version, command_fp, client_nonce) 双路 FNV-1a-64 派生 128-bit 确定性 IdempotencyToken；同 command_fp 重提复用令牌，异 command_fp 并发写拒收（E-M6-INFLIGHT-CONFLICT），过期冲突未 recover_with 禁止盲目提交（E-M6-MUST-RECOVER）。
+## 4. 生命线 4（#29）— Pass-5 因果 UI 与 DbspZSet<T> 增量投影：以有限支撑阿贝尔群 DbspZSet<T> 实现线性算子、双线性 join_delta、O(|Δ| log |S|) distinct_delta 及互逆积分/微分算子，由 Pass5CausalUiEngine 校验 CausalEpoch { logical_clock, causal_tx_id, schema_fp }（倒退即拒收 E-M6-CAUSAL-OUT-OF-ORDER），向任意宿主框架输出 O(|Δ|) 确定性 UiPatchBatch<V>。
 
 
 ________________
 
 
-7. 决策六：纯 Rust gift-ops 全面替代遗留 TypeScript 控制面（#4, #32–#34）
+## 7. 决策六：纯 Rust gift-ops 全面替代遗留 TypeScript 控制面（#4, #32–#34）
 即日起彻底隔离遗留 TypeScript SEC 控制面至 legacy/（并由 SettlementPolicy.forbidden_prefixes = ["legacy/"] 在结算期硬封锁），由纯 Rust 2024、零 unsafe（#![forbid(unsafe_code)]）的 crates/gift-ops（仅依赖 blake3、serde、serde_json、thiserror）全面接管 Day-2 控制面：
 
 
-1. 原子文件系统发布（atomic_publish.rs，#32）：执行「同文件系统唯一临时文件 → File::sync_all() → 原子 fs::rename → 父目录 fsync」原语，拦截绝对路径与 .. 逃逸，输出按 BTreeMap 字典序规范化的 PUBLISH_MANIFEST.json 并附带恒定时间校验的 BLAKE3 keyed-MAC 签名。
-2. Git Worktree 隔离结算（worktree_settle.rs，#33）：通过 RAII 托管的 IsolatedWorktree 在独立分支执行变更，脏状态 fail-closed 拦截、策略前缀白/黑名单审查、二进制 diff BLAKE3 摘要校验及并发基线漂移拦截（BaseRefDrifted）。
-3. 原生控制面探针与 5 阶段优雅排空（control_plane_rt.rs，#34）：原生提供 /livez、/readyz、Prometheus 0.0.4 /metrics 与 OTLP/JSON SpanRecorder；ShutdownCoordinator 严格按 5 阶段执行 SIGTERM 排空：IngressFence (1) → InFlightDrain (2) → CheckpointLeaseRelease (3) → OutboxSettle (4) → ObserveFlush (5)，干净退出返回 0，宽限期超时返回 124。
-4. GDPR 安全 PITR 与防复活门禁（pitr_gdpr.rs，#34）：任意时间点恢复（PITR）强制校验 Merkle 粉碎账本完整性，按序重放全部 shred_tombstones 并执行恢复后防复活审计，发现任何已粉碎主体残余立即返回 GdprResurrectionDetected 并中止发布。
+## 1. 原子文件系统发布（atomic_publish.rs，#32）：执行「同文件系统唯一临时文件 → File::sync_all() → 原子 fs::rename → 父目录 fsync」原语，拦截绝对路径与 .. 逃逸，输出按 BTreeMap 字典序规范化的 PUBLISH_MANIFEST.json 并附带恒定时间校验的 BLAKE3 keyed-MAC 签名。
+## 2. Git Worktree 隔离结算（worktree_settle.rs，#33）：通过 RAII 托管的 IsolatedWorktree 在独立分支执行变更，脏状态 fail-closed 拦截、策略前缀白/黑名单审查、二进制 diff BLAKE3 摘要校验及并发基线漂移拦截（BaseRefDrifted）。
+## 3. 原生控制面探针与 5 阶段优雅排空（control_plane_rt.rs，#34）：原生提供 /livez、/readyz、Prometheus 0.0.4 /metrics 与 OTLP/JSON SpanRecorder；ShutdownCoordinator 严格按 5 阶段执行 SIGTERM 排空：IngressFence (1) → InFlightDrain (2) → CheckpointLeaseRelease (3) → OutboxSettle (4) → ObserveFlush (5)，干净退出返回 0，宽限期超时返回 124。
+## 4. GDPR 安全 PITR 与防复活门禁（pitr_gdpr.rs，#34）：任意时间点恢复（PITR）强制校验 Merkle 粉碎账本完整性，按序重放全部 shred_tombstones 并执行恢复后防复活审计，发现任何已粉碎主体残余立即返回 GdprResurrectionDetected 并中止发布。
 
 
 ________________
 
 
-8. 影响、合规门禁与签收（Consequences & Verification）
-8.1 正向收益
+## 8. 影响、合规门禁与签收（Consequences & Verification）
+### 8.1 正向收益
 * 单一语言与单一主干：编译前端、形式化证明、Wall 2 审计、Wasm 客户端校验与 Day-2 控制面全栈统一于零 unsafe Rust 2024 + Lean 4.36.0，彻底消除 Node/TS 运行时依赖与双轨语法漂移。
 * 可证明的安全与确定性：Zone C 零污染与 Perceus 原地复用均具 Lean 4 机械化证明；1,000-seed DST、22 域密码学域分离与独立 3 依赖 Wall 2 构建起纵深防御闭环。
-8.2 强制验收门禁（gate65–gate72）
+### 8.2 强制验收门禁（gate65–gate72）
 * gate65：3 个自举 Crucible .gift 端到端编通 + Wall 2 Verifier 签发与篡改拒收；
 * gate66：1,000-seed 确定性仿真（DST）跨调度零分叉；
 * gate67：Mode 3 信息流污点（IFC）+ Zone C Panic 防火墙零污染压测；

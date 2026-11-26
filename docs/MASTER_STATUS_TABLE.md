@@ -59,4 +59,4 @@
 | 层 3 集成门禁测试套件 (`gate*.rs`) | **53** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |
 | ISO/IEC/IEEE 42010 SVG 图谱 (`docs/engineering/`) | **24** | 由 `giftc docs-sync --out` 生成的全套工程视图 |
 | Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |
-| 历史只读归档区 (`docs/archive/`) | **15** 文件 | 含 `Vol0–9`、原 `sec` 正文 (1) 与替代草案 (1) |
+| 历史只读归档区 (`docs/archive/`) | **15** 文件 | 含 `Vol0–9`、历史控制面 正文 (1) 与替代草案 (1) |

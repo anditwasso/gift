@@ -27,7 +27,7 @@ covers_goals: [G-05, G-06, G-07, G-08, G-10, G-11, G-14, G-15, G-19]
 | :--- | :--- | :--- | :--- |
 | **分区格** | $Z_A \sqsubset Z_B \sqsubset Z_C$ | 取上界（更宽分区） | 分区提升必须显式标注；隐式跨界报 `E-ZON-FFI-IN-ZONE-A` / `E-ZON-FFI-IN-ZONE-B` |
 | **可见性格** | `private` $\sqsubset$ `pkg` $\sqsubset$ `workspace` $\sqsubset$ `public` | 取上界 | 前导 `_` 与 `gift.toml [exports]` 推导；越权访问报 `E-VIS-PRIVATE` |
-| **证据格** | `Draft` $\sqsubset$ `Guarded` $\sqsubset$ `Dst` $\sqsubset$ `Proven` | 取上界 | `decide` 待决洞只能降级证据，不得越级伪造（`SH`-族 `TR-09` 防洗白） |
+| **证据格** | `Draft` $\sqsubset$ `Guarded` $\sqsubset$ `Dst` $\sqsubset$ `Proven` | 取上界 | `decide` 待决洞只能降级证据，不得越级伪造（`SH`-族 `TR-09` 防空洞证明（Anti-Vacuity）） |
 | **恢复格** | `Ok` $\sqsubset$ `DomainErr` $\sqsubset$ `Retryable` $\sqsubset$ `FatalUnknown` | 取上界（更不确定） | `within d { ... }` 的静态结果类型即其具体化 `Outcome4<T, E>`；断连未知态落 `FatalUnknown` 并静态禁自动重试 |
 | **安全乘积格** | $\mathcal{C} \times \mathcal{I}$（保密性 × 完整性） | 分量各自取上界 | 污点传播与 `Untrusted<T>` 上抬按乘积格计算，禁跨分量抵消 |
 
@@ -90,23 +90,15 @@ $$\texttt{Ok} \sqsubset \texttt{Fail} \sqsubset \texttt{Cancel} \sqsubset \textt
 - $N$ 元（$n \ge 3$）守恒自动合成 `u8..i128`，按对齐降序排列实现零内部填充最小 `#[repr(C)]` 体积；Zone A 相对 `schema.lock` 位宽拓宽在 `--strict` 下硬拦截（`E-OWN-LAYOUT-WIDENED`）；
 - 非线性越界触发 `HB-01`（`E-VER-NONLINEAR-UNPROVED`），绝不伪造证明。
 
-## 4. `decide` 防洗白与独立 Wall 2 审验最终 `.rs`
-- 证据格单调交 $\text{Ev}(f) = \text{SelfEv}(f) \sqcap \bigsqcap \text{Ev}(g)$ 封死传递 `decide` 洗白（`E-VER-PROOF-LAUNDERING`）；
+## 4. `decide` 防空洞证明（Anti-Vacuity）与独立 Wall 2 审验最终 `.rs`
+- 证据格单调交 $\text{Ev}(f) = \text{SelfEv}(f) \sqcap \bigsqcap \text{Ev}(g)$ 封死传递 `decide` 空洞证明规避（`E-VER-PROOF-LAUNDERING`）；
 - 独立极小 Wall 2 验证器（`crates/gift-kernel-checker/src/rust0_ast_verifier.rs`）直接核验最终生成的 Rust-0 `.rs` 文本与 `GFC1 v2` 证书，将前端彻底移出 TCB。
 
-## 知识图谱关联边
-- `[depends_on]` $\to$ [SPEC-M3 名称与模块层](./M3_SCOPE_MODULE_EDITION.md)
-- `[proves]` $\to$ `proofs/lean4/Gift52_ParadigmSeamAndControlClosure.lean`
-- `[proves]` $\to$ `proofs/lean4/Gift53_NoetherFrameAndAtomicityProof.lean`
-- `[proves]` $\to$ `proofs/lean4/Gift54_Wall2Rust0AndEvidenceLattice.lean`
-- `[refines]` $\to$ `crates/gift-kernel-checker/src/rust0_ast_verifier.rs`
-- `[refines]` $\to$ `crates/gift-v1-frontend/src/final_paradigm_checker.rs`
+## 5. 跨特性形式化不变量与范式边界约束（Tracks A–T & `SH` 语义切片）
 
-## 7. 跨特性形式化不变量与统一范式焊缝公理（Tracks A–T & `SH-1`–`SH-20`）
+本节固化跨词法、类型、效应、验证、增量与内存模型的二阶/三阶形式化不变量，并确立消除纯函数式与状态编程接缝冲突的**统一范式边界约束公理**。
 
-本节固化跨词法、类型、效应、验证、增量与内存模型的二阶/三阶形式化不变量，并确立消除纯函数式与状态编程接缝冲突的**统一范式焊缝公理**。
-
-### 7.1 词法、控制流与实体原子性不变量（Tracks A–J）
+### 5.1 词法、控制流与实体原子性不变量（Tracks A–J）
 
 1. **零词法黑客与 ASI 悬挂前缀免疫**：词法器与符号表完全解耦；换行后紧接 `(`、`[`、`{`、`-`、`!` 时 100% 确定性终结上一语句（仅行尾二元符或下行首 `|>` 续行）。
 2. **4D 链式不等式 ANF 等价**：`e_1 ⋈_1 e_2 ⋈_2 e_3` 降级为 ANF 保证：① 每个操作数求值 $\le 1$ 次；② 严格左到右短路；③ 量纲齐次（$\mathbb{Z}^k$）；④ 真分支自动注入流敏感区间约束。
@@ -116,7 +108,7 @@ $$\texttt{Ok} \sqsubset \texttt{Fail} \sqsubset \texttt{Cancel} \sqsubset \textt
 6. **Maranget 守卫与 BHK/MUS 忠实性**：`when` 守卫保守计入覆盖且仅授予只读借用（禁部分移动）；或模式强制绑定变量集与类型全等（`E-TYP-OR-PAT-BINDING-MISMATCH`）；静态拒绝必附合法域 BHK 反例见证与 1-极小 MARCO MUS，零内部 IR 泄漏。
 7. **Salsa 零闪烁 `SyncSet` 与单调 `version` 围栏**：`SyncSet` 将语法残缺爆炸半径锁定在单个 `{ ... }` 块内；高频编辑下由单调 `version` 围栏防止旧验证结果倒流覆盖。
 
-### 7.2 跨特性安全、数值与迁移不变量（Tracks K–T）
+### 5.2 跨特性安全、数值与迁移不变量（Tracks K–T）
 
 | 机制 | 形式化不变量 | 违规错误码 |
 | :--- | :--- | :--- |
@@ -125,11 +117,11 @@ $$\texttt{Ok} \sqsubset \texttt{Fail} \sqsubset \texttt{Cancel} \sqsubset \textt
 | **`Secret<T>`/`Untrusted<T>` 插值同态** | `Secret<T>` 禁入字符串插值；`Untrusted<T>` 插值单调染毒为 `Untrusted<Text>` | `E-SEC-SECRET-IN-INTERP` |
 | **原子记录更新 `{ ..base, f: v }`** | 右侧统一对修改前快照 `base` 求值，禁重复字段键，合成后整体原子验律 | `E-SYN-DUP-FIELD` |
 | **Zone A/B 递归 ADT 分离** | Zone B 自动 `Box`/`Arena` 间接化；Zone A 静态禁无界递归 ADT | `E-ZON-RECURSIVE-ADT-ZONE-A` |
-| **`decide` 证据格防证明洗白** | 有效证据等级取调用闭包下确界 $\text{Ev}(f) = \text{SelfEv}(f) \sqcap \bigsqcap \text{Ev}(g)$ | `E-VER-PROOF-LAUNDERING` |
+| **`decide` 证据格防证明空洞证明规避** | 有效证据等级取调用闭包下确界 $\text{Ev}(f) = \text{SelfEv}(f) \sqcap \bigsqcap \text{Ev}(g)$ | `E-VER-PROOF-LAUNDERING` |
 | **`Z^k` 量纲与 `Decimal` 余数守恒** | `I256` 单舍入 `round(e, mode)` + 显式余数 / Hamilton 最大余数法保证 $\sum a_i + \rho = \text{total}$ | `E-NUM-UNIT-MISMATCH` |
 | **拉取式 `|>` 融合与无损迁移** | `|>` 降级为拉取状态机（遇 `take(k)`/首错即停）；`giftc migrate` 自动补括号且满足 `CoreIR(after)==CoreIR(before)` | `E-MIG-SEMANTIC-DRIFT` |
 
-### 7.3 统一范式焊缝公理（The Unified Paradigm Seam Welding Axiom · `SH-1`–`SH-20`）
+### 5.3 统一范式边界约束公理（The Unified Paradigm Seam Welding Axiom · `SH-1`–`SH-20`）
 
 1. **零可变方法公理**：全语言一切点号调用 `a.f(b)` 100% 为纯值函数，绝不暗改接收者 `a`。
 2. **唯一状态槽跃迁算子**：所有状态变更唯一通过显式 `<-`/`+=`/`-=` 表达（统一覆盖实体字段与纯函数 `for` 内不逃逸的局部栈槽，保持外部引用透明）。
@@ -137,3 +129,11 @@ $$\texttt{Ok} \sqsubset \texttt{Fail} \sqsubset \texttt{Cancel} \sqsubset \textt
 4. **依赖范围下标擦除**：`a[i]` 经 Phase 2 证明 `0 <= i < a.len()` 后擦除越界检查；未证明则静态报错 `E-VER-INDEX-UNPROVED`。
 5. **无 `else` 的 `when` 完备性律**：`when c { body }` 允许省略 `else` 当且仅当 `body` 类型为 `()` 或 `Never`。
 6. **唯一单载荷 `?` 错误提升**：仅当目标错误和类型存在唯一匹配单载荷变体时 `?` 自动提升，零隐式 `From` 样板。
+
+## 知识图谱关联边
+- `[depends_on]` $\to$ [SPEC-M3 名称与模块层](./M3_SCOPE_MODULE_EDITION.md)
+- `[proves]` $\to$ `proofs/lean4/Gift52_ParadigmSeamAndControlClosure.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift53_NoetherFrameAndAtomicityProof.lean`
+- `[proves]` $\to$ `proofs/lean4/Gift54_Wall2Rust0AndEvidenceLattice.lean`
+- `[refines]` $\to$ `crates/gift-kernel-checker/src/rust0_ast_verifier.rs`
+- `[refines]` $\to$ `crates/gift-v1-frontend/src/final_paradigm_checker.rs`

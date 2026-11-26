@@ -30,16 +30,16 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
    - 状态变更（实体字段与纯函数内有界 `for` 局部槽位）唯一使用 `<-` / `+=` / `-=`（如 `visited <- visited.with(next)`），由 MVS-2A + Perceus 在唯一拥有时零拷贝降级为原地修改。
 3. **实体字段统一产生式**：`LowerIdent [':' Type] ['=' Expr]`（`:` 与 `=` 至少出现其一），覆盖必填字段、推导默认值与显式类型空集合默认值 `leases: Map<Text, WriteLease> = [:]`。
 
-## 3. 统一控制流（`Never` $\bot$ 与 `()` $\top$）、14 级 Pratt 与单 `_` 铁律
+## 3. 统一控制流（`Never` $\bot$ 与 `()` $\top$）、14 级 Pratt 与单 `_` 强制不变量
 - **扁平早退守卫**：`check cond else { e }` 强制 $e : \text{Never}$（如 `Err("...")?` 或 `for` 内 `break`），未发散报 `E-TYP-GUARD-MUST-BE-NEVER`。
 - **语句级 `when`**：省略 `else` 的 `when cond { ... }` 合法当且仅当体类型为 `()` 或 `Never`（否则报 `E-TYP-WHEN-MISSING-ELSE`）。
 - **有界 `for`**：仅允许有界序列/区间 `for x in xs { ... }` / `for (i, x) in xs.indexed() { ... }`，永久禁止无界 `while`/`loop`。
-- **14 级 Pratt + 线性 `<T>` + 链式 ANF + 单 `_` 铁律**：单调用实参内独立 `_` 至多 1 个（多 `_` 报 `E-SYN-MULTI-PLACEHOLDER`）；永久封禁尾随闭包与 `?.`。
+- **14 级 Pratt + 线性 `<T>` + 链式 ANF + 单 `_` 强制不变量**：单调用实参内独立 `_` 至多 1 个（多 `_` 报 `E-SYN-MULTI-PLACEHOLDER`）；永久封禁尾随闭包与 `?.`。
 
 ## 4. `rowan` 0-Panic 无损 CST 与亚历山大尺度分层格式化
 - `unified_cst.rs` 基于 `rowan` 实现任意畸形输入 0-panic 字节无损往返；`pretty::RcDoc` 输出唯一 `{ ... }` 规范风格，实体内按**字段 → 律法 → `_私有规则` → 公开变迁**规范分层，严格幂等且零列对齐（$O(1)$ Git Diff）。
 
-## 5. 自举炼钢炉修正集（`SH-1`–`SH-20`）：两轮真实自举证伪的全部裁决
+## 5. 自举验证套件修正集（`SH-1`–`SH-20`）：两轮真实自举证伪的全部裁决
 
 本节是**唯一登记簿**。`SH-*` 不是新语法，而是"用 Gift 写自己的 Wall 2 内核与工作区治理引擎时"被真实代码撞出的 20 处语法/语义死角及其最终根修裁决（`TR-20` 不动点验真的产出）。任何新增表层构造必须先证明它不违反本表已冻结的裁决。
 
@@ -47,7 +47,7 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 | :---: | :--- | :--- | :--- | :--- |
 | **`SH-1`** | 纯函数内 `for step in dag.steps { verified += 1 }` 与"实体外禁 `<-`/`+=`/`-=`"直接冲突，`for` 变成残废 | 允许纯规则内部对**局部声明槽位**执行 `<-`/`+=`/`-=`（前提：不逃逸、不改入参、不触外部状态），局部纯度定理保证外部引用透明 | 修改入参报 `E-MUT-EXTERNAL-PARAM-FORBIDDEN` | `SPEC-M3` §1 · 已冻结 |
 | **`SH-2`** | `for` + `match` 嵌套中需立即以错误退出，但 `return` 已被砍掉，单写 `Err(...)` 只是分支值 | 用已有后缀 `?`：`Err("...")?` 的类型为 `Never`（$\bot$），立即以 `Err` 退出外层 `Result` 函数；`match` 分支与 `check ... else` 内均适用 | 零新增关键字；`?` 语义见 `SH-8` | `SPEC-M2` §3 · 已冻结 |
-| **`SH-3`** | Zone A 禁递归 ADT，故必须用 `List<T>` + `Int` 索引；`terms[idx]` 若返回 `Option` 则 `?` 噪音满屏，若 panic 则违背零崩溃铁律 | **依赖区间索引擦除**：上游经 `check 0 <= lhs < terms.len() else { ... }` 或 `always` 证明区间后，允许零拆包零开销索引 `terms[lhs]`，Phase 2 证明通过即擦除边界检查 | 未证明即静态拒绝 `E-VER-INDEX-UNPROVED` | `SPEC-M4` §1 · 已实现（`final_paradigm_checker.rs`） |
+| **`SH-3`** | Zone A 禁递归 ADT，故必须用 `List<T>` + `Int` 索引；`terms[idx]` 若返回 `Option` 则 `?` 噪音满屏，若 panic 则违背零崩溃强制不变量 | **依赖区间索引擦除**：上游经 `check 0 <= lhs < terms.len() else { ... }` 或 `always` 证明区间后，允许零拆包零开销索引 `terms[lhs]`，Phase 2 证明通过即擦除边界检查 | 未证明即静态拒绝 `E-VER-INDEX-UNPROVED` | `SPEC-M4` §1 · 已实现（`final_paradigm_checker.rs`） |
 | **`SH-4`** | `check cond else { ... }` 的 `else` 分支究竟应具有什么类型，是否需要特例控制流补丁 | `else` 分支强制类型 `Never`（$\bot$），由逻辑爆炸原理自动保证早退，**禁止**特例硬编码 | 报 `E-TYP-GUARD-MUST-BE-NEVER` | `SPEC-M2` §3 · 已冻结（实现侧命名待收口） |
 | **`SH-5`** | 核验 `step.id == index` 需同时拿到下标与元素；遍历 Map 需确定性序 | 序列经 `.indexed()` 返回 `(Int, T)` 并支持解构 `for (i, step) in dag.steps.indexed()`；`Map` 遍历由类型系统保证底层恒为 `BTreeMap` 字典序 | 消灭遍历非确定性 | `SPEC-M2` §3 · 已冻结 |
 | **`SH-6`** | 从 `Bytes` 解析 `GFC1 v2` 魔数与变长步长，但禁裸指针算术 | 用实体自身写带不变式游标 `ByteCursor { buf: Bytes; pos = 0; always 0 <= pos <= buf.len() }`，配合经 `SH-3` 区间证明的 `buf.slice(pos, pos + n)` | 100% 零拷贝、零 `unsafe` 解码 | `examples/self_host_crucible/` · 仅示例 |

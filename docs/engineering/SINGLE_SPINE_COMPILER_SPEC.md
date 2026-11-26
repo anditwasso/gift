@@ -1,8 +1,8 @@
 # Gift v1.0 Single-Spine Compiler Specification (`SINGLE_SPINE_COMPILER_SPEC`)
 
-- **Document ID**: `GIFT-SPEC-SPINE-M70-2026`
+- **Document ID**: `GIFT-SPEC-SPINE-Spine Baseline-2026`
 - **Normative Standards**: ISO/IEC/IEEE 42010:2022, RFC 2119 / RFC 8174 (`MUST`, `MUST NOT`, `SHALL`, `SHOULD`)
-- **Milestone Alignment**: Milestones 62–70 — Single-Spine Assembly, Phase B/C/D/D+/D++/D+++ Convergence, Phase Ω Full-Feature Intersection, M69 All-Gaps Closure (`gate60`), & M70 7-Tail Zero-Remainder Closure (`gate61`) (`crates/gift-v1-frontend`, `crates/gift-kernel-checker`, `crates/gift-vm`, `crates/gift-cli`)
+- **Milestone Alignment**: Milestones 62–70 — Single-Spine Assembly, Phase B/C/D/D+/D++/D+++ Convergence, Full-Feature Intersection Full-Feature Intersection, M69 All-Gaps Closure (`gate60`), & Spine Baseline 7-Tail Zero-Remainder Closure (`gate61`) (`crates/gift-v1-frontend`, `crates/gift-kernel-checker`, `crates/gift-vm`, `crates/gift-cli`)
 - **Security & Determinism Baseline**: `#![forbid(unsafe_code)]`, zero `HashMap`/`HashSet` (`BTreeMap`/`BTreeSet` only), zero compile-time AI dependencies, zero `@` surface syntax (`E-SYN-NO-AT-ATTR`), zero `#[allow(...)]` warning suppressions in emitted code, zero `dyn` trait-object dispatch, live Wall 2 `GFC1` certification with zero `GfcRule::TrustHole`
 - **Cross-References**:
   - [`docs/engineering/../archive/00_ARCHIVE_INDEX.md`](../archive/00_ARCHIVE_INDEX.md)
@@ -276,27 +276,27 @@ Milestones 62–70 progressively converged all CLI entry points onto the 6-stage
 
 | Legacy Module / Path | Legacy Role | Single-Spine Replacement | Retirement Status / Gate |
 | :--- | :--- | :--- | :--- |
-| `gift-cli` default `check` / `build` / `run` legacy dispatch | Invoked standalone `check_program`, `lower_to_rust0`, `lower_main_to_vm` directly | Unified default routing through Stage 0 `desugar_surface_gift` + `spine_driver` alongside `spine`, `fuzz`, `workspace`, `audit`, `multitarget`, `dst` | [x] Routed default and Phase D/D+ commands through 6-stage single spine; Stage-0 bypass eliminated in M70 (`gate61`) |
-| Surface sugar helpers (`loops_and_pipelines.rs`, `closures_hof_lowering.rs` ad-hoc hooks) | Scattered per-feature surface rewrites | `surface_desugarer.rs` inside Stage 0–2 | [x] Consolidated `|>`, `|x|`, `A | B`, `when`, `.Variant`, `{ ..base, f: v }`, N-ary `spec conserves`, top-level `handle`, and generic unit enums (M63–M70) |
+| `gift-cli` default `check` / `build` / `run` legacy dispatch | Invoked standalone `check_program`, `lower_to_rust0`, `lower_main_to_vm` directly | Unified default routing through Stage 0 `desugar_surface_gift` + `spine_driver` alongside `spine`, `fuzz`, `workspace`, `audit`, `multitarget`, `dst` | [x] Routed default and Phase D/D+ commands through 6-stage single spine; Stage-0 bypass eliminated in Spine Baseline (`gate61`) |
+| Surface sugar helpers (`loops_and_pipelines.rs`, `closures_hof_lowering.rs` ad-hoc hooks) | Scattered per-feature surface rewrites | `surface_desugarer.rs` inside Stage 0–2 | [x] Consolidated `|>`, `|x|`, `A | B`, `when`, `.Variant`, `{ ..base, f: v }`, N-ary `spec conserves`, top-level `handle`, and generic unit enums (M63–Spine Baseline) |
 | `module_resolver.rs` | Early single-pass module resolver | `cross_module_linker` + `spine_workspace_compiler` | [x] Superseded by Stage 1–2 Kahn DAG workspace linker (M63–M64) |
 | `unifier_mgu.rs` | Standalone MGU unifier stub | `type_inference_engine` inside `spine_stage3_thir` | [x] Superseded by Stage 3 `type_inference_engine` (M63) |
-| `effect_handler_lowering.rs` | Early standalone effect handler lowering | `effect_row_solver` + `spine_effect_evidence_verifier` + Stage 0 top-level `handle` | [x] Superseded by Stage 0/3 static monomorphized evidence passing (M63–M70) |
+| `effect_handler_lowering.rs` | Early standalone effect handler lowering | `effect_row_solver` + `spine_effect_evidence_verifier` + Stage 0 top-level `handle` | [x] Superseded by Stage 0/3 static monomorphized evidence passing (M63–Spine Baseline) |
 | `coherence_orphan.rs` & `generics_mono.rs` | Split coherence & generic monomorphization stubs | `protocol_monomorphizer` across Stages 3–4 | [x] Consolidated into Stage 3–4 `protocol_monomorphizer` (M63) |
 | `maranget_matrix.rs` | Standalone pattern matrix prototype | `pattern_decision_tree` inside `spine_stage4_mir` | [x] Consolidated into Stage 4 `pattern_decision_tree` (M63) |
 | `borrow_nll.rs` | Early lexical borrow checker stub | `cfg_dataflow_ownership` inside `spine_stage4_mir` | [x] Consolidated into Stage 4 `cfg_dataflow_ownership` (M63) |
 | `design_sm_lowering.rs` direct-to-Rust path | Bypassed MIR/VCGen directly to Rust strings | `spine_stage5_verify` (`vcgen_wall2_certifier` -> `spine_proof_erasure_bridge`) -> `spine_stage6_rust0` | [x] Routed `design` verification & proof erasure through Stage 5 Wall 2 gate (M63–M64) |
-| `lib.rs` `lower_to_rust0` & `lower_main_to_vm` | Legacy duplicated Rust-0 and VM emitters | `spine_stage6_rust0` (`rust0_master_backend`) & `spine_stage6_vm` (`vm_full_compiler`) | [x] Default `giftc build` & `giftc run` routed through Stage 6A/6B (M63–M70) |
+| `lib.rs` `lower_to_rust0` & `lower_main_to_vm` | Legacy duplicated Rust-0 and VM emitters | `spine_stage6_rust0` (`rust0_master_backend`) & `spine_stage6_vm` (`vm_full_compiler`) | [x] Default `giftc build` & `giftc run` routed through Stage 6A/6B (M63–Spine Baseline) |
 | `lib.rs` ad-hoc legacy helper exports & `ast_graph_extract.rs` fallback | Historical compatibility exports | `single_spine_hir` (`SemanticProjectIR`) + `spine_deadcode_hygiene_pass` | [ ] Final deprecation sweep scheduled after downstream crate cleanup |
 
 ---
 
-## 5. Phase D & D+ Deep Hardening Architecture (Milestones 64–65)
+## 5. Phase D & D+ Deep Hardening Architecture (Deep Hardening)
 
-Building on the Milestone 64 Phase D Convergence Lock (`gate55` PASS; consolidated in [`docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md`](../spec/M6_UI_CLIENT_BOUNDARY_PASS5.md) and [`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)), **Phase D+ Deep Hardening (Milestone 65 / `gate56`)** eliminates the final subtle soundness, hygiene, target-compilation, and adversarial-fuzzing gaps across the single spine without adding any new language keywords or expanding the Wall 2 TCB.
+Building on the Milestone 64 Phase D Convergence Lock (`gate55` PASS; consolidated in [`docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md`](../spec/M6_UI_CLIENT_BOUNDARY_PASS5.md) and [`docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)), **Deep Hardening Deep Hardening (Milestone 65 / `gate56`)** eliminates the final subtle soundness, hygiene, target-compilation, and adversarial-fuzzing gaps across the single spine without adding any new language keywords or expanding the Wall 2 TCB.
 
 ### 5.1 N-ary Conservation Law Desugaring (`surface_desugarer.rs`)
 
-Production financial, clearing, and multi-party escrow `design` state machines routinely conserve value across three or more ledger buckets (e.g., `buyer`, `escrow`, `seller`, `fee`, `tax_pool`). Phase D+ generalizes `spec conserves` from 2-field sums (`a + b`) to arbitrary **N-ary linear sums** (`k >= 2`):
+Production financial, clearing, and multi-party escrow `design` state machines routinely conserve value across three or more ledger buckets (e.g., `buyer`, `escrow`, `seller`, `fee`, `tax_pool`). Deep Hardening generalizes `spec conserves` from 2-field sums (`a + b`) to arbitrary **N-ary linear sums** (`k >= 2`):
 
 ```gift
 spec conserves f1 + f2 + ... + fk;
@@ -348,7 +348,7 @@ Any non-zero `rustc` exit status or stderr warning immediately fails the verific
 
 ### 5.5 Multi-File Workspace Combinatorial Fuzzer & 500-Case Adversarial Lexer/Parser Mutation Fuzzer
 
-Phase D+ expands fuzzing coverage beyond single-file valid/invalid programs to two high-risk compiler boundaries:
+Deep Hardening expands fuzzing coverage beyond single-file valid/invalid programs to two high-risk compiler boundaries:
 
 1. **Multi-File Workspace Combinatorial Fuzzer (`spine_workspace_fuzzer.rs`)**:
    - Uses deterministic `SplitMix64` seeding to synthesize multi-file `.gift` workspaces (3–5 modules per workspace) exercising linear chains, diamond DAGs (`A -> B, C -> D`), cross-module record/enum/function imports, and `Pub` / `PubPkg` / `Private` visibility boundaries.
@@ -377,7 +377,7 @@ Phase D+ expands fuzzing coverage beyond single-file valid/invalid programs to t
 | **Multi-Target & Wire Bundle** | `spine_multitarget_emitter.rs`, `spine_wire_bundle_emitter.rs` | `wasm32-wasip2` WIT (`zero_wasi_default_deny: true`), `#![no_std]` `<= 16 KiB`, OpenAPI 3.1/Protobuf v3/TS/Python, `GFTSPAN1`/`GFI1`/`GFC1` roundtrip |
 | **Design DST & Salsa Incremental** | `spine_design_dst_verifier.rs`, `spine_incremental_salsa_bridge.rs` | `100` seeds × `50` steps = `5,000` transitions (`100%` invariants held); `GFI1` body-only early cutoff bit-exact |
 
-#### Gate 56 Verification Matrix (Milestone 65 — Phase D+ Deep Hardening)
+#### Gate 56 Verification Matrix (Milestone 65 — Deep Hardening Deep Hardening)
 
 | Gate 56 Check Axis | Target Module / Engine | Quantitative Acceptance Gate |
 | :--- | :--- | :--- |
@@ -391,13 +391,13 @@ Phase D+ expands fuzzing coverage beyond single-file valid/invalid programs to t
 
 ---
 
-## 6. Phase Ω Full-Feature Intersection & Reproducible Verification Architecture (Milestones 68–70 / Gates 59–61)
+## 6. Full-Feature Intersection Full-Feature Intersection & Reproducible Verification Architecture (Full-Feature Intersection & Reproducible Verification)
 
-**Phase Ω (Milestone 68 / `gate59`)**, extended through **M69 (`gate60`)** and **M70 (`gate61`)**, closes the final verification frontier between isolated per-feature test suites and real-world production programs where **every language, workspace, formatter, LSP, diagnostic, wire tamper-detection, and reproducible-build invariant collides simultaneously**. All verification engines execute strictly through the non-bypassable 6-stage single spine with `#![forbid(unsafe_code)]`, `BTreeMap`/`BTreeSet` determinism, zero floating-point arithmetic, and zero `GfcRule::TrustHole`.
+**Full-Feature Intersection (Milestone 68 / `gate59`)**, extended through **M69 (`gate60`)** and **Spine Baseline (`gate61`)**, closes the final verification frontier between isolated per-feature test suites and real-world production programs where **every language, workspace, formatter, LSP, diagnostic, wire tamper-detection, and reproducible-build invariant collides simultaneously**. All verification engines execute strictly through the non-bypassable 6-stage single spine with `#![forbid(unsafe_code)]`, `BTreeMap`/`BTreeSet` determinism, zero floating-point arithmetic, and zero `GfcRule::TrustHole`.
 
 ### 6.1 Cross-Module Generic Function & Generic Record Propagation (`spine_workspace_compiler.rs` + `spine_workspace_fuzzer.rs`)
 
-Earlier phases monomorphized generic functions (`fn f<T>(...)`) and generic records (`type Pair<A, B> = { first: A, second: B }`) within single-module compilation units. Phase Ω extends Stage 0–4 generic resolution seamlessly across multi-file Kahn-topologically ordered workspaces:
+Earlier phases monomorphized generic functions (`fn f<T>(...)`) and generic records (`type Pair<A, B> = { first: A, second: B }`) within single-module compilation units. Full-Feature Intersection extends Stage 0–4 generic resolution seamlessly across multi-file Kahn-topologically ordered workspaces:
 
 - **Cross-Module Generic Interface Export (`spine_workspace_compiler.rs`)**:
   1. Upstream modules export `pub fn` generic templates and `pub type` parameterized record templates through the topological workspace linker while strictly enforcing 3-level visibility (`Private < PubPkg < Pub`; unauthorized private generic instantiation fails closed with `E-PKG-PRIVATE-ITEM`).
@@ -409,7 +409,7 @@ Earlier phases monomorphized generic functions (`fn f<T>(...)`) and generic reco
 
 ### 6.2 12-Dimension "Everything-At-Once" Master Combinatorial Fuzzer (`spine_everything_master_fuzzer.rs`)
 
-Testing language features one axis at a time can miss interaction bugs at desugaring, monomorphization, ownership, and codegen boundaries. `spine_everything_master_fuzzer.rs` generates deterministic `SplitMix64` programs that **simultaneously combine all 12 Gift v1.0 feature dimensions inside every unified test case** (expanded from 10 dimensions in M68 to 12 orthogonal dimensions in M70 `gate61`):
+Testing language features one axis at a time can miss interaction bugs at desugaring, monomorphization, ownership, and codegen boundaries. `spine_everything_master_fuzzer.rs` generates deterministic `SplitMix64` programs that **simultaneously combine all 12 Gift v1.0 feature dimensions inside every unified test case** (expanded from 10 dimensions in M68 to 12 orthogonal dimensions in Spine Baseline `gate61`):
 
 | # | Intersected Feature Dimension | Interaction Surface Exercised |
 | :-: | :--- | :--- |
@@ -458,13 +458,13 @@ Proof-grade diagnostics are actionable only when they pinpoint the **minimal roo
 
 ### 6.6 SHA-256 Permutation-Invariant Reproducible Build & Wire Tamper-Detection Verifier (`spine_repro_determinism_verifier.rs`)
 
-Supply-chain attestation (`giftc repro`) requires that build outputs depend **solely** on logical workspace contents—never on filesystem directory traversal order, argument ordering, or host environment ordering—and that binary wire contracts reject any byte-level tampering. `spine_repro_determinism_verifier.rs` runs **180 multi-file workspace permutation builds** under a fixed `SOURCE_DATE_EPOCH` plus **150+ wire tamper-detection mutations** (M70 Tail 6):
+Supply-chain attestation (`giftc repro`) requires that build outputs depend **solely** on logical workspace contents—never on filesystem directory traversal order, argument ordering, or host environment ordering—and that binary wire contracts reject any byte-level tampering. `spine_repro_determinism_verifier.rs` runs **180 multi-file workspace permutation builds** under a fixed `SOURCE_DATE_EPOCH` plus **150+ wire tamper-detection mutations** (Spine Baseline Tail 6):
 
 - **Adversarial Input Permutations**: Across multi-module `.gift` workspaces (linear chains, diamond DAGs, and generic-sharing workspaces), deterministically permutes file arrival order, module list order, and invocation schedules using `SplitMix64`.
 - **Zero SHA-256 Drift Invariant**: Computes SHA-256 digests across all emitted artifacts—Stage 6A Rust-0 (`src/lib.rs`, `src/main.rs`, `Cargo.toml`), `GFTSPAN1`/`GFI1`/`GFC1` binary wire bundles, Stage 6B `gift-vm` bytecode images, and `ReproBuildAttestation` JSON—and asserts **180/180 bit-exact identical SHA-256 hashes** (`zero_sha256_drift == true`).
 - **100% Wire Contract Tamper Detection**: Runs **150+ byte-level corruption mutations** across `GFTSPAN1`/`GFI1`/`GFC1` wire bundles and asserts **100% tamper detection (`false_accepts == 0`)**.
 
-### 6.7 Gate 59–61 Verification Matrix (Milestones 68–70 — Phase Ω & Zero-Remainder Lock)
+### 6.7 Gate 59–61 Verification Matrix (Milestones 68–70 — Full-Feature Intersection & Zero-Remainder Lock)
 
 | Gate Check Axis | Target Module / CLI Entry | Quantitative Acceptance Gate |
 | :--- | :--- | :--- |
@@ -489,7 +489,7 @@ A legacy track may be marked retired (`[x]`) in **§4.2** and in [`docs/engineer
 
 ---
 
-## 7. Single-Language Convergence & `[INTERNAL COMPATIBILITY IR]` Boundary (`ADR-054`)
+## 8. Single-Language Convergence & `[INTERNAL COMPATIBILITY IR]` Boundary (`ADR-054`)
 
 - **Sole User-Facing Surface**: All user-facing workflows target Gift's **3-primitive / 14+3+2-keyword / single `{ ... }` block / `<= 44` LL(1) / 14-level Pratt** language specified normatively in [`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md), [`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md), and machine-checked in [`proofs/lean4/Gift14_Complete44LL1Grammar.lean`](../../proofs/lean4/Gift14_Complete44LL1Grammar.lean).
 - **Legacy Core-IR Demotion**: Legacy 7-construct / 30-keyword syntax (`fn`/`design`/`spec`/`let`/`var`/`+?`) documented in §1.5 above is strictly an **`[INTERNAL COMPATIBILITY IR]`** used during the unified frontend transition and MUST NOT be exposed as a second user language.

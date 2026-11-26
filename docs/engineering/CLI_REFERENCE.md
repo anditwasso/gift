@@ -3,7 +3,7 @@
 - **文档标识**：`GIFT-RFC-CLI-2026`
 - **遵循标准**：POSIX.1-2017 Utility Conventions、RFC 2119 / RFC 8174、SARIF 2.1.0、JSON-RPC 2.0 / LSP 3.17
 - **适用二进制**：`giftc`（构建自 `crates/gift-cli`，版本 `giftc 0.1.0 (Pure Unified Gift v1.0)`）
-- **里程碑对齐**：Milestone 64–74（v2.0 ISO/IEC/IEEE 42010 SSOT 深度融合基线）（Phase D 收敛、Phase D+ 深度加固、Phase D++ 全宇宙组合验证、Phase D+++ 全生态跨 Crate 收敛与 Phase Ω 全特性交集及可复现验证）
+- **里程碑对齐**：单主干硬化基线–74（v2.0 ISO/IEC/IEEE 42010 SSOT 深度融合基线）（Phase D 收敛、深度硬化阶段 深度加固、泛型与多模块硬化阶段 全宇宙组合验证、全生态收敛阶段 全生态跨 Crate 收敛与 全特性交叉验证阶段 全特性交集及可复现验证）
 - **覆盖范围**：全部 **26 个 `giftc` 子命令入口**（`check`、`run`、`build`、`verify`、`doctor`、`fmt`、`doc`、`test`、`workspace <gift.toml>`、`repro`、`project`、`bindgen`、`docs-sync`、`lsp`、`spine`、`fuzz`、`workspace <check|build|run>`、`audit`、`multitarget`、`dst`、`hygiene`、`self-host`、`perf`、`nostd-check`、`cross-crate`、`omega`）
 
 ---
@@ -61,11 +61,11 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 | 18 | `audit` | `10,000 bps` Rust 2024 8 项代码质量审计与 Wall 2 证明擦除率检测 | Phase D/D+（单主干代码质量门禁） | `stdout` 联合审计 JSON |
 | 19 | `multitarget` | 单主干多目标发射器（`wasm32-wasip2` WIT + `#![no_std]` `<= 16 KiB` + OpenAPI 3.1/Protobuf v3/TS/Python） | Phase D/D+（单主干多目标发射） | 默认目录 `gift_multitarget/` + JSON 摘要 |
 | 20 | `dst` | Wall 2 静态形式化证明 + `5,000` 步 `SplitMix64` 确定性仿真测试 | Phase D/D+（单主干 `design` DST 门禁） | `stdout` `SpineDesignDstReport` JSON |
-| 21 | `hygiene` | 全程序可达性死代码清理、未使用局部变量 `_` 卫生化与零 `#[allow]` Rust 2024 构建器 | Phase D+/D++（单主干卫生构建） | `stdout` `HygienePassReport` JSON / 可选 `--out <dir>` |
-| 22 | `self-host` | 零 I/O 旗舰 `examples/v1_0_spine_suite/` 6 阶段单主干 + Wall 2 + 5,000 步 DST + `10,000 bps` 质量 + 线协议往返自检 | Phase D+/D++（零 I/O 旗舰自举验证） | `stdout` `SpineSelfHostSuiteReport` JSON |
-| 23 | `perf` | 活体 `rustc --edition 2024 -C opt-level=3 -D warnings` 1,000,000 步零分配 `step_in_place` 吞吐与守恒律验证器 | Phase D++/D+++（活体零分配性能门禁） | `stdout` `LiveMillionStepPerfReport` JSON |
-| 24 | `nostd-check` | 活体 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` `#![no_std]` + `PTR=4 <= 16 KiB` 栈红线与 `#![forbid(unsafe_code)]` Rust-0 库验证器 | Phase D++/D+++（活体嵌入式 `#![no_std]` 门禁） | `stdout` `LiveNoStdVerifyReport` JSON |
-| 25 | `cross-crate` | 3 引擎跨 Crate 证明与执行等价验证器（`gift-v1-frontend` 6 阶段单主干 × `gift-kernel-checker` 活体 Wall 2 `GFC1` × `gift-vm` 寄存器字节码 × 活体 `rustc -O3 -D warnings`） | Phase D+++/Phase Ω（3 引擎跨 Crate 闭环门禁） | `stdout` `CrossCrateVerificationReceipt` / 批处理摘要 JSON |
+| 21 | `hygiene` | 全程序可达性死代码清理、未使用局部变量 `_` 卫生化与零 `#[allow]` Rust 2024 构建器 | 深度硬化阶段/D++（单主干卫生构建） | `stdout` `HygienePassReport` JSON / 可选 `--out <dir>` |
+| 22 | `self-host` | 零 I/O 旗舰 `examples/v1_0_spine_suite/` 6 阶段单主干 + Wall 2 + 5,000 步 DST + `10,000 bps` 质量 + 线协议往返自检 | 深度硬化阶段/D++（零 I/O 旗舰自举验证） | `stdout` `SpineSelfHostSuiteReport` JSON |
+| 23 | `perf` | 活体 `rustc --edition 2024 -C opt-level=3 -D warnings` 1,000,000 步零分配 `step_in_place` 吞吐与守恒律验证器 | 泛型与多模块硬化阶段/D+++（活体零分配性能门禁） | `stdout` `LiveMillionStepPerfReport` JSON |
+| 24 | `nostd-check` | 活体 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` `#![no_std]` + `PTR=4 <= 16 KiB` 栈红线与 `#![forbid(unsafe_code)]` Rust-0 库验证器 | 泛型与多模块硬化阶段/D+++（活体嵌入式 `#![no_std]` 门禁） | `stdout` `LiveNoStdVerifyReport` JSON |
+| 25 | `cross-crate` | 3 引擎跨 Crate 证明与执行等价验证器（`gift-v1-frontend` 6 阶段单主干 × `gift-kernel-checker` 活体 Wall 2 `GFC1` × `gift-vm` 寄存器字节码 × 活体 `rustc -O3 -D warnings`） | 全生态收敛阶段/全特性交叉验证阶段（3 引擎跨 Crate 闭环门禁） | `stdout` `CrossCrateVerificationReceipt` / 批处理摘要 JSON |
 
 > **说明**：`giftc workspace` 根据首个位置参数形态自动分派：当传入 `.toml` 清单文件（如 `giftc workspace gift.toml`）时执行条目 #9 的清单/锁文件校验；当传入子命令 `check`、`build` 或 `run` 时执行条目 #17 的多文件单主干拓扑编译与运行。
 
@@ -404,7 +404,7 @@ giftc <COMMAND> [OPTIONS] [ARGS]
   giftc fuzz [--cases <N>] [--seed <S>]
   ```
 - **选项**：
-  - `--cases <N>`：待生成的确定性 `.gift` 测试用例总数（`usize`）；CLI 默认值 `100`，CI Phase D 门禁推荐 `1000`，Phase D+ 深度加固门禁推荐 `2000`。
+  - `--cases <N>`：待生成的确定性 `.gift` 测试用例总数（`usize`）；CLI 默认值 `100`，CI Phase D 门禁推荐 `1000`，深度硬化阶段 深度加固门禁推荐 `2000`。
   - `--seed <S>`：无符号 64 位整数（`u64`）确定性 `SplitMix64` 初始种子；默认值 `0x2026_1125`（十进制 `539365669`）。相同 `(seed, cases)` 保证跨平台生成逐字节一致的语料。
 - **退出码**：`0`（`panics_caught == 0` 且 `failures == 0`）、`1`（捕获任何编译器 panic、漏报非法程序或预言机分歧，报告 JSON 输出至 `stdout`）、`2`（非法参数值）。
 - **实战示例**：
@@ -412,7 +412,7 @@ giftc <COMMAND> [OPTIONS] [ARGS]
   # Phase D 1,000 用例回归门禁
   giftc fuzz --cases 1000 --seed 20261125
 
-  # Phase D+ 2,000 用例扩展回归门禁
+  # 深度硬化阶段 2,000 用例扩展回归门禁
   giftc fuzz --cases 2000 --seed 20261126
   ```
 - **输出 Schema**：
@@ -1056,6 +1056,6 @@ done
 
 ---
 
-## 4. 规范交叉引用
+## 5. 规范交叉引用
 
 6 阶段单主干编译器架构、诊断宪法与证据分层详见 [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) 与 [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md)。

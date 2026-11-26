@@ -25,14 +25,14 @@ axis: Conflict-Resolution
 ## 冲突设计权衡与最终裁决
 
 ### 冲突 1：表层语法定型（`12+3` / `48 LL(1)` / 双模式 `:` vs `14+3+2` / `<=44 LL(1)` / 单一 `{ ... }`）
-- **冲突来源**：早期 `v2.0` 工程文档（`00_constitution_and_adrs/CONSTITUTION.md`、`REQUIREMENTS_TRACEABILITY_MATRIX.md`、`ARCHITECTURE_STANDARD.md` 及重复旧 Lean 文件 `Gift14_Omega48_LL1MachineCheck.lean`）主张 `12+3` 关键词、`48` 条 LL(1) 产生式与双模式 `{ ... }` / `:` 缩进。
+- **冲突来源**：早期 `v2.0` 工程文档（`../spec/00_CONSTITUTION_AND_NUMBERS.md`、`REQUIREMENTS_TRACEABILITY_MATRIX.md`、`ARCHITECTURE_STANDARD.md` 及重复旧 Lean 文件 `Gift14_Omega48_LL1MachineCheck.lean`）主张 `12+3` 关键词、`48` 条 LL(1) 产生式与双模式 `{ ... }` / `:` 缩进。
 - **代码与形式证明实测真相**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`grammar_44.ebnf`](../spec/ref/grammar_44.ebnf)、[`proofs/lean4/Gift14_Complete44LL1Grammar.lean`](../../proofs/lean4/Gift14_Complete44LL1Grammar.lean) 与 `crates/gift-v1-frontend` 冻结的活体实现为 **`14` 全局 + `3` 上下文 + `2` 循环（共 `19`）关键词**、**单一 `{ ... }` 块定界**、**`<-` 唯一状态跃迁**及 **$\le 44$ 条严格 LL(1) 产生式**（`ll1ConflictCount = 0`）。
 - **裁决结果**：以 **`v2.9` 活体实现与 Lean `4.36.0` 机检证明为准**；删除 `docs/engineering/lean4_omega_bridge/` 过期重复 Lean 文件，全面修正 `docs/engineering/` 中矛盾数字与 20 处断链。
 
 ### 冲突 2：Workspace Crate 数量与拓扑（`9 Crates` vs 规划拆分的 `gift-diagrams`/`gift-conformance` vs `Cargo.toml` 实有 `12` 个 Crate）
 - **冲突来源**：`ARCHITECTURE_STANDARD.md` 仍写 `9-Crate`；`CROSS_TRACK_WIRING_CHECKLIST.md` 将尚在规划中的 `gift-diagrams`、`gift-conformance` 写成既成事实并宣称已删除 `gift-author-kernel`。
 - **实测真相**：根目录 `Cargo.toml` 现役共 **`12` 个 Crate**：`gift-numerics`、`gift-codec`、`gift-security`、`gift-verifier`、`gift-ops`、`gift-kernel-checker`、`gift-vm`、`gift-runtime-ledger`、`gift-v1-frontend`、`gift-client-wasm`、`gift-author-kernel`（冻结兼容核）与 `gift-cli`。
-- **裁决结果**：现行架构文档严格对齐 `Cargo.toml` 的真实 `12` Crate 拓扑；把 [`WORKSPACE_MODULARIZATION_BLUEPRINT.md`](../engineering/WORKSPACE_MODULARIZATION_BLUEPRINT.md) 明确标识为后续低内存拆分规划，不与现状混淆。
+- **裁决结果**：现行架构文档严格对齐 `Cargo.toml` 的真实 `12` Crate 拓扑；把 [`ARCHITECTURE_STANDARD.md`](../engineering/ARCHITECTURE_STANDARD.md) 明确标识为后续低内存拆分规划，不与现状混淆。
 
 ### 冲突 3：原 `sec` TS 资产保留与纯 Rust 迁移范围（双轨兼得裁决）
 - **实测代码盘点**：原 `sec` TS 源码（`1,320` 文件 / `16.60 MB`）明确分成两类完全不同性质的资产：

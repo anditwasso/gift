@@ -1,8 +1,8 @@
 # Gift 统一架构工程规范（v2.0 · ISO/IEC/IEEE 42010 SSOT）（ARCHITECTURE STANDARD）
 
-- **文档标识**：`GIFT-STD-ARCH-42010-2026` · **Version `v2.0`** · **Layer 0 Root**: [`00_constitution_and_adrs/CONSTITUTION.md`](./00_constitution_and_adrs/CONSTITUTION.md) · [`ADR_REGISTRY.md`](./../adr/ADR_LINEAGE_MASTER.md) · [`REQUIREMENTS_TRACEABILITY_MATRIX.md`](./00_constitution_and_adrs/REQUIREMENTS_TRACEABILITY_MATRIX.md)
+- **文档标识**：`GIFT-STD-ARCH-42010-2026` · **Version `v2.0`** · **Layer 0 Root**: [`../spec/00_CONSTITUTION_AND_NUMBERS.md`](./../spec/00_CONSTITUTION_AND_NUMBERS.md) · [`ADR_REGISTRY.md`](./../adr/ADR_LINEAGE_MASTER.md) · [`REQUIREMENTS_TRACEABILITY_MATRIX.md`](./00_constitution_and_adrs/REQUIREMENTS_TRACEABILITY_MATRIX.md)
 - **遵循标准**：ISO/IEC/IEEE 42010:2022（系统与软件工程——架构描述）、RFC 2119 / RFC 8174（规范性关键词）
-- **适用范围**：Pure Unified Gift **12-Crate** Rust 2024 编译器、静态分析器、确定性虚拟机、Wall 2 证明核验器、纯 Rust 控制面与工程图谱投影工具链（与 `Cargo.toml` 及 `ADR-066` 完全对齐）
+- **适用范围**：Pure Unified Gift **11-Crate** Rust 2024 编译器、静态分析器、确定性虚拟机、Wall 2 证明核验器、纯 Rust 控制面与工程图谱投影工具链（与 `Cargo.toml` 及 `ADR-066` 完全对齐）
 - **基线版本**：`giftc 0.1.0 (Pure Unified Gift v1.0)` / Rust Edition `2024`
 - **安全基线**：全工作区强制 `#![forbid(unsafe_code)]`、零 `HashMap`/`HashSet`（严格 `BTreeMap`/`BTreeSet` 确定性集合）、零编译期 AI 依赖
 
@@ -35,11 +35,11 @@
 
 ---
 
-## 2. 12-Crate `#![forbid(unsafe_code)]` Rust 2024 工作区 DAG
+## 2. 11-Crate `#![forbid(unsafe_code)]` Rust 2024 工作区 DAG
 
 ### 2.1 工作区拓扑与严格无环依赖图
 
-工作区根目录 `Cargo.toml`（`resolver = "2"`）包含严格无环的 **12 个** Rust 2024 crate。所有现役非 Wasm/非冻结 crate **MUST** 在根模块声明 `#![forbid(unsafe_code)]`，且严禁对任何 TypeScript/Bun 遗留宿主产生编译期或运行期依赖。
+工作区根目录 `Cargo.toml`（`resolver = "2"`）包含严格无环的 **11 个** Rust 2024 crate。所有现役非 Wasm/非冻结 crate **MUST** 在根模块声明 `#![forbid(unsafe_code)]`，且严禁对任何 TypeScript/Bun 遗留宿主产生编译期或运行期依赖。
 
 ```text
                         +---------------------------------------+
@@ -50,7 +50,7 @@
           +----------------+    |    |    |    |    |    +--------------------+
           v                     v    v    v    v    v                         v
 +-------------------+  +--------+ +--+ +--+ +--+ +--+---------------+  +------+--------------+
-| gift-v1-frontend  |  |gift-vm | |  | |  | |  | |gift-runtime-     |  | gift-author-kernel  |
+| gift-v1-frontend  |  |gift-vm | |  | |  | |  | |gift-runtime-     |  | gift-author-kernel  |（已按 ADR-070 退役）
 | (40 模块前端/IR/  |  |(字节码 | |  | |  | |  | |ledger            |  | (独立 M0/M1 权威核  |
 |  24图谱/Rust-0)   |  | 与燃料)| |  | |  | |  | |(Belnap 账本状态机)|  |  心，零双向耦合)     |
 +----+---------+----+  +--------+ |  | |  | |  | +------------------+  +---------------------+
@@ -62,9 +62,9 @@
 +---------------------+
 ```
 
-### 2.2 12-Crate 职责矩阵与依赖边界（外加 3 个核心独立 Crate）
+### 2.2 11-Crate 职责矩阵与依赖边界（外加 3 个核心独立 Crate）
 
-> 现役 `Cargo.toml` 另含独立 TCB/运维/客户端 crate：**`gift-verifier`**（仅 `{syn, sha2, blake3}` 独立 Wall 2 验证器）、**`gift-ops`**（纯 Rust Day-2 原子发布/Worktree CAS/控制面/PITR）与 **`gift-client-wasm`**（`< 16 KiB` `no_std` 客户端）；`gift-author-kernel` 固定为 `FROZEN_COMPAT_ONLY` 历史兼容核。
+> 现役 `Cargo.toml` 另含独立 TCB/运维/客户端 crate：**`gift-verifier`**（仅 `{syn, sha2, blake3}` 独立 Wall 2 验证器）、**`gift-ops`**（纯 Rust Day-2 原子发布/Worktree CAS/控制面/PITR）与 **`gift-client-wasm`**（`< 16 KiB` `no_std` 客户端）；`gift-author-kernel` 固定为 `FROZEN_COMPAT_ONLY` 历史兼容核。（已按 ADR-070 退役）
 
 | # | Crate 名称 | Rust Edition | 外部依赖约束 | 核心架构职责 |
 | :-: | :--- | :---: | :--- | :--- |
@@ -74,7 +74,7 @@
 | 4 | `gift-numerics` | `2024` | **零外部依赖（纯 `std`）** | 精确十进制 `Decimal<S>`、复式记账守恒（`transfer_double_entry`）、位级全序 `TotalF64Bits` 与 $\mathbb{Z}^7$ SI 量纲代数 |
 | 5 | `gift-security` | `2024` | **零外部依赖（纯 `std`）** | Mode 3 信息流控制（`check_ifc_tini`）、观测安全脱敏（`obs_safe_emit`）、多租户强制行级隔离（`eval_rls_plan`） |
 | 6 | `gift-runtime-ledger` | `2024` | `serde`, `serde_json` | 分布式凭证账本：Belnap 四值态 `UnknownDisconnect(⊥)` 下严格禁止自动冲正（`ForbiddenAutoVoidOnUnknown`）与盲目补偿（`ForbiddenCtdOnUnknown`），仅允许只读探针收敛 |
-| 7 | `gift-author-kernel` | `2024` | `num-bigint`, `serde`, `sha2`, `jsonschema`, `syn`, `unicode-normalization` | 独立权威作者内核（Gen1/Gen2/Gen3 M0 闭环发射器、核心封闭锁 `core_closure_lock.rs`、SMT 桥接与 `M0BoundaryVerdict`） |
+| 7 | `gift-author-kernel` | `2024` | `num-bigint`, `serde`, `sha2`, `jsonschema`, `syn`, `unicode-normalization` | 独立权威作者内核（Gen1/Gen2/Gen3 M0 闭环发射器、核心封闭锁 `core_closure_lock.rs`、SMT 桥接与 `M0BoundaryVerdict`） |（已按 ADR-070 退役）
 | 8 | `gift-v1-frontend` | `2024` | `gift-kernel-checker`, `gift-vm`, `serde`, `serde_json` | 完整编译前端与分析中枢（40 个模块）：词法/语法、类型/效应/MVS-2A 借用、Maranget 穷尽性、IFC、Zone C 门禁、6 阶段深度检查、Rust-0 零分配代码生成、6 轴 24 图谱引擎与 `GFTSPAN1`/`GFI1`/`GFC1` 线协议 |
 | 9 | `gift-cli` | `2024` | 上述 7 个运行/编译 crate + `serde`/`serde_json` | 统一可执行文件 `giftc`：封装全套命令行子命令、可复现构建证明（`ops_repro.rs`）、生产优雅关停（`ShutdownCoordinator`）与 JSON-RPC 2.0 `lsp_v1_server` |
 
@@ -211,7 +211,7 @@ Gift v1.0 通过编译期强制执行的 **3-Zone 选择性控制模型**（定�
 
 ---
 
-## 6. 极致高性能：零分配与证明擦除 Rust-0 代码生成保障
+## 6. 零分配与证明擦除 Rust-0 代码生成保障
 
 由 `crates/gift-v1-frontend/src/perf_zero_alloc_codegen.rs` 与 `idiomatic_rust_optimizer.rs` 驱动，Gift v1.0 的 Zone A（`core_m0`）代码生成满足硬实时与高频金融撮合级吞吐要求。
 
@@ -326,7 +326,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 
 ## 10. 合规性验证与门禁清单
 
-任何提交至 `sec_repo` 的架构变更 **MUST** 通过以下工程门禁：
+任何提交至 `Gift 单仓` 的架构变更 **MUST** 通过以下工程门禁：
 
 1. **安全红线门禁**：全工作区现役 Rust crate 零 `unsafe`（`#![forbid(unsafe_code)]`），`giftc doctor` 返回 `overall_healthy: true`（7/7 核心自检全绿），`giftc docs-sync --verify-ssot .` 返回 `IN_SYNC` 且 `broken_active_links == 0`。
 2. **深度静态门禁**：目标工程通过 `giftc check <file.gift> --deep --sarif`，6 阶段检查零错误。
@@ -377,7 +377,7 @@ Gift v1.0 通过统一的二进制跨箱线协议（`wire_contracts.rs`），将
 | **`ALG-26`** | 确定性 `GFTREC01`/`GSP2` WAL 回放与彩虹纪元热切换排空 | `[Tier-B]` | 配套 `DEL-09`（Raft/PITR/systemd）；受 `HB-05` 约束 | `GIFT-REQ-SYS-02` · **P1/P3** (`Gift42`) |
 
 - **10 项显式委派外部生态契约（`DEL-01..DEL-10`）**：`DEL-01` 底层寄存器与调用约定（`rustc`/LLVM/WIT）、`DEL-02` DWARF/PDB 编码、`DEL-03` Sigstore/TUF+`cargo-vet`、`DEL-04` OS cgroups v2、`DEL-05` 版本锁定 `ICU4X` + `jiff` TZDB（受 `HB-07` 约束）、`DEL-06` OTLP/Prometheus、`DEL-07` 宿主 Rust 自举链、`DEL-08` LLVM/`lld`/Zig-CC 交叉链接与 `TargetDataLayout`、`DEL-09` 持久存储与编排、`DEL-10` Zone C 原子指令与 `BINSEC/Rel` 恒定时间审计（受 `HB-08` 约束）。
-- **8 项诚实边界（`HB-01..HB-08`）**与 **3 层证明分层（Tier P1/P2/P3）** 详见 [`00_constitution_and_adrs/CONSTITUTION.md`](./00_constitution_and_adrs/CONSTITUTION.md)。
+- **8 项诚实边界（`HB-01..HB-08`）**与 **3 层证明分层（Tier P1/P2/P3）** 详见 [`../spec/00_CONSTITUTION_AND_NUMBERS.md`](./../spec/00_CONSTITUTION_AND_NUMBERS.md)。
 
 ---
 
