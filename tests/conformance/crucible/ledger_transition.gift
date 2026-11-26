@@ -1,253 +1,149 @@
-// ============================================================================
-// Gift v2.4+ Self-Hosting Crucible #2: Account Ledger State Transition
-// Conformance: ADR-063 / ADR-064 / ADR-065 (`always`/`keep`/`never` invariants,
-//              strict conservation laws, `Vault(k: v)`, `[:]`/`[k: v]`,
-//              `<-`/`+=`/`-=`, `round half_even`, `check ... else { Never }`,
-//              bounded `for ... in ... by ... within`)
-// ============================================================================
+// Self-Host Crucible #5: Account Ledger State Transition (ADR-071 Unified Syntax)
+// Demonstrates: real non-vacuous `always`/`keep`/`never` conservation invariants inside
+// `entity LedgerPair`, `Vault(..base, f: v)` record updates, algebraic `SettlementStatus`
+// and `LedgerError` sum types, `round(..., HalfEven)`, `within 100ms`, and `Outcome<T, E>`.
 
+use std.decimal.HalfEven
 
-unit Vault(
-  owner: Str,
+type SettlementStatus =
+  | Pending
+  | InProgress
+  | Partial
+  | Settled
+
+type LedgerError =
+  | NonPositiveAmount(amount: Int)
+  | NegativeBps(fee_bps: Int)
+  | BpsCapExceeded(fee_bps: Int, cap: Int)
+  | VaultFrozen(owner: Text)
+  | SelfTransfer(owner: Text)
+  | InsufficientFunds(available: Int, required: Int)
+  | InvalidInstallments(count: Int)
+  | AuditFailed(reason: Text)
+
+type Vault = {
+  owner: Text,
   balance: Int,
   frozen: Bool,
   nonce: Int,
-)
+  always balance >= 0 && nonce >= 0,
+}
 
-
-unit TransferOrder(
+type TransferOrder = {
   amount: Int,
   fee_bps: Int,
-  memo: Str,
-)
+  memo: Text,
+  always amount > 0 && 0 <= fee_bps && fee_bps <= 1000,
+}
 
-
-unit LedgerReceipt(
-  src_owner: Str,
-  dst_owner: Str,
+type LedgerReceipt = {
+  src_owner: Text,
+  dst_owner: Text,
   src_balance: Int,
   dst_balance: Int,
   fee_collected: Int,
   total_supply: Int,
   settled_nonce: Int,
-  status: Str,
-)
-
-
-port emit_audit_entry(
-  from: Str,
-  to: Str,
-  amount: Int,
-  fee: Int,
-  nonce: Int,
-) -> () within 100ms
-
-
-port reject_transfer(code: Str, detail: Str) -> Never
-
-
-// State safety invariants (`always`), temporal conservation (`keep`), and
-// unreachable forbidden states (`never`) checked statically & by Wall 2 VCGen.
-always vault_balances_non_negative {
-  true
+  status: SettlementStatus,
 }
 
-
-always fee_pool_non_negative {
-  true
+port AuditLog {
+  fn emit_entry(
+    from: Text,
+    to: Text,
+    amount: Int,
+    fee: Int,
+    nonce: Int,
+  ) -> Outcome<(), LedgerError>
 }
 
+entity LedgerPair {
+  src: Vault
+  dst: Vault
+  fee_pool: Int = 0
+  status: SettlementStatus = .Pending
 
-keep total_supply_conservation {
-  true
-}
+  // Non-vacuous conservation, monotonicity, and safety invariants
+  always src.balance >= 0 && dst.balance >= 0 && fee_pool >= 0
+  always src.owner != dst.owner
+  keep src.balance + dst.balance + fee_pool == old(src.balance) + old(dst.balance) + old(fee_pool)
+  keep src.nonce >= old(src.nonce)
+  keep !old(src.frozen) || src.balance == old(src.balance)
+  never src.balance < 0 || dst.balance < 0 || fee_pool < 0
 
-
-keep nonce_strictly_monotonic {
-  true
-}
-
-
-never negative_balance_reachable {
-  false
-}
-
-
-never frozen_source_debited {
-  false
-}
-
-
-never value_created_from_thin_air {
-  false
-}
-
-
-// FE-04 module-private fee calculator with deterministic banker's rounding
-decide _compute_fee(amount: Int, fee_bps: Int) -> Int round half_even {
-  check amount >= 0 else {
-    reject_transfer("E-INV-NEG-AMOUNT", "amount must be non-negative")
-  }
-  check fee_bps >= 0 else {
-    reject_transfer("E-INV-NEG-BPS", "fee_bps must be non-negative")
-  }
-  check fee_bps <= 1000 else {
-    reject_transfer("E-INV-BPS-CAP", "fee_bps exceeds 10% hard cap")
-  }
-  (amount * fee_bps) / 10000
-}
-
-
-// Single atomic account-to-account ledger transition with conservation check
-decide apply_transfer(
-  src: Vault,
-  dst: Vault,
-  fee_pool: Int,
-  order: TransferOrder,
-) -> LedgerReceipt within 150ms round half_even {
-  check order.amount > 0 else {
-    reject_transfer("E-INV-NON-POSITIVE", "transfer amount must be strictly positive")
-  }
-  check !src.frozen else {
-    reject_transfer("E-INV-SRC-FROZEN", "source vault is frozen")
-  }
-  check !dst.frozen else {
-    reject_transfer("E-INV-DST-FROZEN", "destination vault is frozen")
-  }
-  check src.owner != dst.owner else {
-    reject_transfer("E-INV-SELF-TRANSFER", "self-transfer is disallowed")
-  }
-  check fee_pool >= 0 else {
-    reject_transfer("E-INV-NEG-FEE-POOL", "fee pool cannot be negative")
+  fn _compute_fee(amount: Int, fee_bps: Int) -> Outcome<Int, LedgerError> {
+    check amount > 0 else { Err(.NonPositiveAmount(amount: amount))? }
+    check fee_bps >= 0 else { Err(.NegativeBps(fee_bps: fee_bps))? }
+    check fee_bps <= 1000 else { Err(.BpsCapExceeded(fee_bps: fee_bps, cap: 1000))? }
+    Ok(round(amount * fee_bps / 10000, HalfEven))
   }
 
+  fn apply_transfer(order: TransferOrder) -> Outcome<LedgerReceipt, LedgerError> {
+    check !src.frozen else { Err(.VaultFrozen(owner: src.owner))? }
+    check !dst.frozen else { Err(.VaultFrozen(owner: dst.owner))? }
+    check src.owner != dst.owner else { Err(.SelfTransfer(owner: src.owner))? }
 
-  bind supply_before = src.balance + dst.balance + fee_pool
-  bind fee = _compute_fee(order.amount, order.fee_bps)
-  bind total_debit = order.amount + fee
-
-
-  check src.balance >= total_debit else {
-    reject_transfer("E-INV-INSUFFICIENT-FUNDS", "source vault balance below amount + fee")
-  }
-
-
-  bind next_src = Vault(
-    owner: src.owner,
-    balance: src.balance,
-    frozen: false,
-    nonce: src.nonce,
-  )
-  bind next_dst = Vault(
-    owner: dst.owner,
-    balance: dst.balance,
-    frozen: false,
-    nonce: dst.nonce,
-  )
-  bind next_fee_pool = fee_pool
-  bind tx_status = "PENDING"
-  bind audit_tags = [
-    "kind": "ledger_transfer",
-    "rounding": "half_even",
-    "memo": order.memo,
-  ]
-
-
-  // Unique Gift v2.4+ state transitions (`<-`, `+=`, `-=`)
-  next_src.balance -= total_debit
-  next_src.nonce += 1
-  next_dst.balance += order.amount
-  next_fee_pool += fee
-  tx_status <- "SETTLED"
-
-
-  bind supply_after = next_src.balance + next_dst.balance + next_fee_pool
-  check supply_after == supply_before else {
-    reject_transfer("E-INV-CONSERVATION-VIOLATION", "supply_after diverged from supply_before")
-  }
-
-
-  emit_audit_entry(next_src.owner, next_dst.owner, order.amount, fee, next_src.nonce)
-
-
-  LedgerReceipt(
-    src_owner: next_src.owner,
-    dst_owner: next_dst.owner,
-    src_balance: next_src.balance,
-    dst_balance: next_dst.balance,
-    fee_collected: fee,
-    total_supply: supply_after,
-    settled_nonce: next_src.nonce,
-    status: tx_status,
-  )
-}
-
-
-// Bounded batch settlement preserving conservation across every micro-step
-decide settle_installments(
-  src: Vault,
-  dst: Vault,
-  unit_amount: Int,
-  installments: Int,
-) -> LedgerReceipt within 300ms round half_even {
-  check installments > 0 else {
-    reject_transfer("E-INV-ZERO-INSTALLMENTS", "installments must be positive")
-  }
-  check installments <= 64 else {
-    reject_transfer("E-INV-BATCH-CAP", "installments exceed bounded batch limit 64")
-  }
-
-
-  bind cur_src = Vault(
-    owner: src.owner,
-    balance: src.balance,
-    frozen: src.frozen,
-    nonce: src.nonce,
-  )
-  bind cur_dst = Vault(
-    owner: dst.owner,
-    balance: dst.balance,
-    frozen: dst.frozen,
-    nonce: dst.nonce,
-  )
-  bind supply_initial = cur_src.balance + cur_dst.balance
-  bind fee_acc = 0
-  bind batch_status = "IN_PROGRESS"
-
-
-  for step in 0..installments by 1 within 64 {
-    check !cur_src.frozen else {
-      reject_transfer("E-INV-FROZEN-MID-BATCH", "source vault frozen during settlement")
+    let fee = _compute_fee(order.amount, order.fee_bps)?
+    let total_debit = order.amount + fee
+    check src.balance >= total_debit else {
+      Err(.InsufficientFunds(available: src.balance, required: total_debit))?
     }
-    check cur_src.balance >= unit_amount else {
-      batch_status <- "PARTIAL"
-      break
+
+    src <- Vault(..src, balance: src.balance - total_debit, nonce: src.nonce + 1)
+    dst <- Vault(..dst, balance: dst.balance + order.amount)
+    fee_pool += fee
+    status <- .Settled
+
+    within 100ms {
+      AuditLog.emit_entry(src.owner, dst.owner, order.amount, fee, src.nonce)
+    }?
+
+    Ok(LedgerReceipt(
+      src_owner: src.owner,
+      dst_owner: dst.owner,
+      src_balance: src.balance,
+      dst_balance: dst.balance,
+      fee_collected: fee,
+      total_supply: src.balance + dst.balance + fee_pool,
+      settled_nonce: src.nonce,
+      status: status,
+    ))
+  }
+
+  fn settle_installments(
+    unit_amount: Int,
+    installments: Int,
+  ) -> Outcome<LedgerReceipt, LedgerError> {
+    check unit_amount > 0 else { Err(.NonPositiveAmount(amount: unit_amount))? }
+    check 1 <= installments && installments <= 64 else {
+      Err(.InvalidInstallments(count: installments))?
     }
-    cur_src.balance -= unit_amount
-    cur_dst.balance += unit_amount
-    cur_src.nonce += 1
+    check !dst.frozen else { Err(.VaultFrozen(owner: dst.owner))? }
+
+    status <- .InProgress
+    for _ in 0..installments {
+      check !src.frozen else { Err(.VaultFrozen(owner: src.owner))? }
+      if src.balance < unit_amount {
+        status <- .Partial
+        break
+      }
+      src <- Vault(..src, balance: src.balance - unit_amount, nonce: src.nonce + 1)
+      dst <- Vault(..dst, balance: dst.balance + unit_amount)
+    }
+
+    if status == .InProgress {
+      status <- .Settled
+    }
+
+    Ok(LedgerReceipt(
+      src_owner: src.owner,
+      dst_owner: dst.owner,
+      src_balance: src.balance,
+      dst_balance: dst.balance,
+      fee_collected: 0,
+      total_supply: src.balance + dst.balance + fee_pool,
+      settled_nonce: src.nonce,
+      status: status,
+    ))
   }
-
-
-  when batch_status == "IN_PROGRESS" {
-    batch_status <- "SETTLED"
-  }
-
-
-  bind supply_final = cur_src.balance + cur_dst.balance + fee_acc
-  check supply_final == supply_initial else {
-    reject_transfer("E-INV-BATCH-CONSERVATION", "batch conservation law violated")
-  }
-
-
-  LedgerReceipt(
-    src_owner: cur_src.owner,
-    dst_owner: cur_dst.owner,
-    src_balance: cur_src.balance,
-    dst_balance: cur_dst.balance,
-    fee_collected: fee_acc,
-    total_supply: supply_final,
-    settled_nonce: cur_src.nonce,
-    status: batch_status,
-  )
 }

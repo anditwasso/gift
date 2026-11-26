@@ -1,22 +1,26 @@
 ---
+id: SPEC-M7
 spec_id: SPEC-M7
 title: Gift Rust-0 目标语言语法边界、编译栈损耗审计与 Wall 2 验证器规范
 status: frozen
 cell: I4,I5->O3,O4/Rust0-TCB+Zero-Alloc
 discipline: Compilation/Formal-TCB
 axis: Rust0-Wall2-Constitution
+owns_goals: [G-13, G-14, G-15, G-16, G-19]
+covers_goals: [G-06, G-12, G-13, G-14, G-15, G-16, G-19]
 ---
 
 # Gift `Rust-0` 目标语言语法边界、编译栈损耗审计与 Wall 2 验证器规范（`SPEC-M7`）
 
-> **规范定位**：本规范定义 Gift 编译管线的 `Rust-0`（确定性 Rust 2024 受限子集）语法边界、剪除复杂性后的底层补偿与十项工程权衡、8 层编译栈信息损耗审计、Zone C 原生边界准入矩阵与零污染防火墙，以及独立最小可信计算基 **Wall 2 验证器**（`crates/gift-verifier/`）的校验协议。
+> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)。主责第 4 跳 $C \to M$ 全四公理 `G-13`–`G-16` 与人机零信任闭环 `G-19`，协覆盖 `G-06`（Wall 2 无环信任子域）与 `G-12`（零开销效应与内存最优侧）。目标唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
+> **规范定位**：本规范定义 Gift 编译管线的 `Rust-0`（确定性 Rust 2024 受限子集）语法边界、剪除复杂性后的底层补偿与十项工程权衡、8 层编译栈信息损耗审计、Zone C 原生边界准入矩阵与零污染防火墙，以及全仓唯一独立最小可信计算基 **Wall 2 验证器**（`crates/gift-verifier/`）的校验协议。
 
 ## 1. 双墙信任隔离架构（Two-Wall Trust Architecture）
 
 Gift 采用“认证翻译器（Certifying Translator）”信任模型，将复杂的编译优化与自动定理证明从可信计算基（TCB）中剥离：
 
 - **Wall 1（非可信前端与求解层，`crates/gift-v1-frontend/`）**：承担词法/语法分析、行多态效应推导、内存所有权变换（`L1-MemIR`）、`M0-ANF` 规范化、SMT/CHC 求解与 `Rust-0` 代码生成。Wall 1 在安全模型中被视为**不可信组件**。
-- **Wall 2（独立最小可信计算基，`crates/gift-verifier/`）**：对 Wall 1 输出的最终 `.rs` 目标源码与 `GFC1 v2` 二进制证明证书执行独立、确定性、失效封闭（fail-closed）的复核，严格限定 3 个底层依赖（`{syn, sha2, blake3}`），直接阻断 Wall 1 的误编译或证明伪造。
+- **Wall 2（全仓唯一独立最小可信计算基，`crates/gift-verifier/`）**：全仓 Wall 2 TCB 严格统一收口至独立 Crate `crates/gift-verifier/`，其 `Cargo.toml` 仅允许 `{syn, sha2, blake3}` 三个底层依赖（严禁 `serde`、`tokio`、`clap`、`anyhow` 等外围依赖），对 Wall 1 输出的最终 `.rs` 目标源码与 `GFC1 v2` 二进制证明证书执行独立、确定性、失效封闭（fail-closed）的复核，直接阻断 Wall 1 的误编译或证明伪造。任何历史文档中指向旧核或 2 依赖子集的散落表述均以 `crates/gift-verifier/`（`{syn, sha2, blake3}`）为唯一权威。
 
 ## 2. `Rust-0` 精确语法边界（白名单与禁用黑名单）
 
@@ -24,7 +28,8 @@ Gift 采用“认证翻译器（Certifying Translator）”信任模型，将复
 
 - **模块与属性**：`#![forbid(unsafe_code)]`、`#![no_std]`（`core_m0` 强制）、`#![deny(clippy::indexing_slicing)]`、`#[repr(C)]`、无 panic 内置宏白名单（`matches!`、`cfg!`、`stringify!`）。
 - **值语义与双缓冲 ABI**：栈上值传递、显式所有权转移、单层匿名借用（`&T` / `&mut T`）及 `core_m0` 五参数双缓冲步进 ABI。
-- **受限控制流与代数类型**：`pub fn`/`fn`、扁平 `M0-ANF` 局部绑定、`if`/`else`、编译期有界循环、`struct`/`enum`、完备 `match`、常量泛型与确定性零分配集合（`DetIndexMap`、`BoundedSet`、`BoundedVec`、`BoundedStr`）、`Result`/`Option`、`checked_*`/`saturating_*` 与 `Decimal<S>`。
+- **受限控制流与代数类型**：`pub fn`/`fn`、扁平 `M0-ANF` 局部绑定、`if`/`else`、静态有界 `for` 循环、`struct`/`enum`、完备 `match`、常量泛型与确定性零分配集合（`DetIndexMap`、`BoundedSet`、`BoundedVec`、`BoundedStr`）、`Result`/`Option`、`checked_*`/`saturating_*` 与 `Decimal<S>`。
+- **`SH-3` 经认证边界擦除唯一原语（`core_m0::verified_index`）**：`Rust-0` 永久禁止裸下标 `arr[i]` 与用户侧 `unsafe`；当 Phase 2 依据 `SH-3` 静态证明 `0 <= i < arr.len()` 时，Wall 1 不得发射裸 `arr[i]` 或裸 `get_unchecked`，而必须统一降级为单一经 Wall 2 认证的受控原语调用 **`core_m0::verified_index(&arr, i, proof_witness)`**。Wall 2 逐调用点核验该原语与 `GFC1 v2` 证书中对应区间证明义务的哈希绑定，证书缺失或区间义务不匹配即失效封闭拒绝，从而在不破坏 `#![forbid(unsafe_code)]` 与零裸索引边界的前提下实现零越界检查开销。
 
 ### 2.2 禁用黑名单
 
@@ -36,8 +41,8 @@ Gift 采用“认证翻译器（Certifying Translator）”信任模型，将复
 | `dyn Trait` 与虚表动态分发 | `E-W2-DYN-TRAIT-FORBIDDEN` | 破坏静态调用图闭包与 16 KiB 静态栈界可判定性 |
 | `HashMap`、`HashSet`、`RandomState` | `E-COL-NONDETERMINISTIC` | 破坏分布式共识与 DST 按位重放 |
 | `async`/`await`、`Future`、`Pin` | `E-W2-ASYNC-FORBIDDEN` | 引发函数染色与不可序列化状态机 |
-| 裸索引 `arr[i]` 与 `unwrap`/`expect`/`panic!` | `E-W2-INDEXING-FORBIDDEN` / `E-W2-PANIC-CALL-FORBIDDEN` | 破坏全函数语义与线性令牌消费证明 |
-| `core_m0` 堆分配与直接/间接递归、无界循环 | `E-W2-HEAP-ALLOC` / `E-W2-CALL-CYCLE` / `E-W2-UNBOUNDED-LOOP` | 破坏零分配、停机性与 16 KiB 静态栈上界 |
+| 裸索引 `arr[i]` 与 `unwrap`/`expect`/`panic!` | `E-W2-INDEXING-FORBIDDEN` / `E-W2-PANIC-CALL-FORBIDDEN` | 破坏全函数语义与线性令牌消费证明（已证索引须经 `core_m0::verified_index`） |
+| `core_m0` 堆分配、`while`/`loop` 无界循环与函数/方法递归环 | `E-W2-HEAP-ALLOC` / `E-W2-UNBOUNDED-LOOP` / `E-W2-CALL-CYCLE` | 破坏零分配、全函数停机性与 16 KiB 静态栈上界 |
 
 ## 3. 剪除 Rust 复杂性后的底层补偿机制与十项工程权衡
 
@@ -60,7 +65,7 @@ Gift 采用“认证翻译器（Certifying Translator）”信任模型，将复
 4. 复杂图算法须改写为显式有界工作栈或索引式 `Arena<T>`；
 5. 无用户自定义宏，仅支持编译器内置非宏推导；
 6. 异步 Rust 生态须经 Zone C 非泛型宿主门面桥接；
-7. 未被 SMT 擦除的紧凑循环保留受检访问/算术分支开销；
+7. 未被 SMT 与 `core_m0::verified_index` 擦除的紧凑循环保留受检访问/算术分支开销；
 8. 有序确定性集合查找复杂度为 $O(\log N)$ 而非均摊 $O(1)$；
 9. `-O0` 保守静态栈分析存在一定误拒余量；
 10. 底层硬件控制、SIMD 与驱动集中下沉至 Zone C。
@@ -72,7 +77,7 @@ Gift 采用“认证翻译器（Certifying Translator）”信任模型，将复
 | 层级跃迁 | 被遮蔽或耗散的机制 | 类别 | 架构补偿与防护手段 |
 | :--- | :--- | :---: | :--- |
 | L0 意图 → L1 CIR | 无界递归、隐式挂钟、回溯正则 | `[D]/[H]` | `M0-ANF`、显式 `StepClock`、`StaticDfa` |
-| L1 CIR → L2 `Rust-0` | SMT 证明、效应行、完整 Rust 特性 | `[D]+[P]` | Perceus 就地复用、Wall 2 侧车 `GFC1` 证书 |
+| L1 CIR → L2 `Rust-0` | SMT 证明、效应行、完整 Rust 特性 | `[D]+[P]` | Perceus 就地复用、`core_m0::verified_index`、Wall 2 侧车 `GFC1` 证书 |
 | L2 `Rust-0` → L3 Rust MIR | 跨函数精化边界、非 `repr(C)` 布局 | `[P]/[D]` | `-C panic=abort`、`#[repr(C)]`、边界断言 |
 | L3 MIR → L4 LLVM IR | 细粒度别名语义、恒定时间安全语义 | `[P]/[H]` | `lto=fat`、`BINSEC/Rel` + `cargo-checkct` |
 | L4 LLVM IR → L5 ISA | 虚拟 SSA 寄存器、目标 SIMD | `[P]` | `-C target-cpu` / CPUID 多版本分发、`core::arch` |
@@ -91,12 +96,14 @@ Gift 采用“认证翻译器（Certifying Translator）”信任模型，将复
 
 ## 6. 独立 Wall 2 验证器（`crates/gift-verifier/`）
 
-Wall 2 验证器作为独立最小 TCB，严格限定在 `{syn, sha2, blake3}` 三个核心依赖内，对最终 `.rs` 与 `GFC1 v2` 证书执行四道失效封闭门禁：
+Wall 2 验证器作为全仓唯一独立最小 TCB，严格限定在 `crates/gift-verifier/` 及其 `{syn, sha2, blake3}` 三个核心依赖内，对最终 `.rs` 与 `GFC1 v2` 证书执行四道失效封闭门禁：
 
-1. **AST 白名单与零堆分配审计**：拒绝全部 §2.2 黑名单语法，`core_m0` 启用 `strict_core_m0()` 拦截一切堆分配路径。
-2. **调用图无环性校验**：检验静态调用图为有向无环图（`E-W2-CALL-CYCLE`）。
-3. **保守静态栈界动态规划**：按 `-O0` 最坏路径累加栈帧，强制 `<= 16 KiB`（`E-MEM-STACK-OVERFLOW`）。
-4. **`GFC1 v2` 双哈希与三原语证明核校验**：验证 144 字节证书头的 SHA-256 + BLAKE3 绑定及底层证明步骤。
+1. **AST 白名单、循环有界性与零堆分配审计**：拒绝全部 §2.2 黑名单语法，**显式拦截所有 `while` 与 `loop` 无界循环语句**（`E-W2-UNBOUNDED-LOOP`，仅允许静态有界 `for`）；`core_m0` 启用 `strict_core_m0()` 拦截一切堆分配路径（`E-W2-HEAP-ALLOC`），并核验所有 `core_m0::verified_index` 调用均具合法 `GFC1 v2` 区间证明绑定。
+2. **全调用图无环性校验（含方法递归）**：静态调用图必须同时覆盖自由函数、`impl` 固有方法及关联函数调用边，严格检验调用图为有向无环图，阻断一切直接递归、间接互递归与方法递归环（`E-W2-CALL-CYCLE` / `E-W2-RECURSION`）。
+3. **保守静态栈界动态规划（含 `const N` 与外部类型计账）**：按 `-O0` 最坏路径累加栈帧，强制总栈深 `<= 16 KiB`（`E-MEM-STACK-OVERFLOW` / `E-W2-STACK-OVERFLOW`）。栈帧估算**强制纳入两类硬性计账**：
+   - **`const N` 常量泛型展开计账**：对定长数组 `[T; N]` 及 `BoundedVec<T, N>`、`DetIndexMap<K, V, N>`、`BoundedSet<T, N>`、`BoundedStr<N>` 必须解析具体单态化常量 `N` 并按饱和乘法累加字节占用；未解析或溢出 `usize` 的常量表达式一律失效封闭拒绝；
+   - **外部与导入类型计账**：禁止将外部或未定义在本模块的类型默认计为 0 字节；所有允许出现在栈帧中的外部类型必须命中经验证的已知布局表（或给出保守上界），未知外部类型一律失效封闭拒绝。
+4. **`GFC1 v2` 双哈希与三原语证明核校验**：验证 144 字节证书头的 SHA-256 + BLAKE3 双哈希绑定、证据格无 `decide("reason")` 传递空洞证明规避，以及底层三原语证明步骤。
 
 ## 知识图谱关联边
 

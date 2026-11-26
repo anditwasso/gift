@@ -4,7 +4,7 @@ import Gift
 /-!
 # Gift Kernel Axiom Whitelist Audit
 
-Verifies that every declaration defined across the 57 `Gift*` proof modules:
+Verifies that every declaration defined across the 58 `Gift*` proof modules:
 1. introduces no custom `axiom` declarations,
 2. contains no `unsafe` definitions, and
 3. depends transitively ONLY on the three standard Lean 4 TCB axioms:
@@ -72,7 +72,7 @@ def main : IO UInt32 := do
   let env ← importModules #[{ module := `Gift }] {}
   let (checked, violations) := auditEnvironment env
   if violations.isEmpty then
-    IO.println s!"[PASS] Audited {checked} declarations across Gift01..Gift57."
+    IO.println s!"[PASS] Audited {checked} declarations across Gift01..Gift58."
     IO.println s!"[PASS] Allowed TCB axioms: {allowedAxioms}"
     return 0
   else
@@ -82,5 +82,21 @@ def main : IO UInt32 := do
     return 1
 
 end Gift.Audit
+
+#print axioms Gift48.concrete_stack_end_to_end_safe
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.outcome4_auto_retry_iff
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.outcome4_cancel_and_halt_never_retry
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.outcomeJoin_monotone
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.with_lease_exact_once_cleanup
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.with_lease_normal_exit_linear
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.with_lease_early_exit_linear
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.qualJoin_comm
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.qualMeet_comm
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.qual_secret_no_downgrade
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.qual_untrusted_no_upgrade
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.currency_usd_ne_eur
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.unit_minute_ne_meter
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.while_decreases_totality
+#print axioms Gift58_UnifiedV3ClosureAndSoundness.while_decreases_postcondition
 
 def main : IO UInt32 := Gift.Audit.main

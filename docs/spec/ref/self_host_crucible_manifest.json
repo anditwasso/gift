@@ -1,27 +1,94 @@
 {
   "schema": "gift.self-host-crucible-manifest/1",
-  "purpose": "Von Neumann fixed-point self-hosting verification suite for Gift v2.4 final frontend syntax",
+  "syntax_standard": "ADR-071",
+  "purpose": "Von Neumann fixed-point self-hosting verification suite in unified ADR-071 Gift syntax",
   "programs": [
     {
       "id": "CRUCIBLE-01",
       "file": "tests/conformance/crucible/wall2_gfc1_verifier.gift",
+      "owner_spec": "SPEC-M8",
       "zone": "ZoneA",
       "proves_goals": ["G-02", "G-07", "G-09", "G-14", "G-17", "G-20"],
-      "key_constructs": ["bounded for", "Err(...)? Never exit", "arena index bounds", "local stack accumulator"]
+      "key_constructs": [
+        "type sum & record declarations",
+        "entity GfcProofDag with always bound",
+        "bounded for with .indexed()",
+        "when match guard",
+        "Outcome<T, E> with Err(...)? Never exit",
+        "var local stack accumulator"
+      ]
     },
     {
       "id": "CRUCIBLE-02",
       "file": "tests/conformance/crucible/workspace_governance.gift",
+      "owner_spec": "SPEC-M2",
       "zone": "ZoneB",
       "proves_goals": ["G-02", "G-05", "G-07", "G-09", "G-16", "G-18"],
-      "key_constructs": ["pure-value methods + unique <-", "Perceus in-place reuse", "[:] map literal", "for + break : Never", "statement when without else"]
+      "key_constructs": [
+        "entity LeaseManager with always/keep",
+        "WriteLease(..current, state: ...) record update",
+        "with_lease scoped acquisition",
+        "while !queue.is_empty() decreases progress measure (zero silent BFS truncation)",
+        "pure-value collection methods + unique <-",
+        "[:] map literal"
+      ]
     },
     {
       "id": "CRUCIBLE-03",
       "file": "tests/conformance/crucible/escrow_clearing_noether.gift",
+      "owner_spec": "SPEC-M4",
       "zone": "ZoneA+ZoneB",
       "proves_goals": ["G-01", "G-03", "G-06", "G-11", "G-13", "G-14", "G-15", "G-16"],
-      "key_constructs": ["unit USD", "always/keep/never", "_ private rule", "Untrusted<USD>", "round(..., HalfEven)", "within 3s", "invariant-closed port call"]
+      "key_constructs": [
+        "use imports & unit USD",
+        "entity Escrow with always/keep/never conservation",
+        "_ private helper fn",
+        "Untrusted<USD> taint boundary",
+        "round(..., HalfEven)",
+        "within 3s port call returning Outcome<T, E>"
+      ]
+    },
+    {
+      "id": "CRUCIBLE-04",
+      "file": "tests/conformance/crucible/lexer_fsm.gift",
+      "owner_spec": "SPEC-M1",
+      "zone": "ZoneA",
+      "proves_goals": ["G-01", "G-02", "G-04", "G-14", "G-20"],
+      "key_constructs": [
+        "entity LexerFsm with non-vacuous cursor/token invariants",
+        "algebraic TokenKind, LexState, and LexError sum types",
+        "while ... decreases bound - idx termination measure",
+        "when match guards on error budget",
+        "within 50ms diagnostic port call"
+      ]
+    },
+    {
+      "id": "CRUCIBLE-05",
+      "file": "tests/conformance/crucible/ledger_transition.gift",
+      "owner_spec": "SPEC-M4",
+      "zone": "ZoneA+ZoneB",
+      "proves_goals": ["G-03", "G-06", "G-11", "G-13", "G-14", "G-15"],
+      "key_constructs": [
+        "entity LedgerPair with non-vacuous supply conservation & nonce monotonicity",
+        "Vault(..src, ...) record update syntax",
+        "algebraic SettlementStatus and LedgerError sum types",
+        "round(..., HalfEven) deterministic fee calculation",
+        "within 100ms audit port call"
+      ]
+    },
+    {
+      "id": "CRUCIBLE-06",
+      "file": "tests/conformance/crucible/risk_rule_engine.gift",
+      "owner_spec": "SPEC-M4",
+      "zone": "ZoneB+ZoneC",
+      "proves_goals": ["G-06", "G-07", "G-11", "G-12", "G-15", "G-16"],
+      "key_constructs": [
+        "entity RiskEngine with non-vacuous reentrancy & penalty invariants",
+        "algebraic Verdict, SanctionTier, RiskRule, and RiskError sum types",
+        "with_lease scoped reentrancy guard",
+        "when match guards in verdict classification",
+        "within Zone C oracle timeouts returning Outcome<T, E>"
+      ]
     }
   ]
 }

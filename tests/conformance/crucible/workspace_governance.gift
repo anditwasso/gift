@@ -1,61 +1,114 @@
 // Self-Host Crucible #2: Workspace Governance (`LeaseManager` + `ImpactGraph` BFS)
-// Demonstrates: Pure-value collection methods (`with`/`pushed`/`set`) + unique `<-` transition
-// lowered by MVS-2A + Perceus refcount=1 in-place reuse, `[:]`, bounded `for` + `break : Never`.
+// Unified ADR-071 Syntax: `type`, `entity`, `fn`, `if`/`else`, `let`/`var`, `<-`/`+=`,
+// `WriteLease(..base, f: v)`, `with_lease`, `Outcome<T, E>`, and total `while ... decreases`
+// eliminating the silent BFS truncation bug on graphs with target-only leaf vertices.
 
-LeaseState {
+type LeaseState =
   | Active
   | Committed(digest: Text)
   | Aborted(reason: Text)
+
+type LeaseError =
+  | WriteConflict(existing_id: Text)
+  | UnknownLease(id: Text)
+  | LeaseNotActive(id: Text)
+  | StaleFencingToken(expected: Int, actual: Int)
+
+type WriteLease = {
+  id: Text,
+  owner: Text,
+  token: Int,
+  paths: Set<Text>,
+  state: LeaseState,
+  always token >= 1,
 }
 
-WriteLease {
-  id: Text
-  owner: Text
-  token: Int
-  paths: Set<Text>
-  state: LeaseState
-  always token >= 1
-}
-
-LeaseManager {
-  next_token = 1
+entity LeaseManager {
+  next_token: Int = 1
   leases: Map<Text, WriteLease> = [:]
 
   always next_token >= 1
   keep next_token >= old(next_token)
 
-  acquire(id: Text, owner: Text, paths: Set<Text>) -> Result<WriteLease, Text> {
+  fn acquire(id: Text, owner: Text, paths: Set<Text>) -> Outcome<WriteLease, LeaseError> {
     for (_, existing) in leases {
-      when existing.state == .Active {
-        check existing.paths.is_disjoint(paths) else { Err("E-GOV-WRITE-CONFLICT")? }
+      if existing.state == .Active {
+        check existing.paths.is_disjoint(paths) else {
+          Err(.WriteConflict(existing_id: existing.id))?
+        }
       }
     }
-    token = next_token
+    let token = next_token
     next_token += 1
-    lease = WriteLease(id, owner, token, paths, state: .Active)
+    let lease = WriteLease(
+      id: id,
+      owner: owner,
+      token: token,
+      paths: paths,
+      state: .Active,
+    )
     leases <- leases.set(id, lease)
     Ok(lease)
   }
 
-  commit(id: Text, token: Int, digest: Text) -> Result<(), Text> {
-    check id in leases else { Err("E-GOV-UNKNOWN-LEASE")? }
-    current = leases[id]
-    check current.state == .Active else { Err("E-GOV-LEASE-NOT-ACTIVE")? }
-    check current.token == token else { Err("E-GOV-STALE-FENCING-TOKEN")? }
-    leases <- leases.set(id, { ..current, state: .Committed(digest) })
+  fn commit(id: Text, token: Int, digest: Text) -> Outcome<(), LeaseError> {
+    check id in leases else { Err(.UnknownLease(id: id))? }
+    let current = leases[id]
+    check current.state == .Active else { Err(.LeaseNotActive(id: id))? }
+    check current.token == token else {
+      Err(.StaleFencingToken(expected: current.token, actual: token))?
+    }
+    leases <- leases.set(id, WriteLease(..current, state: .Committed(digest: digest)))
     Ok(())
+  }
+
+  fn abort(id: Text, token: Int, reason: Text) -> Outcome<(), LeaseError> {
+    check id in leases else { Err(.UnknownLease(id: id))? }
+    let current = leases[id]
+    check current.state == .Active else { Err(.LeaseNotActive(id: id))? }
+    check current.token == token else {
+      Err(.StaleFencingToken(expected: current.token, actual: token))?
+    }
+    leases <- leases.set(id, WriteLease(..current, state: .Aborted(reason: reason)))
+    Ok(())
+  }
+
+  fn commit_scoped(
+    id: Text,
+    owner: Text,
+    paths: Set<Text>,
+    digest: Text,
+  ) -> Outcome<(), LeaseError> {
+    with_lease lease = acquire(id, owner, paths)? {
+      commit(lease.id, lease.token, digest)
+    }
   }
 }
 
-propagate_impact(edges: Map<Text, Set<Text>>, roots: Set<Text>) -> Set<Text> {
-  visited: Set<Text> = roots
-  queue: List<Text> = roots.to_list()
-  for _ in 0..edges.len() + roots.len() {
-    check !queue.is_empty() else { break }
-    (node, rest) = queue.pop_front()
+fn _collect_vertices(edges: Map<Text, Set<Text>>, roots: Set<Text>) -> Set<Text> {
+  var all_nodes: Set<Text> = roots
+  for (src, targets) in edges {
+    all_nodes <- all_nodes.with(src)
+    for dst in targets {
+      all_nodes <- all_nodes.with(dst)
+    }
+  }
+  all_nodes
+}
+
+// Total BFS with strict progress measure: each iteration pops 1 queued vertex and
+// adds k >= 0 unvisited vertices to both `visited` and `queue`, strictly decreasing
+// `2 * (all_nodes.len() - visited.len()) + queue.len()` by `k + 1 >= 1`.
+fn propagate_impact(edges: Map<Text, Set<Text>>, roots: Set<Text>) -> Set<Text> {
+  let all_nodes = _collect_vertices(edges, roots)
+  var visited: Set<Text> = roots
+  var queue: List<Text> = roots.to_list()
+
+  while !queue.is_empty() decreases 2 * (all_nodes.len() - visited.len()) + queue.len() {
+    let (node, rest) = queue.pop_front()
     queue <- rest
     for next in edges.get(node) ?? Set([]) {
-      when !(next in visited) {
+      if !(next in visited) {
         visited <- visited.with(next)
         queue <- queue.pushed(next)
       }

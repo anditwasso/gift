@@ -1,6 +1,6 @@
 # Gift 形式化定理与规范追溯索引
 
-本索引建立 `proofs/lean4/` 下全部 57 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。
+本索引建立 `proofs/lean4/` 下全部 58 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。
 
 ## 域分布汇总
 
@@ -12,8 +12,8 @@
 | Distributed | [`Gift/Distributed.lean`](lean4/Gift/Distributed.lean) | 8 | `SPEC-M4`, `SPEC-CONST-00` |
 | Security | [`Gift/Security.lean`](lean4/Gift/Security.lean) | 7 | `SPEC-M2`, `SPEC-M5`, `SPEC-M6` |
 | Wall2 | [`Gift/Wall2.lean`](lean4/Gift/Wall2.lean) | 5 | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
-| Integration | [`Gift/Integration.lean`](lean4/Gift/Integration.lean) | 5 | `SPEC-M1..M8`, `SPEC-CONST-00` |
-| **合计** | [`Gift.lean`](lean4/Gift.lean) | **57** | **全规范闭环覆盖** |
+| Integration | [`Gift/Integration.lean`](lean4/Gift/Integration.lean) | 6 | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| **合计** | [`Gift.lean`](lean4/Gift.lean) | **58** | **全规范闭环覆盖** |
 
 ## 1. Core（核心演算、所有权与类型论基础，12 模块）
 
@@ -97,12 +97,13 @@
 | 40 | [`Gift40_ChcFixedPointAndAssumeGuarantee`](lean4/Gift/Wall2/Gift40_ChcFixedPointAndAssumeGuarantee.lean) | Knaster-Tarski CHC 最小不动点与假设-保证循环归纳 | `SPEC-M8` |
 | 54 | [`Gift54_Wall2Rust0AndEvidenceLattice`](lean4/Gift/Wall2/Gift54_Wall2Rust0AndEvidenceLattice.lean) | Wall 2 `Rust-0` 目标降级与证据格（Evidence Lattice）单调性 | `SPEC-M8`, `SPEC-M6` |
 
-## 7. Integration（跨特性与端到端全栈融合，5 模块）
+## 7. Integration（跨特性与端到端全栈融合，6 模块）
 
 | 编号 | 模块名称 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :--- | :--- |
 | 13 | [`Gift13_UnifiedCrossFeatureSoundness`](lean4/Gift/Integration/Gift13_UnifiedCrossFeatureSoundness.lean) | 跨特性统一元理论（类型、所有权、效应与安全正交兼容） | `SPEC-M1..M8`, `SPEC-CONST-00` |
 | 15 | [`Gift15_FourTracksUnifiedPillar`](lean4/Gift/Integration/Gift15_FourTracksUnifiedPillar.lean) | 语法、语义、分布式与验证四轨道统一支柱定理 | `SPEC-M1..M8` |
-| 48 | [`Gift48_EndToEndWholeStackFusion`](lean4/Gift/Integration/Gift48_EndToEndWholeStackFusion.lean) | 端到端全栈融合主定理（源码至运行时的保义闭环） | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| 48 | [`Gift48_EndToEndWholeStackFusion`](lean4/Gift/Integration/Gift48_EndToEndWholeStackFusion.lean) | 端到端全栈融合主定理及具体实例化（`concreteGiftStack` 至运行时的保义闭环） | `SPEC-M1..M8`, `SPEC-CONST-00` |
 | 52 | [`Gift52_ParadigmSeamAndControlClosure`](lean4/Gift/Integration/Gift52_ParadigmSeamAndControlClosure.lean) | 跨范式边界（命令式/函数式/分布式/验证）与控制流闭环 | `SPEC-M1..M8` |
 | 55 | [`Gift55_Grand16CellCompositionalFusion`](lean4/Gift/Integration/Gift55_Grand16CellCompositionalFusion.lean) | 16 单元正交矩阵组合融合总定理 | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| 58 | [`Gift58_UnifiedV3ClosureAndSoundness`](lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean) | ADR-071 统一 v3 闭环健全性（`Outcome4` 重试安全、`with_lease` 提前退出线性清理、`Qual` 安全格非干涉、名义货币与 SI 量纲隔离、`while ... decreases` 良基终止性） | `SPEC-M1`, `SPEC-M2`, `SPEC-M5`, `SPEC-M8` |

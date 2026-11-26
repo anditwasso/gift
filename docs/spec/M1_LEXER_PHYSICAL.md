@@ -10,30 +10,82 @@ covers_goals: [G-01, G-04, G-20]
 
 # M1 · 词法物理层规约（$\Sigma_{\text{UTF-8}}^* \to \text{Tok}^*$）
 
-> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，主责 `G-01`（词法 `FIRST` 不交子域）与 `G-04`（单遍 $O(|S|)$ 零回溯扫描），协覆盖 `G-20`（`14+3+2` 词汇熵侧），并冻结 `FE-02` 无分号续行律。标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
+> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，与 `ADR-071` 统一设计契约完全对齐，主责 `G-01`（词法 `FIRST` 不交子域）与 `G-04`（单遍 $O(|S|)$ 零回溯扫描），协覆盖 `G-20`（低熵确定性词法表面），并冻结 `FE-02` 无分号续行律。完整机器可读词法表唯一归属 [`tokens.json`](./ref/tokens.json)；标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
 
-## 1. UTF-8 NFC、Stream-Safe $K \le 30$ 与零 Bidi 防线
-1. 单遍 $O(|S|)$ 物理预检：拒绝非法 UTF-8、代理项、BOM（`U+FEFF`）、`NUL` 与裸 `\r`；`CRLF` 规范化为 `LF`。
-2. 调用 `unicode-normalization` / `unicode-ident` 强制 $\text{NFC}(S) = S$ 且组合标记长度 $K \le 30$（`E-SYN-STREAM-SAFE-OVERFLOW`）。
-3. 调用 `unicode-bidi` 硬拦截全部 12 个 UAX #9 双向格式字符（`E-LEX-BIDI`），保证视觉词元序 $\equiv$ 逻辑词元序。
+## 1. UTF-8 NFC、Stream-Safe $K \le 30$ 与 Bidi 安全防线
 
-## 2. 14 全局词 + 3 上下文词 + 2 循环词（零词法反馈）
-- **14 全局关键字（一词一义）**：`always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `port`, `bind`, `unit`, `decide`, `true`, `false`。
-- **3 上下文关键字**：`by`, `within`, `round`。
-- **2 循环控制词（仅限 `for` 体内）**：`break`, `continue`（类型 `Never` $\bot$）。
-- **词法大小写与可见性分层**：`UpperIdent`（PascalCase，零 `_`）独占类型/实体/构造子/端口/量纲；`LowerIdent`（`snake_case`）用于字段/规则/局部绑定；前导 `_LowerIdent` 静态表示模块私有内部规则（零 `pub` 噪音）。
-- **永久封禁**：`@`、`;`、`/* */`、`?.`、`while`/`loop`/`return`/`let`/`var`/`mut`/`fn`/`struct`/`trait`/`impl`/`unsafe`/手写位宽 `u8..i128`、双模式 `:` 缩进块与尾随闭包。
+1. **单遍 $O(|S|)$ 物理预检**：输入字节流必须为合法 UTF-8；静态拒绝代理项、字节序标记 BOM（`U+FEFF`）、`NUL`（`U+0000`）与裸 `\r`；所有 `CRLF`（`\r\n`）在扫描前确定性规范化为 `LF`（`\n`）。
+2. **字符串与注释域的 Unicode 规范化约束**：调用 `unicode-normalization` 强制字符串字面量与注释（及完整源文本流）满足 $\text{NFC}(S) = S$，且连续非起始组合标记长度严格受 UAX #15 Stream-Safe 上限 $K \le 30$ 约束（越界报 `E-SYN-STREAM-SAFE-OVERFLOW`）。
+3. **零 Bidi 视觉欺骗防线**：调用 `unicode-bidi` 对全部字符串字面量与注释硬拦截全部 12 个 UAX #9 双向格式控制字符（`E-LEX-BIDI`，消除 CVE-2021-42574 类攻击），保证视觉词元序 $\equiv$ 逻辑词元序。
+4. **物理安全收敛**：由于 `ADR-071` 将全部代码标识符锁定为严格 ASCII（见 §2），非 ASCII Unicode 标量值仅合法出现于字符串字面量与单行注释中，结合 NFC + Stream-Safe + Bidi 预检，在物理层彻底消除标识符同形异义字混淆。
 
-## 3. 字面量消歧、紧邻量纲与字符串插值模式栈
-- `IntLit` 紧接 `'.' [0-9]` $\to$ `DecLit`；`'..'` $\to$ `IntLit + DotDot`；`'.' [a-z]` $\to$ `IntLit + Dot`；零空白紧邻字母 $\to$ `UnitSuffix`（如 `100USD`, `30ms`，禁用模糊 `1d`）。
-- 字符串插值 `{expr}` 与三引号 `"""..."""` 采用有限模式栈 `Normal ↔ Str ↔ Interp(brace_depth)`，仅计数 `{}` 平衡，**零词法–句法符号表反馈**；`"""..."""` 按结束行空格数双射去缩进，禁止混用 `\t`。
+## 2. 严格 ASCII 标识符、28 冻结关键字与可见性分层
 
-## 4. `FE-02` 无分号续行律与无 ASI 悬挂算符免疫
-- 唯一 `{ ... }` 块定界下，续行仅在：(1) `(...)`/`[...]` 内；(2) 行尾为二元中缀符、`=`、`,`、`=>`；(3) 下一行首词元为 `|>` 时触发。
-- **无 ASI 悬挂免疫定理**：换行后紧接 `(`、`[`、`{`、前缀 `-` 或 `!` 时，上一条语句 100% 确定性终结，彻底消灭 Go/JS/Kotlin 经典换行粘连陷阱。
+1. **严格 ASCII 标识符（`ADR-071` 锁定）**：
+   - **`UpperIdent`**：严格匹配 ASCII 正则 `[A-Z][A-Za-z0-9]*`（PascalCase，禁止内部 `_`），独占公开/默认作用域的 `type`、`entity`、和类型变体构造子、`port` 与 `unit` 名称。
+   - **`_UpperIdent`**：严格匹配 `_[A-Z][A-Za-z0-9]*`（单个前导 `_`，总长度 $\ge 2$），静态表示模块私有（`ModulePrivate`）类型、实体、变体、端口或量纲。
+   - **`LowerIdent`**：严格匹配 `[a-z][a-z0-9_]*`（`snake_case`），用于字段、函数、方法、参数与局部绑定。
+   - **`_LowerIdent`**：严格匹配 `_[a-z][a-z0-9_]*`（单个前导 `_`，总长度 $\ge 2$），静态表示模块私有（`ModulePrivate`）函数、内部规则与辅助方法。
+   - **`Underscore` 通配符**：单个 `_`（长度 $= 1$）独占通配符模式与单占位符，不属于私有标识符。
+   - **硬拦截规则**：标识符位置出现任何非 ASCII 字符或双前导下划线 `__...` 均静态报错（`E-LEX-NON-ASCII-IDENT` / `E-LEX-INVALID-IDENT`）。
+2. **`ADR-071` 28 冻结关键字（零词法–句法反馈）**：
+   - **6 正交核心构造词**：`type`、`entity`、`fn`、`port`、`unit`、`use`。
+   - **可见性、绑定、控制流与循环词**：`pub`、`let`、`var`、`if`、`else`、`match`、`when`、`check`、`for`、`in`、`while`、`decreases`、`break`、`continue`。
+   - **契约、边界、舍入、租约、空洞与布尔字面量**：`always`、`keep`、`within`、`round`、`with_lease`、`decide`、`true`、`false`。
+   - 其中 `decide` 专用于未决类型化空洞表达式 `decide("reason")`，`when` 专用于 `match` 分支守卫，`break`/`continue` 仅限 `for`/`while` 循环体内（类型为 `Never` $\bot$，循环外使用报 `E-SYN-LOOP-CTRL-OUTSIDE-LOOP`）。完整记号枚举、词法模式与诊断映射以 [`tokens.json`](./ref/tokens.json) 为唯一机器可读真源。
+
+## 3. `;`、`/* */` 与永久封禁词法记号的一致性裁决
+
+与 [`tokens.json`](./ref/tokens.json) 及 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)（`N-03`）保持 100% 严格一致，消除历史上文档与词法表之间的全部矛盾：
+
+1. **分号 `;` 物理移除与硬封禁**：词法层不存在 `Semicolon` 记号（`semicolon_token: false`）；源码中出现 `;` 直接静态报错 `E-SYN-NO-SEMICOLON`，语句终结唯一由 §5 的 `FE-02` 确定性换行续行律裁决。
+2. **块注释 `/* */` 物理移除与单行注释唯一制**：词法层硬封禁 `/*` 块注释起始符（`E-LEX-NO-BLOCK-COMMENT`），全语言唯一使用 `//` 单行注释、`///` 项级文档注释与 `//!` 模块级文档注释，以无损旁路 Trivia 保留（内部同样受 §1 NFC、Stream-Safe $K \le 30$ 与 Bidi 预检约束）。
+3. **其余永久封禁词法记号**：`@`（`E-SYN-NO-AT-ATTR`）、`?.`（`E-SYN-FORBIDDEN-OPT-CHAIN`）、`loop`、`mut`、`struct`、`trait`、`impl`、`unsafe`、手写位宽 `u8..i128`、双模式 `:` 缩进块与尾随闭包。
+
+## 4. 数值、量纲与字符串字面量消歧规则
+
+1. **十进制整数、`DecLit` 与科学计数法 `SciLit`（Zone A/B 零原始浮点记号）**：
+   - 十进制整数 `IntLit` 匹配 `[0-9][0-9_]*`（禁止下划线位于末尾、小数点两侧或进制前缀之后）。
+   - **小数点三路消歧（至多 2 字节前瞻，零回溯）**：
+     - `IntLit` 紧接 `'.' [0-9]` $\to$ 精确十进制字面量 `DecLit`（Zone A/B 词法层无原始 `FloatLit` 记号，`raw_float_literal_token: false`；Zone C IEEE-754 `totalOrder` 浮点须经 `std.float.TotalF64` 显式构造）；
+     - `IntLit` 紧接 `'..'` 或 `'..='` $\to$ `IntLit + DotDot / DotDotEq`（区间运算符）；
+     - `IntLit` 紧接 `'.' [a-z_]` $\to$ `IntLit + Dot`（字面量后缀成员/方法调用，如 `10.abs()`）。
+   - **科学计数法 `SciLit`**：十进制 `IntLit` 与 `DecLit` 均支持指数后缀 `[eE][+-]?[0-9][0-9_]*`（如 `1e6`、`2.5e-3`、`6.022_140_76e23`），保持精确十进制表示，缺失有效指数数字报 `E-LEX-INVALID-EXPONENT`。
+2. **非十进制整数字面量（`0x` / `0b` / `0o`）**：
+   - 十六进制 `HexLit`（`0x[0-9A-Fa-f][0-9A-Fa-f_]*`）、二进制 `BinLit`（`0b[01][01_]*`）、八进制 `OctLit`（`0o[0-7][0-7_]*`）；前缀后缺失有效数字或出现越界数位报 `E-LEX-INVALID-RADIX-LIT`。
+   - 非十进制字面量不支持小数点与科学计数法指数后缀。
+3. **紧邻量纲字面量、`min` vs SI `m` 消歧与零 `!is_dec` 绕过律**：
+   - 数值字面量零空白紧邻 ASCII 字母后缀构成量纲字面量 `UnitLit` / `DurationLit`（如 `100USD`、`30ms`、`2.5km`、`5min`、`10m`）。
+   - **分钟 `min` 与 SI 米 `m` 严格消歧**：时长字面量 `DurationLit` 唯一允许 `ns|us|ms|s|min|h`（分钟固定写作 **`min`**，继续禁止模糊后缀 `1d`）；单字母 **`m`** 唯一保留给 SI 长度单位米（`mm`、`cm`、`m`、`km`），彻底消除时间分钟与长度米的词法冲突。
+   - **零 `!is_dec` 绕过强制不变量**：整数带量纲（`is_dec == false`）与小数带量纲（`is_dec == true`）必须通过**完全相同**的后缀白名单、量纲消歧与下划线合法性校验通道；严禁任何 `!is_dec` 条件分支跳过小数或整数路径的量纲与格式校验。
+4. **原始字符串 `r"..."`、字节字面量 `b"..."` 与插值三引号闭合锚定去缩进**：
+   - **原始字符串 `r"..."`**：支持 `r"..."` 与多定界 `r#"..."#`（按 `#` 计数单遍匹配），禁用反斜杠转义与 `{expr}` 插值，原样保留文本字节（仍受 §1 NFC / Stream-Safe / Bidi 约束）。
+   - **字节字面量 `b"..."`（及原始字节串 `br"..."`）**：限定为严格 ASCII 可打印字节与标准字节转义（`\n`、`\r`、`\t`、`\\`、`\"`、`\xHH`），静态产出 `Bytes` 字面量；出现非 ASCII 原始字符报 `E-LEX-NON-ASCII-BYTE-LIT`。
+   - **字符串插值模式栈**：常规字符串 `"..."` 与三引号多行文本 `"""..."""` 采用有限状态栈 `Normal ↔ Str ↔ Interp(brace_depth)`（见 [`tokens.json`](./ref/tokens.json) `lexer_modes`），仅计数 `{}` 括号平衡，**零词法–句法符号表反馈**。
+   - **跨插值闭合定界符锚定去缩进律（Closing-Delimiter-Anchored Dedent）**：三引号 `"""..."""` 的公共缩进基准列数 $c$ 唯一锚定于**最终闭合 `"""` 所在行的前导空格数**。无论文本内部是否包含单行或跨行 `{expr}` 插值，全部文本分段（`StrStart`、`StrMid`、`StrEnd`）均统一以该最终闭合 `"""` 行的列数 $c$ 执行双射去缩进（插值表达式内部的换行缩进独立于文本去缩进基准）；禁止混用 `\t` 与空格，任意非空文本行前导空格少于 $c$ 报 `E-LEX-DEDENT-UNDERFLOW`。
+
+## 5. `FE-02` 无分号续行律与无 ASI 悬挂算符免疫
+
+在全语言唯一 `{ ... }` 块定界与零 `;` 契约下（扩展自 [ADR-057](../adr/ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md) 并在 `ADR-071` 中显式纳入成员链续行），物理换行仅在满足以下 **4 条确定性续行条件**之一时被抑制（不产出语句终结 `Newline`）：
+
+1. **括号抑换行律**：位于 `(...)` 或 `[...]` 内部的所有换行符均被抑制。
+2. **行尾算符续行律**：当前行最后一个非注释有效词元为二元中缀运算符、`=`、`<-`、`+=`、`-=`、`,`、`=>` 或 `|>`。
+3. **行首管道续行律**：下一行首个非空白非注释词元为 `|>`。
+4. **行首成员/方法链续行律（`ADR-071` 显式扩展）**：当前行最后一个有效词元可作为后缀接收者（标识符、字面量、`)`、`]`、`}`），且下一行首个非空白非注释词元为 `.` 时，自动续接为同一逻辑表达式，原生支持多行方法链：
+   ```gift
+   queue
+     .pushed(a)
+     .filtered(x => x > 0)
+   ```
+   该规则与行尾二元算符续行正交共存，且不干扰独立表达式起始位的枚举点缀缩写 `.Variant`。
+
+**无 ASI 悬挂算符免疫定理**：除上述 4 条确定性续行条件外，任意换行后若下一行首词元为 `(`、`[`、`{`、前缀 `-` 或 `!`，上一条语句 100% 确定性终结，彻底消除 Go/JS/Kotlin 经典换行粘连与隐式分号插入（ASI）缺陷。
 
 ## 知识图谱关联边
 - `[depends_on]` $\to$ [总纲 SPEC-CONST-00](./00_CONSTITUTION_AND_NUMBERS.md)
+- `[refines]` $\to$ [tokens.json 词法记号真源](./ref/tokens.json)
+- `[refines]` $\to$ [ADR-057 FE-02 确定性续行律](../adr/ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md)
+- `[supports]` $\to$ [SPEC-M2 句法结构与无损 CST](./M2_SYNTAX_CST_FMT.md)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/frontend/unified_lexer.rs`

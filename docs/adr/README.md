@@ -2,7 +2,7 @@
 
 本目录维护 Gift 项目现行生效的架构决策记录（Architecture Decision Records, ADR）。新增或修订 ADR 须使用 [`ADR-000_TEMPLATE.md`](./ADR-000_TEMPLATE.md)；历史裁决 `ADR-001..ADR-055` 的代际划分与取代链见 [`ADR_LINEAGE_MASTER.md`](./ADR_LINEAGE_MASTER.md)。
 
-## 现行生效 ADR 索引（15 份：`ADR-056..ADR-070`）
+## 现行生效 ADR 索引（16 份：`ADR-056..ADR-071`）
 
 | 编号 | 文件名 | 裁决主题 | 代际 | 状态 |
 | :--- | :--- | :--- | :---: | :---: |
@@ -21,3 +21,4 @@
 | `ADR-068` | [`ADR-068_SINGLE_SURFACE_NO_LEGACY.md`](./ADR-068_SINGLE_SURFACE_NO_LEGACY.md) | 单一表层语法原则与历史兼容层剥离 | Gen 6 | `accepted` |
 | `ADR-069` | [`ADR-069_WORLD_STANDARD_UNIFICATION_AND_LEGACY_DISPOSITION.md`](./ADR-069_WORLD_STANDARD_UNIFICATION_AND_LEGACY_DISPOSITION.md) | 跨规范统一收敛与历史资产处置方案 | Gen 6 | `accepted` |
 | `ADR-070` | [`ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md`](./ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) | 历史兼容模块退役完成与实现阶段准入裁决 | Gen 6 | `accepted` |
+| `ADR-071` | [`ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`](./ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) | 极简正交表层文法、零语义重载契约与 16 单元闭环锁定 | Gen 6 | `accepted` |

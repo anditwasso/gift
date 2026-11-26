@@ -1,221 +1,166 @@
-// ============================================================================
-// Gift v2.4+ Self-Hosting Crucible #3: Risk Rule Engine
-// Conformance: ADR-063 / ADR-064 / ADR-065 (`port` + `within` deadlines,
-//              reentrancy guard validation, exhaustive `match` decisioning,
-//              `Vault(k: v)` constructors, `[k: v]`/`[:]`, `<-`/`+=`/`-=`,
-//              `check ... within ... else { Never }`, bounded `for ... in`)
-// ============================================================================
+// Self-Host Crucible #6: Risk Rule Engine (ADR-071 Unified Syntax)
+// Demonstrates: real non-vacuous reentrancy & penalty invariants inside `entity RiskEngine`,
+// algebraic `Verdict`, `SanctionTier`, `RiskRule`, and `RiskError` sum types (zero string tags),
+// `with_lease` scoped reentrancy guard, `when` match guards, `within` Zone C timeouts, `Outcome<T, E>`.
 
+type Verdict =
+  | Allow
+  | Review(reason: Text)
+  | Escalate(reason: Text)
+  | Block(reason: Text)
 
-unit RiskContext(
-  account_id: Str,
+type SanctionTier =
+  | Clear
+  | Watchlist
+  | HardBlock
+
+type RiskRule =
+  | Aml
+  | Kyc
+  | Sanction
+  | Velocity
+  | Custom(weight: Int)
+
+type RiskError =
+  | ReentrantEvaluation(depth: Int)
+  | GuardLocked
+  | InvalidAmount(amount: Int)
+  | NegativeRiskScore(score: Int)
+  | ScoreLimitExceeded(score: Int, limit: Int)
+  | OracleFailed(reason: Text)
+
+type RiskContext = {
+  account_id: Text,
   tx_amount: Int,
   base_score: Int,
-  reentrancy_depth: Int,
-  locked: Bool,
-)
+  always tx_amount > 0 && base_score >= 0,
+}
 
-
-unit RuleVerdict(
-  account_id: Str,
-  action: Str,
-  passed: Bool,
+type RuleVerdict = {
+  account_id: Text,
+  verdict: Verdict,
   penalty: Int,
-  reason: Str,
   guard_released: Bool,
-)
-
-
-// Zone C external ports with mandatory `within` timeout budgets
-port fetch_risk_score(account_id: Str) -> Int within 250ms
-port query_sanction_tier(account_id: Str) -> Str within 150ms
-port record_risk_decision(account_id: Str, action: Str, penalty: Int) -> () within 100ms
-port halt_pipeline(code: Str, reason: Str) -> Never
-
-
-// Risk engine safety invariants
-always reentrancy_guard_balanced {
-  true
+  always penalty >= 0,
 }
 
-
-keep penalty_monotonic_non_negative {
-  true
+type GuardLease = {
+  account_id: Text,
+  depth: Int,
+  always depth == 1,
 }
 
-
-never reentrant_evaluation_allowed {
-  false
+port RiskOracle {
+  fn fetch_risk_score(account_id: Text) -> Outcome<Int, RiskError>
+  fn query_sanction_tier(account_id: Text) -> Outcome<SanctionTier, RiskError>
+  fn record_decision(
+    account_id: Text,
+    verdict: Verdict,
+    penalty: Int,
+  ) -> Outcome<(), RiskError>
 }
 
+entity RiskEngine {
+  reentrancy_depth: Int = 0
+  locked: Bool = false
+  last_penalty: Int = 0
+  evaluations: Int = 0
 
-// FE-04 module-private helper: compute penalty increment from validated score
-decide _score_penalty(score: Int) -> Int {
-  when score >= 90 {
-    70
-  } else when score >= 75 {
-    45
-  } else when score >= 50 {
-    20
-  } else {
-    0
-  }
-}
+  // Non-vacuous reentrancy balance, penalty non-negativity, and monotonic evaluation count
+  always reentrancy_depth == 0 || reentrancy_depth == 1
+  always locked == (reentrancy_depth == 1)
+  always last_penalty >= 0 && evaluations >= 0
+  keep evaluations >= old(evaluations)
+  never reentrancy_depth > 1
 
-
-// FE-04 module-private helper: map accumulated penalty + sanction tier to action tag
-decide _classify_action(penalty: Int, sanction_tier: Str) -> Str {
-  when sanction_tier == "HARD_BLOCK" {
-    "BLOCK"
-  } else when penalty >= 80 {
-    "BLOCK"
-  } else when penalty >= 50 {
-    "ESCALATE"
-  } else when penalty >= 20 {
-    "REVIEW"
-  } else {
-    "ALLOW"
-  }
-}
-
-
-// Public risk rule evaluation pipeline with reentrancy guard, `within` deadlines,
-// bounded rule loop, and exhaustive `match` decisioning
-decide evaluate_risk_rules(
-  ctx: RiskContext,
-  rules: List<Str>,
-  score_limit: Int,
-) -> RuleVerdict within 500ms round half_up {
-  // 1. Fail-closed reentrancy guard validation
-  check ctx.reentrancy_depth == 0 else {
-    halt_pipeline("E-SEC-REENTRANCY", "nested reentrant risk evaluation forbidden")
-  }
-  check !ctx.locked else {
-    halt_pipeline("E-SEC-GUARD-LOCKED", "risk context lock already acquired")
-  }
-  check ctx.tx_amount > 0 else {
-    halt_pipeline("E-INV-INVALID-AMOUNT", "transaction amount must be positive")
-  }
-
-
-  // Acquire local reentrancy guard state via explicit `<-` / `+=` transitions
-  bind guard = RiskContext(
-    account_id: ctx.account_id,
-    tx_amount: ctx.tx_amount,
-    base_score: ctx.base_score,
-    reentrancy_depth: ctx.reentrancy_depth,
-    locked: false,
-  )
-  guard.locked <- true
-  guard.reentrancy_depth += 1
-
-
-  bind critical_rules = Set(["AML", "KYC", "SANCTION", "VELOCITY"])
-  bind rule_weights = [
-    "AML": 25,
-    "KYC": 15,
-    "SANCTION": 50,
-    "VELOCITY": 10,
-  ]
-
-
-  bind live_score = fetch_risk_score(guard.account_id)
-  bind sanction_tier = query_sanction_tier(guard.account_id)
-
-
-  check live_score >= 0 within 50ms else {
-    halt_pipeline("E-SEC-TAINT-SCORE", "negative risk score rejected at Zone C boundary")
-  }
-  check live_score <= score_limit within 50ms else {
-    halt_pipeline("E-VER-SCORE-LIMIT", "live risk score exceeded hard threshold")
-  }
-
-
-  bind verdict = RuleVerdict(
-    account_id: guard.account_id,
-    action: "ALLOW",
-    passed: true,
-    penalty: _score_penalty(live_score),
-    reason: "ok",
-    guard_released: false,
-  )
-
-
-  // 2. Bounded rule evaluation loop with per-iteration `within` check
-  for rule in rules within 64 {
-    check guard.reentrancy_depth == 1 within 20ms else {
-      halt_pipeline("E-SEC-REENTRANCY-DRIFT", "reentrancy depth mutated during loop")
+  fn _acquire_guard(account_id: Text) -> Outcome<GuardLease, RiskError> {
+    check reentrancy_depth == 0 else {
+      Err(.ReentrantEvaluation(depth: reentrancy_depth))?
     }
+    check !locked else { Err(.GuardLocked)? }
+    locked <- true
+    reentrancy_depth += 1
+    Ok(GuardLease(account_id: account_id, depth: reentrancy_depth))
+  }
 
+  fn _release_guard() {
+    reentrancy_depth -= 1
+    locked <- false
+  }
 
-    when critical_rules.contains(rule) {
-      match rule {
-        "SANCTION" => {
-          verdict.penalty += 50
-        },
-        "AML" => {
-          verdict.penalty += 25
-        },
-        "KYC" => {
-          verdict.penalty += 15
-        },
-        "VELOCITY" => {
-          verdict.penalty += 10
-        },
-        _ => {
-          verdict.penalty += 5
-        },
+  fn _score_penalty(score: Int) -> Int {
+    if score >= 90 {
+      70
+    } else if score >= 75 {
+      45
+    } else if score >= 50 {
+      20
+    } else {
+      0
+    }
+  }
+
+  fn _classify_verdict(penalty: Int, tier: SanctionTier) -> Verdict {
+    match tier {
+      .HardBlock => .Block(reason: "sanction_hard_block")
+      _ when penalty >= 80 => .Block(reason: "policy_hard_block")
+      _ when penalty >= 50 => .Escalate(reason: "compliance_escalation_required")
+      _ when penalty >= 20 => .Review(reason: "manual_review_queued")
+      .Watchlist => .Review(reason: "watchlist_account")
+      .Clear => .Allow
+    }
+  }
+
+  fn evaluate_risk_rules(
+    ctx: RiskContext,
+    rules: List<RiskRule>,
+    score_limit: Int,
+  ) -> Outcome<RuleVerdict, RiskError> {
+    check ctx.tx_amount > 0 else { Err(.InvalidAmount(amount: ctx.tx_amount))? }
+
+    with_lease guard = _acquire_guard(ctx.account_id)? {
+      let live_score = within 250ms {
+        RiskOracle.fetch_risk_score(guard.account_id)
+      }?
+      let sanction_tier = within 150ms {
+        RiskOracle.query_sanction_tier(guard.account_id)
+      }?
+
+      check live_score >= 0 else { Err(.NegativeRiskScore(score: live_score))? }
+      check live_score <= score_limit else {
+        Err(.ScoreLimitExceeded(score: live_score, limit: score_limit))?
       }
+
+      var penalty = _score_penalty(live_score)
+      for rule in rules {
+        match rule {
+          .Sanction => penalty += 50
+          .Aml => penalty += 25
+          .Kyc => penalty += 15
+          .Velocity => penalty += 10
+          .Custom(w) when w > 0 => penalty += w
+          .Custom(_) => penalty += 0
+        }
+        if penalty >= 80 {
+          break
+        }
+      }
+
+      let final_verdict = _classify_verdict(penalty, sanction_tier)
+      last_penalty <- penalty
+      evaluations += 1
+
+      within 100ms {
+        RiskOracle.record_decision(guard.account_id, final_verdict, penalty)
+      }?
+
+      _release_guard()
+      Ok(RuleVerdict(
+        account_id: guard.account_id,
+        verdict: final_verdict,
+        penalty: penalty,
+        guard_released: !locked,
+      ))
     }
-
-
-    when verdict.penalty >= 80 {
-      verdict.passed <- false
-      verdict.action <- "BLOCK"
-      verdict.reason <- "critical_penalty_threshold"
-      break
-    }
   }
-
-
-  // 3. Exhaustive `match` final decision synthesis
-  bind decision_tag = _classify_action(verdict.penalty, sanction_tier)
-  match decision_tag {
-    "ALLOW" => {
-      verdict.action <- "ALLOW"
-      verdict.passed <- true
-      verdict.reason <- "cleared_all_rules"
-    },
-    "REVIEW" => {
-      verdict.action <- "REVIEW"
-      verdict.passed <- true
-      verdict.reason <- "manual_review_queued"
-    },
-    "ESCALATE" => {
-      verdict.action <- "ESCALATE"
-      verdict.passed <- false
-      verdict.reason <- "compliance_escalation_required"
-    },
-    "BLOCK" => {
-      verdict.action <- "BLOCK"
-      verdict.passed <- false
-      verdict.reason <- "policy_hard_block"
-    },
-    _ => {
-      halt_pipeline("E-TYP-UNREACHABLE-ACTION", "unexpected decision tag")
-    },
-  }
-
-
-  // 4. Release reentrancy guard before returning verdict
-  guard.reentrancy_depth -= 1
-  guard.locked <- false
-  check guard.reentrancy_depth == 0 else {
-    halt_pipeline("E-SEC-GUARD-UNBALANCED", "reentrancy guard failed to return to zero")
-  }
-  verdict.guard_released <- true
-
-
-  record_risk_decision(verdict.account_id, verdict.action, verdict.penalty)
-  verdict
 }

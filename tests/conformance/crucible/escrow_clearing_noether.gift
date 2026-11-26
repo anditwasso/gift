@@ -1,42 +1,57 @@
 // Self-Host Crucible #3: Multi-Party Escrow Clearing with Units, Taint, Conservation & Timeout
-// Demonstrates: `unit USD`, `always`/`keep`/`never`, `_` private helper, `Untrusted<USD>`,
-// `check ... else`, `round(..., HalfEven)`, `within 3s`, and Track E invariant-closed port call.
+// Unified ADR-071 Syntax: `use`, `unit USD`, `type`, `entity`, `port`, `fn`, `let`, `if`/`else`,
+// `always`/`keep`/`never`, `Untrusted<USD>`, `round(..., HalfEven)`, `within 3s`, `Outcome<T, E>`.
+
+use std.decimal.HalfEven
+use std.security.Untrusted
 
 unit USD
 
-port Ledger {
-  record_tx(from: Text, to: Text, amt: USD) -> Result<Text, Text>
-}
-
-EscrowStatus {
+type EscrowStatus =
   | Open
   | Closed
+
+type EscrowError =
+  | EscrowClosed
+  | NonPositiveAmount
+  | InsufficientFunds(available: USD, required: USD)
+  | LedgerRejected(reason: Text)
+
+port Ledger {
+  fn record_tx(from: Text, to: Text, amt: USD) -> Outcome<Text, EscrowError>
 }
 
-Escrow {
+entity Escrow {
   owner: Text
-  buyer = 100USD
-  seller = 0USD
-  fee = 0USD
+  buyer: USD = 100USD
+  seller: USD = 0USD
+  fee: USD = 0USD
   status: EscrowStatus = .Open
 
   always buyer >= 0USD && seller >= 0USD && fee >= 0USD
   keep buyer + seller + fee == old(buyer) + old(seller) + old(fee)
   never status == .Closed && buyer > 0USD
 
-  _calc_fee(amt) = round(amt * 1 / 100, HalfEven)
+  fn _calc_fee(amt: USD) -> USD {
+    round(amt * 1 / 100, HalfEven)
+  }
 
-  settle(raw_amt: Untrusted<USD>) -> Result<Text, Text> {
-    amt = verify_positive(raw_amt)?
-    check status == .Open else { Err("E-ESCROW-CLOSED")? }
-    cut = _calc_fee(amt)
-    check 0USD < amt + cut <= buyer else { Err("E-ESCROW-INSUFFICIENT")? }
+  fn settle(raw_amt: Untrusted<USD>) -> Outcome<Text, EscrowError> {
+    let amt = verify_positive(raw_amt)?
+    check status == .Open else { Err(.EscrowClosed)? }
+    let cut = _calc_fee(amt)
+    let total_debit = amt + cut
+    check 0USD < total_debit && total_debit <= buyer else {
+      Err(.InsufficientFunds(available: buyer, required: total_debit))?
+    }
 
-    buyer -= amt + cut
+    buyer -= total_debit
     seller += amt
     fee += cut
-    status <- when buyer == 0USD { .Closed } else { .Open }
+    status <- if buyer == 0USD { .Closed } else { .Open }
 
-    within 3s { Ledger.record_tx(from: owner, to: "seller", amt) }
+    within 3s {
+      Ledger.record_tx(from: owner, to: "seller", amt: amt)
+    }
   }
 }
