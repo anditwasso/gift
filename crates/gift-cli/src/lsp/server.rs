@@ -8,7 +8,7 @@
 //! - Strictly deterministic `BTreeMap` document store (zero `HashMap`)
 //! - Real `Content-Length: N\r\n\r\n` LSP framing over any `BufRead`/`Write`
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, Write};
 use std::str::FromStr;
 
@@ -55,10 +55,877 @@ impl LspDiagnostic {
 /// Pluggable diagnostic checker signature for `LspServer`.
 pub type DocumentCheckFn = fn(&str) -> Vec<LspDiagnostic>;
 
-/// Stateful JSON-RPC 2.0 Language Server for Gift v1.
+// ============================================================================
+// Function-Body-Level Incremental Query Graph & Early-Cutoff Database
+// ============================================================================
+
+/// Deterministic telemetry counters for `IncrementalLspDb`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IncrementalMetrics {
+    /// Number of updates that preserved `interface_digest` and skipped downstream rechecks.
+    pub early_cutoff_hits: u64,
+    /// Number of cache hits (exact document reuse and unchanged function-body reuse).
+    pub cache_hits: u64,
+    /// Number of function-body-level incremental rechecks performed.
+    pub incremental_rechecks: u64,
+    /// Number of full document rechecks performed (initial open or interface change).
+    pub full_rechecks: u64,
+    /// Number of downstream dependent module rechecks triggered by interface changes.
+    pub downstream_rechecks: u64,
+}
+
+/// Per-document deterministic query-graph state tracked by `IncrementalLspDb`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentQueryState {
+    pub uri: String,
+    pub revision: u64,
+    pub content_digest: u64,
+    pub interface_digest: u64,
+    pub fn_body_digests: BTreeMap<String, u64>,
+    pub cached_diagnostics: Vec<LspDiagnostic>,
+    pub fn_diagnostics: BTreeMap<String, Vec<LspDiagnostic>>,
+    pub top_level_diagnostics: Vec<LspDiagnostic>,
+    pub source: String,
+    pub structure_balanced: bool,
+}
+
+/// Result returned by `IncrementalLspDb::update_document_incremental`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncrementalUpdateOutcome {
+    pub uri: String,
+    pub revision: u64,
+    pub interface_digest: u64,
+    pub early_cutoff: bool,
+    pub cache_hit: bool,
+    pub changed_functions: Vec<String>,
+    pub rechecked_dependents: Vec<String>,
+    pub diagnostics: Vec<LspDiagnostic>,
+}
+
+#[derive(Debug, Clone)]
+struct ExtractedFunction {
+    name: String,
+    start_line: usize,
+    end_line: usize,
+    full_source: String,
+    body_digest: u64,
+}
+
+#[derive(Debug, Clone)]
+struct DocumentStructure {
+    interface_digest: u64,
+    fn_body_digests: BTreeMap<String, u64>,
+    functions: Vec<ExtractedFunction>,
+    non_fn_header: String,
+    non_fn_header_lines: usize,
+    declared_module: Option<String>,
+    imported_modules: BTreeSet<String>,
+    balanced: bool,
+}
+
+fn deterministic_digest_u64(domain: &[u8], payload: &[u8]) -> u64 {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(domain);
+    hasher.update(&(payload.len() as u64).to_le_bytes());
+    hasher.update(payload);
+    let hash = hasher.finalize();
+    let bytes = hash.as_bytes();
+    u64::from_le_bytes([
+        bytes[0], bytes[1], bytes[2], bytes[3],
+        bytes[4], bytes[5], bytes[6], bytes[7],
+    ])
+}
+
+fn push_interface_token(buf: &mut Vec<u8>, tok: &[u8]) {
+    if !tok.is_empty() {
+        if !buf.is_empty() {
+            buf.push(b' ');
+        }
+        buf.extend_from_slice(tok);
+    }
+}
+
+fn is_scan_ident_start(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_'
+}
+
+fn is_scan_ident_continue(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn skip_ws_and_comments(
+    bytes: &[u8],
+    mut i: usize,
+    mut line: usize,
+    balanced: &mut bool,
+) -> (usize, usize) {
+    let len = bytes.len();
+    while i < len {
+        let ch = bytes[i];
+        if ch.is_ascii_whitespace() {
+            if ch == b'\n' {
+                line += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if ch == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if ch == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            let mut depth = 1usize;
+            i += 2;
+            while i < len && depth > 0 {
+                if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    if bytes[i] == b'\n' {
+                        line += 1;
+                    }
+                    i += 1;
+                }
+            }
+            if depth > 0 {
+                *balanced = false;
+            }
+            continue;
+        }
+        break;
+    }
+    (i, line)
+}
+
+fn skip_string_literal(bytes: &[u8], start: usize, mut line: usize) -> (usize, usize) {
+    let len = bytes.len();
+    let mut i = start + 1;
+    while i < len {
+        let c = bytes[i];
+        if c == b'\\' {
+            i = (i + 2).min(len);
+            continue;
+        }
+        if c == b'"' {
+            return (i + 1, line);
+        }
+        if c == b'\n' {
+            line += 1;
+        }
+        i += 1;
+    }
+    (len, line)
+}
+
+fn scan_module_root_ident(src: &str, mut i: usize, mut line: usize, balanced: &mut bool) -> Option<String> {
+    let bytes = src.as_bytes();
+    (i, line) = skip_ws_and_comments(bytes, i, line, balanced);
+    let _ = line;
+    if i < bytes.len() && is_scan_ident_start(bytes[i]) {
+        let start = i;
+        while i < bytes.len() && is_scan_ident_continue(bytes[i]) {
+            i += 1;
+        }
+        Some(src[start..i].to_string())
+    } else {
+        None
+    }
+}
+
+/// Extracts the deterministic top-level interface fingerprint and per-function body digests.
+fn extract_document_structure(src: &str) -> DocumentStructure {
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+    let mut i: usize = 0;
+    let mut line: usize = 0;
+    let mut brace_depth: usize = 0;
+    let mut balanced = true;
+
+    let mut interface_tokens: Vec<u8> = Vec::with_capacity(src.len().min(4096));
+    let mut functions: Vec<ExtractedFunction> = Vec::new();
+    let mut fn_body_digests: BTreeMap<String, u64> = BTreeMap::new();
+    let mut fn_name_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut declared_module: Option<String> = None;
+    let mut imported_modules: BTreeSet<String> = BTreeSet::new();
+
+    let mut non_fn_header = String::new();
+    let mut non_fn_cursor: usize = 0;
+    let mut pending_pub: Option<(usize, usize)> = None;
+
+    while i < len {
+        let (next_i, next_line) = skip_ws_and_comments(bytes, i, line, &mut balanced);
+        i = next_i;
+        line = next_line;
+        if i >= len {
+            break;
+        }
+
+        let ch = bytes[i];
+
+        if ch == b'"' {
+            pending_pub = None;
+            let str_start = i;
+            let (str_end, new_line) = skip_string_literal(bytes, i, line);
+            push_interface_token(&mut interface_tokens, &bytes[str_start..str_end]);
+            i = str_end;
+            line = new_line;
+            continue;
+        }
+
+        if ch == b'{' {
+            pending_pub = None;
+            brace_depth += 1;
+            push_interface_token(&mut interface_tokens, b"{");
+            i += 1;
+            continue;
+        }
+
+        if ch == b'}' {
+            pending_pub = None;
+            if let Some(d) = brace_depth.checked_sub(1) {
+                brace_depth = d;
+            } else {
+                balanced = false;
+            }
+            push_interface_token(&mut interface_tokens, b"}");
+            i += 1;
+            continue;
+        }
+
+        if is_scan_ident_start(ch) {
+            let tok_start = i;
+            let tok_line = line;
+            while i < len && is_scan_ident_continue(bytes[i]) {
+                i += 1;
+            }
+            let ident = &src[tok_start..i];
+
+            if brace_depth == 0 && ident == "pub" {
+                push_interface_token(&mut interface_tokens, b"pub");
+                pending_pub = Some((tok_start, tok_line));
+                continue;
+            }
+
+            if brace_depth == 0 && (ident == "module" || ident == "use") {
+                pending_pub = None;
+                push_interface_token(&mut interface_tokens, ident.as_bytes());
+                let mut peek_balanced = balanced;
+                if let Some(root) = scan_module_root_ident(src, i, line, &mut peek_balanced) {
+                    if ident == "module" && declared_module.is_none() {
+                        declared_module = Some(root);
+                    } else if ident == "use" {
+                        imported_modules.insert(root);
+                    }
+                }
+                continue;
+            }
+
+            if brace_depth == 0 && (ident == "fn" || ident == "decide") {
+                let (fn_start_byte, fn_start_line) = pending_pub.take().unwrap_or((tok_start, tok_line));
+                push_interface_token(&mut interface_tokens, ident.as_bytes());
+
+                let (name_i, name_line) = skip_ws_and_comments(bytes, i, line, &mut balanced);
+                i = name_i;
+                line = name_line;
+
+                if i < len && is_scan_ident_start(bytes[i]) {
+                    let name_start = i;
+                    while i < len && is_scan_ident_continue(bytes[i]) {
+                        i += 1;
+                    }
+                    let raw_fn_name = src[name_start..i].to_string();
+                    push_interface_token(&mut interface_tokens, raw_fn_name.as_bytes());
+
+                    // Scan signature tokens up to opening `{` of the function body
+                    let mut found_body_open = false;
+                    while i < len {
+                        let (sig_i, sig_line) = skip_ws_and_comments(bytes, i, line, &mut balanced);
+                        i = sig_i;
+                        line = sig_line;
+                        if i >= len {
+                            break;
+                        }
+                        let sc = bytes[i];
+                        if sc == b'{' {
+                            push_interface_token(&mut interface_tokens, b"{");
+                            found_body_open = true;
+                            i += 1;
+                            break;
+                        }
+                        if sc == b';' {
+                            push_interface_token(&mut interface_tokens, b";");
+                            i += 1;
+                            break;
+                        }
+                        if sc == b'"' {
+                            let s0 = i;
+                            let (s1, nl) = skip_string_literal(bytes, i, line);
+                            push_interface_token(&mut interface_tokens, &bytes[s0..s1]);
+                            i = s1;
+                            line = nl;
+                            continue;
+                        }
+                        let s0 = i;
+                        if is_scan_ident_start(sc) {
+                            while i < len && is_scan_ident_continue(bytes[i]) {
+                                i += 1;
+                            }
+                        } else {
+                            i += 1;
+                        }
+                        push_interface_token(&mut interface_tokens, &bytes[s0..i]);
+                    }
+
+                    if found_body_open {
+                        let body_start_byte = i;
+                        let mut local_depth: usize = 1;
+                        let mut body_end_byte: Option<usize> = None;
+
+                        while i < len && local_depth > 0 {
+                            let bc = bytes[i];
+                            if bc == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+                                i += 2;
+                                while i < len && bytes[i] != b'\n' {
+                                    i += 1;
+                                }
+                                continue;
+                            }
+                            if bc == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                                let mut cdepth = 1usize;
+                                i += 2;
+                                while i < len && cdepth > 0 {
+                                    if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                                        cdepth += 1;
+                                        i += 2;
+                                    } else if bytes[i] == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
+                                        cdepth -= 1;
+                                        i += 2;
+                                    } else {
+                                        if bytes[i] == b'\n' {
+                                            line += 1;
+                                        }
+                                        i += 1;
+                                    }
+                                }
+                                if cdepth > 0 {
+                                    balanced = false;
+                                }
+                                continue;
+                            }
+                            if bc == b'"' {
+                                let (s1, nl) = skip_string_literal(bytes, i, line);
+                                i = s1;
+                                line = nl;
+                                continue;
+                            }
+                            if bc == b'\n' {
+                                line += 1;
+                                i += 1;
+                                continue;
+                            }
+                            if bc == b'{' {
+                                local_depth += 1;
+                                i += 1;
+                                continue;
+                            }
+                            if bc == b'}' {
+                                local_depth -= 1;
+                                if local_depth == 0 {
+                                    body_end_byte = Some(i);
+                                    i += 1;
+                                    break;
+                                }
+                                i += 1;
+                                continue;
+                            }
+                            i += 1;
+                        }
+
+                        if let Some(body_end) = body_end_byte {
+                            let fn_end_byte = i;
+                            let fn_end_line = line;
+                            push_interface_token(&mut interface_tokens, b"}");
+
+                            if fn_start_byte >= non_fn_cursor {
+                                non_fn_header.push_str(&src[non_fn_cursor..fn_start_byte]);
+                            }
+                            non_fn_cursor = fn_end_byte;
+
+                            let body_digest = deterministic_digest_u64(
+                                b"gift.lsp.fn_body.v1",
+                                &bytes[body_start_byte..body_end],
+                            );
+                            let count = fn_name_counts.entry(raw_fn_name.clone()).or_insert(0);
+                            let key = if *count == 0 {
+                                raw_fn_name
+                            } else {
+                                format!("{raw_fn_name}#{count}")
+                            };
+                            *count += 1;
+
+                            fn_body_digests.insert(key.clone(), body_digest);
+                            functions.push(ExtractedFunction {
+                                name: key,
+                                start_line: fn_start_line,
+                                end_line: fn_end_line,
+                                full_source: src[fn_start_byte..fn_end_byte].to_string(),
+                                body_digest,
+                            });
+                        } else {
+                            balanced = false;
+                            push_interface_token(&mut interface_tokens, b"<UNCLOSED_FN_BODY>");
+                        }
+                    }
+                    continue;
+                }
+                continue;
+            }
+
+            pending_pub = None;
+            push_interface_token(&mut interface_tokens, ident.as_bytes());
+            continue;
+        }
+
+        // Punctuation / operator / numeric byte
+        pending_pub = None;
+        let p_start = i;
+        i += 1;
+        push_interface_token(&mut interface_tokens, &bytes[p_start..i]);
+    }
+
+    if brace_depth != 0 {
+        balanced = false;
+        push_interface_token(&mut interface_tokens, b"<UNBALANCED_TOP_LEVEL>");
+    }
+
+    if non_fn_cursor < len {
+        non_fn_header.push_str(&src[non_fn_cursor..len]);
+    }
+    let trimmed_header = non_fn_header.trim();
+    let (clean_header, header_lines) = if trimmed_header.is_empty() {
+        (String::new(), 0usize)
+    } else {
+        let mut h = trimmed_header.to_string();
+        h.push('\n');
+        let lines = h.lines().count();
+        (h, lines)
+    };
+
+    let interface_digest = deterministic_digest_u64(b"gift.lsp.interface.v1", &interface_tokens);
+
+    DocumentStructure {
+        interface_digest,
+        fn_body_digests,
+        functions,
+        non_fn_header: clean_header,
+        non_fn_header_lines: header_lines,
+        declared_module,
+        imported_modules,
+        balanced,
+    }
+}
+
+fn partition_diagnostics(
+    full_diags: Vec<LspDiagnostic>,
+    functions: &[ExtractedFunction],
+) -> (Vec<LspDiagnostic>, BTreeMap<String, Vec<LspDiagnostic>>) {
+    let mut top_level = Vec::new();
+    let mut by_fn: BTreeMap<String, Vec<LspDiagnostic>> = BTreeMap::new();
+    for f in functions {
+        by_fn.entry(f.name.clone()).or_default();
+    }
+
+    for diag in full_diags {
+        if let Some(owner) = functions
+            .iter()
+            .find(|f| diag.line >= f.start_line && diag.line <= f.end_line)
+        {
+            by_fn
+                .entry(owner.name.clone())
+                .or_default()
+                .push(LspDiagnostic::new(
+                    diag.line - owner.start_line,
+                    diag.col,
+                    diag.code,
+                    diag.message,
+                ));
+        } else {
+            top_level.push(diag);
+        }
+    }
+
+    (top_level, by_fn)
+}
+
+fn materialize_diagnostics(
+    top_level: &[LspDiagnostic],
+    fn_diags: &BTreeMap<String, Vec<LspDiagnostic>>,
+    functions: &[ExtractedFunction],
+) -> Vec<LspDiagnostic> {
+    let mut out = top_level.to_vec();
+    for f in functions {
+        if let Some(rel_list) = fn_diags.get(&f.name) {
+            for rel in rel_list {
+                out.push(LspDiagnostic::new(
+                    f.start_line + rel.line,
+                    rel.col,
+                    rel.code.clone(),
+                    rel.message.clone(),
+                ));
+            }
+        }
+    }
+    out.sort_by(|a, b| {
+        (a.line, a.col, &a.code, &a.message).cmp(&(b.line, b.col, &b.code, &b.message))
+    });
+    out
+}
+
+fn check_single_function(
+    check_fn: DocumentCheckFn,
+    non_fn_header: &str,
+    non_fn_header_lines: usize,
+    func: &ExtractedFunction,
+) -> Vec<LspDiagnostic> {
+    if non_fn_header_lines == 0 {
+        return (check_fn)(&func.full_source);
+    }
+    let mut snippet = String::with_capacity(non_fn_header.len() + func.full_source.len());
+    snippet.push_str(non_fn_header);
+    snippet.push_str(&func.full_source);
+    (check_fn)(&snippet)
+        .into_iter()
+        .filter(|d| d.line >= non_fn_header_lines)
+        .map(|d| {
+            LspDiagnostic::new(
+                d.line - non_fn_header_lines,
+                d.col,
+                d.code,
+                d.message,
+            )
+        })
+        .collect()
+}
+
+/// Deterministic function-body-level incremental query graph & Early-Cutoff LSP database.
+///
+/// Uses strictly ordered `BTreeMap` / `BTreeSet` storage (zero `HashMap` / `HashSet`).
+pub struct IncrementalLspDb {
+    documents: BTreeMap<String, DocumentQueryState>,
+    /// Reverse dependency adjacency: `provider_uri -> BTreeSet<dependent_uri>`.
+    dependents: BTreeMap<String, BTreeSet<String>>,
+    /// Forward dependency adjacency: `dependent_uri -> BTreeSet<provider_uri>`.
+    dependencies: BTreeMap<String, BTreeSet<String>>,
+    /// Module name -> URI index for automatic `use <module>` dependency wiring.
+    module_index: BTreeMap<String, String>,
+    check_fn: DocumentCheckFn,
+    metrics: IncrementalMetrics,
+}
+
+impl Default for IncrementalLspDb {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl IncrementalLspDb {
+    /// Creates a new `IncrementalLspDb` wired to `check_gift_document`.
+    pub fn new() -> Self {
+        Self::with_checker(check_gift_document)
+    }
+
+    /// Creates a new `IncrementalLspDb` with a custom diagnostic checker function.
+    pub fn with_checker(check_fn: DocumentCheckFn) -> Self {
+        Self {
+            documents: BTreeMap::new(),
+            dependents: BTreeMap::new(),
+            dependencies: BTreeMap::new(),
+            module_index: BTreeMap::new(),
+            check_fn,
+            metrics: IncrementalMetrics::default(),
+        }
+    }
+
+    /// Returns the accumulated incremental telemetry metrics.
+    pub fn metrics(&self) -> &IncrementalMetrics {
+        &self.metrics
+    }
+
+    /// Returns the tracked query state for a document URI, if present.
+    pub fn document(&self, uri: &str) -> Option<&DocumentQueryState> {
+        self.documents.get(uri)
+    }
+
+    /// Returns all tracked document query states keyed deterministically by URI.
+    pub fn documents(&self) -> &BTreeMap<String, DocumentQueryState> {
+        &self.documents
+    }
+
+    /// Returns cached diagnostics for a document URI, if present.
+    pub fn cached_diagnostics(&self, uri: &str) -> Option<&[LspDiagnostic]> {
+        self.documents.get(uri).map(|d| d.cached_diagnostics.as_slice())
+    }
+
+    /// Explicitly registers a directed dependency edge: `dependent_uri` depends on `provider_uri`.
+    pub fn register_dependency(&mut self, dependent_uri: &str, provider_uri: &str) {
+        if dependent_uri == provider_uri {
+            return;
+        }
+        self.dependents
+            .entry(provider_uri.to_string())
+            .or_default()
+            .insert(dependent_uri.to_string());
+        self.dependencies
+            .entry(dependent_uri.to_string())
+            .or_default()
+            .insert(provider_uri.to_string());
+    }
+
+    /// Removes a closed document and cleans up its dependency edges.
+    pub fn remove_document(&mut self, uri: &str) {
+        self.documents.remove(uri);
+        if let Some(providers) = self.dependencies.remove(uri) {
+            for provider in providers {
+                if let Some(deps) = self.dependents.get_mut(&provider) {
+                    deps.remove(uri);
+                }
+            }
+        }
+        self.module_index.retain(|_, indexed_uri| indexed_uri != uri);
+    }
+
+    fn sync_module_dependencies(&mut self, uri: &str, structure: &DocumentStructure) {
+        let inferred_name = structure
+            .declared_module
+            .clone()
+            .unwrap_or_else(|| p1_module_name_from_uri(uri));
+        if !inferred_name.is_empty() {
+            self.module_index.insert(inferred_name, uri.to_string());
+        }
+
+        let mut resolved_providers: Vec<String> = Vec::new();
+        for imported in &structure.imported_modules {
+            if let Some(provider_uri) = self.module_index.get(imported) {
+                if provider_uri != uri {
+                    resolved_providers.push(provider_uri.clone());
+                }
+            }
+        }
+        for provider_uri in resolved_providers {
+            self.register_dependency(uri, &provider_uri);
+        }
+    }
+
+    fn collect_transitive_dependents(&self, root_uri: &str) -> Vec<String> {
+        let mut visited: BTreeSet<String> = BTreeSet::new();
+        let mut frontier: Vec<String> = vec![root_uri.to_string()];
+        while let Some(current) = frontier.pop() {
+            if let Some(direct) = self.dependents.get(&current) {
+                for dep in direct {
+                    if dep != root_uri && visited.insert(dep.clone()) {
+                        frontier.push(dep.clone());
+                    }
+                }
+            }
+        }
+        visited.into_iter().collect()
+    }
+
+    /// Incrementally updates a document in the query graph.
+    ///
+    /// - Identical content triggers an exact cache hit (`cache_hits += 1`, zero rechecks).
+    /// - Function-body-only edits with unchanged `interface_digest` trigger **Early-Cutoff**:
+    ///   only the modified function(s) are rechecked (`incremental_rechecks`), unchanged
+    ///   functions reuse cached diagnostics (`cache_hits`), and downstream dependent modules
+    ///   are completely skipped (`early_cutoff_hits += 1`).
+    /// - Initial opens or edits that change `interface_digest` run a full document check and
+    ///   deterministically recheck all transitive downstream dependent modules.
+    pub fn update_document_incremental(&mut self, uri: &str, text: &str) -> IncrementalUpdateOutcome {
+        let content_digest = deterministic_digest_u64(b"gift.lsp.content.v1", text.as_bytes());
+
+        // Fast path 1: Exact content cache hit
+        if let Some(prev) = self.documents.get(uri) {
+            if prev.content_digest == content_digest && prev.source == text {
+                self.metrics.cache_hits += 1;
+                return IncrementalUpdateOutcome {
+                    uri: uri.to_string(),
+                    revision: prev.revision,
+                    interface_digest: prev.interface_digest,
+                    early_cutoff: false,
+                    cache_hit: true,
+                    changed_functions: Vec::new(),
+                    rechecked_dependents: Vec::new(),
+                    diagnostics: prev.cached_diagnostics.clone(),
+                };
+            }
+        }
+
+        let structure = extract_document_structure(text);
+        self.sync_module_dependencies(uri, &structure);
+
+        // Fast path 2: Early-Cutoff (top-level interface_digest unchanged, balanced structure)
+        if let Some(prev) = self.documents.get(uri).cloned() {
+            if prev.structure_balanced
+                && structure.balanced
+                && prev.interface_digest == structure.interface_digest
+            {
+                let mut changed_functions = Vec::new();
+                let mut unchanged_fn_count: u64 = 0;
+                let mut next_fn_diagnostics = BTreeMap::new();
+
+                for func in &structure.functions {
+                    let prev_digest = prev.fn_body_digests.get(&func.name).copied();
+                    if prev_digest == Some(func.body_digest) {
+                        unchanged_fn_count += 1;
+                        let cached = prev
+                            .fn_diagnostics
+                            .get(&func.name)
+                            .cloned()
+                            .unwrap_or_default();
+                        next_fn_diagnostics.insert(func.name.clone(), cached);
+                    } else {
+                        changed_functions.push(func.name.clone());
+                        let diags = check_single_function(
+                            self.check_fn,
+                            &structure.non_fn_header,
+                            structure.non_fn_header_lines,
+                            func,
+                        );
+                        next_fn_diagnostics.insert(func.name.clone(), diags);
+                    }
+                }
+
+                let next_revision = prev.revision.saturating_add(1);
+                self.metrics.early_cutoff_hits += 1;
+                if changed_functions.is_empty() {
+                    self.metrics.cache_hits += 1;
+                } else {
+                    self.metrics.cache_hits += unchanged_fn_count;
+                    self.metrics.incremental_rechecks += changed_functions.len() as u64;
+                }
+
+                let cached_diagnostics = materialize_diagnostics(
+                    &prev.top_level_diagnostics,
+                    &next_fn_diagnostics,
+                    &structure.functions,
+                );
+
+                self.documents.insert(
+                    uri.to_string(),
+                    DocumentQueryState {
+                        uri: uri.to_string(),
+                        revision: next_revision,
+                        content_digest,
+                        interface_digest: structure.interface_digest,
+                        fn_body_digests: structure.fn_body_digests,
+                        cached_diagnostics: cached_diagnostics.clone(),
+                        fn_diagnostics: next_fn_diagnostics,
+                        top_level_diagnostics: prev.top_level_diagnostics,
+                        source: text.to_string(),
+                        structure_balanced: true,
+                    },
+                );
+
+                return IncrementalUpdateOutcome {
+                    uri: uri.to_string(),
+                    revision: next_revision,
+                    interface_digest: structure.interface_digest,
+                    early_cutoff: true,
+                    cache_hit: false,
+                    changed_functions,
+                    rechecked_dependents: Vec::new(),
+                    diagnostics: cached_diagnostics,
+                };
+            }
+        }
+
+        // Full document recheck path (initial open, interface_digest changed, or unbalanced edit)
+        let prev_existed = self.documents.contains_key(uri);
+        let next_revision = self
+            .documents
+            .get(uri)
+            .map(|d| d.revision.saturating_add(1))
+            .unwrap_or(1);
+
+        let full_diags = (self.check_fn)(text);
+        self.metrics.full_rechecks += 1;
+
+        let (top_level_diagnostics, fn_diagnostics) =
+            partition_diagnostics(full_diags, &structure.functions);
+        let cached_diagnostics = materialize_diagnostics(
+            &top_level_diagnostics,
+            &fn_diagnostics,
+            &structure.functions,
+        );
+        let changed_functions: Vec<String> = structure
+            .functions
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+
+        self.documents.insert(
+            uri.to_string(),
+            DocumentQueryState {
+                uri: uri.to_string(),
+                revision: next_revision,
+                content_digest,
+                interface_digest: structure.interface_digest,
+                fn_body_digests: structure.fn_body_digests,
+                cached_diagnostics: cached_diagnostics.clone(),
+                fn_diagnostics,
+                top_level_diagnostics,
+                source: text.to_string(),
+                structure_balanced: structure.balanced,
+            },
+        );
+
+        // If an existing module changed its top-level interface, recheck downstream dependents.
+        let mut rechecked_dependents = Vec::new();
+        if prev_existed {
+            let dep_uris = self.collect_transitive_dependents(uri);
+            for dep_uri in dep_uris {
+                if let Some(dep_source) = self.documents.get(&dep_uri).map(|d| d.source.clone()) {
+                    let dep_structure = extract_document_structure(&dep_source);
+                    let dep_full = (self.check_fn)(&dep_source);
+                    let (dep_top, dep_fn) =
+                        partition_diagnostics(dep_full, &dep_structure.functions);
+                    let dep_materialized =
+                        materialize_diagnostics(&dep_top, &dep_fn, &dep_structure.functions);
+                    if let Some(dep_state) = self.documents.get_mut(&dep_uri) {
+                        dep_state.revision = dep_state.revision.saturating_add(1);
+                        dep_state.cached_diagnostics = dep_materialized;
+                        dep_state.fn_diagnostics = dep_fn;
+                        dep_state.top_level_diagnostics = dep_top;
+                    }
+                    self.metrics.downstream_rechecks += 1;
+                    rechecked_dependents.push(dep_uri);
+                }
+            }
+        }
+
+        IncrementalUpdateOutcome {
+            uri: uri.to_string(),
+            revision: next_revision,
+            interface_digest: structure.interface_digest,
+            early_cutoff: false,
+            cache_hit: false,
+            changed_functions,
+            rechecked_dependents,
+            diagnostics: cached_diagnostics,
+        }
+    }
+}
+
+/// Stateful JSON-RPC 2.0 Language Server for Gift v1 backed by `IncrementalLspDb`.
 pub struct LspServer {
     documents: BTreeMap<String, String>,
-    check_fn: DocumentCheckFn,
+    db: IncrementalLspDb,
     initialized: bool,
     shutdown_requested: bool,
     should_exit: bool,
@@ -80,11 +947,26 @@ impl LspServer {
     pub fn with_checker(check_fn: DocumentCheckFn) -> Self {
         Self {
             documents: BTreeMap::new(),
-            check_fn,
+            db: IncrementalLspDb::with_checker(check_fn),
             initialized: false,
             shutdown_requested: false,
             should_exit: false,
         }
+    }
+
+    /// Returns a reference to the underlying `IncrementalLspDb` query graph.
+    pub fn incremental_db(&self) -> &IncrementalLspDb {
+        &self.db
+    }
+
+    /// Returns a mutable reference to the underlying `IncrementalLspDb` query graph.
+    pub fn incremental_db_mut(&mut self) -> &mut IncrementalLspDb {
+        &mut self.db
+    }
+
+    /// Returns the accumulated `IncrementalMetrics` for this LSP server.
+    pub fn incremental_metrics(&self) -> &IncrementalMetrics {
+        self.db.metrics()
     }
 
     /// Returns whether the server has received an `exit` notification.
@@ -160,18 +1042,24 @@ impl LspServer {
             "initialized" => Vec::new(),
             "textDocument/didOpen" => {
                 if let Some((uri, text)) = extract_did_open(params) {
-                    let diags = (self.check_fn)(&text);
+                    let outcome = self.db.update_document_incremental(&uri, &text);
                     self.documents.insert(uri.clone(), text);
-                    vec![format_publish_diagnostics(&uri, &diags)]
+                    vec![format_publish_diagnostics(&uri, &outcome.diagnostics)]
                 } else {
                     Vec::new()
                 }
             }
             "textDocument/didChange" => {
                 if let Some((uri, text)) = extract_did_change(params) {
-                    let diags = (self.check_fn)(&text);
+                    let outcome = self.db.update_document_incremental(&uri, &text);
                     self.documents.insert(uri.clone(), text);
-                    vec![format_publish_diagnostics(&uri, &diags)]
+                    let mut out = vec![format_publish_diagnostics(&uri, &outcome.diagnostics)];
+                    for dep_uri in &outcome.rechecked_dependents {
+                        if let Some(dep_diags) = self.db.cached_diagnostics(dep_uri) {
+                            out.push(format_publish_diagnostics(dep_uri, dep_diags));
+                        }
+                    }
+                    out
                 } else {
                     Vec::new()
                 }
@@ -179,6 +1067,7 @@ impl LspServer {
             "textDocument/didClose" => {
                 if let Some(uri) = extract_text_document_uri(params) {
                     self.documents.remove(&uri);
+                    self.db.remove_document(&uri);
                     vec![format_publish_diagnostics(&uri, &[])]
                 } else {
                     Vec::new()
@@ -444,6 +1333,37 @@ pub fn run_stdio_loop_with_server<R: BufRead, W: Write>(
         writer.flush()?;
     }
     Ok(())
+}
+
+/// Conditional `sota-wheels` stdio transport bridge backed by `lsp_server::Connection::stdio()`
+/// and `LspServer` (`IncrementalLspDb`).
+#[cfg(feature = "sota-wheels")]
+pub fn run_sota_stdio_loop() -> io::Result<()> {
+    let mut server = LspServer::new();
+    run_sota_stdio_loop_with_server(&mut server)
+}
+
+/// Conditional `sota-wheels` stdio transport bridge backed by `lsp_server::Connection::stdio()`
+/// with a caller-supplied `LspServer`.
+#[cfg(feature = "sota-wheels")]
+pub fn run_sota_stdio_loop_with_server(server: &mut LspServer) -> io::Result<()> {
+    let (connection, io_threads) = lsp_server::Connection::stdio();
+    for msg in &connection.receiver {
+        let payload = serde_json::to_string(&msg)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        let outgoing = server.handle_message(&payload);
+        for raw in outgoing {
+            let out_msg: lsp_server::Message = serde_json::from_str(&raw)
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+            if connection.sender.send(out_msg).is_err() {
+                break;
+            }
+        }
+        if server.should_exit() {
+            break;
+        }
+    }
+    io_threads.join()
 }
 
 /// Reads a single `Content-Length: N\r\n\r\n<payload>` frame.
@@ -1661,13 +2581,23 @@ pub fn run_p1_stdio_loop_io<R: BufRead, W: Write>(mut reader: R, mut writer: W) 
 }
 
 /// Runs the real `stdin`/`stdout` `Content-Length: N\r\n\r\n<payload>` JSON-RPC 2.0 event loop
-/// for the Gift P-1 Language Server until `exit` or EOF.
+/// for the Gift Language Server until `exit` or EOF.
+///
+/// Under `--features sota-wheels`, routes through `run_sota_stdio_loop()`
+/// (`lsp_server::Connection::stdio()` + `IncrementalLspDb`).
 pub fn run_stdio_lsp_loop() -> std::io::Result<()> {
-    let stdin = io::stdin();
-    let stdout = io::stdout();
-    let reader = io::BufReader::new(stdin.lock());
-    let writer = stdout.lock();
-    run_p1_stdio_loop_io(reader, writer)
+    #[cfg(feature = "sota-wheels")]
+    {
+        run_sota_stdio_loop()
+    }
+    #[cfg(not(feature = "sota-wheels"))]
+    {
+        let stdin = io::stdin();
+        let stdout = io::stdout();
+        let reader = io::BufReader::new(stdin.lock());
+        let writer = stdout.lock();
+        run_p1_stdio_loop_io(reader, writer)
+    }
 }
 
 // ============================================================================
@@ -2050,5 +2980,158 @@ fn settle(o: Order) -> Int {
         assert!(frames[1].contains(r#""method":"textDocument/publishDiagnostics""#));
         assert!(!frames[1].contains(r#""diagnostics":[]"#));
         assert_eq!(frames[2], r#"{"jsonrpc":"2.0","id":2,"result":null}"#);
+    }
+
+    #[test]
+    fn incremental_db_early_cutoff_rechecks_only_changed_fn_and_skips_downstream() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static CHECK_CALLS: AtomicUsize = AtomicUsize::new(0);
+        fn counting_checker(src: &str) -> Vec<LspDiagnostic> {
+            CHECK_CALLS.fetch_add(1, Ordering::SeqCst);
+            check_gift_document(src)
+        }
+
+        CHECK_CALLS.store(0, Ordering::SeqCst);
+        let mut db = IncrementalLspDb::with_checker(counting_checker);
+
+        let provider_v1 = "module provider;\n\nfn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    2\n}\n";
+        let consumer_v1 = "use provider;\n\nfn run() -> Int {\n    10\n}\n";
+
+        let o1 = db.update_document_incremental("file:///provider.gift", provider_v1);
+        assert_eq!(o1.revision, 1);
+        assert!(!o1.early_cutoff);
+        assert!(!o1.cache_hit);
+        assert!(o1.diagnostics.is_empty());
+
+        let o2 = db.update_document_incremental("file:///consumer.gift", consumer_v1);
+        assert_eq!(o2.revision, 1);
+        assert!(o2.diagnostics.is_empty());
+        assert_eq!(CHECK_CALLS.load(Ordering::SeqCst), 2);
+
+        // Edit ONLY `beta`'s body while keeping top-level interface_digest unchanged.
+        let provider_v2 = "module provider;\n\nfn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    2 +? 3\n}\n";
+        let o3 = db.update_document_incremental("file:///provider.gift", provider_v2);
+        assert!(o3.early_cutoff, "expected Early-Cutoff hit on fn-body-only edit");
+        assert!(!o3.cache_hit);
+        assert_eq!(o3.revision, 2);
+        assert_eq!(o3.interface_digest, o1.interface_digest);
+        assert_eq!(o3.changed_functions, vec!["beta".to_string()]);
+        assert!(
+            o3.rechecked_dependents.is_empty(),
+            "downstream consumer must be skipped on Early-Cutoff"
+        );
+        assert!(o3.diagnostics.is_empty());
+        assert_eq!(
+            CHECK_CALLS.load(Ordering::SeqCst),
+            3,
+            "checker must run only once for the single changed function"
+        );
+        assert_eq!(
+            db.document("file:///consumer.gift").unwrap().revision,
+            1,
+            "consumer revision must remain unchanged on Early-Cutoff"
+        );
+        assert_eq!(db.metrics().early_cutoff_hits, 1);
+        assert_eq!(db.metrics().incremental_rechecks, 1);
+        assert_eq!(db.metrics().cache_hits, 1);
+        assert_eq!(db.metrics().downstream_rechecks, 0);
+
+        // Identical content must hit exact document cache with zero checker calls.
+        let o4 = db.update_document_incremental("file:///provider.gift", provider_v2);
+        assert!(o4.cache_hit);
+        assert!(!o4.early_cutoff);
+        assert_eq!(o4.revision, 2);
+        assert_eq!(CHECK_CALLS.load(Ordering::SeqCst), 3);
+        assert_eq!(db.metrics().cache_hits, 2);
+        assert_eq!(db.metrics().incremental_rechecks, 1);
+    }
+
+    #[test]
+    fn incremental_db_interface_change_rechecks_downstream_dependents() {
+        let mut db = IncrementalLspDb::new();
+        let provider_v1 = "module math;\n\nfn add(a: Int) -> Int {\n    a\n}\n";
+        let consumer_v1 = "use math;\n\nfn main() -> Int {\n    1\n}\n";
+
+        let p1 = db.update_document_incremental("file:///math.gift", provider_v1);
+        let c1 = db.update_document_incremental("file:///app.gift", consumer_v1);
+        assert_eq!(p1.revision, 1);
+        assert_eq!(c1.revision, 1);
+
+        // Change top-level function signature -> interface_digest changes -> downstream rechecked.
+        let provider_v2 = "module math;\n\nfn add(a: Int, b: Int) -> Int {\n    a +? b\n}\n";
+        let p2 = db.update_document_incremental("file:///math.gift", provider_v2);
+        assert!(!p2.early_cutoff);
+        assert_ne!(p2.interface_digest, p1.interface_digest);
+        assert_eq!(p2.revision, 2);
+        assert_eq!(
+            p2.rechecked_dependents,
+            vec!["file:///app.gift".to_string()]
+        );
+        assert_eq!(db.document("file:///app.gift").unwrap().revision, 2);
+        assert_eq!(db.metrics().downstream_rechecks, 1);
+        assert_eq!(db.metrics().early_cutoff_hits, 0);
+    }
+
+    #[test]
+    fn lsp_server_did_change_and_stdio_loop_trigger_incremental_early_cutoff() {
+        let mut server = LspServer::new();
+        let v1 = "fn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    2\n}\n";
+        let v2_bad = "fn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    let m: HashMap<Int, Int> = 0;\n    2\n}\n";
+        let v3_fixed = "fn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    2 +? 3\n}\n";
+
+        let mut input = String::new();
+        input.push_str(&frame(&format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///inc.gift","version":1,"text":"{}"}}}}}}"#,
+            escape_json_string(v1)
+        )));
+        input.push_str(&frame(&format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"file:///inc.gift","version":2}},"contentChanges":[{{"text":"{}"}}]}}}}"#,
+            escape_json_string(v2_bad)
+        )));
+        input.push_str(&frame(&format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"file:///inc.gift","version":3}},"contentChanges":[{{"text":"{}"}}]}}}}"#,
+            escape_json_string(v3_fixed)
+        )));
+        input.push_str(&frame(&format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"file:///inc.gift","version":4}},"contentChanges":[{{"text":"{}"}}]}}}}"#,
+            escape_json_string(v3_fixed)
+        )));
+        input.push_str(&frame(
+            r#"{"jsonrpc":"2.0","method":"exit","params":null}"#,
+        ));
+
+        let mut output: Vec<u8> = Vec::new();
+        run_stdio_loop_with_server(&mut server, Cursor::new(input.into_bytes()), &mut output)
+            .expect("incremental stdio loop succeeds");
+
+        let frames = read_all_frames(&output);
+        assert_eq!(frames.len(), 4, "expected 4 publishDiagnostics notifications");
+        assert!(frames[0].contains(r#""diagnostics":[]"#));
+        assert!(
+            frames[1].contains("E-COL-NONDETERMINISTIC"),
+            "expected incremental fn-body diagnostic: {}",
+            frames[1]
+        );
+        assert!(
+            frames[1].contains(r#""line":5"#),
+            "expected exact shifted line 5 in diagnostic: {}",
+            frames[1]
+        );
+        assert!(frames[2].contains(r#""diagnostics":[]"#));
+        assert!(frames[3].contains(r#""diagnostics":[]"#));
+
+        let metrics = server.incremental_metrics();
+        assert_eq!(metrics.early_cutoff_hits, 2);
+        assert_eq!(metrics.incremental_rechecks, 2);
+        assert_eq!(metrics.cache_hits, 3);
+        let doc_state = server
+            .incremental_db()
+            .document("file:///inc.gift")
+            .expect("document tracked in IncrementalLspDb");
+        assert_eq!(doc_state.revision, 3);
+        assert_eq!(doc_state.fn_body_digests.len(), 2);
+        assert!(doc_state.fn_body_digests.contains_key("alpha"));
+        assert!(doc_state.fn_body_digests.contains_key("beta"));
     }
 }

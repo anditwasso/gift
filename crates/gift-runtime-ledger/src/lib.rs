@@ -18,6 +18,8 @@ pub mod dbsp_zset;
 pub mod epoch_migration_4d;
 #[path = "distributed/escrow_crdt.rs"]
 pub mod escrow_crdt;
+#[path = "distributed/gftrec01_replay.rs"]
+pub mod gftrec01_replay;
 #[path = "causal/projection.rs"]
 pub mod projection;
 pub use projection as pass5_causal_ui;

@@ -6,6 +6,7 @@
 //!
 //! 模块划分：
 //! - [`atomic_publish`]：原子文件系统发布与 BLAKE3 清单签名
+//! - [`composition_root_gen`]：单一装配根 `gift.toml` 一致性检查与 `.gift-build` 确定性生成（`SPEC-M6`）
 //! - [`worktree_settle`]：Git worktree 隔离执行、脏状态拦截与原子合并结算
 //! - [`control_plane_rt`]：`/livez`、`/readyz`、`/metrics`、OTLP Span 与 5 阶段优雅排空
 //! - [`pitr_gdpr`]：GDPR 安全 PITR 恢复（`shred_tombstones` 强制重放 + Merkle 账本门禁）
@@ -13,6 +14,7 @@
 
 
 pub mod atomic_publish;
+pub mod composition_root_gen;
 pub mod control_plane_rt;
 pub mod pitr_gdpr;
 pub mod pkg_resolver;

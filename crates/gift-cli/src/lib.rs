@@ -1595,3 +1595,9 @@ pub mod cli_dispatch;
 pub use cli_dispatch as v27_cli_dispatch;
 #[path = "cmd/wave_qr_cmds.rs"]
 pub mod wave_qr_cmds;
+#[path = "cmd/wave_v_cmds.rs"]
+pub mod wave_v_cmds;
+pub mod cmd {
+    pub use crate::wave_qr_cmds;
+    pub use crate::wave_v_cmds;
+}

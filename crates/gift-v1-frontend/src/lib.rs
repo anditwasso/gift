@@ -235,6 +235,14 @@ pub mod p1_maranget_nll;
 #[path = "spine/p1_proof_erasure_layout.rs"]
 pub mod p1_proof_erasure_layout;
 
+// Wave V production bridge & P-1 multitarget/diagram modules
+#[path = "frontend/sota_wheel_bridges.rs"]
+pub mod sota_wheel_bridges;
+#[path = "spine/p1_multitarget_codegen.rs"]
+pub mod p1_multitarget_codegen;
+#[path = "diagrams/p1_diagram_bridge.rs"]
+pub mod p1_diagram_bridge;
+
 pub use ir_core::*;
 pub use pratt_parser::parse;
 pub use v1_lexer::*;

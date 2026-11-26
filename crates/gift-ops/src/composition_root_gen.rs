@@ -1,0 +1,1501 @@
+// @spec(SPEC-M6)
+#![forbid(unsafe_code)]
+
+//! Single Composition Root (`gift.toml`) -> deterministic `.gift-build/Cargo.toml`
+//! and `.gift-build/src/host_bind.rs` generator.
+//!
+//! Responsibilities:
+//! - Defines [`GiftManifest`], [`TargetProfile`], [`PortZone`], and [`PortBinding`].
+//! - Provides the authoritative 34-capability [`ONE_BEST_DEFAULT_WHEELS`] table.
+//! - Enforces compile-time single-binding coherence via [`verify_port_coherence`]:
+//!   missing bindings, duplicate bindings, illegal cross-zone bindings, and profile
+//!   incompatibilities are rejected fail-closed with structured [`CoherenceError`]s.
+//! - Generates deterministic `.gift-build/Cargo.toml` and `.gift-build/src/host_bind.rs`
+//!   via [`generate_hidden_cargo_workspace`] (`TargetProfile::Dst` automatically switches
+//!   all host ports to `SimHostAdapter` so users never hand-author `Cargo.toml`).
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+/// Domain separation prefix for BLAKE3 digests of generated build roots.
+pub const COMPOSITION_ROOT_DIGEST_DOMAIN: &[u8] = b"gift.composition_root.v1\0";
+
+/// Relative output path of the generated hidden Cargo manifest.
+pub const HIDDEN_CARGO_TOML_PATH: &str = ".gift-build/Cargo.toml";
+
+/// Relative output path of the generated host binding module.
+pub const HIDDEN_HOST_BIND_PATH: &str = ".gift-build/src/host_bind.rs";
+
+/// Deterministic simulation adapter type name used when `TargetProfile::Dst` is active.
+pub const SIM_HOST_ADAPTER_TYPE: &str = "SimHostAdapter";
+
+/// Deterministic simulation runtime crate used when `TargetProfile::Dst` is active.
+pub const SIM_HOST_RUNTIME_CRATE: &str = "gift-runtime-ledger";
+
+/// Deterministic simulation runtime crate version.
+pub const SIM_HOST_RUNTIME_VERSION: &str = "0.1";
+
+/// Stable diagnostic codes for composition-root coherence checks.
+pub const ERR_M6_INVALID_MANIFEST: &str = "E-M6-INVALID-MANIFEST";
+pub const ERR_M6_MISSING_BINDING: &str = "E-M6-MISSING-BINDING";
+pub const ERR_M6_DUPLICATE_BINDING: &str = "E-M6-DUPLICATE-BINDING";
+pub const ERR_M6_DUPLICATE_REQUIRED_PORT: &str = "E-M6-DUPLICATE-REQUIRED-PORT";
+pub const ERR_M6_CROSS_ZONE_VIOLATION: &str = "E-M6-CROSS-ZONE-VIOLATION";
+pub const ERR_M6_PROFILE_INCOMPATIBLE: &str = "E-M6-PROFILE-INCOMPATIBLE";
+
+/// Execution target profile declared in `gift.toml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum TargetProfile {
+    /// Standard multi-threaded server binary (Tokio / Rustls / SQLx).
+    Server,
+    /// WebAssembly target (`wasm32-unknown-unknown` / `wasm32-wasip2`, `< 16 KiB` client path).
+    Wasm,
+    /// Bare-metal `#![no_std]` embedded target (zero heap, static bounded buffers).
+    Embedded,
+    /// Deterministic Simulation Testing target (auto-switches all ports to `SimHostAdapter`).
+    Dst,
+}
+
+impl TargetProfile {
+    /// Canonical lowercase profile identifier.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Server => "server",
+            Self::Wasm => "wasm",
+            Self::Embedded => "embedded",
+            Self::Dst => "dst",
+        }
+    }
+
+    /// Returns `true` when this profile targets `#![no_std]` environments.
+    pub const fn is_no_std(self) -> bool {
+        matches!(self, Self::Embedded)
+    }
+
+    /// Returns `true` when this profile uses deterministic simulation adapters.
+    pub const fn is_dst(self) -> bool {
+        matches!(self, Self::Dst)
+    }
+}
+
+impl fmt::Display for TargetProfile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Three-zone isolation lattice (`ZoneA < ZoneB < ZoneC`).
+///
+/// - `ZoneA`: Pure zero-allocation deterministic core (`core_m0`).
+/// - `ZoneB`: Managed deterministic domain and distributed state (`dist_m2`).
+/// - `ZoneC`: Host I/O, external FFI, network, and storage adapters (`app_host`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum PortZone {
+    ZoneA,
+    ZoneB,
+    ZoneC,
+}
+
+impl PortZone {
+    /// Canonical zone label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ZoneA => "ZoneA",
+            Self::ZoneB => "ZoneB",
+            Self::ZoneC => "ZoneC",
+        }
+    }
+}
+
+impl fmt::Display for PortZone {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Authoritative default wheel specification for a standard Gift capability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DefaultWheelSpec {
+    /// Canonical capability name (e.g. `"std.http"`, `"std.db"`).
+    pub capability: &'static str,
+    /// Default Rust ecosystem crate name (e.g. `"reqwest"`, `"sqlx"`).
+    pub crate_name: &'static str,
+    /// Locked workspace-aligned crate version.
+    pub crate_version: &'static str,
+    /// Whether Cargo default features are enabled.
+    pub default_features: bool,
+    /// Explicit feature flags enabled on the crate.
+    pub features: &'static [&'static str],
+    /// Minimum architectural zone required to host this capability.
+    pub required_zone: PortZone,
+    /// Generated host adapter struct name for non-DST profiles.
+    pub adapter_type: &'static str,
+    /// Whether this default wheel supports `TargetProfile::Wasm`.
+    pub supports_wasm: bool,
+    /// Whether this default wheel supports `TargetProfile::Embedded` (`#![no_std]`).
+    pub supports_embedded: bool,
+}
+
+/// Authoritative 34-capability "One Best Default Wheel" registry.
+///
+/// Covers all 30 stratified `std.*` modules from `stdlib.sig` plus the 4 explicit
+/// transport/protocol specializations (`std.http`, `std.http_server`, `std.grpc`, `std.tls`),
+/// aligned with root `Cargo.toml` `[workspace.dependencies]`.
+pub const ONE_BEST_DEFAULT_WHEELS: [DefaultWheelSpec; 34] = [
+    DefaultWheelSpec {
+        capability: "std.core",
+        crate_name: "gift-numerics",
+        crate_version: "0.1",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "CoreZeroAllocAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.text",
+        crate_name: "unicode-normalization",
+        crate_version: "0.1",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "UnicodeNfcTextAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.bytes",
+        crate_name: "bytes",
+        crate_version: "1.8",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "BytesCursorAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.collections",
+        crate_name: "imbl",
+        crate_version: "3.0",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "PersistentBTreeAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.bounded",
+        crate_name: "heapless",
+        crate_version: "0.8",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "BoundedStaticAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.decimal",
+        crate_name: "rust_decimal",
+        crate_version: "1.36",
+        default_features: false,
+        features: &["maths"],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "RustDecimalAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.time",
+        crate_name: "jiff",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "JiffClockAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.units",
+        crate_name: "gift-numerics",
+        crate_version: "0.1",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "SiUnitsAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.math",
+        crate_name: "num-integer",
+        crate_version: "0.1",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "ExactIntMathAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.float",
+        crate_name: "gift-numerics",
+        crate_version: "0.1",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "TotalF64ZoneCAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.security",
+        crate_name: "subtle",
+        crate_version: "2.6",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "SubtleConstantTimeAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.crypto",
+        crate_name: "blake3",
+        crate_version: "1.5",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "Blake3CryptoAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.codec",
+        crate_name: "ciborium",
+        crate_version: "0.2",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "CiboriumCborAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.task",
+        crate_name: "tokio",
+        crate_version: "1",
+        default_features: false,
+        features: &["macros", "rt-multi-thread", "sync", "time"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "TokioTaskAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.stream",
+        crate_name: "tokio-stream",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "TokioStreamAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.io",
+        crate_name: "tokio",
+        crate_version: "1",
+        default_features: false,
+        features: &["fs", "io-util"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "TokioFsIoAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.net",
+        crate_name: "tokio",
+        crate_version: "1",
+        default_features: false,
+        features: &["net", "rt-multi-thread"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "TokioTcpNetAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.http",
+        crate_name: "reqwest",
+        crate_version: "0.12",
+        default_features: false,
+        features: &["json", "rustls-tls"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "ReqwestHttpAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.http_server",
+        crate_name: "axum",
+        crate_version: "0.7",
+        default_features: false,
+        features: &["http1", "json", "tokio"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "AxumHttpServerAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.grpc",
+        crate_name: "tonic",
+        crate_version: "0.12",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "TonicGrpcAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.tls",
+        crate_name: "rustls",
+        crate_version: "0.23",
+        default_features: false,
+        features: &["ring", "std", "tls12"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "RustlsTlsAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.db",
+        crate_name: "sqlx",
+        crate_version: "0.8",
+        default_features: false,
+        features: &["postgres", "runtime-tokio"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "SqlxDbAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.cache",
+        crate_name: "moka",
+        crate_version: "0.12",
+        default_features: false,
+        features: &["future"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "MokaCacheAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.events",
+        crate_name: "gift-runtime-ledger",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "OutboxEventsAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.ledger",
+        crate_name: "gift-runtime-ledger",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "BelnapLedgerAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.governance",
+        crate_name: "gift-ops",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "GovernanceLeaseAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.auth",
+        crate_name: "jsonwebtoken",
+        crate_version: "9",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "JwtAuthAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.flags",
+        crate_name: "gift-ops",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "DeterministicFlagsAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.cron",
+        crate_name: "jiff",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "JiffCronAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.search",
+        crate_name: "tantivy",
+        crate_version: "0.22",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "TantivySearchAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.analytics",
+        crate_name: "arrow",
+        crate_version: "53",
+        default_features: false,
+        features: &["ipc", "prettyprint"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "ArrowAnalyticsAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.obs",
+        crate_name: "tracing",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "TracingObsAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.test",
+        crate_name: "proptest",
+        crate_version: "1.5",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "ProptestDstAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.ai",
+        crate_name: "reqwest",
+        crate_version: "0.12",
+        default_features: false,
+        features: &["json", "rustls-tls"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "PolicyGatedAiAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+];
+
+/// Looks up a standard capability in [`ONE_BEST_DEFAULT_WHEELS`].
+pub fn lookup_default_wheel(capability: &str) -> Option<&'static DefaultWheelSpec> {
+    ONE_BEST_DEFAULT_WHEELS
+        .iter()
+        .find(|spec| spec.capability == capability)
+}
+
+/// Single port-to-adapter binding entry in `gift.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortBinding {
+    /// Logical port identifier bound by this entry (e.g. `"std.http"` or `"orders_db"`).
+    pub port_name: String,
+    /// Standard or custom capability identifier (e.g. `"std.http"`, `"std.db"`).
+    pub capability: String,
+    /// Backing Rust crate name (e.g. `"reqwest"`, `"sqlx"`).
+    pub adapter_crate: String,
+    /// Backing Rust crate version requirement.
+    pub crate_version: String,
+    /// Whether Cargo default features are enabled.
+    pub default_features: bool,
+    /// Additional Cargo feature flags.
+    pub features: Vec<String>,
+    /// Architectural zone assigned to this binding.
+    pub zone: PortZone,
+    /// Concrete Rust adapter struct name emitted into `host_bind.rs`.
+    pub adapter_type: String,
+}
+
+impl PortBinding {
+    /// Builds a [`PortBinding`] from the authoritative [`ONE_BEST_DEFAULT_WHEELS`] table.
+    pub fn from_default_wheel(capability: &str) -> Option<Self> {
+        let spec = lookup_default_wheel(capability)?;
+        Some(Self {
+            port_name: spec.capability.to_string(),
+            capability: spec.capability.to_string(),
+            adapter_crate: spec.crate_name.to_string(),
+            crate_version: spec.crate_version.to_string(),
+            default_features: spec.default_features,
+            features: spec.features.iter().map(|s| (*s).to_string()).collect(),
+            zone: spec.required_zone,
+            adapter_type: spec.adapter_type.to_string(),
+        })
+    }
+
+    /// Builds a [`PortBinding`] for a named port backed by a standard capability's default wheel.
+    pub fn for_port_from_default(port_name: impl Into<String>, capability: &str) -> Option<Self> {
+        let mut binding = Self::from_default_wheel(capability)?;
+        binding.port_name = port_name.into();
+        Some(binding)
+    }
+}
+
+/// Port requirement extracted from static effect-row analysis of a Gift package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RequiredPort {
+    /// Logical port name required by the Gift program.
+    pub port_name: String,
+    /// Capability kind required (e.g. `"std.http"`, `"std.db"`).
+    pub capability: String,
+    /// Architectural zone in which the port is allowed to be bound/invoked.
+    pub caller_zone: PortZone,
+}
+
+impl RequiredPort {
+    /// Constructs a new [`RequiredPort`].
+    pub fn new(
+        port_name: impl Into<String>,
+        capability: impl Into<String>,
+        caller_zone: PortZone,
+    ) -> Self {
+        Self {
+            port_name: port_name.into(),
+            capability: capability.into(),
+            caller_zone,
+        }
+    }
+}
+
+/// Single composition-root manifest (`gift.toml`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GiftManifest {
+    /// Gift package name (e.g. `"ledger-service"`).
+    pub package_name: String,
+    /// SemVer package version string (e.g. `"0.1.0"`).
+    pub version: String,
+    /// Target build/execution profile.
+    pub profile: TargetProfile,
+    /// Deterministic map of binding key -> [`PortBinding`].
+    pub bindings: BTreeMap<String, PortBinding>,
+}
+
+impl GiftManifest {
+    /// Creates an empty [`GiftManifest`] with no bindings yet.
+    pub fn new(
+        package_name: impl Into<String>,
+        version: impl Into<String>,
+        profile: TargetProfile,
+    ) -> Self {
+        Self {
+            package_name: package_name.into(),
+            version: version.into(),
+            profile,
+            bindings: BTreeMap::new(),
+        }
+    }
+
+    /// Inserts a standard capability binding using [`ONE_BEST_DEFAULT_WHEELS`].
+    pub fn bind_default(&mut self, capability: &str) -> bool {
+        if let Some(binding) = PortBinding::from_default_wheel(capability) {
+            self.bindings.insert(capability.to_string(), binding);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Inserts an explicit port binding under `key`.
+    pub fn bind_port(&mut self, key: impl Into<String>, binding: PortBinding) -> &mut Self {
+        self.bindings.insert(key.into(), binding);
+        self
+    }
+}
+
+/// Structured fail-closed error returned by [`verify_port_coherence`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CoherenceError {
+    /// Manifest metadata is empty or syntactically invalid.
+    InvalidManifest { field: String, reason: String },
+    /// A required port has no matching binding in `gift.toml`.
+    MissingBinding {
+        port_name: String,
+        capability: String,
+        caller_zone: PortZone,
+    },
+    /// Multiple manifest binding entries target the same logical port name.
+    DuplicateBinding {
+        port_name: String,
+        binding_keys: Vec<String>,
+    },
+    /// The required-port list itself declares the same port name multiple times.
+    DuplicateRequiredPort {
+        port_name: String,
+        occurrences: usize,
+    },
+    /// A binding violates Gift's 3-Zone isolation boundary.
+    IllegalCrossZoneBinding {
+        port_name: String,
+        capability: String,
+        caller_zone: PortZone,
+        binding_zone: PortZone,
+        required_wheel_zone: Option<PortZone>,
+        reason: String,
+    },
+    /// A binding selects a crate incompatible with the target profile (non-DST).
+    ProfileIncompatibleBinding {
+        port_name: String,
+        capability: String,
+        adapter_crate: String,
+        profile: TargetProfile,
+        reason: String,
+    },
+}
+
+impl CoherenceError {
+    /// Returns the stable `SPEC-M6` diagnostic code for this error.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidManifest { .. } => ERR_M6_INVALID_MANIFEST,
+            Self::MissingBinding { .. } => ERR_M6_MISSING_BINDING,
+            Self::DuplicateBinding { .. } => ERR_M6_DUPLICATE_BINDING,
+            Self::DuplicateRequiredPort { .. } => ERR_M6_DUPLICATE_REQUIRED_PORT,
+            Self::IllegalCrossZoneBinding { .. } => ERR_M6_CROSS_ZONE_VIOLATION,
+            Self::ProfileIncompatibleBinding { .. } => ERR_M6_PROFILE_INCOMPATIBLE,
+        }
+    }
+}
+
+impl fmt::Display for CoherenceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidManifest { field, reason } => {
+                write!(f, "[{}] invalid manifest field `{}`: {}", self.code(), field, reason)
+            }
+            Self::MissingBinding {
+                port_name,
+                capability,
+                caller_zone,
+            } => write!(
+                f,
+                "[{}] missing binding for port `{}` (capability `{}`, caller zone `{}`)",
+                self.code(),
+                port_name,
+                capability,
+                caller_zone
+            ),
+            Self::DuplicateBinding {
+                port_name,
+                binding_keys,
+            } => write!(
+                f,
+                "[{}] duplicate binding for port `{}` across manifest keys {:?}",
+                self.code(),
+                port_name,
+                binding_keys
+            ),
+            Self::DuplicateRequiredPort {
+                port_name,
+                occurrences,
+            } => write!(
+                f,
+                "[{}] required port `{}` declared {} times",
+                self.code(),
+                port_name,
+                occurrences
+            ),
+            Self::IllegalCrossZoneBinding {
+                port_name,
+                capability,
+                caller_zone,
+                binding_zone,
+                required_wheel_zone,
+                reason,
+            } => write!(
+                f,
+                "[{}] illegal cross-zone binding for port `{}` (capability `{}`, caller `{}`, binding `{}`, wheel_min `{:?}`): {}",
+                self.code(),
+                port_name,
+                capability,
+                caller_zone,
+                binding_zone,
+                required_wheel_zone,
+                reason
+            ),
+            Self::ProfileIncompatibleBinding {
+                port_name,
+                capability,
+                adapter_crate,
+                profile,
+                reason,
+            } => write!(
+                f,
+                "[{}] profile `{}` incompatible with port `{}` (capability `{}`, crate `{}`): {}",
+                self.code(),
+                profile,
+                port_name,
+                capability,
+                adapter_crate,
+                reason
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CoherenceError {}
+
+/// Compile-time single-binding coherence checker.
+///
+/// Deterministically checks:
+/// 1. Manifest metadata validity (`package_name`, `version`, non-empty binding fields).
+/// 2. Duplicate port declarations in `required_ports` and duplicate `port_name` bindings
+///    across distinct keys in `manifest.bindings`.
+/// 3. Missing bindings for any required port.
+/// 4. Illegal cross-zone bindings (both caller-zone escalation `caller_zone < binding.zone`
+///    and capability-zone spoofing `binding.zone < wheel.required_zone`).
+/// 5. Profile compatibility for `Wasm` and `Embedded` targets (bypassed for `Dst`, which
+///    substitutes `SimHostAdapter`).
+pub fn verify_port_coherence(
+    manifest: &GiftManifest,
+    required_ports: &[RequiredPort],
+) -> Result<(), Vec<CoherenceError>> {
+    let mut errors = Vec::new();
+
+    if manifest.package_name.trim().is_empty() {
+        errors.push(CoherenceError::InvalidManifest {
+            field: "package_name".to_string(),
+            reason: "package_name must not be empty".to_string(),
+        });
+    }
+    if manifest.version.trim().is_empty() {
+        errors.push(CoherenceError::InvalidManifest {
+            field: "version".to_string(),
+            reason: "version must not be empty".to_string(),
+        });
+    }
+
+    // 1. Detect duplicate required ports deterministically.
+    let mut required_counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for req in required_ports {
+        *required_counts.entry(req.port_name.as_str()).or_insert(0) += 1;
+    }
+    for (port_name, count) in &required_counts {
+        if *count > 1 {
+            errors.push(CoherenceError::DuplicateRequiredPort {
+                port_name: (*port_name).to_string(),
+                occurrences: *count,
+            });
+        }
+    }
+
+    // 2. Index manifest bindings by logical port_name to detect duplicate bindings.
+    let mut bindings_by_port: BTreeMap<&str, Vec<(&str, &PortBinding)>> = BTreeMap::new();
+    for (key, binding) in &manifest.bindings {
+        if binding.port_name.trim().is_empty() {
+            errors.push(CoherenceError::InvalidManifest {
+                field: format!("bindings.{}.port_name", key),
+                reason: "port_name must not be empty".to_string(),
+            });
+            continue;
+        }
+        if binding.adapter_crate.trim().is_empty() {
+            errors.push(CoherenceError::InvalidManifest {
+                field: format!("bindings.{}.adapter_crate", key),
+                reason: "adapter_crate must not be empty".to_string(),
+            });
+        }
+        bindings_by_port
+            .entry(binding.port_name.as_str())
+            .or_default()
+            .push((key.as_str(), binding));
+    }
+
+    let mut duplicate_ports: BTreeSet<&str> = BTreeSet::new();
+    for (port_name, entries) in &bindings_by_port {
+        if entries.len() > 1 {
+            duplicate_ports.insert(*port_name);
+            errors.push(CoherenceError::DuplicateBinding {
+                port_name: (*port_name).to_string(),
+                binding_keys: entries.iter().map(|(k, _)| (*k).to_string()).collect(),
+            });
+        }
+    }
+
+    // 3. Validate every required port in canonical sorted order.
+    let mut sorted_reqs: BTreeMap<&str, &RequiredPort> = BTreeMap::new();
+    for req in required_ports {
+        sorted_reqs.entry(req.port_name.as_str()).or_insert(req);
+    }
+
+    for (port_name, req) in sorted_reqs {
+        if duplicate_ports.contains(port_name) {
+            continue;
+        }
+
+        let Some(entries) = bindings_by_port.get(port_name) else {
+            errors.push(CoherenceError::MissingBinding {
+                port_name: req.port_name.clone(),
+                capability: req.capability.clone(),
+                caller_zone: req.caller_zone,
+            });
+            continue;
+        };
+
+        let (_, binding) = entries[0];
+        let wheel_spec = lookup_default_wheel(&binding.capability)
+            .or_else(|| lookup_default_wheel(&req.capability));
+        let wheel_min_zone = wheel_spec.map(|w| w.required_zone);
+
+        // Cross-zone check A: capability zone spoofing (declaring a ZoneC wheel as ZoneA/ZoneB).
+        if let Some(min_zone) = wheel_min_zone {
+            if binding.zone < min_zone {
+            errors.push(CoherenceError::IllegalCrossZoneBinding {
+                port_name: req.port_name.clone(),
+                capability: binding.capability.clone(),
+                caller_zone: req.caller_zone,
+                binding_zone: binding.zone,
+                required_wheel_zone: Some(min_zone),
+                reason: format!(
+                    "binding declares `{}` but capability `{}` requires at least `{}`",
+                    binding.zone, binding.capability, min_zone
+                ),
+            });
+            }
+        }
+
+        // Cross-zone check B: caller-zone escalation (e.g. ZoneA directly binding ZoneC host I/O).
+        let effective_zone = match wheel_min_zone {
+            Some(min_zone) if min_zone > binding.zone => min_zone,
+            _ => binding.zone,
+        };
+        if req.caller_zone < effective_zone {
+            errors.push(CoherenceError::IllegalCrossZoneBinding {
+                port_name: req.port_name.clone(),
+                capability: binding.capability.clone(),
+                caller_zone: req.caller_zone,
+                binding_zone: binding.zone,
+                required_wheel_zone: wheel_min_zone,
+                reason: format!(
+                    "caller in `{}` cannot bind `{}` adapter `{}`",
+                    req.caller_zone, effective_zone, binding.adapter_crate
+                ),
+            });
+        }
+
+        // Profile compatibility check (Dst substitutes SimHostAdapter for all ports).
+        if !manifest.profile.is_dst() {
+            if let Some(spec) = wheel_spec {
+            match manifest.profile {
+                TargetProfile::Embedded if !spec.supports_embedded => {
+                    errors.push(CoherenceError::ProfileIncompatibleBinding {
+                        port_name: req.port_name.clone(),
+                        capability: spec.capability.to_string(),
+                        adapter_crate: binding.adapter_crate.clone(),
+                        profile: manifest.profile,
+                        reason: format!(
+                            "crate `{}` for `{}` does not support `#![no_std]` embedded profile",
+                            binding.adapter_crate, spec.capability
+                        ),
+                    });
+                }
+                TargetProfile::Wasm if !spec.supports_wasm => {
+                    errors.push(CoherenceError::ProfileIncompatibleBinding {
+                        port_name: req.port_name.clone(),
+                        capability: spec.capability.to_string(),
+                        adapter_crate: binding.adapter_crate.clone(),
+                        profile: manifest.profile,
+                        reason: format!(
+                            "crate `{}` for `{}` does not support Wasm target profile",
+                            binding.adapter_crate, spec.capability
+                        ),
+                    });
+                }
+                _ => {}
+            }
+            }
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+/// Deterministic output of [`generate_hidden_cargo_workspace`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeneratedBuildRoot {
+    /// Relative path for the generated Cargo manifest (`.gift-build/Cargo.toml`).
+    pub cargo_toml_path: String,
+    /// Complete `.gift-build/Cargo.toml` contents.
+    pub cargo_toml: String,
+    /// Relative path for the generated host binding source (`.gift-build/src/host_bind.rs`).
+    pub host_bind_path: String,
+    /// Complete `.gift-build/src/host_bind.rs` Rust source.
+    pub host_bind_rs: String,
+    /// Active target profile.
+    pub profile: TargetProfile,
+    /// Deterministically sorted crate -> version map emitted into `[dependencies]`.
+    pub resolved_dependencies: BTreeMap<String, String>,
+    /// BLAKE3 hex digest over `(cargo_toml, host_bind_rs)` with domain separation.
+    pub content_blake3: String,
+}
+
+#[derive(Debug, Clone)]
+struct MergedDependency {
+    version: String,
+    default_features: bool,
+    features: BTreeSet<String>,
+}
+
+/// Generates the hidden `.gift-build/Cargo.toml` and `.gift-build/src/host_bind.rs`
+/// deterministically from `gift.toml` and static effect-row port requirements.
+///
+/// Fails closed if [`verify_port_coherence`] reports any error.
+/// When `manifest.profile == TargetProfile::Dst`, all bound ports are automatically
+/// switched to `SimHostAdapter` and host I/O crates are pruned from `[dependencies]`.
+pub fn generate_hidden_cargo_workspace(
+    manifest: &GiftManifest,
+    required_ports: &[RequiredPort],
+) -> Result<GeneratedBuildRoot, Vec<CoherenceError>> {
+    verify_port_coherence(manifest, required_ports)?;
+
+    // Build deterministic port -> binding map limited strictly to required_ports (effect pruning).
+    let mut active_bindings: BTreeMap<&str, &PortBinding> = BTreeMap::new();
+    for req in required_ports {
+        if let Some((_, binding)) = manifest
+            .bindings
+            .iter()
+            .find(|(_, b)| b.port_name == req.port_name)
+        {
+            active_bindings.insert(req.port_name.as_str(), binding);
+        }
+    }
+
+    // Collect and merge dependencies deterministically.
+    let mut merged_deps: BTreeMap<String, MergedDependency> = BTreeMap::new();
+    if manifest.profile.is_dst() {
+        merged_deps.insert(
+            SIM_HOST_RUNTIME_CRATE.to_string(),
+            MergedDependency {
+                version: SIM_HOST_RUNTIME_VERSION.to_string(),
+                default_features: true,
+                features: BTreeSet::new(),
+            },
+        );
+    } else {
+        for binding in active_bindings.values() {
+            let entry = merged_deps
+                .entry(binding.adapter_crate.clone())
+                .or_insert_with(|| MergedDependency {
+                    version: binding.crate_version.clone(),
+                    default_features: binding.default_features,
+                    features: BTreeSet::new(),
+                });
+            if binding.default_features {
+                entry.default_features = true;
+            }
+            for feat in &binding.features {
+                entry.features.insert(feat.clone());
+            }
+        }
+    }
+
+    let cargo_toml = render_cargo_toml(manifest, &merged_deps);
+    let host_bind_rs = render_host_bind_rs(manifest, &active_bindings);
+
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(COMPOSITION_ROOT_DIGEST_DOMAIN);
+    hasher.update(cargo_toml.as_bytes());
+    hasher.update(&[0u8]);
+    hasher.update(host_bind_rs.as_bytes());
+    let content_blake3 = hasher.finalize().to_hex().to_string();
+
+    let resolved_dependencies = merged_deps
+        .into_iter()
+        .map(|(name, dep)| (name, dep.version))
+        .collect();
+
+    Ok(GeneratedBuildRoot {
+        cargo_toml_path: HIDDEN_CARGO_TOML_PATH.to_string(),
+        cargo_toml,
+        host_bind_path: HIDDEN_HOST_BIND_PATH.to_string(),
+        host_bind_rs,
+        profile: manifest.profile,
+        resolved_dependencies,
+        content_blake3,
+    })
+}
+
+fn sanitize_rust_ident(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for (idx, ch) in raw.chars().enumerate() {
+        let valid = ch.is_ascii_alphanumeric() || ch == '_';
+        if idx == 0 && ch.is_ascii_digit() {
+            out.push('_');
+        }
+        if valid {
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            out.push('_');
+        }
+    }
+    if out.is_empty() {
+        out.push_str("port");
+    }
+    out
+}
+
+fn render_cargo_toml(
+    manifest: &GiftManifest,
+    deps: &BTreeMap<String, MergedDependency>,
+) -> String {
+    let lib_ident = format!("{}_host_bind", sanitize_rust_ident(&manifest.package_name));
+    let mut out = String::new();
+    out.push_str("# AUTO-GENERATED BY gift-ops::composition_root_gen (SPEC-M6).\n");
+    out.push_str("# Source of truth: gift.toml — DO NOT EDIT MANUALLY.\n\n");
+    out.push_str("[package]\n");
+    out.push_str(&format!("name = \"{}\"\n", manifest.package_name));
+    out.push_str(&format!("version = \"{}\"\n", manifest.version));
+    out.push_str("edition = \"2024\"\n");
+    out.push_str("publish = false\n\n");
+
+    out.push_str("[lib]\n");
+    out.push_str(&format!("name = \"{}\"\n", lib_ident));
+    out.push_str("path = \"src/host_bind.rs\"\n\n");
+
+    out.push_str("[dependencies]\n");
+    for (crate_name, dep) in deps {
+        let feats: Vec<String> = dep.features.iter().map(|f| format!("\"{}\"", f)).collect();
+        if dep.default_features && feats.is_empty() {
+            out.push_str(&format!("{} = \"{}\"\n", crate_name, dep.version));
+        } else {
+            let mut parts = vec![format!("version = \"{}\"", dep.version)];
+            if !dep.default_features {
+                parts.push("default-features = false".to_string());
+            }
+            if !feats.is_empty() {
+                parts.push(format!("features = [{}]", feats.join(", ")));
+            }
+            out.push_str(&format!("{} = {{ {} }}\n", crate_name, parts.join(", ")));
+        }
+    }
+
+    out.push('\n');
+    match manifest.profile {
+        TargetProfile::Server => {
+            out.push_str("[profile.release]\n");
+            out.push_str("debug = 0\n");
+            out.push_str("strip = \"debuginfo\"\n");
+            out.push_str("incremental = false\n");
+        }
+        TargetProfile::Wasm => {
+            out.push_str("[profile.release]\n");
+            out.push_str("opt-level = \"z\"\n");
+            out.push_str("lto = \"fat\"\n");
+            out.push_str("codegen-units = 1\n");
+            out.push_str("panic = \"abort\"\n");
+            out.push_str("strip = \"symbols\"\n");
+        }
+        TargetProfile::Embedded => {
+            out.push_str("[profile.release]\n");
+            out.push_str("opt-level = \"z\"\n");
+            out.push_str("lto = true\n");
+            out.push_str("codegen-units = 1\n");
+            out.push_str("panic = \"abort\"\n");
+        }
+        TargetProfile::Dst => {
+            out.push_str("[profile.release]\n");
+            out.push_str("debug = 0\n");
+            out.push_str("incremental = true\n");
+        }
+    }
+
+    out
+}
+
+fn render_host_bind_rs(
+    manifest: &GiftManifest,
+    active_bindings: &BTreeMap<&str, &PortBinding>,
+) -> String {
+    let mut out = String::new();
+    out.push_str("// @spec(SPEC-M6)\n");
+    out.push_str("// AUTO-GENERATED BY gift-ops::composition_root_gen. DO NOT EDIT.\n");
+    out.push_str("#![forbid(unsafe_code)]\n");
+    if manifest.profile.is_no_std() {
+        out.push_str("#![no_std]\n");
+    }
+    out.push('\n');
+    out.push_str(&format!(
+        "pub const PACKAGE_NAME: &str = \"{}\";\n",
+        manifest.package_name
+    ));
+    out.push_str(&format!(
+        "pub const PACKAGE_VERSION: &str = \"{}\";\n",
+        manifest.version
+    ));
+    out.push_str(&format!(
+        "pub const TARGET_PROFILE: &str = \"{}\";\n\n",
+        manifest.profile.as_str()
+    ));
+
+    if manifest.profile.is_dst() {
+        out.push_str("/// Deterministic simulation host adapter substituted for all ports under `Dst`.\n");
+        out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
+        out.push_str("pub struct SimHostAdapter {\n");
+        out.push_str("    pub seed: u64,\n");
+        out.push_str("    pub port_name: &'static str,\n");
+        out.push_str("    pub capability: &'static str,\n");
+        out.push_str("    pub zone: &'static str,\n");
+        out.push_str("}\n\n");
+
+        out.push_str("impl SimHostAdapter {\n");
+        out.push_str("    pub const fn new(\n");
+        out.push_str("        seed: u64,\n");
+        out.push_str("        port_name: &'static str,\n");
+        out.push_str("        capability: &'static str,\n");
+        out.push_str("        zone: &'static str,\n");
+        out.push_str("    ) -> Self {\n");
+        out.push_str("        Self { seed, port_name, capability, zone }\n");
+        out.push_str("    }\n");
+        out.push_str("}\n\n");
+    } else {
+        let mut emitted_types: BTreeSet<&str> = BTreeSet::new();
+        for binding in active_bindings.values() {
+            if emitted_types.insert(binding.adapter_type.as_str()) {
+                out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
+                out.push_str(&format!("pub struct {} {{\n", binding.adapter_type));
+                out.push_str("    pub port_name: &'static str,\n");
+                out.push_str("    pub capability: &'static str,\n");
+                out.push_str("    pub adapter_crate: &'static str,\n");
+                out.push_str("    pub zone: &'static str,\n");
+                out.push_str("}\n\n");
+            }
+        }
+    }
+
+    // Emit canonical port manifest table.
+    out.push_str("/// Canonical `(port_name, capability, adapter_type)` binding table.\n");
+    out.push_str("pub const BOUND_PORTS: &[(&str, &str, &str)] = &[\n");
+    for (port_name, binding) in active_bindings {
+        let resolved_adapter = if manifest.profile.is_dst() {
+            SIM_HOST_ADAPTER_TYPE
+        } else {
+            binding.adapter_type.as_str()
+        };
+        out.push_str(&format!(
+            "    (\"{}\", \"{}\", \"{}\"),\n",
+            port_name, binding.capability, resolved_adapter
+        ));
+    }
+    out.push_str("];\n\n");
+
+    // Emit HostCompositionRoot struct & constructor.
+    out.push_str("/// Generated single composition root binding all statically required ports.\n");
+    out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
+    out.push_str("pub struct HostCompositionRoot {\n");
+    for (port_name, binding) in active_bindings {
+        let field_ident = sanitize_rust_ident(port_name);
+        let field_type = if manifest.profile.is_dst() {
+            SIM_HOST_ADAPTER_TYPE
+        } else {
+            binding.adapter_type.as_str()
+        };
+        out.push_str(&format!("    pub {}: {},\n", field_ident, field_type));
+    }
+    out.push_str("}\n\n");
+
+    out.push_str("impl HostCompositionRoot {\n");
+    if manifest.profile.is_dst() {
+        out.push_str("    /// Constructs a fully deterministic simulation root for the given seed.\n");
+        out.push_str("    pub const fn bind_deterministic(seed: u64) -> Self {\n");
+        out.push_str("        Self {\n");
+        for (port_name, binding) in active_bindings {
+            let field_ident = sanitize_rust_ident(port_name);
+            out.push_str(&format!(
+                "            {}: SimHostAdapter::new(seed, \"{}\", \"{}\", \"{}\"),\n",
+                field_ident,
+                port_name,
+                binding.capability,
+                binding.zone.as_str()
+            ));
+        }
+        out.push_str("        }\n");
+        out.push_str("    }\n");
+    } else {
+        out.push_str("    /// Constructs the production host composition root.\n");
+        out.push_str("    pub const fn bind_all() -> Self {\n");
+        out.push_str("        Self {\n");
+        for (port_name, binding) in active_bindings {
+            let field_ident = sanitize_rust_ident(port_name);
+            out.push_str(&format!(
+                "            {}: {} {{ port_name: \"{}\", capability: \"{}\", adapter_crate: \"{}\", zone: \"{}\" }},\n",
+                field_ident,
+                binding.adapter_type,
+                port_name,
+                binding.capability,
+                binding.adapter_crate,
+                binding.zone.as_str()
+            ));
+        }
+        out.push_str("        }\n");
+        out.push_str("    }\n");
+    }
+    out.push_str("}\n");
+
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_wheels_table_has_exactly_34_unique_capabilities() {
+        assert_eq!(ONE_BEST_DEFAULT_WHEELS.len(), 34);
+
+        let mut seen = BTreeSet::new();
+        for spec in &ONE_BEST_DEFAULT_WHEELS {
+            assert!(
+                spec.capability.starts_with("std."),
+                "capability must start with std.: {}",
+                spec.capability
+            );
+            assert!(
+                seen.insert(spec.capability),
+                "duplicate capability in ONE_BEST_DEFAULT_WHEELS: {}",
+                spec.capability
+            );
+            assert!(!spec.crate_name.is_empty());
+            assert!(!spec.crate_version.is_empty());
+            assert!(!spec.adapter_type.is_empty());
+        }
+
+        // Verify key authoritative mappings from SPEC-M6.
+        assert_eq!(lookup_default_wheel("std.http").unwrap().crate_name, "reqwest");
+        assert_eq!(lookup_default_wheel("std.db").unwrap().crate_name, "sqlx");
+        assert_eq!(lookup_default_wheel("std.time").unwrap().crate_name, "jiff");
+        assert_eq!(
+            lookup_default_wheel("std.decimal").unwrap().crate_name,
+            "rust_decimal"
+        );
+        assert_eq!(
+            lookup_default_wheel("std.crypto").unwrap().crate_name,
+            "blake3"
+        );
+        assert_eq!(
+            lookup_default_wheel("std.codec").unwrap().crate_name,
+            "ciborium"
+        );
+    }
+
+    #[test]
+    fn coherence_rejects_missing_binding() {
+        let mut manifest = GiftManifest::new("orders-svc", "0.1.0", TargetProfile::Server);
+        assert!(manifest.bind_default("std.http"));
+
+        let required = vec![
+            RequiredPort::new("std.http", "std.http", PortZone::ZoneC),
+            RequiredPort::new("std.db", "std.db", PortZone::ZoneC),
+        ];
+
+        let errs = verify_port_coherence(&manifest, &required).unwrap_err();
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code(), ERR_M6_MISSING_BINDING);
+        assert!(matches!(
+            &errs[0],
+            CoherenceError::MissingBinding { port_name, .. } if port_name == "std.db"
+        ));
+    }
+
+    #[test]
+    fn coherence_rejects_duplicate_bindings_and_duplicate_requirements() {
+        let mut manifest = GiftManifest::new("dup-svc", "0.1.0", TargetProfile::Server);
+        let b1 = PortBinding::from_default_wheel("std.http").unwrap();
+        let b2 = PortBinding::from_default_wheel("std.http").unwrap();
+        manifest.bind_port("http_primary", b1);
+        manifest.bind_port("http_secondary", b2);
+
+        let required = vec![
+            RequiredPort::new("std.http", "std.http", PortZone::ZoneC),
+            RequiredPort::new("std.http", "std.http", PortZone::ZoneC),
+        ];
+
+        let errs = verify_port_coherence(&manifest, &required).unwrap_err();
+        assert!(errs.iter().any(|e| e.code() == ERR_M6_DUPLICATE_BINDING));
+        assert!(
+            errs.iter()
+                .any(|e| e.code() == ERR_M6_DUPLICATE_REQUIRED_PORT)
+        );
+    }
+
+    #[test]
+    fn coherence_rejects_illegal_cross_zone_escalation_and_spoofing() {
+        // Case 1: ZoneA caller trying to bind ZoneC std.db.
+        let mut manifest = GiftManifest::new("zone-check", "0.1.0", TargetProfile::Server);
+        assert!(manifest.bind_default("std.db"));
+
+        let required = vec![RequiredPort::new("std.db", "std.db", PortZone::ZoneA)];
+        let errs = verify_port_coherence(&manifest, &required).unwrap_err();
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code(), ERR_M6_CROSS_ZONE_VIOLATION);
+
+        // Case 2: Spoofing std.http binding zone down to ZoneA.
+        let mut spoofed_manifest =
+            GiftManifest::new("spoof-check", "0.1.0", TargetProfile::Server);
+        let mut http_binding = PortBinding::from_default_wheel("std.http").unwrap();
+        http_binding.zone = PortZone::ZoneA;
+        spoofed_manifest.bind_port("std.http", http_binding);
+
+        let required_zone_c = vec![RequiredPort::new("std.http", "std.http", PortZone::ZoneC)];
+        let spoof_errs = verify_port_coherence(&spoofed_manifest, &required_zone_c).unwrap_err();
+        assert_eq!(spoof_errs.len(), 1);
+        assert_eq!(spoof_errs[0].code(), ERR_M6_CROSS_ZONE_VIOLATION);
+    }
+
+    #[test]
+    fn coherence_rejects_embedded_incompatible_std_wheel() {
+        let mut manifest = GiftManifest::new("mcu-node", "0.1.0", TargetProfile::Embedded);
+        assert!(manifest.bind_default("std.db"));
+
+        let required = vec![RequiredPort::new("std.db", "std.db", PortZone::ZoneC)];
+        let errs = verify_port_coherence(&manifest, &required).unwrap_err();
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].code(), ERR_M6_PROFILE_INCOMPATIBLE);
+    }
+
+    #[test]
+    fn generate_server_workspace_is_deterministic_and_pruned() {
+        let mut manifest = GiftManifest::new("payments-core", "1.2.3", TargetProfile::Server);
+        assert!(manifest.bind_default("std.http"));
+        assert!(manifest.bind_default("std.db"));
+        assert!(manifest.bind_default("std.decimal"));
+        // Unused binding should be pruned from generated Cargo.toml.
+        assert!(manifest.bind_default("std.grpc"));
+
+        let required = vec![
+            RequiredPort::new("std.http", "std.http", PortZone::ZoneC),
+            RequiredPort::new("std.db", "std.db", PortZone::ZoneC),
+            RequiredPort::new("std.decimal", "std.decimal", PortZone::ZoneA),
+        ];
+
+        let root_a = generate_hidden_cargo_workspace(&manifest, &required).unwrap();
+        let root_b = generate_hidden_cargo_workspace(&manifest, &required).unwrap();
+        assert_eq!(root_a, root_b);
+        assert_eq!(root_a.cargo_toml_path, HIDDEN_CARGO_TOML_PATH);
+        assert_eq!(root_a.host_bind_path, HIDDEN_HOST_BIND_PATH);
+        assert!(root_a.cargo_toml.contains("reqwest = { version = \"0.12\""));
+        assert!(root_a.cargo_toml.contains("sqlx = { version = \"0.8\""));
+        assert!(
+            root_a
+                .cargo_toml
+                .contains("rust_decimal = { version = \"1.36\"")
+        );
+        assert!(!root_a.cargo_toml.contains("tonic"));
+        assert!(root_a.host_bind_rs.contains("pub struct ReqwestHttpAdapter"));
+        assert!(root_a.host_bind_rs.contains("pub struct SqlxDbAdapter"));
+        assert!(root_a.host_bind_rs.contains("pub fn bind_all") || root_a.host_bind_rs.contains("pub const fn bind_all"));
+        assert!(!root_a.host_bind_rs.contains("SimHostAdapter"));
+        assert_eq!(root_a.content_blake3.len(), 64);
+    }
+
+    #[test]
+    fn generate_dst_workspace_switches_all_ports_to_sim_host_adapter() {
+        let mut manifest = GiftManifest::new("payments-dst", "0.1.0", TargetProfile::Dst);
+        assert!(manifest.bind_default("std.http"));
+        assert!(manifest.bind_default("std.db"));
+        assert!(manifest.bind_default("std.time"));
+
+        let required = vec![
+            RequiredPort::new("std.http", "std.http", PortZone::ZoneC),
+            RequiredPort::new("std.db", "std.db", PortZone::ZoneC),
+            RequiredPort::new("std.time", "std.time", PortZone::ZoneB),
+        ];
+
+        let build_root = generate_hidden_cargo_workspace(&manifest, &required).unwrap();
+        assert_eq!(build_root.profile, TargetProfile::Dst);
+        assert!(build_root.cargo_toml.contains(SIM_HOST_RUNTIME_CRATE));
+        assert!(!build_root.cargo_toml.contains("reqwest"));
+        assert!(!build_root.cargo_toml.contains("sqlx"));
+        assert!(build_root.host_bind_rs.contains("pub struct SimHostAdapter"));
+        assert!(
+            build_root
+                .host_bind_rs
+                .contains("pub const fn bind_deterministic(seed: u64) -> Self")
+        );
+        assert!(
+            build_root
+                .host_bind_rs
+                .contains("(\"std.http\", \"std.http\", \"SimHostAdapter\")")
+        );
+        assert!(
+            build_root
+                .host_bind_rs
+                .contains("(\"std.db\", \"std.db\", \"SimHostAdapter\")")
+        );
+    }
+
+    #[test]
+    fn generate_embedded_and_wasm_profiles_emit_expected_headers() {
+        let mut embedded = GiftManifest::new("sensor-fw", "0.1.0", TargetProfile::Embedded);
+        assert!(embedded.bind_default("std.crypto"));
+        assert!(embedded.bind_default("std.bounded"));
+
+        let req_emb = vec![
+            RequiredPort::new("std.crypto", "std.crypto", PortZone::ZoneA),
+            RequiredPort::new("std.bounded", "std.bounded", PortZone::ZoneA),
+        ];
+        let emb_root = generate_hidden_cargo_workspace(&embedded, &req_emb).unwrap();
+        assert!(emb_root.host_bind_rs.contains("#![no_std]"));
+        assert!(emb_root.cargo_toml.contains("panic = \"abort\""));
+
+        let mut wasm = GiftManifest::new("client-validator", "0.1.0", TargetProfile::Wasm);
+        assert!(wasm.bind_default("std.codec"));
+        let req_wasm = vec![RequiredPort::new("std.codec", "std.codec", PortZone::ZoneB)];
+        let wasm_root = generate_hidden_cargo_workspace(&wasm, &req_wasm).unwrap();
+        assert!(wasm_root.cargo_toml.contains("lto = \"fat\""));
+        assert!(wasm_root.cargo_toml.contains("strip = \"symbols\""));
+    }
+
+    #[test]
+    fn manifest_json_roundtrip_preserves_order_and_fields() {
+        let mut manifest = GiftManifest::new("roundtrip-app", "0.2.0", TargetProfile::Server);
+        assert!(manifest.bind_default("std.time"));
+        assert!(manifest.bind_default("std.crypto"));
+
+        let json = serde_json::to_string(&manifest).unwrap();
+        let decoded: GiftManifest = serde_json::from_str(&json).unwrap();
+        assert_eq!(manifest, decoded);
+    }
+}

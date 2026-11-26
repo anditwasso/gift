@@ -8,6 +8,9 @@ use std::process::Command;
 use crate::cmd::wave_qr_cmds::{
     cmd_dst_1000, cmd_eval_50, cmd_p1_canonical, cmd_pkg_resolve, cmd_smt_verify,
 };
+use crate::cmd::wave_v_cmds::{
+    cmd_compose_root, cmd_emit_targets, cmd_p1_atlas, cmd_replay,
+};
 use crate::migrate_v24::migrate_source_v23_to_v24;
 use crate::server::run_stdio_lsp_loop;
 use crate::ssot_sync_v27::{SsotSyncConfig, SyncMode, run_ssot_sync};
@@ -31,6 +34,10 @@ pub const V27_SUBCOMMANDS: &[&str] = &[
     "dst-1000",
     "eval-50",
     "p1-canonical",
+    "compose-root",
+    "emit-targets",
+    "replay",
+    "p1-atlas",
 ];
 
 pub const V27_HELP_TEXT: &str = "\
@@ -49,6 +56,10 @@ Gift CLI v2.7 Subcommands (SPEC-M5):
   dst-1000 [options...]                  Run 1000-seed deterministic simulation harness
   eval-50 [options...]                   Run Eval-50 closed-loop benchmark suite
   p1-canonical [options...]              Check/format source with P-1 canonical frontend
+  compose-root [<gift.toml>] [--out <d>] Validate gift.toml & emit .gift-build Cargo.toml + host_bind.rs
+  emit-targets <file.gift> [--out <dir>] Emit #![no_std], Wasm .wit & TS/Py/Go SDKs in one pass
+  replay <trace.gftrec01> [options...]   Deterministically rewind & replay GFTREC01 production trace
+  p1-atlas <file.gift> [--out <dir>]     Project P-1 source into 24 engineering diagrams & HTML Atlas
   v27-help                               Show this help message";
 
 pub fn try_dispatch_v27_subcommand(args: &[String]) -> Option<i32> {
@@ -68,6 +79,10 @@ pub fn try_dispatch_v27_subcommand(args: &[String]) -> Option<i32> {
         "dst-1000" => Some(cmd_dst_1000(rest)),
         "eval-50" => Some(cmd_eval_50(rest)),
         "p1-canonical" => Some(cmd_p1_canonical(rest)),
+        "compose-root" => Some(cmd_compose_root(rest)),
+        "emit-targets" => Some(cmd_emit_targets(rest)),
+        "replay" => Some(cmd_replay(rest)),
+        "p1-atlas" => Some(cmd_p1_atlas(rest)),
         _ => None,
     }
 }
@@ -537,6 +552,10 @@ fn settle(o: Order) -> Int {
             "dst-1000",
             "eval-50",
             "p1-canonical",
+            "compose-root",
+            "emit-targets",
+            "replay",
+            "p1-atlas",
         ];
         assert_eq!(V27_SUBCOMMANDS, expected);
 
@@ -564,6 +583,18 @@ fn settle(o: Order) -> Int {
             assert!(
                 result.is_some(),
                 "expected subcommand `{subcmd}` to be dispatched"
+            );
+        }
+    }
+
+    #[test]
+    fn test_wave_v_subcommands_dispatch_returns_some() {
+        for subcmd in ["compose-root", "emit-targets", "replay", "p1-atlas"] {
+            let result = try_dispatch_v27_subcommand(&to_args(&[subcmd, "--help"]));
+            assert_eq!(
+                result,
+                Some(0),
+                "expected Wave V subcommand `{subcmd}` --help to return Some(0)"
             );
         }
     }
