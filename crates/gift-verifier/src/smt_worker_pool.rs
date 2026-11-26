@@ -1,7 +1,7 @@
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -930,7 +930,8 @@ impl WorkerBackend {
 /// 常驻 SMT-LIB2 子进程工作池（支持 Z3 / cvc5，并在无外部二进制时自动确定性回退至纯内存路径）。
 pub struct SmtWorkerPool {
     config: SmtWorkerConfig,
-    workers: Mutex<VecDeque<WorkerBackend>>,
+    /// 按确定性 worker_id (`0..pool_size`) 索引的常驻工作池，支持 O(log W) 借出与归还。
+    workers: Mutex<BTreeMap<usize, WorkerBackend>>,
     using_fallback: bool,
 }
 
@@ -938,24 +939,30 @@ impl SmtWorkerPool {
     /// 创建常驻工作池；若外部求解器二进制不可用且允许回退，则确定性切入纯内存测试路径。
     pub fn new(config: SmtWorkerConfig) -> Result<Self, SmtPoolError> {
         config.validate()?;
-        let mut queue = VecDeque::with_capacity(config.pool_size);
+        let mut workers = BTreeMap::new();
         let mut using_fallback = false;
 
-        for _ in 0..config.pool_size {
+        for worker_id in 0..config.pool_size {
             if using_fallback {
-                queue.push_back(WorkerBackend::InMemory(InMemorySmtWorker::new(&config)));
+                workers.insert(
+                    worker_id,
+                    WorkerBackend::InMemory(InMemorySmtWorker::new(&config)),
+                );
                 continue;
             }
             match SubprocessWorker::spawn(&config) {
-                Ok(worker) => queue.push_back(WorkerBackend::Subprocess(worker)),
+                Ok(worker) => {
+                    workers.insert(worker_id, WorkerBackend::Subprocess(worker));
+                }
                 Err(err) => {
                     if config.allow_in_memory_fallback {
                         using_fallback = true;
-                        queue.clear();
-                        for _ in 0..config.pool_size {
-                            queue.push_back(WorkerBackend::InMemory(InMemorySmtWorker::new(
-                                &config,
-                            )));
+                        workers.clear();
+                        for id in 0..config.pool_size {
+                            workers.insert(
+                                id,
+                                WorkerBackend::InMemory(InMemorySmtWorker::new(&config)),
+                            );
                         }
                         break;
                     }
@@ -966,7 +973,7 @@ impl SmtWorkerPool {
 
         Ok(Self {
             config,
-            workers: Mutex::new(queue),
+            workers: Mutex::new(workers),
             using_fallback,
         })
     }
@@ -974,13 +981,16 @@ impl SmtWorkerPool {
     /// 显式构造纯内存回退工作池（不探测或拉起任何外部二进制，适用于离线确定性测试）。
     pub fn new_in_memory(config: SmtWorkerConfig) -> Result<Self, SmtPoolError> {
         config.validate()?;
-        let mut queue = VecDeque::with_capacity(config.pool_size);
-        for _ in 0..config.pool_size {
-            queue.push_back(WorkerBackend::InMemory(InMemorySmtWorker::new(&config)));
+        let mut workers = BTreeMap::new();
+        for worker_id in 0..config.pool_size {
+            workers.insert(
+                worker_id,
+                WorkerBackend::InMemory(InMemorySmtWorker::new(&config)),
+            );
         }
         Ok(Self {
             config,
-            workers: Mutex::new(queue),
+            workers: Mutex::new(workers),
             using_fallback: true,
         })
     }
@@ -1003,12 +1013,12 @@ impl SmtWorkerPool {
         declarations: &[String],
         assertions: &[NamedAssertion],
     ) -> Result<SmtQueryResult, SmtPoolError> {
-        let mut worker = {
+        let (worker_id, mut worker) = {
             let mut guard = self
                 .workers
                 .lock()
                 .map_err(|_| SmtPoolError::WorkerPoisoned)?;
-            guard.pop_front().ok_or_else(|| {
+            guard.pop_first().ok_or_else(|| {
                 SmtPoolError::ProtocolError("worker pool is temporarily empty".to_owned())
             })?
         };
@@ -1020,11 +1030,14 @@ impl SmtWorkerPool {
             .lock()
             .map_err(|_| SmtPoolError::WorkerPoisoned)?;
         if result.is_ok() {
-            guard.push_back(worker);
+            guard.insert(worker_id, worker);
         } else if self.using_fallback {
-            guard.push_back(WorkerBackend::InMemory(InMemorySmtWorker::new(&self.config)));
+            guard.insert(
+                worker_id,
+                WorkerBackend::InMemory(InMemorySmtWorker::new(&self.config)),
+            );
         } else if let Ok(respawned) = SubprocessWorker::spawn(&self.config) {
-            guard.push_back(WorkerBackend::Subprocess(respawned));
+            guard.insert(worker_id, WorkerBackend::Subprocess(respawned));
         }
         result
     }
@@ -1048,14 +1061,9 @@ impl SmtWorkerPool {
             } => (unsat_core, alethe_proof),
         };
 
+        let label_index = build_assertion_label_index(assertions);
         let mut active: BTreeSet<usize> = if !initial_core.is_empty() {
-            let core_set: BTreeSet<&str> = initial_core.iter().map(String::as_str).collect();
-            let filtered: BTreeSet<usize> = assertions
-                .iter()
-                .enumerate()
-                .filter(|(_, a)| core_set.contains(a.label.as_str()))
-                .map(|(idx, _)| idx)
-                .collect();
+            let filtered = resolve_core_indices(&initial_core, &label_index, None);
             if filtered.is_empty() {
                 (0..assertions.len()).collect()
             } else {
@@ -1067,12 +1075,10 @@ impl SmtWorkerPool {
 
         let candidates: Vec<usize> = active.iter().copied().collect();
         for idx in candidates {
-            if !active.contains(&idx) {
+            if !active.remove(&idx) {
                 continue;
             }
-            let mut trial = active.clone();
-            trial.remove(&idx);
-            let sub = collect_subset(assertions, &trial);
+            let sub = collect_subset(assertions, &active);
             let res = self.check_sat_scoped(declarations, &sub)?;
             solver_queries += 1;
             match res {
@@ -1080,28 +1086,20 @@ impl SmtWorkerPool {
                     unsat_core,
                     alethe_proof,
                 } => {
-                    active = trial;
                     if alethe_proof.is_some() {
                         last_proof = alethe_proof;
                     }
                     if !unsat_core.is_empty() {
-                        let core_set: BTreeSet<&str> =
-                            unsat_core.iter().map(String::as_str).collect();
-                        let tightened: BTreeSet<usize> = active
-                            .iter()
-                            .copied()
-                            .filter(|i| {
-                                assertions
-                                    .get(*i)
-                                    .is_some_and(|a| core_set.contains(a.label.as_str()))
-                            })
-                            .collect();
+                        let tightened =
+                            resolve_core_indices(&unsat_core, &label_index, Some(&active));
                         if !tightened.is_empty() {
                             active = tightened;
                         }
                     }
                 }
-                SmtQueryResult::Sat => {}
+                SmtQueryResult::Sat => {
+                    active.insert(idx);
+                }
                 SmtQueryResult::Unknown(reason) => {
                     return Err(SmtPoolError::SolverUnknown(reason));
                 }
@@ -1128,6 +1126,7 @@ impl SmtWorkerPool {
         max_muses: usize,
     ) -> Result<MarcoEnumResult, SmtPoolError> {
         let n = assertions.len();
+        let label_index = build_assertion_label_index(assertions);
         let mut map = MarcoPowerSetMap::new(n);
         let mut muses = Vec::new();
         let mut mcses = Vec::new();
@@ -1144,37 +1143,26 @@ impl SmtWorkerPool {
             match res {
                 SmtQueryResult::Unsat { unsat_core, .. } => {
                     if !unsat_core.is_empty() {
-                        let core_set: BTreeSet<&str> =
-                            unsat_core.iter().map(String::as_str).collect();
-                        let tightened: BTreeSet<usize> = seed
-                            .iter()
-                            .copied()
-                            .filter(|i| {
-                                assertions
-                                    .get(*i)
-                                    .is_some_and(|a| core_set.contains(a.label.as_str()))
-                            })
-                            .collect();
+                        let tightened =
+                            resolve_core_indices(&unsat_core, &label_index, Some(&seed));
                         if !tightened.is_empty() {
                             seed = tightened;
                         }
                     }
-                    // Shrink seed to an exact MUS
+                    // Shrink seed to an exact MUS (in-place O(log N) rollback, avoiding BTreeSet clone)
                     let items: Vec<usize> = seed.iter().copied().collect();
                     for idx in items {
-                        if !seed.contains(&idx) {
+                        if !seed.remove(&idx) {
                             continue;
                         }
-                        let mut trial = seed.clone();
-                        trial.remove(&idx);
-                        let trial_sub = collect_subset(assertions, &trial);
+                        let trial_sub = collect_subset(assertions, &seed);
                         let trial_res = self.check_sat_scoped(declarations, &trial_sub)?;
                         solver_queries += 1;
                         match trial_res {
-                            SmtQueryResult::Unsat { .. } => {
-                                seed = trial;
+                            SmtQueryResult::Unsat { .. } => {}
+                            SmtQueryResult::Sat => {
+                                seed.insert(idx);
                             }
-                            SmtQueryResult::Sat => {}
                             SmtQueryResult::Unknown(reason) => {
                                 return Err(SmtPoolError::SolverUnknown(reason));
                             }
@@ -1188,21 +1176,19 @@ impl SmtWorkerPool {
                     muses.push(labels);
                 }
                 SmtQueryResult::Sat => {
-                    // Grow seed to an exact MSS
+                    // Grow seed to an exact MSS (in-place O(log N) rollback, avoiding BTreeSet clone)
                     for idx in 0..n {
-                        if seed.contains(&idx) {
+                        if !seed.insert(idx) {
                             continue;
                         }
-                        let mut trial = seed.clone();
-                        trial.insert(idx);
-                        let trial_sub = collect_subset(assertions, &trial);
+                        let trial_sub = collect_subset(assertions, &seed);
                         let trial_res = self.check_sat_scoped(declarations, &trial_sub)?;
                         solver_queries += 1;
                         match trial_res {
-                            SmtQueryResult::Sat => {
-                                seed = trial;
+                            SmtQueryResult::Sat => {}
+                            SmtQueryResult::Unsat { .. } => {
+                                seed.remove(&idx);
                             }
-                            SmtQueryResult::Unsat { .. } => {}
                             SmtQueryResult::Unknown(reason) => {
                                 return Err(SmtPoolError::SolverUnknown(reason));
                             }
@@ -1229,6 +1215,34 @@ impl SmtWorkerPool {
     }
 }
 
+/// 构建 assertion label -> 索引集合的 O(log N) 倒排索引。
+fn build_assertion_label_index(assertions: &[NamedAssertion]) -> BTreeMap<&str, Vec<usize>> {
+    let mut index: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (idx, assertion) in assertions.iter().enumerate() {
+        index.entry(assertion.label.as_str()).or_default().push(idx);
+    }
+    index
+}
+
+/// 通过 O(|core| log N) 索引查询将 unsat core 标签映射为断言下标集合。
+fn resolve_core_indices(
+    unsat_core: &[String],
+    label_index: &BTreeMap<&str, Vec<usize>>,
+    scope: Option<&BTreeSet<usize>>,
+) -> BTreeSet<usize> {
+    let mut out = BTreeSet::new();
+    for lbl in unsat_core {
+        if let Some(indices) = label_index.get(lbl.as_str()) {
+            for &idx in indices {
+                if scope.is_none_or(|s| s.contains(&idx)) {
+                    out.insert(idx);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn collect_subset(assertions: &[NamedAssertion], indices: &BTreeSet<usize>) -> Vec<NamedAssertion> {
     indices
         .iter()
@@ -1236,35 +1250,72 @@ fn collect_subset(assertions: &[NamedAssertion], indices: &BTreeSet<usize>) -> V
         .collect()
 }
 
-/// MARCO 幂集格阻塞映射（维护上阻塞 MUS 子句与下阻塞 MSS 子句）。
+/// MARCO 幂集格阻塞映射（维护上阻塞 MUS 子句与下阻塞 MSS 子句，并按变量建立 O(log N) 倒排索引）。
 struct MarcoPowerSetMap {
     n: usize,
+    empty_clause_blocked: bool,
     /// BlockUp(U): 禁止任意超集（至少有一个 u ∈ U 必须为 false）。
-    blocked_supersets: Vec<Vec<usize>>,
+    blocked_supersets: Vec<BTreeSet<usize>>,
+    /// BlockUp 去重索引。
+    blocked_supersets_dedup: BTreeSet<BTreeSet<usize>>,
+    /// 变量 ID -> 涉及该变量的 BlockUp 子句编号（O(log N) 增量一致性检查）。
+    superset_by_var: BTreeMap<usize, Vec<usize>>,
     /// BlockDown(S): 禁止任意子集（至少有一个 i ∉ S 必须为 true）。
-    blocked_subsets: Vec<Vec<usize>>,
+    blocked_subsets: Vec<BTreeSet<usize>>,
+    /// BlockDown 补集去重索引。
+    blocked_subsets_dedup: BTreeSet<BTreeSet<usize>>,
+    /// 变量 ID -> 涉及该变量的 BlockDown 补集子句编号（O(log N) 增量一致性检查）。
+    subset_by_var: BTreeMap<usize, Vec<usize>>,
 }
 
 impl MarcoPowerSetMap {
-    const fn new(n: usize) -> Self {
+    fn new(n: usize) -> Self {
         Self {
             n,
+            empty_clause_blocked: false,
             blocked_supersets: Vec::new(),
+            blocked_supersets_dedup: BTreeSet::new(),
+            superset_by_var: BTreeMap::new(),
             blocked_subsets: Vec::new(),
+            blocked_subsets_dedup: BTreeSet::new(),
+            subset_by_var: BTreeMap::new(),
         }
     }
 
     fn block_up(&mut self, mus: &BTreeSet<usize>) {
-        self.blocked_supersets.push(mus.iter().copied().collect());
+        if mus.is_empty() {
+            self.empty_clause_blocked = true;
+            return;
+        }
+        if self.blocked_supersets_dedup.insert(mus.clone()) {
+            let clause_id = self.blocked_supersets.len();
+            for &var in mus {
+                self.superset_by_var.entry(var).or_default().push(clause_id);
+            }
+            self.blocked_supersets.push(mus.clone());
+        }
     }
 
     fn block_down(&mut self, mss: &BTreeSet<usize>) {
-        let complement: Vec<usize> = (0..self.n).filter(|i| !mss.contains(i)).collect();
-        self.blocked_subsets.push(complement);
+        let complement: BTreeSet<usize> = (0..self.n).filter(|i| !mss.contains(i)).collect();
+        if complement.is_empty() {
+            self.empty_clause_blocked = true;
+            return;
+        }
+        if self.blocked_subsets_dedup.insert(complement.clone()) {
+            let clause_id = self.blocked_subsets.len();
+            for &var in &complement {
+                self.subset_by_var.entry(var).or_default().push(clause_id);
+            }
+            self.blocked_subsets.push(complement);
+        }
     }
 
     /// 确定性回溯寻找极大未探索种子（优先赋值为 true，以自顶向下快速收敛到 MUS）。
     fn next_maximal_unexplored_seed(&self) -> Option<BTreeSet<usize>> {
+        if self.empty_clause_blocked {
+            return None;
+        }
         let mut assignment = vec![None; self.n];
         if self.search_seed(0, &mut assignment) {
             let seed = assignment
@@ -1279,23 +1330,24 @@ impl MarcoPowerSetMap {
     }
 
     fn search_seed(&self, pos: usize, assignment: &mut [Option<bool>]) -> bool {
-        if !self.is_consistent(assignment) {
-            return false;
-        }
         if pos == self.n {
             return true;
         }
-        // 优先尝试 true 以获得极大未探索种子
+        // 优先尝试 true 以获得极大未探索种子（仅检查关联 pos 的 BlockUp 子句）
         if let Some(slot) = assignment.get_mut(pos) {
             *slot = Some(true);
         }
-        if self.search_seed(pos + 1, assignment) {
+        if self.is_consistent_after_true(pos, assignment) && self.search_seed(pos + 1, assignment)
+        {
             return true;
         }
+        // 回溯尝试 false（仅检查关联 pos 的 BlockDown 补集子句）
         if let Some(slot) = assignment.get_mut(pos) {
             *slot = Some(false);
         }
-        if self.search_seed(pos + 1, assignment) {
+        if self.is_consistent_after_false(pos, assignment)
+            && self.search_seed(pos + 1, assignment)
+        {
             return true;
         }
         if let Some(slot) = assignment.get_mut(pos) {
@@ -1304,28 +1356,32 @@ impl MarcoPowerSetMap {
         false
     }
 
-    fn is_consistent(&self, assignment: &[Option<bool>]) -> bool {
-        // 每条 BlockUp(U) 要求并非 U 中所有元素均为 true
-        for clause in &self.blocked_supersets {
-            if clause.is_empty() {
-                return false;
-            }
-            let all_true = clause
-                .iter()
-                .all(|&idx| assignment.get(idx).copied().flatten() == Some(true));
-            if all_true {
+    fn is_consistent_after_true(&self, var: usize, assignment: &[Option<bool>]) -> bool {
+        let Some(clause_ids) = self.superset_by_var.get(&var) else {
+            return true;
+        };
+        for &cid in clause_ids {
+            if let Some(clause) = self.blocked_supersets.get(cid)
+                && clause
+                    .iter()
+                    .all(|&idx| assignment.get(idx).copied().flatten() == Some(true))
+            {
                 return false;
             }
         }
-        // 每条 BlockDown(S) 要求补集 (0..n \ S) 中至少有一个元素不为 false
-        for complement in &self.blocked_subsets {
-            if complement.is_empty() {
-                return false;
-            }
-            let all_false = complement
-                .iter()
-                .all(|&idx| assignment.get(idx).copied().flatten() == Some(false));
-            if all_false {
+        true
+    }
+
+    fn is_consistent_after_false(&self, var: usize, assignment: &[Option<bool>]) -> bool {
+        let Some(clause_ids) = self.subset_by_var.get(&var) else {
+            return true;
+        };
+        for &cid in clause_ids {
+            if let Some(complement) = self.blocked_subsets.get(cid)
+                && complement
+                    .iter()
+                    .all(|&idx| assignment.get(idx).copied().flatten() == Some(false))
+            {
                 return false;
             }
         }

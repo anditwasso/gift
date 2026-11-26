@@ -5,3 +5,8 @@ edition = "2024"
 description = "Canonical deterministic GFCBOR1 wire codec and permanent tombstone schema evolution validator for Pure Unified Gift."
 
 [dependencies]
+ciborium = { workspace = true, optional = true }
+
+[features]
+default = []
+sota-wheels = ["dep:ciborium"]

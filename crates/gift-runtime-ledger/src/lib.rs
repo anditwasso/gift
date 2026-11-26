@@ -23,6 +23,8 @@ pub mod projection;
 pub use projection as pass5_causal_ui;
 #[path = "causal/workspace_governance.rs"]
 pub mod workspace_governance;
+#[path = "distributed/zone_c_host_adapters.rs"]
+pub mod zone_c_host_adapters;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

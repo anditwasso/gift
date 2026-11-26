@@ -23,8 +23,14 @@ gift-numerics = { path = "../gift-numerics" }
 gift-runtime-ledger = { path = "../gift-runtime-ledger" }
 gift-ops = { path = "../gift-ops" }
 gift-verifier = { path = "../gift-verifier" }
+lsp-server = { workspace = true, optional = true }
 lsp-types = "0.97.0"
+miette = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml_ng = "0.10.0"
 sha2 = "0.10.9"
+
+[features]
+default = []
+sota-wheels = ["dep:lsp-server", "dep:miette"]

@@ -840,15 +840,221 @@ pub struct SpineP1FullReport {
     pub wall2_tag: String,
     pub rust0_bytes: usize,
     pub vm_steps: u64,
+    /// Number of constant expressions folded by the Stage 4 P-1 MIR SCCP pass.
+    pub mir_opt_folded_constants: usize,
+    /// Number of redundant subexpressions eliminated by the Stage 4 P-1 MIR GVN pass.
+    pub mir_opt_gvn_eliminated: usize,
+    /// Number of loop-invariant bindings or expressions hoisted by the Stage 4 P-1 MIR LICM pass.
+    pub mir_opt_hoisted_invariants: usize,
+    /// Number of dead statements removed by the Stage 4 P-1 MIR DCE pass.
+    pub mir_opt_dce_removed: usize,
+    /// Whether all `match` expressions passed Maranget (2008) static exhaustiveness checking.
+    pub maranget_exhaustive: bool,
+    /// Whether all functions passed MVS-2A Non-Lexical Lifetimes (NLL) borrow/move checking.
+    pub nll_borrow_clean: bool,
+    /// Total runtime safety checks erased under Wall 2 GFC1 proof certification.
+    pub proof_erased_checks: usize,
+    /// Total struct/state padding bytes eliminated by zero-padding alignment field reordering.
+    pub layout_padding_bytes_saved: usize,
+}
+
+/// Reorders record fields and design state fields in a cloned [`Program`] to match
+/// the deterministic zero-padding alignment order computed by [`P1ErasureAndLayoutPlan`].
+fn apply_layout_plan_to_program(
+    program: &Program,
+    plan: &crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan,
+) -> Program {
+    let mut optimized = program.clone();
+
+    let mut record_orders: std::collections::BTreeMap<&str, Vec<&str>> =
+        std::collections::BTreeMap::new();
+    for layout in &plan.struct_layouts {
+        let order: Vec<&str> = layout
+            .optimized_fields
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect();
+        record_orders.insert(layout.struct_name.as_str(), order);
+    }
+
+    for rec in &mut optimized.records {
+        if let Some(order) = record_orders.get(rec.name.as_str()) {
+            let mut reordered = Vec::with_capacity(rec.fields.len());
+            for field_name in order {
+                if let Some(f) = rec.fields.iter().find(|f| f.name == *field_name) {
+                    reordered.push(f.clone());
+                }
+            }
+            if reordered.len() == rec.fields.len() {
+                rec.fields = reordered;
+            }
+        }
+    }
+
+    let mut design_orders: std::collections::BTreeMap<&str, Vec<&str>> =
+        std::collections::BTreeMap::new();
+    for layout in &plan.design_state_layouts {
+        let design_name = layout
+            .struct_name
+            .strip_suffix("State")
+            .unwrap_or(layout.struct_name.as_str());
+        let order: Vec<&str> = layout
+            .optimized_fields
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect();
+        design_orders.insert(design_name, order);
+    }
+
+    for design in &mut optimized.designs {
+        if let Some(order) = design_orders.get(design.name.as_str()) {
+            let mut reordered = Vec::with_capacity(design.states.len());
+            for state_name in order {
+                if let Some(st) = design.states.iter().find(|st| st.name == *state_name) {
+                    reordered.push(st.clone());
+                }
+            }
+            if reordered.len() == design.states.len() {
+                design.states = reordered;
+            }
+        }
+    }
+
+    optimized
+}
+
+/// Applies Wall 2 proof-erasure inline hints, small all-`Copy` derive promotions,
+/// and a deterministic proof-erasure/layout audit header to emitted Rust-0 source.
+fn apply_erasure_and_layout_to_rust0(
+    rust_source: &str,
+    plan: &crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan,
+) -> String {
+    let mut derive_upgrades: std::collections::BTreeMap<&str, &str> =
+        std::collections::BTreeMap::new();
+    for layout in &plan.struct_layouts {
+        if layout.derive_copy {
+            derive_upgrades.insert(
+                layout.struct_name.as_str(),
+                layout.recommended_derive_attr.as_str(),
+            );
+        }
+    }
+    for layout in &plan.design_state_layouts {
+        if layout.derive_copy {
+            let design_name = layout
+                .struct_name
+                .strip_suffix("State")
+                .unwrap_or(layout.struct_name.as_str());
+            derive_upgrades.insert(design_name, layout.recommended_derive_attr.as_str());
+        }
+    }
+
+    let lines: Vec<&str> = rust_source.lines().collect();
+    let mut out = String::with_capacity(rust_source.len().saturating_add(256));
+    let mut inserted_plan_header = false;
+    let mut prev_emitted_inline = false;
+
+    for (idx, line) in lines.iter().enumerate() {
+        if *line == "#[derive(Debug, Clone, PartialEq, Eq)]" {
+            let mut lookahead = idx + 1;
+            while lookahead < lines.len() && lines[lookahead].starts_with("#[") {
+                lookahead += 1;
+            }
+            if let Some(struct_line) = lines.get(lookahead)
+                && let Some(rest) = struct_line.strip_prefix("pub struct ")
+            {
+                let struct_name = rest
+                    .split(|c: char| c.is_whitespace() || c == '<' || c == '{')
+                    .next()
+                    .unwrap_or("");
+                if let Some(recommended) = derive_upgrades.get(struct_name) {
+                    let _ = writeln!(out, "{recommended}");
+                    prev_emitted_inline = false;
+                    continue;
+                }
+            }
+        }
+
+        if let Some(rest) = line.strip_prefix("pub fn ") {
+            let fn_name = rest
+                .split(|c: char| c == '(' || c == '<' || c.is_whitespace())
+                .next()
+                .unwrap_or("");
+            if !prev_emitted_inline
+                && let Some(hint) = plan.erasure_plan.fn_inline_hints.get(fn_name)
+                && let Some(attr) = hint.as_rust_attr()
+            {
+                let _ = writeln!(out, "{attr}");
+            }
+        }
+
+        let _ = writeln!(out, "{line}");
+        prev_emitted_inline = line.starts_with("#[inline");
+
+        if !inserted_plan_header && line.starts_with("//! Module:") {
+            let _ = writeln!(
+                out,
+                "//! Wall 2 Proof Erasure & Layout Plan: tag=`{}`, erased_checks={}, residual_checks={}, padding_bytes_saved={}",
+                plan.wall2_gfc1_tag,
+                plan.erasure_plan.total_erased_checks,
+                plan.erasure_plan.residual_runtime_checks,
+                plan.total_padding_bytes_saved,
+            );
+            inserted_plan_header = true;
+        }
+    }
+
+    out
+}
+
+/// Emits Stage 6A Rust-0 source while threading the Stage 5B proof-erasure and
+/// zero-padding layout plan into both IR struct ordering and Rust-0 attributes.
+fn emit_p1_rust0_with_plan(
+    module_name: &str,
+    program_ir: Option<&crate::Program>,
+    source: &str,
+    erasure_layout_plan: Option<&crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan>,
+) -> Result<String, Vec<String>> {
+    let rust0 = match (program_ir, erasure_layout_plan) {
+        (Some(program), Some(plan)) => {
+            let optimized_program = apply_layout_plan_to_program(program, plan);
+            let mut emitted = crate::spine_stage6_rust0::emit_p1_program_to_rust0(
+                module_name,
+                &optimized_program,
+                source,
+            )?;
+            emitted.rust_source = apply_erasure_and_layout_to_rust0(&emitted.rust_source, plan);
+            emitted
+        }
+        (Some(program), None) => {
+            crate::spine_stage6_rust0::emit_p1_program_to_rust0(module_name, program, source)?
+        }
+        (None, _) => crate::spine_stage6_rust0::emit_p1_source_to_rust0(module_name, source)?,
+    };
+    if !rust0.forbid_unsafe {
+        return Err(vec![
+            "E-CGN-P1-UNSAFE: P-1 Stage 6A Rust-0 emission must enforce #![forbid(unsafe_code)]"
+                .to_string(),
+        ]);
+    }
+    Ok(rust0.rust_source)
 }
 
 /// Internal helper running Stages 1 through 5 of the unified P-1 Single-Spine pipeline,
-/// returning both the summary report and the Stage 1 strongly-typed [`crate::Program`] IR
-/// so downstream Stage 6A/6B passes reuse the exact same IR without re-parsing `source`.
+/// including Maranget/NLL analysis, MIR optimization, and Wall 2 proof-erasure/layout
+/// planning, returning the summary report, strongly-typed [`crate::Program`] IR, and
+/// [`crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan`] for downstream Stage 6A/6B.
 fn spine_p1_check_source_with_ir(
     module_name: &str,
     source: &str,
-) -> Result<(SpineP1FullReport, Option<crate::Program>), Vec<String>> {
+) -> Result<
+    (
+        SpineP1FullReport,
+        Option<crate::Program>,
+        Option<crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan>,
+    ),
+    Vec<String>,
+> {
     // Stage 1-2: P-1 Lexer/CST -> Stage 1 HIR (+ strongly-typed Program IR)
     let hir = crate::spine_stage1_cst_hir::lower_p1_source_to_stage1_hir(module_name, source)?;
     let program_ir = hir.lowered_program;
@@ -867,6 +1073,17 @@ fn spine_p1_check_source_with_ir(
         });
     }
 
+    // Stage 3B: P-1 Maranget (2008) Exhaustiveness & MVS-2A NLL Borrow/Move Analysis
+    let (maranget_exhaustive, nll_borrow_clean) = if let Some(program) = program_ir.as_ref() {
+        let maranget_nll = crate::p1_maranget_nll::analyze_p1_maranget_and_nll(program);
+        (
+            maranget_nll.maranget_exhaustive,
+            maranget_nll.nll_borrow_clean,
+        )
+    } else {
+        (true, true)
+    };
+
     // Stage 4: P-1 MIR/M0-ANF (bounded loops, <= 16 KiB stack bound, Zone A zero-alloc)
     let mir = if let Some(program) = program_ir.as_ref() {
         crate::spine_stage4_mir::lower_p1_program_to_mir(program, source)?
@@ -878,6 +1095,24 @@ fn spine_p1_check_source_with_ir(
             "E-MIR-P1-ZONE-A-ALLOC: P-1 Stage 4 Zone A zero-alloc check failed".to_string(),
         ]);
     }
+
+    // Stage 4B: P-1 MIR Middle-End Optimizer (SCCP, GVN, LICM, DCE, Escape Analysis)
+    let (
+        mir_opt_folded_constants,
+        mir_opt_gvn_eliminated,
+        mir_opt_hoisted_invariants,
+        mir_opt_dce_removed,
+    ) = if let Some(program) = program_ir.as_ref() {
+        let mir_opt = crate::p1_mir_optimizer::optimize_p1_program_mir(program, &mir);
+        (
+            mir_opt.folded_constants,
+            mir_opt.gvn_eliminated,
+            mir_opt.hoisted_invariants,
+            mir_opt.dce_removed_stmts,
+        )
+    } else {
+        (0, 0, 0, 0)
+    };
 
     // Stage 5: P-1 Verification + Wall 2 GFC1 tag synthesis
     let cert = if let Some(program) = program_ir.as_ref() {
@@ -891,6 +1126,18 @@ fn spine_p1_check_source_with_ir(
         ]);
     }
 
+    // Stage 5B: Wall 2 Proof-Erasure & Zero-Padding Struct Memory Layout Plan
+    let erasure_layout_plan = program_ir.as_ref().map(|program| {
+        crate::p1_proof_erasure_layout::build_p1_proof_erasure_and_layout(program, &cert)
+    });
+    let (proof_erased_checks, layout_padding_bytes_saved) =
+        erasure_layout_plan.as_ref().map_or((0, 0), |plan| {
+            (
+                plan.erasure_plan.total_erased_checks,
+                plan.total_padding_bytes_saved,
+            )
+        });
+
     let report = SpineP1FullReport {
         hir_types: hir.type_count,
         hir_fns: hir.fn_count,
@@ -899,8 +1146,16 @@ fn spine_p1_check_source_with_ir(
         wall2_tag: cert.wall2_gfc1_tag,
         rust0_bytes: 0,
         vm_steps: 0,
+        mir_opt_folded_constants,
+        mir_opt_gvn_eliminated,
+        mir_opt_hoisted_invariants,
+        mir_opt_dce_removed,
+        maranget_exhaustive,
+        nll_borrow_clean,
+        proof_erased_checks,
+        layout_padding_bytes_saved,
     };
-    Ok((report, program_ir))
+    Ok((report, program_ir, erasure_layout_plan))
 }
 
 /// Runs Stages 1 through 5 of the unified P-1 Single-Spine pipeline on `source`.
@@ -908,30 +1163,28 @@ pub fn spine_p1_check_source(
     module_name: &str,
     source: &str,
 ) -> Result<SpineP1FullReport, Vec<String>> {
-    let (report, _program_ir) = spine_p1_check_source_with_ir(module_name, source)?;
+    let (report, _program_ir, _erasure_layout_plan) =
+        spine_p1_check_source_with_ir(module_name, source)?;
     Ok(report)
 }
 
-/// Runs Stages 1 through 6A of the unified P-1 Single-Spine pipeline, returning the
-/// full report alongside the emitted `#![forbid(unsafe_code)]` Rust-0 source code.
+/// Runs Stages 1 through 6A of the unified P-1 Single-Spine pipeline, threading the
+/// Wall 2 proof-erasure and zero-padding layout plan into Rust-0 codegen and returning
+/// the full report alongside the emitted `#![forbid(unsafe_code)]` Rust-0 source code.
 pub fn spine_p1_build_source(
     module_name: &str,
     source: &str,
 ) -> Result<(SpineP1FullReport, String), Vec<String>> {
-    let (mut report, program_ir) = spine_p1_check_source_with_ir(module_name, source)?;
-    let rust0 = if let Some(program) = program_ir.as_ref() {
-        crate::spine_stage6_rust0::emit_p1_program_to_rust0(module_name, program, source)?
-    } else {
-        crate::spine_stage6_rust0::emit_p1_source_to_rust0(module_name, source)?
-    };
-    if !rust0.forbid_unsafe {
-        return Err(vec![
-            "E-CGN-P1-UNSAFE: P-1 Stage 6A Rust-0 emission must enforce #![forbid(unsafe_code)]"
-                .to_string(),
-        ]);
-    }
-    report.rust0_bytes = rust0.rust_source.len();
-    Ok((report, rust0.rust_source))
+    let (mut report, program_ir, erasure_layout_plan) =
+        spine_p1_check_source_with_ir(module_name, source)?;
+    let rust_source = emit_p1_rust0_with_plan(
+        module_name,
+        program_ir.as_ref(),
+        source,
+        erasure_layout_plan.as_ref(),
+    )?;
+    report.rust0_bytes = rust_source.len();
+    Ok((report, rust_source))
 }
 
 /// Runs the complete unified P-1 Single-Spine pipeline (Stages 1 through 6A + 6B VM execution).
@@ -939,19 +1192,15 @@ pub fn spine_p1_run_source(
     module_name: &str,
     source: &str,
 ) -> Result<SpineP1FullReport, Vec<String>> {
-    let (mut report, program_ir) = spine_p1_check_source_with_ir(module_name, source)?;
-    let rust0 = if let Some(program) = program_ir.as_ref() {
-        crate::spine_stage6_rust0::emit_p1_program_to_rust0(module_name, program, source)?
-    } else {
-        crate::spine_stage6_rust0::emit_p1_source_to_rust0(module_name, source)?
-    };
-    if !rust0.forbid_unsafe {
-        return Err(vec![
-            "E-CGN-P1-UNSAFE: P-1 Stage 6A Rust-0 emission must enforce #![forbid(unsafe_code)]"
-                .to_string(),
-        ]);
-    }
-    report.rust0_bytes = rust0.rust_source.len();
+    let (mut report, program_ir, erasure_layout_plan) =
+        spine_p1_check_source_with_ir(module_name, source)?;
+    let rust_source = emit_p1_rust0_with_plan(
+        module_name,
+        program_ir.as_ref(),
+        source,
+        erasure_layout_plan.as_ref(),
+    )?;
+    report.rust0_bytes = rust_source.len();
     let vm_prog = if let Some(program) = program_ir.as_ref() {
         crate::spine_stage6_vm::compile_p1_program_to_vm(program, source)?
     } else {
@@ -1007,14 +1256,25 @@ fn settle(o: Order) -> Int {
         assert!(checked.wall2_tag.starts_with("GFC1-V2-P1:"));
         assert_eq!(checked.rust0_bytes, 0);
         assert_eq!(checked.vm_steps, 0);
+        assert!(checked.maranget_exhaustive);
+        assert!(checked.nll_borrow_clean);
+
+        let serialized =
+            serde_json::to_string(&checked).expect("SpineP1FullReport must serialize cleanly");
+        let deserialized: SpineP1FullReport =
+            serde_json::from_str(&serialized).expect("SpineP1FullReport must deserialize cleanly");
+        assert_eq!(deserialized, checked);
 
         let (built_report, rust0_src) = spine_p1_build_source("p1_vault_demo", VALID_P1_SOURCE)
             .expect("P-1 build must pass Stages 1-6A");
         assert!(rust0_src.starts_with("#![forbid(unsafe_code)]"));
         assert!(rust0_src.contains("pub struct Order"));
         assert!(rust0_src.contains("pub struct Vault"));
+        assert!(rust0_src.contains("Wall 2 Proof Erasure & Layout Plan"));
         assert_eq!(built_report.rust0_bytes, rust0_src.len());
         assert!(built_report.rust0_bytes > 0);
+        assert!(built_report.maranget_exhaustive);
+        assert!(built_report.nll_borrow_clean);
 
         let ran = spine_p1_run_source("p1_vault_demo", VALID_P1_SOURCE)
             .expect("P-1 run must pass Stages 1-6B");
@@ -1024,6 +1284,44 @@ fn settle(o: Order) -> Int {
         assert!(ran.rust0_bytes > 0);
         assert!(ran.vm_steps > 0);
         assert_eq!(ran.wall2_tag, checked.wall2_tag);
+        assert_eq!(ran.rust0_bytes, built_report.rust0_bytes);
+        assert_eq!(ran.mir_opt_folded_constants, checked.mir_opt_folded_constants);
+        assert_eq!(ran.mir_opt_gvn_eliminated, checked.mir_opt_gvn_eliminated);
+        assert_eq!(ran.mir_opt_hoisted_invariants, checked.mir_opt_hoisted_invariants);
+        assert_eq!(ran.mir_opt_dce_removed, checked.mir_opt_dce_removed);
+        assert_eq!(ran.proof_erased_checks, checked.proof_erased_checks);
+        assert_eq!(ran.layout_padding_bytes_saved, checked.layout_padding_bytes_saved);
+    }
+
+    #[test]
+    fn spine_p1_wires_mir_opt_and_zero_padding_layout_into_rust0() {
+        let padded_src = r#"
+type PaddedOrder(active: Bool, amount: Int, flagged: Bool)
+
+fn compute(p: PaddedOrder) -> Int {
+    bind base = 10 + 20
+    bind unused = 99
+    p.amount + base
+}
+"#;
+        let (report, rust0_src) = spine_p1_build_source("p1_padded_demo", padded_src)
+            .expect("P-1 padded build must pass");
+        assert!(report.maranget_exhaustive);
+        assert!(report.nll_borrow_clean);
+        assert!(report.mir_opt_folded_constants >= 1);
+        assert!(report.mir_opt_dce_removed >= 1);
+        assert_eq!(report.layout_padding_bytes_saved, 8);
+        assert!(rust0_src.contains("#[derive(Debug, Copy, Clone, PartialEq, Eq)]"));
+        let amount_pos = rust0_src
+            .find("pub amount:")
+            .expect("amount field must be emitted");
+        let active_pos = rust0_src
+            .find("pub active:")
+            .expect("active field must be emitted");
+        assert!(
+            amount_pos < active_pos,
+            "zero-padding layout must reorder 8-byte `amount` before 1-byte `active`"
+        );
     }
 
     #[test]

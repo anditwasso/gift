@@ -225,6 +225,16 @@ pub mod v1_lexer;
 #[path = "frontend/pratt_parser.rs"]
 pub mod pratt_parser;
 
+// Wave U core compiler modules
+#[path = "frontend/interner_arena.rs"]
+pub mod interner_arena;
+#[path = "spine/p1_mir_optimizer.rs"]
+pub mod p1_mir_optimizer;
+#[path = "spine/p1_maranget_nll.rs"]
+pub mod p1_maranget_nll;
+#[path = "spine/p1_proof_erasure_layout.rs"]
+pub mod p1_proof_erasure_layout;
+
 pub use ir_core::*;
 pub use pratt_parser::parse;
 pub use v1_lexer::*;

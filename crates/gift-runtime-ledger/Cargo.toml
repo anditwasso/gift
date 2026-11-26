@@ -6,10 +6,18 @@ license = "MPL-2.0"
 publish = false
 
 [dependencies]
+jiff = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
 serde = { version = "1.0", features = ["derive"] }
+sqlx = { workspace = true, optional = true }
+tonic = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json = "1"
 
 [lib]
 path = "src/lib.rs"
+
+[features]
+default = []
+sota-wheels = ["dep:reqwest", "dep:tonic", "dep:sqlx", "dep:jiff"]

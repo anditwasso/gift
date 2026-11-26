@@ -5,5 +5,12 @@ edition = "2024"
 description = "Gift vNext Mode 3 IFC/TINI, mandatory multi-tenant RLS, zero-RCE supply-chain capability sandbox, and AI Untrusted+HITL policy gate."
 
 [dependencies]
+jsonwebtoken = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
 serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.10.9"
+subtle = { workspace = true, optional = true }
+
+[features]
+default = []
+sota-wheels = ["dep:subtle", "dep:rustls", "dep:jsonwebtoken"]

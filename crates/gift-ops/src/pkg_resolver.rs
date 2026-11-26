@@ -3,6 +3,28 @@
 
 //! E-08 包管理器：`SemVer` / `VersionReq`、PubGrub 确定性依赖求解器、
 //! `gift.lock` v2 规范化锁文件与零 RCE 构建期静态能力预算沙箱。
+//!
+//! ## `sota-wheels` 特性下与 `pubgrub` crate 的协议对齐桥接接口
+//!
+//! 本模块在零外部求解器依赖模式下提供确定性纯 Rust 求解核心，同时保持与
+//! `sota-wheels` 特性启用时 `pubgrub` crate 的 1:1 协议对齐桥接边界：
+//! - **`PackageRegistry` ↔ `pubgrub::DependencyProvider`**:
+//!   - 包名类型 `P = String`，版本类型 `V = SemVer`，版本集合 `VS = pubgrub::Ranges<SemVer>`；
+//!   - `PackageRegistry::get_manifest` 与 `PackageManifest::dependencies` 直接映射至
+//!     `DependencyProvider::get_dependencies(package, version)`；
+//!   - `SelectionStrategy`（`HighestCompatible` / `MinimalVersionSelection`）映射至
+//!     `DependencyProvider::choose_version` 与 `prioritize` 策略。
+//! - **`VersionReq` / `VersionBound` ↔ `pubgrub::Ranges<SemVer>`**:
+//!   - `VersionBound::{Unbounded, Included, Excluded}` 与 `std::ops::Bound<SemVer>` 同构；
+//!   - `VersionReq::intersect` / `matches` / `is_empty` 与 `Ranges::intersection` /
+//!     `contains` / `is_empty` 语义一致，可通过 `bound_range()` 直接桥接区间构造。
+//! - **`ConflictClause` ↔ `pubgrub::Incompatibility` / Derivation Tree**:
+//!   - 冲突学习子句按 `BTreeMap<String, SemVer>` 规范去重，对应 `pubgrub` 冲突推导树中的
+//!     不可兼容项（`Incompatibility`）并输出稳定诊断码 `E-PKG-CONFLICT`。
+//! - **`PubGrubResolver::resolve` ↔ `pubgrub::resolve` + Gift 隔离不变量**:
+//!   - 在 `sota-wheels` 桥接路径下委托 `pubgrub::resolve` 执行 CDCL/PubGrub 求解，
+//!     并继续由 `ResolutionPolicy::allow_major_split` 与 `audit_diamond_isolation`
+//!     强制执行 Gift 菱形依赖主版本命名空间隔离审计。
 
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -519,6 +541,22 @@ impl VersionReq {
         }
         self.intersect(other) == *self
     }
+
+    /// 转换为可用于 `BTreeMap::range` O(log N) 区间检索与 `pubgrub::Ranges` 桥接的边界对。
+    /// 调用方须保证 `!self.is_empty()`。
+    fn bound_range(&self) -> (std::ops::Bound<&SemVer>, std::ops::Bound<&SemVer>) {
+        let lo = match &self.lower {
+            VersionBound::Unbounded => std::ops::Bound::Unbounded,
+            VersionBound::Included(v) => std::ops::Bound::Included(v),
+            VersionBound::Excluded(v) => std::ops::Bound::Excluded(v),
+        };
+        let hi = match &self.upper {
+            VersionBound::Unbounded => std::ops::Bound::Unbounded,
+            VersionBound::Included(v) => std::ops::Bound::Included(v),
+            VersionBound::Excluded(v) => std::ops::Bound::Excluded(v),
+        };
+        (lo, hi)
+    }
 }
 
 fn tighter_lower(a: &VersionBound, b: &VersionBound) -> VersionBound {
@@ -814,6 +852,10 @@ impl PackageRegistry {
             .map(|m| m.keys().cloned().collect())
             .unwrap_or_default()
     }
+
+    fn version_map(&self, name: &str) -> Option<&BTreeMap<SemVer, PackageManifest>> {
+        self.packages.get(name)
+    }
 }
 
 /// PubGrub 冲突学习子句（记录不可同时成立的 `(slot -> version)` 赋值集合）。
@@ -866,12 +908,14 @@ pub struct ResolvedGraph {
 }
 
 impl ResolvedGraph {
-    /// 查询某个包名在结果图中的所有已选版本。
+    /// 查询某个包名在结果图中的所有已选版本（基于 `BTreeMap::range` 前缀 O(log N + k) 检索）。
     pub fn versions_for(&self, name: &str) -> Vec<SemVer> {
+        let prefix = format!("{name}@");
         self.nodes
-            .values()
-            .filter(|n| n.name == name)
-            .map(|n| n.version.clone())
+            .range(prefix.clone()..)
+            .take_while(|(k, _)| k.starts_with(prefix.as_str()))
+            .filter(|(_, n)| n.name == name)
+            .map(|(_, n)| n.version.clone())
             .collect()
     }
 }
@@ -1050,20 +1094,22 @@ impl PubGrubResolver {
         req: &VersionReq,
         enable_major_split: bool,
     ) -> SlotKey {
-        if enable_major_split && self.policy.allow_major_split.contains(dep_name) {
-            let matching_majors: BTreeSet<u64> = registry
-                .versions_of(dep_name)
-                .into_iter()
-                .filter(|v| req.matches(v))
-                .map(|v| v.major)
+        if enable_major_split
+            && self.policy.allow_major_split.contains(dep_name)
+            && !req.is_empty()
+            && let Some(ver_map) = registry.version_map(dep_name)
+        {
+            let matching_majors: BTreeSet<u64> = ver_map
+                .range(req.bound_range())
+                .map(|(v, _)| v.major)
                 .collect();
-            if matching_majors.len() == 1 {
-                if let Some(&major) = matching_majors.iter().next() {
-                    return SlotKey {
-                        package: dep_name.to_string(),
-                        major_slot: Some(major),
-                    };
-                }
+            if matching_majors.len() == 1
+                && let Some(&major) = matching_majors.iter().next()
+            {
+                return SlotKey {
+                    package: dep_name.to_string(),
+                    major_slot: Some(major),
+                };
             }
         }
         SlotKey {
@@ -1079,21 +1125,28 @@ impl PubGrubResolver {
         enable_major_split: bool,
     ) -> Result<ResolvedGraph, PkgError> {
         let mut assignments: Vec<Assignment> = Vec::new();
+        let mut assigned_by_slot: BTreeMap<SlotKey, SemVer> = BTreeMap::new();
+        let mut assigned_by_label: BTreeMap<String, SemVer> = BTreeMap::new();
         let mut learned_clauses: Vec<ConflictClause> = Vec::new();
+        let mut clause_index_by_id: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut learned_clause_dedup: BTreeSet<BTreeMap<String, SemVer>> = BTreeSet::new();
+        let mut clauses_by_assignment: BTreeMap<String, BTreeMap<SemVer, Vec<usize>>> =
+            BTreeMap::new();
         let mut next_clause_id: usize = 1;
 
         loop {
-            // 1. 从根依赖与当前已赋值节点收集所有活跃约束：slot -> Vec<(source_slot_opt, req)>
-            let mut active_reqs: BTreeMap<SlotKey, Vec<(Option<SlotKey>, VersionReq)>> =
+            // 1. 从根依赖与当前已赋值节点收集所有活跃约束：slot -> BTreeMap<source_slot_opt, req>
+            let mut active_reqs: BTreeMap<SlotKey, BTreeMap<Option<SlotKey>, VersionReq>> =
                 BTreeMap::new();
 
             for (dep_name, req) in root_deps {
                 let slot = self.slot_for_req(registry, dep_name, req, enable_major_split);
-                active_reqs.entry(slot).or_default().push((None, req.clone()));
+                active_reqs.entry(slot).or_default().insert(None, req.clone());
             }
 
             for assigned in &assignments {
-                if let Some(manifest) = registry.get_manifest(&assigned.slot.package, &assigned.version)
+                if let Some(manifest) =
+                    registry.get_manifest(&assigned.slot.package, &assigned.version)
                 {
                     for (dep_name, req) in &manifest.dependencies {
                         let dep_slot =
@@ -1101,12 +1154,12 @@ impl PubGrubResolver {
                         active_reqs
                             .entry(dep_slot)
                             .or_default()
-                            .push((Some(assigned.slot.clone()), req.clone()));
+                            .insert(Some(assigned.slot.clone()), req.clone());
                     }
                 }
             }
 
-            // 2. 单位传播一致性检查：检测已赋值节点是否与新引入约束冲突
+            // 2. 单位传播一致性检查：检测已赋值节点是否与新引入约束冲突（O(log A) 槽位索引查询）
             let mut conflict_found: Option<(BTreeMap<String, SemVer>, String)> = None;
             'check_assigned: for assigned in &assignments {
                 if let Some(reqs) = active_reqs.get(&assigned.slot) {
@@ -1116,17 +1169,12 @@ impl PubGrubResolver {
                             forbidden.insert(assigned.slot.label(), assigned.version.clone());
                             let reason = match source_opt {
                                 Some(src_slot) => {
-                                    if let Some(src_asgn) =
-                                        assignments.iter().find(|a| a.slot == *src_slot)
-                                    {
-                                        forbidden.insert(
-                                            src_slot.label(),
-                                            src_asgn.version.clone(),
-                                        );
+                                    if let Some(src_ver) = assigned_by_slot.get(src_slot) {
+                                        forbidden.insert(src_slot.label(), src_ver.clone());
                                         format!(
                                             "{}@{} requires {} {}, incompatible with {}@{}",
                                             src_slot.package,
-                                            src_asgn.version,
+                                            src_ver,
                                             assigned.slot.package,
                                             req,
                                             assigned.slot.package,
@@ -1158,15 +1206,22 @@ impl PubGrubResolver {
             }
 
             if let Some((forbidden, reason)) = conflict_found {
-                let clause = ConflictClause {
-                    id: next_clause_id,
-                    forbidden_assignments: forbidden.clone(),
-                    reason: reason.clone(),
-                };
-                next_clause_id += 1;
-                learned_clauses.push(clause);
+                record_conflict_clause(
+                    &mut learned_clauses,
+                    &mut clause_index_by_id,
+                    &mut learned_clause_dedup,
+                    &mut clauses_by_assignment,
+                    &mut next_clause_id,
+                    forbidden.clone(),
+                    reason.clone(),
+                );
 
-                if !backjump(&mut assignments, &forbidden) {
+                if !backjump(
+                    &mut assignments,
+                    &mut assigned_by_slot,
+                    &mut assigned_by_label,
+                    &forbidden,
+                ) {
                     return Err(PkgError::ResolutionConflict {
                         code: ERR_PKG_CONFLICT.to_string(),
                         explanation: reason,
@@ -1177,39 +1232,47 @@ impl PubGrubResolver {
             }
 
             // 3. 收集所有尚未赋值的活跃槽位并计算候选集（最少候选优先 + 字典序确定性破平）
-            let assigned_slots: BTreeSet<SlotKey> =
-                assignments.iter().map(|a| a.slot.clone()).collect();
-            let mut undecided: Vec<(usize, SlotKey, VersionReq, Vec<SemVer>, Vec<usize>)> =
-                Vec::new();
+            let mut undecided: Vec<(
+                usize,
+                SlotKey,
+                VersionReq,
+                Vec<SemVer>,
+                BTreeSet<usize>,
+            )> = Vec::new();
 
             for (slot, reqs) in &active_reqs {
-                if assigned_slots.contains(slot) {
+                if assigned_by_slot.contains_key(slot) {
                     continue;
                 }
                 let mut combined = VersionReq::any();
-                for (_, req) in reqs {
+                for req in reqs.values() {
                     combined = combined.intersect(req);
                 }
 
                 let mut candidates = Vec::new();
-                let mut blocking_clause_ids = Vec::new();
+                let mut blocking_clause_ids = BTreeSet::new();
 
-                for ver in registry.versions_of(&slot.package) {
-                    if let Some(m) = slot.major_slot {
-                        if ver.major != m {
+                if !combined.is_empty()
+                    && let Some(ver_map) = registry.version_map(&slot.package)
+                {
+                    for (ver, _) in ver_map.range(combined.bound_range()) {
+                        if let Some(m) = slot.major_slot
+                            && ver.major != m
+                        {
                             continue;
                         }
+                        if let Some(cid) = find_blocking_clause(
+                            slot,
+                            ver,
+                            &assigned_by_label,
+                            &learned_clauses,
+                            &clauses_by_assignment,
+                        ) {
+                            blocking_clause_ids.insert(cid);
+                            continue;
+                        }
+                        candidates.push(ver.clone());
                     }
-                    if !combined.matches(&ver) {
-                        continue;
-                    }
-                    if let Some(cid) =
-                        find_blocking_clause(slot, &ver, &assignments, &learned_clauses)
-                    {
-                        blocking_clause_ids.push(cid);
-                        continue;
-                    }
-                    candidates.push(ver);
                 }
 
                 match self.policy.strategy {
@@ -1239,6 +1302,8 @@ impl PubGrubResolver {
                     .last()
                     .map(|a| a.decision_level + 1)
                     .unwrap_or(1);
+                assigned_by_slot.insert(target_slot.clone(), chosen_ver.clone());
+                assigned_by_label.insert(target_slot.label(), chosen_ver.clone());
                 assignments.push(Assignment {
                     slot: target_slot,
                     version: chosen_ver,
@@ -1247,21 +1312,22 @@ impl PubGrubResolver {
                 continue;
             }
 
-            // 4. 候选集为空：从活跃依赖来源与阻断子句构造学习子句并回溯
+            // 4. 候选集为空：从活跃依赖来源与阻断子句构造学习子句并回溯（全部 O(log N) 索引查询）
             let mut forbidden: BTreeMap<String, SemVer> = BTreeMap::new();
             if let Some(reqs) = active_reqs.get(&target_slot) {
-                for (source_opt, _) in reqs {
-                    if let Some(src_slot) = source_opt {
-                        if let Some(asgn) = assignments.iter().find(|a| a.slot == *src_slot) {
-                            forbidden.insert(src_slot.label(), asgn.version.clone());
-                        }
+                for src_slot in reqs.keys().flatten() {
+                    if let Some(ver) = assigned_by_slot.get(src_slot) {
+                        forbidden.insert(src_slot.label(), ver.clone());
                     }
                 }
             }
+            let target_label = target_slot.label();
             for cid in blocking_clause_ids {
-                if let Some(clause) = learned_clauses.iter().find(|c| c.id == cid) {
+                if let Some(&clause_idx) = clause_index_by_id.get(&cid)
+                    && let Some(clause) = learned_clauses.get(clause_idx)
+                {
                     for (k, v) in &clause.forbidden_assignments {
-                        if k != &target_slot.label() {
+                        if k != &target_label {
                             forbidden.insert(k.clone(), v.clone());
                         }
                     }
@@ -1280,15 +1346,24 @@ impl PubGrubResolver {
                 )
             };
 
-            let clause = ConflictClause {
-                id: next_clause_id,
-                forbidden_assignments: forbidden.clone(),
-                reason: reason.clone(),
-            };
-            next_clause_id += 1;
-            learned_clauses.push(clause);
+            record_conflict_clause(
+                &mut learned_clauses,
+                &mut clause_index_by_id,
+                &mut learned_clause_dedup,
+                &mut clauses_by_assignment,
+                &mut next_clause_id,
+                forbidden.clone(),
+                reason.clone(),
+            );
 
-            if forbidden.is_empty() || !backjump(&mut assignments, &forbidden) {
+            if forbidden.is_empty()
+                || !backjump(
+                    &mut assignments,
+                    &mut assigned_by_slot,
+                    &mut assigned_by_label,
+                    &forbidden,
+                )
+            {
                 return Err(PkgError::ResolutionConflict {
                     code: ERR_PKG_CONFLICT.to_string(),
                     explanation: reason,
@@ -1297,27 +1372,22 @@ impl PubGrubResolver {
             }
         }
 
-        // 5. 构建最终确定性 ResolvedGraph
-        let slot_versions: BTreeMap<SlotKey, SemVer> = assignments
-            .iter()
-            .map(|a| (a.slot.clone(), a.version.clone()))
-            .collect();
-
+        // 5. 构建最终确定性 ResolvedGraph（直接复用已维护的 assigned_by_slot 索引）
         let mut root_resolved = BTreeMap::new();
         for (dep_name, req) in root_deps {
             let slot = self.slot_for_req(registry, dep_name, req, enable_major_split);
-            if let Some(ver) = slot_versions.get(&slot) {
+            if let Some(ver) = assigned_by_slot.get(&slot) {
                 root_resolved.insert(dep_name.clone(), ver.clone());
             }
         }
 
         let mut nodes = BTreeMap::new();
-        for (slot, ver) in &slot_versions {
+        for (slot, ver) in &assigned_by_slot {
             let mut resolved_deps = BTreeMap::new();
             if let Some(manifest) = registry.get_manifest(&slot.package, ver) {
                 for (dep_name, req) in &manifest.dependencies {
                     let dep_slot = self.slot_for_req(registry, dep_name, req, enable_major_split);
-                    if let Some(dep_ver) = slot_versions.get(&dep_slot) {
+                    if let Some(dep_ver) = assigned_by_slot.get(&dep_slot) {
                         resolved_deps.insert(dep_name.clone(), dep_ver.clone());
                     }
                 }
@@ -1346,42 +1416,79 @@ impl PubGrubResolver {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn record_conflict_clause(
+    learned_clauses: &mut Vec<ConflictClause>,
+    clause_index_by_id: &mut BTreeMap<usize, usize>,
+    learned_clause_dedup: &mut BTreeSet<BTreeMap<String, SemVer>>,
+    clauses_by_assignment: &mut BTreeMap<String, BTreeMap<SemVer, Vec<usize>>>,
+    next_clause_id: &mut usize,
+    forbidden: BTreeMap<String, SemVer>,
+    reason: String,
+) {
+    if !learned_clause_dedup.insert(forbidden.clone()) {
+        return;
+    }
+    let clause_idx = learned_clauses.len();
+    let clause_id = *next_clause_id;
+    *next_clause_id += 1;
+    clause_index_by_id.insert(clause_id, clause_idx);
+    for (slot_label, ver) in &forbidden {
+        clauses_by_assignment
+            .entry(slot_label.clone())
+            .or_default()
+            .entry(ver.clone())
+            .or_default()
+            .push(clause_idx);
+    }
+    learned_clauses.push(ConflictClause {
+        id: clause_id,
+        forbidden_assignments: forbidden,
+        reason,
+    });
+}
+
 fn find_blocking_clause(
     candidate_slot: &SlotKey,
     candidate_ver: &SemVer,
-    assignments: &[Assignment],
+    assigned_by_label: &BTreeMap<String, SemVer>,
     learned_clauses: &[ConflictClause],
+    clauses_by_assignment: &BTreeMap<String, BTreeMap<SemVer, Vec<usize>>>,
 ) -> Option<usize> {
     let candidate_label = candidate_slot.label();
-    for clause in learned_clauses {
-        if clause.forbidden_assignments.is_empty() {
+    let candidate_clauses = clauses_by_assignment
+        .get(&candidate_label)
+        .and_then(|by_ver| by_ver.get(candidate_ver))?;
+
+    for &clause_idx in candidate_clauses {
+        let Some(clause) = learned_clauses.get(clause_idx) else {
             continue;
-        }
+        };
         let mut all_matched = true;
-        let mut involves_candidate = false;
         for (slot_label, ver) in &clause.forbidden_assignments {
             if slot_label == &candidate_label {
-                involves_candidate = true;
                 if ver != candidate_ver {
                     all_matched = false;
                     break;
                 }
-            } else if !assignments
-                .iter()
-                .any(|a| a.slot.label() == *slot_label && a.version == *ver)
-            {
+            } else if assigned_by_label.get(slot_label) != Some(ver) {
                 all_matched = false;
                 break;
             }
         }
-        if involves_candidate && all_matched {
+        if all_matched {
             return Some(clause.id);
         }
     }
     None
 }
 
-fn backjump(assignments: &mut Vec<Assignment>, forbidden: &BTreeMap<String, SemVer>) -> bool {
+fn backjump(
+    assignments: &mut Vec<Assignment>,
+    assigned_by_slot: &mut BTreeMap<SlotKey, SemVer>,
+    assigned_by_label: &mut BTreeMap<String, SemVer>,
+    forbidden: &BTreeMap<String, SemVer>,
+) -> bool {
     let target_idx = assignments.iter().enumerate().rev().find_map(|(idx, a)| {
         let label = a.slot.label();
         match forbidden.get(&label) {
@@ -1392,7 +1499,12 @@ fn backjump(assignments: &mut Vec<Assignment>, forbidden: &BTreeMap<String, SemV
 
     match target_idx {
         Some(idx) => {
-            assignments.truncate(idx);
+            while assignments.len() > idx {
+                if let Some(removed) = assignments.pop() {
+                    assigned_by_slot.remove(&removed.slot);
+                    assigned_by_label.remove(&removed.slot.label());
+                }
+            }
             true
         }
         None => false,
@@ -2122,6 +2234,8 @@ pub struct SandboxAuditReport {
 #[derive(Debug, Clone)]
 pub struct ZeroRceBuildSandbox {
     budget: BuildCapabilityBudget,
+    /// 禁止的非 Gift 载荷扩展名集合（O(log E) 索引检索）。
+    banned_extensions: BTreeSet<&'static str>,
 }
 
 const BANNED_EXTENSIONS: &[&str] = &[
@@ -2155,6 +2269,7 @@ impl ZeroRceBuildSandbox {
     pub fn new() -> Self {
         Self {
             budget: BuildCapabilityBudget::zero_rce_default(),
+            banned_extensions: BANNED_EXTENSIONS.iter().copied().collect(),
         }
     }
 
@@ -2164,7 +2279,10 @@ impl ZeroRceBuildSandbox {
         budget.allow_network = false;
         budget.allow_subprocess = false;
         budget.allow_proc_macro = false;
-        Self { budget }
+        Self {
+            budget,
+            banned_extensions: BANNED_EXTENSIONS.iter().copied().collect(),
+        }
     }
 
     pub fn budget(&self) -> &BuildCapabilityBudget {
@@ -2193,6 +2311,7 @@ impl ZeroRceBuildSandbox {
                 allow_proc_macro: false,
                 allow_ffi: false,
             },
+            banned_extensions: self.banned_extensions.clone(),
         }
     }
 
@@ -2329,7 +2448,10 @@ impl ZeroRceBuildSandbox {
                 );
             } else {
                 let lower_name = file_name.to_ascii_lowercase();
-                if BANNED_EXTENSIONS.iter().any(|ext| lower_name.ends_with(ext)) {
+                if lower_name
+                    .rfind('.')
+                    .is_some_and(|dot_idx| self.banned_extensions.contains(&lower_name[dot_idx..]))
+                {
                     push_violation(
                         &mut violations,
                         RceViolationKind::NonGiftPayloadForbidden,
