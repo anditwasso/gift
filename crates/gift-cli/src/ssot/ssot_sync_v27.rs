@@ -30,7 +30,7 @@ pub const LLMS_TXT_MAX_TOKENS: usize = 800;
 pub const REF_KIT_FILES: [&str; 4] = [
     "grammar.ebnf",
     "tokens.json",
-    "ast_schema.json",
+    "ast.schema.json",
     "error_codes.json",
 ];
 
@@ -564,7 +564,7 @@ fn render_llms_txt(
         &lock.spec_layer_blake3[..12]
     ));
     out.push_str(&format!(
-        "- Ref Kit (`docs/spec/ref/`): grammar.ebnf, tokens.json, ast_schema.json, error_codes.json (blake3:{})\n",
+        "- Ref Kit (`docs/spec/ref/`): grammar.ebnf, tokens.json, ast.schema.json, error_codes.json (blake3:{})\n",
         &lock.ref_kit_blake3[..12]
     ));
     out.push_str(&format!(
@@ -718,7 +718,7 @@ fn validate_ref_json(file_name: &str, text: &str) -> Result<(), String> {
     }
     let required_key = match file_name {
         "tokens.json" => "tokens",
-        "ast_schema.json" => "nodes",
+        "ast.schema.json" => "nodes",
         "error_codes.json" => "codes",
         _ => return Ok(()),
     };
@@ -1153,7 +1153,7 @@ mod tests {
         )
         .unwrap();
         fs::write(
-            dir.join("docs/spec/ref/ast_schema.json"),
+            dir.join("docs/spec/ref/ast.schema.json"),
             r#"{"version":"2.4","nodes":["FnDecl","Transition"]}"#,
         )
         .unwrap();

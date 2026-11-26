@@ -1,11 +1,11 @@
 # 架构概览
 
-本文档提供 Gift 编译器与形式化验证仓库的单页架构索引。完整架构规范、运行手册、工作区清单与机读边界定义分别位于 [docs/engineering/ARCHITECTURE_STANDARD.md](docs/engineering/ARCHITECTURE_STANDARD.md)、[docs/engineering/ARCHITECTURE_RUNBOOK.md](docs/engineering/ARCHITECTURE_RUNBOOK.md)、[Cargo.toml](Cargo.toml) 与 [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json)。
+本文档提供 Gift 编译器与形式化验证仓库的单页架构索引。完整架构规范、运行手册、工作区清单与机读边界定义分别位于 [docs/architecture/ARCHITECTURE_STANDARD.md](docs/architecture/ARCHITECTURE_STANDARD.md)、[docs/guides/ARCHITECTURE_RUNBOOK.md](docs/guides/ARCHITECTURE_RUNBOOK.md)、[Cargo.toml](Cargo.toml) 与 [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json)。
 
 ## 编译模型与语言表层
 
 - **统一语言表层**：遵循 [ADR-068](docs/adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)，采用单一统一表层语法，包含 14 个全局关键字与零 `@` 属性，核心数字与不变量定义于 [docs/spec/00_CONSTITUTION_AND_NUMBERS.md](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)。
-- **6 阶段单主干编译器**：前端解析、类型与内核核验、验证制品生成及运行时执行沿单主干管线推进，避免多套并行语义分支；命令行接口说明见 [docs/engineering/CLI_REFERENCE.md](docs/engineering/CLI_REFERENCE.md)。
+- **6 阶段单主干编译器**：前端解析、类型与内核核验、验证制品生成及运行时执行沿单主干管线推进，避免多套并行语义分支；命令行接口说明见 [docs/reference/CLI_REFERENCE.md](docs/reference/CLI_REFERENCE.md)。
 - **内存安全约束**：全部 Rust 代码遵循 Rust 2024 Edition，并统一启用 `#![forbid(unsafe_code)]`。
 
 ## Rust 2024 工作区（11 个活跃 Crate）

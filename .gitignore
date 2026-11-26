@@ -56,3 +56,6 @@ _handoff/
 /legacy/sec-ts-control-plane/.tsbuildinfo
 /legacy/sec-ts-control-plane/coverage/
 # <<< GIFT_LEGACY_TS_ISOLATION <<<
+
+# Generated interactive HTML engineering atlas (rebuild via giftc docs-sync)
+docs/generated/atlas/

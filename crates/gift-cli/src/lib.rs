@@ -1388,7 +1388,7 @@ pub fn cmd_docs_sync_monorepo(repo_root: &Path, verify_only: bool) -> Result<Str
     docs_publisher::sync_monorepo_ssot(repo_root, verify_only)
 }
 
-/// `#![no_std]` target, bidirectional traceability, and perf parity directly into `docs/engineering/`.
+/// `#![no_std]` target, bidirectional traceability, and perf parity directly into `docs/generated/`.
 pub fn cmd_docs_sync(target: &Path, docs_root: &Path) -> Result<String, String> {
     let mut gift_files = BTreeMap::new();
     let mut gift_toml: Option<String> = None;

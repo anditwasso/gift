@@ -21,7 +21,7 @@ Gift 编译器与工具链在全仓收束为单一四层权威链与单一编译
 1. **顶层表层语法（唯一表面，`SPEC-M1`/`M2` + `ADR-063`/`064`/`067`/`068`）**：
    - 3 不可约原语（`Entity+Law`、`Causal Rule`、`World Boundary`）+ 6 正交意图槽位；
    - `14` 全局关键字（`always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `port`, `bind`, `unit`, `decide`, `true`, `false`）+ `3` 上下文关键字（`by`, `within`, `round`）+ `2` 循环域关键字（`break`, `continue`）；
-   - 单一 `{ ... }` 块定界、$\le 44$ 条严格 LL(1) 产生式（权威实现文法见 [`docs/spec/ref/grammar_44.ebnf`](../spec/ref/grammar_44.ebnf)）、`Vault(k: v)` 圆括号具名构造、`[:]` 空 Map、`=` 纯绑定 vs `<-`/`+=`/`-=` 唯一状态跃迁、`check c else { : Never }` 扁平早退、0 可变方法 + Perceus `refcount == 1` 原地复用。
+   - 单一 `{ ... }` 块定界、$\le 44$ 条严格 LL(1) 产生式（权威实现文法见 [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf)）、`Vault(k: v)` 圆括号具名构造、`[:]` 空 Map、`=` 纯绑定 vs `<-`/`+=`/`-=` 唯一状态跃迁、`check c else { : Never }` 扁平早退、0 可变方法 + Perceus `refcount == 1` 原地复用。
 2. **单一编译主干与独立可信基（`SPEC-M4`/`M7`/`M8`）**：
    - 前端：`unified_lexer` → `unified_cst`（`rowan` 无损 0-panic）→ `unified_direct_lower` → 6 阶段 Single Spine（HIR → THIR → MIR + Perceus → Wall 2 Verify → Rust-0 / `gift-vm`）；
    - 目标与边界：Zone A/B 编译为 `#![forbid(unsafe_code)]` 确定性 `Rust-0` 子集，经独立 3 依赖 Wall 2 验证器 `crates/gift-verifier/`（`{syn, sha2, blake3}`）核验 `GFC1 v2` 双哈希证书；硬件极限与外部生态隔离于 Zone C 防火墙（`catch_unwind` + `Untrusted<T>` + `within`）；

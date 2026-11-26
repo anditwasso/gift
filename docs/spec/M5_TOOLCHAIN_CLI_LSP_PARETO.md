@@ -76,4 +76,4 @@ covers_goals: [G-08, G-13, G-17, G-18, G-20]
 - `[depends_on]` $\to$ [SPEC-M4 静态语义与证明层](./M4_SEMANTICS_TYPES_PROOFS.md)
 - `[realizes]` $\to$ [ADR-061 统一 CLI 与 LSP 内嵌提示](../adr/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md)
 - `[realizes]` $\to$ [ADR-062 知识图谱 BLAKE3 投影](../adr/ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md)
-- `[references]` $\to$ [CLI 参考手册](../engineering/CLI_REFERENCE.md)
+- `[references]` $\to$ [CLI 参考手册](../reference/CLI_REFERENCE.md)

@@ -373,6 +373,20 @@ def check_11_tree_hierarchy_and_skills(root: Path) -> CheckResult:
 
 
 
+def check_12_diataxis_generated_and_single_test_bin(root: Path) -> CheckResult:
+    name = "Diataxis Docs, Generated/Contracts Isolation & Single CLI Test Binary"
+    violations: List[str] = []
+    for req in ("docs/architecture", "docs/reference", "docs/guides", "docs/governance", "docs/generated", "contracts", "justfile", "crates/gift-cli/tests/integration/main.rs"):
+        if not (root / req).exists():
+            violations.append(f"missing required path: {req}")
+    for forbidden in ("docs/engineering", "docs/spec/ref/grammar_44.ebnf", "docs/generated/atlas/engineering_graphs.html"):
+        if (root / forbidden).exists():
+            violations.append(f"forbidden legacy/monolith path present: {forbidden}")
+    flat_gates = list((root / "crates/gift-cli/tests").glob("gate*.rs"))
+    if flat_gates:
+        violations.append(f"unmerged flat CLI gate test binaries: {[p.name for p in flat_gates[:5]]}")
+    return CheckResult(12, name, not violations, f"Diataxis + docs/generated + contracts + 1 CLI test bin ({len(violations)} issues)", violations)
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     checks = [
@@ -387,6 +401,7 @@ def main() -> int:
         check_9_zero_non_ascii_paths,
         check_10_examples_tests_separation,
         check_11_tree_hierarchy_and_skills,
+        check_12_diataxis_generated_and_single_test_bin,
     ]
     total_checks = len(checks)
     results = [fn(root) for fn in checks]

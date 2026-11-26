@@ -12,7 +12,7 @@
       "llms.txt",
       "docs/MASTER_STATUS_TABLE.md",
       "docs/.sync_lock.json",
-      "docs/engineering/"
+      "docs/generated/"
     ],
     "governance": "docs/GOVERNANCE.md",
     "verify_script": "scripts/verify_all.sh",
@@ -66,7 +66,7 @@
   "single_surface_convergence": {
     "governing_adr": "docs/adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md",
     "canonical_surface": "Gift v2.4+ (14 global + 3 contextual + 2 loop keywords, single `{ ... }` block, `=` vs `<-`/`+=`/`-=`, <=44 LL(1))",
-    "canonical_grammar": "docs/spec/ref/grammar_44.ebnf",
+    "canonical_grammar": "docs/spec/ref/grammar.ebnf",
     "open_gaps": [
       "GAP-01 (surface unit-quantity literals)",
       "GAP-02 (HIR paradigm type-checker wiring)",

@@ -709,7 +709,7 @@
       "domain": "E-SSOT",
       "severity": "error",
       "source": "ssot_sync.rs",
-      "description": "Missing required reference file in docs/spec/ref/ (grammar.ebnf, tokens.json, ast_schema.json, error_codes.json)"
+      "description": "Missing required reference file in docs/spec/ref/ (grammar.ebnf, tokens.json, ast.schema.json, error_codes.json)"
     },
     {
       "code": "E-SSOT-REF-002",

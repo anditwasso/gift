@@ -10,12 +10,12 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 
 # M2 · 句法结构、无损 CST 与幂等格式化规约（$\text{Tok}^* \to \text{CST/AST}$）
 
-> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，完整机器可读文法见 [grammar_44.ebnf](./ref/grammar_44.ebnf)。主责第 1 跳 $I \to S$ 全四公理 `G-01`–`G-04`，协覆盖 `G-20`（42 条产生式，预算 ≤ 44 的源码压缩侧）。标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
+> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，完整机器可读文法见 [grammar.ebnf](./ref/grammar.ebnf)。主责第 1 跳 $I \to S$ 全四公理 `G-01`–`G-04`，协覆盖 `G-20`（42 条产生式，预算 ≤ 44 的源码压缩侧）。标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
 
 ## 1. 3 不可约原语在 $\le 44$ 条单风格 LL(1) 产生式内严格闭合
 全语言顶层声明仅由五类构成：`unit`（记录）、`port`（Zone C 边界）、`decide`（函数）、不变式（`always`/`keep`/`never`）与顶层 `bind`；彻底取消双模式 `:` 缩进块，唯一使用 `{ ... }` 代码块定界，全局 LL(1) 预测集两两不相交。
 
-> **实现文法的确切边界（v2.4 final）**：CST 实测 **42** 条产生式（预算 ≤ 44），与 [grammar_44.ebnf](./ref/grammar_44.ebnf) 逐条对应。
+> **实现文法的确切边界（v2.4 final）**：CST 实测 **42** 条产生式（预算 ≤ 44），与 [grammar.ebnf](./ref/grammar.ebnf) 逐条对应。
 > 上一版本文曾列出 `Entity` 声明、和类型变体（`| Variant`）、可选类型（`T?`）与或模式（`Pattern | Pattern`），
 > 但四者在实现中都不存在（词法器直接拒绝裸 `|` 与 `?`）。这些条目已从文法与本段删除；
 > Lean 侧定理名 `Gift14_Complete44LL1Grammar` 断言的是**预算 ≤ 44**，不是"恰为 44"。
@@ -58,7 +58,7 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 | **`SH-11`** | `<-` 原先只定义顶层裸字段；写 `LeaseManager` 需往 `Map` 插键值与改嵌套字段 | **精确 `LValue` 文法**：`LValue ::= LowerIdent ('.' LowerIdent | '[' Expr ']')*`；顶层键写入 `leases[id] <- lease` 为总成功 Upsert（Zone A 定界容器须先证 `len() < cap`）；嵌套路径写 `leases[id].state <- ...` 必须先证键存在，确保 0 panic | 未证键存在即静态拒绝 | 本版新增 · 未实现 |
 | **`SH-12`** | `for` 内 `when existing.state == .Active { check ... }` 不需要 `else`，死守必写 `else` 会逼出 `else { () }` 噪音 | 允许省略 `else`，**当且仅当**分支体类型为 `()` 或 `Never`；分支产出非 `()` 却省略则静态硬报 | 报 `E-TYP-WHEN-MISSING-ELSE` | `SPEC-M2` §3 · 已冻结（实现侧命名待收口） |
 | **`SH-13`** | `leases = [:]` 无法从空 Map 推导键值类型，必须同时给类型与默认值 | 实体字段统一产生式 `LowerIdent [':' Type] ['=' Expr]`（`:` 与 `=` 至少出现其一），严格 LL(1)，覆盖必填 / 推导默认 / 显式类型默认三形态 | 单一产生式，零二义 | `SPEC-M2` §2 · 已冻结 |
-| **`SH-14`** | 全局不变式"任意两活跃租约路径集互不相交"是否需要新增 `forall`/`exists` 关键字 | **零新词**：复用有限集合组合子 `.all(...)` / `.any(...)` 写入 `always`，可直接降级为 Wall 2 有界量词 | 零新增关键字 | 本版新增 · 部分实现（组合子语义未在 `stdlib_30.sig` 冻结） |
+| **`SH-14`** | 全局不变式"任意两活跃租约路径集互不相交"是否需要新增 `forall`/`exists` 关键字 | **零新词**：复用有限集合组合子 `.all(...)` / `.any(...)` 写入 `always`，可直接降级为 Wall 2 有界量词 | 零新增关键字 | 本版新增 · 部分实现（组合子语义未在 `stdlib.sig` 冻结） |
 | **`SH-15`** | 禁 `while`/`loop` 后，图 BFS 队列遍历无写法（不能边 `for` 边入队） | **有界步进 + `break : Never`**：`for _ in 0..max_steps { check !queue.is_empty() else { break } ... }`；`break`/`continue` 仅限 `for` 体内，类型为 `Never`，与 `check ... else` 零缝隙融合 | 循环外使用报 `E-SYN-LOOP-CTRL-OUTSIDE-LOOP` | `SPEC-M8` §一 · 已实现（`v27_unified_cst.rs`） |
 | **`SH-16`** | 外部直接构造 `WriteLease(..., token: 0)` 是否会绕过 `always token >= 1` | **构造即正确原子门禁**：任何带 `always` 的构造点，编译器静态检查入参是否满足不变式；能静态成立则零开销通过，否则强制前置 `check` 或返回 `Result<Entity, InvariantErr>`，绝不允许构造非法半成品 | 违反报 `E-CONSTRUCT-INVARIANT` | 本版新增 · 未实现 |
 | **`SH-17`** | `keep next_token >= old(next_token)` 是否在运行期深拷贝整个大表 | 按 `old(...)` 的**自由变量足迹**精准快照：此例仅保存 1 个 8 字节标量，验证通过后在 Release 彻底擦除 | 0 字节运行期拷贝 | `SPEC-M4` §2 · 已实现（`old(` 见于 13 个源文件） |
@@ -66,7 +66,7 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 | **`SH-19`** | `{}` 已被代码块独占，`Set` 字面量还剩什么定界符 | `[]` 独占 `List`、`[:]` 独占 `Map`、`{}` 独占代码块；`Set` 统一走构造器 `Set([a, b])` / `Set([])` | 零新定界符、零 LL(1) 冲突 | `SPEC-M2` §2 · 已冻结 |
 | **`SH-20`** | 两轮炼钢后完整 `LeaseManager` + `ImpactGraph` BFS 是否真的写得出来 | 38 行实测：`acquire` 用 `for` + `when` 无 `else` + `SH-11` 复合路径写 + `SH-16` 构造点门禁；`commit` 用三次 `check ... else { Err(...)? }` 前置证明后 `leases[id].state <- ...` | 端到端可编译样例 | `tests/conformance/crucible/workspace_governance.gift` · 仅示例 |
 
-**收紧说明**：`SH-11`、`SH-16` 是本版**新增**的冻结裁决（此前只存在于设计讨论，未进入任何规范）；`SH-14` 的组合子语义尚未在 `stdlib_30.sig` 冻结；`SH-6`/`SH-10`/`SH-20` 目前仅有样例、无门禁断言。这三类状态均按实情标注，不得据本表声称已实现。
+**收紧说明**：`SH-11`、`SH-16` 是本版**新增**的冻结裁决（此前只存在于设计讨论，未进入任何规范）；`SH-14` 的组合子语义尚未在 `stdlib.sig` 冻结；`SH-6`/`SH-10`/`SH-20` 目前仅有样例、无门禁断言。这三类状态均按实情标注，不得据本表声称已实现。
 
 ## 知识图谱关联边
 - `[depends_on]` $\to$ [SPEC-M1 词法物理层](./M1_LEXER_PHYSICAL.md)

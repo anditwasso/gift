@@ -86,5 +86,5 @@
 # *.ps1   text eol=crlf
 
 # Generated engineering views and visual artifacts
-docs/engineering/atlas/** linguist-generated=true -diff
-docs/engineering/**/*.svg linguist-generated=true -diff
+docs/generated/** linguist-generated=true -diff
+contracts/** linguist-generated=true -diff

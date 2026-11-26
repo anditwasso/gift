@@ -103,4 +103,4 @@ Wall 2 验证器作为独立最小 TCB，严格限定在 `{syn, sha2, blake3}` �
 - `[depends_on]` $\to$ [SPEC-00 语言宪法与冻结数值总账](./00_CONSTITUTION_AND_NUMBERS.md)
 - `[depends_on]` $\to$ [SPEC-M4 静态语义、两相证明与安全规范](./M4_SEMANTICS_TYPES_PROOFS.md)
 - `[realizes]` $\to$ [ADR-065 v2.7 全域收敛与 Zone C 边界](../adr/ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md)
-- `[references]` $\to$ [架构标准](../engineering/ARCHITECTURE_STANDARD.md)
+- `[references]` $\to$ [架构标准](../architecture/ARCHITECTURE_STANDARD.md)

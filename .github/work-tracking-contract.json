@@ -1,7 +1,7 @@
 {
   "schema": "sec-work-tracking-contract-v1",
   "authorities": {
-    "rootGoals": "docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md",
+    "rootGoals": "docs/reference/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md",
     "specs": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
     "decisions": "docs/adr/ADR-066_Truth_Alignment_And_Conflict_Resolution.md"
   },

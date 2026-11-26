@@ -17,9 +17,9 @@ status: frozen
 | **C-1** | 机器可执行事实源 | `Cargo.toml`、`lakefile.toml`、`docs/spec/ref/*`、`proofs/lean4/` | 编译器、Schema 与 Lean 内核校验 | 工作区依赖图、封闭文法、诊断码注册表、形式化定理 |
 | **C-2** | 规范文档 | `docs/spec/` | RFC-2119、连续阿拉伯数字 H2、`check_ssot.py` | 语言词法/语法、作用域、类型系统、证明义务、信息架构 |
 | **C-3** | 架构决策记录（ADR） | `docs/adr/` | MADR 4.0 结构与谱系索引 | 不可逆架构权衡、被否决方案与遗留退役依据 |
-| **C-4** | 工程契约与参考文档 | `docs/engineering/` | 与源码/CLI 契约测试同步校验 | 单主干编译器管线、CLI 选项与退出码、运维手册 |
+| **C-4** | 工程契约与参考文档 | `docs/generated/` | 与源码/CLI 契约测试同步校验 | 单主干编译器管线、CLI 选项与退出码、运维手册 |
 | **C-5** | 可执行例证与测试集 | `examples/`、`crates/*/tests/` | 编译、运行与诊断快照回归 | 正向可运行示例、负向诊断夹具与自举压力测试 |
-| **C-6** | 只读派生投影与索引 | `docs/MASTER_STATUS_TABLE.md`、`llms.txt`、`docs/engineering/01..06/` | `ADR-062` BLAKE3 摘要一致性门禁 | 状态矩阵、跨文档图谱、架构拓扑图、机器检索索引 |
+| **C-6** | 只读派生投影与索引 | `docs/MASTER_STATUS_TABLE.md`、`llms.txt`、`docs/generated/01..06/` | `ADR-062` BLAKE3 摘要一致性门禁 | 状态矩阵、跨文档图谱、架构拓扑图、机器检索索引 |
 
 ## 2. 需求结构化追溯槽位
 

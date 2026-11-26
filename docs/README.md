@@ -1,17 +1,24 @@
 # Gift 文档索引与导航
 
-本目录是 Gift 语言的单一权威文档入口，按「规范标准、架构决策、工程参考、治理台账、形式化证明、历史归档」六类身份域严格分治。
+本目录严格遵循 **Diátaxis** 信息架构，将**人工编写规范层**与**自动生成只读投影层**物理隔离。
 
-> **语言与合规约定**：所有规范性技术文档、架构决策记录（ADR）、工程手册与治理文档均采用正式简体中文编写；法律与开源合规文件（根目录 `LICENSE`、`NOTICE`、`CITATION.cff` 及 `.github/SECURITY.md`、`.github/CODE_OF_CONDUCT.md`）保持英文原文。
+> **语言与合规约定**：所有规范、ADR、架构参考与指南均采用正式简体中文；法律合规文件（`LICENSE`、`NOTICE`、`CITATION.cff`、`.github/SECURITY.md`、`.github/CODE_OF_CONDUCT.md`）保持英文。
 
-## 1. 文档体系总览
+## 1. 人工编写权威层（Hand-Authored Normative Layer）
 
-| 文档域 | 入口路径 | 权威级别与职责 |
+| 文档域 | 入口路径 | 职责范围 |
 | :--- | :--- | :--- |
-| **规范性标准** | [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](./spec/00_CONSTITUTION_AND_NUMBERS.md) | 语言表面语法、静态语义、效应与区域隔离、线协议及冻结数值的规范性定义。 |
-| **架构决策记录** | [`docs/adr/README.md`](./adr/README.md) | 不可变架构决策台账（`ADR-056..ADR-070`）与全量谱系（[`ADR_LINEAGE_MASTER.md`](./adr/ADR_LINEAGE_MASTER.md)）。 |
-| **工程架构与运维手册** | [`docs/engineering/ARCHITECTURE_STANDARD.md`](./engineering/ARCHITECTURE_STANDARD.md)<br>[`docs/engineering/ARCHITECTURE_RUNBOOK.md`](./engineering/ARCHITECTURE_RUNBOOK.md)<br>[`docs/engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](./engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md) | 11-Crate 工作区拓扑标准、本地/CI 运行与灾备手册、核心运行时不变量与 CLI 参考（[`CLI_REFERENCE.md`](./engineering/CLI_REFERENCE.md)）。 |
-| **治理与状态台账** | [`docs/GOVERNANCE.md`](./GOVERNANCE.md)<br>[`docs/MASTER_STATUS_TABLE.md`](./MASTER_STATUS_TABLE.md) | 文档写入准入、四层权威层级、变更闭合规则及全仓唯一实现/验证状态台账。 |
-| **形式化证明** | [`proofs/README.md`](../proofs/README.md) | Lean 4.36.0 形式化证明工程（57 模块、`0 sorry`）与定理追溯索引（[`THEOREM_INDEX.md`](../proofs/THEOREM_INDEX.md)）。 |
-| **可执行示例** | [`examples/README.md`](../examples/README.md) | 正向可运行 `.gift` 示例、负向诊断夹具与自举验证套件分类说明。 |
-| **历史归档** | [`docs/archive/00_ARCHIVE_INDEX.md`](./archive/00_ARCHIVE_INDEX.md) | 只读历史索引，不具备现行规范效力。 |
+| **语言与系统规范** | [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](./spec/00_CONSTITUTION_AND_NUMBERS.md) | 11 份冻结规范（`SPEC-CONST-00`、`SPEC-M1..M8`、`SPEC-INFO-01/02`）与机读基准 `docs/spec/ref/`。 |
+| **架构决策记录** | [`docs/adr/README.md`](./adr/README.md) | 15 份现役 ADR（`ADR-056..ADR-070`）、模板 [`ADR-000_TEMPLATE.md`](./adr/ADR-000_TEMPLATE.md) 与全谱系 [`ADR_LINEAGE_MASTER.md`](./adr/ADR_LINEAGE_MASTER.md)。 |
+| **系统与编译器架构** | [`docs/architecture/ARCHITECTURE_STANDARD.md`](./architecture/ARCHITECTURE_STANDARD.md)<br>[`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`](./architecture/SINGLE_SPINE_COMPILER_SPEC.md) | 11-Crate 工作区拓扑标准与 6 阶段单主干编译器架构规范。 |
+| **接口与不变量参考** | [`docs/reference/CLI_REFERENCE.md`](./reference/CLI_REFERENCE.md)<br>[`docs/reference/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](./reference/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md) | `giftc` 命令行完整参考与核心产品/运行时不变量规范。 |
+| **操作与运维指南** | [`docs/guides/ARCHITECTURE_RUNBOOK.md`](./guides/ARCHITECTURE_RUNBOOK.md) | 全量校验、受限容器串行模式、Day-2 灾备原语与 Wasm 集成指南。 |
+| **治理、状态与追溯** | [`docs/GOVERNANCE.md`](./GOVERNANCE.md)<br>[`docs/MASTER_STATUS_TABLE.md`](./MASTER_STATUS_TABLE.md)<br>[`docs/governance/REQUIREMENTS_TRACEABILITY_MATRIX.md`](./governance/REQUIREMENTS_TRACEABILITY_MATRIX.md)<br>[`docs/governance/ENGINEERING_ROADMAP_45_CLOSURE.md`](./governance/ENGINEERING_ROADMAP_45_CLOSURE.md) | 四层权威链、写入准入、全仓状态总表、需求追溯矩阵与 45 项闭环台账。 |
+
+## 2. 独立关联目录与只读投影层
+
+- **自动生成只读投影**：[`docs/generated/README.md`](./generated/README.md)（ISO 42010 视图与元数据清单，标记 `linguist-generated=true`）。
+- **多语言契约源码**：[`contracts/README.md`](../contracts/README.md)（OpenAPI、Protobuf、WIT、TS/Python/no_std 绑定）。
+- **形式化证明工程**：[`proofs/README.md`](../proofs/README.md)（57 个分域 Lean 4.36.0 模块与 [`THEOREM_INDEX.md`](../proofs/THEOREM_INDEX.md)）。
+- **正向示例与测试夹具**：[`examples/README.md`](../examples/README.md) 与 [`tests/README.md`](../tests/README.md)。
+- **历史只读归档**：[`docs/archive/00_ARCHIVE_INDEX.md`](./archive/00_ARCHIVE_INDEX.md)。

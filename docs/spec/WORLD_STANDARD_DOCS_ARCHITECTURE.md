@@ -15,21 +15,21 @@ status: frozen
 | 层级 | 名称 | 典型载体与路径 | 权威属性与变更约束 |
 | :--- | :--- | :--- | :--- |
 | **Layer 0** | 机器可执行单一事实源（Executable SSOT） | `Cargo.toml`、`lakefile.toml`、Lean 4 证明核源码、EBNF 文法、JSON Schema | 最高仲裁层；由编译器与 Schema 验证器强制执行。 |
-| **Layer 1** | 人工编写规范层（Authored Normative Layer） | `docs/spec/`、`docs/adr/`、`docs/engineering/`、`docs/GOVERNANCE.md` | 规范性文本层；每个概念仅允许唯一权威文件（Single Owner），禁止硬编码易失计数。 |
+| **Layer 1** | 人工编写规范层（Authored Normative Layer） | `docs/spec/`、`docs/adr/`、`docs/generated/`、`docs/GOVERNANCE.md` | 规范性文本层；每个概念仅允许唯一权威文件（Single Owner），禁止硬编码易失计数。 |
 | **Layer 2** | 知识图谱与哈希投影层（BLAKE3 Projection Layer） | `docs/MASTER_STATUS_TABLE.md`、`llms.txt`、`docs/.sync_lock.json` | 自动派生层；由 `giftc docs-sync` 基于 BLAKE3 摘要生成，禁止人工直接编辑。 |
 | **Layer 3** | 只读消费视图层（Generated Read-Only Views） | 自动生成的 SVG/DOT/MMD 工程图与 HTML 图谱 | 纯只读展示层；可随时销毁重建，严禁被上层反向依赖。 |
 
 ## 2. 六维正交信息表征
 
-Gift 单仓将全部信息按六个正交维度解耦存储（载体细则以 [`SPEC-INFO-01`](./INFORMATION_REPRESENTATION_STANDARD.md) 为唯一权威定义）：语义规范维（`docs/spec/`）、决策演化维（`docs/adr/`）、工程契约维（`docs/engineering/`）、形式化证据维（`proofs/lean4/`）、可执行例证维（`examples/` 与测试集）、拓扑与状态投影维（`ADR-062` 自动维护）。
+Gift 单仓将全部信息按六个正交维度解耦存储（载体细则以 [`SPEC-INFO-01`](./INFORMATION_REPRESENTATION_STANDARD.md) 为唯一权威定义）：语义规范维（`docs/spec/`）、决策演化维（`docs/adr/`）、工程契约维（`docs/generated/`）、形式化证据维（`proofs/lean4/`）、可执行例证维（`examples/` 与测试集）、拓扑与状态投影维（`ADR-062` 自动维护）。
 
 ## 3. ISO/IEC/IEEE 42010:2022 利益相关方与视点映射
 
 | 利益相关方（Stakeholder） | 核心关切（Concerns） | 架构视点（Viewpoint） | 权威文档与载体归属 |
 | :--- | :--- | :--- | :--- |
 | 语言设计者与形式化研究者 | 语法最小性、类型完备性、防空洞证明与 TCB 最小化 | 形式化语义与文法视点 | `docs/spec/M2_SYNTAX_CST_FMT.md`、`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md`、`proofs/lean4/` |
-| 编译器与工具链工程师 | 单主干管线、增量查询、模块边界与无环 DAG | 编译器架构与工程视点 | `docs/engineering/ARCHITECTURE_STANDARD.md`、`docs/engineering/SINGLE_SPINE_COMPILER_SPEC.md`、`docs/spec/M3_SCOPE_MODULE_EDITION.md` |
-| 应用开发者与安全审计员 | CLI 契约、确定性诊断、可运行示例与诚实边界 | 接口契约与例证视点 | `docs/engineering/CLI_REFERENCE.md`、`examples/`、`docs/spec/00_CONSTITUTION_AND_NUMBERS.md` |
+| 编译器与工具链工程师 | 单主干管线、增量查询、模块边界与无环 DAG | 编译器架构与工程视点 | `docs/architecture/ARCHITECTURE_STANDARD.md`、`docs/architecture/SINGLE_SPINE_COMPILER_SPEC.md`、`docs/spec/M3_SCOPE_MODULE_EDITION.md` |
+| 应用开发者与安全审计员 | CLI 契约、确定性诊断、可运行示例与诚实边界 | 接口契约与例证视点 | `docs/reference/CLI_REFERENCE.md`、`examples/`、`docs/spec/00_CONSTITUTION_AND_NUMBERS.md` |
 | 仓库维护者与开源贡献者 | 单一所有权、ADR 流程、零漂移 CI 门禁 | 治理与信息架构视点 | `docs/GOVERNANCE.md`、`docs/adr/README.md` |
 | 静态分析器与自动化代理 | 机器可读索引、BLAKE3 新鲜度校验、需求追溯槽位 | 知识图谱与机器检索视点 | `docs/spec/INFORMATION_REPRESENTATION_STANDARD.md`、`llms.txt` |
 

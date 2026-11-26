@@ -29,7 +29,7 @@
 
 ## 本地验证
 
-提交 Pull Request 前，请按需在本地运行以下验证脚本（详细环境要求见 [docs/engineering/ARCHITECTURE_RUNBOOK.md](docs/engineering/ARCHITECTURE_RUNBOOK.md)）：
+提交 Pull Request 前，请按需在本地运行以下验证脚本（详细环境要求见 [docs/guides/ARCHITECTURE_RUNBOOK.md](docs/guides/ARCHITECTURE_RUNBOOK.md)）：
 
 ```bash
 # 1. 快速静态 SSOT 审计

@@ -29,7 +29,7 @@ axis: Zero-Residue-Dev-Greenlight
 
 经全仓引用审计，`crates/gift-author-kernel/` 在工作区内无任何其他 Crate 依赖（`gift_author_kernel` 跨 Crate 引用数 = `0`），且其 `tests/reader.rs` 是锁死 `schema/`、`examples/第一层作者/` 与 `legacy/` 的唯一锚点。据此执行原子退役：
 
-- **移除并物理删除**：`crates/gift-author-kernel/`、`schema/`（72 文件）、`examples/第一层作者/`（11 文件，消除全仓最后 1 个非 ASCII 路径）、`legacy/`（4 文件）、`examples/reference-workspace/`（3 文件）、`config/external-capabilities/`、`config/verification/`、`scripts/isolate_legacy_ts_control_plane.sh`、`scripts/verify_and_package_v27.sh`、`docs/engineering/00_constitution_and_adrs/ADR_REGISTRY.md`。
+- **移除并物理删除**：`crates/gift-author-kernel/`、`schema/`（72 文件）、`examples/第一层作者/`（11 文件，消除全仓最后 1 个非 ASCII 路径）、`legacy/`（4 文件）、`examples/reference-workspace/`（3 文件）、`config/external-capabilities/`、`config/verification/`、`scripts/isolate_legacy_ts_control_plane.sh`、`scripts/verify_and_package_v27.sh`、`docs/generated/00_constitution_and_adrs/ADR_REGISTRY.md`。
 - **稳态命名归一**：`docs/adr/ADR_LINEAGE_MASTER_001_TO_065.md` 更名为稳态 [`docs/adr/ADR_LINEAGE_MASTER.md`](ADR_LINEAGE_MASTER.md)（覆盖 `ADR-001`–`ADR-070`）；脚本收口为唯一 `scripts/verify_all.sh` + `scripts/verify_lean_zero_sorry.sh`。
 - **无损历史锚点**：所有被剪枝/退役资产均完整保留于 Git 历史提交 `2157b750`、`1e1258e5` 与 `a691c990`，可随时只读检出。
 

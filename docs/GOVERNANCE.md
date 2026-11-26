@@ -9,7 +9,7 @@
 | :--- | :--- | :--- |
 | **第一层：机器可读真值源** | 根 [`Cargo.toml`](../Cargo.toml)（11-Crate 工作区成员与依赖）、形式化 EBNF、线协议 Schema、[`proofs/`](../proofs/README.md) Lean 4 证明 | 最高权威；一切人工叙述须服从机器校验结果。 |
 | **第二层：规范标准与架构决策** | `docs/spec/`、`docs/adr/`、`docs/GOVERNANCE.md` | 规范性权威；定义语言契约、不可变决策及治理边界。 |
-| **第三层：工程参考与状态台账** | `docs/engineering/`、`docs/MASTER_STATUS_TABLE.md`、`docs/README.md`、`examples/README.md` | 派生权威；解释架构、操作流程与实现状态，不得与上层矛盾。 |
+| **第三层：工程参考与状态台账** | `docs/generated/`、`docs/MASTER_STATUS_TABLE.md`、`docs/README.md`、`examples/README.md` | 派生权威；解释架构、操作流程与实现状态，不得与上层矛盾。 |
 | **第四层：自动生成视图与历史归档** | 自动生成的 SVG/图谱投影、`docs/archive/` | 非规范性资产；仅供辅助阅读或历史溯源。 |
 
 - **单一所有权（SSOT）**：每个概念、主表与拓扑在全仓仅允许存在唯一权威文件；其余文档必须以相对路径引用，严禁复制整表或硬编码易失计数。

@@ -9,7 +9,7 @@ description: 在 Gift 单体仓库中编写、修订或整合规范文档、架�
 
 ## 1. 四层单向 SSOT 权威链
 
-所有仓库事实服从自顶向下的单向权威链：`Cargo.toml`/JSON/EBNF/Lean > `docs/spec/` 与 `docs/adr/` > `docs/engineering/` > 自动生成投影。
+所有仓库事实服从自顶向下的单向权威链：`Cargo.toml`/JSON/EBNF/Lean > `docs/spec/` 与 `docs/adr/` > `docs/generated/` > 自动生成投影。
 
 - 每个概念注册表、状态台账与拓扑清单在全仓仅允许存在唯一归属文件。
 - 禁止跨文档复制粘贴 crate 列表、`LLM-1..10` 条目、`T-01..30` 清单或冻结数值，一律使用相对路径链接引用。

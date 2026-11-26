@@ -869,7 +869,7 @@ fn render_llms_txt(
     let _ = writeln!(out, "- [M7 Rust-0/Wall2](docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md): Rust-0子集宪法, 独立3依赖 gift-verifier, GFC1v2");
     let _ = writeln!(out, "- [M8 16格闭包](docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md): 4x4=16格闭环, 30理论, 自举坩埚");
     let _ = writeln!(out, "- [信息架构](docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md) | [ADR索引](docs/adr/README.md) | [层2 Lean4](proofs/lean4/) | [层3 Rust](crates/)");
-    let _ = writeln!(out, "- [层0 完备矩阵总表](docs/MASTER_STATUS_TABLE.md) | [ISO42010工程架构](docs/engineering/ARCHITECTURE_STANDARD.md)");
+    let _ = writeln!(out, "- [层0 完备矩阵总表](docs/MASTER_STATUS_TABLE.md) | [ISO42010工程架构](docs/architecture/ARCHITECTURE_STANDARD.md)");
     let _ = writeln!(out);
     let _ = writeln!(out, "## 术语同义词映射表");
     let _ = writeln!(out, "- `struct`/`class`/`design`/`entity` => `Entity+Law` (`UpperIdent`+`always`/`keep`/`never`)");
@@ -1071,7 +1071,7 @@ fn render_master_status_table(
     );
     let _ = writeln!(out, "| 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **{}** | 全工作区强制 `#![forbid(unsafe_code)]` 与世界轮子复用 |", lock.total_crates);
     let _ = writeln!(out, "| 层 3 集成门禁测试套件 (`gate*.rs`) | **{}** | 覆盖 E2E、DST、`rustc -O3`、LSP、`docs-sync` |", lock.total_gates);
-    let _ = writeln!(out, "| ISO/IEC/IEEE 42010 SVG 图谱 (`docs/engineering/`) | **{}** | 由 `giftc docs-sync --out` 生成的全套工程视图 |", lock.total_svgs);
+    let _ = writeln!(out, "| ISO/IEC/IEEE 42010 SVG 图谱 (`docs/generated/`) | **{}** | 由 `giftc docs-sync --out` 生成的全套工程视图 |", lock.total_svgs);
     let _ = writeln!(out, "| Wall-2 `GFC1 v2` RAM 压缩参考收益 | **7500–9375 bps** | 依据 `Gift49` 3方 `u8` / 4方 `u16` 定理与 `rustc -O3` 实测差量 |");
     let _ = writeln!(
         out,
@@ -1105,7 +1105,7 @@ pub fn verify_active_markdown_links(repo_root: &Path) -> Vec<String> {
         "docs/spec",
         "docs/adr",
         "docs/engineering",
-        "docs/engineering/00_constitution_and_adrs",
+        "docs/generated/00_constitution_and_adrs",
     ] {
         let dir = repo_root.join(dir_rel);
         if let Ok(entries) = fs::read_dir(&dir) {
@@ -1782,8 +1782,8 @@ pub fn verify_diagnostic_bindings(repo_root: &Path) -> Vec<String> {
 
 pub fn verify_spec_ref_artifacts(repo_root: &Path) -> Vec<String> {
     let required = [
-        "docs/spec/ref/grammar_44.ebnf",
-        "docs/spec/ref/stdlib_30.sig",
+        "docs/spec/ref/grammar.ebnf",
+        "docs/spec/ref/stdlib.sig",
         "docs/spec/ref/wire_formats.schema.json",
         "docs/spec/ref/diagnostics_catalog.json",
         "docs/spec/ref/diagnostics_pending.json",
@@ -1824,8 +1824,8 @@ mod tests {
         fs::create_dir_all(dir.join("crates/gift-cli/tests")).unwrap();
         fs::create_dir_all(dir.join("docs/spec/ref")).unwrap();
         for rel in [
-            "docs/spec/ref/grammar_44.ebnf",
-            "docs/spec/ref/stdlib_30.sig",
+            "docs/spec/ref/grammar.ebnf",
+            "docs/spec/ref/stdlib.sig",
             "docs/spec/ref/wire_formats.schema.json",
             "docs/spec/ref/diagnostics_catalog.json",
             "docs/spec/ref/self_host_crucible_manifest.json",

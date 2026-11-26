@@ -36,9 +36,9 @@ bash scripts/verify_all.sh
 | [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md) | 单一事实来源（SSOT）总状态表 |
 | [docs/spec/00_CONSTITUTION_AND_NUMBERS.md](docs/spec/00_CONSTITUTION_AND_NUMBERS.md) | 语言宪法与冻结核心数值总账 |
 | [docs/adr/README.md](docs/adr/README.md) | 架构决策记录（ADR）索引 |
-| [docs/engineering/ARCHITECTURE_STANDARD.md](docs/engineering/ARCHITECTURE_STANDARD.md) | 详细架构标准 |
-| [docs/engineering/ARCHITECTURE_RUNBOOK.md](docs/engineering/ARCHITECTURE_RUNBOOK.md) | 工程构建、验证与运维手册 |
-| [docs/engineering/CLI_REFERENCE.md](docs/engineering/CLI_REFERENCE.md) | `giftc` 命令行参考手册 |
+| [docs/architecture/ARCHITECTURE_STANDARD.md](docs/architecture/ARCHITECTURE_STANDARD.md) | 详细架构标准 |
+| [docs/guides/ARCHITECTURE_RUNBOOK.md](docs/guides/ARCHITECTURE_RUNBOOK.md) | 工程构建、验证与运维手册 |
+| [docs/reference/CLI_REFERENCE.md](docs/reference/CLI_REFERENCE.md) | `giftc` 命令行参考手册 |
 | [proofs/README.md](proofs/README.md) | Lean 4.36.0 形式化验证工程与定理索引 |
 | [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json) | 机读模块边界与依赖约束清单 |
 

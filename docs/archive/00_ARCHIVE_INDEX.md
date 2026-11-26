@@ -8,9 +8,9 @@
 | :--- | :--- | :---: | :--- | :--- |
 | `crates/gift-author-kernel/` | 51 源码 + 40 测试（32.1K LOC） | **已彻底退役** | 唯一引擎已 100% 吸收入 `gift-kernel-checker` / `gift-security` / `gift-runtime-ledger` / `gift-v1-frontend` | `git show a691c990:<path>` |
 | `schema/` | 72 JSON Schema（908 KB） | **已彻底退役** | 4 项概念精华已吸收至 [`SPEC-M3`](../spec/M3_SCOPE_MODULE_EDITION.md)（§6）与 [`SPEC-INFO-01`](../spec/INFORMATION_REPRESENTATION_STANDARD.md)（§5） | `git show a691c990:<path>` |
-| `legacy/sec-ts-control-plane/` | 1,040 TS 文件 + 夹具（15 MB） | **已彻底退役** | `crates/gift-ops/` + [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](../engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)（§8–§9） | `git show 1e1258e5:<path>` |
+| `legacy/sec-ts-control-plane/` | 1,040 TS 文件 + 夹具（15 MB） | **已彻底退役** | `crates/gift-ops/` + [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](../reference/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)（§8–§9） | `git show 1e1258e5:<path>` |
 | `examples/历史作者内核/` & `examples/reference-workspace/` | 14 文件（中文夹具 + 旧 YAML） | **已彻底退役** | TTL 人工豁免契约已吸收至 [`SPEC-M3`](../spec/M3_SCOPE_MODULE_EDITION.md)（§6.4） | `git show a691c990:<path>` |
-| `docs/archive/sec_control_plane_design/` 等 raw 归档 | 11 份设计稿（850 KB）+ 中文治理 + 过渡台账 | **已剪枝归档至 Git** | [`docs/GOVERNANCE.md`](../GOVERNANCE.md) + [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](../engineering/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md) + [`ARCHITECTURE_STANDARD.md`](../engineering/ARCHITECTURE_STANDARD.md) | `git show 1e1258e5:<path>` |
+| `docs/archive/sec_control_plane_design/` 等 raw 归档 | 11 份设计稿（850 KB）+ 中文治理 + 过渡台账 | **已剪枝归档至 Git** | [`docs/GOVERNANCE.md`](../GOVERNANCE.md) + [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](../reference/CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md) + [`ARCHITECTURE_STANDARD.md`](../architecture/ARCHITECTURE_STANDARD.md) | `git show 1e1258e5:<path>` |
 | `target/`、`.workbuddy/`、`.codex/`、`.agents/`、`INTEGRATION_MANIFEST.json`、`ADR_LINEAGE.md`、一次性迁移脚本 | 构建缓存、IDE 日志与过期脚本 | **永久删除（纯垃圾）** | 统一脚本入口见 `scripts/verify_all.sh` 与 [`ADR-070`](../adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) | — |
 
 ## 权威入口（零断链）
