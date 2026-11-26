@@ -1,0 +1,158 @@
+// Gift P-1 v0.5 Core Standard Library: std.time
+// Monotonic Instant, non-negative Duration, MonotonicClock port,
+// and lease-window invariants forbidding unanchored wall-clock arithmetic.
+
+bind std.core.{Ordering, Outcome, compare_int}
+
+type ClockSource =
+  | Monotonic
+  | WallClockUnanchored
+
+type TimeError =
+  | NegativeDuration(ms: Int)
+  | ClockRegression(prev_ms: Int, observed_ms: Int)
+  | UnanchoredWallClockForbidden(context: Text)
+  | InvalidLeaseTtl(ttl_ms: Int)
+  | LeaseExpired(now_ms: Int, expires_at_ms: Int)
+
+type Duration(
+  ms: Int,
+) {
+  always ms >= 0
+  never ms < 0
+
+  fn is_zero() -> Bool {
+    ms == 0
+  }
+
+  fn add(other: Duration) -> Duration {
+    Duration(ms: ms + other.ms)
+  }
+
+  fn sub_checked(other: Duration) -> Outcome<Duration, TimeError> {
+    check ms >= other.ms else {
+      Err(.NegativeDuration(ms: ms - other.ms))?
+    }
+    Ok(Duration(ms: ms - other.ms))
+  }
+}
+
+type Instant(
+  mono_ms: Int,
+  source: ClockSource,
+) {
+  always mono_ms >= 0
+  never mono_ms < 0
+
+  fn is_monotonic() -> Bool {
+    match source {
+      .Monotonic => true
+      .WallClockUnanchored => false
+    }
+  }
+
+  fn elapsed_since(earlier: Instant) -> Outcome<Duration, TimeError> {
+    check is_monotonic() && earlier.is_monotonic() else {
+      Err(.UnanchoredWallClockForbidden(context: "elapsed_since requires monotonic instants"))?
+    }
+    check mono_ms >= earlier.mono_ms else {
+      Err(.ClockRegression(prev_ms: earlier.mono_ms, observed_ms: mono_ms))?
+    }
+    Ok(Duration(ms: mono_ms - earlier.mono_ms))
+  }
+
+  fn plus_duration(delta: Duration) -> Outcome<Instant, TimeError> {
+    check is_monotonic() else {
+      Err(.UnanchoredWallClockForbidden(context: "deadline arithmetic forbids unanchored wall clock"))?
+    }
+    Ok(Instant(mono_ms: mono_ms + delta.ms, source: .Monotonic))
+  }
+}
+
+port MonotonicClock {
+  fn now() -> Outcome<Instant, TimeError> within 50ms
+}
+
+type LeaseWindow {
+  issued_at_ms: Int = 0
+  last_seen_ms: Int = 0
+  expires_at_ms: Int = 0
+  monotonic_only: Bool = true
+
+  always issued_at_ms >= 0 && last_seen_ms >= issued_at_ms && expires_at_ms >= issued_at_ms
+  always monotonic_only
+  keep issued_at_ms == old(issued_at_ms)
+  keep last_seen_ms >= old(last_seen_ms)
+  never !monotonic_only || last_seen_ms < issued_at_ms
+
+  fn remaining_ms() -> Int {
+    when expires_at_ms > last_seen_ms {
+      expires_at_ms - last_seen_ms
+    } else {
+      0
+    }
+  }
+
+  fn is_expired() -> Bool {
+    last_seen_ms >= expires_at_ms
+  }
+
+  fn observe(sample: Instant) -> Outcome<Int, TimeError> {
+    check sample.is_monotonic() else {
+      Err(.UnanchoredWallClockForbidden(context: "lease observation forbids unanchored wall clock"))?
+    }
+    check sample.mono_ms >= last_seen_ms else {
+      Err(.ClockRegression(prev_ms: last_seen_ms, observed_ms: sample.mono_ms))?
+    }
+    last_seen_ms <- sample.mono_ms
+    check last_seen_ms < expires_at_ms else {
+      Err(.LeaseExpired(now_ms: last_seen_ms, expires_at_ms: expires_at_ms))?
+    }
+    Ok(expires_at_ms - last_seen_ms)
+  }
+}
+
+fn duration_from_ms(ms: Int) -> Outcome<Duration, TimeError> {
+  check ms >= 0 else {
+    Err(.NegativeDuration(ms: ms))?
+  }
+  Ok(Duration(ms: ms))
+}
+
+fn require_monotonic_for_lease(source: ClockSource) -> Outcome<Bool, TimeError> {
+  match source {
+    .Monotonic => Ok(true)
+    .WallClockUnanchored => Err(.UnanchoredWallClockForbidden(context: "lease calculation forbids unanchored wall clock"))
+  }
+}
+
+fn acquire_lease_window(ttl: Duration) -> Outcome<LeaseWindow, TimeError> ! MonotonicClock {
+  check ttl.ms > 0 else {
+    Err(.InvalidLeaseTtl(ttl_ms: ttl.ms))?
+  }
+  bind start = within 50ms {
+    MonotonicClock.now()
+  }?
+  bind _ = require_monotonic_for_lease(start.source)?
+  Ok(LeaseWindow(
+    issued_at_ms: start.mono_ms,
+    last_seen_ms: start.mono_ms,
+    expires_at_ms: start.mono_ms + ttl.ms,
+    monotonic_only: true,
+  ))
+}
+
+fn repeat_duration(count: Int, step: Duration) -> Outcome<Duration, TimeError> {
+  check count >= 0 else {
+    Err(.NegativeDuration(ms: count))?
+  }
+  bind total_ms = 0
+  for _ in 0..count {
+    total_ms += step.ms
+  }
+  Ok(Duration(ms: total_ms))
+}
+
+fn compare_duration(left: Duration, right: Duration) -> Ordering {
+  compare_int(left.ms, right.ms)
+}

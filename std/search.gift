@@ -1,0 +1,160 @@
+// Gift P-1 v1.0 Standard Library: std.search
+// Bounded full-text and indexed search port, deterministic tie-break ordering,
+// and hard query execution cost budgets.
+
+bind std.core.{Ordering, Outcome}
+bind std.security.Untrusted
+
+type IndexMode =
+  | LexicalBm25
+  | StructuredExact
+  | HybridRrf
+
+type SearchError =
+  | EmptyQuery
+  | LimitExceeded(requested: Int, max_limit: Int)
+  | CostBudgetExceeded(cost_units: Int, max_cost: Int)
+  | ScanCapReached(scanned_docs: Int, max_docs: Int)
+  | IndexTimeout(budget_ms: Int)
+
+type QueryBudget(
+  max_results: Int,
+  max_scanned_docs: Int,
+  max_cost_units: Int,
+  timeout_ms: Int,
+) {
+  always max_results > 0 && max_scanned_docs > 0 && max_cost_units > 0 && timeout_ms > 0
+  never max_results <= 0 || max_scanned_docs <= 0 || max_cost_units <= 0 || timeout_ms <= 0
+}
+
+type SearchQuery(
+  index_name: Text,
+  tenant_id: Text,
+  query_text: Text,
+  mode: IndexMode,
+  limit: Int,
+  offset: Int,
+  budget: QueryBudget,
+) {
+  always limit > 0 && offset >= 0 && limit <= budget.max_results
+  never limit <= 0 || offset < 0 || limit > budget.max_results
+}
+
+type SearchHit(
+  doc_id: Text,
+  score_bps: Int,
+  updated_at_ms: Int,
+  shard_id: Int,
+) {
+  always score_bps >= 0 && updated_at_ms >= 0 && shard_id >= 0
+  never score_bps < 0 || updated_at_ms < 0 || shard_id < 0
+}
+
+type SearchPage(
+  total_scanned: Int,
+  returned_count: Int,
+  cost_units: Int,
+  truncated: Bool,
+) {
+  always total_scanned >= 0 && returned_count >= 0 && cost_units >= 0
+  always returned_count <= total_scanned
+  never returned_count > total_scanned || cost_units < 0
+}
+
+type QueryBudgetTracker {
+  spent_cost_units: Int = 0
+  scanned_docs: Int = 0
+  executed_queries: Int = 0
+
+  always spent_cost_units >= 0 && scanned_docs >= 0 && executed_queries >= 0
+  keep spent_cost_units >= old(spent_cost_units)
+  keep scanned_docs >= old(scanned_docs)
+  keep executed_queries >= old(executed_queries)
+  never spent_cost_units < 0 || scanned_docs < 0
+
+  fn charge_query(
+    cost_units: Int,
+    docs: Int,
+    budget: QueryBudget,
+  ) -> Outcome<Int, SearchError> {
+    check cost_units <= budget.max_cost_units else {
+      Err(.CostBudgetExceeded(cost_units: cost_units, max_cost: budget.max_cost_units))?
+    }
+    check docs <= budget.max_scanned_docs else {
+      Err(.ScanCapReached(scanned_docs: docs, max_docs: budget.max_scanned_docs))?
+    }
+    spent_cost_units += cost_units
+    scanned_docs += docs
+    executed_queries += 1
+    Ok(spent_cost_units)
+  }
+}
+
+port SearchIndex {
+  fn execute_query(req: SearchQuery) -> Outcome<Untrusted<SearchPage>, SearchError> within 500ms
+}
+
+// Deterministic total-order tie-breaker: higher score_bps, then newer updated_at_ms,
+// then lower shard_id, then lexicographic doc_id.
+fn compare_hits_deterministic(left: SearchHit, right: SearchHit) -> Ordering {
+  when left.score_bps > right.score_bps {
+    .Less
+  } else when left.score_bps < right.score_bps {
+    .Greater
+  } else when left.updated_at_ms > right.updated_at_ms {
+    .Less
+  } else when left.updated_at_ms < right.updated_at_ms {
+    .Greater
+  } else when left.shard_id < right.shard_id {
+    .Less
+  } else when left.shard_id > right.shard_id {
+    .Greater
+  } else when left.doc_id < right.doc_id {
+    .Less
+  } else when left.doc_id > right.doc_id {
+    .Greater
+  } else {
+    .Equal
+  }
+}
+
+fn validate_search_query(
+  req: SearchQuery,
+  hard_cap: Int,
+) -> Outcome<(), SearchError> {
+  check req.query_text != "" else {
+    Err(.EmptyQuery)?
+  }
+  check req.limit <= hard_cap else {
+    Err(.LimitExceeded(requested: req.limit, max_limit: hard_cap))?
+  }
+  Ok(())
+}
+
+fn verify_search_page(
+  wrapped: Untrusted<SearchPage>,
+  budget: QueryBudget,
+) -> Outcome<SearchPage, SearchError> {
+  bind page = wrapped.payload
+  check page.total_scanned <= budget.max_scanned_docs else {
+    Err(.ScanCapReached(scanned_docs: page.total_scanned, max_docs: budget.max_scanned_docs))?
+  }
+  check page.cost_units <= budget.max_cost_units else {
+    Err(.CostBudgetExceeded(cost_units: page.cost_units, max_cost: budget.max_cost_units))?
+  }
+  check page.returned_count <= budget.max_results else {
+    Err(.LimitExceeded(requested: page.returned_count, max_limit: budget.max_results))?
+  }
+  Ok(page)
+}
+
+fn search_bounded(
+  req: SearchQuery,
+  hard_cap: Int,
+) -> Outcome<SearchPage, SearchError> ! SearchIndex {
+  validate_search_query(req, hard_cap)?
+  bind raw_page = within 500ms {
+    SearchIndex.execute_query(req)
+  }?
+  verify_search_page(raw_page, req.budget)
+}

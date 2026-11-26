@@ -1,0 +1,168 @@
+// Gift P-1 v0.5 Core Standard Library: std.stream
+// Bounded backpressure StreamChunk, monotonic partition Watermark,
+// and dead-letter quarantine isolation contracts.
+
+bind std.core.Outcome
+
+type BackpressureMode =
+  | Block
+  | DropNewest
+  | RouteDeadLetter
+
+type StreamStatus =
+  | Flowing
+  | Throttled
+  | Drained
+  | Quarantined
+
+type StreamError =
+  | BackpressureOverflow(in_flight: Int, max_in_flight: Int)
+  | WatermarkRegression(current_offset: Int, incoming_offset: Int)
+  | ChunkOversized(payload_bytes: Int, max_bytes: Int)
+  | DeadLetterThresholdUnmet(attempts: Int, max_retries: Int)
+  | EmptyStreamId
+  | BrokerUnavailable(detail: Text)
+
+type StreamChunk(
+  stream_id: Text,
+  partition_id: Int,
+  seq_no: Int,
+  item_count: Int,
+  payload_bytes: Int,
+  max_bytes: Int,
+) {
+  always partition_id >= 0 && seq_no >= 0 && item_count >= 0
+  always payload_bytes >= 0 && max_bytes > 0 && payload_bytes <= max_bytes
+  never partition_id < 0 || seq_no < 0 || payload_bytes > max_bytes
+}
+
+type Watermark(
+  partition_id: Int,
+  offset: Int,
+  event_time_ms: Int,
+) {
+  always partition_id >= 0 && offset >= 0 && event_time_ms >= 0
+  never partition_id < 0 || offset < 0 || event_time_ms < 0
+}
+
+type DeadLetterChunk(
+  stream_id: Text,
+  partition_id: Int,
+  seq_no: Int,
+  attempts: Int,
+  max_retries: Int,
+  reason: Text,
+  quarantined_at_ms: Int,
+) {
+  always partition_id >= 0 && seq_no >= 0 && max_retries > 0
+  always attempts >= max_retries && quarantined_at_ms >= 0
+  never max_retries <= 0 || attempts < max_retries
+}
+
+type BackpressurePipeline {
+  partition_id: Int = 0
+  high_watermark: Int = 0
+  in_flight_chunks: Int = 0
+  max_in_flight: Int = 32
+  dead_lettered: Int = 0
+
+  always partition_id >= 0 && high_watermark >= 0 && dead_lettered >= 0
+  always max_in_flight > 0 && in_flight_chunks >= 0 && in_flight_chunks <= max_in_flight
+  keep partition_id == old(partition_id)
+  keep max_in_flight == old(max_in_flight)
+  keep high_watermark >= old(high_watermark)
+  keep dead_lettered >= old(dead_lettered)
+  never in_flight_chunks < 0 || in_flight_chunks > max_in_flight
+
+  fn remaining_window() -> Int {
+    max_in_flight - in_flight_chunks
+  }
+
+  fn admit_chunk() -> Outcome<Int, StreamError> {
+    check in_flight_chunks < max_in_flight else {
+      Err(.BackpressureOverflow(
+        in_flight: in_flight_chunks,
+        max_in_flight: max_in_flight,
+      ))?
+    }
+    in_flight_chunks += 1
+    Ok(in_flight_chunks)
+  }
+
+  fn commit_watermark(next_wm: Watermark) -> Outcome<Int, StreamError> {
+    check next_wm.offset > high_watermark else {
+      Err(.WatermarkRegression(
+        current_offset: high_watermark,
+        incoming_offset: next_wm.offset,
+      ))?
+    }
+    when in_flight_chunks > 0 {
+      in_flight_chunks -= 1
+    }
+    high_watermark <- next_wm.offset
+    Ok(high_watermark)
+  }
+
+  fn quarantine_chunk(attempts: Int, max_retries: Int) -> Outcome<Int, StreamError> {
+    check max_retries > 0 && attempts >= max_retries else {
+      Err(.DeadLetterThresholdUnmet(attempts: attempts, max_retries: max_retries))?
+    }
+    when in_flight_chunks > 0 {
+      in_flight_chunks -= 1
+    }
+    dead_lettered += 1
+    Ok(dead_lettered)
+  }
+}
+
+port StreamBroker {
+  fn pull_chunk(stream_id: Text, partition_id: Int, after_offset: Int) -> Outcome<StreamChunk, StreamError> within 1s
+  fn commit_offset(wm: Watermark) -> Outcome<StreamStatus, StreamError> within 500ms
+  fn emit_dead_letter(record: DeadLetterChunk) -> Outcome<StreamStatus, StreamError> within 500ms
+}
+
+fn validate_chunk(chunk: StreamChunk) -> Outcome<(), StreamError> {
+  check chunk.stream_id != "" else {
+    Err(.EmptyStreamId)?
+  }
+  check chunk.payload_bytes <= chunk.max_bytes else {
+    Err(.ChunkOversized(
+      payload_bytes: chunk.payload_bytes,
+      max_bytes: chunk.max_bytes,
+    ))?
+  }
+  Ok(())
+}
+
+fn route_chunk_or_quarantine(
+  chunk: StreamChunk,
+  attempts: Int,
+  max_retries: Int,
+  now_ms: Int,
+  failure_reason: Text,
+) -> Outcome<StreamStatus, StreamError> ! StreamBroker {
+  validate_chunk(chunk)?
+  when attempts >= max_retries {
+    bind dlq = DeadLetterChunk(
+      stream_id: chunk.stream_id,
+      partition_id: chunk.partition_id,
+      seq_no: chunk.seq_no,
+      attempts: attempts,
+      max_retries: max_retries,
+      reason: failure_reason,
+      quarantined_at_ms: now_ms,
+    )
+    within 500ms {
+      StreamBroker.emit_dead_letter(dlq)
+    }
+  } else {
+    bind wm = Watermark(
+      partition_id: chunk.partition_id,
+      offset: chunk.seq_no,
+      event_time_ms: now_ms,
+    )
+    within 500ms {
+      StreamBroker.commit_offset(wm)
+    }
+  }
+}

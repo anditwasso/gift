@@ -3,6 +3,11 @@
 // @spec(SPEC-M3)
 // @spec(SPEC-M4)
 
+//! **DEPRECATED / 遗留前端退役公告（ADR-072 / ADR-073）**：
+//! 本模块属于遗留前端实现，已被基于 **P-1 22 关键字零重载规范** 的规范前端
+//! `frontend::p1_canonical`（及 `v27_unified_*` 管线）替代；保留全部既有 `pub`
+//! 符号仅用于源码级向后兼容与平滑迁移。新代码请统一迁移至 `frontend::p1_canonical`。
+//!
 //! Gift 统一单遍直降引擎（Unified Direct CST -> Program AST Lowerer · M2–M4）。
 //!
 //! 严格遵循单主干架构与第一性原理：
@@ -26,7 +31,9 @@ use crate::spine_driver::{
     spine_check_program, spine_run_program,
 };
 use crate::spine_stage6_vm::SpineVmRun;
+#[allow(deprecated)]
 use crate::unified_cst::{parse_unified_cst, reconstruct_cst_source};
+#[allow(deprecated)]
 use crate::unified_lexer::{
     UnifiedDocComment, UnifiedLexError, UnifiedTokKind, UnifiedToken, lex_unified,
 };
@@ -34,6 +41,9 @@ use crate::{
     BinOp, Block, DesignDecl, DesignOnDecl, DesignSpecItem, DesignStateDecl, EffectDecl, EffectOp,
     EnumDecl, Expr, FnDecl, MatchArm, Param, Program, RecordDecl, RecordField, Span, Stmt, Type,
 };
+
+/// Canonical P-1 frontend module superseding this legacy frontend (`ADR-072`/`ADR-073`).
+pub const LEGACY_FRONTEND_SUPERSEDED_BY: &str = "frontend::p1_canonical";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnifiedDecideHole {
@@ -90,6 +100,7 @@ fn lex_err_to_diag(file: &str, src: &str, err: UnifiedLexError) -> UnifiedDiagno
 }
 
 /// 将统一 Gift 源码经单遍词法与无损 CST 直接降级为 Core `Program`（零字符串二次序列化）。
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn lower_unified_source_to_program(
     file: &str,
     src: &str,
@@ -177,6 +188,7 @@ pub fn lower_unified_source_to_program(
 }
 
 /// 统一 Gift 直降 + 全链路 Spine 检查（Stages 3–5 + Wall 2）。
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn check_unified_gift(
     file: &str,
     src: &str,
@@ -187,6 +199,7 @@ pub fn check_unified_gift(
 }
 
 /// 统一 Gift 直降 + 全链路 Spine 构建（Stages 3–6A `#![forbid(unsafe_code)]` Rust 2024）。
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn build_unified_gift(
     crate_name: &str,
     file: &str,
@@ -198,6 +211,7 @@ pub fn build_unified_gift(
 }
 
 /// 统一 Gift 直降 + 全链路 Spine 构建与 `gift-vm` 执行（Stages 3–6B）。
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn compile_and_run_unified_gift(
     file: &str,
     src: &str,
@@ -3229,6 +3243,7 @@ fn to_snake_case(pascal: &str) -> String {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
     use crate::vm_full_compiler::VmVal;

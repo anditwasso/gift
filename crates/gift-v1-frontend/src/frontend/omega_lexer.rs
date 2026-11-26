@@ -1,6 +1,11 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M1)
 
+//! **DEPRECATED / 遗留前端退役公告（ADR-072 / ADR-073）**：
+//! 本模块属于遗留前端实现，已被基于 **P-1 22 关键字零重载规范** 的规范前端
+//! `frontend::p1_canonical`（及 `v27_unified_*` 管线）替代；保留全部既有 `pub`
+//! 符号仅用于源码级向后兼容与平滑迁移。新代码请统一迁移至 `frontend::p1_canonical`。
+//!
 //! Gift Ω Off-Side Layout Lexer (`GIFT-Ω-SPEC-02`).
 //!
 //! Guarantees:
@@ -16,6 +21,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
+
+/// Canonical P-1 frontend module superseding this legacy frontend (`ADR-072`/`ADR-073`).
+pub const LEGACY_FRONTEND_SUPERSEDED_BY: &str = "frontend::p1_canonical";
 
 /// The exact frozen 12 global keywords of Gift Ω.
 pub const FROZEN_OMEGA_KEYWORDS: [&str; 12] = [
@@ -370,6 +378,7 @@ fn preflight_check(source: &str) -> Result<(), OmegaLexError> {
 }
 
 /// Lexes Gift Ω source into a deterministic off-side layout token stream.
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn lex_omega(source: &str) -> Result<Vec<OmegaToken>, OmegaLexError> {
     preflight_check(source)?;
 
@@ -1147,6 +1156,7 @@ fn to_snake_case(ident: &str) -> String {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
 

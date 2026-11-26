@@ -1,0 +1,180 @@
+// Gift P-1 v1.0 Standard Library: std.ai
+// UntrustedProposal taint isolation, Zone A policy and conservation gates,
+// HITL human approval verification, and deterministic replay ledger.
+
+bind std.core.Outcome
+bind std.security.{Qual, Untrusted, Verified, AuthzProof}
+
+type ProposalKind =
+  | StateMutation
+  | FinancialTransfer
+  | PolicyChange
+  | ExternalToolCall
+
+type GateVerdict =
+  | Approved(proposal_id: Text, replay_seq: Int)
+  | RequiresHitl(proposal_id: Text, ticket_id: Text)
+  | Rejected(reason: Text)
+
+type AiError =
+  | UnendorsedProposal(proposal_id: Text)
+  | PolicyBudgetExceeded(requested: Int, limit: Int)
+  | ConservationViolation(delta: Int)
+  | HitlApprovalMissing(ticket_id: Text)
+  | ExpiredHitlProof(expires_at_ms: Int, now_ms: Int)
+  | ReplaySequenceMismatch(expected: Int, actual: Int)
+  | ModelTimeout(budget_ms: Int)
+
+type UntrustedProposal(
+  proposal_id: Text,
+  model_id: Text,
+  kind: ProposalKind,
+  requested_units: Int,
+  conservation_delta: Int,
+  prompt_hash: Text,
+  output_hash: Text,
+  created_at_ms: Int,
+) {
+  always requested_units >= 0 && created_at_ms >= 0
+  never requested_units < 0 || created_at_ms < 0
+}
+
+type ZoneAPolicyGate(
+  max_auto_units: Int,
+  max_total_units: Int,
+  require_zero_delta: Bool,
+) {
+  always max_auto_units >= 0 && max_total_units >= max_auto_units
+  never max_auto_units < 0 || max_total_units < max_auto_units
+}
+
+type HitlApproval(
+  ticket_id: Text,
+  proposal_id: Text,
+  proof: AuthzProof,
+  approved: Bool,
+  decided_at_ms: Int,
+) {
+  always decided_at_ms >= 0
+  never decided_at_ms < 0
+}
+
+type ReplayLogEntry(
+  seq: Int,
+  proposal_id: Text,
+  prompt_hash: Text,
+  output_hash: Text,
+  verdict_code: Int,
+  recorded_at_ms: Int,
+) {
+  always seq >= 0 && verdict_code >= 0 && recorded_at_ms >= 0
+  never seq < 0 || verdict_code < 0 || recorded_at_ms < 0
+}
+
+type AiReplayLedger {
+  next_seq: Int = 0
+  approved_count: Int = 0
+  rejected_count: Int = 0
+  hitl_pending_count: Int = 0
+
+  always next_seq >= 0 && approved_count >= 0 && rejected_count >= 0 && hitl_pending_count >= 0
+  keep next_seq >= old(next_seq)
+  keep approved_count >= old(approved_count)
+  keep rejected_count >= old(rejected_count)
+  never next_seq < 0 || approved_count < 0 || rejected_count < 0
+
+  fn append_entry(
+    expected_seq: Int,
+    proposal: UntrustedProposal,
+    verdict_code: Int,
+    now_ms: Int,
+  ) -> Outcome<ReplayLogEntry, AiError> {
+    check expected_seq == next_seq else {
+      Err(.ReplaySequenceMismatch(expected: next_seq, actual: expected_seq))?
+    }
+    bind entry = ReplayLogEntry(
+      seq: next_seq,
+      proposal_id: proposal.proposal_id,
+      prompt_hash: proposal.prompt_hash,
+      output_hash: proposal.output_hash,
+      verdict_code: verdict_code,
+      recorded_at_ms: now_ms,
+    )
+    next_seq += 1
+    when verdict_code == 1 {
+      approved_count += 1
+    } else when verdict_code == 2 {
+      hitl_pending_count += 1
+    } else {
+      rejected_count += 1
+    }
+    Ok(entry)
+  }
+}
+
+port ModelGateway {
+  fn propose(model_id: Text, prompt_hash: Text, now_ms: Int) -> Outcome<Untrusted<UntrustedProposal>, AiError> within 5s
+}
+
+port HitlReviewQueue {
+  fn enqueue(proposal_id: Text, reason: Text) -> Outcome<Text, AiError> within 500ms
+}
+
+// Zone A conservation and budget gate over tainted model output.
+fn evaluate_policy_gate(
+  wrapped: Untrusted<UntrustedProposal>,
+  gate: ZoneAPolicyGate,
+) -> Outcome<Verified<UntrustedProposal>, AiError> {
+  bind p = wrapped.payload
+  check p.requested_units <= gate.max_total_units else {
+    Err(.PolicyBudgetExceeded(requested: p.requested_units, limit: gate.max_total_units))?
+  }
+  when gate.require_zero_delta {
+    check p.conservation_delta == 0 else {
+      Err(.ConservationViolation(delta: p.conservation_delta))?
+    }
+  }
+  Ok(Qual(payload: p, conf_rank: 0, integ_rank: 1))
+}
+
+fn verify_hitl_approval(
+  proposal: UntrustedProposal,
+  approval: HitlApproval,
+  now_ms: Int,
+) -> Outcome<Verified<UntrustedProposal>, AiError> {
+  check approval.approved && approval.proposal_id == proposal.proposal_id else {
+    Err(.HitlApprovalMissing(ticket_id: approval.ticket_id))?
+  }
+  check approval.proof.is_valid_at(now_ms) else {
+    Err(.ExpiredHitlProof(expires_at_ms: approval.proof.expires_at_ms, now_ms: now_ms))?
+  }
+  Ok(Qual(payload: proposal, conf_rank: 0, integ_rank: 1))
+}
+
+fn adjudicate_proposal(
+  wrapped: Untrusted<UntrustedProposal>,
+  gate: ZoneAPolicyGate,
+  replay_seq: Int,
+) -> Outcome<GateVerdict, AiError> ! HitlReviewQueue {
+  bind endorsed = evaluate_policy_gate(wrapped, gate)?
+  bind p = endorsed.payload
+  when p.requested_units > gate.max_auto_units {
+    bind ticket = within 500ms {
+      HitlReviewQueue.enqueue(p.proposal_id, "exceeds_auto_approval_threshold")
+    }?
+    Ok(.RequiresHitl(proposal_id: p.proposal_id, ticket_id: ticket))
+  } else {
+    Ok(.Approved(proposal_id: p.proposal_id, replay_seq: replay_seq))
+  }
+}
+
+fn request_and_adjudicate(
+  model_id: Text,
+  prompt_hash: Text,
+  now_ms: Int,
+  gate: ZoneAPolicyGate,
+  replay_seq: Int,
+) -> Outcome<GateVerdict, AiError> ! ModelGateway, HitlReviewQueue {
+  bind raw = within 5s { ModelGateway.propose(model_id, prompt_hash, now_ms) }?
+  adjudicate_proposal(raw, gate, replay_seq)
+}

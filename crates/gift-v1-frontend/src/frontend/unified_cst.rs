@@ -3,6 +3,11 @@
 // @spec(ADR-072)
 // @spec(ADR-073)
 
+//! **DEPRECATED / 遗留前端退役公告（ADR-072 / ADR-073）**：
+//! 本模块属于遗留前端实现，已被基于 **P-1 22 关键字零重载规范** 的规范前端
+//! `frontend::p1_canonical`（及 `v27_unified_*` 管线）替代；保留全部既有 `pub`
+//! 符号仅用于源码级向后兼容与平滑迁移。新代码请统一迁移至 `frontend::p1_canonical`。
+//!
 //! Gift 统一单遍无损 CST、0-Panic SyncSet 恢复与 Wadler-Lindig 幂等格式化器（M2 单元 5–8）。
 //!
 //! 职责与不变量：
@@ -15,10 +20,14 @@
 
 use std::collections::BTreeMap;
 
+#[allow(deprecated)]
 use crate::omega_fmt::{OmegaBlockStyle, OmegaFmtConfig, format_omega_source};
 use crate::unified_lexer::{
     LosslessLexItem, LosslessTokenClass, UnifiedLexError, scan_lossless_tokens,
 };
+
+/// Canonical P-1 frontend module superseding this legacy frontend (`ADR-072`/`ADR-073`).
+pub const LEGACY_FRONTEND_SUPERSEDED_BY: &str = "frontend::p1_canonical";
 
 const MAX_CST_NESTING_DEPTH: usize = 256;
 
@@ -109,6 +118,7 @@ pub fn reconstruct_cst_source(node: &UnifiedSyntaxNode) -> String {
 }
 
 /// 单遍构建无损 `rowan` 统一 CST，带 `SyncSet` 0-panic 同步恢复。
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn parse_unified_cst(src: &str) -> UnifiedCstParseResult {
     let items = scan_lossless_tokens(src);
     let parser = CstBuilder {
@@ -489,6 +499,7 @@ fn decode_doc_comments_from_omega_fmt(src: &str) -> String {
 ///
 /// 在兼容格式输入下委托 [`crate::omega_fmt::format_omega_source`] 保证双模式往返完全对齐，
 /// 并确保全部 `///` 与 `#` 注释无损保留且严格满足 `fmt(fmt(x)) == fmt(x)`。
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn format_unified_source(src: &str, style: UnifiedFmtStyle) -> Result<String, UnifiedLexError> {
     let block_style = match style {
         UnifiedFmtStyle::BracePrimary => OmegaBlockStyle::ExplicitBraces,
@@ -523,6 +534,7 @@ pub fn format_unified_source(src: &str, style: UnifiedFmtStyle) -> Result<String
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
 
@@ -638,6 +650,7 @@ pub fn audit_p1_cst_surface(source: &str) -> P1CstSurfaceAudit {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod p1_cst_surface_audit_tests {
     use super::{P1CstSurfaceAudit, audit_p1_cst_surface};
 

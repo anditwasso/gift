@@ -1,0 +1,159 @@
+// Gift P-1 v0.5 Core Standard Library: std.collections
+// Zero-heap deterministic collections (BoundedVec, BoundedMap, BoundedSet, RingBuf)
+// with explicit prohibition of non-deterministic hash tables.
+
+bind std.core.{Ordering, Outcome, compare_int}
+
+type OrderPolicy =
+  | InsertionOrder
+  | SortedKeyOrder
+  | RingFifoOrder
+
+type CollectionError =
+  | CapacityExceeded(len: Int, cap: Int)
+  | OutOfBounds(index: Int, len: Int)
+  | EmptyCollection
+  | KeyNotFound(key_rank: Int)
+  | DuplicateKey(key_rank: Int)
+  | NonDeterministicHashForbidden(reason: Text)
+
+type BoundedVec<T> {
+  len: Int = 0
+  cap: Int = 0
+  deterministic_order: Bool = true
+
+  always len >= 0 && cap >= 0 && len <= cap && deterministic_order
+  keep cap == old(cap)
+  never len < 0 || len > cap || !deterministic_order
+
+  fn is_empty() -> Bool { len == 0 }
+  fn remaining() -> Int { cap - len }
+
+  fn push_slot() -> Outcome<Int, CollectionError> {
+    check len < cap else { Err(.CapacityExceeded(len: len, cap: cap))? }
+    bind slot = len
+    len += 1
+    Ok(slot)
+  }
+
+  fn pop_slot() -> Outcome<Int, CollectionError> {
+    check len > 0 else { Err(.EmptyCollection)? }
+    len -= 1
+    Ok(len)
+  }
+
+  fn check_index(index: Int) -> Outcome<Int, CollectionError> {
+    check index >= 0 && index < len else { Err(.OutOfBounds(index: index, len: len))? }
+    Ok(index)
+  }
+}
+
+type BoundedMap<K, V> {
+  len: Int = 0
+  cap: Int = 0
+  sorted_keys: Bool = true
+  uses_hash_table: Bool = false
+
+  always len >= 0 && cap >= 0 && len <= cap && sorted_keys && !uses_hash_table
+  keep cap == old(cap)
+  never uses_hash_table || !sorted_keys || len < 0 || len > cap
+
+  fn upsert_slot(already_present: Bool) -> Outcome<Int, CollectionError> {
+    when already_present {
+      Ok(len)
+    } else {
+      check len < cap else { Err(.CapacityExceeded(len: len, cap: cap))? }
+      len += 1
+      Ok(len)
+    }
+  }
+
+  fn remove_slot(key_rank: Int, present: Bool) -> Outcome<Int, CollectionError> {
+    check present else { Err(.KeyNotFound(key_rank: key_rank))? }
+    check len > 0 else { Err(.EmptyCollection)? }
+    len -= 1
+    Ok(len)
+  }
+}
+
+type BoundedSet<T> {
+  len: Int = 0
+  cap: Int = 0
+  sorted_members: Bool = true
+  uses_hash_table: Bool = false
+
+  always len >= 0 && cap >= 0 && len <= cap && sorted_members && !uses_hash_table
+  keep cap == old(cap)
+  never uses_hash_table || !sorted_members || len < 0 || len > cap
+
+  fn insert_unique(key_rank: Int, exists: Bool) -> Outcome<Int, CollectionError> {
+    check !exists else { Err(.DuplicateKey(key_rank: key_rank))? }
+    check len < cap else { Err(.CapacityExceeded(len: len, cap: cap))? }
+    len += 1
+    Ok(len)
+  }
+
+  fn remove_member(key_rank: Int, exists: Bool) -> Outcome<Int, CollectionError> {
+    check exists else { Err(.KeyNotFound(key_rank: key_rank))? }
+    check len > 0 else { Err(.EmptyCollection)? }
+    len -= 1
+    Ok(len)
+  }
+}
+
+type RingBuf<T> {
+  head: Int = 0
+  len: Int = 0
+  cap: Int = 1
+
+  always cap > 0 && head >= 0 && head < cap && len >= 0 && len <= cap
+  keep cap == old(cap)
+  never cap <= 0 || head < 0 || head >= cap || len < 0 || len > cap
+
+  fn tail_index() -> Int { (head + len) % cap }
+
+  fn enqueue_slot() -> Outcome<Int, CollectionError> {
+    check len < cap else { Err(.CapacityExceeded(len: len, cap: cap))? }
+    bind slot = (head + len) % cap
+    len += 1
+    Ok(slot)
+  }
+
+  fn dequeue_slot() -> Outcome<Int, CollectionError> {
+    check len > 0 else { Err(.EmptyCollection)? }
+    bind slot = head
+    head <- (head + 1) % cap
+    len -= 1
+    Ok(slot)
+  }
+}
+
+fn require_deterministic_backing(uses_hash_table: Bool) -> Outcome<Bool, CollectionError> {
+  check !uses_hash_table else {
+    Err(.NonDeterministicHashForbidden(reason: "hash table iteration order is forbidden in std.collections"))?
+  }
+  Ok(true)
+}
+
+fn policy_rank(policy: OrderPolicy) -> Int {
+  match policy {
+    .InsertionOrder => 0
+    .SortedKeyOrder => 1
+    .RingFifoOrder => 2
+  }
+}
+
+fn count_bounded_range(start: Int, end: Int, cap: Int) -> Outcome<Int, CollectionError> {
+  check start >= 0 && end >= start && end <= cap else {
+    Err(.OutOfBounds(index: end, len: cap))?
+  }
+  bind total = 0
+  for _ in start..end {
+    total += 1
+  }
+  Ok(total)
+}
+
+fn compare_collection_len(left_len: Int, right_len: Int) -> Ordering {
+  compare_int(left_len, right_len)
+}

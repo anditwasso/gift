@@ -1,6 +1,11 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M2)
 
+//! **DEPRECATED / 遗留前端退役公告（ADR-072 / ADR-073）**：
+//! 本模块属于遗留前端实现，已被基于 **P-1 22 关键字零重载规范** 的规范前端
+//! `frontend::p1_canonical`（及 `v27_unified_*` 管线）替代；保留全部既有 `pub`
+//! 符号仅用于源码级向后兼容与平滑迁移。新代码请统一迁移至 `frontend::p1_canonical`。
+//!
 //! Lossless, canonical, strictly deterministic **Gift Ω Formatter**.
 //!
 //! Guarantees:
@@ -14,6 +19,9 @@
 //!   indentation inside blocks and a single trailing `\n`
 //! - Rejects forbidden `@` outside string literals and comments with a clear diagnostic
 //! - Strictly idempotent: `format(format(src)) == format(src)` for all valid Gift Ω programs
+
+/// Canonical P-1 frontend module superseding this legacy frontend (`ADR-072`/`ADR-073`).
+pub const LEGACY_FRONTEND_SUPERSEDED_BY: &str = "frontend::p1_canonical";
 
 /// Canonical error code for forbidden `@` syntax outside strings and comments.
 pub const ERR_OMEGA_NO_AT: &str = "E-LEX-NO-AT";
@@ -69,6 +77,7 @@ pub struct OmegaFmtOutput {
 /// Returns `Err(String)` with a clear diagnostic if the input contains forbidden `@`
 /// outside strings/comments, forbidden control characters (UTF-8 BOM, NUL, Bidi),
 /// unclosed string literals, or unmatched `{` / `}` delimiters.
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn format_omega_source(source: &str, config: &OmegaFmtConfig) -> Result<OmegaFmtOutput, String> {
     preflight_validate(source)?;
 
@@ -114,6 +123,7 @@ pub fn format_omega_source(source: &str, config: &OmegaFmtConfig) -> Result<Omeg
 
 /// Returns `Ok(true)` if `source` is already canonically formatted under `config`,
 /// `Ok(false)` if formatting would change it, or `Err(String)` on invalid syntax.
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn check_omega_formatted(source: &str, config: &OmegaFmtConfig) -> Result<bool, String> {
     let output = format_omega_source(source, config)?;
     Ok(!output.changed)
@@ -1020,6 +1030,7 @@ fn render_nodes(
 // ============================================================================
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
     use std::fmt::Write as _;

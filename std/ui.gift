@@ -1,0 +1,178 @@
+// Gift P-1 v1.0 Standard Library: std.ui
+// Pass-5 signed causal DAG view projection, bounded VirtualViewport windowing,
+// and field-level deterministic differential updates.
+
+bind std.core.Outcome
+
+type DiffOpKind =
+  | ReplaceText
+  | SetNumeric
+  | ToggleFlag
+  | InsertRow
+  | RemoveRow
+
+type UiError =
+  | CausalOrderViolation(parent_epoch: Int, node_epoch: Int)
+  | InvalidSignature(node_id: Text)
+  | ViewportOutOfBounds(offset: Int, window: Int, total: Int)
+  | DiffBudgetExceeded(ops: Int, max_ops: Int)
+  | StaleProjectionEpoch(expected: Int, actual: Int)
+
+type CausalDagNode(
+  node_id: Text,
+  parent_epoch: Int,
+  epoch: Int,
+  signature_hash: Text,
+  field_count: Int,
+) {
+  always parent_epoch >= 0 && epoch > parent_epoch && field_count >= 0
+  never epoch <= parent_epoch || field_count < 0
+}
+
+type FieldDiff(
+  node_id: Text,
+  field_key: Text,
+  op: DiffOpKind,
+  prev_rev: Int,
+  next_rev: Int,
+) {
+  always prev_rev >= 0 && next_rev > prev_rev
+  never prev_rev < 0 || next_rev <= prev_rev
+}
+
+type VirtualViewport(
+  offset: Int,
+  window_len: Int,
+  total_rows: Int,
+  overscan: Int,
+) {
+  always offset >= 0 && window_len > 0 && total_rows >= 0 && overscan >= 0
+  always offset <= total_rows
+  never offset < 0 || window_len <= 0 || offset > total_rows
+
+  fn visible_end() -> Int {
+    bind raw_end = offset + window_len
+    when raw_end > total_rows { total_rows } else { raw_end }
+  }
+
+  fn scroll_to(new_offset: Int) -> Outcome<VirtualViewport, UiError> {
+    check new_offset >= 0 && new_offset <= total_rows else {
+      Err(.ViewportOutOfBounds(offset: new_offset, window: window_len, total: total_rows))?
+    }
+    Ok(VirtualViewport(
+      offset: new_offset,
+      window_len: window_len,
+      total_rows: total_rows,
+      overscan: overscan,
+    ))
+  }
+}
+
+type ProjectionState {
+  committed_epoch: Int = 0
+  applied_diffs: Int = 0
+  viewport_offset: Int = 0
+
+  always committed_epoch >= 0 && applied_diffs >= 0 && viewport_offset >= 0
+  keep committed_epoch >= old(committed_epoch)
+  keep applied_diffs >= old(applied_diffs)
+  never committed_epoch < 0 || applied_diffs < 0 || viewport_offset < 0
+
+  fn advance_epoch(node: CausalDagNode) -> Outcome<Int, UiError> {
+    check node.parent_epoch == committed_epoch else {
+      Err(.StaleProjectionEpoch(expected: committed_epoch, actual: node.parent_epoch))?
+    }
+    check node.signature_hash != "" else {
+      Err(.InvalidSignature(node_id: node.node_id))?
+    }
+    committed_epoch <- node.epoch
+    Ok(committed_epoch)
+  }
+
+  fn record_diff_batch(count: Int, max_ops: Int) -> Outcome<Int, UiError> {
+    check count >= 0 && count <= max_ops else {
+      Err(.DiffBudgetExceeded(ops: count, max_ops: max_ops))?
+    }
+    applied_diffs += count
+    Ok(applied_diffs)
+  }
+}
+
+port UiRenderer {
+  fn commit_diff(diff: FieldDiff, epoch: Int) -> Outcome<Int, UiError> within 50ms
+  fn sync_viewport(vp: VirtualViewport, epoch: Int) -> Outcome<(), UiError> within 50ms
+}
+
+fn verify_causal_node(node: CausalDagNode, current_epoch: Int) -> Outcome<(), UiError> {
+  check node.signature_hash != "" else {
+    Err(.InvalidSignature(node_id: node.node_id))?
+  }
+  check node.parent_epoch == current_epoch else {
+    Err(.StaleProjectionEpoch(expected: current_epoch, actual: node.parent_epoch))?
+  }
+  check node.epoch > node.parent_epoch else {
+    Err(.CausalOrderViolation(parent_epoch: node.parent_epoch, node_epoch: node.epoch))?
+  }
+  Ok(())
+}
+
+fn clamp_viewport(
+  offset: Int,
+  window_len: Int,
+  total_rows: Int,
+  overscan: Int,
+) -> Outcome<VirtualViewport, UiError> {
+  check window_len > 0 && total_rows >= 0 && overscan >= 0 else {
+    Err(.ViewportOutOfBounds(offset: offset, window: window_len, total: total_rows))?
+  }
+  bind safe_offset = when offset < 0 {
+    0
+  } else when offset > total_rows {
+    total_rows
+  } else {
+    offset
+  }
+  Ok(VirtualViewport(
+    offset: safe_offset,
+    window_len: window_len,
+    total_rows: total_rows,
+    overscan: overscan,
+  ))
+}
+
+fn build_field_diff(
+  node_id: Text,
+  field_key: Text,
+  op: DiffOpKind,
+  prev_rev: Int,
+) -> Outcome<FieldDiff, UiError> {
+  check prev_rev >= 0 else {
+    Err(.StaleProjectionEpoch(expected: 0, actual: prev_rev))?
+  }
+  Ok(FieldDiff(
+    node_id: node_id,
+    field_key: field_key,
+    op: op,
+    prev_rev: prev_rev,
+    next_rev: prev_rev + 1,
+  ))
+}
+
+fn project_signed_update(
+  node: CausalDagNode,
+  diff: FieldDiff,
+  current_epoch: Int,
+) -> Outcome<Int, UiError> ! UiRenderer {
+  verify_causal_node(node, current_epoch)?
+  within 50ms { UiRenderer.commit_diff(diff, node.epoch) }
+}
+
+fn render_bounded_viewport(
+  vp: VirtualViewport,
+  epoch: Int,
+) -> Outcome<(), UiError> ! UiRenderer {
+  check epoch >= 0 else {
+    Err(.StaleProjectionEpoch(expected: 0, actual: epoch))?
+  }
+  within 50ms { UiRenderer.sync_viewport(vp, epoch) }
+}

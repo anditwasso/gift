@@ -3,6 +3,11 @@
 // @spec(ADR-072) P-1 22 词零重载词法规范编译安全对齐（16 全局 + 4 上下文 + 2 循环域，SSOT: docs/spec/ref/tokens.json）
 // @spec(ADR-073) 词典序约束多目标帕累托与边缘边界锁定（零歧义、零重载关键字集）
 
+//! **DEPRECATED / 遗留前端退役公告（ADR-072 / ADR-073）**：
+//! 本模块属于遗留前端实现，已被基于 **P-1 22 关键字零重载规范** 的规范前端
+//! `frontend::p1_canonical`（及 `v27_unified_*` 管线）替代；保留全部既有 `pub`
+//! 符号仅用于源码级向后兼容与平滑迁移。新代码请统一迁移至 `frontend::p1_canonical`。
+//!
 //! Gift 统一词法与物理层分析器（Unified Lexer · M1 单元 1–4）。
 //!
 //! 职责与不变量：
@@ -23,6 +28,9 @@ use std::fmt;
 pub use crate::omega_lexer::{
     FROZEN_OMEGA_KEYWORDS, OmegaKeyword, banned_legacy_keyword_hint, is_bidi_control,
 };
+
+/// Canonical P-1 frontend module superseding this legacy frontend (`ADR-072`/`ADR-073`).
+pub const LEGACY_FRONTEND_SUPERSEDED_BY: &str = "frontend::p1_canonical";
 
 /// 宪法冻结的 14 个全局关键字（一词一义，严格无歧义）。
 pub const FROZEN_UNIFIED_KEYWORDS: [&str; 14] = [
@@ -481,6 +489,7 @@ fn ends_continuation_op(kind: &UnifiedTokKind) -> bool {
 }
 
 /// 统一 Gift 词法分析主入口，返回含无损文档 Trivia 的确定性记号流。
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn lex_unified(source: &str) -> Result<UnifiedLexStream, UnifiedLexError> {
     preflight_unified(source)?;
 
@@ -1695,6 +1704,7 @@ pub fn scan_lossless_tokens(src: &str) -> Vec<LosslessLexItem<'_>> {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
 
@@ -1828,6 +1838,7 @@ pub fn is_retired_bloated_keyword(lexeme: &str) -> bool {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod p1_zero_overload_tests {
     use super::{
         UNIFIED_P1_KEYWORDS_22, is_p1_zero_overload_keyword, is_retired_bloated_keyword,

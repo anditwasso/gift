@@ -69,6 +69,9 @@ pub struct DeepCheckReport {
 /// Run all 6 Gift v1.0 static analysis passes over `src` and return a unified
 /// [`DeepCheckReport`] with deduplicated, deterministically sorted findings,
 /// human-readable caret diagnostics, and a SARIF 2.1.0 JSON payload.
+#[deprecated(
+    note = "Legacy v1 deep-check pipeline; migrate to `unified_check_pipeline::check_p1_canonical_pipeline` or `frontend::p1_canonical::P1CanonicalFrontend::check_p1_end_to_end` (ADR-072/ADR-073)"
+)]
 pub fn run_full_deep_check(file: &str, src: &str) -> DeepCheckReport {
     let passes_executed = vec![
         PASS_SYNTAX_AND_ZERO_AT.to_string(),
@@ -1383,6 +1386,7 @@ fn escape_json_str(input: &str) -> String {
 // ============================================================================
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
 
@@ -1661,6 +1665,31 @@ mod tests {
 // ADR-072 / ADR-073 Pipeline Invariants (EB-2 Three-Zone & P-1 Surface)
 // ============================================================================
 
+/// Canonical P-1 check pipeline output produced by [`check_p1_canonical_pipeline`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct P1CanonicalPipelineReport {
+    pub module_name: String,
+    pub lowered_program: Program,
+    pub spine_report: crate::spine_driver::SpineP1FullReport,
+}
+
+/// Canonical P-1 static check pipeline entry point (ADR-072 / ADR-073).
+///
+/// Routes directly through `v27_unified_direct_lower::lower_p1_source_direct`
+/// and `spine_driver::spine_p1_check_source`, bypassing legacy v1 surface passes.
+pub fn check_p1_canonical_pipeline(
+    module_name: &str,
+    source: &str,
+) -> Result<P1CanonicalPipelineReport, Vec<String>> {
+    let lowered_program = crate::v27_unified_direct_lower::lower_p1_source_direct(source)?;
+    let spine_report = crate::spine_driver::spine_p1_check_source(module_name, source)?;
+    Ok(P1CanonicalPipelineReport {
+        module_name: module_name.to_string(),
+        lowered_program,
+        spine_report,
+    })
+}
+
 /// 核验 ADR-072 / ADR-073 管线核心不变量：
 /// 1. EB-2 三区执行域路由与单向依赖边界（`ZoneC -> ZoneB -> ZoneA`，禁止反向耦合 Zone C）；
 /// 2. Zone C 宿主 FFI 零污染门禁（Zone A / Zone B 拒绝 `extern` / `unsafe`）；
@@ -1722,10 +1751,34 @@ pub fn verify_adr073_pipeline_invariants() -> bool {
 
 #[cfg(test)]
 mod adr073_pipeline_invariants_tests {
-    use super::verify_adr073_pipeline_invariants;
+    use super::{check_p1_canonical_pipeline, verify_adr073_pipeline_invariants};
 
     #[test]
     fn adr073_three_zone_boundary_and_p1_surface_invariants_hold() {
         assert!(verify_adr073_pipeline_invariants());
+    }
+
+    #[test]
+    fn p1_canonical_pipeline_checks_valid_source_and_rejects_legacy_syntax() {
+        let valid = "\
+type Account { balance: Int }
+unit Ledger { total: Int }
+fn credit(a: Int, amt: Int) -> Int {
+    bind next = a + amt
+    next
+}
+";
+        let report = check_p1_canonical_pipeline("p1_pipeline_demo", valid)
+            .expect("canonical P-1 pipeline must accept valid P-1 source");
+        assert_eq!(report.module_name, "p1_pipeline_demo");
+        assert_eq!(report.lowered_program.records.len(), 2);
+        assert_eq!(report.lowered_program.functions.len(), 1);
+        assert_eq!(report.spine_report.hir_types, 1);
+        assert_eq!(report.spine_report.hir_units, 1);
+        assert_eq!(report.spine_report.hir_fns, 1);
+        assert!(report.spine_report.wall2_tag.starts_with("GFC1-V2-P1:"));
+
+        let bad = "@pure\nfn bad() -> Int {\n    bind x = 1;\n    x\n}\n";
+        assert!(check_p1_canonical_pipeline("p1_pipeline_bad", bad).is_err());
     }
 }

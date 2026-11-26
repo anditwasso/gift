@@ -1,0 +1,180 @@
+// Gift P-1 v0.5 Core Standard Library: std.units
+// Dimensional unit system (Meter, Second, Millis, BasisPoints, Cents)
+// with derived dimensions and exact dimension-safe conversions.
+
+bind std.core.Outcome
+bind std.decimal.RoundMode
+
+unit Meter
+unit Second
+unit Millis
+unit BasisPoints
+unit Cents
+
+unit Speed = Meter / Second
+unit MillisRate = Millis / Second
+
+type UnitKind =
+  | DimMeter
+  | DimSecond
+  | DimMillis
+  | DimBasisPoints
+  | DimCents
+
+type UnitError =
+  | NegativeQuantity(value: Int, dim: UnitKind)
+  | DivisionByZero
+  | InvalidBasisPoints(bps: Int)
+  | Overflow(value: Int)
+
+type DistanceMeters(
+  meters: Int,
+) {
+  always meters >= 0
+  never meters < 0
+
+  fn add(other: DistanceMeters) -> DistanceMeters {
+    DistanceMeters(meters: meters + other.meters)
+  }
+}
+
+type TimeSeconds(
+  seconds: Int,
+) {
+  always seconds >= 0
+  never seconds < 0
+
+  fn to_millis() -> TimeMillis {
+    TimeMillis(millis: seconds * 1000)
+  }
+}
+
+type TimeMillis(
+  millis: Int,
+) {
+  always millis >= 0
+  never millis < 0
+
+  fn to_seconds_trunc() -> TimeSeconds {
+    TimeSeconds(seconds: millis / 1000)
+  }
+
+  fn sub_millis_remainder() -> Int {
+    millis % 1000
+  }
+}
+
+type RateBps(
+  bps: Int,
+) {
+  always bps >= 0 && bps <= 10000
+  never bps < 0 || bps > 10000
+
+  fn complement() -> RateBps {
+    RateBps(bps: 10000 - bps)
+  }
+}
+
+type MoneyCents(
+  cents: Int,
+) {
+  always cents >= 0
+  never cents < 0
+
+  fn add(other: MoneyCents) -> MoneyCents {
+    MoneyCents(cents: cents + other.cents)
+  }
+}
+
+type MeterBudget {
+  consumed_m: Int = 0
+  limit_m: Int = 0
+
+  always consumed_m >= 0 && limit_m >= 0 && consumed_m <= limit_m
+  keep limit_m == old(limit_m)
+  keep consumed_m >= old(consumed_m)
+  never consumed_m < 0 || consumed_m > limit_m
+
+  fn record_travel(step: DistanceMeters) -> Outcome<Int, UnitError> {
+    check consumed_m + step.meters <= limit_m else {
+      Err(.Overflow(value: consumed_m + step.meters))?
+    }
+    consumed_m += step.meters
+    Ok(consumed_m)
+  }
+}
+
+fn make_distance_meters(raw: Int) -> Outcome<DistanceMeters, UnitError> {
+  check raw >= 0 else {
+    Err(.NegativeQuantity(value: raw, dim: .DimMeter))?
+  }
+  Ok(DistanceMeters(meters: raw))
+}
+
+fn make_time_seconds(raw: Int) -> Outcome<TimeSeconds, UnitError> {
+  check raw >= 0 else {
+    Err(.NegativeQuantity(value: raw, dim: .DimSecond))?
+  }
+  Ok(TimeSeconds(seconds: raw))
+}
+
+fn make_time_millis(raw: Int) -> Outcome<TimeMillis, UnitError> {
+  check raw >= 0 else {
+    Err(.NegativeQuantity(value: raw, dim: .DimMillis))?
+  }
+  Ok(TimeMillis(millis: raw))
+}
+
+fn make_rate_bps(raw: Int) -> Outcome<RateBps, UnitError> {
+  check raw >= 0 && raw <= 10000 else {
+    Err(.InvalidBasisPoints(bps: raw))?
+  }
+  Ok(RateBps(bps: raw))
+}
+
+fn make_money_cents(raw: Int) -> Outcome<MoneyCents, UnitError> {
+  check raw >= 0 else {
+    Err(.NegativeQuantity(value: raw, dim: .DimCents))?
+  }
+  Ok(MoneyCents(cents: raw))
+}
+
+fn apply_bps_to_cents(
+  principal: MoneyCents,
+  rate: RateBps,
+  mode: RoundMode,
+) -> MoneyCents {
+  bind raw = MoneyCents(cents: (principal.cents * rate.bps) / 10000)
+  round(raw, mode)
+}
+
+fn speed_meters_per_second(
+  distance: DistanceMeters,
+  elapsed: TimeSeconds,
+) -> Outcome<Int, UnitError> {
+  check elapsed.seconds > 0 else {
+    Err(.DivisionByZero)?
+  }
+  Ok(distance.meters / elapsed.seconds)
+}
+
+fn unit_scale_to_base(kind: UnitKind) -> Int {
+  match kind {
+    .DimMeter => 1
+    .DimSecond => 1000
+    .DimMillis => 1
+    .DimBasisPoints => 10000
+    .DimCents => 100
+  }
+}
+
+fn accumulate_millis_ticks(tick_count: Int, step: TimeMillis) -> Outcome<TimeMillis, UnitError> {
+  check tick_count >= 0 else {
+    Err(.NegativeQuantity(value: tick_count, dim: .DimMillis))?
+  }
+  bind total = 0
+  for _ in 0..tick_count {
+    total += step.millis
+  }
+  Ok(TimeMillis(millis: total))
+}

@@ -1,6 +1,11 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M4)
 
+//! **DEPRECATED / 遗留前端退役公告（ADR-072 / ADR-073）**：
+//! 本模块属于遗留前端实现，已被基于 **P-1 22 关键字零重载规范** 的规范前端
+//! `frontend::p1_canonical`（及 `v27_unified_*` 管线）替代；保留全部既有 `pub`
+//! 符号仅用于源码级向后兼容与平滑迁移。新代码请统一迁移至 `frontend::p1_canonical`。
+//!
 //! Gift Ω (Omega) 3-Primitive Parser & Total-Inference Elaborator.
 //!
 //! Elaborates high-level **Gift Ω** source code into **Canonical Gift v1.0 Core**
@@ -40,6 +45,9 @@ use crate::spine_stage6_vm::SpineVmRun;
 // ============================================================================
 // Public API
 // ============================================================================
+
+/// Canonical P-1 frontend module superseding this legacy frontend (`ADR-072`/`ADR-073`).
+pub const LEGACY_FRONTEND_SUPERSEDED_BY: &str = "frontend::p1_canonical";
 
 /// Structured record of an unresolved `decide` design-decision hole in Gift Ω.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +100,7 @@ impl OmegaElaborationReport {
 }
 
 /// Elaborates a **Gift Ω** source program into **Canonical Gift v1.0 Core** source.
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn elaborate_omega_to_core(omega_source: &str) -> Result<OmegaElaborationReport, String> {
     let lines = preprocess_lines(omega_source);
     let mut items = parse_top_level(&lines)?;
@@ -121,6 +130,7 @@ pub fn elaborate_omega_to_core(omega_source: &str) -> Result<OmegaElaborationRep
 /// Elaborates **Gift Ω** source into Canonical Gift v1.0 Core, compiles it
 /// through Stages 0–6A (`spine_build_source`), and executes `entry_rule` on
 /// `gift-vm` (`spine_run_source`).
+#[deprecated(note = "Legacy frontend superseded by frontend::p1_canonical (ADR-072/ADR-073)")]
 pub fn compile_and_run_omega(
     omega_source: &str,
     entry_rule: &str,
@@ -4402,6 +4412,7 @@ fn escape_str(s: &str) -> String {
 // ============================================================================
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
     use crate::spine_design_dst_verifier::verify_and_simulate_design_spine;

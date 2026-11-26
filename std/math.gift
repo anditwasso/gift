@@ -1,0 +1,171 @@
+// Gift P-1 v0.5 Core Standard Library: std.math
+// Exact integer checked/saturating arithmetic, zero-NaN fixed-point scaled math,
+// and monotonic boundary clamping.
+
+bind std.core.{Ordering, Outcome, compare_int}
+bind std.decimal.RoundMode
+
+type MathError =
+  | Overflow(value: Int, max_val: Int)
+  | Underflow(value: Int, min_val: Int)
+  | DivisionByZero
+  | InvalidBounds(lo: Int, hi: Int)
+  | InvalidScale(scale: Int)
+  | ScaleMismatch(left_scale: Int, right_scale: Int)
+
+// Zero-NaN, zero-Infinity exact fixed-point value represented by raw * 10^(-scale).
+type FixedScaled(
+  raw: Int,
+  scale: Int,
+) {
+  always scale >= 0 && scale <= 12
+  never scale < 0 || scale > 12
+
+  fn is_zero() -> Bool { raw == 0 }
+  fn is_negative() -> Bool { raw < 0 }
+
+  fn abs_fixed() -> FixedScaled {
+    when raw < 0 {
+      FixedScaled(raw: -raw, scale: scale)
+    } else {
+      FixedScaled(raw: raw, scale: scale)
+    }
+  }
+}
+
+type MonotonicClamp {
+  lo: Int = 0
+  hi: Int = 0
+  current: Int = 0
+
+  always lo <= hi && current >= lo && current <= hi
+  keep lo == old(lo) && hi == old(hi)
+  keep current >= old(current)
+  never lo > hi || current < lo || current > hi
+
+  fn observe(candidate: Int) -> Int {
+    bind clamped = when candidate < lo {
+      lo
+    } else when candidate > hi {
+      hi
+    } else {
+      candidate
+    }
+    when clamped > current {
+      current <- clamped
+    }
+    current
+  }
+}
+
+fn abs_int(value: Int) -> Int {
+  when value < 0 { -value } else { value }
+}
+
+fn min_int(left: Int, right: Int) -> Int {
+  when left <= right { left } else { right }
+}
+
+fn max_int(left: Int, right: Int) -> Int {
+  when left >= right { left } else { right }
+}
+
+fn clamp_int_bounded(value: Int, lo: Int, hi: Int) -> Outcome<Int, MathError> {
+  check lo <= hi else {
+    Err(.InvalidBounds(lo: lo, hi: hi))?
+  }
+  when value < lo {
+    Ok(lo)
+  } else when value > hi {
+    Ok(hi)
+  } else {
+    Ok(value)
+  }
+}
+
+fn checked_add(left: Int, right: Int, min_val: Int, max_val: Int) -> Outcome<Int, MathError> {
+  check min_val <= max_val else {
+    Err(.InvalidBounds(lo: min_val, hi: max_val))?
+  }
+  bind sum = left + right
+  check sum <= max_val else {
+    Err(.Overflow(value: sum, max_val: max_val))?
+  }
+  check sum >= min_val else {
+    Err(.Underflow(value: sum, min_val: min_val))?
+  }
+  Ok(sum)
+}
+
+fn checked_sub(left: Int, right: Int, min_val: Int, max_val: Int) -> Outcome<Int, MathError> {
+  check min_val <= max_val else {
+    Err(.InvalidBounds(lo: min_val, hi: max_val))?
+  }
+  bind diff = left - right
+  check diff <= max_val else {
+    Err(.Overflow(value: diff, max_val: max_val))?
+  }
+  check diff >= min_val else {
+    Err(.Underflow(value: diff, min_val: min_val))?
+  }
+  Ok(diff)
+}
+
+fn saturating_add(left: Int, right: Int, min_val: Int, max_val: Int) -> Outcome<Int, MathError> {
+  clamp_int_bounded(left + right, min_val, max_val)
+}
+
+fn saturating_sub(left: Int, right: Int, min_val: Int, max_val: Int) -> Outcome<Int, MathError> {
+  clamp_int_bounded(left - right, min_val, max_val)
+}
+
+fn _pow10_scaled(exp: Int) -> Int {
+  bind acc = 1
+  for _ in 0..exp {
+    acc <- acc * 10
+  }
+  acc
+}
+
+fn fixed_make(raw: Int, scale: Int) -> Outcome<FixedScaled, MathError> {
+  check scale >= 0 && scale <= 12 else {
+    Err(.InvalidScale(scale: scale))?
+  }
+  Ok(FixedScaled(raw: raw, scale: scale))
+}
+
+fn fixed_mul_round(
+  left: FixedScaled,
+  right: FixedScaled,
+  mode: RoundMode,
+) -> Outcome<FixedScaled, MathError> {
+  check left.scale == right.scale else {
+    Err(.ScaleMismatch(left_scale: left.scale, right_scale: right.scale))?
+  }
+  bind divisor = _pow10_scaled(left.scale)
+  bind scaled = FixedScaled(raw: (left.raw * right.raw) / divisor, scale: left.scale)
+  Ok(round(scaled, mode))
+}
+
+fn fixed_div_round(
+  numerator: FixedScaled,
+  denominator: FixedScaled,
+  mode: RoundMode,
+) -> Outcome<FixedScaled, MathError> {
+  check numerator.scale == denominator.scale else {
+    Err(.ScaleMismatch(left_scale: numerator.scale, right_scale: denominator.scale))?
+  }
+  check denominator.raw != 0 else {
+    Err(.DivisionByZero)?
+  }
+  bind factor = _pow10_scaled(numerator.scale)
+  bind scaled = FixedScaled(raw: (numerator.raw * factor) / denominator.raw, scale: numerator.scale)
+  Ok(round(scaled, mode))
+}
+
+fn compare_fixed(left: FixedScaled, right: FixedScaled) -> Outcome<Ordering, MathError> {
+  check left.scale == right.scale else {
+    Err(.ScaleMismatch(left_scale: left.scale, right_scale: right.scale))?
+  }
+  Ok(compare_int(left.raw, right.raw))
+}

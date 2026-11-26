@@ -1,0 +1,170 @@
+// Gift P-1 v1.0 Standard Library: std.cron
+// Deterministic scheduled job manifest, lease-guarded CronTick dispatch,
+// and monotonic anti-reentry execution window.
+
+bind std.core.Outcome
+
+type CronStatus =
+  | Scheduled
+  | Running
+  | Completed
+  | SkippedReentry
+
+type CronError =
+  | InvalidCadence(interval_ms: Int)
+  | JobDisabled(job_id: Text)
+  | LeaseExpired(lease_until_ms: Int, now_ms: Int)
+  | ReentryBlocked(job_id: Text, next_allowed_ms: Int)
+  | ClockRegression(last_ms: Int, now_ms: Int)
+  | FencingTokenStale(expected_min: Int, actual: Int)
+
+type CronManifest(
+  job_id: Text,
+  interval_ms: Int,
+  lease_ttl_ms: Int,
+  reentry_window_ms: Int,
+  max_drift_ms: Int,
+  enabled: Bool,
+) {
+  always interval_ms > 0 && lease_ttl_ms > 0 && reentry_window_ms >= 0 && max_drift_ms >= 0
+  never interval_ms <= 0 || lease_ttl_ms <= 0 || reentry_window_ms < 0
+}
+
+type CronLease(
+  lease_id: Text,
+  job_id: Text,
+  holder_id: Text,
+  fencing_token: Int,
+  expires_at_ms: Int,
+) {
+  always fencing_token > 0 && expires_at_ms > 0
+  never fencing_token <= 0 || expires_at_ms <= 0
+}
+
+type CronTick(
+  job_id: Text,
+  tick_seq: Int,
+  scheduled_ms: Int,
+  fired_ms: Int,
+  fencing_token: Int,
+) {
+  always tick_seq >= 0 && scheduled_ms >= 0 && fired_ms >= scheduled_ms && fencing_token > 0
+  never tick_seq < 0 || fired_ms < scheduled_ms || fencing_token <= 0
+}
+
+type ReentryGuard {
+  last_fired_ms: Int = 0
+  last_fencing_token: Int = 0
+  tick_count: Int = 0
+  skipped_count: Int = 0
+
+  always last_fired_ms >= 0 && last_fencing_token >= 0 && tick_count >= 0 && skipped_count >= 0
+  keep last_fired_ms >= old(last_fired_ms)
+  keep last_fencing_token >= old(last_fencing_token)
+  keep tick_count >= old(tick_count)
+  keep skipped_count >= old(skipped_count)
+  never last_fired_ms < 0 || tick_count < 0 || skipped_count < 0
+
+  fn can_fire(now_ms: Int, reentry_window_ms: Int) -> Bool {
+    now_ms >= last_fired_ms + reentry_window_ms
+  }
+
+  fn commit_tick(now_ms: Int, token: Int) -> Outcome<Int, CronError> {
+    check now_ms >= last_fired_ms else {
+      Err(.ClockRegression(last_ms: last_fired_ms, now_ms: now_ms))?
+    }
+    check token > last_fencing_token else {
+      Err(.FencingTokenStale(expected_min: last_fencing_token + 1, actual: token))?
+    }
+    last_fired_ms <- now_ms
+    last_fencing_token <- token
+    tick_count += 1
+    Ok(tick_count)
+  }
+
+  fn record_skip() -> Int {
+    skipped_count += 1
+    skipped_count
+  }
+}
+
+port CronLeaseStore {
+  fn acquire_lease(
+    job_id: Text,
+    holder_id: Text,
+    ttl_ms: Int,
+    now_ms: Int,
+  ) -> Outcome<CronLease, CronError> within 500ms
+}
+
+port CronClock {
+  fn now_epoch_ms() -> Outcome<Int, CronError> within 50ms
+}
+
+fn next_scheduled_slot(
+  last_slot_ms: Int,
+  interval_ms: Int,
+) -> Outcome<Int, CronError> {
+  check last_slot_ms >= 0 && interval_ms > 0 else {
+    Err(.InvalidCadence(interval_ms: interval_ms))?
+  }
+  Ok(last_slot_ms + interval_ms)
+}
+
+fn verify_lease_freshness(
+  lease: CronLease,
+  now_ms: Int,
+) -> Outcome<(), CronError> {
+  check now_ms < lease.expires_at_ms else {
+    Err(.LeaseExpired(lease_until_ms: lease.expires_at_ms, now_ms: now_ms))?
+  }
+  Ok(())
+}
+
+fn check_reentry_window(
+  job_id: Text,
+  last_fired_ms: Int,
+  reentry_window_ms: Int,
+  now_ms: Int,
+) -> Outcome<(), CronError> {
+  check now_ms >= last_fired_ms else {
+    Err(.ClockRegression(last_ms: last_fired_ms, now_ms: now_ms))?
+  }
+  bind next_allowed = last_fired_ms + reentry_window_ms
+  check now_ms >= next_allowed else {
+    Err(.ReentryBlocked(job_id: job_id, next_allowed_ms: next_allowed))?
+  }
+  Ok(())
+}
+
+fn trigger_cron_tick(
+  manifest: CronManifest,
+  holder_id: Text,
+  last_fired_ms: Int,
+  scheduled_ms: Int,
+  tick_seq: Int,
+) -> Outcome<CronTick, CronError> ! CronClock, CronLeaseStore {
+  check manifest.enabled else {
+    Err(.JobDisabled(job_id: manifest.job_id))?
+  }
+  bind now_ms = within 50ms {
+    CronClock.now_epoch_ms()
+  }?
+  check_reentry_window(manifest.job_id, last_fired_ms, manifest.reentry_window_ms, now_ms)?
+  bind lease = within 500ms {
+    CronLeaseStore.acquire_lease(manifest.job_id, holder_id, manifest.lease_ttl_ms, now_ms)
+  }?
+  verify_lease_freshness(lease, now_ms)?
+  bind effective_scheduled = when scheduled_ms <= now_ms {
+    scheduled_ms
+  } else {
+    now_ms
+  }
+  Ok(CronTick(
+    job_id: manifest.job_id,
+    tick_seq: tick_seq,
+    scheduled_ms: effective_scheduled,
+    fired_ms: now_ms,
+    fencing_token: lease.fencing_token,
+  ))
+}

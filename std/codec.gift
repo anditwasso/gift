@@ -1,0 +1,174 @@
+// Gift P-1 v0.5 Standard Library: std.codec
+// GFCBOR1 canonical deterministic wire codec, SchemaWireManifest verification,
+// and strict nesting depth and payload size DoS boundary guards.
+
+bind std.core.Outcome
+bind std.security.Untrusted
+bind std.security.Verified
+
+type WireFormat =
+  | GfCbor1
+  | CanonicalJson
+  | Utf8Nfc
+
+type CodecError =
+  | UnknownWireMagic(magic: Text)
+  | SchemaHashMismatch(expected_hex: Text, actual_hex: Text)
+  | DepthLimitExceeded(depth: Int, max_depth: Int)
+  | PayloadTooLarge(byte_len: Int, max_bytes: Int)
+  | CollectionLimitExceeded(items: Int, max_items: Int)
+  | NonCanonicalEncoding(reason: Text)
+  | MalformedUtf8(offset: Int)
+
+type DosLimits(
+  max_depth: Int,
+  max_payload_bytes: Int,
+  max_collection_items: Int,
+) {
+  always max_depth >= 1 && max_depth <= 64
+  always max_payload_bytes >= 1 && max_payload_bytes <= 16777216
+  always max_collection_items >= 1 && max_collection_items <= 65536
+  never max_depth < 1 || max_depth > 64 || max_payload_bytes < 1 || max_collection_items < 1
+}
+
+type SchemaWireManifest(
+  magic: Text,
+  schema_version: Int,
+  schema_hash_hex: Text,
+  canonical_sorted_keys: Bool,
+  strict_nfc: Bool,
+) {
+  always schema_version >= 1
+  always canonical_sorted_keys == true && strict_nfc == true
+  never schema_version < 1 || canonical_sorted_keys == false || strict_nfc == false
+}
+
+type EncodedFrame(
+  format: WireFormat,
+  magic: Text,
+  schema_version: Int,
+  schema_hash_hex: Text,
+  byte_len: Int,
+  nesting_depth: Int,
+  item_count: Int,
+  canonical: Bool,
+) {
+  always schema_version >= 1 && byte_len >= 0 && nesting_depth >= 0 && item_count >= 0
+  never schema_version < 1 || byte_len < 0 || nesting_depth < 0 || item_count < 0
+}
+
+type DecodeCursor {
+  pos: Int = 0
+  limit: Int = 0
+  depth: Int = 0
+  max_depth: Int = 32
+  items_seen: Int = 0
+  max_items: Int = 4096
+
+  always pos >= 0 && limit >= 0 && pos <= limit
+  always depth >= 0 && max_depth >= 1 && depth <= max_depth
+  always items_seen >= 0 && max_items >= 1 && items_seen <= max_items
+  keep pos >= old(pos)
+  keep items_seen >= old(items_seen)
+  keep limit == old(limit)
+  never pos > limit || depth < 0 || depth > max_depth || items_seen > max_items
+
+  fn enter_container() -> Outcome<Int, CodecError> {
+    check depth + 1 <= max_depth else {
+      Err(.DepthLimitExceeded(depth: depth + 1, max_depth: max_depth))?
+    }
+    depth += 1
+    Ok(depth)
+  }
+
+  fn exit_container() -> Outcome<Int, CodecError> {
+    check depth > 0 else {
+      Err(.NonCanonicalEncoding(reason: "unbalanced container close"))?
+    }
+    depth -= 1
+    Ok(depth)
+  }
+
+  fn consume_item(byte_count: Int) -> Outcome<Int, CodecError> {
+    check byte_count >= 0 && pos + byte_count <= limit else {
+      Err(.PayloadTooLarge(byte_len: pos + byte_count, max_bytes: limit))?
+    }
+    check items_seen + 1 <= max_items else {
+      Err(.CollectionLimitExceeded(items: items_seen + 1, max_items: max_items))?
+    }
+    pos += byte_count
+    items_seen += 1
+    Ok(pos)
+  }
+}
+
+port CanonicalCodec {
+  fn encode_gfcbor1(
+    manifest: SchemaWireManifest,
+    byte_len: Int,
+    nesting_depth: Int,
+    item_count: Int,
+  ) -> Outcome<EncodedFrame, CodecError>
+
+  fn decode_gfcbor1(
+    raw: Untrusted<EncodedFrame>,
+    manifest: SchemaWireManifest,
+    limits: DosLimits,
+  ) -> Outcome<Verified<EncodedFrame>, CodecError>
+}
+
+fn default_dos_limits() -> DosLimits {
+  DosLimits(
+    max_depth: 32,
+    max_payload_bytes: 1048576,
+    max_collection_items: 4096,
+  )
+}
+
+fn validate_manifest(manifest: SchemaWireManifest) -> Outcome<SchemaWireManifest, CodecError> {
+  check manifest.magic == "GFCBOR1" else {
+    Err(.UnknownWireMagic(magic: manifest.magic))?
+  }
+  check manifest.schema_hash_hex != "" else {
+    Err(.NonCanonicalEncoding(reason: "empty schema hash"))?
+  }
+  Ok(manifest)
+}
+
+fn check_frame_dos_bounds(
+  frame: EncodedFrame,
+  limits: DosLimits,
+) -> Outcome<EncodedFrame, CodecError> {
+  check frame.canonical else {
+    Err(.NonCanonicalEncoding(reason: "non-canonical wire frame"))?
+  }
+  check frame.byte_len <= limits.max_payload_bytes else {
+    Err(.PayloadTooLarge(byte_len: frame.byte_len, max_bytes: limits.max_payload_bytes))?
+  }
+  check frame.nesting_depth <= limits.max_depth else {
+    Err(.DepthLimitExceeded(depth: frame.nesting_depth, max_depth: limits.max_depth))?
+  }
+  check frame.item_count <= limits.max_collection_items else {
+    Err(.CollectionLimitExceeded(items: frame.item_count, max_items: limits.max_collection_items))?
+  }
+  Ok(frame)
+}
+
+fn decode_verified_gfcbor1(
+  raw: Untrusted<EncodedFrame>,
+  expected: SchemaWireManifest,
+  limits: DosLimits,
+) -> Outcome<Verified<EncodedFrame>, CodecError> ! CanonicalCodec {
+  bind manifest = validate_manifest(expected)?
+  check raw.payload.magic == manifest.magic else {
+    Err(.UnknownWireMagic(magic: raw.payload.magic))?
+  }
+  check raw.payload.schema_hash_hex == manifest.schema_hash_hex else {
+    Err(.SchemaHashMismatch(
+      expected_hex: manifest.schema_hash_hex,
+      actual_hex: raw.payload.schema_hash_hex,
+    ))?
+  }
+  bind _ = check_frame_dos_bounds(raw.payload, limits)?
+  CanonicalCodec.decode_gfcbor1(raw, manifest, limits)
+}
