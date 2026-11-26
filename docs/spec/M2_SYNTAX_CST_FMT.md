@@ -10,24 +10,26 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 
 # M2 · 句法结构、无损 CST 与幂等格式化规约（$\text{Tok}^* \to \text{CST/AST}$）
 
-> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，与 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 外科手术式自举 `14+3+2` 表面（完整保留 [`ADR-071`](../adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 全部 8 项 Class A LL(1) 与健全性修复，取代其 Class B 28 关键字扩张）严格对齐。机器可读 LL(1) 文法唯一归属 [grammar.ebnf](./ref/grammar.ebnf)（148 条闭合产生式、63 终结符，已同步至 `ADR-072` `14+3+2` 并经 `scripts/check_ll1_grammar.py` 机检 0 冲突），词法记号表见 [tokens.json](./ref/tokens.json)。主责第 1 跳 $I \to S$ 全四公理 `G-01`–`G-04`，协覆盖 `G-20`（低熵正交语法与严格 MDL 前沿）。标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
+> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，与 **P-1 零重载 22 关键字自举拐点**（`16` 全局 + `4` 上下文 + `2` 循环作用域；完整保留 [`ADR-071`](../adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 全部 8 项 Class A LL(1) 与健全性修复，并以 `type`/`fn` 显式分离彻底消除 `unit`/`decide` 语义重载）严格对齐。在正交 4 层 SSOT 信息架构与 4 阶段闭环研发管线（Stage 1 规范契约冻结）下，机器可读 LL(1) 文法唯一归属 Layer 0 [grammar.ebnf](./ref/grammar.ebnf)（经 `scripts/check_ll1_grammar.py` 机检 0 冲突），词法记号表见 [tokens.json](./ref/tokens.json)，实测统计投影见 Layer 2 [SSOT_METRICS_SNAPSHOT.md](../generated/SSOT_METRICS_SNAPSHOT.md)，历史取代裁决归档于 [docs/adr/superseded/](../adr/superseded/)。主责第 1 跳 $I \to S$ 全四公理 `G-01`–`G-04`，协覆盖 `G-20`（低熵正交语法与严格 MDL 前沿）。标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
 
-## 1. `ADR-072` 外科手术式 `14+3+2` 自举表面与单一 `{ ... }` 块定界
+## 1. P-1 零重载 22 关键字自举表面（`16+4+2`）与单一 `{ ... }` 块定界
 
-为在不引入任何冗余全局关键字的前提下彻底消除早期双轨方言分裂，[`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 将全语言表层收束为与活体 Rust 前端 100% 对齐的 **外科手术式 `14+3+2` 词表**（0 新增全局词、0 LL(1) 冲突），同时完整保留 `ADR-071` 的全部 8 项 Class A 修复——永久废除双模式 `:` 缩进块与 `;` 终结符，全语言唯一采用 `{ ... }` 定界代码块与声明体：
+为在彻底消除早期双轨方言分裂的同时实现**顶层构造严格零语义重载（P-1）**，Gift 将全语言表层收束为 **P-1 零重载 22 关键字自举拐点**（`16` 全局保留关键字 + `4` 上下文关键字 `by`/`within`/`round`/`in` + `2` 循环作用域控制词 `break`/`continue`，0 LL(1) 冲突），同时完整保留全部 8 项 Class A 修复——永久废除双模式 `:` 缩进块与 `;` 终结符，全语言唯一采用 `{ ... }` 定界代码块与声明体：
 
-1. **数据类型与有状态实体（`UpperIdent` 起始，无需 `type`/`entity` 额外关键字）**：
-   - 纯代数数据类型支持具名积类型记录 `Point(x: Int, y: Int)`、和类型变体 `Status = Active | Closed(reason: Text)` 及泛型 `<T>` 与字段默认值；
-   - 有状态领域实体以 `UpperIdent { ... }` 封装状态字段（含默认值与空集合标注 `leases: Map<Text, WriteLease> = [:]`）、`always`/`keep`/`never` 不变式块、`_private` 私有辅助规则与公开状态跃迁方法。
-2. **纯规则与效应方法（`LowerIdent` / `_LowerIdent` 起始，无需 `fn`/`pub` 额外关键字）**：
-   - 公开规则/方法以 `LowerIdent` 命名，模块私有以单前导 `_LowerIdent` 命名，支持可选返回类型 `-> Ret`、效应行 `! Eff`、上下文预算子句 `within Expr` 与确定性舍入子句 `round`。
-3. **显式导入与外部边界（`bind`、`port`、`unit`）**：
-   - **`bind`**：显式、无通配符（禁止 `*`）的词法作用域模块与符号引入；
-   - **`port`**：Zone C 外部能力与 FFI 接口契约防火墙；
-   - **`unit`**：编译期可消去的物理量纲（$\mathbb{Z}^k$）与 ISO-4217 货币单位声明，与 [SPEC-M1](./M1_LEXER_PHYSICAL.md) 中的量纲字面量严格正交。
-4. **受控未决空洞与直接禁令**：
-   - `decide("reason")` 唯一作为未决类型化空洞表达式（`DecideHole`）保留，不再充当顶层声明关键字；
+1. **数据类型、和类型 ADT 与有状态实体（`type` 独占）**：
+   - 纯代数数据类型支持具名积类型记录 `type Point(x: Int, y: Int)`、和类型变体 `type Status = Active | Closed(reason: Text)` 及泛型 `<T>` 与字段默认值；
+   - 有状态领域实体写作 `type Escrow { ... }`，封装状态字段（含默认值与空集合标注 `leases: Map<Text, WriteLease> = [:]`）、`always`/`keep`/`never` 不变式、私有方法 `fn _helper(...)` 与公开状态跃迁方法 `fn release(...)`；
+   - 模块私有类型/实体通过词法前导下划线 `type _InternalCache { ... }` 声明，零 `pub` 关键字。
+2. **顶层函数、实体方法与 `port` 签名（`fn` 独占）**：
+   - 公开函数与方法以 `fn lower_name(...) -> Ret ! Eff within Expr { ... }` 声明，模块私有以 `fn _lower_name(...)` 声明（零 `pub` 关键字），支持可选返回类型 `-> Ret`、效应行 `! Eff`、上下文预算子句 `within Expr` 与确定性舍入子句 `round`。
+3. **物理量纲与货币单位（`unit` 严格限定）、显式导入（`bind`）与外部边界（`port`）**：
+   - **`unit`**：严格限定编译期可消去的物理量纲（$\mathbb{Z}^k$，如 `unit Meter`、`unit Speed = Meter / Second`）与 ISO-4217 货币单位（`unit USD`），与 [SPEC-M1](./M1_LEXER_PHYSICAL.md) 中的量纲字面量严格正交，不再承载记录、ADT 或实体声明；
+   - **`bind`**：显式、无通配符（禁止 `*`、零 `as`）的词法作用域模块与符号引入，以及显式局部不可变绑定；
+   - **`port`**：Zone C 外部能力与 FFI 接口契约防火墙（其内部操作签名统一由 `fn` 引导）。
+4. **受控未决空洞（`decide("reason")` 严格限定）与直接禁令（`never`）**：
+   - `decide("reason")` 严格限定为表达式级未决类型化空洞（`DecideHole`），绝不充当顶层函数或方法声明关键字；
    - `never` 保留为直接禁令不变式关键字，避免强迫人类执行德摩根取反（[`ADR-067`](../adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md) `P-3`）。
+5. **9 项冗余关键字永久清零**：全语言永久排除 `pub`、`let`、`var`、`if`、`while`、`decreases`、`with_lease`、`return`、`as`，确保在零语义重载与最小描述长度（MDL）之间达到精确拐点。
 
 ## 2. `FE-01` 构造正交、`Vault(..base, f: v)` 更新、单一集合类型拼写与严格 `LValue` 跃迁
 
@@ -38,7 +40,7 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
      - 集合字面量独占方括号：List `[a, b]` / `[]`，Map `[k: v]` / `[:]`，Set 统一经构造器 `Set([a, b])` / `Set([])`；
      - **单一集合类型拼写（Class A 冻结）**：规范层统一采用名义泛型拼写 **`List<T>`**、**`Map<K, V>`** 与 **`Set<T>`** 作为唯一集合类型表达，禁止在用户代码与规范文档中混用 `[T]` / `[K: V]` 平行类型语法糖，消除同义双拼写熵增。
 2. **零 `let`/`var` 冗余的绑定与严格 `LValue` 状态跃迁（`<-` / `+=` / `-=`）**：
-   - **不可变绑定与局部槽位自然分离**：不可变局部绑定写作 `Pattern = Expr`（无需 `let` 关键字）；实体字段与纯函数内有界局部累加槽位的状态跃迁唯一使用 `<-`、`+=`、`-=`（无需 `var` 关键字），并受 MVS-2A 局部纯度定理约束，禁止逃逸与修改外部只读入参。
+   - **不可变绑定与局部槽位自然分离**：不可变局部绑定写作 `Pattern = Expr`（或 `bind Pattern = Expr`，零 `let` 关键字）；实体字段与纯函数内有界局部累加槽位的状态跃迁唯一使用 `<-`、`+=`、`-=`（零 `var` 关键字），并受 MVS-2A 局部纯度定理约束，禁止逃逸与修改外部只读入参。
    - **100% 纯值方法**：全语言不设可变方法，所有 `a.f(b)` 均为纯值无副作用表达式。
    - **严格 `LValue` 跃迁约束（保留 `ADR-071` Class A 修复）**：状态变更左端必须在上下文无关文法层严格满足 `LValue` 路径结构（经右因式分解保持 0 冲突 LL(1)）：
      ```ebnf
@@ -49,17 +51,18 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 
 ## 3. 统一控制流、完整模式匹配与表达式优先级
 
-1. **条件分支 `when` / `else` 与 `match` 守卫**：
+1. **条件分支 `when` / `else` 与 `match` 守卫（零 `if`）**：
    - 条件表达式/语句采用 `when Expr Block ('else' (WhenExpr | Block))?`；值级 `when` 强制携带 `else` 分支以确保求值完备并消除与 `check ... else` 之间的 `'else'` `FIRST/FOLLOW` 冲突；语句级 `when cond { ... }` 允许省略 `else` 当且仅当分支体类型为 `()` 或 `Never`（否则静态报错 `E-TYP-WHEN-MISSING-ELSE`）。
    - `match` 分支守卫写作 `Pattern ('when' Expr)? '=>' (Block | Expr)`，处于独立预测上下文内，与 `when` 语句零 LL(1) 冲突。
-2. **扁平早退守卫 `check`**：
-   - `check Expr 'else' Block` 强制 `else` 分支类型为 `Never`（$\bot$，如 `Err("...")?`、`break`、`continue`），依托逻辑爆炸原理自动保证控制流早退；未发散报 `E-TYP-GUARD-MUST-BE-NEVER`。
-3. **零新增全局词的静态有界循环（`for` + `break`/`continue`）**：
-   - **集合/区间有界循环**：`for Pattern in_expr Block`（支持元组解构 `for (i, x) in xs.indexed() { ... }` 及 `for _ in 0..max_steps { check !queue.is_empty() else { break } ... }`），天然满足动态队列与状态收敛迭代需求并严格守住 Zone A 全停机公理；无界 `while` 与 `loop` 保持永久禁止，无需新增 `while`/`decreases` 全局关键字。
-   - **循环控制词**：`break` 与 `continue` 仅限有界 `for` 体内，类型为 `Never`（$\bot$），循环外出现报 `E-SYN-LOOP-CTRL-OUTSIDE-LOOP`。
+2. **扁平早退守卫 `check`（零 `return`）**：
+   - `check Expr 'else' Block` 强制 `else` 分支类型为 `Never`（$\bot$，如 `Err("...")?`、`break`、`continue`），依托逻辑爆炸原理自动保证控制流早退；未发散报 `E-TYP-GUARD-MUST-BE-NEVER`。常规值返回唯一采用代码块尾表达式，零 `return` 关键字。
+3. **零 `while`/`decreases` 的静态有界循环（`for` + 上下文 `in`/`by` + `break`/`continue`）**：
+   - **集合/区间有界循环**：`for Pattern in Iterable Block`（上下文关键字 `in` 仅在 `for` 头有效，支持元组解构 `for (i, x) in xs.indexed() { ... }` 及 `for _ in 0..max_steps { check !queue.is_empty() else { break } ... }`）；
+   - **良基条件有界循环**：`for Cond by Rank Block`（上下文关键字 `by` 显式声明严格递减的良基终止秩表达式，在保持 Zone A 全停机公理的前提下无需引入 `while`/`decreases` 全局关键字）；无界 `while` 与 `loop` 永久禁止；
+   - **循环作用域控制词**：`break` 与 `continue` 仅限有界 `for` 体内，类型为 `Never`（$\bot$），循环外出现报 `E-SYN-LOOP-CTRL-OUTSIDE-LOOP`。
 4. **上下文预算域 `within`、舍入 `round` 与库级线性租约 `std.lease.with_lease`**：
    - **`within Expr Block`**：作为上下文关键字引导的受限截止时长或燃料预算表达式，静态结果类型统一为四态恢复结果格 `Outcome<T, E>`（`Ok ⊑ Fail ⊑ Cancel ⊑ Halt`，见 [总纲](./00_CONSTITUTION_AND_NUMBERS.md) `N-05` 与 [`stdlib.sig`](./ref/stdlib.sig)）。
-   - **线性租约作用域（0 新增全局词）**：词法作用域精确一次（Exact-Once Linearity）线性租约由标准库高阶函数 `std.lease.with_lease(resource, (lease) => { ... })` 结合 MVS-2A 仿射/线性类型静态强制，保证在正常退出与 `?` 早退路径下均确定性释放租约，无需扩张 `with_lease` 全局关键字。
+   - **线性租约作用域（零 `with_lease` 关键字）**：词法作用域精确一次（Exact-Once Linearity）线性租约由标准库高阶函数 `std.lease.with_lease(resource, (lease) => { ... })` 结合 MVS-2A 仿射/线性类型静态强制，保证在正常退出与 `?` 早退路径下均确定性释放租约，无需扩张 `with_lease` 全局关键字。
 5. **完整 `Pattern` 语法（位置 / 具名 / 元组 / 或模式 / 守卫 / 剩余模式）**：
    - 统一支持通配符 `_`、字面量（含区间模式）、变量绑定 `x`、路径与位置解构 `Some(x)` / `Pair(a, b)`、具名字段解构 `Vault(owner: a, buyer: b)`、元组解构 `(i, x)`、或模式 `P1 | P2`（要求各分支绑定变量集与类型一致）、剩余/忽略模式 `..`（记录 `Vault(owner: a, ..)` 与切片 `[head, ..tail]`），以及 `match` 分支上的 `when GuardExpr` 守卫。
 6. **确定性 Pratt 优先级阶梯与单 `_` 强制不变量**：
@@ -69,36 +72,36 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 ## 4. `rowan` 0-Panic 无损 CST 与规范分层格式化
 
 - `unified_cst.rs` 基于 `rowan` 实现任意畸形输入的 0-panic 字节无损往返，完整保留空白、`//` 行注释与 `///` / `//!` 文档注释 Trivia。
-- `pretty::RcDoc` 输出唯一 `{ ... }` 规范风格，实体内按「字段 → `always`/`keep`/`never` 不变式 → `_私有方法` → 公开方法/变迁」确定性分层，严格幂等且零列对齐（$O(1)$ Git Diff），规范多行 `.method()` 与 `|>` 链式缩进。
+- `pretty::RcDoc` 输出唯一 `{ ... }` 规范风格，实体内按「字段 → `always`/`keep`/`never` 不变式 → `fn _私有方法` → `fn 公开方法/变迁`」确定性分层，严格幂等且零列对齐（$O(1)$ Git Diff），规范多行 `.method()` 与 `|>` 链式缩进。
 
-## 5. 自举验证套件修正集（`SH-1`–`SH-20`）：`ADR-072` `14+3+2` 完备性登记簿
+## 5. 自举验证套件修正集（`SH-1`–`SH-20`）：P-1 零重载 `16+4+2` 完备性登记簿
 
-本节为 `SH-1`–`SH-20` 的**唯一登记簿**，记录使用 Gift 编写 Wall 2 校验内核与工作区治理引擎两轮自举验证中发现的 20 项语法/语义边界裁决。全部 20 项均在 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 外科手术式 `14+3+2` 单一表面（结合 `ADR-071` 保留的 8 项 Class A 修复）下完备表达，零新增全局关键字、零 Dialect A / B 分裂。
+本节为 `SH-1`–`SH-20` 的**唯一登记簿**，记录使用 Gift 编写 Wall 2 校验内核与工作区治理引擎两轮自举验证中发现的 20 项语法/语义边界裁决。全部 20 项均在 **P-1 零重载 22 关键字自举拐点**（`16+4+2`，结合保留的 8 项 Class A 修复）下完备表达，零语义重载、零方言分裂。
 
-| 编号 | 自举验证触发场景 | `ADR-072`（`14+3+2` + Class A）冻结裁决 | 机制 / 诊断码 | 归属与当前实现状态 |
+| 编号 | 自举验证触发场景 | P-1 零重载 `16+4+2`（+ Class A）冻结裁决 | 机制 / 诊断码 | 归属与当前实现状态 |
 | :---: | :--- | :--- | :--- | :--- |
-| **`SH-1`** | 纯规则内局部累加器 `verified = 0` 配合 `for step in dag.steps { verified += 1 }`，若全面禁止纯规则内 `<-`/`+=`/`-=` 则循环丧失实用性 | 允许纯规则内部对局部声明槽位执行 `<-`/`+=`/`-=`（前提：不逃逸、不修改只读入参、不触及外部状态），由局部纯度定理保证外部引用透明，无需 `var` 关键字 | 修改外部入参报 `E-MUT-EXTERNAL-PARAM-FORBIDDEN` | [SPEC-M3](./M3_SCOPE_MODULE_EDITION.md) §1 · 规约已冻结 |
-| **`SH-2`** | `for` 与 `match` 嵌套中需立即以错误退出，单写 `Err(...)` 仅为分支表达式值 | 复用后缀 `?`：`Err("...")?` 静态类型为 `Never`（$\bot$），立即以 `Err` 退出外层 `Result` 规则；`match` 分支与 `check ... else` 内均适用 | 零新增关键字；变体提升见 `SH-8` | `SPEC-M2` §3 · 规约已冻结 |
+| **`SH-1`** | 纯函数内局部累加器 `verified = 0` 配合 `for step in dag.steps { verified += 1 }`，若全面禁止纯函数内 `<-`/`+=`/`-=` 则循环丧失实用性 | 允许纯 `fn` 内部对局部声明槽位执行 `<-`/`+=`/`-=`（前提：不逃逸、不修改只读入参、不触及外部状态），由局部纯度定理保证外部引用透明，零 `var` 关键字 | 修改外部入参报 `E-MUT-EXTERNAL-PARAM-FORBIDDEN` | [SPEC-M3](./M3_SCOPE_MODULE_EDITION.md) §1 · 规约已冻结 |
+| **`SH-2`** | `for` 与 `match` 嵌套中需立即以错误退出，单写 `Err(...)` 仅为分支表达式值 | 复用后缀 `?`：`Err("...")?` 静态类型为 `Never`（$\bot$），立即以 `Err` 退出外层 `Result` 函数；`match` 分支与 `check ... else` 内均适用，零 `return` 关键字 | 零新增关键字；变体提升见 `SH-8` | `SPEC-M2` §3 · 规约已冻结 |
 | **`SH-3`** | Zone A 禁止递归 ADT，须以 `List<T>` + `Int` 索引建图；`terms[idx]` 若恒返 `Option` 则拆包冗余，若允许运行期越界崩溃则违背零崩溃公理 | **依赖区间索引擦除**：上游经 `check 0 <= lhs < terms.len() else { ... }` 或 `always` 静态证明索引区间后，允许零拆包索引 `terms[lhs]`，Phase 2 证明通过后擦除边界检查 | 未证明区间即静态拒绝 `E-VER-INDEX-UNPROVED` | [SPEC-M4](./M4_SEMANTICS_TYPES_PROOFS.md) §1 · 已实现（`final_paradigm_checker.rs`） |
 | **`SH-4`** | `check cond else { ... }` 的 `else` 分支类型约束若依赖特例控制流补丁，会破坏类型系统组合性 | `else` 分支强制类型为 `Never`（$\bot$），由逻辑爆炸原理自动保证确定性早退，禁止硬编码控制流特例 | 未发散报 `E-TYP-GUARD-MUST-BE-NEVER` | `SPEC-M2` §3 · 规约已冻结 |
 | **`SH-5`** | 核验 `step.id == index` 需同时获取下标与元素；遍历 `Map<K, V>` 需保证确定性顺序 | 序列经 `.indexed()` 返回 `(Int, T)` 并结合元组模式 `for (i, step) in dag.steps.indexed()` 解构；`Map<K, V>` 遍历由类型系统保证底层恒为 `BTreeMap` 字典序 | 消除遍历非确定性 | `SPEC-M2` §3 · 规约已冻结 |
-| **`SH-6`** | 从 `Bytes` 解码 `GFC1 v2` 魔数与变长载荷，同时禁止裸指针算术 | 以有状态实体 `ByteCursor { buf: Bytes, pos: Int = 0, always bounds { 0 <= pos && pos <= buf.len() } }` 表达带不变式游标，配合经 `SH-3` 证明的 `buf.slice(pos, pos + n)` | 零拷贝、零 `unsafe` 解码 | `tests/conformance/crucible/` · 规约已冻结 |
-| **`SH-7`** | `verify_gfc1(dag: GfcProofDag)` 传入 64 KiB 证明 DAG，表层无 `&` 符号时是否引发深拷贝 | MVS-2A 默认对全部只读入参按不可变借用降级至底层实现；仅在真实所有权消费转移时执行 move | 零拷贝、零 `&`、零 `'a` 生命周期标注 | `SPEC-M7` · 规约已冻结 |
-| **`SH-8`** | `_check_acyclic` 返回 `Result<(), CycleErr>` 而外层返回 `Result<Int, VerifyErr>`，在无 `impl From` 体系时 `?` 如何自动传播 | 当且仅当目标错误和类型中存在**唯一一个单载荷变体**承载源错误类型时，`?` 自动执行唯一变体提升；0 个或 $\ge 2$ 个匹配变体时静态要求显式 `match` | 零隐式歧义、零 `From` 样板 | [SPEC-M4](./M4_SEMANTICS_TYPES_PROOFS.md) §1 · 规约已冻结 |
+| **`SH-6`** | 从 `Bytes` 解码 `GFC1 v2` 魔数与变长载荷，同时禁止裸指针算术 | 以有状态实体 `type ByteCursor { buf: Bytes, pos: Int = 0, always bounds { 0 <= pos && pos <= buf.len() } }` 表达带不变式游标，配合经 `SH-3` 证明的 `buf.slice(pos, pos + n)` | 零拷贝、零 `unsafe` 解码 | `tests/conformance/crucible/` · 规约已冻结 |
+| **`SH-7`** | `fn verify_gfc1(dag: GfcProofDag)` 传入 64 KiB 证明 DAG，表层无 `&` 符号时是否引发深拷贝 | MVS-2A 默认对全部只读入参按不可变借用降级至底层实现；仅在真实所有权消费转移时执行 move | 零拷贝、零 `&`、零 `'a` 生命周期标注 | `SPEC-M7` · 规约已冻结 |
+| **`SH-8`** | `fn _check_acyclic` 返回 `Result<(), CycleErr>` 而外层返回 `Result<Int, VerifyErr>`，在无 `impl From` 体系时 `?` 如何自动传播 | 当且仅当目标错误和类型中存在**唯一一个单载荷变体**承载源错误类型时，`?` 自动执行唯一变体提升；0 个或 $\ge 2$ 个匹配变体时静态要求显式 `match` | 零隐式歧义、零 `From` 样板 | [SPEC-M4](./M4_SEMANTICS_TYPES_PROOFS.md) §1 · 规约已冻结 |
 | **`SH-9`** | `Ok(())` 的双括号是否应通过隐式单元值语法糖省略 | 保留标准 `()` 与 `Ok(())`，不引入 `void` 或隐式 `Ok` 包装规则 | 保持弗雷格组合性与零特例底线 | `SPEC-M2` §3 · 规约已冻结 |
-| **`SH-10`** | 经 `SH-1`–`SH-9` 收敛后的 Wall 2 `GFC1` 校验内核是否可零方言分裂完整表达 | 以外科手术式 `14+3+2` 完整表达局部累加器、嵌套早退、依赖区间零越界索引与唯一变体提升 | 端到端自举基准样例 | `tests/conformance/crucible/wall2_gfc1_verifier.gift` |
-| **`SH-11`** | `<-` 早期仅覆盖顶层裸字段，无法表达 `LeaseManager` 中向 `Map<K, V>` 插入键值与更新嵌套字段 | **严格 `LValue` 约束（Class A 保留）**：`LValue ::= LowerIdent ('.' LowerIdent \| '[' Expr ']')*`；顶层键写 `leases[id] <- lease` 为总成功 Upsert（Zone A 定界容器须先证 `len() < cap`）；嵌套路径写 `leases[id].state <- ...` 须先静态证明键存在 | 未证键存在或容量上界即静态拒绝 | `SPEC-M2` §2 · 规约已冻结（前端同步待落地） |
+| **`SH-10`** | 经 `SH-1`–`SH-9` 收敛后的 Wall 2 `GFC1` 校验内核是否可零方言分裂完整表达 | 以 P-1 零重载 `16+4+2`（`type`/`fn` 显式分离）完整表达局部累加器、嵌套早退、依赖区间零越界索引与唯一变体提升 | 端到端自举基准样例 | `tests/conformance/crucible/wall2_gfc1_verifier.gift` |
+| **`SH-11`** | `<-` 早期仅覆盖顶层裸字段，无法表达 `LeaseManager` 中向 `Map<K, V>` 插入键值与更新嵌套字段 | **严格 `LValue` 约束（Class A 保留）**：`LValue ::= LowerIdent ('.' LowerIdent \| '[' Expr ']')*`；顶层键写 `leases[id] <- lease` 为总成功 Upsert（Zone A 定界容器须先证 `len() < cap`）；嵌套路径写 `leases[id].state <- ...` 须先静态证明键存在 | 未证键存在或容量上界即静态拒绝 | `SPEC-M2` §2 · 规约已冻结（前端同步待 Stage 3 落地） |
 | **`SH-12`** | 循环内 `when existing.state == Active { check ... }` 无需 `else` 分支，若强制写 `else { () }` 将产生冗余样板 | 语句级 `when` 允许省略 `else`，当且仅当分支体类型为 `()` 或 `Never`；非 `()`/`Never` 省略则静态拒绝 | 报 `E-TYP-WHEN-MISSING-ELSE` | `SPEC-M2` §3 · 规约已冻结 |
 | **`SH-13`** | 空映射 `[:]` 无法从字面量独立推导键值类型，字段声明需同时支持类型标注与默认值 | 实体字段统一采用 `leases: Map<Text, WriteLease> = [:]`，配合单一集合类型拼写 `Map<K, V>`，严格无歧义 | 单一规范拼写、零二义 | `SPEC-M2` §2 · 规约已冻结 |
 | **`SH-14`** | 全局不变式「任意两个活跃租约的路径集互不相交」是否需要新增 `forall` / `exists` 关键字 | 复用有限集合高阶组合子 `.all(...)` / `.any(...)` 写入 `always`/`never` 不变式，直接降级为 Wall 2 有界量词 | 零新增关键字 | `SPEC-M2` §5 · 规约已冻结（见 [`stdlib.sig`](./ref/stdlib.sig)） |
-| **`SH-15`** | 禁止无界循环后，图 BFS 队列遍历无法边遍历原集合边入队 | 有界 `for _ in 0..max_steps { check !queue.is_empty() else { break } ... }` 配合 `break`/`continue`（类型为 `Never` $\bot$），零新增 `while`/`decreases` 全局词 | 循环外使用报 `E-SYN-LOOP-CTRL-OUTSIDE-LOOP` | `SPEC-M2` §3 · `for`/`break`/`continue` 已实现于 `unified_lexer.rs` |
-| **`SH-16`** | 外部直接构造 `WriteLease(..., token: 0)` 是否可能绕过 `always token >= 1` 不变式 | **构造即正确原子门禁（Class A 保留）**：任意携带 `always`/`never` 不变式的实体/记录构造点（含 `WriteLease(...)` 与 `WriteLease(..base, ...)`）均由编译器静态校验不变式；不可静态证明时强制前置 `check` 或返回 `Result<T, InvariantErr>` | 违反报 `E-CONSTRUCT-INVARIANT` | `SPEC-M2` §5 · 规约已冻结（前端同步待落地） |
+| **`SH-15`** | 禁止无界循环后，图 BFS 队列遍历无法边遍历原集合边入队 | 有界 `for _ in 0..max_steps { check !queue.is_empty() else { break } ... }` 与良基条件循环 `for cond by rank { ... }` 配合 `break`/`continue`（类型为 `Never` $\bot$），零 `while`/`decreases` 全局词 | 循环外使用报 `E-SYN-LOOP-CTRL-OUTSIDE-LOOP` | `SPEC-M2` §3 · `for`/`break`/`continue` 已实现于 `unified_lexer.rs` |
+| **`SH-16`** | 外部直接构造 `WriteLease(..., token: 0)` 是否可能绕过 `always token >= 1` 不变式 | **构造即正确原子门禁（Class A 保留）**：任意携带 `always`/`never` 不变式的实体/记录构造点（含 `WriteLease(...)` 与 `WriteLease(..base, ...)`）均由编译器静态校验不变式；不可静态证明时强制前置 `check` 或返回 `Result<T, InvariantErr>` | 违反报 `E-CONSTRUCT-INVARIANT` | `SPEC-M2` §5 · 规约已冻结（前端同步待 Stage 3 落地） |
 | **`SH-17`** | `keep next_token >= old(next_token)` 是否会在运行期对整个实体执行深拷贝 | 按 `old(...)` 的自由变量足迹执行精确标量/字段快照（本例仅保存 1 个 8 字节标量），静态验证通过后在 Release 构建中彻底擦除 | 零字节运行期深拷贝 | [SPEC-M4](./M4_SEMANTICS_TYPES_PROOFS.md) §2 · 已实现（`old(` 见于验证路径） |
 | **`SH-18`** | `within 3s { Net.send(req) }` 的超时、取消与未知停机如何进入静态类型系统而不丢失 | 上下文关键字 `within Expr Block` 静态返回统一四态恢复格 `Outcome<T, E>`（`Ok ⊑ Fail ⊑ Cancel ⊑ Halt`），禁止静默吞错或无界重试；结合 `std.lease.with_lease` 保证确定性租约释放 | 调用方须显式 `match` 或经 `?` 传播 | [SPEC-M4](./M4_SEMANTICS_TYPES_PROOFS.md) §2 · 规约已冻结（见 [`stdlib.sig`](./ref/stdlib.sig)） |
 | **`SH-19`** | `{}` 由代码块独占后，`Set<T>` 字面量与记录更新如何保持定界符正交 | `{}` 100% 独占代码块，记录更新统一为 `Vault(..base, f: v)`，`[]` 独占 `List<T>`，`[:]` 独占 `Map<K, V>`，`Set<T>` 统一经构造器 `Set([a, b])` / `Set([])` | 零新定界符、零 LL(1) 冲突 | `SPEC-M2` §2 · 规约已冻结 |
-| **`SH-20`** | 完整 `LeaseManager` + `ImpactGraph` BFS 能否在单一 `14+3+2` 语法表面下端到端表达 | 以外科手术式 `14+3+2`（`when` 无 `else`、`for _ in 0..max_steps`、`std.lease.with_lease`、`SH-11` 严格 `LValue` 路径写与 `SH-16` 构造门禁）完整表达，零新增全局词、零方言分裂 | 端到端治理基准样例 | `tests/conformance/crucible/workspace_governance.gift` |
+| **`SH-20`** | 完整 `LeaseManager` + `ImpactGraph` BFS 能否在单一 P-1 零重载 `16+4+2` 表面下端到端表达 | 以 P-1 零重载 `16+4+2`（`type`/`fn` 零重载、`when` 无 `else`、`for _ in 0..max_steps`、`std.lease.with_lease`、`SH-11` 严格 `LValue` 路径写与 `SH-16` 构造门禁）完整表达，零语义重载、零方言分裂 | 端到端治理基准样例 | `tests/conformance/crucible/workspace_governance.gift` |
 
-**诚实实现边界说明**：本规范、[grammar.ebnf](./ref/grammar.ebnf)（148 产生式 0 LL(1) 冲突）与 [tokens.json](./ref/tokens.json)（v4.0.0）已完成与 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 外科手术式 `14+3+2` 表层及 8 项 Class A 修复的 100% 对齐；其中 `SH-11`（严格 `LValue` 复合路径写）、`SH-16`（构造即正确门禁）与 `Vault(..base, f: v)` 更新在前端解析器中的端到端断言仍待本地活体 `cargo test --workspace` 复测。
+**诚实实现边界说明（4 阶段闭环研发管线视角）**：本规范已完成 Stage 1 与 P-1 零重载 22 关键字自举拐点（`16+4+2`）及 8 项 Class A 修复的规范冻结；Layer 0 机器契约（[grammar.ebnf](./ref/grammar.ebnf)、[tokens.json](./ref/tokens.json)）、Stage 3 前端解析器（`type`/`fn` 零重载、`SH-11` 严格 `LValue` 复合路径写、`SH-16` 构造即正确门禁与 `Vault(..base, f: v)` 更新）及 Stage 4 自动指标快照（[SSOT_METRICS_SNAPSHOT.md](../generated/SSOT_METRICS_SNAPSHOT.md)）的端到端活体断言须待本地执行 `cargo test --workspace` 与 `giftc docs-sync --verify-ssot` 复测确认。
 
 ## 知识图谱关联边
 - `[depends_on]` $\to$ [SPEC-M1 词法物理层](./M1_LEXER_PHYSICAL.md)
@@ -106,7 +109,9 @@ covers_goals: [G-01, G-02, G-03, G-04, G-20]
 - `[refines]` $\to$ [tokens.json 词法记号真源](./ref/tokens.json)
 - `[refines]` $\to$ [ADR-056 FE-01 构造与块正交分离](../adr/ADR-056_FE01_PAREN_CTOR_BRACE_BLOCK_ORTHOGONALITY.md)
 - `[refines]` $\to$ [ADR-063 16格与纯值唯一跃迁](../adr/ADR-063_FINAL_FRONTEND_SYNTAX_AND_16CELL_PROOF_CLOSURE.md)
-- `[realizes]` $\to$ [ADR-072 外科手术式 14+3+2 与全局帕累托](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
+- `[realizes]` $\to$ [ADR-072 外科手术式自举与全局帕累托](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
+- `[references]` $\to$ [SSOT_METRICS_SNAPSHOT.md 实测指标快照](../generated/SSOT_METRICS_SNAPSHOT.md)
+- `[references]` $\to$ [docs/adr/superseded/ 取代裁决归档](../adr/superseded/)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/frontend/unified_cst.rs`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/fuzzers/final_paradigm_checker.rs`

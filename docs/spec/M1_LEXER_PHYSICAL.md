@@ -10,7 +10,7 @@ covers_goals: [G-01, G-04, G-20]
 
 # M1 · 词法物理层规约（$\Sigma_{\text{UTF-8}}^* \to \text{Tok}^*$）
 
-> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，与 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 外科手术式自举 `14+3+2` 词表及 [`ADR-071`](../adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 保留的 Class A 词法安全与续行修复完全对齐，主责 `G-01`（词法 `FIRST` 不交子域）与 `G-04`（单遍 $O(|S|)$ 零回溯扫描），协覆盖 `G-20`（低熵确定性词法表面与严格 MDL 最优），并冻结 `FE-02` 4 律无分号续行。机器可读词法表唯一归属 [`tokens.json`](./ref/tokens.json)（v4.0.0，已与 `ADR-072` `14+3+2` 100% 同步）；标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
+> 隶属 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)，与 **P-1 零重载 22 关键字自举拐点**（`16` 全局 + `4` 上下文 + `2` 循环作用域）及 [`ADR-071`](../adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 保留的 Class A 词法安全与续行修复完全对齐，主责 `G-01`（词法 `FIRST` 不交子域）与 `G-04`（单遍 $O(|S|)$ 零回溯扫描），协覆盖 `G-20`（低熵确定性词法表面与严格 MDL 最优），并冻结 `FE-02` 4 律无分号续行。在正交 4 层 SSOT 信息架构与 4 阶段闭环研发管线（Stage 1 规范冻结）下，机器可读词法表唯一归属 Layer 0 [`tokens.json`](./ref/tokens.json)，实测统计投影见 Layer 2 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)，历史取代裁决归档于 [`docs/adr/superseded/`](../adr/superseded/)；标的唯一归属契约见 [`SPEC-M8` §2.1](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)。
 
 ## 1. UTF-8 NFC、Stream-Safe $K \le 30$ 与 Bidi 安全防线
 
@@ -19,28 +19,34 @@ covers_goals: [G-01, G-04, G-20]
 3. **零 Bidi 视觉欺骗防线**：调用 `unicode-bidi` 对全部字符串字面量与注释硬拦截全部 12 个 UAX #9 双向格式控制字符（`E-LEX-BIDI`，消除 CVE-2021-42574 类攻击），保证视觉词元序 $\equiv$ 逻辑词元序。
 4. **物理安全收敛**：由于全部代码标识符锁定为严格 ASCII（见 §2），非 ASCII Unicode 标量值仅合法出现于字符串字面量与单行注释中，结合 NFC + Stream-Safe + Bidi 预检，在物理层彻底消除标识符同形异义字混淆。
 
-## 2. 严格 ASCII 标识符、`14+3+2` 冻结词表与可见性分层
+## 2. 严格 ASCII 标识符、P-1 零重载 22 关键字冻结词表（`16+4+2`）与可见性分层
 
 1. **严格 ASCII 标识符（保留 `ADR-071` Class A 修复）**：
-   - **`UpperIdent`**：严格匹配 ASCII 正则 `[A-Z][A-Za-z0-9]*`（PascalCase，禁止内部 `_`），独占公开/默认作用域的数据记录、实体、和类型变体构造子、`port` 与 `unit` 名称。
-   - **`_UpperIdent`**：严格匹配 `_[A-Z][A-Za-z0-9]*`（单个前导 `_`，总长度 $\ge 2$），静态表示模块私有（`ModulePrivate`）类型、实体、变体、端口或量纲。
-   - **`LowerIdent`**：严格匹配 `[a-z][a-z0-9_]*`（`snake_case`），用于字段、规则、方法、参数与局部绑定。
-   - **`_LowerIdent`**：严格匹配 `_[a-z][a-z0-9_]*`（单个前导 `_`，总长度 $\ge 2$），静态表示模块私有（`ModulePrivate`）规则、内部辅助函数与方法。
+   - **`UpperIdent`**：严格匹配 ASCII 正则 `[A-Z][A-Za-z0-9]*`（PascalCase，禁止内部 `_`），独占公开/默认作用域的数据记录、和类型 ADT、有状态实体、变体构造子、`port` 与 `unit` 量纲/货币名称。
+   - **`_UpperIdent`**：严格匹配 `_[A-Z][A-Za-z0-9]*`（单个前导 `_`，总长度 $\ge 2$），静态表示模块私有（`ModulePrivate`）类型、实体、变体、端口或量纲（替代 `pub` 关键字）。
+   - **`LowerIdent`**：严格匹配 `[a-z][a-z0-9_]*`（`snake_case`），用于 `fn` 函数、方法、字段、参数与局部绑定。
+   - **`_LowerIdent`**：严格匹配 `_[a-z][a-z0-9_]*`（单个前导 `_`，总长度 $\ge 2$），静态表示模块私有（`ModulePrivate`）`fn` 内部辅助函数与方法（替代 `pub` 关键字）。
    - **`Underscore` 通配符**：单个 `_`（长度 $= 1$）独占通配符模式与单占位符，不属于私有标识符。
    - **硬拦截规则**：标识符位置出现任何非 ASCII 字符或双前导下划线 `__...` 均静态报错（`E-LEX-NON-ASCII-IDENT` / `E-LEX-INVALID-IDENT`）。
-2. **`ADR-072` 外科手术式自举 `14+3+2` 冻结词表（零新增全局词、与活体 Rust 前端 100% 对齐）**：
-   - **14 个全局保留关键字（Global Keywords）**：12 项核心 `OmegaKeyword`（`always`、`keep`、`never`、`when`、`else`、`match`、`port`、`bind`、`unit`、`decide`、`true`、`false`，见 `omega_lexer.rs`）+ 2 项控制与守卫关键字（`check`、`for`，见 `unified_lexer.rs`）。
-   - **3 个上下文关键字（Contextual Keywords，`ContextKeyword`）**：`by`、`within`、`round` —— 仅在对应句法子句上下文识别，不侵占全局 `LowerIdent` 标识符空间。
-   - **2 个循环作用域控制词（Loop-Scoped Keywords）**：`break`、`continue` —— 仅限有界 `for` 循环体内（静态类型为 `Never` $\bot$，循环外使用报 `E-SYN-LOOP-CTRL-OUTSIDE-LOOP`）。
-   - **零词法–句法反馈**：`decide("reason")` 专用于未决类型化空洞表达式，`never` 保留直接禁令表达（遵守 `ADR-067` `P-3` 零德摩根取反），`when` 统一承载条件分支与 `match` 守卫，`check ... else` 专职扁平 `Never` 早退。[`ADR-071`](../adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md) 的 Class B 28 全局词扩张已由 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 正式取代。
+2. **P-1 零重载 22 关键字自举拐点（`16 + 4 + 2 = 22`）**：
+   - **16 个全局保留关键字（Global Keywords）**：`always`、`keep`、`never`、`when`、`else`、`check`、`match`、`for`、`port`、`bind`、`type`、`unit`、`fn`、`decide`、`true`、`false`。
+   - **4 个上下文关键字（Contextual Keywords）**：`by`、`within`、`round`、`in` —— 仅在对应句法子句上下文识别（`for cond by rank`、`within Expr`、`round(...)`、`for pat in xs`），不侵占全局 `LowerIdent` 标识符空间。
+   - **2 个循环作用域控制词（Loop-Domain Keywords）**：`break`、`continue` —— 仅限有界 `for` 循环体内（静态类型为 `Never` $\bot$，循环外使用报 `E-SYN-LOOP-CTRL-OUTSIDE-LOOP`）。
+   - **P-1 严格零重载与零词法–句法反馈**：
+     - `type` 严格独占数据结构（积记录、和类型 ADT 与有状态实体）；
+     - `unit` 严格限定物理量纲（$\mathbb{Z}^k$）与 ISO-4217 货币单位，不再承载数据结构或实体声明；
+     - `fn` 严格独占顶层函数、实体跃迁方法与 `port` 操作签名；
+     - `decide("reason")` 严格限定表达式级未决类型化空洞（`DecideHole`），不再充当顶层函数声明关键字；
+     - `never` 保留直接禁令表达（遵守 `ADR-067` `P-3` 零德摩根取反），`when` 统一承载条件分支与 `match` 守卫，`check ... else` 专职扁平 `Never` 早退。
 
 ## 3. `;`、`/* */` 与永久封禁词法记号的一致性裁决
 
-与 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)（`N-03`）及 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 保留的 Class A 词法修复保持严格一致：
+与 [总纲](./00_CONSTITUTION_AND_NUMBERS.md)（`N-02`、`N-03`）及 P-1 零重载 22 关键字自举拐点保持严格一致：
 
 1. **分号 `;` 物理移除与硬封禁**：词法层不存在 `Semicolon` 记号（`semicolon_token: false`）；源码中出现 `;` 直接静态报错 `E-SYN-NO-SEMICOLON`，语句终结唯一由 §5 的 `FE-02` 确定性换行续行律裁决。
 2. **块注释 `/* */` 物理移除与单行注释唯一制**：词法层硬封禁 `/*` 块注释起始符（`E-LEX-NO-BLOCK-COMMENT`），全语言唯一使用 `//` 单行注释、`///` 项级文档注释与 `//!` 模块级文档注释，以无损旁路 Trivia 保留（内部同样受 §1 NFC、Stream-Safe $K \le 30$ 与 Bidi 预检约束）。
-3. **其余永久封禁词法记号**：`@`（`E-SYN-NO-AT-ATTR`）、`?.`（`E-SYN-FORBIDDEN-OPT-CHAIN`）、`loop`、`mut`、`struct`、`trait`、`impl`、`unsafe`、手写位宽 `u8..i128`、双模式 `:` 缩进块、尾随闭包，以及 `ADR-067` §2.5 记录的高频误写词 `if`（由 LL(1) 掩码与 `--llm-compact` 引导至 `when`）。
+3. **9 项永久排除的冗余关键字**：词法与语法表层永久保持 **零 `pub`、`let`、`var`、`if`、`while`、`decreases`、`with_lease`、`return`、`as`**（其中 `if` 等高频误写词由 LL(1) 掩码与 `--llm-compact` 确定性引导至规范构造 `when` 等）。
+4. **其余永久封禁词法记号**：`@`（`E-SYN-NO-AT-ATTR`）、`?.`（`E-SYN-FORBIDDEN-OPT-CHAIN`）、`loop`、`mut`、`struct`、`trait`、`impl`、`unsafe`、手写位宽 `u8..i128`、双模式 `:` 缩进块与尾随闭包。
 
 ## 4. 数值、量纲与字符串字面量消歧规则
 
@@ -55,7 +61,7 @@ covers_goals: [G-01, G-04, G-20]
    - 十六进制 `HexLit`（`0x[0-9A-Fa-f][0-9A-Fa-f_]*`）、二进制 `BinLit`（`0b[01][01_]*`）、八进制 `OctLit`（`0o[0-7][0-7_]*`）；前缀后缺失有效数字或出现越界数位报 `E-LEX-INVALID-RADIX-LIT`。
    - 非十进制字面量不支持小数点与科学计数法指数后缀。
 3. **紧邻量纲字面量、`min` vs SI `m` 消歧与零 `!is_dec` 绕过律**：
-   - 数值字面量零空白紧邻 ASCII 字母后缀构成量纲字面量 `UnitLit` / `DurationLit`（如 `100USD`、`30ms`、`2.5km`、`5min`、`10m`）。
+   - 数值字面量零空白紧邻 ASCII 字母后缀构成量纲字面量 `UnitLit` / `DurationLit`（如 `100USD`、`30ms`、`2.5km`、`5min`、`10m`），与 `unit` 量纲/货币声明严格对应。
    - **分钟 `min` 与 SI 米 `m` 严格消歧**：时长字面量 `DurationLit` 唯一允许 `ns|us|ms|s|min|h`（分钟固定写作 **`min`**，继续禁止模糊后缀 `1d`）；单字母 **`m`** 唯一保留给 SI 长度单位米（`mm`、`cm`、`m`、`km`），彻底消除时间分钟与长度米的词法冲突。
    - **零 `!is_dec` 绕过强制不变量**：整数带量纲（`is_dec == false`）与小数带量纲（`is_dec == true`）必须通过**完全相同**的后缀白名单、量纲消歧与下划线合法性校验通道；严禁任何 `!is_dec` 条件分支跳过小数或整数路径的量纲与格式校验。
 4. **原始字符串 `r"..."`、字节字面量 `b"..."` 与插值三引号闭合锚定去缩进**：
@@ -85,8 +91,10 @@ covers_goals: [G-01, G-04, G-20]
 - `[depends_on]` $\to$ [总纲 SPEC-CONST-00](./00_CONSTITUTION_AND_NUMBERS.md)
 - `[refines]` $\to$ [tokens.json 词法记号真源](./ref/tokens.json)
 - `[refines]` $\to$ [ADR-057 FE-02 确定性续行律](../adr/ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md)
-- `[realizes]` $\to$ [ADR-072 外科手术式 14+3+2 与全局帕累托](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
+- `[realizes]` $\to$ [ADR-072 外科手术式自举与全局帕累托](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
 - `[supports]` $\to$ [SPEC-M2 句法结构与无损 CST](./M2_SYNTAX_CST_FMT.md)
+- `[references]` $\to$ [SSOT_METRICS_SNAPSHOT.md 实测指标快照](../generated/SSOT_METRICS_SNAPSHOT.md)
+- `[references]` $\to$ [docs/adr/superseded/ 取代裁决归档](../adr/superseded/)
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean`
 - `[proves]` $\to$ `proofs/lean4/Gift/Frontend/Gift51_FinalFrontendSyntaxProof.lean`
 - `[refines]` $\to$ `crates/gift-v1-frontend/src/frontend/unified_lexer.rs`

@@ -12,14 +12,21 @@ Mechanizes:
    exclusion) and strictly positive weighted-sum scalarization optimality.
 2. The Universal Infinite-Space Global Pareto Framework over ALL candidate
    programming language designs `L : UniversalLangDesign`, encoding all eight
-   first-principles engineering objectives (`O1`–`O8`) subject to the five
-   irreducible mathematical and physical laws (`Law1_Undecidability` through
-   `Law5_Distributed_CAP_FLP_BFT`).
+   first-principles engineering objectives (`O1`–`O8`), including:
+   - LL(1) stream parsing (`parseLookahead = 1`, `ll1Conflicts = 0`),
+   - ADR-067 P-1 Zero Cross-Domain Semantic Overload (`zeroCrossDomainOverload` /
+     `overloadCount = 0`),
+   - Minimum Description Length `L(G) + Σ L(p | G)` (`totalMdl`), and
+   - Selective Control (`humanControlTax = 0`),
+   subject to the five irreducible mathematical and physical laws
+   (`Law1_Undecidability` through `Law5_Distributed_CAP_FLP_BFT`).
 3. Universal frontier saturation and non-domination of `giftOptimal`
-   (Gift's Surgical Self-Hosting `14+3+2` + 2-Wall architecture) over the
-   entire infinite feasible universe `FeasibleUniverse B`, together with
-   structural dominance over bloated 28-keyword surfaces and unfactored
-   12-conflict legacy surfaces.
+   (Gift's ADR-067 P-1 zero-overload 22-keyword knee with `type`/`unit`/`fn`/`decide`
+   disjoint + 2-Wall architecture) over the entire infinite feasible universe
+   `FeasibleUniverse B`, together with structural dominance over:
+   - overloaded 19-keyword surfaces (`unit`/`decide` cross-domain overload),
+   - bloated 28-keyword surfaces (`pub`/`let`/`var` MDL waste), and
+   - unfactored 12-conflict legacy v2.4 surfaces.
 
 Compatible with `autoImplicit = false`, `relaxedAutoImplicit = false`,
 and `warningAsError = true` on Lean 4.36.0 (pure Lean 4 core, 0 Mathlib,
@@ -169,23 +176,25 @@ theorem weighted_sum_maximizer_is_pareto_optimal
   have hle : weightedSum w (score y) ≤ weightedSum w (score x) := hmax y hy
   exact Nat.lt_irrefl (weightedSum w (score x)) (Nat.lt_of_lt_of_le hlt hle)
 
-/-! ## 4. Universal Infinite-Space Language Design Model (O1..O8) -/
+/-! ## 4. Universal Infinite-Space Language Design Model (O1..O8 + ADR-067 P-1) -/
 
 /-- Universal physical and mathematical bounds parameterized by a target domain
     and verification kernel substrate. Every feasible language design `L` is
-    constrained by these irreducible bounds from LL(1) parsing theory, Shannon /
-    Minimum Description Length (MDL) coding, Rice/Halting undecidability,
-    Wall-1/Wall-2 TCB decoupling, and CAP/FLP/BFT distributed impossibility. -/
+    constrained by these irreducible bounds from LL(1) parsing theory, ADR-067 P-1
+    zero cross-domain semantic overload, Shannon / Minimum Description Length (MDL)
+    coding, Rice/Halting undecidability, Wall-1/Wall-2 TCB decoupling, and
+    CAP/FLP/BFT distributed impossibility. -/
 structure PhysicalBounds where
   /-- Minimum deterministic stream lookahead (`k ≥ 1`, LL(1) lower bound). -/
   minLookahead : Nat
   /-- Stream parsing requires at least 1 token of lookahead. -/
   minLookahead_pos : 1 ≤ minLookahead
-  /-- Minimum irreducible grammar description length `L(G)` (e.g., `14+3+2 = 19`
-      frozen surface keywords for Surgical Self-Hosting). -/
+  /-- Minimum irreducible zero-overload grammar description length `L(G)`
+      (e.g., `17 + 3 + 2 = 22` frozen surface keywords at the ADR-067 P-1 knee
+      with `type`/`unit`/`fn`/`decide` strictly disjoint). -/
   minGrammarMdl : Nat
   /-- Minimum irreducible corpus description length `Σ L(p | G)` under an
-      orthogonal surface grammar. -/
+      orthogonal zero-overload surface grammar. -/
   minCorpusMdl : Nat
   /-- Complete space of necessary human-intent dimensions in the domain
       (domain types, invariants, conservation laws, security & port boundaries). -/
@@ -201,8 +210,10 @@ structure PhysicalBounds where
   minOutcomeAlgebra_ge4 : 4 ≤ minOutcomeAlgebra
 
 /-- Universal infinite space of all candidate programming language designs `L`,
-    encoding all eight first-principles engineering objectives (`O1`–`O8`):
-    - `O1`: LL(1) stream lookahead `parseLookahead` and conflict count `ll1Conflicts` (minimize)
+    encoding all eight first-principles engineering objectives (`O1`–`O8`)
+    together with ADR-067 P-1 Zero Cross-Domain Semantic Overload:
+    - `O1`: LL(1) stream lookahead `parseLookahead`, conflict count `ll1Conflicts`,
+      and ADR-067 P-1 cross-domain semantic `overloadCount` (all minimize; `overloadCount = 0`)
     - `O2`: Total MDL `L(G) + Σ L(p | G) = grammarMdl + corpusMdl` (minimize)
     - `O3`: Selective Control `humanControlTax` for mechanical plumbing in Zone A/B (minimize to 0)
     - `O4`: Necessary human `intentCoverage` (maximize up to `B.maxNecessaryIntent`)
@@ -215,6 +226,10 @@ structure UniversalLangDesign where
   parseLookahead : Nat
   /-- O1b: Number of LL(1) FIRST/FIRST or FIRST/FOLLOW grammar conflicts. -/
   ll1Conflicts : Nat
+  /-- O1c (ADR-067 P-1): Number of cross-domain semantic keyword overloads
+      (`0` iff every surface keyword maps to a single orthogonal semantic domain,
+      e.g. `type`/`unit`/`fn`/`decide` strictly disjoint). -/
+  overloadCount : Nat
   /-- O2a: Grammar description length `L(G)` (surface keyword/production entropy). -/
   grammarMdl : Nat
   /-- O2b: Corpus program encoding length `Σ L(p | G)`. -/
@@ -249,6 +264,14 @@ structure UniversalLangDesign where
 /-- Total Minimum Description Length `L(G) + Σ L(p | G)` of a language design. -/
 def UniversalLangDesign.totalMdl (L : UniversalLangDesign) : Nat :=
   L.grammarMdl + L.corpusMdl
+
+/-- ADR-067 P-1 Zero Cross-Domain Semantic Overload predicate (`overloadCount = 0`):
+    no surface keyword is overloaded across two orthogonal semantic domains. -/
+def UniversalLangDesign.zeroCrossDomainOverload (L : UniversalLangDesign) : Prop :=
+  L.overloadCount = 0
+
+/-- Top-level alias for `UniversalLangDesign.zeroCrossDomainOverload`. -/
+abbrev zeroCrossDomainOverload := UniversalLangDesign.zeroCrossDomainOverload
 
 /-- Weak preference relation on boolean architectural guarantees (`true ≥ false`). -/
 def boolGe (a b : Bool) : Prop :=
@@ -311,13 +334,15 @@ structure FeasibleUniverse (B : PhysicalBounds) (L : UniversalLangDesign) : Prop
   law4 : Law4_SelectiveControl_Memory B L
   law5 : Law5_Distributed_CAP_FLP_BFT B L
 
-/-! ## 6. Universal 8-Objective Dominance & Global Pareto Optimality -/
+/-! ## 6. Universal 8-Objective + ADR-067 P-1 Dominance & Global Pareto Optimality -/
 
 /-- `L₁` weakly Pareto-dominates `L₂` iff `L₁` is at least as good as `L₂`
-    across every one of the eight first-principles objectives (`O1`–`O8`). -/
+    across every one of the eight first-principles objectives (`O1`–`O8`),
+    including ADR-067 P-1 cross-domain semantic overload minimization. -/
 structure WeaklyDominates (L₁ L₂ : UniversalLangDesign) : Prop where
   o1_lookahead        : L₁.parseLookahead ≤ L₂.parseLookahead
   o1_conflicts        : L₁.ll1Conflicts ≤ L₂.ll1Conflicts
+  o1_overload         : L₁.overloadCount ≤ L₂.overloadCount
   o2_mdl              : L₁.totalMdl ≤ L₂.totalMdl
   o3_controlTax       : L₁.humanControlTax ≤ L₂.humanControlTax
   o4_intentCoverage   : L₂.intentCoverage ≤ L₁.intentCoverage
@@ -329,10 +354,12 @@ structure WeaklyDominates (L₁ L₂ : UniversalLangDesign) : Prop where
   o8_tcbDecoupled     : boolGe L₁.tcbDecoupled L₂.tcbDecoupled
   o8_evidenceLattice  : boolGe L₁.meetEvidenceLattice L₂.meetEvidenceLattice
 
-/-- `L₁` is strictly better than `L₂` on at least one of the eight objectives. -/
+/-- `L₁` is strictly better than `L₂` on at least one objective (including
+    ADR-067 P-1 `overloadCount`). -/
 def StrictlyBetterOnSomeObjective (L₁ L₂ : UniversalLangDesign) : Prop :=
   L₁.parseLookahead < L₂.parseLookahead ∨
   L₁.ll1Conflicts < L₂.ll1Conflicts ∨
+  L₁.overloadCount < L₂.overloadCount ∨
   L₁.totalMdl < L₂.totalMdl ∨
   L₁.humanControlTax < L₂.humanControlTax ∨
   L₂.intentCoverage < L₁.intentCoverage ∨
@@ -344,7 +371,7 @@ def StrictlyBetterOnSomeObjective (L₁ L₂ : UniversalLangDesign) : Prop :=
   boolGt L₁.tcbDecoupled L₂.tcbDecoupled ∨
   boolGt L₁.meetEvidenceLattice L₂.meetEvidenceLattice
 
-/-- `L₁` strictly Pareto-dominates `L₂` over the universal 8-objective space
+/-- `L₁` strictly Pareto-dominates `L₂` over the universal 8-objective + P-1 space
     iff `L₁` weakly dominates `L₂` and strictly improves at least one objective. -/
 def StrictlyDominates (L₁ L₂ : UniversalLangDesign) : Prop :=
   WeaklyDominates L₁ L₂ ∧ StrictlyBetterOnSomeObjective L₁ L₂
@@ -353,7 +380,8 @@ def StrictlyDominates (L₁ L₂ : UniversalLangDesign) : Prop :=
 theorem strictlyDominates_irrefl (L : UniversalLangDesign) :
     ¬ StrictlyDominates L L := by
   intro ⟨_, hstrict⟩
-  rcases hstrict with h | h | h | h | h | h | h | h | h | h | h | h
+  rcases hstrict with h | h | h | h | h | h | h | h | h | h | h | h | h
+  · exact Nat.lt_irrefl _ h
   · exact Nat.lt_irrefl _ h
   · exact Nat.lt_irrefl _ h
   · exact Nat.lt_irrefl _ h
@@ -374,15 +402,16 @@ def UniversalParetoOptimal (B : PhysicalBounds) (G : UniversalLangDesign) : Prop
   FeasibleUniverse B G ∧
   ∀ L : UniversalLangDesign, FeasibleUniverse B L → ¬ StrictlyDominates L G
 
-/-! ## 7. Gift Surgical Self-Hosting (`14+3+2` + 2-Wall) Universal Optimality -/
+/-! ## 7. Gift ADR-067 P-1 Zero-Overload 22-Keyword Knee + 2-Wall Universal Optimality -/
 
-/-- Canonical universal instantiation of Gift's Surgical Self-Hosting
-    (`14+3+2` frozen LL(1) surface + MVS-2A zero-GC Selective Control +
-    `Outcome4`/CALM/BFT + Wall-1/Wall-2 decoupled proof kernel) at the
-    universal physical bounds `B`. -/
+/-- Canonical universal instantiation of Gift's ADR-067 P-1 Zero-Overload 22-Keyword
+    Knee (`17+3+2 = 22` frozen LL(1) surface with `type`/`unit`/`fn`/`decide` disjoint,
+    `overloadCount = 0`, `ll1Conflicts = 0`, `humanControlTax = 0`, MVS-2A zero-GC,
+    `Outcome4`/CALM/BFT, and Wall-1/Wall-2 decoupled proof kernel) at bounds `B`. -/
 def giftOptimal (B : PhysicalBounds) : UniversalLangDesign where
   parseLookahead      := B.minLookahead
   ll1Conflicts        := 0
+  overloadCount       := 0
   grammarMdl          := B.minGrammarMdl
   corpusMdl           := B.minCorpusMdl
   humanControlTax     := 0
@@ -396,20 +425,25 @@ def giftOptimal (B : PhysicalBounds) : UniversalLangDesign where
   tcbDecoupled        := true
   meetEvidenceLattice := true
 
-/-- Canonical physical bounds witness for Gift's Surgical Self-Hosting
-    (`LL(1)` lookahead `1`, `14 + 3 + 2 = 19` frozen surface keywords,
-    `Outcome4` cardinality `4`). -/
+/-- Canonical physical bounds witness for Gift's ADR-067 P-1 zero-overload
+    22-keyword knee (`LL(1)` lookahead `1`, `17 + 3 + 2 = 22` frozen surface
+    keywords with `type`/`unit`/`fn`/`decide` disjoint, `Outcome4` cardinality `4`). -/
 def giftSurgicalBounds
     (corpusMdl maxIntent wall2Tcb : Nat) (hTcb : 1 ≤ wall2Tcb) : PhysicalBounds where
   minLookahead          := 1
   minLookahead_pos      := Nat.le_refl 1
-  minGrammarMdl         := 19
+  minGrammarMdl         := 22
   minCorpusMdl          := corpusMdl
   maxNecessaryIntent    := maxIntent
   minWall2Tcb           := wall2Tcb
   minWall2Tcb_pos       := hTcb
   minOutcomeAlgebra     := 4
   minOutcomeAlgebra_ge4 := Nat.le_refl 4
+
+/-- `giftOptimal B` satisfies ADR-067 P-1 Zero Cross-Domain Semantic Overload
+    (`overloadCount = 0`) for every `B : PhysicalBounds`. -/
+theorem giftOptimal_zeroCrossDomainOverload (B : PhysicalBounds) :
+    zeroCrossDomainOverload (giftOptimal B) := rfl
 
 /-- **Theorem 1 (Universal Feasibility)**: `giftOptimal B` satisfies all five
     mathematical and physical feasibility laws for every `B : PhysicalBounds`. -/
@@ -422,13 +456,14 @@ theorem giftOptimal_universal_feasible (B : PhysicalBounds) :
   law5 := ⟨Nat.le_refl _, rfl⟩
 
 /-- `giftOptimal B` weakly dominates every feasible language design `L` across
-    all eight first-principles objectives (`O1`–`O8`). -/
+    all eight first-principles objectives (`O1`–`O8`) and ADR-067 P-1. -/
 theorem giftOptimal_weakly_dominates_all_feasible
     (B : PhysicalBounds) (L : UniversalLangDesign)
     (hfeas : FeasibleUniverse B L) :
     WeaklyDominates (giftOptimal B) L where
   o1_lookahead        := hfeas.law2.1
   o1_conflicts        := Nat.zero_le _
+  o1_overload         := Nat.zero_le _
   o2_mdl              := hfeas.law2.2
   o3_controlTax       := Nat.zero_le _
   o4_intentCoverage   := hfeas.law4.1
@@ -449,8 +484,9 @@ theorem giftOptimal_no_feasible_dominator
     (hfeas : FeasibleUniverse B L) :
     ¬ StrictlyDominates L (giftOptimal B) := by
   intro ⟨_, hstrict⟩
-  rcases hstrict with h | h | h | h | h | h | h | h | h | h | h | h
+  rcases hstrict with h | h | h | h | h | h | h | h | h | h | h | h | h
   · exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le h hfeas.law2.1)
+  · exact Nat.not_lt_zero _ h
   · exact Nat.not_lt_zero _ h
   · exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le h hfeas.law2.2)
   · exact Nat.not_lt_zero _ h
@@ -470,40 +506,99 @@ theorem giftOptimal_universal_pareto_optimal (B : PhysicalBounds) :
     UniversalParetoOptimal B (giftOptimal B) :=
   ⟨giftOptimal_universal_feasible B, giftOptimal_no_feasible_dominator B⟩
 
-/-! ## 8. Structural Dominance over Bloated 28-Keyword & Unfactored v2.4 Surfaces -/
+/-! ## 8. Structural Dominance over Overloaded 19-kw, Bloated 28-kw, & Unfactored v2.4 Surfaces -/
 
-/-- **Theorem 4 (Structural MDL Dominance over 28-Keyword Bloated Surfaces)**:
-    Under Gift's Surgical Self-Hosting `14+3+2 = 19` keyword grammar bound,
+/-- **Theorem 4a (ADR-067 P-1 Structural Dominance over Overloaded 19-Keyword Surfaces)**:
+    Under Gift's P-1 zero-overload 22-keyword knee (`B.minGrammarMdl = 22`,
+    `type`/`unit`/`fn`/`decide` disjoint, `overloadCount = 0`), every feasible
+    overloaded 19-keyword surface `L` (`L.grammarMdl ≤ 19` with cross-domain
+    semantic overload `1 ≤ L.overloadCount`, such as overloading `unit` across
+    SI dimensions/records/ADTs/entities and `decide` across functions/holes):
+    1. is strictly Pareto-dominated by `giftOptimal B` on ADR-067 P-1
+       (`0 = (giftOptimal B).overloadCount < L.overloadCount`), and
+    2. pays a strictly higher corpus description length penalty
+       (`B.minCorpusMdl + 3 ≤ L.corpusMdl`) to satisfy the MDL entropy floor. -/
+theorem giftOptimal_dominates_overloaded_19kw
+    (B : PhysicalBounds) (L : UniversalLangDesign)
+    (hfeas : FeasibleUniverse B L)
+    (h22 : B.minGrammarMdl = 22)
+    (h19 : L.grammarMdl ≤ 19)
+    (hoverload : 1 ≤ L.overloadCount) :
+    StrictlyDominates (giftOptimal B) L ∧ B.minCorpusMdl + 3 ≤ L.corpusMdl := by
+  refine ⟨⟨giftOptimal_weakly_dominates_all_feasible B L hfeas, ?_⟩, ?_⟩
+  · have hov_lt : (giftOptimal B).overloadCount < L.overloadCount :=
+      Nat.lt_of_lt_of_le (by decide : 0 < 1) hoverload
+    exact Or.inr (Or.inr (Or.inl hov_lt))
+  · have hmdl : B.minGrammarMdl + B.minCorpusMdl ≤ L.grammarMdl + L.corpusMdl :=
+      hfeas.law2.2
+    rw [h22] at hmdl
+    omega
+
+/-- Corollary: no feasible overloaded 19-keyword surface lies on the universal
+    Pareto frontier under the ADR-067 P-1 22-keyword knee. -/
+theorem overloaded_19kw_not_universal_pareto_optimal
+    (B : PhysicalBounds) (L : UniversalLangDesign)
+    (h22 : B.minGrammarMdl = 22)
+    (h19 : L.grammarMdl ≤ 19)
+    (hoverload : 1 ≤ L.overloadCount) :
+    ¬ UniversalParetoOptimal B L := by
+  intro ⟨hfeas, hundom⟩
+  exact hundom (giftOptimal B) (giftOptimal_universal_feasible B)
+    (giftOptimal_dominates_overloaded_19kw B L hfeas h22 h19 hoverload).1
+
+/-- **Theorem 4b (Structural MDL Dominance over 28-Keyword Bloated Surfaces)**:
+    Under Gift's ADR-067 P-1 zero-overload 22-keyword knee (`B.minGrammarMdl = 22`),
     every feasible language design `L` that expands the surface vocabulary to
-    `≥ 28` keywords without compressing corpus description length below
-    `B.minCorpusMdl` is strictly Pareto-dominated by `giftOptimal B` on total
-    MDL `L(G) + Σ L(p | G)`. -/
+    `≥ 28` keywords (e.g. `pub`/`let`/`var` MDL waste) without compressing corpus
+    description length below `B.minCorpusMdl` is strictly Pareto-dominated by
+    `giftOptimal B` on total MDL `L(G) + Σ L(p | G)`. -/
 theorem giftOptimal_dominates_bloated_28kw
     (B : PhysicalBounds) (L : UniversalLangDesign)
     (hfeas : FeasibleUniverse B L)
-    (h19 : B.minGrammarMdl = 19)
+    (h22 : B.minGrammarMdl = 22)
     (h28 : 28 ≤ L.grammarMdl)
     (hcorpus : B.minCorpusMdl ≤ L.corpusMdl) :
     StrictlyDominates (giftOptimal B) L := by
   refine ⟨giftOptimal_weakly_dominates_all_feasible B L hfeas, ?_⟩
   have hgram_lt : B.minGrammarMdl < L.grammarMdl := by
-    rw [h19]
-    exact Nat.lt_of_lt_of_le (by decide : 19 < 28) h28
+    rw [h22]
+    exact Nat.lt_of_lt_of_le (by decide : 22 < 28) h28
   have hmdl_lt : (giftOptimal B).totalMdl < L.totalMdl :=
     Nat.add_lt_add_of_lt_of_le hgram_lt hcorpus
-  exact Or.inr (Or.inr (Or.inl hmdl_lt))
+  exact Or.inr (Or.inr (Or.inr (Or.inl hmdl_lt)))
 
 /-- Corollary: no feasible bloated 28-keyword design lies on the universal
-    Pareto frontier under the `14+3+2 = 19` Surgical Self-Hosting bound. -/
+    Pareto frontier under the ADR-067 P-1 22-keyword knee. -/
 theorem bloated_28kw_not_universal_pareto_optimal
     (B : PhysicalBounds) (L : UniversalLangDesign)
-    (h19 : B.minGrammarMdl = 19)
+    (h22 : B.minGrammarMdl = 22)
     (h28 : 28 ≤ L.grammarMdl)
     (hcorpus : B.minCorpusMdl ≤ L.corpusMdl) :
     ¬ UniversalParetoOptimal B L := by
   intro ⟨hfeas, hundom⟩
   exact hundom (giftOptimal B) (giftOptimal_universal_feasible B)
-    (giftOptimal_dominates_bloated_28kw B L hfeas h19 h28 hcorpus)
+    (giftOptimal_dominates_bloated_28kw B L hfeas h22 h28 hcorpus)
+
+/-- **Theorem 4c (Two-Sided P-1 Knee Dominance)**:
+    At the ADR-067 P-1 zero-overload 22-keyword knee (`type`/`unit`/`fn`/`decide`
+    disjoint), `giftOptimal B` satisfies `zeroCrossDomainOverload` and strictly
+    Pareto-dominates BOTH overloaded 19-keyword surfaces AND bloated 28-keyword
+    surfaces (`pub`/`let`/`var` MDL waste). -/
+theorem giftOptimal_dominates_both_overloaded_19kw_and_bloated_28kw
+    (B : PhysicalBounds) (L₁ L₂ : UniversalLangDesign)
+    (h22 : B.minGrammarMdl = 22)
+    (hfeas₁ : FeasibleUniverse B L₁)
+    (h19 : L₁.grammarMdl ≤ 19)
+    (hoverload : 1 ≤ L₁.overloadCount)
+    (hfeas₂ : FeasibleUniverse B L₂)
+    (h28 : 28 ≤ L₂.grammarMdl)
+    (hcorpus₂ : B.minCorpusMdl ≤ L₂.corpusMdl) :
+    zeroCrossDomainOverload (giftOptimal B) ∧
+    StrictlyDominates (giftOptimal B) L₁ ∧
+    StrictlyDominates (giftOptimal B) L₂ :=
+  ⟨rfl,
+   (giftOptimal_dominates_overloaded_19kw B L₁ hfeas₁ h22 h19 hoverload).1,
+   giftOptimal_dominates_bloated_28kw B L₂ hfeas₂ h22 h28 hcorpus₂⟩
 
 /-- **Theorem 5 (Structural LL(1) Dominance over Unfactored v2.4 Surfaces)**:
     Every feasible language design `L` with an unfactored surface grammar

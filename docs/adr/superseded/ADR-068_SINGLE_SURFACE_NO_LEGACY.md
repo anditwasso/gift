@@ -47,21 +47,21 @@ axis: Single-Surface-No-Legacy
 ## 3. 终态的架构约束
 
 1. **唯一管线**：`unified_lexer` → `unified_cst` → `unified_direct_lower` → `emit_rust0`；任何第二条解析路径视为架构债。
-2. **单一表层**：[`docs/spec/M2_SYNTAX_CST_FMT.md`](../spec/M2_SYNTAX_CST_FMT.md) 与 `ADR-071`（`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）构成表层语法的权威定义；`SPEC-M1` 的封禁表（`fn`/`let`/`module`/`@`/`;`/`:` 缩进/手写位宽/尾随闭包）在终态由**词法级拒绝**实现，而非“解析后降级”。
+2. **单一表层**：[`docs/spec/M2_SYNTAX_CST_FMT.md`](../../spec/M2_SYNTAX_CST_FMT.md) 与 `ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）构成表层语法的权威定义；`SPEC-M1` 的封禁表（`fn`/`let`/`module`/`@`/`;`/`:` 缩进/手写位宽/尾随闭包）在终态由**词法级拒绝**实现，而非“解析后降级”。
 3. **负例的身份**：验证“旧表面被拒绝”的测试在终态仍然存在，但其断言对象从“降级后可运行”改为“词法/句法阶段直接拒绝”，并统一指向词法封禁族（如 `E-LEX-NO-FN-KW`、`E-LEX-NO-MODULE-KW`、`E-LEX-NO-MANUAL-BITWIDTH`）。
 4. **删除的证据义务**：每次删除前须给出反事实——被删对象是否有独立价值、真实消费者、失败恢复成本；删除后须以 `docs-sync --verify-ssot`、`scripts/check_ssot.py` 与全量套件回读。
 
 ## 4. 与既有裁决及 `ADR-071` 的关系
 
-- 本 ADR 裁决**实现层面允许存在几套解析路径**，表层语法由 `SPEC-M2`、`ADR-063`/`ADR-064`/`ADR-066`/`ADR-067` 确立，并由 **`ADR-071`（`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）在规范层面完成单一极简正交表层、16 格证明闭环与 `GAP-01..03` 的正式收口**。
+- 本 ADR 裁决**实现层面允许存在几套解析路径**，表层语法由 `SPEC-M2`、`ADR-063`/`ADR-064`/`ADR-066`/`ADR-067` 确立，并由 **`ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）在规范层面完成单一极简正交表层、16 格证明闭环与 `GAP-01..03` 的正式收口**。
 - `ADR-067` §2.2/§2.3/§2.4 已否决的双模式 `:`、尾随闭包、手写位宽，在本 ADR 的终态下由词法拒绝兜底，不再需要“降级后报错”的中间态。
 
 ## 5. 已知语言级缺口（规范层已由 `ADR-071` 闭合，实现贯通追踪表）
 
-本节登记“规范层已由 `ADR-071`（`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）正式闭合、编译器主干实现尚待全链路贯通”的条目。在对应实现接线完成并通过集成测试验证前，**发布说明与对外陈述不得声称运行时已具备该能力**：
+本节登记“规范层已由 `ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）正式闭合、编译器主干实现尚待全链路贯通”的条目。在对应实现接线完成并通过集成测试验证前，**发布说明与对外陈述不得声称运行时已具备该能力**：
 
 | 编号 | 缺口 | 规范层闭环状态 | 实现现状证据与接通所需的贯通改动 |
 | :---: | :--- | :--- | :--- |
-| **GAP-01** | 量纲数值（`100USD`、`10.50d`）表层入口 | **规范已闭合**（`ADR-071`：`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`） | 原生词法器当前仅产出 `IntLit`/`FloatLit`/`DurationLit`（后缀 `ns/us/ms/s/m`）；`HirType` 仅有 `Int`/`Float`/`Duration`；`decimal_units_lowering.rs` 的 `UnitDim`/`QuantityType`/`SurfaceQtyExpr`→`ErasedI128Expr` 尚无表层入口。接通需完成：词法加单位后缀 → `CstType`/`HirType` 加 `Decimal<C, scale>` → 发射 `i128` + 标度对齐的 checked 运算 → `v27_interp` 同步 → 新增义务（同名单位才可加减比较、标度必须对齐）。`examples/basics/` 中的金额当前为 `Int`，属迁移过渡现状 |
-| **GAP-02** | 原生管线 HIR 类型检查器接线 | **规范已闭合**（`ADR-071`：`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`） | `cmd_check` 当前仅执行 lex→parse→lower；`v27_final_paradigm_checker` 具备独立 AST 与 `E-PAR-*`/`E-TYP-*` 族，但尚未接入 HIR。接通需增加 HIR→检查器适配层；当前以各阶段降级期义务（操作数相容、未知类型名、未绑定变量、空集合歧义、非穷尽匹配）兜底覆盖常见错误 |
-| **GAP-03** | 多文件模块装配层接线 | **规范已闭合**（`ADR-071`：`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md` 与 [`SPEC-M3`](../spec/M3_SCOPE_MODULE_EDITION.md) §2） | 原生顶层项当前仅含 `unit`/`port`/`decide`/不变式/`bind`；`examples/workspaces/vault_ledger` 的多文件结构在原生管线尚待接入文件即模块与 `gift.toml` 工作区装配层；在此之前多文件示例保留为兼容夹具 |
+| **GAP-01** | 量纲数值（`100USD`、`10.50d`）表层入口 | **规范已闭合**（`ADR-071`：`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`） | 原生词法器当前仅产出 `IntLit`/`FloatLit`/`DurationLit`（后缀 `ns/us/ms/s/m`）；`HirType` 仅有 `Int`/`Float`/`Duration`；`decimal_units_lowering.rs` 的 `UnitDim`/`QuantityType`/`SurfaceQtyExpr`→`ErasedI128Expr` 尚无表层入口。接通需完成：词法加单位后缀 → `CstType`/`HirType` 加 `Decimal<C, scale>` → 发射 `i128` + 标度对齐的 checked 运算 → `v27_interp` 同步 → 新增义务（同名单位才可加减比较、标度必须对齐）。`examples/basics/` 中的金额当前为 `Int`，属迁移过渡现状 |
+| **GAP-02** | 原生管线 HIR 类型检查器接线 | **规范已闭合**（`ADR-071`：`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`） | `cmd_check` 当前仅执行 lex→parse→lower；`v27_final_paradigm_checker` 具备独立 AST 与 `E-PAR-*`/`E-TYP-*` 族，但尚未接入 HIR。接通需增加 HIR→检查器适配层；当前以各阶段降级期义务（操作数相容、未知类型名、未绑定变量、空集合歧义、非穷尽匹配）兜底覆盖常见错误 |
+| **GAP-03** | 多文件模块装配层接线 | **规范已闭合**（`ADR-071`：`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md` 与 [`SPEC-M3`](../../spec/M3_SCOPE_MODULE_EDITION.md) §2） | 原生顶层项当前仅含 `unit`/`port`/`decide`/不变式/`bind`；`examples/workspaces/vault_ledger` 的多文件结构在原生管线尚待接入文件即模块与 `gift.toml` 工作区装配层；在此之前多文件示例保留为兼容夹具 |

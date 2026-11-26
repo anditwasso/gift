@@ -1,27 +1,27 @@
-// Self-Host Crucible #6: Risk Rule Engine (14+3+2 Surgical Self-Hosting Syntax)
-// Demonstrates: real non-vacuous reentrancy & penalty invariants inside `unit RiskEngine`,
+// Self-Host Crucible #6: Risk Rule Engine (P-1 Zero-Overload 22-Keyword Self-Hosting Syntax)
+// Demonstrates: real non-vacuous reentrancy & penalty invariants inside `type RiskEngine`,
 // algebraic `Verdict`, `SanctionTier`, `RiskRule`, and `RiskError` sum types (zero string tags),
-// linear `GuardLease` bound with `bind`, `when` branch & match guards, `within` Zone C timeouts, `Outcome<T, E>`.
+// linear `GuardLease` bound with `bind`, `fn`, `when` branch & match guards, `within` Zone C timeouts, `Outcome<T, E>`.
 
-unit Verdict =
+type Verdict =
   | Allow
   | Review(reason: Text)
   | Escalate(reason: Text)
   | Block(reason: Text)
 
-unit SanctionTier =
+type SanctionTier =
   | Clear
   | Watchlist
   | HardBlock
 
-unit RiskRule =
+type RiskRule =
   | Aml
   | Kyc
   | Sanction
   | Velocity
   | Custom(weight: Int)
 
-unit RiskError =
+type RiskError =
   | ReentrantEvaluation(depth: Int)
   | GuardLocked
   | InvalidAmount(amount: Int)
@@ -29,7 +29,7 @@ unit RiskError =
   | ScoreLimitExceeded(score: Int, limit: Int)
   | OracleFailed(reason: Text)
 
-unit RiskContext(
+type RiskContext(
   account_id: Text,
   tx_amount: Int,
   base_score: Int,
@@ -37,7 +37,7 @@ unit RiskContext(
   always tx_amount > 0 && base_score >= 0
 }
 
-unit RuleVerdict(
+type RuleVerdict(
   account_id: Text,
   verdict: Verdict,
   penalty: Int,
@@ -46,7 +46,7 @@ unit RuleVerdict(
   always penalty >= 0
 }
 
-unit GuardLease(
+type GuardLease(
   account_id: Text,
   depth: Int,
 ) {
@@ -54,16 +54,16 @@ unit GuardLease(
 }
 
 port RiskOracle {
-  decide fetch_risk_score(account_id: Text) -> Outcome<Int, RiskError>
-  decide query_sanction_tier(account_id: Text) -> Outcome<SanctionTier, RiskError>
-  decide record_decision(
+  fn fetch_risk_score(account_id: Text) -> Outcome<Int, RiskError>
+  fn query_sanction_tier(account_id: Text) -> Outcome<SanctionTier, RiskError>
+  fn record_decision(
     account_id: Text,
     verdict: Verdict,
     penalty: Int,
   ) -> Outcome<(), RiskError>
 }
 
-unit RiskEngine {
+type RiskEngine {
   reentrancy_depth: Int = 0
   locked: Bool = false
   last_penalty: Int = 0
@@ -76,7 +76,7 @@ unit RiskEngine {
   keep evaluations >= old(evaluations)
   never reentrancy_depth > 1
 
-  decide _acquire_guard(account_id: Text) -> Outcome<GuardLease, RiskError> {
+  fn _acquire_guard(account_id: Text) -> Outcome<GuardLease, RiskError> {
     check reentrancy_depth == 0 else {
       Err(.ReentrantEvaluation(depth: reentrancy_depth))?
     }
@@ -86,12 +86,12 @@ unit RiskEngine {
     Ok(GuardLease(account_id: account_id, depth: reentrancy_depth))
   }
 
-  decide _release_guard(guard: GuardLease) {
+  fn _release_guard(guard: GuardLease) {
     reentrancy_depth -= guard.depth
     locked <- false
   }
 
-  decide _score_penalty(score: Int) -> Int {
+  fn _score_penalty(score: Int) -> Int {
     when score >= 90 {
       70
     } else when score >= 75 {
@@ -103,7 +103,7 @@ unit RiskEngine {
     }
   }
 
-  decide _classify_verdict(penalty: Int, tier: SanctionTier) -> Verdict {
+  fn _classify_verdict(penalty: Int, tier: SanctionTier) -> Verdict {
     match tier {
       .HardBlock => .Block(reason: "sanction_hard_block")
       _ when penalty >= 80 => .Block(reason: "policy_hard_block")
@@ -114,7 +114,7 @@ unit RiskEngine {
     }
   }
 
-  decide evaluate_risk_rules(
+  fn evaluate_risk_rules(
     ctx: RiskContext,
     rules: List<RiskRule>,
     score_limit: Int,

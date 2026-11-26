@@ -2,7 +2,7 @@
 """Permanent SSOT and public-release hygiene checker for the Gift monorepo.
 
 Zero external dependencies (Python 3.8+ standard library only).
-Exits 0 if and only if all 9 checks pass; exits 1 otherwise.
+Exits 0 if and only if all 13 checks pass; exits 1 otherwise.
 """
 
 from __future__ import annotations
@@ -47,6 +47,15 @@ BANNED_PROSE_TERMS: Tuple[str, ...] = (
 LLM_OWNER_REL = "docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md"
 THEORY_OWNER_REL = "docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md"
 FINAL_SPEC_H2 = "## 知识图谱关联边"
+
+REQUIRED_AGENT_SKILLS: Tuple[str, ...] = (
+    "gift-compiler-dev",
+    "gift-lean-proofs",
+    "gift-spec-ssot",
+    "gift-release-hygiene",
+    "gift-language-author",
+    "gift-info-architecture-ssot",
+)
 
 RE_STALE_CRATE_COUNT = re.compile(r"\b12-?[Cc]rate")
 RE_RETIRED_CRATE = re.compile(r"gift-author-kernel", re.IGNORECASE)
@@ -261,6 +270,7 @@ def check_4_no_duplicate_concept_tables(root: Path) -> CheckResult:
 
 RE_DRIVE_LEAK = re.compile(r"(?<![A-Za-z0-9_])([A-Z]:[/\\][^\s]|/mnt/[a-z]/|/home/[A-Za-z0-9_.-]+|/Users/[A-Za-z0-9_.-]+|/working_dir/)")
 
+
 def check_5_zero_local_path_leaks(root: Path) -> CheckResult:
     name = "Zero Local Machine Path Leaks (incl. C:\\ / D:\\ / /mnt/)"
     violations: List[str] = []
@@ -359,33 +369,65 @@ def check_10_examples_tests_separation(root: Path) -> CheckResult:
 def check_11_tree_hierarchy_and_skills(root: Path) -> CheckResult:
     name = "Domain Tree Anti-Flatness & In-Repo Agent Skills"
     violations: List[str] = []
+    flat_issues = 0
     for crate in ("gift-v1-frontend", "gift-runtime-ledger", "gift-cli"):
         flat_rs = [p.name for p in (root / "crates" / crate / "src").glob("*.rs") if p.name not in ("lib.rs", "main.rs")]
         if flat_rs:
+            flat_issues += 1
             violations.append(f"crates/{crate}/src/ has flat .rs files: {flat_rs[:5]}")
     flat_lean = [p.name for p in (root / "proofs/lean4").glob("Gift*.lean") if p.name != "Gift.lean"]
     if flat_lean:
+        flat_issues += 1
         violations.append(f"proofs/lean4/ has flat Gift*.lean files: {flat_lean[:5]}")
-    for sk in ("gift-compiler-dev", "gift-lean-proofs", "gift-spec-ssot", "gift-release-hygiene", "gift-language-author"):
-        if not (root / ".agents/skills" / sk / "SKILL.md").is_file():
+    present_skills = 0
+    for sk in REQUIRED_AGENT_SKILLS:
+        if (root / ".agents/skills" / sk / "SKILL.md").is_file():
+            present_skills += 1
+        else:
             violations.append(f"missing in-repo skill: .agents/skills/{sk}/SKILL.md")
-    return CheckResult(11, name, not violations, f"0 flat-file sprawl, 5/5 in-repo skills present ({len(violations)} issues)", violations)
-
+    total_skills = len(REQUIRED_AGENT_SKILLS)
+    return CheckResult(
+        11,
+        name,
+        not violations,
+        f"{flat_issues} flat-file sprawl, {present_skills}/{total_skills} in-repo skills present ({len(violations)} issues)",
+        violations,
+    )
 
 
 def check_12_diataxis_generated_and_single_test_bin(root: Path) -> CheckResult:
-    name = "Diataxis Docs, Generated/Contracts Isolation & Single CLI Test Binary"
+    name = "Orthogonal 4-Layer Docs, Generated Snapshot, ADR Superseded & Single CLI Test Binary"
     violations: List[str] = []
-    for req in ("docs/architecture", "docs/reference", "docs/guides", "docs/governance", "docs/generated", "contracts", "justfile", "crates/gift-cli/tests/integration/main.rs"):
+    for req in (
+        "docs/architecture",
+        "docs/reference",
+        "docs/guides",
+        "docs/governance",
+        "docs/generated",
+        "contracts",
+        "justfile",
+        "crates/gift-cli/tests/integration/main.rs",
+    ):
         if not (root / req).exists():
             violations.append(f"missing required path: {req}")
+    if not (root / "docs/generated/SSOT_METRICS_SNAPSHOT.md").is_file():
+        violations.append("missing required file: docs/generated/SSOT_METRICS_SNAPSHOT.md")
+    if not (root / "docs/adr/superseded").is_dir():
+        violations.append("missing required directory: docs/adr/superseded/")
     for forbidden in ("docs/engineering", "docs/spec/ref/grammar_44.ebnf", "docs/generated/atlas/engineering_graphs.html"):
         if (root / forbidden).exists():
             violations.append(f"forbidden legacy/monolith path present: {forbidden}")
     flat_gates = list((root / "crates/gift-cli/tests").glob("gate*.rs"))
     if flat_gates:
         violations.append(f"unmerged flat CLI gate test binaries: {[p.name for p in flat_gates[:5]]}")
-    return CheckResult(12, name, not violations, f"Diataxis + docs/generated + contracts + 1 CLI test bin ({len(violations)} issues)", violations)
+    return CheckResult(
+        12,
+        name,
+        not violations,
+        f"4-Layer Diataxis + SSOT_METRICS_SNAPSHOT + adr/superseded + contracts + 1 CLI test bin ({len(violations)} issues)",
+        violations,
+    )
+
 
 def check_13_module_hygiene_and_main_budget(root: Path) -> CheckResult:
     name = "Module Naming Hygiene, Domain Test Names & Slim CLI main.rs"
@@ -406,6 +448,7 @@ def check_13_module_hygiene_and_main_budget(root: Path) -> CheckResult:
     if main_lines > 400:
         violations.append(f"crates/gift-cli/src/main.rs too large ({main_lines}L > 400L)")
     return CheckResult(13, name, not violations, f"main.rs={main_lines}L, 0 gate* names, 0 colliding suffixes ({len(violations)} issues)", violations)
+
 
 def main() -> int:
     root = Path(__file__).resolve().parent.parent

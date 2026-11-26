@@ -37,4 +37,4 @@ axis: Zero-Residue-Dev-Readiness
 
 工作区收敛为 **11 个现役纯 Rust 2024 Crate**（全部 `#![forbid(unsafe_code)]`、100% 活跃源码 `@spec(...)` 覆盖、全仓 0 非 ASCII 路径、57 个 Lean `4.36.0` 模块 0 `sorry`），与 [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)（`N-10`）及根目录 [`Cargo.toml`](../../Cargo.toml) 完全一致，正式进入编译器主干开发阶段。
 
-- **v1.0 统一表层与 16 格封闭证明后续承接**：在 `ADR-070` 确立的 11-Crate 零残留基线之上，由 **`ADR-071`（`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）** 作为统一 v1.0 极简正交表层、单一 `Outcome4<T, E>` 恢复格与 16 格封闭证明收敛的正式后继决策，规范层闭合 [`ADR-068`](ADR-068_SINGLE_SURFACE_NO_LEGACY.md) §5 登记的 `GAP-01..03`，指导后续按 [`ADR-068`](ADR-068_SINGLE_SURFACE_NO_LEGACY.md) P2–P3 完成剩余兼容用例迁移与唯一主干归一。
+- **v1.0 统一表层与 16 格封闭证明后续承接**：在 `ADR-070` 确立的 11-Crate 零残留基线之上，由 **`ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）** 作为统一 v1.0 极简正交表层、单一 `Outcome4<T, E>` 恢复格与 16 格封闭证明收敛的正式后继决策，规范层闭合 [`ADR-068`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) §5 登记的 `GAP-01..03`，指导后续按 [`ADR-068`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) P2–P3 完成剩余兼容用例迁移与唯一主干归一。

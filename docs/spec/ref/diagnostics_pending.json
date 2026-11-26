@@ -116,7 +116,7 @@
       "code": "E-IR-LEGACY-REQUIRES-FLAG",
       "owner_spec": "SPEC-M4",
       "declared_in": [
-        "docs/adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md",
+        "docs/adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md",
         "docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md"
       ],
       "reason": "ADR 裁决引用的诊断，源码尚未实现"

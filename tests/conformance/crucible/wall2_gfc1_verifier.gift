@@ -1,20 +1,20 @@
-// Self-Host Crucible #1: Wall 2 `GFC1 v2` Proof DAG Verifier (14+3+2 Surgical Self-Hosting Syntax)
-// Demonstrates: Zone A bounded `for`, algebraic error & rule sum types under `unit`, `when` match guard,
-// `Outcome<T, E>` with `Err(...)? : Never` early-exit, `bind` local accumulator, zero-`unsafe` bounds.
+// Self-Host Crucible #1: Wall 2 `GFC1 v2` Proof DAG Verifier (P-1 Zero-Overload 22-Keyword Self-Hosting Syntax)
+// Demonstrates: Zone A bounded `for`, algebraic error & rule sum types under `type`, `fn`,
+// `when` match guard, `Outcome<T, E>` with `Err(...)? : Never` early-exit, `bind` local accumulator, zero-`unsafe` bounds.
 
-unit GfcRule =
+type GfcRule =
   | Axiom
   | EqRefl
   | LinearConserve(lhs: Int, rhs: Int)
   | TrustHole
 
-unit GfcVerifyError =
+type GfcVerifyError =
   | NonTopoId(step_id: Int, expected: Int)
   | CycleOrOobDep(dep: Int, step_id: Int)
   | TrustHoleForbidden(step_id: Int)
   | InvalidConserveRef(lhs: Int, rhs: Int, step_id: Int)
 
-unit GfcStep(
+type GfcStep(
   id: Int,
   rule: GfcRule,
   deps: List<Int>,
@@ -22,12 +22,12 @@ unit GfcStep(
   always id >= 0
 }
 
-unit GfcProofDag {
+type GfcProofDag {
   steps: List<GfcStep>
 
   always steps.len() <= 65536
 
-  decide _check_step(i: Int, step: GfcStep) -> Outcome<(), GfcVerifyError> {
+  fn _check_step(i: Int, step: GfcStep) -> Outcome<(), GfcVerifyError> {
     check step.id == i else {
       Err(.NonTopoId(step_id: step.id, expected: i))?
     }
@@ -39,7 +39,7 @@ unit GfcProofDag {
     Ok(())
   }
 
-  decide verify_gfc1() -> Outcome<Int, GfcVerifyError> {
+  fn verify_gfc1() -> Outcome<Int, GfcVerifyError> {
     bind verified = 0
     for (i, step) in steps.indexed() {
       _check_step(i, step)?

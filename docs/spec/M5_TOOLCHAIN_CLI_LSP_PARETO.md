@@ -17,8 +17,8 @@ covers_goals: [G-08, G-13, G-17, G-18, G-20]
 
 ### 1.1 单一统一表层（`ADR-071`）与单主干管线
 
-- 依据 `ADR-071` 与 [`ADR-068`](../adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)，Gift 废除历史双表层 `detect_surface` 分派裂隙：全部主命令（`check`、`build`、`run`、`fmt`、`lsp`、`test`、`docs-sync`、`migrate`、`pareto`）无条件进入**唯一统一单表层前端管线**，不再按首词元分流为两套平行前端。
-- 旧版 30 关键字表层（`fn` / `module` / `let` / `+?` 等）由唯一拒绝码 `E-MIG-LEGACY-SURFACE-REMOVED` 静态拒收，不设任何放行开关（参见 [`ADR-068`](../adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)）。
+- 依据 `ADR-071` 与 [`ADR-068`](../adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)，Gift 废除历史双表层 `detect_surface` 分派裂隙：全部主命令（`check`、`build`、`run`、`fmt`、`lsp`、`test`、`docs-sync`、`migrate`、`pareto`）无条件进入**唯一统一单表层前端管线**，不再按首词元分流为两套平行前端。
+- 旧版 30 关键字表层（`fn` / `module` / `let` / `+?` 等）由唯一拒绝码 `E-MIG-LEGACY-SURFACE-REMOVED` 静态拒收，不设任何放行开关（参见 [`ADR-068`](../adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)）。
 - **单主干收敛边界**：`tests/conformance/crucible/` 下全部 6 份自举与一致性模块统一以 `ADR-071` 单一表层作为唯一规范输入基准；不再维护任何双表层兼容分支或隐式回退路径。
 
 ### 1.2 结构化诊断、`decide("reason")` 有类型洞与接口压缩摘要
@@ -74,7 +74,7 @@ covers_goals: [G-08, G-13, G-17, G-18, G-20]
 
 - `[depends_on]` $\to$ [SPEC-00 总纲与宪法数值](./00_CONSTITUTION_AND_NUMBERS.md)
 - `[depends_on]` $\to$ [SPEC-M4 静态语义与证明层](./M4_SEMANTICS_TYPES_PROOFS.md)
-- `[realizes]` $\to$ [ADR-061 统一 CLI 与 LSP 内嵌提示](../adr/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md)
+- `[realizes]` $\to$ [ADR-061 统一 CLI 与 LSP 内嵌提示](../adr/superseded/ADR-061_FE06_FE07_UNIFIED_CLI_LSP_INLAY_HINTS.md)
 - `[realizes]` $\to$ [ADR-062 知识图谱 BLAKE3 投影](../adr/ADR-062_KNOWLEDGE_GRAPH_BLAKE3_SSOT_PROJECTION.md)
-- `[realizes]` $\to$ [ADR-068 单一表层无历史兼容](../adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)
+- `[realizes]` $\to$ [ADR-068 单一表层无历史兼容](../adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)
 - `[references]` $\to$ [CLI 参考手册](../reference/CLI_REFERENCE.md)

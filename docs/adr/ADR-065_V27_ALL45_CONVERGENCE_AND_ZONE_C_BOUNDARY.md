@@ -25,7 +25,7 @@ related:
 
 - **状态**：`已采纳（Gen 6 架构收敛基线；v1.0 统一表层语法与 Outcome4 格由 ADR-071 正式承接）`
 - **日期**：2026-11-26（2026-11-27 对齐 11-Crate 基线、零 `@` 词法表面与 `ADR-071` 谱系）
-- **后续承接**：统一 v1.0 极简正交表层、单一 `Outcome4<T, E>` 恢复格与 16 格封闭证明收敛见 `ADR-071`（`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）
+- **后续承接**：统一 v1.0 极简正交表层、单一 `Outcome4<T, E>` 恢复格与 16 格封闭证明收敛见 `ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）
 
 ## 1. 背景与决策动因（Context）
 
@@ -38,7 +38,7 @@ related:
 5. **前后端契约漂移与过度造轮子风险**：客户端需要同源校验、乐观并发防重提与增量状态投影，但 Gift 不应重造 CSS、DOM 或视图框架。
 6. **双语言控制面运维割裂**：遗留 TypeScript 控制面导致工具链依赖 Node/TS 运行时，难以提供纯 Rust 原子发布、Git worktree 隔离结算、5 阶段优雅排空与 GDPR 防复活 PITR。
 
-本 ADR 正式锁定 Gift v2.7 全量 45 项（`#1`–`#45`）的架构收敛约束，作为领域集成验收（统一收归 `crates/gift-cli/tests/integration/`）与长期演进的权威决策记录之一；其中 v1.0 统一表层语法、`Outcome4<T, E>` 恢复格唯一归属与 16 格证明闭环由 `ADR-071`（`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）正式承接收口。
+本 ADR 正式锁定 Gift v2.7 全量 45 项（`#1`–`#45`）的架构收敛约束，作为领域集成验收（统一收归 `crates/gift-cli/tests/integration/`）与长期演进的权威决策记录之一；其中 v1.0 统一表层语法、`Outcome4<T, E>` 恢复格唯一归属与 16 格证明闭环由 `ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）正式承接收口。
 
 ## 2. 决策一：v2.7 全量 45 项收敛与 11-Crate 无环 DAG 架构（#1–#45）
 
@@ -46,7 +46,7 @@ Gift v2.7 通过 13 个并行 Track（Track01–Track12 + Track06-Fix）与 4 �
 
 ### 2.1 前端语法与形式化对齐（Track01 / Track02 / Track06 / Track06-Fix）
 
-- **14 个冻结全局关键字（#3, #10）**：`always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `port`, `bind`, `unit`, `decide`, `true`, `false`；`3` 个上下文关键字（`by`, `within`, `round`）与 `2` 个循环域关键字（`break`, `continue`）在词法层保留为 `Ident`（统一 v1.0 极简正交表层规范见 `ADR-071`，`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）。
+- **14 个冻结全局关键字（#3, #10）**：`always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `port`, `bind`, `unit`, `decide`, `true`, `false`；`3` 个上下文关键字（`by`, `within`, `round`）与 `2` 个循环域关键字（`break`, `continue`）在词法层保留为 `Ident`（统一 v1.0 极简正交表层规范见 `ADR-071`，`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）。
 - **真 LL(1) 单一主干与单一 `{ ... }` 块（#6, #11, #12）**：严格单 Token 前瞻（零回溯、零 `peek2()`），`<= 44` 条 CST 产生式，与 [`Gift14_Complete44LL1Grammar.lean`](../../proofs/lean4/Gift/Frontend/Gift14_Complete44LL1Grammar.lean)（Lean 4 Core 零 `sorry`/`admit`/自定义 `axiom`/`native_decide`）完全对齐；词法层硬拒绝 `?.` 与 `@` 属性前缀（`N-04` 零 `@` 语法表面，模式标注、标签与校验契约一律由零 `@` 模式元数据与清单承载）；`FE-04` 明确区分通配符 `_` 与模块私有标识符 `_helper`（降级为 `pub(crate)`）。
 - **范式与诊断统一（#13–#16）**：零可变接收者方法、MVS-2A 槽位跃迁（`<-`/`+=`/`-=`）、Maranget 模式矩阵完备性、有界 `for` 终止性与 `check ... else { Never }` 发散性；统一 8 前缀错误码（`E-SYN`/`E-TYP`/`E-PAR`/`E-EFF`/`E-REC`/`E-INV`/`E-SEC`/`E-VER`）、MARCO MUS 最小冲突核与 `--llm-compact` 低 Token 输出。
 - **Lean 4 机械化与多目标导出（#24–#26）**：`57` 个 Lean `4.36.0` 零 `sorry` 模块（含 `Gift57_PerceusAndZoneCSoundness.lean`）及生产级 HIR -> Lean 4 / Quint (TLA+) 导出器。
@@ -58,7 +58,7 @@ Gift v2.7 通过 13 个并行 Track（Track01–Track12 + Track06-Fix）与 4 �
 - **Tier 0–1（基础数值、编解码、安全、核验、虚拟机、账本、Wasm 与控制面）**：`gift-numerics`、`gift-codec`、`gift-security`、`gift-verifier`、`gift-kernel-checker`、`gift-vm`、`gift-runtime-ledger`、`gift-client-wasm`、`gift-ops`（共 9 个 Crate）。
 - **Tier 2（编译前端与内部分域子模块）**：`gift-v1-frontend`（按领域子目录隔离编译器前端、分析、代码生成与测试辅助）。
 - **Tier 3（命令行入口与领域集成测试）**：`gift-cli`（单一二进制入口与 `crates/gift-cli/tests/integration/` 领域集成套件）。
-- **历史兼容核退役**：旧版 `crates/gift-author-kernel/` 已在确认零活跃跨 Crate 消费者且全部有效不变量被吸收后，依据 [`ADR-070`](ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) 完成物理退役；双轨前端文件清理路线由 [`ADR-068`](ADR-068_SINGLE_SURFACE_NO_LEGACY.md) P1–P3 治理。
+- **历史兼容核退役**：旧版 `crates/gift-author-kernel/` 已在确认零活跃跨 Crate 消费者且全部有效不变量被吸收后，依据 [`ADR-070`](ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md) 完成物理退役；双轨前端文件清理路线由 [`ADR-068`](./superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md) P1–P3 治理。
 - **低内存确定性构建**：通过 `.cargo/config.toml` 与 `Cargo.toml` Profile 锁定 `jobs = 1`、关闭默认 DWARF 调试信息与确定性链接参数。
 
 ### 2.3 工具链治理、数据语义与 Wire 协议闭环（Track10 / Track11 / Track12：#35–#45）
@@ -77,7 +77,7 @@ Gift v2.7 通过 13 个并行 Track（Track01–Track12 + Track06-Fix）与 4 �
 | 2 | 零堆分配确定性集合 + 双缓冲 `step()` ABI | `det_collections.rs` | 用户直接使用 `[k: v]` / `Set([...])` | `no_std` SoA 布局 `DetIndexMap`/`DetIndexSet`，FNV-1a+SplitMix64 确定性哈希（禁用 `HashMap`/`RandomState`），最坏固定 N 步探测，`&State` / `&mut StepScratch` 零堆分配 |
 | 3 | 无生命周期零拷贝视图 `SliceRef<T>` + `ContiguousArena` | `slice_ref.rs` | 顶层类型系统零 `'a` 生命周期参数 | 16 字节 `'static + Copy` 句柄 `{ arena_id, generation, offset, len }`，O(1) 子切片、防跨 Arena 误用与防悬垂代数校验 |
 | 4 | 无染色直线 CPS 降级 + 三端等价桥接 | `cps_async_bridge.rs` | 用户写直线代码与 `within`，零 `async/await` 函数染色 | `StraightLineExpr` 降级为显式 `PersistedCps` 状态机，纯数据 `HostCall`/`HostReply` 接缝，Tokio / Embassy `no_std` / DST 三端位等价，确定性 `GSP2` 检查点与败者排空 |
-| 5 | 4 态结果格 `Outcome4<T, E>` + 5 级幂等格 + R1–R8 恢复代数与 6×6 矩阵 | `recovery_algebra.rs` | 声明式 `within` / `check` / 恢复策略 | `Outcome4<T, E>`（`Ok ⊑ Fail ⊑ Cancel ⊑ Halt`，其与表层四态语义的统一收口见 `ADR-071`：`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）与 `L0..L4` 静态组合；仅可重试态允许重试/降级，取消与未知停机态绝对穿透；6×6 矩阵编译期阻断 `!CPS` 内嵌套 CPS（`E-EFF-CPS-IN-NONCPS`）与非幂等重试（`E-REC-RETRY-NON-IDEMPOTENT`） |
+| 5 | 4 态结果格 `Outcome4<T, E>` + 5 级幂等格 + R1–R8 恢复代数与 6×6 矩阵 | `recovery_algebra.rs` | 声明式 `within` / `check` / 恢复策略 | `Outcome4<T, E>`（`Ok ⊑ Fail ⊑ Cancel ⊑ Halt`，其与表层四态语义的统一收口见 `ADR-071`：`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）与 `L0..L4` 静态组合；仅可重试态允许重试/降级，取消与未知停机态绝对穿透；6×6 矩阵编译期阻断 `!CPS` 内嵌套 CPS（`E-EFF-CPS-IN-NONCPS`）与非幂等重试（`E-REC-RETRY-NON-IDEMPOTENT`） |
 | 6 | 确定性零 `unsafe` / 零 Panic / `16 KiB` 硬栈界 `core_m0` 后端 | `rust0_ast_verifier.rs` | 用户无需关心底层栈帧与算术溢出陷阱 | 禁止 `unsafe`、显式生命周期、`dyn`、非白名单宏、`unwrap`/`expect` 与裸索引；仅允许 `checked_*`、`.get()` 与 `{matches!, cfg!, stringify!}`；静态传递调用图栈深严格 `<= 16 KiB` |
 
 ## 4. 决策三：Zone C 防火墙边界（Zone C Firewall Boundary）
@@ -126,7 +126,7 @@ SPEC-M6 明确划定 Gift 与前端生态的职责边界：绝不重造 CSS 布�
 
 - **单一语言与单一主干**：编译前端、形式化证明、Wall 2 审计、Wasm 客户端校验与 Day-2 控制面全栈统一于零 `unsafe` Rust 2024（11 个现役 Crate）+ Lean `4.36.0`，彻底消除 Node/TS 运行时依赖与双轨语法漂移。
 - **可证明的安全与确定性**：Zone C 零污染与 Perceus 原地复用均具 Lean 4 机械化证明；1,000-seed DST、22 域密码学域分离与独立 3 依赖 Wall 2 构建起纵深防御闭环。
-- **向 v1.0 极简正交表层平滑演进**：本 ADR 确立的底层机制与边界约束无缝承接至 `ADR-071`（`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）的统一表层语法、`Outcome4<T, E>` 唯一格定义与 16 格证明闭环。
+- **向 v1.0 极简正交表层平滑演进**：本 ADR 确立的底层机制与边界约束无缝承接至 `ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）的统一表层语法、`Outcome4<T, E>` 唯一格定义与 16 格证明闭环。
 
 ### 8.2 强制领域验收门禁（统一收归 `crates/gift-cli/tests/integration/`）
 
@@ -139,4 +139,4 @@ SPEC-M6 明确划定 Gift 与前端生态的职责边界：绝不重造 CSS 布�
 - **验收项 7（迁移与 SSOT）**：`giftc migrate` + `docs-sync --verify-ssot` 与 `scripts/check_ssot.py` 100% 覆盖与零死链门禁；
 - **验收项 8（双时态与零 `@` 模式透镜）**：双时态 Chisholm + 零 `@` 模式透镜元数据（schema lens metadata）N-1/N+1 双向往返无损验证。
 
-本决策自 2026-11-26 起生效，作为 Gift v2.7 全量 45 项架构收敛与 Zone C 防火墙边界的权威架构契约，并由 `ADR-071`（`docs/adr/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）承接 v1.0 统一表层与 `Outcome4<T, E>` 闭环。
+本决策自 2026-11-26 起生效，作为 Gift v2.7 全量 45 项架构收敛与 Zone C 防火墙边界的权威架构契约，并由 `ADR-071`（`docs/adr/superseded/ADR-071_MINIMAL_ORTHOGONAL_SURFACE_AND_16CELL_CLOSURE.md`）承接 v1.0 统一表层与 `Outcome4<T, E>` 闭环。

@@ -1,9 +1,9 @@
-// Self-Host Crucible #4: Deterministic Lexical State Machine (14+3+2 Surgical Self-Hosting Syntax)
-// Demonstrates: real non-vacuous `always`/`keep`/`never` invariants inside `unit LexerFsm`,
+// Self-Host Crucible #4: Deterministic Lexical State Machine (P-1 Zero-Overload 22-Keyword Self-Hosting Syntax)
+// Demonstrates: real non-vacuous `always`/`keep`/`never` invariants inside `type LexerFsm`,
 // algebraic `TokenKind` / `LexState` / `LexError` sum types (zero stringly-typed tags),
-// `for cond by rank`, `when` branch & match guard, `within` port deadline, and `Outcome<T, E>`.
+// `fn`, `for cond by rank`, `when` branch & match guard, `within` port deadline, and `Outcome<T, E>`.
 
-unit TokenKind =
+type TokenKind =
   | KwGlobal
   | KwContextual
   | KwLoop
@@ -16,7 +16,7 @@ unit TokenKind =
   | Other
   | Eof
 
-unit LexState =
+type LexState =
   | Start
   | InKw
   | InIdent
@@ -25,13 +25,13 @@ unit LexState =
   | Recover
   | Halted
 
-unit LexError =
+type LexError =
   | NegativeLimit(limit: Int)
   | LimitExceeded(limit: Int, cap: Int)
   | MaxErrorsExceeded(errors: Int, cap: Int)
   | DiagPortFailed(reason: Text)
 
-unit LexSummary(
+type LexSummary(
   total_tokens: Int,
   keyword_count: Int,
   ident_count: Int,
@@ -44,10 +44,10 @@ unit LexSummary(
 }
 
 port LexDiagnostics {
-  decide emit_diag(code: Text, line: Int, col: Int, detail: Text) -> Outcome<(), LexError>
+  fn emit_diag(code: Text, line: Int, col: Int, detail: Text) -> Outcome<(), LexError>
 }
 
-unit LexerFsm {
+type LexerFsm {
   pos: Int = 0
   line: Int = 1
   col: Int = 1
@@ -69,7 +69,7 @@ unit LexerFsm {
   keep pos >= old(pos) && emitted >= old(emitted) && err_total >= old(err_total)
   never last_kind == .ErrOptChain || last_kind == .ErrAtPrefix
 
-  decide _classify_keyword(word: Text) -> TokenKind {
+  fn _classify_keyword(word: Text) -> TokenKind {
     bind global_kw = Set([
       "always",
       "keep",
@@ -81,7 +81,9 @@ unit LexerFsm {
       "for",
       "port",
       "bind",
+      "type",
       "unit",
+      "fn",
       "decide",
       "true",
       "false",
@@ -100,7 +102,7 @@ unit LexerFsm {
     }
   }
 
-  decide _classify_symbol(sym: Text) -> TokenKind {
+  fn _classify_symbol(sym: Text) -> TokenKind {
     bind transitions = Set(["<-", "+=", "-="])
     bind arrows = Set(["->", "=>", "|>", "..", "..="])
     bind delims = Set(["{", "}", "(", ")", "[", "]", ":", ","])
@@ -120,7 +122,7 @@ unit LexerFsm {
     }
   }
 
-  decide scan_token_stream(samples: List<Text>, limit: Int) -> Outcome<LexSummary, LexError> {
+  fn scan_token_stream(samples: List<Text>, limit: Int) -> Outcome<LexSummary, LexError> {
     check limit >= 0 else { Err(.NegativeLimit(limit: limit))? }
     check limit <= 4096 else { Err(.LimitExceeded(limit: limit, cap: 4096))? }
 

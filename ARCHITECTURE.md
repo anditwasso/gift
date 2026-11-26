@@ -4,7 +4,7 @@
 
 ## 编译模型与语言表层
 
-- **统一语言表层**：遵循 [ADR-068](docs/adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)，采用单一统一表层语法，包含 14 个全局关键字与零 `@` 属性，核心数字与不变量定义于 [docs/spec/00_CONSTITUTION_AND_NUMBERS.md](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)。
+- **统一语言表层**：遵循 [ADR-068](docs/adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md)，采用单一统一表层语法，包含 14 个全局关键字与零 `@` 属性，核心数字与不变量定义于 [docs/spec/00_CONSTITUTION_AND_NUMBERS.md](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)。
 - **6 阶段单主干编译器**：前端解析、类型与内核核验、验证制品生成及运行时执行沿单主干管线推进，避免多套并行语义分支；命令行接口说明见 [docs/reference/CLI_REFERENCE.md](docs/reference/CLI_REFERENCE.md)。
 - **内存安全约束**：全部 Rust 代码遵循 Rust 2024 Edition，并统一启用 `#![forbid(unsafe_code)]`。
 

@@ -12,23 +12,28 @@ Verifies four mechanical gates across the Gift monorepo:
      `/- ... -/` comments plus string/char literals).
   2. Universal forall-L Pareto & Proof Interconnection Check:
      - `Gift59..Gift64` declare the exact universal theorems:
-       `giftOptimal_no_feasible_dominator`, `hop1_g04_pareto_optimal`,
-       `hop2_g08_pareto_optimal`, `hop3_g12_pareto_optimal`,
-       `hop4_g16_pareto_optimal`, `grand_16cell_full_chain_and_pareto_master`.
+       `giftOptimal_no_feasible_dominator`,
+       `giftOptimal_dominates_overloaded_19kw`,
+       `hop1_g04_pareto_optimal`, `hop2_g08_pareto_optimal`,
+       `hop3_g12_pareto_optimal`, `hop4_g16_pareto_optimal`,
+       `grand_16cell_full_chain_and_pareto_master`.
      - `Gift42` declares `flp_async_consensus_impossible`.
-     - Proof interconnection imports hold:
+     - Proof interconnection imports hold (13/13):
        `Gift61` imports `Gift41`; `Gift62` imports `Gift42`;
        `Gift60..Gift63` import `Gift59`;
        `Gift64` imports `Gift48` and `Gift58..Gift63`.
      - Primary Pareto theorems do NOT rely (directly or transitively) on
        finite 7-language `LangDesign` enums.
-  3. Surgical 14+3+2 Self-Hosting Grammar Symmetry:
-     - `docs/spec/ref/tokens.json` declares the exact 14+3+2 (+ contextual `in`)
-       keyword vocabulary with zero bloated ADR-071 keywords
+  3. P-1 Zero-Overload 22-Keyword Self-Hosting Knee Grammar Symmetry:
+     - `docs/spec/ref/tokens.json` declares the exact 22 keywords =
+       16 global (`type`, `fn`, `port`, `unit`, `bind`, `always`, `keep`,
+       `never`, `when`, `else`, `check`, `match`, `for`, `decide`, `true`,
+       `false`) + 4 contextual (`in`, `by`, `within`, `round`) +
+       2 loop-domain (`break`, `continue`), with ZERO bloated keywords
        (`pub`, `let`, `var`, `if`, `while`, `decreases`, `with_lease`,
        `return`, `as`).
-     - Every keyword terminal in `docs/spec/ref/grammar.ebnf` matches
-       `docs/spec/ref/tokens.json`.
+     - 100% 22/22 bidirectional symmetry between `docs/spec/ref/tokens.json`
+       and `docs/spec/ref/grammar.ebnf` with ZERO bloated keywords.
   4. Proof Matrix Specification Coverage:
      - `docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md` maps all 20 goals
        (`G-01`..`G-20`) to `Gift01..Gift64`, all 8 global objectives
@@ -65,6 +70,7 @@ PROOF_MATRIX_REL = Path("docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md")
 # Gate 2: Required universal theorems per owning Lean 4 module.
 REQUIRED_UNIVERSAL_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (59, "giftOptimal_no_feasible_dominator"),
+    (59, "giftOptimal_dominates_overloaded_19kw"),
     (60, "hop1_g04_pareto_optimal"),
     (61, "hop2_g08_pareto_optimal"),
     (62, "hop3_g12_pareto_optimal"),
@@ -75,7 +81,7 @@ REQUIRED_IMPOSSIBILITY_THEOREMS: Tuple[Tuple[int, str], ...] = (
     (42, "flp_async_consensus_impossible"),
 )
 
-# Gate 2: Required module-to-module proof interconnection imports.
+# Gate 2: Required module-to-module proof interconnection imports (13 edges).
 REQUIRED_IMPORTS: Dict[int, Tuple[int, ...]] = {
     60: (59,),
     61: (41, 59),
@@ -89,8 +95,13 @@ FINITE_ENUM_SEED_SYMBOLS: FrozenSet[str] = frozenset(
     {"LangDesign", "allLangDesigns", "langScore"}
 )
 
-# Gate 3: Surgical 14+3+2 (+ contextual `in`) keyword budget.
-FROZEN_GLOBAL_14: Tuple[str, ...] = (
+# Gate 3: P-1 Zero-Overload 22-Keyword Self-Hosting Knee (16 + 4 + 2 = 22).
+GLOBAL_16: Tuple[str, ...] = (
+    "type",
+    "fn",
+    "port",
+    "unit",
+    "bind",
     "always",
     "keep",
     "never",
@@ -99,25 +110,18 @@ FROZEN_GLOBAL_14: Tuple[str, ...] = (
     "check",
     "match",
     "for",
-    "port",
-    "bind",
-    "unit",
     "decide",
     "true",
     "false",
 )
-CONTEXTUAL_3: Tuple[str, ...] = ("by", "within", "round")
-CONTEXTUAL_IN: str = "in"
+CONTEXTUAL_4: Tuple[str, ...] = ("in", "by", "within", "round")
 LOOP_DOMAIN_2: Tuple[str, ...] = ("break", "continue")
 
-EXPECTED_SURGICAL_KEYWORDS: Set[str] = (
-    set(FROZEN_GLOBAL_14)
-    | set(CONTEXTUAL_3)
-    | {CONTEXTUAL_IN}
-    | set(LOOP_DOMAIN_2)
+EXPECTED_P1_KEYWORDS: Set[str] = (
+    set(GLOBAL_16) | set(CONTEXTUAL_4) | set(LOOP_DOMAIN_2)
 )
 
-FORBIDDEN_ADR071_KEYWORDS: Tuple[str, ...] = (
+FORBIDDEN_BLOATED_KEYWORDS: Tuple[str, ...] = (
     "pub",
     "let",
     "var",
@@ -505,7 +509,7 @@ def check_gate2_universal_pareto_and_interconnection(repo_root: Path) -> GateRes
                 f"Missing required theorem `{thm_name}` in Gift{mod_num:02d}"
             )
 
-    # 2. Verify proof interconnection imports.
+    # 2. Verify proof interconnection imports (13/13).
     import_report: Dict[str, Dict[str, object]] = {}
     for mod_num, req_imports in sorted(REQUIRED_IMPORTS.items()):
         actual_imports: Set[int] = set()
@@ -585,7 +589,7 @@ def check_gate2_universal_pareto_and_interconnection(repo_root: Path) -> GateRes
 
 
 # ---------------------------------------------------------------------------
-# Gate 3: Surgical 14+3+2 Self-Hosting Grammar Symmetry
+# Gate 3: P-1 Zero-Overload 22-Keyword Self-Hosting Knee Grammar Symmetry
 # ---------------------------------------------------------------------------
 
 def strip_ebnf_comments(source: str) -> str:
@@ -657,14 +661,28 @@ def extract_ebnf_keywords(ebnf_source: str) -> Dict[str, List[int]]:
     return {k: sorted(set(v)) for k, v in sorted(kw_lines.items())}
 
 
-def extract_tokens_json_keywords(data: Dict[str, object]) -> Tuple[Set[str], Dict[str, List[str]]]:
-    """Collect declared keyword lexemes from both categorized 14+3+2 arrays and
-    flat `keywords` / `tokens` entries in `tokens.json`."""
+def extract_tokens_json_keywords(
+    data: Dict[str, object]
+) -> Tuple[Set[str], Dict[str, List[str]], Dict[str, List[str]]]:
+    """Collect declared keyword lexemes from `keyword_tiers`, top-level keyword
+    arrays, flat `keywords`, and `tokens` entries in `tokens.json`."""
     buckets: Dict[str, List[str]] = {}
+    token_tiers: Dict[str, List[str]] = {}
     all_kws: Set[str] = set()
 
+    # 1. Nested `keyword_tiers` object (canonical tokens.json schema).
+    kw_tiers_obj = data.get("keyword_tiers")
+    if isinstance(kw_tiers_obj, dict):
+        for tier_name, val in kw_tiers_obj.items():
+            if isinstance(val, list):
+                items = [str(x) for x in val]
+                buckets[f"keyword_tiers.{tier_name}"] = items
+                all_kws.update(items)
+
+    # 2. Top-level categorized or flat keyword arrays.
     for key in (
         "frozen_global_keywords",
+        "global_keywords",
         "contextual_keywords",
         "loop_domain_keywords",
         "keywords",
@@ -675,6 +693,7 @@ def extract_tokens_json_keywords(data: Dict[str, object]) -> Tuple[Set[str], Dic
             buckets[key] = items
             all_kws.update(items)
 
+    # 3. `tokens` array entries whose category includes "keyword".
     tokens_list = data.get("tokens")
     token_kws: List[str] = []
     if isinstance(tokens_list, list):
@@ -686,13 +705,44 @@ def extract_tokens_json_keywords(data: Dict[str, object]) -> Tuple[Set[str], Dic
             if "keyword" in cat and isinstance(lex, str) and lex:
                 token_kws.append(lex)
                 all_kws.add(lex)
+                tier = entry.get("tier")
+                if isinstance(tier, str) and tier:
+                    token_tiers.setdefault(tier, []).append(lex)
     if token_kws:
         buckets["tokens_keyword_entries"] = token_kws
 
-    return all_kws, buckets
+    return all_kws, buckets, token_tiers
 
 
-def check_gate3_surgical_14_3_2_grammar_symmetry(repo_root: Path) -> GateResult:
+def _check_exact_tier(
+    label: str,
+    actual_items: List[str],
+    expected_tuple: Tuple[str, ...],
+    violations: List[str],
+) -> None:
+    expected_set = set(expected_tuple)
+    actual_set = set(actual_items)
+    if len(actual_items) != len(actual_set):
+        seen: Set[str] = set()
+        dups: List[str] = []
+        for item in actual_items:
+            if item in seen and item not in dups:
+                dups.append(item)
+            seen.add(item)
+        violations.append(
+            f"tokens.json `{label}` contains duplicate keyword(s): {', '.join(sorted(dups))}"
+        )
+    if actual_set != expected_set:
+        missing = sorted(expected_set - actual_set)
+        extra = sorted(actual_set - expected_set)
+        violations.append(
+            f"tokens.json `{label}` mismatch (expected exact {len(expected_tuple)}): "
+            f"missing={missing}, extra={extra}"
+        )
+
+
+def check_gate3_p1_22kw_grammar_symmetry(repo_root: Path) -> GateResult:
+    gate_name = "P-1 Zero-Overload 22-Keyword Self-Hosting Knee Grammar Symmetry"
     tokens_path = repo_root / TOKENS_JSON_REL
     ebnf_path = repo_root / GRAMMAR_EBNF_REL
     violations: List[str] = []
@@ -704,7 +754,7 @@ def check_gate3_surgical_14_3_2_grammar_symmetry(repo_root: Path) -> GateResult:
     if violations:
         return GateResult(
             gate_id=3,
-            name="Surgical 14+3+2 Self-Hosting Grammar Symmetry",
+            name=gate_name,
             passed=False,
             summary="Missing required grammar/token spec file(s)",
             violations=violations,
@@ -715,7 +765,7 @@ def check_gate3_surgical_14_3_2_grammar_symmetry(repo_root: Path) -> GateResult:
     except json.JSONDecodeError as exc:
         return GateResult(
             gate_id=3,
-            name="Surgical 14+3+2 Self-Hosting Grammar Symmetry",
+            name=gate_name,
             passed=False,
             summary=f"Invalid JSON in {TOKENS_JSON_REL.as_posix()}: {exc}",
             violations=[f"JSON parse error in {TOKENS_JSON_REL.as_posix()}: {exc}"],
@@ -724,116 +774,186 @@ def check_gate3_surgical_14_3_2_grammar_symmetry(repo_root: Path) -> GateResult:
     if not isinstance(tokens_data, dict):
         return GateResult(
             gate_id=3,
-            name="Surgical 14+3+2 Self-Hosting Grammar Symmetry",
+            name=gate_name,
             passed=False,
             summary=f"Top-level JSON object expected in {TOKENS_JSON_REL.as_posix()}",
             violations=[f"Top-level JSON in {TOKENS_JSON_REL.as_posix()} is not an object"],
         )
 
-    tokens_kws, buckets = extract_tokens_json_keywords(tokens_data)
+    tokens_kws, buckets, token_tiers = extract_tokens_json_keywords(tokens_data)
 
-    # 1. Verify categorized 14+3+2 buckets when present.
-    if "frozen_global_keywords" in buckets:
-        fg = set(buckets["frozen_global_keywords"])
-        expected_fg = set(FROZEN_GLOBAL_14)
-        if fg != expected_fg:
-            missing = sorted(expected_fg - fg)
-            extra = sorted(fg - expected_fg)
-            violations.append(
-                f"tokens.json `frozen_global_keywords` mismatch (expected exact 14): "
-                f"missing={missing}, extra={extra}"
-            )
-    if "loop_domain_keywords" in buckets:
-        ld = set(buckets["loop_domain_keywords"])
-        expected_ld = set(LOOP_DOMAIN_2)
-        if ld != expected_ld:
-            missing = sorted(expected_ld - ld)
-            extra = sorted(ld - expected_ld)
-            violations.append(
-                f"tokens.json `loop_domain_keywords` mismatch (expected exact 2): "
-                f"missing={missing}, extra={extra}"
-            )
-    if "contextual_keywords" in buckets:
-        ck = set(buckets["contextual_keywords"])
-        allowed_ck_3 = set(CONTEXTUAL_3)
-        allowed_ck_4 = set(CONTEXTUAL_3) | {CONTEXTUAL_IN}
-        if ck not in (allowed_ck_3, allowed_ck_4):
-            violations.append(
-                f"tokens.json `contextual_keywords` mismatch (expected {sorted(allowed_ck_3)} "
-                f"or {sorted(allowed_ck_4)}, got {sorted(ck)})"
-            )
+    # 1. Verify exact 16 global + 4 contextual + 2 loop-domain tier breakdown.
+    global_sources = [
+        k for k in ("keyword_tiers.global", "frozen_global_keywords", "global_keywords")
+        if k in buckets
+    ]
+    contextual_sources = [
+        k for k in ("keyword_tiers.contextual", "contextual_keywords")
+        if k in buckets
+    ]
+    loop_domain_sources = [
+        k for k in ("keyword_tiers.loop_domain", "loop_domain_keywords")
+        if k in buckets
+    ]
 
-    # 2. Verify exact 14+3+2 (+ contextual `in`) union in tokens.json.
-    missing_surgical = sorted(EXPECTED_SURGICAL_KEYWORDS - tokens_kws)
-    extra_in_tokens = sorted(tokens_kws - EXPECTED_SURGICAL_KEYWORDS)
-    bloated_in_tokens = [kw for kw in FORBIDDEN_ADR071_KEYWORDS if kw in tokens_kws]
+    for src in global_sources:
+        _check_exact_tier(src, buckets[src], GLOBAL_16, violations)
+    for src in contextual_sources:
+        _check_exact_tier(src, buckets[src], CONTEXTUAL_4, violations)
+    for src in loop_domain_sources:
+        _check_exact_tier(src, buckets[src], LOOP_DOMAIN_2, violations)
 
-    if missing_surgical:
+    # Reject unexpected non-empty extra tiers inside `keyword_tiers` (e.g., legacy `for_contextual`).
+    allowed_kw_tiers = {"global", "contextual", "loop_domain"}
+    for key, items in sorted(buckets.items()):
+        if key.startswith("keyword_tiers."):
+            tier_name = key.split(".", 1)[1]
+            if tier_name not in allowed_kw_tiers and items:
+                violations.append(
+                    f"tokens.json `{key}` is an unexpected extra keyword tier "
+                    f"(expected only global/contextual/loop_domain = 16+4+2; found {sorted(set(items))})"
+                )
+
+    # Verify per-token `tier` annotations in `tokens` array when present.
+    if token_tiers:
+        if "global" in token_tiers:
+            _check_exact_tier("tokens[tier=global]", token_tiers["global"], GLOBAL_16, violations)
+        else:
+            violations.append("tokens.json `tokens` keyword entries missing `tier=global` (expected 16)")
+        if "contextual" in token_tiers:
+            _check_exact_tier(
+                "tokens[tier=contextual]", token_tiers["contextual"], CONTEXTUAL_4, violations
+            )
+        else:
+            violations.append(
+                "tokens.json `tokens` keyword entries missing `tier=contextual` (expected 4)"
+            )
+        if "loop_domain" in token_tiers:
+            _check_exact_tier(
+                "tokens[tier=loop_domain]", token_tiers["loop_domain"], LOOP_DOMAIN_2, violations
+            )
+        else:
+            violations.append(
+                "tokens.json `tokens` keyword entries missing `tier=loop_domain` (expected 2)"
+            )
+        for tier_name, items in sorted(token_tiers.items()):
+            if tier_name not in allowed_kw_tiers:
+                violations.append(
+                    f"tokens.json `tokens[tier={tier_name}]` is an unexpected keyword tier "
+                    f"(expected only global/contextual/loop_domain = 16+4+2; found {sorted(set(items))})"
+                )
+
+    # Ensure the 16+4+2 tier breakdown is explicitly declared in tokens.json.
+    if not global_sources and "global" not in token_tiers:
         violations.append(
-            f"tokens.json missing required 14+3+2 (+ contextual `in`) keyword(s): "
-            f"{', '.join(missing_surgical)}"
+            "tokens.json does not declare global keyword tier (expected exact 16 global keywords)"
+        )
+    if not contextual_sources and "contextual" not in token_tiers:
+        violations.append(
+            "tokens.json does not declare contextual keyword tier (expected exact 4 contextual keywords)"
+        )
+    if not loop_domain_sources and "loop_domain" not in token_tiers:
+        violations.append(
+            "tokens.json does not declare loop_domain keyword tier (expected exact 2 loop-domain keywords)"
+        )
+
+    # Verify flat `keywords` list and `tokens` keyword entries each match exact 22.
+    expected_22_tuple = GLOBAL_16 + CONTEXTUAL_4 + LOOP_DOMAIN_2
+    if "keywords" in buckets:
+        _check_exact_tier("keywords", buckets["keywords"], expected_22_tuple, violations)
+    if "tokens_keyword_entries" in buckets:
+        _check_exact_tier(
+            "tokens_keyword_entries",
+            buckets["tokens_keyword_entries"],
+            expected_22_tuple,
+            violations,
+        )
+
+    # 2. Verify exact 22-keyword union (16 global + 4 contextual + 2 loop-domain) and 0 bloated.
+    missing_p1 = sorted(EXPECTED_P1_KEYWORDS - tokens_kws)
+    extra_in_tokens = sorted(tokens_kws - EXPECTED_P1_KEYWORDS)
+    bloated_in_tokens = [kw for kw in FORBIDDEN_BLOATED_KEYWORDS if kw in tokens_kws]
+
+    if missing_p1:
+        violations.append(
+            f"tokens.json missing required P-1 22-keyword(s): {', '.join(missing_p1)}"
         )
     if bloated_in_tokens:
         violations.append(
-            f"tokens.json contains forbidden bloated ADR-071 keyword(s): "
-            f"{', '.join(bloated_in_tokens)}"
+            f"tokens.json contains forbidden bloated keyword(s): {', '.join(bloated_in_tokens)}"
         )
     non_bloated_extra = [kw for kw in extra_in_tokens if kw not in bloated_in_tokens]
     if non_bloated_extra:
         violations.append(
-            f"tokens.json contains unexpected extra keyword(s) outside 14+3+2 (+ `in`): "
+            f"tokens.json contains unexpected extra keyword(s) outside P-1 22-keyword knee: "
             f"{', '.join(non_bloated_extra)}"
         )
 
-    # 3. Verify every keyword in grammar.ebnf matches tokens.json and contains 0 bloated keywords.
+    # 3. Verify 100% 22/22 bidirectional symmetry with grammar.ebnf and 0 bloated keywords.
     ebnf_text = ebnf_path.read_text(encoding="utf-8", errors="replace")
     ebnf_kw_map = extract_ebnf_keywords(ebnf_text)
     ebnf_kws = set(ebnf_kw_map.keys())
 
-    bloated_in_ebnf = [kw for kw in FORBIDDEN_ADR071_KEYWORDS if kw in ebnf_kws]
+    bloated_in_ebnf = [kw for kw in FORBIDDEN_BLOATED_KEYWORDS if kw in ebnf_kws]
     undeclared_in_ebnf = sorted(ebnf_kws - tokens_kws)
-    outside_surgical_in_ebnf = sorted(ebnf_kws - EXPECTED_SURGICAL_KEYWORDS)
+    missing_in_ebnf = sorted(tokens_kws - ebnf_kws)
+    outside_p1_in_ebnf = sorted(ebnf_kws - EXPECTED_P1_KEYWORDS)
+    missing_p1_in_ebnf = sorted(EXPECTED_P1_KEYWORDS - ebnf_kws)
 
     for kw in bloated_in_ebnf:
         lines_str = ",".join(str(ln) for ln in ebnf_kw_map[kw][:5])
         violations.append(
-            f"grammar.ebnf contains forbidden bloated ADR-071 keyword `{kw}` (line {lines_str})"
+            f"grammar.ebnf contains forbidden bloated keyword `{kw}` (line {lines_str})"
         )
     for kw in undeclared_in_ebnf:
         lines_str = ",".join(str(ln) for ln in ebnf_kw_map[kw][:5])
         violations.append(
             f"grammar.ebnf uses keyword `{kw}` (line {lines_str}) not declared in tokens.json"
         )
-    for kw in outside_surgical_in_ebnf:
+    for kw in outside_p1_in_ebnf:
         if kw not in bloated_in_ebnf and kw not in undeclared_in_ebnf:
             lines_str = ",".join(str(ln) for ln in ebnf_kw_map[kw][:5])
             violations.append(
-                f"grammar.ebnf uses keyword `{kw}` (line {lines_str}) outside 14+3+2 (+ `in`)"
+                f"grammar.ebnf uses keyword `{kw}` (line {lines_str}) outside P-1 22-keyword knee"
             )
+    if missing_in_ebnf:
+        violations.append(
+            f"grammar.ebnf missing keyword(s) declared in tokens.json (breaks 22/22 symmetry): "
+            f"{', '.join(missing_in_ebnf)}"
+        )
+    missing_p1_only_ebnf = [kw for kw in missing_p1_in_ebnf if kw not in missing_in_ebnf]
+    if missing_p1_only_ebnf:
+        violations.append(
+            f"grammar.ebnf missing required P-1 22-keyword(s): {', '.join(missing_p1_only_ebnf)}"
+        )
 
+    symmetric_count = len(tokens_kws & ebnf_kws & EXPECTED_P1_KEYWORDS)
     passed = len(violations) == 0
     summary = (
-        f"tokens.json={len(tokens_kws)} keywords (expected 20 = 14+3+2+`in`), "
+        f"tokens.json={len(tokens_kws)} keywords (expected 22 = 16 global + 4 contextual + 2 loop-domain), "
         f"bloated_in_tokens={len(bloated_in_tokens)}, "
         f"grammar.ebnf={len(ebnf_kws)} keywords, "
         f"bloated_in_ebnf={len(bloated_in_ebnf)}, "
-        f"undeclared_in_ebnf={len(undeclared_in_ebnf)}"
+        f"symmetry={symmetric_count}/22 "
+        f"(undeclared_in_ebnf={len(undeclared_in_ebnf)}, missing_in_ebnf={len(missing_in_ebnf)})"
     )
     return GateResult(
         gate_id=3,
-        name="Surgical 14+3+2 Self-Hosting Grammar Symmetry",
+        name=gate_name,
         passed=passed,
         summary=summary,
         details={
             "tokens_keywords_count": len(tokens_kws),
             "tokens_keywords": sorted(tokens_kws),
-            "missing_surgical_keywords": missing_surgical,
+            "missing_p1_keywords": missing_p1,
             "bloated_in_tokens": bloated_in_tokens,
             "extra_in_tokens": extra_in_tokens,
             "ebnf_keywords_count": len(ebnf_kws),
             "ebnf_keywords": sorted(ebnf_kws),
             "bloated_in_ebnf": bloated_in_ebnf,
             "undeclared_in_ebnf": undeclared_in_ebnf,
+            "missing_in_ebnf": missing_in_ebnf,
+            "symmetric_keywords_count": symmetric_count,
         },
         violations=violations,
     )
@@ -979,7 +1099,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Pure-Python static verification gate for the Gift 16-Cell Proof Matrix "
-            "(Gift01..Gift64), Universal forall-L Pareto Frontier, and Surgical 14+3+2 Grammar."
+            "(Gift01..Gift64), Universal forall-L Pareto Frontier, and P-1 Zero-Overload "
+            "22-Keyword Self-Hosting Knee Grammar."
         )
     )
     parser.add_argument(
@@ -1003,7 +1124,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     results: List[GateResult] = [
         check_gate1_lean_modules(repo_root),
         check_gate2_universal_pareto_and_interconnection(repo_root),
-        check_gate3_surgical_14_3_2_grammar_symmetry(repo_root),
+        check_gate3_p1_22kw_grammar_symmetry(repo_root),
         check_gate4_proof_matrix_doc(repo_root),
     ]
 

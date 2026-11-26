@@ -1,20 +1,22 @@
-(* Gift Surgical Self-Hosting 14+3+2 Surface Grammar — Closed LL(1) EBNF *)
-(* @spec(SPEC-M2) *)
+(* Gift P-1 Zero-Overload 22-Keyword Self-Hosting Surface Grammar — Closed LL(1) EBNF *)
+(* @spec(SPEC-M2) @adr(ADR-067) *)
 (*
-   Contract (14+3+2 + contextual 'in' inside 'for'):
-   - Exact keyword surface (20 total keyword lexemes, 100% symmetric with tokens.json):
-       * 14 global: always, keep, never, when, else, check, match, for, port, bind, unit, decide, true, false
-       *  3 contextual: by, within, round
-       *  2 loop-domain: break, continue
-       *  1 for-contextual: in (strictly inside 'for' header)
-   - Zero forbidden keywords/tokens:
-       * NO pub, let, var, if, while, decreases, with_lease, return, as, ';', '@', '?.', '/*', FloatLit.
-   - Full self-hosting in 0-conflict LL(1):
-       * unit   : dimensions (unit USD), derived units (unit Speed = Meter / Second),
-                  product records (unit Point(x: Int)), sum ADTs (unit Expr = | Lit(Int) | Add(Expr, Expr)),
-                  and stateful entities (unit Escrow { ... always ... keep ... never ... decide ... }).
-       * decide : top-level functions, entity methods, port signatures, and typed holes decide("reason").
-       * bind   : module imports (bind std.decimal.HalfEven) and local bindings (bind x = e).
+   Contract (P-1 Zero-Overload 22-Keyword Optimum = 16 + 4 + 2):
+   - Exact keyword surface (22 total keyword lexemes, 100% symmetric with tokens.json):
+       * 16 global      : type, fn, port, unit, bind, always, keep, never,
+                          when, else, check, match, for, decide, true, false
+       *  4 contextual  : in, by, within, round
+       *  2 loop-domain : break, continue
+   - Strictly ZERO bloated keywords/tokens:
+       * NO pub, let, var, if, while, decreases, with_lease, return, as, ';', '@', '?.', '/*', raw FloatLit.
+   - Semantic orthogonality (ADR-067 P-1) with full self-hosting in 0-conflict LL(1):
+       * type   : data records (type Point(x: Int)), sum ADTs (type Expr = | Lit(Int) | Add(Expr, Expr)),
+                  type aliases, and stateful entities with invariants (type Escrow { ... always ... keep ... never ... }).
+       * unit   : strictly physical dimensions and currencies (unit USD; unit Speed = Meter / Second).
+       * fn     : strictly executable functions (top-level functions, entity methods, and port signatures).
+       * decide : strictly expression-level typed holes decide("reason") (LLM-7).
+       * port   : strictly external world boundaries (external capabilities / Zone C FFI interfaces).
+       * bind   : strictly module imports (bind std.decimal.HalfEven) and immutable local bindings (bind x = e).
        * for    : collection loops (for x in xs) and bounded well-founded loops (for cond by rank).
        * when/else : WhenExpr (mandatory else), WhenStmt (optional else), and match arm guard when.
        * LValue-restricted state transitions (<-, +=, -=), postfix ?, pipeline |>, tuples,
@@ -30,8 +32,9 @@ ItemList             ::= (Item ItemListRest)? ;
 ItemListRest         ::= ('Newline' 'Newline'* ItemList)? ;
 
 Item                 ::= BindImportDecl
+                       | TypeDecl
                        | UnitDecl
-                       | DecideDecl
+                       | FnDecl
                        | PortDecl ;
 
 (* === 1. Imports (bind — explicit, non-wildcard, zero 'as') === *)
@@ -43,30 +46,28 @@ BindImportItemList   ::= 'Ident' BindImportItemTail ;
 BindImportItemTail   ::= (',' BindImportItemMore)? ;
 BindImportItemMore   ::= BindImportItemList? ;
 
-(* === 2. Units (dimensions, product records, sum ADTs, and stateful entities) === *)
-UnitDecl             ::= 'unit' 'Ident' TypeParams? UnitDeclBody? ;
-UnitDeclBody         ::= '(' FieldList? ')' UnitEntityBlock?
-                       | UnitEntityBlock
-                       | '=' UnitRhs ;
-UnitEntityBlock      ::= '{' 'Newline'* UnitMemberList '}' ;
-UnitMemberList       ::= (UnitMember UnitMemberListRest)? ;
-UnitMemberListRest   ::= ('Newline' 'Newline'* UnitMemberList)? ;
-UnitMember           ::= InvariantDecl
-                       | DecideDecl
-                       | UnitFieldDecl ;
+(* === 2. Types (data records, sum ADTs, type aliases, and stateful entities with invariants) === *)
+TypeDecl             ::= 'type' 'Ident' TypeParams? TypeDeclBody? ;
+TypeDeclBody         ::= '(' FieldList? ')' TypeEntityBlock?
+                       | TypeEntityBlock
+                       | '=' TypeRhs ;
+TypeEntityBlock      ::= '{' 'Newline'* TypeMemberList '}' ;
+TypeMemberList       ::= (TypeMember TypeMemberListRest)? ;
+TypeMemberListRest   ::= ('Newline' 'Newline'* TypeMemberList)? ;
+TypeMember           ::= InvariantDecl
+                       | FnDecl
+                       | TypeFieldDecl ;
 InvariantDecl        ::= ('always' | 'keep' | 'never') Expr ;
-UnitFieldDecl        ::= 'Ident' ':' Type ('=' Expr)? ;
+TypeFieldDecl        ::= 'Ident' ':' Type ('=' Expr)? ;
 
-UnitRhs              ::= 'Ident' UnitRhsAfterIdent
+TypeRhs              ::= 'Ident' TypeRhsAfterIdent
                        | '|' Variant VariantMore
                        | NonIdentType '?'? ;
-UnitRhsAfterIdent    ::= '.' PathTail UnitRhsAfterPath
+TypeRhsAfterIdent    ::= '.' PathTail TypeArgs? '?'?
                        | TypeArgs '?'?
+                       | '?'
                        | '(' VariantPayload? ')' VariantMore
-                       | ('*' | '/') Path (('*' | '/') Path)*
                        | VariantMore ;
-UnitRhsAfterPath     ::= TypeArgs '?'?
-                       | (('*' | '/') Path)* ;
 Variant              ::= 'Ident' ('(' VariantPayload? ')')? ;
 VariantMore          ::= ('|' Variant VariantMore)? ;
 VariantPayload       ::= VariantField VariantPayloadTail ;
@@ -77,16 +78,22 @@ VariantField         ::= 'Ident' VariantFieldAfterIdent
 VariantFieldAfterIdent ::= ':' Type ('=' Expr)?
                          | PathTailOpt TypeArgs? '?'? ;
 
-(* === 3. Functions & Methods (decide) === *)
-DecideDecl           ::= 'decide' 'Ident' TypeParams? '(' ParamList? ')' RetType? EffectRow? WithinClause? Block ;
+(* === 3. Units (strictly physical dimensions & currencies) === *)
+UnitDecl             ::= 'unit' 'Ident' ('=' UnitExpr)? ;
+UnitExpr             ::= UnitFactor (('*' | '/') UnitFactor)* ;
+UnitFactor           ::= Path
+                       | '(' UnitExpr ')' ;
 
-(* === 4. Ports (external effect / Zone C FFI interfaces) === *)
+(* === 4. Functions & Methods (fn — strictly executable functions) === *)
+FnDecl               ::= 'fn' 'Ident' TypeParams? '(' ParamList? ')' RetType? EffectRow? WithinClause? Block ;
+
+(* === 5. Ports (strictly external world boundaries / Zone C FFI interfaces) === *)
 PortDecl             ::= 'port' 'Ident' TypeParams? PortBody ;
 PortBody             ::= '{' 'Newline'* PortMemberList '}'
                        | '(' ParamList? ')' RetType? EffectRow? WithinClause? ;
 PortMemberList       ::= (PortMember PortMemberListRest)? ;
 PortMemberListRest   ::= ('Newline' 'Newline'* PortMemberList)? ;
-PortMember           ::= 'decide' 'Ident' TypeParams? '(' ParamList? ')' RetType? EffectRow? WithinClause? ;
+PortMember           ::= 'fn' 'Ident' TypeParams? '(' ParamList? ')' RetType? EffectRow? WithinClause? ;
 
 (* === Shared Signature Clauses & Right-Factored Lists === *)
 TypeParams           ::= '<' TypeParamList '>' ;

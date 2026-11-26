@@ -1,20 +1,20 @@
 // Self-Host Crucible #2: Workspace Governance (`LeaseManager` + `ImpactGraph` BFS)
-// Surgical Self-Hosting 14+3+2 Syntax: `unit`, `decide`, `bind`, `when`/`else`, `<-`/`+=`,
+// P-1 Zero-Overload 22-Keyword Self-Hosting Syntax: `type`, `fn`, `bind`, `when`/`else`, `<-`/`+=`,
 // `WriteLease(..base, f: v)`, `Outcome<T, E>`, and total `for cond by rank`
 // eliminating the silent BFS truncation bug on graphs with target-only leaf vertices.
 
-unit LeaseState =
+type LeaseState =
   | Active
   | Committed(digest: Text)
   | Aborted(reason: Text)
 
-unit LeaseError =
+type LeaseError =
   | WriteConflict(existing_id: Text)
   | UnknownLease(id: Text)
   | LeaseNotActive(id: Text)
   | StaleFencingToken(expected: Int, actual: Int)
 
-unit WriteLease(
+type WriteLease(
   id: Text,
   owner: Text,
   token: Int,
@@ -24,14 +24,14 @@ unit WriteLease(
   always token >= 1
 }
 
-unit LeaseManager {
+type LeaseManager {
   next_token: Int = 1
   leases: Map<Text, WriteLease> = [:]
 
   always next_token >= 1
   keep next_token >= old(next_token)
 
-  decide acquire(id: Text, owner: Text, paths: Set<Text>) -> Outcome<WriteLease, LeaseError> {
+  fn acquire(id: Text, owner: Text, paths: Set<Text>) -> Outcome<WriteLease, LeaseError> {
     for (_, existing) in leases {
       when existing.state == .Active {
         check existing.paths.is_disjoint(paths) else {
@@ -52,7 +52,7 @@ unit LeaseManager {
     Ok(lease)
   }
 
-  decide commit(id: Text, token: Int, digest: Text) -> Outcome<(), LeaseError> {
+  fn commit(id: Text, token: Int, digest: Text) -> Outcome<(), LeaseError> {
     check leases.contains(id) else { Err(.UnknownLease(id: id))? }
     bind current = leases[id]
     check current.state == .Active else { Err(.LeaseNotActive(id: id))? }
@@ -63,7 +63,7 @@ unit LeaseManager {
     Ok(())
   }
 
-  decide abort(id: Text, token: Int, reason: Text) -> Outcome<(), LeaseError> {
+  fn abort(id: Text, token: Int, reason: Text) -> Outcome<(), LeaseError> {
     check leases.contains(id) else { Err(.UnknownLease(id: id))? }
     bind current = leases[id]
     check current.state == .Active else { Err(.LeaseNotActive(id: id))? }
@@ -74,7 +74,7 @@ unit LeaseManager {
     Ok(())
   }
 
-  decide commit_scoped(
+  fn commit_scoped(
     id: Text,
     owner: Text,
     paths: Set<Text>,
@@ -85,7 +85,7 @@ unit LeaseManager {
   }
 }
 
-decide _collect_vertices(edges: Map<Text, Set<Text>>, roots: Set<Text>) -> Set<Text> {
+fn _collect_vertices(edges: Map<Text, Set<Text>>, roots: Set<Text>) -> Set<Text> {
   bind all_nodes: Set<Text> = roots
   for (src, targets) in edges {
     all_nodes <- all_nodes.with(src)
@@ -99,7 +99,7 @@ decide _collect_vertices(edges: Map<Text, Set<Text>>, roots: Set<Text>) -> Set<T
 // Total BFS with strict progress measure: each iteration pops 1 queued vertex and
 // adds k >= 0 unvisited vertices to both `visited` and `queue`, strictly decreasing
 // `2 * (all_nodes.len() - visited.len()) + queue.len()` by `k + 1 >= 1`.
-decide propagate_impact(edges: Map<Text, Set<Text>>, roots: Set<Text>) -> Set<Text> {
+fn propagate_impact(edges: Map<Text, Set<Text>>, roots: Set<Text>) -> Set<Text> {
   bind all_nodes = _collect_vertices(edges, roots)
   bind visited: Set<Text> = roots
   bind queue: List<Text> = roots.to_list()
