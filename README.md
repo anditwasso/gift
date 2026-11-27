@@ -36,7 +36,7 @@ just verify
 - **架构决策与认识论**：[`docs/adr/README.md`](docs/adr/README.md)、[`ADR-072`](docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)、[`docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md)
 - **工程蓝图与实施清单**：[`ARCHITECTURE.md`](ARCHITECTURE.md)、[`docs/architecture/ARCHITECTURE_STANDARD.md`](docs/architecture/ARCHITECTURE_STANDARD.md)、[`docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md`](docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md)、[`docs/guides/ARCHITECTURE_RUNBOOK.md`](docs/guides/ARCHITECTURE_RUNBOOK.md)
 - **实测指标、证明与手册**：[`docs/generated/SSOT_METRICS_SNAPSHOT.md`](docs/generated/SSOT_METRICS_SNAPSHOT.md)、[`proofs/THEOREM_INDEX.md`](proofs/THEOREM_INDEX.md)、[`docs/reference/CLI_REFERENCE.md`](docs/reference/CLI_REFERENCE.md)、[`llms.txt`](llms.txt)
-- **目录与契约总览**：[`docs/README.md`](docs/README.md)、[`contracts/README.md`](contracts/README.md)、[`docs/generated/README.md`](docs/generated/README.md)
+- **目录与契约总览**：[`docs/README.md` · [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./docs/guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md) (``](docs/README.md)、[`contracts/README.md`](contracts/README.md)、[`docs/generated/README.md`](docs/generated/README.md)
 
 ## 治理、协作与安全
 

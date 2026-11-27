@@ -57,6 +57,7 @@ SPINE_PIPELINE_CALLS: tuple[str, ...] = (
     "plan_zone_b_struct_boxing",
     "plan_cache_line_isolation",
     "emit_p1_program_to_rust0_optimized",
+    "polish_final_rust0_source",
     "enforce_final_rust0_quality_contract",
 )
 
@@ -66,6 +67,8 @@ RUST0_REQUIRED_MARKERS: tuple[str, ...] = (
     "#[inline]",
     "#[cold]",
     "proof-erased",
+    "#[repr(u8)]",
+    "impl Default for",
 )
 
 RUST0_FORBIDDEN_MACROS: tuple[str, ...] = (

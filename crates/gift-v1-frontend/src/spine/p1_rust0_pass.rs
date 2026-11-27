@@ -523,6 +523,12 @@ pub struct P1ProofErasurePlan {
     pub enable_inline_hints: bool,
     /// Enables Wall 2 proof-erased `wrapping_*` vs `checked_*` arithmetic emission.
     pub enable_proof_erasure: bool,
+    /// Recursive ADT `(record_name, field_name)` edges selected for automatic `Box<T>` indirection (#20).
+    pub recursive_boxed_fields: BTreeSet<(String, String)>,
+    /// Oversized Zone B struct names (`> 1,024 B`) receiving `into_boxed()` heap promotion helpers (#18).
+    pub zone_b_boxed_structs: BTreeSet<String>,
+    /// State-machine/contended design structs receiving `#[repr(C, align(64))]` cache-line isolation (#15).
+    pub cache_aligned_designs: BTreeSet<String>,
 }
 
 impl P1ProofErasurePlan {
@@ -537,6 +543,9 @@ impl P1ProofErasurePlan {
             enable_layout_opt: true,
             enable_inline_hints: true,
             enable_proof_erasure: false,
+            recursive_boxed_fields: BTreeSet::new(),
+            zone_b_boxed_structs: BTreeSet::new(),
+            cache_aligned_designs: BTreeSet::new(),
         }
     }
 
@@ -550,6 +559,9 @@ impl P1ProofErasurePlan {
             enable_layout_opt: true,
             enable_inline_hints: true,
             enable_proof_erasure: true,
+            recursive_boxed_fields: BTreeSet::new(),
+            zone_b_boxed_structs: BTreeSet::new(),
+            cache_aligned_designs: BTreeSet::new(),
         }
     }
 
@@ -571,6 +583,9 @@ impl P1ProofErasurePlan {
             enable_layout_opt: true,
             enable_inline_hints: true,
             enable_proof_erasure: true,
+            recursive_boxed_fields: BTreeSet::new(),
+            zone_b_boxed_structs: BTreeSet::new(),
+            cache_aligned_designs: BTreeSet::new(),
         }
     }
 }
@@ -2418,7 +2433,10 @@ fn emit_p1_program_to_rust0_internal(
 
     for en in &program.enums {
         let _ = writeln!(out);
-        let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
+        if !en.variants.is_empty() && en.variants.len() <= 256 {
+            let _ = writeln!(out, "#[repr(u8)]");
+        }
+        let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]");
         let _ = writeln!(out, "pub enum {} {{", en.name);
         for v in &en.variants {
             let _ = writeln!(out, "    {v},");
@@ -2430,11 +2448,17 @@ fn emit_p1_program_to_rust0_internal(
     for rec in &program.records {
         let _ = writeln!(out);
         let rec_plan = record_layout_map.get(rec.name.as_str()).copied();
-        let derive_copy = erasure_plan.enable_layout_opt
+        let has_boxed_field = rec.fields.iter().any(|f| {
+            erasure_plan
+                .recursive_boxed_fields
+                .contains(&(rec.name.clone(), f.name.clone()))
+        });
+        let derive_copy = !has_boxed_field
+            && erasure_plan.enable_layout_opt
             && (ir_index.copy_types.contains(&rec.name)
                 || rec_plan.is_some_and(|lp| lp.derive_copy && lp.all_fields_copy));
         if derive_copy {
-            let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
+            let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]");
         } else {
             let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
         }
@@ -2446,10 +2470,25 @@ fn emit_p1_program_to_rust0_internal(
         );
         let _ = writeln!(out, "pub struct {} {{", rec.name);
         for f in &ordered_fields {
-            let fty = format_p1_ir_type_with_range(&f.ty, &f.name, &erasure_plan.verified_ranges);
-            let _ = writeln!(out, "    pub {}: {fty},", f.name);
+            let base_fty =
+                format_p1_ir_type_with_range(&f.ty, &f.name, &erasure_plan.verified_ranges);
+            let is_boxed_edge = erasure_plan
+                .recursive_boxed_fields
+                .contains(&(rec.name.clone(), f.name.clone()));
+            if is_boxed_edge && !base_fty.starts_with("Box<") {
+                let _ = writeln!(
+                    out,
+                    "    pub {}: Box<{base_fty}>, // auto-boxed cycle edge (#20)",
+                    f.name
+                );
+            } else {
+                let _ = writeln!(out, "    pub {}: {base_fty},", f.name);
+            }
         }
         let _ = writeln!(out, "}}");
+        if erasure_plan.zone_b_boxed_structs.contains(&rec.name) {
+            let _ = writeln!(out, "pub type {}Boxed = Box<{}>;", rec.name, rec.name);
+        }
         let _ = writeln!(out);
         let _ = writeln!(out, "impl {} {{", rec.name);
         let _ = writeln!(out, "    #[must_use]");
@@ -2459,6 +2498,16 @@ fn emit_p1_program_to_rust0_internal(
         let _ = writeln!(out, "    pub fn verify_invariants(&self) -> bool {{");
         let _ = writeln!(out, "        true");
         let _ = writeln!(out, "    }}");
+        if erasure_plan.zone_b_boxed_structs.contains(&rec.name) {
+            let _ = writeln!(out);
+            let _ = writeln!(out, "    #[must_use]");
+            if erasure_plan.enable_inline_hints {
+                let _ = writeln!(out, "    #[inline]");
+            }
+            let _ = writeln!(out, "    pub fn into_boxed(self) -> Box<Self> {{");
+            let _ = writeln!(out, "        Box::new(self)");
+            let _ = writeln!(out, "    }}");
+        }
         let _ = writeln!(out, "}}");
         emitted_types += 1;
     }
@@ -2483,6 +2532,11 @@ fn emit_p1_program_to_rust0_internal(
             .design_ranges
             .get(&design.name)
             .unwrap_or(&erasure_plan.verified_ranges);
+        if erasure_plan.enable_layout_opt
+            || erasure_plan.cache_aligned_designs.contains(&design.name)
+        {
+            let _ = writeln!(out, "#[repr(C, align(64))]");
+        }
         let _ = writeln!(out, "pub struct {} {{", design.name);
         let mut state_fields = BTreeSet::new();
         for st in &ordered_states {
@@ -2492,6 +2546,15 @@ fn emit_p1_program_to_rust0_internal(
         }
         let _ = writeln!(out, "}}");
 
+        let _ = writeln!(out);
+        let _ = writeln!(out, "impl Default for {} {{", design.name);
+        if erasure_plan.enable_inline_hints {
+            let _ = writeln!(out, "    #[inline]");
+        }
+        let _ = writeln!(out, "    fn default() -> Self {{");
+        let _ = writeln!(out, "        Self::new()");
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out, "}}");
         let _ = writeln!(out);
         let _ = writeln!(out, "impl {} {{", design.name);
         let _ = writeln!(out, "    #[must_use]");

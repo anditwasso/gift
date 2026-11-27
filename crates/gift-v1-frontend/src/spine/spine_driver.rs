@@ -1065,6 +1065,43 @@ fn build_rust0_erasure_plan(
     erasure_plan.enable_inline_hints = true;
     erasure_plan.enable_proof_erasure =
         plan.wall2_verified && plan.erasure_plan.wall2_certified;
+    let mut adt_graph = crate::p1_deep_type_system::AdtTypeGraph::new();
+    for rec in &program.records {
+        adt_graph.add_adt(rec.name.clone());
+        for field in &rec.fields {
+            let target_name = field.ty.as_str();
+            let already_indirected = matches!(
+                target_name,
+                "Box" | "Vec" | "ArenaIdx" | "BTreeMap" | "BTreeSet"
+            );
+            adt_graph.add_field_edge(crate::p1_deep_type_system::AdtFieldEdge {
+                from_adt: rec.name.clone(),
+                field_name: field.name.clone(),
+                to_adt: target_name.to_string(),
+                already_indirected,
+            });
+        }
+    }
+    let zone = if !program.designs.is_empty() && program.effects.is_empty() {
+        crate::p1_deep_type_system::ZoneKind::ZoneA
+    } else {
+        crate::p1_deep_type_system::ZoneKind::ZoneB
+    };
+    let adt_plan = crate::p1_deep_type_system::plan_recursive_adt_boxing(&adt_graph, zone);
+    for edge in adt_plan.boxed_edges {
+        erasure_plan
+            .recursive_boxed_fields
+            .insert((edge.from_adt, edge.field_name));
+    }
+    for bp in crate::p1_cache_soa_dma_layout::plan_zone_b_struct_boxing(&plan.struct_layouts, 1_024)
+    {
+        if bp.promote_to_box {
+            erasure_plan.zone_b_boxed_structs.insert(bp.struct_name);
+        }
+    }
+    for design in &program.designs {
+        erasure_plan.cache_aligned_designs.insert(design.name.clone());
+    }
     erasure_plan
 }
 
@@ -1164,6 +1201,35 @@ fn has_word(haystack: &str, word: &str) -> bool {
 /// 7. Zero `transmute` calls
 /// 8. Zero `.iter().find(` linear scans
 /// 9. Balanced `()`, `[]`, `{}` delimiters
+/// Final Stage 6A-Polish peephole & formatting pass run on every emitted Rust-0 module
+/// before [`enforce_final_rust0_quality_contract`]:
+/// - Fuses redundant `.collect::<Vec<_>>().into_iter()` intermediate allocations (#2);
+/// - Eliminates trailing whitespace and collapses 3+ blank lines to clean `rustfmt` rhythm.
+#[must_use]
+pub fn polish_final_rust0_source(rust_source: &str) -> String {
+    let fused = rust_source
+        .replace(".collect::<Vec<_>>().into_iter()", "")
+        .replace(".iter().cloned().collect::<Vec<_>>()", ".iter().copied().collect::<Vec<_>>()");
+    let mut out = String::with_capacity(fused.len());
+    let mut blank_run = 0usize;
+    for raw_line in fused.lines() {
+        let trimmed_end = raw_line.trim_end();
+        if trimmed_end.is_empty() {
+            blank_run += 1;
+            if blank_run <= 1 {
+                out.push('
+');
+            }
+        } else {
+            blank_run = 0;
+            out.push_str(trimmed_end);
+            out.push('
+');
+        }
+    }
+    out
+}
+
 pub fn enforce_final_rust0_quality_contract(
     rust_source: &str,
 ) -> Result<Rust0QualityAudit, Vec<String>> {
@@ -1296,8 +1362,9 @@ fn emit_p1_rust0_with_plan(
                 .to_string(),
         ]);
     }
-    let _quality_audit = enforce_final_rust0_quality_contract(&rust0.rust_source)?;
-    Ok(rust0.rust_source)
+    let polished = polish_final_rust0_source(&rust0.rust_source);
+    let _quality_audit = enforce_final_rust0_quality_contract(&polished)?;
+    Ok(polished)
 }
 
 /// Internal helper running Stages 1 through 5 of the unified P-1 Single-Spine pipeline,
