@@ -83,8 +83,10 @@ pub struct CstProgram {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CstTypeDecl {
     pub name: String,
+    pub type_params: Vec<String>,
     pub fields: Vec<(String, String)>,
     pub variants: Vec<String>,
+    pub variant_payloads: Vec<(String, Vec<String>)>,
     pub alias_target: Option<String>,
     pub refinement: Option<String>,
     pub span: Span,
@@ -94,6 +96,7 @@ pub struct CstTypeDecl {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CstFnDecl {
     pub name: String,
+    pub type_params: Vec<String>,
     pub params: Vec<(String, String)>,
     pub ret_type: Option<String>,
     pub effects: Vec<String>,
@@ -651,44 +654,136 @@ impl<'a> Parser<'a> {
     }
 
 
-    fn skip_balanced_angle_params(&mut self) {
+    fn parse_angle_type_params(&mut self) -> Vec<String> {
         if self.peek_kind() != TokenKind::Lt {
-            return;
+            return Vec::new();
         }
         self.bump();
+        let mut params = Vec::new();
         let mut depth: usize = 1;
+        let mut current = String::new();
         while depth > 0 && self.peek_kind() != TokenKind::Eof {
             match self.peek_kind() {
                 TokenKind::Lt => {
                     depth += 1;
-                    self.bump();
+                    let tok = self.bump();
+                    current.push_str(&tok.lexeme);
                 }
                 TokenKind::Gt => {
                     depth -= 1;
+                    let tok = self.bump();
+                    if depth > 0 {
+                        current.push_str(&tok.lexeme);
+                    }
+                }
+                TokenKind::Comma if depth == 1 => {
                     self.bump();
+                    let trimmed = current.trim();
+                    if !trimmed.is_empty() {
+                        params.push(trimmed.to_string());
+                    }
+                    current.clear();
                 }
                 _ => {
-                    self.bump();
+                    let tok = self.bump();
+                    if current.ends_with(':') || current.ends_with(',') {
+                        current.push(' ');
+                    } else if !current.is_empty()
+                        && !current.ends_with('<')
+                        && !matches!(
+                            tok.kind,
+                            TokenKind::Colon | TokenKind::Comma | TokenKind::Gt | TokenKind::Lt
+                        )
+                    {
+                        current.push(' ');
+                    }
+                    current.push_str(&tok.lexeme);
                 }
             }
         }
+        let trimmed = current.trim();
+        if !trimmed.is_empty() {
+            params.push(trimmed.to_string());
+        }
+        params
     }
 
 
-    fn skip_balanced_parens(&mut self) -> Span {
+    fn parse_variant_payload_types(&mut self) -> (Vec<String>, Span) {
         let open = self.bump();
         let mut last_span = open.span;
-        let mut depth: usize = 1;
-        while depth > 0 && self.peek_kind() != TokenKind::Eof {
+        let mut payloads = Vec::new();
+        let mut paren_depth: usize = 1;
+        let mut angle_depth: usize = 0;
+        let mut bracket_depth: usize = 0;
+        let mut current = String::new();
+        while paren_depth > 0 && self.peek_kind() != TokenKind::Eof {
             let tok = self.bump();
             last_span = tok.span;
             match tok.kind {
-                TokenKind::LParen => depth += 1,
-                TokenKind::RParen => depth -= 1,
-                _ => {}
+                TokenKind::LParen => {
+                    paren_depth += 1;
+                    current.push_str(&tok.lexeme);
+                }
+                TokenKind::RParen => {
+                    paren_depth -= 1;
+                    if paren_depth > 0 {
+                        current.push_str(&tok.lexeme);
+                    }
+                }
+                TokenKind::Lt => {
+                    angle_depth += 1;
+                    current.push_str(&tok.lexeme);
+                }
+                TokenKind::Gt => {
+                    angle_depth = angle_depth.saturating_sub(1);
+                    current.push_str(&tok.lexeme);
+                }
+                TokenKind::LBracket => {
+                    bracket_depth += 1;
+                    current.push_str(&tok.lexeme);
+                }
+                TokenKind::RBracket => {
+                    bracket_depth = bracket_depth.saturating_sub(1);
+                    current.push_str(&tok.lexeme);
+                }
+                TokenKind::Comma
+                    if paren_depth == 1 && angle_depth == 0 && bracket_depth == 0 =>
+                {
+                    let trimmed = current.trim();
+                    if !trimmed.is_empty() {
+                        payloads.push(trimmed.to_string());
+                    }
+                    current.clear();
+                }
+                _ => {
+                    if current.ends_with(':') || current.ends_with(',') {
+                        current.push(' ');
+                    } else if !current.is_empty()
+                        && !current.ends_with('<')
+                        && !current.ends_with('(')
+                        && !current.ends_with('[')
+                        && !matches!(
+                            tok.kind,
+                            TokenKind::Colon
+                                | TokenKind::Comma
+                                | TokenKind::RParen
+                                | TokenKind::RBracket
+                                | TokenKind::Gt
+                                | TokenKind::Lt
+                        )
+                    {
+                        current.push(' ');
+                    }
+                    current.push_str(&tok.lexeme);
+                }
             }
         }
-        last_span
+        let trimmed = current.trim();
+        if !trimmed.is_empty() {
+            payloads.push(trimmed.to_string());
+        }
+        (payloads, last_span)
     }
 
 
@@ -724,7 +819,7 @@ impl<'a> Parser<'a> {
     fn parse_p1_type_decl(&mut self) -> Option<CstTypeDecl> {
         let kw = self.bump();
         let (name, _) = self.expect_ident("type 名称")?;
-        self.skip_balanced_angle_params();
+        let type_params = self.parse_angle_type_params();
 
         match self.peek_kind() {
             TokenKind::LBrace => {
@@ -752,8 +847,10 @@ impl<'a> Parser<'a> {
                 let close = self.expect(TokenKind::RBrace, "`}`")?;
                 Some(CstTypeDecl {
                     name,
+                    type_params,
                     fields,
                     variants: Vec::new(),
+                    variant_payloads: Vec::new(),
                     alias_target: None,
                     refinement: None,
                     span: kw.span.merge(close.span),
@@ -784,8 +881,10 @@ impl<'a> Parser<'a> {
                 let close = self.expect(TokenKind::RParen, "`)`")?;
                 Some(CstTypeDecl {
                     name,
+                    type_params,
                     fields,
                     variants: Vec::new(),
+                    variant_payloads: Vec::new(),
                     alias_target: None,
                     refinement: None,
                     span: kw.span.merge(close.span),
@@ -796,6 +895,7 @@ impl<'a> Parser<'a> {
                 // 前导 `|` 的和类型枚举：`type E = | A | B`
                 if self.peek().lexeme == "|" {
                     let mut variants = Vec::new();
+                    let mut variant_payloads = Vec::new();
                     let mut end_span = kw.span;
                     while self.peek().lexeme == "|" || self.peek_kind() == TokenKind::Ident {
                         if self.peek().lexeme == "|" {
@@ -804,9 +904,12 @@ impl<'a> Parser<'a> {
                         if self.peek_kind() == TokenKind::Ident {
                             let vtok = self.bump();
                             end_span = vtok.span;
-                            variants.push(vtok.lexeme);
+                            let vname = vtok.lexeme;
+                            variants.push(vname.clone());
                             if self.peek_kind() == TokenKind::LParen {
-                                end_span = self.skip_balanced_parens();
+                                let (payloads, pspan) = self.parse_variant_payload_types();
+                                end_span = pspan;
+                                variant_payloads.push((vname, payloads));
                             }
                         } else {
                             break;
@@ -814,8 +917,10 @@ impl<'a> Parser<'a> {
                     }
                     return Some(CstTypeDecl {
                         name,
+                        type_params,
                         fields: Vec::new(),
                         variants,
+                        variant_payloads,
                         alias_target: None,
                         refinement: None,
                         span: kw.span.merge(end_span),
@@ -838,8 +943,10 @@ impl<'a> Parser<'a> {
                     let refinement = Some(format_token_slice(&self.tokens[ref_start..ref_end]));
                     Some(CstTypeDecl {
                         name,
+                        type_params,
                         fields: Vec::new(),
                         variants: Vec::new(),
+                        variant_payloads: Vec::new(),
                         alias_target: Some(first_str),
                         refinement,
                         span: kw.span.merge(end_span),
@@ -848,8 +955,11 @@ impl<'a> Parser<'a> {
                     || self.peek_kind() == TokenKind::LParen
                     || self.peek_kind() == TokenKind::Ident
                 {
+                    let mut variant_payloads = Vec::new();
                     if self.peek_kind() == TokenKind::LParen {
-                        end_span = self.skip_balanced_parens();
+                        let (payloads, pspan) = self.parse_variant_payload_types();
+                        end_span = pspan;
+                        variant_payloads.push((first_str.clone(), payloads));
                     }
                     let mut variants = vec![first_str];
                     loop {
@@ -859,9 +969,12 @@ impl<'a> Parser<'a> {
                         if self.peek_kind() == TokenKind::Ident {
                             let vtok = self.bump();
                             end_span = vtok.span;
-                            variants.push(vtok.lexeme);
+                            let vname = vtok.lexeme;
+                            variants.push(vname.clone());
                             if self.peek_kind() == TokenKind::LParen {
-                                end_span = self.skip_balanced_parens();
+                                let (payloads, pspan) = self.parse_variant_payload_types();
+                                end_span = pspan;
+                                variant_payloads.push((vname, payloads));
                             }
                         } else {
                             break;
@@ -869,8 +982,10 @@ impl<'a> Parser<'a> {
                     }
                     Some(CstTypeDecl {
                         name,
+                        type_params,
                         fields: Vec::new(),
                         variants,
+                        variant_payloads,
                         alias_target: None,
                         refinement: None,
                         span: kw.span.merge(end_span),
@@ -881,8 +996,10 @@ impl<'a> Parser<'a> {
                     }
                     Some(CstTypeDecl {
                         name,
+                        type_params,
                         fields: Vec::new(),
                         variants: Vec::new(),
+                        variant_payloads: Vec::new(),
                         alias_target: Some(first_str),
                         refinement: None,
                         span: kw.span.merge(end_span),
@@ -910,7 +1027,7 @@ impl<'a> Parser<'a> {
     fn parse_p1_fn_decl(&mut self) -> Option<CstFnDecl> {
         let kw = self.bump();
         let (name, _) = self.expect_ident("fn 函数名")?;
-        self.skip_balanced_angle_params();
+        let type_params = self.parse_angle_type_params();
         self.expect(TokenKind::LParen, "`(`")?;
         let param_decls = self.parse_param_list();
         let params: Vec<(String, String)> = param_decls
@@ -970,6 +1087,7 @@ impl<'a> Parser<'a> {
         let span = kw.span.merge(body.span);
         Some(CstFnDecl {
             name,
+            type_params,
             params,
             ret_type,
             effects,
@@ -3243,5 +3361,110 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
             "显式 `&&` 连接的比较不应报错: {:?}",
             ok_cst.diagnostics
         );
+    }
+}
+
+#[cfg(test)]
+mod p1_generics_and_variant_payload_tests {
+    use super::{CstFnDecl, CstItem, CstTypeDecl, parse};
+    use crate::v27_unified_lexer::lex;
+
+    #[test]
+    fn preserves_generic_type_params_on_type_and_fn_decls() {
+        let src = r#"
+type Boxed<T>(val: T)
+fn id<T>(x: T) -> T { x }
+fn pair<T, U>(a: T, b: U) -> Pair<T, U> { Pair(a, b) }
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        assert_eq!(cst.items.len(), 3);
+
+        match &cst.items[0] {
+            CstItem::Type(CstTypeDecl {
+                name,
+                type_params,
+                fields,
+                variant_payloads,
+                ..
+            }) => {
+                assert_eq!(name, "Boxed");
+                assert_eq!(type_params, &vec!["T".to_string()]);
+                assert_eq!(fields, &vec![("val".to_string(), "T".to_string())]);
+                assert!(variant_payloads.is_empty());
+            }
+            other => panic!("expected CstItem::Type(Boxed), got {other:?}"),
+        }
+
+        match &cst.items[1] {
+            CstItem::Fn(CstFnDecl {
+                name,
+                type_params,
+                params,
+                ret_type,
+                ..
+            }) => {
+                assert_eq!(name, "id");
+                assert_eq!(type_params, &vec!["T".to_string()]);
+                assert_eq!(params, &vec![("x".to_string(), "T".to_string())]);
+                assert_eq!(ret_type.as_deref(), Some("T"));
+            }
+            other => panic!("expected CstItem::Fn(id), got {other:?}"),
+        }
+
+        match &cst.items[2] {
+            CstItem::Fn(CstFnDecl {
+                name,
+                type_params,
+                params,
+                ret_type,
+                ..
+            }) => {
+                assert_eq!(name, "pair");
+                assert_eq!(type_params, &vec!["T".to_string(), "U".to_string()]);
+                assert_eq!(
+                    params,
+                    &vec![
+                        ("a".to_string(), "T".to_string()),
+                        ("b".to_string(), "U".to_string()),
+                    ]
+                );
+                assert_eq!(ret_type.as_deref(), Some("Pair<T, U>"));
+            }
+            other => panic!("expected CstItem::Fn(pair), got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn preserves_adt_variant_payloads_on_cst_type_decl() {
+        let src = "type Result = Ok(Int) | Err(Text)";
+        let lex_out = lex(src);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        assert_eq!(cst.items.len(), 1);
+
+        match &cst.items[0] {
+            CstItem::Type(CstTypeDecl {
+                name,
+                type_params,
+                variants,
+                variant_payloads,
+                ..
+            }) => {
+                assert_eq!(name, "Result");
+                assert!(type_params.is_empty());
+                assert_eq!(variants, &vec!["Ok".to_string(), "Err".to_string()]);
+                assert_eq!(
+                    variant_payloads,
+                    &vec![
+                        ("Ok".to_string(), vec!["Int".to_string()]),
+                        ("Err".to_string(), vec!["Text".to_string()]),
+                    ]
+                );
+            }
+            other => panic!("expected CstItem::Type(Result), got {other:?}"),
+        }
     }
 }

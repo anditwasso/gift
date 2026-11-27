@@ -2,5 +2,6 @@
 // 该义务由「外部动作必须经 `port` 声明」承接 —— 调用未声明的 `write_log` 必须被拒绝
 // （E-LOW-UNKNOWN-CALLEE）。
 decide main() -> Int {
+    //~ ERROR E-LOW-UNKNOWN-CALLEE
     write_log(42)
 }

@@ -23,6 +23,7 @@ port Audit {
 
 // NEGATIVE CASE 1: Non-exhaustive match (missing `.Settled` arm).
 fn missing_settled_arm(phase: OrderPhase) -> Int {
+  //~ ERROR E-TYP-NON-EXHAUSTIVE-MATCH
   match phase {
     .Created => 1
     .Authorized => 2
@@ -31,6 +32,7 @@ fn missing_settled_arm(phase: OrderPhase) -> Int {
 
 // NEGATIVE CASE 2: Pure function directly invoking undeclared `Audit.log`.
 fn pure_audit_leak(code: Int) -> Int {
+  //~ ERROR E-EFF-CORE-M0-IMPURE
   Audit.log(code)
 }
 
@@ -42,6 +44,7 @@ fn effectful_sink(code: Int) -> Int ! Audit {
 fn main() -> Int {
   bind a = missing_settled_arm(.Settled)
   bind b = pure_audit_leak(401)
+  //~ ERROR E-EFF-CORE-M0-IMPURE
   bind c = effectful_sink(403)
   a + b + c
 }

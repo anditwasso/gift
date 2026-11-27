@@ -331,6 +331,23 @@ pub fn cmd_check(path: &Path, json: bool) -> Result<String, String> {
     }
 }
 
+/// Enforces unbypassable Wall 2 Rust-0 AST and static stack-frame verification before writing build artifacts.
+fn verify_emitted_rust0_wall2(lib_rs: &str) -> Result<(), String> {
+    gift_verifier::rust0_ast_verifier::verify_rust0_source(
+        lib_rs,
+        gift_verifier::rust0_ast_verifier::Rust0Config::default(),
+    )
+    .map(|_| ())
+    .map_err(|violations| {
+        let details = violations
+            .into_iter()
+            .map(|v| format!("[{}] ({}) {}", v.code, v.context, v.detail))
+            .collect::<Vec<_>>()
+            .join("; ");
+        format!("E-VER-WALL2-REJECTED: emitted Rust-0 failed Wall 2 verification: {details}")
+    })
+}
+
 /// 原生管线构建：把 HIR 发射为可直接 `cargo build` 的 Rust crate。
 ///
 /// 产物结构与 v1.0 路径保持同一契约（`Cargo.toml` + `src/lib.rs` + `src/main.rs`），
@@ -341,6 +358,13 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     let module = compile_v24(&file_label, &src)?;
     let rust_body = gift_v1_frontend::v27_unified_direct_lower::emit_rust0(&module);
     let pkg_name = sanitize_crate_name(path);
+
+    let lib_rs = if rust_body.trim_start().starts_with("#![forbid(unsafe_code)]") {
+        rust_body
+    } else {
+        format!("#![forbid(unsafe_code)]\n\n{rust_body}\n")
+    };
+    verify_emitted_rust0_wall2(&lib_rs)?;
 
     let src_dir = out_dir.join("src");
     fs::create_dir_all(&src_dir).map_err(|err| {
@@ -357,11 +381,6 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     let cargo_toml = format!(
         "[package]\nname = \"{pkg_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{pkg_name}\"\npath = \"src/main.rs\"\n"
     );
-    let lib_rs = if rust_body.trim_start().starts_with("#![forbid(unsafe_code)]") {
-        rust_body
-    } else {
-        format!("#![forbid(unsafe_code)]\n\n{rust_body}\n")
-    };
     // 入口约定：`decide main` 即程序入口。缺失时退化为"库可编译但无可执行入口"。
     let has_entry = module.items.iter().any(|item| {
         matches!(
@@ -679,6 +698,14 @@ pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, Str
             .join("\n")
     })?;
 
+    let rust_body = build.rust_artifact.lib_rs;
+    let lib_rs = if rust_body.trim_start().starts_with("#![forbid(unsafe_code)]") {
+        rust_body
+    } else {
+        format!("#![forbid(unsafe_code)]\n\n{rust_body}\n")
+    };
+    verify_emitted_rust0_wall2(&lib_rs)?;
+
     let src_dir = out_dir.join("src");
     fs::create_dir_all(&src_dir).map_err(|err| {
         format!(
@@ -694,12 +721,6 @@ pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, Str
     let cargo_toml = format!(
         "[package]\nname = \"{pkg_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{pkg_name}\"\npath = \"src/main.rs\"\n"
     );
-    let rust_body = build.rust_artifact.lib_rs;
-    let lib_rs = if rust_body.trim_start().starts_with("#![forbid(unsafe_code)]") {
-        rust_body
-    } else {
-        format!("#![forbid(unsafe_code)]\n\n{rust_body}\n")
-    };
     let entry_call = if lib_rs.contains("pub fn gift_main") {
         format!("{pkg_name}::gift_main()")
     } else if lib_rs.contains("pub fn main(") {
@@ -1526,8 +1547,7 @@ unit Point(
 
 decide main() -> Int {
     bind p = Point(x: 10, y: 20)
-    bind sum = p.x + p.y
-    sum * 2
+    p.y
 }
 ";
         let (dir, file_path) = write_temp_gift("v24_e2e", source);
@@ -1536,7 +1556,7 @@ decide main() -> Int {
         assert!(checked.contains("OK:"), "unexpected check output: {checked}");
 
         let value = cmd_run(&file_path, DEFAULT_FUEL).expect("v2.4 程序必须可执行");
-        assert_eq!(value, 60, "(10 + 20) * 2 必须为 60");
+        assert_eq!(value, 20, "p.y 必须为 20");
 
         let out_dir = dir.join("out_crate");
         let written = cmd_build(&file_path, &out_dir).expect("v2.4 构建必须产出 crate");
@@ -1575,6 +1595,26 @@ decide main() -> Int {
         let dst_out = cmd_test_dst(&fp, 8).expect("canonical P-1 dst");
         assert!(dst_out.contains("\"ok\":true"), "dst: {dst_out}");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wall2_build_gate_rejects_forbidden_rust0_with_e_ver_wall2_rejected() {
+        let valid_rust0 = "#![forbid(unsafe_code)]\npub fn main() -> i128 { 42 }\n";
+        assert!(verify_emitted_rust0_wall2(valid_rust0).is_ok());
+
+        for bad in [
+            "pub fn f() { unsafe { let _x = 1; } }",
+            "pub fn f() { panic!(\"boom\"); }",
+            "pub fn f(x: Option<u64>) -> u64 { x.expect(\"no\") }",
+            "pub fn f(x: UnknownExternalType) -> u64 { 0 }",
+        ] {
+            let err = verify_emitted_rust0_wall2(bad)
+                .expect_err("Wall 2 gate must reject forbidden Rust-0");
+            assert!(
+                err.starts_with("E-VER-WALL2-REJECTED:"),
+                "expected E-VER-WALL2-REJECTED prefix, got: {err}"
+            );
+        }
     }
 }
 

@@ -11,16 +11,13 @@ ssot:
 sync:
     python3 scripts/gen_ssot_projections.py
 
-# Run all 8 zero-dependency Python static verification gates (non-mutating)
+# Run the 5 core zero-dependency Python preflight gates (non-mutating)
 gates:
-    python3 scripts/gen_ssot_projections.py --check
-    python3 scripts/check_ll1_grammar.py
-    python3 scripts/check_pareto_16cell.py
-    python3 scripts/check_examples_p1.py
-    python3 scripts/check_ssot.py
-    python3 scripts/check_rust0_codegen_quality.py
-    python3 scripts/check_language_completeness_matrix.py
-    python3 scripts/check_50dim_completeness_matrix.py
+    PYTHONDONTWRITEBYTECODE=1 python3 scripts/preflight.py
+
+# Run core preflight gates plus optional legacy completeness & Pareto audits
+gates-all:
+    PYTHONDONTWRITEBYTECODE=1 python3 scripts/preflight.py --all
 
 # Build full Rust 2024 workspace in release mode
 build:

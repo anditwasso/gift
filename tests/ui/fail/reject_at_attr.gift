@@ -1,4 +1,5 @@
 // 负例：`@` 属性前缀在 v2.4 被词法层直接拒绝（E-SYN-NO-AT-ATTR）。
+//~ ERROR E-SYN-NO-AT-ATTR
 @inline
 decide main() -> Int {
     1

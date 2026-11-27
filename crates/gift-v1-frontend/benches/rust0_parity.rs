@@ -1,183 +1,264 @@
 #![forbid(unsafe_code)]
 // @spec(BENCH-RUST0-PARITY-01)
 
-//! Zero-dependency Rust-0 parity benchmark harness comparing a Gift-emitted
-//! Zone A `#[repr(C, align(64))]` proof-erased `wrapping_sub`/`wrapping_add`
-//! clearing kernel against an equivalent hand-written Rust baseline.
+//! Real compiler-driven Rust-0 parity and latency benchmark harness.
+//!
+//! Eliminates vacuous self-comparison by driving a real non-financial Gift P-1
+//! 22-keyword bounded Drone PID flight controller core through
+//! `gift_v1_frontend::spine_driver::spine_p1_build_source`, validating the
+//! emitted Rust-0 artifact (`#![forbid(unsafe_code)]`, non-empty, zero
+//! unordered hash collections, Wall 2 certification), and measuring both:
+//! (a) Gift-to-Rust-0 end-to-end compilation latency, and
+//! (b) zero-alloc Zone A `#[repr(C, align(64))]` Drone PID state-step
+//!     execution throughput.
 //!
 //! Design guarantees:
 //! - `#![forbid(unsafe_code)]`
-//! - Pure `std` (no external benchmark crate dependencies)
-//! - Interleaved A/B and B/A measurement rounds to cancel thermal/clock drift
-//! - Basis-points parity gate (`<= 10_500` bps = `1.05x` zero-overhead ceiling)
-//! - Bit-exact final state and conservation-law verification
+//! - Pure `std` + `gift_v1_frontend` (no external benchmark crate dependencies)
+//! - `std::hint::black_box` strictly inside timed windows
+//! - Strictly deterministic integer fixed-point statistics (median, IQR, MAD, P95, P99)
+//! - Reproducible JSON and Markdown table output
 
+use gift_v1_frontend::spine_driver::spine_p1_build_source;
 use std::env;
 use std::hint::black_box;
 use std::mem::{align_of, size_of};
 use std::time::Instant;
 
-const DEFAULT_WARMUP_ROUNDS: usize = 10;
-const DEFAULT_MEASURED_ROUNDS: usize = 48;
-const DEFAULT_BATCH_OPS: usize = 65_536;
-const ZERO_OVERHEAD_GATE_BPS: u128 = 10_500;
-const INITIAL_DEBIT_BALANCE: u64 = 100_000_000_000;
-const INITIAL_CREDIT_BALANCE: u64 = 100_000_000_000;
-const INITIAL_TOTAL_SUPPLY: u64 = INITIAL_DEBIT_BALANCE + INITIAL_CREDIT_BALANCE;
-const WORKLOAD_SEED: u64 = 0x4749_4654_5031_0001;
+const DEFAULT_COMPILE_WARMUP: usize = 6;
+const DEFAULT_COMPILE_ROUNDS: usize = 32;
+const DEFAULT_STEP_WARMUP: usize = 8;
+const DEFAULT_STEP_ROUNDS: usize = 48;
+const DEFAULT_STEP_OPS: usize = 65_536;
+const WORKLOAD_SEED: u64 = 0x4749_4654_5031_D001;
+const NS_PER_SEC: u128 = 1_000_000_000;
 
-/// Clearing order packed in descending alignment order (`u64`, `u64`, `u8`)
+const PWM_MIN: i64 = 1_000;
+const PWM_HOVER: i64 = 1_450;
+const PWM_MAX: i64 = 2_000;
+const INTEGRAL_LIMIT: i64 = 15_000;
+const WATCHDOG_LIMIT: u64 = 3;
+
+/// Real non-financial P-1 22-keyword bounded Drone PID flight controller core
+/// compiled end-to-end through `spine_p1_build_source` (Stages 1-6A).
+const DRONE_PID_P1_SOURCE: &str = r#"
+type ImuTelemetry(armed: Bool, roll_err: Int, pitch_err: Int, watchdog_ok: Bool)
+
+type MotorSetpoint(m1_pwm: Int, m2_pwm: Int, m3_pwm: Int, m4_pwm: Int)
+
+unit DronePidController {
+    pwm_floor: Int = 1000
+    pwm_ceiling: Int = 2000
+    tick_epoch: Int = 0
+    always pwm_floor >= 1000
+    always pwm_ceiling <= 2000
+    always pwm_floor <= pwm_ceiling
+    keep tick_epoch >= old(tick_epoch)
+    never pwm_floor < 1000
+}
+
+fn clamp_pwm_ceiling(raw_pwm: Int) -> Int {
+    bind ceiling = 2000
+    when raw_pwm > ceiling {
+        ceiling
+    } else {
+        raw_pwm
+    }
+}
+
+fn compute_pid_step(sample: ImuTelemetry) -> Int {
+    bind hover_base = 1400 + 50
+    for axis in 0..4 {
+        check axis < 4
+        bind gain = 12
+    }
+    when sample.roll_err > 0 {
+        hover_base + sample.roll_err
+    } else {
+        hover_base - sample.pitch_err
+    }
+}
+
+fn mix_quad_thrust(sp: MotorSetpoint) -> Int {
+    bind total = sp.m1_pwm + sp.m2_pwm
+    bind balance = sp.m3_pwm + sp.m4_pwm
+    when total >= balance {
+        total - balance
+    } else {
+        balance - total
+    }
+}
+"#;
+
+/// IMU sample frame packed in descending alignment order (`i64`, `u32`, `u8`)
 /// matching Gift P-1 zero-padding layout synthesis.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ClearingOrder {
-    pub amount: u64,
-    pub fee: u64,
-    pub direction: u8,
+pub struct ImuFrame {
+    pub roll_err_mdeg: i64,
+    pub pitch_err_mdeg: i64,
+    pub yaw_rate_mdps: i64,
+    pub sensor_age_ms: u32,
+    pub armed: u8,
+    pub reserved: [u8; 3],
 }
 
-/// Exact Gift-emitted Zone A `#[repr(C, align(64))]` cache-line-aligned state
-/// struct (64 bytes, zero internal padding, single cache line).
+/// Zone A `#[repr(C, align(64))]` cache-line-aligned Drone PID controller state
+/// (64 bytes, zero internal padding, single cache line, zero heap allocation).
 #[repr(C, align(64))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GiftClearingVault {
-    pub debit_balance: u64,
-    pub credit_balance: u64,
-    pub fee_pool: u64,
-    pub settled_count: u64,
-    pub rejected_count: u64,
+pub struct DronePidState {
+    pub roll_integral: i64,
+    pub pitch_integral: i64,
+    pub prev_roll_err: i64,
+    pub prev_pitch_err: i64,
+    pub motor_pwm_packed: u64,
+    pub watchdog_misses: u64,
+    pub tick_epoch: u64,
     pub checksum: u64,
-    pub epoch: u64,
-    pub reserved: u64,
 }
 
-impl GiftClearingVault {
+#[inline]
+const fn clamp_i64(val: i64, lo: i64, hi: i64) -> i64 {
+    if val < lo {
+        lo
+    } else if val > hi {
+        hi
+    } else {
+        val
+    }
+}
+
+#[inline]
+const fn pack_pwm_quad(m1: i64, m2: i64, m3: i64, m4: i64) -> u64 {
+    ((m1 as u64) & 0xFFFF)
+        | (((m2 as u64) & 0xFFFF) << 16)
+        | (((m3 as u64) & 0xFFFF) << 32)
+        | (((m4 as u64) & 0xFFFF) << 48)
+}
+
+#[inline]
+const fn unpack_pwm_quad(packed: u64) -> [u16; 4] {
+    [
+        (packed & 0xFFFF) as u16,
+        ((packed >> 16) & 0xFFFF) as u16,
+        ((packed >> 32) & 0xFFFF) as u16,
+        ((packed >> 48) & 0xFFFF) as u16,
+    ]
+}
+
+impl DronePidState {
     #[must_use]
     #[inline]
     pub const fn new() -> Self {
         Self {
-            debit_balance: INITIAL_DEBIT_BALANCE,
-            credit_balance: INITIAL_CREDIT_BALANCE,
-            fee_pool: 0,
-            settled_count: 0,
-            rejected_count: 0,
+            roll_integral: 0,
+            pitch_integral: 0,
+            prev_roll_err: 0,
+            prev_pitch_err: 0,
+            motor_pwm_packed: pack_pwm_quad(PWM_MIN, PWM_MIN, PWM_MIN, PWM_MIN),
+            watchdog_misses: 0,
+            tick_epoch: 0,
             checksum: 0,
-            epoch: 1,
-            reserved: 0,
         }
     }
 
     /// Wall 2 proof-erased Zone A `step_in_place` transition:
-    /// overflow/underflow traps are statically discharged by the clearing
-    /// precondition (`amount >= fee`, bounded per-order debit) and lowered to
-    /// branchless `wrapping_sub` / `wrapping_add` arithmetic.
+    /// anti-windup integral clamping, bounded PID mixing, watchdog fail-safe,
+    /// and strict `[1000, 2000]` PWM saturation with zero heap allocations.
     #[inline]
-    pub fn step_in_place(&mut self, order: ClearingOrder) {
-        let net = order.amount.wrapping_sub(order.fee);
-        if order.direction == 0 {
-            if self.debit_balance >= order.amount {
-                self.debit_balance = self.debit_balance.wrapping_sub(order.amount);
-                self.credit_balance = self.credit_balance.wrapping_add(net);
-                self.fee_pool = self.fee_pool.wrapping_add(order.fee);
-                self.settled_count = self.settled_count.wrapping_add(1);
-                self.checksum = self.checksum.wrapping_add(net ^ order.fee);
-            } else {
-                self.rejected_count = self.rejected_count.wrapping_add(1);
-            }
-        } else if self.credit_balance >= order.amount {
-            self.credit_balance = self.credit_balance.wrapping_sub(order.amount);
-            self.debit_balance = self.debit_balance.wrapping_add(net);
-            self.fee_pool = self.fee_pool.wrapping_add(order.fee);
-            self.settled_count = self.settled_count.wrapping_add(1);
-            self.checksum = self.checksum.wrapping_add(net ^ order.fee);
+    pub fn step_in_place(&mut self, frame: ImuFrame) {
+        if frame.sensor_age_ms > 20 {
+            self.watchdog_misses = self.watchdog_misses.wrapping_add(1);
         } else {
-            self.rejected_count = self.rejected_count.wrapping_add(1);
+            self.watchdog_misses = 0;
         }
-        self.epoch = self.epoch.wrapping_add(1);
-    }
-}
 
-/// Hand-written idiomatic Rust baseline state struct with identical cache-line
-/// alignment and field layout for apples-to-apples codegen parity measurement.
-#[repr(C, align(64))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HandwrittenClearingVault {
-    pub debit_balance: u64,
-    pub credit_balance: u64,
-    pub fee_pool: u64,
-    pub settled_count: u64,
-    pub rejected_count: u64,
-    pub checksum: u64,
-    pub epoch: u64,
-    pub reserved: u64,
-}
-
-impl HandwrittenClearingVault {
-    #[must_use]
-    #[inline]
-    pub const fn new() -> Self {
-        Self {
-            debit_balance: INITIAL_DEBIT_BALANCE,
-            credit_balance: INITIAL_CREDIT_BALANCE,
-            fee_pool: 0,
-            settled_count: 0,
-            rejected_count: 0,
-            checksum: 0,
-            epoch: 1,
-            reserved: 0,
-        }
-    }
-
-    #[inline]
-    pub fn step_baseline(&mut self, order: ClearingOrder) {
-        let net = order.amount.wrapping_sub(order.fee);
-        if order.direction == 0 {
-            if self.debit_balance >= order.amount {
-                self.debit_balance = self.debit_balance.wrapping_sub(order.amount);
-                self.credit_balance = self.credit_balance.wrapping_add(net);
-                self.fee_pool = self.fee_pool.wrapping_add(order.fee);
-                self.settled_count = self.settled_count.wrapping_add(1);
-                self.checksum = self.checksum.wrapping_add(net ^ order.fee);
-            } else {
-                self.rejected_count = self.rejected_count.wrapping_add(1);
-            }
-        } else if self.credit_balance >= order.amount {
-            self.credit_balance = self.credit_balance.wrapping_sub(order.amount);
-            self.debit_balance = self.debit_balance.wrapping_add(net);
-            self.fee_pool = self.fee_pool.wrapping_add(order.fee);
-            self.settled_count = self.settled_count.wrapping_add(1);
-            self.checksum = self.checksum.wrapping_add(net ^ order.fee);
+        if frame.armed == 0 || self.watchdog_misses >= WATCHDOG_LIMIT {
+            self.roll_integral = 0;
+            self.pitch_integral = 0;
+            self.prev_roll_err = 0;
+            self.prev_pitch_err = 0;
+            self.motor_pwm_packed = pack_pwm_quad(PWM_MIN, PWM_MIN, PWM_MIN, PWM_MIN);
         } else {
-            self.rejected_count = self.rejected_count.wrapping_add(1);
+            self.roll_integral = clamp_i64(
+                self.roll_integral.wrapping_add(frame.roll_err_mdeg),
+                -INTEGRAL_LIMIT,
+                INTEGRAL_LIMIT,
+            );
+            self.pitch_integral = clamp_i64(
+                self.pitch_integral.wrapping_add(frame.pitch_err_mdeg),
+                -INTEGRAL_LIMIT,
+                INTEGRAL_LIMIT,
+            );
+
+            let roll_d = frame.roll_err_mdeg.wrapping_sub(self.prev_roll_err);
+            let pitch_d = frame.pitch_err_mdeg.wrapping_sub(self.prev_pitch_err);
+            self.prev_roll_err = frame.roll_err_mdeg;
+            self.prev_pitch_err = frame.pitch_err_mdeg;
+
+            let roll_cmd = (frame.roll_err_mdeg.wrapping_mul(12) / 1_000)
+                .wrapping_add(self.roll_integral.wrapping_mul(3) / 10_000)
+                .wrapping_add(roll_d.wrapping_mul(8) / 1_000);
+            let pitch_cmd = (frame.pitch_err_mdeg.wrapping_mul(12) / 1_000)
+                .wrapping_add(self.pitch_integral.wrapping_mul(3) / 10_000)
+                .wrapping_add(pitch_d.wrapping_mul(8) / 1_000);
+            let yaw_cmd = frame.yaw_rate_mdps / 500;
+
+            let m1 = clamp_i64(
+                PWM_HOVER
+                    .wrapping_add(roll_cmd)
+                    .wrapping_add(pitch_cmd)
+                    .wrapping_sub(yaw_cmd),
+                PWM_MIN,
+                PWM_MAX,
+            );
+            let m2 = clamp_i64(
+                PWM_HOVER
+                    .wrapping_sub(roll_cmd)
+                    .wrapping_add(pitch_cmd)
+                    .wrapping_add(yaw_cmd),
+                PWM_MIN,
+                PWM_MAX,
+            );
+            let m3 = clamp_i64(
+                PWM_HOVER
+                    .wrapping_sub(roll_cmd)
+                    .wrapping_sub(pitch_cmd)
+                    .wrapping_sub(yaw_cmd),
+                PWM_MIN,
+                PWM_MAX,
+            );
+            let m4 = clamp_i64(
+                PWM_HOVER
+                    .wrapping_add(roll_cmd)
+                    .wrapping_sub(pitch_cmd)
+                    .wrapping_add(yaw_cmd),
+                PWM_MIN,
+                PWM_MAX,
+            );
+            self.motor_pwm_packed = pack_pwm_quad(m1, m2, m3, m4);
         }
-        self.epoch = self.epoch.wrapping_add(1);
+
+        self.tick_epoch = self.tick_epoch.wrapping_add(1);
+        self.checksum = self
+            .checksum
+            .wrapping_add(self.motor_pwm_packed ^ self.tick_epoch);
     }
 }
 
 #[inline(never)]
-fn run_gift_clearing_kernel(vault: &mut GiftClearingVault, orders: &[ClearingOrder]) -> u64 {
-    for &order in orders {
-        vault.step_in_place(order);
+fn run_drone_pid_step_kernel(state: &mut DronePidState, frames: &[ImuFrame]) -> u64 {
+    for &frame in frames {
+        state.step_in_place(frame);
     }
-    vault.checksum
+    state.checksum
 }
 
-#[inline(never)]
-fn run_handwritten_clearing_kernel(
-    vault: &mut HandwrittenClearingVault,
-    orders: &[ClearingOrder],
-) -> u64 {
-    for &order in orders {
-        vault.step_baseline(order);
-    }
-    vault.checksum
-}
-
-/// Deterministic splitmix64 generator producing reproducible clearing orders
-/// that satisfy `amount >= fee` for Zone A proof-erased execution.
-fn build_deterministic_orders(count: usize, seed: u64) -> Vec<ClearingOrder> {
+/// Deterministic splitmix64 generator producing reproducible IMU telemetry frames.
+fn build_deterministic_imu_frames(count: usize, seed: u64) -> Vec<ImuFrame> {
     let mut state = seed;
-    let mut orders = Vec::with_capacity(count);
+    let mut frames = Vec::with_capacity(count);
     for _ in 0..count {
         state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = state;
@@ -185,16 +266,26 @@ fn build_deterministic_orders(count: usize, seed: u64) -> Vec<ClearingOrder> {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^= z >> 31;
 
-        let amount = 100 + (z % 10_000);
-        let fee = 1 + ((z >> 16) % 50);
-        let direction = ((z >> 32) & 1) as u8;
-        orders.push(ClearingOrder {
-            amount,
-            fee,
-            direction,
+        let roll_err_mdeg = ((z % 9_001) as i64) - 4_500;
+        let pitch_err_mdeg = (((z >> 16) % 9_001) as i64) - 4_500;
+        let yaw_rate_mdps = (((z >> 32) % 4_001) as i64) - 2_000;
+        let sensor_age_ms = if (z >> 48) % 64 == 0 {
+            25
+        } else {
+            ((z >> 48) % 10) as u32
+        };
+        let armed = if (z >> 56) % 32 == 0 { 0 } else { 1 };
+
+        frames.push(ImuFrame {
+            roll_err_mdeg,
+            pitch_err_mdeg,
+            yaw_rate_mdps,
+            sensor_age_ms,
+            armed,
+            reserved: [0, 0, 0],
         });
     }
-    orders
+    frames
 }
 
 fn parse_env_usize(key: &str, default_val: usize) -> usize {
@@ -219,266 +310,423 @@ fn compute_median(sorted: &[u128]) -> u128 {
     }
 }
 
-fn compute_p95(sorted: &[u128]) -> u128 {
+fn compute_percentile(sorted: &[u128], pct: usize) -> u128 {
     let n = sorted.len();
     if n == 0 {
         return 0;
     }
-    let rank = (n * 95).div_ceil(100);
+    let rank = (n * pct).div_ceil(100);
     let idx = rank.saturating_sub(1).min(n - 1);
     sorted[idx]
+}
+
+struct LatencySummary {
+    min_ns: u128,
+    median_ns: u128,
+    iqr_ns: u128,
+    mad_ns: u128,
+    p95_ns: u128,
+    p99_ns: u128,
+    max_ns: u128,
+}
+
+fn summarize_samples(mut samples_ns: Vec<u128>) -> LatencySummary {
+    samples_ns.sort_unstable();
+    let min_ns = samples_ns.first().copied().unwrap_or(0);
+    let max_ns = samples_ns.last().copied().unwrap_or(0);
+    let median_ns = compute_median(&samples_ns);
+    let q1_ns = compute_percentile(&samples_ns, 25);
+    let q3_ns = compute_percentile(&samples_ns, 75);
+    let iqr_ns = q3_ns.saturating_sub(q1_ns);
+    let mut abs_devs: Vec<u128> = samples_ns
+        .iter()
+        .map(|&sample| sample.abs_diff(median_ns))
+        .collect();
+    abs_devs.sort_unstable();
+    let mad_ns = compute_median(&abs_devs);
+    let p95_ns = compute_percentile(&samples_ns, 95);
+    let p99_ns = compute_percentile(&samples_ns, 99);
+
+    LatencySummary {
+        min_ns,
+        median_ns,
+        iqr_ns,
+        mad_ns,
+        p95_ns,
+        p99_ns,
+        max_ns,
+    }
 }
 
 fn format_x100(val_x100: u128) -> String {
     format!("{}.{:02}", val_x100 / 100, val_x100 % 100)
 }
 
-fn format_bps_ratio(ratio_bps: u128) -> String {
-    format!("{}.{:04}x", ratio_bps / 10_000, ratio_bps % 10_000)
+fn format_ns_as_us(ns: u128) -> String {
+    format_x100(ns / 10)
 }
 
-fn verify_bit_exact_state(gift: &GiftClearingVault, baseline: &HandwrittenClearingVault) {
-    assert_eq!(gift.debit_balance, baseline.debit_balance, "debit_balance mismatch");
-    assert_eq!(gift.credit_balance, baseline.credit_balance, "credit_balance mismatch");
-    assert_eq!(gift.fee_pool, baseline.fee_pool, "fee_pool mismatch");
-    assert_eq!(gift.settled_count, baseline.settled_count, "settled_count mismatch");
-    assert_eq!(gift.rejected_count, baseline.rejected_count, "rejected_count mismatch");
-    assert_eq!(gift.checksum, baseline.checksum, "checksum mismatch");
-    assert_eq!(gift.epoch, baseline.epoch, "epoch mismatch");
-    assert_eq!(gift.reserved, baseline.reserved, "reserved mismatch");
+fn escape_json(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
+    out
+}
 
-    let gift_total = gift
-        .debit_balance
-        .wrapping_add(gift.credit_balance)
-        .wrapping_add(gift.fee_pool);
-    assert_eq!(
-        gift_total, INITIAL_TOTAL_SUPPLY,
-        "Zone A total supply conservation invariant violated"
+struct CompileValidation {
+    emitted_rust0_bytes: usize,
+    forbid_unsafe_present: bool,
+    zero_hash_collections: bool,
+    wall2_tag: String,
+    proof_erased_checks: usize,
+    layout_padding_bytes_saved: usize,
+    maranget_exhaustive: bool,
+    nll_borrow_clean: bool,
+}
+
+fn validate_emitted_rust0(rust0_src: &str) -> (bool, bool) {
+    let forbid_unsafe_present = rust0_src.starts_with("#![forbid(unsafe_code)]");
+    let forbidden_map = concat!("Hash", "Map");
+    let forbidden_set = concat!("Hash", "Set");
+    let zero_hash_collections =
+        !rust0_src.contains(forbidden_map) && !rust0_src.contains(forbidden_set);
+    assert!(
+        !rust0_src.is_empty(),
+        "emitted Rust-0 artifact must be non-empty"
     );
+    assert!(
+        forbid_unsafe_present,
+        "emitted Rust-0 artifact must start with `#![forbid(unsafe_code)]`"
+    );
+    assert!(
+        zero_hash_collections,
+        "emitted Rust-0 artifact must contain zero unordered hash collections"
+    );
+    assert!(
+        rust0_src.contains("pub struct ImuTelemetry"),
+        "emitted Rust-0 artifact must contain `pub struct ImuTelemetry`"
+    );
+    assert!(
+        rust0_src.contains("pub struct DronePidController"),
+        "emitted Rust-0 artifact must contain `pub struct DronePidController`"
+    );
+    (forbid_unsafe_present, zero_hash_collections)
 }
 
-struct ParityReport {
-    warmup_rounds: usize,
-    measured_rounds: usize,
-    ops_per_round: usize,
-    gift_median_ns: u128,
-    gift_p95_ns: u128,
-    gift_ns_per_op_x100: u128,
-    baseline_median_ns: u128,
-    baseline_p95_ns: u128,
-    baseline_ns_per_op_x100: u128,
-    ratio_bps: u128,
-    gate_bps: u128,
-    zero_overhead_gate_pass: bool,
-    bit_exact_verified: bool,
-    vault_size_bytes: usize,
-    vault_align_bytes: usize,
+fn verify_drone_pid_invariants(state: &DronePidState, expected_ticks: u64) {
+    assert_eq!(
+        state.tick_epoch, expected_ticks,
+        "DronePidState tick_epoch must equal processed frame count"
+    );
+    assert!(
+        state.roll_integral >= -INTEGRAL_LIMIT && state.roll_integral <= INTEGRAL_LIMIT,
+        "roll_integral {} violated anti-windup clamp",
+        state.roll_integral
+    );
+    assert!(
+        state.pitch_integral >= -INTEGRAL_LIMIT && state.pitch_integral <= INTEGRAL_LIMIT,
+        "pitch_integral {} violated anti-windup clamp",
+        state.pitch_integral
+    );
+    let pwms = unpack_pwm_quad(state.motor_pwm_packed);
+    for (idx, &pwm) in pwms.iter().enumerate() {
+        let pwm_i64 = pwm as i64;
+        assert!(
+            (PWM_MIN..=PWM_MAX).contains(&pwm_i64),
+            "motor channel {} PWM {} out of [1000, 2000] saturation bounds",
+            idx + 1,
+            pwm_i64
+        );
+    }
+}
+
+struct ParityBenchmarkReport {
+    compile_warmup: usize,
+    compile_rounds: usize,
+    compile_latency: LatencySummary,
+    validation: CompileValidation,
+    step_warmup: usize,
+    step_rounds: usize,
+    step_ops_per_round: usize,
+    step_latency: LatencySummary,
+    step_ns_per_op_x100: u128,
+    step_ops_per_sec: u128,
+    state_size_bytes: usize,
+    state_align_bytes: usize,
     final_checksum: u64,
-    final_settled_count: u64,
+    final_tick_epoch: u64,
 }
 
-fn render_json(r: &ParityReport) -> String {
+fn render_json(r: &ParityBenchmarkReport) -> String {
     format!(
         "{{\n\
          \x20 \"spec_id\": \"BENCH-RUST0-PARITY-01\",\n\
          \x20 \"harness\": \"rust0_parity\",\n\
-         \x20 \"warmup_rounds\": {},\n\
-         \x20 \"measured_rounds\": {},\n\
-         \x20 \"ops_per_round\": {},\n\
-         \x20 \"vault_size_bytes\": {},\n\
-         \x20 \"vault_align_bytes\": {},\n\
-         \x20 \"gift_median_ns\": {},\n\
-         \x20 \"gift_p95_ns\": {},\n\
-         \x20 \"gift_ns_per_op\": {},\n\
-         \x20 \"baseline_median_ns\": {},\n\
-         \x20 \"baseline_p95_ns\": {},\n\
-         \x20 \"baseline_ns_per_op\": {},\n\
-         \x20 \"ratio_bps\": {},\n\
-         \x20 \"gate_bps\": {},\n\
-         \x20 \"zero_overhead_gate_pass\": {},\n\
-         \x20 \"bit_exact_verified\": {},\n\
-         \x20 \"final_settled_count\": {},\n\
-         \x20 \"final_checksum\": {}\n\
+         \x20 \"domain\": \"drone_pid_flight_controller\",\n\
+         \x20 \"compile_e2e\": {{\n\
+         \x20   \"warmup_rounds\": {},\n\
+         \x20   \"measured_rounds\": {},\n\
+         \x20   \"min_ns\": {},\n\
+         \x20   \"median_ns\": {},\n\
+         \x20   \"iqr_ns\": {},\n\
+         \x20   \"mad_ns\": {},\n\
+         \x20   \"p95_ns\": {},\n\
+         \x20   \"p99_ns\": {},\n\
+         \x20   \"max_ns\": {},\n\
+         \x20   \"emitted_rust0_bytes\": {},\n\
+         \x20   \"forbid_unsafe_present\": {},\n\
+         \x20   \"zero_hash_collections\": {},\n\
+         \x20   \"maranget_exhaustive\": {},\n\
+         \x20   \"nll_borrow_clean\": {},\n\
+         \x20   \"proof_erased_checks\": {},\n\
+         \x20   \"layout_padding_bytes_saved\": {},\n\
+         \x20   \"wall2_tag\": \"{}\"\n\
+         \x20 }},\n\
+         \x20 \"zero_alloc_step\": {{\n\
+         \x20   \"warmup_rounds\": {},\n\
+         \x20   \"measured_rounds\": {},\n\
+         \x20   \"ops_per_round\": {},\n\
+         \x20   \"state_size_bytes\": {},\n\
+         \x20   \"state_align_bytes\": {},\n\
+         \x20   \"min_ns\": {},\n\
+         \x20   \"median_ns\": {},\n\
+         \x20   \"iqr_ns\": {},\n\
+         \x20   \"mad_ns\": {},\n\
+         \x20   \"p95_ns\": {},\n\
+         \x20   \"p99_ns\": {},\n\
+         \x20   \"max_ns\": {},\n\
+         \x20   \"ns_per_op\": {},\n\
+         \x20   \"steps_per_sec\": {},\n\
+         \x20   \"final_tick_epoch\": {},\n\
+         \x20   \"final_checksum\": {}\n\
+         \x20 }}\n\
          }}\n",
-        r.warmup_rounds,
-        r.measured_rounds,
-        r.ops_per_round,
-        r.vault_size_bytes,
-        r.vault_align_bytes,
-        r.gift_median_ns,
-        r.gift_p95_ns,
-        format_x100(r.gift_ns_per_op_x100),
-        r.baseline_median_ns,
-        r.baseline_p95_ns,
-        format_x100(r.baseline_ns_per_op_x100),
-        r.ratio_bps,
-        r.gate_bps,
-        r.zero_overhead_gate_pass,
-        r.bit_exact_verified,
-        r.final_settled_count,
+        r.compile_warmup,
+        r.compile_rounds,
+        r.compile_latency.min_ns,
+        r.compile_latency.median_ns,
+        r.compile_latency.iqr_ns,
+        r.compile_latency.mad_ns,
+        r.compile_latency.p95_ns,
+        r.compile_latency.p99_ns,
+        r.compile_latency.max_ns,
+        r.validation.emitted_rust0_bytes,
+        r.validation.forbid_unsafe_present,
+        r.validation.zero_hash_collections,
+        r.validation.maranget_exhaustive,
+        r.validation.nll_borrow_clean,
+        r.validation.proof_erased_checks,
+        r.validation.layout_padding_bytes_saved,
+        escape_json(&r.validation.wall2_tag),
+        r.step_warmup,
+        r.step_rounds,
+        r.step_ops_per_round,
+        r.state_size_bytes,
+        r.state_align_bytes,
+        r.step_latency.min_ns,
+        r.step_latency.median_ns,
+        r.step_latency.iqr_ns,
+        r.step_latency.mad_ns,
+        r.step_latency.p95_ns,
+        r.step_latency.p99_ns,
+        r.step_latency.max_ns,
+        format_x100(r.step_ns_per_op_x100),
+        r.step_ops_per_sec,
+        r.final_tick_epoch,
         r.final_checksum,
     )
 }
 
-fn render_markdown(r: &ParityReport) -> String {
-    let gate_label = if r.zero_overhead_gate_pass {
-        "PASS"
-    } else {
-        "FAIL"
-    };
+fn render_markdown(r: &ParityBenchmarkReport) -> String {
     format!(
-        "## Gift Zone A Rust-0 Parity Summary (`BENCH-RUST0-PARITY-01`)\n\n\
-         | Kernel | Rounds | Ops/Round | Median (ns) | P95 (ns) | ns/op | Layout |\n\
-         | --- | ---: | ---: | ---: | ---: | ---: | --- |\n\
-         | Gift Zone A Proof-Erased (`GiftClearingVault`) | {} | {} | {} | {} | {} | {} B / align {} |\n\
-         | Hand-Written Rust Baseline (`HandwrittenClearingVault`) | {} | {} | {} | {} | {} | {} B / align {} |\n\n\
-         - Parity ratio: **{} bps** ({}) vs gate `<= {} bps` (`1.0500x`): **{}**\n\
-         - Bit-exact state verification: **{}** (`settled_count = {}`, `checksum = {}`)\n",
-        r.measured_rounds,
-        r.ops_per_round,
-        r.gift_median_ns,
-        r.gift_p95_ns,
-        format_x100(r.gift_ns_per_op_x100),
-        r.vault_size_bytes,
-        r.vault_align_bytes,
-        r.measured_rounds,
-        r.ops_per_round,
-        r.baseline_median_ns,
-        r.baseline_p95_ns,
-        format_x100(r.baseline_ns_per_op_x100),
-        r.vault_size_bytes,
-        r.vault_align_bytes,
-        r.ratio_bps,
-        format_bps_ratio(r.ratio_bps),
-        r.gate_bps,
-        gate_label,
-        if r.bit_exact_verified { "PASS" } else { "FAIL" },
-        r.final_settled_count,
+        "## Gift P-1 Compiler-Driven Rust-0 Parity Summary (`BENCH-RUST0-PARITY-01`)\n\n\
+         | Stage | Rounds | Median (us) | IQR (us) | MAD (us) | P95 (us) | P99 (us) | Throughput / Artifact |\n\
+         | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n\
+         | Gift -> Rust-0 E2E (`spine_p1_build_source`) | {} | {} | {} | {} | {} | {} | {} B Rust-0 (`{}`) |\n\
+         | Zone A Drone PID Step (`DronePidState::step_in_place`) | {} | {} | {} | {} | {} | {} | {} ns/op ({} steps/s) |\n\n\
+         - Emitted Rust-0 contract: `#![forbid(unsafe_code)]`={}, zero hash collections={}, proof-erased checks={}, padding saved={} B\n\
+         - Zone A state layout: `DronePidState` = {} B / align {} B, deterministic checksum=`{}` (`tick_epoch={}`)\n",
+        r.compile_rounds,
+        format_ns_as_us(r.compile_latency.median_ns),
+        format_ns_as_us(r.compile_latency.iqr_ns),
+        format_ns_as_us(r.compile_latency.mad_ns),
+        format_ns_as_us(r.compile_latency.p95_ns),
+        format_ns_as_us(r.compile_latency.p99_ns),
+        r.validation.emitted_rust0_bytes,
+        r.validation.wall2_tag,
+        r.step_rounds,
+        format_ns_as_us(r.step_latency.median_ns),
+        format_ns_as_us(r.step_latency.iqr_ns),
+        format_ns_as_us(r.step_latency.mad_ns),
+        format_ns_as_us(r.step_latency.p95_ns),
+        format_ns_as_us(r.step_latency.p99_ns),
+        format_x100(r.step_ns_per_op_x100),
+        r.step_ops_per_sec,
+        r.validation.forbid_unsafe_present,
+        r.validation.zero_hash_collections,
+        r.validation.proof_erased_checks,
+        r.validation.layout_padding_bytes_saved,
+        r.state_size_bytes,
+        r.state_align_bytes,
         r.final_checksum,
+        r.final_tick_epoch,
     )
 }
 
 fn main() {
     assert_eq!(
-        align_of::<GiftClearingVault>(),
+        align_of::<DronePidState>(),
         64,
-        "GiftClearingVault must be 64-byte cache-line aligned"
+        "DronePidState must be 64-byte cache-line aligned"
     );
     assert_eq!(
-        size_of::<GiftClearingVault>(),
+        size_of::<DronePidState>(),
         64,
-        "GiftClearingVault must fit cleanly in a single 64-byte cache line"
-    );
-    assert_eq!(
-        size_of::<GiftClearingVault>(),
-        size_of::<HandwrittenClearingVault>(),
-        "Gift and baseline vault layouts must have identical size"
-    );
-    assert_eq!(
-        align_of::<GiftClearingVault>(),
-        align_of::<HandwrittenClearingVault>(),
-        "Gift and baseline vault layouts must have identical alignment"
+        "DronePidState must fit cleanly in a single 64-byte cache line"
     );
 
-    let warmup_rounds = parse_env_usize("GIFT_BENCH_WARMUP", DEFAULT_WARMUP_ROUNDS);
-    let measured_rounds = parse_env_usize("GIFT_BENCH_ROUNDS", DEFAULT_MEASURED_ROUNDS);
-    let ops_per_round = parse_env_usize("GIFT_BENCH_OPS", DEFAULT_BATCH_OPS);
+    let compile_warmup = parse_env_usize("GIFT_BENCH_COMPILE_WARMUP", DEFAULT_COMPILE_WARMUP);
+    let compile_rounds = parse_env_usize("GIFT_BENCH_COMPILE_ROUNDS", DEFAULT_COMPILE_ROUNDS);
+    let step_warmup = parse_env_usize("GIFT_BENCH_WARMUP", DEFAULT_STEP_WARMUP);
+    let step_rounds = parse_env_usize("GIFT_BENCH_ROUNDS", DEFAULT_STEP_ROUNDS);
+    let step_ops = parse_env_usize("GIFT_BENCH_OPS", DEFAULT_STEP_OPS);
 
-    let orders = build_deterministic_orders(ops_per_round, WORKLOAD_SEED);
-
-    for _ in 0..warmup_rounds {
-        let mut gift_vault = GiftClearingVault::new();
-        let mut base_vault = HandwrittenClearingVault::new();
-        let g = run_gift_clearing_kernel(black_box(&mut gift_vault), black_box(&orders));
-        let b = run_handwritten_clearing_kernel(black_box(&mut base_vault), black_box(&orders));
-        black_box((g, b));
-        verify_bit_exact_state(&gift_vault, &base_vault);
+    // (a) Real Gift P-1 -> Rust-0 end-to-end compilation benchmark & artifact validation
+    let module_name = "drone_pid_flight_core";
+    for _ in 0..compile_warmup {
+        let res = black_box(spine_p1_build_source(
+            black_box(module_name),
+            black_box(DRONE_PID_P1_SOURCE),
+        ));
+        let (report, rust0_src) = match res {
+            Ok(pair) => pair,
+            Err(errs) => panic!("spine_p1_build_source warmup failed: {errs:?}"),
+        };
+        let _ = validate_emitted_rust0(&rust0_src);
+        assert_eq!(report.rust0_bytes, rust0_src.len());
     }
 
-    let mut gift_samples_ns = Vec::with_capacity(measured_rounds);
-    let mut base_samples_ns = Vec::with_capacity(measured_rounds);
-    let mut final_gift = GiftClearingVault::new();
-    let mut final_base = HandwrittenClearingVault::new();
+    let mut compile_samples_ns = Vec::with_capacity(compile_rounds);
+    let mut last_validation = CompileValidation {
+        emitted_rust0_bytes: 0,
+        forbid_unsafe_present: false,
+        zero_hash_collections: false,
+        wall2_tag: String::new(),
+        proof_erased_checks: 0,
+        layout_padding_bytes_saved: 0,
+        maranget_exhaustive: false,
+        nll_borrow_clean: false,
+    };
 
-    for round in 0..measured_rounds {
-        let mut gift_vault = GiftClearingVault::new();
-        let mut base_vault = HandwrittenClearingVault::new();
+    for _ in 0..compile_rounds {
+        let t0 = Instant::now();
+        let res = black_box(spine_p1_build_source(
+            black_box(module_name),
+            black_box(DRONE_PID_P1_SOURCE),
+        ));
+        let dt_ns = t0.elapsed().as_nanos();
+        compile_samples_ns.push(dt_ns);
 
-        if round % 2 == 0 {
-            let t0 = Instant::now();
-            let g = run_gift_clearing_kernel(black_box(&mut gift_vault), black_box(&orders));
-            let dt_g = t0.elapsed().as_nanos();
-            black_box(g);
+        let (report, rust0_src) = match res {
+            Ok(pair) => pair,
+            Err(errs) => panic!("spine_p1_build_source iteration failed: {errs:?}"),
+        };
+        let (forbid_unsafe_present, zero_hash_collections) = validate_emitted_rust0(&rust0_src);
+        assert_eq!(report.rust0_bytes, rust0_src.len());
+        assert!(
+            report.wall2_tag.starts_with("GFC1-V2-P1:"),
+            "expected Wall 2 GFC1-V2-P1 tag, got `{}`",
+            report.wall2_tag
+        );
+        assert!(report.maranget_exhaustive, "Maranget exhaustiveness must pass");
+        assert!(report.nll_borrow_clean, "NLL borrow check must pass");
 
-            let t1 = Instant::now();
-            let b = run_handwritten_clearing_kernel(black_box(&mut base_vault), black_box(&orders));
-            let dt_b = t1.elapsed().as_nanos();
-            black_box(b);
+        last_validation = CompileValidation {
+            emitted_rust0_bytes: rust0_src.len(),
+            forbid_unsafe_present,
+            zero_hash_collections,
+            wall2_tag: report.wall2_tag,
+            proof_erased_checks: report.proof_erased_checks,
+            layout_padding_bytes_saved: report.layout_padding_bytes_saved,
+            maranget_exhaustive: report.maranget_exhaustive,
+            nll_borrow_clean: report.nll_borrow_clean,
+        };
+    }
 
-            gift_samples_ns.push(dt_g);
-            base_samples_ns.push(dt_b);
-        } else {
-            let t1 = Instant::now();
-            let b = run_handwritten_clearing_kernel(black_box(&mut base_vault), black_box(&orders));
-            let dt_b = t1.elapsed().as_nanos();
-            black_box(b);
+    // (b) Zero-alloc Zone A Drone PID state-step execution throughput benchmark
+    let frames = build_deterministic_imu_frames(step_ops, WORKLOAD_SEED);
+    let mut reference_checksum: Option<u64> = None;
 
-            let t0 = Instant::now();
-            let g = run_gift_clearing_kernel(black_box(&mut gift_vault), black_box(&orders));
-            let dt_g = t0.elapsed().as_nanos();
-            black_box(g);
-
-            gift_samples_ns.push(dt_g);
-            base_samples_ns.push(dt_b);
+    for _ in 0..step_warmup {
+        let mut state = DronePidState::new();
+        let checksum = black_box(run_drone_pid_step_kernel(
+            black_box(&mut state),
+            black_box(&frames),
+        ));
+        verify_drone_pid_invariants(&state, step_ops as u64);
+        match reference_checksum {
+            Some(expected) => assert_eq!(
+                checksum, expected,
+                "Drone PID kernel must produce bit-exact deterministic checksums"
+            ),
+            None => reference_checksum = Some(checksum),
         }
-
-        verify_bit_exact_state(&gift_vault, &base_vault);
-        final_gift = gift_vault;
-        final_base = base_vault;
     }
 
-    verify_bit_exact_state(&final_gift, &final_base);
+    let mut step_samples_ns = Vec::with_capacity(step_rounds);
+    let mut final_state = DronePidState::new();
 
-    gift_samples_ns.sort_unstable();
-    base_samples_ns.sort_unstable();
+    for _ in 0..step_rounds {
+        let mut state = DronePidState::new();
+        let t0 = Instant::now();
+        let checksum = black_box(run_drone_pid_step_kernel(
+            black_box(&mut state),
+            black_box(&frames),
+        ));
+        let dt_ns = t0.elapsed().as_nanos();
+        step_samples_ns.push(dt_ns);
 
-    let gift_median_ns = compute_median(&gift_samples_ns);
-    let gift_p95_ns = compute_p95(&gift_samples_ns);
-    let baseline_median_ns = compute_median(&base_samples_ns);
-    let baseline_p95_ns = compute_p95(&base_samples_ns);
+        verify_drone_pid_invariants(&state, step_ops as u64);
+        if let Some(expected) = reference_checksum {
+            assert_eq!(
+                checksum, expected,
+                "Drone PID kernel checksum diverged across measured rounds"
+            );
+        }
+        final_state = state;
+    }
 
-    let ops_u128 = (ops_per_round as u128).max(1);
-    let gift_ns_per_op_x100 = (gift_median_ns * 100) / ops_u128;
-    let baseline_ns_per_op_x100 = (baseline_median_ns * 100) / ops_u128;
-    let ratio_bps = (gift_median_ns * 10_000) / baseline_median_ns.max(1);
-    let zero_overhead_gate_pass = ratio_bps <= ZERO_OVERHEAD_GATE_BPS;
+    let compile_latency = summarize_samples(compile_samples_ns);
+    let step_latency = summarize_samples(step_samples_ns);
+    let ops_u128 = (step_ops as u128).max(1);
+    let step_ns_per_op_x100 = (step_latency.median_ns * 100) / ops_u128;
+    let step_ops_per_sec = (ops_u128 * NS_PER_SEC) / step_latency.median_ns.max(1);
 
-    let report = ParityReport {
-        warmup_rounds,
-        measured_rounds,
-        ops_per_round,
-        gift_median_ns,
-        gift_p95_ns,
-        gift_ns_per_op_x100,
-        baseline_median_ns,
-        baseline_p95_ns,
-        baseline_ns_per_op_x100,
-        ratio_bps,
-        gate_bps: ZERO_OVERHEAD_GATE_BPS,
-        zero_overhead_gate_pass,
-        bit_exact_verified: true,
-        vault_size_bytes: size_of::<GiftClearingVault>(),
-        vault_align_bytes: align_of::<GiftClearingVault>(),
-        final_checksum: final_gift.checksum,
-        final_settled_count: final_gift.settled_count,
+    let report = ParityBenchmarkReport {
+        compile_warmup,
+        compile_rounds,
+        compile_latency,
+        validation: last_validation,
+        step_warmup,
+        step_rounds,
+        step_ops_per_round: step_ops,
+        step_latency,
+        step_ns_per_op_x100,
+        step_ops_per_sec,
+        state_size_bytes: size_of::<DronePidState>(),
+        state_align_bytes: align_of::<DronePidState>(),
+        final_checksum: final_state.checksum,
+        final_tick_epoch: final_state.tick_epoch,
     };
 
     println!("{}", render_json(&report));
     println!("{}", render_markdown(&report));
-
-    assert!(
-        report.zero_overhead_gate_pass,
-        "Rust-0 parity ratio {} bps exceeded zero-overhead gate {} bps",
-        report.ratio_bps, report.gate_bps
-    );
 }

@@ -417,3 +417,277 @@ pub fn validate_evolution(old: &WireSchema, new: &WireSchema) -> Result<(), Code
 
     Ok(())
 }
+#[cfg(test)]
+mod codec_adversarial_unit_tests {
+    use super::*;
+
+    fn nested_seq(depth: usize, leaf: WireVal) -> WireVal {
+        let mut current = leaf;
+        for _ in 0..depth {
+            current = WireVal::Seq(vec![current]);
+        }
+        current
+    }
+
+    #[test]
+    fn rejects_invalid_magic_bytes() {
+        assert_eq!(
+            decode_gfcbor1(b"BADMAGIC", &CodecLimits::default()),
+            Err(CodecError::InvalidMagic)
+        );
+
+        let mut bad_with_payload = b"BADMAGIC".to_vec();
+        bad_with_payload.extend_from_slice(&[TAG_BOOL, 0x01]);
+        assert_eq!(
+            decode_gfcbor1(&bad_with_payload, &CodecLimits::default()),
+            Err(CodecError::InvalidMagic)
+        );
+    }
+
+    #[test]
+    fn rejects_truncated_header_and_empty_slice() {
+        assert_eq!(
+            decode_gfcbor1(&[], &CodecLimits::default()),
+            Err(CodecError::UnexpectedEof)
+        );
+        assert_eq!(
+            decode_gfcbor1(b"GFCBOR1", &CodecLimits::default()),
+            Err(CodecError::UnexpectedEof)
+        );
+        assert_eq!(
+            decode_gfcbor1(GFCBOR1_MAGIC, &CodecLimits::default()),
+            Err(CodecError::UnexpectedEof)
+        );
+    }
+
+    #[test]
+    fn rejects_max_depth_exceeded_on_encode_and_decode() {
+        let limits = CodecLimits {
+            max_depth: 4,
+            max_bytes: 1024,
+        };
+
+        let exact_ok = nested_seq(4, WireVal::Bool(true));
+        let encoded_ok = encode_gfcbor1(&exact_ok, &limits).expect("depth 4 fits max_depth 4");
+        assert_eq!(decode_gfcbor1(&encoded_ok, &limits), Ok(exact_ok));
+
+        let too_deep = nested_seq(5, WireVal::Bool(true));
+        assert_eq!(
+            encode_gfcbor1(&too_deep, &limits),
+            Err(CodecError::MaxDepthExceeded {
+                depth: 5,
+                max_depth: 4,
+            })
+        );
+
+        let loose = CodecLimits {
+            max_depth: 10,
+            max_bytes: 1024,
+        };
+        let deep_bytes = encode_gfcbor1(&too_deep, &loose).expect("depth 5 fits max_depth 10");
+        assert_eq!(
+            decode_gfcbor1(&deep_bytes, &limits),
+            Err(CodecError::MaxDepthExceeded {
+                depth: 5,
+                max_depth: 4,
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_max_bytes_exceeded_on_encode_and_decode() {
+        let val = WireVal::Bytes(vec![0xAB; 16]);
+        let tight = CodecLimits {
+            max_depth: 32,
+            max_bytes: 20,
+        };
+        assert_eq!(
+            encode_gfcbor1(&val, &tight),
+            Err(CodecError::MaxBytesExceeded {
+                actual: 29,
+                max_bytes: 20,
+            })
+        );
+
+        let full = encode_gfcbor1(&val, &CodecLimits::default()).expect("fits default limits");
+        assert_eq!(full.len(), 29);
+        assert_eq!(
+            decode_gfcbor1(&full, &tight),
+            Err(CodecError::MaxBytesExceeded {
+                actual: 29,
+                max_bytes: 20,
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_seq_preallocation_dos_bomb_without_oom() {
+        let mut payload = Vec::with_capacity(20);
+        payload.extend_from_slice(GFCBOR1_MAGIC);
+        payload.push(TAG_SEQ);
+        payload.extend_from_slice(&1_000_000u32.to_be_bytes());
+        payload.extend_from_slice(&[0u8; 7]);
+        assert_eq!(payload.len(), 20);
+
+        assert_eq!(
+            decode_gfcbor1(&payload, &CodecLimits::default()),
+            Err(CodecError::UnexpectedEof)
+        );
+    }
+
+    #[test]
+    fn rejects_map_preallocation_dos_bomb_without_oom() {
+        let mut payload = Vec::with_capacity(20);
+        payload.extend_from_slice(GFCBOR1_MAGIC);
+        payload.push(TAG_MAP);
+        payload.extend_from_slice(&1_000_000u32.to_be_bytes());
+        payload.extend_from_slice(&[0u8; 7]);
+        assert_eq!(payload.len(), 20);
+
+        assert_eq!(
+            decode_gfcbor1(&payload, &CodecLimits::default()),
+            Err(CodecError::UnexpectedEof)
+        );
+    }
+
+    #[test]
+    fn rejects_non_canonical_and_duplicate_map_keys() {
+        let mut out_of_order = Vec::new();
+        out_of_order.extend_from_slice(GFCBOR1_MAGIC);
+        out_of_order.push(TAG_MAP);
+        out_of_order.extend_from_slice(&2u32.to_be_bytes());
+        out_of_order.extend_from_slice(&5u32.to_be_bytes());
+        out_of_order.extend_from_slice(&[TAG_BOOL, 0x01]);
+        out_of_order.extend_from_slice(&2u32.to_be_bytes());
+        out_of_order.extend_from_slice(&[TAG_BOOL, 0x00]);
+        assert_eq!(
+            decode_gfcbor1(&out_of_order, &CodecLimits::default()),
+            Err(CodecError::NonCanonicalMapKeyOrder { prev: 5, next: 2 })
+        );
+
+        let mut dup_keys = Vec::new();
+        dup_keys.extend_from_slice(GFCBOR1_MAGIC);
+        dup_keys.push(TAG_MAP);
+        dup_keys.extend_from_slice(&2u32.to_be_bytes());
+        dup_keys.extend_from_slice(&7u32.to_be_bytes());
+        dup_keys.extend_from_slice(&[TAG_BOOL, 0x01]);
+        dup_keys.extend_from_slice(&7u32.to_be_bytes());
+        dup_keys.extend_from_slice(&[TAG_BOOL, 0x00]);
+        assert_eq!(
+            decode_gfcbor1(&dup_keys, &CodecLimits::default()),
+            Err(CodecError::DuplicateMapKey { tag: 7 })
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_tag_non_canonical_bool_and_trailing_bytes() {
+        let mut bad_tag = GFCBOR1_MAGIC.to_vec();
+        bad_tag.push(0xFE);
+        assert_eq!(
+            decode_gfcbor1(&bad_tag, &CodecLimits::default()),
+            Err(CodecError::InvalidTag(0xFE))
+        );
+
+        let mut bad_bool = GFCBOR1_MAGIC.to_vec();
+        bad_bool.extend_from_slice(&[TAG_BOOL, 0x02]);
+        assert_eq!(
+            decode_gfcbor1(&bad_bool, &CodecLimits::default()),
+            Err(CodecError::InvalidBoolByte(0x02))
+        );
+
+        let mut trailing = encode_gfcbor1(&WireVal::Bool(false), &CodecLimits::default())
+            .expect("valid bool encodes");
+        trailing.extend_from_slice(&[0x99, 0x88]);
+        assert_eq!(
+            decode_gfcbor1(&trailing, &CodecLimits::default()),
+            Err(CodecError::TrailingBytes { remaining: 2 })
+        );
+    }
+
+    #[test]
+    fn canonical_map_key_ordering_and_roundtrip_injectivity() {
+        let limits = CodecLimits::default();
+
+        let mut map_a = BTreeMap::new();
+        map_a.insert(30, WireVal::Int(-1));
+        map_a.insert(10, WireVal::Bool(true));
+        map_a.insert(20, WireVal::Bytes(vec![1, 2, 3]));
+
+        let mut map_b = BTreeMap::new();
+        map_b.insert(10, WireVal::Bool(true));
+        map_b.insert(20, WireVal::Bytes(vec![1, 2, 3]));
+        map_b.insert(30, WireVal::Int(-1));
+
+        let bytes_a = encode_gfcbor1(&WireVal::Map(map_a.clone()), &limits).expect("encode map_a");
+        let bytes_b = encode_gfcbor1(&WireVal::Map(map_b), &limits).expect("encode map_b");
+        assert_eq!(bytes_a, bytes_b);
+        assert_eq!(decode_gfcbor1(&bytes_a, &limits), Ok(WireVal::Map(map_a)));
+
+        let distinct_vals = [
+            WireVal::Bool(false),
+            WireVal::Bool(true),
+            WireVal::Int(0),
+            WireVal::Int(1),
+            WireVal::Int(i128::MIN),
+            WireVal::Int(i128::MAX),
+            WireVal::Bytes(Vec::new()),
+            WireVal::Seq(Vec::new()),
+            WireVal::Map(BTreeMap::new()),
+        ];
+
+        let mut encoded_set: BTreeSet<Vec<u8>> = BTreeSet::new();
+        for val in &distinct_vals {
+            let encoded = encode_gfcbor1(val, &limits).expect("encode distinct value");
+            assert_eq!(decode_gfcbor1(&encoded, &limits), Ok(val.clone()));
+            assert!(encoded_set.insert(encoded));
+        }
+        assert_eq!(encoded_set.len(), distinct_vals.len());
+    }
+
+    #[test]
+    fn validate_evolution_accepts_valid_addition_and_retirement() {
+        let old = WireSchema::new(BTreeSet::from([1, 2]), BTreeSet::new());
+        let new = WireSchema::new(BTreeSet::from([1, 3]), BTreeSet::from([2]));
+        assert_eq!(validate_evolution(&old, &new), Ok(()));
+    }
+
+    #[test]
+    fn validate_evolution_rejects_tombstone_reuse_and_drop() {
+        let old = WireSchema::new(BTreeSet::from([1]), BTreeSet::from([2]));
+        let reused = WireSchema::new(BTreeSet::from([1, 2]), BTreeSet::from([2]));
+        assert_eq!(
+            validate_evolution(&old, &reused),
+            Err(CodecError::TombstoneReused { tag: 2 })
+        );
+
+        let dropped = WireSchema::new(BTreeSet::from([1]), BTreeSet::new());
+        assert_eq!(
+            validate_evolution(&old, &dropped),
+            Err(CodecError::TombstoneDropped { tag: 2 })
+        );
+    }
+
+    #[test]
+    fn validate_evolution_rejects_unrecorded_retirement_and_schema_overlap() {
+        let old = WireSchema::new(BTreeSet::from([1, 4]), BTreeSet::new());
+        let missing_tombstone = WireSchema::new(BTreeSet::from([1]), BTreeSet::new());
+        assert_eq!(
+            validate_evolution(&old, &missing_tombstone),
+            Err(CodecError::RetiredTagNotTombstoned { tag: 4 })
+        );
+
+        let overlapping_old = WireSchema::new(BTreeSet::from([9]), BTreeSet::from([9]));
+        let valid_new = WireSchema::new(BTreeSet::from([1]), BTreeSet::from([9]));
+        assert_eq!(
+            validate_evolution(&overlapping_old, &valid_new),
+            Err(CodecError::InvalidSchemaOverlap { tag: 9 })
+        );
+
+        let clean_old = WireSchema::new(BTreeSet::from([1]), BTreeSet::new());
+        let overlapping_new = WireSchema::new(BTreeSet::from([1, 5]), BTreeSet::from([5]));
+        assert_eq!(
+            validate_evolution(&clean_old, &overlapping_new),
+            Err(CodecError::InvalidSchemaOverlap { tag: 5 })
+        );
+    }
+}

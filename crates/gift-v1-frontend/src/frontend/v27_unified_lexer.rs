@@ -266,8 +266,18 @@ fn is_bidi_control(ch: char) -> bool {
     )
 }
 
-/// Runs full lexical scanning on Gift P-1 source code.
+/// Runs full lexical scanning on Gift P-1 source code (legacy-compatible mode).
 pub fn lex(source: &str) -> LexOutput {
+    lex_with_mode(source, false)
+}
+
+/// Runs strict Gift P-1 lexical scanning, rejecting forbidden block comments (`/* ... */`),
+/// semicolons (`;`), and raw floating-point literals (`FloatLit`).
+pub fn lex_strict_p1(src: &str) -> LexOutput {
+    lex_with_mode(src, true)
+}
+
+fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
     if source.len() > MAX_LEX_INPUT_BYTES {
         return LexOutput {
             tokens: vec![Token {
@@ -320,7 +330,7 @@ pub fn lex(source: &str) -> LexOutput {
         };
     }
 
-    let mut scanner = Lexer::new(source);
+    let mut scanner = Lexer::new(source, strict_p1);
     scanner.run();
     LexOutput {
         tokens: scanner.tokens,
@@ -343,19 +353,21 @@ struct Lexer<'a> {
     pos: usize,
     line: u32,
     col: u32,
+    strict_p1: bool,
     tokens: Vec<Token>,
     diagnostics: Vec<LexDiagnostic>,
 }
 
 
 impl<'a> Lexer<'a> {
-    fn new(src: &'a str) -> Self {
+    fn new(src: &'a str, strict_p1: bool) -> Self {
         Self {
             src,
             bytes: src.as_bytes(),
             pos: 0,
             line: 1,
             col: 1,
+            strict_p1,
             tokens: Vec::new(),
             diagnostics: Vec::new(),
         }
@@ -445,6 +457,14 @@ impl<'a> Lexer<'a> {
                         self.advance();
                     }
                 }
+                if self.strict_p1 {
+                    self.diagnostics.push(LexDiagnostic {
+                        code: "E-SYN-FORBIDDEN-BLOCK-COMMENT",
+                        message: "Gift P-1 禁止使用块注释 `/* ... */`，请改用单行注释 `//`"
+                            .to_string(),
+                        span: Span::new(start, self.pos as u32, line, col),
+                    });
+                }
                 if depth > 0 {
                     self.diagnostics.push(LexDiagnostic {
                         code: "E-LEX-UNTERMINATED-COMMENT",
@@ -477,7 +497,17 @@ impl<'a> Lexer<'a> {
             b']' => self.push(TokenKind::RBracket, start, line, col),
             b',' => self.push(TokenKind::Comma, start, line, col),
             b':' => self.push(TokenKind::Colon, start, line, col),
-            b';' => self.push(TokenKind::Semicolon, start, line, col),
+            b';' => {
+                if self.strict_p1 {
+                    self.diagnostics.push(LexDiagnostic {
+                        code: "E-SYN-FORBIDDEN-SEMICOLON",
+                        message: "Gift P-1 禁止使用分号 `;` 语句终结符，请使用换行分隔语句"
+                            .to_string(),
+                        span: Span::new(start as u32, self.pos as u32, line, col),
+                    });
+                }
+                self.push(TokenKind::Semicolon, start, line, col);
+            }
             b'*' => self.push(TokenKind::Star, start, line, col),
             b'/' => self.push(TokenKind::Slash, start, line, col),
             b'%' => self.push(TokenKind::Percent, start, line, col),
@@ -1025,6 +1055,14 @@ impl<'a> Lexer<'a> {
 
 
         if has_fraction {
+            if self.strict_p1 {
+                self.diagnostics.push(LexDiagnostic {
+                    code: "E-SYN-FORBIDDEN-RAW-FLOAT",
+                    message: "Gift P-1 严格模式禁止裸浮点字面量，请使用定点数或显式数值类型"
+                        .to_string(),
+                    span: Span::new(start as u32, self.pos as u32, line, col),
+                });
+            }
             self.push(TokenKind::FloatLit, start, line, col);
             return;
         }
@@ -1556,5 +1594,73 @@ mod adr074_literal_tests {
             assert_eq!(out.tokens.last().map(|t| t.kind), Some(TokenKind::Eof));
         }
         assert_eq!(MAX_LEX_INPUT_BYTES, 16 * 1024 * 1024);
+    }
+}
+
+#[cfg(test)]
+mod strict_p1_constitution_tests {
+    use super::{TokenKind, lex, lex_strict_p1};
+
+    #[test]
+    fn lex_strict_p1_rejects_block_comment_with_exact_code() {
+        let src = "/* forbidden block comment */\nfn main() -> Int {\n  0\n}";
+        let strict_out = lex_strict_p1(src);
+        assert!(
+            strict_out
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-FORBIDDEN-BLOCK-COMMENT"),
+            "expected E-SYN-FORBIDDEN-BLOCK-COMMENT, got {:?}",
+            strict_out.diagnostics
+        );
+
+        let compat_out = lex(src);
+        assert!(
+            compat_out.diagnostics.is_empty(),
+            "legacy lex() should stay compatible: {:?}",
+            compat_out.diagnostics
+        );
+    }
+
+    #[test]
+    fn lex_strict_p1_rejects_semicolon_with_exact_code() {
+        let src = "fn main() -> Int {\n  bind total = 42;\n  total\n}";
+        let strict_out = lex_strict_p1(src);
+        assert!(
+            strict_out
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-FORBIDDEN-SEMICOLON"),
+            "expected E-SYN-FORBIDDEN-SEMICOLON, got {:?}",
+            strict_out.diagnostics
+        );
+
+        let compat_out = lex(src);
+        assert!(
+            compat_out.diagnostics.is_empty(),
+            "legacy lex() should stay compatible: {:?}",
+            compat_out.diagnostics
+        );
+    }
+
+    #[test]
+    fn lex_strict_p1_rejects_raw_float_and_accepts_clean_p1() {
+        let float_out = lex_strict_p1("bind rate = 3.14");
+        assert!(
+            float_out
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-FORBIDDEN-RAW-FLOAT"),
+            "expected E-SYN-FORBIDDEN-RAW-FLOAT, got {:?}",
+            float_out.diagnostics
+        );
+
+        let clean_out = lex_strict_p1("// single-line comment\nfn id(x: Int) -> Int { x }");
+        assert!(
+            clean_out.diagnostics.is_empty(),
+            "clean P-1 source should have no diagnostics: {:?}",
+            clean_out.diagnostics
+        );
+        assert_eq!(clean_out.tokens[0].kind, TokenKind::KwFn);
     }
 }

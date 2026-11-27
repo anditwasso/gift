@@ -586,3 +586,293 @@ impl Qty {
         }
     }
 }
+#[cfg(test)]
+mod numerics_axiom_unit_tests {
+    use super::*;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    fn hash_of<T: Hash>(value: &T) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        value.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    #[test]
+    fn decimal_checked_add_overflow_and_underflow() {
+        assert_eq!(
+            Decimal::<2>::from_mantissa(i128::MAX).checked_add(Decimal::<2>::from_mantissa(1)),
+            Err(NumericError::Overflow)
+        );
+        assert_eq!(
+            Decimal::<2>::from_mantissa(i128::MIN).checked_add(Decimal::<2>::from_mantissa(-1)),
+            Err(NumericError::Overflow)
+        );
+        assert_eq!(
+            Decimal::<2>::from_mantissa(125).checked_add(Decimal::<2>::from_mantissa(75)),
+            Ok(Decimal::<2>::from_mantissa(200))
+        );
+    }
+
+    #[test]
+    fn decimal_checked_sub_and_neg_overflow_and_underflow() {
+        assert_eq!(
+            Decimal::<2>::from_mantissa(i128::MIN).checked_sub(Decimal::<2>::from_mantissa(1)),
+            Err(NumericError::Overflow)
+        );
+        assert_eq!(
+            Decimal::<2>::from_mantissa(i128::MAX).checked_sub(Decimal::<2>::from_mantissa(-1)),
+            Err(NumericError::Overflow)
+        );
+        assert_eq!(
+            Decimal::<2>::from_mantissa(i128::MIN).checked_neg(),
+            Err(NumericError::Overflow)
+        );
+        assert_eq!(
+            Decimal::<2>::from_mantissa(-42).checked_neg(),
+            Ok(Decimal::<2>::from_mantissa(42))
+        );
+    }
+
+    #[test]
+    fn decimal_display_formatting_and_scale_invariants() {
+        assert_eq!(Decimal::<2>::zero().to_string(), "0.00");
+        assert_eq!(Decimal::<2>::from_mantissa(-5).to_string(), "-0.05");
+        assert_eq!(Decimal::<2>::from_mantissa(12345).to_string(), "123.45");
+        assert_eq!(Decimal::<2>::zero().scale(), 2);
+        assert_eq!(Decimal::<0>::from_mantissa(-7).to_string(), "-7");
+    }
+
+    #[test]
+    fn double_entry_conservation_across_boundary_amounts() {
+        let cases: [(i128, i128, i128); 5] = [
+            (0, 0, 0),
+            (1, 0, 1),
+            (i128::MAX, 0, i128::MAX),
+            (i128::MAX, -1, 1),
+            (0, i128::MAX, 0),
+        ];
+
+        for (from_m, to_m, amt_m) in cases {
+            let from = Decimal::<2>::from_mantissa(from_m);
+            let to = Decimal::<2>::from_mantissa(to_m);
+            let amt = Decimal::<2>::from_mantissa(amt_m);
+
+            let (new_from, new_to) =
+                Decimal::<2>::transfer_double_entry(from, to, amt).expect("valid transfer");
+            assert_eq!(
+                transfer_double_entry(from, to, amt),
+                Ok((new_from, new_to))
+            );
+            assert_eq!(new_from.mantissa(), from_m - amt_m);
+            assert_eq!(new_to.mantissa(), to_m + amt_m);
+
+            let before_sum = from.checked_add(to).expect("before sum in range");
+            let after_sum = new_from.checked_add(new_to).expect("after sum in range");
+            assert_eq!(before_sum, after_sum);
+        }
+    }
+
+    #[test]
+    fn double_entry_transfer_rejects_endpoint_overflow() {
+        assert_eq!(
+            transfer_double_entry(
+                Decimal::<2>::from_mantissa(10),
+                Decimal::<2>::from_mantissa(i128::MAX),
+                Decimal::<2>::from_mantissa(1),
+            ),
+            Err(NumericError::Overflow)
+        );
+        assert_eq!(
+            transfer_double_entry(
+                Decimal::<2>::from_mantissa(i128::MIN),
+                Decimal::<2>::from_mantissa(0),
+                Decimal::<2>::from_mantissa(1),
+            ),
+            Err(NumericError::Overflow)
+        );
+    }
+
+    #[test]
+    fn total_f64_bits_zero_and_nan_canonicalization_and_hash_consistency() {
+        let neg_zero = TotalF64Bits::from_f64(-0.0);
+        let pos_zero = TotalF64Bits::from_f64(0.0);
+        assert_eq!(neg_zero.to_bits(), POS_ZERO_BITS);
+        assert_eq!(pos_zero.to_bits(), POS_ZERO_BITS);
+        assert_eq!(neg_zero, pos_zero);
+        assert_eq!(neg_zero.cmp(&pos_zero), Ordering::Equal);
+        assert_eq!(hash_of(&neg_zero), hash_of(&pos_zero));
+
+        let nans = [
+            TotalF64Bits::from_f64(f64::NAN),
+            TotalF64Bits::from_bits(0x7ff0_0000_0000_0001),
+            TotalF64Bits::from_bits(0xfff8_0000_0000_0000),
+            TotalF64Bits::from_bits(0x7ff8_dead_beef_cafe),
+        ];
+        for nan in nans {
+            assert!(nan.is_nan());
+            assert_eq!(nan.to_bits(), CANONICAL_NAN_BITS);
+            assert_eq!(nan, nans[0]);
+            assert_eq!(nan.cmp(&nans[0]), Ordering::Equal);
+            assert_eq!(hash_of(&nan), hash_of(&nans[0]));
+        }
+    }
+
+    #[test]
+    fn total_f64_bits_order_axioms_reflexivity_antisymmetry_transitivity() {
+        let canonical_ascending = [
+            TotalF64Bits::from_f64(f64::NEG_INFINITY),
+            TotalF64Bits::from_f64(-f64::MAX),
+            TotalF64Bits::from_f64(-1.0),
+            TotalF64Bits::from_f64(-f64::MIN_POSITIVE),
+            TotalF64Bits::from_bits(0x8000_0000_0000_0001),
+            TotalF64Bits::from_f64(0.0),
+            TotalF64Bits::from_bits(0x0000_0000_0000_0001),
+            TotalF64Bits::from_f64(f64::MIN_POSITIVE),
+            TotalF64Bits::from_f64(1.0),
+            TotalF64Bits::from_f64(f64::MAX),
+            TotalF64Bits::from_f64(f64::INFINITY),
+            TotalF64Bits::from_f64(f64::NAN),
+        ];
+
+        for window in canonical_ascending.windows(2) {
+            assert_eq!(window[0].cmp(&window[1]), Ordering::Less);
+        }
+
+        let mut samples = canonical_ascending.to_vec();
+        samples.push(TotalF64Bits::from_f64(-0.0));
+        samples.push(TotalF64Bits::from_bits(0xfff8_0000_0000_0001));
+
+        for &a in &samples {
+            assert_eq!(a, a);
+            assert_eq!(a.cmp(&a), Ordering::Equal);
+            assert_eq!(a.partial_cmp(&a), Some(Ordering::Equal));
+
+            for &b in &samples {
+                assert_eq!(a.cmp(&b), b.cmp(&a).reverse());
+                assert_eq!(a == b, a.cmp(&b) == Ordering::Equal);
+                if a == b {
+                    assert_eq!(hash_of(&a), hash_of(&b));
+                }
+
+                for &c in &samples {
+                    if a <= b && b <= c {
+                        assert!(a <= c);
+                    }
+                    if a < b && b < c {
+                        assert!(a < c);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dim_vec_abelian_group_and_si_derived_units() {
+        let s2 = dim_mul(DimVec::SECOND, DimVec::SECOND);
+        let force = dim_div(dim_mul(DimVec::KILOGRAM, DimVec::METER), s2);
+        assert_eq!(
+            force,
+            DimVec {
+                m: 1,
+                kg: 1,
+                s: -2,
+                a: 0,
+                k: 0,
+                mol: 0,
+                cd: 0,
+            }
+        );
+        assert_eq!(dim_mul(force, dim_inv(force)), DimVec::DIMENSIONLESS);
+        assert_eq!(dim_mul(force, dim_one()), force);
+        assert_eq!(dim_div(force, force), DimVec::DIMENSIONLESS);
+    }
+
+    #[test]
+    fn dim_vec_checked_exponent_overflow_rejections() {
+        let max_m = DimVec {
+            m: i8::MAX,
+            ..DimVec::dim_one()
+        };
+        assert_eq!(
+            max_m.checked_dim_mul(DimVec::METER),
+            Err(NumericError::Overflow)
+        );
+
+        let min_s = DimVec {
+            s: i8::MIN,
+            ..DimVec::dim_one()
+        };
+        assert_eq!(
+            min_s.checked_dim_div(DimVec::SECOND),
+            Err(NumericError::Overflow)
+        );
+        assert_eq!(min_s.checked_dim_inv(), Err(NumericError::Overflow));
+    }
+
+    #[test]
+    fn qty_checked_add_and_sub_reject_dimension_mismatch() {
+        let dist = Qty::new(10, DimVec::METER);
+        let time = Qty::new(5, DimVec::SECOND);
+        assert_eq!(dist.checked_add(time), Err(NumericError::DimensionMismatch));
+        assert_eq!(dist.checked_sub(time), Err(NumericError::DimensionMismatch));
+
+        assert_eq!(
+            dist.checked_add(Qty::new(2, DimVec::METER)),
+            Ok(Qty::new(12, DimVec::METER))
+        );
+        assert_eq!(
+            Qty::new(i128::MAX, DimVec::METER).checked_add(Qty::new(1, DimVec::METER)),
+            Err(NumericError::Overflow)
+        );
+    }
+
+    #[test]
+    fn qty_checked_mul_overflow_and_dimension_composition() {
+        let mass = Qty::new(5, DimVec::KILOGRAM);
+        let dist = Qty::new(10, DimVec::METER);
+        assert_eq!(
+            mass.checked_mul(dist),
+            Ok(Qty::new(
+                50,
+                DimVec {
+                    m: 1,
+                    kg: 1,
+                    ..DimVec::dim_one()
+                }
+            ))
+        );
+
+        assert_eq!(
+            Qty::new(i128::MAX, DimVec::METER).checked_mul(Qty::new(2, DimVec::DIMENSIONLESS)),
+            Err(NumericError::Overflow)
+        );
+
+        let max_dim = Qty::new(
+            1,
+            DimVec {
+                m: i8::MAX,
+                ..DimVec::dim_one()
+            },
+        );
+        assert_eq!(
+            max_dim.checked_mul(Qty::new(1, DimVec::METER)),
+            Err(NumericError::Overflow)
+        );
+    }
+
+    #[test]
+    fn qty_checked_div_by_zero_and_min_div_neg_one_overflow() {
+        assert_eq!(
+            Qty::new(100, DimVec::METER).checked_div(Qty::new(0, DimVec::SECOND)),
+            Err(NumericError::DivisionByZero)
+        );
+        assert_eq!(
+            Qty::new(i128::MIN, DimVec::METER).checked_div(Qty::new(-1, DimVec::SECOND)),
+            Err(NumericError::Overflow)
+        );
+        assert_eq!(
+            Qty::new(100, DimVec::METER).checked_div(Qty::new(4, DimVec::SECOND)),
+            Ok(Qty::new(25, DimVec::METER.dim_div(DimVec::SECOND)))
+        );
+    }
+}

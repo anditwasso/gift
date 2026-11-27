@@ -2,6 +2,7 @@
 // 预期错误码：E-LEX-NO-BLOCK-COMMENT
 // 规则依据：docs/spec/M1_LEXER_PHYSICAL.md §3.2、docs/spec/ref/tokens.json（ForbiddenBlockComment）
 
+//~ ERROR E-LEX-NO-BLOCK-COMMENT
 /* 刻意触发词法硬拦截的块注释 */
 fn main() -> Int {
   0

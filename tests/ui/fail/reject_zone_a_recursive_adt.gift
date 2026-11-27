@@ -4,6 +4,7 @@
 
 type Expr =
   | Lit(value: Int)
+  //~ ERROR E-ZONEA-RECURSIVE-ADT
   | Add(lhs: Expr, rhs: Expr)
 
 // Zone A 纯核函数禁止递归 ADT（无界栈深与隐式堆装箱仅允许于 Zone B）

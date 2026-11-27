@@ -145,6 +145,8 @@ pub mod spine_stage6_rust0;
 pub mod spine_stage6_vm;
 #[path = "spine/spine_driver.rs"]
 pub mod spine_driver;
+#[path = "spine/system_spec_ir.rs"]
+pub mod system_spec_ir;
 #[path = "spine/spine_workspace_compiler.rs"]
 pub mod spine_workspace_compiler;
 #[path = "spine/spine_proof_erasure_bridge.rs"]

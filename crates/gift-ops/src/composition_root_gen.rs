@@ -521,9 +521,12 @@ pub const ONE_BEST_DEFAULT_WHEELS: [DefaultWheelSpec; 34] = [
 
 /// Looks up a standard capability in [`ONE_BEST_DEFAULT_WHEELS`].
 pub fn lookup_default_wheel(capability: &str) -> Option<&'static DefaultWheelSpec> {
-    ONE_BEST_DEFAULT_WHEELS
-        .iter()
-        .find(|spec| spec.capability == capability)
+    for spec in &ONE_BEST_DEFAULT_WHEELS {
+        if spec.capability == capability {
+            return Some(spec);
+        }
+    }
+    None
 }
 
 /// Single port-to-adapter binding entry in `gift.toml`.
@@ -992,13 +995,13 @@ pub fn generate_hidden_cargo_workspace(
     verify_port_coherence(manifest, required_ports)?;
 
     // Build deterministic port -> binding map limited strictly to required_ports (effect pruning).
+    let mut bindings_by_port: BTreeMap<&str, &PortBinding> = BTreeMap::new();
+    for binding in manifest.bindings.values() {
+        bindings_by_port.insert(binding.port_name.as_str(), binding);
+    }
     let mut active_bindings: BTreeMap<&str, &PortBinding> = BTreeMap::new();
     for req in required_ports {
-        if let Some((_, binding)) = manifest
-            .bindings
-            .iter()
-            .find(|(_, b)| b.port_name == req.port_name)
-        {
+        if let Some(&binding) = bindings_by_port.get(req.port_name.as_str()) {
             active_bindings.insert(req.port_name.as_str(), binding);
         }
     }
@@ -1145,6 +1148,80 @@ fn render_cargo_toml(
     out
 }
 
+fn default_adapter_timeout_ms(zone: PortZone, capability: &str) -> u64 {
+    match zone {
+        PortZone::ZoneA => 0,
+        PortZone::ZoneB => 1_000,
+        PortZone::ZoneC => match capability {
+            "std.db" => 5_000,
+            "std.http" | "std.http_server" | "std.grpc" | "std.ai" => 10_000,
+            "std.cache" => 500,
+            _ => 3_000,
+        },
+    }
+}
+
+fn default_adapter_max_retries(zone: PortZone, capability: &str) -> u8 {
+    match zone {
+        PortZone::ZoneA => 0,
+        PortZone::ZoneB => 1,
+        PortZone::ZoneC => match capability {
+            "std.http" | "std.grpc" | "std.db" => 3,
+            "std.cache" | "std.ai" => 2,
+            _ => 1,
+        },
+    }
+}
+
+fn default_endpoint_env_var(port_name: &str) -> String {
+    format!(
+        "GIFT_PORT_{}_ENDPOINT",
+        sanitize_rust_ident(port_name).to_ascii_uppercase()
+    )
+}
+
+fn emit_host_port_adapter_trait(out: &mut String) {
+    out.push_str("/// Uniform runtime contract implemented by every generated host port adapter.\n");
+    out.push_str("pub trait HostPortAdapter {\n");
+    out.push_str("    fn port_name(&self) -> &'static str;\n");
+    out.push_str("    fn capability(&self) -> &'static str;\n");
+    out.push_str("    fn health_check(&self) -> Result<(), &'static str>;\n");
+    out.push_str("    fn timeout_ms(&self) -> u64;\n");
+    out.push_str("    fn max_retries(&self) -> u8;\n");
+    out.push_str("    fn begin_drain(&mut self);\n");
+    out.push_str("}\n\n");
+}
+
+fn emit_coordinator_report_types(out: &mut String) {
+    out.push_str("/// Aggregated health snapshot across all bound host port adapters.\n");
+    out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
+    out.push_str("pub struct HealthSummary {\n");
+    out.push_str("    pub total_ports: usize,\n");
+    out.push_str("    pub healthy_ports: usize,\n");
+    out.push_str("    pub draining_ports: usize,\n");
+    out.push_str("    pub unhealthy_ports: usize,\n");
+    out.push_str("}\n\n");
+
+    out.push_str("impl HealthSummary {\n");
+    out.push_str("    pub const fn is_healthy(&self) -> bool {\n");
+    out.push_str("        self.unhealthy_ports == 0 && self.draining_ports == 0\n");
+    out.push_str("    }\n");
+    out.push_str("}\n\n");
+
+    out.push_str("/// Aggregated drain report returned by graceful shutdown coordination.\n");
+    out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
+    out.push_str("pub struct ShutdownReport {\n");
+    out.push_str("    pub total_ports: usize,\n");
+    out.push_str("    pub drained_ports: usize,\n");
+    out.push_str("}\n\n");
+
+    out.push_str("impl ShutdownReport {\n");
+    out.push_str("    pub const fn all_drained(&self) -> bool {\n");
+    out.push_str("        self.drained_ports == self.total_ports\n");
+    out.push_str("    }\n");
+    out.push_str("}\n\n");
+}
+
 fn render_host_bind_rs(
     manifest: &GiftManifest,
     active_bindings: &BTreeMap<&str, &PortBinding>,
@@ -1170,6 +1247,9 @@ fn render_host_bind_rs(
         manifest.profile.as_str()
     ));
 
+    emit_host_port_adapter_trait(&mut out);
+    emit_coordinator_report_types(&mut out);
+
     if manifest.profile.is_dst() {
         out.push_str("/// Deterministic simulation host adapter substituted for all ports under `Dst`.\n");
         out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
@@ -1178,6 +1258,10 @@ fn render_host_bind_rs(
         out.push_str("    pub port_name: &'static str,\n");
         out.push_str("    pub capability: &'static str,\n");
         out.push_str("    pub zone: &'static str,\n");
+        out.push_str("    pub timeout_ms: u64,\n");
+        out.push_str("    pub max_retries: u8,\n");
+        out.push_str("    pub draining: bool,\n");
+        out.push_str("    pub endpoint_env_var: &'static str,\n");
         out.push_str("}\n\n");
 
         out.push_str("impl SimHostAdapter {\n");
@@ -1186,8 +1270,47 @@ fn render_host_bind_rs(
         out.push_str("        port_name: &'static str,\n");
         out.push_str("        capability: &'static str,\n");
         out.push_str("        zone: &'static str,\n");
+        out.push_str("        timeout_ms: u64,\n");
+        out.push_str("        max_retries: u8,\n");
+        out.push_str("        endpoint_env_var: &'static str,\n");
         out.push_str("    ) -> Self {\n");
-        out.push_str("        Self { seed, port_name, capability, zone }\n");
+        out.push_str("        Self {\n");
+        out.push_str("            seed,\n");
+        out.push_str("            port_name,\n");
+        out.push_str("            capability,\n");
+        out.push_str("            zone,\n");
+        out.push_str("            timeout_ms,\n");
+        out.push_str("            max_retries,\n");
+        out.push_str("            draining: false,\n");
+        out.push_str("            endpoint_env_var,\n");
+        out.push_str("        }\n");
+        out.push_str("    }\n");
+        out.push_str("}\n\n");
+
+        out.push_str("impl HostPortAdapter for SimHostAdapter {\n");
+        out.push_str("    fn port_name(&self) -> &'static str {\n");
+        out.push_str("        self.port_name\n");
+        out.push_str("    }\n\n");
+        out.push_str("    fn capability(&self) -> &'static str {\n");
+        out.push_str("        self.capability\n");
+        out.push_str("    }\n\n");
+        out.push_str("    fn health_check(&self) -> Result<(), &'static str> {\n");
+        out.push_str("        if self.draining {\n");
+        out.push_str("            Err(\"adapter is draining\")\n");
+        out.push_str("        } else if self.port_name.is_empty() || self.capability.is_empty() {\n");
+        out.push_str("            Err(\"adapter metadata uninitialized\")\n");
+        out.push_str("        } else {\n");
+        out.push_str("            Ok(())\n");
+        out.push_str("        }\n");
+        out.push_str("    }\n\n");
+        out.push_str("    fn timeout_ms(&self) -> u64 {\n");
+        out.push_str("        self.timeout_ms\n");
+        out.push_str("    }\n\n");
+        out.push_str("    fn max_retries(&self) -> u8 {\n");
+        out.push_str("        self.max_retries\n");
+        out.push_str("    }\n\n");
+        out.push_str("    fn begin_drain(&mut self) {\n");
+        out.push_str("        self.draining = true;\n");
         out.push_str("    }\n");
         out.push_str("}\n\n");
     } else {
@@ -1200,6 +1323,40 @@ fn render_host_bind_rs(
                 out.push_str("    pub capability: &'static str,\n");
                 out.push_str("    pub adapter_crate: &'static str,\n");
                 out.push_str("    pub zone: &'static str,\n");
+                out.push_str("    pub timeout_ms: u64,\n");
+                out.push_str("    pub max_retries: u8,\n");
+                out.push_str("    pub draining: bool,\n");
+                out.push_str("    pub endpoint_env_var: &'static str,\n");
+                out.push_str("}\n\n");
+
+                out.push_str(&format!(
+                    "impl HostPortAdapter for {} {{\n",
+                    binding.adapter_type
+                ));
+                out.push_str("    fn port_name(&self) -> &'static str {\n");
+                out.push_str("        self.port_name\n");
+                out.push_str("    }\n\n");
+                out.push_str("    fn capability(&self) -> &'static str {\n");
+                out.push_str("        self.capability\n");
+                out.push_str("    }\n\n");
+                out.push_str("    fn health_check(&self) -> Result<(), &'static str> {\n");
+                out.push_str("        if self.draining {\n");
+                out.push_str("            Err(\"adapter is draining\")\n");
+                out.push_str("        } else if self.port_name.is_empty() || self.adapter_crate.is_empty() {\n");
+                out.push_str("            Err(\"adapter configuration invalid\")\n");
+                out.push_str("        } else {\n");
+                out.push_str("            Ok(())\n");
+                out.push_str("        }\n");
+                out.push_str("    }\n\n");
+                out.push_str("    fn timeout_ms(&self) -> u64 {\n");
+                out.push_str("        self.timeout_ms\n");
+                out.push_str("    }\n\n");
+                out.push_str("    fn max_retries(&self) -> u8 {\n");
+                out.push_str("        self.max_retries\n");
+                out.push_str("    }\n\n");
+                out.push_str("    fn begin_drain(&mut self) {\n");
+                out.push_str("        self.draining = true;\n");
+                out.push_str("    }\n");
                 out.push_str("}\n\n");
             }
         }
@@ -1221,7 +1378,7 @@ fn render_host_bind_rs(
     }
     out.push_str("];\n\n");
 
-    // Emit HostCompositionRoot struct & constructor.
+    // Emit HostCompositionRoot struct, CompositionRoot alias, constructors, and lifecycle coordinators.
     out.push_str("/// Generated single composition root binding all statically required ports.\n");
     out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
     out.push_str("pub struct HostCompositionRoot {\n");
@@ -1236,6 +1393,9 @@ fn render_host_bind_rs(
     }
     out.push_str("}\n\n");
 
+    out.push_str("/// Canonical alias for the generated composition root coordinator.\n");
+    out.push_str("pub type CompositionRoot = HostCompositionRoot;\n\n");
+
     out.push_str("impl HostCompositionRoot {\n");
     if manifest.profile.is_dst() {
         out.push_str("    /// Constructs a fully deterministic simulation root for the given seed.\n");
@@ -1243,35 +1403,107 @@ fn render_host_bind_rs(
         out.push_str("        Self {\n");
         for (port_name, binding) in active_bindings {
             let field_ident = sanitize_rust_ident(port_name);
+            let timeout_ms = default_adapter_timeout_ms(binding.zone, &binding.capability);
+            let max_retries = default_adapter_max_retries(binding.zone, &binding.capability);
+            let env_var = default_endpoint_env_var(port_name);
             out.push_str(&format!(
-                "            {}: SimHostAdapter::new(seed, \"{}\", \"{}\", \"{}\"),\n",
+                "            {}: SimHostAdapter::new(seed, \"{}\", \"{}\", \"{}\", {}, {}, \"{}\"),\n",
                 field_ident,
                 port_name,
                 binding.capability,
-                binding.zone.as_str()
+                binding.zone.as_str(),
+                timeout_ms,
+                max_retries,
+                env_var
             ));
         }
         out.push_str("        }\n");
-        out.push_str("    }\n");
+        out.push_str("    }\n\n");
     } else {
         out.push_str("    /// Constructs the production host composition root.\n");
         out.push_str("    pub const fn bind_all() -> Self {\n");
         out.push_str("        Self {\n");
         for (port_name, binding) in active_bindings {
             let field_ident = sanitize_rust_ident(port_name);
+            let timeout_ms = default_adapter_timeout_ms(binding.zone, &binding.capability);
+            let max_retries = default_adapter_max_retries(binding.zone, &binding.capability);
+            let env_var = default_endpoint_env_var(port_name);
             out.push_str(&format!(
-                "            {}: {} {{ port_name: \"{}\", capability: \"{}\", adapter_crate: \"{}\", zone: \"{}\" }},\n",
+                "            {}: {} {{ port_name: \"{}\", capability: \"{}\", adapter_crate: \"{}\", zone: \"{}\", timeout_ms: {}, max_retries: {}, draining: false, endpoint_env_var: \"{}\" }},\n",
                 field_ident,
                 binding.adapter_type,
                 port_name,
                 binding.capability,
                 binding.adapter_crate,
-                binding.zone.as_str()
+                binding.zone.as_str(),
+                timeout_ms,
+                max_retries,
+                env_var
             ));
         }
         out.push_str("        }\n");
-        out.push_str("    }\n");
+        out.push_str("    }\n\n");
     }
+
+    let total_ports = active_bindings.len();
+    out.push_str("    /// Aggregates deterministic health checks across all bound host adapters.\n");
+    out.push_str("    pub fn health_summary(&self) -> HealthSummary {\n");
+    if active_bindings.is_empty() {
+        out.push_str("        HealthSummary {\n");
+        out.push_str("            total_ports: 0,\n");
+        out.push_str("            healthy_ports: 0,\n");
+        out.push_str("            draining_ports: 0,\n");
+        out.push_str("            unhealthy_ports: 0,\n");
+        out.push_str("        }\n");
+    } else {
+        out.push_str("        let mut healthy_ports: usize = 0;\n");
+        out.push_str("        let mut draining_ports: usize = 0;\n");
+        out.push_str("        let mut unhealthy_ports: usize = 0;\n");
+        for port_name in active_bindings.keys() {
+            let field_ident = sanitize_rust_ident(port_name);
+            out.push_str(&format!("        if self.{field_ident}.draining {{\n"));
+            out.push_str("            draining_ports += 1;\n");
+            out.push_str(&format!(
+                "        }} else if HostPortAdapter::health_check(&self.{field_ident}).is_ok() {{\n"
+            ));
+            out.push_str("            healthy_ports += 1;\n");
+            out.push_str("        } else {\n");
+            out.push_str("            unhealthy_ports += 1;\n");
+            out.push_str("        }\n");
+        }
+        out.push_str("        HealthSummary {\n");
+        out.push_str(&format!("            total_ports: {total_ports},\n"));
+        out.push_str("            healthy_ports,\n");
+        out.push_str("            draining_ports,\n");
+        out.push_str("            unhealthy_ports,\n");
+        out.push_str("        }\n");
+    }
+    out.push_str("    }\n\n");
+
+    out.push_str("    /// Initiates deterministic drain across all bound host adapters in canonical order.\n");
+    out.push_str("    pub fn graceful_shutdown(&mut self) -> ShutdownReport {\n");
+    if active_bindings.is_empty() {
+        out.push_str("        ShutdownReport {\n");
+        out.push_str("            total_ports: 0,\n");
+        out.push_str("            drained_ports: 0,\n");
+        out.push_str("        }\n");
+    } else {
+        out.push_str("        let mut drained_ports: usize = 0;\n");
+        for port_name in active_bindings.keys() {
+            let field_ident = sanitize_rust_ident(port_name);
+            out.push_str(&format!(
+                "        HostPortAdapter::begin_drain(&mut self.{field_ident});\n"
+            ));
+            out.push_str(&format!("        if self.{field_ident}.draining {{\n"));
+            out.push_str("            drained_ports += 1;\n");
+            out.push_str("        }\n");
+        }
+        out.push_str("        ShutdownReport {\n");
+        out.push_str(&format!("            total_ports: {total_ports},\n"));
+        out.push_str("            drained_ports,\n");
+        out.push_str("        }\n");
+    }
+    out.push_str("    }\n");
     out.push_str("}\n");
 
     out
@@ -1497,5 +1729,72 @@ mod tests {
         let json = serde_json::to_string(&manifest).unwrap();
         let decoded: GiftManifest = serde_json::from_str(&json).unwrap();
         assert_eq!(manifest, decoded);
+    }
+
+    #[test]
+    fn emitted_host_bind_includes_trait_health_config_and_graceful_shutdown() {
+        let mut manifest = GiftManifest::new("ledger-api", "1.0.0", TargetProfile::Server);
+        assert!(manifest.bind_default("std.http"));
+        assert!(manifest.bind_default("std.db"));
+        assert!(manifest.bind_default("std.decimal"));
+
+        let required = vec![
+            RequiredPort::new("std.http", "std.http", PortZone::ZoneC),
+            RequiredPort::new("std.db", "std.db", PortZone::ZoneC),
+            RequiredPort::new("std.decimal", "std.decimal", PortZone::ZoneA),
+        ];
+
+        let root = generate_hidden_cargo_workspace(&manifest, &required).unwrap();
+        let src = &root.host_bind_rs;
+
+        // Trait definition with all required methods.
+        assert!(src.contains("pub trait HostPortAdapter"));
+        assert!(src.contains("fn port_name(&self) -> &'static str;"));
+        assert!(src.contains("fn capability(&self) -> &'static str;"));
+        assert!(src.contains("fn health_check(&self) -> Result<(), &'static str>;"));
+        assert!(src.contains("fn timeout_ms(&self) -> u64;"));
+        assert!(src.contains("fn max_retries(&self) -> u8;"));
+        assert!(src.contains("fn begin_drain(&mut self);"));
+
+        // Adapter trait implementations and deterministic config fields.
+        assert!(src.contains("impl HostPortAdapter for ReqwestHttpAdapter"));
+        assert!(src.contains("impl HostPortAdapter for SqlxDbAdapter"));
+        assert!(src.contains("impl HostPortAdapter for RustDecimalAdapter"));
+        assert!(src.contains("pub timeout_ms: u64,"));
+        assert!(src.contains("pub max_retries: u8,"));
+        assert!(src.contains("pub draining: bool,"));
+        assert!(src.contains("pub endpoint_env_var: &'static str,"));
+        assert!(src.contains("timeout_ms: 10000, max_retries: 3, draining: false, endpoint_env_var: \"GIFT_PORT_STD_HTTP_ENDPOINT\""));
+        assert!(src.contains("timeout_ms: 5000, max_retries: 3, draining: false, endpoint_env_var: \"GIFT_PORT_STD_DB_ENDPOINT\""));
+        assert!(src.contains("timeout_ms: 0, max_retries: 0, draining: false, endpoint_env_var: \"GIFT_PORT_STD_DECIMAL_ENDPOINT\""));
+
+        // CompositionRoot coordinator alias, health_summary(), and graceful_shutdown().
+        assert!(src.contains("pub type CompositionRoot = HostCompositionRoot;"));
+        assert!(src.contains("pub fn health_summary(&self) -> HealthSummary"));
+        assert!(src.contains("pub fn graceful_shutdown(&mut self) -> ShutdownReport"));
+        assert!(src.contains("HostPortAdapter::health_check(&self.std_http)"));
+        assert!(src.contains("HostPortAdapter::begin_drain(&mut self.std_db)"));
+    }
+
+    #[test]
+    fn emitted_dst_and_embedded_host_bind_wire_trait_and_no_std_shutdown() {
+        let mut dst_manifest = GiftManifest::new("sim-node", "0.1.0", TargetProfile::Dst);
+        assert!(dst_manifest.bind_default("std.http"));
+        let dst_req = vec![RequiredPort::new("std.http", "std.http", PortZone::ZoneC)];
+        let dst_root = generate_hidden_cargo_workspace(&dst_manifest, &dst_req).unwrap();
+        assert!(dst_root.host_bind_rs.contains("impl HostPortAdapter for SimHostAdapter"));
+        assert!(dst_root.host_bind_rs.contains("pub fn health_summary(&self) -> HealthSummary"));
+        assert!(dst_root.host_bind_rs.contains("pub fn graceful_shutdown(&mut self) -> ShutdownReport"));
+        assert!(dst_root.host_bind_rs.contains("GIFT_PORT_STD_HTTP_ENDPOINT"));
+
+        let mut emb_manifest = GiftManifest::new("mcu-node", "0.1.0", TargetProfile::Embedded);
+        assert!(emb_manifest.bind_default("std.crypto"));
+        let emb_req = vec![RequiredPort::new("std.crypto", "std.crypto", PortZone::ZoneA)];
+        let emb_root = generate_hidden_cargo_workspace(&emb_manifest, &emb_req).unwrap();
+        assert!(emb_root.host_bind_rs.contains("#![no_std]"));
+        assert!(emb_root.host_bind_rs.contains("pub trait HostPortAdapter"));
+        assert!(emb_root.host_bind_rs.contains("pub fn health_summary(&self) -> HealthSummary"));
+        assert!(emb_root.host_bind_rs.contains("pub fn graceful_shutdown(&mut self) -> ShutdownReport"));
+        assert!(!emb_root.host_bind_rs.contains("std::"));
     }
 }

@@ -2,6 +2,7 @@
 // 预期错误码：E-SYN-EXPECTED-ITEM / E-SYN-UNEXPECTED-TOKEN（词法与 LL(1) 句法阶段拒绝永久排除关键字）
 // 规则依据：docs/spec/00_CONSTITUTION_AND_NUMBERS.md §1.2 & N-02、docs/spec/M1_LEXER_PHYSICAL.md §2.2 & §3.3、docs/spec/M2_SYNTAX_CST_FMT.md §1
 
+//~ ERROR E-SYN-EXPECTED-ITEM
 pub fn retired_surface(limit: Int) -> Int {
   let base = 1
   var acc = base

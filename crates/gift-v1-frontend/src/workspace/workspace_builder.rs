@@ -16,7 +16,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::wire_contracts::{GiftInterfaceTuple, SpanRecord, SpanTable, fnv1a_64};
-use crate::workspace_manifest::{GiftLockfile, GiftManifest, WorkspaceGraph, parse_gift_toml};
+use crate::workspace_manifest::{
+    DependencySpec, GiftLockfile, GiftManifest, WorkspaceGraph, parse_gift_toml,
+};
 
 /// Structured output returned by [`build_multi_file_workspace`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -239,10 +241,19 @@ pub fn build_multi_file_workspace(
 
     let mut generated_files: Vec<String> = Vec::new();
 
-    // 1. Emit Cargo.toml (edition = "2024").
+    // 1. Emit Cargo.toml (edition = "2024") with deterministically sorted [dependencies].
+    let mut internal_packages: BTreeSet<String> = BTreeSet::new();
+    if let Some(pkg) = &root_manifest.package {
+        internal_packages.insert(pkg.name.clone());
+    }
+    for pkg_name in member_dirs.keys() {
+        internal_packages.insert(pkg_name.clone());
+    }
+    let external_deps =
+        collect_external_dependencies(&root_manifest, &member_manifests, &internal_packages);
     let crate_name = sanitize_cargo_name(&package_name);
     let lib_name = sanitize_rust_ident(&crate_name);
-    let cargo_toml = render_cargo_toml(&crate_name, &lib_name, &package_version);
+    let cargo_toml = render_cargo_toml(&crate_name, &lib_name, &package_version, &external_deps);
     write_output_file(out_dir, "Cargo.toml", cargo_toml.as_bytes(), &mut generated_files)?;
 
     // 2. Emit gift.lock for offline reproducibility.
@@ -985,10 +996,149 @@ fn parse_param_list(raw: &str) -> Vec<GiftParam> {
 // Rust 2024 Code Generation
 // ============================================================================
 
-fn render_cargo_toml(crate_name: &str, lib_name: &str, version: &str) -> String {
-    format!(
-        "[package]\nname = \"{crate_name}\"\nversion = \"{version}\"\nedition = \"2024\"\n\n[lib]\nname = \"{lib_name}\"\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{crate_name}\"\npath = \"src/main.rs\"\n"
-    )
+fn collect_external_dependencies(
+    root_manifest: &GiftManifest,
+    member_manifests: &BTreeMap<String, GiftManifest>,
+    internal_packages: &BTreeSet<String>,
+) -> BTreeMap<String, DependencySpec> {
+    let mut merged: BTreeMap<String, DependencySpec> = BTreeMap::new();
+
+    let mut ingest = |deps: &BTreeMap<String, DependencySpec>| {
+        for (dep_name, spec) in deps {
+            if internal_packages.contains(dep_name) {
+                continue;
+            }
+            if let Some(existing) = merged.get_mut(dep_name) {
+                if existing.version.is_none() && spec.version.is_some() {
+                    existing.version = spec.version.clone();
+                }
+                if existing.path.is_none() && spec.path.is_some() {
+                    existing.path = spec.path.clone();
+                }
+                existing.optional = existing.optional && spec.optional;
+                let mut combined_features: BTreeSet<String> =
+                    existing.features.iter().cloned().collect();
+                for feat in &spec.features {
+                    combined_features.insert(feat.clone());
+                }
+                existing.features = combined_features.into_iter().collect();
+            } else {
+                let sorted_features: Vec<String> = spec
+                    .features
+                    .iter()
+                    .cloned()
+                    .collect::<BTreeSet<String>>()
+                    .into_iter()
+                    .collect();
+                merged.insert(
+                    dep_name.clone(),
+                    DependencySpec {
+                        name: spec.name.clone(),
+                        version: spec.version.clone(),
+                        path: spec.path.clone(),
+                        optional: spec.optional,
+                        features: sorted_features,
+                    },
+                );
+            }
+        }
+    };
+
+    ingest(&root_manifest.dependencies);
+    for manifest in member_manifests.values() {
+        ingest(&manifest.dependencies);
+    }
+
+    merged
+}
+
+fn escape_toml_string(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn format_toml_key(raw: &str) -> String {
+    if !raw.is_empty()
+        && raw
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        raw.to_string()
+    } else {
+        format!("\"{}\"", escape_toml_string(raw))
+    }
+}
+
+fn render_cargo_toml(
+    crate_name: &str,
+    lib_name: &str,
+    version: &str,
+    dependencies: &BTreeMap<String, DependencySpec>,
+) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "[package]");
+    let _ = writeln!(out, "name = \"{}\"", escape_toml_string(crate_name));
+    let _ = writeln!(out, "version = \"{}\"", escape_toml_string(version));
+    let _ = writeln!(out, "edition = \"2024\"");
+    out.push('\n');
+    let _ = writeln!(out, "[lib]");
+    let _ = writeln!(out, "name = \"{}\"", escape_toml_string(lib_name));
+    let _ = writeln!(out, "path = \"src/lib.rs\"");
+    out.push('\n');
+    let _ = writeln!(out, "[[bin]]");
+    let _ = writeln!(out, "name = \"{}\"", escape_toml_string(crate_name));
+    let _ = writeln!(out, "path = \"src/main.rs\"");
+    out.push('\n');
+    let _ = writeln!(out, "[dependencies]");
+
+    for (dep_name, spec) in dependencies {
+        let key = format_toml_key(dep_name);
+        let sorted_features: Vec<&str> = spec
+            .features
+            .iter()
+            .map(String::as_str)
+            .collect::<BTreeSet<&str>>()
+            .into_iter()
+            .collect();
+
+        if let Some(ver) = &spec.version {
+            if spec.path.is_none() && !spec.optional && sorted_features.is_empty() {
+                let _ = writeln!(out, "{key} = \"{}\"", escape_toml_string(ver));
+                continue;
+            }
+        }
+
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(ver) = &spec.version {
+            parts.push(format!("version = \"{}\"", escape_toml_string(ver)));
+        }
+        if let Some(path) = &spec.path {
+            parts.push(format!("path = \"{}\"", escape_toml_string(path)));
+        }
+        if !sorted_features.is_empty() {
+            let feats: Vec<String> = sorted_features
+                .iter()
+                .map(|f| format!("\"{}\"", escape_toml_string(f)))
+                .collect();
+            parts.push(format!("features = [{}]", feats.join(", ")));
+        }
+        if spec.optional {
+            parts.push("optional = true".to_string());
+        }
+        let _ = writeln!(out, "{key} = {{ {} }}", parts.join(", "));
+    }
+
+    out
 }
 
 fn render_lib_rs(build_order: &[String]) -> String {
@@ -2080,6 +2230,169 @@ core-pkg = { path = "../core" }
         let err = build_multi_file_workspace(&ws_dir.join("gift.toml"), &root.join("out"))
             .unwrap_err();
         assert!(err.contains("no .gift source modules discovered"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn emits_sorted_external_dependencies_into_cargo_toml() {
+        let root = make_temp_dir("external_deps");
+        let ws_dir = root.join("ws");
+        let src_dir = ws_dir.join("src");
+        let out_dir = root.join("out");
+        fs::create_dir_all(&src_dir).unwrap();
+
+        fs::write(
+            ws_dir.join("gift.toml"),
+            r#"
+[package]
+name = "payments-host"
+version = "0.4.0"
+edition = "1.0"
+
+[dependencies]
+sqlx = { version = "0.8", features = ["runtime-tokio", "postgres"] }
+blake3 = "1.5"
+reqwest = { version = "0.12", features = ["rustls-tls", "json"], optional = true }
+local-adapter = { path = "../local-adapter" }
+
+[dependencies.rust_decimal]
+version = "1.36"
+features = ["maths"]
+"#,
+        )
+        .unwrap();
+        fs::write(
+            src_dir.join("main.gift"),
+            "fn ping(x: i64) -> i64 { return x }\n",
+        )
+        .unwrap();
+
+        build_multi_file_workspace(&ws_dir.join("gift.toml"), &out_dir)
+            .expect("workspace with external dependencies should build");
+
+        let cargo_toml = fs::read_to_string(out_dir.join("Cargo.toml")).unwrap();
+        assert!(cargo_toml.contains("[dependencies]\n"));
+
+        let deps_block = cargo_toml
+            .split("[dependencies]\n")
+            .nth(1)
+            .expect("Cargo.toml should contain [dependencies] section");
+        let dep_lines: Vec<&str> = deps_block
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .collect();
+
+        assert_eq!(
+            dep_lines,
+            vec![
+                "blake3 = \"1.5\"",
+                "local-adapter = { path = \"../local-adapter\" }",
+                "reqwest = { version = \"0.12\", features = [\"json\", \"rustls-tls\"], optional = true }",
+                "rust_decimal = { version = \"1.36\", features = [\"maths\"] }",
+                "sqlx = { version = \"0.8\", features = [\"postgres\", \"runtime-tokio\"] }",
+            ]
+        );
+
+        // Verify the emitted [package] and [dependencies] sections parse cleanly via parse_gift_toml.
+        let pkg_header = cargo_toml
+            .split("\n[lib]\n")
+            .next()
+            .expect("Cargo.toml should contain [package] before [lib]");
+        let parseable = format!("{pkg_header}\n\n[dependencies]\n{deps_block}");
+        let parsed = parse_gift_toml(&parseable)
+            .expect("generated Cargo.toml [package] and [dependencies] must parse cleanly");
+        assert_eq!(parsed.package.as_ref().unwrap().name, "payments-host");
+        assert_eq!(parsed.dependencies.len(), 5);
+        assert_eq!(
+            parsed.dependencies.get("blake3").unwrap().version.as_deref(),
+            Some("1.5")
+        );
+        assert_eq!(
+            parsed.dependencies.get("sqlx").unwrap().features,
+            vec!["postgres", "runtime-tokio"]
+        );
+        assert!(parsed.dependencies.get("reqwest").unwrap().optional);
+        assert_eq!(
+            parsed
+                .dependencies
+                .get("local-adapter")
+                .unwrap()
+                .path
+                .as_deref(),
+            Some("../local-adapter")
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn merges_member_external_dependencies_and_excludes_internal_crates() {
+        let root = make_temp_dir("member_deps");
+        let ws_dir = root.join("ws");
+        let core_src = ws_dir.join("crates/core/src");
+        let app_src = ws_dir.join("crates/app/src");
+        fs::create_dir_all(&core_src).unwrap();
+        fs::create_dir_all(&app_src).unwrap();
+
+        fs::write(
+            ws_dir.join("gift.toml"),
+            r#"
+[workspace]
+members = ["crates/core", "crates/app"]
+"#,
+        )
+        .unwrap();
+
+        fs::write(
+            ws_dir.join("crates/core/gift.toml"),
+            r#"
+[package]
+name = "core-pkg"
+version = "1.0.0"
+
+[dependencies]
+blake3 = "1.5"
+sqlx = { version = "0.8", features = ["postgres"], optional = true }
+"#,
+        )
+        .unwrap();
+        fs::write(
+            core_src.join("math.gift"),
+            "fn add_one(v: i64) -> i64 { return v + 1 }\n",
+        )
+        .unwrap();
+
+        fs::write(
+            ws_dir.join("crates/app/gift.toml"),
+            r#"
+[package]
+name = "app-pkg"
+version = "1.0.0"
+
+[dependencies]
+core-pkg = { path = "../core" }
+sqlx = { version = "0.8", features = ["runtime-tokio"] }
+"#,
+        )
+        .unwrap();
+        fs::write(
+            app_src.join("runner.gift"),
+            "use math\nfn run(v: i64) -> i64 { return v }\n",
+        )
+        .unwrap();
+
+        let out_dir = root.join("out");
+        build_multi_file_workspace(&ws_dir.join("gift.toml"), &out_dir)
+            .expect("multi-member workspace with external deps should build");
+
+        let cargo_toml = fs::read_to_string(out_dir.join("Cargo.toml")).unwrap();
+        assert!(cargo_toml.contains("blake3 = \"1.5\""));
+        assert!(
+            cargo_toml
+                .contains("sqlx = { version = \"0.8\", features = [\"postgres\", \"runtime-tokio\"] }")
+        );
+        assert!(!cargo_toml.contains("core-pkg ="));
 
         let _ = fs::remove_dir_all(&root);
     }

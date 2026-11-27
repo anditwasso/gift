@@ -8,6 +8,7 @@ port AuditSink {
 
 // Zone A 纯核函数未声明外部端口能力，禁止直接触发外部 I/O 副作用
 fn pure_fee_kernel(amt: Int) -> Int {
+  //~ ERROR E-EFF-CORE-M0-IMPURE
   bind _ = AuditSink.emit("fee_computed")
   amt + 1
 }

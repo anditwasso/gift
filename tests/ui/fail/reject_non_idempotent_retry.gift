@@ -17,6 +17,7 @@ fn unsafe_retry_debit(account_id: Text, amt: Int) -> Outcome<Int, WireError> ! W
     match last {
       .Ok(receipt) => break
       .Err(_) => {
+        //~ ERROR E-REC-RETRY-NON-IDEMPOTENT
         bind retry_res = WireTransfer.debit_once(account_id, amt) within 500ms
         last <- retry_res
       }

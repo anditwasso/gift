@@ -4,6 +4,7 @@
 
 fn is_privileged(role: Text) -> Bool {
   // 含隐藏 U+202E (RLO) 控制符的 Trojan Source 攻击载荷：
+  //~ ERROR E-LEX-BIDI-CONTROL
   bind target = "user‮admin"
   role == target
 }

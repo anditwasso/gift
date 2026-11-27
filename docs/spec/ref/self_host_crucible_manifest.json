@@ -1,7 +1,7 @@
 {
   "schema": "gift.self-host-crucible-manifest/1",
-  "syntax_standard": "ADR-071",
-  "purpose": "Von Neumann fixed-point self-hosting verification suite in unified ADR-071 Gift syntax",
+  "syntax_standard": "ADR-074",
+  "purpose": "Von Neumann fixed-point self-hosting verification suite in unified ADR-074 Gift syntax",
   "programs": [
     {
       "id": "CRUCIBLE-01",

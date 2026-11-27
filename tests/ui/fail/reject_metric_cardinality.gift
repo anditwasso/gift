@@ -8,5 +8,6 @@ port Metrics {
 
 // 违规：将无界动态 `user_id: Text` 直接作为监控指标标签，静态拒绝高基数基数爆炸
 fn record_checkout_metric(user_id: Text, count: Int) -> () ! Metrics {
+  //~ ERROR E-OBS-UNBOUNDED-CARDINALITY
   Metrics.increment("checkout_requests_total", "user_id", user_id, count)
 }

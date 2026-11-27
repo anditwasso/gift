@@ -5,6 +5,7 @@
 fn spin_unbounded(seed: Int) -> Int {
   n = seed + 1
   // 终止秩 `n` 在循环体内严格递增而非向良基下界 0 严格递减，违反总停机性证明义务
+  //~ ERROR E-TOT-UNBOUNDED-LOOP
   for n > 0 by n {
     n += 1
   }

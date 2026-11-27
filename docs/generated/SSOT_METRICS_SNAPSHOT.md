@@ -15,8 +15,8 @@
 | Lexer Token Definitions | **80** | [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json) |
 | EBNF Grammar Productions | **150** (start: `Program`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
 | EBNF Unique Terminals | **73** (`;` forbidden: `True`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
-| `docs/` Markdown Files (excl. this snapshot) | **79** (179 Markdown tables) | [`docs/README.md`](../README.md) |
-| Repository-Wide Markdown Files (excl. this snapshot) | **109** (213 Markdown tables) | Repository root |
+| `docs/` Markdown Files (excl. this snapshot) | **80** (191 Markdown tables) | [`docs/README.md`](../README.md) |
+| Repository-Wide Markdown Files (excl. this snapshot) | **111** (228 Markdown tables) | Repository root |
 
 ## 2. Cargo Workspace Crates (`Cargo.toml`)
 
@@ -53,7 +53,7 @@ Full per-module theorem index: [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_
 
 ## 4. Lexical Surface & Keyword Breakdown (`docs/spec/ref/tokens.json`)
 
-- **Token Spec Version**: `5.0.0` (Gift P-1 Zero-Overload 22-Keyword Self-Hosting Closed LL(1) Optimum (ADR-067))
+- **Token Spec Version**: `0.1.0` (Gift P-1 Zero-Overload 22-Keyword Self-Hosting Closed LL(1) Optimum (ADR-074))
 - **Total Token Definitions**: **80**
 - **Lexer Modes (3)**: `Normal`, `Str`, `Interp`
 
@@ -82,18 +82,18 @@ Aligned to [`docs/GOVERNANCE.md`](../GOVERNANCE.md) Section 1 (Markdown counts e
 
 | Authority Layer | Scope | `.md` Files | Markdown Tables | Non-`.md` / Machine Files |
 | :--- | :--- | :---: | :---: | :---: |
-| **Layer 1: Machine-Readable SSOT** | `Cargo.toml`, `BOUNDARY_MANIFEST.json`, `docs/spec/ref/`, `proofs/lean4/`, `contracts/` | 0 | 0 | **94** (`2` manifests, `9` spec/ref, `76` Lean, `7` contracts) |
-| **Layer 2: Normative Specs & ADRs** | `docs/spec/*.md`, `docs/adr/*.md`, `docs/GOVERNANCE.md` | 37 | 67 | 0 |
+| **Layer 1: Machine-Readable SSOT** | `Cargo.toml`, `BOUNDARY_MANIFEST.json`, `docs/spec/ref/`, `proofs/lean4/`, `contracts/` | 0 | 0 | **95** (`2` manifests, `10` spec/ref, `76` Lean, `7` contracts) |
+| **Layer 2: Normative Specs & ADRs** | `docs/spec/*.md`, `docs/adr/*.md`, `docs/GOVERNANCE.md` | 38 | 79 | 0 |
 | **Layer 3: Engineering Reference, Guides & Status** | `docs/architecture/`, `docs/reference/`, `docs/guides/`, `docs/governance/`, `docs/MASTER_STATUS_TABLE.md`, `docs/README.md` | 33 | 101 | 0 |
 | **Layer 4: Generated Views & Historical Archive** | `docs/generated/` (excl. this snapshot), `docs/archive/` | 9 | 11 | **41** generated assets |
-| **Total (`docs/` Markdown Layers 2–4)** | All Markdown under `docs/` (excl. this snapshot) | **79** | **179** | **135** |
+| **Total (`docs/` Markdown Layers 2–4)** | All Markdown under `docs/` (excl. this snapshot) | **80** | **191** | **136** |
 
 ## 7. Markdown File & Table Inventory
 
 | Directory Bucket | `.md` Files | Markdown Tables | Total Lines |
 | :--- | :---: | :---: | :---: |
 | `docs/ (root)` | 3 | 8 | 153 |
-| `docs/spec/` | 14 | 38 | 1,796 |
+| `docs/spec/` | 15 | 50 | 2,010 |
 | `docs/adr/` | 22 | 28 | 1,436 |
 | `docs/architecture/` | 12 | 55 | 2,396 |
 | `docs/reference/` | 5 | 6 | 1,471 |
@@ -101,6 +101,6 @@ Aligned to [`docs/GOVERNANCE.md`](../GOVERNANCE.md) Section 1 (Markdown counts e
 | `docs/governance/` | 4 | 6 | 364 |
 | `docs/generated/` | 8 | 10 | 298 |
 | `docs/archive/` | 1 | 1 | 20 |
-| **Subtotal (`docs/`, excl. this snapshot)** | **79** | **179** | **10,201** |
-| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 30 | 34 | 1,561 |
-| **Repository Total (excl. this snapshot)** | **109** | **213** | **11,762** |
+| **Subtotal (`docs/`, excl. this snapshot)** | **80** | **191** | **10,415** |
+| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 31 | 37 | 1,628 |
+| **Repository Total (excl. this snapshot)** | **111** | **228** | **12,043** |

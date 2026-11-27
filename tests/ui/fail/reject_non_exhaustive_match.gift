@@ -1,6 +1,7 @@
 // 负例：被匹配值是 `Str`（开放类型），缺少兜底分支即非穷尽
 // （E-TYP-NON-EXHAUSTIVE-MATCH）。
 decide bad_delta(kind: Str, amt: Int) -> Int {
+    //~ ERROR E-TYP-NON-EXHAUSTIVE-MATCH
     match kind {
         "Transfer" => amt,
         "Fee" => amt + 5,

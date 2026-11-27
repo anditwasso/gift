@@ -508,3 +508,266 @@ impl<'a> Cursor<'a> {
         Ok(s.to_owned())
     }
 }
+
+#[cfg(test)]
+mod gfc1_cert_unit_tests {
+    use super::{
+        BindingInputs, CertError, DOMAIN_CERT_V2, FLAG_STRICT_NO_ASSUMED, GFC1_HEADER_LEN,
+        GFC1_TRAILER_LEN, GFC1_VERSION_V2, Gfc1Header, Gfc1Meta, Gfc1V2Cert, MAX_PROOF_STEPS,
+        MAX_STR_LEN, OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE, OPCODE_EQ_CHAIN, OPCODE_FARKAS,
+        OPCODE_RUP, decode_proof_steps, domain_sha256, hash_binary_artifact_blake3,
+        hash_gift_source_blake3, hash_rust0_artifact_sha256,
+    };
+
+    const SAMPLE_GIFT: &[u8] = b"fn f() -> Int { 1 }";
+    const SAMPLE_RUST0: &[u8] = b"pub fn f() -> i64 { 1 }";
+    const SAMPLE_BIN: &[u8] = b"GIFT_BIN_M0";
+
+    fn minimal_cert(opcodes: Vec<u8>, flags: u16) -> Gfc1V2Cert {
+        Gfc1V2Cert {
+            header: Gfc1Header {
+                version: GFC1_VERSION_V2,
+                flags,
+                total_len: 0,
+                section_count: 0,
+                gift_src_blake3: hash_gift_source_blake3(SAMPLE_GIFT),
+                rust0_ast_sha256: hash_rust0_artifact_sha256(SAMPLE_RUST0),
+                vc_sha256: [0x22; 32],
+                target_bin_blake3: hash_binary_artifact_blake3(SAMPLE_BIN),
+            },
+            meta: Gfc1Meta {
+                module_name: "core_m0".to_owned(),
+                fn_symbol: "f".to_owned(),
+                compiler_version: "giftc-0.1.0".to_owned(),
+                max_stack_bytes: 256,
+            },
+            proof_opcodes: opcodes,
+            witness_bytes: None,
+        }
+    }
+
+    fn encode_ok(cert: &Gfc1V2Cert) -> Vec<u8> {
+        match cert.encode() {
+            Ok(bytes) => bytes,
+            Err(err) => panic!("expected cert encode to succeed, got {err:?}"),
+        }
+    }
+
+    fn resign_body(body: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(body.len() + GFC1_TRAILER_LEN);
+        out.extend_from_slice(body);
+        let digest = domain_sha256(DOMAIN_CERT_V2, body);
+        out.extend_from_slice(&digest);
+        out
+    }
+
+    #[test]
+    fn accepts_valid_minimal_proof_and_bindings() {
+        let cert = minimal_cert(vec![OPCODE_EMPTY_CLAUSE], FLAG_STRICT_NO_ASSUMED);
+        let raw = encode_ok(&cert);
+        let parsed = match Gfc1V2Cert::parse_and_verify(&raw, true) {
+            Ok(c) => c,
+            Err(err) => panic!("valid minimal proof must verify, got {err:?}"),
+        };
+        assert_eq!(parsed.header.version, GFC1_VERSION_V2);
+        assert_eq!(parsed.meta.fn_symbol, "f");
+        assert_eq!(parsed.proof_opcodes, vec![OPCODE_EMPTY_CLAUSE]);
+        let bindings = BindingInputs {
+            gift_src: Some(SAMPLE_GIFT),
+            rust0_src: Some(SAMPLE_RUST0),
+            target_bin: Some(SAMPLE_BIN),
+        };
+        assert_eq!(parsed.verify_bindings(&bindings), Ok(()));
+    }
+
+    #[test]
+    fn rejects_invalid_magic_even_with_recomputed_digest() {
+        let raw = encode_ok(&minimal_cert(
+            vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        ));
+        let body_len = raw.len().saturating_sub(GFC1_TRAILER_LEN);
+        let mut body = raw.get(..body_len).unwrap_or_default().to_vec();
+        if let Some(prefix) = body.get_mut(..4) {
+            prefix.copy_from_slice(b"BAD!");
+        }
+        let forged = resign_body(&body);
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&forged, true),
+            Err(CertError::BadMagic)
+        );
+    }
+
+    #[test]
+    fn rejects_truncated_header_and_empty_input() {
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&[], true),
+            Err(CertError::TooShort)
+        );
+        let just_below_min = vec![0u8; GFC1_HEADER_LEN + GFC1_TRAILER_LEN - 1];
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&just_below_min, true),
+            Err(CertError::TooShort)
+        );
+    }
+
+    #[test]
+    fn rejects_assumed_trusted_opcode_in_strict_mode_and_via_header_flag() {
+        let unflagged = encode_ok(&minimal_cert(
+            vec![OPCODE_FARKAS, OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE],
+            0,
+        ));
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&unflagged, true),
+            Err(CertError::AssumedStepRejectedInStrictMode)
+        );
+        assert!(Gfc1V2Cert::parse_and_verify(&unflagged, false).is_ok());
+
+        let flagged = encode_ok(&minimal_cert(
+            vec![OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        ));
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&flagged, false),
+            Err(CertError::AssumedStepRejectedInStrictMode)
+        );
+    }
+
+    #[test]
+    fn rejects_tampered_sha256_body_or_trailer_digest() {
+        let raw = encode_ok(&minimal_cert(
+            vec![OPCODE_RUP, OPCODE_EQ_CHAIN, OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        ));
+
+        let mut body_flip = raw.clone();
+        if let Some(b) = body_flip.get_mut(24) {
+            *b ^= 0x01;
+        }
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&body_flip, true),
+            Err(CertError::BadCertDigest)
+        );
+
+        let mut trailer_flip = raw;
+        if let Some(b) = trailer_flip.last_mut() {
+            *b ^= 0x80;
+        }
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&trailer_flip, true),
+            Err(CertError::BadCertDigest)
+        );
+    }
+
+    #[test]
+    fn rejects_proof_missing_empty_clause_termination() {
+        let raw = encode_ok(&minimal_cert(
+            vec![OPCODE_RUP, OPCODE_EQ_CHAIN],
+            FLAG_STRICT_NO_ASSUMED,
+        ));
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&raw, true),
+            Err(CertError::ProofMissingEmptyClause)
+        );
+    }
+
+    #[test]
+    fn enforces_max_proof_steps_and_string_length_bounds() {
+        let over_steps = MAX_PROOF_STEPS + 1;
+        let cert_over = minimal_cert(vec![OPCODE_RUP; over_steps], FLAG_STRICT_NO_ASSUMED);
+        assert_eq!(
+            cert_over.encode(),
+            Err(CertError::TooManyProofSteps(over_steps))
+        );
+
+        let forged_step_hdr = (over_steps as u32).to_le_bytes();
+        assert_eq!(
+            decode_proof_steps(&forged_step_hdr),
+            Err(CertError::TooManyProofSteps(over_steps))
+        );
+
+        let mut cert_long_str = minimal_cert(vec![OPCODE_EMPTY_CLAUSE], FLAG_STRICT_NO_ASSUMED);
+        cert_long_str.meta.module_name = "a".repeat(MAX_STR_LEN + 1);
+        assert_eq!(cert_long_str.encode(), Err(CertError::InvalidUtf8OrNul));
+    }
+
+    #[test]
+    fn rejects_unsupported_version_and_nonzero_reserved_flags() {
+        let raw = encode_ok(&minimal_cert(
+            vec![OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        ));
+        let body_len = raw.len().saturating_sub(GFC1_TRAILER_LEN);
+        let base_body = raw.get(..body_len).unwrap_or_default();
+
+        let mut bad_ver = base_body.to_vec();
+        if let Some(ver_slice) = bad_ver.get_mut(4..6) {
+            ver_slice.copy_from_slice(&99u16.to_le_bytes());
+        }
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&resign_body(&bad_ver), true),
+            Err(CertError::UnsupportedVersion(99))
+        );
+
+        let mut bad_flags = base_body.to_vec();
+        if let Some(flag_slice) = bad_flags.get_mut(6..8) {
+            flag_slice.copy_from_slice(&0x8000u16.to_le_bytes());
+        }
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&resign_body(&bad_flags), true),
+            Err(CertError::NonZeroReservedBits)
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_opcode_and_embedded_nul_in_meta() {
+        let mut bad_step_payload = Vec::new();
+        bad_step_payload.extend_from_slice(&1u32.to_le_bytes());
+        bad_step_payload.push(0x42);
+        assert_eq!(
+            decode_proof_steps(&bad_step_payload),
+            Err(CertError::NonZeroReservedBits)
+        );
+
+        let mut nul_cert = minimal_cert(vec![OPCODE_EMPTY_CLAUSE], FLAG_STRICT_NO_ASSUMED);
+        nul_cert.meta.fn_symbol = "bad\0sym".to_owned();
+        assert_eq!(nul_cert.encode(), Err(CertError::InvalidUtf8OrNul));
+    }
+
+    #[test]
+    fn rejects_mismatched_source_rust0_and_binary_hash_bindings() {
+        let raw = encode_ok(&minimal_cert(
+            vec![OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        ));
+        let parsed = match Gfc1V2Cert::parse_and_verify(&raw, true) {
+            Ok(c) => c,
+            Err(err) => panic!("expected valid cert, got {err:?}"),
+        };
+
+        assert_eq!(
+            parsed.verify_bindings(&BindingInputs {
+                gift_src: Some(b"fn f() -> Int { 2 }"),
+                rust0_src: Some(SAMPLE_RUST0),
+                target_bin: Some(SAMPLE_BIN),
+            }),
+            Err(CertError::GiftSourceHashMismatch)
+        );
+        assert_eq!(
+            parsed.verify_bindings(&BindingInputs {
+                gift_src: Some(SAMPLE_GIFT),
+                rust0_src: Some(b"pub fn f() -> i64 { 2 }"),
+                target_bin: Some(SAMPLE_BIN),
+            }),
+            Err(CertError::Rust0ArtifactHashMismatch)
+        );
+        assert_eq!(
+            parsed.verify_bindings(&BindingInputs {
+                gift_src: Some(SAMPLE_GIFT),
+                rust0_src: Some(SAMPLE_RUST0),
+                target_bin: Some(b"TAMPERED_BIN"),
+            }),
+            Err(CertError::TargetBinaryHashMismatch)
+        );
+    }
+}

@@ -1544,6 +1544,19 @@ fn spine_p1_check_source_with_ir(
         }
     }
 
+    // Stage 5E: Unified Single-Source SystemSpecIR Control Plane Gates (Wave 4 Track 1)
+    let system_ir = crate::system_spec_ir::compile_system_spec_ir(module_name, source, None)?;
+    let single_source_report =
+        crate::system_spec_ir::verify_single_source_engineering_gates(&system_ir);
+    if !single_source_report.passed {
+        let errs = single_source_report
+            .diagnostics
+            .into_iter()
+            .map(|d| format!("[{}] ({}): {}", d.code, d.subsystem, d.message))
+            .collect();
+        return Err(errs);
+    }
+
     let report = SpineP1FullReport {
         hir_types: hir.type_count,
         hir_fns: hir.fn_count,

@@ -1,4 +1,5 @@
 // 负例：算术运算两侧类型不相容（E-TYP-MISMATCH）。
 decide main() -> Int {
+    //~ ERROR E-TYP-MISMATCH
     10 + true
 }

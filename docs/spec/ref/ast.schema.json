@@ -1,6 +1,6 @@
 {
-  "version": "2.7.0",
-  "spec_alignment": "Gift v2.4+ (ADR-063 / ADR-064)",
+  "version": "0.1.0",
+  "spec_alignment": "Gift 0.1.0 (ADR-074)",
   "source_of_truth": [
     "crates/gift-v1-frontend/src/unified_lexer.rs",
     "crates/gift-v1-frontend/src/unified_cst.rs",

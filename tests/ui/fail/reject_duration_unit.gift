@@ -2,6 +2,7 @@
 // 负例：`1d`（天）不是精确 SI/时钟时长单位（仅允许 ns|us|ms|s|min|h），词法层直接拒绝。
 
 fn main() -> Int {
+  //~ ERROR E-LIT-DURATION-NO-DAYS
   bind bad = 1d
   bad
 }

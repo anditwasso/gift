@@ -15,8 +15,6 @@ use syn::{
 pub const CORE_M0_MAX_STACK_BYTES: usize = 16 * 1024;
 /// Conservative prologue and register-save overhead per call frame (bytes).
 const FRAME_PROLOGUE_BYTES: usize = 64;
-/// Conservative upper-bound stack size estimate for unknown external types (bytes).
-const UNKNOWN_TYPE_CONSERVATIVE_BYTES: usize = 64;
 /// Maximum recursion depth for type expansion (prevents divergence on self-referential types).
 const MAX_TYPE_DEPTH: usize = 16;
 
@@ -102,6 +100,7 @@ pub struct AstAuditReport {
 enum TypeDef {
     Struct(Vec<Type>),
     Enum(Vec<Vec<Type>>),
+    Alias(Type),
 }
 
 
@@ -122,6 +121,7 @@ pub fn verify_rust0_source(
         forbid_heap_alloc: cfg.forbid_heap_alloc,
         violations: Vec::new(),
         current_fn: "<module>".to_owned(),
+        current_self_ty: None,
         type_defs: BTreeMap::new(),
         fn_local_frames: BTreeMap::new(),
         call_graph: BTreeMap::new(),
@@ -141,15 +141,18 @@ pub fn verify_rust0_source(
         match item {
             Item::Fn(func) => {
                 let name = func.sig.ident.to_string();
+                visitor.current_self_ty = None;
                 visitor.audit_function_stack(&name, &func.sig, &func.block.stmts, cfg);
             }
             Item::Impl(imp) => {
+                visitor.current_self_ty = Some((*imp.self_ty).clone());
                 for impl_item in &imp.items {
                     if let syn::ImplItem::Fn(method) = impl_item {
                         let name = format!("impl::{}", method.sig.ident);
                         visitor.audit_function_stack(&name, &method.sig, &method.block.stmts, cfg);
                     }
                 }
+                visitor.current_self_ty = None;
             }
             _ => {}
         }
@@ -175,6 +178,7 @@ struct Rust0Visitor {
     forbid_heap_alloc: bool,
     violations: Vec<AstViolation>,
     current_fn: String,
+    current_self_ty: Option<Type>,
     type_defs: BTreeMap<String, TypeDef>,
     fn_local_frames: BTreeMap<String, usize>,
     call_graph: BTreeMap<String, BTreeSet<String>>,
@@ -206,6 +210,12 @@ impl Rust0Visitor {
                         .map(|v| extract_field_types(&v.fields))
                         .collect();
                     self.type_defs.insert(ident.to_string(), TypeDef::Enum(vtypes));
+                }
+                Item::Type(ty_alias) => {
+                    self.type_defs.insert(
+                        ty_alias.ident.to_string(),
+                        TypeDef::Alias((*ty_alias.ty).clone()),
+                    );
                 }
                 Item::Mod(m) => {
                     if let Some((_, sub_items)) = &m.content {
@@ -248,8 +258,14 @@ impl Rust0Visitor {
                 FnArg::Receiver(r) => {
                     if r.reference.is_some() {
                         8
+                    } else if let Some(self_ty) = self.current_self_ty.clone() {
+                        self.estimate_type_size(&self_ty, 0)
                     } else {
-                        UNKNOWN_TYPE_CONSERVATIVE_BYTES
+                        self.push(
+                            "E-W2-UNKNOWN-TYPE-SIZE",
+                            "by-value `self` receiver has unknown stack size in Rust-0 (Wall 2 C-16 fail-closed)",
+                        );
+                        0
                     }
                 }
                 FnArg::Typed(pt) => self.estimate_type_size(&pt.ty, 0),
@@ -468,7 +484,11 @@ impl Rust0Visitor {
                         _ => self.estimate_named_type(&ident, depth),
                     }
                 } else {
-                    UNKNOWN_TYPE_CONSERVATIVE_BYTES
+                    self.push(
+                        "E-W2-UNKNOWN-TYPE-SIZE",
+                        "empty type path has unknown stack size in Rust-0 (Wall 2 C-16 fail-closed)",
+                    );
+                    0
                 }
             }
             Type::Array(arr) => {
@@ -493,21 +513,42 @@ impl Rust0Visitor {
                 Type::Path(p) if p.path.is_ident("str") => 16,
                 _ => 8,
             },
+            Type::Never(_) => 0,
+            Type::Ptr(_) => 8,
             Type::Group(g) => self.estimate_type_size(&g.elem, depth + 1),
             Type::Paren(p) => self.estimate_type_size(&p.elem, depth + 1),
-            _ => UNKNOWN_TYPE_CONSERVATIVE_BYTES,
+            _ => {
+                self.push(
+                    "E-W2-UNKNOWN-TYPE-SIZE",
+                    "unrecognized Rust type form has unknown stack size in Rust-0 (Wall 2 C-16 fail-closed)",
+                );
+                0
+            }
         }
     }
 
 
     fn estimate_named_type(&mut self, ident: &str, depth: usize) -> usize {
         match ident {
-            "bool" | "u8" | "i8" => 1,
-            "u16" | "i16" => 2,
-            "u32" | "i32" | "f32" | "char" => 4,
-            "u64" | "i64" | "f64" | "usize" | "isize" => 8,
-            "u128" | "i128" => 16,
-            "String" | "Vec" => 24,
+            "bool" | "u8" | "i8" | "NonZeroU8" | "NonZeroI8" | "Ordering" => 1,
+            "u16" | "i16" | "NonZeroU16" | "NonZeroI16" => 2,
+            "u32" | "i32" | "f32" | "char" | "NonZeroU32" | "NonZeroI32" => 4,
+            "u64" | "i64" | "f64" | "usize" | "isize" | "NonZeroU64" | "NonZeroI64"
+            | "NonZeroUsize" | "NonZeroIsize" | "Box" => 8,
+            "u128" | "i128" | "NonZeroU128" | "NonZeroI128" => 16,
+            "String" | "Vec" | "BTreeMap" | "BTreeSet" => 24,
+            "PhantomData" => 0,
+            "Self" => {
+                if let Some(self_ty) = self.current_self_ty.clone() {
+                    self.estimate_type_size(&self_ty, depth + 1)
+                } else {
+                    self.push(
+                        "E-W2-UNKNOWN-TYPE-SIZE",
+                        "`Self` outside impl context has unknown stack size (Wall 2 C-16 fail-closed)",
+                    );
+                    0
+                }
+            }
             other => match self.type_defs.get(other).cloned() {
                 Some(TypeDef::Struct(fields)) => fields
                     .iter()
@@ -524,7 +565,16 @@ impl Rust0Visitor {
                         .unwrap_or(0);
                     8usize.saturating_add(max_v)
                 }
-                None => UNKNOWN_TYPE_CONSERVATIVE_BYTES,
+                Some(TypeDef::Alias(aliased)) => self.estimate_type_size(&aliased, depth + 1),
+                None => {
+                    self.push(
+                        "E-W2-UNKNOWN-TYPE-SIZE",
+                        format!(
+                            "unknown external type `{other}` has unprovable stack size in Rust-0 (Wall 2 C-16 fail-closed)"
+                        ),
+                    );
+                    0
+                }
             },
         }
     }
@@ -884,30 +934,136 @@ const fn align8(sz: usize) -> usize {
 
 
 #[cfg(test)]
-mod wall2_unbounded_loop_tests {
-    use super::{Rust0Config, verify_rust0_source};
+mod wall2_ast_verifier_tests {
+    use super::{CORE_M0_MAX_STACK_BYTES, Rust0Config, verify_rust0_source};
+
+    fn assert_rejected_with(src: &str, cfg: Rust0Config, expected_code: &str) {
+        match verify_rust0_source(src, cfg) {
+            Err(errs) => {
+                assert!(
+                    errs.iter().any(|v| v.code == expected_code),
+                    "expected {expected_code} for `{src}`, got: {errs:?}"
+                );
+            }
+            Ok(report) => {
+                panic!("expected {expected_code} for `{src}`, but passed with {report:?}");
+            }
+        }
+    }
 
     #[test]
     fn rejects_while_loop_with_unbounded_loop_violation() {
-        let src = "fn spin() { while true {} }";
-        let err = verify_rust0_source(src, Rust0Config::strict_core_m0())
-            .expect_err("while true {} must be rejected by Wall 2");
-        assert!(
-            err.iter().any(|v| v.code == "E-W2-UNBOUNDED-LOOP"),
-            "expected E-W2-UNBOUNDED-LOOP, got: {:?}",
-            err
+        assert_rejected_with(
+            "fn spin() { while true {} }",
+            Rust0Config::strict_core_m0(),
+            "E-W2-UNBOUNDED-LOOP",
         );
     }
 
     #[test]
     fn rejects_infinite_loop_with_unbounded_loop_violation() {
-        let src = "fn forever() { loop {} }";
-        let err = verify_rust0_source(src, Rust0Config::strict_core_m0())
-            .expect_err("loop {} must be rejected by Wall 2");
-        assert!(
-            err.iter().any(|v| v.code == "E-W2-UNBOUNDED-LOOP"),
-            "expected E-W2-UNBOUNDED-LOOP, got: {:?}",
-            err
+        assert_rejected_with(
+            "fn forever() { loop {} }",
+            Rust0Config::strict_core_m0(),
+            "E-W2-UNBOUNDED-LOOP",
         );
+    }
+
+    #[test]
+    fn rejects_unsafe_constructs() {
+        for src in [
+            "pub fn f() { unsafe { let _x: u64 = 1; } }",
+            "pub unsafe fn f() -> u64 { 1 }",
+            r#"extern "C" { fn abort(); }"#,
+            "static mut COUNTER: u64 = 0;",
+        ] {
+            assert_rejected_with(src, Rust0Config::strict_core_m0(), "E-W2-UNSAFE");
+        }
+    }
+
+    #[test]
+    fn rejects_non_whitelisted_macros_and_macro_rules() {
+        for src in [
+            "macro_rules! hidden { () => {}; } pub fn f() {}",
+            r#"pub fn f() { panic!("boom"); }"#,
+            r#"pub fn f() { println!("hi"); }"#,
+            "pub fn f() { let _v = vec![1u64, 2u64]; }",
+        ] {
+            assert_rejected_with(src, Rust0Config::strict_core_m0(), "E-W2-MACRO");
+        }
+    }
+
+    #[test]
+    fn rejects_non_deterministic_hashmap_and_hashset() {
+        for src in [
+            "use std::collections::HashMap; pub fn f() {}",
+            "use std::collections::HashSet as BadSet; pub fn f() {}",
+            "pub fn f() { let _s: std::collections::HashMap<u64, u64>; }",
+        ] {
+            assert_rejected_with(src, Rust0Config::strict_core_m0(), "E-W2-HASH-COLL");
+        }
+    }
+
+    #[test]
+    fn rejects_direct_and_mutual_recursion() {
+        let direct = "pub fn countdown(n: u64) -> u64 { if n == 0 { 0 } else { countdown(n - 1) } }";
+        assert_rejected_with(direct, Rust0Config::strict_core_m0(), "E-W2-RECURSION");
+
+        let mutual = r#"
+            pub fn ping(n: u64) -> u64 { if n == 0 { 0 } else { pong(n - 1) } }
+            pub fn pong(n: u64) -> u64 { if n == 0 { 0 } else { ping(n - 1) } }
+        "#;
+        assert_rejected_with(mutual, Rust0Config::strict_core_m0(), "E-W2-RECURSION");
+    }
+
+    #[test]
+    fn rejects_stack_frame_exceeding_16_kib_single_and_transitive() {
+        let single = "pub fn huge() -> u8 { let _buf: [u8; 16385] = [0u8; 16385]; 0 }";
+        assert_rejected_with(single, Rust0Config::strict_core_m0(), "E-W2-STACK-OVERFLOW");
+
+        let chain = r#"
+            pub fn leaf() -> u8 { let _a: [u8; 9000] = [0u8; 9000]; 0 }
+            pub fn root() -> u8 { let _b: [u8; 9000] = [0u8; 9000]; leaf() }
+        "#;
+        assert_rejected_with(chain, Rust0Config::strict_core_m0(), "E-W2-STACK-OVERFLOW");
+    }
+
+    #[test]
+    fn rejects_unknown_external_type_fail_closed_c16() {
+        for src in [
+            "pub fn f(x: ExternalOpaque) -> u64 { 0 }",
+            "pub fn f() -> UnknownExternalReturn { loop_free() } pub fn loop_free() -> u64 { 0 }",
+            "pub fn f() -> u64 { let _x: MysteryExternalType; 0 }",
+        ] {
+            assert_rejected_with(src, Rust0Config::strict_core_m0(), "E-W2-UNKNOWN-TYPE-SIZE");
+            assert_rejected_with(src, Rust0Config::default(), "E-W2-UNKNOWN-TYPE-SIZE");
+        }
+    }
+
+    #[test]
+    fn accepts_known_primitives_local_types_and_impl_self_within_16_kib() {
+        let src = r#"
+            pub type Amount = i64;
+            pub struct Account { pub balance: Amount, pub nonce: u64 }
+            pub enum Status { Ok, Denied }
+            impl Account {
+                pub fn peek(&self) -> Amount { self.balance }
+                pub fn consume(self) -> u64 { self.nonce }
+            }
+            pub fn check(a: Account, flag: Status) -> Option<Amount> {
+                if matches!(flag, Status::Ok) {
+                    Some(a.balance)
+                } else {
+                    None
+                }
+            }
+        "#;
+        match verify_rust0_source(src, Rust0Config::strict_core_m0()) {
+            Ok(report) => {
+                assert_eq!(report.function_count, 3);
+                assert!(report.max_call_chain_stack_bytes <= CORE_M0_MAX_STACK_BYTES);
+            }
+            Err(errs) => panic!("valid Rust-0 with known types must pass, got: {errs:?}"),
+        }
     }
 }

@@ -1,0 +1,1225 @@
+{
+  "schema": "gift.diagnostics/1",
+  "version": "0.1.0",
+  "spec_revision": "ADR-074",
+  "canonical_prefixes": {
+    "E-COL": {
+      "owner_spec": "SPEC-M4",
+      "description": "Deterministic collection and container law diagnostics"
+    },
+    "E-CONSTRUCT": {
+      "owner_spec": "SPEC-M2",
+      "description": "Record and entity constructor invariant diagnostics"
+    },
+    "E-EFF": {
+      "owner_spec": "SPEC-M4",
+      "description": "Effect row, capability, and CPS boundary diagnostics"
+    },
+    "E-INV": {
+      "owner_spec": "SPEC-M4",
+      "description": "State invariant (always/keep/never) and conservation diagnostics"
+    },
+    "E-IR": {
+      "owner_spec": "SPEC-M4",
+      "description": "Intermediate representation lowering and compatibility diagnostics"
+    },
+    "E-LEX": {
+      "owner_spec": "SPEC-M1",
+      "description": "Physical lexical scanning, UTF-8, and input limit diagnostics"
+    },
+    "E-LIT": {
+      "owner_spec": "SPEC-M1",
+      "description": "Numeric, decimal, unit, and duration literal diagnostics"
+    },
+    "E-M6": {
+      "owner_spec": "SPEC-M6",
+      "description": "Pass-5 Causal UI, Wasm budget, and schema drift diagnostics"
+    },
+    "E-MEM": {
+      "owner_spec": "SPEC-M7",
+      "description": "Static memory and stack bound diagnostics"
+    },
+    "E-OWN": {
+      "owner_spec": "SPEC-M4",
+      "description": "Ownership, layout widening, and Zone A representation diagnostics"
+    },
+    "E-PAR": {
+      "owner_spec": "SPEC-M4",
+      "description": "MVS-2A pure-value paradigm and local loop slot diagnostics"
+    },
+    "E-PKG": {
+      "owner_spec": "SPEC-M3",
+      "description": "Module, package, and dependency graph diagnostics"
+    },
+    "E-REC": {
+      "owner_spec": "SPEC-M4",
+      "description": "Recovery algebra, idempotency, deadline, and recursion diagnostics"
+    },
+    "E-SEC": {
+      "owner_spec": "SPEC-M4",
+      "description": "Security, taint, Secret<T> TINI, and Zone C firewall diagnostics"
+    },
+    "E-SSOT": {
+      "owner_spec": "SPEC-M8",
+      "description": "Single-Source-of-Truth repository synchronization and gate diagnostics"
+    },
+    "E-SYN": {
+      "owner_spec": "SPEC-M2",
+      "description": "LL(1) surface syntax, CST parsing, and forbidden lexeme diagnostics"
+    },
+    "E-TYP": {
+      "owner_spec": "SPEC-M4",
+      "description": "Type checking, exhaustiveness, and boundary signature diagnostics"
+    },
+    "E-VER": {
+      "owner_spec": "SPEC-M4",
+      "description": "Formal verification, termination bound, and SMT proof diagnostics"
+    },
+    "E-W2": {
+      "owner_spec": "SPEC-M7",
+      "description": "Independent Wall 2 Rust-0 AST verifier and GFC1 certificate gate diagnostics"
+    },
+    "W-LIFT": {
+      "owner_spec": "SPEC-M5",
+      "description": "Semantic lifter advisory warnings (e.g. float-to-Decimal promotion)"
+    },
+    "W-MONO": {
+      "owner_spec": "SPEC-M4",
+      "description": "Generic monomorphization quota advisory warnings"
+    },
+    "W-OPT": {
+      "owner_spec": "SPEC-M7",
+      "description": "MIR/SSA optimization and dead-code pruning warnings"
+    },
+    "W-OWN": {
+      "owner_spec": "SPEC-M4",
+      "description": "Layout widening and schema.lock advisory warnings"
+    },
+    "W-PAT": {
+      "owner_spec": "SPEC-M4",
+      "description": "Pattern matching redundancy advisory warnings"
+    }
+  },
+  "codes": [
+    {
+      "code": "E-COL-NONDETERMINISTIC",
+      "severity": "error",
+      "prefix": "E-COL",
+      "status": "implemented",
+      "summary": "HashMap/HashSet forbidden; use deterministic BTree Map/Set"
+    },
+    {
+      "code": "E-CONSTRUCT-INVARIANT",
+      "severity": "error",
+      "prefix": "E-CONSTRUCT",
+      "status": "pending",
+      "summary": "Constructor violates declared entity or record invariant"
+    },
+    {
+      "code": "E-EFF-CAPABILITY-MISSING",
+      "severity": "error",
+      "prefix": "E-EFF",
+      "status": "implemented",
+      "summary": "Call requires a port capability not declared in the enclosing signature"
+    },
+    {
+      "code": "E-EFF-CLOSURE-ESCAPE",
+      "severity": "error",
+      "prefix": "E-EFF",
+      "status": "implemented",
+      "summary": "Closure capturing scoped port/bind capability cannot escape its scope"
+    },
+    {
+      "code": "E-EFF-CORE-M0-IMPURE",
+      "severity": "error",
+      "prefix": "E-EFF",
+      "status": "implemented",
+      "summary": "Zone A core_m0 kernel forbids non-deterministic or I/O effects"
+    },
+    {
+      "code": "E-EFF-CPS-IN-NONCPS",
+      "severity": "error",
+      "prefix": "E-EFF",
+      "status": "implemented",
+      "summary": "CPS construct (Retry, Compensate, Within, Parallel) is forbidden inside a !CPS / TxSync region (Law R8)"
+    },
+    {
+      "code": "E-EFF-ROW-MISMATCH",
+      "severity": "error",
+      "prefix": "E-EFF",
+      "status": "pending",
+      "summary": "Effect row unification failed between caller and callee signatures"
+    },
+    {
+      "code": "E-EFF-UNHANDLED-EFFECT",
+      "severity": "error",
+      "prefix": "E-EFF",
+      "status": "implemented",
+      "summary": "Effect row contains an unhandled effect not discharged by an enclosing handler or port"
+    },
+    {
+      "code": "E-INV-ALWAYS-UNPROVEN",
+      "severity": "error",
+      "prefix": "E-INV",
+      "status": "implemented",
+      "summary": "State invariant 'always' could not be discharged across all transition paths"
+    },
+    {
+      "code": "E-INV-CONFLICT-MUS",
+      "severity": "error",
+      "prefix": "E-INV",
+      "status": "implemented",
+      "summary": "MARCO MUS solver detected a minimal unsatisfiable subset among always/keep/never invariants"
+    },
+    {
+      "code": "E-INV-CONSERVATION-VIOLATED",
+      "severity": "error",
+      "prefix": "E-INV",
+      "status": "implemented",
+      "summary": "Transition violates declared conservation invariant"
+    },
+    {
+      "code": "E-INV-KEEP-FRAME-BROKEN",
+      "severity": "error",
+      "prefix": "E-INV",
+      "status": "pending",
+      "summary": "Frame invariant 'keep' is not preserved across transition"
+    },
+    {
+      "code": "E-INV-NEVER-REACHABLE",
+      "severity": "error",
+      "prefix": "E-INV",
+      "status": "pending",
+      "summary": "Forbidden predicate 'never' is reachable under a valid state transition"
+    },
+    {
+      "code": "E-IR-LEGACY-REQUIRES-FLAG",
+      "severity": "error",
+      "prefix": "E-IR",
+      "status": "pending",
+      "summary": "Legacy IR compatibility mode requires explicit opt-in flag"
+    },
+    {
+      "code": "E-LEX-BIDI",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Forbidden Unicode Bidi Trojan-Source format character"
+    },
+    {
+      "code": "E-LEX-INPUT-TOO-LARGE",
+      "severity": "error",
+      "prefix": "E-LEX",
+      "status": "implemented",
+      "summary": "Input source byte length exceeds lexer maximum size limit"
+    },
+    {
+      "code": "E-LIT-DURATION-NO-DAYS",
+      "severity": "error",
+      "prefix": "E-LIT",
+      "status": "implemented",
+      "summary": "Ambiguous calendar unit 1d forbidden; use exact SI seconds/hours"
+    },
+    {
+      "code": "E-M6-CAUSAL-OUT-OF-ORDER",
+      "severity": "error",
+      "prefix": "E-M6",
+      "status": "pending",
+      "summary": "Pass-5 Causal UI projection received logical_clock lower than last committed causal watermark"
+    },
+    {
+      "code": "E-M6-INFLIGHT-CONFLICT",
+      "severity": "error",
+      "prefix": "E-M6",
+      "status": "pending",
+      "summary": "StaleView<E> in Submitting state received begin_submit with a different command_fp"
+    },
+    {
+      "code": "E-M6-MUST-RECOVER",
+      "severity": "error",
+      "prefix": "E-M6",
+      "status": "pending",
+      "summary": "StaleView<E> in StaleConflict state rejected begin_submit prior to calling recover_with()"
+    },
+    {
+      "code": "E-M6-SCHEMA-DRIFT",
+      "severity": "error",
+      "prefix": "E-M6",
+      "status": "pending",
+      "summary": "Client X-Gift-Schema-FP header or CausalEpoch schema_fp does not match server GFI1 SchemaWireManifest fingerprint"
+    },
+    {
+      "code": "E-M6-WASM-BUDGET",
+      "severity": "error",
+      "prefix": "E-M6",
+      "status": "implemented",
+      "summary": "Release gift-client-wasm .wasm binary size is >= 16,384 bytes (16 KiB hard ceiling)"
+    },
+    {
+      "code": "E-MEM-STACK-OVERFLOW",
+      "severity": "error",
+      "prefix": "E-MEM",
+      "status": "pending",
+      "summary": "Static stack frame analysis exceeded maximum permitted stack bound"
+    },
+    {
+      "code": "E-MUT-EXTERNAL-PARAM-FORBIDDEN",
+      "severity": "error",
+      "prefix": "E-OWN",
+      "status": "implemented",
+      "summary": "Mutating function parameters is forbidden; use local slots or pure return"
+    },
+    {
+      "code": "E-OWN-LAYOUT-WIDENED",
+      "severity": "error",
+      "prefix": "E-OWN",
+      "status": "implemented",
+      "summary": "Zone A entity layout widened relative to schema.lock under --strict"
+    },
+    {
+      "code": "E-PAR-IMMUTABLE-REBIND",
+      "severity": "error",
+      "prefix": "E-PAR",
+      "status": "implemented",
+      "summary": "Cannot apply '<-', '+=', or '-=' to an immutable value binding under MVS-2A"
+    },
+    {
+      "code": "E-PAR-INDUCTION-VAR-MUTATED",
+      "severity": "error",
+      "prefix": "E-PAR",
+      "status": "implemented",
+      "summary": "Cannot mutate a bounded for loop induction variable"
+    },
+    {
+      "code": "E-PAR-LOOP-CTRL-OUTSIDE-LOOP",
+      "severity": "error",
+      "prefix": "E-PAR",
+      "status": "pending",
+      "summary": "Direct lowerer detected 'break' or 'continue' outside any enclosing for loop"
+    },
+    {
+      "code": "E-PAR-MUT-RECEIVER",
+      "severity": "error",
+      "prefix": "E-PAR",
+      "status": "implemented",
+      "summary": "Mutable receiver 'mut self' is forbidden; all methods must be pure value receivers"
+    },
+    {
+      "code": "E-PAR-PURE-CALL-DISCARD",
+      "severity": "warning",
+      "prefix": "E-PAR",
+      "status": "implemented",
+      "summary": "Return value of a pure method call is discarded without binding or state transition"
+    },
+    {
+      "code": "E-PAR-SLOT-CAPTURE",
+      "severity": "error",
+      "prefix": "E-PAR",
+      "status": "implemented",
+      "summary": "MVS-2A forbids capturing or mutating a local for-loop slot inside a closure"
+    },
+    {
+      "code": "E-PAR-SLOT-OUT-OF-SCOPE",
+      "severity": "error",
+      "prefix": "E-PAR",
+      "status": "pending",
+      "summary": "Local for-loop slot cannot be mutated outside its owning loop scope"
+    },
+    {
+      "code": "E-PAR-SLOT-OUTSIDE-FOR",
+      "severity": "error",
+      "prefix": "E-PAR",
+      "status": "pending",
+      "summary": "MVS-2A mutable slot declaration is only permitted inside a bounded for loop"
+    },
+    {
+      "code": "E-PKG-CYCLIC-DEPENDENCY",
+      "severity": "error",
+      "prefix": "E-PKG",
+      "status": "pending",
+      "summary": "Cyclic module/package dependency detected with shortest cycle witness"
+    },
+    {
+      "code": "E-RANGE-PORT-OVERFLOW",
+      "severity": "error",
+      "prefix": "E-OWN",
+      "status": "implemented",
+      "summary": "Inferred value range overflows locked port wire bitwidth"
+    },
+    {
+      "code": "E-REC-COMPENSATE-NON-IDEMPOTENT",
+      "severity": "error",
+      "prefix": "E-REC",
+      "status": "implemented",
+      "summary": "Saga compensator has effective idempotency L0NonIdempotent; requires >= L1KeyedIdempotent for crash-replay safety (Law R4)"
+    },
+    {
+      "code": "E-REC-NESTED-COMPENSATE",
+      "severity": "error",
+      "prefix": "E-REC",
+      "status": "implemented",
+      "summary": "Directly nested Compensate inside Compensate is forbidden by the 6x6 recovery nesting matrix"
+    },
+    {
+      "code": "E-REC-NON-MONOTONIC-DEADLINE",
+      "severity": "error",
+      "prefix": "E-REC",
+      "status": "pending",
+      "summary": "Nested within deadline cannot exceed parent deadline budget (Law R6)"
+    },
+    {
+      "code": "E-REC-RETRY-NON-IDEMPOTENT",
+      "severity": "error",
+      "prefix": "E-REC",
+      "status": "implemented",
+      "summary": "Retry body has effective idempotency L0NonIdempotent; requires >= L1KeyedIdempotent (Law R3)"
+    },
+    {
+      "code": "E-REC-TX-IN-PARALLEL",
+      "severity": "error",
+      "prefix": "E-REC",
+      "status": "implemented",
+      "summary": "Synchronous TxSync critical section inside Parallel branch is forbidden by the 6x6 recovery nesting matrix"
+    },
+    {
+      "code": "E-REC-UNBOUNDED-RECURSION",
+      "severity": "error",
+      "prefix": "E-REC",
+      "status": "pending",
+      "summary": "Direct or mutual recursion lacks a statically verified decreasing measure"
+    },
+    {
+      "code": "E-SCOPE-FIELD-SHADOW",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "FE-03: Local binding or parameter shadows owning Entity field"
+    },
+    {
+      "code": "E-SEC-FIREWALL-AUDIT-MISSING",
+      "severity": "error",
+      "prefix": "E-SEC",
+      "status": "pending",
+      "summary": "Generated Zone C wrapper failed static firewall audit (missing catch_unwind, Untrusted, deadline, or fuel)"
+    },
+    {
+      "code": "E-SEC-SECRET-IN-INTERP",
+      "severity": "error",
+      "prefix": "E-EFF",
+      "status": "implemented",
+      "summary": "Secret<T> cannot be interpolated into string literals (TINI violation)"
+    },
+    {
+      "code": "E-SEC-SECRET-LEAKAGE",
+      "severity": "error",
+      "prefix": "E-SEC",
+      "status": "pending",
+      "summary": "Secret<T> value leaked to Response DTO, log sink, or unredacted panic payload"
+    },
+    {
+      "code": "E-SEC-TAINT-UNVALIDATED-INGRESS",
+      "severity": "error",
+      "prefix": "E-SEC",
+      "status": "pending",
+      "summary": "Untrusted<T> value from Zone C cannot enter core_m0 or dist_m2 without explicit validate()"
+    },
+    {
+      "code": "E-SEC-ZONE-C-DEADLINE-EXCEEDED",
+      "severity": "error",
+      "prefix": "E-SEC",
+      "status": "pending",
+      "summary": "Zone C foreign call exceeded within deadline budget and resource was quarantined"
+    },
+    {
+      "code": "E-SEC-ZONE-C-FFI-IN-ZONE-A",
+      "severity": "error",
+      "prefix": "E-SEC",
+      "status": "pending",
+      "summary": "Raw unsafe, extern \"C\", #[link], or tokio:: construct is forbidden in Zone A core_m0 / dist_m2"
+    },
+    {
+      "code": "E-SEC-ZONE-C-FUEL-EXHAUSTED",
+      "severity": "error",
+      "prefix": "E-SEC",
+      "status": "pending",
+      "summary": "Zone C foreign call exhausted deterministic fuel budget and resource was quarantined"
+    },
+    {
+      "code": "E-SEC-ZONE-C-PANIC-CONTAINED",
+      "severity": "error",
+      "prefix": "E-SEC",
+      "status": "pending",
+      "summary": "Zone C foreign call panicked; contained by catch_unwind, redacted to PanicKind, and resource quarantined"
+    },
+    {
+      "code": "E-SSOT-LEAN-001",
+      "severity": "error",
+      "prefix": "E-SSOT",
+      "status": "implemented",
+      "summary": "Lean 4 proof module count in proofs/lean4 is below the minimum gate threshold (56)"
+    },
+    {
+      "code": "E-SSOT-LEAN-002",
+      "severity": "error",
+      "prefix": "E-SSOT",
+      "status": "implemented",
+      "summary": "Forbidden proof placeholder ('sorry', 'admit', or 'axiom') detected in Lean 4 proof module"
+    },
+    {
+      "code": "E-SSOT-LINK-001",
+      "severity": "error",
+      "prefix": "E-SSOT",
+      "status": "implemented",
+      "summary": "Broken Markdown link, anchor, or Obsidian wikilink detected in active documentation"
+    },
+    {
+      "code": "E-SSOT-LLMS-001",
+      "severity": "error",
+      "prefix": "E-SSOT",
+      "status": "implemented",
+      "summary": "Projected llms.txt exceeds hard token budget ceiling (800 tokens)"
+    },
+    {
+      "code": "E-SSOT-LOCK-001",
+      "severity": "error",
+      "prefix": "E-SSOT",
+      "status": "implemented",
+      "summary": ".sync_lock.json is missing or out of sync with current workspace BLAKE3 layer digests"
+    },
+    {
+      "code": "E-SSOT-REF-001",
+      "severity": "error",
+      "prefix": "E-SSOT",
+      "status": "implemented",
+      "summary": "Missing required reference file in docs/spec/ref/ (grammar.ebnf, tokens.json, ast.schema.json, error_codes.json)"
+    },
+    {
+      "code": "E-SSOT-REF-002",
+      "severity": "error",
+      "prefix": "E-SSOT",
+      "status": "implemented",
+      "summary": "Validation failed for docs/spec/ref/ EBNF syntax or JSON schema contract"
+    },
+    {
+      "code": "E-SSOT-SPEC-001",
+      "severity": "error",
+      "prefix": "E-SSOT",
+      "status": "implemented",
+      "summary": "Active Rust source file is missing required '@spec(<ID>)' traceability tag"
+    },
+    {
+      "code": "E-SSOT-SPEC-002",
+      "severity": "error",
+      "prefix": "E-SSOT",
+      "status": "implemented",
+      "summary": "'@spec(<ID>)' references a specification ID not registered in active docs/spec/ frontmatter"
+    },
+    {
+      "code": "E-SYN-BIDI-TROJAN",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Forbidden Unicode bidirectional control character detected (Trojan Source rejection)"
+    },
+    {
+      "code": "E-SYN-BLOCK-BRACE-ONLY",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Colon indentation block syntax is removed in Gift v2.4+; blocks must use '{ ... }'"
+    },
+    {
+      "code": "E-SYN-BOM",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "pending",
+      "summary": "Forbidden UTF-8 BOM header"
+    },
+    {
+      "code": "E-SYN-CHAINED-COMPARISON",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Chained comparison operators (e.g. a < b < c) are forbidden; combine comparisons explicitly with '&&' (ADR-074)"
+    },
+    {
+      "code": "E-SYN-CTOR-REQUIRES-PARENS",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "FE-01: Named constructors require parentheses Vault(k: v), not braces"
+    },
+    {
+      "code": "E-SYN-DUP-FIELD",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "pending",
+      "summary": "Duplicate field key in record construction or update"
+    },
+    {
+      "code": "E-SYN-EXPECTED-EXPR",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Expected a primary expression"
+    },
+    {
+      "code": "E-SYN-EXPECTED-IDENT",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Expected identifier token in declaration, field, parameter, or member position"
+    },
+    {
+      "code": "E-SYN-EXPECTED-ITEM",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Top-level item must start with unit, port, decide, always, keep, never, or bind"
+    },
+    {
+      "code": "E-SYN-EXPECTED-PATTERN",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Expected wildcard, literal, identifier, or constructor pattern"
+    },
+    {
+      "code": "E-SYN-EXPECTED-TYPE",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Expected a valid type expression (Named, List/Map bracket type, or Unit '()')"
+    },
+    {
+      "code": "E-SYN-FOR-IN",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "For loop header is missing contextual keyword 'in'"
+    },
+    {
+      "code": "E-SYN-FORBIDDEN-BLOCK-COMMENT",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "C-style block comments '/* ... */' are forbidden; use '//' line comments only"
+    },
+    {
+      "code": "E-SYN-FORBIDDEN-OPT-CHAIN",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Optional chaining operator '?.' is forbidden in Gift v2.4+; use explicit match or check"
+    },
+    {
+      "code": "E-SYN-FORBIDDEN-SEMICOLON",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Semicolons ';' are forbidden in surface syntax; statements terminate via deterministic newline rules"
+    },
+    {
+      "code": "E-SYN-FORBIDDEN-TRAILING-CLOSURE",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Trailing closure '{ ... }' syntax after call or identifier is forbidden in Gift v2.4+"
+    },
+    {
+      "code": "E-SYN-INVALID-NAMED-ARG",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Left-hand side of a named call/constructor argument 'k: v' must be an identifier"
+    },
+    {
+      "code": "E-SYN-INVALID-UTF8",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "pending",
+      "summary": "Invalid UTF-8 byte sequence"
+    },
+    {
+      "code": "E-SYN-LEX-INVALID-ESCAPE",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "pending",
+      "summary": "Invalid escape sequence inside string literal"
+    },
+    {
+      "code": "E-SYN-LEX-UNEXPECTED-CHAR",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "pending",
+      "summary": "Unrecognized character or bare '&'/'|'/'?' outside valid tokens"
+    },
+    {
+      "code": "E-SYN-LEX-UNTERMINATED-COMMENT",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "pending",
+      "summary": "Unterminated nested block comment '/* ... */'"
+    },
+    {
+      "code": "E-SYN-LEX-UNTERMINATED-STRING",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "pending",
+      "summary": "String literal not closed before newline or EOF"
+    },
+    {
+      "code": "E-SYN-LOOP-CTRL-OUTSIDE-LOOP",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Loop-domain keyword 'break' or 'continue' used outside a bounded for loop body"
+    },
+    {
+      "code": "E-SYN-MAX-DEPTH",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Syntactic nesting depth exceeded maximum parser recursion limit"
+    },
+    {
+      "code": "E-SYN-MULTI-PLACEHOLDER",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "At most one _ placeholder allowed per call argument; use explicit x => ..."
+    },
+    {
+      "code": "E-SYN-NO-AT-ATTR",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Attribute prefix '@' is forbidden in Gift v2.4+ surface syntax"
+    },
+    {
+      "code": "E-SYN-NON-NFC",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Source not in Unicode NFC normal form"
+    },
+    {
+      "code": "E-SYN-STREAM-SAFE-OVERFLOW",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Combining mark sequence exceeds Stream-Safe K=30"
+    },
+    {
+      "code": "E-SYN-TRAILING-CLOSURE-FORBIDDEN",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "pending",
+      "summary": "Trailing closures outside (...) are forbidden to preserve LL(1)"
+    },
+    {
+      "code": "E-SYN-UNEXPECTED-TOKEN",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Unexpected token encountered during single-token LL(1) parsing"
+    },
+    {
+      "code": "E-SYN-UNIT-BODY",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Unit declaration must use '(FieldList)' or '{ FieldList }' body syntax"
+    },
+    {
+      "code": "E-TYP-AMBIGUOUS-DOT-VARIANT",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Leading-dot .Variant requires an expected enum type from context"
+    },
+    {
+      "code": "E-TYP-ARG-ARITY",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Argument count does not match method or function signature"
+    },
+    {
+      "code": "E-TYP-ARG-MISMATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Argument type does not match expected parameter type"
+    },
+    {
+      "code": "E-TYP-COND-NOT-BOOL",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Condition of check or when expression must evaluate to Bool"
+    },
+    {
+      "code": "E-TYP-GUARD-MUST-BE-NEVER",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "Else branch of 'check cond else { ... }' must diverge with type Never"
+    },
+    {
+      "code": "E-TYP-GUARD-NOT-BOOL",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Match arm guard expression must evaluate to Bool"
+    },
+    {
+      "code": "E-TYP-LET-MISMATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Binding initializer type does not match annotated type"
+    },
+    {
+      "code": "E-TYP-MATCH-ARM-MISMATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Match arm body type is incompatible with preceding arms"
+    },
+    {
+      "code": "E-TYP-MISSING-FIELD",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "Required Entity/Record field omitted in constructor"
+    },
+    {
+      "code": "E-TYP-NO-RUNTIME-TYPE-INSPECT",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Runtime Any/downcast forbidden in pure generics to preserve Reynolds parametricity"
+    },
+    {
+      "code": "E-TYP-NON-EXHAUSTIVE",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Non-exhaustive match with valid domain counterexample witness"
+    },
+    {
+      "code": "E-TYP-NON-EXHAUSTIVE-MATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "Maranget matrix exhaustiveness check found a missing witness pattern"
+    },
+    {
+      "code": "E-TYP-OR-PAT-BINDING-MISMATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Or-pattern branches must bind identical variable sets with identical types"
+    },
+    {
+      "code": "E-TYP-POLY-RECURSION",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "Polymorphic recursion forbidden to guarantee terminating monomorphization"
+    },
+    {
+      "code": "E-TYP-REDUNDANT-ARM",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Unreachable match arm already covered by earlier arms"
+    },
+    {
+      "code": "E-TYP-RET-MISMATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "Function body type does not match declared return type"
+    },
+    {
+      "code": "E-TYP-SLOT-ASSIGN-MISMATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Value assigned via '<-' does not match slot type"
+    },
+    {
+      "code": "E-TYP-SLOT-INIT-MISMATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Loop slot initializer type does not match declared slot type"
+    },
+    {
+      "code": "E-TYP-SLOT-NON-NUMERIC",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Operators '+=' and '-=' require a numeric slot (Int, UInt, or Dec)"
+    },
+    {
+      "code": "E-TYP-SLOT-OP-MISMATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Right-hand operand of '+=' or '-=' does not match slot numeric type"
+    },
+    {
+      "code": "E-TYP-STALE-AFTER-SUSPEND",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "Entity binding decayed to StaleView<E> across suspending port call"
+    },
+    {
+      "code": "E-TYP-UNKNOWN-IDENT",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "Unresolved identifier or unknown slot target"
+    },
+    {
+      "code": "E-TYP-UNKNOWN-METHOD",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Method not found on receiver type"
+    },
+    {
+      "code": "E-TYP-WHEN-BRANCH-MISMATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "pending",
+      "summary": "Then and else branches of 'when' have incompatible types"
+    },
+    {
+      "code": "E-TYP-WHEN-MISSING-ELSE",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "A 'when' expression without an 'else' branch must produce Unit (or Never)"
+    },
+    {
+      "code": "E-TYPE-BOUNDARY-SIGNATURE-REQUIRED",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "FE-04: port members and exported Entity APIs require explicit type signatures"
+    },
+    {
+      "code": "E-VER-COUNTEREXAMPLE-FOUND",
+      "severity": "error",
+      "prefix": "E-VER",
+      "status": "implemented",
+      "summary": "Verification condition falsified with concrete counterexample model"
+    },
+    {
+      "code": "E-VER-INDEX-UNPROVED",
+      "severity": "error",
+      "prefix": "E-VER",
+      "status": "implemented",
+      "summary": "Slice/Arena index bounds 0 <= i < len not statically proved"
+    },
+    {
+      "code": "E-VER-INVARIANT-BROKEN-AT-CALL",
+      "severity": "error",
+      "prefix": "E-VER",
+      "status": "implemented",
+      "summary": "Observable port or re-entrant call forbidden mid-mutation while invariant is suspended"
+    },
+    {
+      "code": "E-VER-LOOP-BOUND-EXCEEDED",
+      "severity": "error",
+      "prefix": "E-VER",
+      "status": "implemented",
+      "summary": "Static for loop iteration count or collection capacity exceeds policy maximum bound"
+    },
+    {
+      "code": "E-VER-LOOP-NON-TERMINATING",
+      "severity": "error",
+      "prefix": "E-VER",
+      "status": "implemented",
+      "summary": "For range step is 0, causing a non-terminating loop"
+    },
+    {
+      "code": "E-VER-NONLINEAR-UNPROVED",
+      "severity": "error",
+      "prefix": "E-VER",
+      "status": "implemented",
+      "summary": "HB-01: QF_NIA nonlinear expression unproved; add explicit guard, round, or decide"
+    },
+    {
+      "code": "E-VER-PROOF-LAUNDERING",
+      "severity": "error",
+      "prefix": "E-VER",
+      "status": "implemented",
+      "summary": "Transitive decide hole prevents Proven certification under --strict"
+    },
+    {
+      "code": "E-VER-PROOF-TIMEOUT",
+      "severity": "error",
+      "prefix": "E-VER",
+      "status": "implemented",
+      "summary": "SMT verification query exceeded deterministic resource/time budget"
+    },
+    {
+      "code": "E-VER-UNBOUNDED-FOR",
+      "severity": "error",
+      "prefix": "E-VER",
+      "status": "implemented",
+      "summary": "For loop lacks a statically verifiable finite iteration upper bound"
+    },
+    {
+      "code": "E-VER-WALL2-REJECTED",
+      "severity": "error",
+      "prefix": "E-VER",
+      "status": "implemented",
+      "summary": "Independent Wall 2 kernel rejected GFC1 v2 proof or Rust-0 artifact"
+    },
+    {
+      "code": "E-W2-ASYNC",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 Rust-0 verifier rejected async fn, async block, or await expression in core_m0"
+    },
+    {
+      "code": "E-W2-ASYNC-FORBIDDEN",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 Rust-0 verifier rejected async fn, async block, or await expression"
+    },
+    {
+      "code": "E-W2-CALL-CYCLE",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 call-graph audit detected direct or mutual recursion cycle"
+    },
+    {
+      "code": "E-W2-CERT",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "GFC1 v2 certificate binary integrity, hash binding, or strict-mode proof check failed"
+    },
+    {
+      "code": "E-W2-DYN",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 Rust-0 verifier rejected dynamic dispatch trait object (dyn Trait)"
+    },
+    {
+      "code": "E-W2-DYN-TRAIT-FORBIDDEN",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 Rust-0 verifier rejected dynamic dispatch trait object (dyn Trait)"
+    },
+    {
+      "code": "E-W2-GATE-DENIED",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 verifier rejected build artifact; generated Rust-0 file purged before rustc invocation"
+    },
+    {
+      "code": "E-W2-GATE-EXEC",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "giftc build gate failed to spawn independent gift-verifier process (Fail-Closed)"
+    },
+    {
+      "code": "E-W2-HASH-COLL",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 Rust-0 verifier rejected non-deterministic HashMap, HashSet, or RandomState"
+    },
+    {
+      "code": "E-W2-INDEX",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 Rust-0 verifier rejected unchecked slice/array indexing xs[i] (use .get())"
+    },
+    {
+      "code": "E-W2-INDEXING-FORBIDDEN",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 Rust-0 verifier rejected unchecked slice/array indexing"
+    },
+    {
+      "code": "E-W2-INDIRECT-CALL",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 call-graph audit rejected indirect function pointer or closure call"
+    },
+    {
+      "code": "E-W2-IO",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 verifier failed to read input Rust-0, GFC1 certificate, Gift source, or binary artifact"
+    },
+    {
+      "code": "E-W2-LIFETIME",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 Rust-0 verifier rejected explicit lifetime annotation in core_m0 artifact"
+    },
+    {
+      "code": "E-W2-LIFETIME-FORBIDDEN",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 Rust-0 verifier rejected explicit lifetime annotation"
+    },
+    {
+      "code": "E-W2-MACRO",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 Rust-0 verifier rejected macro_rules! definition or non-whitelisted macro invocation"
+    },
+    {
+      "code": "E-W2-MACRO-FORBIDDEN",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 Rust-0 verifier rejected macro definition or non-whitelisted macro invocation"
+    },
+    {
+      "code": "E-W2-PANIC",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 verifier rejected panicking construct in verified Rust-0 artifact"
+    },
+    {
+      "code": "E-W2-PANIC-CALL",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 Rust-0 verifier rejected panicking method call (unwrap, expect, unwrap_err, index, etc.)"
+    },
+    {
+      "code": "E-W2-PANIC-CALL-FORBIDDEN",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 Rust-0 verifier rejected panicking method call (unwrap/expect/index)"
+    },
+    {
+      "code": "E-W2-PARSE",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 verifier failed to parse generated Rust-0 source via syn::parse_file"
+    },
+    {
+      "code": "E-W2-RECURSION",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 call-graph audit detected direct or mutual recursion causing unbounded stack"
+    },
+    {
+      "code": "E-W2-STACK-OVERFLOW",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 static stack estimator detected single-frame or transitive call-chain stack > 16 KiB"
+    },
+    {
+      "code": "E-W2-UNBOUNDED-LOOP",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 Rust-0 verifier rejected unbounded 'while' or 'loop' statement (Wall 2 C-15)"
+    },
+    {
+      "code": "E-W2-UNKNOWN-TYPE-SIZE",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 static stack estimator encountered an unknown or unsized type in stack frame calculation"
+    },
+    {
+      "code": "E-W2-UNSAFE",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "implemented",
+      "summary": "Wall 2 Rust-0 verifier rejected forbidden unsafe block/fn/trait/impl, extern ABI, static mut, or unsafe attribute"
+    },
+    {
+      "code": "E-W2-UNSAFE-FORBIDDEN",
+      "severity": "error",
+      "prefix": "E-W2",
+      "status": "pending",
+      "summary": "Wall 2 Rust-0 verifier rejected unsafe block, fn, trait, impl, extern, or static mut"
+    },
+    {
+      "code": "E-ZON-RECURSIVE-ADT-ZONE-A",
+      "severity": "error",
+      "prefix": "E-OWN",
+      "status": "pending",
+      "summary": "Unbounded recursive ADT forbidden in Zone A; use BoundedArena"
+    },
+    {
+      "code": "W-DEAD-CODE",
+      "severity": "warning",
+      "prefix": "W-OPT",
+      "status": "implemented",
+      "summary": "Unreachable basic block pruned during MIR SSA BFS reachability pass"
+    },
+    {
+      "code": "W-LIFT-FLOAT-TO-DECIMAL",
+      "severity": "warning",
+      "prefix": "W-LIFT",
+      "status": "implemented",
+      "summary": "Floating-point type lifted to exact Decimal; explicit precision and rounding mode confirmation required"
+    },
+    {
+      "code": "W-MONO-QUOTA-FN",
+      "severity": "warning",
+      "prefix": "W-MONO",
+      "status": "implemented",
+      "summary": "Single generic function exceeded its physical monomorphization body quota"
+    },
+    {
+      "code": "W-MONO-QUOTA-TOTAL",
+      "severity": "warning",
+      "prefix": "W-MONO",
+      "status": "implemented",
+      "summary": "Crate-wide physical monomorphization quota exceeded in advisory mode"
+    },
+    {
+      "code": "W-OWN-LAYOUT-WIDENED",
+      "severity": "warning",
+      "prefix": "W-OWN",
+      "status": "implemented",
+      "summary": "Synthesized field byte width widened relative to schema.lock baseline"
+    },
+    {
+      "code": "W-PAT-REDUNDANT",
+      "severity": "warning",
+      "prefix": "W-PAT",
+      "status": "implemented",
+      "summary": "Redundant match arm already covered by preceding pattern matrix rows"
+    }
+  ]
+}

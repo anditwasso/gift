@@ -248,3 +248,287 @@ fn compile_expr_into(e: &ArithExpr, dst: u16, out: &mut Vec<Instr>) {
         }
     }
 }
+#[cfg(test)]
+mod vm_adversarial_unit_tests {
+    use super::*;
+
+    #[test]
+    fn fuel_zero_returns_exact_out_of_fuel() {
+        let prog = [
+            Instr::LoadImm { dst: 0, val: 42 },
+            Instr::Ret { reg: 0 },
+        ];
+        assert_eq!(vm_run(&prog, 0), (VmOutcome::OutOfFuel, 0));
+    }
+
+    #[test]
+    fn fuel_one_exhausts_before_second_instruction_and_before_mul() {
+        let prog_two = [
+            Instr::LoadImm { dst: 0, val: 42 },
+            Instr::Ret { reg: 0 },
+        ];
+        assert_eq!(vm_run(&prog_two, 1), (VmOutcome::OutOfFuel, 1));
+
+        let prog_mul = [
+            Instr::Mul {
+                dst: 0,
+                r1: 0,
+                r2: 1,
+            },
+            Instr::Ret { reg: 0 },
+        ];
+        assert_eq!(vm_run(&prog_mul, 1), (VmOutcome::OutOfFuel, 0));
+        assert_eq!(vm_run(&prog_mul, 2), (VmOutcome::OutOfFuel, 1));
+        assert_eq!(vm_run(&prog_mul, 3), (VmOutcome::Halted(0), 2));
+    }
+
+    #[test]
+    fn add_overflow_i128_max_plus_one_traps() {
+        let prog = [
+            Instr::LoadImm {
+                dst: 0,
+                val: i128::MAX,
+            },
+            Instr::LoadImm { dst: 1, val: 1 },
+            Instr::Add {
+                dst: 2,
+                r1: 0,
+                r2: 1,
+            },
+            Instr::Ret { reg: 2 },
+        ];
+        assert_eq!(vm_run(&prog, 10), (VmOutcome::ArithmeticOverflow, 3));
+    }
+
+    #[test]
+    fn sub_underflow_i128_min_minus_one_traps() {
+        let prog = [
+            Instr::LoadImm {
+                dst: 0,
+                val: i128::MIN,
+            },
+            Instr::LoadImm { dst: 1, val: 1 },
+            Instr::Sub {
+                dst: 2,
+                r1: 0,
+                r2: 1,
+            },
+            Instr::Ret { reg: 2 },
+        ];
+        assert_eq!(vm_run(&prog, 10), (VmOutcome::ArithmeticOverflow, 3));
+    }
+
+    #[test]
+    fn mul_overflow_i128_max_times_two_and_min_times_neg_one_traps() {
+        let prog_max = [
+            Instr::LoadImm {
+                dst: 0,
+                val: i128::MAX,
+            },
+            Instr::LoadImm { dst: 1, val: 2 },
+            Instr::Mul {
+                dst: 2,
+                r1: 0,
+                r2: 1,
+            },
+            Instr::Ret { reg: 2 },
+        ];
+        assert_eq!(vm_run(&prog_max, 10), (VmOutcome::ArithmeticOverflow, 3));
+
+        let prog_min_neg_one = [
+            Instr::LoadImm {
+                dst: 0,
+                val: i128::MIN,
+            },
+            Instr::LoadImm { dst: 1, val: -1 },
+            Instr::Mul {
+                dst: 2,
+                r1: 0,
+                r2: 1,
+            },
+            Instr::Ret { reg: 2 },
+        ];
+        assert_eq!(
+            vm_run(&prog_min_neg_one, 10),
+            (VmOutcome::ArithmeticOverflow, 3)
+        );
+    }
+
+    #[test]
+    fn empty_program_and_missing_ret_return_pc_out_of_bounds() {
+        assert_eq!(vm_run(&[], 10), (VmOutcome::PcOutOfBounds, 0));
+
+        let prog_no_ret = [
+            Instr::LoadImm { dst: 0, val: 7 },
+            Instr::Mov { dst: 1, src: 0 },
+        ];
+        assert_eq!(vm_run(&prog_no_ret, 10), (VmOutcome::PcOutOfBounds, 2));
+    }
+
+    #[test]
+    fn out_of_bounds_jump_and_br_zero_return_pc_out_of_bounds() {
+        let prog_jmp = [Instr::Jmp { target: 999 }];
+        assert_eq!(vm_run(&prog_jmp, 10), (VmOutcome::PcOutOfBounds, 1));
+
+        let prog_br_oob = [
+            Instr::LoadImm { dst: 0, val: 0 },
+            Instr::BrZero {
+                reg: 0,
+                target: 42,
+            },
+            Instr::Ret { reg: 0 },
+        ];
+        assert_eq!(vm_run(&prog_br_oob, 10), (VmOutcome::PcOutOfBounds, 2));
+    }
+
+    #[test]
+    fn br_zero_non_zero_falls_through_and_high_uninitialized_reg_defaults_zero() {
+        let prog_fall = [
+            Instr::LoadImm { dst: 0, val: 1 },
+            Instr::BrZero {
+                reg: 0,
+                target: 999,
+            },
+            Instr::Ret { reg: 0 },
+        ];
+        assert_eq!(vm_run(&prog_fall, 10), (VmOutcome::Halted(1), 3));
+
+        let prog_uninit = [
+            Instr::Mov {
+                dst: 1,
+                src: u16::MAX,
+            },
+            Instr::Ret { reg: 1 },
+        ];
+        assert_eq!(vm_run(&prog_uninit, 10), (VmOutcome::Halted(0), 2));
+    }
+
+    #[test]
+    fn infinite_jump_loop_terminates_deterministically_at_fuel_limit() {
+        let prog = [Instr::Jmp { target: 0 }];
+        assert_eq!(vm_run(&prog, 17), (VmOutcome::OutOfFuel, 17));
+    }
+
+    #[test]
+    fn differential_eval_expr_vs_compiled_vm_across_boundary_values() {
+        let bounds: [i128; 5] = [
+            0,
+            1,
+            -1,
+            i128::from(i64::MAX),
+            i128::from(i64::MIN),
+        ];
+
+        for a in bounds {
+            for b in bounds {
+                let exprs = [
+                    ArithExpr::Add(Box::new(ArithExpr::Lit(a)), Box::new(ArithExpr::Lit(b))),
+                    ArithExpr::Sub(Box::new(ArithExpr::Lit(a)), Box::new(ArithExpr::Lit(b))),
+                    ArithExpr::Mul(Box::new(ArithExpr::Lit(a)), Box::new(ArithExpr::Lit(b))),
+                ];
+                for expr in exprs {
+                    let expected = eval_expr(&expr);
+                    let mut prog = compile_expr(&expr, 0);
+                    let expected_steps = (prog.len() + 1) as u64;
+                    prog.push(Instr::Ret { reg: 0 });
+                    let fuel = wcf_upper(&expr) + 1;
+                    assert_eq!(
+                        vm_run(&prog, fuel),
+                        (VmOutcome::Halted(expected), expected_steps)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn differential_nested_expression_and_nonzero_dst_register() {
+        let expr = ArithExpr::Add(
+            Box::new(ArithExpr::Mul(
+                Box::new(ArithExpr::Sub(
+                    Box::new(ArithExpr::Lit(i128::from(i64::MAX))),
+                    Box::new(ArithExpr::Lit(i128::from(i64::MIN))),
+                )),
+                Box::new(ArithExpr::Lit(-1)),
+            )),
+            Box::new(ArithExpr::Sub(
+                Box::new(ArithExpr::Lit(1)),
+                Box::new(ArithExpr::Lit(0)),
+            )),
+        );
+        let expected = eval_expr(&expr);
+        let mut prog = compile_expr(&expr, 7);
+        let expected_steps = (prog.len() + 1) as u64;
+        prog.push(Instr::Ret { reg: 7 });
+        assert_eq!(
+            vm_run(&prog, wcf_upper(&expr) + 1),
+            (VmOutcome::Halted(expected), expected_steps)
+        );
+    }
+
+    #[test]
+    fn eval_expr_checked_overflow_matches_vm_arithmetic_overflow() {
+        let expr = ArithExpr::Add(
+            Box::new(ArithExpr::Lit(i128::MAX)),
+            Box::new(ArithExpr::Lit(1)),
+        );
+        assert_eq!(eval_expr_checked(&expr), None);
+
+        let mut prog = compile_expr(&expr, 0);
+        prog.push(Instr::Ret { reg: 0 });
+        assert_eq!(
+            vm_run(&prog, wcf_upper(&expr) + 1),
+            (VmOutcome::ArithmeticOverflow, 3)
+        );
+    }
+
+    #[test]
+    fn wcf_upper_exact_fuel_sufficiency_and_tightness_invariant() {
+        let cases = [
+            ArithExpr::Lit(-99),
+            ArithExpr::Add(Box::new(ArithExpr::Lit(10)), Box::new(ArithExpr::Lit(20))),
+            ArithExpr::Sub(Box::new(ArithExpr::Lit(10)), Box::new(ArithExpr::Lit(20))),
+            ArithExpr::Mul(Box::new(ArithExpr::Lit(6)), Box::new(ArithExpr::Lit(7))),
+            ArithExpr::Mul(
+                Box::new(ArithExpr::Add(
+                    Box::new(ArithExpr::Lit(3)),
+                    Box::new(ArithExpr::Lit(4)),
+                )),
+                Box::new(ArithExpr::Sub(
+                    Box::new(ArithExpr::Lit(10)),
+                    Box::new(ArithExpr::Lit(2)),
+                )),
+            ),
+        ];
+
+        for expr in cases {
+            let expected = eval_expr(&expr);
+            let mut prog = compile_expr(&expr, 0);
+            let body_steps = prog.len() as u64;
+            prog.push(Instr::Ret { reg: 0 });
+
+            let wcf = wcf_upper(&expr);
+            assert_eq!(
+                vm_run(&prog, wcf + 1),
+                (VmOutcome::Halted(expected), body_steps + 1)
+            );
+            assert_eq!(vm_run(&prog, wcf), (VmOutcome::OutOfFuel, body_steps));
+        }
+    }
+
+    #[test]
+    fn gfvm1_module_envelope_preserves_magic_and_wcf_bound() {
+        let expr = ArithExpr::Mul(Box::new(ArithExpr::Lit(6)), Box::new(ArithExpr::Lit(7)));
+        let mut prog = compile_expr(&expr, 0);
+        prog.push(Instr::Ret { reg: 0 });
+        let bound = wcf_upper(&expr) + 1;
+
+        let module = Gfvm1Module::new(prog, Some(bound));
+        assert_eq!(module.magic, GFVM1_MAGIC);
+        assert_eq!(module.wcf_upper_bound, Some(5));
+        assert_eq!(
+            vm_run(&module.instructions, bound),
+            (VmOutcome::Halted(42), 4)
+        );
+    }
+}
