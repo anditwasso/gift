@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Triage decide("LIFT-HOLE ...") holes across .gift files and gift-lift.lock.json.
+"""Triage decide("LIFT-HOLE ...") and decide("INCIDENT-...") holes across .gift files and gift-lift.lock.json.
 
 Zero third-party dependencies. Deterministic BTree-like sorting by Zone (A -> B -> C),
 source file path, and line/symbol. Outputs structured JSON or Markdown convergence
-batches for incremental polyglot migration.
+batches for incremental polyglot migration and Stage 4 incident feedback triage.
 """
 
 from __future__ import annotations
@@ -25,14 +25,18 @@ sys.dont_write_bytecode = True
 
 MAX_DEPTH = 32
 MAX_FILE_BYTES = 4 * 1024 * 1024  # 4 MiB per SPEC-LIFT-01 §4.3
+MAX_TOTAL_BYTES = 256 * 1024 * 1024  # 256 MiB total repo cap per SPEC-LIFT-01 §4.3
+MAX_TOTAL_FILES = 50_000  # 50,000 files cap per SPEC-LIFT-01 §4.3
 BINARY_SNIFF_BYTES = 8192
 
 DECIDE_HOLE_RE = re.compile(
-    r'decide\s*\(\s*"([^"]*LIFT-HOLE[^"]*)"\s*\)',
+    r'decide\s*\(\s*"([^"]*(?:LIFT-HOLE|INCIDENT-)[^"]*)"\s*\)',
     re.MULTILINE,
 )
 ZONE_TAG_RE = re.compile(r"\bZONE[\s_-]*([ABC])\b", re.IGNORECASE)
-REASON_CODE_RE = re.compile(r"\b(LIFT-HOLE(?:-[A-Z0-9_]+)?|E-LIFT-[A-Z0-9-]+)\b")
+REASON_CODE_RE = re.compile(
+    r"\b(LIFT-HOLE(?:-[A-Z0-9_]+)?|INCIDENT-[A-Z0-9_-]+|E-LIFT-[A-Z0-9-]+)\b"
+)
 FN_DECL_RE = re.compile(r"^\s*(?:fn|type|port)\s+([A-Za-z_][A-Za-z0-9_]*)")
 
 ZONE_C_SIGNALS = (
@@ -82,11 +86,20 @@ ZONE_B_SIGNALS = (
     "upstream_conflict",
 )
 
+ZONE_C_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(sig) for sig in ZONE_C_SIGNALS) + r")\b",
+    re.IGNORECASE,
+)
+ZONE_B_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(sig) for sig in ZONE_B_SIGNALS) + r")\b",
+    re.IGNORECASE,
+)
+
 ZONE_ORDER = {"A": 0, "B": 1, "C": 2}
 ZONE_LABELS = {
-    "A": "Zone A (Pure Deterministic Core -> Target: VerifiedPure / Proven)",
-    "B": "Zone B (Effect & Orchestration Boundary -> Target: ShadowChecked / Dst)",
-    "C": "Zone C (Permanent FFI / Unsafe Firewall -> Target: Trust Port Isolation)",
+    "A": "Zone A (Pure Deterministic Core -> Target: Proven)",
+    "B": "Zone B (Effect & Orchestration Boundary -> Target: Dst)",
+    "C": "Zone C (Permanent FFI / Unsafe Firewall -> Target: Guarded)",
 }
 
 
@@ -100,7 +113,7 @@ class LiftHole:
     reason_code: str
     message: str
     source_kind: str  # "gift_source" | "lockfile"
-    honesty_label: str
+    honesty_label: str  # Unified lattice: Draft ⊑ Guarded ⊑ Dst ⊑ Proven
 
 
 def compute_hole_id(rel_path: str, symbol: str, line: int, message: str) -> str:
@@ -108,41 +121,79 @@ def compute_hole_id(rel_path: str, symbol: str, line: int, message: str) -> str:
     return "sha256:" + hashlib.sha256(payload).hexdigest()[:24]
 
 
+def strip_line_comment(line: str) -> str:
+    """Strip '//' comments outside double-quoted string literals."""
+    in_str = False
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if in_str:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and line[i + 1] == "/":
+            return line[:i]
+        i += 1
+    return line
+
+
 def classify_zone(message: str, file_path: str, symbol: str) -> str:
     m_explicit = ZONE_TAG_RE.search(message)
     if m_explicit:
         return m_explicit.group(1).upper()
 
-    haystack = f"{message} {file_path} {symbol}".lower()
-    for sig in ZONE_C_SIGNALS:
-        if sig in haystack:
-            return "C"
-    for sig in ZONE_B_SIGNALS:
-        if sig in haystack:
-            return "B"
+    # Replace underscores and path separators with spaces so word boundaries work cleanly
+    # while eliminating substring false positives like "ub" in "public" or "io" in "function".
+    haystack = f"{message} {file_path} {symbol}".replace("_", " ").replace("/", " ").replace(".", " ")
+    if ZONE_C_RE.search(haystack):
+        return "C"
+    if ZONE_B_RE.search(haystack):
+        return "B"
     return "A"
 
 
 def extract_reason_code(message: str) -> str:
     m = REASON_CODE_RE.search(message)
-    return m.group(1) if m else "LIFT-HOLE"
+    if m:
+        return m.group(1)
+    if "INCIDENT-" in message:
+        return "INCIDENT"
+    return "LIFT-HOLE"
 
 
-def is_safe_regular_file(path: Path) -> bool:
+def is_safe_regular_file(path: Path) -> int | None:
+    """Return file size if safe regular file within MAX_FILE_BYTES, else None."""
     try:
         st = os.lstat(path)
     except OSError:
-        return False
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-        return False
-    if st.st_size > MAX_FILE_BYTES:
-        return False
-    return True
-
-
-def read_text_safely(path: Path) -> str | None:
-    if not is_safe_regular_file(path):
         return None
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return None
+    if st.st_size > MAX_FILE_BYTES:
+        return None
+    return st.st_size
+
+
+def read_text_safely(path: Path, budget: dict[str, int]) -> str | None:
+    size = is_safe_regular_file(path)
+    if size is None:
+        return None
+    if budget["bytes_read"] + size > MAX_TOTAL_BYTES:
+        print(
+            f"[WARN] Total byte cap ({MAX_TOTAL_BYTES} bytes) reached; skipping {path}",
+            file=sys.stderr,
+        )
+        return None
+
     flags = os.O_RDONLY
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
@@ -158,12 +209,14 @@ def read_text_safely(path: Path) -> str | None:
             if not buf:
                 break
             total += len(buf)
-            if total > MAX_FILE_BYTES:
+            if total > MAX_FILE_BYTES or budget["bytes_read"] + total > MAX_TOTAL_BYTES:
                 return None
             chunks.append(buf)
         raw = b"".join(chunks)
     finally:
         os.close(fd)
+
+    budget["bytes_read"] += len(raw)
 
     if b"\x00" in raw[:BINARY_SNIFF_BYTES]:
         return None
@@ -173,8 +226,8 @@ def read_text_safely(path: Path) -> str | None:
         return None
 
 
-def scan_gift_file(path: Path, base_dir: Path) -> list[LiftHole]:
-    text = read_text_safely(path)
+def scan_gift_file(path: Path, base_dir: Path, budget: dict[str, int]) -> list[LiftHole]:
+    text = read_text_safely(path, budget)
     if text is None:
         return []
 
@@ -187,11 +240,14 @@ def scan_gift_file(path: Path, base_dir: Path) -> list[LiftHole]:
     current_symbol = "<module>"
     holes: list[LiftHole] = []
 
-    for idx, line_str in enumerate(lines, start=1):
-        decl = FN_DECL_RE.match(line_str)
+    for idx, raw_line in enumerate(lines, start=1):
+        code_line = strip_line_comment(raw_line)
+        if not code_line.strip():
+            continue
+        decl = FN_DECL_RE.match(code_line)
         if decl:
             current_symbol = decl.group(1)
-        for match in DECIDE_HOLE_RE.finditer(line_str):
+        for match in DECIDE_HOLE_RE.finditer(code_line):
             msg = match.group(1).strip()
             zone = classify_zone(msg, rel_path, current_symbol)
             reason = extract_reason_code(msg)
@@ -206,37 +262,112 @@ def scan_gift_file(path: Path, base_dir: Path) -> list[LiftHole]:
                     reason_code=reason,
                     message=msg,
                     source_kind="gift_source",
-                    honesty_label="UnverifiedHole",
+                    honesty_label="Draft",
                 )
             )
     return holes
 
 
-def scan_lockfile(path: Path, base_dir: Path) -> list[LiftHole]:
-    text = read_text_safely(path)
+def scan_lockfile(
+    path: Path, base_dir: Path, budget: dict[str, int]
+) -> tuple[list[LiftHole], set[tuple[str, str, str]]]:
+    """Parse Rust `GiftLiftLockfile` / `LiftLockSymbol` JSON.
+
+    Real Rust schema (`crates/gift-v1-frontend/src/codegen/p1_lift_sync_triage.rs`):
+      GiftLiftLockfile {
+        schema: String,
+        upstream_commit: String,
+        symbols: BTreeMap<String, LiftLockSymbol>,
+      }
+      LiftLockSymbol {
+        rel_path: String,
+        symbol: String,
+        upstream_ast_hash: String,
+        base_gift_hash: String,
+        resolved_holes: Vec<String>,
+      }
+
+    Returns (lockfile_holes, resolved_hole_keys) where resolved_hole_keys is a set of
+    (rel_path, symbol, hole_id) tuples recorded as resolved in the lockfile.
+    """
+    text = read_text_safely(path, budget)
     if text is None:
-        return []
+        return [], set()
     try:
         data: Any = json.loads(text)
     except json.JSONDecodeError as exc:
         print(f"[WARN] Invalid JSON in {path}: {exc}", file=sys.stderr)
-        return []
+        return [], set()
+
+    if not isinstance(data, dict):
+        return [], set()
 
     try:
-        rel_path = path.resolve().relative_to(base_dir.resolve()).as_posix()
+        lock_rel_path = path.resolve().relative_to(base_dir.resolve()).as_posix()
     except ValueError:
-        rel_path = path.name
+        lock_rel_path = path.name
 
     symbols = data.get("symbols", {})
     if not isinstance(symbols, dict):
-        return []
+        return [], set()
 
     holes: list[LiftHole] = []
-    for sym_name in sorted(symbols.keys()):
-        entry = symbols[sym_name]
+    resolved_keys: set[tuple[str, str, str]] = set()
+
+    for map_key in sorted(symbols.keys()):
+        entry = symbols[map_key]
         if not isinstance(entry, dict):
             continue
-        label = str(entry.get("honesty_label", "UnverifiedHole"))
+
+        rel_path = str(entry.get("rel_path") or lock_rel_path)
+        sym_name = str(entry.get("symbol") or map_key)
+        upstream_ast_hash = str(entry.get("upstream_ast_hash") or "").strip()
+        base_gift_hash = str(entry.get("base_gift_hash") or "").strip()
+        raw_resolved = entry.get("resolved_holes", [])
+        resolved_holes = (
+            [str(h) for h in raw_resolved if isinstance(h, str)]
+            if isinstance(raw_resolved, list)
+            else []
+        )
+
+        for rh in resolved_holes:
+            resolved_keys.add((rel_path, sym_name, rh))
+
+        # Flag malformed or uninitialized LiftLockSymbol entries lacking required hashes
+        if not upstream_ast_hash:
+            msg = f"LIFT-HOLE-MISSING-UPSTREAM-HASH missing upstream_ast_hash for {sym_name}"
+            zone = classify_zone(msg, rel_path, sym_name)
+            holes.append(
+                LiftHole(
+                    hole_id=compute_hole_id(rel_path, sym_name, 0, msg),
+                    zone=zone,
+                    file_path=rel_path,
+                    line=0,
+                    symbol=sym_name,
+                    reason_code="LIFT-HOLE-MISSING-UPSTREAM-HASH",
+                    message=msg,
+                    source_kind="lockfile",
+                    honesty_label="Draft",
+                )
+            )
+        if not base_gift_hash:
+            msg = f"LIFT-HOLE-MISSING-BASE-HASH missing base_gift_hash for {sym_name}"
+            zone = classify_zone(msg, rel_path, sym_name)
+            holes.append(
+                LiftHole(
+                    hole_id=compute_hole_id(rel_path, sym_name, 0, msg),
+                    zone=zone,
+                    file_path=rel_path,
+                    line=0,
+                    symbol=sym_name,
+                    reason_code="LIFT-HOLE-MISSING-BASE-HASH",
+                    message=msg,
+                    source_kind="lockfile",
+                    honesty_label="Draft",
+                )
+            )
+
+        # Also support optional unresolved_holes extension if present in triage snapshots
         unresolved = entry.get("unresolved_holes", [])
         if isinstance(unresolved, list) and unresolved:
             for item in unresolved:
@@ -252,51 +383,52 @@ def scan_lockfile(path: Path, base_dir: Path) -> list[LiftHole]:
                     zone = classify_zone(msg, rel_path, sym_name)
                     hid = compute_hole_id(rel_path, sym_name, 0, msg)
                     reason = extract_reason_code(msg)
+                if hid in resolved_holes:
+                    continue
                 holes.append(
                     LiftHole(
                         hole_id=hid,
                         zone=zone,
-                        file_path=str(entry.get("gift_path") or rel_path),
+                        file_path=rel_path,
                         line=0,
                         symbol=sym_name,
                         reason_code=reason,
                         message=msg,
                         source_kind="lockfile",
-                        honesty_label=label,
+                        honesty_label="Draft",
                     )
                 )
-        elif label in {"UnverifiedHole", "UpstreamConflict"}:
-            msg = f"LIFT-HOLE lockfile status={label} for {sym_name}"
-            zone = classify_zone(msg, rel_path, sym_name)
-            hid = compute_hole_id(rel_path, sym_name, 0, msg)
-            holes.append(
-                LiftHole(
-                    hole_id=hid,
-                    zone=zone,
-                    file_path=str(entry.get("gift_path") or rel_path),
-                    line=0,
-                    symbol=sym_name,
-                    reason_code=f"LIFT-HOLE-{label.upper()}",
-                    message=msg,
-                    source_kind="lockfile",
-                    honesty_label=label,
-                )
-            )
-    return holes
+
+    return holes, resolved_keys
 
 
-def collect_targets(inputs: list[Path]) -> tuple[list[Path], list[Path]]:
+def collect_targets(inputs: list[Path]) -> tuple[list[Path], list[Path], bool]:
     gift_files: list[Path] = []
     lock_files: list[Path] = []
     seen: set[Path] = set()
+    file_limit_hit = False
+
+    def _can_add() -> bool:
+        nonlocal file_limit_hit
+        if len(seen) >= MAX_TOTAL_FILES:
+            if not file_limit_hit:
+                print(
+                    f"[WARN] Total file cap ({MAX_TOTAL_FILES} files) reached; truncating scan",
+                    file=sys.stderr,
+                )
+                file_limit_hit = True
+            return False
+        return True
 
     for target in inputs:
+        if file_limit_hit:
+            break
         if not target.exists():
             print(f"[WARN] Path does not exist, skipping: {target}", file=sys.stderr)
             continue
         if target.is_file():
             resolved = target.resolve()
-            if resolved in seen:
+            if resolved in seen or not _can_add():
                 continue
             seen.add(resolved)
             if target.suffix == ".gift":
@@ -306,6 +438,9 @@ def collect_targets(inputs: list[Path]) -> tuple[list[Path], list[Path]]:
         elif target.is_dir():
             base_depth = len(target.resolve().parts)
             for root, dirs, files in os.walk(target, followlinks=False):
+                if file_limit_hit:
+                    dirs[:] = []
+                    break
                 root_path = Path(root)
                 depth = len(root_path.resolve().parts) - base_depth
                 if depth >= MAX_DEPTH:
@@ -322,15 +457,26 @@ def collect_targets(inputs: list[Path]) -> tuple[list[Path], list[Path]]:
                     if resolved in seen:
                         continue
                     if fname.endswith(".gift"):
+                        if not _can_add():
+                            break
                         seen.add(resolved)
                         gift_files.append(fpath)
                     elif fname == "gift-lift.lock.json":
+                        if not _can_add():
+                            break
                         seen.add(resolved)
                         lock_files.append(fpath)
-    return sorted(gift_files), sorted(lock_files)
+    return sorted(gift_files), sorted(lock_files), file_limit_hit
 
 
-def build_report(holes: list[LiftHole], batch_size: int, top: int | None) -> dict[str, Any]:
+def build_report(
+    holes: list[LiftHole],
+    batch_size: int,
+    top: int | None,
+    resolved_count: int = 0,
+    bytes_scanned: int = 0,
+    file_limit_hit: bool = False,
+) -> dict[str, Any]:
     ordered = sorted(
         holes,
         key=lambda h: (ZONE_ORDER.get(h.zone, 9), h.file_path, h.line, h.symbol, h.hole_id),
@@ -339,6 +485,7 @@ def build_report(holes: list[LiftHole], batch_size: int, top: int | None) -> dic
         ordered = ordered[:top]
 
     by_zone_counts: dict[str, int] = {"A": 0, "B": 0, "C": 0}
+    incident_holes = 0
     by_file_groups: dict[str, dict[str, list[LiftHole]]] = {
         "A": defaultdict(list),
         "B": defaultdict(list),
@@ -347,6 +494,8 @@ def build_report(holes: list[LiftHole], batch_size: int, top: int | None) -> dic
     for hole in ordered:
         by_zone_counts[hole.zone] = by_zone_counts.get(hole.zone, 0) + 1
         by_file_groups[hole.zone][hole.file_path].append(hole)
+        if hole.reason_code.startswith("INCIDENT"):
+            incident_holes += 1
 
     batches: list[dict[str, Any]] = []
     batch_idx = 1
@@ -380,8 +529,19 @@ def build_report(holes: list[LiftHole], batch_size: int, top: int | None) -> dic
             )
 
     return {
-        "schema_version": 1,
+        "schema_version": 2,
+        "evidence_lattice": "Draft ⊑ Guarded ⊑ Dst ⊑ Proven",
         "total_holes": len(ordered),
+        "incident_holes": incident_holes,
+        "lockfile_resolved_holes": resolved_count,
+        "limits": {
+            "max_depth": MAX_DEPTH,
+            "max_file_bytes": MAX_FILE_BYTES,
+            "max_total_bytes": MAX_TOTAL_BYTES,
+            "max_total_files": MAX_TOTAL_FILES,
+            "bytes_scanned": bytes_scanned,
+            "file_limit_hit": file_limit_hit,
+        },
         "by_zone": by_zone_counts,
         "per_file_summary": per_file_summary,
         "convergence_batches": batches,
@@ -390,7 +550,7 @@ def build_report(holes: list[LiftHole], batch_size: int, top: int | None) -> dic
 
 def render_markdown(report: dict[str, Any]) -> str:
     lines: list[str] = []
-    lines.append("# Gift Polyglot Migration — LIFT-HOLE Convergence Plan")
+    lines.append("# Gift Polyglot Migration — LIFT-HOLE & INCIDENT Convergence Plan")
     lines.append("")
     lines.append("## 1. Summary by Zone")
     lines.append("")
@@ -398,11 +558,11 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines.append("| :---: | :--- | :---: |")
     for zone in ("A", "B", "C"):
         lines.append(f"| **Zone {zone}** | {ZONE_LABELS[zone]} | **{report['by_zone'].get(zone, 0)}** |")
-    lines.append(f"| **Total** | Convergence Backlog | **{report['total_holes']}** |")
+    lines.append(f"| **Total** | Convergence Backlog (incl. {report.get('incident_holes', 0)} INCIDENT holes) | **{report['total_holes']}** |")
     lines.append("")
 
     if not report["per_file_summary"]:
-        lines.append("Zero `decide(\"LIFT-HOLE ...\")` holes detected.")
+        lines.append('Zero `decide("LIFT-HOLE ...")` or `decide("INCIDENT-...")` holes detected.')
         return "\n".join(lines) + "\n"
 
     lines.append("## 2. File-Level Aggregation (Sorted by Zone A -> B -> C)")
@@ -434,7 +594,7 @@ def render_markdown(report: dict[str, Any]) -> str:
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Scan .gift files or gift-lift.lock.json for LIFT-HOLE markers and emit Zone A/B/C convergence batches."
+        description="Scan .gift files or gift-lift.lock.json for LIFT-HOLE and INCIDENT markers and emit Zone A/B/C convergence batches."
     )
     parser.add_argument(
         "paths",
@@ -468,7 +628,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--fail-on-holes",
         action="store_true",
-        help="Exit with code 1 if any unresolved LIFT-HOLE is found.",
+        help="Exit with code 1 if any unresolved LIFT-HOLE or INCIDENT hole is found.",
     )
     return parser.parse_args(argv)
 
@@ -478,14 +638,29 @@ def main(argv: list[str] | None = None) -> int:
     input_paths = [Path(p) for p in args.paths]
     base_dir = input_paths[0] if input_paths[0].is_dir() else input_paths[0].parent
 
-    gift_files, lock_files = collect_targets(input_paths)
+    gift_files, lock_files, file_limit_hit = collect_targets(input_paths)
+    budget = {"bytes_read": 0}
     holes: list[LiftHole] = []
-    for gf in gift_files:
-        holes.extend(scan_gift_file(gf, base_dir))
-    for lf in lock_files:
-        holes.extend(scan_lockfile(lf, base_dir))
+    resolved_keys: set[tuple[str, str, str]] = set()
 
-    report = build_report(holes, batch_size=args.batch_size, top=args.top)
+    for lf in lock_files:
+        lf_holes, lf_resolved = scan_lockfile(lf, base_dir, budget)
+        holes.extend(lf_holes)
+        resolved_keys.update(lf_resolved)
+
+    for gf in gift_files:
+        for h in scan_gift_file(gf, base_dir, budget):
+            if (h.file_path, h.symbol, h.hole_id) not in resolved_keys:
+                holes.append(h)
+
+    report = build_report(
+        holes,
+        batch_size=args.batch_size,
+        top=args.top,
+        resolved_count=len(resolved_keys),
+        bytes_scanned=budget["bytes_read"],
+        file_limit_hit=file_limit_hit,
+    )
     output = (
         json.dumps(report, indent=2, ensure_ascii=False) + "\n"
         if args.format == "json"

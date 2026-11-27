@@ -1225,6 +1225,44 @@ impl LspServer {
             .unwrap_or("");
         let params = obj.get("params");
 
+        if method.is_empty() {
+            return if id.is_some() {
+                vec![format_error_response(
+                    id,
+                    -32600,
+                    "Invalid Request: missing method",
+                )]
+            } else {
+                Vec::new()
+            };
+        }
+
+        // LSP 3.17 lifecycle gate: after `shutdown`, only `exit` is permitted.
+        if self.shutdown_requested && method != "exit" {
+            return if id.is_some() {
+                vec![format_error_response(
+                    id,
+                    -32600,
+                    "Invalid Request: server has received shutdown request",
+                )]
+            } else {
+                Vec::new()
+            };
+        }
+
+        // LSP 3.17 lifecycle gate: before `initialize`, only `initialize` and `exit` are permitted.
+        if !self.initialized && method != "initialize" && method != "exit" {
+            return if id.is_some() {
+                vec![format_error_response(
+                    id,
+                    -32002,
+                    "ServerNotInitialized: server must be initialized before handling requests",
+                )]
+            } else {
+                Vec::new()
+            };
+        }
+
         match method {
             "initialize" => {
                 self.initialized = true;
@@ -1394,17 +1432,6 @@ impl LspServer {
                 self.should_exit = true;
                 Vec::new()
             }
-            "" => {
-                if id.is_some() {
-                    vec![format_error_response(
-                        id,
-                        -32600,
-                        "Invalid Request: missing method",
-                    )]
-                } else {
-                    Vec::new()
-                }
-            }
             other => {
                 if id.is_some() {
                     vec![format_error_response(
@@ -1543,7 +1570,7 @@ impl LspServer {
         let Some(src) = self.documents.get(&uri) else {
             return Vec::new();
         };
-        if (crate::detect_surface(src) == crate::Surface::Legacy) {
+        if crate::detect_surface(src) == crate::Surface::Legacy {
             return Vec::new();
         }
         // First derive compact bit-widths and Wall-2 badges via omega_stage6_bitwidth_bridge.
@@ -1553,6 +1580,7 @@ impl LspServer {
                 .fields
                 .iter()
                 .map(|f| {
+                    let (hint_line, hint_col) = find_omega_field_hint_position(src, &f.name);
                     let opt = gift_v1_frontend::omega_bitwidth_synth::synthesize_optimal_int(f.interval);
                     let label = if wall2_ok {
                         format!(": {} [{}..={}] (Wall2)", opt.rust_type_name(), f.interval.lo, f.interval.hi)
@@ -2219,6 +2247,27 @@ fn slice_line_prefix_at_col(line_str: &str, col: usize) -> &str {
     &line_str[..byte_idx]
 }
 
+fn find_omega_field_hint_position(src: &str, field_name: &str) -> (u32, u32) {
+    for (line_idx, line) in src.lines().enumerate() {
+        let code = strip_line_comment(line);
+        let trimmed = code.trim_start();
+        if let Some(rest) = trimmed.strip_prefix(field_name) {
+            let valid_boundary = rest.is_empty()
+                || rest.starts_with(':')
+                || rest.starts_with('=')
+                || rest.starts_with(char::is_whitespace);
+            if valid_boundary {
+                let leading_bytes = code.len().saturating_sub(trimmed.len());
+                let end_byte = leading_bytes
+                    .saturating_add(field_name.len())
+                    .min(line.len());
+                return (line_idx as u32, byte_offset_to_utf16_col(line, end_byte));
+            }
+        }
+    }
+    (0, 0)
+}
+
 fn strip_line_comment(raw: &str) -> &str {
     let bytes = raw.as_bytes();
     let mut i = 0usize;
@@ -2703,9 +2752,8 @@ fn infer_rhs_type(
     }
     if let Some((ident, after)) = leading_ident(trimmed) {
         let after_trim = after.trim_start();
-        if (after_trim.starts_with('(') || after_trim.starts_with('{'))
-            && ident.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-        {
+        let has_ctor_delim = after_trim.starts_with('(') || after_trim.starts_with('{');
+        if has_ctor_delim && ident.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
             return Some(ident.to_string());
         }
         if after_trim.is_empty() {
@@ -5892,6 +5940,7 @@ mod tests {
     #[test]
     fn did_change_updates_document_and_republishes_diagnostics() {
         let mut server = LspServer::new();
+        let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
 
         let open_msg = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///ledger.gift","text":"@bad\nfn main() -> Int { 1 }"}}}"#;
         let out_open = server.handle_message(open_msg);
@@ -5911,6 +5960,7 @@ mod tests {
     #[test]
     fn hover_covers_core_gift_keywords_and_types() {
         let mut server = LspServer::new();
+        let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
         let src = "design Ledger {\n    spec conserves Decimal BTreeMap\n}\n";
         let open = format!(
             r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///d.gift","text":"{}"}}}}}}"#,
@@ -5956,6 +6006,7 @@ mod tests {
     #[test]
     fn definition_locates_local_function_declaration() {
         let mut server = LspServer::new();
+        let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
         let src = "fn helper() -> Int { 42 }\nfn main() -> Int { helper() }\n";
         let open = format!(
             r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///def.gift","text":"{}"}}}}}}"#,
@@ -5973,6 +6024,7 @@ mod tests {
     #[test]
     fn unified_inlay_hint_hover_formatting_and_counterexample_diagnostics_end_to_end() {
         let mut server = LspServer::new();
+        let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
         let src = "\
 unit Escrow3 {
   buyer: Int
@@ -6252,6 +6304,7 @@ fn settle(o: Order) -> Int {
     #[test]
     fn lsp_server_did_change_and_stdio_loop_trigger_incremental_early_cutoff() {
         let mut server = LspServer::new();
+        let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
         let v1 = "fn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    2\n}\n";
         let v2_bad = "fn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    let m: HashMap<Int, Int> = 0;\n    2\n}\n";
         let v3_fixed = "fn alpha() -> Int {\n    1\n}\n\nfn beta() -> Int {\n    2 +? 3\n}\n";
@@ -6558,6 +6611,7 @@ fn settle(o: Order) -> Int {
 }
 ";
         let mut server = LspServer::new();
+        let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
         let open_msg = format!(
             r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///w010_sym.gift","version":1,"text":"{}"}}}}}}"#,
             escape_json_string(src)
@@ -6606,6 +6660,7 @@ fn process(o: Order) -> Order {
 }
 ";
         let mut server = LspServer::new();
+        let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
         let open_a = format!(
             r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///w010_ref_a.gift","version":1,"text":"{}"}}}}}}"#,
             escape_json_string(doc_a)
@@ -6657,6 +6712,7 @@ fn main() -> Bool {
 }
 ";
         let mut server = LspServer::new();
+        let _ = server.handle_message(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}"#);
         let open_msg = format!(
             r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///w010_sig.gift","version":1,"text":"{}"}}}}}}"#,
             escape_json_string(src)
@@ -6934,5 +6990,53 @@ fn make_inv() -> Invoice {
         assert_eq!(edits_a.len(), 3, "expected 3 edits in doc_a: {ren_resp}");
         assert_eq!(edits_b.len(), 2, "expected 2 edits in doc_b: {ren_resp}");
         assert_eq!(edits_a[0]["newText"], "Receipt");
+    }
+
+    #[test]
+    fn lsp_3_17_lifecycle_gate_enforces_initialize_and_shutdown() {
+        let mut server = LspServer::new();
+
+        // Request before `initialize` -> -32002 (ServerNotInitialized)
+        let pre_init = server.handle_message(
+            r#"{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.gift"},"position":{"line":0,"character":0}}}"#,
+        );
+        assert_eq!(pre_init.len(), 1);
+        let pre_val: Value = serde_json::from_str(&pre_init[0]).expect("valid JSON error");
+        assert_eq!(pre_val["error"]["code"], -32002);
+
+        // Notification before `initialize` (other than `exit`) -> dropped
+        let pre_notif = server.handle_message(
+            r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///a.gift","text":"fn f() -> Int { 1 }"}}}"#,
+        );
+        assert!(pre_notif.is_empty());
+
+        // `initialize` succeeds
+        let init_resp = server.handle_message(
+            r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{}}"#,
+        );
+        assert_eq!(init_resp.len(), 1);
+        assert!(server.is_initialized());
+
+        // `shutdown` succeeds with null result
+        let shutdown_resp = server.handle_message(
+            r#"{"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}"#,
+        );
+        assert_eq!(shutdown_resp.len(), 1);
+        assert!(server.is_shutdown_requested());
+
+        // Non-`exit` request after `shutdown` -> -32600 (InvalidRequest)
+        let post_shutdown = server.handle_message(
+            r#"{"jsonrpc":"2.0","id":4,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///a.gift"},"position":{"line":0,"character":0}}}"#,
+        );
+        assert_eq!(post_shutdown.len(), 1);
+        let post_val: Value = serde_json::from_str(&post_shutdown[0]).expect("valid JSON error");
+        assert_eq!(post_val["error"]["code"], -32600);
+
+        // `exit` after `shutdown` is permitted and marks server for exit
+        let exit_resp = server.handle_message(
+            r#"{"jsonrpc":"2.0","method":"exit","params":null}"#,
+        );
+        assert!(exit_resp.is_empty());
+        assert!(server.should_exit());
     }
 }

@@ -12,6 +12,21 @@
 
 set -eu
 
+tmp_dir=""
+tmp_dst=""
+
+cleanup() {
+    rc=$?
+    trap - EXIT INT TERM
+    if [ -n "${tmp_dst:-}" ]; then
+        rm -f "$tmp_dst"
+    fi
+    if [ -n "${tmp_dir:-}" ]; then
+        rm -rf "$tmp_dir"
+    fi
+    exit "$rc"
+}
+
 main() {
     version="${GIFT_VERSION:-v0.1.0}"
     case "$version" in
@@ -24,6 +39,12 @@ main() {
     validate_repo "$repo"
 
     install_dir="${GIFT_INSTALL_DIR:-${HOME}/.local/bin}"
+    while [ "$install_dir" != "/" ]; do
+        case "$install_dir" in
+            */) install_dir="${install_dir%/}" ;;
+            *) break ;;
+        esac
+    done
 
     target="$(detect_target)"
     archive="giftc-${version}-${target}.tar.gz"
@@ -39,14 +60,16 @@ main() {
     sums_url="${base_url}/SHA256SUMS"
 
     tmp_dir="$(mktemp -d 2>/dev/null || mktemp -d -t giftc-install)"
-    trap 'rm -rf "$tmp_dir"' EXIT INT TERM
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
 
     printf 'Installing giftc and gift-verifier %s (%s)...\n' "$version" "$target"
     download_file "$sums_url" "${tmp_dir}/SHA256SUMS"
     download_file "$archive_url" "${tmp_dir}/${archive}"
 
     verify_sha256 "${tmp_dir}/SHA256SUMS" "${tmp_dir}/${archive}" "$archive"
-    verify_cosign_if_available "$base_url" "$tmp_dir" "$archive" "$repo"
+    verify_cosign_if_available "$base_url" "$tmp_dir" "$archive" "$repo" "$version"
 
     extract_dir="${tmp_dir}/extract"
     mkdir -p "$extract_dir"
@@ -71,7 +94,11 @@ main() {
             die "Refusing to overwrite symlink at destination: ${dst_bin}"
         fi
 
-        install -m 0755 "$src_bin" "$dst_bin"
+        tmp_dst="$(mktemp "${install_dir}/.${bin_name}.tmp.XXXXXX")"
+        cp "$src_bin" "$tmp_dst"
+        chmod 0755 "$tmp_dst"
+        mv -f "$tmp_dst" "$dst_bin"
+        tmp_dst=""
         printf 'Installed %s to %s\n' "$bin_name" "$dst_bin"
     done
 
@@ -83,8 +110,21 @@ die() {
     exit 1
 }
 
+contains_newline() {
+    nl='
+'
+    cr="$(printf '\r')"
+    case "$1" in
+        *"$nl"*|*"$cr"*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 validate_version() {
     ver="$1"
+    if contains_newline "$ver"; then
+        die "Invalid GIFT_VERSION: newline characters are forbidden."
+    fi
     case "$ver" in
         *..*|*/*|*\\*)
             die "Invalid GIFT_VERSION '${ver}': path traversal characters are forbidden."
@@ -97,6 +137,9 @@ validate_version() {
 
 validate_repo() {
     r="$1"
+    if contains_newline "$r"; then
+        die "Invalid GIFT_REPO: newline characters are forbidden."
+    fi
     case "$r" in
         *..*|*\\*)
             die "Invalid GIFT_REPO '${r}': path traversal characters are forbidden."
@@ -109,6 +152,9 @@ validate_repo() {
 
 validate_https_url() {
     u="$1"
+    if contains_newline "$u"; then
+        die "Invalid GIFT_RELEASE_URL: newline characters are forbidden."
+    fi
     case "$u" in
         https://*) ;;
         *)
@@ -156,9 +202,10 @@ download_file() {
     dest="$2"
 
     if command -v curl >/dev/null 2>&1; then
-        curl --proto '=https' --tlsv1.2 -fsSL "$url" -o "$dest"
+        curl --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --connect-timeout 30 --max-time 300 -fsSL "$url" -o "$dest"
     elif command -v wget >/dev/null 2>&1; then
-        wget --https-only --secure-protocol=TLSv1_2 -qO "$dest" "$url"
+        wget --https-only --secure-protocol=TLSv1_2 --timeout=30 --tries=3 -qO "$dest" "$url"
     else
         die "Neither 'curl' nor 'wget' is available. Please install one and retry."
     fi
@@ -209,6 +256,7 @@ verify_cosign_if_available() {
     tmp_dir="$2"
     archive_name="$3"
     repo="$4"
+    ver="$5"
 
     if ! command -v cosign >/dev/null 2>&1; then
         printf 'Note: cosign not found on PATH; skipping optional .sigstore.json bundle verification.\n'
@@ -216,7 +264,8 @@ verify_cosign_if_available() {
     fi
 
     escaped_repo="$(printf '%s' "$repo" | sed 's/[.[\*^$+?(){}|]/\\&/g')"
-    cert_identity_re="^https://github\\.com/${escaped_repo}/\\.github/workflows/release\\.yml@"
+    escaped_ver="$(printf '%s' "$ver" | sed 's/[.[\*^$+?(){}|]/\\&/g')"
+    cert_identity_re="^https://github\\.com/${escaped_repo}/\\.github/workflows/release\\.yml@refs/tags/${escaped_ver}$"
     oidc_issuer="https://token.actions.githubusercontent.com"
 
     for artifact in SHA256SUMS "$archive_name"; do

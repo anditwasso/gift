@@ -1,6 +1,6 @@
-//~ ERROR E-W2-UNBOUNDED-LOOP
 fn spin_forever(seed: Int) -> Int {
     bind n = seed
+    //~ ERROR E-W2-UNBOUNDED-LOOP
     for i in 0..1000000000 {
         when i == n { continue }
     }

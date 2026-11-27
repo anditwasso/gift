@@ -297,12 +297,13 @@ theorem checkedMul128_min_neg_one_overflows :
 
 /-! ## 4. Fuel-Bounded Checked Core Arithmetic Evaluation -/
 
-/-- Monadic bind on `VmBoundedOutcome` propagating `.outOfFuel` and `.arithmeticOverflow`. -/
+/-- Monadic bind on `VmBoundedOutcome` propagating `.outOfFuel`, `.arithmeticOverflow`, and `.unsupportedNonArith`. -/
 def bindOutcome (o : VmBoundedOutcome) (k : Int → VmBoundedOutcome) : VmBoundedOutcome :=
   match o with
   | .ok v => k v
   | .outOfFuel => .outOfFuel
   | .arithmeticOverflow => .arithmeticOverflow
+  | .unsupportedNonArith => .unsupportedNonArith
 
 /-- Elimination principle for `.ok` outcomes of `bindOutcome`. -/
 theorem bindOutcome_ok_elim (o : VmBoundedOutcome) (k : Int → VmBoundedOutcome) (r : Int)
@@ -311,7 +312,7 @@ theorem bindOutcome_ok_elim (o : VmBoundedOutcome) (k : Int → VmBoundedOutcome
   cases o with
   | ok v => exact ⟨v, rfl, h⟩
   | outOfFuel => cases h
-  | arithmeticOverflow
+  | arithmeticOverflow => cases h
   | unsupportedNonArith => cases h
 
 /-- Fuel-bounded, overflow-checked evaluator for core `i128` arithmetic expressions. -/

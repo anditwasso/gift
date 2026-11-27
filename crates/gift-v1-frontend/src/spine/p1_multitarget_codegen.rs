@@ -3593,7 +3593,7 @@ mod tests {
             .contains("pub fn default_tag() -> [u8; 64]"));
         assert!(nostd
             .rust_source
-            .contains("fixed_bytes_from_str("vip")"));
+            .contains(r#"fixed_bytes_from_str("vip")"#));
         assert!(nostd.rust_source.contains("pub trait LedgerStorePort"));
 
         let perf_expr = Expr::Perform {
@@ -3610,7 +3610,7 @@ mod tests {
         );
         assert_eq!(
             lowered_perf,
-            "<E as LedgerStorePort>::load_balance(eff, fixed_bytes_from_str("acct-1"))"
+            r#"<E as LedgerStorePort>::load_balance(eff, fixed_bytes_from_str("acct-1"))"#
         );
     }
 }

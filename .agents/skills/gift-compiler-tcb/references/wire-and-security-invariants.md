@@ -1,22 +1,25 @@
 # Gift Wire Contracts & Security Invariants
 
-Grounded in `docs/spec/ref/wire_formats.schema.json`, `crates/gift-verifier/src/`, `crates/gift-codec/src/lib.rs`, and `crates/gift-security/src/`.
+Grounded strictly in `docs/spec/ref/wire_formats.schema.json` (`gift.wire-formats-catalog/2`), `docs/spec/ref/diagnostics.json`, `crates/gift-verifier/src/`, `crates/gift-kernel-checker/src/wire_codecs.rs`, `crates/gift-codec/src/lib.rs`, and `crates/gift-security/src/`.
 
-## 1. Nine Core Active Binary Wire Protocols (Collision-Free Magics)
+## 1. Ten Frozen Binary Wire Protocols (Active & Auxiliary, Collision-Free Magics)
 
-| Protocol | Magic Bytes | Hash / Integrity | Crate Owner | Purpose |
-|---|---|---|---|---|
-| **GFC1 (v2)** | `GFC1v2` (6B) | `SHA-256` | `gift-verifier` | Wall 2 independent proof DAG certificate (zero `TrustHole 0xFF` in strict mode) |
-| **GFI1 (v2)** | `GFI1v2` (6B) | `BLAKE3` | `gift-v1-frontend` | Salsa incremental module interface summary & 4-hash early-cutoff firewall (`ast`/`sig`/`effect`/`proof`) |
-| **GFTSPAN1** | `GFTSPAN1` (8B) | `BLAKE3` | `gift-v1-frontend` | Bidirectional source-map span table linking Gift <-> CoreIR <-> Rust-0 |
-| **GFCBOR1** | `GFCBOR1\0` (8B) | `BLAKE3` + `CRC32C` | `gift-codec` | RFC 8949 deterministic canonical CBOR with strict DoS nesting/length caps |
-| **GFTREC01** | `GFTREC01` (8B) | `BLAKE3` | `gift-runtime-ledger` | Deterministic shadow-replay & DST fault-injection journal |
-| **GFCP** | `GFCP` (4B) | W3C 24B TraceContext | `gift-runtime-ledger` | PersistedCps yield/resume frame carrying `trace_id[16]` + `span_id[8]` + `yield_point_id:u32` |
-| **GFTAGL01** | `GFTAGL01` (8B) | `SHA-256` | `gift-security` | Post-quantum crypto-agility wire envelope (`ML-KEM-768+X25519`, `ML-DSA-65+Ed25519`, `AES-256-GCM`) |
-| **GFVM1** | `GFVM1` (5B) | `BLAKE3` | `gift-vm` | 16-byte register bytecode module with static `WCF_upper: u64` fuel header |
-| **GFCAS2** | `GFCAS2` (6B) | `BLAKE3` | `gift-security` / `gift-ops` | Merkle/SLSA deterministic content-addressed artifact store binding |
+All 10 implemented wire formats below match `docs/spec/ref/wire_formats.schema.json` verbatim:
 
-*(Additional registry entries in `wire_formats.schema.json`: `GSP2` production symbolication table and reserved `GFENV1` GDPR crypto-shredding envelope.)*
+| # | Protocol ID | Magic (Bytes) | Ver | Hash / Integrity | Crate Owner | Purpose & Limits |
+| :---: | :--- | :--- | :---: | :--- | :--- | :--- |
+| 1 | **`GFC1_V2`** | `GFC1` (4B) | 2 | `SHA-256` (secondary: `BLAKE3`) | `gift-verifier` | Wall 2 independent proof DAG certificate (144B LE header in `gift-verifier` / 80B LE FlexCert header in `gift-kernel-checker`; zero `TrustHole 0xFF` in strict mode; max `16 MiB`) |
+| 2 | **`GFI1_V2`** | `GFI1` (4B) | 2 | `SHA-256` | `gift-kernel-checker` | Salsa incremental module interface summary & early-cutoff firewall (208B LE header with `6x32B` hashes + 5-section directory in `gift-kernel-checker`; 4-hash tuple in `gift-v1-frontend`; max `4 MiB`) |
+| 3 | **`GFTSPAN1`** | `GFTSPAN1` (8B) | 1 | `BLAKE3` (secondary: `SHA-256`) | `gift-kernel-checker` | Bidirectional source-map span table linking Gift `<->` CoreIR `<->` Rust-0 (52B LE header + 36B fixed entries + trailing BLAKE3; max `32 MiB`) |
+| 4 | **`GFCBOR1`** | `GFCBOR1\0` (8B) | 1 | `BLAKE3 + CRC32C` | `gift-codec` | RFC 8949 Section 4.2 CDE deterministic canonical CBOR with bounded nesting/length DoS caps and 48B framed integrity header |
+| 5 | **`GFTREC01`** | `GFTREC01` (8B) | 1 | `BLAKE3` (secondary: `SHA-256`) | `gift-runtime-ledger` | Deterministic shadow-replay & DST fault-injection flight-recorder journal with chained BLAKE3 binary frame/trace digests and per-frame SHA-256 logical chain |
+| 6 | **`GFCP`** | `GFCP` (4B) | 1 | `none` | `gift-v1-frontend` | W3C TraceContext 24B automatic propagation frame (36B LE header: `trace_id[16]`, `span_id[8]`, `yield_point_id:u32`) for `PersistedCps` yield/resume |
+| 7 | **`GFTAGL01`** | `GFTAGL01` (8B) | 1 | `SHA-256` | `gift-v1-frontend` | Post-quantum cryptographic agility versioned wire envelope (`ML-KEM-768+X25519` / `ML-DSA-65+Ed25519` / `AES-256-GCM`) with `GFTAGL01-INTEGRITY-TAG-V1\0` |
+| 8 | **`GFVM1`** | `GFVM1` (5B) | 1 | `BLAKE3` | `gift-vm` | Deterministic register bytecode module with static `wcf_upper_bound:u64` fuel header and trailing BLAKE3 digest (max `1,048,576` instructions) |
+| 9 | **`GFCAS2`** | `GFCAS2` (6B) | 2 | `SHA-256 / BLAKE3` | `gift-security` | Merkle/SLSA deterministic content-addressed artifact store binding (SHA-256 `0x00`/`0x01` leaf/node in `gift-security`; BLAKE3 `GIFT:CAS:BLOB:V1\0` in `gift-kernel-checker`) |
+| 10 | **`GSP2`** *(auxiliary)* | `GSP2` (4B) | 2 | `BLAKE3` | `gift-kernel-checker` | `PersistedCps<S>` persisted state-machine snapshot (64B LE header + `GFCBOR1` payload + trailing BLAKE3 under `GIFT:GSP2:FRAME:V1\0`) |
+
+*(Reserved 11th registry slot in `wire_formats.schema.json`: `GFENV1` — 6B magic, v1, `BLAKE3`, `owner_crate: reserved` for future GDPR crypto-shredding envelope & CDC tombstone framing. Domain separation registry in `crates/gift-kernel-checker/src/wire_codecs.rs` freezes **22** tags: **11** TCB `SHA-256` + **11** Non-TCB `BLAKE3`.)*
 
 ## 2. Anti-DoS Depth, Size & Resource Caps
 
@@ -25,13 +28,14 @@ Grounded in `docs/spec/ref/wire_formats.schema.json`, `crates/gift-verifier/src/
 | **Lexer Input Size** | `16 MiB` max per source file | `gift-v1-frontend` (`E-LEX-INPUT-TOO-LARGE`) |
 | **Parser Recursion Depth** | `MAX_PARSE_DEPTH = 128` | `gift-v1-frontend` |
 | **GFC1 Certificate Size** | `MAX_GFC1_BYTES = 16 * 1024 * 1024` (16 MiB), `MAX_SECTIONS = 16`, `MAX_PROOF_STEPS = 524_288` | `crates/gift-verifier/src/gfc1_cert.rs` |
+| **GFI1 / GFTSPAN1 Caps** | `GFI1 <= 4 MiB`, `GFTSPAN1 <= 32 MiB` | `crates/gift-kernel-checker/src/wire_codecs.rs` |
 | **Zone A Stack Frame** | `CORE_M0_MAX_STACK_BYTES = 16 * 1024` (16 KiB) | `crates/gift-verifier/src/rust0_ast_verifier.rs` |
 | **Canonical CBOR (`GFCBOR1\0`)** | Bounded nesting depth, bounded byte/sequence/map lengths, strictly sorted canonical map keys | `crates/gift-codec/src/lib.rs` |
-| **Wall 2 Indexing** | Only `core_m0::verified_index` allowed for bounds-erased indexing; `while`/`loop`/recursion/async/unknown type sizes rejected | `crates/gift-verifier/src/rust0_ast_verifier.rs` |
+| **Wall 2 Indexing** | Only `core_m0::verified_index` allowed for bounds-erased indexing; `while`/`loop`/recursion/async/unknown type sizes rejected (`E-W2-UNBOUNDED-LOOP`, `E-W2-CALL-CYCLE`, `E-W2-UNKNOWN-TYPE-SIZE`) | `crates/gift-verifier/src/rust0_ast_verifier.rs` |
 | **Wasm Edge Client** | `< 16 KiB` compiled Wasm artifact budget (`no_std`) | `crates/gift-client-wasm` |
 
 ## 3. Constant-Time, IFC & Zone C Firewall Rules
 
-- **Constant-Time Discipline**: Never compare secrets or MACs with `==` or branch on secret-labeled values (`E-SEC-TIMING-BRANCH` in `crates/gift-security/src/p1_ifc_ct_guard.rs`). Use `subtle::ConstantTimeEq` and zeroize secret buffers (`zeroize`).
-- **Cryptographic Domain Separation**: Never use FNV-1a64 for hashes, digests, or Merkle nodes. Use `BLAKE3` or `SHA-256` with explicit domain tags (`LEAF_DOMAIN_TAG = 0x00`, `NODE_DOMAIN_TAG = 0x01` in `merkle_slsa.rs`).
-- **Zone C Ingress Firewall (`crates/gift-security/src/zone_c_firewall.rs`)**: All external FFI, network, CLI, and AI-agent payloads enter as `Untrusted<T>` with origin/taint tracking and MUST pass `.validate(...)` before converting via `into_core_m0` or `into_dist_m2` (`E-SEC-TAINT-UNVALIDATED-INGRESS`, `E-SEC-UNTRUSTED-SINK`).
+- **Constant-Time & IFC Discipline**: Never compare secrets or MACs with `==`, branch on secret-labeled values, or interpolate secrets into public strings (`E-SEC-SECRET-LEAKAGE`, `E-SEC-SECRET-IN-INTERP` in `crates/gift-security/src/p1_ifc_ct_guard.rs`). Use `subtle::ConstantTimeEq` and zeroize secret buffers.
+- **Cryptographic Domain Separation**: Never use FNV-1a64 for hashes, digests, or Merkle nodes. Use `BLAKE3` or `SHA-256` with explicit domain tags from the 22-tag registry (`LEAF_DOMAIN_TAG = 0x00`, `NODE_DOMAIN_TAG = 0x01` in `merkle_slsa.rs`).
+- **Zone C Ingress Firewall (`crates/gift-security/src/zone_c_firewall.rs`)**: All external FFI, network, CLI, and AI-agent payloads enter as `Untrusted<T>` with origin/taint tracking and MUST pass `.validate(...)` before crossing into Zone A/B (`E-SEC-TAINT-UNVALIDATED-INGRESS`, `E-SEC-FIREWALL-AUDIT-MISSING`, `E-SEC-ZONE-C-FFI-IN-ZONE-A`).

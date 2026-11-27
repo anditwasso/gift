@@ -525,10 +525,348 @@ fn parse_clause(expr: &SExpr) -> Result<Vec<String>, AletheError> {
     Ok(list.iter().skip(1).map(SExpr::render).collect())
 }
 
+fn is_balanced_single_sexpr(s: &str) -> bool {
+    let s = s.trim();
+    let bytes = s.as_bytes();
+    let Some(&first) = bytes.first() else {
+        return false;
+    };
+    if first == b'(' {
+        if bytes.last() != Some(&b')') {
+            return false;
+        }
+        let mut depth = 0usize;
+        let mut in_string = false;
+        let mut escaped = false;
+        for (i, &b) in bytes.iter().enumerate() {
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if b == b'\\' {
+                    escaped = true;
+                } else if b == b'"' {
+                    in_string = false;
+                }
+                continue;
+            }
+            match b {
+                b'"' => in_string = true,
+                b'(' => depth += 1,
+                b')' => {
+                    if depth == 0 {
+                        return false;
+                    }
+                    depth -= 1;
+                    if depth == 0 && i + 1 != bytes.len() {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        depth == 0 && !in_string
+    } else if first == b'"' {
+        if bytes.len() < 2 || bytes.last() != Some(&b'"') {
+            return false;
+        }
+        let mut escaped = false;
+        for (i, &b) in bytes.iter().enumerate().skip(1) {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                return i + 1 == bytes.len();
+            }
+        }
+        false
+    } else {
+        !s.chars()
+            .any(|c| c.is_whitespace() || c == '(' || c == ')' || c == '"')
+    }
+}
+
 fn strip_not(lit: &str) -> Option<&str> {
     let s = lit.trim();
-    let inner = s.strip_prefix("(not ")?.strip_suffix(')')?;
-    Some(inner.trim())
+    if !is_balanced_single_sexpr(s) {
+        return None;
+    }
+    let inner = s.strip_prefix('(')?.strip_suffix(')')?.trim();
+    let rest = inner.strip_prefix("not")?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let arg = rest.trim();
+    if is_balanced_single_sexpr(arg) {
+        Some(arg)
+    } else {
+        None
+    }
+}
+
+fn split_sexpr_list(s: &str) -> Option<Vec<&str>> {
+    let s = s.trim();
+    if !is_balanced_single_sexpr(s) {
+        return None;
+    }
+    let inner = s.strip_prefix('(')?.strip_suffix(')')?;
+    let bytes = inner.as_bytes();
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut start: Option<usize> = None;
+
+    for (i, &b) in bytes.iter().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => {
+                if start.is_none() {
+                    start = Some(i);
+                }
+                in_string = true;
+            }
+            b'(' => {
+                if start.is_none() {
+                    start = Some(i);
+                }
+                depth += 1;
+            }
+            b')' => {
+                depth = depth.checked_sub(1)?;
+            }
+            b if b.is_ascii_whitespace() && depth == 0 => {
+                if let Some(st) = start.take() {
+                    parts.push(&inner[st..i]);
+                }
+            }
+            _ => {
+                if start.is_none() {
+                    start = Some(i);
+                }
+            }
+        }
+    }
+    if depth != 0 || in_string {
+        return None;
+    }
+    if let Some(st) = start {
+        parts.push(&inner[st..]);
+    }
+    Some(parts)
+}
+
+fn is_positive_int_coeff(arg: &str) -> bool {
+    let s = arg.trim();
+    !s.is_empty()
+        && s.bytes().all(|b| b.is_ascii_digit())
+        && s.parse::<u128>().ok().is_some_and(|n| n > 0)
+}
+
+fn is_arithmetic_comparison(lit: &str) -> bool {
+    let mut cur = lit.trim();
+    while let Some(inner) = strip_not(cur) {
+        cur = inner;
+    }
+    let Some(parts) = split_sexpr_list(cur) else {
+        return false;
+    };
+    if parts.len() != 3 {
+        return false;
+    }
+    let Some(&op) = parts.first() else {
+        return false;
+    };
+    if !matches!(op, "<" | "<=" | ">" | ">=" | "=") {
+        return false;
+    }
+    let (Some(&lhs), Some(&rhs)) = (parts.get(1), parts.get(2)) else {
+        return false;
+    };
+    let lhs = lhs.trim();
+    let rhs = rhs.trim();
+    !lhs.is_empty()
+        && !rhs.is_empty()
+        && lhs != "true"
+        && lhs != "false"
+        && rhs != "true"
+        && rhs != "false"
+        && is_balanced_single_sexpr(lhs)
+        && is_balanced_single_sexpr(rhs)
+}
+
+fn parse_equality(lit: &str) -> Option<(&str, &str)> {
+    let parts = split_sexpr_list(lit)?;
+    if parts.len() == 3 && parts.first().copied() == Some("=") {
+        let lhs = parts.get(1)?.trim();
+        let rhs = parts.get(2)?.trim();
+        if !lhs.is_empty() && !rhs.is_empty() {
+            return Some((lhs, rhs));
+        }
+    }
+    None
+}
+
+fn are_eq_connected<'a>(eqs: &[(&'a str, &'a str)], start: &'a str, target: &'a str) -> bool {
+    if start == target {
+        return true;
+    }
+    let mut visited: BTreeSet<&'a str> = BTreeSet::new();
+    let mut queue: Vec<&'a str> = Vec::new();
+    visited.insert(start);
+    queue.push(start);
+    let mut head = 0usize;
+    while let Some(&cur) = queue.get(head) {
+        head += 1;
+        for &(l, r) in eqs {
+            let next = if cur == l {
+                Some(r)
+            } else if cur == r {
+                Some(l)
+            } else {
+                None
+            };
+            if let Some(n) = next {
+                if n == target {
+                    return true;
+                }
+                if visited.insert(n) {
+                    queue.push(n);
+                }
+            }
+        }
+    }
+    false
+}
+
+fn terms_equal_or_congruent<'a>(eqs: &[(&'a str, &'a str)], lhs: &'a str, rhs: &'a str) -> bool {
+    if are_eq_connected(eqs, lhs, rhs) {
+        return true;
+    }
+    let (Some(lhs_parts), Some(rhs_parts)) = (split_sexpr_list(lhs), split_sexpr_list(rhs)) else {
+        return false;
+    };
+    if lhs_parts.len() < 2 || lhs_parts.len() != rhs_parts.len() {
+        return false;
+    }
+    if lhs_parts.first() != rhs_parts.first() {
+        return false;
+    }
+    lhs_parts
+        .iter()
+        .skip(1)
+        .zip(rhs_parts.iter().skip(1))
+        .all(|(&a, &b)| are_eq_connected(eqs, a, b))
+}
+
+fn resolve_two_clauses<'a, 'c>(
+    current: &BTreeSet<&'a str>,
+    prem_lits: &BTreeSet<&'a str>,
+    concl_set: &BTreeSet<&'c str>,
+) -> Option<BTreeSet<&'a str>> {
+    let mut best_pivot: Option<(&'a str, &'a str)> = None;
+    for &a in current {
+        for &b in prem_lits {
+            if is_complementary(a, b) {
+                let pivot_absent_in_concl = !concl_set.contains(a) && !concl_set.contains(b);
+                if pivot_absent_in_concl {
+                    best_pivot = Some((a, b));
+                    break;
+                }
+                if best_pivot.is_none() {
+                    best_pivot = Some((a, b));
+                }
+            }
+        }
+        if let Some((pa, pb)) = best_pivot {
+            if !concl_set.contains(pa) && !concl_set.contains(pb) {
+                break;
+            }
+        }
+    }
+    let (pivot_a, pivot_b) = best_pivot?;
+    let mut next: BTreeSet<&'a str> = BTreeSet::new();
+    for &lit in current {
+        if lit != pivot_a {
+            next.insert(lit);
+        }
+    }
+    for &lit in prem_lits {
+        if lit != pivot_b {
+            next.insert(lit);
+        }
+    }
+    Some(next)
+}
+
+fn verify_chain_resolution(step: &AletheStep, premise_steps: &[&AletheStep]) -> bool {
+    let concl_set: BTreeSet<&str> = if step.is_empty_clause() {
+        BTreeSet::new()
+    } else {
+        step.clause.iter().map(|s| s.trim()).collect()
+    };
+
+    let prem_sets: Vec<BTreeSet<&str>> = premise_steps
+        .iter()
+        .map(|p| p.clause.iter().map(|s| s.trim()).collect())
+        .collect();
+
+    let Some(first_set) = prem_sets.first() else {
+        return false;
+    };
+
+    // Pass 1: standard Alethe left-to-right chain resolution.
+    let mut cur = first_set.clone();
+    let mut chain_ok = true;
+    for pset in prem_sets.iter().skip(1) {
+        if let Some(next) = resolve_two_clauses(&cur, pset, &concl_set) {
+            cur = next;
+        } else {
+            chain_ok = false;
+            break;
+        }
+    }
+    if chain_ok && cur == concl_set {
+        return true;
+    }
+
+    // Pass 2: order-independent worklist resolution consuming every premise once.
+    let mut cur = first_set.clone();
+    let mut used = vec![false; prem_sets.len()];
+    if let Some(u0) = used.first_mut() {
+        *u0 = true;
+    }
+    let mut remaining = prem_sets.len().saturating_sub(1);
+    while remaining > 0 {
+        let mut progressed = false;
+        for (idx, pset) in prem_sets.iter().enumerate() {
+            if used.get(idx).copied().unwrap_or(true) {
+                continue;
+            }
+            if let Some(next) = resolve_two_clauses(&cur, pset, &concl_set) {
+                cur = next;
+                if let Some(slot) = used.get_mut(idx) {
+                    *slot = true;
+                }
+                remaining = remaining.saturating_sub(1);
+                progressed = true;
+                break;
+            }
+        }
+        if !progressed {
+            return false;
+        }
+    }
+    cur == concl_set
 }
 
 fn is_complementary(a: &str, b: &str) -> bool {
@@ -594,9 +932,7 @@ fn validate_inference_step(
         }
         AletheRule::Resolution => {
             if premise_steps.len() < 2 {
-                return Err(make_err(
-                    "resolution requires at least 2 premises",
-                ));
+                return Err(make_err("resolution requires at least 2 premises"));
             }
             let mut all_prem_lits: Vec<&str> = Vec::new();
             for prem in premise_steps {
@@ -615,40 +951,55 @@ fn validate_inference_step(
                     ));
                 }
             }
-            if step.is_empty_clause() {
-                let has_false = all_prem_lits.contains(&"false");
-                let mut has_pair = false;
-                'outer: for (i, a) in all_prem_lits.iter().enumerate() {
-                    if let Some(rest) = all_prem_lits.get(i + 1..) {
-                        for b in rest {
-                            if is_complementary(a, b) {
-                                has_pair = true;
-                                break 'outer;
-                            }
-                        }
-                    }
-                }
-                if !has_false && !has_pair {
-                    return Err(make_err(
-                        "resolution deriving empty clause requires complementary premise literals",
-                    ));
-                }
+            if !verify_chain_resolution(step, premise_steps) {
+                return Err(make_err(
+                    "resolution requires real complementary pivot elimination matching exact remaining literals",
+                ));
             }
         }
         AletheRule::LiaGeneric => {
             if premise_steps.len() < 2 {
                 return Err(make_err("lia_generic requires at least 2 premises"));
             }
-            if !step.args.is_empty() && step.args.len() != premise_steps.len() {
+            if step.args.is_empty() {
+                return Err(make_err(
+                    "lia_generic requires non-empty positive integer Farkas coefficients in :args",
+                ));
+            }
+            if step.args.len() != premise_steps.len() {
                 return Err(make_err(
                     "lia_generic :args count must match :premises count",
                 ));
             }
-            for prem in premise_steps {
-                if prem.clause.is_empty() || is_tautology_clause(&prem.clause) {
+            for coeff in &step.args {
+                if !is_positive_int_coeff(coeff) {
                     return Err(make_err(
-                        "lia_generic premise cannot be empty or tautological `true`",
+                        "lia_generic :args must contain only positive integer coefficients",
                     ));
+                }
+            }
+            for prem in premise_steps {
+                if prem.clause.len() != 1 || is_tautology_clause(&prem.clause) {
+                    return Err(make_err(
+                        "lia_generic premise must be a single non-tautological arithmetic comparison",
+                    ));
+                }
+                let Some(lit) = prem.clause.first() else {
+                    return Err(make_err("lia_generic premise missing literal"));
+                };
+                if !is_arithmetic_comparison(lit) {
+                    return Err(make_err(
+                        "lia_generic premise must be a real arithmetic comparison formula",
+                    ));
+                }
+            }
+            if !step.is_empty_clause() {
+                for lit in &step.clause {
+                    if !is_arithmetic_comparison(lit) {
+                        return Err(make_err(
+                            "lia_generic conclusion literals must be arithmetic comparison formulas",
+                        ));
+                    }
                 }
             }
         }
@@ -656,29 +1007,69 @@ fn validate_inference_step(
             if premise_steps.is_empty() {
                 return Err(make_err("eq_congruent requires at least 1 premise"));
             }
+            let mut pos_eqs: Vec<(&str, &str)> = Vec::new();
+            let mut neg_eqs: Vec<(&str, &str)> = Vec::new();
             for prem in premise_steps {
-                if prem.clause.is_empty() || is_tautology_clause(&prem.clause) {
+                if prem.clause.len() != 1 || is_tautology_clause(&prem.clause) {
                     return Err(make_err(
-                        "eq_congruent premise cannot be empty or tautological `true`",
+                        "eq_congruent premise must be a single non-tautological equality literal",
+                    ));
+                }
+                let Some(lit) = prem.clause.first() else {
+                    return Err(make_err("eq_congruent premise missing literal"));
+                };
+                let trimmed = lit.trim();
+                if let Some(eq) = parse_equality(trimmed) {
+                    pos_eqs.push(eq);
+                } else if let Some(inner) = strip_not(trimmed) {
+                    let Some(eq) = parse_equality(inner) else {
+                        return Err(make_err(
+                            "eq_congruent negated premise must be a negated equality `(not (= ...))`",
+                        ));
+                    };
+                    neg_eqs.push(eq);
+                } else {
+                    return Err(make_err(
+                        "eq_congruent premise must be an equality `(= ...)` or negated equality `(not (= ...))`",
                     ));
                 }
             }
             if step.is_empty_clause() {
-                if premise_steps.len() < 2 {
+                if premise_steps.len() < 2 || pos_eqs.is_empty() || neg_eqs.is_empty() {
                     return Err(make_err(
-                        "eq_congruent deriving empty clause requires at least 2 premises",
+                        "eq_congruent deriving empty clause requires positive equalities contradicting a negated equality",
+                    ));
+                }
+                let contradicts = neg_eqs
+                    .iter()
+                    .any(|&(dl, dr)| terms_equal_or_congruent(&pos_eqs, dl, dr));
+                if !contradicts {
+                    return Err(make_err(
+                        "eq_congruent empty clause conclusion is not structurally justified by equality premises",
                     ));
                 }
             } else {
+                if !neg_eqs.is_empty() {
+                    return Err(make_err(
+                        "eq_congruent deriving a positive equality requires positive equality premises",
+                    ));
+                }
                 let Some(concl) = step.clause.first() else {
                     return Err(make_err("eq_congruent conclusion missing"));
                 };
-                if step.clause.len() != 1
-                    || !concl.trim().starts_with("(=")
-                    || !concl.trim().ends_with(')')
-                {
+                if step.clause.len() != 1 {
                     return Err(make_err(
                         "eq_congruent non-empty conclusion must be a single equality `(= ...)`",
+                    ));
+                }
+                let Some((c_lhs, c_rhs)) = parse_equality(concl.trim()) else {
+                    return Err(make_err(
+                        "eq_congruent non-empty conclusion must be a balanced binary equality `(= lhs rhs)`",
+                    ));
+                };
+                if !terms_equal_or_congruent(&pos_eqs, c_lhs, c_rhs) {
+                    return Err(make_err(
+                        "eq_congruent conclusion terms are not structurally related by premise equalities",
                     ));
                 }
             }
@@ -1161,12 +1552,117 @@ mod tests {
             panic!("expected Unsat with synthesized Alethe proof");
         };
 
-        let Ok(frame) = translate_alethe_str(&proof_text, true) else {
-            panic!("synthesized Alethe proof must translate cleanly");
+        // Raw label-only stub without arithmetic formulas or positive Farkas :args must be rejected.
+        assert!(matches!(
+            translate_alethe_str(&proof_text, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::LiaGeneric,
+                ..
+            })
+        ));
+
+        // Grounded Alethe LIA proof with explicit arithmetic comparisons and positive :args translates cleanly.
+        let grounded_proof = "(assume h0 (>= amount 100))
+(assume h1 (<= amount 20))
+(step t1 (cl) :rule lia_generic :premises (h0 h1) :args (1 1))
+";
+        let Ok(frame) = translate_alethe_str(grounded_proof, true) else {
+            panic!("grounded Alethe LIA proof must translate cleanly");
         };
         assert_eq!(frame.magic, *b"GFC1");
         assert_eq!(frame.version, 2);
         assert_eq!(frame.step_opcodes, vec![OPCODE_FARKAS, OPCODE_EMPTY_CLAUSE]);
         assert!(verify_gfc1_proof_frame(&frame, true).is_ok());
+    }
+
+    #[test]
+    fn wall2_rejects_unsound_resolution_lia_eq_and_unbalanced_strip_not() {
+        // strip_not rejects unbalanced parens and multi-arg not
+        assert_eq!(strip_not("(not p)"), Some("p"));
+        assert_eq!(strip_not("(not (>= x 10))"), Some("(>= x 10)"));
+        assert_eq!(strip_not("(not p) (q)"), None);
+        assert_eq!(strip_not("(not a b)"), None);
+        assert_eq!(strip_not("(not (a) (b))"), None);
+
+        // Resolution rejects dropping remaining literal to derive (cl)
+        let res_drop_to_empty = "(assume h0 (and p q))
+(step t0 (cl p) :rule and_elim :premises (h0))
+(step t1 (cl p r) :rule or_intro :premises (t0))
+(assume h1 (not p))
+(step t2 (cl) :rule resolution :premises (t1 h1))
+";
+        assert!(matches!(
+            translate_alethe_str(res_drop_to_empty, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::Resolution,
+                ..
+            })
+        ));
+
+        // Resolution rejects dropping literal without complementary pivot
+        let res_no_pivot = "(assume h0 p)
+(assume h1 q)
+(step t1 (cl p) :rule resolution :premises (h0 h1))
+(assume h2 (not p))
+(step t2 (cl) :rule resolution :premises (t1 h2))
+";
+        assert!(matches!(
+            translate_alethe_str(res_no_pivot, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::Resolution,
+                ..
+            })
+        ));
+
+        // LiaGeneric rejects non-arithmetic atom forgery and missing/zero/negative :args
+        let lia_forged_atoms = "(assume h0 p)
+(assume h1 q)
+(step t1 (cl) :rule lia_generic :premises (h0 h1) :args (1 1))
+";
+        assert!(matches!(
+            translate_alethe_str(lia_forged_atoms, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::LiaGeneric,
+                ..
+            })
+        ));
+
+        let lia_missing_args = "(assume h0 (>= x 10))
+(assume h1 (<= x 5))
+(step t1 (cl) :rule lia_generic :premises (h0 h1))
+";
+        assert!(matches!(
+            translate_alethe_str(lia_missing_args, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::LiaGeneric,
+                ..
+            })
+        ));
+
+        let lia_zero_coeff = "(assume h0 (>= x 10))
+(assume h1 (<= x 5))
+(step t1 (cl) :rule lia_generic :premises (h0 h1) :args (1 0))
+";
+        assert!(matches!(
+            translate_alethe_str(lia_zero_coeff, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::LiaGeneric,
+                ..
+            })
+        ));
+
+        // EqCongruent rejects unrelated conclusion terms
+        let eq_unrelated = "(assume h0 (= a b))
+(step t1 (cl (= (f x) (f y))) :rule eq_congruent :premises (h0))
+(assume h1 (not (= (f x) (f y))))
+(step t2 (cl) :rule resolution :premises (t1 h1))
+";
+        assert!(matches!(
+            translate_alethe_str(eq_unrelated, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::EqCongruent,
+                ..
+            })
+        ));
     }
 }

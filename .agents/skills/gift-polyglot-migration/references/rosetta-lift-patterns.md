@@ -7,10 +7,10 @@
 | 概念类别 | Rust | Go | TypeScript | Python | C / C++ | Gift P-1 等价写法 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **数据结构 / 记录** | `struct Foo { ... }` | `type Foo struct { ... }` | `interface Foo { ... }` | `@dataclass class Foo:` | `struct Foo { ... };` | `type Foo { ... }` |
-| **和类型 / 枚举** | `enum E { A(i64), B }` | 接口 + 结构体变体 | 判别联合 `type E = ...` | `Union[A, B]` / `Enum` | `enum` + tagged `union` | `type E { A(Int) \| B }` |
+| **和类型 / 枚举** | `enum E { A(i64), B }` | 接口 + 结构体变体 | 判别联合 `type E = ...` | `Union[A, B]` / `Enum` | `enum` + tagged `union` | `type E = \| A(Int) \| B` |
 | **函数声明** | `fn f(x: T) -> R` | `func f(x T) R` | `function f(x: T): R` | `def f(x: T) -> R:` | `R f(T x)` | `fn f(x: T) -> R { ... }` |
 | **私有可见性** | 默认私有 / `pub` 公开 | 首字母小写私有 | `private` / 未 `export` | `_helper` 约定 | `static` 内部链接 | 前导下划线 `_name`（默认公开，无 `pub`） |
-| **不可变绑定** | `let x = expr;` | `x := expr` | `const x = expr;` | `x = expr` | `const T x = expr;` | `x = expr`（或 `bind` 解构，无 `let`/`var` 与 `;`） |
+| **不可变绑定** | `let x = expr;` | `x := expr` | `const x = expr;` | `x = expr` | `const T x = expr;` | `bind x = expr`（无 `let`/`var` 与 `;`） |
 | **状态跃迁** | `state.x = v;` / `+=` | `s.x = v` / `+=` | `s.x = v;` | `s.x = v` | `s->x = v;` | 严格 `LValue` 限定的 `<-`、`+=`、`-=` |
 | **条件分支** | `if c { a } else { b }` | `if c { ... } else { ... }` | `if (c) { ... } else { ... }` | `if c: ... else: ...` | `if (c) { ... } else { ... }` | `when c { a } else { b }` |
 | **前置守卫早退** | `if !c { return Err(e); }` | `if !c { return err }` | `if (!c) return err;` | `if not c: raise/return` | `if (!c) return -1;` | `check c else { fail(e) }` |

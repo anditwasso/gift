@@ -58,7 +58,7 @@
               GIFT_VERSION = "0.1.0";
               RUST_BACKTRACE = "1";
               CARGO_TERM_COLOR = "always";
-              LEAN_TOOLCHAIN = "leanprover/lean4:v4.36.0";
+              ELAN_TOOLCHAIN = "leanprover/lean4:v4.36.0";
             };
 
             shellHook = ''

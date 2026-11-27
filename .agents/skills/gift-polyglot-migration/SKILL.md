@@ -1,11 +1,12 @@
 ---
 name: gift-polyglot-migration
-description: 在 Gift 单仓中将外部多语言仓库（Rust、Go、TypeScript、Python、C/C++）渐进迁移至 Gift P-1 表层语法时加载本技能；覆盖 lift-repo、compare-repo、remap-trace、holes-triage、sync-upstream 五大工作流、诚实边界声明、decide("LIFT-HOLE ...") 分批收敛闭环与影子差分对拍。严禁用于从零编写原生 Gift 代码、修改编译器内核、编写 Lean 4 证明或执行发布审计打包。
+description: 在 Gift 单仓中将外部多语言仓库（Rust、Go、TypeScript、Python、C/C++）渐进迁移至 Gift P-1 表层语法时加载本技能；覆盖 lift-repo、compare-repo、remap-trace、holes-triage、sync-upstream 五大工作流、诚实边界声明、decide("LIFT-HOLE ...") / decide("INCIDENT-...") 分批收敛闭环与影子差分对拍。严禁用于从零编写原生 Gift 代码、修改编译器内核、编写 Lean 4 证明或执行发布审计打包。
+compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkout. Do not invoke cargo, rustc, lean, or lake.
 ---
 
 # Gift 跨语言存量仓库迁移与语义提升工作流
 
-本技能指导 AI 代理与工程师以**诚实边界、零静默丢弃、分批可审计收敛**的方式，将外部存量 Rust、Go、TypeScript、Python 或 C/C++ 代码库渐进迁移至 Gift P-1 22 词表层语法。文中「必须（MUST）」「严禁（MUST NOT）」「应当（SHOULD）」按 RFC 2119 解释，规范锚点为 [`docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](../../../docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md)（`SPEC-LIFT-01`）与 [`docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../../../docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md)（`R-FORMAL-06`）。
+本技能指导 AI 代理与工程师以**诚实边界、零静默丢弃、分批可审计收敛**的方式，将外部存量 Rust、Go、TypeScript、Python 或 C/C++ 代码库渐进迁移至 Gift P-1 22 词表层语法。文中「必须（MUST）」「严禁（MUST NOT）」「应当（SHOULD）」按 RFC 2119 解释，规范锚点为 [`docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](../../../docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md)（`SPEC-LIFT-01`）、[`docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../../../docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）与 [`docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../../../docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md)（`R-FORMAL-06`）。
 
 ## 1. 适用范围与负向排除
 
@@ -13,13 +14,13 @@ description: 在 Gift 单仓中将外部多语言仓库（Rust、Go、TypeScript
 - 对外部 Rust、Go、TypeScript、Python、C/C++ 仓库执行 Zone A/B/C 静态扫描与 `.gift` 骨架提升（`giftc lift-repo`）。
 - 构建或评估旧实现与 Gift/Rust-0 候选实现的双轨影子差分语料与记分卡（`giftc compare-repo`）。
 - 将 Rust-0 panic 堆栈或折叠火焰图通过双向 SourceMap 回映至 `.gift` 源码跨度（`giftc remap-trace`）。
-- 对提升产物或 `gift-lift.lock.json` 中的 `decide("LIFT-HOLE ...")` 未决空洞执行分层分批收敛（`giftc holes-triage` 与本技能脚本 `scripts/triage_lift_holes.py`）。
+- 对提升产物或 `gift-lift.lock.json` 中的 `decide("LIFT-HOLE ...")` 与 Stage 4 回写的 `decide("INCIDENT-...")` 未决空洞执行分层分批收敛（`giftc holes-triage` 与本技能脚本 `scripts/triage_lift_holes.py`）。
 - 在上游原仓持续演进时执行符号级三路同步与冲突降级（`giftc sync-upstream`）。
 
 ### 1.2 负向排除（严禁触发本技能的场景）
-- **从零编写原生 Gift 领域程序或示例**：应使用语言作者技能，不走语义提升器路径。
-- **修改 `crates/` 编译器前端、Wall 2 验证器或运行时源码**：应使用编译器开发技能。
-- **编写或修复 `proofs/lean4/` 形式化定理**：应使用 Lean 4 证明技能。
+- **从零编写原生 Gift 领域程序或 `tests/ui/fail/` 负向固件**：应使用 `gift-author`，不走语义提升器路径。
+- **修改 `crates/` 编译器前端、Wall 2 验证器或运行时源码**：应使用 `gift-compiler-tcb`。
+- **编写或修复 `proofs/lean4/` 形式化定理**：应使用 `gift-formal-proofs`。
 - **修订 `docs/spec/`、`docs/adr/` 或同步 SSOT 指标**：应使用 `gift-ssot-docs`。
 - **执行发版预检、SPDX 审计或双版本 ZIP 打包**：应使用 `gift-release-audit`。
 
@@ -28,11 +29,11 @@ description: 在 Gift 单仓中将外部多语言仓库（Rust、Go、TypeScript
 执行任何跨语言迁移前，必须向调用方与审计记录明确以下不可逾越的物理与数学边界：
 
 1. **`v0.1.0` 前端定性**：当前 `giftc lift-repo` 底层为**无外部编译器依赖的 Tier 1 词法/结构原型**，不执行宏展开、完整静态类型推导、trait/接口方法解析、跨编译单元绑定或指针别名分析。**严禁**宣称其为语义等价自动编译器或无损反编译器。
-2. **四层能力与证据格单调性（`Proven > Dst > Trust`）**：
-   - **Tier 0（确定性精确提升）**：纯值域确定性子集 + 生产级前端 + `0` 未闭合洞 + `giftc check` 与 Wall 2 核验 $\to$ `Proven`（允许 `--release`）。
-   - **Tier 1（类型引导保守提升）**：生成 P-1 `.gift` 骨架 + 显式 `decide("LIFT-HOLE ...")` 洞 $\to$ `UnverifiedHole`（**强制阻断 `--release`**）。
-   - **Tier 2（AI 迭代合成 + 双轨影子对拍）**：旧实现 vs Gift/Rust-0 候选在影子语料上对拍（`ExactMatch` / `StaticDefectCatch` / `BehavioralDivergence`）$\to$ `Dst`（**严禁将有限语料 100% 通过率伪升为 `Proven`**）。
-   - **Tier 3（永久 Zone C FFI 不可提升区）**：`asm!`、自定义分配器、UB 依赖 C/C++、C-ABI 原生扩展、动态 `eval`/元类 $\to$ `Trust`（保留薄原语言实现，仅生成 `port` 契约与 `FfiErrorCode` 防火墙垫片）。
+2. **四层能力与统一证据格单调性（`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`）**：
+   - **Tier 0（确定性精确提升）**：纯值域确定性子集 + 生产级前端 + `0` 未闭合洞 + `giftc check` 与 Wall 2 核验 $\to$ `Proven`（Zone A 最低准入底线，允许 `--release`）。
+   - **Tier 1（类型引导保守提升）**：生成 P-1 `.gift` 骨架 + 显式 `decide("LIFT-HOLE ...")` 洞 $\to$ `Draft`（**全区强制阻断 `--release` 与 `giftc evidence-gate`**）。
+   - **Tier 2（AI 迭代合成 + 双轨影子对拍）**：旧实现 vs Gift/Rust-0 候选在影子语料上对拍（`ExactMatch` / `StaticDefectCatch` / `BehavioralDivergence`）$\to$ `Dst`（Zone B 最低准入底线；**严禁将有限语料 100% 通过率伪升为 `Proven`**，违者报 `E-VER-PROOF-LAUNDERING`）。
+   - **Tier 3（永久 Zone C FFI 不可提升区）**：`asm!`、自定义分配器、UB 依赖 C/C++、C-ABI 原生扩展、动态 `eval`/元类 $\to$ `Guarded`（Zone C 最低准入底线；保留薄原语言实现，仅生成 `port` 契约、`Untrusted<T>` 边界校验与 `FfiErrorCode` 防火墙垫片）。
 3. **不可自动证明边界**：受 Rice 定理、C/C++ 未定义行为（UB）、IEEE-754 浮点非结合性及外部并发/网络副作用限制，影子对拍仅具备**反驳完备性**（捕获任意 `BehavioralDivergence` 即证不等价），绝不构成全输入空间等价证明。
 4. **不可信仓库零代码执行安全契约（CWE-22 / `O_NOFOLLOW` / DoS）**：
    - 严禁执行目标仓库的 `build.rs`、过程宏、`setup.py`、`postinstall` 或任意外部构建脚本。
@@ -60,10 +61,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/gift-polyglot-migration/scripts
 giftc holes-triage <holes_json> --top 20 --json
 ```
 **分批收敛闭环纪律**：
-1. **Batch 1（Zone A 纯核心优先）**：先闭合无副作用的纯领域算法、不变量与状态机空洞，最快获取 `VerifiedPure`（`Proven`）基线。
-2. **Batch 2（Zone B 效应与编排边界）**：收敛 `port` 签名、`within d` 超时、`Outcome<T, E>` 恢复格与显式错误传播，闭合后进入双轨影子对拍（`ShadowChecked` / `Dst`）。
-3. **Batch 3（Zone C 永久隔离确认）**：将 `unsafe`/FFI/`asm!`/动态反射显式定界为 `port` + `FfiErrorCode` 垫片并登记至 TCB 清单（`Trust`），不强行提升。
-4. 每闭合一个批次，必须对照 `references/rosetta-lift-patterns.md` 检查是否违反 P-1 22 词零重载约束（禁 `;`/`/*`/`@`/`?.`、禁 `let`/`var`/`if`/`while`/`return`/`as`）。
+1. **Batch 1（Zone A 纯核心优先）**：先闭合无副作用的纯领域算法、不变量与状态机空洞，最快达到 `Proven` 基线。
+2. **Batch 2（Zone B 效应与编排边界）**：收敛 `port` 签名、`within d` 超时、`Outcome<T, E>` 恢复格与显式错误传播，闭合后进入双轨影子对拍（`Dst`）。
+3. **Batch 3（Zone C 永久隔离确认）**：将 `unsafe`/FFI/`asm!`/动态反射显式定界为 `port` + `Untrusted<T>` + `FfiErrorCode` 垫片并登记至 TCB 清单（`Guarded`），不强行提升。
+4. 每闭合一个批次，必须对照 `references/rosetta-lift-patterns.md` 检查是否违反 P-1 22 词零重载约束（禁 `;`/`/*`/`@`/`?.`、禁 `let`/`var`/`if`/`while`/`return`/`as`；和类型用 `type E = | A(Int) | B`，绑定用 `bind x = expr`）。
 
 ### 3.3 阶段 3：双轨影子差分对拍（`compare-repo`）
 按 `assets/shadow-corpus.schema.json` 构造差分语料 JSON（含 `project_name`、`cases`、`metrics`），执行：
@@ -81,14 +82,22 @@ giftc remap-trace --map <sourcemap.json> --flamegraph <folded_stacks.txt>
 ```
 
 ### 3.5 阶段 5：上游演进三路同步（`sync-upstream`）
-上游原仓合入新提交后，按 `(base_upstream_hash, current_upstream_hash, local_gift_hash)` 执行符号级三路合并：
+上游原仓合入新提交后，按 `GiftLiftLockfile`（`rel_path`/`symbol`/`upstream_ast_hash`/`base_gift_hash`/`resolved_holes`）执行符号级三路合并：
 ```bash
 giftc sync-upstream <sync_manifest_json> --out-lock <gift-lift.lock.json> --json
 ```
-- 上游与本地同时变更的符号必标为 `UpstreamConflict`，自动降级为 `UnverifiedHole` 并吊销旧有 `VerifiedPure`/`ShadowChecked` 认证；必须重新进入阶段 2–3 收敛并重新核验。
+- 上游与本地同时变更的符号必触发 `E-SYNC-CONFLICT`，自动降级为 `Draft` 并吊销旧有 `Proven`/`Dst` 认证；必须重新进入阶段 2–3 收敛并通过 `giftc evidence-gate` 重新核验。
 
 ## 4. 随附资源索引
 
-- **离线空洞分诊脚本**：`scripts/triage_lift_holes.py`（纯 Python 标准库，支持 `.gift` 目录与 `gift-lift.lock.json`，按 Zone A/B/C 与文件聚合输出 JSON/Markdown 收敛批次）。
+- **离线空洞分诊脚本**：`scripts/triage_lift_holes.py`（纯 Python 标准库，支持 `.gift` 目录与真实 `GiftLiftLockfile` JSON，按 Zone A/B/C 与文件聚合输出 JSON/Markdown 收敛批次）。
 - **五语言等价映射与防静默丢弃清单**：`references/rosetta-lift-patterns.md`。
 - **影子差分语料 Schema**：`assets/shadow-corpus.schema.json`。
+
+## Gotchas
+
+- **锁文件真实字段**：`gift-lift.lock.json` 由 `GiftLiftLockfile` / `LiftLockSymbol` 序列化，键为 `rel_path::symbol`，字段为 `rel_path`、`symbol`、`upstream_ast_hash`、`base_gift_hash`、`resolved_holes`；切勿假设不存在的 `honesty_label` 或 `gift_path` 字段。
+- **单行注释误报**：扫描 `.gift` 源码时必须先剥离字符串字面量外的 `//` 注释，避免注释示例中的 `decide("LIFT-HOLE ...")` 污染待收敛批次。
+- **词边界分区分类**：Zone B/C 信号词（如 `ub`/`io`/`db`）必须使用 `\b` 词边界正则匹配，避免 `public`/`function`/`feedback` 产生误判。
+- **Stage 4 事故空洞**：运行态 `giftc feedback-ingest` 回写的 `decide("INCIDENT-...")` 同样将模块锁定为 `Draft`，必须与 `LIFT-HOLE` 一并分诊收敛。
+- **禁止执行编译与证明工具**：在受限沙盒中严禁调用 `cargo`、`rustc`、`lean`、`lake` 或目标仓库中的任何构建脚本。

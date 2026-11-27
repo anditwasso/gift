@@ -24,22 +24,78 @@ use gift_v1_frontend::p1_multitarget_codegen::{
     emit_p1_nostd_embedded, emit_p1_polyglot_sdks, emit_p1_wasm_wit_component,
 };
 use gift_v1_frontend::p1_proof_erasure_layout::build_p1_proof_erasure_and_layout;
+use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
 use gift_v1_frontend::spine_stage5_verify::P1VerificationCertificate;
 use serde::Serialize;
 
 const DEFAULT_MANIFEST_PATH: &str = "gift.toml";
 const DEFAULT_COMPOSE_OUT_DIR: &str = ".gift-build";
 
-fn emit_json<T: Serialize>(value: &T) -> i32 {
-    match serde_json::to_string_pretty(value) {
+#[derive(Debug, Serialize)]
+struct CliErrorPayload {
+    input_path: Option<String>,
+    errors: Vec<String>,
+}
+
+fn args_request_json(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == "--json")
+}
+
+fn emit_json_envelope<T: Serialize>(
+    command: &str,
+    ok: bool,
+    value: &T,
+    diagnostics: Vec<CliDiagnosticEntry>,
+    exit_code: GiftExitCode,
+) -> i32 {
+    let envelope = if ok {
+        GiftCliJsonEnvelope::ok_json(command, value)
+    } else {
+        GiftCliJsonEnvelope::err_json(command, value, diagnostics)
+    };
+    match envelope.to_pretty_json() {
         Ok(rendered) => {
             println!("{rendered}");
-            0
+            exit_code.as_i32()
         }
         Err(err) => {
-            eprintln!("E-CLI-JSON: failed to serialize command output: {err}");
-            1
+            eprintln!("E-CLI-JSON: failed to serialize `{command}` envelope: {err}");
+            GiftExitCode::UsageOrIo.as_i32()
         }
+    }
+}
+
+fn emit_cli_error(
+    command: &str,
+    json: bool,
+    input_path: Option<String>,
+    code: &str,
+    err: String,
+    exit_code: GiftExitCode,
+) -> i32 {
+    emit_cli_errors(command, json, input_path, code, vec![err], exit_code)
+}
+
+fn emit_cli_errors(
+    command: &str,
+    json: bool,
+    input_path: Option<String>,
+    code: &str,
+    errors: Vec<String>,
+    exit_code: GiftExitCode,
+) -> i32 {
+    if json {
+        let diagnostics: Vec<CliDiagnosticEntry> = errors
+            .iter()
+            .map(|msg| CliDiagnosticEntry::new(code, "error", msg.clone()))
+            .collect();
+        let payload = CliErrorPayload { input_path, errors };
+        emit_json_envelope(command, false, &payload, diagnostics, exit_code)
+    } else {
+        for msg in &errors {
+            eprintln!("{msg}");
+        }
+        exit_code.as_i32()
     }
 }
 
@@ -47,13 +103,16 @@ fn read_p1_input(
     cmd_name: &str,
     inline_src: Option<String>,
     file_path: Option<PathBuf>,
-) -> Result<(String, String), i32> {
+) -> Result<(String, String), (Option<String>, &'static str, String)> {
     if let Some(src) = inline_src {
         return Ok(("inline_p1".to_owned(), src));
     }
     let Some(path) = file_path else {
-        eprintln!("{cmd_name}: missing <file.gift> or --inline <source>");
-        return Err(2);
+        return Err((
+            None,
+            "E-CLI-USAGE",
+            format!("{cmd_name}: missing <file.gift> or --inline <source>"),
+        ));
     };
     let stem = path
         .file_stem()
@@ -63,10 +122,11 @@ fn read_p1_input(
         .to_owned();
     match fs::read_to_string(&path) {
         Ok(content) => Ok((stem, content)),
-        Err(err) => {
-            eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
-            Err(2)
-        }
+        Err(err) => Err((
+            Some(path.display().to_string()),
+            "E-IO-READ",
+            format!("E-IO-READ: failed to read `{}`: {err}", path.display()),
+        )),
     }
 }
 
@@ -163,8 +223,8 @@ fn parse_gift_manifest_file(
         if line.is_empty() {
             continue;
         }
-        if line.starts_with('[') && line.ends_with(']') {
-            section = line[1..line.len() - 1].trim().to_owned();
+        if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            section = inner.trim().to_owned();
             continue;
         }
         let Some((k, v)) = line.split_once('=') else {
@@ -212,78 +272,119 @@ fn parse_gift_manifest_file(
 /// Validates `gift.toml` via `gift_ops::composition_root_gen` and emits
 /// `.gift-build/Cargo.toml` + `src/host_bind.rs`.
 pub fn cmd_compose_root(args: &[String]) -> i32 {
+    let want_json = args_request_json(args);
     let mut json = false;
     let mut manifest_path: Option<PathBuf> = None;
     let mut out_dir = PathBuf::from(DEFAULT_COMPOSE_OUT_DIR);
     let mut profile_override: Option<TargetProfile> = None;
 
     let mut i = 0usize;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 println!(
                     "USAGE: giftc compose-root [<gift.toml>] [--manifest <gift.toml>] [--profile server|wasm|embedded|dst] [--out <dir> | -o <dir>] [--json]"
                 );
-                return 0;
+                return GiftExitCode::Ok.as_i32();
             }
             "--json" => {
                 json = true;
-                i += 1;
+                i = i.saturating_add(1);
             }
             "--manifest" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("compose-root: missing path after --manifest");
-                    return 2;
+                let Some(val) = args.get(i.saturating_add(1)) else {
+                    return emit_cli_error(
+                        "compose-root",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        "compose-root: missing path after --manifest".to_owned(),
+                        GiftExitCode::UsageOrIo,
+                    );
                 };
                 manifest_path = Some(PathBuf::from(val));
-                i += 2;
+                i = i.saturating_add(2);
             }
             "--profile" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("compose-root: missing value after --profile");
-                    return 2;
+                let Some(val) = args.get(i.saturating_add(1)) else {
+                    return emit_cli_error(
+                        "compose-root",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        "compose-root: missing value after --profile".to_owned(),
+                        GiftExitCode::UsageOrIo,
+                    );
                 };
                 match parse_target_profile(val) {
                     Ok(p) => profile_override = Some(p),
                     Err(err) => {
-                        eprintln!("compose-root: {err}");
-                        return 2;
+                        return emit_cli_error(
+                            "compose-root",
+                            want_json,
+                            None,
+                            "E-CLI-USAGE",
+                            format!("compose-root: {err}"),
+                            GiftExitCode::UsageOrIo,
+                        );
                     }
                 }
-                i += 2;
+                i = i.saturating_add(2);
             }
             "--out" | "-o" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("compose-root: missing directory after `{}`", args[i]);
-                    return 2;
+                let Some(val) = args.get(i.saturating_add(1)) else {
+                    return emit_cli_error(
+                        "compose-root",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        format!("compose-root: missing directory after `{arg}`"),
+                        GiftExitCode::UsageOrIo,
+                    );
                 };
                 out_dir = PathBuf::from(val);
-                i += 2;
+                i = i.saturating_add(2);
             }
             flag if flag.starts_with('-') => {
-                eprintln!("compose-root: unknown option `{flag}`");
-                return 2;
+                return emit_cli_error(
+                    "compose-root",
+                    want_json,
+                    None,
+                    "E-CLI-USAGE",
+                    format!("compose-root: unknown option `{flag}`"),
+                    GiftExitCode::UsageOrIo,
+                );
             }
             pos => {
                 if manifest_path.is_some() {
-                    eprintln!("compose-root: unexpected extra argument `{pos}`");
-                    return 2;
+                    return emit_cli_error(
+                        "compose-root",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        format!("compose-root: unexpected extra argument `{pos}`"),
+                        GiftExitCode::UsageOrIo,
+                    );
                 }
                 manifest_path = Some(PathBuf::from(pos));
-                i += 1;
+                i = i.saturating_add(1);
             }
         }
     }
 
     let manifest_file = manifest_path.unwrap_or_else(|| PathBuf::from(DEFAULT_MANIFEST_PATH));
+    let manifest_display = manifest_file.display().to_string();
     let raw_manifest = match fs::read_to_string(&manifest_file) {
         Ok(content) => content,
         Err(err) => {
-            eprintln!(
-                "E-IO-READ: failed to read `{}`: {err}",
-                manifest_file.display()
+            return emit_cli_error(
+                "compose-root",
+                json,
+                Some(manifest_display),
+                "E-IO-READ",
+                format!("E-IO-READ: failed to read `{}`: {err}", manifest_file.display()),
+                GiftExitCode::UsageOrIo,
             );
-            return 2;
         }
     };
 
@@ -291,16 +392,26 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
     {
         Ok(pair) => pair,
         Err(err) => {
-            eprintln!("{err}");
-            return 1;
+            return emit_cli_error(
+                "compose-root",
+                json,
+                Some(manifest_display),
+                "E-MANIFEST-PARSE",
+                err,
+                GiftExitCode::Failure,
+            );
         }
     };
 
     if let Err(errs) = verify_port_coherence(&manifest, &required_ports) {
         let rendered: Vec<String> = errs.iter().map(|e| format!("{e}")).collect();
+        let diagnostics: Vec<CliDiagnosticEntry> = rendered
+            .iter()
+            .map(|msg| CliDiagnosticEntry::new("E-COMPOSE-COHERENCE", "error", msg.clone()))
+            .collect();
         let summary = ComposeRootSummary {
             ok: false,
-            manifest_path: manifest_file.display().to_string(),
+            manifest_path: manifest_display,
             package_name: manifest.package_name.clone(),
             version: manifest.version.clone(),
             profile: manifest.profile.as_str().to_owned(),
@@ -314,22 +425,35 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
             errors: rendered,
         };
         if json {
-            let _ = emit_json(&summary);
-        } else {
-            for err in &summary.errors {
-                eprintln!("E-COMPOSE-COHERENCE: {err}");
-            }
+            return emit_json_envelope(
+                "compose-root",
+                false,
+                &summary,
+                diagnostics,
+                GiftExitCode::Failure,
+            );
         }
-        return 1;
+        for err in &summary.errors {
+            eprintln!("E-COMPOSE-COHERENCE: {err}");
+        }
+        return GiftExitCode::Failure.as_i32();
     }
 
     let generated = match generate_hidden_cargo_workspace(&manifest, &required_ports) {
         Ok(out) => out,
         Err(errs) => {
-            for err in errs {
-                eprintln!("E-COMPOSE-GEN: {err}");
-            }
-            return 1;
+            let messages: Vec<String> = errs
+                .into_iter()
+                .map(|err| format!("E-COMPOSE-GEN: {err}"))
+                .collect();
+            return emit_cli_errors(
+                "compose-root",
+                json,
+                Some(manifest_display),
+                "E-COMPOSE-GEN",
+                messages,
+                GiftExitCode::Failure,
+            );
         }
     };
 
@@ -337,17 +461,29 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
     let host_bind_path = out_dir.join("src").join("host_bind.rs");
 
     if let Err(err) = write_artifact_file(&cargo_toml_path, &generated.cargo_toml) {
-        eprintln!("{err}");
-        return 2;
+        return emit_cli_error(
+            "compose-root",
+            json,
+            Some(cargo_toml_path.display().to_string()),
+            "E-IO-WRITE",
+            err,
+            GiftExitCode::UsageOrIo,
+        );
     }
     if let Err(err) = write_artifact_file(&host_bind_path, &generated.host_bind_rs) {
-        eprintln!("{err}");
-        return 2;
+        return emit_cli_error(
+            "compose-root",
+            json,
+            Some(host_bind_path.display().to_string()),
+            "E-IO-WRITE",
+            err,
+            GiftExitCode::UsageOrIo,
+        );
     }
 
     let summary = ComposeRootSummary {
         ok: true,
-        manifest_path: manifest_file.display().to_string(),
+        manifest_path: manifest_display,
         package_name: manifest.package_name,
         version: manifest.version,
         profile: generated.profile.as_str().to_owned(),
@@ -362,7 +498,13 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
     };
 
     if json {
-        return emit_json(&summary);
+        return emit_json_envelope(
+            "compose-root",
+            true,
+            &summary,
+            Vec::new(),
+            GiftExitCode::Ok,
+        );
     }
 
     println!(
@@ -375,7 +517,7 @@ pub fn cmd_compose_root(args: &[String]) -> i32 {
         summary.host_bind_bytes,
         summary.content_blake3
     );
-    0
+    GiftExitCode::Ok.as_i32()
 }
 
 // ============================================================================
@@ -405,77 +547,128 @@ struct EmitTargetsSummary {
 /// Emits `#![no_std]`, Wasm `.wit`, and TypeScript/Python/Go SDK artifacts in one pass
 /// via `gift_v1_frontend::p1_multitarget_codegen`.
 pub fn cmd_emit_targets(args: &[String]) -> i32 {
+    let want_json = args_request_json(args);
     let mut json = false;
     let mut inline_src: Option<String> = None;
     let mut file_path: Option<PathBuf> = None;
     let mut out_dir: Option<PathBuf> = None;
 
     let mut i = 0usize;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 println!(
                     "USAGE: giftc emit-targets <file.gift> [--out <dir> | -o <dir>] [--json] | giftc emit-targets --inline <source> [--out <dir> | -o <dir>] [--json]"
                 );
-                return 0;
+                return GiftExitCode::Ok.as_i32();
             }
             "--json" => {
                 json = true;
-                i += 1;
+                i = i.saturating_add(1);
             }
             "--inline" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("emit-targets: missing source string after --inline");
-                    return 2;
+                let Some(val) = args.get(i.saturating_add(1)) else {
+                    return emit_cli_error(
+                        "emit-targets",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        "emit-targets: missing source string after --inline".to_owned(),
+                        GiftExitCode::UsageOrIo,
+                    );
                 };
                 inline_src = Some(val.clone());
-                i += 2;
+                i = i.saturating_add(2);
             }
             "--out" | "-o" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("emit-targets: missing directory after `{}`", args[i]);
-                    return 2;
+                let Some(val) = args.get(i.saturating_add(1)) else {
+                    return emit_cli_error(
+                        "emit-targets",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        format!("emit-targets: missing directory after `{arg}`"),
+                        GiftExitCode::UsageOrIo,
+                    );
                 };
                 out_dir = Some(PathBuf::from(val));
-                i += 2;
+                i = i.saturating_add(2);
             }
             flag if flag.starts_with('-') => {
-                eprintln!("emit-targets: unknown option `{flag}`");
-                return 2;
+                return emit_cli_error(
+                    "emit-targets",
+                    want_json,
+                    None,
+                    "E-CLI-USAGE",
+                    format!("emit-targets: unknown option `{flag}`"),
+                    GiftExitCode::UsageOrIo,
+                );
             }
             pos => {
                 if file_path.is_some() {
-                    eprintln!("emit-targets: unexpected extra argument `{pos}`");
-                    return 2;
+                    return emit_cli_error(
+                        "emit-targets",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        format!("emit-targets: unexpected extra argument `{pos}`"),
+                        GiftExitCode::UsageOrIo,
+                    );
                 }
                 file_path = Some(PathBuf::from(pos));
-                i += 1;
+                i = i.saturating_add(1);
             }
         }
     }
 
+    let input_display = file_path.as_ref().map(|p| p.display().to_string());
     let (module_name, source) = match read_p1_input("emit-targets", inline_src, file_path) {
         Ok(pair) => pair,
-        Err(code) => return code,
+        Err((path_opt, code, err)) => {
+            return emit_cli_error(
+                "emit-targets",
+                json,
+                path_opt,
+                code,
+                err,
+                GiftExitCode::UsageOrIo,
+            );
+        }
     };
 
     let frontend = P1CanonicalFrontend::new();
     let check_report = match frontend.check_p1_end_to_end(&module_name, &source) {
         Ok(r) => r,
         Err(errs) => {
-            for err in errs {
-                eprintln!("E-EMIT-TARGETS-CHECK: {err}");
-            }
-            return 1;
+            let messages: Vec<String> = errs
+                .into_iter()
+                .map(|err| format!("E-EMIT-TARGETS-CHECK: {err}"))
+                .collect();
+            return emit_cli_errors(
+                "emit-targets",
+                json,
+                input_display,
+                "E-EMIT-TARGETS-CHECK",
+                messages,
+                GiftExitCode::Failure,
+            );
         }
     };
     let program = match frontend.lower_p1_program(&source) {
         Ok(prog) => prog,
         Err(errs) => {
-            for err in errs {
-                eprintln!("E-EMIT-TARGETS-LOWER: {err}");
-            }
-            return 1;
+            let messages: Vec<String> = errs
+                .into_iter()
+                .map(|err| format!("E-EMIT-TARGETS-LOWER: {err}"))
+                .collect();
+            return emit_cli_errors(
+                "emit-targets",
+                json,
+                input_display,
+                "E-EMIT-TARGETS-LOWER",
+                messages,
+                GiftExitCode::Failure,
+            );
         }
     };
 
@@ -505,8 +698,14 @@ pub fn cmd_emit_targets(args: &[String]) -> i32 {
         ];
         for (target_path, content) in outputs {
             if let Err(err) = write_artifact_file(&target_path, content) {
-                eprintln!("{err}");
-                return 2;
+                return emit_cli_error(
+                    "emit-targets",
+                    json,
+                    Some(target_path.display().to_string()),
+                    "E-IO-WRITE",
+                    err,
+                    GiftExitCode::UsageOrIo,
+                );
             }
             written_files.push(target_path.display().to_string());
         }
@@ -532,30 +731,45 @@ pub fn cmd_emit_targets(args: &[String]) -> i32 {
         written_files,
     };
 
-    if json {
-        let code = emit_json(&summary);
-        if code != 0 {
-            return code;
-        }
+    let exit_code = if summary.ok {
+        GiftExitCode::Ok
     } else {
-        println!(
-            "emit-targets {}: module={} stack={}/{}B wit={} no_std={}B wit_src={}B ts={}B py={}B go={}B fp={} written={}",
-            if summary.ok { "ok" } else { "failed" },
-            summary.module,
-            summary.estimated_stack_bytes,
-            summary.stack_budget_bytes,
-            summary.wit_world,
-            summary.no_std_bytes,
-            summary.wasm_wit_bytes,
-            summary.ts_sdk_bytes,
-            summary.py_sdk_bytes,
-            summary.go_sdk_bytes,
-            summary.schema_fingerprint,
-            summary.written_files.len()
-        );
+        GiftExitCode::Failure
+    };
+
+    if json {
+        let diagnostics = if summary.ok {
+            Vec::new()
+        } else {
+            vec![CliDiagnosticEntry::new(
+                "E-NOSTD-STACK-BUDGET",
+                "error",
+                format!(
+                    "estimated stack {}B exceeds budget {}B",
+                    summary.estimated_stack_bytes, summary.stack_budget_bytes
+                ),
+            )]
+        };
+        return emit_json_envelope("emit-targets", summary.ok, &summary, diagnostics, exit_code);
     }
 
-    if summary.ok { 0 } else { 1 }
+    println!(
+        "emit-targets {}: module={} stack={}/{}B wit={} no_std={}B wit_src={}B ts={}B py={}B go={}B fp={} written={}",
+        if summary.ok { "ok" } else { "failed" },
+        summary.module,
+        summary.estimated_stack_bytes,
+        summary.stack_budget_bytes,
+        summary.wit_world,
+        summary.no_std_bytes,
+        summary.wasm_wit_bytes,
+        summary.ts_sdk_bytes,
+        summary.py_sdk_bytes,
+        summary.go_sdk_bytes,
+        summary.schema_fingerprint,
+        summary.written_files.len()
+    );
+
+    exit_code.as_i32()
 }
 
 // ============================================================================
@@ -582,6 +796,7 @@ struct ReplaySummary {
 /// Loads and deterministically rewinds/replays a `GFTREC01` production trace
 /// via `gift_runtime_ledger::gftrec01_replay`.
 pub fn cmd_replay(args: &[String]) -> i32 {
+    let want_json = args_request_json(args);
     let mut json = false;
     let mut trace_path: Option<PathBuf> = None;
     let mut seek_seq: Option<u64> = None;
@@ -589,77 +804,126 @@ pub fn cmd_replay(args: &[String]) -> i32 {
     let mut expected_digest: Option<String> = None;
 
     let mut i = 0usize;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 println!(
                     "USAGE: giftc replay <trace.gftrec01.json> [--seek <seq>] [--until-fault] [--verify-digest <sha256_hex>] [--json]"
                 );
-                return 0;
+                return GiftExitCode::Ok.as_i32();
             }
             "--json" => {
                 json = true;
-                i += 1;
+                i = i.saturating_add(1);
             }
             "--until-fault" => {
                 until_fault = true;
-                i += 1;
+                i = i.saturating_add(1);
             }
             "--seek" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("replay: missing sequence number after --seek");
-                    return 2;
+                let Some(val) = args.get(i.saturating_add(1)) else {
+                    return emit_cli_error(
+                        "replay",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        "replay: missing sequence number after --seek".to_owned(),
+                        GiftExitCode::UsageOrIo,
+                    );
                 };
                 match val.parse::<u64>() {
                     Ok(seq) => seek_seq = Some(seq),
                     Err(err) => {
-                        eprintln!("replay: invalid --seek `{val}`: {err}");
-                        return 2;
+                        return emit_cli_error(
+                            "replay",
+                            want_json,
+                            None,
+                            "E-CLI-USAGE",
+                            format!("replay: invalid --seek `{val}`: {err}"),
+                            GiftExitCode::UsageOrIo,
+                        );
                     }
                 }
-                i += 2;
+                i = i.saturating_add(2);
             }
             "--verify-digest" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("replay: missing SHA-256 hex digest after --verify-digest");
-                    return 2;
+                let Some(val) = args.get(i.saturating_add(1)) else {
+                    return emit_cli_error(
+                        "replay",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        "replay: missing SHA-256 hex digest after --verify-digest".to_owned(),
+                        GiftExitCode::UsageOrIo,
+                    );
                 };
                 expected_digest = Some(val.clone());
-                i += 2;
+                i = i.saturating_add(2);
             }
             flag if flag.starts_with('-') => {
-                eprintln!("replay: unknown option `{flag}`");
-                return 2;
+                return emit_cli_error(
+                    "replay",
+                    want_json,
+                    None,
+                    "E-CLI-USAGE",
+                    format!("replay: unknown option `{flag}`"),
+                    GiftExitCode::UsageOrIo,
+                );
             }
             pos => {
                 if trace_path.is_some() {
-                    eprintln!("replay: unexpected extra argument `{pos}`");
-                    return 2;
+                    return emit_cli_error(
+                        "replay",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        format!("replay: unexpected extra argument `{pos}`"),
+                        GiftExitCode::UsageOrIo,
+                    );
                 }
                 trace_path = Some(PathBuf::from(pos));
-                i += 1;
+                i = i.saturating_add(1);
             }
         }
     }
 
     let Some(path) = trace_path else {
-        eprintln!("replay: missing <trace.gftrec01.json> path");
-        return 2;
+        return emit_cli_error(
+            "replay",
+            json,
+            None,
+            "E-CLI-USAGE",
+            "replay: missing <trace.gftrec01.json> path".to_owned(),
+            GiftExitCode::UsageOrIo,
+        );
     };
 
+    let path_display = path.display().to_string();
     let raw = match fs::read_to_string(&path) {
         Ok(content) => content,
         Err(err) => {
-            eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
-            return 2;
+            return emit_cli_error(
+                "replay",
+                json,
+                Some(path_display),
+                "E-IO-READ",
+                format!("E-IO-READ: failed to read `{}`: {err}", path.display()),
+                GiftExitCode::UsageOrIo,
+            );
         }
     };
 
     let trace = match GftRec01Trace::from_deterministic_json_verified(&raw) {
         Ok(t) => t,
         Err(err) => {
-            eprintln!("E-GFTREC01-DECODE: {err}");
-            return 1;
+            return emit_cli_error(
+                "replay",
+                json,
+                Some(path_display),
+                "E-GFTREC01-DECODE",
+                format!("E-GFTREC01-DECODE: {err}"),
+                GiftExitCode::Failure,
+            );
         }
     };
 
@@ -667,15 +931,27 @@ pub fn cmd_replay(args: &[String]) -> i32 {
     let mut replayer = match TimeTravelReplayer::new(trace) {
         Ok(r) => r,
         Err(err) => {
-            eprintln!("E-GFTREC01-INIT: {err}");
-            return 1;
+            return emit_cli_error(
+                "replay",
+                json,
+                Some(path_display),
+                "E-GFTREC01-INIT",
+                format!("E-GFTREC01-INIT: {err}"),
+                GiftExitCode::Failure,
+            );
         }
     };
 
     if let Some(seq) = seek_seq {
         if let Err(err) = replayer.seek(seq) {
-            eprintln!("E-GFTREC01-SEEK: {err}");
-            return 1;
+            return emit_cli_error(
+                "replay",
+                json,
+                Some(path_display),
+                "E-GFTREC01-SEEK",
+                format!("E-GFTREC01-SEEK: {err}"),
+                GiftExitCode::Failure,
+            );
         }
     } else if until_fault {
         let _ = replayer.run_until_fault();
@@ -708,7 +984,7 @@ pub fn cmd_replay(args: &[String]) -> i32 {
     let ok = rewind_verified && digest_verified;
     let summary = ReplaySummary {
         ok,
-        trace_path: path.display().to_string(),
+        trace_path: path_display,
         seed,
         total_frames: replayer.total_frames(),
         cursor: forward_snap.cursor,
@@ -722,31 +998,46 @@ pub fn cmd_replay(args: &[String]) -> i32 {
         detail,
     };
 
-    if json {
-        let code = emit_json(&summary);
-        if code != 0 {
-            return code;
-        }
+    let exit_code = if summary.ok {
+        GiftExitCode::Ok
     } else {
-        println!(
-            "replay {}: trace={} seed={} cursor={}/{} clock={} completed={} faults={} rewind_ok={} sha256={}",
-            if summary.ok { "ok" } else { "failed" },
-            summary.trace_path,
-            summary.seed,
-            summary.cursor,
-            summary.total_frames,
-            summary.logical_clock,
-            summary.completed_calls,
-            summary.reproduced_faults,
-            summary.rewind_verified,
-            summary.state_digest_sha256
-        );
-        if let Some(msg) = &summary.detail {
-            eprintln!("replay detail: {msg}");
-        }
+        GiftExitCode::Failure
+    };
+
+    if json {
+        let diagnostics = if summary.ok {
+            Vec::new()
+        } else {
+            vec![CliDiagnosticEntry::new(
+                "E-GFTREC01-VERIFY",
+                "error",
+                summary
+                    .detail
+                    .clone()
+                    .unwrap_or_else(|| "deterministic replay verification failed".to_owned()),
+            )]
+        };
+        return emit_json_envelope("replay", summary.ok, &summary, diagnostics, exit_code);
     }
 
-    if summary.ok { 0 } else { 1 }
+    println!(
+        "replay {}: trace={} seed={} cursor={}/{} clock={} completed={} faults={} rewind_ok={} sha256={}",
+        if summary.ok { "ok" } else { "failed" },
+        summary.trace_path,
+        summary.seed,
+        summary.cursor,
+        summary.total_frames,
+        summary.logical_clock,
+        summary.completed_calls,
+        summary.reproduced_faults,
+        summary.rewind_verified,
+        summary.state_digest_sha256
+    );
+    if let Some(msg) = &summary.detail {
+        eprintln!("replay detail: {msg}");
+    }
+
+    exit_code.as_i32()
 }
 
 // ============================================================================
@@ -771,67 +1062,110 @@ struct P1AtlasSummary {
 /// Projects P-1 `.gift` source into all 24 engineering diagrams and a self-contained
 /// HTML5 Engineering Atlas via `project_p1_source_to_engineering_atlas`.
 pub fn cmd_p1_atlas(args: &[String]) -> i32 {
+    let want_json = args_request_json(args);
     let mut json = false;
     let mut inline_src: Option<String> = None;
     let mut file_path: Option<PathBuf> = None;
     let mut out_dir: Option<PathBuf> = None;
 
     let mut i = 0usize;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 println!(
                     "USAGE: giftc p1-atlas <file.gift> [--out <dir> | -o <dir>] [--json] | giftc p1-atlas --inline <source> [--out <dir> | -o <dir>] [--json]"
                 );
-                return 0;
+                return GiftExitCode::Ok.as_i32();
             }
             "--json" => {
                 json = true;
-                i += 1;
+                i = i.saturating_add(1);
             }
             "--inline" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("p1-atlas: missing source string after --inline");
-                    return 2;
+                let Some(val) = args.get(i.saturating_add(1)) else {
+                    return emit_cli_error(
+                        "p1-atlas",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        "p1-atlas: missing source string after --inline".to_owned(),
+                        GiftExitCode::UsageOrIo,
+                    );
                 };
                 inline_src = Some(val.clone());
-                i += 2;
+                i = i.saturating_add(2);
             }
             "--out" | "-o" => {
-                let Some(val) = args.get(i + 1) else {
-                    eprintln!("p1-atlas: missing directory after `{}`", args[i]);
-                    return 2;
+                let Some(val) = args.get(i.saturating_add(1)) else {
+                    return emit_cli_error(
+                        "p1-atlas",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        format!("p1-atlas: missing directory after `{arg}`"),
+                        GiftExitCode::UsageOrIo,
+                    );
                 };
                 out_dir = Some(PathBuf::from(val));
-                i += 2;
+                i = i.saturating_add(2);
             }
             flag if flag.starts_with('-') => {
-                eprintln!("p1-atlas: unknown option `{flag}`");
-                return 2;
+                return emit_cli_error(
+                    "p1-atlas",
+                    want_json,
+                    None,
+                    "E-CLI-USAGE",
+                    format!("p1-atlas: unknown option `{flag}`"),
+                    GiftExitCode::UsageOrIo,
+                );
             }
             pos => {
                 if file_path.is_some() {
-                    eprintln!("p1-atlas: unexpected extra argument `{pos}`");
-                    return 2;
+                    return emit_cli_error(
+                        "p1-atlas",
+                        want_json,
+                        None,
+                        "E-CLI-USAGE",
+                        format!("p1-atlas: unexpected extra argument `{pos}`"),
+                        GiftExitCode::UsageOrIo,
+                    );
                 }
                 file_path = Some(PathBuf::from(pos));
-                i += 1;
+                i = i.saturating_add(1);
             }
         }
     }
 
+    let input_display = file_path.as_ref().map(|p| p.display().to_string());
     let (module_name, source) = match read_p1_input("p1-atlas", inline_src, file_path) {
         Ok(pair) => pair,
-        Err(code) => return code,
+        Err((path_opt, code, err)) => {
+            return emit_cli_error(
+                "p1-atlas",
+                json,
+                path_opt,
+                code,
+                err,
+                GiftExitCode::UsageOrIo,
+            );
+        }
     };
 
     let atlas = match project_p1_source_to_engineering_atlas(&module_name, &source) {
         Ok(a) => a,
         Err(errs) => {
-            for err in errs {
-                eprintln!("E-P1-ATLAS: {err}");
-            }
-            return 1;
+            let messages: Vec<String> = errs
+                .into_iter()
+                .map(|err| format!("E-P1-ATLAS: {err}"))
+                .collect();
+            return emit_cli_errors(
+                "p1-atlas",
+                json,
+                input_display,
+                "E-P1-ATLAS",
+                messages,
+                GiftExitCode::Failure,
+            );
         }
     };
 
@@ -839,23 +1173,41 @@ pub fn cmd_p1_atlas(args: &[String]) -> i32 {
     if let Some(dir) = &out_dir {
         let html_path = dir.join("index.html");
         if let Err(err) = write_artifact_file(&html_path, &atlas.html_atlas) {
-            eprintln!("{err}");
-            return 2;
+            return emit_cli_error(
+                "p1-atlas",
+                json,
+                Some(html_path.display().to_string()),
+                "E-IO-WRITE",
+                err,
+                GiftExitCode::UsageOrIo,
+            );
         }
         written_files.push(html_path.display().to_string());
 
         let index_path = dir.join("atlas_index.json");
         if let Err(err) = write_artifact_file(&index_path, &atlas.json_index) {
-            eprintln!("{err}");
-            return 2;
+            return emit_cli_error(
+                "p1-atlas",
+                json,
+                Some(index_path.display().to_string()),
+                "E-IO-WRITE",
+                err,
+                GiftExitCode::UsageOrIo,
+            );
         }
         written_files.push(index_path.display().to_string());
 
         for card in &atlas.cards {
             let svg_path = dir.join("svg").join(format!("{}.svg", card.id));
             if let Err(err) = write_artifact_file(&svg_path, &card.svg) {
-                eprintln!("{err}");
-                return 2;
+                return emit_cli_error(
+                    "p1-atlas",
+                    json,
+                    Some(svg_path.display().to_string()),
+                    "E-IO-WRITE",
+                    err,
+                    GiftExitCode::UsageOrIo,
+                );
             }
             written_files.push(svg_path.display().to_string());
         }
@@ -876,7 +1228,7 @@ pub fn cmd_p1_atlas(args: &[String]) -> i32 {
     };
 
     if json {
-        return emit_json(&summary);
+        return emit_json_envelope("p1-atlas", true, &summary, Vec::new(), GiftExitCode::Ok);
     }
 
     println!(
@@ -891,5 +1243,5 @@ pub fn cmd_p1_atlas(args: &[String]) -> i32 {
         summary.index_json_bytes,
         summary.written_files.len()
     );
-    0
+    GiftExitCode::Ok.as_i32()
 }

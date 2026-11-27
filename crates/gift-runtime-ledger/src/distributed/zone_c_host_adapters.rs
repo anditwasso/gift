@@ -34,6 +34,7 @@ const FNV1A_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
 const FNV1A_PRIME: u64 = 0x0000_0100_0000_01B3;
 const MAX_DECIMAL_SCALE: u32 = 28;
 const MAX_EVENT_PAYLOAD_BYTES: usize = 1024 * 1024;
+pub const MAX_HTTP_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 // ============================================================================
 // 1. Panic Isolation Firewall & Host Adapter Outcome Contract
@@ -1601,9 +1602,21 @@ fn is_blocked_ipv6(ip: std::net::Ipv6Addr) -> bool {
     if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
         return true;
     }
-    let seg0 = ip.segments()[0];
-    // Unique local (fc00::/7) and link-local (fe80::/10)
-    if (seg0 & 0xfe00) == 0xfc00 || (seg0 & 0xffc0) == 0xfe80 {
+    let segs = ip.segments();
+    let seg0 = segs[0];
+    // Unique local (fc00::/7), link-local (fe80::/10), deprecated site-local (fec0::/10)
+    if (seg0 & 0xfe00) == 0xfc00 || (seg0 & 0xffc0) == 0xfe80 || (seg0 & 0xffc0) == 0xfec0 {
+        return true;
+    }
+    // NAT64 well-known prefix (64:ff9b::/96) and local-use prefix (64:ff9b:1::/48)
+    if segs[0] == 0x0064
+        && segs[1] == 0xff9b
+        && ((segs[2] == 0 && segs[3] == 0 && segs[4] == 0 && segs[5] == 0) || segs[2] == 0x0001)
+    {
+        return true;
+    }
+    // 6to4 (2002::/16) and Teredo (2001::/32)
+    if segs[0] == 0x2002 || (segs[0] == 0x2001 && segs[1] == 0x0000) {
         return true;
     }
     if let Some(v4) = ip.to_ipv4_mapped() {
@@ -1697,6 +1710,12 @@ fn is_ssrf_blocked_url(url: &str) -> bool {
         || host_clean == "localhost"
         || host_clean.ends_with(".localhost")
         || host_clean == "localhost.localdomain"
+        || host_clean == "metadata.google.internal"
+        || host_clean.ends_with(".metadata.google.internal")
+        || host_clean == "metadata.goog"
+        || host_clean.ends_with(".metadata.goog")
+        || host_clean == "instance-data"
+        || host_clean.ends_with(".instance-data")
     {
         return true;
     }
@@ -2346,9 +2365,9 @@ impl CryptoHostPort for SimHostAdapter {
         }
         let mut diff: u8 = 0;
         for (&a, &b) in lhs.iter().zip(rhs.iter()) {
-            diff |= a ^ b;
+            diff |= core::hint::black_box(a) ^ core::hint::black_box(b);
         }
-        diff == 0
+        core::hint::black_box(diff) == 0
     }
 }
 
@@ -2620,7 +2639,8 @@ pub mod sota_production_adapters {
         CryptoPortError, DbHostPort, DbPortError, DbQuery, DbQueryResult, DbRow, DbTxToken,
         DbValue, DecimalHostPort, DecimalPortError, EventBusHostPort, FixedDecimal, HashAlgorithm,
         HostAdapterOutcome, HostPortKind, HttpHostPort, HttpMethod, HttpPortError, HttpRequest,
-        HttpResponse, IngressTainted, MAX_DECIMAL_SCALE, MonotonicClockPort, MonotonicInstantNs,
+        HttpResponse, IngressTainted, MAX_DECIMAL_SCALE, MAX_HTTP_RESPONSE_BYTES, MonotonicClockPort,
+        MonotonicInstantNs,
         RoundingMode, TlsPeerIdentity, UtcTimestampNs, ZoneCHostAdapterRegistry, catch_host_panic,
         is_ssrf_blocked_url, pow10_i128,
     };
@@ -3076,10 +3096,11 @@ pub mod sota_production_adapters {
     }
 
     impl ReqwestHttpAdapter {
-        /// Builds a production `reqwest::Client` locked to `rustls-tls`.
+        /// Builds a production `reqwest::Client` locked to `rustls-tls` with redirects disabled.
         pub fn new(allow_plain_http: bool) -> Result<Self, HttpPortError> {
             let client = reqwest::Client::builder()
                 .use_rustls_tls()
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|e| HttpPortError::TransportFailure(e.to_string()))?;
             Ok(Self {
@@ -3174,7 +3195,7 @@ pub mod sota_production_adapters {
                 }
             };
 
-            let resp = self.client.execute(req).await.map_err(|err| {
+            let mut resp = self.client.execute(req).await.map_err(|err| {
                 if err.is_timeout() {
                     HttpPortError::Timeout { timeout_ms }
                 } else {
@@ -3189,11 +3210,26 @@ pub mod sota_production_adapters {
                     headers.insert(name.as_str().to_string(), val_str.to_string());
                 }
             }
-            let body = resp
-                .bytes()
+            if let Some(content_len) = resp.content_length() {
+                if content_len > MAX_HTTP_RESPONSE_BYTES as u64 {
+                    return Err(HttpPortError::TransportFailure(format!(
+                        "HTTP response Content-Length {content_len} exceeds MAX_HTTP_RESPONSE_BYTES ({MAX_HTTP_RESPONSE_BYTES})"
+                    )));
+                }
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = resp
+                .chunk()
                 .await
                 .map_err(|e| HttpPortError::TransportFailure(e.to_string()))?
-                .to_vec();
+            {
+                if body.len().saturating_add(chunk.len()) > MAX_HTTP_RESPONSE_BYTES {
+                    return Err(HttpPortError::TransportFailure(format!(
+                        "HTTP response body exceeds MAX_HTTP_RESPONSE_BYTES ({MAX_HTTP_RESPONSE_BYTES})"
+                    )));
+                }
+                body.extend_from_slice(&chunk);
+            }
 
             Ok(IngressTainted::new(
                 HttpResponse {
@@ -4404,6 +4440,14 @@ mod tests {
             "https://0177.0.0.1/",
             "https://0x7f000001/",
             "https://127.1/",
+            "https://metadata.google.internal/computeMetadata/v1/",
+            "https://metadata.goog/computeMetadata/v1/",
+            "https://instance-data/latest/meta-data",
+            "https://[64:ff9b::169.254.169.254]/latest/meta-data",
+            "https://[64:ff9b:1::10.0.0.1]/internal",
+            "https://[2002:7f00:0001::1]/admin",
+            "https://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/admin",
+            "https://[fec0::1]/admin",
         ] {
             assert!(
                 is_ssrf_blocked_url(blocked),

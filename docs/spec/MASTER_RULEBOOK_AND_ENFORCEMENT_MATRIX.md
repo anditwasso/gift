@@ -11,7 +11,7 @@ covers_goals: []
 
 # Gift 全域规则总册与机械强控矩阵（`SPEC-RULEBOOK-01`）
 
-本规范是 Gift 单一事实核（Single-Truth-Kernel）架构下的全域规则总册与机械强控矩阵，隶属 [`00_CONSTITUTION_AND_NUMBERS.md`](./00_CONSTITUTION_AND_NUMBERS.md)（`SPEC-CONST-00`）与 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)（`SPEC-HB-01`），并与 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）协同定义四阶段闭环工程契约。本文件将分布于表层语法前端、独立最小可信计算基（Wall 2）、全生命周期单一中间表示（`SystemSpecIR`）、二进制线格式与 CLI、测试与基准门禁、形式化证明与反编译器边界，以及开源治理七大规则域的 **45 条强制规则**（`R-SURF-01..08`、`R-WALL2-01..08`、`R-SYSIR-01..06`、`R-WIRE-01..05`、`R-TEST-01..06`、`R-FORMAL-01..06`、`R-OSS-01..06`）收口为单一零歧义权威参考，逐条载明冻结数值、精确代码或脚本强控落点与诚实落地状态。
+本规范是 Gift 单一事实核（Single-Truth-Kernel）架构下的全域规则总册与机械强控矩阵，隶属 [`00_CONSTITUTION_AND_NUMBERS.md`](./00_CONSTITUTION_AND_NUMBERS.md)（`SPEC-CONST-00`）与 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)（`SPEC-HB-01`），并与 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）及 7 大域 38 项国际标准合规总纲 [`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)（`GIFT-GOV-STANDARDS-MATRIX-010`）双向协同，共同定义四阶段闭环工程契约与外部国际标准映射。本文件将分布于表层语法前端、独立最小可信计算基（Wall 2）、全生命周期单一中间表示（`SystemSpecIR`）、二进制线格式与 CLI、测试与基准门禁、形式化证明与反编译器边界，以及开源治理七大规则域的 **45 条强制规则**（`R-SURF-01..08`、`R-WALL2-01..08`、`R-SYSIR-01..06`、`R-WIRE-01..05`、`R-TEST-01..06`、`R-FORMAL-01..06`、`R-OSS-01..06`）收口为单一零歧义权威参考，逐条载明冻结数值、精确代码或脚本强控落点与诚实落地状态。
 
 状态分级约定：**已强控**表示规则已由当前 `0.1.0` 编译器、独立验证器或静态门禁脚本机械执行；**`0.1.0` 静态强控 / `0.2.0` 运行时落地**表示编译期与静态契约校验已在 `0.1.0` 接线，对应生产运行期控制器规划于 `0.2.0` 落地。本文档不复写 `G-01`–`G-20` 目标归属或 `T-01`–`T-30`、`LLM-1`–`LLM-10` 独立主表。
 
@@ -170,16 +170,16 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 
 | 规则编号 | 规范条文与冻结数值 | 精确机械强控落点 | 当前状态 |
 | :--- | :--- | :--- | :--- |
-| **`R-FORMAL-01`** | **68 模块 / 1,824 定理全量闭环**：Lean 4.36.0 证明工程 `proofs/lean4/` 统一维护 `Gift01`–`Gift67` 共 `67` 个叶模块、`1,794` 条机械化定理（实时计数以 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 为准），全局强制 `autoImplicit = false`、`relaxedAutoImplicit = false` 与 `warningAsError = true`。 | `proofs/lean4/Gift.lean`；`proofs/lean4/lakefile.toml`；[`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) | 已强控 |
-| **`R-FORMAL-02`** | **零逃逸与三公理白名单（`0 sorry/axiom/admit/partial`）**：全部 67 模块强制满足 `0 sorry`、`0 admit`、`0 partial`、`0 unsafe` 与 `0` 自定义 `axiom`，传递依赖公理严格限定于 Lean 4 标准 TCB 三公理：`propext`、`Classical.choice`、`Quot.sound`。 | `scripts/verify_lean_zero_sorry.sh`；[`AxiomCheck.lean`](../../proofs/lean4/Audit/AxiomCheck.lean) | 已强控 |
+| **`R-FORMAL-01`** | **68 模块 / 1,824 定理全量闭环**：Lean 4.36.0 证明工程 `proofs/lean4/` 统一维护 `Gift01`–`Gift67` 及 `SharedKernelIr.lean` 共 `68` 个叶模块、`1,824` 条机械化定理（实时计数以 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 为准），全局强制 `autoImplicit = false`、`relaxedAutoImplicit = false` 与 `warningAsError = true`。 | `proofs/lean4/Gift.lean`；`proofs/lean4/lakefile.toml`；[`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) | 已强控 |
+| **`R-FORMAL-02`** | **零逃逸与三公理白名单（`0 sorry/axiom/admit/partial`）**：全部 68 个叶模块强制满足 `0 sorry`、`0 admit`、`0 partial`、`0 unsafe` 与 `0` 自定义 `axiom`，传递依赖公理严格限定于 Lean 4 标准 TCB 三公理：`propext`、`Classical.choice`、`Quot.sound`。 | `scripts/verify_lean_zero_sorry.sh`；[`AxiomCheck.lean`](../../proofs/lean4/Audit/AxiomCheck.lean) | 已强控 |
 | **`R-FORMAL-03`** | **7 域严格无环 DAG 拓扑约束**：`proofs/lean4/Gift/` 下七大验证域（`Core`、`Frontend`、`Semantics`、`Distributed`、`Security`、`Wall2`、`Integration`）跨域导入必须构成严格 DAG（0 强连通环），由 Tarjan 算法静态检测拦截。 | `scripts/check_ssot.py`（Check 14 Part A）；`proofs/lean4/Gift/` | 已强控 |
 | **`R-FORMAL-04`** | **`AxiomCheck` 声明数下限防空跑断言**：`Audit.AxiomCheck` 内置 `minCheckedDeclarations = 1700` 基数下限守卫；若因顶层桶导入遗漏导致实检声明数低于 `1,700`，强制返回退出码 `1`，杜绝静默空跑。 | [`AxiomCheck.lean`](../../proofs/lean4/Audit/AxiomCheck.lean)（`minCheckedDeclarations = 1700`） | 已强控 |
-| **`R-FORMAL-05`** | **抽象元理论 vs 端到端认证编译诚实界限**：`Gift01`–`Gift67` 证明的是语言核心演算、16 格闭环、无限空间不可能性下界与 Wall 2 三原语核的**抽象元理论模型可靠性**，不构成对 `crates/` 全部 Rust 实现源码的 CompCert/CakeML 式端到端机械化精化提取；实现层正确性通过独立 Wall 2 复验、3 引擎对拍与 `HB-01`–`HB-08` 诚实边界保障，严禁混淆两者宣称范围。 | [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)；`proofs/README.md` | 已强控 |
+| **`R-FORMAL-05`** | **抽象元理论 vs 端到端认证编译诚实界限**：`Gift01`–`Gift67` 及 `SharedKernelIr.lean` 共 `68` 个叶模块证明的是语言核心演算、16 格闭环、无限空间不可能性下界与 Wall 2 三原语核的**抽象元理论模型可靠性**，不构成对 `crates/` 全部 Rust 实现源码的 CompCert/CakeML 式端到端机械化精化提取；实现层正确性通过独立 Wall 2 复验、3 引擎对拍与 `HB-01`–`HB-08` 诚实边界保障，严禁混淆两者宣称范围。 | [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)；`proofs/README.md` | 已强控 |
 | **`R-FORMAL-06`** | **反编译器 Tier 0–3 能力矩阵与 CWE-22/DoS 安全上限**：外部仓库提升严格遵守 §6.1 四层证据边界、零代码执行、`O_NOFOLLOW`/CWE-22 路径约束与 5 项 DoS 资源配额，未闭合空洞通过内容寻址 `HoleId` 与 `gift-lift.lock.json` 三路合并追踪，冲突时强制降级为 `UnverifiedHole`。 | [`SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](./SEMANTIC_LIFTER_BOUNDARY_SPEC.md)；`crates/gift-v1-frontend/src/codegen/p1_repo_lifter_scanner.rs` | 已强控 |
 
 ## 7. 开源治理与工程卫生规则（R-OSS-01..06）
 
-公共开源仓的元数据一致性、双语入口结构、源码可追溯性与零私密残留均由自动化静态门禁长期守卫。
+公共开源仓的元数据一致性、双语入口结构、源码可追溯性与零私密残留均由自动化静态门禁长期守卫，并与 [`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) 的 7 大域 38 项国际标准矩阵保持双向对齐。
 
 ### 7.1 开源治理与工程卫生强制规则（R-OSS-01..06）
 
@@ -187,7 +187,7 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 | :--- | :--- | :--- | :--- |
 | **`R-OSS-01`** | **`0.1.0` 单一工作区版本真源**：根目录 `Cargo.toml` 中 `[workspace.package].version = "0.1.0"` 为全仓唯一版本真源，全部 11 个活跃 crate 通过 `version.workspace = true` 继承，并与 `BOUNDARY_MANIFEST.json` 严格一一匹配。 | `Cargo.toml`；`BOUNDARY_MANIFEST.json`；`scripts/check_ssot.py`（Check 1, Check 2） | 已强控 |
 | **`R-OSS-02`** | **`gift-lang/gift` 单一仓库身份**：全仓唯一公开身份为 `https://github.com/gift-lang/gift`；所有活跃文档、包清单、安装脚本与 `.github/` 配置严格清零历史遗留仓库链接。 | `Cargo.toml`；`scripts/check_ssot.py`（Check 15c） | 已强控 |
-| **`R-OSS-03`** | **`MPL-2.0` 全仓单一许可证一致**：根工作区、全部 11 个 crate、`LICENSE`、`NOTICE` 与 `CITATION.cff` 统一声明并遵守 `MPL-2.0`（Mozilla Public License 2.0）。 | `Cargo.toml`；`LICENSE`；`NOTICE`；`CITATION.cff` | 已强控 |
+| **`R-OSS-03`** | **`REUSE.toml` 代码/文档双许可一致（`MPL-2.0` + `CC-BY-4.0`）**：全仓代码与机读规范真源（根工作区、全部 11 个 crate、`docs/spec/ref/**`、`editors/vscode-gift/package.json` 及根目录 `LICENSE`）统一适用 `MPL-2.0`（Mozilla Public License 2.0）；Markdown 文档、`docs/**`（`docs/spec/ref/**` 除外）、`NOTICE` 与 `CITATION.cff` 适用 `CC-BY-4.0`（Creative Commons Attribution 4.0 International），并由 `REUSE.toml` 与 `LICENSES/` 机械声明。 | [`REUSE.toml`](../../REUSE.toml)；`Cargo.toml`；`LICENSE`；`LICENSES/`；`NOTICE`；`CITATION.cff` | 已强控 |
 | **`R-OSS-04`** | **中英双语入口、零断链与零孤儿可达性**：根目录及法律合规文件（`README.md`、`LICENSE`、`NOTICE`、`CITATION.cff`、`.github/SECURITY.md`、`.github/CODE_OF_CONDUCT.md`）保持英文；`docs/` 下规范、架构与指南采用正式简体中文，全部活跃文档须从 [`docs/README.md`](../README.md) 零孤儿可达且零断链。 | [`docs/README.md`](../README.md)；`scripts/check_ssot.py`（Check 3, Check 7, Check 14 Part B） | 已强控 |
 | **`R-OSS-05`** | **源码纯英文注释、纯 ASCII 路径与 100% `@spec(...)` 追溯**：全部 Rust 与 Lean 源码维持纯英文技术注释与标识符；全仓文件路径严格纯 ASCII；`crates/*/src/**/*.rs` 100% 携带 `@spec(...)` 规范锚点注释，且禁止平铺散落与超长 CLI 入口（`main.rs <= 400` 行）。 | `scripts/check_ssot.py`（Check 8, Check 9, Check 11, Check 13） | 已强控 |
 | **`R-OSS-06`** | **Check 15 零残留与学术措辞卫生门禁**：严禁仓内残留 `wave_*_cmds.rs`、`world_apex_cmds.rs`、`gate[0-9]+_*.rs`、本机绝对路径泄露（Check 5）、夸张或营销禁用词（Check 6）、`.github/work-tracking-contract.json` 与 `scripts/__pycache__/*.pyc` 碎片（Check 15d）。 | `scripts/check_ssot.py`（Check 5, Check 6, Check 15） | 已强控 |
@@ -217,6 +217,7 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 - `[refines]` $\to$ [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)
 - `[refines]` $\to$ [`SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](./SEMANTIC_LIFTER_BOUNDARY_SPEC.md)
 - `[refines]` $\to$ [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](./RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
+- `[aligned_with]` $\to$ [`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)
 - `[references]` $\to$ [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)
 - `[references]` $\to$ [`ref/diagnostics.json`](./ref/diagnostics.json)
 - `[references]` $\to$ [`ref/wire_formats.schema.json`](./ref/wire_formats.schema.json)

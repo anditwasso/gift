@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Static Rust TCB & hygiene auditor for Gift's 11-crate workspace.
 
 Scans production Rust source files under crates/*/src/ (excluding #[cfg(test)]
@@ -27,7 +28,7 @@ import sys
 from collections import defaultdict
 from typing import Any
 
-RE_UNSAFE = re.compile(r"\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)")
+RE_UNSAFE = re.compile(r"(?:\bunsafe\s*(?:\{|fn\b|impl\b|trait\b|extern\b)|#\[\s*unsafe\s*\()")
 RE_PANIC_OPS = re.compile(r"(?:\.unwrap\s*\(|\.expect\s*\(|\bpanic!\s*\(|\btodo!\s*\(|\bunimplemented!\s*\()")
 RE_ALLOW = re.compile(r"#!?\s*\[\s*allow\s*\([^]]*\)\s*\]")
 RE_HASH_COLL = re.compile(r"\b(?:HashMap|HashSet)\b")
@@ -287,8 +288,8 @@ def extract_prod_lines_with_gate(text: str) -> list[tuple[int, str, str, bool]]:
             wasm32_awaiting_block = True
             wasm32_brace_depth = 0
             line_wasm32_gated = True
-            cm = RE_CFG_ATTR_PREFIX.match(nc_stripped)
-            rest_code = code_stripped[len(cm.group(0)) :] if cm else ""
+            cm_code = RE_CFG_ATTR_PREFIX.match(code_stripped)
+            rest_code = code_stripped[cm_code.end() :] if cm_code else ""
             if rest_code.strip():
                 in_wasm32_gate, wasm32_awaiting_block, wasm32_brace_depth = _advance_gated_scope(
                     rest_code, wasm32_awaiting_block, wasm32_brace_depth

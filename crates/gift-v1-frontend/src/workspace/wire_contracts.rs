@@ -94,6 +94,11 @@ pub fn sha256_domain_u64(domain: &[u8], data: &[u8]) -> u64 {
     ])
 }
 
+/// Computes a 64-bit truncated SHA-256 fingerprint (little-endian prefix).
+pub fn sha256_u64(bytes: &[u8]) -> u64 {
+    sha256_domain_u64(b"", bytes)
+}
+
 fn ct_eq_32(a: &[u8; WIRE_DIGEST_SIZE], b: &[u8; WIRE_DIGEST_SIZE]) -> bool {
     let mut diff = 0u8;
     for i in 0..WIRE_DIGEST_SIZE {

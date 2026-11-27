@@ -1,0 +1,116 @@
+{
+  "Type Struct (Record)": {
+    "prefix": ["type", "type-struct", "record"],
+    "body": [
+      "type ${1:Name}(",
+      "  ${2:field}: ${3:Int},",
+      ") {",
+      "  always ${4:field >= 0}",
+      "}$0"
+    ],
+    "description": "Gift P-1 record type declaration with always invariant"
+  },
+  "Type Entity (Stateful)": {
+    "prefix": ["type-entity", "entity"],
+    "body": [
+      "type ${1:EntityName} {",
+      "  ${2:value}: ${3:Int} = ${4:0}",
+      "",
+      "  always ${5:value >= 0}",
+      "  keep ${6:value >= old(value)}",
+      "  never ${7:value < 0}",
+      "}$0"
+    ],
+    "description": "Gift P-1 stateful entity type with always/keep/never invariants"
+  },
+  "Type Sum (ADT)": {
+    "prefix": ["type-sum", "sum", "enum"],
+    "body": [
+      "type ${1:Name} =",
+      "  | ${2:VariantA}",
+      "  | ${3:VariantB}(${4:payload}: ${5:Int})$0"
+    ],
+    "description": "Gift P-1 algebraic sum type (ADT) declaration"
+  },
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2:param}: ${3:Int}) -> ${4:Outcome<Int, AppError>} {",
+      "  ${0:Ok(param)}",
+      "}"
+    ],
+    "description": "Gift P-1 function declaration"
+  },
+  "Port Capability": {
+    "prefix": "port",
+    "body": [
+      "port ${1:PortName} {",
+      "  fn ${2:operation}(${3:req}: ${4:Request}) -> Outcome<${5:Response}, ${6:PortError}> within ${7:25ms}",
+      "}$0"
+    ],
+    "description": "Gift P-1 effect capability port declaration"
+  },
+  "Always Invariant": {
+    "prefix": "always",
+    "body": [
+      "always ${1:predicate}$0"
+    ],
+    "description": "Gift P-1 state invariant (always)"
+  },
+  "Keep Transition Invariant": {
+    "prefix": "keep",
+    "body": [
+      "keep ${1:field} >= old(${1:field})$0"
+    ],
+    "description": "Gift P-1 transition invariant (keep with old(...))"
+  },
+  "Never Forbidden Invariant": {
+    "prefix": "never",
+    "body": [
+      "never ${1:forbidden_predicate}$0"
+    ],
+    "description": "Gift P-1 forbidden state invariant (never)"
+  },
+  "Match Expression": {
+    "prefix": "match",
+    "body": [
+      "match ${1:value} {",
+      "  .${2:VariantA} => ${3:result_a}",
+      "  .${4:VariantB}(${5:x}) => ${0:x}",
+      "}"
+    ],
+    "description": "Gift P-1 exhaustive pattern match expression"
+  },
+  "When / Else Expression": {
+    "prefix": ["when", "when-else"],
+    "body": [
+      "when ${1:condition} {",
+      "  ${2:then_branch}",
+      "} else {",
+      "  ${0:else_branch}",
+      "}"
+    ],
+    "description": "Gift P-1 conditional when/else expression"
+  },
+  "Decide Typed Hole": {
+    "prefix": "decide",
+    "body": [
+      "decide(\"${1:reason}\")$0"
+    ],
+    "description": "Gift P-1 expression-level typed hole decide(\"reason\")"
+  },
+  "Outcome Type": {
+    "prefix": ["Outcome", "outcome"],
+    "body": [
+      "Outcome<${1:Value}, ${2:Error}>$0"
+    ],
+    "description": "Gift P-1 Outcome<T, E> result type"
+  },
+  "Check Guard": {
+    "prefix": "check",
+    "body": [
+      "check ${1:condition} else .${2:ErrorVariant}$0"
+    ],
+    "description": "Gift P-1 early-exit guard returning an Outcome error variant"
+  }
+}

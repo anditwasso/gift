@@ -1,5 +1,6 @@
-//~ ERROR E-REC-RETRY-NON-IDEMPOTENT
-type WireError { Timeout, Denied }
+type WireError =
+  | Timeout
+  | Denied
 
 port PaymentGateway {
     fn charge(amount: Int) -> Outcome<Int, WireError>
@@ -8,6 +9,7 @@ port PaymentGateway {
 fn unsafe_retry(gw: PaymentGateway, amount: Int) -> Outcome<Int, WireError> {
     match gw.charge(amount) {
         .Ok(v) => .Ok(v)
+        //~ ERROR E-REC-RETRY-NON-IDEMPOTENT
         .Fail(_) => gw.charge(amount)
         .Cancel => .Cancel
         .Halt(msg) => .Halt(msg)

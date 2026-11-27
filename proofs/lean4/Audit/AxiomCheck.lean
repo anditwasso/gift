@@ -5,7 +5,7 @@ import Gift
 /-!
 # Gift Kernel Axiom Whitelist Audit
 
-Verifies that every declaration defined across Gift01..Gift67 (all 67 `Gift*` proof modules):
+Verifies that every declaration defined across Gift01..Gift67 + Gift.Core.SharedKernelIr (all 68 modules):
 1. introduces no custom `axiom` declarations,
 2. contains no `unsafe` definitions,
 3. depends transitively ONLY on the three standard Lean 4 TCB axioms:
@@ -86,12 +86,17 @@ def main : IO UInt32 := do
       IO.eprintln (formatViolation v)
     if checked < minCheckedDeclarations then
       IO.eprintln s!"[FAIL] Cardinality floor not met: audited {checked} declarations (< {minCheckedDeclarations}) across {moduleCount} Gift module(s)."
+    if moduleCount < minGiftModules then
+      IO.eprintln s!"[FAIL] Module count floor not met: audited {moduleCount} Gift module(s) (< {minGiftModules})."
     return 1
   else if checked < minCheckedDeclarations then
     IO.eprintln s!"[FAIL] Cardinality floor not met: audited {checked} declarations across {moduleCount} Gift module(s); expected at least {minCheckedDeclarations} (possible dropped barrel import)."
     return 1
+  else if moduleCount < minGiftModules then
+    IO.eprintln s!"[FAIL] Module count floor not met: audited {moduleCount} Gift module(s); expected at least {minGiftModules} (possible dropped barrel import)."
+    return 1
   else
-    IO.println s!"[PASS] Audited {checked} declarations across Gift01..Gift67 ({moduleCount} Gift modules)."
+    IO.println s!"[PASS] Audited {checked} declarations across 68 modules ({moduleCount} Gift modules checked, min {minGiftModules})."
     IO.println s!"[PASS] Allowed TCB axioms: {allowedAxioms}"
     return 0
 

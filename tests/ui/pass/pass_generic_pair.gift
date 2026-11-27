@@ -6,5 +6,5 @@ type Pair<A, B> {
 }
 
 fn swap_int(p: Pair<Int, Int>) -> Pair<Int, Int> {
-    Pair { first: p.second, second: p.first }
+    Pair(first: p.second, second: p.first)
 }

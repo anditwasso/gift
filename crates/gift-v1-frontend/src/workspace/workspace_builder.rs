@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::wire_contracts::{GiftInterfaceTuple, SpanRecord, SpanTable, fnv1a_64};
+use crate::wire_contracts::{GiftInterfaceTuple, SpanRecord, SpanTable, sha256_u64};
 use crate::workspace_manifest::{
     DependencySpec, GiftLockfile, GiftManifest, WorkspaceGraph, parse_gift_toml,
 };
@@ -286,7 +286,9 @@ pub fn build_multi_file_workspace(
         }
 
         let iface = build_interface_tuple(module);
-        let iface_bytes = iface.encode_gfi1();
+        let iface_bytes = iface
+            .encode_gfi1()
+            .map_err(|err| format!("failed to encode GFI1 for '{mod_name}': {err}"))?;
         let rel_iface = format!("target/{mod_name}.gift_iface");
         write_output_file(out_dir, &rel_iface, &iface_bytes, &mut generated_files)?;
         iface_count += 1;
@@ -309,7 +311,9 @@ pub fn build_multi_file_workspace(
 
     // 6. Emit target/gift_spans.bin (GFTSPAN1 binary wire file).
     let span_table = SpanTable::new(all_spans);
-    let span_bytes = span_table.encode_gftspan1();
+    let span_bytes = span_table
+        .encode_gftspan1()
+        .map_err(|err| format!("failed to encode GFTSPAN1: {err}"))?;
     let span_table_bytes = span_bytes.len();
     write_output_file(
         out_dir,
@@ -519,7 +523,7 @@ fn select_entry_module(build_order: &[String], entry_hint: Option<&str>) -> Stri
 }
 
 fn build_interface_tuple(module: &DiscoveredModule) -> GiftInterfaceTuple {
-    let ast_hash = fnv1a_64(module.source.as_bytes());
+    let ast_hash = sha256_u64(module.source.as_bytes());
 
     let mut sig_buf = String::new();
     for func in &module.parsed.functions {
@@ -545,7 +549,7 @@ fn build_interface_tuple(module: &DiscoveredModule) -> GiftInterfaceTuple {
             );
         }
     }
-    let sig_hash = fnv1a_64(sig_buf.as_bytes());
+    let sig_hash = sha256_u64(sig_buf.as_bytes());
 
     let mut effect_buf = String::new();
     for imp in &module.parsed.imports {
@@ -556,7 +560,7 @@ fn build_interface_tuple(module: &DiscoveredModule) -> GiftInterfaceTuple {
             let _ = writeln!(effect_buf, "effect {}:{}", func.name, eff);
         }
     }
-    let effect_hash = fnv1a_64(effect_buf.as_bytes());
+    let effect_hash = sha256_u64(effect_buf.as_bytes());
 
     let mut proof_buf = String::new();
     for func in &module.parsed.functions {
@@ -569,7 +573,7 @@ fn build_interface_tuple(module: &DiscoveredModule) -> GiftInterfaceTuple {
             let _ = writeln!(proof_buf, "invariant {}:{}", design.name, inv);
         }
     }
-    let proof_hash = fnv1a_64(proof_buf.as_bytes());
+    let proof_hash = sha256_u64(proof_buf.as_bytes());
 
     GiftInterfaceTuple {
         module_name: module.mod_name.clone(),

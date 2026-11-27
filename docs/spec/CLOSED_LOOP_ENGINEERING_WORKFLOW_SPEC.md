@@ -10,7 +10,7 @@ canonical_owner: docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md
 # Gift 四阶段闭环软件工程主循环规范（SPEC-WORKFLOW-01）
 
 - **规范标识**：`@spec(SPEC-CLOSED-LOOP-ENGINEERING-WORKFLOW)`
-- **文档层级**：Layer 1（规范性工程工作流契约）
+- **文档层级**：Layer 2（规范性工程工作流契约）
 - **上位索引**：[`docs/README.md`](../README.md) · [`docs/spec/README.md`](./README.md) · [`00_CONSTITUTION_AND_NUMBERS.md`](./00_CONSTITUTION_AND_NUMBERS.md)
 
 > **术语约定**：本文中的「必须（MUST）」「严禁（MUST NOT）」「应当（SHOULD）」「可以（MAY）」按 RFC 2119 规范性条款解释。
@@ -213,11 +213,12 @@ Stage 4 将生产运行与影子验证中暴露的所有真实世界偏差转化
 依据 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)，本规范严格区分当前已落地的机械强控能力、规范演进中的 CLI 集成能力以及受数学与物理定律限制的不可自动化边界：
 
 1. **当前已落地机械强控基线（`v0.1.0`）**：
+   - 闭环工程三条核心 CLI 子命令已落地实现：`giftc spec-trace`（`RequirementId -> ConstraintId` 追踪矩阵与域分离 SHA-256 指纹）、`giftc evidence-gate`（三区证据格准入与回滚建议闸门）与 `giftc feedback-ingest`（运行态异常结构化回写最小回归用例、候选约束补丁与 `decide("INCIDENT-...")` 审批空洞），底层引擎见 `crates/gift-v1-frontend/src/analysis/p1_closed_loop_feedback.rs`；
    - Wall 2 独立验证器 `crates/gift-verifier/src/rust0_ast_verifier.rs` 与 `GFC1` 证书边界；
    - `GFTREC01` 线格式规范（[`wire_formats.schema.json`](./ref/wire_formats.schema.json)）、离线重放与双轨差分影子对拍原型（`compare-repo`）；
    - 单一装配根生成器（`compose-root` / `HostPortAdapter`）、6 个仓内可执行 Agent Skill（`.agents/skills/`）及 15 项 SSOT 静态门禁（`scripts/check_ssot.py`）。
-2. **规范定义中的 CLI 自动化集成面**：
-   - `giftc spec-trace`（全量 `RequirementId -> ConstraintId` 图校验）、`giftc evidence-gate`（跨三区自动化合入与发布证据格闸门）与 `giftc feedback-ingest`（运行态异常自动缩例、候选约束补丁生成与 `decide("INCIDENT-...")` 注入）的规范契约由本规范冻结，其端到端 CLI 子命令与生产可观测性适配器随主干版本迭代逐步合入。
+2. **持续演进中的生产生态集成面**：
+   - 面向生产环境的可观测性遥测采集适配器、自动化流量切回编排器与全量跨仓追踪联动将随主干版本迭代逐步合入，上述 3 条核心 CLI 命令的输入输出契约与诊断码已由本规范与 `diagnostics.json` 冻结。
 3. **不可突破的理论与物理边界**：
    - 受停机问题与 Rice 定理制约，Stage 2 无法对任意图灵完备程序或外部黑盒实现全自动等价判定；
    - 受 Law 3（外部世界与需求漂移）制约，形式化证明仅保证实现满足已声明的 Stage 1 约束，无法替代人类对业务目标演进与外部契约漂移的主权裁决；因此 Stage 4 的持续观测、自动回滚与 `decide("INCIDENT-...")` 人工审批环是永久必需的系统组件。

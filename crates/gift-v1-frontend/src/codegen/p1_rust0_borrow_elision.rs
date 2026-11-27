@@ -1955,13 +1955,13 @@ mod tests {
 
     #[test]
     fn test_analyze_param_usage_ignores_comments_and_string_literals() {
-        let body = r#"
+        let body = r##"
             // items.push(99); return items;
             /* items = Vec::new(); /* nested items.clear(); */ */
             let note = "items.push(1); return items;";
             let raw = r#"items.pop();"#;
             items.len() + note.len() + raw.len()
-        "#;
+        "##;
         assert_eq!(analyze_param_usage(body, "items"), ParamUsageMode::ReadOnly);
     }
 
@@ -2067,7 +2067,7 @@ pub fn summarize(name: String, scores: Vec<i64>, id: OrderId, limit: usize) -> u
     #[test]
     fn test_elide_preserves_comments_and_string_literals_verbatim() {
         let copy = sample_copy_types();
-        let src = r#"
+        let src = r##"
 // Keep comment: fn fake(x: String) { let _ = x.clone().len(); }
 /* Block comment: scores.clone().len() /* nested x.clone() */ */
 pub fn describe(label: String, count: i64) -> usize {
@@ -2080,7 +2080,7 @@ pub fn describe(label: String, count: i64) -> usize {
         0
     }
 }
-"#;
+"##;
         let report = elide_redundant_clones_in_rust0(src, &copy);
         assert_eq!(report.signatures_optimized, 0);
         assert_eq!(report.clones_elided, 2);

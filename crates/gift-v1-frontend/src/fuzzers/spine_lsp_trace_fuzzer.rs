@@ -376,11 +376,20 @@ fn verify_single_case(
                             ));
                         }
 
-                        if span_table.encode_gftspan1() != bundle.gftspan1_bytes {
-                            outcome.failures.push(format!(
-                                "case {idx} (seed={}) GFTSPAN1 re-encoded bytes did not match original payload",
-                                case.seed
-                            ));
+                        match span_table.encode_gftspan1() {
+                            Ok(reencoded) if reencoded == bundle.gftspan1_bytes => {}
+                            Ok(_) => {
+                                outcome.failures.push(format!(
+                                    "case {idx} (seed={}) GFTSPAN1 re-encoded bytes did not match original payload",
+                                    case.seed
+                                ));
+                            }
+                            Err(err) => {
+                                outcome.failures.push(format!(
+                                    "case {idx} (seed={}) GFTSPAN1 re-encode failed: {err}",
+                                    case.seed
+                                ));
+                            }
                         }
 
                         if span_table.entries.is_empty() {

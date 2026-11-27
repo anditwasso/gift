@@ -386,7 +386,7 @@ giftc sync-upstream sync_manifest.json --out-lock ./gift-lift.lock.json --json
 ### Expected Exit Codes (`sync-upstream`)
 
 * `0`: Clean 3-way merge (`conflict_count == 0`).
-* `1`: One or more symbols hit `ConflictPendingReview` (`E-SYNC-UPSTREAM-CONFLICT`), symlink refusal (`E-SYNC-UPSTREAM-PATH`), or I/O/JSON error.
+* `1`: One or more symbols hit `ConflictPendingReview` (`E-SYNC-CONFLICT`), symlink refusal (`E-SYNC-UPSTREAM-PATH`), or I/O/JSON error.
 * `2`: Missing `<sync_manifest_json>`, missing `--out-lock` value, or unknown CLI flag (`E-SYNC-UPSTREAM-ARGS`).
 
 ---

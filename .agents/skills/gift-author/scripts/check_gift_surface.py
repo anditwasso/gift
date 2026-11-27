@@ -41,6 +41,7 @@ ERROR_DIRECTIVE_RE = re.compile(r"//~\s*ERROR\s+([A-Z]+-[A-Z0-9-]+)")
 FLOAT_SUFFIX_RE = re.compile(r"\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?:f32|f64)\b")
 FLOAT_TYPE_RE = re.compile(r":\s*(?:f32|f64|Float32|Float64|Float)\b")
 RAW_FLOAT_LIT_RE = re.compile(r"(?<![\w.])\d+\.\d+(?:[eE][+-]?\d+)?(?![\w.])")
+ROUND_WORD_RE = re.compile(r"\bround\b")
 
 
 def find_repo_root(start: pathlib.Path) -> pathlib.Path:
@@ -241,7 +242,7 @@ def check_file(file_path: pathlib.Path, repo_root: pathlib.Path, spec: dict[str,
         if not spec["raw_float_literal_token"] and not is_zone_c_or_decimal_line(line, text):
             for m in RAW_FLOAT_LIT_RE.finditer(code_str):
                 # Distinguish Decimal literal in explicit decimal/unit files vs bare Zone A float literal
-                if "Decimal" not in text and "unit " not in text and "round" not in text:
+                if "Decimal" not in text and "unit " not in text and not ROUND_WORD_RE.search(text):
                     surface_findings.append(
                         {
                             "file": str(file_path),

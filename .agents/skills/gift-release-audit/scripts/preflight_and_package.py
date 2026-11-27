@@ -5,10 +5,11 @@
 Runs with PYTHONDONTWRITEBYTECODE=1:
   1. scripts/preflight.py --all (or --core-only)
   2. REUSE.toml & LICENSES/ SPDX coverage audit
-  3. Cargo.toml / Cargo.lock hygiene & local path leak check
+  3. Cargo.toml / Cargo.lock hygiene, 11-crate workspace version consistency & local path leak check
   4. GitHub Actions 40-char Commit SHA pinning audit
   5. Zero .pyc / __pycache__ residue check across the repository
   6. Optional --package <out_dir> producing deterministic <prefix>-git.zip and <prefix>-clean.zip
+     with normalized cross-platform POSIX permissions (0o100644 / 0o100755)
 """
 
 from __future__ import annotations
@@ -25,9 +26,15 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+try:
+    import tomllib  # Python 3.11+
+except ImportError:
+    tomllib = None  # type: ignore[assignment]
+
 sys.dont_write_bytecode = True
 
 REPRO_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
+EXPECTED_WORKSPACE_CRATE_COUNT = 11
 EXCLUDED_DIRS_COMMON = {"target", ".gift_cache", "__pycache__", ".pytest_cache", ".mypy_cache"}
 EXCLUDED_SUFFIXES = (".pyc", ".pyo")
 EXCLUDED_FILES = {".DS_Store", "Thumbs.db"}
@@ -57,6 +64,70 @@ def find_repo_root(explicit: str | None) -> Path:
         if (parent / "Cargo.toml").exists() and (parent / "scripts" / "preflight.py").exists():
             return parent
     return Path.cwd().resolve()
+
+
+def _parse_toml_file(path: Path) -> dict[str, Any] | None:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if tomllib is not None:
+        try:
+            data = tomllib.loads(text)
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+    return None
+
+
+def _parse_workspace_meta(root_cargo: Path) -> tuple[str | None, list[str]]:
+    parsed = _parse_toml_file(root_cargo)
+    if parsed is not None:
+        ws = parsed.get("workspace", {})
+        ws_pkg = ws.get("package", {}) if isinstance(ws, dict) else {}
+        version = ws_pkg.get("version") if isinstance(ws_pkg, dict) else None
+        members = ws.get("members", []) if isinstance(ws, dict) else []
+        return (
+            str(version) if isinstance(version, str) else None,
+            [str(m) for m in members] if isinstance(members, list) else [],
+        )
+
+    text = root_cargo.read_text(encoding="utf-8", errors="replace")
+    m_ver = WORKSPACE_VER_RE.search(text)
+    version = m_ver.group(1) if m_ver else None
+    m_mem = re.search(r"\[workspace\].*?members\s*=\s*\[(.*?)\]", text, re.S)
+    members = re.findall(r'"([^"]+)"', m_mem.group(1)) if m_mem else []
+    return version, members
+
+
+def _check_member_crate_version(crate_cargo: Path, expected_version: str) -> str | None:
+    """Return error message if crate version does not inherit or match expected_version, else None."""
+    parsed = _parse_toml_file(crate_cargo)
+    if parsed is not None:
+        pkg = parsed.get("package", {})
+        if not isinstance(pkg, dict):
+            return "missing [package] section"
+        ver = pkg.get("version")
+        if isinstance(ver, dict) and ver.get("workspace") is True:
+            return None
+        if isinstance(ver, str):
+            if ver == expected_version:
+                return None
+            return f'version = "{ver}" (expected "{expected_version}" or version.workspace = true)'
+        return "missing package.version"
+
+    text = crate_cargo.read_text(encoding="utf-8", errors="replace")
+    pkg_match = re.search(r"^\[package\]\s*(.*?)(?=^\[|\Z)", text, re.S | re.M)
+    if not pkg_match:
+        return "missing [package] section"
+    pkg_block = pkg_match.group(1)
+    if re.search(r"^\s*version\.workspace\s*=\s*true\b", pkg_block, re.M):
+        return None
+    if re.search(r"^\s*version\s*=\s*\{\s*workspace\s*=\s*true\s*\}", pkg_block, re.M):
+        return None
+    m_ver = WORKSPACE_VER_RE.search(pkg_block)
+    if m_ver:
+        if m_ver.group(1) == expected_version:
+            return None
+        return f'version = "{m_ver.group(1)}" (expected "{expected_version}" or version.workspace = true)'
+    return "missing package.version"
 
 
 def run_preflight(repo_root: Path, core_only: bool) -> CheckOutcome:
@@ -128,6 +199,26 @@ def audit_cargo_and_lockfile(repo_root: Path) -> CheckOutcome:
     if not cargo_lock.exists():
         details.append("Root Cargo.lock missing (required for reproducible release builds)")
 
+    ws_version: str | None = None
+    members: list[str] = []
+    if root_cargo.exists():
+        ws_version, members = _parse_workspace_meta(root_cargo)
+        if not ws_version:
+            details.append("Root Cargo.toml missing [workspace.package].version")
+        if len(members) != EXPECTED_WORKSPACE_CRATE_COUNT:
+            details.append(
+                f"Expected {EXPECTED_WORKSPACE_CRATE_COUNT} workspace crates in Cargo.toml, found {len(members)}"
+            )
+        if ws_version:
+            for member in members:
+                crate_cargo = repo_root / member / "Cargo.toml"
+                if not crate_cargo.is_file():
+                    details.append(f"Missing workspace member manifest: {member}/Cargo.toml")
+                    continue
+                err = _check_member_crate_version(crate_cargo, ws_version)
+                if err:
+                    details.append(f"{member}/Cargo.toml version mismatch: {err}")
+
     for cargo_file in sorted(repo_root.rglob("Cargo.toml")):
         if any(part in {".git", "target"} for part in cargo_file.parts):
             continue
@@ -137,7 +228,11 @@ def audit_cargo_and_lockfile(repo_root: Path) -> CheckOutcome:
             details.append(f"Absolute local path leak in {rel}: {m.group(0)}")
 
     passed = len(details) == 0
-    summary = "Cargo.toml & Cargo.lock clean (0 local path leaks)" if passed else f"Cargo hygiene issues ({len(details)})"
+    summary = (
+        f"Cargo.toml & Cargo.lock clean ({len(members)}/11 crates aligned at v{ws_version}, 0 local path leaks)"
+        if passed
+        else f"Cargo hygiene issues ({len(details)})"
+    )
     return CheckOutcome("cargo_lockfile", passed, summary, details)
 
 
@@ -196,9 +291,9 @@ def detect_release_prefix(repo_root: Path, explicit_prefix: str | None) -> str:
     root_cargo = repo_root / "Cargo.toml"
     version = "0.1.0"
     if root_cargo.exists():
-        m = WORKSPACE_VER_RE.search(root_cargo.read_text(encoding="utf-8", errors="replace"))
-        if m:
-            version = m.group(1)
+        ws_ver, _ = _parse_workspace_meta(root_cargo)
+        if ws_ver:
+            version = ws_ver
     return f"gift-v{version}"
 
 
@@ -230,8 +325,10 @@ def build_zip_archive(repo_root: Path, out_zip: Path, include_git: bool) -> dict
                 arcname = fpath.relative_to(repo_root).as_posix()
                 zinfo = zipfile.ZipInfo(filename=arcname, date_time=REPRO_ZIP_TIME)
                 zinfo.compress_type = zipfile.ZIP_DEFLATED
+                zinfo.create_system = 3  # Unix permissions for cross-platform reproducible SHA-256
                 st = fpath.stat()
-                zinfo.external_attr = (st.st_mode & 0xFFFF) << 16
+                norm_mode = 0o100755 if (st.st_mode & 0o111) else 0o100644
+                zinfo.external_attr = norm_mode << 16
                 zf.writestr(zinfo, fpath.read_bytes())
                 file_count += 1
 

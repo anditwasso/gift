@@ -36,7 +36,7 @@ Save the following Zone A unit as `vault.gift`:
 ```gift
 // @req(REQ-VAULT-01)
 // @evidence(proven)
-unit LedgerVault {
+type LedgerVault {
     balance: Int
     daily_limit: Int
     always balance >= 0
@@ -63,7 +63,7 @@ Run `giftc spec-trace` to extract the deterministic `RequirementId -> Declaratio
 giftc spec-trace vault.gift --json
 ```
 
-### Real JSON Output (`gift.cli.envelope.v1`)
+### Example JSON Output (`gift.cli.envelope.v1`)
 
 ```json
 {
@@ -74,7 +74,7 @@ giftc spec-trace vault.gift --json
     "source_name": "vault.gift",
     "declarations": [
       {
-        "kind": "unit",
+        "kind": "type",
         "name": "LedgerVault",
         "line": 3,
         "requirements": [
@@ -147,7 +147,7 @@ giftc spec-trace vault.gift --json
       "constraint_coverage_bps": 10000
     },
     "achieved_evidence": "proven",
-    "matrix_sha256": "9c3f0e4a8b1d7f2a6c5e0b4d1a8f3e2c7b9d4a6e1f0c8b5d2a7e4f9c1b3d6e8a"
+    "matrix_sha256": "ab4e9c80f8c294b2e5a50861d1610b22068ea41e2fa22f8ae78280908afd75e0"
   },
   "diagnostics": []
 }
@@ -285,7 +285,7 @@ Ingest the event and materialize the regression test and constraint patch files:
 giftc feedback-ingest incident_2026_0042.json --out-dir ./feedback_out --json
 ```
 
-### Real JSON Output (`gift.cli.envelope.v1`)
+### Example JSON Output (`gift.cli.envelope.v1`)
 
 ```json
 {
@@ -296,11 +296,11 @@ giftc feedback-ingest incident_2026_0042.json --out-dir ./feedback_out --json
     "event_id": "2026-0042",
     "kind": "incident_replay",
     "diagnostic_code": "E-LOOP-INCIDENT-REPLAY",
-    "regression_test_gift": "// @req(REQ-VAULT-01)\n// @evidence(proven)\n// replay_seed: 42019\n// summary: Withdrawal exceeded daily_limit during replay seed 42019\nunit Repro_2026_0042 {\n    always amount <= daily_limit\n    never amount == 500001\n    fn repro_withdraw() {\n        let amount = 500001 //~ ERROR E-LOOP-INCIDENT-REPLAY\n        decide(\"INCIDENT-2026-0042: approve constraint patch for LedgerVault::withdraw\")\n    }\n}\n",
+    "regression_test_gift": "// @req(REQ-VAULT-01)\n// @evidence(proven)\n// replay_seed: 42019\n// summary: Withdrawal exceeded daily_limit during replay seed 42019\ntype Repro_2026_0042 {\n    always amount <= daily_limit\n    never amount == 500001\n    fn repro_withdraw() {\n        bind amount = 500001 //~ ERROR E-LOOP-INCIDENT-REPLAY\n        decide(\"INCIDENT-2026-0042: approve constraint patch for LedgerVault::withdraw\")\n    }\n}\n",
     "constraint_patch_gift": "always amount <= daily_limit\nnever amount == 500001",
     "approval_hole": "decide(\"INCIDENT-2026-0042: approve constraint patch for LedgerVault::withdraw\")",
     "required_evidence_level": "proven",
-    "sha256_fingerprint": "4e1b9c8d2a7f603e5b1c4d8a9f2e3c7b6a0d1e5f8c3b2a7d9e4f1c6a8b2d5e0f",
+    "sha256_fingerprint": "8bcc529657f9ea9cb601bf55984368caf24472404374608578abf0180e5a022a",
     "written_files": [
       "./feedback_out/2026-0042_regression.gift",
       "./feedback_out/2026-0042_constraint.patch.gift"

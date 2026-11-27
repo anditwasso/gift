@@ -25,7 +25,7 @@ Save the following as `counter.gift` using Gift's frozen P-1 22-keyword surface 
 
 ```gift
 // @req(REQ-CTR-01)
-unit BoundedCounter {
+type BoundedCounter {
     count: Int
     limit: Int
     always count >= 0

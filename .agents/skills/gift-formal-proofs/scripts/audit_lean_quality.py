@@ -3,10 +3,13 @@
 """Static Lean 4.36.0 proof quality & 7-domain DAG auditor for Gift.
 
 Scans all .lean files under proofs/lean4/ for:
-  1. Forbidden kernel/escape constructs: sorry, admit, axiom, partial, unsafe,
+  1. Forbidden kernel/escape constructs: sorry, sorryAx, admit, native_decide,
+     axiom (including attributed), partial (including attributed), opaque, unsafe,
      @[extern], @[implemented_by]
-  2. #print axioms pollution in library modules (excluding Audit/AxiomCheck.lean)
-  3. Trivial theorem/lemma (<= 3 non-empty lines) ratio overall and per module
+  2. #print axioms pollution in library modules (excluding Audit/ harnesses such as
+     Audit/AxiomCheck.lean and Audit/GoldenVectors.lean)
+  3. Theorem/lemma counts aligned 1:1 with scripts/gen_ssot_projections.py (1,824 across
+     the 7 domains under proofs/lean4/Gift/<Domain>/*.lean) and trivial (<= 3 lines) ratio
   4. Cross-module import graph & 7-domain DAG acyclicity check
      (Core, Frontend, Semantics, Distributed, Security, Wall2, Integration)
 
@@ -28,17 +31,34 @@ DOMAINS = ("Core", "Frontend", "Semantics", "Distributed", "Security", "Wall2", 
 
 RE_IMPORT = re.compile(r"^\s*import\s+([A-Za-z0-9_.]+)")
 RE_PRINT_AXIOMS = re.compile(r"^\s*#print\s+axioms\b")
-RE_THEOREM_START = re.compile(r"^\s*(?:private\s+|protected\s+)?(?:theorem|lemma)\s+([A-Za-z0-9_'.]+)")
+RE_LEAN_CHAR_LIT = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[^\n])|[^'\\\n])'")
+
+# Aligned 1:1 with scripts/gen_ssot_projections.py RE_LEAN_DECL
+RE_THEOREM_START = re.compile(
+    r"^\s*(?:@\[[^\]]*\]\s*)*"
+    r"(?:(?:private|protected|noncomputable|unsafe|partial|scoped|local)\s+)*"
+    r"(?:theorem|lemma)\s+([A-Za-z0-9_'.]+)"
+)
 RE_TOP_DECL_START = re.compile(
-    r"^\s*(?:private\s+|protected\s+|noncomputable\s+|abbrev\s+|def\s+|theorem\s+|lemma\s+|structure\s+|inductive\s+|class\s+|instance\s+|section\s+|namespace\s+|end\s+|#)"
+    r"^\s*(?:@\[[^\]]*\]\s*)*"
+    r"(?:(?:private|protected|noncomputable|scoped|local|unsafe|partial)\s+)*"
+    r"(?:abbrev|def|theorem|lemma|structure|inductive|class|instance|axiom|opaque|section|namespace|end|#)\b"
+)
+
+_DECL_PREFIX = (
+    r"^\s*(?:@\[[^\]]*\]\s*)*"
+    r"(?:(?:private|protected|noncomputable|scoped|local)\s+)*"
 )
 
 FORBIDDEN_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("sorry", re.compile(r"\bsorry\b")),
+    ("sorryAx", re.compile(r"\bsorryAx\b")),
     ("admit", re.compile(r"\badmit\b")),
-    ("axiom", re.compile(r"^\s*(?:private\s+|protected\s+)?axiom\b")),
-    ("partial", re.compile(r"^\s*(?:private\s+|protected\s+)?partial\s+(?:def|theorem|lemma|instance)\b")),
-    ("unsafe", re.compile(r"^\s*(?:private\s+|protected\s+)?unsafe\s+(?:def|inductive|structure|axiom|opaque)\b")),
+    ("native_decide", re.compile(r"\bnative_decide\b")),
+    ("axiom", re.compile(_DECL_PREFIX + r"(?:unsafe\s+)?axiom\b")),
+    ("partial", re.compile(_DECL_PREFIX + r"(?:unsafe\s+)?partial\s+(?:def|theorem|lemma|instance)\b")),
+    ("opaque", re.compile(_DECL_PREFIX + r"(?:unsafe\s+)?opaque\b")),
+    ("unsafe", re.compile(_DECL_PREFIX + r"unsafe\s+(?:def|inductive|structure|axiom|opaque)\b")),
     ("@[extern]", re.compile(r"@\[[^\]]*\bextern\b[^\]]*\]")),
     ("@[implemented_by]", re.compile(r"@\[[^\]]*\bimplemented_by\b[^\]]*\]")),
 ]
@@ -56,50 +76,70 @@ def find_repo_root(start: pathlib.Path) -> pathlib.Path:
 
 
 def strip_lean_comments_and_strings(text: str) -> list[tuple[int, str]]:
-    """Strip /- ... -/ block comments (nested), -- line comments, and string literals,
+    """Strip /- ... -/ block comments (nested), -- line comments, char literals, and string literals,
     returning (1-based lineno, cleaned_line) preserving line numbers."""
-    result_lines: list[tuple[int, str]] = []
+    out: list[str] = []
+    i = 0
+    n = len(text)
     block_depth = 0
-    for lineno, line in enumerate(text.splitlines(), start=1):
-        out: list[str] = []
-        i = 0
-        n = len(line)
-        in_str = False
-        while i < n:
-            if block_depth > 0:
-                if line[i : i + 2] == "/-":
-                    block_depth += 1
-                    i += 2
-                elif line[i : i + 2] == "-/":
-                    block_depth -= 1
-                    i += 2
-                else:
-                    i += 1
-                continue
-            if in_str:
-                if line[i] == "\\" and i + 1 < n:
-                    i += 2
-                elif line[i] == '"':
-                    in_str = False
-                    i += 1
-                else:
-                    i += 1
-                continue
-            if line[i : i + 2] == "--":
-                break
-            if line[i : i + 2] == "/-":
+    in_str = False
+    while i < n:
+        ch = text[i]
+        if block_depth > 0:
+            if ch == "/" and i + 1 < n and text[i + 1] == "-":
                 block_depth += 1
+                out.append("  ")
                 i += 2
-                continue
-            if line[i] == '"':
-                in_str = True
-                out.append('""')
+            elif ch == "-" and i + 1 < n and text[i + 1] == "/":
+                block_depth -= 1
+                out.append("  ")
+                i += 2
+            elif ch == "\n":
+                out.append("\n")
                 i += 1
-                continue
-            out.append(line[i])
-            i += 1
-        result_lines.append((lineno, "".join(out)))
-    return result_lines
+            else:
+                out.append(" ")
+                i += 1
+        elif in_str:
+            if ch == "\\" and i + 1 < n:
+                out.append("  ")
+                i += 2
+            elif ch == '"':
+                in_str = False
+                out.append(" ")
+                i += 1
+            elif ch == "\n":
+                out.append("\n")
+                i += 1
+            else:
+                out.append(" ")
+                i += 1
+        else:
+            if ch == "/" and i + 1 < n and text[i + 1] == "-":
+                block_depth = 1
+                out.append("  ")
+                i += 2
+            elif ch == "-" and i + 1 < n and text[i + 1] == "-":
+                while i < n and text[i] != "\n":
+                    out.append(" ")
+                    i += 1
+            elif ch == "'" and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] in ("_", "'"))):
+                m_char = RE_LEAN_CHAR_LIT.match(text, i)
+                if m_char:
+                    out.append(" " * (m_char.end() - i))
+                    i = m_char.end()
+                else:
+                    out.append(ch)
+                    i += 1
+            elif ch == '"':
+                in_str = True
+                out.append(" ")
+                i += 1
+            else:
+                out.append(ch)
+                i += 1
+    cleaned_text = "".join(out)
+    return list(enumerate(cleaned_text.splitlines(), start=1))
 
 
 def path_to_module(lean_file: pathlib.Path, lean_root: pathlib.Path) -> str:
@@ -152,7 +192,9 @@ def count_theorems_and_trivial(cleaned_lines: list[tuple[int, str]]) -> tuple[in
             j = i + 1
             while j < n:
                 _, nxt = cleaned_lines[j]
-                if RE_TOP_DECL_START.match(nxt) and not nxt.startswith("  ") and not nxt.startswith("\t"):
+                if RE_THEOREM_START.match(nxt) or (
+                    RE_TOP_DECL_START.match(nxt) and not nxt.startswith("  ") and not nxt.startswith("\t")
+                ):
                     break
                 if nxt.strip():
                     non_empty_span += 1
@@ -214,18 +256,20 @@ def audit_lean(repo_root: pathlib.Path) -> dict[str, Any]:
                 if pat.search(line):
                     forbidden_hits[pname].append({"file": rel, "line": lineno, "snippet": line.strip()[:120]})
 
-        thms, triv = count_theorems_and_trivial(cleaned)
-        total_theorems += thms
-        total_trivial += triv
-        if thms > 0:
-            module_trivial_stats.append(
-                {
-                    "module": mod_name,
-                    "theorems": thms,
-                    "trivial_le_3_lines": triv,
-                    "trivial_ratio": round(triv / thms, 4),
-                }
-            )
+        # Align theorem counts strictly with scripts/gen_ssot_projections.py (7-domain leaf modules)
+        if is_leaf_domain_mod:
+            thms, triv = count_theorems_and_trivial(cleaned)
+            total_theorems += thms
+            total_trivial += triv
+            if thms > 0:
+                module_trivial_stats.append(
+                    {
+                        "module": mod_name,
+                        "theorems": thms,
+                        "trivial_le_3_lines": triv,
+                        "trivial_ratio": round(triv / thms, 4),
+                    }
+                )
 
     module_cycles = find_cycles(module_graph)
     domain_cycles = find_cycles(domain_graph)

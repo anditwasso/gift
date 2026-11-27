@@ -11,7 +11,7 @@ warningAsError = true
 # Core Standalone Fast-Build Targets (Zero External Network Dependencies)
 # ---------------------------------------------------------------------------
 # Preserved as self-contained Lean 4.36.0 targets so that:
-#   1. The 67-module Gift proof suite and Audit.AxiomCheck verify against the
+#   1. The 68-module Gift proof suite and Audit.AxiomCheck verify against the
 #      minimal Lean 4.36.0 kernel TCB without external downloads.
 #   2. Static import gates (`scripts/check_pareto_16cell.py`) remain intact.
 
@@ -22,7 +22,7 @@ srcDir = "."
 [[lean_lib]]
 name = "Audit"
 srcDir = "."
-roots = ["Audit.AxiomCheck"]
+roots = ["Audit.AxiomCheck", "Audit.GoldenVectors"]
 
 [[lean_exe]]
 name = "axiom-check"

@@ -46,7 +46,7 @@ use crate::spine_wire_bundle_emitter::build_and_package_wire_bundle;
 use crate::spine_workspace_compiler::{compile_workspace_spine, run_workspace_on_vm};
 use crate::surface_desugarer::desugar_surface_gift;
 use crate::vm_full_compiler::VmVal;
-use crate::wire_contracts::{GFC1_VERSION, decode_gfc1_envelope, encode_gfc1_envelope, fnv1a_64};
+use crate::wire_contracts::{GFC1_VERSION, decode_gfc1_envelope, encode_gfc1_envelope, sha256_u64};
 use crate::{Program, lower_main_to_vm, parse, synthesize_conservation_proof};
 
 /// Process-local monotonic counter ensuring collision-free temporary build directories
@@ -347,8 +347,17 @@ fn execute_on_gift_vm_crate(program: &Program, entry_fn: &str) -> Result<i128, S
         VmOutcome::ArithmeticOverflow => Err(format!(
             "gift-vm crate detected checked i128 arithmetic overflow after {steps} steps"
         )),
+        VmOutcome::DivisionByZero => Err(format!(
+            "gift-vm crate trapped on division by zero after {steps} steps"
+        )),
         VmOutcome::PcOutOfBounds => Err(format!(
             "gift-vm crate program counter went out of bounds after {steps} steps"
+        )),
+        VmOutcome::UninitializedRegister(reg) => Err(format!(
+            "gift-vm crate read uninitialized register r{reg} after {steps} steps"
+        )),
+        VmOutcome::MemoryOutOfBounds => Err(format!(
+            "gift-vm crate trapped on memory out of bounds after {steps} steps"
         )),
     }
 }
@@ -602,7 +611,7 @@ pub fn verify_workspace_three_engine_cross_crate_closure(
         certify_program_wall2_kernel_proofs(&ws_out.merged_program)?;
 
     // 3. Package and byte-exact roundtrip-verify the workspace `GFC1` binary proof envelope.
-    let rust_lib_digest = fnv1a_64(ws_out.rust_artifact.lib_rs.as_bytes());
+    let rust_lib_digest = sha256_u64(ws_out.rust_artifact.lib_rs.as_bytes());
     let mut gfc1_payload = String::with_capacity(256);
     let _ = writeln!(gfc1_payload, "format=GFC1");
     let _ = writeln!(gfc1_payload, "scope=workspace");
@@ -617,10 +626,12 @@ pub fn verify_workspace_three_engine_cross_crate_closure(
         let _ = writeln!(gfc1_payload, "proof={subject}:{digest}");
     }
 
-    let gfc1_bytes = encode_gfc1_envelope(GFC1_VERSION, gfc1_payload.as_bytes());
+    let gfc1_bytes = encode_gfc1_envelope(GFC1_VERSION, gfc1_payload.as_bytes())
+        .map_err(|err| format!("workspace GFC1 wire envelope encode failed: {err}"))?;
     let decoded_gfc1 = decode_gfc1_envelope(&gfc1_bytes)
         .map_err(|err| format!("workspace GFC1 wire envelope decode failed: {err}"))?;
-    let reencoded_gfc1 = encode_gfc1_envelope(decoded_gfc1.version, &decoded_gfc1.payload);
+    let reencoded_gfc1 = encode_gfc1_envelope(decoded_gfc1.version, &decoded_gfc1.payload)
+        .map_err(|err| format!("workspace GFC1 wire envelope re-encode failed: {err}"))?;
     let gfc1_wire_envelope_verified = decoded_gfc1.version == GFC1_VERSION
         && decoded_gfc1.payload == gfc1_payload.as_bytes()
         && reencoded_gfc1 == gfc1_bytes

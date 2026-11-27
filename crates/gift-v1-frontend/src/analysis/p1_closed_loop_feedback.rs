@@ -71,6 +71,10 @@ pub const ERR_GATE_COVERAGE_LOW: &str = "E-GATE-COVERAGE-LOW";
 /// Gate violation code when a mandatory requirement ID is absent from the trace matrix.
 pub const ERR_GATE_MISSING_REQ: &str = "E-GATE-MISSING-REQ";
 
+/// Gate violation code when a plain `// @evidence(...)` comment claims a tier above `Draft`
+/// without an independent verification digest or proof certificate binding.
+pub const ERR_GATE_UNVERIFIED_COMMENT: &str = "E-GATE-UNVERIFIED-COMMENT";
+
 // ============================================================================
 // Stage 1: Totally Ordered Evidence Lattice
 // ============================================================================
@@ -354,14 +358,22 @@ pub fn ingest_feedback_event(event: &FeedbackEvent) -> Result<FeedbackIngestRepo
     let safe_observed = sanitize_literal(observed_value);
 
     let req_tag = match event.requirement_id.as_deref().map(str::trim) {
-        Some(req) if !req.is_empty() => sanitize_single_line(req),
+        Some(req) if !req.is_empty() => {
+            let cleaned = sanitize_single_line(req);
+            if cleaned.is_empty() {
+                format!("INCIDENT-{safe_id_upper}")
+            } else {
+                cleaned
+            }
+        }
         _ => format!("INCIDENT-{safe_id_upper}"),
     };
 
-    let predicate = if event.expected_predicate.trim().is_empty() {
+    let sanitized_predicate = sanitize_single_line(event.expected_predicate.trim());
+    let predicate = if sanitized_predicate.is_empty() {
         format!("{safe_field} != {safe_observed}")
     } else {
-        sanitize_single_line(event.expected_predicate.trim())
+        sanitized_predicate
     };
 
     let norm = NormalizedEventFields {
@@ -455,12 +467,13 @@ fn build_regression_test(
         Some(seed) => format!("// replay_seed: {seed}\n"),
         None => String::new(),
     };
-    let summary_line = if event.summary.trim().is_empty() {
+    let cleaned_summary = sanitize_single_line(event.summary.trim());
+    let summary_line = if cleaned_summary.is_empty() {
         String::new()
     } else {
-        format!("// summary: {}\n", sanitize_single_line(event.summary.trim()))
+        format!("// summary: {cleaned_summary}\n")
     };
-    let repro_unit = format!("Repro_{}", norm.safe_id_upper);
+    let repro_type = format!("Repro_{}", norm.safe_id_upper);
     let repro_fn = format!("repro_{}", norm.safe_symbol);
 
     match event.kind {
@@ -468,12 +481,12 @@ fn build_regression_test(
         | FeedbackEventKind::ContractDrift
         | FeedbackEventKind::RollbackTrigger => {
             format!(
-                "// @req({req})\n// @evidence({ev})\n{seed}{summary}unit {repro_unit} {{\n    always {pred}\n    never {field} == {obs}\n    fn {repro_fn}() {{\n        let {field} = {obs} //~ ERROR {diag}\n        {hole}\n    }}\n}}\n",
+                "// @req({req})\n// @evidence({ev})\n{seed}{summary}type {repro_type} {{\n    always {pred}\n    never {field} == {obs}\n    fn {repro_fn}() {{\n        bind {field} = {obs} //~ ERROR {diag}\n        {hole}\n    }}\n}}\n",
                 req = norm.req_tag,
                 ev = required_evidence.as_str(),
                 seed = seed_line,
                 summary = summary_line,
-                repro_unit = repro_unit,
+                repro_type = repro_type,
                 pred = norm.predicate,
                 field = norm.safe_field,
                 obs = norm.safe_observed,
@@ -484,12 +497,12 @@ fn build_regression_test(
         }
         FeedbackEventKind::ShadowDivergence | FeedbackEventKind::SloBreach => {
             format!(
-                "// @req({req})\n// @evidence({ev})\n{seed}{summary}unit {repro_unit} {{\n    always {pred}\n    fn {repro_fn}() {{\n        //~ ERROR {diag}: observed {field} = {obs}\n        let {field} = {obs}\n        {hole}\n    }}\n}}\n",
+                "// @req({req})\n// @evidence({ev})\n{seed}{summary}type {repro_type} {{\n    always {pred}\n    fn {repro_fn}() {{\n        //~ ERROR {diag}: observed {field} = {obs}\n        bind {field} = {obs}\n        {hole}\n    }}\n}}\n",
                 req = norm.req_tag,
                 ev = required_evidence.as_str(),
                 seed = seed_line,
                 summary = summary_line,
-                repro_unit = repro_unit,
+                repro_type = repro_type,
                 pred = norm.predicate,
                 field = norm.safe_field,
                 obs = norm.safe_observed,
@@ -651,6 +664,13 @@ pub struct SpecTraceMatrix {
     pub rows: Vec<SpecTraceRow>,
     pub coverage: TraceCoverageStats,
     pub achieved_evidence: EvidenceLevel,
+    /// Lowest tier claimed by plain `// @evidence(...)` comments in the source, if any.
+    #[serde(default)]
+    pub claimed_evidence: Option<EvidenceLevel>,
+    /// `true` when plain `// @evidence(...)` comments claim a level above `Draft` without
+    /// independent verification binding.
+    #[serde(default)]
+    pub has_unverified_evidence_comment: bool,
     pub matrix_sha256: String,
 }
 
@@ -835,8 +855,10 @@ pub fn build_spec_trace_matrix(source_name: &str, source: &str) -> SpecTraceMatr
 
         let row_evidence = if has_open_hole {
             EvidenceLevel::Draft
-        } else if let Some(explicit) = acc.explicit_evidence {
-            explicit
+        } else if acc.explicit_evidence.is_some() {
+            // Plain `// @evidence(...)` comments cannot self-certify above `Draft`
+            // without an independent verification digest or certificate binding.
+            EvidenceLevel::Draft
         } else if !acc.constraint_lines.is_empty() {
             EvidenceLevel::Guarded
         } else {
@@ -856,14 +878,17 @@ pub fn build_spec_trace_matrix(source_name: &str, source: &str) -> SpecTraceMatr
     let total_requirements = rows.len();
     let constraint_coverage_bps = compute_bps(covered_requirements, total_requirements);
 
+    let claimed_evidence = file_evidence_annotations.iter().copied().min();
+    let has_unverified_evidence_comment = file_evidence_annotations
+        .iter()
+        .any(|ev| *ev > EvidenceLevel::Draft);
+
     let achieved_evidence = if !holes.is_empty() {
         EvidenceLevel::Draft
-    } else if !file_evidence_annotations.is_empty() {
-        file_evidence_annotations
-            .iter()
-            .copied()
-            .min()
-            .unwrap_or(EvidenceLevel::Draft)
+    } else if has_unverified_evidence_comment || claimed_evidence.is_some() {
+        // Plain `// @evidence(...)` comments are unverified text and cap at `Draft`
+        // until bound to an explicit verification flag or proof certificate.
+        EvidenceLevel::Draft
     } else if !constraints.is_empty()
         && (total_requirements == 0 || covered_requirements == total_requirements)
     {
@@ -899,6 +924,8 @@ pub fn build_spec_trace_matrix(source_name: &str, source: &str) -> SpecTraceMatr
         rows,
         coverage,
         achieved_evidence,
+        claimed_evidence,
+        has_unverified_evidence_comment,
         matrix_sha256,
     }
 }
@@ -977,11 +1004,32 @@ impl ExecutionZone {
             Self::ZoneC => "zone_c",
         }
     }
+
+    /// Parses an execution zone from CLI or config text (`a|b|c` or `zone_a|zone_b|zone_c`).
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "a" | "zone_a" | "zone-a" | "zonea" => Ok(Self::ZoneA),
+            "b" | "zone_b" | "zone-b" | "zoneb" => Ok(Self::ZoneB),
+            "c" | "zone_c" | "zone-c" | "zonec" => Ok(Self::ZoneC),
+            _ => Err(format!(
+                "invalid execution zone `{}`: expected one of a, b, c",
+                raw.trim()
+            )),
+        }
+    }
 }
 
 impl fmt::Display for ExecutionZone {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for ExecutionZone {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
     }
 }
 
@@ -996,6 +1044,15 @@ pub struct EvidenceGatePolicy {
     pub forbid_open_holes: bool,
     /// Mandatory requirement IDs that must be present and covered in the trace matrix.
     pub required_requirement_ids: BTreeSet<String>,
+    /// Optional verified proof/certificate digest (e.g. hex SHA-256/BLAKE3 or `gfc1:<hex>`)
+    /// from an independent verifier run. Plain `// @evidence(...)` comments cannot elevate
+    /// evidence above `Draft` without this binding.
+    #[serde(default)]
+    pub proof_certificate_digest: Option<String>,
+    /// Optional explicit evidence tier attested by an independent verifier.
+    /// Honored only when paired with a valid `proof_certificate_digest` and zero open holes.
+    #[serde(default)]
+    pub verified_evidence: Option<EvidenceLevel>,
 }
 
 impl EvidenceGatePolicy {
@@ -1008,6 +1065,8 @@ impl EvidenceGatePolicy {
                 min_coverage_bps: 10_000,
                 forbid_open_holes: true,
                 required_requirement_ids: BTreeSet::new(),
+                proof_certificate_digest: None,
+                verified_evidence: None,
             },
             ExecutionZone::ZoneB => Self {
                 zone,
@@ -1015,6 +1074,8 @@ impl EvidenceGatePolicy {
                 min_coverage_bps: 8_000,
                 forbid_open_holes: true,
                 required_requirement_ids: BTreeSet::new(),
+                proof_certificate_digest: None,
+                verified_evidence: None,
             },
             ExecutionZone::ZoneC => Self {
                 zone,
@@ -1022,8 +1083,22 @@ impl EvidenceGatePolicy {
                 min_coverage_bps: 5_000,
                 forbid_open_holes: true,
                 required_requirement_ids: BTreeSet::new(),
+                proof_certificate_digest: None,
+                verified_evidence: None,
             },
         }
+    }
+
+    /// Attaches an explicit proof certificate digest and optional attested evidence level
+    /// so the gate can authorize elevation beyond `Draft`.
+    pub fn with_proof_certificate(
+        mut self,
+        digest: impl Into<String>,
+        attested_level: Option<EvidenceLevel>,
+    ) -> Self {
+        self.proof_certificate_digest = Some(digest.into());
+        self.verified_evidence = attested_level;
+        self
     }
 }
 
@@ -1101,12 +1176,38 @@ pub fn evaluate_evidence_gate(
         });
     }
 
-    if !matrix.achieved_evidence.meets(policy.min_evidence) {
+    let cert_bound = has_valid_certificate_binding(policy.proof_certificate_digest.as_deref());
+    let effective_achieved_evidence = if open_hole_count > 0 {
+        EvidenceLevel::Draft
+    } else if cert_bound {
+        match (policy.verified_evidence, matrix.claimed_evidence) {
+            (Some(attested), _) => attested,
+            (None, Some(claimed)) => claimed,
+            (None, None) => matrix.achieved_evidence,
+        }
+    } else {
+        matrix.achieved_evidence
+    };
+
+    if matrix.has_unverified_evidence_comment && !cert_bound {
+        let claimed_label = matrix
+            .claimed_evidence
+            .map(EvidenceLevel::as_str)
+            .unwrap_or("proven");
+        violations.push(GateViolation {
+            code: ERR_GATE_UNVERIFIED_COMMENT.to_string(),
+            message: format!(
+                "unverified `// @evidence({claimed_label})` comment capped at `draft`; bind an explicit verification digest or proof certificate to elevate evidence"
+            ),
+        });
+    }
+
+    if !effective_achieved_evidence.meets(policy.min_evidence) {
         violations.push(GateViolation {
             code: ERR_GATE_EVIDENCE_INSUFFICIENT.to_string(),
             message: format!(
                 "achieved evidence `{}` is below {} minimum `{}`",
-                matrix.achieved_evidence, policy.zone, policy.min_evidence
+                effective_achieved_evidence, policy.zone, policy.min_evidence
             ),
         });
     }
@@ -1148,7 +1249,7 @@ pub fn evaluate_evidence_gate(
     let evidence_gap = policy
         .min_evidence
         .rank()
-        .saturating_sub(matrix.achieved_evidence.rank());
+        .saturating_sub(effective_achieved_evidence.rank());
 
     let (decision, passed, rollback_advice) = if violations.is_empty() {
         (
@@ -1172,7 +1273,7 @@ pub fn evaluate_evidence_gate(
         } else {
             format!(
                 "severe evidence gap ({} < {}) in {}",
-                matrix.achieved_evidence, policy.min_evidence, policy.zone
+                effective_achieved_evidence, policy.min_evidence, policy.zone
             )
         };
         (
@@ -1212,7 +1313,7 @@ pub fn evaluate_evidence_gate(
         zone: policy.zone,
         decision,
         passed,
-        achieved_evidence: matrix.achieved_evidence,
+        achieved_evidence: effective_achieved_evidence,
         required_evidence: policy.min_evidence,
         open_hole_count,
         incident_hole_count,
@@ -1248,14 +1349,48 @@ fn encode_lower_hex(bytes: &[u8]) -> String {
     out
 }
 
+fn has_valid_certificate_binding(digest: Option<&str>) -> bool {
+    match digest.map(str::trim) {
+        Some(raw) => {
+            let hex_part = raw
+                .strip_prefix("sha256:")
+                .or_else(|| raw.strip_prefix("blake3:"))
+                .or_else(|| raw.strip_prefix("gfc1:"))
+                .unwrap_or(raw);
+            hex_part.len() >= 16 && hex_part.chars().all(|c| c.is_ascii_hexdigit())
+        }
+        None => false,
+    }
+}
+
+fn is_bidi_control(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{061C}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
 fn sanitize_single_line(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
-        if ch == '\n' || ch == '\r' {
+        if ch == '\n' || ch == '\r' || ch == '\t' {
             out.push(' ');
+        } else if ch.is_control()
+            || is_bidi_control(ch)
+            || matches!(ch, ';' | '@' | '{' | '}')
+        {
+            // Strip forbidden P-1 syntax tokens, control chars, and Unicode Bidi overrides.
         } else {
             out.push(ch);
         }
+    }
+    while out.contains("?.") {
+        out = out.replace("?.", "");
     }
     out.trim().to_string()
 }
@@ -1484,33 +1619,68 @@ fn take_leading_ident(input: &str) -> Option<String> {
 
 fn extract_decide_holes(code: &str) -> Vec<String> {
     let mut holes = Vec::new();
-    let mut search_from: usize = 0;
+    let mut idx: usize = 0;
+    let mut in_string = false;
+    let mut escape = false;
 
-    while let Some(slice) = code.get(search_from..) {
-        let Some(rel_pos) = slice.find("decide(") else {
+    while let Some(rest) = code.get(idx..) {
+        let Some(ch) = rest.chars().next() else {
             break;
         };
-        let abs_pos = search_from.saturating_add(rel_pos);
 
-        // Enforce word boundary before `decide(`.
-        let boundary_ok = if abs_pos == 0 {
-            true
-        } else {
-            code.get(..abs_pos)
-                .and_then(|prefix| prefix.chars().next_back())
-                .map(|c| !(c.is_ascii_alphanumeric() || c == '_'))
-                .unwrap_or(true)
-        };
-
-        let args_start = abs_pos.saturating_add(7);
-        if boundary_ok {
-            let tail = code.get(args_start..).unwrap_or("");
-            let (label, consumed) = parse_decide_arg(tail);
-            holes.push(label);
-            search_from = args_start.saturating_add(consumed);
-        } else {
-            search_from = args_start;
+        if in_string {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            idx = idx.saturating_add(ch.len_utf8());
+            continue;
         }
+
+        if ch == '"' {
+            in_string = true;
+            idx = idx.saturating_add(1);
+            continue;
+        }
+
+        if rest.starts_with("decide") {
+            let left_boundary_ok = if idx == 0 {
+                true
+            } else {
+                code.get(..idx)
+                    .and_then(|prefix| prefix.chars().next_back())
+                    .map(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .unwrap_or(true)
+            };
+
+            let after_kw_idx = idx.saturating_add(6);
+            let after_kw = code.get(after_kw_idx..).unwrap_or("");
+            let right_boundary_ok = after_kw
+                .chars()
+                .next()
+                .map(|c| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(true);
+
+            if left_boundary_ok && right_boundary_ok {
+                let ws_len = after_kw.len().saturating_sub(after_kw.trim_start().len());
+                let paren_idx = after_kw_idx.saturating_add(ws_len);
+                if let Some(after_ws) = code.get(paren_idx..) {
+                    if after_ws.starts_with('(') {
+                        let args_start = paren_idx.saturating_add(1);
+                        let tail = code.get(args_start..).unwrap_or("");
+                        let (label, consumed) = parse_decide_arg(tail);
+                        holes.push(label);
+                        idx = args_start.saturating_add(consumed);
+                        continue;
+                    }
+                }
+            }
+        }
+
+        idx = idx.saturating_add(ch.len_utf8());
     }
 
     holes
@@ -1836,10 +2006,12 @@ unit PendingFeature {
         assert!(req1.is_some());
         if let Some(r) = req1 {
             assert!(r.covered);
-            assert_eq!(r.evidence_level, EvidenceLevel::Proven);
+            assert_eq!(r.evidence_level, EvidenceLevel::Draft);
             assert_eq!(r.constraint_lines.len(), 3);
             assert!(r.open_holes.is_empty());
         }
+        assert_eq!(matrix.claimed_evidence, Some(EvidenceLevel::Proven));
+        assert!(matrix.has_unverified_evidence_comment);
 
         let req2 = matrix.rows.iter().find(|r| r.requirement_id == "REQ-002");
         assert!(req2.is_some());
@@ -1905,8 +2077,23 @@ unit EdgeAdapter {
 }
 "#;
 
+        let cert_digest = "gfc1:0123456789abcdef0123456789abcdef";
+
         let m_a = build_spec_trace_matrix("vault.gift", proven_source);
-        let mut policy_a = EvidenceGatePolicy::for_zone(ExecutionZone::ZoneA);
+        let mut policy_a_unverified = EvidenceGatePolicy::for_zone(ExecutionZone::ZoneA);
+        policy_a_unverified
+            .required_requirement_ids
+            .insert("REQ-A-1".to_string());
+        let rep_a_spoof = evaluate_evidence_gate(&m_a, &policy_a_unverified);
+        assert!(!rep_a_spoof.passed);
+        assert_eq!(rep_a_spoof.achieved_evidence, EvidenceLevel::Draft);
+        assert!(rep_a_spoof
+            .violations
+            .iter()
+            .any(|v| v.code == ERR_GATE_UNVERIFIED_COMMENT));
+
+        let mut policy_a = EvidenceGatePolicy::for_zone(ExecutionZone::ZoneA)
+            .with_proof_certificate(cert_digest, Some(EvidenceLevel::Proven));
         policy_a.required_requirement_ids.insert("REQ-A-1".to_string());
         let rep_a_ok = evaluate_evidence_gate(&m_a, &policy_a);
         assert!(rep_a_ok.passed);
@@ -1922,13 +2109,17 @@ unit EdgeAdapter {
             .iter()
             .any(|v| v.code == ERR_GATE_MISSING_REQ));
 
-        // DST module passes Zone B, but fails Zone A with rollback recommendation.
+        // DST module passes Zone B with certificate binding, but fails Zone A with rollback recommendation.
         let m_b = build_spec_trace_matrix("router.gift", dst_source);
-        let rep_b_ok = evaluate_evidence_gate(&m_b, &EvidenceGatePolicy::for_zone(ExecutionZone::ZoneB));
+        let policy_b_verified = EvidenceGatePolicy::for_zone(ExecutionZone::ZoneB)
+            .with_proof_certificate(cert_digest, Some(EvidenceLevel::Dst));
+        let rep_b_ok = evaluate_evidence_gate(&m_b, &policy_b_verified);
         assert!(rep_b_ok.passed);
         assert_eq!(rep_b_ok.decision, GateDecision::Allow);
 
-        let rep_b_in_a = evaluate_evidence_gate(&m_b, &EvidenceGatePolicy::for_zone(ExecutionZone::ZoneA));
+        let policy_a_for_dst = EvidenceGatePolicy::for_zone(ExecutionZone::ZoneA)
+            .with_proof_certificate(cert_digest, Some(EvidenceLevel::Dst));
+        let rep_b_in_a = evaluate_evidence_gate(&m_b, &policy_a_for_dst);
         assert!(!rep_b_in_a.passed);
         assert_eq!(rep_b_in_a.decision, GateDecision::RollbackRecommended);
 
@@ -1942,5 +2133,65 @@ unit EdgeAdapter {
         assert!(!rep_c_in_b.passed);
         assert_eq!(rep_c_in_b.decision, GateDecision::Block);
         assert!(!rep_c_in_b.rollback_advice.should_rollback);
+    }
+
+    #[test]
+    fn regression_test_uses_p1_type_and_bind_and_strips_injection() {
+        let event = FeedbackEvent {
+            event_id: "SEC-01".to_string(),
+            kind: FeedbackEventKind::IncidentReplay,
+            target_unit: "Vault".to_string(),
+            target_symbol: "debit".to_string(),
+            trigger_field: "balance".to_string(),
+            observed_value: "-1; @evil { a?.b }\u{202E}".to_string(),
+            expected_predicate: "balance >= 0; @inject { x?.y }\u{2066}".to_string(),
+            current_evidence: Some(EvidenceLevel::Draft),
+            requirement_id: Some("REQ-SEC;@{?.}\u{202E}".to_string()),
+            trace_seed: Some(7),
+            summary: "bad; @comment { a?.b }\u{202E}".to_string(),
+        };
+
+        let report = match ingest_feedback_event(&event) {
+            Ok(r) => r,
+            Err(err) => {
+                assert!(err.is_empty(), "unexpected ingest error: {err}");
+                return;
+            }
+        };
+
+        assert!(report.regression_test_gift.contains("type Repro_SEC_01 {"));
+        assert!(report.regression_test_gift.contains("bind balance = "));
+        assert!(!report.regression_test_gift.contains("unit Repro_"));
+        assert!(!report.regression_test_gift.contains("let balance"));
+        assert!(!report.regression_test_gift.contains(';'));
+        assert!(!report.regression_test_gift.contains("?."));
+        assert!(!report.regression_test_gift.contains('\u{202E}'));
+        assert!(!report.regression_test_gift.contains('\u{2066}'));
+        assert!(!report.constraint_patch_gift.contains(';'));
+        assert!(!report.constraint_patch_gift.contains('@'));
+        assert!(!report.constraint_patch_gift.contains("?."));
+        assert!(!report.constraint_patch_gift.contains('{'));
+        assert!(!report.constraint_patch_gift.contains('}'));
+    }
+
+    #[test]
+    fn extract_decide_holes_skips_strings_and_catches_whitespace_bypass() {
+        let code_in_string = r#"bind msg = "decide(\"FAKE-1\") and decide (\"FAKE-2\")""#;
+        assert!(extract_decide_holes(code_in_string).is_empty());
+
+        let code_with_spaces = r#"decide ("INCIDENT-99: spaced bypass")"#;
+        assert_eq!(
+            extract_decide_holes(code_with_spaces),
+            vec!["INCIDENT-99: spaced bypass".to_string()]
+        );
+
+        let code_with_tabs = "decide\t (\"TAB-HOLE\")";
+        assert_eq!(
+            extract_decide_holes(code_with_tabs),
+            vec!["TAB-HOLE".to_string()]
+        );
+
+        let mixed = r#"bind s = "decide(\"IGNORED\")" + decide   ("REAL-HOLE")"#;
+        assert_eq!(extract_decide_holes(mixed), vec!["REAL-HOLE".to_string()]);
     }
 }

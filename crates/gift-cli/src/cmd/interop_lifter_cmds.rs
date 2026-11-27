@@ -784,7 +784,7 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
         };
         return emit_json_envelope("smt-check", true, &payload, Vec::new());
     }
-    println!("; mode: "query_only"");
+    println!("; mode: \"query_only\"");
     print_preserving_newline(&script);
     GiftExitCode::Ok.as_i32()
 }

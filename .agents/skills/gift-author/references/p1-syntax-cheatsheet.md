@@ -49,12 +49,12 @@ port AuditSink {
   fn emit(msg: Text) -> Outcome<Int, Text>
 }
 
-// 5. Pure function or decision entry point
+// 5. Pure function and entry point
 fn add_checked(a: Int, b: Int) -> Int {
   a + b
 }
 
-decide main() -> Int {
+fn main() -> Int {
   add_checked(20, 22)
 }
 ```

@@ -63,10 +63,10 @@ pub fn digest_to_hex(digest: &Digest32) -> String {
 /// Constant-time equality comparison for 32-byte digests without unsafe code.
 fn ct_eq_digest(a: &Digest32, b: &Digest32) -> bool {
     let mut diff: u8 = 0;
-    for i in 0..32 {
-        diff |= a[i] ^ b[i];
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= core::hint::black_box(*x) ^ core::hint::black_box(*y);
     }
-    diff == 0
+    core::hint::black_box(diff) == 0
 }
 
 /// Single step along a top-down Merkle inclusion path (1:1 with Lean 4 `Gift44.PathStep`):

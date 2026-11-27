@@ -1,6 +1,6 @@
 # Gift 0.1.0 — English Specification & Architecture Overview
 
-> **Document Class**: Layer 1 Canonical Overview (English Entry) | **Version**: `0.1.0` | **License**: `MPL-2.0` / `CC-BY-4.0`
+> **Document Class**: Layer 2 Canonical Overview (English Entry) | **Version**: `0.1.0` | **License**: `MPL-2.0` / `CC-BY-4.0`
 
 ## 1. Design Philosophy: Selective Control
 
@@ -22,7 +22,7 @@ Forbidden surface constructs (rejected in the lexer/CST with bounded `MAX_PARSE_
 | :--- | :--- | :--- | :--- |
 | **Zone A** | Pure deterministic domain core (`unit`, `always`, `keep`, `never`) | `Proven` | `#![forbid(unsafe_code)]`, zero heap allocation, bounded stack (`<= 16 KiB`), total termination |
 | **Zone B** | Stateful orchestration, algebraic effects, sagas, retries | `Dst` | Deterministic simulation (`GFTREC01`), idempotent recovery (`Outcome<T, E>` 4-state lattice) |
-| **Zone C** | External host FFI, HTTP/SQL/KMS adapters (`port`) | `Guarded` | Typed `HostPortAdapter`, `IngressTainted<T>` -> `VerifiedIngress<T>`, `panic = "unwind"` firewall |
+| **Zone C** | External host FFI, HTTP/SQL/KMS adapters (`port`) | `Guarded` | Typed `HostPortAdapter`, `Untrusted<T>` (`IngressTainted<T>` -> `VerifiedIngress<T>`), `panic = "unwind"` firewall |
 
 Evidence levels form a strict total order: `Draft ⊑ Guarded ⊑ Dst ⊑ Proven`. Proof laundering is forbidden.
 

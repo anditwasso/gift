@@ -150,22 +150,22 @@ fn sync_cluster_topology(
       }
       match commit_res {
         Ok(checkpoint_id) => Ok(checkpoint_id)
-        Err(err) => {
+        .Fail(err) => {
           within 100ms {
             TopologyStore.rollback_epoch(summary.epoch)
           }?
           within 100ms {
             SagaCoordinator.record_compensation(summary.epoch, 502)
           }?
-          Err(err)
+          .Fail(err)
         }
       }
     }
-    Err(err) => {
+    .Fail(err) => {
       within 100ms {
         SagaCoordinator.record_compensation(summary.epoch, 503)
       }?
-      Err(err)
+      .Fail(err)
     }
   }
 }

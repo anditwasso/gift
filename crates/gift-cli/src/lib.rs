@@ -923,9 +923,29 @@ fn doctor_check_vm() -> DoctorCheck {
         )),
         Box::new(ArithExpr::Lit(2)),
     );
-    let mut code = compile_expr(&expr, 0);
+    let mut code = match compile_expr(&expr, 0) {
+        Ok(c) => c,
+        Err(err) => {
+            return DoctorCheck {
+                crate_name: "gift-vm".to_string(),
+                check: "bytecode_eval_and_fuel_metering".to_string(),
+                passed: false,
+                detail: format!("compile_expr failed: {err}"),
+            };
+        }
+    };
     code.push(gift_vm::Instr::Ret { reg: 0 });
-    let budget = wcf_upper(&expr).saturating_add(1);
+    let budget = match wcf_upper(&expr) {
+        Ok(wcf) => wcf.saturating_add(1),
+        Err(err) => {
+            return DoctorCheck {
+                crate_name: "gift-vm".to_string(),
+                check: "bytecode_eval_and_fuel_metering".to_string(),
+                passed: false,
+                detail: format!("wcf_upper failed: {err}"),
+            };
+        }
+    };
 
     let (ok_outcome, ok_steps) = vm_run(&code, budget);
     let (oof_outcome, _) = vm_run(&code, 1);

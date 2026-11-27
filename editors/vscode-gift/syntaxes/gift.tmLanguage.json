@@ -6,19 +6,45 @@
     "gift"
   ],
   "patterns": [
-    { "include": "#comments" },
-    { "include": "#forbidden" },
-    { "include": "#strings" },
-    { "include": "#numbers" },
-    { "include": "#declarations" },
-    { "include": "#invariants" },
-    { "include": "#keywords" },
-    { "include": "#generics" },
-    { "include": "#function-calls" },
-    { "include": "#dot-variant" },
-    { "include": "#operators" },
-    { "include": "#identifiers" },
-    { "include": "#punctuation" }
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#forbidden"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#invariants"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#generics"
+    },
+    {
+      "include": "#function-calls"
+    },
+    {
+      "include": "#dot-variant"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#identifiers"
+    },
+    {
+      "include": "#punctuation"
+    }
   ],
   "repository": {
     "comments": {
@@ -50,6 +76,10 @@
         {
           "name": "invalid.illegal.at-attribute.gift",
           "match": "@"
+        },
+        {
+          "name": "invalid.illegal.retired.gift",
+          "match": "\\bpub\\b"
         }
       ]
     },
@@ -59,22 +89,30 @@
           "name": "string.quoted.raw.gift",
           "begin": "\\br(#*)\"",
           "beginCaptures": {
-            "0": { "name": "punctuation.definition.string.begin.gift" }
+            "0": {
+              "name": "punctuation.definition.string.begin.gift"
+            }
           },
           "end": "\"\\1",
           "endCaptures": {
-            "0": { "name": "punctuation.definition.string.end.gift" }
+            "0": {
+              "name": "punctuation.definition.string.end.gift"
+            }
           }
         },
         {
           "name": "string.quoted.byte.gift",
           "begin": "\\bb\"",
           "beginCaptures": {
-            "0": { "name": "punctuation.definition.string.begin.gift" }
+            "0": {
+              "name": "punctuation.definition.string.begin.gift"
+            }
           },
           "end": "\"",
           "endCaptures": {
-            "0": { "name": "punctuation.definition.string.end.gift" }
+            "0": {
+              "name": "punctuation.definition.string.end.gift"
+            }
           },
           "patterns": [
             {
@@ -87,30 +125,46 @@
           "name": "string.quoted.triple.gift",
           "begin": "\"\"\"",
           "beginCaptures": {
-            "0": { "name": "punctuation.definition.string.begin.gift" }
+            "0": {
+              "name": "punctuation.definition.string.begin.gift"
+            }
           },
           "end": "\"\"\"",
           "endCaptures": {
-            "0": { "name": "punctuation.definition.string.end.gift" }
+            "0": {
+              "name": "punctuation.definition.string.end.gift"
+            }
           },
           "patterns": [
-            { "include": "#string-escapes" },
-            { "include": "#string-interpolation" }
+            {
+              "include": "#string-escapes"
+            },
+            {
+              "include": "#string-interpolation"
+            }
           ]
         },
         {
           "name": "string.quoted.double.gift",
           "begin": "\"",
           "beginCaptures": {
-            "0": { "name": "punctuation.definition.string.begin.gift" }
+            "0": {
+              "name": "punctuation.definition.string.begin.gift"
+            }
           },
           "end": "\"",
           "endCaptures": {
-            "0": { "name": "punctuation.definition.string.end.gift" }
+            "0": {
+              "name": "punctuation.definition.string.end.gift"
+            }
           },
           "patterns": [
-            { "include": "#string-escapes" },
-            { "include": "#string-interpolation" }
+            {
+              "include": "#string-escapes"
+            },
+            {
+              "include": "#string-interpolation"
+            }
           ]
         }
       ]
@@ -127,23 +181,35 @@
       "name": "meta.interpolation.gift",
       "begin": "\\{",
       "beginCaptures": {
-        "0": { "name": "punctuation.section.interpolation.begin.gift" }
+        "0": {
+          "name": "punctuation.section.interpolation.begin.gift"
+        }
       },
       "end": "\\}",
       "endCaptures": {
-        "0": { "name": "punctuation.section.interpolation.end.gift" }
+        "0": {
+          "name": "punctuation.section.interpolation.end.gift"
+        }
       },
       "patterns": [
-        { "include": "#interpolation-braces" },
-        { "include": "$self" }
+        {
+          "include": "#interpolation-braces"
+        },
+        {
+          "include": "$self"
+        }
       ]
     },
     "interpolation-braces": {
       "begin": "\\{",
       "end": "\\}",
       "patterns": [
-        { "include": "#interpolation-braces" },
-        { "include": "$self" }
+        {
+          "include": "#interpolation-braces"
+        },
+        {
+          "include": "$self"
+        }
       ]
     },
     "numbers": {
@@ -186,40 +252,74 @@
       "patterns": [
         {
           "name": "meta.function.declaration.gift",
-          "begin": "\\b(?:(pub)\\s+)?(fn)\\s+(_?[a-z][a-z0-9_]*)",
+          "begin": "\\b(fn)\\s+(_?[a-z][a-z0-9_]*)",
           "beginCaptures": {
-            "1": { "name": "storage.modifier.visibility.gift" },
-            "2": { "name": "keyword.declaration.function.gift" },
-            "3": { "name": "entity.name.function.gift" }
+            "1": {
+              "name": "keyword.declaration.function.gift"
+            },
+            "2": {
+              "name": "entity.name.function.gift"
+            }
           },
           "end": "(?=\\{)|$",
           "patterns": [
-            { "include": "#comments" },
-            { "include": "#generics" },
-            { "include": "#declaration-params" },
-            { "include": "#keywords" },
-            { "include": "#numbers" },
-            { "include": "#operators" },
-            { "include": "#identifiers" },
-            { "include": "#punctuation" }
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#generics"
+            },
+            {
+              "include": "#declaration-params"
+            },
+            {
+              "include": "#keywords"
+            },
+            {
+              "include": "#numbers"
+            },
+            {
+              "include": "#operators"
+            },
+            {
+              "include": "#identifiers"
+            },
+            {
+              "include": "#punctuation"
+            }
           ]
         },
         {
           "name": "meta.type.declaration.gift",
-          "begin": "\\b(?:(pub)\\s+)?(type|port|unit)\\s+(_?[A-Z][A-Za-z0-9_]*)",
+          "begin": "\\b(type|port|unit)\\s+(_?[A-Z][A-Za-z0-9_]*)",
           "beginCaptures": {
-            "1": { "name": "storage.modifier.visibility.gift" },
-            "2": { "name": "keyword.declaration.type.gift" },
-            "3": { "name": "entity.name.type.gift" }
+            "1": {
+              "name": "keyword.declaration.type.gift"
+            },
+            "2": {
+              "name": "entity.name.type.gift"
+            }
           },
           "end": "(?=\\{|=)|$",
           "patterns": [
-            { "include": "#comments" },
-            { "include": "#generics" },
-            { "include": "#declaration-params" },
-            { "include": "#operators" },
-            { "include": "#identifiers" },
-            { "include": "#punctuation" }
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#generics"
+            },
+            {
+              "include": "#declaration-params"
+            },
+            {
+              "include": "#operators"
+            },
+            {
+              "include": "#identifiers"
+            },
+            {
+              "include": "#punctuation"
+            }
           ]
         }
       ]
@@ -228,30 +328,58 @@
       "name": "meta.parameters.gift",
       "begin": "\\(",
       "beginCaptures": {
-        "0": { "name": "punctuation.section.parens.begin.gift" }
+        "0": {
+          "name": "punctuation.section.parens.begin.gift"
+        }
       },
       "end": "\\)",
       "endCaptures": {
-        "0": { "name": "punctuation.section.parens.end.gift" }
+        "0": {
+          "name": "punctuation.section.parens.end.gift"
+        }
       },
       "patterns": [
-        { "include": "#comments" },
-        { "include": "#forbidden" },
-        { "include": "#strings" },
-        { "include": "#numbers" },
-        { "include": "#generics" },
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#forbidden"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#generics"
+        },
         {
           "match": "\\b(_?[a-z][a-z0-9_]*)\\s*(:)",
           "captures": {
-            "1": { "name": "variable.parameter.gift" },
-            "2": { "name": "punctuation.separator.colon.gift" }
+            "1": {
+              "name": "variable.parameter.gift"
+            },
+            "2": {
+              "name": "punctuation.separator.colon.gift"
+            }
           }
         },
-        { "include": "#keywords" },
-        { "include": "#dot-variant" },
-        { "include": "#operators" },
-        { "include": "#identifiers" },
-        { "include": "#punctuation" }
+        {
+          "include": "#keywords"
+        },
+        {
+          "include": "#dot-variant"
+        },
+        {
+          "include": "#operators"
+        },
+        {
+          "include": "#identifiers"
+        },
+        {
+          "include": "#punctuation"
+        }
       ]
     },
     "invariants": {
@@ -260,37 +388,41 @@
           "name": "meta.invariant.always.gift",
           "match": "\\b(always)\\b",
           "captures": {
-            "1": { "name": "keyword.control.invariant.always.gift" }
+            "1": {
+              "name": "keyword.control.invariant.always.gift"
+            }
           }
         },
         {
           "name": "meta.invariant.keep.gift",
           "match": "\\b(keep)\\b",
           "captures": {
-            "1": { "name": "keyword.control.invariant.keep.gift" }
+            "1": {
+              "name": "keyword.control.invariant.keep.gift"
+            }
           }
         },
         {
           "name": "meta.invariant.never.gift",
           "match": "\\b(never)\\b",
           "captures": {
-            "1": { "name": "keyword.control.invariant.never.gift" }
+            "1": {
+              "name": "keyword.control.invariant.never.gift"
+            }
           }
         },
         {
           "match": "\\b(old)(?=\\s*\\()",
           "captures": {
-            "1": { "name": "support.function.builtin.old.gift" }
+            "1": {
+              "name": "support.function.builtin.old.gift"
+            }
           }
         }
       ]
     },
     "keywords": {
       "patterns": [
-        {
-          "name": "storage.modifier.visibility.gift",
-          "match": "\\bpub\\b"
-        },
         {
           "name": "keyword.declaration.gift",
           "match": "\\b(type|fn|port|unit|bind)\\b"
@@ -317,14 +449,20 @@
       "name": "meta.generic.arguments.gift",
       "begin": "(?<=[A-Za-z0-9_\\.])(<)(?=[A-Z_\\(\\[])",
       "beginCaptures": {
-        "1": { "name": "punctuation.definition.typeparameters.begin.gift" }
+        "1": {
+          "name": "punctuation.definition.typeparameters.begin.gift"
+        }
       },
       "end": ">",
       "endCaptures": {
-        "0": { "name": "punctuation.definition.typeparameters.end.gift" }
+        "0": {
+          "name": "punctuation.definition.typeparameters.end.gift"
+        }
       },
       "patterns": [
-        { "include": "#generics" },
+        {
+          "include": "#generics"
+        },
         {
           "name": "entity.name.type.parameter.gift",
           "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
@@ -333,8 +471,12 @@
           "name": "entity.name.type.private.gift",
           "match": "\\b_[A-Z][A-Za-z0-9_]*\\b"
         },
-        { "include": "#numbers" },
-        { "include": "#punctuation" }
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#punctuation"
+        }
       ]
     },
     "function-calls": {
@@ -342,14 +484,20 @@
         {
           "match": "(\\.)(_?[a-z][a-z0-9_]*)(?=\\s*(?:\\.<[^>]+>)?\\s*\\()",
           "captures": {
-            "1": { "name": "punctuation.accessor.dot.gift" },
-            "2": { "name": "entity.name.function.method-call.gift" }
+            "1": {
+              "name": "punctuation.accessor.dot.gift"
+            },
+            "2": {
+              "name": "entity.name.function.method-call.gift"
+            }
           }
         },
         {
           "match": "\\b(?!(?:type|fn|port|unit|bind|always|keep|never|when|else|check|match|for|decide|true|false|in|by|within|round|break|continue|pub)\\b)(_?[a-z][a-z0-9_]*)(?=\\s*(?:\\.<[^>]+>)?\\s*\\()",
           "captures": {
-            "1": { "name": "entity.name.function.call.gift" }
+            "1": {
+              "name": "entity.name.function.call.gift"
+            }
           }
         }
       ]
@@ -357,8 +505,12 @@
     "dot-variant": {
       "match": "(\\.)([A-Z][A-Za-z0-9_]*)\\b",
       "captures": {
-        "1": { "name": "punctuation.accessor.variant.gift" },
-        "2": { "name": "entity.name.type.variant.gift" }
+        "1": {
+          "name": "punctuation.accessor.variant.gift"
+        },
+        "2": {
+          "name": "entity.name.type.variant.gift"
+        }
       }
     },
     "operators": {

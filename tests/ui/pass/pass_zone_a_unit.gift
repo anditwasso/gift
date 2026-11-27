@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 //~ PASS
-unit Counter {
+type Counter {
     value: Int
     always value >= 0
 

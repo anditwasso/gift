@@ -304,7 +304,8 @@ fn gate49_diagnostics_zone_c_cps_migration_and_wire_contracts() {
             col: 1,
         }],
     };
-    let decoded = decode_gftspan1(&table.encode_gftspan1()).expect("GFTSPAN1 roundtrip");
+    let encoded_spans = table.encode_gftspan1().expect("GFTSPAN1 encode");
+    let decoded = decode_gftspan1(&encoded_spans).expect("GFTSPAN1 roundtrip");
     assert_eq!(decoded, table);
 
     let iface_a = GiftInterfaceTuple {
@@ -318,6 +319,7 @@ fn gate49_diagnostics_zone_c_cps_migration_and_wire_contracts() {
         ast_hash: 999,
         ..iface_a.clone()
     };
-    assert_eq!(decode_gfi1(&iface_a.encode_gfi1()).unwrap(), iface_a);
+    let encoded_iface = iface_a.encode_gfi1().expect("GFI1 encode");
+    assert_eq!(decode_gfi1(&encoded_iface).unwrap(), iface_a);
     assert!(can_early_cutoff(&iface_a, &iface_b));
 }

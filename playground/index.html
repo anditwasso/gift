@@ -945,7 +945,7 @@
       <div class="wall2-drawer">
         <div class="wall2-head">
           <span>Wall 2 Preview Pre-Check (Full Wall 2 + SMT via local giftc build)</span>
-          <span class="badge badge-pass" id="wall2-badge">WALL 2 PASS</span>
+          <span class="badge badge-info" id="wall2-badge">SYNTAX PREVIEW OK (Local giftc Required for Wall 2)</span>
         </div>
         <div class="wall2-grid" id="wall2-checks"></div>
       </div>
@@ -3241,8 +3241,10 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
     rustOutput.innerHTML = highlightRust(lastRustCode);
 
     const w2 = evaluateWall2(lastRustCode, structure, lexRes.diagnostics);
-    wall2Badge.className = w2.allPass ? "badge badge-pass" : "badge badge-err";
-    wall2Badge.textContent = w2.allPass ? "WALL 2 PASS" : "WALL 2 BLOCKED";
+    wall2Badge.className = w2.allPass ? "badge badge-info" : "badge badge-err";
+    wall2Badge.textContent = w2.allPass
+      ? "SYNTAX PREVIEW OK (Local giftc Required for Wall 2)"
+      : "SYNTAX PREVIEW BLOCKED";
     wall2Checks.innerHTML = w2.checks.map(c => {
       const cls = c.status === "PASS" ? "w2-pass" : (c.status === "WARN" ? "w2-warn" : "w2-fail");
       return `<div class="w2-row">
@@ -3295,12 +3297,26 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
   });
 
   document.getElementById("btn-copy-rust").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     try {
       await navigator.clipboard.writeText(lastRustCode);
-      e.target.textContent = "Copied";
-      setTimeout(() => { e.target.textContent = "Copy Rust-0"; }, 1200);
+      btn.textContent = "Copied";
+      setTimeout(() => { btn.textContent = "Copy Rust-0"; }, 1200);
     } catch (_) {
-      // Fallback ignored in restricted file:// contexts
+      const tmp = document.createElement("textarea");
+      tmp.value = lastRustCode;
+      tmp.setAttribute("readonly", "");
+      tmp.style.position = "fixed";
+      tmp.style.opacity = "0";
+      document.body.appendChild(tmp);
+      tmp.select();
+      try {
+        document.execCommand("copy");
+        btn.textContent = "Copied";
+        setTimeout(() => { btn.textContent = "Copy Rust-0"; }, 1200);
+      } finally {
+        document.body.removeChild(tmp);
+      }
     }
   });
 

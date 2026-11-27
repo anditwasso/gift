@@ -14,7 +14,7 @@
 //!    `verify_*` sanitization — even when joined with `Secret`.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// Diagnostic code for `Secret<T>` flowing into logs, traces, error text, or public output.
@@ -309,7 +309,12 @@ impl SinkKind {
     pub const fn forbids_secret(self) -> bool {
         matches!(
             self,
-            Self::Log | Self::Trace | Self::ErrorText | Self::PublicOutput
+            Self::Log
+                | Self::Trace
+                | Self::ErrorText
+                | Self::PublicOutput
+                | Self::Storage
+                | Self::Network
         )
     }
 
@@ -473,13 +478,46 @@ pub enum IfcStmt {
     },
 }
 
+/// Standard built-in trusted sanitizer entry points allowed to endorse `Untrusted -> Verified`
+/// (while strictly preserving `Secret` confidentiality).
+pub const BUILTIN_TRUSTED_SANITIZERS: &[&str] = &[
+    "verify_ingress",
+    "verify_ingress_map",
+    "verify_jwt",
+    "verify_signature",
+    "verify_hmac",
+    "verify_mac",
+    "verify_digest",
+    "verify_key",
+    "verify_schema",
+    "verify_bounds",
+    "verify_amount",
+    "verify_transfer_amount",
+    "verify_utf8",
+    "verify_url",
+    "verify_sql_param",
+];
+
+/// Returns `true` iff `callee` is in the built-in trusted sanitizer allowlist.
+#[must_use]
+pub fn is_builtin_trusted_sanitizer(callee: &str) -> bool {
+    BUILTIN_TRUSTED_SANITIZERS.contains(&callee)
+}
+
 /// Static Information-Flow Control and Constant-Time Side-Channel Analyzer.
 ///
-/// Backed strictly by `BTreeMap` for deterministic ordering across all platforms.
-#[derive(Debug, Clone, Default)]
+/// Backed strictly by `BTreeMap`/`BTreeSet` for deterministic ordering across all platforms.
+#[derive(Debug, Clone)]
 pub struct IfcCtAnalyzer {
     env: BTreeMap<String, SecurityLabel>,
+    trusted_sanitizers: BTreeSet<String>,
     diagnostics: Vec<IfcCtDiagnostic>,
+}
+
+impl Default for IfcCtAnalyzer {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 fn merge_outer_env(
@@ -494,12 +532,36 @@ fn merge_outer_env(
 }
 
 impl IfcCtAnalyzer {
-    /// Creates an empty analyzer with no bindings and no diagnostics.
+    /// Creates an empty analyzer preloaded with built-in trusted sanitizers and no diagnostics.
     #[must_use]
     pub fn new() -> Self {
+        let mut trusted_sanitizers = BTreeSet::new();
+        for &name in BUILTIN_TRUSTED_SANITIZERS {
+            trusted_sanitizers.insert(name.to_owned());
+        }
         Self {
             env: BTreeMap::new(),
+            trusted_sanitizers,
             diagnostics: Vec::new(),
+        }
+    }
+
+    /// Registers an explicitly audited trusted sanitizer function name in the allowlist.
+    pub fn register_trusted_sanitizer(&mut self, name: impl Into<String>) {
+        self.trusted_sanitizers.insert(name.into());
+    }
+
+    /// Returns `true` iff `callee` is explicitly present in this analyzer's trusted sanitizer allowlist.
+    #[must_use]
+    pub fn is_trusted_sanitizer(&self, callee: &str) -> bool {
+        self.trusted_sanitizers.contains(callee)
+    }
+
+    fn apply_trusted_sanitizer(&self, callee: &str, input: SecurityLabel) -> SecurityLabel {
+        if self.is_trusted_sanitizer(callee) {
+            SecurityLabel::new(input.confidentiality, Integrity::Verified)
+        } else {
+            input
         }
     }
 
@@ -706,7 +768,7 @@ impl IfcCtAnalyzer {
                 .env
                 .get(name)
                 .copied()
-                .unwrap_or(SecurityLabel::PUBLIC),
+                .unwrap_or(SecurityLabel::UNTRUSTED),
             IfcExpr::Unary { op: _, operand } => self.eval_expr(operand, pc),
             IfcExpr::Binary {
                 op,
@@ -734,6 +796,14 @@ impl IfcCtAnalyzer {
                         );
                     }
                 }
+                if is_variable_time_div_mod_op(op) {
+                    if left_label.is_secret() {
+                        self.emit_timing_op(expr_symbol(left), left_label, op, *span);
+                    }
+                    if right_label.is_secret() {
+                        self.emit_timing_op(expr_symbol(right), right_label, op, *span);
+                    }
+                }
                 left_label.join(right_label)
             }
             IfcExpr::ArrayIndex { array, index, span } => {
@@ -755,7 +825,7 @@ impl IfcCtAnalyzer {
                 span: _,
             } => {
                 let arg_label = self.eval_expr(arg, pc);
-                apply_sanitizer(verifier, arg_label)
+                self.apply_trusted_sanitizer(verifier, arg_label)
             }
             IfcExpr::CtSelect {
                 cond,
@@ -782,7 +852,7 @@ impl IfcCtAnalyzer {
                     let arg_label = self.eval_expr(arg, pc);
                     joined = joined.join(arg_label);
                 }
-                apply_sanitizer(callee, joined)
+                self.apply_trusted_sanitizer(callee, joined)
             }
         }
     }
@@ -898,6 +968,26 @@ impl IfcCtAnalyzer {
         });
     }
 
+    fn emit_timing_op(
+        &mut self,
+        symbol: String,
+        label: SecurityLabel,
+        op: &str,
+        span: SourceSpan,
+    ) {
+        self.push_diag(IfcCtDiagnostic {
+            code: CODE_TIMING_BRANCH,
+            kind: IfcCtViolationKind::TimingBranch,
+            span,
+            symbol: symbol.clone(),
+            label,
+            context: format!("var_time_op({op})"),
+            message: format!(
+                "Secret<T> value '{symbol}' is forbidden in non-constant-time operator '{op}' (timing side-channel)"
+            ),
+        });
+    }
+
     fn emit_untrusted_sink(
         &mut self,
         symbol: String,
@@ -913,20 +1003,20 @@ impl IfcCtAnalyzer {
             label,
             context: sink.as_str().to_owned(),
             message: format!(
-                "Untrusted<T> value '{symbol}' must pass through verify_* before entering '{}' sink",
+                "Untrusted<T> value '{symbol}' must pass through an allowlisted verifier before entering '{}' sink",
                 sink.as_str()
             ),
         });
     }
 }
 
-/// Applies `verify_*` sanitization rules over the 2D product lattice:
-/// - `verify_*` endorses integrity `Untrusted -> Verified` while STRICTLY preserving
-///   confidentiality (`Secret` is never declassified).
-/// - Any non-`verify_*` function preserves the input label unchanged.
+/// Applies explicit trusted-sanitizer allowlist rules over the 2D product lattice:
+/// - Only explicitly allowlisted built-in sanitizers (`BUILTIN_TRUSTED_SANITIZERS`) endorse
+///   integrity `Untrusted -> Verified` while STRICTLY preserving confidentiality.
+/// - Any non-allowlisted function (even if prefixed with `verify_`) preserves the input label unchanged.
 #[must_use]
 pub fn apply_sanitizer(callee: &str, input: SecurityLabel) -> SecurityLabel {
-    if callee.starts_with("verify_") && callee.len() > "verify_".len() {
+    if is_builtin_trusted_sanitizer(callee) {
         SecurityLabel::new(input.confidentiality, Integrity::Verified)
     } else {
         input
@@ -936,8 +1026,20 @@ pub fn apply_sanitizer(callee: &str, input: SecurityLabel) -> SecurityLabel {
 fn is_arithmetic_op(op: &str) -> bool {
     matches!(
         op,
-        "+" | "-" | "*" | "/" | "%" | "checked_add" | "checked_sub" | "checked_mul" | "checked_div"
+        "+" | "-"
+            | "*"
+            | "/"
+            | "%"
+            | "checked_add"
+            | "checked_sub"
+            | "checked_mul"
+            | "checked_div"
+            | "checked_rem"
     )
+}
+
+fn is_variable_time_div_mod_op(op: &str) -> bool {
+    matches!(op, "/" | "%" | "checked_div" | "checked_rem" | "div_euclid" | "rem_euclid")
 }
 
 fn expr_symbol(expr: &IfcExpr) -> String {
@@ -1358,5 +1460,74 @@ mod tests {
             ok_analyzer.label_of("new_balance"),
             Some(SecurityLabel::VERIFIED)
         );
+    }
+
+    #[test]
+    fn test_hardened_ifc_network_storage_allowlist_unbound_and_secret_div_mod() {
+        // 1. Secret must be rejected at Network and Storage sinks
+        for sink in [SinkKind::Network, SinkKind::Storage] {
+            let mut a = IfcCtAnalyzer::new();
+            a.bind("priv_key", SecurityLabel::SECRET);
+            let res = a.analyze_block(&[IfcStmt::EmitSink {
+                sink,
+                expr: IfcExpr::Var("priv_key".to_owned()),
+                span: SourceSpan::new(1, 1),
+            }]);
+            assert!(res.is_err());
+            assert!(a.has_violation(IfcCtViolationKind::SecretLeak));
+        }
+
+        // 2. Arbitrary verify_* prefix no longer bypasses untrusted taint
+        let mut a_bypass = IfcCtAnalyzer::new();
+        a_bypass.bind("raw", SecurityLabel::UNTRUSTED);
+        let res = a_bypass.analyze_block(&[
+            IfcStmt::Let {
+                name: "fake".to_owned(),
+                declared: None,
+                value: IfcExpr::Call {
+                    callee: "verify_evil_noop".to_owned(),
+                    args: vec![IfcExpr::Var("raw".to_owned())],
+                    span: SourceSpan::new(2, 1),
+                },
+                span: SourceSpan::new(2, 1),
+            },
+            IfcStmt::EmitSink {
+                sink: SinkKind::Storage,
+                expr: IfcExpr::Var("fake".to_owned()),
+                span: SourceSpan::new(3, 1),
+            },
+        ]);
+        assert!(res.is_err());
+        assert_eq!(a_bypass.label_of("fake"), Some(SecurityLabel::UNTRUSTED));
+        assert!(a_bypass.has_violation(IfcCtViolationKind::UntrustedSink));
+
+        // 3. Unbound variable fails closed to UNTRUSTED
+        let mut a_unbound = IfcCtAnalyzer::new();
+        let res = a_unbound.analyze_block(&[IfcStmt::EmitSink {
+            sink: SinkKind::Network,
+            expr: IfcExpr::Var("never_bound".to_owned()),
+            span: SourceSpan::new(4, 1),
+        }]);
+        assert!(res.is_err());
+        assert!(a_unbound.has_violation(IfcCtViolationKind::UntrustedSink));
+
+        // 4. Secret in `/` and `%` triggers E-SEC-TIMING-BRANCH
+        for op in ["/", "%"] {
+            let mut a_ct = IfcCtAnalyzer::new();
+            a_ct.bind("secret_val", SecurityLabel::SECRET);
+            a_ct.bind("divisor", SecurityLabel::PUBLIC);
+            let res = a_ct.analyze_block(&[IfcStmt::ExprStmt {
+                expr: IfcExpr::Binary {
+                    op: op.to_owned(),
+                    left: Box::new(IfcExpr::Var("secret_val".to_owned())),
+                    right: Box::new(IfcExpr::Var("divisor".to_owned())),
+                    span: SourceSpan::new(5, 1),
+                },
+                span: SourceSpan::new(5, 1),
+            }]);
+            assert!(res.is_err());
+            assert!(a_ct.has_violation(IfcCtViolationKind::TimingBranch));
+            assert!(a_ct.has_code(CODE_TIMING_BRANCH));
+        }
     }
 }

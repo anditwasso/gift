@@ -1964,10 +1964,11 @@ impl<'a> VmLowerer<'a> {
     }
 
     fn patch_jmp(&mut self, idx: usize, target: usize) {
+        let target_u32 = u32::try_from(target).unwrap_or(u32::MAX);
         if let Some(instr) = self.code.get_mut(idx) {
             match instr {
-                Instr::Jmp { target: t } => *t = target,
-                Instr::BrZero { target: t, .. } => *t = target,
+                Instr::Jmp { target: t } => *t = target_u32,
+                Instr::BrZero { target: t, .. } => *t = target_u32,
                 _ => {}
             }
         }
@@ -2027,7 +2028,13 @@ impl<'a> VmLowerer<'a> {
                     let _ = self.lower_expr(end, r_end, return_jumps)?;
                     self.code.push(Instr::LoadImm { dst: r_one, val: 1 });
 
-                    let loop_start = self.code.len();
+                    let loop_start = u32::try_from(self.code.len()).map_err(|_| {
+                        FrontendDiag::new(
+                            "E-VM-CODE-LIMIT",
+                            "VM bytecode length exceeded u32::MAX",
+                            Span::zero(),
+                        )
+                    })?;
                     let r_diff = self.alloc_reg()?;
                     self.code.push(Instr::Sub {
                         dst: r_diff,

@@ -29,17 +29,17 @@ type FlightWatchdog {
   never mode == .Disarmed && throttle > 1000PwmUs
 
   fn step_throttle(cmd: PwmUs, sensor_age_ms: Int) -> Outcome<PwmUs, Text> {
-    check cmd >= 1000PwmUs && cmd <= 1800PwmUs else .OutOfRange
+    check cmd >= 1000PwmUs && cmd <= 1800PwmUs else .Fail("out_of_range")
     when sensor_age_ms > 20 {
       missed_ticks += 1
       mode <- .FailSafeLand
       throttle <- 1250PwmUs
-      Ok(throttle)
+      .Ok(throttle)
     } else {
       missed_ticks <- 0
       mode <- .Stabilized
       throttle <- cmd
-      Ok(throttle)
+      .Ok(throttle)
     }
   }
 }
@@ -77,7 +77,10 @@ impl FlightWatchdog {
         }
         if sensor_age_ms > 20 {
             // Wall 2 proof erasure: always/never invariants eliminate redundant range checks
-            self.missed_ticks = self.missed_ticks.checked_add(1).ok_or("missed_ticks_overflow")?;
+            self.missed_ticks = match self.missed_ticks.checked_add(1) {
+                Some(next) => next,
+                None => return Outcome::Fail("missed_ticks_overflow"),
+            };
             self.mode = FlightMode::FailSafeLand;
             self.throttle = PwmUs(1250);
         } else {
@@ -85,7 +88,7 @@ impl FlightWatchdog {
             self.mode = FlightMode::Stabilized;
             self.throttle = cmd;
         }
-        Some(self.throttle)
+        Outcome::Ok(self.throttle)
     }
 }
 ```
@@ -120,11 +123,11 @@ All live metrics are mechanically projected in [`docs/generated/SSOT_METRICS_SNA
 | Dimension | `v0.1.0` Baseline | Authoritative Source |
 | :--- | :--- | :--- |
 | **Rust 2024 Workspace & CLI** | **11** active crates (`#![forbid(unsafe_code)]`, `rust-version = "1.85"`), including Wall 2 verifier (`gift-verifier`), `< 16 KiB` `no_std` Wasm client (`gift-client-wasm`), and **53** `giftc` CLI subcommands | [`Cargo.toml`](./Cargo.toml) · [`CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md) |
-| **P-1 LL(1) Surface & Examples** | **22** keywords (`16` global + `4` contextual + `2` loop-domain), **80** token definitions, **150** conflict-free LL(1) productions; hard-forbids `;`, `?.`, `@`, `/*`; **24** standalone `examples/` | [`tokens.json`](./docs/spec/ref/tokens.json) · [`grammar.ebnf`](./docs/spec/ref/grammar.ebnf) · [`examples/README.md`](./examples/README.md) |
+| **P-1 LL(1) Surface & Examples** | **22** keywords (`16` global + `4` contextual + `2` loop-domain), **80** token definitions, **150** conflict-free LL(1) productions; hard-forbids `;`, `?.`, `@`, `/*`; **21** standalone examples + **1** multi-file workspace (**24** `.gift` files) | [`tokens.json`](./docs/spec/ref/tokens.json) · [`grammar.ebnf`](./docs/spec/ref/grammar.ebnf) · [`examples/README.md`](./examples/README.md) |
 | **Standard Library & Agent Skills** | **34** `std.*` modules (`std/core.gift`..`std/units.gift`) and **6** executable in-repo Agent Skills under `.agents/skills/` | [`std/README.md`](./std/README.md) · [`AGENTS.md`](./AGENTS.md) |
 | **Lean 4.36.0 Proofs** | **68** leaf modules (`Gift01`..`Gift68`) across 7 acyclic domains, **1,824** mechanized theorems, **0 `sorry`** / `0 admit` / `0 custom axiom` | [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md) · [`proofs/README.md`](./proofs/README.md) |
 | **Completeness & Rust-0 Codegen** | 50-dimension engineering coverage (Gate 7 + Gate 8, `+0` added keywords); 9 Rust-0 refinement passes + 5 core optimization algorithms (e-graph saturation, SSA liveness borrow elimination, interval bounds hoisting, cache-line partitioning, Pettis-Hansen layout) | [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./docs/architecture/COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md) · [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md) |
-| **Static Verification Gates** | **8** zero-dependency Python 3.11+ CI gates (SSOT projection, LL(1) conflict check, 16-cell Pareto, 24 standalone examples / full P-1 corpus, repo hygiene, Rust-0 quality, Gate 7, Gate 8) | [`LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md) |
+| **Static Verification Gates** | **8** zero-dependency Python 3.11+ CI gates (SSOT projection, LL(1) conflict check, 16-cell Pareto, 21 standalone examples + 1 multi-file workspace (24 .gift files) / full P-1 corpus, repo hygiene, Rust-0 quality, Gate 7, Gate 8) | [`LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md) |
 
 ## Installation & Local Verification (`v0.1.0`)
 
@@ -147,7 +150,7 @@ Step-by-step environment requirements and serial constrained-container commands 
 
 - **Zone Isolation & Epistemic Boundaries**: Gift targets formally reducible deterministic logic (Zone A) and controlled state orchestration (Zone B), strictly isolating OS, network, and external model I/O behind `port` and `Untrusted<T>` boundaries (Zone C). Edge boundaries `EB-1`, `EB-2`, and `EB-3` are locked in [`ADR-072`](./docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md), [`ADR-073`](./docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md), and [`ADR-074`](./docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md); see [`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](./docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md).
 - **Decidability Boundaries**: Proof erasure and Rust-0 optimization explicitly separate decidable static guarantees, bounded heuristics, and undecidable program properties; see [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md).
-- **Implementation vs. Specification Status**: The repository distinguishes verified static assets (specs, 68 Lean 4 modules / 1,824 theorems with `0 sorry`, 24 standalone `examples/`, 34 `std.*` modules, 53 `giftc` CLI subcommands, 6 in-repo Agent Skills, and 8 static gates) from host-executed Rust 2024 and Lean 4.36.0 test/axiom runs and open gaps (`GAP-01..03`). Live status and milestones are tracked in [`PROJECT_STATUS.md`](./PROJECT_STATUS.md), [`ROADMAP.md`](./ROADMAP.md), [`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md), [`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md), and [`CHANGELOG.md`](./CHANGELOG.md).
+- **Implementation vs. Specification Status**: The repository distinguishes verified static assets (specs, 68 Lean 4 modules / 1,824 theorems with `0 sorry`, 21 standalone examples + 1 multi-file workspace (24 `.gift` files), 34 `std.*` modules, 53 `giftc` CLI subcommands, 6 in-repo Agent Skills, and 8 static gates) from host-executed Rust 2024 and Lean 4.36.0 test/axiom runs and open gaps (`GAP-01..03`). Live status and milestones are tracked in [`PROJECT_STATUS.md`](./PROJECT_STATUS.md), [`ROADMAP.md`](./ROADMAP.md), [`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md), [`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md), and [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## Documentation, Governance & Security
 

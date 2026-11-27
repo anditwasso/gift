@@ -153,7 +153,7 @@ fn gate31_total_f64_bits_canonical_zero_nan_and_btreeset_transitivity() {
 #[test]
 fn gate31_dimvec_and_qty_dimensional_safety() {
     // Z^7 abelian group laws on DimVec
-    let velocity_dim = dim_div(DimVec::METER, DimVec::SECOND);
+    let velocity_dim = dim_div(DimVec::METER, DimVec::SECOND).expect("valid velocity dim");
     assert_eq!(
         velocity_dim,
         DimVec {
@@ -166,9 +166,10 @@ fn gate31_dimvec_and_qty_dimensional_safety() {
             cd: 0,
         }
     );
-    assert_eq!(dim_mul(velocity_dim, dim_one()), velocity_dim);
-    assert_eq!(dim_mul(velocity_dim, dim_inv(velocity_dim)), dim_one());
-    assert_eq!(dim_div(velocity_dim, velocity_dim), dim_one());
+    assert_eq!(dim_mul(velocity_dim, dim_one()), Ok(velocity_dim));
+    let inv_velocity_dim = dim_inv(velocity_dim).expect("valid inverse velocity dim");
+    assert_eq!(dim_mul(velocity_dim, inv_velocity_dim), Ok(dim_one()));
+    assert_eq!(dim_div(velocity_dim, velocity_dim), Ok(dim_one()));
 
     // Rejects mismatched dimensions on addition: m + s -> Err(DimensionMismatch)
     let distance = Qty::new(100, DimVec::METER);

@@ -25,9 +25,8 @@ pub mod validator;
 pub mod wasm_abi;
 
 
-/// Deterministic 64-bit FNV-1a hash shared across client and server for `schema_fp` and idempotency token derivation.
 /// Compact `#![no_std]` FIPS 180-4 SHA-256 (zero external deps, < 1 KiB Wasm footprint)
-/// replacing non-cryptographic FNV-1a64 for schema fingerprints and idempotency tokens.
+/// for deterministic schema fingerprints and idempotency token derivation.
 const SHA256_K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -39,34 +38,53 @@ const SHA256_K: [u32; 64] = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-fn sha256_compress(state: &mut [u32; 8], block: &[u8; 64]) {
+const fn sha256_compress(state: [u32; 8], block: &[u8; 64]) -> [u32; 8] {
     let mut w = [0u32; 64];
-    for i in 0..16 {
+    let mut i = 0;
+    while i < 16 {
         let j = i * 4;
         w[i] = u32::from_be_bytes([block[j], block[j + 1], block[j + 2], block[j + 3]]);
+        i += 1;
     }
-    for i in 16..64 {
+    let mut i = 16;
+    while i < 64 {
         let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
         let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
         w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        i += 1;
     }
-    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
-    for i in 0..64 {
+    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
+    let mut i = 0;
+    while i < 64 {
         let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
         let ch = (e & f) ^ ((!e) & g);
         let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(SHA256_K[i]).wrapping_add(w[i]);
         let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
         let maj = (a & b) ^ (a & c) ^ (b & c);
         let t2 = s0.wrapping_add(maj);
-        h = g; g = f; f = e; e = d.wrapping_add(t1);
-        d = c; c = b; b = a; a = t1.wrapping_add(t2);
+        h = g;
+        g = f;
+        f = e;
+        e = d.wrapping_add(t1);
+        d = c;
+        c = b;
+        b = a;
+        a = t1.wrapping_add(t2);
+        i += 1;
     }
-    for (s, v) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-        *s = s.wrapping_add(v);
-    }
+    [
+        state[0].wrapping_add(a),
+        state[1].wrapping_add(b),
+        state[2].wrapping_add(c),
+        state[3].wrapping_add(d),
+        state[4].wrapping_add(e),
+        state[5].wrapping_add(f),
+        state[6].wrapping_add(g),
+        state[7].wrapping_add(h),
+    ]
 }
 
-pub fn sha256_nostd(bytes: &[u8]) -> [u8; 32] {
+pub const fn sha256_nostd(bytes: &[u8]) -> [u8; 32] {
     let mut state: [u32; 8] = [
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
         0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
@@ -74,48 +92,56 @@ pub fn sha256_nostd(bytes: &[u8]) -> [u8; 32] {
     let mut idx = 0usize;
     while idx + 64 <= bytes.len() {
         let mut blk = [0u8; 64];
-        blk.copy_from_slice(&bytes[idx..idx + 64]);
-        sha256_compress(&mut state, &blk);
+        let mut j = 0;
+        while j < 64 {
+            blk[j] = bytes[idx + j];
+            j += 1;
+        }
+        state = sha256_compress(state, &blk);
         idx += 64;
     }
     let mut tail = [0u8; 128];
     let rem = bytes.len() - idx;
-    tail[..rem].copy_from_slice(&bytes[idx..]);
+    let mut j = 0;
+    while j < rem {
+        tail[j] = bytes[idx + j];
+        j += 1;
+    }
     tail[rem] = 0x80;
     let total_len = if rem < 56 { 64 } else { 128 };
-    let bit_len = (bytes.len() as u64).wrapping_mul(8);
-    tail[total_len - 8..total_len].copy_from_slice(&bit_len.to_be_bytes());
+    let bit_len_bytes = ((bytes.len() as u64).wrapping_mul(8)).to_be_bytes();
+    let mut j = 0;
+    while j < 8 {
+        tail[total_len - 8 + j] = bit_len_bytes[j];
+        j += 1;
+    }
     let mut blk1 = [0u8; 64];
-    blk1.copy_from_slice(&tail[..64]);
-    sha256_compress(&mut state, &blk1);
+    let mut j = 0;
+    while j < 64 {
+        blk1[j] = tail[j];
+        j += 1;
+    }
+    state = sha256_compress(state, &blk1);
     if total_len == 128 {
         let mut blk2 = [0u8; 64];
-        blk2.copy_from_slice(&tail[64..128]);
-        sha256_compress(&mut state, &blk2);
+        let mut j = 0;
+        while j < 64 {
+            blk2[j] = tail[64 + j];
+            j += 1;
+        }
+        state = sha256_compress(state, &blk2);
     }
     let mut out = [0u8; 32];
-    for (i, w) in state.iter().enumerate() {
-        out[i * 4..(i + 1) * 4].copy_from_slice(&w.to_be_bytes());
-    }
-    out
-}
-
-
-#[inline]
-pub const fn fnv1a64_update(mut hash: u64, bytes: &[u8]) -> u64 {
     let mut i = 0;
-    while i < bytes.len() {
-        hash ^= bytes[i] as u64;
-        hash = hash.wrapping_mul(FNV1A64_PRIME);
+    while i < 8 {
+        let wb = state[i].to_be_bytes();
+        out[i * 4] = wb[0];
+        out[i * 4 + 1] = wb[1];
+        out[i * 4 + 2] = wb[2];
+        out[i * 4 + 3] = wb[3];
         i += 1;
     }
-    hash
-}
-
-
-#[inline]
-pub const fn fnv1a64_u64(hash: u64, val: u64) -> u64 {
-    fnv1a64_update(hash, &val.to_le_bytes())
+    out
 }
 
 

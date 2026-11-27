@@ -28,7 +28,7 @@ Maps each diagnostic prefix family (`E-LEX`, `E-PAR`/`E-SYN`, `E-CHK` checker fa
 
 | Code Pattern | Root Cause | Minimal Fix |
 |---|---|---|
-| `E-TYP-MISMATCH` / `E-TYP-ARG-ARITY` | Operand or call argument type/arity mismatch. | Align argument types/count with the declared `fn` signature; use explicit conversions. |
+| `E-TYP-ARG-MISMATCH` / `E-TYP-RET-MISMATCH` / `E-TYP-ARG-ARITY` | Call argument, return type, or arity mismatch. | Align argument/return types and count with the declared `fn` signature; use explicit conversions. |
 | `E-TYP-AMBIGUOUS-DOT-VARIANT` | `.Variant` shorthand cannot be inferred from expected type. | Add an explicit return/binding type annotation or qualify `EnumName.Variant`. |
 | `E-EFF-CORE-M0-IMPURE` / `E-EFF-CAPABILITY-MISSING` | Calling a `port` or performing I/O inside a Zone A pure function. | Move I/O to a Zone B/C orchestrator that receives the `port` capability, keeping Zone A pure. |
 | `E-INV-ALWAYS-UNPROVEN` / `E-INV-CONSERVATION-VIOLATED` | State transition can violate an `always` or `keep` invariant. | Add a `check <guard> else .ErrVariant` precondition before the transition or strengthen the invariant. |
@@ -49,7 +49,7 @@ Maps each diagnostic prefix family (`E-LEX`, `E-PAR`/`E-SYN`, `E-CHK` checker fa
 
 | Code Pattern | Root Cause | Minimal Fix |
 |---|---|---|
-| `E-SEC-SECRET-LEAKAGE` / `E-SEC-SECRET-LEAK` | Secret-labeled value flows into a public sink, log, or error message. | Redact or omit the secret before emitting; never interpolate secrets into public `Text`. |
-| `E-SEC-TIMING-BRANCH` | Branching (`when`/`match`) directly on a secret value. | Use constant-time comparison primitives (`std.security`) instead of secret-dependent branches. |
+| `E-SEC-SECRET-LEAKAGE` / `E-SEC-SECRET-IN-INTERP` | Secret-labeled value flows into a public sink, log, string interpolation, or secret-dependent branch. | Redact or omit the secret before emitting; use constant-time primitives (`std.security`) instead of secret-dependent branches. |
+| `E-SEC-FIREWALL-AUDIT-MISSING` | Zone C boundary crossing lacks mandatory audit/firewall registration. | Register the boundary adapter in the Zone C firewall audit manifest and validate all ingress payloads. |
 | `E-SEC-TAINT-UNVALIDATED-INGRESS` | `Untrusted<T>` payload used in Zone A/B without validation. | Call the validator at the Zone C firewall boundary before unwrapping into typed domain data. |
 | `E-SEC-ZONE-C-FFI-IN-ZONE-A` | Zone C FFI port invoked directly from Zone A. | Isolate FFI behind a Zone C `port` adapter and pass validated values into Zone A. |

@@ -129,11 +129,11 @@ fuzz_target!(|data: &[u8]| {
                 r2: cur.next_u8() as u16,
             },
             5 => Instr::Jmp {
-                target: (cur.next_u16() as usize) % (instr_count + 4),
+                target: ((cur.next_u16() as usize) % (instr_count + 4)) as u32,
             },
             6 => Instr::BrZero {
                 reg: cur.next_u8() as u16,
-                target: (cur.next_u16() as usize) % (instr_count + 4),
+                target: ((cur.next_u16() as usize) % (instr_count + 4)) as u32,
             },
             _ => Instr::Ret {
                 reg: cur.next_u8() as u16,
@@ -156,23 +156,28 @@ fuzz_target!(|data: &[u8]| {
     // 2. Differential Path-C DDC check: `compile_expr` + `wcf_upper` vs `eval_expr_checked`.
     let mut expr_cur = ByteCursor::new(data);
     let expr = decode_expr(&mut expr_cur, MAX_EXPR_DEPTH);
-    let mut compiled = compile_expr(&expr, 0);
+    let Ok(mut compiled) = compile_expr(&expr, 0) else {
+        return;
+    };
     compiled.push(Instr::Ret { reg: 0 });
-    let budget = wcf_upper(&expr).saturating_add(1);
+    let Ok(wcf) = wcf_upper(&expr) else {
+        return;
+    };
+    let budget = wcf.saturating_add(1);
     let (expr_outcome, expr_steps) = vm_run(&compiled, budget);
     assert!(
         expr_steps <= budget,
         "compiled expression exceeded static WCF_upper + 1 fuel bound"
     );
     match eval_expr_checked(&expr) {
-        Some(expected) => {
+        Ok(expected) => {
             assert_eq!(
                 expr_outcome,
                 VmOutcome::Halted(expected),
                 "Path-C DDC compiler-to-VM semantic mismatch"
             );
         }
-        None => {
+        Err(_) => {
             assert_eq!(
                 expr_outcome,
                 VmOutcome::ArithmeticOverflow,

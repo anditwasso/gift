@@ -11,8 +11,8 @@ const DOCUMENT_SELECTOR = [
   { language: LANGUAGE_ID, scheme: "untitled" },
 ];
 
-const MAX_BUFFER_BYTES = 16 * 1024 * 1024;
-const MAX_CONTENT_LENGTH = 8 * 1024 * 1024;
+const MAX_CONTENT_LENGTH = 16 * 1024 * 1024;
+const MAX_BUFFER_BYTES = MAX_CONTENT_LENGTH + 64 * 1024;
 const REQUEST_TIMEOUT_MS = 10000;
 const SHUTDOWN_TIMEOUT_MS = 2000;
 
@@ -735,23 +735,13 @@ function fromLspPrepareRename(result) {
 }
 
 /**
- * Resolve the configured `giftc` executable path.
- * Supports `gift.lsp.path` (primary) and `gift.lsp.path` (legacy alias).
+ * Resolve the configured `giftc` executable path from `gift.lsp.path`.
  */
 function resolveServerConfig() {
   const config = vscode.workspace.getConfiguration("gift");
   const enabled = config.get("lsp.enabled", true);
 
-  const inspectedPath = config.inspect("lsp.path");
-  const hasExplicitPath =
-    inspectedPath &&
-    (inspectedPath.workspaceFolderValue !== undefined ||
-      inspectedPath.workspaceValue !== undefined ||
-      inspectedPath.globalValue !== undefined);
-
-  let rawPath = hasExplicitPath
-    ? config.get("lsp.path", "giftc")
-    : config.get("lsp.serverPath", config.get("lsp.path", "giftc"));
+  let rawPath = config.get("lsp.path", "giftc");
 
   if (typeof rawPath !== "string" || rawPath.trim() === "") {
     rawPath = "giftc";
@@ -806,6 +796,7 @@ class GiftLspClient {
     this.pending = new Map();
     /** @type {Buffer} */
     this.readBuffer = Buffer.alloc(0);
+    this.discardRemaining = 0;
     this.ready = false;
     this.stopping = false;
     this.trace = "off";
@@ -833,6 +824,7 @@ class GiftLspClient {
     this.stopping = false;
     this.ready = false;
     this.readBuffer = Buffer.alloc(0);
+    this.discardRemaining = 0;
 
     this.startPromise = this._spawnAndInitialize(cfg).catch((err) => {
       this.log(`Failed to start Gift LSP server: ${err.message}`);
@@ -1254,21 +1246,36 @@ class GiftLspClient {
    * @param {Buffer} chunk
    */
   _onStdout(chunk) {
+    if (this.discardRemaining > 0) {
+      if (chunk.length <= this.discardRemaining) {
+        this.discardRemaining -= chunk.length;
+        return;
+      }
+      chunk = chunk.subarray(this.discardRemaining);
+      this.discardRemaining = 0;
+    }
+
     if (this.readBuffer.length + chunk.length > MAX_BUFFER_BYTES) {
       this.log(
         `LSP stdout buffer exceeded ${MAX_BUFFER_BYTES} bytes; resetting buffer.`
       );
       this.readBuffer = Buffer.alloc(0);
+      this.discardRemaining = 0;
       return;
     }
 
     this.readBuffer = Buffer.concat([this.readBuffer, chunk]);
 
     while (this.readBuffer.length > 0) {
-      let sepIndex = this.readBuffer.indexOf("\r\n\r\n");
-      let sepLength = 4;
-      if (sepIndex === -1) {
-        sepIndex = this.readBuffer.indexOf("\n\n");
+      const crlfIndex = this.readBuffer.indexOf("\r\n\r\n");
+      const lfIndex = this.readBuffer.indexOf("\n\n");
+      let sepIndex = -1;
+      let sepLength = 0;
+      if (crlfIndex !== -1 && (lfIndex === -1 || crlfIndex < lfIndex)) {
+        sepIndex = crlfIndex;
+        sepLength = 4;
+      } else if (lfIndex !== -1) {
+        sepIndex = lfIndex;
         sepLength = 2;
       }
       if (sepIndex === -1) {
@@ -1277,16 +1284,27 @@ class GiftLspClient {
 
       const headerText = this.readBuffer.subarray(0, sepIndex).toString("ascii");
       const contentLength = parseContentLength(headerText);
-      if (
-        contentLength === null ||
-        contentLength < 0 ||
-        contentLength > MAX_CONTENT_LENGTH
-      ) {
+      if (contentLength === null || contentLength < 0) {
         this.log(
-          `Invalid or oversized LSP Content-Length header (${contentLength}); discarding frame.`
+          `Invalid LSP Content-Length header (${contentLength}); clearing buffer.`
         );
-        this.readBuffer = this.readBuffer.subarray(sepIndex + sepLength);
-        continue;
+        this.readBuffer = Buffer.alloc(0);
+        this.discardRemaining = 0;
+        return;
+      }
+      if (contentLength > MAX_CONTENT_LENGTH) {
+        this.log(
+          `Oversized LSP Content-Length header (${contentLength} > ${MAX_CONTENT_LENGTH}); skipping complete frame.`
+        );
+        const bodyStart = sepIndex + sepLength;
+        const availableBody = this.readBuffer.length - bodyStart;
+        if (availableBody >= contentLength) {
+          this.readBuffer = this.readBuffer.subarray(bodyStart + contentLength);
+          continue;
+        }
+        this.discardRemaining = contentLength - availableBody;
+        this.readBuffer = Buffer.alloc(0);
+        return;
       }
 
       const bodyStart = sepIndex + sepLength;
@@ -1667,10 +1685,10 @@ function activate(context) {
             },
             token
           );
-          const prepared = fromLspPrepareRename(res);
-          if (prepared) {
-            return prepared;
+          if (res === null) {
+            return null;
           }
+          return fromLspPrepareRename(res);
         }
         const wordRange = document.getWordRangeAtPosition(position);
         if (!wordRange) {
@@ -1702,7 +1720,6 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration(async (event) => {
       if (
         event.affectsConfiguration("gift.lsp.path") ||
-        event.affectsConfiguration("gift.lsp.serverPath") ||
         event.affectsConfiguration("gift.lsp.serverArgs") ||
         event.affectsConfiguration("gift.lsp.enabled") ||
         event.affectsConfiguration("gift.lsp.trace.server")

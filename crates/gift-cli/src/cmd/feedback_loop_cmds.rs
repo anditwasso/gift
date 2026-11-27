@@ -14,6 +14,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
@@ -33,7 +34,7 @@ const USAGE_FEEDBACK_INGEST: &str =
     "Usage: giftc feedback-ingest <event.json> [--out-dir <dir>] [--json]";
 const USAGE_SPEC_TRACE: &str = "Usage: giftc spec-trace <file.gift> [--json]";
 const USAGE_EVIDENCE_GATE: &str =
-    "Usage: giftc evidence-gate <file.gift> [--zone-a-min <draft|guarded|dst|proven>] [--json]";
+    "Usage: giftc evidence-gate <file.gift> [--zone <a|b|c>] [--require-req <id>]... [--zone-a-min <draft|guarded|dst|proven>] [--proof-digest <hex>] [--verified-evidence <draft|guarded|dst|proven>] [--json]";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ParseOutcome<T> {
@@ -57,7 +58,11 @@ struct SpecTraceArgs {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct EvidenceGateArgs {
     gift_file_path: String,
+    zone: ExecutionZone,
+    required_reqs: BTreeSet<String>,
     zone_a_min: Option<EvidenceLevel>,
+    proof_digest: Option<String>,
+    verified_evidence: Option<EvidenceLevel>,
     json: bool,
 }
 
@@ -69,8 +74,8 @@ struct FeedbackIngestCliOutput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-struct FeedbackIngestErrorPayload {
-    input_path: String,
+struct CliErrorPayload {
+    input_path: Option<String>,
     error: String,
 }
 
@@ -249,6 +254,51 @@ fn emit_json_envelope<T: Serialize>(
     }
 }
 
+fn args_request_json(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == "--json")
+}
+
+fn extract_diag_code(err: &str, fallback: &str) -> String {
+    if let Some((prefix, _)) = err.split_once(':') {
+        let trimmed = prefix.trim();
+        if trimmed.starts_with("E-")
+            && trimmed
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return trimmed.to_string();
+        }
+    }
+    fallback.to_string()
+}
+
+fn emit_cli_error(
+    command: &str,
+    json: bool,
+    input_path: Option<String>,
+    default_code: &str,
+    err: String,
+    exit_code: GiftExitCode,
+) -> i32 {
+    if json {
+        let code = extract_diag_code(&err, default_code);
+        let payload = CliErrorPayload {
+            input_path,
+            error: err.clone(),
+        };
+        emit_json_envelope(
+            command,
+            false,
+            &payload,
+            vec![CliDiagnosticEntry::new(code, "error", err)],
+            exit_code,
+        )
+    } else {
+        write_stderr_str(&err);
+        exit_code.as_i32()
+    }
+}
+
 fn parse_feedback_ingest_args(args: &[String]) -> Result<ParseOutcome<FeedbackIngestArgs>, String> {
     if args.is_empty() {
         return Err(format!("missing <event.json> argument\n{USAGE_FEEDBACK_INGEST}"));
@@ -354,7 +404,11 @@ fn parse_evidence_gate_args(args: &[String]) -> Result<ParseOutcome<EvidenceGate
         ));
     }
     let mut gift_file_path: Option<String> = None;
+    let mut zone = ExecutionZone::ZoneA;
+    let mut required_reqs: BTreeSet<String> = BTreeSet::new();
     let mut zone_a_min: Option<EvidenceLevel> = None;
+    let mut proof_digest: Option<String> = None;
+    let mut verified_evidence: Option<EvidenceLevel> = None;
     let mut json = false;
     let mut idx = 0usize;
 
@@ -363,6 +417,47 @@ fn parse_evidence_gate_args(args: &[String]) -> Result<ParseOutcome<EvidenceGate
             "-h" | "--help" => return Ok(ParseOutcome::Help),
             "--json" => {
                 json = true;
+                idx = idx.saturating_add(1);
+            }
+            "--zone" => {
+                let Some(val) = args.get(idx.saturating_add(1)) else {
+                    return Err(format!(
+                        "missing value for `--zone`\n{USAGE_EVIDENCE_GATE}"
+                    ));
+                };
+                zone = ExecutionZone::parse(val)
+                    .map_err(|err| format!("{err}\n{USAGE_EVIDENCE_GATE}"))?;
+                idx = idx.saturating_add(2);
+            }
+            other if other.starts_with("--zone=") => {
+                let val = other.trim_start_matches("--zone=");
+                zone = ExecutionZone::parse(val)
+                    .map_err(|err| format!("{err}\n{USAGE_EVIDENCE_GATE}"))?;
+                idx = idx.saturating_add(1);
+            }
+            "--require-req" => {
+                let Some(val) = args.get(idx.saturating_add(1)) else {
+                    return Err(format!(
+                        "missing value for `--require-req`\n{USAGE_EVIDENCE_GATE}"
+                    ));
+                };
+                let trimmed = val.trim();
+                if trimmed.is_empty() {
+                    return Err(format!(
+                        "empty requirement ID for `--require-req`\n{USAGE_EVIDENCE_GATE}"
+                    ));
+                }
+                required_reqs.insert(trimmed.to_string());
+                idx = idx.saturating_add(2);
+            }
+            other if other.starts_with("--require-req=") => {
+                let val = other.trim_start_matches("--require-req=").trim();
+                if val.is_empty() {
+                    return Err(format!(
+                        "empty requirement ID for `--require-req`\n{USAGE_EVIDENCE_GATE}"
+                    ));
+                }
+                required_reqs.insert(val.to_string());
                 idx = idx.saturating_add(1);
             }
             "--zone-a-min" => {
@@ -381,6 +476,49 @@ fn parse_evidence_gate_args(args: &[String]) -> Result<ParseOutcome<EvidenceGate
                 let parsed = EvidenceLevel::parse(val)
                     .map_err(|err| format!("{err}\n{USAGE_EVIDENCE_GATE}"))?;
                 zone_a_min = Some(parsed);
+                idx = idx.saturating_add(1);
+            }
+            "--proof-digest" => {
+                let Some(val) = args.get(idx.saturating_add(1)) else {
+                    return Err(format!(
+                        "missing value for `--proof-digest`\n{USAGE_EVIDENCE_GATE}"
+                    ));
+                };
+                let trimmed = val.trim();
+                if trimmed.is_empty() {
+                    return Err(format!(
+                        "empty value for `--proof-digest`\n{USAGE_EVIDENCE_GATE}"
+                    ));
+                }
+                proof_digest = Some(trimmed.to_string());
+                idx = idx.saturating_add(2);
+            }
+            other if other.starts_with("--proof-digest=") => {
+                let val = other.trim_start_matches("--proof-digest=").trim();
+                if val.is_empty() {
+                    return Err(format!(
+                        "empty value for `--proof-digest`\n{USAGE_EVIDENCE_GATE}"
+                    ));
+                }
+                proof_digest = Some(val.to_string());
+                idx = idx.saturating_add(1);
+            }
+            "--verified-evidence" => {
+                let Some(val) = args.get(idx.saturating_add(1)) else {
+                    return Err(format!(
+                        "missing value for `--verified-evidence`\n{USAGE_EVIDENCE_GATE}"
+                    ));
+                };
+                let parsed = EvidenceLevel::parse(val)
+                    .map_err(|err| format!("{err}\n{USAGE_EVIDENCE_GATE}"))?;
+                verified_evidence = Some(parsed);
+                idx = idx.saturating_add(2);
+            }
+            other if other.starts_with("--verified-evidence=") => {
+                let val = other.trim_start_matches("--verified-evidence=");
+                let parsed = EvidenceLevel::parse(val)
+                    .map_err(|err| format!("{err}\n{USAGE_EVIDENCE_GATE}"))?;
+                verified_evidence = Some(parsed);
                 idx = idx.saturating_add(1);
             }
             other if other.starts_with('-') => {
@@ -406,7 +544,11 @@ fn parse_evidence_gate_args(args: &[String]) -> Result<ParseOutcome<EvidenceGate
 
     Ok(ParseOutcome::Parsed(EvidenceGateArgs {
         gift_file_path: path,
+        zone,
+        required_reqs,
         zone_a_min,
+        proof_digest,
+        verified_evidence,
         json,
     }))
 }
@@ -496,6 +638,7 @@ fn format_evidence_gate_text(report: &EvidenceGateReport) -> String {
 
 /// CLI handler for `giftc feedback-ingest <event.json> [--out-dir <dir>] [--json]`.
 pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
+    let want_json = args_request_json(args);
     let parsed = match parse_feedback_ingest_args(args) {
         Ok(ParseOutcome::Help) => {
             return match write_stdout_str(USAGE_FEEDBACK_INGEST) {
@@ -505,66 +648,56 @@ pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
         }
         Ok(ParseOutcome::Parsed(v)) => v,
         Err(err) => {
-            write_stderr_str(&format!("error: {err}"));
-            return GiftExitCode::UsageOrIo.as_i32();
+            return emit_cli_error(
+                "feedback-ingest",
+                want_json,
+                None,
+                "E-CLI-USAGE",
+                format!("error: {err}"),
+                GiftExitCode::UsageOrIo,
+            );
         }
     };
 
     let raw_json = match read_bounded_utf8_16m(Path::new(&parsed.event_json_path)) {
         Ok(content) => content,
         Err(err) => {
-            write_stderr_str(&err);
-            return GiftExitCode::UsageOrIo.as_i32();
+            return emit_cli_error(
+                "feedback-ingest",
+                parsed.json,
+                Some(parsed.event_json_path),
+                "E-IO-READ",
+                err,
+                GiftExitCode::UsageOrIo,
+            );
         }
     };
 
     let event = match FeedbackEvent::from_json(&raw_json) {
         Ok(ev) => ev,
         Err(err) => {
-            if parsed.json {
-                let payload = FeedbackIngestErrorPayload {
-                    input_path: parsed.event_json_path,
-                    error: err.clone(),
-                };
-                return emit_json_envelope(
-                    "feedback-ingest",
-                    false,
-                    &payload,
-                    vec![CliDiagnosticEntry::new(
-                        ERR_FEEDBACK_INVALID_EVENT,
-                        "error",
-                        err,
-                    )],
-                    GiftExitCode::Failure,
-                );
-            }
-            write_stderr_str(&err);
-            return GiftExitCode::Failure.as_i32();
+            return emit_cli_error(
+                "feedback-ingest",
+                parsed.json,
+                Some(parsed.event_json_path),
+                ERR_FEEDBACK_INVALID_EVENT,
+                err,
+                GiftExitCode::Failure,
+            );
         }
     };
 
     let report = match ingest_feedback_event(&event) {
         Ok(rep) => rep,
         Err(err) => {
-            if parsed.json {
-                let payload = FeedbackIngestErrorPayload {
-                    input_path: parsed.event_json_path,
-                    error: err.clone(),
-                };
-                return emit_json_envelope(
-                    "feedback-ingest",
-                    false,
-                    &payload,
-                    vec![CliDiagnosticEntry::new(
-                        ERR_FEEDBACK_INVALID_EVENT,
-                        "error",
-                        err,
-                    )],
-                    GiftExitCode::Failure,
-                );
-            }
-            write_stderr_str(&err);
-            return GiftExitCode::Failure.as_i32();
+            return emit_cli_error(
+                "feedback-ingest",
+                parsed.json,
+                Some(parsed.event_json_path),
+                ERR_FEEDBACK_INVALID_EVENT,
+                err,
+                GiftExitCode::Failure,
+            );
         }
     };
 
@@ -573,8 +706,14 @@ pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
         let base_dir = match validate_safe_out_dir(out_dir_raw) {
             Ok(dir) => dir,
             Err(err) => {
-                write_stderr_str(&err);
-                return GiftExitCode::UsageOrIo.as_i32();
+                return emit_cli_error(
+                    "feedback-ingest",
+                    parsed.json,
+                    Some(out_dir_raw.clone()),
+                    "E-IO-PATH",
+                    err,
+                    GiftExitCode::UsageOrIo,
+                );
             }
         };
         let stem = sanitize_filename_stem(&report.event_id);
@@ -584,15 +723,27 @@ pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
         match write_safe_artifact(&base_dir, &regression_rel, &report.regression_test_gift) {
             Ok(path) => written_files.push(path.display().to_string()),
             Err(err) => {
-                write_stderr_str(&err);
-                return GiftExitCode::UsageOrIo.as_i32();
+                return emit_cli_error(
+                    "feedback-ingest",
+                    parsed.json,
+                    Some(out_dir_raw.clone()),
+                    "E-IO-WRITE",
+                    err,
+                    GiftExitCode::UsageOrIo,
+                );
             }
         }
         match write_safe_artifact(&base_dir, &patch_rel, &report.constraint_patch_gift) {
             Ok(path) => written_files.push(path.display().to_string()),
             Err(err) => {
-                write_stderr_str(&err);
-                return GiftExitCode::UsageOrIo.as_i32();
+                return emit_cli_error(
+                    "feedback-ingest",
+                    parsed.json,
+                    Some(out_dir_raw.clone()),
+                    "E-IO-WRITE",
+                    err,
+                    GiftExitCode::UsageOrIo,
+                );
             }
         }
     }
@@ -621,6 +772,7 @@ pub fn cmd_feedback_ingest(args: &[String]) -> i32 {
 
 /// CLI handler for `giftc spec-trace <file.gift> [--json]`.
 pub fn cmd_spec_trace(args: &[String]) -> i32 {
+    let want_json = args_request_json(args);
     let parsed = match parse_spec_trace_args(args) {
         Ok(ParseOutcome::Help) => {
             return match write_stdout_str(USAGE_SPEC_TRACE) {
@@ -630,16 +782,28 @@ pub fn cmd_spec_trace(args: &[String]) -> i32 {
         }
         Ok(ParseOutcome::Parsed(v)) => v,
         Err(err) => {
-            write_stderr_str(&format!("error: {err}"));
-            return GiftExitCode::UsageOrIo.as_i32();
+            return emit_cli_error(
+                "spec-trace",
+                want_json,
+                None,
+                "E-CLI-USAGE",
+                format!("error: {err}"),
+                GiftExitCode::UsageOrIo,
+            );
         }
     };
 
     let source = match read_bounded_utf8_16m(Path::new(&parsed.gift_file_path)) {
         Ok(content) => content,
         Err(err) => {
-            write_stderr_str(&err);
-            return GiftExitCode::UsageOrIo.as_i32();
+            return emit_cli_error(
+                "spec-trace",
+                parsed.json,
+                Some(parsed.gift_file_path),
+                "E-IO-READ",
+                err,
+                GiftExitCode::UsageOrIo,
+            );
         }
     };
 
@@ -656,8 +820,9 @@ pub fn cmd_spec_trace(args: &[String]) -> i32 {
     }
 }
 
-/// CLI handler for `giftc evidence-gate <file.gift> [--zone-a-min <draft|guarded|dst|proven>] [--json]`.
+/// CLI handler for `giftc evidence-gate <file.gift> [--zone <a|b|c>] [--require-req <id>]... [--zone-a-min <draft|guarded|dst|proven>] [--proof-digest <hex>] [--json]`.
 pub fn cmd_evidence_gate(args: &[String]) -> i32 {
+    let want_json = args_request_json(args);
     let parsed = match parse_evidence_gate_args(args) {
         Ok(ParseOutcome::Help) => {
             return match write_stdout_str(USAGE_EVIDENCE_GATE) {
@@ -667,24 +832,42 @@ pub fn cmd_evidence_gate(args: &[String]) -> i32 {
         }
         Ok(ParseOutcome::Parsed(v)) => v,
         Err(err) => {
-            write_stderr_str(&format!("error: {err}"));
-            return GiftExitCode::UsageOrIo.as_i32();
+            return emit_cli_error(
+                "evidence-gate",
+                want_json,
+                None,
+                "E-CLI-USAGE",
+                format!("error: {err}"),
+                GiftExitCode::UsageOrIo,
+            );
         }
     };
 
     let source = match read_bounded_utf8_16m(Path::new(&parsed.gift_file_path)) {
         Ok(content) => content,
         Err(err) => {
-            write_stderr_str(&err);
-            return GiftExitCode::UsageOrIo.as_i32();
+            return emit_cli_error(
+                "evidence-gate",
+                parsed.json,
+                Some(parsed.gift_file_path),
+                "E-IO-READ",
+                err,
+                GiftExitCode::UsageOrIo,
+            );
         }
     };
 
     let matrix = build_spec_trace_matrix(&parsed.gift_file_path, &source);
-    let mut policy = EvidenceGatePolicy::for_zone(ExecutionZone::ZoneA);
+    let mut policy = EvidenceGatePolicy::for_zone(parsed.zone);
     if let Some(level) = parsed.zone_a_min {
         policy.min_evidence = level;
     }
+    for req_id in parsed.required_reqs {
+        policy.required_requirement_ids.insert(req_id);
+    }
+    policy.proof_certificate_digest = parsed.proof_digest;
+    policy.verified_evidence = parsed.verified_evidence;
+
     let report = evaluate_evidence_gate(&matrix, &policy);
     let exit_code = if report.passed {
         GiftExitCode::Ok
@@ -744,28 +927,49 @@ mod tests {
     }
 
     #[test]
-    fn parse_evidence_gate_zone_a_min_levels() {
+    fn parse_evidence_gate_zone_require_req_and_min_levels() {
         let parsed = parse_evidence_gate_args(&[
             s("ledger.gift"),
+            s("--zone"),
+            s("b"),
+            s("--require-req"),
+            s("REQ-01"),
+            s("--require-req=REQ-02"),
             s("--zone-a-min"),
             s("dst"),
+            s("--proof-digest"),
+            s("gfc1:0123456789abcdef"),
             s("--json"),
         ]);
+        let mut expected_reqs = BTreeSet::new();
+        expected_reqs.insert(s("REQ-01"));
+        expected_reqs.insert(s("REQ-02"));
         assert_eq!(
             parsed,
             Ok(ParseOutcome::Parsed(EvidenceGateArgs {
                 gift_file_path: s("ledger.gift"),
+                zone: ExecutionZone::ZoneB,
+                required_reqs: expected_reqs,
                 zone_a_min: Some(EvidenceLevel::Dst),
+                proof_digest: Some(s("gfc1:0123456789abcdef")),
+                verified_evidence: None,
                 json: true,
             }))
         );
 
-        let invalid = parse_evidence_gate_args(&[
+        let invalid_tier = parse_evidence_gate_args(&[
             s("ledger.gift"),
             s("--zone-a-min"),
             s("unknown_tier"),
         ]);
-        assert!(invalid.is_err());
+        assert!(invalid_tier.is_err());
+
+        let invalid_zone = parse_evidence_gate_args(&[
+            s("ledger.gift"),
+            s("--zone"),
+            s("z"),
+        ]);
+        assert!(invalid_zone.is_err());
     }
 
     #[test]

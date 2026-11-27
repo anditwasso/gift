@@ -1,34 +1,92 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
-fn handle_spine(args: &[String]) -> ExitCode {
-    if args.len() < 2 {
-        write_stderr_line("USAGE: giftc spine <check|build|run> <file.gift> [--out <dir>]");
-        return ExitCode::from(2);
+
+fn emit_spine_fuzz_envelope<T: serde::Serialize>(
+    command: &str,
+    ok: bool,
+    data: T,
+    diagnostics: Vec<CliDiagnosticEntry>,
+    exit_code: GiftExitCode,
+) -> ExitCode {
+    let rendered = if ok {
+        wrap_json_envelope_ok(command, data)
+    } else {
+        wrap_json_envelope_err(command, data, diagnostics)
+    };
+    match rendered {
+        Ok(text) => match write_stdout_line(&text) {
+            Ok(()) => exit_code.to_exit_code(),
+            Err(io_code) => io_code,
+        },
+        Err((code, msg)) => {
+            write_stderr_line(&msg);
+            exit_from_u8(code)
+        }
     }
-    let sub = args[0].as_str();
-    let path = PathBuf::from(&args[1]);
+}
+
+fn handle_spine(args: &[String]) -> ExitCode {
+    if args
+        .first()
+        .is_some_and(|a| a == "-h" || a == "--help")
+    {
+        return match write_stdout_line(
+            "USAGE: giftc spine <check|build|run> <file.gift> [--out <dir>]",
+        ) {
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
+            Err(code) => code,
+        };
+    }
+
+    let (Some(sub), Some(file_arg)) = (args.first().map(String::as_str), args.get(1)) else {
+        write_stderr_line("USAGE: giftc spine <check|build|run> <file.gift> [--out <dir>]");
+        return GiftExitCode::UsageOrIo.to_exit_code();
+    };
+
+    let path = PathBuf::from(file_arg);
+    let file_name = path.display().to_string();
     let src = match std::fs::read_to_string(&path) {
         Ok(s) => s,
         Err(e) => {
-            write_stderr_line(&format!("error: failed to read `{}`: {e}", path.display()));
-            return ExitCode::from(1);
+            let msg = format!("E-IO-READ: failed to read `{file_name}`: {e}");
+            return emit_spine_fuzz_envelope(
+                "spine",
+                false,
+                serde_json::json!({
+                    "subcommand": sub,
+                    "file": file_name,
+                    "error": msg,
+                }),
+                vec![CliDiagnosticEntry::new("E-IO-READ", "error", msg)],
+                GiftExitCode::UsageOrIo,
+            );
         }
     };
-    let file_name = path.display().to_string();
+
     match sub {
         "check" => match gift_v1_frontend::spine_driver::spine_check_source(&file_name, &src) {
-            Ok(rep) => {
-                let json = serde_json::to_string(&rep).unwrap_or_else(|_| "{}".to_string());
-                match write_stdout_line(&json) {
-                    Ok(()) => ExitCode::SUCCESS,
-                    Err(c) => c,
-                }
-            }
+            Ok(rep) => emit_spine_fuzz_envelope(
+                "spine check",
+                true,
+                &rep,
+                Vec::new(),
+                GiftExitCode::Ok,
+            ),
             Err(diags) => {
-                for d in diags {
-                    write_stderr_line(&d.render_human());
-                }
-                ExitCode::from(1)
+                let diag_entries: Vec<CliDiagnosticEntry> = diags
+                    .iter()
+                    .map(|d| CliDiagnosticEntry::new(d.code.clone(), "error", d.render_human()))
+                    .collect();
+                emit_spine_fuzz_envelope(
+                    "spine check",
+                    false,
+                    serde_json::json!({
+                        "file": file_name,
+                        "error_count": diag_entries.len(),
+                    }),
+                    diag_entries,
+                    GiftExitCode::Failure,
+                )
             }
         },
         "build" => match gift_v1_frontend::spine_driver::spine_build_source(
@@ -36,44 +94,76 @@ fn handle_spine(args: &[String]) -> ExitCode {
             &file_name,
             &src,
         ) {
-            Ok(out) => {
-                let json = format!(
-                    r#"{{"ok":true,"hot_path_zero_alloc":{},"clones_eliminated":{}}}"#,
-                    out.rust_artifact.hot_path_zero_alloc, out.rust_artifact.clones_eliminated
-                );
-                match write_stdout_line(&json) {
-                    Ok(()) => ExitCode::SUCCESS,
-                    Err(c) => c,
-                }
-            }
+            Ok(out) => emit_spine_fuzz_envelope(
+                "spine build",
+                true,
+                serde_json::json!({
+                    "ok": true,
+                    "hot_path_zero_alloc": out.rust_artifact.hot_path_zero_alloc,
+                    "clones_eliminated": out.rust_artifact.clones_eliminated,
+                }),
+                Vec::new(),
+                GiftExitCode::Ok,
+            ),
             Err(diags) => {
-                for d in diags {
-                    write_stderr_line(&d.render_human());
-                }
-                ExitCode::from(1)
+                let diag_entries: Vec<CliDiagnosticEntry> = diags
+                    .iter()
+                    .map(|d| CliDiagnosticEntry::new(d.code.clone(), "error", d.render_human()))
+                    .collect();
+                emit_spine_fuzz_envelope(
+                    "spine build",
+                    false,
+                    serde_json::json!({
+                        "file": file_name,
+                        "error_count": diag_entries.len(),
+                    }),
+                    diag_entries,
+                    GiftExitCode::Failure,
+                )
             }
         },
         "run" => match gift_v1_frontend::spine_driver::spine_run_source(&file_name, &src, "main") {
-            Ok(run) => {
-                let json = format!(
-                    r#"{{"entry":"{}","value":"{:?}","fuel_used":{},"wcf_upper":{}}}"#,
-                    run.entry_fn, run.value, run.fuel_used, run.wcf_upper
-                );
-                match write_stdout_line(&json) {
-                    Ok(()) => ExitCode::SUCCESS,
-                    Err(c) => c,
-                }
-            }
+            Ok(run) => emit_spine_fuzz_envelope(
+                "spine run",
+                true,
+                serde_json::json!({
+                    "entry": run.entry_fn,
+                    "value": format!("{:?}", run.value),
+                    "fuel_used": run.fuel_used,
+                    "wcf_upper": run.wcf_upper,
+                }),
+                Vec::new(),
+                GiftExitCode::Ok,
+            ),
             Err(diags) => {
-                for d in diags {
-                    write_stderr_line(&d.render_human());
-                }
-                ExitCode::from(1)
+                let diag_entries: Vec<CliDiagnosticEntry> = diags
+                    .iter()
+                    .map(|d| CliDiagnosticEntry::new(d.code.clone(), "error", d.render_human()))
+                    .collect();
+                emit_spine_fuzz_envelope(
+                    "spine run",
+                    false,
+                    serde_json::json!({
+                        "file": file_name,
+                        "error_count": diag_entries.len(),
+                    }),
+                    diag_entries,
+                    GiftExitCode::Failure,
+                )
             }
         },
         other => {
-            write_stderr_line(&format!("error: unknown spine subcommand `{other}`"));
-            ExitCode::from(2)
+            let msg = format!("error: unknown spine subcommand `{other}`");
+            emit_spine_fuzz_envelope(
+                "spine",
+                false,
+                serde_json::json!({
+                    "subcommand": other,
+                    "error": msg,
+                }),
+                vec![CliDiagnosticEntry::new("E-CLI-USAGE", "error", msg)],
+                GiftExitCode::UsageOrIo,
+            )
         }
     }
 }
@@ -112,7 +202,7 @@ struct FuzzMasterSummary {
     suites: Vec<FuzzMasterSuiteResult>,
 }
 
-fn run_fuzz_master(seed: u64, per_suite_cases: usize) -> (String, bool) {
+fn run_fuzz_master(seed: u64, per_suite_cases: usize) -> FuzzMasterSummary {
     let comb =
         gift_v1_frontend::combinatorial_fuzzer::run_combinatorial_oracle(seed, per_suite_cases);
     let ergo = gift_v1_frontend::combinatorial_fuzzer::run_ergonomic_combinatorial_oracle(
@@ -235,7 +325,7 @@ fn run_fuzz_master(seed: u64, per_suite_cases: usize) -> (String, bool) {
     let total_failures: usize = suites.iter().map(|s| s.failures).sum();
     let ok = total_panics_caught == 0 && total_failures == 0;
 
-    let summary = FuzzMasterSummary {
+    FuzzMasterSummary {
         ok,
         mode: "master",
         seed,
@@ -244,9 +334,7 @@ fn run_fuzz_master(seed: u64, per_suite_cases: usize) -> (String, bool) {
         total_panics_caught,
         total_failures,
         suites,
-    };
-    let json = serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_string());
-    (json, ok)
+    }
 }
 
 fn handle_fuzz(args: &[String]) -> ExitCode {
@@ -258,78 +346,115 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
     let mut master = false;
     let mut repro = false;
     let mut repro_seed: Option<u64> = None;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    let mut i = 0usize;
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "-h" | "--help" => {
                 return match write_stdout_line(
                     "USAGE: giftc fuzz [--cases <N>] [--seed <S>] [--ergonomic] [--constitution] [--master] [--repro <S>]",
                 ) {
-                    Ok(()) => ExitCode::SUCCESS,
+                    Ok(()) => GiftExitCode::Ok.to_exit_code(),
                     Err(code) => code,
                 };
             }
-            "--cases" if i + 1 < args.len() => {
-                if let Ok(n) = args[i + 1].parse::<usize>() {
-                    cases = n;
-                    cases_explicit = true;
+            "--cases" => {
+                if let Some(val) = args.get(i.saturating_add(1)) {
+                    if let Ok(n) = val.parse::<usize>() {
+                        cases = n;
+                        cases_explicit = true;
+                    }
+                    i = i.saturating_add(2);
+                } else {
+                    i = i.saturating_add(1);
                 }
-                i += 2;
             }
-            "--seed" if i + 1 < args.len() => {
-                match parse_u64_seed(&args[i + 1]) {
+            "--seed" => {
+                let Some(val) = args.get(i.saturating_add(1)) else {
+                    let msg = "error: missing value after `--seed`".to_owned();
+                    return emit_spine_fuzz_envelope(
+                        "fuzz",
+                        false,
+                        serde_json::json!({ "error": msg }),
+                        vec![CliDiagnosticEntry::new("E-CLI-USAGE", "error", msg)],
+                        GiftExitCode::UsageOrIo,
+                    );
+                };
+                match parse_u64_seed(val) {
                     Ok(s) => seed = s,
                     Err(msg) => {
-                        write_stderr_line(&msg);
-                        return ExitCode::from(2);
+                        return emit_spine_fuzz_envelope(
+                            "fuzz",
+                            false,
+                            serde_json::json!({ "error": msg }),
+                            vec![CliDiagnosticEntry::new("E-CLI-USAGE", "error", msg)],
+                            GiftExitCode::UsageOrIo,
+                        );
                     }
                 }
-                i += 2;
+                i = i.saturating_add(2);
             }
             "--ergonomic" => {
                 ergonomic = true;
-                i += 1;
+                i = i.saturating_add(1);
             }
             "--constitution" => {
                 constitution = true;
-                i += 1;
+                i = i.saturating_add(1);
             }
             "--master" => {
                 master = true;
-                i += 1;
+                i = i.saturating_add(1);
             }
             "--repro" => {
                 repro = true;
-                if let Some(next) = args.get(i + 1) {
+                if let Some(next) = args.get(i.saturating_add(1)) {
                     if !next.starts_with('-') {
                         match parse_u64_seed(next) {
                             Ok(s) => repro_seed = Some(s),
                             Err(msg) => {
-                                write_stderr_line(&msg);
-                                return ExitCode::from(2);
+                                return emit_spine_fuzz_envelope(
+                                    "fuzz",
+                                    false,
+                                    serde_json::json!({ "error": msg }),
+                                    vec![CliDiagnosticEntry::new("E-CLI-USAGE", "error", msg)],
+                                    GiftExitCode::UsageOrIo,
+                                );
                             }
                         }
-                        i += 2;
+                        i = i.saturating_add(2);
                     } else {
-                        i += 1;
+                        i = i.saturating_add(1);
                     }
                 } else {
-                    i += 1;
+                    i = i.saturating_add(1);
                 }
             }
-            _ => i += 1,
+            _ => i = i.saturating_add(1),
         }
     }
 
     if master {
         let per_suite = if cases_explicit { cases } else { 20 };
-        let (json, ok) = run_fuzz_master(seed, per_suite);
-        let _ = write_stdout_line(&json);
-        return if ok {
-            ExitCode::SUCCESS
+        let summary = run_fuzz_master(seed, per_suite);
+        let ok = summary.ok;
+        let diagnostics = if ok {
+            Vec::new()
         } else {
-            ExitCode::from(1)
+            vec![CliDiagnosticEntry::new(
+                "E-FUZZ-MASTER",
+                "error",
+                format!(
+                    "master fuzzer reported {} panics and {} failures across {} suites",
+                    summary.total_panics_caught, summary.total_failures, summary.suites_run
+                ),
+            )]
         };
+        let exit_code = if ok {
+            GiftExitCode::Ok
+        } else {
+            GiftExitCode::Failure
+        };
+        return emit_spine_fuzz_envelope("fuzz", ok, summary, diagnostics, exit_code);
     }
 
     if repro {
@@ -339,11 +464,13 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
             target_seed,
             repro_cases,
         );
-        let rep =
-            gift_v1_frontend::combinatorial_fuzzer::run_combinatorial_oracle(target_seed, repro_cases);
+        let rep = gift_v1_frontend::combinatorial_fuzzer::run_combinatorial_oracle(
+            target_seed,
+            repro_cases,
+        );
         let ok = rep.panics_caught == 0 && rep.failures.is_empty();
         let first_case = corpus.first();
-        let json = serde_json::json!({
+        let payload = serde_json::json!({
             "ok": ok,
             "mode": "repro",
             "seed": target_seed,
@@ -357,18 +484,35 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
             "first_case_entry": first_case.map(|c| c.expected_entry.as_str()),
             "first_case_source_bytes": first_case.map(|c| c.source.len()),
         });
-        let _ = write_stdout_line(&json.to_string());
-        return if ok {
-            ExitCode::SUCCESS
+        let diagnostics = if ok {
+            Vec::new()
         } else {
-            ExitCode::from(1)
+            vec![CliDiagnosticEntry::new(
+                "E-FUZZ-REPRO",
+                "error",
+                format!(
+                    "fuzz repro seed {target_seed} reported {} panics and {} failures",
+                    rep.panics_caught,
+                    rep.failures.len()
+                ),
+            )]
         };
+        let exit_code = if ok {
+            GiftExitCode::Ok
+        } else {
+            GiftExitCode::Failure
+        };
+        return emit_spine_fuzz_envelope("fuzz", ok, payload, diagnostics, exit_code);
     }
 
     if constitution {
         let rep =
-            gift_v1_frontend::diagnostic_mutation_suite::verify_all_65_diagnostic_codes_proof_grade();
-        let json = serde_json::json!({
+            gift_v1_frontend::diagnostic_mutation_suite::verify_all_65_diagnostic_codes_proof_grade(
+            );
+        let ok = rep.verified_proof_grade_codes == rep.total_catalog_codes
+            && rep.zero_jargon_violations == 0
+            && rep.sarif_valid;
+        let payload = serde_json::json!({
             "mode": "constitution",
             "total_catalog_codes": rep.total_catalog_codes,
             "verified_proof_grade_codes": rep.verified_proof_grade_codes,
@@ -376,51 +520,90 @@ fn handle_fuzz(args: &[String]) -> ExitCode {
             "zero_jargon_violations": rep.zero_jargon_violations,
             "sarif_valid": rep.sarif_valid,
         });
-        let _ = write_stdout_line(&json.to_string());
-        return if rep.verified_proof_grade_codes == rep.total_catalog_codes
-            && rep.zero_jargon_violations == 0
-            && rep.sarif_valid
-        {
-            ExitCode::SUCCESS
+        let diagnostics = if ok {
+            Vec::new()
         } else {
-            ExitCode::from(1)
+            vec![CliDiagnosticEntry::new(
+                "E-FUZZ-CONSTITUTION",
+                "error",
+                format!(
+                    "diagnostic constitution audit failed: verified {}/{}, jargon_violations={}, sarif_valid={}",
+                    rep.verified_proof_grade_codes,
+                    rep.total_catalog_codes,
+                    rep.zero_jargon_violations,
+                    rep.sarif_valid
+                ),
+            )]
         };
+        let exit_code = if ok {
+            GiftExitCode::Ok
+        } else {
+            GiftExitCode::Failure
+        };
+        return emit_spine_fuzz_envelope("fuzz", ok, payload, diagnostics, exit_code);
     }
 
     if ergonomic {
         let rep =
             gift_v1_frontend::combinatorial_fuzzer::run_ergonomic_combinatorial_oracle(seed, cases);
-        let json = format!(
-            r#"{{"mode":"ergonomic","total_cases":{},"valid_passed":{},"invalid_rejected_with_diag":{},"panics_caught":{},"failures":{}}}"#,
-            rep.total_cases,
-            rep.valid_passed,
-            rep.invalid_rejected_with_diag,
-            rep.panics_caught,
-            rep.failures.len()
-        );
-        let _ = write_stdout_line(&json);
-        return if rep.panics_caught == 0 && rep.failures.is_empty() {
-            ExitCode::SUCCESS
+        let ok = rep.panics_caught == 0 && rep.failures.is_empty();
+        let payload = serde_json::json!({
+            "mode": "ergonomic",
+            "total_cases": rep.total_cases,
+            "valid_passed": rep.valid_passed,
+            "invalid_rejected_with_diag": rep.invalid_rejected_with_diag,
+            "panics_caught": rep.panics_caught,
+            "failures": rep.failures.len(),
+        });
+        let diagnostics = if ok {
+            Vec::new()
         } else {
-            ExitCode::from(1)
+            vec![CliDiagnosticEntry::new(
+                "E-FUZZ-ERGONOMIC",
+                "error",
+                format!(
+                    "ergonomic fuzzer reported {} panics and {} failures",
+                    rep.panics_caught,
+                    rep.failures.len()
+                ),
+            )]
         };
+        let exit_code = if ok {
+            GiftExitCode::Ok
+        } else {
+            GiftExitCode::Failure
+        };
+        return emit_spine_fuzz_envelope("fuzz", ok, payload, diagnostics, exit_code);
     }
 
     let rep = gift_v1_frontend::combinatorial_fuzzer::run_combinatorial_oracle(seed, cases);
-    let json = format!(
-        r#"{{"total_cases":{},"valid_passed":{},"invalid_rejected_with_diag":{},"panics_caught":{},"failures":{}}}"#,
-        rep.total_cases,
-        rep.valid_passed,
-        rep.invalid_rejected_with_diag,
-        rep.panics_caught,
-        rep.failures.len()
-    );
-    let _ = write_stdout_line(&json);
-    if rep.panics_caught == 0 && rep.failures.is_empty() {
-        ExitCode::SUCCESS
+    let ok = rep.panics_caught == 0 && rep.failures.is_empty();
+    let payload = serde_json::json!({
+        "total_cases": rep.total_cases,
+        "valid_passed": rep.valid_passed,
+        "invalid_rejected_with_diag": rep.invalid_rejected_with_diag,
+        "panics_caught": rep.panics_caught,
+        "failures": rep.failures.len(),
+    });
+    let diagnostics = if ok {
+        Vec::new()
     } else {
-        ExitCode::from(1)
-    }
+        vec![CliDiagnosticEntry::new(
+            "E-FUZZ-ORACLE",
+            "error",
+            format!(
+                "combinatorial fuzzer reported {} panics and {} failures",
+                rep.panics_caught,
+                rep.failures.len()
+            ),
+        )]
+    };
+    let exit_code = if ok {
+        GiftExitCode::Ok
+    } else {
+        GiftExitCode::Failure
+    };
+    emit_spine_fuzz_envelope("fuzz", ok, payload, diagnostics, exit_code)
 }
 
 // ============================================================================
@@ -434,4 +617,3 @@ struct AuditArgs {
     file: PathBuf,
     strict: bool,
 }
-

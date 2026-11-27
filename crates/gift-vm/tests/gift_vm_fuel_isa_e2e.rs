@@ -111,21 +111,22 @@ fn gate36_path_c_ddc_equivalence_complex_nested_expr() {
         )),
     );
 
-    let expected = eval_expr(&expr);
+    let expected = eval_expr(&expr).expect("eval_expr must succeed");
     assert_eq!(expected, -329);
 
-    let mut prog = compile_expr(&expr, 0);
+    let mut prog = compile_expr(&expr, 0).expect("compile_expr must succeed");
     prog.push(Instr::Ret { reg: 0 });
 
-    let budget = wcf_upper(&expr) + 1;
+    let wcf = wcf_upper(&expr).expect("wcf_upper must succeed");
+    let budget = wcf + 1;
     let (outcome, steps) = vm_run(&prog, budget);
     assert_eq!(outcome, VmOutcome::Halted(expected));
     assert!(steps <= budget);
 
     // Tightness check: one fuel less than wcf_upper(e) + 1 runs out of fuel before Ret.
-    let (tight_outcome, tight_steps) = vm_run(&prog, wcf_upper(&expr));
+    let (tight_outcome, tight_steps) = vm_run(&prog, wcf);
     assert_eq!(tight_outcome, VmOutcome::OutOfFuel);
-    assert!(tight_steps <= wcf_upper(&expr));
+    assert!(tight_steps <= wcf);
 }
 
 #[test]
@@ -195,9 +196,11 @@ fn property_500_vm_eval_equivalence_and_fuel_monotonicity() {
             Box::new(ArithExpr::Lit(c)),
         );
         let expected = a * b + c;
-        let mut code = compile_expr(&expr, 0);
+        let mut code = compile_expr(&expr, 0).expect("compile_expr must succeed");
         code.push(Instr::Ret { reg: 0 });
-        let budget = wcf_upper(&expr).saturating_add(1);
+        let budget = wcf_upper(&expr)
+            .expect("wcf_upper must succeed")
+            .saturating_add(1);
         let (outcome, steps) = vm_run(&code, budget);
         assert_eq!(outcome, VmOutcome::Halted(expected));
         assert!(steps <= budget);

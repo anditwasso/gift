@@ -31,10 +31,13 @@ function Assert-WindowsX64 {
 function Assert-SafeVersion {
     param([Parameter(Mandatory = $true)][string]$Value)
 
+    if ($Value -match '[\r\n]') {
+        throw "Invalid GIFT_VERSION: newline characters are forbidden."
+    }
     if ($Value.Contains('..') -or $Value.Contains('/') -or $Value.Contains('\')) {
         throw "Invalid GIFT_VERSION '$Value': path traversal characters are forbidden."
     }
-    if ($Value -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$') {
+    if ($Value -notmatch '\Av[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?\z') {
         throw "Invalid GIFT_VERSION '$Value': expected SemVer tag such as v0.1.0."
     }
 }
@@ -42,10 +45,13 @@ function Assert-SafeVersion {
 function Assert-SafeRepo {
     param([Parameter(Mandatory = $true)][string]$Value)
 
+    if ($Value -match '[\r\n]') {
+        throw "Invalid GIFT_REPO: newline characters are forbidden."
+    }
     if ($Value.Contains('..') -or $Value.Contains('\')) {
         throw "Invalid GIFT_REPO '$Value': path traversal characters are forbidden."
     }
-    if ($Value -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$') {
+    if ($Value -notmatch '\A[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\z') {
         throw "Invalid GIFT_REPO '$Value': expected '<owner>/<repo>'."
     }
 }
@@ -79,6 +85,73 @@ function Enable-ModernTls {
     [Net.ServicePointManager]::SecurityProtocol = $proto
 }
 
+function Invoke-HttpsDownload {
+    param(
+        [Parameter(Mandatory = $true)][string]$Uri,
+        [Parameter(Mandatory = $true)][string]$OutFile,
+        [int]$MaxRedirects = 10,
+        [int]$TimeoutMs = 300000
+    )
+
+    $currentUri = $Uri
+    for ($hop = 0; $hop -le $MaxRedirects; $hop++) {
+        Assert-HttpsUrl -Url $currentUri
+        $request = [System.Net.HttpWebRequest]::Create($currentUri)
+        $request.AllowAutoRedirect = $false
+        $request.Timeout = $TimeoutMs
+        $request.ReadWriteTimeout = $TimeoutMs
+        $request.UserAgent = 'gift-installer'
+
+        $response = $null
+        try {
+            $response = [System.Net.HttpWebResponse]$request.GetResponse()
+        } catch [System.Net.WebException] {
+            if ($_.Exception.Response -is [System.Net.HttpWebResponse]) {
+                $response = [System.Net.HttpWebResponse]$_.Exception.Response
+            } else {
+                throw
+            }
+        }
+
+        try {
+            $statusCode = [int]$response.StatusCode
+            if ($statusCode -in @(301, 302, 303, 307, 308)) {
+                $location = $response.Headers['Location']
+                if (-not $location) {
+                    throw "Redirect response ($statusCode) from '$currentUri' missing Location header."
+                }
+                $nextUri = New-Object System.Uri([System.Uri]$currentUri, $location)
+                if ($nextUri.Scheme -ne 'https') {
+                    throw "Refusing insecure redirect from '$currentUri' to non-HTTPS URL '$($nextUri.AbsoluteUri)'."
+                }
+                $currentUri = $nextUri.AbsoluteUri
+                continue
+            }
+            if ($statusCode -lt 200 -or $statusCode -ge 300) {
+                throw "Failed to download '$currentUri': HTTP $statusCode $($response.StatusDescription)."
+            }
+            $inStream = $response.GetResponseStream()
+            try {
+                $outStream = [System.IO.File]::Create($OutFile)
+                try {
+                    $inStream.CopyTo($outStream)
+                } finally {
+                    $outStream.Dispose()
+                }
+            } finally {
+                $inStream.Dispose()
+            }
+            return
+        } finally {
+            if ($response) {
+                $response.Dispose()
+            }
+        }
+    }
+
+    throw "Exceeded maximum HTTPS redirects ($MaxRedirects) while downloading '$Uri'."
+}
+
 function Get-ExpectedSha256 {
     param(
         [Parameter(Mandatory = $true)][string]$SumsPath,
@@ -109,7 +182,8 @@ function Invoke-CosignVerificationIfAvailable {
         [Parameter(Mandatory = $true)][string]$BaseUrl,
         [Parameter(Mandatory = $true)][string]$TempDir,
         [Parameter(Mandatory = $true)][string]$ArchiveName,
-        [Parameter(Mandatory = $true)][string]$RepoName
+        [Parameter(Mandatory = $true)][string]$RepoName,
+        [Parameter(Mandatory = $true)][string]$ReleaseVersion
     )
 
     $cosignCmd = Get-Command cosign -ErrorAction SilentlyContinue
@@ -119,7 +193,8 @@ function Invoke-CosignVerificationIfAvailable {
     }
 
     $escapedRepo = [regex]::Escape($RepoName)
-    $certIdentityRe = "^https://github\.com/$escapedRepo/\.github/workflows/release\.yml@"
+    $escapedVersion = [regex]::Escape($ReleaseVersion)
+    $certIdentityRe = "^https://github\.com/$escapedRepo/\.github/workflows/release\.yml@refs/tags/$escapedVersion$"
     $oidcIssuer = "https://token.actions.githubusercontent.com"
 
     foreach ($artifact in @('SHA256SUMS', $ArchiveName)) {
@@ -129,7 +204,7 @@ function Invoke-CosignVerificationIfAvailable {
         $bundlePath = Join-Path $TempDir $bundleName
         $artifactPath = Join-Path $TempDir $artifact
 
-        Invoke-WebRequest -Uri $bundleUrl -OutFile $bundlePath -UseBasicParsing
+        Invoke-HttpsDownload -Uri $bundleUrl -OutFile $bundlePath
         & $cosignCmd.Source verify-blob `
             --bundle $bundlePath `
             --certificate-identity-regexp $certIdentityRe `
@@ -176,8 +251,8 @@ try {
     $extractDir = Join-Path $tempDir 'extract'
 
     Write-Host "Installing giftc and gift-verifier $Version ($target)..."
-    Invoke-WebRequest -Uri $sumsUrl -OutFile $sumsPath -UseBasicParsing
-    Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -UseBasicParsing
+    Invoke-HttpsDownload -Uri $sumsUrl -OutFile $sumsPath
+    Invoke-HttpsDownload -Uri $archiveUrl -OutFile $archivePath
 
     $expectedHash = Get-ExpectedSha256 -SumsPath $sumsPath -ArchiveName $archiveName
     $actualHash = (Get-FileHash -Path $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -187,7 +262,7 @@ try {
     }
     Write-Host "Verified SHA-256 for $archiveName ($actualHash)"
 
-    Invoke-CosignVerificationIfAvailable -BaseUrl $baseUrl -TempDir $tempDir -ArchiveName $archiveName -RepoName $Repo
+    Invoke-CosignVerificationIfAvailable -BaseUrl $baseUrl -TempDir $tempDir -ArchiveName $archiveName -RepoName $Repo -ReleaseVersion $Version
 
     Expand-Archive -Path $archivePath -DestinationPath $extractDir -Force
 

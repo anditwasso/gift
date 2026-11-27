@@ -17,7 +17,7 @@ use crate::source_map_traceability::{TraceabilityIndex, GFC1_FORMAT_TAG, GFTSPAN
 use crate::spine_driver::{SpineBuildOutput, UnifiedDiagnostic, spine_build_source};
 use crate::wire_contracts::{
     GFC1_VERSION, GiftInterfaceTuple, SpanRecord, SpanTable, WireError, decode_gfc1_envelope,
-    decode_gfi1, decode_gftspan1, encode_gfc1_envelope, fnv1a_64,
+    decode_gfi1, decode_gftspan1, encode_gfc1_envelope, sha256_u64,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -78,7 +78,9 @@ pub fn build_and_package_wire_bundle(
 
     // 3. Encode GFTSPAN1 canonical span table (sorted & deduplicated via BTreeSet).
     let span_table = build_span_table(&trace_index);
-    let gftspan1_bytes = span_table.encode_gftspan1();
+    let gftspan1_bytes = span_table
+        .encode_gftspan1()
+        .map_err(|err| vec![wire_roundtrip_diagnostic(file_name, format_wire_error("GFTSPAN1", err))])?;
 
     // 4. Compute deterministic domain-separated hashes and encode GFC1 proof envelope.
     let ast_hash = compute_ast_hash(file_name, source);
@@ -95,10 +97,11 @@ pub fn build_and_package_wire_bundle(
         sig_hash,
         effect_hash,
     );
-    let gfc1_bytes = encode_gfc1_envelope(GFC1_VERSION, &gfc1_payload);
+    let gfc1_bytes = encode_gfc1_envelope(GFC1_VERSION, &gfc1_payload)
+        .map_err(|err| vec![wire_roundtrip_diagnostic(file_name, format_wire_error("GFC1", err))])?;
 
     // 5. Bind GFI1 proof_hash directly to the canonical GFC1 payload and encode GFI1.
-    let proof_hash = domain_fnv1a_64(b"GFI1:PROOF\0", &gfc1_payload);
+    let proof_hash = domain_sha256_u64(b"GFI1:PROOF\0", &gfc1_payload);
     let iface_tuple = GiftInterfaceTuple {
         module_name: crate_name.to_string(),
         ast_hash,
@@ -106,7 +109,9 @@ pub fn build_and_package_wire_bundle(
         effect_hash,
         proof_hash,
     };
-    let gfi1_bytes = iface_tuple.encode_gfi1();
+    let gfi1_bytes = iface_tuple
+        .encode_gfi1()
+        .map_err(|err| vec![wire_roundtrip_diagnostic(file_name, format_wire_error("GFI1", err))])?;
 
     // 6. Perform strict in-memory decode + byte-exact re-encode round-trip verification.
     let (decoded_spans, decoded_iface, decoded_gfc1) =
@@ -156,12 +161,12 @@ fn build_span_table(trace_index: &TraceabilityIndex) -> SpanTable {
     SpanTable::new(unique_records.into_iter().collect())
 }
 
-/// Computes a domain-separated 64-bit FNV-1a digest over `domain || data`.
-fn domain_fnv1a_64(domain: &[u8], data: &[u8]) -> u64 {
+/// Computes a domain-separated 64-bit truncated SHA-256 digest over `domain || data`.
+fn domain_sha256_u64(domain: &[u8], data: &[u8]) -> u64 {
     let mut buf = Vec::with_capacity(domain.len() + data.len());
     buf.extend_from_slice(domain);
     buf.extend_from_slice(data);
-    fnv1a_64(&buf)
+    sha256_u64(&buf)
 }
 
 fn compute_ast_hash(file_name: &str, source: &str) -> u64 {
@@ -169,7 +174,7 @@ fn compute_ast_hash(file_name: &str, source: &str) -> u64 {
     buf.extend_from_slice(file_name.as_bytes());
     buf.push(0);
     buf.extend_from_slice(source.as_bytes());
-    domain_fnv1a_64(b"GFI1:AST\0", &buf)
+    domain_sha256_u64(b"GFI1:AST\0", &buf)
 }
 
 fn compute_sig_hash(crate_name: &str, symbols: &BTreeSet<&str>, emitted_lib_rs: &str) -> u64 {
@@ -182,7 +187,7 @@ fn compute_sig_hash(crate_name: &str, symbols: &BTreeSet<&str>, emitted_lib_rs: 
     }
     buf.push(0);
     buf.extend_from_slice(emitted_lib_rs.as_bytes());
-    domain_fnv1a_64(b"GFI1:SIG\0", &buf)
+    domain_sha256_u64(b"GFI1:SIG\0", &buf)
 }
 
 fn compute_effect_hash(build_output: &SpineBuildOutput) -> u64 {
@@ -202,7 +207,7 @@ fn compute_effect_hash(build_output: &SpineBuildOutput) -> u64 {
         build_output.rust_artifact.hot_path_zero_alloc,
         build_output.rust_artifact.clones_eliminated,
     );
-    domain_fnv1a_64(b"GFI1:EFF\0", summary.as_bytes())
+    domain_sha256_u64(b"GFI1:EFF\0", summary.as_bytes())
 }
 
 fn build_gfc1_certificate_payload(
@@ -256,19 +261,27 @@ fn verify_wire_payloads_roundtrip(
 ) -> Result<(SpanTable, GiftInterfaceTuple, crate::wire_contracts::Gfc1Envelope), String> {
     let decoded_spans = decode_gftspan1(gftspan1_bytes)
         .map_err(|err| format_wire_error("GFTSPAN1", err))?;
-    if decoded_spans.encode_gftspan1() != gftspan1_bytes {
+    let reencoded_spans = decoded_spans
+        .encode_gftspan1()
+        .map_err(|err| format_wire_error("GFTSPAN1", err))?;
+    if reencoded_spans != gftspan1_bytes {
         return Err("GFTSPAN1 re-encoded bytes did not match original wire payload".to_string());
     }
 
     let decoded_iface = decode_gfi1(gfi1_bytes)
         .map_err(|err| format_wire_error("GFI1", err))?;
-    if decoded_iface.encode_gfi1() != gfi1_bytes {
+    let reencoded_iface = decoded_iface
+        .encode_gfi1()
+        .map_err(|err| format_wire_error("GFI1", err))?;
+    if reencoded_iface != gfi1_bytes {
         return Err("GFI1 re-encoded bytes did not match original wire payload".to_string());
     }
 
     let decoded_gfc1 = decode_gfc1_envelope(gfc1_bytes)
         .map_err(|err| format_wire_error("GFC1", err))?;
-    if encode_gfc1_envelope(decoded_gfc1.version, &decoded_gfc1.payload) != gfc1_bytes {
+    let reencoded_gfc1 = encode_gfc1_envelope(decoded_gfc1.version, &decoded_gfc1.payload)
+        .map_err(|err| format_wire_error("GFC1", err))?;
+    if reencoded_gfc1 != gfc1_bytes {
         return Err("GFC1 re-encoded bytes did not match original wire payload".to_string());
     }
 
@@ -348,19 +361,30 @@ design Vault {
 
         let decoded_spans = decode_gftspan1(&bundle.gftspan1_bytes)
             .expect("GFTSPAN1 bytes must decode cleanly");
-        assert_eq!(decoded_spans.encode_gftspan1(), bundle.gftspan1_bytes);
+        assert_eq!(
+            decoded_spans
+                .encode_gftspan1()
+                .expect("GFTSPAN1 re-encode must succeed"),
+            bundle.gftspan1_bytes
+        );
         assert!(!decoded_spans.entries.is_empty());
 
         let decoded_iface = decode_gfi1(&bundle.gfi1_bytes)
             .expect("GFI1 bytes must decode cleanly");
         assert_eq!(decoded_iface.module_name, "ledger_vault");
-        assert_eq!(decoded_iface.encode_gfi1(), bundle.gfi1_bytes);
+        assert_eq!(
+            decoded_iface
+                .encode_gfi1()
+                .expect("GFI1 re-encode must succeed"),
+            bundle.gfi1_bytes
+        );
 
         let decoded_gfc1 = decode_gfc1_envelope(&bundle.gfc1_bytes)
             .expect("GFC1 envelope must decode cleanly");
         assert_eq!(decoded_gfc1.version, GFC1_VERSION);
         assert_eq!(
-            encode_gfc1_envelope(decoded_gfc1.version, &decoded_gfc1.payload),
+            encode_gfc1_envelope(decoded_gfc1.version, &decoded_gfc1.payload)
+                .expect("GFC1 re-encode must succeed"),
             bundle.gfc1_bytes
         );
 

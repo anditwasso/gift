@@ -4,7 +4,7 @@
 //! and deterministic deduplicating idempotency tokens (`#![no_std]`).
 
 
-use crate::{fnv1a64_u64, FNV1A64_OFFSET};
+use crate::sha256_nostd;
 
 
 /// Lifecycle phase of the 4-state client view.
@@ -32,28 +32,33 @@ impl IdempotencyToken {
         command_fp: u64,
         client_nonce: u64,
     ) -> Self {
-        let mut hi = FNV1A64_OFFSET;
-        hi = fnv1a64_u64(hi, schema_fp);
-        hi = fnv1a64_u64(hi, entity_id);
-        hi = fnv1a64_u64(hi, base_version);
-        hi = fnv1a64_u64(hi, command_fp);
-        hi = fnv1a64_u64(hi, client_nonce);
-
-
-        // Domain-separation constant for deriving an independent lower 64 bits.
-        let mut lo = FNV1A64_OFFSET ^ 0x9e3779b97f4a7c15;
-        lo = fnv1a64_u64(lo, client_nonce);
-        lo = fnv1a64_u64(lo, command_fp);
-        lo = fnv1a64_u64(lo, base_version);
-        lo = fnv1a64_u64(lo, entity_id);
-        lo = fnv1a64_u64(lo, schema_fp);
-
-
-        let hb = hi.to_be_bytes();
-        let lb = lo.to_be_bytes();
+        const DOMAIN: &[u8; 16] = b"gift.m6.idemp.v1";
+        let b0 = schema_fp.to_be_bytes();
+        let b1 = entity_id.to_be_bytes();
+        let b2 = base_version.to_be_bytes();
+        let b3 = command_fp.to_be_bytes();
+        let b4 = client_nonce.to_be_bytes();
+        let mut buf = [0u8; 56];
+        let mut i = 0;
+        while i < 16 {
+            buf[i] = DOMAIN[i];
+            i += 1;
+        }
+        let mut j = 0;
+        while j < 8 {
+            buf[16 + j] = b0[j];
+            buf[24 + j] = b1[j];
+            buf[32 + j] = b2[j];
+            buf[40 + j] = b3[j];
+            buf[48 + j] = b4[j];
+            j += 1;
+        }
+        let digest = sha256_nostd(&buf);
         Self([
-            hb[0], hb[1], hb[2], hb[3], hb[4], hb[5], hb[6], hb[7],
-            lb[0], lb[1], lb[2], lb[3], lb[4], lb[5], lb[6], lb[7],
+            digest[0], digest[1], digest[2], digest[3],
+            digest[4], digest[5], digest[6], digest[7],
+            digest[8], digest[9], digest[10], digest[11],
+            digest[12], digest[13], digest[14], digest[15],
         ])
     }
 

@@ -7,6 +7,10 @@
       "owner_spec": "SPEC-M4",
       "description": "Deterministic collection and container law diagnostics"
     },
+    "E-COMPARE": {
+      "owner_spec": "SPEC-LIFTER-01",
+      "description": "Differential shadow repository comparison CLI and divergence diagnostics"
+    },
     "E-CONSTRUCT": {
       "owner_spec": "SPEC-M2",
       "description": "Record and entity constructor invariant diagnostics"
@@ -15,9 +19,21 @@
       "owner_spec": "SPEC-M4",
       "description": "Effect row, capability, and CPS boundary diagnostics"
     },
+    "E-GATE": {
+      "owner_spec": "SPEC-WORKFLOW-01",
+      "description": "Four-stage closed-loop evidence-gate release and rollback diagnostics"
+    },
+    "E-HOLES": {
+      "owner_spec": "SPEC-LIFTER-01",
+      "description": "Deterministic decide-hole triage CLI argument and payload diagnostics"
+    },
     "E-INV": {
       "owner_spec": "SPEC-M4",
       "description": "State invariant (always/keep/never) and conservation diagnostics"
+    },
+    "E-IO": {
+      "owner_spec": "SPEC-M5",
+      "description": "CLI filesystem I/O, path traversal, and symlink refusal diagnostics"
     },
     "E-IR": {
       "owner_spec": "SPEC-M4",
@@ -27,9 +43,17 @@
       "owner_spec": "SPEC-M1",
       "description": "Physical lexical scanning, UTF-8, and input limit diagnostics"
     },
+    "E-LIFT": {
+      "owner_spec": "SPEC-LIFTER-01",
+      "description": "Polyglot repository static scanner and semantic lifter diagnostics"
+    },
     "E-LIT": {
       "owner_spec": "SPEC-M1",
       "description": "Numeric, decimal, unit, and duration literal diagnostics"
+    },
+    "E-LOOP": {
+      "owner_spec": "SPEC-WORKFLOW-01",
+      "description": "Closed-loop runtime feedback ingestion and regression escalation diagnostics"
     },
     "E-M6": {
       "owner_spec": "SPEC-M6",
@@ -66,6 +90,10 @@
     "E-SYN": {
       "owner_spec": "SPEC-M2",
       "description": "LL(1) surface syntax, CST parsing, and forbidden lexeme diagnostics"
+    },
+    "E-SYNC": {
+      "owner_spec": "SPEC-LIFTER-01",
+      "description": "Three-way upstream semantic synchronization and lockfile merge diagnostics"
     },
     "E-TYP": {
       "owner_spec": "SPEC-M4",
@@ -130,6 +158,27 @@
       "summary": "HashMap/HashSet forbidden; use deterministic BTree Map/Set"
     },
     {
+      "code": "E-COMPARE-REPO-ARGS",
+      "severity": "error",
+      "prefix": "E-COMPARE",
+      "status": "implemented",
+      "summary": "Missing corpus JSON argument or unknown CLI flag passed to `giftc compare-repo`"
+    },
+    {
+      "code": "E-COMPARE-REPO-DIVERGENCE",
+      "severity": "error",
+      "prefix": "E-COMPARE",
+      "status": "implemented",
+      "summary": "Shadow corpus comparison detected unexplained behavioral divergence (`verdict_pass == false`)"
+    },
+    {
+      "code": "E-COMPARE-REPO-JSON",
+      "severity": "error",
+      "prefix": "E-COMPARE",
+      "status": "implemented",
+      "summary": "Malformed or unreadable shadow corpus JSON payload supplied to `giftc compare-repo`"
+    },
+    {
       "code": "E-CONSTRUCT-INVARIANT",
       "severity": "error",
       "prefix": "E-CONSTRUCT",
@@ -186,6 +235,55 @@
       "summary": "Effect row contains an unhandled effect not discharged by an enclosing handler or port"
     },
     {
+      "code": "E-GATE-COVERAGE-LOW",
+      "severity": "error",
+      "prefix": "E-GATE",
+      "status": "implemented",
+      "summary": "Requirement-to-constraint coverage (bps) is below the execution zone minimum threshold"
+    },
+    {
+      "code": "E-GATE-EVIDENCE-INSUFFICIENT",
+      "severity": "error",
+      "prefix": "E-GATE",
+      "status": "implemented",
+      "summary": "Achieved evidence level is below the execution zone required minimum tier"
+    },
+    {
+      "code": "E-GATE-INCIDENT-HOLE-OPEN",
+      "severity": "error",
+      "prefix": "E-GATE",
+      "status": "implemented",
+      "summary": "Unresolved `decide(\"INCIDENT-...\")` human approval hole blocks release and recommends rollback"
+    },
+    {
+      "code": "E-GATE-MISSING-REQ",
+      "severity": "error",
+      "prefix": "E-GATE",
+      "status": "implemented",
+      "summary": "Mandatory requirement ID is absent from the spec traceability matrix"
+    },
+    {
+      "code": "E-GATE-OPEN-DECIDE-HOLE",
+      "severity": "error",
+      "prefix": "E-GATE",
+      "status": "implemented",
+      "summary": "One or more unresolved `decide(...)` holes block release in the target execution zone"
+    },
+    {
+      "code": "E-HOLES-TRIAGE-ARGS",
+      "severity": "error",
+      "prefix": "E-HOLES",
+      "status": "implemented",
+      "summary": "Missing holes JSON path, invalid `--top` value, or unknown CLI flag in `giftc holes-triage`"
+    },
+    {
+      "code": "E-HOLES-TRIAGE-JSON",
+      "severity": "error",
+      "prefix": "E-HOLES",
+      "status": "implemented",
+      "summary": "Malformed JSON payload supplied to `giftc holes-triage`"
+    },
+    {
       "code": "E-INV-ALWAYS-UNPROVEN",
       "severity": "error",
       "prefix": "E-INV",
@@ -219,6 +317,27 @@
       "prefix": "E-INV",
       "status": "pending",
       "summary": "Forbidden predicate 'never' is reachable under a valid state transition"
+    },
+    {
+      "code": "E-IO-PATH",
+      "severity": "error",
+      "prefix": "E-IO",
+      "status": "implemented",
+      "summary": "Unsafe or invalid filesystem path (e.g., `..` path traversal or out-of-root output target)"
+    },
+    {
+      "code": "E-IO-READ",
+      "severity": "error",
+      "prefix": "E-IO",
+      "status": "implemented",
+      "summary": "Failed to read input file or exceeded configured input byte limit"
+    },
+    {
+      "code": "E-IO-SYMLINK",
+      "severity": "error",
+      "prefix": "E-IO",
+      "status": "implemented",
+      "summary": "Symlink encountered at input or output path and rejected under fail-closed security policy"
     },
     {
       "code": "E-IR-LEGACY-REQUIRES-FLAG",
@@ -263,11 +382,74 @@
       "summary": "C-style block comments '/* ... */' are forbidden; use '//' line comments only"
     },
     {
+      "code": "E-LIFT-REPO-ARGS",
+      "severity": "error",
+      "prefix": "E-LIFT",
+      "status": "implemented",
+      "summary": "Missing `<repo_dir>` argument or unknown CLI flag passed to `giftc lift-repo`"
+    },
+    {
+      "code": "E-LIFT-REPO-PATH",
+      "severity": "error",
+      "prefix": "E-LIFT",
+      "status": "implemented",
+      "summary": "Unsafe relative path, traversal segment, or symlink refused during `giftc lift-repo`"
+    },
+    {
+      "code": "E-LIFT-REPO-SCAN",
+      "severity": "error",
+      "prefix": "E-LIFT",
+      "status": "implemented",
+      "summary": "Static repository scan failed or violated fail-closed resource quota during `giftc lift-repo`"
+    },
+    {
       "code": "E-LIT-DURATION-NO-DAYS",
       "severity": "error",
       "prefix": "E-LIT",
       "status": "implemented",
       "summary": "Ambiguous calendar unit 1d forbidden; use exact SI seconds/hours"
+    },
+    {
+      "code": "E-LOOP-CONTRACT-DRIFT",
+      "severity": "error",
+      "prefix": "E-LOOP",
+      "status": "implemented",
+      "summary": "Runtime schema, port, or external API contract drift ingested by `giftc feedback-ingest`"
+    },
+    {
+      "code": "E-LOOP-INCIDENT-REPLAY",
+      "severity": "error",
+      "prefix": "E-LOOP",
+      "status": "implemented",
+      "summary": "Production incident deterministic replay regression ingested by `giftc feedback-ingest`"
+    },
+    {
+      "code": "E-LOOP-INVALID-EVENT",
+      "severity": "error",
+      "prefix": "E-LOOP",
+      "status": "implemented",
+      "summary": "Malformed JSON or missing required field in `FeedbackEvent` payload"
+    },
+    {
+      "code": "E-LOOP-ROLLBACK-TRIGGER",
+      "severity": "error",
+      "prefix": "E-LOOP",
+      "status": "implemented",
+      "summary": "Automated or operator-initiated rollback trigger ingested by `giftc feedback-ingest`"
+    },
+    {
+      "code": "E-LOOP-SHADOW-DIVERGENCE",
+      "severity": "error",
+      "prefix": "E-LOOP",
+      "status": "implemented",
+      "summary": "Primary-versus-shadow behavioral divergence ingested by `giftc feedback-ingest`"
+    },
+    {
+      "code": "E-LOOP-SLO-BREACH",
+      "severity": "error",
+      "prefix": "E-LOOP",
+      "status": "implemented",
+      "summary": "Latency, error-budget, or throughput SLO breach ingested by `giftc feedback-ingest`"
     },
     {
       "code": "E-M6-CAUSAL-OUT-OF-ORDER",
@@ -793,6 +975,34 @@
       "prefix": "E-SYN",
       "status": "implemented",
       "summary": "Unit declaration must use '(FieldList)' or '{ FieldList }' body syntax"
+    },
+    {
+      "code": "E-SYNC-CONFLICT",
+      "severity": "error",
+      "prefix": "E-SYNC",
+      "status": "implemented",
+      "summary": "Three-way upstream sync detected concurrent upstream and human edits (`ConflictPendingReview`)"
+    },
+    {
+      "code": "E-SYNC-UPSTREAM-ARGS",
+      "severity": "error",
+      "prefix": "E-SYNC",
+      "status": "implemented",
+      "summary": "Missing manifest path, missing `--out-lock` value, or unknown CLI flag in `giftc sync-upstream`"
+    },
+    {
+      "code": "E-SYNC-UPSTREAM-CONFLICT",
+      "severity": "error",
+      "prefix": "E-SYNC",
+      "status": "implemented",
+      "summary": "Legacy alias for `E-SYNC-CONFLICT` when `giftc sync-upstream` encounters `ConflictPendingReview`"
+    },
+    {
+      "code": "E-SYNC-UPSTREAM-PATH",
+      "severity": "error",
+      "prefix": "E-SYNC",
+      "status": "implemented",
+      "summary": "Unsafe path traversal or symlink refused while writing lockfile in `giftc sync-upstream`"
     },
     {
       "code": "E-TYP-AMBIGUOUS-DOT-VARIANT",

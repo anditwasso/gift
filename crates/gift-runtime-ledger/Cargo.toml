@@ -13,7 +13,7 @@ homepage.workspace = true
 publish = false
 
 [dependencies]
-blake3 = { workspace = true, optional = true }
+blake3 = { workspace = true }
 jiff = { workspace = true, optional = true }
 jsonwebtoken = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
@@ -32,9 +32,8 @@ serde_json = "1"
 path = "src/lib.rs"
 
 [features]
-default = ["dep:blake3"]
+default = []
 sota-wheels = [
-    "dep:blake3",
     "dep:jiff",
     "dep:jsonwebtoken",
     "dep:reqwest",
