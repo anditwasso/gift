@@ -270,7 +270,7 @@ pub fn build_multi_file_workspace(
             .get(mod_name)
             .ok_or_else(|| format!("internal error: missing module '{mod_name}'"))?;
 
-        let rust_source = emit_rust_module(module);
+        let rust_source = emit_rust_module(module)?;
         let rel_rs = format!("src/{mod_name}.rs");
         write_output_file(out_dir, &rel_rs, rust_source.as_bytes(), &mut generated_files)?;
 
@@ -376,7 +376,7 @@ fn discover_gift_dir(
         })?;
         let rel_path = normalize_rel_path(&format!("{rel_prefix}/{file_name}"));
         lock_inputs.insert(rel_path.clone(), source.clone());
-        let parsed = parse_gift_source(&source);
+        let parsed = parse_gift_source(&source, &rel_path)?;
 
         discovered.insert(
             mod_name.clone(),
@@ -592,7 +592,7 @@ fn format_param_sig(params: &[GiftParam]) -> String {
 // Lightweight Deterministic Gift v1.0 Source Parser
 // ============================================================================
 
-fn parse_gift_source(source: &str) -> ParsedGiftModule {
+fn parse_gift_source(source: &str, rel_path: &str) -> Result<ParsedGiftModule, String> {
     let mut parsed = ParsedGiftModule::default();
 
     // Always record a top-level file span.
@@ -675,38 +675,47 @@ fn parse_gift_source(source: &str) -> ParsedGiftModule {
 
         let decl_rest = &source[decl_offset..];
         if strip_keyword(decl_rest, "design").is_some() {
-            if let Some((design, next_pos)) = parse_design_block(source, decl_offset) {
-                parsed.spans.push(LocalSpan {
-                    start_byte: u32::try_from(item_start).unwrap_or(u32::MAX),
-                    end_byte: u32::try_from(next_pos).unwrap_or(u32::MAX),
-                    line,
-                    col,
-                });
-                parsed.designs.push(design);
-                pos = next_pos;
-                continue;
-            }
+            let Some((design, next_pos)) = parse_design_block(source, decl_offset) else {
+                return Err(format!(
+                    "E-SYN-INVALID-DESIGN: failed to parse `design` declaration at {rel_path}:{line}:{col}"
+                ));
+            };
+            parsed.spans.push(LocalSpan {
+                start_byte: u32::try_from(item_start).unwrap_or(u32::MAX),
+                end_byte: u32::try_from(next_pos).unwrap_or(u32::MAX),
+                line,
+                col,
+            });
+            parsed.designs.push(design);
+            pos = next_pos;
+            continue;
         }
 
         if strip_keyword(decl_rest, "fn").is_some() {
-            if let Some((func, next_pos)) = parse_fn_block(source, decl_offset) {
-                parsed.spans.push(LocalSpan {
-                    start_byte: u32::try_from(item_start).unwrap_or(u32::MAX),
-                    end_byte: u32::try_from(next_pos).unwrap_or(u32::MAX),
-                    line,
-                    col,
-                });
-                parsed.functions.push(func);
-                pos = next_pos;
-                continue;
-            }
+            let Some((func, next_pos)) = parse_fn_block(source, decl_offset) else {
+                return Err(format!(
+                    "E-SYN-INVALID-FN: failed to parse `fn` declaration at {rel_path}:{line}:{col}"
+                ));
+            };
+            parsed.spans.push(LocalSpan {
+                start_byte: u32::try_from(item_start).unwrap_or(u32::MAX),
+                end_byte: u32::try_from(next_pos).unwrap_or(u32::MAX),
+                line,
+                col,
+            });
+            parsed.functions.push(func);
+            pos = next_pos;
+            continue;
         }
 
-        // Skip unrecognized top-level line safely.
-        pos = find_line_end(source, pos);
+        let line_end = find_line_end(source, pos);
+        let snippet = source[pos..line_end].trim();
+        return Err(format!(
+            "E-SYN-TOP-LEVEL: unrecognized top-level statement at {rel_path}:{line}:{col}: `{snippet}`"
+        ));
     }
 
-    parsed
+    Ok(parsed)
 }
 
 fn parse_fn_block(source: &str, start: usize) -> Option<(GiftFunction, usize)> {
@@ -1144,8 +1153,7 @@ fn render_cargo_toml(
 
 fn render_lib_rs(build_order: &[String]) -> String {
     let mut out = String::new();
-    out.push_str("#![forbid(unsafe_code)]\n");
-    out.push_str("#![allow(dead_code, unused_imports, unused_variables, unused_mut)]\n\n");
+    out.push_str("#![forbid(unsafe_code)]\n\n");
     out.push_str("//! Auto-generated Gift v1.0 multi-file workspace library.\n\n");
 
     for mod_name in build_order {
@@ -1194,15 +1202,26 @@ fn render_main_rs(
     out
 }
 
-fn emit_rust_module(module: &DiscoveredModule) -> String {
+fn emit_rust_module(module: &DiscoveredModule) -> Result<String, String> {
     let mut out = String::new();
-    out.push_str("#![allow(dead_code, unused_imports, unused_variables, unused_mut)]\n\n");
     let _ = writeln!(
         out,
         "// Lowered from Gift v1.0 module `{}` ({}).",
         module.mod_name, module.rel_path
     );
-    out.push_str("use std::collections::BTreeMap;\n\n");
+    let uses_btreemap = module.parsed.designs.iter().any(|d| {
+        d.fields.iter().any(|f| f.ty.contains("BTreeMap"))
+            || d.transitions
+                .iter()
+                .any(|t| t.params.iter().any(|p| p.ty.contains("BTreeMap")))
+    }) || module.parsed.functions.iter().any(|f| {
+        f.ret_type.contains("BTreeMap") || f.params.iter().any(|p| p.ty.contains("BTreeMap"))
+    });
+    if uses_btreemap {
+        out.push_str("use std::collections::BTreeMap;\n\n");
+    } else {
+        out.push('\n');
+    }
 
     let mut emitted_designs: Vec<String> = Vec::new();
     for design in &module.parsed.designs {
@@ -1214,7 +1233,7 @@ fn emit_rust_module(module: &DiscoveredModule) -> String {
     let mut emitted_fns: Vec<String> = Vec::new();
     for func in &module.parsed.functions {
         let fn_name = sanitize_rust_ident(&func.name);
-        emit_rust_function(&mut out, func, &fn_name);
+        emit_rust_function(&mut out, func, &fn_name)?;
         emitted_fns.push(fn_name);
     }
 
@@ -1226,8 +1245,14 @@ fn emit_rust_module(module: &DiscoveredModule) -> String {
         let _ = writeln!(out, "    let mut {var_name} = {struct_name}::new();");
         let _ = writeln!(
             out,
-            "    {var_name}.step({struct_name}Event::NoOp).expect(\"conservation check failed\");"
+            "    if let Err(err) = {var_name}.step({struct_name}Event::NoOp) {{"
         );
+        let _ = writeln!(
+            out,
+            "        return format!(\"{}:err:{{err}}\");",
+            module.mod_name
+        );
+        out.push_str("    }\n");
     }
     let _ = writeln!(
         out,
@@ -1237,7 +1262,7 @@ fn emit_rust_module(module: &DiscoveredModule) -> String {
         emitted_fns.len(),
     );
     out.push_str("}\n");
-    out
+    Ok(out)
 }
 
 fn emit_design_struct(out: &mut String, design: &GiftDesign, struct_name: &str) {
@@ -1484,7 +1509,7 @@ fn parse_simple_binop(expr: &str) -> Option<(&str, char, &str)> {
     None
 }
 
-fn emit_rust_function(out: &mut String, func: &GiftFunction, fn_name: &str) {
+fn emit_rust_function(out: &mut String, func: &GiftFunction, fn_name: &str) -> Result<(), String> {
     let rust_ret = map_gift_type(&func.ret_type);
     let params_rendered = func
         .params
@@ -1545,17 +1570,25 @@ fn emit_rust_function(out: &mut String, func: &GiftFunction, fn_name: &str) {
             } else if let Some(expr) = lower_safe_expr(expr_raw, &known_vars) {
                 let _ = writeln!(out, "    return {expr};");
                 has_return = true;
+            } else {
+                return Err(format!(
+                    "E-SEM-INVALID-RETURN: function `{}` has unsupported return expression `{expr_raw}`",
+                    func.name
+                ));
             }
             continue;
         }
     }
 
     if !has_return && rust_ret != "()" {
-        let fallback = lower_default_expr(&rust_ret, None);
-        let _ = writeln!(out, "    {fallback}");
+        return Err(format!(
+            "E-SEM-MISSING-RETURN: function `{}` declares return type `{}` but has no `return` statement",
+            func.name, func.ret_type
+        ));
     }
 
     out.push_str("}\n\n");
+    Ok(())
 }
 
 fn lower_safe_expr(raw: &str, known_vars: &BTreeSet<String>) -> Option<String> {

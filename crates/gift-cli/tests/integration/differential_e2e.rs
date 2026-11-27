@@ -6,9 +6,12 @@
 //!
 //! Verification chain (each link must hold independently):
 //!
-//! 1. Positive programs in `examples/basics/` pass default `giftc check` with zero diagnostics.
-//! 2. Negative programs in `tests/ui/fail/reject_*.gift` each trigger their exact declared
-//!    diagnostic code.
+//! 1. Positive programs in `examples/basics/`, `examples/systems/` (all 4), and
+//!    `tests/ui/pass/` (all 6) pass default `giftc check` with zero diagnostics.
+//! 2. Negative programs in `tests/ui/fail/*.gift` (all 30) each declare explicit
+//!    `//~ ERROR <CODE>` directives parsed via `extract_ui_expected_errors`, and
+//!    `giftc check` rejects each fixture with the exact declared diagnostic code
+//!    (and matching line number when reported in the diagnostic span).
 //! 3. Executable positive programs produce the exact same integer result under both
 //!    `giftc run` (HIR reference interpreter) and `emit_rust0 -> rustc -> run` (Rust-0 backend).
 //!
@@ -16,6 +19,7 @@
 //! reference implementations might share with the source under test.
 
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -23,27 +27,16 @@ use gift_cli::{cmd_check, cmd_run, compile_v24};
 use gift_v1_frontend::v27_unified_direct_lower::{emit_rust0, rename_decide};
 
 
-fn programs_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples/basics")
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 
-fn negative_fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/ui/fail")
-}
-
-
-fn negative_programs() -> Vec<PathBuf> {
-    let dir = negative_fixtures_dir();
-    let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)
+fn collect_gift_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("读取 {} 失败: {e}", dir.display()))
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.extension().and_then(|s| s.to_str()) == Some("gift")
-                && name_of(p).starts_with("reject_")
-        })
+        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("gift"))
         .collect();
     out.sort();
     out
@@ -51,14 +44,22 @@ fn negative_programs() -> Vec<PathBuf> {
 
 
 fn programs() -> Vec<PathBuf> {
-    let dir = programs_dir();
-    let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .unwrap_or_else(|e| panic!("读取 {} 失败: {e}", dir.display()))
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("gift"))
-        .collect();
-    out.sort();
-    out
+    collect_gift_files(&repo_root().join("examples/basics"))
+}
+
+
+fn systems_examples() -> Vec<PathBuf> {
+    collect_gift_files(&repo_root().join("examples/systems"))
+}
+
+
+fn ui_pass_programs() -> Vec<PathBuf> {
+    collect_gift_files(&repo_root().join("tests/ui/pass"))
+}
+
+
+fn negative_programs() -> Vec<PathBuf> {
+    collect_gift_files(&repo_root().join("tests/ui/fail"))
 }
 
 
@@ -76,110 +77,209 @@ fn is_negative(path: &Path) -> bool {
 }
 
 
-/// Maps each negative test filename (all 17 `tests/ui/fail/reject_*.gift` fixtures) to its
-/// canonical expected diagnostic code (plus any P-1 surface-validator alias where applicable).
-/// Every new negative fixture must be registered here.
-const NEGATIVE_CODES: &[(&str, &[&str])] = &[
-    ("reject_at_attr.gift", &["E-SYN-NO-AT-ATTR"]),
-    ("reject_bidi_trojan.gift", &["E-LEX-BIDI-CONTROL", "E-LEX-UNICODE-GUARD"]),
-    ("reject_block_comment.gift", &["E-LEX-NO-BLOCK-COMMENT", "E-SYN-P1-FORBIDDEN-BLOCK-COMMENT"]),
-    ("reject_conservation_breach.gift", &["E-INV-CONSERVATION-VIOLATED", "E-INV-ALWAYS-UNPROVEN"]),
-    ("reject_duration_unit.gift", &["E-LIT-DURATION-NO-DAYS"]),
-    ("reject_metric_cardinality.gift", &["E-OBS-UNBOUNDED-CARDINALITY"]),
-    ("reject_non_exhaustive_match.gift", &["E-TYP-NON-EXHAUSTIVE-MATCH"]),
-    ("reject_non_idempotent_retry.gift", &["E-REC-RETRY-NON-IDEMPOTENT"]),
-    ("reject_optional_chain.gift", &["E-SYN-FORBIDDEN-OPT-CHAIN", "E-SYN-P1-FORBIDDEN-OPT-CHAIN"]),
-    (
-        "reject_retired_keywords.gift",
-        &[
-            "E-SYN-EXPECTED-ITEM",
-            "E-SYN-UNEXPECTED-TOKEN",
-            "E-SYN-P1-FORBIDDEN-LEGACY-DECL",
-        ],
-    ),
-    ("reject_semicolon.gift", &["E-SYN-NO-SEMICOLON", "E-SYN-P1-FORBIDDEN-SEMICOLON"]),
-    ("reject_type_mismatch.gift", &["E-TYP-MISMATCH"]),
-    ("reject_unbounded_loop.gift", &["E-TOT-UNBOUNDED-LOOP", "E-MIR-P1-UNBOUNDED-LOOP"]),
-    ("reject_undeclared_effect.gift", &["E-LOW-UNKNOWN-CALLEE"]),
-    ("reject_unknown_type.gift", &["E-TYP-UNKNOWN-TYPE"]),
-    (
-        "reject_zone_a_effect.gift",
-        &[
-            "E-EFF-CORE-M0-IMPURE",
-            "E-EFF-CAPABILITY-MISSING",
-            "E-EFF-UNDECLARED",
-        ],
-    ),
-    ("reject_zone_a_recursive_adt.gift", &["E-ZONEA-RECURSIVE-ADT"]),
-];
+/// Positive fixtures excluded from execution differential checks (`03` crosses a Zone C port with no bound host in the interpreter).
+const NON_EXECUTABLE: &[&str] = &["03_port_boundary_audit.gift"];
 
 
-fn lookup_negative_codes(name: &str) -> Option<&'static [&'static str]> {
-    for &(file, codes) in NEGATIVE_CODES {
-        if file == name {
-            return Some(codes);
+/// Parses `//~ ERROR <CODE>` directives from a negative UI fixture.
+///
+/// Returns `(target_line, exact_code)` pairs using 1-based line numbers:
+/// - A comment-only directive line (`//~ ERROR <CODE>`) targets the immediately following line (`idx + 2`).
+/// - An inline trailing directive (`<code...> //~ ERROR <CODE>`) targets the same line (`idx + 1`).
+fn extract_ui_expected_errors(source: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (idx, line) in source.lines().enumerate() {
+        if let Some((prefix, rest)) = line.split_once("//~ ERROR ") {
+            let code = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim();
+            if !code.is_empty() {
+                let target_line = if prefix.trim().is_empty() {
+                    idx + 2
+                } else {
+                    idx + 1
+                };
+                out.push((target_line, code.to_string()));
+            }
+        }
+    }
+    out
+}
+
+
+/// Checks whether `text` contains `code` as a standalone diagnostic code token
+/// (not as a loose prefix/substring of a longer code).
+fn contains_exact_code(text: &str, code: &str) -> bool {
+    let bytes = text.as_bytes();
+    let needle = code.as_bytes();
+    if needle.is_empty() || needle.len() > bytes.len() {
+        return false;
+    }
+    let mut start = 0usize;
+    while let Some(pos) = text[start..].find(code) {
+        let abs = start + pos;
+        let left_ok =
+            abs == 0 || !(bytes[abs - 1].is_ascii_alphanumeric() || bytes[abs - 1] == b'-');
+        let end = abs + needle.len();
+        let right_ok =
+            end == bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'-');
+        if left_ok && right_ok {
+            return true;
+        }
+        start = abs + 1;
+    }
+    false
+}
+
+
+/// Extracts a 1-based line number from a single diagnostic line if present
+/// (supports both `CODE:line:col:` and `(line:col)` formats).
+fn extract_diag_line(diag_line: &str) -> Option<usize> {
+    for token in diag_line.split_whitespace() {
+        let trimmed =
+            token.trim_matches(|c: char| matches!(c, '(' | ')' | '[' | ']' | ',' | ';'));
+        let mut triple = trimmed.split(':');
+        if let (Some(first), Some(second), Some(third)) =
+            (triple.next(), triple.next(), triple.next())
+        {
+            if (first.starts_with("E-") || first.starts_with("W-"))
+                && third.parse::<usize>().is_ok()
+            {
+                if let Ok(line) = second.parse::<usize>() {
+                    if line > 0 {
+                        return Some(line);
+                    }
+                }
+            }
+        }
+        let mut pair = trimmed.split(':');
+        if let (Some(l), Some(c), None) = (pair.next(), pair.next(), pair.next()) {
+            if c.parse::<usize>().is_ok() {
+                if let Ok(line) = l.parse::<usize>() {
+                    if line > 0 {
+                        return Some(line);
+                    }
+                }
+            }
         }
     }
     None
 }
 
 
-/// Positive fixtures excluded from execution differential checks (`03` crosses a Zone C port with no bound host in the interpreter).
-const NON_EXECUTABLE: &[&str] = &["03_port_boundary_audit.gift"];
+fn assert_diagnostic_matches(name: &str, err: &str, expected_line: usize, expected_code: &str) {
+    let matching_lines: Vec<&str> = err
+        .lines()
+        .filter(|line| contains_exact_code(line, expected_code))
+        .collect();
+    assert!(
+        !matching_lines.is_empty(),
+        "负例 `{name}`（第 {expected_line} 行）必须精确命中 `{expected_code}`，实际诊断：\n{err}"
+    );
+    let reported_lines: Vec<usize> = matching_lines
+        .iter()
+        .filter_map(|line| extract_diag_line(line))
+        .collect();
+    if !reported_lines.is_empty() {
+        assert!(
+            reported_lines.contains(&expected_line),
+            "负例 `{name}` 命中 `{expected_code}` 但行号不匹配：预期第 {expected_line} 行，实际报告 {:?}：\n{err}",
+            reported_lines
+        );
+    }
+}
 
 
 #[test]
 fn gate74_1_positive_programs_check_clean() {
-    let mut positives = 0usize;
+    let mut basics_checked = 0usize;
     for path in programs() {
         if is_negative(&path) {
             continue;
         }
-        positives += 1;
+        basics_checked += 1;
         let out = cmd_check(&path, false);
         assert!(
             out.is_ok(),
-            "`{}` 必须零诊断通过默认入口，实际：{:?}",
+            "`examples/basics/{}` 必须零诊断通过默认入口，实际：{:?}",
             name_of(&path),
             out.err()
         );
     }
     assert!(
-        positives >= 8,
-        "正例不足 8 个（实际 {positives}），门禁已退化"
+        basics_checked >= 8,
+        "examples/basics 正例不足 8 个（实际 {basics_checked}），门禁已退化"
     );
+
+    let systems = systems_examples();
+    assert_eq!(
+        systems.len(),
+        4,
+        "examples/systems 必须包含全部 4 份系统级正例（实际 {}）",
+        systems.len()
+    );
+    for path in &systems {
+        let out = cmd_check(path, false);
+        assert!(
+            out.is_ok(),
+            "`examples/systems/{}` 必须零诊断通过默认入口，实际：{:?}",
+            name_of(path),
+            out.err()
+        );
+    }
+
+    let ui_passes = ui_pass_programs();
+    assert!(
+        ui_passes.len() >= 6,
+        "tests/ui/pass 正例不足 6 份（实际 {}），门禁已退化",
+        ui_passes.len()
+    );
+    for path in &ui_passes {
+        let out = cmd_check(path, false);
+        assert!(
+            out.is_ok(),
+            "`tests/ui/pass/{}` 必须零诊断通过默认入口，实际：{:?}",
+            name_of(path),
+            out.err()
+        );
+    }
 }
 
 
 #[test]
 fn gate74_2_negative_programs_hit_declared_codes() {
-    let mut seen: Vec<String> = Vec::new();
-    for path in negative_programs() {
-        let name = name_of(&path);
-        let expected_codes = lookup_negative_codes(&name)
-            .unwrap_or_else(|| panic!("负例 `{name}` 未在 NEGATIVE_CODES 登记"));
-        let err = cmd_check(&path, false)
+    let fixtures = negative_programs();
+    assert!(
+        fixtures.len() >= 30,
+        "tests/ui/fail 负例不足 30 份（实际 {}），门禁已退化",
+        fixtures.len()
+    );
+
+    for path in &fixtures {
+        let name = name_of(path);
+        let src = fs::read_to_string(path)
+            .unwrap_or_else(|e| panic!("读取负例 `{name}` 失败: {e}"));
+        let line_count = src.lines().count();
+        let expected = extract_ui_expected_errors(&src);
+        assert!(
+            !expected.is_empty(),
+            "负例 `{name}` 必须声明至少一条 `//~ ERROR <CODE>` 指令"
+        );
+
+        let err = cmd_check(path, false)
             .err()
             .unwrap_or_else(|| panic!("负例 `{name}` 必须被拒绝，实际通过"));
-        let mut matched = false;
-        for &expected in expected_codes {
-            if err.contains(expected) {
-                matched = true;
-                break;
-            }
+
+        for (expected_line, expected_code) in &expected {
+            assert!(
+                *expected_line >= 1 && *expected_line <= line_count,
+                "负例 `{name}` 指令 `{expected_code}` 目标行号 {expected_line} 越界（总行数 {line_count}）"
+            );
+            assert_diagnostic_matches(&name, &err, *expected_line, expected_code);
         }
-        assert!(
-            matched,
-            "负例 `{name}` 必须命中 {:?}，实际诊断：\n{err}",
-            expected_codes
-        );
-        seen.push(name);
     }
-    assert_eq!(
-        seen.len(),
-        NEGATIVE_CODES.len(),
-        "登记的负例与实际文件数不一致：实际 {seen:?}"
-    );
 }
 
 
@@ -209,16 +309,17 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ));
-    let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).expect("创建临时目录");
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work).expect("创建临时目录");
 
     for path in &sources {
         let name = name_of(path);
         let via_interp = cmd_run(path, 100_000)
             .unwrap_or_else(|e| panic!("`{name}` 解释执行失败：{e}"));
 
-        let src = std::fs::read_to_string(path).expect("读取源码");
-        let mut module = compile_v24(&name, &src).unwrap_or_else(|e| panic!("`{name}` 编译失败：{e}"));
+        let src = fs::read_to_string(path).expect("读取源码");
+        let mut module =
+            compile_v24(&name, &src).unwrap_or_else(|e| panic!("`{name}` 编译失败：{e}"));
         // Rename the program's `main` to avoid colliding with the synthesized harness `fn main()`.
         rename_decide(&mut module, "main", "gift_entry");
         let emitted = emit_rust0(&module);
@@ -226,7 +327,7 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
         let program = format!(
             "#![forbid(unsafe_code)]\n\n{emitted}\nfn main() {{\n    println!(\"{{}}\", gift_entry());\n}}\n"
         );
-        std::fs::write(&file, program).expect("写入发射源码");
+        fs::write(&file, program).expect("写入发射源码");
 
         let exe = work.join(format!("{name}.exe"));
         let compile = Command::new("rustc")
@@ -247,7 +348,11 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
         );
 
         let run = Command::new(&exe).output().expect("运行编译产物");
-        assert!(run.status.success(), "`{name}` 编译产物运行失败：{:?}", run.status);
+        assert!(
+            run.status.success(),
+            "`{name}` 编译产物运行失败：{:?}",
+            run.status
+        );
         let text = String::from_utf8_lossy(&run.stdout);
         let backend: i128 = text
             .trim()
@@ -259,7 +364,7 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
         );
     }
 
-    let _ = std::fs::remove_dir_all(&work);
+    let _ = fs::remove_dir_all(&work);
 }
 
 
@@ -267,73 +372,69 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
 fn gate74_4_legacy_surface_is_gone() {
     // The retired 30-keyword surface must be rejected with the dedicated migration diagnostic and no bypass flag.
     let dir = std::env::temp_dir().join(format!("gift_gate74_legacy_{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = fs::create_dir_all(&dir);
     let file = dir.join("legacy.gift");
-    std::fs::write(&file, "fn main() -> Int {\n    return 1200 +? 1;\n}\n").expect("写入 legacy 夹具");
+    fs::write(&file, "fn main() -> Int {\n    return 1200 +? 1;\n}\n")
+        .expect("写入 legacy 夹具");
     let err = cmd_check(&file, false)
         .err()
         .expect("legacy 表层必须被拒绝");
     assert!(
-        err.contains("E-MIG-LEGACY-SURFACE-REMOVED"),
+        contains_exact_code(&err, "E-MIG-LEGACY-SURFACE-REMOVED"),
         "legacy 拒绝码必须为 E-MIG-LEGACY-SURFACE-REMOVED，实际：\n{err}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&dir);
 }
 
-
-fn extract_ui_expected_errors(source: &str) -> Vec<(usize, String)> {
-    let mut out = Vec::new();
-    for (idx, line) in source.lines().enumerate() {
-        if let Some((_, rest)) = line.split_once("//~ ERROR ") {
-            let code = rest
-                .split_whitespace()
-                .next()
-                .unwrap_or("")
-                .trim();
-            if !code.is_empty() {
-                out.push((idx + 1, code.to_string()));
-            }
-        }
-    }
-    out
-}
 
 #[test]
 fn ui_fail_fixtures_all_declare_and_match_error_directives() {
-    let fail_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("tests/ui/fail");
-    let entries = fs::read_dir(&fail_dir).expect("read tests/ui/fail directory");
-    let mut checked = 0usize;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|s| s.to_str()) != Some("gift") {
-            continue;
-        }
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        let src = fs::read_to_string(&path).expect("read ui fail fixture");
+    let fail_fixtures = negative_programs();
+    let mut fail_checked = 0usize;
+    for path in &fail_fixtures {
+        let name = name_of(path);
+        let src = fs::read_to_string(path).expect("read ui fail fixture");
+        let line_count = src.lines().count();
         let directives = extract_ui_expected_errors(&src);
         assert!(
             !directives.is_empty(),
             "negative UI fixture `{name}` must declare at least one `//~ ERROR <CODE>` directive"
         );
-        if name.starts_with("reject_") {
-            let mut matched_code: Option<&str> = None;
-            for (fname, code) in NEGATIVE_CODES {
-                if *fname == name {
-                    matched_code = Some(*code);
-                    break;
-                }
-            }
-            let expected = matched_code.unwrap_or_else(|| {
-                panic!("fixture `{name}` missing from NEGATIVE_CODES")
-            });
+        for (line, code) in &directives {
             assert!(
-                directives.iter().any(|(_, c)| c == expected),
-                "fixture `{name}` directive `{directives:?}` does not contain expected code `{expected}`"
+                *line >= 1 && *line <= line_count,
+                "negative UI fixture `{name}` directive `{code}` targets invalid line {line} (total {line_count})"
+            );
+            assert!(
+                code.starts_with("E-") || code.starts_with("W-"),
+                "negative UI fixture `{name}` directive `{code}` must use a canonical diagnostic prefix"
             );
         }
-        checked += 1;
+        fail_checked += 1;
     }
-    assert!(checked >= 18, "expected at least 18 negative UI fixtures, found {checked}");
+    assert!(
+        fail_checked >= 30,
+        "expected at least 30 negative UI fixtures, found {fail_checked}"
+    );
+
+    let pass_fixtures = ui_pass_programs();
+    let mut pass_checked = 0usize;
+    for path in &pass_fixtures {
+        let name = name_of(path);
+        let src = fs::read_to_string(path).expect("read ui pass fixture");
+        assert!(
+            src.lines().any(|l| l.trim() == "//~ PASS"),
+            "positive UI fixture `{name}` must declare `//~ PASS`"
+        );
+        pass_checked += 1;
+    }
+    assert!(
+        pass_checked >= 6,
+        "expected at least 6 positive UI fixtures, found {pass_checked}"
+    );
+    assert!(
+        fail_checked + pass_checked >= 36,
+        "expected at least 36 total UI fixtures, found {}",
+        fail_checked + pass_checked
+    );
 }

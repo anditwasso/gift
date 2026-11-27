@@ -13,19 +13,53 @@ use std::collections::BTreeSet;
 // Parser (Recursive Descent + Pratt Expression Parser)
 // ============================================================================
 
+/// Hard recursion depth limit to prevent stack overflow on deeply nested inputs.
+pub const MAX_RECURSION_DEPTH: usize = 128;
+
 /// Lex and parse a Gift v1 source string into a `Program` AST.
 pub fn parse(src: &str) -> Result<Program, FrontendDiag> {
     let tokens = lex(src)?;
-    let mut parser = Parser { tokens, pos: 0 };
+    let mut parser = Parser {
+        tokens,
+        pos: 0,
+        depth: 0,
+    };
     parser.parse_program()
 }
 
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    depth: usize,
 }
 
 impl Parser {
+    fn enter_recursion(&mut self) -> Result<(), FrontendDiag> {
+        if self.depth >= MAX_RECURSION_DEPTH {
+            return Err(FrontendDiag::new(
+                "E-SYN-RECURSION-LIMIT",
+                format!("maximum nesting/recursion depth ({MAX_RECURSION_DEPTH}) exceeded"),
+                self.current_span(),
+            ));
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    fn leave_recursion(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    fn with_recursion_guard<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T, FrontendDiag>,
+    ) -> Result<T, FrontendDiag> {
+        self.enter_recursion()?;
+        let res = f(self);
+        self.leave_recursion();
+        res
+    }
+
     fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.pos)
     }
@@ -65,7 +99,13 @@ impl Parser {
 
     fn expect_kind(&mut self, expected: TokenKind, label: &str) -> Result<Token, FrontendDiag> {
         if self.check_kind(&expected) {
-            Ok(self.advance().expect("checked token exists"))
+            self.advance().ok_or_else(|| {
+                FrontendDiag::new(
+                    "E-SYN-UNEXPECTED-EOF",
+                    format!("expected {label}, found end of input"),
+                    self.current_span(),
+                )
+            })
         } else if let Some(tok) = self.peek().cloned() {
             Err(FrontendDiag::new(
                 "E-SYN-UNEXPECTED-TOKEN",
@@ -190,7 +230,13 @@ impl Parser {
             }
 
             if matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Ident(s)) if s == "state") {
-                let st_tok = self.advance().expect("checked state ident");
+                let Some(st_tok) = self.advance() else {
+                    return Err(FrontendDiag::new(
+                        "E-SYN-UNEXPECTED-EOF",
+                        "expected `state`, found end of input",
+                        self.current_span(),
+                    ));
+                };
                 let (field_name, field_span) = self.expect_ident("state field name")?;
                 self.expect_kind(TokenKind::Colon, "`:`")?;
                 let ty = self.parse_type()?;
@@ -263,7 +309,7 @@ impl Parser {
                     ),
                 });
             } else if self.check_kw(Keyword::On) {
-                let on_tok = self.advance().expect("checked on keyword");
+                let on_tok = self.expect_kw(Keyword::On)?;
                 let (cmd_name, _) = self.expect_ident("command name")?;
                 let (param_name, param_ty) = if self.check_kind(&TokenKind::LParen) {
                     let params = self.parse_param_list()?;
@@ -343,7 +389,13 @@ impl Parser {
                     ));
                 }
             } else {
-                let tok = self.peek().cloned().expect("checked peek is Some");
+                let Some(tok) = self.peek().cloned() else {
+                    return Err(FrontendDiag::new(
+                        "E-SYN-UNEXPECTED-EOF",
+                        "unterminated `design` block",
+                        self.current_span(),
+                    ));
+                };
                 return Err(FrontendDiag::new(
                     "E-SYN-UNEXPECTED-TOKEN",
                     format!(
@@ -470,7 +522,7 @@ impl Parser {
             }
             let rbrace = self.expect_kind(TokenKind::RBrace, "`}`")?;
             let end = if self.check_kind(&TokenKind::Semi) {
-                self.advance().expect("checked semi exists").span.end
+                self.advance().map_or(rbrace.span.end, |t| t.span.end)
             } else {
                 rbrace.span.end
             };
@@ -527,7 +579,7 @@ impl Parser {
         let mut ops = Vec::new();
 
         if self.check_kind(&TokenKind::Semi) {
-            let semi = self.advance().expect("checked semi exists");
+            let semi = self.expect_kind(TokenKind::Semi, "`;`")?;
             return Ok(EffectDecl {
                 name,
                 ops,
@@ -666,6 +718,10 @@ impl Parser {
     }
 
     fn parse_type(&mut self) -> Result<Type, FrontendDiag> {
+        self.with_recursion_guard(|this| this.parse_type_inner())
+    }
+
+    fn parse_type_inner(&mut self) -> Result<Type, FrontendDiag> {
         let (name, span) = self.expect_ident("type name")?;
         // Hard determinism rule: immediately reject HashMap / HashSet via collections_lowering.
         let check_col = crate::collections_lowering::CollectionType::Named(name.clone());
@@ -703,6 +759,10 @@ impl Parser {
     }
 
     fn parse_block(&mut self) -> Result<Block, FrontendDiag> {
+        self.with_recursion_guard(|this| this.parse_block_inner())
+    }
+
+    fn parse_block_inner(&mut self) -> Result<Block, FrontendDiag> {
         let lbrace = self.expect_kind(TokenKind::LBrace, "`{`")?;
         let mut stmts = Vec::new();
         let mut tail = None;
@@ -717,7 +777,7 @@ impl Parser {
             }
 
             if self.check_kw(Keyword::Let) {
-                let let_tok = self.advance().expect("checked let exists");
+                let let_tok = self.expect_kw(Keyword::Let)?;
                 let (name, _) = self.expect_ident("variable name")?;
                 let ty = if self.check_kind(&TokenKind::Colon) {
                     self.advance();
@@ -740,7 +800,7 @@ impl Parser {
                     ),
                 });
             } else if self.check_kw(Keyword::Var) {
-                let var_tok = self.advance().expect("checked var exists");
+                let var_tok = self.expect_kw(Keyword::Var)?;
                 let (name, _) = self.expect_ident("mutable variable name")?;
                 let ty = if self.check_kind(&TokenKind::Colon) {
                     self.advance();
@@ -763,7 +823,7 @@ impl Parser {
                     ),
                 });
             } else if self.check_kw(Keyword::For) {
-                let for_tok = self.advance().expect("checked for exists");
+                let for_tok = self.expect_kw(Keyword::For)?;
                 let (var, _) = self.expect_ident("loop variable name")?;
                 self.expect_kw(Keyword::In)?;
                 let start = self.parse_expr_inner(0, false)?;
@@ -784,11 +844,10 @@ impl Parser {
                     ),
                 });
             } else if self.check_kw(Keyword::While) || self.check_kw(Keyword::Loop) {
-                let loop_tok = self.peek().cloned().expect("checked while/loop exists");
                 return Err(FrontendDiag::new(
                     "E-TOT-UNBOUNDED-LOOP",
                     "E-TOT-UNBOUNDED-LOOP: unbounded while/loop is forbidden in Gift v1.0; use bounded 'for i in 0..N' instead",
-                    loop_tok.span,
+                    self.current_span(),
                 ));
             } else if matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Ident(_)))
                 && matches!(self.peek_at(1).map(|t| &t.kind), Some(TokenKind::Eq))
@@ -808,10 +867,11 @@ impl Parser {
                     ),
                 });
             } else if self.check_kw(Keyword::Return) {
-                let ret_tok = self.advance().expect("checked return exists");
+                let ret_tok = self.expect_kw(Keyword::Return)?;
                 let value = self.parse_expr(0)?;
                 let end = if self.check_kind(&TokenKind::Semi) {
-                    self.advance().expect("checked semi exists").span.end
+                    self.advance()
+                        .map_or_else(|| self.current_span().end, |t| t.span.end)
                 } else {
                     self.current_span().end
                 };
@@ -828,7 +888,7 @@ impl Parser {
                 let expr_span = self.current_span();
                 let expr = self.parse_expr(0)?;
                 if self.check_kind(&TokenKind::Semi) {
-                    let semi = self.advance().expect("checked semi exists");
+                    let semi = self.expect_kind(TokenKind::Semi, "`;`")?;
                     stmts.push(Stmt::Expr {
                         expr,
                         span: Span::new(
@@ -869,6 +929,14 @@ impl Parser {
     }
 
     fn parse_expr_inner(
+        &mut self,
+        min_bp: u8,
+        allow_struct_lit: bool,
+    ) -> Result<Expr, FrontendDiag> {
+        self.with_recursion_guard(|this| this.parse_expr_pratt(min_bp, allow_struct_lit))
+    }
+
+    fn parse_expr_pratt(
         &mut self,
         min_bp: u8,
         allow_struct_lit: bool,
@@ -1112,6 +1180,10 @@ impl Parser {
     }
 
     fn parse_record_lit(&mut self, type_name: String) -> Result<Expr, FrontendDiag> {
+        self.with_recursion_guard(|this| this.parse_record_lit_inner(type_name))
+    }
+
+    fn parse_record_lit_inner(&mut self, type_name: String) -> Result<Expr, FrontendDiag> {
         self.expect_kind(TokenKind::LBrace, "`{`")?;
         let mut fields = Vec::new();
         while !self.check_kind(&TokenKind::RBrace) {
@@ -1140,6 +1212,10 @@ impl Parser {
     }
 
     fn parse_match_expr(&mut self) -> Result<Expr, FrontendDiag> {
+        self.with_recursion_guard(|this| this.parse_match_expr_inner())
+    }
+
+    fn parse_match_expr_inner(&mut self) -> Result<Expr, FrontendDiag> {
         self.expect_kw(Keyword::Match)?;
         let scrutinee = self.parse_expr_inner(0, false)?;
         self.expect_kind(TokenKind::LBrace, "`{`")?;
@@ -1189,6 +1265,10 @@ impl Parser {
     }
 
     fn parse_if_expr(&mut self) -> Result<Expr, FrontendDiag> {
+        self.with_recursion_guard(|this| this.parse_if_expr_inner())
+    }
+
+    fn parse_if_expr_inner(&mut self) -> Result<Expr, FrontendDiag> {
         self.expect_kw(Keyword::If)?;
         let cond = self.parse_expr_inner(0, false)?;
         let then_block = self.parse_block()?;

@@ -140,9 +140,8 @@ pub struct DefaultWheelSpec {
 
 /// Authoritative 34-capability "One Best Default Wheel" registry.
 ///
-/// Covers all 30 stratified `std.*` modules from `stdlib.sig` plus the 4 explicit
-/// transport/protocol specializations (`std.http`, `std.http_server`, `std.grpc`, `std.tls`),
-/// aligned with root `Cargo.toml` `[workspace.dependencies]`.
+/// Covers all 34 canonical, helper, and core-kernel `std.*` modules on disk in `std/*.gift`
+/// (1:1 aligned with `std_prelude_registry.rs` and root `Cargo.toml` `[workspace.dependencies]`).
 pub const ONE_BEST_DEFAULT_WHEELS: [DefaultWheelSpec; 34] = [
     DefaultWheelSpec {
         capability: "std.core",
@@ -152,6 +151,61 @@ pub const ONE_BEST_DEFAULT_WHEELS: [DefaultWheelSpec; 34] = [
         features: &[],
         required_zone: PortZone::ZoneA,
         adapter_type: "CoreZeroAllocAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.mem",
+        crate_name: "heapless",
+        crate_version: "0.8",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "StaticArenaMemAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.collections",
+        crate_name: "imbl",
+        crate_version: "3.0",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "PersistentBTreeAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.math",
+        crate_name: "num-integer",
+        crate_version: "0.1",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "ExactIntMathAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.decimal",
+        crate_name: "rust_decimal",
+        crate_version: "1.36",
+        default_features: false,
+        features: &["maths"],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "RustDecimalAdapter",
+        supports_wasm: true,
+        supports_embedded: true,
+    },
+    DefaultWheelSpec {
+        capability: "std.units",
+        crate_name: "gift-numerics",
+        crate_version: "0.1",
+        default_features: false,
+        features: &[],
+        required_zone: PortZone::ZoneA,
+        adapter_type: "SiUnitsAdapter",
         supports_wasm: true,
         supports_embedded: true,
     },
@@ -178,79 +232,13 @@ pub const ONE_BEST_DEFAULT_WHEELS: [DefaultWheelSpec; 34] = [
         supports_embedded: true,
     },
     DefaultWheelSpec {
-        capability: "std.collections",
-        crate_name: "imbl",
-        crate_version: "3.0",
-        default_features: true,
-        features: &[],
-        required_zone: PortZone::ZoneB,
-        adapter_type: "PersistentBTreeAdapter",
-        supports_wasm: true,
-        supports_embedded: false,
-    },
-    DefaultWheelSpec {
-        capability: "std.bounded",
-        crate_name: "heapless",
-        crate_version: "0.8",
-        default_features: false,
-        features: &[],
-        required_zone: PortZone::ZoneA,
-        adapter_type: "BoundedStaticAdapter",
-        supports_wasm: true,
-        supports_embedded: true,
-    },
-    DefaultWheelSpec {
-        capability: "std.decimal",
-        crate_name: "rust_decimal",
-        crate_version: "1.36",
-        default_features: false,
-        features: &["maths"],
-        required_zone: PortZone::ZoneA,
-        adapter_type: "RustDecimalAdapter",
-        supports_wasm: true,
-        supports_embedded: true,
-    },
-    DefaultWheelSpec {
-        capability: "std.time",
-        crate_name: "jiff",
-        crate_version: "0.1",
-        default_features: true,
-        features: &[],
-        required_zone: PortZone::ZoneB,
-        adapter_type: "JiffClockAdapter",
-        supports_wasm: true,
-        supports_embedded: false,
-    },
-    DefaultWheelSpec {
-        capability: "std.units",
+        capability: "std.simd",
         crate_name: "gift-numerics",
         crate_version: "0.1",
         default_features: false,
         features: &[],
         required_zone: PortZone::ZoneA,
-        adapter_type: "SiUnitsAdapter",
-        supports_wasm: true,
-        supports_embedded: true,
-    },
-    DefaultWheelSpec {
-        capability: "std.math",
-        crate_name: "num-integer",
-        crate_version: "0.1",
-        default_features: false,
-        features: &[],
-        required_zone: PortZone::ZoneA,
-        adapter_type: "ExactIntMathAdapter",
-        supports_wasm: true,
-        supports_embedded: true,
-    },
-    DefaultWheelSpec {
-        capability: "std.float",
-        crate_name: "gift-numerics",
-        crate_version: "0.1",
-        default_features: false,
-        features: &[],
-        required_zone: PortZone::ZoneC,
-        adapter_type: "TotalF64ZoneCAdapter",
+        adapter_type: "DeterministicSimdAdapter",
         supports_wasm: true,
         supports_embedded: true,
     },
@@ -288,6 +276,17 @@ pub const ONE_BEST_DEFAULT_WHEELS: [DefaultWheelSpec; 34] = [
         supports_embedded: false,
     },
     DefaultWheelSpec {
+        capability: "std.sync",
+        crate_name: "tokio",
+        crate_version: "1",
+        default_features: false,
+        features: &["sync", "time"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "TokioLockServiceAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
         capability: "std.task",
         crate_name: "tokio",
         crate_version: "1",
@@ -310,69 +309,47 @@ pub const ONE_BEST_DEFAULT_WHEELS: [DefaultWheelSpec; 34] = [
         supports_embedded: false,
     },
     DefaultWheelSpec {
-        capability: "std.io",
-        crate_name: "tokio",
-        crate_version: "1",
-        default_features: false,
-        features: &["fs", "io-util"],
-        required_zone: PortZone::ZoneC,
-        adapter_type: "TokioFsIoAdapter",
-        supports_wasm: false,
-        supports_embedded: false,
-    },
-    DefaultWheelSpec {
-        capability: "std.net",
-        crate_name: "tokio",
-        crate_version: "1",
-        default_features: false,
-        features: &["net", "rt-multi-thread"],
-        required_zone: PortZone::ZoneC,
-        adapter_type: "TokioTcpNetAdapter",
-        supports_wasm: false,
-        supports_embedded: false,
-    },
-    DefaultWheelSpec {
-        capability: "std.http",
-        crate_name: "reqwest",
-        crate_version: "0.12",
-        default_features: false,
-        features: &["json", "rustls-tls"],
-        required_zone: PortZone::ZoneC,
-        adapter_type: "ReqwestHttpAdapter",
+        capability: "std.time",
+        crate_name: "jiff",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "JiffClockAdapter",
         supports_wasm: true,
         supports_embedded: false,
     },
     DefaultWheelSpec {
-        capability: "std.http_server",
-        crate_name: "axum",
-        crate_version: "0.7",
-        default_features: false,
-        features: &["http1", "json", "tokio"],
-        required_zone: PortZone::ZoneC,
-        adapter_type: "AxumHttpServerAdapter",
-        supports_wasm: false,
-        supports_embedded: false,
-    },
-    DefaultWheelSpec {
-        capability: "std.grpc",
-        crate_name: "tonic",
-        crate_version: "0.12",
+        capability: "std.cron",
+        crate_name: "jiff",
+        crate_version: "0.1",
         default_features: true,
         features: &[],
-        required_zone: PortZone::ZoneC,
-        adapter_type: "TonicGrpcAdapter",
-        supports_wasm: false,
+        required_zone: PortZone::ZoneB,
+        adapter_type: "JiffCronAdapter",
+        supports_wasm: true,
         supports_embedded: false,
     },
     DefaultWheelSpec {
-        capability: "std.tls",
-        crate_name: "rustls",
-        crate_version: "0.23",
-        default_features: false,
-        features: &["ring", "std", "tls12"],
-        required_zone: PortZone::ZoneC,
-        adapter_type: "RustlsTlsAdapter",
-        supports_wasm: false,
+        capability: "std.cps",
+        crate_name: "gift-runtime-ledger",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "PersistedCpsAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.saga",
+        crate_name: "gift-runtime-ledger",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "BelnapSagaAdapter",
+        supports_wasm: true,
         supports_embedded: false,
     },
     DefaultWheelSpec {
@@ -387,17 +364,6 @@ pub const ONE_BEST_DEFAULT_WHEELS: [DefaultWheelSpec; 34] = [
         supports_embedded: false,
     },
     DefaultWheelSpec {
-        capability: "std.cache",
-        crate_name: "moka",
-        crate_version: "0.12",
-        default_features: false,
-        features: &["future"],
-        required_zone: PortZone::ZoneC,
-        adapter_type: "MokaCacheAdapter",
-        supports_wasm: false,
-        supports_embedded: false,
-    },
-    DefaultWheelSpec {
         capability: "std.events",
         crate_name: "gift-runtime-ledger",
         crate_version: "0.1",
@@ -405,61 +371,6 @@ pub const ONE_BEST_DEFAULT_WHEELS: [DefaultWheelSpec; 34] = [
         features: &[],
         required_zone: PortZone::ZoneB,
         adapter_type: "OutboxEventsAdapter",
-        supports_wasm: true,
-        supports_embedded: false,
-    },
-    DefaultWheelSpec {
-        capability: "std.ledger",
-        crate_name: "gift-runtime-ledger",
-        crate_version: "0.1",
-        default_features: true,
-        features: &[],
-        required_zone: PortZone::ZoneB,
-        adapter_type: "BelnapLedgerAdapter",
-        supports_wasm: true,
-        supports_embedded: false,
-    },
-    DefaultWheelSpec {
-        capability: "std.governance",
-        crate_name: "gift-ops",
-        crate_version: "0.1",
-        default_features: true,
-        features: &[],
-        required_zone: PortZone::ZoneB,
-        adapter_type: "GovernanceLeaseAdapter",
-        supports_wasm: false,
-        supports_embedded: false,
-    },
-    DefaultWheelSpec {
-        capability: "std.auth",
-        crate_name: "jsonwebtoken",
-        crate_version: "9",
-        default_features: true,
-        features: &[],
-        required_zone: PortZone::ZoneC,
-        adapter_type: "JwtAuthAdapter",
-        supports_wasm: false,
-        supports_embedded: false,
-    },
-    DefaultWheelSpec {
-        capability: "std.flags",
-        crate_name: "gift-ops",
-        crate_version: "0.1",
-        default_features: true,
-        features: &[],
-        required_zone: PortZone::ZoneB,
-        adapter_type: "DeterministicFlagsAdapter",
-        supports_wasm: true,
-        supports_embedded: false,
-    },
-    DefaultWheelSpec {
-        capability: "std.cron",
-        crate_name: "jiff",
-        crate_version: "0.1",
-        default_features: true,
-        features: &[],
-        required_zone: PortZone::ZoneB,
-        adapter_type: "JiffCronAdapter",
         supports_wasm: true,
         supports_embedded: false,
     },
@@ -486,24 +397,79 @@ pub const ONE_BEST_DEFAULT_WHEELS: [DefaultWheelSpec; 34] = [
         supports_embedded: false,
     },
     DefaultWheelSpec {
-        capability: "std.obs",
+        capability: "std.cdc",
+        crate_name: "sqlx",
+        crate_version: "0.8",
+        default_features: false,
+        features: &["postgres", "runtime-tokio"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "WalCdcAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.reconcile",
+        crate_name: "gift-runtime-ledger",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "TriLedgerReconcileAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.net",
+        crate_name: "tokio",
+        crate_version: "1",
+        default_features: false,
+        features: &["net", "rt-multi-thread"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "TokioTcpNetAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.http",
+        crate_name: "reqwest",
+        crate_version: "0.12",
+        default_features: false,
+        features: &["json", "rustls-tls"],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "ReqwestHttpAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.auth",
+        crate_name: "jsonwebtoken",
+        crate_version: "9",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "JwtAuthAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.observe",
         crate_name: "tracing",
         crate_version: "0.1",
         default_features: true,
         features: &[],
         required_zone: PortZone::ZoneC,
-        adapter_type: "TracingObsAdapter",
+        adapter_type: "TracingObserveAdapter",
         supports_wasm: true,
         supports_embedded: false,
     },
     DefaultWheelSpec {
-        capability: "std.test",
-        crate_name: "proptest",
-        crate_version: "1.5",
+        capability: "std.env",
+        crate_name: "gift-ops",
+        crate_version: "0.1",
         default_features: true,
         features: &[],
-        required_zone: PortZone::ZoneB,
-        adapter_type: "ProptestDstAdapter",
+        required_zone: PortZone::ZoneC,
+        adapter_type: "HostEnvPortAdapter",
         supports_wasm: false,
         supports_embedded: false,
     },
@@ -516,6 +482,39 @@ pub const ONE_BEST_DEFAULT_WHEELS: [DefaultWheelSpec; 34] = [
         required_zone: PortZone::ZoneC,
         adapter_type: "PolicyGatedAiAdapter",
         supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.ui",
+        crate_name: "gift-client-wasm",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "CausalUiRendererAdapter",
+        supports_wasm: true,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.ffi",
+        crate_name: "gift-security",
+        crate_version: "0.1",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneC,
+        adapter_type: "ZoneCHostFfiAdapter",
+        supports_wasm: false,
+        supports_embedded: false,
+    },
+    DefaultWheelSpec {
+        capability: "std.test",
+        crate_name: "proptest",
+        crate_version: "1.5",
+        default_features: true,
+        features: &[],
+        required_zone: PortZone::ZoneB,
+        adapter_type: "ProptestDstAdapter",
+        supports_wasm: false,
         supports_embedded: false,
     },
 ];
@@ -1154,9 +1153,9 @@ fn default_adapter_timeout_ms(zone: PortZone, capability: &str) -> u64 {
         PortZone::ZoneA => 0,
         PortZone::ZoneB => 1_000,
         PortZone::ZoneC => match capability {
-            "std.db" => 5_000,
-            "std.http" | "std.http_server" | "std.grpc" | "std.ai" => 10_000,
-            "std.cache" => 500,
+            "std.db" | "std.cdc" => 5_000,
+            "std.http" | "std.net" | "std.ai" => 10_000,
+            "std.env" | "std.observe" => 500,
             _ => 3_000,
         },
     }
@@ -1167,8 +1166,8 @@ fn default_adapter_max_retries(zone: PortZone, capability: &str) -> u8 {
         PortZone::ZoneA => 0,
         PortZone::ZoneB => 1,
         PortZone::ZoneC => match capability {
-            "std.http" | "std.grpc" | "std.db" => 3,
-            "std.cache" | "std.ai" => 2,
+            "std.http" | "std.net" | "std.db" | "std.cdc" => 3,
+            "std.ai" | "std.search" | "std.analytics" => 2,
             _ => 1,
         },
     }
@@ -1181,234 +1180,735 @@ fn default_endpoint_env_var(port_name: &str) -> String {
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PortTraitSpec {
+    capability: &'static str,
+    trait_name: &'static str,
+    methods: &'static [&'static str],
+}
+
+/// Canonical `port` trait contracts mirrored 1:1 from `std/*.gift` port declarations.
+const STD_PORT_TRAIT_SPECS: &[PortTraitSpec] = &[
+    PortTraitSpec {
+        capability: "std.ai",
+        trait_name: "ModelGatewayPort",
+        methods: &["propose"],
+    },
+    PortTraitSpec {
+        capability: "std.ai",
+        trait_name: "HitlReviewQueuePort",
+        methods: &["enqueue"],
+    },
+    PortTraitSpec {
+        capability: "std.analytics",
+        trait_name: "AnalyticsStorePort",
+        methods: &["emit_fact", "query_agg", "window_rollup"],
+    },
+    PortTraitSpec {
+        capability: "std.auth",
+        trait_name: "RelationStorePort",
+        methods: &["check_relation"],
+    },
+    PortTraitSpec {
+        capability: "std.cdc",
+        trait_name: "WalSourcePort",
+        methods: &["tail_wal", "checkpoint_lsn"],
+    },
+    PortTraitSpec {
+        capability: "std.cdc",
+        trait_name: "ProjectionSinkPort",
+        methods: &["apply_change"],
+    },
+    PortTraitSpec {
+        capability: "std.codec",
+        trait_name: "CanonicalCodecPort",
+        methods: &["encode_gfcbor1", "decode_gfcbor1"],
+    },
+    PortTraitSpec {
+        capability: "std.cps",
+        trait_name: "CpsStorePort",
+        methods: &["save_snapshot", "load_snapshot", "commit_epoch_cutover"],
+    },
+    PortTraitSpec {
+        capability: "std.cron",
+        trait_name: "CronLeaseStorePort",
+        methods: &["acquire_lease"],
+    },
+    PortTraitSpec {
+        capability: "std.cron",
+        trait_name: "CronClockPort",
+        methods: &["now_epoch_ms"],
+    },
+    PortTraitSpec {
+        capability: "std.crypto",
+        trait_name: "CryptoEnginePort",
+        methods: &["hash_domain", "ct_compare", "aead_seal", "aead_open"],
+    },
+    PortTraitSpec {
+        capability: "std.db",
+        trait_name: "DbPort",
+        methods: &["begin", "read_version", "commit_idempotent", "rollback"],
+    },
+    PortTraitSpec {
+        capability: "std.env",
+        trait_name: "EnvPort",
+        methods: &["read_text", "read_int", "read_secret"],
+    },
+    PortTraitSpec {
+        capability: "std.events",
+        trait_name: "OutboxPort",
+        methods: &["append", "mark_dispatched"],
+    },
+    PortTraitSpec {
+        capability: "std.events",
+        trait_name: "InboxPort",
+        methods: &["consume_next", "ack", "route_dead_letter"],
+    },
+    PortTraitSpec {
+        capability: "std.ffi",
+        trait_name: "ZoneCHostPort",
+        methods: &["invoke_isolated"],
+    },
+    PortTraitSpec {
+        capability: "std.http",
+        trait_name: "HttpTransportPort",
+        methods: &["send", "send_untrusted"],
+    },
+    PortTraitSpec {
+        capability: "std.net",
+        trait_name: "HttpClientPort",
+        methods: &["send", "send_untrusted"],
+    },
+    PortTraitSpec {
+        capability: "std.net",
+        trait_name: "RpcClientPort",
+        methods: &["call"],
+    },
+    PortTraitSpec {
+        capability: "std.observe",
+        trait_name: "AuditLogPort",
+        methods: &["emit_span", "emit_log", "emit_counter"],
+    },
+    PortTraitSpec {
+        capability: "std.reconcile",
+        trait_name: "LedgerReconcilerPort",
+        methods: &[
+            "fetch_tri_snapshot",
+            "emit_canary_alert",
+            "raise_halt_ticket",
+        ],
+    },
+    PortTraitSpec {
+        capability: "std.saga",
+        trait_name: "SagaCoordinatorPort",
+        methods: &[
+            "persist_voucher",
+            "probe_remote_truth",
+            "dispatch_compensation",
+        ],
+    },
+    PortTraitSpec {
+        capability: "std.search",
+        trait_name: "SearchIndexPort",
+        methods: &["execute_query"],
+    },
+    PortTraitSpec {
+        capability: "std.stream",
+        trait_name: "StreamBrokerPort",
+        methods: &["pull_chunk", "commit_offset", "emit_dead_letter"],
+    },
+    PortTraitSpec {
+        capability: "std.sync",
+        trait_name: "LockServicePort",
+        methods: &["acquire_fencing_token", "renew_lease", "release_lease"],
+    },
+    PortTraitSpec {
+        capability: "std.task",
+        trait_name: "TaskRuntimePort",
+        methods: &["spawn", "await_task", "cancel_token", "drain_scope"],
+    },
+    PortTraitSpec {
+        capability: "std.test",
+        trait_name: "DstHarnessPort",
+        methods: &["derive_next_seed", "schedule_fault"],
+    },
+    PortTraitSpec {
+        capability: "std.time",
+        trait_name: "MonotonicClockPort",
+        methods: &["now"],
+    },
+    PortTraitSpec {
+        capability: "std.ui",
+        trait_name: "UiRendererPort",
+        methods: &["commit_diff", "sync_viewport"],
+    },
+];
+
+fn port_traits_for_capability(capability: &str) -> Vec<&'static PortTraitSpec> {
+    STD_PORT_TRAIT_SPECS
+        .iter()
+        .filter(|spec| spec.capability == capability)
+        .collect()
+}
+
 fn emit_host_port_adapter_trait(out: &mut String) {
-    out.push_str("/// Uniform runtime contract implemented by every generated host port adapter.\n");
-    out.push_str("pub trait HostPortAdapter {\n");
-    out.push_str("    fn port_name(&self) -> &'static str;\n");
-    out.push_str("    fn capability(&self) -> &'static str;\n");
-    out.push_str("    fn health_check(&self) -> Result<(), &'static str>;\n");
-    out.push_str("    fn timeout_ms(&self) -> u64;\n");
-    out.push_str("    fn max_retries(&self) -> u8;\n");
-    out.push_str("    fn begin_drain(&mut self);\n");
-    out.push_str("}\n\n");
+    out.push_str("/// Uniform runtime contract implemented by every generated host port adapter.
+");
+    out.push_str("pub trait HostPortAdapter {
+");
+    out.push_str("    fn port_name(&self) -> &'static str;
+");
+    out.push_str("    fn capability(&self) -> &'static str;
+");
+    out.push_str("    fn health_check(&self) -> Result<(), &'static str>;
+");
+    out.push_str("    fn timeout_ms(&self) -> u64;
+");
+    out.push_str("    fn max_retries(&self) -> u8;
+");
+    out.push_str("    fn begin_drain(&mut self);
+");
+    out.push_str("}
+
+");
+}
+
+fn emit_port_trait_defs_and_impls(
+    out: &mut String,
+    manifest: &GiftManifest,
+    active_bindings: &BTreeMap<&str, &PortBinding>,
+) {
+    let is_no_std = manifest.profile.is_no_std();
+    let is_dst = manifest.profile.is_dst();
+    let mut emitted_traits: BTreeSet<&'static str> = BTreeSet::new();
+    let mut emitted_impls: BTreeSet<(&'static str, &str)> = BTreeSet::new();
+
+    for binding in active_bindings.values() {
+        for spec in port_traits_for_capability(&binding.capability) {
+            if emitted_traits.insert(spec.trait_name) {
+                out.push_str(&format!(
+                    "/// Generated port trait skeleton aligned with `{}` in `std/*.gift`.
+",
+                    spec.capability
+                ));
+                out.push_str(&format!("pub trait {} {{
+", spec.trait_name));
+                for method in spec.methods {
+                    out.push_str(&format!(
+                        "    fn {method}(&self, payload: &str) -> Result<&'static str, &'static str>;
+"
+                    ));
+                }
+                out.push_str("}
+
+");
+            }
+
+            let adapter_type = if is_dst {
+                SIM_HOST_ADAPTER_TYPE
+            } else {
+                binding.adapter_type.as_str()
+            };
+            if emitted_impls.insert((spec.trait_name, adapter_type)) {
+                out.push_str(&format!(
+                    "impl {} for {} {{
+",
+                    spec.trait_name, adapter_type
+                ));
+                for method in spec.methods {
+                    out.push_str(&format!(
+                        "    fn {method}(&self, payload: &str) -> Result<&'static str, &'static str> {{
+"
+                    ));
+                    out.push_str("        self.health_check()?;
+");
+                    if !is_no_std && !is_dst {
+                        out.push_str("        if self.zone == "ZoneC" {
+");
+                        out.push_str("            let _endpoint = self.resolve_endpoint()?;
+");
+                        out.push_str("        }
+");
+                    }
+                    out.push_str("        if payload.is_empty() {
+");
+                    out.push_str("            return Err("empty port invocation payload");
+");
+                    out.push_str("        }
+");
+                    out.push_str(&format!(
+                        "        Ok("{}::{}")
+",
+                        spec.capability, method
+                    ));
+                    out.push_str("    }
+");
+                }
+                out.push_str("}
+
+");
+            }
+        }
+    }
 }
 
 fn emit_coordinator_report_types(out: &mut String) {
-    out.push_str("/// Aggregated health snapshot across all bound host port adapters.\n");
-    out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
-    out.push_str("pub struct HealthSummary {\n");
-    out.push_str("    pub total_ports: usize,\n");
-    out.push_str("    pub healthy_ports: usize,\n");
-    out.push_str("    pub draining_ports: usize,\n");
-    out.push_str("    pub unhealthy_ports: usize,\n");
-    out.push_str("}\n\n");
+    out.push_str("/// Aggregated health snapshot across all bound host port adapters.
+");
+    out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+");
+    out.push_str("pub struct HealthSummary {
+");
+    out.push_str("    pub total_ports: usize,
+");
+    out.push_str("    pub healthy_ports: usize,
+");
+    out.push_str("    pub draining_ports: usize,
+");
+    out.push_str("    pub unhealthy_ports: usize,
+");
+    out.push_str("}
 
-    out.push_str("impl HealthSummary {\n");
-    out.push_str("    pub const fn is_healthy(&self) -> bool {\n");
-    out.push_str("        self.unhealthy_ports == 0 && self.draining_ports == 0\n");
-    out.push_str("    }\n");
-    out.push_str("}\n\n");
+");
 
-    out.push_str("/// Aggregated drain report returned by graceful shutdown coordination.\n");
-    out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
-    out.push_str("pub struct ShutdownReport {\n");
-    out.push_str("    pub total_ports: usize,\n");
-    out.push_str("    pub drained_ports: usize,\n");
-    out.push_str("}\n\n");
+    out.push_str("impl HealthSummary {
+");
+    out.push_str("    pub const fn is_healthy(&self) -> bool {
+");
+    out.push_str("        self.unhealthy_ports == 0 && self.draining_ports == 0
+");
+    out.push_str("    }
+");
+    out.push_str("}
 
-    out.push_str("impl ShutdownReport {\n");
-    out.push_str("    pub const fn all_drained(&self) -> bool {\n");
-    out.push_str("        self.drained_ports == self.total_ports\n");
-    out.push_str("    }\n");
-    out.push_str("}\n\n");
+");
+
+    out.push_str("/// Aggregated drain report returned by graceful shutdown coordination.
+");
+    out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+");
+    out.push_str("pub struct ShutdownReport {
+");
+    out.push_str("    pub total_ports: usize,
+");
+    out.push_str("    pub drained_ports: usize,
+");
+    out.push_str("}
+
+");
+
+    out.push_str("impl ShutdownReport {
+");
+    out.push_str("    pub const fn all_drained(&self) -> bool {
+");
+    out.push_str("        self.drained_ports == self.total_ports
+");
+    out.push_str("    }
+");
+    out.push_str("}
+
+");
 }
 
 fn render_host_bind_rs(
     manifest: &GiftManifest,
     active_bindings: &BTreeMap<&str, &PortBinding>,
 ) -> String {
+    let is_no_std = manifest.profile.is_no_std();
+    let is_dst = manifest.profile.is_dst();
     let mut out = String::new();
-    out.push_str("// @spec(SPEC-M6)\n");
-    out.push_str("// AUTO-GENERATED BY gift-ops::composition_root_gen. DO NOT EDIT.\n");
-    out.push_str("#![forbid(unsafe_code)]\n");
-    if manifest.profile.is_no_std() {
-        out.push_str("#![no_std]\n");
+    out.push_str("// @spec(SPEC-M6)
+");
+    out.push_str("// AUTO-GENERATED BY gift-ops::composition_root_gen. DO NOT EDIT.
+");
+    out.push_str("#![forbid(unsafe_code)]
+");
+    if is_no_std {
+        out.push_str("#![no_std]
+");
     }
-    out.push('\n');
+    out.push('
+');
     out.push_str(&format!(
-        "pub const PACKAGE_NAME: &str = \"{}\";\n",
+        "pub const PACKAGE_NAME: &str = "{}";
+",
         manifest.package_name
     ));
     out.push_str(&format!(
-        "pub const PACKAGE_VERSION: &str = \"{}\";\n",
+        "pub const PACKAGE_VERSION: &str = "{}";
+",
         manifest.version
     ));
     out.push_str(&format!(
-        "pub const TARGET_PROFILE: &str = \"{}\";\n\n",
+        "pub const TARGET_PROFILE: &str = "{}";
+
+",
         manifest.profile.as_str()
     ));
 
     emit_host_port_adapter_trait(&mut out);
     emit_coordinator_report_types(&mut out);
 
-    if manifest.profile.is_dst() {
-        out.push_str("/// Deterministic simulation host adapter substituted for all ports under `Dst`.\n");
-        out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
-        out.push_str("pub struct SimHostAdapter {\n");
-        out.push_str("    pub seed: u64,\n");
-        out.push_str("    pub port_name: &'static str,\n");
-        out.push_str("    pub capability: &'static str,\n");
-        out.push_str("    pub zone: &'static str,\n");
-        out.push_str("    pub timeout_ms: u64,\n");
-        out.push_str("    pub max_retries: u8,\n");
-        out.push_str("    pub draining: bool,\n");
-        out.push_str("    pub endpoint_env_var: &'static str,\n");
-        out.push_str("}\n\n");
+    if is_dst {
+        out.push_str("/// Deterministic simulation host adapter substituted for all ports under `Dst`.
+");
+        out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+");
+        out.push_str("pub struct SimHostAdapter {
+");
+        out.push_str("    pub seed: u64,
+");
+        out.push_str("    pub port_name: &'static str,
+");
+        out.push_str("    pub capability: &'static str,
+");
+        out.push_str("    pub zone: &'static str,
+");
+        out.push_str("    pub timeout_ms: u64,
+");
+        out.push_str("    pub max_retries: u8,
+");
+        out.push_str("    pub draining: bool,
+");
+        out.push_str("    pub endpoint_env_var: &'static str,
+");
+        out.push_str("}
 
-        out.push_str("impl SimHostAdapter {\n");
-        out.push_str("    pub const fn new(\n");
-        out.push_str("        seed: u64,\n");
-        out.push_str("        port_name: &'static str,\n");
-        out.push_str("        capability: &'static str,\n");
-        out.push_str("        zone: &'static str,\n");
-        out.push_str("        timeout_ms: u64,\n");
-        out.push_str("        max_retries: u8,\n");
-        out.push_str("        endpoint_env_var: &'static str,\n");
-        out.push_str("    ) -> Self {\n");
-        out.push_str("        Self {\n");
-        out.push_str("            seed,\n");
-        out.push_str("            port_name,\n");
-        out.push_str("            capability,\n");
-        out.push_str("            zone,\n");
-        out.push_str("            timeout_ms,\n");
-        out.push_str("            max_retries,\n");
-        out.push_str("            draining: false,\n");
-        out.push_str("            endpoint_env_var,\n");
-        out.push_str("        }\n");
-        out.push_str("    }\n");
-        out.push_str("}\n\n");
+");
 
-        out.push_str("impl HostPortAdapter for SimHostAdapter {\n");
-        out.push_str("    fn port_name(&self) -> &'static str {\n");
-        out.push_str("        self.port_name\n");
-        out.push_str("    }\n\n");
-        out.push_str("    fn capability(&self) -> &'static str {\n");
-        out.push_str("        self.capability\n");
-        out.push_str("    }\n\n");
-        out.push_str("    fn health_check(&self) -> Result<(), &'static str> {\n");
-        out.push_str("        if self.draining {\n");
-        out.push_str("            Err(\"adapter is draining\")\n");
-        out.push_str("        } else if self.port_name.is_empty() || self.capability.is_empty() {\n");
-        out.push_str("            Err(\"adapter metadata uninitialized\")\n");
-        out.push_str("        } else {\n");
-        out.push_str("            Ok(())\n");
-        out.push_str("        }\n");
-        out.push_str("    }\n\n");
-        out.push_str("    fn timeout_ms(&self) -> u64 {\n");
-        out.push_str("        self.timeout_ms\n");
-        out.push_str("    }\n\n");
-        out.push_str("    fn max_retries(&self) -> u8 {\n");
-        out.push_str("        self.max_retries\n");
-        out.push_str("    }\n\n");
-        out.push_str("    fn begin_drain(&mut self) {\n");
-        out.push_str("        self.draining = true;\n");
-        out.push_str("    }\n");
-        out.push_str("}\n\n");
+        out.push_str("impl SimHostAdapter {
+");
+        out.push_str("    pub const fn new(
+");
+        out.push_str("        seed: u64,
+");
+        out.push_str("        port_name: &'static str,
+");
+        out.push_str("        capability: &'static str,
+");
+        out.push_str("        zone: &'static str,
+");
+        out.push_str("        timeout_ms: u64,
+");
+        out.push_str("        max_retries: u8,
+");
+        out.push_str("        endpoint_env_var: &'static str,
+");
+        out.push_str("    ) -> Self {
+");
+        out.push_str("        Self {
+");
+        out.push_str("            seed,
+");
+        out.push_str("            port_name,
+");
+        out.push_str("            capability,
+");
+        out.push_str("            zone,
+");
+        out.push_str("            timeout_ms,
+");
+        out.push_str("            max_retries,
+");
+        out.push_str("            draining: false,
+");
+        out.push_str("            endpoint_env_var,
+");
+        out.push_str("        }
+");
+        out.push_str("    }
+");
+        out.push_str("}
+
+");
+
+        out.push_str("impl HostPortAdapter for SimHostAdapter {
+");
+        out.push_str("    fn port_name(&self) -> &'static str {
+");
+        out.push_str("        self.port_name
+");
+        out.push_str("    }
+
+");
+        out.push_str("    fn capability(&self) -> &'static str {
+");
+        out.push_str("        self.capability
+");
+        out.push_str("    }
+
+");
+        out.push_str("    fn health_check(&self) -> Result<(), &'static str> {
+");
+        out.push_str("        if self.draining {
+");
+        out.push_str("            Err("adapter is draining")
+");
+        out.push_str("        } else if self.port_name.is_empty() || self.capability.is_empty() {
+");
+        out.push_str("            Err("adapter metadata uninitialized")
+");
+        out.push_str("        } else {
+");
+        out.push_str("            Ok(())
+");
+        out.push_str("        }
+");
+        out.push_str("    }
+
+");
+        out.push_str("    fn timeout_ms(&self) -> u64 {
+");
+        out.push_str("        self.timeout_ms
+");
+        out.push_str("    }
+
+");
+        out.push_str("    fn max_retries(&self) -> u8 {
+");
+        out.push_str("        self.max_retries
+");
+        out.push_str("    }
+
+");
+        out.push_str("    fn begin_drain(&mut self) {
+");
+        out.push_str("        self.draining = true;
+");
+        out.push_str("    }
+");
+        out.push_str("}
+
+");
     } else {
         let mut emitted_types: BTreeSet<&str> = BTreeSet::new();
         for binding in active_bindings.values() {
             if emitted_types.insert(binding.adapter_type.as_str()) {
-                out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
-                out.push_str(&format!("pub struct {} {{\n", binding.adapter_type));
-                out.push_str("    pub port_name: &'static str,\n");
-                out.push_str("    pub capability: &'static str,\n");
-                out.push_str("    pub adapter_crate: &'static str,\n");
-                out.push_str("    pub zone: &'static str,\n");
-                out.push_str("    pub timeout_ms: u64,\n");
-                out.push_str("    pub max_retries: u8,\n");
-                out.push_str("    pub draining: bool,\n");
-                out.push_str("    pub endpoint_env_var: &'static str,\n");
-                out.push_str("}\n\n");
+                if is_no_std {
+                    out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+");
+                } else {
+                    out.push_str("#[derive(Debug, Clone, PartialEq, Eq)]
+");
+                }
+                out.push_str(&format!("pub struct {} {{
+", binding.adapter_type));
+                out.push_str("    pub port_name: &'static str,
+");
+                out.push_str("    pub capability: &'static str,
+");
+                out.push_str("    pub adapter_crate: &'static str,
+");
+                out.push_str("    pub zone: &'static str,
+");
+                out.push_str("    pub timeout_ms: u64,
+");
+                out.push_str("    pub max_retries: u8,
+");
+                out.push_str("    pub draining: bool,
+");
+                out.push_str("    pub endpoint_env_var: &'static str,
+");
+                if !is_no_std {
+                    out.push_str("    pub resolved_endpoint: Option<String>,
+");
+                }
+                out.push_str("}
+
+");
+
+                if !is_no_std {
+                    out.push_str(&format!("impl {} {{
+", binding.adapter_type));
+                    out.push_str("    /// Returns the non-empty endpoint bound from `endpoint_env_var`.
+");
+                    out.push_str("    pub fn resolve_endpoint(&self) -> Result<&str, &'static str> {
+");
+                    out.push_str("        match self.resolved_endpoint.as_deref().map(str::trim) {
+");
+                    out.push_str("            Some(endpoint) if !endpoint.is_empty() => Ok(endpoint),
+");
+                    out.push_str("            _ => Err("endpoint_env_var not bound"),
+");
+                    out.push_str("        }
+");
+                    out.push_str("    }
+
+");
+                    out.push_str("    /// Refreshes the bound endpoint by reading `std::env::var(self.endpoint_env_var)`.
+");
+                    out.push_str("    pub fn reload_endpoint_from_env(&mut self) -> Result<&str, &'static str> {
+");
+                    out.push_str("        match std::env::var(self.endpoint_env_var) {
+");
+                    out.push_str("            Ok(value) if !value.trim().is_empty() => {
+");
+                    out.push_str("                self.resolved_endpoint = Some(value);
+");
+                    out.push_str("                self.resolve_endpoint()
+");
+                    out.push_str("            }
+");
+                    out.push_str("            _ => {
+");
+                    out.push_str("                self.resolved_endpoint = None;
+");
+                    out.push_str("                Err("endpoint_env_var not bound")
+");
+                    out.push_str("            }
+");
+                    out.push_str("        }
+");
+                    out.push_str("    }
+");
+                    out.push_str("}
+
+");
+                }
 
                 out.push_str(&format!(
-                    "impl HostPortAdapter for {} {{\n",
+                    "impl HostPortAdapter for {} {{
+",
                     binding.adapter_type
                 ));
-                out.push_str("    fn port_name(&self) -> &'static str {\n");
-                out.push_str("        self.port_name\n");
-                out.push_str("    }\n\n");
-                out.push_str("    fn capability(&self) -> &'static str {\n");
-                out.push_str("        self.capability\n");
-                out.push_str("    }\n\n");
-                out.push_str("    fn health_check(&self) -> Result<(), &'static str> {\n");
-                out.push_str("        if self.draining {\n");
-                out.push_str("            Err(\"adapter is draining\")\n");
-                out.push_str("        } else if self.port_name.is_empty() || self.adapter_crate.is_empty() {\n");
-                out.push_str("            Err(\"adapter configuration invalid\")\n");
-                out.push_str("        } else {\n");
-                out.push_str("            Ok(())\n");
-                out.push_str("        }\n");
-                out.push_str("    }\n\n");
-                out.push_str("    fn timeout_ms(&self) -> u64 {\n");
-                out.push_str("        self.timeout_ms\n");
-                out.push_str("    }\n\n");
-                out.push_str("    fn max_retries(&self) -> u8 {\n");
-                out.push_str("        self.max_retries\n");
-                out.push_str("    }\n\n");
-                out.push_str("    fn begin_drain(&mut self) {\n");
-                out.push_str("        self.draining = true;\n");
-                out.push_str("    }\n");
-                out.push_str("}\n\n");
+                out.push_str("    fn port_name(&self) -> &'static str {
+");
+                out.push_str("        self.port_name
+");
+                out.push_str("    }
+
+");
+                out.push_str("    fn capability(&self) -> &'static str {
+");
+                out.push_str("        self.capability
+");
+                out.push_str("    }
+
+");
+                out.push_str("    fn health_check(&self) -> Result<(), &'static str> {
+");
+                out.push_str("        if self.draining {
+");
+                out.push_str("            Err("adapter is draining")
+");
+                out.push_str("        } else if self.port_name.is_empty() || self.adapter_crate.is_empty() {
+");
+                out.push_str("            Err("adapter configuration invalid")
+");
+                if !is_no_std {
+                    out.push_str("        } else if self.zone == "ZoneC" && self.resolve_endpoint().is_err() {
+");
+                    out.push_str("            Err("endpoint_env_var not bound")
+");
+                }
+                out.push_str("        } else {
+");
+                out.push_str("            Ok(())
+");
+                out.push_str("        }
+");
+                out.push_str("    }
+
+");
+                out.push_str("    fn timeout_ms(&self) -> u64 {
+");
+                out.push_str("        self.timeout_ms
+");
+                out.push_str("    }
+
+");
+                out.push_str("    fn max_retries(&self) -> u8 {
+");
+                out.push_str("        self.max_retries
+");
+                out.push_str("    }
+
+");
+                out.push_str("    fn begin_drain(&mut self) {
+");
+                out.push_str("        self.draining = true;
+");
+                out.push_str("    }
+");
+                out.push_str("}
+
+");
             }
         }
     }
 
+    emit_port_trait_defs_and_impls(&mut out, manifest, active_bindings);
+
     // Emit canonical port manifest table.
-    out.push_str("/// Canonical `(port_name, capability, adapter_type)` binding table.\n");
-    out.push_str("pub const BOUND_PORTS: &[(&str, &str, &str)] = &[\n");
+    out.push_str("/// Canonical `(port_name, capability, adapter_type)` binding table.
+");
+    out.push_str("pub const BOUND_PORTS: &[(&str, &str, &str)] = &[
+");
     for (port_name, binding) in active_bindings {
-        let resolved_adapter = if manifest.profile.is_dst() {
+        let resolved_adapter = if is_dst {
             SIM_HOST_ADAPTER_TYPE
         } else {
             binding.adapter_type.as_str()
         };
         out.push_str(&format!(
-            "    (\"{}\", \"{}\", \"{}\"),\n",
+            "    ("{}", "{}", "{}"),
+",
             port_name, binding.capability, resolved_adapter
         ));
     }
-    out.push_str("];\n\n");
+    out.push_str("];
+
+");
 
     // Emit HostCompositionRoot struct, CompositionRoot alias, constructors, and lifecycle coordinators.
-    out.push_str("/// Generated single composition root binding all statically required ports.\n");
-    out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
-    out.push_str("pub struct HostCompositionRoot {\n");
+    out.push_str("/// Generated single composition root binding all statically required ports.
+");
+    if is_dst || is_no_std {
+        out.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+");
+    } else {
+        out.push_str("#[derive(Debug, Clone, PartialEq, Eq)]
+");
+    }
+    out.push_str("pub struct HostCompositionRoot {
+");
     for (port_name, binding) in active_bindings {
         let field_ident = sanitize_rust_ident(port_name);
-        let field_type = if manifest.profile.is_dst() {
+        let field_type = if is_dst {
             SIM_HOST_ADAPTER_TYPE
         } else {
             binding.adapter_type.as_str()
         };
-        out.push_str(&format!("    pub {}: {},\n", field_ident, field_type));
+        out.push_str(&format!("    pub {}: {},
+", field_ident, field_type));
     }
-    out.push_str("}\n\n");
+    out.push_str("}
 
-    out.push_str("/// Canonical alias for the generated composition root coordinator.\n");
-    out.push_str("pub type CompositionRoot = HostCompositionRoot;\n\n");
+");
 
-    out.push_str("impl HostCompositionRoot {\n");
-    if manifest.profile.is_dst() {
-        out.push_str("    /// Constructs a fully deterministic simulation root for the given seed.\n");
-        out.push_str("    pub const fn bind_deterministic(seed: u64) -> Self {\n");
-        out.push_str("        Self {\n");
+    out.push_str("/// Canonical alias for the generated composition root coordinator.
+");
+    out.push_str("pub type CompositionRoot = HostCompositionRoot;
+
+");
+
+    out.push_str("impl HostCompositionRoot {
+");
+    if is_dst {
+        out.push_str("    /// Constructs a fully deterministic simulation root for the given seed.
+");
+        out.push_str("    pub const fn bind_deterministic(seed: u64) -> Self {
+");
+        out.push_str("        Self {
+");
         for (port_name, binding) in active_bindings {
             let field_ident = sanitize_rust_ident(port_name);
             let timeout_ms = default_adapter_timeout_ms(binding.zone, &binding.capability);
             let max_retries = default_adapter_max_retries(binding.zone, &binding.capability);
             let env_var = default_endpoint_env_var(port_name);
             out.push_str(&format!(
-                "            {}: SimHostAdapter::new(seed, \"{}\", \"{}\", \"{}\", {}, {}, \"{}\"),\n",
+                "            {}: SimHostAdapter::new(seed, "{}", "{}", "{}", {}, {}, "{}"),
+",
                 field_ident,
                 port_name,
                 binding.capability,
@@ -1418,19 +1918,26 @@ fn render_host_bind_rs(
                 env_var
             ));
         }
-        out.push_str("        }\n");
-        out.push_str("    }\n\n");
-    } else {
-        out.push_str("    /// Constructs the production host composition root.\n");
-        out.push_str("    pub const fn bind_all() -> Self {\n");
-        out.push_str("        Self {\n");
+        out.push_str("        }
+");
+        out.push_str("    }
+
+");
+    } else if is_no_std {
+        out.push_str("    /// Constructs the `#![no_std]` embedded host composition root.
+");
+        out.push_str("    pub const fn bind_all() -> Self {
+");
+        out.push_str("        Self {
+");
         for (port_name, binding) in active_bindings {
             let field_ident = sanitize_rust_ident(port_name);
             let timeout_ms = default_adapter_timeout_ms(binding.zone, &binding.capability);
             let max_retries = default_adapter_max_retries(binding.zone, &binding.capability);
             let env_var = default_endpoint_env_var(port_name);
             out.push_str(&format!(
-                "            {}: {} {{ port_name: \"{}\", capability: \"{}\", adapter_crate: \"{}\", zone: \"{}\", timeout_ms: {}, max_retries: {}, draining: false, endpoint_env_var: \"{}\" }},\n",
+                "            {}: {} {{ port_name: "{}", capability: "{}", adapter_crate: "{}", zone: "{}", timeout_ms: {}, max_retries: {}, draining: false, endpoint_env_var: "{}" }},
+",
                 field_ident,
                 binding.adapter_type,
                 port_name,
@@ -1442,70 +1949,169 @@ fn render_host_bind_rs(
                 env_var
             ));
         }
-        out.push_str("        }\n");
-        out.push_str("    }\n\n");
+        out.push_str("        }
+");
+        out.push_str("    }
+
+");
+    } else {
+        out.push_str("    /// Constructs the production host composition root, reading each port's `endpoint_env_var` via `std::env::var`.
+");
+        out.push_str("    pub fn bind_all() -> Self {
+");
+        out.push_str("        Self {
+");
+        for (port_name, binding) in active_bindings {
+            let field_ident = sanitize_rust_ident(port_name);
+            let timeout_ms = default_adapter_timeout_ms(binding.zone, &binding.capability);
+            let max_retries = default_adapter_max_retries(binding.zone, &binding.capability);
+            let env_var = default_endpoint_env_var(port_name);
+            out.push_str(&format!(
+                "            {}: {} {{ port_name: "{}", capability: "{}", adapter_crate: "{}", zone: "{}", timeout_ms: {}, max_retries: {}, draining: false, endpoint_env_var: "{}", resolved_endpoint: std::env::var("{}").ok() }},
+",
+                field_ident,
+                binding.adapter_type,
+                port_name,
+                binding.capability,
+                binding.adapter_crate,
+                binding.zone.as_str(),
+                timeout_ms,
+                max_retries,
+                env_var,
+                env_var
+            ));
+        }
+        out.push_str("        }
+");
+        out.push_str("    }
+
+");
+
+        out.push_str("    /// Constructs and fail-closed validates all `ZoneC` host endpoints via `std::env::var(endpoint_env_var)`.
+");
+        out.push_str("    pub fn bind_from_env() -> Result<Self, &'static str> {
+");
+        out.push_str("        let root = Self::bind_all();
+");
+        for (port_name, binding) in active_bindings {
+            if binding.zone == PortZone::ZoneC {
+                let field_ident = sanitize_rust_ident(port_name);
+                out.push_str(&format!(
+                    "        let _ = root.{field_ident}.resolve_endpoint()?;
+"
+                ));
+            }
+        }
+        out.push_str("        Ok(root)
+");
+        out.push_str("    }
+
+");
     }
 
     let total_ports = active_bindings.len();
-    out.push_str("    /// Aggregates deterministic health checks across all bound host adapters.\n");
-    out.push_str("    pub fn health_summary(&self) -> HealthSummary {\n");
+    out.push_str("    /// Aggregates deterministic health checks across all bound host adapters.
+");
+    out.push_str("    pub fn health_summary(&self) -> HealthSummary {
+");
     if active_bindings.is_empty() {
-        out.push_str("        HealthSummary {\n");
-        out.push_str("            total_ports: 0,\n");
-        out.push_str("            healthy_ports: 0,\n");
-        out.push_str("            draining_ports: 0,\n");
-        out.push_str("            unhealthy_ports: 0,\n");
-        out.push_str("        }\n");
+        out.push_str("        HealthSummary {
+");
+        out.push_str("            total_ports: 0,
+");
+        out.push_str("            healthy_ports: 0,
+");
+        out.push_str("            draining_ports: 0,
+");
+        out.push_str("            unhealthy_ports: 0,
+");
+        out.push_str("        }
+");
     } else {
-        out.push_str("        let mut healthy_ports: usize = 0;\n");
-        out.push_str("        let mut draining_ports: usize = 0;\n");
-        out.push_str("        let mut unhealthy_ports: usize = 0;\n");
+        out.push_str("        let mut healthy_ports: usize = 0;
+");
+        out.push_str("        let mut draining_ports: usize = 0;
+");
+        out.push_str("        let mut unhealthy_ports: usize = 0;
+");
         for port_name in active_bindings.keys() {
             let field_ident = sanitize_rust_ident(port_name);
-            out.push_str(&format!("        if self.{field_ident}.draining {{\n"));
-            out.push_str("            draining_ports += 1;\n");
+            out.push_str(&format!("        if self.{field_ident}.draining {{
+"));
+            out.push_str("            draining_ports += 1;
+");
             out.push_str(&format!(
-                "        }} else if HostPortAdapter::health_check(&self.{field_ident}).is_ok() {{\n"
+                "        }} else if HostPortAdapter::health_check(&self.{field_ident}).is_ok() {{
+"
             ));
-            out.push_str("            healthy_ports += 1;\n");
-            out.push_str("        } else {\n");
-            out.push_str("            unhealthy_ports += 1;\n");
-            out.push_str("        }\n");
+            out.push_str("            healthy_ports += 1;
+");
+            out.push_str("        } else {
+");
+            out.push_str("            unhealthy_ports += 1;
+");
+            out.push_str("        }
+");
         }
-        out.push_str("        HealthSummary {\n");
-        out.push_str(&format!("            total_ports: {total_ports},\n"));
-        out.push_str("            healthy_ports,\n");
-        out.push_str("            draining_ports,\n");
-        out.push_str("            unhealthy_ports,\n");
-        out.push_str("        }\n");
+        out.push_str("        HealthSummary {
+");
+        out.push_str(&format!("            total_ports: {total_ports},
+"));
+        out.push_str("            healthy_ports,
+");
+        out.push_str("            draining_ports,
+");
+        out.push_str("            unhealthy_ports,
+");
+        out.push_str("        }
+");
     }
-    out.push_str("    }\n\n");
+    out.push_str("    }
 
-    out.push_str("    /// Initiates deterministic drain across all bound host adapters in canonical order.\n");
-    out.push_str("    pub fn graceful_shutdown(&mut self) -> ShutdownReport {\n");
+");
+
+    out.push_str("    /// Initiates deterministic drain across all bound host adapters in canonical order.
+");
+    out.push_str("    pub fn graceful_shutdown(&mut self) -> ShutdownReport {
+");
     if active_bindings.is_empty() {
-        out.push_str("        ShutdownReport {\n");
-        out.push_str("            total_ports: 0,\n");
-        out.push_str("            drained_ports: 0,\n");
-        out.push_str("        }\n");
+        out.push_str("        ShutdownReport {
+");
+        out.push_str("            total_ports: 0,
+");
+        out.push_str("            drained_ports: 0,
+");
+        out.push_str("        }
+");
     } else {
-        out.push_str("        let mut drained_ports: usize = 0;\n");
+        out.push_str("        let mut drained_ports: usize = 0;
+");
         for port_name in active_bindings.keys() {
             let field_ident = sanitize_rust_ident(port_name);
             out.push_str(&format!(
-                "        HostPortAdapter::begin_drain(&mut self.{field_ident});\n"
+                "        HostPortAdapter::begin_drain(&mut self.{field_ident});
+"
             ));
-            out.push_str(&format!("        if self.{field_ident}.draining {{\n"));
-            out.push_str("            drained_ports += 1;\n");
-            out.push_str("        }\n");
+            out.push_str(&format!("        if self.{field_ident}.draining {{
+"));
+            out.push_str("            drained_ports += 1;
+");
+            out.push_str("        }
+");
         }
-        out.push_str("        ShutdownReport {\n");
-        out.push_str(&format!("            total_ports: {total_ports},\n"));
-        out.push_str("            drained_ports,\n");
-        out.push_str("        }\n");
+        out.push_str("        ShutdownReport {
+");
+        out.push_str(&format!("            total_ports: {total_ports},
+"));
+        out.push_str("            drained_ports,
+");
+        out.push_str("        }
+");
     }
-    out.push_str("    }\n");
-    out.push_str("}\n");
+    out.push_str("    }
+");
+    out.push_str("}
+");
 
     out
 }
@@ -1635,7 +2241,7 @@ mod tests {
         assert!(manifest.bind_default("std.db"));
         assert!(manifest.bind_default("std.decimal"));
         // Unused binding should be pruned from generated Cargo.toml.
-        assert!(manifest.bind_default("std.grpc"));
+        assert!(manifest.bind_default("std.search"));
 
         let required = vec![
             RequiredPort::new("std.http", "std.http", PortZone::ZoneC),
@@ -1655,7 +2261,7 @@ mod tests {
                 .cargo_toml
                 .contains("rust_decimal = { version = \"1.36\"")
         );
-        assert!(!root_a.cargo_toml.contains("tonic"));
+        assert!(!root_a.cargo_toml.contains("tantivy"));
         assert!(root_a.host_bind_rs.contains("pub struct ReqwestHttpAdapter"));
         assert!(root_a.host_bind_rs.contains("pub struct SqlxDbAdapter"));
         assert!(root_a.host_bind_rs.contains("pub fn bind_all") || root_a.host_bind_rs.contains("pub const fn bind_all"));
@@ -1703,11 +2309,11 @@ mod tests {
     fn generate_embedded_and_wasm_profiles_emit_expected_headers() {
         let mut embedded = GiftManifest::new("sensor-fw", "0.1.0", TargetProfile::Embedded);
         assert!(embedded.bind_default("std.crypto"));
-        assert!(embedded.bind_default("std.bounded"));
+        assert!(embedded.bind_default("std.mem"));
 
         let req_emb = vec![
             RequiredPort::new("std.crypto", "std.crypto", PortZone::ZoneA),
-            RequiredPort::new("std.bounded", "std.bounded", PortZone::ZoneA),
+            RequiredPort::new("std.mem", "std.mem", PortZone::ZoneA),
         ];
         let emb_root = generate_hidden_cargo_workspace(&embedded, &req_emb).unwrap();
         assert!(emb_root.host_bind_rs.contains("#![no_std]"));
@@ -1797,5 +2403,101 @@ mod tests {
         assert!(emb_root.host_bind_rs.contains("pub fn health_summary(&self) -> HealthSummary"));
         assert!(emb_root.host_bind_rs.contains("pub fn graceful_shutdown(&mut self) -> ShutdownReport"));
         assert!(!emb_root.host_bind_rs.contains("std::"));
+    }
+
+    #[test]
+    fn default_wheels_align_100_percent_with_canonical_34_std_modules() {
+        const EXPECTED_34_STD_MODULES: [&str; 34] = [
+            "std.ai",
+            "std.analytics",
+            "std.auth",
+            "std.bytes",
+            "std.cdc",
+            "std.codec",
+            "std.collections",
+            "std.core",
+            "std.cps",
+            "std.cron",
+            "std.crypto",
+            "std.db",
+            "std.decimal",
+            "std.env",
+            "std.events",
+            "std.ffi",
+            "std.http",
+            "std.math",
+            "std.mem",
+            "std.net",
+            "std.observe",
+            "std.reconcile",
+            "std.saga",
+            "std.search",
+            "std.security",
+            "std.simd",
+            "std.stream",
+            "std.sync",
+            "std.task",
+            "std.test",
+            "std.text",
+            "std.time",
+            "std.ui",
+            "std.units",
+        ];
+
+        for module in EXPECTED_34_STD_MODULES {
+            assert!(
+                lookup_default_wheel(module).is_some(),
+                "canonical std module `{module}` missing from ONE_BEST_DEFAULT_WHEELS"
+            );
+        }
+
+        for drifted in [
+            "std.bounded",
+            "std.float",
+            "std.http_server",
+            "std.grpc",
+            "std.tls",
+            "std.io",
+            "std.cache",
+            "std.ledger",
+            "std.governance",
+            "std.flags",
+            "std.obs",
+        ] {
+            assert!(
+                lookup_default_wheel(drifted).is_none(),
+                "drifted non-existent module `{drifted}` must not exist in ONE_BEST_DEFAULT_WHEELS"
+            );
+        }
+    }
+
+    #[test]
+    fn emitted_server_host_bind_reads_env_vars_and_implements_port_traits() {
+        let mut manifest = GiftManifest::new("ledger-host", "1.0.0", TargetProfile::Server);
+        assert!(manifest.bind_default("std.http"));
+        assert!(manifest.bind_default("std.db"));
+        assert!(manifest.bind_default("std.time"));
+
+        let required = vec![
+            RequiredPort::new("std.http", "std.http", PortZone::ZoneC),
+            RequiredPort::new("std.db", "std.db", PortZone::ZoneC),
+            RequiredPort::new("std.time", "std.time", PortZone::ZoneB),
+        ];
+
+        let root = generate_hidden_cargo_workspace(&manifest, &required).unwrap();
+        let src = &root.host_bind_rs;
+
+        assert!(src.contains("std::env::var("GIFT_PORT_STD_HTTP_ENDPOINT").ok()"));
+        assert!(src.contains("std::env::var("GIFT_PORT_STD_DB_ENDPOINT").ok()"));
+        assert!(src.contains("std::env::var(self.endpoint_env_var)"));
+        assert!(src.contains("pub fn bind_from_env() -> Result<Self, &'static str>"));
+        assert!(src.contains("pub fn resolve_endpoint(&self) -> Result<&str, &'static str>"));
+        assert!(src.contains("pub trait DbPort"));
+        assert!(src.contains("impl DbPort for SqlxDbAdapter"));
+        assert!(src.contains("fn commit_idempotent(&self, payload: &str)"));
+        assert!(src.contains("pub trait HttpTransportPort"));
+        assert!(src.contains("impl HttpTransportPort for ReqwestHttpAdapter"));
+        assert!(src.contains("pub trait MonotonicClockPort"));
+        assert!(src.contains("impl MonotonicClockPort for JiffClockAdapter"));
     }
 }

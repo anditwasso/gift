@@ -28,6 +28,7 @@ use gift_verifier::alethe_to_gfc1::{translate_alethe_str, verify_gfc1_proof_fram
 use gift_verifier::smt_worker_pool::{
     NamedAssertion, SmtQueryResult, SmtSolverKind, SmtWorkerConfig, SmtWorkerPool,
 };
+use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_EVAL_50_MANIFEST: &str = "tests/eval/gift_eval_50_manifest.json";
@@ -43,15 +44,25 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
     out
 }
 
-fn emit_json<T: Serialize>(value: &T) -> i32 {
-    match serde_json::to_string_pretty(value) {
+fn emit_json_envelope<T: Serialize>(
+    command: &str,
+    ok: bool,
+    value: &T,
+    diagnostics: Vec<CliDiagnosticEntry>,
+) -> i32 {
+    let envelope = if ok {
+        GiftCliJsonEnvelope::ok_json(command, value)
+    } else {
+        GiftCliJsonEnvelope::err_json(command, value, diagnostics)
+    };
+    match envelope.to_pretty_json() {
         Ok(rendered) => {
             println!("{rendered}");
-            0
+            GiftExitCode::Ok.as_i32()
         }
         Err(err) => {
             eprintln!("E-CLI-JSON: failed to serialize command output: {err}");
-            1
+            GiftExitCode::UsageOrIo.as_i32()
         }
     }
 }
@@ -63,6 +74,7 @@ fn emit_json<T: Serialize>(value: &T) -> i32 {
 #[derive(Debug, Serialize)]
 struct SmtVerifySummary {
     ok: bool,
+    mode: String,
     solver: String,
     in_memory_fallback: bool,
     status: String,
@@ -101,10 +113,14 @@ fn parse_smt2_script(src: &str) -> (Vec<String>, Vec<NamedAssertion>) {
     (decls, assertions)
 }
 
-/// Offline SMT verification & Alethe-to-GFC1 certificate translation command.
+/// SMT verification & Alethe-to-GFC1 certificate translation command.
+///
+/// Defaults to invoking a real external solver (`z3` or `cvc5`); pass `--in-memory`
+/// explicitly for offline deterministic in-memory test mode.
 pub fn cmd_smt_verify(args: &[String]) -> i32 {
     let mut json = false;
     let mut strict = true;
+    let mut in_memory = false;
     let mut solver = SmtSolverKind::Z3;
     let mut timeout_ms: u64 = 5_000;
     let mut smt2_path: Option<PathBuf> = None;
@@ -115,12 +131,16 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
         match args[i].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "USAGE: giftc smt-verify [<query.smt2>] [--alethe <proof.alethe>] [--solver z3|cvc5] [--timeout-ms <N>] [--strict|--no-strict] [--json]"
+                    "USAGE: giftc smt-verify [<query.smt2>] [--alethe <proof.alethe>] [--solver z3|cvc5] [--timeout-ms <N>] [--in-memory] [--strict|--no-strict] [--json]"
                 );
-                return 0;
+                return GiftExitCode::Ok.as_i32();
             }
             "--json" => {
                 json = true;
+                i += 1;
+            }
+            "--in-memory" => {
+                in_memory = true;
                 i += 1;
             }
             "--strict" => {
@@ -134,14 +154,14 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
             "--solver" => {
                 let Some(val) = args.get(i + 1) else {
                     eprintln!("smt-verify: missing value after --solver");
-                    return 2;
+                    return GiftExitCode::UsageOrIo.as_i32();
                 };
                 solver = match val.as_str() {
                     "z3" | "Z3" => SmtSolverKind::Z3,
                     "cvc5" | "Cvc5" => SmtSolverKind::Cvc5,
                     other => {
                         eprintln!("smt-verify: unsupported solver `{other}` (expected z3 or cvc5)");
-                        return 2;
+                        return GiftExitCode::UsageOrIo.as_i32();
                     }
                 };
                 i += 2;
@@ -149,13 +169,13 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
             "--timeout-ms" => {
                 let Some(val) = args.get(i + 1) else {
                     eprintln!("smt-verify: missing value after --timeout-ms");
-                    return 2;
+                    return GiftExitCode::UsageOrIo.as_i32();
                 };
                 match val.parse::<u64>() {
                     Ok(ms) => timeout_ms = ms,
                     Err(err) => {
                         eprintln!("smt-verify: invalid --timeout-ms `{val}`: {err}");
-                        return 2;
+                        return GiftExitCode::UsageOrIo.as_i32();
                     }
                 }
                 i += 2;
@@ -163,19 +183,19 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
             "--alethe" => {
                 let Some(val) = args.get(i + 1) else {
                     eprintln!("smt-verify: missing path after --alethe");
-                    return 2;
+                    return GiftExitCode::UsageOrIo.as_i32();
                 };
                 alethe_path = Some(PathBuf::from(val));
                 i += 2;
             }
             flag if flag.starts_with('-') => {
                 eprintln!("smt-verify: unknown option `{flag}`");
-                return 2;
+                return GiftExitCode::UsageOrIo.as_i32();
             }
             pos => {
                 if smt2_path.is_some() {
                     eprintln!("smt-verify: unexpected extra argument `{pos}`");
-                    return 2;
+                    return GiftExitCode::UsageOrIo.as_i32();
                 }
                 smt2_path = Some(PathBuf::from(pos));
                 i += 1;
@@ -183,14 +203,63 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
         }
     }
 
+    if !in_memory && smt2_path.is_none() {
+        eprintln!(
+            "smt-verify: missing <query.smt2> argument for external solver mode (pass `--in-memory` for explicit offline test mode)"
+        );
+        return GiftExitCode::UsageOrIo.as_i32();
+    }
+
+    let mode = if in_memory {
+        "in_memory_test".to_owned()
+    } else {
+        "external_solver".to_owned()
+    };
+
     let cfg = SmtWorkerConfig::for_solver(solver)
         .with_timeout_ms(timeout_ms)
-        .with_in_memory_fallback(true);
-    let pool = match SmtWorkerPool::new_in_memory(cfg) {
+        .with_in_memory_fallback(in_memory);
+    let pool = if in_memory {
+        SmtWorkerPool::new_in_memory(cfg)
+    } else {
+        SmtWorkerPool::new(cfg)
+    };
+    let pool = match pool {
         Ok(p) => p,
         Err(err) => {
-            eprintln!("E-SMT-POOL: {err}");
-            return 1;
+            if json {
+                let summary = SmtVerifySummary {
+                    ok: false,
+                    mode,
+                    solver: solver.binary_name().to_owned(),
+                    in_memory_fallback: in_memory,
+                    status: "unavailable".to_owned(),
+                    mus_labels: Vec::new(),
+                    solver_queries: 0,
+                    gfc1_verified: false,
+                    gfc1_version: None,
+                    gfc1_flags: None,
+                    gfc1_opcode_count: None,
+                    gfc1_encoded_bytes: None,
+                    gfc1_digest_hex: None,
+                    detail: Some(err.to_string()),
+                };
+                let diags = vec![CliDiagnosticEntry::new(
+                    "E-SMT-SOLVER-UNAVAILABLE",
+                    "error",
+                    err.to_string(),
+                )];
+                let emit_code = emit_json_envelope("smt-verify", false, &summary, diags);
+                if emit_code != GiftExitCode::Ok.as_i32() {
+                    return emit_code;
+                }
+            } else {
+                eprintln!(
+                    "E-SMT-POOL: {err} (install `{}` on PATH or pass `--in-memory` for offline test mode)",
+                    solver.binary_name()
+                );
+            }
+            return GiftExitCode::Failure.as_i32();
         }
     };
 
@@ -199,7 +268,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
             Ok(s) => s,
             Err(err) => {
                 eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
-                return 2;
+                return GiftExitCode::UsageOrIo.as_i32();
             }
         };
         let parsed = parse_smt2_script(&raw);
@@ -208,7 +277,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
                 "E-SMT-PARSE: `{}` contains no `(assert ...)` statements",
                 path.display()
             );
-            return 2;
+            return GiftExitCode::UsageOrIo.as_i32();
         }
         parsed
     } else {
@@ -226,7 +295,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
         Ok(r) => r,
         Err(err) => {
             eprintln!("E-SMT-QUERY: {err}");
-            return 1;
+            return GiftExitCode::Failure.as_i32();
         }
     };
 
@@ -255,7 +324,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
             Ok(raw) => alethe_proof = Some(raw),
             Err(err) => {
                 eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
-                return 2;
+                return GiftExitCode::UsageOrIo.as_i32();
             }
         }
     }
@@ -303,6 +372,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
 
     let summary = SmtVerifySummary {
         ok,
+        mode,
         solver: solver.binary_name().to_owned(),
         in_memory_fallback: pool.is_using_fallback(),
         status,
@@ -318,14 +388,27 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
     };
 
     if json {
-        let code = emit_json(&summary);
-        if code != 0 {
+        let diags = if summary.ok {
+            Vec::new()
+        } else {
+            vec![CliDiagnosticEntry::new(
+                "E-SMT-VERIFY-FAILED",
+                "error",
+                summary
+                    .detail
+                    .clone()
+                    .unwrap_or_else(|| format!("SMT verification failed with status `{}`", summary.status)),
+            )]
+        };
+        let code = emit_json_envelope("smt-verify", summary.ok, &summary, diags);
+        if code != GiftExitCode::Ok.as_i32() {
             return code;
         }
     } else {
         println!(
-            "smt-verify {}: solver={} fallback={} status={} mus=[{}] queries={} gfc1_verified={} opcodes={} bytes={} digest={}",
+            "smt-verify {}: mode={} solver={} fallback={} status={} mus=[{}] queries={} gfc1_verified={} opcodes={} bytes={} digest={}",
             if summary.ok { "ok" } else { "failed" },
+            summary.mode,
             summary.solver,
             summary.in_memory_fallback,
             summary.status,
@@ -341,7 +424,11 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
         }
     }
 
-    if summary.ok { 0 } else { 1 }
+    if summary.ok {
+        GiftExitCode::Ok.as_i32()
+    } else {
+        GiftExitCode::Failure.as_i32()
+    }
 }
 
 // ============================================================================
@@ -351,6 +438,7 @@ pub fn cmd_smt_verify(args: &[String]) -> i32 {
 #[derive(Debug, Serialize)]
 struct PkgResolveSummary {
     ok: bool,
+    mode: String,
     lock_version: u32,
     lock_integrity_ok: bool,
     lockfile_blake3: String,
@@ -400,6 +488,193 @@ fn build_demo_registry_and_roots() -> Result<(PackageRegistry, BTreeMap<String, 
     Ok((registry, root_deps))
 }
 
+fn strip_toml_quotes(val: &str) -> String {
+    let trimmed = val.trim();
+    if let Some(inner) = trimmed
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    {
+        return inner.to_owned();
+    }
+    if let Some(inner) = trimmed
+        .strip_prefix(''')
+        .and_then(|rest| rest.strip_suffix('''))
+    {
+        return inner.to_owned();
+    }
+    trimmed.to_owned()
+}
+
+fn extract_inline_table_field(table: &str, key: &str) -> Option<String> {
+    let inner = table.trim().strip_prefix('{')?.strip_suffix('}')?;
+    for part in inner.split(',') {
+        let Some((k, v)) = part.split_once('=') else {
+            continue;
+        };
+        if k.trim() == key {
+            return Some(strip_toml_quotes(v));
+        }
+    }
+    None
+}
+
+fn parse_pkg_gift_toml(raw: &str, fallback_name: &str) -> Result<PackageManifest, String> {
+    let mut name = fallback_name.to_owned();
+    let mut version_str = "0.1.0".to_owned();
+    let mut section = String::new();
+    let mut deps: BTreeMap<String, VersionReq> = BTreeMap::new();
+
+    for raw_line in raw.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line[1..line.len() - 1].trim().to_owned();
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        let raw_val = v.trim();
+        match section.as_str() {
+            "package" | "" => match key {
+                "name" | "package_name" => name = strip_toml_quotes(raw_val),
+                "version" => version_str = strip_toml_quotes(raw_val),
+                _ => {}
+            },
+            "dependencies" => {
+                let req_str = if raw_val.starts_with('{') {
+                    extract_inline_table_field(raw_val, "version")
+                        .unwrap_or_else(|| "*".to_owned())
+                } else {
+                    strip_toml_quotes(raw_val)
+                };
+                let req = VersionReq::parse(&req_str).map_err(|e| {
+                    format!("E-PKG-MANIFEST: invalid dependency `{key}` = `{req_str}`: {e}")
+                })?;
+                deps.insert(key.to_owned(), req);
+            }
+            _ => {}
+        }
+    }
+
+    let version = SemVer::parse(&version_str)
+        .map_err(|e| format!("E-PKG-MANIFEST: invalid package version `{version_str}`: {e}"))?;
+    Ok(PackageManifest::new(name, version, deps))
+}
+
+fn register_lock_packages(registry: &mut PackageRegistry, lock: &GiftLockV2) -> Result<(), String> {
+    for pkg in lock.packages.values() {
+        if registry.get_manifest(&pkg.name, &pkg.version).is_some() {
+            continue;
+        }
+        let mut deps = BTreeMap::new();
+        for (dep_name, dep_ver) in &pkg.dependencies {
+            let req = VersionReq::parse(dep_ver)
+                .or_else(|_| SemVer::parse(dep_ver).map(VersionReq::exact))
+                .map_err(|e| {
+                    format!("E-LOCK-DEPS: invalid locked dep `{dep_name}` = `{dep_ver}`: {e}")
+                })?;
+            deps.insert(dep_name.clone(), req);
+        }
+        registry.add_package(PackageManifest::new(
+            pkg.name.clone(),
+            pkg.version.clone(),
+            deps,
+        ));
+    }
+    Ok(())
+}
+
+fn load_workspace_registry_and_roots(
+    pkg_dir: &Path,
+    existing_lock: Option<&GiftLockV2>,
+) -> Result<(PackageRegistry, BTreeMap<String, VersionReq>), String> {
+    let mut registry = PackageRegistry::new();
+    let mut root_deps: BTreeMap<String, VersionReq> = BTreeMap::new();
+
+    let root_manifest_path = pkg_dir.join("gift.toml");
+    let mut found_root_manifest = false;
+    if root_manifest_path.is_file() {
+        let raw = fs::read_to_string(&root_manifest_path).map_err(|err| {
+            format!(
+                "E-IO-READ: failed to read `{}`: {err}",
+                root_manifest_path.display()
+            )
+        })?;
+        let fallback = pkg_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("gift-workspace-root");
+        let manifest = parse_pkg_gift_toml(&raw, fallback)?;
+        root_deps = manifest.dependencies.clone();
+        registry.add_package(manifest);
+        found_root_manifest = true;
+    }
+
+    for sub in ["packages", "crates", "deps"] {
+        let sub_dir = pkg_dir.join(sub);
+        if !sub_dir.is_dir() {
+            continue;
+        }
+        let entries = fs::read_dir(&sub_dir).map_err(|err| {
+            format!("E-IO-READ: failed to read dir `{}`: {err}", sub_dir.display())
+        })?;
+        let mut sorted_children = BTreeSet::new();
+        for entry in entries {
+            let entry = entry.map_err(|err| format!("E-IO-READ: {err}"))?;
+            sorted_children.insert(entry.path());
+        }
+        for child in sorted_children {
+            let member_toml = child.join("gift.toml");
+            if member_toml.is_file() {
+                let raw = fs::read_to_string(&member_toml).map_err(|err| {
+                    format!(
+                        "E-IO-READ: failed to read `{}`: {err}",
+                        member_toml.display()
+                    )
+                })?;
+                let fallback = child
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("member");
+                let member = parse_pkg_gift_toml(&raw, fallback)?;
+                registry.add_package(member);
+            }
+        }
+    }
+
+    if let Some(lock) = existing_lock {
+        register_lock_packages(&mut registry, lock)?;
+        if !found_root_manifest {
+            for pkg in lock.packages.values() {
+                root_deps.insert(pkg.name.clone(), VersionReq::exact(pkg.version.clone()));
+            }
+        }
+    } else if !found_root_manifest {
+        return Err(format!(
+            "E-PKG-MANIFEST: no `gift.toml` found in `{}` (pass `--demo` only for built-in demonstration)",
+            pkg_dir.display()
+        ));
+    }
+
+    Ok((registry, root_deps))
+}
+
+fn registry_and_roots_from_lock(
+    lock: &GiftLockV2,
+) -> Result<(PackageRegistry, BTreeMap<String, VersionReq>), String> {
+    let mut registry = PackageRegistry::new();
+    register_lock_packages(&mut registry, lock)?;
+    let mut root_deps = BTreeMap::new();
+    for pkg in lock.packages.values() {
+        root_deps.insert(pkg.name.clone(), VersionReq::exact(pkg.version.clone()));
+    }
+    Ok((registry, root_deps))
+}
+
 fn collect_sandbox_files(dir: &Path) -> Result<BTreeMap<String, String>, String> {
     let mut files = BTreeMap::new();
     let entries = fs::read_dir(dir)
@@ -420,6 +695,7 @@ fn collect_sandbox_files(dir: &Path) -> Result<BTreeMap<String, String>, String>
 /// `gift.lock` v2 verification, PubGrub dependency resolution, and Zero-RCE sandbox audit.
 pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
     let mut json = false;
+    let mut demo = false;
     let mut lock_path: Option<PathBuf> = None;
     let mut pkg_dir: Option<PathBuf> = None;
 
@@ -428,18 +704,22 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
         match args[i].as_str() {
             "-h" | "--help" => {
                 println!(
-                    "USAGE: giftc pkg-resolve [<gift.lock>] [--lock <gift.lock>] [--pkg-dir <dir>] [--json]"
+                    "USAGE: giftc pkg-resolve [<gift.lock>] [--lock <gift.lock>] [--pkg-dir <dir>] [--demo] [--json]"
                 );
-                return 0;
+                return GiftExitCode::Ok.as_i32();
             }
             "--json" => {
                 json = true;
                 i += 1;
             }
+            "--demo" => {
+                demo = true;
+                i += 1;
+            }
             "--lock" => {
                 let Some(val) = args.get(i + 1) else {
                     eprintln!("pkg-resolve: missing path after --lock");
-                    return 2;
+                    return GiftExitCode::UsageOrIo.as_i32();
                 };
                 lock_path = Some(PathBuf::from(val));
                 i += 2;
@@ -447,19 +727,19 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
             "--pkg-dir" => {
                 let Some(val) = args.get(i + 1) else {
                     eprintln!("pkg-resolve: missing directory after --pkg-dir");
-                    return 2;
+                    return GiftExitCode::UsageOrIo.as_i32();
                 };
                 pkg_dir = Some(PathBuf::from(val));
                 i += 2;
             }
             flag if flag.starts_with('-') => {
                 eprintln!("pkg-resolve: unknown option `{flag}`");
-                return 2;
+                return GiftExitCode::UsageOrIo.as_i32();
             }
             pos => {
                 if lock_path.is_some() {
                     eprintln!("pkg-resolve: unexpected extra argument `{pos}`");
-                    return 2;
+                    return GiftExitCode::UsageOrIo.as_i32();
                 }
                 lock_path = Some(PathBuf::from(pos));
                 i += 1;
@@ -467,12 +747,66 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
         }
     }
 
-    let (registry, root_deps) = match build_demo_registry_and_roots() {
-        Ok(pair) => pair,
-        Err(err) => {
-            eprintln!("E-PKG-INIT: {err}");
-            return 1;
+    if !demo && pkg_dir.is_none() && lock_path.is_none() {
+        eprintln!(
+            "pkg-resolve: missing `<gift.lock>` or `--pkg-dir <dir>` (pass `--demo` to run the built-in demonstration)"
+        );
+        return GiftExitCode::UsageOrIo.as_i32();
+    }
+
+    let effective_lock_path = lock_path.clone().or_else(|| {
+        pkg_dir
+            .as_ref()
+            .map(|d| d.join("gift.lock"))
+            .filter(|p| p.is_file())
+    });
+
+    let loaded_lock = if let Some(path) = &effective_lock_path {
+        let raw = match fs::read_to_string(path) {
+            Ok(s) => s,
+            Err(err) => {
+                eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
+                return GiftExitCode::UsageOrIo.as_i32();
+            }
+        };
+        match GiftLockV2::from_canonical_str(&raw) {
+            Ok(parsed) => Some(parsed),
+            Err(err) => {
+                eprintln!("E-LOCK-PARSE: {err}");
+                return GiftExitCode::Failure.as_i32();
+            }
         }
+    } else {
+        None
+    };
+
+    let (mode, registry, root_deps) = if demo {
+        match build_demo_registry_and_roots() {
+            Ok((reg, roots)) => ("demo".to_owned(), reg, roots),
+            Err(err) => {
+                eprintln!("E-PKG-INIT: {err}");
+                return GiftExitCode::Failure.as_i32();
+            }
+        }
+    } else if let Some(dir) = &pkg_dir {
+        match load_workspace_registry_and_roots(dir, loaded_lock.as_ref()) {
+            Ok((reg, roots)) => ("workspace".to_owned(), reg, roots),
+            Err(err) => {
+                eprintln!("{err}");
+                return GiftExitCode::Failure.as_i32();
+            }
+        }
+    } else if let Some(lock) = loaded_lock.as_ref() {
+        match registry_and_roots_from_lock(lock) {
+            Ok((reg, roots)) => ("lockfile".to_owned(), reg, roots),
+            Err(err) => {
+                eprintln!("{err}");
+                return GiftExitCode::Failure.as_i32();
+            }
+        }
+    } else {
+        eprintln!("pkg-resolve: missing workspace or lockfile input");
+        return GiftExitCode::UsageOrIo.as_i32();
     };
 
     let resolver = PubGrubResolver::with_default_policy();
@@ -480,26 +814,13 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
         Ok(graph) => graph,
         Err(err) => {
             eprintln!("E-PKG-RESOLVE: {err}");
-            return 1;
+            return GiftExitCode::Failure.as_i32();
         }
     };
 
     let mut detail: Option<String> = None;
-    let lock = if let Some(path) = &lock_path {
-        let raw = match fs::read_to_string(path) {
-            Ok(s) => s,
-            Err(err) => {
-                eprintln!("E-IO-READ: failed to read `{}`: {err}", path.display());
-                return 2;
-            }
-        };
-        match GiftLockV2::from_canonical_str(&raw) {
-            Ok(parsed) => parsed,
-            Err(err) => {
-                eprintln!("E-LOCK-PARSE: {err}");
-                return 1;
-            }
-        }
+    let lock = if let Some(parsed) = loaded_lock {
+        parsed
     } else {
         let sysroot = compute_domain_blake3(LOCK_DIGEST_DOMAIN, b"gift-sysroot-v1");
         let generated = GiftLockV2::from_resolved_graph(sysroot, &resolved, &registry);
@@ -508,7 +829,7 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
             Ok(roundtripped) => roundtripped,
             Err(err) => {
                 eprintln!("E-LOCK-ROUNDTRIP: {err}");
-                return 1;
+                return GiftExitCode::Failure.as_i32();
             }
         }
     };
@@ -526,16 +847,19 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
             Ok(f) => f,
             Err(err) => {
                 eprintln!("{err}");
-                return 2;
+                return GiftExitCode::UsageOrIo.as_i32();
             }
         }
-    } else {
+    } else if demo {
         let mut defaults = BTreeMap::new();
         defaults.insert(
             "src/lib.gift".to_owned(),
-            "unit Ledger { total: Int }\n".to_owned(),
+            "unit Ledger { total: Int }
+".to_owned(),
         );
         defaults
+    } else {
+        BTreeMap::new()
     };
 
     let build_input = PackageBuildInput::pure_gift("gift-workspace-root", sandbox_files);
@@ -559,6 +883,7 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
     let ok = lock_integrity_ok && resolved.diamond_report.isolated_cleanly && sandbox_passed;
     let summary = PkgResolveSummary {
         ok,
+        mode,
         lock_version: lock.version,
         lock_integrity_ok,
         lockfile_blake3: lock.lockfile_blake3.clone(),
@@ -572,14 +897,27 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
     };
 
     if json {
-        let code = emit_json(&summary);
-        if code != 0 {
+        let diags = if summary.ok {
+            Vec::new()
+        } else {
+            vec![CliDiagnosticEntry::new(
+                "E-PKG-RESOLVE-FAILED",
+                "error",
+                summary
+                    .detail
+                    .clone()
+                    .unwrap_or_else(|| "package resolution or sandbox verification failed".to_owned()),
+            )]
+        };
+        let code = emit_json_envelope("pkg-resolve", summary.ok, &summary, diags);
+        if code != GiftExitCode::Ok.as_i32() {
             return code;
         }
     } else {
         println!(
-            "pkg-resolve {}: lock_v={} integrity={} locked_pkgs={} pubgrub_nodes={} diamond_clean={} sandbox_passed={} violations={} lock_blake3={}",
+            "pkg-resolve {}: mode={} lock_v={} integrity={} locked_pkgs={} pubgrub_nodes={} diamond_clean={} sandbox_passed={} violations={} lock_blake3={}",
             if summary.ok { "ok" } else { "failed" },
+            summary.mode,
             summary.lock_version,
             summary.lock_integrity_ok,
             summary.locked_package_count,
@@ -594,7 +932,11 @@ pub fn cmd_pkg_resolve(args: &[String]) -> i32 {
         }
     }
 
-    if summary.ok { 0 } else { 1 }
+    if summary.ok {
+        GiftExitCode::Ok.as_i32()
+    } else {
+        GiftExitCode::Failure.as_i32()
+    }
 }
 
 // ============================================================================
@@ -680,8 +1022,17 @@ pub fn cmd_dst_1000(args: &[String]) -> i32 {
     };
 
     if json {
-        let code = emit_json(&report);
-        if code != 0 {
+        let diags = if report.passed {
+            Vec::new()
+        } else {
+            vec![CliDiagnosticEntry::new(
+                "E-DST-FAILED",
+                "error",
+                "deterministic simulation invariant failure",
+            )]
+        };
+        let code = emit_json_envelope("dst-1000", report.passed, &report, diags);
+        if code != GiftExitCode::Ok.as_i32() {
             return code;
         }
     } else {
@@ -708,7 +1059,7 @@ pub fn cmd_dst_1000(args: &[String]) -> i32 {
         }
     }
 
-    if report.passed { 0 } else { 1 }
+    if report.passed { GiftExitCode::Ok.as_i32() } else { GiftExitCode::Failure.as_i32() }
 }
 
 // ============================================================================
@@ -919,8 +1270,13 @@ pub fn cmd_eval_50(args: &[String]) -> i32 {
     };
 
     if json {
-        let code = emit_json(&summary);
-        if code != 0 {
+        let diags: Vec<CliDiagnosticEntry> = summary
+            .errors
+            .iter()
+            .map(|e| CliDiagnosticEntry::new("E-EVAL50-VALIDATION", "error", e.clone()))
+            .collect();
+        let code = emit_json_envelope("eval-50", summary.ok, &summary, diags);
+        if code != GiftExitCode::Ok.as_i32() {
             return code;
         }
     } else {
@@ -963,7 +1319,7 @@ pub fn cmd_eval_50(args: &[String]) -> i32 {
         }
     }
 
-    if summary.ok { 0 } else { 1 }
+    if summary.ok { GiftExitCode::Ok.as_i32() } else { GiftExitCode::Failure.as_i32() }
 }
 
 // ============================================================================
@@ -1109,8 +1465,13 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
     };
 
     if json {
-        let code = emit_json(&summary);
-        if code != 0 {
+        let diags: Vec<CliDiagnosticEntry> = summary
+            .diagnostics
+            .iter()
+            .map(|d| CliDiagnosticEntry::new("E-P1-CANONICAL", "error", d.clone()))
+            .collect();
+        let code = emit_json_envelope("p1-canonical", summary.ok, &summary, diags);
+        if code != GiftExitCode::Ok.as_i32() {
             return code;
         }
     } else if summary.ok {
@@ -1138,7 +1499,7 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
         }
     }
 
-    if summary.ok { 0 } else { 1 }
+    if summary.ok { GiftExitCode::Ok.as_i32() } else { GiftExitCode::Failure.as_i32() }
 }
 
 // ============================================================================
@@ -1639,7 +2000,7 @@ pub fn cmd_explain(args: &[String]) -> i32 {
     if list_all {
         if json {
             let list: Vec<&ExplainRecord> = entries.values().collect();
-            return emit_json(&list);
+            return emit_json_envelope("explain", true, &list, Vec::new());
         }
         println!("Known Gift diagnostic codes ({}):", entries.len());
         for record in entries.values() {
@@ -1662,7 +2023,7 @@ pub fn cmd_explain(args: &[String]) -> i32 {
     };
 
     if json {
-        return emit_json(record);
+        return emit_json_envelope("explain", true, record, Vec::new());
     }
 
     println!("{} — {}", record.code, record.title);

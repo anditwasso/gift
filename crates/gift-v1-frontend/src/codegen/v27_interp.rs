@@ -175,11 +175,15 @@ enum Flow {
 type Env = Vec<BTreeMap<String, Value>>;
 
 
+/// 解释器硬递归深度上限，防止深嵌套 AST 或递归调用导致栈溢出。
+pub const MAX_RECURSION_DEPTH: usize = 128;
+
 pub struct Interp<'a> {
     fns: BTreeMap<&'a str, &'a HirDecide>,
     field_order: BTreeMap<&'a str, Vec<String>>,
     consts: BTreeMap<String, Value>,
     fuel: u64,
+    recursion_depth: usize,
 }
 
 
@@ -261,7 +265,25 @@ impl<'a> Interp<'a> {
             field_order,
             consts,
             fuel,
+            recursion_depth: 0,
         })
+    }
+
+
+    fn enter_recursion(&mut self) -> Result<(), Trap> {
+        if self.recursion_depth >= MAX_RECURSION_DEPTH {
+            return Err(Trap::new(
+                "E-INTERP-RECURSION-LIMIT",
+                format!("解释执行超过最大递归深度上限 ({MAX_RECURSION_DEPTH})"),
+            ));
+        }
+        self.recursion_depth += 1;
+        Ok(())
+    }
+
+
+    fn leave_recursion(&mut self) {
+        self.recursion_depth = self.recursion_depth.saturating_sub(1);
     }
 
 
@@ -278,6 +300,14 @@ impl<'a> Interp<'a> {
 
 
     fn call(&mut self, name: &str, args: &[Value], env: &mut Env) -> Result<Value, Trap> {
+        self.enter_recursion()?;
+        let res = self.call_inner(name, args, env);
+        self.leave_recursion();
+        res
+    }
+
+
+    fn call_inner(&mut self, name: &str, args: &[Value], env: &mut Env) -> Result<Value, Trap> {
         self.burn(1)?;
         if matches!(name, "reject" | "abort" | "halt" | "fail") {
             let code = match args.first() {
@@ -307,10 +337,11 @@ impl<'a> Interp<'a> {
             ));
         }
         let depth = env.len();
-        env.push(BTreeMap::new());
+        let mut frame = BTreeMap::new();
         for ((pname, _), value) in fd.params.iter().zip(args.iter()) {
-            env.last_mut().expect("scope").insert(pname.clone(), value.clone());
+            frame.insert(pname.clone(), value.clone());
         }
+        env.push(frame);
         let result = self.eval_block(&fd.body, env, &[]);
         env.truncate(depth);
         match result {
@@ -330,11 +361,27 @@ impl<'a> Interp<'a> {
         env: &mut Env,
         invariant_params: &[(String, Value)],
     ) -> Flow {
-        let depth = env.len();
-        env.push(BTreeMap::new());
-        for (k, v) in invariant_params {
-            env.last_mut().expect("scope").insert(k.clone(), v.clone());
+        if let Err(t) = self.enter_recursion() {
+            return Flow::Trap(t);
         }
+        let flow = self.eval_block_inner(block, env, invariant_params);
+        self.leave_recursion();
+        flow
+    }
+
+
+    fn eval_block_inner(
+        &mut self,
+        block: &HirBlock,
+        env: &mut Env,
+        invariant_params: &[(String, Value)],
+    ) -> Flow {
+        let depth = env.len();
+        let mut frame = BTreeMap::new();
+        for (k, v) in invariant_params {
+            frame.insert(k.clone(), v.clone());
+        }
+        env.push(frame);
         let mut last = Value::Unit;
         let total = block.stmts.len();
         for (idx, stmt) in block.stmts.iter().enumerate() {
@@ -373,7 +420,7 @@ impl<'a> Interp<'a> {
                     Err(Flow::Trap(t)) => return Flow::Trap(t),
                     Err(other) => return other,
                 };
-                if let Err(t) = bind_pattern(pattern, &v, env) {
+                if let Err(t) = bind_pattern(pattern, &v, env, 0) {
                     return Flow::Trap(t);
                 }
                 Flow::Val(Value::Unit)
@@ -474,8 +521,9 @@ impl<'a> Interp<'a> {
                 return Flow::Trap(t);
             }
             let depth = env.len();
-            env.push(BTreeMap::new());
-            env.last_mut().expect("scope").insert(var.to_string(), element);
+            let mut frame = BTreeMap::new();
+            frame.insert(var.to_string(), element);
+            env.push(frame);
             let flow = self.eval_block(body, env, invariant_params);
             env.truncate(depth);
             match flow {
@@ -571,6 +619,16 @@ impl<'a> Interp<'a> {
 
 
     fn eval_expr(&mut self, expr: &HirExpr, env: &mut Env) -> Result<Value, Flow> {
+        if let Err(t) = self.enter_recursion() {
+            return Err(Flow::Trap(t));
+        }
+        let res = self.eval_expr_inner(expr, env);
+        self.leave_recursion();
+        res
+    }
+
+
+    fn eval_expr_inner(&mut self, expr: &HirExpr, env: &mut Env) -> Result<Value, Flow> {
         if let Err(t) = self.burn(1) {
             return Err(Flow::Trap(t));
         }
@@ -729,7 +787,7 @@ impl<'a> Interp<'a> {
                 for arm in arms {
                     let depth = env.len();
                     env.push(BTreeMap::new());
-                    let matched = match_pattern(&arm.pattern, &subject, env);
+                    let matched = match_pattern(&arm.pattern, &subject, env, 0);
                     match matched {
                         Ok(true) => {
                             let flow = self.eval_block(&arm.body, env, &[]);
@@ -801,13 +859,19 @@ impl<'a> Interp<'a> {
                     )));
                 }
                 let ord = l.cmp_total(&r);
-                Ok(Value::Bool(match op {
+                let result = match op {
                     BinaryOp::Lt => ord == Ordering::Less,
                     BinaryOp::Le => ord != Ordering::Greater,
                     BinaryOp::Gt => ord == Ordering::Greater,
                     BinaryOp::Ge => ord != Ordering::Less,
-                    _ => unreachable!(),
-                }))
+                    other => {
+                        return Err(Flow::Trap(Trap::new(
+                            "E-INTERP-COMPARE-OP",
+                            format!("非比较运算符 `{other:?}`"),
+                        )));
+                    }
+                };
+                Ok(Value::Bool(result))
             }
             BinaryOp::Range | BinaryOp::RangeInclusive => Err(Flow::Trap(Trap::new(
                 "E-INTERP-RANGE-AS-VALUE",
@@ -816,7 +880,10 @@ impl<'a> Interp<'a> {
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
                 arith(op, l, r).map_err(Flow::Trap)
             }
-            BinaryOp::And | BinaryOp::Or => unreachable!("短路已在前面处理"),
+            BinaryOp::And | BinaryOp::Or => Err(Flow::Trap(Trap::new(
+                "E-INTERP-LOGIC-OP",
+                "逻辑短路运算符不应到达非短路分支",
+            ))),
         }
     }
 }
@@ -841,7 +908,12 @@ fn arith(op: BinaryOp, l: Value, r: Value) -> Result<Value, Trap> {
                     }
                     a.checked_rem(b)
                 }
-                _ => unreachable!(),
+                other => {
+                    return Err(Trap::new(
+                        "E-INTERP-ARITH-OP",
+                        format!("非算术运算符 `{other:?}`"),
+                    ));
+                }
             };
             out.map(Value::Int)
                 .ok_or_else(|| Trap::new("E-VM-OVERFLOW", format!("`{op:?}` 溢出 `i64`")))
@@ -1005,15 +1077,33 @@ fn lookup(env: &Env, name: &str) -> Option<Value> {
 }
 
 
-fn bind_pattern(pattern: &HirPattern, value: &Value, env: &mut Env) -> Result<(), Trap> {
+fn insert_current_scope(env: &mut Env, name: String, value: Value) -> Result<(), Trap> {
+    let Some(scope) = env.last_mut() else {
+        return Err(Trap::new(
+            "E-INTERP-EMPTY-SCOPE",
+            "求值环境缺少活动作用域",
+        ));
+    };
+    scope.insert(name, value);
+    Ok(())
+}
+
+
+fn bind_pattern(
+    pattern: &HirPattern,
+    value: &Value,
+    env: &mut Env,
+    depth: usize,
+) -> Result<(), Trap> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return Err(Trap::new(
+            "E-INTERP-RECURSION-LIMIT",
+            format!("模式绑定超过最大递归深度上限 ({MAX_RECURSION_DEPTH})"),
+        ));
+    }
     match pattern {
         HirPattern::Wildcard => Ok(()),
-        HirPattern::Ident(name) => {
-            env.last_mut()
-                .expect("scope")
-                .insert(name.clone(), value.clone());
-            Ok(())
-        }
+        HirPattern::Ident(name) => insert_current_scope(env, name.clone(), value.clone()),
         HirPattern::Literal(_) => Ok(()),
         HirPattern::Construct { name, fields } => {
             let Value::Record(type_name, actual) = value else {
@@ -1036,12 +1126,8 @@ fn bind_pattern(pattern: &HirPattern, value: &Value, env: &mut Env) -> Result<()
                     ));
                 };
                 match sub {
-                    Some(p) => bind_pattern(p, field_value, env)?,
-                    None => {
-                        env.last_mut()
-                            .expect("scope")
-                            .insert(field.clone(), field_value.clone());
-                    }
+                    Some(p) => bind_pattern(p, field_value, env, depth + 1)?,
+                    None => insert_current_scope(env, field.clone(), field_value.clone())?,
                 }
             }
             Ok(())
@@ -1050,13 +1136,22 @@ fn bind_pattern(pattern: &HirPattern, value: &Value, env: &mut Env) -> Result<()
 }
 
 
-fn match_pattern(pattern: &HirPattern, value: &Value, env: &mut Env) -> Result<bool, Trap> {
+fn match_pattern(
+    pattern: &HirPattern,
+    value: &Value,
+    env: &mut Env,
+    depth: usize,
+) -> Result<bool, Trap> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return Err(Trap::new(
+            "E-INTERP-RECURSION-LIMIT",
+            format!("模式匹配超过最大递归深度上限 ({MAX_RECURSION_DEPTH})"),
+        ));
+    }
     match pattern {
         HirPattern::Wildcard => Ok(true),
         HirPattern::Ident(name) => {
-            env.last_mut()
-                .expect("scope")
-                .insert(name.clone(), value.clone());
+            insert_current_scope(env, name.clone(), value.clone())?;
             Ok(true)
         }
         HirPattern::Literal(lit) => Ok(literal_value(lit)? == *value),
@@ -1073,15 +1168,11 @@ fn match_pattern(pattern: &HirPattern, value: &Value, env: &mut Env) -> Result<b
                 };
                 match sub {
                     Some(p) => {
-                        if !match_pattern(p, field_value, env)? {
+                        if !match_pattern(p, field_value, env, depth + 1)? {
                             return Ok(false);
                         }
                     }
-                    None => {
-                        env.last_mut()
-                            .expect("scope")
-                            .insert(field.clone(), field_value.clone());
-                    }
+                    None => insert_current_scope(env, field.clone(), field_value.clone())?,
                 }
             }
             Ok(true)
@@ -1097,16 +1188,27 @@ enum Seg {
 }
 
 
-fn decompose(expr: &HirExpr, env: &mut Env, out: &mut Vec<Seg>) -> Result<String, Trap> {
+fn decompose(
+    expr: &HirExpr,
+    env: &mut Env,
+    out: &mut Vec<Seg>,
+    depth: usize,
+) -> Result<String, Trap> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return Err(Trap::new(
+            "E-INTERP-RECURSION-LIMIT",
+            format!("赋值路径解析超过最大递归深度上限 ({MAX_RECURSION_DEPTH})"),
+        ));
+    }
     match &expr.kind {
         HirExprKind::Var(name) => Ok(name.clone()),
         HirExprKind::FieldAccess { receiver, field } => {
-            let root = decompose(receiver, env, out)?;
+            let root = decompose(receiver, env, out, depth + 1)?;
             out.push(Seg::Field(field.clone()));
             Ok(root)
         }
         HirExprKind::Index { target, index } => {
-            let root = decompose(target, env, out)?;
+            let root = decompose(target, env, out, depth + 1)?;
             let idx = match &index.kind {
                 HirExprKind::Literal(lit) => literal_value(lit)?,
                 HirExprKind::Var(name) => lookup(env, name).ok_or_else(|| {
@@ -1137,14 +1239,13 @@ fn assign_place(
     env: &mut Env,
 ) -> Result<(), Trap> {
     let mut segs = Vec::new();
-    let root = decompose(target, env, &mut segs)?;
-    let Some(scope_idx) = (0..env.len()).rev().find(|i| env[*i].contains_key(&root)) else {
+    let root = decompose(target, env, &mut segs, 0)?;
+    let Some(slot) = env.iter_mut().rev().find_map(|scope| scope.get_mut(&root)) else {
         return Err(Trap::new(
             "E-INTERP-UNBOUND-VAR",
             format!("赋值目标根变量 `{root}` 不存在"),
         ));
     };
-    let slot = env[scope_idx].get_mut(&root).expect("root exists");
     let leaf = navigate(slot, &segs)?;
     match op {
         TransitionOp::Assign => *leaf = value,

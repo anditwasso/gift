@@ -1022,7 +1022,9 @@ impl Parser {
                     break;
                 }
             }
-            let consumed = self.next().unwrap();
+            let Some(consumed) = self.next() else {
+                break;
+            };
             match &consumed {
                 TokenKind::LAngle => angle_depth += 1,
                 TokenKind::RAngle => angle_depth = angle_depth.saturating_sub(1),
@@ -1056,7 +1058,10 @@ impl Parser {
             {
                 break;
             }
-            match self.next().unwrap() {
+            let Some(consumed) = self.next() else {
+                break;
+            };
+            match consumed {
                 TokenKind::LParen => paren_depth += 1,
                 TokenKind::RParen => paren_depth = paren_depth.saturating_sub(1),
                 TokenKind::LBrace => brace_depth += 1,
@@ -1078,7 +1083,9 @@ impl Parser {
             if tok == &TokenKind::RBrace {
                 break;
             }
-            let consumed = self.next().unwrap();
+            let Some(consumed) = self.next() else {
+                break;
+            };
             parts.push(token_to_text(&consumed));
         }
         parts.join(" ")
@@ -1090,7 +1097,9 @@ impl Parser {
             if tok == &TokenKind::LBrace || tok == &TokenKind::Semi || tok == &TokenKind::RBrace {
                 break;
             }
-            let consumed = self.next().unwrap();
+            let Some(consumed) = self.next() else {
+                break;
+            };
             parts.push(token_to_text(&consumed));
         }
         parts.join(" ")

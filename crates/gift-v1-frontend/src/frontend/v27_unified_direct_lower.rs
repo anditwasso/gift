@@ -31,6 +31,9 @@ use crate::v27_unified_lexer::{Span, Visibility, visibility_of};
 
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// Hard recursion depth limit to prevent stack overflow on deeply nested CST/HIR trees.
+pub const MAX_RECURSION_DEPTH: usize = 128;
+
 pub struct LowerDiagnostic {
     pub code: &'static str,
     pub message: String,
@@ -363,6 +366,19 @@ pub enum HirPattern {
 }
 
 
+/// Fallibly lowers a Gift P-1 CST to HIR, returning `Err` if recursion depth or lowering diagnostics occur.
+pub fn try_lower_program(program: &CstProgram) -> Result<HirModule, Vec<LowerDiagnostic>> {
+    let module = lower_program(program);
+    if module
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "E-LOW-RECURSION-LIMIT")
+    {
+        return Err(module.diagnostics);
+    }
+    Ok(module)
+}
+
 /// Directly lowers a Gift P-1 CST to HIR.
 pub fn lower_program(program: &CstProgram) -> HirModule {
     let mut lowerer = DirectLowerer::new();
@@ -417,13 +433,13 @@ fn unknown_type_names(module: &HirModule) -> BTreeSet<String> {
                     found.insert(name.clone());
                 }
                 for a in args {
-                    walk_ty(a, &declared, found);
+                    walk_ty(a, &declared, found, 1);
                 }
             }
-            HirType::List(t) | HirType::Set(t) => walk_ty(t, &declared, found),
+            HirType::List(t) | HirType::Set(t) => walk_ty(t, &declared, found, 1),
             HirType::Map(k, v) => {
-                walk_ty(k, &declared, found);
-                walk_ty(v, &declared, found);
+                walk_ty(k, &declared, found, 1);
+                walk_ty(v, &declared, found, 1);
             }
             _ => {}
         }
@@ -469,20 +485,28 @@ fn unknown_type_names(module: &HirModule) -> BTreeSet<String> {
 }
 
 
-fn walk_ty(ty: &HirType, declared: &BTreeSet<String>, found: &mut BTreeSet<String>) {
+fn walk_ty(
+    ty: &HirType,
+    declared: &BTreeSet<String>,
+    found: &mut BTreeSet<String>,
+    depth: usize,
+) {
+    if depth >= MAX_RECURSION_DEPTH {
+        return;
+    }
     match ty {
         HirType::Named(name, args) => {
             if !declared.contains(name) {
                 found.insert(name.clone());
             }
             for a in args {
-                walk_ty(a, declared, found);
+                walk_ty(a, declared, found, depth + 1);
             }
         }
-        HirType::List(t) | HirType::Set(t) => walk_ty(t, declared, found),
+        HirType::List(t) | HirType::Set(t) => walk_ty(t, declared, found, depth + 1),
         HirType::Map(k, v) => {
-            walk_ty(k, declared, found);
-            walk_ty(v, declared, found);
+            walk_ty(k, declared, found, depth + 1);
+            walk_ty(v, declared, found, depth + 1);
         }
         _ => {}
     }
@@ -496,6 +520,7 @@ struct DirectLowerer {
     unit_field_order: BTreeMap<String, Vec<String>>,
     scopes: Vec<BTreeMap<String, HirType>>,
     loop_depth: u32,
+    recursion_depth: usize,
     diagnostics: Vec<LowerDiagnostic>,
 }
 
@@ -513,8 +538,28 @@ impl DirectLowerer {
             unit_field_order: BTreeMap::new(),
             scopes: vec![BTreeMap::new()],
             loop_depth: 0,
+            recursion_depth: 0,
             diagnostics: Vec::new(),
         }
+    }
+
+    fn enter_recursion(&mut self, span: Span) -> Result<(), ()> {
+        if self.recursion_depth >= MAX_RECURSION_DEPTH {
+            self.diagnostics.push(LowerDiagnostic {
+                code: "E-LOW-RECURSION-LIMIT",
+                message: format!(
+                    "maximum lowering recursion depth ({MAX_RECURSION_DEPTH}) exceeded"
+                ),
+                span,
+            });
+            return Err(());
+        }
+        self.recursion_depth += 1;
+        Ok(())
+    }
+
+    fn leave_recursion(&mut self) {
+        self.recursion_depth = self.recursion_depth.saturating_sub(1);
     }
 
 
@@ -608,12 +653,21 @@ impl DirectLowerer {
 
 
     fn lower_type(ty: &CstType) -> HirType {
+        Self::lower_type_depth(ty, 0)
+    }
+
+    fn lower_type_depth(ty: &CstType, depth: usize) -> HirType {
+        if depth >= MAX_RECURSION_DEPTH {
+            return HirType::Unknown;
+        }
         match ty {
             CstType::Unit(_) => HirType::Unit,
-            CstType::List { elem, .. } => HirType::List(Box::new(Self::lower_type(elem))),
+            CstType::List { elem, .. } => {
+                HirType::List(Box::new(Self::lower_type_depth(elem, depth + 1)))
+            }
             CstType::Map { key, val, .. } => HirType::Map(
-                Box::new(Self::lower_type(key)),
-                Box::new(Self::lower_type(val)),
+                Box::new(Self::lower_type_depth(key, depth + 1)),
+                Box::new(Self::lower_type_depth(val, depth + 1)),
             ),
             CstType::Named { name, args, .. } => match name.as_str() {
                 "Unit" => HirType::Unit,
@@ -623,13 +677,22 @@ impl DirectLowerer {
                 "Float" => HirType::Float,
                 "Str" => HirType::Str,
                 "Duration" => HirType::Duration,
-                "List" if args.len() == 1 => HirType::List(Box::new(Self::lower_type(&args[0]))),
-                "Set" if args.len() == 1 => HirType::Set(Box::new(Self::lower_type(&args[0]))),
+                "List" if args.len() == 1 => {
+                    HirType::List(Box::new(Self::lower_type_depth(&args[0], depth + 1)))
+                }
+                "Set" if args.len() == 1 => {
+                    HirType::Set(Box::new(Self::lower_type_depth(&args[0], depth + 1)))
+                }
                 "Map" if args.len() == 2 => HirType::Map(
-                    Box::new(Self::lower_type(&args[0])),
-                    Box::new(Self::lower_type(&args[1])),
+                    Box::new(Self::lower_type_depth(&args[0], depth + 1)),
+                    Box::new(Self::lower_type_depth(&args[1], depth + 1)),
                 ),
-                _ => HirType::Named(name.clone(), args.iter().map(Self::lower_type).collect()),
+                _ => HirType::Named(
+                    name.clone(),
+                    args.iter()
+                        .map(|a| Self::lower_type_depth(a, depth + 1))
+                        .collect(),
+                ),
             },
         }
     }
@@ -758,6 +821,18 @@ impl DirectLowerer {
 
 
     fn lower_block(&mut self, block: &Block) -> HirBlock {
+        if self.enter_recursion(block.span).is_err() {
+            return HirBlock {
+                stmts: Vec::new(),
+                ty: HirType::Unknown,
+            };
+        }
+        let out = self.lower_block_inner(block);
+        self.leave_recursion();
+        out
+    }
+
+    fn lower_block_inner(&mut self, block: &Block) -> HirBlock {
         self.push_scope();
         let mut stmts = Vec::with_capacity(block.stmts.len());
         let mut block_ty = HirType::Unit;
@@ -945,6 +1020,18 @@ impl DirectLowerer {
 
 
     fn lower_when(&mut self, w: &WhenExpr) -> HirExpr {
+        if self.enter_recursion(w.span).is_err() {
+            return HirExpr {
+                kind: HirExprKind::Wildcard,
+                ty: HirType::Unknown,
+            };
+        }
+        let out = self.lower_when_inner(w);
+        self.leave_recursion();
+        out
+    }
+
+    fn lower_when_inner(&mut self, w: &WhenExpr) -> HirExpr {
         let cond = self.lower_expr(&w.cond);
         let then_block = self.lower_block(&w.then_block);
         let (else_block, ty) = match &w.else_branch {
@@ -1019,6 +1106,18 @@ impl DirectLowerer {
 
 
     fn lower_match(&mut self, m: &MatchExpr) -> HirExpr {
+        if self.enter_recursion(m.span).is_err() {
+            return HirExpr {
+                kind: HirExprKind::Wildcard,
+                ty: HirType::Unknown,
+            };
+        }
+        let out = self.lower_match_inner(m);
+        self.leave_recursion();
+        out
+    }
+
+    fn lower_match_inner(&mut self, m: &MatchExpr) -> HirExpr {
         let scrutinee = self.lower_expr(&m.scrutinee);
         let mut arms = Vec::with_capacity(m.arms.len());
         let mut result_ty = HirType::Never;
@@ -1060,6 +1159,15 @@ impl DirectLowerer {
 
 
     fn lower_pattern(&mut self, pat: &Pattern, expected_ty: &HirType) -> HirPattern {
+        if self.enter_recursion(Span::new(0, 0, 0, 0)).is_err() {
+            return HirPattern::Wildcard;
+        }
+        let out = self.lower_pattern_inner(pat, expected_ty);
+        self.leave_recursion();
+        out
+    }
+
+    fn lower_pattern_inner(&mut self, pat: &Pattern, expected_ty: &HirType) -> HirPattern {
         match pat {
             Pattern::Wildcard(_) => HirPattern::Wildcard,
             Pattern::Literal(l, _) => HirPattern::Literal(l.clone()),
@@ -1097,6 +1205,18 @@ impl DirectLowerer {
 
 
     fn lower_expr(&mut self, expr: &Expr) -> HirExpr {
+        if self.enter_recursion(expr.span()).is_err() {
+            return HirExpr {
+                kind: HirExprKind::Wildcard,
+                ty: HirType::Unknown,
+            };
+        }
+        let out = self.lower_expr_inner(expr);
+        self.leave_recursion();
+        out
+    }
+
+    fn lower_expr_inner(&mut self, expr: &Expr) -> HirExpr {
         match expr {
             Expr::Literal(lit, _) => {
                 let ty = match lit {
@@ -2661,6 +2781,13 @@ fn find_top_level_colon(s: &str) -> Option<usize> {
 
 /// Parses P-1 type text into a `HirType`.
 fn parse_hir_type_str(raw: &str) -> HirType {
+    parse_hir_type_str_depth(raw, 0)
+}
+
+fn parse_hir_type_str_depth(raw: &str, depth: usize) -> HirType {
+    if depth >= MAX_RECURSION_DEPTH {
+        return HirType::Unknown;
+    }
     let s = raw.trim();
     if s.is_empty() || s == "()" || s == "Unit" {
         return HirType::Unit;
@@ -2670,18 +2797,18 @@ fn parse_hir_type_str(raw: &str) -> HirType {
     }
     if let Some(inner) = s.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
         if let Some(colon_idx) = find_top_level_colon(inner) {
-            let k = parse_hir_type_str(&inner[..colon_idx]);
-            let v = parse_hir_type_str(&inner[colon_idx + 1..]);
+            let k = parse_hir_type_str_depth(&inner[..colon_idx], depth + 1);
+            let v = parse_hir_type_str_depth(&inner[colon_idx + 1..], depth + 1);
             return HirType::Map(Box::new(k), Box::new(v));
         }
-        return HirType::List(Box::new(parse_hir_type_str(inner)));
+        return HirType::List(Box::new(parse_hir_type_str_depth(inner, depth + 1)));
     }
     if let (Some(lt), Some(gt)) = (s.find('<'), s.rfind('>')) {
         if lt < gt {
             let base = s[..lt].trim();
             let args: Vec<HirType> = split_top_level_args(&s[lt + 1..gt])
                 .into_iter()
-                .map(parse_hir_type_str)
+                .map(|arg| parse_hir_type_str_depth(arg, depth + 1))
                 .collect();
             return match base {
                 "List" if args.len() == 1 => HirType::List(Box::new(args[0].clone())),
@@ -2705,14 +2832,21 @@ fn parse_hir_type_str(raw: &str) -> HirType {
 
 /// Parses P-1 type text into a canonical `crate::Type`.
 fn parse_core_type_str(raw: &str) -> crate::Type {
+    parse_core_type_str_depth(raw, 0)
+}
+
+fn parse_core_type_str_depth(raw: &str, depth: usize) -> crate::Type {
+    if depth >= MAX_RECURSION_DEPTH {
+        return crate::Type::Named("Unit".to_string());
+    }
     let s = raw.trim();
     if s.is_empty() || s == "()" || s == "Unit" {
         return crate::Type::Named("Unit".to_string());
     }
     if let Some(inner) = s.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
         if let Some(colon_idx) = find_top_level_colon(inner) {
-            let k = parse_core_type_str(&inner[..colon_idx]);
-            let v = parse_core_type_str(&inner[colon_idx + 1..]);
+            let k = parse_core_type_str_depth(&inner[..colon_idx], depth + 1);
+            let v = parse_core_type_str_depth(&inner[colon_idx + 1..], depth + 1);
             return crate::Type::Generic {
                 name: "BTreeMap".to_string(),
                 args: vec![k, v],
@@ -2720,7 +2854,7 @@ fn parse_core_type_str(raw: &str) -> crate::Type {
         }
         return crate::Type::Generic {
             name: "Vec".to_string(),
-            args: vec![parse_core_type_str(inner)],
+            args: vec![parse_core_type_str_depth(inner, depth + 1)],
         };
     }
     if let (Some(lt), Some(gt)) = (s.find('<'), s.rfind('>')) {
@@ -2728,7 +2862,7 @@ fn parse_core_type_str(raw: &str) -> crate::Type {
             let base = s[..lt].trim();
             let args: Vec<crate::Type> = split_top_level_args(&s[lt + 1..gt])
                 .into_iter()
-                .map(parse_core_type_str)
+                .map(|arg| parse_core_type_str_depth(arg, depth + 1))
                 .collect();
             return crate::Type::Generic {
                 name: base.to_string(),
@@ -2752,25 +2886,41 @@ fn to_core_span(span: Span) -> crate::Span {
     )
 }
 
-fn lower_cst_type_to_core(ty: &CstType) -> crate::Type {
+fn recursion_limit_err() -> String {
+    format!(
+        "[E-LOW-RECURSION-LIMIT] maximum lowering recursion depth ({MAX_RECURSION_DEPTH}) exceeded"
+    )
+}
+
+fn lower_cst_type_to_core(ty: &CstType, depth: usize) -> Result<crate::Type, String> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return Err(recursion_limit_err());
+    }
     match ty {
-        CstType::Unit(_) => crate::Type::Named("Unit".to_string()),
-        CstType::List { elem, .. } => crate::Type::Generic {
+        CstType::Unit(_) => Ok(crate::Type::Named("Unit".to_string())),
+        CstType::List { elem, .. } => Ok(crate::Type::Generic {
             name: "Vec".to_string(),
-            args: vec![lower_cst_type_to_core(elem)],
-        },
-        CstType::Map { key, val, .. } => crate::Type::Generic {
+            args: vec![lower_cst_type_to_core(elem, depth + 1)?],
+        }),
+        CstType::Map { key, val, .. } => Ok(crate::Type::Generic {
             name: "BTreeMap".to_string(),
-            args: vec![lower_cst_type_to_core(key), lower_cst_type_to_core(val)],
-        },
+            args: vec![
+                lower_cst_type_to_core(key, depth + 1)?,
+                lower_cst_type_to_core(val, depth + 1)?,
+            ],
+        }),
         CstType::Named { name, args, .. } => {
             if args.is_empty() {
-                parse_core_type_str(name)
+                Ok(parse_core_type_str(name))
             } else {
-                crate::Type::Generic {
-                    name: name.clone(),
-                    args: args.iter().map(lower_cst_type_to_core).collect(),
+                let mut lowered_args = Vec::with_capacity(args.len());
+                for arg in args {
+                    lowered_args.push(lower_cst_type_to_core(arg, depth + 1)?);
                 }
+                Ok(crate::Type::Generic {
+                    name: name.clone(),
+                    args: lowered_args,
+                })
             }
         }
     }
@@ -2809,13 +2959,21 @@ fn lower_cst_literal_to_core(lit: &Literal) -> crate::Expr {
     }
 }
 
-fn lower_cst_when_to_core(w: &WhenExpr) -> crate::Expr {
-    let cond = Box::new(lower_cst_expr_to_core(&w.cond));
-    let then_expr = Box::new(crate::Expr::Block(lower_cst_block_to_core(&w.then_block)));
+fn lower_cst_when_to_core(w: &WhenExpr, depth: usize) -> Result<crate::Expr, String> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return Err(recursion_limit_err());
+    }
+    let cond = Box::new(lower_cst_expr_to_core(&w.cond, depth + 1)?);
+    let then_expr = Box::new(crate::Expr::Block(lower_cst_block_to_core(
+        &w.then_block,
+        depth + 1,
+    )?));
     let else_expr = match &w.else_branch {
         Some(branch) => match branch.as_ref() {
-            ElseBranch::ElseBlock(b) => Box::new(crate::Expr::Block(lower_cst_block_to_core(b))),
-            ElseBranch::ElseWhen(nested) => Box::new(lower_cst_when_to_core(nested)),
+            ElseBranch::ElseBlock(b) => {
+                Box::new(crate::Expr::Block(lower_cst_block_to_core(b, depth + 1)?))
+            }
+            ElseBranch::ElseWhen(nested) => Box::new(lower_cst_when_to_core(nested, depth + 1)?),
         },
         None => Box::new(crate::Expr::Block(crate::Block {
             stmts: Vec::new(),
@@ -2823,72 +2981,81 @@ fn lower_cst_when_to_core(w: &WhenExpr) -> crate::Expr {
             span: to_core_span(w.span),
         })),
     };
-    crate::Expr::If {
+    Ok(crate::Expr::If {
         cond,
         then_expr,
         else_expr,
+    })
+}
+
+fn lower_cst_match_to_core(m: &MatchExpr, depth: usize) -> Result<crate::Expr, String> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return Err(recursion_limit_err());
     }
+    let scrutinee = Box::new(lower_cst_expr_to_core(&m.scrutinee, depth + 1)?);
+    let mut arms = Vec::with_capacity(m.arms.len());
+    for arm in &m.arms {
+        let (enum_name, variant) = match &arm.pattern {
+            Pattern::Construct { name, .. } => ("_".to_string(), name.clone()),
+            Pattern::Ident(name, _) => ("_".to_string(), name.clone()),
+            Pattern::Wildcard(_) => ("_".to_string(), "_".to_string()),
+            Pattern::Literal(lit, _) => ("_".to_string(), format!("{lit:?}")),
+        };
+        let body = match &arm.body {
+            MatchArmBody::Block(b) => crate::Expr::Block(lower_cst_block_to_core(b, depth + 1)?),
+            MatchArmBody::Expr(e) => lower_cst_expr_to_core(e, depth + 1)?,
+        };
+        arms.push(crate::MatchArm {
+            enum_name,
+            variant,
+            body,
+            span: to_core_span(arm.span),
+        });
+    }
+    Ok(crate::Expr::Match { scrutinee, arms })
 }
 
-fn lower_cst_match_to_core(m: &MatchExpr) -> crate::Expr {
-    let scrutinee = Box::new(lower_cst_expr_to_core(&m.scrutinee));
-    let arms = m
-        .arms
-        .iter()
-        .map(|arm| {
-            let (enum_name, variant) = match &arm.pattern {
-                Pattern::Construct { name, .. } => ("_".to_string(), name.clone()),
-                Pattern::Ident(name, _) => ("_".to_string(), name.clone()),
-                Pattern::Wildcard(_) => ("_".to_string(), "_".to_string()),
-                Pattern::Literal(lit, _) => ("_".to_string(), format!("{lit:?}")),
-            };
-            let body = match &arm.body {
-                MatchArmBody::Block(b) => crate::Expr::Block(lower_cst_block_to_core(b)),
-                MatchArmBody::Expr(e) => lower_cst_expr_to_core(e),
-            };
-            crate::MatchArm {
-                enum_name,
-                variant,
-                body,
-                span: to_core_span(arm.span),
-            }
-        })
-        .collect();
-    crate::Expr::Match { scrutinee, arms }
+fn lower_cst_call_args_to_core(
+    args: &[CallArg],
+    depth: usize,
+) -> Result<Vec<crate::Expr>, String> {
+    let mut out = Vec::with_capacity(args.len());
+    for arg in args {
+        let e = match arg {
+            CallArg::Positional(e) => lower_cst_expr_to_core(e, depth + 1)?,
+            CallArg::Named { value, .. } => lower_cst_expr_to_core(value, depth + 1)?,
+        };
+        out.push(e);
+    }
+    Ok(out)
 }
 
-fn lower_cst_call_args_to_core(args: &[CallArg]) -> Vec<crate::Expr> {
-    args.iter()
-        .map(|arg| match arg {
-            CallArg::Positional(e) => lower_cst_expr_to_core(e),
-            CallArg::Named { value, .. } => lower_cst_expr_to_core(value),
-        })
-        .collect()
-}
-
-fn lower_cst_expr_to_core(expr: &Expr) -> crate::Expr {
+fn lower_cst_expr_to_core(expr: &Expr, depth: usize) -> Result<crate::Expr, String> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return Err(recursion_limit_err());
+    }
     match expr {
-        Expr::Literal(lit, _) => lower_cst_literal_to_core(lit),
-        Expr::Wildcard(_) => crate::Expr::Var("_".to_string()),
-        Expr::Ident { name, .. } => crate::Expr::Var(name.clone()),
-        Expr::Break(_) => crate::Expr::Call {
+        Expr::Literal(lit, _) => Ok(lower_cst_literal_to_core(lit)),
+        Expr::Wildcard(_) => Ok(crate::Expr::Var("_".to_string())),
+        Expr::Ident { name, .. } => Ok(crate::Expr::Var(name.clone())),
+        Expr::Break(_) => Ok(crate::Expr::Call {
             name: "break".to_string(),
             args: Vec::new(),
-        },
-        Expr::Continue(_) => crate::Expr::Call {
+        }),
+        Expr::Continue(_) => Ok(crate::Expr::Call {
             name: "continue".to_string(),
             args: Vec::new(),
-        },
+        }),
         Expr::Unary { op, expr, .. } => {
-            let inner = Box::new(lower_cst_expr_to_core(expr));
-            match op {
+            let inner = Box::new(lower_cst_expr_to_core(expr, depth + 1)?);
+            Ok(match op {
                 UnaryOp::Not => crate::Expr::UnaryNot(inner),
                 UnaryOp::Neg => crate::Expr::UnaryNeg(inner),
-            }
+            })
         }
         Expr::Binary { op, lhs, rhs, .. } => {
-            let l = lower_cst_expr_to_core(lhs);
-            let r = lower_cst_expr_to_core(rhs);
+            let l = lower_cst_expr_to_core(lhs, depth + 1)?;
+            let r = lower_cst_expr_to_core(rhs, depth + 1)?;
             let mapped = match op {
                 BinaryOp::Add => Some(crate::BinOp::Add),
                 BinaryOp::Sub => Some(crate::BinOp::Sub),
@@ -2905,7 +3072,7 @@ fn lower_cst_expr_to_core(expr: &Expr) -> crate::Expr {
                 BinaryOp::Or => Some(crate::BinOp::Or),
                 BinaryOp::Range | BinaryOp::RangeInclusive => None,
             };
-            match mapped {
+            Ok(match mapped {
                 Some(bin_op) => crate::Expr::BinOp {
                     op: bin_op,
                     lhs: Box::new(l),
@@ -2919,29 +3086,31 @@ fn lower_cst_expr_to_core(expr: &Expr) -> crate::Expr {
                     },
                     args: vec![l, r],
                 },
-            }
+            })
         }
-        Expr::Call { callee, args, .. } => crate::Expr::Call {
+        Expr::Call { callee, args, .. } => Ok(crate::Expr::Call {
             name: callee.clone(),
-            args: lower_cst_call_args_to_core(args),
-        },
+            args: lower_cst_call_args_to_core(args, depth)?,
+        }),
         Expr::Construct {
             type_name, args, ..
         } => {
-            let fields = args
-                .iter()
-                .enumerate()
-                .map(|(i, arg)| match arg {
+            let mut fields = Vec::with_capacity(args.len());
+            for (i, arg) in args.iter().enumerate() {
+                let entry = match arg {
                     CallArg::Named { name, value, .. } => {
-                        (name.clone(), lower_cst_expr_to_core(value))
+                        (name.clone(), lower_cst_expr_to_core(value, depth + 1)?)
                     }
-                    CallArg::Positional(value) => (format!("_{i}"), lower_cst_expr_to_core(value)),
-                })
-                .collect();
-            crate::Expr::RecordLit {
+                    CallArg::Positional(value) => {
+                        (format!("_{i}"), lower_cst_expr_to_core(value, depth + 1)?)
+                    }
+                };
+                fields.push(entry);
+            }
+            Ok(crate::Expr::RecordLit {
                 type_name: type_name.clone(),
                 fields,
-            }
+            })
         }
         Expr::MethodCall {
             receiver,
@@ -2950,19 +3119,19 @@ fn lower_cst_expr_to_core(expr: &Expr) -> crate::Expr {
             ..
         } => {
             let mut full_args = Vec::with_capacity(args.len() + 1);
-            full_args.push(lower_cst_expr_to_core(receiver));
-            full_args.extend(lower_cst_call_args_to_core(args));
-            crate::Expr::Call {
+            full_args.push(lower_cst_expr_to_core(receiver, depth + 1)?);
+            full_args.extend(lower_cst_call_args_to_core(args, depth)?);
+            Ok(crate::Expr::Call {
                 name: method.clone(),
                 args: full_args,
-            }
+            })
         }
         Expr::FieldAccess {
             receiver, field, ..
-        } => crate::Expr::FieldAccess {
-            target: Box::new(lower_cst_expr_to_core(receiver)),
+        } => Ok(crate::Expr::FieldAccess {
+            target: Box::new(lower_cst_expr_to_core(receiver, depth + 1)?),
             field: field.clone(),
-        },
+        }),
         Expr::Index {
             target,
             index,
@@ -2973,47 +3142,66 @@ fn lower_cst_expr_to_core(expr: &Expr) -> crate::Expr {
             let mut acc = crate::Expr::Call {
                 name: "__index".to_string(),
                 args: vec![
-                    lower_cst_expr_to_core(target),
-                    lower_cst_expr_to_core(index),
+                    lower_cst_expr_to_core(target, depth + 1)?,
+                    lower_cst_expr_to_core(index, depth + 1)?,
                 ],
             };
             for extra in extra_indices {
                 acc = crate::Expr::Call {
                     name: "__index".to_string(),
-                    args: vec![acc, lower_cst_expr_to_core(extra)],
+                    args: vec![acc, lower_cst_expr_to_core(extra, depth + 1)?],
                 };
             }
-            acc
+            Ok(acc)
         }
-        Expr::ListLit { elements, .. } => crate::Expr::Call {
-            name: "__list".to_string(),
-            args: elements.iter().map(lower_cst_expr_to_core).collect(),
-        },
-        Expr::MapLit { entries, .. } => crate::Expr::Call {
-            name: "__map".to_string(),
-            args: entries
-                .iter()
-                .flat_map(|(k, v)| [lower_cst_expr_to_core(k), lower_cst_expr_to_core(v)])
-                .collect(),
-        },
-        Expr::SetLit { elements, .. } => crate::Expr::Call {
-            name: "__set".to_string(),
-            args: elements.iter().map(lower_cst_expr_to_core).collect(),
-        },
-        Expr::When(w) => lower_cst_when_to_core(w),
-        Expr::Match(m) => lower_cst_match_to_core(m),
-        Expr::IncompleteMemberAccess { base, .. } => crate::Expr::FieldAccess {
-            target: Box::new(lower_cst_expr_to_core(base)),
+        Expr::ListLit { elements, .. } => {
+            let mut args = Vec::with_capacity(elements.len());
+            for el in elements {
+                args.push(lower_cst_expr_to_core(el, depth + 1)?);
+            }
+            Ok(crate::Expr::Call {
+                name: "__list".to_string(),
+                args,
+            })
+        }
+        Expr::MapLit { entries, .. } => {
+            let mut args = Vec::with_capacity(entries.len() * 2);
+            for (k, v) in entries {
+                args.push(lower_cst_expr_to_core(k, depth + 1)?);
+                args.push(lower_cst_expr_to_core(v, depth + 1)?);
+            }
+            Ok(crate::Expr::Call {
+                name: "__map".to_string(),
+                args,
+            })
+        }
+        Expr::SetLit { elements, .. } => {
+            let mut args = Vec::with_capacity(elements.len());
+            for el in elements {
+                args.push(lower_cst_expr_to_core(el, depth + 1)?);
+            }
+            Ok(crate::Expr::Call {
+                name: "__set".to_string(),
+                args,
+            })
+        }
+        Expr::When(w) => lower_cst_when_to_core(w, depth + 1),
+        Expr::Match(m) => lower_cst_match_to_core(m, depth + 1),
+        Expr::IncompleteMemberAccess { base, .. } => Ok(crate::Expr::FieldAccess {
+            target: Box::new(lower_cst_expr_to_core(base, depth + 1)?),
             field: String::new(),
-        },
-        Expr::IncompleteLeadingDotVariant { .. } => crate::Expr::EnumVariant {
+        }),
+        Expr::IncompleteLeadingDotVariant { .. } => Ok(crate::Expr::EnumVariant {
             enum_name: "_".to_string(),
             variant: String::new(),
-        },
+        }),
     }
 }
 
-fn lower_cst_block_to_core(block: &Block) -> crate::Block {
+fn lower_cst_block_to_core(block: &Block, depth: usize) -> Result<crate::Block, String> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return Err(recursion_limit_err());
+    }
     let mut stmts = Vec::with_capacity(block.stmts.len());
     let mut tail: Option<Box<crate::Expr>> = None;
     let total = block.stmts.len();
@@ -3026,7 +3214,7 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
                     stmts.push(crate::Stmt::Let {
                         name: n.clone(),
                         ty: None,
-                        value: lower_cst_expr_to_core(&b.value),
+                        value: lower_cst_expr_to_core(&b.value, depth + 1)?,
                         span: to_core_span(b.span),
                     });
                 }
@@ -3040,7 +3228,7 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
                         stmts.push(crate::Stmt::Let {
                             name: "_".to_string(),
                             ty: None,
-                            value: lower_cst_expr_to_core(&b.value),
+                            value: lower_cst_expr_to_core(&b.value, depth + 1)?,
                             span: to_core_span(b.span),
                         });
                     } else {
@@ -3048,7 +3236,7 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
                         stmts.push(crate::Stmt::Let {
                             name: tmp_name.clone(),
                             ty: None,
-                            value: lower_cst_expr_to_core(&b.value),
+                            value: lower_cst_expr_to_core(&b.value, depth + 1)?,
                             span: to_core_span(b.span),
                         });
                         for field in fields {
@@ -3074,7 +3262,7 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
                     stmts.push(crate::Stmt::Let {
                         name: "_".to_string(),
                         ty: None,
-                        value: lower_cst_expr_to_core(&b.value),
+                        value: lower_cst_expr_to_core(&b.value, depth + 1)?,
                         span: to_core_span(b.span),
                     });
                 }
@@ -3098,7 +3286,7 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
                     } else {
                         crate::Expr::Call {
                             name: variant_name.to_string(),
-                            args: lower_cst_call_args_to_core(variant_args),
+                            args: lower_cst_call_args_to_core(variant_args, depth)?,
                         }
                     };
                     let outcome_fail = crate::Expr::Call {
@@ -3109,7 +3297,7 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
                     stmts.push(crate::Stmt::Expr {
                         expr: crate::Expr::If {
                             cond: Box::new(crate::Expr::UnaryNot(Box::new(
-                                lower_cst_expr_to_core(cond),
+                                lower_cst_expr_to_core(cond, depth + 1)?,
                             ))),
                             then_expr: Box::new(crate::Expr::Block(crate::Block {
                                 stmts: vec![crate::Stmt::Return {
@@ -3130,11 +3318,12 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
                 } else {
                     stmts.push(crate::Stmt::Expr {
                         expr: crate::Expr::If {
-                            cond: Box::new(lower_cst_expr_to_core(cond)),
+                            cond: Box::new(lower_cst_expr_to_core(cond, depth + 1)?),
                             then_expr: Box::new(crate::Expr::BoolLit(true)),
                             else_expr: Box::new(crate::Expr::Block(lower_cst_block_to_core(
                                 else_block,
-                            ))),
+                                depth + 1,
+                            )?)),
                         },
                         span: to_core_span(*span),
                     });
@@ -3153,19 +3342,22 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
                         lhs,
                         rhs,
                         ..
-                    } => (lower_cst_expr_to_core(lhs), lower_cst_expr_to_core(rhs)),
-                    other => (crate::Expr::IntLit(0), lower_cst_expr_to_core(other)),
+                    } => (
+                        lower_cst_expr_to_core(lhs, depth + 1)?,
+                        lower_cst_expr_to_core(rhs, depth + 1)?,
+                    ),
+                    other => (crate::Expr::IntLit(0), lower_cst_expr_to_core(other, depth + 1)?),
                 };
                 stmts.push(crate::Stmt::For {
                     var: var.clone(),
                     start,
                     end,
-                    body: lower_cst_block_to_core(body),
+                    body: lower_cst_block_to_core(body, depth + 1)?,
                     span: to_core_span(*span),
                 });
             }
             Stmt::When(w) => {
-                let expr = lower_cst_when_to_core(w);
+                let expr = lower_cst_when_to_core(w, depth + 1)?;
                 if is_last {
                     tail = Some(Box::new(expr));
                 } else {
@@ -3176,7 +3368,7 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
                 }
             }
             Stmt::Match(m) => {
-                let expr = lower_cst_match_to_core(m);
+                let expr = lower_cst_match_to_core(m, depth + 1)?;
                 if is_last {
                     tail = Some(Box::new(expr));
                 } else {
@@ -3197,17 +3389,17 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
                     Expr::FieldAccess { field, .. } => field.clone(),
                     _ => "_".to_string(),
                 };
-                let rhs = lower_cst_expr_to_core(value);
+                let rhs = lower_cst_expr_to_core(value, depth + 1)?;
                 let assigned = match op {
                     TransitionOp::Assign => rhs,
                     TransitionOp::AddAssign => crate::Expr::BinOp {
                         op: crate::BinOp::Add,
-                        lhs: Box::new(lower_cst_expr_to_core(target)),
+                        lhs: Box::new(lower_cst_expr_to_core(target, depth + 1)?),
                         rhs: Box::new(rhs),
                     },
                     TransitionOp::SubAssign => crate::Expr::BinOp {
                         op: crate::BinOp::Sub,
-                        lhs: Box::new(lower_cst_expr_to_core(target)),
+                        lhs: Box::new(lower_cst_expr_to_core(target, depth + 1)?),
                         rhs: Box::new(rhs),
                     },
                 };
@@ -3218,7 +3410,7 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
                 });
             }
             Stmt::Expr(e) => {
-                let lowered = lower_cst_expr_to_core(e);
+                let lowered = lower_cst_expr_to_core(e, depth + 1)?;
                 if is_last {
                     tail = Some(Box::new(lowered));
                 } else {
@@ -3231,11 +3423,11 @@ fn lower_cst_block_to_core(block: &Block) -> crate::Block {
         }
     }
 
-    crate::Block {
+    Ok(crate::Block {
         stmts,
         tail,
         span: to_core_span(block.span),
-    }
+    })
 }
 
 /// Lowers the preserved `body_src` of `CstItem::Fn` into a canonical `crate::Block`.
@@ -3249,7 +3441,11 @@ fn lower_fn_body_src(
     ret_type: Option<&str>,
     body_src: &str,
     span: crate::Span,
-) -> crate::Block {
+    depth: usize,
+) -> Result<crate::Block, String> {
+    if depth >= MAX_RECURSION_DEPTH {
+        return Err(recursion_limit_err());
+    }
     let trimmed = body_src.trim();
     let inner = trimmed
         .strip_prefix('{')
@@ -3258,11 +3454,11 @@ fn lower_fn_body_src(
         .unwrap_or(trimmed);
 
     if inner.is_empty() {
-        return crate::Block {
+        return Ok(crate::Block {
             stmts: Vec::new(),
             tail: None,
             span,
-        };
+        });
     }
 
     let param_list: String = params
@@ -3282,7 +3478,7 @@ fn lower_fn_body_src(
         let cst = crate::v27_unified_cst::parse(&lex_out.tokens);
         if cst.diagnostics.is_empty() {
             if let Some(CstItem::Decide(d)) = cst.items.first() {
-                return lower_cst_block_to_core(&d.body);
+                return lower_cst_block_to_core(&d.body, depth + 1);
             }
         }
     }
@@ -3295,16 +3491,16 @@ fn lower_fn_body_src(
     let v1_wrapper = format!("fn __p1_body({param_list}) -> {v1_ret} {{ {inner} }}");
     if let Ok(prog) = crate::parse(&v1_wrapper) {
         if let Some(func) = prog.functions.into_iter().next() {
-            return func.body;
+            return Ok(func.body);
         }
     }
 
     // Path 3: Preserve raw body semantics as fallback
-    crate::Block {
+    Ok(crate::Block {
         stmts: Vec::new(),
         tail: Some(Box::new(crate::Expr::StrLit(inner.to_string()))),
         span,
-    }
+    })
 }
 
 
@@ -3428,9 +3624,10 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
                     .unwrap_or_else(|| crate::Type::Named("Unit".to_string()));
                 let effects: BTreeSet<String> = f.effects.iter().cloned().collect();
                 let body = if !f.body.stmts.is_empty() {
-                    lower_cst_block_to_core(&f.body)
+                    lower_cst_block_to_core(&f.body, 0).map_err(|e| vec![e])?
                 } else {
-                    lower_fn_body_src(&f.params, f.ret_type.as_deref(), &f.body_src, span)
+                    lower_fn_body_src(&f.params, f.ret_type.as_deref(), &f.body_src, span, 0)
+                        .map_err(|e| vec![e])?
                 };
                 program.functions.push(crate::FnDecl {
                     name: f.name.clone(),
@@ -3444,40 +3641,40 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
             }
             CstItem::Unit(u) => {
                 let span = to_core_span(u.span);
+                let mut fields = Vec::with_capacity(u.fields.len());
+                for f in &u.fields {
+                    fields.push(crate::RecordField {
+                        name: f.name.clone(),
+                        ty: lower_cst_type_to_core(&f.ty, 0).map_err(|e| vec![e])?,
+                        span: to_core_span(f.span),
+                    });
+                }
                 program.records.push(crate::RecordDecl {
                     name: u.name.clone(),
-                    fields: u
-                        .fields
-                        .iter()
-                        .map(|f| crate::RecordField {
-                            name: f.name.clone(),
-                            ty: lower_cst_type_to_core(&f.ty),
-                            span: to_core_span(f.span),
-                        })
-                        .collect(),
+                    fields,
                     span,
                 });
             }
             CstItem::Port(p) => {
                 let span = to_core_span(p.span);
+                let mut params = Vec::with_capacity(p.params.len());
+                for param in &p.params {
+                    params.push(crate::Param {
+                        name: param.name.clone(),
+                        ty: lower_cst_type_to_core(&param.ty, 0).map_err(|e| vec![e])?,
+                        span: to_core_span(param.span),
+                    });
+                }
+                let ret_ty = match &p.ret_ty {
+                    Some(rt) => lower_cst_type_to_core(rt, 0).map_err(|e| vec![e])?,
+                    None => crate::Type::Named("Unit".to_string()),
+                };
                 program.effects.push(crate::EffectDecl {
                     name: p.name.clone(),
                     ops: vec![crate::EffectOp {
                         name: p.name.clone(),
-                        params: p
-                            .params
-                            .iter()
-                            .map(|param| crate::Param {
-                                name: param.name.clone(),
-                                ty: lower_cst_type_to_core(&param.ty),
-                                span: to_core_span(param.span),
-                            })
-                            .collect(),
-                        ret_ty: p
-                            .ret_ty
-                            .as_ref()
-                            .map(lower_cst_type_to_core)
-                            .unwrap_or_else(|| crate::Type::Named("Unit".to_string())),
+                        params,
+                        ret_ty,
                         span,
                     }],
                     span,
@@ -3485,31 +3682,32 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
             }
             CstItem::Decide(d) => {
                 let span = to_core_span(d.span);
+                let mut params = Vec::with_capacity(d.params.len());
+                for param in &d.params {
+                    params.push(crate::Param {
+                        name: param.name.clone(),
+                        ty: lower_cst_type_to_core(&param.ty, 0).map_err(|e| vec![e])?,
+                        span: to_core_span(param.span),
+                    });
+                }
+                let ret_ty = match &d.ret_ty {
+                    Some(rt) => lower_cst_type_to_core(rt, 0).map_err(|e| vec![e])?,
+                    None => crate::Type::Named("Unit".to_string()),
+                };
+                let body = lower_cst_block_to_core(&d.body, 0).map_err(|e| vec![e])?;
                 program.functions.push(crate::FnDecl {
                     name: d.name.clone(),
                     type_params: Vec::new(),
-                    params: d
-                        .params
-                        .iter()
-                        .map(|param| crate::Param {
-                            name: param.name.clone(),
-                            ty: lower_cst_type_to_core(&param.ty),
-                            span: to_core_span(param.span),
-                        })
-                        .collect(),
-                    ret_ty: d
-                        .ret_ty
-                        .as_ref()
-                        .map(lower_cst_type_to_core)
-                        .unwrap_or_else(|| crate::Type::Named("Unit".to_string())),
+                    params,
+                    ret_ty,
                     effects: BTreeSet::new(),
-                    body: lower_cst_block_to_core(&d.body),
+                    body,
                     span,
                 });
             }
             CstItem::Invariant(inv) => {
                 let span = to_core_span(inv.span);
-                let block = lower_cst_block_to_core(&inv.body);
+                let block = lower_cst_block_to_core(&inv.body, 0).map_err(|e| vec![e])?;
                 let raw_expr = match block.tail {
                     Some(tail) if block.stmts.is_empty() => *tail,
                     _ => crate::Expr::Block(block),
@@ -3556,7 +3754,9 @@ pub fn lower_cst_to_program(cst: &CstProgram) -> Result<crate::Program, Vec<Stri
                     effects: BTreeSet::new(),
                     body: crate::Block {
                         stmts: Vec::new(),
-                        tail: Some(Box::new(lower_cst_expr_to_core(&b.value))),
+                        tail: Some(Box::new(
+                            lower_cst_expr_to_core(&b.value, 0).map_err(|e| vec![e])?,
+                        )),
                         span,
                     },
                     span,

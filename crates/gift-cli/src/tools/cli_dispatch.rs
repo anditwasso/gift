@@ -6,11 +6,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::cmd::verify_pkg_cmds::{
-    cmd_dst_1000, cmd_eval_50, cmd_p1_canonical, cmd_pkg_resolve, cmd_smt_verify,
-};
+use crate::cli_envelope::GiftExitCode;
 use crate::cmd::projection_replay_cmds::{
     cmd_compose_root, cmd_emit_targets, cmd_p1_atlas, cmd_replay,
+};
+use crate::cmd::verify_pkg_cmds::{
+    cmd_dst_1000, cmd_eval_50, cmd_p1_canonical, cmd_pkg_resolve, cmd_smt_verify,
 };
 use crate::migrate_v24::migrate_source_v23_to_v24;
 use crate::server::run_stdio_lsp_loop;
@@ -46,7 +47,8 @@ Gift CLI v2.7 Subcommands (SPEC-M5):
   v27-lex <file.gift> | --inline <src>   Lex source with v2.7 unified lexer
   migrate-v24 [--dry-run] <file.gift>    Migrate v2.3 source to v2.4
   ssot-v27 [--verify|--write] [root]     Verify or synchronize v2.7 SSOT
-  verify-wall2 [--strict] [targets...]   Run standalone `gift-verifier` (Wall 2)
+  verify-wall2 --rust0 <file.rs> [--cert <f>] [--gift-src <f>] [--bin <f>] [--strict] [--forbid-heap-alloc] [--max-stack <B>]
+                                         Run standalone `gift-verifier` (Wall 2)
   p1-check <file.gift> | --inline <src>  Run P-1 single-spine check (Stages 1-5)
   p1-build <file.gift> [--out <rs>] | --inline <src>
                                          Build P-1 source to Rust-0 (Stages 1-6A)
@@ -91,13 +93,13 @@ pub fn try_dispatch_v27_subcommand(args: &[String]) -> Option<i32> {
 fn read_p1_source_arg(cmd_name: &str, args: &[String]) -> Result<(String, String), i32> {
     if args.is_empty() {
         eprintln!("usage: giftc {cmd_name} <file.gift> | --inline <source>");
-        return Err(2);
+        return Err(GiftExitCode::UsageOrIo.as_i32());
     }
 
     if args[0] == "--inline" {
         if args.len() < 2 {
             eprintln!("{cmd_name}: missing source string after --inline");
-            return Err(2);
+            return Err(GiftExitCode::UsageOrIo.as_i32());
         }
         return Ok(("inline_p1".to_string(), args[1..].join(" ")));
     }
@@ -114,7 +116,7 @@ fn read_p1_source_arg(cmd_name: &str, args: &[String]) -> Result<(String, String
         Ok(content) => Ok((module_name, content)),
         Err(err) => {
             eprintln!("{cmd_name}: failed to read `{}`: {err}", path.display());
-            Err(2)
+            Err(GiftExitCode::UsageOrIo.as_i32())
         }
     }
 }
@@ -136,13 +138,13 @@ fn cmd_p1_check(args: &[String]) -> i32 {
                 report.mir_stack_bytes,
                 report.wall2_tag
             );
-            0
+            GiftExitCode::Ok.as_i32()
         }
         Err(diags) => {
             for diag in diags {
                 eprintln!("p1-check error: {diag}");
             }
-            1
+            GiftExitCode::Failure.as_i32()
         }
     }
 }
@@ -150,13 +152,13 @@ fn cmd_p1_check(args: &[String]) -> i32 {
 fn cmd_p1_build(args: &[String]) -> i32 {
     if args.is_empty() {
         eprintln!("usage: giftc p1-build <file.gift> [--out <out.rs>] | --inline <source>");
-        return 2;
+        return GiftExitCode::UsageOrIo.as_i32();
     }
 
     let (module_name, source, out_path) = if args[0] == "--inline" {
         if args.len() < 2 {
             eprintln!("p1-build: missing source string after --inline");
-            return 2;
+            return GiftExitCode::UsageOrIo.as_i32();
         }
         ("inline_p1".to_string(), args[1..].join(" "), None)
     } else {
@@ -168,19 +170,21 @@ fn cmd_p1_build(args: &[String]) -> i32 {
                 "--out" | "-o" => {
                     if idx + 1 >= args.len() {
                         eprintln!("p1-build: missing output path after `{}`", args[idx]);
-                        return 2;
+                        return GiftExitCode::UsageOrIo.as_i32();
                     }
                     out_file = Some(PathBuf::from(&args[idx + 1]));
                     idx += 2;
                 }
                 flag if flag.starts_with('-') => {
                     eprintln!("p1-build: unknown option `{flag}`");
-                    return 2;
+                    return GiftExitCode::UsageOrIo.as_i32();
                 }
                 path_arg => {
                     if input_path.is_some() {
-                        eprintln!("p1-build: expected a single input file, got extra `{path_arg}`");
-                        return 2;
+                        eprintln!(
+                            "p1-build: expected a single input file, got extra `{path_arg}`"
+                        );
+                        return GiftExitCode::UsageOrIo.as_i32();
                     }
                     input_path = Some(PathBuf::from(path_arg));
                     idx += 1;
@@ -189,7 +193,7 @@ fn cmd_p1_build(args: &[String]) -> i32 {
         }
         let Some(path) = input_path else {
             eprintln!("usage: giftc p1-build <file.gift> [--out <out.rs>] | --inline <source>");
-            return 2;
+            return GiftExitCode::UsageOrIo.as_i32();
         };
         let module_name = path
             .file_stem()
@@ -201,7 +205,7 @@ fn cmd_p1_build(args: &[String]) -> i32 {
             Ok(src) => src,
             Err(err) => {
                 eprintln!("p1-build: failed to read `{}`: {err}", path.display());
-                return 2;
+                return GiftExitCode::UsageOrIo.as_i32();
             }
         };
         (module_name, content, out_file)
@@ -212,7 +216,7 @@ fn cmd_p1_build(args: &[String]) -> i32 {
             if let Some(target) = out_path {
                 if let Err(err) = fs::write(&target, &rust0_source) {
                     eprintln!("p1-build: failed to write `{}`: {err}", target.display());
-                    return 2;
+                    return GiftExitCode::UsageOrIo.as_i32();
                 }
             }
             println!(
@@ -225,13 +229,13 @@ fn cmd_p1_build(args: &[String]) -> i32 {
                 report.rust0_bytes,
                 report.wall2_tag
             );
-            0
+            GiftExitCode::Ok.as_i32()
         }
         Err(diags) => {
             for diag in diags {
                 eprintln!("p1-build error: {diag}");
             }
-            1
+            GiftExitCode::Failure.as_i32()
         }
     }
 }
@@ -255,28 +259,34 @@ fn cmd_p1_run(args: &[String]) -> i32 {
                 report.vm_steps,
                 report.wall2_tag
             );
-            0
+            GiftExitCode::Ok.as_i32()
         }
         Err(diags) => {
             for diag in diags {
                 eprintln!("p1-run error: {diag}");
             }
-            1
+            GiftExitCode::Failure.as_i32()
         }
     }
 }
 
 fn cmd_lsp_stdio(args: &[String]) -> i32 {
     if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
-        println!("usage: giftc lsp-stdio  # Run P-1 JSON-RPC 2.0 Content-Length stdio LSP server");
-        return 0;
+        println!(
+            "usage: giftc lsp-stdio  # Run P-1 JSON-RPC 2.0 Content-Length stdio LSP server"
+        );
+        return GiftExitCode::Ok.as_i32();
+    }
+    if !args.is_empty() {
+        eprintln!("lsp-stdio: unexpected arguments");
+        return GiftExitCode::UsageOrIo.as_i32();
     }
 
     match run_stdio_lsp_loop() {
-        Ok(()) => 0,
+        Ok(()) => GiftExitCode::Ok.as_i32(),
         Err(err) => {
             eprintln!("lsp-stdio failed: {err}");
-            1
+            GiftExitCode::Failure.as_i32()
         }
     }
 }
@@ -284,13 +294,13 @@ fn cmd_lsp_stdio(args: &[String]) -> i32 {
 fn cmd_v27_lex(args: &[String]) -> i32 {
     if args.is_empty() {
         eprintln!("usage: giftc v27-lex <file.gift> | --inline <source>");
-        return 2;
+        return GiftExitCode::UsageOrIo.as_i32();
     }
 
     let source = if args[0] == "--inline" {
         if args.len() < 2 {
             eprintln!("v27-lex: missing source string after --inline");
-            return 2;
+            return GiftExitCode::UsageOrIo.as_i32();
         }
         args[1..].join(" ")
     } else {
@@ -299,7 +309,7 @@ fn cmd_v27_lex(args: &[String]) -> i32 {
             Ok(content) => content,
             Err(err) => {
                 eprintln!("v27-lex: failed to read `{}`: {err}", path.display());
-                return 2;
+                return GiftExitCode::UsageOrIo.as_i32();
             }
         }
     };
@@ -315,10 +325,10 @@ fn cmd_v27_lex(args: &[String]) -> i32 {
         for diag in &output.diagnostics {
             eprintln!("  {diag:?}");
         }
-        return 1;
+        return GiftExitCode::Failure.as_i32();
     }
 
-    0
+    GiftExitCode::Ok.as_i32()
 }
 
 fn cmd_migrate_v24(args: &[String]) -> i32 {
@@ -330,12 +340,12 @@ fn cmd_migrate_v24(args: &[String]) -> i32 {
             "--dry-run" => dry_run = true,
             flag if flag.starts_with('-') => {
                 eprintln!("migrate-v24: unknown option `{flag}`");
-                return 2;
+                return GiftExitCode::UsageOrIo.as_i32();
             }
             path => {
                 if target_path.is_some() {
                     eprintln!("migrate-v24: expected a single file path, got extra `{path}`");
-                    return 2;
+                    return GiftExitCode::UsageOrIo.as_i32();
                 }
                 target_path = Some(PathBuf::from(path));
             }
@@ -344,14 +354,14 @@ fn cmd_migrate_v24(args: &[String]) -> i32 {
 
     let Some(path) = target_path else {
         eprintln!("usage: giftc migrate-v24 [--dry-run] <file.gift>");
-        return 2;
+        return GiftExitCode::UsageOrIo.as_i32();
     };
 
     let source = match fs::read_to_string(&path) {
         Ok(content) => content,
         Err(err) => {
             eprintln!("migrate-v24: failed to read `{}`: {err}", path.display());
-            return 2;
+            return GiftExitCode::UsageOrIo.as_i32();
         }
     };
 
@@ -364,13 +374,13 @@ fn cmd_migrate_v24(args: &[String]) -> i32 {
             path.display(),
             changed
         );
-        return 0;
+        return GiftExitCode::Ok.as_i32();
     }
 
     if changed {
         if let Err(err) = fs::write(&path, &migrated) {
             eprintln!("migrate-v24: failed to write `{}`: {err}", path.display());
-            return 2;
+            return GiftExitCode::UsageOrIo.as_i32();
         }
         println!(
             "migrate-v24: updated path={}, stats={stats:?}",
@@ -383,7 +393,7 @@ fn cmd_migrate_v24(args: &[String]) -> i32 {
         );
     }
 
-    0
+    GiftExitCode::Ok.as_i32()
 }
 
 fn parse_ssot_args(args: &[String]) -> Result<SsotSyncConfig, String> {
@@ -431,57 +441,156 @@ fn cmd_ssot_v27(args: &[String]) -> i32 {
         Err(msg) => {
             eprintln!("{msg}");
             eprintln!("usage: giftc ssot-v27 [--verify|--write] [repo_root]");
-            return 2;
+            return GiftExitCode::UsageOrIo.as_i32();
         }
     };
 
     match run_ssot_sync(&config) {
         Ok(report) => {
             println!("ssot-v27 ok: {report:?}");
-            0
+            GiftExitCode::Ok.as_i32()
         }
         Err(err) => {
             eprintln!("ssot-v27 failed: {err}");
-            1
+            GiftExitCode::Failure.as_i32()
         }
     }
 }
 
-fn cmd_verify_wall2(args: &[String]) -> i32 {
-    let mut strict = false;
-    let mut forward_args: Vec<&str> = Vec::new();
+fn resolve_gift_verifier_binary() -> PathBuf {
+    let bin_name = format!("gift-verifier{}", std::env::consts::EXE_SUFFIX);
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let sibling = parent.join(&bin_name);
+            if sibling.is_file() {
+                return sibling;
+            }
+        }
+    }
+    PathBuf::from(bin_name)
+}
 
-    for arg in args {
-        match arg.as_str() {
-            "--strict" => strict = true,
-            other => {
-                if !other.starts_with('-') && !Path::new(other).exists() {
-                    eprintln!("verify-wall2: target path does not exist: `{other}`");
-                    return 2;
+fn validate_verifier_path_arg(flag: &str, raw: &str) -> Result<String, String> {
+    if raw.is_empty() || raw.starts_with('-') || raw.contains('\0') {
+        return Err(format!("verify-wall2: invalid path value `{raw}` for `{flag}`"));
+    }
+    if !Path::new(raw).exists() {
+        return Err(format!("verify-wall2: target path does not exist: `{raw}`"));
+    }
+    Ok(raw.to_owned())
+}
+
+fn build_whitelisted_verifier_args(args: &[String]) -> Result<Option<Vec<String>>, String> {
+    let mut forward_args: Vec<String> = Vec::new();
+    let mut has_rust0 = false;
+    let mut idx = 0usize;
+
+    while idx < args.len() {
+        match args[idx].as_str() {
+            "-h" | "--help" => return Ok(None),
+            "--strict" | "--forbid-heap-alloc" => {
+                forward_args.push(args[idx].clone());
+                idx += 1;
+            }
+            flag @ ("--rust0" | "--cert" | "--gift-src" | "--bin") => {
+                let Some(val) = args.get(idx + 1) else {
+                    return Err(format!("verify-wall2: missing file path after `{flag}`"));
+                };
+                let validated = validate_verifier_path_arg(flag, val)?;
+                if flag == "--rust0" {
+                    if has_rust0 {
+                        return Err("verify-wall2: `--rust0` specified more than once".to_string());
+                    }
+                    has_rust0 = true;
                 }
-                forward_args.push(other);
+                forward_args.push(flag.to_string());
+                forward_args.push(validated);
+                idx += 2;
+            }
+            "--max-stack" => {
+                let Some(val) = args.get(idx + 1) else {
+                    return Err("verify-wall2: missing byte count after `--max-stack`".to_string());
+                };
+                match val.parse::<usize>() {
+                    Ok(bytes) if bytes > 0 => {
+                        forward_args.push("--max-stack".to_string());
+                        forward_args.push(bytes.to_string());
+                    }
+                    _ => {
+                        return Err(format!(
+                            "verify-wall2: invalid `--max-stack` value `{val}` (expected positive integer)"
+                        ));
+                    }
+                }
+                idx += 2;
+            }
+            flag if flag.starts_with('-') => {
+                return Err(format!(
+                    "verify-wall2: disallowed or unknown option `{flag}`"
+                ));
+            }
+            positional => {
+                if has_rust0 {
+                    return Err(format!(
+                        "verify-wall2: unexpected extra positional argument `{positional}`"
+                    ));
+                }
+                let validated = validate_verifier_path_arg("--rust0", positional)?;
+                has_rust0 = true;
+                forward_args.push("--rust0".to_string());
+                forward_args.push(validated);
+                idx += 1;
             }
         }
     }
 
-    let mut command = Command::new("gift-verifier");
-    if strict {
-        command.arg("--strict");
+    if !has_rust0 {
+        return Err(
+            "verify-wall2: missing required `--rust0 <file.rs>` target argument".to_string(),
+        );
     }
+
+    Ok(Some(forward_args))
+}
+
+fn cmd_verify_wall2(args: &[String]) -> i32 {
+    let forward_args = match build_whitelisted_verifier_args(args) {
+        Ok(Some(v)) => v,
+        Ok(None) => {
+            println!(
+                "usage: giftc verify-wall2 --rust0 <file.rs> [--cert <file.gfc1>] [--gift-src <file.gift>] [--bin <artifact>] [--strict] [--forbid-heap-alloc] [--max-stack <bytes>]"
+            );
+            return GiftExitCode::Ok.as_i32();
+        }
+        Err(msg) => {
+            eprintln!("{msg}");
+            return GiftExitCode::UsageOrIo.as_i32();
+        }
+    };
+
+    let verifier_bin = resolve_gift_verifier_binary();
+    let mut command = Command::new(&verifier_bin);
     command.args(&forward_args);
 
     match command.status() {
-        Ok(status) => status.code().unwrap_or(1),
+        Ok(status) => match status.code() {
+            Some(0) => GiftExitCode::Ok.as_i32(),
+            Some(2 | 12) => GiftExitCode::UsageOrIo.as_i32(),
+            _ => GiftExitCode::Failure.as_i32(),
+        },
         Err(err) => {
-            eprintln!("verify-wall2: failed to invoke `gift-verifier`: {err}");
-            127
+            eprintln!(
+                "verify-wall2: failed to invoke `{}`: {err}",
+                verifier_bin.display()
+            );
+            GiftExitCode::UsageOrIo.as_i32()
         }
     }
 }
 
 fn cmd_v27_help() -> i32 {
     println!("{V27_HELP_TEXT}");
-    0
+    GiftExitCode::Ok.as_i32()
 }
 
 #[cfg(test)]
@@ -629,6 +738,26 @@ fn settle(o: Order) -> Int {
 
         assert_eq!(
             try_dispatch_v27_subcommand(&to_args(&["ssot-v27", "--verify", "--write"])),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn test_verify_wall2_whitelist_rejects_unknown_flags() {
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["verify-wall2", "--help"])),
+            Some(0)
+        );
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["verify-wall2"])),
+            Some(2)
+        );
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["verify-wall2", "--evil-flag"])),
+            Some(2)
+        );
+        assert_eq!(
+            try_dispatch_v27_subcommand(&to_args(&["verify-wall2", "--max-stack", "0"])),
             Some(2)
         );
     }

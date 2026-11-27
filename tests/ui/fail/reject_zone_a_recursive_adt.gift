@@ -1,10 +1,10 @@
-// EXPECT-ERROR: E-ZONEA-RECURSIVE-ADT
+// EXPECT-ERROR: E-ZON-RECURSIVE-ADT-ZONE-A
 // 负向诊断用例（Zone A 静态栈界层）：Zone A 纯核中声明无界递归代数数据类型（ADT）
-// 规则依据：docs/spec/00_CONSTITUTION_AND_NUMBERS.md §1.2（Zone A core_m0 零堆分配与静态栈上界约束）
+// 规则依据：docs/spec/00_CONSTITUTION_AND_NUMBERS.md §1.2、docs/spec/ref/diagnostics.json
 
 type Expr =
   | Lit(value: Int)
-  //~ ERROR E-ZONEA-RECURSIVE-ADT
+  //~ ERROR E-ZON-RECURSIVE-ADT-ZONE-A
   | Add(lhs: Expr, rhs: Expr)
 
 // Zone A 纯核函数禁止递归 ADT（无界栈深与隐式堆装箱仅允许于 Zone B）

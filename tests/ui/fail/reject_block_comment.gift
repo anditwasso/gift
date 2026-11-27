@@ -1,8 +1,8 @@
 // 负向诊断用例（P-1 词法层）：禁止 C 风格 `/* ... */` 块注释，全语言唯一允许 `//`、`///`、`//!` 单行注释
-// 预期错误码：E-LEX-NO-BLOCK-COMMENT
-// 规则依据：docs/spec/M1_LEXER_PHYSICAL.md §3.2、docs/spec/ref/tokens.json（ForbiddenBlockComment）
+// 预期错误码：E-SYN-FORBIDDEN-BLOCK-COMMENT
+// 规则依据：docs/spec/M1_LEXER_PHYSICAL.md §3.2、docs/spec/ref/diagnostics.json
 
-//~ ERROR E-LEX-NO-BLOCK-COMMENT
+//~ ERROR E-SYN-FORBIDDEN-BLOCK-COMMENT
 /* 刻意触发词法硬拦截的块注释 */
 fn main() -> Int {
   0

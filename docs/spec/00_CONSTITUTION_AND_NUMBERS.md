@@ -102,10 +102,10 @@ Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心�
 | N-05 | 恢复结果格状态数（`Outcome<T, E>`） | `4` | `Ok ⊑ Fail ⊑ Cancel ⊑ Halt`（无 `Retryable`），真源见 [`stdlib.sig`](./ref/stdlib.sig) |
 | N-06 | 封闭证明矩阵与证明目标 | `16` 格 / `20` 项 | 4 跳 × 4 公理核心封闭矩阵，对应 `G-01`..`G-20`（详见 [`PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)） |
 | N-07 | 支撑形式化理论数量 | `30` | `T-01`..`T-30` 完整形式化理论族（详见 [`PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)） |
-| N-08 | 标准库分层模块数量 | `7` 核心 + `23` 扩展 | v1.0 核心 7 模块（`std.core`..`std.time`）+ v1.1+/Zone-C 23 扩展模块，真源见 [`stdlib.sig`](./ref/stdlib.sig) |
+| N-08 | 标准库分层模块数量 | `34` 模块（`10` v0.1 + `13` v0.5 + `11` v1.0） | 34 个分层标准库模块（`10` v0.1 + `13` v0.5 + `11` v1.0），真源见 [`stdlib.sig`](./ref/stdlib.sig) |
 | N-09 | Wasm 客户端体积预算 | `< 16 KiB` | 面向客户端边界的 Wasm 产物硬性体积预算（详见 [`M6_UI_CLIENT_BOUNDARY_PASS5.md`](./M6_UI_CLIENT_BOUNDARY_PASS5.md)） |
 | N-10 | 活跃 Rust 2024 Crates 数量 | `11`（实时见快照） | 当前活跃工作区 crate 成员以根目录 [`Cargo.toml`](../../Cargo.toml) 为 Layer 0 真源，动态统计投影见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) |
-| N-11 | Lean 4 形式化证明模块数 | `67`（`1,824` 条定理，`0 sorry`；实时见快照） | `Gift01`–`Gift67` 完整形式化证明叶模块库（含 `Gift65` Rust-0 速度帕累托、`Gift66` 优化器与 LSP 健全性、`Gift67` 语义提升与 SourceMap 健全性），纳入 [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean) 统一校验（`0 sorry / 0 custom axiom` 门禁），实时统计见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) |
+| N-11 | Lean 4 形式化证明模块数 | `68`（`1,824` 条定理，`0 sorry`；实时见快照） | `Gift01`–`Gift67` 完整形式化证明叶模块库（含 `Gift65` Rust-0 速度帕累托、`Gift66` 优化器与 LSP 健全性、`Gift67` 语义提升与 SourceMap 健全性），纳入 [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean) 统一校验（`0 sorry / 0 custom axiom` 门禁），实时统计见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) |
 | N-12 | 全局目标向量、四层 SSOT 与四阶段闭环管线 | `8` 轴 `O1..O8` / `4` 层 SSOT / `4` 阶段闭环 | 锚定选择性控制与三区边界的 8 轴目标向量及无限空间全称不可能性下界框架（`Gift59`–`Gift67` + `Gift41`/`Gift42`，主定理 `grand_16cell_full_chain_and_pareto_master`）；正交 4 层 SSOT 链接 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`docs/adr/superseded/`](../adr/superseded/) |
 
 ## 知识图谱关联边

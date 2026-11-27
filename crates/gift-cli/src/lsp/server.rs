@@ -19,7 +19,8 @@ use lsp_types::{
     Diagnostic, DiagnosticSeverity, Documentation, Hover, HoverContents, HoverProviderCapability,
     InitializeResult, InlayHint, InlayHintKind, InlayHintLabel, InlayHintTooltip, Location,
     MarkupContent, MarkupKind, NumberOrString, OneOf, ParameterInformation, ParameterLabel,
-    Position, PublishDiagnosticsParams, Range, ServerCapabilities, ServerInfo, SignatureHelp,
+    Position, PublishDiagnosticsParams, Range, RenameOptions, ServerCapabilities, ServerInfo,
+    SignatureHelp,
     SignatureHelpOptions, SignatureInformation, TextDocumentSyncCapability, TextDocumentSyncKind,
     TextEdit, Uri,
 };
@@ -1230,7 +1231,7 @@ impl LspServer {
                 let result = InitializeResult {
                     capabilities: ServerCapabilities {
                         text_document_sync: Some(TextDocumentSyncCapability::Kind(
-                            TextDocumentSyncKind::FULL,
+                            TextDocumentSyncKind::INCREMENTAL,
                         )),
                         hover_provider: Some(HoverProviderCapability::Simple(true)),
                         completion_provider: Some(CompletionOptions {
@@ -1243,6 +1244,10 @@ impl LspServer {
                         code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                         document_symbol_provider: Some(OneOf::Left(true)),
                         references_provider: Some(OneOf::Left(true)),
+                        rename_provider: Some(OneOf::Right(RenameOptions {
+                            prepare_provider: Some(true),
+                            ..RenameOptions::default()
+                        })),
                         signature_help_provider: Some(SignatureHelpOptions {
                             trigger_characters: Some(vec!["(".to_string(), ",".to_string()]),
                             ..SignatureHelpOptions::default()
@@ -1256,7 +1261,7 @@ impl LspServer {
                 };
                 vec![format_result(id, &result)]
             }
-            "initialized" => Vec::new(),
+            "initialized" | "$/cancelRequest" => Vec::new(),
             "textDocument/didOpen" => {
                 if let Some((uri, text)) = extract_did_open(params) {
                     let outcome = self.db.update_document_incremental(&uri, &text);
@@ -1264,25 +1269,67 @@ impl LspServer {
                     if self.documents.len() > MAX_OPEN_DOCUMENTS {
                         self.documents.retain(|u, _| self.db.document(u).is_some());
                     }
-                    vec![format_publish_diagnostics(&uri, &outcome.diagnostics)]
+                    let src_ref = self.documents.get(&uri).map(String::as_str);
+                    vec![format_publish_diagnostics(&uri, src_ref, &outcome.diagnostics)]
                 } else {
                     Vec::new()
                 }
             }
             "textDocument/didChange" => {
-                if let Some((uri, text)) = extract_did_change(params) {
+                if let Some((uri, changes)) = extract_did_change_events(params) {
+                    let prev_doc = self
+                        .documents
+                        .get(&uri)
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    let text = apply_incremental_content_changes(prev_doc, &changes);
                     let outcome = self.db.update_document_incremental(&uri, &text);
                     self.documents.insert(uri.clone(), text);
                     if self.documents.len() > MAX_OPEN_DOCUMENTS {
                         self.documents.retain(|u, _| self.db.document(u).is_some());
                     }
-                    let mut out = vec![format_publish_diagnostics(&uri, &outcome.diagnostics)];
+                    let src_ref = self.documents.get(&uri).map(String::as_str);
+                    let mut out = vec![format_publish_diagnostics(
+                        &uri,
+                        src_ref,
+                        &outcome.diagnostics,
+                    )];
                     for dep_uri in &outcome.rechecked_dependents {
                         if let Some(dep_diags) = self.db.cached_diagnostics(dep_uri) {
-                            out.push(format_publish_diagnostics(dep_uri, dep_diags));
+                            let dep_src = self
+                                .documents
+                                .get(dep_uri)
+                                .map(String::as_str)
+                                .or_else(|| self.db.document(dep_uri).map(|d| d.source.as_str()));
+                            out.push(format_publish_diagnostics(dep_uri, dep_src, dep_diags));
                         }
                     }
                     out
+                } else {
+                    Vec::new()
+                }
+            }
+            "textDocument/didSave" => {
+                if let Some(uri) = extract_text_document_uri(params) {
+                    let maybe_text = params
+                        .and_then(|p| p.get("text"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    if let Some(text) = maybe_text {
+                        let outcome = self.db.update_document_incremental(&uri, &text);
+                        self.documents.insert(uri.clone(), text);
+                        let src_ref = self.documents.get(&uri).map(String::as_str);
+                        vec![format_publish_diagnostics(&uri, src_ref, &outcome.diagnostics)]
+                    } else if let Some(existing) = self.documents.get(&uri).cloned() {
+                        let outcome = self.db.update_document_incremental(&uri, &existing);
+                        vec![format_publish_diagnostics(
+                            &uri,
+                            Some(&existing),
+                            &outcome.diagnostics,
+                        )]
+                    } else {
+                        Vec::new()
+                    }
                 } else {
                     Vec::new()
                 }
@@ -1291,7 +1338,7 @@ impl LspServer {
                 if let Some(uri) = extract_text_document_uri(params) {
                     self.documents.remove(&uri);
                     let _ = self.db.close_document(&uri);
-                    vec![format_publish_diagnostics(&uri, &[])]
+                    vec![format_publish_diagnostics(&uri, None, &[])]
                 } else {
                     Vec::new()
                 }
@@ -1325,6 +1372,14 @@ impl LspServer {
             }
             "textDocument/references" => {
                 let result = self.handle_references(params);
+                vec![format_result(id, &result)]
+            }
+            "textDocument/prepareRename" => {
+                let result = compute_prepare_rename_from_db(&self.db, params);
+                vec![format_result(id, &result)]
+            }
+            "textDocument/rename" => {
+                let result = compute_rename_from_db(&self.db, params);
                 vec![format_result(id, &result)]
             }
             "textDocument/signatureHelp" => {
@@ -1434,10 +1489,16 @@ impl LspServer {
             return format_result(id, &Value::Null);
         };
 
-        let end_col = def_col + word.len();
+        let start_utf16 = def_col as u32;
+        let end_utf16 = if let Some(def_line_str) = src.lines().nth(def_line) {
+            let start_byte = utf16_col_to_byte_offset(def_line_str, start_utf16);
+            byte_offset_to_utf16_col(def_line_str, start_byte.saturating_add(word.len()))
+        } else {
+            start_utf16.saturating_add(word.encode_utf16().count() as u32)
+        };
         let range = Range::new(
-            Position::new(def_line as u32, def_col as u32),
-            Position::new(def_line as u32, end_col as u32),
+            Position::new(def_line as u32, start_utf16),
+            Position::new(def_line as u32, end_utf16),
         );
         if let Ok(parsed_uri) = Uri::from_str(&uri) {
             format_result(id, &Location::new(parsed_uri, range))
@@ -3344,6 +3405,48 @@ fn lookup_hover_markdown(symbol: &str) -> Option<&'static str> {
         "decide" => Some(
             "**`decide`** *(Gift 待决交互洞)*\n\n显式标出尚未冻结的分支，由架构师或编译器交互收敛，绝不静默丢弃。",
         ),
+        "else" => Some(
+            "**`else`** *(Gift P-1 keyword)*\n\nFallback branch for `when` or error-variant exit for `check <cond> else .<Variant>`.",
+        ),
+        "check" => Some(
+            "**`check`** *(Gift P-1 keyword)*\n\nPrecondition guard (`check <cond> else .<Variant>`) that fails fast with a typed error variant.",
+        ),
+        "match" => Some(
+            "**`match`** *(Gift P-1 keyword)*\n\nExhaustive pattern matching over sum types and values.",
+        ),
+        "for" => Some(
+            "**`for`** *(Gift P-1 keyword)*\n\nBounded deterministic iteration (`for item in range_or_collection { ... }`).",
+        ),
+        "true" | "false" => Some(
+            "**`Bool` literal** *(Gift P-1 keyword)*\n\nBoolean truth value (`true` or `false`).",
+        ),
+        "in" => Some(
+            "**`in`** *(Gift P-1 contextual keyword)*\n\nIntroduces the bounded iterable source in a `for` loop.",
+        ),
+        "by" => Some(
+            "**`by`** *(Gift P-1 contextual keyword)*\n\nSpecifies a deterministic step, ordering, or key projection.",
+        ),
+        "within" => Some(
+            "**`within`** *(Gift P-1 contextual keyword)*\n\nSpecifies a bounded time or resource budget window.",
+        ),
+        "round" => Some(
+            "**`round`** *(Gift P-1 contextual keyword)*\n\nSpecifies explicit deterministic rounding mode for exact `Decimal` arithmetic.",
+        ),
+        "break" => Some(
+            "**`break`** *(Gift P-1 loop keyword)*\n\nExits the innermost enclosing bounded `for` loop.",
+        ),
+        "continue" => Some(
+            "**`continue`** *(Gift P-1 loop keyword)*\n\nAdvances to the next iteration of the innermost enclosing `for` loop.",
+        ),
+        "Text" => Some(
+            "**`Text`** *(Gift v1 primitive)*\n\nUTF-8 encoded immutable text value.",
+        ),
+        "Outcome" => Some(
+            "**`Outcome<T, E>`** *(Gift P-1 prelude type)*\n\nTyped fallible outcome (`Ok(T)` or domain error variant `.<Variant>`).",
+        ),
+        "Untrusted" => Some(
+            "**`Untrusted<T>`** *(Gift Zone C taint wrapper)*\n\nMarks external input from Zone C host boundaries until validated via `check`.",
+        ),
         _ => None,
     }
 }
@@ -3445,9 +3548,114 @@ fn lookup_local_symbol_hover(src: &str, symbol: &str) -> Option<String> {
     ))
 }
 
+/// Converts a 0-based UTF-16 code-unit column offset within `line` into a valid
+/// UTF-8 byte offset on a character boundary (clamped safely to `line.len()`).
+pub fn utf16_col_to_byte_offset(line: &str, utf16_col: u32) -> usize {
+    let mut cur_utf16: u32 = 0;
+    for (byte_idx, ch) in line.char_indices() {
+        if cur_utf16 >= utf16_col {
+            return byte_idx;
+        }
+        let ch_utf16 = ch.len_utf16() as u32;
+        if cur_utf16.saturating_add(ch_utf16) > utf16_col {
+            return byte_idx;
+        }
+        cur_utf16 = cur_utf16.saturating_add(ch_utf16);
+    }
+    line.len()
+}
+
+/// Converts a 0-based UTF-8 byte offset within `line` into a 0-based UTF-16
+/// code-unit column offset (clamped safely to `line.len()` and character boundaries).
+pub fn byte_offset_to_utf16_col(line: &str, byte_col: usize) -> u32 {
+    let clamped = byte_col.min(line.len());
+    let mut utf16_col: u32 = 0;
+    for (byte_idx, ch) in line.char_indices() {
+        if byte_idx.saturating_add(ch.len_utf8()) > clamped {
+            break;
+        }
+        utf16_col = utf16_col.saturating_add(ch.len_utf16() as u32);
+    }
+    utf16_col
+}
+
+fn utf16_position_to_byte_offset(src: &str, target_line: u32, target_utf16_col: u32) -> usize {
+    let target = target_line as usize;
+    let mut cur_line: usize = 0;
+    let mut line_start: usize = 0;
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+
+    while cur_line < target && line_start < len {
+        match bytes[line_start..].iter().position(|&b| b == b'\n') {
+            Some(rel_nl) => {
+                line_start += rel_nl + 1;
+                cur_line += 1;
+            }
+            None => {
+                return len;
+            }
+        }
+    }
+
+    if cur_line < target {
+        return len;
+    }
+
+    let tail = &src[line_start..];
+    let line_end_rel = tail.find('\n').unwrap_or(tail.len());
+    let line_without_lf = &tail[..line_end_rel];
+    let line_content = line_without_lf
+        .strip_suffix('\r')
+        .unwrap_or(line_without_lf);
+    let col_bytes = utf16_col_to_byte_offset(line_content, target_utf16_col);
+    let offset = line_start + col_bytes;
+    debug_assert!(src.is_char_boundary(offset));
+    offset
+}
+
+/// Applies LSP 3.17 `contentChanges` sequentially to `doc`.
+///
+/// When an entry carries a `range`, replaces the exact UTF-16 span safely;
+/// when `range` is omitted or `null`, performs a full-document replacement.
+pub fn apply_incremental_content_changes(doc: &str, changes: &[Value]) -> String {
+    let mut current = doc.to_string();
+    for change in changes {
+        let Some(new_text) = change.get("text").and_then(Value::as_str) else {
+            continue;
+        };
+        if let Some(range_val) = change.get("range").filter(|v| !v.is_null()) {
+            let parsed_range = (|| -> Option<(u32, u32, u32, u32)> {
+                let start = range_val.get("start")?;
+                let end = range_val.get("end")?;
+                let sl = u32::try_from(start.get("line")?.as_u64()?).ok()?;
+                let sc = u32::try_from(start.get("character")?.as_u64()?).ok()?;
+                let el = u32::try_from(end.get("line")?.as_u64()?).ok()?;
+                let ec = u32::try_from(end.get("character")?.as_u64()?).ok()?;
+                Some((sl, sc, el, ec))
+            })();
+            if let Some((sl, sc, el, ec)) = parsed_range {
+                let start_byte = utf16_position_to_byte_offset(&current, sl, sc);
+                let end_byte = utf16_position_to_byte_offset(&current, el, ec);
+                let (lo, hi) = if start_byte <= end_byte {
+                    (start_byte, end_byte)
+                } else {
+                    (end_byte, start_byte)
+                };
+                if current.is_char_boundary(lo) && current.is_char_boundary(hi) {
+                    current.replace_range(lo..hi, new_text);
+                }
+            }
+        } else {
+            current = new_text.to_string();
+        }
+    }
+    current
+}
+
 fn find_local_definition(src: &str, symbol: &str) -> Option<(usize, usize)> {
-    const DECL_PREFIXES: [&str; 8] = [
-        "fn ", "type ", "design ", "effect ", "spec ", "port ", "bind ", "unit ",
+    const DECL_PREFIXES: [&str; 9] = [
+        "fn ", "decide ", "type ", "design ", "effect ", "spec ", "port ", "bind ", "unit ",
     ];
 
     for (line_idx, raw_line) in src.lines().enumerate() {
@@ -3465,8 +3673,9 @@ fn find_local_definition(src: &str, symbol: &str) -> Option<(usize, usize)> {
                     .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
                     .count();
                 if &after_kw[..name_len] == symbol {
-                    let col = trimmed_start + pub_offset + prefix.len();
-                    return Some((line_idx, col));
+                    let col_bytes = trimmed_start + pub_offset + prefix.len();
+                    let utf16_col = byte_offset_to_utf16_col(raw_line, col_bytes) as usize;
+                    return Some((line_idx, utf16_col));
                 }
             }
         }
@@ -3478,21 +3687,29 @@ fn find_local_definition(src: &str, symbol: &str) -> Option<(usize, usize)> {
         if ident_len > 0 && &rest[..ident_len] == symbol {
             let after = rest[ident_len..].trim_start();
             if after.starts_with('(') || after.starts_with('{') || after.starts_with(':') {
-                return Some((line_idx, trimmed_start + pub_offset));
+                let col_bytes = trimmed_start + pub_offset;
+                let utf16_col = byte_offset_to_utf16_col(raw_line, col_bytes) as usize;
+                return Some((line_idx, utf16_col));
             }
         }
     }
     None
 }
 
-fn extract_word_at(src: &str, line: usize, character: usize) -> Option<String> {
+fn extract_word_range_at(src: &str, line: usize, character: usize) -> Option<(String, Range, usize)> {
     let target_line = src.lines().nth(line)?;
     let bytes = target_line.as_bytes();
     if bytes.is_empty() {
         return None;
     }
 
-    let mut idx = character.min(bytes.len().saturating_sub(1));
+    let utf16_col = u32::try_from(character).unwrap_or(u32::MAX);
+    let byte_off = utf16_col_to_byte_offset(target_line, utf16_col);
+    let mut idx = if byte_off < bytes.len() {
+        byte_off
+    } else {
+        bytes.len().saturating_sub(1)
+    };
     if !is_ident_byte(bytes[idx]) {
         if idx > 0 && is_ident_byte(bytes[idx - 1]) {
             idx -= 1;
@@ -3510,7 +3727,17 @@ fn extract_word_at(src: &str, line: usize, character: usize) -> Option<String> {
         end += 1;
     }
 
-    Some(target_line[start..end].to_string())
+    let start_utf16 = byte_offset_to_utf16_col(target_line, start);
+    let end_utf16 = byte_offset_to_utf16_col(target_line, end);
+    let range = Range::new(
+        Position::new(line as u32, start_utf16),
+        Position::new(line as u32, end_utf16),
+    );
+    Some((target_line[start..end].to_string(), range, start))
+}
+
+fn extract_word_at(src: &str, line: usize, character: usize) -> Option<String> {
+    extract_word_range_at(src, line, character).map(|(word, _, _)| word)
 }
 
 fn is_ident_byte(b: u8) -> bool {
@@ -3584,7 +3811,7 @@ pub struct GiftCodeAction {
     pub edit: GiftWorkspaceEdit,
 }
 
-/// Deterministic LSP 3.17 `DocumentSymbol` entry (avoids deprecated field).
+/// Deterministic LSP 3.17 `DocumentSymbol` entry with hierarchical `children`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GiftDocumentSymbol {
@@ -3594,6 +3821,16 @@ pub struct GiftDocumentSymbol {
     pub kind: u32,
     pub range: Range,
     pub selection_range: Range,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<GiftDocumentSymbol>,
+}
+
+/// Deterministic LSP 3.17 `PrepareRename` result (`{ range, placeholder }`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GiftPrepareRenameResult {
+    pub range: Range,
+    pub placeholder: String,
 }
 
 /// Deterministic LSP 3.17 `Location` with total ordering for sorted reference lists.
@@ -3837,18 +4074,147 @@ fn compute_code_actions_from_db(
     compute_code_actions(&uri, &doc.source, range)
 }
 
-/// Extracts all top-level `type`, `fn`, `port`, `unit`, `bind` declarations with exact spans.
+fn extract_inline_record_fields(
+    raw_line: &str,
+    line_idx: usize,
+    open_delim: char,
+    close_delim: char,
+) -> Vec<GiftDocumentSymbol> {
+    let code_part = strip_line_comment(raw_line);
+    let Some(open_pos) = code_part.find(open_delim) else {
+        return Vec::new();
+    };
+    let after_open = &code_part[open_pos + 1..];
+    let Some(rel_close) = after_open.rfind(close_delim) else {
+        return Vec::new();
+    };
+    let inner = &after_open[..rel_close];
+    let inner_base = open_pos + 1;
+    let mut fields = Vec::new();
+    let mut seg_start = 0usize;
+    let mut paren_depth = 0usize;
+    let mut angle_depth = 0usize;
+
+    for (idx, ch) in inner.char_indices() {
+        match ch {
+            '(' | '[' | '{' => paren_depth += 1,
+            ')' | ']' | '}' => paren_depth = paren_depth.saturating_sub(1),
+            '<' => angle_depth += 1,
+            '>' => angle_depth = angle_depth.saturating_sub(1),
+            ',' | ';' if paren_depth == 0 && angle_depth == 0 => {
+                if let Some(sym) =
+                    parse_inline_field_segment(raw_line, line_idx, inner_base + seg_start, &inner[seg_start..idx])
+                {
+                    fields.push(sym);
+                }
+                seg_start = idx + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    if seg_start < inner.len() {
+        if let Some(sym) =
+            parse_inline_field_segment(raw_line, line_idx, inner_base + seg_start, &inner[seg_start..])
+        {
+            fields.push(sym);
+        }
+    }
+    fields
+}
+
+fn parse_inline_field_segment(
+    raw_line: &str,
+    line_idx: usize,
+    seg_base_byte: usize,
+    segment: &str,
+) -> Option<GiftDocumentSymbol> {
+    let ws = segment.len() - segment.trim_start().len();
+    let trimmed = segment.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    if !is_scan_ident_start(bytes[0]) {
+        return None;
+    }
+    let name_len = bytes
+        .iter()
+        .take_while(|b| is_scan_ident_continue(**b))
+        .count();
+    let name = &trimmed[..name_len];
+    let after_name = trimmed[name_len..].trim_start();
+    if !after_name.starts_with(':') || after_name.starts_with("::") {
+        return None;
+    }
+    let name_start_byte = seg_base_byte + ws;
+    let name_end_byte = name_start_byte + name_len;
+    let seg_end_byte = name_start_byte + trimmed.len();
+    let range = Range::new(
+        Position::new(line_idx as u32, byte_offset_to_utf16_col(raw_line, name_start_byte)),
+        Position::new(line_idx as u32, byte_offset_to_utf16_col(raw_line, seg_end_byte)),
+    );
+    let selection_range = Range::new(
+        Position::new(line_idx as u32, byte_offset_to_utf16_col(raw_line, name_start_byte)),
+        Position::new(line_idx as u32, byte_offset_to_utf16_col(raw_line, name_end_byte)),
+    );
+    Some(GiftDocumentSymbol {
+        name: name.to_string(),
+        detail: Some(trimmed.to_string()),
+        kind: 8, // SymbolKind::FIELD
+        range,
+        selection_range,
+        children: Vec::new(),
+    })
+}
+
+fn scan_block_end(lines: &[&str], line_idx: usize, opens: usize, closes: usize) -> (usize, usize) {
+    if opens > closes {
+        let mut local_depth = opens - closes;
+        let mut scan_line = line_idx;
+        while local_depth > 0 && scan_line + 1 < lines.len() {
+            scan_line += 1;
+            let (o2, c2) = count_code_braces(lines[scan_line]);
+            local_depth = local_depth.saturating_add(o2).saturating_sub(c2);
+        }
+        (scan_line, lines[scan_line].trim_end().len())
+    } else {
+        (line_idx, lines[line_idx].trim_end().len())
+    }
+}
+
+/// Extracts hierarchical `DocumentSymbol` trees (including `unit`/`type`/`port`/`design`
+/// fields, methods, and invariants) with exact UTF-16 spans.
 pub fn compute_document_symbols(src: &str) -> Vec<GiftDocumentSymbol> {
-    const TOP_LEVEL_DECLS: [(&str, u32); 5] = [
-        ("type ", 23), // SymbolKind::STRUCT (or 10 for sum types)
-        ("fn ", 12),   // SymbolKind::FUNCTION
-        ("port ", 11), // SymbolKind::INTERFACE
-        ("unit ", 5),  // SymbolKind::CLASS
-        ("bind ", 13), // SymbolKind::VARIABLE
+    const TOP_LEVEL_DECLS: [(&str, u32, bool); 9] = [
+        ("type ", 23, true),    // SymbolKind::STRUCT (or 10 for sum types)
+        ("fn ", 12, false),     // SymbolKind::FUNCTION
+        ("decide ", 12, false), // SymbolKind::FUNCTION
+        ("port ", 11, true),    // SymbolKind::INTERFACE
+        ("unit ", 5, true),     // SymbolKind::CLASS
+        ("design ", 5, true),   // SymbolKind::CLASS
+        ("effect ", 11, true),  // SymbolKind::INTERFACE
+        ("spec ", 2, true),     // SymbolKind::MODULE
+        ("bind ", 13, false),   // SymbolKind::VARIABLE
     ];
+    const MEMBER_METHODS: [&str; 3] = ["fn ", "decide ", "on "];
+    const INVARIANT_KWS: [&str; 6] = [
+        "always ",
+        "keep ",
+        "never ",
+        "must ",
+        "conserves ",
+        "forbid ",
+    ];
+
+    struct SymbolFrame {
+        symbol: GiftDocumentSymbol,
+        open_depth: usize,
+        collect_members: bool,
+    }
 
     let lines: Vec<&str> = src.lines().collect();
     let mut symbols: Vec<GiftDocumentSymbol> = Vec::new();
+    let mut stack: Vec<SymbolFrame> = Vec::new();
     let mut brace_depth: usize = 0;
 
     for (line_idx, raw_line) in lines.iter().enumerate() {
@@ -3856,75 +4222,274 @@ pub fn compute_document_symbols(src: &str) -> Vec<GiftDocumentSymbol> {
         let (opens, closes) = count_code_braces(raw_line);
         brace_depth = brace_depth.saturating_add(opens).saturating_sub(closes);
 
-        if depth_before != 0 {
-            continue;
-        }
-
         let code_part = strip_line_comment(raw_line);
         let trimmed = code_part.trim();
-        if trimmed.is_empty() {
-            continue;
+        if !trimmed.is_empty() {
+            let indent = raw_line.len() - raw_line.trim_start().len();
+            let rest = &code_part[indent.min(code_part.len())..];
+            let (after_pub, pub_len) = match rest.strip_prefix("pub ") {
+                Some(s) => (s, 4usize),
+                None => (rest, 0usize),
+            };
+
+            if depth_before == 0 {
+                for (kw, default_kind, is_container) in TOP_LEVEL_DECLS {
+                    if let Some(after_kw) = after_pub.strip_prefix(kw) {
+                        let ws_after_kw = after_kw.len() - after_kw.trim_start().len();
+                        let name_slice = &after_kw[ws_after_kw..];
+                        let name_bytes = name_slice.as_bytes();
+                        if name_bytes.is_empty() || !is_scan_ident_start(name_bytes[0]) {
+                            break;
+                        }
+                        let name_len = name_bytes
+                            .iter()
+                            .take_while(|b| is_scan_ident_continue(**b))
+                            .count();
+                        let name = name_slice[..name_len].to_string();
+                        let name_col = indent + pub_len + kw.len() + ws_after_kw;
+
+                        let kind = if kw == "type " && after_kw.contains('|') {
+                            10 // SymbolKind::ENUM
+                        } else {
+                            default_kind
+                        };
+
+                        let (end_line, end_col_bytes) =
+                            scan_block_end(&lines, line_idx, opens, closes);
+                        let end_line_str = lines[end_line];
+                        let range = Range::new(
+                            Position::new(
+                                line_idx as u32,
+                                byte_offset_to_utf16_col(raw_line, indent),
+                            ),
+                            Position::new(
+                                end_line as u32,
+                                byte_offset_to_utf16_col(end_line_str, end_col_bytes),
+                            ),
+                        );
+                        let selection_range = Range::new(
+                            Position::new(
+                                line_idx as u32,
+                                byte_offset_to_utf16_col(raw_line, name_col),
+                            ),
+                            Position::new(
+                                line_idx as u32,
+                                byte_offset_to_utf16_col(raw_line, name_col + name_len),
+                            ),
+                        );
+
+                        let mut inline_children = Vec::new();
+                        if is_container && opens == closes {
+                            if kw == "type " && after_kw.contains('(') && !after_kw.contains('|') {
+                                inline_children =
+                                    extract_inline_record_fields(raw_line, line_idx, '(', ')');
+                            } else if after_kw.contains('{') && after_kw.contains('}') {
+                                inline_children =
+                                    extract_inline_record_fields(raw_line, line_idx, '{', '}');
+                            }
+                        }
+
+                        let sym = GiftDocumentSymbol {
+                            name,
+                            detail: Some(trimmed.to_string()),
+                            kind,
+                            range,
+                            selection_range,
+                            children: inline_children,
+                        };
+
+                        if opens > closes {
+                            stack.push(SymbolFrame {
+                                symbol: sym,
+                                open_depth: depth_before,
+                                collect_members: is_container,
+                            });
+                        } else {
+                            symbols.push(sym);
+                        }
+                        break;
+                    }
+                }
+            } else if let Some((collect_members, open_depth)) =
+                stack.last().map(|f| (f.collect_members, f.open_depth))
+            {
+                if collect_members && depth_before == open_depth + 1 {
+                    let mut matched_member = false;
+
+                    // 1. Nested methods: `fn`, `decide`, `on`
+                    for kw in MEMBER_METHODS {
+                        if let Some(after_kw) = after_pub.strip_prefix(kw) {
+                            let ws_after_kw = after_kw.len() - after_kw.trim_start().len();
+                            let name_slice = &after_kw[ws_after_kw..];
+                            let name_bytes = name_slice.as_bytes();
+                            if !name_bytes.is_empty() && is_scan_ident_start(name_bytes[0]) {
+                                let name_len = name_bytes
+                                    .iter()
+                                    .take_while(|b| is_scan_ident_continue(**b))
+                                    .count();
+                                let name = name_slice[..name_len].to_string();
+                                let name_col = indent + pub_len + kw.len() + ws_after_kw;
+                                let (end_line, end_col_bytes) =
+                                    scan_block_end(&lines, line_idx, opens, closes);
+                                let end_line_str = lines[end_line];
+                                let range = Range::new(
+                                    Position::new(
+                                        line_idx as u32,
+                                        byte_offset_to_utf16_col(raw_line, indent),
+                                    ),
+                                    Position::new(
+                                        end_line as u32,
+                                        byte_offset_to_utf16_col(end_line_str, end_col_bytes),
+                                    ),
+                                );
+                                let selection_range = Range::new(
+                                    Position::new(
+                                        line_idx as u32,
+                                        byte_offset_to_utf16_col(raw_line, name_col),
+                                    ),
+                                    Position::new(
+                                        line_idx as u32,
+                                        byte_offset_to_utf16_col(raw_line, name_col + name_len),
+                                    ),
+                                );
+                                let method_sym = GiftDocumentSymbol {
+                                    name,
+                                    detail: Some(trimmed.to_string()),
+                                    kind: 6, // SymbolKind::METHOD
+                                    range,
+                                    selection_range,
+                                    children: Vec::new(),
+                                };
+                                if opens > closes {
+                                    stack.push(SymbolFrame {
+                                        symbol: method_sym,
+                                        open_depth: depth_before,
+                                        collect_members: false,
+                                    });
+                                } else if let Some(parent) = stack.last_mut() {
+                                    parent.symbol.children.push(method_sym);
+                                }
+                                matched_member = true;
+                            }
+                            break;
+                        }
+                    }
+
+                    // 2. Nested invariants: `always`, `keep`, `never`, `must`, `conserves`, `forbid`
+                    if !matched_member {
+                        for inv_kw in INVARIANT_KWS {
+                            if after_pub.starts_with(inv_kw) {
+                                let kw_clean = inv_kw.trim_end();
+                                let kw_start = indent + pub_len;
+                                let kw_end = kw_start + kw_clean.len();
+                                let range = Range::new(
+                                    Position::new(
+                                        line_idx as u32,
+                                        byte_offset_to_utf16_col(raw_line, indent),
+                                    ),
+                                    Position::new(
+                                        line_idx as u32,
+                                        byte_offset_to_utf16_col(raw_line, raw_line.trim_end().len()),
+                                    ),
+                                );
+                                let selection_range = Range::new(
+                                    Position::new(
+                                        line_idx as u32,
+                                        byte_offset_to_utf16_col(raw_line, kw_start),
+                                    ),
+                                    Position::new(
+                                        line_idx as u32,
+                                        byte_offset_to_utf16_col(raw_line, kw_end),
+                                    ),
+                                );
+                                if let Some(parent) = stack.last_mut() {
+                                    parent.symbol.children.push(GiftDocumentSymbol {
+                                        name: trimmed.to_string(),
+                                        detail: Some(format!("invariant ({kw_clean})")),
+                                        kind: 7, // SymbolKind::PROPERTY
+                                        range,
+                                        selection_range,
+                                        children: Vec::new(),
+                                    });
+                                }
+                                matched_member = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    // 3. Nested fields: `[pub ]<ident>: <Type> [= <default>]`
+                    if !matched_member {
+                        let bytes = after_pub.as_bytes();
+                        if !bytes.is_empty() && is_scan_ident_start(bytes[0]) {
+                            let name_len = bytes
+                                .iter()
+                                .take_while(|b| is_scan_ident_continue(**b))
+                                .count();
+                            let field_name = &after_pub[..name_len];
+                            let after_name = after_pub[name_len..].trim_start();
+                            if !is_gift_keyword(field_name)
+                                && after_name.starts_with(':')
+                                && !after_name.starts_with("::")
+                            {
+                                let name_col = indent + pub_len;
+                                let range = Range::new(
+                                    Position::new(
+                                        line_idx as u32,
+                                        byte_offset_to_utf16_col(raw_line, indent),
+                                    ),
+                                    Position::new(
+                                        line_idx as u32,
+                                        byte_offset_to_utf16_col(raw_line, raw_line.trim_end().len()),
+                                    ),
+                                );
+                                let selection_range = Range::new(
+                                    Position::new(
+                                        line_idx as u32,
+                                        byte_offset_to_utf16_col(raw_line, name_col),
+                                    ),
+                                    Position::new(
+                                        line_idx as u32,
+                                        byte_offset_to_utf16_col(raw_line, name_col + name_len),
+                                    ),
+                                );
+                                if let Some(parent) = stack.last_mut() {
+                                    parent.symbol.children.push(GiftDocumentSymbol {
+                                        name: field_name.to_string(),
+                                        detail: Some(trimmed.to_string()),
+                                        kind: 8, // SymbolKind::FIELD
+                                        range,
+                                        selection_range,
+                                        children: Vec::new(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        let indent = raw_line.len() - raw_line.trim_start().len();
-        let rest = &code_part[indent.min(code_part.len())..];
-        let (after_pub, pub_len) = match rest.strip_prefix("pub ") {
-            Some(s) => (s, 4usize),
-            None => (rest, 0usize),
-        };
-
-        for (kw, default_kind) in TOP_LEVEL_DECLS {
-            if let Some(after_kw) = after_pub.strip_prefix(kw) {
-                let ws_after_kw = after_kw.len() - after_kw.trim_start().len();
-                let name_slice = &after_kw[ws_after_kw..];
-                let name_bytes = name_slice.as_bytes();
-                if name_bytes.is_empty() || !is_scan_ident_start(name_bytes[0]) {
-                    break;
-                }
-                let name_len = name_bytes
-                    .iter()
-                    .take_while(|b| is_scan_ident_continue(**b))
-                    .count();
-                let name = name_slice[..name_len].to_string();
-                let name_col = indent + pub_len + kw.len() + ws_after_kw;
-
-                let kind = if kw == "type " && after_kw.contains('|') {
-                    10 // SymbolKind::ENUM
-                } else {
-                    default_kind
-                };
-
-                let (end_line, end_col) = if opens > closes {
-                    let mut local_depth = opens - closes;
-                    let mut scan_line = line_idx;
-                    while local_depth > 0 && scan_line + 1 < lines.len() {
-                        scan_line += 1;
-                        let (o2, c2) = count_code_braces(lines[scan_line]);
-                        local_depth = local_depth.saturating_add(o2).saturating_sub(c2);
+        while let Some(top) = stack.last() {
+            if brace_depth <= top.open_depth {
+                if let Some(finished) = stack.pop() {
+                    if let Some(enclosing) = stack.last_mut() {
+                        enclosing.symbol.children.push(finished.symbol);
+                    } else {
+                        symbols.push(finished.symbol);
                     }
-                    (scan_line, lines[scan_line].trim_end().len())
-                } else {
-                    (line_idx, raw_line.trim_end().len())
-                };
-
-                let range = Range::new(
-                    Position::new(line_idx as u32, indent as u32),
-                    Position::new(end_line as u32, end_col as u32),
-                );
-                let selection_range = Range::new(
-                    Position::new(line_idx as u32, name_col as u32),
-                    Position::new(line_idx as u32, (name_col + name_len) as u32),
-                );
-
-                symbols.push(GiftDocumentSymbol {
-                    name,
-                    detail: Some(trimmed.to_string()),
-                    kind,
-                    range,
-                    selection_range,
-                });
+                }
+            } else {
                 break;
             }
+        }
+    }
+
+    while let Some(finished) = stack.pop() {
+        if let Some(enclosing) = stack.last_mut() {
+            enclosing.symbol.children.push(finished.symbol);
+        } else {
+            symbols.push(finished.symbol);
         }
     }
 
@@ -3979,16 +4544,19 @@ pub fn compute_references(
 
     let mut locations: Vec<GiftLocation> = Vec::new();
     for (doc_uri, state) in db.documents() {
-        let mut in_block_comment = false;
+        let mut block_comment_depth: usize = 0;
         for (line_idx, raw_line) in state.source.lines().enumerate() {
             let bytes = raw_line.as_bytes();
             let len = bytes.len();
             let mut i: usize = 0;
 
             while i < len {
-                if in_block_comment {
-                    if bytes[i] == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
-                        in_block_comment = false;
+                if block_comment_depth > 0 {
+                    if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                        block_comment_depth += 1;
+                        i += 2;
+                    } else if bytes[i] == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
+                        block_comment_depth -= 1;
                         i += 2;
                     } else {
                         i += 1;
@@ -3999,7 +4567,7 @@ pub fn compute_references(
                     break;
                 }
                 if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
-                    in_block_comment = true;
+                    block_comment_depth = 1;
                     i += 2;
                     continue;
                 }
@@ -4027,11 +4595,13 @@ pub fn compute_references(
                         if !include_declaration && is_declaration_site(raw_line, start) {
                             continue;
                         }
+                        let start_utf16 = byte_offset_to_utf16_col(raw_line, start);
+                        let end_utf16 = byte_offset_to_utf16_col(raw_line, i);
                         locations.push(GiftLocation {
                             uri: doc_uri.clone(),
                             range: Range::new(
-                                Position::new(line_idx as u32, start as u32),
-                                Position::new(line_idx as u32, i as u32),
+                                Position::new(line_idx as u32, start_utf16),
+                                Position::new(line_idx as u32, end_utf16),
                             ),
                         });
                     }
@@ -4079,22 +4649,222 @@ struct CallScanFrame {
     inner_brackets: usize,
 }
 
-fn line_utf16_col_to_byte_offset(line: &str, target_utf16_col: usize) -> usize {
-    let mut utf16_col = 0usize;
-    for (byte_idx, ch) in line.char_indices() {
-        if utf16_col >= target_utf16_col {
-            return byte_idx;
-        }
-        let ch_utf16 = ch.len_utf16();
-        if utf16_col.saturating_add(ch_utf16) > target_utf16_col {
-            return byte_idx;
-        }
-        utf16_col += ch_utf16;
+fn is_gift_keyword(ident: &str) -> bool {
+    matches!(
+        ident,
+        "type"
+            | "fn"
+            | "port"
+            | "unit"
+            | "bind"
+            | "always"
+            | "keep"
+            | "never"
+            | "when"
+            | "else"
+            | "check"
+            | "match"
+            | "for"
+            | "decide"
+            | "true"
+            | "false"
+            | "in"
+            | "by"
+            | "within"
+            | "round"
+            | "break"
+            | "continue"
+            | "pub"
+            | "let"
+            | "if"
+            | "module"
+            | "use"
+            | "design"
+            | "spec"
+            | "effect"
+            | "handle"
+            | "on"
+            | "must"
+            | "conserves"
+            | "forbid"
+    )
+}
+
+fn is_valid_gift_identifier(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || !is_scan_ident_start(bytes[0]) {
+        return false;
     }
-    line.len()
+    bytes.iter().all(|b| is_scan_ident_continue(*b)) && !is_gift_keyword(name)
+}
+
+fn is_byte_pos_in_code(src: &str, target_line: usize, target_byte_col: usize) -> bool {
+    let mut block_comment_depth: usize = 0;
+    for (line_idx, raw_line) in src.lines().enumerate() {
+        let bytes = raw_line.as_bytes();
+        let len = bytes.len();
+        let mut i: usize = 0;
+        while i < len {
+            if line_idx == target_line && i == target_byte_col {
+                return block_comment_depth == 0;
+            }
+            if block_comment_depth > 0 {
+                if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                    block_comment_depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
+                    block_comment_depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+                continue;
+            }
+            if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+                if line_idx == target_line && target_byte_col >= i {
+                    return false;
+                }
+                break;
+            }
+            if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                block_comment_depth = 1;
+                i += 2;
+                continue;
+            }
+            if bytes[i] == b'"' {
+                let str_start = i;
+                i += 1;
+                while i < len {
+                    if bytes[i] == b'\\' {
+                        i = (i + 2).min(len);
+                        continue;
+                    }
+                    if bytes[i] == b'"' {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                if line_idx == target_line && target_byte_col >= str_start && target_byte_col < i {
+                    return false;
+                }
+                continue;
+            }
+            i += 1;
+        }
+        if line_idx == target_line {
+            return block_comment_depth == 0;
+        }
+    }
+    false
+}
+
+/// Validates and locates the identifier at `(line, character)` for `textDocument/prepareRename`.
+pub fn compute_prepare_rename(
+    db: &IncrementalLspDb,
+    uri: &str,
+    line: usize,
+    character: usize,
+) -> Option<GiftPrepareRenameResult> {
+    let doc = db.document(uri)?;
+    let (word, range, start_byte) = extract_word_range_at(&doc.source, line, character)?;
+    if is_gift_keyword(&word) || !is_byte_pos_in_code(&doc.source, line, start_byte) {
+        return None;
+    }
+    Some(GiftPrepareRenameResult {
+        range,
+        placeholder: word,
+    })
+}
+
+fn compute_prepare_rename_from_db(
+    db: &IncrementalLspDb,
+    params: Option<&Value>,
+) -> Option<GiftPrepareRenameResult> {
+    let (uri, line, character) = extract_text_document_position(params)?;
+    compute_prepare_rename(db, &uri, line, character)
+}
+
+/// Computes a deterministic cross-document `GiftWorkspaceEdit` renaming the identifier
+/// at `(line, character)` to `new_name` across all open documents, skipping comments
+/// and string literals.
+pub fn compute_rename(
+    db: &IncrementalLspDb,
+    uri: &str,
+    line: usize,
+    character: usize,
+    new_name: &str,
+) -> Option<GiftWorkspaceEdit> {
+    if !is_valid_gift_identifier(new_name) {
+        return None;
+    }
+    let _ = compute_prepare_rename(db, uri, line, character)?;
+    let locations = compute_references(db, uri, line, character, true);
+    if locations.is_empty() {
+        return None;
+    }
+    let mut changes: BTreeMap<String, Vec<TextEdit>> = BTreeMap::new();
+    for loc in locations {
+        changes
+            .entry(loc.uri)
+            .or_default()
+            .push(TextEdit::new(loc.range, new_name.to_string()));
+    }
+    Some(GiftWorkspaceEdit { changes })
+}
+
+fn compute_rename_from_db(
+    db: &IncrementalLspDb,
+    params: Option<&Value>,
+) -> Option<GiftWorkspaceEdit> {
+    let (uri, line, character) = extract_text_document_position(params)?;
+    let new_name = params?.get("newName")?.as_str()?;
+    compute_rename(db, &uri, line, character, new_name)
+}
+
+fn compute_hover_from_db(db: &IncrementalLspDb, params: Option<&Value>) -> Option<Hover> {
+    let (uri, line, character) = extract_text_document_position(params)?;
+    let doc = db.document(&uri)?;
+    let (word, range, _) = extract_word_range_at(&doc.source, line, character)?;
+
+    let markdown = lookup_hover_markdown(&word)
+        .map(str::to_string)
+        .or_else(|| lookup_unified_dynamic_hover(&uri, &doc.source, line, &word))
+        .or_else(|| {
+            find_callable_signature(&doc.source, &word)
+                .or_else(|| {
+                    db.documents().iter().find_map(|(other_uri, other_doc)| {
+                        if other_uri == &uri {
+                            None
+                        } else {
+                            find_callable_signature(&other_doc.source, &word)
+                        }
+                    })
+                })
+                .map(|(sig, _)| format!("```gift\n{sig}\n```"))
+        })
+        .or_else(|| lookup_local_symbol_hover(&doc.source, &word))
+        .or_else(|| {
+            db.documents().iter().find_map(|(other_uri, other_doc)| {
+                if other_uri == &uri {
+                    None
+                } else {
+                    lookup_local_symbol_hover(&other_doc.source, &word)
+                }
+            })
+        })?;
+
+    Some(Hover {
+        contents: HoverContents::Markup(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value: markdown,
+        }),
+        range: Some(range),
+    })
 }
 
 fn cursor_byte_offset(src: &str, target_line: usize, target_col: usize) -> Option<usize> {
+    let target_utf16 = u32::try_from(target_col).unwrap_or(u32::MAX);
     let mut current_line = 0usize;
     let mut line_start = 0usize;
     for (idx, ch) in src.char_indices() {
@@ -4102,7 +4872,7 @@ fn cursor_byte_offset(src: &str, target_line: usize, target_col: usize) -> Optio
             let line_tail = &src[line_start..];
             let line_end_rel = line_tail.find('\n').unwrap_or(line_tail.len());
             let line_str = &line_tail[..line_end_rel];
-            let offset = line_start + line_utf16_col_to_byte_offset(line_str, target_col);
+            let offset = line_start + utf16_col_to_byte_offset(line_str, target_utf16);
             debug_assert!(src.is_char_boundary(offset));
             return Some(offset);
         }
@@ -4113,7 +4883,7 @@ fn cursor_byte_offset(src: &str, target_line: usize, target_col: usize) -> Optio
     }
     if current_line == target_line {
         let line_tail = &src[line_start..];
-        let offset = line_start + line_utf16_col_to_byte_offset(line_tail, target_col);
+        let offset = line_start + utf16_col_to_byte_offset(line_tail, target_utf16);
         debug_assert!(src.is_char_boundary(offset));
         Some(offset)
     } else {
@@ -4381,12 +5151,13 @@ fn extract_did_open(params: Option<&Value>) -> Option<(String, String)> {
     Some((uri, text))
 }
 
-fn extract_did_change(params: Option<&Value>) -> Option<(String, String)> {
+fn extract_did_change_events(params: Option<&Value>) -> Option<(String, Vec<Value>)> {
     let uri = extract_text_document_uri(params)?;
     let changes = params?.get("contentChanges")?.as_array()?;
-    let last = changes.last()?;
-    let text = last.get("text")?.as_str()?.to_string();
-    Some((uri, text))
+    if changes.is_empty() {
+        return None;
+    }
+    Some((uri, changes.clone()))
 }
 
 fn extract_text_document_position(params: Option<&Value>) -> Option<(String, usize, usize)> {
@@ -4415,15 +5186,100 @@ fn format_error_response(id: Option<&Value>, code: i64, message: &str) -> String
     serde_json::to_string(&env).unwrap_or_else(|_| r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"internal error"}}"#.to_string())
 }
 
-fn format_publish_diagnostics(uri: &str, diags: &[LspDiagnostic]) -> String {
+fn diagnostic_severity_for_code(code: &str, message: &str) -> DiagnosticSeverity {
+    let code_upper = code.trim();
+    if code_upper.starts_with("W-")
+        || code_upper.starts_with("WARN")
+        || code_upper.eq_ignore_ascii_case("warning")
+        || message.starts_with("warning:")
+        || message.starts_with("WARNING:")
+    {
+        DiagnosticSeverity::WARNING
+    } else {
+        DiagnosticSeverity::ERROR
+    }
+}
+
+fn compute_diagnostic_utf16_range(source: Option<&str>, line: usize, byte_col: usize) -> Range {
+    if let Some(line_str) = source.and_then(|s| s.lines().nth(line)) {
+        let mut start_byte = byte_col.min(line_str.len());
+        while start_byte > 0 && !line_str.is_char_boundary(start_byte) {
+            start_byte -= 1;
+        }
+        let bytes = line_str.as_bytes();
+        let end_byte = if start_byte < bytes.len() {
+            let b = bytes[start_byte];
+            if is_scan_ident_start(b) {
+                let mut e = start_byte + 1;
+                while e < bytes.len() && is_scan_ident_continue(bytes[e]) {
+                    e += 1;
+                }
+                e
+            } else if b.is_ascii_digit() {
+                let mut e = start_byte + 1;
+                while e < bytes.len()
+                    && (bytes[e].is_ascii_alphanumeric() || bytes[e] == b'_' || bytes[e] == b'.')
+                {
+                    e += 1;
+                }
+                e
+            } else if b == b'@' {
+                let mut e = start_byte + 1;
+                while e < bytes.len() && is_scan_ident_continue(bytes[e]) {
+                    e += 1;
+                }
+                e
+            } else if b == b'"' {
+                let mut e = start_byte + 1;
+                while e < bytes.len() {
+                    if bytes[e] == b'\\' {
+                        e = (e + 2).min(bytes.len());
+                        continue;
+                    }
+                    if bytes[e] == b'"' {
+                        e += 1;
+                        break;
+                    }
+                    e += 1;
+                }
+                e
+            } else {
+                let ch_len = line_str[start_byte..]
+                    .chars()
+                    .next()
+                    .map(char::len_utf8)
+                    .unwrap_or(1);
+                (start_byte + ch_len).min(bytes.len())
+            }
+        } else {
+            start_byte
+        };
+
+        let start_utf16 = byte_offset_to_utf16_col(line_str, start_byte);
+        let mut end_utf16 = byte_offset_to_utf16_col(line_str, end_byte);
+        if end_utf16 <= start_utf16 {
+            end_utf16 = start_utf16.saturating_add(1);
+        }
+        Range::new(
+            Position::new(line as u32, start_utf16),
+            Position::new(line as u32, end_utf16),
+        )
+    } else {
+        let start = Position::new(line as u32, byte_col as u32);
+        let end = Position::new(line as u32, byte_col.saturating_add(1) as u32);
+        Range::new(start, end)
+    }
+}
+
+fn format_publish_diagnostics(uri: &str, source: Option<&str>, diags: &[LspDiagnostic]) -> String {
     let diagnostics: Vec<Diagnostic> = diags
         .iter()
         .map(|d| {
-            let start = Position::new(d.line as u32, d.col as u32);
-            let end = Position::new(d.line as u32, d.col.saturating_add(1) as u32);
+            let range = compute_diagnostic_utf16_range(source, d.line, d.col);
+            let severity = diagnostic_severity_for_code(&d.code, &d.message);
             Diagnostic {
-                range: Range::new(start, end),
-                severity: Some(DiagnosticSeverity::ERROR),
+                range,
+                severity: Some(severity),
                 code: Some(NumberOrString::String(d.code.clone())),
                 code_description: None,
                 source: Some("gift-lsp".to_string()),
@@ -4466,16 +5322,6 @@ pub fn escape_json_string(input: &str) -> String {
 // ============================================================================
 // P-1 Zero-Dependency JSON-RPC 2.0 Stdio LSP Loop (E-03 / ADR-072 / ADR-073)
 // ============================================================================
-
-const P1_HOVER_MARKDOWN: &str = "\
-**Gift P-1 Zero-Overload Surface (22 Keywords & EB-2 Three-Zone Architecture)**\n\n\
-- **16 Global Keywords**: `type`, `fn`, `port`, `unit`, `bind`, `always`, `keep`, `never`, `when`, `else`, `check`, `match`, `for`, `decide`, `true`, `false`\n\
-- **4 Contextual Keywords**: `in`, `by`, `within`, `round`\n\
-- **2 Loop-Domain Keywords**: `break`, `continue`\n\n\
-**EB-2 Three-Zone Execution Model**:\n\
-- **Zone A (`core_m0`)**: Pure `#![no_std]`, zero dynamic heap allocation, <= 16 KiB stack bound, Wall-2 GFC1 verified.\n\
-- **Zone B (`dynamic_heap`)**: Deterministic managed collections (`BTreeMap`/`BTreeSet`/`Vec`) with bounded fuel.\n\
-- **Zone C (`app_host` / `Untrusted`)**: Explicit `port` / `bind` host FFI boundary isolated from Zone A.";
 
 fn p1_escape_json(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
@@ -4643,32 +5489,6 @@ fn p1_find_top_level_field<'a>(obj_json: &'a str, target_key: &str) -> Option<&'
     }
 }
 
-fn p1_last_array_element(arr_json: &str) -> Option<&str> {
-    let bytes = arr_json.as_bytes();
-    let mut i = p1_skip_ws(bytes, 0);
-    if bytes.get(i) != Some(&b'[') {
-        return None;
-    }
-    i += 1;
-
-    let mut last: Option<&str> = None;
-    loop {
-        i = p1_skip_ws(bytes, i);
-        if bytes.get(i) == Some(&b']') {
-            return last;
-        }
-        let elem_start = i;
-        let elem_end = p1_skip_json_value(arr_json, elem_start)?;
-        last = Some(&arr_json[elem_start..elem_end]);
-        i = p1_skip_ws(bytes, elem_end);
-        match bytes.get(i) {
-            Some(&b',') => i += 1,
-            Some(&b']') => return last,
-            _ => return None,
-        }
-    }
-}
-
 fn p1_module_name_from_uri(uri: &str) -> String {
     let tail = uri.rsplit('/').next().unwrap_or("p1_lsp_doc");
     let stem = tail.strip_suffix(".gift").unwrap_or(tail);
@@ -4713,9 +5533,17 @@ fn p1_build_publish_diagnostics(uri: &str, text: &str) -> String {
             let mut items = Vec::with_capacity(errs.len());
             for raw in errs {
                 let (line, col, code, msg) = p1_parse_diag_parts(&raw);
-                let end_col = col.saturating_add(1);
+                let range = compute_diagnostic_utf16_range(Some(text), line, col);
+                let severity_num = match diagnostic_severity_for_code(&code, &msg) {
+                    DiagnosticSeverity::WARNING => 2u32,
+                    _ => 1u32,
+                };
                 items.push(format!(
-                    r#"{{"range":{{"start":{{"line":{line},"character":{col}}},"end":{{"line":{line},"character":{end_col}}}}},"severity":1,"code":"{}","source":"gift-p1-lsp","message":"{}"}}"#,
+                    r#"{{"range":{{"start":{{"line":{},"character":{}}},"end":{{"line":{},"character":{}}}}},"severity":{severity_num},"code":"{}","source":"gift-p1-lsp","message":"{}"}}"#,
+                    range.start.line,
+                    range.start.character,
+                    range.end.line,
+                    range.end.character,
                     p1_escape_json(&code),
                     p1_escape_json(&msg)
                 ));
@@ -4760,9 +5588,9 @@ pub fn handle_p1_jsonrpc_message(raw_json: &str) -> Option<String> {
 
     match method.as_str() {
         "initialize" => Some(format!(
-            r#"{{"jsonrpc":"2.0","id":{id_json},"result":{{"capabilities":{{"textDocumentSync":1,"hoverProvider":true,"codeActionProvider":true,"documentSymbolProvider":true,"referencesProvider":true,"signatureHelpProvider":{{"triggerCharacters":["(",","]}}}},"serverInfo":{{"name":"gift-p1-lsp","version":"0.1.0"}}}}}}"#
+            r#"{{"jsonrpc":"2.0","id":{id_json},"result":{{"capabilities":{{"textDocumentSync":2,"hoverProvider":true,"codeActionProvider":true,"documentSymbolProvider":true,"referencesProvider":true,"renameProvider":{{"prepareProvider":true}},"signatureHelpProvider":{{"triggerCharacters":["(",","]}}}},"serverInfo":{{"name":"gift-p1-lsp","version":"0.1.0"}}}}}}"#
         )),
-        "initialized" | "exit" => None,
+        "initialized" | "exit" | "$/cancelRequest" => None,
         "textDocument/didOpen" => {
             let td = params.and_then(|p| p1_find_top_level_field(p, "textDocument"))?;
             let uri = p1_find_top_level_field(td, "uri").and_then(p1_parse_json_string_value)?;
@@ -4774,17 +5602,41 @@ pub fn handle_p1_jsonrpc_message(raw_json: &str) -> Option<String> {
             Some(p1_build_publish_diagnostics(&uri, &text))
         }
         "textDocument/didChange" => {
-            let p = params?;
-            let td = p1_find_top_level_field(p, "textDocument")?;
-            let uri = p1_find_top_level_field(td, "uri").and_then(p1_parse_json_string_value)?;
-            let changes = p1_find_top_level_field(p, "contentChanges")?;
-            let last_change = p1_last_array_element(changes)?;
-            let text = p1_find_top_level_field(last_change, "text")
-                .and_then(p1_parse_json_string_value)?;
-            if let Ok(mut db) = p1_lsp_db().lock() {
-                let _ = db.update_document_incremental(&uri, &text);
-            }
-            Some(p1_build_publish_diagnostics(&uri, &text))
+            let parsed_val = serde_json::from_str::<Value>(trimmed).ok()?;
+            let parsed_params = parsed_val.get("params");
+            let (uri, changes) = extract_did_change_events(parsed_params)?;
+            let updated_text = if let Ok(mut db) = p1_lsp_db().lock() {
+                let prev_doc = db
+                    .document(&uri)
+                    .map(|d| d.source.as_str())
+                    .unwrap_or("");
+                let next_text = apply_incremental_content_changes(prev_doc, &changes);
+                let _ = db.update_document_incremental(&uri, &next_text);
+                next_text
+            } else {
+                apply_incremental_content_changes("", &changes)
+            };
+            Some(p1_build_publish_diagnostics(&uri, &updated_text))
+        }
+        "textDocument/didSave" => {
+            let parsed_val = serde_json::from_str::<Value>(trimmed).ok()?;
+            let parsed_params = parsed_val.get("params");
+            let uri = extract_text_document_uri(parsed_params)?;
+            let maybe_text = parsed_params
+                .and_then(|p| p.get("text"))
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let saved_text = if let Ok(mut db) = p1_lsp_db().lock() {
+                if let Some(text) = maybe_text {
+                    let _ = db.update_document_incremental(&uri, &text);
+                    Some(text)
+                } else {
+                    db.document(&uri).map(|d| d.source.clone())
+                }
+            } else {
+                maybe_text
+            };
+            saved_text.map(|text| p1_build_publish_diagnostics(&uri, &text))
         }
         "textDocument/didClose" => {
             let td = params.and_then(|p| p1_find_top_level_field(p, "textDocument"))?;
@@ -4797,10 +5649,36 @@ pub fn handle_p1_jsonrpc_message(raw_json: &str) -> Option<String> {
                 p1_escape_json(&uri)
             ))
         }
-        "textDocument/hover" => Some(format!(
-            r#"{{"jsonrpc":"2.0","id":{id_json},"result":{{"contents":{{"kind":"markdown","value":"{}"}}}}}}"#,
-            p1_escape_json(P1_HOVER_MARKDOWN)
-        )),
+        "textDocument/hover" => {
+            let parsed_val = serde_json::from_str::<Value>(trimmed).ok();
+            let parsed_id = parsed_val.as_ref().and_then(|v| v.get("id"));
+            let parsed_params = parsed_val.as_ref().and_then(|v| v.get("params"));
+            let hover = match p1_lsp_db().lock() {
+                Ok(db) => compute_hover_from_db(&db, parsed_params),
+                Err(_) => None,
+            };
+            Some(format_result(parsed_id, &hover))
+        }
+        "textDocument/prepareRename" => {
+            let parsed_val = serde_json::from_str::<Value>(trimmed).ok();
+            let parsed_id = parsed_val.as_ref().and_then(|v| v.get("id"));
+            let parsed_params = parsed_val.as_ref().and_then(|v| v.get("params"));
+            let prep = match p1_lsp_db().lock() {
+                Ok(db) => compute_prepare_rename_from_db(&db, parsed_params),
+                Err(_) => None,
+            };
+            Some(format_result(parsed_id, &prep))
+        }
+        "textDocument/rename" => {
+            let parsed_val = serde_json::from_str::<Value>(trimmed).ok();
+            let parsed_id = parsed_val.as_ref().and_then(|v| v.get("id"));
+            let parsed_params = parsed_val.as_ref().and_then(|v| v.get("params"));
+            let edit = match p1_lsp_db().lock() {
+                Ok(db) => compute_rename_from_db(&db, parsed_params),
+                Err(_) => None,
+            };
+            Some(format_result(parsed_id, &edit))
+        }
         "textDocument/codeAction" => {
             let parsed_val = serde_json::from_str::<Value>(trimmed).ok();
             let parsed_id = parsed_val.as_ref().and_then(|v| v.get("id"));
@@ -4957,7 +5835,7 @@ mod tests {
 
         // 1. Verify initialize capabilities
         assert!(responses[0].contains(r#""id":1"#));
-        assert!(responses[0].contains(r#""textDocumentSync":1"#));
+        assert!(responses[0].contains(r#""textDocumentSync":2"#));
         assert!(responses[0].contains(r#""hoverProvider":true"#));
         assert!(responses[0].contains(r#""documentFormattingProvider":true"#));
         assert!(responses[0].contains(r#""definitionProvider":true"#));
@@ -5231,9 +6109,13 @@ fn settle(o: Order) -> Int {
         let hover_req = r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///p1/vault.gift"},"position":{"line":0,"character":1}}}"#;
         let hover_resp =
             handle_p1_jsonrpc_message(hover_req).expect("hover must return markdown docs");
-        assert!(hover_resp.contains("16 Global Keywords"), "hover: {hover_resp}");
-        assert!(hover_resp.contains("Zone A"), "hover: {hover_resp}");
-        assert!(hover_resp.contains("Zone C"), "hover: {hover_resp}");
+        assert!(hover_resp.contains("`type`"), "hover on `type`: {hover_resp}");
+        assert!(hover_resp.contains("nominal record"), "hover on `type`: {hover_resp}");
+
+        let hover_fn_req = r#"{"jsonrpc":"2.0","id":20,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///p1/vault.gift"},"position":{"line":9,"character":5}}}"#;
+        let hover_fn_resp =
+            handle_p1_jsonrpc_message(hover_fn_req).expect("hover on settle must return signature");
+        assert!(hover_fn_resp.contains("settle"), "hover on `settle`: {hover_fn_resp}");
 
         let shutdown_resp = handle_p1_jsonrpc_message(
             r#"{"jsonrpc":"2.0","id":3,"method":"shutdown","params":null}"#,
@@ -5888,4 +6770,169 @@ fn main() -> Bool {
         );
     }
 
+
+    #[test]
+    fn utf16_conversion_and_non_ascii_word_def_ref_diag_ranges_are_exact() {
+        let line = "/* 中文🦀 */ fn calc(x: Int) -> Int";
+        // "/* " = 3 bytes / 3 UTF-16
+        // "中文" = 6 bytes / 2 UTF-16
+        // "🦀" = 4 bytes / 2 UTF-16
+        // " */ " = 4 bytes / 4 UTF-16
+        // Total prefix before `fn`: 17 bytes, 11 UTF-16 code units.
+        assert_eq!(utf16_col_to_byte_offset(line, 11), 17);
+        assert_eq!(byte_offset_to_utf16_col(line, 17), 11);
+        // Mid-surrogate pair inside '🦀' (UTF-16 col 6) snaps safely to byte 9.
+        assert_eq!(utf16_col_to_byte_offset(line, 6), 9);
+        assert_eq!(byte_offset_to_utf16_col(line, 10), 5);
+        // Past-end clamping never panics.
+        assert_eq!(utf16_col_to_byte_offset(line, 9999), line.len());
+
+        // `calc` starts at UTF-16 col 14 (byte 20)
+        assert_eq!(extract_word_at(line, 0, 14).as_deref(), Some("calc"));
+
+        // Diagnostic range & severity: real token span for `HashMap` + ERROR vs WARNING
+        let diag_src = "fn f() -> Int { let m: HashMap<Int, Int> = 0; }";
+        let hm_byte = diag_src.find("HashMap").expect("HashMap byte");
+        let err_diag = LspDiagnostic::new(0, hm_byte, "E-COL-NONDETERMINISTIC", "forbidden HashMap");
+        let warn_diag = LspDiagnostic::new(0, hm_byte, "W-STYLE-UNUSED", "unused variable");
+        let pub_json = format_publish_diagnostics("file:///utf16.gift", Some(diag_src), &[err_diag, warn_diag]);
+        let parsed: Value = serde_json::from_str(&pub_json).expect("valid publishDiagnostics JSON");
+        let ds = parsed["params"]["diagnostics"].as_array().expect("diagnostics array");
+        assert_eq!(ds.len(), 2);
+        assert_eq!(ds[0]["severity"], 1); // ERROR
+        assert_eq!(ds[0]["range"]["start"]["character"], hm_byte as u64);
+        assert_eq!(ds[0]["range"]["end"]["character"], (hm_byte + "HashMap".len()) as u64);
+        assert_eq!(ds[1]["severity"], 2); // WARNING
+    }
+
+    #[test]
+    fn incremental_content_changes_apply_utf16_ranges_and_full_fallback() {
+        let initial = "fn greet() -> Text {\n    // 中文🦀\n    bind x = 1\n}\n";
+        let changes = vec![
+            json!({
+                "range": {
+                    "start": { "line": 1, "character": 9 },
+                    "end": { "line": 1, "character": 11 }
+                },
+                "text": "ok"
+            }),
+            json!({
+                "range": {
+                    "start": { "line": 2, "character": 13 },
+                    "end": { "line": 2, "character": 14 }
+                },
+                "text": "42"
+            }),
+        ];
+        let updated = apply_incremental_content_changes(initial, &changes);
+        assert_eq!(updated, "fn greet() -> Text {\n    // 中文ok\n    bind x = 42\n}\n");
+
+        // Full-document fallback when `range` is omitted
+        let full = apply_incremental_content_changes(&updated, &[json!({ "text": "fn z() -> Int { 0 }\n" })]);
+        assert_eq!(full, "fn z() -> Int { 0 }\n");
+    }
+
+    #[test]
+    fn document_symbols_build_hierarchical_children_for_unit_and_type() {
+        let src = "\
+unit Vault {
+    balance: Int = 0
+    always balance >= 0
+    keep balance >= old(balance)
+    fn deposit(amount: Int) -> Int {
+        bind local_tmp = amount
+        balance + local_tmp
+    }
+}
+
+type Account {
+    owner: Text
+    limit: Int
+}
+";
+        let syms = compute_document_symbols(src);
+        assert_eq!(syms.len(), 2);
+        assert_eq!(syms[0].name, "Vault");
+        let vault_children: Vec<&str> = syms[0].children.iter().map(|c| c.name.as_str()).collect();
+        assert!(vault_children.contains(&"balance"), "missing field: {vault_children:?}");
+        assert!(vault_children.contains(&"always balance >= 0"), "missing always: {vault_children:?}");
+        assert!(vault_children.contains(&"keep balance >= old(balance)"), "missing keep: {vault_children:?}");
+        assert!(vault_children.contains(&"deposit"), "missing method: {vault_children:?}");
+        assert!(!vault_children.contains(&"local_tmp"), "local bind must not leak into children");
+
+        assert_eq!(syms[1].name, "Account");
+        let acct_children: Vec<&str> = syms[1].children.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(acct_children, vec!["owner", "limit"]);
+    }
+
+    #[test]
+    fn p1_handler_supports_didsave_cancel_prepare_rename_and_cross_doc_rename() {
+        let doc_a = "\
+type Invoice(total: Int)
+// Invoice in comment
+fn make_inv() -> Invoice {
+    bind label = \"Invoice\"
+    Invoice(10)
+}
+";
+        let doc_b = "fn audit(inv: Invoice) -> Invoice { inv }\n";
+
+        let open_a = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///ren_a.gift","version":1,"text":"{}"}}}}}}"#,
+            p1_escape_json(doc_a)
+        );
+        let open_b = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///ren_b.gift","version":1,"text":"{}"}}}}}}"#,
+            p1_escape_json(doc_b)
+        );
+        let _ = handle_p1_jsonrpc_message(&open_a);
+        let _ = handle_p1_jsonrpc_message(&open_b);
+
+        // $/cancelRequest returns None cleanly
+        assert_eq!(
+            handle_p1_jsonrpc_message(r#"{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":999}}"#),
+            None
+        );
+
+        // textDocument/didSave republishes diagnostics
+        let save_resp = handle_p1_jsonrpc_message(
+            r#"{"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":"file:///ren_a.gift"}}}"#,
+        )
+        .expect("didSave must publish diagnostics");
+        assert!(save_resp.contains(r#""method":"textDocument/publishDiagnostics""#));
+
+        // prepareRename on `Invoice` (line 0, col 6)
+        let prep_resp = handle_p1_jsonrpc_message(
+            r#"{"jsonrpc":"2.0","id":70,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file:///ren_a.gift"},"position":{"line":0,"character":6}}}"#,
+        )
+        .expect("prepareRename response");
+        let prep_val: Value = serde_json::from_str(&prep_resp).expect("valid JSON");
+        assert_eq!(prep_val["result"]["placeholder"], "Invoice");
+        assert_eq!(prep_val["result"]["range"]["start"]["character"], 5);
+        assert_eq!(prep_val["result"]["range"]["end"]["character"], 12);
+
+        // prepareRename on keyword `type` (line 0, col 1) -> null
+        let kw_prep = handle_p1_jsonrpc_message(
+            r#"{"jsonrpc":"2.0","id":71,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file:///ren_a.gift"},"position":{"line":0,"character":1}}}"#,
+        )
+        .expect("keyword prepareRename response");
+        assert!(kw_prep.contains(r#""result":null"#), "keyword must not be renamable: {kw_prep}");
+
+        // rename `Invoice` -> `Receipt` across both open docs, skipping comment & string literal
+        let ren_resp = handle_p1_jsonrpc_message(
+            r#"{"jsonrpc":"2.0","id":72,"method":"textDocument/rename","params":{"textDocument":{"uri":"file:///ren_a.gift"},"position":{"line":0,"character":6},"newName":"Receipt"}}"#,
+        )
+        .expect("rename response");
+        let ren_val: Value = serde_json::from_str(&ren_resp).expect("valid JSON");
+        let edits_a = ren_val["result"]["changes"]["file:///ren_a.gift"]
+            .as_array()
+            .expect("edits in doc_a");
+        let edits_b = ren_val["result"]["changes"]["file:///ren_b.gift"]
+            .as_array()
+            .expect("edits in doc_b");
+        // doc_a: line 0, line 2, line 4 (skips comment on line 1 and string literal on line 3)
+        assert_eq!(edits_a.len(), 3, "expected 3 edits in doc_a: {ren_resp}");
+        assert_eq!(edits_b.len(), 2, "expected 2 edits in doc_b: {ren_resp}");
+        assert_eq!(edits_a[0]["newText"], "Receipt");
+    }
 }

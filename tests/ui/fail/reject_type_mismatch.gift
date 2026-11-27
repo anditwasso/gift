@@ -1,4 +1,4 @@
-//~ ERROR E-CHK-TYPE-MISMATCH
 fn bad_return(flag: Bool) -> Int {
+    //~ ERROR E-TYP-RET-MISMATCH
     flag
 }

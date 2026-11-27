@@ -733,45 +733,228 @@ fn is_std_default_primitive(ty: &str) -> bool {
     is_copy_primitive(ty)
 }
 
-/// Strips redundant `<param>.clone()` calls for borrowed/Copy parameters and returns
+/// Strips redundant `<param>.clone()` calls for borrowed/Copy parameters outside
+/// string/byte/C-string/char literals and line/block comments, returning
 /// `(rewritten_body, clones_eliminated)`.
 fn eliminate_redundant_clones(body: &str, eligible_params: &BTreeSet<&str>) -> (String, usize) {
     if eligible_params.is_empty() || !body.contains(".clone()") {
         return (body.to_owned(), 0);
     }
 
-    let mut current = body.to_owned();
+    const CLONE_SUFFIX: &[u8] = b".clone()";
+    let bytes = body.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len);
     let mut total_removed: usize = 0;
+    let mut i: usize = 0;
 
-    for param in eligible_params {
-        let needle = format!("{param}.clone()");
-        let mut next = String::with_capacity(current.len());
-        let bytes = current.as_bytes();
-        let needle_bytes = needle.as_bytes();
-        let mut i: usize = 0;
+    while i < len {
+        // 1. Line comment (`// ...` until newline or EOF).
+        if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            let start = i;
+            i += 2;
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            out.push_str(&body[start..i]);
+            continue;
+        }
 
-        while i < bytes.len() {
-            if i + needle_bytes.len() <= bytes.len()
-                && &bytes[i..i + needle_bytes.len()] == needle_bytes
+        // 2. Nested block comment (`/* ... */`).
+        if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            let start = i;
+            i += 2;
+            let mut depth: usize = 1;
+            while i < len && depth > 0 {
+                if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if i + 1 < len && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            out.push_str(&body[start..i]);
+            continue;
+        }
+
+        // 3. Raw string / raw byte string / raw C-string literals (`r"..."`, `r#"..."#`, `br#"..."#`, `cr#"..."#`).
+        if let Some(raw_end) = scan_raw_string_literal(body, i) {
+            out.push_str(&body[i..raw_end]);
+            i = raw_end;
+            continue;
+        }
+
+        // 4. Quoted byte/C-string (`b"..."`, `c"..."`) or normal string (`"..."`).
+        if (bytes[i] == b'b' || bytes[i] == b'c')
+            && i + 1 < len
+            && bytes[i + 1] == b'"'
+            && (i == 0 || !is_ident_continue(bytes[i - 1]))
+        {
+            let end = scan_quoted_string(body, i + 1);
+            out.push_str(&body[i..end]);
+            i = end;
+            continue;
+        }
+        if bytes[i] == b'"' {
+            let end = scan_quoted_string(body, i);
+            out.push_str(&body[i..end]);
+            i = end;
+            continue;
+        }
+
+        // 5. Byte char literal (`b'...'`) or char literal (`'...'`), distinguishing lifetimes like `'a`.
+        if bytes[i] == b'b'
+            && i + 1 < len
+            && bytes[i + 1] == b'\''
+            && (i == 0 || !is_ident_continue(bytes[i - 1]))
+        {
+            if let Some(end) = scan_char_literal(body, i + 1) {
+                out.push_str(&body[i..end]);
+                i = end;
+                continue;
+            }
+        }
+        if bytes[i] == b'\'' {
+            if let Some(end) = scan_char_literal(body, i) {
+                out.push_str(&body[i..end]);
+                i = end;
+                continue;
+            }
+        }
+
+        // 6. Identifier token in code: rewrite `<param>.clone()` -> `<param>`.
+        if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+            let prev_is_ident = i > 0 && is_ident_continue(bytes[i - 1]);
+            let start = i;
+            i += 1;
+            while i < len && is_ident_continue(bytes[i]) {
+                i += 1;
+            }
+            let ident = &body[start..i];
+            if !prev_is_ident
+                && eligible_params.contains(ident)
+                && i + CLONE_SUFFIX.len() <= len
+                && &bytes[i..i + CLONE_SUFFIX.len()] == CLONE_SUFFIX
             {
-                let prev_is_ident = i > 0 && is_ident_continue(bytes[i - 1]);
-                let after_idx = i + needle_bytes.len();
-                let next_is_ident = after_idx < bytes.len() && is_ident_continue(bytes[after_idx]);
-                if !prev_is_ident && !next_is_ident {
-                    next.push_str(param);
-                    i = after_idx;
+                let after = i + CLONE_SUFFIX.len();
+                let next_is_ident = after < len && is_ident_continue(bytes[after]);
+                if !next_is_ident {
+                    out.push_str(ident);
+                    i = after;
                     total_removed += 1;
                     continue;
                 }
             }
-            let ch = current[i..].chars().next().unwrap_or('\0');
-            next.push(ch);
-            i += ch.len_utf8();
+            out.push_str(ident);
+            continue;
         }
-        current = next;
+
+        // 7. Any other UTF-8 character.
+        let ch = body[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
     }
 
-    (current, total_removed)
+    (out, total_removed)
+}
+
+/// Scans a double-quoted string literal starting at `quote_idx` (where `source.as_bytes()[quote_idx] == b'"'`),
+/// honoring backslash escapes, and returns the byte index immediately past the closing quote (or `source.len()`).
+fn scan_quoted_string(source: &str, quote_idx: usize) -> usize {
+    let bytes = source.as_bytes();
+    let mut i = quote_idx + 1;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 1;
+            if i < bytes.len() {
+                i += source[i..].chars().next().map_or(1, char::len_utf8);
+            }
+        } else if bytes[i] == b'"' {
+            return i + 1;
+        } else {
+            i += 1;
+        }
+    }
+    bytes.len()
+}
+
+/// If a raw string literal (`r"..."`, `r#"..."#`, `br#"..."#`, `cr#"..."#`) starts at `idx`,
+/// returns the byte index immediately past its closing delimiter.
+fn scan_raw_string_literal(source: &str, idx: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    if idx > 0 && is_ident_continue(bytes[idx - 1]) {
+        return None;
+    }
+    let mut i = idx;
+    if bytes[i] == b'r' {
+        i += 1;
+    } else if (bytes[i] == b'b' || bytes[i] == b'c') && i + 1 < len && bytes[i + 1] == b'r' {
+        i += 2;
+    } else {
+        return None;
+    }
+    let mut hashes: usize = 0;
+    while i < len && bytes[i] == b'#' {
+        hashes += 1;
+        i += 1;
+    }
+    if i >= len || bytes[i] != b'"' {
+        return None;
+    }
+    i += 1;
+    while i < len {
+        if bytes[i] == b'"' {
+            let mut matched = 0;
+            while matched < hashes && i + 1 + matched < len && bytes[i + 1 + matched] == b'#' {
+                matched += 1;
+            }
+            if matched == hashes {
+                return Some(i + 1 + hashes);
+            }
+        }
+        i += 1;
+    }
+    Some(len)
+}
+
+/// If a Rust char literal (`'c'`, `'\''`, `'\u{...}'`) starts at `quote_idx`, returns the byte
+/// index immediately past the closing `'`. Returns `None` for lifetimes such as `'a` or `'static`.
+fn scan_char_literal(source: &str, quote_idx: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut i = quote_idx + 1;
+    if i >= len {
+        return None;
+    }
+    if bytes[i] == b'\\' {
+        i += 1;
+        if i >= len {
+            return None;
+        }
+        i += source[i..].chars().next().map_or(1, char::len_utf8);
+        while i < len && bytes[i] != b'\'' && bytes[i] != b'\n' {
+            i += source[i..].chars().next().map_or(1, char::len_utf8);
+        }
+        if i < len && bytes[i] == b'\'' {
+            Some(i + 1)
+        } else {
+            None
+        }
+    } else if bytes[i] != b'\'' && bytes[i] != b'\n' {
+        let step = source[i..].chars().next().map_or(1, char::len_utf8);
+        let after = i + step;
+        if after < len && bytes[after] == b'\'' {
+            Some(after + 1)
+        } else {
+            None
+        }
+    } else {
+        None
+    }
 }
 
 /// Returns `true` if `source` contains `ident` as a standalone identifier token.
@@ -1101,5 +1284,29 @@ mod tests {
         assert_eq!(first, second);
         assert!(first.hot_path_zero_alloc);
         assert!(first.lib_rs.contains("let _ = &eff;"));
+    }
+
+    #[test]
+    fn eliminate_redundant_clones_preserves_strings_chars_and_comments() {
+        let mut eligible = BTreeSet::new();
+        eligible.insert("x");
+        eligible.insert("label");
+
+        let body = r####"
+            // keep x.clone() in line comment
+            /* keep label.clone() /* nested x.clone() */ still comment */
+            let s1 = "x.clone() and \"label.clone()\"";
+            let s2 = r#"raw x.clone() and label.clone()"#;
+            let q = '"';
+            let real = x.clone() + label.clone().len() as i64;
+        "####;
+
+        let (rewritten, removed) = eliminate_redundant_clones(body, &eligible);
+        assert_eq!(removed, 2);
+        assert!(rewritten.contains("// keep x.clone() in line comment"));
+        assert!(rewritten.contains("/* keep label.clone() /* nested x.clone() */ still comment */"));
+        assert!(rewritten.contains(r#"let s1 = "x.clone() and \"label.clone()\"";"#));
+        assert!(rewritten.contains(r##"let s2 = r#"raw x.clone() and label.clone()"#;"##));
+        assert!(rewritten.contains("let real = x + label.len() as i64;"));
     }
 }

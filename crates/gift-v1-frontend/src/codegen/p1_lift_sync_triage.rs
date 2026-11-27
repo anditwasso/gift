@@ -9,13 +9,14 @@
 //! - `#![forbid(unsafe_code)]`
 //! - Zero floating-point types or operations
 //! - Strictly deterministic `BTreeMap`/`BTreeSet` collections exclusively
-//! - Stable `H-<16-hex>` content-addressed hole identifiers invariant to line insertions
+//! - Stable `H-<32-hex>` SHA-256 content-addressed hole identifiers invariant to line insertions
 //!   and comment/whitespace shifts
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// Canonical schema version string for `gift-lift.lock.json`.
 pub const LIFT_LOCK_SCHEMA: &str = "gift-lift-lock-v1";
@@ -23,8 +24,8 @@ pub const LIFT_LOCK_SCHEMA: &str = "gift-lift-lock-v1";
 /// Diagnostic code emitted when both upstream and human edits modify the same symbol.
 pub const ERR_SYNC_CONFLICT: &str = "E-SYNC-CONFLICT";
 
-const FNV1A_64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV1A_64_PRIME: u64 = 0x0000_0100_0000_01b3;
+const CONTENT_HASH_DOMAIN: &[u8] = b"gift-content-hash-v1\0";
+const HOLE_ID_DOMAIN: &[u8] = b"gift-hole-id-v1\0";
 
 const TIER0_BASE_SCORE: u64 = 3_000_000_000;
 const TIER1_BASE_SCORE: u64 = 2_000_000_000;
@@ -34,29 +35,32 @@ const HEAT_CAP: u32 = 100_000;
 const FAN_IN_WEIGHT: u64 = 1_000;
 const HEAT_WEIGHT: u64 = 100;
 
-/// Deterministic 64-bit FNV-1a hash over a byte slice.
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = FNV1A_64_OFFSET_BASIS;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV1A_64_PRIME);
-    }
-    hash
+/// Deterministic SHA-256 digest over a byte slice.
+pub fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
 }
 
-fn fnv1a_64_update(mut hash: u64, bytes: &[u8]) -> u64 {
+fn encode_hex_lower(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
     for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV1A_64_PRIME);
+        let _ = write!(out, "{byte:02x}");
     }
-    hash
+    out
 }
 
-/// Computes a deterministic 16-hex-character FNV-1a content hash string.
+/// Computes a deterministic 64-hex-character domain-separated SHA-256 content hash string.
 pub fn content_hash_hex(content: &str) -> String {
     let normalized = normalize_ast_subtree(content);
-    let digest = fnv1a_64(normalized.as_bytes());
-    format!("{digest:016x}")
+    let mut hasher = Sha256::new();
+    hasher.update(CONTENT_HASH_DOMAIN);
+    hasher.update(normalized.as_bytes());
+    let digest = hasher.finalize();
+    encode_hex_lower(&digest)
 }
 
 /// Normalizes an AST subtree string so line insertions, indentation shifts,
@@ -90,29 +94,31 @@ pub fn normalize_ast_subtree(raw: &str) -> String {
     stripped
 }
 
-/// Content-addressed identifier for a lifted `decide` hole (`H-<16-hex>`).
+/// Content-addressed identifier for a lifted `decide` hole (`H-<32-hex>`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct HoleId(pub String);
 
 impl HoleId {
-    /// Computes a deterministic content-addressed `HoleId` (`H-<16-hex>`) using
-    /// 64-bit FNV-1a over `(rel_path, symbol_name, normalized_subtree, ordinal)`.
+    /// Computes a deterministic content-addressed `HoleId` (`H-<32-hex>`) using
+    /// domain-separated SHA-256 (128-bit prefix) over
+    /// `(rel_path, symbol_name, normalized_subtree, ordinal)`.
     pub fn compute(
         rel_path: &str,
         symbol_name: &str,
         normalized_subtree: &str,
         ordinal: usize,
     ) -> Self {
-        let mut h = FNV1A_64_OFFSET_BASIS;
-        h = fnv1a_64_update(h, b"gift-hole-id-v1\0");
-        h = fnv1a_64_update(h, rel_path.as_bytes());
-        h = fnv1a_64_update(h, b"\0");
-        h = fnv1a_64_update(h, symbol_name.as_bytes());
-        h = fnv1a_64_update(h, b"\0");
-        h = fnv1a_64_update(h, normalized_subtree.as_bytes());
-        h = fnv1a_64_update(h, b"\0");
-        h = fnv1a_64_update(h, &(ordinal as u64).to_le_bytes());
-        Self(format!("H-{h:016x}"))
+        let mut hasher = Sha256::new();
+        hasher.update(HOLE_ID_DOMAIN);
+        hasher.update((rel_path.len() as u64).to_le_bytes());
+        hasher.update(rel_path.as_bytes());
+        hasher.update((symbol_name.len() as u64).to_le_bytes());
+        hasher.update(symbol_name.as_bytes());
+        hasher.update((normalized_subtree.len() as u64).to_le_bytes());
+        hasher.update(normalized_subtree.as_bytes());
+        hasher.update((ordinal as u64).to_le_bytes());
+        let digest = hasher.finalize();
+        Self(format!("H-{}", encode_hex_lower(&digest[..16])))
     }
 
     /// Normalizes a raw source subtree and computes its content-addressed `HoleId`.
@@ -126,7 +132,7 @@ impl HoleId {
         Self::compute(rel_path, symbol_name, &normalized, ordinal)
     }
 
-    /// Returns the underlying `H-<16-hex>` string slice.
+    /// Returns the underlying `H-<32-hex>` string slice.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -573,7 +579,7 @@ mod tests {
 
         assert_eq!(id_original, id_shifted);
         assert!(id_original.as_str().starts_with("H-"));
-        assert_eq!(id_original.as_str().len(), 18);
+        assert_eq!(id_original.as_str().len(), 34);
         assert!(
             id_original.as_str()[2..]
                 .chars()
@@ -861,6 +867,19 @@ mod tests {
                 .resolved_holes
                 .len(),
             1
+        );
+    }
+
+    #[test]
+    fn content_hash_hex_uses_cryptographic_sha256() {
+        let h1 = content_hash_hex("fn f() { // comment\n  1\n}");
+        let h2 = content_hash_hex("fn f() { 1 }");
+        assert_eq!(h1, h2);
+        assert_eq!(h1.len(), 64);
+        assert!(h1.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert_eq!(
+            encode_hex_lower(&sha256_bytes(b"")),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
     }
 }

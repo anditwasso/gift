@@ -1085,12 +1085,16 @@ fn propagate_cross_module_generics_with_meta(
     let mut registry = WorkspaceGenericRegistry::default();
     for (name, decls) in rec_candidates {
         if decls.len() == 1 {
-            registry.generic_records.insert(name, decls.into_iter().next().unwrap());
+            if let Some(decl) = decls.into_iter().next() {
+                registry.generic_records.insert(name, decl);
+            }
         }
     }
     for (name, decls) in fn_candidates {
         if decls.len() == 1 {
-            registry.generic_fns.insert(name, decls.into_iter().next().unwrap());
+            if let Some(decl) = decls.into_iter().next() {
+                registry.generic_fns.insert(name, decl);
+            }
         }
     }
 

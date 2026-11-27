@@ -7,8 +7,8 @@
 
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -23,6 +23,46 @@ use crate::ssot_sync_v27::{run_ssot_sync, SsotSyncConfig, SyncMode};
 /// Gift 宪法锁定格式化参数（零配置）
 pub const FMT_MAX_WIDTH: usize = 100;
 pub const FMT_INDENT_SPACES: usize = 2;
+
+/// Maximum single file size (16 MiB) permitted during bounded reads to prevent OOM.
+pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
+
+
+fn read_bounded_utf8(path: &Path) -> io::Result<String> {
+    let file = File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take((MAX_FILE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "file `{}` exceeds maximum allowed size of {} bytes",
+                path.display(),
+                MAX_FILE_BYTES
+            ),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|err| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("file `{}` is not valid UTF-8: {err}", path.display()),
+        )
+    })
+}
+
+
+fn reject_symlink_target(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("refusing to overwrite symlink `{}`", path.display()),
+        )),
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
 
 
 // ============================================================================
@@ -343,10 +383,12 @@ fn needs_space_between(prev: &CstToken, cur: &CstToken) -> bool {
 
 /// 格式化文件（`check_only = true` 用于 CI 硬门禁）
 pub fn run_fmt_file(path: &Path, check_only: bool) -> io::Result<FmtResult> {
-    let raw = fs::read_to_string(path)?;
+    let raw = read_bounded_utf8(path)?;
     let res = format_gift_source(&raw);
     if res.changed && !check_only {
+        reject_symlink_target(path)?;
         let tmp = path.with_extension("gift.fmt");
+        reject_symlink_target(&tmp)?;
         fs::write(&tmp, res.formatted.as_bytes())?;
         fs::rename(&tmp, path)?;
     }
@@ -593,7 +635,7 @@ fn check_repro_environment(repo_root: &Path) -> DoctorCheck {
             remediation: Some("添加固定版本 `rust-toolchain.toml`（禁止浮动 `stable`）".to_string()),
         };
     }
-    let content = fs::read_to_string(&tc).unwrap_or_default();
+    let content = read_bounded_utf8(&tc).unwrap_or_default();
     if content.contains("\"stable\"") || content.contains("\"nightly\"") {
         return DoctorCheck {
             id: "repro.toolchain_pin".to_string(),
@@ -693,7 +735,7 @@ pub fn analyze_workspace_crate_dag(repo_root: &Path) -> io::Result<CrateDagRepor
             if !manifest.is_file() {
                 continue;
             }
-            let text = fs::read_to_string(&manifest)?;
+            let text = read_bounded_utf8(&manifest)?;
             let Some(pkg_name) = parse_cargo_package_name(&text) else {
                 continue;
             };
@@ -706,7 +748,7 @@ pub fn analyze_workspace_crate_dag(repo_root: &Path) -> io::Result<CrateDagRepor
                 .into_iter()
                 .find(|p| p.is_file());
             if let Some(rs) = entry_rs {
-                let src = fs::read_to_string(&rs)?;
+                let src = read_bounded_utf8(&rs)?;
                 if !src.contains("#![forbid(unsafe_code)]") {
                     missing_forbid_unsafe.push(pkg_name.clone());
                 }
@@ -736,9 +778,13 @@ pub fn analyze_workspace_crate_dag(repo_root: &Path) -> io::Result<CrateDagRepor
     for (pkg, deps) in &raw_deps {
         for dep in deps {
             if nodes.contains(dep) && dep != pkg {
-                if adj.get_mut(dep).unwrap().insert(pkg.clone()) {
-                    *in_degree.get_mut(pkg).unwrap() += 1;
-                    edge_count += 1;
+                if let Some(neighbors) = adj.get_mut(dep) {
+                    if neighbors.insert(pkg.clone()) {
+                        if let Some(deg) = in_degree.get_mut(pkg) {
+                            *deg += 1;
+                        }
+                        edge_count += 1;
+                    }
                 }
             }
         }
@@ -757,10 +803,11 @@ pub fn analyze_workspace_crate_dag(repo_root: &Path) -> io::Result<CrateDagRepor
         topological_order.push(u.clone());
         if let Some(neighbors) = adj.get(&u) {
             for v in neighbors {
-                let deg = in_degree.get_mut(v).unwrap();
-                *deg -= 1;
-                if *deg == 0 {
-                    queue.push_back(v.clone());
+                if let Some(deg) = in_degree.get_mut(v) {
+                    *deg = deg.saturating_sub(1);
+                    if *deg == 0 {
+                        queue.push_back(v.clone());
+                    }
                 }
             }
         }
@@ -841,10 +888,14 @@ fn scan_nondeterministic_collections(
     for entry in fs::read_dir(src_dir)? {
         let entry = entry?;
         let p = entry.path();
-        if p.is_dir() {
+        let meta = fs::symlink_metadata(&p)?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
             scan_nondeterministic_collections(repo_root, &p, hits)?;
-        } else if p.extension().and_then(|s| s.to_str()) == Some("rs") {
-            let text = fs::read_to_string(&p)?;
+        } else if meta.is_file() && p.extension().and_then(|s| s.to_str()) == Some("rs") {
+            let text = read_bounded_utf8(&p)?;
             for (idx, line) in text.lines().enumerate() {
                 let code = line.split("//").next().unwrap_or("");
                 if code.contains("HashMap") || code.contains("HashSet") {

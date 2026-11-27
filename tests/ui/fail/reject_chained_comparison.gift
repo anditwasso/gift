@@ -1,0 +1,7 @@
+// 负向诊断用例（M2 CST 句法层，ADR-074）：禁止链式比较运算 `a < b < c`，必须以 `&&` 显式连接
+// 规则依据：docs/spec/M2_SYNTAX_CST_FMT.md、docs/spec/ref/diagnostics.json
+
+fn in_open_range(x: Int) -> Bool {
+  //~ ERROR E-SYN-CHAINED-COMPARISON
+  0 < x < 10
+}

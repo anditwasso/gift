@@ -12,9 +12,12 @@
 #![forbid(unsafe_code)]
 
 
-use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Component, Path, PathBuf};
+
+/// Maximum single file size (16 MiB) permitted during bounded reads to prevent OOM.
+pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
 
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -196,24 +199,23 @@ pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
                 leading_trivia: leading,
             });
         } else {
-            let two_char = next.map(|n| format!("{c}{n}"));
-            let matched_two = matches!(
-                two_char.as_deref(),
-                Some("?.")
-                    | Some("??")
-                    | Some("<-")
-                    | Some("->")
-                    | Some("=>")
-                    | Some("#{")
-                    | Some("==")
-                    | Some("!=")
-                    | Some("<=")
-                    | Some(">=")
-                    | Some("::")
-            );
-            let text = if matched_two {
+            let text = if let Some(two) = next.map(|n| format!("{c}{n}")).filter(|s| {
+                matches!(
+                    s.as_str(),
+                    "?." | "??"
+                        | "<-"
+                        | "->"
+                        | "=>"
+                        | "#{"
+                        | "=="
+                        | "!="
+                        | "<="
+                        | ">="
+                        | "::"
+                )
+            }) {
                 i += 2;
-                two_char.unwrap()
+                two
             } else {
                 i += 1;
                 c.to_string()
@@ -270,12 +272,93 @@ pub fn migrate_source_v23_to_v24(src: &str) -> (String, MigrationStats) {
 }
 
 
+fn validate_no_parent_traversal(path: &Path) -> io::Result<()> {
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("path traversal component `..` is forbidden: `{}`", path.display()),
+        ));
+    }
+    Ok(())
+}
+
+
+fn validate_safe_relative_path(rel: &Path) -> io::Result<()> {
+    if rel.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("absolute relative path is forbidden: `{}`", rel.display()),
+        ));
+    }
+    for comp in rel.components() {
+        match comp {
+            Component::Normal(_) => {}
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "invalid relative path component is forbidden: `{}`",
+                        rel.display()
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+
+fn reject_symlink_target(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("refusing to overwrite or follow symlink `{}`", path.display()),
+        )),
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+
+fn read_bounded_utf8(path: &Path) -> io::Result<String> {
+    let file = File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take((MAX_FILE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "file `{}` exceeds maximum allowed size of {} bytes",
+                path.display(),
+                MAX_FILE_BYTES
+            ),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|err| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("file `{}` is not valid UTF-8: {err}", path.display()),
+        )
+    })
+}
+
+
 /// Migrates a file or directory recursively, supporting `--dry-run` unified diff preview.
 pub fn migrate_path(path: &Path, opts: MigrateOptions) -> io::Result<Vec<FileMigrationResult>> {
+    validate_no_parent_traversal(path)?;
+    let root_meta = fs::symlink_metadata(path)?;
+    if root_meta.file_type().is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("refusing to migrate symlink `{}`", path.display()),
+        ));
+    }
     let mut files = Vec::new();
-    if path.is_file() {
+    if root_meta.is_file() {
         files.push(path.to_path_buf());
-    } else if path.is_dir() {
+    } else if root_meta.is_dir() {
         collect_gift_files(path, &mut files)?;
     }
     files.sort();
@@ -283,7 +366,22 @@ pub fn migrate_path(path: &Path, opts: MigrateOptions) -> io::Result<Vec<FileMig
 
     let mut results = Vec::new();
     for file in files {
-        let original = fs::read_to_string(&file)?.replace("\r\n", "\n");
+        validate_no_parent_traversal(&file)?;
+        if root_meta.is_dir() {
+            let rel = file.strip_prefix(path).map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "file `{}` escapes migration root `{}`",
+                        file.display(),
+                        path.display()
+                    ),
+                )
+            })?;
+            validate_safe_relative_path(rel)?;
+        }
+        reject_symlink_target(&file)?;
+        let original = read_bounded_utf8(&file)?.replace("\r\n", "\n");
         let (migrated, stats) = migrate_source_v23_to_v24(&original);
         let changed = migrated != original;
         let unified_diff = if changed {
@@ -292,7 +390,10 @@ pub fn migrate_path(path: &Path, opts: MigrateOptions) -> io::Result<Vec<FileMig
             String::new()
         };
         if changed && !opts.dry_run {
+            reject_symlink_target(&file)?;
             let tmp = file.with_extension("gift.migrating");
+            validate_no_parent_traversal(&tmp)?;
+            reject_symlink_target(&tmp)?;
             fs::write(&tmp, migrated.as_bytes())?;
             fs::rename(&tmp, &file)?;
         }
@@ -313,11 +414,15 @@ fn collect_gift_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let p = entry.path();
-        if p.is_dir() {
+        let meta = fs::symlink_metadata(&p)?;
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
             if entry.file_name() != "target" && entry.file_name() != "archive" {
                 collect_gift_files(&p, out)?;
             }
-        } else if p.extension().and_then(|s| s.to_str()) == Some("gift") {
+        } else if meta.is_file() && p.extension().and_then(|s| s.to_str()) == Some("gift") {
             out.push(p);
         }
     }
@@ -370,11 +475,13 @@ fn split_tokens_by_line(tokens: Vec<CstToken>) -> (Vec<Vec<CstToken>>, Vec<Trivi
             if tr.kind == TriviaKind::Newline {
                 if saw_nl {
                     // Consecutive blank lines: finish the previous line and start a new blank line.
-                    lines.last_mut().unwrap().push(CstToken {
-                        kind: TokenKind::Punct,
-                        text: String::new(),
-                        leading_trivia: std::mem::take(&mut after_nl),
-                    });
+                    if let Some(last_line) = lines.last_mut() {
+                        last_line.push(CstToken {
+                            kind: TokenKind::Punct,
+                            text: String::new(),
+                            leading_trivia: std::mem::take(&mut after_nl),
+                        });
+                    }
                     lines.push(Vec::new());
                 } else {
                     before_nl.push(tr);
@@ -390,19 +497,21 @@ fn split_tokens_by_line(tokens: Vec<CstToken>) -> (Vec<Vec<CstToken>>, Vec<Trivi
 
         if saw_nl {
             if !before_nl.is_empty() {
-                lines.last_mut().unwrap().push(CstToken {
-                    kind: TokenKind::Punct,
-                    text: String::new(),
-                    leading_trivia: before_nl,
-                });
+                if let Some(last_line) = lines.last_mut() {
+                    last_line.push(CstToken {
+                        kind: TokenKind::Punct,
+                        text: String::new(),
+                        leading_trivia: before_nl,
+                    });
+                }
             }
             lines.push(vec![CstToken {
                 kind: tok.kind,
                 text: tok.text,
                 leading_trivia: after_nl,
             }]);
-        } else {
-            lines.last_mut().unwrap().push(CstToken {
+        } else if let Some(last_line) = lines.last_mut() {
+            last_line.push(CstToken {
                 kind: tok.kind,
                 text: tok.text,
                 leading_trivia: before_nl,

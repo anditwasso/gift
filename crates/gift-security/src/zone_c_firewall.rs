@@ -399,6 +399,16 @@ impl ZoneCFirewall {
 
 
     /// Enforces `catch_unwind`, `QuarantineGuard`, `within` deadline, fuel budget, and `Untrusted<T>` wrapping.
+    ///
+    /// # Unwind vs. FFI Abort Boundary
+    /// - `std::panic::catch_unwind` **only** intercepts Rust unwinding panics (`panic = "unwind"`)
+    ///   raised within Rust frames inside `f`, allowing `QuarantineGuard::drop` to run and
+    ///   converting the panic into a redacted `HostFailure::Panic`.
+    /// - `catch_unwind` **cannot** catch `panic = "abort"`, non-unwinding foreign FFI aborts
+    ///   (`abort()`, `SIGABRT`, `SIGSEGV`, `SIGBUS`, hardware traps), or foreign exceptions
+    ///   crossing an `extern "C"` boundary (which abort under the Rust 2024 ABI).
+    /// - Containment of hard FFI aborts/signals requires out-of-process OS isolation (e.g.,
+    ///   sandboxed worker process / Landlock / seccomp) in addition to this in-process firewall.
     pub fn invoke<T, F>(
         &self,
         ctx: &mut FirewallCallCtx,
@@ -419,7 +429,9 @@ impl ZoneCFirewall {
         let mut guard = QuarantineGuard::new(resource_id, ctx.adapter_id, self.ledger.clone());
 
 
-        // 3. Enforce `catch_unwind` to block any panic from escaping Zone C.
+        // 3. Enforce `catch_unwind` to contain Rust unwinding panics (`panic = "unwind"`)
+        //    within Zone C. Note: foreign FFI aborts (`SIGABRT`/`SIGSEGV`) and `panic = "abort"`
+        //    cannot be caught by `catch_unwind` and require OS/process-level isolation.
         let outcome = panic::catch_unwind(AssertUnwindSafe(f));
 
 
@@ -530,6 +542,8 @@ pub fn {wrapper_fn}(
     ctx.deadline.deadline_ms = ctx.deadline.deadline_ms.min({deadline_ms});
 
 
+    // Note: `catch_unwind` contains Rust unwinding panics only; foreign FFI aborts
+    // (`abort()`/`SIGABRT`/`SIGSEGV`) cannot be caught in-process and require OS isolation.
     firewall.invoke(ctx, resource_id, 0, {dyn_fuel}, || {{
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {{
             {invocation}
@@ -621,8 +635,8 @@ impl CoreM0State {
 }
 
 
-/// Runtime assertion for the Panic Containment theorem:
-/// 1) External panics must be caught and converted into `HostFailure::Panic`;
+/// Runtime verification for the Panic Containment theorem (fallible, panic-free):
+/// 1) External Rust unwinding panics must be caught and converted into `HostFailure::Panic`;
 /// 2) Sensitive credentials from raw panic strings must never appear in debug output;
 /// 3) `QuarantineGuard` must trigger resource quarantine.
 pub fn assert_panic_containment_theorem<F>(
@@ -631,7 +645,7 @@ pub fn assert_panic_containment_theorem<F>(
     resource_id: u64,
     secret_needle: &str,
     panicking_fn: F,
-) -> HostPanicErr
+) -> Result<HostPanicErr, String>
 where
     F: FnOnce() -> i64,
 {
@@ -639,31 +653,40 @@ where
     let res = firewall.invoke(ctx, resource_id, 0, 0, panicking_fn);
     let after_events = firewall.ledger().snapshot();
 
-
     let panic_err = match res {
         Err(HostFailure::Panic(err)) => err,
-        other => panic!("Panic Containment violated: expected HostFailure::Panic, got {other:?}"),
+        other => {
+            return Err(format!(
+                "Panic Containment violated: expected HostFailure::Panic, got {other:?}"
+            ));
+        }
     };
 
-
     let formatted = format!("{panic_err:?}");
-    assert!(
-        !formatted.contains(secret_needle),
-        "Secret leakage detected in HostPanicErr: {formatted}"
-    );
-    assert_eq!(
-        after_events.len(),
-        before_events + 1,
-        "QuarantineGuard must record quarantine event on panic"
-    );
-    assert_eq!(after_events.last().unwrap().resource_id, resource_id);
-
-
-    panic_err
+    if formatted.contains(secret_needle) {
+        return Err(format!(
+            "Secret leakage detected in HostPanicErr: {formatted}"
+        ));
+    }
+    if after_events.len() != before_events + 1 {
+        return Err(format!(
+            "QuarantineGuard must record quarantine event on panic: expected {}, got {}",
+            before_events + 1,
+            after_events.len()
+        ));
+    }
+    match after_events.last() {
+        Some(last) if last.resource_id == resource_id => Ok(panic_err),
+        Some(last) => Err(format!(
+            "QuarantineGuard recorded unexpected resource_id: expected {resource_id}, got {}",
+            last.resource_id
+        )),
+        None => Err("QuarantineGuard recorded no quarantine event".to_string()),
+    }
 }
 
 
-/// Runtime assertion for the Zero Contamination theorem:
+/// Runtime verification for the Zero Contamination theorem (fallible, panic-free):
 /// 1) The `core_m0` state fingerprint remains byte-identical across Zone C failures (Panic / Timeout / FuelExhausted / taint validation failure);
 /// 2) Source token audits of `core_m0` / `dist_m2` guarantee zero `unsafe`, `extern "C"`, `#[link]`, and `tokio::`.
 pub fn assert_zero_contamination_theorem(
@@ -672,15 +695,12 @@ pub fn assert_zero_contamination_theorem(
     core_m0_source: &str,
     dist_m2_source: &str,
 ) -> Result<(), Vec<&'static str>> {
-    assert_eq!(
-        before_fingerprint,
-        core_state.fingerprint(),
-        "Zero Contamination violated: core_m0 state mutated by failed/untrusted Zone C call"
-    );
-
+    let mut violations = Vec::new();
+    if before_fingerprint != core_state.fingerprint() {
+        violations.push("STATE_CONTAMINATION");
+    }
 
     let forbidden = ["unsafe", "extern \"C\"", "#[link", "tokio::"];
-    let mut violations = Vec::new();
     for token in forbidden {
         if core_m0_source.contains(token) || dist_m2_source.contains(token) {
             violations.push(token);
@@ -760,7 +780,8 @@ mod tests {
 
         let err = assert_panic_containment_theorem(&fw, &mut ctx, 77, secret, || {
             panic!("assertion failed while auth header={secret}");
-        });
+        })
+        .expect("panic containment theorem must hold");
         assert_eq!(err.panic_kind, PanicKind::AssertionFailed);
         assert_eq!(err.adapter_id, 101);
         assert_eq!(err.backend, NativeBackendKind::RustCrate);
@@ -814,7 +835,8 @@ mod tests {
         let mut ctx = sample_ctx(NativeBackendKind::CFfi);
         let _ = assert_panic_containment_theorem(&fw, &mut ctx, 91, "SECRET", || {
             panic!("foreign abort SIGABRT SECRET");
-        });
+        })
+        .expect("panic containment theorem must hold");
 
 
         let clean_core_m0 = "pub fn step(balance: i64, delta: i64) -> i64 { balance + delta }";

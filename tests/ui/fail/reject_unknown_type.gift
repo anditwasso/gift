@@ -1,4 +1,4 @@
-//~ ERROR E-CHK-UNKNOWN-TYPE
+//~ ERROR E-TYP-UNKNOWN-IDENT
 fn uses_missing(x: NonExistentType) -> Int {
     0
 }

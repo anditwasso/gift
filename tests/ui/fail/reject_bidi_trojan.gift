@@ -1,10 +1,10 @@
-// EXPECT-ERROR: E-LEX-BIDI-CONTROL
+// EXPECT-ERROR: E-SYN-BIDI-TROJAN
 // 负向诊断用例（P-1 词法安全层）：源码包含 Trojan Source (CVE-2021-42574) 双向控制字符 U+202E
-// 规则依据：docs/spec/M1_LEXER_PHYSICAL.md、crates/gift-v1-frontend/src/frontend/p1_evolution_doctest_unicode.rs
+// 规则依据：docs/spec/M1_LEXER_PHYSICAL.md、docs/spec/ref/diagnostics.json
 
 fn is_privileged(role: Text) -> Bool {
   // 含隐藏 U+202E (RLO) 控制符的 Trojan Source 攻击载荷：
-  //~ ERROR E-LEX-BIDI-CONTROL
+  //~ ERROR E-SYN-BIDI-TROJAN
   bind target = "user‮admin"
   role == target
 }

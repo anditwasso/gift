@@ -30,6 +30,9 @@ use sha2::Digest as _;
 /// Canonical default output directory for generated project engineering docs.
 pub const DEFAULT_DOCS_OUT_DIR: &str = "docs/generated";
 
+/// Maximum single file size (16 MiB) permitted for bounded reads.
+pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
+
 /// Canonical ISO/IEC/IEEE 42010 directory slugs under `docs_root`.
 const DIR_ARCH: &str = "01_architecture";
 const DIR_BEHAVIOR: &str = "02_behavior_and_protocols";
@@ -372,7 +375,23 @@ pub fn publish_engineering_docs(
 // Directory Routing & Path Safety
 // ---------------------------------------------------------------------------
 
+fn reject_symlink_target(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(format!(
+            "E-DOCS-SYMLINK: refusing to overwrite or traverse symlink `{}`",
+            path.display()
+        )),
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(format!(
+            "E-DOCS-IO: failed to inspect metadata for `{}`: {err}",
+            path.display()
+        )),
+    }
+}
+
 fn create_directory_tree(docs_root: &Path) -> Result<(), String> {
+    reject_symlink_target(docs_root)?;
     fs::create_dir_all(docs_root).map_err(|err| {
         format!(
             "E-DOCS-IO: failed to create docs root `{}`: {err}",
@@ -381,6 +400,7 @@ fn create_directory_tree(docs_root: &Path) -> Result<(), String> {
     })?;
     for &(dir, _, _) in &ALL_CATEGORY_DIRS {
         let p = docs_root.join(dir);
+        reject_symlink_target(&p)?;
         fs::create_dir_all(&p).map_err(|err| {
             format!(
                 "E-DOCS-IO: failed to create directory `{}`: {err}",
@@ -389,6 +409,7 @@ fn create_directory_tree(docs_root: &Path) -> Result<(), String> {
         })?;
     }
     let atlas_dir = docs_root.join(DIR_ATLAS);
+    reject_symlink_target(&atlas_dir)?;
     fs::create_dir_all(&atlas_dir).map_err(|err| {
         format!(
             "E-DOCS-IO: failed to create directory `{}`: {err}",
@@ -500,10 +521,13 @@ fn write_tracked_file(
     content: &str,
     manifest_entries: &mut BTreeMap<String, ManifestEntry>,
 ) -> Result<(), String> {
+    validate_safe_rel_path(rel_path)?;
+    reject_symlink_target(docs_root)?;
     let mut full_path = PathBuf::from(docs_root);
     for seg in rel_path.split('/') {
         if !seg.is_empty() {
             full_path.push(seg);
+            reject_symlink_target(&full_path)?;
         }
     }
     if let Some(parent) = full_path.parent() {
@@ -536,6 +560,13 @@ fn write_tracked_file(
 }
 
 fn write_file_atomic(path: &Path, content: &str) -> Result<(), String> {
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(format!(
+            "E-DOCS-PATH: path traversal component in `{}` is forbidden",
+            path.display()
+        ));
+    }
+    reject_symlink_target(path)?;
     fs::write(path, content.as_bytes())
         .map_err(|err| format!("E-DOCS-IO: failed to write `{}`: {err}", path.display()))
 }

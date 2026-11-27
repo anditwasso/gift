@@ -25,21 +25,25 @@
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Static Layer-2 signature record for a canonical Gift v1.0 standard-library function.
+/// Static Layer-2 signature record for a canonical Gift 0.1.0 standard-library function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub struct StdFnSig {
     /// Canonical module path (e.g. `"std.db"`, `"std.ai"`, `"std.ffi"`).
     pub module: &'static str,
-    /// Unqualified function name within `module` (e.g. `"query"`, `"propose"`, `"call_host"`).
+    /// Unqualified function name within `module` (e.g. `"commit_serializable_idempotent"`, `"evaluate_policy_gate"`, `"call_zone_c_adapter"`).
     pub name: &'static str,
-    /// Required Layer-2 effect capability (e.g. `"Pure"`, `"Db"`, `"Db.Tx"`, `"Ai"`, `"Ffi"`).
+    /// Parameter list as declared in the canonical `std/*.gift` source.
+    pub params: &'static str,
+    /// Return type as declared in the canonical `std/*.gift` source.
+    pub return_ty: &'static str,
+    /// Required Layer-2 effect capability (e.g. `"Pure"`, `"Db"`, `"ModelGateway, HitlReviewQueue"`, `"ZoneCHost"`).
     pub required_effect: &'static str,
     /// `true` when the return value crosses an untrusted boundary and must be typed `Untrusted<T>`.
     pub returns_untrusted: bool,
 }
 
 impl StdFnSig {
-    /// Constructs a new `StdFnSig` constant entry.
+    /// Constructs a backwards-compatible `StdFnSig` constant entry with empty parameter and return-type strings.
     pub const fn new(
         module: &'static str,
         name: &'static str,
@@ -49,6 +53,27 @@ impl StdFnSig {
         Self {
             module,
             name,
+            params: "",
+            return_ty: "",
+            required_effect,
+            returns_untrusted,
+        }
+    }
+
+    /// Constructs a complete `StdFnSig` constant entry including source-aligned `params` and `return_ty`.
+    pub const fn with_signature(
+        module: &'static str,
+        name: &'static str,
+        params: &'static str,
+        return_ty: &'static str,
+        required_effect: &'static str,
+        returns_untrusted: bool,
+    ) -> Self {
+        Self {
+            module,
+            name,
+            params,
+            return_ty,
             required_effect,
             returns_untrusted,
         }
@@ -99,7 +124,7 @@ pub const CORE_KERNEL_STD_MODULES: [&str; 2] = ["std.core", "std.security"];
 /// Minimal auto-imported `std.prelude` types, constructors, and coherent effects.
 ///
 /// Scoped authority effects (`Db`, `Http`, `Clock`, `Ai`, `Ffi`, etc.) are intentionally
-/// excluded and require explicit `use` imports.
+/// excluded and require explicit `bind std.*` imports.
 pub const STD_PRELUDE_SYMBOLS: [&str; 35] = [
     "Unit",
     "Bool",
@@ -174,223 +199,221 @@ pub const DETERMINISTIC_ITER_COMBINATORS: [&str; 7] = [
     "fold",
 ];
 
-/// Complete static table of all 34 `std.*` module function signatures (30 canonical, `std.ffi`, `std.test`, `std.core`, and `std.security`).
+/// Complete static table of all 34 `std.*` module function signatures (30 canonical, `std.ffi`, `std.test`, `std.core`, and `std.security`),
+/// 1:1 aligned with every top-level `fn` declaration in `std/*.gift` (zero ghost APIs).
 pub const STD_FN_SIGNATURES: &[StdFnSig] = &[
     // 1. std.mem
-    StdFnSig::new("std.mem", "arena_new", "Pure", false),
-    StdFnSig::new("std.mem", "arena_alloc", "Pure", false),
-    StdFnSig::new("std.mem", "arena_get", "Pure", false),
-    StdFnSig::new("std.mem", "arena_get_mut", "Pure", false),
-    StdFnSig::new("std.mem", "arena_disjoint_mut", "Pure", false),
-    StdFnSig::new("std.mem", "arena_free", "Pure", false),
+    StdFnSig::with_signature("std.mem", "is_valid_alignment", "align_bytes: Int", "Bool", "Pure", false),
+    StdFnSig::with_signature("std.mem", "align_up", "offset: Int, align_bytes: Int", "Outcome<Int, MemError>", "Pure", false),
+    StdFnSig::with_signature("std.mem", "verify_disjoint_spans", "left: RegionSpan, right: RegionSpan", "Outcome<(), MemError>", "Pure", false),
+    StdFnSig::with_signature("std.mem", "check_slab_handle", "handle: SlabHandle, capacity_slots: Int", "Outcome<(), MemError>", "Pure", false),
     // 2. std.collections
-    StdFnSig::new("std.collections", "list_get", "Pure", false),
-    StdFnSig::new("std.collections", "list_push", "Pure", false),
-    StdFnSig::new("std.collections", "list_len", "Pure", false),
-    StdFnSig::new("std.collections", "map_new", "Pure", false),
-    StdFnSig::new("std.collections", "map_get", "Pure", false),
-    StdFnSig::new("std.collections", "map_insert", "Pure", false),
-    StdFnSig::new("std.collections", "set_new", "Pure", false),
-    StdFnSig::new("std.collections", "set_contains", "Pure", false),
-    StdFnSig::new("std.collections", "set_insert", "Pure", false),
+    StdFnSig::with_signature("std.collections", "require_deterministic_backing", "uses_hash_table: Bool", "Outcome<Bool, CollectionError>", "Pure", false),
+    StdFnSig::with_signature("std.collections", "policy_rank", "policy: OrderPolicy", "Int", "Pure", false),
+    StdFnSig::with_signature("std.collections", "count_bounded_range", "start: Int, end: Int, cap: Int", "Outcome<Int, CollectionError>", "Pure", false),
+    StdFnSig::with_signature("std.collections", "compare_collection_len", "left_len: Int, right_len: Int", "Ordering", "Pure", false),
     // 3. std.math
-    StdFnSig::new("std.math", "abs", "Pure", false),
-    StdFnSig::new("std.math", "min", "Pure", false),
-    StdFnSig::new("std.math", "max", "Pure", false),
-    StdFnSig::new("std.math", "clamp", "Pure", false),
-    StdFnSig::new("std.math", "checked_add", "Pure", false),
-    StdFnSig::new("std.math", "checked_sub", "Pure", false),
-    StdFnSig::new("std.math", "checked_mul", "Pure", false),
-    StdFnSig::new("std.math", "checked_div", "Pure", false),
-    StdFnSig::new("std.math", "sqrt", "Pure", false),
+    StdFnSig::with_signature("std.math", "abs_int", "value: Int", "Int", "Pure", false),
+    StdFnSig::with_signature("std.math", "min_int", "left: Int, right: Int", "Int", "Pure", false),
+    StdFnSig::with_signature("std.math", "max_int", "left: Int, right: Int", "Int", "Pure", false),
+    StdFnSig::with_signature("std.math", "clamp_int_bounded", "value: Int, lo: Int, hi: Int", "Outcome<Int, MathError>", "Pure", false),
+    StdFnSig::with_signature("std.math", "checked_add", "left: Int, right: Int, min_val: Int, max_val: Int", "Outcome<Int, MathError>", "Pure", false),
+    StdFnSig::with_signature("std.math", "checked_sub", "left: Int, right: Int, min_val: Int, max_val: Int", "Outcome<Int, MathError>", "Pure", false),
+    StdFnSig::with_signature("std.math", "saturating_add", "left: Int, right: Int, min_val: Int, max_val: Int", "Outcome<Int, MathError>", "Pure", false),
+    StdFnSig::with_signature("std.math", "saturating_sub", "left: Int, right: Int, min_val: Int, max_val: Int", "Outcome<Int, MathError>", "Pure", false),
+    StdFnSig::with_signature("std.math", "_pow10_scaled", "exp: Int", "Int", "Pure", false),
+    StdFnSig::with_signature("std.math", "fixed_make", "raw: Int, scale: Int", "Outcome<FixedScaled, MathError>", "Pure", false),
+    StdFnSig::with_signature("std.math", "fixed_mul_round", "left: FixedScaled, right: FixedScaled, mode: RoundMode", "Outcome<FixedScaled, MathError>", "Pure", false),
+    StdFnSig::with_signature("std.math", "fixed_div_round", "numerator: FixedScaled, denominator: FixedScaled, mode: RoundMode", "Outcome<FixedScaled, MathError>", "Pure", false),
+    StdFnSig::with_signature("std.math", "compare_fixed", "left: FixedScaled, right: FixedScaled", "Outcome<Ordering, MathError>", "Pure", false),
     // 4. std.decimal
-    StdFnSig::new("std.decimal", "from_minor", "Pure", false),
-    StdFnSig::new("std.decimal", "add", "Pure", false),
-    StdFnSig::new("std.decimal", "sub", "Pure", false),
-    StdFnSig::new("std.decimal", "mul", "Pure", false),
-    StdFnSig::new("std.decimal", "div", "Pure", false),
-    StdFnSig::new("std.decimal", "quantize", "Pure", false),
-    StdFnSig::new("std.decimal", "round_half_even", "Pure", false),
+    StdFnSig::with_signature("std.decimal", "decimal_zero", "scale: Int", "Outcome<Decimal, DecimalError>", "Pure", false),
+    StdFnSig::with_signature("std.decimal", "decimal_abs", "d: Decimal", "Decimal", "Pure", false),
+    StdFnSig::with_signature("std.decimal", "add_decimal", "left: Decimal, right: Decimal", "Outcome<Decimal, DecimalError>", "Pure", false),
+    StdFnSig::with_signature("std.decimal", "sub_decimal", "left: Decimal, right: Decimal", "Outcome<Decimal, DecimalError>", "Pure", false),
+    StdFnSig::with_signature("std.decimal", "compare_decimal", "left: Decimal, right: Decimal", "Outcome<Ordering, DecimalError>", "Pure", false),
+    StdFnSig::with_signature("std.decimal", "round_decimal", "value: Decimal, mode: RoundMode", "Decimal", "Pure", false),
+    StdFnSig::with_signature("std.decimal", "_pow10", "exp: Int", "Int", "Pure", false),
+    StdFnSig::with_signature("std.decimal", "mul_round", "left: Decimal, right: Decimal, mode: RoundMode", "Outcome<Decimal, DecimalError>", "Pure", false),
+    StdFnSig::with_signature("std.decimal", "div_round", "numerator: Decimal, denominator: Decimal, mode: RoundMode", "Outcome<Decimal, DecimalError>", "Pure", false),
+    StdFnSig::with_signature("std.decimal", "hamilton_split_two", "total: Decimal, weight_left: Int, weight_right: Int", "Outcome<DecimalPair, DecimalError>", "Pure", false),
     // 5. std.units
-    StdFnSig::new("std.units", "convert", "Pure", false),
-    StdFnSig::new("std.units", "scale", "Pure", false),
-    StdFnSig::new("std.units", "add_same", "Pure", false),
-    StdFnSig::new("std.units", "compare", "Pure", false),
+    StdFnSig::with_signature("std.units", "make_distance_meters", "raw: Int", "Outcome<DistanceMeters, UnitError>", "Pure", false),
+    StdFnSig::with_signature("std.units", "make_time_seconds", "raw: Int", "Outcome<TimeSeconds, UnitError>", "Pure", false),
+    StdFnSig::with_signature("std.units", "make_time_millis", "raw: Int", "Outcome<TimeMillis, UnitError>", "Pure", false),
+    StdFnSig::with_signature("std.units", "make_rate_bps", "raw: Int", "Outcome<RateBps, UnitError>", "Pure", false),
+    StdFnSig::with_signature("std.units", "make_money_cents", "raw: Int", "Outcome<MoneyCents, UnitError>", "Pure", false),
+    StdFnSig::with_signature("std.units", "apply_bps_to_cents", "principal: MoneyCents, rate: RateBps, mode: RoundMode", "MoneyCents", "Pure", false),
+    StdFnSig::with_signature("std.units", "speed_meters_per_second", "distance: DistanceMeters, elapsed: TimeSeconds", "Outcome<Int, UnitError>", "Pure", false),
+    StdFnSig::with_signature("std.units", "unit_scale_to_base", "kind: UnitKind", "Int", "Pure", false),
+    StdFnSig::with_signature("std.units", "accumulate_millis_ticks", "tick_count: Int, step: TimeMillis", "Outcome<TimeMillis, UnitError>", "Pure", false),
     // 6. std.text
-    StdFnSig::new("std.text", "len_bytes", "Pure", false),
-    StdFnSig::new("std.text", "slice_bytes", "Pure", false),
-    StdFnSig::new("std.text", "concat", "Pure", false),
-    StdFnSig::new("std.text", "trim", "Pure", false),
-    StdFnSig::new("std.text", "split", "Pure", false),
-    StdFnSig::new("std.text", "contains", "Pure", false),
-    StdFnSig::new("std.text", "to_utf8", "Pure", false),
+    StdFnSig::with_signature("std.text", "is_utf8_continuation_byte", "byte_val: Int", "Bool", "Pure", false),
+    StdFnSig::with_signature("std.text", "check_char_boundary", "byte_val: Int, offset: Int, byte_len: Int", "Outcome<Int, TextError>", "Pure", false),
+    StdFnSig::with_signature("std.text", "norm_form_rank", "form: NormForm", "Int", "Pure", false),
+    StdFnSig::with_signature("std.text", "require_norm_form", "slice: TextSlice, expected: NormForm", "Outcome<TextSlice, TextError>", "Pure", false),
+    StdFnSig::with_signature("std.text", "scan_prefix_limit", "text_bytes: Int, prefix_bytes: Int, max_scan: Int", "Outcome<Int, TextError>", "Pure", false),
+    StdFnSig::with_signature("std.text", "compare_text_len", "left: TextSlice, right: TextSlice", "Ordering", "Pure", false),
     // 7. std.bytes
-    StdFnSig::new("std.bytes", "len", "Pure", false),
-    StdFnSig::new("std.bytes", "slice", "Pure", false),
-    StdFnSig::new("std.bytes", "concat", "Pure", false),
-    StdFnSig::new("std.bytes", "eq_const_time", "Pure", false),
-    StdFnSig::new("std.bytes", "to_hex", "Pure", false),
-    StdFnSig::new("std.bytes", "from_hex", "Pure", false),
+    StdFnSig::with_signature("std.bytes", "check_u8", "value: Int", "Outcome<Int, BytesError>", "Pure", false),
+    StdFnSig::with_signature("std.bytes", "encode_u16", "value: Int, endian: Endian", "Outcome<EncodedU16, BytesError>", "Pure", false),
+    StdFnSig::with_signature("std.bytes", "decode_u16", "b0: Int, b1: Int, endian: Endian", "Outcome<Int, BytesError>", "Pure", false),
+    StdFnSig::with_signature("std.bytes", "encode_u32", "value: Int, endian: Endian", "Outcome<EncodedU32, BytesError>", "Pure", false),
+    StdFnSig::with_signature("std.bytes", "decode_u32", "b0: Int, b1: Int, b2: Int, b3: Int, endian: Endian", "Outcome<Int, BytesError>", "Pure", false),
+    StdFnSig::with_signature("std.bytes", "rolling_checksum_step", "byte_count: Int, seed: Int", "Outcome<Int, BytesError>", "Pure", false),
     // 8. std.simd
-    StdFnSig::new("std.simd", "splat_i64x4", "Pure", false),
-    StdFnSig::new("std.simd", "add_i64x4", "Pure", false),
-    StdFnSig::new("std.simd", "mul_i64x4", "Pure", false),
-    StdFnSig::new("std.simd", "reduce_sum_i64x4", "Pure", false),
-    StdFnSig::new("std.simd", "lane_select", "Pure", false),
+    StdFnSig::with_signature("std.simd", "clamp_i32", "value: Int", "Int", "Pure", false),
+    StdFnSig::with_signature("std.simd", "splat_i64x4", "value: Int", "Lane4I64", "Pure", false),
+    StdFnSig::with_signature("std.simd", "splat_i32x8", "value: Int", "Lane8I32", "Pure", false),
+    StdFnSig::with_signature("std.simd", "add_i64x4", "left: Lane4I64, right: Lane4I64", "Lane4I64", "Pure", false),
+    StdFnSig::with_signature("std.simd", "mul_i64x4", "left: Lane4I64, right: Lane4I64", "Lane4I64", "Pure", false),
+    StdFnSig::with_signature("std.simd", "reduce_sum_i64x4", "vec: Lane4I64", "Int", "Pure", false),
+    StdFnSig::with_signature("std.simd", "lane_select", "mask: LaneMask4, on_true: Lane4I64, on_false: Lane4I64", "Lane4I64", "Pure", false),
+    StdFnSig::with_signature("std.simd", "saturating_add_i32x8", "left: Lane8I32, right: Lane8I32", "Lane8I32", "Pure", false),
+    StdFnSig::with_signature("std.simd", "extract_lane4", "vec: Lane4I64, index: Int", "Outcome<Int, SimdError>", "Pure", false),
     // 9. std.sync
-    StdFnSig::new("std.sync", "mutex_new", "Pure", false),
-    StdFnSig::new("std.sync", "mutex_lock", "Sync", false),
-    StdFnSig::new("std.sync", "channel_send", "Sync", false),
-    StdFnSig::new("std.sync", "channel_recv", "Sync", false),
-    StdFnSig::new("std.sync", "atomic_load", "Sync", false),
-    StdFnSig::new("std.sync", "atomic_cas", "Sync", false),
+    StdFnSig::with_signature("std.sync", "acquire_and_verify_lease", "resource_id: Text, holder_id: Text, ttl_ms: Int, min_seq: Int", "Outcome<FencingToken, SyncError>", "LockService", false),
     // 10. std.task
-    StdFnSig::new("std.task", "spawn", "Task", false),
-    StdFnSig::new("std.task", "join", "Task", false),
-    StdFnSig::new("std.task", "select", "Task", false),
-    StdFnSig::new("std.task", "yield_now", "Task", false),
-    StdFnSig::new("std.task", "cancel", "Task", false),
+    StdFnSig::with_signature("std.task", "check_token_active", "token: CancellationToken, task_id: Int", "Outcome<(), TaskError>", "Pure", false),
+    StdFnSig::with_signature("std.task", "combine_task_outcomes", "left: Outcome<T, TaskError>, right: Outcome<T, TaskError>", "Int", "Pure", false),
+    StdFnSig::with_signature("std.task", "spawn_bounded_task", "scope_id: Int, name: Text, budget_ms: Int, token: CancellationToken", "Outcome<TaskHandle, TaskError>", "TaskRuntime", false),
+    StdFnSig::with_signature("std.task", "await_with_cancellation", "handle: TaskHandle, token: CancellationToken", "Outcome<TaskStatus, TaskError>", "TaskRuntime", false),
     // 11. std.stream
-    StdFnSig::new("std.stream", "from_iter", "Pure", false),
-    StdFnSig::new("std.stream", "map", "Pure", false),
-    StdFnSig::new("std.stream", "filter", "Pure", false),
-    StdFnSig::new("std.stream", "next", "Stream", false),
-    StdFnSig::new("std.stream", "collect", "Stream", false),
+    StdFnSig::with_signature("std.stream", "validate_chunk", "chunk: StreamChunk", "Outcome<(), StreamError>", "Pure", false),
+    StdFnSig::with_signature("std.stream", "route_chunk_or_quarantine", "chunk: StreamChunk, attempts: Int, max_retries: Int, now_ms: Int, failure_reason: Text", "Outcome<StreamStatus, StreamError>", "StreamBroker", false),
     // 12. std.time
-    StdFnSig::new("std.time", "now_utc", "Clock", false),
-    StdFnSig::new("std.time", "mono_now", "Clock", false),
-    StdFnSig::new("std.time", "sleep", "Clock", false),
-    StdFnSig::new("std.time", "duration_from_millis", "Pure", false),
-    StdFnSig::new("std.time", "time_delta", "Pure", false),
+    StdFnSig::with_signature("std.time", "duration_from_ms", "ms: Int", "Outcome<Duration, TimeError>", "Pure", false),
+    StdFnSig::with_signature("std.time", "require_monotonic_for_lease", "source: ClockSource", "Outcome<Bool, TimeError>", "Pure", false),
+    StdFnSig::with_signature("std.time", "acquire_lease_window", "ttl: Duration", "Outcome<LeaseWindow, TimeError>", "MonotonicClock", false),
+    StdFnSig::with_signature("std.time", "repeat_duration", "count: Int, step: Duration", "Outcome<Duration, TimeError>", "Pure", false),
+    StdFnSig::with_signature("std.time", "compare_duration", "left: Duration, right: Duration", "Ordering", "Pure", false),
     // 13. std.cron
-    StdFnSig::new("std.cron", "parse_expr", "Pure", false),
-    StdFnSig::new("std.cron", "next_fire", "Clock", false),
-    StdFnSig::new("std.cron", "schedule", "Durable", false),
-    StdFnSig::new("std.cron", "cancel_job", "Durable", false),
+    StdFnSig::with_signature("std.cron", "next_scheduled_slot", "last_slot_ms: Int, interval_ms: Int", "Outcome<Int, CronError>", "Pure", false),
+    StdFnSig::with_signature("std.cron", "verify_lease_freshness", "lease: CronLease, now_ms: Int", "Outcome<(), CronError>", "Pure", false),
+    StdFnSig::with_signature("std.cron", "check_reentry_window", "job_id: Text, last_fired_ms: Int, reentry_window_ms: Int, now_ms: Int", "Outcome<(), CronError>", "Pure", false),
+    StdFnSig::with_signature("std.cron", "trigger_cron_tick", "manifest: CronManifest, holder_id: Text, last_fired_ms: Int, scheduled_ms: Int, tick_seq: Int", "Outcome<CronTick, CronError>", "CronClock, CronLeaseStore", false),
     // 14. std.cps
-    StdFnSig::new("std.cps", "suspend", "Cps", false),
-    StdFnSig::new("std.cps", "resume", "Cps", false),
-    StdFnSig::new("std.cps", "checkpoint", "Durable", false),
-    StdFnSig::new("std.cps", "abort_cont", "Cps", false),
+    StdFnSig::with_signature("std.cps", "verify_snapshot_integrity", "snapshot: PersistedCps, active_epoch: EpochId", "Outcome<(), CpsError>", "Pure", false),
+    StdFnSig::with_signature("std.cps", "persist_verified_cps", "snapshot: PersistedCps, active_epoch: EpochId", "Outcome<Int, CpsError>", "CpsStore", false),
+    StdFnSig::with_signature("std.cps", "finalize_axiom_a2_cutover", "receipt: DrainReceipt", "Outcome<MigrationPhase, CpsError>", "CpsStore", false),
     // 15. std.saga
-    StdFnSig::new("std.saga", "begin", "Saga", false),
-    StdFnSig::new("std.saga", "step", "Saga", false),
-    StdFnSig::new("std.saga", "compensate", "Saga", false),
-    StdFnSig::new("std.saga", "commit_saga", "Saga", false),
-    StdFnSig::new("std.saga", "abort_saga", "Saga", false),
+    StdFnSig::with_signature("std.saga", "belnap_join", "left: BelnapTruth, right: BelnapTruth", "BelnapTruth", "Pure", false),
+    StdFnSig::with_signature("std.saga", "evaluate_ctd_action", "voucher: BelnapVoucher", "SagaAction", "Pure", false),
+    StdFnSig::with_signature("std.saga", "execute_guarded_compensation", "voucher: BelnapVoucher", "Outcome<VoucherState, SagaError>", "SagaCoordinator", false),
     // 16. std.codec
-    StdFnSig::new("std.codec", "json_encode", "Pure", false),
-    StdFnSig::new("std.codec", "json_decode", "Pure", true),
-    StdFnSig::new("std.codec", "cbor_encode", "Pure", false),
-    StdFnSig::new("std.codec", "cbor_decode", "Pure", true),
+    StdFnSig::with_signature("std.codec", "default_dos_limits", "", "DosLimits", "Pure", false),
+    StdFnSig::with_signature("std.codec", "validate_manifest", "manifest: SchemaWireManifest", "Outcome<SchemaWireManifest, CodecError>", "Pure", false),
+    StdFnSig::with_signature("std.codec", "check_frame_dos_bounds", "frame: EncodedFrame, limits: DosLimits", "Outcome<EncodedFrame, CodecError>", "Pure", false),
+    StdFnSig::with_signature("std.codec", "decode_verified_gfcbor1", "raw: Untrusted<EncodedFrame>, expected: SchemaWireManifest, limits: DosLimits", "Outcome<Verified<EncodedFrame>, CodecError>", "CanonicalCodec", false),
     // 17. std.db
-    StdFnSig::new("std.db", "query", "Db", false),
-    StdFnSig::new("std.db", "query_one", "Db", false),
-    StdFnSig::new("std.db", "begin_tx", "Db", false),
-    StdFnSig::new("std.db", "execute", "Db.Tx", false),
-    StdFnSig::new("std.db", "commit", "Db.Tx", false),
-    StdFnSig::new("std.db", "rollback", "Db.Tx", false),
+    StdFnSig::with_signature("std.db", "isolation_rank", "level: IsolationLevel", "Int", "Pure", false),
+    StdFnSig::with_signature("std.db", "verify_tx_tenant", "tx: TxHandle, token: IdempotencyToken", "Outcome<(), DbError>", "Pure", false),
+    StdFnSig::with_signature("std.db", "verify_occ_version", "expected: Int, actual: OccVersion", "Outcome<(), DbError>", "Pure", false),
+    StdFnSig::with_signature("std.db", "commit_serializable_idempotent", "ctx: TenantContext, entity_id: Text, token: IdempotencyToken", "Outcome<CommitReceipt, DbError>", "Db", false),
     // 18. std.events
-    StdFnSig::new("std.events", "publish", "Events", false),
-    StdFnSig::new("std.events", "subscribe", "Events", true),
-    StdFnSig::new("std.events", "ack", "Events", false),
-    StdFnSig::new("std.events", "replay", "Events", false),
+    StdFnSig::with_signature("std.events", "validate_envelope", "env: EventEnvelope", "Outcome<(), EventError>", "Pure", false),
+    StdFnSig::with_signature("std.events", "publish_transactional", "env: EventEnvelope", "Outcome<DeliveryStatus, EventError>", "Outbox", false),
+    StdFnSig::with_signature("std.events", "handle_inbox_or_quarantine", "env: EventEnvelope, attempts: Int, max_attempts: Int, now_ms: Int, failure_reason: Text", "Outcome<DeliveryStatus, EventError>", "Inbox", false),
     // 19. std.search
-    StdFnSig::new("std.search", "query", "Search", false),
-    StdFnSig::new("std.search", "index_doc", "Search.Write", false),
-    StdFnSig::new("std.search", "delete_doc", "Search.Write", false),
+    StdFnSig::with_signature("std.search", "compare_hits_deterministic", "left: SearchHit, right: SearchHit", "Ordering", "Pure", false),
+    StdFnSig::with_signature("std.search", "validate_search_query", "req: SearchQuery, hard_cap: Int", "Outcome<(), SearchError>", "Pure", false),
+    StdFnSig::with_signature("std.search", "verify_search_page", "wrapped: Untrusted<SearchPage>, budget: QueryBudget", "Outcome<SearchPage, SearchError>", "Pure", false),
+    StdFnSig::with_signature("std.search", "search_bounded", "req: SearchQuery, hard_cap: Int", "Outcome<SearchPage, SearchError>", "SearchIndex", false),
     // 20. std.analytics
-    StdFnSig::new("std.analytics", "query_agg", "Analytics", false),
-    StdFnSig::new("std.analytics", "emit_fact", "Analytics.Write", false),
-    StdFnSig::new("std.analytics", "window_rollup", "Analytics", false),
+    StdFnSig::with_signature("std.analytics", "validate_window", "win: AggWindow", "Outcome<(), AnalyticsError>", "Pure", false),
+    StdFnSig::with_signature("std.analytics", "quantile_rank_ceil", "total_count: Int, quantile_bps: Int", "Outcome<Int, AnalyticsError>", "Pure", false),
+    StdFnSig::with_signature("std.analytics", "record_and_rollup", "fact: FactRecord, win: AggWindow, quantile_bps: Int", "Outcome<QuantileSummary, AnalyticsError>", "AnalyticsStore", false),
     // 21. std.cdc
-    StdFnSig::new("std.cdc", "tail_wal", "Cdc", true),
-    StdFnSig::new("std.cdc", "checkpoint_lsn", "Cdc", false),
-    StdFnSig::new("std.cdc", "apply_change", "Db.Tx", false),
+    StdFnSig::with_signature("std.cdc", "verify_cdc_event", "raw: Untrusted<CdcEvent>, max_bytes: Int", "Outcome<CdcEvent, CdcError>", "Pure", false),
+    StdFnSig::with_signature("std.cdc", "project_event", "ev: CdcEvent, current_version: Int", "TableProjection", "Pure", false),
+    StdFnSig::with_signature("std.cdc", "consume_and_project", "stream_name: Text, after_lsn: Int, current_version: Int, max_bytes: Int, now_ms: Int", "Outcome<ProjectionStatus, CdcError>", "WalSource, ProjectionSink", false),
     // 22. std.reconcile
-    StdFnSig::new("std.reconcile", "diff_ledgers", "Pure", false),
-    StdFnSig::new("std.reconcile", "run_cycle", "Reconcile", false),
-    StdFnSig::new("std.reconcile", "record_break", "Reconcile", false),
+    StdFnSig::with_signature("std.reconcile", "abs_diff", "left: Int, right: Int", "Int", "Pure", false),
+    StdFnSig::with_signature("std.reconcile", "max_int", "left: Int, right: Int", "Int", "Pure", false),
+    StdFnSig::with_signature("std.reconcile", "compute_three_way_drift", "snap: TriLedgerSnapshot", "Int", "Pure", false),
+    StdFnSig::with_signature("std.reconcile", "classify_tri_snapshot", "snap: TriLedgerSnapshot, threshold: CanaryThreshold", "ReconcileReport", "Pure", false),
+    StdFnSig::with_signature("std.reconcile", "reconcile_batch_or_halt", "batch_id: Text, threshold: CanaryThreshold", "Outcome<ReconcileReport, ReconcileError>", "LedgerReconciler", false),
     // 23. std.net
-    StdFnSig::new("std.net", "tcp_connect", "Net", false),
-    StdFnSig::new("std.net", "tcp_read", "Net", true),
-    StdFnSig::new("std.net", "tcp_write", "Net", false),
-    StdFnSig::new("std.net", "dns_resolve", "Net", true),
+    StdFnSig::with_signature("std.net", "http_send_bounded", "req: HttpRequest, max_body_bytes: Int", "Outcome<HttpResponse, NetError>", "HttpClient", false),
+    StdFnSig::with_signature("std.net", "http_fetch_untrusted", "host: Text, path: Text, max_response_bytes: Int", "Outcome<Untrusted<HttpResponse>, NetError>", "HttpClient", true),
+    StdFnSig::with_signature("std.net", "rpc_call_bounded", "req: RpcRequest, max_payload_bytes: Int", "Outcome<RpcResponse, NetError>", "RpcClient", false),
     // 24. std.http
-    StdFnSig::new("std.http", "get", "Http", true),
-    StdFnSig::new("std.http", "post", "Http", true),
-    StdFnSig::new("std.http", "put", "Http", true),
-    StdFnSig::new("std.http", "delete", "Http", true),
-    StdFnSig::new("std.http", "read_body", "Http", true),
-    StdFnSig::new("std.http", "send_response", "Http", false),
+    StdFnSig::with_signature("std.http", "classify_status", "code: Int", "Outcome<StatusClass, HttpError>", "Pure", false),
+    StdFnSig::with_signature("std.http", "method_requires_idempotency", "method: HttpMethod", "Bool", "Pure", false),
+    StdFnSig::with_signature("std.http", "validate_request_bounds", "req: HttpRequest, max_headers: Int, max_header_bytes: Int", "Outcome<HttpRequest, HttpError>", "Pure", false),
+    StdFnSig::with_signature("std.http", "send_idempotent_request", "req: HttpRequest, key: IdempotencyKey, max_headers: Int, max_header_bytes: Int", "Outcome<HttpResponse, HttpError>", "HttpTransport", false),
     // 25. std.auth
-    StdFnSig::new("std.auth", "verify_jwt", "Auth", false),
-    StdFnSig::new("std.auth", "issue_token", "Auth.Issue", false),
-    StdFnSig::new("std.auth", "check_capability", "Auth", false),
-    StdFnSig::new("std.auth", "parse_bearer", "Pure", true),
+    StdFnSig::with_signature("std.auth", "role_rank", "role: Role", "Int", "Pure", false),
+    StdFnSig::with_signature("std.auth", "permission_rank", "perm: Permission", "Int", "Pure", false),
+    StdFnSig::with_signature("std.auth", "_permission_label", "perm: Permission", "Text", "Pure", false),
+    StdFnSig::with_signature("std.auth", "check_rbac", "role: Role, perm: Permission", "Outcome<(), AuthError>", "Pure", false),
+    StdFnSig::with_signature("std.auth", "check_abac", "principal: Principal, perm: Permission, ctx: AbacContext", "Outcome<(), AuthError>", "Pure", false),
+    StdFnSig::with_signature("std.auth", "check_rebac", "req: AccessRequest, rel: RebacTuple", "Outcome<(), AuthError>", "Pure", false),
+    StdFnSig::with_signature("std.auth", "adjudicate_access", "req: AccessRequest, rel: RebacTuple", "Outcome<AuthDecision, AuthError>", "Pure", false),
+    StdFnSig::with_signature("std.auth", "adjudicate_with_store", "req: AccessRequest", "Outcome<AuthDecision, AuthError>", "RelationStore", false),
     // 26. std.crypto
-    StdFnSig::new("std.crypto", "blake3_hash", "Pure", false),
-    StdFnSig::new("std.crypto", "hmac_sha256", "Pure", false),
-    StdFnSig::new("std.crypto", "ct_eq", "Pure", false),
-    StdFnSig::new("std.crypto", "ct_select", "Pure", false),
-    StdFnSig::new("std.crypto", "aead_encrypt", "Crypto", false),
-    StdFnSig::new("std.crypto", "aead_decrypt", "Crypto", true),
-    StdFnSig::new("std.crypto", "random_bytes", "Rand", false),
-    StdFnSig::new("std.crypto", "ed25519_verify", "Pure", false),
-    StdFnSig::new("std.crypto", "ed25519_sign", "Crypto.Key", false),
+    StdFnSig::with_signature("std.crypto", "validate_domain", "domain: DomainTag", "Outcome<DomainTag, CryptoError>", "Pure", false),
+    StdFnSig::with_signature("std.crypto", "hash_sha256_domain", "domain: DomainTag, payload: Text", "Outcome<Digest, CryptoError>", "CryptoEngine", false),
+    StdFnSig::with_signature("std.crypto", "hash_blake3_domain", "domain: DomainTag, payload: Text", "Outcome<Digest, CryptoError>", "CryptoEngine", false),
+    StdFnSig::with_signature("std.crypto", "verify_digest_ct", "expected: Digest, actual: Digest", "Outcome<(), CryptoError>", "CryptoEngine", false),
+    StdFnSig::with_signature("std.crypto", "seal_secret_envelope", "algorithm: AeadAlgorithm, key: Secret<Text>, key_id: Text, nonce_seq: Int, aad: Text, plaintext: Secret<Text>", "Outcome<SealedEnvelope, CryptoError>", "CryptoEngine", false),
+    StdFnSig::with_signature("std.crypto", "open_secret_envelope", "key: Secret<Text>, aad: Text, envelope: SealedEnvelope", "Outcome<Secret<Text>, CryptoError>", "CryptoEngine", false),
     // 27. std.observe
-    StdFnSig::new("std.observe", "log_info", "Observe", false),
-    StdFnSig::new("std.observe", "log_warn", "Observe", false),
-    StdFnSig::new("std.observe", "log_error", "Observe", false),
-    StdFnSig::new("std.observe", "span_enter", "Observe", false),
-    StdFnSig::new("std.observe", "metric_inc", "Observe", false),
-    StdFnSig::new("std.observe", "metric_observe", "Observe", false),
+    StdFnSig::with_signature("std.observe", "severity_rank", "level: LogSeverity", "Int", "Pure", false),
+    StdFnSig::with_signature("std.observe", "check_log_redaction", "entry: LogEntry", "Outcome<LogEntry, ObserveError>", "Pure", false),
+    StdFnSig::with_signature("std.observe", "record_safe_log", "entry: LogEntry", "Outcome<(), ObserveError>", "AuditLogPort", false),
+    StdFnSig::with_signature("std.observe", "finish_and_emit_span", "span: TraceSpan", "Outcome<Int, ObserveError>", "AuditLogPort", false),
+    StdFnSig::with_signature("std.observe", "flush_metric_counter", "name: Text, value: Int, cardinality: Int, max_cardinality: Int", "Outcome<(), ObserveError>", "AuditLogPort", false),
     // 28. std.env
-    StdFnSig::new("std.env", "var", "Env", true),
-    StdFnSig::new("std.env", "args", "Env", true),
-    StdFnSig::new("std.env", "secret", "Env.Secret", false),
+    StdFnSig::with_signature("std.env", "redact_secret", "key_name: Text, value_len: Int", "Outcome<RedactedValue, EnvError>", "Pure", false),
+    StdFnSig::with_signature("std.env", "require_text", "key: ConfigKey", "Outcome<Text, EnvError>", "EnvPort", false),
+    StdFnSig::with_signature("std.env", "require_bounded_int", "key: ConfigKey, lo: Int, hi: Int", "Outcome<Int, EnvError>", "EnvPort", false),
+    StdFnSig::with_signature("std.env", "load_secret_handle", "key: ConfigKey, rotation_epoch: Int, expected_len: Int", "Outcome<SecretHandle, EnvError>", "EnvPort", false),
+    StdFnSig::with_signature("std.env", "prevent_secret_export", "source_conf: ConfLevel, key_name: Text", "Outcome<(), EnvError>", "Pure", false),
     // 29. std.ai
-    StdFnSig::new("std.ai", "propose", "Ai", true),
-    StdFnSig::new("std.ai", "embed", "Ai", true),
-    StdFnSig::new("std.ai", "classify", "Ai", true),
-    StdFnSig::new("std.ai", "tool_call", "Ai", true),
+    StdFnSig::with_signature("std.ai", "evaluate_policy_gate", "wrapped: Untrusted<UntrustedProposal>, gate: ZoneAPolicyGate", "Outcome<Verified<UntrustedProposal>, AiError>", "Pure", false),
+    StdFnSig::with_signature("std.ai", "verify_hitl_approval", "proposal: UntrustedProposal, approval: HitlApproval, now_ms: Int", "Outcome<Verified<UntrustedProposal>, AiError>", "Pure", false),
+    StdFnSig::with_signature("std.ai", "adjudicate_proposal", "wrapped: Untrusted<UntrustedProposal>, gate: ZoneAPolicyGate, replay_seq: Int", "Outcome<GateVerdict, AiError>", "HitlReviewQueue", false),
+    StdFnSig::with_signature("std.ai", "request_and_adjudicate", "model_id: Text, prompt_hash: Text, now_ms: Int, gate: ZoneAPolicyGate, replay_seq: Int", "Outcome<GateVerdict, AiError>", "ModelGateway, HitlReviewQueue", false),
     // 30. std.ui
-    StdFnSig::new("std.ui", "render", "Ui", false),
-    StdFnSig::new("std.ui", "mount", "Ui", false),
-    StdFnSig::new("std.ui", "dispatch_event", "Ui", true),
-    StdFnSig::new("std.ui", "read_input", "Ui", true),
+    StdFnSig::with_signature("std.ui", "verify_causal_node", "node: CausalDagNode, current_epoch: Int", "Outcome<(), UiError>", "Pure", false),
+    StdFnSig::with_signature("std.ui", "clamp_viewport", "offset: Int, window_len: Int, total_rows: Int, overscan: Int", "Outcome<VirtualViewport, UiError>", "Pure", false),
+    StdFnSig::with_signature("std.ui", "build_field_diff", "node_id: Text, field_key: Text, op: DiffOpKind, prev_rev: Int", "Outcome<FieldDiff, UiError>", "Pure", false),
+    StdFnSig::with_signature("std.ui", "project_signed_update", "node: CausalDagNode, diff: FieldDiff, current_epoch: Int", "Outcome<Int, UiError>", "UiRenderer", false),
+    StdFnSig::with_signature("std.ui", "render_bounded_viewport", "vp: VirtualViewport, epoch: Int", "Outcome<(), UiError>", "UiRenderer", false),
     // Helper: std.ffi
-    StdFnSig::new("std.ffi", "call_host", "Ffi", true),
-    StdFnSig::new("std.ffi", "marshal_bytes", "Ffi", true),
-    StdFnSig::new("std.ffi", "unmarshal_bytes", "Ffi", true),
-    StdFnSig::new("std.ffi", "wasm_import", "Ffi", true),
+    StdFnSig::with_signature("std.ffi", "validate_call_frame", "spec: HostAdapterSpec, frame: FfiCallFrame", "Outcome<(), FfiError>", "Pure", false),
+    StdFnSig::with_signature("std.ffi", "inspect_panic_boundary", "wrapped: Untrusted<RawHostOutput>, spec: HostAdapterSpec, expected_out_bytes: Int", "Outcome<Untrusted<RawHostOutput>, FfiError>", "Pure", true),
+    StdFnSig::with_signature("std.ffi", "endorse_host_output", "wrapped: Untrusted<RawHostOutput>, schema_valid: Bool", "Outcome<Verified<RawHostOutput>, FfiError>", "Pure", false),
+    StdFnSig::with_signature("std.ffi", "call_zone_c_adapter", "spec: HostAdapterSpec, frame: FfiCallFrame, circuit_open: Bool, schema_valid: Bool", "Outcome<Verified<RawHostOutput>, FfiError>", "ZoneCHost", false),
     // Helper: std.test
-    StdFnSig::new("std.test", "assert_eq", "Test", false),
-    StdFnSig::new("std.test", "assert_true", "Test", false),
-    StdFnSig::new("std.test", "chaos_seed", "Test.Dst", false),
-    StdFnSig::new("std.test", "simulate", "Test.Dst", false),
-    StdFnSig::new("std.test", "fuzz_bytes", "Test", true),
+    StdFnSig::with_signature("std.test", "fault_point_rank", "point: FaultPoint", "Int", "Pure", false),
+    StdFnSig::with_signature("std.test", "assert_true", "label: Text, condition: Bool, step: Int", "Outcome<AssertionReport, TestError>", "Pure", false),
+    StdFnSig::with_signature("std.test", "assert_eq_int", "label: Text, expected: Int, actual: Int, step: Int", "Outcome<AssertionReport, TestError>", "Pure", false),
+    StdFnSig::with_signature("std.test", "assert_invariant", "label: Text, holds: Bool, step: Int", "Outcome<(), TestError>", "Pure", false),
+    StdFnSig::with_signature("std.test", "assert_replay_equal", "label: Text, first_hash: Text, second_hash: Text", "Outcome<(), TestError>", "Pure", false),
+    StdFnSig::with_signature("std.test", "run_fault_step", "seed: DstSeed, plan: FaultPlan", "Outcome<DstSeed, TestError>", "DstHarness", false),
     // Core kernel: std.core
-    StdFnSig::new("std.core", "compare_int", "Pure", false),
-    StdFnSig::new("std.core", "is_some", "Pure", false),
-    StdFnSig::new("std.core", "option_unwrap_or", "Pure", false),
-    StdFnSig::new("std.core", "is_ok", "Pure", false),
-    StdFnSig::new("std.core", "result_unwrap_or", "Pure", false),
-    StdFnSig::new("std.core", "outcome_rank", "Pure", false),
-    StdFnSig::new("std.core", "join_outcome_rank", "Pure", false),
-    StdFnSig::new("std.core", "clamp_int", "Pure", false),
-    StdFnSig::new("std.core", "check_index", "Pure", false),
+    StdFnSig::with_signature("std.core", "compare_int", "left: Int, right: Int", "Ordering", "Pure", false),
+    StdFnSig::with_signature("std.core", "is_some", "opt: Option<T>", "Bool", "Pure", false),
+    StdFnSig::with_signature("std.core", "option_unwrap_or", "opt: Option<T>, fallback: T", "T", "Pure", false),
+    StdFnSig::with_signature("std.core", "is_ok", "res: Result<T, E>", "Bool", "Pure", false),
+    StdFnSig::with_signature("std.core", "result_unwrap_or", "res: Result<T, E>, fallback: T", "T", "Pure", false),
+    StdFnSig::with_signature("std.core", "outcome_rank", "out: Outcome<T, E>", "Int", "Pure", false),
+    StdFnSig::with_signature("std.core", "join_outcome_rank", "left_rank: Int, right_rank: Int", "Int", "Pure", false),
+    StdFnSig::with_signature("std.core", "clamp_int", "value: Int, lo: Int, hi: Int", "Outcome<Int, CoreError>", "Pure", false),
+    StdFnSig::with_signature("std.core", "check_index", "index: Int, len: Int", "Outcome<Int, CoreError>", "Pure", false),
     // Core kernel: std.security
-    StdFnSig::new("std.security", "conf_rank", "Pure", false),
-    StdFnSig::new("std.security", "integ_rank", "Pure", false),
-    StdFnSig::new("std.security", "join_conf", "Pure", false),
-    StdFnSig::new("std.security", "join_integ", "Pure", false),
-    StdFnSig::new("std.security", "check_flow_non_interference", "Pure", false),
-    StdFnSig::new("std.security", "wrap_secret", "Pure", false),
-    StdFnSig::new("std.security", "wrap_untrusted", "Pure", true),
-    StdFnSig::new("std.security", "endorse_verified", "Pure", false),
-    StdFnSig::new("std.security", "validate_principal_clearance", "Pure", false),
-    StdFnSig::new("std.security", "validate_authz_proof", "Pure", false),
+    StdFnSig::with_signature("std.security", "conf_rank", "level: ConfLevel", "Int", "Pure", false),
+    StdFnSig::with_signature("std.security", "integ_rank", "level: IntegLevel", "Int", "Pure", false),
+    StdFnSig::with_signature("std.security", "join_conf", "left: ConfLevel, right: ConfLevel", "ConfLevel", "Pure", false),
+    StdFnSig::with_signature("std.security", "join_integ", "left: IntegLevel, right: IntegLevel", "IntegLevel", "Pure", false),
+    StdFnSig::with_signature("std.security", "check_flow_non_interference", "source_conf: ConfLevel, sink_conf: ConfLevel, source_integ: IntegLevel, sink_integ: IntegLevel", "Outcome<(), SecurityError>", "Pure", false),
+    StdFnSig::with_signature("std.security", "wrap_secret", "value: T", "Secret<T>", "Pure", false),
+    StdFnSig::with_signature("std.security", "wrap_untrusted", "value: T", "Untrusted<T>", "Pure", true),
+    StdFnSig::with_signature("std.security", "endorse_verified", "input: Untrusted<T>, validator_passed: Bool", "Outcome<Verified<T>, SecurityError>", "Pure", false),
+    StdFnSig::with_signature("std.security", "validate_principal_clearance", "principal: Principal, required: ConfLevel", "Outcome<(), SecurityError>", "Pure", false),
+    StdFnSig::with_signature("std.security", "validate_authz_proof", "proof: AuthzProof, now_ms: Int", "Outcome<AuthzProof, SecurityError>", "Pure", false),
 ];
 
 /// Returns the deterministic catalog of all 34 on-disk `std.*` modules:
@@ -817,34 +840,52 @@ mod tests {
 
     #[test]
     fn layer2_core_contracts_are_enforced() {
-        let ai_propose = lookup_std_fn("std.ai", "propose").expect("std.ai::propose");
-        assert_eq!(ai_propose.required_effect, "Ai");
-        assert!(ai_propose.returns_untrusted);
+        let ai_adjudicate = lookup_std_fn("std.ai", "request_and_adjudicate")
+            .expect("std.ai::request_and_adjudicate");
+        assert_eq!(ai_adjudicate.required_effect, "ModelGateway, HitlReviewQueue");
+        assert!(!ai_adjudicate.returns_untrusted);
+        assert!(ai_adjudicate.params.contains("model_id: Text"));
+        assert_eq!(ai_adjudicate.return_ty, "Outcome<GateVerdict, AiError>");
 
-        let ffi_call = lookup_std_fn("std.ffi", "call_host").expect("std.ffi::call_host");
-        assert_eq!(ffi_call.required_effect, "Ffi");
-        assert!(ffi_call.returns_untrusted);
+        let ffi_inspect = lookup_std_fn("std.ffi", "inspect_panic_boundary")
+            .expect("std.ffi::inspect_panic_boundary");
+        assert_eq!(ffi_inspect.required_effect, "Pure");
+        assert!(ffi_inspect.returns_untrusted);
+        assert_eq!(
+            ffi_inspect.return_ty,
+            "Outcome<Untrusted<RawHostOutput>, FfiError>"
+        );
 
-        let db_query = lookup_std_fn("std.db", "query").expect("std.db::query");
-        assert_eq!(db_query.required_effect, "Db");
-        assert!(!db_query.returns_untrusted);
+        let ffi_call = lookup_std_fn("std.ffi", "call_zone_c_adapter")
+            .expect("std.ffi::call_zone_c_adapter");
+        assert_eq!(ffi_call.required_effect, "ZoneCHost");
+        assert!(!ffi_call.returns_untrusted);
 
-        let db_commit = lookup_std_fn("std.db", "commit").expect("std.db::commit");
-        assert_eq!(db_commit.required_effect, "Db.Tx");
+        let db_commit = lookup_std_fn("std.db", "commit_serializable_idempotent")
+            .expect("std.db::commit_serializable_idempotent");
+        assert_eq!(db_commit.required_effect, "Db");
         assert!(!db_commit.returns_untrusted);
+        assert_eq!(db_commit.return_ty, "Outcome<CommitReceipt, DbError>");
 
-        let json_decode =
-            lookup_std_fn("std.codec", "json_decode").expect("std.codec::json_decode");
-        assert_eq!(json_decode.required_effect, "Pure");
-        assert!(json_decode.returns_untrusted);
+        let codec_decode = lookup_std_fn("std.codec", "decode_verified_gfcbor1")
+            .expect("std.codec::decode_verified_gfcbor1");
+        assert_eq!(codec_decode.required_effect, "CanonicalCodec");
+        assert!(!codec_decode.returns_untrusted);
 
-        let http_get = lookup_std_fn("std.http", "get").expect("std.http::get");
-        assert_eq!(http_get.required_effect, "Http");
-        assert!(http_get.returns_untrusted);
+        let http_send = lookup_std_fn("std.http", "send_idempotent_request")
+            .expect("std.http::send_idempotent_request");
+        assert_eq!(http_send.required_effect, "HttpTransport");
+        assert!(!http_send.returns_untrusted);
 
-        let time_now = lookup_std_fn("std.time", "now_utc").expect("std.time::now_utc");
-        assert_eq!(time_now.required_effect, "Clock");
-        assert!(!time_now.returns_untrusted);
+        let net_fetch = lookup_std_fn("std.net", "http_fetch_untrusted")
+            .expect("std.net::http_fetch_untrusted");
+        assert_eq!(net_fetch.required_effect, "HttpClient");
+        assert!(net_fetch.returns_untrusted);
+
+        let time_lease = lookup_std_fn("std.time", "acquire_lease_window")
+            .expect("std.time::acquire_lease_window");
+        assert_eq!(time_lease.required_effect, "MonotonicClock");
+        assert!(!time_lease.returns_untrusted);
 
         assert!(lookup_std_fn("std.unknown", "missing").is_none());
         assert!(lookup_std_fn("std.db", "nonexistent").is_none());
@@ -1124,5 +1165,70 @@ mod tests {
             );
         }
         assert!(extract_std_exports("std.unknown").is_none());
+    }
+
+    #[test]
+    fn all_std_fn_signatures_exist_verbatim_in_embedded_std_sources() {
+        let catalog = std_module_catalog();
+        assert_eq!(catalog.len(), 34);
+
+        let mut registered_by_module: BTreeMap<&'static str, BTreeSet<&'static str>> =
+            BTreeMap::new();
+
+        for sig in STD_FN_SIGNATURES {
+            let source = embedded_std_source(sig.module).unwrap_or_else(|| {
+                panic!("missing embedded source for signature {}::{}", sig.module, sig.name)
+            });
+            let exports = extract_std_exports(sig.module).unwrap_or_else(|| {
+                panic!("failed to extract exports for signature {}::{}", sig.module, sig.name)
+            });
+            assert!(
+                exports.fns.iter().any(|name| name == sig.name),
+                "ghost API detected: {}::{} is not a top-level fn in {}.gift",
+                sig.module,
+                sig.name,
+                sig.module
+            );
+            let fn_decl_prefix = format!("fn {}", sig.name);
+            assert!(
+                source.contains(&fn_decl_prefix),
+                "embedded source for {} missing `{}` declaration",
+                sig.module,
+                fn_decl_prefix
+            );
+            assert!(
+                !sig.return_ty.trim().is_empty(),
+                "signature {}::{} must record a non-empty return_ty",
+                sig.module,
+                sig.name
+            );
+            registered_by_module
+                .entry(sig.module)
+                .or_default()
+                .insert(sig.name);
+        }
+
+        // Reverse completeness check: every top-level `fn` in every `std/*.gift` file
+        // is registered in `STD_FN_SIGNATURES` (exact 1:1 bijection).
+        for module in &catalog {
+            let exports = extract_std_exports(module)
+                .unwrap_or_else(|| panic!("missing exports for {module}"));
+            let registered = registered_by_module
+                .get(module)
+                .unwrap_or_else(|| panic!("no registered signatures for {module}"));
+            for fn_name in &exports.fns {
+                assert!(
+                    registered.contains(fn_name.as_str()),
+                    "top-level fn {}::{} in std/*.gift is missing from STD_FN_SIGNATURES",
+                    module,
+                    fn_name
+                );
+            }
+            assert_eq!(
+                registered.len(),
+                exports.fns.len(),
+                "signature count mismatch for {module}"
+            );
+        }
     }
 }

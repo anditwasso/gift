@@ -1,0 +1,9 @@
+// 负向诊断用例（M4 类型与直接降级层）：无 `else` 分支的 `when` 表达式必须产出 `Unit` 或 `Never`
+// 规则依据：docs/spec/ref/diagnostics.json（E-TYP-WHEN-MISSING-ELSE）
+
+fn dangling_when_value(x: Int) -> () {
+  //~ ERROR E-TYP-WHEN-MISSING-ELSE
+  when x > 1 {
+    99
+  }
+}

@@ -11,6 +11,50 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static WORKTREE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 
+/// Validates a Git branch name against option injection (leading `-`), path traversal (`..`),
+/// control characters, whitespace, and illegal Git ref characters.
+pub fn validate_git_branch_name(branch: &str) -> OpsResult<()> {
+    if branch.is_empty()
+        || branch == "@"
+        || branch.starts_with('-')
+        || branch.starts_with('/')
+        || branch.ends_with('/')
+        || branch.starts_with('.')
+        || branch.ends_with('.')
+        || branch.ends_with(".lock")
+        || branch.contains("..")
+        || branch.contains("//")
+        || branch.contains("@{")
+    {
+        return Err(OpsError::PolicyViolation(format!(
+            "非法 Git 分支名: `{branch}`"
+        )));
+    }
+    for ch in branch.chars() {
+        if ch.is_control()
+            || ch.is_whitespace()
+            || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        {
+            return Err(OpsError::PolicyViolation(format!(
+                "Git 分支名包含非法字符 `{ch:?}`: `{branch}`"
+            )));
+        }
+    }
+    for segment in branch.split('/') {
+        if segment.is_empty()
+            || segment.starts_with('.')
+            || segment.ends_with('.')
+            || segment.ends_with(".lock")
+        {
+            return Err(OpsError::PolicyViolation(format!(
+                "Git 分支名路径段非法 `{segment}`: `{branch}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+
 /// Worktree settlement policy enforcing path boundaries and change-size limits.
 #[derive(Debug, Clone)]
 pub struct SettlementPolicy {
@@ -95,13 +139,17 @@ impl WorktreeSettler {
         task_id: &str,
         target_branch: &str,
     ) -> OpsResult<IsolatedWorktree> {
+        validate_git_branch_name(target_branch)?;
         Self::assert_clean(&self.repo_root)?;
 
 
         let target_ref = format!("refs/heads/{target_branch}");
-        let base_commit = run_git(&self.repo_root, &["rev-parse", "--verify", &target_ref])?
-            .trim()
-            .to_string();
+        let base_commit = run_git(
+            &self.repo_root,
+            &["rev-parse", "--verify", "--end-of-options", &target_ref],
+        )?
+        .trim()
+        .to_string();
 
 
         fs::create_dir_all(&self.worktree_base_dir).map_err(|source| OpsError::Io {
@@ -116,13 +164,22 @@ impl WorktreeSettler {
             .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
             .collect();
         let wt_branch = format!("gift-wt/{sanitized_task}-{seq}");
+        validate_git_branch_name(&wt_branch)?;
         let wt_path = self.worktree_base_dir.join(format!("{sanitized_task}-{seq}"));
         let wt_path_str = wt_path.to_string_lossy().to_string();
 
 
         run_git(
             &self.repo_root,
-            &["worktree", "add", "-b", &wt_branch, &wt_path_str, &base_commit],
+            &[
+                "worktree",
+                "add",
+                "-b",
+                &wt_branch,
+                "--",
+                &wt_path_str,
+                &base_commit,
+            ],
         )?;
 
 
@@ -173,7 +230,7 @@ impl IsolatedWorktree {
         let range = format!("{}..HEAD", self.base_commit);
         let raw_names = run_git_bytes(
             &self.worktree_path,
-            &["diff", "--name-only", "-z", &range],
+            &["diff", "--name-only", "-z", &range, "--"],
         )?;
 
 
@@ -271,15 +328,19 @@ impl IsolatedWorktree {
         }
 
 
-        let settled_commit = run_git(&self.worktree_path, &["rev-parse", "HEAD"])?
+        validate_git_branch_name(&self.target_branch)?;
+        let settled_commit = run_git(&self.worktree_path, &["rev-parse", "--verify", "HEAD"])?
             .trim()
             .to_string();
 
 
         let target_ref = format!("refs/heads/{}", self.target_branch);
-        let current_target = run_git(&self.repo_root, &["rev-parse", "--verify", &target_ref])?
-            .trim()
-            .to_string();
+        let current_target = run_git(
+            &self.repo_root,
+            &["rev-parse", "--verify", "--end-of-options", &target_ref],
+        )?
+        .trim()
+        .to_string();
 
 
         if current_target != self.base_commit {
@@ -295,11 +356,20 @@ impl IsolatedWorktree {
         let head_symref = run_git(&self.repo_root, &["symbolic-ref", "-q", "HEAD"])
             .unwrap_or_default();
         if head_symref.trim() == target_ref {
-            run_git(&self.repo_root, &["merge", "--ff-only", &settled_commit])?;
+            run_git(
+                &self.repo_root,
+                &["merge", "--ff-only", "--", &settled_commit],
+            )?;
         } else {
             run_git(
                 &self.repo_root,
-                &["update-ref", &target_ref, &settled_commit, &self.base_commit],
+                &[
+                    "update-ref",
+                    "--",
+                    &target_ref,
+                    &settled_commit,
+                    &self.base_commit,
+                ],
             )?;
         }
 
@@ -322,9 +392,12 @@ impl IsolatedWorktree {
         }
         self.cleaned = true;
         let wt_str = self.worktree_path.to_string_lossy().to_string();
-        let _ = run_git(&self.repo_root, &["worktree", "remove", "--force", &wt_str]);
+        let _ = run_git(
+            &self.repo_root,
+            &["worktree", "remove", "--force", "--", &wt_str],
+        );
         let _ = run_git(&self.repo_root, &["worktree", "prune"]);
-        let _ = run_git(&self.repo_root, &["branch", "-D", &self.temp_branch]);
+        let _ = run_git(&self.repo_root, &["branch", "-D", "--", &self.temp_branch]);
     }
 }
 
@@ -441,5 +514,38 @@ mod tests {
 
         let err = wt.audit_deterministic_diff().unwrap_err();
         assert!(matches!(err, OpsError::PolicyViolation(_)));
+    }
+
+
+    #[test]
+    fn rejects_unsafe_git_branch_names() {
+        for valid in ["main", "release/v1.0", "feat_ok-2"] {
+            assert!(validate_git_branch_name(valid).is_ok(), "should accept {valid}");
+        }
+        for bad in [
+            "",
+            "-flag",
+            "--upload-pack=evil",
+            "a..b",
+            "feat/a..b",
+            "bad\x00char",
+            "bad\nline",
+            "has space",
+            "bad~1",
+            "bad^2",
+            "bad:ref",
+            "bad?q",
+            "bad*glob",
+            "bad[0]",
+            "bad\\slash",
+            "bad@{0}",
+            "branch.lock",
+            "/leading",
+            "trailing/",
+            ".hidden",
+        ] {
+            let err = validate_git_branch_name(bad).unwrap_err();
+            assert!(matches!(err, OpsError::PolicyViolation(_)), "should reject {bad:?}");
+        }
     }
 }

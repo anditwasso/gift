@@ -1,0 +1,7 @@
+// 负向诊断用例（M4 确定性集合律）：禁止非确定性 `HashMap` / `HashSet`，必须使用确定性有序集合
+// 规则依据：docs/spec/00_CONSTITUTION_AND_NUMBERS.md、docs/spec/ref/diagnostics.json
+
+type CacheIndex {
+  //~ ERROR E-COL-NONDETERMINISTIC
+  entries: HashMap<Text, Int>
+}

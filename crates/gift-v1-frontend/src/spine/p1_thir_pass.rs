@@ -353,9 +353,40 @@ fn is_inside_port_decl(scopes: &[P1ScopeKind]) -> bool {
     scopes.iter().rev().any(|s| *s == P1ScopeKind::PortDecl)
 }
 
+/// Matches explicit `ffi` / `host` word segments across snake_case, kebab-case,
+/// path separators, and CamelCase/PascalCase boundaries (e.g. `HostFfi`, `CFfi`,
+/// `FFIAdapter`, `ffi_bridge`, `bridge_ffi`, `host_exec`, `app_host`), without
+/// false-positive substring matches on identifiers such as `TrafficStats` or `GhostLedger`.
 fn is_host_ffi_port_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.contains("ffi") || lower.contains("host")
+    let bytes = name.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    while i < len {
+        if !bytes[i].is_ascii_alphanumeric() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        i += 1;
+        while i < len && bytes[i].is_ascii_alphanumeric() {
+            let prev = bytes[i - 1];
+            let curr = bytes[i];
+            let next_is_lower = i + 1 < len && bytes[i + 1].is_ascii_lowercase();
+            if curr.is_ascii_uppercase()
+                && (prev.is_ascii_lowercase()
+                    || prev.is_ascii_digit()
+                    || (prev.is_ascii_uppercase() && next_is_lower))
+            {
+                break;
+            }
+            i += 1;
+        }
+        let seg = &name[start..i];
+        if seg.eq_ignore_ascii_case("ffi") || seg.eq_ignore_ascii_case("host") {
+            return true;
+        }
+    }
+    false
 }
 
 fn is_zone_b_dynamic_heap_ident(name: &str) -> bool {
@@ -2297,5 +2328,26 @@ always non_negative {
             init_errs.iter().any(|d| d.contains("E-TYP-UNIT-MISMATCH")),
             "expected E-TYP-UNIT-MISMATCH for `buyer: USD = 5`, got: {init_errs:?}"
         );
+    }
+
+    #[test]
+    fn test_p1_host_ffi_port_name_segment_boundaries() {
+        assert!(!is_host_ffi_port_name("TrafficStats"));
+        assert!(!is_host_ffi_port_name("GhostLedger"));
+        assert!(!is_host_ffi_port_name("OfficeLedger"));
+        assert!(!is_host_ffi_port_name("Localhost"));
+        assert!(!is_host_ffi_port_name("traffic_stats"));
+        assert!(!is_host_ffi_port_name("ghost_ledger"));
+
+        assert!(is_host_ffi_port_name("HostFfi"));
+        assert!(is_host_ffi_port_name("HostAdapter"));
+        assert!(is_host_ffi_port_name("CFfi"));
+        assert!(is_host_ffi_port_name("FFIAdapter"));
+        assert!(is_host_ffi_port_name("ffi_bridge"));
+        assert!(is_host_ffi_port_name("bridge_ffi"));
+        assert!(is_host_ffi_port_name("host_exec"));
+        assert!(is_host_ffi_port_name("app_host"));
+        assert!(is_host_ffi_port_name("ffi"));
+        assert!(is_host_ffi_port_name("host"));
     }
 }

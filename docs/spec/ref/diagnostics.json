@@ -102,6 +102,27 @@
   },
   "codes": [
     {
+      "code": "E-CHK-NON-EXHAUSTIVE-MATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "Match expression does not cover all enum or algebraic type variants"
+    },
+    {
+      "code": "E-CHK-TYPE-MISMATCH",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "Expression type does not match expected parameter, binding, or return type"
+    },
+    {
+      "code": "E-CHK-UNKNOWN-TYPE",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "Referenced type identifier is not defined in the current module or bound imports"
+    },
+    {
       "code": "E-COL-NONDETERMINISTIC",
       "severity": "error",
       "prefix": "E-COL",
@@ -149,6 +170,13 @@
       "prefix": "E-EFF",
       "status": "pending",
       "summary": "Effect row unification failed between caller and callee signatures"
+    },
+    {
+      "code": "E-EFF-UNDECLARED",
+      "severity": "error",
+      "prefix": "E-EFF",
+      "status": "implemented",
+      "summary": "Function invokes a port effect not declared in its '! Effect' signature"
     },
     {
       "code": "E-EFF-UNHANDLED-EFFECT",
@@ -207,11 +235,32 @@
       "summary": "Forbidden Unicode Bidi Trojan-Source format character"
     },
     {
+      "code": "E-LEX-BIDI-CONTROL",
+      "severity": "error",
+      "prefix": "E-LEX",
+      "status": "implemented",
+      "summary": "Forbidden Unicode bidirectional control character detected (Trojan Source CVE-2021-42574)"
+    },
+    {
+      "code": "E-LEX-FORBIDDEN-AT",
+      "severity": "error",
+      "prefix": "E-LEX",
+      "status": "implemented",
+      "summary": "Attribute prefix '@' is forbidden in Gift P-1 surface syntax"
+    },
+    {
       "code": "E-LEX-INPUT-TOO-LARGE",
       "severity": "error",
       "prefix": "E-LEX",
       "status": "implemented",
       "summary": "Input source byte length exceeds lexer maximum size limit"
+    },
+    {
+      "code": "E-LEX-NO-BLOCK-COMMENT",
+      "severity": "error",
+      "prefix": "E-LEX",
+      "status": "implemented",
+      "summary": "C-style block comments '/* ... */' are forbidden; use '//' line comments only"
     },
     {
       "code": "E-LIT-DURATION-NO-DAYS",
@@ -268,6 +317,13 @@
       "prefix": "E-OWN",
       "status": "implemented",
       "summary": "Mutating function parameters is forbidden; use local slots or pure return"
+    },
+    {
+      "code": "E-OBS-UNBOUNDED-CARDINALITY",
+      "severity": "error",
+      "prefix": "E-MEM",
+      "status": "implemented",
+      "summary": "Unbounded dynamic Text/Int field used as observability metric label risks cardinality explosion"
     },
     {
       "code": "E-OWN-LAYOUT-WIDENED",
@@ -697,6 +753,13 @@
       "summary": "Attribute prefix '@' is forbidden in Gift v2.4+ surface syntax"
     },
     {
+      "code": "E-SYN-NO-SEMICOLON",
+      "severity": "error",
+      "prefix": "E-SYN",
+      "status": "implemented",
+      "summary": "Semicolons ';' are forbidden in P-1 surface syntax; use deterministic newline termination"
+    },
+    {
       "code": "E-SYN-NON-NFC",
       "severity": "error",
       "prefix": "E-SYN",
@@ -905,6 +968,13 @@
       "prefix": "E-TYP",
       "status": "implemented",
       "summary": "A 'when' expression without an 'else' branch must produce Unit (or Never)"
+    },
+    {
+      "code": "E-TYP-ZONE-A-FLOAT",
+      "severity": "error",
+      "prefix": "E-TYP",
+      "status": "implemented",
+      "summary": "Raw IEEE-754 float type or literal is forbidden in Zone A; use exact Decimal or std.float.TotalF64 in Zone C"
     },
     {
       "code": "E-TYPE-BOUNDARY-SIGNATURE-REQUIRED",
@@ -1178,6 +1248,13 @@
       "prefix": "E-OWN",
       "status": "pending",
       "summary": "Unbounded recursive ADT forbidden in Zone A; use BoundedArena"
+    },
+    {
+      "code": "E-ZONEA-RECURSIVE-ADT",
+      "severity": "error",
+      "prefix": "E-OWN",
+      "status": "implemented",
+      "summary": "Unbounded recursive algebraic data type is forbidden in Zone A core_m0; use BoundedArena or Zone B"
     },
     {
       "code": "W-DEAD-CODE",

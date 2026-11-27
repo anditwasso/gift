@@ -1,0 +1,9 @@
+// 负向诊断用例（M4 类型与直接降级层）：`check cond else { ... }` 的 `else` 分支必须发散为 `Never` 类型
+// 规则依据：docs/spec/ref/diagnostics.json（E-TYP-GUARD-MUST-BE-NEVER）
+
+fn non_diverging_guard(x: Int) -> () {
+  //~ ERROR E-TYP-GUARD-MUST-BE-NEVER
+  check x > 0 else {
+    42
+  }
+}

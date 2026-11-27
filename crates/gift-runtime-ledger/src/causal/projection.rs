@@ -132,6 +132,26 @@ pub struct Slot<T> {
     pub val: Option<T>,
 }
 
+/// Error returned by fallible `GenArena` operations.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ArenaError {
+    /// Slot generation stamp reached `u64::MAX` and cannot advance monotonically without ABA wraparound.
+    GenerationOverflow { idx: usize, generation: u64 },
+}
+
+impl fmt::Display for ArenaError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GenerationOverflow { idx, generation } => write!(
+                f,
+                "generation stamp overflow at slot {idx} (gen={generation})"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ArenaError {}
+
 /// Zero-ABA generational arena with deterministic `BTreeSet`-backed slot recycling.
 ///
 /// Mirrors Lean 4 `Gift12.ArenaABA.Arena`.
@@ -233,21 +253,28 @@ impl<T> GenArena<T> {
     /// Frees the slot identified by `key` iff `key` is currently live:
     /// increments `slot.r#gen += 1`, clears `slot.val = None`, and inserts
     /// `key.idx` into the deterministic recycle set. Stale or double frees are
-    /// no-ops returning `None`.
+    /// no-ops returning `Ok(None)`. Returns `Err(ArenaError::GenerationOverflow)`
+    /// without mutating the slot if `slot.r#gen == u64::MAX`.
     ///
     /// Mirrors Lean 4 `Gift12.ArenaABA.free`.
-    pub fn free(&mut self, key: GenKey) -> Option<T> {
-        let slot = self.slots.get_mut(key.idx)?;
+    pub fn free(&mut self, key: GenKey) -> Result<Option<T>, ArenaError> {
+        let Some(slot) = self.slots.get_mut(key.idx) else {
+            return Ok(None);
+        };
         if slot.r#gen == key.r#gen && slot.val.is_some() {
-            let removed = slot.val.take();
-            slot.r#gen = slot
+            let next_gen = slot
                 .r#gen
                 .checked_add(1)
-                .expect("generation stamp overflow");
+                .ok_or(ArenaError::GenerationOverflow {
+                    idx: key.idx,
+                    generation: slot.r#gen,
+                })?;
+            let removed = slot.val.take();
+            slot.r#gen = next_gen;
             self.free_slots.insert(key.idx);
-            removed
+            Ok(removed)
         } else {
-            None
+            Ok(None)
         }
     }
 
@@ -262,7 +289,7 @@ impl<T> GenArena<T> {
     }
 
     /// Typed convenience wrapper around `free`.
-    pub fn free_typed(&mut self, key: Key<T>) -> Option<T> {
+    pub fn free_typed(&mut self, key: Key<T>) -> Result<Option<T>, ArenaError> {
         self.free(key.raw)
     }
 
@@ -689,8 +716,14 @@ impl CausalUiDag {
         let mut observed_values: BTreeMap<NodeId, Vec<i64>> = BTreeMap::new();
 
         for &id in order {
-            let NodeKind::Derived(op) = &self.nodes[&id] else {
-                unreachable!("validated derived node");
+            let op = match self.nodes.get(&id) {
+                Some(NodeKind::Derived(op)) => op,
+                Some(NodeKind::Input) => {
+                    return Err(CausalDagError::InvalidTopoOrder(format!(
+                        "node {id} is not a derived node"
+                    )));
+                }
+                None => return Err(CausalDagError::UnknownNode(id)),
             };
             let val = op.eval(&next_state)?;
             next_state.insert(id, val);

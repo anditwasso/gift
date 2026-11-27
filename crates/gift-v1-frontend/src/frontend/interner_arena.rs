@@ -98,26 +98,35 @@ impl StringInterner {
     /// assigning the next sequential [`SymbolId`] deterministically.
     ///
     /// Complexity: O(log N) lookup + O(|s|) append on miss.
-    pub fn intern(&mut self, s: &str) -> SymbolId {
+    /// Fallibly intern `s`, returning `Err` if symbol or byte capacity exceeds `u32::MAX`.
+    pub fn try_intern(&mut self, s: &str) -> Result<SymbolId, &'static str> {
         if let Some(&id) = self.index.get(s) {
-            return id;
+            return Ok(id);
         }
         let raw = u32::try_from(self.spans.len())
-            .expect("StringInterner symbol count exceeded u32::MAX");
-        assert!(
-            raw < u32::MAX,
-            "StringInterner exhausted SymbolId space before sentinel"
-        );
+            .map_err(|_| "StringInterner symbol count exceeded u32::MAX")?;
+        if raw == u32::MAX {
+            return Err("StringInterner exhausted SymbolId space before sentinel");
+        }
         let start = u32::try_from(self.buffer.len())
-            .expect("StringInterner byte buffer exceeded u32::MAX bytes");
+            .map_err(|_| "StringInterner byte buffer exceeded u32::MAX bytes")?;
+        let end_usize = self
+            .buffer
+            .len()
+            .checked_add(s.len())
+            .ok_or("StringInterner byte buffer exceeded usize::MAX bytes")?;
+        let end = u32::try_from(end_usize)
+            .map_err(|_| "StringInterner byte buffer exceeded u32::MAX bytes")?;
         self.buffer.push_str(s);
-        let end = u32::try_from(self.buffer.len())
-            .expect("StringInterner byte buffer exceeded u32::MAX bytes");
 
         let id = SymbolId(raw);
         self.spans.push((start, end));
         self.index.insert(s.to_owned(), id);
-        id
+        Ok(id)
+    }
+
+    pub fn intern(&mut self, s: &str) -> SymbolId {
+        self.try_intern(s).unwrap_or(SymbolId::INVALID)
     }
 
     /// Resolve a [`SymbolId`] back to its interned `&str` in O(1) time.
@@ -406,22 +415,41 @@ impl<T> TypedArena<T> {
 
     /// Allocate `value` in the arena in O(1) amortized time and return its
     /// type-safe [`Idx<T>`].
+    /// Fallibly allocate `value` in the arena, returning `Err` if capacity exceeds `u32::MAX`.
+    #[inline]
+    pub fn try_alloc(&mut self, value: T) -> Result<Idx<T>, &'static str> {
+        let raw = u32::try_from(self.data.len())
+            .map_err(|_| "TypedArena capacity exceeded u32::MAX elements")?;
+        self.data.push(value);
+        Ok(Idx::from_raw(raw))
+    }
+
     #[inline]
     pub fn alloc(&mut self, value: T) -> Idx<T> {
-        let raw = u32::try_from(self.data.len())
-            .expect("TypedArena capacity exceeded u32::MAX elements");
-        self.data.push(value);
-        Idx::from_raw(raw)
+        self.try_alloc(value).unwrap_or(Idx::from_raw(u32::MAX))
+    }
+
+    /// Fallibly allocate a contiguous sequence of items, rolling back on `u32::MAX` overflow.
+    pub fn try_alloc_extend<I: IntoIterator<Item = T>>(
+        &mut self,
+        iter: I,
+    ) -> Result<IdxRange<T>, &'static str> {
+        let start_len = self.data.len();
+        let start = u32::try_from(start_len)
+            .map_err(|_| "TypedArena capacity exceeded u32::MAX elements")?;
+        self.data.extend(iter);
+        match u32::try_from(self.data.len()) {
+            Ok(end) => Ok(IdxRange::new(start, end)),
+            Err(_) => {
+                self.data.truncate(start_len);
+                Err("TypedArena capacity exceeded u32::MAX elements")
+            }
+        }
     }
 
     /// Allocate a contiguous sequence of items and return their [`IdxRange<T>`].
     pub fn alloc_extend<I: IntoIterator<Item = T>>(&mut self, iter: I) -> IdxRange<T> {
-        let start = u32::try_from(self.data.len())
-            .expect("TypedArena capacity exceeded u32::MAX elements");
-        self.data.extend(iter);
-        let end = u32::try_from(self.data.len())
-            .expect("TypedArena capacity exceeded u32::MAX elements");
-        IdxRange::new(start, end)
+        self.try_alloc_extend(iter).unwrap_or(IdxRange::empty())
     }
 
     /// Retrieve an immutable reference by [`Idx<T>`] in O(1) time.
@@ -631,13 +659,11 @@ impl<V> SymbolTable<V> {
         if idx >= self.slots.len() {
             self.slots.resize_with(idx + 1, || None);
         }
-        if self.slots[idx].is_none() {
-            self.slots[idx] = Some(f());
-            self.len += 1;
-        }
-        self.slots[idx]
-            .as_mut()
-            .expect("SymbolTable slot must be populated")
+        let len_ref = &mut self.len;
+        self.slots[idx].get_or_insert_with(|| {
+            *len_ref += 1;
+            f()
+        })
     }
 
     /// Number of populated entries in the table (O(1)).

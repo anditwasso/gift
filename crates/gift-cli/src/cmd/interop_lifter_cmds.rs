@@ -33,6 +33,7 @@ use gift_v1_frontend::p1_lift_sync_triage::{
     GiftLiftLockfile, HoleTriageInput, HumanSymbolSnapshot, UpstreamSymbolSnapshot,
     rank_holes_for_triage, render_sync_markdown, render_triage_markdown, sync_upstream_lockfile,
 };
+use crate::cli_envelope::{CliDiagnosticEntry, GiftCliJsonEnvelope, GiftExitCode};
 use serde::{Deserialize, Serialize};
 
 const USAGE_LIFT_REPO: &str =
@@ -42,7 +43,7 @@ const USAGE_COMPARE_REPO: &str =
 const USAGE_REMAP_TRACE: &str =
     "Usage: giftc remap-trace --map <sourcemap.json> [--flamegraph] <trace_file>";
 const USAGE_SMT_CHECK: &str =
-    "Usage: giftc smt-check --query <spec.json> [--backend <z3|cvc5|alt-ergo>] [--response <stdout.txt>]";
+    "Usage: giftc smt-check --query <spec.json> [--backend <z3|cvc5|alt-ergo>] [--response <stdout.txt>] [--json]";
 const USAGE_HOLES_TRIAGE: &str =
     "Usage: giftc holes-triage <holes_json> [--top <N>] [--json]";
 const USAGE_SYNC_UPSTREAM: &str =
@@ -104,6 +105,7 @@ struct SmtCheckArgs {
     query_path: String,
     backend: SolverBackend,
     response_path: Option<String>,
+    json: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -113,15 +115,25 @@ struct ShadowCorpusInput {
     metrics: CodeMetricComparison,
 }
 
-fn emit_json_pretty<T: Serialize>(value: &T) -> i32 {
-    match serde_json::to_string_pretty(value) {
+fn emit_json_envelope<T: Serialize>(
+    command: &str,
+    ok: bool,
+    value: &T,
+    diagnostics: Vec<CliDiagnosticEntry>,
+) -> i32 {
+    let envelope = if ok {
+        GiftCliJsonEnvelope::ok_json(command, value)
+    } else {
+        GiftCliJsonEnvelope::err_json(command, value, diagnostics)
+    };
+    match envelope.to_pretty_json() {
         Ok(rendered) => {
             println!("{rendered}");
-            0
+            GiftExitCode::Ok.as_i32()
         }
         Err(err) => {
             eprintln!("E-CLI-JSON: {err}");
-            1
+            GiftExitCode::UsageOrIo.as_i32()
         }
     }
 }
@@ -406,7 +418,7 @@ pub fn cmd_lift_repo(args: &[String]) -> i32 {
     }
 
     if opts.json {
-        return emit_json_pretty(&report);
+        return emit_json_envelope("lift-repo", true, &report, Vec::new());
     }
 
     let markdown = render_scan_markdown(&report);
@@ -495,8 +507,17 @@ pub fn cmd_compare_repo(args: &[String]) -> i32 {
 
     let report = evaluate_shadow_corpus(&corpus.project_name, &corpus.cases, corpus.metrics);
     if opts.json {
-        let json_status = emit_json_pretty(&report);
-        if json_status != 0 {
+        let diags = if report.verdict_pass {
+            Vec::new()
+        } else {
+            vec![CliDiagnosticEntry::new(
+                "E-COMPARE-REPO-DIVERGENCE",
+                "error",
+                "shadow corpus verdict failed",
+            )]
+        };
+        let json_status = emit_json_envelope("compare-repo", report.verdict_pass, &report, diags);
+        if json_status != GiftExitCode::Ok.as_i32() {
             return json_status;
         }
     } else {
@@ -504,7 +525,7 @@ pub fn cmd_compare_repo(args: &[String]) -> i32 {
         print_preserving_newline(&markdown);
     }
 
-    if report.verdict_pass { 0 } else { 1 }
+    if report.verdict_pass { GiftExitCode::Ok.as_i32() } else { GiftExitCode::Failure.as_i32() }
 }
 
 fn parse_remap_trace_args(args: &[String]) -> Result<ParseOutcome<RemapTraceArgs>, String> {
@@ -624,6 +645,21 @@ fn parse_solver_backend(raw: &str) -> Result<SolverBackend, String> {
     }
 }
 
+#[derive(Debug, Serialize)]
+struct SmtCheckQueryOnlyOutput {
+    mode: &'static str,
+    backend: &'static str,
+    query_id: String,
+    smtlib2_script: String,
+}
+
+#[derive(Debug, Serialize)]
+struct SmtCheckResponseVerifiedOutput {
+    mode: &'static str,
+    backend: &'static str,
+    translation: gift_v1_frontend::p1_smtlib2_solver_bridge::TranslatedCounterexample,
+}
+
 fn parse_smt_check_args(args: &[String]) -> Result<ParseOutcome<SmtCheckArgs>, String> {
     for arg in args {
         if arg == "-h" || arg == "--help" {
@@ -634,6 +670,7 @@ fn parse_smt_check_args(args: &[String]) -> Result<ParseOutcome<SmtCheckArgs>, S
     let mut query_path: Option<String> = None;
     let mut backend = SolverBackend::Z3;
     let mut response_path: Option<String> = None;
+    let mut json = false;
     let mut i = 0;
 
     while i < args.len() {
@@ -665,6 +702,10 @@ fn parse_smt_check_args(args: &[String]) -> Result<ParseOutcome<SmtCheckArgs>, S
                 response_path = Some(args[i + 1].clone());
                 i += 2;
             }
+            "--json" => {
+                json = true;
+                i += 1;
+            }
             other => {
                 return Err(format!("E-SMT-CHECK-ARGS: unexpected argument `{other}`"));
             }
@@ -681,21 +722,22 @@ fn parse_smt_check_args(args: &[String]) -> Result<ParseOutcome<SmtCheckArgs>, S
         query_path,
         backend,
         response_path,
+        json,
     }))
 }
 
-/// `giftc smt-check --query <spec.json> [--backend <z3|cvc5|alt-ergo>] [--response <stdout.txt>]`
+/// `giftc smt-check --query <spec.json> [--backend <z3|cvc5|alt-ergo>] [--response <stdout.txt>] [--json]`
 pub fn cmd_smt_check(args: &[String]) -> i32 {
     let opts = match parse_smt_check_args(args) {
         Ok(ParseOutcome::Help) => {
             println!("{USAGE_SMT_CHECK}");
-            return 0;
+            return GiftExitCode::Ok.as_i32();
         }
         Ok(ParseOutcome::Parsed(parsed)) => parsed,
         Err(err) => {
             eprintln!("{err}");
             eprintln!("{USAGE_SMT_CHECK}");
-            return 2;
+            return GiftExitCode::UsageOrIo.as_i32();
         }
     };
 
@@ -703,7 +745,7 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.query_path);
-            return 1;
+            return GiftExitCode::Failure.as_i32();
         }
     };
 
@@ -711,7 +753,7 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
         Ok(parsed) => parsed,
         Err(err) => {
             eprintln!("E-SMT-CHECK-JSON: invalid SmtQuerySpec JSON: {err}");
-            return 1;
+            return GiftExitCode::Failure.as_i32();
         }
     };
 
@@ -720,16 +762,31 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
             Ok(text) => text,
             Err(err) => {
                 eprintln!("E-IO-READ: failed to read `{resp_path}`: {err}");
-                return 1;
+                return GiftExitCode::Failure.as_i32();
             }
         };
         let translated = translate_smt_response(&spec, &raw_stdout);
-        return emit_json_pretty(&translated);
+        let payload = SmtCheckResponseVerifiedOutput {
+            mode: "response_verified",
+            backend: opts.backend.as_str(),
+            translation: translated,
+        };
+        return emit_json_envelope("smt-check", true, &payload, Vec::new());
     }
 
     let script = emit_smtlib2_script(&spec, opts.backend);
+    if opts.json {
+        let payload = SmtCheckQueryOnlyOutput {
+            mode: "query_only",
+            backend: opts.backend.as_str(),
+            query_id: spec.query_id,
+            smtlib2_script: script,
+        };
+        return emit_json_envelope("smt-check", true, &payload, Vec::new());
+    }
+    println!("; mode: "query_only"");
     print_preserving_newline(&script);
-    0
+    GiftExitCode::Ok.as_i32()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -868,7 +925,7 @@ pub fn cmd_holes_triage(args: &[String]) -> i32 {
     }
 
     if opts.json {
-        return emit_json_pretty(&ranked);
+        return emit_json_envelope("holes-triage", true, &ranked, Vec::new());
     }
 
     let markdown = render_triage_markdown(&ranked, opts.top);
@@ -997,8 +1054,18 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
     }
 
     if opts.json {
-        let json_status = emit_json_pretty(&report);
-        if json_status != 0 {
+        let ok = report.conflict_count == 0;
+        let diags = if ok {
+            Vec::new()
+        } else {
+            vec![CliDiagnosticEntry::new(
+                "E-SYNC-UPSTREAM-CONFLICT",
+                "error",
+                format!("{} upstream merge conflict(s) detected", report.conflict_count),
+            )]
+        };
+        let json_status = emit_json_envelope("sync-upstream", ok, &report, diags);
+        if json_status != GiftExitCode::Ok.as_i32() {
             return json_status;
         }
     } else {
@@ -1006,7 +1073,7 @@ pub fn cmd_sync_upstream(args: &[String]) -> i32 {
         print_preserving_newline(&markdown);
     }
 
-    if report.conflict_count == 0 { 0 } else { 1 }
+    if report.conflict_count == 0 { GiftExitCode::Ok.as_i32() } else { GiftExitCode::Failure.as_i32() }
 }
 
 #[cfg(test)]
@@ -1109,6 +1176,7 @@ mod tests {
                 query_path: String::from("q.json"),
                 backend: SolverBackend::Cvc5,
                 response_path: Some(String::from("out.txt")),
+                json: false,
             }))
         );
         assert_eq!(
@@ -1117,6 +1185,7 @@ mod tests {
                 query_path: String::from("q.json"),
                 backend: SolverBackend::AltErgo,
                 response_path: None,
+                json: false,
             }))
         );
         assert!(parse_smt_check_args(&s(&[])).is_err());

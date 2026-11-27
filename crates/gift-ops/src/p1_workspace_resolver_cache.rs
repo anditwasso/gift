@@ -7,7 +7,7 @@
 //! Provides three deterministic, zero-unsafe subsystems using `BTreeMap`/`BTreeSet` exclusively:
 //! 1. **MVS Package & Lockfile Resolver (`gift.toml` + `gift.lock`)**:
 //!    Minimal Version Selection over [`SemVer`], deterministic cycle detection returning the exact
-//!    cycle path, Kahn topological build ordering, and content-addressed `fnv1a_64_hex` lockfile
+//!    cycle path, Kahn topological build ordering, and content-addressed `blake3_hex` lockfile
 //!    digests over canonical sorted entries.
 //! 2. **Cross-File Multi-Package Module & Symbol Visibility Resolver**:
 //!    Indexes exported symbols (`type`, `fn`, `port`, `unit`) across `.gift` files, resolves
@@ -26,9 +26,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const FNV1A_64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV1A_64_PRIME: u64 = 0x0000_0100_0000_01b3;
-
 /// Current canonical `gift.lock` schema version.
 pub const LOCKFILE_FORMAT_VERSION: u32 = 1;
 
@@ -36,42 +33,29 @@ pub const LOCKFILE_FORMAT_VERSION: u32 = 1;
 pub const CACHE_SCHEMA_VERSION: u32 = 1;
 
 // ============================================================================
-// 0. Deterministic FNV-1a 64-bit Content-Addressed Hashing
+// 0. Deterministic Cryptographic BLAKE3-256 Content-Addressed Hashing
 // ============================================================================
 
-/// Computes the 64-bit FNV-1a digest of `bytes`.
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut hash = FNV1A_64_OFFSET_BASIS;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV1A_64_PRIME);
-    }
-    hash
+/// Computes the 64-character lowercase hex BLAKE3-256 digest of `bytes`.
+pub fn blake3_hex(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().to_string()
 }
 
-/// Computes the 16-character lowercase hex FNV-1a 64-bit digest of `bytes`.
-pub fn fnv1a_64_hex(bytes: &[u8]) -> String {
-    format!("{:016x}", fnv1a_64(bytes))
+struct Blake3DomainStream {
+    hasher: blake3::Hasher,
 }
 
-struct Fnv1a64Stream {
-    state: u64,
-}
-
-impl Fnv1a64Stream {
+impl Blake3DomainStream {
     fn new(domain: &[u8]) -> Self {
         let mut s = Self {
-            state: FNV1A_64_OFFSET_BASIS,
+            hasher: blake3::Hasher::new(),
         };
         s.update_bytes(domain);
         s
     }
 
     fn update_raw(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.state ^= u64::from(*byte);
-            self.state = self.state.wrapping_mul(FNV1A_64_PRIME);
-        }
+        self.hasher.update(bytes);
     }
 
     fn update_u64(&mut self, value: u64) {
@@ -88,7 +72,7 @@ impl Fnv1a64Stream {
     }
 
     fn finish_hex(self) -> String {
-        format!("{:016x}", self.state)
+        self.hasher.finalize().to_hex().to_string()
     }
 }
 
@@ -248,7 +232,7 @@ impl PackageManifest {
             detail: "missing [package].version".to_string(),
         })?;
         let digest = source_digest.unwrap_or_else(|| {
-            fnv1a_64_hex(format!("{pkg_name}@{pkg_version}").as_bytes())
+            blake3_hex(format!("{pkg_name}@{pkg_version}").as_bytes())
         });
 
         Ok(Self {
@@ -329,14 +313,14 @@ pub struct Lockfile {
     pub packages: BTreeMap<String, LockEntry>,
     /// Topological build order (dependencies before dependents).
     pub build_order: Vec<String>,
-    /// Content-addressed FNV-1a 64-bit hex digest over canonical sorted entries.
+    /// Content-addressed BLAKE3-256 hex digest over canonical sorted entries.
     pub lockfile_digest: String,
 }
 
 impl Lockfile {
-    /// Recomputes the canonical FNV-1a 64-bit hex digest over all sorted entries.
+    /// Recomputes the canonical BLAKE3-256 hex digest over all sorted entries.
     pub fn compute_digest(&self) -> String {
-        let mut h = Fnv1a64Stream::new(b"gift.lock.v1");
+        let mut h = Blake3DomainStream::new(b"gift.lock.v1");
         h.update_u64(u64::from(self.format_version));
         h.update_str(&self.root_package);
         h.update_u64(self.root_version.major);
@@ -759,7 +743,7 @@ impl GiftSourceModule {
                 canonical_exports.insert(&sym.name, sym);
             }
         }
-        let mut h = Fnv1a64Stream::new(b"gift.module.interface.v1");
+        let mut h = Blake3DomainStream::new(b"gift.module.interface.v1");
         h.update_str(&self.package_name);
         h.update_str(&self.module_path);
         h.update_u64(canonical_exports.len() as u64);
@@ -774,7 +758,7 @@ impl GiftSourceModule {
 
     /// Computes the content-addressed `input_hash` covering exports, imports, and `body_source`.
     pub fn input_hash(&self) -> String {
-        let mut h = Fnv1a64Stream::new(b"gift.module.input.v1");
+        let mut h = Blake3DomainStream::new(b"gift.module.input.v1");
         h.update_str(&self.package_name);
         h.update_str(&self.module_path);
         h.update_str(&self.file_path);
@@ -1072,7 +1056,7 @@ pub struct CacheSnapshot {
 
 impl CacheSnapshot {
     fn compute_digest(schema_version: u32, entries: &BTreeMap<String, CacheEntry>) -> String {
-        let mut h = Fnv1a64Stream::new(b"gift.incremental_cache.v1");
+        let mut h = Blake3DomainStream::new(b"gift.incremental_cache.v1");
         h.update_u64(u64::from(schema_version));
         h.update_u64(entries.len() as u64);
         for (path, entry) in entries {
@@ -1575,7 +1559,7 @@ net_http = "2.1.0"
 
         assert_eq!(lock_a, lock_b);
         assert_eq!(lock_a.lockfile_digest, lock_b.lockfile_digest);
-        assert_eq!(lock_a.lockfile_digest.len(), 16);
+        assert_eq!(lock_a.lockfile_digest.len(), 64);
         assert_eq!(lock_a.to_canonical_text(), lock_b.to_canonical_text());
         assert!(lock_a.verify_digest());
     }
@@ -1853,10 +1837,10 @@ net_http = "2.1.0"
         let mut cache = DiskIncrementalCache::open_or_create(&cache_file)
             .expect("initialize empty cache");
         cache.record_compiled_inputs(&initial_inputs, |inp| {
-            fnv1a_64_hex(format!("artifact:{}", inp.input_hash).as_bytes())
+            blake3_hex(format!("artifact:{}", inp.input_hash).as_bytes())
         });
         let saved_digest = cache.save_atomic().expect("atomic cache save");
-        assert_eq!(saved_digest.len(), 16);
+        assert_eq!(saved_digest.len(), 64);
 
         // Reload from disk and edit ONLY wal.gift's private implementation body.
         let reloaded = DiskIncrementalCache::open_or_create(&cache_file)
@@ -1912,20 +1896,20 @@ net_http = "2.1.0"
         let inputs_v1 = vec![
             FileBuildInput {
                 file_path: "packages/lsm_store/src/wal.gift".to_string(),
-                input_hash: fnv1a_64_hex(b"wal-input-1"),
-                interface_hash: fnv1a_64_hex(b"wal-iface-1"),
+                input_hash: blake3_hex(b"wal-input-1"),
+                interface_hash: blake3_hex(b"wal-iface-1"),
                 dependencies: dep_set(&[]),
             },
             FileBuildInput {
                 file_path: "packages/raft_core/src/log.gift".to_string(),
-                input_hash: fnv1a_64_hex(b"log-input-1"),
-                interface_hash: fnv1a_64_hex(b"log-iface-1"),
+                input_hash: blake3_hex(b"log-input-1"),
+                interface_hash: blake3_hex(b"log-iface-1"),
                 dependencies: dep_set(&["packages/lsm_store/src/wal.gift"]),
             },
             FileBuildInput {
                 file_path: "packages/flight_ctrl/src/loop.gift".to_string(),
-                input_hash: fnv1a_64_hex(b"loop-input-1"),
-                interface_hash: fnv1a_64_hex(b"loop-iface-1"),
+                input_hash: blake3_hex(b"loop-input-1"),
+                interface_hash: blake3_hex(b"loop-iface-1"),
                 dependencies: dep_set(&["packages/raft_core/src/log.gift"]),
             },
         ];
@@ -1933,15 +1917,15 @@ net_http = "2.1.0"
         let mut cache = DiskIncrementalCache::open_or_create(&cache_file)
             .expect("create cache");
         cache.record_compiled_inputs(&inputs_v1, |inp| {
-            fnv1a_64_hex(format!("obj:{}", inp.input_hash).as_bytes())
+            blake3_hex(format!("obj:{}", inp.input_hash).as_bytes())
         });
         cache.save_atomic().expect("persist initial cache");
 
         // Change wal.gift's exported interface_hash -> direct dependent log.gift is invalidated,
         // while flight_ctrl/loop.gift remains a CleanHit because log.gift's interface is unchanged.
         let mut inputs_v2 = inputs_v1;
-        inputs_v2[0].input_hash = fnv1a_64_hex(b"wal-input-2");
-        inputs_v2[0].interface_hash = fnv1a_64_hex(b"wal-iface-2");
+        inputs_v2[0].input_hash = blake3_hex(b"wal-input-2");
+        inputs_v2[0].interface_hash = blake3_hex(b"wal-iface-2");
 
         let plan = cache.plan_incremental_rebuild(&inputs_v2);
         assert_eq!(
@@ -1959,12 +1943,22 @@ net_http = "2.1.0"
 
         // Tamper with persisted JSON on disk and verify digest check rejects corruption.
         let raw = fs::read_to_string(&cache_file).expect("read persisted cache");
-        let corrupted = raw.replacen(&inputs_v2[1].input_hash, "0000000000000000", 1);
+        let corrupted = raw.replacen(&inputs_v2[1].input_hash, &"0".repeat(64), 1);
         assert_ne!(corrupted, raw, "tampered payload must differ from original");
         fs::write(&cache_file, corrupted).expect("write tampered cache");
 
         let err = DiskIncrementalCache::open_or_create(&cache_file)
             .expect_err("tampered cache file must fail digest verification");
         assert!(matches!(err, CacheError::CorruptedDigest { .. }));
+    }
+
+    #[test]
+    fn test_blake3_hex_matches_canonical_empty_vector() {
+        let digest = blake3_hex(b"");
+        assert_eq!(digest.len(), 64);
+        assert_eq!(
+            digest,
+            "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        );
     }
 }

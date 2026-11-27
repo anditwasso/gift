@@ -1,0 +1,11 @@
+// 负向诊断用例（M2 CST 句法层）：`for` 循环头缺少上下文关键字 `in`
+// 规则依据：docs/spec/M2_SYNTAX_CST_FMT.md、docs/spec/ref/diagnostics.json
+
+fn missing_in_keyword() -> Int {
+  bind acc = 0
+  //~ ERROR E-SYN-FOR-IN
+  for i 0..4 {
+    when i == 2 { continue }
+  }
+  acc
+}

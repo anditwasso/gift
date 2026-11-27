@@ -3,13 +3,16 @@
 use crate::{OpsError, OpsResult};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// Maximum single file size (16 MiB) permitted during bounded reads to prevent OOM.
+pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
 
 
 /// A single artifact staged for publication.
@@ -72,6 +75,7 @@ impl AtomicPublisher {
         release_id: impl Into<String>,
         artifacts: &[PublishArtifact],
     ) -> OpsResult<SignedPublishManifest> {
+        reject_symlink_target(&self.publish_root)?;
         fs::create_dir_all(&self.publish_root).map_err(|source| OpsError::Io {
             context: format!("创建发布根目录 {}", self.publish_root.display()),
             source,
@@ -83,6 +87,7 @@ impl AtomicPublisher {
 
         for artifact in artifacts {
             let rel = validate_relative_path(&artifact.relative_path)?;
+            reject_symlink_chain(&self.publish_root, &rel)?;
             let target_path = self.publish_root.join(&rel);
             atomic_write_file(&target_path, &artifact.bytes)?;
 
@@ -124,10 +129,8 @@ impl AtomicPublisher {
     /// Verifies the on-disk `PUBLISH_MANIFEST.json` signature and the BLAKE3 digest of every published file.
     pub fn verify_published_root(&self) -> OpsResult<SignedPublishManifest> {
         let manifest_path = self.publish_root.join(Self::MANIFEST_FILENAME);
-        let raw = fs::read(&manifest_path).map_err(|source| OpsError::Io {
-            context: format!("读取发布清单 {}", manifest_path.display()),
-            source,
-        })?;
+        reject_symlink_target(&manifest_path)?;
+        let raw = read_bounded_bytes(&manifest_path, "读取发布清单")?;
         let signed: SignedPublishManifest = serde_json::from_slice(&raw)?;
 
 
@@ -157,11 +160,9 @@ impl AtomicPublisher {
 
         for (rel_str, entry) in &signed.payload.entries {
             let rel = validate_relative_path(rel_str)?;
+            reject_symlink_chain(&self.publish_root, &rel)?;
             let target_path = self.publish_root.join(rel);
-            let disk_bytes = fs::read(&target_path).map_err(|source| OpsError::Io {
-                context: format!("读取待验签产物 {}", target_path.display()),
-                source,
-            })?;
+            let disk_bytes = read_bounded_bytes(&target_path, "读取待验签产物")?;
             let actual_blake3 = blake3::hash(&disk_bytes).to_hex().to_string();
             if actual_blake3 != entry.blake3 {
                 return Err(OpsError::ArtifactHashMismatch {
@@ -184,9 +185,17 @@ impl AtomicPublisher {
 /// 3. Atomically overwrite the target path with `fs::rename`
 /// 4. Call `fsync` on the parent directory to persist the directory entry update
 pub fn atomic_write_file(target_path: &Path, bytes: &[u8]) -> OpsResult<()> {
+    if target_path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(OpsError::InvalidRelativePath(target_path.to_path_buf()));
+    }
     let parent = target_path.parent().ok_or_else(|| {
         OpsError::InvalidRelativePath(target_path.to_path_buf())
     })?;
+    reject_symlink_target(parent)?;
+    reject_symlink_target(target_path)?;
     fs::create_dir_all(parent).map_err(|source| OpsError::Io {
         context: format!("创建父目录 {}", parent.display()),
         source,
@@ -259,20 +268,73 @@ fn sign_payload(signing_key: &[u8; 32], payload: &PublishManifestPayload) -> Ops
 
 
 fn validate_relative_path(raw: &str) -> OpsResult<PathBuf> {
-    if raw.is_empty() {
+    if raw.is_empty() || raw.contains('\\') || raw.starts_with('/') {
         return Err(OpsError::InvalidRelativePath(PathBuf::from(raw)));
     }
     let path = Path::new(raw);
     if path.is_absolute() {
         return Err(OpsError::InvalidRelativePath(path.to_path_buf()));
     }
+    let mut has_normal = false;
     for comp in path.components() {
         match comp {
-            Component::Normal(_) => {}
+            Component::Normal(seg) if !seg.is_empty() => has_normal = true,
             _ => return Err(OpsError::InvalidRelativePath(path.to_path_buf())),
         }
     }
+    if !has_normal {
+        return Err(OpsError::InvalidRelativePath(path.to_path_buf()));
+    }
     Ok(path.to_path_buf())
+}
+
+
+fn reject_symlink_target(path: &Path) -> OpsResult<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(OpsError::PolicyViolation(format!(
+            "拒绝覆盖或穿透符号链接路径: {}",
+            path.display()
+        ))),
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(OpsError::Io {
+            context: format!("检查路径元数据 {}", path.display()),
+            source,
+        }),
+    }
+}
+
+
+fn reject_symlink_chain(root: &Path, rel: &Path) -> OpsResult<()> {
+    let mut cur = root.to_path_buf();
+    for comp in rel.components() {
+        cur.push(comp);
+        reject_symlink_target(&cur)?;
+    }
+    Ok(())
+}
+
+
+fn read_bounded_bytes(path: &Path, context: &str) -> OpsResult<Vec<u8>> {
+    let file = File::open(path).map_err(|source| OpsError::Io {
+        context: format!("{context} {}", path.display()),
+        source,
+    })?;
+    let mut bytes = Vec::new();
+    file.take((MAX_FILE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|source| OpsError::Io {
+            context: format!("{context} {}", path.display()),
+            source,
+        })?;
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(OpsError::PolicyViolation(format!(
+            "文件 {} 超过最大读取上限 {} 字节",
+            path.display(),
+            MAX_FILE_BYTES
+        )));
+    }
+    Ok(bytes)
 }
 
 

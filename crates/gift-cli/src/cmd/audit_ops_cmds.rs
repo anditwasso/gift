@@ -126,7 +126,20 @@ fn execute_audit(parsed: &AuditArgs) -> Result<(String, bool), (u8, String)> {
         },
     });
 
-    Ok((report.to_string(), strict_passed))
+    let json = if strict_passed {
+        wrap_json_envelope_ok("audit", report)?
+    } else {
+        wrap_json_envelope_err(
+            "audit",
+            report,
+            vec![CliDiagnosticEntry::new(
+                "E-AUDIT-STRICT",
+                "error",
+                "strict audit quality score below 10000 bps",
+            )],
+        )?
+    };
+    Ok((json, strict_passed))
 }
 
 const AUDIT_EXTENDED_USAGE: &str =
@@ -733,7 +746,20 @@ fn execute_extended_audit(parsed: &ExtendedAuditArgs) -> Result<(String, bool), 
     }
 
     report_map.insert("ok".to_string(), serde_json::Value::Bool(all_passed));
-    let json = serde_json::Value::Object(report_map).to_string();
+    let payload = serde_json::Value::Object(report_map);
+    let json = if all_passed {
+        wrap_json_envelope_ok("audit", payload)?
+    } else {
+        wrap_json_envelope_err(
+            "audit",
+            payload,
+            vec![CliDiagnosticEntry::new(
+                "E-AUDIT-EXTENDED",
+                "error",
+                "extended audit checks reported violations",
+            )],
+        )?
+    };
     Ok((json, all_passed))
 }
 
@@ -743,13 +769,13 @@ fn handle_audit(args: &[String]) -> ExitCode {
             Ok(Some(p)) => p,
             Ok(None) => {
                 return match write_stdout_line(AUDIT_EXTENDED_USAGE) {
-                    Ok(()) => ExitCode::SUCCESS,
+                    Ok(()) => GiftExitCode::Ok.to_exit_code(),
                     Err(code) => code,
                 };
             }
             Err(msg) => {
                 write_stderr_line(&msg);
-                return ExitCode::from(2);
+                return GiftExitCode::UsageOrIo.to_exit_code();
             }
         };
 
@@ -759,14 +785,14 @@ fn handle_audit(args: &[String]) -> ExitCode {
                     return code;
                 }
                 if passed {
-                    ExitCode::SUCCESS
+                    GiftExitCode::Ok.to_exit_code()
                 } else {
-                    ExitCode::from(1)
+                    GiftExitCode::Failure.to_exit_code()
                 }
             }
             Err((code, msg)) => {
                 write_stderr_line(&msg);
-                ExitCode::from(code)
+                exit_from_u8(code)
             }
         };
     }
@@ -775,13 +801,13 @@ fn handle_audit(args: &[String]) -> ExitCode {
         Ok(Some(p)) => p,
         Ok(None) => {
             return match write_stdout_line(AUDIT_USAGE) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
                 Err(code) => code,
             };
         }
         Err(msg) => {
             write_stderr_line(&msg);
-            return ExitCode::from(2);
+            return GiftExitCode::UsageOrIo.to_exit_code();
         }
     };
 
@@ -791,14 +817,14 @@ fn handle_audit(args: &[String]) -> ExitCode {
                 return code;
             }
             if passed {
-                ExitCode::SUCCESS
+                GiftExitCode::Ok.to_exit_code()
             } else {
-                ExitCode::from(1)
+                GiftExitCode::Failure.to_exit_code()
             }
         }
         Err((code, msg)) => {
             write_stderr_line(&msg);
-            ExitCode::from(code)
+            exit_from_u8(code)
         }
     }
 }
@@ -952,7 +978,7 @@ fn execute_multitarget(parsed: &MultitargetArgs) -> Result<String, (u8, String)>
         "python_pyi_bytes": bundle.python_pyi.len(),
         "written_files": written_files,
     });
-    Ok(report.to_string())
+    wrap_json_envelope_ok("multitarget", report)
 }
 
 fn handle_multitarget(args: &[String]) -> ExitCode {
@@ -960,24 +986,24 @@ fn handle_multitarget(args: &[String]) -> ExitCode {
         Ok(Some(p)) => p,
         Ok(None) => {
             return match write_stdout_line(MULTITARGET_USAGE) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
                 Err(code) => code,
             };
         }
         Err(msg) => {
             write_stderr_line(&msg);
-            return ExitCode::from(2);
+            return GiftExitCode::UsageOrIo.to_exit_code();
         }
     };
 
     match execute_multitarget(&parsed) {
         Ok(json) => match write_stdout_line(&json) {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         },
         Err((code, msg)) => {
             write_stderr_line(&msg);
-            ExitCode::from(code)
+            exit_from_u8(code)
         }
     }
 }
@@ -1077,7 +1103,20 @@ fn execute_dst(parsed: &DstArgs) -> Result<(String, bool), (u8, String)> {
         "all_invariants_held": rep.all_invariants_held,
         "dst_summary": rep.dst_summary,
     });
-    Ok((report.to_string(), rep.all_invariants_held))
+    let json = if rep.all_invariants_held {
+        wrap_json_envelope_ok("dst", report)?
+    } else {
+        wrap_json_envelope_err(
+            "dst",
+            report,
+            vec![CliDiagnosticEntry::new(
+                "E-DST-INVARIANT",
+                "error",
+                "DST invariant violation detected",
+            )],
+        )?
+    };
+    Ok((json, rep.all_invariants_held))
 }
 
 fn handle_dst(args: &[String]) -> ExitCode {
@@ -1085,13 +1124,13 @@ fn handle_dst(args: &[String]) -> ExitCode {
         Ok(Some(p)) => p,
         Ok(None) => {
             return match write_stdout_line(DST_USAGE) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
                 Err(code) => code,
             };
         }
         Err(msg) => {
             write_stderr_line(&msg);
-            return ExitCode::from(2);
+            return GiftExitCode::UsageOrIo.to_exit_code();
         }
     };
 
@@ -1101,14 +1140,14 @@ fn handle_dst(args: &[String]) -> ExitCode {
                 return code;
             }
             if held {
-                ExitCode::SUCCESS
+                GiftExitCode::Ok.to_exit_code()
             } else {
-                ExitCode::from(1)
+                GiftExitCode::Failure.to_exit_code()
             }
         }
         Err((code, msg)) => {
             write_stderr_line(&msg);
-            ExitCode::from(code)
+            exit_from_u8(code)
         }
     }
 }
@@ -1218,7 +1257,7 @@ fn execute_hygiene(parsed: &HygieneArgs) -> Result<String, (u8, String)> {
         "unused_locals_prefixed": report.unused_locals_prefixed,
         "zero_allow_attributes_verified": report.zero_allow_attributes_verified,
     });
-    Ok(summary.to_string())
+    wrap_json_envelope_ok("hygiene", summary)
 }
 
 fn handle_hygiene(args: &[String]) -> ExitCode {
@@ -1226,24 +1265,24 @@ fn handle_hygiene(args: &[String]) -> ExitCode {
         Ok(Some(p)) => p,
         Ok(None) => {
             return match write_stdout_line(HYGIENE_USAGE) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
                 Err(code) => code,
             };
         }
         Err(msg) => {
             write_stderr_line(&msg);
-            return ExitCode::from(2);
+            return GiftExitCode::UsageOrIo.to_exit_code();
         }
     };
 
     match execute_hygiene(&parsed) {
         Ok(json) => match write_stdout_line(&json) {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         },
         Err((code, msg)) => {
             write_stderr_line(&msg);
-            ExitCode::from(code)
+            exit_from_u8(code)
         }
     }
 }
@@ -1296,21 +1335,32 @@ fn execute_self_host() -> Result<(String, bool), (u8, String)> {
         programs,
     };
 
-    let json = serde_json::to_string(&summary)
-        .map_err(|e| (1u8, format!("error: failed to serialize self-host report: {e}")))?;
+    let json = if report.all_passed {
+        wrap_json_envelope_ok("self-host", summary)?
+    } else {
+        wrap_json_envelope_err(
+            "self-host",
+            summary,
+            vec![CliDiagnosticEntry::new(
+                "E-SELF-HOST-FAILED",
+                "error",
+                "self-host suite reported failures",
+            )],
+        )?
+    };
     Ok((json, report.all_passed))
 }
 
 fn handle_self_host(args: &[String]) -> ExitCode {
     if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
         return match write_stdout_line(SELF_HOST_USAGE) {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         };
     }
     if !args.is_empty() {
         write_stderr_line("error: `giftc self-host` does not accept arguments");
-        return ExitCode::from(2);
+        return GiftExitCode::UsageOrIo.to_exit_code();
     }
 
     match execute_self_host() {
@@ -1319,14 +1369,14 @@ fn handle_self_host(args: &[String]) -> ExitCode {
                 return code;
             }
             if passed {
-                ExitCode::SUCCESS
+                GiftExitCode::Ok.to_exit_code()
             } else {
-                ExitCode::from(1)
+                GiftExitCode::Failure.to_exit_code()
             }
         }
         Err((code, msg)) => {
             write_stderr_line(&msg);
-            ExitCode::from(code)
+            exit_from_u8(code)
         }
     }
 }
@@ -1412,8 +1462,19 @@ fn execute_perf(parsed: &PerfArgs) -> Result<(String, bool), (u8, String)> {
         rustc_zero_warnings: report.rustc_zero_warnings,
     };
 
-    let json = serde_json::to_string(&summary)
-        .map_err(|e| (1u8, format!("error: failed to serialize perf report: {e}")))?;
+    let json = if passed {
+        wrap_json_envelope_ok("perf", summary)?
+    } else {
+        wrap_json_envelope_err(
+            "perf",
+            summary,
+            vec![CliDiagnosticEntry::new(
+                "E-PERF-FAILED",
+                "error",
+                "live perf verification gate failed",
+            )],
+        )?
+    };
     Ok((json, passed))
 }
 
@@ -1422,13 +1483,13 @@ fn handle_perf(args: &[String]) -> ExitCode {
         Ok(Some(p)) => p,
         Ok(None) => {
             return match write_stdout_line(PERF_USAGE) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
                 Err(code) => code,
             };
         }
         Err(msg) => {
             write_stderr_line(&msg);
-            return ExitCode::from(2);
+            return GiftExitCode::UsageOrIo.to_exit_code();
         }
     };
 
@@ -1438,14 +1499,14 @@ fn handle_perf(args: &[String]) -> ExitCode {
                 return code;
             }
             if passed {
-                ExitCode::SUCCESS
+                GiftExitCode::Ok.to_exit_code()
             } else {
-                ExitCode::from(1)
+                GiftExitCode::Failure.to_exit_code()
             }
         }
         Err((code, msg)) => {
             write_stderr_line(&msg);
-            ExitCode::from(code)
+            exit_from_u8(code)
         }
     }
 }
@@ -1546,8 +1607,19 @@ fn execute_nostd_check(parsed: &NostdCheckArgs) -> Result<(String, bool), (u8, S
         diagnostics: report.diagnostics,
     };
 
-    let json = serde_json::to_string(&summary)
-        .map_err(|e| (1u8, format!("error: failed to serialize nostd-check report: {e}")))?;
+    let json = if passed {
+        wrap_json_envelope_ok("nostd-check", summary)?
+    } else {
+        wrap_json_envelope_err(
+            "nostd-check",
+            summary,
+            vec![CliDiagnosticEntry::new(
+                "E-NOSTD-CHECK-FAILED",
+                "error",
+                "nostd check reported violations",
+            )],
+        )?
+    };
     Ok((json, passed))
 }
 
@@ -1556,13 +1628,13 @@ fn handle_nostd_check(args: &[String]) -> ExitCode {
         Ok(Some(p)) => p,
         Ok(None) => {
             return match write_stdout_line(NOSTD_CHECK_USAGE) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
                 Err(code) => code,
             };
         }
         Err(msg) => {
             write_stderr_line(&msg);
-            return ExitCode::from(2);
+            return GiftExitCode::UsageOrIo.to_exit_code();
         }
     };
 
@@ -1572,14 +1644,14 @@ fn handle_nostd_check(args: &[String]) -> ExitCode {
                 return code;
             }
             if passed {
-                ExitCode::SUCCESS
+                GiftExitCode::Ok.to_exit_code()
             } else {
-                ExitCode::from(1)
+                GiftExitCode::Failure.to_exit_code()
             }
         }
         Err((code, msg)) => {
             write_stderr_line(&msg);
-            ExitCode::from(code)
+            exit_from_u8(code)
         }
     }
 }
@@ -1710,12 +1782,19 @@ fn execute_cross_crate(parsed: &CrossCrateArgs) -> Result<(String, bool), (u8, S
                 receipts,
             };
 
-            let json = serde_json::to_string(&summary).map_err(|e| {
-                (
-                    1u8,
-                    format!("error: failed to serialize cross-crate batch report: {e}"),
-                )
-            })?;
+            let json = if all_three_engine_bit_exact {
+                wrap_json_envelope_ok("cross-crate", summary)?
+            } else {
+                wrap_json_envelope_err(
+                    "cross-crate",
+                    summary,
+                    vec![CliDiagnosticEntry::new(
+                        "E-CROSS-CRATE-DIVERGENCE",
+                        "error",
+                        "three-engine cross-crate batch divergence",
+                    )],
+                )?
+            };
             Ok((json, all_three_engine_bit_exact))
         }
         CrossCrateMode::SingleFile(file_path) => {
@@ -1748,12 +1827,19 @@ fn execute_cross_crate(parsed: &CrossCrateArgs) -> Result<(String, bool), (u8, S
                 three_engine_bit_exact: receipt.three_engine_bit_exact,
             };
 
-            let json = serde_json::to_string(&summary).map_err(|e| {
-                (
-                    1u8,
-                    format!("error: failed to serialize cross-crate receipt: {e}"),
-                )
-            })?;
+            let json = if passed {
+                wrap_json_envelope_ok("cross-crate", summary)?
+            } else {
+                wrap_json_envelope_err(
+                    "cross-crate",
+                    summary,
+                    vec![CliDiagnosticEntry::new(
+                        "E-CROSS-CRATE-DIVERGENCE",
+                        "error",
+                        "three-engine cross-crate single-file divergence",
+                    )],
+                )?
+            };
             Ok((json, passed))
         }
     }
@@ -1764,13 +1850,13 @@ fn handle_cross_crate(args: &[String]) -> ExitCode {
         Ok(Some(p)) => p,
         Ok(None) => {
             return match write_stdout_line(CROSS_CRATE_USAGE) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
                 Err(code) => code,
             };
         }
         Err(msg) => {
             write_stderr_line(&msg);
-            return ExitCode::from(2);
+            return GiftExitCode::UsageOrIo.to_exit_code();
         }
     };
 
@@ -1780,30 +1866,117 @@ fn handle_cross_crate(args: &[String]) -> ExitCode {
                 return code;
             }
             if passed {
-                ExitCode::SUCCESS
+                GiftExitCode::Ok.to_exit_code()
             } else {
-                ExitCode::from(1)
+                GiftExitCode::Failure.to_exit_code()
             }
         }
         Err((code, msg)) => {
             write_stderr_line(&msg);
-            ExitCode::from(code)
+            exit_from_u8(code)
         }
     }
 }
 
 
 fn handle_pareto(args: &[String]) -> ExitCode {
-    if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
-        return match write_stdout_line("USAGE: giftc pareto") {
-            Ok(()) => ExitCode::SUCCESS,
+    let mut self_test = false;
+    let mut file_path: Option<PathBuf> = None;
+
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => {
+                return match write_stdout_line(
+                    "USAGE: giftc pareto <file.gift> | giftc pareto --self-test",
+                ) {
+                    Ok(()) => GiftExitCode::Ok.to_exit_code(),
+                    Err(code) => code,
+                };
+            }
+            "--self-test" => self_test = true,
+            s if s.starts_with('-') => {
+                write_stderr_line(&format!("error: unknown option `{s}` for `giftc pareto`"));
+                return GiftExitCode::UsageOrIo.to_exit_code();
+            }
+            s => {
+                if file_path.is_some() {
+                    write_stderr_line(&format!("error: unexpected extra argument `{s}`"));
+                    return GiftExitCode::UsageOrIo.to_exit_code();
+                }
+                file_path = Some(PathBuf::from(s));
+            }
+        }
+    }
+
+    if self_test && file_path.is_some() {
+        write_stderr_line(
+            "error: `--self-test` cannot be combined with a `<file.gift>` path for `giftc pareto`",
+        );
+        return GiftExitCode::UsageOrIo.to_exit_code();
+    }
+
+    if !self_test && file_path.is_none() {
+        write_stderr_line(
+            "error: missing <file.gift> argument for `giftc pareto` (pass `--self-test` to run built-in sample)",
+        );
+        return GiftExitCode::UsageOrIo.to_exit_code();
+    }
+
+    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+
+    if let Some(path) = file_path {
+        let src = match std::fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) => {
+                write_stderr_line(&format!(
+                    "E-IO-READ: failed to read `{}`: {e}",
+                    path.display()
+                ));
+                return GiftExitCode::UsageOrIo.to_exit_code();
+            }
+        };
+        let module_name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("pareto_file");
+        let p1_report = match frontend.check_p1_end_to_end(module_name, &src) {
+            Ok(rep) => rep,
+            Err(errs) => {
+                write_stderr_line(&format!("error: pareto P-1 check failed: {}", errs.join("; ")));
+                return GiftExitCode::Failure.to_exit_code();
+            }
+        };
+        let bw = gift_v1_frontend::omega_stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(&src)
+            .ok();
+        let report = serde_json::json!({
+            "ok": true,
+            "mode": "file",
+            "file": path.display().to_string(),
+            "frontend": "p1_canonical",
+            "keyword_budget": gift_v1_frontend::p1_canonical::P1_KEYWORD_BUDGET,
+            "global_keywords": gift_v1_frontend::p1_canonical::P1_GLOBAL_KEYWORDS.len(),
+            "contextual_keywords": gift_v1_frontend::p1_canonical::P1_CONTEXTUAL_KEYWORDS.len(),
+            "loop_domain_keywords": gift_v1_frontend::p1_canonical::P1_LOOP_DOMAIN_KEYWORDS.len(),
+            "grammar_productions": gift_v1_frontend::v27_unified_cst::GRAMMAR_PRODUCTION_COUNT,
+            "wall2_tag": p1_report.wall2_tag,
+            "mir_stack_bytes": p1_report.mir_stack_bytes,
+            "bitwidth_optimal_packed_bytes": bw.as_ref().map(|b| b.optimal_packed_bytes),
+            "bitwidth_memory_saved_vs_i64_bps": bw.as_ref().map(|b| b.memory_saved_vs_i64_bps),
+        });
+        let json = match GiftCliJsonEnvelope::ok_json("pareto", report).to_pretty_json() {
+            Ok(s) => s,
+            Err(e) => {
+                write_stderr_line(&format!("E-CLI-JSON: {e}"));
+                return GiftExitCode::UsageOrIo.to_exit_code();
+            }
+        };
+        return match write_stdout_line(&json) {
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         };
     }
-    if !args.is_empty() {
-        write_stderr_line("error: `giftc pareto` does not accept extra positional arguments");
-        return ExitCode::from(2);
-    }
+
     const P1_PARETO_SAMPLE: &str = "\
 type Account { balance: Int, active: Bool }
 type Status = Pending | Settled | Failed
@@ -1814,12 +1987,11 @@ fn credit(a: Int, amt: Int) -> Int {
 }
 ";
     const BITWIDTH_PARETO_SAMPLE: &str = "Escrow3 {\n  buyer = 100\n  seller = 100\n  fee = 55\n  always buyer >= 0 && seller >= 0 && fee >= 0\n  keep buyer + seller + fee <= 255\n  pay(amt) when 0 < amt <= buyer {\n    buyer -= amt\n    seller += amt\n  }\n}";
-    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
     let p1_report = match frontend.check_p1_end_to_end("pareto_p1_canonical", P1_PARETO_SAMPLE) {
         Ok(rep) => rep,
         Err(errs) => {
             write_stderr_line(&format!("error: pareto P-1 check failed: {}", errs.join("; ")));
-            return ExitCode::from(1);
+            return GiftExitCode::Failure.to_exit_code();
         }
     };
     let bw = match gift_v1_frontend::omega_stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(
@@ -1828,11 +2000,12 @@ fn credit(a: Int, amt: Int) -> Int {
         Ok(cg) => cg,
         Err(e) => {
             write_stderr_line(&format!("error: pareto bitwidth synthesis failed: {e}"));
-            return ExitCode::from(1);
+            return GiftExitCode::Failure.to_exit_code();
         }
     };
     let report = serde_json::json!({
         "ok": true,
+        "mode": "self_test",
         "frontend": "p1_canonical",
         "keyword_budget": gift_v1_frontend::p1_canonical::P1_KEYWORD_BUDGET,
         "global_keywords": gift_v1_frontend::p1_canonical::P1_GLOBAL_KEYWORDS.len(),
@@ -1844,10 +2017,15 @@ fn credit(a: Int, amt: Int) -> Int {
         "bitwidth_optimal_packed_bytes": bw.optimal_packed_bytes,
         "bitwidth_memory_saved_vs_i64_bps": bw.memory_saved_vs_i64_bps,
     });
-    let json = serde_json::to_string_pretty(&report)
-        .unwrap_or_else(|_| "{\"ok\":true}".to_string());
+    let json = match GiftCliJsonEnvelope::ok_json("pareto", report).to_pretty_json() {
+        Ok(s) => s,
+        Err(e) => {
+            write_stderr_line(&format!("E-CLI-JSON: {e}"));
+            return GiftExitCode::UsageOrIo.to_exit_code();
+        }
+    };
     match write_stdout_line(&json) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => GiftExitCode::Ok.to_exit_code(),
         Err(code) => code,
     }
 }
@@ -1855,34 +2033,39 @@ fn credit(a: Int, amt: Int) -> Int {
 fn handle_bitwidth(args: &[String]) -> ExitCode {
     if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
         return match write_stdout_line("USAGE: giftc bitwidth <file.gift>") {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         };
     }
-    let Some(file_arg) = args.first() else {
-        write_stderr_line("error: missing <file.gift> argument for `giftc bitwidth`");
-        return ExitCode::from(2);
-    };
+    if args.len() != 1 || args[0].starts_with('-') {
+        write_stderr_line("error: `giftc bitwidth` expects exactly one <file.gift> argument");
+        return GiftExitCode::UsageOrIo.to_exit_code();
+    }
+    let file_arg = &args[0];
     let src = match std::fs::read_to_string(file_arg) {
         Ok(s) => s,
         Err(e) => {
             write_stderr_line(&format!("error: failed to read `{file_arg}`: {e}"));
-            return ExitCode::from(1);
+            return GiftExitCode::UsageOrIo.to_exit_code();
         }
     };
     match gift_v1_frontend::omega_stage6_bitwidth_bridge::verify_bitwidth_layout_live_rustc(&src) {
         Ok(report) => {
-            let json = serde_json::to_string_pretty(&report)
-                .unwrap_or_else(|_| "{\"ok\":true}".to_string());
+            let json = match GiftCliJsonEnvelope::ok_json("bitwidth", report).to_pretty_json() {
+                Ok(s) => s,
+                Err(e) => {
+                    write_stderr_line(&format!("E-CLI-JSON: {e}"));
+                    return GiftExitCode::UsageOrIo.to_exit_code();
+                }
+            };
             match write_stdout_line(&json) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
                 Err(code) => code,
             }
         }
         Err(e) => {
             write_stderr_line(&format!("error: bitwidth proof failed: {e}"));
-            ExitCode::from(1)
+            GiftExitCode::Failure.to_exit_code()
         }
     }
 }
-

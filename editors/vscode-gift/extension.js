@@ -524,6 +524,217 @@ function fromLspCodeActions(result) {
 }
 
 /**
+ * Map LSP SymbolKind (1..26) to VS Code SymbolKind.
+ * @param {number | undefined} kind
+ */
+function fromLspSymbolKind(kind) {
+  const map = {
+    1: vscode.SymbolKind.File,
+    2: vscode.SymbolKind.Module,
+    3: vscode.SymbolKind.Namespace,
+    4: vscode.SymbolKind.Package,
+    5: vscode.SymbolKind.Class,
+    6: vscode.SymbolKind.Method,
+    7: vscode.SymbolKind.Property,
+    8: vscode.SymbolKind.Field,
+    9: vscode.SymbolKind.Constructor,
+    10: vscode.SymbolKind.Enum,
+    11: vscode.SymbolKind.Interface,
+    12: vscode.SymbolKind.Function,
+    13: vscode.SymbolKind.Variable,
+    14: vscode.SymbolKind.Constant,
+    15: vscode.SymbolKind.String,
+    16: vscode.SymbolKind.Number,
+    17: vscode.SymbolKind.Boolean,
+    18: vscode.SymbolKind.Array,
+    19: vscode.SymbolKind.Object,
+    20: vscode.SymbolKind.Key,
+    21: vscode.SymbolKind.Null,
+    22: vscode.SymbolKind.EnumMember,
+    23: vscode.SymbolKind.Struct,
+    24: vscode.SymbolKind.Event,
+    25: vscode.SymbolKind.Operator,
+    26: vscode.SymbolKind.TypeParameter,
+  };
+  return kind && map[kind] !== undefined
+    ? map[kind]
+    : vscode.SymbolKind.Variable;
+}
+
+/**
+ * Convert an LSP DocumentSymbol recursively into a VS Code DocumentSymbol.
+ * @param {any} sym
+ */
+function fromLspDocumentSymbol(sym) {
+  const name = typeof sym.name === "string" && sym.name.length > 0 ? sym.name : "<anonymous>";
+  const detail = typeof sym.detail === "string" ? sym.detail : "";
+  const kind = fromLspSymbolKind(sym.kind);
+  const range = fromLspRange(sym.range);
+  const selectionRange = sym.selectionRange
+    ? fromLspRange(sym.selectionRange)
+    : range;
+  const docSym = new vscode.DocumentSymbol(
+    name,
+    detail,
+    kind,
+    range,
+    selectionRange
+  );
+  if (Array.isArray(sym.tags)) {
+    const tags = [];
+    for (const tag of sym.tags) {
+      if (tag === 1) {
+        tags.push(vscode.SymbolTag.Deprecated);
+      }
+    }
+    if (tags.length > 0) {
+      docSym.tags = tags;
+    }
+  }
+  if (Array.isArray(sym.children) && sym.children.length > 0) {
+    docSym.children = sym.children
+      .filter((child) => child && typeof child === "object")
+      .map(fromLspDocumentSymbol);
+  }
+  return docSym;
+}
+
+/**
+ * Convert an LSP documentSymbol response (DocumentSymbol[] or SymbolInformation[]).
+ * @param {any} result
+ */
+function fromLspDocumentSymbols(result) {
+  if (!Array.isArray(result) || result.length === 0) {
+    return [];
+  }
+  const out = [];
+  for (const item of result) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    if (item.location && typeof item.location.uri === "string") {
+      const loc = new vscode.Location(
+        vscode.Uri.parse(item.location.uri),
+        fromLspRange(item.location.range)
+      );
+      out.push(
+        new vscode.SymbolInformation(
+          typeof item.name === "string" ? item.name : "<anonymous>",
+          fromLspSymbolKind(item.kind),
+          typeof item.containerName === "string" ? item.containerName : "",
+          loc
+        )
+      );
+    } else if (item.range) {
+      out.push(fromLspDocumentSymbol(item));
+    }
+  }
+  return out;
+}
+
+/**
+ * Convert an LSP Location[] response (e.g. textDocument/references) to VS Code Location[].
+ * @param {any} result
+ */
+function fromLspLocations(result) {
+  if (!Array.isArray(result) || result.length === 0) {
+    return [];
+  }
+  const locations = [];
+  for (const item of result) {
+    if (item && typeof item.uri === "string") {
+      locations.push(
+        new vscode.Location(
+          vscode.Uri.parse(item.uri),
+          fromLspRange(item.range)
+        )
+      );
+    }
+  }
+  return locations;
+}
+
+/**
+ * Convert an LSP InlayHint[] response into VS Code InlayHint[].
+ * @param {any} result
+ */
+function fromLspInlayHints(result) {
+  if (!Array.isArray(result) || result.length === 0) {
+    return [];
+  }
+  const hints = [];
+  for (const item of result) {
+    if (!item || typeof item !== "object" || !item.position) {
+      continue;
+    }
+    let label;
+    if (typeof item.label === "string") {
+      label = item.label;
+    } else if (Array.isArray(item.label)) {
+      label = item.label.map((part) => {
+        const labelPart = new vscode.InlayHintLabelPart(
+          typeof part.value === "string" ? part.value : ""
+        );
+        if (part.tooltip) {
+          labelPart.tooltip = fromLspMarkup(part.tooltip);
+        }
+        if (part.location && typeof part.location.uri === "string") {
+          labelPart.location = new vscode.Location(
+            vscode.Uri.parse(part.location.uri),
+            fromLspRange(part.location.range)
+          );
+        }
+        return labelPart;
+      });
+    } else {
+      continue;
+    }
+    const kind =
+      item.kind === 1
+        ? vscode.InlayHintKind.Type
+        : item.kind === 2
+        ? vscode.InlayHintKind.Parameter
+        : undefined;
+    const hint = new vscode.InlayHint(
+      fromLspPosition(item.position),
+      label,
+      kind
+    );
+    if (typeof item.paddingLeft === "boolean") {
+      hint.paddingLeft = item.paddingLeft;
+    }
+    if (typeof item.paddingRight === "boolean") {
+      hint.paddingRight = item.paddingRight;
+    }
+    if (item.tooltip) {
+      hint.tooltip = fromLspMarkup(item.tooltip);
+    }
+    hints.push(hint);
+  }
+  return hints;
+}
+
+/**
+ * Convert an LSP prepareRename response into a VS Code Range or { range, placeholder }.
+ * @param {any} result
+ */
+function fromLspPrepareRename(result) {
+  if (!result || typeof result !== "object") {
+    return null;
+  }
+  if (result.range && typeof result.placeholder === "string") {
+    return {
+      range: fromLspRange(result.range),
+      placeholder: result.placeholder,
+    };
+  }
+  if (result.start && result.end) {
+    return fromLspRange(result);
+  }
+  return null;
+}
+
+/**
  * Resolve the configured `giftc` executable path.
  * Supports `gift.lsp.path` (primary) and `gift.lsp.path` (legacy alias).
  */
@@ -715,6 +926,14 @@ class GiftLspClient {
           definition: {
             linkSupport: true,
           },
+          references: {},
+          documentSymbol: {
+            hierarchicalDocumentSymbolSupport: true,
+          },
+          inlayHint: {},
+          rename: {
+            prepareSupport: true,
+          },
           formatting: {},
           signatureHelp: {
             signatureInformation: {
@@ -861,19 +1080,55 @@ class GiftLspClient {
   }
 
   /**
-   * Send `textDocument/didChange` using full document sync (matching `TextDocumentSyncKind::FULL`).
-   * @param {vscode.TextDocument} doc
+   * Send `textDocument/didChange` using standard LSP incremental `contentChanges`
+   * (with `range`, `rangeLength`, and `text`), falling back to full-document sync
+   * only when the server explicitly negotiates `TextDocumentSyncKind.Full` (1).
+   * @param {vscode.TextDocumentChangeEvent | vscode.TextDocument} eventOrDoc
    */
-  didChange(doc) {
-    if (!this.ready || !this.process || doc.languageId !== LANGUAGE_ID) {
+  didChange(eventOrDoc) {
+    const isEvent =
+      eventOrDoc &&
+      typeof eventOrDoc === "object" &&
+      "document" in eventOrDoc &&
+      Array.isArray(eventOrDoc.contentChanges);
+    const doc = isEvent ? eventOrDoc.document : eventOrDoc;
+    if (!this.ready || !this.process || !doc || doc.languageId !== LANGUAGE_ID) {
       return;
     }
+
+    const rawSync =
+      this.serverCapabilities && this.serverCapabilities.textDocumentSync;
+    const syncKind =
+      typeof rawSync === "number"
+        ? rawSync
+        : rawSync && typeof rawSync.change === "number"
+        ? rawSync.change
+        : 2; // Default to LSP TextDocumentSyncKind.Incremental (2)
+
+    if (syncKind === 0) {
+      return;
+    }
+
+    const rawChanges = isEvent ? eventOrDoc.contentChanges : [];
+    if (isEvent && rawChanges.length === 0) {
+      return;
+    }
+
+    const contentChanges =
+      syncKind === 1 || rawChanges.length === 0
+        ? [{ text: doc.getText() }]
+        : rawChanges.map((change) => ({
+            range: toLspRange(change.range),
+            rangeLength: change.rangeLength,
+            text: change.text,
+          }));
+
     this._sendNotificationInternal("textDocument/didChange", {
       textDocument: {
         uri: doc.uri.toString(),
         version: doc.version,
       },
-      contentChanges: [{ text: doc.getText() }],
+      contentChanges,
     });
   }
 
@@ -1189,8 +1444,8 @@ function activate(context) {
       }
     }),
     vscode.workspace.onDidChangeTextDocument((event) => {
-      if (event.document.languageId === LANGUAGE_ID) {
-        client.didChange(event.document);
+      if (event.document.languageId === LANGUAGE_ID && event.contentChanges.length > 0) {
+        client.didChange(event);
       }
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
@@ -1344,6 +1599,100 @@ function activate(context) {
     })
   );
 
+  // Document symbols provider.
+  context.subscriptions.push(
+    vscode.languages.registerDocumentSymbolProvider(DOCUMENT_SELECTOR, {
+      async provideDocumentSymbols(document, token) {
+        const res = await client.sendRequest(
+          "textDocument/documentSymbol",
+          {
+            textDocument: { uri: document.uri.toString() },
+          },
+          token
+        );
+        return fromLspDocumentSymbols(res);
+      },
+    })
+  );
+
+  // References provider.
+  context.subscriptions.push(
+    vscode.languages.registerReferenceProvider(DOCUMENT_SELECTOR, {
+      async provideReferences(document, position, ctx, token) {
+        const res = await client.sendRequest(
+          "textDocument/references",
+          {
+            textDocument: { uri: document.uri.toString() },
+            position: toLspPosition(position),
+            context: {
+              includeDeclaration: Boolean(ctx && ctx.includeDeclaration),
+            },
+          },
+          token
+        );
+        return fromLspLocations(res);
+      },
+    })
+  );
+
+  // Inlay hints provider.
+  context.subscriptions.push(
+    vscode.languages.registerInlayHintsProvider(DOCUMENT_SELECTOR, {
+      async provideInlayHints(document, range, token) {
+        const res = await client.sendRequest(
+          "textDocument/inlayHint",
+          {
+            textDocument: { uri: document.uri.toString() },
+            range: toLspRange(range),
+          },
+          token
+        );
+        return fromLspInlayHints(res);
+      },
+    })
+  );
+
+  // Rename provider (with prepareRename support).
+  context.subscriptions.push(
+    vscode.languages.registerRenameProvider(DOCUMENT_SELECTOR, {
+      async prepareRename(document, position, token) {
+        const renameCap =
+          client.serverCapabilities && client.serverCapabilities.renameProvider;
+        if (renameCap && typeof renameCap === "object" && renameCap.prepareProvider) {
+          const res = await client.sendRequest(
+            "textDocument/prepareRename",
+            {
+              textDocument: { uri: document.uri.toString() },
+              position: toLspPosition(position),
+            },
+            token
+          );
+          const prepared = fromLspPrepareRename(res);
+          if (prepared) {
+            return prepared;
+          }
+        }
+        const wordRange = document.getWordRangeAtPosition(position);
+        if (!wordRange) {
+          throw new Error("Cannot rename symbol at this position.");
+        }
+        return wordRange;
+      },
+      async provideRenameEdits(document, position, newName, token) {
+        const res = await client.sendRequest(
+          "textDocument/rename",
+          {
+            textDocument: { uri: document.uri.toString() },
+            position: toLspPosition(position),
+            newName,
+          },
+          token
+        );
+        return fromLspWorkspaceEdit(res);
+      },
+    })
+  );
+
   // Restart command and configuration reload handler.
   context.subscriptions.push(
     vscode.commands.registerCommand("gift.lsp.restart", async () => {
@@ -1353,7 +1702,7 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration(async (event) => {
       if (
         event.affectsConfiguration("gift.lsp.path") ||
-        event.affectsConfiguration("gift.lsp.path") ||
+        event.affectsConfiguration("gift.lsp.serverPath") ||
         event.affectsConfiguration("gift.lsp.serverArgs") ||
         event.affectsConfiguration("gift.lsp.enabled") ||
         event.affectsConfiguration("gift.lsp.trace.server")

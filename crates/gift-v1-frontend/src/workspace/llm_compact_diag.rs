@@ -870,7 +870,7 @@ fn cmp_to_ineqs(lhs: &LinearExpr, op: CmpOp, rhs: i128) -> Vec<LinearIneq> {
             LinearIneq::normalize(pos, eff_rhs),
             LinearIneq::normalize(neg, -eff_rhs),
         ],
-        CmpOp::Ne => unreachable!("Ne is expanded to Lt | Gt during NNF conversion"),
+        CmpOp::Ne => Vec::new(),
     }
 }
 
@@ -1002,7 +1002,10 @@ impl OracleState {
                         true
                     }
                 },
-                _ => unreachable!("NNF only allows Not directly over BoolVar"),
+                other => {
+                    let normalized = to_nnf(other, true);
+                    self.add_nnf(&normalized)
+                }
             },
             ConstraintExpr::And(xs) => {
                 for x in xs {
@@ -1019,11 +1022,33 @@ impl OracleState {
                 self.disjunctions.push(xs.clone());
                 true
             }
+            ConstraintExpr::Cmp {
+                lhs,
+                op: CmpOp::Ne,
+                rhs,
+            } => {
+                self.disjunctions.push(vec![
+                    ConstraintExpr::Cmp {
+                        lhs: lhs.clone(),
+                        op: CmpOp::Lt,
+                        rhs: *rhs,
+                    },
+                    ConstraintExpr::Cmp {
+                        lhs: lhs.clone(),
+                        op: CmpOp::Gt,
+                        rhs: *rhs,
+                    },
+                ]);
+                true
+            }
             ConstraintExpr::Cmp { lhs, op, rhs } => {
                 self.ineqs.extend(cmp_to_ineqs(lhs, *op, *rhs));
                 true
             }
-            ConstraintExpr::Implies(_, _) => unreachable!("Implies eliminated in NNF"),
+            ConstraintExpr::Implies(a, b) => {
+                let normalized = to_nnf(&ConstraintExpr::Implies(a.clone(), b.clone()), false);
+                self.add_nnf(&normalized)
+            }
         }
     }
 
@@ -1147,11 +1172,12 @@ impl MapSolver {
                     return false;
                 }
                 if unassigned_count == 1 {
-                    let lit = unassigned_lit.unwrap();
-                    let var = (lit.unsigned_abs() as usize) - 1;
-                    assign[var] = Some(lit > 0);
-                    propagated.push(var);
-                    changed = true;
+                    if let Some(lit) = unassigned_lit {
+                        let var = (lit.unsigned_abs() as usize) - 1;
+                        assign[var] = Some(lit > 0);
+                        propagated.push(var);
+                        changed = true;
+                    }
                 }
             }
             if !changed {

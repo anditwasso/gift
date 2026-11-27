@@ -59,9 +59,9 @@
 | 表层词表冻结拐点 | **P-1 `16+4+2 = 22`** | `16` 全局（`type`/`unit`/`fn`/`decide` 严格零重载）+ `4` 上下文（`by`/`within`/`round`/`in`）+ `2` 循环域（`break`/`continue`）；零 `pub`/`let`/`var`/`if`/`while`/`decreases`/`with_lease`/`return`/`as` |
 | 层 1 规范文件数 (`docs/spec/*.md`) | **12** | 含 `SPEC-CONST-00`、`SPEC-M1..M8`、`SPEC-INFO-01/02` 与 `PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT`，受 BLAKE3 与静态门禁锁定 |
 | 层 1 架构裁决记录 (`docs/adr/ADR-*.md`) | **实时见快照** | 活跃裁决位于 `docs/adr/`，被取代的历史裁决归档于 [`docs/adr/superseded/`](./adr/superseded/)，动态计数见 [`SSOT_METRICS_SNAPSHOT.md`](./generated/SSOT_METRICS_SNAPSHOT.md) |
-| 层 2 Lean 4 模块数 (`proofs/lean4/`) | **65** | 完整覆盖 `Gift01`–`Gift65`（含 `Gift59`–`Gift64` + `Gift41`/`Gift42` 16 单元全链与不可能性下界帕累托闭环，以及 `Gift65` 运行速度一等 Pareto 前沿） |
+| 层 2 Lean 4 模块数 (`proofs/lean4/`) | **68** | 完整覆盖 `Gift01`–`Gift67` + `SharedKernelIr`（含 `Gift59`–`Gift64` + `Gift41`/`Gift42` 16 单元全链与不可能性下界帕累托闭环，以及 `Gift65` 运行速度一等 Pareto 前沿） |
 | 层 2 16 单元与全称帕累托闭环锚点 | **`Gift59`–`Gift65` + `Gift41`/`Gift42`** | 对接 [`SPEC-CONST-00`](./spec/00_CONSTITUTION_AND_NUMBERS.md) `N-11`/`N-12` 与 [`SPEC-M8`](./spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md) `G-01`–`G-20` |
-| 层 2 实测 `theorem`/`lemma` 总数 | **1,824（0 `sorry`）** | `Gift01`–`Gift65` 全部 68 个叶模块合计 **1,824** 条机械化定理（`0 sorry / 0 admit / 0 custom axiom`），实时索引见 [`THEOREM_INDEX.md`](../proofs/THEOREM_INDEX.md) |
+| 层 2 实测 `theorem`/`lemma` 总数 | **1,824（0 `sorry`）** | `Gift01`–`Gift67` + `SharedKernelIr` 全部 68 个叶模块合计 **1,824** 条机械化定理（`0 sorry / 0 admit / 0 custom axiom`），实时索引见 [`THEOREM_INDEX.md`](../proofs/THEOREM_INDEX.md) |
 | 自动化静态门禁 (`scripts/check_*.py`) | **8** | 零外部依赖 Python 3.11+ 静态 CI 阻断门禁，详见 [`LOCAL_VERIFICATION_CHECKLIST.md`](./governance/LOCAL_VERIFICATION_CHECKLIST.md) |
 | 宿主机 Lean 4.36.0 工具链实测状态 | **在位可用** | `已探测到 lean 可执行文件，可执行实机 typecheck` |
 | 层 3 Rust 工作区 Crate 数 (`crates/*/Cargo.toml`) | **11** | 全工作区强制 `#![forbid(unsafe_code)]` 与成熟生态组件复用 |
@@ -80,7 +80,7 @@
 | **静态语义与类型核验** | 两相可判定检查（Phase 1 双向 Rank-1 HM + 效应行 + 名义协议；Phase 2 线性/区间与 `QF_NIA` 显式 fail-closed）、证据格反空洞传播 | 高阶增量 `salsa` 全仓早截断、复杂非线性多面体/CHC 求解扩展与跨包双向 Schema 透镜演进 | [`ADR-073`](./adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) / [`SPEC-M4`](./spec/M4_SEMANTICS_TYPES_PROOFS.md) |
 | **代码生成与独立 Wall 2 复验** | 单脊柱 CoreIR → Rust-0（`#![forbid(unsafe_code)]`）输出、本地 `rustc` 编译执行及独立极小 TCB（`crates/gift-verifier/`，`{syn, sha2, blake3}`）`GFC1 v2` 复验 | 多目标后端（Wasm WIT、嵌入式 `no_std` 静态栈预算验证）、多语言 SDK 绑定与全量性能对等基准 | [`V01_VERTICAL_SPINE_CHECKLIST.md`](./architecture/V01_VERTICAL_SPINE_CHECKLIST.md) / [`SPEC-M7`](./spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md) |
 | **分布式、客户端与并发运行期** | 单机确定性执行、有界超时 `within d`、`Outcome<T, E>` 四态恢复格与基础效应桩（含可控模拟测试） | 持久化 CPS 崩溃恢复、多节点 Raft/CRDT 协议簇、DBSP 增量视图、客户端 Pass-5 投影与大规模 DST 故障注入 | [`ADR-073`](./adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) / [`SPEC-M6`](./spec/M6_UI_CLIENT_BOUNDARY_PASS5.md) |
-| **形式化证明与工具链闭环** | 核心子集定理本地 `lake build` 核验、`giftc` 最小构建/检查/复验 CLI 与 8 项静态门禁 | 68 模块 / 1,824 定理（`Gift01`–`Gift65`）全量 0 `sorry`/0 `axiom` 闭环、全功能 LSP（`inlayHint` 与反例直达）、`giftc docs-sync` 实时投影及 `Gift-Eval-50`（v1.1+）人机经验基准 | [`ADR-073`](./adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) / [`SPEC-M5`](./spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) |
+| **形式化证明与工具链闭环** | 核心子集定理本地 `lake build` 核验、`giftc` 最小构建/检查/复验 CLI 与 8 项静态门禁 | 68 模块 / 1,824 定理（`Gift01`–`Gift67` + `SharedKernelIr`）全量 0 `sorry`/0 `axiom` 闭环、全功能 LSP（`inlayHint` 与反例直达）、`giftc docs-sync` 实时投影及 `Gift-Eval-50`（v1.1+）人机经验基准 | [`ADR-073`](./adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) / [`SPEC-M5`](./spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md) |
 
 
 ## Open Gaps Tracking (`GAP-01..03`)

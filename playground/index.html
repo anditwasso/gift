@@ -342,14 +342,51 @@
     font-weight: 700;
   }
 
-  #editor {
+  .boundary-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 4px 14px;
+    background: rgba(251, 191, 36, 0.06);
+    border-bottom: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  .boundary-bar strong {
+    color: var(--amber);
+    font-weight: 600;
+  }
+
+  .boundary-bar code {
+    color: var(--accent);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 0 4px;
+  }
+
+  .editor-stage {
+    position: relative;
     flex: 1;
     min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  .editor-highlight,
+  #editor {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
     border: none;
-    resize: none;
-    outline: none;
-    background: transparent;
-    color: var(--text);
     font-family: var(--font-mono);
     font-size: 12.5px;
     line-height: 1.55;
@@ -357,7 +394,52 @@
     tab-size: 2;
     white-space: pre;
     overflow: auto;
+    letter-spacing: 0;
+    word-spacing: 0;
+    font-variant-ligatures: none;
+  }
+
+  .editor-highlight {
+    pointer-events: none;
+    color: var(--text);
+    background: transparent;
+    z-index: 1;
+    scrollbar-width: none;
+  }
+
+  .editor-highlight::-webkit-scrollbar {
+    display: none;
+  }
+
+  #editor {
+    resize: none;
+    outline: none;
+    background: transparent;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
     caret-color: var(--accent);
+    z-index: 2;
+  }
+
+  #editor::selection {
+    background: rgba(56, 189, 248, 0.28);
+  }
+
+  .hl-comment { color: #64748b; font-style: italic; }
+  .hl-kw { color: #c084fc; font-weight: 600; }
+  .hl-inv { color: #34d399; font-weight: 700; }
+  .hl-kw-ctx { color: #fbbf24; font-weight: 600; }
+  .hl-type { color: #38bdf8; }
+  .hl-variant { color: #67e8f9; }
+  .hl-fn { color: #7dd3fc; }
+  .hl-string { color: #a5f3fc; }
+  .hl-number { color: #f59e0b; }
+  .hl-op { color: #94a3b8; }
+  .hl-forbidden {
+    color: #fca5a5;
+    background: rgba(248, 113, 113, 0.26);
+    text-decoration: underline wavy #f87171;
+    border-radius: 2px;
   }
 
   .editor-statusbar {
@@ -745,6 +827,7 @@
       </select>
       <button id="btn-reset" class="subtle" type="button" title="Reset editor to current preset">Reset</button>
       <button id="btn-copy-gift" class="subtle" type="button" title="Copy P-1 source">Copy .gift</button>
+      <button id="btn-share-link" type="button" title="Encode current code into URL hash and copy shareable link">Share Link</button>
     </div>
   </header>
 
@@ -757,6 +840,11 @@
     <span class="kw-sep"></span>
     <span class="kw-group-label">Loop (2):</span>
     <div class="kw-list" id="kw-loop"></div>
+  </div>
+
+  <div class="boundary-bar" role="note" aria-label="Execution scope boundary">
+    <span><strong>Honest Scope Boundary:</strong> Browser runs client-side P-1 lexical/syntax pre-check &amp; structural Rust-0 preview only.</span>
+    <span>Full MIR lowering + independent Wall 2 verification + SMT proofs execute locally via <code>giftc build</code> / <code>giftc check</code>.</span>
   </div>
 
   <main class="workspace">
@@ -773,7 +861,10 @@
       </div>
       <div class="editor-wrap">
         <div class="gutter" id="gutter" aria-hidden="true"></div>
-        <textarea id="editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Gift P-1 source code editor"></textarea>
+        <div class="editor-stage">
+          <pre class="editor-highlight" id="editor-highlight" aria-hidden="true"><code id="editor-highlight-code"></code></pre>
+          <textarea id="editor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Gift P-1 source code editor"></textarea>
+        </div>
       </div>
       <div class="editor-statusbar">
         <span id="cursor-pos">Ln 1, Col 1</span>
@@ -853,7 +944,7 @@
       </div>
       <div class="wall2-drawer">
         <div class="wall2-head">
-          <span>Wall 2 Check Summary (gift-verifier)</span>
+          <span>Wall 2 Preview Pre-Check (Full Wall 2 + SMT via local giftc build)</span>
           <span class="badge badge-pass" id="wall2-badge">WALL 2 PASS</span>
         </div>
         <div class="wall2-grid" id="wall2-checks"></div>
@@ -909,6 +1000,8 @@
 // Demonstrates Raft leader election, strict term monotonicity, quorum majority
 // enforcement, and contiguous log-index safety using \`always\`, \`keep\`, \`never\`,
 // \`port\`, \`check ... else\`, exhaustive \`match\`, and bounded \`for\` loops.
+
+bind std.core
 
 type NodeRole =
   | Follower
@@ -1133,6 +1226,8 @@ fn main() -> Outcome<Int, RaftError> ! RaftNetwork {
 // Demonstrates dimensional units (\`unit MilliDeg\`, \`unit MilliDegPerSec\`, \`unit PwmUs\`),
 // watchdog fail-safe mode transitions, anti-windup integral clamping, and hardware
 // actuator PWM saturation bounds (\`1000PwmUs..=2000PwmUs\`) with zero heap allocation.
+
+bind std.core
 
 unit MilliDeg
 unit MilliDegPerSec
@@ -1378,6 +1473,8 @@ fn main() -> Outcome<Int, FlightError> ! FlightPeripherals {
 // request-smuggling immunity (\`!(has_content_length && has_transfer_encoding)\`),
 // duplicate Content-Length rejection, and monotonic bounded frame scanning.
 
+bind std.core
+
 unit Byte
 
 type ParseStage =
@@ -1619,6 +1716,8 @@ fn scan_http_frame(
 // Demonstrates fixed-page conservation (\`free_pages + allocated_pages == total_pages\`),
 // strict WAL log sequence number (LSN) monotonicity, checkpoint ordering, and
 // zero double-free enforcement across bounded compaction/flush cycles.
+
+bind std.core
 
 unit PageCount
 unit Byte
@@ -2674,7 +2773,260 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
   // =========================================================================
   // 7. DOM Wiring & Live Rendering
   // =========================================================================
+  // =========================================================================
+  // 6b. Live P-1 22-Keyword Syntax Highlighter (1:1 character-preserving)
+  // =========================================================================
+  const INVARIANT_SET = new Set(["always", "keep", "never"]);
+
+  function highlightGiftP1(source) {
+    const out = [];
+    const n = source.length;
+    let i = 0;
+    let prevNonSpace = "";
+
+    const esc = (s) =>
+      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+    const pushSpan = (cls, text) => {
+      out.push(`<span class="${cls}">${esc(text)}</span>`);
+    };
+
+    while (i < n) {
+      const ch = source[i];
+      const next = i + 1 < n ? source[i + 1] : "";
+
+      // Unicode Bidi Trojan chars (forbidden)
+      if (/[\u202A-\u202E\u2066-\u2069]/.test(ch)) {
+        pushSpan("hl-forbidden", ch);
+        i++;
+        continue;
+      }
+
+      // Line comment // or ///
+      if (ch === "/" && next === "/") {
+        const start = i;
+        while (i < n && source[i] !== "\n") i++;
+        pushSpan("hl-comment", source.slice(start, i));
+        continue;
+      }
+
+      // Forbidden block comment /* ... */
+      if (ch === "/" && next === "*") {
+        const start = i;
+        i += 2;
+        while (i < n && !(source[i] === "*" && source[i + 1] === "/")) i++;
+        if (i < n) i += 2;
+        pushSpan("hl-forbidden", source.slice(start, i));
+        continue;
+      }
+
+      // Forbidden semicolon ; or @ attribute prefix
+      if (ch === ";" || ch === "@") {
+        pushSpan("hl-forbidden", ch);
+        prevNonSpace = ch;
+        i++;
+        continue;
+      }
+
+      // Forbidden optional chaining ?.
+      if (ch === "?" && next === ".") {
+        pushSpan("hl-forbidden", "?.");
+        prevNonSpace = "?.";
+        i += 2;
+        continue;
+      }
+
+      // Triple-quoted or double-quoted string literal
+      if (ch === '"') {
+        const start = i;
+        const isTriple = next === '"' && source[i + 2] === '"';
+        if (isTriple) {
+          i += 3;
+          while (i < n) {
+            if (source[i] === "\\" && i + 1 < n) i += 2;
+            else if (source[i] === '"' && source[i + 1] === '"' && source[i + 2] === '"') {
+              i += 3;
+              break;
+            } else i++;
+          }
+        } else {
+          i += 1;
+          while (i < n && source[i] !== "\n") {
+            if (source[i] === "\\" && i + 1 < n && source[i + 1] !== "\n") i += 2;
+            else if (source[i] === '"') {
+              i += 1;
+              break;
+            } else i++;
+          }
+        }
+        pushSpan("hl-string", source.slice(start, i));
+        prevNonSpace = '"';
+        continue;
+      }
+
+      // Raw string r#"..."# or byte string b"..."
+      if ((ch === "b" && next === '"') || (ch === "r" && (next === '"' || next === "#"))) {
+        const start = i;
+        if (ch === "b") {
+          i += 2;
+          while (i < n && source[i] !== "\n") {
+            if (source[i] === "\\" && i + 1 < n) i += 2;
+            else if (source[i] === '"') { i++; break; }
+            else i++;
+          }
+          pushSpan("hl-string", source.slice(start, i));
+          prevNonSpace = '"';
+          continue;
+        } else {
+          let hashes = 0;
+          let j = i + 1;
+          while (j < n && source[j] === "#") { hashes++; j++; }
+          if (j < n && source[j] === '"') {
+            i = j + 1;
+            const endMarker = '"' + "#".repeat(hashes);
+            const closeIdx = source.indexOf(endMarker, i);
+            i = closeIdx === -1 ? n : closeIdx + endMarker.length;
+            pushSpan("hl-string", source.slice(start, i));
+            prevNonSpace = '"';
+            continue;
+          }
+        }
+      }
+
+      // Numeric literals (including duration & unit suffixes)
+      if (ch >= "0" && ch <= "9") {
+        const start = i;
+        if (ch === "0" && /[xXbBoO]/.test(next)) {
+          i += 2;
+          while (i < n && /[0-9a-fA-F_]/.test(source[i])) i++;
+        } else {
+          while (i < n && /[0-9_]/.test(source[i])) i++;
+          if (source[i] === "." && source[i + 1] >= "0" && source[i + 1] <= "9") {
+            i++;
+            while (i < n && /[0-9_]/.test(source[i])) i++;
+          }
+          if ((source[i] === "e" || source[i] === "E") && (/[0-9]/.test(source[i + 1] || "") || ((source[i + 1] === "+" || source[i + 1] === "-") && /[0-9]/.test(source[i + 2] || "")))) {
+            i++;
+            if (source[i] === "+" || source[i] === "-") i++;
+            while (i < n && /[0-9_]/.test(source[i])) i++;
+          }
+          if (/[A-Za-z]/.test(source[i] || "")) {
+            while (i < n && /[A-Za-z0-9_]/.test(source[i])) i++;
+          }
+        }
+        pushSpan("hl-number", source.slice(start, i));
+        prevNonSpace = "0";
+        continue;
+      }
+
+      // Identifiers & Keywords
+      if (/[A-Za-z_]/.test(ch)) {
+        const start = i;
+        while (i < n && /[A-Za-z0-9_]/.test(source[i])) i++;
+        const word = source.slice(start, i);
+        const afterDot = prevNonSpace === ".";
+
+        if (!afterDot && Object.prototype.hasOwnProperty.call(LEGACY_KEYWORDS, word)) {
+          pushSpan("hl-forbidden", word);
+        } else if (!afterDot && INVARIANT_SET.has(word)) {
+          pushSpan("hl-inv", word);
+        } else if (!afterDot && GLOBAL_SET.has(word)) {
+          pushSpan("hl-kw", word);
+        } else if (!afterDot && (CONTEXTUAL_SET.has(word) || LOOP_SET.has(word))) {
+          pushSpan("hl-kw-ctx", word);
+        } else if (afterDot && /^[A-Z]/.test(word)) {
+          pushSpan("hl-variant", word);
+        } else if (/^_?[A-Z]/.test(word)) {
+          pushSpan("hl-type", word);
+        } else {
+          // Check if followed by `(` for function call highlight
+          let k = i;
+          while (k < n && (source[k] === " " || source[k] === "\t")) k++;
+          if (source[k] === "(") {
+            pushSpan("hl-fn", word);
+          } else {
+            out.push(esc(word));
+          }
+        }
+        prevNonSpace = word;
+        continue;
+      }
+
+      // Multi-char operators
+      const three = source.slice(i, i + 3);
+      if (three === "..=") {
+        pushSpan("hl-op", three);
+        prevNonSpace = three;
+        i += 3;
+        continue;
+      }
+      const two = ch + next;
+      if (two === "|>" || two === "<-" || two === "+=" || two === "-=" || two === "->" || two === "=>" || two === "==" || two === "!=" || two === "<=" || two === ">=" || two === "&&" || two === "||" || two === "..") {
+        pushSpan("hl-op", two);
+        prevNonSpace = two;
+        i += 2;
+        continue;
+      }
+
+      // Single-char operators
+      if ("=!<>+-*/%|?".includes(ch)) {
+        pushSpan("hl-op", ch);
+        prevNonSpace = ch;
+        i++;
+        continue;
+      }
+
+      out.push(esc(ch));
+      if (ch !== " " && ch !== "\t" && ch !== "\r" && ch !== "\n") {
+        prevNonSpace = ch;
+      }
+      i++;
+    }
+
+    // Trailing space keeps <pre> scroll height aligned with <textarea>
+    if (source.endsWith("\n")) {
+      out.push(" ");
+    }
+    return out.join("");
+  }
+
+  // =========================================================================
+  // 6c. URL Hash Share Encoding / Decoding (UTF-8 Base64url)
+  // =========================================================================
+  function encodeSourceToHash(source, presetKey) {
+    const bytes = new TextEncoder().encode(source);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    const b64url = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return `#preset=${encodeURIComponent(presetKey)}&code=${b64url}`;
+  }
+
+  function decodeSourceFromHash(hash) {
+    if (!hash || hash.length <= 1) return null;
+    const raw = hash.startsWith("#") ? hash.slice(1) : hash;
+    const params = new URLSearchParams(raw);
+    const codeB64 = params.get("code");
+    if (!codeB64) return null;
+    try {
+      const padded = codeB64.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (codeB64.length % 4)) % 4);
+      const binary = atob(padded);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const source = new TextDecoder().decode(bytes);
+      const preset = params.get("preset") || "";
+      return { source, preset };
+    } catch (_) {
+      return null;
+    }
+  }
+
   const editor = document.getElementById("editor");
+  const editorHighlight = document.getElementById("editor-highlight");
+  const editorHighlightCode = document.getElementById("editor-highlight-code");
   const gutter = document.getElementById("gutter");
   const presetSelect = document.getElementById("preset-select");
   const faultSelect = document.getElementById("fault-select");
@@ -2740,7 +3092,7 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
     editor.setSelectionRange(offset, offset);
     const lineHeight = 12.5 * 1.55;
     editor.scrollTop = Math.max(0, (targetLine - 5) * lineHeight);
-    gutter.scrollTop = editor.scrollTop;
+    syncEditorScroll();
     updateCursorPos();
   }
 
@@ -2753,13 +3105,19 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
     cursorPosEl.textContent = `Ln ${ln}, Col ${col}`;
   }
 
+  function syncEditorScroll() {
+    gutter.scrollTop = editor.scrollTop;
+    editorHighlight.scrollTop = editor.scrollTop;
+    editorHighlight.scrollLeft = editor.scrollLeft;
+  }
+
   function renderGutter(lineCount, errLines) {
     let html = "";
     for (let i = 1; i <= lineCount; i++) {
       html += `<div class="gutter-line${errLines.has(i) ? " has-err" : ""}">${i}</div>`;
     }
     gutter.innerHTML = html;
-    gutter.scrollTop = editor.scrollTop;
+    syncEditorScroll();
   }
 
   function renderAll() {
@@ -2768,7 +3126,8 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
     const structure = extractStructure(source);
     const errLines = new Set(lexRes.diagnostics.map(d => d.line));
 
-    // Update gutter & stats
+    // Update live syntax-highlight overlay, gutter & stats
+    editorHighlightCode.innerHTML = highlightGiftP1(source);
     renderGutter(lexRes.lineCount, errLines);
     tokenStatsEl.textContent = `${lexRes.lineCount} lines · ${lexRes.tokens.length} tokens · ${lexRes.usedKeywords.size}/22 keywords used`;
     updateKeywordBar(lexRes.usedKeywords);
@@ -2898,7 +3257,8 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
     editor.value = preset.source;
     fileBadge.textContent = preset.filename;
     editor.scrollTop = 0;
-    gutter.scrollTop = 0;
+    editor.scrollLeft = 0;
+    syncEditorScroll();
     renderAll();
     updateCursorPos();
   }
@@ -2944,10 +3304,33 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
     }
   });
 
-  editor.addEventListener("input", renderAll);
-  editor.addEventListener("scroll", () => {
-    gutter.scrollTop = editor.scrollTop;
+  document.getElementById("btn-share-link").addEventListener("click", async (e) => {
+    const hash = encodeSourceToHash(editor.value, presetSelect.value);
+    try {
+      history.replaceState(null, "", hash);
+    } catch (_) {
+      window.location.hash = hash;
+    }
+    const shareUrl = window.location.href;
+    const btn = e.currentTarget;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      btn.textContent = "Link Copied!";
+      setTimeout(() => { btn.textContent = "Share Link"; }, 1500);
+    } catch (_) {
+      const tmp = document.createElement("input");
+      tmp.value = shareUrl;
+      document.body.appendChild(tmp);
+      tmp.select();
+      document.execCommand("copy");
+      document.body.removeChild(tmp);
+      btn.textContent = "Link Copied!";
+      setTimeout(() => { btn.textContent = "Share Link"; }, 1500);
+    }
   });
+
+  editor.addEventListener("input", renderAll);
+  editor.addEventListener("scroll", syncEditorScroll);
   editor.addEventListener("keyup", updateCursorPos);
   editor.addEventListener("click", updateCursorPos);
   editor.addEventListener("keydown", (e) => {
@@ -2962,9 +3345,33 @@ fn main() -> Outcome<Int, StorageError> ! BlockDevice {
     }
   });
 
+  function loadFromHashIfPresent() {
+    const shared = decodeSourceFromHash(window.location.hash);
+    if (!shared) return false;
+    if (shared.preset && PRESETS[shared.preset]) {
+      presetSelect.value = shared.preset;
+      fileBadge.textContent = PRESETS[shared.preset].filename;
+    } else {
+      fileBadge.textContent = "shared.gift";
+    }
+    editor.value = shared.source;
+    editor.scrollTop = 0;
+    editor.scrollLeft = 0;
+    syncEditorScroll();
+    renderAll();
+    updateCursorPos();
+    return true;
+  }
+
+  window.addEventListener("hashchange", () => {
+    loadFromHashIfPresent();
+  });
+
   // Initialize
   initKeywordBar();
-  loadPreset("raft");
+  if (!loadFromHashIfPresent()) {
+    loadPreset("raft");
+  }
 })();
 </script>
 </body>

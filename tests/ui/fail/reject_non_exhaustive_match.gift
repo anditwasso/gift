@@ -1,7 +1,7 @@
-//~ ERROR E-CHK-NON-EXHAUSTIVE-MATCH
 type Color { Red, Green, Blue }
 
 fn label(c: Color) -> Text {
+    //~ ERROR E-TYP-NON-EXHAUSTIVE-MATCH
     match c {
         Color.Red => "red"
         Color.Green => "green"

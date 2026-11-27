@@ -278,14 +278,30 @@ impl ProgramBuilder {
         pc
     }
 
+    /// Fallibly patches the jump target of an existing `Jump`, `JumpIfFalse`, or `MatchTag` instruction.
+    pub fn try_patch_jump(&mut self, instr_idx: usize, target: usize) -> Result<(), String> {
+        match self.ops.get_mut(instr_idx) {
+            Some(VmOp::Jump(slot)) => {
+                *slot = target;
+                Ok(())
+            }
+            Some(VmOp::JumpIfFalse(slot)) => {
+                *slot = target;
+                Ok(())
+            }
+            Some(VmOp::MatchTag(_, slot)) => {
+                *slot = target;
+                Ok(())
+            }
+            _ => Err(format!(
+                "E-VM-PATCH-JUMP: patch_jump called on non-jump instruction at pc {instr_idx}"
+            )),
+        }
+    }
+
     /// Patches the jump target of an existing `Jump`, `JumpIfFalse`, or `MatchTag` instruction.
     pub fn patch_jump(&mut self, instr_idx: usize, target: usize) {
-        match self.ops.get_mut(instr_idx) {
-            Some(VmOp::Jump(slot)) => *slot = target,
-            Some(VmOp::JumpIfFalse(slot)) => *slot = target,
-            Some(VmOp::MatchTag(_, slot)) => *slot = target,
-            _ => panic!("patch_jump called on non-jump instruction at pc {instr_idx}"),
-        }
+        let _ = self.try_patch_jump(instr_idx, target);
     }
 
     /// Registers static iteration bounds for a compiled bounded `for` loop so

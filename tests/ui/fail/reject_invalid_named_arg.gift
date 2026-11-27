@@ -1,0 +1,11 @@
+// 负向诊断用例（M2 CST 句法层）：命名参数 `k: v` 左侧必须为标识符，禁止字面量作为参数名
+// 规则依据：docs/spec/M2_SYNTAX_CST_FMT.md、docs/spec/ref/diagnostics.json
+
+fn add_pair(lhs: Int, rhs: Int) -> Int {
+  lhs + rhs
+}
+
+fn bad_named_call() -> Int {
+  //~ ERROR E-SYN-INVALID-NAMED-ARG
+  add_pair(1: 2)
+}

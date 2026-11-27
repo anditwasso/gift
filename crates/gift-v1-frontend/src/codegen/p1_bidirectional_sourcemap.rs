@@ -395,8 +395,10 @@ fn resolve_rust_symbol<'a>(
         return Some(*found);
     }
 
-    // Attempt legacy Rust `_ZN...E` demangling first if applicable.
-    let demangled = if trimmed.starts_with("_ZN") || trimmed.starts_with("__ZN") {
+    // Attempt Rust v0 (`_R...` / `__R...`) or legacy (`_ZN...E` / `__ZN...E`) demangling.
+    let demangled = if trimmed.starts_with("_R") || trimmed.starts_with("__R") {
+        demangle_v0_rust_symbol(trimmed)
+    } else if trimmed.starts_with("_ZN") || trimmed.starts_with("__ZN") {
         demangle_legacy_rust_symbol(trimmed)
     } else {
         None
@@ -463,6 +465,360 @@ fn demangle_legacy_rust_symbol(symbol: &str) -> Option<String> {
         return None;
     }
     Some(segments.join("::"))
+}
+
+const MAX_V0_DEMANGLE_DEPTH: usize = 32;
+
+/// Deterministic decoder for Rust v0 mangled symbols (RFC 2603, `_R...` / `__R...`).
+///
+/// Extracts canonical `::`-separated path segments for crate roots (`C`), nested paths (`N`),
+/// generic instantiations (`I...E`), inherent/trait impls (`M`/`X`/`Y`), and backward-only
+/// backreferences (`B<base62>`), coexisting alongside legacy `_ZN...E` demangling.
+pub fn demangle_v0_rust_symbol(symbol: &str) -> Option<String> {
+    let rest = symbol
+        .strip_prefix("__R")
+        .or_else(|| symbol.strip_prefix("_R"))?;
+    // Strip optional vendor suffix (e.g. `.llvm.12345`) if present.
+    let core = match rest.find('.') {
+        Some(dot_idx) => &rest[..dot_idx],
+        None => rest,
+    };
+    if core.is_empty() {
+        return None;
+    }
+    // RFC 2603 reserves a leading decimal encoding version after `_R` for future versions (>0).
+    if core.as_bytes()[0].is_ascii_digit() {
+        return None;
+    }
+
+    let mut parser = V0Demangler::new(core);
+    let mut segments: Vec<String> = Vec::new();
+    parser.parse_path(&mut segments, 0)?;
+
+    if segments.is_empty() {
+        return None;
+    }
+    Some(segments.join("::"))
+}
+
+struct V0Demangler<'a> {
+    input: &'a str,
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> V0Demangler<'a> {
+    fn new(input: &'a str) -> Self {
+        Self {
+            input,
+            bytes: input.as_bytes(),
+            pos: 0,
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn next_byte(&mut self) -> Option<u8> {
+        let b = self.peek()?;
+        self.pos += 1;
+        Some(b)
+    }
+
+    fn eat(&mut self, expected: u8) -> bool {
+        if self.peek() == Some(expected) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Parses an RFC 2603 base-62 integer (`_` => 0, `<digits>_` => `val + 1`).
+    fn parse_base62(&mut self) -> Option<usize> {
+        if self.eat(b'_') {
+            return Some(0);
+        }
+        let mut acc: usize = 0;
+        let mut digits = 0usize;
+        while let Some(b) = self.next_byte() {
+            if b == b'_' {
+                if digits == 0 {
+                    return None;
+                }
+                return acc.checked_add(1);
+            }
+            let val = match b {
+                b'0'..=b'9' => usize::from(b - b'0'),
+                b'a'..=b'z' => usize::from(b - b'a') + 10,
+                b'A'..=b'Z' => usize::from(b - b'A') + 36,
+                _ => return None,
+            };
+            acc = acc.checked_mul(62)?.checked_add(val)?;
+            digits += 1;
+        }
+        None
+    }
+
+    /// Parses a base-10 non-negative integer without leading zeros (except `"0"`).
+    fn parse_decimal_usize(&mut self) -> Option<usize> {
+        let start = self.pos;
+        if self.peek() == Some(b'0') {
+            self.pos += 1;
+            return Some(0);
+        }
+        while matches!(self.peek(), Some(b'0'..=b'9')) {
+            self.pos += 1;
+        }
+        if self.pos == start {
+            return None;
+        }
+        self.input[start..self.pos].parse::<usize>().ok()
+    }
+
+    /// Parses an optional disambiguator (`s<base-62-number>`).
+    fn skip_opt_disambiguator(&mut self) -> Option<()> {
+        if self.eat(b's') {
+            let _ = self.parse_base62()?;
+        }
+        Some(())
+    }
+
+    /// Parses an RFC 2603 `<identifier> = [<disambiguator>] ["u"] <decimal-len> ["_"] <bytes>`.
+    fn parse_identifier(&mut self) -> Option<&'a str> {
+        self.skip_opt_disambiguator()?;
+        let _is_punycode = self.eat(b'u');
+        let len = self.parse_decimal_usize()?;
+        if len > 0 {
+            let _ = self.eat(b'_');
+        }
+        let end = self.pos.checked_add(len)?;
+        if end > self.bytes.len() {
+            return None;
+        }
+        let ident = &self.input[self.pos..end];
+        self.pos = end;
+        Some(ident)
+    }
+
+    /// Parses an RFC 2603 `<path>` and appends its human-readable segments into `out`.
+    fn parse_path(&mut self, out: &mut Vec<String>, depth: usize) -> Option<()> {
+        if depth >= MAX_V0_DEMANGLE_DEPTH {
+            return None;
+        }
+        let tag = self.next_byte()?;
+        match tag {
+            b'C' => {
+                let ident = self.parse_identifier()?;
+                if !ident.is_empty() {
+                    out.push(String::from(ident));
+                }
+                Some(())
+            }
+            b'N' => {
+                let ns = self.next_byte()?;
+                if !ns.is_ascii_alphabetic() {
+                    return None;
+                }
+                self.parse_path(out, depth + 1)?;
+                let ident = self.parse_identifier()?;
+                if !ident.is_empty() {
+                    out.push(String::from(ident));
+                } else if ns == b'C' {
+                    out.push(String::from("{closure}"));
+                } else if ns == b'S' {
+                    out.push(String::from("{shim}"));
+                }
+                Some(())
+            }
+            b'M' => {
+                // Inherent impl: `M <impl-path> <type>` where `<impl-path> = [<disambiguator>] <path>`.
+                self.skip_opt_disambiguator()?;
+                let mut impl_crate = Vec::new();
+                self.parse_path(&mut impl_crate, depth + 1)?;
+                self.parse_type_into_segments(out, depth + 1)
+            }
+            b'X' => {
+                // Trait impl: `X <impl-path> <type> <trait-path>`.
+                self.skip_opt_disambiguator()?;
+                let mut impl_crate = Vec::new();
+                self.parse_path(&mut impl_crate, depth + 1)?;
+                self.parse_type_into_segments(out, depth + 1)?;
+                let mut trait_path = Vec::new();
+                self.parse_path(&mut trait_path, depth + 1)
+            }
+            b'Y' => {
+                // Trait definition: `Y <type> <trait-path>`.
+                self.parse_type_into_segments(out, depth + 1)?;
+                let mut trait_path = Vec::new();
+                self.parse_path(&mut trait_path, depth + 1)
+            }
+            b'I' => {
+                // Generic args: `I <path> <generic-arg>* E`.
+                self.parse_path(out, depth + 1)?;
+                while !self.eat(b'E') {
+                    self.skip_generic_arg(depth + 1)?;
+                }
+                Some(())
+            }
+            b'B' => {
+                let tag_pos = self.pos - 1;
+                let target = self.parse_base62()?;
+                if target >= tag_pos {
+                    return None;
+                }
+                let saved = self.pos;
+                self.pos = target;
+                let res = self.parse_path(out, depth + 1);
+                self.pos = saved;
+                res
+            }
+            _ => None,
+        }
+    }
+
+    /// Parses a `<type>`, appending path segments if it resolves to a named path type.
+    fn parse_type_into_segments(&mut self, out: &mut Vec<String>, depth: usize) -> Option<()> {
+        if depth >= MAX_V0_DEMANGLE_DEPTH {
+            return None;
+        }
+        let b = self.peek()?;
+        match b {
+            b'C' | b'N' | b'M' | b'X' | b'Y' | b'I' => self.parse_path(out, depth + 1),
+            b'B' => {
+                let tag_pos = self.pos;
+                self.pos += 1;
+                let target = self.parse_base62()?;
+                if target >= tag_pos {
+                    return None;
+                }
+                let saved = self.pos;
+                self.pos = target;
+                let res = self.parse_type_into_segments(out, depth + 1);
+                self.pos = saved;
+                res
+            }
+            _ => self.skip_type(depth + 1),
+        }
+    }
+
+    fn skip_generic_arg(&mut self, depth: usize) -> Option<()> {
+        if depth >= MAX_V0_DEMANGLE_DEPTH {
+            return None;
+        }
+        match self.peek()? {
+            b'L' => {
+                self.pos += 1;
+                let _ = self.parse_base62()?;
+                Some(())
+            }
+            b'K' => {
+                self.pos += 1;
+                self.skip_const(depth + 1)
+            }
+            _ => self.skip_type(depth + 1),
+        }
+    }
+
+    fn skip_const(&mut self, depth: usize) -> Option<()> {
+        if depth >= MAX_V0_DEMANGLE_DEPTH {
+            return None;
+        }
+        match self.peek()? {
+            b'p' => {
+                self.pos += 1;
+                Some(())
+            }
+            b'B' => {
+                let tag_pos = self.pos;
+                self.pos += 1;
+                let target = self.parse_base62()?;
+                if target >= tag_pos {
+                    return None;
+                }
+                Some(())
+            }
+            _ => {
+                self.skip_type(depth + 1)?;
+                let _ = self.eat(b'n');
+                while let Some(ch) = self.next_byte() {
+                    if ch == b'_' {
+                        return Some(());
+                    }
+                    if !ch.is_ascii_hexdigit() {
+                        return None;
+                    }
+                }
+                None
+            }
+        }
+    }
+
+    fn skip_type(&mut self, depth: usize) -> Option<()> {
+        if depth >= MAX_V0_DEMANGLE_DEPTH {
+            return None;
+        }
+        let b = self.peek()?;
+        match b {
+            b'a' | b'b' | b'c' | b'd' | b'e' | b'f' | b'h' | b'i' | b'j' | b'l' | b'm'
+            | b'n' | b'o' | b'p' | b's' | b't' | b'u' | b'v' | b'x' | b'y' | b'z' => {
+                self.pos += 1;
+                Some(())
+            }
+            b'A' => {
+                self.pos += 1;
+                self.skip_type(depth + 1)?;
+                self.skip_const(depth + 1)
+            }
+            b'S' | b'P' | b'O' => {
+                self.pos += 1;
+                self.skip_type(depth + 1)
+            }
+            b'R' | b'Q' => {
+                self.pos += 1;
+                if self.eat(b'L') {
+                    let _ = self.parse_base62()?;
+                }
+                self.skip_type(depth + 1)
+            }
+            b'T' => {
+                self.pos += 1;
+                while !self.eat(b'E') {
+                    self.skip_type(depth + 1)?;
+                }
+                Some(())
+            }
+            b'F' => {
+                self.pos += 1;
+                if self.eat(b'G') {
+                    let _ = self.parse_base62()?;
+                }
+                let _ = self.eat(b'U');
+                if self.eat(b'K') && !self.eat(b'C') {
+                    let _ = self.parse_identifier()?;
+                }
+                while !self.eat(b'E') {
+                    self.skip_type(depth + 1)?;
+                }
+                self.skip_type(depth + 1)
+            }
+            b'C' | b'N' | b'M' | b'X' | b'Y' | b'I' => {
+                let mut ignored = Vec::new();
+                self.parse_path(&mut ignored, depth + 1)
+            }
+            b'B' => {
+                let tag_pos = self.pos;
+                self.pos += 1;
+                let target = self.parse_base62()?;
+                if target >= tag_pos {
+                    return None;
+                }
+                Some(())
+            }
+            _ => None,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1229,5 +1585,81 @@ sensor_loop;pid_update_attitude (control/pid.gift:31) 400";
         assert_eq!(map.mappings[0].gift_file, "consensus/raft.gift");
         assert_eq!(map.mappings[1].gift_file, "control/pid.gift");
         assert_eq!(map.mappings[2].gift_file, "net/http_frame.gift");
+    }
+
+    #[test]
+    fn test_demangle_v0_rust_symbols_and_coexistence_with_legacy() {
+        // Simple crate + function.
+        assert_eq!(
+            demangle_v0_rust_symbol("_RNvCs1234_8gift_gen14raft_vote_step"),
+            Some(String::from("gift_gen::raft_vote_step"))
+        );
+        // Nested module path + function.
+        assert_eq!(
+            demangle_v0_rust_symbol("_RNvNtCs1234_8gift_gen4raft14raft_vote_step"),
+            Some(String::from("gift_gen::raft::raft_vote_step"))
+        );
+        // Generic instantiation (`I <path> <generic-arg>* E`).
+        assert_eq!(
+            demangle_v0_rust_symbol("_RINvCsabcd_8gift_gen19pid_update_attitudeyE"),
+            Some(String::from("gift_gen::pid_update_attitude"))
+        );
+        // Inherent impl with backward backreference (`B5_` -> offset 6 = `Csabcd_8gift_gen`).
+        assert_eq!(
+            demangle_v0_rust_symbol("_RNvMs0_Csabcd_8gift_genNtB5_8RaftNode14raft_vote_step"),
+            Some(String::from("gift_gen::RaftNode::raft_vote_step"))
+        );
+        // macOS double-underscore `__R` prefix and vendor suffix `.llvm.42`.
+        assert_eq!(
+            demangle_v0_rust_symbol("__RNvCs9z_8gift_gen16http_parse_frame.llvm.42"),
+            Some(String::from("gift_gen::http_parse_frame"))
+        );
+        // Leading underscore disambiguation (`15__raft_vote_step` -> `_raft_vote_step`).
+        assert_eq!(
+            demangle_v0_rust_symbol("_RNvCs1_8gift_gen15__raft_vote_step"),
+            Some(String::from("gift_gen::_raft_vote_step"))
+        );
+        // Reject malformed or cyclic backreference `_R` inputs cleanly without panicking.
+        assert_eq!(demangle_v0_rust_symbol("_R"), None);
+        assert_eq!(demangle_v0_rust_symbol("_R1C3foo"), None);
+        assert_eq!(demangle_v0_rust_symbol("_RB_"), None);
+        assert_eq!(demangle_v0_rust_symbol("_RNvC99foo"), None);
+    }
+
+    #[test]
+    fn test_remap_backtrace_and_flamegraph_with_v0_and_legacy_symbols() {
+        let map = build_sample_map();
+
+        let backtrace = "\
+thread 'worker' panicked at src/gen_raft.rs:42:9:
+state divergence
+stack backtrace:
+   0: _RNvNtCs1234_8gift_gen4raft14raft_vote_step
+   1: _RINvCsabcd_8gift_gen19pid_update_attitudeyE
+   2: _ZN8gift_gen16http_parse_frame17hfedcba9876543210E
+   3: _RNvNtCs99_3std9panicking11begin_panic
+";
+        let remapped_bt = remap_panic_backtrace(&map, backtrace);
+        let expected_bt = "\
+thread 'worker' panicked at consensus/raft.gift:19:5:
+state divergence
+stack backtrace:
+   0: raft_vote_step
+   1: pid_update_attitude
+   2: http_parse_frame
+   3: _RNvNtCs99_3std9panicking11begin_panic
+";
+        assert_eq!(remapped_bt, expected_bt);
+
+        let folded = "\
+runtime_poll;_RNvNtCs1234_8gift_gen4raft14raft_vote_step;_ZN8gift_gen16http_parse_frame17h1122334455667788E 300
+runtime_poll;raft_vote_step;__RNvCsabcd_8gift_gen16http_parse_frame 200
+sensor_loop;_RNvMs0_Csabcd_8gift_genNtB5_7PidCtrl19pid_update_attitude 150
+";
+        let remapped_fg = remap_folded_flamegraph(&map, folded);
+        let expected_fg = "\
+runtime_poll;raft_vote_step (consensus/raft.gift:19);http_parse_frame (net/http_frame.gift:64) 500
+sensor_loop;pid_update_attitude (control/pid.gift:31) 150";
+        assert_eq!(remapped_fg, expected_fg);
     }
 }

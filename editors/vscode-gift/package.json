@@ -1,7 +1,7 @@
 {
   "name": "gift-lang",
   "displayName": "Gift Language Support",
-  "description": "TextMate syntax highlighting, bracket/comment editing configuration, and a zero-dependency stdio LSP client for the Gift programming language (giftc lsp).",
+  "description": "TextMate syntax highlighting, bracket/comment editing configuration, snippets, problem matchers, and a zero-dependency stdio LSP client for the Gift programming language (giftc lsp).",
   "version": "0.1.0",
   "publisher": "gift-lang",
   "license": "MPL-2.0",
@@ -14,7 +14,9 @@
     "vscode": "^1.85.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Snippets",
+    "Linters"
   ],
   "keywords": [
     "gift",
@@ -23,8 +25,13 @@
     "syntax-highlighting",
     "lsp"
   ],
+  "scripts": {
+    "lint": "node --check extension.js && node -e \"for (const f of ['package.json','language-configuration.json','syntaxes/gift.tmLanguage.json']) JSON.parse(require('fs').readFileSync(f,'utf8')); console.log('vscode-gift lint OK');\"",
+    "package": "npx --yes @vscode/vsce package --no-dependencies"
+  },
   "activationEvents": [
-    "onLanguage:gift"
+    "onLanguage:gift",
+    "workspaceContains:**/gift.toml"
   ],
   "contributes": {
     "languages": [
@@ -38,6 +45,13 @@
           ".gift"
         ],
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "toml",
+        "filenames": [
+          "gift.toml",
+          "gift.lock"
+        ]
       }
     ],
     "grammars": [
@@ -45,6 +59,53 @@
         "language": "gift",
         "scopeName": "source.gift",
         "path": "./syntaxes/gift.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "gift",
+        "path": "./snippets/gift.json"
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "giftc",
+        "owner": "gift",
+        "fileLocation": [
+          "relative",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^([^\\s:][^:]*\\.gift):(\\d+):(\\d+):\\s*(error|warning|info|hint)(?:\\[([A-Z0-9_-]+)\\])?:\\s*(.+)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "code": 5,
+          "message": 6
+        }
+      },
+      {
+        "name": "giftc-multiline",
+        "owner": "gift",
+        "fileLocation": [
+          "relative",
+          "${workspaceFolder}"
+        ],
+        "pattern": [
+          {
+            "regexp": "^(error|warning|info|hint)\\[([A-Z0-9_-]+)\\]:\\s*(.+)$",
+            "severity": 1,
+            "code": 2,
+            "message": 3
+          },
+          {
+            "regexp": "^\\s*-->\\s*([^\\s:][^:]*\\.gift):(\\d+):(\\d+)$",
+            "file": 1,
+            "line": 2,
+            "column": 3
+          }
+        ]
       }
     ],
     "commands": [

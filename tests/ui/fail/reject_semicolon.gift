@@ -1,9 +1,9 @@
 // 负向诊断用例（P-1 词法层）：禁止分号 `;` 语句终结符
-// 预期错误码：E-SYN-NO-SEMICOLON
-// 规则依据：docs/spec/M1_LEXER_PHYSICAL.md §3.1 & §5（FE-02 确定性换行续行律）、docs/spec/ref/tokens.json（ForbiddenSemicolon）
+// 预期错误码：E-SYN-FORBIDDEN-SEMICOLON
+// 规则依据：docs/spec/M1_LEXER_PHYSICAL.md §3.1 & §5（FE-02 确定性换行续行律）、docs/spec/ref/diagnostics.json
 
 fn main() -> Int {
-  //~ ERROR E-SYN-NO-SEMICOLON
+  //~ ERROR E-SYN-FORBIDDEN-SEMICOLON
   bind total = 42;
   total
 }

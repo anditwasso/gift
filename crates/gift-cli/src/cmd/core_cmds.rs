@@ -1,5 +1,166 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
+fn compact_patch_for_code(code: &str) -> String {
+    if code.starts_with("E-MIG-") {
+        "migrate to P-1 22-keyword surface via `giftc migrate <file.gift>`".to_string()
+    } else if code.starts_with("E-SYN-") || code.starts_with("E-LEX-") {
+        format!("fix syntax near span and run `giftc explain {code}`")
+    } else if code.starts_with("E-TYP-") {
+        format!("align declared types and run `giftc explain {code}`")
+    } else if code.starts_with("E-VER-") || code.starts_with("E-INV-") || code.starts_with("E-TOT-")
+    {
+        format!("strengthen guard/invariant and run `giftc explain {code}`")
+    } else {
+        format!("inspect span and run `giftc explain {code}`")
+    }
+}
+
+fn find_first_legacy_location(src: &str) -> (usize, usize) {
+    const LEGACY_OPS: &[&str] = &["+?", "-?", "*?"];
+    const LEGACY_KWS: &[&str] = &["module", "let", "use", "var", "handle"];
+    for (idx, raw) in src.lines().enumerate() {
+        let code_part = raw.split("//").next().unwrap_or(raw);
+        for op in LEGACY_OPS {
+            if let Some(col0) = code_part.find(op) {
+                return (idx + 1, col0 + 1);
+            }
+        }
+        let trimmed = code_part.trim_start();
+        let leading_ws = code_part.len().saturating_sub(trimmed.len());
+        let head: String = trimmed
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        if LEGACY_KWS.contains(&head.as_str()) {
+            return (idx + 1, leading_ws + 1);
+        }
+    }
+    (1, 1)
+}
+
+fn parse_formatted_diag_line(
+    file: &str,
+    line_text: &str,
+) -> gift_cli::llm_compact_diag::CompactDiagnostic {
+    let (code, rest) = if let Some(after_open) = line_text.strip_prefix('[') {
+        if let Some((c, r)) = after_open.split_once("] ") {
+            (c.to_string(), r)
+        } else {
+            ("E-P1-CHECK".to_string(), line_text)
+        }
+    } else {
+        ("E-P1-CHECK".to_string(), line_text)
+    };
+
+    let mut line_num: usize = 0;
+    let mut col_num: usize = 0;
+    let mut message = rest.trim().to_string();
+
+    if let Some(open_paren) = rest.rfind(" (") {
+        if let Some(inner) = rest[open_paren + 2..].strip_suffix(')') {
+            if let Some((l_str, c_str)) = inner.split_once(':') {
+                if let (Ok(l), Ok(c)) = (l_str.parse::<usize>(), c_str.parse::<usize>()) {
+                    line_num = l;
+                    col_num = c;
+                    message = rest[..open_paren].trim().to_string();
+                }
+            }
+        }
+    }
+
+    let patch = compact_patch_for_code(&code);
+    gift_cli::llm_compact_diag::CompactDiagnostic {
+        code,
+        file: file.to_string(),
+        line: line_num,
+        col: col_num,
+        witness: message,
+        patch,
+    }
+}
+
+fn collect_real_llm_compact_diagnostics(
+    file_path: &Path,
+) -> Result<Vec<gift_cli::llm_compact_diag::CompactDiagnostic>, (GiftExitCode, String)> {
+    let src = std::fs::read_to_string(file_path).map_err(|e| {
+        (
+            GiftExitCode::UsageOrIo,
+            format!("E-IO-READ: failed to read `{}`: {e}", file_path.display()),
+        )
+    })?;
+    let file_label = file_path.display().to_string();
+    let surface = gift_cli::detect_surface(&src);
+
+    if surface == gift_cli::Surface::Legacy {
+        let (line, col) = find_first_legacy_location(&src);
+        return Ok(vec![gift_cli::llm_compact_diag::CompactDiagnostic {
+            code: "E-MIG-LEGACY-SURFACE-REMOVED".to_string(),
+            file: file_label,
+            line,
+            col,
+            witness: "retired legacy keyword/operator detected (ADR-068)".to_string(),
+            patch: compact_patch_for_code("E-MIG-LEGACY-SURFACE-REMOVED"),
+        }]);
+    }
+
+    let mut compact: Vec<gift_cli::llm_compact_diag::CompactDiagnostic> = Vec::new();
+    let lex_out = gift_v1_frontend::v27_unified_lexer::lex(&src);
+    for d in &lex_out.diagnostics {
+        compact.push(gift_cli::llm_compact_diag::CompactDiagnostic {
+            code: d.code.to_string(),
+            file: file_label.clone(),
+            line: d.span.line as usize,
+            col: d.span.col as usize,
+            witness: d.message.clone(),
+            patch: compact_patch_for_code(d.code),
+        });
+    }
+    if !compact.is_empty() {
+        return Ok(compact);
+    }
+
+    let cst = gift_v1_frontend::v27_unified_cst::parse(&lex_out.tokens);
+    for d in &cst.diagnostics {
+        compact.push(gift_cli::llm_compact_diag::CompactDiagnostic {
+            code: d.code.to_string(),
+            file: file_label.clone(),
+            line: d.span.line as usize,
+            col: d.span.col as usize,
+            witness: d.message.clone(),
+            patch: compact_patch_for_code(d.code),
+        });
+    }
+    if !compact.is_empty() {
+        return Ok(compact);
+    }
+
+    let hir = gift_v1_frontend::v27_unified_direct_lower::lower_program(&cst);
+    for d in &hir.diagnostics {
+        compact.push(gift_cli::llm_compact_diag::CompactDiagnostic {
+            code: d.code.to_string(),
+            file: file_label.clone(),
+            line: d.span.line as usize,
+            col: d.span.col as usize,
+            witness: d.message.clone(),
+            patch: compact_patch_for_code(d.code),
+        });
+    }
+    if !compact.is_empty() {
+        return Ok(compact);
+    }
+
+    if surface == gift_cli::Surface::Unified {
+        let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+        if let Err(errs) = frontend.check_p1_end_to_end(&file_label, &src) {
+            for err_line in errs {
+                compact.push(parse_formatted_diag_line(&file_label, &err_line));
+            }
+        }
+    }
+
+    Ok(compact)
+}
+
 fn handle_check(args: &[String]) -> ExitCode {
     let mut path: Option<PathBuf> = None;
     let mut json = false;
@@ -19,19 +180,21 @@ fn handle_check(args: &[String]) -> ExitCode {
                 sarif = true;
             }
             "-h" | "--help" => {
-                return match write_stdout_line("USAGE: giftc check <file.gift> [--json]") {
-                    Ok(()) => ExitCode::SUCCESS,
+                return match write_stdout_line(
+                    "USAGE: giftc check <file.gift> [--json] [--llm-compact] [--deep] [--sarif] [--p1]",
+                ) {
+                    Ok(()) => GiftExitCode::Ok.to_exit_code(),
                     Err(code) => code,
                 };
             }
             s if s.starts_with('-') => {
                 write_stderr_line(&format!("error: unknown option `{s}` for `giftc check`"));
-                return ExitCode::from(2);
+                return GiftExitCode::UsageOrIo.to_exit_code();
             }
             s => {
                 if path.is_some() {
                     write_stderr_line(&format!("error: unexpected extra argument `{s}`"));
-                    return ExitCode::from(2);
+                    return GiftExitCode::UsageOrIo.to_exit_code();
                 }
                 path = Some(PathBuf::from(s));
             }
@@ -40,7 +203,7 @@ fn handle_check(args: &[String]) -> ExitCode {
 
     let Some(file_path) = path else {
         write_stderr_line("error: missing <file.gift> argument for `giftc check`");
-        return ExitCode::from(2);
+        return GiftExitCode::UsageOrIo.to_exit_code();
     };
 
     if p1_pipeline {
@@ -51,17 +214,17 @@ fn handle_check(args: &[String]) -> ExitCode {
                     "error: failed to read `{}`: {e}",
                     file_path.display()
                 ));
-                return ExitCode::FAILURE;
+                return GiftExitCode::UsageOrIo.to_exit_code();
             }
         };
         return match cmd_p1_pipeline_check(&source) {
             Ok(output) => match write_stdout_line(&output) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
                 Err(code) => code,
             },
             Err(err_output) => {
                 write_stderr_line(&err_output);
-                ExitCode::FAILURE
+                GiftExitCode::Failure.to_exit_code()
             }
         };
     }
@@ -69,7 +232,7 @@ fn handle_check(args: &[String]) -> ExitCode {
     if deep {
         return match cmd_check_deep(&file_path, sarif) {
             Ok(output) => match write_stdout_line(&output) {
-                Ok(()) => ExitCode::SUCCESS,
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
                 Err(code) => code,
             },
             Err(err_output) => {
@@ -78,37 +241,53 @@ fn handle_check(args: &[String]) -> ExitCode {
                 } else {
                     write_stderr_line(&err_output);
                 }
-                ExitCode::FAILURE
+                GiftExitCode::Failure.to_exit_code()
             }
         };
     }
 
     if llm_compact {
-        let _ = gift_cli::llm_compact_diag::render_llm_compact_batch(&[]);
+        return match collect_real_llm_compact_diagnostics(&file_path) {
+            Ok(diags) if diags.is_empty() => {
+                let ok_line = format!("OK | {}:0:0 | 0 diagnostics | none", file_path.display());
+                match write_stdout_line(&ok_line) {
+                    Ok(()) => GiftExitCode::Ok.to_exit_code(),
+                    Err(code) => code,
+                }
+            }
+            Ok(diags) => {
+                let rendered = gift_cli::llm_compact_diag::render_llm_compact_batch(&diags);
+                let _ = write_stdout_line(&rendered);
+                GiftExitCode::Failure.to_exit_code()
+            }
+            Err((code, msg)) => {
+                write_stderr_line(&msg);
+                code.to_exit_code()
+            }
+        };
     }
+
     let check_result = cmd_check(&file_path, json);
     match check_result {
-        Ok(output) => match write_stdout_line(&output) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(code) => code,
-        },
+        Ok(output) => {
+            let rendered = if json {
+                wrap_raw_json_str_envelope("check", true, &output)
+            } else {
+                output
+            };
+            match write_stdout_line(&rendered) {
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
+                Err(code) => code,
+            }
+        }
         Err(err_output) => {
-            if llm_compact {
-                let diag = gift_cli::llm_compact_diag::CompactDiagnostic {
-                    code: "E-CHK-FAILED".to_string(),
-                    file: file_path.display().to_string(),
-                    line: 1,
-                    col: 1,
-                    witness: err_output.lines().next().unwrap_or("check failed").to_string(),
-                    patch: "run `giftc check --json` for full counterexample".to_string(),
-                };
-                let _ = write_stdout_line(&diag.render_line());
-            } else if json {
-                let _ = write_stdout_line(&err_output);
+            if json {
+                let enveloped = wrap_raw_json_str_envelope("check", false, &err_output);
+                let _ = write_stdout_line(&enveloped);
             } else {
                 write_stderr_line(&err_output);
             }
-            ExitCode::FAILURE
+            GiftExitCode::Failure.to_exit_code()
         }
     }
 }
@@ -123,31 +302,31 @@ fn handle_run(args: &[String]) -> ExitCode {
             "--fuel" => {
                 let Some(val) = args.get(idx + 1) else {
                     write_stderr_line("error: `--fuel` requires an integer argument");
-                    return ExitCode::from(2);
+                    return GiftExitCode::UsageOrIo.to_exit_code();
                 };
                 match val.parse::<u64>() {
                     Ok(parsed) => fuel = parsed,
                     Err(_) => {
                         write_stderr_line(&format!("error: invalid `--fuel` value `{val}`"));
-                        return ExitCode::from(2);
+                        return GiftExitCode::UsageOrIo.to_exit_code();
                     }
                 }
                 idx += 2;
             }
             "-h" | "--help" => {
                 return match write_stdout_line("USAGE: giftc run <file.gift> [--fuel <N>]") {
-                    Ok(()) => ExitCode::SUCCESS,
+                    Ok(()) => GiftExitCode::Ok.to_exit_code(),
                     Err(code) => code,
                 };
             }
             s if s.starts_with('-') => {
                 write_stderr_line(&format!("error: unknown option `{s}` for `giftc run`"));
-                return ExitCode::from(2);
+                return GiftExitCode::UsageOrIo.to_exit_code();
             }
             s => {
                 if path.is_some() {
                     write_stderr_line(&format!("error: unexpected extra argument `{s}`"));
-                    return ExitCode::from(2);
+                    return GiftExitCode::UsageOrIo.to_exit_code();
                 }
                 path = Some(PathBuf::from(s));
                 idx += 1;
@@ -157,18 +336,18 @@ fn handle_run(args: &[String]) -> ExitCode {
 
     let Some(file_path) = path else {
         write_stderr_line("error: missing <file.gift> argument for `giftc run`");
-        return ExitCode::from(2);
+        return GiftExitCode::UsageOrIo.to_exit_code();
     };
 
     let run_res = cmd_run(&file_path, fuel);
     match run_res {
         Ok(result) => match write_stdout_line(&result.to_string()) {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         },
         Err(err) => {
             write_stderr_line(&err);
-            ExitCode::FAILURE
+            GiftExitCode::Failure.to_exit_code()
         }
     }
 }
@@ -184,7 +363,7 @@ fn handle_build(args: &[String]) -> ExitCode {
             "--workspace" => {
                 let Some(m) = args.get(idx + 1) else {
                     write_stderr_line("error: `--workspace` requires a gift.toml path");
-                    return ExitCode::from(2);
+                    return GiftExitCode::UsageOrIo.to_exit_code();
                 };
                 workspace_manifest = Some(PathBuf::from(m));
                 idx += 2;
@@ -192,7 +371,7 @@ fn handle_build(args: &[String]) -> ExitCode {
             "--out" | "-o" => {
                 let Some(dir) = args.get(idx + 1) else {
                     write_stderr_line("error: `--out` requires a directory argument");
-                    return ExitCode::from(2);
+                    return GiftExitCode::UsageOrIo.to_exit_code();
                 };
                 out_dir = Some(PathBuf::from(dir));
                 idx += 2;
@@ -201,18 +380,18 @@ fn handle_build(args: &[String]) -> ExitCode {
                 return match write_stdout_line(
                     "USAGE: giftc build <file.gift> [--out <dir> | -o <dir>]",
                 ) {
-                    Ok(()) => ExitCode::SUCCESS,
+                    Ok(()) => GiftExitCode::Ok.to_exit_code(),
                     Err(code) => code,
                 };
             }
             s if s.starts_with('-') => {
                 write_stderr_line(&format!("error: unknown option `{s}` for `giftc build`"));
-                return ExitCode::from(2);
+                return GiftExitCode::UsageOrIo.to_exit_code();
             }
             s => {
                 if path.is_some() {
                     write_stderr_line(&format!("error: unexpected extra argument `{s}`"));
-                    return ExitCode::from(2);
+                    return GiftExitCode::UsageOrIo.to_exit_code();
                 }
                 path = Some(PathBuf::from(s));
                 idx += 1;
@@ -229,17 +408,17 @@ fn handle_build(args: &[String]) -> ExitCode {
                         return code;
                     }
                 }
-                ExitCode::SUCCESS
+                GiftExitCode::Ok.to_exit_code()
             }
             Err(err) => {
                 write_stderr_line(&err);
-                ExitCode::FAILURE
+                GiftExitCode::Failure.to_exit_code()
             }
         };
     }
     let Some(file_path) = path else {
         write_stderr_line("error: missing <file.gift> argument for `giftc build`");
-        return ExitCode::from(2);
+        return GiftExitCode::UsageOrIo.to_exit_code();
     };
 
     let build_res = cmd_build(&file_path, &target_dir);
@@ -250,11 +429,11 @@ fn handle_build(args: &[String]) -> ExitCode {
                     return code;
                 }
             }
-            ExitCode::SUCCESS
+            GiftExitCode::Ok.to_exit_code()
         }
         Err(err) => {
             write_stderr_line(&err);
-            ExitCode::FAILURE
+            GiftExitCode::Failure.to_exit_code()
         }
     }
 }
@@ -262,24 +441,27 @@ fn handle_build(args: &[String]) -> ExitCode {
 fn handle_verify(args: &[String]) -> ExitCode {
     if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
         return match write_stdout_line("USAGE: giftc verify <proof.gfc1.json>") {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         };
     }
     if args.len() != 1 || args[0].starts_with('-') {
         write_stderr_line("error: `giftc verify` expects exactly one <proof.gfc1.json> argument");
-        return ExitCode::from(2);
+        return GiftExitCode::UsageOrIo.to_exit_code();
     }
 
     let proof_path = PathBuf::from(&args[0]);
     match cmd_verify_gfc1(&proof_path) {
-        Ok(receipt_json) => match write_stdout_line(&receipt_json) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(code) => code,
-        },
+        Ok(receipt_json) => {
+            let enveloped = wrap_raw_json_str_envelope("verify", true, &receipt_json);
+            match write_stdout_line(&enveloped) {
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
+                Err(code) => code,
+            }
+        }
         Err(err) => {
             write_stderr_line(&err);
-            ExitCode::FAILURE
+            GiftExitCode::Failure.to_exit_code()
         }
     }
 }
@@ -287,23 +469,26 @@ fn handle_verify(args: &[String]) -> ExitCode {
 fn handle_doctor(args: &[String]) -> ExitCode {
     if args.len() == 1 && (args[0] == "-h" || args[0] == "--help") {
         return match write_stdout_line("USAGE: giftc doctor") {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         };
     }
     if !args.is_empty() {
         write_stderr_line("error: `giftc doctor` does not accept positional arguments");
-        return ExitCode::from(2);
+        return GiftExitCode::UsageOrIo.to_exit_code();
     }
 
     match cmd_doctor() {
-        Ok(report_json) => match write_stdout_line(&report_json) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(code) => code,
-        },
+        Ok(report_json) => {
+            let enveloped = wrap_raw_json_str_envelope("doctor", true, &report_json);
+            match write_stdout_line(&enveloped) {
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
+                Err(code) => code,
+            }
+        }
         Err(err_report) => {
             write_stderr_line(&err_report);
-            ExitCode::FAILURE
+            GiftExitCode::Failure.to_exit_code()
         }
     }
 }
@@ -316,30 +501,36 @@ fn handle_fmt(args: &[String]) -> ExitCode {
             "--check" => check_only = true,
             "-h" | "--help" => {
                 return match write_stdout_line("USAGE: giftc fmt <file.gift> [--check]") {
-                    Ok(()) => ExitCode::SUCCESS,
+                    Ok(()) => GiftExitCode::Ok.to_exit_code(),
                     Err(code) => code,
                 };
             }
             s if s.starts_with('-') => {
                 write_stderr_line(&format!("error: unknown option `{s}` for `giftc fmt`"));
-                return ExitCode::from(2);
+                return GiftExitCode::UsageOrIo.to_exit_code();
             }
-            s => path = Some(PathBuf::from(s)),
+            s => {
+                if path.is_some() {
+                    write_stderr_line(&format!("error: unexpected extra argument `{s}`"));
+                    return GiftExitCode::UsageOrIo.to_exit_code();
+                }
+                path = Some(PathBuf::from(s));
+            }
         }
     }
     let Some(file_path) = path else {
         write_stderr_line("error: missing <file.gift> argument for `giftc fmt`");
-        return ExitCode::from(2);
+        return GiftExitCode::UsageOrIo.to_exit_code();
     };
     let fmt_res = cmd_fmt(&file_path, check_only);
     match fmt_res {
         Ok(out) => match write_stdout_line(&out) {
-            Ok(()) => ExitCode::SUCCESS,
+            Ok(()) => GiftExitCode::Ok.to_exit_code(),
             Err(code) => code,
         },
         Err(err) => {
             write_stderr_line(&err);
-            ExitCode::FAILURE
+            GiftExitCode::Failure.to_exit_code()
         }
     }
 }
@@ -353,7 +544,7 @@ fn handle_doc(args: &[String]) -> ExitCode {
             "--out" | "-o" => {
                 let Some(dir) = args.get(idx + 1) else {
                     write_stderr_line("error: `--out` requires a directory argument");
-                    return ExitCode::from(2);
+                    return GiftExitCode::UsageOrIo.to_exit_code();
                 };
                 out_dir = Some(PathBuf::from(dir));
                 idx += 2;
@@ -362,11 +553,19 @@ fn handle_doc(args: &[String]) -> ExitCode {
                 return match write_stdout_line(
                     "USAGE: giftc doc <file.gift> [--out <dir> | -o <dir>]",
                 ) {
-                    Ok(()) => ExitCode::SUCCESS,
+                    Ok(()) => GiftExitCode::Ok.to_exit_code(),
                     Err(code) => code,
                 };
             }
+            s if s.starts_with('-') => {
+                write_stderr_line(&format!("error: unknown option `{s}` for `giftc doc`"));
+                return GiftExitCode::UsageOrIo.to_exit_code();
+            }
             s => {
+                if path.is_some() {
+                    write_stderr_line(&format!("error: unexpected extra argument `{s}`"));
+                    return GiftExitCode::UsageOrIo.to_exit_code();
+                }
                 path = Some(PathBuf::from(s));
                 idx += 1;
             }
@@ -374,7 +573,7 @@ fn handle_doc(args: &[String]) -> ExitCode {
     }
     let Some(file_path) = path else {
         write_stderr_line("error: missing <file.gift> argument for `giftc doc`");
-        return ExitCode::from(2);
+        return GiftExitCode::UsageOrIo.to_exit_code();
     };
     let target_dir = out_dir.unwrap_or_else(|| PathBuf::from("gift_docs"));
     match cmd_doc(&file_path, &target_dir) {
@@ -384,11 +583,11 @@ fn handle_doc(args: &[String]) -> ExitCode {
                     return code;
                 }
             }
-            ExitCode::SUCCESS
+            GiftExitCode::Ok.to_exit_code()
         }
         Err(err) => {
             write_stderr_line(&err);
-            ExitCode::FAILURE
+            GiftExitCode::Failure.to_exit_code()
         }
     }
 }
@@ -402,24 +601,32 @@ fn handle_test(args: &[String]) -> ExitCode {
             "--seeds" => {
                 let Some(val) = args.get(idx + 1) else {
                     write_stderr_line("error: `--seeds` requires an integer");
-                    return ExitCode::from(2);
+                    return GiftExitCode::UsageOrIo.to_exit_code();
                 };
                 match val.parse::<usize>() {
                     Ok(n) => seeds = n,
                     Err(_) => {
                         write_stderr_line(&format!("error: invalid `--seeds` value `{val}`"));
-                        return ExitCode::from(2);
+                        return GiftExitCode::UsageOrIo.to_exit_code();
                     }
                 }
                 idx += 2;
             }
             "-h" | "--help" => {
                 return match write_stdout_line("USAGE: giftc test <file.gift> [--seeds <N>]") {
-                    Ok(()) => ExitCode::SUCCESS,
+                    Ok(()) => GiftExitCode::Ok.to_exit_code(),
                     Err(code) => code,
                 };
             }
+            s if s.starts_with('-') => {
+                write_stderr_line(&format!("error: unknown option `{s}` for `giftc test`"));
+                return GiftExitCode::UsageOrIo.to_exit_code();
+            }
             s => {
+                if path.is_some() {
+                    write_stderr_line(&format!("error: unexpected extra argument `{s}`"));
+                    return GiftExitCode::UsageOrIo.to_exit_code();
+                }
                 path = Some(PathBuf::from(s));
                 idx += 1;
             }
@@ -427,17 +634,20 @@ fn handle_test(args: &[String]) -> ExitCode {
     }
     let Some(file_path) = path else {
         write_stderr_line("error: missing <file.gift> argument for `giftc test`");
-        return ExitCode::from(2);
+        return GiftExitCode::UsageOrIo.to_exit_code();
     };
     let test_res = cmd_test_dst(&file_path, seeds);
     match test_res {
-        Ok(json) => match write_stdout_line(&json) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(code) => code,
-        },
+        Ok(json) => {
+            let enveloped = wrap_raw_json_str_envelope("test", true, &json);
+            match write_stdout_line(&enveloped) {
+                Ok(()) => GiftExitCode::Ok.to_exit_code(),
+                Err(code) => code,
+            }
+        }
         Err(err) => {
             write_stderr_line(&err);
-            ExitCode::FAILURE
+            GiftExitCode::Failure.to_exit_code()
         }
     }
 }
@@ -482,7 +692,9 @@ fn parse_workspace_spine_args(
                 idx += 2;
             }
             s if s.starts_with('-') => {
-                return Err(format!("error: unknown option `{s}` for `giftc workspace {mode}`"));
+                return Err(format!(
+                    "error: unknown option `{s}` for `giftc workspace {mode}`"
+                ));
             }
             s => {
                 inputs.push(PathBuf::from(s));
@@ -577,7 +789,8 @@ fn sanitize_identifier(raw: &str, fallback: &str) -> String {
 }
 
 fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, String)> {
-    let files = collect_gift_source_files(&parsed.inputs).map_err(|e| (1u8, e))?;
+    let files = collect_gift_source_files(&parsed.inputs)
+        .map_err(|e| (GiftExitCode::Failure as u8, e))?;
     let crate_name = parsed
         .out_dir
         .as_ref()
@@ -592,7 +805,7 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
     )
     .map_err(|diags| {
         let rendered: Vec<String> = diags.iter().map(|d| d.render_human()).collect();
-        (1u8, rendered.join("\n"))
+        (GiftExitCode::Failure as u8, rendered.join("\n"))
     })?;
 
     match parsed.mode.as_str() {
@@ -608,14 +821,14 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
                 "hot_path_zero_alloc": compiled.rust_artifact.hot_path_zero_alloc,
                 "clones_eliminated": compiled.rust_artifact.clones_eliminated,
             });
-            Ok(report.to_string())
+            wrap_json_envelope_ok("workspace", report)
         }
         "build" => {
             let emitted_rust0_path = if let Some(ref out_dir) = parsed.out_dir {
                 let src_dir = out_dir.join("src");
                 std::fs::create_dir_all(&src_dir).map_err(|e| {
                     (
-                        1u8,
+                        GiftExitCode::UsageOrIo as u8,
                         format!("error: failed to create `{}`: {e}", src_dir.display()),
                     )
                 })?;
@@ -623,13 +836,13 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
                 let lib_path = src_dir.join("lib.rs");
                 std::fs::write(&cargo_path, &compiled.rust_artifact.cargo_toml).map_err(|e| {
                     (
-                        1u8,
+                        GiftExitCode::UsageOrIo as u8,
                         format!("error: failed to write `{}`: {e}", cargo_path.display()),
                     )
                 })?;
                 std::fs::write(&lib_path, &compiled.rust_artifact.lib_rs).map_err(|e| {
                     (
-                        1u8,
+                        GiftExitCode::UsageOrIo as u8,
                         format!("error: failed to write `{}`: {e}", lib_path.display()),
                     )
                 })?;
@@ -650,7 +863,7 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
                 "hot_path_zero_alloc": compiled.rust_artifact.hot_path_zero_alloc,
                 "clones_eliminated": compiled.rust_artifact.clones_eliminated,
             });
-            Ok(report.to_string())
+            wrap_json_envelope_ok("workspace", report)
         }
         "run" => {
             let vm_run = gift_v1_frontend::spine_workspace_compiler::run_workspace_on_vm(
@@ -659,7 +872,7 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
             )
             .map_err(|diags| {
                 let rendered: Vec<String> = diags.iter().map(|d| d.render_human()).collect();
-                (1u8, rendered.join("\n"))
+                (GiftExitCode::Failure as u8, rendered.join("\n"))
             })?;
 
             let mut stages_passed = compiled.check_report.stages_passed;
@@ -678,9 +891,12 @@ fn execute_workspace_spine(parsed: &WorkspaceSpineArgs) -> Result<String, (u8, S
                 "fuel_used": vm_run.fuel_used,
                 "wcf_upper": vm_run.wcf_upper,
             });
-            Ok(report.to_string())
+            wrap_json_envelope_ok("workspace", report)
         }
-        other => Err((2u8, format!("error: unknown workspace mode `{other}`"))),
+        other => Err((
+            GiftExitCode::UsageOrIo as u8,
+            format!("error: unknown workspace mode `{other}`"),
+        )),
     }
 }
 
@@ -700,7 +916,9 @@ pub fn cmd_p1_pipeline_check(source: &str) -> Result<String, String> {
         "rust0_bytes": report.rust0_bytes,
         "vm_steps": report.vm_steps,
     });
-    Ok(payload.to_string())
+    GiftCliJsonEnvelope::ok_json("check", payload)
+        .to_canonical_json()
+        .map_err(|e| format!("E-CLI-JSON: {e}"))
 }
 
 #[cfg(test)]
@@ -734,6 +952,7 @@ fn settle(o: Order) -> Int {
 "#;
         let json_out = cmd_p1_pipeline_check(valid)
             .expect("valid P-1 source must pass full CLI single-spine pipeline");
+        assert!(json_out.contains("\"schema\":\"gift.cli.envelope.v1\""));
         assert!(json_out.contains("\"ok\":true"));
         assert!(json_out.contains("\"pipeline\":\"p1_single_spine\""));
         assert!(json_out.contains("\"hir_types\":1"));

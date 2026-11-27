@@ -24,7 +24,7 @@ pub mod interop_lifter_cmds;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use gift_codec::{CodecLimits, WireSchema, WireVal, decode_gfcbor1, encode_gfcbor1, validate_evolution};
 use gift_kernel_checker::{
@@ -47,8 +47,11 @@ pub const GIFTC_VERSION: &str = "giftc 0.1.0";
 /// Default weighted fuel budget for `giftc run`.
 pub const DEFAULT_FUEL: u64 = 100_000;
 
-/// Maximum input source or certificate size (4 MiB) to prevent unbounded reads.
-pub const MAX_INPUT_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum single file size (16 MiB) permitted during bounded reads to prevent OOM.
+pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Maximum input source or certificate size (alias for `MAX_FILE_BYTES`).
+pub const MAX_INPUT_BYTES: usize = MAX_FILE_BYTES;
 
 /// Single diagnostic entry emitted by `cmd_check`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,23 +88,105 @@ pub struct DoctorReport {
     pub checks: Vec<DoctorCheck>,
 }
 
-/// Reads a UTF-8 file with a strict `MAX_INPUT_BYTES` bound.
+/// Reads a UTF-8 file with a strict `MAX_FILE_BYTES` bound (`take(MAX_FILE_BYTES + 1)`).
 fn read_bounded_utf8(path: &Path) -> Result<String, String> {
     let file = File::open(path)
         .map_err(|err| format!("E-IO-OPEN: failed to open `{}`: {err}", path.display()))?;
     let mut bytes = Vec::new();
-    file.take((MAX_INPUT_BYTES + 1) as u64)
+    file.take((MAX_FILE_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|err| format!("E-IO-READ: failed to read `{}`: {err}", path.display()))?;
-    if bytes.len() > MAX_INPUT_BYTES {
+    if bytes.len() > MAX_FILE_BYTES {
         return Err(format!(
             "E-IO-LIMIT: `{}` exceeds maximum allowed size of {} bytes",
             path.display(),
-            MAX_INPUT_BYTES
+            MAX_FILE_BYTES
         ));
     }
     String::from_utf8(bytes)
         .map_err(|err| format!("E-IO-UTF8: `{}` is not valid UTF-8: {err}", path.display()))
+}
+
+/// Validates a dynamic relative output path (rejects empty paths, `..`, absolute paths, and backslashes).
+fn validate_safe_rel_output_path(rel: &str) -> Result<PathBuf, String> {
+    if rel.trim().is_empty() {
+        return Err("E-IO-PATH: empty relative output path is not permitted".to_string());
+    }
+    if rel.contains('\\') || rel.starts_with('/') {
+        return Err(format!(
+            "E-IO-PATH: absolute or backslash output path `{rel}` is not permitted"
+        ));
+    }
+    let path = Path::new(rel);
+    if path.is_absolute() {
+        return Err(format!(
+            "E-IO-PATH: absolute output path `{rel}` is not permitted"
+        ));
+    }
+    let mut has_normal = false;
+    for comp in path.components() {
+        match comp {
+            Component::Normal(seg) if !seg.is_empty() => has_normal = true,
+            _ => {
+                return Err(format!(
+                    "E-IO-PATH: path traversal or non-normal segment in `{rel}` is forbidden"
+                ));
+            }
+        }
+    }
+    if !has_normal {
+        return Err(format!("E-IO-PATH: invalid relative output path `{rel}`"));
+    }
+    Ok(path.to_path_buf())
+}
+
+/// Rejects overwriting or traversing a symbolic link using `fs::symlink_metadata`.
+fn reject_symlink_target(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(format!(
+            "E-IO-SYMLINK: refusing to overwrite symlink `{}`",
+            path.display()
+        )),
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(format!(
+            "E-IO-META: failed to inspect metadata for `{}`: {err}",
+            path.display()
+        )),
+    }
+}
+
+/// Writes `content` to a validated relative path inside `base_dir`, refusing path traversal and symlinks.
+fn write_safe_output_file(
+    base_dir: &Path,
+    rel_path: &str,
+    content: impl AsRef<[u8]>,
+) -> Result<PathBuf, String> {
+    let rel = validate_safe_rel_output_path(rel_path)?;
+    reject_symlink_target(base_dir)?;
+    let mut cur = base_dir.to_path_buf();
+    for comp in rel.components() {
+        cur.push(comp);
+        reject_symlink_target(&cur)?;
+    }
+    if let Some(parent) = cur.parent() {
+        fs::create_dir_all(parent).map_err(|err| {
+            format!(
+                "E-IO-MKDIR: failed to create output directory `{}`: {err}",
+                parent.display()
+            )
+        })?;
+    }
+    fs::write(&cur, content)
+        .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", cur.display()))?;
+    Ok(cur)
+}
+
+/// Writes `content` to `path` after verifying `path` is not a symbolic link.
+fn write_non_symlink_file(path: &Path, content: impl AsRef<[u8]>) -> Result<(), String> {
+    reject_symlink_target(path)?;
+    fs::write(path, content)
+        .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", path.display()))
 }
 
 /// Formats a `CheckReport` as either pretty JSON or concise human-readable text.
@@ -367,18 +452,6 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     };
     verify_emitted_rust0_wall2(&lib_rs)?;
 
-    let src_dir = out_dir.join("src");
-    fs::create_dir_all(&src_dir).map_err(|err| {
-        format!(
-            "E-IO-MKDIR: failed to create output directory `{}`: {err}",
-            src_dir.display()
-        )
-    })?;
-
-    let cargo_toml_path = out_dir.join("Cargo.toml");
-    let lib_rs_path = src_dir.join("lib.rs");
-    let main_rs_path = src_dir.join("main.rs");
-
     let cargo_toml = format!(
         "[package]\nname = \"{pkg_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{pkg_name}\"\npath = \"src/main.rs\"\n"
     );
@@ -397,16 +470,9 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
         "#![forbid(unsafe_code)]\n\nfn main() {\n    eprintln!(\"gift: 本程序未声明 `decide main`，无可执行入口\");\n    std::process::exit(3);\n}\n".to_string()
     };
 
-    fs::write(&cargo_toml_path, cargo_toml).map_err(|err| {
-        format!(
-            "E-IO-WRITE: failed to write `{}`: {err}",
-            cargo_toml_path.display()
-        )
-    })?;
-    fs::write(&lib_rs_path, lib_rs)
-        .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", lib_rs_path.display()))?;
-    fs::write(&main_rs_path, main_rs)
-        .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", main_rs_path.display()))?;
+    let cargo_toml_path = write_safe_output_file(out_dir, "Cargo.toml", cargo_toml)?;
+    let lib_rs_path = write_safe_output_file(out_dir, "src/lib.rs", lib_rs)?;
+    let main_rs_path = write_safe_output_file(out_dir, "src/main.rs", main_rs)?;
 
     Ok(vec![
         cargo_toml_path.display().to_string(),
@@ -469,8 +535,7 @@ pub fn cmd_fmt_v24(path: &Path, check_only: bool) -> Result<String, String> {
             ))
         }
     } else {
-        fs::write(path, &formatted)
-            .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", path.display()))?;
+        write_non_symlink_file(path, &formatted)?;
         Ok(format!("{}: formatted", path.display()))
     }
 }
@@ -707,18 +772,6 @@ pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, Str
     };
     verify_emitted_rust0_wall2(&lib_rs)?;
 
-    let src_dir = out_dir.join("src");
-    fs::create_dir_all(&src_dir).map_err(|err| {
-        format!(
-            "E-IO-MKDIR: failed to create output directory `{}`: {err}",
-            src_dir.display()
-        )
-    })?;
-
-    let cargo_toml_path = out_dir.join("Cargo.toml");
-    let lib_rs_path = src_dir.join("lib.rs");
-    let main_rs_path = src_dir.join("main.rs");
-
     let cargo_toml = format!(
         "[package]\nname = \"{pkg_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{pkg_name}\"\npath = \"src/main.rs\"\n"
     );
@@ -733,20 +786,9 @@ pub fn cmd_build_unified(path: &Path, out_dir: &Path) -> Result<Vec<String>, Str
         "#![forbid(unsafe_code)]\n\nfn main() {{\n    let result = {entry_call};\n    println!(\"{{result:?}}\");\n}}\n"
     );
 
-    fs::write(&cargo_toml_path, cargo_toml).map_err(|err| {
-        format!(
-            "E-IO-WRITE: failed to write `{}`: {err}",
-            cargo_toml_path.display()
-        )
-    })?;
-    fs::write(&lib_rs_path, lib_rs)
-        .map_err(|err| format!("E-IO-WRITE: failed to write `{}`: {err}", lib_rs_path.display()))?;
-    fs::write(&main_rs_path, main_rs).map_err(|err| {
-        format!(
-            "E-IO-WRITE: failed to write `{}`: {err}",
-            main_rs_path.display()
-        )
-    })?;
+    let cargo_toml_path = write_safe_output_file(out_dir, "Cargo.toml", cargo_toml)?;
+    let lib_rs_path = write_safe_output_file(out_dir, "src/lib.rs", lib_rs)?;
+    let main_rs_path = write_safe_output_file(out_dir, "src/main.rs", main_rs)?;
 
     Ok(vec![
         cargo_toml_path.display().to_string(),
@@ -1079,8 +1121,7 @@ fn doctor_check_v1_frontend() -> DoctorCheck {
 
 /// 以唯一 P-1 规范前端 (`p1_canonical` / `v27_unified_cst`) 校验并规范化排版。
 pub fn cmd_fmt_unified(path: &Path, check_only: bool) -> Result<String, String> {
-    let src = fs::read_to_string(path)
-        .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
+    let src = read_bounded_utf8(path)?;
     let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
     let _ = frontend
         .parse_p1_cst(&src)
@@ -1093,27 +1134,21 @@ pub fn cmd_fmt_unified(path: &Path, check_only: bool) -> Result<String, String> 
         return Ok(format!("ok: `{}` is canonically formatted", path.display()));
     }
     if formatted != src {
-        fs::write(path, &formatted)
-            .map_err(|e| format!("failed to write `{}`: {e}", path.display()))?;
+        write_non_symlink_file(path, &formatted)?;
     }
     Ok(formatted)
 }
 
 /// Generate deterministic Markdown and HTML API documentation (`giftc doc <file.gift> [--out <dir>]`).
 pub fn cmd_doc(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
-    let src = fs::read_to_string(path)
-        .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
+    let src = read_bounded_utf8(path)?;
     let doc = gift_v1_frontend::doc_generator::extract_docs(&src);
     let md = gift_v1_frontend::doc_generator::render_markdown(&doc);
     let html = gift_v1_frontend::doc_generator::render_html(&doc);
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("failed to create `{}`: {e}", out_dir.display()))?;
-    let md_path = out_dir.join(format!("{}.md", doc.module_name));
-    let html_path = out_dir.join(format!("{}.html", doc.module_name));
-    fs::write(&md_path, md)
-        .map_err(|e| format!("failed to write `{}`: {e}", md_path.display()))?;
-    fs::write(&html_path, html)
-        .map_err(|e| format!("failed to write `{}`: {e}", html_path.display()))?;
+    let md_rel = format!("{}.md", doc.module_name);
+    let html_rel = format!("{}.html", doc.module_name);
+    let md_path = write_safe_output_file(out_dir, &md_rel, md)?;
+    let html_path = write_safe_output_file(out_dir, &html_rel, html)?;
     Ok(vec![
         md_path.display().to_string(),
         html_path.display().to_string(),
@@ -1123,8 +1158,7 @@ pub fn cmd_doc(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
 /// Run deterministic simulation tests (`giftc test <file.gift> [--seeds <N>]`).
 /// Run deterministic simulation testing (DST) over a Unified Gift source file (`giftc test`).
 pub fn cmd_test_dst(path: &Path, num_seeds: usize) -> Result<String, String> {
-    let src = fs::read_to_string(path)
-        .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
+    let src = read_bounded_utf8(path)?;
     if detect_surface(&src) == Surface::Legacy {
         return Err(
             "[E-MIG-LEGACY-SURFACE-REMOVED] 30 关键字表层已按 ADR-068 删除；`giftc test` 只服务现役表层"
@@ -1175,25 +1209,32 @@ pub fn cmd_test_dst(path: &Path, num_seeds: usize) -> Result<String, String> {
 
 /// Validate a `gift.toml` multi-package workspace and compute deterministic lockfile digest (`giftc workspace <gift.toml>`).
 pub fn cmd_workspace(manifest_path: &Path) -> Result<String, String> {
-    let toml_src = fs::read_to_string(manifest_path)
-        .map_err(|e| format!("failed to read `{}`: {e}", manifest_path.display()))?;
+    let toml_src = read_bounded_utf8(manifest_path)?;
     let manifest = gift_v1_frontend::workspace_manifest::parse_gift_toml(&toml_src)
         .map_err(|e| format!("manifest error: {e:?}"))?;
     let mut files = BTreeMap::new();
     files.insert("gift.toml".to_string(), toml_src);
     if let Some(parent) = manifest_path.parent() {
         let src_dir = parent.join("src");
-        if src_dir.is_dir() {
-            if let Ok(entries) = fs::read_dir(&src_dir) {
-                for entry in entries.flatten() {
-                    let p = entry.path();
-                    if p.extension().and_then(|s| s.to_str()) == Some("gift") {
-                        if let Ok(content) = fs::read_to_string(&p) {
-                            let key = format!(
-                                "src/{}",
-                                p.file_name().and_then(|s| s.to_str()).unwrap_or("file.gift")
-                            );
-                            files.insert(key, content);
+        if let Ok(dir_meta) = fs::symlink_metadata(&src_dir) {
+            if dir_meta.is_dir() && !dir_meta.file_type().is_symlink() {
+                if let Ok(entries) = fs::read_dir(&src_dir) {
+                    for entry in entries.flatten() {
+                        let p = entry.path();
+                        let Ok(meta) = fs::symlink_metadata(&p) else {
+                            continue;
+                        };
+                        if meta.file_type().is_symlink() || !meta.is_file() {
+                            continue;
+                        }
+                        if p.extension().and_then(|s| s.to_str()) == Some("gift") {
+                            if let Ok(content) = read_bounded_utf8(&p) {
+                                let key = format!(
+                                    "src/{}",
+                                    p.file_name().and_then(|s| s.to_str()).unwrap_or("file.gift")
+                                );
+                                files.insert(key, content);
+                            }
                         }
                     }
                 }
@@ -1236,8 +1277,7 @@ pub fn cmd_project(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
         .to_string();
 
     if target.is_file() {
-        let content = fs::read_to_string(target)
-            .map_err(|e| format!("failed to read `{}`: {e}", target.display()))?;
+        let content = read_bounded_utf8(target)?;
         let name = target
             .file_name()
             .and_then(|s| s.to_str())
@@ -1264,22 +1304,10 @@ pub fn cmd_project(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
         gift_toml.as_deref(),
     );
 
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("failed to create `{}`: {e}", out_dir.display()))?;
-
-    let mmd_path = out_dir.join("engineering_graphs.mmd");
-    let dot_path = out_dir.join("engineering_graphs.dot");
-    let json_path = out_dir.join("engineering_graphs.json");
-    let html_path = out_dir.join("engineering_graphs.html");
-
-    fs::write(&mmd_path, &proj.mermaid_bundle)
-        .map_err(|e| format!("failed to write `{}`: {e}", mmd_path.display()))?;
-    fs::write(&dot_path, &proj.dot_bundle)
-        .map_err(|e| format!("failed to write `{}`: {e}", dot_path.display()))?;
-    fs::write(&json_path, &proj.json_summary)
-        .map_err(|e| format!("failed to write `{}`: {e}", json_path.display()))?;
-    fs::write(&html_path, &proj.html_atlas)
-        .map_err(|e| format!("failed to write `{}`: {e}", html_path.display()))?;
+    let mmd_path = write_safe_output_file(out_dir, "engineering_graphs.mmd", &proj.mermaid_bundle)?;
+    let dot_path = write_safe_output_file(out_dir, "engineering_graphs.dot", &proj.dot_bundle)?;
+    let json_path = write_safe_output_file(out_dir, "engineering_graphs.json", &proj.json_summary)?;
+    let html_path = write_safe_output_file(out_dir, "engineering_graphs.html", &proj.html_atlas)?;
 
     let mut written = vec![
         mmd_path.display().to_string(),
@@ -1288,9 +1316,7 @@ pub fn cmd_project(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
         html_path.display().to_string(),
     ];
     for (fname, body) in &proj.extra_files {
-        let ep = out_dir.join(fname);
-        fs::write(&ep, body)
-            .map_err(|e| format!("failed to write `{}`: {e}", ep.display()))?;
+        let ep = write_safe_output_file(out_dir, fname, body)?;
         written.push(ep.display().to_string());
     }
     Ok(written)
@@ -1305,9 +1331,16 @@ fn collect_gift_and_toml_files(
         .map_err(|e| format!("failed to read dir `{}`: {e}", dir.display()))?;
     for entry in entries.flatten() {
         let p = entry.path();
-        if p.is_dir() {
+        let meta = match fs::symlink_metadata(&p) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
             collect_gift_and_toml_files(root, &p, out)?;
-        } else if p.is_file() {
+        } else if meta.is_file() {
             let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
             if fname == "gift.toml" || fname.ends_with(".gift") {
                 let rel = p
@@ -1315,8 +1348,7 @@ fn collect_gift_and_toml_files(
                     .unwrap_or(&p)
                     .to_string_lossy()
                     .replace('\\', "/");
-                let content = fs::read_to_string(&p)
-                    .map_err(|e| format!("failed to read `{}`: {e}", p.display()))?;
+                let content = read_bounded_utf8(&p)?;
                 out.insert(rel, content);
             }
         }
@@ -1327,8 +1359,7 @@ fn collect_gift_and_toml_files(
 
 /// Run the full unified deep-check pipeline (`giftc check <file.gift> --deep [--sarif]`).
 pub fn cmd_check_deep(path: &Path, sarif: bool) -> Result<String, String> {
-    let src = fs::read_to_string(path)
-        .map_err(|e| format!("failed to read `{}`: {e}", path.display()))?;
+    let src = read_bounded_utf8(path)?;
     let report = gift_v1_frontend::unified_check_pipeline::run_full_deep_check(
         &path.display().to_string(),
         &src,
@@ -1361,8 +1392,7 @@ pub fn cmd_bindgen(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
         .unwrap_or("gift_project")
         .to_string();
     if target.is_file() {
-        let content = fs::read_to_string(target)
-            .map_err(|e| format!("failed to read `{}`: {e}", target.display()))?;
+        let content = read_bounded_utf8(target)?;
         let name = target
             .file_name()
             .and_then(|s| s.to_str())
@@ -1382,8 +1412,6 @@ pub fn cmd_bindgen(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
         &project_name,
         &gift_files,
     );
-    fs::create_dir_all(out_dir)
-        .map_err(|e| format!("failed to create `{}`: {e}", out_dir.display()))?;
     let outputs = [
         ("openapi_3_1.json", bundle.openapi_3_1_json),
         ("service.proto", bundle.protobuf_v3),
@@ -1392,8 +1420,7 @@ pub fn cmd_bindgen(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     ];
     let mut written = Vec::new();
     for (fname, body) in outputs {
-        let p = out_dir.join(fname);
-        fs::write(&p, body).map_err(|e| format!("failed to write `{}`: {e}", p.display()))?;
+        let p = write_safe_output_file(out_dir, fname, body)?;
         written.push(p.display().to_string());
     }
     Ok(written)
