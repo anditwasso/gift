@@ -307,6 +307,42 @@ pub mod p1_cache_affinity_pack;
 #[path = "spine/p1_branch_layout_opt.rs"]
 pub mod p1_branch_layout_opt;
 
+// Wave Apex (lifetimes, runtime speed Pareto, SIMD, L1i, Arena, ABI, ejectable 3-zone workspace) & Wave Horizon (planetary scale, full compiler automation, world-betterment)
+#[path = "codegen/p1_rust0_lifetime_elision.rs"]
+pub mod p1_rust0_lifetime_elision;
+#[path = "codegen/p1_rust0_workspace_emitter.rs"]
+pub mod p1_rust0_workspace_emitter;
+#[path = "codegen/p1_rust0_simd_autovec.rs"]
+pub mod p1_rust0_simd_autovec;
+#[path = "codegen/p1_rust0_arena_lowering.rs"]
+pub mod p1_rust0_arena_lowering;
+#[path = "spine/p1_runtime_speed_model.rs"]
+pub mod p1_runtime_speed_model;
+#[path = "spine/p1_inline_l1i_budget.rs"]
+pub mod p1_inline_l1i_budget;
+#[path = "spine/p1_abi_register_opt.rs"]
+pub mod p1_abi_register_opt;
+#[path = "workspace/p1_cross_crate_lto_plan.rs"]
+pub mod p1_cross_crate_lto_plan;
+#[path = "workspace/p1_planetary_scale_index.rs"]
+pub mod p1_planetary_scale_index;
+#[path = "spine/p1_scalable_ag_verifier.rs"]
+pub mod p1_scalable_ag_verifier;
+#[path = "workspace/p1_monorepo_governance_graph.rs"]
+pub mod p1_monorepo_governance_graph;
+#[path = "codegen/p1_compiler_auto_synthesis.rs"]
+pub mod p1_compiler_auto_synthesis;
+#[path = "frontend/p1_auto_refactor_engine.rs"]
+pub mod p1_auto_refactor_engine;
+#[path = "spine/p1_auto_parallel_planner.rs"]
+pub mod p1_auto_parallel_planner;
+#[path = "analysis/p1_auto_perf_bug_detector.rs"]
+pub mod p1_auto_perf_bug_detector;
+#[path = "analysis/p1_world_betterment_audit.rs"]
+pub mod p1_world_betterment_audit;
+#[path = "workspace/p1_zero_ops_deploy_gen.rs"]
+pub mod p1_zero_ops_deploy_gen;
+
 pub use ir_core::*;
 pub use pratt_parser::parse;
 pub use v1_lexer::*;
