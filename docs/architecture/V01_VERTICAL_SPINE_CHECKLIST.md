@@ -1,9 +1,9 @@
 # Gift v0.1 最小活体纵贯闭环实施清单（EB-3）
 
 - **文档标识**：`GIFT-ARCH-V01-SPINE-EB3` · **版本 `v0.1`**
-- **信息架构定位**：`docs/architecture/` 工程实施清单 —— 规范 Gift v0.1 最小活体纵贯闭环（EB-3）的五项可证伪验收目标、静态/实机里程碑状态、逐文件改造契约与验证命令；语言表层词表与文法以 [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json) 与 [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) 为唯一权威，架构基准以 [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) 与 [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) 为准，重型容器实机执行步骤同步见 [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](../governance/LOCAL_VERIFICATION_CHECKLIST.md)。
+- **信息架构定位**：`docs/architecture/` 工程实施清单 —— 规范 Gift v0.1 最小活体纵贯闭环（EB-3）的五项可证伪验收目标、静态/实机里程碑状态、逐文件改造契约与验证命令；语言表层词表与文法以 [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json) 与 [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) 为唯一权威，架构基准以 [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) 与 [`SINGLE_SPINE_COMPILER_SPEC.md`](./SINGLE_SPINE_COMPILER_SPEC.md) 为准，全量工具链实机回归步骤同步见 [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](../governance/LOCAL_VERIFICATION_CHECKLIST.md)。
 - **遵循标准**：RFC 2119 / RFC 8174（规范性关键词 **MUST**、**MUST NOT**、**SHALL**、**SHOULD**）
-- **状态边界**：本文档严格区分“本轮静态完成项（`[x]`）”与“需在重型容器实机执行项（`[ ]`）”；凡依赖 Rust 2024（`cargo`）或 Lean 4.36.0（`lake`）工具链的实机编译、测试与内核核验项均保留为 `[ ]` 并附可直接复制执行的命令，不预设实机运行结果。
+- **状态边界**：本文档严格区分“静态门禁已验项（`[x]`）”与“全量工具链实机回归项（`[ ]`）”；凡依赖 Rust 2024（`cargo`）或 Lean 4.36.0（`lake`）工具链的实机编译、测试与内核核验项均保留为 `[ ]` 并附可直接复制执行的命令，不预设实机运行结果。
 
 ## 1. 闭环范围、五项验收目标与里程碑状态
 
@@ -17,9 +17,9 @@ Gift v0.1 最小活体纵贯闭环（EB-3）要求单主干编译器前端、核
 | **T4** | 11-Crate Rust 2024 工作区全量测试 | 根目录 `Cargo.toml` 声明的 11 个工作区 Crate | 实机 `cargo check --workspace --all-targets --locked` 与 `cargo test --workspace --locked` 全量通过，全工作区维持 `#![forbid(unsafe_code)]` |
 | **T5** | 4 项静态 Python CI 门禁 + `examples/` P-1 门禁与 `llms.txt` 预算 | `scripts/check_ssot.py`、`check_ll1_grammar.py`、`check_pareto_16cell.py`、`gen_ssot_projections.py`、`check_examples_p1.py`、`llms.txt` | 5/5 静态 Python 脚本在无编译工具链环境下均以退出码 `0` 通过且投影文件零漂移；根目录 `llms.txt` 严格满足 `<= 450` 词预算 |
 
-### 1.1 本轮静态完成与待重型容器实机执行总表
+### 1.1 静态门禁已验与全量工具链实机回归总表
 
-#### 本轮静态完成项（`[x]`）
+#### 静态门禁已验项（`[x]`）
 
 - [x] **全量 Lean 4 证明模块与定理静态闭环**：`proofs/lean4/Gift/` 下全部叶证明模块及定理（连同总伞模块、7 个领域聚合模块与 `AxiomCheck`，实时精确模块数与定理总数见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）完成静态零逃逸扫描（`0 sorry`、`0 sorryAx`、`0 admit`、`0 unsafe`、`0 custom axiom`）与 16 格证明矩阵导入连通性校验。
 - [x] **4 项静态 Python 门禁 + `examples/` P-1 门禁**：[`scripts/check_ssot.py`](../../scripts/check_ssot.py)、[`scripts/check_ll1_grammar.py`](../../scripts/check_ll1_grammar.py)、[`scripts/check_pareto_16cell.py`](../../scripts/check_pareto_16cell.py)、[`scripts/gen_ssot_projections.py`](../../scripts/gen_ssot_projections.py) 及新增 `scripts/check_examples_p1.py` 全部就绪并在零编译依赖环境下完成静态验收。
@@ -27,9 +27,9 @@ Gift v0.1 最小活体纵贯闭环（EB-3）要求单主干编译器前端、核
 - [x] **Rust 前端 P-1 契约与单元测试对齐**：`crates/gift-v1-frontend` 词法、CST、降级契约与单元测试完成 P-1 22 词零重载规范（16 全局 + 4 上下文 + 2 循环域）静态对齐，同时保持下游接口编译兼容。
 - [x] **19 份正向示例 + 6 份 Golden Crucibles 对齐**：`examples/` 下 **19 份正向示例**与 `tests/conformance/crucible/` 下 **6 份 Golden Crucibles** 全部完成 P-1 22 词表层语法对齐，且严格维持正向示例与负向测试物理隔离。
 
-#### 待重型容器实机执行项（`[ ]`）
+#### 全量工具链实机回归项（`[ ]`）
 
-以下三类验证依赖完整 Rust 2024 与 Lean 4.36.0 工具链，须在具备对应环境的重型容器或 CI 中实机执行并留存退出码 `0` 日志：
+以下三类验证依赖完整 Rust 2024 与 Lean 4.36.0 工具链，须在具备全量工具链的环境或 CI 中实机执行并留存退出码 `0` 日志：
 
 - [ ] **Lean 4.36.0 内核构建（`lake build`）与公理审计（`AxiomCheck`）**：
   ```bash
@@ -57,7 +57,7 @@ Gift v0.1 最小活体纵贯闭环（EB-3）要求单主干编译器前端、核
 
 ## 2. 目标一：Rust 词法分析器与 CST 解析器 P-1 22 词契约对齐
 
-前端核心源码 [`crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`](../../crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs) 与 [`crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs`](../../crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs) 已在本轮完成与 [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json)（`version: "5.0.0"`，P-1 零重载 22 词拐点）及 [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) 的静态契约与单元测试对齐（`[x]` 静态源码与测试对齐；`[ ]` 待重型容器运行 `cargo test --workspace --locked` 实机验证）。逐文件规范契约如下：
+前端核心源码 [`crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`](../../crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs) 与 [`crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs`](../../crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs) 已完成与 [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json)（`version: "5.0.0"`，P-1 零重载 22 词拐点）及 [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) 的静态契约与单元测试对齐（`[x]` 静态门禁已验；`[ ]` 全量工具链实机回归 `cargo test --workspace --locked`）。逐文件规范契约如下：
 
 ### 2.1 `crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`
 
@@ -109,12 +109,12 @@ Gift v0.1 最小活体纵贯闭环（EB-3）要求单主干编译器前端、核
 
 ### 3.2 Wall 2 独立核验入口与验收标准（`crates/gift-verifier/src/lib.rs`）
 
-依据 [`crates/gift-verifier/src/lib.rs`](../../crates/gift-verifier/src/lib.rs)（强制 `#![forbid(unsafe_code)]`、`#![deny(clippy::indexing_slicing)]`、`#![deny(clippy::unwrap_used)]`、`#![deny(clippy::expect_used)]`）与 [`crates/gift-verifier/src/main.rs`](../../crates/gift-verifier/src/main.rs)，每项样例在重型容器实机执行时均 **MUST** 通过两阶段 Wall 2 核验：
+依据 [`crates/gift-verifier/src/lib.rs`](../../crates/gift-verifier/src/lib.rs)（强制 `#![forbid(unsafe_code)]`、`#![deny(clippy::indexing_slicing)]`、`#![deny(clippy::unwrap_used)]`、`#![deny(clippy::expect_used)]`）与 [`crates/gift-verifier/src/main.rs`](../../crates/gift-verifier/src/main.rs)，每项样例在全量工具链实机回归时均 **MUST** 通过两阶段 Wall 2 核验：
 
 1. **阶段 A（Rust-0 AST 与栈帧上界核验）**：调用 `rust0_ast_verifier::verify_rust0_source(rust0_src, ast_cfg)`，验证生成的 Rust-0 源码无违禁结构且最大调用链估算栈深不超过 `CORE_M0_MAX_STACK_BYTES`（默认 `16384` 字节）；违规返回 `Wall2Error::Ast`（CLI 退出码 `10`）。
 2. **阶段 B（`GFC1 v2` 证书与三重哈希绑定核验）**：调用 `Gfc1V2Cert::parse_and_verify(raw_cert, strict)` 与 `cert.verify_bindings(&BindingInputs { gift_src, rust0_src, target_bin })`，并强制检查 `cert.meta.max_stack_bytes as usize <= ast_cfg.max_stack_bytes`；违规返回 `Wall2Error::Cert`（CLI 退出码 `11`）。
 
-- [ ] **待重型容器实机执行命令**（对上述 6 项样例逐一以 `--strict` 模式零信任洞核验）：
+- [ ] **全量工具链实机回归命令**（对上述 6 项样例逐一以 `--strict` 模式零信任洞核验）：
 
 ```bash
 # 对 tests/conformance/crucible/*.gift 逐项编译并执行 Wall 2 严格核验
@@ -147,12 +147,12 @@ cargo run -p gift-verifier --bin gift-verifier --locked -- \
 | `Semantics/` | `Gift/Semantics.lean` | 见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) | `Gift04_EffectRowHandlerSoundness`、`Gift08_TotalF64OrderAndDecimalDim`、`Gift23_GiftVmBytecodeIsaAndFuel`、`Gift61_Hop2_StaticSemanticsParetoAndFullChain` |
 | `Wall2/` | `Gift/Wall2.lean` | 见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) | `Gift02_Wall2Gfc1Kernel`、`Gift40_ChcFixedPointAndAssumeGuarantee`、`Gift54_Wall2Rust0AndEvidenceLattice`、`Gift63_Hop4_MachineWall2ParetoAndFullChain` |
 
-### 4.2 `AxiomCheck` 审计不变量与重型容器执行命令
+### 4.2 `AxiomCheck` 审计不变量与全量工具链实机回归命令
 
 [`proofs/lean4/Audit/AxiomCheck.lean`](../../proofs/lean4/Audit/AxiomCheck.lean) 通过 `Gift.Audit.auditEnvironment` 遍历 `Gift` 根命名空间下全部声明，强制检查三项不变量：零自定义 `axiom`、零 `unsafe` 定义、传递公理集合严格受限于 `[propext, Classical.choice, Quot.sound]`；同时以 `#print axioms` 显式输出 `Gift48`、`Gift58`、`Gift.Pareto`、`Gift.Hop1`–`Gift.Hop4` 与 `Gift.Grand16Cell` 主定理公理依赖。
 
 - [x] **静态零逃逸扫描**：`bash scripts/verify_lean_zero_sorry.sh`（无 `lake` 静态模式）与 `python3 scripts/check_pareto_16cell.py` 均确认 `0 sorry, 0 sorryAx, 0 admit, 0 unsafe, 0 custom axiom`。
-- [ ] **待重型容器实机执行 `lake build` 与 `AxiomCheck`**（与 [`scripts/verify_lean_zero_sorry.sh`](../../scripts/verify_lean_zero_sorry.sh) 对齐）：
+- [ ] **全量工具链实机回归 `lake build` 与 `AxiomCheck`**（与 [`scripts/verify_lean_zero_sorry.sh`](../../scripts/verify_lean_zero_sorry.sh) 对齐）：
 
 ```bash
 REQUIRE_LAKE=1 bash scripts/verify_lean_zero_sorry.sh
@@ -180,7 +180,7 @@ cd proofs/lean4 && lake build && lake exe axiom-check
 | 10 | `crates/gift-client-wasm` | 共享 Wasm 客户端校验器（独立 `gift-wasm-client` 档位，`< 16 KiB` 体积门禁） |
 | 11 | `crates/gift-verifier` | 最小 TCB Wall 2 核验器（Rust-0 AST + 16 KiB 栈界 + `GFC1 v2` 证书） |
 
-- [ ] **待重型容器实机执行工作区编译与全量测试**（对齐 [`.github/workflows/rust-lean-ci.yml`](../../.github/workflows/rust-lean-ci.yml)）：
+- [ ] **全量工具链实机回归工作区编译与全量测试**（对齐 [`.github/workflows/rust-lean-ci.yml`](../../.github/workflows/rust-lean-ci.yml)）：
 
 ```bash
 cargo check --workspace --all-targets --locked
@@ -194,7 +194,7 @@ cargo run -p gift-cli --bin giftc --locked -- docs-sync --verify-ssot .
 
 ## 6. 目标五：4 项静态 Python CI 门禁 + `examples/` P-1 门禁
 
-仓库 `scripts/` 目录维护 5 项零外部依赖（仅依赖 Python 3.8+ 标准库）的静态门禁脚本，可在不触发 Rust 或 Lean 编译的前提下独立拦截结构与语法漂移（`[x]` 均已在本轮静态完成）：
+仓库 `scripts/` 目录维护 5 项零外部依赖（仅依赖 Python 3.8+ 标准库）的静态门禁脚本，可在不触发 Rust 或 Lean 编译的前提下独立拦截结构与语法漂移（`[x]` 均已通过静态门禁验证）：
 
 | 序号 | 门禁脚本 | 核查对象与核心断言 | 执行命令 | 状态 |
 | :---: | :--- | :--- | :--- | :---: |

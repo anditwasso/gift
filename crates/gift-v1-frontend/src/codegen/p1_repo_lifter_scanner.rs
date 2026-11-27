@@ -21,6 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,17 @@ const IGNORED_DIRS: &[&str] = &[
     "dist",
     "build",
 ];
+
+/// Maximum directory nesting depth scanned on disk.
+pub const MAX_SCAN_DEPTH: usize = 32;
+/// Maximum size in bytes of a single scanned source file (2 MiB).
+pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+/// Maximum cumulative bytes read across all files in a single disk scan (128 MiB).
+pub const MAX_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
+/// Maximum number of source files collected during a single disk scan.
+pub const MAX_FILES: usize = 10_000;
+/// Number of leading bytes inspected for NUL bytes to skip binary files (8 KiB).
+const BINARY_SNIFF_BYTES: usize = 8 * 1024;
 
 /// Supported foreign source languages for external repository lifting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -179,15 +191,17 @@ pub fn scan_source_tree(root_label: &str, files: &BTreeMap<String, String>) -> R
 /// Recursively scans a directory on disk, skipping build/vendor/VCS folders, and
 /// returns a deterministic `RepoScanReport`.
 pub fn scan_directory_on_disk(dir: &Path) -> Result<RepoScanReport, String> {
-    if !dir.exists() {
-        return Err(format!("scan root does not exist: {}", dir.display()));
+    let root_meta = fs::symlink_metadata(dir)
+        .map_err(|err| format!("scan root does not exist or cannot be inspected: {}: {err}", dir.display()))?;
+    if root_meta.file_type().is_symlink() {
+        return Err(format!("scan root must not be a symlink: {}", dir.display()));
     }
-    if !dir.is_dir() {
+    if !root_meta.file_type().is_dir() {
         return Err(format!("scan root is not a directory: {}", dir.display()));
     }
 
     let mut files: BTreeMap<String, String> = BTreeMap::new();
-    collect_disk_files(dir, dir, &mut files)?;
+    collect_disk_files(dir, &mut files)?;
 
     let root_label = dir
         .file_name()
@@ -300,53 +314,143 @@ pub fn render_scan_markdown(report: &RepoScanReport) -> String {
 
 fn collect_disk_files(
     root: &Path,
-    current: &Path,
     out: &mut BTreeMap<String, String>,
 ) -> Result<(), String> {
-    let entries = fs::read_dir(current)
-        .map_err(|err| format!("failed to read directory {}: {err}", current.display()))?;
-
-    let mut sorted_paths: BTreeSet<PathBuf> = BTreeSet::new();
-    for entry_res in entries {
-        let entry = entry_res
-            .map_err(|err| format!("failed to read entry in {}: {err}", current.display()))?;
-        sorted_paths.insert(entry.path());
+    let root_meta = fs::symlink_metadata(root)
+        .map_err(|err| format!("failed to stat root {}: {err}", root.display()))?;
+    if root_meta.file_type().is_symlink() {
+        return Err(format!("scan root must not be a symlink: {}", root.display()));
+    }
+    if !root_meta.file_type().is_dir() {
+        return Err(format!("scan root is not a directory: {}", root.display()));
     }
 
-    for path in sorted_paths {
-        let meta = fs::symlink_metadata(&path)
-            .map_err(|err| format!("failed to stat {}: {err}", path.display()))?;
-        let file_type = meta.file_type();
-        if file_type.is_symlink() {
+    let mut worklist: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
+    let mut total_bytes: u64 = 0;
+    let mut collected_files: usize = 0;
+
+    while let Some((current, depth)) = worklist.pop() {
+        if depth > MAX_SCAN_DEPTH || collected_files >= MAX_FILES {
             continue;
         }
-        if file_type.is_dir() {
-            let dir_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            if is_ignored_dir_name(dir_name) {
+
+        let entries = fs::read_dir(&current)
+            .map_err(|err| format!("failed to read directory {}: {err}", current.display()))?;
+
+        let mut sorted_paths: BTreeSet<PathBuf> = BTreeSet::new();
+        for entry_res in entries {
+            let entry = entry_res
+                .map_err(|err| format!("failed to read entry in {}: {err}", current.display()))?;
+            sorted_paths.insert(entry.path());
+        }
+
+        let mut child_dirs: Vec<PathBuf> = Vec::new();
+
+        for path in sorted_paths {
+            let meta = fs::symlink_metadata(&path)
+                .map_err(|err| format!("failed to stat {}: {err}", path.display()))?;
+            let file_type = meta.file_type();
+            if file_type.is_symlink() {
                 continue;
             }
-            collect_disk_files(root, &path, out)?;
-        } else if file_type.is_file() {
-            let rel = path
-                .strip_prefix(root)
-                .map_err(|err| format!("failed to compute relative path for {}: {err}", path.display()))?;
-            let rel_str = normalize_rel_path(&rel.to_string_lossy());
-            if rel_str.is_empty() || should_skip_path(&rel_str) {
-                continue;
+            if file_type.is_dir() {
+                if depth >= MAX_SCAN_DEPTH {
+                    continue;
+                }
+                let dir_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                if is_ignored_dir_name(dir_name) {
+                    continue;
+                }
+                child_dirs.push(path);
+            } else if file_type.is_file() {
+                if collected_files >= MAX_FILES {
+                    break;
+                }
+                let rel = path
+                    .strip_prefix(root)
+                    .map_err(|err| format!("failed to compute relative path for {}: {err}", path.display()))?;
+                let rel_str = normalize_rel_path(&rel.to_string_lossy());
+                if rel_str.is_empty() || should_skip_path(&rel_str) {
+                    continue;
+                }
+                if detect_language(&rel_str).is_some() {
+                    if meta.len() > MAX_FILE_BYTES {
+                        continue;
+                    }
+                    if total_bytes.saturating_add(meta.len()) > MAX_TOTAL_BYTES {
+                        continue;
+                    }
+                    let file = fs::File::open(&path)
+                        .map_err(|err| format!("failed to open file {}: {err}", path.display()))?;
+                    let mut limited = file.take(MAX_FILE_BYTES + 1);
+                    let mut bytes: Vec<u8> = Vec::new();
+                    limited
+                        .read_to_end(&mut bytes)
+                        .map_err(|err| format!("failed to read file {}: {err}", path.display()))?;
+                    if bytes.len() as u64 > MAX_FILE_BYTES {
+                        continue;
+                    }
+                    if total_bytes.saturating_add(bytes.len() as u64) > MAX_TOTAL_BYTES {
+                        continue;
+                    }
+                    let sniff_len = bytes.len().min(BINARY_SNIFF_BYTES);
+                    if bytes[..sniff_len].contains(&0) {
+                        continue;
+                    }
+                    total_bytes = total_bytes.saturating_add(bytes.len() as u64);
+                    collected_files += 1;
+                    let content = String::from_utf8_lossy(&bytes).into_owned();
+                    out.insert(rel_str, content);
+                }
             }
-            if detect_language(&rel_str).is_some() {
-                let bytes = fs::read(&path)
-                    .map_err(|err| format!("failed to read file {}: {err}", path.display()))?;
-                let content = String::from_utf8_lossy(&bytes).into_owned();
-                out.insert(rel_str, content);
-            }
+        }
+
+        if collected_files >= MAX_FILES {
+            break;
+        }
+        for dir_path in child_dirs.into_iter().rev() {
+            worklist.push((dir_path, depth + 1));
         }
     }
 
     Ok(())
 }
 
+/// Validates that `rel` is a safe relative path free of CWE-22 traversal
+/// (`..`), leading `/` or `\`, Windows drive prefixes, and NUL bytes.
+#[must_use]
+pub fn is_safe_rel_path(rel: &str) -> bool {
+    if rel.is_empty() || rel.as_bytes().contains(&0) {
+        return false;
+    }
+    if rel.starts_with('/') || rel.starts_with('\\') {
+        return false;
+    }
+    let raw_bytes = rel.as_bytes();
+    if raw_bytes.len() >= 2 && raw_bytes[0].is_ascii_alphabetic() && raw_bytes[1] == b':' {
+        return false;
+    }
+    let mut has_real_segment = false;
+    for seg in rel.split(['/', '\\']) {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            return false;
+        }
+        let seg_bytes = seg.as_bytes();
+        if seg_bytes.len() >= 2 && seg_bytes[0].is_ascii_alphabetic() && seg_bytes[1] == b':' {
+            return false;
+        }
+        has_real_segment = true;
+    }
+    has_real_segment
+}
+
 fn normalize_rel_path(raw: &str) -> String {
+    if !is_safe_rel_path(raw) {
+        return String::new();
+    }
     let replaced = raw.replace('\\', "/");
     let mut parts: Vec<&str> = Vec::new();
     for seg in replaced.split('/') {
@@ -1997,5 +2101,57 @@ def load_driver(path: str):
             r1.migration_order,
             vec!["src/alpha.rs".to_owned(), "src/beta.rs".to_owned()]
         );
+    }
+
+    #[test]
+    fn test_cwe22_path_traversal_rejected() {
+        assert!(!is_safe_rel_path("../../../pwn.rs"));
+        assert!(!is_safe_rel_path("..\\..\\..\\pwn.rs"));
+        assert!(normalize_rel_path("../../../pwn.rs").is_empty());
+        assert!(normalize_rel_path("..\\..\\..\\pwn.rs").is_empty());
+
+        assert!(!is_safe_rel_path("/etc/passwd"));
+        assert!(!is_safe_rel_path("\\windows\\system32\\pwn.rs"));
+        assert!(!is_safe_rel_path(&format!("{}:\\pwn.rs", 'C')));
+        assert!(!is_safe_rel_path(&format!("{}:/pwn.rs", 'C')));
+        assert!(!is_safe_rel_path("src/../../pwn.rs"));
+        assert!(!is_safe_rel_path("src/foo\0.rs"));
+        assert!(!is_safe_rel_path(""));
+        assert!(!is_safe_rel_path("."));
+
+        assert!(is_safe_rel_path("src/lib.rs"));
+        assert!(is_safe_rel_path("./src/lib.rs"));
+        assert_eq!(normalize_rel_path("./src\\mod\\a.rs"), "src/mod/a.rs");
+
+        let mut files: BTreeMap<String, String> = BTreeMap::new();
+        files.insert("../../../pwn.rs".to_owned(), "pub fn pwn() {}".to_owned());
+        files.insert("..\\..\\..\\pwn.rs".to_owned(), "pub fn pwn2() {}".to_owned());
+        files.insert("src/safe.rs".to_owned(), "pub fn ok(x: i32) -> i32 { x }".to_owned());
+        let report = scan_source_tree("traversal-test", &files);
+        assert_eq!(report.total_files, 1);
+        assert_eq!(report.units[0].rel_path, "src/safe.rs");
+    }
+
+    #[test]
+    fn test_disk_scan_skips_binary_nul_files() {
+        let tmp_root = std::env::temp_dir().join(format!(
+            "gift_lifter_scanner_bin_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp_root);
+        fs::create_dir_all(tmp_root.join("src")).expect("create src dir");
+        fs::write(
+            tmp_root.join("src/good.rs"),
+            "pub fn add(a: i32, b: i32) -> i32 { a + b }\n",
+        )
+        .expect("write good.rs");
+        fs::write(tmp_root.join("src/binary.rs"), b"pub fn bad() {}\0\x01\x02")
+            .expect("write binary.rs");
+
+        let report = scan_directory_on_disk(&tmp_root).expect("scan disk dir");
+        let _ = fs::remove_dir_all(&tmp_root);
+
+        assert_eq!(report.total_files, 1);
+        assert_eq!(report.units[0].rel_path, "src/good.rs");
     }
 }

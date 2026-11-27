@@ -4,25 +4,24 @@
 - Global (16): `type` `fn` `port` `unit` `bind` `always` `keep` `never` `when` `else` `check` `match` `for` `decide` `true` `false`
 - Contextual (4): `in` `by` `within` `round`
 - Loop-domain (2): `break` `continue`
-- Roles: `type` records/ADTs/entities; `unit` dimensions/currency; `fn` funcs/methods/port ops; `port` Zone C boundaries; `decide("reason")` expr hole (blocks `Proven`); `bind` explicit import (`bind a.b`) and immutable local binding (`bind x = e`).
+- Roles: `type` records/ADTs/entities; `unit` physical/domain dimensions; `fn` funcs/methods/port ops; `port` Zone C boundaries; `decide("reason")` expr hole (blocks `Proven`); `bind` explicit import (`bind a.b`) and immutable local binding (`bind x = e`).
 - Default Prelude: `Untrusted`, `Outcome`, `Option`, `Decimal`, `HalfEven` (no redundant imports).
 - Syntax: `{...}` blocks; `always`/`keep`/`never expr` inside `type` blocks (no `{}`, optional `by Path`); `check c else .Variant` or `else { ... }`; `T(..base, k: v)` update and `..` pattern ellipsis; `m[i, j]` multi-dim index; `<-`/`+=`/`-=` state transition; `|>` pipe; `?` propagate; `for pat in xs` / `for cond by rank`; `DecLit` only (no raw float); durations `ns|us|ms|s|min|h`; `_name` private.
 - Forbidden: `;` `?.` `@` `/*` `pub` `let` `var` `if` `while` `decreases` `with_lease` `return` `as`.
 
 ```gift
-unit USD
-type Vault(buyer: USD, seller: USD) {
-  always buyer >= 0USD && seller >= 0USD
-  keep buyer + seller == old(buyer) + old(seller) by Noether
+unit Millis
+type Watchdog(elapsed: Millis, limit: Millis) {
+  always elapsed >= 0Millis && elapsed <= limit
+  keep limit == old(limit) by Monotone
 }
-port Ledger(amt: USD) -> Outcome<(), Text> within 3s
-fn settle(v: Vault, amt: USD) -> Outcome<Vault, Err> {
-  check 0USD < amt && amt <= v.buyer else .BadAmt
-  bind fee = round(amt / 100, HalfEven)
-  v.buyer -= amt
-  v.seller += amt - fee
+port TelemetrySink(msg: Text) -> Outcome<(), Text> within 3s
+fn tick(w: Watchdog, dt: Millis) -> Outcome<Watchdog, Err> {
+  check 0Millis < dt && w.elapsed + dt <= w.limit else .Timeout
+  bind avg = round((w.elapsed + dt) / 2, HalfEven)
+  w.elapsed += dt
   for i in 0..2 { when i == 1 { break } }
-  Ok(Vault(..v, buyer: v.buyer))
+  .Ok(Watchdog(..w, elapsed: w.elapsed))
 }
 ```
 
@@ -33,7 +32,7 @@ fn settle(v: Vault, amt: USD) -> Outcome<Vault, Err> {
 
 ## Canonical Entries & Gates
 - Spec SSOT: `docs/spec/00_CONSTITUTION_AND_NUMBERS.md`, `docs/spec/ref/tokens.json`, `docs/spec/ref/grammar.ebnf`, `docs/spec/M1..M6`
-- AI cookbook & guides: `docs/guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md`, `docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`, `docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md`
+- AI cookbook & guides: `docs/guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md`, `docs/guides/EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md`, `docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`, `docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md`
 - Decisions: `docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md`, `docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md`
 - Metrics & proofs: `docs/generated/SSOT_METRICS_SNAPSHOT.md`, `proofs/THEOREM_INDEX.md` (7-domain acyclic Lean 4 suite, 0 sorry)
 - Repair & CI: `giftc check --json`, `scripts/check_ssot.py`, `scripts/check_ll1_grammar.py`, `scripts/check_pareto_16cell.py`

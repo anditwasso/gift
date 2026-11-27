@@ -4,7 +4,7 @@
 - **遵循标准**：POSIX.1-2017 Utility Conventions、RFC 2119 / RFC 8174、SARIF 2.1.0、JSON-RPC 2.0 / LSP 3.17
 - **适用二进制**：`giftc`（构建自 `crates/gift-cli`，版本 `giftc 0.1.0 (Pure Unified Gift v1.0)`）
 - **里程碑对齐**：单主干硬化基线–74（v2.0 ISO/IEC/IEEE 42010 SSOT 深度融合基线）（Phase D 收敛、深度硬化阶段 深度加固、泛型与多模块硬化阶段 全宇宙组合验证、全生态收敛阶段 全生态跨 Crate 收敛与 全特性交叉验证阶段 全特性交集及可复现验证）
-- **覆盖范围**：全部 **43 个 `giftc` 子命令入口**（`check`、`run`、`build`、`verify`、`doctor`、`fmt`、`doc`、`test`、`workspace`、`repro`、`project`、`bindgen`、`docs-sync`、`lsp`、`spine`、`fuzz`、`audit`、`multitarget`、`dst`、`hygiene`、`self-host`、`perf`、`nostd-check`、`cross-crate`、`bitwidth`、`pareto`、`migrate`、`smt-verify`、`pkg-resolve`、`dst-1000`、`eval-50`、`p1-canonical`、`compose-root`、`emit-targets`、`replay`、`p1-atlas`、`lift`、`dev-fast`、`test-doc`、`fix-edition`、`ai-skeleton`、`mutation-gate`、`eject-workspace`）
+- **覆盖范围**：全部 **47 个 `giftc` 子命令入口**（`check`、`run`、`build`、`verify`、`doctor`、`fmt`、`doc`、`test`、`workspace`、`repro`、`project`、`bindgen`、`docs-sync`、`lsp`、`spine`、`fuzz`、`audit`、`multitarget`、`dst`、`hygiene`、`self-host`、`perf`、`nostd-check`、`cross-crate`、`bitwidth`、`pareto`、`migrate`、`smt-verify`、`pkg-resolve`、`dst-1000`、`eval-50`、`p1-canonical`、`compose-root`、`emit-targets`、`replay`、`p1-atlas`、`lift`、`dev-fast`、`test-doc`、`fix-edition`、`ai-skeleton`、`mutation-gate`、`eject-workspace`、`lift-repo`、`compare-repo`、`remap-trace`、`smt-check`）
 
 ---
 
@@ -37,7 +37,7 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 
 ---
 
-## 2. 43 子命令总览矩阵（含 `workspace` 双模式共 44 项）
+## 2. 47 子命令总览矩阵（含 `workspace` 双模式共 48 项）
 
 | # | 子命令 | 简要职责 | 阶段 / 实现状态 | 默认输出格式 / 目录 |
 | :-: | :--- | :--- | :--- | :--- |
@@ -69,22 +69,26 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 | 26 | `bitwidth` | 基于不变式推导最小精确 Rust 位宽（`u8..i128`）并以活体 `rustc -O3 -D warnings` 实测 `size_of` | P-1 位宽综合（`audit_ops_cmds.rs` 已实装） | `stdout` 位宽核验 JSON |
 | 27 | `pareto` | 运行 P-1 22 关键字前端闭环与位宽帕累托支配校验 | P-1 帕累托门禁（`audit_ops_cmds.rs` 已实装） | `stdout` 帕累托报告 JSON |
 | 28 | `migrate` | 以规范 P-1 CST 校验源码并输出单花括号规范排版结果 | P-1 迁移工具（`main.rs` 已实装） | `stdout` 规范化 `.gift` 源码 |
-| 29 | `smt-verify` | 离线 SMT 求解（Z3/cvc5 + 内存回退）、MARCO MUS 提取与 Alethe→`GFC1` 证明帧核验 | Wave Q/R（`wave_qr_cmds.rs` 已实装） | 文本 / `--json` `SmtVerifySummary` |
-| 30 | `pkg-resolve` | 校验 `gift.lock` v2 完整性、PubGrub 菱形依赖隔离解析与 Zero-RCE 构建沙箱审计 | Wave Q/R（`wave_qr_cmds.rs` 已实装） | 文本 / `--json` `PkgResolveSummary` |
-| 31 | `dst-1000` | 运行 1,000 种子确定性故障注入仿真套件（`dst_1000_harness`） | Wave Q/R（`wave_qr_cmds.rs` 已实装） | 文本 / `--json` DST 仿真报告 |
-| 32 | `eval-50` | 读取并校验 50 题 Gift-Eval-50 基准清单与领域/分区/证据分层配额 | Wave Q/R（`wave_qr_cmds.rs` 已实装） | 文本 / `--json` `Eval50Summary` |
-| 33 | `p1-canonical` | 以规范 P-1 前端执行词法/CST/HIR/MIR/Wall 2 端到端检查与结构化诊断 | Wave Q/R（`wave_qr_cmds.rs` 已实装） | 文本 / `--json` `P1CanonicalSummary` |
-| 34 | `compose-root` | 校验 `gift.toml` 端口一致性并生成 `.gift-build/Cargo.toml` 与 `src/host_bind.rs` | Wave V（`wave_v_cmds.rs` 已实装） | 默认目录 `.gift-build/` + 文本 / `--json` |
-| 35 | `emit-targets` | 单趟发射 P-1 `#![no_std]`、Wasm `.wit`/宿主胶水及 TypeScript/Python/Go SDK | Wave V（`wave_v_cmds.rs` 已实装） | 可选 `--out <dir>` + 文本 / `--json` |
-| 36 | `replay` | 加载并确定性回退/重放 `GFTREC01` 生产轨迹并核验 SHA-256/FNV-1a 状态摘要 | Wave V（`wave_v_cmds.rs` 已实装） | 文本 / `--json` `ReplaySummary` |
-| 37 | `p1-atlas` | 将 P-1 源码投影为 24 张工程图（SVG）与自包含 HTML5 Engineering Atlas | Wave V（`wave_v_cmds.rs` 已实装） | 可选 `--out <dir>` + 文本 / `--json` |
-| 38 | `lift` | 将既有 Rust/SQL/OpenAPI/Protobuf 契约提升为 ADR-074 Gift 骨架源码 | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` Gift 骨架源码 |
-| 39 | `dev-fast` | 生成 `<50ms` Cranelift + `mold`/`lld` 快速链接器 Cargo 开发配置 | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` 配置 JSON |
-| 40 | `test-doc` | 从 `.gift` `///` 文档注释或 `.md` 围栏代码块提取可执行文档测试 | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` 文档测试块 JSON |
-| 41 | `fix-edition` | 基于无损 CST 执行跨版本（`2026`/`2029`/`2032`）幂等源码迁移 | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` 迁移报告 JSON |
-| 42 | `ai-skeleton` | 生成受 `--max-tokens` 约束的 AI 符号与契约骨架摘要 | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` 符号骨架 JSON |
-| 43 | `mutation-gate` | 输出并评估 TCB 针对性变异测试门禁策略（85% 击杀率下限） | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` 变异门禁策略 JSON |
-| 44 | `eject-workspace` | 生成零供应商锁定的三区无环 Rust 2024 Cargo 工作区（`core_domain`/`app_workflow`/`host_runtime`） | Wave Z / 三区可弹射工作区（`wave_z_cmds.rs` 已实装） | 可选 `--out <dir>` + `stdout` 摘要 JSON |
+| 29 | `smt-verify` | 离线 SMT 求解（Z3/cvc5 + 内存回退）、MARCO MUS 提取与 Alethe→`GFC1` 证明帧核验 | 形式验证与包管理（已实装） | 文本 / `--json` `SmtVerifySummary` |
+| 30 | `pkg-resolve` | 校验 `gift.lock` v2 完整性、PubGrub 菱形依赖隔离解析与 Zero-RCE 构建沙箱审计 | 形式验证与包管理（已实装） | 文本 / `--json` `PkgResolveSummary` |
+| 31 | `dst-1000` | 运行 1,000 种子确定性故障注入仿真套件（`dst_1000_harness`） | 形式验证与包管理（已实装） | 文本 / `--json` DST 仿真报告 |
+| 32 | `eval-50` | 读取并校验 50 题 Gift-Eval-50 基准清单与领域/分区/证据分层配额 | 形式验证与包管理（已实装） | 文本 / `--json` `Eval50Summary` |
+| 33 | `p1-canonical` | 以规范 P-1 前端执行词法/CST/HIR/MIR/Wall 2 端到端检查与结构化诊断 | 形式验证与包管理（已实装） | 文本 / `--json` `P1CanonicalSummary` |
+| 34 | `compose-root` | 校验 `gift.toml` 端口一致性并生成 `.gift-build/Cargo.toml` 与 `src/host_bind.rs` | 产物投影与回放（已实装） | 默认目录 `.gift-build/` + 文本 / `--json` |
+| 35 | `emit-targets` | 单趟发射 P-1 `#![no_std]`、Wasm `.wit`/宿主胶水及 TypeScript/Python/Go SDK | 产物投影与回放（已实装） | 可选 `--out <dir>` + 文本 / `--json` |
+| 36 | `replay` | 加载并确定性回退/重放 `GFTREC01` 生产轨迹并核验 SHA-256/FNV-1a 状态摘要 | 产物投影与回放（已实装） | 文本 / `--json` `ReplaySummary` |
+| 37 | `p1-atlas` | 将 P-1 源码投影为 24 张工程图（SVG）与自包含 HTML5 Engineering Atlas | 产物投影与回放（已实装） | 可选 `--out <dir>` + 文本 / `--json` |
+| 38 | `lift` | 将既有 Rust/SQL/OpenAPI/Protobuf 契约提升为 ADR-074 Gift 骨架源码 | 生态提升与运维（已实装） | `stdout` Gift 骨架源码 |
+| 39 | `dev-fast` | 生成 `<50ms` Cranelift + `mold`/`lld` 快速链接器 Cargo 开发配置 | 生态提升与运维（已实装） | `stdout` 配置 JSON |
+| 40 | `test-doc` | 从 `.gift` `///` 文档注释或 `.md` 围栏代码块提取可执行文档测试 | 生态提升与运维（已实装） | `stdout` 文档测试块 JSON |
+| 41 | `fix-edition` | 基于无损 CST 执行跨版本（`2026`/`2029`/`2032`）幂等源码迁移 | 生态提升与运维（已实装） | `stdout` 迁移报告 JSON |
+| 42 | `ai-skeleton` | 生成受 `--max-tokens` 约束的 AI 符号与契约骨架摘要 | 生态提升与运维（已实装） | `stdout` 符号骨架 JSON |
+| 43 | `mutation-gate` | 输出并评估 TCB 针对性变异测试门禁策略（85% 击杀率下限） | 生态提升与运维（已实装） | `stdout` 变异门禁策略 JSON |
+| 44 | `eject-workspace` | 生成零供应商锁定的三区无环 Rust 2024 Cargo 工作区（`core_domain`/`app_workflow`/`host_runtime`） | 生态提升与运维 / 三区可弹射工作区（已实装） | 可选 `--out <dir>` + `stdout` 摘要 JSON |
+| 45 | `lift-repo` | 多语言仓库三区（Zone A/B/C）扫描并将 Zone A/B 单元语义提升为 `.gift` 源码 | 跨仓迁移与验证（已实装） | Markdown / `--json` 扫描报告 + 可选 `--out <dir>` |
+| 46 | `compare-repo` | 评估影子差分验证语料（旧实现 vs Gift Rust-0）并渲染迁移记分卡 | 跨仓迁移与验证（已实装） | Markdown / `--json` 差分记分卡 |
+| 47 | `remap-trace` | 依据双向源映射将 Rust-0 Panic 堆栈或折叠火焰图回映至 `.gift` 源码跨度 | 跨仓迁移与验证（已实装） | `stdout` 回映后堆栈 / 折叠火焰图 |
+| 48 | `smt-check` | 发射标准 SMT-LIB2 查询脚本（`z3`/`cvc5`/`alt-ergo`）或将求解器输出反译为源级反例诊断 | 形式验证与包管理（已实装） | `stdout` SMT-LIB2 脚本或反例 JSON |
 
 > **说明**：`giftc workspace` 根据首个位置参数形态自动分派：当传入 `.toml` 清单文件（如 `giftc workspace gift.toml`）时执行条目 #9 的清单/锁文件校验；当传入子命令 `check`、`build` 或 `run` 时执行条目 #17 的多文件单主干拓扑编译与运行。
 
@@ -1211,6 +1215,66 @@ giftc <COMMAND> [OPTIONS] [ARGS]
   - `--out <dir>`：可选输出目录；提供时按字典序写出全部工作区文件，省略时仅在内存中生成与验证并输出 JSON 摘要。
   - `--effect <name>`：可重复指定激活的 Zone C 效应（如 `clock`、`http`、`db`），自动裁剪宿主依赖。
 - **退出码**：`0`（生成与 DAG 验证通过，向 `stdout` 输出摘要 JSON）、`1`（规范校验、DAG 验证或文件写出失败）、`2`（未知选项或参数错误）。
+
+---
+
+### 3.45 `giftc lift-repo`（多语言仓库三区扫描与语义提升）
+
+调用 `scan_directory_on_disk` 对外部多语言代码仓库（支持 Rust、Go、TypeScript、Python、C/C++）执行三区分类扫描（Zone A 纯核 / Zone B 端口编排 / Zone C 宿主边界）；当指定 `--out <dir>` 时，通过 `lift_source_to_gift` 将全部 Zone A/B 单元语义提升为 `.gift` 源码文件并统计生成的 `decide` 洞数量。
+
+- **用法**：
+  ```bash
+  giftc lift-repo <repo_dir> [--out <dir>] [--json]
+  ```
+- **选项**：
+  - `--out <dir>`：可选输出目录；提供时按原相对路径将 Zone A/B 单元写出为 `.gift` 源文件。
+  - `--json`：以结构化 JSON 输出扫描报告；省略时向 `stdout` 输出 Markdown 报告。
+- **退出码**：`0`（扫描与可选提升完成，或 `-h`/`--help`）、`1`（目录扫描或文件读写失败）、`2`（缺少 `<repo_dir>` 或未知选项）。
+
+---
+
+### 3.46 `giftc compare-repo`（影子差分验证语料评估与记分卡）
+
+读取包含项目名、影子差分用例集与代码度量（LOC、Token 数、分支数）的语料 JSON，调用 `evaluate_shadow_corpus` 核验旧实现与 Gift Rust-0 输出的一致性及静态缺陷拦截情况，并以 Markdown 记分卡或 JSON 格式输出评估结论。
+
+- **用法**：
+  ```bash
+  giftc compare-repo <corpus_json> [--json]
+  ```
+- **选项**：
+  - `--json`：以结构化 JSON 输出差分评估报告；省略时输出 Markdown 记分卡。
+- **退出码**：`0`（`verdict_pass == true`，或 `-h`/`--help`）、`1`（`verdict_pass == false`、文件读取或 JSON 解析失败）、`2`（缺少 `<corpus_json>` 或未知选项）。
+
+---
+
+### 3.47 `giftc remap-trace`（双向源映射堆栈与火焰图回映）
+
+加载 `BidirectionalSourceMap` 双向源映射 JSON 文件，将 Rust-0 运行期 Panic 堆栈（`remap_panic_backtrace`）或性能分析折叠火焰图（`remap_folded_flamegraph`）回映至对应的 `.gift` 源码文件路径与行列跨度。
+
+- **用法**：
+  ```bash
+  giftc remap-trace --map <sourcemap.json> [--flamegraph] <trace_file>
+  ```
+- **选项**：
+  - `--map <sourcemap.json>`：必填，双向源映射 JSON 文件路径。
+  - `--flamegraph`：将 `<trace_file>` 按折叠火焰图格式回映；省略时默认按 Panic 堆栈文本回映。
+- **退出码**：`0`（回映结果输出至 `stdout`，或 `-h`/`--help`）、`1`（文件读取或源映射解析失败）、`2`（缺少 `--map`/`<trace_file>` 或未知选项）。
+
+---
+
+### 3.48 `giftc smt-check`（外部 SMT-LIB2 脚本发射与反例反译）
+
+读取 `SmtQuerySpec` JSON 规范文件，按指定求解器方言（`z3`、`cvc5` 或 `alt-ergo`）调用 `emit_smtlib2_script` 发射标准 SMT-LIB2 查询脚本；若同时传入 `--response <stdout.txt>`，则调用 `translate_smt_response` 将外部求解器标准输出反译为绑定至 `.gift` 源码变量的反例诊断 JSON。
+
+- **用法**：
+  ```bash
+  giftc smt-check --query <spec.json> [--backend <z3|cvc5|alt-ergo>] [--response <stdout.txt>]
+  ```
+- **选项**：
+  - `--query <spec.json>`：必填，`SmtQuerySpec` JSON 文件路径。
+  - `--backend <z3|cvc5|alt-ergo>`：目标 SMT 求解器方言；默认值 `z3`。
+  - `--response <stdout.txt>`：可选，外部求解器标准输出文件；提供时输出源级反例反译 JSON，省略时输出 SMT-LIB2 脚本。
+- **退出码**：`0`（脚本发射或反例反译成功，或 `-h`/`--help`）、`1`（文件读取或 JSON 解析失败）、`2`（缺少 `--query`、不支持的求解器或参数错误）。
 
 ---
 

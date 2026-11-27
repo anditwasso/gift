@@ -1,8 +1,9 @@
 {
   "schema": "gift.ssot-sync-lock/1",
-  "total_specs": 11,
-  "total_lean_modules": 57,
-  "total_theorems": 1393,
+  "version": "0.1.0",
+  "total_specs": 14,
+  "total_lean_modules": 67,
+  "total_theorems": 1794,
   "total_crates": 11,
   "total_gates": 29,
   "total_adrs": 16,

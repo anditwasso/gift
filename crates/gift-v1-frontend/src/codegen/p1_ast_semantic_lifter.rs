@@ -49,6 +49,9 @@ impl SourceDialect {
 /// A conservative typed hole emitted for an unverified or impure source construct.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LiftedHole {
+    /// Deterministic content-addressed FNV-1a hex identifier (`H-<hex>`) derived
+    /// from `(module_name, symbol, reason)`, stable across line shifts.
+    pub hole_id: String,
     /// 1-based line number in the input source.
     pub source_line: usize,
     /// Enclosing function, type, or module symbol name.
@@ -149,6 +152,7 @@ enum LiftedStmt {
     Continue,
     Expr(String),
     DecideHole {
+        hole_id: String,
         source_line: usize,
         reason: String,
     },
@@ -192,17 +196,20 @@ impl LiftContext {
     fn record_hole(&mut self, source_line: usize, symbol: &str, reason: &str) -> LiftedStmt {
         let clean_reason = sanitize_hole_reason(reason);
         let clean_symbol = sanitize_gift_ident(symbol);
+        let hole_id = compute_hole_id(&self.module_name, &clean_symbol, &clean_reason);
         self.decide_holes.push(LiftedHole {
+            hole_id: hole_id.clone(),
             source_line,
             symbol: clean_symbol.clone(),
             reason: clean_reason.clone(),
         });
         let risk_entry = format!(
-            "{}:{} [{}]: {}",
-            self.module_name, source_line, clean_symbol, clean_reason
+            "{}:{} [{}] [{}]: {}",
+            self.module_name, source_line, hole_id, clean_symbol, clean_reason
         );
         self.risk_set.insert(risk_entry);
         LiftedStmt::DecideHole {
+            hole_id,
             source_line,
             reason: clean_reason,
         }
@@ -535,6 +542,43 @@ fn strip_python_comment(line: &str) -> String {
     out
 }
 
+/// Returns the index of the closing `'` if `chars[start] == '\''` begins a
+/// genuine character literal (`'x'`, `'\n'`, `'\''`, `'\x7f'`, `'\u{1f600}'`).
+/// Returns `None` for Rust lifetimes (`'a`, `'static`, `'_`) and loop labels.
+fn char_literal_end(chars: &[char], start: usize) -> Option<usize> {
+    if chars.get(start) != Some(&'\'') {
+        return None;
+    }
+    let next = *chars.get(start + 1)?;
+    if next == '\'' {
+        return None;
+    }
+    if next == '\\' {
+        let esc = *chars.get(start + 2)?;
+        if chars.get(start + 3) == Some(&'\'') {
+            return Some(start + 3);
+        }
+        if esc == 'x' || esc == 'u' || esc.is_ascii_digit() {
+            let max_end = (start + 16).min(chars.len());
+            let mut j = start + 3;
+            while j < max_end {
+                if chars[j] == '\'' {
+                    return Some(j);
+                }
+                if chars[j].is_whitespace() {
+                    return None;
+                }
+                j += 1;
+            }
+        }
+        None
+    } else if chars.get(start + 2) == Some(&'\'') {
+        Some(start + 2)
+    } else {
+        None
+    }
+}
+
 fn strip_c_style_comments(line: &str, in_block: &mut bool) -> String {
     let chars: Vec<char> = line.chars().collect();
     let mut out = String::with_capacity(line.len());
@@ -572,7 +616,11 @@ fn strip_c_style_comments(line: &str, in_block: &mut bool) -> String {
         }
 
         if ch == '\'' && !in_double {
-            in_single = !in_single;
+            if in_single {
+                in_single = false;
+            } else if char_literal_end(&chars, i).is_some() {
+                in_single = true;
+            }
             out.push(ch);
             i += 1;
             continue;
@@ -604,26 +652,37 @@ fn strip_c_style_comments(line: &str, in_block: &mut bool) -> String {
 }
 
 fn brace_delta(text: &str) -> isize {
+    let chars: Vec<char> = text.chars().collect();
     let mut delta = 0isize;
     let mut in_single = false;
     let mut in_double = false;
     let mut escaped = false;
+    let mut i = 0usize;
 
-    for ch in text.chars() {
+    while i < chars.len() {
+        let ch = chars[i];
         if escaped {
             escaped = false;
+            i += 1;
             continue;
         }
         if ch == '\\' && (in_single || in_double) {
             escaped = true;
+            i += 1;
             continue;
         }
         if ch == '\'' && !in_double {
-            in_single = !in_single;
+            if in_single {
+                in_single = false;
+            } else if char_literal_end(&chars, i).is_some() {
+                in_single = true;
+            }
+            i += 1;
             continue;
         }
         if ch == '"' && !in_single {
             in_double = !in_double;
+            i += 1;
             continue;
         }
         if !in_single && !in_double {
@@ -633,6 +692,7 @@ fn brace_delta(text: &str) -> isize {
                 delta -= 1;
             }
         }
+        i += 1;
     }
     delta
 }
@@ -1842,12 +1902,74 @@ fn split_c_decl_type_and_name(decl: &str) -> Option<(&str, &str)> {
 // Shared Brace-Language Body Lifter (Rust, Go, TypeScript, C)
 // ============================================================================
 
+fn extract_first_balanced_brace_block(s: &str) -> Option<(&str, &str)> {
+    let chars: Vec<(usize, char)> = s.char_indices().collect();
+    let raw_chars: Vec<char> = chars.iter().map(|&(_, c)| c).collect();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let mut depth = 0usize;
+    let mut open_byte: Option<usize> = None;
+
+    for idx in 0..chars.len() {
+        let (byte_pos, ch) = chars[idx];
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' && (in_single || in_double) {
+            escaped = true;
+            continue;
+        }
+        if ch == '\'' && !in_double {
+            if in_single {
+                in_single = false;
+            } else if char_literal_end(&raw_chars, idx).is_some() {
+                in_single = true;
+            }
+            continue;
+        }
+        if ch == '"' && !in_single {
+            in_double = !in_double;
+            continue;
+        }
+        if !in_single && !in_double {
+            if ch == '{' {
+                if depth == 0 {
+                    open_byte = Some(byte_pos);
+                }
+                depth += 1;
+            } else if ch == '}' && depth > 0 {
+                depth -= 1;
+                if depth == 0 {
+                    let start = open_byte?;
+                    return Some((&s[start + 1..byte_pos], &s[byte_pos + 1..]));
+                }
+            }
+        }
+    }
+    None
+}
+
 fn collect_brace_body_lines(
     lines: &[SourceLine],
     start_idx: usize,
     end_idx: usize,
 ) -> Vec<SourceLine> {
-    if start_idx >= end_idx {
+    if start_idx > end_idx || start_idx >= lines.len() {
+        return Vec::new();
+    }
+    if start_idx == end_idx {
+        if let Some((inner, _)) = extract_first_balanced_brace_block(&lines[start_idx].text) {
+            let trimmed = inner.trim();
+            if !trimmed.is_empty() {
+                return vec![SourceLine {
+                    number: lines[start_idx].number,
+                    indent: lines[start_idx].indent + 4,
+                    text: trimmed.to_owned(),
+                }];
+            }
+        }
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -2021,9 +2143,37 @@ fn lift_brace_if_chain(
     let mut else_branch = Vec::new();
     let mut next_idx = then_end + 1;
 
-    // Check inline `} else {` or `} else if ... {` on `then_end`, or `else` on `then_end + 1`
+    // Check single-line `if ... { ... } else { ... }`, inline `} else {`, or `else` on `then_end + 1`
     let end_text = lines[then_end].text.as_str();
-    if let Some(after_else) = extract_inline_else(end_text) {
+    let inline_single_line_else = if then_end == start_idx {
+        extract_first_balanced_brace_block(header).and_then(|(_, trailing)| {
+            let trimmed = trailing.trim();
+            trimmed.strip_prefix("else").map(str::trim)
+        })
+    } else {
+        None
+    };
+    if let Some(after_else) = inline_single_line_else {
+        if after_else.starts_with("if ") || after_else.starts_with("if(") {
+            let synthetic = vec![SourceLine {
+                number: lines[start_idx].number,
+                indent: lines[start_idx].indent,
+                text: after_else.to_owned(),
+            }];
+            let nested = lift_synthetic_if_chain(&synthetic, symbol, ctx);
+            else_branch.push(nested);
+        } else if let Some((else_inner, _)) = extract_first_balanced_brace_block(after_else) {
+            let trimmed = else_inner.trim();
+            if !trimmed.is_empty() {
+                let else_lines = vec![SourceLine {
+                    number: lines[start_idx].number,
+                    indent: lines[start_idx].indent + 4,
+                    text: trimmed.to_owned(),
+                }];
+                else_branch = lift_brace_body_statements(&else_lines, symbol, ctx);
+            }
+        }
+    } else if let Some(after_else) = extract_inline_else(end_text) {
         if after_else.starts_with("if ") || after_else.starts_with("if(") {
             let synthetic = make_synthetic_if_lines(lines, then_end, after_else);
             let else_end = find_matching_brace_block(lines, then_end);
@@ -2497,9 +2647,10 @@ fn emit_gift_module(ctx: &LiftContext) -> String {
         }
 
         if func.body.is_empty() {
+            let hole_id = compute_hole_id(&ctx.module_name, &func.name, "empty function body");
             let _ = writeln!(
                 out,
-                "  decide(\"LIFT-HOLE [{}:1]: empty function body\")",
+                "  decide(\"LIFT-HOLE [{}:1]: [{hole_id}] empty function body\")",
                 ctx.module_name
             );
         } else {
@@ -2561,16 +2712,37 @@ fn emit_stmts(stmts: &[LiftedStmt], depth: usize, module_name: &str, out: &mut S
                 }
             }
             LiftedStmt::DecideHole {
+                hole_id,
                 source_line,
                 reason,
             } => {
                 let _ = writeln!(
                     out,
-                    "{indent}decide(\"LIFT-HOLE [{module_name}:{source_line}]: {reason}\")"
+                    "{indent}decide(\"LIFT-HOLE [{module_name}:{source_line}]: [{hole_id}] {reason}\")"
                 );
             }
         }
     }
+}
+
+// ============================================================================
+// Content-Addressed Hole Identity (FNV-1a 64-bit)
+// ============================================================================
+
+const FNV1A_64_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV1A_64_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+fn compute_hole_id(module_name: &str, symbol: &str, reason: &str) -> String {
+    let mut hash = FNV1A_64_OFFSET_BASIS;
+    for part in [module_name.as_bytes(), symbol.as_bytes(), reason.as_bytes()] {
+        for &byte in part {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(FNV1A_64_PRIME);
+        }
+        hash ^= 0x1f_u64;
+        hash = hash.wrapping_mul(FNV1A_64_PRIME);
+    }
+    format!("H-{hash:016x}")
 }
 
 // ============================================================================
@@ -3227,5 +3399,44 @@ pub fn check_spec(spec: Spec, mut_flag: bool) -> bool {
         assert_eq!(find_forbidden_keyword(&first.gift_source), None);
         assert!(first.gift_source.contains("on_val: Bool"));
         assert!(first.gift_source.contains("design_val: Int"));
+    }
+
+    #[test]
+    fn test_rust_lifetime_no_corruption() {
+        let single_line = "fn parse<'a>(buf: &'a str) -> i32 { if buf.len() > 0 { 1 } else { 0 } }";
+        let out = lift_source_to_gift("lifetime_parser", SourceDialect::Rust, single_line);
+        assert_eq!(out.lifted_functions, 1);
+        assert!(out.decide_holes.is_empty());
+        assert!(out.gift_source.contains("fn parse(buf: Text) -> Int"));
+        assert!(out.gift_source.contains("when buf.len() > 0"));
+        assert_eq!(find_forbidden_keyword(&out.gift_source), None);
+
+        // Odd number of lifetimes on one line plus genuine char literals (`'{'`, `'\n'`, `'\''`)
+        let mut in_block = false;
+        let stripped = strip_c_style_comments(
+            r"fn f<'a>(a: &'a str, b: &'static str) -> char { let c = '{'; '\n' } // comment",
+            &mut in_block,
+        );
+        assert!(!stripped.contains("comment"));
+        assert_eq!(brace_delta("fn f<'a>(a: &'a str, b: &'static str) -> char {"), 1);
+        assert_eq!(brace_delta(r"let c = '{'; let d = '\''; let e = '\n';"), 0);
+    }
+
+    #[test]
+    fn test_hole_id_stable_across_line_shifts() {
+        let src_a = "pub fn probe(x: i32) -> i32 {\n    unsafe { x }\n}\n";
+        let src_b = "\n\n\n\npub fn probe(x: i32) -> i32 {\n    unsafe { x }\n}\n";
+
+        let out_a = lift_source_to_gift("probe_mod", SourceDialect::Rust, src_a);
+        let out_b = lift_source_to_gift("probe_mod", SourceDialect::Rust, src_b);
+
+        assert_eq!(out_a.decide_holes.len(), 1);
+        assert_eq!(out_b.decide_holes.len(), 1);
+        assert_ne!(out_a.decide_holes[0].source_line, out_b.decide_holes[0].source_line);
+        assert!(out_a.decide_holes[0].hole_id.starts_with("H-"));
+        assert_eq!(out_a.decide_holes[0].hole_id.len(), 18);
+        assert_eq!(out_a.decide_holes[0].hole_id, out_b.decide_holes[0].hole_id);
+        assert!(out_a.gift_source.contains(&out_a.decide_holes[0].hole_id));
+        assert!(out_b.gift_source.contains(&out_b.decide_holes[0].hole_id));
     }
 }

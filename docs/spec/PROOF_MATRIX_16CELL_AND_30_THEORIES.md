@@ -34,29 +34,29 @@ covers_goals: []
 
 ## 2. 4 跳 × 4 公理 = 16 格证明矩阵（`G-01`–`G-20`）
 
-主链：$I \xrightarrow{f_1} S \xrightarrow{f_2} T \xrightarrow{f_3} C \xrightarrow{f_4} M$ × `{唯一性, 健全性, 完备性, 最优性}`。本矩阵与 P-1 零重载 22 关键字自举拐点（`16+4+2`）、8 轴 `O1..O8` 全局目标向量及统一 Wall 2 TCB（`crates/gift-verifier/`）100% 对齐，将 16 格核心证明单元（`G-01`–`G-16`）与 4 项元闭环（`G-17`–`G-20`）映射至具体 **Lean 4 全链证明模块（`Gift01`–`Gift64`）** 及 **无限空间全称不可能性下界帕累托框架（`Gift59`–`Gift64` + `Gift41`/`Gift42`）**。
+主链：$I \xrightarrow{f_1} S \xrightarrow{f_2} T \xrightarrow{f_3} C \xrightarrow{f_4} M$ × `{唯一性, 健全性, 完备性, 最优性}`。本矩阵与 P-1 零重载 22 关键字自举拐点（`16+4+2`）、8 轴 `O1..O8` 全局目标向量及统一 Wall 2 TCB（`crates/gift-verifier/`）100% 对齐，将 16 格核心证明单元（`G-01`–`G-16`）与 4 项元闭环（`G-17`–`G-20`）映射至具体 **Lean 4 全链证明模块（`Gift01`–`Gift67`，共 67 个叶模块 / 1,794 条定理，0 `sorry`）** 及 **无限空间全称不可能性下界帕累托框架（`Gift59`–`Gift67` + `Gift41`/`Gift42`）**。
 
-| 编号 | 坐标（跳 × 公理） | 形式化证明义务 | Lean 4 全链证明模块（`Gift01`–`Gift64`） | 全称不可能性下界与帕累托映射（`Gift59`–`Gift64` + `Gift41`/`Gift42`） | 归属规范（主 / 协） |
+| 编号 | 坐标（跳 × 公理） | 形式化证明义务 | Lean 4 全链证明模块（`Gift01`–`Gift67`） | 全称不可能性下界与帕累托映射（`Gift59`–`Gift67` + `Gift41`/`Gift42`） | 归属规范（主 / 协） |
 | :---: | :--- | :--- | :--- | :--- | :--- |
 | **`G-01`** | 第 1 跳 ($I \to S$) × 唯一性 | 0 冲突 LL(1) `FIRST`/`FOLLOW` 唯一分派（`scripts/check_ll1_grammar.py`）；Pratt 优先级与无损 CST/`fmt` 往返 | `Gift14`、`Gift12`、`Gift51`、`Gift56`、`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain` | `Gift60`（`hop1_g01_ll1_unique`；锚定 $k \ge 1$ LL(1) 前瞻下界与 `O3`）· `Gift59` · `Gift64` | `SPEC-M2`（主）· `SPEC-M1` |
 | **`G-02`** | 第 1 跳 ($I \to S$) × 健全性 | P-1 零重载 `16+4+2` 表层展开保持静态绑定、严格 `LValue` 跃迁限定、库级线性租约与 `Never` 早退 | `Gift49_OmegaElaborationSoundness`、`Gift16`、`Gift14`、`Gift58`、`Gift60` | `Gift60`（`hop1_g02_elab_sound`；P-1 零语义重载最小表层失真界与 `O1`/`O3`）· `Gift59` · `Gift64` | `SPEC-M2`（主）· `SPEC-M3` |
 | **`G-03`** | 第 1 跳 ($I \to S$) × 完备性 | P-1 零重载 `16+4+2` 与不可约语义基 Felleisen 宏观可表达完备且不可约（$\mathcal{T}_2$）；Maranget 模式穷尽 | `Gift14`、`Gift28_MarangetPatternMatrixSoundness`、`Gift56`、`Gift60` | `Gift60`（`hop1_g03_six_construct_basis_complete`；锚定不可约基维数下界与 `O1`/`O2`）· `Gift59` · `Gift64` | `SPEC-M2`（主） |
 | **`G-04`** | 第 1 跳 ($I \to S$) × 最优性 | $O(n)$ 零回溯线性解析；香农信源–信道与 MDL 最小文法前沿（$\mathcal{T}_3$，P-1 零重载 22 关键字拐点严格平衡零重载与 MDL） | `Gift14`、`Gift56_Complete44LL1AndShannonProof`、`Gift60` | `Gift60`（`hop1_g04_pareto_optimal`；锚定 $\forall L$ Shannon/MDL + $k=1$ 耦合下界与 `O2`/`O3`）· `Gift59` · `Gift64` | `SPEC-M2`（主）· `SPEC-M1` |
 | **`G-05`** | 第 2 跳 ($S \to T$) × 唯一性 | 双向 Rank-1 HM + Robinson MGU 唯一主类型；5 项最小封闭名义协议（`Eq`/`Ord`/`Hash`/`Codec`/`Add`）RFC-2451 一致性；`TotalF64` 全序 | `Gift32`、`Gift11`、`Gift08`、`Gift61_Hop2_StaticSemanticsParetoAndFullChain` | `Gift61`（`hop2_g05_nominal_unique`；零 SMT 亚 50ms 可判定主类型前沿与 `O4`）· `Gift59` · `Gift64` | `SPEC-M4`（主） |
-| **`G-06`** | 第 2 跳 ($S \to T$) × 健全性 | 核心进展与保型；证据格交运算 $\sqcap$ 反空洞与 Wall 2 `GFC1` 无环信任；IFC/TINI；分离逻辑帧规则；线性一次租约消费 | `Gift01`、`Gift02`、`Gift04`、`Gift07`、`Gift13`、`Gift37`、`Gift39`、`Gift47`、`Gift53`、`Gift54`、`Gift61` | `Gift61`（`hop2_g06_soundness`；静态健全性–低标注控制税 `O1`/`O4` 前沿）· `Gift59` · `Gift64` | `SPEC-M4`（主）· `SPEC-M7` |
+| **`G-06`** | 第 2 跳 ($S \to T$) × 健全性 | 核心进展与保型；证据格交运算 $\sqcap$ 反空洞与 `decide()` 洞保守性、Wall 2 `GFC1` 无环信任；IFC/TINI；分离逻辑帧规则；线性一次租约消费 | `Gift01`、`Gift02`、`Gift04`、`Gift07`、`Gift13`、`Gift37`、`Gift39`、`Gift47`、`Gift53`、`Gift54`、`Gift61`、`Gift67_SemanticLiftingAndSourceMapSoundness` | `Gift61`（`hop2_g06_soundness`；静态健全性–低标注控制税 `O1`/`O4` 前沿）· `Gift59` · `Gift64` | `SPEC-M4`（主）· `SPEC-M7` |
 | **`G-07`** | 第 2 跳 ($S \to T$) × 完备性 | 线性/区间/多面锥可判定性；CHC/AG 不动点；MARCO 1-极小 MUS；停机/Rice 第一定律诚实边界（`HB-01`） | `Gift22`、`Gift31`、`Gift38`、`Gift40`、`Gift41`、`Gift46`、`Gift61` | `Gift61`（`hop2_g07_decidable_boundary`）+ `Gift41`（停机/Rice 对角线不可判定下界，`O4`）· `Gift59` · `Gift64` | `SPEC-M4`（主） |
 | **`G-08`** | 第 2 跳 ($S \to T$) × 最优性 | 多面体抽象解释最优位宽合成（`u8..i128`）；Flow-SMT 溢出擦除；Salsa 2022 早停截断 | `Gift18`、`Gift15`、`Gift49`、`Gift61` | `Gift61`（`hop2_g08_pareto_optimal`）+ `Gift41`（$\forall L$ 不可判定耦合前沿与 `O1`/`O4`）· `Gift59` · `Gift64` | `SPEC-M4`（主）· `SPEC-M5` |
-| **`G-09`** | 第 3 跳 ($T \to C$) × 唯一性 | 规范 `GFCBOR1` 单射（`hop3_g09_canonical_unique`）；双向 Schema 演进透镜（`GetPut`/`PutGet`/`PutPut`）零漂移迁移（$\mathcal{T}_9$）；Lamport/向量因果序 | `Gift11`、`Gift33`、`Gift43`、`Gift62_Hop3_LoweringDistributedParetoAndFullChain` | `Gift62`（`hop3_g09_canonical_unique`；规范线缆紧凑性与零停机演化 `O8` 前沿）· `Gift59` · `Gift64` | `SPEC-M3`（主）· `SPEC-M6` |
+| **`G-09`** | 第 3 跳 ($T \to C$) × 唯一性 | 规范 `GFCBOR1` 单射（`hop3_g09_canonical_unique`）；双向 Schema 演进透镜（`GetPut`/`PutGet`/`PutPut`）与单调增量 ABI 前缀保持（$\mathcal{T}_9$）；Lamport/向量因果序 | `Gift11`、`Gift33`、`Gift43`、`Gift62_Hop3_LoweringDistributedParetoAndFullChain`、`Gift66_OptimizerAndLspSoundness` | `Gift62`（`hop3_g09_canonical_unique`；规范线缆紧凑性与零停机演化 `O8` 前沿）· `Gift59` · `Gift64` | `SPEC-M3`（主）· `SPEC-M6` |
 | **`G-10`** | 第 3 跳 ($T \to C$) × 健全性 | CompCert 遍模拟；SSA 支配；`PersistedCps`、`Outcome<T, E>` 四态恢复格重试安全（`hop3_g10_outcome4_sound`）与 `StaleSnapshot<E>`/`OccHandle<E>` 崩溃双模拟；CALM/MPST/Escrow/Raft/DBSP/RLS | `Gift10`、`Gift05`、`Gift06`、`Gift09`、`Gift25`、`Gift29`、`Gift30`、`Gift42`、`Gift45`、`Gift53`、`Gift62` | `Gift62`（`hop3_g10_outcome4_sound`）+ `Gift42`（CAP/FLP/BFT $3f+1$ 不可能性下界与 Ashby 4 态下界，`O5`）· `Gift59` · `Gift64` | `SPEC-M4`（主）· `SPEC-M6` |
 | **`G-11`** | 第 3 跳 ($T \to C$) × 完备性 | 有界迭代良基终止与精确一次租约清理（`hop3_g11_wf_termination`）；Lamport `WF1` 公平性；结构化并发取消与流背压 | `Gift17`、`Gift24`、`Gift26`、`Gift27`、`Gift62` | `Gift62`（`hop3_g11_wf_termination`）+ `Gift42`（异步活性边界与 `O5`）· `Gift59` · `Gift64` | `SPEC-M4`（主） |
-| **`G-12`** | 第 3 跳 ($T \to C$) × 最优性 | 静态证据零开销效应擦除；DBSP $O(\|\Delta\|)$ 增量视图（v1.2 下游）；`GFI1` 增量等价（$\mathcal{T}_9$）；寄存器着色与 SIMD 通道等价 | `Gift15`、`Gift25`、`Gift34`、`Gift45`、`Gift62` | `Gift62`（`hop3_g12_pareto_optimal`）+ `Gift42`（$\forall L$ CAP/FLP 耦合下界与无染色并发 `O1`/`O5`）· `Gift59` · `Gift64` | `SPEC-M6`（主）· `SPEC-M7` |
+| **`G-12`** | 第 3 跳 ($T \to C$) × 最优性 | 静态证据零开销效应擦除；循环边界外提与 E-Graph 代数/2 次幂归约健全性；DBSP $O(\|\Delta\|)$ 增量视图（v1.2 下游）；`GFI1` 增量等价（$\mathcal{T}_9$）；寄存器着色与 SIMD 通道等价 | `Gift15`、`Gift25`、`Gift34`、`Gift45`、`Gift62`、`Gift66` | `Gift62`（`hop3_g12_pareto_optimal`）+ `Gift42`（$\forall L$ CAP/FLP 耦合下界与无染色并发 `O1`/`O5`）· `Gift59` · `Gift64` | `SPEC-M6`（主）· `SPEC-M7` |
 | **`G-13`** | 第 4 跳 ($C \to M$) × 唯一性 | 逐比特 DST 重放唯一性（`hop4_g13_bit_exact_unique`）；三路 DDC（`LLVM`/`Cranelift`/`gift-vm`）等价（$\mathcal{T}_8$）；Merkle-BLAKE3 SLSA 绑定 | `Gift17`、`Gift23`、`Gift44`、`Gift63_Hop4_MachineWall2ParetoAndFullChain` | `Gift63`（`hop4_g13_bit_exact_unique`；确定性复现与原生吞吐 `O7` 前沿）· `Gift59` · `Gift64` | `SPEC-M7`（主）· `SPEC-M5` |
-| **`G-14`** | 第 4 跳 ($C \to M$) × 健全性 | MVS-2A + Perceus `rc == 1` 原地复用；Wall 2 统一核验与 `core_m0::verified_index` 认证索引（`hop4_g14_wall2_sound`）；Zone C FFI panic 防火墙与 `Untrusted<T>` 污点；供应链沙盒 | `Gift03`、`Gift19`、`Gift20`、`Gift54`、`Gift57_PerceusAndZoneCSoundness`、`Gift58`、`Gift63` | `Gift63`（`hop4_g14_wall2_sound`；独立复验非零最小 TCB 下界与三区隔离 `O6`/`O8`）· `Gift59` · `Gift64` | `SPEC-M7`（主）· `SPEC-M4` |
-| **`G-15`** | 第 4 跳 ($C \to M$) × 完备性 | `gift-vm` 加权燃料终止与含 `const N`/外部类型计账的 16 KiB 静态栈界（`hop4_g15_fuel_stack_complete`）；AI `Untrusted<Proposal>` 策略闸门；`ObsSafe` 有界基数遥测 | `Gift21`、`Gift23`、`Gift35`、`Gift63` | `Gift63`（`hop4_g15_fuel_stack_complete`；沙盒有界停机与物理栈红线 `O7` 前沿）· `Gift59` · `Gift64` | `SPEC-M7`（主）· `SPEC-M4` |
-| **`G-16`** | 第 4 跳 ($C \to M$) × 最优性 | `core_m0` 零分配双缓冲与 $O(1)$ 凹凸竞技场；16 KiB 栈红线；HFT 撤销日志；`< 16 KiB` Wasm 与无闪烁 Pass-5 UI | `Gift03`、`Gift12`、`Gift34`、`Gift36`、`Gift57`、`Gift63` | `Gift63`（`hop4_g16_pareto_optimal`；$\forall L$ 双墙分离 TCB–零分配原生速度–安全耦合前沿 `O6`/`O7`）· `Gift59` · `Gift64` | `SPEC-M7`（主）· `SPEC-M6` |
-| **`G-17`** | 元闭环 1（端到端复合） | $f_4 \circ f_3 \circ f_2 \circ f_1 : I \to M$ 非重言式全栈语义双模拟与行为精化保持（闭合 $\mathcal{T}_8$） | `Gift48_EndToEndWholeStackFusion`、`Gift55_Grand16CellCompositionalFusion`、`Gift58_UnifiedV3ClosureAndSoundness`、`Gift64_Grand16CellAndParetoMasterTheorem` | `Gift64`（`grand_16cell_full_chain_and_pareto_master`）· `Gift59`（8 轴 `O1..O8` 全称全局前沿框架） | `SPEC-M5`（主） |
-| **`G-18`** | 元闭环 2（冯·诺依曼自举） | 三阶自举与三路 DDC $G_1 \equiv_{\text{BLAKE3}} G_2$（免疫 Ken Thompson 后门），增量与全量编译逐比特等价（闭合 $\mathcal{T}_9$） | `Gift15`、`Gift44`、`Gift63`、`Gift64` | `Gift64`（全栈自举不动点与零漂移演化 `O8` 复合最优）· `Gift59` | `SPEC-M5`（主） |
-| **`G-19`** | 元闭环 3（人机零信任） | `decide("reason")` 有类型洞、`Outcome<T, E>` 诚实停机与 `Untrusted<Proposal>` 经证据格交运算 $\sqcap$ 由统一 Wall 2（`crates/gift-verifier/`）独立核验 | `Gift02`、`Gift21`、`Gift54`、`Gift63`、`Gift64` | `Gift64`（全局零信任核验、TCB 极小性 `O6` 与反空洞健全性 `O4` 复合最优）· `Gift59` | `SPEC-M7`（主）· `SPEC-M4` |
+| **`G-14`** | 第 4 跳 ($C \to M$) × 健全性 | MVS-2A + Perceus `rc == 1` 原地复用与线性 DMA 取消零 UAF；Wall 2 统一核验与 `core_m0::verified_index` 认证索引（`hop4_g14_wall2_sound`）；三区无环隔离、Zone C FFI panic 防火墙与 `Untrusted<T>` 污点；供应链沙盒 | `Gift03`、`Gift19`、`Gift20`、`Gift54`、`Gift57_PerceusAndZoneCSoundness`、`Gift58`、`Gift63`、`Gift65_Rust0SpeedPareto`、`Gift66` | `Gift63`（`hop4_g14_wall2_sound`；独立复验非零最小 TCB 下界与三区隔离 `O6`/`O8`）· `Gift59` · `Gift64` | `SPEC-M7`（主）· `SPEC-M4` |
+| **`G-15`** | 第 4 跳 ($C \to M$) × 完备性 | `gift-vm` 加权燃料终止与含 `const N`/外部类型计账的 16 KiB 静态栈界（`hop4_g15_fuel_stack_complete`）；有界 LSP LRU 缓存容量不变式；AI `Untrusted<Proposal>` 策略闸门；`ObsSafe` 有界基数遥测 | `Gift21`、`Gift23`、`Gift35`、`Gift63`、`Gift66` | `Gift63`（`hop4_g15_fuel_stack_complete`；沙盒有界停机与物理栈红线 `O7` 前沿）· `Gift59` · `Gift64` | `SPEC-M7`（主）· `SPEC-M4` |
+| **`G-16`** | 第 4 跳 ($C \to M$) × 最优性 | 证明擦除周期支配与降序对齐零填充；E-Graph 最小代价提取；`core_m0` 零分配双缓冲与 $O(1)$ 凹凸竞技场；16 KiB 栈红线；HFT 撤销日志；`< 16 KiB` Wasm 与无闪烁 Pass-5 UI | `Gift03`、`Gift12`、`Gift34`、`Gift36`、`Gift57`、`Gift63`、`Gift65` | `Gift63`（`hop4_g16_pareto_optimal`）+ `Gift65`（`rust0_speed_pareto_master`；$\forall L$ 双墙分离 TCB–零分配原生速度–安全耦合前沿 `O6`/`O7`）· `Gift59` · `Gift64` | `SPEC-M7`（主）· `SPEC-M6` |
+| **`G-17`** | 元闭环 1（端到端复合） | $f_4 \circ f_3 \circ f_2 \circ f_1 : I \to M$ 非重言式全栈语义双模拟、Zone A 语义提升双模拟与差分影子预言机健全性（闭合 $\mathcal{T}_8$） | `Gift48_EndToEndWholeStackFusion`、`Gift55_Grand16CellCompositionalFusion`、`Gift58_UnifiedV3ClosureAndSoundness`、`Gift64_Grand16CellAndParetoMasterTheorem`、`Gift67` | `Gift64`（`grand_16cell_full_chain_and_pareto_master`）· `Gift59`（8 轴 `O1..O8` 全称全局前沿框架） | `SPEC-M5`（主） |
+| **`G-18`** | 元闭环 2（冯·诺依曼自举） | 三阶自举与三路 DDC $G_1 \equiv_{\text{BLAKE3}} G_2$（免疫 Ken Thompson 后门），增量与全量编译逐比特等价及 `.gift ↔ Rust-0` 双向 SourceMap 往返（闭合 $\mathcal{T}_9$） | `Gift15`、`Gift44`、`Gift63`、`Gift64`、`Gift67` | `Gift64`（全栈自举不动点与零漂移演化 `O8` 复合最优）· `Gift59` | `SPEC-M5`（主） |
+| **`G-19`** | 元闭环 3（人机零信任） | `decide("reason")` 有类型洞保守性、SMT-LIB2 反例翻译健全性、`Outcome<T, E>` 诚实停机与 `Untrusted<Proposal>` 经证据格交运算 $\sqcap$ 由统一 Wall 2（`crates/gift-verifier/`）独立核验 | `Gift02`、`Gift21`、`Gift54`、`Gift63`、`Gift64`、`Gift67` | `Gift64`（全局零信任核验、TCB 极小性 `O6` 与反空洞健全性 `O4` 复合最优）· `Gift59` | `SPEC-M7`（主）· `SPEC-M4` |
 | **`G-20`** | 元闭环 4（信息论与选择性控制最优） | P-1 零重载 22 关键字自举拐点（`16+4+2`，零语义重载、0 LL(1) 冲突、保留 8 项 Class A 修复、零 9 项冗余关键字）在统一词典序约束多目标优化、率失真/MDL 与双半圆证伪元理论下于 8 轴 `O1..O8` 占据严格帕累托拐点，锁定 `EB-1`–`EB-3` 边缘边界并显式遵守 $\mathcal{T}_{11}$ 经验边界（闭合 $\mathcal{T}_2$/$\mathcal{T}_3$） | `Gift14`、`Gift56`、`Gift59_ParetoOptimalityFoundations`、`Gift60`、`Gift64` | `Gift59`（`core_ground_is_lexicographic_pareto_special_case`、`amortized_kl_tax_dominated_by_permanent_structural_gain`）+ `Gift60` + `Gift64`（`grand_lexicographic_and_edge_boundary_closure`，映射 `ADR-073` 与 `EB-1`–`EB-3`；显式隔离 $\mathcal{T}_{11}$ 经验侧） | `SPEC-M5`（主）· `SPEC-M1` · `SPEC-M2` |
 
 ### 2.1 目标坐标的唯一归属契约（机器可执行）
@@ -80,7 +80,7 @@ covers_goals: []
 
 > **迁移说明**：在引入本契约前，`M1`–`M5` 头部曾以散文声明“覆盖 `G-xx`”，其中 `SPEC-M2` 误引第 2 跳完备性坐标 `G-07`、`SPEC-M3` 误引 `G-07`/`G-10`/`G-19`、`SPEC-M4` 声称覆盖 `G-08`–`G-18` 而实际只规约第 2 跳、`SPEC-M6`/`SPEC-M7` 缺失声明。全部四类偏差（含 `SPEC-M7` 的 `owns_goals: [G-13, G-14, G-15, G-16, G-19]` 与 `covers_goals: [G-06, G-12, G-13, G-14, G-15, G-16, G-19]`）均已按上表收口，并由 `I4` 防止复发。
 
-### 2.2 无限空间全称不可能性下界证明族（`Gift59`–`Gift64` + `Gift41`/`Gift42`）
+### 2.2 无限空间全称不可能性下界与扩展健全性证明族（`Gift59`–`Gift67` + `Gift41`/`Gift42`）
 
 依据 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4，本规范严格区分**有限样本比较性非支配检验**（仅覆盖有限枚举候选）与**无限可行设计空间的全称不可能性下界定理**（$\forall L : \text{UniversalDesign},\ \text{Feasible}(L) \to \neg\,\text{StrictlyDominates}_{O_1..O_8}(L, \text{Gift})$）。`Gift59`–`Gift64` 结合 `Gift41`/`Gift42` 构成 16 格 + `G-17`–`G-20` 的统一形式化证明族（由 [`scripts/check_pareto_16cell.py`](../../scripts/check_pareto_16cell.py) 静态巡检）：
 
@@ -90,6 +90,9 @@ covers_goals: []
 4. **`Gift62_Hop3_LoweringDistributedParetoAndFullChain` + `Gift42_CapTheoremAndBft3fPlus1Law5`（Hop-3 全链与 CAP/FLP/BFT 下界，支撑 $\mathcal{T}_9$）**：覆盖 `G-09`–`G-12`，机械化 `GFCBOR1` 编码单射、`Outcome4` 重试安全、崩溃检查点双模拟、有界终止与精确一次租约清理，以 `Gift42`（`cap_theorem_impossibility`、`bft_3f_tightness_counterexample`）确立分布式一致性/可用性与异步共识 FLP 下界。
 5. **`Gift63_Hop4_MachineWall2ParetoAndFullChain`（Hop-4 全链与最小 TCB 下界，支撑 $\mathcal{T}_8$）**：覆盖 `G-13`–`G-16`，机械化逐比特 DST、统一 Wall 2 核验与 `core_m0::verified_index` + Zone C 污点防火墙、加权燃料与 16 KiB 静态栈界，确立独立证明复验非零最小 TCB 与原生零分配耦合前沿。
 6. **`Gift64_Grand16CellAndParetoMasterTheorem`（全局 16 格 + 4 元闭环与词典序边缘边界总定理，闭合 $\mathcal{T}_2$/$\mathcal{T}_3$/$\mathcal{T}_8$/$\mathcal{T}_9$）**：组合 `Gift59`–`Gift63` 证成 `grand_16cell_full_chain_and_pareto_master`、`all_16_cells_formally_proved`、`all_4_hops_and_global_pareto_optimal` 与 `grand_lexicographic_and_edge_boundary_closure`，将硬底座—帕累托前沿统一元理论及 `ADR-073` 锁定的 `EB-1`、`EB-2`、`EB-3` 三项边缘边界纳入总定理闭合。**诚实状态说明**：`Gift59`–`Gift64` 与 `Gift41`/`Gift42` 的 16 单元构造性定理与全称量化 `∀ L` 不可能性下界定理已通过 `scripts/check_pareto_16cell.py` 4/4 静态门禁（0 `sorry` / 0 `axiom`）；新增词典序与边缘边界闭合定理的实机内核类型检查及最新指标统计须待 Stage 2 本地 `lake build` 与 Stage 4 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 刷新确认。
+7. **`Gift65_Rust0SpeedPareto.lean`（Rust-0 运行速度帕累托前沿与三区无环隔离，31 条定理）**：位于 `proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean`，以主定理 `rust0_speed_pareto_master` 机械化证明六项性能与隔离支柱：Wall 2 证明擦除语义等价与周期支配（`proof_erasure_semantic_eq_and_speed_dominance`）、降序对齐零内部填充（`descending_alignment_minimizes_padding`）、E-Graph 最小代价提取单调性（`egraph_extraction_cost_monotone`）、`ZoneA < ZoneB < ZoneC` 严格无环隔离（`three_zone_acyclic_isolation`）及 4 目标运行速度帕累托非支配性（`universal_rust0_speed_pareto_undominated`）。
+8. **`Gift66_OptimizerAndLspSoundness.lean`（优化器、线性 DMA、有界 LSP 与单调 ABI 健全性，22 条定理）**：位于 `proofs/lean4/Gift/Wall2/Gift66_OptimizerAndLspSoundness.lean`，以主定理 `optimizer_and_lsp_master` 闭合五项工程健全性义务：循环边界外提安全（`bounds_hoist_in_range`）、E-Graph 代数与 2 次幂移位归约健全性（`egraph_mul_pow2_sound`、`egraph_add_sub_cancel`、`egraph_mul_dist_add`）、线性 DMA `OwnedBuf` 取消零 UAF 不变式（`dma_cancel_preserves_inflight_no_user_access`、`dma_no_user_access_until_complete`）、有界 LSP LRU 缓存容量保持（`lsp_lru_evict_preserves_cap`、`lsp_lru_list_insert_preserves_cap`）及单调增量 ABI 前缀保持（`monotonic_abi_preserves_prefix`）。
+9. **`Gift67_SemanticLiftingAndSourceMapSoundness.lean`（语义提升、保守 `decide()`、影子预言机、SourceMap 与 SMT 反例健全性，27 条定理）**：位于 `proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean`，以主定理 `semantic_lifting_and_sourcemap_master` 支撑 [`SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](./SEMANTIC_LIFTER_BOUNDARY_SPEC.md)，机械化证明 Zone A 语义提升单步/轨迹/可观测量与复合双模拟（`zone_a_single_step_bisim`、`zone_a_trace_bisim`）、未决 `decide()` 洞阻断 `VerifiedComplete` 认证（`decide_hole_prevents_verified_complete`）、差分影子预言机反驳健全性（`shadow_oracle_mismatch_refutes_equivalence`）、`.gift ↔ Rust-0` 双向 SourceMap 精确往返（`sourcemap_roundtrip_gift_rust_gift`、`sourcemap_roundtrip_rust_gift_rust`）及 SMT-LIB2 反例重命名翻译健全性（`smt_counterexample_falsification_sound`）。全库由此收口至 **67 个 Lean 4 叶模块 / 1,794 条定理（0 `sorry`）**。
 
 ## 3. 30 门交叉学科理论基石（`T-01`–`T-30`）
 
@@ -153,7 +156,7 @@ covers_goals: []
 | **`TR-27`** | 伯克霍夫格论 | 语言内 **5 套属性全部公理化为有界格**（分区格、可见性格、证据格 `Draft ⊑ Guarded ⊑ Dst ⊑ Proven` 交运算 $\sqcap$、恢复格 `Outcome<T, E>` 并运算 $\sqcup$、安全乘积格）；`when`/`match` 多分支汇合由格运算唯一决定，与书写顺序无关 | `SPEC-M4` §2、`Gift54`、`Gift61` |
 | **`TR-28`** | 最小描述长度（MDL） | 增删 1 个关键字或产生式的唯一客观判据是 $\Delta L_{\text{total}} = \Delta L(G) + \Delta \sum_{p} L(p \mid G) < 0$（模型长度 + 真实程序集编码长度），**不是**只看 $L(G)$ 最小；P-1 零重载 22 关键字拐点以 `type`/`fn` 消除语义重载，同时切除 `pub`/`let`/`var`/`if`/`while`/`decreases`/`with_lease`/`return`/`as` 及 `;`/`:` 双模式 | `SPEC-CONST-00`、`ADR-066`、`ADR-072`、`Gift59`、`Gift60` |
 | **`TR-29`** | 区域演算 + SSA 支配 + Perceus | 唯一保留 `{ ... }` 词法块与 `std.lease.with_lease` 词法租约、禁 `goto`、禁逃逸可变引用、禁局部 `port` 闭包逃逸 ⇒ 零生命周期标注（0 个 `'a`）下用纯区域推断 + `rc == 1` 就地复用生成零 `unsafe` 零堆分配 Zone A 码 | `SPEC-M7`、`Gift57`、`Gift63` |
-| **`TR-30`** | 30 门理论合流（冻结宪法） | 六维宪法见 §1：P-1 零重载 22 关键字自举拐点（`16+4+2` + 8 项 Class A 修复）+ 0 冲突 LL(1) + 严格 `LValue` `<-` 分区 + 选择性控制 8 轴 `O1..O8` + `Outcome<T, E>` 与证据格交运算 $\sqcap$ + 统一 Wall 2 与 `Gift01`–`Gift64` 全链及无限空间不可能性下界框架 | §1、`SPEC-CONST-00`、`Gift64` |
+| **`TR-30`** | 30 门理论合流（冻结宪法） | 六维宪法见 §1：P-1 零重载 22 关键字自举拐点（`16+4+2` + 8 项 Class A 修复）+ 0 冲突 LL(1) + 严格 `LValue` `<-` 分区 + 选择性控制 8 轴 `O1..O8` + `Outcome<T, E>` 与证据格交运算 $\sqcap$ + 统一 Wall 2 与 `Gift01`–`Gift67`（67 模块 / 1,794 条定理，0 `sorry`）全链及无限空间不可能性下界框架 | §1、`SPEC-CONST-00`、`Gift64` |
 
 ### 5.4 合流总纲（一段话，不放宽任何数值）
 
@@ -176,13 +179,13 @@ covers_goals: []
 | **$\mathcal{T}_7$** | 证据格反空洞证明（Anti-Vacuity）与 de Bruijn TCB | $\text{Ev}(f) = \text{SelfEv}(f) \sqcap \bigsqcap_{g \in \text{Call}^*(f)} \text{Ev}(g)$，传递依赖中任何 `decide("reason")` 洞阻断 `Proven`；全仓唯一独立极小 `crates/gift-verifier/`（`{syn, sha2, blake3}`）直接解析最终 Rust-0 `.rs`（含 `core_m0::verified_index`、`while`/`loop`/方法递归拦截及 `const N`/外部类型静态栈计账）并在 $O(\|P\|)$ 内复验 `GFC1 v2` | 格论 + 翻译验证 | 前端或求解器有缺陷也无法通过 Wall 2 | `G-14`、`G-19` | `Gift54`/`Gift63`/`Gift64` + `crates/gift-verifier/` TCB 统一，待活体构建复测 |
 | **$\mathcal{T}_8$** | 全栈语义等价双模拟 | 对任意良类型且过 Wall 2 的 $P$：$\llbracket P\rrbracket_{\text{Surface}} \approx \llbracket \mathcal{E}(P)\rrbracket_{\text{CoreIR}} \approx \llbracket \text{VM}(P)\rrbracket_{\text{gift-vm}} \approx \llbracket \text{Rust0}(P)\rrbracket_{\text{rustc -O3}}$，且 Zone A 静态栈深 $\le 16$ KiB | 遍模拟 + 跨跳双模拟 | 表层写并证出的语义逐比特等于机器码 | `G-13`、`G-17` | 已由 `Gift48`/`Gift55`/`Gift57`/`Gift58`/`Gift63`/`Gift64` 闭合全栈双模拟与主定理，待活体全量构建复测 |
 | **$\mathcal{T}_9$** | 增量等价、诊断极小与零漂移演化 | `GFI1` 早停与全量编译逐比特等价且 `SyncSet` 把语法错误爆炸半径锁进单 `{}`；诊断输出 1-极小 MARCO MUS + 真实反例 + 零 IR 泄漏；`blake3` 覆盖 100% 生产 Rust 且 `migrate` 满足 $\text{CoreIR}(\text{after}) = \text{CoreIR}(\text{before})$ | 数据处理不等式 + MUS + 哈希承诺 | IDE/诊断/文档/证明/迁移 100% 忠实 | `G-12`、`G-09`、`G-18` | 已由 `Gift18`/`Gift31`/`Gift33`/`Gift44`/`Gift62`/`Gift64` 闭合形式化等价证明；`SPEC-M7` 目标归属已收口，待 `docs-sync` 全量实测 |
-| **$\mathcal{T}_{10}$** | 不可判定边界诚实闭合 | 严格给出 5 类不可能性下界（停机/Rice/`QF_NIA`、规约–意图鸿沟、外部预言机漂移、硬件/`rustc` TCB、CAP/FLP/两将军），并证明“可证区 $\mathcal{T}_1..\mathcal{T}_9$ $\sqcup$ 显式诚实边界 $\text{HB-*}/\text{DEL-*}$ = 全空间” | 对角线法 + 分布式下界 | 消灭一切虚假宣称与隐藏假设 | `G-07`、`G-20` | `Gift41`/`Gift42`/`Gift55`/`Gift64` 齐备，待活体 `lake build` |
+| **$\mathcal{T}_{10}$** | 不可判定边界诚实闭合 | 严格给出 5 类不可能性下界（停机/Rice/`QF_NIA`、规约–意图鸿沟、外部预言机漂移、硬件/`rustc` TCB、CAP/FLP/两将军），并证明“可证区 $\mathcal{T}_1..\mathcal{T}_9$ $\sqcup$ 显式诚实边界 $\text{HB-*}/\text{DEL-*}$ = 全空间”（完整宪政级划界见 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)） | 对角线法 + 分布式下界 | 消灭一切虚假宣称与隐藏假设 | `G-07`、`G-20` | `Gift41`/`Gift42`/`Gift55`/`Gift64` 齐备，待活体 `lake build` |
 | **$\mathcal{T}_{11}$** | 人机可用性的诚实划界（`Track J`） | **可证侧**（可机械判定的可用性判据）：LL(1) 冲突数 $=0$、P-1 零重载 `16+4+2` 词表熵、单行 AST 深度上界、诊断 $\varepsilon$-半径 $=1$、`--llm-compact` 单条 $\le 40$ Token、`llms.txt` $< 800$ Token（内联速查卡 $< 450$ Token）。**不可证侧**：真实开发者与模型的实际认知负荷、零样本幻觉率、“最好写”的主观排序——只能由 `Gift-Eval-50`（v1.1+）盲测给出**经验证据**，不构成定理 | 可判定判据 + 经验基准协议 | 禁止把经验结论伪装成定理；禁止用主观偏好否定可证判据 | `G-20` | 可证侧已由 `check_ll1_grammar.py`、`check_pareto_16cell.py` 与 `Gift59`/`Gift60`/`Gift64` 机检与形式化约束；不可证侧待 `v1.1+` 基准实测 |
 
 ### 6.1 剩余实证验证门禁与四阶段闭环研发管线对齐
 
 1. **Stage 1 · 规范与机器契约冻结（$\mathcal{T}_1$、$\mathcal{T}_3$）**：规范层已同步至 P-1 零重载 22 关键字自举拐点（`16+4+2`），须保持 `docs/spec/ref/tokens.json`、`docs/spec/ref/grammar.ebnf` 与 `scripts/check_ll1_grammar.py` / `scripts/check_ssot.py` 100% 同步通过。
-2. **Stage 2 · 形式化证明活体核验（$\mathcal{T}_1$–$\mathcal{T}_{10}$）**：`Gift01`–`Gift64`（含 `Gift59`–`Gift64` 与 `Gift41`/`Gift42` 全称量化 $\forall L$ 不可能性下界定理）已通过 `scripts/check_pareto_16cell.py` 4/4 静态门禁，仍须经活体 `lake build` 确认全量 0 `sorry` / 0 `axiom` 机器核验闭环。
+2. **Stage 2 · 形式化证明活体核验（$\mathcal{T}_1$–$\mathcal{T}_{10}$）**：`Gift01`–`Gift67`（67 个叶模块 / 1,794 条定理，含 `Gift59`–`Gift64` 与 `Gift41`/`Gift42` 全称量化 $\forall L$ 不可能性下界定理，以及 `Gift65`–`Gift67` 运行速度帕累托、优化器/LSP 与语义提升/SourceMap 健全性证明）已通过 `scripts/check_pareto_16cell.py` 4/4 静态门禁，仍须经活体 `lake build` 确认全量 0 `sorry` / 0 `axiom` 机器核验闭环。
 3. **Stage 3 · 全工作区活体实测（$\mathcal{T}_1$、$\mathcal{T}_7$–$\mathcal{T}_9$）**：Rust 前端与 Wall 2 核验器同步至 P-1 零重载 `16+4+2` 表面后，须经活体 `cargo test --workspace` 与 `cargo test -p gift-verifier` 复判端到端闭环。
 4. **Stage 4 · 自动投影与人机经验基线（$\mathcal{T}_9$、$\mathcal{T}_{11}$）**：执行 `giftc docs-sync --verify-ssot` 刷新 Layer 2 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md)；$\mathcal{T}_{11}$ 不可证侧的真实开发者与模型认知负荷、零样本准确率与诊断修复率待 `v1.1+` `Gift-Eval-50` 盲测补齐经验证据。
 
@@ -196,13 +199,13 @@ covers_goals: []
 
 $$I \text{（意图）} \xrightarrow{\;f_1\;} S \text{（源码字节）} \xrightarrow{\;f_2\;} T \text{（语法树）} \xrightarrow{\;f_3\;} C \text{（已证语义核）} \xrightarrow{\;f_4\;} M \text{（物理裸机）}$$
 
-对任意带结构映射 $f_k : X \to Y$，全部正交问题由 **3 条纯数学映射公理（唯一性、保真性、完备性）+ 1 条物理资源公理（最优性）** 穷尽。四跳首尾复合 $F = f_4 \circ f_3 \circ f_2 \circ f_1$ 将 `G-01`–`G-20` 静态封闭约束为非重言式端到端双模拟与无限空间不可能性下界帕累托框架（`Gift41`、`Gift42`、`Gift48`、`Gift53`–`Gift64`）。
+对任意带结构映射 $f_k : X \to Y$，全部正交问题由 **3 条纯数学映射公理（唯一性、保真性、完备性）+ 1 条物理资源公理（最优性）** 穷尽。四跳首尾复合 $F = f_4 \circ f_3 \circ f_2 \circ f_1$ 将 `G-01`–`G-20` 静态封闭约束为非重言式端到端双模拟与无限空间不可能性下界帕累托框架（`Gift41`、`Gift42`、`Gift48`、`Gift53`–`Gift67`）。
 
 ### 7.2 认识论诚实分层与双半圆方法论
 
 | 层级 | 占比 | 验证机制 | 代表范围 |
 | :--- | :---: | :--- | :--- |
-| **1. 纯机器可检定理** | **~80%** | Lean 4.36.0 (`P1`) 0 `sorry` / 0 `axiom` | LL(1)、Pratt、CST、HM 可判定、进展保型、Maranget、量纲、位宽对齐、帧规则、CAP/FLP/BFT、Wall 2、全栈双模拟与四跳/全局帕累托前沿（含 `Gift41`、`Gift42`、`Gift48`、`Gift53`–`Gift64`） |
+| **1. 纯机器可检定理** | **~80%** | Lean 4.36.0 (`P1`) 0 `sorry` / 0 `axiom` | LL(1)、Pratt、CST、HM 可判定、进展保型、Maranget、量纲、位宽对齐、帧规则、CAP/FLP/BFT、Wall 2、全栈双模拟、四跳/全局帕累托前沿与优化器/LSP/语义提升健全性（含 `Gift41`、`Gift42`、`Gift48`、`Gift53`–`Gift67`） |
 | **2. 带显式前提的条件定理** | **~10%** | 固定前提下的归约/不可能性下界证明 | `G-03`/`G-04`/`G-20`（相对参考演算 $\lambda_{\text{Ref}}$ 的不可约归约、$k=1$ 前瞻与 MDL 极小性及 8 轴 `O1..O8` $\forall L$ 耦合边界） |
 | **3. 物理与经验前沿** | **~10%** | `HB-*` 诚实边界 + $\mathcal{T}_{11}$ + 双半圆自举证伪 | 考恩 $4\pm 1$ 组块、人类直觉与 LLM 零样本基线（`Gift-Eval-50`）、硅片 SEU/Spectre、`rustc`/LLVM TCB；必须靠“上半圆演绎闭环 + 下半圆自举实战”联合验真 |
 
@@ -230,9 +233,40 @@ $$I \text{（意图）} \xrightarrow{\;f_1\;} S \text{（源码字节）} \xrigh
 
 > **诚实边界与跨轨同步说明**：上述 `EB-1`–`EB-3` 向 `ADR-073` 及 `Gift59`/`Gift64` 闭合定理的映射确立规范层真源契约；对应 Lean 4 定理的实机内核核验仍须在 Stage 2 由本地 `lake build` 确认，而 `EB-1` 下不同模型的实际 KL 适配税幅值与首通率校准归属 $\mathcal{T}_{11}$ 不可证侧，须由 `Gift-Eval-50`（v1.1+）与 `tests/conformance/crucible/` 实测数据闭合。
 
+## 8. 六大计算机科学学科域 × 七条正交性质轴（Layer 1 规范定义）
+
+4 跳 × 4 公理矩阵（`G-01`–`G-20`）从**编译流水线外部相变**刻画证明义务的完备性；为从**理论学科与形式性质**维度检验内部覆盖无死角，Layer 1 规范同时确立**六大计算机科学学科域（6 Grand CS Disciplines）× 七条正交性质轴（7 Orthogonal Property Axes）**二维分类标准，并由 Layer 2 自动投影至 [`MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md)（其中 `Gift59`–`Gift67` 另附加 `Soundness-Honesty` 与 `Pareto-Optimality` 横切闭环标记）。
+
+### 8.1 六大计算机科学学科域（`@discipline`）
+
+| 学科域标识 | 中文名称与理论范畴 | 对应 16 格证明单元（主 / 协） | 代表性 Lean 4 模块 |
+| :--- | :--- | :--- | :--- |
+| **`PL/TypeTheory`** | **编程语言与类型论**：无歧义词法/LL(1) 文法、CST、双向 Hindley-Milner 类型推导、模式穷尽、参数多态与线性/仿射类型 | `G-01`–`G-06`、`G-20` | `Gift01`、`Gift14`、`Gift28`、`Gift32`、`Gift46`、`Gift47`、`Gift56`、`Gift60` |
+| **`Verification/Logic`** | **形式化验证与逻辑**：分离逻辑帧规则、CHC 不动点、MARCO MUS、不可判定性对角线边界、证据格反空洞、Wall 2 独立核验、语义提升双模拟与全局帕累托总定理 | `G-06`–`G-08`、`G-14`、`G-17`–`G-20` | `Gift02`、`Gift31`、`Gift39`、`Gift41`、`Gift54`、`Gift59`、`Gift61`、`Gift63`、`Gift64`、`Gift66`、`Gift67` |
+| **`Compiler/Memory`** | **编译优化与内存模型**：MVS-2A/Perceus 原地复用、遍模拟、SSA 支配、增量 Salsa 缓存、`gift-vm` 燃料、降序对齐、循环边界外提与 Rust-0 速度帕累托 | `G-08`、`G-10`、`G-12`–`G-16` | `Gift03`、`Gift10`、`Gift18`、`Gift23`、`Gift34`、`Gift36`、`Gift45`、`Gift57`、`Gift65` |
+| **`Distributed/Concurrency`** | **分布式系统与并发**：代数效应行、持久 CPS 崩溃双模拟、CALM/MPST、结构化并发取消、Escrow/CRDT、Raft、CAP/FLP/BFT $3f+1$ 与 Lamport 因果序 | `G-09`–`G-13` | `Gift04`–`Gift06`、`Gift17`、`Gift24`、`Gift29`、`Gift30`、`Gift42`、`Gift43`、`Gift62` |
+| **`Database/Numerics`** | **数据库代数与精确数值**：`TotalF64` 全序、$\mathbb{Z}^k$ 物理量纲与精确十进制、关系查询与行级安全、DBSP 增量 Z-Set、双向 Schema 透镜与有界遥测 | `G-05`、`G-08`、`G-09`、`G-12`、`G-15` | `Gift08`、`Gift09`、`Gift25`、`Gift33`、`Gift35` |
+| **`Security/Crypto`** | **信息流安全与密码学**：IFC/TINI 无干涉与恒定时间安全、供应链能力沙盒、Zone C FFI panic 防火墙、AI 非可信策略闸门、Zanzibar ReBAC 与 Merkle-BLAKE3/SLSA | `G-06`、`G-13`–`G-15`、`G-18`、`G-19` | `Gift07`、`Gift19`–`Gift21`、`Gift27`、`Gift44` |
+
+### 8.2 七条正交性质轴（`@axis`）与 16 格矩阵映射
+
+| 性质轴标识 | 形式性质类别与判定目标 | 对应 16 格坐标（跳 × 公理） | 对应证明目标 |
+| :--- | :--- | :--- | :--- |
+| **`Syntax-Static`** | 词法物理预检、LL(1) 唯一分派、无损 CST 与表层静态良构性 | 第 1 跳（唯一性 / 完备性 / 最优性） | `G-01`、`G-03`、`G-04` |
+| **`Operational-Semantics`** | 展开保真、小步/大步操作语义、前后向遍模拟与端到端/语义提升双模拟 | 第 1–4 跳（健全性）与元闭环 1 | `G-02`、`G-10`、`G-17` |
+| **`Invariant-Safety`** | Alpern–Schneider 安全性：进展保型、`always`/`keep`/`never` 不变式、帧规则、线性租约/DMA 零 UAF 与 Wall 2 反空洞 | 第 2–4 跳（唯一性 / 健全性）与元闭环 3 | `G-05`、`G-06`、`G-14`、`G-19` |
+| **`Liveness-Termination`** | Alpern–Schneider 活性：强规范化、有界迭代良基终止、WF1 公平性、燃料停机与不可判定诚实边界 | 第 2–4 跳（完备性） | `G-07`、`G-11`、`G-15` |
+| **`Hyperproperty-IFC`** | Clarkson–Schneider 超性质：双轨迹无干涉（TINI）、恒定时间、跨执行逐比特确定性与差分影子预言机一致性 | 第 2/4 跳（唯一性 / 健全性）与元闭环 2 | `G-06`、`G-13`、`G-18` |
+| **`Complexity-Resource`** | 物理资源与复杂度界：位宽压缩、16 KiB 静态栈界、零分配双缓冲、有界 LSP LRU、`O(\|\Delta\|)` 增量与 Rust-0 速度前沿 | 第 1–4 跳（最优性 / 完备性）与元闭环 4 | `G-04`、`G-08`、`G-12`、`G-15`、`G-16`、`G-20` |
+| **`Evolution-Compat`** | 时间演化与互操作兼容：规范 `GFCBOR1` 单射、双向 Schema 透镜、单调增量 ABI 前缀保持与 `.gift ↔ Rust-0` SourceMap 往返 | 第 3 跳（唯一性）与元闭环 2 | `G-09`、`G-18` |
+
+> **正交闭环说明**：任意新增 Lean 4 证明模块须在文件头显式标注所属 `@discipline` 与 `@axis`（或横切闭环标签 `Soundness-Honesty` / `Pareto-Optimality`），并与 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) 及 [`SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](./SEMANTIC_LIFTER_BOUNDARY_SPEC.md) 保持边界一致，确保 67 模块 / 1,794 条定理在“4 跳 × 4 公理”与“6 学科 × 7 轴”双视图下均无孤立模块。
+
 ## 知识图谱关联边
 
 - `[depends_on]` $\to$ [SPEC-00 语言宪法与冻结数值总账](./00_CONSTITUTION_AND_NUMBERS.md)
+- `[refines]` $\to$ [诚实边界与可判定性宪法](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)
+- `[refines]` $\to$ [语义提升器边界规范](./SEMANTIC_LIFTER_BOUNDARY_SPEC.md)
 - `[refines]` $\to$ [SPEC-M4 静态语义、两相证明与安全规范](./M4_SEMANTICS_TYPES_PROOFS.md)
 - `[references]` $\to$ [SSOT_METRICS_SNAPSHOT.md 实测指标快照](../generated/SSOT_METRICS_SNAPSHOT.md)
 - `[references]` $\to$ [docs/adr/superseded/ 取代裁决归档](../adr/superseded/)

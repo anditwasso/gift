@@ -3,7 +3,7 @@
 // @spec(ADR-072) P-1 zero-overload 22-keyword surface, 4-layer zero-drift SSOT & 4-stage closed-loop pipeline
 // @spec(ADR-073) Lexicographic constrained Pareto & EB-1/EB-2/EB-3 edge boundary locks
 
-//! `giftc`: Unified Pure Unified Gift v1.0 compiler, verifier, formatter, doc generator,
+//! `giftc`: Gift compiler CLI (0.1.0), verifier, formatter, doc generator,
 //! DST runner, workspace manager, engineering graph projector, Phase D quality auditor,
 //! multi-target emitter, and JSON-RPC 2.0 LSP CLI.
 //!
@@ -25,14 +25,14 @@ use gift_cli::{
 use gift_v1_frontend::spine_stage1_cst_hir::SourceFile;
 
 const HELP_TEXT: &str = "\
-giftc 0.1.0 (Pure Unified Gift v1.0)
+giftc 0.1.0
 
 USAGE:
     giftc <COMMAND> [OPTIONS]
 
 COMMANDS:
     check <file.gift> [--json]      Type/lower-check a Gift file (surface auto-detected)
-    run <file.gift> [--fuel <N>]    Execute `decide main` under an explicit fuel budget
+    run <file.gift> [--fuel <N>]    Execute `fn main` under an explicit fuel budget
     build <file.gift> [--out <dir>] Lower Gift to a #![forbid(unsafe_code)] Rust-0 crate
     verify <proof.gfc1.json>                    Verify a GFC1 v2 proof DAG with the Wall 2 kernel
     doctor                                      Run live self-checks across all core Gift crates
@@ -91,6 +91,10 @@ COMMANDS:
     mutation-gate                               Emit & evaluate TCB targeted mutation testing policy
     eject-workspace [--name <project>] [--effect <name>]... [--out <dir>]
                                                 Emit zero-vendor-lock-in 3-zone Rust 2024 Cargo workspace
+    lift-repo <repo_dir> [--out <dir>] [--json] Lift a legacy repository into a Gift workspace
+    compare-repo <corpus_json> [--json]         Run differential shadow verification over a corpus
+    remap-trace --map <smap.json> [--flamegraph] <trace>  Remap runtime trace/flamegraph to Gift spans
+    smt-check --query <spec.json> [--backend <z3|cvc5|alt-ergo>]  Check SMT query & emit GFC1 witness
 
 FLAGS:
     -V, --version                               Print version information and exit

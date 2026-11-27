@@ -9,6 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use gift_v1_frontend::p1_ast_semantic_lifter::{SourceDialect, lift_source_to_gift};
@@ -19,7 +20,7 @@ use gift_v1_frontend::p1_differential_shadow_oracle::{
     CodeMetricComparison, ShadowCase, evaluate_shadow_corpus, render_shadow_scorecard_markdown,
 };
 use gift_v1_frontend::p1_repo_lifter_scanner::{
-    ForeignLang, LiftZone, render_scan_markdown, scan_directory_on_disk,
+    ForeignLang, LiftZone, is_safe_rel_path, render_scan_markdown, scan_directory_on_disk,
 };
 use gift_v1_frontend::p1_smtlib2_solver_bridge::{
     SmtQuerySpec, SolverBackend, emit_smtlib2_script, translate_smt_response,
@@ -34,6 +35,31 @@ const USAGE_REMAP_TRACE: &str =
     "Usage: giftc remap-trace --map <sourcemap.json> [--flamegraph] <trace_file>";
 const USAGE_SMT_CHECK: &str =
     "Usage: giftc smt-check --query <spec.json> [--backend <z3|cvc5|alt-ergo>] [--response <stdout.txt>]";
+
+/// Maximum input file size accepted by CLI file readers (8 MiB).
+const MAX_INPUT_BYTES: u64 = 8 * 1024 * 1024;
+
+fn read_to_string_bounded(path: &Path) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|err| format!("{err}"))?;
+    if meta.len() > MAX_INPUT_BYTES {
+        return Err(format!(
+            "file exceeds maximum input limit of {MAX_INPUT_BYTES} bytes ({} bytes)",
+            meta.len()
+        ));
+    }
+    let file = fs::File::open(path).map_err(|err| format!("{err}"))?;
+    let mut limited = file.take(MAX_INPUT_BYTES + 1);
+    let mut buf = Vec::new();
+    limited
+        .read_to_end(&mut buf)
+        .map_err(|err| format!("{err}"))?;
+    if buf.len() as u64 > MAX_INPUT_BYTES {
+        return Err(format!(
+            "file exceeds maximum input limit of {MAX_INPUT_BYTES} bytes"
+        ));
+    }
+    String::from_utf8(buf).map_err(|err| format!("invalid UTF-8: {err}"))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ParseOutcome<T> {
@@ -127,9 +153,28 @@ fn derive_module_name(rel_path: &str) -> String {
     }
 }
 
-fn lifted_output_rel_path(rel_path: &str) -> PathBuf {
+fn lifted_output_rel_path(rel_path: &str, disambiguate_ext: bool) -> PathBuf {
     let path = Path::new(rel_path);
-    path.with_extension("gift")
+    if !disambiguate_ext {
+        return path.with_extension("gift");
+    }
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("lifted");
+    if ext.is_empty() {
+        return path.with_extension("gift");
+    }
+    let disambiguated_name = format!("{stem}_{ext}.gift");
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(disambiguated_name),
+        _ => PathBuf::from(disambiguated_name),
+    }
 }
 
 fn parse_lift_repo_args(args: &[String]) -> Result<ParseOutcome<LiftRepoArgs>, String> {
@@ -210,6 +255,25 @@ pub fn cmd_lift_repo(args: &[String]) -> i32 {
     let mut lifted_files: BTreeMap<String, usize> = BTreeMap::new();
     if let Some(out_dir) = opts.out_dir.as_deref() {
         let out_root = Path::new(out_dir);
+        if let Err(err) = fs::create_dir_all(out_root) {
+            eprintln!(
+                "E-IO-MKDIR: failed to create `{}`: {err}",
+                out_root.display()
+            );
+            return 1;
+        }
+        let canonical_out_root = match fs::canonicalize(out_root) {
+            Ok(path) => path,
+            Err(err) => {
+                eprintln!(
+                    "E-IO-PATH: failed to canonicalize `{}`: {err}",
+                    out_root.display()
+                );
+                return 1;
+            }
+        };
+
+        let mut stem_counts: BTreeMap<PathBuf, usize> = BTreeMap::new();
         for unit in &report.units {
             if !matches!(
                 unit.zone,
@@ -217,8 +281,27 @@ pub fn cmd_lift_repo(args: &[String]) -> i32 {
             ) {
                 continue;
             }
+            let base_out = Path::new(&unit.rel_path).with_extension("gift");
+            let entry = stem_counts.entry(base_out).or_insert(0);
+            *entry += 1;
+        }
+
+        for unit in &report.units {
+            if !matches!(
+                unit.zone,
+                LiftZone::ZoneAPureCore | LiftZone::ZoneBIoPort
+            ) {
+                continue;
+            }
+            if !is_safe_rel_path(&unit.rel_path) {
+                eprintln!(
+                    "E-LIFT-REPO-PATH: unsafe relative source path `{}`",
+                    unit.rel_path
+                );
+                return 1;
+            }
             let src_path = repo_root.join(&unit.rel_path);
-            let source = match fs::read_to_string(&src_path) {
+            let source = match read_to_string_bounded(&src_path) {
                 Ok(text) => text,
                 Err(err) => {
                     eprintln!(
@@ -232,28 +315,81 @@ pub fn cmd_lift_repo(args: &[String]) -> i32 {
             let dialect = foreign_lang_to_dialect(unit.lang);
             let lifted = lift_source_to_gift(&module_name, dialect, &source);
 
-            let rel_out = lifted_output_rel_path(&unit.rel_path);
-            let full_out = out_root.join(&rel_out);
-            if let Some(parent) = full_out.parent() {
-                if let Err(err) = fs::create_dir_all(parent) {
+            let base_out = Path::new(&unit.rel_path).with_extension("gift");
+            let collides = stem_counts.get(&base_out).copied().unwrap_or(0) > 1;
+            let rel_out = lifted_output_rel_path(&unit.rel_path, collides);
+            let rel_out_str = rel_out.to_string_lossy().into_owned();
+            if !is_safe_rel_path(&rel_out_str) {
+                eprintln!(
+                    "E-LIFT-REPO-PATH: unsafe relative output path `{rel_out_str}`"
+                );
+                return 1;
+            }
+
+            let full_out = canonical_out_root.join(&rel_out);
+            let Some(parent) = full_out.parent() else {
+                eprintln!(
+                    "E-LIFT-REPO-PATH: missing parent directory for `{}`",
+                    full_out.display()
+                );
+                return 1;
+            };
+            if let Err(err) = fs::create_dir_all(parent) {
+                eprintln!(
+                    "E-IO-MKDIR: failed to create `{}`: {err}",
+                    parent.display()
+                );
+                return 1;
+            }
+            let canonical_parent = match fs::canonicalize(parent) {
+                Ok(path) => path,
+                Err(err) => {
                     eprintln!(
-                        "E-IO-MKDIR: failed to create `{}`: {err}",
+                        "E-IO-PATH: failed to canonicalize `{}`: {err}",
                         parent.display()
                     );
                     return 1;
                 }
-            }
-            if let Err(err) = fs::write(&full_out, &lifted.gift_source) {
+            };
+            if !canonical_parent.starts_with(&canonical_out_root) {
                 eprintln!(
-                    "E-IO-WRITE: failed to write `{}`: {err}",
-                    full_out.display()
+                    "E-LIFT-REPO-PATH: output path escapes out_root: `{}`",
+                    canonical_parent.display()
                 );
                 return 1;
             }
-            lifted_files.insert(
-                rel_out.to_string_lossy().into_owned(),
-                lifted.decide_holes.len(),
-            );
+            let Some(file_name) = full_out.file_name() else {
+                eprintln!(
+                    "E-LIFT-REPO-PATH: missing file name for `{}`",
+                    full_out.display()
+                );
+                return 1;
+            };
+            let safe_final_out = canonical_parent.join(file_name);
+            if !safe_final_out.starts_with(&canonical_out_root) {
+                eprintln!(
+                    "E-LIFT-REPO-PATH: resolved output escapes out_root: `{}`",
+                    safe_final_out.display()
+                );
+                return 1;
+            }
+            if let Ok(existing_meta) = fs::symlink_metadata(&safe_final_out) {
+                if existing_meta.file_type().is_symlink() {
+                    eprintln!(
+                        "E-LIFT-REPO-PATH: refusing to overwrite symlink `{}`",
+                        safe_final_out.display()
+                    );
+                    return 1;
+                }
+            }
+            if let Err(err) = fs::write(&safe_final_out, &lifted.gift_source) {
+                eprintln!(
+                    "E-IO-WRITE: failed to write `{}`: {err}",
+                    safe_final_out.display()
+                );
+                return 1;
+            }
+            lifted_files.insert(rel_out_str, lifted.decide_holes.len());
         }
     }
 
@@ -329,7 +465,7 @@ pub fn cmd_compare_repo(args: &[String]) -> i32 {
         }
     };
 
-    let raw = match fs::read_to_string(&opts.corpus_json) {
+    let raw = match read_to_string_bounded(Path::new(&opts.corpus_json)) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.corpus_json);
@@ -432,7 +568,7 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         }
     };
 
-    let map_json = match fs::read_to_string(&opts.map_path) {
+    let map_json = match read_to_string_bounded(Path::new(&opts.map_path)) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.map_path);
@@ -448,7 +584,7 @@ pub fn cmd_remap_trace(args: &[String]) -> i32 {
         }
     };
 
-    let trace_raw = match fs::read_to_string(&opts.trace_file) {
+    let trace_raw = match read_to_string_bounded(Path::new(&opts.trace_file)) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.trace_file);
@@ -551,7 +687,7 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
         }
     };
 
-    let spec_raw = match fs::read_to_string(&opts.query_path) {
+    let spec_raw = match read_to_string_bounded(Path::new(&opts.query_path)) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.query_path);
@@ -568,7 +704,7 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
     };
 
     if let Some(resp_path) = opts.response_path.as_deref() {
-        let raw_stdout = match fs::read_to_string(resp_path) {
+        let raw_stdout = match read_to_string_bounded(Path::new(resp_path)) {
             Ok(text) => text,
             Err(err) => {
                 eprintln!("E-IO-READ: failed to read `{resp_path}`: {err}");
@@ -925,6 +1061,38 @@ mod tests {
             ])),
             0
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cmd_lift_repo_disambiguates_colliding_c_and_h_extensions() {
+        let dir = fresh_temp_dir("lift_repo_collision");
+        let repo_dir = dir.join("repo");
+        let out_dir = dir.join("lifted");
+        fs::create_dir_all(repo_dir.join("src")).expect("create src");
+
+        fs::write(
+            repo_dir.join("src/foo.c"),
+            "int add_c(int a, int b) {\n    return a + b;\n}\n",
+        )
+        .expect("write foo.c");
+        fs::write(
+            repo_dir.join("src/foo.h"),
+            "int add_h(int a, int b) {\n    return a + b;\n}\n",
+        )
+        .expect("write foo.h");
+
+        let rc = cmd_lift_repo(&s(&[
+            repo_dir.to_str().expect("repo path"),
+            "--out",
+            out_dir.to_str().expect("out path"),
+            "--json",
+        ]));
+        assert_eq!(rc, 0);
+        assert!(out_dir.join("src/foo_c.gift").exists());
+        assert!(out_dir.join("src/foo_h.gift").exists());
+        assert!(!out_dir.join("src/foo.gift").exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

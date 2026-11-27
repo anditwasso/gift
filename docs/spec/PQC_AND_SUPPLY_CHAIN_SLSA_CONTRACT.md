@@ -2,7 +2,7 @@
 
 - **规范标识**：`@spec(SUPPLY-CHAIN-PQC-50DIM)`
 - **覆盖维度**：正交维度 #31–#34（零新增语言关键字，`+0 keywords`）
-- **参考实现**：`crates/gift-v1-frontend/src/p1_supply_chain_pqc.rs`
+- **参考实现**：`crates/gift-v1-frontend/src/analysis/p1_supply_chain_pqc.rs`
 - **相关标准库契约**：`std/crypto.gift`
 
 ---
@@ -122,6 +122,7 @@
 
 ## 6. 集成与验证边界说明
 
+- **当前实现状态边界（`0.1.0` vs `0.2.0+`）**：`crates/gift-v1-frontend/src/analysis/p1_supply_chain_pqc.rs` 当前提供线协议数据模型（`GFTAGL01`、in-toto/SLSA DSSE、CycloneDX 1.5 SBOM 与策略配置结构）以及单元测试覆盖的契约核验逻辑；面向 CLI 与 CI 管线的实机密码学原语执行（`ml-kem`、`ml-dsa`）及外部供应链工具实机接入（`cargo-vet`、Cosign/Fulcio/KMS）规划于 `0.2.0+` 版本落地。
 - 本模块纯使用 `std`、`serde`、`serde_json` 与 `sha2`，满足 `#![forbid(unsafe_code)]` 与 Rust 2024 规范。
 - 本模块负责策略判定、确定性摘要计算、DSSE/SBOM 结构生成与 `GFTAGL01` 线协议编解码；实际的密码学原语运算（ML-KEM-768、ML-DSA-65、AES-256-GCM、BLAKE3）与外部 Cosign/Fulcio/KMS 签名调用由运行时适配器与 CI 签名管线承接，不在前端编译器 TCB 内重复实现密码学底层算术。
 

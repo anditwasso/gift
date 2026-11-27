@@ -1,6 +1,6 @@
 {
   "schema": "gift.monorepo-boundary-manifest/4",
-  "edition": "v2.9-dev-greenlight",
+  "edition": "0.1.0",
   "ssot_authority": {
     "layer1_specs": "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
     "layer1_spec_refs": "docs/spec/ref/",
@@ -54,8 +54,7 @@
       "examples/reference-workspace/",
       "config/external-capabilities/",
       "config/verification/",
-      "scripts/isolate_legacy_ts_control_plane.sh",
-      "scripts/verify_and_package_v27.sh"
+      "scripts/isolate_legacy_ts_control_plane.sh"
     ],
     "git_recovery_anchors": [
       "2157b750",
@@ -65,7 +64,7 @@
   },
   "single_surface_convergence": {
     "governing_adr": "docs/adr/ADR-068_SINGLE_SURFACE_NO_LEGACY.md",
-    "canonical_surface": "Gift v2.4+ (14 global + 3 contextual + 2 loop keywords, single `{ ... }` block, `=` vs `<-`/`+=`/`-=`, <=44 LL(1))",
+    "canonical_surface": "Gift v2.4+ (16 global + 4 contextual + 2 loop keywords = 22 keywords, single `{ ... }` block, `=` vs `<-`/`+=`/`-=`, <=44 LL(1))",
     "canonical_grammar": "docs/spec/ref/grammar.ebnf",
     "open_gaps": [
       "GAP-01 (surface unit-quantity literals)",

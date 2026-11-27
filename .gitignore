@@ -17,26 +17,14 @@ venv/
 Thumbs.db
 
 # Build
-/.documentation/source-manifest.json
-/.documentation/requirements.json
-.documentation/figures.json
 dist/
 build/
 .next/
 test-results/
 *.egg-info/
 .shared-deps/
-.sec/
 .tmp/
 report/
-.gitnexus/
-graphify-out/
-.VSCodeCounter/
-CLAUDE.md
-.trae/
-.graph-it/
-.worktrees/
-_handoff/
 *.zip
 /target/
 

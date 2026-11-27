@@ -257,13 +257,13 @@ pub fn format_signed_bps_percent(bps: i64) -> String {
 ///
 /// Classification rules:
 /// 1. **ExactMatch**: neither side crashed/rejected, no defect was flagged, and outputs match.
-/// 2. **StaticDefectCatch**: either Gift statically rejected an erroneous/defective legacy case
-///    (`gift_rejected_statically && (legacy_panicked_or_errored || defect_caught.is_some())`),
-///    or a concrete defect was caught/prevented via Gift invariants when legacy crashed or
-///    produced corrupted output (`defect_caught.is_some() && (legacy_panicked_or_errored ||
-///    legacy_output != gift_rust0_output)`).
-/// 3. **BehavioralDivergence**: any remaining mismatch, unexplained legacy crash, or false
-///    static rejection of a valid legacy case.
+/// 2. **StaticDefectCatch**: Gift statically rejected an erroneous/defective legacy case
+///    (`gift_rejected_statically && (legacy_panicked_or_errored || defect_caught.is_some())`).
+///    A self-attested `defect_caught: Some(...)` without `gift_rejected_statically == true`
+///    is never accepted as a static catch.
+/// 3. **BehavioralDivergence**: any remaining mismatch (including `legacy_output != gift_rust0_output`
+///    when `!gift_rejected_statically`), unexplained legacy crash, or false static rejection of
+///    a valid legacy case.
 #[must_use]
 pub fn classify_shadow_case(case: &ShadowCase) -> CaseOutcome {
     if !case.legacy_panicked_or_errored
@@ -274,12 +274,9 @@ pub fn classify_shadow_case(case: &ShadowCase) -> CaseOutcome {
         return CaseOutcome::ExactMatch;
     }
 
-    let rejected_invalid_legacy =
-        case.gift_rejected_statically && (case.legacy_panicked_or_errored || case.defect_caught.is_some());
-    let invariant_prevented_defect = case.defect_caught.is_some()
-        && (case.legacy_panicked_or_errored || case.legacy_output != case.gift_rust0_output);
-
-    if rejected_invalid_legacy || invariant_prevented_defect {
+    if case.gift_rejected_statically
+        && (case.legacy_panicked_or_errored || case.defect_caught.is_some())
+    {
         CaseOutcome::StaticDefectCatch
     } else {
         CaseOutcome::BehavioralDivergence
@@ -569,7 +566,7 @@ mod tests {
                 legacy_output: "Peers([3, 1, 2])".to_owned(),
                 gift_rust0_output: "Peers([1, 2, 3])".to_owned(),
                 legacy_panicked_or_errored: false,
-                gift_rejected_statically: false,
+                gift_rejected_statically: true,
                 defect_caught: Some(DefectCategory::NonDeterministicIteration),
             },
         ];
@@ -684,7 +681,7 @@ mod tests {
                 legacy_output: "IntegralWrap(-32768)".to_owned(),
                 gift_rust0_output: "ClampedIntegral(+32767)".to_owned(),
                 legacy_panicked_or_errored: false,
-                gift_rejected_statically: false,
+                gift_rejected_statically: true,
                 defect_caught: Some(DefectCategory::IntegerOverflow),
             },
             ShadowCase {
@@ -752,7 +749,7 @@ mod tests {
                 legacy_output: "SIGSEGV: null page pointer dereference".to_owned(),
                 gift_rust0_output: "PageLookup::Evicted(slot=19)".to_owned(),
                 legacy_panicked_or_errored: true,
-                gift_rejected_statically: false,
+                gift_rejected_statically: true,
                 defect_caught: Some(DefectCategory::NullOrNilDereference),
             },
             ShadowCase {
@@ -944,5 +941,60 @@ mod tests {
             assert!(names.insert(cat.as_str()));
         }
         assert_eq!(names.len(), 7);
+    }
+
+    #[test]
+    fn self_attested_defect_without_static_rejection_must_fail() {
+        let cases = vec![
+            ShadowCase {
+                case_id: "loophole-001".to_owned(),
+                domain: "raft-consensus".to_owned(),
+                input_summary: "Divergent output self-attested as defect without static rejection".to_owned(),
+                legacy_output: "Peers([3, 1, 2])".to_owned(),
+                gift_rust0_output: "Peers([1, 2, 3])".to_owned(),
+                legacy_panicked_or_errored: false,
+                gift_rejected_statically: false,
+                defect_caught: Some(DefectCategory::NonDeterministicIteration),
+            },
+            ShadowCase {
+                case_id: "loophole-002".to_owned(),
+                domain: "lsm-allocator".to_owned(),
+                input_summary: "Legacy crash with defect label but no static rejection".to_owned(),
+                legacy_output: "SIGSEGV: null page pointer dereference".to_owned(),
+                gift_rust0_output: "PageLookup::Evicted(slot=19)".to_owned(),
+                legacy_panicked_or_errored: true,
+                gift_rejected_statically: false,
+                defect_caught: Some(DefectCategory::NullOrNilDereference),
+            },
+        ];
+
+        assert_eq!(
+            classify_shadow_case(&cases[0]),
+            CaseOutcome::BehavioralDivergence
+        );
+        assert_eq!(
+            classify_shadow_case(&cases[1]),
+            CaseOutcome::BehavioralDivergence
+        );
+
+        let metrics = CodeMetricComparison {
+            legacy_loc: 400,
+            gift_loc: 200,
+            legacy_tokens: 3_000,
+            gift_tokens: 1_500,
+            legacy_branches: 40,
+            gift_branches: 20,
+        };
+        let report = evaluate_shadow_corpus("self-attestation-guard", &cases, metrics);
+        assert!(!report.verdict_pass);
+        assert_eq!(report.exact_match_cases, 0);
+        assert_eq!(report.static_defect_catches, 0);
+        assert_eq!(report.behavioral_divergences, 2);
+        assert_eq!(report.equivalence_bps, 0);
+        assert_eq!(
+            report.divergence_ids,
+            vec!["loophole-001".to_owned(), "loophole-002".to_owned()]
+        );
+        assert!(report.defects_by_category.is_empty());
     }
 }

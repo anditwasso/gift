@@ -6,7 +6,7 @@
 
 ## 1. 人类开发者学习路径（5 份）
 
-建议按以下四步顺序阅读，从 5 分钟入门逐步过渡到端到端代码生成对照、存量系统迁移与日常运维：
+建议按以下五步顺序阅读，从 5 分钟入门逐步过渡到端到端代码生成对照、存量系统迁移与日常运维：
 
 1. **第一步 · 快速入门**：[`QUICKSTART_HUMAN_5MIN.md`](./QUICKSTART_HUMAN_5MIN.md)
    - 涵盖 `giftc 0.1.0` 安装构建、量纲与纯函数、Zone A 可验证状态实体（`type` / `always` / `keep`）、Zone B 业务与单一装配根（`port` + `gift.toml` `[bind]`）及常驻 LSP 体验。
@@ -28,7 +28,7 @@
 2. **第二步 · 零样本编写与自愈手册**：[`AI_AGENT_ZERO_SHOT_COOKBOOK.md`](./AI_AGENT_ZERO_SHOT_COOKBOOK.md)
    - 提供最小上下文注入清单、P-1 22 词速查卡、8 个标准模板、针对 Rust / Python / TypeScript 迁移习惯的十大高频幻觉防错表，以及基于单轮 JSON 诊断的自愈闭环（1-Step Fix-It）。
 
-## 3. 语言设计哲学与全景图谱（2 份）
+## 3. 语言设计哲学与全景图谱（3 份）
 
 希望深入理解 Gift 语法边界、形式化证明纪律与跨行业建模能力的读者，建议按以下顺序阅读：
 
@@ -36,6 +36,8 @@
    - 阐释二元本体论与四阶段工程闭环的同构关系、核心人类意图与边缘问题的严格二分（`EB-1` / `EB-2` / `EB-3`）、不迁就大模型先验法则（Anti-LLM-Capitulation Law）以及历史设计考古与无限空间帕累托证明纪律。
 2. **第二步 · 十领域意图与语法全景图谱**：[`GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md`](./GLOBAL_10_DOMAIN_INTENT_AND_SYNTAX_ATLAS.md)
    - 系统展示全球 10 大互斥穷尽意图域在 P-1 22 词表层下的零新增关键字压测结果、四个物理不可约维度与四块诚实边界、编译器 8 类自动推导合约，以及低延迟常驻 LSP 设计准则。
+3. **第三步 · 编程语言历史考古与选择性控制**：[`PL_HISTORICAL_ARCHAEOLOGY_AND_SELECTIVE_CONTROL.md`](./PL_HISTORICAL_ARCHAEOLOGY_AND_SELECTIVE_CONTROL.md)
+   - 从第一性原理回溯主流编程语言在语法、内存模型、并发与验证机制上的历史演化成因，阐明“选择性控制（人只控制必要意图）”如何以最小必要语义基替代历史惯性负担。
 
 ## 4. 关联导航
 

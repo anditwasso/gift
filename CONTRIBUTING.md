@@ -6,7 +6,6 @@
 
 ## 工作跟踪契约
 
-本仓库的工作身份层级、工单分类与状态流转以 [.github/work-tracking-contract.json](.github/work-tracking-contract.json) 为唯一机读契约：
 
 - 所有功能开发、缺陷修复、架构演进及 `ADR-068` `GAP-01..03` 相关变更均须关联对应的 Issue 或 ADR 编号。
 - 涉及跨 crate 依赖、验证器依赖上限或 Wasm 产物体积预算的变更，须同步对照 [BOUNDARY_MANIFEST.json](BOUNDARY_MANIFEST.json) 与 [docs/spec/00_CONSTITUTION_AND_NUMBERS.md](docs/spec/00_CONSTITUTION_AND_NUMBERS.md) 进行核查。

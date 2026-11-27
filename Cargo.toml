@@ -38,7 +38,7 @@ readme = "README.md"
 keywords = ["compiler", "formal-verification", "rust", "language", "smt"]
 categories = ["compilers", "development-tools"]
 
-# ==== Anti-NIH 世界最优 Rust 轮子工作区依赖锁定 ====
+# Workspace dependencies
 # 集中管理全仓 SOTA 外部依赖版本与默认 feature 边界，各子 crate 按需通过 `*.workspace = true` 显式引入。
 [workspace.dependencies]
 # --- 1. 编译器 / 词法 / CST / 增量图 / 诊断 / LSP ---

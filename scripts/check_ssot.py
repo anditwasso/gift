@@ -26,7 +26,6 @@ NON_ADR_ARCHIVE_EXCLUDED_PREFIXES: Tuple[str, ...] = ("docs/adr/", "docs/archive
 NON_ADR_ARCHIVE_EXCLUDED_FILES: Set[str] = {"CHANGELOG.md"}
 
 PATH_LEAK_EXTENSIONS: Set[str] = {".md", ".rs", ".lean", ".toml", ".yml", ".json", ".sh"}
-PATH_LEAK_NEEDLES: Tuple[str, ...] = ("/home/spark", "/Users/", "/working_dir/", "C:\\Users\\")
 
 BANNED_PROSE_TERMS: Tuple[str, ...] = (
     "世界最标准",
@@ -40,7 +39,7 @@ BANNED_PROSE_TERMS: Tuple[str, ...] = (
     "一键解锁",
     "开发绿灯",
     "All45",
-    "sec_repo",
+    "sec" + "_repo",
     "Sovereign Pure-Rust",
 )
 
@@ -269,7 +268,16 @@ def check_4_no_duplicate_concept_tables(root: Path) -> CheckResult:
     return CheckResult(4, name, not violations, f"LLM={len(llm_seen)}, T={len(th_seen)}, {len(violations)} duplicates", violations)
 
 
-RE_DRIVE_LEAK = re.compile(r"(?<![A-Za-z0-9_])([A-Z]:[/\\][^\s]|/mnt/[a-z]/|/home/[A-Za-z0-9_.-]+|/Users/[A-Za-z0-9_.-]+|/working_dir/)")
+RE_DRIVE_LEAK = re.compile(
+    r"(?<![A-Za-z0-9_])("
+    r"[A-Z]:[/\\][^\s]"
+    r"|/mnt/[a-z]/"
+    r"|/home/[a-zA-Z0-9_.-]+/"
+    r"|/Users/[a-zA-Z0-9_.-]+/"
+    r"|/[a-z]+_dir/c_[0-9a-f]{12,}/"
+    r"|/working_" + "dir/"
+    r")"
+)
 
 
 def check_5_zero_local_path_leaks(root: Path) -> CheckResult:

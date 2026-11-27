@@ -11,15 +11,15 @@
 
 ## [0.1.0] - 2026-11-27
 
-首个公开候选发布版本（First Public Release Candidate）。本版本标志着 Gift P-1 语言表层、Lean 4 形式化证明库、11-Crate Rust 2024 单主干编译器工作区、21/21 外部生态轮子锁定、50 维正交完备性体系、9 遍终态 Rust-0 代码生成管线与 8 项 CI 静态门禁的全面收敛。
+首个公开候选发布版本（First Public Release Candidate）。本版本标志着 Gift P-1 语言表层、Lean 4 形式化证明库、11-Crate Rust 2024 单主干编译器工作区、21/21 外部生态轮子锁定、50 维正交完备性体系、9 遍终态 Rust-0 代码生成管线、单仓 Diátaxis 治理与 8 项 CI 静态门禁的全面收敛。
 
 ### Added
 
 - **P-1 22 词零重载 LL(1) 冻结语法与词法体系**：
   - 锁定 `ADR-072` / `ADR-073` / `ADR-074` 确立的 **22 关键字**表层预算（16 个全局关键字 + 4 个上下文关键字 + 2 个循环域关键字）、**80 项**词元定义与 **150 条** 0 冲突 LL(1) EBNF 产生式（73 个唯一终结符，硬禁 `;`、`?.`、`@`、`/*`），机读真源固化于 [docs/spec/ref/tokens.json](docs/spec/ref/tokens.json) 与 [docs/spec/ref/grammar.ebnf](docs/spec/ref/grammar.ebnf)。
   - 词法器对齐全部 7 类字面量（`0x`、`0b`、`0o`、`SciLit`、`RawStrLit`、`ByteStrLit`、`TripleStrLit`）并内置 Unicode 16 NFC 与 Bidi 控制字符安全守卫。
-- **Lean 4.36.0 形式化证明库（64 模块 / 1,714 定理 / 0 `sorry`）**：
-  - 在 `proofs/lean4/Gift/` 完成 7 大领域共 **64 个叶子证明模块**、**1,714 条机械化定理**（Core 12/332、Frontend 9/234、Semantics 13/344、Distributed 9/293、Security 7/149、Wall2 6/180、Integration 8/182，合计 38,571 行 Lean 代码），保持 `0 sorry`、`0 admit`、`0 custom axiom`（索引见 [proofs/THEOREM_INDEX.md](proofs/THEOREM_INDEX.md)）。
+- **Lean 4.36.0 形式化证明库（67 模块 / 1,794 定理 / 0 `sorry`）**：
+  - 在 `proofs/lean4/Gift/` 完成 7 大领域共 **67 个叶子证明模块**、**1,794 条机械化定理**（Core 13/356、Frontend 9/234、Semantics 13/344、Distributed 9/293、Security 7/149、Wall2 8/229、Integration 8/189，合计 40,212 行 Lean 代码），保持 `0 sorry`、`0 admit`、`0 custom axiom`（索引见 [proofs/THEOREM_INDEX.md](proofs/THEOREM_INDEX.md)）。
 - **11-Crate Rust 2024 无 `unsafe` 工作区与 21/21 SOTA 生态轮子**：
   - 保持全部 **11 个活跃 Crate**（`gift-numerics`、`gift-codec`、`gift-security`、`gift-kernel-checker`、`gift-vm`、`gift-runtime-ledger`、`gift-v1-frontend`、`gift-verifier`、`gift-ops`、`gift-client-wasm`、`gift-cli`）全量启用 `#![forbid(unsafe_code)]`，并维持 Tier 0 极小 TCB 与 Tier 1 `< 16 KiB` `no_std` Wasm 客户端红线。
   - 在根目录 [Cargo.toml](Cargo.toml) `[workspace.dependencies]` 完成 **21/21 `sota-wheels` 生态轮子**版本与特性锁定（`logos`、`rowan`、`salsa`、`lsp-server`、`lsp-types`、`miette`、`clap`、`toml`、`pubgrub`、`blake3`、`subtle`、`ciborium`、`rust_decimal`、`jiff`、`tokio`、`reqwest`、`tonic`、`sqlx`、`rustls`、`jsonwebtoken`、`proptest`），配合四层依赖隔离与 Zone C FFI/Panic/污点防火墙（规范见 [docs/architecture/WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md](docs/architecture/WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md) 与 [docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md](docs/architecture/COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md)）。
@@ -33,28 +33,21 @@
     1. [scripts/gen_ssot_projections.py](scripts/gen_ssot_projections.py)（SSOT 实时度量快照投影）；
     2. [scripts/check_ll1_grammar.py](scripts/check_ll1_grammar.py)（0 冲突 LL(1) 文法校验）；
     3. [scripts/check_pareto_16cell.py](scripts/check_pareto_16cell.py)（16 格 Pareto 封闭性核验）；
-    4. [scripts/check_examples_p1.py](scripts/check_examples_p1.py)（P-1 正例语料合法性核验）；
+    4. [scripts/check_examples_p1.py](scripts/check_examples_p1.py)（73 个 P-1 正例语料合法性核验）；
     5. [scripts/check_ssot.py](scripts/check_ssot.py)（13 项全仓 SSOT、零断链、零本机路径泄漏与公开文风卫生门禁）；
     6. [scripts/check_rust0_codegen_quality.py](scripts/check_rust0_codegen_quality.py)（Gate 6：词法 7 字面量、主干接线、Rust-0 质量标记、核心零哈希/零线性扫描与正例零残留）；
     7. [scripts/check_language_completeness_matrix.py](scripts/check_language_completeness_matrix.py)（Gate 7：全语言 10 维机械完备性）；
     8. [scripts/check_50dim_completeness_matrix.py](scripts/check_50dim_completeness_matrix.py)（Gate 8：50 维正交完备性）。
-
-## [0.9.0] - 2026-11-27
-
-公开候选版本发布前的内部单仓收敛基线（Pre-Release Internal Monorepo Consolidation Baseline）。
-
-### Added
-
-- **仓库内代理技能体系**：在 `.agents/skills/` 下新增标准代理技能，并通过 [AGENTS.md](AGENTS.md) 确立统一触发边界与单写者纪律。
-- **13 项静态 SSOT 与发布卫生门禁**：将 [scripts/check_ssot.py](scripts/check_ssot.py) 扩展至 13 项无外部依赖静态校验，覆盖工作区 11-Crate 一致性、零断链、零本机路径泄漏、100% Rust `@spec(...)` 追溯、正负示例隔离、分域目录树防扁平化、Diataxis 与 `docs/generated` 隔离、模块命名卫生与 `main.rs` 体积预算。
-- **统一任务运行器与本地实机执行指南**：提供根目录 [justfile](justfile)（含 `ssot`、`docs-sync`、`test-serial`、`test`、`lint`、`proofs`、`verify`）及编号式本地执行指南 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)。
+- **仓库内代理技能体系与统一本地任务运行器**：
+  - 在 `.agents/skills/` 下建立标准代理技能，并通过 [AGENTS.md](AGENTS.md) 确立统一触发边界与单写者纪律。
+  - 提供根目录 [justfile](justfile)（含 `ssot`、`docs-sync`、`test-serial`、`test`、`lint`、`proofs`、`verify`）及编号式本地执行指南 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)。
 
 ### Changed
 
-- **Diataxis 文档分层与只读投影隔离**：退役原工程混杂目录，物理分离手工权威文档（`docs/architecture/`、`docs/reference/`、`docs/guides/`、`docs/governance/`）、自动生成只读投影（`docs/generated/`）与多语言契约源码（`contracts/`）；将 `docs/spec/ref/` 机读规范统一命名为 `grammar.ebnf`、`stdlib.sig` 与 `ast.schema.json`。
+- **Diátaxis 文档分层与只读投影隔离**：退役原工程混杂目录，物理分离手工权威文档（`docs/architecture/`、`docs/reference/`、`docs/guides/`、`docs/governance/`）、自动生成只读投影（`docs/generated/`）与多语言契约源码（`contracts/`）；将 `docs/spec/ref/` 机读规范统一命名为 `grammar.ebnf`、`stdlib.sig` 与 `ast.schema.json`。
 - **分域源码树与正负夹具分离**：按领域子目录重组 `gift-v1-frontend`、`gift-runtime-ledger`、`gift-cli` 及 `proofs/lean4/Gift/` 模块树；将用户面向示例收敛至 `examples/` 纯正例，负向诊断与自举压力夹具迁入 `tests/ui/fail/` 与 `tests/conformance/crucible/`。
 - **CLI 模块化与单一领域集成测试入口**：将 `crates/gift-cli/src/main.rs` 拆分为 `src/cmd/` 子模块并收敛至 160 行内，清理版本后缀模块名，将全部 CLI 端到端门禁整合为按领域命名的单一集成测试二进制（`crates/gift-cli/tests/integration/main.rs`）并补充 fuzz-harness 门禁。
-- **CI 与入口文档收口**：对齐 [.github/workflows/rust-lean-ci.yml](.github/workflows/rust-lean-ci.yml)、[justfile](justfile)、[llms.txt](llms.txt)、[README.md](README.md) 与治理矩阵至 11-Crate 与 `docs/generated` 基线。
+- **CI 与入口文档收口**：对齐 [.github/workflows/rust-lean-ci.yml](.github/workflows/rust-lean-ci.yml)、[justfile](justfile)、[llms.txt](llms.txt)、[README.md](README.md) 与治理矩阵至 11-Crate、`gift-lang/gift` 公开标识与 `docs/generated` 基线。
 
 ## [0.1.0-preview] - 2026-11-27
 

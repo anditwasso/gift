@@ -2,7 +2,7 @@
 // @spec(SPEC-M5)
 
 //! `gift-cli`: Unified `giftc` compiler, VM runner, Rust-0 builder, Wall 2 `GFC1`
-//! proof verifier, and 7-crate `doctor` self-verification library for Pure Unified Gift v1.0.
+//! proof verifier, and 11-crate workspace `doctor` self-verification library (0.1.0).
 
 #[path = "tools/llm_compact_diag.rs"]
 pub mod llm_compact_diag;
@@ -41,7 +41,7 @@ use gift_vm::{ArithExpr, VmOutcome, compile_expr, vm_run, wcf_upper};
 use serde::{Deserialize, Serialize};
 
 /// Canonical version string for the `giftc` unified compiler CLI.
-pub const GIFTC_VERSION: &str = "giftc 0.1.0 (Pure Unified Gift v1.0)";
+pub const GIFTC_VERSION: &str = "giftc 0.1.0";
 
 /// Default weighted fuel budget for `giftc run`.
 pub const DEFAULT_FUEL: u64 = 100_000;
@@ -74,7 +74,7 @@ pub struct DoctorCheck {
     pub detail: String,
 }
 
-/// Aggregated 7-crate self-verification report emitted by `cmd_doctor`.
+/// Aggregated 11-crate workspace self-verification report emitted by `cmd_doctor`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DoctorReport {
     pub version: String,
@@ -146,15 +146,15 @@ fn sanitize_crate_name(path: &Path) -> String {
 /// 源文件所属表层。
 ///
 /// 判别规则是**单 Token、零回溯**的：只看首个判决性顶层关键字。
-/// `port` / `bind` / `always` / `keep` / `never` 在两条现役管线上同名，故不用作判据；
+/// `bind` / `always` / `keep` / `never` 在现役管线上共享，故不用作判据；
 /// `spec` / `design` / `effect` 亦两侧同名，跳过并继续向下找。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
-    /// v2.4+ 原生表层（`unit` / `decide` / `port` / 不变式）。
+    /// v2.4+ 兼容表层（`decide` / 不变式）。
     V24,
-    /// v1.0-unified 表层（`Entity` / `rule` / `record` / `enum`）。
+    /// P-1 规范 22 关键字表层（`fn` / `type` / `port` / `unit` / `Entity` / `rule` / `record` / `enum`）。
     Unified,
-    /// 已删除的 30 关键字表层（`fn` / `module` / `let` / `+?` …）。
+    /// 已删除的旧表层（`module` / `let` / `use` / `var` / `handle` / `+?` / `-?` / `*?`）。
     Legacy,
 }
 
@@ -194,9 +194,11 @@ pub fn detect_surface(src: &str) -> Surface {
             return Surface::Unified;
         }
         match head.as_str() {
-            "Entity" | "rule" | "record" | "enum" => return Surface::Unified,
-            "unit" | "decide" => return Surface::V24,
-            "fn" | "module" | "let" | "use" | "var" | "handle" | "type" => {
+            "Entity" | "rule" | "record" | "enum" | "fn" | "type" | "port" | "unit" => {
+                return Surface::Unified;
+            }
+            "decide" => return Surface::V24,
+            "module" | "let" | "use" | "var" | "handle" => {
                 return Surface::Legacy;
             }
             _ => {}
@@ -206,10 +208,10 @@ pub fn detect_surface(src: &str) -> Surface {
 }
 
 
-/// 30 关键字表层已删除的**唯一**拒绝点。
+/// 已删除旧表层的**唯一**拒绝点。
 ///
 /// 用 `E-MIG-LEGACY-SURFACE-REMOVED` 而不是「语法错误」，是为了让迁移者拿到确定结论：
-/// 这不是写错了一个字符，而是整条表层已被 `ADR-068` 删除。
+/// 这不是写错了一个字符，而是旧表层关键字/运算符（`module` / `let` / `use` / `var` / `handle` / `+?` / `-?` / `*?`）已被 `ADR-068` 删除。
 fn legacy_surface_removed(file_label: &str, json: bool) -> Result<String, String> {
     let report = CheckReport {
         ok: false,
@@ -217,7 +219,7 @@ fn legacy_surface_removed(file_label: &str, json: bool) -> Result<String, String
         diagnostic_count: 1,
         diagnostics: vec![CheckDiagnostic {
             code: "E-MIG-LEGACY-SURFACE-REMOVED".to_string(),
-            message: "30 关键字表层（fn / module / let / +? 等）已按 ADR-068 删除；                      请改用 v2.4 表层（unit / decide / port）或 v1.0-unified（Entity / rule）"
+            message: "旧表层关键字/运算符（module / let / use / var / handle / +? / -? / *?）已按 ADR-068 删除；请改用 P-1 规范 22 关键字表层（fn / type / port / unit / bind）"
                 .to_string(),
         }],
     };
@@ -332,7 +334,7 @@ pub fn cmd_check(path: &Path, json: bool) -> Result<String, String> {
 /// v2.4+ 构建：把 HIR 发射为可直接 `cargo build` 的 Rust crate。
 ///
 /// 产物结构与 v1.0 路径保持同一契约（`Cargo.toml` + `src/lib.rs` + `src/main.rs`），
-/// 使 `gate41` 一类"构建产物必须被 rustc 接受"的断言对新表层同样成立。
+/// 使"构建产物必须被 rustc 接受"的断言对新表层同样成立。
 pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
@@ -397,7 +399,7 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
 /// v2.4+ 执行：先校验不变式，再用参考解释器执行 `decide main`，返回其整数结果。
 ///
 /// 为什么不是"编译产物直跑"：`run` 的契约包含**燃料上限**（可判定终止性），而外部进程
-/// 无法在 Rust 侧被计量。解释器与 `emit_rust0` 互为对拍（见 `gate74`），两者不一致即缺陷。
+/// 无法在 Rust 侧被计量。解释器与 `emit_rust0` 互为对拍，两者不一致即缺陷。
 pub fn cmd_run_v24(path: &Path, fuel: u64) -> Result<i128, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
@@ -749,14 +751,14 @@ pub fn cmd_verify_gfc1(path: &Path) -> Result<String, String> {
         .map_err(|err| format!("E-CLI-JSON: failed to serialize verification receipt: {err}"))
 }
 
-/// Runs live self-verification checks across ALL 7 core crates:
+/// Runs live self-verification checks across the 11-crate workspace core checks:
 /// 1. `gift-kernel-checker` (Wall 2 `GFC1 v2` soundness + `TrustHole` ban)
 /// 2. `gift-vm` (expression compilation + weighted fuel metering + `OutOfFuel` guard)
 /// 3. `gift-codec` (`GFCBOR1` canonical roundtrip + tombstone non-reuse)
 /// 4. `gift-security` (Mode 3 IFC/TINI leak rejection + multi-tenant RLS isolation)
 /// 5. `gift-numerics` (`Decimal<2>` exact double-entry conservation)
 /// 6. `gift-runtime-ledger` (Belnap `UnknownDisconnect(⊥)` auto-void/CTD bans + conservation)
-/// 7. `gift-v1-frontend` (author-frontend parse + semantic check of canonical Gift v1.0 source)
+/// 7. `gift-v1-frontend` (canonical P-1 frontend end-to-end parse + check)
 pub fn cmd_doctor() -> Result<String, String> {
     let checks = vec![
         doctor_check_kernel_checker(),
@@ -1030,33 +1032,25 @@ fn doctor_check_runtime_ledger() -> DoctorCheck {
 }
 
 fn doctor_check_v1_frontend() -> DoctorCheck {
-    let sample = "fn main() -> Int {\n    return 40 +? 2;\n}\n";
-    match gift_v1_frontend::parse(sample)
-        .map_err(|d| format!("[{}] {}", d.code, d.message))
-        .and_then(|prog| {
-            gift_v1_frontend::check_program(&prog).map_err(|errs| {
-                errs.into_iter()
-                    .map(|d| format!("[{}] {}", d.code, d.message))
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            })?;
-            Ok(prog)
-        }) {
+    let sample = "fn main() -> Int { 42 }\n";
+    let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
+    match frontend.check_p1_end_to_end("doctor_p1_sample", sample) {
         Ok(_) => DoctorCheck {
             crate_name: "gift-v1-frontend".to_string(),
             check: "author_frontend_parse_and_check".to_string(),
             passed: true,
-            detail: "author-frontend parsed and type-checked canonical Gift v1.0 main() program"
+            detail: "canonical P-1 frontend parsed and verified `fn main() -> Int { 42 }`"
                 .to_string(),
         },
-        Err(summary) => {
-            DoctorCheck {
-                crate_name: "gift-v1-frontend".to_string(),
-                check: "author_frontend_parse_and_check".to_string(),
-                passed: false,
-                detail: format!("author-frontend self-check failed: {summary}"),
-            }
-        }
+        Err(errs) => DoctorCheck {
+            crate_name: "gift-v1-frontend".to_string(),
+            check: "author_frontend_parse_and_check".to_string(),
+            passed: false,
+            detail: format!(
+                "canonical P-1 frontend self-check failed: {}",
+                errs.join("; ")
+            ),
+        },
     }
 }
 

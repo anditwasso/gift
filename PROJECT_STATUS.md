@@ -20,4 +20,4 @@
 
 ## 仓库标识说明
 
-当前公开仓库地址为 [`https://github.com/sec-platform/sec`](https://github.com/sec-platform/sec)，后续计划更名为 `gift`（工作区元数据见 [Cargo.toml](Cargo.toml)）。
+当前公开仓库地址为 [`https://github.com/gift-lang/gift`](https://github.com/gift-lang/gift)（工作区元数据见 [Cargo.toml](Cargo.toml)）。
