@@ -1207,27 +1207,17 @@ fn has_word(haystack: &str, word: &str) -> bool {
 /// - Eliminates trailing whitespace and collapses 3+ blank lines to clean `rustfmt` rhythm.
 #[must_use]
 pub fn polish_final_rust0_source(rust_source: &str) -> String {
-    let fused = rust_source
-        .replace(".collect::<Vec<_>>().into_iter()", "")
-        .replace(".iter().cloned().collect::<Vec<_>>()", ".iter().copied().collect::<Vec<_>>()");
-    let mut out = String::with_capacity(fused.len());
-    let mut blank_run = 0usize;
-    for raw_line in fused.lines() {
-        let trimmed_end = raw_line.trim_end();
-        if trimmed_end.is_empty() {
-            blank_run += 1;
-            if blank_run <= 1 {
-                out.push('
-');
-            }
-        } else {
-            blank_run = 0;
-            out.push_str(trimmed_end);
-            out.push('
-');
-        }
-    }
-    out
+    let step1 = crate::p1_rust0_iter_fusion_emit::fuse_intermediate_vec_chains_in_rust0(rust_source)
+        .rewritten_source;
+    let empty_copy = std::collections::BTreeSet::new();
+    let step2 = crate::p1_rust0_borrow_elision::elide_redundant_clones_in_rust0(&step1, &empty_copy)
+        .optimized_source;
+    let step3 = crate::p1_rust0_match_niche_emit::optimize_rust0_matches(&step2).optimized_source;
+    let non_neg = crate::p1_rust0_branchless_arith::infer_non_negative_vars_from_source(&step3);
+    let step4 = crate::p1_rust0_branchless_arith::apply_branchless_and_strength_pass(&step3, &non_neg)
+        .rust_source;
+    let step5 = crate::p1_rust0_const_eval_emit::promote_eligible_fns_to_const(&step4).rust_source;
+    crate::p1_rust0_clippy_pedantic_gate::autofix_emitted_rust0_pedantic(&step5).fixed_source
 }
 
 pub fn enforce_final_rust0_quality_contract(

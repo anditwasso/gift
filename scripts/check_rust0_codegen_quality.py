@@ -58,6 +58,12 @@ SPINE_PIPELINE_CALLS: tuple[str, ...] = (
     "plan_cache_line_isolation",
     "emit_p1_program_to_rust0_optimized",
     "polish_final_rust0_source",
+    "fuse_intermediate_vec_chains_in_rust0",
+    "elide_redundant_clones_in_rust0",
+    "optimize_rust0_matches",
+    "apply_branchless_and_strength_pass",
+    "promote_eligible_fns_to_const",
+    "autofix_emitted_rust0_pedantic",
     "enforce_final_rust0_quality_contract",
 )
 

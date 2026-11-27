@@ -275,6 +275,26 @@ pub mod p1_mutation_diff_jepsen;
 #[path = "frontend/p1_evolution_doctest_unicode.rs"]
 pub mod p1_evolution_doctest_unicode;
 
+// Wave Omega-Rust 9-pass Final Rust-0 Masterpiece Codegen modules
+#[path = "codegen/p1_rust0_borrow_elision.rs"]
+pub mod p1_rust0_borrow_elision;
+#[path = "codegen/p1_rust0_branchless_arith.rs"]
+pub mod p1_rust0_branchless_arith;
+#[path = "codegen/p1_rust0_iter_fusion_emit.rs"]
+pub mod p1_rust0_iter_fusion_emit;
+#[path = "codegen/p1_rust0_match_niche_emit.rs"]
+pub mod p1_rust0_match_niche_emit;
+#[path = "codegen/p1_rust0_zero_heap_types.rs"]
+pub mod p1_rust0_zero_heap_types;
+#[path = "codegen/p1_rust0_clippy_pedantic_gate.rs"]
+pub mod p1_rust0_clippy_pedantic_gate;
+#[path = "codegen/p1_rust0_const_eval_emit.rs"]
+pub mod p1_rust0_const_eval_emit;
+#[path = "codegen/p1_rust0_error_ergonomics.rs"]
+pub mod p1_rust0_error_ergonomics;
+#[path = "codegen/p1_rust0_crate_emitter.rs"]
+pub mod p1_rust0_crate_emitter;
+
 pub use ir_core::*;
 pub use pratt_parser::parse;
 pub use v1_lexer::*;
