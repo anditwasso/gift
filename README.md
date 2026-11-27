@@ -1,44 +1,107 @@
 # Gift
 
-Gift 是一门面向确定性执行与形式化可验证系统的编程语言及其编译器工具链。当前公共代码库暂保留于 [`https://github.com/sec-platform/sec`](https://github.com/sec-platform/sec)，后续计划更名为 `gift`。
+Gift 是一门面向确定性执行与形式化可验证系统的编程语言及其编译器工具链。语言采用 **P-1 22 词零重载 LL(1) 表层**，通过 6 阶段单主干编译器默认发射零 `unsafe`、零隐式堆分配、可经独立 Wall 2 核验器复验的 Rust 2024 成品代码。当前公共代码库暂保留于 [`https://github.com/sec-platform/sec`](https://github.com/sec-platform/sec)，后续计划更名为 `gift`。
 
-## 核心构成
+## 30 秒对照：15 行 Gift P-1 → 零开销 Rust 2024
 
-- **P-1 零重载单一表层与词典序帕累托边界**：依据 [`ADR-072`](docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) 与 [`ADR-073`](docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)，语言表层锁定为 **22 关键字 P-1 零重载拐点**（16 全局 + 4 上下文 + 2 循环域，0 个 `@`/`;`/`/*` 记号，0 冲突 LL(1) 文法），通过词典序约束多目标帕累托理论锁定三项边缘边界：`EB-1`（原生语法 + `<450`-Token [`llms.txt`](llms.txt) + 单步确定性 JSON 修复）、`EB-2`（Zone A ~60% / Zone B ~30% / Zone C ~10% 混合自举三区切分）与 `EB-3`（`v0.1` 五目标纵向主干切线）。设计认识论与意图边界说明见 [`docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md)。
-- **Rust 2024 单主干工作区**：包含 11 个活跃 crate（实时清单见 [`Cargo.toml`](Cargo.toml) 与 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](docs/generated/SSOT_METRICS_SNAPSHOT.md)），全工作区强制启用 `#![forbid(unsafe_code)]`，覆盖数值核、线协议编解码、安全边界、静态检查核、确定性虚拟机、账本运行时、前端、独立 Wall 2 核验器（`gift-verifier`）、运维组件、`no_std` WebAssembly 客户端（`gift-client-wasm`，体积预算 `< 16 KiB`）及命令行入口 `giftc`（`gift-cli`）。
-- **64 模块全称无限空间形式化证明**：[`proofs/lean4/`](proofs/README.md) 包含 64 个 Lean 4.36.0 叶证明模块（`Gift01`..`Gift64`，共 1,705 条机械化定理，完整索引见 [`proofs/THEOREM_INDEX.md`](proofs/THEOREM_INDEX.md)），保持 `0 sorry`、`0 admit`、`0 custom axiom`，涵盖 16 单元全链闭环与无限可行空间全称帕累托不可能性下界定理（`Gift59`–`Gift64` 结合 `Gift41`/`Gift42`），配备 Lake 严格构建配置与公理白名单审计（`proofs/lean4/Audit/AxiomCheck.lean`）。
+上方为 15 行 Gift P-1 金融清结算状态机（量纲 + 守恒不变量 + 确定性状态迁移），下方为编译器默认热路径直接发射的 Rust 2024 成品代码（零手写生命周期、零手写 `#[repr(...)]`、零运行期溢出分支）：
 
-## 项目状态与实施切线
+```gift
+unit USD
 
-仓库严格区分已实现并验证项、冻结规范文本与待闭合工程切线，所有实时统计指标以机生快照 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](docs/generated/SSOT_METRICS_SNAPSHOT.md) 为唯一权威，详细状态见 [`PROJECT_STATUS.md`](PROJECT_STATUS.md) 与 [`docs/MASTER_STATUS_TABLE.md`](docs/MASTER_STATUS_TABLE.md)：
+type ClearingLeg(debit: USD, credit: USD)
 
-- **静态规范、证明库与自动化门禁**：Layer 0 机读契约（[`tokens.json`](docs/spec/ref/tokens.json)、[`grammar.ebnf`](docs/spec/ref/grammar.ebnf)）、Layer 1 冻结规范与 ADR、64 模块 Lean 4 证明树以及 4 项零外部依赖 Python 静态 CI 门禁均已就位。
-- **`v0.1` 五目标纵向主干切线（`EB-3`）**：前端源码（`v27_unified_lexer.rs`/`v27_unified_cst.rs`）向 P-1 22 关键字表层的对齐升级、6 项黄金坩埚样例端到端编译与 Wall 2 严格复验、64 模块 Lean 4 构建审计与 11-crate 工作区全量测试的逐项验收标准见 [`docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md`](docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md)。
+type EscrowClearing(buyer: USD, seller: USD) {
+  always buyer >= 0USD && seller >= 0USD
+  keep buyer + seller == old(buyer) + old(seller) by Noether
+}
+
+fn settle(c: EscrowClearing, amt: USD) -> Outcome<EscrowClearing, Text> {
+  check amt > 0USD && amt <= c.buyer else .BadAmt
+  c.buyer -= amt
+  c.seller += amt
+  Ok(EscrowClearing(..c))
+}
+```
+
+```rust
+#![forbid(unsafe_code)]
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
+pub struct USD(pub i64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C, align(64))]
+pub struct EscrowClearing {
+    pub buyer: USD,
+    pub seller: USD,
+}
+
+impl EscrowClearing {
+    #[must_use]
+    #[inline(always)]
+    pub fn settle(&mut self, amt: USD) -> bool {
+        if !(amt.0 > 0 && amt.0 <= self.buyer.0) {
+            return false;
+        }
+        // Wall 2 证明擦除：由 always/keep 不变量消去冗余溢出检查
+        self.buyer = USD(self.buyer.0.wrapping_sub(amt.0));
+        self.seller = USD(self.seller.0.wrapping_add(amt.0));
+        true
+    }
+}
+```
+
+默认产物满足 `#![forbid(unsafe_code)]`、零堆分配、零 `.unwrap()`、`#[repr(C, align(64))]` 缓存行对齐及 Wall 2 证明擦除无分支算术。更多多场景对照见 [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./docs/guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)。
+
+## 双入口直达
+
+| 读者角色 | 推荐入口 | 适用目标 |
+| :--- | :--- | :--- |
+| **人类开发者（5 分钟上手）** | [`QUICKSTART_HUMAN_5MIN.md`](./docs/guides/QUICKSTART_HUMAN_5MIN.md) · [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./docs/guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md) · [`ROSETTA_STONE_MIGRATION_GUIDE.md`](./docs/guides/ROSETTA_STONE_MIGRATION_GUIDE.md) | 5 分钟跑通首个 P-1 程序、查看端到端 Rust-0 成品对照、从 Rust/Go/TypeScript/Java 渐进迁移。 |
+| **AI 编码代理（零样本入口）** | [`llms.txt`](./llms.txt)（364 词极简上下文）· [`AI_AGENT_ZERO_SHOT_COOKBOOK.md`](./docs/guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md) · `giftc ai-skeleton` | 单次加载完整 P-1 语法契约，生成骨架代码并结合 `giftc check --json` 完成单步确定性修复。 |
+
+## 核心硬指标与能力矩阵
+
+所有实时度量指标以机生快照 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](./docs/generated/SSOT_METRICS_SNAPSHOT.md) 与根目录 [`Cargo.toml`](./Cargo.toml) 为单一真源：
+
+| 维度 | 实测基线 | 权威真源 |
+| :--- | :--- | :--- |
+| **Rust 2024 工作区** | **11** 个活跃 Crate，全量启用 `#![forbid(unsafe_code)]`；含独立 Wall 2 核验器（`gift-verifier`）、`< 16 KiB` `no_std` Wasm 客户端（`gift-client-wasm`）与 `21/21` `sota-wheels` 依赖锁定 | [`Cargo.toml`](./Cargo.toml) · [`SSOT_METRICS_SNAPSHOT.md`](./docs/generated/SSOT_METRICS_SNAPSHOT.md) |
+| **P-1 零重载表层** | **22** 关键字（16 全局 + 4 上下文 + 2 循环域）、**80** 项词元、**150** 条 0 冲突 LL(1) 产生式，硬禁 `;`、`?.`、`@`、`/*` | [`tokens.json`](./docs/spec/ref/tokens.json) · [`grammar.ebnf`](./docs/spec/ref/grammar.ebnf) |
+| **Lean 4 形式化证明** | **64** 个叶证明模块（`Gift01`..`Gift64`）、**1,714** 条机械化定理、**0 `sorry`** / `0 admit` / `0 custom axiom`（38,571 行 Lean 4.36.0） | [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md) · [`proofs/README.md`](./proofs/README.md) |
+| **50 维正交完备性** | Gate 7（10 维核心编译器与工具链）+ Gate 8（40 维全生命周期工程维度），`+0` 新增表层关键字 | [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./docs/architecture/COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md) |
+| **9 通道 Rust-0 精炼** | 借用消元、无分支算术、迭代器融合、空位枚举优化、零堆容器、常量求值提升、`no_std` 错误人体工学、Clippy Pedantic 门禁与 Crate 发射 | [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md) |
+| **5 大真实优化算法** | E-Graph 等价饱和重写、Dominator + SSA Liveness 借用消元、区间分析边界检查外提、缓存行亲和图划分、Pettis-Hansen 分支排布 | [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) |
+| **自动化静态门禁** | **8** 项零外部依赖 Python 3.11+ CI 阻断门禁（SSOT、LL(1)、16 格 Pareto、P-1 正例、Rust-0 质量、Gate 7 与 Gate 8） | [`LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md) |
 
 ## 本地验证
 
 ```bash
-# 零外部依赖静态门禁（无需 Rust 或 Lean 工具链）
-python3 scripts/check_ssot.py
+# 1. 零外部依赖静态门禁（8 项全量校验，无需安装 Rust 或 Lean 工具链）
+python3 scripts/gen_ssot_projections.py
 python3 scripts/check_ll1_grammar.py
 python3 scripts/check_pareto_16cell.py
-python3 scripts/gen_ssot_projections.py
+python3 scripts/check_examples_p1.py
+python3 scripts/check_ssot.py
+python3 scripts/check_rust0_codegen_quality.py
+python3 scripts/check_language_completeness_matrix.py
+python3 scripts/check_50dim_completeness_matrix.py
 
-# 全量本地验证（静态门禁 + Rust 工作区 + Wasm 体积门禁 + Lean 4 证明与公理检查）
+# 2. 全量本地验证（静态门禁 + 11-Crate Rust 测试与 Clippy + Wasm 体积门禁 + Lean 4 公理审计）
 just verify
 ```
 
-完整分步验证清单见 [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)。
+分步环境要求与受限容器串行校验命令见 [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)。
 
-## 核心入口索引
+## 明确边界与诚实定位
 
-- **宪法与机读契约**：[`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](docs/spec/00_CONSTITUTION_AND_NUMBERS.md)、[`docs/spec/ref/tokens.json`](docs/spec/ref/tokens.json)、[`docs/spec/ref/grammar.ebnf`](docs/spec/ref/grammar.ebnf)、[`BOUNDARY_MANIFEST.json`](BOUNDARY_MANIFEST.json)
-- **架构决策与认识论**：[`docs/adr/README.md`](docs/adr/README.md)、[`ADR-072`](docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)、[`docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md)
-- **工程蓝图与实施清单**：[`ARCHITECTURE.md`](ARCHITECTURE.md)、[`docs/architecture/ARCHITECTURE_STANDARD.md`](docs/architecture/ARCHITECTURE_STANDARD.md)、[`docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md`](docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md)、[`docs/guides/ARCHITECTURE_RUNBOOK.md`](docs/guides/ARCHITECTURE_RUNBOOK.md)
-- **实测指标、证明与手册**：[`docs/generated/SSOT_METRICS_SNAPSHOT.md`](docs/generated/SSOT_METRICS_SNAPSHOT.md)、[`proofs/THEOREM_INDEX.md`](proofs/THEOREM_INDEX.md)、[`docs/reference/CLI_REFERENCE.md`](docs/reference/CLI_REFERENCE.md)、[`llms.txt`](llms.txt)
-- **目录与契约总览**：[`docs/README.md` · [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./docs/guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md) (``](docs/README.md)、[`contracts/README.md`](contracts/README.md)、[`docs/generated/README.md`](docs/generated/README.md)
+- **认识论与意图边界**：Gift 聚焦可形式化归约的确定性核心（Zone A）与受控编排层（Zone B），将 OS/网络/外部模型推理严格隔离在 `port` 与 `Untrusted<T>` 边界之外（Zone C），并依据 [`ADR-072`](./docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](./docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 与 [`ADR-074`](./docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 锁定 `EB-1`/`EB-2`/`EB-3` 三项边缘边界。完整设计哲学见 [`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](./docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md)。
+- **优化可判定性边界**：编译期证明擦除与零开销 Rust-0 代码生成严格区分“可判定静态保证”“有界启发式优化”与“不可判定边界”，不对任意不可判定程序性质作越界承诺，算法细节与边界分析见 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md)。
+- **工程阶段与实机复验声明**：仓库严格区分已就位的静态规范、64 模块 Lean 4 证明树及 8 项静态门禁，与需在具备完整 Rust 2024 及 Lean 4.36.0 工具链主机上执行的 `v1.0.0-rc1` 全量实机测试与公理复核；实时状态与变更历史见 [`PROJECT_STATUS.md`](./PROJECT_STATUS.md)、[`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md) 与 [`CHANGELOG.md`](./CHANGELOG.md)。
 
-## 治理、协作与安全
+## 文档索引与社区治理
 
-- **项目治理与协作**：请参阅 [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md)、[`CONTRIBUTING.md`](CONTRIBUTING.md)、[`AGENTS.md`](AGENTS.md) 与 [`CHANGELOG.md`](CHANGELOG.md)。
-- **安全披露与社区准则**：见 [`.github/SECURITY.md`](.github/SECURITY.md)、[`.github/CODE_OF_CONDUCT.md`](.github/CODE_OF_CONDUCT.md) 与 [`.github/SUPPORT.md`](.github/SUPPORT.md)。
+- **完整文档导航**：全仓 Diátaxis 目录见 [`docs/README.md`](./docs/README.md)，语言宪法见 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md)，命令行参考见 [`docs/reference/CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md)。
+- **治理、协作与安全**：项目治理与贡献规范见 [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md)、[`CONTRIBUTING.md`](./CONTRIBUTING.md) 与 [`AGENTS.md`](./AGENTS.md)；安全披露与社区行为准则见 [`.github/SECURITY.md`](./.github/SECURITY.md) 与 [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md)。

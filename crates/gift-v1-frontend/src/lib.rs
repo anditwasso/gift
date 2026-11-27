@@ -295,6 +295,18 @@ pub mod p1_rust0_error_ergonomics;
 #[path = "codegen/p1_rust0_crate_emitter.rs"]
 pub mod p1_rust0_crate_emitter;
 
+// Wave Sigma textbook compiler optimization algorithms (E-Graph, Dominator+SSA Liveness, Interval Bounds Hoist, Cache Affinity, Pettis-Hansen Branch Layout)
+#[path = "spine/p1_egraph_optimizer.rs"]
+pub mod p1_egraph_optimizer;
+#[path = "spine/p1_ssa_liveness_moves.rs"]
+pub mod p1_ssa_liveness_moves;
+#[path = "spine/p1_loop_bounds_hoist.rs"]
+pub mod p1_loop_bounds_hoist;
+#[path = "spine/p1_cache_affinity_pack.rs"]
+pub mod p1_cache_affinity_pack;
+#[path = "spine/p1_branch_layout_opt.rs"]
+pub mod p1_branch_layout_opt;
+
 pub use ir_core::*;
 pub use pratt_parser::parse;
 pub use v1_lexer::*;
