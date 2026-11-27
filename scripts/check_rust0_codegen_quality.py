@@ -48,11 +48,16 @@ P1_CORE_FILES: tuple[Path, ...] = (
 )
 
 SPINE_PIPELINE_CALLS: tuple[str, ...] = (
+    "check_unicode_nfc_and_bidi",
     "verify_p1_program_with_portfolio",
     "optimize_p1_program_mir",
     "analyze_p1_maranget_and_nll",
     "build_p1_proof_erasure_and_layout",
+    "plan_recursive_adt_boxing",
+    "plan_zone_b_struct_boxing",
+    "plan_cache_line_isolation",
     "emit_p1_program_to_rust0_optimized",
+    "enforce_final_rust0_quality_contract",
 )
 
 RUST0_REQUIRED_MARKERS: tuple[str, ...] = (

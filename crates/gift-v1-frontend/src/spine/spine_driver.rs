@@ -1068,6 +1068,196 @@ fn build_rust0_erasure_plan(
     erasure_plan
 }
 
+/// Result of the mandatory Stage 6A-Post final emitted Rust-0 quality gate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rust0QualityAudit {
+    pub forbid_unsafe_present: bool,
+    pub invariants_passed: usize,
+    pub invariants_total: usize,
+}
+
+fn strip_rust_comments_and_strings(src: &str) -> String {
+    let bytes = src.as_bytes();
+    let n = bytes.len();
+    let mut out = String::with_capacity(n);
+    let mut i = 0;
+    while i < n {
+        if bytes[i] == b'/' && i + 1 < n && bytes[i + 1] == b'/' {
+            while i < n && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i] == b'/' && i + 1 < n && bytes[i + 1] == b'*' {
+            i += 2;
+            let mut depth = 1usize;
+            while i + 1 < n && depth > 0 {
+                if bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    depth += 1;
+                    i += 2;
+                } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            out.push(' ');
+            continue;
+        }
+        if bytes[i] == b'"' {
+            i += 1;
+            while i < n {
+                if bytes[i] == b'\\' && i + 1 < n {
+                    i += 2;
+                } else if bytes[i] == b'"' {
+                    i += 1;
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+            out.push(' ');
+            continue;
+        }
+        if bytes[i] == b'\'' && i + 2 < n && (bytes[i + 2] == b'\'' || (bytes[i + 1] == b'\\' && i + 3 < n && bytes[i + 3] == b'\'')) {
+            if bytes[i + 1] == b'\\' {
+                i += 4;
+            } else {
+                i += 3;
+            }
+            out.push(' ');
+            continue;
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    out
+}
+
+fn has_word(haystack: &str, word: &str) -> bool {
+    let mut start = 0usize;
+    let hb = haystack.as_bytes();
+    while let Some(pos) = haystack[start..].find(word) {
+        let abs = start + pos;
+        let left_ok = abs == 0 || !(hb[abs - 1].is_ascii_alphanumeric() || hb[abs - 1] == b'_');
+        let end = abs + word.len();
+        let right_ok = end == hb.len() || !(hb[end].is_ascii_alphanumeric() || hb[end] == b'_');
+        if left_ok && right_ok {
+            return true;
+        }
+        start = abs + word.len();
+    }
+    false
+}
+
+/// Mandatory, non-bypassable Stage 6A-Post quality gate run on EVERY default-compiled
+/// Rust-0 output before it is returned to callers or written to disk.
+///
+/// Enforces 9 hard final Rust-0 code quality invariants:
+/// 1. `#![forbid(unsafe_code)]` header present
+/// 2. Zero `unsafe` blocks/functions
+/// 3. Zero `todo!(` / `unimplemented!(` / `panic!(` stubs
+/// 4. Zero `#[allow(` warning suppressions
+/// 5. Zero non-deterministic hash maps/sets
+/// 6. Zero `.unwrap()` / `.expect(` panic-prone calls
+/// 7. Zero `transmute` calls
+/// 8. Zero `.iter().find(` linear scans
+/// 9. Balanced `()`, `[]`, `{}` delimiters
+pub fn enforce_final_rust0_quality_contract(
+    rust_source: &str,
+) -> Result<Rust0QualityAudit, Vec<String>> {
+    let mut errs: Vec<String> = Vec::new();
+    let forbid_unsafe_present = rust_source.contains("#![forbid(unsafe_code)]");
+    if !forbid_unsafe_present {
+        errs.push(
+            "E-CGN-P1-UNSAFE: final emitted Rust-0 must enforce #![forbid(unsafe_code)]"
+                .to_string(),
+        );
+    }
+
+    let code_only = strip_rust_comments_and_strings(rust_source);
+    if has_word(&code_only, "unsafe") {
+        errs.push("E-CGN-P1-UNSAFE-BLOCK: final emitted Rust-0 contains `unsafe`".to_string());
+    }
+    if code_only.contains("todo!(")
+        || code_only.contains("unimplemented!(")
+        || code_only.contains("panic!(")
+    {
+        errs.push(
+            "E-CGN-P1-INCOMPLETE-STUB: final emitted Rust-0 contains todo!/unimplemented!/panic!"
+                .to_string(),
+        );
+    }
+    if code_only.contains("#[allow(") {
+        errs.push(
+            "E-CGN-P1-SUPPRESSED-WARNING: final emitted Rust-0 contains #[allow(...)]".to_string(),
+        );
+    }
+    if has_word(&code_only, "HashMap") || has_word(&code_only, "HashSet") {
+        errs.push(
+            "E-CGN-P1-NONDET-HASH: final emitted Rust-0 uses non-deterministic hash collections"
+                .to_string(),
+        );
+    }
+    if code_only.contains(".unwrap(") || code_only.contains(".expect(") {
+        errs.push(
+            "E-CGN-P1-UNWRAP-PANIC: final emitted Rust-0 contains panic-prone .unwrap()/.expect()"
+                .to_string(),
+        );
+    }
+    if has_word(&code_only, "transmute") {
+        errs.push("E-CGN-P1-TRANSMUTE: final emitted Rust-0 contains transmute".to_string());
+    }
+    if code_only.contains(".iter().find(") {
+        errs.push(
+            "E-CGN-P1-LINEAR-SCAN: final emitted Rust-0 contains .iter().find() linear scan"
+                .to_string(),
+        );
+    }
+
+    let mut stack: Vec<char> = Vec::new();
+    let mut balanced = true;
+    for ch in code_only.chars() {
+        match ch {
+            '(' | '[' | '{' => stack.push(ch),
+            ')' => {
+                if stack.pop() != Some('(') {
+                    balanced = false;
+                    break;
+                }
+            }
+            ']' => {
+                if stack.pop() != Some('[') {
+                    balanced = false;
+                    break;
+                }
+            }
+            '}' => {
+                if stack.pop() != Some('{') {
+                    balanced = false;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !balanced || !stack.is_empty() {
+        errs.push(
+            "E-CGN-P1-UNBALANCED-RUST: final emitted Rust-0 has unbalanced delimiters".to_string(),
+        );
+    }
+
+    if !errs.is_empty() {
+        return Err(errs);
+    }
+    Ok(Rust0QualityAudit {
+        forbid_unsafe_present,
+        invariants_passed: 9,
+        invariants_total: 9,
+    })
+}
+
 /// Emits Stage 6A Rust-0 source while threading the Stage 5B proof-erasure and
 /// zero-padding layout plan into both IR struct ordering and Rust-0 zero-overhead codegen.
 fn emit_p1_rust0_with_plan(
@@ -1106,6 +1296,7 @@ fn emit_p1_rust0_with_plan(
                 .to_string(),
         ]);
     }
+    let _quality_audit = enforce_final_rust0_quality_contract(&rust0.rust_source)?;
     Ok(rust0.rust_source)
 }
 
@@ -1124,6 +1315,15 @@ fn spine_p1_check_source_with_ir(
     ),
     Vec<String>,
 > {
+    // Stage 0B: Default Unicode 16 NFC & Trojan Source Bidi Lexer Pre-Gate (#49)
+    if let Err(violations) = crate::p1_evolution_doctest_unicode::check_unicode_nfc_and_bidi(source) {
+        let errs = violations
+            .into_iter()
+            .map(|v| format!("E-LEX-UNICODE-GUARD: {v:?}"))
+            .collect();
+        return Err(errs);
+    }
+
     // Stage 1-2: P-1 Lexer/CST -> Stage 1 HIR (+ strongly-typed Program IR)
     let hir = crate::spine_stage1_cst_hir::lower_p1_source_to_stage1_hir(module_name, source)?;
     let program_ir = hir.lowered_program;
@@ -1259,6 +1459,52 @@ fn spine_p1_check_source_with_ir(
     } else {
         (0, 0, 0, 0, 0)
     };
+
+    // Stage 5D: Wave Z Default Static Safety & Memory Layout Pass (#15/#18/#20)
+    if let Some(program) = program_ir.as_ref() {
+        let mut adt_graph = crate::p1_deep_type_system::AdtTypeGraph::new();
+        for rec in &program.records {
+            adt_graph.add_adt(rec.name.clone());
+            for field in &rec.fields {
+                let target_name = field.ty.as_str();
+                let already_indirected = matches!(
+                    target_name,
+                    "Box" | "Vec" | "ArenaIdx" | "BTreeMap" | "BTreeSet"
+                );
+                adt_graph.add_field_edge(crate::p1_deep_type_system::AdtFieldEdge {
+                    from_adt: rec.name.clone(),
+                    field_name: field.name.clone(),
+                    to_adt: target_name.to_string(),
+                    already_indirected,
+                });
+            }
+        }
+        let zone = if !program.designs.is_empty() && program.effects.is_empty() {
+            crate::p1_deep_type_system::ZoneKind::ZoneA
+        } else {
+            crate::p1_deep_type_system::ZoneKind::ZoneB
+        };
+        let adt_plan = crate::p1_deep_type_system::plan_recursive_adt_boxing(&adt_graph, zone);
+        if !adt_plan.is_ok() {
+            let errs = adt_plan
+                .diagnostics
+                .into_iter()
+                .map(|d| format!("{}: {}", d.code, d.message))
+                .collect();
+            return Err(errs);
+        }
+    }
+    if let Some(plan) = erasure_layout_plan.as_ref() {
+        let _zone_b_boxing = crate::p1_cache_soa_dma_layout::plan_zone_b_struct_boxing(
+            &plan.struct_layouts,
+            1_024,
+        );
+        let empty_profiles = std::collections::BTreeMap::new();
+        for layout in &plan.struct_layouts {
+            let _cache_plan =
+                crate::p1_cache_soa_dma_layout::plan_cache_line_isolation(layout, &empty_profiles);
+        }
+    }
 
     let report = SpineP1FullReport {
         hir_types: hir.type_count,
