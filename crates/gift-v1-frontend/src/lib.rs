@@ -276,6 +276,8 @@ pub mod p1_ast_semantic_lifter;
 pub mod p1_differential_shadow_oracle;
 #[path = "codegen/p1_bidirectional_sourcemap.rs"]
 pub mod p1_bidirectional_sourcemap;
+#[path = "codegen/p1_lift_sync_triage.rs"]
+pub mod p1_lift_sync_triage;
 
 // Canonical unified aliases for active bitwidth synthesis engines (FE-05/FE-06).
 pub use omega_bitwidth_synth as bitwidth_synth;

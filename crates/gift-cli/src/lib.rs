@@ -1631,6 +1631,8 @@ pub use sync_extended as ssot_sync_v27;
 #[path = "tools/cli_dispatch.rs"]
 pub mod cli_dispatch;
 pub use cli_dispatch as v27_cli_dispatch;
+#[path = "tools/cli_envelope.rs"]
+pub mod cli_envelope;
 #[path = "cmd/verify_pkg_cmds.rs"]
 pub mod verify_pkg_cmds;
 #[path = "cmd/projection_replay_cmds.rs"]

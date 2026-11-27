@@ -272,7 +272,7 @@ fn handle_docs_sync(args: &[String]) -> ExitCode {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if let Some(code) = gift_cli::cli_dispatch::try_dispatch_v27_subcommand(&args[1..]) {
-        std::process::exit(code);
+        return ExitCode::from(code as u8);
     }
     dispatch(&args[1..])
 }

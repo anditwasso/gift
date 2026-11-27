@@ -1,0 +1,44 @@
+{
+  "name": "Gift 0.1.0 Dual-Toolchain Dev Environment",
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/rust:1": {
+      "version": "1.85.0",
+      "profile": "minimal"
+    },
+    "ghcr.io/devcontainers/features/python:1": {
+      "version": "3.12"
+    }
+  },
+  "remoteEnv": {
+    "PATH": "${containerEnv:HOME}/.elan/bin:${containerEnv:HOME}/.cargo/bin:${containerEnv:PATH}",
+    "CARGO_TERM_COLOR": "always"
+  },
+  "postCreateCommand": "bash -euo pipefail -c 'rustup toolchain install 1.85.0 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown && rustup default 1.85.0 && (command -v just >/dev/null 2>&1 || cargo install --locked just) && (command -v cargo-deny >/dev/null 2>&1 || cargo install --locked cargo-deny) && (command -v elan >/dev/null 2>&1 || curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0) && export PATH=\"${HOME}/.elan/bin:${PATH}\" && elan toolchain install leanprover/lean4:v4.36.0 && mkdir -p \"${HOME}/.vscode-server/extensions\" && ln -sfn \"${PWD}/editors/vscode-gift\" \"${HOME}/.vscode-server/extensions/gift-lang.gift-lang-0.1.0\"'",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "leanprover.lean4",
+        "tamasfe.even-better-toml",
+        "davidanson.vscode-markdownlint"
+      ],
+      "settings": {
+        "gift.lsp.enabled": false,
+        "gift.lsp.serverPath": "giftc",
+        "[gift]": {
+          "editor.tabSize": 2,
+          "editor.insertSpaces": true,
+          "editor.detectIndentation": false
+        },
+        "files.associations": {
+          "*.gift": "gift"
+        },
+        "rust-analyzer.check.command": "clippy",
+        "rust-analyzer.cargo.allTargets": true,
+        "lean4.toolchainPath": "${env:HOME}/.elan/bin"
+      }
+    }
+  },
+  "remoteUser": "vscode"
+}

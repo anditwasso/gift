@@ -401,7 +401,7 @@ impl DoctorReport {
         if self.overall_healthy {
             ExitCode::SUCCESS
         } else {
-            ExitCode::from(2)
+            ExitCode::from(1)
         }
     }
 

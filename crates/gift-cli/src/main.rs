@@ -96,6 +96,8 @@ COMMANDS:
     compare-repo <corpus_json> [--json]         Run differential shadow verification over a corpus
     remap-trace --map <smap.json> [--flamegraph] <trace>  Remap runtime trace/flamegraph to Gift spans
     smt-check --query <spec.json> [--backend <z3|cvc5|alt-ergo>]  Check SMT query & emit GFC1 witness
+    holes-triage <holes.json> [--top <N>] [--json]  Rank lifted decide holes by risk, fan-in & heat
+    sync-upstream <manifest.json> [--out-lock <p>] [--json]  3-way semantic merge with gift-lift.lock.json
 
 FLAGS:
     -V, --version                               Print version information and exit
@@ -174,6 +176,8 @@ fn dispatch(args: &[String]) -> ExitCode {
         "compare-repo" => ExitCode::from(gift_cli::interop_lifter_cmds::cmd_compare_repo(&args[1..]) as u8),
         "remap-trace" => ExitCode::from(gift_cli::interop_lifter_cmds::cmd_remap_trace(&args[1..]) as u8),
         "smt-check" => ExitCode::from(gift_cli::interop_lifter_cmds::cmd_smt_check(&args[1..]) as u8),
+        "holes-triage" => ExitCode::from(gift_cli::interop_lifter_cmds::cmd_holes_triage(&args[1..]) as u8),
+        "sync-upstream" => ExitCode::from(gift_cli::interop_lifter_cmds::cmd_sync_upstream(&args[1..]) as u8),
         other => {
             write_stderr_line(&format!("error: unknown command `{other}`\n\n{HELP_TEXT}"));
             ExitCode::from(2)

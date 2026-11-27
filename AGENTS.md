@@ -8,6 +8,7 @@
 
 | 技能名称 | 路径 | 强制触发条件 |
 | :--- | :--- | :--- |
+| `gift-master-rulebook` | [`.agents/skills/gift-master-rulebook/SKILL.md`](.agents/skills/gift-master-rulebook/SKILL.md) | 执行任何跨模块设计、实现、重构、审计、测试、证明或发布任务前，加载 `SPEC-RULEBOOK-01` 七大规则域 45 条强制规则、零延期执行铁律与统一预检门禁时。 |
 | `gift-compiler-dev` | [`.agents/skills/gift-compiler-dev/SKILL.md`](.agents/skills/gift-compiler-dev/SKILL.md) | 修改 `crates/` 下 Rust 2024 编译器、前端、核查器、运行时或执行工作区测试与重构时。 |
 | `gift-lean-proofs` | [`.agents/skills/gift-lean-proofs/SKILL.md`](.agents/skills/gift-lean-proofs/SKILL.md) | 编写或维护 `proofs/lean4/Gift/` 67 模块全称无限空间形式化证明、执行 Lake 构建与公理审计时。 |
 | `gift-spec-ssot` | [`.agents/skills/gift-spec-ssot/SKILL.md`](.agents/skills/gift-spec-ssot/SKILL.md) | 起草、融合或审计 `docs/spec/`、`docs/adr/` 与 `docs/generated/` 文档时。 |

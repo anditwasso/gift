@@ -1,0 +1,41 @@
+# @spec(SPEC-M1) @spec(SPEC-M2) @spec(SPEC-M4)
+# Standalone cargo-fuzz / libFuzzer workspace excluded from root Cargo.toml default build.
+
+[package]
+name = "gift-fuzz"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MPL-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+gift-v1-frontend = { path = "../crates/gift-v1-frontend" }
+gift-codec = { path = "../crates/gift-codec" }
+
+[[bin]]
+name = "lex_parse"
+path = "fuzz_targets/lex_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "spine_roundtrip"
+path = "fuzz_targets/spine_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wire_codec"
+path = "fuzz_targets/wire_codec.rs"
+test = false
+doc = false
+bench = false

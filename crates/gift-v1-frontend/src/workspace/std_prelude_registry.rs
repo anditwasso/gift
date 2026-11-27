@@ -531,6 +531,195 @@ pub fn classify_std_module_tier(module_name: &str) -> Eb3StdTier {
     }
 }
 
+/// Compile-time embedded `.gift` source for all 34 canonical, helper, and core kernel
+/// `std.*` standard-library modules.
+pub fn embedded_std_source(module: &str) -> Option<&'static str> {
+    match module {
+        "std.ai" => Some(include_str!("../../../../std/ai.gift")),
+        "std.analytics" => Some(include_str!("../../../../std/analytics.gift")),
+        "std.auth" => Some(include_str!("../../../../std/auth.gift")),
+        "std.bytes" => Some(include_str!("../../../../std/bytes.gift")),
+        "std.cdc" => Some(include_str!("../../../../std/cdc.gift")),
+        "std.codec" => Some(include_str!("../../../../std/codec.gift")),
+        "std.collections" => Some(include_str!("../../../../std/collections.gift")),
+        "std.core" => Some(include_str!("../../../../std/core.gift")),
+        "std.cps" => Some(include_str!("../../../../std/cps.gift")),
+        "std.cron" => Some(include_str!("../../../../std/cron.gift")),
+        "std.crypto" => Some(include_str!("../../../../std/crypto.gift")),
+        "std.db" => Some(include_str!("../../../../std/db.gift")),
+        "std.decimal" => Some(include_str!("../../../../std/decimal.gift")),
+        "std.env" => Some(include_str!("../../../../std/env.gift")),
+        "std.events" => Some(include_str!("../../../../std/events.gift")),
+        "std.ffi" => Some(include_str!("../../../../std/ffi.gift")),
+        "std.http" => Some(include_str!("../../../../std/http.gift")),
+        "std.math" => Some(include_str!("../../../../std/math.gift")),
+        "std.mem" => Some(include_str!("../../../../std/mem.gift")),
+        "std.net" => Some(include_str!("../../../../std/net.gift")),
+        "std.observe" => Some(include_str!("../../../../std/observe.gift")),
+        "std.reconcile" => Some(include_str!("../../../../std/reconcile.gift")),
+        "std.saga" => Some(include_str!("../../../../std/saga.gift")),
+        "std.search" => Some(include_str!("../../../../std/search.gift")),
+        "std.security" => Some(include_str!("../../../../std/security.gift")),
+        "std.simd" => Some(include_str!("../../../../std/simd.gift")),
+        "std.stream" => Some(include_str!("../../../../std/stream.gift")),
+        "std.sync" => Some(include_str!("../../../../std/sync.gift")),
+        "std.task" => Some(include_str!("../../../../std/task.gift")),
+        "std.test" => Some(include_str!("../../../../std/test.gift")),
+        "std.text" => Some(include_str!("../../../../std/text.gift")),
+        "std.time" => Some(include_str!("../../../../std/time.gift")),
+        "std.ui" => Some(include_str!("../../../../std/ui.gift")),
+        "std.units" => Some(include_str!("../../../../std/units.gift")),
+        _ => None,
+    }
+}
+
+/// Top-level exported symbols extracted deterministically from an embedded `std/*.gift` module.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub struct StdModuleExports {
+    /// Canonical module path (e.g. `"std.core"`, `"std.security"`, `"std.db"`).
+    pub module: String,
+    /// Top-level `type` declarations exported by the module.
+    pub types: Vec<String>,
+    /// Top-level `fn` declarations exported by the module.
+    pub fns: Vec<String>,
+    /// Top-level `port` declarations exported by the module.
+    pub ports: Vec<String>,
+    /// Top-level `unit` declarations exported by the module.
+    pub units: Vec<String>,
+}
+
+fn strip_line_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut in_str = false;
+    let mut escaped = false;
+    let mut idx = 0usize;
+    while idx < bytes.len() {
+        let b = bytes[idx];
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+        } else if b == b'"' {
+            in_str = true;
+        } else if b == b'/' && idx + 1 < bytes.len() && bytes[idx + 1] == b'/' {
+            return &line[..idx];
+        }
+        idx += 1;
+    }
+    line
+}
+
+fn extract_decl_ident(after_keyword: &str) -> Option<&str> {
+    let first = after_keyword.bytes().next()?;
+    if !first.is_ascii_whitespace() {
+        return None;
+    }
+    let trimmed = after_keyword.trim_start();
+    let bytes = trimmed.as_bytes();
+    let mut end = 0usize;
+    while end < bytes.len() {
+        let b = bytes[end];
+        if b.is_ascii_alphanumeric() || b == b'_' {
+            end += 1;
+        } else {
+            break;
+        }
+    }
+    if end == 0 {
+        None
+    } else {
+        Some(&trimmed[..end])
+    }
+}
+
+fn update_brace_depth(code: &str, depth: &mut usize) {
+    let mut in_str = false;
+    let mut escaped = false;
+    for ch in code.chars() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+        } else {
+            match ch {
+                '"' => in_str = true,
+                '{' => *depth = depth.saturating_add(1),
+                '}' => *depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Deterministically scans the compile-time embedded `std/*.gift` source for top-level
+/// `type`, `fn`, `port`, and `unit` declarations.
+pub fn extract_std_exports(module: &str) -> Option<StdModuleExports> {
+    let source = embedded_std_source(module)?;
+    let mut types = Vec::new();
+    let mut fns = Vec::new();
+    let mut ports = Vec::new();
+    let mut units = Vec::new();
+
+    let mut seen_types: BTreeSet<String> = BTreeSet::new();
+    let mut seen_fns: BTreeSet<String> = BTreeSet::new();
+    let mut seen_ports: BTreeSet<String> = BTreeSet::new();
+    let mut seen_units: BTreeSet<String> = BTreeSet::new();
+
+    let mut brace_depth = 0usize;
+    for raw_line in source.lines() {
+        let code = strip_line_comment(raw_line);
+        if brace_depth == 0 {
+            let trimmed = code.trim();
+            if let Some(rest) = trimmed.strip_prefix("type") {
+                if let Some(ident) = extract_decl_ident(rest) {
+                    let owned = ident.to_string();
+                    if seen_types.insert(owned.clone()) {
+                        types.push(owned);
+                    }
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("fn") {
+                if let Some(ident) = extract_decl_ident(rest) {
+                    let owned = ident.to_string();
+                    if seen_fns.insert(owned.clone()) {
+                        fns.push(owned);
+                    }
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("port") {
+                if let Some(ident) = extract_decl_ident(rest) {
+                    let owned = ident.to_string();
+                    if seen_ports.insert(owned.clone()) {
+                        ports.push(owned);
+                    }
+                }
+            } else if let Some(rest) = trimmed.strip_prefix("unit") {
+                if let Some(ident) = extract_decl_ident(rest) {
+                    let owned = ident.to_string();
+                    if seen_units.insert(owned.clone()) {
+                        units.push(owned);
+                    }
+                }
+            }
+        }
+        update_brace_depth(code, &mut brace_depth);
+    }
+
+    Some(StdModuleExports {
+        module: module.to_string(),
+        types,
+        fns,
+        ports,
+        units,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -783,5 +972,156 @@ mod tests {
         }
         assert!(v01 > 0 && v05 > 0 && v10 > 0);
         assert_eq!(v01 + v05 + v10, catalog.len());
+    }
+
+    #[test]
+    fn embedded_std_source_loads_all_34_catalog_modules_non_empty() {
+        let catalog = std_module_catalog();
+        assert_eq!(catalog.len(), 34);
+        for module in &catalog {
+            let source = embedded_std_source(module)
+                .unwrap_or_else(|| panic!("missing embedded std source for {module}"));
+            assert!(
+                !source.trim().is_empty(),
+                "embedded std source for {module} must be non-empty"
+            );
+        }
+        assert!(embedded_std_source("std.nonexistent").is_none());
+        assert!(embedded_std_source("core").is_none());
+        assert!(embedded_std_source("").is_none());
+    }
+
+    #[test]
+    fn extract_std_exports_resolves_std_core_symbols() {
+        let exports = extract_std_exports("std.core").expect("std.core exports");
+        assert_eq!(exports.module, "std.core");
+        assert!(exports.ports.is_empty());
+        assert!(exports.units.is_empty());
+
+        for expected_type in [
+            "Ordering",
+            "Option",
+            "Result",
+            "Outcome",
+            "CoreError",
+            "BoundedSlice",
+            "BoundedCursor",
+        ] {
+            assert!(
+                exports.types.iter().any(|name| name == expected_type),
+                "missing std.core type: {expected_type}"
+            );
+        }
+
+        for expected_fn in [
+            "compare_int",
+            "is_some",
+            "option_unwrap_or",
+            "is_ok",
+            "result_unwrap_or",
+            "outcome_rank",
+            "join_outcome_rank",
+            "clamp_int",
+            "check_index",
+        ] {
+            assert!(
+                exports.fns.iter().any(|name| name == expected_fn),
+                "missing std.core fn: {expected_fn}"
+            );
+        }
+
+        // Methods inside `type BoundedSlice` must not leak as top-level module functions.
+        assert!(!exports.fns.iter().any(|name| name == "is_empty"));
+        assert!(!exports.fns.iter().any(|name| name == "remaining_capacity"));
+    }
+
+    #[test]
+    fn extract_std_exports_resolves_std_security_symbols() {
+        let exports = extract_std_exports("std.security").expect("std.security exports");
+        assert_eq!(exports.module, "std.security");
+
+        for expected_type in [
+            "ConfLevel",
+            "IntegLevel",
+            "SecurityError",
+            "Qual",
+            "Secret",
+            "Untrusted",
+            "Verified",
+            "Principal",
+            "AuthzProof",
+            "InformationFlowGuard",
+        ] {
+            assert!(
+                exports.types.iter().any(|name| name == expected_type),
+                "missing std.security type: {expected_type}"
+            );
+        }
+
+        for expected_fn in [
+            "conf_rank",
+            "integ_rank",
+            "join_conf",
+            "join_integ",
+            "check_flow_non_interference",
+            "wrap_secret",
+            "wrap_untrusted",
+            "endorse_verified",
+            "validate_principal_clearance",
+            "validate_authz_proof",
+        ] {
+            assert!(
+                exports.fns.iter().any(|name| name == expected_fn),
+                "missing std.security fn: {expected_fn}"
+            );
+        }
+    }
+
+    #[test]
+    fn extract_std_exports_resolves_ports_and_units() {
+        let db = extract_std_exports("std.db").expect("std.db exports");
+        assert!(db.ports.iter().any(|name| name == "Db"));
+        assert!(db.types.iter().any(|name| name == "TenantContext"));
+        assert!(db.fns.iter().any(|name| name == "commit_serializable_idempotent"));
+
+        let http = extract_std_exports("std.http").expect("std.http exports");
+        assert!(http.ports.iter().any(|name| name == "HttpTransport"));
+        assert!(http.types.iter().any(|name| name == "HttpRequest"));
+        assert!(http.fns.iter().any(|name| name == "send_idempotent_request"));
+
+        let units = extract_std_exports("std.units").expect("std.units exports");
+        for expected_unit in [
+            "Meter",
+            "Second",
+            "Millis",
+            "BasisPoints",
+            "Cents",
+            "Speed",
+            "MillisRate",
+        ] {
+            assert!(
+                units.units.iter().any(|name| name == expected_unit),
+                "missing std.units unit: {expected_unit}"
+            );
+        }
+    }
+
+    #[test]
+    fn extract_std_exports_is_deterministic_across_all_34_modules() {
+        let catalog = std_module_catalog();
+        assert_eq!(catalog.len(), 34);
+        for module in &catalog {
+            let first = extract_std_exports(module)
+                .unwrap_or_else(|| panic!("failed to extract exports for {module}"));
+            let second = extract_std_exports(module)
+                .unwrap_or_else(|| panic!("failed second extraction for {module}"));
+            assert_eq!(first, second, "non-deterministic extraction for {module}");
+            let total = first.types.len() + first.fns.len() + first.ports.len() + first.units.len();
+            assert!(
+                total > 0,
+                "module {module} must export at least one real symbol"
+            );
+        }
+        assert!(extract_std_exports("std.unknown").is_none());
     }
 }

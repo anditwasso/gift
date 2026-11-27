@@ -54,6 +54,7 @@ REQUIRED_AGENT_SKILLS: Tuple[str, ...] = (
     "gift-release-hygiene",
     "gift-language-author",
     "gift-info-architecture-ssot",
+    "gift-master-rulebook",
 )
 
 RE_STALE_CRATE_COUNT = re.compile(r"\b12-?[Cc]rate")

@@ -37,7 +37,7 @@ pub const REF_KIT_FILES: [&str; 4] = [
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncMode {
-    /// 只读校验模式：任何门禁失败或 `.sync_lock.json` 漂移均返回 exit code 2
+    /// 只读校验模式：任何门禁失败或 `.sync_lock.json` 漂移均返回 exit code 1
     VerifyOnly,
     /// 同步写入模式：门禁全部通过后原子更新 `.sync_lock.json`、`MASTER_STATUS_TABLE.md`、`llms.txt`
     WriteProjections,
@@ -120,7 +120,7 @@ impl SsotSyncReport {
         if self.passed {
             ExitCode::SUCCESS
         } else {
-            ExitCode::from(2)
+            ExitCode::from(1)
         }
     }
 }
@@ -1217,7 +1217,7 @@ mod tests {
         let cfg = SsotSyncConfig::default_for(&dir, SyncMode::VerifyOnly);
         let rep = run_ssot_sync(&cfg).unwrap();
         assert!(!rep.passed);
-        assert_eq!(rep.exit_code(), ExitCode::from(2));
+        assert_eq!(rep.exit_code(), ExitCode::from(1));
         assert!(rep.violations.iter().any(|v| v.code == "E-SSOT-SPEC-001"));
         assert!(rep.violations.iter().any(|v| v.code == "E-SSOT-LINK-001"));
         assert!(rep.violations.iter().any(|v| v.code == "E-SSOT-LEAN-002"));

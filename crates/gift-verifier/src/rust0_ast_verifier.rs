@@ -1,5 +1,7 @@
 // @spec(SPEC-M4)
 // @spec(SPEC-M7)
+#![forbid(unsafe_code)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{
@@ -23,6 +25,10 @@ const MAX_TYPE_DEPTH: usize = 16;
 const ALLOWED_MACROS: &[&str] = &["matches", "cfg", "stringify"];
 
 
+/// Sole certified bounds-erased indexing primitive path in Wall 2 (`C-17` / `SH-3`).
+pub const CERTIFIED_INDEX_PRIMITIVE: &str = "core_m0::verified_index";
+
+
 /// Denylist of potentially panicking or unchecked method names forbidden in Rust-0.
 const FORBIDDEN_METHODS: &[&str] = &[
     "unwrap",
@@ -33,6 +39,8 @@ const FORBIDDEN_METHODS: &[&str] = &[
     "unwrap_err_unchecked",
     "index",
     "index_mut",
+    "get_unchecked",
+    "get_unchecked_mut",
 ];
 
 
@@ -93,6 +101,7 @@ pub struct AstAuditReport {
     pub function_count: usize,
     pub local_frame_bytes: BTreeMap<String, usize>,
     pub max_call_chain_stack_bytes: usize,
+    pub verified_index_calls: usize,
 }
 
 
@@ -125,6 +134,7 @@ pub fn verify_rust0_source(
         type_defs: BTreeMap::new(),
         fn_local_frames: BTreeMap::new(),
         call_graph: BTreeMap::new(),
+        verified_index_calls: 0,
     };
 
 
@@ -167,6 +177,7 @@ pub fn verify_rust0_source(
             function_count: visitor.fn_local_frames.len(),
             local_frame_bytes: visitor.fn_local_frames,
             max_call_chain_stack_bytes: max_chain,
+            verified_index_calls: visitor.verified_index_calls,
         })
     } else {
         Err(visitor.violations)
@@ -182,6 +193,7 @@ struct Rust0Visitor {
     type_defs: BTreeMap<String, TypeDef>,
     fn_local_frames: BTreeMap<String, usize>,
     call_graph: BTreeMap<String, BTreeSet<String>>,
+    verified_index_calls: usize,
 }
 
 
@@ -811,9 +823,46 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
     fn visit_expr_index(&mut self, i: &'ast ExprIndex) {
         self.push(
             "E-W2-INDEX",
-            "slice/array indexing `x[i]` can panic; use `.get(i)` instead",
+            "raw slice/array indexing `x[i]` is forbidden in Rust-0; use `core_m0::verified_index(&x, i)` or `.get(i)` (Wall 2 C-17)",
         );
         visit::visit_expr_index(self, i);
+    }
+
+
+    fn visit_expr_call(&mut self, i: &'ast ExprCall) {
+        if let Expr::Path(ep) = i.func.as_ref() {
+            if is_certified_verified_index_path(&ep.path) {
+                if i.args.len() < 2 || i.args.len() > 3 {
+                    self.push(
+                        "E-W2-INDEX",
+                        format!(
+                            "`{CERTIFIED_INDEX_PRIMITIVE}` requires 2 or 3 arguments (`(&buf, idx)` or `(&buf, idx, proof_witness)`), got {} (Wall 2 C-17)",
+                            i.args.len()
+                        ),
+                    );
+                } else {
+                    self.verified_index_calls = self.verified_index_calls.saturating_add(1);
+                }
+            } else if let Some(last) = ep.path.segments.last() {
+                let fn_name = last.ident.to_string();
+                if fn_name == "verified_index" {
+                    self.push(
+                        "E-W2-INDEX",
+                        format!(
+                            "unqualified or non-`core_m0` call to `verified_index` is forbidden; only `{CERTIFIED_INDEX_PRIMITIVE}` is certified in Wall 2 (C-17)"
+                        ),
+                    );
+                } else if matches!(fn_name.as_str(), "get_unchecked" | "get_unchecked_mut") {
+                    self.push(
+                        "E-W2-INDEX",
+                        format!(
+                            "unchecked indexing call `{fn_name}` is forbidden in Rust-0; use `{CERTIFIED_INDEX_PRIMITIVE}` (Wall 2 C-17)"
+                        ),
+                    );
+                }
+            }
+        }
+        visit::visit_expr_call(self, i);
     }
 
 
@@ -871,6 +920,18 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
         );
         visit::visit_expr_loop(self, i);
     }
+}
+
+
+fn is_certified_verified_index_path(path: &Path) -> bool {
+    let segs: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+    matches!(
+        segs.as_slice(),
+        [module, func] if module == "core_m0" && func == "verified_index"
+    ) || matches!(
+        segs.as_slice(),
+        [root, module, func] if root == "crate" && module == "core_m0" && func == "verified_index"
+    )
 }
 
 
@@ -1064,6 +1125,51 @@ mod wall2_ast_verifier_tests {
                 assert!(report.max_call_chain_stack_bytes <= CORE_M0_MAX_STACK_BYTES);
             }
             Err(errs) => panic!("valid Rust-0 with known types must pass, got: {errs:?}"),
+        }
+    }
+
+    #[test]
+    fn accepts_certified_core_m0_verified_index_c17() {
+        let src_two_arg = r#"
+            pub fn read_slot(buf: &[u64], idx: usize) -> u64 {
+                core_m0::verified_index(&buf, idx)
+            }
+        "#;
+        match verify_rust0_source(src_two_arg, Rust0Config::strict_core_m0()) {
+            Ok(report) => {
+                assert_eq!(report.function_count, 1);
+                assert_eq!(report.verified_index_calls, 1);
+                assert!(report.max_call_chain_stack_bytes <= CORE_M0_MAX_STACK_BYTES);
+            }
+            Err(errs) => panic!("core_m0::verified_index(&buf, idx) must pass Wall 2, got: {errs:?}"),
+        }
+
+        let src_three_arg = r#"
+            pub fn read_slot_with_witness(buf: &[u64], idx: usize, proof_witness: u64) -> u64 {
+                core_m0::verified_index(&buf, idx, proof_witness)
+            }
+        "#;
+        match verify_rust0_source(src_three_arg, Rust0Config::strict_core_m0()) {
+            Ok(report) => {
+                assert_eq!(report.function_count, 1);
+                assert_eq!(report.verified_index_calls, 1);
+            }
+            Err(errs) => {
+                panic!("core_m0::verified_index(&buf, idx, proof_witness) must pass Wall 2, got: {errs:?}")
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_raw_indexing_and_uncertified_verified_index_c17() {
+        for src in [
+            "pub fn bad_raw(buf: &[u64], idx: usize) -> u64 { buf[idx] }",
+            "pub fn bad_unqualified(buf: &[u64], idx: usize) -> u64 { verified_index(&buf, idx) }",
+            "pub fn bad_spoofed(buf: &[u64], idx: usize) -> u64 { evil::verified_index(&buf, idx) }",
+            "pub fn bad_arity(buf: &[u64]) -> u64 { core_m0::verified_index(&buf) }",
+            "pub fn bad_nested_raw(buf: &[u64], idxs: &[usize]) -> u64 { core_m0::verified_index(&buf, idxs[0]) }",
+        ] {
+            assert_rejected_with(src, Rust0Config::strict_core_m0(), "E-W2-INDEX");
         }
     }
 }

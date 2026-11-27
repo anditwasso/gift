@@ -7,6 +7,8 @@
 //! - [`cmd_compare_repo`]: Differential shadow verification corpus evaluator & scorecard renderer
 //! - [`cmd_remap_trace`]: Bidirectional `.gift` <-> Rust-0 panic backtrace & flamegraph remapper
 //! - [`cmd_smt_check`]: External SMT-LIB2 script emitter & counterexample back-translator
+//! - [`cmd_holes_triage`]: Deterministic 500-hole risk/fan-in/heat triage ranker
+//! - [`cmd_sync_upstream`]: 3-way semantic merge & `gift-lift.lock.json` upstream synchronizer
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -26,6 +28,10 @@ use gift_v1_frontend::p1_repo_lifter_scanner::{
 use gift_v1_frontend::p1_smtlib2_solver_bridge::{
     SmtQuerySpec, SolverBackend, emit_smtlib2_script, translate_smt_response,
 };
+use gift_v1_frontend::p1_lift_sync_triage::{
+    GiftLiftLockfile, HoleTriageInput, HumanSymbolSnapshot, UpstreamSymbolSnapshot,
+    rank_holes_for_triage, render_sync_markdown, render_triage_markdown, sync_upstream_lockfile,
+};
 use serde::{Deserialize, Serialize};
 
 const USAGE_LIFT_REPO: &str =
@@ -36,6 +42,10 @@ const USAGE_REMAP_TRACE: &str =
     "Usage: giftc remap-trace --map <sourcemap.json> [--flamegraph] <trace_file>";
 const USAGE_SMT_CHECK: &str =
     "Usage: giftc smt-check --query <spec.json> [--backend <z3|cvc5|alt-ergo>] [--response <stdout.txt>]";
+const USAGE_HOLES_TRIAGE: &str =
+    "Usage: giftc holes-triage <holes_json> [--top <N>] [--json]";
+const USAGE_SYNC_UPSTREAM: &str =
+    "Usage: giftc sync-upstream <sync_manifest_json> [--out-lock <gift-lift.lock.json>] [--json]";
 
 /// Maximum input file size accepted by CLI file readers (8 MiB).
 const MAX_INPUT_BYTES: u64 = 8 * 1024 * 1024;
@@ -721,6 +731,283 @@ pub fn cmd_smt_check(args: &[String]) -> i32 {
     0
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HolesTriageArgs {
+    holes_json: String,
+    top: Option<usize>,
+    json: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SyncUpstreamArgs {
+    manifest_json: String,
+    out_lock: Option<String>,
+    json: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum HolesTriagePayload {
+    Direct(Vec<HoleTriageInput>),
+    Wrapped { holes: Vec<HoleTriageInput> },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct SyncUpstreamManifest {
+    lockfile: GiftLiftLockfile,
+    upstream_commit: String,
+    #[serde(default)]
+    human_symbols: BTreeMap<String, HumanSymbolSnapshot>,
+    #[serde(default)]
+    upstream_symbols: BTreeMap<String, UpstreamSymbolSnapshot>,
+}
+
+fn parse_holes_triage_args(args: &[String]) -> Result<ParseOutcome<HolesTriageArgs>, String> {
+    for arg in args {
+        if arg == "-h" || arg == "--help" {
+            return Ok(ParseOutcome::Help);
+        }
+    }
+
+    let mut holes_json: Option<String> = None;
+    let mut top: Option<usize> = None;
+    let mut json = false;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--top" => {
+                if i + 1 >= args.len() {
+                    return Err(String::from(
+                        "E-HOLES-TRIAGE-ARGS: --top requires a positive integer",
+                    ));
+                }
+                let parsed = args[i + 1].parse::<usize>().map_err(|_| {
+                    format!(
+                        "E-HOLES-TRIAGE-ARGS: invalid --top value `{}` (expected positive integer)",
+                        args[i + 1]
+                    )
+                })?;
+                if parsed == 0 {
+                    return Err(String::from(
+                        "E-HOLES-TRIAGE-ARGS: --top must be greater than 0",
+                    ));
+                }
+                top = Some(parsed);
+                i += 2;
+            }
+            "--json" => {
+                json = true;
+                i += 1;
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("E-HOLES-TRIAGE-ARGS: unknown option `{other}`"));
+            }
+            positional => {
+                if holes_json.is_some() {
+                    return Err(format!(
+                        "E-HOLES-TRIAGE-ARGS: unexpected positional argument `{positional}`"
+                    ));
+                }
+                holes_json = Some(positional.to_owned());
+                i += 1;
+            }
+        }
+    }
+
+    let Some(holes_json) = holes_json else {
+        return Err(String::from("E-HOLES-TRIAGE-ARGS: missing <holes_json>"));
+    };
+
+    Ok(ParseOutcome::Parsed(HolesTriageArgs {
+        holes_json,
+        top,
+        json,
+    }))
+}
+
+/// `giftc holes-triage <holes_json> [--top <N>] [--json]`
+pub fn cmd_holes_triage(args: &[String]) -> i32 {
+    let opts = match parse_holes_triage_args(args) {
+        Ok(ParseOutcome::Help) => {
+            println!("{USAGE_HOLES_TRIAGE}");
+            return 0;
+        }
+        Ok(ParseOutcome::Parsed(parsed)) => parsed,
+        Err(err) => {
+            eprintln!("{err}");
+            eprintln!("{USAGE_HOLES_TRIAGE}");
+            return 2;
+        }
+    };
+
+    let raw = match read_to_string_bounded(Path::new(&opts.holes_json)) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.holes_json);
+            return 1;
+        }
+    };
+
+    let payload: HolesTriagePayload = match serde_json::from_str(&raw) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            eprintln!("E-HOLES-TRIAGE-JSON: invalid holes JSON: {err}");
+            return 1;
+        }
+    };
+    let holes = match payload {
+        HolesTriagePayload::Direct(list) => list,
+        HolesTriagePayload::Wrapped { holes } => holes,
+    };
+
+    let mut ranked = rank_holes_for_triage(&holes);
+    if let Some(limit) = opts.top {
+        ranked.truncate(limit);
+    }
+
+    if opts.json {
+        return emit_json_pretty(&ranked);
+    }
+
+    let markdown = render_triage_markdown(&ranked, opts.top);
+    print_preserving_newline(&markdown);
+    0
+}
+
+fn parse_sync_upstream_args(args: &[String]) -> Result<ParseOutcome<SyncUpstreamArgs>, String> {
+    for arg in args {
+        if arg == "-h" || arg == "--help" {
+            return Ok(ParseOutcome::Help);
+        }
+    }
+
+    let mut manifest_json: Option<String> = None;
+    let mut out_lock: Option<String> = None;
+    let mut json = false;
+    let mut i = 0;
+
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out-lock" => {
+                if i + 1 >= args.len() {
+                    return Err(String::from(
+                        "E-SYNC-UPSTREAM-ARGS: --out-lock requires a file path",
+                    ));
+                }
+                out_lock = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--json" => {
+                json = true;
+                i += 1;
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("E-SYNC-UPSTREAM-ARGS: unknown option `{other}`"));
+            }
+            positional => {
+                if manifest_json.is_some() {
+                    return Err(format!(
+                        "E-SYNC-UPSTREAM-ARGS: unexpected positional argument `{positional}`"
+                    ));
+                }
+                manifest_json = Some(positional.to_owned());
+                i += 1;
+            }
+        }
+    }
+
+    let Some(manifest_json) = manifest_json else {
+        return Err(String::from(
+            "E-SYNC-UPSTREAM-ARGS: missing <sync_manifest_json>",
+        ));
+    };
+
+    Ok(ParseOutcome::Parsed(SyncUpstreamArgs {
+        manifest_json,
+        out_lock,
+        json,
+    }))
+}
+
+/// `giftc sync-upstream <sync_manifest_json> [--out-lock <gift-lift.lock.json>] [--json]`
+pub fn cmd_sync_upstream(args: &[String]) -> i32 {
+    let opts = match parse_sync_upstream_args(args) {
+        Ok(ParseOutcome::Help) => {
+            println!("{USAGE_SYNC_UPSTREAM}");
+            return 0;
+        }
+        Ok(ParseOutcome::Parsed(parsed)) => parsed,
+        Err(err) => {
+            eprintln!("{err}");
+            eprintln!("{USAGE_SYNC_UPSTREAM}");
+            return 2;
+        }
+    };
+
+    let raw = match read_to_string_bounded(Path::new(&opts.manifest_json)) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("E-IO-READ: failed to read `{}`: {err}", opts.manifest_json);
+            return 1;
+        }
+    };
+
+    let manifest: SyncUpstreamManifest = match serde_json::from_str(&raw) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            eprintln!("E-SYNC-UPSTREAM-JSON: invalid sync manifest JSON: {err}");
+            return 1;
+        }
+    };
+
+    let report = sync_upstream_lockfile(
+        &manifest.lockfile,
+        &manifest.upstream_commit,
+        &manifest.human_symbols,
+        &manifest.upstream_symbols,
+    );
+
+    if let Some(out_lock_path) = opts.out_lock.as_deref() {
+        let out_path = Path::new(out_lock_path);
+        if let Ok(meta) = fs::symlink_metadata(out_path) {
+            if meta.file_type().is_symlink() {
+                eprintln!(
+                    "E-SYNC-UPSTREAM-PATH: refusing to overwrite symlink `{}`",
+                    out_path.display()
+                );
+                return 1;
+            }
+        }
+        let lock_json = match report.updated_lockfile.to_canonical_json() {
+            Ok(rendered) => rendered,
+            Err(err) => {
+                eprintln!("{err}");
+                return 1;
+            }
+        };
+        if let Err(err) = fs::write(out_path, lock_json) {
+            eprintln!(
+                "E-IO-WRITE: failed to write `{}`: {err}",
+                out_path.display()
+            );
+            return 1;
+        }
+    }
+
+    if opts.json {
+        let json_status = emit_json_pretty(&report);
+        if json_status != 0 {
+            return json_status;
+        }
+    } else {
+        let markdown = render_sync_markdown(&report);
+        print_preserving_newline(&markdown);
+    }
+
+    if report.conflict_count == 0 { 0 } else { 1 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1094,6 +1381,106 @@ mod tests {
         assert!(out_dir.join("src/foo_c.gift").exists());
         assert!(out_dir.join("src/foo_h.gift").exists());
         assert!(!out_dir.join("src/foo.gift").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn holes_triage_and_sync_upstream_help_and_arg_validation() {
+        assert_eq!(cmd_holes_triage(&s(&["-h"])), 0);
+        assert_eq!(cmd_holes_triage(&s(&["--help"])), 0);
+        assert_eq!(cmd_sync_upstream(&s(&["-h"])), 0);
+        assert_eq!(cmd_sync_upstream(&s(&["--help"])), 0);
+        assert_eq!(cmd_holes_triage(&s(&[])), 2);
+        assert_eq!(cmd_holes_triage(&s(&["holes.json", "--top", "0"])), 2);
+        assert_eq!(cmd_sync_upstream(&s(&[])), 2);
+        assert_eq!(cmd_sync_upstream(&s(&["m.json", "--out-lock"])), 2);
+        assert_eq!(
+            cmd_holes_triage(&s(&["/nonexistent_gift_holes_triage.json"])),
+            1
+        );
+        assert_eq!(
+            cmd_sync_upstream(&s(&["/nonexistent_gift_sync_manifest.json"])),
+            1
+        );
+    }
+
+    #[test]
+    fn cmd_holes_triage_and_cmd_sync_upstream_end_to_end() {
+        let dir = fresh_temp_dir("holes_triage_sync");
+        let holes_file = dir.join("holes.json");
+        let manifest_file = dir.join("sync_manifest.json");
+        let out_lock_file = dir.join("gift-lift.lock.json");
+
+        let holes_json = r#"[
+            {
+                "hole_id": "H-0000000000000001",
+                "rel_path": "src/auth.rs",
+                "symbol": "verify",
+                "risk_tier": "Tier0Critical",
+                "call_graph_fan_in": 40,
+                "dynamic_coverage_heat": 100,
+                "summary": "critical auth check"
+            },
+            {
+                "hole_id": "H-0000000000000002",
+                "rel_path": "src/log.rs",
+                "symbol": "fmt",
+                "risk_tier": "Tier2Diagnostic",
+                "call_graph_fan_in": 5,
+                "dynamic_coverage_heat": 10,
+                "summary": "diagnostic formatting"
+            }
+        ]"#;
+        fs::write(&holes_file, holes_json).expect("write holes.json");
+
+        assert_eq!(
+            cmd_holes_triage(&s(&[
+                holes_file.to_str().expect("holes path"),
+                "--top",
+                "1",
+                "--json",
+            ])),
+            0
+        );
+
+        let manifest_json = r#"{
+            "lockfile": {
+                "schema": "gift-lift-lock-v1",
+                "upstream_commit": "base001",
+                "symbols": {
+                    "src/core.rs::calc": {
+                        "rel_path": "src/core.rs",
+                        "symbol": "calc",
+                        "upstream_ast_hash": "u1",
+                        "base_gift_hash": "g1",
+                        "resolved_holes": ["H-0000000000000001"]
+                    }
+                }
+            },
+            "upstream_commit": "head002",
+            "human_symbols": {},
+            "upstream_symbols": {
+                "src/core.rs::calc": {
+                    "rel_path": "src/core.rs",
+                    "symbol": "calc",
+                    "upstream_ast_hash": "u2",
+                    "lifted_gift_hash": "g2"
+                }
+            }
+        }"#;
+        fs::write(&manifest_file, manifest_json).expect("write sync_manifest.json");
+
+        assert_eq!(
+            cmd_sync_upstream(&s(&[
+                manifest_file.to_str().expect("manifest path"),
+                "--out-lock",
+                out_lock_file.to_str().expect("out lock path"),
+                "--json",
+            ])),
+            0
+        );
+        assert!(out_lock_file.exists());
 
         let _ = fs::remove_dir_all(&dir);
     }

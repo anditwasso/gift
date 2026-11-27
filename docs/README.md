@@ -2,7 +2,7 @@
 
 本目录遵循 **Diátaxis** 四象限信息架构，将**人工编写权威层**与**自动生成只读投影层**物理隔离，确保所有规范、架构文档与操作指南均可在 2 次点击内直达。
 
-> **语言与合规约定**：所有规范、ADR、架构参考与指南均采用正式简体中文；法律合规文件（`LICENSE`、`NOTICE`、`CITATION.cff`、`.github/SECURITY.md`、`.github/CODE_OF_CONDUCT.md`）保持英文。
+> **语言与合规约定**：所有规范、ADR、架构参考与指南均采用正式简体中文；法律合规与社区治理文件（`LICENSE`、`NOTICE`、`CITATION.cff`、`GOVERNANCE.md`、`TRADEMARK.md`、`MAINTAINERS.md`、`STABILITY.md`、`rfcs/`、`.github/SECURITY.md`、`.github/CODE_OF_CONDUCT.md`）保持英文。
 
 ## 1. 双通道快速入口
 
@@ -22,7 +22,8 @@
 
 ## 3. 治理、合规与自动投影层
 
-- **权威治理与状态账本**：[`GOVERNANCE.md`](./GOVERNANCE.md)（四层权威链与写入准入）、[`MASTER_STATUS_TABLE.md`](./MASTER_STATUS_TABLE.md)（全仓状态总表）、[`governance/REQUIREMENTS_TRACEABILITY_MATRIX.md`](./governance/REQUIREMENTS_TRACEABILITY_MATRIX.md)（需求追溯矩阵）、[`governance/ENGINEERING_ROADMAP_45_CLOSURE.md`](./governance/ENGINEERING_ROADMAP_45_CLOSURE.md)（工程闭环台账）、[`governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](./governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)（国际标准合规矩阵）。
+- **开源项目治理、品牌、稳定与 RFC 流程**：[`GOVERNANCE.md`](../GOVERNANCE.md)（开源项目治理宪章）、[`TRADEMARK.md`](../TRADEMARK.md)（商标与品牌使用政策）、[`MAINTAINERS.md`](../MAINTAINERS.md)（子系统维护者与审查职责）、[`STABILITY.md`](../STABILITY.md)（语义化版本、冻结面与 Edition 演进承诺）、[`rfcs/README.md`](../rfcs/README.md)（社区语言与架构 RFC 提案流程）。
+- **仓库内部 SSOT 治理与状态账本**：[`GOVERNANCE.md`](./GOVERNANCE.md)（四层权威链与写入准入）、[`MASTER_STATUS_TABLE.md`](./MASTER_STATUS_TABLE.md)（全仓状态总表）、[`governance/REQUIREMENTS_TRACEABILITY_MATRIX.md`](./governance/REQUIREMENTS_TRACEABILITY_MATRIX.md)（需求追溯矩阵）、[`governance/ENGINEERING_ROADMAP_45_CLOSURE.md`](./governance/ENGINEERING_ROADMAP_45_CLOSURE.md)（工程闭环台账）、[`governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](./governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)（国际标准合规矩阵）。
 - **只读自动投影与实时指标**：[`generated/README.md`](./generated/README.md)（ISO/IEC/IEEE 42010 视图与元数据清单，标记 `linguist-generated=true`）、[`generated/SSOT_METRICS_SNAPSHOT.md`](./generated/SSOT_METRICS_SNAPSHOT.md)（全仓规范、代码与形式化证明实时指标快照，取代人工硬编码计数）。
 - **历史只读归档**：[`archive/00_ARCHIVE_INDEX.md`](./archive/00_ARCHIVE_INDEX.md)（已冻结的历史文档与演进追溯索引）。
 
@@ -31,4 +32,4 @@
 - **路线图与全景架构**：[`ROADMAP.md`](../ROADMAP.md) · [`ARCHITECTURE.md`](../ARCHITECTURE.md)
 - **形式化证明工程**：[`proofs/README.md`](../proofs/README.md) · [`proofs/THEOREM_INDEX.md`](../proofs/THEOREM_INDEX.md)（实时模块数与定理统计详见 [`SSOT_METRICS_SNAPSHOT.md`](./generated/SSOT_METRICS_SNAPSHOT.md)）
 - **编译器、标准库与多语言契约**：[`compiler/README.md`](../compiler/README.md) · [`std/README.md`](../std/README.md) · [`contracts/README.md`](../contracts/README.md)
-- **示例、诊断与评测套件**：[`examples/README.md`](../examples/README.md) · [`tests/README.md`](../tests/README.md) · [`tests/ui/README.md`](../tests/ui/README.md) · [`tests/eval/README.md`](../tests/eval/README.md)
+- **演练场、示例、诊断与评测套件**：[`playground/README.md`](../playground/README.md) · [`examples/README.md`](../examples/README.md) · [`tests/README.md`](../tests/README.md) · [`tests/ui/README.md`](../tests/ui/README.md) · [`tests/eval/README.md`](../tests/eval/README.md)
