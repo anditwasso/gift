@@ -4,7 +4,7 @@
 
 import Gift.Integration.Gift48_EndToEndWholeStackFusion
 import Gift.Integration.Gift58_UnifiedV3ClosureAndSoundness
-import Gift.Integration.Gift59_ParetoOptimalityFoundations
+import Gift.Core.Gift59_ParetoOptimalityFoundations
 import Gift.Frontend.Gift60_Hop1_SurfaceSyntaxParetoAndFullChain
 import Gift.Semantics.Gift61_Hop2_StaticSemanticsParetoAndFullChain
 import Gift.Distributed.Gift62_Hop3_LoweringDistributedParetoAndFullChain

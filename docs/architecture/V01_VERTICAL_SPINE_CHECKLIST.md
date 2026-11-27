@@ -13,7 +13,7 @@ Gift v0.1 最小活体纵贯闭环（EB-3）要求单主干编译器前端、核
 | :--- | :--- | :--- | :--- |
 | **T1** | Rust 词法与 CST 表层 P-1 22 词契约对齐 | `v27_unified_lexer.rs`、`v27_unified_cst.rs`、`tokens.json`、`grammar.ebnf` | 16 全局 + 4 上下文 + 2 循环域共 22 词；`type`/`fn`/`\|`/`?`/`\|>`/元组/`Vault(..base, f: v)`/`DecLit`/`min` 与单元测试对齐；`;` 与 `/*` 触发硬诊断；维持单 Token 前瞻 LL(1) |
 | **T2** | 19 份正向示例 + 6 份 Golden Crucibles 对齐与 Wall 2 核验 | `examples/**/*.gift`、`tests/conformance/crucible/*.gift`、`crates/gift-verifier/src/lib.rs` | 19 份正向示例与 6 份 Golden Crucibles 静态对齐 P-1 语法；6/6 坩埚样例在实机经编译生成 Rust-0 与 `GFC1 v2` 证书，经 `verify_wall2_bundle(..., strict = true)` 全部返回 `WALL2 PASS` 且 `cert_verified = true` |
-| **T3** | 64 模块 1,714 条 Lean 4 定理构建与公理白名单审计 | `proofs/lean4/Gift/`（`Gift01`..`Gift64`）、`proofs/lean4/Audit/AxiomCheck.lean` | 静态扫描 0 `sorry`/0 `admit`/0 `unsafe`/0 自定义 `axiom`；实机 `lake build` 零警告通过（`warningAsError = true`），`lake exe axiom-check` 仅依赖标准 TCB 三公理 |
+| **T3** | 全量 Lean 4 证明模块与定理构建及公理白名单审计（实时统计见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)） | `proofs/lean4/Gift/`（全量叶证明模块，见 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）、`proofs/lean4/Audit/AxiomCheck.lean` | 静态扫描 0 `sorry`/0 `admit`/0 `unsafe`/0 自定义 `axiom`；实机 `lake build` 零警告通过（`warningAsError = true`），`lake exe axiom-check` 仅依赖标准 TCB 三公理 |
 | **T4** | 11-Crate Rust 2024 工作区全量测试 | 根目录 `Cargo.toml` 声明的 11 个工作区 Crate | 实机 `cargo check --workspace --all-targets --locked` 与 `cargo test --workspace --locked` 全量通过，全工作区维持 `#![forbid(unsafe_code)]` |
 | **T5** | 4 项静态 Python CI 门禁 + `examples/` P-1 门禁与 `llms.txt` 预算 | `scripts/check_ssot.py`、`check_ll1_grammar.py`、`check_pareto_16cell.py`、`gen_ssot_projections.py`、`check_examples_p1.py`、`llms.txt` | 5/5 静态 Python 脚本在无编译工具链环境下均以退出码 `0` 通过且投影文件零漂移；根目录 `llms.txt` 严格满足 `<= 450` 词预算 |
 
@@ -21,7 +21,7 @@ Gift v0.1 最小活体纵贯闭环（EB-3）要求单主干编译器前端、核
 
 #### 本轮静态完成项（`[x]`）
 
-- [x] **64 模块 1,714 条 Lean 4 定理静态闭环**：`proofs/lean4/Gift/` 下 64 个叶证明模块（`Gift01`..`Gift64`，连同总伞模块、7 个领域聚合模块与 `AxiomCheck` 共 73 个 `.lean` 文件）合计 **1,714 条 Lean 4 定理**完成静态零逃逸扫描（`0 sorry`、`0 sorryAx`、`0 admit`、`0 unsafe`、`0 custom axiom`）与 16 格证明矩阵导入连通性校验。
+- [x] **全量 Lean 4 证明模块与定理静态闭环**：`proofs/lean4/Gift/` 下全部叶证明模块及定理（连同总伞模块、7 个领域聚合模块与 `AxiomCheck`，实时精确模块数与定理总数见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）完成静态零逃逸扫描（`0 sorry`、`0 sorryAx`、`0 admit`、`0 unsafe`、`0 custom axiom`）与 16 格证明矩阵导入连通性校验。
 - [x] **4 项静态 Python 门禁 + `examples/` P-1 门禁**：[`scripts/check_ssot.py`](../../scripts/check_ssot.py)、[`scripts/check_ll1_grammar.py`](../../scripts/check_ll1_grammar.py)、[`scripts/check_pareto_16cell.py`](../../scripts/check_pareto_16cell.py)、[`scripts/gen_ssot_projections.py`](../../scripts/gen_ssot_projections.py) 及新增 `scripts/check_examples_p1.py` 全部就绪并在零编译依赖环境下完成静态验收。
 - [x] **`llms.txt <= 450` 词预算收敛**：根目录 [`llms.txt`](../../llms.txt) 词数严格收敛于 `<= 450` 词阈值内，所有权威索引路径与仓库结构零漂移。
 - [x] **Rust 前端 P-1 契约与单元测试对齐**：`crates/gift-v1-frontend` 词法、CST、降级契约与单元测试完成 P-1 22 词零重载规范（16 全局 + 4 上下文 + 2 循环域）静态对齐，同时保持下游接口编译兼容。
@@ -129,23 +129,23 @@ cargo run -p gift-verifier --bin gift-verifier --locked -- \
 
 验收准则：6/6 样例全部输出 `WALL2 PASS: ... cert_verified=true`，退出码均为 `0`。
 
-## 4. 目标三：64 模块 1,714 条 Lean 4 定理构建与 `AxiomCheck` 审计
+## 4. 目标三：全量 Lean 4 证明模块构建与 `AxiomCheck` 审计
 
-### 4.1 Lean 4 项目配置与 64 模块树布局
+### 4.1 Lean 4 项目配置与证明模块树布局
 
 - **工具链锁定**：[`proofs/lean4/lean-toolchain`](../../proofs/lean4/lean-toolchain) 锁定 `leanprover/lean4:v4.36.0`。
 - **Lake 构建配置**：[`proofs/lean4/lakefile.toml`](../../proofs/lean4/lakefile.toml) 强制启用 `autoImplicit = false`、`relaxedAutoImplicit = false`、`warningAsError = true`；默认目标为 `["Gift", "Audit"]`，并提供可执行审计目标 `axiom-check`（入口 `Audit.AxiomCheck`）。
-- **模块数量与定理规模（`[x]` 静态零逃逸扫描通过）**：共 73 个 `.lean` 文件，包含 1 个总伞模块 [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean)、7 个领域聚合模块、1 个公理审计入口 [`proofs/lean4/Audit/AxiomCheck.lean`](../../proofs/lean4/Audit/AxiomCheck.lean) 及 **64 个叶证明模块（`Gift01`..`Gift64`，合计 1,714 条 Lean 4 定理）**：
+- **模块数量与定理规模（`[x]` 静态零逃逸扫描通过）**：包含 1 个总伞模块 [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean)、7 个领域聚合模块、1 个公理审计入口 [`proofs/lean4/Audit/AxiomCheck.lean`](../../proofs/lean4/Audit/AxiomCheck.lean) 及七大验证域下的全部叶证明模块；实时精确文件数、分域模块数与定理总数以 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md) 为唯一权威：
 
-| 领域目录（`proofs/lean4/Gift/`） | 领域聚合文件 | 叶证明模块数 | 代表性模块 |
-| :--- | :--- | :---: | :--- |
-| `Core/` | `Gift/Core.lean` | 12 | `Gift01_CoreSoundness`、`Gift36_CoreM0DoubleBufferAndBumpArena`、`Gift41_HaltingRiceDiagonalizationLaw1`、`Gift57_PerceusAndZoneCSoundness` |
-| `Distributed/` | `Gift/Distributed.lean` | 9 | `Gift06_DistributedCalmMpstLocks`、`Gift42_CapTheoremAndBft3fPlus1Law5`、`Gift53_NoetherFrameAndAtomicityProof`、`Gift62_Hop3_LoweringDistributedParetoAndFullChain` |
-| `Frontend/` | `Gift/Frontend.lean` | 9 | `Gift14_Complete44LL1Grammar`、`Gift51_FinalFrontendSyntaxProof`、`Gift56_Complete44LL1AndShannonProof`、`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain` |
-| `Integration/` | `Gift/Integration.lean` | 7 | `Gift48_EndToEndWholeStackFusion`、`Gift58_UnifiedV3ClosureAndSoundness`、`Gift59_ParetoOptimalityFoundations`、`Gift64_Grand16CellAndParetoMasterTheorem` |
-| `Security/` | `Gift/Security.lean` | 7 | `Gift07_SecurityIfcTiniConstantTime`、`Gift20_ZoneCFfiPanicFirewall`、`Gift21_AiAgentUntrustedPolicyGate`、`Gift44_MerkleTreeBlake3AndSlsaBinding` |
-| `Semantics/` | `Gift/Semantics.lean` | 14 | `Gift04_EffectRowHandlerSoundness`、`Gift08_TotalF64OrderAndDecimalDim`、`Gift23_GiftVmBytecodeIsaAndFuel`、`Gift61_Hop2_StaticSemanticsParetoAndFullChain` |
-| `Wall2/` | `Gift/Wall2.lean` | 6 | `Gift02_Wall2Gfc1Kernel`、`Gift40_ChcFixedPointAndAssumeGuarantee`、`Gift54_Wall2Rust0AndEvidenceLattice`、`Gift63_Hop4_MachineWall2ParetoAndFullChain` |
+| 领域目录（`proofs/lean4/Gift/`） | 领域聚合文件 | 实时模块与定理统计 | 代表性模块 |
+| :--- | :--- | :--- | :--- |
+| `Core/` | `Gift/Core.lean` | 见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) | `Gift01_CoreSoundness`、`Gift36_CoreM0DoubleBufferAndBumpArena`、`Gift41_HaltingRiceDiagonalizationLaw1`、`Gift57_PerceusAndZoneCSoundness` |
+| `Distributed/` | `Gift/Distributed.lean` | 见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) | `Gift06_DistributedCalmMpstLocks`、`Gift42_CapTheoremAndBft3fPlus1Law5`、`Gift53_NoetherFrameAndAtomicityProof`、`Gift62_Hop3_LoweringDistributedParetoAndFullChain` |
+| `Frontend/` | `Gift/Frontend.lean` | 见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) | `Gift14_Complete44LL1Grammar`、`Gift51_FinalFrontendSyntaxProof`、`Gift56_Complete44LL1AndShannonProof`、`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain` |
+| `Integration/` | `Gift/Integration.lean` | 见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) | `Gift48_EndToEndWholeStackFusion`、`Gift58_UnifiedV3ClosureAndSoundness`、`Gift59_ParetoOptimalityFoundations`、`Gift64_Grand16CellAndParetoMasterTheorem` |
+| `Security/` | `Gift/Security.lean` | 见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) | `Gift07_SecurityIfcTiniConstantTime`、`Gift20_ZoneCFfiPanicFirewall`、`Gift21_AiAgentUntrustedPolicyGate`、`Gift44_MerkleTreeBlake3AndSlsaBinding` |
+| `Semantics/` | `Gift/Semantics.lean` | 见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) | `Gift04_EffectRowHandlerSoundness`、`Gift08_TotalF64OrderAndDecimalDim`、`Gift23_GiftVmBytecodeIsaAndFuel`、`Gift61_Hop2_StaticSemanticsParetoAndFullChain` |
+| `Wall2/` | `Gift/Wall2.lean` | 见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) | `Gift02_Wall2Gfc1Kernel`、`Gift40_ChcFixedPointAndAssumeGuarantee`、`Gift54_Wall2Rust0AndEvidenceLattice`、`Gift63_Hop4_MachineWall2ParetoAndFullChain` |
 
 ### 4.2 `AxiomCheck` 审计不变量与重型容器执行命令
 
@@ -160,7 +160,7 @@ REQUIRE_LAKE=1 bash scripts/verify_lean_zero_sorry.sh
 cd proofs/lean4 && lake build && lake exe axiom-check
 ```
 
-验收准则：`lake build` 零警告完成；`lake exe axiom-check` 输出 `[PASS] Audited ... declarations across Gift01..Gift64.` 且退出码 `0`。
+验收准则：`lake build` 零警告完成；`lake exe axiom-check` 输出 `[PASS] Audited ... declarations across Gift01..Gift*`（覆盖 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md) 登记的全部叶证明模块）且退出码 `0`。
 
 ## 5. 目标四：11-Crate Rust 2024 工作区全量测试
 
@@ -200,7 +200,7 @@ cargo run -p gift-cli --bin giftc --locked -- docs-sync --verify-ssot .
 | :---: | :--- | :--- | :--- | :---: |
 | **G1** | [`scripts/check_ssot.py`](../../scripts/check_ssot.py) | 13 项 SSOT 与公开发布卫生门禁：11-Crate 清单一致、零本地路径泄漏、公开发布文风禁词拦截、内部 Markdown 断链清零、概念表单一所有权、正负示例隔离与目录树规范 | `python3 scripts/check_ssot.py` | `[x]` |
 | **G2** | [`scripts/check_ll1_grammar.py`](../../scripts/check_ll1_grammar.py) | `docs/spec/ref/grammar.ebnf` 机械化 LL(1) 文法分析：不动点求解 `NULLABLE`/`FIRST`/`FOLLOW`，验证 0 未定义非终结符、0 不可达非终结符、0 FIRST/FIRST 冲突、0 FIRST/FOLLOW 冲突、0 禁用 `;` 终结符 | `python3 scripts/check_ll1_grammar.py` | `[x]` |
-| **G3** | [`scripts/check_pareto_16cell.py`](../../scripts/check_pareto_16cell.py) | 16 格证明矩阵与全局帕累托前沿门禁：64 个 Lean 4 叶模块（1,714 条定理）零逃逸扫描（`sorry`/`sorryAx`/`axiom`/`admit`/`partial` 均为 0）、`Gift59`–`Gift64` 与 `Gift42` 主定理声明核验、13/13 跨模块导入连通性核验 | `python3 scripts/check_pareto_16cell.py` | `[x]` |
+| **G3** | [`scripts/check_pareto_16cell.py`](../../scripts/check_pareto_16cell.py) | 16 格证明矩阵与全局帕累托前沿门禁：全量 Lean 4 叶模块与定理（实时统计见 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md)）零逃逸扫描（`sorry`/`sorryAx`/`axiom`/`admit`/`partial` 均为 0）、`Gift59`–`Gift64` 与 `Gift42` 主定理声明核验、13/13 跨模块导入连通性核验 | `python3 scripts/check_pareto_16cell.py` | `[x]` |
 | **G4** | [`scripts/gen_ssot_projections.py`](../../scripts/gen_ssot_projections.py) | 确定性 SSOT 投影同步：从 `Cargo.toml`、`proofs/lean4/Gift/`、`docs/spec/ref/tokens.json`、`docs/spec/ref/grammar.ebnf` 与 `docs/` 重新生成 `docs/generated/SSOT_METRICS_SNAPSHOT.md` 与 `proofs/THEOREM_INDEX.md` 并核验零漂移 | `python3 scripts/gen_ssot_projections.py` | `[x]` |
 | **G5** | `scripts/check_examples_p1.py` | `examples/` 19 份正向示例与 `tests/conformance/crucible/` 6 份 Golden Crucibles 的 P-1 22 词语法合规门禁：拦截禁用词法（`;`、`/*`、`?.`、`@`）与旧表层关键字漂移，核验示例目录完整性 | `python3 scripts/check_examples_p1.py` | `[x]` |
 

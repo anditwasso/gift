@@ -13,7 +13,7 @@ date: 2026-11-27
 
 ## 1. 二元本体论与四阶段工程闭环的同构关系
 
-在编程语言与编译器系统设计中，最常见的结构性谬误是将“不可违背的数学物理硬约束”与“允许权衡的工程自由度”混入同一套平面打分体系。Gift 的设计认识论建立在严格的**二元本体论（Dual Ontology）**之上，并将其形式化为两级词典序约束多目标优化问题（完整定理见 [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) §2.1 与 [`Gift59_ParetoOptimalityFoundations.lean`](../../proofs/lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean) 中的 `core_ground_is_lexicographic_pareto_special_case`）：
+在编程语言与编译器系统设计中，最常见的结构性谬误是将“不可违背的数学物理硬约束”与“允许权衡的工程自由度”混入同一套平面打分体系。Gift 的设计认识论建立在严格的**二元本体论（Dual Ontology）**之上，并将其形式化为两级词典序约束多目标优化问题（完整定理见 [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) §2.1 与 [`Gift59_ParetoOptimalityFoundations.lean`](../../proofs/lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean) 中的 `core_ground_is_lexicographic_pareto_special_case`）：
 
 $$\operatorname{lex-min}_{L \in \mathcal{U}} \Big( V_1(L),\ \mathbf{J}_2(L) \Big)$$
 
@@ -35,7 +35,7 @@ $$\operatorname{lex-min}_{L \in \mathcal{U}} \Big( V_1(L),\ \mathbf{J}_2(L) \Big
 | 时序阶段 | 对应二元本体定位 | 核心认识论动作 | 对应工程管线与门禁锚点 |
 | :---: | :--- | :--- | :--- |
 | **阶段 1：边界精确化** | 锚定核心意图，剥离硬约束 $V_1$ 与边缘自由度 $\mathbf{J}_2$ | 执行历史设计考古，界定哪些约束由人类核心意图与数学定律唯一锁定，哪些属于 $F$ 上的边缘权衡问题。 | [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) Stage 1；`check_ll1_grammar.py`、`check_ssot.py` |
-| **阶段 2：地基形式化锁死** | 闭合本体部分一（$V_1(L) = 0$，构建 $F$） | 在 Lean 4 中以不可能性下界与前沿饱和定理机械锁死硬地基，显式划定不可判定与物理不可能性边界。 | [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) Stage 2；[`Gift59`](../../proofs/lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean)–[`Gift64`](../../proofs/lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) |
+| **阶段 2：地基形式化锁死** | 闭合本体部分一（$V_1(L) = 0$，构建 $F$） | 在 Lean 4 中以不可能性下界与前沿饱和定理机械锁死硬地基，显式划定不可判定与物理不可能性边界。 | [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) Stage 2；[`Gift59`](../../proofs/lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean)–[`Gift64`](../../proofs/lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) |
 | **阶段 3：边缘帕雷托收敛** | 求解本体部分二（$F$ 上的 $\mathbf{J}_2$ 前沿） | 对每个边缘自由度执行双半圆证伪（渐近 MDL 支配检验、物理资源反例、依赖拓扑分析），剔除被支配方案并锁定 `EB-1` / `EB-2` / `EB-3`。 | [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) §2.3–§5；[`Gift64`](../../proofs/lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) `grand_lexicographic_and_edge_boundary_closure` |
 | **阶段 4：工程脊柱闭环验证** | 在物理实现中复验二元本体并回流新反例 | 沿 `v0.1` 五目标纵向主干闭合实现、DST 确定性重放与 Wall 2 独立复验；将 Stage 4 实证遥测与新反例结构化回流至阶段 1。 | [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) Stage 3–4；[`SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md) |
 
@@ -88,7 +88,7 @@ $$L_{\text{life}}(G, \mathcal{C}) = \underbrace{L(G) + L_{\text{adapter}}(G, P_{
 
    $$C_{\text{KL}} < \delta_{\text{struct}} \cdot N$$
 
-   即原生最优设计在全生命周期总编码代价上**严格支配**迁就先验的妥协设计。该渐近支配命题已在 [`Gift59_ParetoOptimalityFoundations.lean`](../../proofs/lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean) 中形式化为定理 `amortized_kl_tax_dominated_by_permanent_structural_gain`。
+   即原生最优设计在全生命周期总编码代价上**严格支配**迁就先验的妥协设计。该渐近支配命题已在 [`Gift59_ParetoOptimalityFoundations.lean`](../../proofs/lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean) 中形式化为定理 `amortized_kl_tax_dominated_by_permanent_structural_gain`。
 
 ### 3.2 $\mathcal{T}_{11}$ 经验边界的诚实划界
 
@@ -117,7 +117,7 @@ $$\forall L \in \mathcal{U},\quad \text{Feasible}(L) \longrightarrow \neg\, \tex
 
 | 编译跳 / 闭环 | 信息论与计算理论不可行性下界 | 核心 Lean 4 证明模块与定理锚点 |
 | :--- | :--- | :--- |
-| **帕雷托公理与通用基础** | 偏序反自反/反对称/传递性、词典序硬地基特例定理、$O(1)$ KL 税 vs $\Omega(N)$ 结构收益渐近支配 | [`Gift59_ParetoOptimalityFoundations.lean`](../../proofs/lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean)（`giftOptimal_universal_pareto_optimal`、`giftOptimal_no_feasible_dominator`、`core_ground_is_lexicographic_pareto_special_case`、`amortized_kl_tax_dominated_by_permanent_structural_gain`） |
+| **帕雷托公理与通用基础** | 偏序反自反/反对称/传递性、词典序硬地基特例定理、$O(1)$ KL 税 vs $\Omega(N)$ 结构收益渐近支配 | [`Gift59_ParetoOptimalityFoundations.lean`](../../proofs/lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean)（`giftOptimal_universal_pareto_optimal`、`giftOptimal_no_feasible_dominator`、`core_ground_is_lexicographic_pareto_special_case`、`amortized_kl_tax_dominated_by_permanent_structural_gain`） |
 | **第 1 跳（$I \to S$ 表层文法）** | LL(1) $k \ge 1$ 前瞻下界、正交基不可约维数下界、Shannon/MDL 最小编码与 `P-1` 零重载下界 | [`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain.lean`](../../proofs/lean4/Gift/Frontend/Gift60_Hop1_SurfaceSyntaxParetoAndFullChain.lean)（`hop1_g01_ll1_unique`、`hop1_g04_pareto_optimal`） |
 | **第 2 跳（$S \to T$ 静态语义）** | **停机问题 / Rice 第一定律对角线不可判定下界**（不可兼得无界表达可判定性与零假阳性） | [`Gift61_Hop2_StaticSemanticsParetoAndFullChain.lean`](../../proofs/lean4/Gift/Semantics/Gift61_Hop2_StaticSemanticsParetoAndFullChain.lean)（`hop2_g05_nominal_unique`、`hop2_g08_pareto_optimal`）与 [`Gift41_HaltingRiceDiagonalizationLaw1.lean`](../../proofs/lean4/Gift/Core/Gift41_HaltingRiceDiagonalizationLaw1.lean) |
 | **第 3 跳（$T \to C$ 降级与分布式）** | **CAP 不可能性、异步共识 FLP 边界、BFT $3f+1$ 紧致下界**与 Ashby 4 态必要多样性下界（`Outcome4`） | [`Gift62_Hop3_LoweringDistributedParetoAndFullChain.lean`](../../proofs/lean4/Gift/Distributed/Gift62_Hop3_LoweringDistributedParetoAndFullChain.lean)（`hop3_g09_canonical_unique`、`hop3_g12_pareto_optimal`）与 [`Gift42_CapTheoremAndBft3fPlus1Law5.lean`](../../proofs/lean4/Gift/Distributed/Gift42_CapTheoremAndBft3fPlus1Law5.lean) |
@@ -147,7 +147,7 @@ $$\forall L \in \mathcal{U},\quad \text{Feasible}(L) \longrightarrow \neg\, \tex
 
 2. **超出自动判定边界的高阶证明经 `by` 证据槽桥接 Lean 4**：
    - 由停机问题与 Rice 定理（[`Gift41_HaltingRiceDiagonalizationLaw1.lean`](../../proofs/lean4/Gift/Core/Gift41_HaltingRiceDiagonalizationLaw1.lean)）以及高阶非线性算术不可判定性所决定，任意试图在工程语言中承诺“无界高阶性质一律全自动判定”的声称在数学上均不成立。
-   - 对于超出自动判定边界的高阶数学定理、复杂归纳不变量与语言元理论（例如本仓库 [`Gift59`](../../proofs/lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean)–[`Gift64`](../../proofs/lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) 的无限空间全称帕雷托定理），Gift **不**通过向表层文法引入策略脚本、证明项语法或全依赖类型宇宙来强行内化，而是通过显式的 **`by` 证据槽**桥接外部证明助理 **Lean 4** 完成核验，并将可审计的证明产物接入统一四级证据格（参见 [`M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md) 与 [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)）。
+   - 对于超出自动判定边界的高阶数学定理、复杂归纳不变量与语言元理论（例如本仓库 [`Gift59`](../../proofs/lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean)–[`Gift64`](../../proofs/lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) 的无限空间全称帕雷托定理），Gift **不**通过向表层文法引入策略脚本、证明项语法或全依赖类型宇宙来强行内化，而是通过显式的 **`by` 证据槽**桥接外部证明助理 **Lean 4** 完成核验，并将可审计的证明产物接入统一四级证据格（参见 [`M4_SEMANTICS_TYPES_PROOFS.md`](../spec/M4_SEMANTICS_TYPES_PROOFS.md) 与 [`00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)）。
 
 3. **正交分工、互不膨胀**：
    - **Gift 侧**坚守 `22` 词 0 冲突 LL(1) 文法、选择性控制与三区物理隔离，聚焦可验证工程意图、确定性执行与原生性能，绝不演化为臃肿的半吊子证明助理。
@@ -159,7 +159,7 @@ $$\forall L \in \mathcal{U},\quad \text{Feasible}(L) \longrightarrow \neg\, \tex
 - `[explains]` $\to$ [`ADR-060`](../adr/ADR-060_FE05_NARY_CONSERVATION_BITWIDTH_AND_QFNIA_HONESTY.md)
 - `[explains]` $\to$ [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)
 - `[explains]` $\to$ [`ADR-073`](../adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md)
-- `[grounded_in]` $\to$ [`Gift59_ParetoOptimalityFoundations.lean`](../../proofs/lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean)
+- `[grounded_in]` $\to$ [`Gift59_ParetoOptimalityFoundations.lean`](../../proofs/lean4/Gift/Core/Gift59_ParetoOptimalityFoundations.lean)
 - `[grounded_in]` $\to$ [`Gift60_Hop1_SurfaceSyntaxParetoAndFullChain.lean`](../../proofs/lean4/Gift/Frontend/Gift60_Hop1_SurfaceSyntaxParetoAndFullChain.lean)
 - `[grounded_in]` $\to$ [`Gift61_Hop2_StaticSemanticsParetoAndFullChain.lean`](../../proofs/lean4/Gift/Semantics/Gift61_Hop2_StaticSemanticsParetoAndFullChain.lean)
 - `[grounded_in]` $\to$ [`Gift62_Hop3_LoweringDistributedParetoAndFullChain.lean`](../../proofs/lean4/Gift/Distributed/Gift62_Hop3_LoweringDistributedParetoAndFullChain.lean)

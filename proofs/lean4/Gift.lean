@@ -1,4 +1,4 @@
--- Umbrella root module for the Gift formal verification suite (65 domain-grouped leaf modules).
+-- Umbrella root module for the Gift formal verification suite (66 domain-grouped leaf modules).
 import Gift.Core
 import Gift.Frontend
 import Gift.Semantics

@@ -3,7 +3,7 @@
 -- @axis Hop2-FullChain-Pareto
 
 import Gift.Core.Gift41_HaltingRiceDiagonalizationLaw1
-import Gift.Integration.Gift59_ParetoOptimalityFoundations
+import Gift.Core.Gift59_ParetoOptimalityFoundations
 
 /-!
 # Gift61: Hop-2 Static Semantics Full Chain (G-05..G-08) & Universal Pareto Optimality

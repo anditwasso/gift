@@ -1,4 +1,4 @@
--- Domain aggregator for Gift.Core (12 modules)
+-- Domain aggregator for Gift.Core (13 modules)
 import Gift.Core.Gift01_CoreSoundness
 import Gift.Core.Gift03_Mvs2aOwnershipPerceus
 import Gift.Core.Gift11_CoherenceOrphanRuleAndWire
@@ -11,3 +11,4 @@ import Gift.Core.Gift41_HaltingRiceDiagonalizationLaw1
 import Gift.Core.Gift46_ReynoldsParametricityFreeTheorems
 import Gift.Core.Gift47_LinearAffineTypesAndSessionDuality
 import Gift.Core.Gift57_PerceusAndZoneCSoundness
+import Gift.Core.Gift59_ParetoOptimalityFoundations

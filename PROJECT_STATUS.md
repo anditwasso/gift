@@ -7,7 +7,7 @@
 ### 已实现并验证（`v0.1.0` 基线）
 
 - **Rust 2024 工作区（`0.1.0`）**：11 个活跃 crate（全量 `#![forbid(unsafe_code)]`），含独立 3 依赖 `gift-verifier`、`no_std` `< 16 KiB` 预算的 `gift-client-wasm` 及 `giftc`（`gift-cli`）。
-- **形式化证明**：`proofs/lean4/` 下 **65 个 Lean 4.36.0 模块 / 1,741 条机械化定理**，配置 Lake 工程骨架与公理检查入口，保持 `0 sorry`、`0 admit`、`0 custom axiom`（索引见 [proofs/THEOREM_INDEX.md](proofs/THEOREM_INDEX.md)）。
+- **形式化证明**：`proofs/lean4/` 下 **66 个 Lean 4.36.0 模块 / 1,767 条机械化定理**，配置 Lake 工程骨架与公理检查入口，保持 `0 sorry`、`0 admit`、`0 custom axiom`（索引见 [proofs/THEOREM_INDEX.md](proofs/THEOREM_INDEX.md)）。
 - **自动化门禁**：8 项零外部依赖 Python 静态门禁（`just gates`，含静态 SSOT 审计 `python3 scripts/check_ssot.py`）与全量本地验证入口（`bash scripts/verify_all.sh` / `just verify`）。
 
 ### 已规范（尚未全部合入实现）

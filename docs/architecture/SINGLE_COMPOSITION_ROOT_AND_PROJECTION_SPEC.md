@@ -41,6 +41,8 @@ edition = "2026"
 
 为消除生态选型碎片化并避免重复造轮子（遵循 [`WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md`](./WHEEL_FIRST_ECOSYSTEM_AND_PROOF_REUSE.md) 与 [`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md)），Gift 为 **34 项通用工程基础设施域**预设唯一 `One-Best-Default` 默认轮子。
 
+> **术语消歧（34 项能力域 vs 21 个锁定 Crate）**：本规范与各架构文档中的 **34 项 `ONE_BEST_DEFAULT_WHEELS` 能力域**在底层物理映射至根目录 [`Cargo.toml`](../../Cargo.toml) 锁定的 **21 个 `sota-wheels` Crate**（外加常驻基础依赖与按需启用的外部工具链），因多个能力域复用同一核心基础轮子，二者属于能力域维度与物理 Crate 依赖维度的映射关系而非数量冲突。
+
 > **诚实工程边界标注**：下表严格区分两类落地状态——**`[Locked-24]`** 表示已在仓库根目录 [`Cargo.toml`](../../Cargo.toml) `[workspace.dependencies]` 中物理锁定（含 3 项常驻基础依赖与 `sota-wheels` 21 项接入矩阵，外加 `gift-verifier` 受限 `syn` 与前端 `unicode-*`/`pretty`）；**`[Ext-10]`** 表示面向完整生产宿主生态与外部工具链的规范化默认绑定目标（在 `[bind]` 显式启用或外部工具链就绪时接入，未强行拉入默认离线核心编译树）。
 
 | 分类域 | 序号 | 基础设施域 | `One-Best-Default` 默认轮子 | 依赖隔离层 | 落地状态与工程职责 |

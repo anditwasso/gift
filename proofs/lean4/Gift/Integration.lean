@@ -1,10 +1,9 @@
--- Domain aggregator for Gift.Integration (9 modules)
+-- Domain aggregator for Gift.Integration (8 modules)
 import Gift.Integration.Gift13_UnifiedCrossFeatureSoundness
 import Gift.Integration.Gift15_FourTracksUnifiedPillar
 import Gift.Integration.Gift48_EndToEndWholeStackFusion
 import Gift.Integration.Gift52_ParadigmSeamAndControlClosure
 import Gift.Integration.Gift55_Grand16CellCompositionalFusion
 import Gift.Integration.Gift58_UnifiedV3ClosureAndSoundness
-import Gift.Integration.Gift59_ParetoOptimalityFoundations
 import Gift.Integration.Gift64_Grand16CellAndParetoMasterTheorem
 import Gift.Integration.Gift65_Rust0SpeedPareto

@@ -2,7 +2,7 @@
 -- @discipline(Systems-Security/TCB)
 -- @axis(Hop4-FullChain-Pareto)
 
-import Gift.Integration.Gift59_ParetoOptimalityFoundations
+import Gift.Core.Gift59_ParetoOptimalityFoundations
 
 /-!
 # Gift Formal Verification Suite — Module 63

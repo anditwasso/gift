@@ -3,7 +3,7 @@
 -- @axis Hop3-FullChain-Pareto
 
 import Gift.Distributed.Gift42_CapTheoremAndBft3fPlus1Law5
-import Gift.Integration.Gift59_ParetoOptimalityFoundations
+import Gift.Core.Gift59_ParetoOptimalityFoundations
 
 /-!
 # Gift Formal Verification Suite — Module 62

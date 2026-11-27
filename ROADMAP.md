@@ -6,7 +6,7 @@
 
 | 版本 | 阶段定位 | 核心交付目标 | 关键验收门禁 |
 | :--- | :--- | :--- | :--- |
-| **`v0.1.0`** | **当前公开版本** | P-1 22 词 LL(1) 语言核心、65 个 Lean 4 模块（1,741 定理）、11-Crate Rust 2024 工作区、50 维正交完备性、8 项静态门禁 | `just gates` 全量 8/8 通过；实机工具链按 [`LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md) 复核 |
+| **`v0.1.0`** | **当前公开版本** | P-1 22 词 LL(1) 语言核心、66 个 Lean 4 模块（1,767 定理）、11-Crate Rust 2024 工作区、50 维正交完备性、8 项静态门禁 | `just gates` 全量 8/8 通过；实机工具链按 [`LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md) 复核 |
 | **`v0.2.0`** | **工具链深化与 IDE 生态** | `sota-wheels` 默认依赖实机锁定、完整 LSP 3.17 服务与 VS Code Marketplace 公开上架 | 21/21 生态轮子默认启用并通过离线/在线 `cargo test --locked`；LSP 3.17 全功能集成测试通过 |
 | **`v0.5.0`** | **三区生产适配器与性能门禁** | Zone A/B/C 三区生产宿主适配器、Criterion 零开销基准 CI 门禁（`<= 1.05x`） | 生产级 I/O 边界隔离验证通过；Rust-0 产物相对手写惯用 Rust 基线运行时开销 `<= 1.05x` |
 | **`v1.0.0`** | **长期支持（LTS）正式版** | 语法与 ABI 长期冻结、公开包注册表（Public Package Registry） | P-1 语法与 GFC1/GFI1 线缆协议冻结；可复现 `gift.lock` 与供应链签名校验全量上线 |
@@ -16,7 +16,7 @@
 本版本为首个公开候选基线，已完成语言核心规范、形式化证明树、单主干编译器工作区与静态门禁体系的收敛（变更记录见 [`CHANGELOG.md`](./CHANGELOG.md)）：
 
 - **P-1 22 关键字零重载 LL(1) 核心**：锁定 22 个表层关键字（16 全局 + 4 上下文 + 2 循环域）、80 项词元与 150 条 0 冲突 LL(1) 产生式，机读真源固化于 [`docs/spec/ref/tokens.json`](./docs/spec/ref/tokens.json) 与 [`docs/spec/ref/grammar.ebnf`](./docs/spec/ref/grammar.ebnf)。
-- **Lean 4.36.0 形式化证明库**：`proofs/lean4/Gift/` 下涵盖 **65 个叶证明模块**（`Gift01`..`Gift65`）与 **1,741 条机械化定理**，保持 `0 sorry`、`0 admit`、`0 custom axiom`（索引见 [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md)）。
+- **Lean 4.36.0 形式化证明库**：`proofs/lean4/Gift/` 下涵盖 **66 个叶证明模块**（`Gift01`..`Gift66`）与 **1,767 条机械化定理**，保持 `0 sorry`、`0 admit`、`0 custom axiom`（索引见 [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md)）。
 - **11-Crate Rust 2024 无 `unsafe` 工作区**：全部 11 个活跃 Crate 启用 `#![forbid(unsafe_code)]`，包含独立 Wall 2 核验器 `gift-verifier`、`< 16 KiB` `no_std` Wasm 客户端 `gift-client-wasm` 与命令行工具 `giftc`（清单见 [`Cargo.toml`](./Cargo.toml)）。
 - **50 维正交完备性体系**：以 `+0` 新增表层关键字覆盖 Gate 7（10 维核心编译器与工具链）与 Gate 8（40 维全生命周期工程维度），规范矩阵见 [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./docs/architecture/COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md)。
 - **8 项零外部依赖静态门禁**：覆盖 SSOT 快照投影、LL(1) 文法、16 格 Pareto、P-1 正例、仓库卫生与零断链、Rust-0 代码质量、Gate 7 与 Gate 8，可通过 `just gates` 一键执行。

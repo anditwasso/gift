@@ -9,7 +9,7 @@
 -- Pure Lean 4.36.0 core (zero Mathlib, zero sorry, zero custom axiom, zero admit,
 -- zero partial, autoImplicit = false, relaxedAutoImplicit = false, warningAsError = true).
 
-import Gift.Integration.Gift59_ParetoOptimalityFoundations
+import Gift.Core.Gift59_ParetoOptimalityFoundations
 
 namespace Gift.Hop1
 

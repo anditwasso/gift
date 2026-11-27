@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Permanent SSOT and public-release hygiene checker for the Gift monorepo.
 
-Zero external dependencies (Python 3.8+ standard library only).
-Exits 0 if and only if all 13 checks pass; exits 1 otherwise.
+Zero external dependencies (Python 3.11+ standard library only).
+Exits 0 if and only if all 14 checks pass; exits 1 otherwise.
 """
 
 from __future__ import annotations
@@ -71,6 +71,7 @@ RE_LLM_ID_PREFIX = re.compile(r"^LLM-(10|[1-9])(?:\b|$)")
 RE_THEORY_ID_PREFIX = re.compile(r"^T-(0[1-9]|[12][0-9]|30)(?:\b|$)")
 RE_INLINE_CODE = re.compile(r"(`+)([^`]*?)\1")
 RE_MD_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+RE_LEAN_DOMAIN_IMPORT = re.compile(r"^\s*import\s+Gift\.([A-Za-z0-9_]+)(?:\.|\s|$)")
 
 
 @dataclass
@@ -450,6 +451,151 @@ def check_13_module_hygiene_and_main_budget(root: Path) -> CheckResult:
     return CheckResult(13, name, not violations, f"main.rs={main_lines}L, 0 gate* names, 0 colliding suffixes ({len(violations)} issues)", violations)
 
 
+def _find_cyclic_sccs(graph: Dict[str, Set[str]]) -> List[List[str]]:
+    """Return all strongly connected components with >1 node (Tarjan's algorithm)."""
+    index_counter = 0
+    indices: Dict[str, int] = {}
+    lowlink: Dict[str, int] = {}
+    stack: List[str] = []
+    on_stack: Set[str] = set()
+    cyclic_sccs: List[List[str]] = []
+
+    def strongconnect(node: str) -> None:
+        nonlocal index_counter
+        indices[node] = index_counter
+        lowlink[node] = index_counter
+        index_counter += 1
+        stack.append(node)
+        on_stack.add(node)
+
+        for nxt in sorted(graph.get(node, ())):
+            if nxt not in indices:
+                strongconnect(nxt)
+                lowlink[node] = min(lowlink[node], lowlink[nxt])
+            elif nxt in on_stack:
+                lowlink[node] = min(lowlink[node], indices[nxt])
+
+        if lowlink[node] == indices[node]:
+            scc: List[str] = []
+            while True:
+                w = stack.pop()
+                on_stack.remove(w)
+                scc.append(w)
+                if w == node:
+                    break
+            if len(scc) > 1:
+                cyclic_sccs.append(sorted(scc))
+
+    for node in sorted(graph):
+        if node not in indices:
+            strongconnect(node)
+    return sorted(cyclic_sccs)
+
+
+def check_14_lean_dag_and_docs_reachability(root: Path) -> CheckResult:
+    name = "Lean 7-Domain Strict Acyclic DAG & Zero Unreachable Docs Orphans"
+    violations: List[str] = []
+    root_resolved = root.resolve()
+
+    # Part A: Lean 7-Domain Strict Acyclic DAG (0 inter-domain cycles)
+    gift_dir = root_resolved / "proofs" / "lean4" / "Gift"
+    domains: List[str] = []
+    graph: Dict[str, Set[str]] = {}
+    edge_sources: Dict[Tuple[str, str], List[str]] = {}
+    if not gift_dir.is_dir():
+        violations.append("missing Lean 4 Gift domain directory: proofs/lean4/Gift")
+    else:
+        domains = sorted(d.name for d in gift_dir.iterdir() if d.is_dir())
+        for d in domains:
+            graph[d] = set()
+        for lean_file in sorted(gift_dir.glob("*/*.lean")):
+            src_dom = lean_file.parent.name
+            graph.setdefault(src_dom, set())
+            for line in read_text_safe(lean_file).splitlines():
+                m = RE_LEAN_DOMAIN_IMPORT.match(line)
+                if not m:
+                    continue
+                tgt_dom = m.group(1)
+                if tgt_dom != src_dom:
+                    graph[src_dom].add(tgt_dom)
+                    graph.setdefault(tgt_dom, set())
+                    edge_sources.setdefault((src_dom, tgt_dom), []).append(lean_file.name)
+
+    cyclic_sccs = _find_cyclic_sccs(graph)
+    inter_edge_count = sum(len(targets) for targets in graph.values())
+    for scc in cyclic_sccs:
+        scc_set = set(scc)
+        scc_edges = [
+            f"{u}->{v} ({', '.join(sorted(set(edge_sources.get((u, v), []))))})"
+            for u in scc
+            for v in sorted(graph.get(u, ()))
+            if v in scc_set
+        ]
+        violations.append(
+            f"Lean inter-domain cycle SCC [{' <-> '.join(scc)}]: {'; '.join(scc_edges)}"
+        )
+
+    # Part B: Zero unreachable .md orphans in docs/ (excluding docs/archive/) from docs/README.md
+    docs_root = (root_resolved / "docs").resolve()
+    archive_root = (docs_root / "archive").resolve()
+    entry = (docs_root / "README.md").resolve()
+    all_docs: Set[Path] = set()
+    visited: Set[Path] = set()
+    orphans: List[Path] = []
+    if not docs_root.is_dir():
+        violations.append("missing docs/ directory")
+    else:
+        all_docs = {
+            md.resolve()
+            for md in docs_root.rglob("*.md")
+            if md.is_file() and not md.resolve().is_relative_to(archive_root)
+        }
+        if not entry.is_file():
+            violations.append("missing docs entry point: docs/README.md")
+        else:
+            queue: List[Path] = [entry]
+            while queue:
+                cur = queue.pop()
+                if cur in visited:
+                    continue
+                visited.add(cur)
+                for _, line in iter_lines_outside_code_fences(read_text_safe(cur)):
+                    scrubbed = RE_INLINE_CODE.sub("", line)
+                    for m in RE_MD_LINK.finditer(scrubbed):
+                        raw = m.group(1).strip()
+                        if not raw or raw.startswith(("#", "http://", "https://", "mailto:")):
+                            continue
+                        target = raw.split()[0].split("#", 1)[0].split("?", 1)[0]
+                        if not target:
+                            continue
+                        resolved = (
+                            (root_resolved / unquote(target).lstrip("/"))
+                            if target.startswith("/")
+                            else (cur.parent / unquote(target))
+                        ).resolve()
+                        if resolved.is_dir() and (resolved / "README.md").is_file():
+                            resolved = (resolved / "README.md").resolve()
+                        if (
+                            resolved.is_file()
+                            and resolved.suffix.lower() == ".md"
+                            and resolved.is_relative_to(docs_root)
+                            and not resolved.is_relative_to(archive_root)
+                            and resolved not in visited
+                        ):
+                            queue.append(resolved)
+        orphans = sorted(all_docs - visited)
+        for orphan in orphans:
+            violations.append(
+                f"unreachable docs orphan from docs/README.md: {to_posix(orphan, root_resolved)}"
+            )
+
+    summary = (
+        f"Lean {len(domains)}-domain DAG ({inter_edge_count} edges, {len(cyclic_sccs)} cycles), "
+        f"docs reachability {len(visited & all_docs)}/{len(all_docs)} ({len(orphans)} orphans)"
+    )
+    return CheckResult(14, name, not violations, summary, violations)
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     checks = [
@@ -466,6 +612,7 @@ def main() -> int:
         check_11_tree_hierarchy_and_skills,
         check_12_diataxis_generated_and_single_test_bin,
         check_13_module_hygiene_and_main_budget,
+        check_14_lean_dag_and_docs_reachability,
     ]
     total_checks = len(checks)
     results = [fn(root) for fn in checks]
