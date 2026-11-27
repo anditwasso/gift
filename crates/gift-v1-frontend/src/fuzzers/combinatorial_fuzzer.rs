@@ -38,50 +38,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static LIVE_DIFF_BATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 // ============================================================================
-// Deterministic SplitMix64 PRNG
+// Deterministic SplitMix64 PRNG (Canonical Re-Export)
 // ============================================================================
 
-/// Deterministic 64-bit `SplitMix64` pseudo-random number generator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    /// Construct a new deterministic `SplitMix64` seeded with `seed`.
-    pub const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    /// Advance the PRNG state and return the next uniformly distributed `u64`.
-    pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Return a deterministic integer in `[lo, hi]` (inclusive).
-    pub fn range_i128(&mut self, lo: i128, hi: i128) -> i128 {
-        debug_assert!(lo <= hi);
-        let span = (hi - lo) as u128 + 1;
-        let offset = (self.next_u64() as u128) % span;
-        lo + (offset as i128)
-    }
-
-    /// Return a deterministic index in `0..upper`.
-    pub fn next_usize(&mut self, upper: usize) -> usize {
-        debug_assert!(upper > 0);
-        (self.next_u64() as usize) % upper
-    }
-
-    /// Pick a deterministic element from a non-empty slice.
-    pub fn choose<'a, T>(&mut self, items: &'a [T]) -> &'a T {
-        let idx = self.next_usize(items.len());
-        &items[idx]
-    }
-}
+pub use crate::det_prng::SplitMix64;
 
 // ============================================================================
 // Public Combinatorial Corpus, Oracle & Live Differential Types

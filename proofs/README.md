@@ -91,3 +91,11 @@ bash scripts/verify_lean_zero_sorry.sh
 - **尚未覆盖的边界与后续路线（Future Work）**：
   - **62 个独立专题模块的单一共享 IR 统一**：当前套件中 62 个专题模块采用各自自包含的抽象语法与状态机定义以保持证明解耦，尚未全部归并到单一共享中间表示（Single Shared IR）之上；跨层性质目前通过集成模块（如 `Gift48`、`Gift58`、`Gift64`）在抽象接口层面桥接。
   - **编译器二进制与运行时的 Rust 级提取 / 翻译验证**：Lean 4 证明刻画的是抽象语义模型（例如 `Gift23` 采用无界 `Int` 与 `Nat` 寄存器索引），尚未对 `crates/` 中的 Rust 编译器二进制或运行时实现（如 `crates/gift-vm` 额外实施的有界 `i128` 溢出检查 `VmOutcome::ArithmeticOverflow` 与 `u16` 寄存器边界）完成代码提取（Extraction）或逐遍翻译验证（Translation Validation）；Rust 实现与形式规范之间的对齐目前依赖测试套件、属性模糊测试与 CI 静态门禁保障。
+
+## 6. Lean 4 ↔ Rust 机械化黄金测试向量桥接契约
+
+为在抽象形式化证明与具体 Rust 运行时实现之间建立可重复审计的确定性对齐桥接，本仓库在 `Audit/` 审计层与 conformance 测试集之间约定了如下黄金测试向量契约：
+
+- **Lean 4 权威向量定义与导出**：[`lean4/Audit/GoldenVectors.lean`](lean4/Audit/GoldenVectors.lean)（位于 `Audit/` 目录而非 `Gift/` 叶子库，零 `sorry`、零自定义 `axiom`）基于 `Gift23`（VM 算术、控制流、燃料耗尽与 PC 越界）、`SharedKernelIr`（有界 `i128::MAX`/`i128::MIN` 溢出与截断除法/取余边界）及 `Gift02`（Wall 2 GFC1 合法与非法演绎步）定义 20 组标准黄金向量，并通过 `Gift.Audit.GoldenVectors.renderGoldenVectorsJson : String` 导出规范 JSON。
+- **确定性黄金向量载荷**：[`../tests/conformance/lean_rust_golden_vectors.json`](../tests/conformance/lean_rust_golden_vectors.json) 存储与 `Audit/GoldenVectors.lean` 逐字段一致的 20 组向量（`GV-01`–`GV-20`），每条包含 `vector_id`、`lean_module`、`init_fuel`、`program`、`wall2_step`、`expected_outcome`、`expected_value`（128 位十进制字符串以防精度损失）与 `expected_steps`。
+- **Rust `gift-vm` 端到端一致性校验**：[`../crates/gift-vm/tests/lean_golden_parity_e2e.rs`](../crates/gift-vm/tests/lean_golden_parity_e2e.rs)（`#![forbid(unsafe_code)]`，零 `HashMap`/`HashSet`，零 `#[allow(...)]`）读取该 JSON 载荷，对每组向量执行 `GFVM1` 二进制往返编解码、`gift_vm::vm_run` 实际执行及 Wall 2 演绎步一致性校验，断言实际结果与步数同 Lean 黄金向量 100% 一致。

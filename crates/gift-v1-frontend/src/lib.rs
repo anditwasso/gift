@@ -50,6 +50,8 @@ pub mod p1_evolution_doctest_unicode;
 pub mod p1_auto_refactor_engine;
 #[path = "util/rust_lex.rs"]
 pub mod rust_lex;
+#[path = "util/det_prng.rs"]
+pub mod det_prng;
 #[path = "frontend/v27_unified_lexer.rs"]
 pub mod v27_unified_lexer;
 #[path = "frontend/v27_unified_cst.rs"]
@@ -121,6 +123,8 @@ pub mod perceus_reuse_lower;
 pub mod recovery_algebra;
 #[path = "analysis/pass5_causal_ui.rs"]
 pub mod pass5_causal_ui;
+#[path = "analysis/p1_closed_loop_feedback.rs"]
+pub mod p1_closed_loop_feedback;
 
 // ============================================================================
 // Compiler Spine, MIR, Optimization & Verification

@@ -1268,7 +1268,17 @@ impl<'a> Parser<'a> {
             TokenKind::KwAlways => InvariantKind::Always,
             TokenKind::KwKeep => InvariantKind::Keep,
             TokenKind::KwNever => InvariantKind::Never,
-            _ => unreachable!(),
+            _ => {
+                self.error(
+                    "E-SYN-UNEXPECTED-TOKEN",
+                    format!(
+                        "期望不变式关键字 `always`/`keep`/`never`，实际遇到 `{}`",
+                        kw.lexeme
+                    ),
+                    kw.span,
+                );
+                return None;
+            }
         };
         let (name, _) = self.expect_ident("不变式名称")?;
         let mut proof_by = if self.is_contextual("by") {

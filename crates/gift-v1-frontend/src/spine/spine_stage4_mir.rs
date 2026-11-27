@@ -777,7 +777,7 @@ impl<'a> MirBuilder<'a> {
                             );
                             Operand::Local(dst)
                         }
-                        BinOp::And | BinOp::Or => unreachable!(),
+                        BinOp::And | BinOp::Or => Operand::ConstBool(false),
                     }
                 }
             }
@@ -1176,10 +1176,10 @@ impl<'a> ConstFoldChecker<'a> {
                     (None, Some(ConstVal::Int(0)))
                         if matches!(op, BinOp::CheckedDiv | BinOp::CheckedMod) =>
                     {
-                        let sym = match op {
-                            BinOp::CheckedDiv => "/",
-                            BinOp::CheckedMod => "%",
-                            _ => unreachable!(),
+                        let sym = if matches!(op, BinOp::CheckedDiv) {
+                            "/"
+                        } else {
+                            "%"
                         };
                         self.emit_div_zero(format!("{} {sym} 0", expr_to_rust_str(lhs)));
                         None

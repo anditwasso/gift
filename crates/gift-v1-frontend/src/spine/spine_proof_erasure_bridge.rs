@@ -1141,19 +1141,20 @@ fn emit_expr(
 
                 (emitted, result_range)
             } else if matches!(op, BinOp::CheckedDiv | BinOp::CheckedMod) {
+                let is_div = matches!(op, BinOp::CheckedDiv);
                 let lhs_key = wrap_operand(&lhs_code);
                 if is_div_mod_provably_safe(lhs_range.as_ref(), rhs_range.as_ref()) {
                     metrics.record(1, 0);
-                    let emitted = match op {
-                        BinOp::CheckedDiv => format!("{lhs_key}.wrapping_div({rhs_code})"),
-                        BinOp::CheckedMod => format!("{lhs_key}.wrapping_rem({rhs_code})"),
-                        _ => unreachable!("handled by checked div/mod branch"),
+                    let emitted = if is_div {
+                        format!("{lhs_key}.wrapping_div({rhs_code})")
+                    } else {
+                        format!("{lhs_key}.wrapping_rem({rhs_code})")
                     };
                     let result_range = lhs_range.zip(rhs_range).and_then(|(lr, rr)| {
-                        let (lo, hi) = match op {
-                            BinOp::CheckedDiv => eval_div_interval(&lr, &rr)?,
-                            BinOp::CheckedMod => eval_mod_interval(&lr, &rr)?,
-                            _ => return None,
+                        let (lo, hi) = if is_div {
+                            eval_div_interval(&lr, &rr)?
+                        } else {
+                            eval_mod_interval(&lr, &rr)?
                         };
                         Some(VerifiedRange {
                             var: "<erased>".to_string(),
@@ -1165,14 +1166,10 @@ fn emit_expr(
                     (emitted, result_range)
                 } else {
                     metrics.record(0, 1);
-                    let emitted = match op {
-                        BinOp::CheckedDiv => {
-                            format!("{lhs_key}.checked_div({rhs_code}).unwrap_or(0)")
-                        }
-                        BinOp::CheckedMod => {
-                            format!("{lhs_key}.checked_rem({rhs_code}).unwrap_or(0)")
-                        }
-                        _ => unreachable!("handled by checked div/mod branch"),
+                    let emitted = if is_div {
+                        format!("{lhs_key}.checked_div({rhs_code}).unwrap_or(0)")
+                    } else {
+                        format!("{lhs_key}.checked_rem({rhs_code}).unwrap_or(0)")
                     };
                     (emitted, None)
                 }
@@ -1186,16 +1183,11 @@ fn emit_expr(
                     BinOp::Ge => ">=",
                     BinOp::And => "&&",
                     BinOp::Or => "||",
-                    BinOp::Add
-                    | BinOp::Sub
-                    | BinOp::Mul
-                    | BinOp::CheckedAdd
-                    | BinOp::CheckedSub
-                    | BinOp::CheckedMul
-                    | BinOp::CheckedDiv
-                    | BinOp::CheckedMod => {
-                        unreachable!("handled by arithmetic and div/mod branches")
-                    }
+                    BinOp::Add | BinOp::CheckedAdd => "+",
+                    BinOp::Sub | BinOp::CheckedSub => "-",
+                    BinOp::Mul | BinOp::CheckedMul => "*",
+                    BinOp::CheckedDiv => "/",
+                    BinOp::CheckedMod => "%",
                 };
                 (format!("({lhs_code} {op_str} {rhs_code})"), None)
             }

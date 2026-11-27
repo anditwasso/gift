@@ -3,7 +3,7 @@
 - **文档标识**：`GIFT-RFC-CLI-2026`
 - **遵循标准**：POSIX.1-2017 Utility Conventions、RFC 2119 / RFC 8174、SARIF 2.1.0、JSON-RPC 2.0 / LSP 3.17
 - **适用二进制**：`giftc`（构建自 `crates/gift-cli`，版本 `giftc 0.1.0 (Pure Unified Gift v1.0)`）
-- **覆盖范围**：全部 **47 个 `giftc` 子命令入口**（含 `workspace` 双模式共 48 项）
+- **覆盖范围**：全部 **53 个 `giftc` 子命令入口**（含 `workspace` 双模式共 54 项）
 
 ---
 
@@ -22,33 +22,33 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 
 ### 1.2 全局输入安全边界
 
-- **最大单文件读取上限**：`MAX_INPUT_BYTES = 4,194,304` 字节（4 MiB）。超出限制的源码或证明文件将被拒绝并报 `E-IO-LIMIT`。
+- **最大单文件读取上限**：核心前端默认 `4,194,304` 字节（4 MiB），`gift-cli` 统一有界读取（含闭环工程子命令 `feedback-ingest` / `spec-trace` / `evidence-gate`）上限为 `MAX_FILE_BYTES = 16,777,216` 字节（16 MiB）。超出限制的源码、事件 JSON 或证明文件将被拒绝并报 `E-IO-LIMIT`。
 - **LSP 单帧消息上限**：`MAX_LSP_MESSAGE_BYTES = 16,777,216` 字节（16 MiB）。
-- **流分离规范**：机器可解析输出（JSON、SARIF 2.1.0、产物路径列表、VM 计算结果、LSP 帧）一律写入 `stdout`；人类可读错误与参数解析异常写入 `stderr`（注：`check --json` 与 `check --sarif` 在检查失败时仍将合法 JSON/SARIF 输出至 `stdout` 并返回退出码 `1`，便于 CI 管道直接解析）。
+- **流分离规范**：机器可解析输出（JSON、SARIF 2.1.0、产物路径列表、VM 计算结果、LSP 帧）一律写入 `stdout`；人类可读错误与参数解析异常写入 `stderr`（注：`check --json`、`check --sarif`、`evidence-gate --json` 等门禁命令在检查或闸门失败时仍将合法 JSON/SARIF 输出至 `stdout` 并返回退出码 `1`，便于 CI 管道直接解析）。
 
 ### 1.3 标准退出码表（Exit Codes）
 
 | 退出码 | 语义常量 | 触发条件 |
 | :-: | :--- | :--- |
-| `0` | `ExitCode::SUCCESS` | 命令成功执行、静态检查零诊断、证明验证通过、代码质量审计达标（`--strict` 下 `10,000 bps`）、DST/模糊测试全部通过、`perf` 百万步零分配守恒通过、`nostd-check` 双库零告警且 `<= 16 KiB`、`cross-crate` 3 引擎逐比特等价且 Wall 2 `GFC1` 证明通过、格式化无差异或 `doctor` 7/7 健康 |
-| `1` | `ExitCode::FAILURE` | 编译/类型/效应/深度检查报错、VM 燃料耗尽或算术溢出、`GFC1` 证明失败、代码质量审计未通过（`--strict` 低于 `10,000 bps`）、多目标或 `nostd-check` 栈红线超限（`> 16 KiB`）或活体 `rustc` 告警/失败、`perf` 守恒违例或热路径堆分配、`cross-crate` 跨引擎结果分歧或 Wall 2 `GFC1` 核验失败、DST/Fuzz 发现反例或失败、`fmt --check` 存在差异、`doctor` 任一项未通过或 I/O 业务失败 |
-| `2` | `ExitCode::from(2)` | CLI 语法错误（缺失子命令、未知子命令/未知选项、缺少必填参数、参数类型非法、多余位置参数）或 `stdout` 写入失败 |
+| `0` | `ExitCode::SUCCESS` | 命令成功执行、静态检查零诊断、证明验证通过、代码质量审计达标（`--strict` 下 `10,000 bps`）、DST/模糊测试全部通过、`perf` 百万步零分配守恒通过、`nostd-check` 双库零告警且 `<= 16 KiB`、`cross-crate` 3 引擎逐比特等价且 Wall 2 `GFC1` 证明通过、`evidence-gate` 通过全部证据与洞闸门、格式化无差异或 `doctor` 7/7 健康 |
+| `1` | `ExitCode::FAILURE` | 编译/类型/效应/深度检查报错、VM 燃料耗尽或算术溢出、`GFC1` 证明失败、代码质量审计未通过（`--strict` 低于 `10,000 bps`）、多目标或 `nostd-check` 栈红线超限（`> 16 KiB`）或活体 `rustc` 告警/失败、`perf` 守恒违例或热路径堆分配、`cross-crate` 跨引擎结果分歧或 Wall 2 `GFC1` 核验失败、DST/Fuzz 发现反例或失败、`feedback-ingest` 事件载荷校验失败、`evidence-gate` 证据等级/需求覆盖率/未决 `decide` 洞未通过闸门、`fmt --check` 存在差异、`doctor` 任一项未通过或 I/O 业务失败 |
+| `2` | `ExitCode::from(2)` | CLI 语法错误（缺失子命令、未知子命令/未知选项、缺少必填参数、参数类型非法、多余位置参数）、输入文件超过 16 MiB 上限、路径穿越/符号链接拦截或 `stdout` 写入失败 |
 
 ---
 
 ## 2. 分册详述导航
 
-各子命令的完整选项、退出码细节、JSON Schema 与实战示例已按职责拆分为以下 3 份聚焦子规范：
+各子命令的完整选项、退出码细节、JSON Schema 与实战示例已按职责拆分为以下 3 份聚焦子规范（以及本节新增的闭环工程子命令契约）：
 
 | 分册文档 | 覆盖范围 | 子命令清单 |
 | :--- | :--- | :--- |
-| [`core_commands.md`](./cli/core_commands.md) | 核心编译、运行、校验与开发工作流（11 项） | `check`、`run`、`build`、`fmt`、`doc`、`verify`、`doctor`、`test`、`lsp`、`migrate`、`spine` |
-| [`workspace_and_ops.md`](./cli/workspace_and_ops.md) | 工作区管理、多目标投影、轨迹回放与运维（13 项，含 `workspace` 双模式共 14 节） | `workspace`（清单校验 / 多文件单主干）、`repro`、`project`、`docs-sync`、`bindgen`、`multitarget`、`pkg-resolve`、`compose-root`、`emit-targets`、`replay`、`dev-fast`、`fix-edition`、`eject-workspace` |
-| [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | 跨仓语义提升、形式验证、基准审计与 CI/CD 集成（23 项 + CI 示例） | `lift`、`lift-repo`、`compare-repo`、`remap-trace`、`smt-verify`、`smt-check`、`dst`、`dst-1000`、`fuzz`、`audit`、`eval-50`、`mutation-gate`、`ai-skeleton`、`test-doc`、`hygiene`、`self-host`、`perf`、`nostd-check`、`cross-crate`、`bitwidth`、`pareto`、`p1-canonical`、`p1-atlas` |
+| [`core_commands.md`](./cli/core_commands.md) | 核心编译、运行、校验与开发工作流（12 项） | `check`、`run`、`build`、`fmt`、`doc`、`verify`、`doctor`、`test`、`lsp`、`migrate`、`spine`、`explain` |
+| [`workspace_and_ops.md`](./cli/workspace_and_ops.md) | 工作区管理、多目标投影、轨迹回放与运维（14 项，含 `workspace` 双模式共 15 节） | `workspace`（清单校验 / 多文件单主干）、`repro`、`project`、`docs-sync`、`bindgen`、`multitarget`、`pkg-resolve`、`compose-root`、`emit-targets`、`replay`、`dev-fast`、`fix-edition`、`eject-workspace`、`sync-upstream` |
+| [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | 跨仓语义提升、形式验证、基准审计、闭环工程与 CI/CD 集成（27 项 + CI 示例） | `lift`、`lift-repo`、`compare-repo`、`remap-trace`、`smt-verify`、`smt-check`、`dst`、`dst-1000`、`fuzz`、`audit`、`eval-50`、`mutation-gate`、`ai-skeleton`、`test-doc`、`hygiene`、`self-host`、`perf`、`nostd-check`、`cross-crate`、`bitwidth`、`pareto`、`p1-canonical`、`p1-atlas`、`holes-triage`、`feedback-ingest`、`spec-trace`、`evidence-gate` |
 
 ---
 
-## 3. 47 子命令总览矩阵（含 `workspace` 双模式共 48 项）
+## 3. 53 子命令总览矩阵（含 `workspace` 双模式共 54 项）
 
 | # | 子命令 | 简要职责 | 实现模块 | 详述分册 | 默认输出格式 / 目录 |
 | :-: | :--- | :--- | :--- | :--- | :--- |
@@ -100,17 +100,61 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 | 46 | `compare-repo` | 评估影子差分验证语料（旧实现 vs Gift Rust-0）并渲染迁移记分卡 | `interop_lifter_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | Markdown / `--json` 差分记分卡 |
 | 47 | `remap-trace` | 依据双向源映射将 Rust-0 Panic 堆栈或折叠火焰图回映至 `.gift` 源码跨度 | `interop_lifter_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` 回映后堆栈 / 折叠火焰图 |
 | 48 | `smt-check` | 发射标准 SMT-LIB2 查询脚本（`z3`/`cvc5`/`alt-ergo`）或将求解器输出反译为源级反例诊断 | `interop_lifter_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | `stdout` SMT-LIB2 脚本或反例 JSON |
+| 49 | `explain` | 查询 `docs/spec/ref/diagnostics.json` 并输出错误码原因与修复指引 | `verify_pkg_cmds` | [`core_commands.md`](./cli/core_commands.md) | 文本 / `--json` 诊断说明 |
+| 50 | `holes-triage` | 按风险、扇入度与热度对语义提升产生的 `decide` 洞执行确定性分诊排序 | `interop_lifter_cmds` | [`analysis_and_interop.md`](./cli/analysis_and_interop.md) | Markdown / `--json` 分诊列表 |
+| 51 | `sync-upstream` | 基于 `gift-lift.lock.json` 执行三路语义合并与上游符号哈希对账 | `interop_lifter_cmds` | [`workspace_and_ops.md`](./cli/workspace_and_ops.md) | Markdown / `--json` 同步报告 |
+| 52 | `feedback-ingest` | 摄取生产反馈事件 JSON 并生成最小复现 `.gift` 回归测试、候选约束补丁与人工审批洞 | `feedback_loop_cmds` | 本文件 §4 | 文本 / `--json` `GiftCliJsonEnvelope` + 可选 `--out-dir <dir>` |
+| 53 | `spec-trace` | 扫描 `.gift` 源码构建 `// @req(...)` 需求→声明→约束→`decide` 洞双向追踪矩阵 | `feedback_loop_cmds` | 本文件 §4 | 文本 / `--json` `GiftCliJsonEnvelope` |
+| 54 | `evidence-gate` | 按 Zone A/B/C 策略评估 `.gift` 证据等级、需求覆盖率与未决洞放行闸门 | `feedback_loop_cmds` | 本文件 §4 | 文本 / `--json` `GiftCliJsonEnvelope` |
 
 > **双模式分派说明**：`giftc workspace` 根据首个位置参数形态自动分派：传入 `.toml` 清单文件（如 `giftc workspace gift.toml`）时执行条目 #9 的清单与锁文件校验；传入子命令 `check`、`build` 或 `run` 时执行条目 #17 的多文件单主干拓扑编译与运行。
 
 ---
 
-## 4. 规范交叉引用
+## 4. 四阶段闭环工程子命令契约（`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`）
+
+以下 3 条子命令均使用 `16 MiB`（`16,777,216` 字节）有界文件读取，统一采用 `GiftCliJsonEnvelope`（`schema = "gift.cli.envelope.v1"`）输出 `--json` 结构化结果，并严格遵守 `GiftExitCode`（`0` / `1` / `2`）退出码契约。
+
+### 4.1 `giftc feedback-ingest`
+
+```text
+giftc feedback-ingest <event.json> [--out-dir <dir>] [--json]
+```
+
+- **职责**：读取生产反馈事件 JSON（支持 `incident_replay` / `shadow_divergence` / `contract_drift` / `slo_breach` / `rollback_trigger` 五类事件，对应 `IncidentReplay` / `ShadowDivergence` / `ContractDrift` / `SloBreach` / `RollbackTrigger`），调用 `ingest_feedback_event` 生成确定性最小复现 `.gift` 回归测试、候选 `always`/`never` 约束补丁、`decide("INCIDENT-...")` 审批洞、升级后的最小证据等级与域分离 SHA-256 指纹。
+- **安全写出（`--out-dir <dir>`）**：对输出目录及相对文件名执行路径穿越（拒绝 `..`、绝对路径、反斜杠）与 `symlink_metadata` 符号链接拦截，安全写出最小复现 `<event_id>_regression.gift` 与约束补丁 `<event_id>_constraint.patch.gift`。
+- **退出码契约**：
+  - `0`：事件解析与摄取成功（含 `--out-dir` 产物安全落盘）。
+  - `1`：事件 JSON 格式错误或必填字段校验失败（`E-LOOP-INVALID-EVENT`）。
+  - `2`：CLI 参数错误、输入文件不可读/超过 16 MiB（`E-IO-LIMIT`）、路径穿越/符号链接拒绝（`E-IO-PATH`/`E-IO-SYMLINK`）或写出失败。
+
+### 4.2 `giftc spec-trace`
+
+```text
+giftc spec-trace <file.gift> [--json]
+```
+
+- **职责**：有界读取 `.gift` 源码并调用 `build_spec_trace_matrix`，按行提取 `// @req(...)` 需求注解，关联 `unit`/`type`/`port`/`fn` 声明、`always`/`keep`/`never` 约束、未决 `decide(...)` 洞及有效 `EvidenceLevel`（`draft < guarded < dst < proven`），输出确定性需求→约束→洞追踪矩阵及域分离 SHA-256 指纹。
+- **退出码契约**：
+  - `0`：源码读取与追踪矩阵构建成功。
+  - `1`：领域分析失败。
+  - `2`：CLI 参数错误、文件不可读或超过 16 MiB 上限。
+
+### 4.3 `giftc evidence-gate`
+
+```text
+giftc evidence-gate <file.gift> [--zone-a-min <draft|guarded|dst|proven>] [--json]
+```
+
+- **职责**：有界读取 `.gift` 源码构建追踪矩阵并调用 `evaluate_evidence_gate`，校验实际证据等级是否达到 Zone A 最低证据门槛（默认使用策略内置下限，可通过 `--zone-a-min <draft|guarded|dst|proven>` 显式覆盖）、需求→约束覆盖率与未决 `decide(...)` / `decide("INCIDENT-...")` 洞阻断规则。
+- **退出码契约**：
+  - `0`：全部证据等级、覆盖率与零未决洞闸门通过。
+  - `1`：任一闸门项未通过（如证据等级不足 `E-GATE-EVIDENCE-INSUFFICIENT`、未决洞 `E-GATE-OPEN-DECIDE-HOLE` / `E-GATE-INCIDENT-HOLE-OPEN`、覆盖率不足 `E-GATE-COVERAGE-LOW` 等）；携带 `--json` 时仍向 `stdout` 输出合法 `GiftCliJsonEnvelope`（`ok: false` 与完整 `diagnostics`）。
+  - `2`：CLI 参数错误（如非法 `--zone-a-min` 取值）、文件不可读或超过 16 MiB 上限。
+
+---
+
+## 5. 规范交叉引用
 
 - **CLI 详述分册**：[`core_commands.md`](./cli/core_commands.md) · [`workspace_and_ops.md`](./cli/workspace_and_ops.md) · [`analysis_and_interop.md`](./cli/analysis_and_interop.md)
-- **架构与编译规范**：[`SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md) · [`ARCHITECTURE_STANDARD.md`](../architecture/ARCHITECTURE_STANDARD.md) · [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](./CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)
-
-### Additional CLI Commands (v0.1.0)
-- `giftc explain <E-CODE>`: Prints diagnostic rationale and remediation guidance from `docs/spec/ref/diagnostics.json`.
-- `giftc holes-triage <dir|lockfile>`: Aggregates and prioritizes `decide("LIFT-HOLE ...")` holes by Zone.
-- `giftc sync-upstream <manifest.json>`: Performs 3-way hash reconciliation against upstream lifted symbols.
+- **架构与编译规范**：[`SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md) · [`ARCHITECTURE_STANDARD.md`](../architecture/ARCHITECTURE_STANDARD.md) · [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](./CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md) · [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)

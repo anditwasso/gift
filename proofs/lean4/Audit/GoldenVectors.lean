@@ -1,0 +1,539 @@
+-- SPDX-License-Identifier: MPL-2.0
+import Gift.Core.SharedKernelIr
+import Gift.Semantics.Gift23_GiftVmBytecodeIsaAndFuel
+import Gift.Wall2.Gift02_Wall2Gfc1Kernel
+
+/-!
+# Lean 4 ↔ Rust Mechanized Golden Test Vector Bridge (`Audit.GoldenVectors`)
+
+Resides in `proofs/lean4/Audit/` (outside the `Gift/` leaf library) so core
+proof module cardinality and static import gates remain undisturbed.
+
+Defines canonical deterministic golden test vectors aligned 1:1 with:
+- `Gift23` (`gift-vm` register ISA, weighted fuel exhaustion, PC bounds),
+- `Gift.Core.SharedKernelIr` (exact bounded `i128` overflow boundaries,
+  signed truncated division/remainder, division/modulo by zero), and
+- `GiftWall2Gfc1` (`Gift02` Wall 2 GFC1 valid and invalid deduction steps),
+
+together with a pure JSON serializer `renderGoldenVectorsJson : String` whose
+output matches `tests/conformance/lean_rust_golden_vectors.json` field-for-field.
+
+Zero `sorry`, zero custom `axiom`, zero `unsafe`, zero `partial`.
+-/
+
+namespace Gift.Audit.GoldenVectors
+
+open Gift.Core.SharedKernelIr
+open GiftWall2Gfc1
+
+/-- Source Lean module tag for a golden test vector. -/
+inductive LeanModuleTag where
+  | gift23
+  | sharedKernelIr
+  | gift02
+  deriving DecidableEq, Repr
+
+def LeanModuleTag.asString : LeanModuleTag → String
+  | .gift23 => "Gift23"
+  | .sharedKernelIr => "SharedKernelIr"
+  | .gift02 => "Gift02"
+
+/-- Expected terminal outcome tag shared between Lean and Rust `gift-vm`. -/
+inductive ExpectedOutcome where
+  | halted
+  | outOfFuel
+  | arithmeticOverflow
+  | divisionByZero
+  | pcOutOfBounds
+  | wall2StepValid
+  | wall2StepInvalid
+  deriving DecidableEq, Repr
+
+def ExpectedOutcome.asString : ExpectedOutcome → String
+  | .halted => "Halted"
+  | .outOfFuel => "OutOfFuel"
+  | .arithmeticOverflow => "ArithmeticOverflow"
+  | .divisionByZero => "DivisionByZero"
+  | .pcOutOfBounds => "PcOutOfBounds"
+  | .wall2StepValid => "Wall2StepValid"
+  | .wall2StepInvalid => "Wall2StepInvalid"
+
+/-- Canonical VM bytecode instruction mirrored with `crates/gift-vm/src/lib.rs`. -/
+inductive GoldenInstr where
+  | loadImm (dst : Nat) (val : Int)
+  | mov (dst src : Nat)
+  | add (dst r1 r2 : Nat)
+  | sub (dst r1 r2 : Nat)
+  | mul (dst r1 r2 : Nat)
+  | div (dst r1 r2 : Nat)
+  | mod (dst r1 r2 : Nat)
+  | cmpLt (dst r1 r2 : Nat)
+  | cmpEq (dst r1 r2 : Nat)
+  | jmp (target : Nat)
+  | brZero (reg target : Nat)
+  | ret (reg : Nat)
+  deriving DecidableEq, Repr
+
+/-- Weighted fuel cost matching `Gift23.fuelCost` and `gift_vm::fuel_cost`. -/
+def goldenFuelCost : GoldenInstr → Nat
+  | .loadImm _ _ => 1
+  | .mov _ _ => 1
+  | .add _ _ _ => 1
+  | .sub _ _ _ => 1
+  | .mul _ _ _ => 2
+  | .div _ _ _ => 4
+  | .mod _ _ _ => 4
+  | .cmpLt _ _ _ => 1
+  | .cmpEq _ _ _ => 1
+  | .jmp _ => 1
+  | .brZero _ _ => 1
+  | .ret _ => 1
+
+/-- Structured Wall 2 GFC1 step payload for `Gift02` golden vectors. -/
+structure Wall2StepPayload where
+  rule : String
+  envLen : Nat
+  parentIdx : Nat
+  lhs : Int
+  rhs : Int
+  tag1 : Nat
+  tag2 : Nat
+  expectedValid : Bool
+  deriving DecidableEq, Repr
+
+/-- Canonical Lean ↔ Rust golden test vector record. -/
+structure GoldenVector where
+  vectorId : String
+  leanModule : LeanModuleTag
+  description : String
+  initFuel : Nat
+  program : List GoldenInstr
+  wall2Step : Option Wall2StepPayload
+  expectedOutcome : ExpectedOutcome
+  expectedValue : Option Int
+  expectedSteps : Nat
+  deriving DecidableEq, Repr
+
+/-! ## Concrete Machine-Checked Witnesses Against `SharedKernelIr` & `Gift02` -/
+
+/-- Exact `i128` boundary arithmetic witnesses from `Gift.Core.SharedKernelIr`. -/
+theorem gv07_shared_kernel_overflow :
+    checkedAdd128 i128Max 1 = .arithmeticOverflow :=
+  checkedAdd128_max_plus_one_overflows
+
+theorem gv08_shared_kernel_overflow :
+    checkedSub128 i128Min 1 = .arithmeticOverflow :=
+  checkedSub128_min_minus_one_overflows
+
+theorem gv09_shared_kernel_overflow :
+    checkedMul128 i128Min (-1) = .arithmeticOverflow :=
+  checkedMul128_min_neg_one_overflows
+
+theorem gv10_shared_kernel_upper_identity :
+    checkedAdd128 i128Max 0 = .ok i128Max := by
+  decide
+
+theorem gv11_shared_kernel_full_range_cancel :
+    checkedAdd128 i128Min i128Max = .ok (-1) := by
+  decide
+
+/-- Exact Wall 2 GFC1 deduction step witnesses from `Gift02_Wall2Gfc1Kernel`. -/
+def gv17Env : List Formula := [.le (.intLit 5) (.intLit 2)]
+def gv17Step : Step := { rule := .farkasBot 0, conclusion := .bot }
+
+theorem gv17_wall2_farkasBot_valid :
+    verifyStep gv17Env gv17Step = true := by
+  decide
+
+def gv18Env : List Formula := [.le (.intLit 2) (.intLit 5)]
+def gv18Step : Step := { rule := .farkasBot 0, conclusion := .bot }
+
+theorem gv18_wall2_farkasBot_invalid :
+    verifyStep gv18Env gv18Step = false := by
+  decide
+
+def gv19Step : Step :=
+  { rule := .adtDisjoint 0 1 (.intLit 1) (.intLit 1)
+    conclusion := .neq (.ctor 0 (.intLit 1)) (.ctor 1 (.intLit 1)) }
+
+theorem gv19_wall2_adtDisjoint_valid :
+    verifyStep [] gv19Step = true := by
+  decide
+
+def gv20Env : List Formula := [.top]
+def gv20Step : Step := { rule := .assume 1, conclusion := .top }
+
+theorem gv20_wall2_assume_oob_invalid :
+    verifyStep gv20Env gv20Step = false := by
+  decide
+
+/-- Straight-line `Gift23` expression witness matching `GV-01`: `(42 + 58) - 30 = 70`. -/
+def gv01Expr : Gift23.ArithExpr :=
+  .sub (.add (.lit 42) (.lit 58)) (.lit 30)
+
+theorem gv01_gift23_eval : Gift23.evalExpr gv01Expr = 70 := by
+  decide
+
+theorem gv01_gift23_wcf : Gift23.wcfUpper gv01Expr = 5 := by
+  decide
+
+/-- Straight-line `Gift23` expression witness matching `GV-02`: `(-7) * 9 = -63`. -/
+def gv02Expr : Gift23.ArithExpr :=
+  .mul (.lit (-7)) (.lit 9)
+
+theorem gv02_gift23_eval : Gift23.evalExpr gv02Expr = -63 := by
+  decide
+
+theorem gv02_gift23_wcf : Gift23.wcfUpper gv02Expr = 4 := by
+  decide
+
+/-! ## Canonical 20-Vector Golden Suite -/
+
+def goldenVectors : List GoldenVector :=
+  [ { vectorId := "GV-01"
+      leanModule := .gift23
+      description := "Normal signed addition and subtraction: (42 + 58) - 30 = 70"
+      initFuel := 6
+      program :=
+        [ .loadImm 0 42
+        , .loadImm 1 58
+        , .add 2 0 1
+        , .loadImm 3 30
+        , .sub 4 2 3
+        , .ret 4 ]
+      wall2Step := none
+      expectedOutcome := .halted
+      expectedValue := some 70
+      expectedSteps := 6 }
+  , { vectorId := "GV-02"
+      leanModule := .gift23
+      description := "Normal signed multiplication and register move: (-7) * 9 = -63"
+      initFuel := 6
+      program :=
+        [ .loadImm 0 (-7)
+        , .loadImm 1 9
+        , .mul 2 0 1
+        , .mov 3 2
+        , .ret 3 ]
+      wall2Step := none
+      expectedOutcome := .halted
+      expectedValue := some (-63)
+      expectedSteps := 5 }
+  , { vectorId := "GV-03"
+      leanModule := .gift23
+      description := "Weighted fuel exhaustion immediately before Mul (cost 2, fuel remaining 1)"
+      initFuel := 3
+      program :=
+        [ .loadImm 0 6
+        , .loadImm 1 7
+        , .mul 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      expectedOutcome := .outOfFuel
+      expectedValue := none
+      expectedSteps := 2 }
+  , { vectorId := "GV-04"
+      leanModule := .gift23
+      description := "Infinite jump loop halts deterministically with OutOfFuel at exact budget 5"
+      initFuel := 5
+      program := [.jmp 0]
+      wall2Step := none
+      expectedOutcome := .outOfFuel
+      expectedValue := none
+      expectedSteps := 5 }
+  , { vectorId := "GV-05"
+      leanModule := .gift23
+      description := "Bounded BrZero/Jmp loop summing 1..=4 = 10"
+      initFuel := 30
+      program :=
+        [ .loadImm 0 4
+        , .loadImm 1 0
+        , .loadImm 2 1
+        , .brZero 0 7
+        , .add 1 1 0
+        , .sub 0 0 2
+        , .jmp 3
+        , .ret 1 ]
+      wall2Step := none
+      expectedOutcome := .halted
+      expectedValue := some 10
+      expectedSteps := 21 }
+  , { vectorId := "GV-06"
+      leanModule := .gift23
+      description := "Falling off program end without Ret traps with PcOutOfBounds"
+      initFuel := 10
+      program := [.loadImm 0 99]
+      wall2Step := none
+      expectedOutcome := .pcOutOfBounds
+      expectedValue := none
+      expectedSteps := 1 }
+  , { vectorId := "GV-07"
+      leanModule := .sharedKernelIr
+      description := "Bounded i128::MAX + 1 traps with ArithmeticOverflow"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 i128Max
+        , .loadImm 1 1
+        , .add 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      expectedOutcome := .arithmeticOverflow
+      expectedValue := none
+      expectedSteps := 3 }
+  , { vectorId := "GV-08"
+      leanModule := .sharedKernelIr
+      description := "Bounded i128::MIN - 1 traps with ArithmeticOverflow"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 i128Min
+        , .loadImm 1 1
+        , .sub 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      expectedOutcome := .arithmeticOverflow
+      expectedValue := none
+      expectedSteps := 3 }
+  , { vectorId := "GV-09"
+      leanModule := .sharedKernelIr
+      description := "Bounded i128::MIN * (-1) traps with ArithmeticOverflow"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 i128Min
+        , .loadImm 1 (-1)
+        , .mul 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      expectedOutcome := .arithmeticOverflow
+      expectedValue := none
+      expectedSteps := 3 }
+  , { vectorId := "GV-10"
+      leanModule := .sharedKernelIr
+      description := "Upper boundary identity i128::MAX + 0 = i128::MAX"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 i128Max
+        , .loadImm 1 0
+        , .add 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      expectedOutcome := .halted
+      expectedValue := some i128Max
+      expectedSteps := 4 }
+  , { vectorId := "GV-11"
+      leanModule := .sharedKernelIr
+      description := "Full-range cancellation i128::MIN + i128::MAX = -1"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 i128Min
+        , .loadImm 1 i128Max
+        , .add 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      expectedOutcome := .halted
+      expectedValue := some (-1)
+      expectedSteps := 4 }
+  , { vectorId := "GV-12"
+      leanModule := .sharedKernelIr
+      description := "Signed truncated division (-17) / 5 = -3 under tight Div fuel cost 4"
+      initFuel := 7
+      program :=
+        [ .loadImm 0 (-17)
+        , .loadImm 1 5
+        , .div 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      expectedOutcome := .halted
+      expectedValue := some (-3)
+      expectedSteps := 4 }
+  , { vectorId := "GV-13"
+      leanModule := .sharedKernelIr
+      description := "Signed truncated remainder (-17) % 5 = -2 under tight Mod fuel cost 4"
+      initFuel := 7
+      program :=
+        [ .loadImm 0 (-17)
+        , .loadImm 1 5
+        , .mod 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      expectedOutcome := .halted
+      expectedValue := some (-2)
+      expectedSteps := 4 }
+  , { vectorId := "GV-14"
+      leanModule := .sharedKernelIr
+      description := "Division by zero 42 / 0 traps with DivisionByZero"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 42
+        , .loadImm 1 0
+        , .div 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      expectedOutcome := .divisionByZero
+      expectedValue := none
+      expectedSteps := 3 }
+  , { vectorId := "GV-15"
+      leanModule := .sharedKernelIr
+      description := "Division overflow i128::MIN / (-1) traps with ArithmeticOverflow"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 i128Min
+        , .loadImm 1 (-1)
+        , .div 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      expectedOutcome := .arithmeticOverflow
+      expectedValue := none
+      expectedSteps := 3 }
+  , { vectorId := "GV-16"
+      leanModule := .sharedKernelIr
+      description := "Modulo by zero 42 % 0 traps with DivisionByZero"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 42
+        , .loadImm 1 0
+        , .mod 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      expectedOutcome := .divisionByZero
+      expectedValue := none
+      expectedSteps := 3 }
+  , { vectorId := "GV-17"
+      leanModule := .gift02
+      description := "Wall 2 GFC1 valid farkasBot step: 5 <= 2 derives bot"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 5
+        , .loadImm 1 2
+        , .cmpLt 2 1 0
+        , .ret 2 ]
+      wall2Step := some
+        { rule := "farkasBot"
+          envLen := 1
+          parentIdx := 0
+          lhs := 5
+          rhs := 2
+          tag1 := 0
+          tag2 := 0
+          expectedValid := true }
+      expectedOutcome := .wall2StepValid
+      expectedValue := some 1
+      expectedSteps := 4 }
+  , { vectorId := "GV-18"
+      leanModule := .gift02
+      description := "Wall 2 GFC1 invalid farkasBot step: 2 <= 5 cannot derive bot"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 2
+        , .loadImm 1 5
+        , .cmpLt 2 1 0
+        , .ret 2 ]
+      wall2Step := some
+        { rule := "farkasBot"
+          envLen := 1
+          parentIdx := 0
+          lhs := 2
+          rhs := 5
+          tag1 := 0
+          tag2 := 0
+          expectedValid := false }
+      expectedOutcome := .wall2StepInvalid
+      expectedValue := some 0
+      expectedSteps := 4 }
+  , { vectorId := "GV-19"
+      leanModule := .gift02
+      description := "Wall 2 GFC1 valid adtDisjoint step: constructor tags 0 and 1 are distinct"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 0
+        , .loadImm 1 1
+        , .cmpEq 2 0 1
+        , .loadImm 3 1
+        , .sub 4 3 2
+        , .ret 4 ]
+      wall2Step := some
+        { rule := "adtDisjoint"
+          envLen := 0
+          parentIdx := 0
+          lhs := 0
+          rhs := 0
+          tag1 := 0
+          tag2 := 1
+          expectedValid := true }
+      expectedOutcome := .wall2StepValid
+      expectedValue := some 1
+      expectedSteps := 6 }
+  , { vectorId := "GV-20"
+      leanModule := .gift02
+      description := "Wall 2 GFC1 invalid assume step: out-of-bounds parent index 1 with env_len 1"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 1
+        , .loadImm 1 1
+        , .cmpLt 2 0 1
+        , .ret 2 ]
+      wall2Step := some
+        { rule := "assume"
+          envLen := 1
+          parentIdx := 1
+          lhs := 0
+          rhs := 0
+          tag1 := 0
+          tag2 := 0
+          expectedValid := false }
+      expectedOutcome := .wall2StepInvalid
+      expectedValue := some 0
+      expectedSteps := 4 } ]
+
+theorem goldenVectors_count : goldenVectors.length = 20 := by
+  decide
+
+/-! ## Deterministic JSON Serializer (`renderGoldenVectorsJson`) -/
+
+private def jsonStr (s : String) : String :=
+  "\"" ++ s ++ "\""
+
+private def jsonOptIntStr : Option Int → String
+  | none => "null"
+  | some n => jsonStr (toString n)
+
+private def renderInstrJson : GoldenInstr → String
+  | .loadImm dst val =>
+      s!"\{\"op\":\"LoadImm\",\"dst\":{dst},\"val\":{jsonStr (toString val)}}"
+  | .mov dst src =>
+      s!"\{\"op\":\"Mov\",\"dst\":{dst},\"src\":{src}}"
+  | .add dst r1 r2 =>
+      s!"\{\"op\":\"Add\",\"dst\":{dst},\"r1\":{r1},\"r2\":{r2}}"
+  | .sub dst r1 r2 =>
+      s!"\{\"op\":\"Sub\",\"dst\":{dst},\"r1\":{r1},\"r2\":{r2}}"
+  | .mul dst r1 r2 =>
+      s!"\{\"op\":\"Mul\",\"dst\":{dst},\"r1\":{r1},\"r2\":{r2}}"
+  | .div dst r1 r2 =>
+      s!"\{\"op\":\"Div\",\"dst\":{dst},\"r1\":{r1},\"r2\":{r2}}"
+  | .mod dst r1 r2 =>
+      s!"\{\"op\":\"Mod\",\"dst\":{dst},\"r1\":{r1},\"r2\":{r2}}"
+  | .cmpLt dst r1 r2 =>
+      s!"\{\"op\":\"CmpLt\",\"dst\":{dst},\"r1\":{r1},\"r2\":{r2}}"
+  | .cmpEq dst r1 r2 =>
+      s!"\{\"op\":\"CmpEq\",\"dst\":{dst},\"r1\":{r1},\"r2\":{r2}}"
+  | .jmp target =>
+      s!"\{\"op\":\"Jmp\",\"target\":{target}}"
+  | .brZero reg target =>
+      s!"\{\"op\":\"BrZero\",\"reg\":{reg},\"target\":{target}}"
+  | .ret reg =>
+      s!"\{\"op\":\"Ret\",\"reg\":{reg}}"
+
+private def renderWall2StepJson : Option Wall2StepPayload → String
+  | none => "null"
+  | some w =>
+      s!"\{\"rule\":{jsonStr w.rule},\"env_len\":{w.envLen},\"parent_idx\":{w.parentIdx},\"lhs\":{jsonStr (toString w.lhs)},\"rhs\":{jsonStr (toString w.rhs)},\"tag1\":{w.tag1},\"tag2\":{w.tag2},\"expected_valid\":{w.expectedValid}}"
+
+private def renderVectorJson (v : GoldenVector) : String :=
+  let progItems := String.intercalate "," (v.program.map renderInstrJson)
+  s!"\{\"vector_id\":{jsonStr v.vectorId},\"lean_module\":{jsonStr v.leanModule.asString},\"description\":{jsonStr v.description},\"init_fuel\":{v.initFuel},\"program\":[{progItems}],\"wall2_step\":{renderWall2StepJson v.wall2Step},\"expected_outcome\":{jsonStr v.expectedOutcome.asString},\"expected_value\":{jsonOptIntStr v.expectedValue},\"expected_steps\":{v.expectedSteps}}"
+
+/-- Renders the complete deterministic Lean ↔ Rust golden vector suite as JSON. -/
+def renderGoldenVectorsJson : String :=
+  let body := String.intercalate ",\n" (goldenVectors.map renderVectorJson)
+  s!"\{\"schema_version\":\"gift-lean-rust-golden-v1\",\"lean_source\":\"proofs/lean4/Audit/GoldenVectors.lean\",\"vector_count\":{goldenVectors.length},\"vectors\":[\n{body}\n]}"
+
+end Gift.Audit.GoldenVectors

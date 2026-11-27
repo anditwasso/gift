@@ -45,3 +45,4 @@
 - 系统与编译器架构索引：[`docs/architecture/README.md`](../architecture/README.md)
 - 命令行接口参考：[`docs/reference/CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)
 - 正向示例代码库：[`examples/README.md`](../../examples/README.md)
+- [`QUICKSTART_EN.md`](QUICKSTART_EN.md) — Native English 5-minute quickstart for the four-stage closed-loop workflow

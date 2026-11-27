@@ -11,8 +11,10 @@ Runs with PYTHONDONTWRITEBYTECODE=1:
      - PROJECT_STATUS.md
      - docs/MASTER_STATUS_TABLE.md
      - docs/spec/00_CONSTITUTION_AND_NUMBERS.md
-     verifying Lean module count, Lean theorem count, positive example count,
-     std module count, and CLI subcommand count against live Layer 0 sources.
+     verifying Lean module count, Lean theorem count (100% aligned with
+     scripts/gen_ssot_projections.py, e.g. 1,824), positive example count,
+     std module count, and CLI subcommand count (closed-loop target: 53)
+     against live Layer 0 sources.
 """
 
 from __future__ import annotations
@@ -37,7 +39,18 @@ TARGET_DOCS: tuple[str, ...] = (
     "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
 )
 
-LEAN_THEOREM_DECL_RE = re.compile(r"^\s*(?:private\s+|protected\s+)?(theorem|lemma)\s+", re.MULTILINE)
+# Four-stage closed-loop engineering workflow target CLI command count
+# (50 baseline + spec-trace + evidence-gate + closed-loop companion command).
+CLOSED_LOOP_EXPECTED_CLI_COMMANDS: int = 53
+
+# 100% aligned with scripts/gen_ssot_projections.py (RE_LEAN_DECL & RE_LEAN_CHAR_LIT).
+LEAN_THEOREM_DECL_RE = re.compile(
+    r"^\s*(?:@\[[^\]]*\]\s*)*"
+    r"(?:(?:private|protected|noncomputable|unsafe|partial|scoped|local)\s+)*"
+    r"(theorem|lemma)\s+([A-Za-z0-9_'.]+)",
+    re.MULTILINE,
+)
+LEAN_CHAR_LIT_RE = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[^\n])|[^'\\\n])'")
 CLI_ARM_RE = re.compile(r'^\s*"([a-z0-9-]+)"(?:\s*\|\s*"[a-z0-9-]+")*\s*=>', re.MULTILINE)
 
 
@@ -49,6 +62,7 @@ class LiveMetrics:
     examples_dir_only: int
     std_modules: int
     cli_commands: int
+    cli_commands_closed_loop_target: int = CLOSED_LOOP_EXPECTED_CLI_COMMANDS
 
 
 @dataclass(frozen=True)
@@ -72,71 +86,81 @@ def find_repo_root(explicit: str | None) -> Path:
 
 
 def strip_lean_comments_and_strings(src: str) -> str:
+    """Replace Lean 4 block comments (nested /- ... -/), line comments (-- ...),
+    char literals, and string literals with spaces while preserving line structure.
+    Matches scripts/gen_ssot_projections.py verbatim."""
     out: list[str] = []
     i = 0
     n = len(src)
     block_depth = 0
-    in_line_comment = False
-    in_string = False
-
+    in_str = False
     while i < n:
         ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
-        if in_line_comment:
-            if ch == "\n":
-                in_line_comment = False
-                out.append("\n")
-            i += 1
-            continue
         if block_depth > 0:
-            if ch == "/" and nxt == "-":
+            if ch == "/" and i + 1 < n and src[i + 1] == "-":
                 block_depth += 1
+                out.append("  ")
                 i += 2
-            elif ch == "-" and nxt == "/":
+            elif ch == "-" and i + 1 < n and src[i + 1] == "/":
                 block_depth -= 1
+                out.append("  ")
                 i += 2
-            else:
-                if ch == "\n":
-                    out.append("\n")
-                i += 1
-            continue
-        if in_string:
-            if ch == "\\" and i + 1 < n:
-                i += 2
-                continue
-            if ch == '"':
-                in_string = False
             elif ch == "\n":
                 out.append("\n")
-            i += 1
-            continue
-
-        if ch == "-" and nxt == "-":
-            in_line_comment = True
-            i += 2
-        elif ch == "/" and nxt == "-":
-            block_depth = 1
-            i += 2
-        elif ch == '"':
-            in_string = True
-            out.append('""')
-            i += 1
+                i += 1
+            else:
+                out.append(" ")
+                i += 1
+        elif in_str:
+            if ch == "\\" and i + 1 < n:
+                out.append("  ")
+                i += 2
+            elif ch == '"':
+                in_str = False
+                out.append(" ")
+                i += 1
+            elif ch == "\n":
+                out.append("\n")
+                i += 1
+            else:
+                out.append(" ")
+                i += 1
         else:
-            out.append(ch)
-            i += 1
+            if ch == "/" and i + 1 < n and src[i + 1] == "-":
+                block_depth = 1
+                out.append("  ")
+                i += 2
+            elif ch == "-" and i + 1 < n and src[i + 1] == "-":
+                while i < n and src[i] != "\n":
+                    out.append(" ")
+                    i += 1
+            elif ch == "'" and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] in ("_", "'"))):
+                m_char = LEAN_CHAR_LIT_RE.match(src, i)
+                if m_char:
+                    out.append(" " * (m_char.end() - i))
+                    i = m_char.end()
+                else:
+                    out.append(ch)
+                    i += 1
+            elif ch == '"':
+                in_str = True
+                out.append(" ")
+                i += 1
+            else:
+                out.append(ch)
+                i += 1
     return "".join(out)
 
 
 def collect_live_metrics(repo_root: Path) -> LiveMetrics:
     # 1. Lean 4 leaf modules & theorems under proofs/lean4/Gift/<Domain>/*.lean
-    # Matches scripts/gen_ssot_projections.py: all .lean files inside domain subdirectories.
+    # 100% aligned with scripts/gen_ssot_projections.py: scan direct domain subdirectories.
     gift_lean_root = repo_root / "proofs" / "lean4" / "Gift"
     lean_modules = 0
     lean_theorems = 0
-    if gift_lean_root.exists():
-        for lean_file in sorted(gift_lean_root.rglob("*.lean")):
-            rel_parts = lean_file.relative_to(gift_lean_root).parts
-            if len(rel_parts) >= 2:
+    if gift_lean_root.is_dir():
+        for domain_dir in sorted(p for p in gift_lean_root.iterdir() if p.is_dir()):
+            for lean_file in sorted(domain_dir.glob("*.lean")):
                 lean_modules += 1
                 stripped = strip_lean_comments_and_strings(
                     lean_file.read_text(encoding="utf-8", errors="replace")
@@ -169,6 +193,7 @@ def collect_live_metrics(repo_root: Path) -> LiveMetrics:
         examples_dir_only=len(examples_dir_files),
         std_modules=len(std_files),
         cli_commands=cli_commands,
+        cli_commands_closed_loop_target=CLOSED_LOOP_EXPECTED_CLI_COMMANDS,
     )
 
 
@@ -176,8 +201,13 @@ def parse_int(raw: str) -> int:
     return int(raw.replace(",", "").strip())
 
 
-def audit_doc_metrics(repo_root: Path, live: LiveMetrics) -> list[DriftFinding]:
+def audit_doc_metrics(
+    repo_root: Path,
+    live: LiveMetrics,
+    expected_cli_commands: int | None = None,
+) -> list[DriftFinding]:
     findings: list[DriftFinding] = []
+    cli_expected = live.cli_commands if expected_cli_commands is None else expected_cli_commands
 
     lean_mod_patterns = [
         re.compile(r"\*\*(\d+)\*\*\s*(?:leaf\s+modules|个\s*Lean\s*4(?:\.\d+\.\d+)?\s*模块)"),
@@ -200,7 +230,9 @@ def audit_doc_metrics(repo_root: Path, live: LiveMetrics) -> list[DriftFinding]:
         re.compile(r"\b(\d+)\s*(?:`?std(?:\.\*)?`?\s+modules|个\s*`?std(?:\.\*)?`?\s*标准库模块|个标准库模块)"),
     ]
     cli_cmd_patterns = [
-        re.compile(r"\b(\d+)\s*(?:`?giftc`?\s+)?(?:CLI\s+)?(?:subcommands|commands|个\s*`?giftc`?\s*子命令|个\s*CLI\s*子命令)"),
+        re.compile(
+            r"(?:\*\*)?\b(\d+)\b(?:\*\*)?\s*(?:个\s*)?(?:`?giftc`?\s+)?(?:CLI\s+)?(?:subcommands|commands|子命令)"
+        ),
     ]
 
     for rel in TARGET_DOCS:
@@ -264,9 +296,9 @@ def audit_doc_metrics(repo_root: Path, live: LiveMetrics) -> list[DriftFinding]:
             for pat in cli_cmd_patterns:
                 for m in pat.finditer(line):
                     val = parse_int(m.group(1))
-                    if val != live.cli_commands:
+                    if val != cli_expected:
                         findings.append(
-                            DriftFinding(rel, "cli_commands", lineno, val, live.cli_commands, line.strip()[:120])
+                            DriftFinding(rel, "cli_commands", lineno, val, cli_expected, line.strip()[:120])
                         )
 
     unique: dict[tuple[str, str, int, int], DriftFinding] = {}
@@ -307,6 +339,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Pass --check to scripts/gen_ssot_projections.py (do not overwrite projections).",
     )
     parser.add_argument(
+        "--expected-cli-commands",
+        type=int,
+        default=None,
+        help=(
+            "Override expected CLI subcommand count (defaults to live count from "
+            f"crates/gift-cli/src/main.rs; closed-loop target: {CLOSED_LOOP_EXPECTED_CLI_COMMANDS})."
+        ),
+    )
+    parser.add_argument(
         "--report-only",
         action="store_true",
         help="Report 5-doc metric drifts without returning exit code 1 for doc drift.",
@@ -328,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
     ssot_ok, ssot_rc, ssot_out = run_child_script(repo_root, "scripts/check_ssot.py", [])
 
     live = collect_live_metrics(repo_root)
-    drifts = audit_doc_metrics(repo_root, live)
+    drifts = audit_doc_metrics(repo_root, live, expected_cli_commands=args.expected_cli_commands)
     docs_ok = len(drifts) == 0
 
     payload: dict[str, Any] = {
@@ -359,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
             f"   - Lean 4 theorems     : {live.lean_theorems}\n"
             f"   - Positive .gift corpus: {live.examples_corpus} (examples/ only: {live.examples_dir_only})\n"
             f"   - std/*.gift modules  : {live.std_modules}\n"
-            f"   - giftc CLI commands  : {live.cli_commands}"
+            f"   - giftc CLI commands  : {live.cli_commands} (closed-loop target: {live.cli_commands_closed_loop_target})"
         )
         print(f"4. Five-Doc Metric Consistency ({len(TARGET_DOCS)} files): {'PASS (0 drift)' if docs_ok else f'DRIFT ({len(drifts)} findings)'}")
         for d in drifts:

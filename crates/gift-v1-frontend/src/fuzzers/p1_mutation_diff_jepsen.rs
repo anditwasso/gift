@@ -56,8 +56,8 @@ use std::fmt;
 // Shared Deterministic Primitives (Aligned with dst_1000_harness & test_dst_runner)
 // ============================================================================
 
-/// Domain separation salt for deriving fault schedules from a simulation seed.
-const FAULT_SCHEDULE_SALT: u64 = 0xD6E8_FEB8_6659_FD93;
+use crate::det_prng::FAULT_SCHEDULE_SALT;
+pub use crate::det_prng::SplitMix64;
 
 /// FNV-1a 64-bit offset basis (matches `dst_1000_harness.rs`).
 const FNV1A_OFFSET_BASIS: u64 = 0xCBF2_9CE4_8422_2325;
@@ -73,79 +73,6 @@ pub const DEFAULT_MAX_EQUIVALENT_RATIO_BPS: u32 = 1_000;
 
 /// Default state exploration budget for the Porcupine linearizability DFS.
 pub const DEFAULT_LINEARIZABILITY_STATE_BUDGET: usize = 100_000;
-
-/// Deterministic 64-bit SplitMix64 pseudorandom number generator.
-///
-/// Bit-exact across all target architectures; uses strictly wrapping integer arithmetic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    /// Initializes a `SplitMix64` stream from an arbitrary 64-bit `seed`.
-    #[must_use]
-    pub const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    /// Advances the generator and returns the next deterministic `u64`.
-    pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Returns a deterministic integer in `[0, upper_exclusive)`.
-    pub fn next_range(&mut self, upper_exclusive: u64) -> u64 {
-        if upper_exclusive <= 1 {
-            return 0;
-        }
-        self.next_u64() % upper_exclusive
-    }
-
-    /// Returns a deterministic `i64` in the inclusive range `[low, high]`.
-    pub fn next_i64_inclusive(&mut self, low: i64, high: i64) -> i64 {
-        if low >= high {
-            return low;
-        }
-        let span = (i128::from(high) - i128::from(low) + 1) as u128;
-        let sample = u128::from(self.next_u64());
-        let offset = if span == (1u128 << 64) {
-            sample
-        } else {
-            sample % span
-        };
-        (i128::from(low) + (offset as i128)) as i64
-    }
-
-    /// Returns `true` with exact integer probability `bps / 10_000`.
-    pub fn chance_bps(&mut self, bps: u16) -> bool {
-        if bps == 0 {
-            return false;
-        }
-        if bps >= 10_000 {
-            return true;
-        }
-        self.next_range(10_000) < u64::from(bps)
-    }
-
-    /// Derives a deterministic child stream mixed with `domain_tag`.
-    #[must_use]
-    pub fn fork(&self, domain_tag: u64) -> Self {
-        let mut mixer = Self::new(self.state ^ domain_tag);
-        let derived = mixer.next_u64();
-        Self::new(derived)
-    }
-
-    /// Returns the internal state word for diagnostics or checkpointing.
-    #[must_use]
-    pub const fn state(&self) -> u64 {
-        self.state
-    }
-}
 
 /// Incremental deterministic FNV-1a 64-bit hasher.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1150,12 +1077,12 @@ impl AsymmetricPartitionSchedule {
 
         for step in 0..total_steps {
             if prng.chance_bps(drop_rate_bps) {
-                let from_node = prng.next_range(u64::from(node_count)) as u32;
-                let mut to_node = prng.next_range(u64::from(node_count - 1)) as u32;
+                let from_node = prng.next_u64_below(u64::from(node_count)) as u32;
+                let mut to_node = prng.next_u64_below(u64::from(node_count - 1)) as u32;
                 if to_node >= from_node {
                     to_node += 1;
                 }
-                let duration = 1 + prng.next_range(4);
+                let duration = 1 + prng.next_u64_below(4);
                 let end_step_exclusive = (step + duration).min(total_steps);
                 let link = DirectedLink { from_node, to_node };
                 drop_windows.push(UnidirectionalDropWindow {
@@ -1172,7 +1099,7 @@ impl AsymmetricPartitionSchedule {
             }
 
             if prng.chance_bps(neg_clock_jump_bps) {
-                let node_id = prng.next_range(u64::from(node_count)) as u32;
+                let node_id = prng.next_u64_below(u64::from(node_count)) as u32;
                 // Strictly negative wall-clock jump in [-15_000 ms, -50 ms].
                 let delta_ms = prng.next_i64_inclusive(-15_000, -50);
                 clock_jumps.push(ClockJumpEvent {

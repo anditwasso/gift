@@ -311,30 +311,36 @@ fn lex_p1_source(source: &str) -> (Vec<P1Token>, Vec<String>) {
 fn check_p1_delimiter_balance(tokens: &[P1Token], errors: &mut Vec<String>) {
     let mut stack: Vec<(char, usize)> = Vec::new();
     for tok in tokens {
-        match tok.kind {
-            P1TokenKind::LParen => stack.push(('(', tok.line)),
-            P1TokenKind::LBrace => stack.push(('{', tok.line)),
-            P1TokenKind::LBracket => stack.push(('[', tok.line)),
-            P1TokenKind::RParen | P1TokenKind::RBrace | P1TokenKind::RBracket => {
-                let (closing, expected_open) = match tok.kind {
-                    P1TokenKind::RParen => (')', '('),
-                    P1TokenKind::RBrace => ('}', '{'),
-                    P1TokenKind::RBracket => (']', '['),
-                    _ => unreachable!(),
-                };
-                match stack.pop() {
-                    None => errors.push(format!(
-                        "E-VER-P1-SYNTAX: line {}: unexpected closing delimiter `{closing}`",
-                        tok.line
-                    )),
-                    Some((open, open_line)) if open != expected_open => errors.push(format!(
-                        "E-VER-P1-SYNTAX: line {}: mismatched closing delimiter `{closing}` for `{open}` opened at line {open_line}",
-                        tok.line
-                    )),
-                    Some(_) => {}
-                }
+        let closing_pair = match tok.kind {
+            P1TokenKind::LParen => {
+                stack.push(('(', tok.line));
+                None
             }
-            _ => {}
+            P1TokenKind::LBrace => {
+                stack.push(('{', tok.line));
+                None
+            }
+            P1TokenKind::LBracket => {
+                stack.push(('[', tok.line));
+                None
+            }
+            P1TokenKind::RParen => Some((')', '(')),
+            P1TokenKind::RBrace => Some(('}', '{')),
+            P1TokenKind::RBracket => Some((']', '[')),
+            _ => None,
+        };
+        if let Some((closing, expected_open)) = closing_pair {
+            match stack.pop() {
+                None => errors.push(format!(
+                    "E-VER-P1-SYNTAX: line {}: unexpected closing delimiter `{closing}`",
+                    tok.line
+                )),
+                Some((open, open_line)) if open != expected_open => errors.push(format!(
+                    "E-VER-P1-SYNTAX: line {}: mismatched closing delimiter `{closing}` for `{open}` opened at line {open_line}",
+                    tok.line
+                )),
+                Some(_) => {}
+            }
         }
     }
     for (open, open_line) in stack {
@@ -2501,7 +2507,7 @@ fn lower_ast_expr_to_constraint(expr: &Expr) -> (Option<ConstraintExpr>, bool) {
                         BinOp::Le => CmpOp::Le,
                         BinOp::Gt => CmpOp::Gt,
                         BinOp::Ge => CmpOp::Ge,
-                        _ => unreachable!(),
+                        _ => return None,
                     };
                     let l = lower_ast_linear_expr(lhs, is_nonlinear)?;
                     let r = lower_ast_linear_expr(rhs, is_nonlinear)?;

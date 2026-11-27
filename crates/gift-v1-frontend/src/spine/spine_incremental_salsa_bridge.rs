@@ -187,15 +187,15 @@ impl SpineIncrementalSession {
 
         // 3. Reuse the cached workspace report on a pure cache hit; otherwise run
         //    the 6-stage single-spine workspace checker (Stages 1-5).
-        let check_report =
-            if modules_rechecked.is_empty() && removed_paths.is_empty() && self.last_report.is_some()
-            {
-                self.last_report
-                    .clone()
-                    .expect("checked `is_some()` above")
-            } else {
-                crate::spine_workspace_compiler::compile_workspace_spine("incremental_ws", files)?.check_report
-            };
+        let check_report = match &self.last_report {
+            Some(cached) if modules_rechecked.is_empty() && removed_paths.is_empty() => {
+                cached.clone()
+            }
+            _ => {
+                crate::spine_workspace_compiler::compile_workspace_spine("incremental_ws", files)?
+                    .check_report
+            }
+        };
 
         // 4. Collect canonical `GFI1` 4-hash digests for every tracked file.
         let mut gfi1_digests: BTreeMap<String, String> = BTreeMap::new();

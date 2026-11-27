@@ -1,0 +1,366 @@
+{
+  "schema_version": "gift-lean-rust-golden-v1",
+  "lean_source": "proofs/lean4/Audit/GoldenVectors.lean",
+  "vector_count": 20,
+  "vectors": [
+    {
+      "vector_id": "GV-01",
+      "lean_module": "Gift23",
+      "description": "Normal signed addition and subtraction: (42 + 58) - 30 = 70",
+      "init_fuel": 6,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "42"},
+        {"op": "LoadImm", "dst": 1, "val": "58"},
+        {"op": "Add", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "LoadImm", "dst": 3, "val": "30"},
+        {"op": "Sub", "dst": 4, "r1": 2, "r2": 3},
+        {"op": "Ret", "reg": 4}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "70",
+      "expected_steps": 6
+    },
+    {
+      "vector_id": "GV-02",
+      "lean_module": "Gift23",
+      "description": "Normal signed multiplication and register move: (-7) * 9 = -63",
+      "init_fuel": 6,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "-7"},
+        {"op": "LoadImm", "dst": 1, "val": "9"},
+        {"op": "Mul", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Mov", "dst": 3, "src": 2},
+        {"op": "Ret", "reg": 3}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "-63",
+      "expected_steps": 5
+    },
+    {
+      "vector_id": "GV-03",
+      "lean_module": "Gift23",
+      "description": "Weighted fuel exhaustion immediately before Mul (cost 2, fuel remaining 1)",
+      "init_fuel": 3,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "6"},
+        {"op": "LoadImm", "dst": 1, "val": "7"},
+        {"op": "Mul", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "OutOfFuel",
+      "expected_value": null,
+      "expected_steps": 2
+    },
+    {
+      "vector_id": "GV-04",
+      "lean_module": "Gift23",
+      "description": "Infinite jump loop halts deterministically with OutOfFuel at exact budget 5",
+      "init_fuel": 5,
+      "program": [
+        {"op": "Jmp", "target": 0}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "OutOfFuel",
+      "expected_value": null,
+      "expected_steps": 5
+    },
+    {
+      "vector_id": "GV-05",
+      "lean_module": "Gift23",
+      "description": "Bounded BrZero/Jmp loop summing 1..=4 = 10",
+      "init_fuel": 30,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "4"},
+        {"op": "LoadImm", "dst": 1, "val": "0"},
+        {"op": "LoadImm", "dst": 2, "val": "1"},
+        {"op": "BrZero", "reg": 0, "target": 7},
+        {"op": "Add", "dst": 1, "r1": 1, "r2": 0},
+        {"op": "Sub", "dst": 0, "r1": 0, "r2": 2},
+        {"op": "Jmp", "target": 3},
+        {"op": "Ret", "reg": 1}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "10",
+      "expected_steps": 21
+    },
+    {
+      "vector_id": "GV-06",
+      "lean_module": "Gift23",
+      "description": "Falling off program end without Ret traps with PcOutOfBounds",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "99"}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "PcOutOfBounds",
+      "expected_value": null,
+      "expected_steps": 1
+    },
+    {
+      "vector_id": "GV-07",
+      "lean_module": "SharedKernelIr",
+      "description": "Bounded i128::MAX + 1 traps with ArithmeticOverflow",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "170141183460469231731687303715884105727"},
+        {"op": "LoadImm", "dst": 1, "val": "1"},
+        {"op": "Add", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "ArithmeticOverflow",
+      "expected_value": null,
+      "expected_steps": 3
+    },
+    {
+      "vector_id": "GV-08",
+      "lean_module": "SharedKernelIr",
+      "description": "Bounded i128::MIN - 1 traps with ArithmeticOverflow",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "-170141183460469231731687303715884105728"},
+        {"op": "LoadImm", "dst": 1, "val": "1"},
+        {"op": "Sub", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "ArithmeticOverflow",
+      "expected_value": null,
+      "expected_steps": 3
+    },
+    {
+      "vector_id": "GV-09",
+      "lean_module": "SharedKernelIr",
+      "description": "Bounded i128::MIN * (-1) traps with ArithmeticOverflow",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "-170141183460469231731687303715884105728"},
+        {"op": "LoadImm", "dst": 1, "val": "-1"},
+        {"op": "Mul", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "ArithmeticOverflow",
+      "expected_value": null,
+      "expected_steps": 3
+    },
+    {
+      "vector_id": "GV-10",
+      "lean_module": "SharedKernelIr",
+      "description": "Upper boundary identity i128::MAX + 0 = i128::MAX",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "170141183460469231731687303715884105727"},
+        {"op": "LoadImm", "dst": 1, "val": "0"},
+        {"op": "Add", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "170141183460469231731687303715884105727",
+      "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-11",
+      "lean_module": "SharedKernelIr",
+      "description": "Full-range cancellation i128::MIN + i128::MAX = -1",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "-170141183460469231731687303715884105728"},
+        {"op": "LoadImm", "dst": 1, "val": "170141183460469231731687303715884105727"},
+        {"op": "Add", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "-1",
+      "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-12",
+      "lean_module": "SharedKernelIr",
+      "description": "Signed truncated division (-17) / 5 = -3 under tight Div fuel cost 4",
+      "init_fuel": 7,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "-17"},
+        {"op": "LoadImm", "dst": 1, "val": "5"},
+        {"op": "Div", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "-3",
+      "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-13",
+      "lean_module": "SharedKernelIr",
+      "description": "Signed truncated remainder (-17) % 5 = -2 under tight Mod fuel cost 4",
+      "init_fuel": 7,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "-17"},
+        {"op": "LoadImm", "dst": 1, "val": "5"},
+        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "-2",
+      "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-14",
+      "lean_module": "SharedKernelIr",
+      "description": "Division by zero 42 / 0 traps with DivisionByZero",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "42"},
+        {"op": "LoadImm", "dst": 1, "val": "0"},
+        {"op": "Div", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "DivisionByZero",
+      "expected_value": null,
+      "expected_steps": 3
+    },
+    {
+      "vector_id": "GV-15",
+      "lean_module": "SharedKernelIr",
+      "description": "Division overflow i128::MIN / (-1) traps with ArithmeticOverflow",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "-170141183460469231731687303715884105728"},
+        {"op": "LoadImm", "dst": 1, "val": "-1"},
+        {"op": "Div", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "ArithmeticOverflow",
+      "expected_value": null,
+      "expected_steps": 3
+    },
+    {
+      "vector_id": "GV-16",
+      "lean_module": "SharedKernelIr",
+      "description": "Modulo by zero 42 % 0 traps with DivisionByZero",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "42"},
+        {"op": "LoadImm", "dst": 1, "val": "0"},
+        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "expected_outcome": "DivisionByZero",
+      "expected_value": null,
+      "expected_steps": 3
+    },
+    {
+      "vector_id": "GV-17",
+      "lean_module": "Gift02",
+      "description": "Wall 2 GFC1 valid farkasBot step: 5 <= 2 derives bot",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "5"},
+        {"op": "LoadImm", "dst": 1, "val": "2"},
+        {"op": "CmpLt", "dst": 2, "r1": 1, "r2": 0},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": {
+        "rule": "farkasBot",
+        "env_len": 1,
+        "parent_idx": 0,
+        "lhs": "5",
+        "rhs": "2",
+        "tag1": 0,
+        "tag2": 0,
+        "expected_valid": true
+      },
+      "expected_outcome": "Wall2StepValid",
+      "expected_value": "1",
+      "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-18",
+      "lean_module": "Gift02",
+      "description": "Wall 2 GFC1 invalid farkasBot step: 2 <= 5 cannot derive bot",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "2"},
+        {"op": "LoadImm", "dst": 1, "val": "5"},
+        {"op": "CmpLt", "dst": 2, "r1": 1, "r2": 0},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": {
+        "rule": "farkasBot",
+        "env_len": 1,
+        "parent_idx": 0,
+        "lhs": "2",
+        "rhs": "5",
+        "tag1": 0,
+        "tag2": 0,
+        "expected_valid": false
+      },
+      "expected_outcome": "Wall2StepInvalid",
+      "expected_value": "0",
+      "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-19",
+      "lean_module": "Gift02",
+      "description": "Wall 2 GFC1 valid adtDisjoint step: constructor tags 0 and 1 are distinct",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "0"},
+        {"op": "LoadImm", "dst": 1, "val": "1"},
+        {"op": "CmpEq", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "LoadImm", "dst": 3, "val": "1"},
+        {"op": "Sub", "dst": 4, "r1": 3, "r2": 2},
+        {"op": "Ret", "reg": 4}
+      ],
+      "wall2_step": {
+        "rule": "adtDisjoint",
+        "env_len": 0,
+        "parent_idx": 0,
+        "lhs": "0",
+        "rhs": "0",
+        "tag1": 0,
+        "tag2": 1,
+        "expected_valid": true
+      },
+      "expected_outcome": "Wall2StepValid",
+      "expected_value": "1",
+      "expected_steps": 6
+    },
+    {
+      "vector_id": "GV-20",
+      "lean_module": "Gift02",
+      "description": "Wall 2 GFC1 invalid assume step: out-of-bounds parent index 1 with env_len 1",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "1"},
+        {"op": "LoadImm", "dst": 1, "val": "1"},
+        {"op": "CmpLt", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": {
+        "rule": "assume",
+        "env_len": 1,
+        "parent_idx": 1,
+        "lhs": "0",
+        "rhs": "0",
+        "tag1": 0,
+        "tag2": 0,
+        "expected_valid": false
+      },
+      "expected_outcome": "Wall2StepInvalid",
+      "expected_value": "0",
+      "expected_steps": 4
+    }
+  ]
+}

@@ -12,74 +12,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
-/// Domain separation salt for deriving fault schedules from a seed without
-/// colliding with the workload `SplitMix64` stream.
-const FAULT_SCHEDULE_SALT: u64 = 0xD6E8_FEB8_6659_FD93;
-
-/// Deterministic 64-bit SplitMix64 pseudo-random number generator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SplitMix64 {
-    state: u64,
-}
-
-impl SplitMix64 {
-    /// Creates a new `SplitMix64` initialized with `seed`.
-    #[must_use]
-    pub const fn new(seed: u64) -> Self {
-        Self { state: seed }
-    }
-
-    /// Returns the internal state value.
-    #[must_use]
-    pub const fn state(&self) -> u64 {
-        self.state
-    }
-
-    /// Advances the PRNG and returns the next pseudo-random `u64`.
-    pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Returns a deterministic pseudo-random `i64` in the inclusive range `[low, high]`.
-    ///
-    /// If `low >= high`, returns `low`.
-    pub fn next_range(&mut self, low: i64, high: i64) -> i64 {
-        if low >= high {
-            return low;
-        }
-        let span: u128 = (i128::from(high) - i128::from(low) + 1) as u128;
-        let sample = u128::from(self.next_u64());
-        let offset = if span == (1u128 << 64) {
-            sample
-        } else {
-            sample % span
-        };
-        (i128::from(low) + (offset as i128)) as i64
-    }
-
-    /// Returns `true` with probability `bps / 10_000`.
-    pub fn next_bool_bps(&mut self, bps: u16) -> bool {
-        if bps == 0 {
-            return false;
-        }
-        if bps >= 10_000 {
-            return true;
-        }
-        (self.next_u64() % 10_000) < u64::from(bps)
-    }
-
-    /// Derives a deterministic child stream mixed with `domain_tag`.
-    #[must_use]
-    pub fn fork(&self, domain_tag: u64) -> Self {
-        let mut mixer = Self::new(self.state ^ domain_tag);
-        let derived = mixer.next_u64();
-        Self::new(derived)
-    }
-}
+use crate::det_prng::FAULT_SCHEDULE_SALT;
+pub use crate::det_prng::SplitMix64;
 
 /// Fault classes injected during deterministic simulation testing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

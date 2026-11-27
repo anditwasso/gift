@@ -164,16 +164,10 @@ pub fn resolve_workspace_modules(mods: &[ModuleUnit]) -> Result<Vec<String>, Str
         for (target_mod, _item_name) in &unit.imports {
             let target = target_mod.as_str();
             if modules.contains_key(target) {
-                let inserted = deps
-                    .get_mut(mod_name)
-                    .expect("module indexed")
-                    .insert(target);
+                let inserted = deps.entry(mod_name).or_default().insert(target);
                 if inserted {
-                    dependents
-                        .get_mut(target)
-                        .expect("target indexed")
-                        .insert(mod_name);
-                    *in_degree.get_mut(mod_name).expect("in_degree indexed") += 1;
+                    dependents.entry(target).or_default().insert(mod_name);
+                    *in_degree.entry(mod_name).or_insert(0) += 1;
                 }
             }
         }
@@ -192,10 +186,11 @@ pub fn resolve_workspace_modules(mods: &[ModuleUnit]) -> Result<Vec<String>, Str
         topo_order.push(current.to_owned());
         if let Some(children) = dependents.get(current) {
             for &dependent in children {
-                let deg = in_degree.get_mut(dependent).expect("dependent indexed");
-                *deg -= 1;
-                if *deg == 0 {
-                    ready.insert(dependent);
+                if let Some(deg) = in_degree.get_mut(dependent) {
+                    *deg = deg.saturating_sub(1);
+                    if *deg == 0 {
+                        ready.insert(dependent);
+                    }
                 }
             }
         }
@@ -222,9 +217,12 @@ pub fn resolve_workspace_modules(mods: &[ModuleUnit]) -> Result<Vec<String>, Str
                 ));
             };
 
-            let target_exports = exports_by_mod
-                .get(target)
-                .expect("exports indexed for module");
+            let Some(target_exports) = exports_by_mod.get(target) else {
+                return Err(format!(
+                    "{ERR_MOD_UNKNOWN_MODULE}: module '{}' (pkg '{}') imports unknown module '{}'",
+                    mod_name, unit.pkg, target_mod
+                ));
+            };
             let Some(&vis) = target_exports.get(item_name.as_str()) else {
                 return Err(format!(
                     "{ERR_MOD_UNKNOWN_ITEM}: module '{}' (pkg '{}') imports unknown item '{}' from module '{}'",
@@ -275,11 +273,8 @@ fn dfs_find_cycle<'a>(
         for &next in neighbors {
             match state.get(next).copied().unwrap_or(0) {
                 1 => {
-                    let start_idx = stack
-                        .iter()
-                        .position(|&n| n == next)
-                        .expect("visiting node must be on stack");
-                    let mut cycle: Vec<&'a str> = stack[start_idx..].to_vec();
+                    let start_idx = stack.iter().position(|&n| n == next).unwrap_or(0);
+                    let mut cycle: Vec<&'a str> = stack.get(start_idx..).unwrap_or_default().to_vec();
                     cycle.push(next);
                     return Some(cycle);
                 }

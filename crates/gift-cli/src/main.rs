@@ -26,6 +26,9 @@ use gift_cli::{
 };
 use gift_v1_frontend::spine_stage1_cst_hir::SourceFile;
 
+#[path = "cmd/feedback_loop_cmds.rs"]
+mod feedback_loop_cmds;
+
 const HELP_TEXT: &str = "\
 giftc 0.1.0
 
@@ -102,6 +105,11 @@ COMMANDS:
                                                 Emit SMT query or verify solver response
     holes-triage <holes.json> [--top <N>] [--json]  Rank lifted decide holes by risk, fan-in & heat
     sync-upstream <manifest.json> [--out-lock <p>] [--json]  3-way semantic merge with gift-lift.lock.json
+    feedback-ingest <event.json> [--out-dir <dir>] [--json]
+                                                Ingest production feedback JSON into minimal .gift regression & patch
+    spec-trace <file.gift> [--json]             Build requirement -> constraint -> decide hole traceability matrix
+    evidence-gate <file.gift> [--zone-a-min <draft|guarded|dst|proven>] [--json]
+                                                Evaluate Zone A/B/C release evidence & zero-hole gate
 
 FLAGS:
     -V, --version                               Print version information and exit
@@ -262,6 +270,9 @@ fn dispatch(args: &[String]) -> ExitCode {
         "sync-upstream" => {
             exit_from_i32(gift_cli::interop_lifter_cmds::cmd_sync_upstream(&args[1..]))
         }
+        "feedback-ingest" => exit_from_i32(feedback_loop_cmds::cmd_feedback_ingest(&args[1..])),
+        "spec-trace" => exit_from_i32(feedback_loop_cmds::cmd_spec_trace(&args[1..])),
+        "evidence-gate" => exit_from_i32(feedback_loop_cmds::cmd_evidence_gate(&args[1..])),
         other => {
             write_stderr_line(&format!("error: unknown command `{other}`\n\n{HELP_TEXT}"));
             GiftExitCode::UsageOrIo.to_exit_code()

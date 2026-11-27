@@ -263,7 +263,12 @@ pub fn parse_gift_toml(input: &str) -> Result<GiftManifest, ManifestError> {
         let value = parse_toml_value(raw_val.trim(), line_no)?;
 
         match &section {
-            ActiveSection::None => unreachable!(),
+            ActiveSection::None => {
+                return Err(ManifestError::parse(
+                    line_no,
+                    "key-value pair found before any section header",
+                ));
+            }
             ActiveSection::Package => match key.as_str() {
                 "name" => {
                     if pkg_name.is_some() {

@@ -906,7 +906,7 @@ pub mod sota_wheels {
                             | LogosRawToken::ForbiddenAtAttr
                             | LogosRawToken::LoneAmp
                             | LogosRawToken::LonePipe
-                            | LogosRawToken::LoneQuestion => unreachable!(),
+                            | LogosRawToken::LoneQuestion => continue,
                         };
                         tokens.push(Token {
                             kind,

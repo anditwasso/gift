@@ -106,7 +106,7 @@ impl FlightWatchdog {
 
 | 维度 | `v0.1.0` 实测基线 | 权威真源 |
 | :--- | :--- | :--- |
-| **Rust 2024 工作区与 CLI** | **11** 个活跃 Crate（`#![forbid(unsafe_code)]`，`rust-version = "1.85"`），含独立 Wall 2 核验器（`gift-verifier`）、`< 16 KiB` `no_std` Wasm 客户端（`gift-client-wasm`）与 **50** 个 `giftc` CLI 子命令 | [`Cargo.toml`](./Cargo.toml) · [`CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md) |
+| **Rust 2024 工作区与 CLI** | **11** 个活跃 Crate（`#![forbid(unsafe_code)]`，`rust-version = "1.85"`），含独立 Wall 2 核验器（`gift-verifier`）、`< 16 KiB` `no_std` Wasm 客户端（`gift-client-wasm`）与 **53** 个 `giftc` CLI 子命令 | [`Cargo.toml`](./Cargo.toml) · [`CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md) |
 | **P-1 零重载表层与示例** | **22** 关键字（16 全局 + 4 上下文 + 2 循环域）、**80** 项词元、**150** 条 0 冲突 LL(1) 产生式，硬禁 `;`、`?.`、`@`、`/*`；**24** 份独立 `examples/` 示例 | [`tokens.json`](./docs/spec/ref/tokens.json) · [`grammar.ebnf`](./docs/spec/ref/grammar.ebnf) · [`examples/README.md`](./examples/README.md) |
 | **标准库与仓内 Agent Skill** | **34** 个 `std.*` 标准库模块（`std/core.gift`..`std/units.gift`）与 **6** 个可执行仓内 Agent Skill（位于 `.agents/skills/`） | [`std/README.md`](./std/README.md) · [`AGENTS.md`](./AGENTS.md) |
 | **Lean 4.36.0 形式化证明** | **68** 个 Lean 4.36.0 模块（`Gift01`..`Gift68`，覆盖 7 个无环领域）、**1,824** 条机械化定理、**0 `sorry`** / `0 admit` / `0 custom axiom` | [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md) · [`proofs/README.md`](./proofs/README.md) |
@@ -147,7 +147,7 @@ just verify
 
 - **认识论与意图边界**：Gift 聚焦可形式化归约的确定性核心（Zone A）与受控编排层（Zone B），将 OS/网络/外部模型推理严格隔离在 `port` 与 `Untrusted<T>` 边界之外（Zone C），并依据 [`ADR-072`](./docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](./docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 与 [`ADR-074`](./docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 锁定 `EB-1`/`EB-2`/`EB-3` 三项边缘边界。完整设计哲学见 [`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](./docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md)。
 - **优化可判定性边界**：编译期证明擦除与零开销 Rust-0 代码生成严格区分“可判定静态保证”“有界启发式优化”与“不可判定边界”，不对任意不可判定程序性质作越界承诺，算法细节与边界分析见 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md)。
-- **工程阶段与实机复验声明**：仓库严格区分已就位的静态规范、68 个 Lean 4 模块 / 1,824 条定理（0 `sorry`）、24 份独立 `examples/`、34 个 `std.*` 标准库模块、50 个 `giftc` CLI 子命令、6 个可执行仓内 Agent Skill 及 8 项静态门禁，与需在具备完整 Rust 2024 及 Lean 4.36.0 工具链主机上执行的 `v0.1.0` 全量实机测试与公理复核；实时状态、演进路线与变更历史见 [`PROJECT_STATUS.md`](./PROJECT_STATUS.md)、[`ROADMAP.md`](./ROADMAP.md)、[`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md) 与 [`CHANGELOG.md`](./CHANGELOG.md)。
+- **工程阶段与实机复验声明**：仓库严格区分已就位的静态规范、68 个 Lean 4 模块 / 1,824 条定理（0 `sorry`）、24 份独立 `examples/`、34 个 `std.*` 标准库模块、53 个 `giftc` CLI 子命令、6 个可执行仓内 Agent Skill 及 8 项静态门禁，与需在具备完整 Rust 2024 及 Lean 4.36.0 工具链主机上执行的 `v0.1.0` 全量实机测试与公理复核；实时状态、演进路线与变更历史见 [`PROJECT_STATUS.md`](./PROJECT_STATUS.md)、[`ROADMAP.md`](./ROADMAP.md)、[`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md) 与 [`CHANGELOG.md`](./CHANGELOG.md)。
 
 ## 文档索引与社区治理
 

@@ -495,7 +495,11 @@ fn eval_const_binary(
                             )
                         })?
                     }
-                    BinOp::Eq | BinOp::Lt | BinOp::Gt => unreachable!(),
+                    BinOp::Eq | BinOp::Lt | BinOp::Gt => {
+                        return Err(format!(
+                            "E-MIR-INTERNAL: unexpected comparison operator `{op}` in arithmetic folder for `{func_name}` ({bb_id}) assigning {dst}"
+                        ));
+                    }
                 };
 
                 Ok(Some(Operand::ConstInt(i128::from(result))))

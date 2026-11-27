@@ -433,10 +433,7 @@ impl TypeInferEngine {
     /// Allocates a fresh type variable identifier.
     pub fn fresh_var_id(&mut self) -> u32 {
         let id = self.next_var;
-        self.next_var = self
-            .next_var
-            .checked_add(1)
-            .expect("type variable counter overflow");
+        self.next_var = self.next_var.saturating_add(1);
         id
     }
 
