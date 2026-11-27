@@ -3,17 +3,17 @@ version = 1
 [[annotations]]
 path = "**"
 precedence = "override"
-SPDX-FileCopyrightText = "2026 Jeremy Yang and contributors"
+SPDX-FileCopyrightText = "2026 Jy Yang and contributors"
 SPDX-License-Identifier = "MPL-2.0"
 
 [[annotations]]
 path = ["*.md", "**/*.md", "CITATION.cff", "NOTICE", "docs/**"]
 precedence = "override"
-SPDX-FileCopyrightText = "2026 Jeremy Yang and contributors"
+SPDX-FileCopyrightText = "2026 Jy Yang and contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
 path = ["docs/spec/ref/**"]
 precedence = "override"
-SPDX-FileCopyrightText = "2026 Jeremy Yang and contributors"
+SPDX-FileCopyrightText = "2026 Jy Yang and contributors"
 SPDX-License-Identifier = "MPL-2.0"

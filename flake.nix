@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: 2026 Jeremy Yang and contributors
+# SPDX-FileCopyrightText: 2026 Jy Yang and contributors
 # SPDX-License-Identifier: MPL-2.0
 {
   description = "Gift 0.1.0 reproducible dual-toolchain development environment (Rust 1.85.0 + Lean 4.36.0)";
