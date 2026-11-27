@@ -17,16 +17,13 @@ gift-kernel-checker = { version = "0.1.0", path = "../gift-kernel-checker" }
 gift-vm = { version = "0.1.0", path = "../gift-vm" }
 logos = { workspace = true, optional = true }
 miette = { workspace = true, optional = true }
-pretty = "0.12.5"
 proptest = { workspace = true, optional = true }
 rowan = { workspace = true, optional = true }
 salsa = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
-unicode-bidi = "0.3.18"
-unicode-ident = "1.0.27"
-unicode-normalization = "1.0.26"
+unicode-normalization = "0.1.24"
 
 [lib]
 path = "src/lib.rs"

@@ -1924,12 +1924,6 @@ pub fn lower_p1_source_to_stage1_hir(
     let mut paren_depth: usize = 0;
     let mut bracket_depth: usize = 0;
 
-    let mut type_count: usize = 0;
-    let mut fn_count: usize = 0;
-    let mut unit_count: usize = 0;
-    let mut port_count: usize = 0;
-    let mut decide_count: usize = 0;
-
     let has_surface_semicolon = diagnostics
         .iter()
         .any(|d| d.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:"));
@@ -1962,40 +1956,6 @@ pub fn lower_p1_source_to_stage1_hir(
                     ));
                 }
             }
-            P1TokenKind::KwType
-                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
-            {
-                type_count += 1;
-            }
-            P1TokenKind::KwFn
-                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
-            {
-                fn_count += 1;
-            }
-            P1TokenKind::KwUnit
-                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
-            {
-                unit_count += 1;
-            }
-            P1TokenKind::KwPort
-                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
-            {
-                port_count += 1;
-            }
-            P1TokenKind::KwDecide
-                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
-            {
-                decide_count += 1;
-            }
-            P1TokenKind::Ident
-                if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 =>
-            {
-                match tok.lexeme.as_str() {
-                    "type" => type_count += 1,
-                    "fn" => fn_count += 1,
-                    _ => {}
-                }
-            }
             _ => {}
         }
     }
@@ -2015,14 +1975,14 @@ pub fn lower_p1_source_to_stage1_hir(
     // Invoke v27_unified_cst + v27_unified_direct_lower::lower_p1_source_direct to produce strongly typed Program IR.
     // Never swallow lowering errors with `.ok()`; preserve all diagnostics and propagate them upstream.
     let cst = crate::v27_unified_cst::parse(&lex_output.tokens);
+    let mut type_count: usize = 0;
+    let mut fn_count: usize = 0;
+    let mut unit_count: usize = 0;
+    let mut port_count: usize = 0;
+    let mut decide_count: usize = 0;
     let lowered_program = match crate::v27_unified_direct_lower::lower_p1_source_direct(&normalized)
     {
         Ok(program) => {
-            type_count = 0;
-            fn_count = 0;
-            unit_count = 0;
-            port_count = 0;
-            decide_count = 0;
             for item in &cst.items {
                 match item {
                     crate::v27_unified_cst::CstItem::Type(_) => type_count += 1,

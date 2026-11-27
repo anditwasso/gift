@@ -318,13 +318,13 @@ impl IsolatedWorktree {
         let diff_audit = self.audit_deterministic_diff()?;
 
 
-        if let Some(expected) = expected_diff_blake3
-            && diff_audit.diff_blake3 != expected
-        {
-            return Err(OpsError::DiffHashMismatch {
-                expected: expected.to_string(),
-                actual: diff_audit.diff_blake3,
-            });
+        if let Some(expected) = expected_diff_blake3 {
+            if diff_audit.diff_blake3 != expected {
+                return Err(OpsError::DiffHashMismatch {
+                    expected: expected.to_string(),
+                    actual: diff_audit.diff_blake3,
+                });
+            }
         }
 
 

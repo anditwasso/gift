@@ -77,6 +77,7 @@ pub enum Instr {
 /// Positive weighted fuel cost per instruction (`>= 1` for every instruction).
 ///
 /// Aligned with `Gift23.fuelCost` and `Gift23.fuelCost_pos`.
+#[inline]
 pub const fn fuel_cost(i: &Instr) -> u64 {
     match i {
         Instr::LoadImm { .. } => 1,
@@ -198,7 +199,11 @@ pub fn encode_gfvm1(module: &Gfvm1Module) -> Result<Vec<u8>, VmError> {
     let instr_count =
         u32::try_from(module.instructions.len()).map_err(|_| VmError::InstructionCountOverflow)?;
 
-    let mut out = Vec::with_capacity(51 + module.instructions.len().saturating_mul(7));
+    let instr_bytes = module
+        .instructions
+        .iter()
+        .fold(0usize, |acc, instr| acc.saturating_add(encoded_instr_len(instr)));
+    let mut out = Vec::with_capacity(51usize.saturating_add(instr_bytes));
     out.extend_from_slice(GFVM1_MAGIC_BYTES);
     out.push(GFVM1_FORMAT_VERSION);
     match module.wcf_upper_bound {
@@ -289,6 +294,27 @@ pub fn decode_gfvm1(bytes: &[u8]) -> Result<Gfvm1Module, VmError> {
     Ok(Gfvm1Module::new(instructions, wcf_upper_bound))
 }
 
+#[inline]
+const fn encoded_instr_len(instr: &Instr) -> usize {
+    match *instr {
+        Instr::LoadImm { .. } => 19,
+        Instr::Mov { .. } | Instr::LoadMem { .. } | Instr::StoreMem { .. } | Instr::Jmp { .. } => 5,
+        Instr::Add { .. }
+        | Instr::Sub { .. }
+        | Instr::Mul { .. }
+        | Instr::Div { .. }
+        | Instr::Mod { .. }
+        | Instr::CmpLt { .. }
+        | Instr::CmpEq { .. }
+        | Instr::BitAnd { .. }
+        | Instr::BitOr { .. }
+        | Instr::BitXor { .. }
+        | Instr::BrZero { .. } => 7,
+        Instr::Ret { .. } => 3,
+    }
+}
+
+#[inline]
 fn encode_instr(instr: &Instr, out: &mut Vec<u8>) {
     match *instr {
         Instr::LoadImm { dst, val } => {
@@ -337,13 +363,15 @@ fn encode_instr(instr: &Instr, out: &mut Vec<u8>) {
     }
 }
 
+#[inline]
 fn encode_rrr(op: u8, dst: u16, r1: u16, r2: u16, out: &mut Vec<u8>) {
-    out.push(op);
-    out.extend_from_slice(&dst.to_be_bytes());
-    out.extend_from_slice(&r1.to_be_bytes());
-    out.extend_from_slice(&r2.to_be_bytes());
+    let d = dst.to_be_bytes();
+    let a = r1.to_be_bytes();
+    let b = r2.to_be_bytes();
+    out.extend_from_slice(&[op, d[0], d[1], a[0], a[1], b[0], b[1]]);
 }
 
+#[inline]
 fn decode_instr(cursor: &mut BinaryCursor<'_>) -> Result<Instr, VmError> {
     let op = cursor.read_u8()?;
     match op {
@@ -433,14 +461,17 @@ struct BinaryCursor<'a> {
 }
 
 impl<'a> BinaryCursor<'a> {
+    #[inline]
     fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, pos: 0 }
     }
 
+    #[inline]
     fn remaining(&self) -> usize {
         self.bytes.len().saturating_sub(self.pos)
     }
 
+    #[inline]
     fn read_exact(&mut self, len: usize) -> Result<&'a [u8], VmError> {
         let end = self.pos.checked_add(len).ok_or(VmError::UnexpectedEof)?;
         if end > self.bytes.len() {
@@ -451,10 +482,16 @@ impl<'a> BinaryCursor<'a> {
         Ok(slice)
     }
 
+    #[inline]
     fn read_u8(&mut self) -> Result<u8, VmError> {
-        Ok(self.read_exact(1)?[0])
+        let Some(&b) = self.bytes.get(self.pos) else {
+            return Err(VmError::UnexpectedEof);
+        };
+        self.pos += 1;
+        Ok(b)
     }
 
+    #[inline]
     fn read_u16_be(&mut self) -> Result<u16, VmError> {
         let arr: [u8; 2] = self
             .read_exact(2)?
@@ -463,6 +500,7 @@ impl<'a> BinaryCursor<'a> {
         Ok(u16::from_be_bytes(arr))
     }
 
+    #[inline]
     fn read_u32_be(&mut self) -> Result<u32, VmError> {
         let arr: [u8; 4] = self
             .read_exact(4)?
@@ -471,6 +509,7 @@ impl<'a> BinaryCursor<'a> {
         Ok(u32::from_be_bytes(arr))
     }
 
+    #[inline]
     fn read_u64_be(&mut self) -> Result<u64, VmError> {
         let arr: [u8; 8] = self
             .read_exact(8)?
@@ -479,6 +518,7 @@ impl<'a> BinaryCursor<'a> {
         Ok(u64::from_be_bytes(arr))
     }
 
+    #[inline]
     fn read_i128_be(&mut self) -> Result<i128, VmError> {
         let arr: [u8; 16] = self
             .read_exact(16)?
@@ -488,8 +528,9 @@ impl<'a> BinaryCursor<'a> {
     }
 }
 
-fn max_register_index(prog: &[Instr]) -> Option<u16> {
+fn scan_program_resources(prog: &[Instr]) -> (Option<u16>, bool) {
     let mut max_reg: Option<u16> = None;
+    let mut uses_mem = false;
     let mut record = |r: u16| {
         max_reg = Some(match max_reg {
             Some(cur) if cur >= r => cur,
@@ -518,10 +559,12 @@ fn max_register_index(prog: &[Instr]) -> Option<u16> {
                 record(r2);
             }
             Instr::LoadMem { dst, addr_reg } => {
+                uses_mem = true;
                 record(dst);
                 record(addr_reg);
             }
             Instr::StoreMem { addr_reg, src } => {
+                uses_mem = true;
                 record(addr_reg);
                 record(src);
             }
@@ -529,7 +572,7 @@ fn max_register_index(prog: &[Instr]) -> Option<u16> {
             Instr::BrZero { reg, .. } | Instr::Ret { reg } => record(reg),
         }
     }
-    max_reg
+    (max_reg, uses_mem)
 }
 
 #[inline]
@@ -558,6 +601,7 @@ fn write_reg(regs: &mut [Option<i128>], dst: u16, val: i128) {
 /// - Bounded linear memory (`Vec<i128>`) with explicit `VmOutcome::MemoryOutOfBounds` trap.
 /// - Strict fuel decrement (`>= 1`) on every executed instruction.
 /// - Guaranteed deterministic termination in `<= init_fuel` executed steps.
+#[inline]
 pub fn vm_run(prog: &[Instr], init_fuel: u64) -> (VmOutcome, u64) {
     vm_run_with_mem(prog, init_fuel, DEFAULT_VM_MEM_CELLS)
 }
@@ -566,9 +610,14 @@ pub fn vm_run(prog: &[Instr], init_fuel: u64) -> (VmOutcome, u64) {
 /// explicit bounded linear memory size (clamped to [`MAX_VM_MEM_CELLS`]).
 pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmOutcome, u64) {
     let mut pc: usize = 0;
-    let reg_file_len = max_register_index(prog).map_or(0, |r| usize::from(r) + 1);
+    let (max_reg, uses_mem) = scan_program_resources(prog);
+    let reg_file_len = max_reg.map_or(0, |r| usize::from(r) + 1);
     let mut regs: Vec<Option<i128>> = vec![None; reg_file_len];
-    let mut mem: Vec<i128> = vec![0; mem_cells.min(MAX_VM_MEM_CELLS)];
+    let mut mem: Vec<i128> = if uses_mem {
+        vec![0; mem_cells.min(MAX_VM_MEM_CELLS)]
+    } else {
+        Vec::new()
+    };
     let mut fuel: u64 = init_fuel;
     let mut steps: u64 = 0;
 
@@ -588,10 +637,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
         match *instr {
             Instr::LoadImm { dst, val } => {
                 write_reg(&mut regs, dst, val);
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::Mov { dst, src } => {
                 let v = match read_reg(&regs, src) {
@@ -599,10 +645,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     Err(trap) => return (trap, steps),
                 };
                 write_reg(&mut regs, dst, v);
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::Add { dst, r1, r2 } => {
                 let a = match read_reg(&regs, r1) {
@@ -617,10 +660,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     return (VmOutcome::ArithmeticOverflow, steps);
                 };
                 write_reg(&mut regs, dst, res);
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::Sub { dst, r1, r2 } => {
                 let a = match read_reg(&regs, r1) {
@@ -635,10 +675,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     return (VmOutcome::ArithmeticOverflow, steps);
                 };
                 write_reg(&mut regs, dst, res);
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::Mul { dst, r1, r2 } => {
                 let a = match read_reg(&regs, r1) {
@@ -653,10 +690,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     return (VmOutcome::ArithmeticOverflow, steps);
                 };
                 write_reg(&mut regs, dst, res);
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::Div { dst, r1, r2 } => {
                 let a = match read_reg(&regs, r1) {
@@ -674,10 +708,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     return (VmOutcome::ArithmeticOverflow, steps);
                 };
                 write_reg(&mut regs, dst, res);
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::Mod { dst, r1, r2 } => {
                 let a = match read_reg(&regs, r1) {
@@ -695,10 +726,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     return (VmOutcome::ArithmeticOverflow, steps);
                 };
                 write_reg(&mut regs, dst, res);
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::CmpLt { dst, r1, r2 } => {
                 let a = match read_reg(&regs, r1) {
@@ -710,10 +738,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     Err(trap) => return (trap, steps),
                 };
                 write_reg(&mut regs, dst, i128::from(a < b));
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::CmpEq { dst, r1, r2 } => {
                 let a = match read_reg(&regs, r1) {
@@ -725,10 +750,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     Err(trap) => return (trap, steps),
                 };
                 write_reg(&mut regs, dst, i128::from(a == b));
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::BitAnd { dst, r1, r2 } => {
                 let a = match read_reg(&regs, r1) {
@@ -740,10 +762,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     Err(trap) => return (trap, steps),
                 };
                 write_reg(&mut regs, dst, a & b);
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::BitOr { dst, r1, r2 } => {
                 let a = match read_reg(&regs, r1) {
@@ -755,10 +774,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     Err(trap) => return (trap, steps),
                 };
                 write_reg(&mut regs, dst, a | b);
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::BitXor { dst, r1, r2 } => {
                 let a = match read_reg(&regs, r1) {
@@ -770,10 +786,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     Err(trap) => return (trap, steps),
                 };
                 write_reg(&mut regs, dst, a ^ b);
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::LoadMem { dst, addr_reg } => {
                 let addr = match read_reg(&regs, addr_reg) {
@@ -787,10 +800,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     return (VmOutcome::MemoryOutOfBounds, steps);
                 };
                 write_reg(&mut regs, dst, val);
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::StoreMem { addr_reg, src } => {
                 let addr = match read_reg(&regs, addr_reg) {
@@ -808,10 +818,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     return (VmOutcome::MemoryOutOfBounds, steps);
                 };
                 *cell = val;
-                let Some(next_pc) = pc.checked_add(1) else {
-                    return (VmOutcome::PcOutOfBounds, steps);
-                };
-                pc = next_pc;
+                pc += 1;
             }
             Instr::Jmp { target } => {
                 let Ok(next_pc) = usize::try_from(target) else {
@@ -830,10 +837,7 @@ pub fn vm_run_with_mem(prog: &[Instr], init_fuel: u64, mem_cells: usize) -> (VmO
                     };
                     pc = next_pc;
                 } else {
-                    let Some(next_pc) = pc.checked_add(1) else {
-                        return (VmOutcome::PcOutOfBounds, steps);
-                    };
-                    pc = next_pc;
+                    pc += 1;
                 }
             }
             Instr::Ret { reg } => {
@@ -859,6 +863,7 @@ pub enum ArithExpr {
 
 /// Checked reference evaluator for `ArithExpr`, enforcing [`MAX_EXPR_DEPTH`] and
 /// returning `Err(VmError::ArithmeticOverflow)` on `i128` overflow.
+#[inline]
 pub fn eval_expr_checked(e: &ArithExpr) -> Result<i128, VmError> {
     eval_expr_checked_depth(e, 0)
 }
@@ -895,12 +900,14 @@ fn eval_expr_checked_depth(e: &ArithExpr, depth: usize) -> Result<i128, VmError>
 ///
 /// Returns `Result<i128, VmError>` with zero panics, enforcing [`MAX_EXPR_DEPTH`]
 /// and checked `i128` arithmetic.
+#[inline]
 pub fn eval_expr(e: &ArithExpr) -> Result<i128, VmError> {
     eval_expr_checked(e)
 }
 
 /// Static worst-case fuel upper bound `WCF_upper` for straight-line expression code
 /// (aligned with `Gift23.wcfUpper`), enforcing [`MAX_EXPR_DEPTH`].
+#[inline]
 pub fn wcf_upper(e: &ArithExpr) -> Result<u64, VmError> {
     wcf_upper_depth(e, 0)
 }
@@ -933,7 +940,8 @@ fn wcf_upper_depth(e: &ArithExpr, depth: usize) -> Result<u64, VmError> {
 /// Enforces [`MAX_EXPR_DEPTH`] and returns `Err(VmError::RegisterAllocationOverflow)`
 /// if register allocation would exceed `u16::MAX`.
 pub fn compile_expr(e: &ArithExpr, dst: u16) -> Result<Vec<Instr>, VmError> {
-    let mut out = Vec::new();
+    let init_cap = if matches!(e, ArithExpr::Lit(_)) { 1 } else { 16 };
+    let mut out = Vec::with_capacity(init_cap);
     compile_expr_into(e, dst, 0, &mut out)?;
     Ok(out)
 }

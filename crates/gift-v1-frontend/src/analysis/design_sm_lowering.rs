@@ -887,10 +887,10 @@ pub fn compile_design_to_rust_engine_with_pools(
         .collect();
 
     let mut effective_pools: Vec<Vec<String>> = conserved_pools.to_vec();
-    if effective_pools.is_empty()
-        && let Some((lhs_field, rhs_field)) = &spec.conserves_fields
-    {
-        effective_pools.push(vec![lhs_field.clone(), rhs_field.clone()]);
+    if effective_pools.is_empty() {
+        if let Some((lhs_field, rhs_field)) = &spec.conserves_fields {
+            effective_pools.push(vec![lhs_field.clone(), rhs_field.clone()]);
+        }
     }
 
     // 1. Live Wall 2 GFC1 v2 conservation verification across every conserved pool.

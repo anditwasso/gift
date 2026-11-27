@@ -553,6 +553,14 @@ impl<'a> Parser<'a> {
     }
 
 
+    fn prev_line(&self) -> u32 {
+        self.pos
+            .checked_sub(1)
+            .and_then(|idx| self.tokens.get(idx))
+            .map_or(0, |t| t.span.line)
+    }
+
+
     fn is_contextual(&self, kw: &str) -> bool {
         self.peek_kind() == TokenKind::Ident && self.peek().lexeme == kw
     }
@@ -824,28 +832,8 @@ impl<'a> Parser<'a> {
 
         match self.peek_kind() {
             TokenKind::LBrace => {
-                self.bump();
                 let mut fields = Vec::new();
-                while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
-                    let before = self.pos;
-                    let Some((fname, _)) = self.expect_ident("字段") else {
-                        break;
-                    };
-                    if self.expect_token(TokenKind::Colon, "`:`").is_none() {
-                        break;
-                    }
-                    let Some(ty) = self.parse_type() else {
-                        break;
-                    };
-                    fields.push((fname, format_cst_type(&ty)));
-                    if self.peek_kind() == TokenKind::Comma {
-                        self.bump();
-                    }
-                    if self.pos == before {
-                        break;
-                    }
-                }
-                let close = self.expect_token(TokenKind::RBrace, "`}`")?;
+                let close_span = self.parse_type_body_members(&mut fields)?;
                 Some(CstTypeDecl {
                     name,
                     type_params,
@@ -854,7 +842,7 @@ impl<'a> Parser<'a> {
                     variant_payloads: Vec::new(),
                     alias_target: None,
                     refinement: None,
-                    span: kw.span.merge(close.span),
+                    span: kw.span.merge(close_span),
                 })
             }
             TokenKind::LParen => {
@@ -871,6 +859,12 @@ impl<'a> Parser<'a> {
                     let Some(ty) = self.parse_type() else {
                         break;
                     };
+                    if self.peek_kind() == TokenKind::Eq {
+                        self.bump();
+                        if self.parse_expr().is_none() {
+                            break;
+                        }
+                    }
                     fields.push((fname, format_cst_type(&ty)));
                     if self.peek_kind() == TokenKind::Comma {
                         self.bump();
@@ -880,6 +874,10 @@ impl<'a> Parser<'a> {
                     }
                 }
                 let close = self.expect_token(TokenKind::RParen, "`)`")?;
+                let mut end_span = close.span;
+                if self.peek_kind() == TokenKind::LBrace {
+                    end_span = self.parse_type_body_members(&mut fields)?;
+                }
                 Some(CstTypeDecl {
                     name,
                     type_params,
@@ -888,18 +886,18 @@ impl<'a> Parser<'a> {
                     variant_payloads: Vec::new(),
                     alias_target: None,
                     refinement: None,
-                    span: kw.span.merge(close.span),
+                    span: kw.span.merge(end_span),
                 })
             }
             TokenKind::Eq => {
                 self.bump();
                 // 前导 `|` 的和类型枚举：`type E = | A | B`
-                if self.peek().lexeme == "|" {
+                if self.peek_kind() == TokenKind::Pipe {
                     let mut variants = Vec::new();
                     let mut variant_payloads = Vec::new();
                     let mut end_span = kw.span;
-                    while self.peek().lexeme == "|" || self.peek_kind() == TokenKind::Ident {
-                        if self.peek().lexeme == "|" {
+                    while self.peek_kind() == TokenKind::Pipe || self.peek_kind() == TokenKind::Ident {
+                        if self.peek_kind() == TokenKind::Pipe {
                             self.bump();
                         }
                         if self.peek_kind() == TokenKind::Ident {
@@ -952,7 +950,7 @@ impl<'a> Parser<'a> {
                         refinement,
                         span: kw.span.merge(end_span),
                     })
-                } else if self.peek().lexeme == "|"
+                } else if self.peek_kind() == TokenKind::Pipe
                     || self.peek_kind() == TokenKind::LParen
                     || self.peek_kind() == TokenKind::Ident
                 {
@@ -964,7 +962,7 @@ impl<'a> Parser<'a> {
                     }
                     let mut variants = vec![first_str];
                     loop {
-                        if self.peek().lexeme == "|" {
+                        if self.peek_kind() == TokenKind::Pipe {
                             self.bump();
                         }
                         if self.peek_kind() == TokenKind::Ident {
@@ -1021,6 +1019,70 @@ impl<'a> Parser<'a> {
                 None
             }
         }
+    }
+
+
+    /// 解析 `type Name { ... }` 或 `type Name(...) { ... }` 中的字段（含可选 `= 默认值`）、
+    /// 实体级不变式（`always`/`keep`/`never`）与方法（`fn`）。
+    fn parse_type_body_members(&mut self, fields: &mut Vec<(String, String)>) -> Option<Span> {
+        self.bump(); // `{`
+        while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
+            let before = self.pos;
+            match self.peek_kind() {
+                TokenKind::KwAlways | TokenKind::KwKeep | TokenKind::KwNever => {
+                    self.bump();
+                    let prev = self.in_header_expr;
+                    self.in_header_expr = true;
+                    let _ = self.parse_expr();
+                    self.in_header_expr = prev;
+                    if self.is_contextual("by") {
+                        self.bump();
+                        let _ = self.parse_dotted_path("证据路径");
+                    }
+                    if self.peek_kind() == TokenKind::LBrace {
+                        let _ = self.parse_block();
+                    }
+                    if self.is_contextual("by") {
+                        self.bump();
+                        let _ = self.parse_dotted_path("证据路径");
+                    }
+                }
+                TokenKind::KwFn => {
+                    let _ = self.parse_p1_fn_decl();
+                }
+                TokenKind::Comma | TokenKind::Semicolon => {
+                    self.bump();
+                }
+                _ => {
+                    let Some((fname, _)) = self.expect_ident("字段") else {
+                        break;
+                    };
+                    if self.expect_token(TokenKind::Colon, "`:`").is_none() {
+                        break;
+                    }
+                    let Some(ty) = self.parse_type() else {
+                        break;
+                    };
+                    if self.peek_kind() == TokenKind::Eq {
+                        self.bump();
+                        if self.parse_expr().is_none() {
+                            break;
+                        }
+                    }
+                    fields.push((fname, format_cst_type(&ty)));
+                    if self.peek_kind() == TokenKind::Comma
+                        || self.peek_kind() == TokenKind::Semicolon
+                    {
+                        self.bump();
+                    }
+                }
+            }
+            if self.pos == before {
+                break;
+            }
+        }
+        let close = self.expect_token(TokenKind::RBrace, "`}`")?;
+        Some(close.span)
     }
 
 
@@ -1148,6 +1210,7 @@ impl<'a> Parser<'a> {
     fn parse_field_list(&mut self, closing: TokenKind) -> Vec<FieldDecl> {
         let mut fields = Vec::new();
         while self.peek_kind() != closing && self.peek_kind() != TokenKind::Eof {
+            let before = self.pos;
             let Some((name, start)) = self.expect_ident("字段") else {
                 break;
             };
@@ -1157,11 +1220,23 @@ impl<'a> Parser<'a> {
             let Some(ty) = self.parse_type() else {
                 break;
             };
-            let span = start.merge(ty.span());
-            fields.push(FieldDecl { name, ty, span });
-            if self.peek_kind() == TokenKind::Comma {
+            let mut end_span = ty.span();
+            if self.peek_kind() == TokenKind::Eq {
                 self.bump();
-            } else {
+                if let Some(default_expr) = self.parse_expr() {
+                    end_span = default_expr.span();
+                } else {
+                    break;
+                }
+            }
+            let span = start.merge(end_span);
+            fields.push(FieldDecl { name, ty, span });
+            if self.peek_kind() == TokenKind::Comma || self.peek_kind() == TokenKind::Semicolon {
+                self.bump();
+            } else if closing != TokenKind::RBrace && self.peek_kind() != TokenKind::Ident {
+                break;
+            }
+            if self.pos == before {
                 break;
             }
         }
@@ -1322,7 +1397,16 @@ impl<'a> Parser<'a> {
             let Some(ty) = self.parse_type() else {
                 break;
             };
-            let span = start.merge(ty.span());
+            let mut end_span = ty.span();
+            if self.peek_kind() == TokenKind::Eq {
+                self.bump();
+                if let Some(default_expr) = self.parse_expr() {
+                    end_span = default_expr.span();
+                } else {
+                    break;
+                }
+            }
+            let span = start.merge(end_span);
             params.push(ParamDecl { name, ty, span });
             if self.peek_kind() == TokenKind::Comma {
                 self.bump();
@@ -1658,6 +1742,17 @@ impl<'a> Parser<'a> {
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
             let pattern = self.parse_pattern()?;
             let start = pattern.span();
+            while self.peek_kind() == TokenKind::Pipe {
+                self.bump();
+                let _ = self.parse_pattern()?;
+            }
+            if self.peek_kind() == TokenKind::KwWhen {
+                self.bump();
+                let prev = self.in_header_expr;
+                self.in_header_expr = true;
+                let _ = self.parse_expr()?;
+                self.in_header_expr = prev;
+            }
             self.expect_token(TokenKind::FatArrow, "`=>`")?;
             let (body, end) = if self.peek_kind() == TokenKind::LBrace {
                 let blk = self.parse_block()?;
@@ -2081,6 +2176,9 @@ impl<'a> Parser<'a> {
         loop {
             match self.peek_kind() {
                 TokenKind::Dot => {
+                    if self.peek().span.line > self.prev_line() {
+                        break;
+                    }
                     let dot_tok = self.bump();
                     if self.is_incomplete_dot_boundary(dot_tok.span) {
                         let span = expr.span().merge(dot_tok.span);
@@ -2160,7 +2258,20 @@ impl<'a> Parser<'a> {
         match self.peek_kind() {
             TokenKind::IntLit => {
                 let tok = self.bump();
-                Some(Expr::Literal(Literal::Int(tok.lexeme), tok.span))
+                let mut span = tok.span;
+                if self.peek_kind() == TokenKind::Ident
+                    && self.peek().span.start == tok.span.end
+                    && self
+                        .peek()
+                        .lexeme
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_uppercase())
+                {
+                    let unit_tok = self.bump();
+                    span = span.merge(unit_tok.span);
+                }
+                Some(Expr::Literal(Literal::Int(tok.lexeme), span))
             }
             TokenKind::FloatLit => {
                 let tok = self.bump();

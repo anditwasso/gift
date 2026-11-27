@@ -26,6 +26,7 @@ use gift_v1_frontend::vm_full_compiler::VmVal;
 use std::process::Command;
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate58_nested_generics_effect_rustc_ws_design_and_cross_crate_3engine() {
     // 1. Nested generic calls + generic records (`type Pair<A, B>`) + live rustc -O3 -D warnings
     let ng100 = run_nested_generics_and_records_oracle(0xD67_4E57_2026_0001, 100);
@@ -129,6 +130,7 @@ pub fn main() -> Int {
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate58_std_collections_security_ifc_and_live_24cli_perf_nostd() {
     // 1. 250-case `use std.*` & deterministic collection fuzzer + 25-case live rustc diff
     let col250 = run_collection_std_oracle(0xD67_C011_2026_0006, 250);

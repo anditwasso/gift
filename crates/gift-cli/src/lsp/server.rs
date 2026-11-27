@@ -1284,7 +1284,7 @@ impl LspServer {
                         references_provider: Some(OneOf::Left(true)),
                         rename_provider: Some(OneOf::Right(RenameOptions {
                             prepare_provider: Some(true),
-                            ..RenameOptions::default()
+                            work_done_progress_options: lsp_types::WorkDoneProgressOptions::default(),
                         })),
                         signature_help_provider: Some(SignatureHelpOptions {
                             trigger_characters: Some(vec!["(".to_string(), ",".to_string()]),
@@ -1833,23 +1833,36 @@ pub fn write_lsp_frame<W: Write>(writer: &mut W, payload: &str) -> io::Result<()
 
 fn parse_p1_diag_line(raw: &str) -> (String, String, usize, usize) {
     let trimmed = raw.trim();
+    let mut line = 0usize;
+    let mut col = 0usize;
     let (code, rest) = if let Some(after_open) = trimmed.strip_prefix('[') {
         if let Some((c, msg)) = after_open.split_once("] ") {
             (c.to_string(), msg.to_string())
         } else {
             ("E-P1-CHECK".to_string(), trimmed.to_string())
         }
-    } else if let Some((c, msg)) = trimmed.split_once(": ") {
-        if c.starts_with("E-") {
-            (c.to_string(), msg.to_string())
+    } else if let Some((head, msg)) = trimmed.split_once(": ") {
+        if head.starts_with("E-") {
+            // Support both `E-CODE:LINE:COL: msg` and `E-CODE: msg`.
+            let mut parts = head.split(':');
+            let raw_code = parts.next().unwrap_or(head);
+            if let (Some(l_str), Some(c_str), None) = (parts.next(), parts.next(), parts.next()) {
+                if let (Ok(l), Ok(c)) = (l_str.parse::<usize>(), c_str.parse::<usize>()) {
+                    line = l.saturating_sub(1);
+                    col = c.saturating_sub(1);
+                    (raw_code.to_string(), msg.to_string())
+                } else {
+                    (head.to_string(), msg.to_string())
+                }
+            } else {
+                (raw_code.to_string(), msg.to_string())
+            }
         } else {
             ("E-P1-CHECK".to_string(), trimmed.to_string())
         }
     } else {
         ("E-P1-CHECK".to_string(), trimmed.to_string())
     };
-    let mut line = 0usize;
-    let mut col = 0usize;
     if let Some(open_paren) = rest.rfind('(') {
         if let Some(inner) = rest[open_paren + 1..].strip_suffix(')') {
             if let Some((l_str, c_str)) = inner.split_once(':') {
@@ -1868,19 +1881,62 @@ fn parse_p1_diag_line(raw: &str) -> (String, String, usize, usize) {
 pub fn check_gift_document(src: &str) -> Vec<LspDiagnostic> {
     if crate::detect_surface(src) != crate::Surface::Legacy {
         let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
-        return match frontend.check_p1_end_to_end("<lsp>", src) {
+        let mut diags = match frontend.check_p1_end_to_end("<lsp>", src) {
             Ok(_) => Vec::new(),
             Err(errs) => {
-                let mut diags = Vec::with_capacity(errs.len());
+                let mut out = Vec::with_capacity(errs.len());
                 for err in errs {
                     let (code, msg, line, col) = parse_p1_diag_line(&err);
-                    push_unique_diag(&mut diags, LspDiagnostic::new(line, col, code, msg));
+                    push_unique_diag(&mut out, LspDiagnostic::new(line, col, code, msg));
                 }
-                diags
+                out
             }
         };
+        for diag in scan_lexical_surface_diagnostics(src) {
+            push_unique_diag(&mut diags, diag);
+        }
+        return diags;
     }
 
+    let mut diags = scan_lexical_surface_diagnostics(src);
+
+    // Wire directly to `gift_v1_frontend::parse` and `gift_v1_frontend::check_program`
+    // for full grammar, type, effect, and ownership diagnostics.
+    match gift_v1_frontend::parse(src) {
+        Ok(program) => {
+            if let Err(frontend_errs) = gift_v1_frontend::check_program(&program) {
+                for err in frontend_errs {
+                    push_unique_diag(
+                        &mut diags,
+                        LspDiagnostic::new(
+                            err.span.line.saturating_sub(1),
+                            err.span.col.saturating_sub(1),
+                            err.code,
+                            err.message,
+                        ),
+                    );
+                }
+            }
+        }
+        Err(err) => {
+            push_unique_diag(
+                &mut diags,
+                LspDiagnostic::new(
+                    err.span.line.saturating_sub(1),
+                    err.span.col.saturating_sub(1),
+                    err.code,
+                    err.message,
+                ),
+            );
+        }
+    }
+
+    diags
+}
+
+/// Deterministic surface lexical/structural scanner enforcing Gift v1/P-1 hard rules
+/// (`@` attributes, balanced `{}` braces, non-deterministic `HashMap`/`HashSet`, and day durations `1d`).
+fn scan_lexical_surface_diagnostics(src: &str) -> Vec<LspDiagnostic> {
     let mut diags = Vec::new();
     let mut brace_stack: Vec<(usize, usize)> = Vec::new();
 
@@ -2079,37 +2135,6 @@ pub fn check_gift_document(src: &str) -> Vec<LspDiagnostic> {
             "E-SYN-UNBALANCED-BRACE",
             "unclosed opening brace `{`",
         ));
-    }
-
-    // Wire directly to `gift_v1_frontend::parse` and `gift_v1_frontend::check_program`
-    // for full grammar, type, effect, and ownership diagnostics.
-    match gift_v1_frontend::parse(src) {
-        Ok(program) => {
-            if let Err(frontend_errs) = gift_v1_frontend::check_program(&program) {
-                for err in frontend_errs {
-                    push_unique_diag(
-                        &mut diags,
-                        LspDiagnostic::new(
-                            err.span.line.saturating_sub(1),
-                            err.span.col.saturating_sub(1),
-                            err.code,
-                            err.message,
-                        ),
-                    );
-                }
-            }
-        }
-        Err(err) => {
-            push_unique_diag(
-                &mut diags,
-                LspDiagnostic::new(
-                    err.span.line.saturating_sub(1),
-                    err.span.col.saturating_sub(1),
-                    err.code,
-                    err.message,
-                ),
-            );
-        }
     }
 
     diags

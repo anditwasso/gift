@@ -13,24 +13,30 @@ use std::fmt::{self, Write};
 
 /// Execution zone annotation carried by Gift HIR items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HirZone {
+pub enum LeanHirZone {
     ZoneA,
     ZoneB,
     ZoneC,
 }
 
+/// Compatibility alias preserving the legacy `v27_lean_exporter::HirZone` path.
+pub type HirZone = LeanHirZone;
+
 
 /// Core Gift HIR types supported by formal proof export.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HirType {
+pub enum LeanHirType {
     Bool,
     Int,
     Nat,
     Str,
-    Option(Box<HirType>),
-    BoundedVec { elem: Box<HirType>, cap: usize },
+    Option(Box<LeanHirType>),
+    BoundedVec { elem: Box<LeanHirType>, cap: usize },
     Named(String),
 }
+
+/// Compatibility alias preserving the legacy `v27_lean_exporter::HirType` path.
+pub type HirType = LeanHirType;
 
 
 /// Binary operators in Gift HIR expressions.
@@ -60,7 +66,7 @@ pub enum HirUnOp {
 
 /// Pure expression AST in Gift HIR (state invariants, guards, and updates).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HirExpr {
+pub enum LeanHirExpr {
     BoolLit(bool),
     IntLit(i64),
     NatLit(u64),
@@ -69,19 +75,22 @@ pub enum HirExpr {
     Param(String),
     UnOp {
         op: HirUnOp,
-        expr: Box<HirExpr>,
+        expr: Box<LeanHirExpr>,
     },
     BinOp {
         op: HirBinOp,
-        lhs: Box<HirExpr>,
-        rhs: Box<HirExpr>,
+        lhs: Box<LeanHirExpr>,
+        rhs: Box<LeanHirExpr>,
     },
     IfThenElse {
-        cond: Box<HirExpr>,
-        then_br: Box<HirExpr>,
-        else_br: Box<HirExpr>,
+        cond: Box<LeanHirExpr>,
+        then_br: Box<LeanHirExpr>,
+        else_br: Box<LeanHirExpr>,
     },
 }
+
+/// Compatibility alias preserving the legacy `v27_lean_exporter::HirExpr` path.
+pub type HirExpr = LeanHirExpr;
 
 
 /// State field declaration inside a Gift `design`.
@@ -95,10 +104,13 @@ pub struct HirStateField {
 
 /// Named safety invariant on a Gift `design`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HirInvariant {
+pub struct LeanHirInvariant {
     pub name: String,
-    pub predicate: HirExpr,
+    pub predicate: LeanHirExpr,
 }
+
+/// Compatibility alias preserving the legacy `v27_lean_exporter::HirInvariant` path.
+pub type HirInvariant = LeanHirInvariant;
 
 
 /// Event parameter.
@@ -122,21 +134,27 @@ pub struct HirTransition {
 
 /// A single Gift `design` lowered to HIR.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HirDesign {
+pub struct LeanHirDesign {
     pub name: String,
-    pub zone: HirZone,
+    pub zone: LeanHirZone,
     pub fields: Vec<HirStateField>,
-    pub invariants: Vec<HirInvariant>,
+    pub invariants: Vec<LeanHirInvariant>,
     pub transitions: Vec<HirTransition>,
 }
+
+/// Compatibility alias preserving the legacy `v27_lean_exporter::HirDesign` path.
+pub type HirDesign = LeanHirDesign;
 
 
 /// Top-level Gift HIR module.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HirModule {
+pub struct LeanHirModule {
     pub module_name: String,
-    pub designs: Vec<HirDesign>,
+    pub designs: Vec<LeanHirDesign>,
 }
+
+/// Compatibility alias preserving the legacy `v27_lean_exporter::HirModule` path.
+pub type HirModule = LeanHirModule;
 
 
 /// Proof emission strategy for generated preservation theorems.

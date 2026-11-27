@@ -3,7 +3,11 @@
 """Permanent SSOT and public-release hygiene checker for the Gift monorepo.
 
 Zero external dependencies (Python 3.11+ standard library only).
-Exits 0 if and only if all 15 checks pass; exits 1 otherwise.
+Exits 0 if and only if all 17 falsifiable checks pass; exits 1 otherwise.
+
+WS-43 Anti-Theatrical-Gate Contract:
+Every check (1..17) enforces a concrete, falsifiable failure mode with non-empty
+scan guards so that missing directories or skipped loops can never rubber-stamp PASS.
 """
 
 from __future__ import annotations
@@ -50,15 +54,11 @@ FINAL_SPEC_H2 = "## 知识图谱关联边"
 
 REQUIRED_AGENT_SKILLS: Tuple[str, ...] = (
     "gift-author",
-        "gift-compiler-tcb",
-        "gift-formal-proofs",
-        "gift-polyglot-migration",
-        "gift-ssot-docs",
-        "gift-release-audit",
-    
-    
-    
-    
+    "gift-compiler-tcb",
+    "gift-formal-proofs",
+    "gift-polyglot-migration",
+    "gift-ssot-docs",
+    "gift-release-audit",
 )
 
 RE_STALE_CRATE_COUNT = re.compile(r"\b12-?[Cc]rate")
@@ -208,6 +208,8 @@ def check_2_stale_crate_count_and_retired(root: Path) -> CheckResult:
                 violations.append(f"{rel}:{ln}: stale 12-crate -> {line.strip()[:100]}")
             if RE_RETIRED_CRATE.search(line) and not RE_RETIRED_ALLOW.search(line):
                 violations.append(f"{rel}:{ln}: active gift-author-kernel -> {line.strip()[:100]}")
+    if scanned == 0:
+        violations.append("no active .md files scanned (non-empty scan guard)")
     return CheckResult(2, name, not violations, f"{len(violations)} issues across {scanned} active .md files", violations)
 
 
@@ -215,6 +217,8 @@ def check_3_spec_h2_contract(root: Path) -> CheckResult:
     name = "Spec H2 Numbering & Trailing Graph-Edge Contract"
     spec_files = sorted((root / "docs" / "spec").glob("*.md"))
     violations: List[str] = []
+    if not spec_files:
+        violations.append("no spec .md files found under docs/spec/ (non-empty scan guard)")
     for md in spec_files:
         rel = to_posix(md, root)
         h2s = [(ln, line.strip()) for ln, line in iter_lines_outside_code_fences(read_text_safe(md)) if RE_H2.match(line)]
@@ -298,6 +302,8 @@ def check_5_zero_local_path_leaks(root: Path) -> CheckResult:
             m = RE_DRIVE_LEAK.search(line)
             if m:
                 violations.append(f"{rel}:{ln}: leaked local path '{m.group(1)}' -> {line.strip()[:90]}")
+    if scanned == 0:
+        violations.append("no files scanned for path leaks (non-empty scan guard)")
     return CheckResult(5, name, not violations, f"{len(violations)} leaks across {scanned} files", violations)
 
 
@@ -316,6 +322,8 @@ def check_6_public_grade_prose_guard(root: Path) -> CheckResult:
             for term, pat in pats:
                 if pat.search(prose_line):
                     violations.append(f"{rel}:{ln}: banned term '{term}' -> {line.strip()[:90]}")
+    if scanned == 0:
+        violations.append("no active .md files scanned (non-empty scan guard)")
     return CheckResult(6, name, not violations, f"{len(violations)} banned prose matches across {scanned} .md files", violations)
 
 
@@ -338,6 +346,8 @@ def check_7_zero_broken_internal_md_links(root: Path) -> CheckResult:
                 resolved = (root / unquote(target).lstrip("/")) if target.startswith("/") else (md.parent / unquote(target))
                 if not resolved.resolve().exists():
                     violations.append(f"{rel}:{ln}: broken link ({target})")
+    if checked == 0:
+        violations.append("no internal markdown links checked (non-empty scan guard)")
     return CheckResult(7, name, not violations, f"{checked} links checked, {len(violations)} broken", violations)
 
 
@@ -364,7 +374,7 @@ def check_9_zero_non_ascii_paths(root: Path) -> CheckResult:
             rel = os.path.relpath(os.path.join(dp, item), root)
             if not rel.isascii():
                 violations.append(f"non-ASCII path: {rel}")
-    return CheckResult(9, name, not violations, f"{total} paths checked, {len(violations)} non-ASCII", violations)
+    return CheckResult(9, name, not violations and total > 0, f"{total} paths checked, {len(violations)} non-ASCII", violations)
 
 
 def check_10_examples_tests_separation(root: Path) -> CheckResult:
@@ -719,6 +729,136 @@ def check_15_world_standard_public_hygiene_gate(root: Path) -> CheckResult:
     return CheckResult(15, name, not violations, summary, violations)
 
 
+# WS-39: Naming Hygiene & Anti-Legacy-Codename Ratchet
+RE_LEGACY_CODENAME_RS = re.compile(r"(v27_|v28_|p1_|gate\d+|omega)", re.IGNORECASE)
+LEGACY_CODENAME_RS_RATCHET_MAX = 77
+RE_VERSIONED_CRATE_NAME = re.compile(r"(?:^|[-_])v\d+(?:$|[-_])", re.IGNORECASE)
+LEGACY_VERSIONED_CRATE_ALLOWLIST: Set[str] = {"gift-v1-frontend"}
+
+
+def check_16_naming_hygiene_ratchet(root: Path) -> CheckResult:
+    name = "Naming Hygiene & Anti-Legacy-Codename Ratchet (WS-39)"
+    violations: List[str] = []
+    crates_dir = root / "crates"
+    total_rs = 0
+    legacy_rs: List[str] = []
+    new_versioned_crates: List[str] = []
+
+    if not crates_dir.is_dir():
+        violations.append("[16a] missing crates/ directory (non-empty scan guard)")
+    else:
+        for rs in sorted(crates_dir.rglob("*.rs")):
+            total_rs += 1
+            if RE_LEGACY_CODENAME_RS.search(rs.name):
+                legacy_rs.append(to_posix(rs, root))
+        if total_rs == 0:
+            violations.append("[16a] zero .rs files found under crates/ (non-empty scan guard)")
+        elif len(legacy_rs) > LEGACY_CODENAME_RS_RATCHET_MAX:
+            violations.append(
+                f"[16a] legacy codename .rs count {len(legacy_rs)} exceeds ratchet max "
+                f"{LEGACY_CODENAME_RS_RATCHET_MAX} (+{len(legacy_rs) - LEGACY_CODENAME_RS_RATCHET_MAX} new)"
+            )
+            for rel in legacy_rs:
+                violations.append(f"[16a] legacy codename file: {rel}")
+
+        crate_names: Set[str] = {d.name for d in crates_dir.iterdir() if d.is_dir()}
+        for member in parse_cargo_workspace_members(root / "Cargo.toml"):
+            crate_names.add(member.rsplit("/", 1)[-1])
+        for cname in sorted(crate_names):
+            if RE_VERSIONED_CRATE_NAME.search(cname) and cname not in LEGACY_VERSIONED_CRATE_ALLOWLIST:
+                new_versioned_crates.append(cname)
+                violations.append(f"[16b] forbidden versioned crate name: {cname}")
+
+    summary = (
+        f"legacy_rs={len(legacy_rs)}/{LEGACY_CODENAME_RS_RATCHET_MAX} (ratchet across {total_rs} .rs), "
+        f"new_versioned_crates={len(new_versioned_crates)}"
+    )
+    return CheckResult(16, name, not violations, summary, violations)
+
+
+# WS-41 & WS-42: Build Resource Budget & MSRV 1.85 Guard
+EXPECTED_MSRV = "1.85"
+RE_LET_CHAIN = re.compile(r"&&\s+let\s+")
+
+
+def _is_debug_disabled(val: object) -> bool:
+    if isinstance(val, bool):
+        return val is False
+    if isinstance(val, int):
+        return val == 0
+    if isinstance(val, str):
+        return val.strip().lower() in {"none", "false", "0"}
+    return False
+
+
+def check_17_build_resource_and_msrv_guard(root: Path) -> CheckResult:
+    name = "Build Resource Budget & MSRV 1.85 Guard (WS-41, WS-42)"
+    violations: List[str] = []
+    cargo_toml = root / "Cargo.toml"
+    msrv: Optional[str] = None
+    dev_debug: object = None
+    test_debug: object = None
+
+    if not cargo_toml.is_file():
+        violations.append("[17a] missing root Cargo.toml")
+    else:
+        cargo_text = read_text_safe(cargo_toml)
+        if tomllib is not None:
+            parsed = tomllib.loads(cargo_text)
+            msrv = parsed.get("workspace", {}).get("package", {}).get("rust-version")
+            profiles = parsed.get("profile", {})
+            dev_prof = profiles.get("dev")
+            test_prof = profiles.get("test")
+            if not isinstance(dev_prof, dict) or "debug" not in dev_prof:
+                violations.append("[17a] Cargo.toml missing [profile.dev] debug setting")
+            else:
+                dev_debug = dev_prof.get("debug")
+                if not _is_debug_disabled(dev_debug):
+                    violations.append(f"[17a] [profile.dev] debug must be 0/false/'none', got {dev_debug!r}")
+            if not isinstance(test_prof, dict) or "debug" not in test_prof:
+                violations.append("[17a] Cargo.toml missing [profile.test] debug setting")
+            else:
+                test_debug = test_prof.get("debug")
+                if not _is_debug_disabled(test_debug):
+                    violations.append(f"[17a] [profile.test] debug must be 0/false/'none', got {test_debug!r}")
+        else:
+            m_msrv = re.search(r'^\s*rust-version\s*=\s*"([^"]+)"', cargo_text, re.M)
+            msrv = m_msrv.group(1) if m_msrv else None
+            for prof in ("dev", "test"):
+                m_sec = re.search(rf"\[profile\.{prof}\](.*?)(?=\n\[|\Z)", cargo_text, re.S)
+                if not m_sec or not re.search(r'^\s*debug\s*=\s*(0|false|"none")\b', m_sec.group(1), re.M):
+                    violations.append(f"[17a] Cargo.toml [profile.{prof}] missing low-resource debug = 0/false")
+                else:
+                    if prof == "dev":
+                        dev_debug = m_sec.group(1)
+                    else:
+                        test_debug = m_sec.group(1)
+
+        if msrv != EXPECTED_MSRV:
+            violations.append(f"[17b] Cargo.toml [workspace.package].rust-version must be '{EXPECTED_MSRV}', got {msrv!r}")
+
+    # Scan production Rust sources under crates/*/src/**/*.rs for Rust 1.88+ let-chain (`&& let `)
+    scanned_rs = 0
+    let_chain_hits = 0
+    crates_dir = root / "crates"
+    for rs in sorted(crates_dir.glob("*/src/**/*.rs")):
+        scanned_rs += 1
+        rel = to_posix(rs, root)
+        for ln, line in enumerate(read_text_safe(rs).splitlines(), 1):
+            code_part = line.split("//", 1)[0]
+            if RE_LET_CHAIN.search(code_part):
+                let_chain_hits += 1
+                violations.append(f"[17b] MSRV 1.85 let-chain regression in {rel}:{ln} -> {line.strip()[:90]}")
+    if scanned_rs == 0:
+        violations.append("[17b] zero production .rs files scanned under crates/*/src/ (non-empty scan guard)")
+
+    summary = (
+        f"msrv={msrv or 'missing'}, dev.debug={dev_debug!r}, test.debug={test_debug!r}, "
+        f"let_chains={let_chain_hits} across {scanned_rs} prod src files"
+    )
+    return CheckResult(17, name, not violations, summary, violations)
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     checks = [
@@ -737,6 +877,8 @@ def main() -> int:
         check_13_module_hygiene_and_main_budget,
         check_14_lean_dag_and_docs_reachability,
         check_15_world_standard_public_hygiene_gate,
+        check_16_naming_hygiene_ratchet,
+        check_17_build_resource_and_msrv_guard,
     ]
     total_checks = len(checks)
     results = [fn(root) for fn in checks]

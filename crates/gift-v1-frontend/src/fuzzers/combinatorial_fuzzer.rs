@@ -2421,6 +2421,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn combinatorial_oracle_100_cases_zero_panics_and_zero_failures() {
         let report = run_combinatorial_oracle(0x2026_1125, 100);
         assert_eq!(report.total_cases, 100);
@@ -2435,6 +2436,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn combinatorial_oracle_500_cases_zero_panics_and_zero_failures() {
         let report = run_combinatorial_oracle(0x2026_1125, 500);
         assert_eq!(report.total_cases, 500);
@@ -2462,6 +2464,21 @@ mod tests {
     }
 
     #[test]
+    fn combinatorial_oracle_fast_smoke_10_cases_all_kinds() {
+        let report = run_combinatorial_oracle(0x2026_1125, 10);
+        assert_eq!(report.total_cases, 10);
+        assert_eq!(report.panics_caught, 0);
+        assert!(
+            report.failures.is_empty(),
+            "unexpected 10-case smoke oracle failures: {:?}",
+            report.failures
+        );
+        assert_eq!(report.valid_passed, 4);
+        assert_eq!(report.invalid_rejected_with_diag, 6);
+    }
+
+    #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn live_rustc_differential_batch_bit_exact_parity_with_gift_vm() {
         let report = run_live_rustc_differential_batch(0x2026_1125, 25);
         assert!(
@@ -2479,6 +2496,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn combinatorial_oracle_1000_cases_and_ergonomic_200_cases_zero_panics_and_zero_failures() {
         let report = run_combinatorial_oracle(0x2026_1125, 1000);
         assert_eq!(report.total_cases, 1000);
@@ -2505,6 +2523,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn design_and_borrow_oracle_100_cases_zero_panics_and_zero_failures() {
         let report = run_design_and_borrow_oracle(0xD65_DB01, 100);
         assert_eq!(report.total_cases, 100);
@@ -2519,6 +2538,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn phase_d_plus_2000_case_oracle_zero_panics_and_zero_failures() {
         let report = run_phase_d_plus_2000_case_oracle(0xD65_2000);
         assert_eq!(report.total_cases, 2_000);

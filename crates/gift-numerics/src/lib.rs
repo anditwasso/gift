@@ -55,6 +55,16 @@ impl std::error::Error for NumericError {}
 // 1. Exact Fixed-Point Decimal<const SCALE: u8>
 // ============================================================================
 
+const POW10_TABLE: [u128; 39] = {
+    let mut table = [1u128; 39];
+    let mut i = 1usize;
+    while i <= MAX_SCALE as usize {
+        table[i] = table[i - 1] * 10;
+        i += 1;
+    }
+    table
+};
+
 /// Computes `10^scale` as `u128`, rejecting scales greater than [`MAX_SCALE`].
 #[inline]
 pub const fn pow10_u128(scale: u8) -> Result<u128, NumericError> {
@@ -64,13 +74,7 @@ pub const fn pow10_u128(scale: u8) -> Result<u128, NumericError> {
             max_scale: MAX_SCALE,
         });
     }
-    let mut acc: u128 = 1;
-    let mut i: u8 = 0;
-    while i < scale {
-        acc *= 10;
-        i += 1;
-    }
-    Ok(acc)
+    Ok(POW10_TABLE[scale as usize])
 }
 
 #[inline]
@@ -95,6 +99,9 @@ const fn mul_u128_wide(a: u128, b: u128) -> (u128, u128) {
 const fn div_u256_by_u128(hi: u128, lo: u128, d: u128) -> Option<u128> {
     if d == 0 || hi >= d {
         return None;
+    }
+    if hi == 0 {
+        return Some(lo / d);
     }
     let mut rem = hi;
     let mut quot: u128 = 0;
@@ -230,6 +237,9 @@ impl<const SCALE: u8> Decimal<SCALE> {
             Ok(v) => v,
             Err(e) => return Err(e),
         };
+        if self.mantissa == 0 || rhs.mantissa == 0 {
+            return Ok(Self { mantissa: 0 });
+        }
         let neg = (self.mantissa < 0) ^ (rhs.mantissa < 0);
         let (hi, lo) = mul_u128_wide(self.mantissa.unsigned_abs(), rhs.mantissa.unsigned_abs());
         let Some(mag) = div_u256_by_u128(hi, lo, scale_factor) else {
@@ -251,6 +261,9 @@ impl<const SCALE: u8> Decimal<SCALE> {
         };
         if rhs.mantissa == 0 {
             return Err(NumericError::DivisionByZero);
+        }
+        if self.mantissa == 0 {
+            return Ok(Self { mantissa: 0 });
         }
         let neg = (self.mantissa < 0) ^ (rhs.mantissa < 0);
         let (hi, lo) = mul_u128_wide(self.mantissa.unsigned_abs(), scale_factor);
@@ -295,22 +308,41 @@ pub const fn transfer_double_entry<const S: u8>(
 
 impl<const SCALE: u8> fmt::Display for Decimal<SCALE> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        const ZEROS: &str = "0000000000000000000000000000000000000000";
         if SCALE == 0 {
             return write!(f, "{}", self.mantissa);
         }
         let neg = self.mantissa < 0;
         let abs = self.mantissa.unsigned_abs();
         let scale_usize = usize::from(SCALE);
-        let digits = abs.to_string();
+        let mut buf = [b'0'; 39];
+        let mut pos = buf.len();
+        let mut n = abs;
+        if n == 0 {
+            pos -= 1;
+            buf[pos] = b'0';
+        } else {
+            while n > 0 {
+                pos -= 1;
+                buf[pos] = b'0' + (n % 10) as u8;
+                n /= 10;
+            }
+        }
+        let Ok(digits) = std::str::from_utf8(&buf[pos..]) else {
+            return Err(fmt::Error);
+        };
         if neg {
             f.write_str("-")?;
         }
         if digits.len() <= scale_usize {
             f.write_str("0.")?;
-            for _ in 0..(scale_usize - digits.len()) {
-                f.write_str("0")?;
+            let mut remaining = scale_usize - digits.len();
+            while remaining > 0 {
+                let chunk = remaining.min(ZEROS.len());
+                f.write_str(&ZEROS[..chunk])?;
+                remaining -= chunk;
             }
-            f.write_str(&digits)
+            f.write_str(digits)
         } else {
             let split = digits.len() - scale_usize;
             f.write_str(&digits[..split])?;
@@ -398,18 +430,15 @@ impl TotalF64Bits {
     ///   monotonically into `[0x8000_..., 0xfff8_...]`.
     #[inline]
     pub const fn order_key(self) -> u64 {
-        if (self.0 & SIGN_MASK) != 0 {
-            !self.0
-        } else {
-            self.0 ^ SIGN_MASK
-        }
+        let mask = ((self.0 as i64) >> 63) as u64;
+        self.0 ^ (mask | SIGN_MASK)
     }
 }
 
 impl PartialEq for TotalF64Bits {
     #[inline]
     fn eq(&self, other: &Self) -> bool {
-        self.order_key() == other.order_key()
+        self.0 == other.0
     }
 }
 

@@ -1466,8 +1466,8 @@ mod tests {
             name: "TieBreak".to_string(),
             fields: vec![
                 field("zeta", Type::Bool),
-                field("alpha", Type::Named("U8".to_string())),
                 field("mid", Type::Named("I32".to_string())),
+                field("alpha", Type::Named("U8".to_string())),
             ],
             span: Span::zero(),
         });

@@ -1423,8 +1423,7 @@ fn emit_port_trait_defs_and_impls(
                     out.push_str("        self.health_check()?;
 ");
                     if !is_no_std && !is_dst {
-                        out.push_str("        if self.zone == "ZoneC" {
-");
+                        out.push_str("        if self.zone == \"ZoneC\" {\n");
                         out.push_str("            let _endpoint = self.resolve_endpoint()?;
 ");
                         out.push_str("        }
@@ -1432,13 +1431,11 @@ fn emit_port_trait_defs_and_impls(
                     }
                     out.push_str("        if payload.is_empty() {
 ");
-                    out.push_str("            return Err("empty port invocation payload");
-");
+                    out.push_str("            return Err(\"empty port invocation payload\");\n");
                     out.push_str("        }
 ");
                     out.push_str(&format!(
-                        "        Ok("{}::{}")
-",
+                        "        Ok(\"{}::{}\")\n",
                         spec.capability, method
                     ));
                     out.push_str("    }
@@ -1527,22 +1524,17 @@ fn render_host_bind_rs(
         out.push_str("#![no_std]
 ");
     }
-    out.push('
-');
+    out.push('\n');
     out.push_str(&format!(
-        "pub const PACKAGE_NAME: &str = "{}";
-",
+        "pub const PACKAGE_NAME: &str = \"{}\";\n",
         manifest.package_name
     ));
     out.push_str(&format!(
-        "pub const PACKAGE_VERSION: &str = "{}";
-",
+        "pub const PACKAGE_VERSION: &str = \"{}\";\n",
         manifest.version
     ));
     out.push_str(&format!(
-        "pub const TARGET_PROFILE: &str = "{}";
-
-",
+        "pub const TARGET_PROFILE: &str = \"{}\";\n\n",
         manifest.profile.as_str()
     ));
 
@@ -1642,12 +1634,10 @@ fn render_host_bind_rs(
 ");
         out.push_str("        if self.draining {
 ");
-        out.push_str("            Err("adapter is draining")
-");
+        out.push_str("            Err(\"adapter is draining\")\n");
         out.push_str("        } else if self.port_name.is_empty() || self.capability.is_empty() {
 ");
-        out.push_str("            Err("adapter metadata uninitialized")
-");
+        out.push_str("            Err(\"adapter metadata uninitialized\")\n");
         out.push_str("        } else {
 ");
         out.push_str("            Ok(())
@@ -1728,8 +1718,7 @@ fn render_host_bind_rs(
 ");
                     out.push_str("            Some(endpoint) if !endpoint.is_empty() => Ok(endpoint),
 ");
-                    out.push_str("            _ => Err("endpoint_env_var not bound"),
-");
+                    out.push_str("            _ => Err(\"endpoint_env_var not bound\"),\n");
                     out.push_str("        }
 ");
                     out.push_str("    }
@@ -1753,8 +1742,7 @@ fn render_host_bind_rs(
 ");
                     out.push_str("                self.resolved_endpoint = None;
 ");
-                    out.push_str("                Err("endpoint_env_var not bound")
-");
+                    out.push_str("                Err(\"endpoint_env_var not bound\")\n");
                     out.push_str("            }
 ");
                     out.push_str("        }
@@ -1789,17 +1777,13 @@ fn render_host_bind_rs(
 ");
                 out.push_str("        if self.draining {
 ");
-                out.push_str("            Err("adapter is draining")
-");
+                out.push_str("            Err(\"adapter is draining\")\n");
                 out.push_str("        } else if self.port_name.is_empty() || self.adapter_crate.is_empty() {
 ");
-                out.push_str("            Err("adapter configuration invalid")
-");
+                out.push_str("            Err(\"adapter configuration invalid\")\n");
                 if !is_no_std {
-                    out.push_str("        } else if self.zone == "ZoneC" && self.resolve_endpoint().is_err() {
-");
-                    out.push_str("            Err("endpoint_env_var not bound")
-");
+                    out.push_str("        } else if self.zone == \"ZoneC\" && self.resolve_endpoint().is_err() {\n");
+                    out.push_str("            Err(\"endpoint_env_var not bound\")\n");
                 }
                 out.push_str("        } else {
 ");
@@ -1851,8 +1835,7 @@ fn render_host_bind_rs(
             binding.adapter_type.as_str()
         };
         out.push_str(&format!(
-            "    ("{}", "{}", "{}"),
-",
+            "    (\"{}\", \"{}\", \"{}\"),\n",
             port_name, binding.capability, resolved_adapter
         ));
     }
@@ -1907,8 +1890,7 @@ fn render_host_bind_rs(
             let max_retries = default_adapter_max_retries(binding.zone, &binding.capability);
             let env_var = default_endpoint_env_var(port_name);
             out.push_str(&format!(
-                "            {}: SimHostAdapter::new(seed, "{}", "{}", "{}", {}, {}, "{}"),
-",
+                "            {}: SimHostAdapter::new(seed, \"{}\", \"{}\", \"{}\", {}, {}, \"{}\"),\n",
                 field_ident,
                 port_name,
                 binding.capability,
@@ -1936,8 +1918,7 @@ fn render_host_bind_rs(
             let max_retries = default_adapter_max_retries(binding.zone, &binding.capability);
             let env_var = default_endpoint_env_var(port_name);
             out.push_str(&format!(
-                "            {}: {} {{ port_name: "{}", capability: "{}", adapter_crate: "{}", zone: "{}", timeout_ms: {}, max_retries: {}, draining: false, endpoint_env_var: "{}" }},
-",
+                "            {}: {} {{ port_name: \"{}\", capability: \"{}\", adapter_crate: \"{}\", zone: \"{}\", timeout_ms: {}, max_retries: {}, draining: false, endpoint_env_var: \"{}\" }},\n",
                 field_ident,
                 binding.adapter_type,
                 port_name,
@@ -1967,8 +1948,7 @@ fn render_host_bind_rs(
             let max_retries = default_adapter_max_retries(binding.zone, &binding.capability);
             let env_var = default_endpoint_env_var(port_name);
             out.push_str(&format!(
-                "            {}: {} {{ port_name: "{}", capability: "{}", adapter_crate: "{}", zone: "{}", timeout_ms: {}, max_retries: {}, draining: false, endpoint_env_var: "{}", resolved_endpoint: std::env::var("{}").ok() }},
-",
+                "            {}: {} {{ port_name: \"{}\", capability: \"{}\", adapter_crate: \"{}\", zone: \"{}\", timeout_ms: {}, max_retries: {}, draining: false, endpoint_env_var: \"{}\", resolved_endpoint: std::env::var(\"{}\").ok() }},\n",
                 field_ident,
                 binding.adapter_type,
                 port_name,
@@ -2487,8 +2467,8 @@ mod tests {
         let root = generate_hidden_cargo_workspace(&manifest, &required).unwrap();
         let src = &root.host_bind_rs;
 
-        assert!(src.contains("std::env::var("GIFT_PORT_STD_HTTP_ENDPOINT").ok()"));
-        assert!(src.contains("std::env::var("GIFT_PORT_STD_DB_ENDPOINT").ok()"));
+        assert!(src.contains("std::env::var(\"GIFT_PORT_STD_HTTP_ENDPOINT\").ok()"));
+        assert!(src.contains("std::env::var(\"GIFT_PORT_STD_DB_ENDPOINT\").ok()"));
         assert!(src.contains("std::env::var(self.endpoint_env_var)"));
         assert!(src.contains("pub fn bind_from_env() -> Result<Self, &'static str>"));
         assert!(src.contains("pub fn resolve_endpoint(&self) -> Result<&str, &'static str>"));

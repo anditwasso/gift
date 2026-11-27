@@ -19,10 +19,17 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: 1
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_INCREMENTAL: 0
 
 jobs:
+  # =========================================================================
+  # Fast Gate (WS-40 / WS-42 / WS-43): Core Preflight + Fast Workspace Tier
+  # =========================================================================
   ssot-and-p1-static-gates:
-    name: Fast SSOT, Grammar, Pareto & P1 Static Gates
+    name: "Fast Gate: Core Preflight & Manifest"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -36,14 +43,14 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Run unified preflight static gates (core + legacy audits)
-        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/preflight.py --all
+      - name: Run unified preflight core hard gates (WS-40 / WS-43)
+        run: python3 -B scripts/preflight.py
 
       - name: Validate Gift-Eval-50 manifest JSON and 50-task completeness
         shell: bash
         run: |
           set -euo pipefail
-          python3 - << 'EOF'
+          python3 -B - << 'EOF'
           import json
           from collections import Counter
           from pathlib import Path
@@ -90,7 +97,7 @@ jobs:
           EOF
 
   rust-workspace:
-    name: Pure Rust 2024 Workspace, Wasm (<16KiB) & SSOT (${{ matrix.os }})
+    name: "Fast Gate: Rust Workspace Fast Tests, Wasm (<16KiB) & SSOT (${{ matrix.os }})"
     needs: ssot-and-p1-static-gates
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -134,7 +141,7 @@ jobs:
       - name: Check all workspace targets cleanly
         run: cargo check --workspace --all-targets --locked
 
-      - name: Run full workspace test suite (11 crates)
+      - name: Run fast workspace test tier (excludes #[ignore] slow tests)
         run: cargo test --workspace --locked
 
       - name: Static check fuzz/ targets
@@ -150,7 +157,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build -p gift-client-wasm --target wasm32-unknown-unknown --profile gift-wasm-client --locked
+          env -u RUSTFLAGS cargo build -p gift-client-wasm --target wasm32-unknown-unknown --profile gift-wasm-client --locked
           wasm_path="target/wasm32-unknown-unknown/gift-wasm-client/gift_client_wasm.wasm"
           test -f "$wasm_path"
           size_bytes=$(wc -c < "$wasm_path" | tr -d '[:space:]')
@@ -166,6 +173,33 @@ jobs:
           cargo run -p gift-cli --bin giftc --locked -- docs-sync . --out docs/generated
           cargo run -p gift-cli --bin giftc --locked -- docs-sync --verify-ssot .
           git diff --exit-code docs/generated
+
+  # =========================================================================
+  # Slow/Full Gate (WS-40): Heavy rustc E2E & Fuzzer (--ignored) Tier
+  # =========================================================================
+  rust-slow-full-gate:
+    name: "Slow/Full Gate: Heavy rustc E2E & Fuzzer Suite (--ignored)"
+    needs: rust-workspace
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.85.0
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "1.85.0"
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: ubuntu-24.04-slow
+
+      - name: Run slow/full ignored workspace tests (spawn rustc E2E & heavy fuzzers)
+        run: cargo test --workspace --locked -- --ignored
 
   security-and-license-audit:
     name: Security (cargo-audit) & License Compliance (REUSE)

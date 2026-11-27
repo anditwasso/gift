@@ -1,12 +1,12 @@
 ---
 name: gift-polyglot-migration
-description: 在 Gift 单仓中将外部多语言仓库（Rust、Go、TypeScript、Python、C/C++）渐进迁移至 Gift P-1 表层语法时加载本技能；覆盖 lift-repo、compare-repo、remap-trace、holes-triage、sync-upstream 五大工作流、诚实边界声明、decide("LIFT-HOLE ...") / decide("INCIDENT-...") 分批收敛闭环与影子差分对拍。严禁用于从零编写原生 Gift 代码、修改编译器内核、编写 Lean 4 证明或执行发布审计打包。
+description: 在 Gift 单仓中将外部多语言仓库（Rust、Go、TypeScript、Python、C/C++）渐进迁移至 Gift P-1 表层语法时加载本技能；覆盖 lift-repo、compare-repo、remap-trace、holes-triage、sync-upstream 五大工作流、诚实边界声明、decide("LIFT-HOLE ...") / decide("INCIDENT-...") 分批收敛闭环、影子差分对拍及 WS-01..WS-43 工程硬红线。严禁用于从零编写原生 Gift 代码、修改编译器内核、编写 Lean 4 证明或执行发布审计打包。
 compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkout. Do not invoke cargo, rustc, lean, or lake.
 ---
 
 # Gift 跨语言存量仓库迁移与语义提升工作流
 
-本技能指导 AI 代理与工程师以**诚实边界、零静默丢弃、分批可审计收敛**的方式，将外部存量 Rust、Go、TypeScript、Python 或 C/C++ 代码库渐进迁移至 Gift P-1 22 词表层语法。文中「必须（MUST）」「严禁（MUST NOT）」「应当（SHOULD）」按 RFC 2119 解释，规范锚点为 [`docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](../../../docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md)（`SPEC-LIFT-01`）、[`docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../../../docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）与 [`docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../../../docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md)（`R-FORMAL-06`）。
+本技能指导 AI 代理与工程师以**诚实边界、零静默丢弃、分批可审计收敛**的方式，将外部存量 Rust、Go、TypeScript、Python 或 C/C++ 代码库渐进迁移至 Gift P-1 22 词表层语法，并全程遵守 **43 项工程合规标准（`WS-01..WS-43`）**。文中「必须（MUST）」「严禁（MUST NOT）」「应当（SHOULD）」按 RFC 2119 解释，规范锚点为 [`docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](../../../docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md)（`SPEC-LIFT-01`）、[`docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](../../../docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）、[`docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../../../docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)（`WS-01..WS-43`）与 [`docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../../../docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md)（`R-FORMAL-06`）。
 
 ## 1. 适用范围与负向排除
 
@@ -24,7 +24,7 @@ compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkou
 - **修订 `docs/spec/`、`docs/adr/` 或同步 SSOT 指标**：应使用 `gift-ssot-docs`。
 - **执行发版预检、SPDX 审计或双版本 ZIP 打包**：应使用 `gift-release-audit`。
 
-## 2. 诚实边界声明与四层能力矩阵（Tier 0–Tier 3）
+## 2. 诚实边界声明、四层能力矩阵（Tier 0–Tier 3）与 `WS-01..WS-43` 硬红线
 
 执行任何跨语言迁移前，必须向调用方与审计记录明确以下不可逾越的物理与数学边界：
 
@@ -38,6 +38,13 @@ compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkou
 4. **不可信仓库零代码执行安全契约（CWE-22 / `O_NOFOLLOW` / DoS）**：
    - 严禁执行目标仓库的 `build.rs`、过程宏、`setup.py`、`postinstall` 或任意外部构建脚本。
    - 严格拒绝含 `..`、`\`、`\0`、前导 `/` 或驱动器前缀的路径；跳过符号链接与非普通文件；遵守默认资源配额（最大目录深度 `32` 层、单文件 `4 MiB`、仓库总字节 `256 MiB`、最多 `50,000` 文件、前 `8 KiB` 二进制嗅探）。
+
+### 2.1 迁移工程硬红线（`WS-39..WS-43`，纳入 `WS-01..WS-43`）
+- **`WS-39`（源码与测试命名卫生棘轮）**：提升产出的 `.gift` 文件、测试固件与锁文件条目严禁新增 `v27_`/`v28_`/`p1_`/`gate\d+`/`omega` 或版本/波次前后缀。
+- **`WS-40`（测试分层 SLA）**：离线分诊脚本（`scripts/triage_lift_holes.py`）与默认核心硬门禁（`scripts/preflight.py`）须保持秒级反馈；重型 `rustc` 编译对拍、大语料影子测试与 fuzzer 隔离至 `#[ignore = "slow: ..."]` 专项轨道。
+- **`WS-41`（严格 MSRV Rust 1.85 与零编译告警）**：迁移产出的 Rust-0 候选及对拍测试须严格兼容 Rust `1.85`（严禁 `&& let` 链），并在宿主 CI 通过 `cargo clippy --workspace --all-targets --locked -- -D warnings` 零告警。
+- **`WS-42`（容器与 CI 低资源构建预算）**：受限宿主机/CI 运行 `giftc` 或 Rust 影子对拍时须隔离 `CARGO_TARGET_DIR`、保持 `debug = 0` 与 `CARGO_INCREMENTAL=0` 并采用单线程安全跑法（`just test-serial` 或 `CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=1`）；离线沙盒内严禁调用 `cargo`/`rustc`/`lean`/`lake`，Python 脚本强制 `PYTHONDONTWRITEBYTECODE=1`。
+- **`WS-43`（零垃圾测试与零表演式门禁铁律）**：严禁空断言、盲 `.is_err()`/纯 `.contains()` 影子语料、橡皮图章门禁或未实效占位证明；每个差分用例必须验证可证伪的输入/输出等价性或规范缺陷捕获。
 
 ## 3. 五大跨语言迁移 CLI 工作流
 
@@ -100,4 +107,5 @@ giftc sync-upstream <sync_manifest_json> --out-lock <gift-lift.lock.json> --json
 - **单行注释误报**：扫描 `.gift` 源码时必须先剥离字符串字面量外的 `//` 注释，避免注释示例中的 `decide("LIFT-HOLE ...")` 污染待收敛批次。
 - **词边界分区分类**：Zone B/C 信号词（如 `ub`/`io`/`db`）必须使用 `\b` 词边界正则匹配，避免 `public`/`function`/`feedback` 产生误判。
 - **Stage 4 事故空洞**：运行态 `giftc feedback-ingest` 回写的 `decide("INCIDENT-...")` 同样将模块锁定为 `Draft`，必须与 `LIFT-HOLE` 一并分诊收敛。
-- **禁止执行编译与证明工具**：在受限沙盒中严禁调用 `cargo`、`rustc`、`lean`、`lake` 或目标仓库中的任何构建脚本。
+- **命名卫生与零垃圾对拍（`WS-39` / `WS-43`）**：禁止为提升模块或对拍测试添加 `v27_`/`v28_`/`p1_`/`gate\d+`/`omega` 前缀，禁止空断言或形式化过关语料。
+- **禁止执行编译与证明工具（`WS-42`）**：在受限沙盒中严禁调用 `cargo`、`rustc`、`lean`、`lake` 或目标仓库中的任何构建脚本；运行 Python 脚本强制前缀 `PYTHONDONTWRITEBYTECODE=1`。

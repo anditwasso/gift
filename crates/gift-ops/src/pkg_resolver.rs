@@ -1099,19 +1099,20 @@ impl PubGrubResolver {
         if enable_major_split
             && self.policy.allow_major_split.contains(dep_name)
             && !req.is_empty()
-            && let Some(ver_map) = registry.version_map(dep_name)
         {
-            let matching_majors: BTreeSet<u64> = ver_map
-                .range(req.bound_range())
-                .map(|(v, _)| v.major)
-                .collect();
-            if matching_majors.len() == 1
-                && let Some(&major) = matching_majors.iter().next()
-            {
-                return SlotKey {
-                    package: dep_name.to_string(),
-                    major_slot: Some(major),
-                };
+            if let Some(ver_map) = registry.version_map(dep_name) {
+                let matching_majors: BTreeSet<u64> = ver_map
+                    .range(req.bound_range())
+                    .map(|(v, _)| v.major)
+                    .collect();
+                if matching_majors.len() == 1 {
+                    if let Some(&major) = matching_majors.iter().next() {
+                        return SlotKey {
+                            package: dep_name.to_string(),
+                            major_slot: Some(major),
+                        };
+                    }
+                }
             }
         }
         SlotKey {
@@ -1254,26 +1255,26 @@ impl PubGrubResolver {
                 let mut candidates = Vec::new();
                 let mut blocking_clause_ids = BTreeSet::new();
 
-                if !combined.is_empty()
-                    && let Some(ver_map) = registry.version_map(&slot.package)
-                {
-                    for (ver, _) in ver_map.range(combined.bound_range()) {
-                        if let Some(m) = slot.major_slot
-                            && ver.major != m
-                        {
-                            continue;
+                if !combined.is_empty() {
+                    if let Some(ver_map) = registry.version_map(&slot.package) {
+                        for (ver, _) in ver_map.range(combined.bound_range()) {
+                            if let Some(m) = slot.major_slot {
+                                if ver.major != m {
+                                    continue;
+                                }
+                            }
+                            if let Some(cid) = find_blocking_clause(
+                                slot,
+                                ver,
+                                &assigned_by_label,
+                                &learned_clauses,
+                                &clauses_by_assignment,
+                            ) {
+                                blocking_clause_ids.insert(cid);
+                                continue;
+                            }
+                            candidates.push(ver.clone());
                         }
-                        if let Some(cid) = find_blocking_clause(
-                            slot,
-                            ver,
-                            &assigned_by_label,
-                            &learned_clauses,
-                            &clauses_by_assignment,
-                        ) {
-                            blocking_clause_ids.insert(cid);
-                            continue;
-                        }
-                        candidates.push(ver.clone());
                     }
                 }
 
@@ -1325,12 +1326,12 @@ impl PubGrubResolver {
             }
             let target_label = target_slot.label();
             for cid in blocking_clause_ids {
-                if let Some(&clause_idx) = clause_index_by_id.get(&cid)
-                    && let Some(clause) = learned_clauses.get(clause_idx)
-                {
-                    for (k, v) in &clause.forbidden_assignments {
-                        if k != &target_label {
-                            forbidden.insert(k.clone(), v.clone());
+                if let Some(&clause_idx) = clause_index_by_id.get(&cid) {
+                    if let Some(clause) = learned_clauses.get(clause_idx) {
+                        for (k, v) in &clause.forbidden_assignments {
+                            if k != &target_label {
+                                forbidden.insert(k.clone(), v.clone());
+                            }
                         }
                     }
                 }

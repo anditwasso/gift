@@ -31,6 +31,7 @@ fn workspace_corpus_is_deterministic_with_60_40_split_and_multi_file_dags() {
 }
 
 #[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn workspace_oracle_150_workspaces_zero_panics_and_zero_failures() {
     let report = run_workspace_combinatorial_oracle(0x2026_1125, 150);
     assert_eq!(report.total_workspaces, 150);
@@ -76,6 +77,7 @@ fn invalid_workspace_categories_emit_proof_grade_diagnostics() {
 }
 
 #[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn workspace_live_rustc_differential_batch_15_bit_exact_parity() {
     let report = run_workspace_live_rustc_differential_batch(0x2026_1125, 15);
     assert!(
@@ -93,6 +95,7 @@ fn workspace_live_rustc_differential_batch_15_bit_exact_parity() {
 }
 
 #[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn diamond_workspace_case_5_module_dag_and_live_rustc_o3_parity() {
     let c1 = generate_diamond_workspace_case(0xD1A0_0001);
     let c2 = generate_diamond_workspace_case(0xD1A0_0001);
@@ -220,6 +223,7 @@ fn diamond_workspace_case_5_module_dag_and_live_rustc_o3_parity() {
 }
 
 #[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn incremental_diamond_workspace_fuzzer_40_sequences_verified() {
     let report = run_incremental_diamond_workspace_fuzzer(0xD66_5501, 40);
     assert_eq!(report.sequences_tested, 40);
@@ -310,6 +314,7 @@ fn stateful_design_workspace_corpus_is_deterministic_with_3_to_4_module_dags() {
 }
 
 #[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn stateful_design_workspace_oracle_100_workspaces_zero_panics_and_zero_failures() {
     let report = run_stateful_design_workspace_oracle(0xD67_D501, 100);
     assert_eq!(report.total_workspaces, 100);
@@ -384,6 +389,7 @@ fn cross_module_generics_workspace_corpus_is_deterministic_and_normalizer_idempo
 }
 
 #[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn cross_module_generics_workspace_oracle_80_workspaces_zero_panics_and_zero_failures() {
     let report = run_cross_module_generics_workspace_oracle(0xD68_C601, 80);
     assert_eq!(report.total_workspaces, 80);
@@ -398,6 +404,7 @@ fn cross_module_generics_workspace_oracle_80_workspaces_zero_panics_and_zero_fai
 }
 
 #[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn cross_module_generics_workspace_live_rustc_batch_15_bit_exact_parity() {
     let report = run_cross_module_generics_workspace_live_rustc_batch(0xD68_C602, 15);
     assert!(

@@ -1,9 +1,15 @@
 ---
+id: SPEC-CONST-00
 spec_id: SPEC-CONST-00
 title: Gift 语言宪法与冻结数值总账
 version: v3.2 (P-1 Zero-Overload 22-Keyword Knee & 4-Layer SSOT)
 status: frozen
 canonical_owner: docs/spec/00_CONSTITUTION_AND_NUMBERS.md
+cell: I1-I5->O1-O4/All
+discipline: Meta/Foundations
+axis: Constitutional-SSOT
+owns_goals: []
+covers_goals: []
 ---
 
 # Gift 语言宪法与冻结数值总账（SPEC-CONST-00）

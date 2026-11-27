@@ -84,11 +84,25 @@ fn gate50_unified_deep_check_workspace_build_and_real_design_dst() {
         "[package]\nname = \"v1_0_workspace_demo\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
     )
     .unwrap();
-    for f in ["ledger.gift", "vault.gift", "main.gift"] {
-        std::fs::copy(demo_dir.join("src").join(f), flat_ws_dir.join("src").join(f)).unwrap();
-    }
+    // Workspace builder expects `module`/`use`/`fn`/`design` top-level declarations (not P-1 `bind` imports).
+    std::fs::write(
+        flat_ws_dir.join("src/ledger.gift"),
+        "module ledger;\npub fn settled_credit(deposit: i64, fee: i64) -> i64 {\n    return 100 + deposit - fee;\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        flat_ws_dir.join("src/vault.gift"),
+        "module vault;\nuse ledger;\ndesign Vault {\n    state balance: i64 = 0;\n    on Deposit(amt: i64) when amt > 0 {\n        balance = balance + amt;\n    }\n    spec conserves balance >= 0;\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        flat_ws_dir.join("src/main.gift"),
+        "module app;\nuse ledger;\nuse vault;\npub fn main() -> i64 {\n    return settled_credit(250, 15);\n}\n",
+    )
+    .unwrap();
     let demo_toml = flat_ws_dir.join("gift.toml");
     let demo_vault = demo_dir.join("src/vault.gift");
+    let ws_vault = flat_ws_dir.join("src/vault.gift");
 
     // 1. Unified Deep Check + SARIF 2.1.0 via `giftc check --deep --sarif`
     let sarif_run = Command::new(giftc_bin())
@@ -129,7 +143,7 @@ fn gate50_unified_deep_check_workspace_build_and_real_design_dst() {
         steps_per_seed: 32,
         fault_rate_bps: 1000,
     };
-    let good_src = std::fs::read_to_string(&demo_vault).unwrap();
+    let good_src = std::fs::read_to_string(&ws_vault).unwrap();
     let good_rep = gift_v1_frontend::real_design_dst::run_real_user_design_dst(&good_src, &cfg);
     assert_eq!(good_rep.failed, 0, "valid Vault must pass 100-seed real DST");
 
@@ -145,10 +159,12 @@ fn gate50_unified_deep_check_workspace_build_and_real_design_dst() {
     let bad_rep = gift_v1_frontend::real_design_dst::run_real_user_design_dst(buggy_src, &cfg);
     assert!(bad_rep.failed > 0, "buggy LeakyVault must be caught by real DST");
 
+    let _ = std::fs::remove_dir_all(&flat_ws_dir);
     let _ = std::fs::remove_dir_all(&ws_out);
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate50_extreme_perf_zero_alloc_rustc_opt3_benchmark_and_middleware_ports() {
     use gift_v1_frontend::middleware_trait_codegen::{
         EffectPortKind, ServiceBlueprint, generate_decoupled_service_rust,

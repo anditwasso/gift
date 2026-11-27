@@ -426,11 +426,62 @@ fn clamp_char_boundary(text: &str, mut byte_idx: usize) -> usize {
     byte_idx
 }
 
+/// Normalizes newline-terminated Gift P-1 `module` and `use` header lines to end with `;`
+/// so [`IncrementalDb`] cleanly delimits module/import declarations from subsequent items.
+fn normalize_headers_for_incremental_db(source: &str) -> String {
+    let mut out = String::with_capacity(source.len().saturating_add(16));
+    let mut brace_depth: usize = 0;
+
+    for segment in source.split_inclusive('\n') {
+        let (line, newline) = if let Some(stripped) = segment.strip_suffix("\r\n") {
+            (stripped, "\r\n")
+        } else if let Some(stripped) = segment.strip_suffix('\n') {
+            (stripped, "\n")
+        } else {
+            (segment, "")
+        };
+
+        let (code_part, comment_part) = match line.find("//") {
+            Some(pos) => (&line[..pos], &line[pos..]),
+            None => (line, ""),
+        };
+        let trimmed_code = code_part.trim();
+        let is_header = brace_depth == 0
+            && (trimmed_code.starts_with("module ") || trimmed_code.starts_with("use "))
+            && !trimmed_code.ends_with(';')
+            && !trimmed_code.ends_with('{')
+            && !trimmed_code.ends_with('}');
+
+        if is_header {
+            out.push_str(code_part.trim_end());
+            out.push(';');
+            if !comment_part.is_empty() {
+                out.push(' ');
+                out.push_str(comment_part);
+            }
+        } else {
+            out.push_str(line);
+        }
+        out.push_str(newline);
+
+        for ch in trimmed_code.chars() {
+            match ch {
+                '{' => brace_depth = brace_depth.saturating_add(1),
+                '}' => brace_depth = brace_depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+
+    out
+}
+
 /// Zero-dependency offline incremental query engine backed by [`IncrementalDb`]
 /// and deterministic `BTreeMap` memoization.
 #[derive(Debug, Clone, Default)]
 pub struct OfflineIncrementalQueryEngine {
     db: IncrementalDb,
+    raw_sources: BTreeMap<String, String>,
     memo: BTreeMap<String, IncrementalFileSummary>,
 }
 
@@ -446,13 +497,20 @@ impl CanonicalIncrementalQueryEngine for OfflineIncrementalQueryEngine {
     }
 
     fn upsert_file(&mut self, path: &str, source: &str) -> IncrementalUpdateOutcome {
-        let stats = self.db.set_file(path, source);
+        self.raw_sources.insert(path.to_string(), source.to_string());
+        let normalized = normalize_headers_for_incremental_db(source);
+        let stats = self.db.set_file(path, &normalized);
         let recompiled_paths = self.db.last_recompiled().to_vec();
         let lexer = OfflineV27LexerBackend::new();
 
         for target in &recompiled_paths {
             if let Some(rev) = self.db.get_file(target) {
-                let (token_count, diagnostic_count) = evaluate_lex_metrics(&lexer, &rev.source);
+                let raw_src = self
+                    .raw_sources
+                    .get(target)
+                    .map(String::as_str)
+                    .unwrap_or(rev.source.as_str());
+                let (token_count, diagnostic_count) = evaluate_lex_metrics(&lexer, raw_src);
                 self.memo.insert(
                     target.clone(),
                     IncrementalFileSummary {
@@ -1063,7 +1121,8 @@ pub mod sota_wheels {
         }
 
         fn upsert_file(&mut self, path: &str, source: &str) -> IncrementalUpdateOutcome {
-            let stats = self.tracker.set_file(path, source);
+            let normalized = super::normalize_headers_for_incremental_db(source);
+            let stats = self.tracker.set_file(path, &normalized);
             let recompiled_paths = self.tracker.last_recompiled().to_vec();
 
             if let Some(&existing) = self.inputs.get(path) {

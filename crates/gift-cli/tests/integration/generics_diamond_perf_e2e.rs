@@ -29,6 +29,7 @@ use gift_v1_frontend::spine_workspace_fuzzer::run_incremental_diamond_workspace_
 use std::process::Command;
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate57_generics_diamond_ws_1000adv_sarif_and_live_1m_zero_alloc_perf() {
     // 1. 200-case polymorphic generics fuzzer + 25-case live rustc -O3 -D warnings diff
     let gen200 = run_generics_combinatorial_oracle(0xD66_0200_2026_0001, 200);
@@ -72,6 +73,7 @@ fn gate57_generics_diamond_ws_1000adv_sarif_and_live_1m_zero_alloc_perf() {
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate57_decimal_ownership_totality_fuzzers_and_live_22cli_hygiene_selfhost() {
     // 1. 250-case Decimal & Duration fuzzer + 25-case live rustc diff
     let dd250 = run_decimal_duration_oracle(0xD66_DD25_2026_0005, 250);

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
+#![forbid(unsafe_code)]
+
 //! End-to-end verification for core operators, VM string/effect execution, loop totality, and `spec forbid`.
 //!
 //! Verifies end-to-end:
@@ -21,6 +23,39 @@ use gift_v1_frontend::spine_stage6_vm::compile_program_to_vm_with_effects;
 use gift_v1_frontend::vm_full_compiler::{
     EffectHandlerTable, VmExecResult, VmVal, exec_vm_with_effects,
 };
+
+const CORE_OPS_SRC: &str = r#"
+fn calc(a: Int, b: Int, flag: Bool) -> Int {
+    let q = a /? b;
+    let r = a %? b;
+    let ok = (q >= 3 && r == 2) || !flag;
+    if ok && !false {
+        q +? r
+    } else {
+        0
+    }
+}
+
+fn entry() -> Int {
+    calc(17, 5, true)
+}
+"#;
+
+const STRING_EQ_SRC: &str = r#"
+fn tier_bonus(tier: String) -> Int {
+    if tier == "vip" {
+        250
+    } else if tier != "blocked" {
+        100
+    } else {
+        0
+    }
+}
+
+fn entry() -> Int {
+    tier_bonus("vip") +? tier_bonus("standard") +? tier_bonus("blocked")
+}
+"#;
 
 fn compile_and_run_live_rustc(lib_rs: &str, entry_call: &str, tag: &str) -> String {
     let tmp_dir = std::env::temp_dir().join(format!(
@@ -70,28 +105,33 @@ fn compile_and_run_live_rustc(lib_rs: &str, entry_call: &str, tag: &str) -> Stri
 }
 
 #[test]
+fn gate60_fast_core_ops_and_string_vm_in_memory() {
+    let ops_build = spine_build_source("gate60_ops", "ops.gift", CORE_OPS_SRC)
+        .expect("core ops program must build cleanly");
+    assert!(ops_build.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
+    let ops_vm = spine_run_source("ops.gift", CORE_OPS_SRC, "entry")
+        .expect("gift-vm must execute entry()");
+    assert_eq!(
+        ops_vm.value,
+        VmVal::Int(5),
+        "17 / 5 = 3, 17 % 5 = 2, 3 + 2 = 5"
+    );
+
+    let str_build = spine_build_source("gate60_str", "str_ops.gift", STRING_EQ_SRC)
+        .expect("string program must build cleanly");
+    assert!(str_build.rust_artifact.lib_rs.contains("#![forbid(unsafe_code)]"));
+    let str_vm = spine_run_source("str_ops.gift", STRING_EQ_SRC, "entry")
+        .expect("gift-vm must execute String equality ops");
+    assert_eq!(str_vm.value, VmVal::Int(350));
+}
+
+#[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate60_01_core_ops_div_mod_and_or_not_live_rustc_vs_vm_bit_exact() {
-    let src = r#"
-fn calc(a: Int, b: Int, flag: Bool) -> Int {
-    let q = a /? b;
-    let r = a %? b;
-    let ok = (q >= 3 && r == 2) || !flag;
-    if ok && !false {
-        q +? r
-    } else {
-        0
-    }
-}
-
-fn entry() -> Int {
-    calc(17, 5, true)
-}
-"#;
-
-    let build = spine_build_source("gate60_ops", "ops.gift", src)
+    let build = spine_build_source("gate60_ops", "ops.gift", CORE_OPS_SRC)
         .expect("core ops program must build cleanly");
     let vm_run =
-        spine_run_source("ops.gift", src, "entry").expect("gift-vm must execute entry()");
+        spine_run_source("ops.gift", CORE_OPS_SRC, "entry").expect("gift-vm must execute entry()");
     assert_eq!(
         vm_run.value,
         VmVal::Int(5),
@@ -122,25 +162,11 @@ fn bad_div(x: Int) -> Int {
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate60_03_string_vm_val_and_equality_bit_exact_with_rust0() {
-    let src = r#"
-fn tier_bonus(tier: String) -> Int {
-    if tier == "vip" {
-        250
-    } else if tier != "blocked" {
-        100
-    } else {
-        0
-    }
-}
-
-fn entry() -> Int {
-    tier_bonus("vip") +? tier_bonus("standard") +? tier_bonus("blocked")
-}
-"#;
-    let build = spine_build_source("gate60_str", "str_ops.gift", src)
+    let build = spine_build_source("gate60_str", "str_ops.gift", STRING_EQ_SRC)
         .expect("string program must build cleanly");
-    let vm_run = spine_run_source("str_ops.gift", src, "entry")
+    let vm_run = spine_run_source("str_ops.gift", STRING_EQ_SRC, "entry")
         .expect("gift-vm must execute String equality ops");
     assert_eq!(vm_run.value, VmVal::Int(350));
 
@@ -222,12 +248,13 @@ design Vault {
 "#;
     let report = spine_check_source("vault_forbid.gift", vault_src)
         .expect("design with compound && guard and spec forbid must pass Stage 1-5");
-    assert!(!report.stages_passed.is_empty());
+    assert_eq!(report.stages_passed.len(), 4);
+    assert_eq!(report.wall2_designs_verified, 1);
 
     let dst = verify_and_simulate_design_spine("vault_forbid.gift", vault_src, 4, 50)
         .expect("real design DST must execute && guard + spec forbid without error");
     assert!(dst.all_invariants_held, "expected all DST invariants held");
-    assert!(dst.total_transitions_executed > 0);
+    assert_eq!(dst.total_transitions_executed, 200);
 
     // Also verify general if/else lowering in design DST directly
     let if_design_src = r#"

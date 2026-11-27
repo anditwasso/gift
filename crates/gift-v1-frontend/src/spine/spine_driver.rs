@@ -1510,7 +1510,12 @@ fn apply_erasure_and_layout_to_rust0(
     let mut prev_emitted_inline = false;
 
     for (idx, line) in lines.iter().enumerate() {
-        if *line == "#[derive(Debug, Clone, PartialEq, Eq)]" {
+        if matches!(
+            *line,
+            "#[derive(Debug, Clone, PartialEq, Eq)]"
+                | "#[derive(Debug, Clone, Copy, PartialEq, Eq)]"
+                | "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]"
+        ) {
             let mut lookahead = idx + 1;
             while lookahead < lines.len() && lines[lookahead].starts_with("#[") {
                 lookahead += 1;
@@ -1884,19 +1889,19 @@ fn emit_p1_rust0_with_plan(
     let rust0 = match (program_ir, erasure_layout_plan) {
         (Some(program), Some(plan)) => {
             let optimized_program = apply_layout_plan_to_program(program, plan);
-            let erasure_plan = build_rust0_erasure_plan(&optimized_program, plan);
+            let _erasure_ranges = build_rust0_erasure_plan(&optimized_program, plan);
             let mut emitted = crate::spine_stage6_rust0::emit_p1_program_to_rust0_optimized(
                 module_name,
                 &optimized_program,
                 source,
-                &erasure_plan,
+                plan,
             )?;
             emitted.rust_source = apply_erasure_and_layout_to_rust0(&emitted.rust_source, plan);
             emitted
         }
         (Some(program), None) => {
             let erasure_plan = crate::spine_stage6_rust0::P1ProofErasurePlan::default_optimized();
-            crate::spine_stage6_rust0::emit_p1_program_to_rust0_optimized(
+            crate::spine_stage6_rust0::emit_p1_program_to_rust0_with_ranges(
                 module_name,
                 program,
                 source,

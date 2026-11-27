@@ -497,8 +497,8 @@ fn strip_toml_quotes(val: &str) -> String {
         return inner.to_owned();
     }
     if let Some(inner) = trimmed
-        .strip_prefix(''')
-        .and_then(|rest| rest.strip_suffix('''))
+        .strip_prefix('\'')
+        .and_then(|rest| rest.strip_suffix('\''))
     {
         return inner.to_owned();
     }

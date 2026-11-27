@@ -30,10 +30,10 @@ use crate::v27_unified_cst::{
 use crate::v27_unified_lexer::{Span, Visibility, visibility_of};
 
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// Hard recursion depth limit to prevent stack overflow on deeply nested CST/HIR trees.
 pub const MAX_RECURSION_DEPTH: usize = 128;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LowerDiagnostic {
     pub code: &'static str,
     pub message: String,
@@ -426,7 +426,7 @@ fn unknown_type_names(module: &HirModule) -> BTreeSet<String> {
         }
     }
     let mut found: BTreeSet<String> = BTreeSet::new();
-    let mut visit_ty = |ty: &HirType, found: &mut BTreeSet<String>| {
+    let visit_ty = |ty: &HirType, found: &mut BTreeSet<String>| {
         match ty {
             HirType::Named(name, args) => {
                 if !declared.contains(name) {

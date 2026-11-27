@@ -1,7 +1,7 @@
 ---
 doc_id: GIFT-GOV-STANDARDS-MATRIX-010
 id: GIFT-GOV-STANDARDS-MATRIX-010
-title: Gift 0.1.0 国际工程、语言、安全、形式化方法与 AI 协议标准合规总纲矩阵（7 大域 · 38 项标准）
+title: Gift 0.1.0 国际工程、语言、安全、形式化方法与 AI 协议标准合规总纲矩阵（8 大域 · 43 项标准）
 status: active
 version: 0.1.0
 canonical_owner: docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md
@@ -10,12 +10,12 @@ canonical_owner: docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md
 # Gift `0.1.0` 国际工程、语言、安全、形式化方法与 AI 协议标准合规总纲矩阵
 
 - **文档标识**：`GIFT-GOV-STANDARDS-MATRIX-010`
-- **评估基线**：Gift `0.1.0`（以根目录 [`Cargo.toml`](../../Cargo.toml) 与只读指标快照 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 为单一真源：11 个 Cargo Workspace Crate、**68 个** Lean 4.36.0 叶模块 / **1,824 条**机械化定理（`0 sorry` / `0 admit` / `0 custom axiom`）、**26/26** GitHub Actions 工作流引用 40 位提交 SHA 固定）
+- **评估基线**：Gift `0.1.0`（以根目录 [`Cargo.toml`](../../Cargo.toml) 与只读指标快照 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 为单一真源：11 个 Cargo Workspace Crate、**68 个** Lean 4.36.0 叶模块 / **1,824 条**机械化定理（`0 sorry` / `0 admit` / `0 custom axiom`）、**26/26** GitHub Actions 工作流引用 40 位提交 SHA 固定、**17/17** `scripts/check_ssot.py` 可证伪静态门禁）
 - **规范性约定**：本文中大写关键词 **MUST**、**MUST NOT**、**SHOULD**、**MAY** 按 RFC 2119 与 RFC 8174 解释。
 
-## 1. 评估范围、7 大正交域划分与三态诚实边界声明
+## 1. 评估范围、8 大正交域划分与三态诚实边界声明
 
-本矩阵将 Gift `0.1.0` 仓库内可核验的规范、源码、测试、CI/发布工作流与形式化证明，按 **7 大正交域** 逐项对照 **38 项国际黄金标准（`WS-01..WS-38`）** 进行客观基准评估，并与 [`docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md)（`SPEC-RULEBOOK-01`）建立双向可追溯映射。
+本矩阵将 Gift `0.1.0` 仓库内可核验的规范、源码、测试、CI/发布工作流与形式化证明，按 **8 大正交域** 逐项对照 **43 项国际黄金标准（`WS-01..WS-43`）** 进行客观基准评估，并与 [`docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md)（`SPEC-RULEBOOK-01`）建立双向可追溯映射。
 
 为严守 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](../spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md) 的诚实工程边界，本矩阵严格采用三态分级，禁止越级宣称：
 
@@ -23,7 +23,7 @@ canonical_owner: docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md
 - **`部分落地`**：核心数据模型、线协议、策略检查器、子集实现或工作流定义已落地，但全协议覆盖、托管 CI 首次实机发布、外部密码原语或独立第三方认证尚未闭环。
 - **`0.2.0+ 规划`**：属于 `0.2.0` 及后续版本的明确工程目标与合规演进项，在 `0.1.0` 中仅留接口/契约定位，不作达标宣称。
 
-### 1.1 七大正交域分布总览（`WS-01..WS-38`）
+### 1.1 八大正交域分布总览（`WS-01..WS-43`）
 
 | 域编号 | 正交标准域 | 标准编号区间 | 项数 | `已落地` | `部分落地` | `0.2.0+ 规划` |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -34,7 +34,8 @@ canonical_owner: docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md
 | **域 5** | 软件供应链、开源治理与合规标准 | `WS-24`–`WS-29` | 6 | 1 | 5 | 0 |
 | **域 6** | 软件工程生命周期、测试、交付与可观测性标准 | `WS-30`–`WS-34` | 5 | 0 | 4 | 1 |
 | **域 7** | 开发者工具链与 AI 原生智能体协议标准 | `WS-35`–`WS-38` | 4 | 1 | 3 | 0 |
-| **合计** | **7 大正交域** | **`WS-01`–`WS-38`** | **38** | **9** | **26** | **3** |
+| **域 8** | 工程卫生、测试分层、MSRV、资源预算与反表演门禁标准 | `WS-39`–`WS-43` | 5 | 1 | 4 | 0 |
+| **合计** | **8 大正交域** | **`WS-01`–`WS-43`** | **43** | **10** | **30** | **3** |
 
 ## 2. 域 1：语言文法、数值、时间与线协议标准（`WS-01..WS-07`）
 
@@ -109,11 +110,22 @@ canonical_owner: docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md
 | **`WS-37`** | **`agentskills.io` & `llms.txt`** | 根目录提供 `< 450` 词紧凑 `llms.txt` 语法契约与 `AGENTS.md` 操作索引；`.agents/skills/` 下交付 6 个正交可执行仓内 Agent Skill（渐进披露 `< 250` 行 + 负边界声明），由 `check_ssot.py` Check 11 强制校验。 | `已落地` | [`llms.txt`](../../llms.txt)、[`AGENTS.md`](../../AGENTS.md)、[`gift-author/SKILL.md`](../../.agents/skills/gift-author/SKILL.md)、[`check_ssot.py`](../../scripts/check_ssot.py) | 随 `agentskills.io` 规范演进补充自动化 Skill 元数据与触发准确率回归测试。 |
 | **`WS-38`** | **OWASP LLM / Agentic Top 10 & MCP** | 语言与形式化层通过 `Gift21_AiAgentUntrustedPolicyGate.lean` 将 AI 输出强制归类为 `Untrusted<T>` 污点值并阻断未校验工具调用与证据伪升（应对 Prompt Injection / Excessive Agency）；`std/ai.gift` 定义智能体能力边界，MCP（Model Context Protocol）生产适配器规划于 `0.2.0+`。 | `部分落地` | [`Gift21_AiAgentUntrustedPolicyGate.lean`](../../proofs/lean4/Gift/Security/Gift21_AiAgentUntrustedPolicyGate.lean)、[`std/ai.gift`](../../std/ai.gift)、[`AI_AGENT_ZERO_SHOT_COOKBOOK.md`](../guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md) | 在 Zone C 落地遵循 MCP 规范的只读/受限能力服务器，并建立 OWASP LLM & Agentic Top 10 对抗安全回归集。 |
 
-## 9. 核心核验基线同步声明
+## 9. 域 8：工程卫生、测试分层、MSRV、资源预算与反表演门禁标准（`WS-39..WS-43`）
+
+| 编号 | 国际工程标准 | 核心规范映射与仓库证据 | `0.1.0` 状态 | 仓库对应文件锚点 | `0.2.0+` 剩余演进 |
+| :---: | :--- | :--- | :---: | :--- | :--- |
+| **`WS-39`** | **源码与测试命名卫生及去历史代号棘轮门禁**（Naming Hygiene & Anti-Legacy-Codename Ratchet） | **MUST NOT** 新增任何带 `v27_`、`v28_`、`p1_`、`gate\d+`、`omega` 历史代号片段的 `.rs` 文件或测试，且 **MUST NOT** 新增含版本号前缀/片段的 crate 名（仅存量 `gift-v1-frontend` 列入只降不增白名单）；`check_ssot.py` Check 16 机械锁定 `crates/` 存量历史文件名棘轮上限（`<= 77`），新代码必须 100% 按领域语义命名。 | `部分落地` | [`check_ssot.py`](../../scripts/check_ssot.py)（Check 13, Check 15, Check 16）、[`MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md) | 分批将存量 77 份历史代号 `.rs` 文件重构为纯领域语义命名，并逐阶段下调 Check 16 棘轮上限直至归零。 |
+| **`WS-40`** | **测试分层与快速反馈 SLA 门禁**（Test Tiering & Fast-Feedback SLA） | 默认单元测试层目标秒级反馈；所有拉起子进程 `spawn rustc` 的端到端验证及 50+ 用例重型 fuzzer **MUST** 通过 `#[ignore = "slow: ..."]` 与快测隔离，确保默认 `cargo test` 快速反馈且完整重型层可通过 `-- --ignored` / `-- --include-ignored` 一键全跑。 | `部分落地` | [`MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md)、[`LOCAL_VERIFICATION_CHECKLIST.md`](./LOCAL_VERIFICATION_CHECKLIST.md)、[`rust-lean-ci.yml`](../../.github/workflows/rust-lean-ci.yml) | 在 CI 中拆分 Fast-Unit（秒级 PR 必过）与 Slow-Crucible/Fuzz（`--ignored` 定时与发布必过）双层流水线并记录耗时基线。 |
+| **`WS-41`** | **严格 MSRV（Rust 1.85）与零编译阻断门禁**（MSRV & Zero-Compile-Error Contract） | 根 `Cargo.toml` 声明 `rust-version = "1.85"`；全仓生产源码 **MUST NOT** 引入 Rust 1.88+ 高版本语法（如 `if let ... && let ...` `let`-chain），并保持 `Cargo.lock` 锁文件版本与 MSRV 1.85 兼容；`check_ssot.py` Check 17 静态拦截 `crates/*/src/**/*.rs` 中的 `&& let ` 回归并校验 MSRV 声明。 | `部分落地` | [`Cargo.toml`](../../Cargo.toml)、[`check_ssot.py`](../../scripts/check_ssot.py)（Check 17）、[`MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md) | 彻底清零存量 `let`-chain 语法并在托管 CI 增加固定 `1.85.0` 工具链实机编译与锁文件兼容验证作业。 |
+| **`WS-42`** | **容器与 CI 资源预算治理门禁**（Build Resource Budget Governance） | 根 `Cargo.toml` **MUST** 在 `[profile.dev]` 与 `[profile.test]` 中显式关闭调试信息（`debug = 0` / `debug = false`），配合 `CARGO_TARGET_DIR` 仓外隔离、`CARGO_INCREMENTAL=0`、单线程安全运行模式（`-j 1` / `--test-threads=1`）及磁盘/内存红线监控，防止受限容器 OOM 或磁盘膨胀；`check_ssot.py` Check 17 静态强制核验低资源 profile 档位。 | `部分落地` | [`Cargo.toml`](../../Cargo.toml)、[`check_ssot.py`](../../scripts/check_ssot.py)（Check 17）、[`rust-lean-ci.yml`](../../.github/workflows/rust-lean-ci.yml) | 在托管 CI 与本地容器脚本中补充构建峰值 RSS 与 `CARGO_TARGET_DIR` 磁盘占用自动采集与超限告警。 |
+| **`WS-43`** | **零垃圾测试与零表演式门禁铁律**（Zero-Junk-Test & Anti-Theatrical-Gate Contract） | **MUST NOT** 保留或新增仅做字符串表面扫描、空断言或永远返回 PASS 的表演式门禁与占位测试，**MUST NOT** 在废弃宽泛矩阵脚本（`check_pareto_16cell.py`、`check_language_completeness_matrix.py`、`check_50dim_completeness_matrix.py`）中堆砌无实效检查；每条门禁 **MUST** 具备可证伪失败模式（falsifiable failure mode）与非空扫描守卫，每个测试 **MUST** 断言真实语义不变量或可执行结果，否则必须删除或升级为真实语义门禁。 | `已落地` | [`check_ssot.py`](../../scripts/check_ssot.py)（17/17 可证伪审计）、[`preflight.py`](../../scripts/preflight.py)、[`MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md)（`R-TEST-01`, `R-TEST-02`, `R-TEST-06`） | 持续在 PR 评审与 `mutation-gate` 变异测试中清查弱断言与冗余检查，归档或移除历史废弃矩阵脚本。 |
+
+## 10. 核心核验基线同步声明
 
 1. **形式化证明规模同步**：本矩阵全部引用均与只读快照 [`docs/generated/SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 保持一致——当前仓库包含 **68 个** Lean 4.36.0 叶模块（`Gift01`–`Gift67` 与 `SharedKernelIr.lean`）、**1,824 条**机械化定理、`0 sorry`、`0 admit`、`0 custom axiom`。
 2. **CI 供应链固定核验**：[`.github/workflows/codeql-analysis.yml`](../../.github/workflows/codeql-analysis.yml)（4 处）、[`.github/workflows/rust-lean-ci.yml`](../../.github/workflows/rust-lean-ci.yml)（10 处）与 [`.github/workflows/release.yml`](../../.github/workflows/release.yml)（12 处）共计 **26/26** 处外部 Action 引用均已固定为 40 位提交 SHA。
 3. **双许可策略同步**：[`REUSE.toml`](../../REUSE.toml) 明确界定全仓代码及 `docs/spec/ref/**` 适用 `MPL-2.0`，Markdown 文档、`docs/**`（`docs/spec/ref/**` 除外）、`NOTICE` 与 `CITATION.cff` 适用 `CC-BY-4.0`，与 [`MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md) `R-OSS-03` 保持完全一致。
+4. **静态门禁 17/17 与 `WS-39..WS-43` 同步**：[`scripts/check_ssot.py`](../../scripts/check_ssot.py) 已扩编为 **17 项可证伪静态门禁**（新增 Check 16 命名卫生棘轮与 Check 17 构建资源预算及 MSRV 1.85 守卫），全部 17 项均经 `WS-43` 反表演审计（具备非空扫描基数守卫与明确可证伪失败模式），并与 [`MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md`](../spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md) §7.4 保持双向映射。
 
 ## 知识图谱关联边
 

@@ -52,18 +52,46 @@ fn implemented_scan_counts_quoted_literals_only() {
         "实现侧诊断码实测仅 {} 条，低于历史基线 300，疑似扫描规则被削弱",
         implemented.len()
     );
-    // 文档注释不是实现判据：`E-M6-INFLIGHT-CONFLICT` 仅出现在 `///` 注释中时应判为未实现，
-    // 若该码后来被真正实现（进入引号字面量），则必须同时从豁免账本移除（D2 会强制）。
-    let pending_raw = std::fs::read_to_string(repo_root.join(DIAGNOSTICS_PENDING_REL))
-        .expect("读取豁免账本失败");
-    let doc: DiagnosticsPendingDoc = serde_json::from_str(&pending_raw).expect("豁免账本解析失败");
-    for entry in &doc.entries {
-        assert!(
-            !implemented.contains(&entry.code),
-            "`{}` 已实现却仍在豁免账本中，D2 必须失败",
-            entry.code
-        );
-    }
+    // 文档注释不是实现判据：`E-M6-INFLIGHT-CONFLICT` 仅出现在 `///` 注释中时应判为未实现。
+    // 使用 `concat!` 避免在测试文件自身引入完整双引号字面量污染实现侧扫描。
+    let comment_only_code = concat!("E-M6-", "INFLIGHT-CONFLICT");
+    assert!(
+        !implemented.contains(comment_only_code),
+        "`{comment_only_code}` 仅出现在文档注释中，不得被扫描器当作已实现字面量"
+    );
+
+    // 独立夹具验证：仅双引号字面量被计入实现集，注释中的反引号/裸诊断码不被计入。
+    let dir = std::env::temp_dir().join(format!(
+        "gift_diag_scan_only_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("crates/demo/src")).unwrap();
+    let fixture_quoted = concat!("E-SYN-", "FIXTURE-QUOTED");
+    let fixture_comment = concat!("E-SYN-", "FIXTURE-COMMENT");
+    fs::write(
+        dir.join("crates/demo/src/lib.rs"),
+        format!(
+            "/// 文档注释仅提及 `{fixture_comment}`，不是实现判据。\n\
+             // 行注释提及 {fixture_comment}\n\
+             pub fn emit() -> &'static str {{ \"{fixture_quoted}\" }}\n"
+        ),
+    )
+    .unwrap();
+    let scanned = collect_implemented_diagnostic_codes(&dir).expect("扫描夹具 crates/ 失败");
+    assert!(
+        scanned.contains(fixture_quoted),
+        "双引号字面量 `{fixture_quoted}` 必须被识别为已实现：{scanned:?}"
+    );
+    assert!(
+        !scanned.contains(fixture_comment),
+        "注释中的 `{fixture_comment}` 不得被识别为已实现：{scanned:?}"
+    );
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -2,16 +2,25 @@
 # SPDX-License-Identifier: MPL-2.0
 """Gift Monorepo Unified Preflight Entrypoint.
 
-Runs the 5 Core Engineering Gates in order and prints a crisp single-screen
-summary table. Pass --all to also run the optional Legacy Matrix Audits.
+Runs the 5 falsifiable Core Hard Gates by default (per WS-40 & WS-43) and
+prints a crisp single-screen summary table. Deprecated legacy matrix audits
+are strictly isolated behind --all so they never slow down or pollute default
+preflight runs.
 
-Zero third-party dependencies. Always sets PYTHONDONTWRITEBYTECODE=1 for
-child runs to prevent scripts/__pycache__ debris.
+Execution model:
+  - Gate 1 (`gen_ssot_projections.py --check`) runs first serially.
+  - Independent read-only gates 2..N run concurrently via ThreadPoolExecutor
+    with CPU-aware worker bounding and heaviest-first scheduling (pass --serial
+    to fall back to deterministic sequential execution).
+  - Table output and failure details are always emitted in deterministic order.
+  - Zero third-party dependencies. Always sets PYTHONDONTWRITEBYTECODE=1 and
+    passes `-B` to child interpreters to guarantee zero `.pyc` residue.
 """
 
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import os
 import subprocess
 import sys
@@ -20,9 +29,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parent
+
+CORE_GROUP_LABEL = "Core Hard Gates"
+LEGACY_GROUP_LABEL = "Deprecated Legacy Audits (--all only)"
 
 
 @dataclass(frozen=True)
@@ -31,6 +44,7 @@ class GateSpec:
     args: tuple[str, ...]
     label: str
     description: str
+    weight: int = 1
 
 
 CORE_GATES: tuple[GateSpec, ...] = (
@@ -39,30 +53,35 @@ CORE_GATES: tuple[GateSpec, ...] = (
         args=("--check",),
         label="gen_ssot_projections.py --check",
         description="SSOT projection zero-drift",
+        weight=3,
     ),
     GateSpec(
         script="check_ll1_grammar.py",
         args=(),
         label="check_ll1_grammar.py",
         description="LL(1) 0-conflict closed grammar",
+        weight=1,
     ),
     GateSpec(
         script="check_examples_p1.py",
         args=(),
         label="check_examples_p1.py",
         description="73 positive .gift corpus + Bidi/syntax guard",
+        weight=2,
     ),
     GateSpec(
         script="check_ssot.py",
         args=(),
         label="check_ssot.py",
-        description="15/15 SSOT, link, DAG, orphan & public hygiene gate",
+        description="17/17 SSOT, link, DAG, WS-39/41/42 & hygiene gate",
+        weight=10,
     ),
     GateSpec(
         script="check_rust0_codegen_quality.py",
         args=(),
         label="check_rust0_codegen_quality.py",
         description="Rust-0 codegen & zero-residue contract",
+        weight=8,
     ),
 )
 
@@ -71,19 +90,22 @@ LEGACY_GATES: tuple[GateSpec, ...] = (
         script="check_pareto_16cell.py",
         args=(),
         label="check_pareto_16cell.py",
-        description="16-cell Pareto frontier audit (legacy)",
+        description="16-cell Pareto frontier audit (deprecated legacy)",
+        weight=5,
     ),
     GateSpec(
         script="check_language_completeness_matrix.py",
         args=(),
         label="check_language_completeness_matrix.py",
         description="Language completeness matrix (deprecated -> 0.2.0)",
+        weight=6,
     ),
     GateSpec(
         script="check_50dim_completeness_matrix.py",
         args=(),
         label="check_50dim_completeness_matrix.py",
         description="50-dim completeness matrix (deprecated -> 0.2.0)",
+        weight=2,
     ),
 )
 
@@ -123,14 +145,66 @@ def run_gate(spec: GateSpec, group: str, child_env: dict[str, str]) -> GateResul
     )
 
 
-def print_table(results: list[GateResult], include_legacy: bool) -> None:
+def run_gates(
+    planned: list[tuple[GateSpec, str]],
+    child_env: dict[str, str],
+    serial: bool,
+) -> tuple[list[GateResult], int]:
+    t_wall0 = time.perf_counter()
+    if not planned:
+        return [], 0
+
+    if serial or len(planned) == 1:
+        results = [run_gate(spec, group, child_env) for spec, group in planned]
+        wall_ms = int(round((time.perf_counter() - t_wall0) * 1000))
+        return results, wall_ms
+
+    # Gate 1 (`gen_ssot_projections.py --check`) always runs serially first.
+    first_spec, first_group = planned[0]
+    first_result = run_gate(first_spec, first_group, child_env)
+
+    # Gates 2..N are independent read-only static gates; schedule heaviest first
+    # (LPT) with CPU-aware worker bounding to prevent oversubscription thrash
+    # in constrained containers while preserving deterministic output order.
+    rest = planned[1:]
+    rest_results: list[GateResult | None] = [None] * len(rest)
+    cpu_budget = max(2, (os.cpu_count() or 2) + 1)
+    max_workers = min(len(rest), cpu_budget)
+    schedule_order = sorted(range(len(rest)), key=lambda i: -rest[i][0].weight)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_idx = {
+            executor.submit(run_gate, rest[idx][0], rest[idx][1], child_env): idx
+            for idx in schedule_order
+        }
+        for fut in concurrent.futures.as_completed(future_to_idx):
+            idx = future_to_idx[fut]
+            rest_results[idx] = fut.result()
+
+    # Reassemble in strict deterministic order.
+    ordered: list[GateResult] = [first_result]
+    ordered.extend(r for r in rest_results if r is not None)
+    wall_ms = int(round((time.perf_counter() - t_wall0) * 1000))
+    return ordered, wall_ms
+
+
+def print_table(
+    results: list[GateResult],
+    include_legacy: bool,
+    wall_ms: int,
+    serial: bool,
+) -> None:
     label_w = max(len(r.spec.label) for r in results)
     desc_w = max(len(r.spec.description) for r in results)
     hdr = f"  {'#':>2}  {'Gate':<{label_w}}  {'Check':<{desc_w}}  {'Status':<6}  {'Elapsed':>8}"
     rule = "  " + "-" * (len(hdr) - 2)
 
-    mode = "Core + Legacy Audits" if include_legacy else "Core Engineering Gates"
-    print(f"\nGift Preflight ({mode})")
+    scope = (
+        "Core Hard Gates + Deprecated Legacy Audits"
+        if include_legacy
+        else "Core Hard Gates (default; pass --all for deprecated legacy audits)"
+    )
+    exec_mode = "serial" if serial else "parallel"
+    print(f"\nGift Preflight ({scope} | {exec_mode})")
     print(rule)
     print(hdr)
     print(rule)
@@ -151,9 +225,9 @@ def print_table(results: list[GateResult], include_legacy: bool) -> None:
     print(rule)
     passed = sum(1 for r in results if r.passed)
     total = len(results)
-    total_ms = sum(r.elapsed_ms for r in results)
+    sum_ms = sum(r.elapsed_ms for r in results)
     verdict = "PASS" if passed == total else "FAIL"
-    print(f"  TOTAL: {passed}/{total} {verdict} ({total_ms} ms)\n")
+    print(f"  TOTAL: {passed}/{total} {verdict} (wall {wall_ms} ms, cumulative {sum_ms} ms)\n")
 
 
 def print_details(results: list[GateResult], verbose: bool) -> None:
@@ -170,12 +244,20 @@ def print_details(results: list[GateResult], verbose: bool) -> None:
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run Gift monorepo Python preflight gates."
+        description=(
+            "Run Gift monorepo Python preflight gates. Runs only the 5 Core Hard Gates "
+            "by default (WS-40/WS-43); pass --all to also run deprecated legacy audits."
+        )
     )
     parser.add_argument(
         "--all",
         action="store_true",
-        help="Also run optional/deprecated legacy completeness & Pareto audits.",
+        help="Also run deprecated legacy completeness & Pareto audits (isolated from default preflight).",
+    )
+    parser.add_argument(
+        "--serial",
+        action="store_true",
+        help="Run all gates sequentially instead of executing read-only gates 2..N concurrently.",
     )
     parser.add_argument(
         "-v",
@@ -191,15 +273,15 @@ def main(argv: list[str] | None = None) -> int:
     child_env = dict(os.environ)
     child_env["PYTHONDONTWRITEBYTECODE"] = "1"
 
-    results: list[GateResult] = []
-    for spec in CORE_GATES:
-        results.append(run_gate(spec, "Core Engineering Gates", child_env))
-
+    planned: list[tuple[GateSpec, str]] = [
+        (spec, CORE_GROUP_LABEL) for spec in CORE_GATES
+    ]
     if args.all:
-        for spec in LEGACY_GATES:
-            results.append(run_gate(spec, "Legacy Matrix Audits", child_env))
+        planned.extend((spec, LEGACY_GROUP_LABEL) for spec in LEGACY_GATES)
 
-    print_table(results, include_legacy=args.all)
+    results, wall_ms = run_gates(planned, child_env, serial=args.serial)
+
+    print_table(results, include_legacy=args.all, wall_ms=wall_ms, serial=args.serial)
     print_details(results, verbose=args.verbose)
     return 0 if all(r.passed for r in results) else 1
 

@@ -151,7 +151,24 @@ pub fn build_multi_file_workspace(
         }
     }
 
-    let graph = WorkspaceGraph::from_manifests(Some(&root_manifest), &member_manifests)
+    // For standalone single-package manifests (no `[workspace]` section), external
+    // Cargo path dependencies (e.g. `local-adapter = { path = "../local-adapter" }`)
+    // are forwarded to the emitted `Cargo.toml` rather than resolved as Gift
+    // workspace members. Strip non-self external path specs only from the graph
+    // copy so `WorkspaceGraph` still validates all multi-member workspaces and
+    // self-cycles strictly while `root_manifest` retains full external dependencies.
+    let graph_root_manifest = if root_manifest.workspace.is_none() {
+        let mut sanitized = root_manifest.clone();
+        let root_pkg_name = sanitized.package.as_ref().map(|p| p.name.clone());
+        sanitized.dependencies.retain(|dep_name, spec| {
+            spec.path.is_none() || root_pkg_name.as_deref() == Some(dep_name.as_str())
+        });
+        sanitized
+    } else {
+        root_manifest.clone()
+    };
+
+    let graph = WorkspaceGraph::from_manifests(Some(&graph_root_manifest), &member_manifests)
         .map_err(|err| format!("workspace graph validation failed: {err}"))?;
     let package_build_order = graph
         .resolve_build_order()

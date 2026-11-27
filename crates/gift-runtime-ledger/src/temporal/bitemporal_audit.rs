@@ -422,13 +422,13 @@ impl BitemporalLedger {
 
 
     fn ensure_monotonic_tt(&self, tt: i64) -> Result<(), LedgerError> {
-        if let Some(last_tt) = self.last_tx_time
-            && tt < last_tt
-        {
-            return Err(LedgerError::NonMonotonicTransactionTime {
-                last_tt,
-                provided_tt: tt,
-            });
+        if let Some(last_tt) = self.last_tx_time {
+            if tt < last_tt {
+                return Err(LedgerError::NonMonotonicTransactionTime {
+                    last_tt,
+                    provided_tt: tt,
+                });
+            }
         }
         Ok(())
     }

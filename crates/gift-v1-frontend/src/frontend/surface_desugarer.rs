@@ -107,7 +107,7 @@ pub fn desugar_surface_gift_with_meta(
         tokens = lex_lossless(&current)?;
     }
 
-    let mut decls = collect_decls(&tokens);
+    let mut decls = collect_all_decls(&tokens);
 
     // Pass 1: Match arms (or-patterns, `when` guards, leading-dot patterns inside match)
     let (after_matches, changed_matches) =
@@ -134,7 +134,7 @@ pub fn desugar_surface_gift_with_meta(
     if changed_gen_records {
         current = after_gen_records;
         tokens = lex_lossless(&current)?;
-        decls = collect_decls(&tokens);
+        decls = collect_all_decls(&tokens);
     }
 
     // Pass 3: Record spread functional updates (`Type { ..base, f: v }`)
@@ -197,6 +197,233 @@ pub fn desugar_surface_gift_with_meta(
 
 
 // ============================================================================
+// Pass 0 Extension: P-1 Leading-Pipe & Payload Enum Declaration Collection
+// ============================================================================
+
+fn collect_all_decls(toks: &[RawTok]) -> FileDecls {
+    let mut decls = collect_decls(toks);
+    augment_p1_enum_decls(toks, &mut decls);
+    decls
+}
+
+fn augment_p1_enum_decls(toks: &[RawTok], decls: &mut FileDecls) {
+    let mut i: usize = 0;
+    let mut brace_depth: usize = 0;
+
+    while i < toks.len() {
+        if toks[i].is_punct("{") {
+            brace_depth += 1;
+            i += 1;
+            continue;
+        }
+        if toks[i].is_punct("}") {
+            brace_depth = brace_depth.saturating_sub(1);
+            i += 1;
+            continue;
+        }
+
+        if brace_depth == 0 && toks[i].is_ident("type") {
+            if let Some(name_idx) = next_sig(toks, i + 1) {
+                if toks[name_idx].kind == RawKind::Ident && !toks[name_idx].is_keyword() {
+                    let type_name = toks[name_idx].text.clone();
+                    let mut eq_scan = next_sig(toks, name_idx + 1);
+
+                    // Skip optional generic parameter list `<T, E>` before `=`
+                    if let Some(lt_idx) = eq_scan {
+                        if toks[lt_idx].is_punct("<") {
+                            let mut angle: usize = 0;
+                            let mut cur = lt_idx;
+                            let mut after_gt = None;
+                            while cur < toks.len() {
+                                if toks[cur].is_punct("<") {
+                                    angle += 1;
+                                } else if toks[cur].is_punct(">") {
+                                    angle = angle.saturating_sub(1);
+                                    if angle == 0 {
+                                        after_gt = next_sig(toks, cur + 1);
+                                        break;
+                                    }
+                                }
+                                cur += 1;
+                            }
+                            eq_scan = after_gt;
+                        }
+                    }
+
+                    if let Some(eq_idx) = eq_scan {
+                        if toks[eq_idx].is_punct("=") {
+                            if let Some(rhs_idx) = next_sig(toks, eq_idx + 1) {
+                                if toks[rhs_idx].is_punct("{") {
+                                    if let Some(close_idx) =
+                                        find_matching_delim(toks, rhs_idx, "{", "}")
+                                    {
+                                        i = close_idx + 1;
+                                        continue;
+                                    }
+                                } else if toks[rhs_idx].is_punct("|")
+                                    || (toks[rhs_idx].kind == RawKind::Ident
+                                        && !toks[rhs_idx].is_keyword())
+                                {
+                                    let had_leading_pipe = toks[rhs_idx].is_punct("|");
+                                    let mut cursor_opt = if had_leading_pipe {
+                                        next_sig(toks, rhs_idx + 1)
+                                    } else {
+                                        Some(rhs_idx)
+                                    };
+                                    let mut variants: Vec<String> = Vec::new();
+                                    let mut had_payload = false;
+                                    let mut last_consumed = rhs_idx;
+
+                                    while let Some(v_idx) = cursor_opt {
+                                        if toks[v_idx].kind != RawKind::Ident
+                                            || toks[v_idx].is_keyword()
+                                        {
+                                            break;
+                                        }
+                                        variants.push(toks[v_idx].text.clone());
+                                        last_consumed = v_idx;
+
+                                        let mut after_v = next_sig(toks, v_idx + 1);
+                                        if let Some(lp) = after_v {
+                                            if toks[lp].is_punct("(") {
+                                                if let Some(rp) =
+                                                    find_matching_delim(toks, lp, "(", ")")
+                                                {
+                                                    had_payload = true;
+                                                    last_consumed = rp;
+                                                    after_v = next_sig(toks, rp + 1);
+                                                } else {
+                                                    break;
+                                                }
+                                            }
+                                        }
+
+                                        if let Some(pipe_idx) = after_v {
+                                            if toks[pipe_idx].is_punct("|") {
+                                                last_consumed = pipe_idx;
+                                                cursor_opt = next_sig(toks, pipe_idx + 1);
+                                                continue;
+                                            }
+                                        }
+                                        break;
+                                    }
+
+                                    if !variants.is_empty()
+                                        && (had_leading_pipe || had_payload || variants.len() > 1)
+                                    {
+                                        for v in &variants {
+                                            decls
+                                                .variant_to_enums
+                                                .entry(v.clone())
+                                                .or_default()
+                                                .insert(type_name.clone());
+                                        }
+                                        decls.enums.insert(type_name, variants);
+                                    }
+                                    i = last_consumed + 1;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        i += 1;
+    }
+}
+
+fn split_match_arms(inner: &[RawTok]) -> (Vec<(usize, usize)>, bool) {
+    let comma_ranges = split_top_level_by_punct(inner, ",");
+    let mut result: Vec<(usize, usize)> = Vec::with_capacity(comma_ranges.len());
+    let mut newline_split = false;
+
+    for (s, e) in comma_ranges {
+        let chunk = &inner[s..e];
+        let mut arrows: Vec<usize> = Vec::new();
+        let mut paren: usize = 0;
+        let mut brace: usize = 0;
+        let mut bracket: usize = 0;
+
+        for (idx, tok) in chunk.iter().enumerate() {
+            if tok.is_punct("(") {
+                paren += 1;
+            } else if tok.is_punct(")") {
+                paren = paren.saturating_sub(1);
+            } else if tok.is_punct("{") {
+                brace += 1;
+            } else if tok.is_punct("}") {
+                brace = brace.saturating_sub(1);
+            } else if tok.is_punct("[") {
+                bracket += 1;
+            } else if tok.is_punct("]") {
+                bracket = bracket.saturating_sub(1);
+            } else if paren == 0 && brace == 0 && bracket == 0 && tok.is_punct("=>") {
+                arrows.push(idx);
+            }
+        }
+
+        if arrows.len() <= 1 {
+            result.push((s, e));
+            continue;
+        }
+
+        let mut cur_start = s;
+        for pair in arrows.windows(2) {
+            let prev_arrow = pair[0];
+            let next_arrow = pair[1];
+            // Scan backward from `next_arrow` at delimiter depth 0 to find the
+            // newline separating the previous arm's body from the next arm's pattern.
+            let mut split_rel: Option<usize> = None;
+            let mut p: usize = 0;
+            let mut b: usize = 0;
+            let mut k: usize = 0;
+            let mut rev = next_arrow;
+            while rev > prev_arrow + 1 {
+                rev -= 1;
+                let tok = &chunk[rev];
+                if tok.is_punct(")") {
+                    p += 1;
+                } else if tok.is_punct("(") {
+                    p = p.saturating_sub(1);
+                } else if tok.is_punct("}") {
+                    b += 1;
+                } else if tok.is_punct("{") {
+                    b = b.saturating_sub(1);
+                } else if tok.is_punct("]") {
+                    k += 1;
+                } else if tok.is_punct("[") {
+                    k = k.saturating_sub(1);
+                } else if p == 0
+                    && b == 0
+                    && k == 0
+                    && tok.kind == RawKind::Whitespace
+                    && tok.text.contains('\n')
+                    && next_sig(&chunk[rev + 1..next_arrow], 0).is_some()
+                    && next_sig(&chunk[prev_arrow + 1..rev], 0).is_some()
+                {
+                    split_rel = Some(rev);
+                    break;
+                }
+            }
+
+            if let Some(rel) = split_rel {
+                let abs_split = s + rel;
+                if abs_split > cur_start {
+                    result.push((cur_start, abs_split));
+                    cur_start = abs_split;
+                    newline_split = true;
+                }
+            }
+        }
+        result.push((cur_start, e));
+    }
+
+    (result, newline_split)
+}
+
+// ============================================================================
 // Pass 1: Match Arms (Or-Patterns, `when` Guards, Leading-Dot Patterns)
 // ============================================================================
 
@@ -247,7 +474,7 @@ fn desugar_matches_in_slice(
         }
 
         // Track local `let x: Enum = ...;` / `var x: Enum = ...;`
-        if toks[i].is_ident("let") || toks[i].is_ident("var") {
+        if toks[i].is_ident("let") || toks[i].is_ident("var") || toks[i].is_ident("bind") {
             let _ = record_local_let_var_binding(toks, i, decls, &mut scope);
         }
 
@@ -334,7 +561,7 @@ fn desugar_match_arms_body(
     stats: &mut DesugarStats,
     guard_meta: &mut Vec<GuardedArmMeta>,
 ) -> Result<(String, bool), String> {
-    let arm_ranges = split_top_level_by_punct(inner, ",");
+    let (arm_ranges, newline_split) = split_match_arms(inner);
 
     // Pre-scan arms for any explicit `EnumName.Variant` so sibling `.Variant` arms can infer it.
     let mut sibling_enum: Option<String> = None;
@@ -366,7 +593,7 @@ fn desugar_match_arms_body(
     }
 
     let mut out = String::new();
-    let mut any_changed = false;
+    let mut any_changed = newline_split;
 
     for (arm_idx, &(s, e)) in arm_ranges.iter().enumerate() {
         let arm = &inner[s..e];
@@ -695,7 +922,7 @@ fn desugar_dot_variants(
             continue;
         }
 
-        if toks[i].is_ident("let") || toks[i].is_ident("var") {
+        if toks[i].is_ident("let") || toks[i].is_ident("var") || toks[i].is_ident("bind") {
             if let Some((_, cur_scope)) = scope_stack.last_mut() {
                 pending_let_enum = record_local_let_var_binding(toks, i, decls, cur_scope);
             }
@@ -710,7 +937,10 @@ fn desugar_dot_variants(
                 Some(p) => match toks[p].kind {
                     RawKind::Number | RawKind::StrLit => false,
                     RawKind::Punct => !toks[p].is_punct(")") && !toks[p].is_punct("}"),
-                    RawKind::Ident => is_expr_prefix_keyword(&toks[p].text),
+                    RawKind::Ident => {
+                        is_expr_prefix_keyword(&toks[p].text)
+                            || matches!(toks[p].text.as_str(), "when" | "check" | "bind")
+                    }
                     _ => true,
                 },
             };

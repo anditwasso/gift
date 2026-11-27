@@ -250,9 +250,8 @@ fn gate47_p3_loops_and_pipelines_for_range_fused_pipe_and_zone_a_unbounded_rejec
 // 4. Flagship `design` State Machine + Wall 2 Proof + Real `rustc` (`design_sm_lowering`)
 // ============================================================================
 
-#[test]
-fn gate47_p4_design_sm_lowering_compiles_ledger_engine_with_wall2_and_real_rustc_2024() {
-    let spec = DesignSpec {
+fn ledger_engine_spec() -> DesignSpec {
+    DesignSpec {
         name: "LedgerEngine".to_string(),
         fields: vec![
             DesignStateField {
@@ -275,7 +274,41 @@ fn gate47_p4_design_sm_lowering_compiles_ledger_engine_with_wall2_and_real_rustc
         }],
         must_invariants: vec!["alice >= 0".to_string(), "bob >= 0".to_string()],
         conserves_fields: Some(("alice".to_string(), "bob".to_string())),
-    };
+    }
+}
+
+#[test]
+fn gate47_p4_design_sm_lowering_wall2_and_rust2024_emission_in_memory() {
+    let spec = ledger_engine_spec();
+    let rust_src = compile_design_to_rust_engine(&spec)
+        .expect("LedgerEngine with conserving Transfer must pass Wall 2 and lower to Rust 2024");
+
+    assert!(rust_src.starts_with("#![forbid(unsafe_code)]"));
+    assert!(rust_src.contains("pub struct LedgerEngineState"));
+    assert!(rust_src.contains("pub enum LedgerEngineCmd"));
+    assert!(rust_src.contains("Transfer(i128)"));
+    assert!(rust_src.contains("E-RT-GUARD-FAILED"));
+    assert!(rust_src.contains("E-RT-CONSERVATION-VIOLATED"));
+
+    let mut bad_spec = spec;
+    bad_spec.transitions.push(DesignTransition {
+        cmd_name: "Mint".to_string(),
+        param_name: "amt".to_string(),
+        guard_expr: "amt > 0".to_string(),
+        updates: vec![("alice".to_string(), "alice + amt".to_string())],
+    });
+    let err = compile_design_to_rust_engine(&bad_spec)
+        .expect_err("non-conserving Mint must be rejected by Wall 2");
+    assert!(
+        err.contains(ERR_VER_WALL2_REJECTED),
+        "expected {ERR_VER_WALL2_REJECTED}, got: {err}"
+    );
+}
+
+#[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
+fn gate47_p4_design_sm_lowering_compiles_ledger_engine_with_wall2_and_real_rustc_2024() {
+    let spec = ledger_engine_spec();
 
     let rust_src = compile_design_to_rust_engine(&spec)
         .expect("LedgerEngine with conserving Transfer must pass Wall 2 and lower to Rust 2024");
@@ -555,12 +588,18 @@ fn gate47_p9_std_prelude_registry_30_modules_and_untrusted_taint_boundaries() {
         );
     }
 
+    // Port-boundary untrusted contracts (`STD_PORT_BOUNDARY_SIGNATURES`).
     let ai_propose = lookup_std_fn("std.ai", "propose")
         .expect("std.ai::propose must be registered in std_prelude_registry");
     assert_eq!(ai_propose.required_effect, "Ai");
     assert!(
         ai_propose.returns_untrusted,
         "std.ai::propose must enforce returns_untrusted == true"
+    );
+    assert!(
+        ai_propose.return_ty.contains("Untrusted<"),
+        "std.ai::propose return type must wrap output in Untrusted<T>, got: {}",
+        ai_propose.return_ty
     );
 
     let ffi_call = lookup_std_fn("std.ffi", "call_host")
@@ -570,4 +609,17 @@ fn gate47_p9_std_prelude_registry_30_modules_and_untrusted_taint_boundaries() {
         ffi_call.returns_untrusted,
         "std.ffi::call_host must enforce returns_untrusted == true"
     );
+    assert!(
+        ffi_call.return_ty.contains("Untrusted<"),
+        "std.ffi::call_host return type must wrap output in Untrusted<T>, got: {}",
+        ffi_call.return_ty
+    );
+
+    // Top-level std/*.gift untrusted taint boundaries in `STD_FN_SIGNATURES`.
+    let ffi_panic = lookup_std_fn("std.ffi", "inspect_panic_boundary")
+        .expect("std.ffi::inspect_panic_boundary must be registered");
+    assert!(ffi_panic.returns_untrusted);
+    let net_fetch = lookup_std_fn("std.net", "http_fetch_untrusted")
+        .expect("std.net::http_fetch_untrusted must be registered");
+    assert!(net_fetch.returns_untrusted);
 }

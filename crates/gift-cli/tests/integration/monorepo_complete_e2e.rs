@@ -67,7 +67,7 @@ fn gate64_1_520_malformed_utf8_rowan_cst_zero_panic_and_pretty_idempotent() {
         checked += 1;
     }
 
-    // Add ~320 combinatorial malformed mutations (stray braces, CJK inserts, `@`, tabs, unclosed quotes) to exceed 520 cases.
+    // Add 350 combinatorial malformed mutations (stray braces, CJK inserts, `@`, tabs, unclosed quotes) to exceed 520 cases.
     let mut suffix_cases = Vec::new();
     let fragments = [
         "unit Vault { ",
@@ -81,7 +81,7 @@ fn gate64_1_520_malformed_utf8_rowan_cst_zero_panic_and_pretty_idempotent() {
         "\t制表符",
         "}}))]]",
     ];
-    for i in 0..320usize {
+    for i in 0..350usize {
         let f1 = fragments[i % fragments.len()];
         let f2 = fragments[(i * 7 + 3) % fragments.len()];
         let f3 = fragments[(i * 13 + 5) % fragments.len()];
@@ -104,6 +104,7 @@ fn gate64_1_520_malformed_utf8_rowan_cst_zero_panic_and_pretty_idempotent() {
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate64_2_dual_mode_isomorphism_and_nary_u8_u16_live_rustc_compression() {
     let p1_src = "\
 unit Escrow3 {

@@ -20,7 +20,7 @@ pub mod rust0_ast_verifier;
 pub mod core_closure_lock;
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{btree_map::Entry, BTreeMap};
 use std::fmt;
 
 /// Canonical wire magic for `GFC1 v2` proof DAG certificates.
@@ -103,25 +103,48 @@ pub enum GfcRule {
     TrustHole,
 }
 
+const RULE_NAMES: [&str; 14] = [
+    "Assume",
+    "Refl",
+    "Symm",
+    "Trans",
+    "Cong",
+    "AdtDisjoint",
+    "MapSelectSame",
+    "MapSelectDiff",
+    "FarkasSum",
+    "FarkasLinearCombo",
+    "FarkasContra",
+    "Contradiction",
+    "Resolution",
+    "TrustHole",
+];
+
 impl GfcRule {
-    /// Stable canonical rule name for receipts and diagnostics.
-    pub fn rule_name(&self) -> &'static str {
+    #[inline]
+    const fn rule_index(&self) -> usize {
         match self {
-            GfcRule::Assume(_) => "Assume",
-            GfcRule::Refl(_) => "Refl",
-            GfcRule::Symm(_) => "Symm",
-            GfcRule::Trans(_, _) => "Trans",
-            GfcRule::Cong { .. } => "Cong",
-            GfcRule::AdtDisjoint { .. } => "AdtDisjoint",
-            GfcRule::MapSelectSame { .. } => "MapSelectSame",
-            GfcRule::MapSelectDiff { .. } => "MapSelectDiff",
-            GfcRule::FarkasSum { .. } => "FarkasSum",
-            GfcRule::FarkasLinearCombo { .. } => "FarkasLinearCombo",
-            GfcRule::FarkasContra { .. } => "FarkasContra",
-            GfcRule::Contradiction { .. } => "Contradiction",
-            GfcRule::Resolution { .. } => "Resolution",
-            GfcRule::TrustHole => "TrustHole",
+            GfcRule::Assume(_) => 0,
+            GfcRule::Refl(_) => 1,
+            GfcRule::Symm(_) => 2,
+            GfcRule::Trans(_, _) => 3,
+            GfcRule::Cong { .. } => 4,
+            GfcRule::AdtDisjoint { .. } => 5,
+            GfcRule::MapSelectSame { .. } => 6,
+            GfcRule::MapSelectDiff { .. } => 7,
+            GfcRule::FarkasSum { .. } => 8,
+            GfcRule::FarkasLinearCombo { .. } => 9,
+            GfcRule::FarkasContra { .. } => 10,
+            GfcRule::Contradiction { .. } => 11,
+            GfcRule::Resolution { .. } => 12,
+            GfcRule::TrustHole => 13,
         }
+    }
+
+    /// Stable canonical rule name for receipts and diagnostics.
+    #[inline]
+    pub fn rule_name(&self) -> &'static str {
+        RULE_NAMES[self.rule_index()]
     }
 }
 
@@ -229,6 +252,7 @@ impl fmt::Display for GfcVerifyError {
 impl std::error::Error for GfcVerifyError {}
 
 /// Strictly acyclic lookup into previously verified steps (`dep_idx < cur_idx`).
+#[inline]
 fn lookup_prior_step<'a>(
     steps: &'a [GfcStep],
     cur_idx: usize,
@@ -246,12 +270,13 @@ fn lookup_prior_step<'a>(
 /// Canonical linear combination `constant + sum(coeffs[t] * t)` with checked `i128` arithmetic.
 /// Invariant: `coeffs` never stores zero-valued entries so cancelled variables are eliminated.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct LinearExpr {
+struct LinearExpr<'a> {
     constant: i128,
-    coeffs: BTreeMap<GfcTerm, i128>,
+    coeffs: BTreeMap<&'a GfcTerm, i128>,
 }
 
-impl LinearExpr {
+impl<'a> LinearExpr<'a> {
+    #[inline]
     fn zero() -> Self {
         Self {
             constant: 0,
@@ -259,147 +284,164 @@ impl LinearExpr {
         }
     }
 
-    fn from_term(term: &GfcTerm, step_idx: usize) -> Result<Self, GfcVerifyError> {
+    fn from_term(term: &'a GfcTerm, step_idx: usize) -> Result<Self, GfcVerifyError> {
         match term {
             GfcTerm::IntLit(n) => Ok(Self {
                 constant: *n,
                 coeffs: BTreeMap::new(),
             }),
             GfcTerm::App(op, args) if op == "+" && args.len() == 2 => {
-                let lhs = Self::from_term(&args[0], step_idx)?;
+                let mut lhs = Self::from_term(&args[0], step_idx)?;
                 let rhs = Self::from_term(&args[1], step_idx)?;
-                lhs.checked_add(&rhs, step_idx)
+                lhs.checked_add_assign(&rhs, step_idx)?;
+                Ok(lhs)
             }
             GfcTerm::App(op, args) if op == "-" && args.len() == 2 => {
-                let lhs = Self::from_term(&args[0], step_idx)?;
+                let mut lhs = Self::from_term(&args[0], step_idx)?;
                 let rhs = Self::from_term(&args[1], step_idx)?;
-                lhs.checked_sub(&rhs, step_idx)
+                lhs.checked_sub_assign(&rhs, step_idx)?;
+                Ok(lhs)
             }
             GfcTerm::App(op, args) if op == "-" && args.len() == 1 => {
-                let inner = Self::from_term(&args[0], step_idx)?;
-                inner.checked_scale(-1, step_idx)
+                let mut inner = Self::from_term(&args[0], step_idx)?;
+                inner.checked_scale_assign(-1, step_idx)?;
+                Ok(inner)
             }
             GfcTerm::App(op, args) if op == "*" && args.len() == 2 => {
-                let lhs = Self::from_term(&args[0], step_idx)?;
-                let rhs = Self::from_term(&args[1], step_idx)?;
+                let mut lhs = Self::from_term(&args[0], step_idx)?;
+                let mut rhs = Self::from_term(&args[1], step_idx)?;
                 if lhs.coeffs.is_empty() {
-                    rhs.checked_scale(lhs.constant, step_idx)
+                    rhs.checked_scale_assign(lhs.constant, step_idx)?;
+                    Ok(rhs)
                 } else if rhs.coeffs.is_empty() {
-                    lhs.checked_scale(rhs.constant, step_idx)
+                    lhs.checked_scale_assign(rhs.constant, step_idx)?;
+                    Ok(lhs)
                 } else {
                     let mut coeffs = BTreeMap::new();
-                    coeffs.insert(term.clone(), 1);
+                    coeffs.insert(term, 1);
                     Ok(Self { constant: 0, coeffs })
                 }
             }
             _ => {
                 let mut coeffs = BTreeMap::new();
-                coeffs.insert(term.clone(), 1);
+                coeffs.insert(term, 1);
                 Ok(Self { constant: 0, coeffs })
             }
         }
     }
 
-    fn checked_add(&self, rhs: &Self, step_idx: usize) -> Result<Self, GfcVerifyError> {
-        let constant = self
+    fn checked_add_assign(&mut self, rhs: &Self, step_idx: usize) -> Result<(), GfcVerifyError> {
+        self.constant = self
             .constant
             .checked_add(rhs.constant)
             .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
-        let mut coeffs = self.coeffs.clone();
-        for (term, &coeff) in &rhs.coeffs {
-            let merged = coeffs
-                .get(term)
-                .copied()
-                .unwrap_or(0)
-                .checked_add(coeff)
-                .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
-            if merged == 0 {
-                coeffs.remove(term);
-            } else {
-                coeffs.insert(term.clone(), merged);
+        for (&term, &coeff) in &rhs.coeffs {
+            match self.coeffs.entry(term) {
+                Entry::Occupied(mut occ) => {
+                    let merged = occ
+                        .get()
+                        .checked_add(coeff)
+                        .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
+                    if merged == 0 {
+                        occ.remove();
+                    } else {
+                        *occ.get_mut() = merged;
+                    }
+                }
+                Entry::Vacant(vac) => {
+                    if coeff != 0 {
+                        vac.insert(coeff);
+                    }
+                }
             }
         }
-        Ok(Self { constant, coeffs })
+        Ok(())
     }
 
-    fn checked_sub(&self, rhs: &Self, step_idx: usize) -> Result<Self, GfcVerifyError> {
-        let constant = self
+    fn checked_sub_assign(&mut self, rhs: &Self, step_idx: usize) -> Result<(), GfcVerifyError> {
+        self.constant = self
             .constant
             .checked_sub(rhs.constant)
             .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
-        let mut coeffs = self.coeffs.clone();
-        for (term, &coeff) in &rhs.coeffs {
-            let merged = coeffs
-                .get(term)
-                .copied()
-                .unwrap_or(0)
-                .checked_sub(coeff)
-                .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
-            if merged == 0 {
-                coeffs.remove(term);
-            } else {
-                coeffs.insert(term.clone(), merged);
+        for (&term, &coeff) in &rhs.coeffs {
+            match self.coeffs.entry(term) {
+                Entry::Occupied(mut occ) => {
+                    let merged = occ
+                        .get()
+                        .checked_sub(coeff)
+                        .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
+                    if merged == 0 {
+                        occ.remove();
+                    } else {
+                        *occ.get_mut() = merged;
+                    }
+                }
+                Entry::Vacant(vac) => {
+                    let merged = 0_i128
+                        .checked_sub(coeff)
+                        .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
+                    if merged != 0 {
+                        vac.insert(merged);
+                    }
+                }
             }
         }
-        Ok(Self { constant, coeffs })
+        Ok(())
     }
 
-    fn checked_scale(&self, factor: i128, step_idx: usize) -> Result<Self, GfcVerifyError> {
+    fn checked_scale_assign(&mut self, factor: i128, step_idx: usize) -> Result<(), GfcVerifyError> {
         if factor == 0 {
-            return Ok(Self::zero());
+            self.constant = 0;
+            self.coeffs.clear();
+            return Ok(());
         }
-        let constant = self
+        self.constant = self
             .constant
             .checked_mul(factor)
             .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
-        let mut coeffs = BTreeMap::new();
-        for (term, &coeff) in &self.coeffs {
-            let scaled = coeff
+        for coeff in self.coeffs.values_mut() {
+            *coeff = coeff
                 .checked_mul(factor)
                 .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
-            if scaled != 0 {
-                coeffs.insert(term.clone(), scaled);
-            }
         }
-        Ok(Self { constant, coeffs })
+        Ok(())
     }
 }
 
 /// Checks whether two linear inequalities `lhs1 <= rhs1` and `lhs2 <= rhs2` are
 /// algebraically equivalent up to canonical normalization and variable cancellation.
-fn inequality_equiv(
-    lhs1: &LinearExpr,
-    rhs1: &LinearExpr,
-    lhs2: &LinearExpr,
-    rhs2: &LinearExpr,
+fn inequality_equiv<'a>(
+    mut lhs1: LinearExpr<'a>,
+    rhs1: &LinearExpr<'a>,
+    mut lhs2: LinearExpr<'a>,
+    rhs2: &LinearExpr<'a>,
     step_idx: usize,
 ) -> Result<bool, GfcVerifyError> {
     if lhs1 == lhs2 && rhs1 == rhs2 {
         return Ok(true);
     }
-    let diff1 = lhs1.checked_sub(rhs1, step_idx)?;
-    let diff2 = lhs2.checked_sub(rhs2, step_idx)?;
-    Ok(diff1 == diff2)
+    lhs1.checked_sub_assign(rhs1, step_idx)?;
+    lhs2.checked_sub_assign(rhs2, step_idx)?;
+    Ok(lhs1 == lhs2)
 }
 
-/// Propositional clause resolution matching Lean 4 `resolveFormula`.
-fn resolve_formula(c1: &[GfcFormula], c2: &[GfcFormula], pivot: &GfcFormula) -> GfcFormula {
-    let neg_pivot = GfcFormula::Not(Box::new(pivot.clone()));
-    let mut resolvent = Vec::with_capacity(c1.len() + c2.len());
-    for lit in c1 {
-        if lit != pivot {
-            resolvent.push(lit.clone());
-        }
-    }
-    for lit in c2 {
-        if lit != &neg_pivot {
-            resolvent.push(lit.clone());
-        }
-    }
-    if resolvent.is_empty() {
-        GfcFormula::Bot
-    } else {
-        GfcFormula::Clause(resolvent)
+/// Zero-allocation propositional clause resolution check matching Lean 4 `resolveFormula`.
+fn conclusion_matches_resolvent(
+    conclusion: &GfcFormula,
+    c1: &[GfcFormula],
+    c2: &[GfcFormula],
+    pivot: &GfcFormula,
+) -> bool {
+    let mut expected = c1
+        .iter()
+        .filter(|lit| *lit != pivot)
+        .chain(c2.iter().filter(|lit| {
+            !matches!(lit, GfcFormula::Not(inner) if inner.as_ref() == pivot)
+        }));
+    match conclusion {
+        GfcFormula::Bot => expected.next().is_none(),
+        GfcFormula::Clause(actual) => !actual.is_empty() && expected.eq(actual.iter()),
+        _ => false,
     }
 }
 
@@ -438,8 +480,7 @@ fn verify_step(
         }
 
         GfcRule::Refl(t) => {
-            let expected = GfcFormula::Eq(t.clone(), t.clone());
-            if step.conclusion != expected {
+            if !matches!(&step.conclusion, GfcFormula::Eq(cl, cr) if cl == t && cr == t) {
                 return Err(rule_mismatch(
                     step_idx,
                     &step.rule,
@@ -458,8 +499,7 @@ fn verify_step(
                     "referenced step is not an equality",
                 ));
             };
-            let expected = GfcFormula::Eq(rhs.clone(), lhs.clone());
-            if step.conclusion != expected {
+            if !matches!(&step.conclusion, GfcFormula::Eq(cl, cr) if cl == rhs && cr == lhs) {
                 return Err(rule_mismatch(
                     step_idx,
                     &step.rule,
@@ -486,8 +526,7 @@ fn verify_step(
                     "middle terms of transitive equalities do not match",
                 ));
             }
-            let expected = GfcFormula::Eq(a.clone(), c.clone());
-            if step.conclusion != expected {
+            if !matches!(&step.conclusion, GfcFormula::Eq(cl, cr) if cl == a && cr == c) {
                 return Err(rule_mismatch(
                     step_idx,
                     &step.rule,
@@ -498,9 +537,21 @@ fn verify_step(
         }
 
         GfcRule::Cong { fn_name, arg_eqs } => {
-            let mut lhs_args = Vec::with_capacity(arg_eqs.len());
-            let mut rhs_args = Vec::with_capacity(arg_eqs.len());
-            for &dep_idx in arg_eqs {
+            let concl_args = match &step.conclusion {
+                GfcFormula::Eq(
+                    GfcTerm::App(lhs_fn, lhs_args),
+                    GfcTerm::App(rhs_fn, rhs_args),
+                ) if lhs_fn == fn_name
+                    && rhs_fn == fn_name
+                    && lhs_args.len() == arg_eqs.len()
+                    && rhs_args.len() == arg_eqs.len() =>
+                {
+                    Some((lhs_args.as_slice(), rhs_args.as_slice()))
+                }
+                _ => None,
+            };
+            let mut args_match = concl_args.is_some();
+            for (i, &dep_idx) in arg_eqs.iter().enumerate() {
                 let dep = lookup_prior_step(steps, step_idx, dep_idx)?;
                 let GfcFormula::Eq(a, b) = dep else {
                     return Err(rule_mismatch(
@@ -509,14 +560,15 @@ fn verify_step(
                         "all congruence argument steps must be equalities",
                     ));
                 };
-                lhs_args.push(a.clone());
-                rhs_args.push(b.clone());
+                if args_match {
+                    if let Some((la, ra)) = concl_args {
+                        if a != &la[i] || b != &ra[i] {
+                            args_match = false;
+                        }
+                    }
+                }
             }
-            let expected = GfcFormula::Eq(
-                GfcTerm::App(fn_name.clone(), lhs_args),
-                GfcTerm::App(fn_name.clone(), rhs_args),
-            );
-            if step.conclusion != expected {
+            if !args_match {
                 return Err(rule_mismatch(
                     step_idx,
                     &step.rule,
@@ -564,18 +616,17 @@ fn verify_step(
         }
 
         GfcRule::MapSelectSame { m, k, v } => {
-            let expected = GfcFormula::Eq(
-                GfcTerm::Select(
-                    Box::new(GfcTerm::Store(
-                        Box::new(m.clone()),
-                        Box::new(k.clone()),
-                        Box::new(v.clone()),
-                    )),
-                    Box::new(k.clone()),
-                ),
-                v.clone(),
+            let matched = matches!(
+                &step.conclusion,
+                GfcFormula::Eq(GfcTerm::Select(store_term, sel_k), concl_v)
+                    if matches!(
+                        store_term.as_ref(),
+                        GfcTerm::Store(sm, sk, sv)
+                            if sm.as_ref() == m && sk.as_ref() == k && sv.as_ref() == v
+                    ) && sel_k.as_ref() == k
+                        && concl_v == v
             );
-            if step.conclusion != expected {
+            if !matched {
                 return Err(rule_mismatch(
                     step_idx,
                     &step.rule,
@@ -593,26 +644,27 @@ fn verify_step(
             neq_step,
         } => {
             let dep = lookup_prior_step(steps, step_idx, *neq_step)?;
-            let expected_neq = GfcFormula::Neq(k1.clone(), k2.clone());
-            if dep != &expected_neq {
+            if !matches!(dep, GfcFormula::Neq(dk1, dk2) if dk1 == k1 && dk2 == k2) {
                 return Err(rule_mismatch(
                     step_idx,
                     &step.rule,
                     "referenced step must be Neq(k1, k2)",
                 ));
             }
-            let expected = GfcFormula::Eq(
-                GfcTerm::Select(
-                    Box::new(GfcTerm::Store(
-                        Box::new(m.clone()),
-                        Box::new(k1.clone()),
-                        Box::new(v.clone()),
-                    )),
-                    Box::new(k2.clone()),
-                ),
-                GfcTerm::Select(Box::new(m.clone()), Box::new(k2.clone())),
+            let matched = matches!(
+                &step.conclusion,
+                GfcFormula::Eq(
+                    GfcTerm::Select(lhs_store, lhs_k2),
+                    GfcTerm::Select(rhs_m, rhs_k2),
+                ) if matches!(
+                    lhs_store.as_ref(),
+                    GfcTerm::Store(sm, sk1, sv)
+                        if sm.as_ref() == m && sk1.as_ref() == k1 && sv.as_ref() == v
+                ) && lhs_k2.as_ref() == k2
+                    && rhs_m.as_ref() == m
+                    && rhs_k2.as_ref() == k2
             );
-            if step.conclusion != expected {
+            if !matched {
                 return Err(rule_mismatch(
                     step_idx,
                     &step.rule,
@@ -632,15 +684,17 @@ fn verify_step(
                     "both referenced steps must be Le inequalities",
                 ));
             };
-            let sum_lhs = LinearExpr::from_term(a, step_idx)?
-                .checked_add(&LinearExpr::from_term(c, step_idx)?, step_idx)?;
-            let sum_rhs = LinearExpr::from_term(b, step_idx)?
-                .checked_add(&LinearExpr::from_term(d, step_idx)?, step_idx)?;
+            let mut sum_lhs = LinearExpr::from_term(a, step_idx)?;
+            let rhs_c = LinearExpr::from_term(c, step_idx)?;
+            sum_lhs.checked_add_assign(&rhs_c, step_idx)?;
+            let mut sum_rhs = LinearExpr::from_term(b, step_idx)?;
+            let rhs_d = LinearExpr::from_term(d, step_idx)?;
+            sum_rhs.checked_add_assign(&rhs_d, step_idx)?;
             match &step.conclusion {
                 GfcFormula::Le(cl, cr) => {
                     let concl_lhs = LinearExpr::from_term(cl, step_idx)?;
                     let concl_rhs = LinearExpr::from_term(cr, step_idx)?;
-                    if !inequality_equiv(&sum_lhs, &sum_rhs, &concl_lhs, &concl_rhs, step_idx)? {
+                    if !inequality_equiv(sum_lhs, &sum_rhs, concl_lhs, &concl_rhs, step_idx)? {
                         return Err(rule_mismatch(
                             step_idx,
                             &step.rule,
@@ -683,18 +737,18 @@ fn verify_step(
                         "all referenced steps in FarkasLinearCombo must be Le inequalities",
                     ));
                 };
-                let scaled_lhs =
-                    LinearExpr::from_term(a, step_idx)?.checked_scale(coeff, step_idx)?;
-                let scaled_rhs =
-                    LinearExpr::from_term(b, step_idx)?.checked_scale(coeff, step_idx)?;
-                sum_lhs = sum_lhs.checked_add(&scaled_lhs, step_idx)?;
-                sum_rhs = sum_rhs.checked_add(&scaled_rhs, step_idx)?;
+                let mut scaled_lhs = LinearExpr::from_term(a, step_idx)?;
+                scaled_lhs.checked_scale_assign(coeff, step_idx)?;
+                let mut scaled_rhs = LinearExpr::from_term(b, step_idx)?;
+                scaled_rhs.checked_scale_assign(coeff, step_idx)?;
+                sum_lhs.checked_add_assign(&scaled_lhs, step_idx)?;
+                sum_rhs.checked_add_assign(&scaled_rhs, step_idx)?;
             }
             match &step.conclusion {
                 GfcFormula::Le(cl, cr) => {
                     let concl_lhs = LinearExpr::from_term(cl, step_idx)?;
                     let concl_rhs = LinearExpr::from_term(cr, step_idx)?;
-                    if !inequality_equiv(&sum_lhs, &sum_rhs, &concl_lhs, &concl_rhs, step_idx)? {
+                    if !inequality_equiv(sum_lhs, &sum_rhs, concl_lhs, &concl_rhs, step_idx)? {
                         return Err(rule_mismatch(
                             step_idx,
                             &step.rule,
@@ -802,8 +856,7 @@ fn verify_step(
                     "both referenced steps must be Clauses",
                 ));
             };
-            let expected = resolve_formula(c1, c2, pivot);
-            if step.conclusion != expected {
+            if !conclusion_matches_resolvent(&step.conclusion, c1, c2, pivot) {
                 return Err(rule_mismatch(
                     step_idx,
                     &step.rule,
@@ -837,11 +890,16 @@ pub fn verify_gfc1_proof(dag: &GfcProofDag) -> Result<GfcVerifyReceipt, GfcVerif
         return Err(GfcVerifyError::EmptyProof);
     }
 
-    let mut rule_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut rule_counts_arr = [0usize; 14];
     for step_idx in 0..dag.steps.len() {
         verify_step(&dag.premises, &dag.steps, step_idx)?;
-        let name = dag.steps[step_idx].rule.rule_name().to_string();
-        *rule_counts.entry(name).or_insert(0) += 1;
+        rule_counts_arr[dag.steps[step_idx].rule.rule_index()] += 1;
+    }
+    let mut rule_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for (idx, &count) in rule_counts_arr.iter().enumerate() {
+        if count > 0 {
+            rule_counts.insert(RULE_NAMES[idx].to_string(), count);
+        }
     }
 
     let last_conclusion = &dag.steps[dag.steps.len() - 1].conclusion;

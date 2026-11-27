@@ -382,14 +382,14 @@ impl EpochCoordinator {
             .ok_or_else(|| CalmError::UnknownClusterNode(node.to_string()))?;
 
 
-        if let Some(prev) = *entry
-            && completed_epoch < prev
-        {
-            return Err(CalmError::NonMonotonicNodeWatermark {
-                node: node.to_string(),
-                prev,
-                provided: completed_epoch,
-            });
+        if let Some(prev) = *entry {
+            if completed_epoch < prev {
+                return Err(CalmError::NonMonotonicNodeWatermark {
+                    node: node.to_string(),
+                    prev,
+                    provided: completed_epoch,
+                });
+            }
         }
         *entry = Some(completed_epoch);
 

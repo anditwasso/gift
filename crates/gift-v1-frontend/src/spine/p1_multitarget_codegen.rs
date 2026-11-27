@@ -1164,7 +1164,7 @@ fn lower_expr_nostd(
         Expr::DecimalLit { mantissa, .. } => format!("{}_i64", clamp_i128_to_i64(*mantissa)),
         Expr::DurationLit { millis, .. } => format!("{}_i64", clamp_i128_to_i64(*millis)),
         Expr::BoolLit(b) => if *b { "true" } else { "false" }.to_owned(),
-        Expr::StrLit(s) => format!("fixed_bytes_from_str("{}")", escape_string_lit(s)),
+        Expr::StrLit(s) => format!("fixed_bytes_from_str(\"{}\")", escape_string_lit(s)),
         Expr::Var(name) => {
             if let Some(rust_field) = state_map.get(name) {
                 format!("{state_receiver}.{rust_field}")

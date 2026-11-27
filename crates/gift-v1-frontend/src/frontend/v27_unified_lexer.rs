@@ -211,6 +211,7 @@ pub enum TokenKind {
     DotDotEq,
     Arrow,    // ->
     FatArrow, // =>
+    Pipe,     // |
 
 
     // Assignment, comparison, logical, and arithmetic operators
@@ -599,11 +600,7 @@ impl<'a> Lexer<'a> {
                     self.advance();
                     self.push(TokenKind::OrOr, start, line, col);
                 } else {
-                    self.diagnostics.push(LexDiagnostic {
-                        code: "E-LEX-UNEXPECTED-CHAR",
-                        message: "不支持单独的 `|`，逻辑或请使用 `||`".to_string(),
-                        span: Span::new(start as u32, self.pos as u32, line, col),
-                    });
+                    self.push(TokenKind::Pipe, start, line, col);
                 }
             }
             b'?' => {
@@ -1663,5 +1660,26 @@ mod strict_p1_constitution_tests {
             clean_out.diagnostics
         );
         assert_eq!(clean_out.tokens[0].kind, TokenKind::KwFn);
+    }
+
+    #[test]
+    fn lex_accepts_single_pipe_and_preserves_logical_or() {
+        let enum_out = lex("type Status = | Pending | Settled");
+        assert!(
+            enum_out.diagnostics.is_empty(),
+            "single `|` in sum type must lex cleanly: {:?}",
+            enum_out.diagnostics
+        );
+        let pipe_count = enum_out
+            .tokens
+            .iter()
+            .filter(|t| t.kind == TokenKind::Pipe && t.lexeme == "|")
+            .count();
+        assert_eq!(pipe_count, 2);
+
+        let or_out = lex("a || b");
+        assert!(or_out.diagnostics.is_empty(), "{:?}", or_out.diagnostics);
+        assert_eq!(or_out.tokens[1].kind, TokenKind::OrOr);
+        assert_eq!(or_out.tokens[1].lexeme, "||");
     }
 }

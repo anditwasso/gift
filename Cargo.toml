@@ -84,10 +84,14 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 # 需要定位崩溃行号时，用 `RUSTFLAGS="-C debuginfo=2"` 单次覆盖即可，不必改档位。
 [profile.dev]
 debug = 0
+split-debuginfo = "off"
+strip = "debuginfo"
 incremental = true
 
 [profile.test]
-debug = false
+debug = 0
+split-debuginfo = "off"
+strip = "debuginfo"
 incremental = true
 
 # release 默认已不带调试信息；这里再显式剥掉调试段，避免依赖 crate 的 `debug` 设置渗入。

@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+sys.dont_write_bytecode = True
+
 try:
     import tomllib  # type: ignore[import-not-found]
 except ImportError:
@@ -37,7 +39,16 @@ except ImportError:
 # Constants & Canonical Ordering
 # ---------------------------------------------------------------------------
 
-IGNORED_DIRS: Set[str] = {".git", "target", ".lake", "node_modules", "__pycache__"}
+IGNORED_DIRS: Set[str] = {
+    ".git",
+    "target",
+    ".lake",
+    "node_modules",
+    "__pycache__",
+    ".gift_cache",
+    ".pytest_cache",
+    ".mypy_cache",
+}
 
 CANONICAL_LEAN_DOMAINS: Tuple[str, ...] = (
     "Core",
@@ -91,13 +102,16 @@ SNAPSHOT_REL = "docs/generated/SSOT_METRICS_SNAPSHOT.md"
 THEOREM_INDEX_REL = "proofs/THEOREM_INDEX.md"
 
 RE_LEAN_DECL = re.compile(
-    r"^\s*(?:@\[[^\]]*\]\s*)*"
+    r"^[ \t]*(?:@\[[^\]]*\]\s*)*"
     r"(?:(?:private|protected|noncomputable|unsafe|partial|scoped|local)\s+)*"
     r"(theorem|lemma)\s+([A-Za-z0-9_'.]+)",
     re.MULTILINE,
 )
 RE_LEAN_SORRY = re.compile(r"\b(?:sorry|sorryAx|admit|axiom|native_decide)\b")
 RE_LEAN_CHAR_LIT = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[^\n])|[^'\\\n])'")
+RE_LEAN_NORM_TOK = re.compile(r'/-|--|"|\'')
+RE_LEAN_BLK_TOK = re.compile(r"/-|-/|\n")
+RE_LEAN_STR_TOK = re.compile(r'\\[\s\S]|"|\n')
 RE_GIFT_NUM = re.compile(r"^Gift(\d+)_")
 RE_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 RE_MD_TABLE_SEP = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
@@ -154,8 +168,17 @@ class MdFileStats:
     lines: int
 
 
+@dataclass(frozen=True)
+class RepoTreeIndex:
+    md_files: Tuple[Tuple[str, Path], ...]
+    lean_gift_domains: Tuple[str, ...]
+    lean_gift_files: Dict[str, Tuple[Path, ...]]
+    layer1_counts: Dict[str, int]
+    generated_non_md_count: int
+
+
 # ---------------------------------------------------------------------------
-# Helpers
+# Helpers & Single-Pass Repo Indexer
 # ---------------------------------------------------------------------------
 
 def read_text_utf8(path: Path) -> str:
@@ -179,9 +202,93 @@ def iter_files(root: Path, *, extensions: Optional[Set[str]] = None) -> Iterable
         dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
         base = Path(dirpath)
         for fname in sorted(filenames):
-            fpath = base / fname
-            if extensions is None or fpath.suffix.lower() in extensions:
-                yield fpath
+            if extensions is not None:
+                _, ext = os.path.splitext(fname)
+                if ext.lower() not in extensions:
+                    continue
+            yield base / fname
+
+
+def index_repo_tree(repo_root: Path) -> RepoTreeIndex:
+    """Single-pass pruned traversal of the repository tree.
+
+    Avoids scanning .git/, target/, .lake/, node_modules/, __pycache__/ and
+    eliminates redundant multi-pass directory walks for Markdown inventory,
+    Lean 4 proof modules, Layer 1 machine files, and generated assets.
+    """
+    md_files: List[Tuple[str, Path]] = []
+    discovered_lean_dirs: List[str] = []
+    lean_gift_files_mut: Dict[str, List[Path]] = {}
+    spec_ref_files = 0
+    lean4_all_files = 0
+    contracts_files = 0
+    root_manifests = 0
+    gen_non_md = 0
+
+    root_str = str(repo_root)
+    root_prefix_len = len(root_str) + (0 if root_str.endswith(os.sep) else 1)
+
+    for dirpath, dirnames, filenames in os.walk(root_str):
+        dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+        if dirpath == root_str:
+            rel_dir = ""
+        else:
+            rel_dir = dirpath[root_prefix_len:].replace(os.sep, "/")
+
+        if rel_dir == "proofs/lean4/Gift":
+            discovered_lean_dirs = list(dirnames)
+
+        in_spec_ref = rel_dir == "docs/spec/ref" or rel_dir.startswith("docs/spec/ref/")
+        in_contracts = rel_dir == "contracts" or rel_dir.startswith("contracts/")
+        in_generated = rel_dir == "docs/generated" or rel_dir.startswith("docs/generated/")
+        in_lean4 = rel_dir == "proofs/lean4" or rel_dir.startswith("proofs/lean4/")
+        lean_gift_domain: Optional[str] = None
+        if rel_dir.startswith("proofs/lean4/Gift/"):
+            sub = rel_dir[len("proofs/lean4/Gift/"):]
+            if "/" not in sub:
+                lean_gift_domain = sub
+
+        base = Path(dirpath)
+        for fname in sorted(filenames):
+            rel_posix = f"{rel_dir}/{fname}" if rel_dir else fname
+            _, ext = os.path.splitext(fname)
+            ext_lower = ext.lower()
+
+            if ext_lower == ".md" and rel_posix != SNAPSHOT_REL:
+                md_files.append((rel_posix, base / fname))
+
+            if in_spec_ref:
+                spec_ref_files += 1
+            if in_contracts:
+                contracts_files += 1
+            if in_generated and ext_lower != ".md":
+                gen_non_md += 1
+            if in_lean4 and ext_lower == ".lean":
+                lean4_all_files += 1
+                if lean_gift_domain is not None:
+                    lean_gift_files_mut.setdefault(lean_gift_domain, []).append(base / fname)
+            if not rel_dir and fname in ("Cargo.toml", "BOUNDARY_MANIFEST.json"):
+                root_manifests += 1
+
+    ordered_domains: List[str] = [d for d in CANONICAL_LEAN_DOMAINS if d in discovered_lean_dirs]
+    for d in discovered_lean_dirs:
+        if d not in ordered_domains:
+            ordered_domains.append(d)
+
+    layer1_counts = {
+        "root_manifests": root_manifests,
+        "spec_ref": spec_ref_files,
+        "lean4_all": lean4_all_files,
+        "contracts": contracts_files,
+        "total": root_manifests + spec_ref_files + lean4_all_files + contracts_files,
+    }
+    return RepoTreeIndex(
+        md_files=tuple(md_files),
+        lean_gift_domains=tuple(ordered_domains),
+        lean_gift_files={d: tuple(lean_gift_files_mut.get(d, ())) for d in ordered_domains},
+        layer1_counts=layer1_counts,
+        generated_non_md_count=gen_non_md,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -208,83 +315,110 @@ def strip_lean_comments_and_strings(src: str) -> str:
     out: List[str] = []
     i = 0
     n = len(src)
-    block_depth = 0
-    in_str = False
     while i < n:
-        ch = src[i]
-        if block_depth > 0:
-            if ch == "/" and i + 1 < n and src[i + 1] == "-":
-                block_depth += 1
-                out.append("  ")
-                i += 2
-            elif ch == "-" and i + 1 < n and src[i + 1] == "/":
-                block_depth -= 1
-                out.append("  ")
-                i += 2
-            elif ch == "\n":
-                out.append("\n")
-                i += 1
-            else:
-                out.append(" ")
-                i += 1
-        elif in_str:
-            if ch == "\\" and i + 1 < n:
-                out.append("  ")
-                i += 2
-            elif ch == '"':
-                in_str = False
-                out.append(" ")
-                i += 1
-            elif ch == "\n":
-                out.append("\n")
-                i += 1
-            else:
-                out.append(" ")
-                i += 1
-        else:
-            if ch == "/" and i + 1 < n and src[i + 1] == "-":
-                block_depth = 1
-                out.append("  ")
-                i += 2
-            elif ch == "-" and i + 1 < n and src[i + 1] == "-":
-                while i < n and src[i] != "\n":
-                    out.append(" ")
-                    i += 1
-            elif ch == "'" and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] in ("_", "'"))):
-                m_char = RE_LEAN_CHAR_LIT.match(src, i)
-                if m_char:
-                    out.append(" " * (m_char.end() - i))
-                    i = m_char.end()
+        m = RE_LEAN_NORM_TOK.search(src, i)
+        if m is None:
+            out.append(src[i:])
+            break
+        pos = m.start()
+        if pos > i:
+            out.append(src[i:pos])
+        tok = m.group(0)
+        if tok == "/-":
+            block_depth = 1
+            out.append("  ")
+            i = pos + 2
+            while i < n and block_depth > 0:
+                mb = RE_LEAN_BLK_TOK.search(src, i)
+                if mb is None:
+                    out.append(" " * (n - i))
+                    i = n
+                    break
+                bpos = mb.start()
+                if bpos > i:
+                    out.append(" " * (bpos - i))
+                btok = mb.group(0)
+                if btok == "/-":
+                    block_depth += 1
+                    out.append("  ")
+                    i = bpos + 2
+                elif btok == "-/":
+                    block_depth -= 1
+                    out.append("  ")
+                    i = bpos + 2
                 else:
-                    out.append(ch)
-                    i += 1
-            elif ch == '"':
-                in_str = True
-                out.append(" ")
-                i += 1
+                    out.append("\n")
+                    i = bpos + 1
+        elif tok == "--":
+            nl = src.find("\n", pos + 2)
+            if nl == -1:
+                out.append(" " * (n - pos))
+                i = n
             else:
-                out.append(ch)
-                i += 1
+                out.append(" " * (nl - pos))
+                i = nl
+        elif tok == '"':
+            out.append(" ")
+            i = pos + 1
+            while i < n:
+                ms = RE_LEAN_STR_TOK.search(src, i)
+                if ms is None:
+                    out.append(" " * (n - i))
+                    i = n
+                    break
+                spos = ms.start()
+                if spos > i:
+                    out.append(" " * (spos - i))
+                stok = ms.group(0)
+                if stok == '"':
+                    out.append(" ")
+                    i = spos + 1
+                    break
+                elif stok == "\n":
+                    out.append("\n")
+                    i = spos + 1
+                else:
+                    out.append("  ")
+                    i = spos + 2
+        else:
+            if pos == 0 or not (src[pos - 1].isalnum() or src[pos - 1] in ("_", "'")):
+                m_char = RE_LEAN_CHAR_LIT.match(src, pos)
+                if m_char:
+                    out.append(" " * (m_char.end() - pos))
+                    i = m_char.end()
+                    continue
+            out.append("'")
+            i = pos + 1
     return "".join(out)
 
 
-def scan_lean_modules(repo_root: Path) -> Tuple[List[str], Dict[str, List[LeanModuleStats]]]:
+def scan_lean_modules(
+    repo_root: Path,
+    tree_index: Optional[RepoTreeIndex] = None,
+) -> Tuple[List[str], Dict[str, List[LeanModuleStats]]]:
     gift_dir = repo_root / "proofs" / "lean4" / "Gift"
     proofs_dir = repo_root / "proofs"
     if not gift_dir.is_dir():
         raise FileNotFoundError(f"Lean 4 directory not found: {gift_dir}")
 
-    discovered_dirs = sorted(p.name for p in gift_dir.iterdir() if p.is_dir())
-    ordered_domains: List[str] = [d for d in CANONICAL_LEAN_DOMAINS if d in discovered_dirs]
-    for d in discovered_dirs:
-        if d not in ordered_domains:
-            ordered_domains.append(d)
+    if tree_index is not None:
+        ordered_domains = list(tree_index.lean_gift_domains)
+        domain_files_map = tree_index.lean_gift_files
+    else:
+        discovered_dirs = sorted(p.name for p in gift_dir.iterdir() if p.is_dir())
+        ordered_domains = [d for d in CANONICAL_LEAN_DOMAINS if d in discovered_dirs]
+        for d in discovered_dirs:
+            if d not in ordered_domains:
+                ordered_domains.append(d)
+        domain_files_map = {
+            domain: tuple(sorted((gift_dir / domain).glob("*.lean")))
+            for domain in ordered_domains
+        }
 
     by_domain: Dict[str, List[LeanModuleStats]] = {}
     for domain in ordered_domains:
-        domain_dir = gift_dir / domain
         mods: List[LeanModuleStats] = []
-        for lean_file in sorted(domain_dir.glob("*.lean")):
+        for lean_file in domain_files_map.get(domain, ()):
             raw = read_text_utf8(lean_file)
             clean = strip_lean_comments_and_strings(raw)
             decls = RE_LEAN_DECL.findall(clean)
@@ -451,51 +585,63 @@ def parse_ebnf_metrics(grammar_path: Path) -> EbnfMetrics:
 # ---------------------------------------------------------------------------
 
 def count_md_tables(text: str) -> int:
+    if "|" not in text:
+        return 0
     in_fence = False
     fence_char = ""
     fence_len = 0
-    lines = text.splitlines()
-    non_fence_flags: List[bool] = []
-    for line in lines:
-        m = RE_FENCE.match(line)
-        if m:
-            marker = m.group(1)
-            if not in_fence:
-                in_fence, fence_char, fence_len = True, marker[0], len(marker)
-            elif marker[0] == fence_char and len(marker) >= fence_len and line.strip() == marker:
-                in_fence, fence_char, fence_len = False, "", 0
-            non_fence_flags.append(False)
-            continue
-        non_fence_flags.append(not in_fence)
-
     tables = 0
     in_table = False
-    for idx, line in enumerate(lines):
-        if not non_fence_flags[idx]:
+    prev_non_fence_pipe = False
+    for line in text.splitlines():
+        if line and line[0] in ("`", "~", " ", "\t"):
+            m = RE_FENCE.match(line)
+            if m:
+                marker = m.group(1)
+                if not in_fence:
+                    in_fence, fence_char, fence_len = True, marker[0], len(marker)
+                elif marker[0] == fence_char and len(marker) >= fence_len and line.strip() == marker:
+                    in_fence, fence_char, fence_len = False, "", 0
+                in_table = False
+                prev_non_fence_pipe = False
+                continue
+        if in_fence:
             in_table = False
+            prev_non_fence_pipe = False
+            continue
+        if "|" not in line:
+            in_table = False
+            prev_non_fence_pipe = False
             continue
         stripped = line.strip()
         if RE_MD_TABLE_SEP.match(stripped):
-            if idx > 0 and non_fence_flags[idx - 1] and "|" in lines[idx - 1]:
-                if not in_table:
-                    tables += 1
-                    in_table = True
-        elif in_table:
-            if not stripped or "|" not in stripped:
-                in_table = False
+            if prev_non_fence_pipe and not in_table:
+                tables += 1
+                in_table = True
+        prev_non_fence_pipe = True
     return tables
 
 
 def scan_markdown_inventory(
     repo_root: Path,
     overrides: Optional[Dict[str, str]] = None,
+    tree_index: Optional[RepoTreeIndex] = None,
 ) -> Tuple[List[MdFileStats], List[MdFileStats]]:
     all_md: List[MdFileStats] = []
     docs_md: List[MdFileStats] = []
     seen_rels: Set[str] = set()
     override_map = overrides or {}
-    for md_path in iter_files(repo_root, extensions={".md"}):
-        rel = md_path.relative_to(repo_root).as_posix()
+
+    md_entries: Iterable[Tuple[str, Path]]
+    if tree_index is not None:
+        md_entries = tree_index.md_files
+    else:
+        md_entries = (
+            (md_path.relative_to(repo_root).as_posix(), md_path)
+            for md_path in iter_files(repo_root, extensions={".md"})
+        )
+
+    for rel, md_path in md_entries:
         if rel == SNAPSHOT_REL:
             # Exclude self so snapshot generation is strictly fixed-point idempotent.
             continue
@@ -541,7 +687,12 @@ def docs_bucket_dir(rel_posix: str) -> str:
     return f"docs/{parts[1]}/"
 
 
-def count_layer1_machine_files(repo_root: Path) -> Dict[str, int]:
+def count_layer1_machine_files(
+    repo_root: Path,
+    tree_index: Optional[RepoTreeIndex] = None,
+) -> Dict[str, int]:
+    if tree_index is not None:
+        return tree_index.layer1_counts
     spec_ref_dir = repo_root / "docs" / "spec" / "ref"
     spec_ref_files = sum(1 for _ in iter_files(spec_ref_dir)) if spec_ref_dir.is_dir() else 0
     lean_all_files = (
@@ -563,7 +714,12 @@ def count_layer1_machine_files(repo_root: Path) -> Dict[str, int]:
     }
 
 
-def count_generated_non_md_assets(repo_root: Path) -> int:
+def count_generated_non_md_assets(
+    repo_root: Path,
+    tree_index: Optional[RepoTreeIndex] = None,
+) -> int:
+    if tree_index is not None:
+        return tree_index.generated_non_md_count
     gen_dir = repo_root / "docs" / "generated"
     if not gen_dir.is_dir():
         return 0
@@ -583,6 +739,7 @@ def render_ssot_metrics_snapshot(
     ebnf: EbnfMetrics,
     docs_md: Sequence[MdFileStats],
     all_md: Sequence[MdFileStats],
+    tree_index: Optional[RepoTreeIndex] = None,
 ) -> str:
     all_lean = [m for d in domains for m in lean_by_domain[d]]
     total_lean_mods = len(all_lean)
@@ -599,8 +756,8 @@ def render_ssot_metrics_snapshot(
     repo_table_count = sum(m.tables for m in all_md)
     repo_line_count = sum(m.lines for m in all_md)
 
-    layer1_counts = count_layer1_machine_files(repo_root)
-    gen_non_md = count_generated_non_md_assets(repo_root)
+    layer1_counts = count_layer1_machine_files(repo_root, tree_index=tree_index)
+    gen_non_md = count_generated_non_md_assets(repo_root, tree_index=tree_index)
 
     kw_tier_summary = " + ".join(
         f"`{len(vals)}` {k.replace('_', '-')}" for k, vals in tok.keyword_tiers
@@ -776,18 +933,13 @@ def render_ssot_metrics_snapshot(
 # 7. Generator 2: proofs/THEOREM_INDEX.md
 # ---------------------------------------------------------------------------
 
-def parse_existing_theorem_index(
-    path: Path,
+def parse_existing_theorem_index_text(
+    text: str,
 ) -> Tuple[Dict[str, Tuple[str, str]], str]:
     """Extract existing per-module (core_proof_object, spec_scope) descriptions
-    and Section 8 verbatim from proofs/THEOREM_INDEX.md so repeated refreshes
-    are strictly idempotent and preserve rich normative annotations."""
+    and Section 8 verbatim from THEOREM_INDEX.md text."""
     module_meta: Dict[str, Tuple[str, str]] = {}
     section8_tail = ""
-    if not path.is_file():
-        return module_meta, section8_tail
-
-    text = read_text_utf8(path)
     sec8_marker = "## 8."
     sec8_pos = text.find(sec8_marker)
     if sec8_pos != -1:
@@ -815,6 +967,17 @@ def parse_existing_theorem_index(
         module_meta[mod_name] = (core_obj, spec_scope)
 
     return module_meta, section8_tail
+
+
+def parse_existing_theorem_index(
+    path: Path,
+) -> Tuple[Dict[str, Tuple[str, str]], str]:
+    """Extract existing per-module (core_proof_object, spec_scope) descriptions
+    and Section 8 verbatim from proofs/THEOREM_INDEX.md so repeated refreshes
+    are strictly idempotent and preserve rich normative annotations."""
+    if not path.is_file():
+        return {}, ""
+    return parse_existing_theorem_index_text(read_text_utf8(path))
 
 
 def render_theorem_index(
@@ -911,11 +1074,19 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _compare_projection(rel: str, path: Path, expected: str) -> bool:
-    if not path.is_file():
-        print(f"[STALE] {rel}: file is missing on disk", file=sys.stderr)
-        return False
-    actual = read_text_utf8(path).replace("\r\n", "\n")
+def _compare_projection(
+    rel: str,
+    path: Path,
+    expected: str,
+    actual_cached: Optional[str] = None,
+) -> bool:
+    if actual_cached is None:
+        if not path.is_file():
+            print(f"[STALE] {rel}: file is missing on disk", file=sys.stderr)
+            return False
+        actual = read_text_utf8(path).replace("\r\n", "\n")
+    else:
+        actual = actual_cached.replace("\r\n", "\n")
     if actual == expected:
         print(f"[OK] {rel} is up to date")
         return True
@@ -947,13 +1118,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     snapshot_out = repo_root / SNAPSHOT_REL
     theorem_index_out = repo_root / THEOREM_INDEX_REL
 
+    # Single-pass pruned repository traversal (skips .git/, target/, .lake/, etc.)
+    tree_index = index_repo_tree(repo_root)
+
     crates = parse_cargo_crates(cargo_toml)
-    domains, lean_by_domain = scan_lean_modules(repo_root)
+    domains, lean_by_domain = scan_lean_modules(repo_root, tree_index=tree_index)
     tok = parse_tokens_json(tokens_json)
     ebnf = parse_ebnf_metrics(grammar_ebnf)
 
+    # Read existing THEOREM_INDEX.md once and reuse for both parsing and --check diffing.
+    existing_idx_raw: Optional[str] = (
+        read_text_utf8(theorem_index_out) if theorem_index_out.is_file() else None
+    )
+    if existing_idx_raw is not None:
+        existing_meta, section8_tail = parse_existing_theorem_index_text(existing_idx_raw)
+    else:
+        existing_meta, section8_tail = {}, ""
+
     # Render THEOREM_INDEX.md first so repo-wide Markdown inventory reflects its latest line/table count.
-    existing_meta, section8_tail = parse_existing_theorem_index(theorem_index_out)
     theorem_index_md = normalize_text_utf8(
         render_theorem_index(domains, lean_by_domain, existing_meta, section8_tail)
     )
@@ -962,10 +1144,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         docs_md, all_md = scan_markdown_inventory(
             repo_root,
             overrides={THEOREM_INDEX_REL: theorem_index_md},
+            tree_index=tree_index,
         )
     else:
         write_text_utf8(theorem_index_out, theorem_index_md)
-        docs_md, all_md = scan_markdown_inventory(repo_root)
+        docs_md, all_md = scan_markdown_inventory(
+            repo_root,
+            overrides={THEOREM_INDEX_REL: theorem_index_md},
+            tree_index=tree_index,
+        )
 
     snapshot_md = normalize_text_utf8(
         render_ssot_metrics_snapshot(
@@ -977,6 +1164,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ebnf=ebnf,
             docs_md=docs_md,
             all_md=all_md,
+            tree_index=tree_index,
         )
     )
 
@@ -984,7 +1172,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     total_theorems = sum(m.total_theorems for v in lean_by_domain.values() for m in v)
 
     if args.check:
-        ok_idx = _compare_projection(THEOREM_INDEX_REL, theorem_index_out, theorem_index_md)
+        ok_idx = _compare_projection(
+            THEOREM_INDEX_REL,
+            theorem_index_out,
+            theorem_index_md,
+            actual_cached=existing_idx_raw,
+        )
         ok_snap = _compare_projection(SNAPSHOT_REL, snapshot_out, snapshot_md)
         if not (ok_idx and ok_snap):
             print(

@@ -13,11 +13,11 @@ use std::collections::BTreeSet;
 
 use gift_v1_frontend::p1_closed_loop_feedback::{
     ConstraintKind, DeclKind, ERR_GATE_COVERAGE_LOW, ERR_GATE_EVIDENCE_INSUFFICIENT,
-    ERR_GATE_INCIDENT_HOLE_OPEN, ERR_GATE_OPEN_DECIDE_HOLE, ERR_LOOP_CONTRACT_DRIFT,
-    ERR_LOOP_INCIDENT_REPLAY, ERR_LOOP_ROLLBACK_TRIGGER, ERR_LOOP_SHADOW_DIVERGENCE,
-    ERR_LOOP_SLO_BREACH, EvidenceGatePolicy, EvidenceLevel, ExecutionZone, FeedbackEvent,
-    FeedbackEventKind, GateDecision, build_spec_trace_matrix, evaluate_evidence_gate,
-    ingest_feedback_event,
+    ERR_GATE_INCIDENT_HOLE_OPEN, ERR_GATE_OPEN_DECIDE_HOLE, ERR_GATE_UNVERIFIED_COMMENT,
+    ERR_LOOP_CONTRACT_DRIFT, ERR_LOOP_INCIDENT_REPLAY, ERR_LOOP_ROLLBACK_TRIGGER,
+    ERR_LOOP_SHADOW_DIVERGENCE, ERR_LOOP_SLO_BREACH, EvidenceGatePolicy, EvidenceLevel,
+    ExecutionZone, FeedbackEvent, FeedbackEventKind, GateDecision, build_spec_trace_matrix,
+    evaluate_evidence_gate, ingest_feedback_event,
 };
 
 fn is_valid_sha256_hex(digest: &str) -> bool {
@@ -131,7 +131,11 @@ unit AuditGuard {
     assert!(req_02.covered);
     assert_eq!(req_02.constraint_lines.len(), 1);
     assert!(req_02.open_holes.is_empty());
-    assert_eq!(req_02.evidence_level, EvidenceLevel::Proven);
+    // Plain `// @evidence(proven)` comments cannot self-certify above `Draft`
+    // without an independent verification digest or proof certificate binding.
+    assert_eq!(req_02.evidence_level, EvidenceLevel::Draft);
+    assert_eq!(open_matrix.claimed_evidence, Some(EvidenceLevel::Proven));
+    assert!(open_matrix.has_unverified_evidence_comment);
 
     let closed_source = r#"
 // @req(REQ-01)
@@ -156,7 +160,9 @@ unit AuditGuard {
     assert_eq!(closed_matrix.coverage.requirements_with_open_holes, 0);
     assert_eq!(closed_matrix.coverage.total_open_holes, 0);
     assert_eq!(closed_matrix.coverage.constraint_coverage_bps, 10_000);
-    assert_eq!(closed_matrix.achieved_evidence, EvidenceLevel::Proven);
+    assert_eq!(closed_matrix.achieved_evidence, EvidenceLevel::Draft);
+    assert_eq!(closed_matrix.claimed_evidence, Some(EvidenceLevel::Proven));
+    assert!(closed_matrix.has_unverified_evidence_comment);
     assert!(is_valid_sha256_hex(&closed_matrix.matrix_sha256));
     assert_ne!(open_matrix.matrix_sha256, closed_matrix.matrix_sha256);
 }
@@ -214,7 +220,19 @@ unit CustodyVault {
         .any(|v| v.code == ERR_GATE_COVERAGE_LOW));
 
     let closed_matrix = build_spec_trace_matrix("custody_closed.gift", source_closed);
-    let allowed_report = evaluate_evidence_gate(&closed_matrix, &zone_a_policy);
+    let spoof_report = evaluate_evidence_gate(&closed_matrix, &zone_a_policy);
+    assert!(!spoof_report.passed);
+    assert_eq!(spoof_report.achieved_evidence, EvidenceLevel::Draft);
+    assert!(spoof_report
+        .violations
+        .iter()
+        .any(|v| v.code == ERR_GATE_UNVERIFIED_COMMENT));
+
+    let verified_zone_a_policy = zone_a_policy.with_proof_certificate(
+        "gfc1:0123456789abcdef0123456789abcdef",
+        Some(EvidenceLevel::Proven),
+    );
+    let allowed_report = evaluate_evidence_gate(&closed_matrix, &verified_zone_a_policy);
     assert!(allowed_report.passed);
     assert_eq!(allowed_report.zone, ExecutionZone::ZoneA);
     assert_eq!(allowed_report.decision, GateDecision::Allow);
@@ -318,6 +336,11 @@ fn stage4_to_stage1_ingest_all_five_feedback_kinds_and_close_loop() {
     ];
 
     let zone_a_policy = EvidenceGatePolicy::for_zone(ExecutionZone::ZoneA);
+    let verified_zone_a_policy = EvidenceGatePolicy::for_zone(ExecutionZone::ZoneA)
+        .with_proof_certificate(
+            "gfc1:0123456789abcdef0123456789abcdef",
+            Some(EvidenceLevel::Proven),
+        );
     let mut seen_fingerprints: BTreeSet<String> = BTreeSet::new();
 
     for (event, expected_diag, expected_evidence) in &cases {
@@ -355,8 +378,13 @@ fn stage4_to_stage1_ingest_all_five_feedback_kinds_and_close_loop() {
             event.kind
         );
         assert!(
-            report.regression_test_gift.contains("unit Repro_"),
-            "{}: minimal repro .gift must declare a Repro_ unit",
+            report.regression_test_gift.contains("type Repro_"),
+            "{}: minimal repro .gift must declare a Repro_ type",
+            event.kind
+        );
+        assert!(
+            !report.regression_test_gift.contains("unit Repro_"),
+            "{}: minimal repro .gift must use P-1 `type` rather than `unit`",
             event.kind
         );
         assert!(
@@ -414,7 +442,7 @@ fn stage4_to_stage1_ingest_all_five_feedback_kinds_and_close_loop() {
             .iter()
             .any(|v| v.code == ERR_GATE_INCIDENT_HOLE_OPEN));
 
-        // Close the `INCIDENT-...` hole and elevate evidence to `proven` to close the loop.
+        // Close the `INCIDENT-...` hole and elevate evidence to `proven` with certificate binding.
         let ev_tag = format!("// @evidence({})", report.required_evidence_level.as_str());
         let closed_gift = report
             .regression_test_gift
@@ -424,11 +452,22 @@ fn stage4_to_stage1_ingest_all_five_feedback_kinds_and_close_loop() {
         assert_eq!(closed_matrix.coverage.total_open_holes, 0);
         assert_eq!(closed_matrix.coverage.covered_requirements, 1);
         assert_eq!(closed_matrix.coverage.constraint_coverage_bps, 10_000);
-        assert_eq!(closed_matrix.achieved_evidence, EvidenceLevel::Proven);
+        assert_eq!(closed_matrix.achieved_evidence, EvidenceLevel::Draft);
+        assert_eq!(closed_matrix.claimed_evidence, Some(EvidenceLevel::Proven));
+        assert!(closed_matrix.has_unverified_evidence_comment);
 
-        let gate_closed = evaluate_evidence_gate(&closed_matrix, &zone_a_policy);
+        let gate_unverified = evaluate_evidence_gate(&closed_matrix, &zone_a_policy);
+        assert!(!gate_unverified.passed);
+        assert_eq!(gate_unverified.achieved_evidence, EvidenceLevel::Draft);
+        assert!(gate_unverified
+            .violations
+            .iter()
+            .any(|v| v.code == ERR_GATE_UNVERIFIED_COMMENT));
+
+        let gate_closed = evaluate_evidence_gate(&closed_matrix, &verified_zone_a_policy);
         assert!(gate_closed.passed);
         assert_eq!(gate_closed.decision, GateDecision::Allow);
+        assert_eq!(gate_closed.achieved_evidence, EvidenceLevel::Proven);
         assert_eq!(gate_closed.open_hole_count, 0);
         assert_eq!(gate_closed.incident_hole_count, 0);
         assert_eq!(gate_closed.coverage_bps, 10_000);

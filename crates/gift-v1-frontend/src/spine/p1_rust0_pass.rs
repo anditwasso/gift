@@ -166,7 +166,7 @@ fn is_static_string_literal(raw: &str) -> bool {
     }
     let mut i = 1;
     while i + 1 < bytes.len() {
-        if bytes[i] == b'\' {
+        if bytes[i] == b'\\' {
             if i + 2 >= bytes.len() {
                 return false;
             }
@@ -2314,11 +2314,8 @@ pub fn emit_p1_program_to_rust0_optimized(
     plan: &crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan,
 ) -> Result<P1Rust0CodegenOutput, Vec<String>> {
     let erasure_plan = P1ProofErasurePlan {
-        verified_ranges: BTreeMap::new(),
-        design_ranges: BTreeMap::new(),
-        enable_layout_opt: true,
-        enable_inline_hints: true,
         enable_proof_erasure: plan.wall2_verified && plan.erasure_plan.wall2_certified,
+        ..P1ProofErasurePlan::default_optimized()
     };
     emit_p1_program_to_rust0_internal(module_name, program, source, &erasure_plan, Some(plan))
 }
@@ -2459,7 +2456,7 @@ fn emit_p1_program_to_rust0_internal(
             && (ir_index.copy_types.contains(&rec.name)
                 || rec_plan.is_some_and(|lp| lp.derive_copy && lp.all_fields_copy));
         if derive_copy {
-            let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]");
+            let _ = writeln!(out, "#[derive(Debug, Copy, Clone, PartialEq, Eq)]");
         } else {
             let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
         }
@@ -6117,7 +6114,7 @@ fn invoice_total(inv: Invoice) -> Int {
 
         // Auto-Copy on SmallPoint, non-Copy &T borrow on AuditNote.
         assert!(out.rust_source.contains(
-            "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct SmallPoint {"
+            "#[derive(Debug, Copy, Clone, PartialEq, Eq)]\npub struct SmallPoint {"
         ));
         assert!(out.rust_source.contains(
             "#[derive(Debug, Clone, PartialEq, Eq)]\npub struct AuditNote {"

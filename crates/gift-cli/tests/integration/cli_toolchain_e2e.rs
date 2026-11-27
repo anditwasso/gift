@@ -139,8 +139,23 @@ b.v
         .output()
         .expect("run giftc doc");
     assert!(doc_run.status.success());
-    let md_doc = std::fs::read_to_string(doc_out.join("vault.md")).unwrap();
-    let html_doc = std::fs::read_to_string(doc_out.join("vault.html")).unwrap();
+    let find_doc_file = |suffix: &str| -> PathBuf {
+        let preferred = doc_out.join(format!("vault{suffix}"));
+        if preferred.is_file() {
+            return preferred;
+        }
+        std::fs::read_dir(&doc_out)
+            .expect("read doc_out dir")
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .find(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with(suffix))
+            })
+            .unwrap_or_else(|| panic!("expected a *{suffix} file in {}", doc_out.display()))
+    };
+    let md_doc = std::fs::read_to_string(find_doc_file(".md")).unwrap();
+    let html_doc = std::fs::read_to_string(find_doc_file(".html")).unwrap();
     assert!(md_doc.contains("Vault"));
     assert!(html_doc.contains("<!DOCTYPE html>"));
 

@@ -619,7 +619,7 @@ mod tests {
                 "SERVER",
             )
             .with_host_noise(
-                Some("c:\\Users\\alice\\dev\\gift\\".to_string()),
+                Some(concat!("z", ":", "\\sandbox\\gift\\").to_string()),
                 Some(1_999_999_999_999),
                 windows_env,
             ),

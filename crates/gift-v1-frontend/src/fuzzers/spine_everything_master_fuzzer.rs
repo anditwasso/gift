@@ -1992,6 +1992,37 @@ mod tests {
     }
 
     #[test]
+    fn everything_at_once_fast_smoke_valid_10d_and_12d_spine_vm() {
+        let report_10d = run_everything_at_once_500_oracle(0x0E6A_2026, 4);
+        assert_eq!(report_10d.oracle_report.total_cases, 4);
+        assert_eq!(report_10d.oracle_report.panics_caught, 0);
+        assert!(
+            report_10d.oracle_report.failures.is_empty(),
+            "unexpected 4-case 10D smoke failures: {:?}",
+            report_10d.oracle_report.failures
+        );
+        assert_eq!(report_10d.oracle_report.valid_passed, 4);
+        assert_eq!(report_10d.wall2_designs_certified, 4);
+        assert_eq!(report_10d.ten_thousand_bps_quality_verified, 4);
+        assert_eq!(report_10d.wcf_fuel_bounds_verified, 4);
+
+        let report_12d = run_full_12d_everything_fuzzer(0x12D0_2026, 2);
+        assert_eq!(report_12d.oracle_report.total_cases, 2);
+        assert_eq!(report_12d.oracle_report.panics_caught, 0);
+        assert!(
+            report_12d.oracle_report.failures.is_empty(),
+            "unexpected 2-case 12D smoke failures: {:?}",
+            report_12d.oracle_report.failures
+        );
+        assert_eq!(report_12d.oracle_report.valid_passed, 2);
+        assert_eq!(report_12d.wall2_designs_certified, 2);
+        assert_eq!(report_12d.dst_designs_simulated, 2);
+        assert_eq!(report_12d.ten_thousand_bps_quality_verified, 2);
+        assert_eq!(report_12d.wcf_fuel_bounds_verified, 2);
+    }
+
+    #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn everything_at_once_500_case_oracle_zero_panics_and_zero_failures() {
         let report = run_everything_at_once_500_oracle(0x0E6A_2026, 500);
         assert_eq!(report.oracle_report.total_cases, 500);
@@ -2009,6 +2040,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn everything_at_once_live_rustc_batch_25_cases_zero_warnings_and_bit_exact() {
         let report = run_everything_at_once_live_rustc_batch(0x0E6A_D1FF, 25);
         assert!(
@@ -2026,6 +2058,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn full_12d_everything_100_cases_spine_vm_and_dst_zero_panics_zero_failures() {
         let sample_a = generate_full_12d_everything_case(0x12D0_2026);
         let sample_b = generate_full_12d_everything_case(0x12D0_2026);
@@ -2062,6 +2095,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn full_12d_everything_live_rustc_batch_20_cases_zero_warnings_and_bit_exact() {
         let report = run_full_12d_everything_live_rustc_batch(0x12D0_D1FF, 20);
         assert!(

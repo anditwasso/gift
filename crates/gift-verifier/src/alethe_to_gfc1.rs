@@ -352,14 +352,19 @@ pub fn parse_alethe_proof(input: &str) -> Result<Vec<AletheStep>, AletheError> {
     }
 
     // Accept an outer `(proof ...)` wrapper or a flat list of steps.
-    let raw_steps: Vec<&SExpr> = if top_exprs.len() == 1
-        && let Some(first) = top_exprs.first()
-        && let Some(list) = first.as_list()
-    {
-        match list.first().and_then(SExpr::as_atom) {
-            Some("assume") | Some("step") => vec![first],
-            Some("proof") | Some("unsat") => list.iter().skip(1).collect(),
-            _ => list.iter().collect(),
+    let raw_steps: Vec<&SExpr> = if top_exprs.len() == 1 {
+        if let Some(first) = top_exprs.first() {
+            if let Some(list) = first.as_list() {
+                match list.first().and_then(SExpr::as_atom) {
+                    Some("assume") | Some("step") => vec![first],
+                    Some("proof") | Some("unsat") => list.iter().skip(1).collect(),
+                    _ => list.iter().collect(),
+                }
+            } else {
+                top_exprs.iter().collect()
+            }
+        } else {
+            top_exprs.iter().collect()
         }
     } else {
         top_exprs.iter().collect()

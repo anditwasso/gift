@@ -4,11 +4,12 @@
 
 Runs with PYTHONDONTWRITEBYTECODE=1:
   1. scripts/preflight.py --all (or --core-only)
-  2. REUSE.toml & LICENSES/ SPDX coverage audit
-  3. Cargo.toml / Cargo.lock hygiene, 11-crate workspace version consistency & local path leak check
-  4. GitHub Actions 40-char Commit SHA pinning audit
-  5. Zero .pyc / __pycache__ residue check across the repository
-  6. Optional --package <out_dir> producing deterministic <prefix>-git.zip and <prefix>-clean.zip
+  2. scripts/check_ssot.py explicit full SSOT & naming-hygiene gate audit
+  3. REUSE.toml & LICENSES/ SPDX coverage audit
+  4. Cargo.toml / Cargo.lock hygiene, 11-crate workspace version consistency & local path leak check
+  5. GitHub Actions 40-char Commit SHA pinning audit
+  6. Zero .pyc / __pycache__ residue check across the repository
+  7. Optional --package <out_dir> producing deterministic <prefix>-git.zip and <prefix>-clean.zip
      with normalized cross-platform POSIX permissions (0o100644 / 0o100755)
 """
 
@@ -32,6 +33,7 @@ except ImportError:
     tomllib = None  # type: ignore[assignment]
 
 sys.dont_write_bytecode = True
+os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
 REPRO_ZIP_TIME = (2026, 1, 1, 0, 0, 0)
 EXPECTED_WORKSPACE_CRATE_COUNT = 11
@@ -46,6 +48,7 @@ ACTIONS_USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)", re.MULTILINE)
 PINNED_SHA_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
 ABS_PATH_LEAK_RE = re.compile(r'path\s*=\s*"(?:[A-Za-z]:\\|/home/|/Users/|/mnt/|/working_dir/|/root/)')
 WORKSPACE_VER_RE = re.compile(r'^\s*version\s*=\s*"([^"]+)"', re.MULTILINE)
+SSOT_OVERALL_RE = re.compile(r"Overall:\s*(\d+/\d+\s+checks\s+passed\.?)")
 
 
 @dataclass
@@ -54,6 +57,12 @@ class CheckOutcome:
     passed: bool
     summary: str
     details: list[str]
+
+
+def _clean_python_env() -> dict[str, str]:
+    env = dict(os.environ)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
 
 
 def find_repo_root(explicit: str | None) -> Path:
@@ -131,8 +140,7 @@ def _check_member_crate_version(crate_cargo: Path, expected_version: str) -> str
 
 
 def run_preflight(repo_root: Path, core_only: bool) -> CheckOutcome:
-    env = dict(os.environ)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env = _clean_python_env()
     args = [] if core_only else ["--all"]
     cmd = [sys.executable, "-B", str(repo_root / "scripts" / "preflight.py"), *args]
     proc = subprocess.run(
@@ -149,6 +157,44 @@ def run_preflight(repo_root: Path, core_only: bool) -> CheckOutcome:
         "scripts/preflight.py PASS" if passed else f"scripts/preflight.py FAIL (rc={proc.returncode})"
     )
     return CheckOutcome("preflight", passed, summary, lines[-30:] if not passed else [])
+
+
+def audit_ssot_gates(repo_root: Path) -> CheckOutcome:
+    """Explicitly run scripts/check_ssot.py with PYTHONDONTWRITEBYTECODE=1
+    before packaging so all current and newly added SSOT/hygiene gates are
+    verified directly with zero bytecode pollution."""
+    ssot_script = repo_root / "scripts" / "check_ssot.py"
+    if not ssot_script.is_file():
+        return CheckOutcome("check_ssot", False, "Missing scripts/check_ssot.py", ["scripts/check_ssot.py not found"])
+
+    env = _clean_python_env()
+    cmd = [sys.executable, "-B", str(ssot_script)]
+    proc = subprocess.run(
+        cmd,
+        cwd=str(repo_root),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    passed = proc.returncode == 0
+    combined = proc.stdout + "\n" + proc.stderr
+    m_overall = SSOT_OVERALL_RE.search(combined)
+    overall_str = m_overall.group(1) if m_overall else f"rc={proc.returncode}"
+    fail_lines = [
+        line.strip()
+        for line in combined.splitlines()
+        if line.strip().startswith(("[FAIL]", "- "))
+    ]
+    if not passed and not fail_lines:
+        fail_lines = [l for l in combined.splitlines() if l.strip()][-25:]
+
+    summary = (
+        f"scripts/check_ssot.py PASS ({overall_str})"
+        if passed
+        else f"scripts/check_ssot.py FAIL ({overall_str})"
+    )
+    return CheckOutcome("check_ssot", passed, summary, fail_lines[:30] if not passed else [])
 
 
 def audit_reuse_spdx(repo_root: Path) -> CheckOutcome:
@@ -355,7 +401,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--core-only",
         action="store_true",
-        help="Run scripts/preflight.py without --all (core gates only).",
+        help="Run scripts/preflight.py without --all (core hard gates only).",
     )
     parser.add_argument(
         "--package",
@@ -388,6 +434,7 @@ def main(argv: list[str] | None = None) -> int:
 
     outcomes: list[CheckOutcome] = [
         run_preflight(repo_root, core_only=args.core_only),
+        audit_ssot_gates(repo_root),
         audit_reuse_spdx(repo_root),
         audit_cargo_and_lockfile(repo_root),
         audit_actions_sha(repo_root),

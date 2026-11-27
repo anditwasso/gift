@@ -11,7 +11,7 @@ covers_goals: []
 
 # Gift 全域规则总册与机械强控矩阵（`SPEC-RULEBOOK-01`）
 
-本规范是 Gift 单一事实核（Single-Truth-Kernel）架构下的全域规则总册与机械强控矩阵，隶属 [`00_CONSTITUTION_AND_NUMBERS.md`](./00_CONSTITUTION_AND_NUMBERS.md)（`SPEC-CONST-00`）与 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)（`SPEC-HB-01`），并与 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）及 7 大域 38 项国际标准合规总纲 [`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)（`GIFT-GOV-STANDARDS-MATRIX-010`）双向协同，共同定义四阶段闭环工程契约与外部国际标准映射。本文件将分布于表层语法前端、独立最小可信计算基（Wall 2）、全生命周期单一中间表示（`SystemSpecIR`）、二进制线格式与 CLI、测试与基准门禁、形式化证明与反编译器边界，以及开源治理七大规则域的 **45 条强制规则**（`R-SURF-01..08`、`R-WALL2-01..08`、`R-SYSIR-01..06`、`R-WIRE-01..05`、`R-TEST-01..06`、`R-FORMAL-01..06`、`R-OSS-01..06`）收口为单一零歧义权威参考，逐条载明冻结数值、精确代码或脚本强控落点与诚实落地状态。
+本规范是 Gift 单一事实核（Single-Truth-Kernel）架构下的全域规则总册与机械强控矩阵，隶属 [`00_CONSTITUTION_AND_NUMBERS.md`](./00_CONSTITUTION_AND_NUMBERS.md)（`SPEC-CONST-00`）与 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)（`SPEC-HB-01`），并与 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）及 8 大域 43 项国际标准合规总纲 [`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)（`GIFT-GOV-STANDARDS-MATRIX-010`，含 `WS-39..WS-43` 双向强控锚点）双向协同，共同定义四阶段闭环工程契约与外部国际标准映射。本文件将分布于表层语法前端、独立最小可信计算基（Wall 2）、全生命周期单一中间表示（`SystemSpecIR`）、二进制线格式与 CLI、测试与基准门禁、形式化证明与反编译器边界，以及开源治理七大规则域的 **45 条强制规则**（`R-SURF-01..08`、`R-WALL2-01..08`、`R-SYSIR-01..06`、`R-WIRE-01..05`、`R-TEST-01..06`、`R-FORMAL-01..06`、`R-OSS-01..06`）收口为单一零歧义权威参考，逐条载明冻结数值、精确代码或脚本强控落点与诚实落地状态。
 
 状态分级约定：**已强控**表示规则已由当前 `0.1.0` 编译器、独立验证器或静态门禁脚本机械执行；**`0.1.0` 静态强控 / `0.2.0` 运行时落地**表示编译期与静态契约校验已在 `0.1.0` 接线，对应生产运行期控制器规划于 `0.2.0` 落地。本文档不复写 `G-01`–`G-20` 目标归属或 `T-01`–`T-30`、`LLM-1`–`LLM-10` 独立主表。
 
@@ -134,22 +134,22 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 
 ## 5. 专业测试与基准门禁规则（R-TEST-01..06）
 
-测试与基准体系拒绝表面字符串匹配或伪模拟通过，坚持语义级断言、对抗性边界覆盖与单一薄预检入口。
+测试与基准体系拒绝表面字符串匹配、空断言或表演式橡皮图章通过（对齐 [`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) `WS-40` 与 `WS-43`），坚持语义级断言、快慢测试分层、对抗性边界覆盖与单一薄预检入口。
 
 ### 5.1 专业测试与基准门禁规则（R-TEST-01..06）
 
 | 规则编号 | 规范条文与冻结数值 | 精确机械强控落点 | 当前状态 |
 | :--- | :--- | :--- | :--- |
-| **`R-TEST-01`** | **禁止纯 `.contains()` 代码生成断言**：代码生成与降级测试严禁仅靠子串 `.contains(...)` 判定通过；必须执行 `syn` AST 结构解析、Wall 2 核验或在 `gift-vm`/活体 `rustc` 上验证语义执行结果。 | `crates/gift-cli/tests/integration/`；`crates/gift-v1-frontend/` | 已强控 |
-| **`R-TEST-02`** | **禁止盲 `.is_err()` 负向断言**：负向用例禁止仅断言 `.is_err()` 或非零退出码；必须精确匹配目标错误码或具体错误枚举变体，防止前置词法/语法崩溃掩盖真实语义拦截。 | `crates/*/src/` 单测；`crates/gift-cli/tests/integration/` | 已强控 |
+| **`R-TEST-01`** | **禁止纯 `.contains()` 代码生成断言**：代码生成与降级测试严禁仅靠子串 `.contains(...)` 判定通过；必须执行 `syn` AST 结构解析、Wall 2 核验或在 `gift-vm`/活体 `rustc` 上验证语义执行结果（对应 `WS-43`）。 | `crates/gift-cli/tests/integration/`；`crates/gift-v1-frontend/` | 已强控 |
+| **`R-TEST-02`** | **禁止盲 `.is_err()` 负向断言**：负向用例禁止仅断言 `.is_err()` 或非零退出码；必须精确匹配目标错误码或具体错误枚举变体，防止前置词法/语法崩溃掩盖真实语义拦截（对应 `WS-43`）。 | `crates/*/src/` 单测；`crates/gift-cli/tests/integration/` | 已强控 |
 | **`R-TEST-03`** | **18 项负例 `//~ ERROR` 指令驱动校验**：`tests/ui/fail/` 下全部 `18` 份负向 `.gift` 固件须携带显式错误码断言指令（统一 `//~ ERROR <CODE>` 指令语法，兼容既有 `// EXPECT-ERROR:` 标头），由测试驱动逐项校验精确错误码命中，并与纯正向目录 `examples/` 严格物理隔离。 | `tests/ui/fail/`（18 份固件）；`scripts/check_ssot.py`（Check 10） | 已强控 |
 | **`R-TEST-04`** | **核心 TCB/VM/Codec/Numerics 内联对抗单测**：`gift-verifier`、`gift-vm`、`gift-codec` 与 `gift-numerics` 四大底层高危 crate 必须保留内联对抗单元测试，覆盖畸形字节流、未知外部类型、燃料耗尽、定点数舍入/溢出与伪造证书，并配合 `mutation-gate` 维持 `>= 85%` 变异击杀率目标。 | `crates/gift-verifier/src/`、`crates/gift-vm/src/`、`crates/gift-codec/src/`、`crates/gift-numerics/src/` | 已强控 |
-| **`R-TEST-05`** | **真实编译器驱动基准测试**：性能吞吐、零分配守恒与足迹基准（`giftc perf` 百万步零分配、`giftc nostd-check`、`giftc cross-crate` 3 引擎逐比特对拍）必须驱动真实编译管线与活体 `rustc -O3 -D warnings`，禁止硬编码估算或跳编译伪基准。 | `crates/gift-cli/src/cmd/audit_ops_cmds.rs`；`tests/conformance/crucible/` | 已强控 |
-| **`R-TEST-06`** | **`scripts/preflight.py` 单一薄预检入口与旧 50 维矩阵废弃声明**：全仓离线静态预检统一收口至单一薄入口 [`scripts/preflight.py`](../../scripts/preflight.py)（串联 SSOT、LL(1)、示例语法、16 格证明与 Lean 零逃逸核心门禁）；历史脚本 `scripts/check_50dim_completeness_matrix.py` 与 `scripts/check_language_completeness_matrix.py` 正式声明废弃，不再作为权威发布门禁。 | [`scripts/preflight.py`](../../scripts/preflight.py)；`scripts/check_ssot.py` | 已强控 |
+| **`R-TEST-05`** | **真实编译器驱动基准测试与快慢分层**：性能吞吐、零分配守恒与足迹基准（`giftc perf` 百万步零分配、`giftc nostd-check`、`giftc cross-crate` 3 引擎逐比特对拍）必须驱动真实编译管线与活体 `rustc -O3 -D warnings`，禁止硬编码估算或跳编译伪基准；重型 `spawn rustc` 与 50+ 用例 fuzzer 须按 `WS-40` 通过 `#[ignore = "slow: ..."]` 与秒级默认快测隔离。 | `crates/gift-cli/src/cmd/audit_ops_cmds.rs`；`tests/conformance/crucible/` | 已强控 |
+| **`R-TEST-06`** | **`scripts/preflight.py` 单一薄预检入口与零表演式门禁铁律（`WS-43`）**：全仓离线静态预检统一收口至单一薄入口 [`scripts/preflight.py`](../../scripts/preflight.py) 与 [`scripts/check_ssot.py`](../../scripts/check_ssot.py)（17/17 可证伪静态门禁）；历史宽泛矩阵脚本 `scripts/check_pareto_16cell.py`、`scripts/check_50dim_completeness_matrix.py` 与 `scripts/check_language_completeness_matrix.py` 正式声明废弃，严禁在其中堆砌无实效检查或作为权威发布门禁。 | [`scripts/preflight.py`](../../scripts/preflight.py)；[`scripts/check_ssot.py`](../../scripts/check_ssot.py) | 已强控 |
 
-### 5.2 废弃脚本声明与单一预检收敛边界
+### 5.2 废弃脚本声明与单一预检收敛边界（`WS-43`）
 
-历史宽泛核对表脚本（`check_50dim_completeness_matrix.py`、`check_language_completeness_matrix.py`）仅保留作演进回溯参照，不得写入 CI 阻断门槛或作为功能完备性证明；所有离线静态预检必须通过 [`scripts/preflight.py`](../../scripts/preflight.py) 单一入口调度执行，所有运行时与编译正确性必须由 Cargo 语义测试与 `gift-verifier` 独立复验承接。
+历史宽泛核对表脚本（`check_pareto_16cell.py`、`check_50dim_completeness_matrix.py`、`check_language_completeness_matrix.py`）仅保留作演进回溯参照，不得写入 CI 阻断门槛、不得新增表演式字符串扫描项或作为功能完备性证明；所有离线静态预检必须通过 [`scripts/preflight.py`](../../scripts/preflight.py) 单一入口调度执行，每条门禁必须具备可证伪失败模式与非空扫描守卫，所有运行时与编译正确性必须由 Cargo 语义测试与 `gift-verifier` 独立复验承接。
 
 ## 6. 形式化证明与反编译器诚实边界规则（R-FORMAL-01..06）
 
@@ -179,7 +179,7 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 
 ## 7. 开源治理与工程卫生规则（R-OSS-01..06）
 
-公共开源仓的元数据一致性、双语入口结构、源码可追溯性与零私密残留均由自动化静态门禁长期守卫，并与 [`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) 的 7 大域 38 项国际标准矩阵保持双向对齐。
+公共开源仓的元数据一致性、双语入口结构、源码可追溯性与零私密残留均由自动化静态门禁长期守卫，并与 [`WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) 的 8 大域 43 项国际标准矩阵（`WS-01..WS-43`）保持双向对齐。
 
 ### 7.1 开源治理与工程卫生强制规则（R-OSS-01..06）
 
@@ -190,7 +190,7 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 | **`R-OSS-03`** | **`REUSE.toml` 代码/文档双许可一致（`MPL-2.0` + `CC-BY-4.0`）**：全仓代码与机读规范真源（根工作区、全部 11 个 crate、`docs/spec/ref/**`、`editors/vscode-gift/package.json` 及根目录 `LICENSE`）统一适用 `MPL-2.0`（Mozilla Public License 2.0）；Markdown 文档、`docs/**`（`docs/spec/ref/**` 除外）、`NOTICE` 与 `CITATION.cff` 适用 `CC-BY-4.0`（Creative Commons Attribution 4.0 International），并由 `REUSE.toml` 与 `LICENSES/` 机械声明。 | [`REUSE.toml`](../../REUSE.toml)；`Cargo.toml`；`LICENSE`；`LICENSES/`；`NOTICE`；`CITATION.cff` | 已强控 |
 | **`R-OSS-04`** | **中英双语入口、零断链与零孤儿可达性**：根目录及法律合规文件（`README.md`、`LICENSE`、`NOTICE`、`CITATION.cff`、`.github/SECURITY.md`、`.github/CODE_OF_CONDUCT.md`）保持英文；`docs/` 下规范、架构与指南采用正式简体中文，全部活跃文档须从 [`docs/README.md`](../README.md) 零孤儿可达且零断链。 | [`docs/README.md`](../README.md)；`scripts/check_ssot.py`（Check 3, Check 7, Check 14 Part B） | 已强控 |
 | **`R-OSS-05`** | **源码纯英文注释、纯 ASCII 路径与 100% `@spec(...)` 追溯**：全部 Rust 与 Lean 源码维持纯英文技术注释与标识符；全仓文件路径严格纯 ASCII；`crates/*/src/**/*.rs` 100% 携带 `@spec(...)` 规范锚点注释，且禁止平铺散落与超长 CLI 入口（`main.rs <= 400` 行）。 | `scripts/check_ssot.py`（Check 8, Check 9, Check 11, Check 13） | 已强控 |
-| **`R-OSS-06`** | **Check 15 零残留与学术措辞卫生门禁**：严禁仓内残留 `wave_*_cmds.rs`、`world_apex_cmds.rs`、`gate[0-9]+_*.rs`、本机绝对路径泄露（Check 5）、夸张或营销禁用词（Check 6）、`.github/work-tracking-contract.json` 与 `scripts/__pycache__/*.pyc` 碎片（Check 15d）。 | `scripts/check_ssot.py`（Check 5, Check 6, Check 15） | 已强控 |
+| **`R-OSS-06`** | **Check 15–17 零残留、命名棘轮与资源/MSRV 卫生门禁**：严禁仓内残留 `wave_*_cmds.rs`、`world_apex_cmds.rs`、`gate[0-9]+_*.rs`、本机绝对路径泄露（Check 5）、夸张或营销禁用词（Check 6）、`.github/work-tracking-contract.json` 与 `scripts/__pycache__/*.pyc` 碎片（Check 15d）；同步执行 `WS-39` 历史代号文件棘轮与新建 crate 去版本号门禁（Check 16）及 `WS-41`/`WS-42` MSRV 1.85 与低资源构建档位门禁（Check 17）。 | `scripts/check_ssot.py`（Check 5, Check 6, Check 15, Check 16, Check 17） | 已强控 |
 
 ### 7.2 四阶段闭环工作流索引与 6 个可执行正交仓内 Skill
 
@@ -205,11 +205,21 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 | 5 | **`gift-ssot-docs`** | [`.agents/skills/gift-ssot-docs/SKILL.md`](../../.agents/skills/gift-ssot-docs/SKILL.md) | Stage 1 / 全程：四层单向 SSOT、`docs/spec/`（含 `CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`）、`docs/adr/` 与机读 Schema 零漂移同步 |
 | 6 | **`gift-release-audit`** | [`.agents/skills/gift-release-audit/SKILL.md`](../../.agents/skills/gift-release-audit/SKILL.md) | Stage 2 / 发布闸门：发布前全量预检（`preflight.py --all`）、SPDX/REUSE/SHA 锁定扫描与双版本可复现归档打包 |
 
-### 7.3 静态门禁映射总览
+### 7.3 静态门禁映射总览（`17/17` 可证伪硬门禁）
 
 - **结构与真源门禁**：`check_ssot.py` Check 1–4、Check 11–12 覆盖工作区 11 crate 一致性、规范 H2 编号与图谱尾节、单一概念主表、6 个正交仓内 Skill 与四层 Diátaxis 文档结构。
 - **链接、路径与可追溯门禁**：`check_ssot.py` Check 5–10、Check 13–14 覆盖零本机路径泄露、禁用措辞、零断链、100% `@spec(...)`、纯 ASCII 路径、正负例隔离、Lean 7 域无环 DAG 与文档零孤儿可达性。
-- **发布卫生与统一预检入口**：`check_ssot.py` Check 15 与 [`scripts/preflight.py`](../../scripts/preflight.py) 共同构成提交前与发布前的唯一离线静态阻断入口。
+- **发布卫生、命名棘轮与资源/MSRV 门禁**：`check_ssot.py` Check 15（公共卫生零残留）、Check 16（`WS-39` 历史代号 `.rs` 棘轮 `<= 77` 及禁新增版本号 crate）、Check 17（`WS-41`/`WS-42` MSRV 1.85 零 `&& let ` 回归及 `[profile.dev]`/`[profile.test]` 低资源档位）与 [`scripts/preflight.py`](../../scripts/preflight.py) 共同构成提交前与发布前的唯一离线静态阻断入口，全部 17 项均遵循 `WS-43` 可证伪失败模式与非空扫描守卫。
+
+### 7.4 实测工程缺口与国际标准双向强控锚点（`WS-39..WS-43`）
+
+| 标准编号 | 对应国际工程标准 | 规则总册锚点 | 精确机械强控落点与可证伪失败条件 |
+| :---: | :--- | :---: | :--- |
+| **`WS-39`** | [源码与测试命名卫生及去历史代号棘轮门禁](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) | `R-OSS-05`、`R-OSS-06` | `scripts/check_ssot.py` Check 16：扫描 `crates/` 全部 `.rs`，锁死含 `v27_`/`v28_`/`p1_`/`gate\d+`/`omega` 文件名基线 `<= 77`，并禁止除存量 `gift-v1-frontend` 外任何新增含版本号片段的 crate；任一新增即 FAIL。 |
+| **`WS-40`** | [测试分层与快速反馈 SLA 门禁](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) | `R-TEST-04`、`R-TEST-05` | 默认单测秒级反馈；所有 `spawn rustc` 与 50+ 用例重型 fuzzer 须标记 `#[ignore = "slow: ..."]` 与快测隔离，确保默认 `cargo test` 快速通过且 `-- --ignored` 一键可跑全量重型层。 |
+| **`WS-41`** | [严格 MSRV（Rust 1.85）与零编译阻断门禁](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) | `R-OSS-01`、`R-OSS-06` | 根 [`Cargo.toml`](../../Cargo.toml) 声明 `rust-version = "1.85"`；`scripts/check_ssot.py` Check 17 扫描 `crates/*/src/**/*.rs`，命中任意非注释 `&& let `（Rust 1.88+ `let`-chain）或缺失 MSRV 声明即 FAIL。 |
+| **`WS-42`** | [容器与 CI 资源预算治理门禁](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) | `R-OSS-06` | 根 [`Cargo.toml`](../../Cargo.toml) 强制 `[profile.dev]` 与 `[profile.test]` 关闭调试信息（`debug = 0`/`false`），并约定 `CARGO_TARGET_DIR` 仓外隔离、`CARGO_INCREMENTAL=0` 与单线程安全模式；`scripts/check_ssot.py` Check 17 缺失低资源配置即 FAIL。 |
+| **`WS-43`** | [零垃圾测试与零表演式门禁铁律](../governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md) | `R-TEST-01`、`R-TEST-02`、`R-TEST-06` | 严禁保留或新增纯字符串扫描、空断言、永远 PASS 的表演式门禁或占位测试；废弃矩阵（`check_pareto_16cell.py`、`check_language_completeness_matrix.py`、`check_50dim_completeness_matrix.py`）退出权威门禁；`scripts/check_ssot.py` 17/17 每条检查均强制非空扫描基数守卫与可证伪失败模式。 |
 
 ## 知识图谱关联边
 

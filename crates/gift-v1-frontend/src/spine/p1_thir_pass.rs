@@ -2332,6 +2332,7 @@ always non_negative {
 
     #[test]
     fn test_p1_host_ffi_port_name_segment_boundaries() {
+        use super::is_host_ffi_port_name;
         assert!(!is_host_ffi_port_name("TrafficStats"));
         assert!(!is_host_ffi_port_name("GhostLedger"));
         assert!(!is_host_ffi_port_name("OfficeLedger"));

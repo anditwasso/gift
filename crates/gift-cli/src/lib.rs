@@ -1622,12 +1622,12 @@ decide main() -> Int {
     fn unified_default_cmd_check_run_build_fmt_and_dst_work_without_legacy_flags() {
         let unified = "\
 unit Escrow3 {
-    buyer: Int
-    seller: Int
-    fee: Int
+    buyer: Int,
+    seller: Int,
+    fee: Int,
 }
 
-decide main() -> Int {
+fn main() -> Int {
     42
 }
 ";

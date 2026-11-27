@@ -78,6 +78,7 @@ fn generics_invalid_cases_reject_with_e_typ_diagnostics() {
 }
 
 #[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn generics_combinatorial_oracle_200_cases_zero_panics_and_zero_failures() {
     let report = run_generics_combinatorial_oracle(0x6E3E_2026, 200);
     assert_eq!(report.total_cases, 200);
@@ -92,6 +93,7 @@ fn generics_combinatorial_oracle_200_cases_zero_panics_and_zero_failures() {
 }
 
 #[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn generics_live_rustc_differential_batch_25_cases_bit_exact() {
     let report = run_generics_live_rustc_differential_batch(0x6E3E_D1FF, 25);
     assert!(
@@ -169,6 +171,7 @@ fn nested_generics_and_records_normalizer_handles_nested_calls_records_and_misma
 }
 
 #[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn nested_generics_and_records_oracle_100_cases_zero_panics_and_zero_failures() {
     let report = run_nested_generics_and_records_oracle(0xD67_4E57, 100);
     assert_eq!(report.total_cases, 100);
@@ -183,6 +186,7 @@ fn nested_generics_and_records_oracle_100_cases_zero_panics_and_zero_failures() 
 }
 
 #[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn nested_generics_live_rustc_batch_20_cases_bit_exact() {
     let report = run_nested_generics_live_rustc_batch(0xD67_4E58, 20);
     assert!(
@@ -225,6 +229,14 @@ fn generic_enum_and_handle_generator_is_deterministic_and_covers_all_constructs(
 }
 
 #[test]
+fn generic_enum_and_handle_fuzzer_fast_smoke_4_cases() {
+    let passed = run_generic_enum_and_handle_fuzzer(0xE40C_2026, 4)
+        .expect("4-case generic enum & handle smoke must pass with 0 panics and 10,000 bps audit");
+    assert_eq!(passed, 4);
+}
+
+#[test]
+#[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
 fn generic_enum_and_handle_fuzzer_100_cases_zero_panics_and_perfect_audit() {
     let passed = run_generic_enum_and_handle_fuzzer(0xE40C_2026, 100)
         .expect("100-case generic enum & handle fuzzer must pass with 0 panics, 0 diags, and 10,000 bps audit");

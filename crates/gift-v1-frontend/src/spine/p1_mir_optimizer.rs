@@ -859,7 +859,7 @@ fn sccp_block(
                 sccp_expr(end, env, pure_fns, folded);
 
                 // Zero-trip constant loop pruning.
-                if let (Expr::IntLit(s), Expr::IntLit(e)) = (start.as_ref(), end.as_ref()) {
+                if let (Expr::IntLit(s), Expr::IntLit(e)) = (&*start, &*end) {
                     if s >= e {
                         *folded += 1;
                         continue;
@@ -875,7 +875,7 @@ fn sccp_block(
                 }
 
                 let prev_var = env.get(var).cloned();
-                let induction_val = match (start.as_ref(), end.as_ref()) {
+                let induction_val = match (&*start, &*end) {
                     (Expr::IntLit(s), Expr::IntLit(e)) if s.checked_add(1) == Some(*e) => {
                         LatticeVal::Const(ConstVal::Int(*s))
                     }

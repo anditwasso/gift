@@ -31,6 +31,7 @@ use gift_v1_frontend::spine_workspace_fuzzer::{
 use std::process::Command;
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate56_2000fuzz_ws300_adversarial500_and_live_rustc_differential() {
     // 1. 2,000-case unified combinatorial + ergonomic .gift fuzzer
     let fuzz2000 = run_phase_d_plus_2000_case_oracle(0xD65_2000_2026_0001);
@@ -79,6 +80,7 @@ fn gate56_2000fuzz_ws300_adversarial500_and_live_rustc_differential() {
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate56_nary_conserves_live_nostd_hygiene_effects_selfhost_and_20cli() {
     // 1. 4-party N-ary conservation law (`buyer + escrow + seller + fee_pool`) + leak rejection
     let four_party_ok = r#"

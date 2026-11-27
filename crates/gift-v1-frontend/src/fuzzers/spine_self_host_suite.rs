@@ -718,6 +718,35 @@ mod tests {
     }
 
     #[test]
+    fn flagship_02_verified_escrow_design_fast_smoke_wall2_dst_and_vm() {
+        let file_name = "02_verified_escrow_design.gift";
+        let bundle = build_and_package_wire_bundle(
+            "flagship_verified_escrow_smoke",
+            file_name,
+            VERIFIED_ESCROW_DESIGN_GIFT,
+        )
+        .expect("02_verified_escrow_design.gift must compile and package wire bundle");
+        assert!(bundle.build_output.check_report.wall2_designs_verified >= 1);
+        assert!(bundle.roundtrip_verified && bundle.verify_roundtrip());
+
+        let audit = audit_emitted_rust_artifact(&bundle.build_output.rust_artifact, true);
+        assert_eq!(audit.quality_score_bps, PERFECT_QUALITY_BPS);
+        assert!(audit.cache_line_aligned_designs);
+        assert!(audit.violations.is_empty());
+
+        let dst = verify_and_simulate_design_spine(file_name, VERIFIED_ESCROW_DESIGN_GIFT, 4, 10)
+            .expect("4-seed fast smoke DST must pass");
+        assert!(dst.all_invariants_held);
+        assert_eq!(dst.total_transitions_executed, 40);
+
+        let vm_run = spine_run_source(file_name, VERIFIED_ESCROW_DESIGN_GIFT, "main")
+            .expect("02_verified_escrow_design.gift must execute on gift-vm");
+        assert!(vm_run.fuel_used <= vm_run.wcf_upper);
+        assert_eq!(vm_run.value, VmVal::Int(EXPECTED_VERIFIED_ESCROW_VM));
+    }
+
+    #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn flagship_02_verified_escrow_design_passes_wall2_dst_and_vm() {
         let verdict = verify_verified_escrow_design()
             .expect("02_verified_escrow_design.gift must pass Wall 2, 10,000 bps audit, 5,000-step DST, and VM");
@@ -776,6 +805,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn run_spine_flagship_self_host_suite_passes_all_flagships_deterministically() {
         let first = run_spine_flagship_self_host_suite()
             .expect("flagship self-host suite must pass all positive and negative checks");

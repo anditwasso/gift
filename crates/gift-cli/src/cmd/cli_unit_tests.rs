@@ -877,17 +877,11 @@ design Vault {
         );
         assert!(parse_u64_seed("not_a_seed").is_err());
 
-        let (master_json, master_ok) = run_fuzz_master(0xD68_CC01, 2);
-        assert!(master_ok, "expected fuzz --master to pass: {master_json}");
-        assert!(master_json.contains("\"ok\":true"), "json: {master_json}");
-        assert!(
-            master_json.contains("\"mode\":\"master\""),
-            "json: {master_json}"
-        );
-        assert!(
-            master_json.contains("\"suites_run\":11"),
-            "json: {master_json}"
-        );
+        let master_summary = run_fuzz_master(0xD68_CC01, 2);
+        let master_json = serde_json::to_string(&master_summary).expect("serialize FuzzMasterSummary");
+        assert!(master_summary.ok, "expected fuzz --master to pass: {master_json}");
+        assert_eq!(master_summary.mode, "master");
+        assert_eq!(master_summary.suites_run, 11);
 
         assert!(exit_eq(
             dispatch(&s(&[
@@ -908,9 +902,14 @@ design Vault {
 
     #[test]
     fn parse_and_dispatch_unified_cli_without_omega_split_end_to_end() {
-        // Retire `giftc omega` split command (unknown command exit 2)
+        // Retire `giftc omega` split command (unknown command exit 2);
+        // `giftc pareto` requires `<file.gift>` or `--self-test` (missing arg exits 2).
         assert_eq!(dispatch(&s(&["omega", "pareto"])), ExitCode::from(2));
-        assert_eq!(dispatch(&s(&["pareto"])), ExitCode::SUCCESS);
+        assert_eq!(dispatch(&s(&["pareto"])), ExitCode::from(2));
+        assert_eq!(
+            dispatch(&s(&["pareto", "--self-test"])),
+            ExitCode::SUCCESS
+        );
 
         // 目录名必须唯一：固定名会与并行测试/上一次运行互相踩踏，导致 `build --out` 偶发失败。
         let dir = std::env::temp_dir().join(format!(
@@ -926,7 +925,7 @@ design Vault {
         let f = dir.join("vault.gift");
         std::fs::write(
             &f,
-            "Vault {\n  buyer = 100\n  seller = 0\n  always 0 <= buyer && buyer <= 1000\n  always 0 <= seller && seller <= 1000\n  keep buyer + seller\n}\n\nmain() = 42\n",
+            "unit Vault {\n    buyer: Int = 100,\n    seller: Int = 0,\n}\n\nfn main() -> Int {\n    42\n}\n",
         )
         .expect("write unified gift file");
         let fp = f.to_string_lossy().to_string();

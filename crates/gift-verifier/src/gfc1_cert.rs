@@ -192,10 +192,10 @@ impl Gfc1V2Cert {
             if reserved != 0 || reserved_flags != 0 {
                 return Err(CertError::NonZeroReservedBits);
             }
-            if let Some(pt) = prev_tag
-                && tag <= pt
-            {
-                return Err(CertError::SectionNotAscending);
+            if let Some(pt) = prev_tag {
+                if tag <= pt {
+                    return Err(CertError::SectionNotAscending);
+                }
             }
             prev_tag = Some(tag);
 

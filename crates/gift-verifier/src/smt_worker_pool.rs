@@ -844,13 +844,14 @@ fn evaluate_assertions_in_memory(
                     }
                     if let (Some((lo, lo_lbl)), Some((hi, hi_lbl))) =
                         (lower_bounds.get(&var), upper_bounds.get(&var))
-                        && lo > hi
                     {
-                        return build_unsat_result(
-                            dedup_sorted_labels(vec![lo_lbl.clone(), hi_lbl.clone()]),
-                            "lia_generic",
-                            cfg,
-                        );
+                        if lo > hi {
+                            return build_unsat_result(
+                                dedup_sorted_labels(vec![lo_lbl.clone(), hi_lbl.clone()]),
+                                "lia_generic",
+                                cfg,
+                            );
+                        }
                     }
                 }
                 SimpleAtom::EqConst { var, value } => {
@@ -868,13 +869,14 @@ fn evaluate_assertions_in_memory(
                     }
                     if let (Some((lo, lo_lbl)), Some((hi, hi_lbl))) =
                         (lower_bounds.get(&var), upper_bounds.get(&var))
-                        && lo > hi
                     {
-                        return build_unsat_result(
-                            dedup_sorted_labels(vec![lo_lbl.clone(), hi_lbl.clone()]),
-                            "lia_generic",
-                            cfg,
-                        );
+                        if lo > hi {
+                            return build_unsat_result(
+                                dedup_sorted_labels(vec![lo_lbl.clone(), hi_lbl.clone()]),
+                                "lia_generic",
+                                cfg,
+                            );
+                        }
                     }
                 }
                 SimpleAtom::EqVars { lhs, rhs } => {
@@ -998,12 +1000,13 @@ fn extract_simple_atoms(expr: &str) -> Vec<SimpleAtom> {
                         let sub_parts = split_top_level_sexpr(sub_inner);
                         if sub_parts.first().map(String::as_str) == Some("=")
                             && sub_parts.len() == 3
-                            && let (Some(lhs), Some(rhs)) = (sub_parts.get(1), sub_parts.get(2))
                         {
-                            return vec![SimpleAtom::NeqVars {
-                                lhs: lhs.clone(),
-                                rhs: rhs.clone(),
-                            }];
+                            if let (Some(lhs), Some(rhs)) = (sub_parts.get(1), sub_parts.get(2)) {
+                                return vec![SimpleAtom::NeqVars {
+                                    lhs: lhs.clone(),
+                                    rhs: rhs.clone(),
+                                }];
+                            }
                         }
                     }
                     return vec![SimpleAtom::Neg(sub.trim().to_owned())];
@@ -1125,12 +1128,12 @@ fn parse_smt_int(tok: &str) -> Option<i128> {
     }
     if let Some(inner) = strip_outer_parens(t) {
         let parts = split_top_level_sexpr(inner);
-        if parts.first().map(String::as_str) == Some("-")
-            && parts.len() == 2
-            && let Some(num) = parts.get(1)
-            && let Ok(v) = num.parse::<i128>()
-        {
-            return v.checked_neg();
+        if parts.first().map(String::as_str) == Some("-") && parts.len() == 2 {
+            if let Some(num) = parts.get(1) {
+                if let Ok(v) = num.parse::<i128>() {
+                    return v.checked_neg();
+                }
+            }
         }
     }
     None
@@ -1611,12 +1614,13 @@ impl MarcoPowerSetMap {
             return true;
         };
         for &cid in clause_ids {
-            if let Some(clause) = self.blocked_supersets.get(cid)
-                && clause
+            if let Some(clause) = self.blocked_supersets.get(cid) {
+                if clause
                     .iter()
                     .all(|&idx| assignment.get(idx).copied().flatten() == Some(true))
-            {
-                return false;
+                {
+                    return false;
+                }
             }
         }
         true
@@ -1627,12 +1631,13 @@ impl MarcoPowerSetMap {
             return true;
         };
         for &cid in clause_ids {
-            if let Some(complement) = self.blocked_subsets.get(cid)
-                && complement
+            if let Some(complement) = self.blocked_subsets.get(cid) {
+                if complement
                     .iter()
                     .all(|&idx| assignment.get(idx).copied().flatten() == Some(false))
-            {
-                return false;
+                {
+                    return false;
+                }
             }
         }
         true

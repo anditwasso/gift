@@ -284,6 +284,7 @@ fn gate74_2_negative_programs_hit_declared_codes() {
 
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate74_3_interpreter_and_rust_backend_agree() {
     let sources: Vec<PathBuf> = programs()
         .into_iter()

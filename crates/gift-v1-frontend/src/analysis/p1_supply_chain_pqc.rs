@@ -386,15 +386,18 @@ pub fn verify_dependency_effect_budget(
             .collect();
 
         if !exceeded.is_empty() {
-            let joined: Vec<&str> = exceeded.iter().map(String::as_str).collect();
+            let detail = {
+                let joined: Vec<&str> = exceeded.iter().map(String::as_str).collect();
+                format!(
+                    "dependency `{pkg_name}` exceeded gift.toml effect budget with unauthorized ports: [{}]",
+                    joined.join(", ")
+                )
+            };
             violations.push(DepEffectViolation {
                 code: ERR_DEP_EFFECT_EXCEEDED.to_owned(),
                 package_name: pkg_name.clone(),
                 unauthorized_ports: exceeded,
-                detail: format!(
-                    "dependency `{pkg_name}` exceeded gift.toml effect budget with unauthorized ports: [{}]",
-                    joined.join(", ")
-                ),
+                detail,
             });
         }
     }
@@ -1432,7 +1435,7 @@ impl CryptoAgileEnvelope {
     pub fn decode_wire(bytes: &[u8]) -> Result<Self, CryptoAgilityError> {
         // Minimum frame: 8 (magic) + 2+2+2+8 (header) + 2+2+2+4+4 (lengths) + 32 (tag) = 68 bytes.
         if bytes.len() > Self::MAX_ENVELOPE_BYTES {
-            return Err(PqcError::TruncatedFrame);
+            return Err(CryptoAgilityError::TruncatedFrame);
         }
         if bytes.len() < 68 {
             return Err(CryptoAgilityError::TruncatedFrame);

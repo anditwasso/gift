@@ -1745,7 +1745,7 @@ impl HttpHostPort for SimHostAdapter {
                 (false, Err(HttpPortError::InvalidScheme(request.url)))
             } else if is_ssrf_blocked_url(&request.url) {
                 (false, Err(HttpPortError::SsrfBlocked(request.url)))
-            } else if st.rng.chance_bps(st.faults.http_timeout_bps) {
+            } else if { let bps = st.faults.http_timeout_bps; st.rng.chance_bps(bps) } {
                 (
                     false,
                     Err(HttpPortError::Timeout {
@@ -1818,7 +1818,7 @@ impl DbHostPort for SimHostAdapter {
             st.record_trace(0x0202, query.sql.as_bytes());
             if st.should_inject_panic() {
                 (true, Err(DbPortError::SerializationConflict))
-            } else if st.rng.chance_bps(st.faults.db_conflict_bps) {
+            } else if { let bps = st.faults.db_conflict_bps; st.rng.chance_bps(bps) } {
                 (false, Err(DbPortError::SerializationConflict))
             } else {
                 let trimmed = query.sql.trim();
@@ -1987,7 +1987,7 @@ impl EventBusHostPort for SimHostAdapter {
                         event.idempotency_key,
                     )),
                 )
-            } else if st.rng.chance_bps(st.faults.event_drop_bps) {
+            } else if { let bps = st.faults.event_drop_bps; st.rng.chance_bps(bps) } {
                 (
                     false,
                     Err(EventBusPortError::BrokerUnavailable(
@@ -2085,7 +2085,8 @@ impl MonotonicClockPort for SimHostAdapter {
     fn now_utc_ns(&mut self) -> Result<UtcTimestampNs, ClockPortError> {
         let mut st = self.lock_state();
         let mut skew_ns: i128 = 0;
-        if st.rng.chance_bps(st.faults.clock_skew_bps) {
+        let clock_skew_bps = st.faults.clock_skew_bps;
+        if st.rng.chance_bps(clock_skew_bps) {
             let bound = st.faults.max_clock_skew_ms.unsigned_abs().max(1);
             let mag_ms = (st.rng.next_range(bound) + 1) as i128;
             let signed_ms = if st.rng.next_range(2) == 0 {

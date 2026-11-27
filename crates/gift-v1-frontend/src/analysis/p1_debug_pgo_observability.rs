@@ -146,7 +146,7 @@ impl Error for DebugObsError {}
 
 /// Execution zone tag carried on `GFTSPAN1`/`GSP2` entries for debugging and profiling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub(crate) enum ExecutionZone {
+pub enum ExecutionZone {
     /// Pure deterministic core (`core_m0`, zero allocation).
     ZoneA,
     /// Effectful orchestration & `PersistedCps` state machines.
@@ -157,7 +157,7 @@ pub(crate) enum ExecutionZone {
 
 impl ExecutionZone {
     /// Returns the concise canonical tag string used in flamegraphs and DAP frames.
-    pub(crate) fn tag(self) -> &'static str {
+    pub fn tag(self) -> &'static str {
         match self {
             Self::ZoneA => "ZoneA",
             Self::ZoneB => "ZoneB",
@@ -168,7 +168,7 @@ impl ExecutionZone {
 
 /// Semantic role of a generated Rust frame in `GFTSPAN1`/`GSP2`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub(crate) enum SpanSymbolRole {
+pub enum SpanSymbolRole {
     /// Direct user-authored Gift function or transition handler.
     UserCode,
     /// Compiler-generated `PersistedCps` continuation resume entry.
@@ -181,14 +181,14 @@ pub(crate) enum SpanSymbolRole {
 
 impl SpanSymbolRole {
     /// Returns `true` if the DAP proxy should auto-step over this frame and flamegraphs may collapse it.
-    pub(crate) fn is_internal_glue(self) -> bool {
+    pub fn is_internal_glue(self) -> bool {
         matches!(self, Self::RuntimeGlue | Self::HideFrame)
     }
 }
 
 /// Canonical `GFTSPAN1` span record linking a `.gift` source location to generated Rust code.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub(crate) struct GftSpanEntry {
+pub struct GftSpanEntry {
     /// Original `.gift` source file path (workspace-relative POSIX path).
     pub gift_file: String,
     /// 1-based line number in the `.gift` source file.
@@ -213,7 +213,7 @@ pub(crate) struct GftSpanEntry {
 
 /// Single deterministic DWARF `.debug_line` mapping entry derived from `GFTSPAN1`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub(crate) struct DwarfLineMapping {
+pub struct DwarfLineMapping {
     /// 1-based DWARF `.file` table index for `gift_file`.
     pub dwarf_file_id: u32,
     /// Original `.gift` source file path.
@@ -238,7 +238,7 @@ pub(crate) struct DwarfLineMapping {
 
 /// Complete bidirectional DWARF `.debug_line` artifact and `O(log N)` DAP lookup index.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct DwarfLineMap {
+pub struct DwarfLineMap {
     /// Deterministic DWARF `.file` table (`gift_file -> 1-based file_id`).
     pub file_table: BTreeMap<String, u32>,
     /// Canonically sorted DWARF line mappings.
@@ -255,7 +255,7 @@ pub(crate) struct DwarfLineMap {
 
 /// Translation direction for the thin DAP proxy over `lldb`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum DapDirection {
+pub enum DapDirection {
     /// IDE breakpoint in `.gift` -> generated `.rs` location for `lldb`.
     GiftToRust,
     /// `lldb` stopped frame in `.rs` -> original `.gift` location for IDE.
@@ -264,7 +264,7 @@ pub(crate) enum DapDirection {
 
 /// Thin DAP proxy translation request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct DapTranslateRequest {
+pub struct DapTranslateRequest {
     /// Translation direction (`GiftToRust` or `RustToGift`).
     pub direction: DapDirection,
     /// Source file path in the input coordinate system.
@@ -277,7 +277,7 @@ pub(crate) struct DapTranslateRequest {
 
 /// Thin DAP proxy translation response.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct DapTranslateResponse {
+pub struct DapTranslateResponse {
     /// Translated file path in the target coordinate system.
     pub file: String,
     /// Translated 1-based line number.
@@ -328,7 +328,7 @@ fn push_sleb128(mut value: i64, out: &mut Vec<u8>) {
 
 /// Builds a deterministic DWARF `.debug_line` map and bidirectional `O(log N)` DAP index
 /// from a slice of `GFTSPAN1` span entries.
-pub(crate) fn build_dwarf_line_map(spans: &[GftSpanEntry]) -> DwarfLineMap {
+pub fn build_dwarf_line_map(spans: &[GftSpanEntry]) -> DwarfLineMap {
     let mut unique_files: BTreeSet<String> = BTreeSet::new();
     for entry in spans {
         unique_files.insert(entry.gift_file.clone());
@@ -471,7 +471,7 @@ fn resolve_index(
 
 /// Translates a DAP breakpoint or stack frame location between `.gift` and generated `.rs`
 /// coordinates in `O(log N)` time.
-pub(crate) fn translate_dap_location(
+pub fn translate_dap_location(
     map: &DwarfLineMap,
     request: &DapTranslateRequest,
 ) -> Result<DapTranslateResponse, DebugObsError> {
@@ -547,7 +547,7 @@ fn strip_rust_symbol_hash(frame: &str) -> &str {
 ///
 /// Internal `RuntimeGlue` and `HideFrame` entries are collapsed when `collapse_glue` is `true`,
 /// and equivalent restored stacks are merged deterministically.
-pub(crate) fn demangle_folded_stack(
+pub fn demangle_folded_stack(
     folded_input: &str,
     spans: &[GftSpanEntry],
     collapse_glue: bool,
@@ -1166,6 +1166,8 @@ pub enum TraceContextError {
     InvalidCpsMagic,
     /// `GFCP` CPS frame carried an unsupported header version.
     UnsupportedCpsVersion(u8),
+    /// `GFCP` CPS frame carried non-zero reserved header bytes.
+    NonZeroCpsReserved(u16),
 }
 
 impl fmt::Display for TraceContextError {
@@ -1180,6 +1182,7 @@ impl fmt::Display for TraceContextError {
             }
             Self::InvalidCpsMagic => write!(f, "CPS frame missing GFCP magic header"),
             Self::UnsupportedCpsVersion(v) => write!(f, "unsupported GFCP header version {v}"),
+            Self::NonZeroCpsReserved(r) => write!(f, "non-zero GFCP reserved header bytes: 0x{r:04x}"),
         }
     }
 }
@@ -1377,7 +1380,7 @@ pub fn extract_cps_trace_header(
     let trace_flags = frame[5];
     let reserved = u16::from_le_bytes([frame[6], frame[7]]);
     if reserved != 0 {
-        return Err(ObservabilityError::MalformedCpsFrame("non-zero GFCP reserved bytes".to_string()));
+        return Err(TraceContextError::NonZeroCpsReserved(reserved));
     }
 
     let mut trace_id = [0u8; 16];

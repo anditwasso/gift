@@ -450,7 +450,8 @@ pub fn emit_const_lookup_table(
         return None;
     }
 
-    let ty_idents = extract_identifiers(&strip_comments_and_literals(ty));
+    let stripped_ty = strip_comments_and_literals(ty);
+    let ty_idents = extract_identifiers(&stripped_ty);
     for banned in HEAP_TYPES {
         if ty_idents.contains(*banned) {
             return None;
@@ -592,7 +593,8 @@ fn scan_top_level_fns(src: &str) -> Vec<ParsedTopLevelFn> {
                         let sig_start = find_item_header_start(src, line_start, fn_kw_offset);
                         let signature = src[sig_start..body_open].trim().to_string();
                         let body = src[body_open..=body_close].to_string();
-                        let prefix_idents = extract_identifiers(&strip_comments_and_literals(prefix_slice));
+                        let stripped_prefix = strip_comments_and_literals(prefix_slice);
+                        let prefix_idents = extract_identifiers(&stripped_prefix);
                         let already_const = prefix_idents.contains("const");
 
                         out.push(ParsedTopLevelFn {

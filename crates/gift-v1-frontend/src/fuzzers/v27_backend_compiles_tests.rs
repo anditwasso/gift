@@ -103,6 +103,7 @@ fn emit_or_diagnostics(src: &str) -> Result<String, Vec<String>> {
 
 
 #[test]
+#[ignore = "slow: spawns live rustc for every crucible program"]
 fn every_conformant_crucible_program_emits_compilable_rust() {
     if !rustc_available() {
         println!("HONEST-SKIP: 本机无 rustc，无法验证 v2.4 后端产物可编译性");

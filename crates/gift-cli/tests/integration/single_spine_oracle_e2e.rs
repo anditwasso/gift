@@ -31,6 +31,7 @@ fn repo_root() -> PathBuf {
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate53_real_gift_suite_runs_through_6_stage_spine_and_matches_live_rustc_opt3() {
     let suite_dir = repo_root().join("examples/blueprints");
 
@@ -126,6 +127,7 @@ fn gate53_real_gift_suite_runs_through_6_stage_spine_and_matches_live_rustc_opt3
 }
 
 #[test]
+#[ignore = "slow: spawns live rustc / heavy fuzzer — run with cargo test -- --ignored"]
 fn gate53_combinatorial_gift_fuzzer_200_cases_and_live_giftc_cli() {
     let report = run_combinatorial_oracle(0x2026_1125, 200);
     assert_eq!(report.total_cases, 200);

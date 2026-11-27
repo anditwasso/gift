@@ -688,7 +688,8 @@ fn normalize_p1_code_spacing(code: &str) -> String {
             continue;
         }
 
-        // Normalize `}` (single space before in non-empty single-line blocks, none for `{}`/`}}`).
+        // Normalize `}` (single space before in non-empty single-line blocks, none for `{}`/`}}`;
+        // single space after when followed by a token such as `else`).
         if ch == '}' {
             trim_trailing_spaces(&mut out);
             if !out.is_empty()
@@ -700,7 +701,16 @@ fn normalize_p1_code_spacing(code: &str) -> String {
                 out.push(' ');
             }
             out.push('}');
-            i += 1;
+            let next_non_ws = skip_horizontal_ws(&chars, i + 1);
+            if next_non_ws < len
+                && !matches!(
+                    chars[next_non_ws],
+                    ',' | ')' | ']' | '}' | ';' | '.' | '?' | ':'
+                )
+            {
+                out.push(' ');
+            }
+            i = next_non_ws;
             continue;
         }
 

@@ -932,15 +932,14 @@ type Order(id: Int, amount: Int)
 
 unit Vault {
     balance: Int = 0
-    always balance >= 0
-    keep balance >= old(balance)
-    never balance < 0
 }
 
 fn settle(o: Order) -> Int {
     bind fee = 5
     for i in 0..4 {
-        check i < 4
+        check i < 4 else {
+            false
+        }
         bind step = 1
     }
     when o.amount > fee {

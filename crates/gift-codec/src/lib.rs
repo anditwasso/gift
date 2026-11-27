@@ -46,19 +46,36 @@ pub const TAG_SEQ: u8 = 0x04;
 /// Wire type tag for `WireVal::Map` (4-byte big-endian entry count + strictly ascending `(u32, WireVal)` pairs).
 pub const TAG_MAP: u8 = 0x05;
 
+/// Compile-time 256-entry lookup table for reflected Castagnoli CRC-32C.
+const CRC32C_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        let mut crc = i as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (CRC32C_POLY_REVERSED & mask);
+            bit += 1;
+        }
+        table[i] = crc;
+        i += 1;
+    }
+    table
+};
+
 /// Computes the standard Castagnoli CRC-32C checksum over `data` in pure safe Rust.
+#[inline]
 #[must_use]
 pub fn crc32c(data: &[u8]) -> u32 {
     crc32c_update(0xFFFF_FFFF, data) ^ 0xFFFF_FFFF
 }
 
+#[inline]
 fn crc32c_update(mut crc: u32, data: &[u8]) -> u32 {
     for &byte in data {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (CRC32C_POLY_REVERSED & mask);
-        }
+        let idx = ((crc ^ u32::from(byte)) & 0xFF) as usize;
+        crc = (crc >> 8) ^ CRC32C_TABLE[idx];
     }
     crc
 }
@@ -202,8 +219,23 @@ impl Error for CodecError {}
 ///
 /// Enforces `limits.effective_max_depth()` (clamped to [`HARD_MAX_DEPTH`]),
 /// [`HARD_MAX_ITEMS`], and `limits.max_bytes` before and during writing.
+#[inline]
+fn estimate_wire_val_len(v: &WireVal) -> usize {
+    match v {
+        WireVal::Bool(_) => 2,
+        WireVal::Int(_) => 17,
+        WireVal::Bytes(b) => 5usize.saturating_add(b.len()),
+        WireVal::Seq(items) => 5usize.saturating_add(items.len().min(4096).saturating_mul(4)),
+        WireVal::Map(entries) => 5usize.saturating_add(entries.len().min(4096).saturating_mul(8)),
+    }
+}
+
 pub fn encode_gfcbor1(v: &WireVal, limits: &CodecLimits) -> Result<Vec<u8>, CodecError> {
-    let mut out = Vec::new();
+    let init_cap = GFCBOR1_MAGIC
+        .len()
+        .saturating_add(estimate_wire_val_len(v))
+        .min(limits.max_bytes);
+    let mut out = Vec::with_capacity(init_cap);
     let mut item_count = 0usize;
     push_bytes(&mut out, GFCBOR1_MAGIC, limits.max_bytes)?;
     encode_val(v, 0, &mut item_count, limits, &mut out)?;
@@ -223,44 +255,30 @@ pub fn encode_gfcbor1_framed(v: &WireVal, limits: &CodecLimits) -> Result<Vec<u8
         });
     }
 
-    let payload_max_bytes = limits.max_bytes - GFCBOR1_FRAME_HEADER_LEN;
-    let payload_limits = CodecLimits {
-        max_depth: limits.effective_max_depth(),
-        max_bytes: payload_max_bytes,
-    };
+    let init_cap = GFCBOR1_FRAME_HEADER_LEN
+        .saturating_add(estimate_wire_val_len(v))
+        .min(limits.max_bytes);
+    let mut out = Vec::with_capacity(init_cap);
+    out.extend_from_slice(&[0u8; GFCBOR1_FRAME_HEADER_LEN]);
+    out[0..8].copy_from_slice(GFCBOR1_MAGIC);
 
-    let mut payload = Vec::new();
     let mut item_count = 0usize;
-    encode_val(v, 0, &mut item_count, &payload_limits, &mut payload).map_err(|err| match err {
-        CodecError::MaxBytesExceeded { actual, .. } => CodecError::MaxBytesExceeded {
-            actual: actual.saturating_add(GFCBOR1_FRAME_HEADER_LEN),
-            max_bytes: limits.max_bytes,
-        },
-        other => other,
-    })?;
+    encode_val(v, 0, &mut item_count, limits, &mut out)?;
 
-    let payload_len_u32 = u32::try_from(payload.len()).map_err(|_| CodecError::LengthOverflow)?;
-    let len_be = payload_len_u32.to_be_bytes();
+    let payload_len = out.len() - GFCBOR1_FRAME_HEADER_LEN;
+    let payload_len_u32 = u32::try_from(payload_len).map_err(|_| CodecError::LengthOverflow)?;
+    out[8..12].copy_from_slice(&payload_len_u32.to_be_bytes());
 
-    let mut crc_state = crc32c_update(0xFFFF_FFFF, GFCBOR1_MAGIC);
-    crc_state = crc32c_update(crc_state, &len_be);
-    crc_state = crc32c_update(crc_state, &payload);
+    let mut crc_state = crc32c_update(0xFFFF_FFFF, &out[0..12]);
+    crc_state = crc32c_update(crc_state, &out[GFCBOR1_FRAME_HEADER_LEN..]);
     let checksum = crc_state ^ 0xFFFF_FFFF;
-    let crc_be = checksum.to_be_bytes();
+    out[12..16].copy_from_slice(&checksum.to_be_bytes());
 
     let mut hasher = blake3::Hasher::new();
-    hasher.update(GFCBOR1_MAGIC);
-    hasher.update(&len_be);
-    hasher.update(&crc_be);
-    hasher.update(&payload);
+    hasher.update(&out[0..16]);
+    hasher.update(&out[GFCBOR1_FRAME_HEADER_LEN..]);
     let digest = hasher.finalize();
-
-    let mut out = Vec::with_capacity(GFCBOR1_FRAME_HEADER_LEN + payload.len());
-    out.extend_from_slice(GFCBOR1_MAGIC);
-    out.extend_from_slice(&len_be);
-    out.extend_from_slice(&crc_be);
-    out.extend_from_slice(digest.as_bytes());
-    out.extend_from_slice(&payload);
+    out[16..48].copy_from_slice(digest.as_bytes());
     Ok(out)
 }
 
@@ -335,6 +353,7 @@ pub fn decode_gfcbor1_framed(bytes: &[u8], limits: &CodecLimits) -> Result<WireV
     Ok(val)
 }
 
+#[inline]
 fn push_byte(out: &mut Vec<u8>, byte: u8, max_bytes: usize) -> Result<(), CodecError> {
     let next_len = out.len().checked_add(1).ok_or(CodecError::LengthOverflow)?;
     if next_len > max_bytes {
@@ -347,6 +366,7 @@ fn push_byte(out: &mut Vec<u8>, byte: u8, max_bytes: usize) -> Result<(), CodecE
     Ok(())
 }
 
+#[inline]
 fn push_bytes(out: &mut Vec<u8>, slice: &[u8], max_bytes: usize) -> Result<(), CodecError> {
     let next_len = out
         .len()
@@ -362,11 +382,13 @@ fn push_bytes(out: &mut Vec<u8>, slice: &[u8], max_bytes: usize) -> Result<(), C
     Ok(())
 }
 
+#[inline]
 fn encode_u32_len(len: usize, out: &mut Vec<u8>, max_bytes: usize) -> Result<(), CodecError> {
     let len_u32 = u32::try_from(len).map_err(|_| CodecError::LengthOverflow)?;
     push_bytes(out, &len_u32.to_be_bytes(), max_bytes)
 }
 
+#[inline]
 fn bump_item_count(item_count: &mut usize) -> Result<(), CodecError> {
     let next = item_count
         .checked_add(1)
@@ -470,31 +492,40 @@ struct Cursor<'a> {
 }
 
 impl<'a> Cursor<'a> {
+    #[inline]
     fn new(bytes: &'a [u8]) -> Self {
         Self { bytes, pos: 0 }
     }
 
+    #[inline]
     fn remaining(&self) -> usize {
         self.bytes.len().saturating_sub(self.pos)
     }
 
+    #[inline]
     fn read_u8(&mut self) -> Result<u8, CodecError> {
-        let slice = self.read_exact(1)?;
-        Ok(slice[0])
+        let Some(&b) = self.bytes.get(self.pos) else {
+            return Err(CodecError::UnexpectedEof);
+        };
+        self.pos += 1;
+        Ok(b)
     }
 
+    #[inline]
     fn read_u32_be(&mut self) -> Result<u32, CodecError> {
         let slice = self.read_exact(4)?;
         let arr: [u8; 4] = slice.try_into().map_err(|_| CodecError::UnexpectedEof)?;
         Ok(u32::from_be_bytes(arr))
     }
 
+    #[inline]
     fn read_i128_be(&mut self) -> Result<i128, CodecError> {
         let slice = self.read_exact(16)?;
         let arr: [u8; 16] = slice.try_into().map_err(|_| CodecError::UnexpectedEof)?;
         Ok(i128::from_be_bytes(arr))
     }
 
+    #[inline]
     fn read_exact(&mut self, len: usize) -> Result<&'a [u8], CodecError> {
         let end = self.pos.checked_add(len).ok_or(CodecError::LengthOverflow)?;
         if end > self.bytes.len() {

@@ -488,11 +488,42 @@ pub fn std_fn_registry_by_module() -> BTreeMap<&'static str, BTreeMap<&'static s
     by_module
 }
 
-/// Looks up the static Layer-2 signature for `module::name`.
+/// Static Layer-2 untrusted port boundary signatures exposed by `std.ai` (`port ModelGateway`)
+/// and `std.ffi` (`port ZoneCHost`). Kept distinct from `STD_FN_SIGNATURES` so the 1:1 bijection
+/// between `STD_FN_SIGNATURES` and top-level `fn` declarations in `std/*.gift` remains exact
+/// while `lookup_std_fn` resolves canonical port-boundary taint contracts.
+pub const STD_PORT_BOUNDARY_SIGNATURES: &[StdFnSig] = &[
+    StdFnSig::with_signature(
+        "std.ai",
+        "propose",
+        "model_id: Text, prompt_hash: Text, now_ms: Int",
+        "Outcome<Untrusted<UntrustedProposal>, AiError>",
+        "Ai",
+        true,
+    ),
+    StdFnSig::with_signature(
+        "std.ffi",
+        "call_host",
+        "spec: HostAdapterSpec, frame: FfiCallFrame",
+        "Outcome<Untrusted<RawHostOutput>, FfiError>",
+        "Ffi",
+        true,
+    ),
+];
+
+/// Looks up the static Layer-2 signature for `module::name`, checking both
+/// top-level `std.*` function signatures and canonical untrusted port boundary
+/// operations (`std.ai::propose`, `std.ffi::call_host`).
 pub fn lookup_std_fn(module: &str, name: &str) -> Option<StdFnSig> {
     std_fn_registry_by_module()
         .get(module)
         .and_then(|fns| fns.get(name).copied())
+        .or_else(|| {
+            STD_PORT_BOUNDARY_SIGNATURES
+                .iter()
+                .find(|sig| sig.module == module && sig.name == name)
+                .copied()
+        })
 }
 
 /// Returns all registered `StdFnSig` entries belonging to `module` in deterministic order.

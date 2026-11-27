@@ -418,13 +418,13 @@ impl Rust0Visitor {
                 }
             }
             Expr::Call(ExprCall { func, args, .. }) => {
-                if let Expr::Path(ep) = func.as_ref()
-                    && let Some(last) = ep.path.segments.last()
-                {
-                    let ident = last.ident.to_string();
-                    callees.insert(ident.clone());
-                    if ep.path.segments.len() >= 2 {
-                        callees.insert(format!("impl::{ident}"));
+                if let Expr::Path(ep) = func.as_ref() {
+                    if let Some(last) = ep.path.segments.last() {
+                        let ident = last.ident.to_string();
+                        callees.insert(ident.clone());
+                        if ep.path.segments.len() >= 2 {
+                            callees.insert(format!("impl::{ident}"));
+                        }
                     }
                 }
                 for a in args {
@@ -888,20 +888,22 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
                     .and_then(|idx| segs.get(idx))
                     .map(String::as_str),
                 segs.last().map(String::as_str),
-            ) && matches!(
-                (owner, func),
-                ("Vec", "new" | "with_capacity" | "from" | "default")
-                    | ("Box", "new" | "default" | "from")
-                    | ("BTreeMap", "new" | "default" | "from")
-                    | ("BTreeSet", "new" | "default" | "from")
-                    | ("String", "from" | "new" | "with_capacity" | "default")
-                    | ("ToString", "to_string")
-                    | ("ToOwned", "to_owned")
             ) {
-                self.push(
-                    "E-W2-HEAP-ALLOC",
-                    format!("heap-allocating call `{owner}::{func}` is forbidden in core_m0"),
-                );
+                if matches!(
+                    (owner, func),
+                    ("Vec", "new" | "with_capacity" | "from" | "default")
+                        | ("Box", "new" | "default" | "from")
+                        | ("BTreeMap", "new" | "default" | "from")
+                        | ("BTreeSet", "new" | "default" | "from")
+                        | ("String", "from" | "new" | "with_capacity" | "default")
+                        | ("ToString", "to_string")
+                        | ("ToOwned", "to_owned")
+                ) {
+                    self.push(
+                        "E-W2-HEAP-ALLOC",
+                        format!("heap-allocating call `{owner}::{func}` is forbidden in core_m0"),
+                    );
+                }
             }
         }
         visit::visit_expr_path(self, i);
@@ -1025,10 +1027,10 @@ fn two_generic_types(args: &syn::PathArguments) -> (Option<&Type>, Option<&Type>
 }
 
 fn parse_usize_const(expr: &Expr) -> Option<usize> {
-    if let Expr::Lit(el) = expr
-        && let syn::Lit::Int(li) = &el.lit
-    {
-        return li.base10_parse::<usize>().ok();
+    if let Expr::Lit(el) = expr {
+        if let syn::Lit::Int(li) = &el.lit {
+            return li.base10_parse::<usize>().ok();
+        }
     }
     None
 }

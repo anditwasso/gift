@@ -1025,6 +1025,22 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
+    fn adversarial_fuzzer_fast_smoke_10_cases_all_categories() {
+        let report = run_adversarial_syntax_fuzzer(0xAD0E_5A21_0001_2026, 10);
+        assert_eq!(report.total_cases, 10);
+        assert_eq!(report.panics_caught, 0);
+        assert_eq!(report.unexpected_accepts, 0);
+        assert_eq!(report.cst_lossless_roundtrips, 10);
+        assert_eq!(report.rejected_with_proof_diag, 10);
+        assert!(
+            report.failures.is_empty(),
+            "unexpected 10-case adversarial smoke failures: {:?}",
+            report.failures
+        );
+    }
+
+    #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn adversarial_fuzzer_500_cases_zero_panics_and_lossless_cst() {
         let report = run_adversarial_syntax_fuzzer(0xAD0E_5A21_0001_2026, 500);
         assert_eq!(report.total_cases, 500);
@@ -1040,6 +1056,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn adversarial_1000_case_stress_and_sarif_v2_1_0_roundtrip_audit() {
         let report = run_1000_case_adversarial_and_sarif_fuzzer(0xD66_1000_AD5F);
         assert_eq!(report.total_cases, 1_000);
