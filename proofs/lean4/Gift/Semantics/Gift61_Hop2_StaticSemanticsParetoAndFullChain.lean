@@ -1,6 +1,6 @@
 -- @spec(SPEC-M4)
--- @discipline Type-Theory/Verification
--- @axis Hop2-FullChain-Pareto
+-- @discipline(TypeTheoryAndPL)
+-- @axis(TypeAndEffectSoundness)
 
 import Gift.Core.Gift41_HaltingRiceDiagonalizationLaw1
 import Gift.Core.Gift59_ParetoOptimalityFoundations

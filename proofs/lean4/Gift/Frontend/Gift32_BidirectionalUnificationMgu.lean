@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(PL/TypeTheory) @axis(Syntax-Static)
+-- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 /-
   Gift32_BidirectionalUnificationMgu.lean
   Pure Lean 4.36.0 (zero Mathlib, zero sorry, zero custom axioms)
@@ -6,7 +6,7 @@
   Formal verification of Damas-Milner / Robinson First-Order Type Unification
   Soundness, Occurs-Check Impossibility (Acyclicity / Termination Guard),
   Most-General Unifier (MGU) Property, Constraint-List Solver Soundness & MGU,
-  and Bidirectional Type Inference Substitution Stability for Gift's `gift-check`.
+  and Bidirectional Type Inference Substitution Stability for Gift's `gift-v1-frontend`.
 -/
 
 namespace Gift32
@@ -207,7 +207,7 @@ theorem occurs_strict_size_lt (s : Subst) (x : Nat) (t : UTy)
 
 /-- **Occurs-Check Unsatisfiability Theorem**:
     If `x` occurs in `t` and `t ≠ tVar x`, NO finite substitution `s` can unify `tVar x` and `t`.
-    Prevents infinite cyclic types in `gift-check`. -/
+    Prevents infinite cyclic types in `gift-v1-frontend`. -/
 theorem occurs_check_unsat (x : Nat) (t : UTy)
     (hoc : occurs x t = true) (hne : t ≠ .tVar x) :
     ∀ s : Subst, ¬ Unifies s (.tVar x) t := by
@@ -512,7 +512,7 @@ theorem mgu_unique_up_to_instantiation {u₁ u₂ : Subst} {t₁ t₂ : UTy}
   ⟨h₁.2 u₂ h₂.1, h₂.2 u₁ h₁.1⟩
 
 -- ============================================================================
--- Section 5: Constraint-List Unification Solver (gift-check Constraint Queue)
+-- Section 5: Constraint-List Unification Solver (gift-v1-frontend Constraint Queue)
 -- ============================================================================
 
 /-- A substitution `s` satisfies a list of equality constraints `cs`. -/
@@ -627,7 +627,7 @@ termination_by cs.length
 -- Section 6: Bidirectional Typing Stability under MGU Substitutions
 -- ============================================================================
 
-/-- Core expression language for Gift's bidirectional type checker (`gift-check`). -/
+/-- Core expression language for Gift's bidirectional type checker (`gift-v1-frontend`). -/
 inductive Expr where
   | eVar  : Nat → Expr
   | eInt  : Int → Expr

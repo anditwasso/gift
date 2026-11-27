@@ -1,16 +1,14 @@
 // @spec(SPEC-M5)
 // @spec(SPEC-M2)
-//! `gate73` · v2.4 原生表层的端到端一致性门禁。
+//! End-to-end conformance tests for the canonical Gift surface.
 //!
-//! 存在理由（`ADR-068` P1→P2 的**前置补偿控制**）：删除任何 legacy 资产之前，必须先证明
-//! 终态表面自身有真实、可执行的覆盖。本门禁全部通过**真实 `giftc` 二进制**驱动，不使用内部
-//! API，因此它度量的正是用户实际拿到的行为。
-//!
-//! 覆盖四类：
-//! 1. 六份自举 Crucible 在默认入口下必须退出码 0；
-//! 2. 旧 30 关键字表面在默认入口下必须被拦下并给出 `E-IR-LEGACY-REQUIRES-FLAG`；
-//! 3. legacy 表层必须被唯一迁移码拒绝，且**不存在**任何放行开关；
-//! 4. 三条永久否决语法（`?.`、`:` 缩进块、尾随闭包）必须被 v2.4 前端以专属码拒绝。
+//! Drives the compiled `giftc` binary directly (rather than internal APIs) so that
+//! assertions measure actual user-facing CLI behavior across four categories:
+//! 1. All bootstrap Crucible examples exit 0 under the default entrypoint.
+//! 2. The retired 30-keyword surface is rejected by default with the migration diagnostic.
+//! 3. No escape-hatch flag exists to re-enable the retired legacy surface.
+//! 4. Permanently rejected constructs (`?.`, `:` indentation blocks, trailing closures)
+//!    are rejected by the canonical frontend with dedicated diagnostic codes.
 
 
 use std::fs;
@@ -72,10 +70,10 @@ fn scratch_dir(label: &str) -> PathBuf {
     dir
 }
 
-/// 已知不符合 v2.4 最终表层的示例（`ADR-068` P2 迁移清单的一部分）。
+/// Examples known not yet to conform to the canonical surface syntax.
 ///
-/// 它们写于 v2.4 草案期（如用单个 `|` 表示和类型变体），在最终表层下会被词法层拒绝。
-/// 本清单是**棘轮**：修好一个就必须从清单里删除，否则测试失败——不允许静默扩大技术债。
+/// Acts as a strict ratchet: once an example is updated to pass, it must be removed
+/// from this list or the test fails.
 const KNOWN_NON_CONFORMANT: &[&str] = &[
     "wall2_gfc1_verifier.gift",
     "workspace_governance.gift",
@@ -125,7 +123,7 @@ fn gate73_1_crucible_conformance_partition_is_exact() {
 
 #[test]
 fn gate73_2_legacy_surface_is_rejected_without_any_escape_hatch() {
-    // 夹具就地生成：legacy 示例目录已按 ADR-068 归档，门禁不得依赖已删除的路径。
+    // Generate the legacy fixture in-place rather than depending on archived legacy example directories.
     let dir = std::env::temp_dir().join(format!("gift_gate73_legacy_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let legacy = dir.join("legacy.gift");
@@ -147,7 +145,7 @@ fn gate73_2_legacy_surface_is_rejected_without_any_escape_hatch() {
 {text}"
     );
 
-    // 不存在任何放行开关：该标志必须被当作未知选项拒绝（退出码 2）。
+    // No bypass flag exists: `--legacy-ir` must be rejected as an unknown option (exit code 2).
     let flag_out = run_check(&legacy, &["--legacy-ir"]);
     assert_eq!(
         flag_out.status.code(),

@@ -10,21 +10,21 @@ use syn::{
 };
 
 
-/// `core_m0` 静态栈帧硬上限：16 KiB。
+/// Hard static stack-frame ceiling for `core_m0`: 16 KiB.
 pub const CORE_M0_MAX_STACK_BYTES: usize = 16 * 1024;
-/// 每个函数调用帧的保守序言/寄存器保存开销（字节）。
+/// Conservative prologue and register-save overhead per call frame (bytes).
 const FRAME_PROLOGUE_BYTES: usize = 64;
-/// 未知外部类型的保守栈上界估计（字节）。
+/// Conservative upper-bound stack size estimate for unknown external types (bytes).
 const UNKNOWN_TYPE_CONSERVATIVE_BYTES: usize = 64;
-/// 类型展开最大递归深度（防止自引用类型导致估算发散）。
+/// Maximum recursion depth for type expansion (prevents divergence on self-referential types).
 const MAX_TYPE_DEPTH: usize = 16;
 
 
-/// Rust-0 允许调用的纯编译期/无 panic 宏白名单。
+/// Allowlist of pure compile-time, panic-free macros permitted in Rust-0.
 const ALLOWED_MACROS: &[&str] = &["matches", "cfg", "stringify"];
 
 
-/// Rust-0 禁止调用的潜在 panic / 未检查方法名黑名单。
+/// Denylist of potentially panicking or unchecked method names forbidden in Rust-0.
 const FORBIDDEN_METHODS: &[&str] = &[
     "unwrap",
     "expect",
@@ -37,11 +37,11 @@ const FORBIDDEN_METHODS: &[&str] = &[
 ];
 
 
-/// Rust-0 禁止引入或使用的非确定性/堆哈希集合标识符。
+/// Non-deterministic or heap-hashed collection identifiers forbidden in Rust-0.
 const FORBIDDEN_COLLECTIONS: &[&str] = &["HashMap", "HashSet", "RandomState"];
 
 
-/// Rust-0 禁止的底层不安全/ABI 绕过属性。
+/// Low-level unsafe or ABI-bypass attributes forbidden in Rust-0.
 const FORBIDDEN_ATTRS: &[&str] = &[
     "unsafe",
     "no_mangle",
@@ -127,15 +127,15 @@ pub fn verify_rust0_source(
     };
 
 
-    // Pass 1：收集本文件内所有 struct/enum 定义，供静态栈帧估算器使用
+    // Pass 1: Collect all `struct`/`enum` definitions in this file for the static stack-frame estimator.
     visitor.collect_type_defs(&file.items);
 
 
-    // Pass 2：全量 AST 规则检查（unsafe / 宏 / 生命周期 / dyn / HashMap / async / 索引 / unwrap）
+    // Pass 2: Full AST rule check (`unsafe` / macros / lifetimes / `dyn` / `HashMap` / `async` / indexing / `unwrap`).
     visitor.visit_file(&file);
 
 
-    // Pass 3：逐函数静态栈帧估算 + 局部调用图递归与传递栈深检查
+    // Pass 3: Per-function static stack-frame estimation plus local call-graph recursion and transitive stack-depth check.
     for item in &file.items {
         match item {
             Item::Fn(func) => {
@@ -241,7 +241,7 @@ impl Rust0Visitor {
         let mut total = FRAME_PROLOGUE_BYTES;
 
 
-        // 参数槽位大小
+        // Parameter slot sizes.
         for arg in &sig.inputs {
             let sz = match arg {
                 FnArg::Receiver(r) => {
@@ -257,13 +257,13 @@ impl Rust0Visitor {
         }
 
 
-        // 返回值槽位大小
+        // Return-value slot size.
         if let ReturnType::Type(_, ret_ty) = &sig.output {
             total = total.saturating_add(align8(self.estimate_type_size(ret_ty, 0)));
         }
 
 
-        // 局部绑定与表达式临时大数组估算 + 调用图边采集
+        // Local bindings, temporary large-array expression estimates, and call-graph edge collection.
         let mut callees = BTreeSet::new();
         let mut body_bytes = 0usize;
         self.estimate_stmts_stack(stmts, &mut body_bytes, &mut callees);

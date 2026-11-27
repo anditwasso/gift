@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Verification/Logic) @axis(Liveness-Termination)
+-- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(TypeAndEffectSoundness)
 /-
   Gift38_LogicalRelationsStrongNorm.lean
   ==============================================================================

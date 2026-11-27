@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Distributed/Concurrency) @axis(Liveness-Termination)
+-- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
 /-!
 # Gift 06: Distributed Systems, CALM Convergence, MPST Duality, and Canonical Lock Ordering
 

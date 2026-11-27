@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Distributed/Concurrency) @axis(Invariant-Safety)
+-- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
 /-!
 # Gift 05: PersistedCps Crash-Recovery Weak Bisimulation, Idempotent Replay,
 # E2 Transactional Outbox Invariant, and Saga Compensation Soundness

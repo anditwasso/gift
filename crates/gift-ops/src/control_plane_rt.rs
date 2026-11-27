@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 
-/// 5 阶段有序优雅排空状态机（与 `ShutdownCoordinator` 生产锁对齐）。
+/// 5-stage ordered graceful drain state machine aligned with `ShutdownCoordinator`.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ShutdownPhase {
@@ -39,7 +39,7 @@ impl ShutdownPhase {
 }
 
 
-/// OTLP/JSON 兼容 Span 状态码。
+/// OTLP/JSON-compatible span status code.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum OtlpStatusCode {
     Unset = 0,
@@ -48,7 +48,7 @@ pub enum OtlpStatusCode {
 }
 
 
-/// OTLP/JSON 兼容 Span 结构（使用 `BTreeMap` 保证确定性属性输出）。
+/// OTLP/JSON-compatible span structure (`BTreeMap` ensures deterministic attribute ordering).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OtlpSpan {
     pub trace_id: String,
@@ -62,7 +62,7 @@ pub struct OtlpSpan {
 }
 
 
-/// OTLP 批量导出载荷。
+/// OTLP batch export payload.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OtlpTraceBatch {
     pub service_name: String,
@@ -71,7 +71,7 @@ pub struct OtlpTraceBatch {
 }
 
 
-/// 线程安全 OTLP Span 缓冲器。
+/// Thread-safe OTLP span buffer.
 #[derive(Debug)]
 pub struct SpanRecorder {
     service_name: String,
@@ -119,7 +119,7 @@ impl SpanRecorder {
 }
 
 
-/// Prometheus 文本格式（0.0.4）指标注册表。
+/// Prometheus text exposition format (0.0.4) metrics registry.
 #[derive(Debug, Default)]
 pub struct MetricsRegistry {
     pub http_requests_total: AtomicU64,
@@ -130,7 +130,7 @@ pub struct MetricsRegistry {
 
 
 impl MetricsRegistry {
-    /// 渲染符合 Prometheus text exposition format 0.0.4 的确定性指标文本。
+    /// Renders deterministic metrics text conforming to Prometheus text exposition format 0.0.4.
     pub fn render_prometheus(&self, coord: &ShutdownCoordinator) -> String {
         let mut metrics: BTreeMap<&'static str, (&'static str, &'static str, u64)> =
             BTreeMap::new();
@@ -203,18 +203,18 @@ impl MetricsRegistry {
 }
 
 
-/// 排空执行结果报告。
+/// Execution report for graceful drain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrainReport {
     pub clean: bool,
-    /// 干净排空返回 `0`，宽限期超时返回 `124`。
+    /// Returns `0` on clean drain, or `124` if the grace period expires.
     pub exit_code: i32,
     pub remaining_in_flight: u64,
     pub flushed_spans: usize,
 }
 
 
-/// 优雅 `SIGTERM` 排空协调器（5 阶段预算：0% / 40% / 30% / 20% / 10%）。
+/// Graceful `SIGTERM` drain coordinator (5-stage budget: 0% / 40% / 30% / 20% / 10%).
 #[derive(Debug)]
 pub struct ShutdownCoordinator {
     grace_period: Duration,
@@ -240,13 +240,13 @@ impl ShutdownCoordinator {
     }
 
 
-    /// `/livez` 即使在排空期间也保持存活（直到进程退出）。
+    /// `/livez` remains alive even during drain until process exit.
     pub fn is_live(&self) -> bool {
         self.phase() != ShutdownPhase::Terminated
     }
 
 
-    /// `/readyz` 在收到 `SIGTERM` 触发阶段 1 后立即翻转为 `false`（503）。
+    /// `/readyz` flips to `false` (HTTP 503) immediately when `SIGTERM` triggers stage 1.
     pub fn is_ready(&self) -> bool {
         self.ready.load(Ordering::Acquire)
     }
@@ -272,7 +272,7 @@ impl ShutdownCoordinator {
     }
 
 
-    /// 触发阶段 1（Ingress Fence）：立即将 `/readyz` 置为 `503`。
+    /// Triggers stage 1 (Ingress Fence), immediately setting `/readyz` to `503`.
     pub fn trigger_sigterm(&self) {
         self.ready.store(false, Ordering::Release);
         self.phase
@@ -280,7 +280,7 @@ impl ShutdownCoordinator {
     }
 
 
-    /// 执行 5 阶段有序排空并在阶段 5 强制 flush OTLP Span。
+    /// Runs the 5-stage ordered drain and flushes buffered OTLP spans in stage 5.
     pub fn execute_ordered_drain<F1, F2, F3>(
         &self,
         recorder: &SpanRecorder,
@@ -300,7 +300,7 @@ impl ShutdownCoordinator {
         let in_flight_budget = Duration::from_millis((total_ms * 40) / 100);
 
 
-        // 阶段 2：等待在途请求 / 事务排空（40% 预算）
+        // Stage 2: wait for in-flight requests/transactions to drain (40% budget).
         self.phase
             .store(ShutdownPhase::InFlightDrain as u8, Ordering::Release);
         let deadline = Instant::now() + in_flight_budget;
@@ -309,19 +309,19 @@ impl ShutdownCoordinator {
         }
 
 
-        // 阶段 3：PersistedCps 检查点落盘与租约释放（30% 预算）
+        // Stage 3: persist `PersistedCps` checkpoints and release leases (30% budget).
         self.phase
             .store(ShutdownPhase::CheckpointLeaseRelease as u8, Ordering::Release);
         checkpoint_leases();
 
 
-        // 阶段 4：在途 Outbox 结算（20% 预算，永不重置超时 DISPATCHING）
+        // Stage 4: settle in-flight outbox items (20% budget; never reset timed-out DISPATCHING).
         self.phase
             .store(ShutdownPhase::OutboxSettle as u8, Ordering::Release);
         settle_outbox();
 
 
-        // 阶段 5：观测数据 Flush 与关闭监听（10% 预算）
+        // Stage 5: flush telemetry and close listeners (10% budget).
         self.phase
             .store(ShutdownPhase::ObserveFlush as u8, Ordering::Release);
         let batch = recorder.drain_batch();
@@ -346,7 +346,7 @@ impl ShutdownCoordinator {
 }
 
 
-/// 纯标准库控制面 HTTP 服务（提供 `/livez`、`/readyz`、`/metrics`）。
+/// Standard-library-only control-plane HTTP server exposing `/livez`, `/readyz`, and `/metrics`.
 pub struct ControlPlaneServer {
     local_addr: SocketAddr,
     coordinator: Arc<ShutdownCoordinator>,
@@ -495,11 +495,10 @@ mod tests {
 
 
     fn http_get(addr: SocketAddr, path: &str) -> String {
-        // 连接重试：`ControlPlaneServer::spawn` 在子线程内绑定监听套接字，返回时监听可能尚未就绪；
-        // 全量并行测试时调度延迟可达数百毫秒。此处以**有界**退避消除时序偶发，而不是放宽任何断言：
-        // 超过预算仍连不上即视为真实失败。
-        // 并行全量测试时子线程可能被调度饥饿数十秒；预算放宽到 30s 仍是有界等待，
-        // 超时即判真实失败，不放宽任何行为断言。
+        // Connection retry: `ControlPlaneServer::spawn` binds its listener on a background thread
+        // and may not be ready immediately when returning; under heavy parallel test load, thread
+        // scheduling can stall for seconds. Use bounded backoff (30s cap) to eliminate timing flakes
+        // without relaxing any behavioral assertions: exceeding the budget still fails the test.
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         let mut s = loop {
             match TcpStream::connect(addr) {
@@ -517,9 +516,9 @@ Connection: close
 
 ");
         s.write_all(req.as_bytes()).expect("write");
-        // 逐块读取：服务端以 `Connection: close` 收尾，高并发下关闭可能先于内核缓冲被读空，
-        // `read_to_string` 会把这种**正常收尾**报成 `ConnectionReset`。此处只把"对端关闭"
-        // 当作流结束，其余错误仍然失败——不放宽任何断言（状态行与载荷由调用方继续断言）。
+        // Chunked read: the server closes with `Connection: close`, which under high concurrency
+        // can surface as `ConnectionReset` before the kernel buffer drains. Treat peer-reset as
+        // EOF while still propagating all other errors; callers assert the full status line and body.
         let mut resp = String::new();
         let mut buf = [0u8; 4096];
         loop {
@@ -565,13 +564,13 @@ Connection: close
         assert!(prom.contains("gift_ops_ready 1"));
 
 
-        // 触发 SIGTERM 阶段 1：/readyz 立即 503，/livez 保持 200
+        // Trigger SIGTERM stage 1: `/readyz` immediately returns 503 while `/livez` stays 200.
         coord.trigger_sigterm();
         assert!(http_get(addr, "/readyz").starts_with("HTTP/1.1 503 Service Unavailable"));
         assert!(http_get(addr, "/livez").starts_with("HTTP/1.1 200 OK"));
 
 
-        // 记录一条 OTLP Span 并执行完整 5 阶段排空
+        // Record an OTLP span and run the full 5-stage drain.
         let now = SpanRecorder::now_unix_nano();
         recorder.record(OtlpSpan {
             trace_id: "0123456789abcdef0123456789abcdef".to_string(),

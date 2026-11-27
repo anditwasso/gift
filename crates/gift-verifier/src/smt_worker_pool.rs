@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 
-/// 支持的外部 SMT-LIB2 求解器后端类型。
+/// Supported external SMT-LIB2 solver backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SmtSolverKind {
     Z3,
@@ -15,7 +15,7 @@ pub enum SmtSolverKind {
 }
 
 impl SmtSolverKind {
-    /// 返回求解器默认可执行文件名。
+    /// Returns the default executable name for this solver.
     pub const fn binary_name(self) -> &'static str {
         match self {
             Self::Z3 => "z3",
@@ -23,7 +23,7 @@ impl SmtSolverKind {
         }
     }
 
-    /// 构造确定性子进程启动参数（绑定超时、内存上限与随机种子）。
+    /// Builds deterministic child-process launch arguments (binding timeout, memory cap, and random seed).
     pub fn default_args(self, cfg: &SmtWorkerConfig) -> Vec<String> {
         let timeout_secs = cfg.timeout_ms.saturating_add(999) / 1000;
         let timeout_secs = if timeout_secs == 0 { 1 } else { timeout_secs };
@@ -56,7 +56,7 @@ impl SmtSolverKind {
     }
 }
 
-/// 常驻 SMT 进程池配置（含确定性超时毫秒数与内存上限）。
+/// Configuration for the persistent SMT worker pool (including deterministic timeout in ms and memory cap).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmtWorkerConfig {
     pub solver: SmtSolverKind,
@@ -87,7 +87,7 @@ impl Default for SmtWorkerConfig {
 }
 
 impl SmtWorkerConfig {
-    /// 针对指定求解器构造默认确定性配置。
+    /// Constructs the default deterministic configuration for the specified solver.
     pub fn for_solver(solver: SmtSolverKind) -> Self {
         Self {
             solver,
@@ -115,7 +115,7 @@ impl SmtWorkerConfig {
         self
     }
 
-    /// 校验配置边界条件。
+    /// Validates configuration bounds.
     pub fn validate(&self) -> Result<(), SmtPoolError> {
         if self.pool_size == 0 {
             return Err(SmtPoolError::InvalidConfig(
@@ -137,7 +137,7 @@ impl SmtWorkerConfig {
     }
 }
 
-/// 单次 SMT-LIB2 查询结果。
+/// Result of a single SMT-LIB2 query.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SmtQueryResult {
     Sat,
@@ -148,7 +148,7 @@ pub enum SmtQueryResult {
     Unknown(String),
 }
 
-/// 命名断言（用于 `(assert (! <expr> :named <label>))` 与 unsat core / MARCO MUS）。
+/// Named assertion for `(assert (! <expr> :named <label>))`, unsat cores, and MARCO MUS extraction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedAssertion {
     pub label: String,
@@ -163,13 +163,13 @@ impl NamedAssertion {
         }
     }
 
-    /// 渲染为 SMT-LIB2 命名断言语句。
+    /// Renders this assertion as an SMT-LIB2 named assertion statement.
     pub fn to_smtlib2(&self) -> String {
         format!("(assert (! {} :named {}))", self.expr, self.label)
     }
 }
 
-/// MARCO 单 MUS 提取结果。
+/// Result of single-MUS extraction via MARCO.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarcoMusResult {
     pub mus_labels: Vec<String>,
@@ -177,7 +177,7 @@ pub struct MarcoMusResult {
     pub solver_queries: usize,
 }
 
-/// MARCO 多 MUS 枚举结果。
+/// Result of multi-MUS enumeration via MARCO.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarcoEnumResult {
     pub muses: Vec<Vec<String>>,
@@ -185,7 +185,7 @@ pub struct MarcoEnumResult {
     pub solver_queries: usize,
 }
 
-/// SMT 进程池与协议错误类型。
+/// Error type for SMT worker pool and protocol operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SmtPoolError {
     InvalidConfig(String),
@@ -220,7 +220,7 @@ impl std::error::Error for SmtPoolError {}
 const HANDSHAKE_TOKEN: &str = "GIFT_SMT_READY";
 const POP_SYNC_TOKEN: &str = "GIFT_POP_OK";
 
-/// 构造常驻会话初始化 SMT-LIB2 前导指令。
+/// Builds the SMT-LIB2 preamble for initializing a persistent session.
 pub fn build_session_prelude(cfg: &SmtWorkerConfig) -> String {
     let mut lines = Vec::new();
     lines.push("(set-option :print-success false)".to_owned());
@@ -238,7 +238,7 @@ pub fn build_session_prelude(cfg: &SmtWorkerConfig) -> String {
     lines.join("\n")
 }
 
-/// 构造单次增量查询指令序列（严格封装 `(push 1)` / `(check-sat)` / `(pop 1)`）。
+/// Builds an incremental query command sequence strictly bracketed by `(push 1)` / `(check-sat)` / `(pop 1)`.
 pub fn build_scoped_query_commands(
     declarations: &[String],
     assertions: &[NamedAssertion],
@@ -266,7 +266,7 @@ pub fn build_scoped_query_commands(
     cmds
 }
 
-/// 解析 SMT-LIB2 `(get-unsat-core)` 返回的标签列表 `(a1 a2 ...)`。
+/// Parses the label list `(a1 a2 ...)` returned by SMT-LIB2 `(get-unsat-core)`.
 pub fn parse_unsat_core_response(raw: &str) -> Vec<String> {
     let trimmed = raw.trim();
     let inner = trimmed
@@ -280,7 +280,7 @@ pub fn parse_unsat_core_response(raw: &str) -> Vec<String> {
         .collect()
 }
 
-/// 从缓冲读取器读取单个完整括号平衡的 S-Expression（支持多行 Alethe 证明）。
+/// Reads a single complete, balanced S-expression from a buffered reader (supporting multi-line Alethe proofs).
 fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolError> {
     let mut acc = String::new();
     let mut depth: i64 = 0;
@@ -493,7 +493,7 @@ impl Drop for SubprocessWorker {
     }
 }
 
-/// 确定性纯内存回退求解器（无外部 z3/cvc5 二进制时启用，严格执行 push/pop 协议状态机）。
+/// Deterministic in-memory fallback solver used when no external `z3`/`cvc5` binary is available, strictly following the push/pop protocol state machine.
 struct InMemorySmtWorker {
     cfg: SmtWorkerConfig,
     push_depth: usize,
@@ -522,7 +522,7 @@ impl InMemorySmtWorker {
     }
 }
 
-/// 纯内存回退求解器的规范化原子表示。
+/// Canonical atomic representation used by the in-memory fallback solver.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum SimpleAtom {
     BoolLit(bool),
@@ -927,16 +927,16 @@ impl WorkerBackend {
     }
 }
 
-/// 常驻 SMT-LIB2 子进程工作池（支持 Z3 / cvc5，并在无外部二进制时自动确定性回退至纯内存路径）。
+/// Persistent SMT-LIB2 subprocess worker pool (supports Z3/cvc5 and deterministically falls back to the in-memory solver when no external binary is present).
 pub struct SmtWorkerPool {
     config: SmtWorkerConfig,
-    /// 按确定性 worker_id (`0..pool_size`) 索引的常驻工作池，支持 O(log W) 借出与归还。
+    /// Persistent workers indexed by deterministic `worker_id` (`0..pool_size`) for O(log W) checkout and return.
     workers: Mutex<BTreeMap<usize, WorkerBackend>>,
     using_fallback: bool,
 }
 
 impl SmtWorkerPool {
-    /// 创建常驻工作池；若外部求解器二进制不可用且允许回退，则确定性切入纯内存测试路径。
+    /// Creates a persistent worker pool; falls back deterministically to the in-memory path if the external binary is unavailable and fallback is enabled.
     pub fn new(config: SmtWorkerConfig) -> Result<Self, SmtPoolError> {
         config.validate()?;
         let mut workers = BTreeMap::new();
@@ -978,7 +978,7 @@ impl SmtWorkerPool {
         })
     }
 
-    /// 显式构造纯内存回退工作池（不探测或拉起任何外部二进制，适用于离线确定性测试）。
+    /// Explicitly constructs an in-memory fallback pool without probing or spawning external binaries (for offline deterministic tests).
     pub fn new_in_memory(config: SmtWorkerConfig) -> Result<Self, SmtPoolError> {
         config.validate()?;
         let mut workers = BTreeMap::new();
@@ -1007,7 +1007,7 @@ impl SmtWorkerPool {
         self.config.pool_size
     }
 
-    /// 借出常驻 Worker，在 `(push 1)` / `(pop 1)` 作用域内执行 `(check-sat)` / `(get-unsat-core)` / `(get-proof)`。
+    /// Checks out a persistent worker and executes `(check-sat)` / `(get-unsat-core)` / `(get-proof)` inside a `(push 1)` / `(pop 1)` scope.
     pub fn check_sat_scoped(
         &self,
         declarations: &[String],
@@ -1042,7 +1042,7 @@ impl SmtWorkerPool {
         result
     }
 
-    /// MARCO 算法提取单个最小不可满足核（Minimal Unsatisfiable Subset, MUS）。
+    /// Extracts a single Minimal Unsatisfiable Subset (MUS) using the MARCO algorithm.
     pub fn extract_mus_marco(
         &self,
         declarations: &[String],
@@ -1118,7 +1118,7 @@ impl SmtWorkerPool {
         })
     }
 
-    /// 完整 MARCO 幂集格探索：枚举最多 `max_muses` 个互不相同的 MUS 与对应 MCS。
+    /// Full MARCO power-set lattice exploration: enumerates up to `max_muses` distinct MUSes and corresponding MCSes.
     pub fn extract_all_muses_marco(
         &self,
         declarations: &[String],
@@ -1215,7 +1215,7 @@ impl SmtWorkerPool {
     }
 }
 
-/// 构建 assertion label -> 索引集合的 O(log N) 倒排索引。
+/// Builds an O(log N) inverted index from assertion label to assertion index sets.
 fn build_assertion_label_index(assertions: &[NamedAssertion]) -> BTreeMap<&str, Vec<usize>> {
     let mut index: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (idx, assertion) in assertions.iter().enumerate() {
@@ -1224,7 +1224,7 @@ fn build_assertion_label_index(assertions: &[NamedAssertion]) -> BTreeMap<&str, 
     index
 }
 
-/// 通过 O(|core| log N) 索引查询将 unsat core 标签映射为断言下标集合。
+/// Maps unsat-core labels to assertion indices in O(|core| log N) via inverted-index lookups.
 fn resolve_core_indices(
     unsat_core: &[String],
     label_index: &BTreeMap<&str, Vec<usize>>,
@@ -1250,21 +1250,21 @@ fn collect_subset(assertions: &[NamedAssertion], indices: &BTreeSet<usize>) -> V
         .collect()
 }
 
-/// MARCO 幂集格阻塞映射（维护上阻塞 MUS 子句与下阻塞 MSS 子句，并按变量建立 O(log N) 倒排索引）。
+/// MARCO power-set lattice blocking map maintaining upper-blocking MUS clauses and lower-blocking MSS clauses with O(log N) per-variable inverted indices.
 struct MarcoPowerSetMap {
     n: usize,
     empty_clause_blocked: bool,
-    /// BlockUp(U): 禁止任意超集（至少有一个 u ∈ U 必须为 false）。
+    /// `BlockUp(U)`: forbids any superset (at least one `u` in `U` must be false).
     blocked_supersets: Vec<BTreeSet<usize>>,
-    /// BlockUp 去重索引。
+    /// Deduplication index for `BlockUp` clauses.
     blocked_supersets_dedup: BTreeSet<BTreeSet<usize>>,
-    /// 变量 ID -> 涉及该变量的 BlockUp 子句编号（O(log N) 增量一致性检查）。
+    /// Variable ID -> `BlockUp` clause IDs referencing that variable (for O(log N) incremental consistency checks).
     superset_by_var: BTreeMap<usize, Vec<usize>>,
-    /// BlockDown(S): 禁止任意子集（至少有一个 i ∉ S 必须为 true）。
+    /// `BlockDown(S)`: forbids any subset (at least one `i` not in `S` must be true).
     blocked_subsets: Vec<BTreeSet<usize>>,
-    /// BlockDown 补集去重索引。
+    /// Deduplication index for `BlockDown` complement clauses.
     blocked_subsets_dedup: BTreeSet<BTreeSet<usize>>,
-    /// 变量 ID -> 涉及该变量的 BlockDown 补集子句编号（O(log N) 增量一致性检查）。
+    /// Variable ID -> `BlockDown` complement clause IDs referencing that variable (for O(log N) incremental consistency checks).
     subset_by_var: BTreeMap<usize, Vec<usize>>,
 }
 
@@ -1311,7 +1311,7 @@ impl MarcoPowerSetMap {
         }
     }
 
-    /// 确定性回溯寻找极大未探索种子（优先赋值为 true，以自顶向下快速收敛到 MUS）。
+    /// Deterministically backtracks to find a maximal unexplored seed (preferring `true` assignments for fast top-down convergence to a MUS).
     fn next_maximal_unexplored_seed(&self) -> Option<BTreeSet<usize>> {
         if self.empty_clause_blocked {
             return None;
@@ -1333,7 +1333,7 @@ impl MarcoPowerSetMap {
         if pos == self.n {
             return true;
         }
-        // 优先尝试 true 以获得极大未探索种子（仅检查关联 pos 的 BlockUp 子句）
+        // Prefer `true` first to obtain a maximal unexplored seed (checking only `BlockUp` clauses touching `pos`).
         if let Some(slot) = assignment.get_mut(pos) {
             *slot = Some(true);
         }
@@ -1341,7 +1341,7 @@ impl MarcoPowerSetMap {
         {
             return true;
         }
-        // 回溯尝试 false（仅检查关联 pos 的 BlockDown 补集子句）
+        // Backtrack to `false` (checking only `BlockDown` complement clauses touching `pos`).
         if let Some(slot) = assignment.get_mut(pos) {
             *slot = Some(false);
         }

@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Security/Crypto) @axis(Hyperproperty-IFC)
+-- @spec(SPEC-M4) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 /-
   Gift20_ZoneCFfiPanicFirewall.lean
   =============================================================================

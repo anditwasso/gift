@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(PL/TypeTheory) @axis(Hyperproperty-IFC)
+-- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 /-
   Gift46_ReynoldsParametricityFreeTheorems.lean
   =============================================================================

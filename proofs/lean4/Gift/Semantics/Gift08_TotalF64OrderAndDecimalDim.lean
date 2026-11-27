@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Database/Numerics) @axis(Invariant-Safety)
+-- @spec(SPEC-M4) @discipline(DataAndTooling) @axis(DeterminismAndNumerics)
 /-!
 # Gift 08: `TotalF64` Total Order & Eq-Ord-Hash Coherence, `Decimal<S>` Exact Ledger Conservation,
 # and `Z^7` SI Dimensional Vector Algebra (Gift Doc 101)

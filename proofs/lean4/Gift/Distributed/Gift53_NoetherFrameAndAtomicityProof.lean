@@ -1,6 +1,6 @@
 -- @spec(SPEC-M4)
--- @discipline(Verification/Logic)
--- @axis(Invariant-Safety)
+-- @discipline(DistributedSystems)
+-- @axis(ConcurrencyAndDistribution)
 
 namespace Gift53_NoetherFrameAndAtomicityProof
 

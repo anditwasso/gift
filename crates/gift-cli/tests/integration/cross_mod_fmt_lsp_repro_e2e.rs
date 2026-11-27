@@ -1,5 +1,5 @@
 // @spec(SPEC-M5)
-//! Gate 59 (Milestone 68 — Phase Ω Full-Feature Intersection & Reproducible Convergence):
+//! End-to-end tests for cross-module generics, formatter idempotence, LSP spans, MUS fix-its, and reproducible builds:
 //! - 500-case "Everything-At-Once" 10-dimension master fuzzer + 25-case live `rustc -O3 -D warnings` diff
 //! - 80-case cross-module generic workspace fuzzer + 15-case live `rustc -O3 -D warnings` diff
 //! - 300-case `giftc fmt` canonical formatter idempotence + byte-identical Rust-0 & `gift-vm` semantic equivalence

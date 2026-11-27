@@ -7,16 +7,16 @@ use std::error::Error;
 use std::fmt;
 
 
-/// 正无穷时间戳哨兵（表示当前仍有效 / 当前仍被系统确信）。
+/// Positive-infinity timestamp sentinel (indicates currently valid / currently believed).
 pub const TIME_INFINITY: i64 = i64::MAX;
 
 
-/// 唯一记录编号。
+/// Unique record identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RecordId(pub u64);
 
 
-/// 半开时间区间 `[start, end)`。
+/// Half-open time interval `[start, end)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TimeInterval {
     pub start: i64,
@@ -45,7 +45,7 @@ impl TimeInterval {
 }
 
 
-/// 账本支持的结构化事实载荷。
+/// Structured fact payload supported by the ledger.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FactValue {
     Bool(bool),
@@ -55,22 +55,22 @@ pub enum FactValue {
 }
 
 
-/// Belnap 四值逻辑（信息序 <=_k 与 真值序 <=_t 构成双格 FOUR）。
+/// Belnap four-valued logic (information order <=_k and truth order <=_t forming bilattice FOUR).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BelnapValue {
-    /// 既无肯定证据也无否定证据（⊥）
+    /// Neither positive nor negative evidence (⊥).
     Unknown,
-    /// 仅有肯定证据（t）
+    /// Only positive evidence (t).
     True,
-    /// 仅有否定证据（f）
+    /// Only negative evidence (f).
     False,
-    /// 同时存在肯定与否定证据，或同一单值属性存在不兼容载荷（⊤）
+    /// Both positive and negative evidence, or incompatible payloads for a single-valued attribute (⊤).
     Conflict,
 }
 
 
 impl BelnapValue {
-    /// 由正/反证据存在性构造四值结果。
+    /// Constructs a four-valued truth value from the presence of positive and negative evidence.
     pub fn from_evidence(has_true: bool, has_false: bool) -> Self {
         match (has_true, has_false) {
             (false, false) => Self::Unknown,
@@ -81,7 +81,7 @@ impl BelnapValue {
     }
 
 
-    /// 信息序并运算（⊕_k）：合并来自多个来源的证据。
+    /// Information-order join (⊕_k): merges evidence from multiple sources.
     pub fn k_join(self, other: Self) -> Self {
         match (self, other) {
             (Self::Unknown, x) | (x, Self::Unknown) => x,
@@ -92,7 +92,7 @@ impl BelnapValue {
     }
 
 
-    /// 信息序交运算（⊗_k）：提取多来源的共识。
+    /// Information-order meet (⊗_k): extracts consensus across multiple sources.
     pub fn k_meet(self, other: Self) -> Self {
         match (self, other) {
             (Self::Conflict, x) | (x, Self::Conflict) => x,
@@ -103,7 +103,7 @@ impl BelnapValue {
     }
 
 
-    /// 真值否定（¬）。
+    /// Truth-order negation (¬).
     pub fn t_not(self) -> Self {
         match self {
             Self::True => Self::False,
@@ -114,7 +114,7 @@ impl BelnapValue {
     }
 
 
-    /// 真值合取（∧，在双格 FOUR 中 Unknown ∧ Conflict = False）。
+    /// Truth-order conjunction (∧; in bilattice FOUR, Unknown ∧ Conflict = False).
     pub fn t_and(self, other: Self) -> Self {
         match (self, other) {
             (Self::False, _) | (_, Self::False) => Self::False,
@@ -126,7 +126,7 @@ impl BelnapValue {
     }
 
 
-    /// 真值析取（∨，在双格 FOUR 中 Unknown ∨ Conflict = True）。
+    /// Truth-order disjunction (∨; in bilattice FOUR, Unknown ∨ Conflict = True).
     pub fn t_or(self, other: Self) -> Self {
         match (self, other) {
             (Self::True, _) | (_, Self::True) => Self::True,
@@ -139,14 +139,14 @@ impl BelnapValue {
 }
 
 
-/// 不可变双时态事实记录。
+/// Immutable bitemporal fact record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BitemporalFact {
     pub record_id: RecordId,
     pub entity_id: String,
     pub attribute: String,
     pub payload: FactValue,
-    /// `true` 表示肯定断言，`false` 表示显式否定断言（用于 Belnap 逻辑）。
+    /// `true` for a positive assertion; `false` for an explicit negative assertion (for Belnap logic).
     pub assertion: bool,
     pub valid_time: TimeInterval,
     pub tx_start: i64,
@@ -155,11 +155,11 @@ pub struct BitemporalFact {
 }
 
 
-/// 不可篡改追加日志事件。
+/// Tamper-evident append-only log event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerPayload {
     Assert(BitemporalFact),
-    /// 逻辑终结旧记录的事务时间（仅写入新事件，永不修改旧事件）。
+    /// Logically closes a prior record's transaction time (append-only; never mutates existing events).
     Supersede {
         target_id: RecordId,
         superseded_at_tt: i64,
@@ -169,7 +169,7 @@ pub enum LedgerPayload {
 }
 
 
-/// 带哈希链密封的账本事件封装。
+/// Hash-chain-sealed ledger event envelope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SealedLedgerEvent {
     pub seq: u64,
@@ -179,7 +179,7 @@ pub struct SealedLedgerEvent {
 }
 
 
-/// 单个属性在指定 `(vt, tt)` 下的 Belnap 求值与冲突诊断结果。
+/// Belnap evaluation and conflict diagnostic for a single attribute at `(vt, tt)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttributeEvaluation {
     pub value: BelnapValue,
@@ -189,7 +189,7 @@ pub struct AttributeEvaluation {
 }
 
 
-/// 实体在 `(vt, tt)` 时刻的完整时间旅行快照。
+/// Complete time-travel snapshot of an entity at `(vt, tt)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntitySnapshot {
     pub entity_id: String,
@@ -200,7 +200,7 @@ pub struct EntitySnapshot {
 
 
 impl EntitySnapshot {
-    /// 判断该实体快照中是否存在任何 Belnap 冲突属性。
+    /// Returns whether any attribute in this entity snapshot has a Belnap conflict.
     pub fn conflicted_attributes(&self) -> Vec<&str> {
         self.attributes
             .iter()
@@ -216,7 +216,7 @@ impl EntitySnapshot {
 }
 
 
-/// 账本错误类型。
+/// Ledger error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LedgerError {
     InvalidInterval { start: i64, end: i64 },
@@ -268,7 +268,7 @@ impl fmt::Display for LedgerError {
 impl Error for LedgerError {}
 
 
-/// 128-bit FNV-1a 确定性摘要（零依赖、跨平台一致；生产宿主可替换为 SHA-256/BLAKE3）。
+/// Deterministic 128-bit FNV-1a digest (zero-dependency, cross-platform; hosts may swap in SHA-256/BLAKE3).
 const FNV_OFFSET_BASIS_128: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
 const FNV_PRIME_128: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
 
@@ -370,14 +370,14 @@ fn compute_event_hash(seq: u64, prev_hash: u128, payload: &LedgerPayload) -> u12
 }
 
 
-/// 生产级双时态（Valid-Time × Transaction-Time）账本。
+/// Production bitemporal (Valid-Time x Transaction-Time) ledger.
 #[derive(Debug, Default)]
 pub struct BitemporalLedger {
     events: Vec<SealedLedgerEvent>,
     facts: BTreeMap<RecordId, BitemporalFact>,
-    /// 记录被逻辑终结的事务时间戳（不修改原始 BitemporalFact）。
+    /// Transaction timestamp at which a record was logically closed (without mutating the original BitemporalFact).
     superseded_at: BTreeMap<RecordId, i64>,
-    /// 实体索引：`entity_id -> record_ids`。
+    /// Entity index mapping `entity_id -> record_ids`.
     entity_index: BTreeMap<String, Vec<RecordId>>,
     next_record_id: u64,
     last_tx_time: Option<i64>,
@@ -423,7 +423,7 @@ impl BitemporalLedger {
     }
 
 
-    /// 写入一条新的双时态事实断言。
+    /// Appends a new bitemporal fact assertion.
     #[allow(clippy::too_many_arguments)]
     pub fn assert_fact(
         &mut self,
@@ -462,7 +462,7 @@ impl BitemporalLedger {
     }
 
 
-    /// 不可篡改更正：在 `correction_tt` 逻辑终结 `target_id` 并追加指向它的新更正记录。
+    /// Tamper-evident correction: logically closes `target_id` at `correction_tt` and appends a superseding record.
     #[allow(clippy::too_many_arguments)]
     pub fn correct_fact(
         &mut self,
@@ -527,7 +527,7 @@ impl BitemporalLedger {
     }
 
 
-    /// 沿 `supersedes` 指针追溯完整更正链（从当前记录回溯到最初断言）。
+    /// Traces the full correction chain along `supersedes` pointers from the given record back to the initial assertion.
     pub fn correction_chain(&self, record_id: RecordId) -> Result<Vec<&BitemporalFact>, LedgerError> {
         let mut chain = Vec::new();
         let mut current = Some(record_id);
@@ -540,7 +540,7 @@ impl BitemporalLedger {
     }
 
 
-    /// 校验整条追加日志哈希链是否未被篡改。
+    /// Verifies that the entire append-only hash chain has not been tampered with.
     pub fn verify_chain_integrity(&self) -> Result<(), LedgerError> {
         let mut expected_prev = 0u128;
         for (idx, event) in self.events.iter().enumerate() {
@@ -566,7 +566,7 @@ impl BitemporalLedger {
     }
 
 
-    /// 任意 `(vt, tt)` 时间旅行查询：评估指定实体的单个属性（带 Belnap 四值冲突检测）。
+    /// Time-travel query at arbitrary `(vt, tt)`: evaluates a single entity attribute with Belnap conflict detection.
     pub fn evaluate_attribute(&self, entity_id: &str, attribute: &str, vt: i64, tt: i64) -> AttributeEvaluation {
         let mut active_records = Vec::new();
         let mut positive_payloads = BTreeSet::new();
@@ -601,8 +601,8 @@ impl BitemporalLedger {
         }
 
 
-        // 1) 正反断言同时存在 -> Belnap Conflict；
-        // 2) 同一单值属性存在多个互不相等的肯定载荷 -> 同样视为 Belnap Conflict。
+        // 1) Both positive and negative assertions exist -> Belnap Conflict;
+        // 2) Multiple distinct positive payloads for the same single-valued attribute -> Belnap Conflict.
         let value = if positive_payloads.len() > 1 {
             BelnapValue::Conflict
         } else {
@@ -619,7 +619,7 @@ impl BitemporalLedger {
     }
 
 
-    /// 任意 `(vt, tt)` 时间旅行查询：返回实体在该双时态坐标下的完整快照。
+    /// Time-travel query at arbitrary `(vt, tt)`: returns the full entity snapshot at that coordinate.
     pub fn query_snapshot(&self, entity_id: &str, vt: i64, tt: i64) -> EntitySnapshot {
         let mut attr_names = BTreeSet::new();
         if let Some(ids) = self.entity_index.get(entity_id) {
@@ -655,12 +655,12 @@ impl BitemporalLedger {
 }
 
 
-/// Chisholm 违约义务（Contrary-to-Duty Obligation, CTD）规约。
+/// Chisholm Contrary-to-Duty (CTD) obligation specification.
 ///
-/// 经典道义逻辑结构：
-/// - 主义务 `O(primary)`：需在 `primary_deadline_vt` 之前满足 `primary_fact_attr`
-/// - 违约义务 `¬primary -> O(ctd)`：若主义务违约，则激活 `ctd_fact_attr`，需在 `ctd_deadline_vt` 前履约
-/// - 二次升级 `¬ctd -> Escalate`：若 CTD 仍未履约，进入确定性升级动作（无道义逻辑爆炸）
+/// Classical deontic logic structure:
+/// - Primary obligation `O(primary)`: `primary_fact_attr` must be satisfied before `primary_deadline_vt`
+/// - Contrary-to-duty `¬primary -> O(ctd)`: if primary is violated, `ctd_fact_attr` activates until `ctd_deadline_vt`
+/// - Secondary escalation `¬ctd -> Escalate`: if CTD also fails, transitions deterministically to escalation without deontic explosion
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChisholmObligationSpec {
     pub obligation_id: String,
@@ -706,23 +706,23 @@ impl ChisholmObligationSpec {
 }
 
 
-/// Chisholm 违约义务状态机在 `(vt, tt)` 下的求值状态。
+/// Evaluation state of the Chisholm CTD obligation state machine at `(vt, tt)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChisholmState {
-    /// 主义务尚未到期且尚未履约。
+    /// Primary obligation is not yet due and not yet fulfilled.
     Pending { primary_deadline_vt: i64 },
-    /// 主义务按期履约。
+    /// Primary obligation fulfilled on time.
     FulfilledPrimary { evidence_records: Vec<RecordId> },
-    /// 主义务已违约，违约义务（CTD）处于激活待履约窗口。
+    /// Primary obligation violated; CTD obligation is active within its grace window.
     ViolatedPrimaryCtdActive {
         ctd_description: String,
         ctd_deadline_vt: i64,
     },
-    /// 主义务违约，但已在宽限期内完成 CTD 违约义务补救。
+    /// Primary obligation violated, but remediated by fulfilling the CTD obligation within the grace window.
     FulfilledCtd { ctd_evidence_records: Vec<RecordId> },
-    /// 主义务与 CTD 违约义务均未履约，触发升级处置。
+    /// Both primary and CTD obligations failed; escalation triggered.
     ViolatedCtdEscalated { escalation_action: String },
-    /// 双时态账本中存在 Belnap 冲突证据，暂停自动裁决并上报人工/仲裁。
+    /// Conflicting Belnap evidence exists in the ledger; pause automated adjudication and escalate for arbitration.
     Conflicted {
         attribute: String,
         conflicting_records: Vec<RecordId>,
@@ -730,15 +730,15 @@ pub enum ChisholmState {
 }
 
 
-/// 在给定双时态坐标 `(vt, tt)` 上求值 Chisholm 违约义务状态机。
+/// Evaluates the Chisholm CTD obligation state machine at bitemporal coordinate `(vt, tt)`.
 pub fn evaluate_chisholm_obligation(
     ledger: &BitemporalLedger,
     spec: &ChisholmObligationSpec,
     vt: i64,
     tt: i64,
 ) -> ChisholmState {
-    // 主义务必须在 primary_deadline_vt 之前（含截止点前一瞬）生效；
-    // 若当前 vt 早于截止点则检查 vt，否则检查 primary_deadline_vt - 1（半开区间边界）。
+    // Primary obligation must hold before primary_deadline_vt (inclusive of the instant prior);
+    // check at `vt` if before the deadline, otherwise at `primary_deadline_vt - 1` (half-open boundary).
     let primary_probe_vt = if vt < spec.primary_deadline_vt {
         vt
     } else {
@@ -769,7 +769,7 @@ pub fn evaluate_chisholm_obligation(
     }
 
 
-    // 主义务已违约：进入 Contrary-to-Duty (CTD) 状态求值。
+    // Primary obligation violated: evaluate Contrary-to-Duty (CTD) state.
     let ctd_probe_vt = if vt < spec.ctd_deadline_vt {
         vt
     } else {
@@ -822,7 +822,7 @@ mod tests {
         let mut ledger = BitemporalLedger::new();
 
 
-        // tt=100: 录入发票金额 1000，有效时间 [10, ∞)
+        // tt=100: record invoice amount 1000 with valid time [10, +inf).
         let r1 = ledger
             .assert_fact(
                 "inv-001",
@@ -836,7 +836,7 @@ mod tests {
             .unwrap();
 
 
-        // tt=200: 发现录入错误，更正为 1200（不可篡改追加更正链）
+        // tt=200: correct entry error to 1200 via tamper-evident append-only supersession.
         let r2 = ledger
             .correct_fact(
                 r1,
@@ -849,7 +849,7 @@ mod tests {
             .unwrap();
 
 
-        // 历史审计视角 (vt=50, tt=150) 仍看到 1000
+        // Historical audit view (vt=50, tt=150) still observes 1000.
         let snap_past = ledger.query_snapshot("inv-001", 50, 150);
         assert_eq!(
             snap_past.attributes["amount"].positive_payloads.iter().next(),
@@ -857,7 +857,7 @@ mod tests {
         );
 
 
-        // 当前视角 (vt=50, tt=250) 看到更正后的 1200
+        // Current view (vt=50, tt=250) observes the corrected 1200.
         let snap_now = ledger.query_snapshot("inv-001", 50, 250);
         assert_eq!(
             snap_now.attributes["amount"].positive_payloads.iter().next(),
@@ -865,7 +865,7 @@ mod tests {
         );
 
 
-        // 校验更正链与哈希链完整性
+        // Verify correction chain and hash chain integrity.
         let chain = ledger.correction_chain(r2).unwrap();
         assert_eq!(chain.len(), 2);
         assert_eq!(chain[0].record_id, r2);
@@ -879,7 +879,7 @@ mod tests {
         let mut ledger = BitemporalLedger::new();
 
 
-        // 两个上游副本在重叠 (vt, tt) 写入互相矛盾的肯定/否定断言
+        // Two upstream replicas write contradictory positive/negative assertions over overlapping (vt, tt).
         let _r1 = ledger
             .assert_fact(
                 "acct-7",
@@ -917,23 +917,23 @@ mod tests {
             "ob-inv-42",
             "inv-42",
             "invoice_paid",
-            50,  // 主义务截止 vt=50
+            50,  // Primary deadline vt=50
             "late_fee_paid",
-            80,  // CTD 宽限期截止 vt=80
+            80,  // CTD grace deadline vt=80
             "Pay 5% late fee",
             "Freeze account and escalate to arbitration",
         )
         .unwrap();
 
 
-        // vt=30, tt=30: 尚未到期 -> Pending
+        // vt=30, tt=30: not yet due -> Pending.
         assert_eq!(
             evaluate_chisholm_obligation(&ledger, &spec, 30, 30),
             ChisholmState::Pending { primary_deadline_vt: 50 }
         );
 
 
-        // vt=60, tt=60: 超过主义务截止且无付款记录 -> 触发 CTD
+        // vt=60, tt=60: past primary deadline with no payment -> triggers CTD.
         assert_eq!(
             evaluate_chisholm_obligation(&ledger, &spec, 60, 60),
             ChisholmState::ViolatedPrimaryCtdActive {
@@ -943,7 +943,7 @@ mod tests {
         );
 
 
-        // vt=90, tt=90: 超过 CTD 截止仍未付滞纳金 -> 升级处置
+        // vt=90, tt=90: past CTD deadline with no late fee -> escalates.
         assert_eq!(
             evaluate_chisholm_obligation(&ledger, &spec, 90, 90),
             ChisholmState::ViolatedCtdEscalated {
@@ -952,7 +952,7 @@ mod tests {
         );
 
 
-        // tt=100: 银行对账迟到，补录“用户实际在 vt=45 就已按期付款”
+        // tt=100: delayed bank reconciliation records that the user actually paid on time at vt=45.
         let r_pay = ledger
             .assert_fact(
                 "inv-42",
@@ -966,7 +966,7 @@ mod tests {
             .unwrap();
 
 
-        // 在最新事务视角 tt=100 重新评估 vt=60：主义务按期履约！
+        // Re-evaluating vt=60 at latest transaction time tt=100: primary obligation fulfilled on time.
         assert_eq!(
             evaluate_chisholm_obligation(&ledger, &spec, 60, 100),
             ChisholmState::FulfilledPrimary {
@@ -975,7 +975,7 @@ mod tests {
         );
 
 
-        // 但在历史审计视角 tt=60 回看 vt=60：依然忠实复现当时触发 CTD 的客观历史！
+        // Historical audit view at tt=60 for vt=60 faithfully reproduces the CTD state observed at that time.
         assert_eq!(
             evaluate_chisholm_obligation(&ledger, &spec, 60, 60),
             ChisholmState::ViolatedPrimaryCtdActive {

@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Verification/Logic) @axis(Invariant-Safety)
+-- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-!
 # Gift40: Knaster-Tarski Fixed Points, Constrained Horn Clauses (CHC / Spacer) Inductive Invariant Soundness, and Compositional Assume-Guarantee Circular Induction
 

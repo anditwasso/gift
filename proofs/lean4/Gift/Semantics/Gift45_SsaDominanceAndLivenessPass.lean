@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Compiler/Memory) @axis(Complexity-Resource)
+-- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
 /-!
 # Gift45: SSA Form Dominance Tree Partial Order, Def-Before-Use Soundness,
 # and Graph-Coloring Register Allocation Soundness

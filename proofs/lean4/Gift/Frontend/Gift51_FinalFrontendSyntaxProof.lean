@@ -1,8 +1,8 @@
 -- @spec(SPEC-M2)
 -- @spec(SPEC-M3)
 -- @spec(SPEC-M4)
--- @discipline(PL/TypeTheory)
--- @axis(Syntax-Static)
+-- @discipline(TypeTheoryAndPL)
+-- @axis(GrammarAndTooling)
 
 namespace Gift51_FinalFrontendSyntaxProof
 

@@ -1827,7 +1827,7 @@ fn find_use_span(
 // P-1 Zero-Overload Stage 1 CST -> HIR Bridge (ADR-072 / ADR-073)
 // ============================================================================
 
-/// Stage 1 P-1 零重载表层到 HIR 的降级摘要输出（ADR-072 / ADR-073）。
+/// Stage 1 P-1 zero-overload surface-to-HIR lowering summary output (ADR-072 / ADR-073).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct P1Stage1HirOutput {
     pub module_name: String,
@@ -1841,9 +1841,9 @@ pub struct P1Stage1HirOutput {
     pub lowered_program: Option<crate::Program>,
 }
 
-/// 将 P-1 零重载源码通过表层规则校验、`v27_unified_lexer`、`v27_unified_cst`
-/// 与 `v27_unified_direct_lower::lower_p1_source_direct` 直接降级为强类型 `crate::Program` IR，
-/// 供 Stage 3 THIR 及下游单脊柱阶段直接消费。
+/// Lowers P-1 zero-overload source directly into strongly typed `crate::Program` IR via
+/// surface validation, `v27_unified_lexer`, `v27_unified_cst`, and
+/// `v27_unified_direct_lower::lower_p1_source_direct` for consumption by Stage 3 THIR and downstream spine stages.
 pub fn lower_p1_source_to_program(source: &str) -> Result<crate::Program, Vec<String>> {
     let normalized = pre_normalize_source(source);
     let mut diagnostics: Vec<String> = Vec::new();
@@ -1869,7 +1869,7 @@ pub fn lower_p1_source_to_program(source: &str) -> Result<crate::Program, Vec<St
     }
 }
 
-/// 校验 P-1 22 词零重载关键字表（16 全局 + 4 上下文 + 2 循环域）与分类器严格一致。
+/// Verifies that the P-1 22-keyword zero-overload tables (16 global + 4 contextual + 2 loop-domain) strictly match the classifier.
 fn verify_p1_keyword_table_audit() -> bool {
     use crate::v27_unified_lexer::{
         P1_CONTEXTUAL_KEYWORDS, P1_GLOBAL_KEYWORDS, P1_LOOP_DOMAIN_KEYWORDS, P1KeywordClass,
@@ -1890,12 +1890,12 @@ fn verify_p1_keyword_table_audit() -> bool {
             .all(|kw| classify_p1_keyword(kw) == P1KeywordClass::LoopDomain)
 }
 
-/// 将 P-1 零重载源码桥接降级为 Single-Spine Stage 1 HIR 摘要：
-/// 1. 预规范化源码（剥离 UTF-8 BOM 并统一 LF 换行）；
-/// 2. 调用 `crate::v27_unified_cst::validate_p1_zero_overload_surface` 校验无分号、无 `@` 属性、
-///    无 `/*` 块注释、无 `?.` 可选链与无遗留膨胀顶层关键字；
-/// 3. 调用 `crate::v27_unified_lexer::lex` 扫描完整词法流，回收词法诊断并统计顶层
-///    `type` / `fn` / `unit` / `port` / `decide` 声明数量。
+/// Bridges and lowers P-1 zero-overload source into a Single-Spine Stage 1 HIR summary:
+/// 1. Pre-normalizes source text (strips UTF-8 BOM and normalizes line endings to LF);
+/// 2. Calls `crate::v27_unified_cst::validate_p1_zero_overload_surface` to verify no semicolons,
+///    no `@` attributes, no `/*` block comments, no `?.` optional chaining, and no legacy bloated top-level keywords;
+/// 3. Calls `crate::v27_unified_lexer::lex` to scan the full token stream, collect lexical diagnostics,
+///    and count top-level `type` / `fn` / `unit` / `port` / `decide` declarations.
 pub fn lower_p1_source_to_stage1_hir(
     module_name: &str,
     source: &str,
@@ -2011,7 +2011,7 @@ pub fn lower_p1_source_to_stage1_hir(
         return Err(diagnostics);
     }
 
-    // 真实调用 v27_unified_cst + v27_unified_direct_lower::lower_p1_source_direct 生成强类型 Program IR。
+    // Invoke v27_unified_cst + v27_unified_direct_lower::lower_p1_source_direct to produce strongly typed Program IR.
     let cst = crate::v27_unified_cst::parse(&lex_output.tokens);
     let lowered_program = crate::v27_unified_direct_lower::lower_p1_source_direct(&normalized).ok();
     if lowered_program.is_some() {
@@ -2587,7 +2587,7 @@ pub fn double(x: Int) -> Int { x +? x }
     #[test]
     fn test_p1_stage1_hir_lowering_valid_program() {
         let src = r#"
-// ADR-072 / ADR-073 合法 P-1 源码
+// ADR-072 / ADR-073 valid P-1 source
 unit USD
 type Order(id: Int, amount: Int)
 type Receipt(ok: Bool)

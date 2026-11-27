@@ -1,7 +1,8 @@
 // @spec(ADR-074, EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK)
 #![forbid(unsafe_code)]
 
-//! Wave World-Apex CLI command handlers for `gift-cli`:
+//! Interoperability lifting, shadow comparison, trace remapping, and external SMT
+//! bridge CLI command handlers for `gift-cli`:
 //! - [`cmd_lift_repo`]: Multi-language 3-Zone repository scanner & Zone A/B `.gift` semantic lifter
 //! - [`cmd_compare_repo`]: Differential shadow verification corpus evaluator & scorecard renderer
 //! - [`cmd_remap_trace`]: Bidirectional `.gift` <-> Rust-0 panic backtrace & flamegraph remapper
@@ -732,7 +733,7 @@ mod tests {
 
     fn fresh_temp_dir(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "gift_world_apex_cmds_{}_{}",
+            "gift_interop_lifter_cmds_{}_{}",
             std::process::id(),
             label
         ));

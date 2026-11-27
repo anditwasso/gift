@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Distributed/Concurrency) @axis(Liveness-Termination)
+-- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
 /-!
 # Gift 17: Structured Concurrency (Zero Orphan Tasks), Cancellation Safety, and DST Parity
 

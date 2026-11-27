@@ -2,8 +2,8 @@
 -- @spec(SPEC-CONST-00)
 -- @spec(SPEC-M5)
 -- @spec(SPEC-M8)
--- @discipline(Verification/Logic)
--- @axis(Operational-Semantics)
+-- @discipline(FormalVerificationAndLogic)
+-- @axis(VerificationAndTCB)
 
 namespace Gift55_Grand16CellCompositionalFusion
 

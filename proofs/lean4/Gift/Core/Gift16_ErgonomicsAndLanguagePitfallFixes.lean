@@ -1,4 +1,4 @@
--- @spec(SPEC-M2) @discipline(PL/TypeTheory) @axis(Syntax-Static)
+-- @spec(SPEC-M2) @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 /-!
 # Gift 16: Global Usability, Ergonomics Laws & Target-Language Pitfall Eliminations
 

@@ -1,7 +1,7 @@
 // @spec(SPEC-M5)
 
-//! Gate 50: Master 24-Diagram Native SVG Atlas, Unified Deep Check, Multi-File Workspace Build,
-//! Real User Design DST, Middleware Port Codegen & Extreme-Performance Zero-Alloc Benchmark Gate.
+//! Integration tests for the 24-diagram native SVG atlas, unified deep check, multi-file workspace build,
+//! real user design DST, middleware port codegen, and zero-allocation performance benchmarks.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

@@ -1,8 +1,8 @@
--- @spec(SPEC-M5) @discipline(Security/Crypto) @axis(Invariant-Safety)
+-- @spec(SPEC-M5) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 /-
   Gift44_MerkleTreeBlake3AndSlsaBinding.lean
   ==============================================================================
-  Pure Unified Gift vNext — Milestone 44+ Mechanized Formal Verification
+  Pure Unified Gift — Mechanized Formal Verification
   Module 44: Merkle Tree Cryptographic Inclusion Proof Soundness &
              SLSA L4 / GFCAS2 Content-Addressed Binding
 

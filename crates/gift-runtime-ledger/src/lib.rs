@@ -950,7 +950,7 @@ fn fnv1a_mix_u64(mut hash: u64, value: u64) -> u64 {
     hash
 }
 
-// v2.7 integrated modules
+// Integrated runtime ledger modules
 #[path = "collections/det_collections.rs"]
 pub mod det_collections;
 #[path = "collections/slice_ref.rs"]

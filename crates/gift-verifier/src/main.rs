@@ -4,6 +4,12 @@
 #![deny(clippy::unwrap_used)]
 #![deny(clippy::expect_used)]
 
+//! Standalone CLI entry point for the Gift Wall 2 verifier (`gift-verifier`).
+//!
+//! Verifies emitted Rust-0 `.rs` artifacts against static AST and stack-frame
+//! bounds and optionally checks bound `GFC1 v2` proof certificates and source
+//! or binary digests.
+
 
 use gift_verifier::rust0_ast_verifier::{CORE_M0_MAX_STACK_BYTES, Rust0Config};
 use gift_verifier::{Wall2Error, verify_wall2_bundle};

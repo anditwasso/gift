@@ -3,14 +3,14 @@
 #![deny(clippy::indexing_slicing)]
 
 
-//! Gift Wire 协议字节级编解码器（零 `unsafe`、防 DoS、22 域密码学域分离）
+//! Byte-level wire codecs for Gift protocols (zero `unsafe`, DoS-hardened, 22-domain cryptographic separation).
 //!
-//! 覆盖协议：
-//! - `GFC1 v2` (`FlexCert` 证明凭证，80B LE 头 + 连续升序段表 + SHA-256 尾摘要)
-//! - `GFI1 v2` (`.gift_iface` 模块接口，208B LE 头 + 5 段目录 + SHA-256 尾摘要)
-//! - `GFTSPAN1` (`gift_spans.bin` 源码映射，52B LE 头 + 36B 固定项 + BLAKE3 尾摘要)
-//! - `GSP2` (`PersistedCps<S>` 持久化快照，64B LE 头 + `GFCBOR1` 载荷 + BLAKE3 尾摘要)
-//! - `GFCBOR1` (严格 RFC 8949 §4.2 CDE 规范化 CBOR，迭代式解析，防 DoS 5 重硬限)
+//! Covered formats:
+//! - `GFC1 v2` (`FlexCert` proof certificate: 80B LE header + contiguous ascending section table + trailing SHA-256)
+//! - `GFI1 v2` (`.gift_iface` module interface: 208B LE header + 5-section directory + trailing SHA-256)
+//! - `GFTSPAN1` (`gift_spans.bin` source map: 52B LE header + 36B fixed entries + trailing BLAKE3)
+//! - `GSP2` (`PersistedCps<S>` persisted snapshot: 64B LE header + `GFCBOR1` payload + trailing BLAKE3)
+//! - `GFCBOR1` (strict RFC 8949 Section 4.2 CDE canonical CBOR, iterative parser, 5 hard DoS limits)
 
 
 use std::collections::BTreeMap;
@@ -18,7 +18,7 @@ use std::fmt;
 
 
 // ============================================================================
-// 1. 防 DoS 硬上限常量（Wall 2 对抗性 Fuzzing 边界）
+// 1. Hard DoS ceiling constants (Wall 2 adversarial fuzzing bounds).
 // ============================================================================
 
 
@@ -44,7 +44,7 @@ pub const CBOR_PREALLOC_CAP: usize = 64;
 
 
 // ============================================================================
-// 2. 22 域密码学域分离标签注册表（11 项 Wall 2 SHA-256 + 11 项非 TCB BLAKE3）
+// 2. 22-domain cryptographic separation tag registry (11 Wall 2 SHA-256 + 11 non-TCB BLAKE3).
 // ============================================================================
 
 
@@ -64,7 +64,7 @@ pub struct DomainTagSpec {
 }
 
 
-// Wall 2 TCB 专属（SHA-256 ONLY）
+// Wall 2 TCB exclusive (SHA-256 only).
 pub const DOMAIN_TAG_01: &[u8] = b"GIFT:SEAM:V1\0";
 pub const DOMAIN_TAG_02: &[u8] = b"GIFT:FN:V1\0";
 pub const DOMAIN_TAG_03: &[u8] = b"GIFT:VC:V1\0";
@@ -78,7 +78,7 @@ pub const DOMAIN_TAG_10: &[u8] = b"GIFT:GFI1:FILE:V1\0";
 pub const DOMAIN_TAG_11: &[u8] = b"GIFT:SYSROOT:V1\0";
 
 
-// 非 TCB 运行时/缓存/仿真专属（BLAKE3 ONLY）
+// Non-TCB runtime/cache/simulation exclusive (BLAKE3 only).
 pub const DOMAIN_TAG_12: &[u8] = b"GIFT:CPS:SCHEMA:V1\0";
 pub const DOMAIN_TAG_13: &[u8] = b"GIFT:GSP2:FRAME:V1\0";
 pub const DOMAIN_TAG_14: &[u8] = b"GIFT:DST:SEED:V1\0";
@@ -118,7 +118,7 @@ pub const DOMAIN_REGISTRY: [DomainTagSpec; 22] = [
 ];
 
 
-/// 前缀无关单射长度前缀装帧：
+/// Prefix-free injective length-prefixed framing:
 /// `u16_le(|D|) || D || u32_le(k) || concat_i(tag_i || u32_le(|f_i|) || f_i)`
 pub fn frame_domain_fields(domain: &[u8], fields: &[(u8, &[u8])]) -> Result<Vec<u8>, WireError> {
     let d_len = u16::try_from(domain.len()).map_err(|_| WireError::LimitExceeded("domain tag len"))?;
@@ -150,7 +150,7 @@ pub fn domain_blake3(domain: &[u8], fields: &[(u8, &[u8])]) -> Result<[u8; 32], 
 
 
 // ============================================================================
-// 3. 统一错误类型与安全零索引 Cursor
+// 3. Unified error type and bounds-checked zero-index cursor.
 // ============================================================================
 
 
@@ -268,7 +268,7 @@ impl<'a> Cursor<'a> {
 }
 
 
-/// 严格最小化 ULEB128 编码（拒绝冗余前导零字节）
+/// Strictly minimal ULEB128 encoding (rejects redundant leading zero bytes).
 pub fn encode_uleb128(mut val: u64, out: &mut Vec<u8>) {
     loop {
         let mut byte = (val & 0x7F) as u8;
@@ -297,7 +297,7 @@ pub fn decode_uleb128_canonical(cur: &mut Cursor<'_>) -> Result<u64, WireError> 
         if byte_count == 10 && byte > 1 {
             return Err(WireError::NonCanonicalVarint);
         }
-        // 多字节编码的最后一个字节不能为 0（否则非最小编码）
+        // The final byte of a multi-byte encoding cannot be 0 (otherwise non-minimal).
         if byte_count > 1 && byte == 0 {
             return Err(WireError::NonCanonicalVarint);
         }
@@ -311,7 +311,7 @@ pub fn decode_uleb128_canonical(cur: &mut Cursor<'_>) -> Result<u64, WireError> 
 }
 
 
-/// 严格最小化 SLEB128 编码
+/// Strictly minimal SLEB128 encoding.
 pub fn encode_sleb128(mut val: i64, out: &mut Vec<u8>) {
     loop {
         let mut byte = (val & 0x7F) as u8;
@@ -354,7 +354,7 @@ pub fn decode_sleb128_canonical(cur: &mut Cursor<'_>) -> Result<i64, WireError> 
     if shift < 64 && (last_byte & 0x40) != 0 {
         result |= !0i64 << shift;
     }
-    // 往返长度校验确保严格最小化 SLEB128
+    // Round-trip length check guarantees strictly minimal SLEB128.
     let mut re = Vec::with_capacity(10);
     encode_sleb128(result, &mut re);
     let consumed = cur.pos.saturating_sub(start_pos);
@@ -372,7 +372,7 @@ fn bounded_cap(count: usize, cap: usize, rem: usize, min_elem: usize) -> usize {
 
 
 // ============================================================================
-// 4. GFC1 v2 (`FlexCert` 证明凭证编解码器)
+// 4. GFC1 v2 (`FlexCert` proof certificate codec).
 // ============================================================================
 
 
@@ -392,7 +392,7 @@ pub const GFC1_SEC_WITNESS: u16 = 0x0005;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Gfc1Opcode {
-    // M22 Core (0x01..0x09)
+    // Core rules (0x01..0x09)
     Input = 0x01,
     Rup = 0x02,
     Congruence = 0x03,
@@ -402,10 +402,10 @@ pub enum Gfc1Opcode {
     OptExhaust = 0x07,
     CollBounds = 0x08,
     ArithChecked = 0x09,
-    // M27 Nonlinear / Interval
+    // Nonlinear / interval arithmetic rules
     PolyCone = 0x0A,
     IntervalCert = 0x0B,
-    // M23 Ground Collection Axioms (0x10..0x19)
+    // Ground collection axioms (0x10..0x19)
     MapEmpty = 0x10,
     MapRoW = 0x11,
     MapDel = 0x12,
@@ -416,7 +416,7 @@ pub enum Gfc1Opcode {
     SliceBound = 0x17,
     DetOrder = 0x18,
     SlabUndoInv = 0x19,
-    // Dev-only Hole (strict 模式必须拒收)
+    // Dev-only hole (must be rejected in strict mode)
     DevHole = 0xFF,
 }
 
@@ -494,14 +494,14 @@ impl Gfc1Certificate {
         }
 
 
-        // 1. META 段
+        // 1. META section
         let mut sec_meta = Vec::new();
         let sym_len = u32::try_from(self.fn_symbol.len()).map_err(|_| WireError::LimitExceeded("sym"))?;
         sec_meta.extend_from_slice(&sym_len.to_le_bytes());
         sec_meta.extend_from_slice(self.fn_symbol.as_bytes());
 
 
-        // 2. TERMS 段（强制 DAG 拓扑序：非叶节点 child < idx）
+        // 2. TERMS section (enforces DAG topological order: non-leaf child < idx)
         let mut sec_terms = Vec::with_capacity(self.terms.len().saturating_mul(9));
         for (idx, t) in self.terms.iter().enumerate() {
             let idx_u32 = u32::try_from(idx).map_err(|_| WireError::LimitExceeded("term idx"))?;
@@ -519,7 +519,7 @@ impl Gfc1Certificate {
         }
 
 
-        // 3. CLAUSES 段（严格升序无重复字面量 + 规范化 ULEB128/SLEB128）
+        // 3. CLAUSES section (strictly ascending unique literals + canonical ULEB128/SLEB128)
         let mut sec_clauses = Vec::new();
         for clause in &self.clauses {
             if clause.len() > MAX_LITS_PER_CLAUSE {
@@ -539,7 +539,7 @@ impl Gfc1Certificate {
         }
 
 
-        // 4. STEPS 段
+        // 4. STEPS section
         let mut sec_steps = Vec::new();
         for step in &self.steps {
             if strict_mode && step.opcode == Gfc1Opcode::DevHole {
@@ -554,7 +554,7 @@ impl Gfc1Certificate {
         }
 
 
-        // 5. 组装段目录（严格升序、连续零间隙）
+        // 5. Assemble section directory (strictly ascending, contiguous, zero gaps)
         let mut sections: Vec<(u16, u32, Vec<u8>)> = vec![
             (GFC1_SEC_META, 1, sec_meta),
             (GFC1_SEC_TERMS, self.terms.len() as u32, sec_terms),
@@ -603,7 +603,7 @@ impl Gfc1Certificate {
         }
 
 
-        // 尾随 32B 域分离 SHA-256 摘要
+        // Trailing 32B domain-separated SHA-256 digest
         let file_digest = domain_sha256(DOMAIN_TAG_09, &[(1, &out)])?;
         out.extend_from_slice(&file_digest);
         Ok(out)
@@ -650,7 +650,7 @@ impl Gfc1Certificate {
         let vc_sha256 = cur.read_array_32()?;
 
 
-        // 读取并严格验证升序连续段表
+        // Read and strictly validate the ascending contiguous section table
         let mut expected_off = GFC1_HEADER_LEN
             .checked_add(section_count.checked_mul(16).ok_or(WireError::UnexpectedEof)?)
             .ok_or(WireError::UnexpectedEof)?;
@@ -801,13 +801,13 @@ impl Gfc1Certificate {
 
 
 // ============================================================================
-// 5. GFI1 v2 (`.gift_iface` 模块接口契约，208B LE 头 + 5 段目录)
+// 5. GFI1 v2 (`.gift_iface` module interface contract: 208B LE header + 5-section directory).
 // ============================================================================
 
 
 pub const GFI1_MAGIC: &[u8; 4] = b"GFI1";
 pub const GFI1_VERSION_V2: u16 = 2;
-pub const GFI1_HEADER_LEN: usize = 208; // 16B 标头 + 6 * 32B 域分离哈希
+pub const GFI1_HEADER_LEN: usize = 208; // 16B header + 6 * 32B domain-separated hashes
 
 
 pub const GFI1_SEC_PKG_META: u16 = 0x0001;
@@ -959,7 +959,7 @@ impl Gfi1Interface {
 
 
 // ============================================================================
-// 6. GFTSPAN1 (`target/gift_spans.bin` 源码映射表，52B 头 + 36B 固定项)
+// 6. GFTSPAN1 (`target/gift_spans.bin` source map table: 52B header + 36B fixed entries).
 // ============================================================================
 
 
@@ -1036,7 +1036,7 @@ impl GftSpanTable {
         }
 
 
-        // 严格升序 36B 固定 SpanWireEntry
+        // Strictly ascending 36B fixed `SpanWireEntry`
         let mut prev_node: Option<u64> = None;
         for e in &self.entries {
             if let Some(p) = prev_node {
@@ -1057,7 +1057,7 @@ impl GftSpanTable {
             out.push(e.zone); // 1
             out.push(e.kind); // 1
             out.extend_from_slice(&0u16.to_le_bytes()); // 2
-            out.extend_from_slice(&e.def_sym_id.to_le_bytes()); // 4 => 共 36B
+            out.extend_from_slice(&e.def_sym_id.to_le_bytes()); // 4 => 36B total
         }
 
 
@@ -1192,18 +1192,18 @@ impl GftSpanTable {
 
 
 // ============================================================================
-// 7. GFCBOR1 (严格 RFC 8949 §4.2 CDE 规范化 CBOR，迭代式解析，防 DoS)
+// 7. GFCBOR1 (strict RFC 8949 Section 4.2 CDE canonical CBOR, iterative parser, DoS-hardened).
 // ============================================================================
 
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CborValue {
     Unsigned(u64),
-    Negative(i128), // 表示 -1 - n
+    Negative(i128), // Represents -1 - n
     Bytes(Vec<u8>),
     Text(String),
     Array(Vec<CborValue>),
-    Map(Vec<(CborValue, CborValue)>), // 严格按 RFC 8949 §4.2 CDE 字节序排序
+    Map(Vec<(CborValue, CborValue)>), // Strictly sorted in RFC 8949 Section 4.2 CDE byte order
     Bool(bool),
     Null,
 }
@@ -1298,7 +1298,7 @@ fn decode_cbor_head_canonical(cur: &mut Cursor<'_>) -> Result<(u8, u64), WireErr
 }
 
 
-/// RFC 8949 §4.2 CDE 键排序：先按规范化字节长度升序，再按字典序升序
+/// RFC 8949 Section 4.2 CDE key ordering: ascending by canonical byte length, then lexicographically.
 fn cde_key_cmp(a: &[u8], b: &[u8]) -> std::cmp::Ordering {
     a.len().cmp(&b.len()).then_with(|| a.cmp(b))
 }
@@ -1347,7 +1347,7 @@ fn encode_cbor_inner(
             }
         }
         CborValue::Map(entries) => {
-            // 编码所有键并按 RFC 8949 §4.2 排序、拒绝重复键
+            // Encode all keys, sort per RFC 8949 Section 4.2, and reject duplicates.
             let mut encoded_pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::with_capacity(entries.len());
             for (k, v) in entries {
                 let mut kb = Vec::new();
@@ -1393,7 +1393,7 @@ enum CborFrame {
 }
 
 
-/// 纯迭代式（零递归）GFCBOR1 解码器：防范恶意深嵌套栈溢出与键乱序攻击
+/// Purely iterative (zero-recursion) `GFCBOR1` decoder guarding against deep-nesting stack overflow and out-of-order key attacks.
 pub fn decode_gfcbor1(bytes: &[u8], limits: CborLimits) -> Result<CborValue, WireError> {
     if bytes.len() > limits.max_bytes {
         return Err(WireError::LimitExceeded("GFCBOR1 max_bytes"));
@@ -1485,7 +1485,7 @@ pub fn decode_gfcbor1(bytes: &[u8], limits: CborLimits) -> Result<CborValue, Wir
         let mut val_raw_start = elem_start;
 
 
-        // 沿显式栈向上归约
+        // Reduce upward along the explicit stack.
         loop {
             match stack.pop() {
                 None => {
@@ -1497,7 +1497,7 @@ pub fn decode_gfcbor1(bytes: &[u8], limits: CborLimits) -> Result<CborValue, Wir
                     remaining -= 1;
                     if remaining == 0 {
                         val = CborValue::Array(items);
-                        val_raw_start = 0; // 容器作为键时将在父级通过重新编码获取精确规范化字节
+                        val_raw_start = 0; // Container keys are re-encoded at the parent level to obtain exact canonical bytes
                         val_raw_end = 0;
                     } else {
                         stack.push(CborFrame::Array { remaining, items });
@@ -1566,7 +1566,7 @@ pub fn decode_gfcbor1(bytes: &[u8], limits: CborLimits) -> Result<CborValue, Wir
 
 
 // ============================================================================
-// 8. GSP2 (`PersistedCps<S>` 持久化状态机快照，64B LE 头 + GFCBOR1 + BLAKE3)
+// 8. GSP2 (`PersistedCps<S>` persisted state-machine snapshot: 64B LE header + GFCBOR1 + BLAKE3).
 // ============================================================================
 
 
@@ -1659,7 +1659,7 @@ impl Gsp2Snapshot {
 
 
 // ============================================================================
-// 9. 零依赖、零 unsafe、零索引纯 Rust SHA-256 (FIPS 180-4) 与 BLAKE3 摘要内核
+// 9. Zero-dependency, zero-`unsafe`, zero-indexing pure Rust SHA-256 (FIPS 180-4) and BLAKE3 digest kernels.
 // ============================================================================
 
 
@@ -1842,7 +1842,7 @@ fn b3_words_from_le(block: &[u8]) -> [u32; 16] {
 }
 
 
-/// 完整 Merkle 树纯 Rust BLAKE3（零依赖、零 unsafe）
+/// Full Merkle-tree pure Rust BLAKE3 implementation (zero dependencies, zero `unsafe`).
 pub fn blake3_bytes(input: &[u8]) -> [u8; 32] {
     let mut cv_stack: Vec<[u32; 8]> = Vec::new();
     let total_chunks = if input.is_empty() { 1 } else { input.len().div_ceil(1024) };
@@ -1940,7 +1940,7 @@ fn words_to_le_32(w: &[u32; 8]) -> [u8; 32] {
 
 
 // ============================================================================
-// 10. 完整二进制测试向量（正向往返 + 对抗性变异拒收 + 22 域注册表校验）
+// 10. Binary test vectors (round-trip + adversarial mutation rejection + 22-domain registry checks).
 // ============================================================================
 
 
@@ -1971,7 +1971,7 @@ mod tests {
         assert_eq!(non_tcb_count, 11);
 
 
-        // 相同输入在不同域下必然产出不同摘要（防跨域碰撞）
+        // Identical input under different domains must produce distinct digests (cross-domain collision resistance).
         let h1 = domain_sha256(DOMAIN_TAG_01, &[(1, b"payload")]).unwrap();
         let h2 = domain_sha256(DOMAIN_TAG_02, &[(1, b"payload")]).unwrap();
         assert_ne!(h1, h2);
@@ -2027,7 +2027,7 @@ mod tests {
         assert_eq!(cert, decoded);
 
 
-        // 篡改 1 bit 必须触发 DigestMismatch
+        // Flipping a single bit must trigger `DigestMismatch`.
         let mut tampered = bytes.clone();
         if let Some(b) = tampered.get_mut(82) {
             *b ^= 0x01;
@@ -2035,7 +2035,7 @@ mod tests {
         assert_eq!(Gfc1Certificate::decode(&tampered, true), Err(WireError::DigestMismatch));
 
 
-        // 0xFF DevHole 在 strict 模式必须拒收，在非 strict 模式允许
+        // `0xFF` DevHole must be rejected in strict mode and permitted in non-strict mode.
         let mut hole_cert = cert;
         hole_cert.steps.push(Gfc1Step { opcode: Gfc1Opcode::DevHole, clause_id: 0, hints: vec![] });
         assert_eq!(hole_cert.encode(true), Err(WireError::DevHoleForbiddenInStrictMode));
@@ -2100,7 +2100,7 @@ mod tests {
         };
         let snap_bytes = snap.encode().unwrap();
         let dec = Gsp2Snapshot::decode(&snap_bytes).unwrap();
-        // RFC 8949 §4.2 排序："a"(len 1) 必在 "zz"(len 2) 之前
+        // RFC 8949 Section 4.2 ordering: `"a"` (len 1) must precede `"zz"` (len 2).
         if let CborValue::Map(ref pairs) = dec.payload {
             assert_eq!(pairs.first().map(|(k, _)| k), Some(&CborValue::Text("a".to_owned())));
             assert_eq!(pairs.get(1).map(|(k, _)| k), Some(&CborValue::Text("zz".to_owned())));
@@ -2112,7 +2112,7 @@ mod tests {
 
     #[test]
     fn test_gfcbor1_dos_depth_and_canonical_rejection() {
-        // 1. 构造深度 18 的嵌套数组，Zone A（上限 16）必须拒收
+        // 1. Construct a depth-18 nested array; Zone A (limit 16) must reject it.
         let mut deep_bytes = vec![0x81u8; 18];
         deep_bytes.push(0x00);
         assert!(matches!(
@@ -2121,14 +2121,14 @@ mod tests {
         ));
 
 
-        // 2. 非最小整数编码（0x18 0x05 表示 5，规范应为 0x05）必须拒收
+        // 2. Non-minimal integer encoding (`0x18 0x05` for 5 instead of canonical `0x05`) must be rejected.
         assert_eq!(
             decode_gfcbor1(&[0x18, 0x05], CborLimits::ZONE_C),
             Err(WireError::NonCanonicalVarint)
         );
 
 
-        // 3. 乱序 Map 键（"bb" 在 "a" 前）必须拒收
+        // 3. Out-of-order map keys (`"bb"` before `"a"`) must be rejected.
         let bad_map = [0xA2, 0x62, b'b', b'b', 0x01, 0x61, b'a', 0x02];
         assert_eq!(
             decode_gfcbor1(&bad_map, CborLimits::ZONE_C),
@@ -2136,7 +2136,7 @@ mod tests {
         );
 
 
-        // 4. 重复 Map 键必须拒收
+        // 4. Duplicate map keys must be rejected.
         let dup_map = [0xA2, 0x61, b'a', 0x01, 0x61, b'a', 0x02];
         assert_eq!(
             decode_gfcbor1(&dup_map, CborLimits::ZONE_C),

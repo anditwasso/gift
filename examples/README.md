@@ -6,15 +6,16 @@
 
 ```text
 examples/
-├── basics/                         # 渐进式单文件语法与核心原语教程（01..09）
+├── basics/                         # 渐进式单文件语法与核心原语教程（01..10）
+├── systems/                        # 4 份非金融系统工程核心基准（共识/协议/飞控/存储）
 ├── workspaces/
 │   └── vault_ledger/               # 多文件工作区示范工程（gift.toml + src/）
 └── blueprints/                     # 7 份生产级与单主干参考蓝图
 ```
 
-## 1. `examples/basics/`（9 份单文件渐进教程）
+## 1. `examples/basics/`（10 份单文件渐进教程）
 
-从 [`01_ledger_transfer.gift`](basics/01_ledger_transfer.gift) 至 [`09_bounded_dijkstra_zone_a.gift`](basics/09_bounded_dijkstra_zone_a.gift)，按概念复杂度递增编排，覆盖受检算术、端口边界审计、账本引擎、托管配额、订单状态机、风险定价、完整金库状态机与纯 Zone A 定长图最短路松弛核：
+从 [`01_ledger_transfer.gift`](basics/01_ledger_transfer.gift) 至 [`10_units_and_fused_pipeline.gift`](basics/10_units_and_fused_pipeline.gift)，按概念复杂度递增编排，覆盖受检算术、端口边界审计、账本引擎、托管配额、订单状态机、风险定价、完整金库状态机、纯 Zone A 定长图最短路松弛核与名义量纲管道组合：
 
 - [`01_ledger_transfer.gift`](basics/01_ledger_transfer.gift) — 账本转账与受检不变量基础
 - [`02_branch_and_checked_math.gift`](basics/02_branch_and_checked_math.gift) — 条件分支与受检算术
@@ -25,12 +26,22 @@ examples/
 - [`07_risk_pricing_engine.gift`](basics/07_risk_pricing_engine.gift) — 风险定价引擎
 - [`08_full_flagship_vault.gift`](basics/08_full_flagship_vault.gift) — 完整金库状态机与管线组合
 - [`09_bounded_dijkstra_zone_a.gift`](basics/09_bounded_dijkstra_zone_a.gift) — 纯 Zone A 有界循环（`for ... by`、`break`/`continue`、`always`/`keep`/`within`）表达定长图最短路松弛核，自动证明有界性与非负单调距离不变量
+- [`10_units_and_fused_pipeline.gift`](basics/10_units_and_fused_pipeline.gift) — 名义量纲（`unit USD`、`unit Bps`）、`always` 守恒不变式与拉取式融合管道（`|>`）组合
 
-## 2. `examples/workspaces/vault_ledger/`（多文件工作区示范）
+## 2. `examples/systems/`（4 份非金融系统核心基准）
+
+面向通用系统软件的跨领域 P-1 核心示例（基准对照见 [`EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md`](../docs/guides/EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md)）：
+
+- [`raft_consensus_core.gift`](systems/raft_consensus_core.gift) — 分布式 Raft 共识核心状态机（任期单调 `keep`、`commit_index` 边界与防重复投票）
+- [`http_frame_parser.gift`](systems/http_frame_parser.gift) — 零拷贝 HTTP/1.1 帧解析器（`Untrusted<T>` 污点隔离、有界切片与请求走私阻断）
+- [`drone_pid_flight_controller.gift`](systems/drone_pid_flight_controller.gift) — 嵌入式无人机 PID 飞控与看门狗（名义量纲 `unit`、积分限幅与 `#![no_std]` 安全红线）
+- [`lsm_page_allocator.gift`](systems/lsm_page_allocator.gift) — LSM-Tree 页分配器与 WAL 核（空闲/已分配页守恒、LSN 单调性与四态 `Outcome`）
+
+## 3. `examples/workspaces/vault_ledger/`（多文件工作区示范）
 
 演示标准多模块工程布局（[`gift.toml`](workspaces/vault_ledger/gift.toml) 及 `src/{ledger,vault,main}.gift`）。
 
-## 3. `examples/blueprints/`（7 份生产与单主干蓝图）
+## 4. `examples/blueprints/`（7 份生产与单主干蓝图）
 
 - [`multi_currency_clearinghouse.gift`](blueprints/multi_currency_clearinghouse.gift)、[`rate_limited_api_gateway.gift`](blueprints/rate_limited_api_gateway.gift)、[`audited_ai_proposal_escrow.gift`](blueprints/audited_ai_proposal_escrow.gift)
 - [`settlement_engine.gift`](blueprints/settlement_engine.gift)、[`verified_escrow_design.gift`](blueprints/verified_escrow_design.gift)、[`effectful_audit_pipeline.gift`](blueprints/effectful_audit_pipeline.gift)

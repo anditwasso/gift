@@ -1,6 +1,6 @@
 // @spec(SPEC-M5)
 
-//! Gate 54: Phase B & C Convergence Gate —
+//! Combinatorial fuzzer, live `rustc` differential equivalence, and 8-prefix diagnostic mutation tests:
 //! 1. 500-case `.gift`-text combinatorial fuzzer (0 panics, 0 failures).
 //! 2. Batched LIVE `rustc --edition 2024 -C opt-level=3 -D warnings` vs `gift-vm`
 //!    differential equivalence across 40 randomly generated cross-feature `.gift` programs.

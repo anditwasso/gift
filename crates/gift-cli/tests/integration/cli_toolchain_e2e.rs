@@ -1,6 +1,6 @@
 // @spec(SPEC-M5)
 
-//! Gate 49: Complete Gift v1.0 World-Standard Toolchain End-to-End Integration Gate.
+//! End-to-end integration tests for the Gift CLI toolchain subsystems.
 //!
 //! Exercises the real `giftc` CLI binary and all 11 newly wired toolchain subsystems:
 //! 1. `giftc project` — one-command full engineering graph projection (Mermaid/DOT/JSON/HTML)
@@ -95,7 +95,7 @@ fn gate49_one_command_engineering_graph_projection_and_cli_suite() {
     // 3. `giftc fmt` formatting + `--check` idempotency
     let fmt_dir = make_temp_dir("fmt");
     let messy = fmt_dir.join("messy.gift");
-    // v2.4 表层：缩进故意写乱，注释必须逐字保留（`--legacy-ir` 已随 ADR-068 删除）。
+    // Canonical surface syntax: intentionally messy indentation; comments must be preserved verbatim.
     std::fs::write(
         &messy,
         "// comment preserved
@@ -145,8 +145,8 @@ b.v
 
     // 5. `giftc test` multi-seed DST execution
     //
-    // DST 的对象是 v1.0-unified 的 `spec`/`design` 模型（v2.4 没有这两个构造），
-    // 因此夹具必须写成 unified 表层；`demo_vault` 是 legacy 30 关键字，已被 ADR-068 拒绝。
+    // DST targets the unified `spec`/`design` model, so the fixture uses unified surface syntax
+    // rather than the retired 30-keyword legacy surface.
     let dst_fixture = make_temp_dir("dst").join("escrow3.gift");
     std::fs::write(
         &dst_fixture,
@@ -166,8 +166,7 @@ main() = 0
         .expect("run giftc test");
     assert!(test_run.status.success());
     let test_json = String::from_utf8_lossy(&test_run.stdout);
-    // unified DST 的报告形态是 `{"ok":true,...,"summary":"... 0 failed"}`（legacy 的
-    // `"failed": 0` 字段已随 30 关键字表层删除），因此按实际契约断言两处。
+    // Unified DST reports `{"ok":true,...,"summary":"... 0 failed"}`, so assert both fields.
     assert!(
         test_json.contains("\"ok\":true"),
         "DST 报告必须标记 ok=true：{test_json}"

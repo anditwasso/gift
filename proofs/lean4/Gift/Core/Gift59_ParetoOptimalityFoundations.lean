@@ -1,6 +1,6 @@
 -- @spec(SPEC-M8)
--- @discipline Formal-Methods/Optimization
--- @axis Pareto-Optimality
+-- @discipline(FormalVerificationAndLogic)
+-- @axis(VerificationAndTCB)
 
 /-!
 # Gift Formal Verification Suite — Module 59

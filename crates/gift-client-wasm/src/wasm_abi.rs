@@ -1,5 +1,5 @@
 // @spec(SPEC-M6)
-//! 极简零分配 Wasm C-ABI 导出层（无需 wasm-bindgen，确保产物 < 16 KiB）。
+//! Minimal zero-allocation Wasm C-ABI export layer (no `wasm-bindgen`, keeping artifacts < 16 KiB).
 
 
 use core::cell::UnsafeCell;
@@ -15,7 +15,7 @@ const IO_BUF_LEN: usize = 2048;
 struct WasmLinearBuf(UnsafeCell<[u8; IO_BUF_LEN]>);
 
 
-// wasm32-unknown-unknown 单线程线性内存，安全封装静态缓冲区避免 static_mut_refs 警告
+// Single-threaded linear memory on `wasm32-unknown-unknown`; safely wraps static buffers to avoid `static_mut_refs` warnings.
 unsafe impl Sync for WasmLinearBuf {}
 
 
@@ -41,7 +41,7 @@ pub extern "C" fn gift_wasm_buf_cap() -> usize {
 }
 
 
-/// 返回 0 表示通过；非 0 返回确定性 `ValidationErrorCode as u16`。
+/// Returns `0` on success, or a deterministic `ValidationErrorCode as u16` on failure.
 #[no_mangle]
 pub extern "C" fn gift_wasm_validate_i64_range(field_tag: u32, val: i64, min: i64, max: i64) -> u16 {
     let mut report = ValidationReport::<1>::new();
@@ -50,7 +50,7 @@ pub extern "C" fn gift_wasm_validate_i64_range(field_tag: u32, val: i64, min: i6
 }
 
 
-/// 校验写入 `INPUT_BUF[0..len]` 的 UTF-8 字符串是否满足字节长度区间。
+/// Validates that the UTF-8 string in `INPUT_BUF[0..len]` satisfies the byte-length bounds.
 #[no_mangle]
 pub extern "C" fn gift_wasm_validate_str_len(field_tag: u32, len: usize, min: usize, max: usize) -> u16 {
     if len > IO_BUF_LEN {
@@ -66,7 +66,7 @@ pub extern "C" fn gift_wasm_validate_str_len(field_tag: u32, len: usize, min: us
 }
 
 
-/// 跨字段不变量 `lhs <= rhs`。
+/// Cross-field invariant check `lhs <= rhs`.
 #[no_mangle]
 pub extern "C" fn gift_wasm_validate_le(rhs_field_tag: u32, lhs: i64, rhs: i64) -> u16 {
     let mut report = ValidationReport::<1>::new();
@@ -75,7 +75,7 @@ pub extern "C" fn gift_wasm_validate_le(rhs_field_tag: u32, lhs: i64, rhs: i64) 
 }
 
 
-/// 派生 32 字节小写 hex 幂等令牌并写入 `OUTPUT_BUF[0..32]`，返回写入字节数（32）。
+/// Derives a 32-byte lowercase hex idempotency token into `OUTPUT_BUF[0..32]` and returns the byte count (32).
 #[no_mangle]
 pub extern "C" fn gift_wasm_derive_idem_token(
     schema_fp: u64,

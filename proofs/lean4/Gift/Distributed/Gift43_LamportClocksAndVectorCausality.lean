@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Distributed/Concurrency) @axis(Operational-Semantics)
+-- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
 /-
   Gift43_LamportClocksAndVectorCausality.lean
   =============================================================================

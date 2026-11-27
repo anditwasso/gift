@@ -1,4 +1,4 @@
--- @spec(SPEC-M1) @spec(SPEC-M4) @discipline(Security/Crypto) @axis(Hyperproperty-IFC)
+-- @spec(SPEC-M1) @spec(SPEC-M4) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 /-!
 # Gift Mode 3 Security Formalization (Doc 100)
 ## Information Flow Control (TINI Non-Interference), Constant-Time Leakage Equivalence,

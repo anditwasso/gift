@@ -1,4 +1,4 @@
--- @spec(SPEC-M3) @discipline(Security/Crypto) @axis(Invariant-Safety)
+-- @spec(SPEC-M3) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 /-!
 # Gift 19: Zero-RCE Supply-Chain Effect-Budget Sandbox & Capability Confinement
 

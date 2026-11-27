@@ -1,13 +1,13 @@
 // @spec(SPEC-M5)
 
-//! Gate 64: Gift 唯一单仓融合、完整前端 (`FE-01..FE-07`)、世界轮子与 BLAKE3 `docs-sync` 全链路门禁。
+//! Full-stack monorepo integration tests for the frontend (`FE-01..FE-07`), LSP subprocess, and BLAKE3 `docs-sync`.
 //!
-//! 覆盖验证五大核心闭环：
-//! 1. > 500 组畸形 UTF-8 / 中文注释 / `///` Trivia 破损输入 0-panic `rowan` CST 字节级无损往返 + `pretty::RcDoc` 幂等排版；
-//! 2. 双模式 `{ ... }` 主风格 ↔ `:` 2 空格缩进兼容风格同构降级；
-//! 3. 3 方 `u8` 与 4 方 `u16` Wall-2 `GFC1 v2` 在活体 `rustc --edition 2024 -C opt-level=3 -D warnings` 实测压缩（`8750 bps` / `7500 bps`）；
-//! 4. 真实 `giftc lsp` 子进程 stdio `Content-Length` 帧流（`initialize` / `didOpen` / `textDocument/inlayHint` / `hover` / `formatting` / `didChange` / `shutdown` / `exit`）；
-//! 5. 真实 `giftc docs-sync --verify-ssot` 在唯一单仓全绿，并在任意 Spec / Lean / Rust 篡改后通过 `blake3` 硬拦截输出 `OUT_OF_SYNC`。
+//! Covers five end-to-end checks:
+//! 1. > 500 malformed UTF-8 / CJK comment / `///` trivia inputs with zero-panic `rowan` CST lossless round-trip and idempotent `pretty::RcDoc` formatting;
+//! 2. Dual-mode `{ ... }` primary syntax <-> `:` 2-space indentation compatibility lowering;
+//! 3. 3-party `u8` and 4-party `u16` Wall-2 `GFC1 v2` compression verified under live `rustc --edition 2024 -C opt-level=3 -D warnings` (`8750 bps` / `7500 bps`);
+//! 4. Live `giftc lsp` subprocess stdio `Content-Length` framing (`initialize` / `didOpen` / `textDocument/inlayHint` / `hover` / `formatting` / `didChange` / `shutdown` / `exit`);
+//! 5. Live `giftc docs-sync --verify-ssot` passing on the monorepo and reporting `OUT_OF_SYNC` via `blake3` upon any Spec / Lean / Rust modification.
 
 use std::fs;
 use std::io::{BufReader, BufWriter, Write};
@@ -58,7 +58,7 @@ fn gate64_1_520_malformed_utf8_rowan_cst_zero_panic_and_pretty_idempotent() {
     base_seed.push_str("fn rule(x: Int) -> Int { x + 1 }\n@bad\n((unclosed { \"中文\\n\"");
 
     let mut checked = 0usize;
-    // 取所有有效 UTF-8 字符边界前缀，确保对真实切片输入 0-panic
+    // Collect all valid UTF-8 char-boundary prefixes to verify zero-panic handling on arbitrary slices.
     for (idx, _) in base_seed.char_indices() {
         let slice = &base_seed[..idx];
         let lex_out = lex_v27(slice);
@@ -66,7 +66,7 @@ fn gate64_1_520_malformed_utf8_rowan_cst_zero_panic_and_pretty_idempotent() {
         checked += 1;
     }
 
-    // 补充额外 ~320 组组合畸形突变（孤立大括号/中文混插/@/tab/未闭合引号）使总用例 > 520
+    // Add ~320 combinatorial malformed mutations (stray braces, CJK inserts, `@`, tabs, unclosed quotes) to exceed 520 cases.
     let mut suffix_cases = Vec::new();
     let fragments = [
         "unit Vault { ",
@@ -93,7 +93,7 @@ fn gate64_1_520_malformed_utf8_rowan_cst_zero_panic_and_pretty_idempotent() {
     }
     assert!(checked >= 520, "expected >= 520 CST cases, ran {checked}");
 
-    // 验证 P-1 规范格式化严格幂等 fmt(fmt(x)) == fmt(x) 且保留中文文档注释
+    // Verify canonical P-1 formatting is strictly idempotent (`fmt(fmt(x)) == fmt(x)`) and preserves CJK doc comments.
     let clean = "/// 托管合约\nunit Vault {\n  buyer: Int\n}\ndecide main() -> Int {\n  1\n}\n";
     let once = format_source(clean);
     let twice = format_source(&once);
@@ -131,7 +131,7 @@ decide main() -> Int {
     assert!(report.hir_fns >= 1);
     assert!(report.wall2_tag.starts_with("GFC1-V2-P1:"));
 
-    // 活体 rustc --edition 2024 -C opt-level=3 -D warnings 验证 3 方 u8 压缩
+    // Verify 3-party `u8` bit-width compression under live `rustc --edition 2024 -C opt-level=3 -D warnings`.
     let r3 = verify_bitwidth_layout_live_rustc(
         "Escrow3 {\n  buyer = 100\n  seller = 100\n  fee = 55\n  always buyer >= 0 && seller >= 0 && fee >= 0\n  keep buyer + seller + fee <= 255\n  pay(amt) when 0 < amt <= buyer {\n    buyer -= amt\n    seller += amt\n  }\n}",
     )
@@ -145,7 +145,7 @@ decide main() -> Int {
         r3.field_types
     );
 
-    // 活体 rustc --edition 2024 -C opt-level=3 -D warnings 验证 4 方 u16 压缩
+    // Verify 4-party `u16` bit-width compression under live `rustc --edition 2024 -C opt-level=3 -D warnings`.
     let r4 = verify_bitwidth_layout_live_rustc(
         "Clearing4 {\n  p1 = 1000\n  p2 = 1000\n  p3 = 1000\n  reserve = 10000\n  always p1 >= 0 && p2 >= 0 && p3 >= 0 && reserve >= 0\n  keep p1 + p2 + p3 + reserve <= 65535\n  clear(amt) when 0 < amt <= p1 {\n    p1 -= amt\n    p2 += amt\n  }\n}",
     )
@@ -251,7 +251,7 @@ fn gate64_4_live_docs_sync_verify_ssot_and_blake3_out_of_sync_detection() {
     assert!(table.contains("O_4"));
     assert!(table.contains("SPEC-M5"));
 
-    // 独立隔离临时单仓：验证篡改任意 Spec/Lean/Rust 必定触发 OUT_OF_SYNC
+    // Isolated temporary monorepo copy: verify tampering with any Spec/Lean/Rust file triggers `OUT_OF_SYNC`.
     let tmp = make_temp_dir("docs_sync_tamper");
     fs::create_dir_all(tmp.join("docs/spec")).unwrap();
     fs::create_dir_all(tmp.join("docs/adr")).unwrap();

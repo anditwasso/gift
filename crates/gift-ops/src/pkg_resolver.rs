@@ -1,30 +1,31 @@
 // @spec(SPEC-M3)
 #![forbid(unsafe_code)]
 
-//! E-08 包管理器：`SemVer` / `VersionReq`、PubGrub 确定性依赖求解器、
-//! `gift.lock` v2 规范化锁文件与零 RCE 构建期静态能力预算沙箱。
+//! Gift package manager: `SemVer` / `VersionReq`, deterministic PubGrub dependency solver,
+//! canonical `gift.lock` v2 lockfiles, and a zero-RCE build-time static capability sandbox.
 //!
-//! ## `sota-wheels` 特性下与 `pubgrub` crate 的协议对齐桥接接口
+//! ## Protocol-Aligned Bridge to `pubgrub` Under `sota-wheels`
 //!
-//! 本模块在零外部求解器依赖模式下提供确定性纯 Rust 求解核心，同时保持与
-//! `sota-wheels` 特性启用时 `pubgrub` crate 的 1:1 协议对齐桥接边界：
-//! - **`PackageRegistry` ↔ `pubgrub::DependencyProvider`**:
-//!   - 包名类型 `P = String`，版本类型 `V = SemVer`，版本集合 `VS = pubgrub::Ranges<SemVer>`；
-//!   - `PackageRegistry::get_manifest` 与 `PackageManifest::dependencies` 直接映射至
-//!     `DependencyProvider::get_dependencies(package, version)`；
-//!   - `SelectionStrategy`（`HighestCompatible` / `MinimalVersionSelection`）映射至
-//!     `DependencyProvider::choose_version` 与 `prioritize` 策略。
-//! - **`VersionReq` / `VersionBound` ↔ `pubgrub::Ranges<SemVer>`**:
-//!   - `VersionBound::{Unbounded, Included, Excluded}` 与 `std::ops::Bound<SemVer>` 同构；
-//!   - `VersionReq::intersect` / `matches` / `is_empty` 与 `Ranges::intersection` /
-//!     `contains` / `is_empty` 语义一致，可通过 `bound_range()` 直接桥接区间构造。
-//! - **`ConflictClause` ↔ `pubgrub::Incompatibility` / Derivation Tree**:
-//!   - 冲突学习子句按 `BTreeMap<String, SemVer>` 规范去重，对应 `pubgrub` 冲突推导树中的
-//!     不可兼容项（`Incompatibility`）并输出稳定诊断码 `E-PKG-CONFLICT`。
-//! - **`PubGrubResolver::resolve` ↔ `pubgrub::resolve` + Gift 隔离不变量**:
-//!   - 在 `sota-wheels` 桥接路径下委托 `pubgrub::resolve` 执行 CDCL/PubGrub 求解，
-//!     并继续由 `ResolutionPolicy::allow_major_split` 与 `audit_diamond_isolation`
-//!     强制执行 Gift 菱形依赖主版本命名空间隔离审计。
+//! This module provides a deterministic pure-Rust solver with zero external solver dependencies
+//! while preserving a 1:1 protocol-aligned bridge boundary with the `pubgrub` crate when the
+//! `sota-wheels` feature is enabled:
+//! - **`PackageRegistry` <-> `pubgrub::DependencyProvider`**:
+//!   - Package type `P = String`, version type `V = SemVer`, version set `VS = pubgrub::Ranges<SemVer>`.
+//!   - `PackageRegistry::get_manifest` and `PackageManifest::dependencies` map directly to
+//!     `DependencyProvider::get_dependencies(package, version)`.
+//!   - `SelectionStrategy` (`HighestCompatible` / `MinimalVersionSelection`) maps to
+//!     `DependencyProvider::choose_version` and `prioritize`.
+//! - **`VersionReq` / `VersionBound` <-> `pubgrub::Ranges<SemVer>`**:
+//!   - `VersionBound::{Unbounded, Included, Excluded}` is isomorphic to `std::ops::Bound<SemVer>`.
+//!   - `VersionReq::intersect` / `matches` / `is_empty` match `Ranges::intersection` /
+//!     `contains` / `is_empty` and bridge directly via `bound_range()`.
+//! - **`ConflictClause` <-> `pubgrub::Incompatibility` / Derivation Tree**:
+//!   - Learned conflict clauses are canonically deduplicated by `BTreeMap<String, SemVer>`,
+//!     corresponding to `pubgrub` incompatibilities and emitting stable diagnostic `E-PKG-CONFLICT`.
+//! - **`PubGrubResolver::resolve` <-> `pubgrub::resolve` + Gift isolation invariants**:
+//!   - Under `sota-wheels`, CDCL/PubGrub solving delegates to `pubgrub::resolve` while
+//!     `ResolutionPolicy::allow_major_split` and `audit_diamond_isolation` continue to enforce
+//!     major-version namespace isolation for diamond dependencies.
 
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -32,16 +33,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
 
-/// `gift.lock` v2 协议版本号。
+/// Protocol version number for `gift.lock` v2.
 pub const GIFT_LOCK_V2_VERSION: u32 = 2;
 
-/// 域分离 BLAKE3 前缀常量。
+/// Domain-separated BLAKE3 prefix constants.
 pub const LOCK_DIGEST_DOMAIN: &[u8] = b"gift.lock.v2.canonical\0";
 pub const TREE_DIGEST_DOMAIN: &[u8] = b"gift.pkg.tree.v1\0";
 pub const GFI1_DIGEST_DOMAIN: &[u8] = b"gift.pkg.gfi1.v1\0";
 pub const BUDGET_DIGEST_DOMAIN: &[u8] = b"gift.pkg.budget.v1\0";
 
-/// 统一诊断码常量。
+/// Unified diagnostic code constants.
 pub const ERR_PKG_SEMVER: &str = "E-PKG-SEMVER";
 pub const ERR_PKG_REQ: &str = "E-PKG-REQ";
 pub const ERR_PKG_CONFLICT: &str = "E-PKG-CONFLICT";
@@ -52,7 +53,7 @@ pub const ERR_LOCK_DRIFT: &str = "E-LOCK-DRIFT";
 pub const ERR_LOCK_BUDGET_DRIFT: &str = "E-LOCK-BUDGET-DRIFT";
 pub const ERR_PKG_RCE_FORBIDDEN: &str = "E-PKG-RCE-FORBIDDEN";
 
-/// 包管理器与构建沙箱统一错误类型（fail-closed）。
+/// Unified fail-closed error type for the package manager and build sandbox.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PkgError {
     InvalidSemVer {
@@ -101,7 +102,7 @@ pub enum PkgError {
 }
 
 impl PkgError {
-    /// 返回稳定的诊断错误码。
+    /// Returns the stable diagnostic error code.
     pub fn code(&self) -> &str {
         match self {
             Self::InvalidSemVer { .. } => ERR_PKG_SEMVER,
@@ -183,10 +184,10 @@ impl fmt::Display for PkgError {
 impl std::error::Error for PkgError {}
 
 // ============================================================================
-// 1. SemVer 与 VersionReq 语义化版本解析与区间求交
+// 1. `SemVer` and `VersionReq` parsing and interval intersection.
 // ============================================================================
 
-/// 严格 SemVer 2.0 语义化版本号（构建元数据不参与比较，解析时校验并剥离）。
+/// Strict SemVer 2.0 version number (build metadata is validated and stripped during parsing and excluded from ordering).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SemVer {
     pub major: u64,
@@ -214,7 +215,7 @@ impl SemVer {
         }
     }
 
-    /// 按 SemVer 2.0 规则解析版本字符串 `MAJOR.MINOR.PATCH[-PRE][+BUILD]`。
+    /// Parses a version string `MAJOR.MINOR.PATCH[-PRE][+BUILD]` per SemVer 2.0 rules.
     pub fn parse(input: &str) -> Result<Self, PkgError> {
         let trimmed = input.trim();
         if trimmed.is_empty() {
@@ -421,7 +422,7 @@ impl FromStr for SemVer {
     }
 }
 
-/// 版本区间边界。
+/// Version interval bound.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VersionBound {
     Unbounded,
@@ -429,7 +430,7 @@ pub enum VersionBound {
     Excluded(SemVer),
 }
 
-/// 语义化版本约束区间（支持解析、匹配与确定性区间求交）。
+/// Semantic version constraint interval supporting parsing, matching, and deterministic intersection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VersionReq {
     pub lower: VersionBound,
@@ -437,7 +438,7 @@ pub struct VersionReq {
 }
 
 impl VersionReq {
-    /// 匹配任意版本（`(-inf, +inf)`）。
+    /// Matches any version (`(-inf, +inf)`).
     pub const fn any() -> Self {
         Self {
             lower: VersionBound::Unbounded,
@@ -445,7 +446,7 @@ impl VersionReq {
         }
     }
 
-    /// 构造空区间（不匹配任何版本）。
+    /// Constructs an empty interval matching no version.
     pub fn empty() -> Self {
         Self {
             lower: VersionBound::Excluded(SemVer::new(0, 0, 0)),
@@ -453,7 +454,7 @@ impl VersionReq {
         }
     }
 
-    /// 精确匹配单一版本。
+    /// Matches a single exact version.
     pub fn exact(version: SemVer) -> Self {
         Self {
             lower: VersionBound::Included(version.clone()),
@@ -461,12 +462,12 @@ impl VersionReq {
         }
     }
 
-    /// 直接通过上下界构造区间。
+    /// Constructs an interval directly from lower and upper bounds.
     pub const fn range(lower: VersionBound, upper: VersionBound) -> Self {
         Self { lower, upper }
     }
 
-    /// 解析逗号分隔的复合版本约束，如 `^1.2.0`、`~1.4`、`>=1.0.0, <2.0.0`、`=1.2.3`、`*`。
+    /// Parses comma-separated version constraints such as `^1.2.0`, `~1.4`, `>=1.0.0, <2.0.0`, `=1.2.3`, or `*`.
     pub fn parse(input: &str) -> Result<Self, PkgError> {
         let trimmed = input.trim();
         if trimmed.is_empty() {
@@ -490,7 +491,7 @@ impl VersionReq {
         Ok(acc)
     }
 
-    /// 判断区间是否为空。
+    /// Returns whether the interval is empty.
     pub fn is_empty(&self) -> bool {
         match (&self.lower, &self.upper) {
             (VersionBound::Included(l), VersionBound::Included(u)) => l > u,
@@ -501,7 +502,7 @@ impl VersionReq {
         }
     }
 
-    /// 判断给定版本是否落入当前约束区间。
+    /// Returns whether the given version falls within this constraint interval.
     pub fn matches(&self, version: &SemVer) -> bool {
         if self.is_empty() {
             return false;
@@ -519,7 +520,7 @@ impl VersionReq {
         lower_ok && upper_ok
     }
 
-    /// 精确区间求交：`self ∩ other`。
+    /// Exact interval intersection: `self ∩ other`.
     pub fn intersect(&self, other: &Self) -> Self {
         if self.is_empty() || other.is_empty() {
             return Self::empty();
@@ -534,7 +535,7 @@ impl VersionReq {
         }
     }
 
-    /// 判断 `self` 是否为 `other` 的子集。
+    /// Returns whether `self` is a subset of `other`.
     pub fn is_subset_of(&self, other: &Self) -> bool {
         if self.is_empty() {
             return true;
@@ -542,8 +543,8 @@ impl VersionReq {
         self.intersect(other) == *self
     }
 
-    /// 转换为可用于 `BTreeMap::range` O(log N) 区间检索与 `pubgrub::Ranges` 桥接的边界对。
-    /// 调用方须保证 `!self.is_empty()`。
+    /// Converts to a bound pair usable for O(log N) `BTreeMap::range` queries and `pubgrub::Ranges` bridging.
+    /// Callers must ensure `!self.is_empty()`.
     fn bound_range(&self) -> (std::ops::Bound<&SemVer>, std::ops::Bound<&SemVer>) {
         let lo = match &self.lower {
             VersionBound::Unbounded => std::ops::Bound::Unbounded,
@@ -764,23 +765,23 @@ impl FromStr for VersionReq {
 }
 
 // ============================================================================
-// 2. PubGrubResolver：带冲突子句回溯的确定性依赖求解与菱形依赖隔离检查
+// 2. `PubGrubResolver`: deterministic dependency resolution with conflict-clause backtracking and diamond isolation.
 // ============================================================================
 
-/// 版本选择策略。
+/// Version selection strategy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SelectionStrategy {
-    /// 选择满足约束的最高兼容版本（确定性降序）。
+    /// Selects the highest compatible version satisfying constraints (deterministic descending order).
     HighestCompatible,
-    /// 最小版本选择（MVS，确定性升序）。
+    /// Minimal Version Selection (MVS, deterministic ascending order).
     MinimalVersionSelection,
 }
 
-/// 依赖求解与菱形隔离策略。
+/// Dependency resolution and diamond-isolation policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResolutionPolicy {
     pub strategy: SelectionStrategy,
-    /// 显式授权允许按主版本隔离共存的包名白名单（默认空：严格单版本）。
+    /// Explicit allowlist of package names permitted to coexist across major versions (empty by default: strict single-version).
     pub allow_major_split: BTreeSet<String>,
 }
 
@@ -793,7 +794,7 @@ impl Default for ResolutionPolicy {
     }
 }
 
-/// 注册表中的单个包版本清单。
+/// Manifest for a single package version in the registry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackageManifest {
     pub name: String,
@@ -805,7 +806,7 @@ pub struct PackageManifest {
 }
 
 impl PackageManifest {
-    /// 便捷构造函数（基于包名与版本生成确定性默认摘要，测试或离线场景可覆写）。
+    /// Convenience constructor generating deterministic default digests from package name and version (overridable for tests or offline workflows).
     pub fn new(
         name: impl Into<String>,
         version: SemVer,
@@ -824,7 +825,7 @@ impl PackageManifest {
     }
 }
 
-/// 离线确定性包注册表（全部使用 `BTreeMap` 保证遍历顺序绝对确定）。
+/// Offline deterministic package registry backed exclusively by `BTreeMap` for strictly deterministic iteration.
 #[derive(Debug, Clone, Default)]
 pub struct PackageRegistry {
     packages: BTreeMap<String, BTreeMap<SemVer, PackageManifest>>,
@@ -858,7 +859,7 @@ impl PackageRegistry {
     }
 }
 
-/// PubGrub 冲突学习子句（记录不可同时成立的 `(slot -> version)` 赋值集合）。
+/// PubGrub learned conflict clause recording an incompatible set of `(slot -> version)` assignments.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConflictClause {
     pub id: usize,
@@ -866,18 +867,18 @@ pub struct ConflictClause {
     pub reason: String,
 }
 
-/// 求解图中的已选定包节点。
+/// A selected package node in the resolved dependency graph.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResolvedNode {
     pub name: String,
     pub version: SemVer,
-    /// 命名空间隔离标识（`pkg_<sanitized_name>_v<major>`），保证主版本拆分零孤儿冲突。
+    /// Namespace isolation identifier (`pkg_<sanitized_name>_v<major>`) preventing orphan conflicts across major-version splits.
     pub namespace_id: String,
-    /// 直接依赖映射（依赖包名 -> 解析到的目标版本）。
+    /// Direct dependency map (dependency package name -> resolved target version).
     pub resolved_deps: BTreeMap<String, SemVer>,
 }
 
-/// 菱形依赖节点审计记录。
+/// Audit record for a diamond-dependency node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiamondEntry {
     pub package: String,
@@ -887,28 +888,28 @@ pub struct DiamondEntry {
     pub major_split_applied: bool,
 }
 
-/// 菱形依赖隔离检查报告。
+/// Audit report for diamond-dependency isolation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiamondAuditReport {
     pub diamonds: Vec<DiamondEntry>,
     pub isolated_cleanly: bool,
 }
 
-/// 依赖求解完成后的确定性依赖图。
+/// Deterministic dependency graph produced by resolution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResolvedGraph {
-    /// 规范节点表，键为 `"{name}@{version}"`。
+    /// Canonical node map keyed by `"{name}@{version}"`.
     pub nodes: BTreeMap<String, ResolvedNode>,
-    /// 根依赖解析结果（依赖包名 -> 版本）。
+    /// Resolved root dependencies (package name -> version).
     pub root_resolved: BTreeMap<String, SemVer>,
-    /// 求解过程中学习的冲突回溯子句记录。
+    /// Conflict-backtracking clauses learned during resolution.
     pub learned_clauses: Vec<ConflictClause>,
-    /// 菱形依赖隔离审计报告。
+    /// Diamond-dependency isolation audit report.
     pub diamond_report: DiamondAuditReport,
 }
 
 impl ResolvedGraph {
-    /// 查询某个包名在结果图中的所有已选版本（基于 `BTreeMap::range` 前缀 O(log N + k) 检索）。
+    /// Queries all selected versions of a package in the resolved graph in O(log N + k) via `BTreeMap::range` prefix lookup.
     pub fn versions_for(&self, name: &str) -> Vec<SemVer> {
         let prefix = format!("{name}@");
         self.nodes
@@ -920,7 +921,7 @@ impl ResolvedGraph {
     }
 }
 
-/// 生成规范隔离命名空间标识：`pkg_<sanitized_name>_v<major>`。
+/// Generates the canonical isolation namespace identifier: `pkg_<sanitized_name>_v<major>`.
 pub fn canonical_namespace_id(name: &str, major: u64) -> String {
     let sanitized: String = name
         .chars()
@@ -935,7 +936,7 @@ pub fn canonical_namespace_id(name: &str, major: u64) -> String {
     format!("pkg_{sanitized}_v{major}")
 }
 
-/// 内部求解槽位：单版本模式下 `major_slot = None`；主版本隔离模式下为 `Some(major)`。
+/// Internal solver slot: `major_slot = None` in single-version mode, or `Some(major)` under major-version isolation.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct SlotKey {
     package: String,
@@ -958,7 +959,7 @@ struct Assignment {
     decision_level: usize,
 }
 
-/// PubGrub 确定性依赖求解器（支持冲突子句学习回溯与菱形依赖隔离审计）。
+/// Deterministic PubGrub dependency solver with conflict-clause learning/backtracking and diamond-isolation auditing.
 #[derive(Debug, Clone)]
 pub struct PubGrubResolver {
     policy: ResolutionPolicy,
@@ -973,7 +974,7 @@ impl PubGrubResolver {
         Self::new(ResolutionPolicy::default())
     }
 
-    /// 执行确定性依赖求解与菱形依赖隔离检查。
+    /// Executes deterministic dependency resolution and diamond-isolation verification.
     pub fn resolve(
         &self,
         registry: &PackageRegistry,
@@ -997,7 +998,7 @@ impl PubGrubResolver {
         }
     }
 
-    /// 独立审计已求解图的菱形依赖隔离性与命名空间唯一性。
+    /// Independently audits a resolved graph for diamond-dependency isolation and namespace uniqueness.
     pub fn audit_diamond_isolation(
         &self,
         graph: &ResolvedGraph,
@@ -1135,7 +1136,7 @@ impl PubGrubResolver {
         let mut next_clause_id: usize = 1;
 
         loop {
-            // 1. 从根依赖与当前已赋值节点收集所有活跃约束：slot -> BTreeMap<source_slot_opt, req>
+            // 1. Collect all active constraints from root dependencies and assigned nodes: `slot -> BTreeMap<source_slot_opt, req>`.
             let mut active_reqs: BTreeMap<SlotKey, BTreeMap<Option<SlotKey>, VersionReq>> =
                 BTreeMap::new();
 
@@ -1159,7 +1160,7 @@ impl PubGrubResolver {
                 }
             }
 
-            // 2. 单位传播一致性检查：检测已赋值节点是否与新引入约束冲突（O(log A) 槽位索引查询）
+            // 2. Unit-propagation consistency check: detect conflicts between assigned nodes and newly introduced constraints (O(log A) slot lookup).
             let mut conflict_found: Option<(BTreeMap<String, SemVer>, String)> = None;
             'check_assigned: for assigned in &assignments {
                 if let Some(reqs) = active_reqs.get(&assigned.slot) {
@@ -1231,7 +1232,7 @@ impl PubGrubResolver {
                 continue;
             }
 
-            // 3. 收集所有尚未赋值的活跃槽位并计算候选集（最少候选优先 + 字典序确定性破平）
+            // 3. Collect all unassigned active slots and compute candidate sets (fewest candidates first, lexicographical tie-break).
             let mut undecided: Vec<(
                 usize,
                 SlotKey,
@@ -1312,7 +1313,7 @@ impl PubGrubResolver {
                 continue;
             }
 
-            // 4. 候选集为空：从活跃依赖来源与阻断子句构造学习子句并回溯（全部 O(log N) 索引查询）
+            // 4. Empty candidate set: synthesize a learned conflict clause from active dependency sources and blocking clauses, then backtrack (O(log N) lookups).
             let mut forbidden: BTreeMap<String, SemVer> = BTreeMap::new();
             if let Some(reqs) = active_reqs.get(&target_slot) {
                 for src_slot in reqs.keys().flatten() {
@@ -1372,7 +1373,7 @@ impl PubGrubResolver {
             }
         }
 
-        // 5. 构建最终确定性 ResolvedGraph（直接复用已维护的 assigned_by_slot 索引）
+        // 5. Build the final deterministic `ResolvedGraph` reusing the maintained `assigned_by_slot` index.
         let mut root_resolved = BTreeMap::new();
         for (dep_name, req) in root_deps {
             let slot = self.slot_for_req(registry, dep_name, req, enable_major_split);
@@ -1512,10 +1513,10 @@ fn backjump(
 }
 
 // ============================================================================
-// 3. GiftLockV2：`gift.lock` v2 确定性规范化序列化/反序列化与摘要锁定校验
+// 3. `GiftLockV2`: deterministic canonical `gift.lock` v2 serialization, deserialization, and digest lock verification.
 // ============================================================================
 
-/// 计算带域分离前缀的 BLAKE3 十六进制摘要。
+/// Computes a hex-encoded BLAKE3 digest with a domain-separation prefix.
 pub fn compute_domain_blake3(domain: &[u8], payload: &[u8]) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(domain);
@@ -1523,7 +1524,7 @@ pub fn compute_domain_blake3(domain: &[u8], payload: &[u8]) -> String {
     hasher.finalize().to_hex().to_string()
 }
 
-/// 计算源码树确定性 POSIX 规范 BLAKE3 摘要（按相对路径字典序聚合）。
+/// Computes a deterministic POSIX-canonical BLAKE3 digest over a source tree aggregated in lexicographical path order.
 pub fn compute_source_tree_blake3(files: &BTreeMap<String, Vec<u8>>) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(TREE_DIGEST_DOMAIN);
@@ -1536,7 +1537,7 @@ pub fn compute_source_tree_blake3(files: &BTreeMap<String, Vec<u8>>) -> String {
     hasher.finalize().to_hex().to_string()
 }
 
-/// 计算包能力区域与允许效应集合的确定性 BLAKE3 摘要。
+/// Computes a deterministic BLAKE3 digest over a package capability zone and permitted effect set.
 pub fn compute_effect_budget_blake3(
     zone: CapabilityZone,
     allowed_effects: &BTreeSet<String>,
@@ -1556,7 +1557,7 @@ fn is_valid_blake3_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// 锁定的单个包条目（包含源码树、接口与能力预算三元组 BLAKE3 摘要）。
+/// Locked package entry containing the BLAKE3 digest triple (source tree, interface, and capability budget).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LockedPackage {
     pub name: String,
@@ -1574,7 +1575,7 @@ impl LockedPackage {
     }
 }
 
-/// 用于验证锁文件漂移的实时包摘要快照。
+/// Live package digest snapshot used to detect lockfile drift.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackageDigestSnapshot {
     pub source_tree_blake3: String,
@@ -1582,7 +1583,7 @@ pub struct PackageDigestSnapshot {
     pub effect_budget_blake3: String,
 }
 
-/// `gift.lock` v2 确定性规范化锁文件。
+/// Deterministic canonical `gift.lock` v2 lockfile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GiftLockV2 {
     pub version: u32,
@@ -1592,7 +1593,7 @@ pub struct GiftLockV2 {
 }
 
 impl GiftLockV2 {
-    /// 构建 `gift.lock` v2 并自动按字典序规范排列与计算整体完整性摘要。
+    /// Builds a `gift.lock` v2 lockfile in canonical lexicographical order and computes its overall integrity digest.
     pub fn new(sysroot_blake3: impl Into<String>, packages: Vec<LockedPackage>) -> Self {
         let mut map = BTreeMap::new();
         for pkg in packages {
@@ -1608,7 +1609,7 @@ impl GiftLockV2 {
         lock
     }
 
-    /// 从已求解依赖图与包注册表直接构建 `gift.lock` v2。
+    /// Constructs a `gift.lock` v2 lockfile directly from a resolved graph and package registry.
     pub fn from_resolved_graph(
         sysroot_blake3: impl Into<String>,
         graph: &ResolvedGraph,
@@ -1650,7 +1651,7 @@ impl GiftLockV2 {
         Self::new(sysroot_blake3, locked)
     }
 
-    /// 计算规范化载荷的域分离 BLAKE3 完整性摘要（不含 `lockfile_blake3` 字段自身）。
+    /// Computes the domain-separated BLAKE3 integrity digest over the canonical payload (excluding `lockfile_blake3` itself).
     pub fn compute_lockfile_blake3(&self) -> String {
         let body = self.canonical_body();
         compute_domain_blake3(LOCK_DIGEST_DOMAIN, body.as_bytes())
@@ -1693,7 +1694,7 @@ impl GiftLockV2 {
         out
     }
 
-    /// 序列化为确定性规范化 `gift.lock` v2 文本。
+    /// Serializes into deterministic canonical `gift.lock` v2 text.
     pub fn to_canonical_string(&self) -> String {
         let mut out = String::from("# gift.lock v2 - canonical deterministic lockfile\n");
         out.push_str(&format!("version = {}\n", self.version));
@@ -1735,7 +1736,7 @@ impl GiftLockV2 {
         out
     }
 
-    /// 严格反序列化 `gift.lock` v2 并执行版本与完整性摘要校验。
+    /// Strictly deserializes `gift.lock` v2 and validates its protocol version and integrity digest.
     pub fn from_canonical_str(input: &str) -> Result<Self, PkgError> {
         let mut version: Option<u32> = None;
         let mut sysroot_blake3: Option<String> = None;
@@ -1926,7 +1927,7 @@ impl GiftLockV2 {
         Ok(lock)
     }
 
-    /// 校验锁文件协议版本、摘要格式合法性与整体 `lockfile_blake3` 完整性。
+    /// Verifies lockfile protocol version, digest formatting, and overall `lockfile_blake3` integrity.
     pub fn verify_integrity(&self) -> Result<(), PkgError> {
         if self.version != GIFT_LOCK_V2_VERSION {
             return Err(PkgError::LockfileVersionUnsupported {
@@ -1984,7 +1985,7 @@ impl GiftLockV2 {
         Ok(())
     }
 
-    /// 校验工作区中各包实时三元组摘要是否与 `gift.lock` v2 精确一致（fail-closed）。
+    /// Verifies that live digest triples for all workspace packages exactly match `gift.lock` v2 (fail-closed).
     pub fn verify_package_digests(
         &self,
         actual_snapshots: &BTreeMap<String, PackageDigestSnapshot>,
@@ -2111,10 +2112,10 @@ fn parse_deps_array(raw: &str, line: usize) -> Result<BTreeMap<String, String>, 
 }
 
 // ============================================================================
-// 4. ZeroRceBuildSandbox：构建期静态能力预算审计器
+// 4. `ZeroRceBuildSandbox`: build-time static capability budget auditor.
 // ============================================================================
 
-/// 能力隔离区域等级（`ZoneA` 最严格纯核 < `ZoneB` 标准业务 < `ZoneC` 宿主边界）。
+/// Capability isolation zone tier (`ZoneA` strict pure core < `ZoneB` standard application < `ZoneC` host boundary).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum CapabilityZone {
     ZoneA,
@@ -2132,7 +2133,7 @@ impl CapabilityZone {
     }
 }
 
-/// 构建期静态能力预算契约。
+/// Build-time static capability budget contract.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildCapabilityBudget {
     pub max_zone: CapabilityZone,
@@ -2145,7 +2146,7 @@ pub struct BuildCapabilityBudget {
 }
 
 impl BuildCapabilityBudget {
-    /// 默认零 RCE 预算：禁止任意 `build.rs`、网络下载、子进程执行、过程宏与 FFI。
+    /// Default zero-RCE budget: forbids arbitrary `build.rs`, network downloads, subprocess execution, proc-macros, and FFI.
     pub fn zero_rce_default() -> Self {
         Self {
             max_zone: CapabilityZone::ZoneB,
@@ -2159,14 +2160,14 @@ impl BuildCapabilityBudget {
     }
 }
 
-/// 待审计包的构建期静态输入快照。
+/// Static build-time input snapshot for a package under audit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PackageBuildInput {
     pub package_name: String,
     pub is_root: bool,
     pub requested_zone: CapabilityZone,
     pub requested_effects: BTreeSet<String>,
-    /// 相对 POSIX 路径 -> 文本内容。
+    /// Relative POSIX path -> text contents.
     pub files: BTreeMap<String, String>,
     pub symlinks: Vec<String>,
     pub hooks: Vec<String>,
@@ -2177,7 +2178,7 @@ pub struct PackageBuildInput {
 }
 
 impl PackageBuildInput {
-    /// 构造纯净 `.gift` 包的最小审计输入。
+    /// Constructs a minimal audit input for a pure `.gift` package.
     pub fn pure_gift(package_name: impl Into<String>, files: BTreeMap<String, String>) -> Self {
         Self {
             package_name: package_name.into(),
@@ -2195,7 +2196,7 @@ impl PackageBuildInput {
     }
 }
 
-/// 零 RCE 构建沙箱违规类别。
+/// Violation category for the zero-RCE build sandbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RceViolationKind {
     BuildScriptForbidden,
@@ -2211,7 +2212,7 @@ pub enum RceViolationKind {
     PathTraversalForbidden,
 }
 
-/// 单条 `E-PKG-RCE-FORBIDDEN` 静态审计违规诊断。
+/// Single `E-PKG-RCE-FORBIDDEN` static audit violation diagnostic.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RceViolation {
     pub code: String,
@@ -2221,7 +2222,7 @@ pub struct RceViolation {
     pub location: Option<String>,
 }
 
-/// 零 RCE 构建沙箱审计通过报告。
+/// Pass report from the zero-RCE build sandbox audit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SandboxAuditReport {
     pub package: String,
@@ -2230,11 +2231,11 @@ pub struct SandboxAuditReport {
     pub effective_budget_blake3: String,
 }
 
-/// 零 RCE 构建期静态能力预算审计器。
+/// Zero-RCE build-time static capability budget auditor.
 #[derive(Debug, Clone)]
 pub struct ZeroRceBuildSandbox {
     budget: BuildCapabilityBudget,
-    /// 禁止的非 Gift 载荷扩展名集合（O(log E) 索引检索）。
+    /// Set of forbidden non-Gift payload file extensions (O(log E) lookup).
     banned_extensions: BTreeSet<&'static str>,
 }
 
@@ -2265,7 +2266,7 @@ const SUBPROCESS_ESCAPE_TOKENS: &[&str] = &[
 ];
 
 impl ZeroRceBuildSandbox {
-    /// 使用默认零 RCE 静态能力预算初始化审计器。
+    /// Initializes the auditor with the default zero-RCE static capability budget.
     pub fn new() -> Self {
         Self {
             budget: BuildCapabilityBudget::zero_rce_default(),
@@ -2273,7 +2274,7 @@ impl ZeroRceBuildSandbox {
         }
     }
 
-    /// 使用自定义预算初始化（构建期 `build.rs`/网络/子进程/过程宏仍强制收敛为禁止）。
+    /// Initializes with a custom budget (`build.rs`, network, subprocess, and proc-macros remain forcibly forbidden).
     pub fn with_budget(mut budget: BuildCapabilityBudget) -> Self {
         budget.allow_build_scripts = false;
         budget.allow_network = false;
@@ -2289,7 +2290,7 @@ impl ZeroRceBuildSandbox {
         &self.budget
     }
 
-    /// 单调传递衰减：`B_eff(U -> V) = B_parent(U) ∩ B_declared(U -> V)`，杜绝传递提权。
+    /// Monotone transitive attenuation: `B_eff(U -> V) = B_parent(U) ∩ B_declared(U -> V)`, preventing transitive privilege escalation.
     pub fn attenuate(
         &self,
         edge_zone: CapabilityZone,
@@ -2315,7 +2316,7 @@ impl ZeroRceBuildSandbox {
         }
     }
 
-    /// 对目标包执行构建期零 RCE 与静态能力预算全量审计（fail-closed）。
+    /// Runs a full fail-closed zero-RCE and static capability budget audit on the target package.
     pub fn audit(&self, input: &PackageBuildInput) -> Result<SandboxAuditReport, PkgError> {
         let mut violations = Vec::new();
         let pkg = &input.package_name;
@@ -2333,7 +2334,7 @@ impl ZeroRceBuildSandbox {
             });
         };
 
-        // 1. 符号链接禁止
+        // 1. Symlinks forbidden.
         for link in &input.symlinks {
             push_violation(
                 &mut violations,
@@ -2343,7 +2344,7 @@ impl ZeroRceBuildSandbox {
             );
         }
 
-        // 2. 安装/预构建钩子禁止
+        // 2. Install/prebuild hooks forbidden.
         for hook in &input.hooks {
             push_violation(
                 &mut violations,
@@ -2353,7 +2354,7 @@ impl ZeroRceBuildSandbox {
             );
         }
 
-        // 3. 过程宏禁止
+        // 3. Proc-macros forbidden.
         if input.uses_proc_macro && !self.budget.allow_proc_macro {
             push_violation(
                 &mut violations,
@@ -2363,7 +2364,7 @@ impl ZeroRceBuildSandbox {
             );
         }
 
-        // 4. 显式网络下载请求禁止
+        // 4. Explicit network download requests forbidden.
         if !self.budget.allow_network {
             for url in &input.requested_network_urls {
                 push_violation(
@@ -2375,7 +2376,7 @@ impl ZeroRceBuildSandbox {
             }
         }
 
-        // 5. 显式子进程执行请求禁止
+        // 5. Explicit subprocess execution requests forbidden.
         if !self.budget.allow_subprocess {
             for cmd in &input.requested_subprocesses {
                 push_violation(
@@ -2387,7 +2388,7 @@ impl ZeroRceBuildSandbox {
             }
         }
 
-        // 6. 传递依赖 FFI 禁止
+        // 6. Transitive dependency FFI forbidden.
         if input.uses_ffi && (!input.is_root || !self.budget.allow_ffi) {
             push_violation(
                 &mut violations,
@@ -2397,7 +2398,7 @@ impl ZeroRceBuildSandbox {
             );
         }
 
-        // 7. 区域等级与效应预算检查
+        // 7. Zone tier and effect budget checks.
         if input.requested_zone > self.budget.max_zone {
             push_violation(
                 &mut violations,
@@ -2422,7 +2423,7 @@ impl ZeroRceBuildSandbox {
             }
         }
 
-        // 8. 归档路径安全、build.rs、非 Gift 载荷与静态源码逃逸扫描
+        // 8. Archive path safety, `build.rs`, non-Gift payloads, and static source escape scan.
         for (rel_path, content) in &input.files {
             if rel_path.starts_with('/')
                 || rel_path.starts_with('\\')
@@ -2520,7 +2521,7 @@ impl Default for ZeroRceBuildSandbox {
 }
 
 // ============================================================================
-// 5. 单元测试
+// 5. Unit tests.
 // ============================================================================
 
 #[cfg(test)]
@@ -2562,7 +2563,7 @@ mod tests {
     #[test]
     fn pubgrub_backtracks_on_conflict_clause_and_finds_solution() {
         let mut reg = PackageRegistry::new();
-        // A 2.0.0 依赖 B ^2.0.0；A 1.0.0 依赖 B ^1.0.0
+        // A 2.0.0 depends on B ^2.0.0; A 1.0.0 depends on B ^1.0.0.
         reg.add_package(PackageManifest::new(
             "alpha",
             SemVer::new(2, 0, 0),
@@ -2573,7 +2574,7 @@ mod tests {
             SemVer::new(1, 0, 0),
             deps(&[("beta", "^1.0.0")]),
         ));
-        // C 1.0.0 与 1.1.0 均依赖 B ^1.0.0
+        // Both C 1.0.0 and 1.1.0 depend on B ^1.0.0.
         reg.add_package(PackageManifest::new(
             "gamma",
             SemVer::new(1, 0, 0),
@@ -2622,7 +2623,7 @@ mod tests {
     #[test]
     fn diamond_dependency_converges_and_major_split_isolates_namespaces() {
         let mut reg = PackageRegistry::new();
-        // 1. 收敛菱形依赖：left -> core ^1.0, right -> core ^1.2 => 统一收敛到 core 1.2.0
+        // 1. Convergent diamond: left -> core ^1.0, right -> core ^1.2 => converges to core 1.2.0.
         reg.add_package(PackageManifest::new(
             "left",
             SemVer::new(1, 0, 0),
@@ -2646,7 +2647,7 @@ mod tests {
         assert_eq!(converged.diamond_report.diamonds.len(), 1);
         assert!(!converged.diamond_report.diamonds[0].major_split_applied);
 
-        // 2. 跨主版本菱形依赖：right_v2 -> core ^2.0，授权 allow_major_split 后按命名空间隔离
+        // 2. Cross-major diamond: right_v2 -> core ^2.0, isolated by namespace when `allow_major_split` is granted.
         reg.add_package(PackageManifest::new(
             "right_v2",
             SemVer::new(1, 0, 0),
@@ -2708,23 +2709,23 @@ mod tests {
             dependencies: BTreeMap::new(),
         };
 
-        // 插入顺序无关的规范化一致性
+        // Insertion-order-independent canonical consistency.
         let lock_ab = GiftLockV2::new(sysroot.clone(), vec![pkg_a.clone(), pkg_b.clone()]);
         let lock_ba = GiftLockV2::new(sysroot, vec![pkg_b, pkg_a]);
         assert_eq!(lock_ab.to_canonical_string(), lock_ba.to_canonical_string());
         assert_eq!(lock_ab.lockfile_blake3, lock_ba.lockfile_blake3);
 
-        // 序列化 -> 反序列化往返校验
+        // Serialize -> deserialize round-trip check.
         let serialized = lock_ab.to_canonical_string();
         let parsed = GiftLockV2::from_canonical_str(&serialized).expect("roundtrip parse");
         assert_eq!(parsed, lock_ab);
 
-        // 篡改 lockfile 内容必须触发完整性失败
+        // Tampering with lockfile content must trigger an integrity failure.
         let tampered = serialized.replace("2.1.0", "2.1.1");
         let err = GiftLockV2::from_canonical_str(&tampered).expect_err("tampered must fail");
         assert_eq!(err.code(), ERR_LOCK_DRIFT);
 
-        // 包摘要锁定校验：正常通过 vs 预算漂移拦截
+        // Package digest lock check: valid pass vs budget-drift rejection.
         let mut snapshots = BTreeMap::new();
         snapshots.insert(
             "alpha@1.0.0".to_string(),
@@ -2758,7 +2759,7 @@ mod tests {
     fn zero_rce_sandbox_blocks_build_rs_network_and_subprocess_escapes() {
         let sandbox = ZeroRceBuildSandbox::new();
 
-        // 1. 纯净 .gift 包通过审计
+        // 1. Pure `.gift` package passes audit.
         let clean = PackageBuildInput::pure_gift(
             "pure_math",
             BTreeMap::from([(
@@ -2770,7 +2771,7 @@ mod tests {
         assert!(report.passed);
         assert!(is_valid_blake3_hex(&report.effective_budget_blake3));
 
-        // 2. 任意 build.rs 被拦截并输出 E-PKG-RCE-FORBIDDEN
+        // 2. Arbitrary `build.rs` is blocked with `E-PKG-RCE-FORBIDDEN`.
         let mut with_build_rs = clean.clone();
         with_build_rs.files.insert(
             "build.rs".to_string(),
@@ -2788,7 +2789,7 @@ mod tests {
             panic!("expected RceForbidden");
         }
 
-        // 3. 网络下载与子进程执行逃逸均被拦截
+        // 3. Network download and subprocess execution escapes are both blocked.
         let mut escape_pkg = clean.clone();
         escape_pkg
             .requested_network_urls
@@ -2815,7 +2816,7 @@ mod tests {
             panic!("expected RceForbidden");
         }
 
-        // 4. 单调衰减防止传递依赖能力提权
+        // 4. Monotone attenuation prevents transitive capability escalation.
         let mut parent_budget = BuildCapabilityBudget::zero_rce_default();
         parent_budget.allowed_effects.insert("Clock".to_string());
         let parent_sandbox = ZeroRceBuildSandbox::with_budget(parent_budget);

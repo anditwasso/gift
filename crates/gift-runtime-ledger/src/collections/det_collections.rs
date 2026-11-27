@@ -1,11 +1,11 @@
 // @spec(SPEC-M4)
-//! `no_std` / `core_m0` 零堆分配确定性集合与双缓冲 `step()` ABI 支持
+//! `no_std` / `core_m0` zero-allocation deterministic collections and double-buffered `step()` ABI.
 //!
-//! 特性：
-//! - 100% `core` 兼容（无 `alloc`、无 `std`、无 `unsafe`、无 `HashMap` 哈希随机化）
-//! - SoA（Structure of Arrays）内存布局，缓存友好且不要求 `K`/`V`/`T: Copy + Default`
-//! - 确定性插入序迭代 + 确定性无墓碑开放寻址（均摊 O(1)、最坏固定上界 N 步）
-//! - 稀疏原地 `Clone::clone_from` 与 `&State` / `&mut StepScratch` 双缓冲 ABI
+//! Properties:
+//! - 100% `core`-compatible (no `alloc`, no `std`, no `unsafe`, no `HashMap` hash randomization)
+//! - Cache-friendly Structure-of-Arrays (SoA) layout without requiring `K`/`V`/`T: Copy + Default`
+//! - Deterministic insertion-order iteration and tombstone-free open addressing (amortized O(1), worst-case bounded N steps)
+//! - Sparse in-place `Clone::clone_from` and `&State` / `&mut StepScratch` double-buffered ABI
 
 
 #![forbid(unsafe_code)]
@@ -15,11 +15,11 @@ use core::fmt;
 use core::mem;
 
 
-/// 索引表空槽标记
+/// Empty-slot sentinel for the index table.
 const EMPTY_SLOT: u32 = u32::MAX;
 
 
-/// 固定容量越界错误（`core_m0` 零 panic 契约）
+/// Fixed-capacity overflow error (`core_m0` zero-panic contract).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CapacityError {
     pub capacity: usize,
@@ -33,9 +33,9 @@ impl fmt::Display for CapacityError {
 }
 
 
-/// 确定性无随机化哈希契约（替代 `std::collections::hash_map::RandomState`）
+/// Deterministic non-randomized hashing contract (replaces `std::collections::hash_map::RandomState`).
 ///
-/// 采用固定 FNV-1a 64-bit 基址与 SplitMix64 雪崩混合，确保跨平台、跨进程 100% 确定性。
+/// Uses a fixed 64-bit FNV-1a basis with SplitMix64 finalization for 100% cross-platform determinism.
 pub trait DetKeyHash {
     fn det_hash(&self) -> u64;
 }
@@ -97,11 +97,11 @@ impl<const M: usize> DetKeyHash for [u8; M] {
 
 
 // ============================================================================
-// 1. DetIndexMap<K, V, const N: usize> (SoA + 确定性插入序 + 固定步长开放寻址)
+// 1. DetIndexMap<K, V, const N: usize> (SoA + deterministic insertion order + bounded open addressing)
 // ============================================================================
 
 
-/// 零堆分配、SoA 布局、确定性插入序的固定容量索引映射表
+/// Zero-allocation, SoA-layout, fixed-capacity index map with deterministic insertion order.
 #[derive(Debug)]
 pub struct DetIndexMap<K, V, const N: usize> {
     keys: [Option<K>; N],
@@ -120,7 +120,7 @@ impl<K, V, const N: usize> Default for DetIndexMap<K, V, N> {
 
 
 impl<K, V, const N: usize> DetIndexMap<K, V, N> {
-    /// 编译期/零成本构造空表（不要求 `K`/`V: Copy + Default`）
+    /// Constructs an empty map at zero cost without requiring `K`/`V: Copy + Default`.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -161,7 +161,7 @@ impl<K, V, const N: usize> DetIndexMap<K, V, N> {
     }
 
 
-    /// 稀疏清空（仅触及 `0..self.len` 活跃元素）
+    /// Sparsely clears only active slots in `0..self.len`.
     pub fn clear(&mut self) {
         for i in 0..self.len {
             self.keys[i] = None;
@@ -173,7 +173,7 @@ impl<K, V, const N: usize> DetIndexMap<K, V, N> {
     }
 
 
-    /// 确定性插入序只读迭代器
+    /// Read-only iterator in deterministic insertion order.
     #[inline]
     pub fn iter(&self) -> DetIndexMapIter<'_, K, V, N> {
         DetIndexMapIter {
@@ -183,7 +183,7 @@ impl<K, V, const N: usize> DetIndexMap<K, V, N> {
     }
 
 
-    /// 确定性插入序可变值迭代器
+    /// Mutable value iterator in deterministic insertion order.
     #[inline]
     pub fn iter_mut(&mut self) -> DetIndexMapIterMut<'_, K, V> {
         let len = self.len;
@@ -196,7 +196,7 @@ impl<K, V, const N: usize> DetIndexMap<K, V, N> {
 
 
 impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
-    /// 返回 `(index_slot_pos, dense_entry_idx)`
+    /// Returns `(index_slot_pos, dense_entry_idx)`.
     fn probe_existing(&self, key: &K, hash: u64) -> Option<(usize, usize)> {
         if N == 0 || self.len == 0 {
             return None;
@@ -217,7 +217,7 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     }
 
 
-    /// 均摊 O(1)、最坏固定上界 N 步查找
+    /// Amortized O(1) lookup with worst-case N-step bound.
     #[inline]
     #[must_use]
     pub fn get(&self, key: &K) -> Option<&V> {
@@ -227,7 +227,7 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     }
 
 
-    /// 可变查找
+    /// Mutable lookup by key.
     #[inline]
     #[must_use]
     pub fn get_mut(&mut self, key: &K) -> Option<&mut V> {
@@ -245,7 +245,7 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     }
 
 
-    /// 零 panic 插入或覆盖；容量满时返回 `Err(CapacityError)`
+    /// Panic-free insert or overwrite; returns `Err(CapacityError)` when full.
     pub fn try_insert(&mut self, key: K, value: V) -> Result<Option<V>, CapacityError> {
         if N == 0 {
             return Err(CapacityError { capacity: 0 });
@@ -276,7 +276,7 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     }
 
 
-    /// 严格保插入序删除（O(len) 平移 + 重建索引，零墓碑）
+    /// Insertion-order-preserving removal (O(len) shift + index rebuild, zero tombstones).
     pub fn shift_remove(&mut self, key: &K) -> Option<V> {
         let hash = key.det_hash();
         let (_, pos) = self.probe_existing(key, hash)?;
@@ -296,7 +296,7 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     }
 
 
-    /// O(1) 确定性交换删除（无墓碑后向移位删除，不保持尾部顺序）
+    /// O(1) deterministic swap-remove (tombstone-free backward shift; does not preserve tail order).
     pub fn swap_remove(&mut self, key: &K) -> Option<V> {
         let hash = key.det_hash();
         let (slot, pos) = self.probe_existing(key, hash)?;
@@ -321,7 +321,7 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
     }
 
 
-    /// 无墓碑后向移位删除（保证探测链连续性，最多 N 步必然终止）
+    /// Tombstone-free backward-shift deletion preserving probe chains (terminates in at most N steps).
     fn remove_index_slot_backward_shift(&mut self, mut hole: usize) {
         self.index_slots[hole] = EMPTY_SLOT;
         if N <= 1 {
@@ -380,7 +380,7 @@ impl<K: Eq + DetKeyHash, V, const N: usize> DetIndexMap<K, V, N> {
 }
 
 
-/// 稀疏原地 `clone_from`：避免大数组栈临时变量与 $O(N)$ 死槽克隆
+/// Sparse in-place `clone_from`: avoids large stack temporaries and O(N) dead-slot cloning.
 impl<K: Clone, V: Clone, const N: usize> Clone for DetIndexMap<K, V, N> {
     fn clone(&self) -> Self {
         let mut out = Self::new();
@@ -483,11 +483,11 @@ impl<'a, K, V> Iterator for DetIndexMapIterMut<'a, K, V> {
 
 
 // ============================================================================
-// 2. BoundedSet<T, const N: usize> (零堆分配 SoA 确定性集合)
+// 2. BoundedSet<T, const N: usize> (zero-allocation SoA deterministic set)
 // ============================================================================
 
 
-/// 零堆分配、确定性插入序、固定步长查找的有界集合
+/// Zero-allocation bounded set with deterministic insertion order and bounded-step lookup.
 #[derive(Debug, PartialEq, Eq)]
 pub struct BoundedSet<T, const N: usize> {
     items: [Option<T>; N],
@@ -586,7 +586,7 @@ impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
     }
 
 
-    /// 零 panic 插入：返回 `Ok(true)` 表示新插入，`Ok(false)` 表示已存在
+    /// Panic-free insert: returns `Ok(true)` if newly inserted, `Ok(false)` if already present.
     pub fn try_insert(&mut self, item: T) -> Result<bool, CapacityError> {
         if N == 0 {
             return Err(CapacityError { capacity: 0 });
@@ -616,7 +616,7 @@ impl<T: Eq + DetKeyHash, const N: usize> BoundedSet<T, N> {
     }
 
 
-    /// 保插入序删除
+    /// Insertion-order-preserving removal.
     pub fn shift_remove(&mut self, item: &T) -> bool {
         let hash = item.det_hash();
         let Some((_, pos)) = self.probe_existing(item, hash) else {
@@ -712,11 +712,11 @@ impl<T, const N: usize> ExactSizeIterator for BoundedSetIter<'_, T, N> {}
 
 
 // ============================================================================
-// 3. 双缓冲 `&State` / `&mut StepScratch` ABI 原语（`core_m0` 零 Reject 拷贝）
+// 3. Double-buffered `&State` / `&mut StepScratch` ABI primitives (`core_m0` zero-copy Reject)
 // ============================================================================
 
 
-/// 轻量级栈返回状态机决策（<= 32B）
+/// Lightweight stack-returned state-machine decision (<= 32 bytes).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepDecision<Err> {
     Commit { outbox_len: usize },
@@ -725,7 +725,7 @@ pub enum StepDecision<Err> {
 }
 
 
-/// 写入缓冲区：承载下一帧状态 `next_state` 与固定容量出站事件队列
+/// Write scratch buffer holding `next_state` and a fixed-capacity outbound event queue.
 #[derive(Debug)]
 pub struct StepScratch<S, E, const MAX_OUTBOX: usize> {
     pub next_state: S,
@@ -745,7 +745,7 @@ impl<S, E, const MAX_OUTBOX: usize> StepScratch<S, E, MAX_OUTBOX> {
     }
 
 
-    /// 仅在只读预校验通过后调用：执行稀疏原地 `clone_from`，避免 Reject 路径发生任何状态拷贝
+    /// Called only after read-only pre-validation passes: performs sparse in-place `clone_from` so Reject paths copy zero state.
     #[inline]
     pub fn sync_from(&mut self, current_state: &S)
     where
@@ -794,7 +794,7 @@ impl<S, E, const MAX_OUTBOX: usize> StepScratch<S, E, MAX_OUTBOX> {
 }
 
 
-/// 双缓冲执行器：持有 `current: S` 与 `scratch: StepScratch`，`Commit`/`Park` 时 O(1) 交换，`Reject` 零回滚开销
+/// Double-buffered runner holding `current: S` and `scratch: StepScratch`; O(1) swap on `Commit`/`Park`, zero rollback cost on `Reject`.
 #[derive(Debug)]
 pub struct DoubleBufferedRunner<S, E, const MAX_OUTBOX: usize> {
     current: S,
@@ -826,7 +826,7 @@ impl<S, E, const MAX_OUTBOX: usize> DoubleBufferedRunner<S, E, MAX_OUTBOX> {
     }
 
 
-    /// 执行一步状态迁移：只读暴露 `&S`，写入定向至 `&mut StepScratch`
+    /// Executes one state transition step, exposing `&S` read-only and directing writes to `&mut StepScratch`.
     pub fn execute_step<Ev, Err, F>(&mut self, event: &Ev, step_fn: F) -> StepDecision<Err>
     where
         F: FnOnce(&S, &Ev, &mut StepScratch<S, E, MAX_OUTBOX>) -> StepDecision<Err>,
@@ -837,7 +837,7 @@ impl<S, E, const MAX_OUTBOX: usize> DoubleBufferedRunner<S, E, MAX_OUTBOX> {
                 mem::swap(&mut self.current, &mut self.scratch.next_state);
             }
             StepDecision::Reject { .. } => {
-                // `self.current` 全程不可变，原子回滚零开销
+                // `self.current` remains untouched for zero-overhead atomic rollback.
             }
         }
         decision
@@ -860,7 +860,7 @@ mod tests {
         assert_eq!(map.try_insert(50, 500), Err(CapacityError { capacity: 4 }));
 
 
-        // 严格保持插入顺序：30 -> 10 -> 20 -> 40
+        // Strictly preserves insertion order: 30 -> 10 -> 20 -> 40.
         let mut iter = map.iter();
         assert_eq!(iter.next(), Some((&30, &300)));
         assert_eq!(iter.next(), Some((&10, &100)));
@@ -869,12 +869,12 @@ mod tests {
         assert_eq!(iter.next(), None);
 
 
-        // 覆盖已有键不改变插入序且不触发容量溢出
+        // Overwriting an existing key preserves insertion order and does not overflow capacity.
         assert_eq!(map.try_insert(10, 101), Ok(Some(100)));
         assert_eq!(map.get(&10), Some(&101));
 
 
-        // shift_remove 保持剩余键插入顺序
+        // `shift_remove` preserves insertion order of remaining keys.
         assert_eq!(map.shift_remove(&10), Some(101));
         let keys_after_shift: [u64; 3] = {
             let mut arr = [0u64; 3];
@@ -886,7 +886,7 @@ mod tests {
         assert_eq!(keys_after_shift, [30, 20, 40]);
 
 
-        // swap_remove 保持无墓碑探测正确性
+        // `swap_remove` preserves tombstone-free probe correctness.
         assert_eq!(map.swap_remove(&30), Some(300));
         assert_eq!(map.get(&30), None);
         assert_eq!(map.get(&20), Some(&200));
@@ -911,7 +911,7 @@ mod tests {
         assert_eq!(dst.len(), 6);
 
 
-        // 稀疏 clone_from：仅复制 3 个活跃槽并清理 3..6 旧槽
+        // Sparse `clone_from`: copies only 3 active slots and clears stale slots 3..6.
         dst.clone_from(&src);
         assert_eq!(dst.len(), 3);
         assert!(dst.contains(&9));
@@ -972,7 +972,7 @@ mod tests {
                        ev: &Transfer,
                        scratch: &mut StepScratch<LedgerState, u64, 4>|
          -> StepDecision<LedgerErr> {
-            // Stage 1-5：只读校验（Reject 路径 0 字节状态拷贝）
+            // Stages 1-5: read-only validation (0 bytes copied on Reject path).
             if state.seen_nonces.contains(&ev.nonce) {
                 return StepDecision::Reject {
                     err: LedgerErr::DuplicateNonce,
@@ -986,7 +986,7 @@ mod tests {
             }
 
 
-            // Stage 6：稀疏同步后直接修改 `scratch.next_state`
+            // Stage 6: mutate `scratch.next_state` directly after sparse sync.
             scratch.sync_from(state);
             let to_bal = scratch.next_state.balances.get(&ev.to).copied().unwrap_or(0);
             if scratch
@@ -1014,7 +1014,7 @@ mod tests {
         };
 
 
-        // 1. 余额不足 -> Reject（零拷贝，状态不变）
+        // 1. Insufficient balance -> Reject (zero copy, state unchanged).
         let d1 = runner.execute_step(
             &Transfer {
                 from: 1,
@@ -1033,7 +1033,7 @@ mod tests {
         assert_eq!(runner.state().balances.get(&1), Some(&500));
 
 
-        // 2. 合法转账 -> Commit + O(1) 双缓冲交换
+        // 2. Valid transfer -> Commit + O(1) double-buffer swap.
         let d2 = runner.execute_step(
             &Transfer {
                 from: 1,
@@ -1049,7 +1049,7 @@ mod tests {
         assert_eq!(runner.scratch().outbox_get(0), Some(&42));
 
 
-        // 3. 重复 nonce -> Reject
+        // 3. Duplicate nonce -> Reject.
         let d3 = runner.execute_step(
             &Transfer {
                 from: 1,

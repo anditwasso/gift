@@ -1,4 +1,4 @@
--- @spec(SPEC-M2) @spec(SPEC-M4) @discipline(PL/TypeTheory) @axis(Operational-Semantics)
+-- @spec(SPEC-M2) @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 /-!
 # Gift Core Calculus (λ_Gift) — Small-Step Semantics, Typing, and Soundness
 

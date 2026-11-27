@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Distributed/Concurrency) @axis(Invariant-Safety)
+-- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
 /-
   Gift29_EscrowCrdtZeroCoordSafety.lean
   ==============================================================================

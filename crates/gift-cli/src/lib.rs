@@ -15,10 +15,10 @@ pub mod ops_repro;
 pub mod docs_publisher;
 #[path = "ssot/ssot_sync.rs"]
 pub mod ssot_sync;
-#[path = "cmd/wave_z_cmds.rs"]
-pub mod wave_z_cmds;
-#[path = "cmd/world_apex_cmds.rs"]
-pub mod world_apex_cmds;
+#[path = "cmd/ecosystem_ops_cmds.rs"]
+pub mod ecosystem_ops_cmds;
+#[path = "cmd/interop_lifter_cmds.rs"]
+pub mod interop_lifter_cmds;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -150,7 +150,7 @@ fn sanitize_crate_name(path: &Path) -> String {
 /// `spec` / `design` / `effect` 亦两侧同名，跳过并继续向下找。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
-    /// v2.4+ 兼容表层（`decide` / 不变式）。
+    /// 兼容决策表层（`decide` / 不变式）。
     V24,
     /// P-1 规范 22 关键字表层（`fn` / `type` / `port` / `unit` / `Entity` / `rule` / `record` / `enum`）。
     Unified,
@@ -159,7 +159,7 @@ pub enum Surface {
 }
 
 
-/// 判定源文件表层。规则见 [`Surface`] 文档；无法判定时按 v2.4 处理。
+/// 判定源文件表层。规则见 [`Surface`] 文档；无法判定时按兼容决策表层处理。
 pub fn detect_surface(src: &str) -> Surface {
     // 关键：运算符判定必须只看**代码**。注释里谈论 `+?` 不应把整份文件判成 legacy
     // （本仓库的示例文件恰恰在注释里解释这一历史语法）。
@@ -182,7 +182,7 @@ pub fn detect_surface(src: &str) -> Surface {
             .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
             .collect();
         // unified 的顶层记录声明写作 `Name { field = ... }` / `Name = { ... }`：
-        // 首个判决性记号是**大写标识符**，其后紧跟 `{` 或 `=`。v2.4 的顶层项只能以
+        // 首个判决性记号是**大写标识符**，其后紧跟 `{` 或 `=`。兼容决策表层的顶层项只能以
         // `unit`/`port`/`decide`/不变式/`bind` 开头，因此这一判别不会误伤。
         let after_head = rest[head.len()..].trim_start();
         if head
@@ -211,7 +211,7 @@ pub fn detect_surface(src: &str) -> Surface {
 /// 已删除旧表层的**唯一**拒绝点。
 ///
 /// 用 `E-MIG-LEGACY-SURFACE-REMOVED` 而不是「语法错误」，是为了让迁移者拿到确定结论：
-/// 这不是写错了一个字符，而是旧表层关键字/运算符（`module` / `let` / `use` / `var` / `handle` / `+?` / `-?` / `*?`）已被 `ADR-068` 删除。
+/// 这不是写错了一个字符，而是旧表层关键字/运算符（`module` / `let` / `use` / `var` / `handle` / `+?` / `-?` / `*?`）已被移除。
 fn legacy_surface_removed(file_label: &str, json: bool) -> Result<String, String> {
     let report = CheckReport {
         ok: false,
@@ -227,7 +227,7 @@ fn legacy_surface_removed(file_label: &str, json: bool) -> Result<String, String
 }
 
 
-/// 在 v2.4+ 原生管线上编译源码：lex → parse → lower，任一段有诊断即返回渲染后的错误。
+/// 在原生管线上编译源码：lex → parse → lower，任一段有诊断即返回渲染后的错误。
 ///
 /// 这是 `check` / `build` / `run` 三个命令的共同前置，保证三者对同一文件给出**同一份**诊断。
 pub fn compile_v24(
@@ -268,7 +268,7 @@ pub fn compile_v24(
 }
 
 
-/// 以 v2.4+ 原生管线检查源码：`v27_unified_lexer` → `v27_unified_cst` → `v27_unified_direct_lower`。
+/// 以原生管线检查源码：`v27_unified_lexer` → `v27_unified_cst` → `v27_unified_direct_lower`。
 pub fn cmd_check_v24(path: &Path, json: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
@@ -331,7 +331,7 @@ pub fn cmd_check(path: &Path, json: bool) -> Result<String, String> {
     }
 }
 
-/// v2.4+ 构建：把 HIR 发射为可直接 `cargo build` 的 Rust crate。
+/// 原生管线构建：把 HIR 发射为可直接 `cargo build` 的 Rust crate。
 ///
 /// 产物结构与 v1.0 路径保持同一契约（`Cargo.toml` + `src/lib.rs` + `src/main.rs`），
 /// 使"构建产物必须被 rustc 接受"的断言对新表层同样成立。
@@ -396,7 +396,7 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
 }
 
 
-/// v2.4+ 执行：先校验不变式，再用参考解释器执行 `decide main`，返回其整数结果。
+/// 原生管线执行：先校验不变式，再用参考解释器执行 `decide main`，返回其整数结果。
 ///
 /// 为什么不是"编译产物直跑"：`run` 的契约包含**燃料上限**（可判定终止性），而外部进程
 /// 无法在 Rust 侧被计量。解释器与 `emit_rust0` 互为对拍，两者不一致即缺陷。
@@ -431,9 +431,9 @@ pub fn cmd_run_v24(path: &Path, fuel: u64) -> Result<i128, String> {
 }
 
 
-/// v2.4 表层格式化：缩进与空白规范化，**逐字保留注释与字面量**。
+/// 兼容决策表层格式化：缩进与空白规范化，**逐字保留注释与字面量**。
 ///
-/// 为什么不复用 CST 重排：v2.4 词法器不产出注释 Token，任何基于 Token 的重排都会删注释。
+/// 为什么不复用 CST 重排：兼容决策表层词法器不产出注释 Token，任何基于 Token 的重排都会删注释。
 /// 因此这里只做与表层无关的空白规范化：以 `{`/`}` 的层级决定缩进，余下内容原样保留。
 /// 该操作幂等，且对两条现役表层同样适用。
 pub fn cmd_fmt_v24(path: &Path, check_only: bool) -> Result<String, String> {
@@ -1591,11 +1591,11 @@ pub use sync_extended as ssot_sync_v27;
 #[path = "tools/cli_dispatch.rs"]
 pub mod cli_dispatch;
 pub use cli_dispatch as v27_cli_dispatch;
-#[path = "cmd/wave_qr_cmds.rs"]
-pub mod wave_qr_cmds;
-#[path = "cmd/wave_v_cmds.rs"]
-pub mod wave_v_cmds;
+#[path = "cmd/verify_pkg_cmds.rs"]
+pub mod verify_pkg_cmds;
+#[path = "cmd/projection_replay_cmds.rs"]
+pub mod projection_replay_cmds;
 pub mod cmd {
-    pub use crate::wave_qr_cmds;
-    pub use crate::wave_v_cmds;
+    pub use crate::verify_pkg_cmds;
+    pub use crate::projection_replay_cmds;
 }

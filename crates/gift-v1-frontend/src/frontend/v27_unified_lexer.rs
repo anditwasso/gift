@@ -1,71 +1,75 @@
 // @spec(SPEC-M1)
-// @spec(ADR-072) P-1 22 词零重载词法规范对齐（16 全局 + 4 上下文 + 2 循环域）
-// @spec(ADR-073) 词典序约束多目标帕累托与边缘边界锁定
-// @spec(ADR-074) 7 类扩展字面量全量对齐（HexLit/BinLit/OctLit/SciLit/RawStrLit/ByteStrLit/TripleStrLit）
+// @spec(ADR-072) P-1 22-keyword zero-overload lexicon alignment (16 global + 4 contextual + 2 loop-domain)
+// @spec(ADR-073) Lexicographic constrained multi-objective Pareto and edge boundary lock
+// @spec(ADR-074) Full alignment of 7 extended literal classes (HexLit/BinLit/OctLit/SciLit/RawStrLit/ByteStrLit/TripleStrLit)
 #![forbid(unsafe_code)]
 
 
-//! Gift 统一词法分析器（对齐 `ADR-072` / `ADR-073` P-1 22 词零重载规范与 `docs/spec/ref/tokens.json` SSOT）。
+//! Gift unified lexer aligned with the single P-1 22-keyword zero-overload SSOT
+//! (`ADR-072` / `ADR-073` and `docs/spec/ref/tokens.json`).
 //!
-//! 约束清单：
-//! - P-1 22 词零重载 SSOT（`P1_GLOBAL_KEYWORDS[16]` + `P1_CONTEXTUAL_KEYWORDS[4]` + `P1_LOOP_DOMAIN_KEYWORDS[2]`）：
-//!   16 个全局关键字 (`type`, `fn`, `port`, `unit`, `bind`, `always`, `keep`, `never`,
-//!   `when`, `else`, `check`, `match`, `for`, `decide`, `true`, `false`)、
-//!   4 个上下文关键字 (`in`, `by`, `within`, `round`) 与 2 个循环域关键字 (`break`, `continue`)；
-//! - 保留既有 `GLOBAL_KEYWORDS`（14 词）与 `TokenKind` 公开枚举签名，确保下游 CST/降级器/CLI 100% 编译兼容；
-//! - 单一 `{ ... }` 块模式（零缩进 Token）；
-//! - 显式区分单下划线 `_` 与 `_helper` 模块私有标识符（FE-04）；
-//! - 硬拒绝 `?.` 可选链与 `@` 属性前缀。
+//! Constraints:
+//! - Single P-1 22-keyword SSOT (`16 global + 4 contextual + 2 loop-domain` across
+//!   `P1_GLOBAL_KEYWORDS[16]`, `P1_CONTEXTUAL_KEYWORDS[4]`, and `P1_LOOP_DOMAIN_KEYWORDS[2]`):
+//!   16 global keywords (`type`, `fn`, `port`, `unit`, `bind`, `always`, `keep`, `never`,
+//!   `when`, `else`, `check`, `match`, `for`, `decide`, `true`, `false`),
+//!   4 contextual keywords (`in`, `by`, `within`, `round`), and 2 loop-domain keywords (`break`, `continue`);
+//! - Retains legacy `GLOBAL_KEYWORDS` and `TokenKind` public signatures for downstream CST/lowerer/CLI compatibility;
+//! - Single `{ ... }` block mode (zero indentation tokens);
+//! - Explicitly distinguishes single underscore `_` from module-private `_helper` identifiers (FE-04);
+//! - Hard-rejects `?.` optional chaining and `@` attribute prefixes.
 
 
-/// 冻结的 14 个全局关键字表。
+/// Legacy compatibility subset (14 keywords) retained for downstream compatibility;
+/// the active P-1 22-keyword SSOT is `16 global + 4 contextual + 2 loop-domain`
+/// (`P1_GLOBAL_KEYWORDS` + `P1_CONTEXTUAL_KEYWORDS` + `P1_LOOP_DOMAIN_KEYWORDS`).
 pub const GLOBAL_KEYWORDS: [&str; 14] = [
     "always", "keep", "never", "when", "else", "check", "match", "for", "port", "bind", "unit",
     "decide", "true", "false",
 ];
 
 
-/// 3 个上下文关键字（不占用全局保留字表）。
+/// Legacy compatibility subset (3 contextual keywords); see `P1_CONTEXTUAL_KEYWORDS` (4 contextual keywords) for the active P-1 22-keyword SSOT.
 pub const CONTEXTUAL_KEYWORDS: [&str; 3] = ["by", "within", "round"];
 
 
-/// 2 个循环域关键字（类型 `Never`，仅在 `for` 循环体内有效）。
+/// 2 loop-domain keywords (type `Never`, valid only inside `for` loop bodies).
 pub const LOOP_KEYWORDS: [&str; 2] = ["break", "continue"];
 
 
-/// P-1 零重载规范（ADR-072 / ADR-073，`docs/spec/ref/tokens.json` SSOT）16 个全局关键字表。
+/// P-1 22-keyword zero-overload SSOT (ADR-072 / ADR-073, `docs/spec/ref/tokens.json`): 16 global keywords.
 pub const P1_GLOBAL_KEYWORDS: [&str; 16] = [
     "type", "fn", "port", "unit", "bind", "always", "keep", "never", "when", "else", "check",
     "match", "for", "decide", "true", "false",
 ];
 
 
-/// P-1 零重载规范（ADR-072 / ADR-073，`docs/spec/ref/tokens.json` SSOT）4 个上下文关键字表。
+/// P-1 22-keyword zero-overload SSOT (ADR-072 / ADR-073, `docs/spec/ref/tokens.json`): 4 contextual keywords.
 pub const P1_CONTEXTUAL_KEYWORDS: [&str; 4] = ["in", "by", "within", "round"];
 
 
-/// P-1 零重载规范（ADR-072 / ADR-073，`docs/spec/ref/tokens.json` SSOT）2 个循环域关键字表。
+/// P-1 22-keyword zero-overload SSOT (ADR-072 / ADR-073, `docs/spec/ref/tokens.json`): 2 loop-domain keywords.
 pub const P1_LOOP_DOMAIN_KEYWORDS: [&str; 2] = ["break", "continue"];
 
 
-/// P-1 22 词零重载关键字分类结果（ADR-072 / ADR-073）。
+/// P-1 22-keyword zero-overload classification result (16 global + 4 contextual + 2 loop-domain; ADR-072 / ADR-073).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum P1KeywordClass {
-    /// 16 个全局保留关键字（`P1_GLOBAL_KEYWORDS`）。
+    /// 16 global reserved keywords (`P1_GLOBAL_KEYWORDS`).
     Global,
-    /// 4 个上下文关键字（`P1_CONTEXTUAL_KEYWORDS`）。
+    /// 4 contextual keywords (`P1_CONTEXTUAL_KEYWORDS`).
     Contextual,
-    /// 2 个循环域关键字（`P1_LOOP_DOMAIN_KEYWORDS`）。
+    /// 2 loop-domain keywords (`P1_LOOP_DOMAIN_KEYWORDS`).
     LoopDomain,
-    /// 非 P-1 关键字（普通标识符或已退役的膨胀关键字）。
+    /// Not a P-1 keyword (ordinary identifier or retired legacy keyword).
     NotAKeyword,
 }
 
 
-/// 按 `ADR-072` / `ADR-073` P-1 22 词零重载规范对词素分类。
+/// Classifies a lexeme under the P-1 22-keyword zero-overload SSOT (`ADR-072` / `ADR-073`).
 ///
-/// 与 `docs/spec/ref/tokens.json` 22/22 严格一致，并显式拒绝已退役的膨胀关键字
-/// （如 `pub`、`let`、`var`、`if`、`while`、`return`、`as`）。
+/// Matches `docs/spec/ref/tokens.json` 22/22 (16 global + 4 contextual + 2 loop-domain)
+/// and explicitly rejects retired legacy keywords (such as `pub`, `let`, `var`, `if`, `while`, `return`, `as`).
 pub fn classify_p1_keyword(lexeme: &str) -> P1KeywordClass {
     match lexeme {
         "type" | "fn" | "port" | "unit" | "bind" | "always" | "keep" | "never" | "when"
@@ -74,14 +78,14 @@ pub fn classify_p1_keyword(lexeme: &str) -> P1KeywordClass {
         }
         "in" | "by" | "within" | "round" => P1KeywordClass::Contextual,
         "break" | "continue" => P1KeywordClass::LoopDomain,
-        // 显式拒绝已退役的膨胀关键字
+        // Explicitly reject retired legacy keywords
         "pub" | "let" | "var" | "if" | "while" | "return" | "as" => P1KeywordClass::NotAKeyword,
         _ => P1KeywordClass::NotAKeyword,
     }
 }
 
 
-/// 源码字节与行列区间。
+/// Source byte offsets and line/column span.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Span {
     pub start: u32,
@@ -113,7 +117,7 @@ impl Span {
 }
 
 
-/// 标识符可见性（FE-04：`_helper` 为模块私有，单 `_` 为通配符）。
+/// Identifier visibility (FE-04: `_helper` is module-private; single `_` is a wildcard).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Visibility {
     Public,
@@ -121,7 +125,7 @@ pub enum Visibility {
 }
 
 
-/// 根据标识符前缀判定可见性（FE-04）。
+/// Determines visibility from an identifier's prefix (FE-04).
 pub fn visibility_of(name: &str) -> Visibility {
     if name.starts_with('_') && name.len() > 1 {
         Visibility::ModulePrivate
@@ -131,7 +135,7 @@ pub fn visibility_of(name: &str) -> Visibility {
 }
 
 
-/// 词法诊断错误。
+/// Lexical diagnostic error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LexDiagnostic {
     pub code: &'static str,
@@ -140,10 +144,10 @@ pub struct LexDiagnostic {
 }
 
 
-/// 词法 Token 种类。
+/// Lexical token kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenKind {
-    // 14 个冻结全局关键字
+    // 14 legacy global keywords (subset of the 16 P-1 global keywords)
     KwAlways,
     KwKeep,
     KwNever,
@@ -158,21 +162,21 @@ pub enum TokenKind {
     KwDecide,
     KwTrue,
     KwFalse,
-    // P-1 增量 2 个全局关键字 + 2 个循环域关键字（4 个上下文关键字保持 Ident）
+    // Remaining 2 P-1 global keywords + 2 loop-domain keywords (the 4 contextual keywords remain `Ident`)
     KwType,
     KwFn,
     KwBreak,
     KwContinue,
 
 
-    // 标识符、单下划线与字面量
+    // Identifiers, single underscore, and literals
     Ident,
     Underscore,
     IntLit,
     FloatLit,
     DurationLit,
     StrLit,
-    // ADR-074 7 类扩展字面量（与 docs/spec/ref/tokens.json & grammar.ebnf 100% 对齐）
+    // ADR-074 7 extended literal classes (aligned with docs/spec/ref/tokens.json & grammar.ebnf)
     HexLit,
     BinLit,
     OctLit,
@@ -182,13 +186,13 @@ pub enum TokenKind {
     TripleStrLit,
 
 
-    // 唯一状态跃迁运算符
+    // Unique state-transition operators
     ArrowLeft, // <-
     PlusEq,    // +=
     MinusEq,   // -=
 
 
-    // 分隔符（仅支持 `{ ... }` 单一块模式）
+    // Delimiters (single `{ ... }` block mode only)
     LParen,
     RParen,
     LBrace,
@@ -197,7 +201,7 @@ pub enum TokenKind {
     RBracket,
 
 
-    // 标点与箭头
+    // Punctuation and arrows
     Comma,
     Colon,
     Semicolon,
@@ -208,7 +212,7 @@ pub enum TokenKind {
     FatArrow, // =>
 
 
-    // 赋值、比较、逻辑与算术运算符
+    // Assignment, comparison, logical, and arithmetic operators
     Eq,
     EqEq,
     BangEq,
@@ -230,7 +234,7 @@ pub enum TokenKind {
 }
 
 
-/// 带位置与原文切片的 Token。
+/// Token with source span and original lexeme slice.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
     pub kind: TokenKind,
@@ -239,7 +243,7 @@ pub struct Token {
 }
 
 
-/// 词法输出。
+/// Lexer output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LexOutput {
     pub tokens: Vec<Token>,
@@ -247,7 +251,7 @@ pub struct LexOutput {
 }
 
 
-/// 对 Gift v2.4+ 源码执行完整词法扫描。
+/// Runs full lexical scanning on Gift P-1 source code.
 pub fn lex(source: &str) -> LexOutput {
     let mut scanner = Lexer::new(source);
     scanner.run();
@@ -646,7 +650,7 @@ impl<'a> Lexer<'a> {
         for _ in 0..hash_count {
             self.advance();
         }
-        // 消费起始 '"'
+        // Consume opening '"'
         self.advance();
         let content_start = self.pos;
         while let Some(b) = self.advance() {
@@ -703,7 +707,7 @@ impl<'a> Lexer<'a> {
 
 
     fn scan_byte_string(&mut self, start: usize, line: u32, col: u32) {
-        // 消费起始 '"'
+        // Consume opening '"'
         self.advance();
         let mut value = String::new();
         while let Some(b) = self.advance() {
@@ -830,7 +834,7 @@ impl<'a> Lexer<'a> {
 
 
     fn scan_radix_number(&mut self, start: usize, line: u32, col: u32, radix: Radix) {
-        // 消费进制前缀 'x'/'X'/'b'/'B'/'o'/'O'
+        // Consume radix prefix 'x'/'X'/'b'/'B'/'o'/'O'
         self.advance();
         let mut has_digit = false;
         let mut has_invalid_digit = false;
@@ -876,7 +880,7 @@ impl<'a> Lexer<'a> {
 
 
     fn scan_number(&mut self, start: usize, line: u32, col: u32) {
-        // ADR-074: 非十进制整数字面量（0x / 0b / 0o）
+        // ADR-074: non-decimal integer literals (0x / 0b / 0o)
         if self.bytes[start] == b'0' {
             match self.peek() {
                 Some(b'x' | b'X') => {
@@ -904,7 +908,7 @@ impl<'a> Lexer<'a> {
         }
 
 
-        // 区分浮点小数点与范围运算符 `..`
+        // Distinguish floating-point decimal dot from range operator `..`
         let mut has_fraction = false;
         if self.peek() == Some(b'.') && self.peek_next().is_some_and(|n| n.is_ascii_digit()) {
             has_fraction = true;
@@ -919,7 +923,7 @@ impl<'a> Lexer<'a> {
         }
 
 
-        // ADR-074: 科学计数法指数后缀 `[eE][+-]?[0-9][0-9_]*`
+        // ADR-074: scientific-notation exponent suffix `[eE][+-]?[0-9][0-9_]*`
         if matches!(self.peek(), Some(b'e' | b'E')) {
             self.advance();
             if matches!(self.peek(), Some(b'+' | b'-')) {
@@ -955,7 +959,7 @@ impl<'a> Lexer<'a> {
         }
 
 
-        // 检查超时/时间单位后缀：ns / us / ms / s / m
+        // Check timeout/duration unit suffix: ns / us / ms / s / m
         if let Some(suffix_len) = self.match_duration_suffix() {
             for _ in 0..suffix_len {
                 self.advance();
@@ -1293,7 +1297,7 @@ mod adr074_literal_tests {
             assert_eq!(out.diagnostics[0].code, "E-LEX-INVALID-EXPONENT");
         }
 
-        // 确认既有十进制、浮点、范围与时长字面量完全兼容
+        // Confirm existing decimal, float, range, and duration literals remain compatible
         let compat = lex("42 3.14 1..10 250ms");
         assert!(compat.diagnostics.is_empty());
         assert_eq!(compat.tokens[0].kind, TokenKind::IntLit);
@@ -1332,7 +1336,7 @@ mod adr074_literal_tests {
             "E-LEX-UNTERMINATED-STRING"
         );
 
-        // `r` 前缀标识符与上下文关键字 `round` 不受影响
+        // `r`-prefixed identifiers and contextual keyword `round` are unaffected
         let idents = lex("r round result");
         assert!(idents.diagnostics.is_empty());
         assert_eq!(idents.tokens[0].kind, TokenKind::Ident);
@@ -1373,7 +1377,7 @@ mod adr074_literal_tests {
             "E-LEX-UNTERMINATED-STRING"
         );
 
-        // `b`/`br` 前缀关键字与标识符不受影响
+        // `b`/`br`-prefixed keywords and identifiers are unaffected
         let kw_check = lex("bind by break br");
         assert!(kw_check.diagnostics.is_empty());
         assert_eq!(kw_check.tokens[0].kind, TokenKind::KwBind);
@@ -1408,7 +1412,7 @@ mod adr074_literal_tests {
         assert_eq!(empty_triple.tokens[0].kind, TokenKind::TripleStrLit);
         assert_eq!(empty_triple.tokens[0].lexeme, "");
 
-        // 空双引号字符串仍精确识别为 StrLit
+        // Empty double-quoted string is still recognized as StrLit
         let empty_normal = lex("\"\"");
         assert!(empty_normal.diagnostics.is_empty());
         assert_eq!(empty_normal.tokens[0].kind, TokenKind::StrLit);

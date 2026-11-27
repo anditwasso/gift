@@ -7,22 +7,22 @@ use std::error::Error;
 use std::fmt;
 
 
-/// 分布式一致性 Epoch 编号。
+/// Distributed consistency epoch number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EpochId(pub u64);
 
 
-/// 数据流算子节点 ID。
+/// Dataflow operator node ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlanNodeId(pub u32);
 
 
-/// 分布式操作全局唯一 ID。
+/// Globally unique distributed operation ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OpId(pub u64);
 
 
-/// 聚合算子类型。
+/// Aggregate operator kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AggregateKind {
     Count,
@@ -33,10 +33,10 @@ pub enum AggregateKind {
 }
 
 
-/// 数据流 / 账本算子抽象语法树。
+/// Dataflow / ledger operator abstract syntax tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DataflowOp {
-    // --- 单调算子（CALM: 无需跨节点协调）---
+    // --- Monotonic operators (CALM: coordination-free) ---
     Scan { relation: String },
     Filter { predicate: String },
     Project { columns: Vec<String> },
@@ -47,7 +47,7 @@ pub enum DataflowOp {
     MonotoneCounterAdd,
 
 
-    // --- 非单调算子（CALM: 必须过 Epoch Seal 屏障）---
+    // --- Non-monotonic operators (CALM: require an Epoch Seal barrier) ---
     AntiJoinNegation,
     UniversalForAll,
     Aggregate(AggregateKind),
@@ -58,7 +58,7 @@ pub enum DataflowOp {
 }
 
 
-/// 数据流计划节点。
+/// Dataflow plan node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanNode {
     pub id: PlanNodeId,
@@ -67,7 +67,7 @@ pub struct PlanNode {
 }
 
 
-/// 数据流 DAG。
+/// Dataflow DAG.
 #[derive(Debug, Default, Clone)]
 pub struct DataflowPlan {
     pub nodes: BTreeMap<PlanNodeId, PlanNode>,
@@ -96,27 +96,27 @@ impl DataflowPlan {
 }
 
 
-/// CALM 单调性分类结果。
+/// CALM monotonicity classification result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MonotonicityClass {
-    /// 逻辑单调：满足汇合性，可免协调并发执行。
+    /// Logically monotonic: confluent and safe for coordination-free concurrent execution.
     Monotone,
-    /// 非单调：必须等待 Epoch 封板屏障后方可安全求值。
+    /// Non-monotonic: must wait for an Epoch Seal barrier before safe evaluation.
     NonMonotone { reason: &'static str },
 }
 
 
-/// CALM 静态分析报告。
+/// CALM static analysis report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CalmAnalysisReport {
     pub coordination_free: bool,
     pub node_classes: BTreeMap<PlanNodeId, MonotonicityClass>,
-    /// 必须插入 Epoch Seal 屏障的最小节点集合。
+    /// Minimal set of nodes requiring an Epoch Seal barrier.
     pub barrier_nodes: BTreeSet<PlanNodeId>,
 }
 
 
-/// CALM 与 Epoch 协调错误类型。
+/// CALM and Epoch coordination error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CalmError {
     MissingInputNode { node: PlanNodeId, missing_input: PlanNodeId },
@@ -153,7 +153,7 @@ impl fmt::Display for CalmError {
 impl Error for CalmError {}
 
 
-/// CALM 单调性静态判定器。
+/// Static CALM monotonicity analyzer.
 pub struct CalmAnalyzer;
 
 
@@ -195,7 +195,7 @@ impl CalmAnalyzer {
     }
 
 
-    /// 对整个数据流 DAG 进行拓扑校验与静态 CALM 判定。
+    /// Validates DAG topology and performs static CALM monotonicity classification.
     pub fn analyze(plan: &DataflowPlan) -> Result<CalmAnalysisReport, CalmError> {
         let mut indegree: BTreeMap<PlanNodeId, usize> = BTreeMap::new();
         let mut dependents: BTreeMap<PlanNodeId, Vec<PlanNodeId>> = BTreeMap::new();
@@ -264,7 +264,7 @@ impl CalmAnalyzer {
 }
 
 
-/// 提交至分布式 Epoch 协调器的操作信封。
+/// Operation envelope submitted to the distributed Epoch coordinator.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubmittedOp {
     pub op_id: OpId,
@@ -275,36 +275,36 @@ pub struct SubmittedOp {
 }
 
 
-/// 协调器调度决策。
+/// Coordinator scheduling decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DispatchDecision {
-    /// 单调操作：无需等待 Epoch 封板，立即执行。
+    /// Monotonic operation: executes immediately without waiting for Epoch sealing.
     ExecuteImmediately { op_id: OpId, epoch: EpochId },
-    /// 非单调操作：已挂入屏障队列，等待指定 Epoch 封板后释放。
+    /// Non-monotonic operation: queued at the barrier until the target Epoch seals.
     GatedOnEpochBarrier { op_id: OpId, required_epoch: EpochId },
 }
 
 
-/// 封板后的 Epoch 快照。
+/// Sealed Epoch snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SealedEpoch {
     pub epoch: EpochId,
-    /// 按确定性全序释放的非单调操作列表。
+    /// Non-monotonic operations released in deterministic total order.
     pub released_non_monotone_ops: Vec<OpId>,
 }
 
 
-/// 分布式 Epoch 一致性协调器。
+/// Distributed Epoch consistency coordinator.
 #[derive(Debug)]
 pub struct EpochCoordinator {
     current_epoch: EpochId,
-    /// 各集群节点已确认完成的最高 Epoch 水印。
+    /// Highest confirmed Epoch watermark per cluster node.
     node_watermarks: BTreeMap<String, Option<EpochId>>,
-    /// 按 Epoch 分组挂起的非单调操作。
+    /// Pending non-monotonic operations grouped by Epoch.
     pending_barriers: BTreeMap<EpochId, Vec<SubmittedOp>>,
-    /// 已封板的 Epoch 历史。
+    /// History of sealed Epochs.
     sealed_epochs: BTreeMap<EpochId, SealedEpoch>,
-    /// 已立即执行的免协调单调操作日志。
+    /// Log of coordination-free monotonic operations executed immediately.
     immediate_monotone_log: Vec<OpId>,
 }
 
@@ -330,7 +330,7 @@ impl EpochCoordinator {
     }
 
 
-    /// 提交操作：静态判定单调性，区分免协调直通与 Epoch 屏障门控。
+    /// Submits an operation, routing monotonic ops directly and gating non-monotonic ops at the Epoch barrier.
     pub fn submit_op(&mut self, submitted: SubmittedOp) -> Result<DispatchDecision, CalmError> {
         if !self.node_watermarks.contains_key(&submitted.origin_node) {
             return Err(CalmError::UnknownClusterNode(submitted.origin_node));
@@ -346,7 +346,7 @@ impl EpochCoordinator {
                 })
             }
             MonotonicityClass::NonMonotone { .. } => {
-                // Fencing Token 保护：禁止过时 Epoch 的非单调写入绕过屏障
+                // Fencing token guard: reject stale-epoch non-monotonic writes.
                 if submitted.epoch < self.current_epoch {
                     return Err(CalmError::StaleEpochFenced {
                         op_id: submitted.op_id,
@@ -369,7 +369,7 @@ impl EpochCoordinator {
     }
 
 
-    /// 节点上报完成水印；当所有活跃节点均确认 `current_epoch` 时自动封板并推进 Epoch。
+    /// Reports a node watermark; automatically seals and advances `current_epoch` once all active nodes confirm.
     pub fn ack_node_watermark(
         &mut self,
         node: &str,
@@ -397,7 +397,7 @@ impl EpochCoordinator {
         while self.all_nodes_reached(self.current_epoch) {
             let sealing = self.current_epoch;
             let mut gated = self.pending_barriers.remove(&sealing).unwrap_or_default();
-            // 确定性全序排列，保证各副本以完全一致的顺序执行非单调操作
+            // Deterministic total ordering ensures all replicas execute non-monotonic ops in identical order.
             gated.sort_by(|a, b| {
                 (a.epoch, a.logical_ts, &a.origin_node, a.op_id).cmp(&(
                     b.epoch,
@@ -436,20 +436,20 @@ impl EpochCoordinator {
 }
 
 
-/// E2（Epoch-2 / Eventual-to-Epoch）并发写操作负载。
+/// E2 (Eventual-to-Epoch) concurrent write payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum E2WritePayload {
-    /// 单调增长集合合并（天然可交换、无冲突）。
+    /// Monotonic grow-only set merge (naturally commutative and conflict-free).
     GSetMerge {
         key: String,
         elements: BTreeSet<String>,
     },
-    /// 托管配额扣减（Escrow Quota：总额不超预算则全量通过，超额按确定性顺序拒绝并补偿）。
+    /// Escrow quota debit (all pass within budget; excess debits are deterministically rejected with compensation).
     EscrowDebit {
         account: String,
         amount: u64,
     },
-    /// 非单调同键状态跃迁（冲突时按确定性全序裁决唯一胜者，败者生成 E2 补偿记录）。
+    /// Non-monotonic same-key state transition (deterministic total order picks one winner; losers receive E2 compensation).
     StateTransition {
         key: String,
         expected_state: String,
@@ -458,7 +458,7 @@ pub enum E2WritePayload {
 }
 
 
-/// E2 并发写请求信封。
+/// E2 concurrent write request envelope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct E2WriteRequest {
     pub op_id: OpId,
@@ -469,7 +469,7 @@ pub struct E2WriteRequest {
 }
 
 
-/// E2 冲突解决单条裁决结果。
+/// Single E2 conflict-resolution verdict.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum E2ResolutionOutcome {
     Committed { op_id: OpId },
@@ -477,7 +477,7 @@ pub enum E2ResolutionOutcome {
 }
 
 
-/// E2 确定性状态存储与冲突解决器。
+/// Deterministic E2 state store and conflict resolver.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct E2StateStore {
     pub gsets: BTreeMap<String, BTreeSet<String>>,
@@ -492,10 +492,10 @@ impl E2StateStore {
     }
 
 
-    /// 在 Epoch 封板点对一批并发到达的 E2 写请求执行确定性冲突裁决。
+    /// Resolves a batch of concurrent E2 write requests deterministically at an Epoch seal point.
     ///
-    /// 保证 **汇合性（Confluence）**：无论输入切片排列顺序如何，
-    /// 输出的最终状态与裁决列表完全一致。
+    /// Guarantees confluence: regardless of input arrival order,
+    /// the resulting state and verdict sequence are identical.
     pub fn resolve_epoch_batch(&mut self, requests: &[E2WriteRequest]) -> Vec<E2ResolutionOutcome> {
         let mut canonical = requests.to_vec();
         canonical.sort_by(|a, b| {
@@ -567,13 +567,13 @@ mod tests {
         plan.add_node(1, DataflowOp::Scan { relation: "payments".into() }, &[]);
         plan.add_node(2, DataflowOp::Filter { predicate: "amount > 0".into() }, &[1]);
         plan.add_node(3, DataflowOp::EquiJoin { key: "invoice_id".into() }, &[2]);
-        // 纯单调管线 -> 无需协调
+        // Purely monotonic pipeline -> coordination-free.
         let mono_report = CalmAnalyzer::analyze(&plan).unwrap();
         assert!(mono_report.coordination_free);
         assert!(mono_report.barrier_nodes.is_empty());
 
 
-        // 追加非单调算子：Chisholm 违约截止检查 + 聚合
+        // Append non-monotonic operators: Chisholm deadline check + aggregation.
         plan.add_node(4, DataflowOp::ChisholmDeadlineCheck, &[3]);
         plan.add_node(5, DataflowOp::Aggregate(AggregateKind::Sum), &[4]);
         let mixed_report = CalmAnalyzer::analyze(&plan).unwrap();
@@ -590,7 +590,7 @@ mod tests {
         let mut coord = EpochCoordinator::new(["node-a".into(), "node-b".into()]);
 
 
-        // 单调操作免协调直通
+        // Monotonic operation bypasses coordination.
         let d1 = coord
             .submit_op(SubmittedOp {
                 op_id: OpId(101),
@@ -609,7 +609,7 @@ mod tests {
         );
 
 
-        // 非单调操作挂起等待 Epoch 1 封板
+        // Non-monotonic operation parks until Epoch 1 seals.
         let d2 = coord
             .submit_op(SubmittedOp {
                 op_id: OpId(202),
@@ -628,12 +628,12 @@ mod tests {
         );
 
 
-        // 仅 node-a 确认水印时，Epoch 1 尚未封板
+        // With only node-a confirming, Epoch 1 is not yet sealed.
         assert!(coord.ack_node_watermark("node-a", EpochId(1)).unwrap().is_empty());
         assert_eq!(coord.current_epoch(), EpochId(1));
 
 
-        // node-b 确认水印后，Epoch 1 自动封板并释放 OpId(202)，推进到 Epoch 2
+        // Once node-b confirms, Epoch 1 seals, releases OpId(202), and advances to Epoch 2.
         let sealed = coord.ack_node_watermark("node-b", EpochId(1)).unwrap();
         assert_eq!(sealed.len(), 1);
         assert_eq!(sealed[0].epoch, EpochId(1));
@@ -641,7 +641,7 @@ mod tests {
         assert_eq!(coord.current_epoch(), EpochId(2));
 
 
-        // 过时 Epoch 1 的非单调写入被 Fencing 拒绝
+        // Stale Epoch 1 non-monotonic write is rejected by fencing.
         let stale = coord.submit_op(SubmittedOp {
             op_id: OpId(303),
             epoch: EpochId(1),
@@ -675,7 +675,7 @@ mod tests {
                 elements: BTreeSet::from(["settled".into()]),
             },
         };
-        // 并发扣款（余额 100）：node-a 扣 70（先），node-b 扣 50（后，超额应被拒绝并补偿）
+        // Concurrent debits (balance 100): node-a debits 70 first; node-b debits 50 (overdraft rejected with compensation).
         let op_debit_a = E2WriteRequest {
             op_id: OpId(3),
             epoch: EpochId(1),
@@ -696,7 +696,7 @@ mod tests {
                 amount: 50,
             },
         };
-        // 并发状态跃迁冲突：两者均期望 "OPEN"，node-a 转为 "PAID"，node-b 转为 "CANCELLED"
+        // Concurrent state transition conflict: both expect "OPEN"; node-a transitions to "PAID", node-b to "CANCELLED".
         let op_tx_a = E2WriteRequest {
             op_id: OpId(5),
             epoch: EpochId(1),
@@ -729,7 +729,7 @@ mod tests {
         };
 
 
-        // 副本 1 按正序收到并发消息
+        // Replica 1 receives concurrent messages in forward order.
         let mut replica1 = make_initial_store();
         let out1 = replica1.resolve_epoch_batch(&[
             op_gset_a.clone(),
@@ -741,7 +741,7 @@ mod tests {
         ]);
 
 
-        // 副本 2 按完全乱序/逆序收到并发消息
+        // Replica 2 receives concurrent messages in reversed/shuffled order.
         let mut replica2 = make_initial_store();
         let out2 = replica2.resolve_epoch_batch(&[
             op_tx_b,
@@ -753,12 +753,12 @@ mod tests {
         ]);
 
 
-        // 1) 强汇合性：两个副本最终状态与裁决序列完全一致
+        // 1) Strong confluence: both replicas reach identical final state and verdict sequences.
         assert_eq!(replica1, replica2);
         assert_eq!(out1, out2);
 
 
-        // 2) 不变量验证：G-Set 完整合并、余额非负（剩余 30）、order-9 确定性收敛为 "PAID"
+        // 2) Invariant check: G-Set fully merged, non-negative balance (30 left), order-9 converges to "PAID".
         assert_eq!(
             replica1.gsets["tags"],
             BTreeSet::from(["settled".into(), "verified".into()])
@@ -767,7 +767,7 @@ mod tests {
         assert_eq!(replica1.entity_states["order-9"], "PAID");
 
 
-        // 3) 冲突败者（OpId(4) 超额扣款、OpId(6) 并发取消）均收到确定性 E2 补偿裁决
+        // 3) Conflict losers (OpId(4) overdraft, OpId(6) concurrent cancel) receive deterministic E2 compensation verdicts.
         assert!(matches!(
             out1[3],
             E2ResolutionOutcome::RejectedWithCompensation { op_id: OpId(4), .. }

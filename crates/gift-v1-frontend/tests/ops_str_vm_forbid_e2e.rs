@@ -1,7 +1,7 @@
 // @spec(SPEC-M4)
-//! Gate 60: Milestone 69 All-Gaps Zero-Remainder Root-Fix E2E Verification.
+//! End-to-end verification for core operators, VM string/effect execution, loop totality, and `spec forbid`.
 //!
-//! Verifies all real compiler gaps closed in M69:
+//! Verifies end-to-end:
 //! 1. Core operators `/?`, `%?`, `&&`, `||`, `!` through all 6 stages + live `rustc --edition 2024 -C opt-level=3 -D warnings` vs `gift-vm` bit-exact parity.
 //! 2. Static literal zero-divisor rejection (`E-VER-DIV-ZERO`).
 //! 3. `String` (`VmVal::Str`) execution & equality in `gift-vm` with bit-exact Rust-0 parity.

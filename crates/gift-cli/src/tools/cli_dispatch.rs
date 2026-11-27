@@ -5,10 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::cmd::wave_qr_cmds::{
+use crate::cmd::verify_pkg_cmds::{
     cmd_dst_1000, cmd_eval_50, cmd_p1_canonical, cmd_pkg_resolve, cmd_smt_verify,
 };
-use crate::cmd::wave_v_cmds::{
+use crate::cmd::projection_replay_cmds::{
     cmd_compose_root, cmd_emit_targets, cmd_p1_atlas, cmd_replay,
 };
 use crate::migrate_v24::migrate_source_v23_to_v24;

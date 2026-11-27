@@ -1,4 +1,4 @@
--- @spec(SPEC-M3) @spec(SPEC-M4) @discipline(PL/TypeTheory) @axis(Evolution-Compat)
+-- @spec(SPEC-M3) @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 /-
   Gift11_CoherenceOrphanRuleAndWire.lean
   --------------------------------------

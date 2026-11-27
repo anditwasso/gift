@@ -1,11 +1,11 @@
--- @spec(SPEC-CONST-00) @discipline(Verification/Logic) @axis(Operational-Semantics)
+-- @spec(SPEC-CONST-00) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-!
 # Gift15: Four Frontier Tracks Unified Pillar (Lean 4.36.0)
 
 Self-contained, pure Lean 4 core (no Mathlib) mechanized formalization of Gift's
 **Four Frontier Tracks Unified Pillar**:
 
-1. **Track A — Verification Limit**:
+1. **Pillar I — Verification Limit**:
    Untrusted Wall 1 prover (`P : Formula → Option Cert`, possibly AI / SMT / buggy / adversarial)
    paired with a sound Wall 2 checker (`check : Formula → Cert → Bool`), proving:
    - **Untrusted-Prover Immunity** (`strictCompile P check φ = true → Valid φ` for ANY `P`)
@@ -14,7 +14,7 @@ Self-contained, pure Lean 4 core (no Mathlib) mechanized formalization of Gift's
      explicitly marks unverified obligations as `RuntimeGuarded`, never silently pretending `Proven`)
    - **Module-Level & Runtime-Guard Soundness** + concrete non-vacuous Wall 2 checker witness.
 
-2. **Track B — Certified Compilation & 3-Way DDC Equivalence**:
+2. **Pillar II — Certified Compilation & 3-Way DDC Equivalence**:
    Three independent compiler backends (`llvm`, `cranelift`, `giftVm`) against reference semantics
    `SpecEval`, proving:
    - **DDC Soundness** (if ≥1 backend is faithful and all 3 agree on `o`, then `o = SpecEval prog`)
@@ -23,14 +23,14 @@ Self-contained, pure Lean 4 core (no Mathlib) mechanized formalization of Gift's
    - **Zero False Alarms** (when all 3 backends are faithful, DDC always agrees on `SpecEval prog`)
    - **Pass-Composition Faithfulness Bridge**.
 
-3. **Track C — Zero-Cost Memory Safety Erasure (MVS-2A)**:
+3. **Pillar III — Zero-Cost Memory Safety Erasure (MVS-2A)**:
    Dynamically bounds-checked & borrow-checked VM (`evalChecked`) vs. erased zero-overhead native
    execution (`evalErased`) on statically verified MVS-2A programs (`SafeProg`), proving:
    - **Trap-Freedom & State-Invariant Preservation** (`SafeProg` never traps under `evalChecked`)
    - **Zero-Cost Erasure Equivalence** (`SafeProg → evalChecked` matches `evalErased` bit-for-bit)
    - **Zero Runtime Check Overhead** (`runtimeCheckCountErased p = 0`).
 
-4. **Track D — Zero-Cost Algebraic Effect Evidence-Passing Specialization**:
+4. **Pillar IV — Zero-Cost Algebraic Effect Evidence-Passing Specialization**:
    Dynamic handler-stack lookup (`evalDynHandler`) vs. static evidence-passing (`evalStaticEvidence`)
    and full compile-time monomorphization (`monomorphize` / `evalPure`), proving:
    - **Evidence-Passing Equivalence** (`evalStaticEvidence (compileEvidence stk) env p = evalDynHandler stk env p`)
@@ -46,7 +46,7 @@ Zero `sorry`, zero `admit`, zero custom `axiom`, zero `unsafe`.
 namespace Gift15_FourTracksUnifiedPillar
 
 -- ============================================================================
--- TRACK A: VERIFICATION LIMIT (Wall 1 Untrusted Prover + Wall 2 Sound Checker
+-- PILLAR I: VERIFICATION LIMIT (Wall 1 Untrusted Prover + Wall 2 Sound Checker
 --          + Gradual Mode Soundness)
 -- ============================================================================
 
@@ -282,7 +282,7 @@ theorem gradual_mode_end_to_end_safety
       rw [hSt] at hSafe
       simp [devRuntimeSafe] at hSafe
 
--- Concrete Non-Vacuity Witness for Track A (Small Executable Wall 2 Kernel)
+-- Concrete Non-Vacuity Witness for Pillar I (Small Executable Wall 2 Kernel)
 
 /-- Minimal concrete arithmetic/propositional formula language. -/
 inductive ArithFormula where
@@ -319,7 +319,7 @@ def arithCheck : ArithFormula → ArithCert → Bool
 
 /-- **Theorem A9 (Concrete Wall 2 Kernel Soundness)**:
     `arithCheck` is a sound Wall 2 checker for `ArithValid`, witnessing that
-    Track A's hypotheses are constructively inhabited. -/
+    Pillar I's hypotheses are constructively inhabited. -/
 theorem arithCheck_sound : CheckerSound ArithValid arithCheck := by
   intro φ c
   induction c generalizing φ with
@@ -364,7 +364,7 @@ end TrackA_VerificationLimit
 
 
 -- ============================================================================
--- TRACK B: CERTIFIED COMPILATION & 3-WAY DDC EQUIVALENCE
+-- PILLAR II: CERTIFIED COMPILATION & 3-WAY DDC EQUIVALENCE
 --          (LLVM / Cranelift / gift-vm)
 -- ============================================================================
 
@@ -570,7 +570,7 @@ end TrackB_CertifiedCompilationDDC
 
 
 -- ============================================================================
--- TRACK C: ZERO-COST MEMORY SAFETY ERASURE (MVS-2A)
+-- PILLAR III: ZERO-COST MEMORY SAFETY ERASURE (MVS-2A)
 --          (Dynamically Checked VM vs. Erased Zero-Overhead Native Execution)
 -- ============================================================================
 
@@ -975,7 +975,7 @@ end TrackC_ZeroCostMemorySafetyErasure
 
 
 -- ============================================================================
--- TRACK D: ZERO-COST ALGEBRAIC EFFECT EVIDENCE-PASSING SPECIALIZATION
+-- PILLAR IV: ZERO-COST ALGEBRAIC EFFECT EVIDENCE-PASSING SPECIALIZATION
 --          (Dynamic Handler Stack Lookup vs. Static Evidence Passing &
 --           Full Compile-Time Monomorphization)
 -- ============================================================================
@@ -1231,37 +1231,37 @@ open TrackD_ZeroCostEffectEvidencePassing
 
 /-- **Grand Theorem (Gift Four Frontier Tracks Unified Pillar)**:
     Simultaneously combines all four frontier tracks for a certified Gift artifact:
-    1. **Track A (Verification Limit)**: Strict Wall 1 → Wall 2 acceptance guarantees
+    1. **Pillar I (Verification Limit)**: Strict Wall 1 → Wall 2 acceptance guarantees
        `Valid φ` for ANY untrusted prover `P`, and `dev` mode never silently marks
        unverified obligations as `Proven`.
-    2. **Track B (3-Way DDC)**: Unanimous agreement across `(llvm, cranelift, giftVm)`
+    2. **Pillar II (3-Way DDC)**: Unanimous agreement across `(llvm, cranelift, giftVm)`
        with ≥1 faithful backend guarantees `compiledOut = SpecEval prog`.
-    3. **Track C (Zero-Cost Memory Safety Erasure)**: Statically verified MVS-2A
+    3. **Pillar III (Zero-Cost Memory Safety Erasure)**: Statically verified MVS-2A
        programs execute with 0 runtime checks and exact semantic equivalence to
        the bounds- and borrow-checked VM.
-    4. **Track D (Zero-Cost Algebraic Effect Evidence-Passing)**: Static evidence-passing
+    4. **Pillar IV (Zero-Cost Algebraic Effect Evidence-Passing)**: Static evidence-passing
        and full compile-time monomorphization execute with 0 dynamic handler lookups
        and exact semantic equivalence to dynamic handler-stack execution. -/
 theorem gift_four_tracks_unified_pillar
-    -- Track A inputs
+    -- Pillar I inputs
     {Formula Cert : Type} {Valid : Formula → Prop}
     {check : Formula → Cert → Bool}
     (hWall2Sound : CheckerSound Valid check)
     (P : Formula → Option Cert) (φ : Formula)
     (hStrictAcc : strictCompile P check φ = true)
-    -- Track B inputs
+    -- Pillar II inputs
     {Prog Out : Type} [BEq Out] [LawfulBEq Out]
     (SpecEval : Prog → Out)
     (B : TripleBackends Prog Out) (prog : Prog) (compiledOut : Out)
     (hOneFaithful : AtLeastOneFaithful SpecEval B prog)
     (hDdcAgree : ddcAgree B prog = some compiledOut)
-    -- Track C inputs
+    -- Pillar III inputs
     {Γ Γ' : StaticCtx} (memP : MemProg)
     (hSafeMem : SafeProg Γ memP Γ')
     (st : CheckedState) (hStateMatch : StateMatches Γ st)
-    -- Track D inputs
+    -- Pillar IV inputs
     (stk : HandlerStack) (env : VarId → Int) (effP : EffExpr) :
-    -- Unified 4-Track Conclusions
+    -- Unified Four-Pillar Conclusions
     Valid φ ∧
     compiledOut = SpecEval prog ∧
     (evalCheckedObservable memP st = .ok (evalErased memP st.toErased) ∧
@@ -1286,7 +1286,7 @@ end Gift15_FourTracksUnifiedPillar
 -- AXIOM AUDIT (#print axioms for every major theorem)
 -- ============================================================================
 
--- Track A: Verification Limit
+-- Pillar I: Verification Limit
 #print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.untrusted_prover_immunity
 #print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.portfolio_untrusted_immunity
 #print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.proven_implies_valid
@@ -1297,7 +1297,7 @@ end Gift15_FourTracksUnifiedPillar
 #print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.gradual_mode_end_to_end_safety
 #print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.arithCheck_sound
 
--- Track B: Certified Compilation & 3-Way DDC
+-- Pillar II: Certified Compilation & 3-Way DDC
 #print axioms Gift15_FourTracksUnifiedPillar.TrackB_CertifiedCompilationDDC.ddc_soundness
 #print axioms Gift15_FourTracksUnifiedPillar.TrackB_CertifiedCompilationDDC.ddc_no_silent_miscompilation
 #print axioms Gift15_FourTracksUnifiedPillar.TrackB_CertifiedCompilationDDC.ddc_detects_single_backend_bug
@@ -1305,12 +1305,12 @@ end Gift15_FourTracksUnifiedPillar
 #print axioms Gift15_FourTracksUnifiedPillar.TrackB_CertifiedCompilationDDC.ddc_majority_soundness
 #print axioms Gift15_FourTracksUnifiedPillar.TrackB_CertifiedCompilationDDC.pass_composition_faithful
 
--- Track C: Zero-Cost Memory Safety Erasure
+-- Pillar III: Zero-Cost Memory Safety Erasure
 #print axioms Gift15_FourTracksUnifiedPillar.TrackC_ZeroCostMemorySafetyErasure.safe_prog_checked_eq_erased
 #print axioms Gift15_FourTracksUnifiedPillar.TrackC_ZeroCostMemorySafetyErasure.zero_cost_erasure_equivalence
 #print axioms Gift15_FourTracksUnifiedPillar.TrackC_ZeroCostMemorySafetyErasure.erased_zero_runtime_checks
 
--- Track D: Zero-Cost Algebraic Effect Evidence-Passing Specialization
+-- Pillar IV: Zero-Cost Algebraic Effect Evidence-Passing Specialization
 #print axioms Gift15_FourTracksUnifiedPillar.TrackD_ZeroCostEffectEvidencePassing.evidence_passing_equivalence
 #print axioms Gift15_FourTracksUnifiedPillar.TrackD_ZeroCostEffectEvidencePassing.monomorphize_eq_static_evidence
 #print axioms Gift15_FourTracksUnifiedPillar.TrackD_ZeroCostEffectEvidencePassing.monomorphize_zero_dispatch_equivalence

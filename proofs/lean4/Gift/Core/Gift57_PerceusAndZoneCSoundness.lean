@@ -1,3 +1,4 @@
+-- @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
 /-
   Gift57_PerceusAndZoneCSoundness.lean
   Formal Mechanization of:

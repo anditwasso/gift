@@ -1,5 +1,5 @@
 // @spec(SPEC-M5)
-//! Gate 58 (Milestone 67 — Phase D+++ Full-Ecosystem Cross-Crate Convergence):
+//! End-to-end tests for nested generics, static effect evidence passing, std collections, IFC/coherence, and cross-crate closure:
 //! - Nested generic calls + generic records (`type Pair<A, B>`) 100-case oracle + 20-case live `rustc -O3 -D warnings` diff
 //! - Effectful `.gift` programs (`! Db, Audit, Clock`) 25-case live `rustc -O3 -D warnings` static evidence-passing diff vs `gift-vm`
 //! - Cross-module multi-file `design` workspace Wall 2 certification + 5,000-step DST + 100-case stateful workspace fuzzer

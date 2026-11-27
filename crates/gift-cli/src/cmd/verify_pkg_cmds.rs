@@ -1,8 +1,8 @@
 // @spec(SPEC-M6)
 #![forbid(unsafe_code)]
 
-//! Wave S Track 3: Unified CLI command handlers bridging the five Wave Q/R
-//! subsystems into `gift-cli`:
+//! Verification, package resolution, deterministic simulation, benchmark audit,
+//! and canonical frontend CLI command handlers for `gift-cli`:
 //! - [`cmd_smt_verify`]: `gift_verifier::smt_worker_pool` + `gift_verifier::alethe_to_gfc1`
 //! - [`cmd_pkg_resolve`]: `gift_ops::pkg_resolver` (`gift.lock` v2 + PubGrub + Zero-RCE sandbox)
 //! - [`cmd_dst_1000`]: `gift_runtime_ledger::dst_1000_harness` (deterministic fault injection)

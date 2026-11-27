@@ -9,7 +9,7 @@ Gift（`v0.1.0`）是一门面向确定性执行与形式化可验证系统的�
 
 ## 30 秒对照：Gift P-1 嵌入式飞控看门狗 → 零开销 Rust 2024
 
-上方为简洁的 Gift P-1 嵌入式飞控油门看门狗状态机（量纲类型 `unit PwmUs` + `always`/`keep`/`never` 安全不变量 + 确定性故障降级，完整示例见 [`examples/drone_pid_flight_controller.gift`](./examples/drone_pid_flight_controller.gift)），下方为编译器默认热路径直接发射的 Rust 2024 成品代码（零手写生命周期、零手写 `#[repr(...)]`、零运行期越界分支）：
+上方为简洁的 Gift P-1 嵌入式飞控油门看门狗状态机（量纲类型 `unit PwmUs` + `always`/`keep`/`never` 安全不变量 + 确定性故障降级，完整示例见 [`examples/systems/drone_pid_flight_controller.gift`](./examples/systems/drone_pid_flight_controller.gift)），下方为编译器默认热路径直接发射的 Rust 2024 成品代码（零手写生命周期、零手写 `#[repr(...)]`、零运行期越界分支）：
 
 ```gift
 unit PwmUs
@@ -91,7 +91,7 @@ impl FlightWatchdog {
 }
 ```
 
-默认产物满足 `#![forbid(unsafe_code)]`、零堆分配、零 `.unwrap()`、`#[repr(C, align(64))]` 缓存行对齐及 Wall 2 证明擦除无分支算术。Gift 覆盖多类系统工程场景，代表性 P-1 源码包括：分布式 Raft 共识核心（[`examples/raft_consensus_core.gift`](./examples/raft_consensus_core.gift)）、零拷贝 HTTP 帧解析器（[`examples/http_frame_parser.gift`](./examples/http_frame_parser.gift)）、无人机 PID 飞控（[`examples/drone_pid_flight_controller.gift`](./examples/drone_pid_flight_controller.gift)）、LSM 存储页分配器（[`examples/lsm_page_allocator.gift`](./examples/lsm_page_allocator.gift)）及企业级业务状态机（完整目录见 [`examples/README.md`](./examples/README.md)，多场景 Rust-0 对照见 [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./docs/guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)）。
+默认产物满足 `#![forbid(unsafe_code)]`、零堆分配、零 `.unwrap()`、`#[repr(C, align(64))]` 缓存行对齐及 Wall 2 证明擦除无分支算术。Gift 覆盖多类系统工程场景，代表性 P-1 源码包括：分布式 Raft 共识核心（[`examples/systems/raft_consensus_core.gift`](./examples/systems/raft_consensus_core.gift)）、零拷贝 HTTP 帧解析器（[`examples/systems/http_frame_parser.gift`](./examples/systems/http_frame_parser.gift)）、无人机 PID 飞控（[`examples/systems/drone_pid_flight_controller.gift`](./examples/systems/drone_pid_flight_controller.gift)）、LSM 存储页分配器（[`examples/systems/lsm_page_allocator.gift`](./examples/systems/lsm_page_allocator.gift)）及企业级业务状态机（完整目录见 [`examples/README.md`](./examples/README.md)，多场景 Rust-0 对照见 [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./docs/guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)）。
 
 ## 双入口直达
 

@@ -1,7 +1,7 @@
 // @spec(SPEC-M4)
-//! Gift Rust-0 (#20): Zone C 自动防火墙包装器、代码生成模板与 Panic Containment / 零污染定理断言
+//! Zone C automatic firewall wrapper, codegen templates, and Panic Containment / Zero Contamination theorem assertions.
 //!
-//! 可直接独立编译测试：`rustc --edition 2024 --test crates/gift-security/src/zone_c_firewall.rs`
+//! Standalone test invocation: `rustc --edition 2024 --test crates/gift-security/src/zone_c_firewall.rs`
 
 
 use std::any::Any;
@@ -9,7 +9,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
 
 
-/// Zone C 外部原生调用后端分类
+/// Classification of Zone C external native call backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeBackendKind {
     RustCrate,
@@ -33,7 +33,7 @@ impl NativeBackendKind {
 }
 
 
-/// 封闭且脱敏的 Panic 分类枚举（彻底阻断动态字符串中的 Secret<T> 泄漏）
+/// Closed, sanitized panic classification enum preventing `Secret<T>` leakage through dynamic strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanicKind {
     AssertionFailed,
@@ -45,7 +45,7 @@ pub enum PanicKind {
 }
 
 
-/// 跨边界确定性 Panic 错误描述符（不含任何动态用户字符串）
+/// Deterministic cross-boundary panic descriptor containing no dynamic user strings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostPanicErr {
     pub adapter_id: u32,
@@ -56,7 +56,7 @@ pub struct HostPanicErr {
 }
 
 
-/// Zone C 统一失败代数类型
+/// Unified algebraic failure type for Zone C calls.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostFailure {
     Panic(HostPanicErr),
@@ -67,7 +67,7 @@ pub enum HostFailure {
 }
 
 
-/// 污点隔离容器：Zone C 所有外部返回值强制包裹此类型，禁止直接解包进入 core_m0 / dist_m2
+/// Taint isolation container: all Zone C external return values are wrapped in this type and cannot enter `core_m0` or `dist_m2` directly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Untrusted<T> {
     inner: T,
@@ -76,7 +76,7 @@ pub struct Untrusted<T> {
 }
 
 
-/// 经显式验证器净化后的密封类型（仅能通过 `Untrusted::validate` 构造）
+/// Sealed sanitized wrapper constructible only via `Untrusted::validate`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Validated<T> {
     inner: T,
@@ -85,7 +85,7 @@ pub struct Validated<T> {
 }
 
 
-/// 允许进入 `core_m0` 的类型见证（仅接受 `Validated<T>`）
+/// Type witness permitting ingress into `core_m0` (accepts only `Validated<T>`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreM0Ingress<T> {
     value: T,
@@ -93,7 +93,7 @@ pub struct CoreM0Ingress<T> {
 }
 
 
-/// 允许进入 `dist_m2` 的类型见证（仅接受 `Validated<T>`）
+/// Type witness permitting ingress into `dist_m2` (accepts only `Validated<T>`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DistM2Ingress<T> {
     value: T,
@@ -121,7 +121,7 @@ impl<T> Untrusted<T> {
     }
 
 
-    /// 唯一合法净化通道：必须经显式 `validate` 校验通过后才能脱污
+    /// Sole legal sanitization channel: values must pass explicit `validate` checks before taint removal.
     pub fn validate<F, E>(self, validator: F) -> Result<Validated<T>, E>
     where
         F: FnOnce(&T) -> Result<(), E>,
@@ -188,7 +188,7 @@ impl<T> DistM2Ingress<T> {
 }
 
 
-/// `within` 截止时间预算（支持确定性虚拟时钟推进，杜绝测试抖动）
+/// `within` deadline budget supporting deterministic virtual clock advancement to avoid test flakiness.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeadlineBudget {
     pub deadline_ms: u64,
@@ -223,7 +223,7 @@ impl DeadlineBudget {
 }
 
 
-/// 确定性燃料预算
+/// Deterministic fuel budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FuelBudget {
     pub remaining: u64,
@@ -254,7 +254,7 @@ impl FuelBudget {
 }
 
 
-/// 资源隔离事件日志（验证 Panic / Timeout / FuelExhausted 时自动回滚或隔离外部句柄）
+/// Resource quarantine event log verifying automatic rollback or quarantine of external handles on Panic / Timeout / FuelExhausted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuarantineEvent {
     pub resource_id: u64,
@@ -291,7 +291,7 @@ impl QuarantineLedger {
 }
 
 
-/// RAII 隔离守卫：若未显式 `commit()`，Drop（含 unwind 路径）自动隔离/回滚外部资源
+/// RAII quarantine guard: unless `commit()` is called explicitly, `Drop` (including unwind paths) automatically quarantines/rolls back external resources.
 #[derive(Debug)]
 pub struct QuarantineGuard {
     resource_id: u64,
@@ -338,7 +338,7 @@ impl Drop for QuarantineGuard {
 }
 
 
-/// 单次防火墙调用上下文
+/// Context for a single firewall-guarded invocation.
 #[derive(Debug, Clone)]
 pub struct FirewallCallCtx {
     pub adapter_id: u32,
@@ -352,7 +352,7 @@ pub struct FirewallCallCtx {
 }
 
 
-/// 将任意 panic payload 脱敏归类为封闭 `PanicKind`（绝不保留原始字符串）
+/// Classifies an arbitrary panic payload into a closed `PanicKind` without retaining the raw string.
 fn classify_and_redact_panic(payload: Box<dyn Any + Send>) -> PanicKind {
     if let Some(s) = payload.downcast_ref::<&str>() {
         classify_str_only(s)
@@ -379,7 +379,7 @@ fn classify_str_only(msg: &str) -> PanicKind {
 }
 
 
-/// Zone C 自动防火墙执行器
+/// Automatic Zone C firewall executor.
 #[derive(Debug)]
 pub struct ZoneCFirewall {
     ledger: QuarantineLedger,
@@ -397,7 +397,7 @@ impl ZoneCFirewall {
     }
 
 
-    /// 强制包裹 `catch_unwind` + `QuarantineGuard` + `within` 截止时间 + 燃料预算 + `Untrusted<T>`
+    /// Enforces `catch_unwind`, `QuarantineGuard`, `within` deadline, fuel budget, and `Untrusted<T>` wrapping.
     pub fn invoke<T, F>(
         &self,
         ctx: &mut FirewallCallCtx,
@@ -409,16 +409,16 @@ impl ZoneCFirewall {
     where
         F: FnOnce() -> T,
     {
-        // 1. 调用前燃料与截止时间检查
+        // 1. Pre-call fuel and deadline checks.
         ctx.fuel.try_consume(ctx.base_fuel_cost)?;
         ctx.deadline.check()?;
 
 
-        // 2. 启动资源隔离守卫
+        // 2. Arm the resource quarantine guard.
         let mut guard = QuarantineGuard::new(resource_id, ctx.adapter_id, self.ledger.clone());
 
 
-        // 3. 强制 catch_unwind 阻断任何 panic 跨出 Zone C
+        // 3. Enforce `catch_unwind` to block any panic from escaping Zone C.
         let outcome = panic::catch_unwind(AssertUnwindSafe(f));
 
 
@@ -436,7 +436,7 @@ impl ZoneCFirewall {
                 }))
             }
             Ok(raw_val) => {
-                // 4. 调用后截止时间与动态燃料结算
+                // 4. Post-call deadline and dynamic fuel settlement.
                 ctx.deadline.advance(simulated_elapsed_ms);
                 if let Err(err) = ctx.deadline.check() {
                     guard.set_abort_reason("within-deadline-exceeded");
@@ -448,7 +448,7 @@ impl ZoneCFirewall {
                     drop(guard);
                     return Err(err);
                 }
-                // 5. 提交守卫并强制包裹 Untrusted<T>
+                // 5. Commit the guard and wrap the result in `Untrusted<T>`.
                 guard.commit();
                 Ok(Untrusted::new(raw_val, ctx.backend, ctx.taint_id))
             }
@@ -458,11 +458,11 @@ impl ZoneCFirewall {
 
 
 // ============================================================================
-// Zone C 自动防火墙代码生成模板与静态自审计
+// Zone C automatic firewall codegen templates and static self-audit.
 // ============================================================================
 
 
-/// 外部原生调用声明规格（供代码生成器产出标准防火墙包装函数）
+/// External native call declaration spec used by the code generator to emit standard firewall wrappers.
 #[derive(Debug, Clone)]
 pub struct ForeignCallSpec {
     pub wrapper_fn_name: String,
@@ -484,7 +484,7 @@ pub struct ZoneCFirewallCodegen;
 
 
 impl ZoneCFirewallCodegen {
-    /// 为 Rust / C / Zig / ASM / CUDA 外部调用生成带强制防火墙保护的 Rust 2024 包装模板
+    /// Generates a Rust 2024 firewall wrapper template for Rust / C / Zig / ASM / CUDA external calls.
     pub fn emit_wrapper(spec: &ForeignCallSpec) -> String {
         let invocation_expr = match spec.backend {
             NativeBackendKind::RustCrate => {
@@ -521,7 +521,7 @@ pub fn {wrapper_fn}(
     resource_id: u64,
     {arg_sig}
 ) -> Result<Untrusted<{ret_ty}>, HostFailure> {{
-    // 强制覆盖适配器元数据、within 截止时间与燃料下限
+    // Enforces adapter metadata, `within` deadline, and minimum fuel bounds.
     ctx.adapter_id = {adapter_id};
     ctx.op_id = {op_id};
     ctx.backend = NativeBackendKind::{backend};
@@ -551,7 +551,7 @@ pub fn {wrapper_fn}(
     }
 
 
-    /// 静态审计生成代码：核验是否完整包含 catch_unwind、Untrusted、within、燃料预算
+    /// Statically audits generated code to verify presence of `catch_unwind`, `Untrusted`, `within`, and fuel budget enforcement.
     pub fn audit_generated_wrapper(src: &str) -> Result<(), Vec<&'static str>> {
         let mut missing = Vec::new();
         if !src.contains("catch_unwind") {
@@ -579,11 +579,11 @@ pub fn {wrapper_fn}(
 
 
 // ============================================================================
-// 定理运行时断言：Panic Containment 定理 + 零污染定理（Zero Contamination）
+// Runtime theorem assertions: Panic Containment and Zero Contamination.
 // ============================================================================
 
 
-/// 模拟 `core_m0` 确定性状态内核（仅接受经 `Validated<T>` 净化的 `CoreM0Ingress<T>`）
+/// Simulated deterministic `core_m0` state kernel accepting only `CoreM0Ingress<T>` sanitized via `Validated<T>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreM0State {
     pub balance: i64,
@@ -606,7 +606,7 @@ impl CoreM0State {
     }
 
 
-    /// 确定性状态指纹，用于验证零污染定理
+    /// Deterministic state fingerprint used to verify the Zero Contamination theorem.
     pub fn fingerprint(&self) -> u64 {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         h ^= self.balance as u64;
@@ -620,10 +620,10 @@ impl CoreM0State {
 }
 
 
-/// Panic Containment 定理运行时断言：
-/// 1) 外部 panic 必须 100% 捕获并转为 `HostFailure::Panic`；
-/// 2) 原始 panic 字符串中的敏感凭证绝不出现在调试输出中；
-/// 3) `QuarantineGuard` 必须触发资源隔离。
+/// Runtime assertion for the Panic Containment theorem:
+/// 1) External panics must be caught and converted into `HostFailure::Panic`;
+/// 2) Sensitive credentials from raw panic strings must never appear in debug output;
+/// 3) `QuarantineGuard` must trigger resource quarantine.
 pub fn assert_panic_containment_theorem<F>(
     firewall: &ZoneCFirewall,
     ctx: &mut FirewallCallCtx,
@@ -662,9 +662,9 @@ where
 }
 
 
-/// 零污染定理（Zero Contamination Theorem）运行时断言：
-/// 1) Zone C 故障（Panic/Timeout/FuelExhausted/污点验证失败）前后 `core_m0` 状态指纹逐字节不变；
-/// 2) `core_m0` / `dist_m2` 源码令牌审计必须保证 0 `unsafe`、0 `extern "C"`、0 `#[link]`、0 `tokio::`。
+/// Runtime assertion for the Zero Contamination theorem:
+/// 1) The `core_m0` state fingerprint remains byte-identical across Zone C failures (Panic / Timeout / FuelExhausted / taint validation failure);
+/// 2) Source token audits of `core_m0` / `dist_m2` guarantee zero `unsafe`, `extern "C"`, `#[link]`, and `tokio::`.
 pub fn assert_zero_contamination_theorem(
     before_fingerprint: u64,
     core_state: &CoreM0State,
@@ -720,12 +720,12 @@ mod tests {
         let fp_before = state.fingerprint();
 
 
-        // 外部调用返回负数（非法业务输入）
+        // External call returns a negative value (invalid domain input).
         let tainted = fw.invoke(&mut ctx, 1, 5, 5, || -500).expect("call ok");
         assert_eq!(tainted.origin(), NativeBackendKind::CFfi);
 
 
-        // 验证失败：拒绝进入 core_m0，状态零污染
+        // Validation fails: ingress into `core_m0` is rejected with zero state contamination.
         let rejected = tainted.validate(|&v| {
             if v > 0 {
                 Ok(())
@@ -739,7 +739,7 @@ mod tests {
         assert_eq!(state.fingerprint(), fp_before);
 
 
-        // 验证通过：经 Validated -> CoreM0Ingress 安全进入 core_m0
+        // Validation succeeds: enters `core_m0` safely via `Validated` -> `CoreM0Ingress`.
         let mut ctx2 = sample_ctx(NativeBackendKind::ZigFfi);
         let tainted_ok = fw.invoke(&mut ctx2, 2, 5, 5, || 250).expect("call ok");
         let validated = tainted_ok
@@ -771,7 +771,7 @@ mod tests {
         let fw = ZoneCFirewall::new(QuarantineLedger::new());
 
 
-        // 超时路径
+        // Timeout path.
         let mut ctx_timeout = sample_ctx(NativeBackendKind::CudaKernel);
         let res_timeout = fw.invoke(&mut ctx_timeout, 88, 150, 5, || 123);
         assert!(matches!(
@@ -783,7 +783,7 @@ mod tests {
         ));
 
 
-        // 燃料耗尽路径
+        // Fuel-exhausted path.
         let mut ctx_fuel = sample_ctx(NativeBackendKind::InlineAsm);
         let res_fuel = fw.invoke(&mut ctx_fuel, 89, 10, 100, || 456);
         assert!(matches!(
@@ -795,7 +795,7 @@ mod tests {
         ));
 
 
-        // 两次失败均必须触发 QuarantineGuard
+        // Both failures must trigger `QuarantineGuard`.
         let events = fw.ledger().snapshot();
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].resource_id, 88);
@@ -821,7 +821,7 @@ mod tests {
         assert!(assert_zero_contamination_theorem(fp, &state, clean_core_m0, clean_dist_m2).is_ok());
 
 
-        // 若 core_m0 混入 unsafe 或 tokio，零污染审计必须报错
+        // If `core_m0` contains `unsafe` or `tokio`, the zero-contamination audit must fail.
         let polluted = "unsafe { tokio::spawn(async {}) }";
         let audit_err =
             assert_zero_contamination_theorem(fp, &state, polluted, clean_dist_m2).unwrap_err();

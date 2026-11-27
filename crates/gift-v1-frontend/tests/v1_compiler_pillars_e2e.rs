@@ -1,7 +1,7 @@
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
-//! Gate 47: Integration tests for all 9 Gift v1.0 compiler pillar modules in `gift-v1-frontend`:
+//! Integration tests for all 9 Gift v1.0 compiler pillar modules in `gift-v1-frontend`:
 //! 1. `generics_mono` (deterministic mangling + `E-TYP-POLY-RECURSION`)
 //! 2. `collections_lowering` (`BoundedVec` shim + `| ..SubErr` lifting + `E-COL-NONDETERMINISTIC`)
 //! 3. `loops_and_pipelines` (`ForRange` + fused `|>` pipeline + `E-LOOP-UNBOUNDED` in Zone A)

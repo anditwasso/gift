@@ -674,5 +674,5 @@ pub fn verify_gfc1_proof(dag: &GfcProofDag) -> Result<GfcVerifyReceipt, GfcVerif
     })
 }
 
-// v2.7 integrated modules
+// Wire codec modules.
 pub mod wire_codecs;

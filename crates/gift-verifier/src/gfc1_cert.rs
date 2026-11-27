@@ -102,26 +102,26 @@ pub struct BindingInputs<'a> {
 }
 
 
-/// 域分隔 BLAKE3（用于 `.gift` 源码绑定）。
+/// Domain-separated BLAKE3 digest for `.gift` source binding.
 pub fn hash_gift_source_blake3(src: &[u8]) -> [u8; 32] {
     domain_blake3(DOMAIN_GIFT_SRC_V2, src)
 }
 
 
-/// 域分隔 SHA-256（用于 Rust-0 `.rs` 产物绑定）。
+/// Domain-separated SHA-256 digest for Rust-0 `.rs` artifact binding.
 pub fn hash_rust0_artifact_sha256(rs: &[u8]) -> [u8; 32] {
     domain_sha256(DOMAIN_RUST0_V2, rs)
 }
 
 
-/// 域分隔 BLAKE3（用于编译后二进制产物绑定）。
+/// Domain-separated BLAKE3 digest for compiled binary artifact binding.
 pub fn hash_binary_artifact_blake3(bin: &[u8]) -> [u8; 32] {
     domain_blake3(DOMAIN_BIN_V2, bin)
 }
 
 
 impl Gfc1V2Cert {
-    /// 字节级严格解析并校验 `GFC1 v2` 证书完整性与证明规则。
+    /// Strictly parses and verifies byte-level `GFC1 v2` certificate integrity and proof rules.
     pub fn parse_and_verify(bytes: &[u8], strict: bool) -> Result<Self, CertError> {
         if bytes.len() < GFC1_HEADER_LEN + GFC1_TRAILER_LEN {
             return Err(CertError::TooShort);
@@ -131,7 +131,7 @@ impl Gfc1V2Cert {
         }
 
 
-        // 1. 校验尾部 32 字节域分隔 SHA-256 完整性摘要（常量时间比对）
+        // 1. Verify trailing 32-byte domain-separated SHA-256 integrity digest (constant-time comparison).
         let body_end = bytes.len().checked_sub(GFC1_TRAILER_LEN).ok_or(CertError::TooShort)?;
         let body = bytes.get(..body_end).ok_or(CertError::TooShort)?;
         let trailer = bytes.get(body_end..).ok_or(CertError::TooShort)?;
@@ -141,7 +141,7 @@ impl Gfc1V2Cert {
         }
 
 
-        // 2. 解析 144 字节定长小端头部
+        // 2. Parse the fixed 144-byte little-endian header.
         let mut cur = Cursor::new(body);
         let magic = cur.read_bytes::<4>()?;
         if magic != GFC1_MAGIC {
@@ -181,7 +181,7 @@ impl Gfc1V2Cert {
         };
 
 
-        // 3. 解析并验证严格升序、无间隙、无重叠的 Section 目录
+        // 3. Parse and validate the strictly ascending, contiguous, non-overlapping section directory.
         let dir_bytes = sec_n
             .checked_mul(GFC1_SECTION_ENTRY_LEN)
             .ok_or(CertError::TooLarge)?;
@@ -228,7 +228,7 @@ impl Gfc1V2Cert {
         }
 
 
-        // 4. 解码各 Section
+        // 4. Decode each section.
         let mut meta: Option<Gfc1Meta> = None;
         let mut proof_opcodes: Option<Vec<u8>> = None;
         let mut witness_bytes: Option<Vec<u8>> = None;
@@ -267,7 +267,7 @@ impl Gfc1V2Cert {
     }
 
 
-    /// 校验 `.gift` 源码（BLAKE3）、Rust-0 源码（SHA-256）及可选二进制产物（BLAKE3）绑定。
+    /// Verifies bindings to `.gift` source (BLAKE3), Rust-0 source (SHA-256), and optional compiled binary (BLAKE3).
     pub fn verify_bindings(&self, inputs: &BindingInputs<'_>) -> Result<(), CertError> {
         if let Some(src) = inputs.gift_src {
             let actual = hash_gift_source_blake3(src);
@@ -291,7 +291,7 @@ impl Gfc1V2Cert {
     }
 
 
-    /// 规范编码器：供 `giftc` 产物生成与单元测试构造字节级精确的 `GFC1 v2` 证书。
+    /// Canonical encoder used by `giftc` artifact generation and unit tests to construct byte-exact `GFC1 v2` certificates.
     pub fn encode(&self) -> Result<Vec<u8>, CertError> {
         let mut sections: Vec<(u16, Vec<u8>)> = Vec::with_capacity(3);
 

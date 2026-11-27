@@ -16,11 +16,12 @@ use std::fmt::{self, Write};
 /// Precedence lattice for structured joins:
 /// `Ok` (0) < `Fail` (1) < `Cancel` (2) < `Halt` (3).
 ///
-/// 定序依据（`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md` §2.1.1）：`join` 不得增加许可。
-/// `Cancel` 覆盖超时与竞速失败，其分支**可能已提交外部副作用**（`lower_timeout` 在超时点
-/// 直接产出 `Cancel`），因此其许可集严格小于 `Fail`（业务拒绝、状态已知、可安全重试）。
-/// 若把 `Cancel` 排在 `Fail` 之下，`Fail ⊔ Cancel = Fail` 会宣称"可自动重试"，
-/// 从而丢弃"超时分支可能已提交"这一事实，造成重复扣款/重复下单。
+/// Ordering rationale (`docs/spec/M4_SEMANTICS_TYPES_PROOFS.md` §2.1.1): `join` must never increase permissions.
+/// `Cancel` covers timeouts and lost races whose branches **may have already committed external side effects**
+/// (`lower_timeout` directly yields `Cancel` on timeout), so its permission set is strictly smaller than `Fail`
+/// (business rejection, known state, safe to retry).
+/// Ordering `Cancel` below `Fail` would yield `Fail ⊔ Cancel = Fail`, falsely claiming automatic retry is safe
+/// and discarding the possibility of an already-committed timed-out branch (risking duplicate charges/orders).
 ///
 /// - `Ok(T)`: normal completion with a value.
 /// - `Fail(E)`: recoverable domain/typed failure.
@@ -64,13 +65,14 @@ impl<T, E> Outcome4<T, E> {
     /// Returns the deterministic severity rank in the 4-way join lattice:
     /// `Ok => 0`, `Fail => 1`, `Cancel => 2`, `Halt => 3`.
     ///
-    /// 该序必须与权威格 [`crate::recovery_algebra::Outcome4`]（`#[repr(u8)]` 的
-    /// `Ok < Fail < Cancel < Halt`）**逐对一致**；`recovery_algebra` 的 `join`/`meet`
-    /// 定义上确界、下确界，本函数只给出同一格的数值化投影。
+    /// This order must match the canonical lattice [`crate::recovery_algebra::Outcome4`]
+    /// (`#[repr(u8)]` `Ok < Fail < Cancel < Halt`) **pairwise**; `recovery_algebra`'s `join`/`meet`
+    /// define the supremum and infimum, while this function provides the numeric projection of the same lattice.
     ///
-    /// 注意：格序（严重度）与重试许可是两条**独立**规则——`recovery_algebra` R1 规定
-    /// 仅 `Fail` 允许在单次调用链内自动重试，而 `Cancel`（协作取消/超时）必须由调用方
-    /// 重新发起。二者并不矛盾：`Cancel` 在格上更高，但重试权限更低。
+    /// Note: Lattice order (severity) and retry permission are two **independent** rules -- `recovery_algebra` R1
+    /// specifies that only `Fail` permits automatic retry within a single call chain, whereas `Cancel`
+    /// (cooperative cancellation/timeout) must be re-initiated by the caller. There is no contradiction:
+    /// `Cancel` ranks higher in severity on the lattice while carrying lower retry permission.
     #[must_use]
     pub fn severity_rank(&self) -> u8 {
         match self {
@@ -145,8 +147,9 @@ impl<T, E> Outcome4<T, E> {
     /// Joins two branch outcomes deterministically using the 4-way lattice:
     /// `Halt > Cancel > Fail > Ok`, preserving the left branch on equal severity.
     ///
-    /// `Cancel` 先于 `Fail`：超时/竞速失败的分支可能已对外提交，必须在合并结果中
-    /// 保留其"状态未知、禁止自动重试"的义务（见 §2.1.1 的许可单调性）。
+    /// `Cancel` takes precedence over `Fail`: a timed-out or race-losing branch may have already
+    /// committed externally, so the combined result must preserve its "unknown state, no auto-retry"
+    /// obligation (see §2.1.1 permission monotonicity).
     pub fn join_pair<U>(self, other: Outcome4<U, E>) -> Outcome4<(T, U), E> {
         match (self, other) {
             (Self::Halt(r), _) | (_, Outcome4::Halt(r)) => Outcome4::Halt(r),
@@ -159,7 +162,7 @@ impl<T, E> Outcome4<T, E> {
     /// Deterministically joins an ordered list of branch outcomes.
     ///
     /// - Any `Halt` wins (first in lexical order).
-    /// - Else any `Cancel` wins (first in lexical order) —— 超时分支可能已提交。
+    /// - Else any `Cancel` wins (first in lexical order) -- timed-out branch may have committed.
     /// - Else any `Fail` wins (first in lexical order).
     /// - Else returns `Ok(values)` in exact input order.
     pub fn join_all(outcomes: Vec<Self>) -> Outcome4<Vec<T>, E> {
@@ -197,7 +200,7 @@ impl<T, E> Outcome4<T, E> {
     ///
     /// - Any `Halt` dominates and is returned immediately (first in lexical order).
     /// - Else the first `Ok(v)` in lexical order wins.
-    /// - Else the first `Cancel(r)` in lexical order is returned（超时分支可能已提交）。
+    /// - Else the first `Cancel(r)` in lexical order is returned (timed-out branch may have committed).
     /// - Else the first `Fail(e)` is returned (or `"empty race"` if empty).
     pub fn race_all(outcomes: Vec<Self>) -> Self {
         let mut first_ok: Option<T> = None;
@@ -792,7 +795,7 @@ mod tests {
             Outcome4::<i32, &str>::Ok(1).join_pair(Outcome4::Ok("a")),
             Outcome4::Ok((1, "a"))
         );
-        // 安全秩：超时/竞速失败的 Cancel 分支可能已对外提交，必须压过业务拒绝 Fail。
+        // Safety rank: a timed-out/race-losing Cancel branch may have committed externally and must dominate business rejection Fail.
         assert_eq!(
             Outcome4::<i32, &str>::Cancel("c1".to_string()).join_pair(Outcome4::<i32, &str>::Fail("f1")),
             Outcome4::Cancel("c1".to_string())
@@ -813,7 +816,7 @@ mod tests {
         ]);
         assert_eq!(all_ok, Outcome4::Ok(vec![10, 20, 30]));
 
-        // 同一安全秩在 join_all 上必须一致：Cancel 压过 Fail。
+        // The same safety rank must hold for join_all: Cancel dominates Fail.
         let cancel_beats_fail = Outcome4::join_all(vec![
             Outcome4::<i32, &str>::Ok(10),
             Outcome4::Cancel("sibling timed out".to_string()),

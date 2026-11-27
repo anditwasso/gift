@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(PL/TypeTheory) @axis(Operational-Semantics)
+-- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(MemoryAndResourceSafety)
 /-
   Gift v1.0–v2.0 Formal Verification Suite — Module 47
   Linear & Affine Type System Soundness: Exact-Once Resource Consumption

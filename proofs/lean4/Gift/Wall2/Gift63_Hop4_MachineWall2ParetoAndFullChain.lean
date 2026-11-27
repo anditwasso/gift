@@ -1,6 +1,6 @@
 -- @spec(SPEC-M7)
--- @discipline(Systems-Security/TCB)
--- @axis(Hop4-FullChain-Pareto)
+-- @discipline(SystemsAndMemory)
+-- @axis(VerificationAndTCB)
 
 import Gift.Core.Gift59_ParetoOptimalityFoundations
 

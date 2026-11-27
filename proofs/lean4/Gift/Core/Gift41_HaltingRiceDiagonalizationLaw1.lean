@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Verification/Logic) @axis(Liveness-Termination)
+-- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-
   Gift41_HaltingRiceDiagonalizationLaw1.lean
   ==============================================================================

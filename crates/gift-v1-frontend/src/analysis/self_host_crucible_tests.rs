@@ -2,13 +2,13 @@
 #![forbid(unsafe_code)]
 
 
-//! Gift v2.4+ 自举 Crucible 端到端测试套件（ADR-063 / ADR-064）。
+//! Gift P-1 self-hosting Crucible end-to-end test suite (ADR-063 / ADR-064).
 //!
-//! 覆盖：
-//! 1. Crucible #1：词法状态机（有界 `for ... by ... within ...`、`Set([...])`、`[k: v]`、`match` 单 `_`、`break`/`continue`、`_helper` 私有可见性）；
-//! 2. Crucible #2：账户账本状态跃迁（`Vault(k: v)` FE-01、`always`/`keep`/`never` 不变式、`<-`/`+=`/`-=`、`round half_even`、`[:]`）；
-//! 3. Crucible #3：带超时与校验的规则引擎（`port ... within`、`check ... within ... else { Never }`、无 `else` 的 `Unit` 类型 `when`）；
-//! 4. 负向红线回归测试（14 关键字冻结、<=44 产生式、禁止 `?.` / `:` 缩进块 / 尾随闭包 / 非 `Never` check else / 循环外 `break`）。
+//! Coverage:
+//! 1. Crucible #1: Lexical state machine (bounded `for ... by ... within ...`, `Set([...])`, `[k: v]`, `match` single `_`, `break`/`continue`, `_helper` module-private visibility);
+//! 2. Crucible #2: Account ledger state transitions (`Vault(k: v)` FE-01, `always`/`keep`/`never` invariants, `<-`/`+=`/`-=`, `round half_even`, `[:]`);
+//! 3. Crucible #3: Timeout-bounded validated rule engine (`port ... within`, `check ... within ... else { Never }`, `else`-less `Unit`-typed `when`);
+//! 4. Negative red-line regression tests (22 P-1 keywords SSOT with legacy 14-keyword compatibility subset lock, <=44 productions, forbidding `?.`, `:` indented blocks, trailing closures, non-`Never` check else, and `break` outside loops).
 
 
 use crate::v27_unified_cst::{GRAMMAR_PRODUCTION_COUNT, parse};
@@ -32,7 +32,7 @@ fn compile_pipeline(src: &str) -> (HirModule, String) {
 }
 
 
-/// Crucible #1：自举词法状态机
+/// Crucible #1: Self-hosting lexical state machine.
 const CRUCIBLE_LEXER_FSM: &str = r#"
 unit LexCursor(pos: Int, emitted: Int, state: Str)
 
@@ -80,7 +80,7 @@ decide scan_stream(limit: Int, sample: Str) -> LexCursor within 200ms {
 "#;
 
 
-/// Crucible #2：账户账本状态跃迁
+/// Crucible #2: Account ledger state transitions.
 const CRUCIBLE_LEDGER_TRANSITION: &str = r#"
 unit Vault(owner: Str, balance: Int, frozen: Bool)
 
@@ -134,7 +134,7 @@ decide apply_transfer(src: Vault, dst: Vault, amount: Int) -> Vault round half_e
 "#;
 
 
-/// Crucible #3：带超时与校验的规则引擎
+/// Crucible #3: Timeout-bounded validated rule engine.
 const CRUCIBLE_RULE_ENGINE: &str = r#"
 unit RuleContext(account_id: Str, score: Int, flagged: Bool)
 unit RuleVerdict(passed: Bool, penalty: Int, reason: Str)
@@ -187,7 +187,7 @@ fn crucible_01_lexer_fsm_end_to_end() {
     assert_eq!(hir.items.len(), 3);
 
 
-    // 验证 FE-04：_classify_keyword 为模块私有，scan_stream 为公开
+    // Verify FE-04: _classify_keyword is module-private and scan_stream is public
     match &hir.items[1] {
         HirItem::Decide(d) => {
             assert_eq!(d.name, "_classify_keyword");

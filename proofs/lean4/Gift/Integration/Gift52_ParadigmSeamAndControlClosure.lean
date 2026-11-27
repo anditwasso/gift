@@ -1,8 +1,8 @@
 -- @spec(SPEC-M2)
 -- @spec(SPEC-M3)
 -- @spec(SPEC-M4)
--- @discipline(PL/TypeTheory)
--- @axis(Invariant-Safety)
+-- @discipline(TypeTheoryAndPL)
+-- @axis(TypeAndEffectSoundness)
 
 namespace Gift52_ParadigmSeamAndControlClosure
 

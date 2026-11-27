@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Distributed/Concurrency) @axis(Liveness-Termination)
+-- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
 /-
   Gift v1.0–v2.0 Formal Verification Suite — Module 24
   Bounded Streaming Backpressure (`std.stream`), Civil-Timezone Cron

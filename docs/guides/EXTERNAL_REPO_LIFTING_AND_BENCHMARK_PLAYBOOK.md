@@ -128,16 +128,16 @@ giftc compare-repo \
 
 ## 3. 跨领域非金融基准对照矩阵
 
-为验证 Gift 在通用系统软件上的表达力与静态证明收益，基准套件覆盖四个典型非金融系统核心。所有示例源码均位于仓库 `examples/` 目录，其语义提升与源映射可靠性依托 [`Gift67_SemanticLiftingAndSourceMapSoundness.lean`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean) 及核心核验内核 [`Gift02_Wall2Gfc1Kernel.lean`](../../proofs/lean4/Gift/Wall2/Gift02_Wall2Gfc1Kernel.lean)。
+为验证 Gift 在通用系统软件上的表达力与静态证明收益，基准套件覆盖四个典型非金融系统核心。所有示例源码均位于仓库 `examples/systems/` 目录，其语义提升与源映射可靠性依托 [`Gift67_SemanticLiftingAndSourceMapSoundness.lean`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean) 及核心核验内核 [`Gift02_Wall2Gfc1Kernel.lean`](../../proofs/lean4/Gift/Wall2/Gift02_Wall2Gfc1Kernel.lean)。
 
 ### 3.1 四大非金融系统核心对照表
 
 | 系统领域 | 基准核心与源码链接 | 传统语言常见缺陷类别 | Gift 静态阻断机制 | Zone 划分 | 关键形式化不变量与证明锚点 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **分布式共识** | **Raft 共识核心**<br>[`raft_consensus_core.gift`](../../examples/raft_consensus_core.gift) | 任期回退（Term regression）、同任期重复投票（Double vote）、`commit_index` 超过日志末尾、未处理 RPC 超时导致脑裂重发 | `always`/`keep` 双态不变量检查、`match` 穷尽状态机、四态 `Outcome` 阻断 `Halt` 盲目重试 | 核心状态机 **Zone A**；网络 RPC 编排 **Zone B** | `keep current_term >= old(current_term)`；`always commit_index <= log_len`；单任期至多授出一票（[`Gift67`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean) / [`Gift02`](../../proofs/lean4/Gift/Wall2/Gift02_Wall2Gfc1Kernel.lean)） |
-| **网络协议解析** | **HTTP/1.1 帧解析器**<br>[`http_frame_parser.gift`](../../examples/http_frame_parser.gift) | 缓冲区越界读、`Content-Length` 与 `Transfer-Encoding` 走私（Request smuggling）、半包状态机漏分支、未验证头部注入 | `Untrusted<T>` 污点隔离、有界切片与区间索引证明、零异常早退 `check ... else`、显式上限约束 | 零拷贝解析核 **Zone A**；Socket 读写 **Zone C** | `always cursor <= buf_len`；`never has_content_length && has_chunked`；单帧头部字节与字段数静态有界（[`Gift67`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean)） |
-| **嵌入式实时控制** | **无人机 PID 飞控与看门狗**<br>[`drone_pid_flight_controller.gift`](../../examples/drone_pid_flight_controller.gift) | 物理量纲混用（弧度/角度、毫秒/微秒）、积分饱和（Integral windup）与 PWM 占空比越界、看门狗喂狗超时漏处理、堆分配导致实时抖动 | 名义量纲 `unit` 静态检错、Zone A 零堆与栈帧上界门禁、有界定点/饱和算术、`never` 安全红线 | 控制律与安全闸门 **Zone A**（`#![no_std]`）；IMU/PWM 驱动 **Zone C** | `always pwm_min <= thrust_cmd && thrust_cmd <= pwm_max`；`always integral_abs <= integral_cap`；看门狗超时强制进入降级停机态（[`Gift67`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean)） |
-| **存储引擎内核** | **LSM-Tree 页分配器与 WAL**<br>[`lsm_page_allocator.gift`](../../examples/lsm_page_allocator.gift) | 重复分配同一页号（Double allocation）、释放后悬垂引用、WAL 序列号（LSN）非单调、断电恢复后空闲页位图与已分配计数不一致 | `keep` 资源守恒不变量、有界集合与容量前置检查、四态 `Outcome` 隔离落盘不确定态 | 页表分配与元数据核 **Zone A**；磁盘 `fsync` 与块设备 **Zone B/C** | `keep free_pages + allocated_pages == total_pages`；`keep next_lsn >= old(next_lsn)`；`never allocated_pages > total_pages`（[`Gift67`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean) / [`Gift02`](../../proofs/lean4/Gift/Wall2/Gift02_Wall2Gfc1Kernel.lean)） |
+| **分布式共识** | **Raft 共识核心**<br>[`raft_consensus_core.gift`](../../examples/systems/raft_consensus_core.gift) | 任期回退（Term regression）、同任期重复投票（Double vote）、`commit_index` 超过日志末尾、未处理 RPC 超时导致脑裂重发 | `always`/`keep` 双态不变量检查、`match` 穷尽状态机、四态 `Outcome` 阻断 `Halt` 盲目重试 | 核心状态机 **Zone A**；网络 RPC 编排 **Zone B** | `keep current_term >= old(current_term)`；`always commit_index <= log_len`；单任期至多授出一票（[`Gift67`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean) / [`Gift02`](../../proofs/lean4/Gift/Wall2/Gift02_Wall2Gfc1Kernel.lean)） |
+| **网络协议解析** | **HTTP/1.1 帧解析器**<br>[`http_frame_parser.gift`](../../examples/systems/http_frame_parser.gift) | 缓冲区越界读、`Content-Length` 与 `Transfer-Encoding` 走私（Request smuggling）、半包状态机漏分支、未验证头部注入 | `Untrusted<T>` 污点隔离、有界切片与区间索引证明、零异常早退 `check ... else`、显式上限约束 | 零拷贝解析核 **Zone A**；Socket 读写 **Zone C** | `always cursor <= buf_len`；`never has_content_length && has_chunked`；单帧头部字节与字段数静态有界（[`Gift67`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean)） |
+| **嵌入式实时控制** | **无人机 PID 飞控与看门狗**<br>[`drone_pid_flight_controller.gift`](../../examples/systems/drone_pid_flight_controller.gift) | 物理量纲混用（弧度/角度、毫秒/微秒）、积分饱和（Integral windup）与 PWM 占空比越界、看门狗喂狗超时漏处理、堆分配导致实时抖动 | 名义量纲 `unit` 静态检错、Zone A 零堆与栈帧上界门禁、有界定点/饱和算术、`never` 安全红线 | 控制律与安全闸门 **Zone A**（`#![no_std]`）；IMU/PWM 驱动 **Zone C** | `always pwm_min <= thrust_cmd && thrust_cmd <= pwm_max`；`always integral_abs <= integral_cap`；看门狗超时强制进入降级停机态（[`Gift67`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean)） |
+| **存储引擎内核** | **LSM-Tree 页分配器与 WAL**<br>[`lsm_page_allocator.gift`](../../examples/systems/lsm_page_allocator.gift) | 重复分配同一页号（Double allocation）、释放后悬垂引用、WAL 序列号（LSN）非单调、断电恢复后空闲页位图与已分配计数不一致 | `keep` 资源守恒不变量、有界集合与容量前置检查、四态 `Outcome` 隔离落盘不确定态 | 页表分配与元数据核 **Zone A**；磁盘 `fsync` 与块设备 **Zone B/C** | `keep free_pages + allocated_pages == total_pages`；`keep next_lsn >= old(next_lsn)`；`never allocated_pages > total_pages`（[`Gift67`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean) / [`Gift02`](../../proofs/lean4/Gift/Wall2/Gift02_Wall2Gfc1Kernel.lean)） |
 
 ### 3.2 跨领域验证共性要点
 
@@ -167,7 +167,7 @@ module.gift 变更 -> 计算 source_ast_hash (实现指纹)
 内置 Wall 2 核验内核优先以确定性微秒级策略闭合绝大多数线性算术与区间不变量；对于涉及高维约束、多变量耦合或较深路径条件的复杂验证条件（VC），可通过 `giftc smt-check` 桥接外部标准 SMT-LIB2 求解器（`Z3`、`cvc5`、`Alt-Ergo`）：
 
 ```bash
-giftc smt-check ./examples/lsm_page_allocator.gift --solver z3 --timeout-ms 5000 --emit-smt2 ./out/vc.smt2
+giftc smt-check ./examples/systems/lsm_page_allocator.gift --solver z3 --timeout-ms 5000 --emit-smt2 ./out/vc.smt2
 ```
 
 | 求解结果 | 工具链动作与门禁语义 |
@@ -194,7 +194,7 @@ giftc remap-trace --map ./build/service.gift.map --input ./cpu_profile.folded --
 lsm_gen::page_alloc::__gift_step_alloc_page_0x4a;lsm_gen::wal::__gift_append_lsn 1280
 
 # 回映射后 (原始 .gift 源码语义层)
-examples/lsm_page_allocator.gift:alloc_page:L42;examples/lsm_page_allocator.gift:append_wal_record:L89 1280
+examples/systems/lsm_page_allocator.gift:alloc_page:L42;examples/systems/lsm_page_allocator.gift:append_wal_record:L89 1280
 ```
 
 - **异常堆栈还原**：将底层 Rust 2024 生成符号与行号折叠还原为原始 `.gift` 函数名、源码行号及关联的 `check`/`always` 锚点。
@@ -203,6 +203,6 @@ examples/lsm_page_allocator.gift:alloc_page:L42;examples/lsm_page_allocator.gift
 ## 5. 关联文档与验证索引
 
 - **迁移基础与快速上手**：[`ROSETTA_STONE_MIGRATION_GUIDE.md`](./ROSETTA_STONE_MIGRATION_GUIDE.md) · [`QUICKSTART_HUMAN_5MIN.md`](./QUICKSTART_HUMAN_5MIN.md) · [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)
-- **四类非金融基准核心源码**：[`raft_consensus_core.gift`](../../examples/raft_consensus_core.gift) · [`http_frame_parser.gift`](../../examples/http_frame_parser.gift) · [`drone_pid_flight_controller.gift`](../../examples/drone_pid_flight_controller.gift) · [`lsm_page_allocator.gift`](../../examples/lsm_page_allocator.gift)
+- **四类非金融基准核心源码**：[`raft_consensus_core.gift`](../../examples/systems/raft_consensus_core.gift) · [`http_frame_parser.gift`](../../examples/systems/http_frame_parser.gift) · [`drone_pid_flight_controller.gift`](../../examples/systems/drone_pid_flight_controller.gift) · [`lsm_page_allocator.gift`](../../examples/systems/lsm_page_allocator.gift)
 - **形式化可靠性证明**：[`Gift67_SemanticLiftingAndSourceMapSoundness.lean`](../../proofs/lean4/Gift/Wall2/Gift67_SemanticLiftingAndSourceMapSoundness.lean) · [`Gift02_Wall2Gfc1Kernel.lean`](../../proofs/lean4/Gift/Wall2/Gift02_Wall2Gfc1Kernel.lean)
 - **规范与工具链参考**：[`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md) · [`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md) · [`tokens.json`](../spec/ref/tokens.json) · [`grammar.ebnf`](../spec/ref/grammar.ebnf) · [`wire_formats.schema.json`](../spec/ref/wire_formats.schema.json) · [`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) · [`ADR-065`](../adr/ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md)

@@ -2,18 +2,18 @@
 #![forbid(unsafe_code)]
 
 
-//! v2.4+ 后端可编译性门禁（`ADR-068` 单表面前提）。
+//! Backend compilability gate for the Gift P-1 direct lowerer.
 //!
-//! `v27_unified_direct_lower::emit_rust0` 是所有 v2.4 程序唯一的交付物出口：
-//! 若它产出的 Rust 无法被 `rustc` 接受，则「v2.4 是终态表层」这一主张不成立，
-//! `build` 只能是空壳。本门禁把该主张变成可判据事实：
+//! `v27_unified_direct_lower::emit_rust0` is the single codegen exit for P-1 programs:
+//! if its emitted Rust is rejected by `rustc`, `build` cannot deliver working artifacts.
+//! This gate enforces that invariant directly:
 //!
-//! 1. 对 `tests/conformance/crucible/` 中**词法/语法/降级全程零诊断**的程序，
-//!    发射 Rust 并调用真实 `rustc --edition 2024` 编译；
-//! 2. 编译失败时打印完整 stderr 与生成的源码，便于直接定位；
-//! 3. 未安装 `rustc` 时输出 `HONEST-SKIP` 而非伪绿（与 wasm 体积门禁同一纪律）。
+//! 1. For every program in `tests/conformance/crucible/` that passes lexing, parsing, and
+//!    lowering with zero diagnostics, emits Rust and compiles it with `rustc --edition 2024`;
+//! 2. On compilation failure, prints full stderr and the generated source for direct diagnosis;
+//! 3. When `rustc` is unavailable, prints `HONEST-SKIP` rather than a false pass.
 //!
-//! 注意：本门禁只判「能否编译」。行为等价由 `v27_interp` 的对拍门禁负责。
+//! Note: This gate verifies compilability only; behavioral equivalence is covered by `v27_interp`.
 
 
 use std::path::{Path, PathBuf};
@@ -55,7 +55,7 @@ fn rustc_available() -> bool {
 }
 
 
-/// 唯一的临时工作目录（进程内唯一，避免并行测试互踩）。
+/// Creates a process-unique temporary working directory to avoid collisions across parallel tests.
 fn fresh_dir(tag: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -71,7 +71,7 @@ fn fresh_dir(tag: &str) -> PathBuf {
 }
 
 
-/// 对给定源码执行完整 v2.4 前端，返回发射的 Rust；任一段有诊断即返回该诊断。
+/// Runs the full P-1 frontend on the given source and returns emitted Rust, or the first stage's diagnostics.
 fn emit_or_diagnostics(src: &str) -> Result<String, Vec<String>> {
     let lexed = lex(src);
     if !lexed.diagnostics.is_empty() {
@@ -129,7 +129,7 @@ fn every_conformant_crucible_program_emits_compilable_rust() {
         let rust_src = match emit_or_diagnostics(&src) {
             Ok(code) => code,
             Err(diags) => {
-                // 前端尚未接受的程序不属本门禁的判据范围；由 gate73 的棘轮清单管住。
+                // Programs not yet accepted by the frontend are outside this gate's scope and tracked separately.
                 skipped.push((name, diags.len()));
                 continue;
             }
@@ -170,7 +170,7 @@ fn every_conformant_crucible_program_emits_compilable_rust() {
 
     let _ = std::fs::remove_dir_all(&work);
 
-    // 至少 Crucible #1 与 #2 这一档必须已经在判据内；否则门禁退化为空转。
+    // At least Crucible #1 and #2 must compile under this gate; otherwise the gate would be vacuous.
     assert!(
         compiled >= 2,
         "通过后端编译的 Crucible 程序不足 2 份（实际 {compiled}），跳过明细：{skipped:?}"
@@ -180,7 +180,7 @@ fn every_conformant_crucible_program_emits_compilable_rust() {
 
 #[test]
 fn forbidden_surfaces_never_reach_the_emitter() {
-    // 三重红线：`?.`、`@` 前缀、尾随闭包必须在词法/语法阶段被拒，绝不能进入后端。
+    // Triple red-line: `?.`, `@` prefixes, and trailing closures must be rejected at lex/parse time and never reach codegen.
     let cases = [
         ("optional_chain", "decide f(x: Int) -> Int {\n  x?.y\n}\n"),
         ("at_attribute", "@inline\ndecide f() -> Int {\n  1\n}\n"),

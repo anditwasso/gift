@@ -1,6 +1,6 @@
 -- @spec(SPEC-M8)
--- @discipline Formal-Methods/Whole-Stack
--- @axis Grand-16Cell-Pareto-Master
+-- @discipline(FormalVerificationAndLogic)
+-- @axis(VerificationAndTCB)
 
 import Gift.Integration.Gift48_EndToEndWholeStackFusion
 import Gift.Integration.Gift58_UnifiedV3ClosureAndSoundness

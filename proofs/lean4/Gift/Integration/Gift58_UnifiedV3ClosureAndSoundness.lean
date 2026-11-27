@@ -2,8 +2,8 @@
 -- @spec(SPEC-M1)
 -- @spec(SPEC-M2)
 -- @spec(SPEC-M5)
--- @discipline(Verification/Logic)
--- @axis(Invariant-Safety)
+-- @discipline(FormalVerificationAndLogic)
+-- @axis(VerificationAndTCB)
 
 /-!
 # Gift Formal Verification Suite — Module 58

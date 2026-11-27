@@ -10,14 +10,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static WORKTREE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 
-/// Worktree 结算策略（强制路径边界与规模上限）。
+/// Worktree settlement policy enforcing path boundaries and change-size limits.
 #[derive(Debug, Clone)]
 pub struct SettlementPolicy {
-    /// 若非空，则所有变更文件必须命中其中至少一个前缀。
+    /// When non-empty, every changed file must match at least one allowed prefix.
     pub allowed_prefixes: Vec<String>,
-    /// 严禁触碰的前缀（默认封锁已隔离的 `legacy/` 目录）。
+    /// Forbidden path prefixes (blocks quarantined `legacy/` directories by default).
     pub forbidden_prefixes: Vec<String>,
-    /// 单次结算允许变更的最大文件数。
+    /// Maximum number of changed files allowed in a single settlement.
     pub max_changed_files: usize,
 }
 
@@ -33,7 +33,7 @@ impl Default for SettlementPolicy {
 }
 
 
-/// 确定性 Diff 审计结果。
+/// Deterministic diff audit report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiffAudit {
     pub changed_files: Vec<String>,
@@ -42,7 +42,7 @@ pub struct DiffAudit {
 }
 
 
-/// 原子合并结算回执。
+/// Receipt for an atomic merge settlement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettlementReceipt {
     pub target_branch: String,
@@ -52,7 +52,7 @@ pub struct SettlementReceipt {
 }
 
 
-/// Git worktree 隔离结算器。
+/// Isolated Git worktree settler.
 #[derive(Debug, Clone)]
 pub struct WorktreeSettler {
     repo_root: PathBuf,
@@ -75,7 +75,7 @@ impl WorktreeSettler {
     }
 
 
-    /// 脏状态拦截门禁：发现任意未提交或未跟踪文件即 fail-closed。
+    /// Dirty-state gate: fails closed if any uncommitted or untracked files are present.
     pub fn assert_clean(dir: &Path) -> OpsResult<()> {
         let out = run_git(dir, &["status", "--porcelain=v1", "--untracked-files=all"])?;
         if !out.trim().is_empty() {
@@ -88,7 +88,7 @@ impl WorktreeSettler {
     }
 
 
-    /// 创建隔离 Git worktree 与临时结算分支。
+    /// Creates an isolated Git worktree and temporary settlement branch.
     pub fn open_isolated(
         &self,
         task_id: &str,
@@ -138,7 +138,7 @@ impl WorktreeSettler {
 }
 
 
-/// RAII 托管的隔离 Git worktree，离开作用域时自动清理临时 worktree 与临时分支。
+/// RAII-managed isolated Git worktree that cleans up its temporary worktree and branch on drop.
 pub struct IsolatedWorktree {
     repo_root: PathBuf,
     worktree_path: PathBuf,
@@ -161,10 +161,10 @@ impl IsolatedWorktree {
     }
 
 
-    /// 审计隔离分支 `base_commit..HEAD` 的确定性 diff：
-    /// 1. 强制要求隔离 worktree 无未提交脏文件
-    /// 2. 提取按字典序排序的变更路径列表并执行策略检查
-    /// 3. 对规范化二进制 diff 字节流计算 BLAKE3 摘要
+    /// Audits the deterministic diff of `base_commit..HEAD` on the isolated branch:
+    /// 1. Requires the isolated worktree to have no uncommitted dirty files
+    /// 2. Extracts a lexicographically sorted list of changed paths and enforces policy checks
+    /// 3. Computes a BLAKE3 digest over the canonical binary diff stream
     pub fn audit_deterministic_diff(&self) -> OpsResult<DiffAudit> {
         WorktreeSettler::assert_clean(&self.worktree_path)?;
 
@@ -248,10 +248,10 @@ impl IsolatedWorktree {
     }
 
 
-    /// 原子合并结算：
-    /// 1. 复核主仓与 worktree 均干净
-    /// 2. 执行确定性 diff 校验（可选比对预期 `expected_diff_blake3`）
-    /// 3. 检查目标分支未发生并发漂移后执行原子 CAS 引用更新或 fast-forward 合并
+    /// Atomic merge settlement:
+    /// 1. Re-verifies both the primary repository and the worktree are clean
+    /// 2. Runs deterministic diff verification (optionally comparing against `expected_diff_blake3`)
+    /// 3. Confirms the target branch has not drifted concurrently, then applies an atomic CAS ref update or fast-forward merge
     pub fn settle_atomic(
         mut self,
         expected_diff_blake3: Option<&str>,
@@ -290,7 +290,7 @@ impl IsolatedWorktree {
         }
 
 
-        // 若主仓当前检出目标分支，采用 --ff-only 同步工作区；否则使用 git update-ref 原子 CAS 推进
+        // If the primary repo currently has the target branch checked out, fast-forward with `--ff-only`; otherwise advance atomically via `git update-ref` CAS.
         let head_symref = run_git(&self.repo_root, &["symbolic-ref", "-q", "HEAD"])
             .unwrap_or_default();
         if head_symref.trim() == target_ref {
@@ -390,14 +390,14 @@ mod tests {
         let settler = WorktreeSettler::new(&repo, &wt_dir, SettlementPolicy::default());
 
 
-        // 1. 脏状态拦截
+        // 1. Dirty-state gate.
         fs::write(repo.join("untracked.tmp"), b"dirty").expect("dirty");
         let dirty_err = settler.open_isolated("job-1", "main").err().expect("must fail");
         assert!(matches!(dirty_err, OpsError::DirtyWorktree { .. }));
         fs::remove_file(repo.join("untracked.tmp")).expect("clean");
 
 
-        // 2. 隔离执行与原子结算
+        // 2. Isolated execution and atomic settlement.
         let wt = settler.open_isolated("job-2", "main").expect("open wt");
         fs::create_dir_all(wt.path().join("crates")).expect("mkdir");
         fs::write(wt.path().join("crates/ops.txt"), b"pure-rust\n").expect("write");

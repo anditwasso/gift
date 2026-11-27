@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M4)
-//! Gate 33.5: Escrow Coordination-Free Bounded Counter, G-Counter / PN-Counter CRDTs,
+//! Escrow Coordination-Free Bounded Counter, G-Counter / PN-Counter CRDTs,
 //! and Sharded Ledger Global Conservation.
 //!
 //! 1:1 Rust kernel alignment with Lean 4 formalizations:

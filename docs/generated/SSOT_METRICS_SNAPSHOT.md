@@ -15,8 +15,8 @@
 | Lexer Token Definitions | **80** | [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json) |
 | EBNF Grammar Productions | **150** (start: `Program`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
 | EBNF Unique Terminals | **73** (`;` forbidden: `True`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
-| `docs/` Markdown Files (excl. this snapshot) | **76** (179 Markdown tables) | [`docs/README.md`](../README.md) |
-| Repository-Wide Markdown Files (excl. this snapshot) | **103** (208 Markdown tables) | Repository root |
+| `docs/` Markdown Files (excl. this snapshot) | **79** (179 Markdown tables) | [`docs/README.md`](../README.md) |
+| Repository-Wide Markdown Files (excl. this snapshot) | **106** (208 Markdown tables) | Repository root |
 
 ## 2. Cargo Workspace Crates (`Cargo.toml`)
 
@@ -42,14 +42,14 @@ Full per-module theorem index: [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_
 
 | Domain | Leaf Modules | Theorems (`theorem`) | Lemmas (`lemma`) | Total Theorems | `sorry` | Lines of Lean |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Core | 13 | 356 | 0 | **356** | 0 | 7,817 |
-| Frontend | 9 | 234 | 0 | **234** | 0 | 5,934 |
+| Core | 13 | 356 | 0 | **356** | 0 | 7,818 |
+| Frontend | 9 | 234 | 0 | **234** | 0 | 5,937 |
 | Semantics | 13 | 344 | 0 | **344** | 0 | 7,336 |
 | Distributed | 9 | 293 | 0 | **293** | 0 | 5,626 |
 | Security | 7 | 149 | 0 | **149** | 0 | 3,483 |
 | Wall2 | 8 | 229 | 0 | **229** | 0 | 5,019 |
 | Integration | 8 | 189 | 0 | **189** | 0 | 4,997 |
-| **Total** | **67** | **1794** | **0** | **1794** | **0** | **40,212** |
+| **Total** | **67** | **1794** | **0** | **1794** | **0** | **40,216** |
 
 ## 4. Lexical Surface & Keyword Breakdown (`docs/spec/ref/tokens.json`)
 
@@ -84,9 +84,9 @@ Aligned to [`docs/GOVERNANCE.md`](../GOVERNANCE.md) Section 1 (Markdown counts e
 | :--- | :--- | :---: | :---: | :---: |
 | **Layer 1: Machine-Readable SSOT** | `Cargo.toml`, `BOUNDARY_MANIFEST.json`, `docs/spec/ref/`, `proofs/lean4/`, `contracts/` | 0 | 0 | **94** (`2` manifests, `9` spec/ref, `76` Lean, `7` contracts) |
 | **Layer 2: Normative Specs & ADRs** | `docs/spec/*.md`, `docs/adr/*.md`, `docs/GOVERNANCE.md` | 37 | 67 | 0 |
-| **Layer 3: Engineering Reference, Guides & Status** | `docs/architecture/`, `docs/reference/`, `docs/guides/`, `docs/governance/`, `docs/MASTER_STATUS_TABLE.md`, `docs/README.md` | 30 | 101 | 0 |
+| **Layer 3: Engineering Reference, Guides & Status** | `docs/architecture/`, `docs/reference/`, `docs/guides/`, `docs/governance/`, `docs/MASTER_STATUS_TABLE.md`, `docs/README.md` | 33 | 101 | 0 |
 | **Layer 4: Generated Views & Historical Archive** | `docs/generated/` (excl. this snapshot), `docs/archive/` | 9 | 11 | **41** generated assets |
-| **Total (`docs/` Markdown Layers 2–4)** | All Markdown under `docs/` (excl. this snapshot) | **76** | **179** | **135** |
+| **Total (`docs/` Markdown Layers 2–4)** | All Markdown under `docs/` (excl. this snapshot) | **79** | **179** | **135** |
 
 ## 7. Markdown File & Table Inventory
 
@@ -96,11 +96,11 @@ Aligned to [`docs/GOVERNANCE.md`](../GOVERNANCE.md) Section 1 (Markdown counts e
 | `docs/spec/` | 14 | 38 | 1,782 |
 | `docs/adr/` | 22 | 28 | 1,436 |
 | `docs/architecture/` | 12 | 55 | 2,396 |
-| `docs/reference/` | 2 | 5 | 1,427 |
+| `docs/reference/` | 5 | 6 | 1,471 |
 | `docs/guides/` | 10 | 27 | 2,267 |
-| `docs/governance/` | 4 | 7 | 375 |
-| `docs/generated/` | 8 | 10 | 296 |
-| `docs/archive/` | 1 | 1 | 18 |
-| **Subtotal (`docs/`, excl. this snapshot)** | **76** | **179** | **10,150** |
-| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 27 | 29 | 1,306 |
-| **Repository Total (excl. this snapshot)** | **103** | **208** | **11,456** |
+| `docs/governance/` | 4 | 6 | 364 |
+| `docs/generated/` | 8 | 10 | 298 |
+| `docs/archive/` | 1 | 1 | 20 |
+| **Subtotal (`docs/`, excl. this snapshot)** | **79** | **179** | **10,187** |
+| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 27 | 29 | 1,310 |
+| **Repository Total (excl. this snapshot)** | **106** | **208** | **11,497** |

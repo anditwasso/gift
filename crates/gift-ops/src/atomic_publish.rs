@@ -11,16 +11,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 
-/// 单条待发布产物。
+/// A single artifact staged for publication.
 #[derive(Debug, Clone)]
 pub struct PublishArtifact {
-    /// 相对于发布根目录的规范 POSIX 路径（禁止 `..` 与绝对路径）。
+    /// Canonical POSIX path relative to the publish root (`..` and absolute paths are forbidden).
     pub relative_path: String,
     pub bytes: Vec<u8>,
 }
 
 
-/// 清单中记录的单个文件摘要条目。
+/// Digest entry recorded in the manifest for a single published file.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ManifestEntry {
     pub blake3: String,
@@ -28,7 +28,7 @@ pub struct ManifestEntry {
 }
 
 
-/// 待签名清单主体（`BTreeMap` 保证键按字典序确定性序列化）。
+/// Unsigned manifest payload (`BTreeMap` guarantees deterministic lexicographical key serialization).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PublishManifestPayload {
     pub schema_version: String,
@@ -37,7 +37,7 @@ pub struct PublishManifestPayload {
 }
 
 
-/// 带 BLAKE3 keyed-MAC 签名的完整发布清单。
+/// Complete publish manifest signed with a BLAKE3 keyed MAC.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SignedPublishManifest {
     pub payload: PublishManifestPayload,
@@ -45,7 +45,7 @@ pub struct SignedPublishManifest {
 }
 
 
-/// 原子文件系统发布器（同文件系统临时文件 → `sync_all` → `rename` → 目录 `fsync` → BLAKE3 清单签名）。
+/// Atomic filesystem publisher (same-filesystem temp file -> `sync_all` -> `rename` -> directory `fsync` -> BLAKE3 manifest signing).
 #[derive(Debug, Clone)]
 pub struct AtomicPublisher {
     publish_root: PathBuf,
@@ -65,7 +65,7 @@ impl AtomicPublisher {
     }
 
 
-    /// 原子发布一批产物并原子落盘 `PUBLISH_MANIFEST.json`。
+    /// Atomically publishes a batch of artifacts and writes `PUBLISH_MANIFEST.json` atomically.
     pub fn publish_batch(
         &self,
         release_id: impl Into<String>,
@@ -120,7 +120,7 @@ impl AtomicPublisher {
     }
 
 
-    /// 校验磁盘上的 `PUBLISH_MANIFEST.json` 签名以及每个已发布文件的 BLAKE3 完整性。
+    /// Verifies the on-disk `PUBLISH_MANIFEST.json` signature and the BLAKE3 digest of every published file.
     pub fn verify_published_root(&self) -> OpsResult<SignedPublishManifest> {
         let manifest_path = self.publish_root.join(Self::MANIFEST_FILENAME);
         let raw = fs::read(&manifest_path).map_err(|source| OpsError::Io {
@@ -145,7 +145,7 @@ impl AtomicPublisher {
         })?;
 
 
-        // blake3::Hash::eq 内部为恒定时间比较，防时序侧信道
+        // `blake3::Hash::eq` uses constant-time comparison to defend against timing side channels.
         if expected_hash != actual_hash {
             return Err(OpsError::ManifestSignatureMismatch {
                 expected: expected_sig,
@@ -177,11 +177,11 @@ impl AtomicPublisher {
 }
 
 
-/// 同文件系统原子写入原语：
-/// 1. 在目标文件同级目录创建唯一临时文件（避免跨挂载点 `EXDEV`）
-/// 2. 写入全部字节并执行 `File::sync_all()`（刷盘数据与元数据）
-/// 3. 原子 `fs::rename` 覆盖目标路径
-/// 4. 对父目录执行 `fsync`，确保持久化目录项变更
+/// Same-filesystem atomic write primitive:
+/// 1. Create a unique temporary file in the target directory (avoids cross-mount `EXDEV`)
+/// 2. Write all bytes and call `File::sync_all()` to flush data and metadata
+/// 3. Atomically overwrite the target path with `fs::rename`
+/// 4. Call `fsync` on the parent directory to persist the directory entry update
 pub fn atomic_write_file(target_path: &Path, bytes: &[u8]) -> OpsResult<()> {
     let parent = target_path.parent().ok_or_else(|| {
         OpsError::InvalidRelativePath(target_path.to_path_buf())
@@ -337,7 +337,7 @@ mod tests {
         let publisher = AtomicPublisher::new(tmp.path(), key);
 
 
-        // 拦截路径穿越
+        // Block path traversal.
         let err = publisher
             .publish_batch(
                 "rel-bad",
@@ -350,7 +350,7 @@ mod tests {
         assert!(matches!(err, OpsError::InvalidRelativePath(_)));
 
 
-        // 正常发布后篡改落盘文件
+        // Tamper with an on-disk file after a valid publish.
         publisher
             .publish_batch(
                 "rel-ok",

@@ -12,12 +12,54 @@
 //! - Strict effect containment (`E-EFF-PURE-VIOLATION` / `E-EFF-CONTAINMENT`)
 
 
-#[path = "fuzzers/final_paradigm_checker.rs"]
-pub mod final_paradigm_checker;
-#[path = "codegen/lean_exporter.rs"]
-pub mod lean_exporter;
-#[path = "codegen/quint_exporter.rs"]
-pub mod quint_exporter;
+
+// ============================================================================
+// Frontend (Lexing, Parsing, CST, Desugaring, Formatting & Diagnostics)
+// ============================================================================
+
+#[path = "frontend/module_resolver.rs"]
+pub mod module_resolver;
+#[path = "frontend/formatter.rs"]
+pub mod formatter;
+#[path = "frontend/unified_check_pipeline.rs"]
+pub mod unified_check_pipeline;
+#[path = "frontend/error_recovering_cst.rs"]
+pub mod error_recovering_cst;
+#[path = "frontend/surface_desugarer.rs"]
+pub mod surface_desugarer;
+#[path = "frontend/p1_canonical.rs"]
+pub mod p1_canonical;
+#[path = "frontend/ir_core.rs"]
+pub mod ir_core;
+#[path = "frontend/v1_lexer.rs"]
+pub mod v1_lexer;
+#[path = "frontend/pratt_parser.rs"]
+pub mod pratt_parser;
+#[path = "frontend/interner_arena.rs"]
+pub mod interner_arena;
+#[path = "frontend/sota_wheel_bridges.rs"]
+pub mod sota_wheel_bridges;
+#[path = "frontend/p1_diagnostic_repair_engine.rs"]
+pub mod p1_diagnostic_repair_engine;
+#[path = "frontend/p1_canonical_formatter.rs"]
+pub mod p1_canonical_formatter;
+#[path = "frontend/p1_evolution_doctest_unicode.rs"]
+pub mod p1_evolution_doctest_unicode;
+#[path = "frontend/p1_auto_refactor_engine.rs"]
+pub mod p1_auto_refactor_engine;
+#[path = "util/rust_lex.rs"]
+pub mod rust_lex;
+#[path = "frontend/v27_unified_lexer.rs"]
+pub mod v27_unified_lexer;
+#[path = "frontend/v27_unified_cst.rs"]
+pub mod v27_unified_cst;
+#[path = "frontend/v27_unified_direct_lower.rs"]
+pub mod v27_unified_direct_lower;
+
+// ============================================================================
+// Static Analysis & Semantic Lowering
+// ============================================================================
+
 #[path = "analysis/borrow_nll.rs"]
 pub mod borrow_nll;
 #[path = "analysis/coherence_orphan.rs"]
@@ -42,82 +84,16 @@ pub mod generics_mono;
 pub mod loops_and_pipelines;
 #[path = "analysis/maranget_matrix.rs"]
 pub mod maranget_matrix;
-#[path = "frontend/module_resolver.rs"]
-pub mod module_resolver;
-#[path = "workspace/std_prelude_registry.rs"]
-pub mod std_prelude_registry;
-#[path = "workspace/workspace_manifest.rs"]
-pub mod workspace_manifest;
-#[path = "frontend/formatter.rs"]
-pub mod formatter;
-#[path = "diagrams/doc_generator.rs"]
-pub mod doc_generator;
-#[path = "fuzzers/test_dst_runner.rs"]
-pub mod test_dst_runner;
-#[path = "workspace/diagnostics_constitution.rs"]
-pub mod diagnostics_constitution;
 #[path = "analysis/zone_c_ffi_gate.rs"]
 pub mod zone_c_ffi_gate;
 #[path = "analysis/cps_schema_migration.rs"]
 pub mod cps_schema_migration;
-#[path = "workspace/wire_contracts.rs"]
-pub mod wire_contracts;
-#[path = "diagrams/graph_projector.rs"]
-pub mod graph_projector;
-#[path = "diagrams/svg_layout_engine.rs"]
-pub mod svg_layout_engine;
-#[path = "diagrams/ast_graph_extract.rs"]
-pub mod ast_graph_extract;
-#[path = "diagrams/diagrams_arch_c4.rs"]
-pub mod diagrams_arch_c4;
-#[path = "diagrams/diagrams_behavior_flow.rs"]
-pub mod diagrams_behavior_flow;
-#[path = "diagrams/diagrams_data_security.rs"]
-pub mod diagrams_data_security;
-#[path = "diagrams/diagrams_industrial_ops.rs"]
-pub mod diagrams_industrial_ops;
-#[path = "diagrams/diagrams_enterprise_extra.rs"]
-pub mod diagrams_enterprise_extra;
-#[path = "frontend/unified_check_pipeline.rs"]
-pub mod unified_check_pipeline;
-#[path = "workspace/workspace_builder.rs"]
-pub mod workspace_builder;
-#[path = "fuzzers/real_design_dst.rs"]
-pub mod real_design_dst;
-#[path = "diagrams/atlas_composer.rs"]
-pub mod atlas_composer;
 #[path = "analysis/closures_hof_lowering.rs"]
 pub mod closures_hof_lowering;
 #[path = "analysis/structured_concurrency_lowering.rs"]
 pub mod structured_concurrency_lowering;
-#[path = "codegen/middleware_trait_codegen.rs"]
-pub mod middleware_trait_codegen;
-#[path = "codegen/idiomatic_rust_optimizer.rs"]
-pub mod idiomatic_rust_optimizer;
-#[path = "codegen/perf_zero_alloc_codegen.rs"]
-pub mod perf_zero_alloc_codegen;
-#[path = "frontend/error_recovering_cst.rs"]
-pub mod error_recovering_cst;
-#[path = "spine/salsa_incremental_engine.rs"]
-pub mod salsa_incremental_engine;
-#[path = "spine/source_map_traceability.rs"]
-pub mod source_map_traceability;
-#[path = "spine/single_spine_hir.rs"]
-pub mod single_spine_hir;
-#[path = "codegen/proof_erased_codegen.rs"]
-pub mod proof_erased_codegen;
-#[path = "codegen/polyglot_sdk_bindgen.rs"]
-pub mod polyglot_sdk_bindgen;
-#[path = "codegen/wasm_no_std_targets.rs"]
-pub mod wasm_no_std_targets;
-#[path = "fuzzers/perf_benchmark_suite.rs"]
-pub mod perf_benchmark_suite;
 #[path = "analysis/type_inference_engine.rs"]
 pub mod type_inference_engine;
-#[path = "workspace/cross_module_linker.rs"]
-pub mod cross_module_linker;
-#[path = "codegen/mir_ssa_optimizer.rs"]
-pub mod mir_ssa_optimizer;
 #[path = "analysis/pattern_decision_tree.rs"]
 pub mod pattern_decision_tree;
 #[path = "analysis/cfg_dataflow_ownership.rs"]
@@ -128,10 +104,33 @@ pub mod effect_row_solver;
 pub mod vcgen_wall2_certifier;
 #[path = "analysis/protocol_monomorphizer.rs"]
 pub mod protocol_monomorphizer;
-#[path = "codegen/vm_full_compiler.rs"]
-pub mod vm_full_compiler;
-#[path = "codegen/rust0_master_backend.rs"]
-pub mod rust0_master_backend;
+#[path = "analysis/p1_resilience_runtime.rs"]
+pub mod p1_resilience_runtime;
+#[path = "analysis/p1_debug_pgo_observability.rs"]
+pub mod p1_debug_pgo_observability;
+#[path = "analysis/p1_supply_chain_pqc.rs"]
+pub mod p1_supply_chain_pqc;
+#[path = "analysis/p1_auto_perf_bug_detector.rs"]
+pub mod p1_auto_perf_bug_detector;
+#[path = "analysis/p1_world_betterment_audit.rs"]
+pub mod p1_world_betterment_audit;
+#[path = "analysis/perceus_reuse_lower.rs"]
+pub mod perceus_reuse_lower;
+#[path = "analysis/recovery_algebra.rs"]
+pub mod recovery_algebra;
+#[path = "analysis/pass5_causal_ui.rs"]
+pub mod pass5_causal_ui;
+
+// ============================================================================
+// Compiler Spine, MIR, Optimization & Verification
+// ============================================================================
+
+#[path = "spine/salsa_incremental_engine.rs"]
+pub mod salsa_incremental_engine;
+#[path = "spine/source_map_traceability.rs"]
+pub mod source_map_traceability;
+#[path = "spine/single_spine_hir.rs"]
+pub mod single_spine_hir;
 #[path = "spine/spine_stage1_cst_hir.rs"]
 pub mod spine_stage1_cst_hir;
 #[path = "spine/spine_stage3_thir.rs"]
@@ -146,136 +145,91 @@ pub mod spine_stage6_rust0;
 pub mod spine_stage6_vm;
 #[path = "spine/spine_driver.rs"]
 pub mod spine_driver;
-#[path = "fuzzers/combinatorial_fuzzer.rs"]
-pub mod combinatorial_fuzzer;
-#[path = "frontend/surface_desugarer.rs"]
-pub mod surface_desugarer;
-#[path = "codegen/omega_bitwidth_synth.rs"]
-pub mod omega_bitwidth_synth;
-#[path = "codegen/omega_stage6_bitwidth_bridge.rs"]
-pub mod omega_stage6_bitwidth_bridge;
-
-// Canonical unified aliases for active bitwidth synthesis engines (FE-05/FE-06).
-pub use omega_bitwidth_synth as bitwidth_synth;
-pub use omega_stage6_bitwidth_bridge as stage6_bitwidth_bridge;
-#[path = "fuzzers/diagnostic_mutation_suite.rs"]
-pub mod diagnostic_mutation_suite;
 #[path = "spine/spine_workspace_compiler.rs"]
 pub mod spine_workspace_compiler;
 #[path = "spine/spine_proof_erasure_bridge.rs"]
 pub mod spine_proof_erasure_bridge;
-#[path = "codegen/rust_codegen_quality_auditor.rs"]
-pub mod rust_codegen_quality_auditor;
 #[path = "spine/spine_multitarget_emitter.rs"]
 pub mod spine_multitarget_emitter;
-#[path = "fuzzers/spine_design_dst_verifier.rs"]
-pub mod spine_design_dst_verifier;
 #[path = "spine/spine_incremental_salsa_bridge.rs"]
 pub mod spine_incremental_salsa_bridge;
 #[path = "spine/spine_wire_bundle_emitter.rs"]
 pub mod spine_wire_bundle_emitter;
-#[path = "fuzzers/spine_nostd_live_verifier.rs"]
-pub mod spine_nostd_live_verifier;
-#[path = "fuzzers/spine_workspace_fuzzer.rs"]
-pub mod spine_workspace_fuzzer;
-#[path = "fuzzers/adversarial_lexer_parser_fuzzer.rs"]
-pub mod adversarial_lexer_parser_fuzzer;
 #[path = "spine/spine_deadcode_hygiene_pass.rs"]
 pub mod spine_deadcode_hygiene_pass;
-#[path = "fuzzers/spine_effect_evidence_verifier.rs"]
-pub mod spine_effect_evidence_verifier;
-#[path = "fuzzers/spine_self_host_suite.rs"]
-pub mod spine_self_host_suite;
-#[path = "fuzzers/spine_generics_fuzzer.rs"]
-pub mod spine_generics_fuzzer;
-#[path = "fuzzers/spine_live_perf_verifier.rs"]
-pub mod spine_live_perf_verifier;
-#[path = "fuzzers/spine_decimal_duration_fuzzer.rs"]
-pub mod spine_decimal_duration_fuzzer;
-#[path = "fuzzers/spine_ownership_pattern_fuzzer.rs"]
-pub mod spine_ownership_pattern_fuzzer;
-#[path = "fuzzers/spine_totality_loop_fuzzer.rs"]
-pub mod spine_totality_loop_fuzzer;
-#[path = "fuzzers/spine_collection_std_fuzzer.rs"]
-pub mod spine_collection_std_fuzzer;
-#[path = "fuzzers/spine_security_ifc_fuzzer.rs"]
-pub mod spine_security_ifc_fuzzer;
 #[path = "spine/spine_cross_crate_kernel_bridge.rs"]
 pub mod spine_cross_crate_kernel_bridge;
-#[path = "fuzzers/spine_everything_master_fuzzer.rs"]
-pub mod spine_everything_master_fuzzer;
-#[path = "fuzzers/spine_fmt_idempotence_fuzzer.rs"]
-pub mod spine_fmt_idempotence_fuzzer;
-#[path = "fuzzers/spine_lsp_trace_fuzzer.rs"]
-pub mod spine_lsp_trace_fuzzer;
-#[path = "fuzzers/spine_diagnostic_mus_minimizer_verifier.rs"]
-pub mod spine_diagnostic_mus_minimizer_verifier;
-#[path = "fuzzers/spine_repro_determinism_verifier.rs"]
-pub mod spine_repro_determinism_verifier;
-
-// Canonical P-1 frontend facade
-#[path = "frontend/p1_canonical.rs"]
-pub mod p1_canonical;
-
-// Wave R Track 3 split frontend core modules
-#[path = "frontend/ir_core.rs"]
-pub mod ir_core;
-#[path = "frontend/v1_lexer.rs"]
-pub mod v1_lexer;
-#[path = "frontend/pratt_parser.rs"]
-pub mod pratt_parser;
-
-// Wave U core compiler modules
-#[path = "frontend/interner_arena.rs"]
-pub mod interner_arena;
 #[path = "spine/p1_mir_optimizer.rs"]
 pub mod p1_mir_optimizer;
 #[path = "spine/p1_maranget_nll.rs"]
 pub mod p1_maranget_nll;
 #[path = "spine/p1_proof_erasure_layout.rs"]
 pub mod p1_proof_erasure_layout;
-
-// Wave V production bridge & P-1 multitarget/diagram modules
-#[path = "frontend/sota_wheel_bridges.rs"]
-pub mod sota_wheel_bridges;
 #[path = "spine/p1_multitarget_codegen.rs"]
 pub mod p1_multitarget_codegen;
-#[path = "diagrams/p1_diagram_bridge.rs"]
-pub mod p1_diagram_bridge;
-
-// Wave Y type representation synthesis, closure/iter fusion, diagnostic repair & canonical formatter
 #[path = "spine/p1_type_representation_synth.rs"]
 pub mod p1_type_representation_synth;
 #[path = "spine/p1_closure_and_iter_fusion.rs"]
 pub mod p1_closure_and_iter_fusion;
-#[path = "frontend/p1_diagnostic_repair_engine.rs"]
-pub mod p1_diagnostic_repair_engine;
-#[path = "frontend/p1_canonical_formatter.rs"]
-pub mod p1_canonical_formatter;
-
-// Wave Z 40-dimension orthogonal completeness modules (#11-#50, +0 keywords)
 #[path = "spine/p1_structured_concurrency.rs"]
 pub mod p1_structured_concurrency;
 #[path = "spine/p1_cache_soa_dma_layout.rs"]
 pub mod p1_cache_soa_dma_layout;
 #[path = "spine/p1_deep_type_system.rs"]
 pub mod p1_deep_type_system;
-#[path = "analysis/p1_resilience_runtime.rs"]
-pub mod p1_resilience_runtime;
-#[path = "analysis/p1_debug_pgo_observability.rs"]
-pub mod p1_debug_pgo_observability;
-#[path = "analysis/p1_supply_chain_pqc.rs"]
-pub mod p1_supply_chain_pqc;
+#[path = "spine/p1_egraph_optimizer.rs"]
+pub mod p1_egraph_optimizer;
+#[path = "spine/p1_ssa_liveness_moves.rs"]
+pub mod p1_ssa_liveness_moves;
+#[path = "spine/p1_loop_bounds_hoist.rs"]
+pub mod p1_loop_bounds_hoist;
+#[path = "spine/p1_cache_affinity_pack.rs"]
+pub mod p1_cache_affinity_pack;
+#[path = "spine/p1_branch_layout_opt.rs"]
+pub mod p1_branch_layout_opt;
+#[path = "spine/p1_runtime_speed_model.rs"]
+pub mod p1_runtime_speed_model;
+#[path = "spine/p1_inline_l1i_budget.rs"]
+pub mod p1_inline_l1i_budget;
+#[path = "spine/p1_abi_register_opt.rs"]
+pub mod p1_abi_register_opt;
+#[path = "spine/p1_scalable_ag_verifier.rs"]
+pub mod p1_scalable_ag_verifier;
+#[path = "spine/p1_auto_parallel_planner.rs"]
+pub mod p1_auto_parallel_planner;
+#[path = "spine/p1_smtlib2_solver_bridge.rs"]
+pub mod p1_smtlib2_solver_bridge;
+
+// ============================================================================
+// Code Generation, Multi-Target Emission & Lifter
+// ============================================================================
+
+#[path = "codegen/middleware_trait_codegen.rs"]
+pub mod middleware_trait_codegen;
+#[path = "codegen/idiomatic_rust_optimizer.rs"]
+pub mod idiomatic_rust_optimizer;
+#[path = "codegen/perf_zero_alloc_codegen.rs"]
+pub mod perf_zero_alloc_codegen;
+#[path = "codegen/proof_erased_codegen.rs"]
+pub mod proof_erased_codegen;
+#[path = "codegen/polyglot_sdk_bindgen.rs"]
+pub mod polyglot_sdk_bindgen;
+#[path = "codegen/wasm_no_std_targets.rs"]
+pub mod wasm_no_std_targets;
+#[path = "codegen/mir_ssa_optimizer.rs"]
+pub mod mir_ssa_optimizer;
+#[path = "codegen/vm_full_compiler.rs"]
+pub mod vm_full_compiler;
+#[path = "codegen/rust0_master_backend.rs"]
+pub mod rust0_master_backend;
+#[path = "codegen/omega_bitwidth_synth.rs"]
+pub mod omega_bitwidth_synth;
+#[path = "codegen/omega_stage6_bitwidth_bridge.rs"]
+pub mod omega_stage6_bitwidth_bridge;
+#[path = "codegen/rust_codegen_quality_auditor.rs"]
+pub mod rust_codegen_quality_auditor;
 #[path = "codegen/p1_interop_lifter_shadow.rs"]
 pub mod p1_interop_lifter_shadow;
-#[path = "workspace/p1_fast_build_monorepo.rs"]
-pub mod p1_fast_build_monorepo;
-#[path = "fuzzers/p1_mutation_diff_jepsen.rs"]
-pub mod p1_mutation_diff_jepsen;
-#[path = "frontend/p1_evolution_doctest_unicode.rs"]
-pub mod p1_evolution_doctest_unicode;
-
-// Wave Omega-Rust 9-pass Final Rust-0 Masterpiece Codegen modules
 #[path = "codegen/p1_rust0_borrow_elision.rs"]
 pub mod p1_rust0_borrow_elision;
 #[path = "codegen/p1_rust0_branchless_arith.rs"]
@@ -294,20 +248,6 @@ pub mod p1_rust0_const_eval_emit;
 pub mod p1_rust0_error_ergonomics;
 #[path = "codegen/p1_rust0_crate_emitter.rs"]
 pub mod p1_rust0_crate_emitter;
-
-// Wave Sigma textbook compiler optimization algorithms (E-Graph, Dominator+SSA Liveness, Interval Bounds Hoist, Cache Affinity, Pettis-Hansen Branch Layout)
-#[path = "spine/p1_egraph_optimizer.rs"]
-pub mod p1_egraph_optimizer;
-#[path = "spine/p1_ssa_liveness_moves.rs"]
-pub mod p1_ssa_liveness_moves;
-#[path = "spine/p1_loop_bounds_hoist.rs"]
-pub mod p1_loop_bounds_hoist;
-#[path = "spine/p1_cache_affinity_pack.rs"]
-pub mod p1_cache_affinity_pack;
-#[path = "spine/p1_branch_layout_opt.rs"]
-pub mod p1_branch_layout_opt;
-
-// Wave Apex (lifetimes, runtime speed Pareto, SIMD, L1i, Arena, ABI, ejectable 3-zone workspace) & Wave Horizon (planetary scale, full compiler automation, world-betterment)
 #[path = "codegen/p1_rust0_lifetime_elision.rs"]
 pub mod p1_rust0_lifetime_elision;
 #[path = "codegen/p1_rust0_workspace_emitter.rs"]
@@ -316,34 +256,142 @@ pub mod p1_rust0_workspace_emitter;
 pub mod p1_rust0_simd_autovec;
 #[path = "codegen/p1_rust0_arena_lowering.rs"]
 pub mod p1_rust0_arena_lowering;
-#[path = "spine/p1_runtime_speed_model.rs"]
-pub mod p1_runtime_speed_model;
-#[path = "spine/p1_inline_l1i_budget.rs"]
-pub mod p1_inline_l1i_budget;
-#[path = "spine/p1_abi_register_opt.rs"]
-pub mod p1_abi_register_opt;
+#[path = "codegen/p1_compiler_auto_synthesis.rs"]
+pub mod p1_compiler_auto_synthesis;
+#[path = "codegen/v27_interp.rs"]
+pub mod v27_interp;
+#[path = "codegen/v27_lean_exporter.rs"]
+pub mod v27_lean_exporter;
+#[path = "codegen/v27_quint_exporter.rs"]
+pub mod v27_quint_exporter;
+#[path = "codegen/v27_polyglot_sdk_bindgen.rs"]
+pub mod v27_polyglot_sdk_bindgen;
+#[path = "codegen/p1_repo_lifter_scanner.rs"]
+pub mod p1_repo_lifter_scanner;
+#[path = "codegen/p1_ast_semantic_lifter.rs"]
+pub mod p1_ast_semantic_lifter;
+#[path = "codegen/p1_differential_shadow_oracle.rs"]
+pub mod p1_differential_shadow_oracle;
+#[path = "codegen/p1_bidirectional_sourcemap.rs"]
+pub mod p1_bidirectional_sourcemap;
+
+// Canonical unified aliases for active bitwidth synthesis engines (FE-05/FE-06).
+pub use omega_bitwidth_synth as bitwidth_synth;
+pub use omega_stage6_bitwidth_bridge as stage6_bitwidth_bridge;
+
+// ============================================================================
+// Workspace, Packaging & Wire Contracts
+// ============================================================================
+
+#[path = "workspace/std_prelude_registry.rs"]
+pub mod std_prelude_registry;
+#[path = "workspace/workspace_manifest.rs"]
+pub mod workspace_manifest;
+#[path = "workspace/diagnostics_constitution.rs"]
+pub mod diagnostics_constitution;
+#[path = "workspace/wire_contracts.rs"]
+pub mod wire_contracts;
+#[path = "workspace/workspace_builder.rs"]
+pub mod workspace_builder;
+#[path = "workspace/cross_module_linker.rs"]
+pub mod cross_module_linker;
+#[path = "workspace/p1_fast_build_monorepo.rs"]
+pub mod p1_fast_build_monorepo;
 #[path = "workspace/p1_cross_crate_lto_plan.rs"]
 pub mod p1_cross_crate_lto_plan;
 #[path = "workspace/p1_planetary_scale_index.rs"]
 pub mod p1_planetary_scale_index;
-#[path = "spine/p1_scalable_ag_verifier.rs"]
-pub mod p1_scalable_ag_verifier;
 #[path = "workspace/p1_monorepo_governance_graph.rs"]
 pub mod p1_monorepo_governance_graph;
-#[path = "codegen/p1_compiler_auto_synthesis.rs"]
-pub mod p1_compiler_auto_synthesis;
-#[path = "frontend/p1_auto_refactor_engine.rs"]
-pub mod p1_auto_refactor_engine;
-#[path = "spine/p1_auto_parallel_planner.rs"]
-pub mod p1_auto_parallel_planner;
-#[path = "analysis/p1_auto_perf_bug_detector.rs"]
-pub mod p1_auto_perf_bug_detector;
-#[path = "analysis/p1_world_betterment_audit.rs"]
-pub mod p1_world_betterment_audit;
 #[path = "workspace/p1_zero_ops_deploy_gen.rs"]
 pub mod p1_zero_ops_deploy_gen;
-#[path = "util/rust_lex.rs"]
-pub mod rust_lex;
+#[path = "workspace/llm_compact_diag.rs"]
+pub mod llm_compact_diag;
+
+// ============================================================================
+// Engineering Diagrams & Documentation Projection
+// ============================================================================
+
+#[path = "diagrams/doc_generator.rs"]
+pub mod doc_generator;
+#[path = "diagrams/graph_projector.rs"]
+pub mod graph_projector;
+#[path = "diagrams/svg_layout_engine.rs"]
+pub mod svg_layout_engine;
+#[path = "diagrams/ast_graph_extract.rs"]
+pub mod ast_graph_extract;
+#[path = "diagrams/diagrams_arch_c4.rs"]
+pub mod diagrams_arch_c4;
+#[path = "diagrams/diagrams_behavior_flow.rs"]
+pub mod diagrams_behavior_flow;
+#[path = "diagrams/diagrams_data_security.rs"]
+pub mod diagrams_data_security;
+#[path = "diagrams/diagrams_industrial_ops.rs"]
+pub mod diagrams_industrial_ops;
+#[path = "diagrams/diagrams_enterprise_extra.rs"]
+pub mod diagrams_enterprise_extra;
+#[path = "diagrams/atlas_composer.rs"]
+pub mod atlas_composer;
+#[path = "diagrams/p1_diagram_bridge.rs"]
+pub mod p1_diagram_bridge;
+
+// ============================================================================
+// Conformance Fuzzers & Verification Harnesses
+// ============================================================================
+
+#[path = "fuzzers/final_paradigm_checker.rs"]
+pub mod final_paradigm_checker;
+#[path = "fuzzers/test_dst_runner.rs"]
+pub mod test_dst_runner;
+#[path = "fuzzers/real_design_dst.rs"]
+pub mod real_design_dst;
+#[path = "fuzzers/perf_benchmark_suite.rs"]
+pub mod perf_benchmark_suite;
+#[path = "fuzzers/combinatorial_fuzzer.rs"]
+pub mod combinatorial_fuzzer;
+#[path = "fuzzers/diagnostic_mutation_suite.rs"]
+pub mod diagnostic_mutation_suite;
+#[path = "fuzzers/spine_design_dst_verifier.rs"]
+pub mod spine_design_dst_verifier;
+#[path = "fuzzers/spine_nostd_live_verifier.rs"]
+pub mod spine_nostd_live_verifier;
+#[path = "fuzzers/spine_workspace_fuzzer.rs"]
+pub mod spine_workspace_fuzzer;
+#[path = "fuzzers/adversarial_lexer_parser_fuzzer.rs"]
+pub mod adversarial_lexer_parser_fuzzer;
+#[path = "fuzzers/spine_effect_evidence_verifier.rs"]
+pub mod spine_effect_evidence_verifier;
+#[path = "fuzzers/spine_self_host_suite.rs"]
+pub mod spine_self_host_suite;
+#[path = "fuzzers/spine_generics_fuzzer.rs"]
+pub mod spine_generics_fuzzer;
+#[path = "fuzzers/spine_live_perf_verifier.rs"]
+pub mod spine_live_perf_verifier;
+#[path = "fuzzers/spine_decimal_duration_fuzzer.rs"]
+pub mod spine_decimal_duration_fuzzer;
+#[path = "fuzzers/spine_ownership_pattern_fuzzer.rs"]
+pub mod spine_ownership_pattern_fuzzer;
+#[path = "fuzzers/spine_totality_loop_fuzzer.rs"]
+pub mod spine_totality_loop_fuzzer;
+#[path = "fuzzers/spine_collection_std_fuzzer.rs"]
+pub mod spine_collection_std_fuzzer;
+#[path = "fuzzers/spine_security_ifc_fuzzer.rs"]
+pub mod spine_security_ifc_fuzzer;
+#[path = "fuzzers/spine_everything_master_fuzzer.rs"]
+pub mod spine_everything_master_fuzzer;
+#[path = "fuzzers/spine_fmt_idempotence_fuzzer.rs"]
+pub mod spine_fmt_idempotence_fuzzer;
+#[path = "fuzzers/spine_lsp_trace_fuzzer.rs"]
+pub mod spine_lsp_trace_fuzzer;
+#[path = "fuzzers/spine_diagnostic_mus_minimizer_verifier.rs"]
+pub mod spine_diagnostic_mus_minimizer_verifier;
+#[path = "fuzzers/spine_repro_determinism_verifier.rs"]
+pub mod spine_repro_determinism_verifier;
+#[path = "fuzzers/p1_mutation_diff_jepsen.rs"]
+pub mod p1_mutation_diff_jepsen;
+#[cfg(any(test, feature = "fuzz-harness"))]
+#[path = "fuzzers/v27_final_paradigm_checker.rs"]
+pub mod v27_final_paradigm_checker;
 
 pub use ir_core::*;
 pub use pratt_parser::parse;
@@ -2891,33 +2939,6 @@ fn emit_branch_body(expr: &Expr, indent: usize, enum_names: &BTreeSet<String>, o
 #[path = "frontend/lib_unit_tests.rs"]
 mod tests;
 
-// v2.7 integrated modules
-#[path = "frontend/v27_unified_lexer.rs"]
-pub mod v27_unified_lexer;
-#[path = "frontend/v27_unified_cst.rs"]
-pub mod v27_unified_cst;
-#[path = "frontend/v27_unified_direct_lower.rs"]
-pub mod v27_unified_direct_lower;
-#[path = "codegen/v27_interp.rs"]
-pub mod v27_interp;
-#[path = "workspace/llm_compact_diag.rs"]
-pub mod llm_compact_diag;
-#[cfg(any(test, feature = "fuzz-harness"))]
-#[path = "fuzzers/v27_final_paradigm_checker.rs"]
-pub mod v27_final_paradigm_checker;
-#[path = "analysis/perceus_reuse_lower.rs"]
-pub mod perceus_reuse_lower;
-#[path = "analysis/recovery_algebra.rs"]
-pub mod recovery_algebra;
-#[path = "codegen/v27_lean_exporter.rs"]
-pub mod v27_lean_exporter;
-#[path = "codegen/v27_quint_exporter.rs"]
-pub mod v27_quint_exporter;
-#[path = "analysis/pass5_causal_ui.rs"]
-pub mod pass5_causal_ui;
-#[path = "codegen/v27_polyglot_sdk_bindgen.rs"]
-pub mod v27_polyglot_sdk_bindgen;
-
 #[cfg(test)]
 #[path = "analysis/self_host_crucible_tests.rs"]
 mod self_host_crucible_tests;
@@ -2926,14 +2947,3 @@ mod self_host_crucible_tests;
 #[path = "fuzzers/v27_backend_compiles_tests.rs"]
 mod v27_backend_compiles_tests;
 
-// Wave World-Apex modules (repo lifter, AST semantic lifter, shadow oracle, sourcemap, SMT-LIB2 bridge)
-#[path = "codegen/p1_repo_lifter_scanner.rs"]
-pub mod p1_repo_lifter_scanner;
-#[path = "codegen/p1_ast_semantic_lifter.rs"]
-pub mod p1_ast_semantic_lifter;
-#[path = "codegen/p1_differential_shadow_oracle.rs"]
-pub mod p1_differential_shadow_oracle;
-#[path = "codegen/p1_bidirectional_sourcemap.rs"]
-pub mod p1_bidirectional_sourcemap;
-#[path = "spine/p1_smtlib2_solver_bridge.rs"]
-pub mod p1_smtlib2_solver_bridge;

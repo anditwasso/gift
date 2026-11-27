@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Distributed/Concurrency) @axis(Operational-Semantics)
+-- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 /-!
 # Gift 04: Algebraic Effect Row Algebra, Scoped Handler Containment,
 # Capability Attenuation, and One-Shot Continuation Linearity

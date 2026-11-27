@@ -1,6 +1,6 @@
 // @spec(SPEC-M5)
 //! Pure safe Rust 2024 JSON-RPC 2.0 stdio Language Server (`gift lsp`) wired to
-//! `gift_v1_frontend` (Unified Gift FE-07 + Legacy IR 兼容).
+//! `gift_v1_frontend` (Unified Gift FE-07 + legacy IR compatibility).
 //!
 //! Guarantees:
 //! - `#![forbid(unsafe_code)]`-clean (zero `unsafe` blocks)
@@ -1467,7 +1467,7 @@ impl LspServer {
         )]
     }
 
-    /// FE-07: 返回统一 Gift 文档的零开销内联类型、Wall-2 不变量徽章与合成位宽透视提示。
+    /// FE-07: Returns zero-overhead inline types, Wall-2 invariant badges, and synthesized bit-width hints for unified Gift documents.
     fn handle_inlay_hint(&self, params: Option<&Value>) -> Vec<InlayHint> {
         let Some(uri) = extract_text_document_uri(params) else {
             return Vec::new();
@@ -1478,7 +1478,7 @@ impl LspServer {
         if (crate::detect_surface(src) == crate::Surface::Legacy) {
             return Vec::new();
         }
-        // 优先从 omega_stage6_bitwidth_bridge 推演紧凑位宽与 Wall2 徽章
+        // First derive compact bit-widths and Wall-2 badges via omega_stage6_bitwidth_bridge.
         if let Ok(entity) = gift_v1_frontend::omega_stage6_bitwidth_bridge::parse_omega_entity_intervals(src) {
             let wall2_ok = gift_v1_frontend::omega_stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src).is_ok();
             return entity
@@ -1507,7 +1507,7 @@ impl LspServer {
                 })
                 .collect();
         }
-        // 直连唯一 P-1 规范前端 (`p1_canonical` / `v27_unified_cst`) 产出内联类型与 Wall2 徽章
+        // Query the canonical P-1 frontend (`p1_canonical` / `v27_unified_cst`) directly for inline types and Wall-2 badges.
         let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
         if let Ok(cst) = frontend.parse_p1_cst(src) {
             let mut hints = Vec::new();
@@ -2091,7 +2091,7 @@ fn count_code_braces(line: &str) -> (usize, usize) {
 }
 
 // ============================================================================
-// Context-Aware Incomplete-Input Completion Engine (Wave W Track 5)
+// Context-Aware Incomplete-Input Completion Engine
 // ============================================================================
 
 #[derive(Debug, Default)]
@@ -3436,7 +3436,7 @@ fn find_local_definition(src: &str, symbol: &str) -> Option<(usize, usize)> {
                 }
             }
         }
-        // 统一 Gift 实体/规则定义识别: `Entity {`, `Entity:`, `rule_name(...)`
+        // Detect unified Gift entity and rule definitions: `Entity {`, `Entity:`, `rule_name(...)`.
         let ident_len = rest
             .bytes()
             .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
@@ -3529,7 +3529,7 @@ struct JsonRpcNotification<T: Serialize> {
 }
 
 // ============================================================================
-// LSP 3.17 Daily Developer Features (Wave 0.1.0-Gold Track 7)
+// LSP 3.17 Daily Developer Features
 // codeAction, documentSymbol, references, signatureHelp
 // ============================================================================
 

@@ -1,15 +1,16 @@
 // @spec(SPEC-M6)
 #![forbid(unsafe_code)]
 
-//! 跨平台比特级可复现构建键与基于 `BTreeMap` 的有界 LRU 内容寻址产物缓存。
+//! Cross-platform bit-reproducible build keys and `BTreeMap`-backed bounded LRU content-addressed artifact cache.
 //!
-//! 职责：
-//! - 定义 [`ReproBuildInput`] 与 [`BuildKey`]，通过 [`compute_permutation_invariant_key`]
-//!   对模块路径、源码字节、编译器版本与目标档位按字典序排序后计算 BLAKE3 确定性摘要；
-//! - 彻底剥离时间戳、主机绝对路径（POSIX / Windows）与环境变量噪声；
-//! - 提供基于双 `BTreeMap` 索引的有界 LRU 内容寻址缓存 [`ContentAddressedArtifactCache`]，
-//!   支持 [`ContentAddressedArtifactCache::lookup`]、[`ContentAddressedArtifactCache::insert`]
-//!   与 [`ContentAddressedArtifactCache::verify_cross_order_reproducibility`]。
+//! Responsibilities:
+//! - Defines [`ReproBuildInput`] and [`BuildKey`], computing deterministic BLAKE3 digests over
+//!   lexicographically sorted module paths, source bytes, compiler version, and target profile via
+//!   [`compute_permutation_invariant_key`].
+//! - Strips timestamps, host absolute paths (POSIX/Windows), and environment-variable noise.
+//! - Provides [`ContentAddressedArtifactCache`], a dual-`BTreeMap` bounded LRU content-addressed cache
+//!   supporting [`ContentAddressedArtifactCache::lookup`], [`ContentAddressedArtifactCache::insert`],
+//!   and [`ContentAddressedArtifactCache::verify_cross_order_reproducibility`].
 
 use crate::composition_root_gen::TargetProfile;
 use serde::{Deserialize, Serialize};

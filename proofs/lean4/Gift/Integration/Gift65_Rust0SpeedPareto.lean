@@ -1,9 +1,9 @@
 -- @spec(SPEC-APEX-RUST0)
--- @discipline Formal-Methods/Compiler-Optimization
--- @axis Rust0-Speed-Pareto
+-- @discipline(SystemsAndMemory)
+-- @axis(MemoryAndResourceSafety)
 
 /-!
-# Gift Formal Verification Suite — Wave Apex Track 1 & Wave 0.1.0-Gold Track 2
+# Gift Formal Verification Suite — Module 65
 ## Rust-0 Optimality & Universal Infinite-Space Runtime Speed Pareto Frontier
 
 Self-contained Lean 4.36.0 proof module (pure `Init` core, zero Mathlib,
@@ -648,7 +648,7 @@ theorem giftRust0Optimal_strictly_dominates_wall2_suboptimal
       have e6 : eo = B.minEjectOverhead := by omega
       rw [e1, e2, e3, e4, e5, e6]
 
-/-! ## 7. Wave Apex Master Closure -/
+/-! ## 7. Rust-0 Speed Pareto Master Closure -/
 
 /-- Master conjunction bundling all five Rust-0 optimality and runtime-speed
     Pareto theorems in a single kernel-verified statement. -/

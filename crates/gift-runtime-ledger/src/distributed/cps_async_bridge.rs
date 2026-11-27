@@ -1,7 +1,7 @@
 // @spec(SPEC-M4)
-//! Gift Rust-0 (#19): 无染色直线代码降级引擎与三端（Tokio / Embassy no_std / DST）等价桥接
+//! Gift Rust-0: Colorless straight-line CPS lowering engine and 3-backend (Tokio / Embassy `no_std` / DST) equivalence bridge.
 //!
-//! 可直接独立编译测试：`rustc --edition 2024 --test crates/gift-runtime-ledger/src/distributed/cps_async_bridge.rs`
+//! Standalone test command: `rustc --edition 2024 --test crates/gift-runtime-ledger/src/distributed/cps_async_bridge.rs`
 
 
 use core::cmp::Reverse;
@@ -11,7 +11,7 @@ use core::task::{Context, Poll, Waker};
 use std::collections::{BTreeMap, BinaryHeap};
 
 
-/// 宿主调用描述（纯数据 Yield 接缝，绝不向 core_m0/dist_m2 泄露 Future 或运行时句柄）
+/// Host call descriptor (pure-data yield seam; never leaks `Future` or runtime handles into `core_m0`/`dist_m2`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostCall {
     YieldValue(i64),
@@ -20,7 +20,7 @@ pub enum HostCall {
 }
 
 
-/// 宿主驱动返回的确定性应答
+/// Deterministic reply returned by the host driver.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostReply {
     Ack,
@@ -29,7 +29,7 @@ pub enum HostReply {
 }
 
 
-/// 单步推进结果
+/// Single-step progress result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepResult<Out> {
     Yielded(HostCall),
@@ -39,7 +39,7 @@ pub enum StepResult<Out> {
 }
 
 
-/// 持久化状态机检查点快照（对应 GSP2 确定性快照模型）
+/// Persistent state-machine checkpoint snapshot (aligned with the GSP2 deterministic snapshot model).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CpsSnapshot {
     pub schema_hash: u64,
@@ -52,7 +52,7 @@ pub struct CpsSnapshot {
 }
 
 
-/// 状态机恢复或调度错误
+/// State-machine restore or scheduling error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CpsError {
     SchemaHashMismatch { expected: u64, actual: u64 },
@@ -60,7 +60,7 @@ pub enum CpsError {
 }
 
 
-/// 持久化 CPS 状态机统一契约
+/// Unified contract for persisted CPS state machines.
 pub trait PersistedCps: Send + Unpin {
     type Output: Clone + PartialEq + core::fmt::Debug + Send;
 
@@ -75,7 +75,7 @@ pub trait PersistedCps: Send + Unpin {
 }
 
 
-/// 无染色直线代码 IR（用户代码无需 async/await 染色）
+/// Colorless straight-line IR (user code requires no `async`/`await` coloring).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StraightLineExpr {
     PureCompute {
@@ -106,7 +106,7 @@ pub enum StraightLineExpr {
 }
 
 
-/// 确定性 FNV-1a 64-bit 结构哈希（与源码位置无关，保障跨编译期快照兼容性）
+/// Deterministic 64-bit FNV-1a structural hash (source-location independent for cross-build snapshot compatibility).
 fn fnv1a_hash_expr(expr: &StraightLineExpr, mut h: u64) -> u64 {
     const PRIME: u64 = 0x1000_0000_01b3;
     let mix = |acc: &mut u64, val: u64| {
@@ -177,7 +177,7 @@ impl BranchSide {
 }
 
 
-/// 降级后的递归状态机节点（全部状态显式驻留，无隐式调用栈）
+/// Lowered recursive state-machine node (all state stored explicitly; no implicit call stack).
 #[derive(Debug, Clone)]
 enum LoweredNode {
     Pure {
@@ -493,7 +493,7 @@ impl LoweredNode {
                 }
 
 
-                // 优先将 HostReply 路由回发起挂起的分支
+                // Route HostReply back to the branch that initiated the suspension first.
                 if let Some(side) = waiting_on.take() {
                     let branch = match side {
                         BranchSide::Left => left.as_mut(),
@@ -525,7 +525,7 @@ impl LoweredNode {
                 }
 
 
-                // 确定性词法轮询序 (Left = 0, Right = 1)
+                // Deterministic lexical poll order (Left = 0, Right = 1).
                 loop {
                     if left_res.is_none() {
                         match left.step(None, now_ms) {
@@ -575,7 +575,7 @@ impl LoweredNode {
                 }
 
 
-                // 两个分支均已完结（含 Mandatory Loser Drain），按结果格合并
+                // Both branches finished (including mandatory loser drain); combine via result lattice.
                 match (left_res.clone(), right_res.clone()) {
                     (Some(StepResult::Ready(l)), Some(StepResult::Ready(r))) => {
                         StepResult::Ready(l.saturating_add(r))
@@ -607,7 +607,7 @@ impl LoweredNode {
                 }
 
 
-                // 1. 交付上一次 Yield 的 HostReply
+                // 1. Deliver the HostReply for the previous yield.
                 if let Some(side) = waiting_on.take() {
                     let res = match side {
                         BranchSide::Left => left.step(reply.take(), now_ms),
@@ -626,7 +626,7 @@ impl LoweredNode {
                 }
 
 
-                // 2. 检查是否产生胜者；若产生则立刻取消败者
+                // 2. Check for a winner; if found, cancel the loser immediately.
                 if winner.is_none() {
                     if let Some(StepResult::Ready(v)) = left_done {
                         *winner = Some((BranchSide::Left, *v));
@@ -640,7 +640,7 @@ impl LoweredNode {
                 }
 
 
-                // 3. Mandatory Loser Drain：在返回胜者前必须彻底排空败者分支
+                // 3. Mandatory Loser Drain: fully drain the losing branch before returning the winner.
                 if let Some((win_side, win_val)) = *winner {
                     let loser_done = match win_side {
                         BranchSide::Left => right_done,
@@ -666,7 +666,7 @@ impl LoweredNode {
                 }
 
 
-                // 4. 尚无胜者：按公平轮转序 (Left <-> Right) 推进两个分支
+                // 4. No winner yet: advance both branches in fair round-robin order (Left <-> Right).
                 for _ in 0..2 {
                     let side = *next_poll;
                     *next_poll = side.flip();
@@ -686,7 +686,7 @@ impl LoweredNode {
                                     *winner = Some((BranchSide::Left, v));
                                     right.request_cancel();
                                     *right_stashed = None;
-                                    // 立即尝试排空败者
+                                    // Attempt to drain the loser immediately.
                                     if right_done.is_none() {
                                         match right.step(None, now_ms) {
                                             StepResult::Yielded(call) => {
@@ -745,7 +745,7 @@ impl LoweredNode {
                 }
 
 
-                // 若两分支均未 Ready（同时 Cancelled/TimedOut）
+                // If neither branch is Ready (both Cancelled/TimedOut).
                 if matches!(left_done, Some(StepResult::TimedOut))
                     || matches!(right_done, Some(StepResult::TimedOut))
                 {
@@ -773,7 +773,7 @@ impl LoweredNode {
                     StepResult::Yielded(HostCall::SleepUntil {
                         deadline_ms: inner_dl,
                     }) => {
-                        // R6 截止时间单调紧缩律：内层睡眠不得超出外层 within 截止时间
+                        // R6 monotonic deadline tightening law: inner sleep cannot exceed outer `within` deadline.
                         StepResult::Yielded(HostCall::SleepUntil {
                             deadline_ms: inner_dl.min(*deadline_ms),
                         })
@@ -818,13 +818,13 @@ impl LoweredNode {
                 }
 
 
-                // 处理上一次 YieldValue 的确认
+                // Handle acknowledgement for the previous YieldValue.
                 if pending_yield.take().is_some() {
-                    // 继续拉取下一个流元素
+                    // Continue pulling the next stream item.
                 }
 
 
-                // 处理 StreamNext 应答
+                // Handle StreamNext reply.
                 if *awaiting_stream {
                     *awaiting_stream = false;
                     if let Some(HostReply::StreamItem(maybe_item)) = reply {
@@ -858,7 +858,7 @@ impl LoweredNode {
 }
 
 
-/// 统一降级后的可持久化状态机
+/// Unified lowered persistable state machine.
 #[derive(Debug, Clone)]
 pub struct LoweredCpsMachine {
     schema_hash: u64,
@@ -866,7 +866,7 @@ pub struct LoweredCpsMachine {
 }
 
 
-/// 无染色直线代码降级引擎
+/// Colorless straight-line CPS lowering engine.
 pub struct CpsLoweringEngine;
 
 
@@ -964,14 +964,14 @@ impl PersistedCps for LoweredCpsMachine {
 }
 
 
-/// 宿主环境抽象（三端执行器共享同一语义环境，保证可比性）
+/// Host environment abstraction shared across all three executors for semantic parity.
 pub trait HostBridge: Send + Unpin {
     fn dispatch(&mut self, call: HostCall, now_ms: u64) -> (HostReply, u64);
     fn yielded_values(&self) -> &[i64];
 }
 
 
-/// 确定性内存宿主桩（用于 Tokio / Embassy / DST 三端等价性测试与离线仿真）
+/// Deterministic in-memory host stub for Tokio / Embassy / DST parity testing and offline simulation.
 #[derive(Debug, Clone, Default)]
 pub struct DeterministicHost {
     streams: BTreeMap<u32, Vec<i64>>,
@@ -1029,7 +1029,7 @@ impl HostBridge for DeterministicHost {
 
 
 // ============================================================================
-// 桥接端 1：Tokio `impl Future` 适配器（标准 Future 契约，可直接交给 tokio::spawn）
+// Bridge 1: Tokio `impl Future` adapter (standard Future contract compatible with `tokio::spawn`)
 // ============================================================================
 
 
@@ -1084,7 +1084,7 @@ impl<M: PersistedCps, H: HostBridge> Future for TokioCpsFuture<M, H> {
 }
 
 
-/// 工厂函数：将任意 PersistedCps 桥接为 Tokio 兼容的 `impl Future`
+/// Factory adapting any `PersistedCps` into a Tokio-compatible `impl Future`.
 pub fn into_tokio_future<M: PersistedCps, H: HostBridge>(
     machine: M,
     host: H,
@@ -1093,7 +1093,7 @@ pub fn into_tokio_future<M: PersistedCps, H: HostBridge>(
 }
 
 
-/// 零依赖标准 Future 轮询执行器（使用 Rust 2024 稳定的 Waker::noop()）
+/// Zero-dependency standard `Future` poll executor using stable Rust 2024 `Waker::noop()`.
 pub fn drive_future_to_ready<F: Future + Unpin>(mut fut: F) -> (F::Output, F) {
     let waker = Waker::noop();
     let mut cx = Context::from_waker(waker);
@@ -1106,18 +1106,18 @@ pub fn drive_future_to_ready<F: Future + Unpin>(mut fut: F) -> (F::Output, F) {
 
 
 // ============================================================================
-// 桥接端 2：Embassy `no_std` 零堆分配静态任务桥接
+// Bridge 2: Embassy `no_std` zero-allocation static task bridge
 // ============================================================================
 
 
-/// `no_std` 固定容量唤醒槽（仅使用 core 原语，无堆分配）
+/// Fixed-capacity `no_std` wake slot using only `core` primitives without heap allocation.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoStdWakerSlot {
     pub wake_count: u32,
 }
 
 
-/// Embassy 风格 `no_std` 静态容量 CPS 任务包装器
+/// Embassy-style `no_std` static-capacity CPS task wrapper.
 pub struct EmbassyCpsTask<M: PersistedCps, H: HostBridge, const TRACE_CAP: usize> {
     machine: M,
     host: H,
@@ -1196,11 +1196,11 @@ impl<M: PersistedCps, H: HostBridge, const TRACE_CAP: usize> EmbassyCpsTask<M, H
 
 
 // ============================================================================
-// 桥接端 3：确定性仿真调度器（DST）与锁定事件优先级队列 EventPQ
+// Bridge 3: Deterministic Simulation Scheduler (DST) and locked event priority queue `EventPQ`
 // ============================================================================
 
 
-/// 锁定事件优先级：P_CANCEL(0) < P_COMPLETION(1) < P_TIMER(2) < P_SPAWN(3) < P_POOL_WAKE(4)
+/// Locked event priority order: P_CANCEL(0) < P_COMPLETION(1) < P_TIMER(2) < P_SPAWN(3) < P_POOL_WAKE(4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum EventPriority {
@@ -1235,7 +1235,7 @@ impl PartialOrd for DstEvent {
 }
 
 
-/// 确定性仿真调度器（支持在指定 Yield 序号触发崩溃与快照恢复验证）
+/// Deterministic simulation scheduler supporting crash injection and snapshot recovery at any yield index.
 pub struct DstScheduler<H: HostBridge> {
     host: H,
     pq: BinaryHeap<Reverse<DstEvent>>,
@@ -1271,7 +1271,7 @@ impl<H: HostBridge> DstScheduler<H> {
     }
 
 
-    /// 运行状态机直至终态；若提供 `crash_at_yield`，则在对应 Yield 点模拟宕机并用快照重建状态机
+    /// Runs the state machine to completion; if `crash_at_yield` is set, simulates a crash and restores from snapshot.
     pub fn run_with_fault_injection(
         &mut self,
         expr: &StraightLineExpr,
@@ -1296,7 +1296,7 @@ impl<H: HostBridge> DstScheduler<H> {
 
 
                     if crash_at_yield == Some(self.yield_count) {
-                        // 模拟崩溃：仅保留持久化快照，重建干净状态机并恢复
+                        // Simulate crash: retain only the persisted snapshot, rebuild a clean state machine, and restore.
                         let snap = machine.checkpoint();
                         let mut fresh = CpsLoweringEngine::lower(expr);
                         fresh.restore(&snap)?;
@@ -1325,7 +1325,7 @@ impl<H: HostBridge> DstScheduler<H> {
 }
 
 
-/// 三端等价性运行结果汇总
+/// Summary of 3-backend equivalence execution results.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TriBackendReport {
     pub tokio_result: StepResult<i64>,
@@ -1336,19 +1336,19 @@ pub struct TriBackendReport {
 }
 
 
-/// 断言 Tokio / Embassy no_std / DST 三端执行结果、Yield 轨迹与败者排空次数完全位级等价
+/// Asserts bit-exact equivalence of outputs, yield traces, and loser-drain counts across Tokio, Embassy `no_std`, and DST.
 pub fn assert_tri_backend_equivalence(
     expr: &StraightLineExpr,
     host_template: &DeterministicHost,
 ) -> TriBackendReport {
-    // 1. Tokio Future 端
+    // 1. Tokio Future backend.
     let tokio_fut = into_tokio_future(CpsLoweringEngine::lower(expr), host_template.clone());
     let (tokio_result, tokio_done) = drive_future_to_ready(tokio_fut);
     let tokio_yields = tokio_done.host().yielded_values().to_vec();
     let tokio_drains = tokio_done.machine().drained_losers();
 
 
-    // 2. Embassy no_std 端
+    // 2. Embassy `no_std` backend.
     let mut embassy_task: EmbassyCpsTask<_, _, 64> =
         EmbassyCpsTask::new(CpsLoweringEngine::lower(expr), host_template.clone());
     let embassy_result = embassy_task.run_to_completion_no_std();
@@ -1356,7 +1356,7 @@ pub fn assert_tri_backend_equivalence(
     let embassy_drains = embassy_task.machine().drained_losers();
 
 
-    // 3. DST 确定性仿真端
+    // 3. DST deterministic simulation backend.
     let mut dst = DstScheduler::new(host_template.clone());
     let (dst_result, dst_machine) = dst
         .run_with_fault_injection(expr, None)
@@ -1415,7 +1415,7 @@ mod tests {
 
     #[test]
     fn test_race_forces_mandatory_loser_drain() {
-        // Left 需要 3 次 Yield，Right 只需 1 次 Yield -> Right 胜出并强制排空 Left
+        // Left needs 3 yields while Right needs 1 -> Right wins and forces draining Left.
         let slow_left = StraightLineExpr::Seq(vec![
             StraightLineExpr::Yield { value: 1 },
             StraightLineExpr::Yield { value: 2 },
@@ -1469,13 +1469,13 @@ mod tests {
         let host = DeterministicHost::new(1).with_stream(7, vec![2, 4, 6]);
 
 
-        // 1. 验证三端等价性
+        // 1. Verify 3-backend equivalence.
         let report = assert_tri_backend_equivalence(&expr, &host);
         assert_eq!(report.tokio_result, StepResult::Ready(36));
         assert_eq!(report.yielded_trace, vec![6, 12, 18]);
 
 
-        // 2. 验证 DST 在 Yield 点崩溃并从快照恢复后，结果仍然完全一致
+        // 2. Verify DST crash-and-snapshot-restore at a yield point produces identical results.
         let mut dst = DstScheduler::new(host);
         let (res, _machine) = dst
             .run_with_fault_injection(&expr, Some(2))

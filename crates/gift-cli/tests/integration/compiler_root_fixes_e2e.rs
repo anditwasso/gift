@@ -1,6 +1,6 @@
 // @spec(SPEC-M5)
 
-//! Gate 52: End-to-End Verification of All 10 M61 Compiler Root-Fix Engines.
+//! End-to-end verification of the Rust-0 master backend and the 9 core compiler analysis, verification, and VM engines.
 //!
 //! Verifies:
 //! 1. Live `rustc --edition 2024 -C opt-level=3 -D warnings` compilation and

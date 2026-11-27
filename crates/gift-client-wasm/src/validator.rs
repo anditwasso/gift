@@ -1,8 +1,8 @@
 // @spec(SPEC-M6)
-//! 与后端 100% 同源的零分配输入与不变量校验器（#![no_std]）。
+//! Zero-allocation input and invariant validator sharing exact semantics with the backend (`#![no_std]`).
 
 
-/// 与后端 `gift-core` 共享的确定性校验错误码。
+/// Deterministic validation error codes shared with the backend `gift-core`.
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValidationErrorCode {
@@ -24,7 +24,7 @@ pub struct FieldError {
 }
 
 
-/// 零堆分配固定容量校验报告。
+/// Fixed-capacity validation report with zero heap allocation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationReport<const MAX_ERRS: usize> {
     errors: [Option<FieldError>; MAX_ERRS],
@@ -94,7 +94,7 @@ impl<const MAX_ERRS: usize> Default for ValidationReport<MAX_ERRS> {
 }
 
 
-/// 单个字段的共享不变量规则（与 SchemaWireManifest `@validate` 一一对应）。
+/// Shared per-field invariant rule (1:1 with `SchemaWireManifest` `@validate`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldRule {
     IntRange { min: i64, max: i64 },
@@ -113,7 +113,7 @@ pub enum FieldValue<'a> {
 }
 
 
-/// 校验单个字段规则，若违反则写入报告。
+/// Validates a single field rule and records any violation in the report.
 pub fn validate_field<const MAX_ERRS: usize>(
     field_tag: u32,
     value: FieldValue<'_>,
@@ -176,7 +176,7 @@ pub fn validate_field<const MAX_ERRS: usize>(
 }
 
 
-/// 跨字段不变量校验：`lhs <= rhs`（例如 `min_price <= max_price` 或 `start_ts <= end_ts`）。
+/// Cross-field invariant check: `lhs <= rhs` (e.g., `min_price <= max_price` or `start_ts <= end_ts`).
 pub fn validate_le_invariant<const MAX_ERRS: usize>(
     rhs_field_tag: u32,
     lhs: i64,

@@ -133,7 +133,7 @@
 - **当前 `0.1.0` 已验证仓库证据**：
   - [`docs/spec/M1_LEXER_PHYSICAL.md`](../spec/M1_LEXER_PHYSICAL.md) 确立词法物理层 UTF-8 NFC（UAX #15）、Stream-Safe（$K \le 30$）、严格 ASCII 标识符子集（满足 UAX #31 确定性边界）与双向控制字符零宽容防线。
   - [`crates/gift-v1-frontend/src/frontend/p1_evolution_doctest_unicode.rs`](../../crates/gift-v1-frontend/src/frontend/p1_evolution_doctest_unicode.rs) 基于 `unicode-normalization` 校验标识符 NFC 规范形式并给出精确 NFC 替换建议，同时在源码全局拒止全部 CVE-2021-42574 双向控制字符（`U+202A..=U+202E`、`U+2066..=U+2069`、`U+200E`、`U+200F`、`U+061C`）。
-  - [`tests/ui/p1_neg_bidi_trojan.gift`](../../tests/ui/p1_neg_bidi_trojan.gift) 提供专用 Trojan Source 负向回归夹具。
+  - [`tests/ui/fail/reject_bidi_trojan.gift`](../../tests/ui/fail/reject_bidi_trojan.gift) 提供专用 Trojan Source 负向回归夹具。
 - **诚实的 `0.2.0+` 剩余工作**：
   - 跟踪上游 Unicode 16 数据表更新并引入官方 `NormalizationTest.txt` 回归测试向量，在 CI 中实机验证 Stream-Safe $K \le 30$ 边界。
   - 评估在注释与本地化文档字面量中支持 UTS #39 混淆字符（Confusables）可选审计规则，同时保持代码标识符的确定性安全边界。

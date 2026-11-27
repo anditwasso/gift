@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Verification/Logic) @axis(Complexity-Resource)
+-- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-
   Gift31_MarcoMusAndWitnessSoundness.lean
   ==========================================================================

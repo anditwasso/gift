@@ -1,7 +1,7 @@
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
-//! Gate 46: Integration tests for all 5 deep compiler analysis modules in `gift-v1-frontend`:
+//! Integration tests for all 5 deep compiler analysis modules in `gift-v1-frontend`:
 //! 1. `borrow_nll` (MVS-2A NLL borrow & aliasing disjointness checker)
 //! 2. `ifc_checker` (Mode 3 IFC/TINI noninterference & branchless `CtSelect`)
 //! 3. `stack_bound` (16 KiB acyclic `core_m0` call-graph stack bound verifier)

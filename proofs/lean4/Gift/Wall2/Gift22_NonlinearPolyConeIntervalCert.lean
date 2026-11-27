@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Verification/Logic) @axis(Invariant-Safety)
+-- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(DeterminismAndNumerics)
 /-!
 # Gift22_NonlinearPolyConeIntervalCert.lean
 

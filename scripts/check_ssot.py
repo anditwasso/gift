@@ -2,7 +2,7 @@
 """Permanent SSOT and public-release hygiene checker for the Gift monorepo.
 
 Zero external dependencies (Python 3.11+ standard library only).
-Exits 0 if and only if all 14 checks pass; exits 1 otherwise.
+Exits 0 if and only if all 15 checks pass; exits 1 otherwise.
 """
 
 from __future__ import annotations
@@ -604,6 +604,71 @@ def check_14_lean_dag_and_docs_reachability(root: Path) -> CheckResult:
     return CheckResult(14, name, not violations, summary, violations)
 
 
+RE_GATE_INTEGRATION_TEST = re.compile(r"^gate[0-9]+_.*\.rs$")
+LEGACY_REPO_URL = "sec-platform/" + "sec"
+
+
+def check_15_world_standard_public_hygiene_gate(root: Path) -> CheckResult:
+    name = "World-Standard Public Hygiene Gate"
+    violations: List[str] = []
+    wave_apex_count = 0
+    gate_test_count = 0
+    legacy_url_count = 0
+    debris_count = 0
+
+    crates_dir = root / "crates"
+    if crates_dir.is_dir():
+        # (a) zero wave_*_cmds.rs or world_apex_cmds.rs files under crates/
+        for rs in sorted(crates_dir.rglob("*.rs")):
+            if (rs.name.startswith("wave_") and rs.name.endswith("_cmds.rs")) or rs.name == "world_apex_cmds.rs":
+                wave_apex_count += 1
+                violations.append(f"[15a] forbidden wave/apex command file: {to_posix(rs, root)}")
+
+        # (b) zero gate[0-9]+_*.rs integration test files under crates/*/tests/
+        for tests_dir in sorted(crates_dir.glob("*/tests")):
+            if not tests_dir.is_dir():
+                continue
+            for rs in sorted(tests_dir.rglob("*.rs")):
+                if RE_GATE_INTEGRATION_TEST.match(rs.name):
+                    gate_test_count += 1
+                    violations.append(f"[15b] forbidden chronological gate test file: {to_posix(rs, root)}")
+
+    # (c) zero sec-platform/sec active URLs across README.md, PROJECT_STATUS.md, Cargo.toml, CITATION.cff, and docs/
+    url_scan_targets: List[Path] = []
+    for rel_file in ("README.md", "PROJECT_STATUS.md", "Cargo.toml", "CITATION.cff"):
+        candidate = root / rel_file
+        if candidate.is_file():
+            url_scan_targets.append(candidate)
+    docs_dir = root / "docs"
+    if docs_dir.is_dir():
+        for doc_file in sorted(docs_dir.rglob("*")):
+            if doc_file.is_file():
+                url_scan_targets.append(doc_file)
+    for target in url_scan_targets:
+        rel = to_posix(target, root)
+        for ln, line in enumerate(read_text_safe(target).splitlines(), 1):
+            if LEGACY_REPO_URL in line:
+                legacy_url_count += 1
+                violations.append(f"[15c] legacy {LEGACY_REPO_URL} URL in {rel}:{ln} -> {line.strip()[:90]}")
+
+    # (d) zero .github/work-tracking-contract.json or scripts/__pycache__/*.pyc debris
+    work_tracking = root / ".github" / "work-tracking-contract.json"
+    if work_tracking.exists():
+        debris_count += 1
+        violations.append("[15d] forbidden debris file present: .github/work-tracking-contract.json")
+    pycache_dir = root / "scripts" / "__pycache__"
+    if pycache_dir.is_dir():
+        for pyc in sorted(pycache_dir.glob("*.pyc")):
+            debris_count += 1
+            violations.append(f"[15d] forbidden pycache debris: {to_posix(pyc, root)}")
+
+    summary = (
+        f"wave/apex={wave_apex_count}, gate_tests={gate_test_count}, "
+        f"legacy_urls={legacy_url_count}, debris={debris_count}"
+    )
+    return CheckResult(15, name, not violations, summary, violations)
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     checks = [
@@ -621,6 +686,7 @@ def main() -> int:
         check_12_diataxis_generated_and_single_test_bin,
         check_13_module_hygiene_and_main_budget,
         check_14_lean_dag_and_docs_reachability,
+        check_15_world_standard_public_hygiene_gate,
     ]
     total_checks = len(checks)
     results = [fn(root) for fn in checks]

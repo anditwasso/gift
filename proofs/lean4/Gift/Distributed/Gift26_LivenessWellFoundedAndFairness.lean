@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Compiler/Memory) @axis(Liveness-Termination)
+-- @spec(SPEC-M4) @discipline(DistributedSystems) @axis(ConcurrencyAndDistribution)
 /-!
 # Gift26: Liveness, Well-Founded Termination (`decreases`), and Weak Fairness (`WF1` / `eventually`)
 

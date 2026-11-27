@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Security/Crypto) @axis(Hyperproperty-IFC)
+-- @spec(SPEC-M4) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 /-!
 # Gift 21: AI-Native Collaboration (`std.ai`) — `Untrusted<AgentProposal>` Isolation, Zone A Policy/HITL Gate, and Zero-Circular-Trust AI CEGIS Lemma Synthesis
 

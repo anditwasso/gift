@@ -1,4 +1,4 @@
--- @spec(SPEC-M5) @discipline(Database/Numerics) @axis(Hyperproperty-IFC)
+-- @spec(SPEC-M5) @discipline(DataAndTooling) @axis(SecurityAndIsolation)
 /-
   Gift v1.0–v2.0 Formal Verification Suite — Module 35
   Observability `ObsSafe` Non-Interference (Zero Secret Leakage into Logs/Metrics)

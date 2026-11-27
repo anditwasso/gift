@@ -8,12 +8,12 @@ use std::fmt;
 use std::sync::Arc;
 
 
-/// 线性递增 Schema 版本号。
+/// Monotonically increasing schema version number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SchemaVersion(pub u32);
 
 
-/// 通用序列化字段值。
+/// Generic serialized field value.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FieldValue {
     Null,
@@ -24,10 +24,10 @@ pub enum FieldValue {
 }
 
 
-/// 支持 N-1 / N+1 混合集群并存的记录信封。
+/// Record envelope supporting mixed N-1 / N+1 cluster coexistence.
 ///
-/// `unknown_fields` 保留降级时当前节点不认识的新字段，
-/// 防止 N-1 节点读改写（read-modify-write）时静默丢失 N+1 字段。
+/// `unknown_fields` preserves newer fields unrecognized by downgraded nodes,
+/// preventing silent loss of N+1 fields during N-1 read-modify-write cycles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordEnvelope {
     pub row_id: u64,
@@ -37,7 +37,7 @@ pub struct RecordEnvelope {
 }
 
 
-/// Lens 与 DDL 生成错误类型。
+/// Lens and DDL generation error type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LensError {
     MissingLensStep { from: SchemaVersion, to: SchemaVersion },
@@ -90,26 +90,26 @@ impl Error for LensError {}
 pub type FieldTransformFn = Arc<dyn Fn(&FieldValue) -> Result<FieldValue, LensError> + Send + Sync>;
 
 
-/// 声明式双向 `@schema_lens` 原子变换原语。
+/// Declarative bidirectional `@schema_lens` atomic transformation primitive.
 #[derive(Clone)]
 pub enum LensOp {
-    /// 新增字段（升级时补默认值或恢复侧车值；降级时移入 `unknown_fields`）。
+    /// Add a field (populate default or restore sidecar on upgrade; stash in `unknown_fields` on downgrade).
     AddColumn {
         name: String,
         default_value: FieldValue,
     },
-    /// 无损重命名字段。
+    /// Losslessly rename a field.
     RenameColumn {
         old_name: String,
         new_name: String,
     },
-    /// 可逆值变换（如单位换算、格式归一化）。
+    /// Reversible value transformation (e.g., unit scaling or format normalization).
     TransformColumn {
         name: String,
         forward: FieldTransformFn,
         backward: FieldTransformFn,
     },
-    /// 软废弃字段（Contract 阶段前保持 N-1 可读）。
+    /// Soft-deprecate a field (remains readable by N-1 nodes until the Contract phase).
     DeprecateColumn {
         name: String,
         fallback_default: FieldValue,
@@ -146,7 +146,7 @@ impl fmt::Debug for LensOp {
 }
 
 
-/// 单个相邻版本步进（`v -> v+1`）的双向 `@schema_lens`。
+/// Bidirectional `@schema_lens` for a single adjacent version step (`v -> v+1`).
 #[derive(Debug, Clone)]
 pub struct VersionLens {
     pub from: SchemaVersion,
@@ -165,7 +165,7 @@ impl VersionLens {
     }
 
 
-    /// 正向升级：`from -> to`（供 N+1 节点读取 N-1 数据）。
+    /// Forward upgrade: `from -> to` (used by N+1 nodes reading N-1 data).
     pub fn upgrade(&self, input: &RecordEnvelope) -> Result<RecordEnvelope, LensError> {
         let mut out = input.clone();
         for op in &self.ops {
@@ -208,7 +208,7 @@ impl VersionLens {
     }
 
 
-    /// 反向降级：`to -> from`（供 N-1 节点读取 N+1 数据，保留未知字段防丢失）。
+    /// Backward downgrade: `to -> from` (used by N-1 nodes reading N+1 data while preserving unknown fields).
     pub fn downgrade(&self, input: &RecordEnvelope) -> Result<RecordEnvelope, LensError> {
         let mut out = input.clone();
         for op in self.ops.iter().rev() {
@@ -253,10 +253,10 @@ impl VersionLens {
 }
 
 
-/// 多版本 `@schema_lens` 注册表：支持多跳升降级与双向兼容性验证。
+/// Multi-version `@schema_lens` registry supporting multi-hop translation and round-trip verification.
 #[derive(Debug, Default)]
 pub struct LensRegistry {
-    /// 以 `from` 版本为键索引到 `v -> v+1` 的 Lens。
+    /// Indexes each `v -> v+1` lens by its `from` version.
     steps: BTreeMap<SchemaVersion, VersionLens>,
 }
 
@@ -274,7 +274,7 @@ impl LensRegistry {
     }
 
 
-    /// 在任意两个版本之间双向翻译记录（支持 `N-1 <-> N <-> N+1` 集群并存）。
+    /// Translates a record between any two schema versions (supporting `N-1 <-> N <-> N+1` coexistence).
     pub fn translate(
         &self,
         record: &RecordEnvelope,
@@ -309,7 +309,7 @@ impl LensRegistry {
     }
 
 
-    /// 校验双向 Lens 往返无损性：`translate(translate(r, target), r.schema_version) == r`。
+    /// Verifies lossless round-trip translation: `translate(translate(r, target), r.schema_version) == r`.
     pub fn verify_roundtrip(
         &self,
         sample: &RecordEnvelope,
@@ -328,7 +328,7 @@ impl LensRegistry {
 }
 
 
-/// 带乐观并发版本号的存储行。
+/// Storage row with an optimistic concurrency version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredRow {
     pub envelope: RecordEnvelope,
@@ -336,7 +336,7 @@ pub struct StoredRow {
 }
 
 
-/// 支持惰性读取迁移与 CAS 写回的版本化存储。
+/// Versioned store supporting lazy read migration and CAS write-back.
 #[derive(Debug, Default)]
 pub struct VersionedStore {
     rows: BTreeMap<u64, StoredRow>,
@@ -367,7 +367,7 @@ impl VersionedStore {
     }
 
 
-    /// 乐观 CAS 更新：防止后台回填或惰性写回覆盖并发业务写入。
+    /// Optimistic CAS update preventing background backfill or lazy write-back from clobbering concurrent writes.
     pub fn compare_and_swap(
         &mut self,
         row_id: u64,
@@ -391,7 +391,7 @@ impl VersionedStore {
     }
 
 
-    /// 惰性读取迁移：读取目标版本视图；若 `write_back` 为 true 且底层为旧版本，则以 CAS 写回升级结果。
+    /// Lazy read migration: returns a target-version view and optionally writes back via CAS if underlying data is older.
     pub fn read_lazy(
         &mut self,
         row_id: u64,
@@ -408,14 +408,14 @@ impl VersionedStore {
 
         let translated = registry.translate(&raw.envelope, local_node_version)?;
         if write_back && raw.envelope.schema_version < local_node_version {
-            // 若发生 CAS 冲突，说明并发写入已更新该行，仍安全返回当前视图。
+            // On CAS conflict, a concurrent write already updated the row; safely return the current view.
             let _ = self.compare_and_swap(row_id, raw.revision, translated.clone());
         }
         Ok(translated)
     }
 
 
-    /// 按主键游标顺序扫描大于 `after_row_id` 的至多 `limit` 行。
+    /// Scans up to `limit` rows with primary key strictly greater than `after_row_id`.
     pub fn scan_after(&self, after_row_id: u64, limit: usize) -> Vec<StoredRow> {
         self.rows
             .range((std::ops::Bound::Excluded(after_row_id), std::ops::Bound::Unbounded))
@@ -426,7 +426,7 @@ impl VersionedStore {
 }
 
 
-/// 确定性令牌桶限流器（基于外部逻辑时钟 `now_ms`，免除真实 sleep，便于确定性单测）。
+/// Deterministic token-bucket rate limiter driven by logical clock `now_ms` (no real sleep needed).
 #[derive(Debug, Clone)]
 pub struct TokenBucketLimiter {
     rate_per_sec: u64,
@@ -471,7 +471,7 @@ impl TokenBucketLimiter {
 }
 
 
-/// 后台冷行回填的幂等检查点（可持久化，重启后安全续传）。
+/// Idempotent checkpoint for background cold-row backfill (persistable for safe restart resume).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackfillCheckpoint {
     pub cursor_row_id: u64,
@@ -497,7 +497,7 @@ impl BackfillCheckpoint {
 }
 
 
-/// 单批次冷行回填执行报告。
+/// Execution report for a single cold-row backfill batch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackfillBatchReport {
     pub batch_migrated: u64,
@@ -508,7 +508,7 @@ pub struct BackfillBatchReport {
 }
 
 
-/// 带限流与幂等检查点的后台冷行回填调度器。
+/// Rate-limited, checkpointed background cold-row backfill scheduler.
 #[derive(Debug)]
 pub struct BackfillScheduler {
     batch_size: usize,
@@ -533,7 +533,7 @@ impl BackfillScheduler {
     }
 
 
-    /// 从持久化检查点恢复调度器（严格幂等）。
+    /// Restores the scheduler from a persisted checkpoint (strictly idempotent).
     pub fn from_checkpoint(
         checkpoint: BackfillCheckpoint,
         batch_size: usize,
@@ -554,7 +554,7 @@ impl BackfillScheduler {
     }
 
 
-    /// 推进一个限流受控的回填批次。
+    /// Advances one rate-limited backfill batch.
     pub fn step_batch(
         &mut self,
         now_ms: u64,
@@ -592,7 +592,7 @@ impl BackfillScheduler {
 
         for row in candidates {
             let row_id = row.envelope.row_id;
-            // 已升级至目标版本或更高版本（例如已被热读惰性迁移）：幂等跳过，不消耗写配额。
+            // Already at or above target version (e.g., lazily migrated on hot read): skip idempotently without consuming quota.
             if row.envelope.schema_version >= self.checkpoint.target_version {
                 batch_skipped += 1;
                 self.checkpoint.skipped_rows += 1;
@@ -615,7 +615,7 @@ impl BackfillScheduler {
                     self.checkpoint.cursor_row_id = row_id;
                 }
                 Err(LensError::CasRevisionConflict { .. }) => {
-                    // 并发写入修改了该行：不推进游标，下一轮重新读取并安全重试。
+                    // Concurrent write modified the row: hold cursor and retry safely on the next batch.
                     self.checkpoint.cas_retries += 1;
                     break;
                 }
@@ -635,7 +635,7 @@ impl BackfillScheduler {
 }
 
 
-/// Expand -> Backfill -> Contract 三阶段演进阶段。
+/// Expand -> Backfill -> Contract three-phase schema evolution stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MigrationPhase {
     Expand,
@@ -644,7 +644,7 @@ pub enum MigrationPhase {
 }
 
 
-/// PostgreSQL 预期锁级别。
+/// Expected PostgreSQL lock level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PgLockMode {
     ShareUpdateExclusive,
@@ -653,19 +653,19 @@ pub enum PgLockMode {
 }
 
 
-/// 单条零锁 DDL / 回填 SQL 语句。
+/// Single zero-lock DDL or backfill SQL statement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DdlStep {
     pub phase: MigrationPhase,
     pub sql: String,
     pub lock_mode: PgLockMode,
-    /// `CREATE INDEX CONCURRENTLY` 等语句禁止在显式事务块内执行。
+    /// Statements such as `CREATE INDEX CONCURRENTLY` cannot execute inside an explicit transaction block.
     pub requires_outside_tx: bool,
     pub rationale: String,
 }
 
 
-/// 自动拆解的三阶段在线迁移计划。
+/// Automatically decomposed three-phase online migration plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZeroLockMigrationPlan {
     pub expand: Vec<DdlStep>,
@@ -674,7 +674,7 @@ pub struct ZeroLockMigrationPlan {
 }
 
 
-/// 支持自动安全拆分的 PostgreSQL Schema 变更描述。
+/// PostgreSQL schema change descriptor supporting automatic safe phase splitting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PgSchemaChange {
     AddNotNullColumn {
@@ -722,7 +722,7 @@ fn validate_pg_ident(ident: &str) -> Result<(), LensError> {
 }
 
 
-/// 零锁在线 PostgreSQL DDL 生成器（自动拆分为 Expand -> Backfill -> Contract）。
+/// Zero-lock online PostgreSQL DDL generator (splits into Expand -> Backfill -> Contract).
 #[derive(Debug, Clone)]
 pub struct ZeroLockPgDdlGenerator {
     pub lock_timeout_ms: u64,
@@ -771,7 +771,7 @@ impl ZeroLockPgDdlGenerator {
                     validate_pg_ident(&check_name)?;
 
 
-                    // Expand: 仅元数据加可空列 + NOT VALID CHECK（不扫描全表，不阻塞读写）
+                    // Expand: metadata-only nullable column + NOT VALID CHECK (no table scan, non-blocking).
                     expand.push(DdlStep {
                         phase: MigrationPhase::Expand,
                         sql: self.with_timeouts(&format!(
@@ -792,7 +792,7 @@ impl ZeroLockPgDdlGenerator {
                     });
 
 
-                    // Backfill: 按主键游标分批回填冷行
+                    // Backfill: populate cold rows in primary-key cursor batches.
                     backfill.push(DdlStep {
                         phase: MigrationPhase::Backfill,
                         sql: format!(
@@ -805,7 +805,7 @@ impl ZeroLockPgDdlGenerator {
                     });
 
 
-                    // Contract: 无阻塞 VALIDATE CONSTRAINT -> PG12+ 秒级 SET NOT NULL -> 清理临时 CHECK
+                    // Contract: non-blocking VALIDATE CONSTRAINT -> instant PG12+ SET NOT NULL -> drop temporary CHECK.
                     contract.push(DdlStep {
                         phase: MigrationPhase::Contract,
                         sql: format!(
@@ -850,7 +850,7 @@ impl ZeroLockPgDdlGenerator {
                     validate_pg_ident(&trg_name)?;
 
 
-                    // Expand: 新增目标列 + 双写同步触发器（保障 N-1 与 N+1 节点并存）
+                    // Expand: add target column + dual-write sync trigger for N-1 / N+1 coexistence.
                     expand.push(DdlStep {
                         phase: MigrationPhase::Expand,
                         sql: self.with_timeouts(&format!(
@@ -878,7 +878,7 @@ impl ZeroLockPgDdlGenerator {
                     });
 
 
-                    // Backfill: 分批拷贝历史数据
+                    // Backfill: copy historical rows in batches.
                     backfill.push(DdlStep {
                         phase: MigrationPhase::Backfill,
                         sql: format!(
@@ -891,7 +891,7 @@ impl ZeroLockPgDdlGenerator {
                     });
 
 
-                    // Contract: 全部节点升级到 N+1 后清理触发器与旧列
+                    // Contract: remove trigger and legacy column once all nodes run N+1.
                     contract.push(DdlStep {
                         phase: MigrationPhase::Contract,
                         sql: self.with_timeouts(&format!(
@@ -966,7 +966,7 @@ impl ZeroLockPgDdlGenerator {
     }
 
 
-    /// 静态零锁安全门禁：阻断任何会导致全表阻塞锁的危险 SQL。
+    /// Static zero-lock safety check rejecting SQL statements that acquire full-table blocking locks.
     pub fn validate_zero_lock_safety(plan: &ZeroLockMigrationPlan) -> Result<(), LensError> {
         let all_steps = plan
             .expand
@@ -1008,7 +1008,7 @@ mod tests {
 
     fn sample_registry() -> LensRegistry {
         let mut reg = LensRegistry::new();
-        // v1 -> v2: rename `amt` -> `amount_cents` 并乘以 100（元 -> 分），新增 `currency = "USD"`
+        // v1 -> v2: rename `amt` -> `amount_cents`, scale by 100 (dollars -> cents), add `currency = "USD"`.
         let forward: FieldTransformFn = Arc::new(|v| match v {
             FieldValue::Int(dollars) => Ok(FieldValue::Int(dollars * 100)),
             _ => Err(LensError::TransformFailed {
@@ -1062,7 +1062,7 @@ mod tests {
         };
 
 
-        // N-1 节点读取 v2 记录：得到 amt=25，且 SGD 被侧车保留在 unknown_fields
+        // N-1 node reads v2 record: gets amt=25 while SGD is preserved in `unknown_fields`.
         let v1_view = reg.translate(&v2_rec, SchemaVersion(1)).unwrap();
         assert_eq!(v1_view.fields.get("amt"), Some(&FieldValue::Int(25)));
         assert_eq!(
@@ -1071,7 +1071,7 @@ mod tests {
         );
 
 
-        // N+1 节点再读回该记录时，货币 "SGD" 无损还原，不被默认值 "USD" 覆盖
+        // N+1 node re-reads the record: currency "SGD" is losslessly restored rather than overwritten by "USD".
         reg.verify_roundtrip(&v2_rec, SchemaVersion(1)).unwrap();
     }
 
@@ -1094,7 +1094,7 @@ mod tests {
         }
 
 
-        // 热行 row_id=2 先被 N+1 节点惰性读取并 CAS 写回至 v2
+        // Hot row_id=2 is lazily read by an N+1 node and written back via CAS to v2.
         let hot = store
             .read_lazy(2, SchemaVersion(2), &reg, true)
             .unwrap();
@@ -1102,11 +1102,11 @@ mod tests {
         assert_eq!(hot.fields.get("amount_cents"), Some(&FieldValue::Int(2000)));
 
 
-        // 后台冷行回填：限流 2 rows/sec，突发容量 2
+        // Background cold-row backfill: rate-limited to 2 rows/sec, burst capacity 2.
         let mut sched = BackfillScheduler::new(SchemaVersion(2), 5, 2, 2, 0);
 
 
-        // t=0ms: 消耗 2 个令牌迁移 row 1 & row 3，同时幂等跳过已升级的 row 2，在 row 4 触发限流
+        // t=0ms: spends 2 tokens migrating rows 1 & 3, idempotently skips upgraded row 2, throttles at row 4.
         let r1 = sched.step_batch(0, &mut store, &reg).unwrap();
         assert_eq!(r1.batch_migrated, 2);
         assert_eq!(r1.batch_skipped, 1);
@@ -1114,7 +1114,7 @@ mod tests {
         assert_eq!(r1.checkpoint.cursor_row_id, 3);
 
 
-        // 模拟进程重启：从 checkpoint 恢复并在 t=1000ms 补充 2 个令牌，完成 row 4 & row 5
+        // Simulate process restart: restore from checkpoint, refill 2 tokens at t=1000ms, finish rows 4 & 5.
         let mut resumed =
             BackfillScheduler::from_checkpoint(r1.checkpoint, 5, 2, 2, 1000);
         let r2 = resumed.step_batch(1000, &mut store, &reg).unwrap();
@@ -1122,7 +1122,7 @@ mod tests {
         assert!(!r2.rate_limited);
 
 
-        // 下一轮确认扫描完毕
+        // Next batch confirms full scan completion.
         let r3 = resumed.step_batch(2000, &mut store, &reg).unwrap();
         assert!(r3.completed);
         for id in 1..=5u64 {

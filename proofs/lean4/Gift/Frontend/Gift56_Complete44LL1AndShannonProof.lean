@@ -2,8 +2,8 @@
 -- @spec(SPEC-M2)
 -- @spec(SPEC-CONST-00)
 -- @spec(SPEC-INFO-02)
--- @discipline(PL/TypeTheory)
--- @axis(Syntax-Static)
+-- @discipline(TypeTheoryAndPL)
+-- @axis(GrammarAndTooling)
 
 namespace Gift56_Complete44LL1AndShannonProof
 

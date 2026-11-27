@@ -1011,7 +1011,7 @@ pub fn run_program_on_vm(
 // P-1 Bytecode VM Compiler & Fuel-Metered Deterministic Executor (Track 9)
 // ============================================================================
 
-/// P-1 字节码指令集（确定性、燃料计量、零不安全代码）。
+/// P-1 bytecode instruction set (deterministic, fuel-metered, `#![forbid(unsafe_code)]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum P1VmOp {
     LoadConst(i64),
@@ -1023,14 +1023,14 @@ pub enum P1VmOp {
     Halt,
 }
 
-/// 已编译的 P-1 字节码程序及其静态最坏情况燃料预算。
+/// Compiled P-1 bytecode program with its static worst-case fuel budget.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct P1VmProgram {
     pub ops: Vec<P1VmOp>,
     pub fuel_budget: u64,
 }
 
-/// P-1 字节码 VM 的确定性执行结果统计。
+/// Deterministic execution statistics for the P-1 bytecode VM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct P1VmExecResult {
     pub steps_executed: u64,
@@ -1044,7 +1044,7 @@ struct P1LoopFrame {
     remaining_iters: u32,
 }
 
-/// 剥离单行中的 `//` 注释（尊重双引号字符串与单引号字符字面量）。
+/// Strips `//` comments from a single line while respecting double-quoted strings and single-quoted char literals.
 fn strip_p1_line_comment(line: &str) -> &str {
     let bytes = line.as_bytes();
     let len = bytes.len();
@@ -1088,7 +1088,7 @@ fn strip_p1_line_comment(line: &str) -> &str {
     line
 }
 
-/// 判断字符串是否以完整关键字开头，并返回关键字后的剩余切片。
+/// Checks whether a string starts with a whole keyword and returns the trailing slice after it.
 fn strip_leading_p1_keyword<'a>(line: &'a str, kw: &str) -> Option<&'a str> {
     let rest = line.strip_prefix(kw)?;
     match rest.as_bytes().first() {
@@ -1098,7 +1098,7 @@ fn strip_leading_p1_keyword<'a>(line: &'a str, kw: &str) -> Option<&'a str> {
     }
 }
 
-/// 统计一行代码（非字符串/字符字面量内）中的 `{` 与 `}` 数量。
+/// Counts `{` and `}` characters on a line outside string and char literals.
 fn count_p1_line_braces(line: &str) -> (usize, usize) {
     let bytes = line.as_bytes();
     let len = bytes.len();
@@ -1141,7 +1141,7 @@ fn count_p1_line_braces(line: &str) -> (usize, usize) {
     (opens, closes)
 }
 
-/// 检查一行代码（非字符串/字符字面量内）是否包含独立词素 `word`。
+/// Checks whether a line contains the standalone lexeme `word` outside string and char literals.
 fn line_contains_p1_word(line: &str, word: &str) -> bool {
     let bytes = line.as_bytes();
     let len = bytes.len();
@@ -1191,11 +1191,11 @@ fn line_contains_p1_word(line: &str, word: &str) -> bool {
     false
 }
 
-/// 从 `for` 循环头中解析静态循环上界（支持 `within N`、`lo..hi` 与 `lo..=hi`）。
+/// Parses the static upper iteration bound from a `for` loop header (supports `within N`, `lo..hi`, and `lo..=hi`).
 fn extract_p1_loop_bound(header: &str, line_no: usize) -> Result<u32, String> {
     let clean = header.trim_end_matches('{').trim();
 
-    // 1. 优先解析 P-1 上下文关键字 `within <N>`
+    // 1. Prefer parsing the P-1 contextual keyword `within <N>`
     let tokens: Vec<&str> = clean.split_whitespace().collect();
     for pair in tokens.windows(2) {
         if pair[0] == "within" {
@@ -1209,7 +1209,7 @@ fn extract_p1_loop_bound(header: &str, line_no: usize) -> Result<u32, String> {
         }
     }
 
-    // 2. 解析范围表达式 `lo..=hi` 或 `lo..hi`
+    // 2. Parse range expression `lo..=hi` or `lo..hi`
     if let Some((lhs, rhs, inclusive)) = if let Some((l, r)) = clean.split_once("..=") {
         Some((l, r, true))
     } else if let Some((l, r)) = clean.split_once("..") {
@@ -1249,11 +1249,11 @@ fn extract_p1_loop_bound(header: &str, line_no: usize) -> Result<u32, String> {
         }
     }
 
-    // 3. 符号集合迭代若未显式声明 `within`，默认给出最小确定性上界 1
+    // 3. For symbolic collection iteration without an explicit `within`, default to a minimal deterministic bound of 1
     Ok(1)
 }
 
-/// 从单行代码（非字符串/字符字面量内）提取独立整型常量。
+/// Extracts standalone integer constants from a single line outside string and char literals.
 fn extract_p1_int_consts(line: &str) -> Vec<i64> {
     let bytes = line.as_bytes();
     let len = bytes.len();
@@ -1322,7 +1322,7 @@ fn extract_p1_int_consts(line: &str) -> Vec<i64> {
     out
 }
 
-/// 计算 P-1 字节码指令序列的确定性最坏情况燃料预算（饱和算术，防溢出）。
+/// Computes the deterministic worst-case fuel budget for a P-1 bytecode instruction sequence (saturating arithmetic).
 fn compute_p1_fuel_budget(ops: &[P1VmOp]) -> u64 {
     let mut total_fuel: u64 = 0;
     let mut loop_costs: Vec<(u64, u64)> = Vec::new();
@@ -1375,7 +1375,7 @@ fn compute_p1_fuel_budget(ops: &[P1VmOp]) -> u64 {
     total_fuel.max(ops.len() as u64)
 }
 
-/// 查找当前循环体结束后的目标 PC（用于 `LoopBreak` 或 0 次迭代 `LoopEnter(0)`）。
+/// Finds the target PC immediately after the current loop body (for `LoopBreak` or zero-iteration `LoopEnter(0)`).
 fn find_p1_loop_exit_pc(ops: &[P1VmOp], start_pc: usize) -> usize {
     let mut depth: usize = 0;
     let mut idx = start_pc;
@@ -1576,11 +1576,11 @@ fn compile_p1_ir_block_to_vm(block: &Block, ops: &mut Vec<P1VmOp>, errors: &mut 
     }
 }
 
-/// 基于强类型 [`crate::Program`] IR 直接编译生成确定性、带静态燃料预算的 [`P1VmProgram`] 字节码。
+/// Directly compiles strongly typed [`crate::Program`] IR into deterministic, fuel-budgeted [`P1VmProgram`] bytecode.
 ///
-/// 当 `program` 包含真实 IR 声明时，直接遍历 `specs`、`designs`、`functions` 与
-/// `Block`/`Stmt`/`Expr` 节点发射 [`P1VmOp`] 流，不再重复解析 `source`；当 `program` 为空
-/// 且 `source` 非空时兼容回退至 P-1 表面编译器。
+/// When `program` contains real IR declarations, walks `specs`, `designs`, `functions`, and
+/// `Block`/`Stmt`/`Expr` nodes to emit [`P1VmOp`] instructions without re-parsing `source`;
+/// when `program` is empty and `source` is non-empty, falls back to the P-1 surface compiler for compatibility.
 pub fn compile_p1_program_to_vm(
     program: &crate::Program,
     source: &str,
@@ -1663,8 +1663,8 @@ pub fn compile_p1_program_to_vm(
     Ok(P1VmProgram { ops, fuel_budget })
 }
 
-/// 将 P-1 源码编译为确定性、带静态燃料预算的 [`P1VmProgram`] 字节码程序
-/// （兼容委托至 [`compile_p1_program_to_vm`]）。
+/// Compiles P-1 source code into a deterministic, statically fuel-budgeted [`P1VmProgram`]
+/// (compatibility wrapper delegating to [`compile_p1_program_to_vm`]).
 pub fn compile_p1_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<String>> {
     let parsed = crate::parse(source).unwrap_or(crate::Program {
         module: None,
@@ -1704,7 +1704,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
 
         let (opens, closes) = count_p1_line_braces(line);
 
-        // 先处理行首闭合花括号（例如 `}`）
+        // Handle leading closing braces first (e.g., `}`)
         let starts_with_close = line.starts_with('}');
         if starts_with_close {
             if closes > brace_depth {
@@ -1738,7 +1738,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
             }
         }
 
-        // 1. 函数 / 决策入口声明（`fn` / `decide`）
+        // 1. Function / decision entry declaration (`fn` / `decide`)
         if strip_leading_p1_keyword(line, "fn").is_some()
             || strip_leading_p1_keyword(line, "decide").is_some()
         {
@@ -1746,7 +1746,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
                 brace_depth += opens;
                 fn_brace_depths.push(brace_depth);
             } else if opens > 0 && opens == closes {
-                // 单行函数体：提取体内的常量并生成 ReturnVal
+                // Single-line function body: extract constants inside the body and emit ReturnVal
                 if let (Some(l), Some(r)) = (line.find('{'), line.rfind('}')) {
                     if r > l {
                         let body = line[l + 1..r].trim();
@@ -1760,7 +1760,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
             continue;
         }
 
-        // 2. 不变量 / 契约检查（`always` / `keep` / `never` / `check`）
+        // 2. Invariant / contract checks (`always` / `keep` / `never` / `check`)
         let invariant_kw = ["always", "keep", "never", "check"]
             .into_iter()
             .find_map(|kw| strip_leading_p1_keyword(line, kw).map(|rest| (kw, rest)));
@@ -1787,7 +1787,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
             continue;
         }
 
-        // 3. 有界循环入口（`for ...`）
+        // 3. Bounded loop entry (`for ...`)
         if strip_leading_p1_keyword(line, "for").is_some() {
             match extract_p1_loop_bound(line, line_no) {
                 Ok(bound) => {
@@ -1796,7 +1796,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
                         brace_depth += opens;
                         loop_brace_depths.push(brace_depth);
                     } else if opens > 0 && opens == closes {
-                        // 单行循环体
+                        // Single-line loop body
                         if let (Some(l), Some(r)) = (line.find('{'), line.rfind('}')) {
                             if r > l {
                                 let body = line[l + 1..r].trim();
@@ -1818,7 +1818,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
             continue;
         }
 
-        // 4. 循环控制流（`break` / `continue`）
+        // 4. Loop control flow (`break` / `continue`)
         if strip_leading_p1_keyword(line, "break").is_some() || line_contains_p1_word(line, "break")
         {
             if loop_brace_depths.is_empty() {
@@ -1839,7 +1839,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
                 ops.push(P1VmOp::LoopContinue);
             }
         } else {
-            // 5. 普通表达式与 `bind` 语句：提取整型常量
+            // 5. Ordinary expressions and `bind` statements: extract integer constants
             for c in extract_p1_int_consts(line) {
                 ops.push(P1VmOp::LoadConst(c));
             }
@@ -1894,11 +1894,11 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
     Ok(P1VmProgram { ops, fuel_budget })
 }
 
-/// 在严格燃料预算下确定性执行 [`P1VmProgram`]。
+/// Deterministically executes a [`P1VmProgram`] under a strict fuel budget.
 ///
-/// 每执行一条指令扣减 1 点燃料并递增 `steps_executed`，燃料归零立即返回
-/// `Err("E-VM-P1-OUT-OF-FUEL: ...")`，从根源消除任何死循环可能；同时精确统计
-/// 已校验的不变量数量 `invariants_checked` 与干净停机标志 `halted_cleanly`。
+/// Each executed instruction deducts 1 unit of fuel and increments `steps_executed`, immediately returning
+/// `Err("E-VM-P1-OUT-OF-FUEL: ...")` if fuel reaches zero to eliminate infinite loops by construction,
+/// while accurately recording `invariants_checked` and `halted_cleanly`.
 pub fn run_p1_vm_program(prog: &P1VmProgram) -> Result<P1VmExecResult, String> {
     let mut remaining_fuel: u64 = prog.fuel_budget;
     let mut steps_executed: u64 = 0;

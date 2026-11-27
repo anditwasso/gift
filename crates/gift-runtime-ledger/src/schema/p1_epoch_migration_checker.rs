@@ -1,5 +1,5 @@
 // @spec(SPEC-M4)
-//! Wave Y Track 6: Static Cross-Epoch Schema & `PersistedCps` Zero-Downtime Migration Checker.
+//! Static Cross-Epoch Schema & `PersistedCps` Zero-Downtime Migration Checker.
 //!
 //! Aligned with Gift v1.0 SPEC-M4 and Axiom A2 (`std.durable` cross-epoch CPS migration):
 //! - Strictly zero raw pointer / unchecked blocks, zero floating-point arithmetic,

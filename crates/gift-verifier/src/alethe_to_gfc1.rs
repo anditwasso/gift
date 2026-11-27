@@ -13,7 +13,7 @@ const DOMAIN_PROOF_FRAME_V2: &[u8] = b"GIFT:GFC1:V2:PROOF_FRAME\0";
 const PROOF_FRAME_HEADER_LEN: usize = 12;
 const PROOF_FRAME_DIGEST_LEN: usize = 32;
 
-/// 支持转译到 Wall 2 `GFC1 v2` 的 Alethe 证明规则集合。
+/// Set of Alethe proof rules supported for translation into Wall 2 `GFC1 v2`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AletheRule {
     Assume,
@@ -25,7 +25,7 @@ pub enum AletheRule {
 }
 
 impl AletheRule {
-    /// 从 Alethe 规则名解析枚举值。
+    /// Parses an enum variant from an Alethe rule name.
     pub fn parse(name: &str) -> Result<Self, AletheError> {
         match name {
             "assume" => Ok(Self::Assume),
@@ -38,7 +38,7 @@ impl AletheRule {
         }
     }
 
-    /// 映射至 Wall 2 `GFC1 v2` 三原语字节码操作码（`Assume` 仅注册前提，不发射推理操作码）。
+    /// Maps to Wall 2 `GFC1 v2` three-primitive bytecode opcodes (`Assume` only registers a premise and emits no inference opcode).
     pub const fn to_gfc1_opcode(self) -> Option<u8> {
         match self {
             Self::Assume => None,
@@ -49,7 +49,7 @@ impl AletheRule {
     }
 }
 
-/// 单条 Alethe 证明步骤。
+/// A single Alethe proof step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AletheStep {
     pub id: String,
@@ -60,14 +60,14 @@ pub struct AletheStep {
 }
 
 impl AletheStep {
-    /// 判断该步骤是否推导出空子句 `(cl)` 或字面 `false`。
+    /// Returns whether this step derives the empty clause `(cl)` or literal `false`.
     pub fn is_empty_clause(&self) -> bool {
         self.clause.is_empty()
             || (self.clause.len() == 1 && self.clause.first().map(String::as_str) == Some("false"))
     }
 }
 
-/// Wall 2 `GFC1 v2` 证明字节码帧（含 magic `b"GFC1"`、version `2`、step opcodes 与确定性摘要）。
+/// Wall 2 `GFC1 v2` proof bytecode frame (magic `b"GFC1"`, version `2`, step opcodes, and deterministic digest).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gfc1ProofFrame {
     pub magic: [u8; 4],
@@ -78,7 +78,7 @@ pub struct Gfc1ProofFrame {
 }
 
 impl Gfc1ProofFrame {
-    /// 构造带确定性域分隔 SHA-256 摘要的新帧。
+    /// Constructs a new frame with a deterministic domain-separated SHA-256 digest.
     pub fn new(flags: u16, step_opcodes: Vec<u8>) -> Self {
         let digest = compute_frame_digest(GFC1_MAGIC, GFC1_VERSION_V2, flags, &step_opcodes);
         Self {
@@ -90,7 +90,7 @@ impl Gfc1ProofFrame {
         }
     }
 
-    /// 编码为紧凑小端字节序列：`magic(4) || version(2) || flags(2) || count(4) || opcodes(N) || digest(32)`。
+    /// Encodes into a compact little-endian byte stream: `magic(4) || version(2) || flags(2) || count(4) || opcodes(N) || digest(32)`.
     pub fn encode(&self) -> Result<Vec<u8>, AletheError> {
         if self.step_opcodes.len() > MAX_PROOF_STEPS {
             return Err(AletheError::TooManySteps(self.step_opcodes.len()));
@@ -110,7 +110,7 @@ impl Gfc1ProofFrame {
     }
 }
 
-/// Alethe 解析、转译与 `GFC1 v2` 帧校验错误类型。
+/// Error type for Alethe parsing, translation, and `GFC1 v2` frame verification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AletheError {
     SyntaxError(String),
@@ -291,7 +291,7 @@ fn parse_one_sexpr(tokens: &[String], pos: &mut usize) -> Result<SExpr, AletheEr
     }
 }
 
-/// 解析 Alethe 证明文本为有序 `AletheStep` 序列，并校验步骤 ID 唯一性与前提引用完整性。
+/// Parses Alethe proof text into an ordered sequence of `AletheStep`s, verifying step ID uniqueness and premise reference integrity.
 pub fn parse_alethe_proof(input: &str) -> Result<Vec<AletheStep>, AletheError> {
     let tokens = tokenize_sexpr(input)?;
     let top_exprs = parse_sexprs(&tokens)?;
@@ -299,7 +299,7 @@ pub fn parse_alethe_proof(input: &str) -> Result<Vec<AletheStep>, AletheError> {
         return Err(AletheError::EmptyProof);
     }
 
-    // 兼容外层 `(proof ...)` 或单层列表包裹
+    // Accept an outer `(proof ...)` wrapper or a flat list of steps.
     let raw_steps: Vec<&SExpr> = if top_exprs.len() == 1
         && let Some(first) = top_exprs.first()
         && let Some(list) = first.as_list()
@@ -473,7 +473,7 @@ fn parse_clause(expr: &SExpr) -> Result<Vec<String>, AletheError> {
     Ok(list.iter().skip(1).map(SExpr::render).collect())
 }
 
-/// 将已解析的 Alethe 步骤序列转译为 Wall 2 `GFC1 v2` 字节码帧。
+/// Translates a parsed sequence of Alethe steps into a Wall 2 `GFC1 v2` bytecode frame.
 pub fn translate_alethe_steps(
     steps: &[AletheStep],
     strict: bool,
@@ -520,13 +520,13 @@ pub fn translate_alethe_steps(
     Ok(frame)
 }
 
-/// 端到端便捷入口：解析 Alethe 证明文本并转译为经过独立校验的 `GFC1 v2` 字节码帧。
+/// End-to-end convenience entry point: parses Alethe proof text and translates it into an independently verified `GFC1 v2` bytecode frame.
 pub fn translate_alethe_str(input: &str, strict: bool) -> Result<Gfc1ProofFrame, AletheError> {
     let steps = parse_alethe_proof(input)?;
     translate_alethe_steps(&steps, strict)
 }
 
-/// 独立 Wall 2 帧校验函数：验证 magic、version、flags、操作码合法性、空子句终结性与确定性 SHA-256 摘要。
+/// Independent Wall 2 frame verifier: checks magic, version, flags, opcode validity, empty-clause termination, and deterministic SHA-256 digest.
 pub fn verify_gfc1_proof_frame(
     frame: &Gfc1ProofFrame,
     strict: bool,
@@ -576,7 +576,7 @@ pub fn verify_gfc1_proof_frame(
     Ok(())
 }
 
-/// 从原始字节流解码并执行独立 Wall 2 校验。
+/// Decodes from a raw byte stream and runs independent Wall 2 verification.
 pub fn decode_and_verify_gfc1_proof_frame(
     bytes: &[u8],
     strict: bool,

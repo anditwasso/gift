@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 // @spec(SPEC-M4)
-//! Stage 16: SLSA L4 Domain-Separated SHA-256 Merkle Tree Inclusion Proofs
+//! SLSA L4 Domain-Separated SHA-256 Merkle Tree Inclusion Proofs
 //! and Content-Addressed Artifact Binding (`GFCAS2`).
 //!
 //! 1:1 aligned with Lean 4 `Gift44_MerkleTreeBlake3AndSlsaBinding.lean`:

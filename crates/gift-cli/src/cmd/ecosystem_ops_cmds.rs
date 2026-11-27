@@ -1,7 +1,8 @@
 // @spec(SPEC-M5)
 #![forbid(unsafe_code)]
 
-//! Wave Z CLI command handlers bridging orthogonal dimensions #11-#50 into `gift-cli`:
+//! Ecosystem operations CLI command handlers for `gift-cli` (lifting, fast dev builds,
+//! doc-testing, edition migration, AI skeletons, mutation gating, and workspace ejection):
 //! - [`cmd_lift`]: Legacy Rust/SQL/OpenAPI/Protobuf -> ADR-074 Gift skeleton lifter (#35)
 //! - [`cmd_dev_fast`]: `<50ms` Cranelift + mold/lld + prebuilt sysroot profile emitter (#39)
 //! - [`cmd_test_doc`]: Executable `///` & Markdown fenced `gift` doc-test extractor (#48)

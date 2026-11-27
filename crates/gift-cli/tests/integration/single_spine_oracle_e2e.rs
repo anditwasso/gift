@@ -1,6 +1,6 @@
 // @spec(SPEC-M5)
 
-//! Gate 53: 6-Stage Single-Spine Total Assembly & `.gift`-Text Combinatorial Fuzzer 3-Way Oracle.
+//! End-to-end tests for the 6-stage single-spine compiler pipeline and 3-way combinatorial fuzzer oracle.
 //!
 //! Verifies:
 //! 1. Real multi-feature `.gift` programs in `examples/blueprints/` and

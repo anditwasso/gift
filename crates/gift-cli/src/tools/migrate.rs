@@ -1,11 +1,11 @@
 // @spec(MIGRATE-V24-001)
-//! Gift v2.3 -> v2.4 无损 CST/Token 流自动迁移器 (`giftc migrate`)
+//! Lossless CST/token-stream source migrator (`giftc migrate`) for canonical Gift syntax.
 //!
-//! 转换覆盖：
-//! 1. `:` 缩进块 -> `{ ... }`（含 `elif` -> `else if`）
-//! 2. 语句级可变方法调用 `x.push(v)` -> `x <- x.push(v)` 状态跃迁
-//! 3. `?.` 可选链（及 `??`）-> 显式 `match ... { Some(__vN) => ..., None => ... }`
-//! 4. Map 语法归一化（`Dict`/`HashMap` -> `Map`，`#{ k: v }` / `{ "k": v }` -> `Map { "k" => v }`）
+//! Transformations covered:
+//! 1. `:` indentation blocks -> `{ ... }` (including `elif` -> `else if`)
+//! 2. Statement-level mutating method calls `x.push(v)` -> `x <- x.push(v)` state transitions
+//! 3. `?.` optional chaining (and `??`) -> explicit `match ... { Some(__vN) => ..., None => ... }`
+//! 4. Map syntax normalization (`Dict`/`HashMap` -> `Map`, `#{ k: v }` / `{ "k": v }` -> `Map { "k" => v }`)
 
 
 #![forbid(unsafe_code)]
@@ -76,7 +76,7 @@ pub struct MigrateOptions {
 }
 
 
-/// 词法扫描为带完整前导 Trivia 的无损 Token 流
+/// Lexes source into a lossless token stream preserving full leading trivia.
 pub fn tokenize_lossless(src: &str) -> Vec<CstToken> {
     let chars: Vec<char> = src.chars().collect();
     let mut tokens = Vec::new();
@@ -242,26 +242,26 @@ pub fn render_tokens(tokens: &[CstToken]) -> String {
 }
 
 
-/// 将单份 Gift v2.3 源码无损迁移至 v2.4
+/// Losslessly migrates a single legacy Gift source file to canonical surface syntax.
 pub fn migrate_source_v23_to_v24(src: &str) -> (String, MigrationStats) {
     let normalized = src.replace("\r\n", "\n");
     let mut stats = MigrationStats::default();
 
 
-    // Pass 1: Token/CST 级缩进块 (`:` -> `{ ... }`, `elif` -> `else if`)
+    // Pass 1: Token/CST-level indentation blocks (`:` -> `{ ... }`, `elif` -> `else if`).
     let mut tokens = tokenize_lossless(&normalized);
     tokens = pass_indent_blocks_to_braces(tokens, &mut stats);
 
 
-    // Pass 2: Map 语法归一化 (`Dict`/`HashMap` -> `Map`, `#{ k: v }` / `{ "k": v }` -> `Map { k => v }`)
+    // Pass 2: Map syntax normalization (`Dict`/`HashMap` -> `Map`, `#{ k: v }` / `{ "k": v }` -> `Map { k => v }`).
     tokens = pass_normalize_maps(tokens, &mut stats);
 
 
-    // Pass 3: `?.` 可选链 (+ `??`) -> 显式 `match`
+    // Pass 3: `?.` optional chaining (and `??`) -> explicit `match`.
     tokens = pass_lower_optional_chaining(tokens, &mut stats);
 
 
-    // Pass 4: 语句级可变方法调用 -> `<-` 状态跃迁
+    // Pass 4: Statement-level mutating method calls -> `<-` state transitions.
     tokens = pass_mut_calls_to_transitions(tokens, &mut stats);
 
 
@@ -269,7 +269,7 @@ pub fn migrate_source_v23_to_v24(src: &str) -> (String, MigrationStats) {
 }
 
 
-/// 批量迁移文件或目录，支持 `--dry-run` diff 预览
+/// Migrates a file or directory recursively, supporting `--dry-run` unified diff preview.
 pub fn migrate_path(path: &Path, opts: MigrateOptions) -> io::Result<Vec<FileMigrationResult>> {
     let mut files = Vec::new();
     if path.is_file() {
@@ -325,7 +325,7 @@ fn collect_gift_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
 
 
 // ============================================================================
-// Pass 1: `:` 缩进块 -> `{ ... }`
+// Pass 1: `:` indentation blocks -> `{ ... }`
 // ============================================================================
 
 
@@ -349,7 +349,7 @@ fn is_block_header_keyword(word: &str) -> bool {
 }
 
 
-/// 将 Token 流按逻辑源码行分组（保留每个 Token 的完整 Trivia）
+/// Groups the token stream into logical source lines while preserving each token's full trivia.
 fn split_tokens_by_line(tokens: Vec<CstToken>) -> (Vec<Vec<CstToken>>, Vec<Trivia>) {
     let mut lines: Vec<Vec<CstToken>> = vec![Vec::new()];
     let mut eof_trivia = Vec::new();
@@ -368,7 +368,7 @@ fn split_tokens_by_line(tokens: Vec<CstToken>) -> (Vec<Vec<CstToken>>, Vec<Trivi
         for tr in tok.leading_trivia {
             if tr.kind == TriviaKind::Newline {
                 if saw_nl {
-                    // 连续空行：前一行先收尾，新开空行
+                    // Consecutive blank lines: finish the previous line and start a new blank line.
                     lines.last_mut().unwrap().push(CstToken {
                         kind: TokenKind::Punct,
                         text: String::new(),
@@ -431,13 +431,13 @@ fn line_indent_width(line: &[CstToken]) -> Option<usize> {
 fn pass_indent_blocks_to_braces(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec<CstToken> {
     let (mut lines, eof_trivia) = split_tokens_by_line(tokens);
     let mut out_lines: Vec<Vec<CstToken>> = Vec::with_capacity(lines.len() + 8);
-    // 记录待闭合的缩进块基准缩进（父级缩进宽度）
+    // Track base indentation widths (parent indent) for open indentation blocks.
     let mut open_indents: Vec<usize> = Vec::new();
 
 
     for mut line in lines.drain(..) {
         if let Some(indent) = line_indent_width(&line) {
-            // 当前行缩进 <= 栈顶块头缩进时，逐层闭合 `}`
+            // Close open blocks with `}` whenever the current line indent is <= the top block header indent.
             while let Some(&parent_indent) = open_indents.last() {
                 if indent <= parent_indent {
                     open_indents.pop();
@@ -456,7 +456,7 @@ fn pass_indent_blocks_to_braces(tokens: Vec<CstToken>, stats: &mut MigrationStat
             }
 
 
-            // 检查是否为 `keyword ... :` 块头
+            // Check whether this line is a `keyword ... :` block header.
             let first_word = line
                 .iter()
                 .find(|t| !t.text.is_empty())
@@ -481,7 +481,7 @@ fn pass_indent_blocks_to_braces(tokens: Vec<CstToken>, stats: &mut MigrationStat
     }
 
 
-    // 文件末尾闭合所有尚未关闭的块
+    // Close any remaining open blocks at end-of-file.
     while let Some(parent_indent) = open_indents.pop() {
         out_lines.push(make_closing_brace_line(parent_indent));
     }
@@ -523,7 +523,7 @@ fn make_closing_brace_line(indent: usize) -> Vec<CstToken> {
 
 
 // ============================================================================
-// Pass 2: Map 语法归一化
+// Pass 2: Map syntax normalization
 // ============================================================================
 
 
@@ -536,7 +536,7 @@ fn pass_normalize_maps(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec
         let tok = &tokens[i];
 
 
-        // 1. 类型名归一化：`Dict` / `HashMap` -> `Map`
+        // 1. Normalize type names: `Dict` / `HashMap` -> `Map`.
         if tok.kind == TokenKind::Ident && (tok.text == "Dict" || tok.text == "HashMap") {
             let mut cloned = tok.clone();
             cloned.text = "Map".to_string();
@@ -547,7 +547,7 @@ fn pass_normalize_maps(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec
         }
 
 
-        // 2. 显式 `#{ k: v, ... }` -> `Map { k => v, ... }`
+        // 2. Normalize explicit `#{ k: v, ... }` -> `Map { k => v, ... }`.
         if tok.kind == TokenKind::Punct && tok.text == "#{" {
             if let Some(close_idx) = find_matching_brace(&tokens, i) {
                 emit_normalized_map_literal(&tokens[i..=close_idx], &mut out);
@@ -558,7 +558,7 @@ fn pass_normalize_maps(tokens: Vec<CstToken>, stats: &mut MigrationStats) -> Vec
         }
 
 
-        // 3. 字符串键字典 `{ "k": v, ... }` -> `Map { "k" => v, ... }`（保留 `{ field: v }` 为 Record）
+        // 3. Normalize string-keyed maps `{ "k": v, ... }` -> `Map { "k" => v, ... }` (keeping `{ field: v }` as a record).
         if tok.kind == TokenKind::Punct
             && tok.text == "{"
             && tokens.get(i + 1).is_some_and(|n| n.kind == TokenKind::StringLit)
@@ -637,7 +637,7 @@ fn emit_normalized_map_literal(slice: &[CstToken], out: &mut Vec<CstToken>) {
 
 
 // ============================================================================
-// Pass 3: `?.` 可选链 (+ `??`) -> 显式 `match`
+// Pass 3: `?.` optional chaining (+ `??`) -> explicit `match`
 // ============================================================================
 
 
@@ -648,7 +648,7 @@ fn pass_lower_optional_chaining(tokens: Vec<CstToken>, stats: &mut MigrationStat
 
 
     while i < tokens.len() {
-        // 检测 `<ident> ?. <member>(args)? (?. ...)* (?? <fallback>)?`
+        // Detect `<ident> ?. <member>(args)? (?. ...)* (?? <fallback>)?`.
         if tokens[i].kind == TokenKind::Ident
             && tokens
                 .get(i + 1)
@@ -670,7 +670,7 @@ fn pass_lower_optional_chaining(tokens: Vec<CstToken>, stats: &mut MigrationStat
                 }
                 let mut seg = tokens[cursor].text.clone();
                 cursor += 1;
-                // 若后接调用参数 `(...)`
+                // Consume trailing call arguments `(...)` if present.
                 if cursor < tokens.len()
                     && tokens[cursor].kind == TokenKind::Punct
                     && tokens[cursor].text == "("
@@ -699,7 +699,7 @@ fn pass_lower_optional_chaining(tokens: Vec<CstToken>, stats: &mut MigrationStat
             }
 
 
-            // 检查是否紧跟 `?? <fallback_atom>`
+            // Check for an immediately following `?? <fallback_atom>`.
             let fallback = if cursor < tokens.len()
                 && tokens[cursor].kind == TokenKind::Punct
                 && tokens[cursor].text == "??"
@@ -758,7 +758,7 @@ fn build_nested_match(
 
 
 // ============================================================================
-// Pass 4: 可变方法调用 -> `<-` 状态跃迁
+// Pass 4: Mutating method calls -> `<-` state transitions
 // ============================================================================
 
 
@@ -804,7 +804,7 @@ fn pass_mut_calls_to_transitions(
             );
 
 
-        // 匹配语句开头的 `target.mut_method(...)`（非 `target <- ...` 且非 `let ...`）
+        // Match statement-leading `target.mut_method(...)` (excluding `target <- ...` and `let ...`).
         if is_stmt_start
             && tokens[i].kind == TokenKind::Ident
             && tokens
@@ -821,7 +821,7 @@ fn pass_mut_calls_to_transitions(
             let leading = tokens[i].leading_trivia.clone();
 
 
-            // 发射 `target <- `
+            // Emit `target <- `.
             out.push(CstToken {
                 kind: TokenKind::Ident,
                 text: target.clone(),
@@ -835,7 +835,7 @@ fn pass_mut_calls_to_transitions(
                     text: " ".to_string(),
                 }],
             });
-            // 原接收者改为单个空格前导
+            // Replace the original receiver's leading trivia with a single space.
             out.push(CstToken {
                 kind: TokenKind::Ident,
                 text: target,
@@ -860,7 +860,7 @@ fn pass_mut_calls_to_transitions(
 
 
 // ============================================================================
-// 纯 Rust 确定性 Unified Diff 生成器（供 `--dry-run` 使用）
+// Pure-Rust deterministic unified diff generator (used by `--dry-run`)
 // ============================================================================
 
 
@@ -941,11 +941,11 @@ fn transfer(ledger: Dict<Str, Int>, user: Option<User>):
         assert!(v24.contains("// 保留顶层注释: 不应被改写 a?.b ledger.push(1)"));
         assert!(v24.contains("fn transfer(ledger: Map<Str, Int>, user: Option<User>) {"));
         assert!(v24.contains("Map { \"mode\" => \"strict\", \"retry\" => 3 }"));
-        // Record 保持不变
+        // Record literal remains unchanged.
         assert!(v24.contains("{ amount: 100 }"));
-        // 可选链展开
+        // Optional chaining expansion.
         assert!(v24.contains("match user { Some(__v0) => match __v0.profile { Some(__v1) => __v1.city, None => \"SG\" }, None => \"SG\" }"));
-        // 状态跃迁
+        // State transition rewrite.
         assert!(v24.contains("ledger <- ledger.debit(100)"));
         assert!(v24.contains("ledger <- ledger.credit(50)"));
         assert!(v24.contains("else if rec.amount > 0 {"));
@@ -957,7 +957,7 @@ fn transfer(ledger: Dict<Str, Int>, user: Option<User>):
         assert_eq!(stats.map_syntaxes_normalized, 2);
 
 
-        // 幂等性校验：对已迁移的 v2.4 代码再次运行必须零变更
+        // Idempotency check: re-running migration on already-migrated canonical source produces zero diff.
         let (v24_again, stats_again) = migrate_source_v23_to_v24(&v24);
         assert_eq!(v24, v24_again);
         assert_eq!(stats_again, MigrationStats::default());

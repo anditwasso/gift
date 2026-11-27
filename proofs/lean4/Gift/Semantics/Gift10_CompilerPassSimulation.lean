@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Compiler/Memory) @axis(Operational-Semantics)
+-- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(VerificationAndTCB)
 /-
   Gift10_CompilerPassSimulation.lean
   ==============================================================================

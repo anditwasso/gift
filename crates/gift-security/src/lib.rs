@@ -2,7 +2,7 @@
 #![deny(missing_debug_implementations)]
 // @spec(SPEC-M4)
 
-//! Gift vNext Security Core (`gift-security`)
+//! Gift Security Core (`gift-security`)
 //!
 //! Aligned 1:1 with Vol. 3 and Lean 4 proofs (`Gift07`, `Gift09`, `Gift19`, `Gift21`, `Gift35`):
 //! - Mode 3 Information-Flow Control / Termination-Insensitive Non-Interference (IFC/TINI),
@@ -569,6 +569,6 @@ pub fn verify_ai_proposal(
     })
 }
 
-// v2.7 integrated modules
+// Zone C firewall and static IFC/CT guard modules.
 pub mod zone_c_firewall;
 pub mod p1_ifc_ct_guard;

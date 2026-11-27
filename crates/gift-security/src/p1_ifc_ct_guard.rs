@@ -1,5 +1,5 @@
 // @spec(SPEC-M4)
-//! Wave Y Track 7: P-1 Information-Flow Control (IFC) Taint Lattice and
+//! Information-Flow Control (IFC) Taint Lattice and
 //! Constant-Time Side-Channel Static Guard (`IfcCtAnalyzer`).
 //!
 //! Enforces three non-negotiable static security invariants:
@@ -24,7 +24,7 @@ pub const CODE_TIMING_BRANCH: &str = "E-SEC-TIMING-BRANCH";
 /// Diagnostic code for unsanitized `Untrusted<T>` flowing into Zone A, arithmetic, storage, or network sinks.
 pub const CODE_UNTRUSTED_SINK: &str = "E-SEC-UNTRUSTED-SINK";
 
-/// Four-point security and taint lattice for P-1 static IFC analysis.
+/// Four-point security and taint lattice for static IFC analysis.
 ///
 /// Monotone information-flow partial order (`flows_to`):
 /// `Public <= Verified <= Untrusted <= Secret`

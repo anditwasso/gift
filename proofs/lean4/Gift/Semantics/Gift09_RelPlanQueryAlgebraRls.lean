@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Database/Numerics) @axis(Hyperproperty-IFC)
+-- @spec(SPEC-M4) @discipline(DataAndTooling) @axis(SecurityAndIsolation)
 /-!
 # Gift 09: `RelPlan` Relational Query Algebra, Optimizer Rewrite Soundness, and Compile-Time Multi-Tenant RLS Isolation
 

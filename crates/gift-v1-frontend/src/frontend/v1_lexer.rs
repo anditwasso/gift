@@ -1,5 +1,9 @@
 // @spec(SPEC-M1)
-//! Lexer and frozen keyword/token definitions for `gift-v1-frontend`.
+//! Historical compatibility lexer and legacy Gift v1 keyword/token definitions for `gift-v1-frontend`.
+//!
+//! NOTE: This module is the historical v1 compatibility lexer (30 legacy keywords),
+//! NOT the active P-1 22-keyword lexicon (`16 global + 4 contextual + 2 loop-domain`,
+//! implemented in `v27_unified_lexer`).
 
 use crate::{FrontendDiag, Span};
 use serde::{Deserialize, Serialize};
@@ -8,7 +12,7 @@ use serde::{Deserialize, Serialize};
 // Lexer
 // ============================================================================
 
-/// The frozen 30 global keywords of Gift v1.
+/// Historical compatibility table: 30 legacy keywords of Gift v1 (not the active P-1 22-keyword lexicon).
 pub const FROZEN_KEYWORDS: [&str; 30] = [
     "module",
     "use",
@@ -42,7 +46,7 @@ pub const FROZEN_KEYWORDS: [&str; 30] = [
     "false",
 ];
 
-/// Frozen 30 global keywords.
+/// Historical compatibility enum: 30 legacy Gift v1 keywords (not the active P-1 22-keyword lexicon).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Keyword {
     Module,

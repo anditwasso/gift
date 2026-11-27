@@ -1,8 +1,8 @@
 // @spec(SPEC-M6)
 #![forbid(unsafe_code)]
 
-//! Wave V Track 8: Unified CLI command handlers bridging the four Wave V
-//! subsystems into `gift-cli`:
+//! Composition root generation, multi-target codegen, deterministic trace replay,
+//! and engineering atlas projection CLI command handlers for `gift-cli`:
 //! - [`cmd_compose_root`]: `gift_ops::composition_root_gen` (`gift.toml` -> `.gift-build/Cargo.toml` + `src/host_bind.rs`)
 //! - [`cmd_emit_targets`]: `gift_v1_frontend::p1_multitarget_codegen` (`#![no_std]`, Wasm `.wit`, TS/Py/Go SDK)
 //! - [`cmd_replay`]: `gift_runtime_ledger::gftrec01_replay` (deterministic `GFTREC01` trace rewind & replay)

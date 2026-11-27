@@ -1,6 +1,6 @@
 -- @spec(SPEC-M2)
--- @discipline PL/Parsing
--- @axis Hop1-FullChain-Pareto
+-- @discipline(TypeTheoryAndPL)
+-- @axis(GrammarAndTooling)
 --
 -- Gift60: Hop 1 Full-Chain Proof (G-01, G-02, G-03, G-04) & Universal Infinite-Space
 -- Surface Syntax Pareto Optimality (ADR-067 P-1 Zero Cross-Domain Semantic Overload
@@ -485,7 +485,7 @@ def allLoopKw2 : List LoopKw2 :=
   [ .loopBreak, .loopContinue ]
 
 /-- Complete ADR-067 P-1 Zero-Overload 22-Keyword Knee basis
-    (17 global + 3 contextual + 2 loop = 22 core keywords, plus contextual `'in'`). -/
+    (16 global + 4 contextual + 2 loop = 22 P-1 keywords). -/
 def p1KneeBasis : List P1KneeKw :=
   [ .global .kwAlways, .global .kwKeep, .global .kwNever, .global .kwWhen,
     .global .kwElse, .global .kwCheck, .global .kwMatch, .global .kwFor,

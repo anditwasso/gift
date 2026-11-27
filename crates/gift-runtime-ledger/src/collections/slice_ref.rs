@@ -1,10 +1,10 @@
 // @spec(SPEC-M4)
-//! `SliceRef<T>` 零拷贝只读窗口与基于索引/Arena 的无生命周期视图封装
+//! `SliceRef<T>` zero-copy read-only window and lifetime-free index/arena view.
 //!
-//! 设计目标：
-//! - Gift 顶层类型系统不暴露任何 `'a` 生命周期参数（`SliceRef<T>` 为 `'static` + `Copy` 句柄）
-//! - 纯 `core` / `no_std` 零堆分配、零 `unsafe`
-//! - 具备跨 Arena 防误用（`arena_id`）、O(1) 重置防悬垂（`generation`）与溢出安全子切片边界校验
+//! Design goals:
+//! - Expose no `'a` lifetime parameters in Gift's top-level type system (`SliceRef<T>` is `'static` + `Copy`)
+//! - Pure `core` / `no_std` with zero heap allocation and zero `unsafe`
+//! - Cross-arena misuse protection (`arena_id`), O(1) reset dangling protection (`generation`), and overflow-safe subslice bounds checks
 
 
 #![forbid(unsafe_code)]
@@ -15,7 +15,7 @@ use core::marker::PhantomData;
 use core::str;
 
 
-/// 切片访问与边界校验错误
+/// Slice access and bounds validation error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SliceError {
     ArenaMismatch {
@@ -85,7 +85,7 @@ impl fmt::Display for SliceError {
 }
 
 
-/// 零生命周期暴露的只读切片句柄（16 字节，`Copy` 且不要求 `T: Copy`）
+/// Lifetime-free read-only slice handle (16 bytes, `Copy` without requiring `T: Copy`).
 pub struct SliceRef<T> {
     arena_id: u32,
     generation: u32,
@@ -95,7 +95,7 @@ pub struct SliceRef<T> {
 }
 
 
-/// 字节窗口别名（网络帧、账本载荷、UTF-8 文本视图）
+/// Byte-window alias for network frames, ledger payloads, and UTF-8 text views.
 pub type ByteSliceRef = SliceRef<u8>;
 
 
@@ -185,7 +185,7 @@ impl<T> SliceRef<T> {
     }
 
 
-    /// O(1) 零拷贝子窗口切片（严格校验 `start <= end <= self.len()` 与溢出安全）
+    /// O(1) zero-copy subslice window with strict `start <= end <= self.len()` and overflow checks.
     pub fn subslice(self, start: usize, end: usize) -> Result<Self, SliceError> {
         let window_len = self.len as usize;
         if start > end || end > window_len {
@@ -212,7 +212,7 @@ impl<T> SliceRef<T> {
     }
 
 
-    /// O(1) 零拷贝二分切分
+    /// O(1) zero-copy split at index.
     pub fn split_at(self, mid: usize) -> Result<(Self, Self), SliceError> {
         let left = self.subslice(0, mid)?;
         let right = self.subslice(mid, self.len())?;
@@ -222,11 +222,11 @@ impl<T> SliceRef<T> {
 
 
 // ============================================================================
-// 1. ContiguousArena<T: Copy, const CAP: usize>（连续内存真零拷贝 `&[T]`）
+// 1. ContiguousArena<T: Copy, const CAP: usize> (contiguous zero-copy `&[T]`)
 // ============================================================================
 
 
-/// 面向 `Copy` 元素（如 `u8`/`u32`/`u64`）的连续内存 Arena，直接产出零拷贝 `&[T]`
+/// Contiguous arena for `Copy` elements (such as `u8`/`u32`/`u64`) yielding zero-copy `&[T]`.
 #[derive(Debug)]
 pub struct ContiguousArena<T: Copy, const CAP: usize> {
     arena_id: u32,
@@ -236,7 +236,7 @@ pub struct ContiguousArena<T: Copy, const CAP: usize> {
 }
 
 
-/// 零拷贝字节 Arena 别名
+/// Zero-copy byte arena alias.
 pub type ByteArena<const CAP: usize> = ContiguousArena<u8, CAP>;
 
 
@@ -287,7 +287,7 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
     }
 
 
-    /// O(1) 重置并递增代际计数，所有旧 `SliceRef<T>` 句柄立即失效
+    /// Resets in O(1) and increments generation, immediately invalidating all prior `SliceRef<T>` handles.
     #[inline]
     pub fn reset(&mut self) {
         self.len = 0;
@@ -298,7 +298,7 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
     }
 
 
-    /// 写入只读数据并返回无生命周期 `SliceRef<T>` 句柄
+    /// Writes read-only data and returns a lifetime-free `SliceRef<T>` handle.
     pub fn alloc_slice(&mut self, data: &[T]) -> Result<SliceRef<T>, SliceError> {
         let available = CAP - self.len;
         if data.len() > available {
@@ -325,7 +325,7 @@ impl<T: Copy, const CAP: usize> ContiguousArena<T, CAP> {
     }
 
 
-    /// 解析句柄为连续只读切片 `&[T]`（零拷贝，完整校验 arena_id + generation + bounds）
+    /// Resolves a handle into a contiguous `&[T]` slice (zero-copy; checks arena_id, generation, and bounds).
     #[inline]
     pub fn resolve(&self, handle: SliceRef<T>) -> Result<&[T], SliceError> {
         if handle.arena_id != self.arena_id {
@@ -371,7 +371,7 @@ impl<const CAP: usize> ByteArena<CAP> {
     }
 
 
-    /// 零拷贝 UTF-8 字符串视图解析
+    /// Zero-copy UTF-8 string view resolution.
     pub fn resolve_str(&self, handle: ByteSliceRef) -> Result<&str, SliceError> {
         let bytes = self.resolve(handle)?;
         str::from_utf8(bytes).map_err(|_| SliceError::InvalidUtf8)
@@ -380,11 +380,11 @@ impl<const CAP: usize> ByteArena<CAP> {
 
 
 // ============================================================================
-// 2. RecordArena<T, const CAP: usize>（非 `Copy` 记录零拷贝视图）
+// 2. RecordArena<T, const CAP: usize> (zero-copy view for non-`Copy` records)
 // ============================================================================
 
 
-/// 面向任意非 `Copy` 结构体记录的零堆分配 Arena
+/// Zero-allocation arena for arbitrary non-`Copy` struct records.
 #[derive(Debug)]
 pub struct RecordArena<T, const CAP: usize> {
     arena_id: u32,
@@ -420,7 +420,7 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
     }
 
 
-    /// 清理活跃槽并递增代际计数，使旧 `SliceRef<T>` 立即失效
+    /// Drops active slots and increments generation, immediately invalidating prior `SliceRef<T>` handles.
     pub fn reset(&mut self) {
         for i in 0..self.len {
             self.slots[i] = None;
@@ -433,7 +433,7 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
     }
 
 
-    /// 批量写入记录并签发只读窗口句柄
+    /// Appends a batch of records and issues a read-only window handle.
     pub fn alloc_from_iter<I>(&mut self, iter: I) -> Result<SliceRef<T>, SliceError>
     where
         I: IntoIterator<Item = T>,
@@ -442,7 +442,7 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
         let mut count = 0usize;
         for item in iter {
             if self.len >= CAP {
-                // 回滚本次已写入的部分记录，保证原子性
+                // Roll back partially written records to preserve atomicity.
                 for i in start..self.len {
                     self.slots[i] = None;
                 }
@@ -499,7 +499,7 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
     }
 
 
-    /// 零拷贝读取窗口内第 `index` 条记录
+    /// Zero-copy access to the record at `index` within the window.
     pub fn get(&self, handle: SliceRef<T>, index: usize) -> Result<&T, SliceError> {
         let (start, end) = self.validate_bounds(handle)?;
         let abs_idx = start.checked_add(index).ok_or(SliceError::OutOfBounds {
@@ -522,7 +522,7 @@ impl<T, const CAP: usize> RecordArena<T, CAP> {
     }
 
 
-    /// 零拷贝只读窗口迭代器（借用生命周期仅存在于局部调用栈，不泄露至 `SliceRef<T>`）
+    /// Zero-copy read-only window iterator (borrow lifetime stays local and never leaks into `SliceRef<T>`).
     pub fn iter(&self, handle: SliceRef<T>) -> Result<RecordSliceIter<'_, T>, SliceError> {
         let (start, end) = self.validate_bounds(handle)?;
         Ok(RecordSliceIter {
@@ -552,7 +552,7 @@ mod tests {
     use super::*;
 
 
-    /// Gift 顶层数据结构示例：完全不带 `'a` 生命周期参数，可自由 Copy/存储
+    /// Example top-level Gift struct: carries no `'a` lifetime parameters and is freely `Copy`/storable.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     struct GiftLedgerFrame {
         tx_id: u64,
@@ -567,7 +567,7 @@ mod tests {
         let raw_handle = arena.alloc_str("HDR:V1|PAY:TRANSFER_100").expect("alloc ok");
 
 
-        // O(1) 零拷贝切分：不产生任何字节复制
+        // O(1) zero-copy split: copies zero bytes.
         let (header, rest) = raw_handle.split_at(6).expect("split ok");
         let payload = rest.subslice(1, rest.len()).expect("subslice ok");
 
@@ -586,7 +586,7 @@ mod tests {
 
         assert_eq!(hdr_str, "HDR:V1");
         assert_eq!(pay_str, "PAY:TRANSFER_100");
-        // 验证内存指针偏移严格一致，证明真正零拷贝
+        // Verify pointer offset matches exactly, confirming true zero-copy.
         assert_eq!(hdr_str.as_ptr(), raw_slice.as_ptr());
         assert_eq!(pay_str.as_ptr(), raw_slice[7..].as_ptr());
     }
@@ -601,7 +601,7 @@ mod tests {
         let h = arena_a.alloc_str("gift-core-m0").expect("alloc");
 
 
-        // 1. 越界子切片拒绝
+        // 1. Out-of-bounds subslice rejected.
         assert_eq!(
             h.subslice(5, 99),
             Err(SliceError::SubsliceOutOfBounds {
@@ -612,7 +612,7 @@ mod tests {
         );
 
 
-        // 2. 跨 Arena 误用拒绝
+        // 2. Cross-arena handle misuse rejected.
         assert_eq!(
             arena_b.resolve(h),
             Err(SliceError::ArenaMismatch {
@@ -622,7 +622,7 @@ mod tests {
         );
 
 
-        // 3. O(1) reset 后代际失效，防止悬垂读取
+        // 3. O(1) reset invalidates prior generation to prevent dangling reads.
         arena_a.reset();
         assert_eq!(
             arena_a.resolve(h),

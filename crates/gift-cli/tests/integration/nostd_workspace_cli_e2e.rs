@@ -1,5 +1,5 @@
 // @spec(SPEC-M5)
-//! Gate 56 (Milestone 65 — Phase D+ Deep Hardening):
+//! End-to-end tests for `#![no_std]` codegen, multi-file workspaces, adversarial parsing, effect rows, and CLI subcommands:
 //! - 2,000-case combinatorial + ergonomic `.gift` fuzzer (`0` panics, `0` failures)
 //! - 100-case stateful `design` + borrow-first `&str` combinatorial oracle (`0` panics, `0` failures)
 //! - 300-case multi-file `.gift` workspace fuzzer + 25-workspace live `rustc --edition 2024 -C opt-level=3 -D warnings` batch differential oracle
@@ -9,7 +9,7 @@
 //! - Whole-program reachability deadcode pruning & zero-`#[allow(...)]` hygiene pass
 //! - Static monomorphized effect-row evidence passing soundness suite (12+ scenarios, zero `dyn`)
 //! - Flagship `examples/blueprints/` self-host verification suite
-//! - Live `giftc` CLI execution of new Phase D subcommands (`audit`, `multitarget`, `dst`, `workspace`)
+//! - Live `giftc` CLI execution of `audit`, `multitarget`, `dst`, and `workspace` subcommands
 
 
 use gift_v1_frontend::adversarial_lexer_parser_fuzzer::run_adversarial_syntax_fuzzer;
@@ -198,7 +198,7 @@ pub fn main() -> Int {
     assert!(self_host.positive_programs.len() >= 4);
     assert!(self_host.negative_blocks_rejected >= 3);
 
-    // 5. Live `giftc` CLI binary check for new Phase D subcommands (`audit`, `dst`, `multitarget`)
+    // 5. Live `giftc` CLI binary check for `audit`, `dst`, and `multitarget` subcommands
     let giftc_bin = env!("CARGO_BIN_EXE_giftc");
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
     let escrow_path = format!("{manifest_dir}/../../examples/blueprints/verified_escrow_design.gift");

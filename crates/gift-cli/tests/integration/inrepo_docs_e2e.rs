@@ -1,6 +1,6 @@
 // @spec(SPEC-M5)
 
-//! Gate 51: Final Deep-Water Closures & World-Standard In-Repo Engineering Docs Sync Gate.
+//! End-to-end integration tests for core compiler subsystems, bindgen, and in-repo engineering documentation sync.
 //!
 //! Verifies all 10 deep-water subsystems end-to-end:
 //! 1. Lossless Error-Recovering CST (100% byte-exact round-trip even on broken code)

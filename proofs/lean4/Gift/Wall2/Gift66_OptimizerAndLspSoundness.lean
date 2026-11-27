@@ -1,8 +1,8 @@
 -- @spec(SPEC-M4)
 -- @spec(SPEC-M5)
 -- @spec(SPEC-M7)
--- @discipline(Verification/Logic)
--- @axis(Soundness-Honesty)
+-- @discipline(DataAndTooling)
+-- @axis(GrammarAndTooling)
 
 /-!
 # Gift66: Optimizer, Linear DMA, Bounded LSP LRU, and Monotonic ABI Soundness

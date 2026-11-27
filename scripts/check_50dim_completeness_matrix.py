@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parent.parent
 FRONTEND_SRC = REPO / "crates" / "gift-v1-frontend" / "src"
 LIB_RS = FRONTEND_SRC / "lib.rs"
 CLI_LIB_RS = REPO / "crates" / "gift-cli" / "src" / "lib.rs"
-CLI_WAVE_Z = REPO / "crates" / "gift-cli" / "src" / "cmd" / "wave_z_cmds.rs"
+CLI_ECOSYSTEM_OPS = REPO / "crates" / "gift-cli" / "src" / "cmd" / "ecosystem_ops_cmds.rs"
 MATRIX_DOC = REPO / "docs" / "architecture" / "COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md"
 PQC_SPEC = REPO / "docs" / "spec" / "PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT.md"
 
@@ -189,11 +189,11 @@ def main() -> int:
 
     # Check 11: CLI Wave Z commands + PQC/SLSA spec + 50-dim Matrix doc
     extra_errs: list[str] = []
-    if not CLI_WAVE_Z.is_file():
-        extra_errs.append("missing crates/gift-cli/src/cmd/wave_z_cmds.rs")
+    if not CLI_ECOSYSTEM_OPS.is_file():
+        extra_errs.append("missing crates/gift-cli/src/cmd/ecosystem_ops_cmds.rs")
     cli_lib_text = CLI_LIB_RS.read_text(encoding="utf-8") if CLI_LIB_RS.is_file() else ""
-    if "pub mod wave_z_cmds;" not in cli_lib_text:
-        extra_errs.append("wave_z_cmds not exported in crates/gift-cli/src/lib.rs")
+    if "pub mod ecosystem_ops_cmds;" not in cli_lib_text:
+        extra_errs.append("ecosystem_ops_cmds not exported in crates/gift-cli/src/lib.rs")
     if not PQC_SPEC.is_file():
         extra_errs.append("missing docs/spec/PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT.md")
     if not MATRIX_DOC.is_file():

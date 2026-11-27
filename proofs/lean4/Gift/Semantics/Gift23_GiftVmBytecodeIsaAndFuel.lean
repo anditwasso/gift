@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Compiler/Memory) @axis(Complexity-Resource)
+-- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
 /-
   Gift v1.0–v2.0 Formal Verification Suite — Module 23
   `gift-vm` Register-Based Typed Bytecode ISA, Weighted Fuel Termination,

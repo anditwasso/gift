@@ -11,7 +11,7 @@ const DOMAIN_EMPTY_ROOT: &[u8] = b"gift-ops:merkle-empty:v1\0";
 const GENESIS_PREV_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 
-/// GDPR 加密/物理粉碎墓碑记录。
+/// GDPR cryptographic/physical shred tombstone record.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ShredTombstone {
     pub tombstone_id: String,
@@ -23,7 +23,7 @@ pub struct ShredTombstone {
 }
 
 
-/// 不可变追加式 Merkle 粉碎账本。
+/// Immutable append-only Merkle shred ledger.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MerkleLedger {
     pub tombstones: Vec<ShredTombstone>,
@@ -38,7 +38,7 @@ impl MerkleLedger {
     }
 
 
-    /// 追加一条新粉碎记录并链式绑定 `prev_hash`。
+    /// Appends a new shred record chained to `prev_hash`.
     pub fn append_shred(
         &mut self,
         tombstone_id: impl Into<String>,
@@ -77,7 +77,7 @@ impl MerkleLedger {
     }
 
 
-    /// 计算当前账本的 BLAKE3 二叉 Merkle 根。
+    /// Computes the binary BLAKE3 Merkle root of the current ledger.
     pub fn merkle_root(&self) -> String {
         let hashes: Vec<&str> = self
             .tombstones
@@ -89,7 +89,7 @@ impl MerkleLedger {
 }
 
 
-/// 历史时间点备份快照（按 `subject_id` 索引）。
+/// Historical point-in-time backup snapshot indexed by `subject_id`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PitrSnapshot {
     pub snapshot_id: String,
@@ -98,7 +98,7 @@ pub struct PitrSnapshot {
 }
 
 
-/// GDPR 安全 PITR 恢复报告。
+/// Report produced by a GDPR-safe PITR recovery.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PitrRestoreReport {
     pub snapshot_id: String,
@@ -111,15 +111,15 @@ pub struct PitrRestoreReport {
 }
 
 
-/// GDPR 安全 PITR 恢复引擎。
+/// GDPR-safe point-in-time recovery (PITR) engine.
 pub struct GdprPitrEngine;
 
 
 impl GdprPitrEngine {
-    /// Merkle `verify-ledger` 前置门禁：
-    /// 1. 校验每条记录的 `prev_hash` 链式连续性
-    /// 2. 重算并比对每条记录的 `entry_hash`
-    /// 3. 重算整棵 BLAKE3 Merkle 根并与外部可信锚定根恒定时间比对
+    /// Merkle `verify-ledger` precondition gate:
+    /// 1. Verify `prev_hash` chain continuity for every record
+    /// 2. Recompute and compare each record's `entry_hash`
+    /// 3. Recompute the full BLAKE3 Merkle root and compare in constant time against the trusted anchor root
     pub fn verify_ledger(ledger: &MerkleLedger, expected_merkle_root: &str) -> OpsResult<()> {
         let mut expected_prev = GENESIS_PREV_HASH.to_string();
 
@@ -172,10 +172,10 @@ impl GdprPitrEngine {
     }
 
 
-    /// 执行 GDPR 安全 PITR 恢复：
-    /// - 强制先通过 `verify_ledger` 门禁，失败直接拒绝恢复
-    /// - **无视 PITR 目标时间点**，强制全量重放 `shred_tombstones`（防止“回滚到删除前快照”导致隐私数据复活）
-    /// - 恢复后执行零残留二次审计，并输出确定性 BLAKE3 状态摘要
+    /// Executes a GDPR-safe PITR recovery:
+    /// - Enforces the `verify_ledger` gate first; rejects recovery on failure
+    /// - Replays all `shred_tombstones` **regardless of the PITR target timestamp** to prevent deleted personal data from resurrecting via an older snapshot
+    /// - Performs a zero-residue post-recovery audit and emits a deterministic BLAKE3 state digest
     pub fn restore_point_in_time(
         snapshot: &PitrSnapshot,
         ledger: &MerkleLedger,
@@ -213,7 +213,7 @@ impl GdprPitrEngine {
         }
 
 
-        // 防复活二次门禁审计
+        // Anti-resurrection secondary gate audit.
         let leaked: Vec<String> = restored_records
             .keys()
             .filter(|k| shredded_subjects.contains(*k))
@@ -310,7 +310,7 @@ mod tests {
 
     #[test]
     fn pitr_replays_future_shred_tombstones_to_prevent_gdpr_resurrection() {
-        // 历史快照拍摄于 t=1000，当时 alice 和 bob 均存在
+        // Historical snapshot taken at t=1000 when both alice and bob existed.
         let snapshot = PitrSnapshot {
             snapshot_id: "snap-1000".to_string(),
             captured_at_unix_ms: 1_000,
@@ -321,7 +321,7 @@ mod tests {
         };
 
 
-        // alice 在 t=5000 发起 GDPR 删除请求（晚于快照时间与目标恢复时间 t=2000）
+        // alice submits a GDPR deletion request at t=5000 (after both snapshot time and target recovery time t=2000).
         let mut ledger = MerkleLedger::new();
         ledger.append_shred("tomb-1", "user:alice", 5_000, "GDPR Art.17 erasure");
         let trusted_root = ledger.merkle_root();
@@ -354,7 +354,7 @@ mod tests {
         let trusted_root = ledger.merkle_root();
 
 
-        // 篡改账本中的 subject_id 试图绕过粉碎
+        // Tamper with `subject_id` in the ledger to attempt bypassing shredding.
         ledger.tombstones[0].subject_id = "user:nobody".to_string();
 
 

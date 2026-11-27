@@ -1,8 +1,8 @@
--- @spec(SPEC-M4) @discipline(PL/TypeTheory) @axis(Syntax-Static)
+-- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 /-
   Gift37_VarianceSubtypingInvariance.lean
   =============================================================================
-  Gift M39 Doc 66 — Formal Verification of Subtyping, Variance Soundness
+  Gift — Formal Verification of Subtyping, Variance Soundness
   (Covariant Output/Pairs, Contravariant Function Input, Strictly Invariant
   Mutable References `Ref<T>`), and a Machine-Checked Counterexample Proving
   Why Covariant Mutable References Are Unsound.

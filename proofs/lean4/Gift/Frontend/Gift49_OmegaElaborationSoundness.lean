@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Verification/Logic) @axis(Invariant-Safety)
+-- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(DeterminismAndNumerics)
 /-!
 # Gift49 — Gift Ω → Canonical Core IR Elaboration Soundness
 
@@ -355,15 +355,15 @@ theorem gift_omega_elaboration_preserves_core_soundness
   ⟩
 
 -- ============================================================================
--- Section 6: FE-05 N 元 (n >= 3) Karr 仿射 x 模板多面体守恒位宽收缩健全性
+-- Section 6: FE-05 N-ary (n >= 3) Karr Affine x Template-Polyhedron Conservation Bitwidth Contraction Soundness
 -- ============================================================================
 
-/-- 整数列表求和（纯 `Init` 定义，无需外部集合引理）。 -/
+/-- Sum of an integer list (pure `Init` definition without external collection lemmas). -/
 def intListSum : List Int → Int
   | [] => 0
   | x :: xs => x + intListSum xs
 
-/-- 若列表元素均非负，则总和非负。 -/
+/-- If all elements of a list are non-negative, their sum is non-negative. -/
 theorem intListSum_nonneg :
     ∀ xs : List Int, (∀ x ∈ xs, 0 ≤ x) → 0 ≤ intListSum xs := by
   intro xs hnonneg
@@ -375,7 +375,7 @@ theorem intListSum_nonneg :
     dsimp [intListSum]
     omega
 
-/-- 在非负列表守恒和下，列表任意分量必不超过总和上界。 -/
+/-- Under a non-negative conservation sum, every component in the list is bounded above by the total sum bound. -/
 theorem mem_le_intListSum_of_nonneg :
     ∀ xs : List Int, (∀ x ∈ xs, 0 ≤ x) → ∀ x ∈ xs, x ≤ intListSum xs := by
   intro xs hnonneg x hx
@@ -393,9 +393,10 @@ theorem mem_le_intListSum_of_nonneg :
         ih (fun y hy => hnonneg y (.tail _ hy)) hmem
       omega
 
-/-- **定理 6a ($n \ge 3$ 元 Karr 仿射 $\otimes$ 模板多面体守恒律位宽收缩健全性)**：
-    对于任意满足 `always x >= 0` 与线性守恒和 `sum(xs) <= M`（`xs.length >= 3` 且 `M <= i128.max`）的实体字段列表，
-    由 `synthesizeWidth ⟨0, M⟩` 合成的机器整数字宽对所有分量零截断、零溢出。 -/
+/-- **Theorem 6a ($n \ge 3$-ary Karr Affine $\otimes$ Template-Polyhedron Conservation Bitwidth Contraction Soundness)**:
+    For any entity field list satisfying `always x >= 0` and linear conservation sum `sum(xs) <= M`
+    (`xs.length >= 3` and `M <= i128.max`), the machine integer width synthesized by `synthesizeWidth ⟨0, M⟩`
+    guarantees zero truncation and zero overflow across all components. -/
 theorem nary_karr_polyhedra_narrowing_sound
     (xs : List Int) (M : Int)
     (_hlen : xs.length ≥ 3)
@@ -411,9 +412,9 @@ theorem nary_karr_polyhedra_narrowing_sound
   have hle : x ≤ M := Int.le_trans hsum hcons
   exact synthesizeWidth_sound ⟨0, M⟩ x hfit ⟨h0, hle⟩
 
-/-- **定理 6b (3 方托管 `u8` 守恒收缩定理)**：
-    当三方账户非负且总量满足 `buyer + seller + fee ≤ 255` 时，
-    编译器合成的 `u8` 对全部三方余额严格安全且无溢出。 -/
+/-- **Theorem 6b (3-Party Escrow `u8` Conservation Contraction Theorem)**:
+    When all three party balances are non-negative and `buyer + seller + fee ≤ 255`,
+    the compiler-synthesized `u8` width is strictly safe and overflow-free for all three balances. -/
 theorem three_party_escrow_u8_sound
     (buyer seller fee : Int)
     (hb : 0 ≤ buyer) (hs : 0 ≤ seller) (hf : 0 ≤ fee)
@@ -427,9 +428,9 @@ theorem three_party_escrow_u8_sound
   · simp only [widthBounds]; exact ⟨hs, by omega⟩
   · simp only [widthBounds]; exact ⟨hf, by omega⟩
 
-/-- **定理 6c (4 方清算 `u16` 守恒收缩定理)**：
-    当四方清算账户非负且总量满足 `p1 + p2 + p3 + p4 ≤ 65535` 时，
-    编译器合成的 `u16` 对全部四方参与额严格安全且无溢出。 -/
+/-- **Theorem 6c (4-Party Clearing `u16` Conservation Contraction Theorem)**:
+    When all four clearing balances are non-negative and `p1 + p2 + p3 + p4 ≤ 65535`,
+    the compiler-synthesized `u16` width is strictly safe and overflow-free for all four shares. -/
 theorem four_party_clearing_u16_sound
     (p1 p2 p3 p4 : Int)
     (h1 : 0 ≤ p1) (h2 : 0 ≤ p2) (h3 : 0 ≤ p3) (h4 : 0 ≤ p4)

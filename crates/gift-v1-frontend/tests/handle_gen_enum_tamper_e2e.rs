@@ -1,5 +1,5 @@
 // @spec(SPEC-M4)
-//! Gate 61: Milestone 70 Remaining 7-Tail Zero-Remainder Closure & Production Blueprints E2E.
+//! End-to-end verification for top-level effect handlers, generic enums, wire tamper detection, and production blueprints.
 //!
 //! Verifies end-to-end:
 //! 1. All 3 real-world production blueprints under `examples/blueprints/` compile

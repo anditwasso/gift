@@ -4,7 +4,7 @@
 //! Canonical Formatter Idempotence & Semantic Preservation Fuzzer for Gift v1.0.
 //!
 //! Verifies four invariants across deterministically generated and perturbed
-//! `.gift` programs (core combinatorial, ergonomic surface syntax, and M69/M70
+//! `.gift` programs (core combinatorial, ergonomic surface syntax, and extended-operator
 //! `/?`, `%?`, `&&`, `||`, `!expr`, `spec must`, `spec forbid`, `spec conserves`,
 //! and compound `when` guard constructs):
 //! 1. **Idempotence Law**: `format(format(x)) == format(x)` and `check_formatted(format(x)) == true`.
@@ -298,7 +298,7 @@ fn permute_specs<'a>(
     }
 }
 
-/// Generates `count` deterministic valid M69/M70 `.gift` programs exercising:
+/// Generates `count` deterministic valid `.gift` programs exercising extended operators and `spec forbid`:
 /// - `/?`, `%?`, `&&`, `||`, and `!expr`
 /// - `design` blocks with `spec must`, `spec forbid`, `spec conserves` across all 6 orderings
 /// - Compound `when a > 0 && a <= s` and De Morgan `when !(a <= 0 || a > s)` guards
@@ -606,7 +606,7 @@ fn verify_canonical_spec_formatting(
 
 /// Collects exactly `count` valid `.gift` programs drawn deterministically from
 /// `generate_combinatorial_corpus`, `generate_ergonomic_combinatorial_corpus`,
-/// and the M69/M70 new-ops & `spec forbid` corpus.
+/// and the extended-operator & `spec forbid` corpus.
 fn collect_valid_corpus(base_seed: u64, count: usize) -> Vec<GeneratedGiftCase> {
     if count == 0 {
         return Vec::new();
@@ -949,7 +949,7 @@ pub fn run_fmt_idempotence_and_semantic_fuzzer(
 /// Verifies canonical formatter idempotence (`fmt(fmt(P)) == fmt(P)`), deterministic
 /// canonical `spec` ordering/indentation inside `design` blocks, Stage 1-5 Wall 2
 /// equivalence, Stage 6A Rust-0 byte-identical output, and Stage 6B `gift-vm` bit-exact
-/// parity across `count` deterministically generated M69/M70 programs covering `/?`, `%?`,
+/// parity across `count` deterministically generated programs covering `/?`, `%?`,
 /// `&&`, `||`, `!expr`, `spec must`, `spec forbid`, `spec conserves`, and compound `when`
 /// guards.
 pub fn verify_new_ops_and_spec_forbid_fmt_idempotence(

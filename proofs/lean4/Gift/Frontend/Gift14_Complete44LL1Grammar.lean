@@ -1,24 +1,25 @@
+-- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 /-
   Gift14_Complete44LL1Grammar.lean
-  Gift v2.4+ (ADR-063 / ADR-064) 最终冻结 LL(1) 文法与内核级完备性证明
+  Gift (ADR-063 / ADR-064) Frozen LL(1) Grammar & Kernel-Level Completeness Proof
 
 
-  硬约束：
-  - 纯 Lean 4 Core (`Init`)，无外部依赖
-  - 零 `sorry`、零 `admit`、零自定义 `axiom`、零 `native_decide`
-  - 严格冻结 14 个全局关键字（不含旧版 module/fn/let/if）
-  - 单一 `{ ... }` 块模式，44 条完整 LL(1) 产生式
+  Hard constraints:
+  - Pure Lean 4 Core (`Init`), zero external dependencies
+  - Zero `sorry`, zero `admit`, zero custom `axiom`, zero `native_decide`
+  - Strictly frozen 14 global keywords (excluding legacy module/fn/let/if)
+  - Single `{ ... }` block mode, 44 complete LL(1) productions
 -/
 
 
 namespace Gift14.Complete44LL1Grammar
 
 
-/-! ## 1. 词法终结符与 14 个冻结全局关键字 -/
+/-! ## 1. Lexical Terminals and 14 Frozen Global Keywords -/
 
 
 inductive Terminal where
-  -- 14 个严格冻结的全局关键字 (ADR-063 / ADR-064)
+  -- 14 strictly frozen global keywords (ADR-063 / ADR-064)
   | kwAlways
   | kwKeep
   | kwNever
@@ -33,12 +34,12 @@ inductive Terminal where
   | kwDecide
   | kwTrue
   | kwFalse
-  -- 上下文关键字（仅用于 `for ident in expr { ... }`，不计入全局关键字）
+  -- Contextual keyword (used only in `for ident in expr { ... }`, excluded from global keywords)
   | ctxIn
-  -- 标识符与标量字面量
+  -- Identifiers and scalar literals
   | ident
   | lit
-  -- 定界符与标点
+  -- Delimiters and punctuation
   | lbrace    -- {
   | rbrace    -- }
   | lparen    -- (
@@ -47,14 +48,14 @@ inductive Terminal where
   | rbrack    -- ]
   | colon     -- :
   | comma     -- ,
-  -- 运算符与箭头
+  -- Operators and arrows
   | eq        -- =
   | arrow     -- =>
   | larrow    -- <-
   | plusEq    -- +=
   | minusEq   -- -=
-  | binOp     -- 二元运算符
-  -- 输入结束符
+  | binOp     -- Binary operator
+  -- End-of-input marker
   | eof
   deriving DecidableEq, BEq, Repr
 
@@ -76,7 +77,7 @@ theorem mem_allTerminals (t : Terminal) : t ∈ allTerminals := by
   cases t <;> simp [allTerminals]
 
 
-/-! ## 2. 非终结符与产生式数据结构 -/
+/-! ## 2. Nonterminals and Production Data Structures -/
 
 
 inductive NonTerminal where
@@ -122,16 +123,16 @@ structure ProdRule where
   deriving DecidableEq, BEq, Repr
 
 
-/-! ## 3. 44 条完整 LL(1) 产生式（单一 `{ ... }` 块模式） -/
+/-! ## 3. 44 Complete LL(1) Productions (Single `{ ... }` Block Mode) -/
 
 
 def grammar : List ProdRule :=
-  [ -- 程序入口与单一 `{ ... }` 块
+  [ -- Program entry point and single `{ ... }` block
     ⟨ 1, .Program,       [.nonterm .StmtList, .term .eof]⟩,
     ⟨ 2, .Block,         [.term .lbrace, .nonterm .StmtList, .term .rbrace]⟩,
     ⟨ 3, .StmtList,      [.nonterm .Stmt, .nonterm .StmtList]⟩,
     ⟨ 4, .StmtList,      []⟩,
-    -- 声明、约束、绑定与控制流语句
+    -- Declarations, constraints, bindings, and control-flow statements
     ⟨ 5, .Stmt,          [.term .kwUnit, .term .ident, .nonterm .Block]⟩,
     ⟨ 6, .Stmt,          [.term .kwPort, .term .ident, .nonterm .Block]⟩,
     ⟨ 7, .Stmt,          [.term .kwDecide, .term .ident, .term .lparen,
@@ -147,19 +148,19 @@ def grammar : List ProdRule :=
     ⟨15, .Stmt,          [.term .kwMatch, .nonterm .Expr, .term .lbrace,
                           .nonterm .MatchArmList, .term .rbrace]⟩,
     ⟨16, .Stmt,          [.term .ident, .nonterm .StmtIdentTail]⟩,
-    -- 标识符起首语句左公因子：`<-` / `+=` / `-=` / 调用与表达式语句
+    -- Left-factored identifier-led statements: `<-` / `+=` / `-=` / call and expression statements
     ⟨17, .StmtIdentTail, [.term .larrow, .nonterm .Expr]⟩,
     ⟨18, .StmtIdentTail, [.term .plusEq, .nonterm .Expr]⟩,
     ⟨19, .StmtIdentTail, [.term .minusEq, .nonterm .Expr]⟩,
     ⟨20, .StmtIdentTail, [.nonterm .CallOpt, .nonterm .ExprTail]⟩,
-    -- `when ... else { ... }` 分支
+    -- `when ... else { ... }` branches
     ⟨21, .ElseOpt,       [.term .kwElse, .nonterm .Block]⟩,
     ⟨22, .ElseOpt,       []⟩,
-    -- `match` 分支列表（支持标识、字面量、构造器与集合模式）
+    -- `match` arm list (supports identifier, literal, constructor, and collection patterns)
     ⟨23, .MatchArmList,  [.nonterm .Atom, .term .arrow,
                           .nonterm .Block, .nonterm .MatchArmList]⟩,
     ⟨24, .MatchArmList,  []⟩,
-    -- 表达式与原子项
+    -- Expressions and atomic terms
     ⟨25, .Expr,          [.nonterm .Atom, .nonterm .ExprTail]⟩,
     ⟨26, .ExprTail,      [.term .binOp, .nonterm .Atom, .nonterm .ExprTail]⟩,
     ⟨27, .ExprTail,      []⟩,
@@ -167,11 +168,11 @@ def grammar : List ProdRule :=
     ⟨29, .Atom,          [.nonterm .Lit]⟩,
     ⟨30, .Atom,          [.term .lparen, .nonterm .Expr, .term .rparen]⟩,
     ⟨31, .Atom,          [.term .lbrack, .nonterm .BracketBody]⟩,
-    -- 字面量（含 `true` / `false`）
+    -- Literals (including `true` / `false`)
     ⟨32, .Lit,           [.term .lit]⟩,
     ⟨33, .Lit,           [.term .kwTrue]⟩,
     ⟨34, .Lit,           [.term .kwFalse]⟩,
-    -- 构造与调用参数 `Vault(k: v)` / 位置参数
+    -- Constructor and call arguments `Vault(k: v)` / positional arguments
     ⟨35, .CallOpt,       [.term .lparen, .nonterm .EntryListOpt, .term .rparen]⟩,
     ⟨36, .CallOpt,       []⟩,
     ⟨37, .EntryListOpt,  [.nonterm .Expr, .nonterm .ColonExprOpt, .nonterm .EntryListTail]⟩,
@@ -181,13 +182,13 @@ def grammar : List ProdRule :=
     ⟨40, .EntryListTail, []⟩,
     ⟨41, .ColonExprOpt,  [.term .colon, .nonterm .Expr]⟩,
     ⟨42, .ColonExprOpt,  []⟩,
-    -- 方括号集合：`[:]` 空映射、`[]` 空列表、`[k: v]` 映射、`[e1, e2]` 列表
+    -- Bracketed collections: `[:]` empty map, `[]` empty list, `[k: v]` map, `[e1, e2]` list
     ⟨43, .BracketBody,   [.term .colon, .term .rbrack]⟩,
     ⟨44, .BracketBody,   [.nonterm .EntryListOpt, .term .rbrack]⟩
   ]
 
 
-/-! ## 4. 基础列表与布尔辅助引理（纯 `Init`，无版本敏感依赖） -/
+/-! ## 4. Basic List and Boolean Helper Lemmas (Pure `Init`, No Version-Sensitive Dependencies) -/
 
 
 def listAll {α : Type} (p : α → Bool) : List α → Bool
@@ -247,7 +248,7 @@ private theorem of_bool_or {a b : Bool} (h : a = true ∨ b = true) :
   | inr hb => simp [hb]
 
 
-/-! ## 5. 冻结关键字与产生式数量基本定理 -/
+/-! ## 5. Basic Theorems on Frozen Keyword and Production Counts -/
 
 
 theorem frozen_keywords_count : frozenKeywords.length = 14 := rfl
@@ -270,7 +271,7 @@ theorem all_frozen_keywords_used :
     listAll keywordAppearsInGrammar frozenKeywords = true := by decide
 
 
-/-! ## 6. 标准归纳语义：`Nullable` / `First` / `Follow` / `Predict` -/
+/-! ## 6. Standard Inductive Semantics: `Nullable` / `First` / `Follow` / `Predict` -/
 
 
 mutual
@@ -322,7 +323,7 @@ def Predict (p : ProdRule) (t : Terminal) : Prop :=
   FirstSeq p.rhs t ∨ (SeqNullable p.rhs ∧ Follow p.lhs t)
 
 
-/-! ## 7. 静态查表定义（用于内核 `by decide` 闭合性验证） -/
+/-! ## 7. Static Table Definitions (for Kernel `by decide` Closure Verification) -/
 
 
 def nullableTab : NonTerminal → Bool
@@ -435,10 +436,10 @@ def predictTab (p : ProdRule) (t : Terminal) : Bool :=
   seqFirstTab p.rhs t || (seqNullableTab p.rhs && followTab p.lhs t)
 
 
-/-! ## 8. 查表闭合性检验与归纳语义可靠性（Soundness） -/
+/-! ## 8. Table Closure Checks and Inductive Semantics Soundness -/
 
 
--- 8.1 Nullable 闭合性
+-- 8.1 Nullable closure
 def checkNullableClosed : Bool :=
   listAll (fun p => !(seqNullableTab p.rhs) || nullableTab p.lhs) grammar
 
@@ -459,7 +460,7 @@ mutual
 end
 
 
--- 8.2 First 闭合性
+-- 8.2 First closure
 def checkFirstClosed : Bool :=
   listAll (fun p =>
     listAll (fun t => !(seqFirstTab p.rhs t) || firstTab p.lhs t) allTerminals
@@ -488,7 +489,7 @@ mutual
 end
 
 
--- 8.3 Follow 闭合性
+-- 8.3 Follow closure
 def nonTermSuffixes : List Symbol → List (NonTerminal × List Symbol)
   | []                  => []
   | .term _ :: rest     => nonTermSuffixes rest
@@ -548,7 +549,7 @@ theorem follow_sound {B : NonTerminal} {t : Terminal} :
       exact of_bool_imp (of_bool_and ht).2 hcond
 
 
--- 8.4 Predict 可靠性
+-- 8.4 Predict soundness
 theorem predict_sound {p : ProdRule} {t : Terminal} (h : Predict p t) :
     predictTab p t = true := by
   unfold predictTab
@@ -561,10 +562,10 @@ theorem predict_sound {p : ProdRule} {t : Terminal} (h : Predict p t) :
       simp [seqNullable_sound hnf.1, follow_sound hnf.2]
 
 
-/-! ## 9. LL(1) 主定理：FIRST/FOLLOW 不相交性与预测表唯一性 -/
+/-! ## 9. Main LL(1) Theorems: FIRST/FOLLOW Disjointness and Predict-Table Uniqueness -/
 
 
--- 9.1 FIRST / FOLLOW 不相交定理
+-- 9.1 FIRST / FOLLOW disjointness theorem
 def checkFirstFollowDisjoint : Bool :=
   listAll (fun nt =>
     match nullableTab nt with
@@ -594,7 +595,7 @@ theorem grammar_ll1_prod_first_follow_disjoint
   grammar_ll1_first_follow_disjoint (Nullable.rule p hp hnull) (First.rule p t hp hfirst)
 
 
--- 9.2 LL(1) 预测唯一性定理（对任意 `(lhs, lookahead)` 至多命中一条产生式）
+-- 9.2 LL(1) prediction uniqueness theorem (at most one production matches any `(lhs, lookahead)`)
 def checkPredictUnique : Bool :=
   listAll (fun p1 =>
     listAll (fun p2 =>
@@ -626,7 +627,7 @@ theorem grammar_ll1_predict_unique
     exact False.elim (of_bool_disjoint ht (predict_sound h1) (predict_sound h2))
 
 
--- 9.3 确定性 LL(1) 查表函数与命中条数 ≤ 1 证明
+-- 9.3 Deterministic LL(1) table lookup function and proof of <= 1 matching production
 def predictCandidates (lhs : NonTerminal) (t : Terminal) : List ProdRule :=
   grammar.filter fun p => decide (p.lhs = lhs) && predictTab p t
 

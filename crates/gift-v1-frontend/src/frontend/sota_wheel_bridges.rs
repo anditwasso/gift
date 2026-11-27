@@ -524,7 +524,7 @@ pub mod sota_wheels {
     #[logos(skip r"[ \t\r\n\f]+")]
     #[logos(skip r"//[^\n]*")]
     enum LogosRawToken {
-        // 16 global keywords + 2 loop-domain keywords
+        // 16 global + 4 contextual + 2 loop-domain = 22 P-1 keywords (4 contextual keywords lex as Ident)
         #[token("type")]
         KwType,
         #[token("fn")]

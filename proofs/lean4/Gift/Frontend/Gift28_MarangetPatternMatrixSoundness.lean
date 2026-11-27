@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(PL/TypeTheory) @axis(Syntax-Static)
+-- @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(TypeAndEffectSoundness)
 /-
   Gift v1.0–v2.0 Formal Verification Suite — Module 28
   Maranget Pattern-Match Exhaustiveness, Redundancy Checking,

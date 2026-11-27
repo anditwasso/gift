@@ -1,5 +1,5 @@
 // @spec(SPEC-M5)
-//! Gate 55 (Milestone 64 — Phase D Convergence):
+//! End-to-end workspace, codegen quality audit, multi-target emission, and diagnostic constitution tests:
 //! End-to-End 1,000-Case Combinatorial + 200-Case Ergonomic Fuzzer,
 //! Multi-File Workspace Live `rustc --edition 2024 -C opt-level=3 -D warnings` vs `gift-vm` Parity,
 //! 10,000 bps Rust Codegen Quality Audit, Wall 2 Proof-Erasure Bridge,

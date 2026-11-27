@@ -1,12 +1,12 @@
 // @spec(SPEC-M6)
-//! `StaleView<E>` 4 态机（Fresh / Submitting / StaleConflict / Recovered）
-//! 与确定性防重复提交幂等令牌（#![no_std]）。
+//! 4-state `StaleView<E>` state machine (`Fresh` / `Submitting` / `StaleConflict` / `Recovered`)
+//! and deterministic deduplicating idempotency tokens (`#![no_std]`).
 
 
 use crate::{fnv1a64_u64, FNV1A64_OFFSET};
 
 
-/// 4 态视图生命周期阶段。
+/// Lifecycle phase of the 4-state client view.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewPhase {
@@ -17,13 +17,13 @@ pub enum ViewPhase {
 }
 
 
-/// 128-bit 确定性防重复提交幂等令牌。
+/// Deterministic 128-bit idempotency token preventing duplicate submissions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IdempotencyToken(pub [u8; 16]);
 
 
 impl IdempotencyToken {
-    /// 由 schema_fp、entity_id、base_version、command_fp 与 client_nonce 确定性派生 128-bit 令牌。
+    /// Deterministically derives a 128-bit token from `schema_fp`, `entity_id`, `base_version`, `command_fp`, and `client_nonce`.
     pub const fn derive(
         schema_fp: u64,
         entity_id: u64,
@@ -39,7 +39,7 @@ impl IdempotencyToken {
         hi = fnv1a64_u64(hi, client_nonce);
 
 
-        // 域分离常量，派生独立低 64 位
+        // Domain-separation constant for deriving an independent lower 64 bits.
         let mut lo = FNV1A64_OFFSET ^ 0x9e3779b97f4a7c15;
         lo = fnv1a64_u64(lo, client_nonce);
         lo = fnv1a64_u64(lo, command_fp);
@@ -57,7 +57,7 @@ impl IdempotencyToken {
     }
 
 
-    /// 零分配编码为 32 字节小写十六进制 ASCII（可直接写入 `Idempotency-Key` HTTP 头）。
+    /// Zero-allocation encoding into 32 lowercase hexadecimal ASCII bytes (suitable for an `Idempotency-Key` HTTP header).
     pub const fn to_hex_bytes(&self) -> [u8; 32] {
         const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut out = [0u8; 32];
@@ -73,7 +73,7 @@ impl IdempotencyToken {
 }
 
 
-/// 提交凭据：明确告知调用方本次是否为幂等重试复用令牌。
+/// Submission ticket indicating whether the caller is reusing an existing token for an idempotent retry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubmitTicket {
     pub token: IdempotencyToken,
@@ -83,26 +83,26 @@ pub struct SubmitTicket {
 }
 
 
-/// 非法状态转换错误码（与 SPEC-M6 错误码一致）。
+/// Error codes for invalid view state transitions.
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransitionError {
-    /// `Submitting` 期间尝试提交不同 `command_fp`（E-M6-INFLIGHT-CONFLICT）
+    /// Attempted to submit a different `command_fp` while in `Submitting` (`E-M6-INFLIGHT-CONFLICT`).
     InFlightDifferentCommand = 2001,
-    /// `StaleConflict` 未恢复直接提交（E-M6-MUST-RECOVER）
+    /// Attempted to submit directly from `StaleConflict` without recovering first (`E-M6-MUST-RECOVER`).
     MustRecoverBeforeSubmit = 2002,
-    /// 仅在 `Submitting` 允许确认提交成功
+    /// Submission acknowledgement is only permitted while in `Submitting`.
     NotSubmitting = 2003,
-    /// 服务端版本号未严格推进（防止乱序/回退污染）
+    /// Server version did not strictly advance (guards against out-of-order or regressed updates).
     NonMonotonicVersion = 2004,
-    /// 仅在 `StaleConflict` 允许执行恢复
+    /// Recovery is only permitted while in `StaleConflict`.
     NotInConflict = 2005,
-    /// 缺少服务端冲突快照
+    /// Missing server conflict snapshot.
     MissingServerSnapshot = 2006,
 }
 
 
-/// 客户端 4 态视图状态机：`Fresh` / `Submitting` / `StaleConflict` / `Recovered`。
+/// Client-side 4-state view machine: `Fresh` / `Submitting` / `StaleConflict` / `Recovered`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaleView<E> {
     entity_id: u64,
@@ -180,11 +180,11 @@ impl<E> StaleView<E> {
     }
 
 
-    /// 发起或重试提交：
-    /// - `Fresh` / `Recovered` → 签发新令牌并转入 `Submitting`
-    /// - `Submitting`（相同 `command_fp`）→ 复用同一 `IdempotencyToken` 防重复提交
-    /// - `Submitting`（不同 `command_fp`）→ 拒绝
-    /// - `StaleConflict` → 强制拒绝，必须先恢复
+    /// Initiates or retries a submission:
+    /// - `Fresh` / `Recovered` -> issues a new token and transitions to `Submitting`
+    /// - `Submitting` (same `command_fp`) -> reuses the same `IdempotencyToken` to prevent duplicates
+    /// - `Submitting` (different `command_fp`) -> rejected
+    /// - `StaleConflict` -> rejected; recovery must be performed first
     pub fn begin_submit(
         &mut self,
         command_fp: u64,
@@ -229,7 +229,7 @@ impl<E> StaleView<E> {
     }
 
 
-    /// 服务端提交确认（`200/201`）：`Submitting` → `Fresh`。
+    /// Server commit acknowledgement (`200`/`201`): `Submitting` -> `Fresh`.
     pub fn on_commit_ok(&mut self, new_version: u64, committed: E) -> Result<(), TransitionError> {
         if self.phase != ViewPhase::Submitting {
             return Err(TransitionError::NotSubmitting);
@@ -249,7 +249,7 @@ impl<E> StaleView<E> {
     }
 
 
-    /// 收到服务端版本冲突（`409 Conflict`）或推送通知视图过期：转入 `StaleConflict`。
+    /// Handles a server version conflict (`409 Conflict`) or stale-view push notification, transitioning to `StaleConflict`.
     pub fn on_stale_conflict(
         &mut self,
         server_version: u64,
@@ -260,7 +260,7 @@ impl<E> StaleView<E> {
         }
         self.server_version = server_version;
         self.server_snapshot = Some(server_snapshot);
-        // 旧基线版本的幂等令牌作废，防止恢复后误复用旧版本令牌
+        // Invalidate the previous base-version idempotency token so it cannot be reused after recovery.
         self.active_command_fp = None;
         self.active_token = None;
         self.submit_attempts = 0;
@@ -269,7 +269,7 @@ impl<E> StaleView<E> {
     }
 
 
-    /// 确定性重基恢复：`StaleConflict` → `Recovered`。
+    /// Deterministic rebase recovery: `StaleConflict` -> `Recovered`.
     /// `merge_fn(local_draft, server_snapshot) -> merged_draft`
     pub fn recover_with<F>(&mut self, merge_fn: F) -> Result<(), TransitionError>
     where
@@ -290,7 +290,7 @@ impl<E> StaleView<E> {
     }
 
 
-    /// 放弃本地草稿、直接采纳服务端快照：`StaleConflict` → `Recovered`。
+    /// Discards the local draft and adopts the server snapshot directly: `StaleConflict` -> `Recovered`.
     pub fn accept_server_snapshot(&mut self) -> Result<(), TransitionError> {
         if self.phase != ViewPhase::StaleConflict {
             return Err(TransitionError::NotInConflict);
@@ -328,14 +328,14 @@ mod tests {
         assert_eq!(view.phase(), ViewPhase::Submitting);
 
 
-        // 双击或网络超时重试（即使传入不同 nonce，同 command_fp 也严格复用同一令牌）
+        // Double-click or network timeout retry (reuses the exact same token for the same `command_fp` even with a different nonce).
         let t2 = view.begin_submit(0x1111, 100).unwrap();
         assert!(t2.reused);
         assert_eq!(t2.attempt, 2);
         assert_eq!(t1.token, t2.token);
 
 
-        // 在途期间不同命令被拦截
+        // A different command is rejected while a submission is in flight.
         assert_eq!(
             view.begin_submit(0x2222, 101),
             Err(TransitionError::InFlightDifferentCommand)
@@ -350,20 +350,20 @@ mod tests {
         assert_eq!(view.phase(), ViewPhase::Submitting);
 
 
-        // 服务端已推进至 version 5，返回 409 Conflict
+        // Server has advanced to version 5 and returns 409 Conflict.
         view.on_stale_conflict(5, OrderDraft { amount_cents: 1200, note_code: 10 }).unwrap();
         assert_eq!(view.phase(), ViewPhase::StaleConflict);
         assert_eq!(view.active_token(), None);
 
 
-        // 未恢复前禁止重新提交
+        // Resubmission is forbidden until recovery completes.
         assert_eq!(
             view.begin_submit(0xaaaa, 2),
             Err(TransitionError::MustRecoverBeforeSubmit)
         );
 
 
-        // 合并恢复（保留本地 note_code，采用服务端 amount_cents）
+        // Merge recovery (keep local `note_code`, adopt server `amount_cents`).
         view.recover_with(|local, server| OrderDraft {
             amount_cents: server.amount_cents,
             note_code: local.note_code,
@@ -373,14 +373,14 @@ mod tests {
         assert_eq!(view.view_version(), 5);
 
 
-        // 基于新基线版本 5 签发新令牌重新提交
+        // Issue a new token based on the updated base version 5 and resubmit.
         let t2 = view.begin_submit(0xaaaa, 2).unwrap();
         assert!(!t2.reused);
         assert_ne!(t1.token, t2.token);
         assert_eq!(t2.base_version, 5);
 
 
-        // 最终提交成功回到 Fresh
+        // Final submission succeeds and returns to `Fresh`.
         view.on_commit_ok(6, OrderDraft { amount_cents: 1200, note_code: 10 }).unwrap();
         assert_eq!(view.phase(), ViewPhase::Fresh);
         assert_eq!(view.view_version(), 6);

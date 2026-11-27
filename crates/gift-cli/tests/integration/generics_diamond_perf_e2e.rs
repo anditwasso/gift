@@ -1,5 +1,5 @@
 // @spec(SPEC-M5)
-//! Gate 57 (Milestone 66 — Phase D++ Full-Universe Convergence):
+//! End-to-end tests for generics, diamond workspace incremental checking, adversarial parsing, and throughput benchmarks:
 //! - 200-case generic/polymorphic `.gift` combinatorial fuzzer + 25-case live `rustc -O3 -D warnings` bit-exact differential batch
 //! - 5-module Diamond DAG workspace + 40-sequence `GFI1` incremental early-cutoff / signature-recheck fuzzer
 //! - 1,000-case adversarial malformed lexer/parser mutation fuzzer + SARIF v2.1.0 schema roundtrip + zero jargon leaks
@@ -7,7 +7,7 @@
 //! - 250-case `Decimal` & `Duration` fuzzer + 25-case live `rustc -O3 -D warnings` differential batch
 //! - 250-case Maranget pattern decision tree & CFG ownership fuzzer + 25-case live `rustc -O3 -D warnings` differential batch
 //! - 250-case bounded loop totality & static `wcf_upper` fuel-bound fuzzer + 25-case live `rustc -O3 -D warnings` differential batch
-//! - Live `giftc` CLI execution of new Phase D++ subcommands (`hygiene` and `self-host`, total 22 CLI subcommands)
+//! - Live `giftc` CLI execution of `hygiene` and `self-host` subcommands (22 CLI subcommands total)
 
 
 use gift_v1_frontend::adversarial_lexer_parser_fuzzer::run_1000_case_adversarial_and_sarif_fuzzer;

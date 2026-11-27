@@ -4,6 +4,12 @@
 #![deny(clippy::unwrap_used)]
 #![deny(clippy::expect_used)]
 
+//! Independent Wall 2 verification library for Gift.
+//!
+//! Combines Rust-0 AST and static stack-frame bound checking, `GFC1 v2`
+//! proof certificate validation, Alethe-to-`GFC1` proof translation, and a
+//! deterministic SMT-LIB2 worker pool with MARCO MUS extraction.
+
 
 pub mod alethe_to_gfc1;
 pub mod gfc1_cert;
@@ -31,7 +37,7 @@ pub struct Wall2Report {
 }
 
 
-/// 统一 Wall 2 校验入口：先验证 Rust-0 AST 与 16 KiB 栈帧上界，再校验 GFC1 v2 证书与哈希绑定。
+/// Unified Wall 2 verification entry point: validates the Rust-0 AST and 16 KiB stack-frame bound, then verifies the `GFC1 v2` certificate and hash bindings.
 pub fn verify_wall2_bundle(
     rust0_src: &str,
     ast_cfg: Rust0Config,

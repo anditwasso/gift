@@ -15,7 +15,7 @@ logos = { workspace = true, optional = true }
 miette = { workspace = true, optional = true }
 pretty = "0.12.5"
 proptest = { workspace = true, optional = true }
-rowan = "0.16.1"
+rowan = { workspace = true, optional = true }
 salsa = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -28,8 +28,9 @@ unicode-normalization = "0.1.26"
 path = "src/lib.rs"
 
 [features]
-default = ["conformance-fuzzers", "legacy-ir", "diagrams"]
+default = ["conformance-fuzzers", "diagrams"]
 conformance-fuzzers = []
-legacy-ir = []
 diagrams = []
+fuzz-harness = []
+legacy-ir = []
 sota-wheels = ["dep:logos", "dep:salsa", "dep:miette", "dep:proptest"]

@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Verification/Logic) @axis(Invariant-Safety)
+-- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-!
 # Gift Wall 2 TCB: `GFC1 v2` Proof Kernel Formalization (Gift Doc 95)
 

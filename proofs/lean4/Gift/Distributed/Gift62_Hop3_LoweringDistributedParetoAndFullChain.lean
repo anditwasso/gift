@@ -1,6 +1,6 @@
 -- @spec(SPEC-M4)
--- @discipline Distributed-Systems/Compilers
--- @axis Hop3-FullChain-Pareto
+-- @discipline(DistributedSystems)
+-- @axis(ConcurrencyAndDistribution)
 
 import Gift.Distributed.Gift42_CapTheoremAndBft3fPlus1Law5
 import Gift.Core.Gift59_ParetoOptimalityFoundations

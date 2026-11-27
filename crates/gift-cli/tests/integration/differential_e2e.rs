@@ -1,18 +1,18 @@
 // @spec(SPEC-M5)
 
 
-//! `gate74`：v2.4 双后端对拍门禁（`ADR-068` §5）。
+//! Dual-backend differential equivalence tests for the canonical Gift surface.
 //!
-//! 判据链（每一环都必须独立成立，不接受"总之一致就行"）：
+//! Verification chain (each link must hold independently):
 //!
-//! 1. `examples/basics/` 的**正例**在默认 `giftc check` 下零诊断；
-//! 2. `tests/ui/fail/reject_*.gift` 的**负例**各自命中其声明的诊断码——且该码必须在实现中存在，
-//!    不允许用"任意错误"充数；
-//! 3. 正例中带执行入口者，`giftc run`（HIR 参考解释器）与 `emit_rust0 → rustc → 运行`
-//!    （Rust-0 后端）给出**同一整数结果**。两个后端独立实现同一语义，任一漂移即失败。
+//! 1. Positive programs in `examples/basics/` pass default `giftc check` with zero diagnostics.
+//! 2. Negative programs in `tests/ui/fail/reject_*.gift` each trigger their exact declared
+//!    diagnostic code.
+//! 3. Executable positive programs produce the exact same integer result under both
+//!    `giftc run` (HIR reference interpreter) and `emit_rust0 -> rustc -> run` (Rust-0 backend).
 //!
-//! 为什么这比逐个手写 Rust 参照实现更强：参照实现会与 Gift 源码一起演化，容易"两边同时改错"；
-//! 而解释器与 Rust 发射器是两条完全不同的执行路径，只有语义真的一致才会重合。
+//! Comparing two independent execution paths catches semantic drift that hand-written
+//! reference implementations might share with the source under test.
 
 
 use std::path::{Path, PathBuf};
@@ -75,7 +75,7 @@ fn is_negative(path: &Path) -> bool {
 }
 
 
-/// 负例文件名 → 期望诊断码。新增负例必须在此登记，否则下面的完备性断言会失败。
+/// Maps each negative test filename to its expected diagnostic code; every new negative fixture must be registered here.
 const NEGATIVE_CODES: &[(&str, &str)] = &[
     ("reject_at_attr.gift", "E-SYN-NO-AT-ATTR"),
     ("reject_undeclared_effect.gift", "E-LOW-UNKNOWN-CALLEE"),
@@ -86,7 +86,7 @@ const NEGATIVE_CODES: &[(&str, &str)] = &[
 ];
 
 
-/// 不参与执行对拍的正例：`03` 的入口要穿过 Zone C 端口，解释器按设计拒绝未绑定宿主。
+/// Positive fixtures excluded from execution differential checks (`03` crosses a Zone C port with no bound host in the interpreter).
 const NON_EXECUTABLE: &[&str] = &["03_port_boundary_audit.gift"];
 
 
@@ -176,7 +176,7 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
 
         let src = std::fs::read_to_string(path).expect("读取源码");
         let mut module = compile_v24(&name, &src).unwrap_or_else(|e| panic!("`{name}` 编译失败：{e}"));
-        // 合成 `fn main()` 必须与程序内入口同名空间隔离，故先把 `main` 改名。
+        // Rename the program's `main` to avoid colliding with the synthesized harness `fn main()`.
         rename_decide(&mut module, "main", "gift_entry");
         let emitted = emit_rust0(&module);
         let file = work.join(format!("{name}.rs"));
@@ -189,7 +189,7 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
         let compile = Command::new("rustc")
             .arg("--edition")
             .arg("2024")
-            // 文件名以数字开头且含 `.`，不能用作 crate 名；显式指定避免 E0701 类错误。
+            // Filenames starting with digits or containing `.` are invalid crate names; set an explicit crate name.
             .arg("--crate-name")
             .arg("gate74_case")
             .arg("-o")
@@ -222,7 +222,7 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
 
 #[test]
 fn gate74_4_legacy_surface_is_gone() {
-    // 30 关键字表层必须被唯一拒绝码挡下，且**不存在**任何放行开关。
+    // The retired 30-keyword surface must be rejected with the dedicated migration diagnostic and no bypass flag.
     let dir = std::env::temp_dir().join(format!("gift_gate74_legacy_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let file = dir.join("legacy.gift");

@@ -1,4 +1,4 @@
--- @spec(SPEC-CONST-00) @spec(SPEC-M8) @discipline(Verification/Logic) @axis(Invariant-Safety)
+-- @spec(SPEC-CONST-00) @spec(SPEC-M8) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-
   Gift v1.0–v2.0 Formal Verification Suite — Module 48 (CROWN JEWEL)
   End-to-End Whole-Stack Fusion Theorem

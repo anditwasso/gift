@@ -1,4 +1,4 @@
--- @spec(SPEC-M4) @discipline(Verification/Logic) @axis(Operational-Semantics)
+-- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(MemoryAndResourceSafety)
 /-!
 # Gift39: Separation Logic (`*`, `-*`, `l ↦ v`) & Soundness of the Frame Rule
 
