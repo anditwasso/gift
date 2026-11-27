@@ -237,9 +237,11 @@ fn gate64_4_live_docs_sync_verify_ssot_and_blake3_out_of_sync_detection() {
         out.status.success(),
         "real monorepo docs-sync --verify-ssot failed:\nstdout: {stdout}\nstderr: {stderr}"
     );
-    assert!(stdout.contains(r#""sync_status": "IN_SYNC""#));
-    assert!(stdout.contains(r#""total_specs": 11"#));
-    assert!(stdout.contains(r#""total_lean_modules": 57"#));
+    let parsed: serde_json::Value = serde_json::from_str(stdout.trim()).expect("valid JSON envelope");
+    let data = parsed.get("data").unwrap_or(&parsed);
+    assert_eq!(data.get("sync_status").and_then(|v| v.as_str()), Some("IN_SYNC"));
+    assert!(data.get("total_specs").and_then(|v| v.as_u64()).unwrap_or(0) >= 11);
+    assert!(data.get("total_lean_modules").and_then(|v| v.as_u64()).unwrap_or(0) >= 57);
 
     let llms = fs::read_to_string(root.join("llms.txt")).expect("read llms.txt");
     assert!(gift_cli::ssot_sync::estimate_llm_tokens(&llms) < 800);

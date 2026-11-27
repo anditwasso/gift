@@ -1,7 +1,13 @@
 ---
+id: SPEC-INFO-02
 spec_id: SPEC-INFO-02
 title: Gift 单仓信息架构与零漂移文档规范
 status: frozen
+cell: I1..I5->O4/ISO42010-SSOT
+discipline: Information-Architecture
+axis: 6Dim-Zero-Drift
+owns_goals: []
+covers_goals: []
 ---
 
 # Gift 单仓信息架构与零漂移文档规范（SPEC-INFO-02）

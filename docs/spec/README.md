@@ -5,6 +5,11 @@ title: Gift 规范文档总索引
 status: active
 version: 0.1.0
 canonical_owner: docs/spec/README.md
+cell: I1..I5->O4/Spec-Index
+discipline: Meta/Information-Org
+axis: Canonical-Spec-Index
+owns_goals: []
+covers_goals: []
 ---
 
 # Gift 规范文档总索引（`docs/spec/`）

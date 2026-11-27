@@ -31,7 +31,7 @@ pub struct P1ThirCheckSummary {
 enum P1TokKind {
     Ident(String),
     IntLit(i128),
-    SuffixedNum(String),
+    SuffixedNum(Option<i128>, String),
     LBrace,
     RBrace,
     LParen,
@@ -62,6 +62,20 @@ enum P1ScopeKind {
     FnBoundary,
     PortDecl,
     Block,
+}
+
+fn parse_int_digits(raw: &str) -> Option<i128> {
+    if raw.as_bytes().contains(&b'_') {
+        let mut cleaned = String::with_capacity(raw.len());
+        for &ch in raw.as_bytes() {
+            if ch != b'_' {
+                cleaned.push(ch as char);
+            }
+        }
+        cleaned.parse::<i128>().ok()
+    } else {
+        raw.parse::<i128>().ok()
+    }
 }
 
 fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
@@ -235,24 +249,17 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
             }
             let suffix = &source[suffix_start..i];
             let kind = if !has_dot && suffix.is_empty() {
-                let raw = &source[start..digits_end];
-                let parsed = if raw.as_bytes().contains(&b'_') {
-                    let mut cleaned = String::with_capacity(raw.len());
-                    for &ch in raw.as_bytes() {
-                        if ch != b'_' {
-                            cleaned.push(ch as char);
-                        }
-                    }
-                    cleaned.parse::<i128>()
-                } else {
-                    raw.parse::<i128>()
-                };
-                match parsed {
-                    Ok(v) => P1TokKind::IntLit(v),
-                    Err(_) => P1TokKind::Other,
+                match parse_int_digits(&source[start..digits_end]) {
+                    Some(v) => P1TokKind::IntLit(v),
+                    None => P1TokKind::Other,
                 }
             } else if !suffix.is_empty() {
-                P1TokKind::SuffixedNum(suffix.to_string())
+                let int_val = if !has_dot {
+                    parse_int_digits(&source[start..digits_end])
+                } else {
+                    None
+                };
+                P1TokKind::SuffixedNum(int_val, suffix.to_string())
             } else {
                 P1TokKind::Other
             };
@@ -750,8 +757,37 @@ struct P1UnitIrContext<'a, 'm, 'd> {
     record_field_units: &'m BTreeMap<(&'a str, &'a str), &'a str>,
     fn_param_units: &'m BTreeMap<&'a str, Vec<Option<&'a str>>>,
     fn_ret_units: &'m BTreeMap<&'a str, &'a str>,
+    suffixed_unit_lits: &'m BTreeMap<i128, BTreeMap<String, Vec<usize>>>,
+    bare_int_lits_by_line: &'m BTreeMap<usize, BTreeSet<i128>>,
     current_ret_unit: Option<&'a str>,
     diagnostics: &'d mut Vec<String>,
+}
+
+fn has_matching_unit_suffix(
+    ctx: &P1UnitIrContext<'_, '_, '_>,
+    span: Span,
+    lit: i128,
+    unit_name: &str,
+) -> bool {
+    let Some(lines) = ctx
+        .suffixed_unit_lits
+        .get(&lit)
+        .and_then(|by_unit| by_unit.get(unit_name))
+    else {
+        return false;
+    };
+    let line = span.line;
+    if line == 0 {
+        return !lines.is_empty();
+    }
+    if lines.contains(&line) {
+        return true;
+    }
+    let bare_on_span_line = ctx
+        .bare_int_lits_by_line
+        .get(&line)
+        .is_some_and(|vals| vals.contains(&lit));
+    !bare_on_span_line && lines.iter().any(|&l| l >= line)
 }
 
 fn check_ir_expr_unit<'a>(
@@ -765,7 +801,9 @@ fn check_ir_expr_unit<'a>(
 ) -> Option<&'a str> {
     if let Some(lit) = extract_bare_int_literal(expr) {
         if let Some(unit_name) = expected_unit {
-            if is_unit_zero_identity_compatible(unit_name, lit) {
+            if is_unit_zero_identity_compatible(unit_name, lit)
+                || has_matching_unit_suffix(ctx, span, lit, unit_name)
+            {
                 return Some(unit_name);
             }
             ctx.diagnostics.push(format!(
@@ -853,7 +891,9 @@ fn check_ir_expr_unit<'a>(
                 let resolved_unit = match (lhs_unit, rhs_unit) {
                     (Some(u), None) => {
                         if let Some(lit) = rhs_lit {
-                            if !is_unit_zero_identity_compatible(u, lit) {
+                            if !is_unit_zero_identity_compatible(u, lit)
+                                && !has_matching_unit_suffix(ctx, span, lit, u)
+                            {
                                 ctx.diagnostics.push(format!(
                                     "[E-TYP-UNIT-MISMATCH] line {}, col {}: cannot combine unit `{u}` with bare non-zero integer literal `{lit}` in `{owner_name}` (only `0` is inferred as `0{u}`)",
                                     span.line.max(1),
@@ -865,7 +905,9 @@ fn check_ir_expr_unit<'a>(
                     }
                     (None, Some(u)) => {
                         if let Some(lit) = lhs_lit {
-                            if !is_unit_zero_identity_compatible(u, lit) {
+                            if !is_unit_zero_identity_compatible(u, lit)
+                                && !has_matching_unit_suffix(ctx, span, lit, u)
+                            {
                                 ctx.diagnostics.push(format!(
                                     "[E-TYP-UNIT-MISMATCH] line {}, col {}: cannot combine bare non-zero integer literal `{lit}` with unit `{u}` in `{owner_name}` (only `0` is inferred as `0{u}`)",
                                     span.line.max(1),
@@ -1210,6 +1252,7 @@ fn check_ir_block_unit<'a>(
 
 fn check_p1_ir_unit_types(
     program: &Program,
+    tokens: &[P1Tok],
     declared_units: &BTreeSet<String>,
     diagnostics: &mut Vec<String>,
 ) {
@@ -1240,11 +1283,47 @@ fn check_p1_ir_unit_types(
         }
     }
 
+    let mut suffixed_unit_lits: BTreeMap<i128, BTreeMap<String, Vec<usize>>> = BTreeMap::new();
+    let mut bare_int_lits_by_line: BTreeMap<usize, BTreeSet<i128>> = BTreeMap::new();
+    for (idx, tok) in tokens.iter().enumerate() {
+        let preceded_by_minus = idx > 0 && tokens[idx - 1].kind == P1TokKind::Minus;
+        match &tok.kind {
+            P1TokKind::SuffixedNum(Some(val), suffix) => {
+                if declared_units.contains(suffix) {
+                    suffixed_unit_lits
+                        .entry(*val)
+                        .or_default()
+                        .entry(suffix.clone())
+                        .or_default()
+                        .push(tok.line);
+                    if preceded_by_minus {
+                        suffixed_unit_lits
+                            .entry(val.saturating_neg())
+                            .or_default()
+                            .entry(suffix.clone())
+                            .or_default()
+                            .push(tok.line);
+                    }
+                }
+            }
+            P1TokKind::IntLit(val) => {
+                let entry = bare_int_lits_by_line.entry(tok.line).or_default();
+                entry.insert(*val);
+                if preceded_by_minus {
+                    entry.insert(val.saturating_neg());
+                }
+            }
+            _ => {}
+        }
+    }
+
     let mut ctx = P1UnitIrContext {
         declared_units,
         record_field_units: &record_field_units,
         fn_param_units: &fn_param_units,
         fn_ret_units: &fn_ret_units,
+        suffixed_unit_lits: &suffixed_unit_lits,
+        bare_int_lits_by_line: &bare_int_lits_by_line,
         current_ret_unit: None,
         diagnostics,
     };
@@ -1277,7 +1356,9 @@ fn check_p1_ir_unit_types(
         let design_rec_types: BTreeMap<&str, &str> = BTreeMap::new();
         for st in &design.states {
             if let Some(u) = unit_name_from_type(&st.ty, declared_units) {
-                if !is_unit_zero_identity_compatible(u, st.init) {
+                if !is_unit_zero_identity_compatible(u, st.init)
+                    && !has_matching_unit_suffix(&ctx, st.span, st.init, u)
+                {
                     ctx.diagnostics.push(format!(
                         "[E-TYP-UNIT-MISMATCH] line {}, col {}: bare integer initializer `{}` is not compatible with state `{}: {u}` in `{}` (only zero-identity `0` is implicitly inferred as `0{u}`)",
                         st.span.line.max(1),
@@ -1402,7 +1483,7 @@ fn check_p1_source_unit_tokens(
                                 }
                                 (
                                     Some(P1Tok {
-                                        kind: P1TokKind::SuffixedNum(suffix),
+                                        kind: P1TokKind::SuffixedNum(_, suffix),
                                         line,
                                         col,
                                     }),
@@ -1519,7 +1600,7 @@ fn check_p1_source_unit_tokens(
                                 }
                                 (
                                     Some(P1Tok {
-                                        kind: P1TokKind::SuffixedNum(suffix),
+                                        kind: P1TokKind::SuffixedNum(_, suffix),
                                         line,
                                         col,
                                     }),
@@ -1587,7 +1668,7 @@ fn check_p1_source_unit_tokens(
                                                 Some(
                                                     P1TokKind::Ident(_)
                                                         | P1TokKind::IntLit(_)
-                                                        | P1TokKind::SuffixedNum(_)
+                                                        | P1TokKind::SuffixedNum(_, _)
                                                         | P1TokKind::RParen
                                                 )
                                             );
@@ -1766,7 +1847,7 @@ pub fn check_p1_program_to_thir(
     let declared_units = collect_declared_unit_dimensions(program, &tokens, source);
     if !declared_units.is_empty() {
         if !program.functions.is_empty() || !program.designs.is_empty() {
-            check_p1_ir_unit_types(program, &declared_units, &mut state.diagnostics);
+            check_p1_ir_unit_types(program, &tokens, &declared_units, &mut state.diagnostics);
         } else {
             check_p1_source_unit_tokens(&tokens, &declared_units, &mut state.diagnostics);
         }
@@ -1946,7 +2027,7 @@ pub fn check_p1_program_to_thir(
                 }
             }
             P1TokKind::IntLit(_)
-            | P1TokKind::SuffixedNum(_)
+            | P1TokKind::SuffixedNum(_, _)
             | P1TokKind::LParen
             | P1TokKind::RParen
             | P1TokKind::Dot

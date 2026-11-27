@@ -1,7 +1,13 @@
 ---
+id: SPEC-INFO-01
 spec_id: SPEC-INFO-01
 title: Gift 信息表征与需求追溯标准
 status: frozen
+cell: I1,I5->O1,O4/Pareto
+discipline: Meta/Information-Org
+axis: Zero-Drift-Projection
+owns_goals: []
+covers_goals: []
 ---
 
 # Gift 信息表征与需求追溯标准（SPEC-INFO-01）

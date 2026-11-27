@@ -1881,7 +1881,7 @@ fn parse_p1_diag_line(raw: &str) -> (String, String, usize, usize) {
 pub fn check_gift_document(src: &str) -> Vec<LspDiagnostic> {
     if crate::detect_surface(src) != crate::Surface::Legacy {
         let frontend = gift_v1_frontend::p1_canonical::P1CanonicalFrontend::new();
-        let mut diags = match frontend.check_p1_end_to_end("<lsp>", src) {
+        let mut diags = match frontend.check_p1_end_to_end("lsp_doc", src) {
             Ok(_) => Vec::new(),
             Err(errs) => {
                 let mut out = Vec::with_capacity(errs.len());

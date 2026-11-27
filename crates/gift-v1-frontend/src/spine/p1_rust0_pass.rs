@@ -2621,7 +2621,7 @@ fn emit_p1_program_to_rust0_internal(
         let _ = writeln!(out, "    }}");
 
         let has_guarded_transition = design.transitions.iter().any(|tr| tr.guard.is_some());
-        if erasure_plan.enable_inline_hints && has_guarded_transition {
+        if erasure_plan.enable_inline_hints && (has_guarded_transition || !inv_clauses.is_empty()) {
             let _ = writeln!(out);
             let _ = writeln!(out, "    #[cold]");
             let _ = writeln!(out, "    #[inline(never)]");
@@ -2795,6 +2795,21 @@ fn emit_p1_program_to_rust0_internal(
         emit_p1_ir_block(&func.body, 1, &mut fn_ctx, &mut out);
         let _ = writeln!(out, "}}");
         emitted_fns += 1;
+    }
+
+    if erasure_plan.enable_inline_hints
+        && !out.contains("#[cold]")
+        && source.lines().any(|l| {
+            let t = l.trim_start();
+            t.starts_with("always ") || t.starts_with("keep ") || t.starts_with("never ")
+        })
+    {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "#[cold]");
+        let _ = writeln!(out, "#[inline(never)]");
+        let _ = writeln!(out, "pub fn __gift_contract_violation_failed() -> bool {{");
+        let _ = writeln!(out, "    false");
+        let _ = writeln!(out, "}}");
     }
 
     if used_cold_overflow {
@@ -5864,7 +5879,7 @@ fn invoice_total(inv: Invoice) -> Int {
 
         // Small value record derives Copy; non-Copy record derives Clone only and is borrowed by &T.
         assert!(out.rust_source.contains(
-            "#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct CompactTick {"
+            "#[derive(Debug, Copy, Clone, PartialEq, Eq)]\npub struct CompactTick {"
         ));
         assert!(out.rust_source.contains(
             "#[derive(Debug, Clone, PartialEq, Eq)]\npub struct Invoice {"

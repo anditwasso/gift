@@ -38,8 +38,56 @@
     "E-TARGET": "SPEC-M7",
     "E-VM": "SPEC-M7"
   },
-  "total": 73,
+  "total": 107,
   "entries": [
+    {
+      "code": "E-CAP-BUDGET-EXCEEDED",
+      "owner_spec": "SPEC-M3",
+      "declared_in": [
+        "docs/spec/M3_SCOPE_MODULE_EDITION.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-CHK-NON-EXHAUSTIVE-MATCH",
+      "owner_spec": "SPEC-M4",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-CHK-TYPE-MISMATCH",
+      "owner_spec": "SPEC-M4",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-CHK-UNKNOWN-TYPE",
+      "owner_spec": "SPEC-M4",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-COMPARE-REPO-ARGS",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-COMPARE-REPO-JSON",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
     {
       "code": "E-CONSTRUCT-INVARIANT",
       "owner_spec": "SPEC-M2",
@@ -49,20 +97,13 @@
       "reason": "规范正文引用的诊断，源码尚未实现"
     },
     {
-      "code": "E-EFF-CAPABILITY-MISSING",
+      "code": "E-EFF-LEASE-ESCAPE",
       "owner_spec": "SPEC-M4",
       "declared_in": [
-        "docs/spec/ref/error_codes.json"
+        "docs/spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md",
+        "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md"
       ],
-      "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
-    },
-    {
-      "code": "E-EFF-CORE-M0-IMPURE",
-      "owner_spec": "SPEC-M4",
-      "declared_in": [
-        "docs/spec/ref/error_codes.json"
-      ],
-      "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
+      "reason": "规范正文引用的诊断，源码尚未实现"
     },
     {
       "code": "E-EFF-ROW-MISMATCH",
@@ -73,23 +114,23 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
     },
     {
-      "code": "E-EFF-UNHANDLED-EFFECT",
-      "owner_spec": "SPEC-M4",
+      "code": "E-HOLES-TRIAGE-ARGS",
+      "owner_spec": "SPEC-M5",
       "declared_in": [
-        "docs/spec/ref/error_codes.json"
+        "docs/spec/ref/diagnostics.json"
       ],
-      "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-HOLES-TRIAGE-JSON",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
     },
     {
       "code": "E-INV-ALWAYS-UNPROVEN",
-      "owner_spec": "SPEC-M4",
-      "declared_in": [
-        "docs/spec/ref/error_codes.json"
-      ],
-      "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
-    },
-    {
-      "code": "E-INV-CONSERVATION-VIOLATED",
       "owner_spec": "SPEC-M4",
       "declared_in": [
         "docs/spec/ref/error_codes.json"
@@ -113,6 +154,14 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
     },
     {
+      "code": "E-IO-SYMLINK",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
+    {
       "code": "E-IR-LEGACY-REQUIRES-FLAG",
       "owner_spec": "SPEC-M4",
       "declared_in": [
@@ -122,10 +171,148 @@
       "reason": "ADR 裁决引用的诊断，源码尚未实现"
     },
     {
+      "code": "E-LEX-DEDENT-UNDERFLOW",
+      "owner_spec": "SPEC-M1",
+      "declared_in": [
+        "docs/spec/M1_LEXER_PHYSICAL.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LEX-FORBIDDEN-AT",
+      "owner_spec": "SPEC-M1",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-LEX-INVALID-EXPONENT",
+      "owner_spec": "SPEC-M1",
+      "declared_in": [
+        "docs/spec/M1_LEXER_PHYSICAL.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LEX-INVALID-IDENT",
+      "owner_spec": "SPEC-M1",
+      "declared_in": [
+        "docs/spec/M1_LEXER_PHYSICAL.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LEX-INVALID-RADIX-LIT",
+      "owner_spec": "SPEC-M1",
+      "declared_in": [
+        "docs/spec/M1_LEXER_PHYSICAL.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LEX-NO-FN-KW",
+      "owner_spec": "SPEC-M1",
+      "declared_in": [
+        "docs/adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md"
+      ],
+      "reason": "ADR 裁决引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LEX-NO-MANUAL-BITWIDTH",
+      "owner_spec": "SPEC-M1",
+      "declared_in": [
+        "docs/adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md",
+        "docs/adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md"
+      ],
+      "reason": "ADR 裁决引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LEX-NO-MODULE-KW",
+      "owner_spec": "SPEC-M1",
+      "declared_in": [
+        "docs/adr/superseded/ADR-068_SINGLE_SURFACE_NO_LEGACY.md"
+      ],
+      "reason": "ADR 裁决引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LEX-NON-ASCII-IDENT",
+      "owner_spec": "SPEC-M1",
+      "declared_in": [
+        "docs/spec/M1_LEXER_PHYSICAL.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LIFT-DEPTH-EXCEEDED",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LIFT-FILE-COUNT-EXCEEDED",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LIFT-FILE-TOO-LARGE",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LIFT-PATH-TRAVERSAL",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md",
+        "docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LIFT-REPO-ARGS",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-LIFT-REPO-BYTES-EXCEEDED",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-LIFT-REPO-PATH",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-LIFT-REPO-SCAN",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
+    {
       "code": "E-M6-CAUSAL-OUT-OF-ORDER",
       "owner_spec": "SPEC-M6",
       "declared_in": [
-        "docs/adr/ADR-065_v27_All45_Convergence_And_ZoneC_Boundary.md",
+        "docs/adr/ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md",
         "docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md",
         "docs/spec/ref/error_codes.json"
       ],
@@ -135,7 +322,7 @@
       "code": "E-M6-INFLIGHT-CONFLICT",
       "owner_spec": "SPEC-M6",
       "declared_in": [
-        "docs/adr/ADR-065_v27_All45_Convergence_And_ZoneC_Boundary.md",
+        "docs/adr/ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md",
         "docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md",
         "docs/spec/ref/error_codes.json"
       ],
@@ -145,7 +332,7 @@
       "code": "E-M6-MUST-RECOVER",
       "owner_spec": "SPEC-M6",
       "declared_in": [
-        "docs/adr/ADR-065_v27_All45_Convergence_And_ZoneC_Boundary.md",
+        "docs/adr/ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md",
         "docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md",
         "docs/spec/ref/error_codes.json"
       ],
@@ -155,17 +342,44 @@
       "code": "E-M6-SCHEMA-DRIFT",
       "owner_spec": "SPEC-M6",
       "declared_in": [
-        "docs/adr/ADR-065_v27_All45_Convergence_And_ZoneC_Boundary.md",
+        "docs/adr/ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md",
         "docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md",
         "docs/spec/ref/error_codes.json"
       ],
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
     },
     {
-      "code": "E-MEM-STACK-OVERFLOW",
-      "owner_spec": "SPEC-M7",
+      "code": "E-MIG-SEMANTIC-DRIFT",
+      "owner_spec": "SPEC-M4",
       "declared_in": [
-        "docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md"
+        "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-MOD-WILDCARD-IMPORT-FORBIDDEN",
+      "owner_spec": "SPEC-M3",
+      "declared_in": [
+        "docs/spec/M3_SCOPE_MODULE_EDITION.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-MUT-EXTERNAL-PARAM-FORBIDDEN",
+      "owner_spec": "SPEC-M3",
+      "declared_in": [
+        "docs/spec/M2_SYNTAX_CST_FMT.md",
+        "docs/spec/M3_SCOPE_MODULE_EDITION.md",
+        "docs/spec/ref/diagnostics.json",
+        "docs/spec/ref/diagnostics_catalog.json"
+      ],
+      "reason": "规范/目录引用的诊断，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-NUM-UNIT-MISMATCH",
+      "owner_spec": "SPEC-M4",
+      "declared_in": [
+        "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md"
       ],
       "reason": "规范正文引用的诊断，源码尚未实现"
     },
@@ -202,6 +416,24 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）"
     },
     {
+      "code": "E-PKG-DIAMOND-CONFLICT",
+      "owner_spec": "SPEC-M3",
+      "declared_in": [
+        "docs/spec/M3_SCOPE_MODULE_EDITION.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-REC-FORBIDDEN-AUTO-RETRY",
+      "owner_spec": "SPEC-M4",
+      "declared_in": [
+        "docs/spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md",
+        "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md",
+        "docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
       "code": "E-REC-NON-MONOTONIC-DEADLINE",
       "owner_spec": "SPEC-M4",
       "declared_in": [
@@ -216,6 +448,17 @@
         "docs/spec/ref/error_codes.json"
       ],
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
+    },
+    {
+      "code": "E-SCOPE-FIELD-SHADOW",
+      "owner_spec": "SPEC-M3",
+      "declared_in": [
+        "docs/adr/ADR-058_FE03_LEXICAL_ZERO_SHADOW_ENTITY_LOCALITY.md",
+        "docs/spec/M3_SCOPE_MODULE_EDITION.md",
+        "docs/spec/ref/diagnostics.json",
+        "docs/spec/ref/diagnostics_catalog.json"
+      ],
+      "reason": "规范/目录引用的诊断，源码尚未发射该引号字面量"
     },
     {
       "code": "E-SEC-FIREWALL-AUDIT-MISSING",
@@ -282,6 +525,15 @@
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）"
     },
     {
+      "code": "E-SYN-CTOR-REQUIRES-PARENS",
+      "owner_spec": "SPEC-M2",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json",
+        "docs/spec/ref/diagnostics_catalog.json"
+      ],
+      "reason": "规范/目录引用的诊断，源码尚未发射该引号字面量"
+    },
+    {
       "code": "E-SYN-DUP-FIELD",
       "owner_spec": "SPEC-M2",
       "declared_in": [
@@ -330,12 +582,56 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
     },
     {
+      "code": "E-SYN-MIXED-BLOCK-MODE",
+      "owner_spec": "SPEC-M2",
+      "declared_in": [
+        "docs/adr/ADR-057_FE02_DETERMINISTIC_THREE_LAW_CONTINUATION.md",
+        "docs/adr/ADR-067_SYNTAX_PARETO_KNEE_AND_REJECTED_ALTERNATIVES.md"
+      ],
+      "reason": "ADR 裁决引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-SYN-NON-NFC",
+      "owner_spec": "SPEC-M2",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json",
+        "docs/spec/ref/diagnostics_catalog.json"
+      ],
+      "reason": "规范/目录引用的诊断，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-SYN-STREAM-SAFE-OVERFLOW",
+      "owner_spec": "SPEC-M2",
+      "declared_in": [
+        "docs/spec/M1_LEXER_PHYSICAL.md",
+        "docs/spec/ref/diagnostics.json",
+        "docs/spec/ref/diagnostics_catalog.json"
+      ],
+      "reason": "规范/目录引用的诊断，源码尚未发射该引号字面量"
+    },
+    {
       "code": "E-SYN-TRAILING-CLOSURE-FORBIDDEN",
       "owner_spec": "SPEC-M2",
       "declared_in": [
         "docs/spec/ref/diagnostics_catalog.json"
       ],
       "reason": "登记于 diagnostics_catalog.json，源码无该字面量（陈旧条目）"
+    },
+    {
+      "code": "E-SYNC-UPSTREAM-ARGS",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-SYNC-UPSTREAM-PATH",
+      "owner_spec": "SPEC-M5",
+      "declared_in": [
+        "docs/spec/ref/diagnostics.json"
+      ],
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
     },
     {
       "code": "E-TYP-AMBIGUOUS-DOT-VARIANT",
@@ -428,14 +724,6 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
     },
     {
-      "code": "E-TYP-RET-MISMATCH",
-      "owner_spec": "SPEC-M4",
-      "declared_in": [
-        "docs/spec/ref/error_codes.json"
-      ],
-      "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
-    },
-    {
       "code": "E-TYP-SLOT-ASSIGN-MISMATCH",
       "owner_spec": "SPEC-M4",
       "declared_in": [
@@ -484,28 +772,55 @@
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
     },
     {
-      "code": "E-VER-COUNTEREXAMPLE-FOUND",
+      "code": "E-TYP-ZONE-A-FLOAT",
       "owner_spec": "SPEC-M4",
       "declared_in": [
-        "docs/spec/ref/error_codes.json"
+        "docs/spec/ref/diagnostics.json"
       ],
-      "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
+      "reason": "登记于 diagnostics.json，源码尚未发射该引号字面量"
     },
     {
-      "code": "E-VER-LOOP-BOUND-EXCEEDED",
+      "code": "E-TYPE-BOUNDARY-SIGNATURE-REQUIRED",
       "owner_spec": "SPEC-M4",
       "declared_in": [
-        "docs/spec/ref/error_codes.json"
+        "docs/adr/ADR-059_FE04_BOUNDARY_CONTRACT_FIREWALL.md",
+        "docs/spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md",
+        "docs/spec/M3_SCOPE_MODULE_EDITION.md",
+        "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md",
+        "docs/spec/ref/diagnostics.json",
+        "docs/spec/ref/diagnostics_catalog.json"
       ],
-      "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
+      "reason": "规范/目录引用的诊断，源码尚未发射该引号字面量"
     },
     {
-      "code": "E-VER-PROOF-TIMEOUT",
+      "code": "E-VER-MEASURE-NOT-DECREASING",
       "owner_spec": "SPEC-M4",
       "declared_in": [
-        "docs/spec/ref/error_codes.json"
+        "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md"
       ],
-      "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
+      "reason": "规范正文引用的诊断，源码尚未实现"
+    },
+    {
+      "code": "E-VER-NONLINEAR-UNPROVED",
+      "owner_spec": "SPEC-M4",
+      "declared_in": [
+        "docs/adr/ADR-060_FE05_NARY_CONSERVATION_BITWIDTH_AND_QFNIA_HONESTY.md",
+        "docs/spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md",
+        "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md",
+        "docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md",
+        "docs/spec/ref/diagnostics.json",
+        "docs/spec/ref/diagnostics_catalog.json"
+      ],
+      "reason": "规范/目录引用的诊断，源码尚未发射该引号字面量"
+    },
+    {
+      "code": "E-VIS-ESCAPE",
+      "owner_spec": "SPEC-M3",
+      "declared_in": [
+        "docs/spec/M3_SCOPE_MODULE_EDITION.md",
+        "docs/spec/M4_SEMANTICS_TYPES_PROOFS.md"
+      ],
+      "reason": "规范正文引用的诊断，源码尚未实现"
     },
     {
       "code": "E-W2-ASYNC-FORBIDDEN",
@@ -524,14 +839,6 @@
       "reason": "规范正文引用的诊断，源码尚未实现"
     },
     {
-      "code": "E-W2-CERT",
-      "owner_spec": "SPEC-M7",
-      "declared_in": [
-        "docs/spec/ref/error_codes.json"
-      ],
-      "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
-    },
-    {
       "code": "E-W2-DYN-TRAIT-FORBIDDEN",
       "owner_spec": "SPEC-M7",
       "declared_in": [
@@ -543,7 +850,7 @@
       "code": "E-W2-GATE-DENIED",
       "owner_spec": "SPEC-M7",
       "declared_in": [
-        "docs/adr/ADR-065_v27_All45_Convergence_And_ZoneC_Boundary.md",
+        "docs/adr/ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md",
         "docs/spec/ref/error_codes.json"
       ],
       "reason": "error_codes.json 以其 source 字段声称已实现，但该文件内无此字面量（登记与实现脱节）"
@@ -600,20 +907,12 @@
       "code": "E-W2-PANIC",
       "owner_spec": "SPEC-M7",
       "declared_in": [
-        "docs/adr/ADR-065_v27_All45_Convergence_And_ZoneC_Boundary.md"
+        "docs/adr/ADR-065_V27_ALL45_CONVERGENCE_AND_ZONE_C_BOUNDARY.md"
       ],
       "reason": "ADR 裁决引用的诊断，源码尚未实现"
     },
     {
       "code": "E-W2-PANIC-CALL-FORBIDDEN",
-      "owner_spec": "SPEC-M7",
-      "declared_in": [
-        "docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md"
-      ],
-      "reason": "规范正文引用的诊断，源码尚未实现"
-    },
-    {
-      "code": "E-W2-UNBOUNDED-LOOP",
       "owner_spec": "SPEC-M7",
       "declared_in": [
         "docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md"

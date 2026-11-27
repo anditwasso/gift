@@ -200,9 +200,36 @@ fn lower_sources_internal(
             path: file.path.clone(),
             content: normalized_content,
         };
-        let cst_result = parse_lossless_cst(&normalized_file.content);
 
-        match parse(&normalized_file.content) {
+        let (effective_content, cst_result, parse_result) = match parse(&normalized_file.content) {
+            Ok(program) => {
+                let cst_res = parse_lossless_cst(&normalized_file.content);
+                (normalized_file.content.clone(), cst_res, Ok(program))
+            }
+            Err(parse_diag) => {
+                let mut recovered: Option<(String, crate::error_recovering_cst::CstParseResult, Program)> =
+                    None;
+                if let Ok(desugared) =
+                    crate::surface_desugarer::desugar_surface_gift(&normalized_file.content)
+                {
+                    if desugared.canonical_source != normalized_file.content {
+                        if let Ok(program) = parse(&desugared.canonical_source) {
+                            let cst_res = parse_lossless_cst(&desugared.canonical_source);
+                            recovered = Some((desugared.canonical_source, cst_res, program));
+                        }
+                    }
+                }
+                match recovered {
+                    Some((canon, cst_res, program)) => (canon, cst_res, Ok(program)),
+                    None => {
+                        let cst_res = parse_lossless_cst(&normalized_file.content);
+                        (normalized_file.content.clone(), cst_res, Err(parse_diag))
+                    }
+                }
+            }
+        };
+
+        match parse_result {
             Ok(program) => {
                 let module_name = resolve_module_name(&normalized_file, &program);
                 if let Some(existing) = units.get(&module_name) {
@@ -257,7 +284,7 @@ fn lower_sources_internal(
                     continue;
                 }
 
-                let pub_offsets = collect_pub_following_offsets(&normalized_file.content);
+                let pub_offsets = collect_pub_following_offsets(&effective_content);
                 pub_offsets_by_module.insert(module_name.clone(), pub_offsets);
                 units.insert(
                     module_name.clone(),

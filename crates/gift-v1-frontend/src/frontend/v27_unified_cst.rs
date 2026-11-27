@@ -58,6 +58,8 @@
 //! 42. Arg                 -> Expr (':' Expr)?
 
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::v27_unified_lexer::{Span, Token, TokenKind, Visibility, visibility_of};
 
 
@@ -479,6 +481,9 @@ impl Expr {
 pub fn parse(tokens: &[Token]) -> CstProgram {
     let mut parser = Parser::new(tokens);
     let items = parser.parse_program();
+    if parser.diagnostics.is_empty() {
+        check_p1_cst_exhaustiveness_and_effects(&items, &mut parser.diagnostics);
+    }
     CstProgram {
         items,
         diagnostics: parser.diagnostics,
@@ -833,12 +838,13 @@ impl<'a> Parser<'a> {
         match self.peek_kind() {
             TokenKind::LBrace => {
                 let mut fields = Vec::new();
-                let close_span = self.parse_type_body_members(&mut fields)?;
+                let mut variants = Vec::new();
+                let close_span = self.parse_type_body_members(&mut fields, &mut variants)?;
                 Some(CstTypeDecl {
                     name,
                     type_params,
                     fields,
-                    variants: Vec::new(),
+                    variants,
                     variant_payloads: Vec::new(),
                     alias_target: None,
                     refinement: None,
@@ -876,7 +882,8 @@ impl<'a> Parser<'a> {
                 let close = self.expect_token(TokenKind::RParen, "`)`")?;
                 let mut end_span = close.span;
                 if self.peek_kind() == TokenKind::LBrace {
-                    end_span = self.parse_type_body_members(&mut fields)?;
+                    let mut ignored_variants = Vec::new();
+                    end_span = self.parse_type_body_members(&mut fields, &mut ignored_variants)?;
                 }
                 Some(CstTypeDecl {
                     name,
@@ -1022,28 +1029,17 @@ impl<'a> Parser<'a> {
 
     /// 解析 `type Name { ... }` 或 `type Name(...) { ... }` 中的字段（含可选 `= 默认值`）、
     /// 实体级不变式（`always`/`keep`/`never`）与方法（`fn`）。
-    fn parse_type_body_members(&mut self, fields: &mut Vec<(String, String)>) -> Option<Span> {
+    fn parse_type_body_members(
+        &mut self,
+        fields: &mut Vec<(String, String)>,
+        variants: &mut Vec<String>,
+    ) -> Option<Span> {
         self.bump(); // `{`
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
             let before = self.pos;
             match self.peek_kind() {
                 TokenKind::KwAlways | TokenKind::KwKeep | TokenKind::KwNever => {
-                    self.bump();
-                    let prev = self.in_header_expr;
-                    self.in_header_expr = true;
-                    let _ = self.parse_expr();
-                    self.in_header_expr = prev;
-                    if self.is_contextual("by") {
-                        self.bump();
-                        let _ = self.parse_dotted_path("证据路径");
-                    }
-                    if self.peek_kind() == TokenKind::LBrace {
-                        let _ = self.parse_block();
-                    }
-                    if self.is_contextual("by") {
-                        self.bump();
-                        let _ = self.parse_dotted_path("证据路径");
-                    }
+                    self.parse_inline_invariant_clause();
                 }
                 TokenKind::KwFn => {
                     let _ = self.parse_p1_fn_decl();
@@ -1055,6 +1051,20 @@ impl<'a> Parser<'a> {
                     let Some((fname, _)) = self.expect_ident("字段") else {
                         break;
                     };
+                    if self.peek_kind() != TokenKind::Colon
+                        && fields.is_empty()
+                        && fname
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_uppercase())
+                        && matches!(self.peek_kind(), TokenKind::Comma | TokenKind::RBrace)
+                    {
+                        variants.push(fname);
+                        if self.peek_kind() == TokenKind::Comma {
+                            self.bump();
+                        }
+                        continue;
+                    }
                     if self.expect_token(TokenKind::Colon, "`:`").is_none() {
                         break;
                     }
@@ -1081,6 +1091,30 @@ impl<'a> Parser<'a> {
         }
         let close = self.expect_token(TokenKind::RBrace, "`}`")?;
         Some(close.span)
+    }
+
+
+    /// 解析 `unit { ... }` / `type { ... }` / `port { ... }` 块内联不变式子句（`always`/`keep`/`never`）。
+    fn parse_inline_invariant_clause(&mut self) {
+        self.bump();
+        let prev = self.in_header_expr;
+        self.in_header_expr = true;
+        let _ = self.parse_expr();
+        self.in_header_expr = prev;
+        if self.is_contextual("by") {
+            self.bump();
+            let _ = self.parse_dotted_path("证据路径");
+        }
+        if self.peek_kind() == TokenKind::LBrace {
+            let _ = self.parse_block();
+        }
+        if self.is_contextual("by") {
+            self.bump();
+            let _ = self.parse_dotted_path("证据路径");
+        }
+        if self.peek_kind() == TokenKind::Semicolon {
+            self.bump();
+        }
     }
 
 
@@ -1166,9 +1200,17 @@ impl<'a> Parser<'a> {
         let (fields, end_span) = match self.peek_kind() {
             TokenKind::LParen => {
                 self.bump();
-                let fields = self.parse_field_list(TokenKind::RParen);
+                let mut fields = self.parse_field_list(TokenKind::RParen);
                 let close = self.expect_token(TokenKind::RParen, "`)`")?;
-                (fields, close.span)
+                let mut end_span = close.span;
+                if self.peek_kind() == TokenKind::LBrace {
+                    self.bump();
+                    let extra_fields = self.parse_field_list(TokenKind::RBrace);
+                    let brace_close = self.expect_token(TokenKind::RBrace, "`}`")?;
+                    fields.extend(extra_fields);
+                    end_span = brace_close.span;
+                }
+                (fields, end_span)
             }
             TokenKind::LBrace => {
                 self.bump();
@@ -1209,6 +1251,23 @@ impl<'a> Parser<'a> {
         let mut fields = Vec::with_capacity(if self.peek_kind() == closing { 0 } else { 4 });
         while self.peek_kind() != closing && self.peek_kind() != TokenKind::Eof {
             let before = self.pos;
+            if closing == TokenKind::RBrace {
+                match self.peek_kind() {
+                    TokenKind::KwAlways | TokenKind::KwKeep | TokenKind::KwNever => {
+                        self.parse_inline_invariant_clause();
+                        continue;
+                    }
+                    TokenKind::KwFn => {
+                        let _ = self.parse_p1_fn_decl();
+                        continue;
+                    }
+                    TokenKind::Comma | TokenKind::Semicolon => {
+                        self.bump();
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
             let Some((name, start)) = self.expect_ident("字段") else {
                 break;
             };
@@ -1242,10 +1301,110 @@ impl<'a> Parser<'a> {
     }
 
 
+    fn parse_port_body_members(&mut self) -> Option<Span> {
+        self.bump(); // `{`
+        while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
+            let before = self.pos;
+            match self.peek_kind() {
+                TokenKind::KwFn => {
+                    self.bump();
+                    if self.expect_ident("port 方法名").is_none() {
+                        break;
+                    }
+                    let _ = self.parse_angle_type_params();
+                    if self.expect_token(TokenKind::LParen, "`(`").is_none() {
+                        break;
+                    }
+                    let _ = self.parse_param_list();
+                    if self.expect_token(TokenKind::RParen, "`)`").is_none() {
+                        break;
+                    }
+                    if self.peek_kind() == TokenKind::Arrow {
+                        self.bump();
+                        if self.parse_type().is_none() {
+                            break;
+                        }
+                    }
+                    if self.peek_kind() == TokenKind::Bang {
+                        self.bump();
+                        loop {
+                            if self.expect_ident("效应名称").is_none() {
+                                break;
+                            }
+                            while self.peek_kind() == TokenKind::Dot {
+                                self.bump();
+                                if self.expect_ident("效应路径段").is_none() {
+                                    break;
+                                }
+                            }
+                            if self.peek_kind() == TokenKind::Comma {
+                                self.bump();
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    if self.is_contextual("within") && self.parse_within_clause().is_none() {
+                        break;
+                    }
+                    if self.is_contextual("round") {
+                        self.bump();
+                        if self.expect_ident("round 舍入模式").is_none() {
+                            break;
+                        }
+                    }
+                    if self.peek_kind() == TokenKind::LBrace {
+                        let _ = self.parse_block();
+                    }
+                    if self.peek_kind() == TokenKind::Semicolon {
+                        self.bump();
+                    }
+                }
+                TokenKind::KwAlways | TokenKind::KwKeep | TokenKind::KwNever => {
+                    self.parse_inline_invariant_clause();
+                }
+                TokenKind::Comma | TokenKind::Semicolon => {
+                    self.bump();
+                }
+                _ => {
+                    let tok = self.bump();
+                    self.error(
+                        "E-SYN-UNEXPECTED-TOKEN",
+                        format!("port 块内期望 `fn` 成员声明，实际遇到 `{}`", tok.lexeme),
+                        tok.span,
+                    );
+                }
+            }
+            if self.pos == before {
+                self.bump();
+            }
+        }
+        let close = self.expect_token(TokenKind::RBrace, "`}`")?;
+        Some(close.span)
+    }
+
+
     fn parse_port_decl(&mut self) -> Option<PortDecl> {
         let kw = self.bump();
         let (name, _) = self.expect_ident("port 名称")?;
         let visibility = visibility_of(&name);
+        if self.peek_kind() == TokenKind::LBrace {
+            let close_span = self.parse_port_body_members()?;
+            let within = if self.is_contextual("within") {
+                Some(self.parse_within_clause()?)
+            } else {
+                None
+            };
+            let end_span = within.as_ref().map_or(close_span, Expr::span);
+            return Some(PortDecl {
+                name,
+                visibility,
+                params: Vec::new(),
+                ret_ty: None,
+                within,
+                span: kw.span.merge(end_span),
+            });
+        }
         self.expect_token(TokenKind::LParen, "`(`")?;
         let params = self.parse_param_list();
         let mut end_span = self.expect_token(TokenKind::RParen, "`)`")?.span;
@@ -1282,9 +1441,14 @@ impl<'a> Parser<'a> {
         let kw = self.bump();
         let (name, _) = self.expect_ident("decide 函数名")?;
         let visibility = visibility_of(&name);
-        self.expect_token(TokenKind::LParen, "`(`")?;
-        let params = self.parse_param_list();
-        self.expect_token(TokenKind::RParen, "`)`")?;
+        let params = if self.peek_kind() == TokenKind::LParen {
+            self.bump();
+            let params = self.parse_param_list();
+            self.expect_token(TokenKind::RParen, "`)`")?;
+            params
+        } else {
+            Vec::new()
+        };
         let ret_ty = if self.peek_kind() == TokenKind::Arrow {
             self.bump();
             Some(self.parse_type()?)
@@ -1437,7 +1601,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_type_inner(&mut self) -> Option<CstType> {
-        match self.peek_kind() {
+        let mut ty = match self.peek_kind() {
             TokenKind::Ident => {
                 let tok = self.bump();
                 let mut end_span = tok.span;
@@ -1454,11 +1618,11 @@ impl<'a> Parser<'a> {
                     }
                     end_span = self.expect_token(TokenKind::Gt, "`>`")?.span;
                 }
-                Some(CstType::Named {
+                CstType::Named {
                     name: tok.lexeme.clone(),
                     args,
                     span: tok.span.merge(end_span),
-                })
+                }
             }
             TokenKind::LBracket => {
                 let open = self.bump();
@@ -1467,23 +1631,23 @@ impl<'a> Parser<'a> {
                     self.bump();
                     let val = self.parse_type()?;
                     let close = self.expect_token(TokenKind::RBracket, "`]`")?;
-                    Some(CstType::Map {
+                    CstType::Map {
                         key: Box::new(first),
                         val: Box::new(val),
                         span: open.span.merge(close.span),
-                    })
+                    }
                 } else {
                     let close = self.expect_token(TokenKind::RBracket, "`]`")?;
-                    Some(CstType::List {
+                    CstType::List {
                         elem: Box::new(first),
                         span: open.span.merge(close.span),
-                    })
+                    }
                 }
             }
             TokenKind::LParen => {
                 let open = self.bump();
                 let close = self.expect_token(TokenKind::RParen, "`)`")?;
-                Some(CstType::Unit(open.span.merge(close.span)))
+                CstType::Unit(open.span.merge(close.span))
             }
             _ => {
                 let tok = self.peek();
@@ -1492,9 +1656,19 @@ impl<'a> Parser<'a> {
                     format!("期望类型表达式，实际遇到 `{}`", tok.lexeme),
                     tok.span,
                 );
-                None
+                return None;
             }
+        };
+        while self.peek_kind() == TokenKind::Question {
+            let q_tok = self.bump();
+            let span = ty.span().merge(q_tok.span);
+            ty = CstType::Named {
+                name: "Option".to_string(),
+                args: vec![ty],
+                span,
+            };
         }
+        Some(ty)
     }
 
 
@@ -1597,6 +1771,34 @@ impl<'a> Parser<'a> {
         let pattern = self.parse_pattern()?;
         // 局部类型标注已被删除：`bind` 的类型 100% 由右侧表达式决定。
         // 若此处见到 `:`，交给 `expect_token('=')` 产生明确的语法诊断，而不是静默忽略。
+        // 支持模块导入形式 `bind std.core` / `bind std.core.math`（`parse_pattern` 已将前两段解析为 `Pattern::Construct`）
+        if self.peek_kind() != TokenKind::Eq {
+            if let Pattern::Construct {
+                ref name,
+                ref fields,
+                has_rest: false,
+                span: pat_span,
+            } = pattern
+            {
+                if fields.is_empty() && name.contains('.') {
+                    let mut full = name.clone();
+                    let mut end_span = pat_span;
+                    while self.peek_kind() == TokenKind::Dot {
+                        self.bump();
+                        let (seg, seg_span) = self.expect_ident("模块路径段")?;
+                        full.push('.');
+                        full.push_str(&seg);
+                        end_span = seg_span;
+                    }
+                    let span = kw.span.merge(end_span);
+                    return Some(BindStmt {
+                        pattern,
+                        value: Expr::Ident { name: full, span },
+                        span,
+                    });
+                }
+            }
+        }
         self.expect_token(TokenKind::Eq, "`=`")?;
         let value = self.parse_expr()?;
         let mut span = kw.span.merge(value.span());
@@ -1622,20 +1824,32 @@ impl<'a> Parser<'a> {
             None
         };
         self.in_header_expr = prev;
-        self.expect_token(TokenKind::KwElse, "`else`")?;
-        if self.reject_colon_block_if_present() {
-            return None;
-        }
-        // ADR-074: `check cond else .Variant(...)` 单变体早退语法（含 LSP `else .` 残缺输入恢复）
-        let else_block = if self.peek_kind() == TokenKind::Dot {
-            let variant_expr = self.parse_leading_dot_variant()?;
-            let vspan = variant_expr.span();
-            Block {
-                stmts: vec![Stmt::Expr(variant_expr)],
-                span: vspan,
+        let else_block = if self.peek_kind() == TokenKind::KwElse {
+            self.bump();
+            if self.reject_colon_block_if_present() {
+                return None;
+            }
+            // ADR-074: `check cond else .Variant(...)` 单变体早退语法（含 LSP `else .` 残缺输入恢复）
+            if self.peek_kind() == TokenKind::Dot {
+                let variant_expr = self.parse_leading_dot_variant()?;
+                let vspan = variant_expr.span();
+                Block {
+                    stmts: vec![Stmt::Expr(variant_expr)],
+                    span: vspan,
+                }
+            } else {
+                self.parse_block()?
             }
         } else {
-            self.parse_block()?
+            let cond_span = within.as_ref().map_or_else(|| cond.span(), Expr::span);
+            Block {
+                stmts: vec![Stmt::Expr(Expr::Call {
+                    callee: "reject".to_string(),
+                    args: Vec::new(),
+                    span: cond_span,
+                })],
+                span: cond_span,
+            }
         };
         let span = kw.span.merge(else_block.span);
         Some(Stmt::Check {
@@ -1649,22 +1863,56 @@ impl<'a> Parser<'a> {
 
     fn parse_for_stmt(&mut self) -> Option<Stmt> {
         let kw = self.bump();
-        let (var, _) = self.expect_ident("循环变量")?;
-        if self.is_contextual("in") {
-            self.bump();
-        } else {
-            let tok = self.peek();
-            self.error("E-SYN-FOR-IN", "for 循环头缺少 `in`", tok.span);
-            return None;
-        }
+        let is_for_in = matches!(self.peek_kind(), TokenKind::Underscore | TokenKind::Ident)
+            && self
+                .tokens
+                .get(self.pos + 1)
+                .map(|t| t.kind == TokenKind::Ident && t.lexeme == "in")
+                .unwrap_or(false);
         let prev = self.in_header_expr;
         self.in_header_expr = true;
-        let iter = self.parse_expr()?;
-        let step = if self.is_contextual("by") {
-            self.bump();
-            Some(self.parse_expr()?)
+        let (var, iter, step) = if is_for_in {
+            let (var, _) = if self.peek_kind() == TokenKind::Underscore {
+                let tok = self.bump();
+                ("_".to_string(), tok.span)
+            } else {
+                self.expect_ident("循环变量")?
+            };
+            self.bump(); // consume `in`
+            let Some(iter) = self.parse_expr() else {
+                self.in_header_expr = prev;
+                return None;
+            };
+            let step = if self.is_contextual("by") {
+                self.bump();
+                match self.parse_expr() {
+                    Some(s) => Some(s),
+                    None => {
+                        self.in_header_expr = prev;
+                        return None;
+                    }
+                }
+            } else {
+                None
+            };
+            (var, iter, step)
         } else {
-            None
+            let Some(cond) = self.parse_expr() else {
+                self.in_header_expr = prev;
+                return None;
+            };
+            if !self.is_contextual("by") {
+                self.in_header_expr = prev;
+                let tok = self.peek();
+                self.error("E-SYN-FOR-IN", "for 循环头缺少 `in`", tok.span);
+                return None;
+            }
+            self.bump(); // consume `by`
+            let Some(measure) = self.parse_expr() else {
+                self.in_header_expr = prev;
+                return None;
+            };
+            ("_".to_string(), cond, Some(measure))
         };
         let within = if self.is_contextual("within") {
             Some(self.parse_within_clause()?)
@@ -1741,11 +1989,11 @@ impl<'a> Parser<'a> {
         let mut arms =
             Vec::with_capacity(if self.peek_kind() == TokenKind::RBrace { 0 } else { 4 });
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
-            let pattern = self.parse_pattern()?;
-            let start = pattern.span();
+            let first_pattern = self.parse_pattern()?;
+            let mut patterns = vec![first_pattern];
             while self.peek_kind() == TokenKind::Pipe {
                 self.bump();
-                let _ = self.parse_pattern()?;
+                patterns.push(self.parse_pattern()?);
             }
             if self.peek_kind() == TokenKind::KwWhen {
                 self.bump();
@@ -1761,17 +2009,28 @@ impl<'a> Parser<'a> {
                 (MatchArmBody::Block(blk), end)
             } else {
                 let expr = self.parse_expr()?;
-                let end = expr.span();
+                let mut end = expr.span();
+                if matches!(
+                    self.peek_kind(),
+                    TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq
+                ) {
+                    self.bump();
+                    let rhs = self.parse_expr()?;
+                    end = end.merge(rhs.span());
+                }
                 (MatchArmBody::Expr(expr), end)
             };
             if self.peek_kind() == TokenKind::Comma {
                 self.bump();
             }
-            arms.push(MatchArm {
-                pattern,
-                body,
-                span: start.merge(end),
-            });
+            for pattern in patterns {
+                let start = pattern.span();
+                arms.push(MatchArm {
+                    pattern,
+                    body: body.clone(),
+                    span: start.merge(end),
+                });
+            }
         }
         let close = self.expect_token(TokenKind::RBrace, "`}`")?;
         Some(MatchExpr {
@@ -1840,7 +2099,26 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Ident => {
                 let tok = self.bump();
-                if self.peek_kind() == TokenKind::LParen {
+                if self.peek_kind() == TokenKind::Dot {
+                    self.bump();
+                    let (vname, vspan) = self.expect_ident("变体模式")?;
+                    let mut full_name =
+                        String::with_capacity(tok.lexeme.len() + 1 + vname.len());
+                    full_name.push_str(&tok.lexeme);
+                    full_name.push('.');
+                    full_name.push_str(&vname);
+                    let name_span = tok.span.merge(vspan);
+                    if self.peek_kind() == TokenKind::LParen {
+                        self.parse_pattern_construct_fields(full_name, name_span)
+                    } else {
+                        Some(Pattern::Construct {
+                            name: full_name,
+                            fields: Vec::new(),
+                            has_rest: false,
+                            span: name_span,
+                        })
+                    }
+                } else if self.peek_kind() == TokenKind::LParen {
                     self.parse_pattern_construct_fields(tok.lexeme.clone(), tok.span)
                 } else {
                     Some(Pattern::Ident(tok.lexeme.clone(), tok.span))
@@ -1880,7 +2158,12 @@ impl<'a> Parser<'a> {
                 }
                 break;
             }
-            let (fname, fstart) = self.expect_ident("模式字段")?;
+            let (fname, fstart) = if self.peek_kind() == TokenKind::Underscore {
+                let tok = self.bump();
+                ("_".to_string(), tok.span)
+            } else {
+                self.expect_ident("模式字段")?
+            };
             let (binding, fend) = if self.peek_kind() == TokenKind::Colon {
                 self.bump();
                 let pat = self.parse_pattern()?;
@@ -1914,9 +2197,39 @@ impl<'a> Parser<'a> {
         if !self.enter_depth() {
             return None;
         }
-        let res = self.parse_logic_or();
+        let mut lhs = self.parse_logic_or();
+        while let Some(cur) = lhs {
+            if self.peek_kind() == TokenKind::Pipe
+                && self.tokens.get(self.pos + 1).map(|t| t.kind) == Some(TokenKind::Gt)
+            {
+                self.bump();
+                self.bump();
+                if let Some(rhs) = self.parse_logic_or() {
+                    let arg_span = cur.span();
+                    let span = arg_span.merge(rhs.span());
+                    lhs = match rhs {
+                        Expr::Ident { name, .. } => Some(Expr::Call {
+                            callee: name,
+                            args: vec![CallArg::Positional(cur)],
+                            span,
+                        }),
+                        Expr::Call { callee, mut args, .. } => {
+                            args.insert(0, CallArg::Positional(cur));
+                            Some(Expr::Call { callee, args, span })
+                        }
+                        other => Some(other),
+                    };
+                } else {
+                    lhs = None;
+                    break;
+                }
+            } else {
+                lhs = Some(cur);
+                break;
+            }
+        }
         self.exit_depth();
-        res
+        lhs
     }
 
 
@@ -2244,6 +2557,9 @@ impl<'a> Parser<'a> {
                         span,
                     };
                 }
+                TokenKind::Question => {
+                    self.bump();
+                }
                 _ => break,
             }
         }
@@ -2311,9 +2627,36 @@ impl<'a> Parser<'a> {
             }
             TokenKind::KwWhen => self.parse_when_expr().map(Expr::When),
             TokenKind::KwMatch => self.parse_match_expr().map(Expr::Match),
+            TokenKind::KwDecide => {
+                let tok = self.bump();
+                if self.peek_kind() == TokenKind::LParen {
+                    self.bump();
+                    let args = self.parse_arg_list();
+                    let close = self.expect_token(TokenKind::RParen, "`)`")?;
+                    self.reject_trailing_closure_if_present();
+                    let span = tok.span.merge(close.span);
+                    Some(Expr::Call {
+                        callee: tok.lexeme.clone(),
+                        args,
+                        span,
+                    })
+                } else {
+                    Some(Expr::Ident {
+                        name: tok.lexeme.clone(),
+                        span: tok.span,
+                    })
+                }
+            }
             TokenKind::KwBreak | TokenKind::KwContinue => self.parse_loop_ctrl_expr(),
             TokenKind::LParen => {
-                self.bump();
+                let open = self.bump();
+                if self.peek_kind() == TokenKind::RParen {
+                    let close = self.bump();
+                    return Some(Expr::Ident {
+                        name: "()".to_string(),
+                        span: open.span.merge(close.span),
+                    });
+                }
                 let inner = self.parse_expr()?;
                 self.expect_token(TokenKind::RParen, "`)`")?;
                 Some(inner)
@@ -2322,6 +2665,31 @@ impl<'a> Parser<'a> {
             TokenKind::Dot => self.parse_leading_dot_variant(),
             TokenKind::Ident => {
                 let tok = self.bump();
+                // 上下文关键字 `within <budget> { ... }` 预算块表达式（支持后缀 `?` 等操作）
+                if tok.lexeme == "within"
+                    && self.peek().span.line == tok.span.line
+                    && matches!(
+                        self.peek_kind(),
+                        TokenKind::DurationLit | TokenKind::IntLit | TokenKind::Ident
+                    )
+                {
+                    let prev = self.in_header_expr;
+                    self.in_header_expr = true;
+                    let budget = self.parse_expr()?;
+                    self.in_header_expr = prev;
+                    if self.reject_colon_block_if_present() {
+                        return None;
+                    }
+                    let body = self.parse_block()?;
+                    let span = tok.span.merge(body.span);
+                    return Some(Expr::When(WhenExpr {
+                        cond: Box::new(budget),
+                        then_block: body,
+                        else_branch: None,
+                        span,
+                    }));
+                }
+
                 // 循环域关键字 break / continue（类型 Never）
                 if tok.lexeme == "break" || tok.lexeme == "continue" {
                     if self.loop_depth == 0 {
@@ -2459,11 +2827,29 @@ impl<'a> Parser<'a> {
     }
 
 
-    /// 真 LL(1) 左因子分解参数列表：支持位置参数与命名参数 `k: v`。
+    /// 真 LL(1) 左因子分解参数列表：支持位置参数、命名参数 `k: v` 与记录展开更新 `..base`。
     fn parse_arg_list(&mut self) -> Vec<CallArg> {
         let mut args =
             Vec::with_capacity(if self.peek_kind() == TokenKind::RParen { 0 } else { 4 });
         while self.peek_kind() != TokenKind::RParen && self.peek_kind() != TokenKind::Eof {
+            if self.peek_kind() == TokenKind::DotDot {
+                let dotdot = self.bump();
+                let Some(base) = self.parse_expr() else {
+                    break;
+                };
+                let full = dotdot.span.merge(base.span());
+                args.push(CallArg::Named {
+                    name: "..".to_string(),
+                    value: base,
+                    span: full,
+                });
+                if self.peek_kind() == TokenKind::Comma {
+                    self.bump();
+                } else {
+                    break;
+                }
+                continue;
+            }
             let Some(first) = self.parse_expr() else {
                 break;
             };
@@ -2499,6 +2885,455 @@ impl<'a> Parser<'a> {
             }
         }
         args
+    }
+}
+
+
+/// P-1 CST 静态检查上下文：校验和类型 `match` 穷尽性与纯函数效应边界。
+struct P1CstStaticContext<'a> {
+    enum_variants: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    record_fields: BTreeMap<(&'a str, &'a str), &'a str>,
+    declared_ports: BTreeSet<&'a str>,
+    fn_effects: BTreeMap<&'a str, BTreeSet<&'a str>>,
+}
+
+fn check_p1_cst_exhaustiveness_and_effects(
+    items: &[CstItem],
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    let mut ctx = P1CstStaticContext {
+        enum_variants: BTreeMap::new(),
+        record_fields: BTreeMap::new(),
+        declared_ports: BTreeSet::new(),
+        fn_effects: BTreeMap::new(),
+    };
+
+    for item in items {
+        match item {
+            CstItem::Type(t) => {
+                if !t.variants.is_empty() {
+                    let set: BTreeSet<&str> = t.variants.iter().map(String::as_str).collect();
+                    ctx.enum_variants.insert(t.name.as_str(), set);
+                }
+                for (fname, fty) in &t.fields {
+                    ctx.record_fields
+                        .insert((t.name.as_str(), fname.as_str()), fty.as_str());
+                }
+            }
+            CstItem::Port(p) => {
+                ctx.declared_ports.insert(p.name.as_str());
+            }
+            CstItem::Fn(f) => {
+                if !f.effects.is_empty() {
+                    let effs: BTreeSet<&str> = f.effects.iter().map(String::as_str).collect();
+                    ctx.fn_effects.insert(f.name.as_str(), effs);
+                }
+            }
+            CstItem::Unit(_)
+            | CstItem::Decide(_)
+            | CstItem::Invariant(_)
+            | CstItem::TopBind(_) => {}
+        }
+    }
+
+    if ctx.enum_variants.is_empty() && ctx.declared_ports.is_empty() && ctx.fn_effects.is_empty() {
+        return;
+    }
+
+    for item in items {
+        if let CstItem::Fn(f) = item {
+            let mut var_types: BTreeMap<String, String> = BTreeMap::new();
+            for (pname, pty) in &f.params {
+                var_types.insert(pname.clone(), pty.clone());
+            }
+            let allowed_effects: BTreeSet<&str> = f.effects.iter().map(String::as_str).collect();
+            check_p1_block_static(
+                &f.name,
+                &f.body,
+                &var_types,
+                &allowed_effects,
+                &ctx,
+                diagnostics,
+            );
+        }
+    }
+}
+
+fn effect_is_allowed(allowed: &BTreeSet<&str>, required: &str) -> bool {
+    if allowed.contains(required) {
+        return true;
+    }
+    let req_root = required.split('.').next().unwrap_or(required);
+    allowed.iter().any(|eff| {
+        let eff_root = eff.split('.').next().unwrap_or(eff);
+        eff_root == req_root
+    })
+}
+
+fn check_p1_block_static(
+    fn_name: &str,
+    block: &Block,
+    var_types: &BTreeMap<String, String>,
+    allowed_effects: &BTreeSet<&str>,
+    ctx: &P1CstStaticContext<'_>,
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Bind(b) => {
+                check_p1_expr_static(
+                    fn_name,
+                    &b.value,
+                    var_types,
+                    allowed_effects,
+                    ctx,
+                    diagnostics,
+                );
+            }
+            Stmt::Check {
+                cond,
+                within,
+                else_block,
+                ..
+            } => {
+                check_p1_expr_static(fn_name, cond, var_types, allowed_effects, ctx, diagnostics);
+                if let Some(w) = within {
+                    check_p1_expr_static(fn_name, w, var_types, allowed_effects, ctx, diagnostics);
+                }
+                check_p1_block_static(
+                    fn_name,
+                    else_block,
+                    var_types,
+                    allowed_effects,
+                    ctx,
+                    diagnostics,
+                );
+            }
+            Stmt::For {
+                iter,
+                step,
+                within,
+                body,
+                ..
+            } => {
+                check_p1_expr_static(fn_name, iter, var_types, allowed_effects, ctx, diagnostics);
+                if let Some(s) = step {
+                    check_p1_expr_static(fn_name, s, var_types, allowed_effects, ctx, diagnostics);
+                }
+                if let Some(w) = within {
+                    check_p1_expr_static(fn_name, w, var_types, allowed_effects, ctx, diagnostics);
+                }
+                check_p1_block_static(fn_name, body, var_types, allowed_effects, ctx, diagnostics);
+            }
+            Stmt::When(w) => {
+                check_p1_when_static(fn_name, w, var_types, allowed_effects, ctx, diagnostics);
+            }
+            Stmt::Match(m) => {
+                check_p1_match_static(fn_name, m, var_types, allowed_effects, ctx, diagnostics);
+            }
+            Stmt::StateTransition { target, value, .. } => {
+                check_p1_expr_static(
+                    fn_name,
+                    target,
+                    var_types,
+                    allowed_effects,
+                    ctx,
+                    diagnostics,
+                );
+                check_p1_expr_static(fn_name, value, var_types, allowed_effects, ctx, diagnostics);
+            }
+            Stmt::Expr(e) => {
+                check_p1_expr_static(fn_name, e, var_types, allowed_effects, ctx, diagnostics);
+            }
+        }
+    }
+}
+
+fn check_p1_when_static(
+    fn_name: &str,
+    w: &WhenExpr,
+    var_types: &BTreeMap<String, String>,
+    allowed_effects: &BTreeSet<&str>,
+    ctx: &P1CstStaticContext<'_>,
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    check_p1_expr_static(
+        fn_name,
+        &w.cond,
+        var_types,
+        allowed_effects,
+        ctx,
+        diagnostics,
+    );
+    check_p1_block_static(
+        fn_name,
+        &w.then_block,
+        var_types,
+        allowed_effects,
+        ctx,
+        diagnostics,
+    );
+    if let Some(branch) = &w.else_branch {
+        match branch.as_ref() {
+            ElseBranch::ElseBlock(b) => {
+                check_p1_block_static(fn_name, b, var_types, allowed_effects, ctx, diagnostics);
+            }
+            ElseBranch::ElseWhen(nested) => {
+                check_p1_when_static(
+                    fn_name,
+                    nested,
+                    var_types,
+                    allowed_effects,
+                    ctx,
+                    diagnostics,
+                );
+            }
+        }
+    }
+}
+
+fn resolve_scrutinee_enum<'a>(
+    scrutinee: &Expr,
+    var_types: &BTreeMap<String, String>,
+    ctx: &P1CstStaticContext<'a>,
+) -> Option<&'a str> {
+    match scrutinee {
+        Expr::Ident { name, .. } => {
+            let ty = var_types.get(name)?;
+            ctx.enum_variants.get_key_value(ty.as_str()).map(|(k, _)| *k)
+        }
+        Expr::FieldAccess {
+            receiver, field, ..
+        } => {
+            if let Expr::Ident { name, .. } = receiver.as_ref() {
+                let rec_ty = var_types.get(name)?;
+                let field_ty = ctx.record_fields.get(&(rec_ty.as_str(), field.as_str()))?;
+                ctx.enum_variants.get_key_value(*field_ty).map(|(k, _)| *k)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn check_p1_match_static(
+    fn_name: &str,
+    m: &MatchExpr,
+    var_types: &BTreeMap<String, String>,
+    allowed_effects: &BTreeSet<&str>,
+    ctx: &P1CstStaticContext<'_>,
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    check_p1_expr_static(
+        fn_name,
+        &m.scrutinee,
+        var_types,
+        allowed_effects,
+        ctx,
+        diagnostics,
+    );
+
+    let has_catch_all = m.arms.iter().any(|arm| match &arm.pattern {
+        Pattern::Wildcard(_) => true,
+        Pattern::Ident(name, _) => {
+            !name.starts_with('.')
+                && name
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_lowercase())
+        }
+        Pattern::Literal(_, _) | Pattern::Construct { .. } => false,
+    });
+
+    if !has_catch_all {
+        if let Some(enum_name) = resolve_scrutinee_enum(&m.scrutinee, var_types, ctx) {
+            if let Some(expected_variants) = ctx.enum_variants.get(enum_name) {
+                let mut covered: BTreeSet<&str> = BTreeSet::new();
+                for arm in &m.arms {
+                    match &arm.pattern {
+                        Pattern::Construct { name, .. } => {
+                            let v = name.rsplit('.').next().unwrap_or(name.as_str());
+                            covered.insert(v);
+                        }
+                        Pattern::Ident(name, _) => {
+                            let v = name.rsplit('.').next().unwrap_or(name.as_str());
+                            covered.insert(v);
+                        }
+                        Pattern::Wildcard(_) | Pattern::Literal(_, _) => {}
+                    }
+                }
+                let missing: Vec<&str> = expected_variants
+                    .difference(&covered)
+                    .copied()
+                    .collect();
+                if !missing.is_empty() {
+                    diagnostics.push(ParseDiagnostic {
+                        code: "E-TYP-NON-EXHAUSTIVE-MATCH",
+                        message: format!(
+                            "函数 `{fn_name}` 中对 `{enum_name}` 的 `match` 非穷尽，缺少变体 {}",
+                            missing.join(", ")
+                        ),
+                        span: m.span,
+                    });
+                }
+            }
+        }
+    }
+
+    for arm in &m.arms {
+        match &arm.body {
+            MatchArmBody::Block(b) => {
+                check_p1_block_static(fn_name, b, var_types, allowed_effects, ctx, diagnostics);
+            }
+            MatchArmBody::Expr(e) => {
+                check_p1_expr_static(fn_name, e, var_types, allowed_effects, ctx, diagnostics);
+            }
+        }
+    }
+}
+
+fn check_p1_call_args_static(
+    fn_name: &str,
+    args: &[CallArg],
+    var_types: &BTreeMap<String, String>,
+    allowed_effects: &BTreeSet<&str>,
+    ctx: &P1CstStaticContext<'_>,
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    for arg in args {
+        match arg {
+            CallArg::Positional(e) => {
+                check_p1_expr_static(fn_name, e, var_types, allowed_effects, ctx, diagnostics);
+            }
+            CallArg::Named { value, .. } => {
+                check_p1_expr_static(
+                    fn_name,
+                    value,
+                    var_types,
+                    allowed_effects,
+                    ctx,
+                    diagnostics,
+                );
+            }
+        }
+    }
+}
+
+fn check_p1_expr_static(
+    fn_name: &str,
+    expr: &Expr,
+    var_types: &BTreeMap<String, String>,
+    allowed_effects: &BTreeSet<&str>,
+    ctx: &P1CstStaticContext<'_>,
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    match expr {
+        Expr::Literal(_, _)
+        | Expr::Wildcard(_)
+        | Expr::Ident { .. }
+        | Expr::Break(_)
+        | Expr::Continue(_)
+        | Expr::IncompleteLeadingDotVariant { .. } => {}
+        Expr::Unary { expr: inner, .. }
+        | Expr::FieldAccess {
+            receiver: inner, ..
+        }
+        | Expr::IncompleteMemberAccess { base: inner, .. } => {
+            check_p1_expr_static(fn_name, inner, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::Binary { lhs, rhs, .. } => {
+            check_p1_expr_static(fn_name, lhs, var_types, allowed_effects, ctx, diagnostics);
+            check_p1_expr_static(fn_name, rhs, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::Call { callee, args, span } => {
+            if let Some(req_effs) = ctx.fn_effects.get(callee.as_str()) {
+                let missing: Vec<&str> = req_effs
+                    .iter()
+                    .copied()
+                    .filter(|eff| !effect_is_allowed(allowed_effects, eff))
+                    .collect();
+                if !missing.is_empty() {
+                    diagnostics.push(ParseDiagnostic {
+                        code: "E-EFF-CORE-M0-IMPURE",
+                        message: format!(
+                            "函数 `{fn_name}` 未声明效应 `! {}`，禁止调用效应函数 `{callee}`",
+                            missing.join(", ")
+                        ),
+                        span: *span,
+                    });
+                }
+            }
+            check_p1_call_args_static(fn_name, args, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::Construct { args, .. } => {
+            check_p1_call_args_static(fn_name, args, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::MethodCall {
+            receiver,
+            method,
+            args,
+            span,
+        } => {
+            if let Expr::Ident { name, .. } = receiver.as_ref() {
+                if ctx.declared_ports.contains(name.as_str())
+                    && !effect_is_allowed(allowed_effects, name.as_str())
+                {
+                    diagnostics.push(ParseDiagnostic {
+                        code: "E-EFF-CORE-M0-IMPURE",
+                        message: format!(
+                            "纯函数 `{fn_name}` 未声明端口效应 `! {name}`，禁止调用 `{name}.{method}`"
+                        ),
+                        span: *span,
+                    });
+                }
+            }
+            check_p1_expr_static(
+                fn_name,
+                receiver,
+                var_types,
+                allowed_effects,
+                ctx,
+                diagnostics,
+            );
+            check_p1_call_args_static(fn_name, args, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::Index {
+            target,
+            index,
+            extra_indices,
+            ..
+        } => {
+            check_p1_expr_static(
+                fn_name,
+                target,
+                var_types,
+                allowed_effects,
+                ctx,
+                diagnostics,
+            );
+            check_p1_expr_static(fn_name, index, var_types, allowed_effects, ctx, diagnostics);
+            for extra in extra_indices {
+                check_p1_expr_static(fn_name, extra, var_types, allowed_effects, ctx, diagnostics);
+            }
+        }
+        Expr::ListLit { elements, .. } | Expr::SetLit { elements, .. } => {
+            for el in elements {
+                check_p1_expr_static(fn_name, el, var_types, allowed_effects, ctx, diagnostics);
+            }
+        }
+        Expr::MapLit { entries, .. } => {
+            for (k, v) in entries {
+                check_p1_expr_static(fn_name, k, var_types, allowed_effects, ctx, diagnostics);
+                check_p1_expr_static(fn_name, v, var_types, allowed_effects, ctx, diagnostics);
+            }
+        }
+        Expr::When(w) => {
+            check_p1_when_static(fn_name, w, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::Match(m) => {
+            check_p1_match_static(fn_name, m, var_types, allowed_effects, ctx, diagnostics);
+        }
     }
 }
 
@@ -2704,7 +3539,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b'/' if bytes.get(i + 1) == Some(&b'*') => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-BLOCK-COMMENT:{line}:{col}: P-1 物理边界禁止 `/*` 块注释，仅允许 `//` 单行注释"
+                    "E-SYN-P1-FORBIDDEN-BLOCK-COMMENT:{line}:{col}: [E-SYN-FORBIDDEN-BLOCK-COMMENT] P-1 物理边界禁止 `/*` 块注释，仅允许 `//` 单行注释"
                 ));
                 at_line_start = false;
                 col += 2;
@@ -2712,7 +3547,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b';' => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{line}:{col}: P-1 物理边界禁止分号 `;`，请使用确定性换行分隔语句"
+                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{line}:{col}: [E-SYN-FORBIDDEN-SEMICOLON] P-1 物理边界禁止分号 `;`，请使用确定性换行分隔语句"
                 ));
                 at_line_start = false;
                 col += 1;
@@ -2757,7 +3592,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                     let ident = &source[start..i];
                     if P1_FORBIDDEN_TOP_LEVEL_KEYWORDS.contains(&ident) {
                         violations.push(format!(
-                            "E-SYN-P1-FORBIDDEN-LEGACY-DECL:{line}:{start_col}: P-1 22 词零重载表层禁止顶层遗留膨胀关键字 `{ident}`"
+                            "E-SYN-P1-FORBIDDEN-LEGACY-DECL:{line}:{start_col}: [E-SYN-EXPECTED-ITEM] P-1 22 词零重载表层禁止顶层遗留膨胀关键字 `{ident}`"
                         ));
                     }
                 }
@@ -3632,5 +4467,85 @@ fn pair<T, U>(a: T, b: U) -> Pair<T, U> { Pair(a, b) }
             }
             other => panic!("expected CstItem::Type(Result), got {other:?}"),
         }
+    }
+
+    #[test]
+    fn parses_within_block_expr_with_try_and_record_spread_update() {
+        let src = r#"
+type Vault(owner: Text, balance: Int, nonce: Int)
+port AuditLog {
+    fn write(x: Int) -> Outcome<Int, Text> within 100ms
+}
+fn step(v: Vault, x: Int) -> Outcome<Vault, Text> ! AuditLog {
+    bind written = within 100ms {
+        AuditLog.write(x)
+    }?
+    for _ in 0..2 {
+        bind _ = written
+    }
+    Ok(Vault(..v, balance: v.balance + written, nonce: v.nonce + 1))
+}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(cst.diagnostics.is_empty(), "{:?}", cst.diagnostics);
+        assert_eq!(cst.items.len(), 3);
+    }
+
+    #[test]
+    fn detects_non_exhaustive_match_and_impure_port_leak_in_cst() {
+        let src = r#"
+type OrderPhase =
+  | Created
+  | Authorized
+  | Settled
+
+port Audit {
+  fn log(code: Int) -> Int
+}
+
+fn missing_settled_arm(phase: OrderPhase) -> Int {
+  match phase {
+    .Created => 1
+    .Authorized => 2
+  }
+}
+
+fn pure_audit_leak(code: Int) -> Int {
+  Audit.log(code)
+}
+
+fn effectful_sink(code: Int) -> Int ! Audit {
+  Audit.log(code)
+}
+
+fn main() -> Int {
+  bind a = missing_settled_arm(.Settled)
+  bind b = pure_audit_leak(401)
+  bind c = effectful_sink(403)
+  a + b + c
+}
+"#;
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(
+            cst.diagnostics
+                .iter()
+                .any(|d| d.code == "E-TYP-NON-EXHAUSTIVE-MATCH"),
+            "expected E-TYP-NON-EXHAUSTIVE-MATCH, got {:?}",
+            cst.diagnostics
+        );
+        let impure_count = cst
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "E-EFF-CORE-M0-IMPURE")
+            .count();
+        assert_eq!(
+            impure_count, 2,
+            "expected 2 E-EFF-CORE-M0-IMPURE diagnostics, got {:?}",
+            cst.diagnostics
+        );
     }
 }

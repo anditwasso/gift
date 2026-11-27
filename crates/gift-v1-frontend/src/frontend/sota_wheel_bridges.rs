@@ -426,10 +426,28 @@ fn clamp_char_boundary(text: &str, mut byte_idx: usize) -> usize {
     byte_idx
 }
 
-/// Normalizes newline-terminated Gift P-1 `module` and `use` header lines to end with `;`
-/// so [`IncrementalDb`] cleanly delimits module/import declarations from subsequent items.
+/// Returns `true` when `trimmed` begins with a top-level Gift P-1 declaration keyword
+/// (`fn`, `type`, `effect`, or `design`) followed by whitespace.
+fn starts_with_top_level_decl_keyword(trimmed: &str) -> bool {
+    const KEYWORDS: [&str; 4] = ["fn", "type", "effect", "design"];
+    for kw in KEYWORDS {
+        if let Some(rest) = trimmed.strip_prefix(kw) {
+            if rest.starts_with(char::is_whitespace) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Normalizes Gift P-1 source for [`IncrementalDb`]:
+/// 1. Terminates newline-delimited `module` and `use` header lines with `;` so module/import
+///    declarations cleanly delimit from subsequent items.
+/// 2. Promotes top-level Gift P-1 declarations (`fn`, `type`, `effect`, `design`) without the
+///    retired `pub` keyword to `pub <decl>` so [`IncrementalDb`] hashes their signatures into
+///    `sig_hash` and propagates interface invalidation to dependent files.
 fn normalize_headers_for_incremental_db(source: &str) -> String {
-    let mut out = String::with_capacity(source.len().saturating_add(16));
+    let mut out = String::with_capacity(source.len().saturating_add(32));
     let mut brace_depth: usize = 0;
 
     for segment in source.split_inclusive('\n') {
@@ -451,6 +469,8 @@ fn normalize_headers_for_incremental_db(source: &str) -> String {
             && !trimmed_code.ends_with(';')
             && !trimmed_code.ends_with('{')
             && !trimmed_code.ends_with('}');
+        let is_top_level_p1_decl =
+            brace_depth == 0 && starts_with_top_level_decl_keyword(trimmed_code);
 
         if is_header {
             out.push_str(code_part.trim_end());
@@ -459,6 +479,15 @@ fn normalize_headers_for_incremental_db(source: &str) -> String {
                 out.push(' ');
                 out.push_str(comment_part);
             }
+        } else if is_top_level_p1_decl {
+            let trimmed_start = code_part.trim_start();
+            let leading_ws_len = code_part.len().saturating_sub(trimmed_start.len());
+            if let Some(leading_ws) = code_part.get(..leading_ws_len) {
+                out.push_str(leading_ws);
+            }
+            out.push_str("pub ");
+            out.push_str(trimmed_start);
+            out.push_str(comment_part);
         } else {
             out.push_str(line);
         }

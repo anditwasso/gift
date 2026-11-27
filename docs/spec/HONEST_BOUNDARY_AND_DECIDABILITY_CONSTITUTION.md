@@ -5,6 +5,9 @@ title: Gift 诚实边界、五大不可突破定律与统一可判定性宪法
 version: v1.0
 status: frozen
 canonical_owner: docs/spec/HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md
+cell: I1,I3,I4->O1,O3/Honest-Boundary+Decidability
+discipline: Formal-Methods/Decidability
+axis: Honest-Boundary-Constitution
 owns_goals: []
 covers_goals: []
 ---

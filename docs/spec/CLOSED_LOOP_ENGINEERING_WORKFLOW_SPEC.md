@@ -5,6 +5,11 @@ title: Gift 四阶段闭环软件工程主循环规范
 status: active
 version: 0.1.0
 canonical_owner: docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md
+cell: I2,I5->O1,O4/Closed-Loop-Workflow
+discipline: Software-Engineering/Workflow
+axis: Closed-Loop-Verification
+owns_goals: []
+covers_goals: []
 ---
 
 # Gift 四阶段闭环软件工程主循环规范（SPEC-WORKFLOW-01）

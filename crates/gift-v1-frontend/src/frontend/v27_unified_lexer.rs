@@ -212,6 +212,7 @@ pub enum TokenKind {
     Arrow,    // ->
     FatArrow, // =>
     Pipe,     // |
+    Question, // ?
 
 
     // Assignment, comparison, logical, and arithmetic operators
@@ -615,11 +616,7 @@ impl<'a> Lexer<'a> {
                         span: Span::new(start as u32, self.pos as u32, line, col),
                     });
                 } else {
-                    self.diagnostics.push(LexDiagnostic {
-                        code: "E-LEX-UNEXPECTED-CHAR",
-                        message: "未识别的字符 `?`".to_string(),
-                        span: Span::new(start as u32, self.pos as u32, line, col),
-                    });
+                    self.push(TokenKind::Question, start, line, col);
                 }
             }
             b'@' => {
@@ -988,7 +985,7 @@ impl<'a> Lexer<'a> {
                     self.scan_radix_number(start, line, col, Radix::Hex);
                     return;
                 }
-                Some(b'b' | b'B') => {
+                Some(b'b' | b'B') if !matches!(self.bytes.get(self.pos + 1), Some(b'a'..=b'z' | b'A'..=b'Z')) => {
                     self.scan_radix_number(start, line, col, Radix::Bin);
                     return;
                 }
@@ -1077,6 +1074,23 @@ impl<'a> Lexer<'a> {
             return;
         }
 
+
+        if self.bytes.get(self.pos) == Some(&b'd')
+            && !self
+                .bytes
+                .get(self.pos + 1)
+                .map(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                .unwrap_or(false)
+        {
+            self.advance();
+            self.diagnostics.push(LexDiagnostic {
+                code: "E-LIT-DURATION-NO-DAYS",
+                message: "禁止使用天 (`d`) 作为时长单位，请使用精确 SI 单位 (ns/us/ms/s/min/h)".to_string(),
+                span: Span::new(start as u32, self.pos as u32, line, col),
+            });
+            self.push(TokenKind::DurationLit, start, line, col);
+            return;
+        }
 
         self.push(TokenKind::IntLit, start, line, col);
     }
@@ -1683,5 +1697,33 @@ mod strict_p1_constitution_tests {
         assert!(or_out.diagnostics.is_empty(), "{:?}", or_out.diagnostics);
         assert_eq!(or_out.tokens[1].kind, TokenKind::OrOr);
         assert_eq!(or_out.tokens[1].lexeme, "||");
+    }
+
+    #[test]
+    fn lex_accepts_question_suffix_and_rejects_opt_chain() {
+        let ok_out = lex("bind res = transfer(1)?");
+        assert!(
+            ok_out.diagnostics.is_empty(),
+            "postfix `?` must lex cleanly: {:?}",
+            ok_out.diagnostics
+        );
+        assert!(
+            ok_out
+                .tokens
+                .iter()
+                .any(|t| t.kind == TokenKind::Question && t.lexeme == "?"),
+            "expected TokenKind::Question in {:?}",
+            ok_out.tokens
+        );
+
+        let bad_out = lex("a?.b");
+        assert!(
+            bad_out
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-FORBIDDEN-OPT-CHAIN"),
+            "expected E-SYN-FORBIDDEN-OPT-CHAIN, got {:?}",
+            bad_out.diagnostics
+        );
     }
 }

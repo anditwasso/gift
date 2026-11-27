@@ -403,7 +403,29 @@ pub mod p1_mutation_diff_jepsen;
 pub mod v27_final_paradigm_checker;
 
 pub use ir_core::*;
-pub use pratt_parser::parse;
+/// Lex and parse a Gift source string into a `Program` AST.
+///
+/// Canonical Gift v1.0 input is parsed directly by [`pratt_parser::parse`] with
+/// zero overhead. If strict parsing fails, falls back to Stage 0 surface
+/// desugaring ([`surface_desugarer::desugar_surface_gift`]) so Gift P-1 and
+/// ergonomic surface syntax (including postfix `?`, `bind`, `port`, `! Effect`,
+/// `when`, and `within`) parse cleanly through `crate::parse`. When desugaring
+/// does not recover a valid program, the original strict diagnostic is returned.
+pub fn parse(src: &str) -> Result<Program, FrontendDiag> {
+    match pratt_parser::parse(src) {
+        Ok(program) => Ok(program),
+        Err(orig_err) => {
+            if let Ok(desugared) = surface_desugarer::desugar_surface_gift(src) {
+                if desugared.canonical_source != src {
+                    if let Ok(program) = pratt_parser::parse(&desugared.canonical_source) {
+                        return Ok(program);
+                    }
+                }
+            }
+            Err(orig_err)
+        }
+    }
+}
 pub use v1_lexer::*;
 
 use gift_kernel_checker::{

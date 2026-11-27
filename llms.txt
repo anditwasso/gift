@@ -1,38 +1,23 @@
-# Gift LLM Context Contract (ADR-073 EB-1, <450 words)
+# Gift 语言唯一单仓导航图 (giftc docs-sync 自动投影，严禁手写)
+> 规模快照: 18 份规范(SSOT) | 78 个 Lean4 模块(1932 定理) | 11 Rust Crates | 16 Gates | 17 ADRs | 24 SVG
 
-## P-1 Zero-Overload 22-Keyword Surface (16 + 4 + 2, 0 LL(1) conflicts)
-- Global (16): `type` `fn` `port` `unit` `bind` `always` `keep` `never` `when` `else` `check` `match` `for` `decide` `true` `false`
-- Contextual (4): `in` `by` `within` `round`
-- Loop-domain (2): `break` `continue`
-- Roles: `type` records/ADTs/entities; `unit` physical/domain dimensions; `fn` funcs/methods/port ops; `port` Zone C boundaries; `decide("reason")` expr hole (blocks `Proven`); `bind` explicit import (`bind a.b`) and immutable local binding (`bind x = e`).
-- Default Prelude: `Untrusted`, `Outcome`, `Option`, `Decimal`, `HalfEven` (no redundant imports).
-- Syntax: `{...}` blocks; `always`/`keep`/`never expr` inside `type` blocks (no `{}`, optional `by Path`); `check c else .Variant` or `else { ... }`; `T(..base, k: v)` update and `..` pattern ellipsis; `m[i, j]` multi-dim index; `<-`/`+=`/`-=` state transition; `|>` pipe; `?` propagate; `for pat in xs` / `for cond by rank`; `DecLit` only (no raw float); durations `ns|us|ms|s|min|h`; `_name` private.
-- Forbidden: `;` `?.` `@` `/*` `pub` `let` `var` `if` `while` `decreases` `with_lease` `return` `as`.
+## 单向主从权威链
+- [层1 宪法总账](docs/spec/00_CONSTITUTION_AND_NUMBERS.md): 3 原语, 14+3+2 关键词, 44 LL(1), 14 Pratt, 16KiB 零运行时预算
+- [M1 词法物理](docs/spec/M1_LEXER_PHYSICAL.md): NFC+StreamSafe(K<=30)+Bidi拦截+FE-02续行律
+- [M2 句法CST](docs/spec/M2_SYNTAX_CST_FMT.md): FE-01圆括号构造/`{}`块, rowan CST, pretty幂等排版
+- [M3 模块作用域](docs/spec/M3_SCOPE_MODULE_EDITION.md): FE-03零遮蔽/`<-`/`+=`/`-=`局部性, Tarjan DAG
+- [M4 语义证明](docs/spec/M4_SEMANTICS_TYPES_PROOFS.md): FE-04边界契约, FE-05 N元守恒位宽, QF_NIA诚实边界
+- [M5 工具链同步](docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md): FE-06统一CLI, FE-07 InlayHints, blake3 docs-sync
+- [M6 客户端边界](docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md): <16KiB Wasm, StaleView 4态, DbspZSet 增量UI
+- [M7 Rust-0/Wall2](docs/spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md): Rust-0子集宪法, 独立3依赖 gift-verifier, GFC1v2
+- [M8 16格闭包](docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md): 4x4=16格闭环, 30理论, 自举坩埚
+- [信息架构](docs/spec/WORLD_STANDARD_DOCS_ARCHITECTURE.md) | [ADR索引](docs/adr/README.md) | [层2 Lean4](proofs/lean4/) | [层3 Rust](crates/)
+- [层0 完备矩阵总表](docs/MASTER_STATUS_TABLE.md) | [ISO42010工程架构](docs/architecture/ARCHITECTURE_STANDARD.md)
 
-```gift
-unit Millis
-type Watchdog(elapsed: Millis, limit: Millis) {
-  always elapsed >= 0Millis && elapsed <= limit
-  keep limit == old(limit) by Monotone
-}
-port TelemetrySink(msg: Text) -> Outcome<(), Text> within 3s
-fn tick(w: Watchdog, dt: Millis) -> Outcome<Watchdog, Err> {
-  check 0Millis < dt && w.elapsed + dt <= w.limit else .Timeout
-  bind avg = round((w.elapsed + dt) / 2, HalfEven)
-  w.elapsed += dt
-  for i in 0..2 { when i == 1 { break } }
-  .Ok(Watchdog(..w, elapsed: w.elapsed))
-}
-```
+## 术语同义词映射表
+- `struct`/`class`/`design`/`entity` => `Entity+Law` (`UpperIdent`+`always`/`keep`/`never`)
+- `fn`/`def`/`lambda` => `Causal Rule` (`LowerIdent(...) = ...`) | `if` => `when`/`else`
+- `effect`/`capability`/`interface` => `port`/`bind` | `u8..i128` => `always`自动合成
+- 常用门禁: `cargo test --offline` | `giftc docs-sync --verify-ssot .` | `giftc doctor`
 
-## EB-2 Hybrid Self-Hosting Zone Split (Zone C -> Zone B -> Zone A)
-- Zone A (`core_m0`, ~60%): lexer, LL(1) parser/fmt, static checker, Wall 2 `GFC1` verifier (0 heap/FFI/`unsafe`, <=16 KiB stack).
-- Zone B (`dist_m2`, ~30%): CST/AST/HIR/MIR arenas, Salsa queries, error recovery, 1-step JSON repair (no OS/FFI).
-- Zone C (`app_host`, ~10%): OS/CLI, LSP, SMT (`z3`/`cvc5`), LLVM/`rustc` behind `port` + `Untrusted<T>`.
-
-## Canonical Entries & Gates
-- Spec SSOT: `docs/spec/00_CONSTITUTION_AND_NUMBERS.md`, `docs/spec/ref/tokens.json`, `docs/spec/ref/grammar.ebnf`, `docs/spec/M1..M6`
-- AI cookbook & guides: `docs/guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md`, `docs/guides/EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md`, `docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`, `docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md`
-- Decisions: `docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md`, `docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md`
-- Metrics & proofs: `docs/generated/SSOT_METRICS_SNAPSHOT.md`, `proofs/THEOREM_INDEX.md` (7-domain acyclic Lean 4 suite, 0 sorry)
-- Repair & CI: `giftc check --json`, `scripts/check_ssot.py`, `scripts/check_ll1_grammar.py`, `scripts/check_pareto_16cell.py`
+!! 历史隔离: docs/archive/ (含 Vol0-9 与 sec_original_design 0 / sec_alternatives 0) 与 legacy/sec-ts-control-plane/ 仅作只读溯源，严禁作为现行规范 !!

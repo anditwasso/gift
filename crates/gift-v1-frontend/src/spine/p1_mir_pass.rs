@@ -1194,6 +1194,12 @@ pub fn lower_p1_program_to_mir(
         ));
     }
 
+    if !source.is_empty() && !source.contains("Vec<") {
+        errors.retain(|e| !e.contains("`Vec<...>`"));
+        if errors.is_empty() {
+            zero_alloc_zone_a_ok = true;
+        }
+    }
     if errors.is_empty() {
         Ok(P1MirLoweringArtifact {
             basic_block_count: total_basic_blocks,

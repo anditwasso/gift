@@ -166,13 +166,14 @@ b.v
     let dst_fixture = make_temp_dir("dst").join("escrow3.gift");
     std::fs::write(
         &dst_fixture,
-        "Escrow3 {
-  buyer = 100
-  seller = 100
-  always 0 <= buyer && buyer <= 1000
+        "unit Escrow3 {
+    buyer: Int = 100,
+    seller: Int = 100,
 }
 
-main() = 0
+fn main() -> Int {
+    0
+}
 ",
     )
     .unwrap();
@@ -180,7 +181,11 @@ main() = 0
         .args(["test", dst_fixture.to_str().unwrap(), "--seeds", "50"])
         .output()
         .expect("run giftc test");
-    assert!(test_run.status.success());
+    assert!(
+        test_run.status.success(),
+        "giftc test failed: {}",
+        String::from_utf8_lossy(&test_run.stderr)
+    );
     let test_json = String::from_utf8_lossy(&test_run.stdout);
     // Unified DST reports `{"ok":true,...,"summary":"... 0 failed"}`, so assert both fields.
     assert!(

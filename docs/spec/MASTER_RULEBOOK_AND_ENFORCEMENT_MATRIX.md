@@ -5,6 +5,9 @@ title: Gift 全域规则总册与机械强控矩阵
 status: active
 version: 0.1.0
 canonical_owner: docs/spec/MASTER_RULEBOOK_AND_ENFORCEMENT_MATRIX.md
+cell: I1..I5->O1..O4/Mechanical-Enforcement
+discipline: Governance/Verification
+axis: Rulebook-Enforcement-Matrix
 owns_goals: []
 covers_goals: []
 ---

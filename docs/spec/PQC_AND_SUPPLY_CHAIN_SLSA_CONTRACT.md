@@ -1,8 +1,15 @@
 ---
 id: SPEC-PQC-01
+spec_id: SPEC-PQC-01
 title: Gift v1.0 供应链安全、SLSA 溯源与后量子密码敏捷性规范
 status: active
 version: 0.1.0
+canonical_owner: docs/spec/PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT.md
+cell: I2,I4,I5->O1,O3/Supply-Chain+PQC
+discipline: Security/Supply-Chain-Crypto
+axis: SLSA-PQC-Agility
+owns_goals: []
+covers_goals: []
 ---
 
 # Gift v1.0 供应链安全、SLSA 溯源与后量子密码敏捷性规范

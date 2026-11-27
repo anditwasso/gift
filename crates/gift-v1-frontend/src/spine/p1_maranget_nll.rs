@@ -1546,16 +1546,33 @@ fn analyze_expr_matches(
                     named_arms.insert(idx, arm.enum_name.as_str());
                 }
             }
-            let inferred_ty = named_arms.values().next().map(|ty| (*ty).to_owned());
+            let inferred_ty = named_arms
+                .values()
+                .next()
+                .map(|ty| (*ty).to_owned())
+                .or_else(|| {
+                    let first_ctor = arms
+                        .iter()
+                        .find_map(|a| a.variant.strip_prefix('.'))?;
+                    registry.types.iter().find_map(|(ty_name, ctors)| {
+                        if ctors.iter().any(|c| c.name == first_ctor) {
+                            Some(ty_name.clone())
+                        } else {
+                            None
+                        }
+                    })
+                });
 
             let rows: Vec<PatternRow> = arms
                 .iter()
                 .enumerate()
                 .map(|(idx, arm)| {
-                    let pat = if arm.enum_name == "_" || arm.variant == "_" {
+                    let pat = if (arm.enum_name == "_" && !arm.variant.starts_with('.'))
+                        || arm.variant == "_"
+                    {
                         Pattern::Wildcard
                     } else {
-                        Pattern::unit(arm.variant.clone())
+                        Pattern::unit(arm.variant.trim_start_matches('.').to_string())
                     };
                     PatternRow::new(vec![pat], idx)
                 })
@@ -1619,6 +1636,7 @@ fn analyze_expr_matches(
 struct CopyTypeOracle {
     enum_names: BTreeSet<String>,
     records: BTreeMap<String, Vec<Type>>,
+    fn_ret_types: BTreeMap<String, Type>,
 }
 
 impl CopyTypeOracle {
@@ -1629,9 +1647,14 @@ impl CopyTypeOracle {
             .iter()
             .map(|r| (r.name.clone(), r.fields.iter().map(|f| f.ty.clone()).collect()))
             .collect();
+        let mut fn_ret_types = BTreeMap::new();
+        for f in &program.functions {
+            fn_ret_types.insert(f.name.clone(), f.ret_ty.clone());
+        }
         Self {
             enum_names,
             records,
+            fn_ret_types,
         }
     }
 
@@ -1644,7 +1667,12 @@ impl CopyTypeOracle {
         match ty {
             Type::Int | Type::Bool => true,
             Type::Named(name) => {
-                if self.enum_names.contains(name) || name == "Int" || name == "Bool" {
+                if self.enum_names.contains(name)
+                    || matches!(
+                        name.as_str(),
+                        "Int" | "Bool" | "Decimal" | "Duration" | "USD" | "Bps" | "EUR" | "GBP" | "Unit" | "Lsn" | "Page" | "Byte" | "Ms" | "Sec" | "Hz" | "MilliDeg" | "Pwm" | "Throttle" | "Token" | "Tick" | "Slot" | "Epoch"
+                    )
+                {
                     return true;
                 }
                 if name == "String" {
@@ -1719,7 +1747,18 @@ impl<'a> AstNllLowerer<'a> {
                 .tail
                 .as_deref()
                 .map_or(true, |t| self.infer_expr_is_copy(t)),
-            Expr::Call { .. } | Expr::Perform { .. } => false,
+            Expr::Call { name, .. } => self
+                .oracle
+                .fn_ret_types
+                .get(name)
+                .map(|t| self.oracle.is_copy(t))
+                .unwrap_or_else(|| {
+                    !matches!(
+                        name.as_str(),
+                        "String::from" | "Vec::new" | "Box::new" | "format" | "make_handle"
+                    )
+                }),
+            Expr::Perform { .. } => true,
         }
     }
 
@@ -1768,8 +1807,8 @@ impl<'a> AstNllLowerer<'a> {
                 body,
                 ..
             } => {
-                cur_bb = self.lower_expr(cur_bb, start, false);
-                cur_bb = self.lower_expr(cur_bb, end, false);
+                cur_bb = self.lower_expr(cur_bb, start, true);
+                cur_bb = self.lower_expr(cur_bb, end, true);
 
                 let header_bb = self.cfg.new_block();
                 let body_bb = self.cfg.new_block();
@@ -1939,7 +1978,20 @@ impl<'a> AstNllLowerer<'a> {
                             }
                         }
                         _ => {
-                            cur_bb = self.lower_expr(cur_bb, arg, false);
+                            let is_borrowing_call = matches!(
+                                name.as_str(),
+                                "__index"
+                                    | "index"
+                                    | "index_get"
+                                    | "index_set"
+                                    | "get"
+                                    | "set"
+                                    | "len"
+                                    | "contains"
+                                    | "is_empty"
+                                    | "push"
+                            );
+                            cur_bb = self.lower_expr(cur_bb, arg, is_borrowing_call);
                         }
                     }
                 }

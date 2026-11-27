@@ -78,7 +78,6 @@ fn scratch_dir(label: &str) -> PathBuf {
 const KNOWN_NON_CONFORMANT: &[&str] = &[
     "wall2_gfc1_verifier.gift",
     "workspace_governance.gift",
-    "escrow_clearing_noether.gift",
 ];
 
 #[test]

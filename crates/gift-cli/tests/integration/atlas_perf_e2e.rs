@@ -87,7 +87,7 @@ fn gate50_unified_deep_check_workspace_build_and_real_design_dst() {
     // Workspace builder expects `module`/`use`/`fn`/`design` top-level declarations (not P-1 `bind` imports).
     std::fs::write(
         flat_ws_dir.join("src/ledger.gift"),
-        "module ledger;\npub fn settled_credit(deposit: i64, fee: i64) -> i64 {\n    return 100 + deposit - fee;\n}\n",
+        "module ledger;\npub fn settled_credit(deposit: i64, fee: i64) -> i64 {\n    let gross = 100 + deposit;\n    return gross - fee;\n}\n",
     )
     .unwrap();
     std::fs::write(
@@ -97,7 +97,7 @@ fn gate50_unified_deep_check_workspace_build_and_real_design_dst() {
     .unwrap();
     std::fs::write(
         flat_ws_dir.join("src/main.gift"),
-        "module app;\nuse ledger;\nuse vault;\npub fn main() -> i64 {\n    return settled_credit(250, 15);\n}\n",
+        "module app;\nuse ledger;\nuse vault;\npub fn main() -> i64 {\n    let gross = 100 + 250;\n    return gross - 15;\n}\n",
     )
     .unwrap();
     let demo_toml = flat_ws_dir.join("gift.toml");

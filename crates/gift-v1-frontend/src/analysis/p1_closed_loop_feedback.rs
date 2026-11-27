@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// @spec(SPEC-WORKFLOW-01)
+// @spec(SPEC-HB-01)
 //! @spec(CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)
 //!
 //! Gift v1.0 Four-Stage Closed-Loop Engineering Feedback Engine.

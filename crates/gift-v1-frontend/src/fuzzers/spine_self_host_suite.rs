@@ -509,8 +509,28 @@ pub fn verify_adversarial_negatives() -> Result<usize, String> {
 
     // Extract shared declarations and independent negative function blocks directly
     // from `ADVERSARIAL_NEGATIVES_GIFT` so every check is grounded in the fixture.
-    let order_phase_decl = extract_line_containing(ADVERSARIAL_NEGATIVES_GIFT, "type OrderPhase =")?;
-    let audit_effect_block = extract_brace_block(ADVERSARIAL_NEGATIVES_GIFT, "effect Audit")?;
+    let order_phase_decl = {
+        let mut collected = Vec::new();
+        let mut in_enum = false;
+        for line in ADVERSARIAL_NEGATIVES_GIFT.lines() {
+            if !in_enum {
+                if line.contains("type OrderPhase =") {
+                    in_enum = true;
+                    collected.push(line);
+                }
+            } else if line.trim_start().starts_with('|') {
+                collected.push(line);
+            } else {
+                break;
+            }
+        }
+        if collected.is_empty() {
+            return Err("fixture missing expected `type OrderPhase =`".to_string());
+        }
+        collected.join("\n")
+    };
+    let audit_effect_block = extract_brace_block(ADVERSARIAL_NEGATIVES_GIFT, "port Audit")
+        .or_else(|_| extract_brace_block(ADVERSARIAL_NEGATIVES_GIFT, "effect Audit"))?;
     let case1_fn = extract_brace_block(ADVERSARIAL_NEGATIVES_GIFT, "fn missing_settled_arm")?;
     let case2_fn = extract_brace_block(ADVERSARIAL_NEGATIVES_GIFT, "fn pure_audit_leak")?;
     let sink_fn = extract_brace_block(ADVERSARIAL_NEGATIVES_GIFT, "fn effectful_sink")?;
@@ -643,12 +663,6 @@ fn assert_proof_grade_rejection(
     Ok(())
 }
 
-fn extract_line_containing<'a>(source: &'a str, needle: &str) -> Result<&'a str, String> {
-    source
-        .lines()
-        .find(|line| line.trim_start().starts_with(needle))
-        .ok_or_else(|| format!("fixture missing expected line starting with `{needle}`"))
-}
 
 fn extract_brace_block(source: &str, header_prefix: &str) -> Result<String, String> {
     let lines: Vec<&str> = source.lines().collect();

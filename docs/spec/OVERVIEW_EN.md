@@ -1,3 +1,17 @@
+---
+id: SPEC-OVERVIEW-EN
+spec_id: SPEC-OVERVIEW-EN
+title: "Gift 0.1.0 English Specification & Architecture Overview"
+status: active
+version: 0.1.0
+canonical_owner: docs/spec/OVERVIEW_EN.md
+cell: I1..I5->O4/English-Overview
+discipline: Meta/Information-Org
+axis: Canonical-Overview-EN
+owns_goals: []
+covers_goals: []
+---
+
 # Gift 0.1.0 — English Specification & Architecture Overview
 
 > **Document Class**: Layer 2 Canonical Overview (English Entry) | **Version**: `0.1.0` | **License**: `MPL-2.0` / `CC-BY-4.0`

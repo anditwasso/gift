@@ -157,9 +157,10 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
         || !program.enums.is_empty()
     {
         if let Err(zone_a_errs) = lower_p1_program_to_mir(program, "") {
+            let design_has_heap_collection = design_uses_dynamic_collection(program);
             for err_msg in zone_a_errs {
                 if err_msg.starts_with("E-MIR-ZONE-A-HEAP-ALLOC") {
-                    let is_zone_b_collection = program.designs.is_empty()
+                    let is_zone_b_collection = !design_has_heap_collection
                         && (err_msg.contains("`Vec<...>`")
                             || err_msg.contains("`BTreeMap<...>`")
                             || err_msg.contains("`BTreeSet<...>`"));
@@ -201,6 +202,29 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
 // ============================================================================
 // Enum & Diagnostic Helpers
 // ============================================================================
+
+fn type_uses_dynamic_collection(ty: &Type) -> bool {
+    match ty {
+        Type::Int | Type::Bool | Type::Named(_) => false,
+        Type::Generic { name, args } => {
+            matches!(name.as_str(), "Vec" | "BTreeMap" | "BTreeSet")
+                || args.iter().any(type_uses_dynamic_collection)
+        }
+    }
+}
+
+fn design_uses_dynamic_collection(program: &Program) -> bool {
+    program.designs.iter().any(|design| {
+        design
+            .states
+            .iter()
+            .any(|st| type_uses_dynamic_collection(&st.ty))
+            || design
+                .transitions
+                .iter()
+                .any(|tr| type_uses_dynamic_collection(&tr.param_ty))
+    })
+}
 
 fn build_type_constructors(program: &Program) -> TypeConstructors {
     let mut ctors = TypeConstructors::new();

@@ -1,8 +1,15 @@
 ---
 id: SPEC-LIFT-01
+spec_id: SPEC-LIFT-01
 title: Gift v1.0 外部仓库语义提升器与差分对拍边界规范
 status: active
 version: 0.1.0
+canonical_owner: docs/spec/SEMANTIC_LIFTER_BOUNDARY_SPEC.md
+cell: I1,I3,I5->O1,O3/Semantic-Lifting
+discipline: Compiler/Interop-Lifting
+axis: Differential-Lifter-Boundary
+owns_goals: []
+covers_goals: []
 ---
 
 # Gift v1.0 外部仓库语义提升器与差分对拍边界规范
