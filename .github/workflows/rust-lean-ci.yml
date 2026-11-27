@@ -57,6 +57,9 @@ jobs:
       - name: Run 10-dimension language completeness matrix static gate (Gate 7)
         run: python3 scripts/check_language_completeness_matrix.py
 
+      - name: Run 50-dimension orthogonal completeness static gate (Gate 8)
+        run: python3 scripts/check_50dim_completeness_matrix.py
+
       - name: Validate Gift-Eval-50 manifest JSON and 50-task completeness
         shell: bash
         run: |

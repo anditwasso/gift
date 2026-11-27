@@ -15,6 +15,8 @@ pub mod ops_repro;
 pub mod docs_publisher;
 #[path = "ssot/ssot_sync.rs"]
 pub mod ssot_sync;
+#[path = "cmd/wave_z_cmds.rs"]
+pub mod wave_z_cmds;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};

@@ -120,6 +120,12 @@ fn dispatch(args: &[String]) -> ExitCode {
         "pareto" => handle_pareto(&args[1..]),
         "lsp" => handle_lsp(&args[1..]),
         "migrate" => handle_migrate(&args[1..]),
+        "lift" => ExitCode::from(gift_cli::wave_z_cmds::cmd_lift(&args[1..]) as u8),
+        "dev-fast" => ExitCode::from(gift_cli::wave_z_cmds::cmd_dev_fast(&args[1..]) as u8),
+        "test-doc" => ExitCode::from(gift_cli::wave_z_cmds::cmd_test_doc(&args[1..]) as u8),
+        "fix-edition" => ExitCode::from(gift_cli::wave_z_cmds::cmd_fix_edition(&args[1..]) as u8),
+        "ai-skeleton" => ExitCode::from(gift_cli::wave_z_cmds::cmd_ai_skeleton(&args[1..]) as u8),
+        "mutation-gate" => ExitCode::from(gift_cli::wave_z_cmds::cmd_mutation_gate(&args[1..]) as u8),
         other => {
             write_stderr_line(&format!("error: unknown command `{other}`\n\n{HELP_TEXT}"));
             ExitCode::from(2)

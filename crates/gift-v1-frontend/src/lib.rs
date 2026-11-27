@@ -253,6 +253,28 @@ pub mod p1_diagnostic_repair_engine;
 #[path = "frontend/p1_canonical_formatter.rs"]
 pub mod p1_canonical_formatter;
 
+// Wave Z 40-dimension orthogonal completeness modules (#11-#50, +0 keywords)
+#[path = "spine/p1_structured_concurrency.rs"]
+pub mod p1_structured_concurrency;
+#[path = "spine/p1_cache_soa_dma_layout.rs"]
+pub mod p1_cache_soa_dma_layout;
+#[path = "spine/p1_deep_type_system.rs"]
+pub mod p1_deep_type_system;
+#[path = "analysis/p1_resilience_runtime.rs"]
+pub mod p1_resilience_runtime;
+#[path = "analysis/p1_debug_pgo_observability.rs"]
+pub mod p1_debug_pgo_observability;
+#[path = "analysis/p1_supply_chain_pqc.rs"]
+pub mod p1_supply_chain_pqc;
+#[path = "codegen/p1_interop_lifter_shadow.rs"]
+pub mod p1_interop_lifter_shadow;
+#[path = "workspace/p1_fast_build_monorepo.rs"]
+pub mod p1_fast_build_monorepo;
+#[path = "fuzzers/p1_mutation_diff_jepsen.rs"]
+pub mod p1_mutation_diff_jepsen;
+#[path = "frontend/p1_evolution_doctest_unicode.rs"]
+pub mod p1_evolution_doctest_unicode;
+
 pub use ir_core::*;
 pub use pratt_parser::parse;
 pub use v1_lexer::*;

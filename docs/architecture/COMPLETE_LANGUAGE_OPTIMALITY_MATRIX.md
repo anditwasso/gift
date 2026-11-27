@@ -109,3 +109,21 @@ python3 scripts/check_language_completeness_matrix.py --json
 # 联动运行全仓 SSOT 与链接完整性检查
 python3 scripts/check_ssot.py
 ```
+
+
+## 5. Wave Z 扩展：全生命周期 40 维正交完备性矩阵（#11–#50，合计 50 维，Gate 8）
+
+在 Gate 7 已封板的 10 个核心维度之上，Wave Z 以 **+0 新增表层关键字** 在 [`crates/gift-v1-frontend/src/`](../../crates/gift-v1-frontend/src/) 落地 10 组共 40 个正交工程维度（`#11`–`#50`），由 **Gate 8**（[`scripts/check_50dim_completeness_matrix.py`](../../scripts/check_50dim_completeness_matrix.py)）执行静态门禁核验，并与 [`PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT.md`](../spec/PQC_AND_SUPPLY_CHAIN_SLSA_CONTRACT.md) 保持双向一致。
+
+| 组别 | 覆盖维度 | 核心承载模块 | 关键 Pareto 能力闭环（+0 关键字） |
+| :-: | :--- | :--- | :--- |
+| **1** | **#11–#14** 并发、取消、背压与锁序 | [`p1_structured_concurrency.rs`](../../crates/gift-v1-frontend/src/spine/p1_structured_concurrency.rs) | 逆序不可屏蔽异步释放终结态、拉取式线性信用背压、静态锁偏序环路拦截（`E-CONC-LOCK-ORDER-CYCLE`）、`gift.toml` 零成本调度器切换（Tokio / DST / Embassy）。 |
+| **2** | **#15–#18** 缓存行、SoA 与零拷贝 DMA | [`p1_cache_soa_dma_layout.rs`](../../crates/gift-v1-frontend/src/spine/p1_cache_soa_dma_layout.rs) | 128B `CachePadded` 与冷热字段拆分、循环投影自动 SoA 降级、线性 `OwnedBuf` DMA/`io_uring` 所有权防取消 UAF、ELF `.stack_sizes` 16 KiB 核验与 Zone B 大结构体自动装箱。 |
+| **3** | **#19–#22** 类型系统深水区 | [`p1_deep_type_system.rs`](../../crates/gift-v1-frontend/src/spine/p1_deep_type_system.rs) | 单态化配额与同宽指针共享（`E-TYPE-POLY-REC`）、递归 ADT SCC 检测（Zone A 禁环改索引 / Zone B 环边自动装箱）、零关键字幻影 ZST 仿射 Typestate、型变不动点推导与跨包 RFC-2451 孤儿检查。 |
+| **4** | **#23–#26** 弹性容错、熔断与优雅停机 | [`p1_resilience_runtime.rs`](../../crates/gift-v1-frontend/src/analysis/p1_resilience_runtime.rs) | `L0` 非幂等静态禁重试（`E-REC-RETRY-NON-IDEMPOTENT`）+ Full-Jitter 重试预算、三态熔断/信号量舱壁/CoDel 过载卸载、死信毒丸隔离（DLT）、OS `SIGTERM`/`SIGINT` `/readyz` 503 排空。 |
+| **5** | **#27–#30** 调试、PGO 与可观测性 | [`p1_debug_pgo_observability.rs`](../../crates/gift-v1-frontend/src/analysis/p1_debug_pgo_observability.rs) | `GFTSPAN1` → DWARF `.debug_line` 与薄 DAP 代理、火焰图符号还原与两段 PGO/BOLT 管线、指标高基数静态拦截（`E-OBS-UNBOUNDED-CARDINALITY`）、W3C 24B `TraceContext` 跨 `PersistedCps`/`GSP2` 自动透传。 |
+| **6** | **#31–#34** 供应链安全、零 RCE 与 PQC | [`p1_supply_chain_pqc.rs`](../../crates/gift-v1-frontend/src/analysis/p1_supply_chain_pqc.rs) | 逐依赖效应预算沙箱、零 RCE 离线隔离构建审计、SLSA L3/L4 DSSE 溯源信封与 CycloneDX SBOM、密码敏捷 `AlgId` 信封与 ML-KEM-768/ML-DSA-65 混合后量子套件。 |
+| **7** | **#35–#38** 跨语言互操作与存量迁移 | [`p1_interop_lifter_shadow.rs`](../../crates/gift-v1-frontend/src/codegen/p1_interop_lifter_shadow.rs) | `giftc lift` 存量 Rust/SQL/OpenAPI/Protobuf 反升骨架、脱敏 `GFTREC01` 影子双跑比对与切流凭证、C `.h` 与版本化 WIT 单调加性 ABI 门禁、跨语言零 unwind `FfiErrorCode` 防火墙。 |
+| **8** | **#39–#42** 极速编链与百万行 Monorepo | [`p1_fast_build_monorepo.rs`](../../crates/gift-v1-frontend/src/workspace/p1_fast_build_monorepo.rs) | `<50ms` 开发态 Cranelift + `mold`/`lld` + ABI-keyed sysroot 配置、LPT 并行前端与 REAPI v2 远程 CAS、按效应行裁剪依赖轮子与原生体积门禁、按包 `.rlib` 与 `GFI1` 接口桩早截断。 |
+| **9** | **#43–#46** 变异测试、三路差分与混沌 | [`p1_mutation_diff_jepsen.rs`](../../crates/gift-v1-frontend/src/fuzzers/p1_mutation_diff_jepsen.rs) | TCB 定向变异门禁（`>=85%` 杀死率）、确定性 `ddmin` 反例缩减与回归种子库、VM/`rustc -O3`/`wasm32` 三路逐比特差分预言机、Jepsen 非对称分区/负向时钟跳变与线性一致性核验。 |
+| **10** | **#47–#50** 20 年演化、文档测试与 Unicode | [`p1_evolution_doctest_unicode.rs`](../../crates/gift-v1-frontend/src/frontend/p1_evolution_doctest_unicode.rs) | 多代无损 CST 幂等自动迁移（`giftc fix-edition`）、可执行文档测试提取（`giftc test-doc`）、Unicode 16 NFC/Bidi 词法守卫 + 零 ReDoS 线性 DFA 正则 + 显式 IANA `tzdb`、API 日落门禁与 AI 按需符号骨架摘要（`giftc ai-skeleton`）。 |
