@@ -50,6 +50,7 @@
 //!   signatures, and contract clauses (`requires`/`ensures`/`invariant`/`with`), enforcing a
 //!   hard deterministic token budget at clean item boundaries.
 
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 use unicode_normalization::UnicodeNormalization;
@@ -62,7 +63,7 @@ use unicode_normalization::UnicodeNormalization;
 pub const UNIFIED_HIR_EDITION_TAG: &str = "HIR-UNIFIED-V1";
 
 /// Supported Gift language editions (`+0` keywords; configured in package metadata).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum GiftEdition {
     E2026,
     E2029,
@@ -123,7 +124,7 @@ pub struct EditionRewriteRule {
 }
 
 /// Audit record of a single applied CST rewrite at an exact 1-indexed line and column.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppliedRewrite {
     pub rule_id: String,
     pub line: usize,
@@ -132,14 +133,19 @@ pub struct AppliedRewrite {
     pub after: String,
 }
 
+fn default_unified_hir_edition_tag() -> &'static str {
+    UNIFIED_HIR_EDITION_TAG
+}
+
 /// Result of a lossless multi-edition CST migration pass.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MigrationReport {
     pub from: GiftEdition,
     pub to: GiftEdition,
     pub migrated_source: String,
     pub applied: Vec<AppliedRewrite>,
     pub idempotent_verified: bool,
+    #[serde(skip_deserializing, default = "default_unified_hir_edition_tag")]
     pub unified_hir_edition_tag: &'static str,
 }
 
@@ -599,7 +605,7 @@ pub fn migrate_source_lossless(
 // ============================================================================
 
 /// Execution or verification gate mode for an extracted doc-test block.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum DocTestMode {
     Run,
     CompileOnly,
@@ -609,14 +615,14 @@ pub enum DocTestMode {
 }
 
 /// Source format from which a doc-test block was extracted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DocTestOrigin {
     DocComment,
     MarkdownFile,
 }
 
 /// Extracted executable Gift doc-test block with exact 1-indexed line anchors.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocTestBlock {
     pub id: String,
     pub origin: DocTestOrigin,
@@ -1882,7 +1888,7 @@ pub fn audit_callsites_against_sunset(
 // ----------------------------------------------------------------------------
 
 /// Token-bounded symbol, signature, and contract skeleton produced for AI context windows.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiSkeletonSummary {
     pub skeleton: String,
     pub estimated_tokens: usize,

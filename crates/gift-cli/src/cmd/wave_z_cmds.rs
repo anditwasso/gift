@@ -8,23 +8,28 @@
 //! - [`cmd_fix_edition`]: Idempotent lossless CST multi-edition migrator (#47)
 //! - [`cmd_ai_skeleton`]: Token-bounded AI symbol/contract skeleton summarizer (#50)
 //! - [`cmd_mutation_gate`]: TCB targeted mutation testing gate evaluator (#43)
+//! - [`cmd_eject_workspace`]: Three-zone acyclic ejectable Rust 2024 workspace emitter
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::path::Path;
 
 use gift_v1_frontend::p1_evolution_doctest_unicode::{
     DocTestOrigin, GiftEdition, extract_doctest_blocks, generate_ai_symbol_skeleton,
     migrate_source_lossless,
 };
 use gift_v1_frontend::p1_fast_build_monorepo::{
-    CodegenBackend, DevFastProfile, HostOs, compute_sysroot_abi_descriptor,
-    emit_dev_fast_cargo_config, select_fast_linker,
+    CodegenBackend, DEFAULT_DEV_FAST_LATENCY_MS, DevFastProfile, FastLinker, HostOs,
+    compute_sysroot_abi_descriptor, emit_dev_fast_cargo_config, select_fast_linker,
 };
 use gift_v1_frontend::p1_interop_lifter_shadow::{
     LiftOptions, LiftSourceKind, lift_to_gift_skeleton,
 };
 use gift_v1_frontend::p1_mutation_diff_jepsen::{
     MutationTargetSpec, evaluate_mutation_gate,
+};
+use gift_v1_frontend::p1_rust0_workspace_emitter::{
+    EjectableWorkspaceSpec, emit_ejectable_3zone_workspace,
 };
 use serde::Serialize;
 
@@ -86,8 +91,8 @@ pub fn cmd_lift(args: &[String]) -> i32 {
     };
     let opts = LiftOptions {
         module_name,
-        emit_port_stubs: true,
-        wrap_sensitive_in_secret: true,
+        emit_port_contract: true,
+        wrap_sensitive_as_secret: true,
     };
     match lift_to_gift_skeleton(from_kind, &src, &opts) {
         Ok(skeleton) => {
@@ -128,21 +133,43 @@ pub fn cmd_dev_fast(args: &[String]) -> i32 {
             _ => i += 1,
         }
     }
-    let available = BTreeSet::from(["mold".to_owned(), "lld".to_owned()]);
+    let available = BTreeSet::from([
+        FastLinker::Mold,
+        FastLinker::Lld,
+        FastLinker::LdPrime,
+        FastLinker::LldLink,
+    ]);
     let linker = select_fast_linker(host_os, &available);
-    let sysroot = compute_sysroot_abi_descriptor(
+    let rustflags: Vec<String> = Vec::new();
+    let precompiled_rlibs = BTreeSet::from([
+        String::from("core_m0"),
+        String::from("gift_std"),
+    ]);
+    let sysroot_abi = match compute_sysroot_abi_descriptor(
         "rustc-1.85.0",
         &target_triple,
-        "2024",
-        "gift-v11.0",
-    );
+        "dev-fast",
+        &rustflags,
+        "gift-v11.0-sysroot-lock",
+        &precompiled_rlibs,
+    ) {
+        Ok(desc) => desc,
+        Err(err) => {
+            eprintln!("E-DEV-FAST-SYSROOT: {err}");
+            return 1;
+        }
+    };
     let profile = DevFastProfile {
         host_os,
         target_triple,
         linker,
         backend: CodegenBackend::Cranelift,
-        sysroot,
+        split_debuginfo_unpacked: matches!(host_os, HostOs::MacOs),
+        codegen_units: 16,
+        dep_opt_level: 1,
         strict_repro_isolated: true,
+        target_latency_ms: DEFAULT_DEV_FAST_LATENCY_MS,
+        sysroot_abi,
     };
     match emit_dev_fast_cargo_config(&profile) {
         Ok(cfg) => emit_json_line(&cfg),
@@ -271,4 +298,89 @@ pub fn cmd_mutation_gate(args: &[String]) -> i32 {
     let spec = MutationTargetSpec::tcb_default();
     let _ = evaluate_mutation_gate(&spec, &[]);
     emit_json_line(&spec)
+}
+
+#[derive(Serialize)]
+struct EjectWorkspaceSummary {
+    project_name: String,
+    out_dir: Option<String>,
+    file_count: usize,
+    total_bytes: usize,
+    crate_dag_verified: bool,
+    zone_a_zero_deps: bool,
+    files: Vec<String>,
+}
+
+/// `giftc eject-workspace [--name <project>] [--effect <name>]... [--out <dir>]`
+pub fn cmd_eject_workspace(args: &[String]) -> i32 {
+    let mut project_name = String::from("gift_ejected_app");
+    let mut active_effects: BTreeSet<String> = BTreeSet::new();
+    let mut out_dir: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-h" | "--help" => {
+                println!(
+                    "Usage: giftc eject-workspace [--name <project>] [--effect <name>]... [--out <dir>]"
+                );
+                return 0;
+            }
+            "--name" if i + 1 < args.len() => {
+                project_name = args[i + 1].clone();
+                i += 2;
+            }
+            "--effect" if i + 1 < args.len() => {
+                active_effects.insert(args[i + 1].clone());
+                i += 2;
+            }
+            "--out" if i + 1 < args.len() => {
+                out_dir = Some(args[i + 1].clone());
+                i += 2;
+            }
+            other if !other.starts_with('-') => {
+                project_name = other.to_owned();
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+
+    let mut spec = EjectableWorkspaceSpec::minimal_template(project_name.clone());
+    spec.active_effects = active_effects;
+
+    let workspace = match emit_ejectable_3zone_workspace(&spec) {
+        Ok(ws) => ws,
+        Err(err) => {
+            eprintln!("E-EJECT-WORKSPACE: {err}");
+            return 1;
+        }
+    };
+
+    if let Some(dir) = out_dir.as_deref() {
+        let root = Path::new(dir);
+        for (rel_path, content) in &workspace.files {
+            let full_path = root.join(rel_path);
+            if let Some(parent) = full_path.parent() {
+                if let Err(err) = fs::create_dir_all(parent) {
+                    eprintln!("E-IO-MKDIR: failed to create `{}`: {err}", parent.display());
+                    return 1;
+                }
+            }
+            if let Err(err) = fs::write(&full_path, content) {
+                eprintln!("E-IO-WRITE: failed to write `{}`: {err}", full_path.display());
+                return 1;
+            }
+        }
+    }
+
+    let summary = EjectWorkspaceSummary {
+        project_name,
+        out_dir,
+        file_count: workspace.file_count(),
+        total_bytes: workspace.total_bytes(),
+        crate_dag_verified: workspace.crate_dag_verified,
+        zone_a_zero_deps: workspace.zone_a_zero_deps,
+        files: workspace.files.keys().cloned().collect(),
+    };
+    emit_json_line(&summary)
 }

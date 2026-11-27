@@ -70,7 +70,7 @@ impl EscrowClearing {
 | :--- | :--- | :--- |
 | **Rust 2024 工作区** | **11** 个活跃 Crate，全量启用 `#![forbid(unsafe_code)]`；含独立 Wall 2 核验器（`gift-verifier`）、`< 16 KiB` `no_std` Wasm 客户端（`gift-client-wasm`）与 `21/21` `sota-wheels` 依赖锁定 | [`Cargo.toml`](./Cargo.toml) · [`SSOT_METRICS_SNAPSHOT.md`](./docs/generated/SSOT_METRICS_SNAPSHOT.md) |
 | **P-1 零重载表层** | **22** 关键字（16 全局 + 4 上下文 + 2 循环域）、**80** 项词元、**150** 条 0 冲突 LL(1) 产生式，硬禁 `;`、`?.`、`@`、`/*` | [`tokens.json`](./docs/spec/ref/tokens.json) · [`grammar.ebnf`](./docs/spec/ref/grammar.ebnf) |
-| **Lean 4 形式化证明** | **64** 个叶证明模块（`Gift01`..`Gift64`）、**1,714** 条机械化定理、**0 `sorry`** / `0 admit` / `0 custom axiom`（38,571 行 Lean 4.36.0） | [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md) · [`proofs/README.md`](./proofs/README.md) |
+| **Lean 4 形式化证明** | **65** 个叶证明模块（`Gift01`..`Gift65`）、**1,741** 条机械化定理、**0 `sorry`** / `0 admit` / `0 custom axiom`（Lean 4.36.0） | [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md) · [`proofs/README.md`](./proofs/README.md) |
 | **50 维正交完备性** | Gate 7（10 维核心编译器与工具链）+ Gate 8（40 维全生命周期工程维度），`+0` 新增表层关键字 | [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./docs/architecture/COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md) |
 | **9 通道 Rust-0 精炼** | 借用消元、无分支算术、迭代器融合、空位枚举优化、零堆容器、常量求值提升、`no_std` 错误人体工学、Clippy Pedantic 门禁与 Crate 发射 | [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md) |
 | **5 大真实优化算法** | E-Graph 等价饱和重写、Dominator + SSA Liveness 借用消元、区间分析边界检查外提、缓存行亲和图划分、Pettis-Hansen 分支排布 | [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) |
@@ -99,7 +99,7 @@ just verify
 
 - **认识论与意图边界**：Gift 聚焦可形式化归约的确定性核心（Zone A）与受控编排层（Zone B），将 OS/网络/外部模型推理严格隔离在 `port` 与 `Untrusted<T>` 边界之外（Zone C），并依据 [`ADR-072`](./docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](./docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 与 [`ADR-074`](./docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 锁定 `EB-1`/`EB-2`/`EB-3` 三项边缘边界。完整设计哲学见 [`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](./docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md)。
 - **优化可判定性边界**：编译期证明擦除与零开销 Rust-0 代码生成严格区分“可判定静态保证”“有界启发式优化”与“不可判定边界”，不对任意不可判定程序性质作越界承诺，算法细节与边界分析见 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md)。
-- **工程阶段与实机复验声明**：仓库严格区分已就位的静态规范、64 模块 Lean 4 证明树及 8 项静态门禁，与需在具备完整 Rust 2024 及 Lean 4.36.0 工具链主机上执行的 `v1.0.0-rc1` 全量实机测试与公理复核；实时状态与变更历史见 [`PROJECT_STATUS.md`](./PROJECT_STATUS.md)、[`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md) 与 [`CHANGELOG.md`](./CHANGELOG.md)。
+- **工程阶段与实机复验声明**：仓库严格区分已就位的 12 份静态规范、65 模块 / 1,741 定理（0 `sorry`）Lean 4 证明树及 8 项静态门禁，与需在具备完整 Rust 2024 及 Lean 4.36.0 工具链主机上执行的 `v1.0.0-rc1` 全量实机测试与公理复核；实时状态与变更历史见 [`PROJECT_STATUS.md`](./PROJECT_STATUS.md)、[`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md) 与 [`CHANGELOG.md`](./CHANGELOG.md)。
 
 ## 文档索引与社区治理
 

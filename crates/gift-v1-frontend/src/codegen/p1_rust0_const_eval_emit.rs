@@ -163,19 +163,40 @@ const NON_CONST_MACROS: &[&str] = &[
     "dbg!",
 ];
 
-/// Non-const method calls banned from `const fn` bodies.
+/// Non-const method calls banned from `const fn` bodies (prevents E0015 cross-pass collisions).
 const NON_CONST_METHODS: &[&str] = &[
-    ".to_string(",
-    ".to_owned(",
-    ".push_str(",
-    ".into_boxed_slice(",
-    ".collect(",
-    ".collect::<",
-    ".clone(",
+    ".min(",
+    ".max(",
+    ".clamp(",
+    ".abs(",
     ".iter(",
     ".into_iter(",
     ".iter_mut(",
+    ".collect",
+    ".clone(",
+    ".to_string(",
+    ".to_owned(",
+    ".push(",
+    ".push_str(",
+    ".insert(",
+    ".get(",
+    ".into_boxed_slice(",
     ".await",
+];
+
+/// Whitelist of primitive scalar types allowed in fail-closed `const fn` signatures.
+const PRIMITIVE_SCALAR_TYPES: &[&str] = &[
+    "bool", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "isize",
+    "usize", "char",
+];
+
+/// Rust keywords and built-in `Option::Some` pattern constructor that may precede `(`
+/// without constituting a call to an unknown/external function.
+const RUST_NON_CALL_IDENTS: &[&str] = &[
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
+    "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move",
+    "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true",
+    "type", "unsafe", "use", "where", "while", "Some",
 ];
 
 /// Verifies whether a pure Zone A Rust function is eligible for `const fn` promotion.
@@ -257,10 +278,11 @@ pub fn is_const_fn_eligible(fn_signature: &str, fn_body: &str) -> ConstEligibili
         if body.contains(method) {
             if *method == ".to_string("
                 || *method == ".to_owned("
+                || *method == ".push("
                 || *method == ".push_str("
+                || *method == ".insert("
                 || *method == ".into_boxed_slice("
-                || *method == ".collect("
-                || *method == ".collect::<"
+                || *method == ".collect"
             {
                 disqualifiers.insert(ConstDisqualifier::HeapAllocation((*method).to_string()));
             } else {
@@ -275,6 +297,23 @@ pub fn is_const_fn_eligible(fn_signature: &str, fn_body: &str) -> ConstEligibili
     }
     if has_closure_syntax(&body) {
         disqualifiers.insert(ConstDisqualifier::NonConstOperation("closure".to_string()));
+    }
+
+    // 7. Fail-closed signature check: ALL parameters and return type must be primitive scalar types.
+    check_primitive_scalar_signature(&sig, &mut disqualifiers);
+
+    // 8. Fail-closed method call check: ONLY primitive `wrapping_*`/`checked_*`/`saturating_*` allowed.
+    for method in find_disallowed_method_calls(&body) {
+        disqualifiers.insert(ConstDisqualifier::NonConstOperation(format!(
+            "non-const method `.{method}(`"
+        )));
+    }
+
+    // 9. Fail-closed call check: ZERO calls to unknown/external functions.
+    for callee in find_unknown_fn_calls(&body) {
+        disqualifiers.insert(ConstDisqualifier::NonConstOperation(format!(
+            "calls unknown/external fn `{callee}`"
+        )));
     }
 
     ConstEligibility::ineligible(disqualifiers)
@@ -777,6 +816,230 @@ fn extract_identifiers(code: &str) -> BTreeSet<&str> {
     set
 }
 
+/// Returns `true` iff `ty` is one of the allowed primitive scalar types.
+fn is_primitive_scalar_type(ty: &str) -> bool {
+    PRIMITIVE_SCALAR_TYPES.contains(&ty.trim())
+}
+
+/// Returns `true` iff `method` is a primitive `wrapping_*`, `checked_*`, or `saturating_*` method.
+fn is_allowed_const_method(method: &str) -> bool {
+    method.starts_with("wrapping_")
+        || method.starts_with("checked_")
+        || method.starts_with("saturating_")
+}
+
+/// Fail-closed signature verifier: ensures all parameters and the return type are
+/// primitive scalar types (`bool`, `i8..i128`, `u8..u128`, `isize`, `usize`, `char`)
+/// with no generic parameters.
+fn check_primitive_scalar_signature(sig: &str, disqualifiers: &mut BTreeSet<ConstDisqualifier>) {
+    let bytes = sig.as_bytes();
+    let len = bytes.len();
+
+    // Locate the `fn` keyword at a word boundary (skips visibility like `pub(crate)`).
+    let mut fn_pos = None;
+    let mut i = 0usize;
+    while i + 2 <= len {
+        if &bytes[i..i + 2] == b"fn" && is_word_boundary(bytes, i, 2) {
+            fn_pos = Some(i);
+            break;
+        }
+        i += 1;
+    }
+    let Some(fn_kw) = fn_pos else {
+        disqualifiers.insert(ConstDisqualifier::NonConstOperation(
+            "unparseable fn signature".to_string(),
+        ));
+        return;
+    };
+
+    let Some((_fn_name, mut pos)) = parse_ident_after(sig, fn_kw + 2) else {
+        disqualifiers.insert(ConstDisqualifier::NonConstOperation(
+            "missing fn name in signature".to_string(),
+        ));
+        return;
+    };
+
+    while pos < len && bytes[pos].is_ascii_whitespace() {
+        pos += 1;
+    }
+    if pos < len && bytes[pos] == b'<' {
+        disqualifiers.insert(ConstDisqualifier::NonConstOperation(
+            "generic fn parameters are not const-eligible".to_string(),
+        ));
+        if let Some(gen_end) = find_matching_delim(bytes, pos, b'<', b'>') {
+            pos = gen_end + 1;
+            while pos < len && bytes[pos].is_ascii_whitespace() {
+                pos += 1;
+            }
+        } else {
+            return;
+        }
+    }
+
+    if pos >= len || bytes[pos] != b'(' {
+        disqualifiers.insert(ConstDisqualifier::NonConstOperation(
+            "missing parameter list in signature".to_string(),
+        ));
+        return;
+    }
+    let Some(close) = find_matching_delim(bytes, pos, b'(', b')') else {
+        disqualifiers.insert(ConstDisqualifier::NonConstOperation(
+            "unclosed parameter list in signature".to_string(),
+        ));
+        return;
+    };
+
+    let params = sig[pos + 1..close].trim();
+    if !params.is_empty() {
+        for segment in split_top_level_commas(params) {
+            let trimmed = segment.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some((_lhs, rhs)) = trimmed.split_once(':') {
+                let param_ty = rhs.trim();
+                if !is_primitive_scalar_type(param_ty) {
+                    disqualifiers.insert(ConstDisqualifier::NonConstOperation(format!(
+                        "non-primitive parameter type `{param_ty}`"
+                    )));
+                }
+            } else {
+                disqualifiers.insert(ConstDisqualifier::NonConstOperation(format!(
+                    "non-scalar parameter `{trimmed}`"
+                )));
+            }
+        }
+    }
+
+    let after_params = sig[close + 1..].trim();
+    if let Some(ret_rest) = after_params.strip_prefix("->") {
+        let ret_ty = ret_rest.trim();
+        if !is_primitive_scalar_type(ret_ty) {
+            disqualifiers.insert(ConstDisqualifier::NonConstOperation(format!(
+                "non-primitive return type `{ret_ty}`"
+            )));
+        }
+    } else {
+        disqualifiers.insert(ConstDisqualifier::NonConstOperation(
+            "missing primitive scalar return type".to_string(),
+        ));
+    }
+}
+
+/// Splits `s` on commas at delimiter depth 0 (respecting `()`, `[]`, `{}`, `<>`).
+fn split_top_level_commas(s: &str) -> Vec<&str> {
+    let bytes = s.as_bytes();
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut paren = 0usize;
+    let mut bracket = 0usize;
+    let mut brace = 0usize;
+    let mut angle = 0usize;
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'(' => paren += 1,
+            b')' => paren = paren.saturating_sub(1),
+            b'[' => bracket += 1,
+            b']' => bracket = bracket.saturating_sub(1),
+            b'{' => brace += 1,
+            b'}' => brace = brace.saturating_sub(1),
+            b'<' => angle += 1,
+            b'>' => angle = angle.saturating_sub(1),
+            b',' if paren == 0 && bracket == 0 && brace == 0 && angle == 0 => {
+                parts.push(&s[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&s[start..]);
+    parts
+}
+
+/// Scans a stripped Rust body for method calls (`.method(` or `.method::<`) and returns
+/// any method names not in the primitive `wrapping_*`/`checked_*`/`saturating_*` whitelist.
+fn find_disallowed_method_calls(body: &str) -> Vec<String> {
+    let bytes = body.as_bytes();
+    let len = bytes.len();
+    let mut disallowed = Vec::new();
+    let mut i = 0usize;
+    while i < len {
+        if bytes[i] == b'.' {
+            let is_range_dot = (i + 1 < len && bytes[i + 1] == b'.')
+                || (i > 0 && bytes[i - 1] == b'.');
+            if !is_range_dot {
+                let mut j = i + 1;
+                while j < len && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if j < len && is_ident_start(bytes[j]) {
+                    let m_start = j;
+                    j += 1;
+                    while j < len && is_ident_continue(bytes[j]) {
+                        j += 1;
+                    }
+                    let method = &body[m_start..j];
+                    let mut k = j;
+                    while k < len && bytes[k].is_ascii_whitespace() {
+                        k += 1;
+                    }
+                    let is_call = k < len
+                        && (bytes[k] == b'('
+                            || (bytes[k] == b':'
+                                && k + 2 < len
+                                && bytes[k + 1] == b':'
+                                && bytes[k + 2] == b'<'));
+                    if is_call && !is_allowed_const_method(method) {
+                        disallowed.push(method.to_string());
+                    }
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    disallowed
+}
+
+/// Scans a stripped Rust body for free or path-qualified function calls (`foo(` or `foo::<`),
+/// returning all called identifiers (fail-closed: zero unknown/external calls allowed).
+fn find_unknown_fn_calls(body: &str) -> Vec<String> {
+    let bytes = body.as_bytes();
+    let len = bytes.len();
+    let mut calls = Vec::new();
+    let mut i = 0usize;
+    while i < len {
+        if is_ident_start(bytes[i]) {
+            let start = i;
+            i += 1;
+            while i < len && is_ident_continue(bytes[i]) {
+                i += 1;
+            }
+            let ident = &body[start..i];
+            let mut j = i;
+            while j < len && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            let is_call_syntax = j < len
+                && (bytes[j] == b'('
+                    || (bytes[j] == b':'
+                        && j + 2 < len
+                        && bytes[j + 1] == b':'
+                        && bytes[j + 2] == b'<'));
+            if is_call_syntax {
+                let prev = prev_non_ws(bytes, start);
+                if prev != Some(b'.') && !RUST_NON_CALL_IDENTS.contains(&ident) {
+                    calls.push(ident.to_string());
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    calls
+}
+
 /// Returns `true` if `sig` contains generic parameters with trait bounds (`<T: Bound>`).
 fn has_generic_trait_bound(sig: &str) -> bool {
     let bytes = sig.as_bytes();
@@ -1144,20 +1407,46 @@ mod tests {
 
     #[test]
     fn test_pure_zone_a_while_loop_is_const_eligible() {
-        let sig = "pub fn sum_prefix(xs: &[u64; 8], limit: usize) -> u64";
+        let sig = "pub fn sum_prefix(start: u64, limit: u64) -> u64";
         let body = r#"{
-            // Comments mentioning Vec or for loops must not disqualify this function.
-            let mut acc: u64 = 0;
-            let mut i: usize = 0;
-            while i < limit && i < xs.len() {
-                acc = acc.wrapping_add(xs[i]);
-                i += 1;
+            // Comments mentioning Vec, .min(, or for loops must not disqualify this function.
+            let mut acc: u64 = start;
+            let mut i: u64 = 0;
+            while i < limit {
+                acc = acc.wrapping_add(i).saturating_add(1);
+                i = i.wrapping_add(1);
             }
             acc
         }"#;
         let verdict = is_const_fn_eligible(sig, body);
         assert!(verdict.is_eligible());
         assert!(verdict.disqualifiers.is_empty());
+    }
+
+    #[test]
+    fn test_fail_closed_blocks_e0015_methods_non_primitives_and_unknown_calls() {
+        // E0015 cross-pass collision methods must be rejected.
+        for expr in [
+            "{ a.min(b) }",
+            "{ a.max(b) }",
+            "{ a.clamp(0, b) }",
+            "{ a.abs() }",
+            "{ a.clone() }",
+        ] {
+            let v = is_const_fn_eligible("pub fn f(a: i64, b: i64) -> i64", expr);
+            assert!(!v.is_eligible(), "expected `{expr}` to be rejected");
+        }
+
+        // Non-primitive parameters and return types must be rejected (fail-closed).
+        assert!(!is_const_fn_eligible("pub fn f(xs: &[u64; 8]) -> u64", "{ xs[0] }").is_eligible());
+        assert!(!is_const_fn_eligible("pub fn f(o: Order) -> i64", "{ 0 }").is_eligible());
+        assert!(!is_const_fn_eligible("pub fn f(x: u64) -> Option<u64>", "{ Some(x) }").is_eligible());
+        assert!(!is_const_fn_eligible("pub fn f(x: u64)", "{ let _ = x; }").is_eligible());
+
+        // Unknown/external function calls and non-whitelisted methods must be rejected.
+        assert!(!is_const_fn_eligible("pub fn f(x: i64) -> i64", "{ external_helper(x) }").is_eligible());
+        assert!(!is_const_fn_eligible("pub fn f(x: i64, y: i64) -> i64", "{ std::cmp::min(x, y) }").is_eligible());
+        assert!(!is_const_fn_eligible("pub fn f(x: i64) -> i64", "{ x.pow(2) }").is_eligible());
     }
 
     #[test]

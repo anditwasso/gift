@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+// @spec(SPEC-M5)
 // Unified integration test binary organized by domain.
 
 mod cli_toolchain_e2e;

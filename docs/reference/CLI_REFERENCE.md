@@ -4,7 +4,7 @@
 - **遵循标准**：POSIX.1-2017 Utility Conventions、RFC 2119 / RFC 8174、SARIF 2.1.0、JSON-RPC 2.0 / LSP 3.17
 - **适用二进制**：`giftc`（构建自 `crates/gift-cli`，版本 `giftc 0.1.0 (Pure Unified Gift v1.0)`）
 - **里程碑对齐**：单主干硬化基线–74（v2.0 ISO/IEC/IEEE 42010 SSOT 深度融合基线）（Phase D 收敛、深度硬化阶段 深度加固、泛型与多模块硬化阶段 全宇宙组合验证、全生态收敛阶段 全生态跨 Crate 收敛与 全特性交叉验证阶段 全特性交集及可复现验证）
-- **覆盖范围**：全部 **26 个 `giftc` 子命令入口**（`check`、`run`、`build`、`verify`、`doctor`、`fmt`、`doc`、`test`、`workspace <gift.toml>`、`repro`、`project`、`bindgen`、`docs-sync`、`lsp`、`spine`、`fuzz`、`workspace <check|build|run>`、`audit`、`multitarget`、`dst`、`hygiene`、`self-host`、`perf`、`nostd-check`、`cross-crate`、`omega`）
+- **覆盖范围**：全部 **43 个 `giftc` 子命令入口**（`check`、`run`、`build`、`verify`、`doctor`、`fmt`、`doc`、`test`、`workspace`、`repro`、`project`、`bindgen`、`docs-sync`、`lsp`、`spine`、`fuzz`、`audit`、`multitarget`、`dst`、`hygiene`、`self-host`、`perf`、`nostd-check`、`cross-crate`、`bitwidth`、`pareto`、`migrate`、`smt-verify`、`pkg-resolve`、`dst-1000`、`eval-50`、`p1-canonical`、`compose-root`、`emit-targets`、`replay`、`p1-atlas`、`lift`、`dev-fast`、`test-doc`、`fix-edition`、`ai-skeleton`、`mutation-gate`、`eject-workspace`）
 
 ---
 
@@ -37,7 +37,7 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 
 ---
 
-## 2. 26 子命令总览矩阵
+## 2. 43 子命令总览矩阵（含 `workspace` 双模式共 44 项）
 
 | # | 子命令 | 简要职责 | 阶段 / 实现状态 | 默认输出格式 / 目录 |
 | :-: | :--- | :--- | :--- | :--- |
@@ -66,6 +66,25 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 | 23 | `perf` | 活体 `rustc --edition 2024 -C opt-level=3 -D warnings` 1,000,000 步零分配 `step_in_place` 吞吐与守恒律验证器 | 泛型与多模块硬化阶段/D+++（活体零分配性能门禁） | `stdout` `LiveMillionStepPerfReport` JSON |
 | 24 | `nostd-check` | 活体 `rustc --edition 2024 --crate-type lib -C opt-level=3 -D warnings` `#![no_std]` + `PTR=4 <= 16 KiB` 栈红线与 `#![forbid(unsafe_code)]` Rust-0 库验证器 | 泛型与多模块硬化阶段/D+++（活体嵌入式 `#![no_std]` 门禁） | `stdout` `LiveNoStdVerifyReport` JSON |
 | 25 | `cross-crate` | 3 引擎跨 Crate 证明与执行等价验证器（`gift-v1-frontend` 6 阶段单主干 × `gift-kernel-checker` 活体 Wall 2 `GFC1` × `gift-vm` 寄存器字节码 × 活体 `rustc -O3 -D warnings`） | 全生态收敛阶段/全特性交叉验证阶段（3 引擎跨 Crate 闭环门禁） | `stdout` `CrossCrateVerificationReceipt` / 批处理摘要 JSON |
+| 26 | `bitwidth` | 基于不变式推导最小精确 Rust 位宽（`u8..i128`）并以活体 `rustc -O3 -D warnings` 实测 `size_of` | P-1 位宽综合（`audit_ops_cmds.rs` 已实装） | `stdout` 位宽核验 JSON |
+| 27 | `pareto` | 运行 P-1 22 关键字前端闭环与位宽帕累托支配校验 | P-1 帕累托门禁（`audit_ops_cmds.rs` 已实装） | `stdout` 帕累托报告 JSON |
+| 28 | `migrate` | 以规范 P-1 CST 校验源码并输出单花括号规范排版结果 | P-1 迁移工具（`main.rs` 已实装） | `stdout` 规范化 `.gift` 源码 |
+| 29 | `smt-verify` | 离线 SMT 求解（Z3/cvc5 + 内存回退）、MARCO MUS 提取与 Alethe→`GFC1` 证明帧核验 | Wave Q/R（`wave_qr_cmds.rs` 已实装） | 文本 / `--json` `SmtVerifySummary` |
+| 30 | `pkg-resolve` | 校验 `gift.lock` v2 完整性、PubGrub 菱形依赖隔离解析与 Zero-RCE 构建沙箱审计 | Wave Q/R（`wave_qr_cmds.rs` 已实装） | 文本 / `--json` `PkgResolveSummary` |
+| 31 | `dst-1000` | 运行 1,000 种子确定性故障注入仿真套件（`dst_1000_harness`） | Wave Q/R（`wave_qr_cmds.rs` 已实装） | 文本 / `--json` DST 仿真报告 |
+| 32 | `eval-50` | 读取并校验 50 题 Gift-Eval-50 基准清单与领域/分区/证据分层配额 | Wave Q/R（`wave_qr_cmds.rs` 已实装） | 文本 / `--json` `Eval50Summary` |
+| 33 | `p1-canonical` | 以规范 P-1 前端执行词法/CST/HIR/MIR/Wall 2 端到端检查与结构化诊断 | Wave Q/R（`wave_qr_cmds.rs` 已实装） | 文本 / `--json` `P1CanonicalSummary` |
+| 34 | `compose-root` | 校验 `gift.toml` 端口一致性并生成 `.gift-build/Cargo.toml` 与 `src/host_bind.rs` | Wave V（`wave_v_cmds.rs` 已实装） | 默认目录 `.gift-build/` + 文本 / `--json` |
+| 35 | `emit-targets` | 单趟发射 P-1 `#![no_std]`、Wasm `.wit`/宿主胶水及 TypeScript/Python/Go SDK | Wave V（`wave_v_cmds.rs` 已实装） | 可选 `--out <dir>` + 文本 / `--json` |
+| 36 | `replay` | 加载并确定性回退/重放 `GFTREC01` 生产轨迹并核验 SHA-256/FNV-1a 状态摘要 | Wave V（`wave_v_cmds.rs` 已实装） | 文本 / `--json` `ReplaySummary` |
+| 37 | `p1-atlas` | 将 P-1 源码投影为 24 张工程图（SVG）与自包含 HTML5 Engineering Atlas | Wave V（`wave_v_cmds.rs` 已实装） | 可选 `--out <dir>` + 文本 / `--json` |
+| 38 | `lift` | 将既有 Rust/SQL/OpenAPI/Protobuf 契约提升为 ADR-074 Gift 骨架源码 | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` Gift 骨架源码 |
+| 39 | `dev-fast` | 生成 `<50ms` Cranelift + `mold`/`lld` 快速链接器 Cargo 开发配置 | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` 配置 JSON |
+| 40 | `test-doc` | 从 `.gift` `///` 文档注释或 `.md` 围栏代码块提取可执行文档测试 | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` 文档测试块 JSON |
+| 41 | `fix-edition` | 基于无损 CST 执行跨版本（`2026`/`2029`/`2032`）幂等源码迁移 | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` 迁移报告 JSON |
+| 42 | `ai-skeleton` | 生成受 `--max-tokens` 约束的 AI 符号与契约骨架摘要 | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` 符号骨架 JSON |
+| 43 | `mutation-gate` | 输出并评估 TCB 针对性变异测试门禁策略（85% 击杀率下限） | Wave Z（`wave_z_cmds.rs` 已实装） | `stdout` 变异门禁策略 JSON |
+| 44 | `eject-workspace` | 生成零供应商锁定的三区无环 Rust 2024 Cargo 工作区（`core_domain`/`app_workflow`/`host_runtime`） | Wave Z / 三区可弹射工作区（`wave_z_cmds.rs` 已实装） | 可选 `--out <dir>` + `stdout` 摘要 JSON |
 
 > **说明**：`giftc workspace` 根据首个位置参数形态自动分派：当传入 `.toml` 清单文件（如 `giftc workspace gift.toml`）时执行条目 #9 的清单/锁文件校验；当传入子命令 `check`、`build` 或 `run` 时执行条目 #17 的多文件单主干拓扑编译与运行。
 
@@ -960,6 +979,241 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 
 ---
 
+### 3.26 `giftc bitwidth`（N 元紧凑位宽综合与活体 `rustc` 布局核验）
+
+从 `.gift` 源码中的 `always`/`keep`/`never` 区间不变式推导最小精确 Rust 整数位宽（`u8..i128`），发射零填充 `#[repr(C)]` 结构体并调用活体 `rustc -O3 -D warnings` 实测 `size_of` 与内存压缩率。
+
+- **用法**：
+  ```bash
+  giftc bitwidth <file.gift>
+  ```
+- **退出码**：`0`（向 `stdout` 输出位宽核验 JSON）、`1`（文件读取或位宽综合/核验失败）、`2`（缺少 `<file.gift>`）。
+
+---
+
+### 3.27 `giftc pareto`（证明级帕累托支配核验）
+
+无参运行规范 P-1 前端（`22` 关键字 `16+4+2` 预算与文法产生式计数）闭环校验与位宽帕累托压缩核验，向 `stdout` 输出结构化 JSON 报告。
+
+- **用法**：
+  ```bash
+  giftc pareto
+  ```
+- **退出码**：`0`（核验通过）、`1`（P-1 校验或位宽综合失败）、`2`（传入了多余位置参数）。
+
+---
+
+### 3.28 `giftc migrate`（P-1 规范表层检查与单花括号格式化）
+
+以 `P1CanonicalFrontend::parse_p1_cst` 校验 `<file.gift>` 是否符合 P-1 规范表层，并通过 `format_source` 向 `stdout` 输出规范化单花括号源码。
+
+- **用法**：
+  ```bash
+  giftc migrate <file.gift>
+  ```
+- **退出码**：`0`（校验并输出规范源码，或 `-h`/`--help`）、`1`（`E-MIGRATE-FAILED` 或 `E-IO-READ`）。
+
+---
+
+### 3.29 `giftc smt-verify`（离线 SMT 核验与 Alethe→`GFC1` 证明帧翻译）
+
+通过 `gift_verifier::smt_worker_pool`（支持 `z3` / `cvc5` 及确定性内存回退）执行作用域可满足性检查与 MARCO MUS 提取，并将 Alethe 证明翻译、编码及核验为 Wall 2 `GFC1` 证明帧。
+
+- **用法**：
+  ```bash
+  giftc smt-verify [<query.smt2>] [--alethe <proof.alethe>] [--solver z3|cvc5] [--timeout-ms <N>] [--strict|--no-strict] [--json]
+  ```
+- **退出码**：`0`（验证通过）、`1`（查询/翻译/核验失败）、`2`（参数或文件读取错误）。
+
+---
+
+### 3.30 `giftc pkg-resolve`（`gift.lock` v2 校验、PubGrub 解析与 Zero-RCE 沙箱审计）
+
+调用 `gift_ops::pkg_resolver` 校验 `gift.lock` v2 BLAKE3 完整性、执行 PubGrub 菱形依赖隔离解析，并对目标包目录运行 `ZeroRceBuildSandbox` 安全审计。
+
+- **用法**：
+  ```bash
+  giftc pkg-resolve [<gift.lock>] [--lock <gift.lock>] [--pkg-dir <dir>] [--json]
+  ```
+- **退出码**：`0`（锁完整性、菱形隔离与沙箱审计全部通过）、`1`（解析或审计失败）、`2`（参数或文件读取错误）。
+
+---
+
+### 3.31 `giftc dst-1000`（1,000 种子确定性故障注入仿真套件）
+
+调用 `gift_runtime_ledger::dst_1000_harness` 执行大规模多节点确定性故障注入仿真（默认 `1,000` 种子 × `64` 步），校验凭证守恒与零双花不变量并输出确定性轨迹摘要。
+
+- **用法**：
+  ```bash
+  giftc dst-1000 [--seeds <N>] [--steps <M>] [--nodes <K>] [--json]
+  ```
+- **退出码**：`0`（全部种子通过）、`1`（发现最小反例或违例）、`2`（参数值非法）。
+
+---
+
+### 3.32 `giftc eval-50`（Gift-Eval-50 50 题基准清单审计）
+
+读取并验证 `tests/eval/gift_eval_50_manifest.json`（或指定清单路径）的全部 50 题结构元数据、领域配额、DST 种子下限与分层统计。
+
+- **用法**：
+  ```bash
+  giftc eval-50 [<manifest.json>] [--manifest <path>] [--json]
+  ```
+- **退出码**：`0`（50 题配额与元数据零错误）、`1`（配额不匹配或元数据缺项）、`2`（参数或 JSON 解析错误）。
+
+---
+
+### 3.33 `giftc p1-canonical`（规范 P-1 前端端到端检查）
+
+直接调用 `P1CanonicalFrontend` 对文件或 `--inline` 源码执行 P-1 表层校验、词法/CST/HIR/MIR 栈字节统计与 Wall 2 标记核验。
+
+- **用法**：
+  ```bash
+  giftc p1-canonical <file.gift> [--json]
+  giftc p1-canonical --inline <source> [--json]
+  ```
+- **退出码**：`0`（零诊断通过）、`1`（存在 P-1 诊断错误）、`2`（参数或文件读取错误）。
+
+---
+
+### 3.34 `giftc compose-root`（单一装配根校验与隐藏 Cargo 工作区生成）
+
+解析 `gift.toml`（或 JSON 清单），通过 `gift_ops::composition_root_gen::verify_port_coherence` 核验端口绑定与三区一致性，并生成 `.gift-build/Cargo.toml` 与 `src/host_bind.rs`。
+
+- **用法**：
+  ```bash
+  giftc compose-root [<gift.toml>] [--manifest <gift.toml>] [--profile server|wasm|embedded|dst] [--out <dir> | -o <dir>] [--json]
+  ```
+- **退出码**：`0`（一致性核验通过并写出产物）、`1`（清单/端口一致性失败）、`2`（参数或 I/O 错误）。
+
+---
+
+### 3.35 `giftc emit-targets`（P-1 单趟多目标代码与多语言 SDK 发射）
+
+调用 `gift_v1_frontend::p1_multitarget_codegen` 从单一 P-1 源码同步生成 `#![no_std]` 嵌入式 Rust 库、Wasm `.wit` 与宿主胶水，以及 TypeScript/Python/Go SDK（含 16 KiB 栈预算核验）。
+
+- **用法**：
+  ```bash
+  giftc emit-targets <file.gift> [--out <dir> | -o <dir>] [--json]
+  giftc emit-targets --inline <source> [--out <dir> | -o <dir>] [--json]
+  ```
+- **退出码**：`0`（栈预算满足并完成发射）、`1`（P-1 检查/降级失败或栈超限）、`2`（参数或 I/O 错误）。
+
+---
+
+### 3.36 `giftc replay`（`GFTREC01` 生产轨迹确定性回退与重放）
+
+调用 `gift_runtime_ledger::gftrec01_replay::TimeTravelReplayer` 加载并验签 `GFTREC01` 轨迹，支持 `--seek <seq>` 定位、`--until-fault` 故障截停、`--verify-digest <sha256>` 摘要比对及从零重算一致性校验。
+
+- **用法**：
+  ```bash
+  giftc replay <trace.gftrec01.json> [--seek <seq>] [--until-fault] [--verify-digest <sha256_hex>] [--json]
+  ```
+- **退出码**：`0`（重放与摘要一致）、`1`（解码/定位失败或摘要漂移）、`2`（参数或文件读取错误）。
+
+---
+
+### 3.37 `giftc p1-atlas`（P-1 24 图工程图谱与 HTML5 Atlas 投影）
+
+调用 `project_p1_source_to_engineering_atlas` 将 P-1 源码投影为 24 张工程图 SVG、JSON 索引与自包含 HTML5 Engineering Atlas，并按 Zone A/B/C 汇总分布。
+
+- **用法**：
+  ```bash
+  giftc p1-atlas <file.gift> [--out <dir> | -o <dir>] [--json]
+  giftc p1-atlas --inline <source> [--out <dir> | -o <dir>] [--json]
+  ```
+- **退出码**：`0`（投影成功）、`1`（P-1 源码错误）、`2`（参数或 I/O 错误）。
+
+---
+
+### 3.38 `giftc lift`（既有契约向 Gift 骨架提升）
+
+将既有 Rust 结构体、SQL DDL、OpenAPI JSON 或 Protobuf 定义提升为符合 ADR-074 规范的 Gift 源码骨架（自动生成端口桩与 `Secret` 敏感字段包装）。
+
+- **用法**：
+  ```bash
+  giftc lift --from <rust|sql|openapi|proto> [--module <name>] <file>
+  ```
+- **退出码**：`0`（向 `stdout` 输出 Gift 骨架）、`1`（读取或提升失败）、`2`（不支持的格式或缺少路径）。
+
+---
+
+### 3.39 `giftc dev-fast`（`<50ms` Cranelift 与快速链接器开发配置发射）
+
+根据宿主机操作系统与目标三元组，生成严格隔离于发布构建的 Cranelift + `mold`/`lld` 预编译 sysroot Cargo 开发配置 JSON。
+
+- **用法**：
+  ```bash
+  giftc dev-fast [--os <linux|macos|windows>] [--target <triple>]
+  ```
+- **退出码**：`0`（向 `stdout` 输出配置 JSON）、`1`（配置生成失败）。
+
+---
+
+### 3.40 `giftc test-doc`（可执行文档测试块提取器）
+
+从 `.gift` 源文件的 `///` 文档注释或 `.md` 文档中的 `gift` 围栏代码块提取可执行文档测试块，以 JSON 输出。
+
+- **用法**：
+  ```bash
+  giftc test-doc <file.gift|file.md>
+  ```
+- **退出码**：`0`（提取成功）、`1`（读取或语法解析失败）。
+
+---
+
+### 3.41 `giftc fix-edition`（无损 CST 跨版本幂等迁移）
+
+调用 `migrate_source_lossless` 对 `.gift` 源文件执行 `2026`/`2029`/`2032` 版本间的无损 CST 迁移并输出迁移报告 JSON。
+
+- **用法**：
+  ```bash
+  giftc fix-edition --from <2026|2029> --to <2029|2032> <file.gift>
+  ```
+- **退出码**：`0`（迁移成功）、`1`（读取或迁移失败）、`2`（缺少 `<file.gift>`）。
+
+---
+
+### 3.42 `giftc ai-skeleton`（Token 有界 AI 符号与契约骨架生成）
+
+按 `--max-tokens`（默认 `512`）预算提取 `.gift` 源码的紧凑符号与契约骨架摘要 JSON，供外部 Agent 与 LLM 低成本检索。
+
+- **用法**：
+  ```bash
+  giftc ai-skeleton [--max-tokens <N>] <file.gift>
+  ```
+- **退出码**：`0`（生成成功）、`1`（文件读取失败）、`2`（缺少 `<file.gift>`）。
+
+---
+
+### 3.43 `giftc mutation-gate`（TCB 针对性变异测试门禁策略）
+
+输出并评估 TCB 针对性变异测试默认规范（85% 击杀率下限）为结构化 JSON。
+
+- **用法**：
+  ```bash
+  giftc mutation-gate
+  ```
+- **退出码**：`0`（成功输出策略 JSON）、`1`（序列化失败）。
+
+---
+
+### 3.44 `giftc eject-workspace`（零供应商锁定三区 Rust 2024 Cargo 工作区弹射）
+
+调用 `gift_v1_frontend::p1_rust0_workspace_emitter` 生成包含 `core_domain`（Zone A `#![no_std]` 零外部依赖）、`app_workflow`（Zone B）与 `host_runtime`（Zone C 按效应裁剪依赖）的完整 Rust 2024 Cargo 工作区，并通过 `verify_workspace_zone_dag` 静态验证三区无环依赖图与零 Gift 供应商锁定。
+
+- **用法**：
+  ```bash
+  giftc eject-workspace [--name <project>] [--effect <name>]... [--out <dir>]
+  ```
+- **选项**：
+  - `--name <project>`（或位置参数 `<project>`）：工作区项目名；默认值 `gift_ejected_app`。
+  - `--out <dir>`：可选输出目录；提供时按字典序写出全部工作区文件，省略时仅在内存中生成与验证并输出 JSON 摘要。
+  - `--effect <name>`：可重复指定激活的 Zone C 效应（如 `clock`、`http`、`db`），自动裁剪宿主依赖。
+- **退出码**：`0`（生成与 DAG 验证通过，向 `stdout` 输出摘要 JSON）、`1`（规范校验、DAG 验证或文件写出失败）、`2`（未知选项或参数错误）。
+
+---
+
 ## 4. CI/CD 生产集成示例
 
 ### 4.1 GitHub Actions 完整安全与合规门禁（Phase D/D+ 全链路）
@@ -1040,19 +1294,6 @@ for file in $STAGED_GIFT; do
   giftc audit "$file" --strict >/dev/null
 done
 ```
-
----
-
-### 3.26 `giftc omega`
-
-- **用法**：`giftc omega <check|build|run|fmt|bitwidth|pareto> [file.omega.gift] [options]`
-- **子动作**：
-  - `check <file>`：执行 Gift 词法/双模式繁化、Wall 2 检查与 `decide` 空洞/双向行号映射统计。
-  - `build <file>`：生成 `#![forbid(unsafe_code)]` Rust 2024 crate 产物。
-  - `run <file> [--entry <fn>]`：降落至 `gift-vm` 执行并返回结果。
-  - `fmt <file> [--indent] [--check]`：默认以规范花括号 `{ ... }` 无损格式化（可选 `--indent`）。
-  - `bitwidth <file>`：从 `always`/`keep`/`never` 自动推导区间，发射零填充 `#[repr(C)]` `u8..i128` 结构体并经真机 `rustc -O3 -D warnings` 实测 `size_of`。
-  - `pareto`：在相同 Spine/Wall 2/DST/`gift-vm` 引擎下运行 6 维帕累托支配证明并输出 JSON。
 
 ---
 

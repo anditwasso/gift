@@ -34,5 +34,5 @@ fn settle(v: Vault, amt: USD) -> Outcome<Vault, Err> {
 ## Canonical Entries & Gates
 - Spec SSOT: `docs/spec/00_CONSTITUTION_AND_NUMBERS.md`, `docs/spec/ref/tokens.json`, `docs/spec/ref/grammar.ebnf`, `docs/spec/M1..M6`
 - Decisions & guides: `docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md`, `docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md`, `docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`
-- Metrics & proofs: `docs/generated/SSOT_METRICS_SNAPSHOT.md`, `proofs/THEOREM_INDEX.md` (64 Lean 4 modules, 1705 theorems, 0 sorry)
+- Metrics & proofs: `docs/generated/SSOT_METRICS_SNAPSHOT.md`, `proofs/THEOREM_INDEX.md` (65 Lean 4 modules, 1,741 theorems, 0 sorry)
 - Repair & CI: `giftc check --json`, `scripts/check_ssot.py`, `scripts/check_ll1_grammar.py`, `scripts/check_pareto_16cell.py`

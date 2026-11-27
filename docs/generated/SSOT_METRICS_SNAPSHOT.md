@@ -8,15 +8,15 @@
 | Metric | Exact Live Value | SSOT Source |
 | :--- | :---: | :--- |
 | Cargo Workspace Crates | **11** | [`Cargo.toml`](../../Cargo.toml) |
-| Lean 4 Leaf Proof Modules | **64** | [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md) |
-| Lean 4 Mechanized Theorems & Lemmas | **1714** (`1714` theorem / `0` lemma) | `proofs/lean4/Gift/` |
+| Lean 4 Leaf Proof Modules | **65** | [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_INDEX.md) |
+| Lean 4 Mechanized Theorems & Lemmas | **1741** (`1741` theorem / `0` lemma) | `proofs/lean4/Gift/` |
 | Lean 4 `sorry` Placeholders | **0** | `proofs/lean4/Gift/` |
 | Surface Keywords (Total) | **22** (`16` global + `4` contextual + `2` loop-domain) | [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json) |
 | Lexer Token Definitions | **80** | [`docs/spec/ref/tokens.json`](../spec/ref/tokens.json) |
 | EBNF Grammar Productions | **150** (start: `Program`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
 | EBNF Unique Terminals | **73** (`;` forbidden: `True`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
 | `docs/` Markdown Files (excl. this snapshot) | **69** (156 Markdown tables) | [`docs/README.md`](../README.md) |
-| Repository-Wide Markdown Files (excl. this snapshot) | **94** (181 Markdown tables) | Repository root |
+| Repository-Wide Markdown Files (excl. this snapshot) | **95** (183 Markdown tables) | Repository root |
 
 ## 2. Cargo Workspace Crates (`Cargo.toml`)
 
@@ -48,8 +48,8 @@ Full per-module theorem index: [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_
 | Distributed | 9 | 293 | 0 | **293** | 0 | 5,626 |
 | Security | 7 | 149 | 0 | **149** | 0 | 3,483 |
 | Wall2 | 6 | 180 | 0 | **180** | 0 | 4,058 |
-| Integration | 8 | 182 | 0 | **182** | 0 | 5,036 |
-| **Total** | **64** | **1714** | **0** | **1714** | **0** | **38,571** |
+| Integration | 9 | 209 | 0 | **209** | 0 | 5,522 |
+| **Total** | **65** | **1741** | **0** | **1741** | **0** | **39,057** |
 
 ## 4. Lexical Surface & Keyword Breakdown (`docs/spec/ref/tokens.json`)
 
@@ -92,15 +92,15 @@ Aligned to [`docs/GOVERNANCE.md`](../GOVERNANCE.md) Section 1 (Markdown counts e
 
 | Directory Bucket | `.md` Files | Markdown Tables | Total Lines |
 | :--- | :---: | :---: | :---: |
-| `docs/ (root)` | 3 | 7 | 144 |
+| `docs/ (root)` | 3 | 7 | 145 |
 | `docs/spec/` | 12 | 28 | 1,425 |
 | `docs/adr/` | 22 | 27 | 1,426 |
 | `docs/architecture/` | 11 | 53 | 2,356 |
-| `docs/reference/` | 2 | 5 | 1,122 |
+| `docs/reference/` | 2 | 5 | 1,363 |
 | `docs/guides/` | 7 | 19 | 1,723 |
 | `docs/governance/` | 3 | 6 | 208 |
 | `docs/generated/` | 8 | 10 | 282 |
 | `docs/archive/` | 1 | 1 | 18 |
-| **Subtotal (`docs/`, excl. this snapshot)** | **69** | **156** | **8,704** |
-| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 25 | 25 | 1,138 |
-| **Repository Total (excl. this snapshot)** | **94** | **181** | **9,842** |
+| **Subtotal (`docs/`, excl. this snapshot)** | **69** | **156** | **8,946** |
+| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 26 | 27 | 1,195 |
+| **Repository Total (excl. this snapshot)** | **95** | **183** | **10,141** |

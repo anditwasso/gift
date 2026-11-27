@@ -1,0 +1,88 @@
+// Gift P-1 ADR-074 22-keyword showcase: Units (`unit USD`, `unit Bps`) + Fused Pipeline (`|>`).
+// Demonstrates dimensional units, `always` conservation invariants, `check ... else .Variant`,
+// exhaustive `match` with dot-shorthand, and pull-based `|>` pipeline composition.
+
+unit USD
+unit Bps
+
+type DeskTier =
+  | Retail
+  | Institutional
+  | Prime
+
+type SettlementError =
+  | NonPositiveAmount(amount: USD)
+  | ExcessiveFeeRate(rate: Bps)
+  | InsufficientVault(available: USD, required: USD)
+
+type TreasuryVault(
+  liquid: USD,
+  reserved: USD,
+  total_equity: USD,
+) {
+  always liquid >= 0USD && reserved >= 0USD
+  always liquid + reserved == total_equity
+}
+
+fn tier_fee_bps(tier: DeskTier) -> Bps {
+  match tier {
+    .Retail => 45Bps
+    .Institutional => 20Bps
+    .Prime => 5Bps
+  }
+}
+
+fn deduct_fee(gross: USD, fee_bps: Bps) -> USD {
+  bind fee = (gross * fee_bps) / 10000Bps
+  gross - fee
+}
+
+fn apply_clearing_rebate(net: USD) -> USD {
+  when net >= 5000USD {
+    net + 10USD
+  } else {
+    net
+  }
+}
+
+fn snap_to_lot(net: USD) -> USD {
+  bind remainder = net % 5USD
+  net - remainder
+}
+
+fn settle_ticket(
+  vault: TreasuryVault,
+  gross: USD,
+  tier: DeskTier,
+) -> Outcome<TreasuryVault, SettlementError> {
+  check gross > 0USD else .NonPositiveAmount(amount: gross)
+
+  bind fee_bps = tier_fee_bps(tier)
+  check fee_bps <= 100Bps else .ExcessiveFeeRate(rate: fee_bps)
+
+  bind net_settlement = deduct_fee(gross, fee_bps)
+    |> apply_clearing_rebate
+    |> snap_to_lot
+
+  check net_settlement <= vault.liquid else .InsufficientVault(
+    available: vault.liquid,
+    required: net_settlement,
+  )
+
+  Ok(TreasuryVault(
+    liquid: vault.liquid - net_settlement,
+    reserved: vault.reserved + net_settlement,
+    total_equity: vault.total_equity,
+  ))
+}
+
+fn main() -> Outcome<USD, SettlementError> {
+  bind opening = TreasuryVault(
+    liquid: 25000USD,
+    reserved: 0USD,
+    total_equity: 25000USD,
+  )
+  bind after_inst = settle_ticket(opening, 8000USD, .Institutional)?
+  bind after_prime = settle_ticket(after_inst, 4000USD, .Prime)?
+  Ok(after_prime.reserved)
+}

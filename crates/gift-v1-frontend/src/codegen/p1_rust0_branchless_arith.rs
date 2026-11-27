@@ -321,6 +321,11 @@ pub fn outline_cold_error_helpers(rust_source: &str) -> ColdOutliningReport {
 
 /// Runs the unified Rust-0 strength reduction, branchless `min`/`max` lowering,
 /// and cold error-helper outlining pass over `rust_source`.
+///
+/// Tracks non-negative variables **per-function** (resetting scope on every `fn ` boundary)
+/// and never applies `>>`/`&` strength reduction to variables declared with signed integer
+/// types (`i8`/`i16`/`i32`/`i64`/`i128`/`isize`) unless explicitly proven `>= 0` in that
+/// exact function.
 #[must_use]
 pub fn apply_branchless_and_strength_pass(
     rust_source: &str,
@@ -335,6 +340,17 @@ pub fn apply_branchless_and_strength_pass(
     let mut branchless_min_max_rewrites = 0usize;
     let mut counts_by_kind: BTreeMap<RewriteKind, usize> = BTreeMap::new();
     let mut reduction_log: Vec<ReductionRecord> = Vec::new();
+
+    // Pre-scan module-wide variable declarations across functions to detect cross-function
+    // variable-name collisions (e.g., `x: u64` in `fn a` vs `x: i64` in `fn b`).
+    let (cross_fn_unsigned_vars, var_decl_fn_count) =
+        collect_module_var_signedness_summary(rust_source);
+
+    // Per-function scope state (reset on every `fn ` boundary).
+    let mut fn_unsigned_vars: BTreeSet<String> = BTreeSet::new();
+    let mut fn_signed_vars: BTreeSet<String> = BTreeSet::new();
+    let mut fn_explicit_non_neg_proofs: BTreeSet<String> = BTreeSet::new();
+    let mut in_fn_params = false;
 
     let mut block_comment_depth = 0usize;
     for raw_line in rust_source.lines() {
@@ -353,12 +369,61 @@ pub fn apply_branchless_and_strength_pass(
         }
 
         let trimmed = code_part.trim();
+
+        // Reset per-function variable scope at every `fn ` declaration boundary.
+        if extract_fn_decl_name(trimmed).is_some() {
+            fn_unsigned_vars.clear();
+            fn_signed_vars.clear();
+            fn_explicit_non_neg_proofs.clear();
+            in_fn_params = record_fn_header_params(
+                trimmed,
+                &mut fn_unsigned_vars,
+                &mut fn_signed_vars,
+            );
+            rewritten_lines.push(raw_line.to_string());
+            continue;
+        }
+
+        if in_fn_params {
+            in_fn_params = record_fn_continuation_params(
+                trimmed,
+                &mut fn_unsigned_vars,
+                &mut fn_signed_vars,
+            );
+            rewritten_lines.push(raw_line.to_string());
+            continue;
+        }
+
         if trimmed.is_empty()
             || trimmed.starts_with('#')
             || is_declaration_header(trimmed)
         {
             rewritten_lines.push(raw_line.to_string());
             continue;
+        }
+
+        // Detect explicit in-function non-negative guards (e.g. `assert!(x >= 0)`).
+        if let Some(proven_var) = extract_explicit_non_neg_guard(trimmed) {
+            fn_explicit_non_neg_proofs.insert(proven_var);
+        }
+
+        // Compute the effective non-negative set for this exact function scope.
+        let mut active_non_neg = fn_unsigned_vars.clone();
+        for proven in &fn_explicit_non_neg_proofs {
+            active_non_neg.insert(proven.clone());
+        }
+        for ext in non_neg_vars {
+            if fn_signed_vars.contains(ext) {
+                // Only trust a flat external proof for a signed variable when there is no
+                // cross-function name collision (i.e. not unsigned in another fn and not
+                // declared across multiple functions).
+                let decl_count = var_decl_fn_count.get(ext).copied().unwrap_or(0);
+                if !cross_fn_unsigned_vars.contains(ext) && decl_count <= 1 {
+                    active_non_neg.insert(ext.clone());
+                }
+            } else {
+                active_non_neg.insert(ext.clone());
+            }
         }
 
         let indent = leading_whitespace(code_part);
@@ -384,7 +449,7 @@ pub fn apply_branchless_and_strength_pass(
 
         // Phase B: arithmetic strength reduction & algebraic identities on the expression RHS.
         if let Some((prefix, expr_slice, suffix)) = split_statement_expression(&current) {
-            let res = reduce_arith_strength(expr_slice, non_neg_vars);
+            let res = reduce_arith_strength(expr_slice, &active_non_neg);
             if res.total_rewrites > 0 {
                 current = format!("{prefix}{}{suffix}", res.rewritten);
                 shift_mul_reductions += res.shift_mul_count;
@@ -397,6 +462,14 @@ pub fn apply_branchless_and_strength_pass(
                 }
             }
         }
+
+        // Update per-function scope AFTER evaluating the current line's RHS (handles shadowing).
+        update_local_let_scope(
+            trimmed,
+            &mut fn_unsigned_vars,
+            &mut fn_signed_vars,
+            &mut fn_explicit_non_neg_proofs,
+        );
 
         let mut rebuilt = String::with_capacity(raw_line.len() + 16);
         rebuilt.push_str(indent);
@@ -432,13 +505,18 @@ pub fn apply_branchless_and_strength_pass(
     }
 }
 
-/// Extracts variable names declared with unsigned integer types (`u8`, `u16`, `u32`,
-/// `u64`, `u128`, `usize`) from Rust-0 signatures and `let` bindings so callers can
-/// merge them with Wall-2 proven non-negative signed variables.
+/// Extracts variable names declared strictly with unsigned integer types (`u8`, `u16`, `u32`,
+/// `u64`, `u128`, `usize`) from Rust-0 signatures and `let` bindings.
+///
+/// Any variable name that is also declared with a signed integer type (`i8`/`i16`/`i32`/
+/// `i64`/`i128`/`isize`) or any non-unsigned type anywhere in `rust_source` is excluded so
+/// flat callers can never suffer cross-function variable-name pollution.
 #[must_use]
 pub fn infer_non_negative_vars_from_source(rust_source: &str) -> ProvenNonNegativeVars {
-    let mut vars = ProvenNonNegativeVars::new();
+    let mut unsigned_vars = ProvenNonNegativeVars::new();
+    let mut non_unsigned_vars = ProvenNonNegativeVars::new();
     let mut block_comment_depth = 0usize;
+    let mut in_fn_params = false;
 
     for raw_line in rust_source.lines() {
         let code = strip_comments_updating_depth(raw_line, &mut block_comment_depth);
@@ -447,7 +525,27 @@ pub fn infer_non_negative_vars_from_source(rust_source: &str) -> ProvenNonNegati
             continue;
         }
 
-        // Check `let [mut] name: <unsigned_ty> = ...`
+        if extract_fn_decl_name(trimmed).is_some() {
+            in_fn_params = collect_params_signedness(
+                trimmed,
+                true,
+                &mut unsigned_vars,
+                &mut non_unsigned_vars,
+            );
+            continue;
+        }
+
+        if in_fn_params {
+            in_fn_params = collect_params_signedness(
+                trimmed,
+                false,
+                &mut unsigned_vars,
+                &mut non_unsigned_vars,
+            );
+            continue;
+        }
+
+        // Check `let [mut] name: <ty> = ...`
         if let Some(after_let) = trimmed.strip_prefix("let ") {
             let after_mut = after_let.trim_start().strip_prefix("mut ").unwrap_or(after_let);
             if let Some((lhs, rest)) = after_mut.split_once(':') {
@@ -457,35 +555,254 @@ pub fn infer_non_negative_vars_from_source(rust_source: &str) -> ProvenNonNegati
                     .map_or(rest, |(ty, _)| ty)
                     .trim()
                     .trim_end_matches(';');
-                if is_valid_ident(var_name) && is_unsigned_int_type(ty_part) {
-                    vars.insert(var_name.to_string());
-                }
-            }
-        }
-
-        // Check `fn name(a: u64, b: usize, ...)`
-        if extract_fn_decl_name(trimmed).is_some() {
-            if let Some(open_paren) = trimmed.find('(') {
-                if let Some(close_paren) = trimmed[open_paren + 1..].find(')') {
-                    let params = &trimmed[open_paren + 1..open_paren + 1 + close_paren];
-                    for param in params.split(',') {
-                        if let Some((name_part, ty_part)) = param.split_once(':') {
-                            let clean_name = name_part
-                                .trim()
-                                .strip_prefix("mut ")
-                                .unwrap_or(name_part.trim())
-                                .trim();
-                            if is_valid_ident(clean_name) && is_unsigned_int_type(ty_part.trim()) {
-                                vars.insert(clean_name.to_string());
-                            }
-                        }
+                if is_valid_ident(var_name) {
+                    if is_unsigned_int_type(ty_part) {
+                        unsigned_vars.insert(var_name.to_string());
+                    } else {
+                        non_unsigned_vars.insert(var_name.to_string());
                     }
                 }
             }
         }
     }
 
-    vars
+    for polluted in &non_unsigned_vars {
+        unsigned_vars.remove(polluted);
+    }
+
+    unsigned_vars
+}
+
+fn collect_module_var_signedness_summary(
+    rust_source: &str,
+) -> (BTreeSet<String>, BTreeMap<String, usize>) {
+    let mut any_unsigned = BTreeSet::new();
+    let mut fn_decl_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut cur_fn_declared: BTreeSet<String> = BTreeSet::new();
+    let mut block_comment_depth = 0usize;
+    let mut in_fn_params = false;
+
+    for raw_line in rust_source.lines() {
+        let code = strip_comments_updating_depth(raw_line, &mut block_comment_depth);
+        let trimmed = code.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        if extract_fn_decl_name(trimmed).is_some() {
+            for name in &cur_fn_declared {
+                *fn_decl_counts.entry(name.clone()).or_insert(0) += 1;
+            }
+            cur_fn_declared.clear();
+            let mut fn_u = BTreeSet::new();
+            let mut fn_s = BTreeSet::new();
+            in_fn_params = record_fn_header_params(trimmed, &mut fn_u, &mut fn_s);
+            for v in fn_u {
+                any_unsigned.insert(v.clone());
+                cur_fn_declared.insert(v);
+            }
+            for v in fn_s {
+                cur_fn_declared.insert(v);
+            }
+            continue;
+        }
+
+        if in_fn_params {
+            let mut fn_u = BTreeSet::new();
+            let mut fn_s = BTreeSet::new();
+            in_fn_params = record_fn_continuation_params(trimmed, &mut fn_u, &mut fn_s);
+            for v in fn_u {
+                any_unsigned.insert(v.clone());
+                cur_fn_declared.insert(v);
+            }
+            for v in fn_s {
+                cur_fn_declared.insert(v);
+            }
+            continue;
+        }
+
+        if let Some(after_let) = trimmed.strip_prefix("let ") {
+            let after_mut = after_let.trim_start().strip_prefix("mut ").unwrap_or(after_let);
+            if let Some((lhs, rest)) = after_mut.split_once(':') {
+                let var_name = lhs.trim();
+                let ty_part = rest
+                    .split_once('=')
+                    .map_or(rest, |(ty, _)| ty)
+                    .trim()
+                    .trim_end_matches(';');
+                if is_valid_ident(var_name) {
+                    if is_unsigned_int_type(ty_part) {
+                        any_unsigned.insert(var_name.to_string());
+                        cur_fn_declared.insert(var_name.to_string());
+                    } else if is_signed_int_type(ty_part) {
+                        cur_fn_declared.insert(var_name.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    for name in &cur_fn_declared {
+        *fn_decl_counts.entry(name.clone()).or_insert(0) += 1;
+    }
+
+    (any_unsigned, fn_decl_counts)
+}
+
+fn record_fn_header_params(
+    trimmed: &str,
+    fn_unsigned: &mut BTreeSet<String>,
+    fn_signed: &mut BTreeSet<String>,
+) -> bool {
+    let Some(open_paren) = trimmed.find('(') else {
+        return false;
+    };
+    let after_open = &trimmed[open_paren + 1..];
+    if let Some(close_paren) = after_open.find(')') {
+        parse_param_list_signedness(&after_open[..close_paren], fn_unsigned, fn_signed);
+        false
+    } else {
+        parse_param_list_signedness(after_open, fn_unsigned, fn_signed);
+        true
+    }
+}
+
+fn record_fn_continuation_params(
+    trimmed: &str,
+    fn_unsigned: &mut BTreeSet<String>,
+    fn_signed: &mut BTreeSet<String>,
+) -> bool {
+    if let Some(close_paren) = trimmed.find(')') {
+        parse_param_list_signedness(&trimmed[..close_paren], fn_unsigned, fn_signed);
+        false
+    } else {
+        parse_param_list_signedness(trimmed, fn_unsigned, fn_signed);
+        !trimmed.contains('{')
+    }
+}
+
+fn parse_param_list_signedness(
+    params_slice: &str,
+    fn_unsigned: &mut BTreeSet<String>,
+    fn_signed: &mut BTreeSet<String>,
+) {
+    for param in params_slice.split(',') {
+        if let Some((name_part, ty_part)) = param.split_once(':') {
+            let clean_name = name_part
+                .trim()
+                .strip_prefix("mut ")
+                .unwrap_or(name_part.trim())
+                .trim();
+            let clean_ty = ty_part.trim();
+            if is_valid_ident(clean_name) {
+                if is_unsigned_int_type(clean_ty) {
+                    fn_unsigned.insert(clean_name.to_string());
+                    fn_signed.remove(clean_name);
+                } else if is_signed_int_type(clean_ty) {
+                    fn_signed.insert(clean_name.to_string());
+                    fn_unsigned.remove(clean_name);
+                }
+            }
+        }
+    }
+}
+
+fn collect_params_signedness(
+    trimmed: &str,
+    is_header: bool,
+    unsigned_vars: &mut BTreeSet<String>,
+    non_unsigned_vars: &mut BTreeSet<String>,
+) -> bool {
+    let slice = if is_header {
+        let Some(open_paren) = trimmed.find('(') else {
+            return false;
+        };
+        &trimmed[open_paren + 1..]
+    } else {
+        trimmed
+    };
+    let (params_part, continues) = if let Some(close_paren) = slice.find(')') {
+        (&slice[..close_paren], false)
+    } else {
+        (slice, !slice.contains('{'))
+    };
+    for param in params_part.split(',') {
+        if let Some((name_part, ty_part)) = param.split_once(':') {
+            let clean_name = name_part
+                .trim()
+                .strip_prefix("mut ")
+                .unwrap_or(name_part.trim())
+                .trim();
+            let clean_ty = ty_part.trim();
+            if is_valid_ident(clean_name) {
+                if is_unsigned_int_type(clean_ty) {
+                    unsigned_vars.insert(clean_name.to_string());
+                } else {
+                    non_unsigned_vars.insert(clean_name.to_string());
+                }
+            }
+        }
+    }
+    continues
+}
+
+fn update_local_let_scope(
+    trimmed: &str,
+    fn_unsigned: &mut BTreeSet<String>,
+    fn_signed: &mut BTreeSet<String>,
+    fn_explicit_proofs: &mut BTreeSet<String>,
+) {
+    let Some(after_let) = trimmed.strip_prefix("let ") else {
+        return;
+    };
+    let after_mut = after_let
+        .trim_start()
+        .strip_prefix("mut ")
+        .unwrap_or(after_let)
+        .trim_start();
+    if let Some((lhs, rest)) = after_mut.split_once(':') {
+        let var_name = lhs.trim();
+        let ty_part = rest
+            .split_once('=')
+            .map_or(rest, |(ty, _)| ty)
+            .trim()
+            .trim_end_matches(';');
+        if is_valid_ident(var_name) {
+            if is_unsigned_int_type(ty_part) {
+                fn_unsigned.insert(var_name.to_string());
+                fn_signed.remove(var_name);
+            } else if is_signed_int_type(ty_part) {
+                fn_signed.insert(var_name.to_string());
+                fn_unsigned.remove(var_name);
+                fn_explicit_proofs.remove(var_name);
+            } else {
+                fn_unsigned.remove(var_name);
+                fn_explicit_proofs.remove(var_name);
+            }
+        }
+    } else if let Some((lhs, _)) = after_mut.split_once('=') {
+        let var_name = lhs.trim();
+        if is_valid_ident(var_name) {
+            fn_unsigned.remove(var_name);
+            fn_explicit_proofs.remove(var_name);
+        }
+    }
+}
+
+fn extract_explicit_non_neg_guard(trimmed: &str) -> Option<String> {
+    for macro_prefix in ["assert!(", "debug_assert!("] {
+        if let Some(rest) = trimmed.strip_prefix(macro_prefix) {
+            let inner = rest.strip_suffix(");").or_else(|| rest.strip_suffix(')'))?;
+            if let Some((lhs, rhs)) = inner.split_once(">=") {
+                let var = lhs.trim();
+                let zero = rhs.trim();
+                if is_valid_ident(var) && zero == "0" {
+                    return Some(var.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -551,12 +868,26 @@ enum ArithToken {
 enum ArithExpr {
     Var(String),
     IntLit { value: u128, suffix: String },
+    Grouped(Box<ArithExpr>),
     UnaryNeg(Box<ArithExpr>),
     BinOp {
         op: BinOp,
         lhs: Box<ArithExpr>,
         rhs: Box<ArithExpr>,
     },
+}
+
+fn unwrap_grouped(mut expr: &ArithExpr) -> &ArithExpr {
+    while let ArithExpr::Grouped(inner) = expr {
+        expr = inner;
+    }
+    expr
+}
+
+/// Returns `true` ONLY for simple pure identifiers or integer literals (never parenthesized
+/// expressions or compound operations containing `/`, `%`, etc. that could trap or have side effects).
+fn is_simple_pure_zero_fold_operand(expr: &ArithExpr) -> bool {
+    matches!(expr, ArithExpr::Var(_) | ArithExpr::IntLit { .. })
 }
 
 #[derive(Default)]
@@ -831,7 +1162,7 @@ impl<'a> ArithParser<'a> {
             ArithToken::LParen => {
                 let inner = self.parse_expr(1)?;
                 match self.bump()? {
-                    ArithToken::RParen => Some(inner),
+                    ArithToken::RParen => Some(ArithExpr::Grouped(Box::new(inner))),
                     _ => None,
                 }
             }
@@ -853,6 +1184,7 @@ fn is_proven_non_negative_expr(expr: &ArithExpr, non_neg: &BTreeSet<String>) -> 
     match expr {
         ArithExpr::Var(name) => non_neg.contains(name),
         ArithExpr::IntLit { .. } => true,
+        ArithExpr::Grouped(inner) => is_proven_non_negative_expr(inner, non_neg),
         ArithExpr::UnaryNeg(_) => false,
         ArithExpr::BinOp { op, lhs, rhs } => match op {
             BinOp::Div | BinOp::Rem | BinOp::Shr | BinOp::BitAnd => {
@@ -889,6 +1221,10 @@ fn reduce_ast_once(
 ) -> ArithExpr {
     match expr {
         ArithExpr::Var(_) | ArithExpr::IntLit { .. } => expr,
+        ArithExpr::Grouped(inner) => {
+            let reduced_inner = reduce_ast_once(*inner, non_neg, stats);
+            ArithExpr::Grouped(Box::new(reduced_inner))
+        }
         ArithExpr::UnaryNeg(inner) => {
             let reduced_inner = reduce_ast_once(*inner, non_neg, stats);
             ArithExpr::UnaryNeg(Box::new(reduced_inner))
@@ -905,13 +1241,13 @@ fn reduce_ast_once(
             // 1. Algebraic identities (hold for all pure integer expressions).
             match op {
                 BinOp::Add => {
-                    if matches!(rhs, ArithExpr::IntLit { value: 0, .. }) {
+                    if matches!(unwrap_grouped(&rhs), ArithExpr::IntLit { value: 0, .. }) {
                         let before = render_arith_expr(&node);
                         let after = render_arith_expr(&lhs);
                         stats.record(RewriteKind::AddZeroIdentity, before, after);
                         return lhs;
                     }
-                    if matches!(lhs, ArithExpr::IntLit { value: 0, .. }) {
+                    if matches!(unwrap_grouped(&lhs), ArithExpr::IntLit { value: 0, .. }) {
                         let before = render_arith_expr(&node);
                         let after = render_arith_expr(&rhs);
                         stats.record(RewriteKind::AddZeroIdentity, before, after);
@@ -919,7 +1255,7 @@ fn reduce_ast_once(
                     }
                 }
                 BinOp::Sub => {
-                    if matches!(rhs, ArithExpr::IntLit { value: 0, .. }) {
+                    if matches!(unwrap_grouped(&rhs), ArithExpr::IntLit { value: 0, .. }) {
                         let before = render_arith_expr(&node);
                         let after = render_arith_expr(&lhs);
                         stats.record(RewriteKind::SubZeroIdentity, before, after);
@@ -927,33 +1263,39 @@ fn reduce_ast_once(
                     }
                 }
                 BinOp::Mul => {
+                    // ONLY fold `x * 0 -> 0` / `0 * x -> 0` for simple pure identifiers or literals.
+                    // Never fold expressions containing `/`, `%`, or `(` (which could trap or have side effects).
                     if let ArithExpr::IntLit { value: 0, suffix } = &rhs {
-                        let zero = ArithExpr::IntLit {
-                            value: 0,
-                            suffix: suffix.clone(),
-                        };
-                        let before = render_arith_expr(&node);
-                        let after = render_arith_expr(&zero);
-                        stats.record(RewriteKind::MulZeroAbsorb, before, after);
-                        return zero;
+                        if is_simple_pure_zero_fold_operand(&lhs) {
+                            let zero = ArithExpr::IntLit {
+                                value: 0,
+                                suffix: suffix.clone(),
+                            };
+                            let before = render_arith_expr(&node);
+                            let after = render_arith_expr(&zero);
+                            stats.record(RewriteKind::MulZeroAbsorb, before, after);
+                            return zero;
+                        }
                     }
                     if let ArithExpr::IntLit { value: 0, suffix } = &lhs {
-                        let zero = ArithExpr::IntLit {
-                            value: 0,
-                            suffix: suffix.clone(),
-                        };
-                        let before = render_arith_expr(&node);
-                        let after = render_arith_expr(&zero);
-                        stats.record(RewriteKind::MulZeroAbsorb, before, after);
-                        return zero;
+                        if is_simple_pure_zero_fold_operand(&rhs) {
+                            let zero = ArithExpr::IntLit {
+                                value: 0,
+                                suffix: suffix.clone(),
+                            };
+                            let before = render_arith_expr(&node);
+                            let after = render_arith_expr(&zero);
+                            stats.record(RewriteKind::MulZeroAbsorb, before, after);
+                            return zero;
+                        }
                     }
-                    if matches!(rhs, ArithExpr::IntLit { value: 1, .. }) {
+                    if matches!(unwrap_grouped(&rhs), ArithExpr::IntLit { value: 1, .. }) {
                         let before = render_arith_expr(&node);
                         let after = render_arith_expr(&lhs);
                         stats.record(RewriteKind::MulOneIdentity, before, after);
                         return lhs;
                     }
-                    if matches!(lhs, ArithExpr::IntLit { value: 1, .. }) {
+                    if matches!(unwrap_grouped(&lhs), ArithExpr::IntLit { value: 1, .. }) {
                         let before = render_arith_expr(&node);
                         let after = render_arith_expr(&rhs);
                         stats.record(RewriteKind::MulOneIdentity, before, after);
@@ -966,7 +1308,7 @@ fn reduce_ast_once(
             // 2. Strength reductions (ONLY when operand is proven non-negative and constant is 2^k, k >= 1).
             match op {
                 BinOp::Mul => {
-                    if let ArithExpr::IntLit { value, .. } = &rhs {
+                    if let ArithExpr::IntLit { value, .. } = unwrap_grouped(&rhs) {
                         if *value >= 2
                             && value.is_power_of_two()
                             && is_proven_non_negative_expr(&lhs, non_neg)
@@ -986,7 +1328,7 @@ fn reduce_ast_once(
                             return replacement;
                         }
                     }
-                    if let ArithExpr::IntLit { value, .. } = &lhs {
+                    if let ArithExpr::IntLit { value, .. } = unwrap_grouped(&lhs) {
                         if *value >= 2
                             && value.is_power_of_two()
                             && is_proven_non_negative_expr(&rhs, non_neg)
@@ -1008,7 +1350,7 @@ fn reduce_ast_once(
                     }
                 }
                 BinOp::Div => {
-                    if let ArithExpr::IntLit { value, .. } = &rhs {
+                    if let ArithExpr::IntLit { value, .. } = unwrap_grouped(&rhs) {
                         if *value >= 2
                             && value.is_power_of_two()
                             && is_proven_non_negative_expr(&lhs, non_neg)
@@ -1030,7 +1372,7 @@ fn reduce_ast_once(
                     }
                 }
                 BinOp::Rem => {
-                    if let ArithExpr::IntLit { value, suffix } = &rhs {
+                    if let ArithExpr::IntLit { value, suffix } = unwrap_grouped(&rhs) {
                         if *value >= 2
                             && value.is_power_of_two()
                             && is_proven_non_negative_expr(&lhs, non_neg)
@@ -1069,18 +1411,19 @@ fn render_arith_expr(expr: &ArithExpr) -> String {
                 format!("{value}{suffix}")
             }
         }
-        ArithExpr::UnaryNeg(inner) => match inner.as_ref() {
+        ArithExpr::Grouped(inner) => render_arith_expr(inner),
+        ArithExpr::UnaryNeg(inner) => match unwrap_grouped(inner) {
             ArithExpr::BinOp { .. } => format!("-({})", render_arith_expr(inner)),
             _ => format!("-{}", render_arith_expr(inner)),
         },
         ArithExpr::BinOp { op, lhs, rhs } => {
-            let lhs_str = match lhs.as_ref() {
+            let lhs_str = match unwrap_grouped(lhs) {
                 ArithExpr::BinOp { op: lop, .. } if lop.precedence() < op.precedence() => {
                     format!("({})", render_arith_expr(lhs))
                 }
                 _ => render_arith_expr(lhs),
             };
-            let rhs_str = match rhs.as_ref() {
+            let rhs_str = match unwrap_grouped(rhs) {
                 ArithExpr::BinOp { op: rop, .. }
                     if rop.precedence() < op.precedence()
                         || (rop.precedence() == op.precedence() && op.is_non_assoc_rhs()) =>
@@ -1744,6 +2087,10 @@ fn is_unsigned_int_type(ty: &str) -> bool {
     matches!(ty, "u8" | "u16" | "u32" | "u64" | "u128" | "usize")
 }
 
+fn is_signed_int_type(ty: &str) -> bool {
+    matches!(ty, "i8" | "i16" | "i32" | "i64" | "i128" | "isize")
+}
+
 // ---------------------------------------------------------------------------
 // Unit Tests
 // ---------------------------------------------------------------------------
@@ -2015,5 +2362,67 @@ pub fn index_math(idx: usize, count: u64, delta: i64) -> usize {
         assert!(inferred.contains("mask"));
         assert!(!inferred.contains("delta"));
         assert!(!inferred.contains("signed"));
+    }
+
+    #[test]
+    fn test_cross_function_variable_name_isolation_no_pollution() {
+        let src = "\
+pub fn unsigned_fn(x: u64) -> u64 {
+    let q = x / 8;
+    let r = x % 4;
+    q + r
+}
+
+pub fn signed_fn(x: i64) -> i64 {
+    let q = x / 8;
+    let r = x % 4;
+    q + r
+}
+";
+        // `x` is unsigned in `unsigned_fn` and signed in `signed_fn`: flat inference must NOT pollute `x`.
+        let inferred = infer_non_negative_vars_from_source(src);
+        assert!(!inferred.contains("x"));
+
+        // Per-function scoping reduces `unsigned_fn` while preserving exact signed semantics in `signed_fn`.
+        let report = apply_branchless_and_strength_pass(src, &inferred);
+        assert_eq!(report.shift_div_reductions, 1);
+        assert_eq!(report.mask_rem_reductions, 1);
+        assert!(report.rust_source.contains("pub fn unsigned_fn(x: u64) -> u64 {\n    let q = x >> 3;\n    let r = x & 3;"));
+        assert!(report.rust_source.contains("pub fn signed_fn(x: i64) -> i64 {\n    let q = x / 8;\n    let r = x % 4;"));
+
+        // Even if a caller manually passes `non_neg = {"x"}`, signed_fn must NOT be polluted.
+        let manual_non_neg = non_neg_set(&["x"]);
+        let report2 = apply_branchless_and_strength_pass(src, &manual_non_neg);
+        assert!(report2.rust_source.contains("pub fn signed_fn(x: i64) -> i64 {\n    let q = x / 8;\n    let r = x % 4;"));
+    }
+
+    #[test]
+    fn test_mul_zero_only_folds_simple_pure_atoms() {
+        let empty = ProvenNonNegativeVars::new();
+
+        // Simple pure identifiers and literals fold cleanly.
+        assert_eq!(reduce_arith_strength("x * 0", &empty).rewritten, "0");
+        assert_eq!(reduce_arith_strength("0 * x", &empty).rewritten, "0");
+        assert_eq!(reduce_arith_strength("42 * 0", &empty).rewritten, "0");
+
+        // Expressions containing `/`, `%`, or `(` must NEVER fold `* 0` to `0`.
+        for unsafe_expr in [
+            "(a / b) * 0",
+            "a / b * 0",
+            "(a % b) * 0",
+            "a % b * 0",
+            "0 * (a / b)",
+            "0 * (a % b)",
+            "(x) * 0",
+            "(a + b) * 0",
+            "foo() * 0",
+        ] {
+            let res = reduce_arith_strength(unsafe_expr, &empty);
+            assert_eq!(
+                res.rewritten, unsafe_expr,
+                "must not fold potentially trapping/parenthesized expression: {unsafe_expr}"
+            );
+            assert_eq!(res.total_rewrites, 0);
+        }
     }
 }

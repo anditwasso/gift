@@ -1,0 +1,102 @@
+{
+  "name": "gift-lang",
+  "displayName": "Gift Language Support",
+  "description": "Syntax highlighting, bracket matching, and LSP integration for the Gift programming language (P-1 22-keyword specification).",
+  "version": "0.1.0",
+  "publisher": "gift-lang",
+  "license": "MIT OR Apache-2.0",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "gift",
+    "gift-lang",
+    "formal-verification",
+    "syntax-highlighting",
+    "lsp"
+  ],
+  "activationEvents": [
+    "onLanguage:gift"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "gift",
+        "aliases": [
+          "Gift",
+          "gift"
+        ],
+        "extensions": [
+          ".gift"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "gift",
+        "scopeName": "source.gift",
+        "path": "./syntaxes/gift.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Gift Language",
+      "properties": {
+        "gift.lsp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the Gift Language Server (giftc lsp) over stdio."
+        },
+        "gift.lsp.serverPath": {
+          "type": "string",
+          "default": "giftc",
+          "description": "Path to the giftc executable used to launch the Gift Language Server."
+        },
+        "gift.lsp.serverArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "lsp"
+          ],
+          "description": "Command-line arguments passed to giftc to start the LSP server over stdio."
+        },
+        "gift.lsp.transport": {
+          "type": "string",
+          "enum": [
+            "stdio"
+          ],
+          "default": "stdio",
+          "description": "JSON-RPC transport protocol used to communicate with giftc lsp."
+        },
+        "gift.lsp.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Traces the communication between VS Code and the Gift Language Server."
+        }
+      }
+    }
+  },
+  "giftLsp": {
+    "command": "giftc",
+    "args": [
+      "lsp"
+    ],
+    "transport": "stdio",
+    "languageIds": [
+      "gift"
+    ],
+    "fileExtensions": [
+      ".gift"
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+// EXPECT-ERROR: E-OBS-UNBOUNDED-CARDINALITY
+// 负向诊断用例（可观测性静态防护层 #29）：指标标签使用无界 Text/Int 字段导致高基数爆炸
+// 规则依据：crates/gift-v1-frontend/src/analysis/p1_debug_pgo_observability.rs（ERR_OBS_UNBOUNDED_CARDINALITY）
+
+port Metrics {
+  fn increment(metric_name: Text, label_key: Text, label_value: Text, delta: Int) -> ()
+}
+
+// 违规：将无界动态 `user_id: Text` 直接作为监控指标标签，静态拒绝高基数基数爆炸
+fn record_checkout_metric(user_id: Text, count: Int) -> () ! Metrics {
+  Metrics.increment("checkout_requests_total", "user_id", user_id, count)
+}

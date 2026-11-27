@@ -134,18 +134,29 @@ jobs:
       - name: Run static SSOT & repository hygiene checks
         run: python3 scripts/check_ssot.py
 
+      - name: Check formatting (rustfmt)
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy lints across all workspace targets
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run cargo deny check
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+
       - name: Check all workspace targets cleanly
         run: cargo check --workspace --all-targets --locked
 
       - name: Run full workspace test suite (11 crates)
         run: cargo test --workspace --locked
 
-      - name: Build wasm32-unknown-unknown release and enforce <16 KiB budget
+      - name: Build wasm32-unknown-unknown (gift-wasm-client) and enforce <16 KiB budget
         shell: bash
         run: |
           set -euo pipefail
-          cargo build -p gift-client-wasm --target wasm32-unknown-unknown --release --locked
-          wasm_path="target/wasm32-unknown-unknown/release/gift_client_wasm.wasm"
+          cargo build -p gift-client-wasm --target wasm32-unknown-unknown --profile gift-wasm-client --locked
+          wasm_path="target/wasm32-unknown-unknown/gift-wasm-client/gift_client_wasm.wasm"
           test -f "$wasm_path"
           size_bytes=$(wc -c < "$wasm_path")
           echo "gift_client_wasm.wasm size=${size_bytes} bytes (budget < 16384 bytes)"

@@ -1,0 +1,328 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Gift",
+  "scopeName": "source.gift",
+  "fileTypes": [
+    "gift"
+  ],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#forbidden" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#declarations" },
+    { "include": "#keywords" },
+    { "include": "#dot-variant" },
+    { "include": "#operators" },
+    { "include": "#identifiers" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.gift",
+          "match": "///.*$"
+        },
+        {
+          "name": "comment.line.double-slash.gift",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "forbidden": {
+      "patterns": [
+        {
+          "name": "invalid.illegal.block-comment.gift",
+          "match": "/\\*"
+        },
+        {
+          "name": "invalid.illegal.opt-chain.gift",
+          "match": "\\?\\."
+        },
+        {
+          "name": "invalid.illegal.semicolon.gift",
+          "match": ";"
+        },
+        {
+          "name": "invalid.illegal.at-attribute.gift",
+          "match": "@"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.raw.gift",
+          "begin": "\\br(#*)\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.gift" }
+          },
+          "end": "\"\\1",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.gift" }
+          }
+        },
+        {
+          "name": "string.quoted.byte.gift",
+          "begin": "\\bb\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.gift" }
+          },
+          "end": "\"",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.gift" }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.byte.gift",
+              "match": "\\\\([nrt\"\\\\0]|x[0-9a-fA-F]{2})"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.triple.gift",
+          "begin": "\"\"\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.gift" }
+          },
+          "end": "\"\"\"",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.gift" }
+          },
+          "patterns": [
+            { "include": "#string-escapes" },
+            { "include": "#string-interpolation" }
+          ]
+        },
+        {
+          "name": "string.quoted.double.gift",
+          "begin": "\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.gift" }
+          },
+          "end": "\"",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.gift" }
+          },
+          "patterns": [
+            { "include": "#string-escapes" },
+            { "include": "#string-interpolation" }
+          ]
+        }
+      ]
+    },
+    "string-escapes": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.gift",
+          "match": "\\\\([nrt\"\\\\{]|u\\{[0-9a-fA-F]{1,6}\\})"
+        }
+      ]
+    },
+    "string-interpolation": {
+      "name": "meta.interpolation.gift",
+      "begin": "\\{",
+      "beginCaptures": {
+        "0": { "name": "punctuation.section.interpolation.begin.gift" }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": { "name": "punctuation.section.interpolation.end.gift" }
+      },
+      "patterns": [
+        { "include": "#interpolation-braces" },
+        { "include": "$self" }
+      ]
+    },
+    "interpolation-braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        { "include": "#interpolation-braces" },
+        { "include": "$self" }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.gift",
+          "match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*\\b"
+        },
+        {
+          "name": "constant.numeric.binary.gift",
+          "match": "\\b0[bB][01][01_]*\\b"
+        },
+        {
+          "name": "constant.numeric.octal.gift",
+          "match": "\\b0[oO][0-7][0-7_]*\\b"
+        },
+        {
+          "name": "constant.numeric.duration.gift",
+          "match": "\\b[0-9][0-9_]*(?:\\.[0-9][0-9_]*)?(?:ns|us|ms|min|s|h)\\b"
+        },
+        {
+          "name": "constant.numeric.scientific.gift",
+          "match": "\\b[0-9][0-9_]*(?:\\.[0-9][0-9_]*)?[eE][+-]?[0-9][0-9_]*\\b"
+        },
+        {
+          "name": "constant.numeric.unit.gift",
+          "match": "\\b[0-9][0-9_]*(?:\\.[0-9][0-9_]*)?[A-Za-z][A-Za-z0-9_]*\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.gift",
+          "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*\\b"
+        },
+        {
+          "name": "constant.numeric.integer.gift",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+(_?[a-z][a-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "keyword.declaration.function.gift" },
+            "2": { "name": "entity.name.function.gift" }
+          }
+        },
+        {
+          "match": "\\b(type|port|unit)\\s+(_?[A-Z][A-Za-z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "keyword.declaration.type.gift" },
+            "2": { "name": "entity.name.type.gift" }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.declaration.gift",
+          "match": "\\b(type|fn|port|unit|bind)\\b"
+        },
+        {
+          "name": "keyword.control.verification.gift",
+          "match": "\\b(always|keep|never|decide)\\b"
+        },
+        {
+          "name": "keyword.control.gift",
+          "match": "\\b(when|else|check|match|for|break|continue)\\b"
+        },
+        {
+          "name": "keyword.control.contextual.gift",
+          "match": "\\b(in|by|within|round)\\b"
+        },
+        {
+          "name": "constant.language.boolean.gift",
+          "match": "\\b(true|false)\\b"
+        }
+      ]
+    },
+    "dot-variant": {
+      "match": "(\\.)([A-Z][A-Za-z0-9_]*)\\b",
+      "captures": {
+        "1": { "name": "punctuation.accessor.variant.gift" },
+        "2": { "name": "entity.name.type.variant.gift" }
+      }
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.pipeline.gift",
+          "match": "\\|>"
+        },
+        {
+          "name": "keyword.operator.assignment.state.gift",
+          "match": "<-|\\+=|-="
+        },
+        {
+          "name": "punctuation.separator.arrow.gift",
+          "match": "=>|->"
+        },
+        {
+          "name": "keyword.operator.range.gift",
+          "match": "\\.\\.=|\\.\\."
+        },
+        {
+          "name": "keyword.operator.comparison.gift",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.logical.gift",
+          "match": "&&|\\|\\||!"
+        },
+        {
+          "name": "keyword.operator.arithmetic.gift",
+          "match": "\\+|-|\\*|/|%"
+        },
+        {
+          "name": "keyword.operator.propagate.gift",
+          "match": "\\?"
+        },
+        {
+          "name": "keyword.operator.pipe.gift",
+          "match": "\\|"
+        },
+        {
+          "name": "keyword.operator.assignment.gift",
+          "match": "="
+        }
+      ]
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "name": "entity.name.type.private.gift",
+          "match": "\\b_[A-Z][A-Za-z0-9_]*\\b"
+        },
+        {
+          "name": "entity.name.type.gift",
+          "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+        },
+        {
+          "name": "variable.language.wildcard.gift",
+          "match": "\\b_\\b"
+        },
+        {
+          "name": "variable.other.private.gift",
+          "match": "\\b_[a-z][a-z0-9_]*\\b"
+        },
+        {
+          "name": "variable.other.gift",
+          "match": "\\b[a-z][a-z0-9_]*\\b"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.section.braces.gift",
+          "match": "[{}]"
+        },
+        {
+          "name": "punctuation.section.brackets.gift",
+          "match": "[\\[\\]]"
+        },
+        {
+          "name": "punctuation.section.parens.gift",
+          "match": "[()]"
+        },
+        {
+          "name": "punctuation.separator.comma.gift",
+          "match": ","
+        },
+        {
+          "name": "punctuation.separator.colon.gift",
+          "match": ":"
+        },
+        {
+          "name": "punctuation.accessor.dot.gift",
+          "match": "\\."
+        }
+      ]
+    }
+  }
+}

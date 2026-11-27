@@ -462,7 +462,6 @@ pub fn emit_fused_imperative_loop(
 #[must_use]
 pub fn fuse_intermediate_vec_chains_in_rust0(rust_source: &str) -> IterFusionRewriteReport {
     let discovered_copy_types = collect_derived_copy_types(rust_source);
-    let binding_copy_map = collect_binding_copy_elements(rust_source, &discovered_copy_types);
 
     let mut current = rust_source.to_string();
     let mut intermediate_vecs_eliminated = 0usize;
@@ -474,11 +473,16 @@ pub fn fuse_intermediate_vec_chains_in_rust0(rust_source: &str) -> IterFusionRew
     for pass in 0..MAX_FUSION_PASSES {
         passes_executed = pass + 1;
         let code_mask = build_active_code_mask(&current);
+        let module_binding_copy_map =
+            collect_binding_copy_elements(&current, &discovered_copy_types);
+        let fn_scopes =
+            collect_function_binding_scopes(&current, &code_mask, &discovered_copy_types);
         let pass_out = run_single_fusion_pass(
             &current,
             &code_mask,
             &discovered_copy_types,
-            &binding_copy_map,
+            &fn_scopes,
+            &module_binding_copy_map,
         );
 
         intermediate_vecs_eliminated += pass_out.intermediate_vecs_eliminated;
@@ -515,11 +519,31 @@ struct SinglePassOutput {
     sites: Vec<FusionRewriteSite>,
 }
 
+struct FunctionBindingScope {
+    start: usize,
+    end: usize,
+    binding_copy_map: BTreeMap<String, bool>,
+}
+
+fn binding_map_for_pos<'a>(
+    pos: usize,
+    fn_scopes: &'a [FunctionBindingScope],
+    fallback: &'a BTreeMap<String, bool>,
+) -> &'a BTreeMap<String, bool> {
+    for scope in fn_scopes {
+        if pos >= scope.start && pos < scope.end {
+            return &scope.binding_copy_map;
+        }
+    }
+    fallback
+}
+
 fn run_single_fusion_pass(
     src: &str,
     code_mask: &[bool],
     copy_types: &BTreeSet<String>,
-    binding_copy_map: &BTreeMap<String, bool>,
+    fn_scopes: &[FunctionBindingScope],
+    module_binding_copy_map: &BTreeMap<String, bool>,
 ) -> SinglePassOutput {
     let bytes = src.as_bytes();
     let len = bytes.len();
@@ -549,12 +573,13 @@ fn run_single_fusion_pass(
 
             // Pattern 2: .iter().cloned() on verified Copy element collections
             if let Some(end_pos) = match_iter_cloned(src, code_mask, pos) {
+                let scoped_map = binding_map_for_pos(pos, fn_scopes, module_binding_copy_map);
                 let is_copy = receiver_or_suffix_is_copy(
                     src,
                     pos,
                     end_pos,
                     copy_types,
-                    binding_copy_map,
+                    scoped_map,
                 );
                 if is_copy {
                     let line = count_line_number(src, pos);
@@ -760,19 +785,111 @@ fn extract_type_decl_name(line: &str) -> Option<String> {
     None
 }
 
+/// Records a binding's element `Copy` status using a conservative lattice merge:
+/// if a variable name has BOTH a `Copy` and non-`Copy` binding in the same scope,
+/// it is permanently marked non-`Copy` (`false`) so `.iter().cloned()` is never miscompiled.
+fn record_binding_copy(map: &mut BTreeMap<String, bool>, name: String, is_copy: bool) {
+    match map.get_mut(&name) {
+        Some(existing) => {
+            *existing = *existing && is_copy;
+        }
+        None => {
+            map.insert(name, is_copy);
+        }
+    }
+}
+
+/// Partitions `src` into per-function byte ranges (`fn <ident>... { ... }`) and collects
+/// isolated binding element-`Copy` maps for each function so `xs: Vec<i32>` in `fn a`
+/// can never pollute `xs: Vec<String>` in `fn b`.
+fn collect_function_binding_scopes(
+    src: &str,
+    code_mask: &[bool],
+    copy_types: &BTreeSet<String>,
+) -> Vec<FunctionBindingScope> {
+    let bytes = src.as_bytes();
+    let len = bytes.len();
+    let mut scopes = Vec::new();
+    let mut i = 0usize;
+
+    while i + 2 < len {
+        if code_mask[i]
+            && code_mask[i + 1]
+            && bytes[i] == b'f'
+            && bytes[i + 1] == b'n'
+            && (i == 0 || !is_ident_byte(bytes[i - 1]))
+            && bytes[i + 2].is_ascii_whitespace()
+        {
+            let fn_start = i;
+            // Scan forward to the function body's opening `{` (skipping `;` declarations).
+            let mut cur = i + 2;
+            let mut open_brace = None;
+            while cur < len {
+                if code_mask[cur] {
+                    if bytes[cur] == b'{' {
+                        open_brace = Some(cur);
+                        break;
+                    }
+                    if bytes[cur] == b';' {
+                        break;
+                    }
+                }
+                cur += 1;
+            }
+            if let Some(brace_start) = open_brace {
+                let mut depth = 0usize;
+                let mut j = brace_start;
+                let mut close_end = None;
+                while j < len {
+                    if code_mask[j] {
+                        if bytes[j] == b'{' {
+                            depth += 1;
+                        } else if bytes[j] == b'}' {
+                            depth = depth.saturating_sub(1);
+                            if depth == 0 {
+                                close_end = Some(j + 1);
+                                break;
+                            }
+                        }
+                    }
+                    j += 1;
+                }
+                if let Some(fn_end) = close_end {
+                    let fn_slice = &src[fn_start..fn_end];
+                    let binding_copy_map = collect_binding_copy_elements(fn_slice, copy_types);
+                    scopes.push(FunctionBindingScope {
+                        start: fn_start,
+                        end: fn_end,
+                        binding_copy_map,
+                    });
+                    i = fn_end;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+
+    scopes
+}
+
 /// Extracts typed bindings (`name: &[T]`, `name: Vec<T>`, `name: &Vec<T>`, `name: [T; N]`)
 /// and records whether their element type `T` is proven `Copy`.
+///
+/// Uses conservative intersection (`&&`) so any variable name with conflicting `Copy` and
+/// non-`Copy` bindings in the scanned span is marked non-`Copy` (`false`).
 fn collect_binding_copy_elements(
     src: &str,
     copy_types: &BTreeSet<String>,
 ) -> BTreeMap<String, bool> {
     let mut map = BTreeMap::new();
+    let code_mask = build_active_code_mask(src);
     let bytes = src.as_bytes();
     let len = bytes.len();
     let mut idx = 0usize;
 
     while idx < len {
-        if bytes[idx] == b':' {
+        if code_mask[idx] && bytes[idx] == b':' {
             // Skip `::` path separators.
             if (idx > 0 && bytes[idx - 1] == b':') || (idx + 1 < len && bytes[idx + 1] == b':') {
                 idx += 1;
@@ -782,7 +899,7 @@ fn collect_binding_copy_elements(
                 if let Some(ty_str) = extract_type_after_colon(src, idx + 1) {
                     if let Some(elem_ty) = extract_collection_elem_type(&ty_str) {
                         let is_copy = is_known_copy_type(&elem_ty, copy_types);
-                        map.insert(binding_name, is_copy);
+                        record_binding_copy(&mut map, binding_name, is_copy);
                     }
                 }
             }
@@ -791,16 +908,23 @@ fn collect_binding_copy_elements(
     }
 
     // Also inspect `let <ident> = [lit, ...]` / `let <ident> = vec![lit, ...]` bindings.
-    for raw_line in src.lines() {
+    let mut line_start = 0usize;
+    for raw_line in src.split_inclusive('\n') {
         let trimmed = raw_line.trim();
+        let lead = raw_line.len() - raw_line.trim_start().len();
+        let line_code_active = line_start + lead < code_mask.len() && code_mask[line_start + lead];
+        line_start += raw_line.len();
+        if !line_code_active {
+            continue;
+        }
         if let Some(rest) = trimmed.strip_prefix("let ") {
             let rest = rest.strip_prefix("mut ").unwrap_or(rest).trim();
             if let Some(eq_idx) = rest.find('=') {
                 let lhs = rest[..eq_idx].trim();
                 let rhs = rest[eq_idx + 1..].trim();
-                if is_simple_ident(lhs) && !map.contains_key(lhs) {
+                if is_simple_ident(lhs) {
                     if let Some(is_copy) = infer_literal_collection_is_copy(rhs) {
-                        map.insert(lhs.to_string(), is_copy);
+                        record_binding_copy(&mut map, lhs.to_string(), is_copy);
                     }
                 }
             }
@@ -1406,5 +1530,64 @@ pub fn pipeline(xs: &[u64]) -> Vec<u64> {
         let second = fuse_intermediate_vec_chains_in_rust0(&first.rewritten_source);
         assert_eq!(second.total_rewrites(), 0);
         assert_eq!(second.rewritten_source, first.rewritten_source);
+    }
+
+    #[test]
+    fn rewriter_scopes_binding_copy_per_function_without_cross_fn_pollution() {
+        // Test BOTH orderings: non-Copy before Copy, and Copy before non-Copy.
+        let src_non_copy_first = r#"
+pub fn b(xs: Vec<String>) -> Vec<String> {
+    xs.iter().cloned().collect::<Vec<_>>()
+}
+
+pub fn a(xs: Vec<i32>) -> Vec<i32> {
+    xs.iter().cloned().collect::<Vec<_>>()
+}
+"#;
+        let report1 = fuse_intermediate_vec_chains_in_rust0(src_non_copy_first);
+        assert_eq!(report1.cloned_to_copied_rewrites, 1);
+        assert_eq!(report1.preserved_non_copy_clones, 1);
+        assert!(report1
+            .rewritten_source
+            .contains("pub fn b(xs: Vec<String>) -> Vec<String> {\n    xs.iter().cloned().collect::<Vec<_>>()\n}"));
+        assert!(report1
+            .rewritten_source
+            .contains("pub fn a(xs: Vec<i32>) -> Vec<i32> {\n    xs.iter().copied().collect::<Vec<_>>()\n}"));
+
+        let src_copy_first = r#"
+pub fn a(xs: Vec<i32>) -> Vec<i32> {
+    xs.iter().cloned().collect::<Vec<_>>()
+}
+
+pub fn b(xs: Vec<String>) -> Vec<String> {
+    xs.iter().cloned().collect::<Vec<_>>()
+}
+"#;
+        let report2 = fuse_intermediate_vec_chains_in_rust0(src_copy_first);
+        assert_eq!(report2.cloned_to_copied_rewrites, 1);
+        assert_eq!(report2.preserved_non_copy_clones, 1);
+        assert!(report2
+            .rewritten_source
+            .contains("pub fn a(xs: Vec<i32>) -> Vec<i32> {\n    xs.iter().copied().collect::<Vec<_>>()\n}"));
+        assert!(report2
+            .rewritten_source
+            .contains("pub fn b(xs: Vec<String>) -> Vec<String> {\n    xs.iter().cloned().collect::<Vec<_>>()\n}"));
+    }
+
+    #[test]
+    fn rewriter_marks_conflicting_intra_function_shadowed_binding_non_copy() {
+        let src = r#"
+pub fn shadowed(xs: &[i32]) -> Vec<String> {
+    let _ = xs.len();
+    let xs: Vec<String> = Vec::new();
+    xs.iter().cloned().collect::<Vec<_>>()
+}
+"#;
+        let report = fuse_intermediate_vec_chains_in_rust0(src);
+        assert_eq!(report.cloned_to_copied_rewrites, 0);
+        assert_eq!(report.preserved_non_copy_clones, 1);
+        assert!(report
+            .rewritten_source
+            .contains("xs.iter().cloned().collect::<Vec<_>>()"));
     }
 }

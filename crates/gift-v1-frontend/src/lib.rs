@@ -342,6 +342,8 @@ pub mod p1_auto_perf_bug_detector;
 pub mod p1_world_betterment_audit;
 #[path = "workspace/p1_zero_ops_deploy_gen.rs"]
 pub mod p1_zero_ops_deploy_gen;
+#[path = "util/rust_lex.rs"]
+pub mod rust_lex;
 
 pub use ir_core::*;
 pub use pratt_parser::parse;

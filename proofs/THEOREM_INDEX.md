@@ -1,9 +1,9 @@
 <!-- AUTO-GENERATED HEADER & COUNTS by scripts/gen_ssot_projections.py — DO NOT EDIT COUNTS MANUALLY -->
 # Gift 形式化定理与规范追溯索引
 
-> **自动生成统计头（SSOT 投影）**：本索引的模块计数与逐模块定理数由 `python3 scripts/gen_ssot_projections.py` 从 `proofs/lean4/Gift/` 实时自动统计刷新。当前共索引 **64** 个 Lean 4 叶子证明模块、**1714** 条形式化定理/引理（`1714` `theorem` / `0` `lemma`，`sorry` 计数：**0**）。
+> **自动生成统计头（SSOT 投影）**：本索引的模块计数与逐模块定理数由 `python3 scripts/gen_ssot_projections.py` 从 `proofs/lean4/Gift/` 实时自动统计刷新。当前共索引 **65** 个 Lean 4 叶子证明模块、**1741** 条形式化定理/引理（`1741` `theorem` / `0` `lemma`，`sorry` 计数：**0**）。
 
-本索引建立 `proofs/lean4/` 下全部 64 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。其中 `Gift59`–`Gift64` 的主要定理均在无限可行语言设计空间（$\forall L$）上基于形式化不可能性下界与选择性控制（Selective Control）约束证明，主定理不包含有限比较评分表。
+本索引建立 `proofs/lean4/` 下全部 65 个 Lean 4.36.0 证明模块（顶层入口 [`lean4/Gift.lean`](lean4/Gift.lean)，公理审计入口 [`lean4/Audit/AxiomCheck.lean`](lean4/Audit/AxiomCheck.lean)）与七大验证域（Core / Frontend / Semantics / Distributed / Security / Wall2 / Integration）及规范体系（`SPEC-M1` 至 `SPEC-M8`、`SPEC-CONST-00`）之间的一一追溯映射。其中 `Gift59`–`Gift64` 的主要定理均在无限可行语言设计空间（$\forall L$）上基于形式化不可能性下界与选择性控制（Selective Control）约束证明，主定理不包含有限比较评分表。
 
 ## 域分布汇总
 
@@ -15,8 +15,8 @@
 | Distributed | [`Gift/Distributed.lean`](lean4/Gift/Distributed.lean) | 9 | 293 | `SPEC-M4`, `SPEC-M6`, `SPEC-CONST-00` |
 | Security | [`Gift/Security.lean`](lean4/Gift/Security.lean) | 7 | 149 | `SPEC-M2`, `SPEC-M5`, `SPEC-M6` |
 | Wall2 | [`Gift/Wall2.lean`](lean4/Gift/Wall2.lean) | 6 | 180 | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
-| Integration | [`Gift/Integration.lean`](lean4/Gift/Integration.lean) | 8 | 182 | `SPEC-M1..M8`, `SPEC-CONST-00` |
-| **合计** | [`Gift.lean`](lean4/Gift.lean) | **64** | **1714** | **全规范闭环覆盖** |
+| Integration | [`Gift/Integration.lean`](lean4/Gift/Integration.lean) | 9 | 209 | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| **合计** | [`Gift.lean`](lean4/Gift.lean) | **65** | **1741** | **全规范闭环覆盖** |
 
 ## 1. Core（核心演算、所有权与类型论基础，12 模块，332 定理）
 
@@ -104,7 +104,7 @@
 | 54 | [`Gift54_Wall2Rust0AndEvidenceLattice`](lean4/Gift/Wall2/Gift54_Wall2Rust0AndEvidenceLattice.lean) | 20 | Wall 2 `Rust-0` 目标降级与证据格（Evidence Lattice）单调性 | `SPEC-M8`, `SPEC-M6` |
 | 63 | [`Gift63_Hop4_MachineWall2ParetoAndFullChain`](lean4/Gift/Wall2/Gift63_Hop4_MachineWall2ParetoAndFullChain.lean) | 37 | Hop 4 机器执行与 Wall 2 全链（`G-13` 比特级确定性回放、`G-14` Wall 2 证书健全性与 Zone C 防火墙、`G-15` 加权燃料终止与 16 KiB 静态栈上界、`G-16` 基于双墙 TCB 分离下界的全域 $\forall L$ Pareto 最优性 `hop4_g16_pareto_optimal`） | `SPEC-M6`, `SPEC-M8`, `SPEC-CONST-00` |
 
-## 7. Integration（跨特性与端到端全栈融合，8 模块，182 定理）
+## 7. Integration（跨特性与端到端全栈融合，9 模块，209 定理）
 
 | 编号 | 模块名称 | 定理数 | 核心证明对象 | 对应规范 |
 | :---: | :--- | :---: | :--- | :--- |
@@ -116,6 +116,7 @@
 | 58 | [`Gift58_UnifiedV3ClosureAndSoundness`](lean4/Gift/Integration/Gift58_UnifiedV3ClosureAndSoundness.lean) | 38 | `G-18` ADR-071 统一 v3 闭环健全性（`Outcome4` 重试安全、`with_lease` 提前退出线性清理、`Qual` 安全格非干涉、名义货币与 SI 量纲隔离、`while ... decreases` 良基终止性） | `SPEC-M1`, `SPEC-M2`, `SPEC-M5`, `SPEC-M8` |
 | 59 | [`Gift59_ParetoOptimalityFoundations`](lean4/Gift/Integration/Gift59_ParetoOptimalityFoundations.lean) | 24 | `G-20` 多目标 Pareto 偏序理论、选择性控制（Selective Control）约束下的无限可行设计空间全域 Pareto 最优性（`giftOptimal_universal_pareto_optimal`）与无可行支配者定理（`giftOptimal_no_feasible_dominator`） | `SPEC-M1..M8`, `SPEC-CONST-00` |
 | 64 | [`Gift64_Grand16CellAndParetoMasterTheorem`](lean4/Gift/Integration/Gift64_Grand16CellAndParetoMasterTheorem.lean) | 20 | 16 单元四跳全链（`G-01`–`G-16`）+ `G-17`（`Gift48`）+ `G-18`（`Gift58`）+ `G-20`（`Gift59`）全域 Pareto 联合主定理（`all_16_cells_formally_proved`、`all_4_hops_and_global_pareto_optimal`、`grand_16cell_full_chain_and_pareto_master`） | `SPEC-M1..M8`, `SPEC-CONST-00` |
+| 65 | [`Gift65_Rust0SpeedPareto`](lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean) | 27 | `Gift65_Rust0SpeedPareto` 形式化证明模块 | `SPEC-M1..M8` |
 
 ## 8. 16 单元四跳全链与全域 Pareto 主定理追溯表（`G-01`–`G-20`）
 

@@ -2,7 +2,12 @@
 
 ## Supported versions
 
-Gift is currently an active development preview and has not declared a stable release line. Security fixes are applied to the current `main` branch. Older commits, branches, forks, and unreleased interfaces are not maintained as supported versions.
+The `1.0.x-rc` release candidate line (starting with `1.0.0-rc.1`) is the active supported security release line. Security fixes are applied to `1.0.x-rc` and the `main` branch. Earlier pre-release baselines (`< 1.0.0-rc.1`), older commits, branches, forks, and unreleased interfaces are not maintained as supported versions.
+
+| Version | Supported |
+| --- | --- |
+| `1.0.x-rc` (`main`) | Yes |
+| `< 1.0.0-rc.1` (pre-release baselines) | No |
 
 ## Reporting a vulnerability
 

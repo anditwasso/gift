@@ -324,8 +324,7 @@ theorem three_zone_acyclic_isolation :
 /-- Witness of the valid strict isolation chain `ZoneA < ZoneB < ZoneC`. -/
 theorem three_zone_strict_chain :
     ZoneLt .ZoneA .ZoneB ∧ ZoneLt .ZoneB .ZoneC ∧ ZoneLt .ZoneA .ZoneC := by
-  unfold ZoneLt zoneRank
-  omega
+  exact ⟨by decide, by decide, by decide⟩
 
 /-! ## 5. Multi-Objective Runtime Speed Pareto Dominance over the Universal Design Space -/
 

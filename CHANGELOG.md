@@ -6,12 +6,12 @@
 
 ### Planned
 
-- 在具备完整本地 Rust 2024 与 Lean 4.36.0 工具链的发布主机上完成 `v1.0.0-rc1` 全量实机 `cargo test`、`clippy::pedantic`、Wasm `< 16 KiB` 体积门禁与 Lean 4 公理审计复核（清单见 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)）。
+- 在具备完整本地 Rust 2024 与 Lean 4.36.0 工具链的发布主机上完成 `v1.0.0-rc.1` 全量实机 `cargo test`、`clippy::pedantic`、Wasm `< 16 KiB` 体积门禁与 Lean 4 公理审计复核（清单见 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)）。
 - 推进 [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md) 中登记的开放演进项并向 `v1.0.0` 正式版收口。
 
-## [1.0.0-rc1] - 2026-11-27
+## [1.0.0-rc.1] - 2026-11-27
 
-本候选版本标志着 Gift P-1 语言表层、Lean 4 形式化证明库、11-Crate Rust 2024 单主干编译器工作区、21/21 外部生态轮子锁定、50 维正交完备性体系、9 遍终态 Rust-0 代码生成管线与 8 项 CI 静态门禁的全面收敛。
+首个公开候选发布版本（First Public Release Candidate）。本版本标志着 Gift P-1 语言表层、Lean 4 形式化证明库、11-Crate Rust 2024 单主干编译器工作区、21/21 外部生态轮子锁定、50 维正交完备性体系、9 遍终态 Rust-0 代码生成管线与 8 项 CI 静态门禁的全面收敛。
 
 ### Added
 
@@ -39,7 +39,9 @@
     7. [scripts/check_language_completeness_matrix.py](scripts/check_language_completeness_matrix.py)（Gate 7：全语言 10 维机械完备性）；
     8. [scripts/check_50dim_completeness_matrix.py](scripts/check_50dim_completeness_matrix.py)（Gate 8：50 维正交完备性）。
 
-## [2.9.0] - 2026-11-27
+## [0.9.0] - 2026-11-27
+
+公开候选版本发布前的内部单仓收敛基线（Pre-Release Internal Monorepo Consolidation Baseline）。
 
 ### Added
 
@@ -55,6 +57,8 @@
 - **CI 与入口文档收口**：对齐 [.github/workflows/rust-lean-ci.yml](.github/workflows/rust-lean-ci.yml)、[justfile](justfile)、[llms.txt](llms.txt)、[README.md](README.md) 与治理矩阵至 11-Crate 与 `docs/generated` 基线。
 
 ## [0.1.0-preview] - 2026-11-27
+
+早期预发布历史基线（Initial Pre-Release Baseline）。
 
 ### Added
 

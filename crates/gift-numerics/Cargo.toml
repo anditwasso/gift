@@ -1,9 +1,12 @@
 [package]
 name = "gift-numerics"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 description = "Exact fixed-point Decimal<S>, canonical bit-level TotalF64Bits total order, and Z^7 SI dimensional algebra (1:1 aligned with Gift08_TotalF64OrderAndDecimalDim.lean)"
-license = "Apache-2.0 OR MIT"
 
 [dependencies]
 rust_decimal = { workspace = true, optional = true }

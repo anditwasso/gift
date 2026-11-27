@@ -1,43 +1,47 @@
-module tests.adversarial_negatives;
-
-// INTENTIONALLY INVALID GIFT v1.0 NEGATIVE DIAGNOSTIC FIXTURE
+// EXPECT-ERROR: E-TYP-NON-EXHAUSTIVE-MATCH
+// EXPECT-ERROR: E-EFF-CORE-M0-IMPURE
+//
+// INTENTIONALLY INVALID GIFT P-1 22-KEYWORD NEGATIVE DIAGNOSTIC FIXTURE
 //
 // Exercises multiple proof/static-checker rejections in one file:
-//   1. Non-exhaustive `match` on `OrderPhase` (omits `OrderPhase.Settled`).
-//   2. Pure effect violation (`E-EFF-PURE-VIOLATION`): pure `fn` performing `Audit.log(...)`.
-//   3. Pure effect violation (`E-EFF-PURE-VIOLATION`): pure `main()` calling `with Audit` fn.
+//   1. Non-exhaustive `match` on `OrderPhase` (omits `.Settled`).
+//   2. Pure effect violation (`E-EFF-CORE-M0-IMPURE`): pure `fn` calling `Audit.log(...)`.
+//   3. Pure effect violation (`E-EFF-CORE-M0-IMPURE`): pure `main()` calling `! Audit` fn.
 //
 // Lexer-level `@` rejection (`E-SYN-NO-AT-ATTR`):
 //   Uncommenting the line below triggers immediate lexer failure before parsing:
 //   @inline
 
-type OrderPhase = Created | Authorized | Settled;
+type OrderPhase =
+  | Created
+  | Authorized
+  | Settled
 
-effect Audit {
-    fn log(code: Int) -> Int;
+port Audit {
+  fn log(code: Int) -> Int
 }
 
-// NEGATIVE CASE 1: Non-exhaustive match (missing `OrderPhase.Settled` arm).
+// NEGATIVE CASE 1: Non-exhaustive match (missing `.Settled` arm).
 fn missing_settled_arm(phase: OrderPhase) -> Int {
-    return match phase {
-        OrderPhase.Created => 1,
-        OrderPhase.Authorized => 2,
-    };
+  match phase {
+    .Created => 1
+    .Authorized => 2
+  }
 }
 
-// NEGATIVE CASE 2: Pure function directly performing undeclared `Audit.log`.
+// NEGATIVE CASE 2: Pure function directly invoking undeclared `Audit.log`.
 fn pure_audit_leak(code: Int) -> Int {
-    return perform Audit.log(code);
+  Audit.log(code)
 }
 
-fn effectful_sink(code: Int) -> Int with Audit {
-    return perform Audit.log(code);
+fn effectful_sink(code: Int) -> Int ! Audit {
+  Audit.log(code)
 }
 
-// NEGATIVE CASE 3: Pure `main` calling effectful `effectful_sink` without `with Audit`.
+// NEGATIVE CASE 3: Pure `main` calling effectful `effectful_sink` without `! Audit`.
 fn main() -> Int {
-    let a = missing_settled_arm(OrderPhase.Settled);
-    let b = pure_audit_leak(401);
-    let c = effectful_sink(403);
-    return a +? b +? c;
+  bind a = missing_settled_arm(.Settled)
+  bind b = pure_audit_leak(401)
+  bind c = effectful_sink(403)
+  a + b + c
 }

@@ -1,5 +1,7 @@
-// 负例：`1d`（天）不是 v2.4 的时长单位，词法层直接拒绝。
-decide main() -> Int {
-    bind bad = 1d
-    bad
+// EXPECT-ERROR: E-LIT-DURATION-NO-DAYS
+// 负例：`1d`（天）不是精确 SI/时钟时长单位（仅允许 ns|us|ms|s|min|h），词法层直接拒绝。
+
+fn main() -> Int {
+  bind bad = 1d
+  bad
 }

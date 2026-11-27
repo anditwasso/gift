@@ -5,8 +5,8 @@ Zero external dependencies (Python 3.8+ standard library only).
 Never invokes cargo, rustc, lean, or lake.
 
 Verifies four mechanical gates across the Gift monorepo:
-  1. Lean 4 64-Module Suite & Zero-Escape Audit:
-     All 64 leaf modules (`Gift01`..`Gift64`) exist under `proofs/lean4/Gift/`
+  1. Lean 4 65-Module Suite & Zero-Escape Audit:
+     All 65 leaf modules (`Gift01`..`Gift65`) exist under `proofs/lean4/Gift/`
      with sorry=0 (including `sorryAx`), axiom=0, admit=0, partial=0, and
      broken_imports=0 (skipping `--`, single-line `/-! ... -/`, and nested
      `/- ... -/` comments plus string/char literals).
@@ -51,7 +51,7 @@ Verifies four mechanical gates across the Gift monorepo:
      - Root `llms.txt` exists, is non-empty, and has `<= 450` whitespace-delimited
        words (strict EB-1 contract).
      - `docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md` maps all 20 goals
-       (`G-01`..`G-20`) to `Gift01..Gift64`, all 8 global objectives
+       (`G-01`..`G-20`) to `Gift01..Gift65`, all 8 global objectives
        (`O1`..`O8`), Selective Control, all 5 Impossibility Laws, and all 3
        Edge Boundaries (`EB-1`, `EB-2`, `EB-3`).
 
@@ -73,7 +73,7 @@ from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 # Constants & Canonical Requirements
 # ---------------------------------------------------------------------------
 
-EXPECTED_LEAF_RANGE = range(1, 65)   # Gift01..Gift64
+EXPECTED_LEAF_RANGE = range(1, 66)   # Gift01..Gift65
 PARETO_MODULE_RANGE = range(59, 65)  # Gift59..Gift64
 EXPECTED_GOALS: Tuple[str, ...] = tuple(f"G-{i:02d}" for i in range(1, 21))
 
@@ -403,7 +403,7 @@ def extract_lean_declarations(
 
 
 # ---------------------------------------------------------------------------
-# Gate 1: All 64 Lean 4 Leaf Modules, Zero Forbidden Constructs & Imports
+# Gate 1: All 65 Lean 4 Leaf Modules, Zero Forbidden Constructs & Imports
 # ---------------------------------------------------------------------------
 
 def check_gate1_lean_modules(repo_root: Path) -> GateResult:
@@ -414,7 +414,7 @@ def check_gate1_lean_modules(repo_root: Path) -> GateResult:
     if not gift_dir.is_dir():
         return GateResult(
             gate_id=1,
-            name="Lean 4 64-Module Suite & Zero-Escape Audit",
+            name="Lean 4 65-Module Suite & Zero-Escape Audit",
             passed=False,
             summary=f"Proof directory missing: {LEAN_GIFT_REL.as_posix()}",
             violations=[f"Missing directory: {LEAN_GIFT_REL.as_posix()}"],
@@ -482,14 +482,14 @@ def check_gate1_lean_modules(repo_root: Path) -> GateResult:
     found_leaf_count = sum(1 for n in EXPECTED_LEAF_RANGE if n in leaf_by_num)
     passed = len(violations) == 0
     summary = (
-        f"{found_leaf_count}/64 leaf modules found; "
+        f"{found_leaf_count}/65 leaf modules found; "
         f"sorry={counts['sorry']}, axiom={counts['axiom']}, "
         f"admit={counts['admit']}, partial={counts['partial']}, "
         f"broken_imports={counts['broken_imports']}/{counts['checked_imports']}"
     )
     return GateResult(
         gate_id=1,
-        name="Lean 4 64-Module Suite & Zero-Escape Audit",
+        name="Lean 4 65-Module Suite & Zero-Escape Audit",
         passed=passed,
         summary=summary,
         details={
@@ -1111,7 +1111,7 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
     body_text = strip_yaml_frontmatter(raw_text)
     lines = raw_text.splitlines()
 
-    # 1. Verify all 20 goals (G-01..G-20) are mapped to Gift01..Gift64 in the table.
+    # 1. Verify all 20 goals (G-01..G-20) are mapped to Gift01..Gift65 in the table.
     goal_to_modules: Dict[str, List[str]] = {}
     for line in lines:
         m = RE_GOAL_ROW.match(line)
@@ -1146,7 +1146,7 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
                     out_of_range_refs.append(f"{goal_id}->{mod}")
                     violations.append(
                         f"Goal `{goal_id}` references out-of-range module `{mod}` "
-                        f"(expected Gift01..Gift64)"
+                        f"(expected Gift01..Gift65)"
                     )
 
     # 2. Verify all 8 global objectives (O1..O8) are mapped in the document body.
@@ -1246,7 +1246,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Pure-Python static verification gate for the Gift 16-Cell Proof Matrix "
-            "(Gift01..Gift64), Universal forall-L Pareto Frontier, and P-1 Zero-Overload "
+            "(Gift01..Gift65), Universal forall-L Pareto Frontier, and P-1 Zero-Overload "
             "22-Keyword Self-Hosting Knee Grammar."
         )
     )

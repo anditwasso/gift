@@ -7,7 +7,7 @@
   - **Rust 代码质量可判定性与算法边界**：[`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md)
   - **终态 Rust-0 代码生成标准与 9 遍管线**：[`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./RUST0_MASTERPIECE_CODEGEN_STANDARD.md)
   - **全语言 50 维机械完备性全景矩阵**：[`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md)
-  - **运行速度一等 Pareto Lean 4 形式化定理**：[`Rust0SpeedPareto.lean`](../../proofs/lean4/Gift/Rust0SpeedPareto.lean)
+  - **运行速度一等 Pareto Lean 4 形式化定理**：[`Gift65_Rust0SpeedPareto.lean`](../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean)
   - **单一装配根与零漂移投影规范**：[`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](./SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md)
   - **编译器复杂度、架构标准与 Wall 2 宪法**：[`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md) · [`ARCHITECTURE_STANDARD.md`](./ARCHITECTURE_STANDARD.md) · [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](../spec/RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
   - **核心实现承载源码**：[`p1_rust0_lifetime_elision.rs`](../../crates/gift-v1-frontend/src/codegen/p1_rust0_lifetime_elision.rs) · [`p1_runtime_speed_model.rs`](../../crates/gift-v1-frontend/src/spine/p1_runtime_speed_model.rs) · [`p1_rust0_simd_autovec.rs`](../../crates/gift-v1-frontend/src/codegen/p1_rust0_simd_autovec.rs) · [`p1_inline_l1i_budget.rs`](../../crates/gift-v1-frontend/src/spine/p1_inline_l1i_budget.rs) · [`p1_abi_register_opt.rs`](../../crates/gift-v1-frontend/src/spine/p1_abi_register_opt.rs) · [`p1_rust0_arena_lowering.rs`](../../crates/gift-v1-frontend/src/codegen/p1_rust0_arena_lowering.rs) · [`p1_rust0_workspace_emitter.rs`](../../crates/gift-v1-frontend/src/codegen/p1_rust0_workspace_emitter.rs) · [`p1_cross_crate_lto_plan.rs`](../../crates/gift-v1-frontend/src/workspace/p1_cross_crate_lto_plan.rs)
@@ -62,9 +62,9 @@
 - **可形式化证成的静态一等前沿（Tier 1）**：通过 Lean 4 机检定理与确定性编译期整数代价模型，保证每一项优化遍严格满足语义等价、内存安全以及可组合代价单调非增；
 - **面向开放硬件微架构的动态实测闭环（Tier 2）**：通过两段 PGO/BOLT 真实硬件采样（[`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md) 维度 `#28`）与三路逐比特差分预言机（维度 `#45`）持续校验真实 CPU 流水线收益与零误编译。
 
-### 2.2 Lean 4 机检定理体系（`Rust0SpeedPareto.lean`）
+### 2.2 Lean 4 机检定理体系（`Gift65_Rust0SpeedPareto.lean`）
 
-运行速度一等 Pareto 理论的形式化底座定义于 [`proofs/lean4/Gift/Rust0SpeedPareto.lean`](../../proofs/lean4/Gift/Rust0SpeedPareto.lean)（严格遵循零 `sorry`、零自定义 `axiom` 与 `autoImplicit = false` 核验纪律）。该模块通过四组核心定理将安全、语义等价、内存布局、E-Graph 提取、三区无环隔离与四维速度 Pareto 前沿统一至单一总定理 `rust0_speed_pareto_master`：
+运行速度一等 Pareto 理论的形式化底座定义于 [`proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean`](../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean)（严格遵循零 `sorry`、零自定义 `axiom` 与 `autoImplicit = false` 核验纪律）。该模块通过四组核心定理将安全、语义等价、内存布局、E-Graph 提取、三区无环隔离与四维速度 Pareto 前沿统一至单一总定理 `rust0_speed_pareto_master`：
 
 1. **证明驱动擦除的语义等价与速度严格支配（`proof_erasure_semantic_eq_and_speed_dominance`、`proof_erasure_loop_speedup`）**：
    对受检算术与经 Wall 2 区间证明擦除后的无分支算术分别建模 `evalAdd` 与周期代价 `cycleCost`，机械证明当静态边界 $a + b < M$ 成立时，擦除后算术与受检形态求值结果**严格相等**，且单次与 $n$ 步循环（$n > 0$）执行周期代价严格降低。
@@ -79,7 +79,7 @@
 
 ### 2.3 五大运行速度引擎与量化代价模型协同矩阵
 
-在编译器实现层，[`Rust0SpeedPareto.lean`](../../proofs/lean4/Gift/Rust0SpeedPareto.lean) 的形式化规约由以下五个正交模块共同落地，与 [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./RUST0_MASTERPIECE_CODEGEN_STANDARD.md) 的 9 遍基础管线无缝衔接：
+在编译器实现层，[`Gift65_Rust0SpeedPareto.lean`](../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean) 的形式化规约由以下五个正交模块共同落地，与 [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./RUST0_MASTERPIECE_CODEGEN_STANDARD.md) 的 9 遍基础管线无缝衔接：
 
 | 模块标识 | 核心优化维度 | 量化代价模型与物理硬件锚点 | `#![forbid(unsafe_code)]` 安全落地方案 | 预期微架构收益与护栏 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -98,7 +98,7 @@
 
 ### 3.1 三区严格单向无环依赖拓扑（Strict Acyclic 3-Zone DAG）
 
-当 Gift 工程编译为可独立交付或长期演进的 Rust 2024 代码库时，编译器 **MUST NOT** 将业务逻辑、工作流编排与外部宿主胶水混杂于单一平铺 Crate，而 **MUST** 强制组织为严格单向无环的三区 Cargo Workspace（该无环性由 [`Rust0SpeedPareto.lean`](../../proofs/lean4/Gift/Rust0SpeedPareto.lean) 中的 `three_zone_acyclic_isolation` 与 `zonePath_acyclic` 机械证成）：
+当 Gift 工程编译为可独立交付或长期演进的 Rust 2024 代码库时，编译器 **MUST NOT** 将业务逻辑、工作流编排与外部宿主胶水混杂于单一平铺 Crate，而 **MUST** 强制组织为严格单向无环的三区 Cargo Workspace（该无环性由 [`Gift65_Rust0SpeedPareto.lean`](../../proofs/lean4/Gift/Integration/Gift65_Rust0SpeedPareto.lean) 中的 `three_zone_acyclic_isolation` 与 `zonePath_acyclic` 机械证成）：
 
 ```text
 +-------------------------------------------------------------------------+
@@ -179,5 +179,5 @@ cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -W clippy::pedantic -D warnings
 
 # 3. 在具备 Lean 4 工具链的本地主机核验运行速度 Pareto 定理零 sorry 编译
-lake build Gift.Rust0SpeedPareto
+lake build Gift.Integration.Gift65_Rust0SpeedPareto
 ```

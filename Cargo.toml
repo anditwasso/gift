@@ -27,6 +27,17 @@ default-members = [
     "crates/gift-verifier",
 ]
 
+[workspace.package]
+version = "1.0.0-rc.1"
+edition = "2024"
+rust-version = "1.85"
+license = "MPL-2.0"
+repository = "https://github.com/gift-lang/gift"
+homepage = "https://github.com/gift-lang/gift"
+readme = "README.md"
+keywords = ["compiler", "formal-verification", "rust", "language", "smt"]
+categories = ["compilers", "development-tools"]
+
 # ==== Anti-NIH 世界最优 Rust 轮子工作区依赖锁定 ====
 # 集中管理全仓 SOTA 外部依赖版本与默认 feature 边界，各子 crate 按需通过 `*.workspace = true` 显式引入。
 [workspace.dependencies]

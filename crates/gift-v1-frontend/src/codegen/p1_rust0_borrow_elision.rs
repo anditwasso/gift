@@ -1341,18 +1341,41 @@ struct ByteEdit {
     replacement: String,
 }
 
-/// Runs the Wave Omega-Rust Track 1 zero-copy borrow elision and redundant `.clone()`
-/// removal pass over an emitted Rust-0 source module:
-/// - Rewrites read-only `String` -> `&str` and `Vec<T>` -> `&[T]` function signatures
-///   (skipping `main` and `impl Trait for Type` methods so trait conformance is preserved);
+/// Runs the safe-by-default Wave Omega-Rust Track 1 redundant `.clone()` elision pass
+/// over an emitted Rust-0 source module:
+/// - Never rewrites function parameter signatures (preventing `E0308` call-site mismatches
+///   for both internal and external callers); use [`optimize_module_signatures_with_callsites`]
+///   when opt-in signature rewriting is explicitly desired;
 /// - Tracks `Copy` parameters kept by value with zero pointer indirection;
-/// - Elides redundant `.clone()` calls on `Copy` expressions and read-only method chains,
+/// - Elides redundant `.clone()` calls on proven `Copy` expressions and read-only method chains,
 ///   comparisons, and shared borrows;
 /// - Never modifies comments (`//...`, `/*...*/`) or string/raw-string/char literals.
 #[must_use]
 pub fn elide_redundant_clones_in_rust0(
     rust_source: &str,
     copy_types: &BTreeSet<String>,
+) -> BorrowElisionReport {
+    elide_clones_and_optionally_rewrite_signatures(rust_source, copy_types, false)
+}
+
+/// Explicit opt-in signature optimizer + `.clone()` elision pass.
+///
+/// Rewrites read-only `String` -> `&str` and `Vec<T>` -> `&[T]` parameter signatures ONLY
+/// for functions that are neither `main`, nor inside `impl Trait for Type`, nor called
+/// internally anywhere in the same module (guaranteeing zero internal `E0308` call-site
+/// mismatches), while also eliding redundant `.clone()` calls.
+#[must_use]
+pub fn optimize_module_signatures_with_callsites(
+    rust_source: &str,
+    copy_types: &BTreeSet<String>,
+) -> BorrowElisionReport {
+    elide_clones_and_optionally_rewrite_signatures(rust_source, copy_types, true)
+}
+
+fn elide_clones_and_optionally_rewrite_signatures(
+    rust_source: &str,
+    copy_types: &BTreeSet<String>,
+    rewrite_signatures: bool,
 ) -> BorrowElisionReport {
     let tokens = tokenize_code(rust_source);
     let mut edits: Vec<ByteEdit> = Vec::new();
@@ -1364,6 +1387,12 @@ pub fn elide_redundant_clones_in_rust0(
 
     // Identify `impl <Trait> for <Type> { ... }` byte ranges so we never alter trait-impl signatures.
     let trait_impl_ranges = find_trait_impl_ranges(&tokens);
+    // Collect all function names that have at least one internal call site in this module.
+    let internal_called_fns = if rewrite_signatures {
+        collect_internal_called_functions(&tokens)
+    } else {
+        BTreeSet::new()
+    };
 
     let len = tokens.len();
     let mut i = 0usize;
@@ -1433,8 +1462,13 @@ pub fn elide_redundant_clones_in_rust0(
                 continue;
             }
 
-            // Rewrite read-only `String` -> `&str` and `Vec<T>` -> `&[T]` on non-trait, non-main fns.
-            if in_trait_impl || fn_name == "main" {
+            // Safe-by-default: only rewrite signatures when explicitly opted in AND the
+            // function has no internal call sites in the same module (avoiding E0308).
+            if !rewrite_signatures
+                || in_trait_impl
+                || fn_name == "main"
+                || internal_called_fns.contains(fn_name)
+            {
                 continue;
             }
             let is_slice_or_str_candidate =
@@ -1690,6 +1724,30 @@ fn find_matching_delim(
     None
 }
 
+fn collect_internal_called_functions(tokens: &[CodeToken<'_>]) -> BTreeSet<String> {
+    let mut called = BTreeSet::new();
+    let len = tokens.len();
+    let mut i = 0usize;
+    while i < len {
+        if tokens[i].kind == TokenKind::Ident {
+            let is_fn_decl = i > 0 && tokens[i - 1].kind == TokenKind::Ident && tokens[i - 1].text == "fn";
+            if !is_fn_decl && i + 1 < len {
+                let next = tokens[i + 1].text;
+                if next == "(" {
+                    called.insert(tokens[i].text.to_string());
+                } else if next == "::" && i + 2 < len && tokens[i + 2].text == "<" {
+                    let after_turbo = skip_balanced(tokens, i + 2, "<", ">");
+                    if after_turbo < len && tokens[after_turbo].text == "(" {
+                        called.insert(tokens[i].text.to_string());
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    called
+}
+
 fn collect_local_copy_bindings(
     body_tokens: &[CodeToken<'_>],
     copy_types: &BTreeSet<String>,
@@ -1697,27 +1755,33 @@ fn collect_local_copy_bindings(
 ) {
     let len = body_tokens.len();
     let mut i = 0usize;
-    while i + 3 < len {
+    while i + 2 < len {
         if body_tokens[i].kind == TokenKind::Ident && body_tokens[i].text == "let" {
             let mut name_idx = i + 1;
             if name_idx < len && body_tokens[name_idx].text == "mut" {
                 name_idx += 1;
             }
-            if name_idx + 2 < len
-                && body_tokens[name_idx].kind == TokenKind::Ident
-                && body_tokens[name_idx + 1].text == ":"
-            {
-                let mut ty_end = name_idx + 2;
-                let mut ty_str = String::new();
-                while ty_end < len
-                    && body_tokens[ty_end].text != "="
-                    && body_tokens[ty_end].text != ";"
-                {
-                    ty_str.push_str(body_tokens[ty_end].text);
-                    ty_end += 1;
-                }
-                if is_copy_type(&ty_str, copy_types) {
-                    copy_idents.insert(body_tokens[name_idx].text.to_string());
+            if name_idx < len && body_tokens[name_idx].kind == TokenKind::Ident {
+                let ident_name = body_tokens[name_idx].text;
+                if name_idx + 2 < len && body_tokens[name_idx + 1].text == ":" {
+                    let mut ty_end = name_idx + 2;
+                    let mut ty_str = String::new();
+                    while ty_end < len
+                        && body_tokens[ty_end].text != "="
+                        && body_tokens[ty_end].text != ";"
+                    {
+                        ty_str.push_str(body_tokens[ty_end].text);
+                        ty_end += 1;
+                    }
+                    if is_copy_type(&ty_str, copy_types) {
+                        copy_idents.insert(ident_name.to_string());
+                    } else {
+                        // Shadowing an earlier Copy param/binding with a non-Copy type.
+                        copy_idents.remove(ident_name);
+                    }
+                } else {
+                    // Unannotated `let x = ...` may shadow an earlier Copy binding with a non-Copy type.
+                    copy_idents.remove(ident_name);
                 }
             }
         }
@@ -1975,19 +2039,28 @@ pub fn summarize(name: String, scores: Vec<i64>, id: OrderId, limit: usize) -> u
     }
 }
 "#;
-        let report = elide_redundant_clones_in_rust0(src, &copy);
-        assert_eq!(report.signatures_optimized, 2);
-        assert_eq!(report.clones_elided, 4);
-        assert_eq!(report.copy_params_kept_by_value, 2);
-        assert_eq!(report.per_function_clones_elided.get("summarize"), Some(&4));
-        assert!(report
+        // Default pass is safe-by-default: elides redundant clones without altering signatures.
+        let safe_report = elide_redundant_clones_in_rust0(src, &copy);
+        assert_eq!(safe_report.signatures_optimized, 0);
+        assert_eq!(safe_report.clones_elided, 4);
+        assert_eq!(safe_report.copy_params_kept_by_value, 2);
+        assert_eq!(safe_report.per_function_clones_elided.get("summarize"), Some(&4));
+        assert!(safe_report
             .optimized_source
-            .contains("pub fn summarize(name: &str, scores: &[i64], id: OrderId, limit: usize)"));
-        assert!(report.optimized_source.contains("let a = id;"));
-        assert!(report.optimized_source.contains("let b = limit;"));
-        assert!(report
+            .contains("pub fn summarize(name: String, scores: Vec<i64>, id: OrderId, limit: usize)"));
+        assert!(safe_report.optimized_source.contains("let a = id;"));
+        assert!(safe_report.optimized_source.contains("let b = limit;"));
+        assert!(safe_report
             .optimized_source
             .contains("let len = name.len() + scores.len();"));
+
+        // Explicit opt-in rewrites uncalled function signatures safely.
+        let opt_report = optimize_module_signatures_with_callsites(src, &copy);
+        assert_eq!(opt_report.signatures_optimized, 2);
+        assert_eq!(opt_report.clones_elided, 4);
+        assert!(opt_report
+            .optimized_source
+            .contains("pub fn summarize(name: &str, scores: &[i64], id: OrderId, limit: usize)"));
     }
 
     #[test]
@@ -2008,7 +2081,7 @@ pub fn describe(label: String, count: i64) -> usize {
 }
 "#;
         let report = elide_redundant_clones_in_rust0(src, &copy);
-        assert_eq!(report.signatures_optimized, 1);
+        assert_eq!(report.signatures_optimized, 0);
         assert_eq!(report.clones_elided, 2);
         assert!(report
             .optimized_source
@@ -2024,8 +2097,42 @@ pub fn describe(label: String, count: i64) -> usize {
             .contains("r#\"pub fn inner(s: String) { s.clone().len() }\"#"));
         assert!(report
             .optimized_source
-            .contains("pub fn describe(label: &str, count: i64) -> usize"));
+            .contains("pub fn describe(label: String, count: i64) -> usize"));
         assert!(report.optimized_source.contains("let c = count;"));
+
+        let opt_report = optimize_module_signatures_with_callsites(src, &copy);
+        assert_eq!(opt_report.signatures_optimized, 1);
+        assert!(opt_report
+            .optimized_source
+            .contains("pub fn describe(label: &str, count: i64) -> usize"));
+    }
+
+    #[test]
+    fn test_never_rewrites_signatures_with_internal_callsites() {
+        let copy = sample_copy_types();
+        let src = r#"
+fn helper(label: String, items: Vec<i64>) -> usize {
+    label.len() + items.len()
+}
+
+pub fn entry(label: String, items: Vec<i64>) -> usize {
+    helper(label, items)
+}
+"#;
+        let safe_report = elide_redundant_clones_in_rust0(src, &copy);
+        assert_eq!(safe_report.signatures_optimized, 0);
+        assert!(safe_report
+            .optimized_source
+            .contains("fn helper(label: String, items: Vec<i64>) -> usize"));
+
+        let opt_report = optimize_module_signatures_with_callsites(src, &copy);
+        assert_eq!(opt_report.signatures_optimized, 0);
+        assert!(opt_report
+            .optimized_source
+            .contains("fn helper(label: String, items: Vec<i64>) -> usize"));
+        assert!(opt_report
+            .optimized_source
+            .contains("pub fn entry(label: String, items: Vec<i64>) -> usize"));
     }
 
     #[test]

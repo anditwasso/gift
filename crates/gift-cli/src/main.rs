@@ -63,6 +63,34 @@ COMMANDS:
     bitwidth <file.gift>                        Synthesize N-ary tight Rust bitwidths & compile live with rustc
     pareto                                      Run proof-level Pareto dominance checks
     lsp                                         Start JSON-RPC 2.0 stdio Language Server
+    migrate <file.gift>                         Check P-1 canonical surface & emit single-brace formatted source
+    smt-verify [<q.smt2>] [--alethe <p>] [--solver z3|cvc5] [--json]
+                                                Run SMT/Alethe-to-GFC1 Wall 2 certificate verification
+    pkg-resolve [<gift.lock>] [--pkg-dir <d>] [--json]
+                                                Verify gift.lock v2, PubGrub resolution & Zero-RCE sandbox
+    dst-1000 [--seeds <N>] [--steps <M>] [--nodes <K>] [--json]
+                                                Run 1000-seed deterministic fault-injection harness
+    eval-50 [<manifest.json>] [--json]          Validate 50-task Gift-Eval-50 benchmark manifest
+    p1-canonical <file.gift> | --inline <src> [--json]
+                                                Check source via canonical P-1 frontend with diagnostics
+    compose-root [<gift.toml>] [--profile <p>] [--out <dir>] [--json]
+                                                Validate gift.toml & emit .gift-build Cargo.toml + host_bind.rs
+    emit-targets <file.gift> [--out <dir>] [--json]
+                                                Emit #![no_std], Wasm .wit & TS/Py/Go SDKs in one pass
+    replay <trace.gftrec01.json> [--seek <N>] [--until-fault] [--json]
+                                                Deterministically rewind & replay GFTREC01 production trace
+    p1-atlas <file.gift> [--out <dir>] [--json] Project P-1 source into 24 engineering diagrams & HTML Atlas
+    lift --from <rust|sql|openapi|proto> [--module <name>] <file>
+                                                Lift legacy Rust/SQL/OpenAPI/Protobuf to Gift skeleton
+    dev-fast [--os <linux|macos|windows>] [--target <triple>]
+                                                Emit <50ms Cranelift + fast-linker Cargo dev config
+    test-doc <file.gift|file.md>                Extract executable doc-test blocks from Gift/Markdown
+    fix-edition --from <2026|2029> --to <2029|2032> <file.gift>
+                                                Run lossless CST multi-edition source migration
+    ai-skeleton [--max-tokens <N>] <file.gift>  Emit token-bounded AI symbol & contract skeleton
+    mutation-gate                               Emit & evaluate TCB targeted mutation testing policy
+    eject-workspace [--name <project>] [--effect <name>]... [--out <dir>]
+                                                Emit zero-vendor-lock-in 3-zone Rust 2024 Cargo workspace
 
 FLAGS:
     -V, --version                               Print version information and exit
@@ -120,12 +148,22 @@ fn dispatch(args: &[String]) -> ExitCode {
         "pareto" => handle_pareto(&args[1..]),
         "lsp" => handle_lsp(&args[1..]),
         "migrate" => handle_migrate(&args[1..]),
+        "smt-verify" => ExitCode::from(gift_cli::wave_qr_cmds::cmd_smt_verify(&args[1..]) as u8),
+        "pkg-resolve" => ExitCode::from(gift_cli::wave_qr_cmds::cmd_pkg_resolve(&args[1..]) as u8),
+        "dst-1000" => ExitCode::from(gift_cli::wave_qr_cmds::cmd_dst_1000(&args[1..]) as u8),
+        "eval-50" => ExitCode::from(gift_cli::wave_qr_cmds::cmd_eval_50(&args[1..]) as u8),
+        "p1-canonical" => ExitCode::from(gift_cli::wave_qr_cmds::cmd_p1_canonical(&args[1..]) as u8),
+        "compose-root" => ExitCode::from(gift_cli::wave_v_cmds::cmd_compose_root(&args[1..]) as u8),
+        "emit-targets" => ExitCode::from(gift_cli::wave_v_cmds::cmd_emit_targets(&args[1..]) as u8),
+        "replay" => ExitCode::from(gift_cli::wave_v_cmds::cmd_replay(&args[1..]) as u8),
+        "p1-atlas" => ExitCode::from(gift_cli::wave_v_cmds::cmd_p1_atlas(&args[1..]) as u8),
         "lift" => ExitCode::from(gift_cli::wave_z_cmds::cmd_lift(&args[1..]) as u8),
         "dev-fast" => ExitCode::from(gift_cli::wave_z_cmds::cmd_dev_fast(&args[1..]) as u8),
         "test-doc" => ExitCode::from(gift_cli::wave_z_cmds::cmd_test_doc(&args[1..]) as u8),
         "fix-edition" => ExitCode::from(gift_cli::wave_z_cmds::cmd_fix_edition(&args[1..]) as u8),
         "ai-skeleton" => ExitCode::from(gift_cli::wave_z_cmds::cmd_ai_skeleton(&args[1..]) as u8),
         "mutation-gate" => ExitCode::from(gift_cli::wave_z_cmds::cmd_mutation_gate(&args[1..]) as u8),
+        "eject-workspace" => ExitCode::from(gift_cli::wave_z_cmds::cmd_eject_workspace(&args[1..]) as u8),
         other => {
             write_stderr_line(&format!("error: unknown command `{other}`\n\n{HELP_TEXT}"));
             ExitCode::from(2)

@@ -2,6 +2,8 @@ cff-version: 1.2.0
 message: "If you use Gift in academic, industrial, or technical work, please cite it using the metadata below."
 type: software
 title: "Gift"
+version: "1.0.0-rc.1"
+date-released: "2026-11-27"
 abstract: "Gift is a Rust 2024 and Lean 4 monorepo providing a formally grounded compiler toolchain, runtime, and mechanized specification suite. Source code is licensed under MPL-2.0; documentation and specifications are licensed under CC-BY-4.0."
 authors:
   - family-names: "Yang"
