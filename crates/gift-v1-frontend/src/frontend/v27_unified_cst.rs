@@ -482,9 +482,20 @@ pub fn parse(tokens: &[Token]) -> CstProgram {
 }
 
 
+/// 最大递归解析深度上限，防止恶意深层嵌套触发栈溢出 DoS。
+pub const MAX_PARSE_DEPTH: usize = 128;
+
+/// 空 Token 切片时的安全兜底 EOF Token，彻底消除 `peek()` panic。
+static SYNTHETIC_EOF_TOKEN: Token = Token {
+    kind: TokenKind::Eof,
+    lexeme: String::new(),
+    span: Span::new(0, 0, 1, 1),
+};
+
 struct Parser<'a> {
     tokens: &'a [Token],
     pos: usize,
+    depth: usize,
     loop_depth: u32,
     in_header_expr: bool,
     diagnostics: Vec<ParseDiagnostic>,
@@ -496,6 +507,7 @@ impl<'a> Parser<'a> {
         Self {
             tokens,
             pos: 0,
+            depth: 0,
             loop_depth: 0,
             in_header_expr: false,
             diagnostics: Vec::new(),
@@ -503,11 +515,32 @@ impl<'a> Parser<'a> {
     }
 
 
-    /// 真 LL(1) 唯一前瞻方法：仅查看当前 Token。
+    fn enter_depth(&mut self) -> bool {
+        if self.depth >= MAX_PARSE_DEPTH {
+            let span = self.peek().span;
+            self.error(
+                "E-SYN-MAX-DEPTH",
+                format!("语法嵌套深度超过上限 {}", MAX_PARSE_DEPTH),
+                span,
+            );
+            return false;
+        }
+        self.depth += 1;
+        true
+    }
+
+
+    fn exit_depth(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+
+    /// 真 LL(1) 唯一前瞻方法：仅查看当前 Token（空切片时返回合成 EOF）。
     fn peek(&self) -> &Token {
         self.tokens
             .get(self.pos)
-            .unwrap_or_else(|| self.tokens.last().expect("Token 流至少包含 Eof"))
+            .or_else(|| self.tokens.last())
+            .unwrap_or(&SYNTHETIC_EOF_TOKEN)
     }
 
 
@@ -1183,6 +1216,15 @@ impl<'a> Parser<'a> {
 
 
     fn parse_type(&mut self) -> Option<CstType> {
+        if !self.enter_depth() {
+            return None;
+        }
+        let res = self.parse_type_inner();
+        self.exit_depth();
+        res
+    }
+
+    fn parse_type_inner(&mut self) -> Option<CstType> {
         match self.peek_kind() {
             TokenKind::Ident => {
                 let tok = self.bump();
@@ -1245,6 +1287,15 @@ impl<'a> Parser<'a> {
 
 
     fn parse_block(&mut self) -> Option<Block> {
+        if !self.enter_depth() {
+            return None;
+        }
+        let res = self.parse_block_inner();
+        self.exit_depth();
+        res
+    }
+
+    fn parse_block_inner(&mut self) -> Option<Block> {
         let open = self.expect(TokenKind::LBrace, "`{`")?;
         let mut stmts = Vec::new();
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
@@ -1507,6 +1558,15 @@ impl<'a> Parser<'a> {
 
 
     fn parse_pattern(&mut self) -> Option<Pattern> {
+        if !self.enter_depth() {
+            return None;
+        }
+        let res = self.parse_pattern_inner();
+        self.exit_depth();
+        res
+    }
+
+    fn parse_pattern_inner(&mut self) -> Option<Pattern> {
         match self.peek_kind() {
             TokenKind::Underscore => {
                 let tok = self.bump();
@@ -1621,7 +1681,12 @@ impl<'a> Parser<'a> {
 
 
     fn parse_expr(&mut self) -> Option<Expr> {
-        self.parse_logic_or()
+        if !self.enter_depth() {
+            return None;
+        }
+        let res = self.parse_logic_or();
+        self.exit_depth();
+        res
     }
 
 
@@ -1681,25 +1746,48 @@ impl<'a> Parser<'a> {
 
 
     fn parse_comparison(&mut self) -> Option<Expr> {
-        let mut lhs = self.parse_range()?;
-        while let Some(op) = match self.peek_kind() {
+        let lhs = self.parse_range()?;
+        let first_op = match self.peek_kind() {
             TokenKind::Lt => Some(BinaryOp::Lt),
             TokenKind::LtEq => Some(BinaryOp::Le),
             TokenKind::Gt => Some(BinaryOp::Gt),
             TokenKind::GtEq => Some(BinaryOp::Ge),
             _ => None,
-        } {
-            self.bump();
-            let rhs = self.parse_range()?;
-            let span = lhs.span().merge(rhs.span());
-            lhs = Expr::Binary {
-                op,
-                lhs: Box::new(lhs),
-                rhs: Box::new(rhs),
-                span,
-            };
+        };
+        let Some(op) = first_op else {
+            return Some(lhs);
+        };
+        self.bump();
+        let rhs = self.parse_range()?;
+        let span = lhs.span().merge(rhs.span());
+        let expr = Expr::Binary {
+            op,
+            lhs: Box::new(lhs),
+            rhs: Box::new(rhs),
+            span,
+        };
+        if matches!(
+            self.peek_kind(),
+            TokenKind::Lt | TokenKind::LtEq | TokenKind::Gt | TokenKind::GtEq
+        ) {
+            let bad_tok = self.peek().clone();
+            self.error(
+                "E-SYN-CHAINED-COMPARISON",
+                format!(
+                    "不允许链式比较运算符 `{}`，请使用 `&&` 显式连接（ADR-074 G-FIX-2）",
+                    bad_tok.lexeme
+                ),
+                bad_tok.span,
+            );
+            while matches!(
+                self.peek_kind(),
+                TokenKind::Lt | TokenKind::LtEq | TokenKind::Gt | TokenKind::GtEq
+            ) {
+                self.bump();
+                let _ = self.parse_range();
+            }
         }
-        Some(lhs)
+        Some(expr)
     }
 
 
@@ -1770,6 +1858,15 @@ impl<'a> Parser<'a> {
 
 
     fn parse_unary(&mut self) -> Option<Expr> {
+        if !self.enter_depth() {
+            return None;
+        }
+        let res = self.parse_unary_inner();
+        self.exit_depth();
+        res
+    }
+
+    fn parse_unary_inner(&mut self) -> Option<Expr> {
         match self.peek_kind() {
             TokenKind::Bang => {
                 let op_tok = self.bump();
@@ -3099,5 +3196,52 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
                     Some(Stmt::Expr(Expr::IncompleteLeadingDotVariant { .. }))
                 )
         ));
+    }
+
+    #[test]
+    fn rejects_excessive_nesting_depth_without_stack_overflow() {
+        let open = "(".repeat(200);
+        let close = ")".repeat(200);
+        let src = format!("fn deep() -> Int {{ {open}1{close} }}");
+        let lex_out = lex(&src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(
+            cst.diagnostics.iter().any(|d| d.code == "E-SYN-MAX-DEPTH"),
+            "200 层嵌套应触发 E-SYN-MAX-DEPTH，实际诊断: {:?}",
+            cst.diagnostics
+        );
+    }
+
+    #[test]
+    fn handles_empty_token_slice_without_panicking() {
+        let cst = parse(&[]);
+        assert!(cst.items.is_empty());
+        assert!(cst.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn rejects_chained_comparison_operators_per_adr074() {
+        let src = "fn bad_cmp(a: Int, b: Int, c: Int) -> Bool { a < b < c }";
+        let lex_out = lex(src);
+        assert!(lex_out.diagnostics.is_empty(), "{:?}", lex_out.diagnostics);
+        let cst = parse(&lex_out.tokens);
+        assert!(
+            cst.diagnostics
+                .iter()
+                .any(|d| d.code == "E-SYN-CHAINED-COMPARISON"),
+            "链式比较 `a < b < c` 应触发 E-SYN-CHAINED-COMPARISON，实际诊断: {:?}",
+            cst.diagnostics
+        );
+
+        let ok_src = "fn good_cmp(a: Int, b: Int, c: Int) -> Bool { a < b && b < c }";
+        let ok_lex = lex(ok_src);
+        assert!(ok_lex.diagnostics.is_empty(), "{:?}", ok_lex.diagnostics);
+        let ok_cst = parse(&ok_lex.tokens);
+        assert!(
+            ok_cst.diagnostics.is_empty(),
+            "显式 `&&` 连接的比较不应报错: {:?}",
+            ok_cst.diagnostics
+        );
     }
 }

@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.collections
+// Gift 0.1.0 Standard Library — std.collections
 // Zero-heap deterministic collections (BoundedVec, BoundedMap, BoundedSet, RingBuf)
 // with explicit prohibition of non-deterministic hash tables.
 

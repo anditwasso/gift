@@ -41,6 +41,6 @@
 本目录仅存放静态负向测试源文件与索引文档；在具备完整 Rust 工具链的本地环境中，可通过以下集成测试入口复测既有诊断夹具：
 
 ```bash
-cargo test -p gift-cli --test differential_e2e
-cargo test -p gift-cli --test single_spine_oracle_e2e
+cargo test -p gift-cli --test integration differential_e2e
+cargo test -p gift-cli --test integration single_spine_oracle_e2e
 ```

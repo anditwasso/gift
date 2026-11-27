@@ -1,4 +1,4 @@
-// Gift P-1 v1.0 Standard Library: std.ffi
+// Gift 0.1.0 Standard Library — std.ffi
 // Zone C strongly typed host adapter contracts, ingress taint firewall,
 // and deterministic panic isolation boundary.
 

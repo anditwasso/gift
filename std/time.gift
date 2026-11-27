@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.time
+// Gift 0.1.0 Standard Library — std.time
 // Monotonic Instant, non-negative Duration, MonotonicClock port,
 // and lease-window invariants forbidding unanchored wall-clock arithmetic.
 

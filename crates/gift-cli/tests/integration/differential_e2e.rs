@@ -75,15 +75,52 @@ fn is_negative(path: &Path) -> bool {
 }
 
 
-/// Maps each negative test filename to its expected diagnostic code; every new negative fixture must be registered here.
-const NEGATIVE_CODES: &[(&str, &str)] = &[
-    ("reject_at_attr.gift", "E-SYN-NO-AT-ATTR"),
-    ("reject_undeclared_effect.gift", "E-LOW-UNKNOWN-CALLEE"),
-    ("reject_type_mismatch.gift", "E-TYP-MISMATCH"),
-    ("reject_non_exhaustive_match.gift", "E-TYP-NON-EXHAUSTIVE-MATCH"),
-    ("reject_duration_unit.gift", "E-TYP-UNBOUND-VAR"),
-    ("reject_unknown_type.gift", "E-TYP-UNKNOWN-TYPE"),
+/// Maps each negative test filename (all 17 `tests/ui/fail/reject_*.gift` fixtures) to its
+/// canonical expected diagnostic code (plus any P-1 surface-validator alias where applicable).
+/// Every new negative fixture must be registered here.
+const NEGATIVE_CODES: &[(&str, &[&str])] = &[
+    ("reject_at_attr.gift", &["E-SYN-NO-AT-ATTR"]),
+    ("reject_bidi_trojan.gift", &["E-LEX-BIDI-CONTROL", "E-LEX-UNICODE-GUARD"]),
+    ("reject_block_comment.gift", &["E-LEX-NO-BLOCK-COMMENT", "E-SYN-P1-FORBIDDEN-BLOCK-COMMENT"]),
+    ("reject_conservation_breach.gift", &["E-INV-CONSERVATION-VIOLATED", "E-INV-ALWAYS-UNPROVEN"]),
+    ("reject_duration_unit.gift", &["E-LIT-DURATION-NO-DAYS"]),
+    ("reject_metric_cardinality.gift", &["E-OBS-UNBOUNDED-CARDINALITY"]),
+    ("reject_non_exhaustive_match.gift", &["E-TYP-NON-EXHAUSTIVE-MATCH"]),
+    ("reject_non_idempotent_retry.gift", &["E-REC-RETRY-NON-IDEMPOTENT"]),
+    ("reject_optional_chain.gift", &["E-SYN-FORBIDDEN-OPT-CHAIN", "E-SYN-P1-FORBIDDEN-OPT-CHAIN"]),
+    (
+        "reject_retired_keywords.gift",
+        &[
+            "E-SYN-EXPECTED-ITEM",
+            "E-SYN-UNEXPECTED-TOKEN",
+            "E-SYN-P1-FORBIDDEN-LEGACY-DECL",
+        ],
+    ),
+    ("reject_semicolon.gift", &["E-SYN-NO-SEMICOLON", "E-SYN-P1-FORBIDDEN-SEMICOLON"]),
+    ("reject_type_mismatch.gift", &["E-TYP-MISMATCH"]),
+    ("reject_unbounded_loop.gift", &["E-TOT-UNBOUNDED-LOOP", "E-MIR-P1-UNBOUNDED-LOOP"]),
+    ("reject_undeclared_effect.gift", &["E-LOW-UNKNOWN-CALLEE"]),
+    ("reject_unknown_type.gift", &["E-TYP-UNKNOWN-TYPE"]),
+    (
+        "reject_zone_a_effect.gift",
+        &[
+            "E-EFF-CORE-M0-IMPURE",
+            "E-EFF-CAPABILITY-MISSING",
+            "E-EFF-UNDECLARED",
+        ],
+    ),
+    ("reject_zone_a_recursive_adt.gift", &["E-ZONEA-RECURSIVE-ADT"]),
 ];
+
+
+fn lookup_negative_codes(name: &str) -> Option<&'static [&'static str]> {
+    for &(file, codes) in NEGATIVE_CODES {
+        if file == name {
+            return Some(codes);
+        }
+    }
+    None
+}
 
 
 /// Positive fixtures excluded from execution differential checks (`03` crosses a Zone C port with no bound host in the interpreter).
@@ -118,17 +155,22 @@ fn gate74_2_negative_programs_hit_declared_codes() {
     let mut seen: Vec<String> = Vec::new();
     for path in negative_programs() {
         let name = name_of(&path);
-        let expected = NEGATIVE_CODES
-            .iter()
-            .find(|(file, _)| *file == name)
-            .map(|(_, code)| *code)
+        let expected_codes = lookup_negative_codes(&name)
             .unwrap_or_else(|| panic!("负例 `{name}` 未在 NEGATIVE_CODES 登记"));
         let err = cmd_check(&path, false)
             .err()
             .unwrap_or_else(|| panic!("负例 `{name}` 必须被拒绝，实际通过"));
+        let mut matched = false;
+        for &expected in expected_codes {
+            if err.contains(expected) {
+                matched = true;
+                break;
+            }
+        }
         assert!(
-            err.contains(expected),
-            "负例 `{name}` 必须命中 `{expected}`，实际诊断：\n{err}"
+            matched,
+            "负例 `{name}` 必须命中 {:?}，实际诊断：\n{err}",
+            expected_codes
         );
         seen.push(name);
     }

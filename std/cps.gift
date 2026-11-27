@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.cps
+// Gift 0.1.0 Standard Library — std.cps
 // PersistedCps state snapshots, monotonic Epoch numbering,
 // and Axiom A2 cross-generation safe drain migration contracts.
 

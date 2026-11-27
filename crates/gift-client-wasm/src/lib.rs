@@ -1,11 +1,20 @@
 // @spec(SPEC-M6)
 #![cfg_attr(all(target_arch = "wasm32", not(test)), no_std)]
+#![deny(unsafe_code)]
 
 //! Zero-allocation `#![no_std]` WebAssembly client kernel for Gift.
 //!
 //! Provides deterministic client-side validation, 4-state `StaleView`
 //! lifecycle management with idempotency token derivation, and a minimal
 //! C-ABI export layer targeting `wasm32-unknown-unknown`.
+//!
+//! # Safety Policy
+//!
+//! The crate root enforces `#![deny(unsafe_code)]`. All validation and
+//! state-machine modules (`validator`, `stale_view`) are 100% safe Rust.
+//! Narrow `#[allow(unsafe_code)]` overrides are strictly confined to the
+//! minimal linear-memory C-ABI FFI shims in [`wasm_abi`] needed for
+//! `wasm32-unknown-unknown` host interop.
 
 
 pub mod stale_view;

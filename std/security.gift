@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.security
+// Gift 0.1.0 Standard Library — std.security
 // Flat confidentiality x integrity security lattice (Qual<T, C, I>),
 // Principal and AuthzProof records, and anti-downgrade invariants.
 

@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Standard Library: std.crypto
+// Gift 0.1.0 Standard Library — std.crypto
 // Domain-separated SHA-256 and BLAKE3 digests, constant-time equality checks,
 // and AEAD sealed envelope contracts with monotonic nonce guards.
 

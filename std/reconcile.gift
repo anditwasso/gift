@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.reconcile
+// Gift 0.1.0 Standard Library — std.reconcile
 // Three-way ledger reconciliation state machine, drift canary detection,
 // and conflict arbitration Halt contracts.
 

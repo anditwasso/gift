@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.decimal
+// Gift 0.1.0 Standard Library — std.decimal
 // Fixed-scale exact decimal arithmetic, deterministic rounding via `round`,
 // and zero-drift conservation laws for Zone A/B financial computation.
 

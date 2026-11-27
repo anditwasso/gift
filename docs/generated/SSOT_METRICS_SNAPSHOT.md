@@ -16,7 +16,7 @@
 | EBNF Grammar Productions | **150** (start: `Program`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
 | EBNF Unique Terminals | **73** (`;` forbidden: `True`) | [`docs/spec/ref/grammar.ebnf`](../spec/ref/grammar.ebnf) |
 | `docs/` Markdown Files (excl. this snapshot) | **79** (179 Markdown tables) | [`docs/README.md`](../README.md) |
-| Repository-Wide Markdown Files (excl. this snapshot) | **106** (208 Markdown tables) | Repository root |
+| Repository-Wide Markdown Files (excl. this snapshot) | **109** (213 Markdown tables) | Repository root |
 
 ## 2. Cargo Workspace Crates (`Cargo.toml`)
 
@@ -44,12 +44,12 @@ Full per-module theorem index: [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | Core | 13 | 356 | 0 | **356** | 0 | 7,818 |
 | Frontend | 9 | 234 | 0 | **234** | 0 | 5,937 |
-| Semantics | 13 | 344 | 0 | **344** | 0 | 7,336 |
+| Semantics | 13 | 344 | 0 | **344** | 0 | 7,344 |
 | Distributed | 9 | 293 | 0 | **293** | 0 | 5,626 |
 | Security | 7 | 149 | 0 | **149** | 0 | 3,483 |
 | Wall2 | 8 | 229 | 0 | **229** | 0 | 5,019 |
 | Integration | 8 | 189 | 0 | **189** | 0 | 4,997 |
-| **Total** | **67** | **1794** | **0** | **1794** | **0** | **40,216** |
+| **Total** | **67** | **1794** | **0** | **1794** | **0** | **40,224** |
 
 ## 4. Lexical Surface & Keyword Breakdown (`docs/spec/ref/tokens.json`)
 
@@ -93,7 +93,7 @@ Aligned to [`docs/GOVERNANCE.md`](../GOVERNANCE.md) Section 1 (Markdown counts e
 | Directory Bucket | `.md` Files | Markdown Tables | Total Lines |
 | :--- | :---: | :---: | :---: |
 | `docs/ (root)` | 3 | 8 | 153 |
-| `docs/spec/` | 14 | 38 | 1,782 |
+| `docs/spec/` | 14 | 38 | 1,796 |
 | `docs/adr/` | 22 | 28 | 1,436 |
 | `docs/architecture/` | 12 | 55 | 2,396 |
 | `docs/reference/` | 5 | 6 | 1,471 |
@@ -101,6 +101,6 @@ Aligned to [`docs/GOVERNANCE.md`](../GOVERNANCE.md) Section 1 (Markdown counts e
 | `docs/governance/` | 4 | 6 | 364 |
 | `docs/generated/` | 8 | 10 | 298 |
 | `docs/archive/` | 1 | 1 | 20 |
-| **Subtotal (`docs/`, excl. this snapshot)** | **79** | **179** | **10,187** |
-| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 27 | 29 | 1,310 |
-| **Repository Total (excl. this snapshot)** | **106** | **208** | **11,497** |
+| **Subtotal (`docs/`, excl. this snapshot)** | **79** | **179** | **10,201** |
+| Non-`docs/` Repository Markdown (`README.md`, `proofs/`, `examples/`, `tests/`, `.agents/`, etc.) | 30 | 34 | 1,561 |
+| **Repository Total (excl. this snapshot)** | **109** | **213** | **11,762** |

@@ -1,17 +1,32 @@
-// Gift ADR-071 Stratified Standard Library Signature Reference (`std.*`)
+// Gift 0.1.0 (ADR-074) Standard Library Signature Reference (`std.*`)
 // Pure-value methods only (zero mutating receiver methods); Perceus in-place reuse on unique ownership.
-// Stratification:
-//   - v1.0 Core (7 modules): std.core, std.text, std.bytes, std.collections, std.bounded, std.decimal, std.time
-//   - v1.1+ Domain & Zone-C Extensions (23 modules): explicitly tagged [v1.1+] and/or [Zone C]
+// 34/34 1:1 Parity with `std/*.gift` on disk and `crates/gift-v1-frontend/src/workspace/std_prelude_registry.rs`:
+//   - Core Kernel (2 modules): std.core, std.security
+//   - Canonical Modules (30 modules): std.mem, std.collections, std.math, std.decimal, std.units,
+//     std.text, std.bytes, std.simd, std.sync, std.task, std.stream, std.time, std.cron, std.cps,
+//     std.saga, std.codec, std.db, std.events, std.search, std.analytics, std.cdc, std.reconcile,
+//     std.net, std.http, std.auth, std.crypto, std.observe, std.env, std.ai, std.ui
+//   - Helper Modules (2 modules): std.ffi, std.test
+// EB-3 Phased Engineering Cutline (`ADR-073` `classify_std_module_tier`):
+//   - Part I  [v0.1 Spine]     (10 modules): std.core, std.mem, std.collections, std.math, std.decimal,
+//                                            std.units, std.text, std.bytes, std.codec, std.test
+//   - Part II [v0.5 Core]      (13 modules): std.security, std.sync, std.task, std.stream, std.time,
+//                                            std.db, std.net, std.http, std.auth, std.crypto,
+//                                            std.observe, std.env, std.ffi
+//   - Part III [v1.0 Ecosystem] (11 modules): std.simd, std.cron, std.cps, std.saga, std.events,
+//                                             std.search, std.analytics, std.cdc, std.reconcile,
+//                                             std.ai, std.ui
 // @spec(SPEC-M4)
+// @spec(ADR-073:EB-3)
+// @spec(ADR-074)
 
 // =============================================================================
-// PART I: v1.0 CORE STANDARD LIBRARY (7 MODULES)
+// PART I: v0.1 VERTICAL SPINE (10 MODULES)
 // =============================================================================
 
-// 01. std.core [v1.0 Core]
-// Fundamental types, unified 4-state Outcome lattice (NO Retryable), flat security
-// product lattice Qual<T, C, I>, and concurrency snapshot vs OCC handle primitives.
+// 01. std.core [v0.1 Spine · Core Kernel]
+// Fundamental algebraic types, unified 4-state Outcome lattice (NO Retryable),
+// bounded slices, and monotonic cursor invariants (`std/core.gift`).
 type Bool = true | false
 type Never
 type Unit = ()
@@ -19,131 +34,195 @@ type Ordering = Less | Equal | Greater
 type Option<T> = Some(T) | None
 type Result<T, E> = Ok(T) | Err(E)
 
-// Unified 4-state recovery/concurrency lattice: Ok ⊑ Fail ⊑ Cancel ⊑ Halt (NO Retryable).
-// Join (⊔) is monotonic permission-shrinking: Perm(a ⊔ b) ⊆ Perm(a) ∩ Perm(b).
+// Unified 4-state recovery/concurrency lattice: Ok <= Fail <= Cancel <= Halt (NO Retryable).
+// Join is monotonic permission-shrinking: Perm(a join b) <= Perm(a) intersect Perm(b).
 type Outcome<T, E> = Ok(T) | Fail(E) | Cancel | Halt
+// Functions: compare_int, is_some, option_unwrap_or, is_ok, result_unwrap_or,
+//            outcome_rank, join_outcome_rank, clamp_int, check_index
 
-// Flat security product lattice (Confidentiality C × Integrity I).
+// 02. std.mem [v0.1 Spine · Zone A]
+// Zero-heap static Arena regions, fixed-capacity Slab slot conservation,
+// power-of-two alignment, and disjoint slice verification (`std/mem.gift`).
+// Functions: arena_new, arena_alloc, arena_get, arena_get_mut, arena_disjoint_mut, arena_free
+
+// 03. std.collections [v0.1 Spine · Zone A]
+// Zero-heap deterministic pure-value collections with bounded capacity invariants
+// (BoundedVec, BoundedMap, BoundedSet, RingBuf; canonical BTree ordering) (`std/collections.gift`).
+// Functions: list_get, list_push, list_len, map_new, map_get, map_insert, set_new, set_contains, set_insert
+
+// 04. std.math [v0.1 Spine]
+// Exact integer checked/saturating arithmetic and zero-NaN fixed-point scaled math (`std/math.gift`).
+// Functions: abs, min, max, clamp, checked_add, checked_sub, checked_mul, checked_div, sqrt
+
+// 05. std.decimal [v0.1 Spine]
+// Nominal currency/unit-tagged fixed-scale exact decimal arithmetic (scale 0..=18, single rounding),
+// double-entry ZeroDriftLedger conservation, and lossless Hamilton split (`std/decimal.gift`).
+type Decimal<C, S>
+type RoundMode = HalfEven | Floor | Ceil | Trunc
+// Functions: from_minor, add, sub, mul, div, quantize, round_half_even
+
+// 06. std.units [v0.1 Spine]
+// Compile-time Z^k SI physical dimensions (Meter, Second, Millis) and financial units
+// (BasisPoints, Cents) with zero-drift unit conversion (`std/units.gift`).
+// Functions: convert, scale, add_same, compare
+
+// 07. std.text [v0.1 Spine]
+// UTF-8 NFC-normalized immutable bounded text slices; zero Bidi control characters (`std/text.gift`).
+// Functions: len_bytes, slice_bytes, concat, trim, split, contains, to_utf8
+
+// 08. std.bytes [v0.1 Spine]
+// Zero-copy immutable bounded byte buffer, explicit BE/LE integer codecs, monotonic cursor,
+// and constant-time equality (`std/bytes.gift`).
+// Functions: len, slice, concat, eq_const_time, to_hex, from_hex
+
+// 09. std.codec [v0.1 Spine]
+// GFCBOR1 canonical deterministic wire codec, SchemaWireManifest verification,
+// JCS Canonical JSON, and anti-DoS depth/length bounds (`std/codec.gift`).
+// Functions: json_encode, json_decode -> Untrusted, cbor_encode, cbor_decode -> Untrusted
+
+// 10. std.test [v0.1 Spine · Helper]
+// Deterministic Simulation Testing (DST): DstSeed contract, four-point fault injection,
+// and deterministic assertion helpers (`std/test.gift`).
+// Functions: assert_eq, assert_true, chaos_seed, simulate, fuzz_bytes -> Untrusted
+
+// =============================================================================
+// PART II: v0.5 PRODUCTION CORE (13 MODULES)
+// =============================================================================
+
+// 11. std.security [v0.5 Core · Core Kernel]
+// Flat confidentiality x integrity security product lattice Qual<T, C, I>,
+// Principal & AuthzProof records, and anti-downgrade InformationFlowGuard (`std/security.gift`).
 type ConfLevel = Public | Internal | Secret
 type IntegLevel = Untrusted | Verified
 type Qual<T, C, I>
 type Secret<T> = Qual<T, Secret, Verified>
 type Untrusted<T> = Qual<T, Public, Untrusted>
 type Verified<T> = Qual<T, Public, Verified>
+// Functions: conf_rank, integ_rank, join_conf, join_integ, check_flow_non_interference,
+//            wrap_secret, wrap_untrusted -> Untrusted, endorse_verified,
+//            validate_principal_clearance, validate_authz_proof
 
-// Post-suspend read-only entity view vs optimistic concurrency control write handle.
-// Crossing a suspendable port degrades an active entity binding to StaleSnapshot<E>;
-// mutation requires acquiring an OccHandle<E> via `with_lease` and validating version/commit.
-type StaleSnapshot<E>
-type OccHandle<E>
+// 12. std.sync [v0.5 Core]
+// Deterministic BoundedChannel, lease locks, monotonic fencing tokens,
+// and semaphore Permit conservation (`std/sync.gift`).
+// Functions: mutex_new, mutex_lock, channel_send, channel_recv, atomic_load, atomic_cas
 
-// 02. std.text [v1.0 Core]
-// UTF-8 NFC-normalized immutable text; zero Bidi control characters; pure-value methods.
-// Text: len, is_empty, slice(start, end), contains, starts_with, ends_with, split, trim, bytes, chars
+// 13. std.task [v0.5 Core]
+// Structured concurrency over unified Outcome<T, E>: TaskHandle, NurseryScope,
+// cancellation tokens, and mandatory `within` deadlines (`std/task.gift`).
+// Functions: spawn, join, select, yield_now, cancel
 
-// 03. std.bytes [v1.0 Core]
-// Zero-copy immutable byte buffer and invariant-checked cursor.
-// Bytes: len, is_empty, slice(start, end), read_u8/u16/u32/u64_le, read_u16/u32/u64_be, eq_ct
-// ByteCursor: advance, remaining, slice_next
+// 14. std.stream [v0.5 Core]
+// Pull-based bounded backpressure StreamChunk, credit accounting,
+// and monotonic partition Watermark (`std/stream.gift`).
+// Functions: from_iter, map, filter, next, collect
 
-// 04. std.collections [v1.0 Core]
-// Deterministic pure-value persistent collections (BTree-backed Map/Set for canonical iteration order).
-// List<T>: len, is_empty, with(idx, val), pushed(val), indexed(), map, filter, fold, take, all, any
-// Map<K, V>: len, is_empty, get(k), contains(k), set(k, v), remove(k), keys(), pairs(), all, any
-// Set<T>: len, is_empty, contains(v), with(v), without(v), is_disjoint(other), to_list(), all, any
-
-// 05. std.bounded [v1.0 Core · Zone A]
-// Compile-time capacity-bounded containers for zero-allocation Zone A execution.
-// BoundedVec<T, N>: len, cap, is_empty, pushed(val), get(idx), slice(start, end), all, any
-// BoundedMap<K, V, N>: len, cap, get(k), set(k, v), remove(k), pairs(), all, any
-// BoundedSet<T, N>: len, cap, contains(v), with(v), is_disjoint(other), all, any
-// BoundedArena<T, N>: alloc(val), get(handle), len, cap
-
-// 06. std.decimal [v1.0 Core]
-// Nominal currency/unit-tagged fixed-scale exact decimal arithmetic (I256 intermediate, single rounding).
-// Zero raw binary floating-point in Zone A/B.
-type Decimal<C, S>
-type RoundMode = HalfEven | Floor | Ceil | Trunc
-// Decimal<C, S>: add, sub, mul_quantize(rhs, mode), div_quantize(rhs, mode), hamilton_split(weights), zero, abs, min, max
-
-// 07. std.time [v1.0 Core]
-// Deterministic monotonic/wall clock port and unambiguous duration literals (ns|us|ms|s|min|h).
-port Clock {
+// 15. std.time [v0.5 Core]
+// Monotonic Instant, non-negative Duration, and deterministic MonotonicClock port (`std/time.gift`).
+port MonotonicClock {
   fn monotonic_ns() -> Int
   fn wall_utc_ms() -> Int
 }
-// Duration: from_ns, from_us, from_ms, from_s, from_min, from_h, as_ns, checked_add, checked_sub
-// Instant: elapsed_since(earlier), checked_add(dur)
+// Functions: now_utc, mono_now, sleep, duration_from_millis, time_delta
+
+// 16. std.db [v0.5 Core]
+// Transactional database port boundary (`port Db`), mandatory row-level tenant isolation (RLS),
+// OCC version checks, idempotency tokens, and `within` transaction budgets (`std/db.gift`).
+// Functions: query, query_one, begin_tx, execute, commit, rollback
+
+// 17. std.net [v0.5 Core · Zone B/C]
+// External network boundary ports (`port HttpClient`, `port RpcClient`) with mandatory `within`
+// timeout budgets, payload caps, and `Untrusted` ingress wrapping (`std/net.gift`).
+// Functions: tcp_connect, tcp_read -> Untrusted, tcp_write, dns_resolve -> Untrusted
+
+// 18. std.http [v0.5 Core · Zone B/C]
+// Strongly-typed HTTP request/response contracts, mandatory idempotency keys,
+// status-code domain invariants, and payload size guards (`std/http.gift`).
+// Functions: get -> Untrusted, post -> Untrusted, put -> Untrusted, delete -> Untrusted,
+//            read_body -> Untrusted, send_response
+
+// 19. std.auth [v0.5 Core]
+// Unified RBAC / ABAC / ReBAC LeastPrivilegeKernel with `default_deny == true`,
+// tenant isolation, MFA checks, and Zanzibar ReBAC ZedToken freshness (`std/auth.gift`).
+// Functions: verify_jwt, issue_token, check_capability, parse_bearer -> Untrusted
+
+// 20. std.crypto [v0.5 Core]
+// Domain-separated SHA-256 / BLAKE3 digests, HMAC-SHA256, Ed25519 sign/verify,
+// AEAD seal/open, constant-time equality, and Secret key boundary isolation (`std/crypto.gift`).
+// Functions: blake3_hash, hmac_sha256, ct_eq, ct_select, aead_encrypt,
+//            aead_decrypt -> Untrusted, random_bytes, ed25519_verify, ed25519_sign
+
+// 21. std.observe [v0.5 Core]
+// Structured TraceSpan records, W3C TraceContext, deterministic cardinality-bounded metrics,
+// and automatic Qual<T, Secret, _> PII redaction (`std/observe.gift`).
+// Functions: log_info, log_warn, log_error, span_enter, metric_inc, metric_observe
+
+// 22. std.env [v0.5 Core · Zone B/C]
+// Capability-scoped host configuration and secret access via EnvPort with
+// environment isolation and anti-leakage constraints (`std/env.gift`).
+// Functions: var -> Untrusted, args -> Untrusted, secret
+
+// 23. std.ffi [v0.5 Core · Helper · Zone C]
+// Zone C strongly-typed host adapter contracts, ingress taint firewall,
+// ABI length validation, and panic isolation boundary (`std/ffi.gift`).
+// Functions: call_host -> Untrusted, marshal_bytes -> Untrusted,
+//            unmarshal_bytes -> Untrusted, wasm_import -> Untrusted
 
 // =============================================================================
-// PART II: v1.1+ DOMAIN & ZONE-C EXTENSION MODULES (23 MODULES)
+// PART III: v1.0 FULL ECOSYSTEM EXTENSIONS (11 MODULES)
 // =============================================================================
 
-// 08. std.units [v1.1+]
-// Compile-time Z^k SI physical dimensions (s, ms, us, ns, min, h, m, kg, B, KiB) & ISO-4217 currencies (USD, EUR, CNY, SGD).
+// 24. std.simd [v1.0 Ecosystem · Zone A]
+// Fixed-width vector lanes (Lane4I64 / Lane8I32), deterministic fixed-tree reductions,
+// lane_select, and portable 32-bit saturating arithmetic (`std/simd.gift`).
+// Functions: splat_i64x4, add_i64x4, mul_i64x4, reduce_sum_i64x4, lane_select
 
-// 09. std.math [v1.1+]
-// Exact integer and bounded rational helpers: abs, min, max, clamp, checked_pow, gcd, lcm.
+// 25. std.cron [v1.0 Ecosystem]
+// Deterministic scheduled job manifest (CronManifest), lease-guarded CronTick dispatch,
+// and monotonic anti-reentrancy window (`std/cron.gift`).
+// Functions: parse_expr, next_fire, schedule, cancel_job
 
-// 10. std.float [v1.1+][Zone C]
-// IEEE-754 totalOrder canonicalized floating-point isolated strictly to Zone C: TotalF64 (NaN-canonicalized, from_dec, to_bits).
+// 26. std.cps [v1.0 Ecosystem]
+// PersistedCps state snapshots, monotonic Epoch numbering,
+// and checkpoint serialization/recovery invariants (`std/cps.gift`).
+// Functions: suspend, resume, checkpoint, abort_cont
 
-// 11. std.security [v1.1+]
-// Security lattice combinators over Qual<T, C, I>: verify_with, declassify_with_audit, ct_eq, zeroize.
+// 27. std.saga [v1.0 Ecosystem]
+// 4-state Outcome and Belnap voucher Saga state machine, CTD compensation guard,
+// and idempotent reverse compensation (`std/saga.gift`).
+// Functions: begin, step, compensate, commit_saga, abort_saga
 
-// 12. std.crypto [v1.1+]
-// Deterministic cryptographic primitives: blake3_hash, sha256_hash, hmac_sha256, ed25519_verify, aead_seal, aead_open.
+// 28. std.events [v1.0 Ecosystem]
+// Transactional Outbox/Inbox event envelopes, strictly monotonic partition watermarks,
+// and dead-letter isolation (`attempts >= max_attempts`) (`std/events.gift`).
+// Functions: publish, subscribe -> Untrusted, ack, replay
 
-// 13. std.codec [v1.1+]
-// Canonical wire codecs: GFCBOR1 canonical encode/decode, Json canonical JCS, strict UTF-8 NFC codec.
+// 29. std.search [v1.0 Ecosystem]
+// Bounded full-text and indexed search port (`SearchIndex`), deterministic 4-tier tie-break
+// ordering, and query cost budget cap (`std/search.gift`).
+// Functions: query, index_doc, delete_doc
 
-// 14. std.task [v1.1+]
-// Structured concurrency over unified Outcome<T, E>: parallel(a, b), race(a, b), within, CancellationToken.
+// 30. std.analytics [v1.0 Ecosystem · Zone C]
+// Deterministic streaming aggregation windows (`AggWindow`), exact integer histograms
+// (`ExactHistogramWindow`), and zero-float basis-point quantile contracts (`std/analytics.gift`).
+// Functions: query_agg, emit_fact, window_rollup
 
-// 15. std.stream [v1.1+]
-// Pull-based fused Stream<T>, bounded_channel, backpressure_map (fused |> pipelines).
+// 31. std.cdc [v1.0 Ecosystem]
+// Change Data Capture (`CdcEvent`) ingress taint validation, monotonic LSN watermarks
+// (`MonotonicLsnCursor`), idempotent replay, and `TableProjection` contracts (`std/cdc.gift`).
+// Functions: tail_wal -> Untrusted, checkpoint_lsn, apply_change
 
-// 16. std.io [v1.1+][Zone C]
-// External host I/O ports: port FileSystem, port Console (Zone B/C boundary only).
+// 32. std.reconcile [v1.0 Ecosystem]
+// Three-way ledger reconciliation state machine, drift canary detection,
+// bounded convergence steps, and repair audit trail (`std/reconcile.gift`).
+// Functions: diff_ledgers, run_cycle, record_break
 
-// 17. std.net [v1.1+][Zone C]
-// Network boundary ports: port HttpClient, port HttpServer, port Tcp (Zone B/C boundary only).
+// 33. std.ai [v1.0 Ecosystem · Zone C]
+// External AI boundary isolation: `UntrustedProposal` taint firewall, Zone A policy and
+// conservation gates, HITL approval, and deterministic replay logs (`std/ai.gift`).
+// Functions: propose -> Untrusted, embed -> Untrusted, classify -> Untrusted, tool_call -> Untrusted
 
-// 18. std.db [v1.1+]
-// Typed relational query port: port Db, RelPlan typed |> query pipeline, mandatory RLS TenantContext, OccHandle<E> commit.
-
-// 19. std.cache [v1.1+]
-// Read-through stale-safe caching: StaleSnapshot<T> backed cache, singleflight, GCRA rate_limit.
-
-// 20. std.events [v1.1+]
-// Transactional outbox & CDC: Outbox, EventEnvelope, idempotent_dispatch, CDC tombstone.
-
-// 21. std.ledger [v1.1+]
-// Distributed state & migration primitives: BelnapVoucher, EscrowCrdt, DbspZSet, EpochMigration4D.
-
-// 22. std.governance [v1.1+]
-// Lease & workspace verification governance: LeaseManager, WriteLease, OccHandle<E>, ImpactGraph, VerificationSession, RecoveryReceipt.
-
-// 23. std.auth [v1.1+]
-// Authorization & tenant context: Session<Role>, TenantId, Zanzibar ReBAC ZedToken.
-
-// 24. std.flags [v1.1+]
-// Deterministic feature flags: StepCtx-pinned feature flags, KillSwitch deterministic replay.
-
-// 25. std.cron [v1.1+]
-// Deterministic schedule evaluation: Timezone-aware deterministic CronSchedule.
-
-// 26. std.search [v1.1+]
-// Hybrid retrieval returning security-qualified stale views: BM25+Vector RRF -> StaleSnapshot<Qual<SearchHit, Public, Untrusted>>.
-
-// 27. std.analytics [v1.1+][Zone C]
-// Columnar OLAP aggregation: Arrow/Parquet GFCAS2 streaming aggregation (Zone C boundary).
-
-// 28. std.obs [v1.1+]
-// Cardinality-bounded observability: W3C TraceContext, ObsSafe metrics, automatic Qual<T, Secret, _> PII redaction.
-
-// 29. std.test [v1.1+]
-// Deterministic Simulation Testing (DST): SimClock, SimNet, SimDb, SplitMix64 DST seed runner.
-
-// 30. std.ai [v1.1+][Zone C]
-// External AI boundary isolation: Qual<AgentProposal, Public, Untrusted>, PolicyGate, SimLlm GFTREC01 deterministic replay.
+// 34. std.ui [v1.0 Ecosystem]
+// Pass-5 signed causal DAG view projection, bounded `VirtualViewport` windowing,
+// and field-level deterministic diff updates (`std/ui.gift`).
+// Functions: render, mount, dispatch_event -> Untrusted, read_input -> Untrusted

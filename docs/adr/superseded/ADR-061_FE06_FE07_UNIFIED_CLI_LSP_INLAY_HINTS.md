@@ -1,6 +1,6 @@
 ---
 id: ADR-061
-status: frozen
+status: superseded
 cell: I1,I5->O1,O4/Liveness+Pareto
 discipline: Toolchain/Systems-UX
 axis: Zero-Drift-Projection

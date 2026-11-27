@@ -1,4 +1,4 @@
-// Gift P-1 v1.0 Standard Library: std.cron
+// Gift 0.1.0 Standard Library — std.cron
 // Deterministic scheduled job manifest, lease-guarded CronTick dispatch,
 // and monotonic anti-reentry execution window.
 

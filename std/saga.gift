@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.saga
+// Gift 0.1.0 Standard Library — std.saga
 // 4-state Outcome and Belnap voucher state machine, CTD compensation guard,
 // forbidding auto-voiding or premature compensation on UnknownDisconnect.
 

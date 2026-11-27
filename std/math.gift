@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.math
+// Gift 0.1.0 Standard Library — std.math
 // Exact integer checked/saturating arithmetic, zero-NaN fixed-point scaled math,
 // and monotonic boundary clamping.
 

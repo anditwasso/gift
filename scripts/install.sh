@@ -4,7 +4,7 @@
 #
 # Environment overrides:
 #   GIFT_VERSION      Release tag to install (default: v0.1.0)
-#   GIFT_REPO         GitHub owner/repo (default: sec-platform/sec)
+#   GIFT_REPO         GitHub owner/repo (default: gift-lang/gift)
 #   GIFT_INSTALL_DIR  Destination directory (default: $HOME/.local/bin)
 #   GIFT_RELEASE_URL  Optional base URL overriding GitHub Releases download path
 
@@ -17,7 +17,7 @@ main() {
         *) version="v${version}" ;;
     esac
 
-    repo="${GIFT_REPO:-sec-platform/sec}"
+    repo="${GIFT_REPO:-gift-lang/gift}"
     install_dir="${GIFT_INSTALL_DIR:-${HOME}/.local/bin}"
 
     target="$(detect_target)"

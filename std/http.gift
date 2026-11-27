@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Standard Library: std.http
+// Gift 0.1.0 Standard Library — std.http
 // Strongly-typed HTTP request/response contracts, mandatory idempotency keys,
 // bounded header/payload budgets, and deterministic status code classification.
 

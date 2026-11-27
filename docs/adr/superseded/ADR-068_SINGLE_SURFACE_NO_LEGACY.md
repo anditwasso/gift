@@ -1,6 +1,6 @@
 ---
 id: ADR-068
-status: frozen
+status: superseded
 cell: I1,I4->O1,O3/Safety+Pareto
 discipline: Compiler/Surface-Consolidation
 axis: Single-Surface-No-Legacy

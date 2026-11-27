@@ -1,3 +1,10 @@
+---
+id: SPEC-PQC-01
+title: Gift v1.0 供应链安全、SLSA 溯源与后量子密码敏捷性规范
+status: active
+version: 0.1.0
+---
+
 # Gift v1.0 供应链安全、SLSA 溯源与后量子密码敏捷性规范
 
 - **规范标识**：`@spec(SUPPLY-CHAIN-PQC-50DIM)`

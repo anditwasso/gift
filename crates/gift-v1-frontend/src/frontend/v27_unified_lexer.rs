@@ -251,8 +251,75 @@ pub struct LexOutput {
 }
 
 
+/// Hard upper bound on lexer input size (16 MiB) to prevent memory/CPU DoS.
+pub const MAX_LEX_INPUT_BYTES: usize = 16 * 1024 * 1024;
+
+/// Returns `true` if `ch` is a Unicode Bidirectional control character used in Trojan Source attacks.
+fn is_bidi_control(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{061C}'
+    )
+}
+
 /// Runs full lexical scanning on Gift P-1 source code.
 pub fn lex(source: &str) -> LexOutput {
+    if source.len() > MAX_LEX_INPUT_BYTES {
+        return LexOutput {
+            tokens: vec![Token {
+                kind: TokenKind::Eof,
+                lexeme: String::new(),
+                span: Span::new(0, 0, 1, 1),
+            }],
+            diagnostics: vec![LexDiagnostic {
+                code: "E-LEX-INPUT-TOO-LARGE",
+                message: format!(
+                    "输入源码大小 {} 字节超过词法分析器上限 {} 字节",
+                    source.len(),
+                    MAX_LEX_INPUT_BYTES
+                ),
+                span: Span::new(0, 0, 1, 1),
+            }],
+        };
+    }
+
+    let mut bidi_diagnostics = Vec::new();
+    let mut line: u32 = 1;
+    let mut col: u32 = 1;
+    for (byte_idx, ch) in source.char_indices() {
+        if is_bidi_control(ch) {
+            let end = byte_idx.saturating_add(ch.len_utf8());
+            bidi_diagnostics.push(LexDiagnostic {
+                code: "E-SYN-BIDI-TROJAN",
+                message: format!(
+                    "检测到非法 Unicode 双向控制字符 U+{:04X}（Trojan Source 拒绝）",
+                    ch as u32
+                ),
+                span: Span::new(byte_idx as u32, end as u32, line, col),
+            });
+        }
+        if ch == '\n' {
+            line = line.saturating_add(1);
+            col = 1;
+        } else {
+            col = col.saturating_add(1);
+        }
+    }
+    if !bidi_diagnostics.is_empty() {
+        return LexOutput {
+            tokens: vec![Token {
+                kind: TokenKind::Eof,
+                lexeme: String::new(),
+                span: Span::new(0, 0, 1, 1),
+            }],
+            diagnostics: bidi_diagnostics,
+        };
+    }
+
     let mut scanner = Lexer::new(source);
     scanner.run();
     LexOutput {
@@ -802,22 +869,26 @@ impl<'a> Lexer<'a> {
                 }
                 b'\\' => {
                     value.push_str(&self.src[seg_start..self.pos - 1]);
-                    let Some(esc) = self.advance() else {
+                    let Some(esc_char) = self.src[self.pos..].chars().next() else {
                         break;
                     };
-                    match esc {
-                        b'n' => value.push('\n'),
-                        b'r' => value.push('\r'),
-                        b't' => value.push('\t'),
-                        b'"' => value.push('"'),
-                        b'\\' => value.push('\\'),
+                    let step = esc_char.len_utf8();
+                    for _ in 0..step {
+                        self.advance();
+                    }
+                    match esc_char {
+                        'n' => value.push('\n'),
+                        'r' => value.push('\r'),
+                        't' => value.push('\t'),
+                        '"' => value.push('"'),
+                        '\\' => value.push('\\'),
                         other => {
                             self.diagnostics.push(LexDiagnostic {
                                 code: "E-LEX-INVALID-ESCAPE",
-                                message: format!("无效的多行字符串转义 `\\{}`", other as char),
+                                message: format!("无效的多行字符串转义 `\\{}`", other),
                                 span: Span::new(start as u32, self.pos as u32, line, col),
                             });
-                            value.push(other as char);
+                            value.push(other);
                         }
                     }
                     seg_start = self.pos;
@@ -1217,7 +1288,7 @@ mod p1_keyword_tests {
 
 #[cfg(test)]
 mod adr074_literal_tests {
-    use super::{TokenKind, lex};
+    use super::{MAX_LEX_INPUT_BYTES, TokenKind, lex};
 
     #[test]
     fn lex_hex_bin_oct_literals_and_invalid_radix_diagnostics() {
@@ -1449,5 +1520,41 @@ mod adr074_literal_tests {
                 TokenKind::Eof,
             ]
         );
+    }
+
+    #[test]
+    fn lex_triple_string_backslash_before_multibyte_utf8_does_not_panic() {
+        let out = lex("\"\"\"prefix\\你好suffix\"\"\"");
+        assert_eq!(out.diagnostics.len(), 1);
+        assert_eq!(out.diagnostics[0].code, "E-LEX-INVALID-ESCAPE");
+        assert_eq!(out.tokens[0].kind, TokenKind::TripleStrLit);
+        assert_eq!(out.tokens[0].lexeme, "prefix你好suffix");
+
+        let emoji = lex("\"\"\"a\\🚀b\"\"\"");
+        assert_eq!(emoji.diagnostics.len(), 1);
+        assert_eq!(emoji.diagnostics[0].code, "E-LEX-INVALID-ESCAPE");
+        assert_eq!(emoji.tokens[0].kind, TokenKind::TripleStrLit);
+        assert_eq!(emoji.tokens[0].lexeme, "a🚀b");
+    }
+
+    #[test]
+    fn lex_rejects_trojan_source_bidi_control_chars() {
+        let samples = [
+            "bind x = 1 // \u{202E}reversed",
+            "bind \u{2066}a = 1\u{2069}",
+            "bind y = \"\u{200E}ltr\u{200F}rtl\"",
+            "bind z = \u{061C}1",
+        ];
+        for src in samples {
+            let out = lex(src);
+            assert!(
+                out.diagnostics.iter().any(|d| d.code == "E-SYN-BIDI-TROJAN"),
+                "expected E-SYN-BIDI-TROJAN for {:?}, got {:?}",
+                src,
+                out.diagnostics
+            );
+            assert_eq!(out.tokens.last().map(|t| t.kind), Some(TokenKind::Eof));
+        }
+        assert_eq!(MAX_LEX_INPUT_BYTES, 16 * 1024 * 1024);
     }
 }

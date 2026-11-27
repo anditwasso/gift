@@ -40,8 +40,8 @@
 //!     continuations. `W3cTraceContext` is a `Copy` 24-byte identity (`trace_id: [u8; 16]`,
 //!     `span_id: [u8; 8]`) plus 1-byte `trace_flags`, with strict W3C TraceContext v00 `traceparent`
 //!     parsing/formatting and SQLCommenter rendering. `inject_cps_trace_header` and
-//!     `extract_cps_trace_header` frame every `PersistedCps`/`GSP2` payload with a fixed 36-byte
-//!     deterministic little-endian header (`b"GSP2"` + version + flags + 24B identity + `yield_point_id`),
+//!     `extract_cps_trace_header` frame every `PersistedCps`/`GFCP` payload with a fixed 36-byte
+//!     deterministic little-endian header (`b"GFCP"` + version + flags + 24B identity + `yield_point_id`),
 //!     and `resume_cps_with_child_span` mints a child span linked back to the suspended yield span.
 
 use serde::{Deserialize, Serialize};
@@ -56,18 +56,19 @@ use std::fmt;
 /// Canonical `GFTSPAN1` format identifier.
 pub const GFTSPAN1_MAGIC: &[u8; 8] = b"GFTSPAN1";
 
-/// Canonical `GSP2` (`GFTSPAN2` / `PersistedCps` trace envelope) magic header.
-pub const GSP2_MAGIC: &[u8; 4] = b"GSP2";
+/// Canonical `GFCP` (Gift CPS Trace Frame / `PersistedCps` trace envelope) magic header.
+/// Distinct from `GSP2` (symbolication map / persisted state snapshot).
+pub const GFCP_MAGIC: &[u8; 4] = b"GFCP";
 
-/// Current `GSP2` binary header version.
-pub const GSP2_VERSION: u8 = 2;
+/// Current `GFCP` binary header version.
+pub const GFCP_VERSION: u8 = 1;
 
 /// Core W3C TraceContext binary identity size (`16B trace_id + 8B span_id`).
 pub const W3C_TRACE_CORE_BYTES: usize = 24;
 
-/// Fixed byte length of the `GSP2` CPS trace header:
+/// Fixed byte length of the `GFCP` CPS trace header:
 /// `magic(4) + version(1) + trace_flags(1) + reserved(2) + trace_id(16) + span_id(8) + yield_point_id(4)`.
-pub const GSP2_CPS_HEADER_BYTES: usize = 36;
+pub const GFCP_CPS_HEADER_BYTES: usize = 36;
 
 /// Canonical length of a W3C TraceContext v00 `traceparent` string:
 /// `"00-" (3) + 32 hex + "-" (1) + 16 hex + "-" (1) + 2 hex = 55`.
@@ -1158,11 +1159,11 @@ pub enum TraceContextError {
     ZeroTraceId,
     /// W3C spec forbids an all-zero 64-bit `span_id`.
     ZeroSpanId,
-    /// `GSP2` CPS frame buffer was shorter than `GSP2_CPS_HEADER_BYTES` (36 bytes).
+    /// `GFCP` CPS frame buffer was shorter than `GFCP_CPS_HEADER_BYTES` (36 bytes).
     TruncatedCpsFrame,
-    /// `GSP2` CPS frame did not start with `b"GSP2"`.
+    /// `GFCP` CPS frame did not start with `b"GFCP"`.
     InvalidCpsMagic,
-    /// `GSP2` CPS frame carried an unsupported header version.
+    /// `GFCP` CPS frame carried an unsupported header version.
     UnsupportedCpsVersion(u8),
 }
 
@@ -1174,10 +1175,10 @@ impl fmt::Display for TraceContextError {
             Self::ZeroTraceId => write!(f, "W3C trace_id must not be all zeros"),
             Self::ZeroSpanId => write!(f, "W3C span_id must not be all zeros"),
             Self::TruncatedCpsFrame => {
-                write!(f, "CPS frame shorter than {GSP2_CPS_HEADER_BYTES}-byte GSP2 header")
+                write!(f, "CPS frame shorter than {GFCP_CPS_HEADER_BYTES}-byte GFCP header")
             }
-            Self::InvalidCpsMagic => write!(f, "CPS frame missing GSP2 magic header"),
-            Self::UnsupportedCpsVersion(v) => write!(f, "unsupported GSP2 header version {v}"),
+            Self::InvalidCpsMagic => write!(f, "CPS frame missing GFCP magic header"),
+            Self::UnsupportedCpsVersion(v) => write!(f, "unsupported GFCP header version {v}"),
         }
     }
 }
@@ -1195,14 +1196,14 @@ pub struct W3cTraceContext {
     pub trace_flags: u8,
 }
 
-/// Decoded trace metadata when resuming a persisted `PersistedCps`/`GSP2` continuation.
+/// Decoded trace metadata when resuming a persisted `PersistedCps`/`GFCP` continuation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CpsResumedTrace {
     /// Newly active child trace context (`same trace_id`, fresh `span_id`).
     pub active_ctx: W3cTraceContext,
     /// Prior span ID captured at CPS suspension for emitting a W3C/OTel `SpanLink`.
     pub linked_yield_span_id: [u8; 8],
-    /// `GSP2` yield-point identifier inside the suspended continuation.
+    /// `GFCP` yield-point identifier inside the suspended continuation.
     pub yield_point_id: u32,
 }
 
@@ -1336,7 +1337,7 @@ impl W3cTraceContext {
     }
 }
 
-/// Prepends the canonical 36-byte `GSP2` trace header carrying the 24-byte W3C TraceContext
+/// Prepends the canonical 36-byte `GFCP` trace header carrying the 24-byte W3C TraceContext
 /// identity (`trace_id` + `span_id`), `trace_flags`, and `yield_point_id` onto a serialized
 /// `PersistedCps` payload.
 pub fn inject_cps_trace_header(
@@ -1346,9 +1347,9 @@ pub fn inject_cps_trace_header(
 ) -> Result<Vec<u8>, TraceContextError> {
     ctx.validate()?;
 
-    let mut frame = Vec::with_capacity(GSP2_CPS_HEADER_BYTES + cps_payload.len());
-    frame.extend_from_slice(GSP2_MAGIC);
-    frame.push(GSP2_VERSION);
+    let mut frame = Vec::with_capacity(GFCP_CPS_HEADER_BYTES + cps_payload.len());
+    frame.extend_from_slice(GFCP_MAGIC);
+    frame.push(GFCP_VERSION);
     frame.push(ctx.trace_flags);
     frame.extend_from_slice(&0u16.to_le_bytes());
     frame.extend_from_slice(&ctx.to_24b_core_bytes());
@@ -1358,18 +1359,18 @@ pub fn inject_cps_trace_header(
 }
 
 /// Extracts and validates the `W3cTraceContext`, `yield_point_id`, and zero-copy payload slice
-/// from a `GSP2`-framed `PersistedCps` buffer.
+/// from a `GFCP`-framed `PersistedCps` buffer.
 pub fn extract_cps_trace_header(
     frame: &[u8],
 ) -> Result<(W3cTraceContext, u32, &[u8]), TraceContextError> {
-    if frame.len() < GSP2_CPS_HEADER_BYTES {
+    if frame.len() < GFCP_CPS_HEADER_BYTES {
         return Err(TraceContextError::TruncatedCpsFrame);
     }
-    if &frame[0..4] != GSP2_MAGIC {
+    if &frame[0..4] != GFCP_MAGIC {
         return Err(TraceContextError::InvalidCpsMagic);
     }
     let version = frame[4];
-    if version != GSP2_VERSION {
+    if version != GFCP_VERSION {
         return Err(TraceContextError::UnsupportedCpsVersion(version));
     }
     let trace_flags = frame[5];
@@ -1381,12 +1382,12 @@ pub fn extract_cps_trace_header(
 
     let yield_point_id = u32::from_le_bytes([frame[32], frame[33], frame[34], frame[35]]);
     let ctx = W3cTraceContext::new(trace_id, span_id, trace_flags)?;
-    let payload = &frame[GSP2_CPS_HEADER_BYTES..];
+    let payload = &frame[GFCP_CPS_HEADER_BYTES..];
 
     Ok((ctx, yield_point_id, payload))
 }
 
-/// Resumes a `GSP2`-framed `PersistedCps` buffer by minting a child span linked back to the
+/// Resumes a `GFCP`-framed `PersistedCps` buffer by minting a child span linked back to the
 /// suspended yield span (`SpanLink`).
 pub fn resume_cps_with_child_span<'a>(
     frame: &'a [u8],
@@ -1655,7 +1656,7 @@ main;gift_gen::ledger::settle_cps 15
     }
 
     #[test]
-    fn test_dim30_w3c_traceparent_and_gsp2_cps_propagation() {
+    fn test_dim30_w3c_traceparent_and_gfcp_cps_propagation() {
         let header = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
         let ctx = W3cTraceContext::parse_traceparent(header)
             .expect("canonical W3C traceparent should parse");
@@ -1681,15 +1682,15 @@ main;gift_gen::ledger::settle_cps 15
             Err(TraceContextError::ZeroSpanId)
         );
 
-        // Inject into PersistedCps / GSP2 frame and resume with child span
+        // Inject into PersistedCps / GFCP frame and resume with child span
         let payload = b"persisted_cps_state_cbor_bytes";
         let framed = inject_cps_trace_header(ctx, 7, payload)
-            .expect("GSP2 header injection should succeed");
-        assert_eq!(framed.len(), GSP2_CPS_HEADER_BYTES + payload.len());
-        assert_eq!(&framed[0..4], GSP2_MAGIC);
+            .expect("GFCP header injection should succeed");
+        assert_eq!(framed.len(), GFCP_CPS_HEADER_BYTES + payload.len());
+        assert_eq!(&framed[0..4], GFCP_MAGIC);
 
         let (extracted_ctx, yield_id, extracted_payload) =
-            extract_cps_trace_header(&framed).expect("GSP2 header extraction should succeed");
+            extract_cps_trace_header(&framed).expect("GFCP header extraction should succeed");
         assert_eq!(extracted_ctx, ctx);
         assert_eq!(yield_id, 7);
         assert_eq!(extracted_payload, payload);

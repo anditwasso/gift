@@ -1,4 +1,4 @@
-// Gift P-1 v1.0 Standard Library: std.ai
+// Gift 0.1.0 Standard Library — std.ai
 // UntrustedProposal taint isolation, Zone A policy and conservation gates,
 // HITL human approval verification, and deterministic replay ledger.
 

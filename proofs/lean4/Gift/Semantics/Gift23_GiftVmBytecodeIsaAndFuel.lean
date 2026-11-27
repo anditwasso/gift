@@ -1,8 +1,16 @@
 -- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
-/-
+/-!
   Gift v1.0–v2.0 Formal Verification Suite — Module 23
   `gift-vm` Register-Based Typed Bytecode ISA, Weighted Fuel Termination,
   and Path-C DDC Compiler-to-VM Semantic Equivalence
+
+  Verification Boundary:
+  `Gift23` formalizes the unbounded-`Int` abstract ISA (`Nat`-indexed registers,
+  mathematical `Int` arithmetic), weighted fuel termination, and straight-line
+  expression compiler metatheory. It is an abstract semantic model rather than a
+  bit-level mirror of the concrete Rust runtime: `crates/gift-vm` additionally
+  enforces bounded `i128` overflow checking (`VmOutcome::ArithmeticOverflow`)
+  and `u16` register-index bounds on top of this metatheory.
 -/
 
 namespace Gift23

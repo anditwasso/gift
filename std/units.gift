@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.units
+// Gift 0.1.0 Standard Library — std.units
 // Dimensional unit system (Meter, Second, Millis, BasisPoints, Cents)
 // with derived dimensions and exact dimension-safe conversions.
 

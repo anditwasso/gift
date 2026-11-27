@@ -1,3 +1,10 @@
+---
+id: SPEC-LIFT-01
+title: Gift v1.0 外部仓库语义提升器与差分对拍边界规范
+status: active
+version: 0.1.0
+---
+
 # Gift v1.0 外部仓库语义提升器与差分对拍边界规范
 
 - **规范标识**：`@spec(SPEC-SEMANTIC-LIFTER-BOUNDARY)`

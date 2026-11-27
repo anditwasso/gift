@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.events
+// Gift 0.1.0 Standard Library — std.events
 // Transactional Outbox/Inbox event envelopes, monotonic watermark progression,
 // and dead-letter quarantine isolation contracts.
 

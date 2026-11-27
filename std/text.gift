@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.text
+// Gift 0.1.0 Standard Library — std.text
 // Bounded UTF-8 text slices, deterministic normalization contracts,
 // and safe prefix/substring char-boundary validation.
 

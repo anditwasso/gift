@@ -16,6 +16,8 @@ Deterministically generates/refreshes:
 
 from __future__ import annotations
 
+import argparse
+import difflib
 import json
 import os
 import re
@@ -93,7 +95,8 @@ RE_LEAN_DECL = re.compile(
     r"(theorem|lemma)\s+([A-Za-z0-9_'.]+)",
     re.MULTILINE,
 )
-RE_LEAN_SORRY = re.compile(r"\bsorry\b")
+RE_LEAN_SORRY = re.compile(r"\b(?:sorry|sorryAx|admit|axiom|native_decide)\b")
+RE_LEAN_CHAR_LIT = re.compile(r"'(?:\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[^\n])|[^'\\\n])'")
 RE_GIFT_NUM = re.compile(r"^Gift(\d+)_")
 RE_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 RE_MD_TABLE_SEP = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
@@ -158,12 +161,16 @@ def read_text_utf8(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def write_text_utf8(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+def normalize_text_utf8(content: str) -> str:
     normalized = content.replace("\r\n", "\n")
     if not normalized.endswith("\n"):
         normalized += "\n"
-    path.write_text(normalized, encoding="utf-8", newline="\n")
+    return normalized
+
+
+def write_text_utf8(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(normalize_text_utf8(content), encoding="utf-8", newline="\n")
 
 
 def iter_files(root: Path, *, extensions: Optional[Set[str]] = None) -> Iterable[Path]:
@@ -241,6 +248,14 @@ def strip_lean_comments_and_strings(src: str) -> str:
             elif ch == "-" and i + 1 < n and src[i + 1] == "-":
                 while i < n and src[i] != "\n":
                     out.append(" ")
+                    i += 1
+            elif ch == "'" and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] in ("_", "'"))):
+                m_char = RE_LEAN_CHAR_LIT.match(src, i)
+                if m_char:
+                    out.append(" " * (m_char.end() - i))
+                    i = m_char.end()
+                else:
+                    out.append(ch)
                     i += 1
             elif ch == '"':
                 in_str = True
@@ -470,15 +485,33 @@ def count_md_tables(text: str) -> int:
     return tables
 
 
-def scan_markdown_inventory(repo_root: Path) -> Tuple[List[MdFileStats], List[MdFileStats]]:
+def scan_markdown_inventory(
+    repo_root: Path,
+    overrides: Optional[Dict[str, str]] = None,
+) -> Tuple[List[MdFileStats], List[MdFileStats]]:
     all_md: List[MdFileStats] = []
     docs_md: List[MdFileStats] = []
+    seen_rels: Set[str] = set()
+    override_map = overrides or {}
     for md_path in iter_files(repo_root, extensions={".md"}):
         rel = md_path.relative_to(repo_root).as_posix()
         if rel == SNAPSHOT_REL:
             # Exclude self so snapshot generation is strictly fixed-point idempotent.
             continue
-        text = read_text_utf8(md_path)
+        seen_rels.add(rel)
+        text = override_map[rel] if rel in override_map else read_text_utf8(md_path)
+        stat = MdFileStats(
+            rel_posix=rel,
+            tables=count_md_tables(text),
+            lines=len(text.splitlines()),
+        )
+        all_md.append(stat)
+        if rel.startswith("docs/"):
+            docs_md.append(stat)
+    for rel in sorted(override_map):
+        if rel == SNAPSHOT_REL or rel in seen_rels:
+            continue
+        text = override_map[rel]
         stat = MdFileStats(
             rel_posix=rel,
             tables=count_md_tables(text),
@@ -862,7 +895,49 @@ def render_theorem_index(
 # Entrypoint
 # ---------------------------------------------------------------------------
 
-def main() -> int:
+def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Deterministically generate or verify SSOT projection files."
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help=(
+            "Render SSOT_METRICS_SNAPSHOT.md and proofs/THEOREM_INDEX.md in memory "
+            "and compare against disk without writing; exit 1 if stale, 0 if up to date."
+        ),
+    )
+    return parser.parse_args(argv)
+
+
+def _compare_projection(rel: str, path: Path, expected: str) -> bool:
+    if not path.is_file():
+        print(f"[STALE] {rel}: file is missing on disk", file=sys.stderr)
+        return False
+    actual = read_text_utf8(path).replace("\r\n", "\n")
+    if actual == expected:
+        print(f"[OK] {rel} is up to date")
+        return True
+    print(f"[STALE] {rel} is out of date with live SSOT sources:", file=sys.stderr)
+    diff_lines = list(
+        difflib.unified_diff(
+            actual.splitlines(),
+            expected.splitlines(),
+            fromfile=f"a/{rel} (disk)",
+            tofile=f"b/{rel} (expected)",
+            lineterm="",
+        )
+    )
+    max_diff_lines = 60
+    for dline in diff_lines[:max_diff_lines]:
+        print(f"  {dline}", file=sys.stderr)
+    if len(diff_lines) > max_diff_lines:
+        print(f"  ... ({len(diff_lines) - max_diff_lines} more diff lines omitted)", file=sys.stderr)
+    return False
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = parse_args(argv)
     repo_root = Path(__file__).resolve().parent.parent
 
     cargo_toml = repo_root / "Cargo.toml"
@@ -876,27 +951,55 @@ def main() -> int:
     tok = parse_tokens_json(tokens_json)
     ebnf = parse_ebnf_metrics(grammar_ebnf)
 
-    # Refresh THEOREM_INDEX.md first so repo-wide Markdown inventory reflects its latest line/table count.
+    # Render THEOREM_INDEX.md first so repo-wide Markdown inventory reflects its latest line/table count.
     existing_meta, section8_tail = parse_existing_theorem_index(theorem_index_out)
-    theorem_index_md = render_theorem_index(domains, lean_by_domain, existing_meta, section8_tail)
-    write_text_utf8(theorem_index_out, theorem_index_md)
-
-    # Scan Markdown inventory and generate SSOT_METRICS_SNAPSHOT.md.
-    docs_md, all_md = scan_markdown_inventory(repo_root)
-    snapshot_md = render_ssot_metrics_snapshot(
-        repo_root=repo_root,
-        crates=crates,
-        domains=domains,
-        lean_by_domain=lean_by_domain,
-        tok=tok,
-        ebnf=ebnf,
-        docs_md=docs_md,
-        all_md=all_md,
+    theorem_index_md = normalize_text_utf8(
+        render_theorem_index(domains, lean_by_domain, existing_meta, section8_tail)
     )
-    write_text_utf8(snapshot_out, snapshot_md)
+
+    if args.check:
+        docs_md, all_md = scan_markdown_inventory(
+            repo_root,
+            overrides={THEOREM_INDEX_REL: theorem_index_md},
+        )
+    else:
+        write_text_utf8(theorem_index_out, theorem_index_md)
+        docs_md, all_md = scan_markdown_inventory(repo_root)
+
+    snapshot_md = normalize_text_utf8(
+        render_ssot_metrics_snapshot(
+            repo_root=repo_root,
+            crates=crates,
+            domains=domains,
+            lean_by_domain=lean_by_domain,
+            tok=tok,
+            ebnf=ebnf,
+            docs_md=docs_md,
+            all_md=all_md,
+        )
+    )
 
     total_lean_mods = sum(len(v) for v in lean_by_domain.values())
     total_theorems = sum(m.total_theorems for v in lean_by_domain.values() for m in v)
+
+    if args.check:
+        ok_idx = _compare_projection(THEOREM_INDEX_REL, theorem_index_out, theorem_index_md)
+        ok_snap = _compare_projection(SNAPSHOT_REL, snapshot_out, snapshot_md)
+        if not (ok_idx and ok_snap):
+            print(
+                "Run 'python3 scripts/gen_ssot_projections.py' to refresh stale SSOT projections.",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            f"     crates={len(crates)}, lean_modules={total_lean_mods}, theorems={total_theorems}, "
+            f"keywords={tok.total_keywords}, ebnf_prods={ebnf.production_count}, ebnf_terms={ebnf.terminal_count}, "
+            f"docs_md={len(docs_md)}, docs_tables={sum(x.tables for x in docs_md)}"
+        )
+        return 0
+
+    write_text_utf8(snapshot_out, snapshot_md)
+
     print(f"[OK] Generated {SNAPSHOT_REL}")
     print(f"[OK] Refreshed {THEOREM_INDEX_REL}")
     print(

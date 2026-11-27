@@ -11,7 +11,7 @@
 [CmdletBinding()]
 param(
     [string]$Version = $(if ($env:GIFT_VERSION) { $env:GIFT_VERSION } else { 'v0.1.0' }),
-    [string]$Repo = $(if ($env:GIFT_REPO) { $env:GIFT_REPO } else { 'sec-platform/sec' }),
+    [string]$Repo = $(if ($env:GIFT_REPO) { $env:GIFT_REPO } else { 'gift-lang/gift' }),
     [string]$InstallDir = $(if ($env:GIFT_INSTALL_DIR) { $env:GIFT_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'gift\bin' }),
     [string]$ReleaseUrl = $env:GIFT_RELEASE_URL
 )

@@ -1,6 +1,6 @@
 {
   "version": "2.7.0",
-  "spec_alignment": "Gift v2.4+ (ADR-063 / ADR-064) + SPEC-M6 + Wall 2 + SSOT",
+  "spec_alignment": "Gift 0.1.0 (ADR-074)",
   "canonical_compiler_prefixes": [
     "E-SYN",
     "E-TYP",
@@ -120,7 +120,9 @@
       "domain": "E-SYN",
       "severity": "error",
       "source": "unified_lexer.rs",
-      "aliases": ["E-LEX-UNTERMINATED-COMMENT"],
+      "aliases": [
+        "E-LEX-UNTERMINATED-COMMENT"
+      ],
       "description": "Unterminated nested block comment '/* ... */'"
     },
     {
@@ -128,7 +130,9 @@
       "domain": "E-SYN",
       "severity": "error",
       "source": "unified_lexer.rs",
-      "aliases": ["E-LEX-UNEXPECTED-CHAR"],
+      "aliases": [
+        "E-LEX-UNEXPECTED-CHAR"
+      ],
       "description": "Unrecognized character or bare '&'/'|'/'?' outside valid tokens"
     },
     {
@@ -136,7 +140,9 @@
       "domain": "E-SYN",
       "severity": "error",
       "source": "unified_lexer.rs",
-      "aliases": ["E-LEX-INVALID-ESCAPE"],
+      "aliases": [
+        "E-LEX-INVALID-ESCAPE"
+      ],
       "description": "Invalid escape sequence inside string literal"
     },
     {
@@ -144,7 +150,9 @@
       "domain": "E-SYN",
       "severity": "error",
       "source": "unified_lexer.rs",
-      "aliases": ["E-LEX-UNTERMINATED-STRING"],
+      "aliases": [
+        "E-LEX-UNTERMINATED-STRING"
+      ],
       "description": "String literal not closed before newline or EOF"
     },
     {
@@ -236,7 +244,10 @@
       "domain": "E-TYP",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "aliases": ["E-TYP-CHECK-ELSE-MUST-DIVERGE", "E-TYPE-CHECK-ELSE-NOT-NEVER"],
+      "aliases": [
+        "E-TYP-CHECK-ELSE-MUST-DIVERGE",
+        "E-TYPE-CHECK-ELSE-NOT-NEVER"
+      ],
       "description": "Else branch of 'check cond else { ... }' must diverge with type Never"
     },
     {
@@ -244,7 +255,10 @@
       "domain": "E-TYP",
       "severity": "error",
       "source": "final_paradigm_checker.rs",
-      "aliases": ["E-TYP-WHEN-NO-ELSE-NON-UNIT", "E-TYPE-WHEN-NO-ELSE-NON-UNIT"],
+      "aliases": [
+        "E-TYP-WHEN-NO-ELSE-NON-UNIT",
+        "E-TYPE-WHEN-NO-ELSE-NON-UNIT"
+      ],
       "description": "A 'when' expression without an 'else' branch must produce Unit (or Never)"
     },
     {
@@ -329,7 +343,9 @@
       "domain": "E-PAR",
       "severity": "error",
       "source": "unified_direct_lower.rs",
-      "aliases": ["E-SEM-LOOP-CTRL-OUTSIDE-LOOP"],
+      "aliases": [
+        "E-SEM-LOOP-CTRL-OUTSIDE-LOOP"
+      ],
       "description": "Direct lowerer detected 'break' or 'continue' outside any enclosing for loop"
     },
     {
@@ -463,7 +479,9 @@
       "domain": "E-SEC",
       "severity": "error",
       "source": "conformance_v28_e2e.rs",
-      "aliases": ["E-ZON-FFI-IN-ZONE-A"],
+      "aliases": [
+        "E-ZON-FFI-IN-ZONE-A"
+      ],
       "description": "Raw unsafe, extern \"C\", #[link], or tokio:: construct is forbidden in Zone A core_m0 / dist_m2"
     },
     {
@@ -731,6 +749,50 @@
       "severity": "error",
       "source": "ssot_sync.rs",
       "description": ".sync_lock.json is missing or out of sync with current workspace BLAKE3 layer digests"
+    }
+  ],
+  "warnings": [
+    {
+      "code": "W-DEAD-CODE",
+      "domain": "W-OPT",
+      "severity": "warning",
+      "source": "mir_ssa_optimizer.rs",
+      "description": "Unreachable basic block pruned during MIR SSA BFS reachability pass"
+    },
+    {
+      "code": "W-LIFT-FLOAT-TO-DECIMAL",
+      "domain": "W-LIFT",
+      "severity": "warning",
+      "source": "p1_interop_lifter_shadow.rs",
+      "description": "Floating-point type lifted to exact Decimal; explicit precision and rounding mode confirmation required"
+    },
+    {
+      "code": "W-MONO-QUOTA-FN",
+      "domain": "W-MONO",
+      "severity": "warning",
+      "source": "p1_deep_type_system.rs",
+      "description": "Single generic function exceeded its physical monomorphization body quota"
+    },
+    {
+      "code": "W-MONO-QUOTA-TOTAL",
+      "domain": "W-MONO",
+      "severity": "warning",
+      "source": "p1_deep_type_system.rs",
+      "description": "Crate-wide physical monomorphization quota exceeded in advisory mode"
+    },
+    {
+      "code": "W-OWN-LAYOUT-WIDENED",
+      "domain": "W-OWN",
+      "severity": "warning",
+      "source": "omega_bitwidth_synth.rs",
+      "description": "Synthesized field byte width widened relative to schema.lock baseline"
+    },
+    {
+      "code": "W-PAT-REDUNDANT",
+      "domain": "W-PAT",
+      "severity": "warning",
+      "source": "maranget_matrix.rs",
+      "description": "Redundant match arm already covered by preceding pattern matrix rows"
     }
   ]
 }

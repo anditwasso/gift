@@ -7,56 +7,142 @@
       "magic": "GFC1v2",
       "purpose": "Wall 2 independent proof DAG certificate (zero TrustHole 0xFF in strict mode)",
       "hash": "SHA-256",
-      "fields": ["magic[6]", "version:u16", "source_sha256[32]", "step_count:u32", "steps[GfcStep]"]
+      "fields": [
+        "magic[6]",
+        "version:u16",
+        "source_sha256[32]",
+        "step_count:u32",
+        "steps[GfcStep]"
+      ]
     },
     {
       "id": "GFI1_V2",
       "magic": "GFI1v2",
       "purpose": "Salsa incremental module interface summary & 4-hash early-cutoff firewall",
       "hash": "BLAKE3",
-      "fields": ["magic[6]", "ast_hash[32]", "sig_hash[32]", "effect_hash[32]", "proof_hash[32]", "exports[]"]
+      "fields": [
+        "magic[6]",
+        "ast_hash[32]",
+        "sig_hash[32]",
+        "effect_hash[32]",
+        "proof_hash[32]",
+        "exports[]"
+      ]
     },
     {
       "id": "GFTSPAN1",
       "magic": "GFTSPAN1",
       "purpose": "Bidirectional source-map span table linking surface Gift <-> CoreIR <-> Rust-0",
       "hash": "BLAKE3",
-      "fields": ["magic[8]", "file_table[]", "span_entries[(start,end,line,col,ir_id)]"]
+      "fields": [
+        "magic[8]",
+        "file_table[]",
+        "span_entries[(start,end,line,col,ir_id)]"
+      ]
     },
     {
       "id": "GSP2",
       "magic": "GSP2",
       "purpose": "Production symbolication & stacktrace reverse-mapping table",
       "hash": "BLAKE3",
-      "fields": ["magic[4]", "build_digest[32]", "symbol_map[(rust_sym,gift_path,line)]"]
+      "fields": [
+        "magic[4]",
+        "build_digest[32]",
+        "symbol_map[(rust_sym,gift_path,line)]"
+      ]
+    },
+    {
+      "id": "GFCP",
+      "magic": "GFCP",
+      "purpose": "W3C TraceContext 24B automatic propagation frame for PersistedCps yield/resume",
+      "hash": "none",
+      "fields": [
+        "magic[4]",
+        "version:u8",
+        "trace_flags:u8",
+        "reserved:u16",
+        "trace_id[16]",
+        "span_id[8]",
+        "yield_point_id:u32",
+        "cps_payload[]"
+      ]
     },
     {
       "id": "GFCBOR1",
-      "magic": "GFCBOR1",
+      "magic": "GFCBOR1\\0",
       "purpose": "RFC 8949 deterministic canonical CBOR with bounded nesting & length DoS caps",
       "hash": "BLAKE3",
-      "fields": ["magic[7]", "crc32c:u32", "canonical_cbor_payload[]"]
+      "fields": [
+        "magic[8]",
+        "crc32c:u32",
+        "canonical_cbor_payload[]"
+      ]
     },
     {
-      "id": "GFPLG1",
-      "magic": "GFPLG1",
+      "id": "GFVM1",
+      "magic": "GFVM1",
       "purpose": "gift-vm 16-byte register bytecode module with static WCF_upper fuel header",
       "hash": "BLAKE3",
-      "fields": ["magic[6]", "wcf_upper:u64", "const_pool[]", "instrs[16B*]"]
+      "fields": [
+        "magic[5]",
+        "wcf_upper:u64",
+        "const_pool[]",
+        "instrs[16B*]"
+      ]
     },
     {
       "id": "GFENV1",
       "magic": "GFENV1",
+      "status": "reserved",
       "purpose": "GDPR crypto-shredding envelope & CDC tombstone framing",
       "hash": "BLAKE3",
-      "fields": ["magic[6]", "tenant_id:u64", "key_epoch:u32", "ciphertext[]"]
+      "fields": [
+        "magic[6]",
+        "tenant_id:u64",
+        "key_epoch:u32",
+        "ciphertext[]"
+      ]
     },
     {
       "id": "GFTREC01",
       "magic": "GFTREC01",
       "purpose": "Deterministic shadow-replay & DST fault-injection journal",
       "hash": "BLAKE3",
-      "fields": ["magic[8]", "seed:u64", "events[(vtime,prio,node,seq,payload)]"]
+      "fields": [
+        "magic[8]",
+        "seed:u64",
+        "events[(vtime,prio,node,seq,payload)]"
+      ]
+    },
+    {
+      "id": "GFTAGL01",
+      "magic": "GFTAGL01",
+      "purpose": "Post-quantum cryptographic agility versioned wire envelope (ML-KEM-768+X25519 / ML-DSA-65+Ed25519 / AES-256-GCM)",
+      "hash": "SHA-256",
+      "fields": [
+        "magic[8]",
+        "wire_version:u16",
+        "alg_id:u16",
+        "flags:u16",
+        "created_epoch_secs:u64",
+        "key_id",
+        "domain_separator",
+        "nonce",
+        "aad",
+        "payload",
+        "integrity_tag_sha256[32]"
+      ]
+    },
+    {
+      "id": "GFCAS2",
+      "magic": "GFCAS2",
+      "purpose": "Merkle/SLSA deterministic content-addressed artifact store binding",
+      "hash": "BLAKE3",
+      "fields": [
+        "magic[6]",
+        "digest_blake3[32]",
+        "payload[]"
+      ]
     }
   ]
 }

@@ -2,7 +2,7 @@
 // @spec(SPEC-M4)
 // @spec(ADR-073:EB-3)
 
-//! Canonical `std.prelude` and 30-Module `std.*` Static Signature Registry for Gift v1.0.
+//! Canonical `std.prelude` and 34-Module `std.*` Static Signature Registry for Gift 0.1.0.
 //!
 //! Provides a strictly deterministic, zero-`unsafe` static registry of:
 //! - Auto-imported `std.prelude` types, constructors, and coherent effects
@@ -10,7 +10,8 @@
 //!   repetitive top-of-file `bind` boilerplate in `.gift` sources
 //! - Zero-keyword deterministic bounded iteration method combinators
 //!   (`DETERMINISTIC_ITER_COMBINATORS`)
-//! - All 30 canonical `std.*` modules plus `std.ffi` and `std.test` helpers
+//! - All 34 on-disk `std.*` modules: 30 canonical modules plus `std.ffi` and `std.test`
+//!   helpers and the 2 core kernel modules (`std.core`, `std.security`)
 //! - Layer-2 function signatures (`StdFnSig`) encoding required effect capabilities
 //!   and taint-boundary (`returns_untrusted`) contracts.
 //!
@@ -90,6 +91,10 @@ pub const CANONICAL_STD_MODULES: [&str; 30] = [
 /// Helper `std.*` modules registered alongside the 30 canonical modules.
 pub const HELPER_STD_MODULES: [&str; 2] = ["std.ffi", "std.test"];
 
+/// Core kernel `std.*` modules registered alongside the 30 canonical and 2 helper modules
+/// to achieve 34/34 1:1 parity with `std/*.gift` on disk.
+pub const CORE_KERNEL_STD_MODULES: [&str; 2] = ["std.core", "std.security"];
+
 /// Minimal auto-imported `std.prelude` types, constructors, and coherent effects.
 ///
 /// Scoped authority effects (`Db`, `Http`, `Clock`, `Ai`, `Ffi`, etc.) are intentionally
@@ -168,7 +173,7 @@ pub const DETERMINISTIC_ITER_COMBINATORS: [&str; 7] = [
     "fold",
 ];
 
-/// Complete static table of canonical `std.*`, `std.ffi`, and `std.test` function signatures.
+/// Complete static table of all 34 `std.*` module function signatures (30 canonical, `std.ffi`, `std.test`, `std.core`, and `std.security`).
 pub const STD_FN_SIGNATURES: &[StdFnSig] = &[
     // 1. std.mem
     StdFnSig::new("std.mem", "arena_new", "Pure", false),
@@ -364,10 +369,32 @@ pub const STD_FN_SIGNATURES: &[StdFnSig] = &[
     StdFnSig::new("std.test", "chaos_seed", "Test.Dst", false),
     StdFnSig::new("std.test", "simulate", "Test.Dst", false),
     StdFnSig::new("std.test", "fuzz_bytes", "Test", true),
+    // Core kernel: std.core
+    StdFnSig::new("std.core", "compare_int", "Pure", false),
+    StdFnSig::new("std.core", "is_some", "Pure", false),
+    StdFnSig::new("std.core", "option_unwrap_or", "Pure", false),
+    StdFnSig::new("std.core", "is_ok", "Pure", false),
+    StdFnSig::new("std.core", "result_unwrap_or", "Pure", false),
+    StdFnSig::new("std.core", "outcome_rank", "Pure", false),
+    StdFnSig::new("std.core", "join_outcome_rank", "Pure", false),
+    StdFnSig::new("std.core", "clamp_int", "Pure", false),
+    StdFnSig::new("std.core", "check_index", "Pure", false),
+    // Core kernel: std.security
+    StdFnSig::new("std.security", "conf_rank", "Pure", false),
+    StdFnSig::new("std.security", "integ_rank", "Pure", false),
+    StdFnSig::new("std.security", "join_conf", "Pure", false),
+    StdFnSig::new("std.security", "join_integ", "Pure", false),
+    StdFnSig::new("std.security", "check_flow_non_interference", "Pure", false),
+    StdFnSig::new("std.security", "wrap_secret", "Pure", false),
+    StdFnSig::new("std.security", "wrap_untrusted", "Pure", true),
+    StdFnSig::new("std.security", "endorse_verified", "Pure", false),
+    StdFnSig::new("std.security", "validate_principal_clearance", "Pure", false),
+    StdFnSig::new("std.security", "validate_authz_proof", "Pure", false),
 ];
 
-/// Returns the deterministic catalog of all 30 canonical `std.*` modules plus
-/// the `std.ffi` and `std.test` helper modules.
+/// Returns the deterministic catalog of all 34 on-disk `std.*` modules:
+/// 30 canonical modules, 2 helper modules (`std.ffi`, `std.test`), and
+/// 2 core kernel modules (`std.core`, `std.security`).
 pub fn std_module_catalog() -> BTreeSet<&'static str> {
     let mut modules = BTreeSet::new();
     for module in CANONICAL_STD_MODULES {
@@ -375,6 +402,9 @@ pub fn std_module_catalog() -> BTreeSet<&'static str> {
     }
     for helper in HELPER_STD_MODULES {
         modules.insert(helper);
+    }
+    for core_kernel in CORE_KERNEL_STD_MODULES {
+        modules.insert(core_kernel);
     }
     modules
 }
@@ -474,6 +504,7 @@ pub enum Eb3StdTier {
 pub fn classify_std_module_tier(module_name: &str) -> Eb3StdTier {
     match module_name {
         "std.prelude"
+        | "std.core"
         | "std.mem"
         | "std.collections"
         | "std.math"
@@ -483,7 +514,8 @@ pub fn classify_std_module_tier(module_name: &str) -> Eb3StdTier {
         | "std.bytes"
         | "std.codec"
         | "std.test" => Eb3StdTier::V01VerticalSpine,
-        "std.sync"
+        "std.security"
+        | "std.sync"
         | "std.task"
         | "std.stream"
         | "std.time"
@@ -504,11 +536,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_contains_all_30_canonical_modules_and_helpers() {
+    fn catalog_contains_all_34_std_modules() {
         let catalog = std_module_catalog();
         assert_eq!(CANONICAL_STD_MODULES.len(), 30);
         assert_eq!(HELPER_STD_MODULES.len(), 2);
-        assert_eq!(catalog.len(), 32);
+        assert_eq!(CORE_KERNEL_STD_MODULES.len(), 2);
+        assert_eq!(catalog.len(), 34);
 
         for module in CANONICAL_STD_MODULES {
             assert!(
@@ -518,6 +551,51 @@ mod tests {
         }
         assert!(catalog.contains("std.ffi"));
         assert!(catalog.contains("std.test"));
+        assert!(catalog.contains("std.core"));
+        assert!(catalog.contains("std.security"));
+    }
+
+    #[test]
+    fn std_core_and_std_security_resolve_in_catalog_and_registry() {
+        let catalog = std_module_catalog();
+        assert!(
+            catalog.contains("std.core"),
+            "std.core must be in std_module_catalog() to avoid E-MOD-UNKNOWN-STD"
+        );
+        assert!(
+            catalog.contains("std.security"),
+            "std.security must be in std_module_catalog() to avoid E-MOD-UNKNOWN-STD"
+        );
+
+        let core_fns = module_functions("std.core");
+        assert!(!core_fns.is_empty(), "std.core must expose registered signatures");
+        let clamp_int = lookup_std_fn("std.core", "clamp_int").expect("std.core::clamp_int");
+        assert_eq!(clamp_int.required_effect, "Pure");
+        assert!(!clamp_int.returns_untrusted);
+
+        let sec_fns = module_functions("std.security");
+        assert!(
+            !sec_fns.is_empty(),
+            "std.security must expose registered signatures"
+        );
+        let wrap_untrusted =
+            lookup_std_fn("std.security", "wrap_untrusted").expect("std.security::wrap_untrusted");
+        assert_eq!(wrap_untrusted.required_effect, "Pure");
+        assert!(wrap_untrusted.returns_untrusted);
+
+        let flow_check = lookup_std_fn("std.security", "check_flow_non_interference")
+            .expect("std.security::check_flow_non_interference");
+        assert_eq!(flow_check.required_effect, "Pure");
+        assert!(!flow_check.returns_untrusted);
+
+        assert_eq!(
+            classify_std_module_tier("std.core"),
+            Eb3StdTier::V01VerticalSpine
+        );
+        assert_eq!(
+            classify_std_module_tier("std.security"),
+            Eb3StdTier::V05ProductionCore
+        );
     }
 
     #[test]

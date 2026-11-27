@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.stream
+// Gift 0.1.0 Standard Library — std.stream
 // Bounded backpressure StreamChunk, monotonic partition Watermark,
 // and dead-letter quarantine isolation contracts.
 

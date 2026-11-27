@@ -27,6 +27,14 @@ unicode-normalization = "0.1.26"
 [lib]
 path = "src/lib.rs"
 
+[[bench]]
+name = "frontend_throughput"
+harness = false
+
+[[bench]]
+name = "rust0_parity"
+harness = false
+
 [features]
 default = ["conformance-fuzzers", "diagrams"]
 conformance-fuzzers = []

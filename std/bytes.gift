@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.bytes
+// Gift 0.1.0 Standard Library — std.bytes
 // Bounded byte buffers, explicit big-endian/little-endian integer codecs,
 // and zero-out-of-bounds byte slicing.
 

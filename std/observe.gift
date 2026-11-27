@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Standard Library: std.observe
+// Gift 0.1.0 Standard Library — std.observe
 // Structured TraceSpan records, deterministic cardinality-bounded metric
 // counters, and an audit log port that blocks Secret values from log sinks.
 

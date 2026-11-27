@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Standard Library: std.codec
+// Gift 0.1.0 Standard Library — std.codec
 // GFCBOR1 canonical deterministic wire codec, SchemaWireManifest verification,
 // and strict nesting depth and payload size DoS boundary guards.
 

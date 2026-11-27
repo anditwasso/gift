@@ -1139,3 +1139,538 @@ pub fn cmd_p1_canonical(args: &[String]) -> i32 {
 
     if summary.ok { 0 } else { 1 }
 }
+
+// ============================================================================
+// 6. cmd_explain
+// ============================================================================
+
+#[derive(Debug, Clone, Copy)]
+struct BuiltinExplainEntry {
+    code: &'static str,
+    domain: &'static str,
+    title: &'static str,
+    explanation: &'static str,
+    fix: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ExplainRecord {
+    code: String,
+    domain: String,
+    title: String,
+    explanation: String,
+    fix: String,
+    source: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpecErrorCodeEntry {
+    code: String,
+    domain: String,
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    aliases: Vec<String>,
+    description: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpecErrorCodeCatalog {
+    codes: Vec<SpecErrorCodeEntry>,
+}
+
+const SPEC_ERROR_CODES_REL_PATH: &str = "docs/spec/ref/error_codes.json";
+
+const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
+    // E-SYN-*
+    BuiltinExplainEntry {
+        code: "E-SYN-NO-AT-ATTR",
+        domain: "E-SYN",
+        title: "Forbidden `@` attribute prefix",
+        explanation: "The `@` attribute prefix is permanently removed from Gift P-1 surface syntax to keep the 22-keyword grammar zero-overload and deterministic.",
+        fix: "Remove `@...` annotations and express contracts using canonical Gift keywords (`always`, `keep`, `never`, `port`, `within`).",
+    },
+    BuiltinExplainEntry {
+        code: "E-SYN-NO-SEMICOLON",
+        domain: "E-SYN",
+        title: "Forbidden `;` statement terminator",
+        explanation: "Gift uses deterministic newline statement separation (SPEC-M1 FE-02) and forbids C-style `;` terminators.",
+        fix: "Remove trailing `;` characters and place each statement on its own line.",
+    },
+    BuiltinExplainEntry {
+        code: "E-SYN-FORBIDDEN-OPT-CHAIN",
+        domain: "E-SYN",
+        title: "Forbidden `?.` optional chaining operator",
+        explanation: "Implicit null-coalescing via `?.` obscures control flow and is banned in Gift P-1.",
+        fix: "Use explicit `match`, `check ... else { ... }`, or postfix `?` propagation instead.",
+    },
+    BuiltinExplainEntry {
+        code: "E-SYN-BLOCK-BRACE-ONLY",
+        domain: "E-SYN",
+        title: "Blocks must use `{ ... }` braces",
+        explanation: "Colon-based indentation blocks were retired in Gift v2.4+; all block bodies require explicit curly braces.",
+        fix: "Replace `: <indented block>` with `{ ... }` and run `giftc fmt <file.gift>`.",
+    },
+    BuiltinExplainEntry {
+        code: "E-SYN-EXPECTED-ITEM",
+        domain: "E-SYN",
+        title: "Expected top-level declaration",
+        explanation: "Top-level items must begin with a valid canonical Gift keyword (`type`, `unit`, `port`, `fn`, `decide`, `always`, `keep`, `never`, or `bind`).",
+        fix: "Remove retired keywords such as `pub`, `let`, `var`, `if`, `while`, or `return` and use the P-1 22-keyword surface.",
+    },
+    BuiltinExplainEntry {
+        code: "E-SYN-UNEXPECTED-TOKEN",
+        domain: "E-SYN",
+        title: "Unexpected token in LL(1) parser",
+        explanation: "The single-token lookahead LL(1) parser encountered a token that cannot legally appear at this position.",
+        fix: "Check for missing delimiters, retired keywords, or malformed expressions near the reported span.",
+    },
+    BuiltinExplainEntry {
+        code: "E-SYN-LOOP-CTRL-OUTSIDE-LOOP",
+        domain: "E-SYN",
+        title: "Loop control keyword outside bounded `for` loop",
+        explanation: "`break` and `continue` are loop-domain keywords valid only inside an enclosing bounded `for` loop.",
+        fix: "Move `break`/`continue` inside a bounded `for` loop or replace early exit with `check ... else { ... }`.",
+    },
+    // E-LEX-*
+    BuiltinExplainEntry {
+        code: "E-LEX-BIDI-CONTROL",
+        domain: "E-LEX",
+        title: "Trojan Source bidirectional Unicode control character",
+        explanation: "Source text contains a forbidden Unicode Bidi control codepoint (e.g. U+202E RLO, CVE-2021-42574) that can visually spoof code structure.",
+        fix: "Strip all bidirectional control characters from source files and string literals.",
+    },
+    BuiltinExplainEntry {
+        code: "E-LEX-NO-BLOCK-COMMENT",
+        domain: "E-LEX",
+        title: "Forbidden `/* ... */` block comment",
+        explanation: "Gift physically forbids C-style block comments to keep line-oriented lexing and lossless formatting unambiguous.",
+        fix: "Convert `/* ... */` comments to single-line `//`, `///`, or `//!` comments.",
+    },
+    // E-LIT-*
+    BuiltinExplainEntry {
+        code: "E-LIT-DURATION-NO-DAYS",
+        domain: "E-LIT",
+        title: "Forbidden calendar day duration literal (`1d`)",
+        explanation: "Calendar days are non-uniform due to DST and leap-second transitions; Gift duration literals only permit exact SI/clock units (`ns`, `us`, `ms`, `s`, `min`, `h`).",
+        fix: "Replace `Nd` with an exact hour or second duration (for example, `24h` instead of `1d`).",
+    },
+    // E-TYP-*
+    BuiltinExplainEntry {
+        code: "E-TYP-MISMATCH",
+        domain: "E-TYP",
+        title: "Expression type mismatch",
+        explanation: "An operator, binding, or branch received operands of incompatible static types.",
+        fix: "Align operand types explicitly or convert values using an explicit constructor/function.",
+    },
+    BuiltinExplainEntry {
+        code: "E-TYP-RET-MISMATCH",
+        domain: "E-TYP",
+        title: "Return type mismatch",
+        explanation: "The final expression in a function body does not match its declared `-> ReturnType` signature.",
+        fix: "Update either the returned expression or the declared return type so they agree exactly.",
+    },
+    BuiltinExplainEntry {
+        code: "E-TYP-UNKNOWN-TYPE",
+        domain: "E-TYP",
+        title: "Unknown or undeclared type",
+        explanation: "The referenced type is neither a built-in Gift primitive nor declared in scope (note: non-deterministic hash maps and hash sets are forbidden).",
+        fix: "Declare the `type`/`unit` in scope or use deterministic built-ins such as `BoundedMap`, `BTreeMap`, `Int`, `Bool`, `Text`.",
+    },
+    BuiltinExplainEntry {
+        code: "E-TYP-NON-EXHAUSTIVE-MATCH",
+        domain: "E-TYP",
+        title: "Non-exhaustive `match` expression",
+        explanation: "Maranget exhaustiveness checking found at least one unmatched value or variant witness.",
+        fix: "Add arms for all remaining constructors, or add a wildcard `_ => ...` fallback arm for open types like `Int`/`Str`/`Text`.",
+    },
+    BuiltinExplainEntry {
+        code: "E-TYP-UNBOUND-VAR",
+        domain: "E-TYP",
+        title: "Unbound variable identifier",
+        explanation: "An identifier was referenced before being introduced by a parameter, `bind` statement, or pattern.",
+        fix: "Declare the variable with `bind name = ...` in an enclosing scope or fix the identifier spelling.",
+    },
+    BuiltinExplainEntry {
+        code: "E-TYP-UNIT-MISMATCH",
+        domain: "E-TYP",
+        title: "Incompatible physical or currency `unit` dimensions",
+        explanation: "Arithmetic or comparison mixed values of distinct nominal `unit` types (e.g. `USD` vs `EUR`).",
+        fix: "Convert through an explicit typed conversion function before combining values of different units.",
+    },
+    // E-EFF-*
+    BuiltinExplainEntry {
+        code: "E-EFF-CORE-M0-IMPURE",
+        domain: "E-EFF",
+        title: "Impure effect inside Zone A `core_m0`",
+        explanation: "Zone A pure kernel functions must remain deterministic and I/O-free; invoking an external `port` directly violates three-zone isolation.",
+        fix: "Keep Zone A functions pure and move external `port` interactions to a Zone B orchestrator declaring `! PortName`.",
+    },
+    BuiltinExplainEntry {
+        code: "E-EFF-CAPABILITY-MISSING",
+        domain: "E-EFF",
+        title: "Missing `port` capability in effect row",
+        explanation: "A function invokes an external `port` operation without listing that port in its `! PortName` effect signature.",
+        fix: "Add `! PortName` to the enclosing function signature or pass pure data instead of performing I/O.",
+    },
+    BuiltinExplainEntry {
+        code: "E-EFF-UNHANDLED-EFFECT",
+        domain: "E-EFF",
+        title: "Unhandled effect in effect row",
+        explanation: "An effect raised by a callee is neither propagated in the caller's effect row nor discharged by a handler.",
+        fix: "Declare the effect in the caller's `! Effect` row or handle it at the Zone B boundary.",
+    },
+    BuiltinExplainEntry {
+        code: "E-EFF-CPS-IN-NONCPS",
+        domain: "E-EFF",
+        title: "CPS recovery construct inside synchronous `TxSync` region",
+        explanation: "Recovery Law R8 forbids suspending constructs (`retry`, `compensate`, `within`, `parallel`) inside synchronous transactional critical sections.",
+        fix: "Move CPS/async orchestration outside the synchronous `TxSync` block.",
+    },
+    // E-VER-* / E-TOT-* / E-INV-* / E-REC-* / E-OBS-* / E-ZONEA-* / E-LOW-*
+    BuiltinExplainEntry {
+        code: "E-VER-UNBOUNDED-FOR",
+        domain: "E-VER",
+        title: "Unbounded `for` loop",
+        explanation: "Zone A totality requires every `for` loop to carry a statically verifiable finite iteration upper bound.",
+        fix: "Use a bounded range `for i in 0..N` or a strictly decreasing well-founded rank `by rank`.",
+    },
+    BuiltinExplainEntry {
+        code: "E-VER-LOOP-NON-TERMINATING",
+        domain: "E-VER",
+        title: "Non-terminating loop step",
+        explanation: "A `for` loop range has step `0` or a non-decreasing measure, preventing termination.",
+        fix: "Provide a strictly positive step or a strictly decreasing rank expression.",
+    },
+    BuiltinExplainEntry {
+        code: "E-VER-LOOP-BOUND-EXCEEDED",
+        domain: "E-VER",
+        title: "Static loop bound exceeds policy ceiling",
+        explanation: "The static iteration count or collection bound exceeds the configured deterministic execution budget.",
+        fix: "Reduce the loop upper bound or partition work across bounded chunks.",
+    },
+    BuiltinExplainEntry {
+        code: "E-VER-PROOF-TIMEOUT",
+        domain: "E-VER",
+        title: "SMT verification budget exceeded",
+        explanation: "The SMT portfolio solver exceeded its deterministic time/resource budget while discharging a proof obligation.",
+        fix: "Strengthen intermediate `check` guards or split complex invariants into smaller lemmas.",
+    },
+    BuiltinExplainEntry {
+        code: "E-VER-COUNTEREXAMPLE-FOUND",
+        domain: "E-VER",
+        title: "Verification condition falsified",
+        explanation: "The verifier constructed a concrete counterexample violating an `always`, `keep`, or `never` contract.",
+        fix: "Inspect the counterexample values and tighten the transition guard or state update.",
+    },
+    BuiltinExplainEntry {
+        code: "E-TOT-UNBOUNDED-LOOP",
+        domain: "E-TOT",
+        title: "Unbounded loop violates Zone A totality",
+        explanation: "Loop termination rank is not strictly decreasing toward a well-founded lower bound.",
+        fix: "Ensure the `by <rank>` measure strictly decreases on every iteration or use a bounded range `0..N`.",
+    },
+    BuiltinExplainEntry {
+        code: "E-INV-CONSERVATION-VIOLATED",
+        domain: "E-INV",
+        title: "State transition violates conservation invariant",
+        explanation: "A state update broke a declared `always` conservation law (such as unilateral minting without matching debit).",
+        fix: "Apply balanced double-entry updates so every `always` invariant holds after the transition.",
+    },
+    BuiltinExplainEntry {
+        code: "E-REC-RETRY-NON-IDEMPOTENT",
+        domain: "E-REC",
+        title: "Retry on non-idempotent (`L0NonIdempotent`) port",
+        explanation: "Recovery Law R3 forbids automatic retries over side-effecting ports that lack an idempotency key (`>= L1KeyedIdempotent`).",
+        fix: "Attach a deterministic idempotency key to the port contract or remove automatic retry.",
+    },
+    BuiltinExplainEntry {
+        code: "E-OBS-UNBOUNDED-CARDINALITY",
+        domain: "E-OBS",
+        title: "Unbounded metric label cardinality",
+        explanation: "Binding high-cardinality dynamic values (such as `user_id: Text` or raw `Int`) as metric labels can exhaust telemetry memory.",
+        fix: "Use a bounded enum label for metrics and move high-cardinality identifiers to structured trace spans.",
+    },
+    BuiltinExplainEntry {
+        code: "E-ZONEA-RECURSIVE-ADT",
+        domain: "E-ZONEA",
+        title: "Recursive ADT forbidden in Zone A",
+        explanation: "Zone A `core_m0` enforces zero heap allocation and a static 16 KiB stack ceiling, disallowing unbounded recursive ADTs.",
+        fix: "Use a flat arena/index representation in Zone A or move recursive tree structures to Zone B.",
+    },
+    BuiltinExplainEntry {
+        code: "E-LOW-UNKNOWN-CALLEE",
+        domain: "E-LOW",
+        title: "Call to undeclared function or port",
+        explanation: "The lowered expression invokes a callee that is not declared as a local function or `port` boundary.",
+        fix: "Declare the target `fn`/`decide` or expose external side effects through an explicit `port` declaration.",
+    },
+    // E-W2-*
+    BuiltinExplainEntry {
+        code: "E-W2-UNSAFE",
+        domain: "E-W2",
+        title: "Wall 2 rejected `unsafe` construct in Rust-0",
+        explanation: "The independent Wall 2 AST verifier enforces `#![forbid(unsafe_code)]` and rejects `unsafe`, `extern`, or `static mut`.",
+        fix: "Isolate any FFI logic behind a quarantined Zone C adapter; never emit `unsafe` in Zone A/B artifacts.",
+    },
+    BuiltinExplainEntry {
+        code: "E-W2-HASH-COLL",
+        domain: "E-W2",
+        title: "Wall 2 rejected non-deterministic hash collection",
+        explanation: "Randomized hash collections and `RandomState` introduce non-deterministic iteration order that breaks deterministic replay and DST.",
+        fix: "Use deterministic `BTreeMap`, `BTreeSet`, or fixed-capacity `BoundedMap`/`BoundedSet`.",
+    },
+    BuiltinExplainEntry {
+        code: "E-W2-PANIC-CALL",
+        domain: "E-W2",
+        title: "Wall 2 rejected panicking operation",
+        explanation: "Wall 2 forbids `.unwrap()`, `.expect()`, and unchecked indexing in generated Rust-0 code.",
+        fix: "Handle all `Option`/`Result` cases exhaustively and use `.get()` for indexed access.",
+    },
+    BuiltinExplainEntry {
+        code: "E-W2-STACK-OVERFLOW",
+        domain: "E-W2",
+        title: "Wall 2 static stack frame exceeds 16 KiB ceiling",
+        explanation: "Transitive call-graph stack estimation exceeded the hard 16,384-byte `no_std` Zone A stack limit.",
+        fix: "Shrink large local arrays/structs or split oversized frames.",
+    },
+    BuiltinExplainEntry {
+        code: "E-W2-RECURSION",
+        domain: "E-W2",
+        title: "Wall 2 detected recursion cycle in Zone A",
+        explanation: "Direct or mutual recursion prevents static stack-depth bounding in Zone A.",
+        fix: "Rewrite recursive logic as a bounded `for` loop.",
+    },
+    BuiltinExplainEntry {
+        code: "E-W2-CERT",
+        domain: "E-W2",
+        title: "GFC1 v2 proof certificate verification failed",
+        explanation: "The Wall 2 kernel checker rejected a GFC1 certificate due to digest mismatch, corrupt framing, or unproven step.",
+        fix: "Re-run `giftc smt-verify` to regenerate a fresh, hash-bound GFC1 v2 certificate.",
+    },
+    // E-MIG-*
+    BuiltinExplainEntry {
+        code: "E-MIG-LEGACY-SURFACE-REMOVED",
+        domain: "E-MIG",
+        title: "Retired 30-keyword legacy surface removed (ADR-068)",
+        explanation: "Legacy keywords (`module`, `let`, `use`, `var`, `handle`) and checked-arithmetic operators (`+?`, `-?`, `*?`) were permanently removed.",
+        fix: "Migrate the file to the canonical P-1 22-keyword surface (`fn`, `type`, `port`, `unit`, `bind`) using `giftc migrate <file.gift>`.",
+    },
+    // E-COL-*
+    BuiltinExplainEntry {
+        code: "E-COL-UNBOUNDED-ALLOC",
+        domain: "E-COL",
+        title: "Unbounded heap collection forbidden in Zone A",
+        explanation: "Dynamic heap-growing collections cannot be statically bounded in Zone A `core_m0`.",
+        fix: "Replace with fixed-capacity `BoundedVec`, `BoundedMap`, or `BoundedSet`, or move to Zone B.",
+    },
+    BuiltinExplainEntry {
+        code: "E-COL-CAPACITY-EXCEEDED",
+        domain: "E-COL",
+        title: "Fixed-capacity collection bound exceeded",
+        explanation: "A static collection initializer or insertion exceeded its declared capacity limit.",
+        fix: "Increase the static capacity parameter within budget or guard insertions with `check`.",
+    },
+    // E-LIFT-*
+    BuiltinExplainEntry {
+        code: "E-LIFT-UNSUPPORTED-CONSTRUCT",
+        domain: "E-LIFT",
+        title: "Legacy construct requires manual lifting review",
+        explanation: "The semantic lifter encountered a source construct with no direct deterministic Zone A/B counterpart.",
+        fix: "Inspect the emitted skeleton and rewrite the flagged region into explicit Gift `type`/`port`/`fn` contracts.",
+    },
+    BuiltinExplainEntry {
+        code: "E-LIFT-UNSAFE-QUARANTINED",
+        domain: "E-LIFT",
+        title: "Unsafe or FFI block quarantined to Zone C",
+        explanation: "The lifter isolated `unsafe`, raw FFI, or non-deterministic I/O inside a Zone C firewall boundary.",
+        fix: "Validate all `Untrusted<T>` inputs at the Zone C adapter before passing values into Zone A/B.",
+    },
+];
+
+fn default_fix_for_domain(domain: &str) -> &'static str {
+    match domain {
+        "E-SYN" | "E-LEX" => {
+            "Align source syntax with the canonical P-1 22-keyword grammar (`docs/spec/M1_LEXER_PHYSICAL.md`, `M2_SYNTAX_CST_FMT.md`) and run `giftc fmt`."
+        }
+        "E-TYP" | "E-PAR" => {
+            "Verify declared types, exhaustive `match` arms, and MVS-2A pure value/slot rules."
+        }
+        "E-EFF" => {
+            "Declare required `! PortName` capabilities on Zone B functions and keep Zone A `core_m0` kernels pure."
+        }
+        "E-REC" => {
+            "Ensure retried or compensated operations satisfy Recovery Algebra idempotency (`>= L1KeyedIdempotent`) and nesting laws."
+        }
+        "E-INV" | "E-VER" | "E-TOT" => {
+            "Strengthen guards or bounded loop measures so every `always`/`keep`/`never` obligation discharges cleanly."
+        }
+        "E-SEC" => {
+            "Validate `Untrusted<T>` ingress at Zone C, redact `Secret<T>` outputs, and keep FFI out of Zone A."
+        }
+        "E-W2" => {
+            "Ensure generated Rust-0 adheres to `#![forbid(unsafe_code)]`, deterministic collections, zero panics, and <= 16 KiB stack."
+        }
+        "E-M6" => {
+            "Synchronize client/server GFI1 schema fingerprints and respect causal watermark / StaleView recovery transitions."
+        }
+        "E-SSOT" => {
+            "Run `giftc docs-sync --verify-ssot` to repair traceability tags, broken links, or `.sync_lock.json` digests."
+        }
+        _ => "Inspect the diagnostic span and consult `docs/spec/ref/error_codes.json` for full specification details.",
+    }
+}
+
+fn find_spec_error_codes_path() -> Option<PathBuf> {
+    let direct = PathBuf::from(SPEC_ERROR_CODES_REL_PATH);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let mut cur = std::env::current_dir().ok()?;
+    for _ in 0..5 {
+        let candidate = cur.join(SPEC_ERROR_CODES_REL_PATH);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        if !cur.pop() {
+            break;
+        }
+    }
+    None
+}
+
+fn build_explain_catalog() -> (BTreeMap<String, ExplainRecord>, BTreeMap<String, String>) {
+    let mut entries: BTreeMap<String, ExplainRecord> = BTreeMap::new();
+    let mut aliases: BTreeMap<String, String> = BTreeMap::new();
+
+    for item in BUILTIN_EXPLAIN_ENTRIES {
+        entries.insert(
+            item.code.to_owned(),
+            ExplainRecord {
+                code: item.code.to_owned(),
+                domain: item.domain.to_owned(),
+                title: item.title.to_owned(),
+                explanation: item.explanation.to_owned(),
+                fix: item.fix.to_owned(),
+                source: "built-in".to_owned(),
+            },
+        );
+    }
+
+    if let Some(path) = find_spec_error_codes_path() {
+        if let Ok(raw) = fs::read_to_string(&path) {
+            if let Ok(catalog) = serde_json::from_str::<SpecErrorCodeCatalog>(&raw) {
+                for spec in catalog.codes {
+                    let canonical = spec.code.to_ascii_uppercase();
+                    for alias in &spec.aliases {
+                        aliases.insert(alias.to_ascii_uppercase(), canonical.clone());
+                    }
+                    if let Some(existing) = entries.get_mut(&canonical) {
+                        if !spec.source.is_empty() {
+                            existing.source = format!("built-in + {}", spec.source);
+                        }
+                    } else {
+                        let source_label = if spec.source.is_empty() {
+                            SPEC_ERROR_CODES_REL_PATH.to_owned()
+                        } else {
+                            spec.source
+                        };
+                        let fix = default_fix_for_domain(&spec.domain).to_owned();
+                        entries.insert(
+                            canonical.clone(),
+                            ExplainRecord {
+                                code: canonical,
+                                domain: spec.domain,
+                                title: spec.description.clone(),
+                                explanation: spec.description,
+                                fix,
+                                source: source_label,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    (entries, aliases)
+}
+
+/// Explains a Gift compiler diagnostic code (`giftc explain <E-CODE>` or `--list`).
+///
+/// Returns `0` on hit or `--list`, `1` on unknown error code, and `2` on missing/invalid arguments.
+pub fn cmd_explain(args: &[String]) -> i32 {
+    if args.is_empty() {
+        eprintln!("USAGE: giftc explain <E-CODE> [--json] | giftc explain --list [--json]");
+        return 2;
+    }
+
+    let mut list_all = false;
+    let mut json = false;
+    let mut target_code: Option<String> = None;
+
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => {
+                println!(
+                    "USAGE: giftc explain <E-CODE> [--json] | giftc explain --list [--json]"
+                );
+                return 0;
+            }
+            "--list" => list_all = true,
+            "--json" => json = true,
+            flag if flag.starts_with('-') => {
+                eprintln!("explain: unknown option `{flag}`");
+                return 2;
+            }
+            pos => {
+                if target_code.is_some() {
+                    eprintln!("explain: unexpected extra argument `{pos}`");
+                    return 2;
+                }
+                target_code = Some(pos.trim().to_ascii_uppercase());
+            }
+        }
+    }
+
+    let (entries, aliases) = build_explain_catalog();
+
+    if list_all {
+        if json {
+            let list: Vec<&ExplainRecord> = entries.values().collect();
+            return emit_json(&list);
+        }
+        println!("Known Gift diagnostic codes ({}):", entries.len());
+        for record in entries.values() {
+            println!("  {:<34} {}", record.code, record.title);
+        }
+        return 0;
+    }
+
+    let Some(query) = target_code else {
+        eprintln!("USAGE: giftc explain <E-CODE> [--json] | giftc explain --list [--json]");
+        return 2;
+    };
+
+    let resolved_key = aliases.get(&query).cloned().unwrap_or(query.clone());
+    let Some(record) = entries.get(&resolved_key) else {
+        eprintln!(
+            "explain: unknown error code `{query}` (run `giftc explain --list` to see available codes)"
+        );
+        return 1;
+    };
+
+    if json {
+        return emit_json(record);
+    }
+
+    println!("{} — {}", record.code, record.title);
+    println!("Domain: {} | Source: {}", record.domain, record.source);
+    println!();
+    println!("Explanation:");
+    println!("  {}", record.explanation);
+    println!();
+    println!("Fix:");
+    println!("  {}", record.fix);
+    0
+}

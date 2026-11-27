@@ -1,4 +1,4 @@
-// Gift P-1 v1.0 Standard Library: std.ui
+// Gift 0.1.0 Standard Library — std.ui
 // Pass-5 signed causal DAG view projection, bounded VirtualViewport windowing,
 // and field-level deterministic differential updates.
 

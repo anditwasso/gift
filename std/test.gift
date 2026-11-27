@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Standard Library: std.test
+// Gift 0.1.0 Standard Library — std.test
 // Deterministic simulation testing seed contract (DstSeed), four-point fault
 // injection scheduling, and invariant assertion helpers.
 

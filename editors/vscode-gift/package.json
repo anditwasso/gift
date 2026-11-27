@@ -1,10 +1,14 @@
 {
   "name": "gift-lang",
   "displayName": "Gift Language Support",
-  "description": "Syntax highlighting, bracket matching, and LSP integration for the Gift programming language (P-1 22-keyword specification).",
+  "description": "TextMate syntax highlighting and bracket/comment editing configuration for the Gift programming language (P-1 22-keyword specification). Native vscode-languageclient integration for giftc lsp is scheduled for 0.2.0.",
   "version": "0.1.0",
   "publisher": "gift-lang",
-  "license": "MIT OR Apache-2.0",
+  "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gift-lang/gift.git"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -15,8 +19,7 @@
     "gift",
     "gift-lang",
     "formal-verification",
-    "syntax-highlighting",
-    "lsp"
+    "syntax-highlighting"
   ],
   "activationEvents": [
     "onLanguage:gift"
@@ -47,13 +50,13 @@
       "properties": {
         "gift.lsp.enabled": {
           "type": "boolean",
-          "default": true,
-          "description": "Enable the Gift Language Server (giftc lsp) over stdio."
+          "default": false,
+          "description": "Reserved for 0.2.0: enable native vscode-languageclient integration for the Gift Language Server (giftc lsp) over stdio (0.1.0 does not auto-spawn giftc lsp)."
         },
         "gift.lsp.serverPath": {
           "type": "string",
           "default": "giftc",
-          "description": "Path to the giftc executable used to launch the Gift Language Server."
+          "description": "Reserved for 0.2.0: path to the giftc executable for launching the Gift Language Server."
         },
         "gift.lsp.serverArgs": {
           "type": "array",
@@ -63,7 +66,7 @@
           "default": [
             "lsp"
           ],
-          "description": "Command-line arguments passed to giftc to start the LSP server over stdio."
+          "description": "Reserved for 0.2.0: command-line arguments passed to giftc to start the LSP server over stdio."
         },
         "gift.lsp.transport": {
           "type": "string",
@@ -71,7 +74,7 @@
             "stdio"
           ],
           "default": "stdio",
-          "description": "JSON-RPC transport protocol used to communicate with giftc lsp."
+          "description": "Reserved for 0.2.0: JSON-RPC transport protocol used to communicate with giftc lsp."
         },
         "gift.lsp.trace.server": {
           "type": "string",
@@ -81,12 +84,13 @@
             "verbose"
           ],
           "default": "off",
-          "description": "Traces the communication between VS Code and the Gift Language Server."
+          "description": "Reserved for 0.2.0: traces communication between VS Code and the Gift Language Server."
         }
       }
     }
   },
   "giftLsp": {
+    "status": "planned-0.2.0",
     "command": "giftc",
     "args": [
       "lsp"

@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.core
+// Gift 0.1.0 Standard Library — std.core
 // Fundamental algebraic types, unified 4-state Outcome lattice, bounded slices,
 // and monotonic cursor invariants under the 22-keyword zero-overload surface.
 

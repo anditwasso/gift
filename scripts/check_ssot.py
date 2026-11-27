@@ -500,6 +500,39 @@ def _find_cyclic_sccs(graph: Dict[str, Set[str]]) -> List[List[str]]:
     return sorted(cyclic_sccs)
 
 
+def _strip_lean_comments(src: str) -> str:
+    """Strip Lean 4 nested `/- ... -/` block comments and `--` line comments while preserving newlines."""
+    out: List[str] = []
+    i = 0
+    n = len(src)
+    block_depth = 0
+    while i < n:
+        ch = src[i]
+        if block_depth > 0:
+            if ch == "/" and i + 1 < n and src[i + 1] == "-":
+                block_depth += 1
+                i += 2
+            elif ch == "-" and i + 1 < n and src[i + 1] == "/":
+                block_depth -= 1
+                i += 2
+            elif ch == "\n":
+                out.append("\n")
+                i += 1
+            else:
+                i += 1
+        else:
+            if ch == "/" and i + 1 < n and src[i + 1] == "-":
+                block_depth = 1
+                i += 2
+            elif ch == "-" and i + 1 < n and src[i + 1] == "-":
+                while i < n and src[i] != "\n":
+                    i += 1
+            else:
+                out.append(ch)
+                i += 1
+    return "".join(out)
+
+
 def check_14_lean_dag_and_docs_reachability(root: Path) -> CheckResult:
     name = "Lean 7-Domain Strict Acyclic DAG & Zero Unreachable Docs Orphans"
     violations: List[str] = []
@@ -519,8 +552,9 @@ def check_14_lean_dag_and_docs_reachability(root: Path) -> CheckResult:
         for lean_file in sorted(gift_dir.glob("*/*.lean")):
             src_dom = lean_file.parent.name
             graph.setdefault(src_dom, set())
-            for line in read_text_safe(lean_file).splitlines():
-                m = RE_LEAN_DOMAIN_IMPORT.match(line)
+            for line in _strip_lean_comments(read_text_safe(lean_file)).splitlines():
+                code_line = line.split("--", 1)[0]
+                m = RE_LEAN_DOMAIN_IMPORT.match(code_line)
                 if not m:
                     continue
                 tgt_dom = m.group(1)
@@ -633,17 +667,28 @@ def check_15_world_standard_public_hygiene_gate(root: Path) -> CheckResult:
                     gate_test_count += 1
                     violations.append(f"[15b] forbidden chronological gate test file: {to_posix(rs, root)}")
 
-    # (c) zero sec-platform/sec active URLs across README.md, PROJECT_STATUS.md, Cargo.toml, CITATION.cff, and docs/
+    # (c) zero sec-platform/sec active URLs across README.md, PROJECT_STATUS.md, Cargo.toml, CITATION.cff,
+    # NOTICE, CONTRIBUTING.md, scripts/install.sh, scripts/install.ps1, .github/, and docs/
     url_scan_targets: List[Path] = []
-    for rel_file in ("README.md", "PROJECT_STATUS.md", "Cargo.toml", "CITATION.cff"):
+    for rel_file in (
+        "README.md",
+        "PROJECT_STATUS.md",
+        "Cargo.toml",
+        "CITATION.cff",
+        "NOTICE",
+        "CONTRIBUTING.md",
+        "scripts/install.sh",
+        "scripts/install.ps1",
+    ):
         candidate = root / rel_file
         if candidate.is_file():
             url_scan_targets.append(candidate)
-    docs_dir = root / "docs"
-    if docs_dir.is_dir():
-        for doc_file in sorted(docs_dir.rglob("*")):
-            if doc_file.is_file():
-                url_scan_targets.append(doc_file)
+    for rel_dir in ("docs", ".github"):
+        scan_dir = root / rel_dir
+        if scan_dir.is_dir():
+            for fpath in sorted(scan_dir.rglob("*")):
+                if fpath.is_file():
+                    url_scan_targets.append(fpath)
     for target in url_scan_targets:
         rel = to_posix(target, root)
         for ln, line in enumerate(read_text_safe(target).splitlines(), 1):

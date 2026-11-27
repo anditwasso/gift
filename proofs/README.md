@@ -79,3 +79,15 @@ cd proofs/lean4 && lake exe axiom-check
 # 执行仓库级零 sorry 门禁脚本（scripts/verify_lean_zero_sorry.sh）
 bash scripts/verify_lean_zero_sorry.sh
 ```
+
+## 形式化证明边界与验证范围
+
+为确保外部评审者与工程团队对本证明套件的保障边界有清晰、诚实的认知，以下明确区分 **当前 67 模块 Lean 4 套件已机检证明的结论** 与 **尚未覆盖的后续工作**：
+
+- **当前已机检证明的范围（67 模块 Lean 4.36.0 套件）**：
+  - **抽象语言元理论与类型/效应健全性**：覆盖核心演算 $\lambda_{\text{Gift}}$ 进展性与保持性（`Gift01`）、MVS-2A 非词法借用与 Perceus/分离逻辑框架、代数效应行多态与处理器安全、LL(1)/LL(2) 文法无歧义性与 Maranget 模式矩阵完备性等抽象语义性质。
+  - **Wall 2、安全与分布式代数健全性**：覆盖 Wall 2 三原语 GFC1 校验内核与证据格单调性（`Gift02`、`Gift63`、`Gift67`）、IFC/TINI 与隔离边界、分布式一致性的代数与不可能性结论（CALM/MPST、Raft 法定人数、CAP/BFT $3f+1$/FLP 下界、DBSP $\mathbb{Z}$-Set）以及无限空间 $\forall L$ 选择性控制 Pareto 非支配性（`Gift59`–`Gift65`）。
+  - **零逃逸门禁与最小 TCB**：全部 67 个模块均满足 `0 sorry`、`0 admit`、`0 unsafe`、`0 partial` 与 `0` 自定义 `axiom`，传递公理严格限定于 Lean 4 标准 TCB（`propext`、`Classical.choice`、`Quot.sound`），并由 `Audit.AxiomCheck`（含声明数下限守卫）强制验证。
+- **尚未覆盖的边界与后续路线（Future Work）**：
+  - **62 个独立专题模块的单一共享 IR 统一**：当前套件中 62 个专题模块采用各自自包含的抽象语法与状态机定义以保持证明解耦，尚未全部归并到单一共享中间表示（Single Shared IR）之上；跨层性质目前通过集成模块（如 `Gift48`、`Gift58`、`Gift64`）在抽象接口层面桥接。
+  - **编译器二进制与运行时的 Rust 级提取 / 翻译验证**：Lean 4 证明刻画的是抽象语义模型（例如 `Gift23` 采用无界 `Int` 与 `Nat` 寄存器索引），尚未对 `crates/` 中的 Rust 编译器二进制或运行时实现（如 `crates/gift-vm` 额外实施的有界 `i128` 溢出检查 `VmOutcome::ArithmeticOverflow` 与 `u16` 寄存器边界）完成代码提取（Extraction）或逐遍翻译验证（Translation Validation）；Rust 实现与形式规范之间的对齐目前依赖测试套件、属性模糊测试与 CI 静态门禁保障。

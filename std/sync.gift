@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.sync
+// Gift 0.1.0 Standard Library — std.sync
 // Deterministic BoundedChannel, semaphore Permit accounting,
 // and strictly monotonic FencingToken lease guards.
 

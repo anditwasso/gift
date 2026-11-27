@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Expr, ExprAsync, ExprAwait, ExprCall, ExprIndex, ExprMethodCall, ExprUnsafe,
+    Attribute, Expr, ExprAsync, ExprAwait, ExprCall, ExprIndex, ExprLoop, ExprMethodCall,
+    ExprUnsafe, ExprWhile,
     Fields, FnArg, ImplItemFn, Item, ItemEnum, ItemForeignMod, ItemFn, ItemImpl, ItemMacro,
     ItemStatic, ItemStruct, ItemTrait, Lifetime, Macro, Pat, Path, ReturnType, Signature,
     StaticMutability, Stmt, TraitItemFn, Type, TypeBareFn, TypeTraitObject, UseName, UseRename,
@@ -802,6 +803,24 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
         }
         visit::visit_expr_method_call(self, i);
     }
+
+
+    fn visit_expr_while(&mut self, i: &'ast ExprWhile) {
+        self.push(
+            "E-W2-UNBOUNDED-LOOP",
+            "unbounded `while` loop is forbidden in Rust-0 (Wall 2 C-15)",
+        );
+        visit::visit_expr_while(self, i);
+    }
+
+
+    fn visit_expr_loop(&mut self, i: &'ast ExprLoop) {
+        self.push(
+            "E-W2-UNBOUNDED-LOOP",
+            "unbounded `loop` expression is forbidden in Rust-0 (Wall 2 C-15)",
+        );
+        visit::visit_expr_loop(self, i);
+    }
 }
 
 
@@ -860,5 +879,35 @@ const fn align8(sz: usize) -> usize {
         0
     } else {
         (sz.saturating_add(7)) & !7
+    }
+}
+
+
+#[cfg(test)]
+mod wall2_unbounded_loop_tests {
+    use super::{Rust0Config, verify_rust0_source};
+
+    #[test]
+    fn rejects_while_loop_with_unbounded_loop_violation() {
+        let src = "fn spin() { while true {} }";
+        let err = verify_rust0_source(src, Rust0Config::strict_core_m0())
+            .expect_err("while true {} must be rejected by Wall 2");
+        assert!(
+            err.iter().any(|v| v.code == "E-W2-UNBOUNDED-LOOP"),
+            "expected E-W2-UNBOUNDED-LOOP, got: {:?}",
+            err
+        );
+    }
+
+    #[test]
+    fn rejects_infinite_loop_with_unbounded_loop_violation() {
+        let src = "fn forever() { loop {} }";
+        let err = verify_rust0_source(src, Rust0Config::strict_core_m0())
+            .expect_err("loop {} must be rejected by Wall 2");
+        assert!(
+            err.iter().any(|v| v.code == "E-W2-UNBOUNDED-LOOP"),
+            "expected E-W2-UNBOUNDED-LOOP, got: {:?}",
+            err
+        );
     }
 }

@@ -1,4 +1,4 @@
-// Gift P-1 v1.0 Standard Library: std.analytics
+// Gift 0.1.0 Standard Library — std.analytics
 // Deterministic streaming aggregation windows, exact integer histograms,
 // and zero-float quantile statistics contracts.
 

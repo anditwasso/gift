@@ -4,11 +4,13 @@ import Gift
 /-!
 # Gift Kernel Axiom Whitelist Audit
 
-Verifies that every declaration defined across the 66 `Gift*` proof modules:
+Verifies that every declaration defined across Gift01..Gift67 (all 67 `Gift*` proof modules):
 1. introduces no custom `axiom` declarations,
-2. contains no `unsafe` definitions, and
+2. contains no `unsafe` definitions,
 3. depends transitively ONLY on the three standard Lean 4 TCB axioms:
-   `propext`, `Classical.choice`, and `Quot.sound`.
+   `propext`, `Classical.choice`, and `Quot.sound`, and
+4. meets the deterministic cardinality floor (`minCheckedDeclarations`) so
+   accidentally dropping barrel imports cannot silently pass.
 -/
 
 namespace Gift.Audit
@@ -17,6 +19,8 @@ open Lean
 
 def allowedAxioms : List Name :=
   [``propext, ``Classical.choice, ``Quot.sound]
+
+def minCheckedDeclarations : Nat := 1700
 
 inductive AuditViolation where
   | customAxiom (modName declName : Name)
@@ -31,34 +35,37 @@ def collectTransitiveAxioms (env : Environment) (declName : Name) : Array Name :
   let (_, state) := ((Lean.CollectAxioms.collect declName).run env).run {}
   state.axioms
 
-def auditEnvironment (env : Environment) : Nat × Array AuditViolation :=
-  env.constants.fold (init := (0, #[])) fun (checked, violations) declName cinfo =>
-    match env.getModuleIdxFor? declName with
-    | none => (checked, violations)
-    | some modIdx =>
-      let modName := env.allImportedModuleNames[modIdx.toNat]!
-      if !isGiftModule modName then
-        (checked, violations)
-      else
-        let checked' := checked + 1
-        let violations :=
-          match cinfo with
-          | .axiomInfo _ => violations.push (.customAxiom modName declName)
-          | _ => violations
-        let violations :=
-          if cinfo.isUnsafe then
-            violations.push (.unsafeDecl modName declName)
-          else
-            violations
-        let badAxioms :=
-          (collectTransitiveAxioms env declName).toList.filter fun ax =>
-            !allowedAxioms.contains ax
-        let violations :=
-          if badAxioms.isEmpty then
-            violations
-          else
-            violations.push (.disallowedTransitiveAxiom modName declName badAxioms)
-        (checked', violations)
+def auditEnvironment (env : Environment) : Nat × Nat × Array AuditViolation :=
+  let (checked, mods, violations) :=
+    env.constants.fold (init := (0, ([] : List Name), #[])) fun (checked, mods, violations) declName cinfo =>
+      match env.getModuleIdxFor? declName with
+      | none => (checked, mods, violations)
+      | some modIdx =>
+        let modName := env.allImportedModuleNames[modIdx.toNat]!
+        if !isGiftModule modName then
+          (checked, mods, violations)
+        else
+          let checked' := checked + 1
+          let mods' := if mods.contains modName then mods else modName :: mods
+          let violations :=
+            match cinfo with
+            | .axiomInfo _ => violations.push (.customAxiom modName declName)
+            | _ => violations
+          let violations :=
+            if cinfo.isUnsafe then
+              violations.push (.unsafeDecl modName declName)
+            else
+              violations
+          let badAxioms :=
+            (collectTransitiveAxioms env declName).toList.filter fun ax =>
+              !allowedAxioms.contains ax
+          let violations :=
+            if badAxioms.isEmpty then
+              violations
+            else
+              violations.push (.disallowedTransitiveAxiom modName declName badAxioms)
+          (checked', mods', violations)
+  (checked, mods.length, violations)
 
 def formatViolation : AuditViolation → String
   | .customAxiom m d => s!"[FAIL] Custom axiom declared in {m}: {d}"
@@ -70,16 +77,21 @@ def formatViolation : AuditViolation → String
 def main : IO UInt32 := do
   initSearchPath (← findSysroot)
   let env ← importModules #[{ module := `Gift }] {}
-  let (checked, violations) := auditEnvironment env
-  if violations.isEmpty then
-    IO.println s!"[PASS] Audited {checked} declarations across Gift01..Gift66."
-    IO.println s!"[PASS] Allowed TCB axioms: {allowedAxioms}"
-    return 0
-  else
-    IO.eprintln s!"[FAIL] Found {violations.size} axiom/safety violation(s) across {checked} declarations:"
+  let (checked, moduleCount, violations) := auditEnvironment env
+  if !violations.isEmpty then
+    IO.eprintln s!"[FAIL] Found {violations.size} axiom/safety violation(s) across {checked} declarations ({moduleCount} Gift modules):"
     for v in violations do
       IO.eprintln (formatViolation v)
+    if checked < minCheckedDeclarations then
+      IO.eprintln s!"[FAIL] Cardinality floor not met: audited {checked} declarations (< {minCheckedDeclarations}) across {moduleCount} Gift module(s)."
     return 1
+  else if checked < minCheckedDeclarations then
+    IO.eprintln s!"[FAIL] Cardinality floor not met: audited {checked} declarations across {moduleCount} Gift module(s); expected at least {minCheckedDeclarations} (possible dropped barrel import)."
+    return 1
+  else
+    IO.println s!"[PASS] Audited {checked} declarations across Gift01..Gift67 ({moduleCount} Gift modules)."
+    IO.println s!"[PASS] Allowed TCB axioms: {allowedAxioms}"
+    return 0
 
 end Gift.Audit
 

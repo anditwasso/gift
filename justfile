@@ -1,14 +1,19 @@
 # Gift Monorepo Unified Task Runner
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
+set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 
 # Run fast zero-dependency static SSOT & hygiene checks
 ssot:
     python3 scripts/check_ssot.py
 
-# Run all 8 zero-dependency Python static verification gates
-gates:
+# Regenerate SSOT projections in place
+sync:
     python3 scripts/gen_ssot_projections.py
+
+# Run all 8 zero-dependency Python static verification gates (non-mutating)
+gates:
+    python3 scripts/gen_ssot_projections.py --check
     python3 scripts/check_ll1_grammar.py
     python3 scripts/check_pareto_16cell.py
     python3 scripts/check_examples_p1.py
@@ -36,8 +41,8 @@ setup-hooks:
 
 # Refresh auto-generated projections under docs/generated and verify SSOT lock
 docs-sync:
-    cargo run --offline -p gift-cli --bin giftc -- docs-sync . --out docs/generated
-    cargo run --offline -p gift-cli --bin giftc -- docs-sync --verify-ssot .
+    cargo run --locked -p gift-cli --bin giftc -- docs-sync . --out docs/generated
+    cargo run --locked -p gift-cli --bin giftc -- docs-sync --verify-ssot .
 
 # Run serial Rust workspace tests (safe for constrained containers)
 test-serial:

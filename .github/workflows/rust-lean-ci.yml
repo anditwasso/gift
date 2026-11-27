@@ -36,8 +36,8 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Run SSOT projection generator
-        run: python3 scripts/gen_ssot_projections.py
+      - name: Verify SSOT projections are up to date
+        run: python3 scripts/gen_ssot_projections.py --check
 
       - name: Run LL(1) grammar static gate
         run: python3 scripts/check_ll1_grammar.py
@@ -121,10 +121,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Rust stable + wasm32 target
+      - name: Install Rust 1.85.0 + wasm32 target
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: stable
+          toolchain: "1.85.0"
           targets: wasm32-unknown-unknown
           components: clippy, rustfmt
 

@@ -1,4 +1,4 @@
-// Gift P-1 v0.5 Core Standard Library: std.net
+// Gift 0.1.0 Standard Library — std.net
 // Zone B/C network boundary ports for HTTP and RPC with mandatory `within`
 // timeout budgets and bounded payload contracts.
 

@@ -9,7 +9,7 @@
 //! - Real `Content-Length: N\r\n\r\n` LSP framing over any `BufRead`/`Write`
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::str::FromStr;
 use std::sync::{Mutex, OnceLock};
 
@@ -27,6 +27,12 @@ use serde_json::{Value, json};
 
 /// Maximum allowed incoming LSP message body size (16 MiB).
 pub const MAX_LSP_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Maximum allowed byte length of a single LSP header line (including CRLF).
+pub const MAX_LSP_HEADER_LINE_BYTES: usize = 8_192;
+
+/// Maximum allowed number of LSP header lines per frame (including leading blank lines).
+pub const MAX_LSP_HEADER_COUNT: usize = 64;
 
 /// Maximum number of historical revision snapshots retained per document in `IncrementalLspDb`.
 pub const MAX_REVISION_HISTORY: usize = 64;
@@ -1645,11 +1651,14 @@ pub fn run_sota_stdio_loop_with_server(server: &mut LspServer) -> io::Result<()>
 pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> {
     let mut content_length: Option<usize> = None;
     let mut saw_any_header = false;
-    let mut line = String::new();
+    let mut header_count: usize = 0;
+    let mut line_buf: Vec<u8> = Vec::new();
 
     loop {
-        line.clear();
-        let bytes_read = reader.read_line(&mut line)?;
+        line_buf.clear();
+        let bytes_read = (&mut *reader)
+            .take((MAX_LSP_HEADER_LINE_BYTES + 1) as u64)
+            .read_until(b'\n', &mut line_buf)?;
         if bytes_read == 0 {
             if !saw_any_header {
                 return Ok(None);
@@ -1659,13 +1668,37 @@ pub fn read_lsp_frame<R: BufRead>(reader: &mut R) -> io::Result<Option<String>> 
                 "unexpected EOF while reading LSP headers",
             ));
         }
+        if bytes_read > MAX_LSP_HEADER_LINE_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "LSP header line exceeds MAX_LSP_HEADER_LINE_BYTES",
+            ));
+        }
 
+        let line = std::str::from_utf8(&line_buf).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidData, "LSP header is not valid UTF-8")
+        })?;
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
             if saw_any_header {
                 break;
             }
+            header_count += 1;
+            if header_count > MAX_LSP_HEADER_COUNT {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "LSP header count exceeds MAX_LSP_HEADER_COUNT",
+                ));
+            }
             continue;
+        }
+
+        header_count += 1;
+        if header_count > MAX_LSP_HEADER_COUNT {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "LSP header count exceeds MAX_LSP_HEADER_COUNT",
+            ));
         }
 
         saw_any_header = true;
@@ -4045,6 +4078,21 @@ struct CallScanFrame {
     inner_brackets: usize,
 }
 
+fn line_utf16_col_to_byte_offset(line: &str, target_utf16_col: usize) -> usize {
+    let mut utf16_col = 0usize;
+    for (byte_idx, ch) in line.char_indices() {
+        if utf16_col >= target_utf16_col {
+            return byte_idx;
+        }
+        let ch_utf16 = ch.len_utf16();
+        if utf16_col.saturating_add(ch_utf16) > target_utf16_col {
+            return byte_idx;
+        }
+        utf16_col += ch_utf16;
+    }
+    line.len()
+}
+
 fn cursor_byte_offset(src: &str, target_line: usize, target_col: usize) -> Option<usize> {
     let mut current_line = 0usize;
     let mut line_start = 0usize;
@@ -4052,8 +4100,10 @@ fn cursor_byte_offset(src: &str, target_line: usize, target_col: usize) -> Optio
         if current_line == target_line {
             let line_tail = &src[line_start..];
             let line_end_rel = line_tail.find('\n').unwrap_or(line_tail.len());
-            let clamped = target_col.min(line_end_rel);
-            return Some(line_start + clamped);
+            let line_str = &line_tail[..line_end_rel];
+            let offset = line_start + line_utf16_col_to_byte_offset(line_str, target_col);
+            debug_assert!(src.is_char_boundary(offset));
+            return Some(offset);
         }
         if ch == '\n' {
             current_line += 1;
@@ -4062,8 +4112,9 @@ fn cursor_byte_offset(src: &str, target_line: usize, target_col: usize) -> Optio
     }
     if current_line == target_line {
         let line_tail = &src[line_start..];
-        let clamped = target_col.min(line_tail.len());
-        Some(line_start + clamped)
+        let offset = line_start + line_utf16_col_to_byte_offset(line_tail, target_col);
+        debug_assert!(src.is_char_boundary(offset));
+        Some(offset)
     } else {
         None
     }
@@ -5756,6 +5807,83 @@ fn main() -> Bool {
         assert_eq!(
             parsed_p1["result"]["signatures"][0]["label"],
             "fn transfer(from: Int, to: Int, amount: Int) -> Bool"
+        );
+    }
+
+    #[test]
+    fn cursor_byte_offset_multibyte_utf8_and_surrogate_pairs_never_panic() {
+        let src = "// 中文注释 + 🦀 emoji\nfn transfer(a: Int, b: Int) -> Int { a + b }\n// café 🦀\n";
+
+        // Sweep every line and every column past line length, verifying every offset is a valid char boundary
+        // and slicing `&src[..off]` never panics.
+        for line in 0..4 {
+            for col in 0..80 {
+                if let Some(off) = cursor_byte_offset(src, line, col) {
+                    assert!(
+                        src.is_char_boundary(off),
+                        "line={line} col={col} produced non-char-boundary offset {off}"
+                    );
+                    let _ = &src[..off];
+                }
+            }
+        }
+
+        // Exact UTF-16 column checks on line 0: `"// 中文注释 + 🦀 emoji"`
+        // "// " = 3 bytes / 3 UTF-16 units
+        // "中" = 3 bytes / 1 UTF-16 unit -> col 4 is byte 6
+        assert_eq!(cursor_byte_offset(src, 0, 3), Some(3));
+        assert_eq!(cursor_byte_offset(src, 0, 4), Some(6));
+
+        // On line 2: `"// café 🦀"` -> "// caf" (6 bytes, 6 UTF-16), "é" (2 bytes, 1 UTF-16), " " (1 byte, 1 UTF-16), "🦀" (4 bytes, 2 UTF-16)
+        let line2_start = src.find("// café").expect("line 2 start");
+        assert_eq!(cursor_byte_offset(src, 2, 7), Some(line2_start + 8));
+        // Col 9 lands inside the 2-unit UTF-16 surrogate pair for '🦀' (starts at UTF-16 col 8, byte +9): must snap to char boundary.
+        let mid_emoji = cursor_byte_offset(src, 2, 9).expect("mid-emoji offset");
+        assert!(src.is_char_boundary(mid_emoji));
+        assert_eq!(mid_emoji, line2_start + 9);
+        // Col 10 is right after '🦀' (byte +13).
+        assert_eq!(cursor_byte_offset(src, 2, 10), Some(line2_start + 13));
+
+        // Signature help on a document with multi-byte UTF-8 prefixes must not panic.
+        let _ = find_active_call_at_position("// 中文🦀\nfn f() { transfer(1, 2) }", 0, 4);
+        let call = find_active_call_at_position("// 中文🦀\nfn f() { transfer(1, 2) }", 1, 20);
+        assert_eq!(call, Some(("transfer".to_string(), 1)));
+    }
+
+    #[test]
+    fn read_lsp_frame_rejects_oversized_header_line() {
+        let oversized_line = format!("X-Pad: {}\r\n\r\n", "A".repeat(MAX_LSP_HEADER_LINE_BYTES + 32));
+        let mut cursor = Cursor::new(oversized_line.into_bytes());
+        let err = read_lsp_frame(&mut cursor).expect_err("oversized header line must fail");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            err.to_string().contains("MAX_LSP_HEADER_LINE_BYTES"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn read_lsp_frame_rejects_excessive_header_count_and_endless_blank_lines() {
+        let mut many_headers = String::new();
+        for i in 0..=MAX_LSP_HEADER_COUNT {
+            many_headers.push_str(&format!("X-H-{i}: v\r\n"));
+        }
+        many_headers.push_str("Content-Length: 2\r\n\r\n{}");
+        let mut cursor = Cursor::new(many_headers.into_bytes());
+        let err = read_lsp_frame(&mut cursor).expect_err("too many headers must fail");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            err.to_string().contains("MAX_LSP_HEADER_COUNT"),
+            "unexpected error: {err}"
+        );
+
+        let endless_blanks = "\r\n".repeat(MAX_LSP_HEADER_COUNT + 2);
+        let mut blank_cursor = Cursor::new(endless_blanks.into_bytes());
+        let blank_err = read_lsp_frame(&mut blank_cursor).expect_err("endless blank lines must fail");
+        assert_eq!(blank_err.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            blank_err.to_string().contains("MAX_LSP_HEADER_COUNT"),
+            "unexpected error: {blank_err}"
         );
     }
 

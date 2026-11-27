@@ -1,4 +1,4 @@
-name: Release giftc
+name: Release giftc & gift-verifier
 
 on:
   push:
@@ -28,8 +28,42 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  lean4-proofs:
+    name: Release Gate — SSOT Projections & Lean 4.36.0 Zero-Sorry
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Verify SSOT projections are up to date
+        run: python3 scripts/gen_ssot_projections.py --check
+
+      - name: Install Lean 4.36.0 via elan
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Lean 4.36.0 zero-sorry & axiom-check gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          lean --version
+          bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version
+
   build:
-    name: Build giftc (${{ matrix.target }})
+    name: Build giftc & gift-verifier (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -42,21 +76,25 @@ jobs:
             os: ubuntu-24.04
             archive_ext: tar.gz
             bin_name: giftc
+            verifier_bin_name: gift-verifier
             cross_linker: ""
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04
             archive_ext: tar.gz
             bin_name: giftc
+            verifier_bin_name: gift-verifier
             cross_linker: aarch64-linux-gnu-gcc
           - target: aarch64-apple-darwin
             os: macos-14
             archive_ext: tar.gz
             bin_name: giftc
+            verifier_bin_name: gift-verifier
             cross_linker: ""
           - target: x86_64-pc-windows-msvc
             os: windows-2022
             archive_ext: zip
             bin_name: giftc.exe
+            verifier_bin_name: gift-verifier.exe
             cross_linker: ""
 
     steps:
@@ -96,10 +134,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
 
-      - name: Install Rust toolchain
+      - name: Install Rust 1.85.0 toolchain
         uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: stable
+          toolchain: "1.85.0"
           targets: ${{ matrix.target }}
 
       - name: Cache Cargo registry and target
@@ -107,7 +145,7 @@ jobs:
         with:
           key: release-${{ matrix.target }}
 
-      - name: Build giftc release binary
+      - name: Build giftc and gift-verifier release binaries
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
@@ -117,7 +155,7 @@ jobs:
           if [ -n "$CROSS_LINKER" ]; then
             export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$CROSS_LINKER"
           fi
-          cargo build --release --locked -p gift-cli --bin giftc --target "$TARGET"
+          cargo build --release --locked -p gift-cli --bin giftc -p gift-verifier --bin gift-verifier --target "$TARGET"
 
       - name: Package Unix tar.gz archive
         if: matrix.archive_ext == 'tar.gz'
@@ -125,15 +163,17 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           BIN_NAME: ${{ matrix.bin_name }}
+          VERIFIER_BIN_NAME: ${{ matrix.verifier_bin_name }}
         run: |
           set -euo pipefail
           stage="dist/stage"
           mkdir -p "$stage"
           cp "target/${TARGET}/release/${BIN_NAME}" "${stage}/${BIN_NAME}"
-          chmod 0755 "${stage}/${BIN_NAME}"
+          cp "target/${TARGET}/release/${VERIFIER_BIN_NAME}" "${stage}/${VERIFIER_BIN_NAME}"
+          chmod 0755 "${stage}/${BIN_NAME}" "${stage}/${VERIFIER_BIN_NAME}"
           cp LICENSE NOTICE README.md "$stage/"
           archive="giftc-${RELEASE_VERSION}-${TARGET}.tar.gz"
-          tar -C "$stage" -czf "dist/${archive}" "$BIN_NAME" LICENSE NOTICE README.md
+          tar -C "$stage" -czf "dist/${archive}" "$BIN_NAME" "$VERIFIER_BIN_NAME" LICENSE NOTICE README.md
           rm -rf "$stage"
 
       - name: Package Windows zip archive
@@ -142,12 +182,14 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           BIN_NAME: ${{ matrix.bin_name }}
+          VERIFIER_BIN_NAME: ${{ matrix.verifier_bin_name }}
         run: |
           Set-StrictMode -Version Latest
           $ErrorActionPreference = 'Stop'
           $stage = Join-Path "dist" "stage"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "target\$env:TARGET\release\$env:BIN_NAME" (Join-Path $stage $env:BIN_NAME)
+          Copy-Item "target\$env:TARGET\release\$env:VERIFIER_BIN_NAME" (Join-Path $stage $env:VERIFIER_BIN_NAME)
           Copy-Item "LICENSE", "NOTICE", "README.md" $stage
           $archive = "giftc-$env:RELEASE_VERSION-$env:TARGET.zip"
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath (Join-Path "dist" $archive) -Force
@@ -165,7 +207,9 @@ jobs:
 
   release:
     name: SBOM, Checksums, Cosign & Publish Release
-    needs: build
+    needs:
+      - lean4-proofs
+      - build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

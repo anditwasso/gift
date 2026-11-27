@@ -2,7 +2,7 @@
 
 欢迎向 Gift 仓库提交代码、形式化证明、文档修订与缺陷报告。参与协作前，请先阅读 [docs/GOVERNANCE.md](docs/GOVERNANCE.md) 与 [.github/CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md)。若发现安全漏洞，请勿提交公开 Issue，而应按 [.github/SECURITY.md](.github/SECURITY.md) 指引私下报告；常规使用问题请参阅 [.github/SUPPORT.md](.github/SUPPORT.md)。
 
-当前仓库地址暂为 [`https://github.com/sec-platform/sec`](https://github.com/sec-platform/sec)，计划后续更名为 `gift`。
+仓库地址：[`https://github.com/gift-lang/gift`](https://github.com/gift-lang/gift)。
 
 ## 工作跟踪契约
 

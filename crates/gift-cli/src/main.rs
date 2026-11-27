@@ -73,6 +73,7 @@ COMMANDS:
     eval-50 [<manifest.json>] [--json]          Validate 50-task Gift-Eval-50 benchmark manifest
     p1-canonical <file.gift> | --inline <src> [--json]
                                                 Check source via canonical P-1 frontend with diagnostics
+    explain <E-CODE> | --list [--json]          Explain a Gift diagnostic error code with fix guidance
     compose-root [<gift.toml>] [--profile <p>] [--out <dir>] [--json]
                                                 Validate gift.toml & emit .gift-build Cargo.toml + host_bind.rs
     emit-targets <file.gift> [--out <dir>] [--json]
@@ -157,6 +158,7 @@ fn dispatch(args: &[String]) -> ExitCode {
         "dst-1000" => ExitCode::from(gift_cli::verify_pkg_cmds::cmd_dst_1000(&args[1..]) as u8),
         "eval-50" => ExitCode::from(gift_cli::verify_pkg_cmds::cmd_eval_50(&args[1..]) as u8),
         "p1-canonical" => ExitCode::from(gift_cli::verify_pkg_cmds::cmd_p1_canonical(&args[1..]) as u8),
+        "explain" => ExitCode::from(gift_cli::verify_pkg_cmds::cmd_explain(&args[1..]) as u8),
         "compose-root" => ExitCode::from(gift_cli::projection_replay_cmds::cmd_compose_root(&args[1..]) as u8),
         "emit-targets" => ExitCode::from(gift_cli::projection_replay_cmds::cmd_emit_targets(&args[1..]) as u8),
         "replay" => ExitCode::from(gift_cli::projection_replay_cmds::cmd_replay(&args[1..]) as u8),
