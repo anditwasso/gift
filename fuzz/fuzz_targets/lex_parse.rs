@@ -2,7 +2,10 @@
 // @spec(SPEC-M1)
 // @spec(SPEC-M2)
 #![no_main]
-#![forbid(unsafe_code)]
+// NOTE: `#![forbid(unsafe_code)]` is intentionally omitted here because
+// `libfuzzer_sys::fuzz_target!` expands to an `extern "C"` C-ABI symbol
+// (`#[export_name = "rust_fuzzer_test_input"]`) with internal `unsafe` glue.
+// All harness logic below and the fuzzed `gift-v1-frontend` crate are 100% safe Rust.
 
 //! libFuzzer target: arbitrary UTF-8 byte slices into the P-1 unified lexer
 //! (`v27_unified_lexer::lex`) and true LL(1) CST parser (`v27_unified_cst::parse`),

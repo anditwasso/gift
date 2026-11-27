@@ -82,6 +82,8 @@ pub struct MirDiagnostic {
 pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDiagnostic>> {
     let ctors = build_type_constructors(program);
     let enum_discriminants = build_enum_discriminants(program);
+    let record_fields = build_record_field_types(program);
+    let enum_names: BTreeSet<String> = program.enums.iter().map(|e| e.name.clone()).collect();
 
     let mut functions: BTreeMap<String, MirCompiledFn> = BTreeMap::new();
     let mut diagnostics: Vec<MirDiagnostic> = Vec::new();
@@ -105,7 +107,7 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
         check_nested_const_folding_fn(func, &mut diagnostics);
 
         // 2. Lower AST -> CFG ownership graph and run fixed-point dataflow analysis.
-        let cfg_nodes = lower_fn_to_cfg(func);
+        let cfg_nodes = lower_fn_to_cfg(func, &record_fields, &enum_names);
         let ownership = analyze_cfg_ownership(&cfg_nodes, 0);
         if !ownership.passed {
             for own_diag in &ownership.diagnostics {
@@ -146,6 +148,43 @@ pub fn lower_and_optimize_mir(program: &Program) -> Result<MirProgram, Vec<MirDi
                 pattern_reports,
             },
         );
+    }
+
+    // 4. Execute live Zone A (M0-ANF) zero-heap-allocation & static stack-bound verification.
+    if !program.functions.is_empty()
+        || !program.designs.is_empty()
+        || !program.records.is_empty()
+        || !program.enums.is_empty()
+    {
+        if let Err(zone_a_errs) = lower_p1_program_to_mir(program, "") {
+            for err_msg in zone_a_errs {
+                if err_msg.starts_with("E-MIR-ZONE-A-HEAP-ALLOC") {
+                    let is_zone_b_collection = program.designs.is_empty()
+                        && (err_msg.contains("`Vec<...>`")
+                            || err_msg.contains("`BTreeMap<...>`")
+                            || err_msg.contains("`BTreeSet<...>`"));
+                    if !is_zone_b_collection {
+                        diagnostics.push(MirDiagnostic {
+                            code: "E-MIR-ZONE-A-HEAP-ALLOC".to_string(),
+                            function: "<zone_a>".to_string(),
+                            message: err_msg,
+                            witness: Some("Zone A M0-ANF zero-allocation check".to_string()),
+                            fix_hint: "Replace dynamic heap allocation with fixed-capacity core_m0 `Bounded*` types or move out of Zone A.".to_string(),
+                        });
+                    }
+                } else if err_msg.starts_with("E-MEM-STACK-OVERFLOW") {
+                    diagnostics.push(MirDiagnostic {
+                        code: "E-MEM-STACK-OVERFLOW".to_string(),
+                        function: "<zone_a>".to_string(),
+                        message: err_msg,
+                        witness: Some(format!(
+                            "max stack budget = {P1_MIR_MAX_STACK_BYTES} bytes"
+                        )),
+                        fix_hint: "Reduce local stack frame sizes to stay within the 16 KiB Zone A stack budget.".to_string(),
+                    });
+                }
+            }
+        }
     }
 
     if diagnostics.is_empty() {
@@ -1473,18 +1512,80 @@ fn check_nested_const_folding_fn(func: &FnDecl, diagnostics: &mut Vec<MirDiagnos
 // Part 2: AST -> CFG Ownership Graph Lowering
 // ============================================================================
 
-struct CfgBuilder {
+fn build_record_field_types(program: &Program) -> BTreeMap<String, Vec<Type>> {
+    let mut map = BTreeMap::new();
+    for rec in &program.records {
+        let field_tys: Vec<Type> = rec.fields.iter().map(|f| f.ty.clone()).collect();
+        map.insert(rec.name.clone(), field_tys);
+    }
+    map
+}
+
+fn is_type_copy_cfg(
+    ty: &Type,
+    records: &BTreeMap<String, Vec<Type>>,
+    enums: &BTreeSet<String>,
+    visiting: &mut BTreeSet<String>,
+) -> bool {
+    match ty {
+        Type::Int | Type::Bool => true,
+        Type::Named(name) => match name.as_str() {
+            "Int" | "I128" | "i128" | "I64" | "i64" | "I32" | "i32" | "I16" | "i16" | "I8"
+            | "i8" | "U128" | "u128" | "U64" | "u64" | "U32" | "u32" | "U16" | "u16" | "U8"
+            | "u8" | "Usize" | "usize" | "Isize" | "isize" | "Bool" | "bool" | "Decimal"
+            | "Duration" | "Timestamp" | "Unit" | "()" => true,
+            "Str" | "String" | "Text" | "Bytes" => false,
+            other => {
+                if enums.contains(other) {
+                    return true;
+                }
+                if let Some(fields) = records.get(other) {
+                    if !visiting.insert(other.to_string()) {
+                        return false;
+                    }
+                    let all_copy = fields
+                        .iter()
+                        .all(|f_ty| is_type_copy_cfg(f_ty, records, enums, visiting));
+                    visiting.remove(other);
+                    all_copy
+                } else {
+                    false
+                }
+            }
+        },
+        Type::Generic { name, args } => match name.as_str() {
+            "Decimal" => true,
+            "Option" | "Result" => args
+                .iter()
+                .all(|arg| is_type_copy_cfg(arg, records, enums, visiting)),
+            "Vec" | "BTreeMap" | "BTreeSet" | "Box" | "Rc" | "Arc" | "LinkedList"
+            | "VecDeque" => false,
+            _ => false,
+        },
+    }
+}
+
+struct CfgBuilder<'a> {
     nodes: Vec<CfgNode>,
     current: usize,
     terminated: bool,
+    records: &'a BTreeMap<String, Vec<Type>>,
+    enums: &'a BTreeSet<String>,
+    var_types: BTreeMap<String, Type>,
 }
 
-impl CfgBuilder {
-    fn new(func: &FnDecl) -> Self {
+impl<'a> CfgBuilder<'a> {
+    fn new(
+        func: &FnDecl,
+        records: &'a BTreeMap<String, Vec<Type>>,
+        enums: &'a BTreeSet<String>,
+    ) -> Self {
         let mut entry_ops = Vec::with_capacity(func.params.len() * 2);
+        let mut var_types = BTreeMap::new();
         for param in &func.params {
             entry_ops.push(CfgOp::Declare(param.name.clone()));
             entry_ops.push(CfgOp::Init(param.name.clone()));
+            var_types.insert(param.name.clone(), param.ty.clone());
         }
         let entry = CfgNode {
             id: 0,
@@ -1496,6 +1597,16 @@ impl CfgBuilder {
             nodes: vec![entry],
             current: 0,
             terminated: false,
+            records,
+            enums,
+            var_types,
+        }
+    }
+
+    fn is_non_copy_var(&self, name: &str) -> bool {
+        match self.var_types.get(name) {
+            Some(ty) => !is_type_copy_cfg(ty, self.records, self.enums, &mut BTreeSet::new()),
+            None => false,
         }
     }
 
@@ -1526,33 +1637,47 @@ impl CfgBuilder {
     }
 
     fn lower_block(&mut self, block: &Block) {
+        let saved_types = self.var_types.clone();
         for stmt in &block.stmts {
             self.lower_stmt(stmt);
         }
         if let Some(tail) = &block.tail {
-            self.lower_expr(tail);
+            self.lower_consuming_expr(tail);
         }
+        self.var_types = saved_types;
     }
 
     fn lower_stmt(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::Let {
                 name,
-                ty: _,
+                ty,
                 value,
                 span: _,
             } => {
-                self.lower_expr(value);
+                let inferred_ty = ty
+                    .clone()
+                    .or_else(|| infer_simple_expr_type(value, &self.var_types));
+                self.lower_consuming_expr(value);
+                if let Some(resolved_ty) = inferred_ty {
+                    self.var_types.insert(name.clone(), resolved_ty);
+                }
                 self.push_op(CfgOp::Declare(name.clone()));
                 self.push_op(CfgOp::Init(name.clone()));
             }
             Stmt::Var {
                 name,
-                ty: _,
+                ty,
                 value,
                 span: _,
             } => {
-                self.lower_expr(value);
+                let inferred_ty = ty
+                    .clone()
+                    .or_else(|| infer_simple_expr_type(value, &self.var_types));
+                self.lower_consuming_expr(value);
+                if let Some(resolved_ty) = inferred_ty {
+                    self.var_types.insert(name.clone(), resolved_ty);
+                }
                 self.push_op(CfgOp::Declare(name.clone()));
                 self.push_op(CfgOp::Init(name.clone()));
             }
@@ -1561,7 +1686,7 @@ impl CfgBuilder {
                 value,
                 span: _,
             } => {
-                self.lower_expr(value);
+                self.lower_consuming_expr(value);
                 self.push_op(CfgOp::Init(name.clone()));
             }
             Stmt::For {
@@ -1590,7 +1715,16 @@ impl CfgBuilder {
 
                 self.current = body_entry;
                 self.terminated = false;
+                let prev_var_ty = self.var_types.insert(var.clone(), Type::Int);
                 self.lower_block(body);
+                match prev_var_ty {
+                    Some(prev) => {
+                        self.var_types.insert(var.clone(), prev);
+                    }
+                    None => {
+                        self.var_types.remove(var);
+                    }
+                }
                 if !self.terminated {
                     self.push_op(CfgOp::Init(var.clone()));
                     let body_exit = self.current;
@@ -1601,12 +1735,105 @@ impl CfgBuilder {
                 self.terminated = !pre_live;
             }
             Stmt::Return { value, span: _ } => {
-                self.lower_expr(value);
+                self.lower_consuming_expr(value);
                 self.terminated = true;
             }
             Stmt::Expr { expr, span: _ } => {
                 self.lower_expr(expr);
             }
+        }
+    }
+
+    /// Lowers an expression in an ownership-consuming position (call arguments,
+    /// record field construction, variable binding/assignment, and returns),
+    /// emitting `CfgOp::Move` for non-`Copy` variables.
+    fn lower_consuming_expr(&mut self, expr: &Expr) {
+        match expr {
+            Expr::Var(name) => {
+                if self.is_non_copy_var(name) {
+                    self.push_op(CfgOp::Move(name.clone()));
+                } else {
+                    self.push_op(CfgOp::Read(name.clone()));
+                }
+            }
+            Expr::If {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                self.lower_expr(cond);
+                let branch_node = self.current;
+                let branch_live = !self.terminated;
+
+                let then_node = self.alloc_node(false);
+                let else_node = self.alloc_node(false);
+                let merge_node = self.alloc_node(false);
+
+                if branch_live {
+                    self.connect(branch_node, then_node);
+                    self.connect(branch_node, else_node);
+                }
+
+                let saved_types = self.var_types.clone();
+                self.current = then_node;
+                self.terminated = false;
+                self.lower_consuming_expr(then_expr);
+                let then_falls = !self.terminated;
+                if then_falls {
+                    let then_exit = self.current;
+                    self.connect(then_exit, merge_node);
+                }
+
+                self.var_types = saved_types.clone();
+                self.current = else_node;
+                self.terminated = false;
+                self.lower_consuming_expr(else_expr);
+                let else_falls = !self.terminated;
+                if else_falls {
+                    let else_exit = self.current;
+                    self.connect(else_exit, merge_node);
+                }
+
+                self.var_types = saved_types;
+                self.current = merge_node;
+                self.terminated = !(then_falls || else_falls);
+            }
+            Expr::Match { scrutinee, arms } => {
+                self.lower_expr(scrutinee);
+                if arms.is_empty() {
+                    return;
+                }
+
+                let dispatch_node = self.current;
+                let dispatch_live = !self.terminated;
+                let merge_node = self.alloc_node(false);
+                let mut any_falls = false;
+                let saved_types = self.var_types.clone();
+
+                for arm in arms {
+                    let arm_node = self.alloc_node(false);
+                    if dispatch_live {
+                        self.connect(dispatch_node, arm_node);
+                    }
+                    self.var_types = saved_types.clone();
+                    self.current = arm_node;
+                    self.terminated = false;
+                    self.lower_consuming_expr(&arm.body);
+                    if !self.terminated {
+                        let arm_exit = self.current;
+                        self.connect(arm_exit, merge_node);
+                        any_falls = true;
+                    }
+                }
+
+                self.var_types = saved_types;
+                self.current = merge_node;
+                self.terminated = !any_falls;
+            }
+            Expr::Block(block) => {
+                self.lower_block(block);
+            }
+            _ => self.lower_expr(expr),
         }
     }
 
@@ -1619,7 +1846,11 @@ impl CfgBuilder {
             | Expr::StrLit(_)
             | Expr::EnumVariant { .. } => {}
             Expr::Var(name) => {
-                self.push_op(CfgOp::Read(name.clone()));
+                if self.is_non_copy_var(name) {
+                    self.push_op(CfgOp::BorrowShared(name.clone()));
+                } else {
+                    self.push_op(CfgOp::Read(name.clone()));
+                }
             }
             Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => {
                 self.lower_expr(inner);
@@ -1684,6 +1915,7 @@ impl CfgBuilder {
                     self.connect(branch_node, else_node);
                 }
 
+                let saved_types = self.var_types.clone();
                 self.current = then_node;
                 self.terminated = false;
                 self.lower_expr(then_expr);
@@ -1693,6 +1925,7 @@ impl CfgBuilder {
                     self.connect(then_exit, merge_node);
                 }
 
+                self.var_types = saved_types.clone();
                 self.current = else_node;
                 self.terminated = false;
                 self.lower_expr(else_expr);
@@ -1702,12 +1935,13 @@ impl CfgBuilder {
                     self.connect(else_exit, merge_node);
                 }
 
+                self.var_types = saved_types;
                 self.current = merge_node;
                 self.terminated = !(then_falls || else_falls);
             }
             Expr::Call { name: _, args } => {
                 for arg in args {
-                    self.lower_expr(arg);
+                    self.lower_consuming_expr(arg);
                 }
             }
             Expr::Perform {
@@ -1716,7 +1950,7 @@ impl CfgBuilder {
                 args,
             } => {
                 for arg in args {
-                    self.lower_expr(arg);
+                    self.lower_consuming_expr(arg);
                 }
             }
             Expr::RecordLit {
@@ -1724,7 +1958,7 @@ impl CfgBuilder {
                 fields,
             } => {
                 for (_, field_expr) in fields {
-                    self.lower_expr(field_expr);
+                    self.lower_consuming_expr(field_expr);
                 }
             }
             Expr::FieldAccess { target, field: _ } => {
@@ -1740,12 +1974,14 @@ impl CfgBuilder {
                 let dispatch_live = !self.terminated;
                 let merge_node = self.alloc_node(false);
                 let mut any_falls = false;
+                let saved_types = self.var_types.clone();
 
                 for arm in arms {
                     let arm_node = self.alloc_node(false);
                     if dispatch_live {
                         self.connect(dispatch_node, arm_node);
                     }
+                    self.var_types = saved_types.clone();
                     self.current = arm_node;
                     self.terminated = false;
                     self.lower_expr(&arm.body);
@@ -1756,6 +1992,7 @@ impl CfgBuilder {
                     }
                 }
 
+                self.var_types = saved_types;
                 self.current = merge_node;
                 self.terminated = !any_falls;
             }
@@ -1766,8 +2003,12 @@ impl CfgBuilder {
     }
 }
 
-fn lower_fn_to_cfg(func: &FnDecl) -> Vec<CfgNode> {
-    let mut builder = CfgBuilder::new(func);
+fn lower_fn_to_cfg(
+    func: &FnDecl,
+    records: &BTreeMap<String, Vec<Type>>,
+    enums: &BTreeSet<String>,
+) -> Vec<CfgNode> {
+    let mut builder = CfgBuilder::new(func, records, enums);
     builder.lower_block(&func.body);
     builder.nodes
 }
@@ -2611,6 +2852,60 @@ mod tests {
         assert!(
             func.mir.blocks.len() >= 6,
             "if/else with nested for-loops should preserve multi-block CFG structure"
+        );
+    }
+
+    #[test]
+    fn test_stage4_cfg_catches_use_after_move_on_non_copy_call_and_record() {
+        let src = r#"
+            type Packet = { label: Str, seq: Int };
+
+            fn sink(s: Str) -> Int {
+                if s == "ok" { 1 } else { 0 }
+            }
+
+            fn bad_double_call(s: Str) -> Int {
+                let a: Int = sink(s);
+                let b: Int = sink(s);
+                a + b
+            }
+
+            fn bad_record_move(tag: Str) -> Int {
+                let p1: Packet = Packet { label: tag, seq: 1 };
+                let p2: Packet = Packet { label: tag, seq: 2 };
+                p1.seq + p2.seq
+            }
+        "#;
+        let program = parse(src).expect("use-after-move program should parse");
+        let errs = lower_and_optimize_mir(&program)
+            .expect_err("use-after-move on non-Copy Str must be rejected");
+
+        assert!(
+            errs.iter()
+                .any(|d| d.code == ERR_OWN_USE_AFTER_MOVE && d.function == "bad_double_call"),
+            "expected E-OWN-USE-AFTER-MOVE in bad_double_call, got: {errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|d| d.code == ERR_OWN_USE_AFTER_MOVE && d.function == "bad_record_move"),
+            "expected E-OWN-USE-AFTER-MOVE in bad_record_move, got: {errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_stage4_zone_a_zero_alloc_check_wired_in_lower_and_optimize_mir() {
+        let src = r#"
+            fn bad_heap_call(n: Int) -> Int {
+                malloc(n)
+            }
+        "#;
+        let program = parse(src).expect("zone-a heap call program should parse");
+        let errs = lower_and_optimize_mir(&program)
+            .expect_err("raw heap allocator call must be rejected by Zone A check");
+
+        assert!(
+            errs.iter().any(|d| d.code == "E-MIR-ZONE-A-HEAP-ALLOC"),
+            "expected E-MIR-ZONE-A-HEAP-ALLOC diagnostic, got: {errs:?}"
         );
     }
 }

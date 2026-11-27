@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BinaryHeap};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostCall {
     YieldValue(i64),
-    StreamNext { stream_id: u32, cursor: usize },
+    StreamNext { stream_id: u32, cursor: u64 },
     SleepUntil { deadline_ms: u64 },
 }
 
@@ -46,8 +46,8 @@ pub struct CpsSnapshot {
     pub schema_hash: u64,
     pub state_tag: u32,
     pub acc: i64,
-    pub step_index: usize,
-    pub stream_cursor: usize,
+    pub step_index: u64,
+    pub stream_cursor: u64,
     pub drained_losers: u32,
     pub cancel_requested: bool,
 }
@@ -107,57 +107,63 @@ pub enum StraightLineExpr {
 }
 
 
-/// Deterministic 64-bit FNV-1a structural hash (source-location independent for cross-build snapshot compatibility).
-fn fnv1a_hash_expr(expr: &StraightLineExpr, mut h: u64) -> u64 {
-    const PRIME: u64 = 0x1000_0000_01b3;
-    let mix = |acc: &mut u64, val: u64| {
-        *acc ^= val;
-        *acc = acc.wrapping_mul(PRIME);
-    };
+/// Feeds canonical domain-tagged structural bytes of `expr` into a BLAKE3 hasher.
+fn blake3_feed_expr(expr: &StraightLineExpr, hasher: &mut blake3::Hasher) {
     match expr {
         StraightLineExpr::PureCompute { delta, work_ticks } => {
-            mix(&mut h, 0x01);
-            mix(&mut h, *delta as u64);
-            mix(&mut h, *work_ticks);
+            hasher.update(&[0x01]);
+            hasher.update(&delta.to_le_bytes());
+            hasher.update(&work_ticks.to_le_bytes());
         }
         StraightLineExpr::Yield { value } => {
-            mix(&mut h, 0x02);
-            mix(&mut h, *value as u64);
+            hasher.update(&[0x02]);
+            hasher.update(&value.to_le_bytes());
         }
         StraightLineExpr::Seq(items) => {
-            mix(&mut h, 0x03);
-            mix(&mut h, items.len() as u64);
+            hasher.update(&[0x03]);
+            hasher.update(&(items.len() as u64).to_le_bytes());
             for item in items {
-                h = fnv1a_hash_expr(item, h);
+                blake3_feed_expr(item, hasher);
             }
         }
         StraightLineExpr::Parallel { left, right } => {
-            mix(&mut h, 0x04);
-            h = fnv1a_hash_expr(left, h);
-            h = fnv1a_hash_expr(right, h);
+            hasher.update(&[0x04]);
+            blake3_feed_expr(left, hasher);
+            blake3_feed_expr(right, hasher);
         }
         StraightLineExpr::Race { left, right } => {
-            mix(&mut h, 0x05);
-            h = fnv1a_hash_expr(left, h);
-            h = fnv1a_hash_expr(right, h);
+            hasher.update(&[0x05]);
+            blake3_feed_expr(left, hasher);
+            blake3_feed_expr(right, hasher);
         }
         StraightLineExpr::Within { deadline_ms, body } => {
-            mix(&mut h, 0x06);
-            mix(&mut h, *deadline_ms);
-            h = fnv1a_hash_expr(body, h);
+            hasher.update(&[0x06]);
+            hasher.update(&deadline_ms.to_le_bytes());
+            blake3_feed_expr(body, hasher);
         }
         StraightLineExpr::ForInStream {
             stream_id,
             yield_each,
             multiplier,
         } => {
-            mix(&mut h, 0x07);
-            mix(&mut h, *stream_id as u64);
-            mix(&mut h, u64::from(*yield_each));
-            mix(&mut h, *multiplier as u64);
+            hasher.update(&[0x07]);
+            hasher.update(&stream_id.to_le_bytes());
+            hasher.update(&[u8::from(*yield_each)]);
+            hasher.update(&multiplier.to_le_bytes());
         }
     }
-    h
+}
+
+/// Computes the canonical 32-byte BLAKE3 structural schema digest and its little-endian `u64` prefix.
+fn blake3_hash_expr(expr: &StraightLineExpr) -> ([u8; 32], u64) {
+    let mut hasher = blake3::Hasher::new_derive_key("gift.cps.schema.v1");
+    blake3_feed_expr(expr, &mut hasher);
+    let digest = *hasher.finalize().as_bytes();
+    let prefix = u64::from_le_bytes([
+        digest[0], digest[1], digest[2], digest[3],
+        digest[4], digest[5], digest[6], digest[7],
+    ]);
+    (digest, prefix)
 }
 
 
@@ -230,7 +236,7 @@ enum LoweredNode {
     },
     ForInStream {
         stream_id: u32,
-        cursor: usize,
+        cursor: u64,
         acc: i64,
         yield_each: bool,
         multiplier: i64,
@@ -833,7 +839,7 @@ impl LoweredNode {
                             Some(item) => {
                                 let scaled = item.saturating_mul(*multiplier);
                                 *acc = acc.saturating_add(scaled);
-                                *cursor += 1;
+                                *cursor = cursor.saturating_add(1);
                                 if *yield_each {
                                     *pending_yield = Some(scaled);
                                     return StepResult::Yielded(HostCall::YieldValue(scaled));
@@ -863,7 +869,15 @@ impl LoweredNode {
 #[derive(Debug, Clone)]
 pub struct LoweredCpsMachine {
     schema_hash: u64,
+    schema_hash_bytes: [u8; 32],
     root: LoweredNode,
+}
+
+impl LoweredCpsMachine {
+    /// Returns the full 32-byte BLAKE3 structural schema digest.
+    pub fn schema_hash_bytes(&self) -> [u8; 32] {
+        self.schema_hash_bytes
+    }
 }
 
 
@@ -873,9 +887,10 @@ pub struct CpsLoweringEngine;
 
 impl CpsLoweringEngine {
     pub fn lower(expr: &StraightLineExpr) -> LoweredCpsMachine {
-        let schema_hash = fnv1a_hash_expr(expr, 0xcbf2_9ce4_8422_2325);
+        let (schema_hash_bytes, schema_hash) = blake3_hash_expr(expr);
         LoweredCpsMachine {
             schema_hash,
+            schema_hash_bytes,
             root: LoweredNode::from_expr(expr),
         }
     }
@@ -913,8 +928,8 @@ impl PersistedCps for LoweredCpsMachine {
 
     fn checkpoint(&self) -> CpsSnapshot {
         let (acc, step_index, stream_cursor) = match &self.root {
-            LoweredNode::Seq { idx, acc, .. } => (*acc, *idx, 0),
-            LoweredNode::ForInStream { cursor, acc, .. } => (*acc, 0, *cursor),
+            LoweredNode::Seq { idx, acc, .. } => (*acc, *idx as u64, 0u64),
+            LoweredNode::ForInStream { cursor, acc, .. } => (*acc, 0u64, *cursor),
             _ => (0, 0, 0),
         };
         CpsSnapshot {
@@ -937,8 +952,13 @@ impl PersistedCps for LoweredCpsMachine {
             });
         }
         match &mut self.root {
-            LoweredNode::Seq { idx, acc, .. } => {
-                *idx = snap.step_index;
+            LoweredNode::Seq { steps, idx, acc, .. } => {
+                let restored_idx = usize::try_from(snap.step_index)
+                    .map_err(|_| CpsError::InvalidStateTag(snap.state_tag))?;
+                if restored_idx > steps.len() {
+                    return Err(CpsError::InvalidStateTag(snap.state_tag));
+                }
+                *idx = restored_idx;
                 *acc = snap.acc;
             }
             LoweredNode::ForInStream {
@@ -1006,10 +1026,11 @@ impl HostBridge for DeterministicHost {
                 (HostReply::Ack, now_ms.saturating_add(self.tick_per_yield_ms))
             }
             HostCall::StreamNext { stream_id, cursor } => {
-                let item = self
-                    .streams
-                    .get(&stream_id)
-                    .and_then(|vec| vec.get(cursor).copied());
+                let item = usize::try_from(cursor).ok().and_then(|idx| {
+                    self.streams
+                        .get(&stream_id)
+                        .and_then(|vec| vec.get(idx).copied())
+                });
                 (
                     HostReply::StreamItem(item),
                     now_ms.saturating_add(self.tick_per_yield_ms),

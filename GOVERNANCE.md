@@ -14,7 +14,7 @@ It works alongside—and does not replace—the repository's internal engineerin
 - [`rfcs/README.md`](./rfcs/README.md) — Community Request for Comments (RFC) process for substantial language, compiler, TCB, and formal-verification changes.
 - [`TRADEMARK.md`](./TRADEMARK.md) — Trademark and brand usage policy.
 
-Source code and executable artifacts are licensed under MPL-2.0 ([`LICENSE`](./LICENSE)); documentation and normative specifications are licensed under CC-BY-4.0, as mapped in [`REUSE.toml`](./REUSE.toml) and summarized in [`NOTICE`](./NOTICE).
+Source code and executable artifacts (including machine-readable normative reference assets under `docs/spec/ref/**`) are licensed under MPL-2.0 ([`LICENSE`](./LICENSE)); documentation and prose specifications are licensed under CC-BY-4.0, as mapped in [`REUSE.toml`](./REUSE.toml) and summarized in [`NOTICE`](./NOTICE).
 
 ## 2. Guiding Technical Principles
 
@@ -62,7 +62,7 @@ Gift uses a tiered, consensus-seeking model modeled after Rust and CNCF project 
 Bug fixes, test additions, documentation updates, internal refactorings that preserve semantics, and non-breaking improvements to experimental tooling are decided by **lazy consensus** among relevant subsystem reviewers and require:
 
 1. Approval from at least one member of `@gift-lang/maintainers` (and a second review for changes touching core compiler semantics or proofs whenever two or more maintainers are active).
-2. Passing all mandatory static verification gates (`just gates`) and applicable Rust 2024 / Lean 4.36.0 checks defined in [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md).
+2. Passing all 5 core static verification gates (`just gates`, or `just gates-all` for all 8 including the 3 legacy matrix/Pareto audits) and applicable Rust 2024 / Lean 4.36.0 checks defined in [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md).
 3. Cross-layer closure per [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md).
 
 ### 4.2 Substantive Language, TCB, Proof, and Architecture Changes

@@ -106,7 +106,20 @@ impl WireType {
                     min: min2,
                     max: max2,
                 },
-            ) => int_range_covers(*b1, *s1, *min1, *max1, *b2, *s2, *min2, *max2),
+            ) => int_range_covers(
+                IntRangeSpec {
+                    bits: *b1,
+                    signed: *s1,
+                    min: *min1,
+                    max: *max1,
+                },
+                IntRangeSpec {
+                    bits: *b2,
+                    signed: *s2,
+                    min: *min2,
+                    max: *max2,
+                },
+            ),
             (
                 Self::FixedDecimal {
                     precision: p1,
@@ -154,29 +167,26 @@ fn optional_ceiling_covers(old_cap: Option<u32>, new_cap: Option<u32>) -> bool {
     }
 }
 
+#[derive(Clone, Copy)]
+struct IntRangeSpec {
+    bits: u16,
+    signed: bool,
+    min: Option<i128>,
+    max: Option<i128>,
+}
+
 /// Exact overflow-free integer domain inclusion check: returns `true` iff every integer
-/// representable by `(old_bits, old_signed, old_min, old_max)` is also representable by
-/// `(new_bits, new_signed, new_min, new_max)`.
-#[allow(clippy::too_many_arguments)]
-fn int_range_covers(
-    old_bits: u16,
-    old_signed: bool,
-    old_min: Option<i128>,
-    old_max: Option<i128>,
-    new_bits: u16,
-    new_signed: bool,
-    new_min: Option<i128>,
-    new_max: Option<i128>,
-) -> bool {
-    if old_bits == 0 || old_bits > 128 || new_bits == 0 || new_bits > 128 {
+/// representable by `old` is also representable by `new`.
+fn int_range_covers(old: IntRangeSpec, new: IntRangeSpec) -> bool {
+    if old.bits == 0 || old.bits > 128 || new.bits == 0 || new.bits > 128 {
         return false;
     }
 
     // Represent upper bound as (i128_value, exceeds_i128_max) to handle unsigned 128-bit exactly.
     let (old_lo, old_hi, old_above_i128_max) =
-        effective_int_bounds(old_bits, old_signed, old_min, old_max);
+        effective_int_bounds(old.bits, old.signed, old.min, old.max);
     let (new_lo, new_hi, new_above_i128_max) =
-        effective_int_bounds(new_bits, new_signed, new_min, new_max);
+        effective_int_bounds(new.bits, new.signed, new.min, new.max);
 
     if old_lo > old_hi && !old_above_i128_max {
         return false;

@@ -1,13 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: MPL-2.0
-# Gift (giftc) one-line installer for Linux and macOS (POSIX sh).
-# Verifies SHA-256 against release SHA256SUMS before extracting.
+# Gift (giftc & gift-verifier) one-line installer for Linux and macOS (POSIX sh).
+# Verifies SHA-256 against release SHA256SUMS and optional Cosign .sigstore.json
+# bundles before extracting and atomically installing both binaries.
 #
 # Environment overrides:
 #   GIFT_VERSION      Release tag to install (default: v0.1.0)
 #   GIFT_REPO         GitHub owner/repo (default: gift-lang/gift)
 #   GIFT_INSTALL_DIR  Destination directory (default: $HOME/.local/bin)
-#   GIFT_RELEASE_URL  Optional base URL overriding GitHub Releases download path
+#   GIFT_RELEASE_URL  Optional HTTPS base URL overriding GitHub Releases download path
 
 set -eu
 
@@ -17,8 +18,11 @@ main() {
         v*) ;;
         *) version="v${version}" ;;
     esac
+    validate_version "$version"
 
     repo="${GIFT_REPO:-gift-lang/gift}"
+    validate_repo "$repo"
+
     install_dir="${GIFT_INSTALL_DIR:-${HOME}/.local/bin}"
 
     target="$(detect_target)"
@@ -26,6 +30,7 @@ main() {
 
     if [ -n "${GIFT_RELEASE_URL:-}" ]; then
         base_url="${GIFT_RELEASE_URL%/}"
+        validate_https_url "$base_url"
     else
         base_url="https://github.com/${repo}/releases/download/${version}"
     fi
@@ -36,31 +41,80 @@ main() {
     tmp_dir="$(mktemp -d 2>/dev/null || mktemp -d -t giftc-install)"
     trap 'rm -rf "$tmp_dir"' EXIT INT TERM
 
-    printf 'Installing giftc %s (%s)...\n' "$version" "$target"
+    printf 'Installing giftc and gift-verifier %s (%s)...\n' "$version" "$target"
     download_file "$sums_url" "${tmp_dir}/SHA256SUMS"
     download_file "$archive_url" "${tmp_dir}/${archive}"
 
     verify_sha256 "${tmp_dir}/SHA256SUMS" "${tmp_dir}/${archive}" "$archive"
+    verify_cosign_if_available "$base_url" "$tmp_dir" "$archive" "$repo"
 
     extract_dir="${tmp_dir}/extract"
     mkdir -p "$extract_dir"
     tar -xzf "${tmp_dir}/${archive}" -C "$extract_dir"
 
-    if [ ! -f "${extract_dir}/giftc" ]; then
-        die "Archive ${archive} did not contain expected binary 'giftc'."
+    if [ -L "$install_dir" ]; then
+        die "Refusing to install into symlinked directory: ${install_dir}"
     fi
-
     mkdir -p "$install_dir"
-    cp "${extract_dir}/giftc" "${install_dir}/giftc"
-    chmod 0755 "${install_dir}/giftc"
 
-    printf 'Installed giftc to %s/giftc\n' "$install_dir"
+    for bin_name in giftc gift-verifier; do
+        src_bin="${extract_dir}/${bin_name}"
+        dst_bin="${install_dir}/${bin_name}"
+
+        if [ -L "$src_bin" ]; then
+            die "Refusing to install symlinked binary '${bin_name}' from archive ${archive}."
+        fi
+        if [ ! -f "$src_bin" ]; then
+            die "Archive ${archive} did not contain expected binary '${bin_name}'."
+        fi
+        if [ -L "$dst_bin" ]; then
+            die "Refusing to overwrite symlink at destination: ${dst_bin}"
+        fi
+
+        install -m 0755 "$src_bin" "$dst_bin"
+        printf 'Installed %s to %s\n' "$bin_name" "$dst_bin"
+    done
+
     print_path_guidance "$install_dir"
 }
 
 die() {
     printf 'Error: %s\n' "$1" >&2
     exit 1
+}
+
+validate_version() {
+    ver="$1"
+    case "$ver" in
+        *..*|*/*|*\\*)
+            die "Invalid GIFT_VERSION '${ver}': path traversal characters are forbidden."
+            ;;
+    esac
+    if ! printf '%s\n' "$ver" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
+        die "Invalid GIFT_VERSION '${ver}': expected SemVer tag such as v0.1.0."
+    fi
+}
+
+validate_repo() {
+    r="$1"
+    case "$r" in
+        *..*|*\\*)
+            die "Invalid GIFT_REPO '${r}': path traversal characters are forbidden."
+            ;;
+    esac
+    if ! printf '%s\n' "$r" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+        die "Invalid GIFT_REPO '${r}': expected '<owner>/<repo>'."
+    fi
+}
+
+validate_https_url() {
+    u="$1"
+    case "$u" in
+        https://*) ;;
+        *)
+            die "Invalid GIFT_RELEASE_URL '${u}': must use https://."
+            ;;
+    esac
 }
 
 detect_target() {
@@ -150,11 +204,39 @@ verify_sha256() {
     printf 'Verified SHA-256 for %s (%s)\n' "$archive_name" "$actual"
 }
 
+verify_cosign_if_available() {
+    base_url="$1"
+    tmp_dir="$2"
+    archive_name="$3"
+    repo="$4"
+
+    if ! command -v cosign >/dev/null 2>&1; then
+        printf 'Note: cosign not found on PATH; skipping optional .sigstore.json bundle verification.\n'
+        return 0
+    fi
+
+    escaped_repo="$(printf '%s' "$repo" | sed 's/[.[\*^$+?(){}|]/\\&/g')"
+    cert_identity_re="^https://github\\.com/${escaped_repo}/\\.github/workflows/release\\.yml@"
+    oidc_issuer="https://token.actions.githubusercontent.com"
+
+    for artifact in SHA256SUMS "$archive_name"; do
+        bundle_name="${artifact}.sigstore.json"
+        bundle_path="${tmp_dir}/${bundle_name}"
+        download_file "${base_url}/${bundle_name}" "$bundle_path"
+        cosign verify-blob \
+            --bundle "$bundle_path" \
+            --certificate-identity-regexp "$cert_identity_re" \
+            --certificate-oidc-issuer "$oidc_issuer" \
+            "${tmp_dir}/${artifact}" >/dev/null
+        printf 'Verified Cosign bundle for %s\n' "$artifact"
+    done
+}
+
 print_path_guidance() {
     dir="$1"
     case ":${PATH:-}:" in
         *":${dir}:"*)
-            printf 'PATH already includes %s. Run `giftc --version` or `giftc doctor` to verify.\n' "$dir"
+            printf 'PATH already includes %s. Run `giftc --version`, `giftc doctor`, or `gift-verifier --help` to verify.\n' "$dir"
             ;;
         *)
             printf '\nAdd %s to your PATH:\n' "$dir"

@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M6)
 #![cfg_attr(all(target_arch = "wasm32", not(test)), no_std)]
-#![deny(unsafe_code)]
+#![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
+#![cfg_attr(target_arch = "wasm32", deny(unsafe_code))]
 
 //! Zero-allocation `#![no_std]` WebAssembly client kernel for Gift.
 //!
 //! Provides deterministic client-side validation, 4-state `StaleView`
 //! lifecycle management with idempotency token derivation, and a minimal
-//! C-ABI export layer targeting `wasm32-unknown-unknown`.
+//! C-ABI export layer targeting single-threaded `wasm32-unknown-unknown`.
 //!
 //! # Safety Policy
 //!
-//! The crate root enforces `#![deny(unsafe_code)]`. All validation and
-//! state-machine modules (`validator`, `stale_view`) are 100% safe Rust.
-//! Narrow `#[allow(unsafe_code)]` overrides are strictly confined to the
-//! minimal linear-memory C-ABI FFI shims in [`wasm_abi`] needed for
-//! `wasm32-unknown-unknown` host interop.
+//! On all non-`wasm32` targets, the crate root enforces `#![forbid(unsafe_code)]`,
+//! eliminating any possibility of native multi-threaded UB. On `wasm32`, the crate
+//! root enforces `#![deny(unsafe_code)]`, and narrow `#[allow(unsafe_code)]`
+//! overrides are strictly confined to the linear-memory C-ABI FFI shims in
+//! [`wasm_abi`] gated behind `#[cfg(all(target_arch = "wasm32", not(target_feature = "atomics")))]`.
+//! All validation and state-machine modules (`validator`, `stale_view`) are 100% safe Rust.
 
 
 pub mod stale_view;

@@ -28,19 +28,19 @@
 - **9 遍终态 Rust-0 零开销代码生成管线与 16 条输出契约**：
   - 新增规范文档 [docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md](docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md)，系统定义接入 [spine_driver.rs](crates/gift-v1-frontend/src/spine/spine_driver.rs) 的 9 遍代码生成管线（`p1_rust0_borrow_elision`、`p1_rust0_branchless_arith`、`p1_rust0_iter_fusion_emit`、`p1_rust0_match_niche_emit`、`p1_rust0_zero_heap_types`、`p1_rust0_const_eval_emit`、`p1_rust0_error_ergonomics`、`p1_rust0_clippy_pedantic_gate`、`p1_rust0_crate_emitter`）及 16 条 Clippy Pedantic + `rustc -D warnings` 终态契约（覆盖 `#![forbid(unsafe_code)]`、零 `unsafe`、零 `#[allow(...)]`、零 `.unwrap()`/`.expect()`、零 `HashMap`/`HashSet`、零中间 `Vec`、`#[repr(u8)]`/`NonZero*` 空位优化、`const fn` 提升与 `core::error::Error` `#![no_std]` 错误枚举）。
   - 配套端到端源码对照指南 [docs/guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md](docs/guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)。
-- **8 项零外部依赖 CI 静态门禁全量接入**：
-  - 在 [.github/workflows/rust-lean-ci.yml](.github/workflows/rust-lean-ci.yml) 的 `ssot-and-p1-static-gates` 阶段固化 8 项纯 Python 3.11+ 静态阻断门禁：
+- **8 项零外部依赖 CI 静态门禁全量接入（5 项核心 + 3 项遗留审计）**：
+  - 在 [.github/workflows/rust-lean-ci.yml](.github/workflows/rust-lean-ci.yml) 的 `ssot-and-p1-static-gates` 阶段通过 `scripts/preflight.py --all` 固化 8 项纯 Python 3.11+ 静态阻断门禁（`just gates` 运行前 5 项核心门禁，`just gates-all` 运行全部 8 项）：
     1. [scripts/gen_ssot_projections.py](scripts/gen_ssot_projections.py)（SSOT 实时度量快照投影）；
     2. [scripts/check_ll1_grammar.py](scripts/check_ll1_grammar.py)（0 冲突 LL(1) 文法校验）；
-    3. [scripts/check_pareto_16cell.py](scripts/check_pareto_16cell.py)（16 格 Pareto 封闭性核验）；
+    3. [scripts/check_pareto_16cell.py](scripts/check_pareto_16cell.py)（16 格 Pareto 封闭性核验，遗留审计）；
     4. [scripts/check_examples_p1.py](scripts/check_examples_p1.py)（73 个 P-1 正例语料合法性核验）；
-    5. [scripts/check_ssot.py](scripts/check_ssot.py)（13 项全仓 SSOT、零断链、零本机路径泄漏与公开文风卫生门禁）；
+    5. [scripts/check_ssot.py](scripts/check_ssot.py)（15 项全仓 SSOT、零断链、零本机路径泄漏与公开文风卫生门禁）；
     6. [scripts/check_rust0_codegen_quality.py](scripts/check_rust0_codegen_quality.py)（Gate 6：词法 7 字面量、主干接线、Rust-0 质量标记、核心零哈希/零线性扫描与正例零残留）；
-    7. [scripts/check_language_completeness_matrix.py](scripts/check_language_completeness_matrix.py)（Gate 7：全语言 10 维机械完备性）；
-    8. [scripts/check_50dim_completeness_matrix.py](scripts/check_50dim_completeness_matrix.py)（Gate 8：50 维正交完备性）。
+    7. [scripts/check_language_completeness_matrix.py](scripts/check_language_completeness_matrix.py)（Gate 7：全语言 10 维机械完备性，遗留审计）；
+    8. [scripts/check_50dim_completeness_matrix.py](scripts/check_50dim_completeness_matrix.py)（Gate 8：50 维正交完备性，遗留审计）。
 - **仓库内代理技能体系与统一本地任务运行器**：
   - 在 `.agents/skills/` 下建立标准代理技能，并通过 [AGENTS.md](AGENTS.md) 确立统一触发边界与单写者纪律。
-  - 提供根目录 [justfile](justfile)（含 `ssot`、`docs-sync`、`test-serial`、`test`、`lint`、`proofs`、`verify`）及编号式本地执行指南 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)。
+  - 提供根目录 [justfile](justfile)（含 `ssot`、`gates`、`gates-all`、`docs-sync`、`test-serial`、`test`、`lint`、`proofs`、`verify`）及编号式本地执行指南 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)。
 
 ### Changed
 

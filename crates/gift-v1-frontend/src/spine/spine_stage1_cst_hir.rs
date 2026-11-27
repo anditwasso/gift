@@ -2013,26 +2013,34 @@ pub fn lower_p1_source_to_stage1_hir(
     }
 
     // Invoke v27_unified_cst + v27_unified_direct_lower::lower_p1_source_direct to produce strongly typed Program IR.
+    // Never swallow lowering errors with `.ok()`; preserve all diagnostics and propagate them upstream.
     let cst = crate::v27_unified_cst::parse(&lex_output.tokens);
-    let lowered_program = crate::v27_unified_direct_lower::lower_p1_source_direct(&normalized).ok();
-    if lowered_program.is_some() {
-        type_count = 0;
-        fn_count = 0;
-        unit_count = 0;
-        port_count = 0;
-        decide_count = 0;
-        for item in &cst.items {
-            match item {
-                crate::v27_unified_cst::CstItem::Type(_) => type_count += 1,
-                crate::v27_unified_cst::CstItem::Fn(_) => fn_count += 1,
-                crate::v27_unified_cst::CstItem::Unit(_) => unit_count += 1,
-                crate::v27_unified_cst::CstItem::Port(_) => port_count += 1,
-                crate::v27_unified_cst::CstItem::Decide(_) => decide_count += 1,
-                crate::v27_unified_cst::CstItem::Invariant(_)
-                | crate::v27_unified_cst::CstItem::TopBind(_) => {}
+    let lowered_program = match crate::v27_unified_direct_lower::lower_p1_source_direct(&normalized)
+    {
+        Ok(program) => {
+            type_count = 0;
+            fn_count = 0;
+            unit_count = 0;
+            port_count = 0;
+            decide_count = 0;
+            for item in &cst.items {
+                match item {
+                    crate::v27_unified_cst::CstItem::Type(_) => type_count += 1,
+                    crate::v27_unified_cst::CstItem::Fn(_) => fn_count += 1,
+                    crate::v27_unified_cst::CstItem::Unit(_) => unit_count += 1,
+                    crate::v27_unified_cst::CstItem::Port(_) => port_count += 1,
+                    crate::v27_unified_cst::CstItem::Decide(_) => decide_count += 1,
+                    crate::v27_unified_cst::CstItem::Invariant(_)
+                    | crate::v27_unified_cst::CstItem::TopBind(_) => {}
+                }
             }
+            Some(program)
         }
-    }
+        Err(lower_errs) => {
+            diagnostics.extend(lower_errs);
+            return Err(diagnostics);
+        }
+    };
 
     Ok(P1Stage1HirOutput {
         module_name: module_name.to_string(),
@@ -2713,6 +2721,20 @@ always non_negative {
         assert!(
             err.iter().any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")),
             "expected semicolon diagnostic, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn test_p1_stage1_hir_propagates_direct_lowering_errors() {
+        let malformed = "fn broken( -> Int {
+    1
+}
+";
+        let errs = lower_p1_source_to_stage1_hir("bad.direct_lower", malformed)
+            .expect_err("Stage 1 HIR must propagate lower_p1_source_direct errors instead of swallowing them");
+        assert!(
+            !errs.is_empty(),
+            "expected non-empty diagnostics propagated from lower_p1_source_direct"
         );
     }
 }

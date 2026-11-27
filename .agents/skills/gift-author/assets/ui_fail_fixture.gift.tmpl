@@ -1,0 +1,8 @@
+// Negative UI diagnostic fixture: {{SHORT_DESCRIPTION}}
+// Expected diagnostic: {{DIAGNOSTIC_CODE}} (must be registered in docs/spec/ref/diagnostics.json)
+// Spec reference: {{SPEC_SECTION}}
+
+fn {{FIXTURE_FN_NAME}}() -> Int {
+  //~ ERROR {{DIAGNOSTIC_CODE}}
+  {{OFFENDING_LINE}}
+}

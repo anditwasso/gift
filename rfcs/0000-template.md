@@ -121,4 +121,4 @@ Outline the concrete steps to close the RFC across all layers per [`docs/GOVERNA
 1. Normative specification updates (`docs/spec/`) and corresponding ADR (`docs/adr/`).
 2. Lean 4.36.0 theorem implementation and `AxiomCheck.lean` audit.
 3. Rust 2024 compiler/runtime/verifier implementation and conformance tests.
-4. Verification across all 8 static gates (`just gates`) and full local toolchain checks (`just verify`).
+4. Verification across the 5 core static gates (`just gates`), all 8 static gates including legacy audits (`just gates-all`), and full local toolchain checks (`just verify`).

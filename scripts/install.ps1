@@ -2,10 +2,11 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Gift (giftc) one-line installer for Windows x86_64.
+    Gift (giftc & gift-verifier) one-line installer for Windows x86_64.
 .DESCRIPTION
-    Downloads the Windows x86_64 giftc release archive and SHA256SUMS,
-    verifies SHA-256 with Get-FileHash before extracting, installs giftc.exe
+    Downloads the Windows x86_64 giftc release archive and SHA256SUMS over HTTPS,
+    verifies SHA-256 with Get-FileHash (and Cosign .sigstore.json bundles when cosign
+    is available on PATH) before extracting, installs both giftc.exe and gift-verifier.exe
     to $env:LOCALAPPDATA\gift\bin, and prints PATH guidance.
 #>
 
@@ -25,6 +26,57 @@ function Assert-WindowsX64 {
     if ($arch -ne [System.Runtime.InteropServices.Architecture]::X64) {
         throw "Unsupported Windows architecture: $arch. Supported: X64 (x86_64-pc-windows-msvc)."
     }
+}
+
+function Assert-SafeVersion {
+    param([Parameter(Mandatory = $true)][string]$Value)
+
+    if ($Value.Contains('..') -or $Value.Contains('/') -or $Value.Contains('\')) {
+        throw "Invalid GIFT_VERSION '$Value': path traversal characters are forbidden."
+    }
+    if ($Value -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$') {
+        throw "Invalid GIFT_VERSION '$Value': expected SemVer tag such as v0.1.0."
+    }
+}
+
+function Assert-SafeRepo {
+    param([Parameter(Mandatory = $true)][string]$Value)
+
+    if ($Value.Contains('..') -or $Value.Contains('\')) {
+        throw "Invalid GIFT_REPO '$Value': path traversal characters are forbidden."
+    }
+    if ($Value -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$') {
+        throw "Invalid GIFT_REPO '$Value': expected '<owner>/<repo>'."
+    }
+}
+
+function Assert-HttpsUrl {
+    param([Parameter(Mandatory = $true)][string]$Url)
+
+    $parsed = $null
+    if (-not [Uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$parsed) -or $parsed.Scheme -ne 'https') {
+        throw "Invalid download URL '$Url': https:// is strictly required."
+    }
+}
+
+function Assert-NotReparsePoint {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    if (Test-Path -LiteralPath $Path) {
+        $item = Get-Item -LiteralPath $Path -Force
+        if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "Refusing to use symlink or reparse point: $Path"
+        }
+    }
+}
+
+function Enable-ModernTls {
+    # Add TLS 1.2 (and TLS 1.3 when supported) without overwriting or disabling TLS 1.3.
+    $proto = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    if ([enum]::GetNames([Net.SecurityProtocolType]) -contains 'Tls13') {
+        $proto = $proto -bor [Net.SecurityProtocolType]::Tls13
+    }
+    [Net.ServicePointManager]::SecurityProtocol = $proto
 }
 
 function Get-ExpectedSha256 {
@@ -52,11 +104,51 @@ function Get-ExpectedSha256 {
     throw "No SHA-256 entry found for '$ArchiveName' in SHA256SUMS."
 }
 
+function Invoke-CosignVerificationIfAvailable {
+    param(
+        [Parameter(Mandatory = $true)][string]$BaseUrl,
+        [Parameter(Mandatory = $true)][string]$TempDir,
+        [Parameter(Mandatory = $true)][string]$ArchiveName,
+        [Parameter(Mandatory = $true)][string]$RepoName
+    )
+
+    $cosignCmd = Get-Command cosign -ErrorAction SilentlyContinue
+    if (-not $cosignCmd) {
+        Write-Host "Note: cosign not found on PATH; skipping optional .sigstore.json bundle verification."
+        return
+    }
+
+    $escapedRepo = [regex]::Escape($RepoName)
+    $certIdentityRe = "^https://github\.com/$escapedRepo/\.github/workflows/release\.yml@"
+    $oidcIssuer = "https://token.actions.githubusercontent.com"
+
+    foreach ($artifact in @('SHA256SUMS', $ArchiveName)) {
+        $bundleName = "$artifact.sigstore.json"
+        $bundleUrl = "$BaseUrl/$bundleName"
+        Assert-HttpsUrl -Url $bundleUrl
+        $bundlePath = Join-Path $TempDir $bundleName
+        $artifactPath = Join-Path $TempDir $artifact
+
+        Invoke-WebRequest -Uri $bundleUrl -OutFile $bundlePath -UseBasicParsing
+        & $cosignCmd.Source verify-blob `
+            --bundle $bundlePath `
+            --certificate-identity-regexp $certIdentityRe `
+            --certificate-oidc-issuer $oidcIssuer `
+            $artifactPath | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Cosign signature verification failed for '$artifact'."
+        }
+        Write-Host "Verified Cosign bundle for $artifact"
+    }
+}
+
 Assert-WindowsX64
 
 if (-not $Version.StartsWith('v')) {
     $Version = "v$Version"
 }
+Assert-SafeVersion -Value $Version
+Assert-SafeRepo -Value $Repo
 
 $target = 'x86_64-pc-windows-msvc'
 $archiveName = "giftc-$Version-$target.zip"
@@ -66,11 +158,14 @@ if ($ReleaseUrl) {
 } else {
     $baseUrl = "https://github.com/$Repo/releases/download/$Version"
 }
+Assert-HttpsUrl -Url $baseUrl
 
 $archiveUrl = "$baseUrl/$archiveName"
 $sumsUrl = "$baseUrl/SHA256SUMS"
+Assert-HttpsUrl -Url $archiveUrl
+Assert-HttpsUrl -Url $sumsUrl
 
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Enable-ModernTls
 
 $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("giftc-install-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
@@ -80,7 +175,7 @@ try {
     $archivePath = Join-Path $tempDir $archiveName
     $extractDir = Join-Path $tempDir 'extract'
 
-    Write-Host "Installing giftc $Version ($target)..."
+    Write-Host "Installing giftc and gift-verifier $Version ($target)..."
     Invoke-WebRequest -Uri $sumsUrl -OutFile $sumsPath -UseBasicParsing
     Invoke-WebRequest -Uri $archiveUrl -OutFile $archivePath -UseBasicParsing
 
@@ -92,18 +187,25 @@ try {
     }
     Write-Host "Verified SHA-256 for $archiveName ($actualHash)"
 
+    Invoke-CosignVerificationIfAvailable -BaseUrl $baseUrl -TempDir $tempDir -ArchiveName $archiveName -RepoName $Repo
+
     Expand-Archive -Path $archivePath -DestinationPath $extractDir -Force
 
-    $binarySource = Join-Path $extractDir 'giftc.exe'
-    if (-not (Test-Path -Path $binarySource -PathType Leaf)) {
-        throw "Archive '$archiveName' did not contain expected binary 'giftc.exe'."
-    }
-
+    Assert-NotReparsePoint -Path $InstallDir
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-    $binaryDest = Join-Path $InstallDir 'giftc.exe'
-    Copy-Item -Path $binarySource -Destination $binaryDest -Force
 
-    Write-Host "Installed giftc to $binaryDest"
+    foreach ($binName in @('giftc.exe', 'gift-verifier.exe')) {
+        $binarySource = Join-Path $extractDir $binName
+        if (-not (Test-Path -LiteralPath $binarySource -PathType Leaf)) {
+            throw "Archive '$archiveName' did not contain expected binary '$binName'."
+        }
+        Assert-NotReparsePoint -Path $binarySource
+
+        $binaryDest = Join-Path $InstallDir $binName
+        Assert-NotReparsePoint -Path $binaryDest
+        Copy-Item -LiteralPath $binarySource -Destination $binaryDest -Force
+        Write-Host "Installed $binName to $binaryDest"
+    }
 
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     $pathEntries = @()
@@ -112,7 +214,7 @@ try {
     }
 
     if ($pathEntries -contains $InstallDir) {
-        Write-Host "User PATH already includes $InstallDir. Run 'giftc --version' or 'giftc doctor' to verify."
+        Write-Host "User PATH already includes $InstallDir. Run 'giftc --version', 'giftc doctor', or 'gift-verifier --help' to verify."
     } else {
         Write-Host ""
         Write-Host "Add $InstallDir to your PATH:"
@@ -123,7 +225,7 @@ try {
         Write-Host "Then open a new terminal and run 'giftc --version' or 'giftc doctor'."
     }
 } finally {
-    if (Test-Path -Path $tempDir) {
-        Remove-Item -Recurse -Force -Path $tempDir
+    if (Test-Path -LiteralPath $tempDir) {
+        Remove-Item -Recurse -Force -LiteralPath $tempDir
     }
 }

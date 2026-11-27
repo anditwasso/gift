@@ -13,6 +13,7 @@ homepage.workspace = true
 publish = false
 
 [dependencies]
+blake3 = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

@@ -4,9 +4,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
+
+/// Maximum byte size accepted for a single SMT-LIB2 response S-expression (16 MiB).
+pub const MAX_SMT_SEXPR_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum parenthesis nesting depth accepted for SMT-LIB2 inputs and responses.
+pub const MAX_SMT_SEXPR_DEPTH: i64 = 512;
 
 /// Supported external SMT-LIB2 solver backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -24,19 +29,25 @@ impl SmtSolverKind {
         }
     }
 
-    /// Builds deterministic child-process launch arguments (binding timeout, memory cap, and random seed).
+    /// Builds deterministic child-process launch arguments (binding timeout, memory cap, proof mode, and random seed).
     pub fn default_args(self, cfg: &SmtWorkerConfig) -> Vec<String> {
         let timeout_secs = cfg.timeout_ms.saturating_add(999) / 1000;
         let timeout_secs = if timeout_secs == 0 { 1 } else { timeout_secs };
         match self {
-            Self::Z3 => vec![
-                "-smt2".to_owned(),
-                "-in".to_owned(),
-                format!("-T:{timeout_secs}"),
-                format!("-memory:{}", cfg.memory_limit_mb),
-                format!("sat.random_seed={}", cfg.random_seed),
-                format!("smt.random_seed={}", cfg.random_seed),
-            ],
+            Self::Z3 => {
+                let mut args = vec![
+                    "-smt2".to_owned(),
+                    "-in".to_owned(),
+                    format!("-T:{timeout_secs}"),
+                    format!("-memory:{}", cfg.memory_limit_mb),
+                    format!("sat.random_seed={}", cfg.random_seed),
+                    format!("smt.random_seed={}", cfg.random_seed),
+                ];
+                if cfg.produce_proofs {
+                    args.push("proof=true".to_owned());
+                }
+                args
+            }
             Self::Cvc5 => {
                 let mut args = vec![
                     "--lang=smt2".to_owned(),
@@ -82,7 +93,7 @@ impl Default for SmtWorkerConfig {
             random_seed: 0,
             produce_unsat_cores: true,
             produce_proofs: true,
-            allow_in_memory_fallback: true,
+            allow_in_memory_fallback: false,
         }
     }
 }
@@ -281,7 +292,200 @@ pub fn parse_unsat_core_response(raw: &str) -> Vec<String> {
         .collect()
 }
 
-/// Reads a single complete, balanced S-expression from a buffered reader (supporting multi-line Alethe proofs).
+fn validate_smt_label(label: &str) -> Result<(), SmtPoolError> {
+    if label.is_empty() {
+        return Err(SmtPoolError::ProtocolError(
+            "assertion label must not be empty".to_owned(),
+        ));
+    }
+    for ch in label.chars() {
+        if ch.is_whitespace() || matches!(ch, '(' | ')' | '"' | ';' | '|' | '\0') {
+            return Err(SmtPoolError::ProtocolError(format!(
+                "invalid character `{ch}` in assertion label `{label}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_forbidden_top_level_head(head: &str, context: &str) -> Result<(), SmtPoolError> {
+    if matches!(head, "exit" | "echo") {
+        return Err(SmtPoolError::ProtocolError(format!(
+            "forbidden top-level SMT-LIB2 command `({head}` rejected in {context}"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_smt_fragment(
+    text: &str,
+    allow_multiple_top_level: bool,
+    context: &str,
+) -> Result<(), SmtPoolError> {
+    if text.contains('\0') {
+        return Err(SmtPoolError::ProtocolError(format!(
+            "NUL byte rejected in {context}"
+        )));
+    }
+    let mut depth: i64 = 0;
+    let mut in_string = false;
+    let mut prev_escape = false;
+    let mut in_comment = false;
+    let mut top_level_forms: usize = 0;
+    let mut in_top_atom = false;
+    let mut awaiting_top_head = false;
+    let mut top_head = String::new();
+
+    for ch in text.chars() {
+        if in_comment {
+            if ch == '\n' {
+                in_comment = false;
+            }
+            continue;
+        }
+        if in_string {
+            if ch == '\\' && !prev_escape {
+                prev_escape = true;
+            } else {
+                if ch == '"' && !prev_escape {
+                    in_string = false;
+                }
+                prev_escape = false;
+            }
+            continue;
+        }
+        if awaiting_top_head {
+            if ch.is_whitespace() {
+                if !top_head.is_empty() {
+                    check_forbidden_top_level_head(&top_head, context)?;
+                    top_head.clear();
+                    awaiting_top_head = false;
+                }
+            } else if ch == '(' || ch == ')' || ch == ';' || ch == '"' {
+                if !top_head.is_empty() {
+                    check_forbidden_top_level_head(&top_head, context)?;
+                    top_head.clear();
+                }
+                awaiting_top_head = false;
+            } else {
+                top_head.push(ch);
+            }
+        }
+
+        match ch {
+            ';' => {
+                in_comment = true;
+                in_top_atom = false;
+            }
+            '"' => {
+                if depth == 0 && !in_top_atom {
+                    top_level_forms = top_level_forms.saturating_add(1);
+                }
+                in_top_atom = false;
+                in_string = true;
+            }
+            '(' => {
+                if depth == 0 {
+                    top_level_forms = top_level_forms.saturating_add(1);
+                    in_top_atom = false;
+                    awaiting_top_head = true;
+                    top_head.clear();
+                }
+                depth += 1;
+                if depth > MAX_SMT_SEXPR_DEPTH {
+                    return Err(SmtPoolError::ProtocolError(format!(
+                        "SMT-LIB2 nesting depth exceeds MAX_SMT_SEXPR_DEPTH ({MAX_SMT_SEXPR_DEPTH}) in {context}"
+                    )));
+                }
+            }
+            ')' => {
+                depth -= 1;
+                if depth < 0 {
+                    return Err(SmtPoolError::ProtocolError(format!(
+                        "unbalanced closing parenthesis in {context}"
+                    )));
+                }
+            }
+            c if c.is_whitespace() => {
+                in_top_atom = false;
+            }
+            _ => {
+                if depth == 0 && !in_top_atom {
+                    top_level_forms = top_level_forms.saturating_add(1);
+                    in_top_atom = true;
+                }
+            }
+        }
+    }
+
+    if awaiting_top_head && !top_head.is_empty() {
+        check_forbidden_top_level_head(&top_head, context)?;
+    }
+    if in_string {
+        return Err(SmtPoolError::ProtocolError(format!(
+            "unterminated string literal in {context}"
+        )));
+    }
+    if depth != 0 {
+        return Err(SmtPoolError::ProtocolError(format!(
+            "unbalanced parentheses in {context}"
+        )));
+    }
+    if !allow_multiple_top_level && top_level_forms != 1 {
+        return Err(SmtPoolError::ProtocolError(format!(
+            "expected exactly one balanced SMT-LIB2 term in {context}, found {top_level_forms}"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_smt_inputs(
+    declarations: &[String],
+    assertions: &[NamedAssertion],
+) -> Result<(), SmtPoolError> {
+    for decl in declarations {
+        let trimmed = decl.trim();
+        if !trimmed.is_empty() {
+            validate_smt_fragment(trimmed, true, "declaration")?;
+        }
+    }
+    for assertion in assertions {
+        validate_smt_label(&assertion.label)?;
+        validate_smt_fragment(&assertion.expr, false, &format!("assertion `{}`", assertion.label))?;
+    }
+    Ok(())
+}
+
+fn validate_external_unsat_core(
+    raw_core: &str,
+    assertions_non_empty: bool,
+) -> Result<Vec<String>, SmtPoolError> {
+    let trimmed = raw_core.trim();
+    if trimmed.is_empty() || trimmed.starts_with("(error") {
+        return Err(SmtPoolError::ProtocolError(format!(
+            "solver returned invalid unsat-core response: {raw_core}"
+        )));
+    }
+    let parsed = parse_unsat_core_response(trimmed);
+    if assertions_non_empty && parsed.is_empty() {
+        return Err(SmtPoolError::ProtocolError(
+            "solver returned empty unsat-core for non-empty assertions".to_owned(),
+        ));
+    }
+    Ok(parsed)
+}
+
+fn validate_external_proof(raw_proof: &str) -> Result<String, SmtPoolError> {
+    let trimmed = raw_proof.trim();
+    if trimmed.is_empty() || trimmed == "()" || trimmed.starts_with("(error") {
+        return Err(SmtPoolError::ProtocolError(format!(
+            "solver returned empty or invalid proof response: {raw_proof}"
+        )));
+    }
+    Ok(trimmed.to_owned())
+}
+
+/// Reads a single complete, balanced S-expression from a buffered reader (bounded to `MAX_SMT_SEXPR_BYTES` and `MAX_SMT_SEXPR_DEPTH`).
 fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolError> {
     let mut acc = String::new();
     let mut depth: i64 = 0;
@@ -289,17 +493,31 @@ fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolErro
     let mut in_string = false;
 
     loop {
+        let remaining = MAX_SMT_SEXPR_BYTES.saturating_sub(acc.len());
+        if remaining == 0 {
+            return Err(SmtPoolError::ProtocolError(format!(
+                "SMT-LIB2 response exceeds MAX_SMT_SEXPR_BYTES ({MAX_SMT_SEXPR_BYTES})"
+            )));
+        }
+
         let mut line = String::new();
         let n = reader
+            .by_ref()
+            .take((remaining as u64).saturating_add(1))
             .read_line(&mut line)
             .map_err(|e| SmtPoolError::IoFailure(e.to_string()))?;
         if n == 0 {
-            if saw_token && depth == 0 {
+            if saw_token && depth == 0 && !in_string {
                 return Ok(acc.trim().to_owned());
             }
             return Err(SmtPoolError::ProtocolError(
                 "unexpected EOF while reading SMT-LIB2 s-expression".to_owned(),
             ));
+        }
+        if acc.len().saturating_add(n) > MAX_SMT_SEXPR_BYTES {
+            return Err(SmtPoolError::ProtocolError(format!(
+                "SMT-LIB2 response exceeds MAX_SMT_SEXPR_BYTES ({MAX_SMT_SEXPR_BYTES})"
+            )));
         }
 
         let mut prev_escape = false;
@@ -329,6 +547,11 @@ fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolErro
                 }
                 '(' => {
                     depth += 1;
+                    if depth > MAX_SMT_SEXPR_DEPTH {
+                        return Err(SmtPoolError::ProtocolError(format!(
+                            "SMT-LIB2 s-expression nesting exceeds MAX_SMT_SEXPR_DEPTH ({MAX_SMT_SEXPR_DEPTH})"
+                        )));
+                    }
                     saw_token = true;
                 }
                 ')' => {
@@ -427,6 +650,8 @@ impl SubprocessWorker {
         declarations: &[String],
         assertions: &[NamedAssertion],
     ) -> Result<SmtQueryResult, SmtPoolError> {
+        validate_smt_inputs(declarations, assertions)?;
+
         self.write_line("(push 1)")?;
         for decl in declarations {
             let trimmed = decl.trim();
@@ -448,7 +673,7 @@ impl SubprocessWorker {
                     self.write_line("(get-unsat-core)")?;
                     self.flush()?;
                     let raw_core = read_balanced_sexpr(&mut self.stdout)?;
-                    parse_unsat_core_response(&raw_core)
+                    validate_external_unsat_core(&raw_core, !assertions.is_empty())?
                 } else {
                     Vec::new()
                 };
@@ -456,7 +681,8 @@ impl SubprocessWorker {
                 let alethe_proof = if self.cfg.produce_proofs {
                     self.write_line("(get-proof)")?;
                     self.flush()?;
-                    Some(read_balanced_sexpr(&mut self.stdout)?)
+                    let raw_proof = read_balanced_sexpr(&mut self.stdout)?;
+                    Some(validate_external_proof(&raw_proof)?)
                 } else {
                     None
                 };
@@ -494,7 +720,7 @@ impl Drop for SubprocessWorker {
     }
 }
 
-/// Deterministic in-memory fallback solver used when no external `z3`/`cvc5` binary is available, strictly following the push/pop protocol state machine.
+/// Deterministic in-memory fallback solver used when explicitly enabled or constructed via `new_in_memory`, strictly following the push/pop protocol state machine.
 struct InMemorySmtWorker {
     cfg: SmtWorkerConfig,
     push_depth: usize,
@@ -928,32 +1154,32 @@ impl WorkerBackend {
     }
 }
 
-/// Persistent SMT-LIB2 subprocess worker pool (supports Z3/cvc5 and deterministically falls back to the in-memory solver when no external binary is present).
+/// Persistent SMT-LIB2 subprocess worker pool (supports Z3/cvc5 and optionally falls back to the in-memory solver when explicitly configured).
 pub struct SmtWorkerPool {
     config: SmtWorkerConfig,
-    /// Persistent workers indexed by deterministic `worker_id` (`0..pool_size`) for O(log W) checkout and return.
-    workers: Mutex<BTreeMap<usize, WorkerBackend>>,
+    /// Persistent worker slots indexed by deterministic `worker_id` (`0..pool_size`); `None` marks a slot awaiting lazy respawn so failed rebuilds never permanently shrink pool capacity.
+    workers: Mutex<BTreeMap<usize, Option<WorkerBackend>>>,
     using_fallback: bool,
 }
 
 impl SmtWorkerPool {
-    /// Creates a persistent worker pool; falls back deterministically to the in-memory path if the external binary is unavailable and fallback is enabled.
+    /// Creates a persistent worker pool; falls back deterministically to the in-memory path only if the external binary is unavailable and `allow_in_memory_fallback` is explicitly enabled.
     pub fn new(config: SmtWorkerConfig) -> Result<Self, SmtPoolError> {
         config.validate()?;
-        let mut workers = BTreeMap::new();
+        let mut workers: BTreeMap<usize, Option<WorkerBackend>> = BTreeMap::new();
         let mut using_fallback = false;
 
         for worker_id in 0..config.pool_size {
             if using_fallback {
                 workers.insert(
                     worker_id,
-                    WorkerBackend::InMemory(InMemorySmtWorker::new(&config)),
+                    Some(WorkerBackend::InMemory(InMemorySmtWorker::new(&config))),
                 );
                 continue;
             }
             match SubprocessWorker::spawn(&config) {
                 Ok(worker) => {
-                    workers.insert(worker_id, WorkerBackend::Subprocess(worker));
+                    workers.insert(worker_id, Some(WorkerBackend::Subprocess(worker)));
                 }
                 Err(err) => {
                     if config.allow_in_memory_fallback {
@@ -962,7 +1188,7 @@ impl SmtWorkerPool {
                         for id in 0..config.pool_size {
                             workers.insert(
                                 id,
-                                WorkerBackend::InMemory(InMemorySmtWorker::new(&config)),
+                                Some(WorkerBackend::InMemory(InMemorySmtWorker::new(&config))),
                             );
                         }
                         break;
@@ -982,11 +1208,11 @@ impl SmtWorkerPool {
     /// Explicitly constructs an in-memory fallback pool without probing or spawning external binaries (for offline deterministic tests).
     pub fn new_in_memory(config: SmtWorkerConfig) -> Result<Self, SmtPoolError> {
         config.validate()?;
-        let mut workers = BTreeMap::new();
+        let mut workers: BTreeMap<usize, Option<WorkerBackend>> = BTreeMap::new();
         for worker_id in 0..config.pool_size {
             workers.insert(
                 worker_id,
-                WorkerBackend::InMemory(InMemorySmtWorker::new(&config)),
+                Some(WorkerBackend::InMemory(InMemorySmtWorker::new(&config))),
             );
         }
         Ok(Self {
@@ -1014,7 +1240,9 @@ impl SmtWorkerPool {
         declarations: &[String],
         assertions: &[NamedAssertion],
     ) -> Result<SmtQueryResult, SmtPoolError> {
-        let (worker_id, mut worker) = {
+        validate_smt_inputs(declarations, assertions)?;
+
+        let (worker_id, slot_opt) = {
             let mut guard = self
                 .workers
                 .lock()
@@ -1024,22 +1252,43 @@ impl SmtWorkerPool {
             })?
         };
 
+        let mut worker = match slot_opt {
+            Some(w) => w,
+            None => {
+                if self.using_fallback {
+                    WorkerBackend::InMemory(InMemorySmtWorker::new(&self.config))
+                } else {
+                    match SubprocessWorker::spawn(&self.config) {
+                        Ok(w) => WorkerBackend::Subprocess(w),
+                        Err(err) => {
+                            if let Ok(mut guard) = self.workers.lock() {
+                                guard.insert(worker_id, None);
+                            }
+                            return Err(err);
+                        }
+                    }
+                }
+            }
+        };
+
         let result = worker.execute_scoped(declarations, assertions);
+
+        let next_slot = if result.is_ok() {
+            Some(worker)
+        } else if self.using_fallback {
+            Some(WorkerBackend::InMemory(InMemorySmtWorker::new(&self.config)))
+        } else {
+            drop(worker);
+            SubprocessWorker::spawn(&self.config)
+                .ok()
+                .map(WorkerBackend::Subprocess)
+        };
 
         let mut guard = self
             .workers
             .lock()
             .map_err(|_| SmtPoolError::WorkerPoisoned)?;
-        if result.is_ok() {
-            guard.insert(worker_id, worker);
-        } else if self.using_fallback {
-            guard.insert(
-                worker_id,
-                WorkerBackend::InMemory(InMemorySmtWorker::new(&self.config)),
-            );
-        } else if let Ok(respawned) = SubprocessWorker::spawn(&self.config) {
-            guard.insert(worker_id, WorkerBackend::Subprocess(respawned));
-        }
+        guard.insert(worker_id, next_slot);
         result
     }
 
@@ -1393,9 +1642,16 @@ impl MarcoPowerSetMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Cursor;
 
     #[test]
     fn config_validation_and_solver_args_are_deterministic() {
+        assert!(!SmtWorkerConfig::default().allow_in_memory_fallback);
+
+        let z3_cfg = SmtWorkerConfig::for_solver(SmtSolverKind::Z3);
+        let z3_args = SmtSolverKind::Z3.default_args(&z3_cfg);
+        assert!(z3_args.iter().any(|a| a == "proof=true"));
+
         let cfg = SmtWorkerConfig::for_solver(SmtSolverKind::Cvc5)
             .with_timeout_ms(2_500)
             .with_memory_limit_mb(256)
@@ -1417,6 +1673,107 @@ mod tests {
         assert!(matches!(
             bad_mem.validate(),
             Err(SmtPoolError::InvalidConfig(_))
+        ));
+    }
+
+    #[test]
+    fn default_config_fails_closed_when_external_binary_is_missing() {
+        let mut cfg = SmtWorkerConfig::for_solver(SmtSolverKind::Z3);
+        cfg.binary_path = Some("gift_nonexistent_smt_solver_bin_9999".to_owned());
+        assert!(matches!(
+            SmtWorkerPool::new(cfg),
+            Err(SmtPoolError::SpawnFailed { .. })
+        ));
+    }
+
+    #[test]
+    fn read_balanced_sexpr_enforces_depth_limit_and_validates_external_responses() {
+        let deep = format!(
+            "{}x{}\n",
+            "(".repeat((MAX_SMT_SEXPR_DEPTH as usize) + 2),
+            ")".repeat((MAX_SMT_SEXPR_DEPTH as usize) + 2)
+        );
+        let mut cur = Cursor::new(deep.into_bytes());
+        assert!(matches!(
+            read_balanced_sexpr(&mut cur),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+
+        assert!(matches!(
+            validate_external_unsat_core("()", true),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+        assert!(matches!(
+            validate_external_unsat_core("(error \"disabled\")", true),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+        assert_eq!(
+            validate_external_unsat_core("(a1 a2)", true),
+            Ok(vec!["a1".to_owned(), "a2".to_owned()])
+        );
+
+        assert!(matches!(
+            validate_external_proof("()"),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+        assert!(matches!(
+            validate_external_proof("(error \"no proof\")"),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+        assert!(validate_external_proof("(step t1 (cl) :rule resolution)").is_ok());
+    }
+
+    #[test]
+    fn rejects_unbalanced_or_injected_smt_inputs() {
+        let Ok(pool) = SmtWorkerPool::new_in_memory(SmtWorkerConfig::default()) else {
+            panic!("in-memory pool creation must succeed");
+        };
+
+        assert!(matches!(
+            pool.check_sat_scoped(&["(exit)".to_owned()], &[]),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+        assert!(matches!(
+            pool.check_sat_scoped(&["(echo \"GIFT_POP_OK\")".to_owned()], &[]),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+        assert!(matches!(
+            pool.check_sat_scoped(&["(declare-const x Int".to_owned()], &[]),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+        assert!(matches!(
+            pool.check_sat_scoped(&[], &[NamedAssertion::new("bad label", "true")]),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+        assert!(matches!(
+            pool.check_sat_scoped(
+                &[],
+                &[NamedAssertion::new("a1", "true) :named x)) (exit) (assert (! true")]
+            ),
+            Err(SmtPoolError::ProtocolError(_))
+        ));
+    }
+
+    #[test]
+    fn worker_slot_is_preserved_when_lazy_respawn_fails() {
+        let mut cfg = SmtWorkerConfig::for_solver(SmtSolverKind::Z3).with_pool_size(1);
+        cfg.binary_path = Some("gift_nonexistent_smt_solver_bin_9999".to_owned());
+        let mut workers = BTreeMap::new();
+        workers.insert(0usize, None);
+        let pool = SmtWorkerPool {
+            config: cfg,
+            workers: Mutex::new(workers),
+            using_fallback: false,
+        };
+
+        assert!(matches!(
+            pool.check_sat_scoped(&[], &[NamedAssertion::new("a1", "true")]),
+            Err(SmtPoolError::SpawnFailed { .. })
+        ));
+        // Slot 0 must remain present (not permanently lost) on subsequent attempts.
+        assert!(matches!(
+            pool.check_sat_scoped(&[], &[NamedAssertion::new("a1", "true")]),
+            Err(SmtPoolError::SpawnFailed { .. })
         ));
     }
 

@@ -36,29 +36,8 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Verify SSOT projections are up to date
-        run: python3 scripts/gen_ssot_projections.py --check
-
-      - name: Run LL(1) grammar static gate
-        run: python3 scripts/check_ll1_grammar.py
-
-      - name: Run 16-cell Pareto static gate
-        run: python3 scripts/check_pareto_16cell.py
-
-      - name: Run P1 examples static gate
-        run: python3 scripts/check_examples_p1.py
-
-      - name: Run SSOT & repository hygiene static gate
-        run: python3 scripts/check_ssot.py
-
-      - name: Run Rust-0 codegen quality static gate (Gate 6)
-        run: python3 scripts/check_rust0_codegen_quality.py
-
-      - name: Run 10-dimension language completeness matrix static gate (Gate 7)
-        run: python3 scripts/check_language_completeness_matrix.py
-
-      - name: Run 50-dimension orthogonal completeness static gate (Gate 8)
-        run: python3 scripts/check_50dim_completeness_matrix.py
+      - name: Run unified preflight static gates (core + legacy audits)
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/preflight.py --all
 
       - name: Validate Gift-Eval-50 manifest JSON and 50-task completeness
         shell: bash
@@ -111,10 +90,17 @@ jobs:
           EOF
 
   rust-workspace:
-    name: Pure Rust 2024 Workspace, Wasm (<16KiB) & SSOT
+    name: Pure Rust 2024 Workspace, Wasm (<16KiB) & SSOT (${{ matrix.os }})
     needs: ssot-and-p1-static-gates
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          - macos-14
+          - windows-2022
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -130,17 +116,17 @@ jobs:
 
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
-
-      - name: Run static SSOT & repository hygiene checks
-        run: python3 scripts/check_ssot.py
+        with:
+          key: ${{ matrix.os }}
 
       - name: Check formatting (rustfmt)
         run: cargo fmt --all -- --check
 
       - name: Run Clippy lints across all workspace targets
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Run cargo deny check
+        if: matrix.os == 'ubuntu-24.04'
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
@@ -151,24 +137,54 @@ jobs:
       - name: Run full workspace test suite (11 crates)
         run: cargo test --workspace --locked
 
+      - name: Static check fuzz/ targets
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --manifest-path fuzz/Cargo.toml --all -- --check
+          cargo check --manifest-path fuzz/Cargo.toml --all-targets
+
       - name: Build wasm32-unknown-unknown (gift-wasm-client) and enforce <16 KiB budget
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
           set -euo pipefail
           cargo build -p gift-client-wasm --target wasm32-unknown-unknown --profile gift-wasm-client --locked
           wasm_path="target/wasm32-unknown-unknown/gift-wasm-client/gift_client_wasm.wasm"
           test -f "$wasm_path"
-          size_bytes=$(wc -c < "$wasm_path")
+          size_bytes=$(wc -c < "$wasm_path" | tr -d '[:space:]')
           echo "gift_client_wasm.wasm size=${size_bytes} bytes (budget < 16384 bytes)"
           test "$size_bytes" -lt 16384
 
       - name: Run giftc doctor & docs/generated SSOT zero-drift verification
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
           set -euo pipefail
           cargo run -p gift-cli --bin giftc --locked -- doctor
           cargo run -p gift-cli --bin giftc --locked -- docs-sync . --out docs/generated
           cargo run -p gift-cli --bin giftc --locked -- docs-sync --verify-ssot .
+          git diff --exit-code docs/generated
+
+  security-and-license-audit:
+    name: Security (cargo-audit) & License Compliance (REUSE)
+    needs: ssot-and-p1-static-gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Run RustSec cargo-audit
+        uses: rustsec/audit-check@v2.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run REUSE SPDX license compliance lint
+        uses: fsfe/reuse-action@v5
 
   lean4-proofs:
     name: Lean 4.36.0 Formal Kernel & Zero-Sorry Gate
@@ -181,11 +197,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Lean 4.36.0 via elan
+      - name: Install Lean 4.36.0 via pinned elan v4.2.4 with SHA-256 verification
         shell: bash
+        env:
+          ELAN_VERSION: v4.2.4
+          ELAN_TARBALL: elan-x86_64-unknown-linux-gnu.tar.gz
+          ELAN_SHA256: 42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63
         run: |
           set -euo pipefail
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          curl --proto '=https' --tlsv1.2 -fsSL \
+            "https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/${ELAN_TARBALL}" \
+            -o "${tmp_dir}/${ELAN_TARBALL}"
+          printf '%s  %s\n' "${ELAN_SHA256}" "${tmp_dir}/${ELAN_TARBALL}" | sha256sum -c -
+          tar -xzf "${tmp_dir}/${ELAN_TARBALL}" -C "${tmp_dir}"
+          "${tmp_dir}/elan-init" -y --default-toolchain leanprover/lean4:v4.36.0
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Verify Lean 4.36.0 zero-sorry & parallel module check

@@ -48,11 +48,22 @@ jobs:
       - name: Verify SSOT projections are up to date
         run: python3 scripts/gen_ssot_projections.py --check
 
-      - name: Install Lean 4.36.0 via elan
+      - name: Install Lean 4.36.0 via pinned elan v4.2.4 with SHA-256 verification
         shell: bash
+        env:
+          ELAN_VERSION: v4.2.4
+          ELAN_TARBALL: elan-x86_64-unknown-linux-gnu.tar.gz
+          ELAN_SHA256: 42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63
         run: |
           set -euo pipefail
-          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          curl --proto '=https' --tlsv1.2 -fsSL \
+            "https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/${ELAN_TARBALL}" \
+            -o "${tmp_dir}/${ELAN_TARBALL}"
+          printf '%s  %s\n' "${ELAN_SHA256}" "${tmp_dir}/${ELAN_TARBALL}" | sha256sum -c -
+          tar -xzf "${tmp_dir}/${ELAN_TARBALL}" -C "${tmp_dir}"
+          "${tmp_dir}/elan-init" -y --default-toolchain leanprover/lean4:v4.36.0
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Verify Lean 4.36.0 zero-sorry & axiom-check gate
@@ -206,7 +217,7 @@ jobs:
           retention-days: 14
 
   release:
-    name: SBOM, Checksums, Cosign & Publish Release
+    name: SBOM, Checksums, Cosign, SLSA Provenance & Publish Release
     needs:
       - lean4-proofs
       - build
@@ -215,6 +226,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
+      attestations: write
 
     steps:
       - name: Checkout repository
@@ -288,6 +300,14 @@ jobs:
           for artifact in SHA256SUMS giftc-*.tar.gz giftc-*.zip giftc-*.cdx.json; do
             cosign sign-blob --yes --bundle "${artifact}.sigstore.json" "${artifact}"
           done
+
+      - name: Generate SLSA build provenance attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/giftc-*.tar.gz
+            dist/giftc-*.zip
+            dist/giftc-*.cdx.json
 
       - name: Upload signed release bundle artifact
         uses: actions/upload-artifact@v4

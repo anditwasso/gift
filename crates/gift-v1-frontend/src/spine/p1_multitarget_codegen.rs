@@ -225,6 +225,17 @@ pub fn emit_p1_nostd_embedded(
     // Zero-heap core runtime types: StepCtx, OutboxItem, FixedOutbox, StepError, StepDecision, StaticDoubleBuf.
     emit_nostd_core_runtime(&mut out);
 
+    // Zero-heap static effect port traits from Program.
+    let mut emitted_ports: BTreeSet<String> = BTreeSet::new();
+    for eff in &program.effects {
+        let port_trait = unique_ident(
+            &format!("{}Port", to_rust_pascal(&eff.name, "Effect")),
+            '_',
+            &mut emitted_ports,
+        );
+        emit_nostd_effect_port_trait(&mut out, &port_trait, eff);
+    }
+
     // Enums from Program.
     let mut emitted_type_names: BTreeSet<String> = BTreeSet::new();
     for en in &program.enums {
@@ -487,11 +498,27 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 
+    let _ = writeln!(out, "/// Encodes a static UTF-8 string slice into a fixed-size `[u8; 64]` buffer (zero heap).");
+    let _ = writeln!(out, "#[must_use]");
+    let _ = writeln!(out, "pub const fn fixed_bytes_from_str(s: &str) -> [u8; 64] {{");
+    let _ = writeln!(out, "    let bytes = s.as_bytes();");
+    let _ = writeln!(out, "    let mut buf = [0_u8; 64];");
+    let _ = writeln!(out, "    let limit = if bytes.len() < 64 {{ bytes.len() }} else {{ 64 }};");
+    let _ = writeln!(out, "    let mut i = 0;");
+    let _ = writeln!(out, "    while i < limit {{");
+    let _ = writeln!(out, "        buf[i] = bytes[i];");
+    let _ = writeln!(out, "        i += 1;");
+    let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "    buf");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+
     let _ = writeln!(out, "/// Panic-free step rejection reason.");
     let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
     let _ = writeln!(out, "pub enum StepError {{");
     let _ = writeln!(out, "    GuardRejected,");
     let _ = writeln!(out, "    ArithmeticOverflow,");
+    let _ = writeln!(out, "    DivisionByZero,");
     let _ = writeln!(out, "    InvariantViolation,");
     let _ = writeln!(out, "    OutboxFull,");
     let _ = writeln!(out, "}}");
@@ -540,6 +567,42 @@ fn emit_nostd_core_runtime(out: &mut String) {
     let _ = writeln!(out, "    pub fn commit_swap(&mut self) {{");
     let _ = writeln!(out, "        self.active ^= 1;");
     let _ = writeln!(out, "    }}");
+    let _ = writeln!(out, "}}");
+    let _ = writeln!(out);
+}
+
+fn emit_nostd_effect_port_trait(out: &mut String, port_trait: &str, eff: &EffectDecl) {
+    let _ = writeln!(
+        out,
+        "/// Zero-heap static `#![no_std]` effect port trait for `{}`.",
+        eff.name
+    );
+    let _ = writeln!(out, "pub trait {port_trait} {{");
+    let mut seen_ops = BTreeSet::new();
+    for (idx, op) in eff.ops.iter().enumerate() {
+        let op_fn = unique_ident(
+            &to_rust_snake(&op.name, &format!("op_{idx}")),
+            '_',
+            &mut seen_ops,
+        );
+        let mut seen_p = BTreeSet::new();
+        let mut params = vec!["&mut self".to_owned()];
+        for (pi, p) in op.params.iter().enumerate() {
+            let pname = unique_ident(
+                &to_rust_snake(&p.name, &format!("arg_{pi}")),
+                '_',
+                &mut seen_p,
+            );
+            let pty = map_type_to_nostd_rust(&p.ty);
+            params.push(format!("{pname}: {pty}"));
+        }
+        let ret_ty = map_type_to_nostd_rust(&op.ret_ty);
+        if ret_ty == "()" {
+            let _ = writeln!(out, "    fn {op_fn}({});", params.join(", "));
+        } else {
+            let _ = writeln!(out, "    fn {op_fn}({}) -> {ret_ty};", params.join(", "));
+        }
+    }
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 }
@@ -707,7 +770,7 @@ fn emit_nostd_state_and_step(
         for spec in &design.specs {
             match spec {
                 DesignSpecItem::Must(expr) => {
-                    invariant_checks.push(lower_expr_nostd(expr, "self", &orig_to_rust, false));
+                    invariant_checks.push(lower_expr_nostd(expr, "self", &orig_to_rust, false, NostdDivMode::BoolInvariant));
                 }
                 DesignSpecItem::ConservesSingle(field) => {
                     if let Some(rf) = orig_to_rust.get(field) {
@@ -804,8 +867,13 @@ fn emit_nostd_state_and_step(
                 if let Some(guard) = &tr.guard {
                     let mut local_map = orig_to_rust.clone();
                     local_map.remove(&tr.param_name);
-                    let guard_code =
-                        lower_expr_nostd(guard, "candidate", &local_map, erasure_active);
+                    let guard_code = lower_expr_nostd(
+                        guard,
+                        "candidate",
+                        &local_map,
+                        erasure_active,
+                        NostdDivMode::StepDecision,
+                    );
                     let _ = writeln!(out, "            if !({guard_code}) {{");
                     let _ = writeln!(
                         out,
@@ -817,8 +885,13 @@ fn emit_nostd_state_and_step(
                     if let Some(rust_target) = orig_to_rust.get(target_field) {
                         let mut local_map = orig_to_rust.clone();
                         local_map.remove(&tr.param_name);
-                        let rhs_code =
-                            lower_expr_nostd(rhs, "candidate", &local_map, erasure_active);
+                        let rhs_code = lower_expr_nostd(
+                            rhs,
+                            "candidate",
+                            &local_map,
+                            erasure_active,
+                            NostdDivMode::StepDecision,
+                        );
                         let _ = writeln!(out, "            candidate.{rust_target} = {rhs_code};");
                     }
                 }
@@ -857,6 +930,78 @@ fn emit_nostd_state_and_step(
     let _ = writeln!(out);
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NostdDivMode {
+    StepDecision,
+    BoolInvariant,
+    PureResult,
+}
+
+fn block_uses_checked_div_mod(block: &Block) -> bool {
+    block.stmts.iter().any(stmt_uses_checked_div_mod)
+        || block
+            .tail
+            .as_deref()
+            .is_some_and(expr_uses_checked_div_mod)
+}
+
+fn stmt_uses_checked_div_mod(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Let { value, .. }
+        | Stmt::Var { value, .. }
+        | Stmt::Assign { value, .. }
+        | Stmt::Return { value, .. } => expr_uses_checked_div_mod(value),
+        Stmt::For {
+            start, end, body, ..
+        } => {
+            expr_uses_checked_div_mod(start)
+                || expr_uses_checked_div_mod(end)
+                || block_uses_checked_div_mod(body)
+        }
+        Stmt::Expr { expr, .. } => expr_uses_checked_div_mod(expr),
+    }
+}
+
+fn expr_uses_checked_div_mod(expr: &Expr) -> bool {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => false,
+        Expr::UnaryNeg(inner)
+        | Expr::UnaryNot(inner)
+        | Expr::FieldAccess { target: inner, .. } => expr_uses_checked_div_mod(inner),
+        Expr::BinOp { op, lhs, rhs } => {
+            matches!(op, BinOp::CheckedDiv | BinOp::CheckedMod)
+                || expr_uses_checked_div_mod(lhs)
+                || expr_uses_checked_div_mod(rhs)
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            expr_uses_checked_div_mod(cond)
+                || expr_uses_checked_div_mod(then_expr)
+                || expr_uses_checked_div_mod(else_expr)
+        }
+        Expr::Call { args, .. } | Expr::Perform { args, .. } => {
+            args.iter().any(expr_uses_checked_div_mod)
+        }
+        Expr::RecordLit { fields, .. } => {
+            fields.iter().any(|(_, v)| expr_uses_checked_div_mod(v))
+        }
+        Expr::Match { scrutinee, arms } => {
+            expr_uses_checked_div_mod(scrutinee)
+                || arms.iter().any(|arm| expr_uses_checked_div_mod(&arm.body))
+        }
+        Expr::Block(block) => block_uses_checked_div_mod(block),
+    }
+}
+
 fn emit_nostd_pure_fn(
     out: &mut String,
     fname: &str,
@@ -882,17 +1027,32 @@ fn emit_nostd_pure_fn(
             format!("{pname}: {pty}")
         })
         .collect();
-    let ret_ty = map_type_to_nostd_rust(&func.ret_ty);
-    if ret_ty != "()" {
+    let base_ret_ty = map_type_to_nostd_rust(&func.ret_ty);
+    let returns_result = block_uses_checked_div_mod(&func.body);
+    let sig_ret_ty = if returns_result {
+        format!("Result<{base_ret_ty}, StepError>")
+    } else {
+        base_ret_ty.clone()
+    };
+    if sig_ret_ty != "()" {
         let _ = writeln!(out, "#[must_use]");
     }
     let _ = writeln!(
         out,
-        "pub fn {fname}({}) -> {ret_ty} {{",
+        "pub fn {fname}({}) -> {sig_ret_ty} {{",
         params_rendered.join(", ")
     );
     let empty_state_map = BTreeMap::new();
-    emit_nostd_block_body(out, &func.body, &empty_state_map, erasure_active, 1, &ret_ty);
+    emit_nostd_block_body(
+        out,
+        &func.body,
+        &empty_state_map,
+        erasure_active,
+        1,
+        &base_ret_ty,
+        NostdDivMode::PureResult,
+        returns_result,
+    );
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
 }
@@ -904,13 +1064,15 @@ fn emit_nostd_block_body(
     erasure_active: bool,
     indent: usize,
     expected_ret_ty: &str,
+    div_mode: NostdDivMode,
+    wrap_return_ok: bool,
 ) {
     let pad = "    ".repeat(indent);
     for stmt in &block.stmts {
         match stmt {
             Stmt::Let { name, ty, value, .. } => {
                 let lname = to_rust_snake(name, "local");
-                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active);
+                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
                 if let Some(t) = ty {
                     let rty = map_type_to_nostd_rust(t);
                     let _ = writeln!(out, "{pad}let {lname}: {rty} = {expr};");
@@ -920,7 +1082,7 @@ fn emit_nostd_block_body(
             }
             Stmt::Var { name, ty, value, .. } => {
                 let lname = to_rust_snake(name, "local");
-                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active);
+                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
                 if let Some(t) = ty {
                     let rty = map_type_to_nostd_rust(t);
                     let _ = writeln!(out, "{pad}let mut {lname}: {rty} = {expr};");
@@ -930,7 +1092,7 @@ fn emit_nostd_block_body(
             }
             Stmt::Assign { name, value, .. } => {
                 let lname = to_rust_snake(name, "local");
-                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active);
+                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
                 let _ = writeln!(out, "{pad}{lname} = {expr};");
             }
             Stmt::For {
@@ -941,29 +1103,52 @@ fn emit_nostd_block_body(
                 ..
             } => {
                 let vname = to_rust_snake(var, "idx");
-                let s_expr = lower_expr_nostd(start, "candidate", state_map, erasure_active);
-                let e_expr = lower_expr_nostd(end, "candidate", state_map, erasure_active);
+                let s_expr =
+                    lower_expr_nostd(start, "candidate", state_map, erasure_active, div_mode);
+                let e_expr =
+                    lower_expr_nostd(end, "candidate", state_map, erasure_active, div_mode);
                 let _ = writeln!(out, "{pad}for {vname} in ({s_expr})..({e_expr}) {{");
-                emit_nostd_block_body(out, body, state_map, erasure_active, indent + 1, "()");
+                emit_nostd_block_body(
+                    out,
+                    body,
+                    state_map,
+                    erasure_active,
+                    indent + 1,
+                    "()",
+                    div_mode,
+                    false,
+                );
                 let _ = writeln!(out, "{pad}}}");
             }
             Stmt::Return { value, .. } => {
-                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active);
-                let _ = writeln!(out, "{pad}return {expr};");
+                let expr = lower_expr_nostd(value, "candidate", state_map, erasure_active, div_mode);
+                if wrap_return_ok {
+                    let _ = writeln!(out, "{pad}return Ok({expr});");
+                } else {
+                    let _ = writeln!(out, "{pad}return {expr};");
+                }
             }
             Stmt::Expr { expr, .. } => {
-                let code = lower_expr_nostd(expr, "candidate", state_map, erasure_active);
+                let code = lower_expr_nostd(expr, "candidate", state_map, erasure_active, div_mode);
                 let _ = writeln!(out, "{pad}let _ = {code};");
             }
         }
     }
 
     if let Some(tail) = &block.tail {
-        let expr = lower_expr_nostd(tail, "candidate", state_map, erasure_active);
-        let _ = writeln!(out, "{pad}{expr}");
+        let expr = lower_expr_nostd(tail, "candidate", state_map, erasure_active, div_mode);
+        if wrap_return_ok {
+            let _ = writeln!(out, "{pad}Ok({expr})");
+        } else {
+            let _ = writeln!(out, "{pad}{expr}");
+        }
     } else if !matches!(block.stmts.last(), Some(Stmt::Return { .. })) && expected_ret_ty != "()" {
         let fallback = default_nostd_const_init(expected_ret_ty, 0);
-        let _ = writeln!(out, "{pad}{fallback}");
+        if wrap_return_ok {
+            let _ = writeln!(out, "{pad}Ok({fallback})");
+        } else {
+            let _ = writeln!(out, "{pad}{fallback}");
+        }
     }
 }
 
@@ -972,13 +1157,14 @@ fn lower_expr_nostd(
     state_receiver: &str,
     state_map: &BTreeMap<String, String>,
     erasure_active: bool,
+    div_mode: NostdDivMode,
 ) -> String {
     match expr {
         Expr::IntLit(v) => format!("{}_i64", clamp_i128_to_i64(*v)),
         Expr::DecimalLit { mantissa, .. } => format!("{}_i64", clamp_i128_to_i64(*mantissa)),
         Expr::DurationLit { millis, .. } => format!("{}_i64", clamp_i128_to_i64(*millis)),
         Expr::BoolLit(b) => if *b { "true" } else { "false" }.to_owned(),
-        Expr::StrLit(s) => format!("\"{}\"", escape_string_lit(s)),
+        Expr::StrLit(s) => format!("fixed_bytes_from_str("{}")", escape_string_lit(s)),
         Expr::Var(name) => {
             if let Some(rust_field) = state_map.get(name) {
                 format!("{state_receiver}.{rust_field}")
@@ -987,16 +1173,16 @@ fn lower_expr_nostd(
             }
         }
         Expr::UnaryNeg(inner) => {
-            let sub = lower_expr_nostd(inner, state_receiver, state_map, erasure_active);
+            let sub = lower_expr_nostd(inner, state_receiver, state_map, erasure_active, div_mode);
             format!("({sub}).saturating_neg()")
         }
         Expr::UnaryNot(inner) => {
-            let sub = lower_expr_nostd(inner, state_receiver, state_map, erasure_active);
+            let sub = lower_expr_nostd(inner, state_receiver, state_map, erasure_active, div_mode);
             format!("(!({sub}))")
         }
         Expr::BinOp { op, lhs, rhs } => {
-            let l = lower_expr_nostd(lhs, state_receiver, state_map, erasure_active);
-            let r = lower_expr_nostd(rhs, state_receiver, state_map, erasure_active);
+            let l = lower_expr_nostd(lhs, state_receiver, state_map, erasure_active, div_mode);
+            let r = lower_expr_nostd(rhs, state_receiver, state_map, erasure_active, div_mode);
             match op {
                 BinOp::CheckedAdd | BinOp::Add => {
                     if erasure_active {
@@ -1019,12 +1205,28 @@ fn lower_expr_nostd(
                         format!("({l}).saturating_mul({r})")
                     }
                 }
-                BinOp::CheckedDiv => {
-                    format!("{{ let _d = {r}; if _d == 0 {{ 0_i64 }} else {{ ({l}).wrapping_div(_d) }} }}")
-                }
-                BinOp::CheckedMod => {
-                    format!("{{ let _d = {r}; if _d == 0 {{ 0_i64 }} else {{ ({l}).wrapping_rem(_d) }} }}")
-                }
+                BinOp::CheckedDiv => match div_mode {
+                    NostdDivMode::StepDecision => format!(
+                        "match ({l}).checked_div({r}) {{ Some(_q) => _q, None => return StepDecision::Rejected(StepError::DivisionByZero) }}"
+                    ),
+                    NostdDivMode::BoolInvariant => format!(
+                        "match ({l}).checked_div({r}) {{ Some(_q) => _q, None => return false }}"
+                    ),
+                    NostdDivMode::PureResult => {
+                        format!("({l}).checked_div({r}).ok_or(StepError::DivisionByZero)?")
+                    }
+                },
+                BinOp::CheckedMod => match div_mode {
+                    NostdDivMode::StepDecision => format!(
+                        "match ({l}).checked_rem({r}) {{ Some(_q) => _q, None => return StepDecision::Rejected(StepError::DivisionByZero) }}"
+                    ),
+                    NostdDivMode::BoolInvariant => format!(
+                        "match ({l}).checked_rem({r}) {{ Some(_q) => _q, None => return false }}"
+                    ),
+                    NostdDivMode::PureResult => {
+                        format!("({l}).checked_rem({r}).ok_or(StepError::DivisionByZero)?")
+                    }
+                },
                 BinOp::Eq => format!("(({l}) == ({r}))"),
                 BinOp::Ne => format!("(({l}) != ({r}))"),
                 BinOp::Lt => format!("(({l}) < ({r}))"),
@@ -1040,34 +1242,53 @@ fn lower_expr_nostd(
             then_expr,
             else_expr,
         } => {
-            let c = lower_expr_nostd(cond, state_receiver, state_map, erasure_active);
-            let t = lower_expr_nostd(then_expr, state_receiver, state_map, erasure_active);
-            let e = lower_expr_nostd(else_expr, state_receiver, state_map, erasure_active);
+            let c = lower_expr_nostd(cond, state_receiver, state_map, erasure_active, div_mode);
+            let t =
+                lower_expr_nostd(then_expr, state_receiver, state_map, erasure_active, div_mode);
+            let e =
+                lower_expr_nostd(else_expr, state_receiver, state_map, erasure_active, div_mode);
             format!("(if {c} {{ {t} }} else {{ {e} }})")
         }
         Expr::Call { name, args } => {
             let fname = to_rust_snake(name, "call");
             let rendered: Vec<String> = args
                 .iter()
-                .map(|a| lower_expr_nostd(a, state_receiver, state_map, erasure_active))
+                .map(|a| lower_expr_nostd(a, state_receiver, state_map, erasure_active, div_mode))
                 .collect();
             format!("{fname}({})", rendered.join(", "))
         }
-        Expr::Perform { .. } => "0_i64".to_owned(),
+        Expr::Perform {
+            effect_name,
+            op,
+            args,
+        } => {
+            let port_trait = format!("{}Port", to_rust_pascal(effect_name, "Effect"));
+            let op_fn = to_rust_snake(op, "op");
+            let rendered: Vec<String> = args
+                .iter()
+                .map(|a| lower_expr_nostd(a, state_receiver, state_map, erasure_active, div_mode))
+                .collect();
+            if rendered.is_empty() {
+                format!("<E as {port_trait}>::{op_fn}(eff)")
+            } else {
+                format!("<E as {port_trait}>::{op_fn}(eff, {})", rendered.join(", "))
+            }
+        }
         Expr::RecordLit { type_name, fields } => {
             let rname = to_rust_pascal(type_name, "Record");
             let rendered: Vec<String> = fields
                 .iter()
                 .map(|(k, v)| {
                     let fk = to_rust_snake(k, "field");
-                    let fv = lower_expr_nostd(v, state_receiver, state_map, erasure_active);
+                    let fv =
+                        lower_expr_nostd(v, state_receiver, state_map, erasure_active, div_mode);
                     format!("{fk}: {fv}")
                 })
                 .collect();
             format!("{rname} {{ {} }}", rendered.join(", "))
         }
         Expr::FieldAccess { target, field } => {
-            let t = lower_expr_nostd(target, state_receiver, state_map, erasure_active);
+            let t = lower_expr_nostd(target, state_receiver, state_map, erasure_active, div_mode);
             let f = to_rust_snake(field, "field");
             format!("({t}).{f}")
         }
@@ -1077,12 +1298,19 @@ fn lower_expr_nostd(
             format!("{en}::{vr}")
         }
         Expr::Match { scrutinee, arms } => {
-            let sc = lower_expr_nostd(scrutinee, state_receiver, state_map, erasure_active);
+            let sc =
+                lower_expr_nostd(scrutinee, state_receiver, state_map, erasure_active, div_mode);
             let mut rendered_arms = Vec::with_capacity(arms.len());
             for arm in arms {
                 let en = to_rust_pascal(&arm.enum_name, "Enum");
                 let vr = to_rust_pascal(&arm.variant, "Variant");
-                let body = lower_expr_nostd(&arm.body, state_receiver, state_map, erasure_active);
+                let body = lower_expr_nostd(
+                    &arm.body,
+                    state_receiver,
+                    state_map,
+                    erasure_active,
+                    div_mode,
+                );
                 rendered_arms.push(format!("{en}::{vr} => {body}"));
             }
             if rendered_arms.is_empty() {
@@ -1093,7 +1321,16 @@ fn lower_expr_nostd(
         }
         Expr::Block(block) => {
             let mut buf = String::from("{ ");
-            emit_nostd_block_body(&mut buf, block, state_map, erasure_active, 0, "i64");
+            emit_nostd_block_body(
+                &mut buf,
+                block,
+                state_map,
+                erasure_active,
+                0,
+                "i64",
+                div_mode,
+                false,
+            );
             buf.push('}');
             buf
         }
@@ -1117,7 +1354,7 @@ fn map_type_to_nostd_rust(ty: &Type) -> String {
             "I64" | "i64" | "Int" | "Decimal" | "Duration" | "Timestamp" => "i64".to_owned(),
             "I128" | "i128" => "i128".to_owned(),
             "U128" | "u128" => "u128".to_owned(),
-            "String" | "Bytes" => "[u8; 64]".to_owned(),
+            "Str" | "String" | "Text" | "Bytes" => "[u8; 64]".to_owned(),
             other => to_rust_pascal(other, "Record"),
         },
         Type::Generic { name, args } => match (name.as_str(), args.as_slice()) {
@@ -1583,7 +1820,7 @@ fn map_type_to_wit(ty: &Type, known: &BTreeMap<String, String>) -> String {
                 "I32" | "i32" => "s32".to_owned(),
                 "U64" | "u64" => "u64".to_owned(),
                 "I64" | "i64" | "Int" | "Decimal" | "Duration" | "Timestamp" => "s64".to_owned(),
-                "String" => "string".to_owned(),
+                "Str" | "String" | "Text" => "string".to_owned(),
                 "Bytes" => "list<u8>".to_owned(),
                 other => to_wit_kebab(other, "opaque-value"),
             }
@@ -1617,7 +1854,7 @@ fn map_type_to_host_rust(ty: &Type) -> String {
             "I32" | "i32" => "i32".to_owned(),
             "U64" | "u64" => "u64".to_owned(),
             "I64" | "i64" | "Int" | "Decimal" | "Duration" | "Timestamp" => "i64".to_owned(),
-            "String" => "String".to_owned(),
+            "Str" | "String" | "Text" => "String".to_owned(),
             "Bytes" => "Vec<u8>".to_owned(),
             _ => "String".to_owned(),
         },
@@ -1841,7 +2078,7 @@ fn map_type_to_ts(
                 "Int" | "I8" | "i8" | "U8" | "u8" | "I16" | "i16" | "U16" | "u16" | "I32"
                 | "i32" | "U32" | "u32" | "I64" | "i64" | "U64" | "u64" | "Duration"
                 | "Timestamp" => "number".to_owned(),
-                "Decimal" | "String" | "I128" | "i128" | "U128" | "u128" => "string".to_owned(),
+                "Decimal" | "Str" | "String" | "Text" | "I128" | "i128" | "U128" | "u128" => "string".to_owned(),
                 "Bytes" => "Uint8Array".to_owned(),
                 other => to_pascal(other, "Record"),
             }
@@ -1884,7 +2121,7 @@ fn ts_field_validator(
                 | "Timestamp" => {
                     format!("typeof {expr} === \"number\" && Number.isSafeInteger({expr})")
                 }
-                "Decimal" | "String" | "I128" | "i128" | "U128" | "u128" => {
+                "Decimal" | "Str" | "String" | "Text" | "I128" | "i128" | "U128" | "u128" => {
                     format!("typeof {expr} === \"string\"")
                 }
                 "Bytes" => format!("{expr} instanceof Uint8Array"),
@@ -2077,7 +2314,7 @@ fn map_type_to_py(
                 "Int" | "I8" | "i8" | "U8" | "u8" | "I16" | "i16" | "U16" | "u16" | "I32"
                 | "i32" | "U32" | "u32" | "I64" | "i64" | "U64" | "u64" | "I128" | "i128"
                 | "U128" | "u128" | "Duration" | "Timestamp" => "int".to_owned(),
-                "Decimal" | "String" => "str".to_owned(),
+                "Decimal" | "Str" | "String" | "Text" => "str".to_owned(),
                 "Bytes" => "bytes".to_owned(),
                 other => to_pascal(other, "Record"),
             }
@@ -2120,7 +2357,7 @@ fn py_field_guard(
                 | "U128" | "u128" | "Duration" | "Timestamp" => {
                     format!("isinstance({expr}, int) and not isinstance({expr}, bool)")
                 }
-                "Decimal" | "String" => format!("isinstance({expr}, str)"),
+                "Decimal" | "Str" | "String" | "Text" => format!("isinstance({expr}, str)"),
                 "Bytes" => format!("isinstance({expr}, bytes)"),
                 _ => format!("{expr} is not None"),
             }
@@ -2287,7 +2524,7 @@ fn emit_go_field_validation(
             let _ = writeln!(out, "\t\treturn err");
             let _ = writeln!(out, "\t}}");
         }
-        Type::Named(name) if name == "String" || name == "Decimal" => {
+        Type::Named(name) if matches!(name.as_str(), "Str" | "String" | "Text" | "Decimal") => {
             let _ = writeln!(out, "\tif v.{field_pascal} == \"\" {{");
             let _ = writeln!(
                 out,
@@ -2344,7 +2581,7 @@ fn map_type_to_go(
                 "I32" | "i32" => "int32".to_owned(),
                 "U64" | "u64" => "uint64".to_owned(),
                 "I64" | "i64" | "Int" | "Duration" | "Timestamp" => "int64".to_owned(),
-                "Decimal" | "String" | "I128" | "i128" | "U128" | "u128" => "string".to_owned(),
+                "Decimal" | "Str" | "String" | "Text" | "I128" | "i128" | "U128" | "u128" => "string".to_owned(),
                 "Bytes" => "[]byte".to_owned(),
                 other => to_pascal(other, "Record"),
             }
@@ -3293,5 +3530,87 @@ mod tests {
         assert!(sdks.typescript_ts.contains("readonly type_val: string | null;"));
         assert!(sdks.python_py.contains("class_val: bool"));
         assert!(sdks.go_go.contains("package typesdk"));
+    }
+
+    #[test]
+    fn test_nostd_explicit_checked_div_error_perform_dispatch_and_str_consistency() {
+        let mut program = sample_program();
+        program.functions.push(FnDecl {
+            name: "safe_ratio".to_owned(),
+            type_params: Vec::new(),
+            params: vec![
+                Param {
+                    name: "num".to_owned(),
+                    ty: Type::Int,
+                    span: Span::zero(),
+                },
+                Param {
+                    name: "den".to_owned(),
+                    ty: Type::Int,
+                    span: Span::zero(),
+                },
+            ],
+            ret_ty: Type::Int,
+            effects: BTreeSet::new(),
+            body: Block {
+                stmts: Vec::new(),
+                tail: Some(Box::new(Expr::BinOp {
+                    op: BinOp::CheckedDiv,
+                    lhs: Box::new(Expr::Var("num".to_owned())),
+                    rhs: Box::new(Expr::Var("den".to_owned())),
+                })),
+                span: Span::zero(),
+            },
+            span: Span::zero(),
+        });
+        program.functions.push(FnDecl {
+            name: "default_tag".to_owned(),
+            type_params: Vec::new(),
+            params: Vec::new(),
+            ret_ty: Type::Named("Str".to_owned()),
+            effects: BTreeSet::new(),
+            body: Block {
+                stmts: Vec::new(),
+                tail: Some(Box::new(Expr::StrLit("vip".to_owned()))),
+                span: Span::zero(),
+            },
+            span: Span::zero(),
+        });
+
+        let plan = build_p1_proof_erasure_and_layout(&program, &sample_verified_cert());
+        let nostd = emit_p1_nostd_embedded("ledger_core", &program, &plan);
+
+        assert!(nostd.rust_source.contains("DivisionByZero,"));
+        assert!(nostd
+            .rust_source
+            .contains("pub fn safe_ratio(num: i64, den: i64) -> Result<i64, StepError>"));
+        assert!(nostd
+            .rust_source
+            .contains(".checked_div(den).ok_or(StepError::DivisionByZero)?"));
+        assert!(!nostd.rust_source.contains("if _d == 0 { 0_i64 }"));
+        assert!(nostd
+            .rust_source
+            .contains("pub fn default_tag() -> [u8; 64]"));
+        assert!(nostd
+            .rust_source
+            .contains("fixed_bytes_from_str("vip")"));
+        assert!(nostd.rust_source.contains("pub trait LedgerStorePort"));
+
+        let perf_expr = Expr::Perform {
+            effect_name: "LedgerStore".to_owned(),
+            op: "load_balance".to_owned(),
+            args: vec![Expr::StrLit("acct-1".to_owned())],
+        };
+        let lowered_perf = lower_expr_nostd(
+            &perf_expr,
+            "candidate",
+            &BTreeMap::new(),
+            false,
+            NostdDivMode::StepDecision,
+        );
+        assert_eq!(
+            lowered_perf,
+            "<E as LedgerStorePort>::load_balance(eff, fixed_bytes_from_str("acct-1"))"
+        );
     }
 }

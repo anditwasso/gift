@@ -2,29 +2,24 @@
 // @spec(SPEC-M4)
 use sha2::{Digest, Sha256};
 
-
 pub const GFC1_MAGIC: [u8; 4] = *b"GFC1";
 pub const GFC1_VERSION_V2: u16 = 2;
 pub const GFC1_HEADER_LEN: usize = 144;
 pub const GFC1_SECTION_ENTRY_LEN: usize = 16;
 pub const GFC1_TRAILER_LEN: usize = 32;
 
-
 pub const MAX_GFC1_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_SECTIONS: usize = 16;
 pub const MAX_PROOF_STEPS: usize = 524_288;
 pub const MAX_STR_LEN: usize = 4_096;
 
-
 pub const FLAG_STRICT_NO_ASSUMED: u16 = 0x0001;
 pub const FLAG_HAS_WITNESS: u16 = 0x0002;
 pub const FLAGS_KNOWN_MASK: u16 = FLAG_STRICT_NO_ASSUMED | FLAG_HAS_WITNESS;
 
-
 pub const SEC_META: u16 = 0x0001;
 pub const SEC_PROOF_STEPS: u16 = 0x0002;
 pub const SEC_WITNESS: u16 = 0x0003;
-
 
 pub const OPCODE_EMPTY_CLAUSE: u8 = 0x00;
 pub const OPCODE_RUP: u8 = 0x01;
@@ -32,12 +27,11 @@ pub const OPCODE_EQ_CHAIN: u8 = 0x02;
 pub const OPCODE_FARKAS: u8 = 0x03;
 pub const OPCODE_ASSUMED_TRUSTED: u8 = 0xFF;
 
-
 const DOMAIN_CERT_V2: &[u8] = b"GIFT:GFC1:V2:CERT\0";
 const DOMAIN_GIFT_SRC_V2: &[u8] = b"GIFT:SRC:V2\0";
 const DOMAIN_RUST0_V2: &[u8] = b"GIFT:RUST0:V2\0";
+const DOMAIN_VC_V2: &[u8] = b"GIFT:VC:V2\0";
 const DOMAIN_BIN_V2: &[u8] = b"GIFT:BIN:V2\0";
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CertError {
@@ -56,13 +50,14 @@ pub enum CertError {
     BadCertDigest,
     AssumedStepRejectedInStrictMode,
     ProofMissingEmptyClause,
+    HollowProofCertificate,
     TooManyProofSteps(usize),
     GiftSourceHashMismatch,
     Rust0ArtifactHashMismatch,
+    VcHashMismatch,
     TargetBinaryHashMismatch,
     StackBudgetExceeded { claimed: usize, limit: usize },
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gfc1Header {
@@ -76,7 +71,6 @@ pub struct Gfc1Header {
     pub target_bin_blake3: [u8; 32],
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gfc1Meta {
     pub module_name: String,
@@ -84,7 +78,6 @@ pub struct Gfc1Meta {
     pub compiler_version: String,
     pub max_stack_bytes: u32,
 }
-
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gfc1V2Cert {
@@ -94,7 +87,6 @@ pub struct Gfc1V2Cert {
     pub witness_bytes: Option<Vec<u8>>,
 }
 
-
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BindingInputs<'a> {
     pub gift_src: Option<&'a [u8]>,
@@ -102,24 +94,25 @@ pub struct BindingInputs<'a> {
     pub target_bin: Option<&'a [u8]>,
 }
 
-
 /// Domain-separated BLAKE3 digest for `.gift` source binding.
 pub fn hash_gift_source_blake3(src: &[u8]) -> [u8; 32] {
     domain_blake3(DOMAIN_GIFT_SRC_V2, src)
 }
-
 
 /// Domain-separated SHA-256 digest for Rust-0 `.rs` artifact binding.
 pub fn hash_rust0_artifact_sha256(rs: &[u8]) -> [u8; 32] {
     domain_sha256(DOMAIN_RUST0_V2, rs)
 }
 
+/// Domain-separated SHA-256 digest for verification condition (VC) binding.
+pub fn hash_vc_sha256(vc: &[u8]) -> [u8; 32] {
+    domain_sha256(DOMAIN_VC_V2, vc)
+}
 
 /// Domain-separated BLAKE3 digest for compiled binary artifact binding.
 pub fn hash_binary_artifact_blake3(bin: &[u8]) -> [u8; 32] {
     domain_blake3(DOMAIN_BIN_V2, bin)
 }
-
 
 impl Gfc1V2Cert {
     /// Strictly parses and verifies byte-level `GFC1 v2` certificate integrity and proof rules.
@@ -131,7 +124,6 @@ impl Gfc1V2Cert {
             return Err(CertError::TooLarge);
         }
 
-
         // 1. Verify trailing 32-byte domain-separated SHA-256 integrity digest (constant-time comparison).
         let body_end = bytes.len().checked_sub(GFC1_TRAILER_LEN).ok_or(CertError::TooShort)?;
         let body = bytes.get(..body_end).ok_or(CertError::TooShort)?;
@@ -140,7 +132,6 @@ impl Gfc1V2Cert {
         if !ct_eq_32(&expected_digest, trailer) {
             return Err(CertError::BadCertDigest);
         }
-
 
         // 2. Parse the fixed 144-byte little-endian header.
         let mut cur = Cursor::new(body);
@@ -169,7 +160,6 @@ impl Gfc1V2Cert {
             return Err(CertError::InvalidSectionCount(sec_n));
         }
 
-
         let header = Gfc1Header {
             version,
             flags,
@@ -181,7 +171,6 @@ impl Gfc1V2Cert {
             target_bin_blake3: cur.read_bytes::<32>()?,
         };
 
-
         // 3. Parse and validate the strictly ascending, contiguous, non-overlapping section directory.
         let dir_bytes = sec_n
             .checked_mul(GFC1_SECTION_ENTRY_LEN)
@@ -190,10 +179,8 @@ impl Gfc1V2Cert {
             .checked_add(dir_bytes)
             .ok_or(CertError::TooLarge)?;
 
-
         let mut prev_tag: Option<u16> = None;
         let mut sec_slices: Vec<(u16, &[u8])> = Vec::with_capacity(sec_n);
-
 
         for _ in 0..sec_n {
             let tag = cur.read_u16()?;
@@ -201,7 +188,6 @@ impl Gfc1V2Cert {
             let offset = cur.read_u32()? as usize;
             let len = cur.read_u32()? as usize;
             let reserved_flags = cur.read_u32()?;
-
 
             if reserved != 0 || reserved_flags != 0 {
                 return Err(CertError::NonZeroReservedBits);
@@ -213,7 +199,6 @@ impl Gfc1V2Cert {
             }
             prev_tag = Some(tag);
 
-
             if offset != expected_off {
                 return Err(CertError::SectionNotContiguous);
             }
@@ -223,17 +208,14 @@ impl Gfc1V2Cert {
             sec_slices.push((tag, slice));
         }
 
-
         if expected_off != body.len() {
             return Err(CertError::TrailingBytes);
         }
-
 
         // 4. Decode each section.
         let mut meta: Option<Gfc1Meta> = None;
         let mut proof_opcodes: Option<Vec<u8>> = None;
         let mut witness_bytes: Option<Vec<u8>> = None;
-
 
         for (tag, payload) in sec_slices {
             match tag {
@@ -244,11 +226,9 @@ impl Gfc1V2Cert {
             }
         }
 
-
         let meta = meta.ok_or(CertError::MissingRequiredSection(SEC_META))?;
         let proof_opcodes =
             proof_opcodes.ok_or(CertError::MissingRequiredSection(SEC_PROOF_STEPS))?;
-
 
         let enforce_strict = strict || (header.flags & FLAG_STRICT_NO_ASSUMED) != 0;
         if enforce_strict && proof_opcodes.contains(&OPCODE_ASSUMED_TRUSTED) {
@@ -258,6 +238,26 @@ impl Gfc1V2Cert {
             return Err(CertError::ProofMissingEmptyClause);
         }
 
+        // Reject hollow certificates such as `[0x00]` that lack any real inference step before the terminal empty clause.
+        let prefix_len = proof_opcodes.len().saturating_sub(1);
+        let prefix = proof_opcodes.get(..prefix_len).unwrap_or(&[]);
+        let has_real_step = if enforce_strict {
+            !prefix.is_empty()
+                && prefix
+                    .iter()
+                    .all(|&op| matches!(op, OPCODE_RUP | OPCODE_EQ_CHAIN | OPCODE_FARKAS))
+        } else {
+            !prefix.is_empty()
+                && prefix.iter().any(|&op| {
+                    matches!(
+                        op,
+                        OPCODE_RUP | OPCODE_EQ_CHAIN | OPCODE_FARKAS | OPCODE_ASSUMED_TRUSTED
+                    )
+                })
+        };
+        if !has_real_step {
+            return Err(CertError::HollowProofCertificate);
+        }
 
         Ok(Self {
             header,
@@ -267,9 +267,11 @@ impl Gfc1V2Cert {
         })
     }
 
-
-    /// Verifies bindings to `.gift` source (BLAKE3), Rust-0 source (SHA-256), and optional compiled binary (BLAKE3).
+    /// Verifies bindings to `.gift` source (BLAKE3), Rust-0 source (SHA-256), non-zero VC digest (SHA-256), and optional compiled binary (BLAKE3).
     pub fn verify_bindings(&self, inputs: &BindingInputs<'_>) -> Result<(), CertError> {
+        if ct_eq_32(&self.header.vc_sha256, &[0u8; 32]) {
+            return Err(CertError::VcHashMismatch);
+        }
         if let Some(src) = inputs.gift_src {
             let actual = hash_gift_source_blake3(src);
             if !ct_eq_32(&actual, &self.header.gift_src_blake3) {
@@ -291,11 +293,34 @@ impl Gfc1V2Cert {
         Ok(())
     }
 
+    /// Verifies the domain-separated SHA-256 binding against the concrete verification condition (VC) payload.
+    pub fn verify_vc_binding(&self, vc_bytes: &[u8]) -> Result<(), CertError> {
+        if ct_eq_32(&self.header.vc_sha256, &[0u8; 32]) {
+            return Err(CertError::VcHashMismatch);
+        }
+        let actual = hash_vc_sha256(vc_bytes);
+        if !ct_eq_32(&actual, &self.header.vc_sha256) {
+            return Err(CertError::VcHashMismatch);
+        }
+        Ok(())
+    }
+
+    /// Verifies all artifact bindings including an optional verification condition (VC) payload.
+    pub fn verify_bindings_with_vc(
+        &self,
+        inputs: &BindingInputs<'_>,
+        vc_bytes: Option<&[u8]>,
+    ) -> Result<(), CertError> {
+        self.verify_bindings(inputs)?;
+        if let Some(vc) = vc_bytes {
+            self.verify_vc_binding(vc)?;
+        }
+        Ok(())
+    }
 
     /// Canonical encoder used by `giftc` artifact generation and unit tests to construct byte-exact `GFC1 v2` certificates.
     pub fn encode(&self) -> Result<Vec<u8>, CertError> {
         let mut sections: Vec<(u16, Vec<u8>)> = Vec::with_capacity(3);
-
 
         // SEC_META
         let mut meta_buf = Vec::new();
@@ -304,7 +329,6 @@ impl Gfc1V2Cert {
         write_str(&mut meta_buf, &self.meta.compiler_version)?;
         meta_buf.extend_from_slice(&self.meta.max_stack_bytes.to_le_bytes());
         sections.push((SEC_META, meta_buf));
-
 
         // SEC_PROOF_STEPS
         if self.proof_opcodes.len() > MAX_PROOF_STEPS {
@@ -315,11 +339,9 @@ impl Gfc1V2Cert {
         step_buf.extend_from_slice(&self.proof_opcodes);
         sections.push((SEC_PROOF_STEPS, step_buf));
 
-
         if let Some(w) = &self.witness_bytes {
             sections.push((SEC_WITNESS, w.clone()));
         }
-
 
         let sec_count = sections.len() as u32;
         let dir_len = sections.len() * GFC1_SECTION_ENTRY_LEN;
@@ -329,12 +351,10 @@ impl Gfc1V2Cert {
             return Err(CertError::TooLarge);
         }
 
-
         let mut flags = self.header.flags & FLAGS_KNOWN_MASK;
         if self.witness_bytes.is_some() {
             flags |= FLAG_HAS_WITNESS;
         }
-
 
         let mut out = Vec::with_capacity(total_len);
         out.extend_from_slice(&GFC1_MAGIC);
@@ -346,7 +366,6 @@ impl Gfc1V2Cert {
         out.extend_from_slice(&self.header.rust0_ast_sha256);
         out.extend_from_slice(&self.header.vc_sha256);
         out.extend_from_slice(&self.header.target_bin_blake3);
-
 
         let mut offset = (GFC1_HEADER_LEN + dir_len) as u32;
         for (tag, payload) in &sections {
@@ -361,13 +380,11 @@ impl Gfc1V2Cert {
             out.extend_from_slice(payload);
         }
 
-
         let digest = domain_sha256(DOMAIN_CERT_V2, &out);
         out.extend_from_slice(&digest);
         Ok(out)
     }
 }
-
 
 fn decode_meta(payload: &[u8]) -> Result<Gfc1Meta, CertError> {
     let mut cur = Cursor::new(payload);
@@ -385,7 +402,6 @@ fn decode_meta(payload: &[u8]) -> Result<Gfc1Meta, CertError> {
         max_stack_bytes,
     })
 }
-
 
 fn decode_proof_steps(payload: &[u8]) -> Result<Vec<u8>, CertError> {
     let mut cur = Cursor::new(payload);
@@ -410,7 +426,6 @@ fn decode_proof_steps(payload: &[u8]) -> Result<Vec<u8>, CertError> {
     Ok(slice.to_vec())
 }
 
-
 fn write_str(out: &mut Vec<u8>, s: &str) -> Result<(), CertError> {
     if s.len() > MAX_STR_LEN || s.as_bytes().contains(&0) {
         return Err(CertError::InvalidUtf8OrNul);
@@ -419,7 +434,6 @@ fn write_str(out: &mut Vec<u8>, s: &str) -> Result<(), CertError> {
     out.extend_from_slice(s.as_bytes());
     Ok(())
 }
-
 
 fn domain_sha256(domain: &[u8], payload: &[u8]) -> [u8; 32] {
     let mut h = Sha256::new();
@@ -430,7 +444,6 @@ fn domain_sha256(domain: &[u8], payload: &[u8]) -> [u8; 32] {
     h.finalize().into()
 }
 
-
 fn domain_blake3(domain: &[u8], payload: &[u8]) -> [u8; 32] {
     let mut h = blake3::Hasher::new();
     h.update(&(domain.len() as u16).to_le_bytes());
@@ -440,35 +453,30 @@ fn domain_blake3(domain: &[u8], payload: &[u8]) -> [u8; 32] {
     *h.finalize().as_bytes()
 }
 
-
 fn ct_eq_32(a: &[u8; 32], b: &[u8]) -> bool {
     if b.len() != 32 {
         return false;
     }
     let mut diff = 0u8;
     for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
+        diff |= core::hint::black_box(*x) ^ core::hint::black_box(*y);
     }
-    diff == 0
+    core::hint::black_box(diff) == 0
 }
-
 
 struct Cursor<'a> {
     buf: &'a [u8],
     pos: usize,
 }
 
-
 impl<'a> Cursor<'a> {
     const fn new(buf: &'a [u8]) -> Self {
         Self { buf, pos: 0 }
     }
 
-
     const fn remaining(&self) -> usize {
         self.buf.len().saturating_sub(self.pos)
     }
-
 
     fn read_slice(&mut self, n: usize) -> Result<&'a [u8], CertError> {
         let end = self.pos.checked_add(n).ok_or(CertError::TooShort)?;
@@ -477,7 +485,6 @@ impl<'a> Cursor<'a> {
         Ok(s)
     }
 
-
     fn read_bytes<const N: usize>(&mut self) -> Result<[u8; N], CertError> {
         let s = self.read_slice(N)?;
         let mut arr = [0u8; N];
@@ -485,16 +492,13 @@ impl<'a> Cursor<'a> {
         Ok(arr)
     }
 
-
     fn read_u16(&mut self) -> Result<u16, CertError> {
         Ok(u16::from_le_bytes(self.read_bytes::<2>()?))
     }
 
-
     fn read_u32(&mut self) -> Result<u32, CertError> {
         Ok(u32::from_le_bytes(self.read_bytes::<4>()?))
     }
-
 
     fn read_str(&mut self) -> Result<String, CertError> {
         let len = self.read_u16()? as usize;
@@ -517,11 +521,12 @@ mod gfc1_cert_unit_tests {
         GFC1_TRAILER_LEN, GFC1_VERSION_V2, Gfc1Header, Gfc1Meta, Gfc1V2Cert, MAX_PROOF_STEPS,
         MAX_STR_LEN, OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE, OPCODE_EQ_CHAIN, OPCODE_FARKAS,
         OPCODE_RUP, decode_proof_steps, domain_sha256, hash_binary_artifact_blake3,
-        hash_gift_source_blake3, hash_rust0_artifact_sha256,
+        hash_gift_source_blake3, hash_rust0_artifact_sha256, hash_vc_sha256,
     };
 
     const SAMPLE_GIFT: &[u8] = b"fn f() -> Int { 1 }";
     const SAMPLE_RUST0: &[u8] = b"pub fn f() -> i64 { 1 }";
+    const SAMPLE_VC: &[u8] = b"(assert (not (= (f) 1)))";
     const SAMPLE_BIN: &[u8] = b"GIFT_BIN_M0";
 
     fn minimal_cert(opcodes: Vec<u8>, flags: u16) -> Gfc1V2Cert {
@@ -533,7 +538,7 @@ mod gfc1_cert_unit_tests {
                 section_count: 0,
                 gift_src_blake3: hash_gift_source_blake3(SAMPLE_GIFT),
                 rust0_ast_sha256: hash_rust0_artifact_sha256(SAMPLE_RUST0),
-                vc_sha256: [0x22; 32],
+                vc_sha256: hash_vc_sha256(SAMPLE_VC),
                 target_bin_blake3: hash_binary_artifact_blake3(SAMPLE_BIN),
             },
             meta: Gfc1Meta {
@@ -564,7 +569,7 @@ mod gfc1_cert_unit_tests {
 
     #[test]
     fn accepts_valid_minimal_proof_and_bindings() {
-        let cert = minimal_cert(vec![OPCODE_EMPTY_CLAUSE], FLAG_STRICT_NO_ASSUMED);
+        let cert = minimal_cert(vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE], FLAG_STRICT_NO_ASSUMED);
         let raw = encode_ok(&cert);
         let parsed = match Gfc1V2Cert::parse_and_verify(&raw, true) {
             Ok(c) => c,
@@ -572,13 +577,88 @@ mod gfc1_cert_unit_tests {
         };
         assert_eq!(parsed.header.version, GFC1_VERSION_V2);
         assert_eq!(parsed.meta.fn_symbol, "f");
-        assert_eq!(parsed.proof_opcodes, vec![OPCODE_EMPTY_CLAUSE]);
+        assert_eq!(parsed.proof_opcodes, vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE]);
         let bindings = BindingInputs {
             gift_src: Some(SAMPLE_GIFT),
             rust0_src: Some(SAMPLE_RUST0),
             target_bin: Some(SAMPLE_BIN),
         };
         assert_eq!(parsed.verify_bindings(&bindings), Ok(()));
+        assert_eq!(
+            parsed.verify_bindings_with_vc(&bindings, Some(SAMPLE_VC)),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn rejects_hollow_single_empty_clause_certificate() {
+        let hollow_strict = encode_ok(&minimal_cert(
+            vec![OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        ));
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&hollow_strict, true),
+            Err(CertError::HollowProofCertificate)
+        );
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&hollow_strict, false),
+            Err(CertError::HollowProofCertificate)
+        );
+
+        let hollow_unflagged = encode_ok(&minimal_cert(vec![OPCODE_EMPTY_CLAUSE], 0));
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&hollow_unflagged, true),
+            Err(CertError::HollowProofCertificate)
+        );
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&hollow_unflagged, false),
+            Err(CertError::HollowProofCertificate)
+        );
+
+        let double_empty = encode_ok(&minimal_cert(
+            vec![OPCODE_EMPTY_CLAUSE, OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        ));
+        assert_eq!(
+            Gfc1V2Cert::parse_and_verify(&double_empty, true),
+            Err(CertError::HollowProofCertificate)
+        );
+    }
+
+    #[test]
+    fn rejects_zero_or_mismatched_vc_sha256_binding() {
+        let mut zero_vc_cert = minimal_cert(
+            vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        );
+        zero_vc_cert.header.vc_sha256 = [0u8; 32];
+        let raw_zero = encode_ok(&zero_vc_cert);
+        let parsed_zero = match Gfc1V2Cert::parse_and_verify(&raw_zero, true) {
+            Ok(c) => c,
+            Err(err) => panic!("parse should succeed before binding check, got {err:?}"),
+        };
+        let bindings = BindingInputs {
+            gift_src: Some(SAMPLE_GIFT),
+            rust0_src: Some(SAMPLE_RUST0),
+            target_bin: Some(SAMPLE_BIN),
+        };
+        assert_eq!(
+            parsed_zero.verify_bindings(&bindings),
+            Err(CertError::VcHashMismatch)
+        );
+
+        let valid_raw = encode_ok(&minimal_cert(
+            vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        ));
+        let parsed_valid = match Gfc1V2Cert::parse_and_verify(&valid_raw, true) {
+            Ok(c) => c,
+            Err(err) => panic!("expected valid cert, got {err:?}"),
+        };
+        assert_eq!(
+            parsed_valid.verify_vc_binding(b"(assert (not (= (f) 2)))"),
+            Err(CertError::VcHashMismatch)
+        );
     }
 
     #[test]
@@ -687,7 +767,10 @@ mod gfc1_cert_unit_tests {
             Err(CertError::TooManyProofSteps(over_steps))
         );
 
-        let mut cert_long_str = minimal_cert(vec![OPCODE_EMPTY_CLAUSE], FLAG_STRICT_NO_ASSUMED);
+        let mut cert_long_str = minimal_cert(
+            vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        );
         cert_long_str.meta.module_name = "a".repeat(MAX_STR_LEN + 1);
         assert_eq!(cert_long_str.encode(), Err(CertError::InvalidUtf8OrNul));
     }
@@ -695,7 +778,7 @@ mod gfc1_cert_unit_tests {
     #[test]
     fn rejects_unsupported_version_and_nonzero_reserved_flags() {
         let raw = encode_ok(&minimal_cert(
-            vec![OPCODE_EMPTY_CLAUSE],
+            vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE],
             FLAG_STRICT_NO_ASSUMED,
         ));
         let body_len = raw.len().saturating_sub(GFC1_TRAILER_LEN);
@@ -730,7 +813,10 @@ mod gfc1_cert_unit_tests {
             Err(CertError::NonZeroReservedBits)
         );
 
-        let mut nul_cert = minimal_cert(vec![OPCODE_EMPTY_CLAUSE], FLAG_STRICT_NO_ASSUMED);
+        let mut nul_cert = minimal_cert(
+            vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE],
+            FLAG_STRICT_NO_ASSUMED,
+        );
         nul_cert.meta.fn_symbol = "bad\0sym".to_owned();
         assert_eq!(nul_cert.encode(), Err(CertError::InvalidUtf8OrNul));
     }
@@ -738,7 +824,7 @@ mod gfc1_cert_unit_tests {
     #[test]
     fn rejects_mismatched_source_rust0_and_binary_hash_bindings() {
         let raw = encode_ok(&minimal_cert(
-            vec![OPCODE_EMPTY_CLAUSE],
+            vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE],
             FLAG_STRICT_NO_ASSUMED,
         ));
         let parsed = match Gfc1V2Cert::parse_and_verify(&raw, true) {

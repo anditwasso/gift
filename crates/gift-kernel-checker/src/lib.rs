@@ -84,6 +84,9 @@ pub enum GfcRule {
         lhs_step: usize,
         rhs_step: usize,
     },
+    FarkasLinearCombo {
+        terms: Vec<(usize, i128)>,
+    },
     FarkasContra {
         le_step: usize,
     },
@@ -113,6 +116,7 @@ impl GfcRule {
             GfcRule::MapSelectSame { .. } => "MapSelectSame",
             GfcRule::MapSelectDiff { .. } => "MapSelectDiff",
             GfcRule::FarkasSum { .. } => "FarkasSum",
+            GfcRule::FarkasLinearCombo { .. } => "FarkasLinearCombo",
             GfcRule::FarkasContra { .. } => "FarkasContra",
             GfcRule::Contradiction { .. } => "Contradiction",
             GfcRule::Resolution { .. } => "Resolution",
@@ -239,39 +243,143 @@ fn lookup_prior_step<'a>(
     Ok(&steps[dep_idx].conclusion)
 }
 
-/// Checked constant-folding evaluator for ground integer arithmetic terms.
-fn const_eval_i128(term: &GfcTerm, step_idx: usize) -> Result<Option<i128>, GfcVerifyError> {
-    match term {
-        GfcTerm::IntLit(n) => Ok(Some(*n)),
-        GfcTerm::App(op, args) if op == "+" && args.len() == 2 => {
-            let lhs = const_eval_i128(&args[0], step_idx)?;
-            let rhs = const_eval_i128(&args[1], step_idx)?;
-            match (lhs, rhs) {
-                (Some(a), Some(b)) => a
-                    .checked_add(b)
-                    .map(Some)
-                    .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx }),
-                _ => Ok(None),
+/// Canonical linear combination `constant + sum(coeffs[t] * t)` with checked `i128` arithmetic.
+/// Invariant: `coeffs` never stores zero-valued entries so cancelled variables are eliminated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LinearExpr {
+    constant: i128,
+    coeffs: BTreeMap<GfcTerm, i128>,
+}
+
+impl LinearExpr {
+    fn zero() -> Self {
+        Self {
+            constant: 0,
+            coeffs: BTreeMap::new(),
+        }
+    }
+
+    fn from_term(term: &GfcTerm, step_idx: usize) -> Result<Self, GfcVerifyError> {
+        match term {
+            GfcTerm::IntLit(n) => Ok(Self {
+                constant: *n,
+                coeffs: BTreeMap::new(),
+            }),
+            GfcTerm::App(op, args) if op == "+" && args.len() == 2 => {
+                let lhs = Self::from_term(&args[0], step_idx)?;
+                let rhs = Self::from_term(&args[1], step_idx)?;
+                lhs.checked_add(&rhs, step_idx)
+            }
+            GfcTerm::App(op, args) if op == "-" && args.len() == 2 => {
+                let lhs = Self::from_term(&args[0], step_idx)?;
+                let rhs = Self::from_term(&args[1], step_idx)?;
+                lhs.checked_sub(&rhs, step_idx)
+            }
+            GfcTerm::App(op, args) if op == "-" && args.len() == 1 => {
+                let inner = Self::from_term(&args[0], step_idx)?;
+                inner.checked_scale(-1, step_idx)
+            }
+            GfcTerm::App(op, args) if op == "*" && args.len() == 2 => {
+                let lhs = Self::from_term(&args[0], step_idx)?;
+                let rhs = Self::from_term(&args[1], step_idx)?;
+                if lhs.coeffs.is_empty() {
+                    rhs.checked_scale(lhs.constant, step_idx)
+                } else if rhs.coeffs.is_empty() {
+                    lhs.checked_scale(rhs.constant, step_idx)
+                } else {
+                    let mut coeffs = BTreeMap::new();
+                    coeffs.insert(term.clone(), 1);
+                    Ok(Self { constant: 0, coeffs })
+                }
+            }
+            _ => {
+                let mut coeffs = BTreeMap::new();
+                coeffs.insert(term.clone(), 1);
+                Ok(Self { constant: 0, coeffs })
             }
         }
-        _ => Ok(None),
+    }
+
+    fn checked_add(&self, rhs: &Self, step_idx: usize) -> Result<Self, GfcVerifyError> {
+        let constant = self
+            .constant
+            .checked_add(rhs.constant)
+            .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
+        let mut coeffs = self.coeffs.clone();
+        for (term, &coeff) in &rhs.coeffs {
+            let merged = coeffs
+                .get(term)
+                .copied()
+                .unwrap_or(0)
+                .checked_add(coeff)
+                .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
+            if merged == 0 {
+                coeffs.remove(term);
+            } else {
+                coeffs.insert(term.clone(), merged);
+            }
+        }
+        Ok(Self { constant, coeffs })
+    }
+
+    fn checked_sub(&self, rhs: &Self, step_idx: usize) -> Result<Self, GfcVerifyError> {
+        let constant = self
+            .constant
+            .checked_sub(rhs.constant)
+            .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
+        let mut coeffs = self.coeffs.clone();
+        for (term, &coeff) in &rhs.coeffs {
+            let merged = coeffs
+                .get(term)
+                .copied()
+                .unwrap_or(0)
+                .checked_sub(coeff)
+                .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
+            if merged == 0 {
+                coeffs.remove(term);
+            } else {
+                coeffs.insert(term.clone(), merged);
+            }
+        }
+        Ok(Self { constant, coeffs })
+    }
+
+    fn checked_scale(&self, factor: i128, step_idx: usize) -> Result<Self, GfcVerifyError> {
+        if factor == 0 {
+            return Ok(Self::zero());
+        }
+        let constant = self
+            .constant
+            .checked_mul(factor)
+            .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
+        let mut coeffs = BTreeMap::new();
+        for (term, &coeff) in &self.coeffs {
+            let scaled = coeff
+                .checked_mul(factor)
+                .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx })?;
+            if scaled != 0 {
+                coeffs.insert(term.clone(), scaled);
+            }
+        }
+        Ok(Self { constant, coeffs })
     }
 }
 
-/// Checked term addition for `FarkasSum`: folds `IntLit` pairs using checked `i128`
-/// addition and represents symbolic sums as `App("+", [lhs, rhs])`.
-fn checked_add_term(
-    lhs: &GfcTerm,
-    rhs: &GfcTerm,
+/// Checks whether two linear inequalities `lhs1 <= rhs1` and `lhs2 <= rhs2` are
+/// algebraically equivalent up to canonical normalization and variable cancellation.
+fn inequality_equiv(
+    lhs1: &LinearExpr,
+    rhs1: &LinearExpr,
+    lhs2: &LinearExpr,
+    rhs2: &LinearExpr,
     step_idx: usize,
-) -> Result<GfcTerm, GfcVerifyError> {
-    match (lhs, rhs) {
-        (GfcTerm::IntLit(a), GfcTerm::IntLit(b)) => a
-            .checked_add(*b)
-            .map(GfcTerm::IntLit)
-            .ok_or(GfcVerifyError::ArithmeticOverflow { step_idx }),
-        _ => Ok(GfcTerm::App("+".to_string(), vec![lhs.clone(), rhs.clone()])),
+) -> Result<bool, GfcVerifyError> {
+    if lhs1 == lhs2 && rhs1 == rhs2 {
+        return Ok(true);
     }
+    let diff1 = lhs1.checked_sub(rhs1, step_idx)?;
+    let diff2 = lhs2.checked_sub(rhs2, step_idx)?;
+    Ok(diff1 == diff2)
 }
 
 /// Propositional clause resolution matching Lean 4 `resolveFormula`.
@@ -524,21 +632,100 @@ fn verify_step(
                     "both referenced steps must be Le inequalities",
                 ));
             };
-            let sum_lhs = checked_add_term(a, c, step_idx)?;
-            let sum_rhs = checked_add_term(b, d, step_idx)?;
-            let expected_folded = GfcFormula::Le(sum_lhs, sum_rhs);
-            let expected_symbolic = GfcFormula::Le(
-                GfcTerm::App("+".to_string(), vec![a.clone(), c.clone()]),
-                GfcTerm::App("+".to_string(), vec![b.clone(), d.clone()]),
-            );
-            if step.conclusion != expected_folded && step.conclusion != expected_symbolic {
+            let sum_lhs = LinearExpr::from_term(a, step_idx)?
+                .checked_add(&LinearExpr::from_term(c, step_idx)?, step_idx)?;
+            let sum_rhs = LinearExpr::from_term(b, step_idx)?
+                .checked_add(&LinearExpr::from_term(d, step_idx)?, step_idx)?;
+            match &step.conclusion {
+                GfcFormula::Le(cl, cr) => {
+                    let concl_lhs = LinearExpr::from_term(cl, step_idx)?;
+                    let concl_rhs = LinearExpr::from_term(cr, step_idx)?;
+                    if !inequality_equiv(&sum_lhs, &sum_rhs, &concl_lhs, &concl_rhs, step_idx)? {
+                        return Err(rule_mismatch(
+                            step_idx,
+                            &step.rule,
+                            "conclusion does not match Farkas sum of referenced inequalities",
+                        ));
+                    }
+                    Ok(())
+                }
+                _ => Err(rule_mismatch(
+                    step_idx,
+                    &step.rule,
+                    "FarkasSum conclusion must be an Le inequality",
+                )),
+            }
+        }
+
+        GfcRule::FarkasLinearCombo { terms } => {
+            if terms.is_empty() {
                 return Err(rule_mismatch(
                     step_idx,
                     &step.rule,
-                    "conclusion does not match Farkas sum of referenced inequalities",
+                    "FarkasLinearCombo requires at least one weighted inequality",
                 ));
             }
-            Ok(())
+            let mut sum_lhs = LinearExpr::zero();
+            let mut sum_rhs = LinearExpr::zero();
+            for &(dep_idx, coeff) in terms {
+                if coeff <= 0 {
+                    return Err(rule_mismatch(
+                        step_idx,
+                        &step.rule,
+                        "FarkasLinearCombo requires strictly positive integer scalar coefficients",
+                    ));
+                }
+                let dep = lookup_prior_step(steps, step_idx, dep_idx)?;
+                let GfcFormula::Le(a, b) = dep else {
+                    return Err(rule_mismatch(
+                        step_idx,
+                        &step.rule,
+                        "all referenced steps in FarkasLinearCombo must be Le inequalities",
+                    ));
+                };
+                let scaled_lhs =
+                    LinearExpr::from_term(a, step_idx)?.checked_scale(coeff, step_idx)?;
+                let scaled_rhs =
+                    LinearExpr::from_term(b, step_idx)?.checked_scale(coeff, step_idx)?;
+                sum_lhs = sum_lhs.checked_add(&scaled_lhs, step_idx)?;
+                sum_rhs = sum_rhs.checked_add(&scaled_rhs, step_idx)?;
+            }
+            match &step.conclusion {
+                GfcFormula::Le(cl, cr) => {
+                    let concl_lhs = LinearExpr::from_term(cl, step_idx)?;
+                    let concl_rhs = LinearExpr::from_term(cr, step_idx)?;
+                    if !inequality_equiv(&sum_lhs, &sum_rhs, &concl_lhs, &concl_rhs, step_idx)? {
+                        return Err(rule_mismatch(
+                            step_idx,
+                            &step.rule,
+                            "conclusion does not match positive linear combination of referenced inequalities",
+                        ));
+                    }
+                    Ok(())
+                }
+                GfcFormula::Bot => {
+                    if sum_lhs.coeffs != sum_rhs.coeffs {
+                        return Err(rule_mismatch(
+                            step_idx,
+                            &step.rule,
+                            "FarkasLinearCombo deriving Bot requires all symbolic terms to cancel out",
+                        ));
+                    }
+                    if sum_lhs.constant <= sum_rhs.constant {
+                        return Err(rule_mismatch(
+                            step_idx,
+                            &step.rule,
+                            "FarkasLinearCombo deriving Bot requires strictly contradictory lhs > rhs",
+                        ));
+                    }
+                    Ok(())
+                }
+                _ => Err(rule_mismatch(
+                    step_idx,
+                    &step.rule,
+                    "FarkasLinearCombo conclusion must be an Le inequality or Bot",
+                )),
+            }
         }
 
         GfcRule::FarkasContra { le_step } => {
@@ -550,21 +737,20 @@ fn verify_step(
                     "referenced step must be an Le inequality",
                 ));
             };
-            let (Some(a), Some(b)) = (
-                const_eval_i128(lhs, step_idx)?,
-                const_eval_i128(rhs, step_idx)?,
-            ) else {
+            let lhs_expr = LinearExpr::from_term(lhs, step_idx)?;
+            let rhs_expr = LinearExpr::from_term(rhs, step_idx)?;
+            if lhs_expr.coeffs != rhs_expr.coeffs {
                 return Err(rule_mismatch(
                     step_idx,
                     &step.rule,
-                    "FarkasContra requires ground integer endpoints",
+                    "FarkasContra requires all symbolic terms to cancel out",
                 ));
-            };
-            if a <= b {
+            }
+            if lhs_expr.constant <= rhs_expr.constant {
                 return Err(rule_mismatch(
                     step_idx,
                     &step.rule,
-                    "FarkasContra requires strictly contradictory a > b",
+                    "FarkasContra requires strictly contradictory lhs > rhs",
                 ));
             }
             if step.conclusion != GfcFormula::Bot {
@@ -743,7 +929,112 @@ mod kernel_checker_unit_tests {
         };
         assert!(matches!(
             verify_gfc1_proof(&dag),
-            Err(GfcVerifyError::PremiseOutOfBounds { step_idx: 0, premise_idx: 7 })
+            Err(GfcVerifyError::PremiseOutOfBounds {
+                step_idx: 0,
+                premise_idx: 7,
+                premise_count: 0,
+            })
+        ));
+    }
+
+    #[test]
+    fn farkas_sum_cancels_variables_and_derives_bot() {
+        let x = GfcTerm::Var("x".to_string());
+        let p0 = GfcFormula::Le(x.clone(), GfcTerm::IntLit(5));
+        let p1 = GfcFormula::Le(GfcTerm::IntLit(10), x);
+        let dag = GfcProofDag {
+            magic: GFC1_V2_MAGIC.to_string(),
+            premises: vec![p0.clone(), p1.clone()],
+            steps: vec![
+                GfcStep {
+                    rule: GfcRule::Assume(0),
+                    conclusion: p0,
+                },
+                GfcStep {
+                    rule: GfcRule::Assume(1),
+                    conclusion: p1,
+                },
+                GfcStep {
+                    rule: GfcRule::FarkasSum {
+                        lhs_step: 0,
+                        rhs_step: 1,
+                    },
+                    conclusion: GfcFormula::Le(GfcTerm::IntLit(10), GfcTerm::IntLit(5)),
+                },
+                GfcStep {
+                    rule: GfcRule::FarkasContra { le_step: 2 },
+                    conclusion: GfcFormula::Bot,
+                },
+            ],
+            target: GfcFormula::Bot,
+        };
+        let receipt =
+            verify_gfc1_proof(&dag).expect("x <= 5 and 10 <= x must cancel x and derive Bot");
+        assert_eq!(receipt.verified_target, GfcFormula::Bot);
+        assert_eq!(receipt.rule_counts.get("FarkasSum"), Some(&1));
+        assert_eq!(receipt.rule_counts.get("FarkasContra"), Some(&1));
+    }
+
+    #[test]
+    fn farkas_linear_combo_scales_cancels_and_rejects_nonpositive_coeff() {
+        let x = GfcTerm::Var("x".to_string());
+        let two_x = GfcTerm::App("*".to_string(), vec![GfcTerm::IntLit(2), x.clone()]);
+        let p0 = GfcFormula::Le(x, GfcTerm::IntLit(5));
+        let p1 = GfcFormula::Le(GfcTerm::IntLit(11), two_x);
+        let valid_dag = GfcProofDag {
+            magic: GFC1_V2_MAGIC.to_string(),
+            premises: vec![p0.clone(), p1.clone()],
+            steps: vec![
+                GfcStep {
+                    rule: GfcRule::Assume(0),
+                    conclusion: p0.clone(),
+                },
+                GfcStep {
+                    rule: GfcRule::Assume(1),
+                    conclusion: p1.clone(),
+                },
+                GfcStep {
+                    rule: GfcRule::FarkasLinearCombo {
+                        terms: vec![(0, 2), (1, 1)],
+                    },
+                    conclusion: GfcFormula::Le(GfcTerm::IntLit(11), GfcTerm::IntLit(10)),
+                },
+                GfcStep {
+                    rule: GfcRule::FarkasContra { le_step: 2 },
+                    conclusion: GfcFormula::Bot,
+                },
+            ],
+            target: GfcFormula::Bot,
+        };
+        let receipt = verify_gfc1_proof(&valid_dag)
+            .expect("2*(x <= 5) + 1*(11 <= 2*x) must cancel 2*x and derive Bot");
+        assert_eq!(receipt.verified_target, GfcFormula::Bot);
+        assert_eq!(receipt.rule_counts.get("FarkasLinearCombo"), Some(&1));
+
+        let bad_coeff_dag = GfcProofDag {
+            magic: GFC1_V2_MAGIC.to_string(),
+            premises: vec![p0.clone(), p1.clone()],
+            steps: vec![
+                GfcStep {
+                    rule: GfcRule::Assume(0),
+                    conclusion: p0,
+                },
+                GfcStep {
+                    rule: GfcRule::Assume(1),
+                    conclusion: p1,
+                },
+                GfcStep {
+                    rule: GfcRule::FarkasLinearCombo {
+                        terms: vec![(0, -1), (1, 1)],
+                    },
+                    conclusion: GfcFormula::Bot,
+                },
+            ],
+            target: GfcFormula::Bot,
+        };
+        assert!(matches!(
+            verify_gfc1_proof(&bad_coeff_dag),
+            Err(GfcVerifyError::RuleMismatch { step_idx: 2, .. })
         ));
     }
 }

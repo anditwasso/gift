@@ -150,6 +150,19 @@ pub fn domain_blake3(domain: &[u8], fields: &[(u8, &[u8])]) -> Result<[u8; 32], 
 }
 
 
+/// Constant-time byte-slice equality comparison hardened with `core::hint::black_box`.
+pub fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff: u8 = 0;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= core::hint::black_box(x ^ y);
+    }
+    core::hint::black_box(diff) == 0
+}
+
+
 // ============================================================================
 // 3. Unified error type and bounds-checked zero-index cursor.
 // ============================================================================
@@ -174,6 +187,8 @@ pub enum WireError {
     InvalidOpcode(u8),
     DevHoleForbiddenInStrictMode,
     InvalidDagTopology { idx: u32, child: u32 },
+    MissingMandatorySection(&'static str),
+    IndexOutOfBounds(&'static str),
     UnsupportedCborFeature(&'static str),
 }
 
@@ -622,7 +637,7 @@ impl Gfc1Certificate {
         let payload_part = bytes.get(..body_end).ok_or(WireError::UnexpectedEof)?;
         let trailing_digest = bytes.get(body_end..).ok_or(WireError::UnexpectedEof)?;
         let expected_digest = domain_sha256(DOMAIN_TAG_09, &[(1, payload_part)])?;
-        if trailing_digest != expected_digest.as_slice() {
+        if !ct_eq_bytes(trailing_digest, expected_digest.as_slice()) {
             return Err(WireError::DigestMismatch);
         }
 
@@ -686,6 +701,10 @@ impl Gfc1Certificate {
         let mut clauses = Vec::new();
         let mut steps = Vec::new();
         let mut witness_pred_sha256 = None;
+        let mut has_meta = false;
+        let mut has_terms = false;
+        let mut has_clauses = false;
+        let mut has_steps = false;
 
 
         for (tag, off, len, elem_count) in dirs {
@@ -698,6 +717,7 @@ impl Gfc1Certificate {
                     let sym_len = sc.read_u32_le()? as usize;
                     fn_symbol = sc.read_utf8_no_nul(sym_len)?;
                     sc.finish_exact()?;
+                    has_meta = true;
                 }
                 GFC1_SEC_TERMS => {
                     if elem_count > MAX_TERMS {
@@ -720,6 +740,7 @@ impl Gfc1Certificate {
                         terms.push(Gfc1Term { kind, lhs, rhs });
                     }
                     sc.finish_exact()?;
+                    has_terms = true;
                 }
                 GFC1_SEC_CLAUSES => {
                     if elem_count > MAX_CLAUSES {
@@ -746,6 +767,7 @@ impl Gfc1Certificate {
                         clauses.push(lits);
                     }
                     sc.finish_exact()?;
+                    has_clauses = true;
                 }
                 GFC1_SEC_STEPS => {
                     if elem_count > MAX_PROOF_STEPS {
@@ -772,6 +794,7 @@ impl Gfc1Certificate {
                         steps.push(Gfc1Step { opcode, clause_id, hints });
                     }
                     sc.finish_exact()?;
+                    has_steps = true;
                 }
                 GFC1_SEC_WITNESS => {
                     witness_pred_sha256 = Some(sc.read_array_32()?);
@@ -782,6 +805,28 @@ impl Gfc1Certificate {
         }
 
 
+        if !has_meta {
+            return Err(WireError::MissingMandatorySection("META"));
+        }
+        if !has_terms {
+            return Err(WireError::MissingMandatorySection("TERMS"));
+        }
+        if !has_clauses {
+            return Err(WireError::MissingMandatorySection("CLAUSES"));
+        }
+        if !has_steps {
+            return Err(WireError::MissingMandatorySection("STEPS"));
+        }
+        for step in &steps {
+            if (step.clause_id as usize) >= clauses.len() {
+                return Err(WireError::IndexOutOfBounds("GFC1 step.clause_id"));
+            }
+            for &hint in &step.hints {
+                if (hint as usize) >= clauses.len() {
+                    return Err(WireError::IndexOutOfBounds("GFC1 step.hints"));
+                }
+            }
+        }
         if ((flags & GFC1_FLAG_HAS_WITNESS) != 0) != witness_pred_sha256.is_some() {
             return Err(WireError::NonZeroReserved);
         }
@@ -888,7 +933,8 @@ impl Gfi1Interface {
         let body_end = bytes.len() - 32;
         let payload = bytes.get(..body_end).ok_or(WireError::UnexpectedEof)?;
         let digest = bytes.get(body_end..).ok_or(WireError::UnexpectedEof)?;
-        if digest != domain_sha256(DOMAIN_TAG_10, &[(1, payload)])?.as_slice() {
+        let expected_digest = domain_sha256(DOMAIN_TAG_10, &[(1, payload)])?;
+        if !ct_eq_bytes(digest, expected_digest.as_slice()) {
             return Err(WireError::DigestMismatch);
         }
 
@@ -1093,7 +1139,8 @@ impl GftSpanTable {
         let body_end = bytes.len() - 32;
         let payload = bytes.get(..body_end).ok_or(WireError::UnexpectedEof)?;
         let digest = bytes.get(body_end..).ok_or(WireError::UnexpectedEof)?;
-        if digest != domain_blake3(DOMAIN_TAG_18, &[(1, payload)])?.as_slice() {
+        let expected_digest = domain_blake3(DOMAIN_TAG_18, &[(1, payload)])?;
+        if !ct_eq_bytes(digest, expected_digest.as_slice()) {
             return Err(WireError::DigestMismatch);
         }
 
@@ -1618,7 +1665,8 @@ impl Gsp2Snapshot {
         let body_end = bytes.len() - 32;
         let frame_body = bytes.get(..body_end).ok_or(WireError::UnexpectedEof)?;
         let digest = bytes.get(body_end..).ok_or(WireError::UnexpectedEof)?;
-        if digest != domain_blake3(DOMAIN_TAG_13, &[(1, frame_body)])?.as_slice() {
+        let expected_digest = domain_blake3(DOMAIN_TAG_13, &[(1, frame_body)])?;
+        if !ct_eq_bytes(digest, expected_digest.as_slice()) {
             return Err(WireError::DigestMismatch);
         }
 
@@ -1948,13 +1996,13 @@ fn words_to_le_32(w: &[u32; 8]) -> [u8; 32] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashSet;
+    use std::collections::BTreeSet;
 
 
     #[test]
     fn test_22_domain_registry_uniqueness_and_isolation() {
         assert_eq!(DOMAIN_REGISTRY.len(), 22);
-        let mut seen_tags: HashSet<&'static [u8]> = HashSet::new();
+        let mut seen_tags: BTreeSet<&'static [u8]> = BTreeSet::new();
         let mut tcb_count = 0usize;
         let mut non_tcb_count = 0usize;
 
@@ -2142,6 +2190,95 @@ mod tests {
         assert_eq!(
             decode_gfcbor1(&dup_map, CborLimits::ZONE_C),
             Err(WireError::DuplicateKey)
+        );
+    }
+
+
+    #[test]
+    fn test_ct_eq_bytes_and_gfc1_section_and_step_bounds() {
+        assert!(ct_eq_bytes(b"digest-32-bytes", b"digest-32-bytes"));
+        assert!(!ct_eq_bytes(b"digest-32-bytes", b"digest-32-byteX"));
+        assert!(!ct_eq_bytes(b"short", b"longer"));
+
+        // Out-of-bounds step.clause_id must be rejected on decode.
+        let bad_clause_cert = Gfc1Certificate {
+            flags: 0,
+            ast_fn_sha256: [0x11; 32],
+            vc_sha256: [0x22; 32],
+            fn_symbol: "m::f".to_owned(),
+            terms: vec![],
+            clauses: vec![vec![1]],
+            steps: vec![Gfc1Step {
+                opcode: Gfc1Opcode::Input,
+                clause_id: 1,
+                hints: vec![],
+            }],
+            witness_pred_sha256: None,
+        };
+        let encoded_bad_clause = bad_clause_cert.encode(true).expect("encode succeeds");
+        assert_eq!(
+            Gfc1Certificate::decode(&encoded_bad_clause, true),
+            Err(WireError::IndexOutOfBounds("GFC1 step.clause_id"))
+        );
+
+        // Out-of-bounds step.hints must be rejected on decode.
+        let bad_hint_cert = Gfc1Certificate {
+            flags: 0,
+            ast_fn_sha256: [0x11; 32],
+            vc_sha256: [0x22; 32],
+            fn_symbol: "m::f".to_owned(),
+            terms: vec![],
+            clauses: vec![vec![1]],
+            steps: vec![Gfc1Step {
+                opcode: Gfc1Opcode::Rup,
+                clause_id: 0,
+                hints: vec![2],
+            }],
+            witness_pred_sha256: None,
+        };
+        let encoded_bad_hint = bad_hint_cert.encode(true).expect("encode succeeds");
+        assert_eq!(
+            Gfc1Certificate::decode(&encoded_bad_hint, true),
+            Err(WireError::IndexOutOfBounds("GFC1 step.hints"))
+        );
+
+        // Missing mandatory STEPS section must be rejected on decode.
+        let mut sec_meta = Vec::new();
+        sec_meta.extend_from_slice(&1u32.to_le_bytes());
+        sec_meta.push(b'f');
+        let sections: [(u16, u32, &[u8]); 3] = [
+            (GFC1_SEC_META, 1, &sec_meta),
+            (GFC1_SEC_TERMS, 0, &[]),
+            (GFC1_SEC_CLAUSES, 0, &[]),
+        ];
+        let dir_bytes = sections.len() * 16;
+        let body_bytes: usize = sections.iter().map(|(_, _, d)| d.len()).sum();
+        let total_len = GFC1_HEADER_LEN + dir_bytes + body_bytes + 32;
+        let mut raw = Vec::with_capacity(total_len);
+        raw.extend_from_slice(GFC1_MAGIC);
+        raw.extend_from_slice(&GFC1_VERSION_V2.to_le_bytes());
+        raw.extend_from_slice(&0u16.to_le_bytes());
+        raw.extend_from_slice(&(total_len as u32).to_le_bytes());
+        raw.extend_from_slice(&(sections.len() as u32).to_le_bytes());
+        raw.extend_from_slice(&[0x11; 32]);
+        raw.extend_from_slice(&[0x22; 32]);
+        let mut off = (GFC1_HEADER_LEN + dir_bytes) as u32;
+        for (tag, cnt, data) in &sections {
+            raw.extend_from_slice(&tag.to_le_bytes());
+            raw.extend_from_slice(&0u16.to_le_bytes());
+            raw.extend_from_slice(&off.to_le_bytes());
+            raw.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            raw.extend_from_slice(&cnt.to_le_bytes());
+            off = off.saturating_add(data.len() as u32);
+        }
+        for (_, _, data) in &sections {
+            raw.extend_from_slice(data);
+        }
+        let digest = domain_sha256(DOMAIN_TAG_09, &[(1, &raw)]).expect("hash");
+        raw.extend_from_slice(&digest);
+        assert_eq!(
+            Gfc1Certificate::decode(&raw, true),
+            Err(WireError::MissingMandatorySection("STEPS"))
         );
     }
 }

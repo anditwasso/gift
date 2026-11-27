@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+"""Synchronize SSOT projections and verify zero metric drift across core docs.
+
+Runs with PYTHONDONTWRITEBYTECODE=1:
+  1. scripts/gen_ssot_projections.py (or with --check)
+  2. scripts/check_ssot.py
+  3. Cross-document consistency check across:
+     - README.md
+     - README.zh-CN.md
+     - PROJECT_STATUS.md
+     - docs/MASTER_STATUS_TABLE.md
+     - docs/spec/00_CONSTITUTION_AND_NUMBERS.md
+     verifying Lean module count, Lean theorem count, positive example count,
+     std module count, and CLI subcommand count against live Layer 0 sources.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+sys.dont_write_bytecode = True
+
+TARGET_DOCS: tuple[str, ...] = (
+    "README.md",
+    "README.zh-CN.md",
+    "PROJECT_STATUS.md",
+    "docs/MASTER_STATUS_TABLE.md",
+    "docs/spec/00_CONSTITUTION_AND_NUMBERS.md",
+)
+
+LEAN_THEOREM_DECL_RE = re.compile(r"^\s*(?:private\s+|protected\s+)?(theorem|lemma)\s+", re.MULTILINE)
+CLI_ARM_RE = re.compile(r'^\s*"([a-z0-9-]+)"(?:\s*\|\s*"[a-z0-9-]+")*\s*=>', re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class LiveMetrics:
+    lean_modules: int
+    lean_theorems: int
+    examples_corpus: int
+    examples_dir_only: int
+    std_modules: int
+    cli_commands: int
+
+
+@dataclass(frozen=True)
+class DriftFinding:
+    file: str
+    metric: str
+    line: int
+    observed: int
+    expected: int
+    snippet: str
+
+
+def find_repo_root(explicit: str | None) -> Path:
+    if explicit:
+        return Path(explicit).resolve()
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / "Cargo.toml").exists() and (parent / "scripts" / "check_ssot.py").exists():
+            return parent
+    return Path.cwd().resolve()
+
+
+def strip_lean_comments_and_strings(src: str) -> str:
+    out: list[str] = []
+    i = 0
+    n = len(src)
+    block_depth = 0
+    in_line_comment = False
+    in_string = False
+
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+                out.append("\n")
+            i += 1
+            continue
+        if block_depth > 0:
+            if ch == "/" and nxt == "-":
+                block_depth += 1
+                i += 2
+            elif ch == "-" and nxt == "/":
+                block_depth -= 1
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+            continue
+        if in_string:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            elif ch == "\n":
+                out.append("\n")
+            i += 1
+            continue
+
+        if ch == "-" and nxt == "-":
+            in_line_comment = True
+            i += 2
+        elif ch == "/" and nxt == "-":
+            block_depth = 1
+            i += 2
+        elif ch == '"':
+            in_string = True
+            out.append('""')
+            i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def collect_live_metrics(repo_root: Path) -> LiveMetrics:
+    # 1. Lean 4 leaf modules & theorems under proofs/lean4/Gift/<Domain>/*.lean
+    # Matches scripts/gen_ssot_projections.py: all .lean files inside domain subdirectories.
+    gift_lean_root = repo_root / "proofs" / "lean4" / "Gift"
+    lean_modules = 0
+    lean_theorems = 0
+    if gift_lean_root.exists():
+        for lean_file in sorted(gift_lean_root.rglob("*.lean")):
+            rel_parts = lean_file.relative_to(gift_lean_root).parts
+            if len(rel_parts) >= 2:
+                lean_modules += 1
+                stripped = strip_lean_comments_and_strings(
+                    lean_file.read_text(encoding="utf-8", errors="replace")
+                )
+                lean_theorems += len(LEAN_THEOREM_DECL_RE.findall(stripped))
+
+    # 2. Positive P-1 corpus & examples/ count (matching scripts/check_examples_p1.py)
+    examples_dir_files = (
+        list((repo_root / "examples").rglob("*.gift")) if (repo_root / "examples").exists() else []
+    )
+    crucible_files = (
+        list((repo_root / "tests" / "conformance" / "crucible").rglob("*.gift"))
+        if (repo_root / "tests" / "conformance" / "crucible").exists()
+        else []
+    )
+    std_files = list((repo_root / "std").rglob("*.gift")) if (repo_root / "std").exists() else []
+    examples_corpus = len(examples_dir_files) + len(crucible_files) + len(std_files)
+
+    # 3. CLI subcommands from crates/gift-cli/src/main.rs (excluding help flags)
+    cli_main = repo_root / "crates" / "gift-cli" / "src" / "main.rs"
+    cli_commands = 0
+    if cli_main.exists():
+        arms = CLI_ARM_RE.findall(cli_main.read_text(encoding="utf-8", errors="replace"))
+        cli_commands = sum(1 for a in arms if a not in {"-h", "--help", "help"})
+
+    return LiveMetrics(
+        lean_modules=lean_modules,
+        lean_theorems=lean_theorems,
+        examples_corpus=examples_corpus,
+        examples_dir_only=len(examples_dir_files),
+        std_modules=len(std_files),
+        cli_commands=cli_commands,
+    )
+
+
+def parse_int(raw: str) -> int:
+    return int(raw.replace(",", "").strip())
+
+
+def audit_doc_metrics(repo_root: Path, live: LiveMetrics) -> list[DriftFinding]:
+    findings: list[DriftFinding] = []
+
+    lean_mod_patterns = [
+        re.compile(r"\*\*(\d+)\*\*\s*(?:leaf\s+modules|个\s*Lean\s*4(?:\.\d+\.\d+)?\s*模块)"),
+        re.compile(r"\b(\d+)\s*(?:Lean\s*4(?:\.\d+\.\d+)?\s*modules|个\s*Lean\s*4(?:\.\d+\.\d+)?\s*模块)"),
+        re.compile(r"共\s*(\d+)\s*模块\s*/\s*[\d,]+\s*条?定理"),
+        re.compile(r"Lean\s*4\s*模块数[^\n]*?\|\s*\*\*(\d+)\*\*"),
+        re.compile(r"N-11\s*\|\s*Lean\s*4\s*形式化证明模块数\s*\|\s*`(\d+)`"),
+    ]
+    lean_thm_patterns = [
+        re.compile(r"\*\*([\d,]+)\*\*\s*(?:mechanized\s+theorems|条机械化定理)"),
+        re.compile(r"/\s*([\d,]+)\s*(?:theorems|条(?:机械化)?定理|定理)"),
+        re.compile(r"`([\d,]+)`\s*条定理"),
+        re.compile(r"实测\s*`theorem`/`lemma`\s*总数[^\n]*?\|\s*\*\*([\d,]+)"),
+    ]
+    examples_patterns = [
+        re.compile(r"\*\*(\d+)\*\*\s*(?:个正向\s*`?\.gift`?\s*示例|positive\s+P-1\s+`?\.gift`?\s+examples)"),
+        re.compile(r"\b(\d+)\s*(?:P-1\s+examples|个正向\s*`?\.gift`?\s*示例)"),
+    ]
+    std_mod_patterns = [
+        re.compile(r"\b(\d+)\s*(?:`?std(?:\.\*)?`?\s+modules|个\s*`?std(?:\.\*)?`?\s*标准库模块|个标准库模块)"),
+    ]
+    cli_cmd_patterns = [
+        re.compile(r"\b(\d+)\s*(?:`?giftc`?\s+)?(?:CLI\s+)?(?:subcommands|commands|个\s*`?giftc`?\s*子命令|个\s*CLI\s*子命令)"),
+    ]
+
+    for rel in TARGET_DOCS:
+        fpath = repo_root / rel
+        if not fpath.exists():
+            findings.append(
+                DriftFinding(
+                    file=rel,
+                    metric="file_missing",
+                    line=0,
+                    observed=0,
+                    expected=1,
+                    snippet=f"Required document missing: {rel}",
+                )
+            )
+            continue
+
+        lines = fpath.read_text(encoding="utf-8", errors="replace").splitlines()
+        for lineno, line in enumerate(lines, start=1):
+            if "58 模块基线" in line and "65 模块" not in line:
+                continue
+
+            for pat in lean_mod_patterns:
+                for m in pat.finditer(line):
+                    val = parse_int(m.group(1))
+                    if val != live.lean_modules:
+                        findings.append(
+                            DriftFinding(rel, "lean_modules", lineno, val, live.lean_modules, line.strip()[:120])
+                        )
+
+            for pat in lean_thm_patterns:
+                for m in pat.finditer(line):
+                    val = parse_int(m.group(1))
+                    if val >= 500 and val != live.lean_theorems:
+                        findings.append(
+                            DriftFinding(rel, "lean_theorems", lineno, val, live.lean_theorems, line.strip()[:120])
+                        )
+
+            for pat in examples_patterns:
+                for m in pat.finditer(line):
+                    val = parse_int(m.group(1))
+                    if val not in {live.examples_corpus, live.examples_dir_only}:
+                        findings.append(
+                            DriftFinding(rel, "examples_count", lineno, val, live.examples_corpus, line.strip()[:120])
+                        )
+
+            for pat in std_mod_patterns:
+                for m in pat.finditer(line):
+                    val = parse_int(m.group(1))
+                    if val != live.std_modules:
+                        findings.append(
+                            DriftFinding(rel, "std_modules", lineno, val, live.std_modules, line.strip()[:120])
+                        )
+
+            m_split = re.search(r"`7`\s*核心\s*\+\s*`23`\s*扩展", line)
+            if m_split and live.std_modules != 30:
+                findings.append(
+                    DriftFinding(rel, "std_modules", lineno, 30, live.std_modules, line.strip()[:120])
+                )
+
+            for pat in cli_cmd_patterns:
+                for m in pat.finditer(line):
+                    val = parse_int(m.group(1))
+                    if val != live.cli_commands:
+                        findings.append(
+                            DriftFinding(rel, "cli_commands", lineno, val, live.cli_commands, line.strip()[:120])
+                        )
+
+    unique: dict[tuple[str, str, int, int], DriftFinding] = {}
+    for f in findings:
+        unique[(f.file, f.metric, f.line, f.observed)] = f
+    return [unique[k] for k in sorted(unique.keys())]
+
+
+def run_child_script(repo_root: Path, script_rel: str, args: list[str]) -> tuple[bool, int, str]:
+    env = dict(os.environ)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    cmd = [sys.executable, "-B", str(repo_root / script_rel), *args]
+    proc = subprocess.run(
+        cmd,
+        cwd=str(repo_root),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    combined = (proc.stdout + "\n" + proc.stderr).strip()
+    return proc.returncode == 0, proc.returncode, combined
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Run SSOT projection sync/check, check_ssot.py, and 5-doc metric drift verification."
+    )
+    parser.add_argument(
+        "--repo-root",
+        type=str,
+        default=None,
+        help="Explicit repository root path (auto-detected if omitted).",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Pass --check to scripts/gen_ssot_projections.py (do not overwrite projections).",
+    )
+    parser.add_argument(
+        "--report-only",
+        action="store_true",
+        help="Report 5-doc metric drifts without returning exit code 1 for doc drift.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit structured JSON report to stdout.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    repo_root = find_repo_root(args.repo_root)
+
+    proj_args = ["--check"] if args.check else []
+    proj_ok, proj_rc, proj_out = run_child_script(repo_root, "scripts/gen_ssot_projections.py", proj_args)
+    ssot_ok, ssot_rc, ssot_out = run_child_script(repo_root, "scripts/check_ssot.py", [])
+
+    live = collect_live_metrics(repo_root)
+    drifts = audit_doc_metrics(repo_root, live)
+    docs_ok = len(drifts) == 0
+
+    payload: dict[str, Any] = {
+        "repo_root": str(repo_root),
+        "mode": "check" if args.check else "sync",
+        "gates": {
+            "gen_ssot_projections": {"passed": proj_ok, "returncode": proj_rc},
+            "check_ssot": {"passed": ssot_ok, "returncode": ssot_rc},
+            "five_doc_metric_consistency": {"passed": docs_ok, "drift_count": len(drifts)},
+        },
+        "live_metrics": asdict(live),
+        "drifts": [asdict(d) for d in drifts],
+    }
+
+    if args.json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        print("=== Gift SSOT Sync & Zero-Drift Verification ===")
+        print(f"1. gen_ssot_projections.py {'--check' if args.check else ''}: {'PASS' if proj_ok else f'FAIL (rc={proj_rc})'}")
+        if not proj_ok and proj_out:
+            print(proj_out)
+        print(f"2. check_ssot.py: {'PASS' if ssot_ok else f'FAIL (rc={ssot_rc})'}")
+        if not ssot_ok and ssot_out:
+            print(ssot_out)
+        print("3. Live Layer-0 Ground Truth:")
+        print(
+            f"   - Lean 4 leaf modules : {live.lean_modules}\n"
+            f"   - Lean 4 theorems     : {live.lean_theorems}\n"
+            f"   - Positive .gift corpus: {live.examples_corpus} (examples/ only: {live.examples_dir_only})\n"
+            f"   - std/*.gift modules  : {live.std_modules}\n"
+            f"   - giftc CLI commands  : {live.cli_commands}"
+        )
+        print(f"4. Five-Doc Metric Consistency ({len(TARGET_DOCS)} files): {'PASS (0 drift)' if docs_ok else f'DRIFT ({len(drifts)} findings)'}")
+        for d in drifts:
+            print(
+                f"   [DRIFT] {d.file}:{d.line} ({d.metric}): observed={d.observed}, expected={d.expected} | {d.snippet}"
+            )
+
+    if not proj_ok or not ssot_ok:
+        return 1
+    if not docs_ok and not args.report_only:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

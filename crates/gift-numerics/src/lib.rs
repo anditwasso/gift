@@ -7,16 +7,21 @@
 //!
 //! Provides:
 //! - [`Decimal<const SCALE: u8>`]: exact `i128` fixed-point decimal arithmetic
-//!   with checked operations and double-entry conservation [`transfer_double_entry`].
+//!   with checked `add`/`sub`/`neg`/`mul`/`div`, [`MAX_SCALE`] (`38`) enforcement,
+//!   and double-entry conservation [`transfer_double_entry`].
 //! - [`TotalF64Bits`]: pure bit-level IEEE-754 `u64` canonical representation
 //!   with coherent `Eq`, `Ord`, and `Hash` via the monotone IEEE-754 totalOrder
 //!   bit-flip key (zero `f64` arithmetic).
-//! - [`DimVec`] & [`Qty`]: $\mathbb{Z}^7$ SI dimensional algebra and checked
-//!   physical quantities.
+//! - [`DimVec`] & [`Qty`]: $\mathbb{Z}^7$ SI dimensional algebra with checked
+//!   `i8` exponent arithmetic and dimension-safe [`Qty::try_cmp`].
 
 use std::cmp::Ordering;
 use std::fmt;
 use std::hash::{Hash, Hasher};
+
+/// Maximum supported base-10 fractional scale for [`Decimal<SCALE>`]
+/// (`10^38 <= i128::MAX < 10^39`).
+pub const MAX_SCALE: u8 = 38;
 
 /// Errors returned by checked numeric and dimensional operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -27,6 +32,8 @@ pub enum NumericError {
     DivisionByZero,
     /// Attempted to add or subtract quantities with incompatible SI dimensions.
     DimensionMismatch,
+    /// Decimal compile-time scale exceeded [`MAX_SCALE`].
+    ScaleOutOfBounds { scale: u8, max_scale: u8 },
 }
 
 impl fmt::Display for NumericError {
@@ -35,6 +42,9 @@ impl fmt::Display for NumericError {
             NumericError::Overflow => write!(f, "numeric overflow"),
             NumericError::DivisionByZero => write!(f, "division by zero"),
             NumericError::DimensionMismatch => write!(f, "SI dimension mismatch"),
+            NumericError::ScaleOutOfBounds { scale, max_scale } => {
+                write!(f, "decimal scale {scale} exceeds MAX_SCALE {max_scale}")
+            }
         }
     }
 }
@@ -45,8 +55,83 @@ impl std::error::Error for NumericError {}
 // 1. Exact Fixed-Point Decimal<const SCALE: u8>
 // ============================================================================
 
+/// Computes `10^scale` as `u128`, rejecting scales greater than [`MAX_SCALE`].
+#[inline]
+pub const fn pow10_u128(scale: u8) -> Result<u128, NumericError> {
+    if scale > MAX_SCALE {
+        return Err(NumericError::ScaleOutOfBounds {
+            scale,
+            max_scale: MAX_SCALE,
+        });
+    }
+    let mut acc: u128 = 1;
+    let mut i: u8 = 0;
+    while i < scale {
+        acc *= 10;
+        i += 1;
+    }
+    Ok(acc)
+}
+
+#[inline]
+const fn mul_u128_wide(a: u128, b: u128) -> (u128, u128) {
+    let a_lo = a & 0xFFFF_FFFF_FFFF_FFFF;
+    let a_hi = a >> 64;
+    let b_lo = b & 0xFFFF_FFFF_FFFF_FFFF;
+    let b_hi = b >> 64;
+
+    let p0 = a_lo * b_lo;
+    let p1 = a_lo * b_hi;
+    let p2 = a_hi * b_lo;
+    let p3 = a_hi * b_hi;
+
+    let mid1 = (p0 >> 64) + (p1 & 0xFFFF_FFFF_FFFF_FFFF) + (p2 & 0xFFFF_FFFF_FFFF_FFFF);
+    let lo = (p0 & 0xFFFF_FFFF_FFFF_FFFF) | ((mid1 & 0xFFFF_FFFF_FFFF_FFFF) << 64);
+    let hi = p3 + (p1 >> 64) + (p2 >> 64) + (mid1 >> 64);
+    (hi, lo)
+}
+
+#[inline]
+const fn div_u256_by_u128(hi: u128, lo: u128, d: u128) -> Option<u128> {
+    if d == 0 || hi >= d {
+        return None;
+    }
+    let mut rem = hi;
+    let mut quot: u128 = 0;
+    let mut i: u32 = 128;
+    while i > 0 {
+        i -= 1;
+        let bit = (lo >> i) & 1;
+        let top = rem >> 127;
+        rem = (rem << 1) | bit;
+        if top != 0 || rem >= d {
+            rem = rem.wrapping_sub(d);
+            quot |= 1_u128 << i;
+        }
+    }
+    Some(quot)
+}
+
+#[inline]
+const fn signed_from_mag(neg: bool, mag: u128) -> Result<i128, NumericError> {
+    if neg {
+        let max_neg: u128 = (i128::MAX as u128) + 1;
+        if mag > max_neg {
+            Err(NumericError::Overflow)
+        } else if mag == max_neg {
+            Ok(i128::MIN)
+        } else {
+            Ok(-(mag as i128))
+        }
+    } else if mag > (i128::MAX as u128) {
+        Err(NumericError::Overflow)
+    } else {
+        Ok(mag as i128)
+    }
+}
+
 /// Exact fixed-point decimal with an `i128` mantissa representing
-/// `mantissa * 10^(-SCALE)`.
+/// `mantissa * 10^(-SCALE)` for `SCALE <= MAX_SCALE` (`38`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Decimal<const SCALE: u8> {
     mantissa: i128,
@@ -57,6 +142,18 @@ impl<const SCALE: u8> Decimal<SCALE> {
     #[inline]
     pub const fn from_mantissa(mantissa: i128) -> Self {
         Self { mantissa }
+    }
+
+    /// Constructs a `Decimal<SCALE>` while validating `SCALE <= MAX_SCALE`.
+    #[inline]
+    pub const fn try_from_mantissa(mantissa: i128) -> Result<Self, NumericError> {
+        if SCALE > MAX_SCALE {
+            return Err(NumericError::ScaleOutOfBounds {
+                scale: SCALE,
+                max_scale: MAX_SCALE,
+            });
+        }
+        Ok(Self { mantissa })
     }
 
     /// Returns the raw scaled `i128` mantissa.
@@ -77,30 +174,92 @@ impl<const SCALE: u8> Decimal<SCALE> {
         Self { mantissa: 0 }
     }
 
-    /// Checked addition returning `Err(NumericError::Overflow)` on `i128` overflow.
+    /// Checked addition returning `Err(NumericError::ScaleOutOfBounds)` if
+    /// `SCALE > MAX_SCALE` or `Err(NumericError::Overflow)` on `i128` overflow.
     #[inline]
     pub const fn checked_add(self, rhs: Self) -> Result<Self, NumericError> {
+        if SCALE > MAX_SCALE {
+            return Err(NumericError::ScaleOutOfBounds {
+                scale: SCALE,
+                max_scale: MAX_SCALE,
+            });
+        }
         match self.mantissa.checked_add(rhs.mantissa) {
             Some(m) => Ok(Self { mantissa: m }),
             None => Err(NumericError::Overflow),
         }
     }
 
-    /// Checked subtraction returning `Err(NumericError::Overflow)` on `i128` overflow.
+    /// Checked subtraction returning `Err(NumericError::ScaleOutOfBounds)` if
+    /// `SCALE > MAX_SCALE` or `Err(NumericError::Overflow)` on `i128` overflow.
     #[inline]
     pub const fn checked_sub(self, rhs: Self) -> Result<Self, NumericError> {
+        if SCALE > MAX_SCALE {
+            return Err(NumericError::ScaleOutOfBounds {
+                scale: SCALE,
+                max_scale: MAX_SCALE,
+            });
+        }
         match self.mantissa.checked_sub(rhs.mantissa) {
             Some(m) => Ok(Self { mantissa: m }),
             None => Err(NumericError::Overflow),
         }
     }
 
-    /// Checked negation returning `Err(NumericError::Overflow)` on `i128::MIN`.
+    /// Checked negation returning `Err(NumericError::ScaleOutOfBounds)` if
+    /// `SCALE > MAX_SCALE` or `Err(NumericError::Overflow)` on `i128::MIN`.
     #[inline]
     pub const fn checked_neg(self) -> Result<Self, NumericError> {
+        if SCALE > MAX_SCALE {
+            return Err(NumericError::ScaleOutOfBounds {
+                scale: SCALE,
+                max_scale: MAX_SCALE,
+            });
+        }
         match self.mantissa.checked_neg() {
             Some(m) => Ok(Self { mantissa: m }),
             None => Err(NumericError::Overflow),
+        }
+    }
+
+    /// Checked fixed-point multiplication `(self * rhs) / 10^SCALE` (truncating
+    /// toward zero) using exact 256-bit intermediate arithmetic.
+    #[inline]
+    pub const fn checked_mul(self, rhs: Self) -> Result<Self, NumericError> {
+        let scale_factor = match pow10_u128(SCALE) {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        let neg = (self.mantissa < 0) ^ (rhs.mantissa < 0);
+        let (hi, lo) = mul_u128_wide(self.mantissa.unsigned_abs(), rhs.mantissa.unsigned_abs());
+        let Some(mag) = div_u256_by_u128(hi, lo, scale_factor) else {
+            return Err(NumericError::Overflow);
+        };
+        match signed_from_mag(neg && mag != 0, mag) {
+            Ok(mantissa) => Ok(Self { mantissa }),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Checked fixed-point division `(self * 10^SCALE) / rhs` (truncating
+    /// toward zero) using exact 256-bit intermediate arithmetic.
+    #[inline]
+    pub const fn checked_div(self, rhs: Self) -> Result<Self, NumericError> {
+        let scale_factor = match pow10_u128(SCALE) {
+            Ok(v) => v,
+            Err(e) => return Err(e),
+        };
+        if rhs.mantissa == 0 {
+            return Err(NumericError::DivisionByZero);
+        }
+        let neg = (self.mantissa < 0) ^ (rhs.mantissa < 0);
+        let (hi, lo) = mul_u128_wide(self.mantissa.unsigned_abs(), scale_factor);
+        let Some(mag) = div_u256_by_u128(hi, lo, rhs.mantissa.unsigned_abs()) else {
+            return Err(NumericError::Overflow);
+        };
+        match signed_from_mag(neg && mag != 0, mag) {
+            Ok(mantissa) => Ok(Self { mantissa }),
+            Err(e) => Err(e),
         }
     }
 
@@ -366,46 +525,25 @@ impl DimVec {
             && self.cd == other.cd
     }
 
-    /// Multiplies two dimensions (component-wise exponent addition).
+    /// Multiplies two dimensions (checked component-wise exponent addition,
+    /// returning `Err(NumericError::Overflow)` on `i8` overflow).
     #[inline]
-    pub const fn dim_mul(self, rhs: Self) -> Self {
-        Self {
-            m: self.m + rhs.m,
-            kg: self.kg + rhs.kg,
-            s: self.s + rhs.s,
-            a: self.a + rhs.a,
-            k: self.k + rhs.k,
-            mol: self.mol + rhs.mol,
-            cd: self.cd + rhs.cd,
-        }
+    pub const fn dim_mul(self, rhs: Self) -> Result<Self, NumericError> {
+        self.checked_dim_mul(rhs)
     }
 
-    /// Divides two dimensions (component-wise exponent subtraction).
+    /// Divides two dimensions (checked component-wise exponent subtraction,
+    /// returning `Err(NumericError::Overflow)` on `i8` overflow).
     #[inline]
-    pub const fn dim_div(self, rhs: Self) -> Self {
-        Self {
-            m: self.m - rhs.m,
-            kg: self.kg - rhs.kg,
-            s: self.s - rhs.s,
-            a: self.a - rhs.a,
-            k: self.k - rhs.k,
-            mol: self.mol - rhs.mol,
-            cd: self.cd - rhs.cd,
-        }
+    pub const fn dim_div(self, rhs: Self) -> Result<Self, NumericError> {
+        self.checked_dim_div(rhs)
     }
 
-    /// Inverts a dimension (component-wise exponent negation).
+    /// Inverts a dimension (checked component-wise exponent negation,
+    /// returning `Err(NumericError::Overflow)` on `i8::MIN`).
     #[inline]
-    pub const fn dim_inv(self) -> Self {
-        Self {
-            m: -self.m,
-            kg: -self.kg,
-            s: -self.s,
-            a: -self.a,
-            k: -self.k,
-            mol: -self.mol,
-            cd: -self.cd,
-        }
+    pub const fn dim_inv(self) -> Result<Self, NumericError> {
+        self.checked_dim_inv()
     }
 
     /// Checked dimension multiplication returning `Err(NumericError::Overflow)`
@@ -495,24 +633,28 @@ pub const fn dim_one() -> DimVec {
 
 /// Free-function alias for [`DimVec::dim_mul`].
 #[inline]
-pub const fn dim_mul(lhs: DimVec, rhs: DimVec) -> DimVec {
+pub const fn dim_mul(lhs: DimVec, rhs: DimVec) -> Result<DimVec, NumericError> {
     lhs.dim_mul(rhs)
 }
 
 /// Free-function alias for [`DimVec::dim_div`].
 #[inline]
-pub const fn dim_div(lhs: DimVec, rhs: DimVec) -> DimVec {
+pub const fn dim_div(lhs: DimVec, rhs: DimVec) -> Result<DimVec, NumericError> {
     lhs.dim_div(rhs)
 }
 
 /// Free-function alias for [`DimVec::dim_inv`].
 #[inline]
-pub const fn dim_inv(d: DimVec) -> DimVec {
+pub const fn dim_inv(d: DimVec) -> Result<DimVec, NumericError> {
     d.dim_inv()
 }
 
 /// Exact integer physical quantity tagged with its SI [`DimVec`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+///
+/// Deliberately does NOT implement `PartialOrd`/`Ord` because comparing values
+/// with different physical dimensions is physically meaningless; use
+/// [`Qty::try_cmp`] instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Qty {
     pub value: i128,
     pub dim: DimVec,
@@ -523,6 +665,22 @@ impl Qty {
     #[inline]
     pub const fn new(value: i128, dim: DimVec) -> Self {
         Self { value, dim }
+    }
+
+    /// Dimension-safe comparison returning `Some(Ordering)` iff `self.dim == other.dim`,
+    /// or `None` when comparing quantities of incompatible dimensions.
+    #[inline]
+    pub const fn try_cmp(&self, other: &Self) -> Option<Ordering> {
+        if !self.dim.const_eq(other.dim) {
+            return None;
+        }
+        if self.value < other.value {
+            Some(Ordering::Less)
+        } else if self.value > other.value {
+            Some(Ordering::Greater)
+        } else {
+            Some(Ordering::Equal)
+        }
     }
 
     /// Checked addition requiring identical dimensions.
@@ -587,13 +745,38 @@ impl Qty {
         }
     }
 }
+
 #[cfg(test)]
 mod numerics_axiom_unit_tests {
     use super::*;
-    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    /// Deterministic platform-independent 64-bit FNV-1a hasher (avoids unstable `DefaultHasher`).
+    struct Fnv1aHasher(u64);
+
+    impl Fnv1aHasher {
+        const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+        const PRIME: u64 = 0x0000_0100_0000_01B3;
+
+        const fn new() -> Self {
+            Self(Self::OFFSET_BASIS)
+        }
+    }
+
+    impl Hasher for Fnv1aHasher {
+        fn finish(&self) -> u64 {
+            self.0
+        }
+
+        fn write(&mut self, bytes: &[u8]) {
+            for &b in bytes {
+                self.0 ^= u64::from(b);
+                self.0 = self.0.wrapping_mul(Self::PRIME);
+            }
+        }
+    }
 
     fn hash_of<T: Hash>(value: &T) -> u64 {
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = Fnv1aHasher::new();
         value.hash(&mut hasher);
         hasher.finish()
     }
@@ -631,6 +814,46 @@ mod numerics_axiom_unit_tests {
         assert_eq!(
             Decimal::<2>::from_mantissa(-42).checked_neg(),
             Ok(Decimal::<2>::from_mantissa(42))
+        );
+    }
+
+    #[test]
+    fn decimal_checked_mul_div_and_max_scale_enforcement() {
+        // 1.50 * 2.00 = 3.00
+        assert_eq!(
+            Decimal::<2>::from_mantissa(150).checked_mul(Decimal::<2>::from_mantissa(200)),
+            Ok(Decimal::<2>::from_mantissa(300))
+        );
+        // -3.00 / 2.00 = -1.50
+        assert_eq!(
+            Decimal::<2>::from_mantissa(-300).checked_div(Decimal::<2>::from_mantissa(200)),
+            Ok(Decimal::<2>::from_mantissa(-150))
+        );
+        // Division by zero
+        assert_eq!(
+            Decimal::<2>::from_mantissa(100).checked_div(Decimal::<2>::zero()),
+            Err(NumericError::DivisionByZero)
+        );
+        // i128::MIN / -1 overflows
+        assert_eq!(
+            Decimal::<0>::from_mantissa(i128::MIN).checked_div(Decimal::<0>::from_mantissa(-1)),
+            Err(NumericError::Overflow)
+        );
+        // MAX_SCALE = 38 allowed, 39 rejected
+        assert!(Decimal::<38>::try_from_mantissa(1).is_ok());
+        assert_eq!(
+            Decimal::<39>::try_from_mantissa(1),
+            Err(NumericError::ScaleOutOfBounds {
+                scale: 39,
+                max_scale: MAX_SCALE,
+            })
+        );
+        assert_eq!(
+            Decimal::<39>::from_mantissa(1).checked_mul(Decimal::<39>::from_mantissa(1)),
+            Err(NumericError::ScaleOutOfBounds {
+                scale: 39,
+                max_scale: MAX_SCALE,
+            })
         );
     }
 
@@ -769,8 +992,9 @@ mod numerics_axiom_unit_tests {
 
     #[test]
     fn dim_vec_abelian_group_and_si_derived_units() {
-        let s2 = dim_mul(DimVec::SECOND, DimVec::SECOND);
-        let force = dim_div(dim_mul(DimVec::KILOGRAM, DimVec::METER), s2);
+        let s2 = dim_mul(DimVec::SECOND, DimVec::SECOND).expect("s^2");
+        let kg_m = dim_mul(DimVec::KILOGRAM, DimVec::METER).expect("kg*m");
+        let force = dim_div(kg_m, s2).expect("N");
         assert_eq!(
             force,
             DimVec {
@@ -783,9 +1007,10 @@ mod numerics_axiom_unit_tests {
                 cd: 0,
             }
         );
-        assert_eq!(dim_mul(force, dim_inv(force)), DimVec::DIMENSIONLESS);
-        assert_eq!(dim_mul(force, dim_one()), force);
-        assert_eq!(dim_div(force, force), DimVec::DIMENSIONLESS);
+        let inv_force = dim_inv(force).expect("inv");
+        assert_eq!(dim_mul(force, inv_force), Ok(DimVec::DIMENSIONLESS));
+        assert_eq!(dim_mul(force, dim_one()), Ok(force));
+        assert_eq!(dim_div(force, force), Ok(DimVec::DIMENSIONLESS));
     }
 
     #[test]
@@ -794,6 +1019,7 @@ mod numerics_axiom_unit_tests {
             m: i8::MAX,
             ..DimVec::dim_one()
         };
+        assert_eq!(max_m.dim_mul(DimVec::METER), Err(NumericError::Overflow));
         assert_eq!(
             max_m.checked_dim_mul(DimVec::METER),
             Err(NumericError::Overflow)
@@ -803,11 +1029,24 @@ mod numerics_axiom_unit_tests {
             s: i8::MIN,
             ..DimVec::dim_one()
         };
+        assert_eq!(min_s.dim_div(DimVec::SECOND), Err(NumericError::Overflow));
+        assert_eq!(min_s.dim_inv(), Err(NumericError::Overflow));
         assert_eq!(
             min_s.checked_dim_div(DimVec::SECOND),
             Err(NumericError::Overflow)
         );
         assert_eq!(min_s.checked_dim_inv(), Err(NumericError::Overflow));
+    }
+
+    #[test]
+    fn qty_try_cmp_enforces_dimensional_safety() {
+        let d1 = Qty::new(10, DimVec::METER);
+        let d2 = Qty::new(20, DimVec::METER);
+        let t1 = Qty::new(10, DimVec::SECOND);
+        assert_eq!(d1.try_cmp(&d2), Some(Ordering::Less));
+        assert_eq!(d2.try_cmp(&d1), Some(Ordering::Greater));
+        assert_eq!(d1.try_cmp(&d1), Some(Ordering::Equal));
+        assert_eq!(d1.try_cmp(&t1), None);
     }
 
     #[test]
@@ -873,7 +1112,10 @@ mod numerics_axiom_unit_tests {
         );
         assert_eq!(
             Qty::new(100, DimVec::METER).checked_div(Qty::new(4, DimVec::SECOND)),
-            Ok(Qty::new(25, DimVec::METER.dim_div(DimVec::SECOND)))
+            Ok(Qty::new(
+                25,
+                DimVec::METER.dim_div(DimVec::SECOND).expect("m/s")
+            ))
         );
     }
 }

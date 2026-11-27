@@ -1,0 +1,67 @@
+---
+name: gift-author
+description: Author, refactor, and statically validate Gift (.gift) source modules, standard library units, and negative UI diagnostic fixtures against the P-1 22-keyword LL(1) surface grammar and diagnostics registry.
+compatibility: Requires Python 3.10+ (stdlib only) and a Gift repository checkout containing docs/spec/ref/{tokens.json,grammar.ebnf,diagnostics.json}. Do not invoke cargo, rustc, lean, or lake.
+allowed-tools: Read Write Edit Glob Grep Bash(PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/gift-author/scripts/check_gift_surface.py*)
+---
+
+# Gift Authoring Skill (`gift-author`)
+
+Author idiomatic, contract-verified `.gift` modules and `tests/ui/fail/` negative fixtures without drifting from the live P-1 surface grammar.
+
+## When to Use
+
+- Writing new `.gift` domain modules, `std/*.gift` library units, or `examples/*.gift` programs.
+- Adding or updating negative diagnostic fixtures under `tests/ui/fail/`.
+- Diagnosing and minimally fixing surface syntax, checker, Wall 2, or security errors (`E-LEX`, `E-SYN`, `E-PAR`, `E-TYP`/`E-EFF`/`E-INV`, `E-W2`, `E-SEC`) in `.gift` code.
+- Validating `.gift` files for forbidden lexemes, Trojan Source Bidi characters, or Zone A float leaks.
+
+## Do NOT Use When
+
+- Modifying Rust compiler crates, Wall 2 verifier code, VM opcodes, CLI/LSP, or binary wire codecs — use `gift-compiler-tcb` instead.
+- Authoring, refactoring, or auditing Lean 4 proofs under `proofs/lean4/` — use `gift-formal-proofs` instead.
+- Editing repository-wide SSOT projections, ADRs, or release metadata.
+
+## Procedural Workflow
+
+### Step 1: Load Live Surface Truth (Never Guess Keywords)
+
+1. Read `docs/spec/ref/tokens.json` and `docs/spec/ref/grammar.ebnf` before authoring non-trivial syntax. Never rely on memorized or retired keywords from older drafts.
+2. Consult `references/p1-syntax-cheatsheet.md` for concise P-1 (16 global + 4 contextual + 2 loop-domain) idioms aligned with `std/*.gift`.
+3. For a new Zone A module, start from `assets/zone_a_unit.gift.tmpl`. For a new negative diagnostic fixture under `tests/ui/fail/`, start from `assets/ui_fail_fixture.gift.tmpl`.
+
+### Step 2: Author Under Three-Zone Discipline
+
+1. **Zone A (`core_m0` pure kernel)**:
+   - Use exact `Int`, `Decimal`, or `unit`-typed quantities — never raw IEEE-754 floats (`f32`/`f64`/`Float` or float suffixes).
+   - Keep functions total and pure: no `port` calls, no unbounded loops, no recursive ADTs.
+   - Express invariants declaratively inside `type ... { always ... keep ... never ... }` and guard transitions with `check <cond> else .Variant(...)`.
+2. **Zone B (`dist_m2` orchestration)**:
+   - Model failure with the 4-state `Outcome<T, E>` lattice (`Ok | Fail | Cancel | Halt`) and explicit `match` / `check` / `?` propagation.
+   - Use single `{ ... }` blocks and newline statement termination only.
+3. **Zone C (`app_host` boundary)**:
+   - Isolate all external I/O behind `port` declarations; validate untrusted ingress before crossing into Zone A/B.
+4. **Negative UI Fixtures (`tests/ui/fail/*.gift`)**:
+   - Place `//~ ERROR <CODE>` immediately above the offending line.
+   - Verify `<CODE>` exists in `docs/spec/ref/diagnostics.json` (never invent ad-hoc error codes).
+
+### Step 3: Verify Surface Compliance (Mandatory Loop)
+
+Run the pure-Python surface checker on every created or modified `.gift` file:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/gift-author/scripts/check_gift_surface.py <path-to-file-or-dir>
+```
+
+- Exit code `0` means zero forbidden surface constructs and (for `tests/ui/fail/`) valid, registered `//~ ERROR <CODE>` directives.
+- Exit code `1` prints structured JSON violations (`file`, `line`, `col`, `code`, `message`).
+- For each reported diagnostic code, consult `references/diag-fix-playbook.md`, apply the minimal targeted fix, and re-run `check_gift_surface.py` until exit code `0`.
+
+## Gotchas
+
+- **Zero `;`, `/* */`, `@`, `?.`**: All four are lexically/syntactically forbidden. Use newline continuation, `//` line comments, declarative `type`/`port`/`unit` blocks, and `match`/`check`/`?` instead.
+- **Duration Units**: Use `ns | us | ms | s | min | h` (`min` avoids clashing with SI meter `m`; days `d` are rejected with `E-LIT-DURATION-NO-DAYS`).
+- **Immutability vs. State Transition**: `bind x = expr` is immutable; state updates use `<-`, `+=`, `-=` only on mutable entity fields, never on loop induction variables or external parameters.
+- **No Chained Comparisons**: Write `a < b && b < c`, never `a < b < c`.
+- **Leading `_` Visibility**: `_Name` / `_helper` is module-private; standalone `_` is the wildcard pattern. Identifiers are strictly ASCII.
+- **No Compiler Binary Execution**: Never run `cargo`, `rustc`, `lean`, or `lake` from this skill; rely on `check_gift_surface.py` and spec references.

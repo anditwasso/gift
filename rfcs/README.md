@@ -57,7 +57,7 @@ Every RFC proposal MUST explicitly evaluate and pass four non-negotiable gates d
 ## 4. Relationship Between RFCs and ADRs
 
 - **RFCs (`rfcs/`)** are the **pre-implementation proposal and community consensus mechanism**. They capture motivation, design alternatives, gate analyses, and public review history before work is committed.
-- **ADRs (`docs/adr/`)** are the **post-acceptance normative architecture decision record** integrated into Layer 1 of the four-layer SSOT ([`docs/GOVERNANCE.md`](../docs/GOVERNANCE.md)). When an accepted RFC modifies normative specifications or frozen invariants, the implementation closure MUST record or update the corresponding ADR in [`docs/adr/README.md`](../docs/adr/README.md) and pass all static gates in [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](../docs/governance/LOCAL_VERIFICATION_CHECKLIST.md).
+- **ADRs (`docs/adr/`)** are the **post-acceptance normative architecture decision record** integrated into Layer 2 of the four-layer SSOT ([`docs/GOVERNANCE.md`](../docs/GOVERNANCE.md)). When an accepted RFC modifies normative specifications or frozen invariants, the implementation closure MUST record or update the corresponding ADR in [`docs/adr/README.md`](../docs/adr/README.md) and pass all static gates in [`docs/governance/LOCAL_VERIFICATION_CHECKLIST.md`](../docs/governance/LOCAL_VERIFICATION_CHECKLIST.md).
 
 ## 5. RFC Index
 

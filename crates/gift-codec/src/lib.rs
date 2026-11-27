@@ -6,9 +6,10 @@
 //! schema evolution validator for Pure Unified Gift.
 //!
 //! Aligned 1:1 with Vol. 6 `GFCBOR1` and Lean 4 `Gift11_CoherenceOrphanRuleAndWire.lean`:
-//! - Pure `std` only, `#![forbid(unsafe_code)]`, zero floats, zero `HashMap`/`HashSet`.
+//! - Pure safe Rust (`#![forbid(unsafe_code)]`), zero floats, zero `HashMap`/`HashSet`.
 //! - Deterministic big-endian length-prefixed framing with strictly ascending `u32` map tags.
-//! - Hard DoS bounds (`CodecLimits::max_depth`, `CodecLimits::max_bytes`).
+//! - Framed integrity verification (`GFCBOR1\0` + `crc32c:u32` + BLAKE3 digest).
+//! - Hard DoS bounds (`HARD_MAX_DEPTH = 64`, `HARD_MAX_ITEMS = 65536`, `CodecLimits::max_bytes`).
 //! - Permanent tombstone non-reuse (`tombstones` monotonic, `active_tags ∩ tombstones == ∅`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +18,20 @@ use std::fmt;
 
 /// Canonical 8-byte wire format magic prefix for `GFCBOR1`.
 pub const GFCBOR1_MAGIC: &[u8; 8] = b"GFCBOR1\0";
+
+/// Non-bypassable hard maximum nesting depth enforced on all encode/decode paths.
+pub const HARD_MAX_DEPTH: usize = 64;
+
+/// Non-bypassable hard maximum total `WireVal` node count enforced to prevent
+/// memory-amplification DoS attacks.
+pub const HARD_MAX_ITEMS: usize = 65_536;
+
+/// Framed `GFCBOR1` header length in bytes:
+/// `magic(8) + payload_len(4) + crc32c(4) + blake3(32) = 48`.
+pub const GFCBOR1_FRAME_HEADER_LEN: usize = 48;
+
+/// Reflected Castagnoli polynomial for CRC-32C.
+const CRC32C_POLY_REVERSED: u32 = 0x82F6_3B78;
 
 /// Wire type tag for `WireVal::Bool`.
 pub const TAG_BOOL: u8 = 0x01;
@@ -29,6 +44,23 @@ pub const TAG_SEQ: u8 = 0x04;
 /// Wire type tag for `WireVal::Map` (4-byte big-endian entry count + strictly ascending `(u32, WireVal)` pairs).
 pub const TAG_MAP: u8 = 0x05;
 
+/// Computes the standard Castagnoli CRC-32C checksum over `data` in pure safe Rust.
+#[must_use]
+pub fn crc32c(data: &[u8]) -> u32 {
+    crc32c_update(0xFFFF_FFFF, data) ^ 0xFFFF_FFFF
+}
+
+fn crc32c_update(mut crc: u32, data: &[u8]) -> u32 {
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (CRC32C_POLY_REVERSED & mask);
+        }
+    }
+    crc
+}
+
 /// Canonical deterministic wire value domain (zero floats, strictly ordered maps).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum WireVal {
@@ -40,10 +72,31 @@ pub enum WireVal {
 }
 
 /// Hard DoS protection limits enforced on both encoding and decoding.
+///
+/// Note: `max_depth` is always clamped to [`HARD_MAX_DEPTH`] (`64`), and total
+/// decoded/encoded node count is always bounded by [`HARD_MAX_ITEMS`] (`65536`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CodecLimits {
     pub max_depth: usize,
     pub max_bytes: usize,
+}
+
+impl CodecLimits {
+    /// Returns the effective maximum nesting depth, clamped to [`HARD_MAX_DEPTH`].
+    #[must_use]
+    pub const fn effective_max_depth(&self) -> usize {
+        if self.max_depth < HARD_MAX_DEPTH {
+            self.max_depth
+        } else {
+            HARD_MAX_DEPTH
+        }
+    }
+
+    /// Returns the hard maximum total `WireVal` node count ([`HARD_MAX_ITEMS`]).
+    #[must_use]
+    pub const fn max_items(&self) -> usize {
+        HARD_MAX_ITEMS
+    }
 }
 
 impl Default for CodecLimits {
@@ -58,16 +111,22 @@ impl Default for CodecLimits {
 /// Errors produced by `GFCBOR1` encoding, decoding, or schema evolution validation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CodecError {
-    /// Nesting depth exceeded `CodecLimits::max_depth`.
+    /// Nesting depth exceeded `CodecLimits::effective_max_depth()`.
     MaxDepthExceeded { depth: usize, max_depth: usize },
     /// Encoded or input byte length exceeded `CodecLimits::max_bytes`.
     MaxBytesExceeded { actual: usize, max_bytes: usize },
+    /// Total `WireVal` node count exceeded [`HARD_MAX_ITEMS`].
+    MaxItemsExceeded { actual: usize, max_items: usize },
     /// Input ended before a complete value could be decoded.
     UnexpectedEof,
     /// Unconsumed trailing bytes remained after the top-level value.
     TrailingBytes { remaining: usize },
     /// Missing or mismatched `GFCBOR1\0` magic header.
     InvalidMagic,
+    /// Framed `GFCBOR1` CRC-32C checksum did not match.
+    Crc32cMismatch { expected: u32, actual: u32 },
+    /// Framed `GFCBOR1` BLAKE3 integrity digest did not match.
+    DigestMismatch,
     /// Unknown wire type tag byte.
     InvalidTag(u8),
     /// Non-canonical boolean payload byte (only `0x00` and `0x01` are valid).
@@ -97,11 +156,21 @@ impl fmt::Display for CodecError {
             Self::MaxBytesExceeded { actual, max_bytes } => {
                 write!(f, "max byte length exceeded: {actual} > {max_bytes}")
             }
+            Self::MaxItemsExceeded { actual, max_items } => {
+                write!(f, "max item count exceeded: {actual} > {max_items}")
+            }
             Self::UnexpectedEof => write!(f, "unexpected end of GFCBOR1 input"),
             Self::TrailingBytes { remaining } => {
                 write!(f, "trailing garbage after GFCBOR1 value: {remaining} byte(s)")
             }
             Self::InvalidMagic => write!(f, "invalid GFCBOR1 magic header"),
+            Self::Crc32cMismatch { expected, actual } => {
+                write!(
+                    f,
+                    "GFCBOR1 CRC-32C mismatch: expected 0x{expected:08x}, actual 0x{actual:08x}"
+                )
+            }
+            Self::DigestMismatch => write!(f, "GFCBOR1 BLAKE3 digest mismatch"),
             Self::InvalidTag(tag) => write!(f, "invalid GFCBOR1 wire tag: 0x{tag:02x}"),
             Self::InvalidBoolByte(b) => write!(f, "invalid GFCBOR1 bool payload byte: 0x{b:02x}"),
             Self::LengthOverflow => write!(f, "GFCBOR1 length prefix overflow"),
@@ -129,12 +198,139 @@ impl Error for CodecError {}
 
 /// Encodes a [`WireVal`] into canonical deterministic `GFCBOR1` bytes.
 ///
-/// Enforces `limits.max_depth` and `limits.max_bytes` before and during writing.
+/// Enforces `limits.effective_max_depth()` (clamped to [`HARD_MAX_DEPTH`]),
+/// [`HARD_MAX_ITEMS`], and `limits.max_bytes` before and during writing.
 pub fn encode_gfcbor1(v: &WireVal, limits: &CodecLimits) -> Result<Vec<u8>, CodecError> {
     let mut out = Vec::new();
+    let mut item_count = 0usize;
     push_bytes(&mut out, GFCBOR1_MAGIC, limits.max_bytes)?;
-    encode_val(v, 0, limits, &mut out)?;
+    encode_val(v, 0, &mut item_count, limits, &mut out)?;
     Ok(out)
+}
+
+/// Encodes a [`WireVal`] into a framed `GFCBOR1` envelope carrying:
+/// `GFCBOR1\0 (8B) || payload_len (4B BE) || crc32c (4B BE) || blake3 (32B) || payload`.
+///
+/// Enforces `limits.effective_max_depth()`, [`HARD_MAX_ITEMS`], and `limits.max_bytes`
+/// over the entire framed output.
+pub fn encode_gfcbor1_framed(v: &WireVal, limits: &CodecLimits) -> Result<Vec<u8>, CodecError> {
+    if GFCBOR1_FRAME_HEADER_LEN > limits.max_bytes {
+        return Err(CodecError::MaxBytesExceeded {
+            actual: GFCBOR1_FRAME_HEADER_LEN,
+            max_bytes: limits.max_bytes,
+        });
+    }
+
+    let payload_max_bytes = limits.max_bytes - GFCBOR1_FRAME_HEADER_LEN;
+    let payload_limits = CodecLimits {
+        max_depth: limits.effective_max_depth(),
+        max_bytes: payload_max_bytes,
+    };
+
+    let mut payload = Vec::new();
+    let mut item_count = 0usize;
+    encode_val(v, 0, &mut item_count, &payload_limits, &mut payload).map_err(|err| match err {
+        CodecError::MaxBytesExceeded { actual, .. } => CodecError::MaxBytesExceeded {
+            actual: actual.saturating_add(GFCBOR1_FRAME_HEADER_LEN),
+            max_bytes: limits.max_bytes,
+        },
+        other => other,
+    })?;
+
+    let payload_len_u32 = u32::try_from(payload.len()).map_err(|_| CodecError::LengthOverflow)?;
+    let len_be = payload_len_u32.to_be_bytes();
+
+    let mut crc_state = crc32c_update(0xFFFF_FFFF, GFCBOR1_MAGIC);
+    crc_state = crc32c_update(crc_state, &len_be);
+    crc_state = crc32c_update(crc_state, &payload);
+    let checksum = crc_state ^ 0xFFFF_FFFF;
+    let crc_be = checksum.to_be_bytes();
+
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(GFCBOR1_MAGIC);
+    hasher.update(&len_be);
+    hasher.update(&crc_be);
+    hasher.update(&payload);
+    let digest = hasher.finalize();
+
+    let mut out = Vec::with_capacity(GFCBOR1_FRAME_HEADER_LEN + payload.len());
+    out.extend_from_slice(GFCBOR1_MAGIC);
+    out.extend_from_slice(&len_be);
+    out.extend_from_slice(&crc_be);
+    out.extend_from_slice(digest.as_bytes());
+    out.extend_from_slice(&payload);
+    Ok(out)
+}
+
+/// Decodes and verifies a framed `GFCBOR1` byte slice (`GFCBOR1\0` + `payload_len` +
+/// `crc32c` + `blake3` + canonical payload).
+pub fn decode_gfcbor1_framed(bytes: &[u8], limits: &CodecLimits) -> Result<WireVal, CodecError> {
+    if bytes.len() > limits.max_bytes {
+        return Err(CodecError::MaxBytesExceeded {
+            actual: bytes.len(),
+            max_bytes: limits.max_bytes,
+        });
+    }
+    if bytes.len() < GFCBOR1_FRAME_HEADER_LEN {
+        return Err(CodecError::UnexpectedEof);
+    }
+    if &bytes[0..8] != GFCBOR1_MAGIC {
+        return Err(CodecError::InvalidMagic);
+    }
+
+    let len_arr: [u8; 4] = bytes[8..12]
+        .try_into()
+        .map_err(|_| CodecError::UnexpectedEof)?;
+    let payload_len =
+        usize::try_from(u32::from_be_bytes(len_arr)).map_err(|_| CodecError::LengthOverflow)?;
+
+    let crc_arr: [u8; 4] = bytes[12..16]
+        .try_into()
+        .map_err(|_| CodecError::UnexpectedEof)?;
+    let expected_crc = u32::from_be_bytes(crc_arr);
+    let expected_digest = &bytes[16..48];
+
+    let expected_total = GFCBOR1_FRAME_HEADER_LEN
+        .checked_add(payload_len)
+        .ok_or(CodecError::LengthOverflow)?;
+    if bytes.len() < expected_total {
+        return Err(CodecError::UnexpectedEof);
+    }
+    if bytes.len() > expected_total {
+        return Err(CodecError::TrailingBytes {
+            remaining: bytes.len() - expected_total,
+        });
+    }
+
+    let payload = &bytes[GFCBOR1_FRAME_HEADER_LEN..expected_total];
+
+    let mut crc_state = crc32c_update(0xFFFF_FFFF, &bytes[0..12]);
+    crc_state = crc32c_update(crc_state, payload);
+    let actual_crc = crc_state ^ 0xFFFF_FFFF;
+    if actual_crc != expected_crc {
+        return Err(CodecError::Crc32cMismatch {
+            expected: expected_crc,
+            actual: actual_crc,
+        });
+    }
+
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&bytes[0..16]);
+    hasher.update(payload);
+    let actual_digest = hasher.finalize();
+    if actual_digest.as_bytes() != expected_digest {
+        return Err(CodecError::DigestMismatch);
+    }
+
+    let mut cursor = Cursor::new(payload);
+    let mut item_count = 0usize;
+    let val = decode_val(&mut cursor, 0, &mut item_count, limits)?;
+    if cursor.remaining() != 0 {
+        return Err(CodecError::TrailingBytes {
+            remaining: cursor.remaining(),
+        });
+    }
+    Ok(val)
 }
 
 fn push_byte(out: &mut Vec<u8>, byte: u8, max_bytes: usize) -> Result<(), CodecError> {
@@ -169,18 +365,32 @@ fn encode_u32_len(len: usize, out: &mut Vec<u8>, max_bytes: usize) -> Result<(),
     push_bytes(out, &len_u32.to_be_bytes(), max_bytes)
 }
 
+fn bump_item_count(item_count: &mut usize) -> Result<(), CodecError> {
+    let next = item_count
+        .checked_add(1)
+        .ok_or(CodecError::LengthOverflow)?;
+    if next > HARD_MAX_ITEMS {
+        return Err(CodecError::MaxItemsExceeded {
+            actual: next,
+            max_items: HARD_MAX_ITEMS,
+        });
+    }
+    *item_count = next;
+    Ok(())
+}
+
 fn encode_val(
     v: &WireVal,
     depth: usize,
+    item_count: &mut usize,
     limits: &CodecLimits,
     out: &mut Vec<u8>,
 ) -> Result<(), CodecError> {
-    if depth > limits.max_depth {
-        return Err(CodecError::MaxDepthExceeded {
-            depth,
-            max_depth: limits.max_depth,
-        });
+    let max_depth = limits.effective_max_depth();
+    if depth > max_depth {
+        return Err(CodecError::MaxDepthExceeded { depth, max_depth });
     }
+    bump_item_count(item_count)?;
 
     match v {
         WireVal::Bool(b) => {
@@ -201,7 +411,7 @@ fn encode_val(
             encode_u32_len(items.len(), out, limits.max_bytes)?;
             let next_depth = depth.checked_add(1).ok_or(CodecError::LengthOverflow)?;
             for item in items {
-                encode_val(item, next_depth, limits, out)?;
+                encode_val(item, next_depth, item_count, limits, out)?;
             }
         }
         WireVal::Map(entries) => {
@@ -211,7 +421,7 @@ fn encode_val(
             // `BTreeMap` iteration is strictly ascending by `u32` wire-tag key.
             for (&tag, val) in entries {
                 push_bytes(out, &tag.to_be_bytes(), limits.max_bytes)?;
-                encode_val(val, next_depth, limits, out)?;
+                encode_val(val, next_depth, item_count, limits, out)?;
             }
         }
     }
@@ -223,7 +433,8 @@ fn encode_val(
 ///
 /// Strictly rejects:
 /// - input length exceeding `limits.max_bytes`,
-/// - nesting depth exceeding `limits.max_depth`,
+/// - nesting depth exceeding `limits.effective_max_depth()` (clamped to [`HARD_MAX_DEPTH`]),
+/// - total `WireVal` node count exceeding [`HARD_MAX_ITEMS`],
 /// - invalid magic header, unknown tags, or non-canonical boolean bytes,
 /// - duplicate or non-monotonic map keys,
 /// - any trailing garbage bytes.
@@ -241,7 +452,8 @@ pub fn decode_gfcbor1(bytes: &[u8], limits: &CodecLimits) -> Result<WireVal, Cod
         return Err(CodecError::InvalidMagic);
     }
 
-    let val = decode_val(&mut cursor, 0, limits)?;
+    let mut item_count = 0usize;
+    let val = decode_val(&mut cursor, 0, &mut item_count, limits)?;
     if cursor.remaining() != 0 {
         return Err(CodecError::TrailingBytes {
             remaining: cursor.remaining(),
@@ -295,14 +507,14 @@ impl<'a> Cursor<'a> {
 fn decode_val(
     cursor: &mut Cursor<'_>,
     depth: usize,
+    item_count: &mut usize,
     limits: &CodecLimits,
 ) -> Result<WireVal, CodecError> {
-    if depth > limits.max_depth {
-        return Err(CodecError::MaxDepthExceeded {
-            depth,
-            max_depth: limits.max_depth,
-        });
+    let max_depth = limits.effective_max_depth();
+    if depth > max_depth {
+        return Err(CodecError::MaxDepthExceeded { depth, max_depth });
     }
+    bump_item_count(item_count)?;
 
     let tag = cursor.read_u8()?;
     match tag {
@@ -328,10 +540,19 @@ fn decode_val(
             if count > cursor.remaining() / 2 {
                 return Err(CodecError::UnexpectedEof);
             }
+            let projected = item_count
+                .checked_add(count)
+                .ok_or(CodecError::LengthOverflow)?;
+            if projected > HARD_MAX_ITEMS {
+                return Err(CodecError::MaxItemsExceeded {
+                    actual: projected,
+                    max_items: HARD_MAX_ITEMS,
+                });
+            }
             let next_depth = depth.checked_add(1).ok_or(CodecError::LengthOverflow)?;
             let mut items = Vec::with_capacity(count);
             for _ in 0..count {
-                items.push(decode_val(cursor, next_depth, limits)?);
+                items.push(decode_val(cursor, next_depth, item_count, limits)?);
             }
             Ok(WireVal::Seq(items))
         }
@@ -341,6 +562,15 @@ fn decode_val(
             // Every map entry occupies at least 6 bytes (4-byte tag + >=2-byte value).
             if count > cursor.remaining() / 6 {
                 return Err(CodecError::UnexpectedEof);
+            }
+            let projected = item_count
+                .checked_add(count)
+                .ok_or(CodecError::LengthOverflow)?;
+            if projected > HARD_MAX_ITEMS {
+                return Err(CodecError::MaxItemsExceeded {
+                    actual: projected,
+                    max_items: HARD_MAX_ITEMS,
+                });
             }
             let next_depth = depth.checked_add(1).ok_or(CodecError::LengthOverflow)?;
             let mut map = BTreeMap::new();
@@ -356,7 +586,7 @@ fn decode_val(
                     }
                 }
                 prev_key = Some(key);
-                let val = decode_val(cursor, next_depth, limits)?;
+                let val = decode_val(cursor, next_depth, item_count, limits)?;
                 map.insert(key, val);
             }
             Ok(WireVal::Map(map))
@@ -418,6 +648,7 @@ pub fn validate_evolution(old: &WireSchema, new: &WireSchema) -> Result<(), Code
 
     Ok(())
 }
+
 #[cfg(test)]
 mod codec_adversarial_unit_tests {
     use super::*;
@@ -428,6 +659,79 @@ mod codec_adversarial_unit_tests {
             current = WireVal::Seq(vec![current]);
         }
         current
+    }
+
+    #[test]
+    fn crc32c_matches_standard_castagnoli_test_vector() {
+        assert_eq!(crc32c(b""), 0x0000_0000);
+        assert_eq!(crc32c(b"123456789"), 0xE306_9283);
+    }
+
+    #[test]
+    fn framed_gfcbor1_roundtrip_and_integrity_rejection() {
+        let limits = CodecLimits::default();
+        let mut map = BTreeMap::new();
+        map.insert(1, WireVal::Bool(true));
+        map.insert(2, WireVal::Int(-42));
+        map.insert(3, WireVal::Bytes(b"gift".to_vec()));
+        let value = WireVal::Map(map);
+
+        let framed = encode_gfcbor1_framed(&value, &limits).expect("framed encode");
+        assert_eq!(&framed[..8], GFCBOR1_MAGIC);
+        assert_eq!(decode_gfcbor1_framed(&framed, &limits), Ok(value));
+
+        // Flipping a payload byte is caught by CRC-32C.
+        let mut bad_crc = framed.clone();
+        let last = bad_crc.len() - 1;
+        bad_crc[last] ^= 0x01;
+        assert!(matches!(
+            decode_gfcbor1_framed(&bad_crc, &limits),
+            Err(CodecError::Crc32cMismatch { .. })
+        ));
+
+        // Flipping a digest byte is caught by BLAKE3 DigestMismatch.
+        let mut bad_digest = framed;
+        bad_digest[20] ^= 0x80;
+        assert_eq!(
+            decode_gfcbor1_framed(&bad_digest, &limits),
+            Err(CodecError::DigestMismatch)
+        );
+    }
+
+    #[test]
+    fn hard_max_depth_64_cannot_be_bypassed_by_large_limits() {
+        let permissive = CodecLimits {
+            max_depth: 512,
+            max_bytes: 1_048_576,
+        };
+        let deep_ok = nested_seq(HARD_MAX_DEPTH, WireVal::Bool(true));
+        let encoded = encode_gfcbor1(&deep_ok, &permissive).expect("depth 64 allowed");
+        assert_eq!(decode_gfcbor1(&encoded, &permissive), Ok(deep_ok));
+
+        let too_deep = nested_seq(HARD_MAX_DEPTH + 1, WireVal::Bool(true));
+        assert_eq!(
+            encode_gfcbor1(&too_deep, &permissive),
+            Err(CodecError::MaxDepthExceeded {
+                depth: HARD_MAX_DEPTH + 1,
+                max_depth: HARD_MAX_DEPTH,
+            })
+        );
+    }
+
+    #[test]
+    fn hard_max_items_rejects_node_amplification_dos() {
+        let limits = CodecLimits {
+            max_depth: HARD_MAX_DEPTH,
+            max_bytes: 4 * 1024 * 1024,
+        };
+        let huge_seq = WireVal::Seq(vec![WireVal::Bool(false); HARD_MAX_ITEMS]);
+        assert_eq!(
+            encode_gfcbor1(&huge_seq, &limits),
+            Err(CodecError::MaxItemsExceeded {
+                actual: HARD_MAX_ITEMS + 1,
+                max_items: HARD_MAX_ITEMS,
+            })
+        );
     }
 
     #[test]

@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/gift-lang/gift/schemas/shadow-corpus.schema.json",
+  "title": "Gift Differential Shadow Oracle Corpus Input",
+  "description": "Input corpus schema for `giftc compare-repo <corpus_json> [--json]`, aligned with `ShadowCorpusInput` in `crates/gift-cli/src/cmd/interop_lifter_cmds.rs` and `ShadowCase`/`DefectCategory`/`CodeMetricComparison` in `crates/gift-v1-frontend/src/codegen/p1_differential_shadow_oracle.rs`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project_name",
+    "cases",
+    "metrics"
+  ],
+  "properties": {
+    "project_name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Canonical identifier of the legacy repository or subsystem under differential shadow comparison."
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Deterministic replay cases comparing legacy baseline execution against Gift / Rust-0 candidate execution.",
+      "items": {
+        "$ref": "#/$defs/ShadowCase"
+      }
+    },
+    "metrics": {
+      "$ref": "#/$defs/CodeMetricComparison"
+    }
+  },
+  "$defs": {
+    "DefectCategory": {
+      "type": "string",
+      "description": "Canonical 7-class static defect taxonomy when Gift statically prevents a legacy runtime failure.",
+      "enum": [
+        "IntegerOverflow",
+        "OutOfBoundsAccess",
+        "UnhandledStateTransition",
+        "NullOrNilDereference",
+        "NonDeterministicIteration",
+        "UnboundedResourceGrowth",
+        "UnsafeFfiBoundary"
+      ]
+    },
+    "ShadowCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "domain",
+        "input_summary",
+        "legacy_output",
+        "gift_rust0_output",
+        "legacy_panicked_or_errored",
+        "gift_rejected_statically",
+        "defect_caught"
+      ],
+      "properties": {
+        "case_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stable unique test case identifier (e.g., 'RAFT-001')."
+        },
+        "domain": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Subsystem or domain bucket for per-domain equivalence breakdown."
+        },
+        "input_summary": {
+          "type": "string",
+          "description": "Canonical summary of deterministic inputs fed to both engines."
+        },
+        "legacy_output": {
+          "type": "string",
+          "description": "Normalized stdout/state digest from the legacy baseline executable."
+        },
+        "gift_rust0_output": {
+          "type": "string",
+          "description": "Normalized stdout/state digest from the Gift / Rust-0 candidate executable."
+        },
+        "legacy_panicked_or_errored": {
+          "type": "boolean",
+          "description": "True if the legacy baseline panicked, aborted, or returned an unhandled runtime error."
+        },
+        "gift_rejected_statically": {
+          "type": "boolean",
+          "description": "True if Gift statically rejected the invalid state/input at compile or verification time."
+        },
+        "defect_caught": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/DefectCategory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Non-null DefectCategory when the case represents a verified StaticDefectCatch."
+        }
+      }
+    },
+    "CodeMetricComparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "legacy_loc",
+        "gift_loc",
+        "legacy_tokens",
+        "gift_tokens",
+        "legacy_branches",
+        "gift_branches"
+      ],
+      "properties": {
+        "legacy_loc": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gift_loc": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "legacy_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gift_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "legacy_branches": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gift_branches": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

@@ -29,6 +29,8 @@ use std::fmt;
 
 /// Canonical wire magic header for `GFTREC01` flight-recorder traces.
 pub const GFTREC01_MAGIC: &str = "GFTREC01";
+/// Canonical 8-byte binary wire magic header for `GFTREC01` binary frames/traces.
+pub const GFTREC01_BINARY_MAGIC: [u8; 8] = *b"GFTREC01";
 /// Current trace schema version.
 pub const GFTREC01_VERSION: u32 = 1;
 /// Canonical redaction sentinel replacing all scrubbed secret values.
@@ -149,6 +151,22 @@ pub fn sha256_bytes(data: &[u8]) -> [u8; 32] {
 /// Computes lowercase hexadecimal SHA-256 digest of `data`.
 pub fn sha256_hex(data: &[u8]) -> String {
     bytes_to_hex(&sha256_bytes(data))
+}
+
+/// Computes a domain-separated 32-byte BLAKE3 digest of `data`.
+pub fn blake3_bytes(domain: &str, data: &[u8]) -> [u8; 32] {
+    let mut hasher = if domain.is_empty() {
+        blake3::Hasher::new()
+    } else {
+        blake3::Hasher::new_derive_key(domain)
+    };
+    hasher.update(data);
+    *hasher.finalize().as_bytes()
+}
+
+/// Computes lowercase hexadecimal BLAKE3 digest of `data`.
+pub fn blake3_hex(domain: &str, data: &[u8]) -> String {
+    bytes_to_hex(&blake3_bytes(domain, data))
 }
 
 fn bytes_to_hex(bytes: &[u8]) -> String {
@@ -324,23 +342,32 @@ impl RedactionPolicy {
 
         let mut segment_start = 0usize;
         let bytes = text.as_bytes();
-        let len = bytes.len();
 
-        while segment_start < len {
-            if bytes[segment_start].is_ascii_whitespace() {
+        while let Some(&curr) = bytes.get(segment_start) {
+            if curr.is_ascii_whitespace() {
                 let ws_start = segment_start;
-                while segment_start < len && bytes[segment_start].is_ascii_whitespace() {
+                while bytes
+                    .get(segment_start)
+                    .is_some_and(u8::is_ascii_whitespace)
+                {
                     segment_start += 1;
                 }
-                out.push_str(&text[ws_start..segment_start]);
+                if let Some(ws) = text.get(ws_start..segment_start) {
+                    out.push_str(ws);
+                }
                 continue;
             }
 
             let tok_start = segment_start;
-            while segment_start < len && !bytes[segment_start].is_ascii_whitespace() {
+            while bytes
+                .get(segment_start)
+                .is_some_and(|b| !b.is_ascii_whitespace())
+            {
                 segment_start += 1;
             }
-            let token = &text[tok_start..segment_start];
+            let Some(token) = text.get(tok_start..segment_start) else {
+                break;
+            };
 
             if expect_bearer_credential {
                 out.push_str(&self.replacement);
@@ -356,14 +383,16 @@ impl RedactionPolicy {
             }
 
             if let Some(sep_idx) = token.find('=').or_else(|| token.find(':')) {
-                let lhs = &token[..sep_idx];
-                let sep = &token[sep_idx..sep_idx + 1];
-                if self.is_sensitive_key(lhs) {
-                    out.push_str(lhs);
-                    out.push_str(sep);
-                    out.push_str(&self.replacement);
-                    hits = hits.saturating_add(1);
-                    continue;
+                if let (Some(lhs), Some(sep)) =
+                    (token.get(..sep_idx), token.get(sep_idx..sep_idx + 1))
+                {
+                    if self.is_sensitive_key(lhs) {
+                        out.push_str(lhs);
+                        out.push_str(sep);
+                        out.push_str(&self.replacement);
+                        hits = hits.saturating_add(1);
+                        continue;
+                    }
                 }
             }
 
@@ -398,6 +427,12 @@ pub struct RecordedPortFrame {
     pub seq: u64,
     /// Monotonically non-decreasing logical clock tick.
     pub logical_clock: u64,
+    /// Deterministic scheduler priority level (`0..=255`).
+    #[serde(default)]
+    pub prio: u8,
+    /// Originating cluster node identifier (`0..=65535`).
+    #[serde(default)]
+    pub node: u16,
     /// Canonical Zone C host port identifier.
     pub port: HostPortKind,
     /// Operation name (e.g., `"POST /v1/charge"`, `"db.tx.commit"`).
@@ -490,6 +525,14 @@ pub enum ReplayError {
         offset: usize,
         message: String,
     },
+    BinaryDecodeError {
+        offset: usize,
+        message: String,
+    },
+    Blake3DigestMismatch {
+        expected: String,
+        found: String,
+    },
 }
 
 impl fmt::Display for ReplayError {
@@ -553,6 +596,15 @@ impl fmt::Display for ReplayError {
             ),
             Self::JsonParseError { offset, message } => {
                 write!(f, "deterministic JSON parse error at byte {offset}: {message}")
+            }
+            Self::BinaryDecodeError { offset, message } => {
+                write!(f, "GFTREC01 binary decode error at byte {offset}: {message}")
+            }
+            Self::Blake3DigestMismatch { expected, found } => {
+                write!(
+                    f,
+                    "GFTREC01 BLAKE3 digest mismatch: expected {expected}, found {found}"
+                )
             }
         }
     }
@@ -621,35 +673,40 @@ fn compute_genesis_digests(
     (sha256_hex(&buf), fnv1a_64(&buf))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn compute_frame_digests(
-    prev_sha256: &str,
+struct FrameDigestInput<'a> {
+    prev_sha256: &'a str,
     prev_fnv1a: u64,
     seq: u64,
     logical_clock: u64,
+    prio: u8,
+    node: u16,
     port: HostPortKind,
-    operation: &str,
+    operation: &'a str,
     direction: PortDirection,
-    correlation_id: &str,
-    payload: &BTreeMap<String, String>,
-    outcome: &PortOutcome,
+    correlation_id: &'a str,
+    payload: &'a BTreeMap<String, String>,
+    outcome: &'a PortOutcome,
     redacted_field_count: u64,
-) -> (String, u64) {
+}
+
+fn compute_frame_digests(input: &FrameDigestInput<'_>) -> (String, u64) {
     let mut buf = Vec::new();
-    encode_len_prefixed_str(&mut buf, prev_sha256);
-    buf.extend_from_slice(&prev_fnv1a.to_be_bytes());
-    buf.extend_from_slice(&seq.to_be_bytes());
-    buf.extend_from_slice(&logical_clock.to_be_bytes());
-    encode_len_prefixed_str(&mut buf, encode_port_kind(port));
-    encode_len_prefixed_str(&mut buf, operation);
-    encode_len_prefixed_str(&mut buf, encode_direction(direction));
-    encode_len_prefixed_str(&mut buf, correlation_id);
-    buf.extend_from_slice(&(payload.len() as u64).to_be_bytes());
-    for (k, v) in payload {
+    encode_len_prefixed_str(&mut buf, input.prev_sha256);
+    buf.extend_from_slice(&input.prev_fnv1a.to_be_bytes());
+    buf.extend_from_slice(&input.seq.to_be_bytes());
+    buf.extend_from_slice(&input.logical_clock.to_be_bytes());
+    buf.push(input.prio);
+    buf.extend_from_slice(&input.node.to_be_bytes());
+    encode_len_prefixed_str(&mut buf, encode_port_kind(input.port));
+    encode_len_prefixed_str(&mut buf, input.operation);
+    encode_len_prefixed_str(&mut buf, encode_direction(input.direction));
+    encode_len_prefixed_str(&mut buf, input.correlation_id);
+    buf.extend_from_slice(&(input.payload.len() as u64).to_be_bytes());
+    for (k, v) in input.payload {
         encode_len_prefixed_str(&mut buf, k);
         encode_len_prefixed_str(&mut buf, v);
     }
-    match outcome {
+    match input.outcome {
         PortOutcome::Ok => buf.push(0),
         PortOutcome::Err { code, message } => {
             buf.push(1);
@@ -674,10 +731,10 @@ fn compute_frame_digests(
             }
         }
     }
-    buf.extend_from_slice(&redacted_field_count.to_be_bytes());
+    buf.extend_from_slice(&input.redacted_field_count.to_be_bytes());
 
     let frame_sha256 = sha256_hex(&buf);
-    let frame_fnv1a = fnv1a_64_update(prev_fnv1a, &buf);
+    let frame_fnv1a = fnv1a_64_update(input.prev_fnv1a, &buf);
     (frame_sha256, frame_fnv1a)
 }
 
@@ -731,19 +788,21 @@ impl GftRec01Trace {
                 });
             }
 
-            let (recomputed_sha, recomputed_fnv) = compute_frame_digests(
-                &expected_prev_sha,
-                running_fnv,
-                frame.seq,
-                frame.logical_clock,
-                frame.port,
-                &frame.operation,
-                frame.direction,
-                &frame.correlation_id,
-                &frame.payload,
-                &frame.outcome,
-                frame.redacted_field_count,
-            );
+            let (recomputed_sha, recomputed_fnv) = compute_frame_digests(&FrameDigestInput {
+                prev_sha256: &expected_prev_sha,
+                prev_fnv1a: running_fnv,
+                seq: frame.seq,
+                logical_clock: frame.logical_clock,
+                prio: frame.prio,
+                node: frame.node,
+                port: frame.port,
+                operation: &frame.operation,
+                direction: frame.direction,
+                correlation_id: &frame.correlation_id,
+                payload: &frame.payload,
+                outcome: &frame.outcome,
+                redacted_field_count: frame.redacted_field_count,
+            });
 
             if frame.frame_sha256 != recomputed_sha {
                 return Err(ReplayError::FrameSha256Mismatch {
@@ -811,11 +870,465 @@ impl GftRec01Trace {
         trace.verify_chain_integrity()?;
         Ok(trace)
     }
+
+    /// Encodes the full `GftRec01Trace` into canonical `GFTREC01` binary wire format
+    /// containing per-frame `prio`/`node` metadata, chained BLAKE3 frame digests,
+    /// and a trailing BLAKE3 trace integrity digest.
+    pub fn to_binary_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&GFTREC01_BINARY_MAGIC);
+        out.extend_from_slice(&self.version.to_be_bytes());
+        out.extend_from_slice(&self.seed.to_be_bytes());
+        encode_bin_str(&mut out, &self.redaction_policy.replacement);
+        out.push(u8::from(self.redaction_policy.redact_inline_credentials));
+        out.extend_from_slice(&(self.redaction_policy.sensitive_keys.len() as u32).to_be_bytes());
+        for key in &self.redaction_policy.sensitive_keys {
+            encode_bin_str(&mut out, key);
+        }
+        out.extend_from_slice(&(self.frames.len() as u32).to_be_bytes());
+
+        let mut prev_blake3 = blake3_bytes("gift.gftrec01.genesis.v1", &out);
+        for frame in &self.frames {
+            let encoded = encode_binary_frame(frame, &prev_blake3);
+            prev_blake3 = encoded.frame_blake3;
+            out.extend_from_slice(&encoded.wire_bytes);
+        }
+
+        encode_bin_str(&mut out, &self.chain_sha256);
+        out.extend_from_slice(&self.chain_fnv1a.to_be_bytes());
+        let trace_blake3 = blake3_bytes("gift.gftrec01.trace.v1", &out);
+        out.extend_from_slice(&trace_blake3);
+        out
+    }
+
+    /// Decodes a `GftRec01Trace` from canonical `GFTREC01` binary wire bytes,
+    /// verifying all frame-level and trace-level BLAKE3 digests.
+    pub fn from_binary_bytes(bytes: &[u8]) -> Result<Self, ReplayError> {
+        if bytes.len() < 32 {
+            return Err(ReplayError::BinaryDecodeError {
+                offset: 0,
+                message: "truncated GFTREC01 binary trace (missing trailer)".to_string(),
+            });
+        }
+        let body_len = bytes.len() - 32;
+        let body = bytes.get(..body_len).ok_or_else(|| ReplayError::BinaryDecodeError {
+            offset: 0,
+            message: "invalid GFTREC01 binary body slice".to_string(),
+        })?;
+        let trailer_slice =
+            bytes
+                .get(body_len..)
+                .ok_or_else(|| ReplayError::BinaryDecodeError {
+                    offset: body_len,
+                    message: "missing GFTREC01 BLAKE3 trailer".to_string(),
+                })?;
+        let expected_trace_b3 = blake3_bytes("gift.gftrec01.trace.v1", body);
+        if trailer_slice != expected_trace_b3.as_slice() {
+            return Err(ReplayError::Blake3DigestMismatch {
+                expected: bytes_to_hex(&expected_trace_b3),
+                found: bytes_to_hex(trailer_slice),
+            });
+        }
+
+        let mut reader = BinaryReader::new(body);
+        let magic_bytes = reader.read_exact_array::<8>()?;
+        if magic_bytes != GFTREC01_BINARY_MAGIC {
+            return Err(ReplayError::InvalidMagic {
+                expected: GFTREC01_MAGIC.to_string(),
+                found: String::from_utf8_lossy(&magic_bytes).into_owned(),
+            });
+        }
+        let version = reader.read_u32()?;
+        let seed = reader.read_u64()?;
+        let replacement = reader.read_str()?;
+        let redact_inline_credentials = reader.read_u8()? != 0;
+        let key_count = reader.read_u32()? as usize;
+        let mut sensitive_keys = BTreeSet::new();
+        for _ in 0..key_count {
+            sensitive_keys.insert(reader.read_str()?);
+        }
+        let frame_count = reader.read_u32()? as usize;
+
+        let header_slice = body
+            .get(..reader.pos)
+            .ok_or_else(|| ReplayError::BinaryDecodeError {
+                offset: reader.pos,
+                message: "invalid GFTREC01 header slice".to_string(),
+            })?;
+        let mut prev_blake3 = blake3_bytes("gift.gftrec01.genesis.v1", header_slice);
+
+        let mut frames = Vec::with_capacity(frame_count.min(4096));
+        for _ in 0..frame_count {
+            let decoded = decode_binary_frame_from_reader(&mut reader, &prev_blake3)?;
+            prev_blake3 = decoded.frame_blake3;
+            frames.push(decoded.frame);
+        }
+
+        let chain_sha256 = reader.read_str()?;
+        let chain_fnv1a = reader.read_u64()?;
+        if !reader.is_eof() {
+            return Err(ReplayError::BinaryDecodeError {
+                offset: reader.pos,
+                message: "unexpected trailing bytes in GFTREC01 binary trace".to_string(),
+            });
+        }
+
+        Ok(Self {
+            magic: GFTREC01_MAGIC.to_string(),
+            version,
+            seed,
+            redaction_policy: RedactionPolicy {
+                sensitive_keys,
+                replacement,
+                redact_inline_credentials,
+            },
+            frames,
+            chain_sha256,
+            chain_fnv1a,
+        })
+    }
+
+    /// Decodes a `GftRec01Trace` from canonical `GFTREC01` binary wire bytes
+    /// and verifies both BLAKE3 binary integrity and full SHA-256/FNV-1a chain integrity.
+    pub fn from_binary_bytes_verified(bytes: &[u8]) -> Result<Self, ReplayError> {
+        let trace = Self::from_binary_bytes(bytes)?;
+        trace.verify_chain_integrity()?;
+        Ok(trace)
+    }
+}
+
+/// Encoded canonical `GFTREC01` binary frame with its chained 32-byte BLAKE3 digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncodedBinaryFrame {
+    pub wire_bytes: Vec<u8>,
+    pub frame_blake3: [u8; 32],
+}
+
+/// Decoded `GFTREC01` binary frame paired with its verified 32-byte BLAKE3 digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedBinaryFrame {
+    pub frame: RecordedPortFrame,
+    pub frame_blake3: [u8; 32],
+}
+
+fn encode_bin_str(buf: &mut Vec<u8>, s: &str) {
+    let bytes = s.as_bytes();
+    buf.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+    buf.extend_from_slice(bytes);
+}
+
+fn port_kind_to_u8(port: HostPortKind) -> u8 {
+    match port {
+        HostPortKind::Http => 0,
+        HostPortKind::Db => 1,
+        HostPortKind::EventBus => 2,
+        HostPortKind::MonotonicClock => 3,
+        HostPortKind::Decimal => 4,
+        HostPortKind::Crypto => 5,
+        HostPortKind::Auth => 6,
+    }
+}
+
+fn port_kind_from_u8(tag: u8) -> Option<HostPortKind> {
+    match tag {
+        0 => Some(HostPortKind::Http),
+        1 => Some(HostPortKind::Db),
+        2 => Some(HostPortKind::EventBus),
+        3 => Some(HostPortKind::MonotonicClock),
+        4 => Some(HostPortKind::Decimal),
+        5 => Some(HostPortKind::Crypto),
+        6 => Some(HostPortKind::Auth),
+        _ => None,
+    }
+}
+
+/// Encodes a single `RecordedPortFrame` (including `prio`, `node`, and chained BLAKE3 digest)
+/// into canonical `GFTREC01` binary wire bytes.
+pub fn encode_binary_frame(
+    frame: &RecordedPortFrame,
+    prev_blake3: &[u8; 32],
+) -> EncodedBinaryFrame {
+    let mut body = Vec::new();
+    body.extend_from_slice(&frame.seq.to_be_bytes());
+    body.extend_from_slice(&frame.logical_clock.to_be_bytes());
+    body.push(frame.prio);
+    body.extend_from_slice(&frame.node.to_be_bytes());
+    body.push(port_kind_to_u8(frame.port));
+    body.push(match frame.direction {
+        PortDirection::Inbound => 0,
+        PortDirection::Outbound => 1,
+    });
+    encode_bin_str(&mut body, &frame.operation);
+    encode_bin_str(&mut body, &frame.correlation_id);
+    body.extend_from_slice(&(frame.payload.len() as u32).to_be_bytes());
+    for (k, v) in &frame.payload {
+        encode_bin_str(&mut body, k);
+        encode_bin_str(&mut body, v);
+    }
+    match &frame.outcome {
+        PortOutcome::Ok => body.push(0),
+        PortOutcome::Err { code, message } => {
+            body.push(1);
+            encode_bin_str(&mut body, code);
+            encode_bin_str(&mut body, message);
+        }
+        PortOutcome::Fault(fault) => {
+            body.push(2);
+            match fault {
+                PortFaultKind::Timeout => body.push(0),
+                PortFaultKind::Disconnect => body.push(1),
+                PortFaultKind::OutOfOrder {
+                    expected_seq,
+                    observed_seq,
+                } => {
+                    body.push(2);
+                    body.extend_from_slice(&expected_seq.to_be_bytes());
+                    body.extend_from_slice(&observed_seq.to_be_bytes());
+                }
+                PortFaultKind::HostPanic => body.push(3),
+                PortFaultKind::CorruptPayload => body.push(4),
+            }
+        }
+    }
+    body.extend_from_slice(&frame.redacted_field_count.to_be_bytes());
+    encode_bin_str(&mut body, &frame.prev_chain_sha256);
+    encode_bin_str(&mut body, &frame.frame_sha256);
+    body.extend_from_slice(&frame.frame_fnv1a.to_be_bytes());
+
+    let mut hasher = blake3::Hasher::new_derive_key("gift.gftrec01.frame.v1");
+    hasher.update(prev_blake3);
+    hasher.update(&body);
+    let frame_blake3 = *hasher.finalize().as_bytes();
+
+    body.extend_from_slice(&frame_blake3);
+    EncodedBinaryFrame {
+        wire_bytes: body,
+        frame_blake3,
+    }
+}
+
+/// Decodes a single standalone `GFTREC01` binary frame and verifies its chained BLAKE3 digest.
+pub fn decode_binary_frame(
+    bytes: &[u8],
+    prev_blake3: &[u8; 32],
+) -> Result<DecodedBinaryFrame, ReplayError> {
+    let mut reader = BinaryReader::new(bytes);
+    let decoded = decode_binary_frame_from_reader(&mut reader, prev_blake3)?;
+    if !reader.is_eof() {
+        return Err(ReplayError::BinaryDecodeError {
+            offset: reader.pos,
+            message: "unexpected trailing bytes after binary frame".to_string(),
+        });
+    }
+    Ok(decoded)
+}
+
+struct BinaryReader<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> BinaryReader<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self { bytes, pos: 0 }
+    }
+
+    fn is_eof(&self) -> bool {
+        self.pos >= self.bytes.len()
+    }
+
+    fn read_slice(&mut self, len: usize) -> Result<&'a [u8], ReplayError> {
+        let end = self
+            .pos
+            .checked_add(len)
+            .ok_or_else(|| ReplayError::BinaryDecodeError {
+                offset: self.pos,
+                message: "binary reader offset overflow".to_string(),
+            })?;
+        let slice = self
+            .bytes
+            .get(self.pos..end)
+            .ok_or_else(|| ReplayError::BinaryDecodeError {
+                offset: self.pos,
+                message: format!("unexpected EOF reading {len} bytes"),
+            })?;
+        self.pos = end;
+        Ok(slice)
+    }
+
+    fn read_exact_array<const N: usize>(&mut self) -> Result<[u8; N], ReplayError> {
+        let slice = self.read_slice(N)?;
+        let mut out = [0u8; N];
+        out.copy_from_slice(slice);
+        Ok(out)
+    }
+
+    fn read_u8(&mut self) -> Result<u8, ReplayError> {
+        Ok(self.read_exact_array::<1>()?[0])
+    }
+
+    fn read_u16(&mut self) -> Result<u16, ReplayError> {
+        Ok(u16::from_be_bytes(self.read_exact_array::<2>()?))
+    }
+
+    fn read_u32(&mut self) -> Result<u32, ReplayError> {
+        Ok(u32::from_be_bytes(self.read_exact_array::<4>()?))
+    }
+
+    fn read_u64(&mut self) -> Result<u64, ReplayError> {
+        Ok(u64::from_be_bytes(self.read_exact_array::<8>()?))
+    }
+
+    fn read_str(&mut self) -> Result<String, ReplayError> {
+        let len = self.read_u32()? as usize;
+        let start = self.pos;
+        let raw = self.read_slice(len)?;
+        std::str::from_utf8(raw)
+            .map(str::to_owned)
+            .map_err(|_| ReplayError::BinaryDecodeError {
+                offset: start,
+                message: "invalid UTF-8 string in binary frame".to_string(),
+            })
+    }
+}
+
+fn decode_binary_frame_from_reader(
+    reader: &mut BinaryReader<'_>,
+    prev_blake3: &[u8; 32],
+) -> Result<DecodedBinaryFrame, ReplayError> {
+    let body_start = reader.pos;
+    let seq = reader.read_u64()?;
+    let logical_clock = reader.read_u64()?;
+    let prio = reader.read_u8()?;
+    let node = reader.read_u16()?;
+    let port_tag = reader.read_u8()?;
+    let port = port_kind_from_u8(port_tag).ok_or_else(|| ReplayError::BinaryDecodeError {
+        offset: reader.pos.saturating_sub(1),
+        message: format!("unknown HostPortKind tag {port_tag}"),
+    })?;
+    let dir_tag = reader.read_u8()?;
+    let direction = match dir_tag {
+        0 => PortDirection::Inbound,
+        1 => PortDirection::Outbound,
+        other => {
+            return Err(ReplayError::BinaryDecodeError {
+                offset: reader.pos.saturating_sub(1),
+                message: format!("unknown PortDirection tag {other}"),
+            });
+        }
+    };
+    let operation = reader.read_str()?;
+    let correlation_id = reader.read_str()?;
+    let payload_len = reader.read_u32()? as usize;
+    let mut payload = BTreeMap::new();
+    for _ in 0..payload_len {
+        let k = reader.read_str()?;
+        let v = reader.read_str()?;
+        payload.insert(k, v);
+    }
+    let outcome_tag = reader.read_u8()?;
+    let outcome = match outcome_tag {
+        0 => PortOutcome::Ok,
+        1 => {
+            let code = reader.read_str()?;
+            let message = reader.read_str()?;
+            PortOutcome::Err { code, message }
+        }
+        2 => {
+            let fault_tag = reader.read_u8()?;
+            let fault = match fault_tag {
+                0 => PortFaultKind::Timeout,
+                1 => PortFaultKind::Disconnect,
+                2 => {
+                    let expected_seq = reader.read_u64()?;
+                    let observed_seq = reader.read_u64()?;
+                    PortFaultKind::OutOfOrder {
+                        expected_seq,
+                        observed_seq,
+                    }
+                }
+                3 => PortFaultKind::HostPanic,
+                4 => PortFaultKind::CorruptPayload,
+                other => {
+                    return Err(ReplayError::BinaryDecodeError {
+                        offset: reader.pos.saturating_sub(1),
+                        message: format!("unknown PortFaultKind tag {other}"),
+                    });
+                }
+            };
+            PortOutcome::Fault(fault)
+        }
+        other => {
+            return Err(ReplayError::BinaryDecodeError {
+                offset: reader.pos.saturating_sub(1),
+                message: format!("unknown PortOutcome tag {other}"),
+            });
+        }
+    };
+    let redacted_field_count = reader.read_u64()?;
+    let prev_chain_sha256 = reader.read_str()?;
+    let frame_sha256 = reader.read_str()?;
+    let frame_fnv1a = reader.read_u64()?;
+    let body_end = reader.pos;
+
+    let frame_body = reader
+        .bytes
+        .get(body_start..body_end)
+        .ok_or_else(|| ReplayError::BinaryDecodeError {
+            offset: body_start,
+            message: "invalid frame body slice".to_string(),
+        })?;
+    let frame_blake3 = reader.read_exact_array::<32>()?;
+
+    let mut hasher = blake3::Hasher::new_derive_key("gift.gftrec01.frame.v1");
+    hasher.update(prev_blake3);
+    hasher.update(frame_body);
+    let expected_blake3 = *hasher.finalize().as_bytes();
+    if frame_blake3 != expected_blake3 {
+        return Err(ReplayError::Blake3DigestMismatch {
+            expected: bytes_to_hex(&expected_blake3),
+            found: bytes_to_hex(&frame_blake3),
+        });
+    }
+
+    Ok(DecodedBinaryFrame {
+        frame: RecordedPortFrame {
+            seq,
+            logical_clock,
+            prio,
+            node,
+            port,
+            operation,
+            direction,
+            correlation_id,
+            payload,
+            outcome,
+            redacted_field_count,
+            prev_chain_sha256,
+            frame_sha256,
+            frame_fnv1a,
+        },
+        frame_blake3,
+    })
 }
 
 // ============================================================================
 // 4. GftRec01Recorder — Redacting Zone C Flight Recorder
 // ============================================================================
+
+/// Input parameters for [`GftRec01Recorder::record_port_event`].
+#[derive(Debug, Clone)]
+pub struct PortEventInput<'a> {
+    pub logical_clock: u64,
+    pub prio: u8,
+    pub node: u16,
+    pub port: HostPortKind,
+    pub operation: String,
+    pub direction: PortDirection,
+    pub correlation_id: String,
+    pub payload: &'a BTreeMap<String, String>,
+    pub outcome: PortOutcome,
+}
 
 /// Production Zone C flight recorder that captures inbound/outbound port events,
 /// enforces monotonic logical clocks, scrubs secrets to `"[REDACTED]"`, and
@@ -868,15 +1381,17 @@ impl GftRec01Recorder {
         payload: &BTreeMap<String, String>,
         outcome: PortOutcome,
     ) -> &RecordedPortFrame {
-        self.record_port_event(
+        self.record_port_event(PortEventInput {
             logical_clock,
+            prio: 0,
+            node: 0,
             port,
-            operation,
-            PortDirection::Inbound,
-            correlation_id,
+            operation: operation.into(),
+            direction: PortDirection::Inbound,
+            correlation_id: correlation_id.into(),
             payload,
             outcome,
-        )
+        })
     }
 
     /// Records a Zone C outbound port event (e.g., HTTP request, DB query,
@@ -890,71 +1405,66 @@ impl GftRec01Recorder {
         payload: &BTreeMap<String, String>,
         outcome: PortOutcome,
     ) -> &RecordedPortFrame {
-        self.record_port_event(
+        self.record_port_event(PortEventInput {
             logical_clock,
+            prio: 0,
+            node: 0,
             port,
-            operation,
-            PortDirection::Outbound,
-            correlation_id,
+            operation: operation.into(),
+            direction: PortDirection::Outbound,
+            correlation_id: correlation_id.into(),
             payload,
             outcome,
-        )
+        })
     }
 
     /// Records a Zone C port event, clamping `logical_clock` so frames remain
     /// monotonically non-decreasing, scrubbing all sensitive payload keys and
     /// inline credential fragments, and extending the chained SHA-256/FNV-1a digest.
-    #[allow(clippy::too_many_arguments)]
-    pub fn record_port_event(
-        &mut self,
-        logical_clock: u64,
-        port: HostPortKind,
-        operation: impl Into<String>,
-        direction: PortDirection,
-        correlation_id: impl Into<String>,
-        payload: &BTreeMap<String, String>,
-        outcome: PortOutcome,
-    ) -> &RecordedPortFrame {
-        let monotonic_clock = if logical_clock < self.last_logical_clock {
+    pub fn record_port_event(&mut self, input: PortEventInput<'_>) -> &RecordedPortFrame {
+        let monotonic_clock = if input.logical_clock < self.last_logical_clock {
             self.last_logical_clock
         } else {
-            logical_clock
+            input.logical_clock
         };
         self.last_logical_clock = monotonic_clock;
 
         let seq = self.trace.frames.len() as u64;
-        let operation = operation.into();
-        let correlation_id = correlation_id.into();
-
-        let (scrubbed_payload, payload_hits) = self.trace.redaction_policy.scrub_payload(payload);
-        let (scrubbed_outcome, outcome_hits) = self.trace.redaction_policy.scrub_outcome(outcome);
+        let (scrubbed_payload, payload_hits) =
+            self.trace.redaction_policy.scrub_payload(input.payload);
+        let (scrubbed_outcome, outcome_hits) =
+            self.trace.redaction_policy.scrub_outcome(input.outcome);
         let redacted_field_count = payload_hits.saturating_add(outcome_hits);
         self.total_redactions = self.total_redactions.saturating_add(redacted_field_count);
 
         let prev_chain_sha256 = self.trace.chain_sha256.clone();
         let prev_fnv1a = self.trace.chain_fnv1a;
 
-        let (frame_sha256, frame_fnv1a) = compute_frame_digests(
-            &prev_chain_sha256,
+        let (frame_sha256, frame_fnv1a) = compute_frame_digests(&FrameDigestInput {
+            prev_sha256: &prev_chain_sha256,
             prev_fnv1a,
             seq,
-            monotonic_clock,
-            port,
-            &operation,
-            direction,
-            &correlation_id,
-            &scrubbed_payload,
-            &scrubbed_outcome,
+            logical_clock: monotonic_clock,
+            prio: input.prio,
+            node: input.node,
+            port: input.port,
+            operation: &input.operation,
+            direction: input.direction,
+            correlation_id: &input.correlation_id,
+            payload: &scrubbed_payload,
+            outcome: &scrubbed_outcome,
             redacted_field_count,
-        );
+        });
 
         let frame = RecordedPortFrame {
             seq,
             logical_clock: monotonic_clock,
-            port,
-            operation,
-            direction,
-            correlation_id,
+            prio: input.prio,
+            node: input.node,
+            port: input.port,
+            operation: input.operation,
+            direction: input.direction,
+            correlation_id: input.correlation_id,
             payload: scrubbed_payload,
             outcome: scrubbed_outcome,
             redacted_field_count,
@@ -967,8 +1477,10 @@ impl GftRec01Recorder {
         self.trace.chain_fnv1a = frame_fnv1a;
         self.trace.frames.push(frame);
 
-        let last_idx = self.trace.frames.len() - 1;
-        &self.trace.frames[last_idx]
+        match self.trace.frames.last() {
+            Some(last) => last,
+            None => unreachable!("pushed frame must exist"),
+        }
     }
 
     /// Returns a read-only reference to the accumulated `GftRec01Trace`.
@@ -1169,6 +1681,7 @@ impl ReplayStateSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TimeTravelReplayer {
     trace: GftRec01Trace,
+    initial_snapshot: ReplayStateSnapshot,
     snapshots: Vec<ReplayStateSnapshot>,
     cursor: usize,
 }
@@ -1180,7 +1693,8 @@ impl TimeTravelReplayer {
         trace.verify_chain_integrity()?;
 
         let mut snapshots = Vec::with_capacity(trace.frames.len() + 1);
-        let mut state = ReplayStateSnapshot::initial(trace.seed);
+        let initial_snapshot = ReplayStateSnapshot::initial(trace.seed);
+        let mut state = initial_snapshot.clone();
         snapshots.push(state.clone());
 
         for frame in &trace.frames {
@@ -1190,6 +1704,7 @@ impl TimeTravelReplayer {
 
         Ok(Self {
             trace,
+            initial_snapshot,
             snapshots,
             cursor: 0,
         })
@@ -1198,22 +1713,18 @@ impl TimeTravelReplayer {
     /// Advances replay by one frame and returns the newly applied frame, or
     /// `None` if already at the end of the trace.
     pub fn step_forward(&mut self) -> Option<&RecordedPortFrame> {
-        if self.cursor >= self.trace.frames.len() {
-            return None;
-        }
-        let idx = self.cursor;
+        let frame = self.trace.frames.get(self.cursor)?;
         self.cursor += 1;
-        Some(&self.trace.frames[idx])
+        Some(frame)
     }
 
     /// Rewinds replay by one frame, restoring the exact bit-identical state
     /// prior to that frame, and returns the rewound frame (or `None` at `cursor == 0`).
     pub fn step_backward(&mut self) -> Option<&RecordedPortFrame> {
-        if self.cursor == 0 {
-            return None;
-        }
-        self.cursor -= 1;
-        Some(&self.trace.frames[self.cursor])
+        let prev = self.cursor.checked_sub(1)?;
+        let frame = self.trace.frames.get(prev)?;
+        self.cursor = prev;
+        Some(frame)
     }
 
     /// Seeks directly (forward or backward) so that frame `seq` is the most
@@ -1229,8 +1740,16 @@ impl TimeTravelReplayer {
                 });
             }
         };
-        self.cursor = target_idx + 1;
-        Ok(&self.snapshots[self.cursor])
+        let target_cursor = target_idx + 1;
+        let snap = self
+            .snapshots
+            .get(target_cursor)
+            .ok_or(ReplayError::SequenceOutOfBounds {
+                requested: seq,
+                total_frames: total,
+            })?;
+        self.cursor = target_cursor;
+        Ok(snap)
     }
 
     /// Resets replay cursor back to the initial pre-frame state (`cursor == 0`).
@@ -1243,10 +1762,8 @@ impl TimeTravelReplayer {
     /// is encountered, pausing at that frame and returning its `ReplayedFault`.
     /// Returns `None` if the end of the trace is reached without hitting a fault.
     pub fn run_until_fault(&mut self) -> Option<ReplayedFault> {
-        while self.cursor < self.trace.frames.len() {
-            let idx = self.cursor;
+        while let Some(frame) = self.trace.frames.get(self.cursor) {
             self.cursor += 1;
-            let frame = &self.trace.frames[idx];
             if let Some(fault_kind) = frame.outcome.fault_kind() {
                 return Some(ReplayedFault {
                     seq: frame.seq,
@@ -1263,7 +1780,9 @@ impl TimeTravelReplayer {
 
     /// Returns the deterministic state snapshot at the current cursor.
     pub fn current_state(&self) -> &ReplayStateSnapshot {
-        &self.snapshots[self.cursor]
+        self.snapshots
+            .get(self.cursor)
+            .unwrap_or(&self.initial_snapshot)
     }
 
     /// Returns the current cursor (`0..=total_frames()`).
@@ -1286,7 +1805,7 @@ impl TimeTravelReplayer {
     pub fn recompute_state_from_scratch(&self, target_cursor: usize) -> ReplayStateSnapshot {
         let limit = target_cursor.min(self.trace.frames.len());
         let mut state = ReplayStateSnapshot::initial(self.trace.seed);
-        for frame in &self.trace.frames[..limit] {
+        for frame in self.trace.frames.iter().take(limit) {
             state = state.apply_frame(self.trace.seed, frame);
         }
         state
@@ -1445,6 +1964,8 @@ fn trace_to_json_value(trace: &GftRec01Trace) -> JsonValue {
             "logical_clock".to_string(),
             JsonValue::U64(frame.logical_clock),
         );
+        frame_obj.insert("node".to_string(), JsonValue::U64(u64::from(frame.node)));
+        frame_obj.insert("prio".to_string(), JsonValue::U64(u64::from(frame.prio)));
         frame_obj.insert(
             "operation".to_string(),
             JsonValue::Str(frame.operation.clone()),
@@ -1543,7 +2064,11 @@ impl<'a> JsonParser<'a> {
     }
 
     fn expect_literal(&mut self, lit: &[u8], val: JsonValue) -> Result<JsonValue, ReplayError> {
-        if self.bytes.get(self.pos..self.pos + lit.len()) == Some(lit) {
+        if self
+            .bytes
+            .get(self.pos..)
+            .is_some_and(|rest| rest.starts_with(lit))
+        {
             self.pos += lit.len();
             Ok(val)
         } else {
@@ -1633,7 +2158,11 @@ impl<'a> JsonParser<'a> {
                     }
                 }
                 _ => {
-                    let rest = std::str::from_utf8(&self.bytes[self.pos..])
+                    let slice = self
+                        .bytes
+                        .get(self.pos..)
+                        .ok_or_else(|| self.err("unexpected end of JSON string"))?;
+                    let rest = std::str::from_utf8(slice)
                         .map_err(|_| self.err("invalid UTF-8 in JSON string"))?;
                     let Some(ch) = rest.chars().next() else {
                         return Err(self.err("unexpected end of JSON string"));
@@ -1839,6 +2368,16 @@ fn trace_from_json_value(val: &JsonValue) -> Result<GftRec01Trace, ReplayError> 
         let fobj = expect_obj(item, "frames[]")?;
         let seq = expect_u64(get_field(fobj, "seq")?, "frame.seq")?;
         let logical_clock = expect_u64(get_field(fobj, "logical_clock")?, "frame.logical_clock")?;
+        let prio = match fobj.get("prio") {
+            Some(v) => u8::try_from(expect_u64(v, "frame.prio")?)
+                .map_err(|_| json_err("frame.prio exceeds u8"))?,
+            None => 0,
+        };
+        let node = match fobj.get("node") {
+            Some(v) => u16::try_from(expect_u64(v, "frame.node")?)
+                .map_err(|_| json_err("frame.node exceeds u16"))?,
+            None => 0,
+        };
         let port_str = expect_str(get_field(fobj, "port")?, "frame.port")?;
         let port = decode_port_kind(port_str)
             .ok_or_else(|| json_err(format!("unknown HostPortKind '{port_str}'")))?;
@@ -1875,6 +2414,8 @@ fn trace_from_json_value(val: &JsonValue) -> Result<GftRec01Trace, ReplayError> 
         frames.push(RecordedPortFrame {
             seq,
             logical_clock,
+            prio,
+            node,
             port,
             operation,
             direction,
@@ -2275,5 +2816,71 @@ mod tests {
         assert_eq!(trace.frames[0].logical_clock, 50);
         assert_eq!(trace.frames[1].logical_clock, 50);
         assert!(trace.verify_chain_integrity().is_ok());
+    }
+
+    #[test]
+    fn binary_frame_codec_roundtrip_preserves_prio_node_and_detects_blake3_tampering() {
+        let mut recorder = GftRec01Recorder::new(0x55AA_1234);
+        let payload = sample_payload(&[("order_id", "ord-99"), ("token", "secret-val")]);
+        recorder.record_port_event(PortEventInput {
+            logical_clock: 100,
+            prio: 3,
+            node: 7,
+            port: HostPortKind::Http,
+            operation: "POST /v1/settle".to_string(),
+            direction: PortDirection::Outbound,
+            correlation_id: "corr-bin-1".to_string(),
+            payload: &payload,
+            outcome: PortOutcome::Ok,
+        });
+        recorder.record_port_event(PortEventInput {
+            logical_clock: 120,
+            prio: 1,
+            node: 12,
+            port: HostPortKind::EventBus,
+            operation: "events.consume".to_string(),
+            direction: PortDirection::Inbound,
+            correlation_id: "corr-bin-1".to_string(),
+            payload: &sample_payload(&[("partition", "2")]),
+            outcome: PortOutcome::Fault(PortFaultKind::OutOfOrder {
+                expected_seq: 10,
+                observed_seq: 11,
+            }),
+        });
+
+        let trace = recorder.into_trace();
+        let bin = trace.to_binary_bytes();
+        assert_eq!(&bin[..8], &GFTREC01_BINARY_MAGIC);
+
+        let decoded = GftRec01Trace::from_binary_bytes_verified(&bin)
+            .expect("binary GFTREC01 round-trip must succeed");
+        assert_eq!(decoded, trace);
+        assert_eq!(decoded.frames[0].prio, 3);
+        assert_eq!(decoded.frames[0].node, 7);
+        assert_eq!(decoded.frames[1].prio, 1);
+        assert_eq!(decoded.frames[1].node, 12);
+
+        // Standalone binary frame round-trip
+        let prev = [0xABu8; 32];
+        let enc_frame = encode_binary_frame(&trace.frames[0], &prev);
+        let dec_frame = decode_binary_frame(&enc_frame.wire_bytes, &prev)
+            .expect("standalone frame decode must succeed");
+        assert_eq!(dec_frame.frame, trace.frames[0]);
+        assert_eq!(dec_frame.frame_blake3, enc_frame.frame_blake3);
+
+        // Tamper with a byte -> BLAKE3 mismatch
+        let mut tampered = bin.clone();
+        let mid = tampered.len() / 2;
+        tampered[mid] ^= 0xFF;
+        assert!(matches!(
+            GftRec01Trace::from_binary_bytes(&tampered),
+            Err(ReplayError::Blake3DigestMismatch { .. })
+        ));
+
+        // Truncated input -> clean BinaryDecodeError (never panics)
+        assert!(matches!(
+            GftRec01Trace::from_binary_bytes(&bin[..16]),
+            Err(ReplayError::BinaryDecodeError { .. })
+        ));
     }
 }

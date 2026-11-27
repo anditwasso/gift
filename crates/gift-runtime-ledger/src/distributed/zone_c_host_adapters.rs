@@ -203,12 +203,25 @@ where
 /// Mandatory taint wrapper for external data leaves entering Zone B from Zone C.
 ///
 /// The inner `payload` field is private so callers cannot bypass `verify_ingress`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Intentionally omits `Serialize` and uses a redacted `Debug` implementation so
+/// untrusted/sensitive payloads cannot leak before passing `verify_ingress`.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct IngressTainted<T> {
     payload: T,
     source_port: HostPortKind,
     origin_tag: String,
     received_at_ns: i128,
+}
+
+impl<T> fmt::Debug for IngressTainted<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IngressTainted")
+            .field("payload", &"[REDACTED_TAINTED_PAYLOAD]")
+            .field("source_port", &self.source_port)
+            .field("origin_tag", &self.origin_tag)
+            .field("received_at_ns", &self.received_at_ns)
+            .finish()
+    }
 }
 
 impl<T> IngressTainted<T> {
@@ -241,7 +254,8 @@ impl<T> IngressTainted<T> {
 }
 
 /// Sealed post-verification wrapper produced exclusively by `verify_ingress`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Intentionally omits `Deserialize` so callers cannot forge verified ingress values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct VerifiedIngress<T> {
     value: T,
     policy_id: String,
@@ -1571,7 +1585,62 @@ impl SimHostAdapter {
     }
 }
 
+fn is_blocked_ipv4(ip: std::net::Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast()
+        || octets[0] == 0
+        || (octets[0] == 100 && (octets[1] & 0b1100_0000) == 64)
+}
+
+fn is_blocked_ipv6(ip: std::net::Ipv6Addr) -> bool {
+    if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
+        return true;
+    }
+    let seg0 = ip.segments()[0];
+    // Unique local (fc00::/7) and link-local (fe80::/10)
+    if (seg0 & 0xfe00) == 0xfc00 || (seg0 & 0xffc0) == 0xfe80 {
+        return true;
+    }
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return is_blocked_ipv4(v4);
+    }
+    if let Some(v4) = ip.to_ipv4() {
+        return is_blocked_ipv4(v4);
+    }
+    false
+}
+
+fn is_numeric_label(label: &str) -> bool {
+    if label.is_empty() {
+        return false;
+    }
+    if let Some(hex) = label.strip_prefix("0x") {
+        !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    } else {
+        label.bytes().all(|b| b.is_ascii_digit())
+    }
+}
+
+fn is_obfuscated_ip_host(host: &str) -> bool {
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.is_empty() || parts.len() > 4 {
+        return false;
+    }
+    // Any single-integer or multi-part all-numeric/octal/hex IPv4 literal
+    // that failed strict decimal `Ipv4Addr` parsing (e.g. `2130706433`,
+    // `0x7f000001`, `0177.0.0.1`, `017700000001`, `127.1`) is blocked.
+    parts.iter().all(|part| is_numeric_label(part))
+}
+
 fn is_ssrf_blocked_url(url: &str) -> bool {
+    if url.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace()) {
+        return true;
+    }
     let lower = url.to_ascii_lowercase();
     let after_scheme = if let Some(rest) = lower.strip_prefix("https://") {
         rest
@@ -1580,16 +1649,67 @@ fn is_ssrf_blocked_url(url: &str) -> bool {
     } else {
         return true;
     };
-    let host_port = after_scheme.split('/').next().unwrap_or("");
-    let host = host_port.split(':').next().unwrap_or("");
-    host.is_empty()
-        || host == "localhost"
-        || host == "127.0.0.1"
-        || host == "0.0.0.0"
-        || host == "169.254.169.254"
-        || host.starts_with("10.")
-        || host.starts_with("192.168.")
-        || host.starts_with("[::1]")
+    let authority = after_scheme
+        .split(['/', '?', '#', '\\'])
+        .next()
+        .unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return true;
+    }
+
+    if authority.starts_with('[') {
+        let Some(close_idx) = authority.find(']') else {
+            return true;
+        };
+        let ipv6_str = &authority[1..close_idx];
+        let rest = &authority[close_idx + 1..];
+        if !rest.is_empty() {
+            match rest.strip_prefix(':') {
+                Some(port_str) if !port_str.is_empty() && port_str.parse::<u16>().is_ok() => {}
+                _ => return true,
+            }
+        }
+        if ipv6_str.is_empty() || ipv6_str.contains('%') {
+            return true;
+        }
+        return match ipv6_str.parse::<std::net::Ipv6Addr>() {
+            Ok(v6) => is_blocked_ipv6(v6),
+            Err(_) => true,
+        };
+    }
+
+    if authority.contains('[') || authority.contains(']') {
+        return true;
+    }
+
+    let host = match authority.rsplit_once(':') {
+        Some((h, port_str)) => {
+            if h.contains(':') || port_str.is_empty() || port_str.parse::<u16>().is_err() {
+                return true;
+            }
+            h
+        }
+        None => authority,
+    };
+
+    let host_clean = host.trim_end_matches('.');
+    if host_clean.is_empty()
+        || host_clean == "localhost"
+        || host_clean.ends_with(".localhost")
+        || host_clean == "localhost.localdomain"
+    {
+        return true;
+    }
+
+    if let Ok(v4) = host_clean.parse::<std::net::Ipv4Addr>() {
+        return is_blocked_ipv4(v4);
+    }
+
+    if is_obfuscated_ip_host(host_clean) {
+        return true;
+    }
+
+    false
 }
 
 impl HttpHostPort for SimHostAdapter {
@@ -1634,7 +1754,12 @@ impl HttpHostPort for SimHostAdapter {
         };
 
         if inject_panic {
+            #[cfg(test)]
             panic!("sim_http_injected_panic");
+            #[cfg(not(test))]
+            return Err(HttpPortError::TransportFailure(
+                "sim_http_injected_fault".to_string(),
+            ));
         }
         result
     }
@@ -1657,7 +1782,12 @@ impl DbHostPort for SimHostAdapter {
             }
         };
         if inject_panic {
+            #[cfg(test)]
             panic!("sim_db_begin_tx_injected_panic");
+            #[cfg(not(test))]
+            return Err(DbPortError::ConnectionFailed(
+                "sim_db_begin_tx_injected_fault".to_string(),
+            ));
         }
         Ok(token)
     }
@@ -1778,7 +1908,12 @@ impl DbHostPort for SimHostAdapter {
         };
 
         if inject_panic {
+            #[cfg(test)]
             panic!("sim_db_query_injected_panic");
+            #[cfg(not(test))]
+            return Err(DbPortError::ConnectionFailed(
+                "sim_db_query_injected_fault".to_string(),
+            ));
         }
         result
     }
@@ -1868,7 +2003,12 @@ impl EventBusHostPort for SimHostAdapter {
         };
 
         if inject_panic {
+            #[cfg(test)]
             panic!("sim_events_publish_injected_panic");
+            #[cfg(not(test))]
+            return Err(EventBusPortError::BrokerUnavailable(
+                "sim_events_publish_injected_fault".to_string(),
+            ));
         }
         result
     }
@@ -2136,13 +2276,13 @@ impl CryptoHostPort for SimHostAdapter {
                 }
             }
             HashAlgorithm::Blake3 => {
-                const TAG: &[u8] = b"GIFT-BLAKE3-SIM-V1:";
-                let mut buf = Vec::with_capacity(TAG.len() + 8 + domain.len() + data.len());
-                buf.extend_from_slice(TAG);
-                buf.extend_from_slice(&(domain.len() as u64).to_be_bytes());
-                buf.extend_from_slice(domain.as_bytes());
-                buf.extend_from_slice(data);
-                sha256_bytes(&buf)
+                let mut hasher = if domain.is_empty() {
+                    blake3::Hasher::new()
+                } else {
+                    blake3::Hasher::new_derive_key(domain)
+                };
+                hasher.update(data);
+                *hasher.finalize().as_bytes()
             }
         };
         Ok(CryptoDigest { algorithm, bytes })
@@ -2157,30 +2297,47 @@ impl CryptoHostPort for SimHostAdapter {
         if key.is_empty() {
             return Err(CryptoPortError::EmptyKey);
         }
-        let mut block_key = [0u8; 64];
-        if key.len() > 64 {
-            let hashed_key = self.hash(algorithm, "", key)?;
-            block_key[..32].copy_from_slice(&hashed_key.bytes);
-        } else {
-            block_key[..key.len()].copy_from_slice(key);
-        }
+        let bytes = match algorithm {
+            HashAlgorithm::Blake3 => {
+                let key_32: [u8; 32] = if key.len() == 32 {
+                    let mut exact = [0u8; 32];
+                    exact.copy_from_slice(key);
+                    exact
+                } else {
+                    *blake3::hash(key).as_bytes()
+                };
+                let mut hasher = blake3::Hasher::new_keyed(&key_32);
+                hasher.update(data);
+                *hasher.finalize().as_bytes()
+            }
+            HashAlgorithm::Sha256 => {
+                let mut block_key = [0u8; 64];
+                if key.len() > 64 {
+                    let hashed = sha256_bytes(key);
+                    block_key[..32].copy_from_slice(&hashed);
+                } else {
+                    block_key[..key.len()].copy_from_slice(key);
+                }
 
-        let mut ipad = [0x36u8; 64];
-        let mut opad = [0x5cu8; 64];
-        for i in 0..64 {
-            ipad[i] ^= block_key[i];
-            opad[i] ^= block_key[i];
-        }
+                let mut ipad = [0x36u8; 64];
+                let mut opad = [0x5cu8; 64];
+                for i in 0..64 {
+                    ipad[i] ^= block_key[i];
+                    opad[i] ^= block_key[i];
+                }
 
-        let mut inner_buf = Vec::with_capacity(64 + data.len());
-        inner_buf.extend_from_slice(&ipad);
-        inner_buf.extend_from_slice(data);
-        let inner_digest = self.hash(algorithm, "", &inner_buf)?;
+                let mut inner_buf = Vec::with_capacity(64 + data.len());
+                inner_buf.extend_from_slice(&ipad);
+                inner_buf.extend_from_slice(data);
+                let inner_digest = sha256_bytes(&inner_buf);
 
-        let mut outer_buf = Vec::with_capacity(64 + 32);
-        outer_buf.extend_from_slice(&opad);
-        outer_buf.extend_from_slice(&inner_digest.bytes);
-        self.hash(algorithm, "", &outer_buf)
+                let mut outer_buf = Vec::with_capacity(64 + 32);
+                outer_buf.extend_from_slice(&opad);
+                outer_buf.extend_from_slice(&inner_digest);
+                sha256_bytes(&outer_buf)
+            }
+        };
+        Ok(CryptoDigest { algorithm, bytes })
     }
 
     fn constant_time_eq(&self, lhs: &[u8], rhs: &[u8]) -> bool {
@@ -3635,7 +3792,7 @@ pub mod sota_production_adapters {
     #[cfg(test)]
     mod sota_tests {
         use super::*;
-        use crate::distributed::zone_c_host_adapters::verify_ingress;
+        use super::super::verify_ingress;
 
         #[test]
         fn test_jiff_clock_and_firewall_taint() {
@@ -4204,5 +4361,78 @@ mod tests {
         );
         assert!(report_a.telemetry.contained_panics > 0);
         assert!(report_a.telemetry.typed_err_calls > 0);
+    }
+
+    #[test]
+    fn test_ingress_tainted_debug_redacts_raw_payload() {
+        let tainted = IngressTainted::new(
+            "TOP_SECRET_BEARER_TOKEN_XYZ".to_string(),
+            HostPortKind::Auth,
+            "jwt:issuer",
+            12345,
+        );
+        let dbg_out = format!("{tainted:?}");
+        assert!(dbg_out.contains("[REDACTED_TAINTED_PAYLOAD]"));
+        assert!(!dbg_out.contains("TOP_SECRET_BEARER_TOKEN_XYZ"));
+    }
+
+    #[test]
+    fn test_ssrf_filter_blocks_ipv6_mapped_private_userinfo_and_obfuscated_ips() {
+        for blocked in [
+            "https://[::1]/admin",
+            "https://[::1]:8443/admin",
+            "https://[::ffff:127.0.0.1]/admin",
+            "https://[::ffff:7f00:1]:8080/admin",
+            "https://127.0.0.2/internal",
+            "https://10.0.0.1/internal",
+            "https://172.16.0.1/internal",
+            "https://172.31.255.254/internal",
+            "https://192.168.1.1/internal",
+            "https://169.254.169.254/latest/meta-data",
+            "https://user@api.example.com/hook",
+            "https://2130706433/",
+            "https://0177.0.0.1/",
+            "https://0x7f000001/",
+            "https://127.1/",
+        ] {
+            assert!(
+                is_ssrf_blocked_url(blocked),
+                "expected SSRF filter to block '{blocked}'"
+            );
+        }
+
+        for allowed in [
+            "https://api.gift.dev/ping",
+            "https://api.gift.dev:443/ping",
+            "https://93.184.216.34/resource",
+            "https://172.32.0.1/public",
+        ] {
+            assert!(
+                !is_ssrf_blocked_url(allowed),
+                "expected SSRF filter to allow '{allowed}'"
+            );
+        }
+    }
+
+    #[test]
+    fn test_sim_crypto_blake3_matches_real_blake3_crate() {
+        let sim = SimHostAdapter::new(1, SimFaultConfig::default());
+        let plain = sim.hash(HashAlgorithm::Blake3, "", b"abc").expect("blake3");
+        assert_eq!(plain.bytes, *blake3::hash(b"abc").as_bytes());
+
+        let derived = sim
+            .hash(HashAlgorithm::Blake3, "gift.v1", b"abc")
+            .expect("blake3 derive");
+        let mut expected_der = blake3::Hasher::new_derive_key("gift.v1");
+        expected_der.update(b"abc");
+        assert_eq!(derived.bytes, *expected_der.finalize().as_bytes());
+
+        let mac = sim
+            .keyed_mac(HashAlgorithm::Blake3, b"k", b"payload")
+            .expect("blake3 mac");
+        let key_32 = *blake3::hash(b"k").as_bytes();
+        let mut expected_mac = blake3::Hasher::new_keyed(&key_32);
+        expected_mac.update(b"payload");
+        assert_eq!(mac.bytes, *expected_mac.finalize().as_bytes());
     }
 }

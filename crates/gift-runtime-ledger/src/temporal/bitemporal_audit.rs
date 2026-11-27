@@ -371,6 +371,29 @@ fn compute_event_hash(seq: u64, prev_hash: u128, payload: &LedgerPayload) -> u12
 }
 
 
+/// Input parameters for [`BitemporalLedger::assert_fact`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FactAssertionInput {
+    pub entity_id: String,
+    pub attribute: String,
+    pub payload: FactValue,
+    pub assertion: bool,
+    pub valid_time: TimeInterval,
+    pub tx_time: i64,
+    pub reason: String,
+}
+
+/// Input parameters for [`BitemporalLedger::correct_fact`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FactCorrectionInput {
+    pub target_id: RecordId,
+    pub new_payload: FactValue,
+    pub new_assertion: bool,
+    pub new_valid_time: TimeInterval,
+    pub correction_tt: i64,
+    pub reason: String,
+}
+
 /// Production bitemporal (Valid-Time x Transaction-Time) ledger.
 #[derive(Debug, Default)]
 pub struct BitemporalLedger {
@@ -425,34 +448,24 @@ impl BitemporalLedger {
 
 
     /// Appends a new bitemporal fact assertion.
-    #[allow(clippy::too_many_arguments)]
-    pub fn assert_fact(
-        &mut self,
-        entity_id: impl Into<String>,
-        attribute: impl Into<String>,
-        payload: FactValue,
-        assertion: bool,
-        valid_time: TimeInterval,
-        tx_time: i64,
-        reason: impl Into<String>,
-    ) -> Result<RecordId, LedgerError> {
-        self.ensure_monotonic_tt(tx_time)?;
+    pub fn assert_fact(&mut self, input: FactAssertionInput) -> Result<RecordId, LedgerError> {
+        self.ensure_monotonic_tt(input.tx_time)?;
         let record_id = RecordId(self.next_record_id);
         self.next_record_id = self.next_record_id.saturating_add(1);
-        self.last_tx_time = Some(tx_time);
+        self.last_tx_time = Some(input.tx_time);
 
 
-        let entity_id = entity_id.into();
+        let entity_id = input.entity_id;
         let fact = BitemporalFact {
             record_id,
             entity_id: entity_id.clone(),
-            attribute: attribute.into(),
-            payload,
-            assertion,
-            valid_time,
-            tx_start: tx_time,
+            attribute: input.attribute,
+            payload: input.payload,
+            assertion: input.assertion,
+            valid_time: input.valid_time,
+            tx_start: input.tx_time,
             supersedes: None,
-            reason: reason.into(),
+            reason: input.reason,
         };
 
 
@@ -464,16 +477,9 @@ impl BitemporalLedger {
 
 
     /// Tamper-evident correction: logically closes `target_id` at `correction_tt` and appends a superseding record.
-    #[allow(clippy::too_many_arguments)]
-    pub fn correct_fact(
-        &mut self,
-        target_id: RecordId,
-        new_payload: FactValue,
-        new_assertion: bool,
-        new_valid_time: TimeInterval,
-        correction_tt: i64,
-        reason: impl Into<String>,
-    ) -> Result<RecordId, LedgerError> {
+    pub fn correct_fact(&mut self, input: FactCorrectionInput) -> Result<RecordId, LedgerError> {
+        let target_id = input.target_id;
+        let correction_tt = input.correction_tt;
         self.ensure_monotonic_tt(correction_tt)?;
         let old_fact = self
             .facts
@@ -495,7 +501,7 @@ impl BitemporalLedger {
         self.last_tx_time = Some(correction_tt);
 
 
-        let reason_str = reason.into();
+        let reason_str = input.reason;
         self.superseded_at.insert(target_id, correction_tt);
         self.append_event(LedgerPayload::Supersede {
             target_id,
@@ -509,9 +515,9 @@ impl BitemporalLedger {
             record_id: new_id,
             entity_id: old_fact.entity_id.clone(),
             attribute: old_fact.attribute,
-            payload: new_payload,
-            assertion: new_assertion,
-            valid_time: new_valid_time,
+            payload: input.new_payload,
+            assertion: input.new_assertion,
+            valid_time: input.new_valid_time,
             tx_start: correction_tt,
             supersedes: Some(target_id),
             reason: reason_str,
@@ -675,33 +681,36 @@ pub struct ChisholmObligationSpec {
 }
 
 
+/// Input parameters for [`ChisholmObligationSpec::new`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChisholmObligationParams {
+    pub obligation_id: String,
+    pub entity_id: String,
+    pub primary_fact_attr: String,
+    pub primary_deadline_vt: i64,
+    pub ctd_fact_attr: String,
+    pub ctd_deadline_vt: i64,
+    pub ctd_description: String,
+    pub escalation_action: String,
+}
+
 impl ChisholmObligationSpec {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        obligation_id: impl Into<String>,
-        entity_id: impl Into<String>,
-        primary_fact_attr: impl Into<String>,
-        primary_deadline_vt: i64,
-        ctd_fact_attr: impl Into<String>,
-        ctd_deadline_vt: i64,
-        ctd_description: impl Into<String>,
-        escalation_action: impl Into<String>,
-    ) -> Result<Self, LedgerError> {
-        if ctd_deadline_vt <= primary_deadline_vt {
+    pub fn new(params: ChisholmObligationParams) -> Result<Self, LedgerError> {
+        if params.ctd_deadline_vt <= params.primary_deadline_vt {
             return Err(LedgerError::InvalidObligationDeadlines {
-                primary_deadline_vt,
-                ctd_deadline_vt,
+                primary_deadline_vt: params.primary_deadline_vt,
+                ctd_deadline_vt: params.ctd_deadline_vt,
             });
         }
         Ok(Self {
-            obligation_id: obligation_id.into(),
-            entity_id: entity_id.into(),
-            primary_fact_attr: primary_fact_attr.into(),
-            primary_deadline_vt,
-            ctd_fact_attr: ctd_fact_attr.into(),
-            ctd_deadline_vt,
-            ctd_description: ctd_description.into(),
-            escalation_action: escalation_action.into(),
+            obligation_id: params.obligation_id,
+            entity_id: params.entity_id,
+            primary_fact_attr: params.primary_fact_attr,
+            primary_deadline_vt: params.primary_deadline_vt,
+            ctd_fact_attr: params.ctd_fact_attr,
+            ctd_deadline_vt: params.ctd_deadline_vt,
+            ctd_description: params.ctd_description,
+            escalation_action: params.escalation_action,
         })
     }
 }
@@ -825,28 +834,28 @@ mod tests {
 
         // tt=100: record invoice amount 1000 with valid time [10, +inf).
         let r1 = ledger
-            .assert_fact(
-                "inv-001",
-                "amount",
-                FactValue::Int(1000),
-                true,
-                TimeInterval::from_open(10).unwrap(),
-                100,
-                "initial booking",
-            )
+            .assert_fact(FactAssertionInput {
+                entity_id: "inv-001".to_string(),
+                attribute: "amount".to_string(),
+                payload: FactValue::Int(1000),
+                assertion: true,
+                valid_time: TimeInterval::from_open(10).unwrap(),
+                tx_time: 100,
+                reason: "initial booking".to_string(),
+            })
             .unwrap();
 
 
         // tt=200: correct entry error to 1200 via tamper-evident append-only supersession.
         let r2 = ledger
-            .correct_fact(
-                r1,
-                FactValue::Int(1200),
-                true,
-                TimeInterval::from_open(10).unwrap(),
-                200,
-                "audit adjustment",
-            )
+            .correct_fact(FactCorrectionInput {
+                target_id: r1,
+                new_payload: FactValue::Int(1200),
+                new_assertion: true,
+                new_valid_time: TimeInterval::from_open(10).unwrap(),
+                correction_tt: 200,
+                reason: "audit adjustment".to_string(),
+            })
             .unwrap();
 
 
@@ -882,26 +891,26 @@ mod tests {
 
         // Two upstream replicas write contradictory positive/negative assertions over overlapping (vt, tt).
         let _r1 = ledger
-            .assert_fact(
-                "acct-7",
-                "kyc_verified",
-                FactValue::Bool(true),
-                true,
-                TimeInterval::from_open(0).unwrap(),
-                10,
-                "provider A approved",
-            )
+            .assert_fact(FactAssertionInput {
+                entity_id: "acct-7".to_string(),
+                attribute: "kyc_verified".to_string(),
+                payload: FactValue::Bool(true),
+                assertion: true,
+                valid_time: TimeInterval::from_open(0).unwrap(),
+                tx_time: 10,
+                reason: "provider A approved".to_string(),
+            })
             .unwrap();
         let _r2 = ledger
-            .assert_fact(
-                "acct-7",
-                "kyc_verified",
-                FactValue::Bool(true),
-                false,
-                TimeInterval::from_open(0).unwrap(),
-                12,
-                "provider B rejected",
-            )
+            .assert_fact(FactAssertionInput {
+                entity_id: "acct-7".to_string(),
+                attribute: "kyc_verified".to_string(),
+                payload: FactValue::Bool(true),
+                assertion: false,
+                valid_time: TimeInterval::from_open(0).unwrap(),
+                tx_time: 12,
+                reason: "provider B rejected".to_string(),
+            })
             .unwrap();
 
 
@@ -914,16 +923,16 @@ mod tests {
     #[test]
     fn chisholm_ctd_state_machine_and_retroactive_bitemporal_cure() {
         let mut ledger = BitemporalLedger::new();
-        let spec = ChisholmObligationSpec::new(
-            "ob-inv-42",
-            "inv-42",
-            "invoice_paid",
-            50,  // Primary deadline vt=50
-            "late_fee_paid",
-            80,  // CTD grace deadline vt=80
-            "Pay 5% late fee",
-            "Freeze account and escalate to arbitration",
-        )
+        let spec = ChisholmObligationSpec::new(ChisholmObligationParams {
+            obligation_id: "ob-inv-42".to_string(),
+            entity_id: "inv-42".to_string(),
+            primary_fact_attr: "invoice_paid".to_string(),
+            primary_deadline_vt: 50,  // Primary deadline vt=50
+            ctd_fact_attr: "late_fee_paid".to_string(),
+            ctd_deadline_vt: 80,  // CTD grace deadline vt=80
+            ctd_description: "Pay 5% late fee".to_string(),
+            escalation_action: "Freeze account and escalate to arbitration".to_string(),
+        })
         .unwrap();
 
 
@@ -955,15 +964,15 @@ mod tests {
 
         // tt=100: delayed bank reconciliation records that the user actually paid on time at vt=45.
         let r_pay = ledger
-            .assert_fact(
-                "inv-42",
-                "invoice_paid",
-                FactValue::Bool(true),
-                true,
-                TimeInterval::from_open(45).unwrap(),
-                100,
-                "delayed bank settlement confirmation",
-            )
+            .assert_fact(FactAssertionInput {
+                entity_id: "inv-42".to_string(),
+                attribute: "invoice_paid".to_string(),
+                payload: FactValue::Bool(true),
+                assertion: true,
+                valid_time: TimeInterval::from_open(45).unwrap(),
+                tx_time: 100,
+                reason: "delayed bank settlement confirmation".to_string(),
+            })
             .unwrap();
 
 

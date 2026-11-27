@@ -183,6 +183,8 @@ pub struct SupplyChainPolicySpec {
     pub fail_closed_on_undeclared_dep: bool,
     pub allowlists: BTreeMap<String, DepEffectAllowlist>,
     pub observations: BTreeMap<String, DepEffectObservation>,
+    /// Whether an explicit `[supply_chain]` section in `gift.toml` attested the build environment.
+    pub build_policy_configured: bool,
     pub offline_mode: bool,
     pub network_namespace_isolated: bool,
     pub readonly_source_mount: bool,
@@ -273,10 +275,84 @@ pub struct SingleSourceGateReport {
 // Deterministic Sanitizers & Parsers
 // ============================================================================
 
+/// Strips a trailing `//` line comment while respecting `"..."` string literals
+/// and backslash escape sequences (`\"` / `\\`), preventing truncation of URLs
+/// or string literals containing `//`.
+fn strip_line_comment_quote_aware(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_string = true;
+            i += 1;
+            continue;
+        }
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
+}
+
+/// Strips a trailing `#` TOML comment while respecting `"..."` basic strings
+/// (with backslash escapes) and `'...'` literal strings.
+fn strip_toml_comment_quote_aware(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut in_double = false;
+    let mut in_single = false;
+    let mut escaped = false;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_double {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_double = false;
+            }
+            i += 1;
+            continue;
+        }
+        if in_single {
+            if b == b'\'' {
+                in_single = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_double = true;
+        } else if b == b'\'' {
+            in_single = true;
+        } else if b == b'#' {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
+}
+
 fn strip_line_comments(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
     for line in source.lines() {
-        let code_part = line.split("//").next().unwrap_or("");
+        let code_part = strip_line_comment_quote_aware(line);
         out.push_str(code_part);
         out.push('\n');
     }
@@ -427,7 +503,7 @@ fn extract_schema_fields_from_p1(source: &str) -> BTreeMap<u32, SpecSchemaField>
     let mut in_unit = false;
 
     for raw_line in source.lines() {
-        let line = raw_line.split("//").next().unwrap_or("").trim();
+        let line = strip_line_comment_quote_aware(raw_line).trim();
         if line.is_empty() {
             continue;
         }
@@ -499,7 +575,7 @@ fn extract_ifc_policy_from_p1(source: &str) -> IfcSecurityPolicy {
     let mut statements: Vec<IfcStmt> = Vec::new();
 
     for raw_line in source.lines() {
-        let line = raw_line.split("//").next().unwrap_or("").trim();
+        let line = strip_line_comment_quote_aware(raw_line).trim();
         if line.is_empty() {
             continue;
         }
@@ -608,7 +684,7 @@ pub fn compile_system_spec_ir(
     let mut current_port_idx: Option<usize> = None;
 
     for raw_line in p1_source.lines() {
-        let line = raw_line.split("//").next().unwrap_or("").trim();
+        let line = strip_line_comment_quote_aware(raw_line).trim();
         if line.is_empty() {
             continue;
         }
@@ -678,11 +754,12 @@ pub fn compile_system_spec_ir(
         fail_closed_on_undeclared_dep: true,
         allowlists: BTreeMap::new(),
         observations: BTreeMap::new(),
-        offline_mode: true,
-        network_namespace_isolated: true,
-        readonly_source_mount: true,
-        deny_toml_present: true,
-        cargo_deny_passed: true,
+        build_policy_configured: false,
+        offline_mode: false,
+        network_namespace_isolated: false,
+        readonly_source_mount: false,
+        deny_toml_present: false,
+        cargo_deny_passed: false,
     };
 
     if let Some(toml_src) = gift_toml {
@@ -697,12 +774,15 @@ pub fn compile_system_spec_ir(
 
         let mut section = String::new();
         for (line_no, raw_line) in toml_src.lines().enumerate() {
-            let line = raw_line.split('#').next().unwrap_or("").trim();
+            let line = strip_toml_comment_quote_aware(raw_line).trim();
             if line.is_empty() {
                 continue;
             }
             if line.starts_with('[') && line.ends_with(']') {
                 section = line[1..line.len() - 1].trim().to_owned();
+                if section == "supply_chain" {
+                    supply_chain.build_policy_configured = true;
+                }
                 continue;
             }
             if section.starts_with("dependencies.") && section.ends_with(".effects") {
@@ -1348,16 +1428,20 @@ pub fn verify_single_source_engineering_gates(ir: &SystemSpecIr) -> SingleSource
     };
     let build_audit = audit_zero_rce_build_policy(&build_policy, &build_snapshot);
     if !build_audit.compliant {
-        supply_ok = false;
-        failed_gates.insert("p1_supply_chain_pqc");
-        for v in &build_audit.violations {
-            supply_notes.push(format!("{} ({})", v.code, v.subject));
-            diagnostics.push(SingleSourceDiagnostic {
-                code: v.code.clone(),
-                subsystem: "p1_supply_chain_pqc".to_owned(),
-                message: v.detail.clone(),
-                remediation: "enforce offline, network-isolated, read-only Zone C builds with cargo-deny".to_owned(),
-            });
+        if ir.supply_chain.build_policy_configured {
+            supply_ok = false;
+            failed_gates.insert("p1_supply_chain_pqc");
+            for v in &build_audit.violations {
+                supply_notes.push(format!("{} ({})", v.code, v.subject));
+                diagnostics.push(SingleSourceDiagnostic {
+                    code: v.code.clone(),
+                    subsystem: "p1_supply_chain_pqc".to_owned(),
+                    message: v.detail.clone(),
+                    remediation: "enforce offline, network-isolated, read-only Zone C builds with cargo-deny".to_owned(),
+                });
+            }
+        } else {
+            supply_notes.push("build-isolation unattested (no [supply_chain] manifest)".to_owned());
         }
     }
     if supply_digest.is_empty() {
@@ -1457,6 +1541,13 @@ previous_epoch = 1
 [observability]
 max_series_cap = 256
 metrics = ["raft_append_entries_total", "raft_election_timeout_errors_total"]
+
+[supply_chain]
+offline_mode = true
+network_namespace_isolated = true
+readonly_source_mount = true
+deny_toml_present = true
+cargo_deny_passed = true
 
 [dependencies.wal_codec.effects]
 version = "1.0"
@@ -1853,5 +1944,63 @@ max_cpu_millicores = 500
         let back: SingleSourceGateReport =
             serde_json::from_str(&json).expect("report must deserialize from JSON");
         assert_eq!(back, rep_a);
+    }
+
+    #[test]
+    fn quote_aware_comment_stripping_preserves_urls_and_escaped_quotes() {
+        let src = r#"
+fn endpoint() -> Str {
+    bind url = "https://api.example.com/v1//status" // trailing comment
+    bind escaped = "quote \" // still inside string" // real comment
+    url
+}
+"#;
+        let stripped = strip_line_comments(src);
+        assert!(
+            stripped.contains(r#""https://api.example.com/v1//status""#),
+            "URL with // inside string literal must not be truncated: {stripped}"
+        );
+        assert!(
+            stripped.contains(r#""quote \" // still inside string""#),
+            "escaped quote followed by // inside string must not be truncated: {stripped}"
+        );
+        assert!(
+            !stripped.contains("trailing comment") && !stripped.contains("real comment"),
+            "actual trailing // comments must be stripped: {stripped}"
+        );
+    }
+
+    #[test]
+    fn missing_gift_toml_records_false_supply_chain_flags_and_explicit_policy_enforces_audit() {
+        let ir = compile_system_spec_ir("drone_fc.gift", DRONE_CONTROLLER_P1, None)
+            .expect("standalone .gift source must compile to SystemSpecIr");
+        assert!(!ir.supply_chain.build_policy_configured);
+        assert!(!ir.supply_chain.offline_mode);
+        assert!(!ir.supply_chain.network_namespace_isolated);
+        assert!(!ir.supply_chain.readonly_source_mount);
+        assert!(!ir.supply_chain.deny_toml_present);
+        assert!(!ir.supply_chain.cargo_deny_passed);
+
+        let standalone_rep = verify_single_source_engineering_gates(&ir);
+        assert!(standalone_rep.passed);
+        assert!(!standalone_rep.supply_chain_policy_check.build_isolation_compliant);
+
+        let insecure_toml = r#"
+[supply_chain]
+offline_mode = false
+network_namespace_isolated = true
+readonly_source_mount = true
+deny_toml_present = true
+cargo_deny_passed = true
+"#;
+        let insecure_ir =
+            compile_system_spec_ir("drone_fc.gift", DRONE_CONTROLLER_P1, Some(insecure_toml))
+                .expect("explicit supply_chain manifest must parse");
+        assert!(insecure_ir.supply_chain.build_policy_configured);
+        assert!(!insecure_ir.supply_chain.offline_mode);
+        let insecure_rep = verify_single_source_engineering_gates(&insecure_ir);
+        assert!(!insecure_rep.passed);
+        assert!(!insecure_rep.supply_chain_policy_check.passed);
+        assert!(!insecure_rep.supply_chain_policy_check.build_isolation_compliant);
     }
 }

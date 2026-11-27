@@ -7,7 +7,7 @@
 //!
 //! Aligned 1:1 with Vol. 3 and Lean 4 proofs (`Gift07`, `Gift09`, `Gift19`, `Gift21`, `Gift35`):
 //! - Mode 3 Information-Flow Control / Termination-Insensitive Non-Interference (IFC/TINI),
-//!   `SecretBuf` zeroization, and observation-safe emission (`obs_safe_emit`).
+//!   `SecretBuf` constant-time equality + zeroization, and observation-safe emission (`obs_safe_emit`).
 //! - `RelPlan` mandatory multi-tenant Row-Level Security (RLS) predicate injection & evaluation.
 //! - Zero-RCE supply-chain capability sandbox (`Cap`, `PkgManifest`, `verify_supply_chain_budgets`).
 //! - AI `Untrusted<AgentProposal>` taint isolation and mandatory HITL policy gate (`VerifiedAction`).
@@ -193,8 +193,8 @@ pub fn check_ifc_tini(
 }
 
 /// Sensitive byte buffer that overwrites every byte to `0` on explicit `zeroize()` and on `Drop`,
-/// and redacts its contents in `Debug` output.
-#[derive(Clone, PartialEq, Eq)]
+/// compares equal in constant time over buffer contents, and redacts its contents in `Debug` output.
+#[derive(Clone)]
 pub struct SecretBuf {
     bytes: Vec<u8>,
 }
@@ -224,14 +224,37 @@ impl SecretBuf {
         self.bytes.is_empty()
     }
 
-    /// Overwrites every byte in the buffer with `0u8` with a compiler fence to deter dead-store elimination.
+    /// Overwrites every byte in the buffer with `0u8` using per-byte
+    /// `core::hint::black_box` and `compiler_fence(Ordering::SeqCst)` as the
+    /// safe `#![forbid(unsafe_code)]` equivalent of `core::ptr::write_volatile`
+    /// to prevent dead-store elimination.
     pub fn zeroize(&mut self) {
         for b in &mut self.bytes {
-            *b = 0;
+            *b = core::hint::black_box(0_u8);
+            let _ = core::hint::black_box(*b);
+            compiler_fence(Ordering::SeqCst);
         }
+        let _ = core::hint::black_box(self.bytes.as_slice());
         compiler_fence(Ordering::SeqCst);
     }
 }
+
+impl PartialEq for SecretBuf {
+    /// Constant-time equality over secret byte contents using `core::hint::black_box`
+    /// so equal-length buffers never short-circuit on differing bytes.
+    fn eq(&self, other: &Self) -> bool {
+        if self.bytes.len() != other.bytes.len() {
+            return false;
+        }
+        let mut diff: u8 = 0;
+        for (&a, &b) in self.bytes.iter().zip(other.bytes.iter()) {
+            diff |= core::hint::black_box(a ^ b);
+        }
+        core::hint::black_box(diff) == 0
+    }
+}
+
+impl Eq for SecretBuf {}
 
 impl Drop for SecretBuf {
     fn drop(&mut self) {
@@ -571,5 +594,26 @@ pub fn verify_ai_proposal(
 }
 
 // Zone C firewall and static IFC/CT guard modules.
-pub mod zone_c_firewall;
 pub mod p1_ifc_ct_guard;
+pub mod zone_c_firewall;
+
+#[cfg(test)]
+mod secret_buf_unit_tests {
+    use super::*;
+
+    #[test]
+    fn secret_buf_constant_time_eq_and_zeroize() {
+        let a = SecretBuf::new(vec![0x11, 0x22, 0x33, 0x44]);
+        let b = SecretBuf::new(vec![0x11, 0x22, 0x33, 0x44]);
+        let c = SecretBuf::new(vec![0x11, 0x22, 0x33, 0x45]);
+        let d = SecretBuf::new(vec![0x11, 0x22]);
+
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_ne!(a, d);
+
+        let mut z = a;
+        z.zeroize();
+        assert_eq!(z.as_bytes(), &[0, 0, 0, 0]);
+    }
+}

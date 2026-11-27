@@ -60,6 +60,18 @@ impl<K: Ord + Clone> ZSet<K> {
         out
     }
 
+    /// Fallible checked constructor accumulating `(key, weight)` pairs without overflow.
+    pub fn try_from_entries<I>(entries: I) -> Result<Self, &'static str>
+    where
+        I: IntoIterator<Item = (K, i128)>,
+    {
+        let mut out = Self::zero();
+        for (key, weight) in entries {
+            out.try_insert_weight(key, weight)?;
+        }
+        Ok(out)
+    }
+
     /// Returns `true` iff this ℤ-set has no non-zero weights (equals `ZSet::zero()`).
     pub fn is_zero(&self) -> bool {
         self.weights.is_empty()
@@ -80,10 +92,10 @@ impl<K: Ord + Clone> ZSet<K> {
         &self.weights
     }
 
-    /// Adds `delta` to the multiplicity of `key`, pruning `key` if the resulting weight is `0`.
-    pub fn insert_weight(&mut self, key: K, delta: i128) {
+    /// Checked addition of `delta` to the multiplicity of `key`, pruning `key` if the resulting weight is `0`.
+    pub fn try_insert_weight(&mut self, key: K, delta: i128) -> Result<(), &'static str> {
         if delta == 0 {
-            return;
+            return Ok(());
         }
         match self.weights.entry(key) {
             Entry::Vacant(slot) => {
@@ -93,7 +105,28 @@ impl<K: Ord + Clone> ZSet<K> {
                 let next = slot
                     .get()
                     .checked_add(delta)
-                    .expect("ZSet weight overflow in insert_weight");
+                    .ok_or("ZSet weight overflow in insert_weight")?;
+                if next == 0 {
+                    slot.remove();
+                } else {
+                    *slot.get_mut() = next;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Adds `delta` to the multiplicity of `key` using saturating arithmetic, pruning `key` if the resulting weight is `0`.
+    pub fn insert_weight(&mut self, key: K, delta: i128) {
+        if delta == 0 {
+            return;
+        }
+        match self.weights.entry(key) {
+            Entry::Vacant(slot) => {
+                slot.insert(delta);
+            }
+            Entry::Occupied(mut slot) => {
+                let next = slot.get().saturating_add(delta);
                 if next == 0 {
                     slot.remove();
                 } else {
@@ -103,7 +136,16 @@ impl<K: Ord + Clone> ZSet<K> {
         }
     }
 
-    /// Pointwise addition of ℤ-sets (`zAdd`), pruning cancelled zero weights.
+    /// Checked pointwise addition of ℤ-sets (`zAdd`), pruning cancelled zero weights.
+    pub fn try_add(&self, other: &Self) -> Result<Self, &'static str> {
+        let mut out = self.clone();
+        for (k, &w) in &other.weights {
+            out.try_insert_weight(k.clone(), w)?;
+        }
+        Ok(out)
+    }
+
+    /// Pointwise addition of ℤ-sets (`zAdd`) using saturating arithmetic, pruning cancelled zero weights.
     pub fn add(&self, other: &Self) -> Self {
         let mut out = self.clone();
         for (k, &w) in &other.weights {
@@ -112,11 +154,23 @@ impl<K: Ord + Clone> ZSet<K> {
         out
     }
 
-    /// Pointwise additive inverse (`zNeg`).
+    /// Checked pointwise additive inverse (`zNeg`).
+    pub fn try_neg(&self) -> Result<Self, &'static str> {
+        let mut weights = BTreeMap::new();
+        for (k, &w) in &self.weights {
+            let negated = w.checked_neg().ok_or("ZSet weight overflow in neg")?;
+            if negated != 0 {
+                weights.insert(k.clone(), negated);
+            }
+        }
+        Ok(Self { weights })
+    }
+
+    /// Pointwise additive inverse (`zNeg`) using saturating negation.
     pub fn neg(&self) -> Self {
         let mut weights = BTreeMap::new();
         for (k, &w) in &self.weights {
-            let negated = w.checked_neg().expect("ZSet weight overflow in neg");
+            let negated = w.saturating_neg();
             if negated != 0 {
                 weights.insert(k.clone(), negated);
             }
@@ -124,26 +178,51 @@ impl<K: Ord + Clone> ZSet<K> {
         Self { weights }
     }
 
-    /// Pointwise subtraction of ℤ-sets (`zSub`), pruning cancelled zero weights.
+    /// Checked pointwise subtraction of ℤ-sets (`zSub`), pruning cancelled zero weights.
+    pub fn try_sub(&self, other: &Self) -> Result<Self, &'static str> {
+        let mut out = self.clone();
+        for (k, &w) in &other.weights {
+            let neg_w = w.checked_neg().ok_or("ZSet weight overflow in sub")?;
+            out.try_insert_weight(k.clone(), neg_w)?;
+        }
+        Ok(out)
+    }
+
+    /// Pointwise subtraction of ℤ-sets (`zSub`) using saturating arithmetic, pruning cancelled zero weights.
     pub fn sub(&self, other: &Self) -> Self {
         let mut out = self.clone();
         for (k, &w) in &other.weights {
-            let neg_w = w.checked_neg().expect("ZSet weight overflow in sub");
+            let neg_w = w.saturating_neg();
             out.insert_weight(k.clone(), neg_w);
         }
         out
     }
 
-    /// Scalar multiplication by an integer weight (`zScale`).
+    /// Checked scalar multiplication by an integer weight (`zScale`).
+    pub fn try_scale(&self, factor: i128) -> Result<Self, &'static str> {
+        if factor == 0 {
+            return Ok(Self::zero());
+        }
+        let mut weights = BTreeMap::new();
+        for (k, &w) in &self.weights {
+            let scaled = w
+                .checked_mul(factor)
+                .ok_or("ZSet weight overflow in scale")?;
+            if scaled != 0 {
+                weights.insert(k.clone(), scaled);
+            }
+        }
+        Ok(Self { weights })
+    }
+
+    /// Scalar multiplication by an integer weight (`zScale`) using saturating arithmetic.
     pub fn scale(&self, factor: i128) -> Self {
         if factor == 0 {
             return Self::zero();
         }
         let mut weights = BTreeMap::new();
         for (k, &w) in &self.weights {
-            let scaled = w
-                .checked_mul(factor)
-                .expect("ZSet weight overflow in scale");
+            let scaled = w.saturating_mul(factor);
             if scaled != 0 {
                 weights.insert(k.clone(), scaled);
             }
@@ -163,6 +242,19 @@ impl<K: Ord + Clone> ZSet<K> {
             }
         }
         Self { weights }
+    }
+
+    /// Checked linear relational projection / map (`zMap` / π_f).
+    pub fn try_map<V, F>(&self, f: F) -> Result<ZSet<V>, &'static str>
+    where
+        V: Ord + Clone,
+        F: Fn(&K) -> V,
+    {
+        let mut out = ZSet::zero();
+        for (k, &w) in &self.weights {
+            out.try_insert_weight(f(k), w)?;
+        }
+        Ok(out)
     }
 
     /// Linear relational projection / map (`zMap` / π_f): sums multiplicities of keys
@@ -247,4 +339,26 @@ where
 /// Lifted scalar multiplication `↑(zScale c)` over a stream of ℤ-sets.
 pub fn scale_stream<K: Ord + Clone>(stream: &[ZSet<K>], factor: i128) -> Vec<ZSet<K>> {
     stream.iter().map(|z| z.scale(factor)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checked_zset_ops_return_err_on_overflow_without_panicking() {
+        let mut z = ZSet::singleton("k", i128::MAX);
+        assert!(z.try_insert_weight("k", 1).is_err());
+
+        let min_z = ZSet::singleton("k", i128::MIN);
+        assert!(min_z.try_neg().is_err());
+        assert!(ZSet::zero().try_sub(&min_z).is_err());
+        assert!(z.try_scale(2).is_err());
+
+        // Saturating compatibility methods remain panic-free.
+        z.insert_weight("k", 1);
+        assert_eq!(z.weight(&"k"), i128::MAX);
+        assert_eq!(min_z.neg().weight(&"k"), i128::MAX);
+        assert_eq!(z.scale(2).weight(&"k"), i128::MAX);
+    }
 }

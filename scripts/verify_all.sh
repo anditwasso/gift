@@ -24,24 +24,40 @@ if [ "$SERIAL" -eq 1 ]; then
   fi
 fi
 
-echo "[1/4] Cargo workspace check & tests${CARGO_OFFLINE:+ (${CARGO_OFFLINE})}"
+echo "[1/5] Cargo fmt & Clippy lints${CARGO_OFFLINE:+ (${CARGO_OFFLINE})}"
+cargo fmt --all -- --check
+# shellcheck disable=SC2086
+cargo clippy --workspace --all-targets --locked ${CARGO_OFFLINE:-} -- -D warnings
+
+echo "[2/5] Cargo workspace check & tests${CARGO_OFFLINE:+ (${CARGO_OFFLINE})}"
 if [ "$FAST" -eq 1 ]; then
   # shellcheck disable=SC2086
-  cargo check --workspace ${CARGO_OFFLINE:-} --all-targets
+  cargo check --workspace --all-targets --locked ${CARGO_OFFLINE:-}
 else
   # shellcheck disable=SC2086
-  cargo test --workspace ${CARGO_OFFLINE:-}
+  cargo test --workspace --locked ${CARGO_OFFLINE:-}
 fi
 
-echo "[2/4] SPEC-M6 Wasm client size gate (< 16 KiB)"
+echo "[3/5] SPEC-M6 Wasm client size gate (< 16 KiB / 16384 bytes)"
 # shellcheck disable=SC2086
-cargo build ${CARGO_OFFLINE:-} -p gift-client-wasm --target wasm32-unknown-unknown --profile gift-wasm-client
+cargo build --locked ${CARGO_OFFLINE:-} -p gift-client-wasm --target wasm32-unknown-unknown --profile gift-wasm-client
+WASM_PATH="target/wasm32-unknown-unknown/gift-wasm-client/gift_client_wasm.wasm"
+if [ ! -f "$WASM_PATH" ]; then
+  echo "ERROR: Expected Wasm artifact not found at ${WASM_PATH}" >&2
+  exit 1
+fi
+WASM_BYTES="$(wc -c < "$WASM_PATH" | tr -d '[:space:]')"
+echo "gift_client_wasm.wasm size=${WASM_BYTES} bytes (budget < 16384 bytes)"
+if [ "$WASM_BYTES" -ge 16384 ]; then
+  echo "ERROR: gift_client_wasm.wasm (${WASM_BYTES} bytes) exceeds 16384-byte (16 KiB) budget" >&2
+  exit 1
+fi
 
-echo "[3/4] SSOT BLAKE3 sync & doctor"
+echo "[4/5] SSOT BLAKE3 sync & doctor"
 # shellcheck disable=SC2086
-cargo run ${CARGO_OFFLINE:-} -p gift-cli --bin giftc -- doctor
+cargo run --locked ${CARGO_OFFLINE:-} -p gift-cli --bin giftc -- doctor
 # shellcheck disable=SC2086
-cargo run ${CARGO_OFFLINE:-} -p gift-cli --bin giftc -- docs-sync --verify-ssot .
+cargo run --locked ${CARGO_OFFLINE:-} -p gift-cli --bin giftc -- docs-sync --verify-ssot .
 
-echo "[4/4] Lean 4.36.0 zero-sorry audit"
+echo "[5/5] Lean 4.36.0 zero-sorry audit"
 bash scripts/verify_lean_zero_sorry.sh --require-lean --strict-version

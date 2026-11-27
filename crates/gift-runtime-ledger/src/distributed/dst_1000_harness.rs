@@ -460,16 +460,16 @@ pub fn run_single_seed(
                         let _ = ledger.mark_disconnect_unknown(msg.voucher_id);
                         if let Some(violation) = verify_unknown_safety(&mut ledger, msg.voucher_id)
                         {
-                            return build_failed_outcome(
+                            return build_failed_outcome(FailedOutcomeInput {
                                 seed,
                                 step,
                                 violation,
-                                &ledger,
+                                ledger: &ledger,
                                 recent_faults,
                                 fault_counts,
                                 vouchers_reserved,
                                 trace_digest,
-                            );
+                            });
                         }
                     }
                 } else if msg.remote_executed {
@@ -527,16 +527,16 @@ pub fn run_single_seed(
                         }
                         let _ = ledger.mark_disconnect_unknown(voucher_id);
                         if let Some(violation) = verify_unknown_safety(&mut ledger, voucher_id) {
-                            return build_failed_outcome(
+                            return build_failed_outcome(FailedOutcomeInput {
                                 seed,
                                 step,
                                 violation,
-                                &ledger,
+                                ledger: &ledger,
                                 recent_faults,
                                 fault_counts,
                                 vouchers_reserved,
                                 trace_digest,
-                            );
+                            });
                         }
                     } else if rng.chance_bps(schedule.reorder_bps) {
                         let max_delay = schedule.max_reorder_delay_steps.max(1);
@@ -571,16 +571,16 @@ pub fn run_single_seed(
                     {
                         let _ = ledger.mark_disconnect_unknown(voucher_id);
                         if let Some(violation) = verify_unknown_safety(&mut ledger, voucher_id) {
-                            return build_failed_outcome(
+                            return build_failed_outcome(FailedOutcomeInput {
                                 seed,
                                 step,
                                 violation,
-                                &ledger,
+                                ledger: &ledger,
                                 recent_faults,
                                 fault_counts,
                                 vouchers_reserved,
                                 trace_digest,
-                            );
+                            });
                         }
                     } else {
                         remote_receipts.insert(voucher_id, receipt_hash.clone());
@@ -665,16 +665,16 @@ pub fn run_single_seed(
         if let Err(violation) =
             check_ledger_invariants(&ledger, &node_balances, expected_node_total)
         {
-            return build_failed_outcome(
+            return build_failed_outcome(FailedOutcomeInput {
                 seed,
                 step,
                 violation,
-                &ledger,
+                ledger: &ledger,
                 recent_faults,
                 fault_counts,
                 vouchers_reserved,
                 trace_digest,
-            );
+            });
         }
 
         // 5. Mix step state into the bit-exact trace digest.
@@ -799,38 +799,39 @@ fn verify_unknown_safety(
     None
 }
 
-#[allow(clippy::too_many_arguments)]
-fn build_failed_outcome(
+struct FailedOutcomeInput<'a> {
     seed: u64,
     step: usize,
     violation: InvariantViolationKind,
-    ledger: &VoucherLedger,
+    ledger: &'a VoucherLedger,
     recent_faults: Vec<FaultEvent>,
     fault_counts: BTreeMap<FaultKind, u64>,
     vouchers_reserved: u64,
     trace_digest: u64,
-) -> SeedRunOutcome {
+}
+
+fn build_failed_outcome(input: FailedOutcomeInput<'_>) -> SeedRunOutcome {
     let (vouchers_committed, vouchers_aborted, conflicts_arbitrated) =
-        summarize_voucher_states(ledger);
+        summarize_voucher_states(input.ledger);
     SeedRunOutcome {
-        seed,
-        steps_executed: step + 1,
+        seed: input.seed,
+        steps_executed: input.step + 1,
         counterexample: Some(Counterexample {
-            seed,
-            step,
-            violation,
-            available_budget: ledger.available_budget(),
-            locked_budget: ledger.locked_budget(),
-            committed_budget: ledger.committed_budget(),
-            initial_budget: ledger.initial_budget(),
-            recent_faults,
+            seed: input.seed,
+            step: input.step,
+            violation: input.violation,
+            available_budget: input.ledger.available_budget(),
+            locked_budget: input.ledger.locked_budget(),
+            committed_budget: input.ledger.committed_budget(),
+            initial_budget: input.ledger.initial_budget(),
+            recent_faults: input.recent_faults,
         }),
-        fault_counts,
-        vouchers_reserved,
+        fault_counts: input.fault_counts,
+        vouchers_reserved: input.vouchers_reserved,
         vouchers_committed,
         vouchers_aborted,
         conflicts_arbitrated,
-        trace_digest,
+        trace_digest: input.trace_digest,
     }
 }
 

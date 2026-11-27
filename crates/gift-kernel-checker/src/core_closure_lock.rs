@@ -83,54 +83,34 @@ pub const LOCKED_IRREDUCIBLE_RULES: [&str; 6] = [
 pub const ZERO_AI_INSIDE_COMPILER: bool = true;
 pub const AI_ROLE_POLICY: &str = "EXTERNAL_USER_ONLY";
 
-/// Closed set of pure control-structure keywords recognized by the L1 `.gift` surface parser.
-/// Strictly zero business-domain vocabulary.
+/// Closed P-1 22-keyword surface recognized by the L1 `.gift` parser
+/// (16 global + 4 contextual + 2 loop-domain). Strictly zero business-domain vocabulary.
 pub const L1_CONTROL_ONLY_KEYWORDS: &[&str] = &[
-    "import",
-    "profile",
-    "as",
-    "export",
-    "design",
-    "record",
-    "enum",
-    "state",
-    "transition",
-    "extern",
-    "capability",
-    "must",
-    "forbid",
-    "eventually",
-    "permit",
-    "prefer",
-    "weight",
-    "decide",
-    "hole",
-    "options",
-    "because",
-    "require",
-    "use",
+    // 16 global keywords
+    "type",
+    "fn",
+    "port",
+    "unit",
+    "bind",
+    "always",
+    "keep",
+    "never",
     "when",
-    "effect",
-    "authority",
-    "linear",
-    "once",
-    "apply",
-    "if",
-    "then",
     "else",
+    "check",
     "match",
+    "for",
+    "decide",
     "true",
     "false",
-    "Ok",
-    "Err",
-    "Some",
-    "None",
-    "Int",
-    "Bool",
-    "Text",
-    "Result",
-    "Option",
-    "List",
+    // 4 contextual keywords
+    "in",
+    "by",
+    "within",
+    "round",
+    // 2 loop-domain keywords
+    "break",
+    "continue",
 ];
 
 /// Business-domain keywords that MUST NEVER be admitted into L1 kernel syntax or primitives.
@@ -336,13 +316,6 @@ pub fn verify_manifest_core_closure(manifest_json: &[u8]) -> Result<(), Vec<Stri
     if policy["m1_js_expansion"] != serde_json::json!("FORBIDDEN") {
         errors.push("BOUNDARY_MANIFEST.json: m1_js_expansion must be FORBIDDEN".to_owned());
     }
-    if policy["diff_gift_cli_protocol"]
-        != serde_json::json!("gift-author-kernel --diff-gift <old.gift> <new.gift>")
-    {
-        errors.push(
-            "BOUNDARY_MANIFEST.json: diff_gift_cli_protocol missing or mismatched".to_owned(),
-        );
-    }
 
     if errors.is_empty() {
         Ok(())
@@ -362,6 +335,7 @@ mod tests {
         assert_eq!(report.primitive_count, 5);
         assert_eq!(report.exclusion_axioms.len(), 5);
         assert_eq!(report.irreducible_rules.len(), 6);
+        assert_eq!(report.l1_keyword_count, 22);
         assert!(report.domain_keyword_leaks.is_empty());
         assert!(report.zero_ai_inside_compiler);
         assert_eq!(report.ai_role, "EXTERNAL_USER_ONLY");
@@ -370,9 +344,9 @@ mod tests {
     #[test]
     fn domain_purity_validator_catches_business_keyword_leaks() {
         let leaked = validate_l1_domain_purity(&[
-            "must",
-            "forbid",
-            "transition",
+            "always",
+            "never",
+            "decide",
             "swift",
             "escrow_balance",
             "inventory",
@@ -383,6 +357,6 @@ mod tests {
         assert!(leaked.contains(&"escrow_balance".to_owned()));
         assert!(leaked.contains(&"inventory".to_owned()));
         assert!(leaked.contains(&"kyc".to_owned()));
-        assert!(!leaked.contains(&"must".to_owned()));
+        assert!(!leaked.contains(&"always".to_owned()));
     }
 }

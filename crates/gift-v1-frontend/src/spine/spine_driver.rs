@@ -12,14 +12,18 @@
 //! - Stage 6A:  `spine_stage6_rust0::emit_program_rust0`
 //! - Stage 6B:  `spine_stage6_vm::run_program_on_vm`
 
-use crate::Program;
 use crate::spine_stage1_cst_hir::{SourceFile, SpineDiagnostic, lower_sources_to_resolved};
-use crate::spine_stage3_thir::{ThirDiagnostic, check_program_to_thir};
-use crate::spine_stage4_mir::{MirDiagnostic, lower_and_optimize_mir};
-use crate::spine_stage5_verify::{VerifyDiagnostic, verify_program_spine};
+use crate::spine_stage3_thir::{ThirDiagnostic, ThirProgram, check_program_to_thir};
+use crate::spine_stage4_mir::{MirDiagnostic, MirProgram, lower_and_optimize_mir};
+use crate::spine_stage5_verify::{
+    DesignProofErasureMetadata, VerifiedProgram, VerifyDiagnostic, derive_proof_erasure_metadata,
+    verify_program_spine,
+};
 use crate::spine_stage6_rust0::{SpineRustArtifact, emit_program_rust0};
 use crate::spine_stage6_vm::{SpineVmRun, run_program_on_vm};
+use crate::{BinOp, Block, Expr, Program, Stmt};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 pub const STAGE_1_2: &str = "stage1_2_cst_hir";
@@ -85,6 +89,18 @@ pub struct SpineCheckReport {
 pub struct SpineBuildOutput {
     pub check_report: SpineCheckReport,
     pub rust_artifact: SpineRustArtifact,
+}
+
+/// Compiled per-module unit preserving Stage 3 THIR summary, Stage 4 optimized MIR,
+/// and Stage 5 Wall 2 verification & proof-erasure metadata for Stage 6A/6B backends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledUnit {
+    pub file: String,
+    pub program: Program,
+    pub thir: ThirProgram,
+    pub mir: MirProgram,
+    pub verified: VerifiedProgram,
+    pub proof_erasure: Vec<DesignProofErasureMetadata>,
 }
 
 fn desugar_fix_hint(code: &str) -> String {
@@ -322,9 +338,536 @@ fn from_stage5(file: &str, d: VerifyDiagnostic) -> UnifiedDiagnostic {
     }
 }
 
+fn expr_is_pure(expr: &Expr) -> bool {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => true,
+        Expr::UnaryNot(inner) => expr_is_pure(inner),
+        Expr::FieldAccess { target, .. } => expr_is_pure(target),
+        Expr::RecordLit { fields, .. } => fields.iter().all(|(_, e)| expr_is_pure(e)),
+        Expr::UnaryNeg(_)
+        | Expr::BinOp { .. }
+        | Expr::If { .. }
+        | Expr::Call { .. }
+        | Expr::Perform { .. }
+        | Expr::Match { .. }
+        | Expr::Block(_) => false,
+    }
+}
+
+fn collect_expr_vars(expr: &Expr, out: &mut BTreeSet<String>) {
+    match expr {
+        Expr::Var(name) => {
+            out.insert(name.clone());
+        }
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => collect_expr_vars(inner, out),
+        Expr::BinOp { lhs, rhs, .. } => {
+            collect_expr_vars(lhs, out);
+            collect_expr_vars(rhs, out);
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            collect_expr_vars(cond, out);
+            collect_expr_vars(then_expr, out);
+            collect_expr_vars(else_expr, out);
+        }
+        Expr::Call { args, .. } | Expr::Perform { args, .. } => {
+            for arg in args {
+                collect_expr_vars(arg, out);
+            }
+        }
+        Expr::RecordLit { fields, .. } => {
+            for (_, val) in fields {
+                collect_expr_vars(val, out);
+            }
+        }
+        Expr::FieldAccess { target, .. } => collect_expr_vars(target, out),
+        Expr::Match { scrutinee, arms } => {
+            collect_expr_vars(scrutinee, out);
+            for arm in arms {
+                collect_expr_vars(&arm.body, out);
+            }
+        }
+        Expr::Block(block) => collect_block_vars(block, out),
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::EnumVariant { .. } => {}
+    }
+}
+
+fn collect_block_vars(block: &Block, out: &mut BTreeSet<String>) {
+    let mut local_live = BTreeSet::new();
+    if let Some(tail) = &block.tail {
+        collect_expr_vars(tail, &mut local_live);
+    }
+    for stmt in block.stmts.iter().rev() {
+        match stmt {
+            Stmt::Let { name, value, .. } | Stmt::Var { name, value, .. } => {
+                local_live.remove(name.as_str());
+                collect_expr_vars(value, &mut local_live);
+            }
+            Stmt::Assign { name, value, .. } => {
+                local_live.insert(name.clone());
+                collect_expr_vars(value, &mut local_live);
+            }
+            Stmt::For {
+                var,
+                start,
+                end,
+                body,
+                ..
+            } => {
+                let mut body_vars = BTreeSet::new();
+                collect_block_vars(body, &mut body_vars);
+                body_vars.remove(var.as_str());
+                local_live.extend(body_vars);
+                collect_expr_vars(start, &mut local_live);
+                collect_expr_vars(end, &mut local_live);
+            }
+            Stmt::Return { value, .. } => collect_expr_vars(value, &mut local_live),
+            Stmt::Expr { expr, .. } => collect_expr_vars(expr, &mut local_live),
+        }
+    }
+    out.extend(local_live);
+}
+
+fn fold_expr(expr: &Expr) -> Expr {
+    match expr {
+        Expr::UnaryNeg(inner) => {
+            let folded = fold_expr(inner);
+            if let Expr::IntLit(v) = folded {
+                if let Some(neg) = v.checked_neg() {
+                    return Expr::IntLit(neg);
+                }
+            }
+            Expr::UnaryNeg(Box::new(folded))
+        }
+        Expr::UnaryNot(inner) => {
+            let folded = fold_expr(inner);
+            if let Expr::BoolLit(b) = folded {
+                return Expr::BoolLit(!b);
+            }
+            Expr::UnaryNot(Box::new(folded))
+        }
+        Expr::BinOp { op, lhs, rhs } => {
+            let l = fold_expr(lhs);
+            let r = fold_expr(rhs);
+            match (&l, &r, *op) {
+                (Expr::IntLit(a), Expr::IntLit(b), BinOp::CheckedAdd | BinOp::Add) => {
+                    if let Some(v) = a.checked_add(*b) {
+                        return Expr::IntLit(v);
+                    }
+                }
+                (Expr::IntLit(a), Expr::IntLit(b), BinOp::CheckedSub | BinOp::Sub) => {
+                    if let Some(v) = a.checked_sub(*b) {
+                        return Expr::IntLit(v);
+                    }
+                }
+                (Expr::IntLit(a), Expr::IntLit(b), BinOp::CheckedMul | BinOp::Mul) => {
+                    if let Some(v) = a.checked_mul(*b) {
+                        return Expr::IntLit(v);
+                    }
+                }
+                (Expr::IntLit(a), Expr::IntLit(b), BinOp::CheckedDiv) if *b != 0 => {
+                    if let Some(v) = a.checked_div(*b) {
+                        return Expr::IntLit(v);
+                    }
+                }
+                (Expr::IntLit(a), Expr::IntLit(b), BinOp::CheckedMod) if *b != 0 => {
+                    if let Some(v) = a.checked_rem(*b) {
+                        return Expr::IntLit(v);
+                    }
+                }
+                (Expr::IntLit(a), Expr::IntLit(b), BinOp::Eq) => return Expr::BoolLit(a == b),
+                (Expr::IntLit(a), Expr::IntLit(b), BinOp::Ne) => return Expr::BoolLit(a != b),
+                (Expr::IntLit(a), Expr::IntLit(b), BinOp::Lt) => return Expr::BoolLit(a < b),
+                (Expr::IntLit(a), Expr::IntLit(b), BinOp::Le) => return Expr::BoolLit(a <= b),
+                (Expr::IntLit(a), Expr::IntLit(b), BinOp::Gt) => return Expr::BoolLit(a > b),
+                (Expr::IntLit(a), Expr::IntLit(b), BinOp::Ge) => return Expr::BoolLit(a >= b),
+                (Expr::BoolLit(a), Expr::BoolLit(b), BinOp::Eq) => return Expr::BoolLit(a == b),
+                (Expr::BoolLit(a), Expr::BoolLit(b), BinOp::Ne) => return Expr::BoolLit(a != b),
+                (Expr::BoolLit(a), Expr::BoolLit(b), BinOp::And) => return Expr::BoolLit(*a && *b),
+                (Expr::BoolLit(a), Expr::BoolLit(b), BinOp::Or) => return Expr::BoolLit(*a || *b),
+                _ => {}
+            }
+            Expr::BinOp {
+                op: *op,
+                lhs: Box::new(l),
+                rhs: Box::new(r),
+            }
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            let c = fold_expr(cond);
+            match c {
+                Expr::BoolLit(true) => fold_expr(then_expr),
+                Expr::BoolLit(false) => fold_expr(else_expr),
+                other => Expr::If {
+                    cond: Box::new(other),
+                    then_expr: Box::new(fold_expr(then_expr)),
+                    else_expr: Box::new(fold_expr(else_expr)),
+                },
+            }
+        }
+        Expr::Call { name, args } => Expr::Call {
+            name: name.clone(),
+            args: args.iter().map(fold_expr).collect(),
+        },
+        Expr::Perform {
+            effect_name,
+            op,
+            args,
+        } => Expr::Perform {
+            effect_name: effect_name.clone(),
+            op: op.clone(),
+            args: args.iter().map(fold_expr).collect(),
+        },
+        Expr::RecordLit { type_name, fields } => Expr::RecordLit {
+            type_name: type_name.clone(),
+            fields: fields
+                .iter()
+                .map(|(k, v)| (k.clone(), fold_expr(v)))
+                .collect(),
+        },
+        Expr::FieldAccess { target, field } => Expr::FieldAccess {
+            target: Box::new(fold_expr(target)),
+            field: field.clone(),
+        },
+        Expr::Match { scrutinee, arms } => Expr::Match {
+            scrutinee: Box::new(fold_expr(scrutinee)),
+            arms: arms
+                .iter()
+                .map(|arm| crate::MatchArm {
+                    enum_name: arm.enum_name.clone(),
+                    variant: arm.variant.clone(),
+                    body: fold_expr(&arm.body),
+                    span: arm.span,
+                })
+                .collect(),
+        },
+        Expr::Block(block) => Expr::Block(optimize_block_const_and_dce(block, true, true)),
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::EnumVariant { .. } => expr.clone(),
+    }
+}
+
+fn optimize_block_const_and_dce(block: &Block, do_fold: bool, do_dce: bool) -> Block {
+    let folded_tail = block.tail.as_ref().map(|t| {
+        if do_fold {
+            Box::new(fold_expr(t))
+        } else {
+            t.clone()
+        }
+    });
+
+    let folded_stmts: Vec<Stmt> = block
+        .stmts
+        .iter()
+        .map(|stmt| match stmt {
+            Stmt::Let {
+                name,
+                ty,
+                value,
+                span,
+            } => Stmt::Let {
+                name: name.clone(),
+                ty: ty.clone(),
+                value: if do_fold {
+                    fold_expr(value)
+                } else {
+                    value.clone()
+                },
+                span: *span,
+            },
+            Stmt::Var {
+                name,
+                ty,
+                value,
+                span,
+            } => Stmt::Var {
+                name: name.clone(),
+                ty: ty.clone(),
+                value: if do_fold {
+                    fold_expr(value)
+                } else {
+                    value.clone()
+                },
+                span: *span,
+            },
+            Stmt::Assign { name, value, span } => Stmt::Assign {
+                name: name.clone(),
+                value: if do_fold {
+                    fold_expr(value)
+                } else {
+                    value.clone()
+                },
+                span: *span,
+            },
+            Stmt::For {
+                var,
+                start,
+                end,
+                body,
+                span,
+            } => Stmt::For {
+                var: var.clone(),
+                start: if do_fold {
+                    fold_expr(start)
+                } else {
+                    start.clone()
+                },
+                end: if do_fold {
+                    fold_expr(end)
+                } else {
+                    end.clone()
+                },
+                body: optimize_block_const_and_dce(body, do_fold, do_dce),
+                span: *span,
+            },
+            Stmt::Return { value, span } => Stmt::Return {
+                value: if do_fold {
+                    fold_expr(value)
+                } else {
+                    value.clone()
+                },
+                span: *span,
+            },
+            Stmt::Expr { expr, span } => Stmt::Expr {
+                expr: if do_fold {
+                    fold_expr(expr)
+                } else {
+                    expr.clone()
+                },
+                span: *span,
+            },
+        })
+        .collect();
+
+    if !do_dce {
+        return Block {
+            stmts: folded_stmts,
+            tail: folded_tail,
+            span: block.span,
+        };
+    }
+
+    let mut live: BTreeSet<String> = BTreeSet::new();
+    if let Some(tail) = &folded_tail {
+        collect_expr_vars(tail, &mut live);
+    }
+    let mut kept_rev: Vec<Stmt> = Vec::with_capacity(folded_stmts.len());
+    for stmt in folded_stmts.into_iter().rev() {
+        match &stmt {
+            Stmt::Let { name, value, .. } => {
+                if !live.contains(name.as_str()) && expr_is_pure(value) {
+                    continue;
+                }
+                live.remove(name.as_str());
+                collect_expr_vars(value, &mut live);
+                kept_rev.push(stmt);
+            }
+            Stmt::Var { name, value, .. } => {
+                live.remove(name.as_str());
+                collect_expr_vars(value, &mut live);
+                kept_rev.push(stmt);
+            }
+            Stmt::Assign { name, value, .. } => {
+                live.insert(name.clone());
+                collect_expr_vars(value, &mut live);
+                kept_rev.push(stmt);
+            }
+            Stmt::For {
+                var,
+                start,
+                end,
+                body,
+                ..
+            } => {
+                let mut body_vars = BTreeSet::new();
+                collect_block_vars(body, &mut body_vars);
+                body_vars.remove(var.as_str());
+                live.extend(body_vars);
+                collect_expr_vars(start, &mut live);
+                collect_expr_vars(end, &mut live);
+                kept_rev.push(stmt);
+            }
+            Stmt::Return { value, .. } => {
+                collect_expr_vars(value, &mut live);
+                kept_rev.push(stmt);
+            }
+            Stmt::Expr { expr, .. } => {
+                collect_expr_vars(expr, &mut live);
+                kept_rev.push(stmt);
+            }
+        }
+    }
+    kept_rev.reverse();
+
+    Block {
+        stmts: kept_rev,
+        tail: folded_tail,
+        span: block.span,
+    }
+}
+
+/// Applies Stage 4 MIR-verified constant folding and dead-binding DCE transformations
+/// onto a cloned [`Program`] so Stage 6A Rust-0 codegen and Stage 6B VM execution
+/// consume the optimized IR rather than the raw unoptimized AST.
+fn apply_mir_optimizations_to_program(program: &Program, mir: &MirProgram) -> Program {
+    let mut optimized = program.clone();
+    if mir.total_constants_folded == 0 && mir.total_dead_stmts_removed == 0 {
+        return optimized;
+    }
+    for func in &mut optimized.functions {
+        if let Some(mir_fn) = mir.functions.get(&func.name) {
+            let do_fold = mir_fn.opt_stats.constants_folded > 0;
+            let do_dce = mir_fn.opt_stats.dead_stmts_removed > 0;
+            if do_fold || do_dce {
+                func.body = optimize_block_const_and_dce(&func.body, do_fold, do_dce);
+            }
+        }
+    }
+    optimized
+}
+
+/// Embeds Stage 3 THIR, Stage 4 MIR, and Stage 5 Wall 2 proof-erasure metadata into
+/// the emitted Stage 6A Rust-0 artifact header immediately after `#![forbid(unsafe_code)]`.
+fn annotate_rust0_with_compiled_unit(lib_rs: &str, unit: &CompiledUnit) -> String {
+    let total_checks_eliminated: usize = unit
+        .proof_erasure
+        .iter()
+        .map(|m| m.checks_eliminated)
+        .sum();
+    let total_checks_retained: usize = unit
+        .proof_erasure
+        .iter()
+        .map(|m| m.checks_retained)
+        .sum();
+    let wall2_verified_designs = unit
+        .verified
+        .design_certs
+        .iter()
+        .filter(|c| c.wall2_verified)
+        .count();
+    let header = format!(
+        "// Spine Stage 3-5 Context: thir_fns={}, thir_exprs={}, mir_folded={}, mir_dce={}, wall2_designs={}, proof_erased_checks={}, proof_retained_checks={}",
+        unit.thir.functions.len(),
+        unit.thir.checked_expr_count,
+        unit.mir.total_constants_folded,
+        unit.mir.total_dead_stmts_removed,
+        wall2_verified_designs,
+        total_checks_eliminated,
+        total_checks_retained,
+    );
+    let mut out = String::with_capacity(lib_rs.len().saturating_add(header.len() + 2));
+    let mut inserted = false;
+    for line in lib_rs.lines() {
+        let _ = writeln!(out, "{line}");
+        if !inserted && line.trim() == "#![forbid(unsafe_code)]" {
+            let _ = writeln!(out, "{header}");
+            inserted = true;
+        }
+    }
+    if !inserted {
+        let _ = writeln!(out, "{header}");
+    }
+    out
+}
+
+fn compile_program_to_unit(
+    file_name: &str,
+    program: &Program,
+) -> Result<CompiledUnit, Vec<UnifiedDiagnostic>> {
+    let thir = check_program_to_thir(program).map_err(|ds| {
+        ds.into_iter()
+            .map(|d| from_stage3(file_name, d))
+            .collect::<Vec<_>>()
+    })?;
+    let mir = lower_and_optimize_mir(program).map_err(|ds| {
+        ds.into_iter()
+            .map(|d| from_stage4(file_name, d))
+            .collect::<Vec<_>>()
+    })?;
+    let verified = verify_program_spine(program).map_err(|ds| {
+        ds.into_iter()
+            .map(|d| from_stage5(file_name, d))
+            .collect::<Vec<_>>()
+    })?;
+    let proof_erasure = derive_proof_erasure_metadata(program, &verified);
+    Ok(CompiledUnit {
+        file: file_name.to_string(),
+        program: program.clone(),
+        thir,
+        mir,
+        verified,
+        proof_erasure,
+    })
+}
+
+fn emit_compiled_unit_rust0(
+    crate_name: &str,
+    unit: &CompiledUnit,
+) -> Result<SpineRustArtifact, Vec<UnifiedDiagnostic>> {
+    let optimized_program = apply_mir_optimizations_to_program(&unit.program, &unit.mir);
+    let mut rust_artifact = emit_program_rust0(crate_name, &optimized_program).map_err(|msg| {
+        vec![UnifiedDiagnostic {
+            code: "E-CGN-RUST0-EMIT".to_string(),
+            stage: STAGE_6_RUST0.to_string(),
+            file: unit.file.clone(),
+            line: 1,
+            col: 1,
+            message: msg,
+            derivation: vec!["Stage 6A Rust-0 lowering failed".to_string()],
+            witness: None,
+            fix_hint: "check generated function/design types and signatures".to_string(),
+        }]
+    })?;
+    rust_artifact.lib_rs = annotate_rust0_with_compiled_unit(&rust_artifact.lib_rs, unit);
+    Ok(rust_artifact)
+}
+
+fn run_compiled_unit_on_vm(
+    unit: &CompiledUnit,
+    entry_fn: &str,
+) -> Result<SpineVmRun, Vec<UnifiedDiagnostic>> {
+    let optimized_program = apply_mir_optimizations_to_program(&unit.program, &unit.mir);
+    run_program_on_vm(&optimized_program, entry_fn, None).map_err(|msg| {
+        vec![UnifiedDiagnostic {
+            code: "E-VM-EXEC-FAILED".to_string(),
+            stage: STAGE_6_VM.to_string(),
+            file: unit.file.clone(),
+            line: 1,
+            col: 1,
+            message: msg,
+            derivation: vec![format!("Stage 6B VM execution of `{entry_fn}`")],
+            witness: None,
+            fix_hint: "verify entry function name, parameters, and checked arithmetic bounds".to_string(),
+        }]
+    })
+}
+
 fn run_stages_1_to_5(
     files: &[SourceFile],
-) -> Result<(SpineCheckReport, Vec<(String, Program)>), Vec<UnifiedDiagnostic>> {
+) -> Result<(SpineCheckReport, Vec<CompiledUnit>), Vec<UnifiedDiagnostic>> {
     // Stage 0: Zero-loss Surface Ergonomics Desugaring (pipes, closures, or-patterns, spreads, .Variant)
     let mut desugared_files = Vec::with_capacity(files.len());
     let mut stage0_direct_diags: Vec<UnifiedDiagnostic> = Vec::new();
@@ -375,7 +918,7 @@ fn run_stages_1_to_5(
     let mut constants_folded = 0usize;
     let mut dead_stmts_removed = 0usize;
     let mut wall2_designs_verified = 0usize;
-    let mut programs = Vec::with_capacity(resolved.topo_order.len());
+    let mut compiled_units = Vec::with_capacity(resolved.topo_order.len());
     let mut all_diags = Vec::new();
 
     for mod_name in &resolved.topo_order {
@@ -384,42 +927,55 @@ fn run_stages_1_to_5(
         };
 
         // Stage 3: THIR (HM Type Inference + Rémy Effect Row + Coherence)
-        match check_program_to_thir(&unit.program) {
-            Ok(thir) => checked_expr_count += thir.checked_expr_count,
+        let thir = match check_program_to_thir(&unit.program) {
+            Ok(thir) => {
+                checked_expr_count += thir.checked_expr_count;
+                thir
+            }
             Err(ds) => {
                 all_diags.extend(ds.into_iter().map(|d| from_stage3(&unit.file, d)));
                 continue;
             }
-        }
+        };
 
         // Stage 4: MIR/SSA + CFG Ownership + Maranget Decision Trees
-        match lower_and_optimize_mir(&unit.program) {
+        let mir = match lower_and_optimize_mir(&unit.program) {
             Ok(mir) => {
                 constants_folded += mir.total_constants_folded;
                 dead_stmts_removed += mir.total_dead_stmts_removed;
+                mir
             }
             Err(ds) => {
                 all_diags.extend(ds.into_iter().map(|d| from_stage4(&unit.file, d)));
                 continue;
             }
-        }
+        };
 
-        // Stage 5: WP VCGen + Live Wall 2 GFC1 Verification
-        match verify_program_spine(&unit.program) {
+        // Stage 5: WP VCGen + Live Wall 2 GFC1 Verification + Proof-Erasure Metadata
+        let verified = match verify_program_spine(&unit.program) {
             Ok(ver) => {
                 wall2_designs_verified += ver
                     .design_certs
                     .iter()
                     .filter(|c| c.wall2_verified)
                     .count();
+                ver
             }
             Err(ds) => {
                 all_diags.extend(ds.into_iter().map(|d| from_stage5(&unit.file, d)));
                 continue;
             }
-        }
+        };
+        let proof_erasure = derive_proof_erasure_metadata(&unit.program, &verified);
 
-        programs.push((unit.file.clone(), unit.program.clone()));
+        compiled_units.push(CompiledUnit {
+            file: unit.file.clone(),
+            program: unit.program.clone(),
+            thir,
+            mir,
+            verified,
+            proof_erasure,
+        });
     }
 
     if !all_diags.is_empty() {
@@ -441,7 +997,7 @@ fn run_stages_1_to_5(
         diagnostics: Vec::new(),
     };
 
-    Ok((report, programs))
+    Ok((report, compiled_units))
 }
 
 /// Runs Stages 3 through 5 directly on a resolved in-memory `Program` AST
@@ -450,25 +1006,13 @@ pub fn spine_check_program(
     file_name: &str,
     program: &Program,
 ) -> Result<SpineCheckReport, Vec<UnifiedDiagnostic>> {
-    let mut all_diags = Vec::new();
-    let thir = check_program_to_thir(program).map_err(|ds| {
-        ds.into_iter()
-            .map(|d| from_stage3(file_name, d))
-            .collect::<Vec<_>>()
-    })?;
-    let mir = lower_and_optimize_mir(program).map_err(|ds| {
-        ds.into_iter()
-            .map(|d| from_stage4(file_name, d))
-            .collect::<Vec<_>>()
-    })?;
-    let ver = match verify_program_spine(program) {
-        Ok(v) => v,
-        Err(ds) => {
-            all_diags.extend(ds.into_iter().map(|d| from_stage5(file_name, d)));
-            return Err(all_diags);
-        }
-    };
-    let wall2_designs_verified = ver.design_certs.iter().filter(|c| c.wall2_verified).count();
+    let unit = compile_program_to_unit(file_name, program)?;
+    let wall2_designs_verified = unit
+        .verified
+        .design_certs
+        .iter()
+        .filter(|c| c.wall2_verified)
+        .count();
     Ok(SpineCheckReport {
         stages_passed: vec![
             STAGE_1_2.to_string(),
@@ -477,9 +1021,9 @@ pub fn spine_check_program(
             STAGE_5.to_string(),
         ],
         module_count: 1,
-        checked_expr_count: thir.checked_expr_count,
-        constants_folded: mir.total_constants_folded,
-        dead_stmts_removed: mir.total_dead_stmts_removed,
+        checked_expr_count: unit.thir.checked_expr_count,
+        constants_folded: unit.mir.total_constants_folded,
+        dead_stmts_removed: unit.mir.total_dead_stmts_removed,
         wall2_designs_verified,
         diagnostics: Vec::new(),
     })
@@ -491,21 +1035,29 @@ pub fn spine_build_program(
     file_name: &str,
     program: &Program,
 ) -> Result<SpineBuildOutput, Vec<UnifiedDiagnostic>> {
-    let mut report = spine_check_program(file_name, program)?;
-    let rust_artifact = emit_program_rust0(crate_name, program).map_err(|msg| {
-        vec![UnifiedDiagnostic {
-            code: "E-CGN-RUST0-EMIT".to_string(),
-            stage: STAGE_6_RUST0.to_string(),
-            file: file_name.to_string(),
-            line: 1,
-            col: 1,
-            message: msg,
-            derivation: vec!["Stage 6A Rust-0 lowering failed".to_string()],
-            witness: None,
-            fix_hint: "check generated function/design types and signatures".to_string(),
-        }]
-    })?;
-    report.stages_passed.push(STAGE_6_RUST0.to_string());
+    let unit = compile_program_to_unit(file_name, program)?;
+    let wall2_designs_verified = unit
+        .verified
+        .design_certs
+        .iter()
+        .filter(|c| c.wall2_verified)
+        .count();
+    let rust_artifact = emit_compiled_unit_rust0(crate_name, &unit)?;
+    let report = SpineCheckReport {
+        stages_passed: vec![
+            STAGE_1_2.to_string(),
+            STAGE_3.to_string(),
+            STAGE_4.to_string(),
+            STAGE_5.to_string(),
+            STAGE_6_RUST0.to_string(),
+        ],
+        module_count: 1,
+        checked_expr_count: unit.thir.checked_expr_count,
+        constants_folded: unit.mir.total_constants_folded,
+        dead_stmts_removed: unit.mir.total_dead_stmts_removed,
+        wall2_designs_verified,
+        diagnostics: Vec::new(),
+    };
     Ok(SpineBuildOutput {
         check_report: report,
         rust_artifact,
@@ -518,20 +1070,8 @@ pub fn spine_run_program(
     program: &Program,
     entry_fn: &str,
 ) -> Result<SpineVmRun, Vec<UnifiedDiagnostic>> {
-    let _ = spine_check_program(file_name, program)?;
-    run_program_on_vm(program, entry_fn, None).map_err(|msg| {
-        vec![UnifiedDiagnostic {
-            code: "E-VM-EXEC-FAILED".to_string(),
-            stage: STAGE_6_VM.to_string(),
-            file: file_name.to_string(),
-            line: 1,
-            col: 1,
-            message: msg,
-            derivation: vec![format!("Stage 6B VM execution of `{entry_fn}`")],
-            witness: None,
-            fix_hint: "verify entry function name, parameters, and checked arithmetic bounds".to_string(),
-        }]
-    })
+    let unit = compile_program_to_unit(file_name, program)?;
+    run_compiled_unit_on_vm(&unit, entry_fn)
 }
 
 /// Runs Stages 1 through 5 across a multi-file workspace.
@@ -563,8 +1103,8 @@ pub fn spine_build_source(
         path: file_name.to_string(),
         content: source.to_string(),
     }];
-    let (mut report, programs) = run_stages_1_to_5(&files)?;
-    let (_, program) = programs.into_iter().next().ok_or_else(|| {
+    let (mut report, units) = run_stages_1_to_5(&files)?;
+    let unit = units.into_iter().next().ok_or_else(|| {
         vec![UnifiedDiagnostic {
             code: "E-CGN-EMPTY-PROGRAM".to_string(),
             stage: STAGE_6_RUST0.to_string(),
@@ -578,19 +1118,7 @@ pub fn spine_build_source(
         }]
     })?;
 
-    let rust_artifact = emit_program_rust0(crate_name, &program).map_err(|msg| {
-        vec![UnifiedDiagnostic {
-            code: "E-CGN-RUST0-EMIT".to_string(),
-            stage: STAGE_6_RUST0.to_string(),
-            file: file_name.to_string(),
-            line: 1,
-            col: 1,
-            message: msg,
-            derivation: vec!["Stage 6A Rust-0 lowering failed".to_string()],
-            witness: None,
-            fix_hint: "check generated function/design types and signatures".to_string(),
-        }]
-    })?;
+    let rust_artifact = emit_compiled_unit_rust0(crate_name, &unit)?;
 
     report.stages_passed.push(STAGE_6_RUST0.to_string());
     Ok(SpineBuildOutput {
@@ -610,8 +1138,8 @@ pub fn spine_run_source(
         path: file_name.to_string(),
         content: source.to_string(),
     }];
-    let (_, programs) = run_stages_1_to_5(&files)?;
-    let (_, program) = programs.into_iter().next().ok_or_else(|| {
+    let (_, units) = run_stages_1_to_5(&files)?;
+    let unit = units.into_iter().next().ok_or_else(|| {
         vec![UnifiedDiagnostic {
             code: "E-VM-EMPTY-PROGRAM".to_string(),
             stage: STAGE_6_VM.to_string(),
@@ -625,19 +1153,7 @@ pub fn spine_run_source(
         }]
     })?;
 
-    run_program_on_vm(&program, entry_fn, None).map_err(|msg| {
-        vec![UnifiedDiagnostic {
-            code: "E-VM-EXEC-FAILED".to_string(),
-            stage: STAGE_6_VM.to_string(),
-            file: file_name.to_string(),
-            line: 1,
-            col: 1,
-            message: msg,
-            derivation: vec![format!("Stage 6B VM execution of `{entry_fn}`")],
-            witness: None,
-            fix_hint: "verify entry function name, parameters, and checked arithmetic bounds".to_string(),
-        }]
-    })
+    run_compiled_unit_on_vm(&unit, entry_fn)
 }
 
 #[cfg(test)]
@@ -867,6 +1383,22 @@ pub struct SpineP1FullReport {
     pub small_stack_maps: usize,
     /// Number of iterator pipelines fused into single-pass zero-allocation loops.
     pub fused_iter_pipelines: usize,
+    /// Deterministic Stage 5E `SystemSpecIR` control-plane summary preserved in output artifacts.
+    pub system_spec_summary: SystemSpecIrSummary,
+}
+
+/// Deterministic summary of the Stage 5E `SystemSpecIR` control-plane compilation and gate run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SystemSpecIrSummary {
+    pub service_name: String,
+    pub source_sha256: String,
+    pub zone_a_pure_core: bool,
+    pub zone_b_port_count: usize,
+    pub schema_epoch: u64,
+    pub gates_evaluated: usize,
+    pub gates_passed: usize,
+    pub build_isolation_compliant: bool,
+    pub report_digest_sha256: String,
 }
 
 /// Reorders record fields and design state fields in a cloned [`Program`] to match
@@ -1294,11 +1826,60 @@ pub fn enforce_final_rust0_quality_contract(
 
 /// Emits Stage 6A Rust-0 source while threading the Stage 5B proof-erasure and
 /// zero-padding layout plan into both IR struct ordering and Rust-0 zero-overhead codegen.
+fn inject_system_spec_summary_header(
+    rust_source: &str,
+    summary: &SystemSpecIrSummary,
+) -> String {
+    let header_line = format!(
+        "//! SystemSpecIR Summary: service=`{}`, zone_a_pure_core={}, zone_b_ports={}, schema_epoch={}, gates={}/{}, build_isolation={}, digest=`{}`",
+        summary.service_name,
+        summary.zone_a_pure_core,
+        summary.zone_b_port_count,
+        summary.schema_epoch,
+        summary.gates_passed,
+        summary.gates_evaluated,
+        summary.build_isolation_compliant,
+        summary.report_digest_sha256,
+    );
+    let mut out = String::with_capacity(rust_source.len().saturating_add(header_line.len() + 2));
+    let mut inserted = false;
+    for line in rust_source.lines() {
+        let _ = writeln!(out, "{line}");
+        if !inserted
+            && (line.starts_with("//! Wall 2 Proof Erasure & Layout Plan:")
+                || line.trim() == "#![forbid(unsafe_code)]")
+        {
+            if line.starts_with("//! Wall 2 Proof Erasure & Layout Plan:") {
+                let _ = writeln!(out, "{header_line}");
+                inserted = true;
+            }
+        }
+    }
+    if !inserted {
+        let mut fallback =
+            String::with_capacity(rust_source.len().saturating_add(header_line.len() + 2));
+        let mut done = false;
+        for line in rust_source.lines() {
+            let _ = writeln!(fallback, "{line}");
+            if !done && line.trim() == "#![forbid(unsafe_code)]" {
+                let _ = writeln!(fallback, "{header_line}");
+                done = true;
+            }
+        }
+        if !done {
+            let _ = writeln!(fallback, "{header_line}");
+        }
+        return fallback;
+    }
+    out
+}
+
 fn emit_p1_rust0_with_plan(
     module_name: &str,
     program_ir: Option<&crate::Program>,
     source: &str,
     erasure_layout_plan: Option<&crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan>,
+    system_spec_summary: &SystemSpecIrSummary,
 ) -> Result<String, Vec<String>> {
     let rust0 = match (program_ir, erasure_layout_plan) {
         (Some(program), Some(plan)) => {
@@ -1330,7 +1911,9 @@ fn emit_p1_rust0_with_plan(
                 .to_string(),
         ]);
     }
-    let polished = polish_final_rust0_source(&rust0.rust_source);
+    let with_system_spec =
+        inject_system_spec_summary_header(&rust0.rust_source, system_spec_summary);
+    let polished = polish_final_rust0_source(&with_system_spec);
     let _quality_audit = enforce_final_rust0_quality_contract(&polished)?;
     Ok(polished)
 }
@@ -1378,15 +1961,35 @@ fn spine_p1_check_source_with_ir(
     }
 
     // Stage 3B: P-1 Maranget (2008) Exhaustiveness & MVS-2A NLL Borrow/Move Analysis
-    let (maranget_exhaustive, nll_borrow_clean) = if let Some(program) = program_ir.as_ref() {
-        let maranget_nll = crate::p1_maranget_nll::analyze_p1_maranget_and_nll(program);
-        (
-            maranget_nll.maranget_exhaustive,
-            maranget_nll.nll_borrow_clean,
-        )
-    } else {
-        (true, true)
+    let Some(program_for_stage3b) = program_ir.as_ref() else {
+        return Err(vec![
+            "E-THIR-P1-MISSING-PROGRAM-IR: P-1 Stage 3B Maranget exhaustiveness and NLL borrow analysis requires lowered Program IR"
+                .to_string(),
+        ]);
     };
+    let maranget_nll = crate::p1_maranget_nll::analyze_p1_maranget_and_nll(program_for_stage3b);
+    let (maranget_exhaustive, nll_borrow_clean) = (
+        maranget_nll.maranget_exhaustive,
+        maranget_nll.nll_borrow_clean,
+    );
+    if !maranget_exhaustive || !nll_borrow_clean {
+        let mut errs = maranget_nll.diagnostics;
+        if errs.is_empty() {
+            if !maranget_exhaustive {
+                errs.push(
+                    "E-PAT-P1-NON-EXHAUSTIVE: P-1 Stage 3B Maranget pattern exhaustiveness check failed"
+                        .to_string(),
+                );
+            }
+            if !nll_borrow_clean {
+                errs.push(
+                    "E-OWN-P1-NLL-BORROW: P-1 Stage 3B MVS-2A NLL borrow/move check failed"
+                        .to_string(),
+                );
+            }
+        }
+        return Err(errs);
+    }
 
     // Stage 4: P-1 MIR/M0-ANF (bounded loops, <= 16 KiB stack bound, Zone A zero-alloc)
     let mir = if let Some(program) = program_ir.as_ref() {
@@ -1408,10 +2011,6 @@ fn spine_p1_check_source_with_ir(
         mir_opt_dce_removed,
     ) = if let Some(program) = program_ir.as_ref() {
         let mir_opt = crate::p1_mir_optimizer::optimize_p1_program_mir(program, &mir);
-        let _egraph_report = crate::p1_egraph_optimizer::optimize_expr_egraph(
-            &crate::p1_egraph_optimizer::EExpr::c(mir_opt.folded_constants as i128),
-            &std::collections::BTreeSet::new(),
-        );
         (
             mir_opt.folded_constants,
             mir_opt.gvn_eliminated,
@@ -1557,6 +2156,19 @@ fn spine_p1_check_source_with_ir(
             .collect();
         return Err(errs);
     }
+    let system_spec_summary = SystemSpecIrSummary {
+        service_name: system_ir.service_name,
+        source_sha256: system_ir.zone_a.source_sha256,
+        zone_a_pure_core: system_ir.zone_a.has_zone_a_pure_core,
+        zone_b_port_count: system_ir.zone_b_ports.len(),
+        schema_epoch: system_ir.persistence.current_epoch,
+        gates_evaluated: single_source_report.gates_evaluated,
+        gates_passed: single_source_report.gates_passed,
+        build_isolation_compliant: single_source_report
+            .supply_chain_policy_check
+            .build_isolation_compliant,
+        report_digest_sha256: single_source_report.report_digest_sha256,
+    };
 
     let report = SpineP1FullReport {
         hir_types: hir.type_count,
@@ -1579,6 +2191,7 @@ fn spine_p1_check_source_with_ir(
         auto_boxed_enum_variants,
         small_stack_maps,
         fused_iter_pipelines,
+        system_spec_summary,
     };
     Ok((report, program_ir, erasure_layout_plan))
 }
@@ -1607,6 +2220,7 @@ pub fn spine_p1_build_source(
         program_ir.as_ref(),
         source,
         erasure_layout_plan.as_ref(),
+        &report.system_spec_summary,
     )?;
     report.rust0_bytes = rust_source.len();
     Ok((report, rust_source))
@@ -1624,6 +2238,7 @@ pub fn spine_p1_run_source(
         program_ir.as_ref(),
         source,
         erasure_layout_plan.as_ref(),
+        &report.system_spec_summary,
     )?;
     report.rust0_bytes = rust_source.len();
     let vm_prog = if let Some(program) = program_ir.as_ref() {
@@ -1816,5 +2431,46 @@ let ch = 'é';
         assert!(!stripped.contains("unsafe"), "raw strings must be stripped: {stripped}");
         assert!(stripped.contains("café_日本語"), "UTF-8 identifiers must be preserved: {stripped}");
         assert!(!stripped.contains('\''), "char literal must be stripped: {stripped}");
+    }
+
+    #[test]
+    fn spine_p1_writes_system_spec_summary_into_report_and_rust0_output() {
+        let (report, rust0_src) = spine_p1_build_source("p1_vault_demo", VALID_P1_SOURCE)
+            .expect("P-1 build must emit SystemSpecIR summary");
+        assert_eq!(report.system_spec_summary.service_name, "p1-vault-demo");
+        assert!(report.system_spec_summary.zone_a_pure_core);
+        assert_eq!(report.system_spec_summary.gates_evaluated, 8);
+        assert_eq!(report.system_spec_summary.gates_passed, 8);
+        assert!(!report.system_spec_summary.build_isolation_compliant);
+        assert!(!report.system_spec_summary.report_digest_sha256.is_empty());
+        assert!(
+            rust0_src.contains("SystemSpecIR Summary:"),
+            "emitted Rust-0 artifact must retain SystemSpecIR summary header"
+        );
+    }
+
+    #[test]
+    fn spine_build_preserves_stage3_to_5_context_and_applies_mir_folding() {
+        let src = r#"
+            module demo.opt;
+
+            fn main() -> Int {
+                let dead = 99;
+                10 +? 32
+            }
+        "#;
+        let built = spine_build_source("demo_opt", "opt.gift", src)
+            .expect("spine build with constant folding and dead let must pass");
+        assert!(
+            built.rust_artifact.lib_rs.contains("// Spine Stage 3-5 Context:"),
+            "Stage 6A Rust-0 artifact must record Stage 3-5 compiled context"
+        );
+        assert!(
+            !built.rust_artifact.lib_rs.contains("let dead"),
+            "Stage 4 MIR DCE must eliminate dead pure binding before Stage 6A emission"
+        );
+        let vm_run = spine_run_source("opt.gift", src, "main")
+            .expect("Stage 6B VM run on MIR-optimized unit must pass");
+        assert_eq!(vm_run.value, crate::vm_full_compiler::VmVal::Int(42));
     }
 }

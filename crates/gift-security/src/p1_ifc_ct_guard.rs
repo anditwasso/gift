@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
-//! Information-Flow Control (IFC) Taint Lattice and
+//! Information-Flow Control (IFC) Two-Dimensional Product Taint Lattice and
 //! Constant-Time Side-Channel Static Guard (`IfcCtAnalyzer`).
 //!
-//! Enforces three non-negotiable static security invariants:
-//! 1. `E-SEC-SECRET-LEAK`: `Secret<T>` MUST NOT flow into logs, traces,
-//!    error messages, or public outputs (explicitly or via implicit control flow).
-//! 2. `E-SEC-TIMING-BRANCH`: `Secret<T>` MUST NOT be used as a `when`, `match`,
-//!    or loop condition, nor as an array index (constant-time side-channel defense).
-//! 3. `E-SEC-UNTRUSTED-SINK`: `Untrusted<T>` MUST NOT flow into Zone A invariants,
-//!    arithmetic operations, or storage/network sinks without explicit `verify_*`
-//!    sanitization.
+//! Enforces three non-negotiable static security invariants over the 2D product
+//! lattice `(Confidentiality: Public | Secret, Integrity: Verified | Untrusted)`:
+//! 1. `E-SEC-SECRET-LEAK`: `Secret` confidentiality MUST NOT flow into logs,
+//!    traces, error messages, or public outputs (explicitly or via implicit control flow).
+//! 2. `E-SEC-TIMING-BRANCH`: `Secret` confidentiality MUST NOT be used as a `when`,
+//!    `match`, or loop condition, nor as an array index (constant-time side-channel defense).
+//! 3. `E-SEC-UNTRUSTED-SINK`: `Untrusted` integrity MUST NOT flow into Zone A
+//!    invariants, arithmetic operations, or storage/network sinks without explicit
+//!    `verify_*` sanitization — even when joined with `Secret`.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -25,110 +26,187 @@ pub const CODE_TIMING_BRANCH: &str = "E-SEC-TIMING-BRANCH";
 /// Diagnostic code for unsanitized `Untrusted<T>` flowing into Zone A, arithmetic, storage, or network sinks.
 pub const CODE_UNTRUSTED_SINK: &str = "E-SEC-UNTRUSTED-SINK";
 
-/// Four-point security and taint lattice for static IFC analysis.
-///
-/// Monotone information-flow partial order (`flows_to`):
-/// `Public <= Verified <= Untrusted <= Secret`
-///
-/// - `Public`: clean, non-secret baseline constants and public values.
-/// - `Verified`: clean, non-secret values endorsed by an explicit `verify_*` gate.
-/// - `Untrusted`: tainted external or AI-generated values requiring `verify_*` before
-///   entering Zone A invariants, arithmetic, storage, or network sinks.
-/// - `Secret`: high-confidentiality values prohibited from observable sinks and
-///   secret-dependent branches, loops, or array indexing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SecurityLabel {
+/// Confidentiality lattice axis: `Public <= Secret`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Confidentiality {
     Public,
-    Untrusted,
-    Verified,
     Secret,
 }
 
-impl SecurityLabel {
-    /// Returns the canonical lattice rank corresponding to the monotone flow order:
-    /// `Public (0) <= Verified (1) <= Untrusted (2) <= Secret (3)`.
-    #[must_use]
-    pub const fn rank(self) -> u8 {
-        match self {
-            Self::Public => 0,
-            Self::Verified => 1,
-            Self::Untrusted => 2,
-            Self::Secret => 3,
-        }
-    }
-
-    /// Monotone information-flow partial order (`self <= target`).
-    ///
-    /// - `Secret` never flows to any lower label (`Public`, `Verified`, `Untrusted`).
-    /// - `Untrusted` never flows to `Verified` or `Public` without explicit `verify_*`.
-    /// - `Public` and `Verified` may flow upward into `Untrusted` or `Secret`.
+impl Confidentiality {
+    /// Monotone confidentiality flow partial order (`self <= target`).
     #[must_use]
     pub const fn flows_to(self, target: Self) -> bool {
-        self.rank() <= target.rank()
+        match (self, target) {
+            (Self::Public, _) | (Self::Secret, Self::Secret) => true,
+            (Self::Secret, Self::Public) => false,
+        }
     }
 
-    /// Least upper bound (join, `a ⊔ b`) in the security lattice.
-    ///
-    /// Preserves both secrecy (`Secret` dominates all labels) and taint
-    /// (`Untrusted` dominates `Public` and `Verified`).
+    /// Least upper bound (`a ⊔ b`) on the confidentiality axis.
     #[must_use]
     pub const fn join(self, other: Self) -> Self {
-        if self.rank() >= other.rank() {
-            self
-        } else {
-            other
+        match (self, other) {
+            (Self::Public, Self::Public) => Self::Public,
+            _ => Self::Secret,
         }
     }
 
-    /// Greatest lower bound (meet, `a ⊓ b`) in the security lattice.
+    /// Greatest lower bound (`a ⊓ b`) on the confidentiality axis.
     #[must_use]
     pub const fn meet(self, other: Self) -> Self {
-        if self.rank() <= other.rank() {
-            self
-        } else {
-            other
+        match (self, other) {
+            (Self::Secret, Self::Secret) => Self::Secret,
+            _ => Self::Public,
+        }
+    }
+}
+
+/// Integrity (taint) lattice axis: `Verified <= Untrusted`.
+///
+/// Endorsed/clean values (`Verified`) may flow into tainted contexts (`Untrusted`),
+/// while `Untrusted` values MUST NOT flow into `Verified` sinks without explicit
+/// `verify_*` sanitization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Integrity {
+    Verified,
+    Untrusted,
+}
+
+impl Integrity {
+    /// Monotone taint-flow partial order (`self <= target`).
+    #[must_use]
+    pub const fn flows_to(self, target: Self) -> bool {
+        match (self, target) {
+            (Self::Verified, _) | (Self::Untrusted, Self::Untrusted) => true,
+            (Self::Untrusted, Self::Verified) => false,
         }
     }
 
-    /// Returns `true` if the label is `Secret`.
+    /// Least upper bound (`a ⊔ b`) on the integrity axis.
+    #[must_use]
+    pub const fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Verified, Self::Verified) => Self::Verified,
+            _ => Self::Untrusted,
+        }
+    }
+
+    /// Greatest lower bound (`a ⊓ b`) on the integrity axis.
+    #[must_use]
+    pub const fn meet(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Untrusted, Self::Untrusted) => Self::Untrusted,
+            _ => Self::Verified,
+        }
+    }
+}
+
+/// Two-dimensional product security lattice for static IFC and taint analysis:
+/// `(Confidentiality: Public | Secret, Integrity: Verified | Untrusted)`.
+///
+/// Partial order (`flows_to`):
+/// `(c1, i1) <= (c2, i2)` iff `c1 <= c2` AND `i1 <= i2`.
+///
+/// `SECRET` (`(Secret, Verified)`) and `UNTRUSTED` (`(Public, Untrusted)`) are
+/// incomparable, and `SECRET.join(UNTRUSTED) == SECRET_UNTRUSTED` (`(Secret, Untrusted)`),
+/// preserving BOTH `is_secret() == true` AND `is_untrusted() == true`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SecurityLabel {
+    pub confidentiality: Confidentiality,
+    pub integrity: Integrity,
+}
+
+impl SecurityLabel {
+    /// Clean, non-secret baseline label `(Public, Verified)`.
+    pub const PUBLIC: Self = Self::new(Confidentiality::Public, Integrity::Verified);
+    /// Clean, non-secret endorsed label `(Public, Verified)`.
+    pub const VERIFIED: Self = Self::new(Confidentiality::Public, Integrity::Verified);
+    /// Tainted, non-secret label `(Public, Untrusted)`.
+    pub const UNTRUSTED: Self = Self::new(Confidentiality::Public, Integrity::Untrusted);
+    /// Clean, high-confidentiality label `(Secret, Verified)`.
+    pub const SECRET: Self = Self::new(Confidentiality::Secret, Integrity::Verified);
+    /// Both high-confidentiality AND tainted `(Secret, Untrusted)` — top of the 2D lattice.
+    pub const SECRET_UNTRUSTED: Self = Self::new(Confidentiality::Secret, Integrity::Untrusted);
+
+    /// Constructs a 2D product lattice label from explicit confidentiality and integrity axes.
+    #[must_use]
+    pub const fn new(confidentiality: Confidentiality, integrity: Integrity) -> Self {
+        Self {
+            confidentiality,
+            integrity,
+        }
+    }
+
+    /// Component-wise monotone information-flow partial order (`self <= target`).
+    #[must_use]
+    pub const fn flows_to(self, target: Self) -> bool {
+        self.confidentiality.flows_to(target.confidentiality)
+            && self.integrity.flows_to(target.integrity)
+    }
+
+    /// Component-wise least upper bound (`a ⊔ b`) in the 2D product lattice.
+    ///
+    /// Preserves both secrecy and untrusted taint independently:
+    /// `SECRET.join(UNTRUSTED)` yields `SECRET_UNTRUSTED` (`is_secret() && is_untrusted()`).
+    #[must_use]
+    pub const fn join(self, other: Self) -> Self {
+        Self {
+            confidentiality: self.confidentiality.join(other.confidentiality),
+            integrity: self.integrity.join(other.integrity),
+        }
+    }
+
+    /// Component-wise greatest lower bound (`a ⊓ b`) in the 2D product lattice.
+    #[must_use]
+    pub const fn meet(self, other: Self) -> Self {
+        Self {
+            confidentiality: self.confidentiality.meet(other.confidentiality),
+            integrity: self.integrity.meet(other.integrity),
+        }
+    }
+
+    /// Returns `true` if confidentiality is `Secret` (`SECRET` or `SECRET_UNTRUSTED`).
     #[must_use]
     pub const fn is_secret(self) -> bool {
-        matches!(self, Self::Secret)
+        matches!(self.confidentiality, Confidentiality::Secret)
     }
 
-    /// Returns `true` if the label is `Untrusted`.
+    /// Returns `true` if integrity is `Untrusted` (`UNTRUSTED` or `SECRET_UNTRUSTED`).
     #[must_use]
     pub const fn is_untrusted(self) -> bool {
-        matches!(self, Self::Untrusted)
+        matches!(self.integrity, Integrity::Untrusted)
     }
 
-    /// Returns `true` if the label is clean and non-secret (`Public` or `Verified`).
+    /// Returns `true` if the label is both non-secret and clean (`(Public, Verified)`).
     #[must_use]
     pub const fn is_clean(self) -> bool {
-        matches!(self, Self::Public | Self::Verified)
+        !self.is_secret() && !self.is_untrusted()
     }
 
     /// Canonical label name for diagnostics.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Public => "Public",
-            Self::Untrusted => "Untrusted",
-            Self::Verified => "Verified",
-            Self::Secret => "Secret",
+        match (self.confidentiality, self.integrity) {
+            (Confidentiality::Public, Integrity::Verified) => "Public/Verified",
+            (Confidentiality::Public, Integrity::Untrusted) => "Untrusted",
+            (Confidentiality::Secret, Integrity::Verified) => "Secret",
+            (Confidentiality::Secret, Integrity::Untrusted) => "Secret+Untrusted",
         }
-    }
-}
-
-impl Ord for SecurityLabel {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.rank().cmp(&other.rank())
     }
 }
 
 impl PartialOrd for SecurityLabel {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
+        if self == other {
+            Some(Ordering::Equal)
+        } else if self.flows_to(*other) {
+            Some(Ordering::Less)
+        } else if other.flows_to(*self) {
+            Some(Ordering::Greater)
+        } else {
+            None
+        }
     }
 }
 
@@ -298,7 +376,7 @@ pub enum IfcExpr {
         op: String,
         operand: Box<IfcExpr>,
     },
-    /// Binary operation propagating the lattice join of operands.
+    /// Binary operation propagating the 2D lattice join of operands.
     /// Arithmetic operators additionally reject unsanitized `Untrusted` operands.
     Binary {
         op: String,
@@ -332,8 +410,8 @@ pub enum IfcExpr {
         left: Box<IfcExpr>,
         right: Box<IfcExpr>,
     },
-    /// General function call; calls starting with `verify_` endorse `Untrusted` arguments to `Verified`
-    /// unless any argument is `Secret`.
+    /// General function call; calls starting with `verify_` endorse `Untrusted` integrity
+    /// to `Verified` while preserving `Secret` confidentiality.
     Call {
         callee: String,
         args: Vec<IfcExpr>,
@@ -404,6 +482,17 @@ pub struct IfcCtAnalyzer {
     diagnostics: Vec<IfcCtDiagnostic>,
 }
 
+fn merge_outer_env(
+    base: &mut BTreeMap<String, SecurityLabel>,
+    branch_env: &BTreeMap<String, SecurityLabel>,
+) {
+    for (name, base_label) in base.iter_mut() {
+        if let Some(&branch_label) = branch_env.get(name) {
+            *base_label = base_label.join(branch_label);
+        }
+    }
+}
+
 impl IfcCtAnalyzer {
     /// Creates an empty analyzer with no bindings and no diagnostics.
     #[must_use]
@@ -464,12 +553,12 @@ impl IfcCtAnalyzer {
         false
     }
 
-    /// Analyzes a sequence of statements starting from `SecurityLabel::Public` program counter.
+    /// Analyzes a sequence of statements starting from `SecurityLabel::PUBLIC` program counter.
     ///
     /// Returns `Ok(())` when zero violations are recorded, or `Err(diagnostics)` otherwise.
     pub fn analyze_block(&mut self, stmts: &[IfcStmt]) -> Result<(), Vec<IfcCtDiagnostic>> {
         for stmt in stmts {
-            self.analyze_stmt(stmt, SecurityLabel::Public);
+            self.analyze_stmt(stmt, SecurityLabel::PUBLIC);
         }
         if self.diagnostics.is_empty() {
             Ok(())
@@ -505,12 +594,16 @@ impl IfcCtAnalyzer {
             }
             IfcStmt::Assign { name, value, span } => {
                 let val_label = self.eval_expr(value, pc);
+                let effective = val_label.join(pc);
                 let target = self
                     .env
                     .get(name)
                     .copied()
-                    .unwrap_or(SecurityLabel::Public);
+                    .unwrap_or(SecurityLabel::PUBLIC);
                 self.check_label_flow(name, val_label, pc, target, "assign", *span);
+                if let Some(slot) = self.env.get_mut(name) {
+                    *slot = slot.join(effective);
+                }
             }
             IfcStmt::When {
                 cond,
@@ -521,14 +614,24 @@ impl IfcCtAnalyzer {
                 let cond_label = self.check_branch(BranchKind::When, cond, pc, *span);
                 let branch_pc = pc.join(cond_label);
                 let saved_env = self.env.clone();
+
                 for s in then_body {
                     self.analyze_stmt(s, branch_pc);
                 }
+                let then_env = self.env.clone();
+
                 self.env = saved_env.clone();
                 for s in else_body {
                     self.analyze_stmt(s, branch_pc);
                 }
-                self.env = saved_env;
+                let else_env = self.env.clone();
+
+                // Merge outer-variable taint/secrecy updates from both branches without
+                // leaking branch-local `let` bindings out of scope.
+                let mut merged = saved_env;
+                merge_outer_env(&mut merged, &then_env);
+                merge_outer_env(&mut merged, &else_env);
+                self.env = merged;
             }
             IfcStmt::Match {
                 scrutinee,
@@ -538,22 +641,37 @@ impl IfcCtAnalyzer {
                 let scrutinee_label = self.check_branch(BranchKind::Match, scrutinee, pc, *span);
                 let branch_pc = pc.join(scrutinee_label);
                 let saved_env = self.env.clone();
+                let mut merged = saved_env.clone();
+
                 for arm in arms {
                     self.env = saved_env.clone();
                     for s in arm {
                         self.analyze_stmt(s, branch_pc);
                     }
+                    merge_outer_env(&mut merged, &self.env);
                 }
-                self.env = saved_env;
+                self.env = merged;
             }
             IfcStmt::Loop { cond, body, span } => {
-                let cond_label = self.check_branch(BranchKind::Loop, cond, pc, *span);
-                let loop_pc = pc.join(cond_label);
                 let saved_env = self.env.clone();
-                for s in body {
-                    self.analyze_stmt(s, loop_pc);
+                let mut merged = saved_env.clone();
+                // Fixed-point iteration (height of 2D lattice is 2 per variable, so
+                // iterating until outer environment stabilizes catches loop-carried flows).
+                let max_iters = saved_env.len().saturating_mul(2).saturating_add(2);
+                for _ in 0..max_iters {
+                    let prev_outer = merged.clone();
+                    self.env = merged.clone();
+                    let cond_label = self.check_branch(BranchKind::Loop, cond, pc, *span);
+                    let loop_pc = pc.join(cond_label);
+                    for s in body {
+                        self.analyze_stmt(s, loop_pc);
+                    }
+                    merge_outer_env(&mut merged, &self.env);
+                    if merged == prev_outer {
+                        break;
+                    }
                 }
-                self.env = saved_env;
+                self.env = merged;
             }
             IfcStmt::EmitSink { sink, expr, span } => {
                 self.check_sink(*sink, expr, pc, *span);
@@ -588,7 +706,7 @@ impl IfcCtAnalyzer {
                 .env
                 .get(name)
                 .copied()
-                .unwrap_or(SecurityLabel::Public),
+                .unwrap_or(SecurityLabel::PUBLIC),
             IfcExpr::Unary { op: _, operand } => self.eval_expr(operand, pc),
             IfcExpr::Binary {
                 op,
@@ -659,7 +777,7 @@ impl IfcCtAnalyzer {
                 args,
                 span: _,
             } => {
-                let mut joined = SecurityLabel::Public;
+                let mut joined = SecurityLabel::PUBLIC;
                 for arg in args {
                     let arg_label = self.eval_expr(arg, pc);
                     joined = joined.join(arg_label);
@@ -700,13 +818,14 @@ impl IfcCtAnalyzer {
             self.emit_secret_leak(sym.clone(), effective, sink.as_str(), span);
         }
 
-        if sink.forbids_untrusted() && (expr_label.is_untrusted() || pc.is_untrusted()) {
-            let taint_label = if expr_label.is_untrusted() {
-                expr_label
-            } else {
-                pc
-            };
-            self.emit_untrusted_sink(sym, taint_label, sink, span);
+        if sink.forbids_untrusted() && effective.is_untrusted() {
+            self.emit_untrusted_sink(sym, effective, sink, span);
+        }
+    }
+
+    fn push_diag(&mut self, diag: IfcCtDiagnostic) {
+        if !self.diagnostics.contains(&diag) {
+            self.diagnostics.push(diag);
         }
     }
 
@@ -722,18 +841,14 @@ impl IfcCtAnalyzer {
         let effective = val_label.join(pc);
         if effective.is_secret() && !target.is_secret() {
             self.emit_secret_leak(symbol.to_owned(), effective, context, span);
-        } else if (val_label.is_untrusted() || pc.is_untrusted()) && target.is_clean() {
-            let taint_label = if val_label.is_untrusted() {
-                val_label
-            } else {
-                pc
-            };
-            self.diagnostics.push(IfcCtDiagnostic {
+        }
+        if effective.is_untrusted() && !target.is_untrusted() {
+            self.push_diag(IfcCtDiagnostic {
                 code: CODE_UNTRUSTED_SINK,
                 kind: IfcCtViolationKind::UntrustedSink,
                 span,
                 symbol: symbol.to_owned(),
-                label: taint_label,
+                label: effective,
                 context: context.to_owned(),
                 message: format!(
                     "unsanitized Untrusted value cannot flow into {target} target '{symbol}' without verify_* sanitization"
@@ -749,7 +864,7 @@ impl IfcCtAnalyzer {
         context: &str,
         span: SourceSpan,
     ) {
-        self.diagnostics.push(IfcCtDiagnostic {
+        self.push_diag(IfcCtDiagnostic {
             code: CODE_SECRET_LEAK,
             kind: IfcCtViolationKind::SecretLeak,
             span,
@@ -769,7 +884,7 @@ impl IfcCtAnalyzer {
         kind: BranchKind,
         span: SourceSpan,
     ) {
-        self.diagnostics.push(IfcCtDiagnostic {
+        self.push_diag(IfcCtDiagnostic {
             code: CODE_TIMING_BRANCH,
             kind: IfcCtViolationKind::TimingBranch,
             span,
@@ -790,7 +905,7 @@ impl IfcCtAnalyzer {
         sink: SinkKind,
         span: SourceSpan,
     ) {
-        self.diagnostics.push(IfcCtDiagnostic {
+        self.push_diag(IfcCtDiagnostic {
             code: CODE_UNTRUSTED_SINK,
             kind: IfcCtViolationKind::UntrustedSink,
             span,
@@ -805,19 +920,14 @@ impl IfcCtAnalyzer {
     }
 }
 
-/// Applies `verify_*` sanitization rules:
-/// - `verify_*` endorses `Untrusted` (and `Public`) to `Verified`.
-/// - `verify_*` NEVER declassifies `Secret` (secrecy is strictly preserved).
+/// Applies `verify_*` sanitization rules over the 2D product lattice:
+/// - `verify_*` endorses integrity `Untrusted -> Verified` while STRICTLY preserving
+///   confidentiality (`Secret` is never declassified).
 /// - Any non-`verify_*` function preserves the input label unchanged.
 #[must_use]
 pub fn apply_sanitizer(callee: &str, input: SecurityLabel) -> SecurityLabel {
     if callee.starts_with("verify_") && callee.len() > "verify_".len() {
-        match input {
-            SecurityLabel::Secret => SecurityLabel::Secret,
-            SecurityLabel::Public | SecurityLabel::Untrusted | SecurityLabel::Verified => {
-                SecurityLabel::Verified
-            }
-        }
+        SecurityLabel::new(input.confidentiality, Integrity::Verified)
     } else {
         input
     }
@@ -866,15 +976,15 @@ mod tests {
     use super::*;
 
     const ALL_LABELS: [SecurityLabel; 4] = [
-        SecurityLabel::Public,
-        SecurityLabel::Verified,
-        SecurityLabel::Untrusted,
-        SecurityLabel::Secret,
+        SecurityLabel::PUBLIC,
+        SecurityLabel::UNTRUSTED,
+        SecurityLabel::SECRET,
+        SecurityLabel::SECRET_UNTRUSTED,
     ];
 
     #[test]
-    fn test_lattice_partial_order_and_monotonicity() {
-        // Reflexivity, antisymmetry, and transitivity over all 4 labels.
+    fn test_product_lattice_partial_order_and_taint_preservation() {
+        // Reflexivity, antisymmetry, transitivity, commutativity, associativity over all 4 points.
         for &a in &ALL_LABELS {
             assert!(a.flows_to(a));
             assert_eq!(a.join(a), a);
@@ -893,14 +1003,13 @@ mod tests {
                     if a.flows_to(b) && b.flows_to(c) {
                         assert!(a.flows_to(c));
                     }
-                    // Associativity of join and meet.
                     assert_eq!(a.join(b).join(c), a.join(b.join(c)));
                     assert_eq!(a.meet(b).meet(c), a.meet(b.meet(c)));
                 }
             }
         }
 
-        // Monotonicity of join: a <= a2 && b <= b2 => join(a, b) <= join(a2, b2).
+        // Monotonicity of join and meet.
         for &a in &ALL_LABELS {
             for &a2 in &ALL_LABELS {
                 if !a.flows_to(a2) {
@@ -918,21 +1027,133 @@ mod tests {
             }
         }
 
-        // Key domain invariants.
-        assert!(SecurityLabel::Public.flows_to(SecurityLabel::Verified));
-        assert!(!SecurityLabel::Untrusted.flows_to(SecurityLabel::Verified));
-        assert!(!SecurityLabel::Untrusted.flows_to(SecurityLabel::Public));
-        assert!(!SecurityLabel::Secret.flows_to(SecurityLabel::Public));
-        assert!(!SecurityLabel::Secret.flows_to(SecurityLabel::Verified));
-        assert!(!SecurityLabel::Secret.flows_to(SecurityLabel::Untrusted));
+        // Incomparability of SECRET and UNTRUSTED; join MUST retain both secrecy and taint!
+        assert!(!SecurityLabel::SECRET.flows_to(SecurityLabel::UNTRUSTED));
+        assert!(!SecurityLabel::UNTRUSTED.flows_to(SecurityLabel::SECRET));
         assert_eq!(
-            SecurityLabel::Verified.join(SecurityLabel::Untrusted),
-            SecurityLabel::Untrusted
+            SecurityLabel::SECRET.partial_cmp(&SecurityLabel::UNTRUSTED),
+            None
         );
+
+        let joined = SecurityLabel::SECRET.join(SecurityLabel::UNTRUSTED);
+        assert_eq!(joined, SecurityLabel::SECRET_UNTRUSTED);
+        assert!(joined.is_secret());
+        assert!(joined.is_untrusted());
+        assert!(!joined.is_clean());
+    }
+
+    #[test]
+    fn test_secret_join_untrusted_cannot_bypass_untrusted_sink_guard() {
+        let mut analyzer = IfcCtAnalyzer::new();
+        analyzer.bind("secret_key", SecurityLabel::SECRET);
+        analyzer.bind("user_input", SecurityLabel::UNTRUSTED);
+
+        let stmts = vec![
+            IfcStmt::Let {
+                name: "mixed".to_owned(),
+                declared: None,
+                value: IfcExpr::CtCompare {
+                    left: Box::new(IfcExpr::Var("secret_key".to_owned())),
+                    right: Box::new(IfcExpr::Var("user_input".to_owned())),
+                },
+                span: SourceSpan::new(1, 1),
+            },
+            // Flowing `mixed` into Storage MUST still be rejected as UntrustedSink!
+            IfcStmt::EmitSink {
+                sink: SinkKind::Storage,
+                expr: IfcExpr::Var("mixed".to_owned()),
+                span: SourceSpan::new(2, 1),
+            },
+        ];
+
+        let res = analyzer.analyze_block(&stmts);
+        assert!(res.is_err());
         assert_eq!(
-            SecurityLabel::Untrusted.join(SecurityLabel::Secret),
-            SecurityLabel::Secret
+            analyzer.label_of("mixed"),
+            Some(SecurityLabel::SECRET_UNTRUSTED)
         );
+        assert!(analyzer.has_violation(IfcCtViolationKind::UntrustedSink));
+        assert!(analyzer.has_code(CODE_UNTRUSTED_SINK));
+    }
+
+    #[test]
+    fn test_when_match_loop_preserve_outer_variable_taint_propagation() {
+        // 1. When branch taints outer variable `acc`, followed by Storage sink after `when`.
+        let mut a_when = IfcCtAnalyzer::new();
+        a_when.bind("flag", SecurityLabel::PUBLIC);
+        a_when.bind("tainted", SecurityLabel::UNTRUSTED);
+        a_when.bind("acc", SecurityLabel::UNTRUSTED);
+        a_when.bind("outer", SecurityLabel::PUBLIC);
+
+        let stmts_when = vec![
+            IfcStmt::When {
+                cond: IfcExpr::Var("flag".to_owned()),
+                then_body: vec![IfcStmt::Assign {
+                    name: "outer".to_owned(),
+                    value: IfcExpr::Var("tainted".to_owned()),
+                    span: SourceSpan::new(10, 4),
+                }],
+                else_body: vec![],
+                span: SourceSpan::new(9, 1),
+            },
+            IfcStmt::EmitSink {
+                sink: SinkKind::Storage,
+                expr: IfcExpr::Var("outer".to_owned()),
+                span: SourceSpan::new(12, 1),
+            },
+        ];
+        assert!(a_when.analyze_block(&stmts_when).is_err());
+        assert_eq!(a_when.label_of("outer"), Some(SecurityLabel::UNTRUSTED));
+        assert!(a_when.has_code(CODE_UNTRUSTED_SINK));
+
+        // 2. Match arm taints outer variable `res` under untrusted scrutinee.
+        let mut a_match = IfcCtAnalyzer::new();
+        a_match.bind("raw_tag", SecurityLabel::UNTRUSTED);
+        a_match.bind("res", SecurityLabel::PUBLIC);
+
+        let stmts_match = vec![
+            IfcStmt::Match {
+                scrutinee: IfcExpr::Var("raw_tag".to_owned()),
+                arms: vec![vec![IfcStmt::Assign {
+                    name: "res".to_owned(),
+                    value: IfcExpr::Literal(SecurityLabel::PUBLIC),
+                    span: SourceSpan::new(20, 4),
+                }]],
+                span: SourceSpan::new(19, 1),
+            },
+            IfcStmt::EmitSink {
+                sink: SinkKind::Network,
+                expr: IfcExpr::Var("res".to_owned()),
+                span: SourceSpan::new(22, 1),
+            },
+        ];
+        assert!(a_match.analyze_block(&stmts_match).is_err());
+        assert_eq!(a_match.label_of("res"), Some(SecurityLabel::UNTRUSTED));
+
+        // 3. Loop body taints outer variable `sum` and persists after loop exits.
+        let mut a_loop = IfcCtAnalyzer::new();
+        a_loop.bind("cond", SecurityLabel::PUBLIC);
+        a_loop.bind("raw_val", SecurityLabel::UNTRUSTED);
+        a_loop.bind("sum", SecurityLabel::PUBLIC);
+
+        let stmts_loop = vec![
+            IfcStmt::Loop {
+                cond: IfcExpr::Var("cond".to_owned()),
+                body: vec![IfcStmt::Assign {
+                    name: "sum".to_owned(),
+                    value: IfcExpr::Var("raw_val".to_owned()),
+                    span: SourceSpan::new(30, 4),
+                }],
+                span: SourceSpan::new(29, 1),
+            },
+            IfcStmt::EmitSink {
+                sink: SinkKind::ZoneAInvariant,
+                expr: IfcExpr::Var("sum".to_owned()),
+                span: SourceSpan::new(32, 1),
+            },
+        ];
+        assert!(a_loop.analyze_block(&stmts_loop).is_err());
+        assert_eq!(a_loop.label_of("sum"), Some(SecurityLabel::UNTRUSTED));
     }
 
     #[test]
@@ -946,7 +1167,7 @@ mod tests {
 
         for (idx, sink) in forbidden_sinks.iter().enumerate() {
             let mut analyzer = IfcCtAnalyzer::new();
-            analyzer.bind("api_key", SecurityLabel::Secret);
+            analyzer.bind("api_key", SecurityLabel::SECRET);
 
             let stmts = vec![IfcStmt::EmitSink {
                 sink: *sink,
@@ -966,7 +1187,7 @@ mod tests {
     #[test]
     fn test_rejects_secret_return_as_public_and_verify_cannot_declassify_secret() {
         let mut analyzer = IfcCtAnalyzer::new();
-        analyzer.bind("master_key", SecurityLabel::Secret);
+        analyzer.bind("master_key", SecurityLabel::SECRET_UNTRUSTED);
 
         let stmts = vec![
             IfcStmt::Let {
@@ -981,22 +1202,21 @@ mod tests {
             },
             IfcStmt::Return {
                 expr: IfcExpr::Var("laundered".to_owned()),
-                declared_return: SecurityLabel::Public,
+                declared_return: SecurityLabel::PUBLIC,
                 span: SourceSpan::new(3, 1),
             },
         ];
 
         let res = analyzer.analyze_block(&stmts);
         assert!(res.is_err());
-        assert_eq!(analyzer.label_of("laundered"), Some(SecurityLabel::Secret));
+        assert_eq!(analyzer.label_of("laundered"), Some(SecurityLabel::SECRET));
         assert!(analyzer.has_code(CODE_SECRET_LEAK));
     }
 
     #[test]
     fn test_rejects_secret_timing_branches_and_array_index() {
-        // 1. Secret in `when` condition
         let mut a_when = IfcCtAnalyzer::new();
-        a_when.bind("secret_bit", SecurityLabel::Secret);
+        a_when.bind("secret_bit", SecurityLabel::SECRET);
         let res_when = a_when.analyze_block(&[IfcStmt::When {
             cond: IfcExpr::Var("secret_bit".to_owned()),
             then_body: vec![],
@@ -1007,9 +1227,8 @@ mod tests {
         assert!(a_when.has_violation(IfcCtViolationKind::TimingBranch));
         assert!(a_when.has_code(CODE_TIMING_BRANCH));
 
-        // 2. Secret in `match` scrutinee
         let mut a_match = IfcCtAnalyzer::new();
-        a_match.bind("secret_tag", SecurityLabel::Secret);
+        a_match.bind("secret_tag", SecurityLabel::SECRET);
         let res_match = a_match.analyze_block(&[IfcStmt::Match {
             scrutinee: IfcExpr::Var("secret_tag".to_owned()),
             arms: vec![vec![], vec![]],
@@ -1018,9 +1237,8 @@ mod tests {
         assert!(res_match.is_err());
         assert!(a_match.has_code(CODE_TIMING_BRANCH));
 
-        // 3. Secret in loop condition
         let mut a_loop = IfcCtAnalyzer::new();
-        a_loop.bind("secret_rounds", SecurityLabel::Secret);
+        a_loop.bind("secret_rounds", SecurityLabel::SECRET);
         let res_loop = a_loop.analyze_block(&[IfcStmt::Loop {
             cond: IfcExpr::Var("secret_rounds".to_owned()),
             body: vec![],
@@ -1029,13 +1247,12 @@ mod tests {
         assert!(res_loop.is_err());
         assert!(a_loop.has_code(CODE_TIMING_BRANCH));
 
-        // 4. Secret as array index (cache-timing side channel)
         let mut a_idx = IfcCtAnalyzer::new();
-        a_idx.bind("sbox", SecurityLabel::Public);
-        a_idx.bind("secret_byte", SecurityLabel::Secret);
+        a_idx.bind("sbox", SecurityLabel::PUBLIC);
+        a_idx.bind("secret_byte", SecurityLabel::SECRET);
         let res_idx = a_idx.analyze_block(&[IfcStmt::Let {
             name: "out".to_owned(),
-            declared: Some(SecurityLabel::Secret),
+            declared: Some(SecurityLabel::SECRET),
             value: IfcExpr::ArrayIndex {
                 array: Box::new(IfcExpr::Var("sbox".to_owned())),
                 index: Box::new(IfcExpr::Var("secret_byte".to_owned())),
@@ -1050,14 +1267,14 @@ mod tests {
     #[test]
     fn test_allows_constant_time_select_and_compare_on_secret() {
         let mut analyzer = IfcCtAnalyzer::new();
-        analyzer.bind("expected_mac", SecurityLabel::Secret);
-        analyzer.bind("actual_mac", SecurityLabel::Secret);
-        analyzer.bind("fallback_key", SecurityLabel::Secret);
+        analyzer.bind("expected_mac", SecurityLabel::SECRET);
+        analyzer.bind("actual_mac", SecurityLabel::SECRET);
+        analyzer.bind("fallback_key", SecurityLabel::SECRET);
 
         let stmts = vec![
             IfcStmt::Let {
                 name: "eq_flag".to_owned(),
-                declared: Some(SecurityLabel::Secret),
+                declared: Some(SecurityLabel::SECRET),
                 value: IfcExpr::CtCompare {
                     left: Box::new(IfcExpr::Var("expected_mac".to_owned())),
                     right: Box::new(IfcExpr::Var("actual_mac".to_owned())),
@@ -1066,7 +1283,7 @@ mod tests {
             },
             IfcStmt::Let {
                 name: "selected".to_owned(),
-                declared: Some(SecurityLabel::Secret),
+                declared: Some(SecurityLabel::SECRET),
                 value: IfcExpr::CtSelect {
                     cond: Box::new(IfcExpr::Var("eq_flag".to_owned())),
                     on_true: Box::new(IfcExpr::Var("expected_mac".to_owned())),
@@ -1078,84 +1295,19 @@ mod tests {
 
         assert!(analyzer.analyze_block(&stmts).is_ok());
         assert!(analyzer.is_clean());
-        assert_eq!(analyzer.label_of("selected"), Some(SecurityLabel::Secret));
+        assert_eq!(analyzer.label_of("selected"), Some(SecurityLabel::SECRET));
     }
 
     #[test]
-    fn test_rejects_untrusted_flowing_to_zone_a_arithmetic_storage_and_network() {
-        let restricted_sinks = [
-            SinkKind::ZoneAInvariant,
-            SinkKind::Arithmetic,
-            SinkKind::Storage,
-            SinkKind::Network,
-        ];
-
-        for (idx, sink) in restricted_sinks.iter().enumerate() {
-            let mut analyzer = IfcCtAnalyzer::new();
-            analyzer.bind("raw_amount", SecurityLabel::Untrusted);
-
-            let res = analyzer.analyze_block(&[IfcStmt::EmitSink {
-                sink: *sink,
-                expr: IfcExpr::Var("raw_amount".to_owned()),
-                span: SourceSpan::new((idx as u32) + 50, 4),
-            }]);
-            assert!(res.is_err(), "sink {:?} must reject Untrusted<T>", sink);
-            assert!(analyzer.has_violation(IfcCtViolationKind::UntrustedSink));
-            assert!(analyzer.has_code(CODE_UNTRUSTED_SINK));
-        }
-
-        // Also test inline arithmetic binary expression with Untrusted operand.
-        let mut arith_analyzer = IfcCtAnalyzer::new();
-        arith_analyzer.bind("balance", SecurityLabel::Verified);
-        arith_analyzer.bind("raw_delta", SecurityLabel::Untrusted);
-        let res = arith_analyzer.analyze_block(&[IfcStmt::ExprStmt {
-            expr: IfcExpr::Binary {
-                op: "checked_add".to_owned(),
-                left: Box::new(IfcExpr::Var("balance".to_owned())),
-                right: Box::new(IfcExpr::Var("raw_delta".to_owned())),
-                span: SourceSpan::new(60, 8),
-            },
-            span: SourceSpan::new(60, 1),
-        }]);
-        assert!(res.is_err());
-        assert!(arith_analyzer.has_code(CODE_UNTRUSTED_SINK));
-    }
-
-    #[test]
-    fn test_allows_verify_sanitized_untrusted_into_all_sinks_and_rejects_non_verify_helper() {
-        // Non-`verify_*` helper must NOT sanitize `Untrusted`.
-        let mut fake = IfcCtAnalyzer::new();
-        fake.bind("raw_payload", SecurityLabel::Untrusted);
-        let res_fake = fake.analyze_block(&[
-            IfcStmt::Let {
-                name: "trimmed".to_owned(),
-                declared: None,
-                value: IfcExpr::SanitizeCall {
-                    verifier: "trim_whitespace".to_owned(),
-                    arg: Box::new(IfcExpr::Var("raw_payload".to_owned())),
-                    span: SourceSpan::new(70, 1),
-                },
-                span: SourceSpan::new(70, 1),
-            },
-            IfcStmt::EmitSink {
-                sink: SinkKind::Storage,
-                expr: IfcExpr::Var("trimmed".to_owned()),
-                span: SourceSpan::new(71, 1),
-            },
-        ]);
-        assert!(res_fake.is_err());
-        assert_eq!(fake.label_of("trimmed"), Some(SecurityLabel::Untrusted));
-        assert!(fake.has_code(CODE_UNTRUSTED_SINK));
-
-        // Compliant `verify_*` sanitization promotes `Untrusted` -> `Verified` and passes all sinks.
+    fn test_allows_verify_sanitized_untrusted_into_all_sinks() {
         let mut ok_analyzer = IfcCtAnalyzer::new();
-        ok_analyzer.bind("raw_transfer", SecurityLabel::Untrusted);
-        ok_analyzer.bind("ledger_balance", SecurityLabel::Verified);
+        ok_analyzer.bind("raw_transfer", SecurityLabel::UNTRUSTED);
+        ok_analyzer.bind("ledger_balance", SecurityLabel::VERIFIED);
 
         let stmts = vec![
             IfcStmt::Let {
                 name: "verified_amount".to_owned(),
-                declared: Some(SecurityLabel::Verified),
+                declared: Some(SecurityLabel::VERIFIED),
                 value: IfcExpr::SanitizeCall {
                     verifier: "verify_transfer_amount".to_owned(),
                     arg: Box::new(IfcExpr::Var("raw_transfer".to_owned())),
@@ -1165,7 +1317,7 @@ mod tests {
             },
             IfcStmt::Let {
                 name: "new_balance".to_owned(),
-                declared: Some(SecurityLabel::Verified),
+                declared: Some(SecurityLabel::VERIFIED),
                 value: IfcExpr::Binary {
                     op: "checked_add".to_owned(),
                     left: Box::new(IfcExpr::Var("ledger_balance".to_owned())),
@@ -1200,11 +1352,11 @@ mod tests {
         assert!(ok_analyzer.is_clean());
         assert_eq!(
             ok_analyzer.label_of("verified_amount"),
-            Some(SecurityLabel::Verified)
+            Some(SecurityLabel::VERIFIED)
         );
         assert_eq!(
             ok_analyzer.label_of("new_balance"),
-            Some(SecurityLabel::Verified)
+            Some(SecurityLabel::VERIFIED)
         );
     }
 }

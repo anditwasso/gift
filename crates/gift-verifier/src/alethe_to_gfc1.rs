@@ -7,12 +7,17 @@ use crate::gfc1_cert::{
     OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE, OPCODE_EQ_CHAIN, OPCODE_FARKAS, OPCODE_RUP,
 };
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 const DOMAIN_PROOF_FRAME_V2: &[u8] = b"GIFT:GFC1:V2:PROOF_FRAME\0";
 const PROOF_FRAME_HEADER_LEN: usize = 12;
 const PROOF_FRAME_DIGEST_LEN: usize = 32;
+
+/// Hard nesting depth ceiling for iterative Alethe S-expression parsing.
+pub const MAX_SEXPR_DEPTH: usize = 256;
+/// Hard token count ceiling for Alethe proof tokenization.
+pub const MAX_ALETHE_TOKENS: usize = 65_536;
 
 /// Set of Alethe proof rules supported for translation into Wall 2 `GFC1 v2`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -118,6 +123,11 @@ pub enum AletheError {
     UnsupportedRule(String),
     DuplicateStepId(String),
     UnknownPremise { step_id: String, premise: String },
+    InvalidInferenceStep {
+        step_id: String,
+        rule: AletheRule,
+        detail: String,
+    },
     EmptyProof,
     MissingEmptyClause,
     TooManySteps(usize),
@@ -140,6 +150,11 @@ impl fmt::Display for AletheError {
             Self::UnknownPremise { step_id, premise } => {
                 write!(f, "step `{step_id}` references unknown premise `{premise}`")
             }
+            Self::InvalidInferenceStep {
+                step_id,
+                rule,
+                detail,
+            } => write!(f, "invalid inference step `{step_id}` ({rule:?}): {detail}"),
             Self::EmptyProof => write!(f, "alethe proof contains no steps"),
             Self::MissingEmptyClause => {
                 write!(f, "alethe proof does not terminate with empty clause (cl)")
@@ -193,6 +208,16 @@ impl SExpr {
     }
 }
 
+fn push_bounded_token(tokens: &mut Vec<String>, token: String) -> Result<(), AletheError> {
+    if tokens.len() >= MAX_ALETHE_TOKENS {
+        return Err(AletheError::SyntaxError(format!(
+            "Alethe token count exceeds MAX_ALETHE_TOKENS ({MAX_ALETHE_TOKENS})"
+        )));
+    }
+    tokens.push(token);
+    Ok(())
+}
+
 fn tokenize_sexpr(input: &str) -> Result<Vec<String>, AletheError> {
     let mut tokens = Vec::new();
     let mut chars = input.chars().peekable();
@@ -211,11 +236,11 @@ fn tokenize_sexpr(input: &str) -> Result<Vec<String>, AletheError> {
             }
             '(' => {
                 chars.next();
-                tokens.push("(".to_owned());
+                push_bounded_token(&mut tokens, "(".to_owned())?;
             }
             ')' => {
                 chars.next();
-                tokens.push(")".to_owned());
+                push_bounded_token(&mut tokens, ")".to_owned())?;
             }
             '"' => {
                 chars.next();
@@ -238,7 +263,7 @@ fn tokenize_sexpr(input: &str) -> Result<Vec<String>, AletheError> {
                         "unterminated string literal".to_owned(),
                     ));
                 }
-                tokens.push(lit);
+                push_bounded_token(&mut tokens, lit)?;
             }
             _ => {
                 let mut atom = String::new();
@@ -249,7 +274,7 @@ fn tokenize_sexpr(input: &str) -> Result<Vec<String>, AletheError> {
                     atom.push(c);
                     chars.next();
                 }
-                tokens.push(atom);
+                push_bounded_token(&mut tokens, atom)?;
             }
         }
     }
@@ -257,6 +282,11 @@ fn tokenize_sexpr(input: &str) -> Result<Vec<String>, AletheError> {
 }
 
 fn parse_sexprs(tokens: &[String]) -> Result<Vec<SExpr>, AletheError> {
+    if tokens.len() > MAX_ALETHE_TOKENS {
+        return Err(AletheError::SyntaxError(format!(
+            "Alethe token count exceeds MAX_ALETHE_TOKENS ({MAX_ALETHE_TOKENS})"
+        )));
+    }
     let mut pos = 0usize;
     let mut exprs = Vec::new();
     while pos < tokens.len() {
@@ -265,30 +295,51 @@ fn parse_sexprs(tokens: &[String]) -> Result<Vec<SExpr>, AletheError> {
     Ok(exprs)
 }
 
+/// Explicit-stack iterative S-expression parser bounded by `MAX_SEXPR_DEPTH` (zero call-stack recursion).
 fn parse_one_sexpr(tokens: &[String], pos: &mut usize) -> Result<SExpr, AletheError> {
-    let tok = tokens
-        .get(*pos)
-        .ok_or_else(|| AletheError::SyntaxError("unexpected end of input".to_owned()))?;
-    *pos += 1;
+    let mut stack: Vec<Vec<SExpr>> = Vec::new();
 
-    match tok.as_str() {
-        "(" => {
-            let mut items = Vec::new();
-            loop {
-                let next = tokens.get(*pos).ok_or_else(|| {
-                    AletheError::SyntaxError("missing closing parenthesis".to_owned())
-                })?;
-                if next == ")" {
-                    *pos += 1;
-                    return Ok(SExpr::List(items));
+    loop {
+        let tok = tokens.get(*pos).ok_or_else(|| {
+            if stack.is_empty() {
+                AletheError::SyntaxError("unexpected end of input".to_owned())
+            } else {
+                AletheError::SyntaxError("missing closing parenthesis".to_owned())
+            }
+        })?;
+        *pos += 1;
+
+        match tok.as_str() {
+            "(" => {
+                if stack.len() >= MAX_SEXPR_DEPTH {
+                    return Err(AletheError::SyntaxError(format!(
+                        "s-expression nesting depth exceeds MAX_SEXPR_DEPTH ({MAX_SEXPR_DEPTH})"
+                    )));
                 }
-                items.push(parse_one_sexpr(tokens, pos)?);
+                stack.push(Vec::new());
+            }
+            ")" => {
+                let Some(completed) = stack.pop() else {
+                    return Err(AletheError::SyntaxError(
+                        "unexpected closing parenthesis".to_owned(),
+                    ));
+                };
+                let node = SExpr::List(completed);
+                if let Some(parent) = stack.last_mut() {
+                    parent.push(node);
+                } else {
+                    return Ok(node);
+                }
+            }
+            _ => {
+                let node = SExpr::Atom(tok.clone());
+                if let Some(parent) = stack.last_mut() {
+                    parent.push(node);
+                } else {
+                    return Ok(node);
+                }
             }
         }
-        ")" => Err(AletheError::SyntaxError(
-            "unexpected closing parenthesis".to_owned(),
-        )),
-        _ => Ok(SExpr::Atom(tok.clone())),
     }
 }
 
@@ -474,6 +525,218 @@ fn parse_clause(expr: &SExpr) -> Result<Vec<String>, AletheError> {
     Ok(list.iter().skip(1).map(SExpr::render).collect())
 }
 
+fn strip_not(lit: &str) -> Option<&str> {
+    let s = lit.trim();
+    let inner = s.strip_prefix("(not ")?.strip_suffix(')')?;
+    Some(inner.trim())
+}
+
+fn is_complementary(a: &str, b: &str) -> bool {
+    strip_not(a) == Some(b.trim()) || strip_not(b) == Some(a.trim())
+}
+
+fn is_tautology_clause(clause: &[String]) -> bool {
+    clause.len() == 1 && clause.first().map(|s| s.trim()) == Some("true")
+}
+
+fn extract_and_conjuncts(formula: &str) -> Option<Vec<String>> {
+    let s = formula.trim();
+    let inner = s.strip_prefix('(')?.strip_suffix(')')?.trim();
+    let rest = inner.strip_prefix("and")?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0usize;
+    for ch in rest.chars() {
+        match ch {
+            '(' => {
+                depth += 1;
+                cur.push(ch);
+            }
+            ')' => {
+                depth = depth.saturating_sub(1);
+                cur.push(ch);
+            }
+            c if c.is_whitespace() && depth == 0 => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            _ => cur.push(ch),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
+fn validate_inference_step(
+    step: &AletheStep,
+    premise_steps: &[&AletheStep],
+) -> Result<(), AletheError> {
+    let make_err = |detail: &str| AletheError::InvalidInferenceStep {
+        step_id: step.id.clone(),
+        rule: step.rule,
+        detail: detail.to_owned(),
+    };
+
+    match step.rule {
+        AletheRule::Assume => {
+            if !step.premises.is_empty() {
+                return Err(make_err("assume step must not declare premises"));
+            }
+            if step.clause.len() != 1 {
+                return Err(make_err("assume step must contain exactly one formula"));
+            }
+        }
+        AletheRule::Resolution => {
+            if premise_steps.len() < 2 {
+                return Err(make_err(
+                    "resolution requires at least 2 premises",
+                ));
+            }
+            let mut all_prem_lits: Vec<&str> = Vec::new();
+            for prem in premise_steps {
+                if prem.clause.is_empty() {
+                    return Err(make_err("resolution premise cannot be an empty clause"));
+                }
+                for lit in &prem.clause {
+                    all_prem_lits.push(lit.trim());
+                }
+            }
+            for concl_lit in &step.clause {
+                let c = concl_lit.trim();
+                if c != "false" && !all_prem_lits.contains(&c) {
+                    return Err(make_err(
+                        "resolution conclusion introduces literal absent from all premises",
+                    ));
+                }
+            }
+            if step.is_empty_clause() {
+                let has_false = all_prem_lits.contains(&"false");
+                let mut has_pair = false;
+                'outer: for (i, a) in all_prem_lits.iter().enumerate() {
+                    if let Some(rest) = all_prem_lits.get(i + 1..) {
+                        for b in rest {
+                            if is_complementary(a, b) {
+                                has_pair = true;
+                                break 'outer;
+                            }
+                        }
+                    }
+                }
+                if !has_false && !has_pair {
+                    return Err(make_err(
+                        "resolution deriving empty clause requires complementary premise literals",
+                    ));
+                }
+            }
+        }
+        AletheRule::LiaGeneric => {
+            if premise_steps.len() < 2 {
+                return Err(make_err("lia_generic requires at least 2 premises"));
+            }
+            if !step.args.is_empty() && step.args.len() != premise_steps.len() {
+                return Err(make_err(
+                    "lia_generic :args count must match :premises count",
+                ));
+            }
+            for prem in premise_steps {
+                if prem.clause.is_empty() || is_tautology_clause(&prem.clause) {
+                    return Err(make_err(
+                        "lia_generic premise cannot be empty or tautological `true`",
+                    ));
+                }
+            }
+        }
+        AletheRule::EqCongruent => {
+            if premise_steps.is_empty() {
+                return Err(make_err("eq_congruent requires at least 1 premise"));
+            }
+            for prem in premise_steps {
+                if prem.clause.is_empty() || is_tautology_clause(&prem.clause) {
+                    return Err(make_err(
+                        "eq_congruent premise cannot be empty or tautological `true`",
+                    ));
+                }
+            }
+            if step.is_empty_clause() {
+                if premise_steps.len() < 2 {
+                    return Err(make_err(
+                        "eq_congruent deriving empty clause requires at least 2 premises",
+                    ));
+                }
+            } else {
+                let Some(concl) = step.clause.first() else {
+                    return Err(make_err("eq_congruent conclusion missing"));
+                };
+                if step.clause.len() != 1
+                    || !concl.trim().starts_with("(=")
+                    || !concl.trim().ends_with(')')
+                {
+                    return Err(make_err(
+                        "eq_congruent non-empty conclusion must be a single equality `(= ...)`",
+                    ));
+                }
+            }
+        }
+        AletheRule::AndElim => {
+            if premise_steps.len() != 1 {
+                return Err(make_err("and_elim requires exactly 1 premise"));
+            }
+            if step.is_empty_clause() || step.clause.len() != 1 {
+                return Err(make_err(
+                    "and_elim must derive a single non-empty conjunct literal",
+                ));
+            }
+            let Some(prem) = premise_steps.first() else {
+                return Err(make_err("and_elim missing premise"));
+            };
+            let Some(prem_formula) = prem.clause.first() else {
+                return Err(make_err("and_elim premise clause is empty"));
+            };
+            let Some(conjuncts) = extract_and_conjuncts(prem_formula) else {
+                return Err(make_err(
+                    "and_elim premise must be a conjunction `(and ...)`",
+                ));
+            };
+            let Some(concl) = step.clause.first() else {
+                return Err(make_err("and_elim conclusion missing"));
+            };
+            if !conjuncts.iter().any(|c| c.trim() == concl.trim()) {
+                return Err(make_err(
+                    "and_elim derived literal is not a conjunct of the premise",
+                ));
+            }
+        }
+        AletheRule::OrIntro => {
+            if premise_steps.len() != 1 {
+                return Err(make_err("or_intro requires exactly 1 premise"));
+            }
+            if step.is_empty_clause() {
+                return Err(make_err("or_intro cannot derive the empty clause"));
+            }
+            let Some(prem) = premise_steps.first() else {
+                return Err(make_err("or_intro missing premise"));
+            };
+            if prem.clause.is_empty() {
+                return Err(make_err("or_intro premise clause cannot be empty"));
+            }
+            for lit in &prem.clause {
+                if !step.clause.iter().any(|c| c.trim() == lit.trim()) {
+                    return Err(make_err(
+                        "or_intro conclusion must contain all literals from its premise",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Translates a parsed sequence of Alethe steps into a Wall 2 `GFC1 v2` bytecode frame.
 pub fn translate_alethe_steps(
     steps: &[AletheStep],
@@ -483,19 +746,22 @@ pub fn translate_alethe_steps(
         return Err(AletheError::EmptyProof);
     }
 
-    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut seen: BTreeMap<&str, &AletheStep> = BTreeMap::new();
     let mut opcodes = Vec::with_capacity(steps.len() + 1);
 
     for step in steps {
+        let mut prem_steps = Vec::with_capacity(step.premises.len());
         for prem in &step.premises {
-            if !seen.contains(prem.as_str()) {
+            let Some(&prem_step) = seen.get(prem.as_str()) else {
                 return Err(AletheError::UnknownPremise {
                     step_id: step.id.clone(),
                     premise: prem.clone(),
                 });
-            }
+            };
+            prem_steps.push(prem_step);
         }
-        if !seen.insert(step.id.as_str()) {
+        validate_inference_step(step, &prem_steps)?;
+        if seen.insert(step.id.as_str(), step).is_some() {
             return Err(AletheError::DuplicateStepId(step.id.clone()));
         }
         if let Some(op) = step.rule.to_gfc1_opcode() {
@@ -508,6 +774,9 @@ pub fn translate_alethe_steps(
     };
     if !last.is_empty_clause() {
         return Err(AletheError::MissingEmptyClause);
+    }
+    if opcodes.is_empty() {
+        return Err(AletheError::EmptyProof);
     }
 
     opcodes.push(OPCODE_EMPTY_CLAUSE);
@@ -563,6 +832,25 @@ pub fn verify_gfc1_proof_frame(
 
     if frame.step_opcodes.last().copied() != Some(OPCODE_EMPTY_CLAUSE) {
         return Err(AletheError::MissingEmptyClause);
+    }
+    let prefix_len = frame.step_opcodes.len().saturating_sub(1);
+    let prefix = frame.step_opcodes.get(..prefix_len).unwrap_or(&[]);
+    let has_inference = if enforce_strict {
+        !prefix.is_empty()
+            && prefix
+                .iter()
+                .all(|&op| matches!(op, OPCODE_RUP | OPCODE_EQ_CHAIN | OPCODE_FARKAS))
+    } else {
+        !prefix.is_empty()
+            && prefix.iter().any(|&op| {
+                matches!(
+                    op,
+                    OPCODE_RUP | OPCODE_EQ_CHAIN | OPCODE_FARKAS | OPCODE_ASSUMED_TRUSTED
+                )
+            })
+    };
+    if !has_inference {
+        return Err(AletheError::EmptyProof);
     }
 
     let expected = compute_frame_digest(
@@ -656,9 +944,9 @@ fn compute_frame_digest(magic: [u8; 4], version: u16, flags: u16, opcodes: &[u8]
 fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
     let mut diff = 0u8;
     for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
+        diff |= core::hint::black_box(*x) ^ core::hint::black_box(*y);
     }
-    diff == 0
+    core::hint::black_box(diff) == 0
 }
 
 #[cfg(test)]
@@ -773,6 +1061,86 @@ mod tests {
             translate_alethe_str(non_empty_end, true),
             Err(AletheError::MissingEmptyClause)
         );
+    }
+
+    #[test]
+    fn iterative_parser_rejects_excessive_depth_and_token_flood() {
+        let deep_open = "(".repeat(MAX_SEXPR_DEPTH + 4);
+        let deep_close = ")".repeat(MAX_SEXPR_DEPTH + 4);
+        let deep_input = format!("{deep_open}a{deep_close}");
+        assert!(matches!(
+            parse_alethe_proof(&deep_input),
+            Err(AletheError::SyntaxError(_))
+        ));
+
+        let token_flood = "a ".repeat(MAX_ALETHE_TOKENS + 2);
+        assert!(matches!(
+            parse_alethe_proof(&token_flood),
+            Err(AletheError::SyntaxError(_))
+        ));
+    }
+
+    #[test]
+    fn translator_rejects_forged_resolution_and_unsound_rule_steps() {
+        let forged_single_res =
+            "(assume h0 true)\n(step t1 (cl) :rule resolution :premises (h0))";
+        assert!(matches!(
+            translate_alethe_str(forged_single_res, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::Resolution,
+                ..
+            })
+        ));
+
+        let forged_taut_res =
+            "(assume h0 true)\n(assume h1 true)\n(step t1 (cl) :rule resolution :premises (h0 h1))";
+        assert!(matches!(
+            translate_alethe_str(forged_taut_res, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::Resolution,
+                ..
+            })
+        ));
+
+        let forged_and =
+            "(assume h0 (and p q))\n(step t1 (cl r) :rule and_elim :premises (h0))";
+        assert!(matches!(
+            translate_alethe_str(forged_and, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::AndElim,
+                ..
+            })
+        ));
+
+        let forged_or =
+            "(assume h0 p)\n(step t1 (cl) :rule or_intro :premises (h0))";
+        assert!(matches!(
+            translate_alethe_str(forged_or, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::OrIntro,
+                ..
+            })
+        ));
+
+        let forged_lia =
+            "(assume h0 true)\n(step t1 (cl) :rule lia_generic :premises (h0))";
+        assert!(matches!(
+            translate_alethe_str(forged_lia, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::LiaGeneric,
+                ..
+            })
+        ));
+
+        let forged_eq =
+            "(assume h0 (= a b))\n(step t1 (cl) :rule eq_congruent :premises (h0))";
+        assert!(matches!(
+            translate_alethe_str(forged_eq, true),
+            Err(AletheError::InvalidInferenceStep {
+                rule: AletheRule::EqCongruent,
+                ..
+            })
+        ));
     }
 
     #[test]

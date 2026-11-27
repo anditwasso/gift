@@ -1,10 +1,15 @@
-# @spec(SPEC-M1) @spec(SPEC-M2) @spec(SPEC-M4)
+# @spec(SPEC-M1) @spec(SPEC-M2) @spec(SPEC-M4) @spec(SPEC-M5)
 # Standalone cargo-fuzz / libFuzzer workspace excluded from root Cargo.toml default build.
+#
+# NOTE: Uses `edition = "2021"` because `libfuzzer-sys = "0.4"`'s `fuzz_target!` macro
+# expands to bare `#[export_name = "..."]` attributes, which are rejected under Rust 2024
+# (requiring `#[unsafe(export_name = "...")]`). Cargo seamlessly supports edition 2021
+# crates depending on edition 2024 workspace crates under `rust-version = "1.85"`.
 
 [package]
 name = "gift-fuzz"
 version = "0.0.0"
-edition = "2024"
+edition = "2021"
 rust-version = "1.85"
 license = "MPL-2.0"
 publish = false
@@ -18,6 +23,10 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 gift-v1-frontend = { path = "../crates/gift-v1-frontend" }
 gift-codec = { path = "../crates/gift-codec" }
+gift-verifier = { path = "../crates/gift-verifier" }
+gift-kernel-checker = { path = "../crates/gift-kernel-checker" }
+gift-vm = { path = "../crates/gift-vm" }
+gift-cli = { path = "../crates/gift-cli" }
 
 [[bin]]
 name = "lex_parse"
@@ -36,6 +45,34 @@ bench = false
 [[bin]]
 name = "wire_codec"
 path = "fuzz_targets/wire_codec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wall2_gfc1"
+path = "fuzz_targets/wall2_gfc1.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "alethe_sexpr"
+path = "fuzz_targets/alethe_sexpr.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vm_exec"
+path = "fuzz_targets/vm_exec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lsp_frame"
+path = "fuzz_targets/lsp_frame.rs"
 test = false
 doc = false
 bench = false

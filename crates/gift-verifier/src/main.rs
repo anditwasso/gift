@@ -11,14 +11,15 @@
 //! bounds and optionally checks bound `GFC1 v2` proof certificates and source
 //! or binary digests.
 
-
 use gift_verifier::rust0_ast_verifier::{CORE_M0_MAX_STACK_BYTES, Rust0Config};
 use gift_verifier::{Wall2Error, verify_wall2_bundle};
 use std::env;
-use std::fs;
+use std::fs::File;
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+const MAX_INPUT_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 struct CliArgs {
     rust0_path: PathBuf,
@@ -26,9 +27,9 @@ struct CliArgs {
     gift_src_path: Option<PathBuf>,
     bin_path: Option<PathBuf>,
     strict: bool,
+    forbid_heap_alloc: bool,
     max_stack: usize,
 }
-
 
 fn main() -> ExitCode {
     let args = match parse_args() {
@@ -36,21 +37,26 @@ fn main() -> ExitCode {
         Err(msg) => {
             eprintln!("error: {msg}");
             eprintln!(
-                "usage: gift-verifier --rust0 <file.rs> [--cert <file.gfc1>] [--gift-src <file.gift>] [--bin <artifact>] [--strict] [--max-stack <bytes>]"
+                "usage: gift-verifier --rust0 <file.rs> [--cert <file.gfc1>] [--gift-src <file.gift>] [--bin <artifact>] [--strict] [--forbid-heap-alloc] [--max-stack <bytes>]"
             );
             return ExitCode::from(2);
         }
     };
 
-
-    let rust0_src = match fs::read_to_string(&args.rust0_path) {
+    let rust0_bytes = match read_bounded_bytes(&args.rust0_path, "rust0") {
+        Ok(b) => b,
+        Err(code) => return code,
+    };
+    let rust0_src = match String::from_utf8(rust0_bytes) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("E-W2-IO: failed to read rust0 file `{}`: {e}", args.rust0_path.display());
+            eprintln!(
+                "E-W2-IO: rust0 file `{}` is not valid UTF-8: {e}",
+                args.rust0_path.display()
+            );
             return ExitCode::from(12);
         }
     };
-
 
     let cert_bytes = match read_opt_bytes(&args.cert_path, "cert") {
         Ok(v) => v,
@@ -65,12 +71,10 @@ fn main() -> ExitCode {
         Err(code) => return code,
     };
 
-
     let cfg = Rust0Config {
         max_stack_bytes: args.max_stack,
-        forbid_heap_alloc: false,
+        forbid_heap_alloc: args.forbid_heap_alloc,
     };
-
 
     match verify_wall2_bundle(
         &rust0_src,
@@ -105,17 +109,47 @@ fn main() -> ExitCode {
     }
 }
 
+fn read_bounded_bytes(path: &PathBuf, label: &str) -> Result<Vec<u8>, ExitCode> {
+    let file = match File::open(path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("E-W2-IO: failed to open {label} file `{}`: {e}", path.display());
+            return Err(ExitCode::from(12));
+        }
+    };
+    let mut limited = file.take(MAX_INPUT_FILE_BYTES);
+    let mut buf = Vec::new();
+    if let Err(e) = limited.read_to_end(&mut buf) {
+        eprintln!("E-W2-IO: failed to read {label} file `{}`: {e}", path.display());
+        return Err(ExitCode::from(12));
+    }
+    let mut probe = [0u8; 1];
+    match limited.into_inner().read(&mut probe) {
+        Ok(0) => Ok(buf),
+        Ok(_) => {
+            eprintln!(
+                "E-W2-IO: {label} file `{}` exceeds {} byte limit",
+                path.display(),
+                MAX_INPUT_FILE_BYTES
+            );
+            Err(ExitCode::from(12))
+        }
+        Err(e) => {
+            eprintln!(
+                "E-W2-IO: failed to verify EOF on {label} file `{}`: {e}",
+                path.display()
+            );
+            Err(ExitCode::from(12))
+        }
+    }
+}
 
 fn read_opt_bytes(path: &Option<PathBuf>, label: &str) -> Result<Option<Vec<u8>>, ExitCode> {
     let Some(p) = path else {
         return Ok(None);
     };
-    fs::read(p).map(Some).map_err(|e| {
-        eprintln!("E-W2-IO: failed to read {label} file `{}`: {e}", p.display());
-        ExitCode::from(12)
-    })
+    read_bounded_bytes(p, label).map(Some)
 }
-
 
 fn parse_args() -> Result<CliArgs, String> {
     let mut iter = env::args().skip(1);
@@ -124,8 +158,8 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut gift_src_path: Option<PathBuf> = None;
     let mut bin_path: Option<PathBuf> = None;
     let mut strict = false;
+    let mut forbid_heap_alloc = false;
     let mut max_stack = CORE_M0_MAX_STACK_BYTES;
-
 
     while let Some(flag) = iter.next() {
         match flag.as_str() {
@@ -150,6 +184,7 @@ fn parse_args() -> Result<CliArgs, String> {
                 ));
             }
             "--strict" => strict = true,
+            "--forbid-heap-alloc" => forbid_heap_alloc = true,
             "--max-stack" => {
                 let raw = iter.next().ok_or("--max-stack requires a byte count")?;
                 max_stack = raw
@@ -160,7 +195,6 @@ fn parse_args() -> Result<CliArgs, String> {
         }
     }
 
-
     let rust0_path = rust0_path.ok_or("missing required --rust0 <file.rs>")?;
     Ok(CliArgs {
         rust0_path,
@@ -168,6 +202,7 @@ fn parse_args() -> Result<CliArgs, String> {
         gift_src_path,
         bin_path,
         strict,
+        forbid_heap_alloc,
         max_stack,
     })
 }

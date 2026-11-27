@@ -3,7 +3,10 @@
 // @spec(SPEC-M2)
 // @spec(SPEC-M4)
 #![no_main]
-#![forbid(unsafe_code)]
+// NOTE: `#![forbid(unsafe_code)]` is intentionally omitted here because
+// `libfuzzer_sys::fuzz_target!` expands to an `extern "C"` C-ABI symbol
+// (`#[export_name = "rust_fuzzer_test_input"]`) with internal `unsafe` glue.
+// All harness logic below and the fuzzed `gift-v1-frontend` crate are 100% safe Rust.
 
 //! libFuzzer target: arbitrary UTF-8 inputs through the canonical P-1 Single-Spine
 //! end-to-end verification pipeline (`P1CanonicalFrontend::check_p1_end_to_end`),

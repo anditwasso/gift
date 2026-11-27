@@ -1,0 +1,50 @@
+-- SPDX-License-Identifier: MPL-2.0
+import Gift.Core.SharedKernelIr
+
+/-!
+# {{MODULE_TITLE}}
+
+## Honest Verification Boundary
+- **Domain**: `Gift.{{DOMAIN}}`
+- **Verification Tier**: {{TIER_LABEL}} (Abstract Metatheory | Mechanized Pass Model | Certified Compilation)
+- **Aligned Rust Module(s)**: `{{RUST_MODULE_PATH}}`
+- **Explicit Scope Limits**: {{SCOPE_LIMITS}}
+
+## Axiom Discipline
+Must compile with zero `sorry`, zero `admit`, zero custom `axiom`, zero `partial`,
+and zero `unsafe`. Verified centrally by `Audit/AxiomCheck.lean` against
+`{propext, Classical.choice, Quot.sound}` only.
+-/
+
+namespace Gift.{{DOMAIN}}.{{NAMESPACE_NAME}}
+
+/-- Core state representation for the modeled subsystem. -/
+structure ModelState where
+  stepCount : Nat
+  invariantHolds : Bool
+  deriving Repr, DecidableEq
+
+/-- Transition predicate preserving the target safety invariant. -/
+def ValidStep (s s' : ModelState) : Prop :=
+  s.invariantHolds = true ∧ s'.stepCount = s.stepCount + 1 ∧ s'.invariantHolds = true
+
+/-- Non-vacuousness witness: initial state satisfies the precondition. -/
+def initialState : ModelState :=
+  { stepCount := 0, invariantHolds := true }
+
+/-- Main preservation theorem: valid transitions preserve `invariantHolds` and strictly advance `stepCount`. -/
+theorem validStep_preserves_invariant
+    (s s' : ModelState)
+    (hStep : ValidStep s s') :
+    s'.invariantHolds = true ∧ s.stepCount < s'.stepCount := by
+  rcases hStep with ⟨_, hCount, hInv⟩
+  refine ⟨hInv, ?_⟩
+  omega
+
+/-- Constructive reachability witness proving `ValidStep` is non-vacuous. -/
+theorem witness_non_vacuous :
+    ∃ s', ValidStep initialState s' := by
+  refine ⟨{ stepCount := 1, invariantHolds := true }, ?_⟩
+  exact ⟨rfl, rfl, rfl⟩
+
+end Gift.{{DOMAIN}}.{{NAMESPACE_NAME}}
