@@ -17,7 +17,7 @@ const SCHEMA_FP_DOMAIN: &[u8] = b"gift.sdk.schema_fp.v1:";
 
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WireType {
+pub enum BindgenWireType {
     Bool,
     I32,
     I64,
@@ -28,55 +28,55 @@ pub enum WireType {
     ScaledI64 { scale: u8 },
     TimestampMs,
     /// 仅允许出现在 Request DTO，Response DTO 中静态剔除
-    Secret(Box<WireType>),
-    Option(Box<WireType>),
-    List(Box<WireType>),
+    Secret(Box<BindgenWireType>),
+    Option(Box<BindgenWireType>),
+    List(Box<BindgenWireType>),
     EntityRef(String),
 }
 
 
-impl WireType {
+impl BindgenWireType {
     pub fn is_secret(&self) -> bool {
         match self {
-            WireType::Secret(_) => true,
-            WireType::Option(inner) | WireType::List(inner) => inner.is_secret(),
+            BindgenWireType::Secret(_) => true,
+            BindgenWireType::Option(inner) | BindgenWireType::List(inner) => inner.is_secret(),
             _ => false,
         }
     }
 
 
     pub fn is_optional(&self) -> bool {
-        matches!(self, WireType::Option(_))
+        matches!(self, BindgenWireType::Option(_))
     }
 
 
     fn hash_into(&self, hasher: &mut Sha256) {
         match self {
-            WireType::Bool => hasher.update(b"bool"),
-            WireType::I32 => hasher.update(b"i32"),
-            WireType::I64 => hasher.update(b"i64"),
-            WireType::U64 => hasher.update(b"u64"),
-            WireType::F64 => hasher.update(b"f64"),
-            WireType::String => hasher.update(b"string"),
-            WireType::Bytes => hasher.update(b"bytes"),
-            WireType::ScaledI64 { scale } => {
+            BindgenWireType::Bool => hasher.update(b"bool"),
+            BindgenWireType::I32 => hasher.update(b"i32"),
+            BindgenWireType::I64 => hasher.update(b"i64"),
+            BindgenWireType::U64 => hasher.update(b"u64"),
+            BindgenWireType::F64 => hasher.update(b"f64"),
+            BindgenWireType::String => hasher.update(b"string"),
+            BindgenWireType::Bytes => hasher.update(b"bytes"),
+            BindgenWireType::ScaledI64 { scale } => {
                 hasher.update(b"scaled_i64:");
                 hasher.update([*scale]);
             }
-            WireType::TimestampMs => hasher.update(b"timestamp_ms"),
-            WireType::Secret(inner) => {
+            BindgenWireType::TimestampMs => hasher.update(b"timestamp_ms"),
+            BindgenWireType::Secret(inner) => {
                 hasher.update(b"secret<");
                 inner.hash_into(hasher);
             }
-            WireType::Option(inner) => {
+            BindgenWireType::Option(inner) => {
                 hasher.update(b"option<");
                 inner.hash_into(hasher);
             }
-            WireType::List(inner) => {
+            BindgenWireType::List(inner) => {
                 hasher.update(b"list<");
                 inner.hash_into(hasher);
             }
-            WireType::EntityRef(name) => {
+            BindgenWireType::EntityRef(name) => {
                 hasher.update(b"ref:");
                 hasher.update(name.as_bytes());
             }
@@ -99,7 +99,7 @@ pub struct ValidationMeta {
 pub struct EntityField {
     pub tag: u32,
     pub name: String,
-    pub ty: WireType,
+    pub ty: BindgenWireType,
     pub validation: ValidationMeta,
     pub doc: String,
 }
@@ -114,7 +114,7 @@ pub struct EntityDef {
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HttpMethod {
+pub enum BindgenHttpMethod {
     Get,
     Post,
     Put,
@@ -122,23 +122,23 @@ pub enum HttpMethod {
 }
 
 
-impl HttpMethod {
+impl BindgenHttpMethod {
     fn as_lower(self) -> &'static str {
         match self {
-            HttpMethod::Get => "get",
-            HttpMethod::Post => "post",
-            HttpMethod::Put => "put",
-            HttpMethod::Delete => "delete",
+            BindgenHttpMethod::Get => "get",
+            BindgenHttpMethod::Post => "post",
+            BindgenHttpMethod::Put => "put",
+            BindgenHttpMethod::Delete => "delete",
         }
     }
 
 
     fn as_upper(self) -> &'static str {
         match self {
-            HttpMethod::Get => "GET",
-            HttpMethod::Post => "POST",
-            HttpMethod::Put => "PUT",
-            HttpMethod::Delete => "DELETE",
+            BindgenHttpMethod::Get => "GET",
+            BindgenHttpMethod::Post => "POST",
+            BindgenHttpMethod::Put => "PUT",
+            BindgenHttpMethod::Delete => "DELETE",
         }
     }
 }
@@ -147,7 +147,7 @@ impl HttpMethod {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortOperation {
     pub name: String,
-    pub method: HttpMethod,
+    pub method: BindgenHttpMethod,
     pub path: String,
     /// 为 true 时强制要求客户端携带 `Idempotency-Key`（与 StaleView<E> 对齐）
     pub idempotent: bool,
@@ -237,7 +237,7 @@ impl SchemaWireManifest {
                 if op.idempotent {
                     let _ = writeln!(out, "        - $ref: '#/components/parameters/IdempotencyKey'");
                 }
-                if op.method != HttpMethod::Get {
+                if op.method != BindgenHttpMethod::Get {
                     let _ = writeln!(out, "      requestBody:");
                     let _ = writeln!(out, "        required: true");
                     let _ = writeln!(out, "        content:");
@@ -376,7 +376,7 @@ impl SchemaWireManifest {
                 );
                 let _ = writeln!(out, "        method: '{}',", op.method.as_upper());
                 let _ = writeln!(out, "        headers,");
-                if op.method != HttpMethod::Get {
+                if op.method != BindgenHttpMethod::Get {
                     let _ = writeln!(out, "        body: JSON.stringify(input),");
                 }
                 let _ = writeln!(out, "      }});");
@@ -527,52 +527,52 @@ fn emit_openapi_entity(out: &mut String, ent: &EntityDef, is_response: bool) {
 }
 
 
-fn emit_openapi_type(out: &mut String, ty: &WireType, is_response: bool, indent: &str) {
+fn emit_openapi_type(out: &mut String, ty: &BindgenWireType, is_response: bool, indent: &str) {
     match ty {
-        WireType::Bool => {
+        BindgenWireType::Bool => {
             let _ = writeln!(out, "{}type: boolean", indent);
         }
-        WireType::I32 => {
+        BindgenWireType::I32 => {
             let _ = writeln!(out, "{}type: integer", indent);
             let _ = writeln!(out, "{}format: int32", indent);
         }
-        WireType::I64 => {
+        BindgenWireType::I64 => {
             let _ = writeln!(out, "{}type: string", indent);
             let _ = writeln!(out, "{}format: int64", indent);
         }
-        WireType::U64 => {
+        BindgenWireType::U64 => {
             let _ = writeln!(out, "{}type: string", indent);
             let _ = writeln!(out, "{}format: uint64", indent);
         }
-        WireType::F64 => {
+        BindgenWireType::F64 => {
             let _ = writeln!(out, "{}type: number", indent);
             let _ = writeln!(out, "{}format: double", indent);
         }
-        WireType::String => {
+        BindgenWireType::String => {
             let _ = writeln!(out, "{}type: string", indent);
         }
-        WireType::Bytes => {
+        BindgenWireType::Bytes => {
             let _ = writeln!(out, "{}type: string", indent);
             let _ = writeln!(out, "{}contentEncoding: base64", indent);
         }
-        WireType::ScaledI64 { scale } => {
+        BindgenWireType::ScaledI64 { scale } => {
             let _ = writeln!(out, "{}type: string", indent);
             let _ = writeln!(out, "{}x-gift-scale: {}", indent, scale);
         }
-        WireType::TimestampMs => {
+        BindgenWireType::TimestampMs => {
             let _ = writeln!(out, "{}type: string", indent);
             let _ = writeln!(out, "{}format: int64", indent);
         }
-        WireType::Secret(inner) | WireType::Option(inner) => {
+        BindgenWireType::Secret(inner) | BindgenWireType::Option(inner) => {
             emit_openapi_type(out, inner, is_response, indent);
         }
-        WireType::List(inner) => {
+        BindgenWireType::List(inner) => {
             let _ = writeln!(out, "{}type: array", indent);
             let _ = writeln!(out, "{}items:", indent);
             let next_indent = format!("{}  ", indent);
             emit_openapi_type(out, inner, is_response, &next_indent);
         }
-        WireType::EntityRef(name) => {
+        BindgenWireType::EntityRef(name) => {
             let suffix = if is_response { "Response" } else { "Request" };
             let _ = writeln!(out, "{}$ref: '#/components/schemas/{}{}'", indent, name, suffix);
         }
@@ -605,17 +605,17 @@ fn emit_ts_interface(out: &mut String, ent: &EntityDef, is_response: bool) {
 }
 
 
-fn wire_to_ts(ty: &WireType, is_response: bool) -> String {
+fn wire_to_ts(ty: &BindgenWireType, is_response: bool) -> String {
     match ty {
-        WireType::Bool => "boolean".into(),
-        WireType::I32 | WireType::F64 => "number".into(),
-        WireType::I64 | WireType::U64 | WireType::TimestampMs => "GiftInt64String".into(),
-        WireType::String | WireType::Bytes => "string".into(),
-        WireType::ScaledI64 { .. } => "GiftScaledDecimal".into(),
-        WireType::Secret(inner) => wire_to_ts(inner, is_response),
-        WireType::Option(inner) => format!("{} | null", wire_to_ts(inner, is_response)),
-        WireType::List(inner) => format!("ReadonlyArray<{}>", wire_to_ts(inner, is_response)),
-        WireType::EntityRef(name) => {
+        BindgenWireType::Bool => "boolean".into(),
+        BindgenWireType::I32 | BindgenWireType::F64 => "number".into(),
+        BindgenWireType::I64 | BindgenWireType::U64 | BindgenWireType::TimestampMs => "GiftInt64String".into(),
+        BindgenWireType::String | BindgenWireType::Bytes => "string".into(),
+        BindgenWireType::ScaledI64 { .. } => "GiftScaledDecimal".into(),
+        BindgenWireType::Secret(inner) => wire_to_ts(inner, is_response),
+        BindgenWireType::Option(inner) => format!("{} | null", wire_to_ts(inner, is_response)),
+        BindgenWireType::List(inner) => format!("ReadonlyArray<{}>", wire_to_ts(inner, is_response)),
+        BindgenWireType::EntityRef(name) => {
             let suffix = if is_response { "Response" } else { "Request" };
             format!("{}{}", name, suffix)
         }
@@ -623,19 +623,19 @@ fn wire_to_ts(ty: &WireType, is_response: bool) -> String {
 }
 
 
-fn wire_to_wit(ty: &WireType, is_response: bool) -> String {
+fn wire_to_wit(ty: &BindgenWireType, is_response: bool) -> String {
     match ty {
-        WireType::Bool => "bool".into(),
-        WireType::I32 => "s32".into(),
-        WireType::I64 | WireType::ScaledI64 { .. } | WireType::TimestampMs => "s64".into(),
-        WireType::U64 => "u64".into(),
-        WireType::F64 => "f64".into(),
-        WireType::String => "string".into(),
-        WireType::Bytes => "list<u8>".into(),
-        WireType::Secret(inner) => wire_to_wit(inner, is_response),
-        WireType::Option(inner) => format!("option<{}>", wire_to_wit(inner, is_response)),
-        WireType::List(inner) => format!("list<{}>", wire_to_wit(inner, is_response)),
-        WireType::EntityRef(name) => {
+        BindgenWireType::Bool => "bool".into(),
+        BindgenWireType::I32 => "s32".into(),
+        BindgenWireType::I64 | BindgenWireType::ScaledI64 { .. } | BindgenWireType::TimestampMs => "s64".into(),
+        BindgenWireType::U64 => "u64".into(),
+        BindgenWireType::F64 => "f64".into(),
+        BindgenWireType::String => "string".into(),
+        BindgenWireType::Bytes => "list<u8>".into(),
+        BindgenWireType::Secret(inner) => wire_to_wit(inner, is_response),
+        BindgenWireType::Option(inner) => format!("option<{}>", wire_to_wit(inner, is_response)),
+        BindgenWireType::List(inner) => format!("list<{}>", wire_to_wit(inner, is_response)),
+        BindgenWireType::EntityRef(name) => {
             let suffix = if is_response { "response" } else { "request" };
             format!("{}-{}", to_kebab_case(name), suffix)
         }
@@ -694,14 +694,14 @@ mod tests {
                     EntityField {
                         tag: 1,
                         name: "order_id".into(),
-                        ty: WireType::U64,
+                        ty: BindgenWireType::U64,
                         validation: ValidationMeta::default(),
                         doc: "Unique order ID".into(),
                     },
                     EntityField {
                         tag: 2,
                         name: "amount".into(),
-                        ty: WireType::ScaledI64 { scale: 2 },
+                        ty: BindgenWireType::ScaledI64 { scale: 2 },
                         validation: ValidationMeta {
                             min_i64: Some(1),
                             max_i64: Some(10_000_000),
@@ -712,7 +712,7 @@ mod tests {
                     EntityField {
                         tag: 3,
                         name: "card_cvv".into(),
-                        ty: WireType::Secret(Box::new(WireType::String)),
+                        ty: BindgenWireType::Secret(Box::new(BindgenWireType::String)),
                         validation: ValidationMeta {
                             min_len: Some(3),
                             max_len: Some(4),
@@ -728,7 +728,7 @@ mod tests {
                 doc: "Order checkout RPC port".into(),
                 operations: vec![PortOperation {
                     name: "submit_order".into(),
-                    method: HttpMethod::Post,
+                    method: BindgenHttpMethod::Post,
                     path: "/v1/orders".into(),
                     idempotent: true,
                     input_entity: "PaymentOrder".into(),

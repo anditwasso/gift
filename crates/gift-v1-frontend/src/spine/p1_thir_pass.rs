@@ -65,7 +65,7 @@ enum P1ScopeKind {
 }
 
 fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
-    let mut tokens = Vec::new();
+    let mut tokens = Vec::with_capacity(source.len() / 4 + 1);
     let bytes = source.as_bytes();
     let len = bytes.len();
     let mut i = 0usize;
@@ -235,11 +235,19 @@ fn tokenize_p1_source(source: &str) -> Vec<P1Tok> {
             }
             let suffix = &source[suffix_start..i];
             let kind = if !has_dot && suffix.is_empty() {
-                let cleaned: String = source[start..digits_end]
-                    .chars()
-                    .filter(|c| *c != '_')
-                    .collect();
-                match cleaned.parse::<i128>() {
+                let raw = &source[start..digits_end];
+                let parsed = if raw.as_bytes().contains(&b'_') {
+                    let mut cleaned = String::with_capacity(raw.len());
+                    for &ch in raw.as_bytes() {
+                        if ch != b'_' {
+                            cleaned.push(ch as char);
+                        }
+                    }
+                    cleaned.parse::<i128>()
+                } else {
+                    raw.parse::<i128>()
+                };
+                match parsed {
                     Ok(v) => P1TokKind::IntLit(v),
                     Err(_) => P1TokKind::Other,
                 }
@@ -489,7 +497,7 @@ fn inspect_p1_ir_block(
     block: &Block,
     fn_name: &str,
     fn_effects: &BTreeSet<String>,
-    declared_effects: &BTreeSet<String>,
+    declared_effects: &BTreeSet<&str>,
     state: &mut P1ProgramScanState,
 ) {
     for stmt in &block.stmts {
@@ -534,7 +542,7 @@ fn inspect_p1_ir_expr(
     span: Span,
     fn_name: &str,
     fn_effects: &BTreeSet<String>,
-    declared_effects: &BTreeSet<String>,
+    declared_effects: &BTreeSet<&str>,
     state: &mut P1ProgramScanState,
 ) {
     match expr {
@@ -594,7 +602,7 @@ fn inspect_p1_ir_expr(
                 state.has_dynamic_heap = true;
             }
             if !fn_effects.contains(effect_name)
-                && (declared_effects.contains(effect_name)
+                && (declared_effects.contains(effect_name.as_str())
                     || effect_name
                         .chars()
                         .next()
@@ -737,35 +745,35 @@ fn unit_name_from_type<'a>(ty: &'a Type, declared_units: &BTreeSet<String>) -> O
     }
 }
 
-struct P1UnitIrContext<'a> {
-    declared_units: &'a BTreeSet<String>,
-    record_field_units: &'a BTreeMap<(String, String), String>,
-    fn_param_units: &'a BTreeMap<String, Vec<Option<String>>>,
-    fn_ret_units: &'a BTreeMap<String, String>,
-    current_ret_unit: Option<String>,
-    diagnostics: &'a mut Vec<String>,
+struct P1UnitIrContext<'a, 'm, 'd> {
+    declared_units: &'m BTreeSet<String>,
+    record_field_units: &'m BTreeMap<(&'a str, &'a str), &'a str>,
+    fn_param_units: &'m BTreeMap<&'a str, Vec<Option<&'a str>>>,
+    fn_ret_units: &'m BTreeMap<&'a str, &'a str>,
+    current_ret_unit: Option<&'a str>,
+    diagnostics: &'d mut Vec<String>,
 }
 
-fn check_ir_expr_unit(
-    expr: &Expr,
-    expected_unit: Option<&str>,
-    var_units: &BTreeMap<String, String>,
-    var_record_types: &BTreeMap<String, String>,
+fn check_ir_expr_unit<'a>(
+    expr: &'a Expr,
+    expected_unit: Option<&'a str>,
+    var_units: &BTreeMap<&'a str, &'a str>,
+    var_record_types: &BTreeMap<&'a str, &'a str>,
     span: Span,
     owner_name: &str,
-    ctx: &mut P1UnitIrContext<'_>,
-) -> Option<String> {
+    ctx: &mut P1UnitIrContext<'a, '_, '_>,
+) -> Option<&'a str> {
     if let Some(lit) = extract_bare_int_literal(expr) {
         if let Some(unit_name) = expected_unit {
             if is_unit_zero_identity_compatible(unit_name, lit) {
-                return Some(unit_name.to_string());
+                return Some(unit_name);
             }
             ctx.diagnostics.push(format!(
                 "[E-TYP-UNIT-MISMATCH] line {}, col {}: bare integer literal `{lit}` is not compatible with unit `{unit_name}` in `{owner_name}` (only zero-identity `0` is implicitly inferred as `0{unit_name}`)",
                 span.line.max(1),
                 span.col.max(1)
             ));
-            return Some(unit_name.to_string());
+            return Some(unit_name);
         }
         return None;
     }
@@ -778,8 +786,8 @@ fn check_ir_expr_unit(
         | Expr::StrLit(_)
         | Expr::EnumVariant { .. } => None,
         Expr::Var(name) => {
-            let actual = var_units.get(name).cloned();
-            if let (Some(exp), Some(act)) = (expected_unit, actual.as_deref()) {
+            let actual = var_units.get(name.as_str()).copied();
+            if let (Some(exp), Some(act)) = (expected_unit, actual) {
                 if exp != act {
                     ctx.diagnostics.push(format!(
                         "[E-TYP-UNIT-MISMATCH] line {}, col {}: expected unit `{exp}`, found `{act}` for `{name}` in `{owner_name}`",
@@ -842,7 +850,7 @@ fn check_ir_expr_unit(
                     )
                 };
 
-                let resolved_unit = match (&lhs_unit, &rhs_unit) {
+                let resolved_unit = match (lhs_unit, rhs_unit) {
                     (Some(u), None) => {
                         if let Some(lit) = rhs_lit {
                             if !is_unit_zero_identity_compatible(u, lit) {
@@ -853,7 +861,7 @@ fn check_ir_expr_unit(
                                 ));
                             }
                         }
-                        Some(u.clone())
+                        Some(u)
                     }
                     (None, Some(u)) => {
                         if let Some(lit) = lhs_lit {
@@ -865,7 +873,7 @@ fn check_ir_expr_unit(
                                 ));
                             }
                         }
-                        Some(u.clone())
+                        Some(u)
                     }
                     (Some(lu), Some(ru)) => {
                         if lu != ru {
@@ -875,7 +883,7 @@ fn check_ir_expr_unit(
                                 span.col.max(1)
                             ));
                         }
-                        Some(lu.clone())
+                        Some(lu)
                     }
                     (None, None) => None,
                 };
@@ -953,12 +961,12 @@ fn check_ir_expr_unit(
             then_u.or(else_u)
         }
         Expr::Call { name, args } => {
-            let param_units = ctx.fn_param_units.get(name).cloned();
+            let fn_param_units = ctx.fn_param_units;
+            let param_units = fn_param_units.get(name.as_str()).map(Vec::as_slice);
             for (idx, arg) in args.iter().enumerate() {
                 let arg_exp = param_units
-                    .as_ref()
                     .and_then(|ps| ps.get(idx))
-                    .and_then(|opt| opt.as_deref());
+                    .and_then(|opt| *opt);
                 check_ir_expr_unit(
                     arg,
                     arg_exp,
@@ -969,7 +977,7 @@ fn check_ir_expr_unit(
                     ctx,
                 );
             }
-            ctx.fn_ret_units.get(name).cloned()
+            ctx.fn_ret_units.get(name.as_str()).copied()
         }
         Expr::Perform { args, .. } => {
             for arg in args {
@@ -986,14 +994,14 @@ fn check_ir_expr_unit(
             None
         }
         Expr::RecordLit { type_name, fields } => {
+            let record_field_units = ctx.record_field_units;
             for (field_name, val) in fields {
-                let field_exp = ctx
-                    .record_field_units
-                    .get(&(type_name.clone(), field_name.clone()))
-                    .cloned();
+                let field_exp = record_field_units
+                    .get(&(type_name.as_str(), field_name.as_str()))
+                    .copied();
                 check_ir_expr_unit(
                     val,
-                    field_exp.as_deref(),
+                    field_exp,
                     var_units,
                     var_record_types,
                     span,
@@ -1014,12 +1022,12 @@ fn check_ir_expr_unit(
                 ctx,
             );
             if let Expr::Var(target_name) = target.as_ref() {
-                if let Some(rec_ty) = var_record_types.get(target_name) {
-                    if let Some(unit_name) = ctx
+                if let Some(&rec_ty) = var_record_types.get(target_name.as_str()) {
+                    if let Some(&unit_name) = ctx
                         .record_field_units
-                        .get(&(rec_ty.clone(), field.clone()))
+                        .get(&(rec_ty, field.as_str()))
                     {
-                        return Some(unit_name.clone());
+                        return Some(unit_name);
                     }
                 }
             }
@@ -1067,14 +1075,14 @@ fn check_ir_expr_unit(
     }
 }
 
-fn check_ir_block_unit(
-    block: &Block,
-    expected_tail_unit: Option<&str>,
-    var_units: &mut BTreeMap<String, String>,
-    var_record_types: &mut BTreeMap<String, String>,
+fn check_ir_block_unit<'a>(
+    block: &'a Block,
+    expected_tail_unit: Option<&'a str>,
+    var_units: &mut BTreeMap<&'a str, &'a str>,
+    var_record_types: &mut BTreeMap<&'a str, &'a str>,
     owner_name: &str,
-    ctx: &mut P1UnitIrContext<'_>,
-) -> Option<String> {
+    ctx: &mut P1UnitIrContext<'a, '_, '_>,
+) -> Option<&'a str> {
     for stmt in &block.stmts {
         match stmt {
             Stmt::Let {
@@ -1102,21 +1110,21 @@ fn check_ir_block_unit(
                     ctx,
                 );
                 if let Some(u) = ann_unit {
-                    var_units.insert(name.clone(), u.to_string());
+                    var_units.insert(name.as_str(), u);
                 } else if let Some(u) = inferred {
-                    var_units.insert(name.clone(), u);
+                    var_units.insert(name.as_str(), u);
                 }
                 if let Some(Type::Named(rec_name)) = ty {
                     if !ctx.declared_units.contains(rec_name) {
-                        var_record_types.insert(name.clone(), rec_name.clone());
+                        var_record_types.insert(name.as_str(), rec_name.as_str());
                     }
                 }
             }
             Stmt::Assign { name, value, span } => {
-                let target_unit = var_units.get(name).cloned();
+                let target_unit = var_units.get(name.as_str()).copied();
                 check_ir_expr_unit(
                     value,
-                    target_unit.as_deref(),
+                    target_unit,
                     var_units,
                     var_record_types,
                     *span,
@@ -1161,10 +1169,10 @@ fn check_ir_block_unit(
                 );
             }
             Stmt::Return { value, span } => {
-                let ret_unit = ctx.current_ret_unit.clone();
+                let ret_unit = ctx.current_ret_unit;
                 check_ir_expr_unit(
                     value,
-                    ret_unit.as_deref(),
+                    ret_unit,
                     var_units,
                     var_record_types,
                     *span,
@@ -1209,26 +1217,26 @@ fn check_p1_ir_unit_types(
         return;
     }
 
-    let mut record_field_units: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut record_field_units: BTreeMap<(&str, &str), &str> = BTreeMap::new();
     for rec in &program.records {
         for field in &rec.fields {
             if let Some(u) = unit_name_from_type(&field.ty, declared_units) {
-                record_field_units.insert((rec.name.clone(), field.name.clone()), u.to_string());
+                record_field_units.insert((rec.name.as_str(), field.name.as_str()), u);
             }
         }
     }
 
-    let mut fn_param_units: BTreeMap<String, Vec<Option<String>>> = BTreeMap::new();
-    let mut fn_ret_units: BTreeMap<String, String> = BTreeMap::new();
+    let mut fn_param_units: BTreeMap<&str, Vec<Option<&str>>> = BTreeMap::new();
+    let mut fn_ret_units: BTreeMap<&str, &str> = BTreeMap::new();
     for func in &program.functions {
         let p_units = func
             .params
             .iter()
-            .map(|p| unit_name_from_type(&p.ty, declared_units).map(str::to_string))
+            .map(|p| unit_name_from_type(&p.ty, declared_units))
             .collect();
-        fn_param_units.insert(func.name.clone(), p_units);
+        fn_param_units.insert(func.name.as_str(), p_units);
         if let Some(u) = unit_name_from_type(&func.ret_ty, declared_units) {
-            fn_ret_units.insert(func.name.clone(), u.to_string());
+            fn_ret_units.insert(func.name.as_str(), u);
         }
     }
 
@@ -1242,20 +1250,20 @@ fn check_p1_ir_unit_types(
     };
 
     for func in &program.functions {
-        let mut var_units: BTreeMap<String, String> = BTreeMap::new();
-        let mut var_record_types: BTreeMap<String, String> = BTreeMap::new();
+        let mut var_units: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut var_record_types: BTreeMap<&str, &str> = BTreeMap::new();
         for param in &func.params {
             if let Some(u) = unit_name_from_type(&param.ty, declared_units) {
-                var_units.insert(param.name.clone(), u.to_string());
+                var_units.insert(param.name.as_str(), u);
             } else if let Type::Named(rec_name) = &param.ty {
-                var_record_types.insert(param.name.clone(), rec_name.clone());
+                var_record_types.insert(param.name.as_str(), rec_name.as_str());
             }
         }
-        let ret_unit = unit_name_from_type(&func.ret_ty, declared_units).map(str::to_string);
-        ctx.current_ret_unit = ret_unit.clone();
+        let ret_unit = unit_name_from_type(&func.ret_ty, declared_units);
+        ctx.current_ret_unit = ret_unit;
         check_ir_block_unit(
             &func.body,
-            ret_unit.as_deref(),
+            ret_unit,
             &mut var_units,
             &mut var_record_types,
             &func.name,
@@ -1265,8 +1273,8 @@ fn check_p1_ir_unit_types(
 
     ctx.current_ret_unit = None;
     for design in &program.designs {
-        let mut design_var_units: BTreeMap<String, String> = BTreeMap::new();
-        let design_rec_types: BTreeMap<String, String> = BTreeMap::new();
+        let mut design_var_units: BTreeMap<&str, &str> = BTreeMap::new();
+        let design_rec_types: BTreeMap<&str, &str> = BTreeMap::new();
         for st in &design.states {
             if let Some(u) = unit_name_from_type(&st.ty, declared_units) {
                 if !is_unit_zero_identity_compatible(u, st.init) {
@@ -1279,13 +1287,13 @@ fn check_p1_ir_unit_types(
                         design.name
                     ));
                 }
-                design_var_units.insert(st.name.clone(), u.to_string());
+                design_var_units.insert(st.name.as_str(), u);
             }
         }
         for tr in &design.transitions {
             let mut tr_units = design_var_units.clone();
             if let Some(u) = unit_name_from_type(&tr.param_ty, declared_units) {
-                tr_units.insert(tr.param_name.clone(), u.to_string());
+                tr_units.insert(tr.param_name.as_str(), u);
             }
             if let Some(guard) = &tr.guard {
                 check_ir_expr_unit(
@@ -1299,10 +1307,10 @@ fn check_p1_ir_unit_types(
                 );
             }
             for (field_name, val_expr) in &tr.updates {
-                let target_u = design_var_units.get(field_name).cloned();
+                let target_u = design_var_units.get(field_name.as_str()).copied();
                 check_ir_expr_unit(
                     val_expr,
-                    target_u.as_deref(),
+                    target_u,
                     &tr_units,
                     &design_rec_types,
                     tr.span,
@@ -1340,7 +1348,7 @@ fn check_p1_source_unit_tokens(
         return;
     }
 
-    let mut var_units: BTreeMap<String, String> = BTreeMap::new();
+    let mut var_units: BTreeMap<&str, &str> = BTreeMap::new();
     let mut reported_coords: BTreeSet<(usize, usize)> = BTreeSet::new();
 
     for (idx, tok) in tokens.iter().enumerate() {
@@ -1352,7 +1360,7 @@ fn check_p1_source_unit_tokens(
                 }) = tokens.get(idx + 2)
                 {
                     if declared_units.contains(ty_name) {
-                        var_units.insert(var_name.clone(), ty_name.clone());
+                        var_units.insert(var_name.as_str(), ty_name.as_str());
 
                         if matches!(tokens.get(idx + 3).map(|t| &t.kind), Some(P1TokKind::Eq)) {
                             match (tokens.get(idx + 4), tokens.get(idx + 5)) {
@@ -1424,7 +1432,7 @@ fn check_p1_source_unit_tokens(
             P1TokKind::Eq => {
                 if idx > 0 {
                     if let P1TokKind::Ident(lhs_name) = &tokens[idx - 1].kind {
-                        if let Some(unit_name) = var_units.get(lhs_name) {
+                        if let Some(&unit_name) = var_units.get(lhs_name.as_str()) {
                             match (tokens.get(idx + 1), tokens.get(idx + 2)) {
                                 (
                                     Some(P1Tok {
@@ -1471,7 +1479,7 @@ fn check_p1_source_unit_tokens(
             P1TokKind::Plus | P1TokKind::Minus | P1TokKind::CmpOp => {
                 if idx > 0 {
                     if let P1TokKind::Ident(lhs_name) = &tokens[idx - 1].kind {
-                        if let Some(unit_name) = var_units.get(lhs_name) {
+                        if let Some(&unit_name) = var_units.get(lhs_name.as_str()) {
                             match (tokens.get(idx + 1), tokens.get(idx + 2)) {
                                 (
                                     Some(P1Tok {
@@ -1516,7 +1524,7 @@ fn check_p1_source_unit_tokens(
                                         col,
                                     }),
                                     _,
-                                ) if declared_units.contains(suffix) && suffix != unit_name => {
+                                ) if declared_units.contains(suffix) && suffix.as_str() != unit_name => {
                                     if reported_coords.insert((*line, *col)) {
                                         diagnostics.push(format!(
                                             "[E-TYP-UNIT-MISMATCH] line {line}, col {col}: incompatible unit dimensions `{unit_name}` and `{suffix}`"
@@ -1531,7 +1539,7 @@ fn check_p1_source_unit_tokens(
                                     }),
                                     _,
                                 ) => {
-                                    if let Some(rhs_unit) = var_units.get(rhs_name) {
+                                    if let Some(&rhs_unit) = var_units.get(rhs_name.as_str()) {
                                         if rhs_unit != unit_name
                                             && reported_coords.insert((*line, *col))
                                         {
@@ -1566,7 +1574,7 @@ fn check_p1_source_unit_tokens(
                                     Some(P1TokKind::LParen | P1TokKind::Star | P1TokKind::Slash)
                                 );
                                 if !next_is_call_or_scale {
-                                    if let Some(unit_name) = var_units.get(rhs_name) {
+                                    if let Some(&unit_name) = var_units.get(rhs_name.as_str()) {
                                         let before_minus = if idx >= 3 {
                                             tokens.get(idx - 3)
                                         } else {
@@ -1632,9 +1640,9 @@ pub fn check_p1_program_to_thir(
     };
 
     // 1. Traverse `program.records` and `program.enums` for nominal type coherence & zone types.
-    let mut nominal_types: BTreeSet<String> = BTreeSet::new();
+    let mut nominal_types: BTreeSet<&str> = BTreeSet::new();
     for rec in &program.records {
-        if !nominal_types.insert(rec.name.clone()) {
+        if !nominal_types.insert(rec.name.as_str()) {
             state.diagnostics.push(format!(
                 "[E-COH-OVERLAP] line {}, col {}: duplicate nominal type declaration `{}`",
                 rec.span.line.max(1),
@@ -1647,7 +1655,7 @@ pub fn check_p1_program_to_thir(
         }
     }
     for en in &program.enums {
-        if !nominal_types.insert(en.name.clone()) {
+        if !nominal_types.insert(en.name.as_str()) {
             state.diagnostics.push(format!(
                 "[E-COH-OVERLAP] line {}, col {}: enum `{}` collides with an existing type declaration",
                 en.span.line.max(1),
@@ -1663,9 +1671,9 @@ pub fn check_p1_program_to_thir(
     }
 
     // 2. Traverse `program.effects` (P-1 `port` / `effect` declarations).
-    let mut declared_effects: BTreeSet<String> = BTreeSet::new();
+    let mut declared_effects: BTreeSet<&str> = BTreeSet::new();
     for eff in &program.effects {
-        declared_effects.insert(eff.name.clone());
+        declared_effects.insert(eff.name.as_str());
         state.effect_ports_set.insert(eff.name.clone());
         state.has_port_decl = true;
         if is_host_ffi_port_name(&eff.name) {
@@ -1763,7 +1771,7 @@ pub fn check_p1_program_to_thir(
             check_p1_source_unit_tokens(&tokens, &declared_units, &mut state.diagnostics);
         }
     }
-    let mut scopes: Vec<P1ScopeKind> = Vec::new();
+    let mut scopes: Vec<P1ScopeKind> = Vec::with_capacity(16);
     let mut pending_scope: Option<P1ScopeKind> = None;
     let mut loop_control_valid = true;
     let mut source_decide_holes: usize = 0;

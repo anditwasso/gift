@@ -38,27 +38,43 @@ const SHA256_K: [u32; 64] = [
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-const fn sha256_compress(state: [u32; 8], block: &[u8; 64]) -> [u32; 8] {
-    let mut w = [0u32; 64];
-    let mut i = 0;
-    while i < 16 {
-        let j = i * 4;
-        w[i] = u32::from_be_bytes([block[j], block[j + 1], block[j + 2], block[j + 3]]);
-        i += 1;
+/// Single-loop 16-word circular-schedule SHA-256 block compression.
+/// Marked `#[inline(never)]` so multi-call sites in `sha256_nostd` share one
+/// compact Wasm function body without duplicating compression code.
+#[inline(never)]
+const fn sha256_compress_at(state: [u32; 8], data: &[u8], offset: usize) -> [u32; 8] {
+    if offset > data.len() || data.len() - offset < 64 {
+        return state;
     }
-    let mut i = 16;
-    while i < 64 {
-        let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-        let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-        w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
-        i += 1;
-    }
+    let mut w = [0u32; 16];
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = state;
     let mut i = 0;
     while i < 64 {
+        let wi = if i < 16 {
+            let j = offset + i * 4;
+            let v = u32::from_be_bytes([data[j], data[j + 1], data[j + 2], data[j + 3]]);
+            w[i] = v;
+            v
+        } else {
+            let idx = i & 15;
+            let w15 = w[(idx + 1) & 15];
+            let w2 = w[(idx + 14) & 15];
+            let s0 = w15.rotate_right(7) ^ w15.rotate_right(18) ^ (w15 >> 3);
+            let s1 = w2.rotate_right(17) ^ w2.rotate_right(19) ^ (w2 >> 10);
+            let v = w[idx]
+                .wrapping_add(s0)
+                .wrapping_add(w[(idx + 9) & 15])
+                .wrapping_add(s1);
+            w[idx] = v;
+            v
+        };
         let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
         let ch = (e & f) ^ ((!e) & g);
-        let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(SHA256_K[i]).wrapping_add(w[i]);
+        let t1 = h
+            .wrapping_add(s1)
+            .wrapping_add(ch)
+            .wrapping_add(SHA256_K[i])
+            .wrapping_add(wi);
         let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
         let maj = (a & b) ^ (a & c) ^ (b & c);
         let t2 = s0.wrapping_add(maj);
@@ -90,47 +106,29 @@ pub const fn sha256_nostd(bytes: &[u8]) -> [u8; 32] {
         0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
     ];
     let mut idx = 0usize;
-    while idx + 64 <= bytes.len() {
-        let mut blk = [0u8; 64];
-        let mut j = 0;
-        while j < 64 {
-            blk[j] = bytes[idx + j];
-            j += 1;
-        }
-        state = sha256_compress(state, &blk);
+    while bytes.len() - idx >= 64 {
+        state = sha256_compress_at(state, bytes, idx);
         idx += 64;
     }
-    let mut tail = [0u8; 128];
+    let mut blk = [0u8; 64];
     let rem = bytes.len() - idx;
     let mut j = 0;
     while j < rem {
-        tail[j] = bytes[idx + j];
+        blk[j] = bytes[idx + j];
         j += 1;
     }
-    tail[rem] = 0x80;
-    let total_len = if rem < 56 { 64 } else { 128 };
+    blk[rem] = 0x80;
+    if rem >= 56 {
+        state = sha256_compress_at(state, &blk, 0);
+        blk = [0u8; 64];
+    }
     let bit_len_bytes = ((bytes.len() as u64).wrapping_mul(8)).to_be_bytes();
     let mut j = 0;
     while j < 8 {
-        tail[total_len - 8 + j] = bit_len_bytes[j];
+        blk[56 + j] = bit_len_bytes[j];
         j += 1;
     }
-    let mut blk1 = [0u8; 64];
-    let mut j = 0;
-    while j < 64 {
-        blk1[j] = tail[j];
-        j += 1;
-    }
-    state = sha256_compress(state, &blk1);
-    if total_len == 128 {
-        let mut blk2 = [0u8; 64];
-        let mut j = 0;
-        while j < 64 {
-            blk2[j] = tail[64 + j];
-            j += 1;
-        }
-        state = sha256_compress(state, &blk2);
-    }
+    state = sha256_compress_at(state, &blk, 0);
     let mut out = [0u8; 32];
     let mut i = 0;
     while i < 8 {

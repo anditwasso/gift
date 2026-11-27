@@ -105,6 +105,14 @@ theorem high_leq_iff {l : Level} : leq .high l ↔ l = .high := by
 theorem join_eq_low_iff {a b : Level} : join a b = .low ↔ a = .low ∧ b = .low := by
   cases a <;> cases b <;> simp [join]
 
+/-- Lattice join is monotone in both arguments. -/
+theorem join_mono {a₁ a₂ b₁ b₂ : Level}
+    (ha : leq a₁ a₂) (hb : leq b₁ b₂) :
+    leq (join a₁ b₁) (join a₂ b₂) := by
+  apply join_lub
+  · exact leq_trans ha (leq_join_left a₂ b₂)
+  · exact leq_trans hb (leq_join_right a₂ b₂)
+
 end Level
 
 /-! ## 2. Imperative Core Language -/
@@ -264,6 +272,28 @@ theorem bexp_noninterference {Γ : SecCtx} {σ₁ σ₂ : Store} {b : BExp}
     simp only [bexpLevel, Level.join_eq_low_iff] at hlev
     simp only [evalBExp, ih₁ hlev.1, ih₂ hlev.2]
 
+/-- Security level of an arithmetic expression is monotone in the security context. -/
+theorem aexpLevel_ctx_monotone {Γ₁ Γ₂ : SecCtx}
+    (hle : ∀ x, Level.leq (Γ₁ x) (Γ₂ x)) (e : AExp) :
+    Level.leq (aexpLevel Γ₁ e) (aexpLevel Γ₂ e) := by
+  induction e with
+  | lit _ => exact Level.leq_refl .low
+  | var x => exact hle x
+  | add _ _ ih₁ ih₂ => exact Level.join_mono ih₁ ih₂
+  | sub _ _ ih₁ ih₂ => exact Level.join_mono ih₁ ih₂
+  | mul _ _ ih₁ ih₂ => exact Level.join_mono ih₁ ih₂
+
+/-- Security level of a boolean expression is monotone in the security context. -/
+theorem bexpLevel_ctx_monotone {Γ₁ Γ₂ : SecCtx}
+    (hle : ∀ x, Level.leq (Γ₁ x) (Γ₂ x)) (b : BExp) :
+    Level.leq (bexpLevel Γ₁ b) (bexpLevel Γ₂ b) := by
+  induction b with
+  | blit _ => exact Level.leq_refl .low
+  | eq e₁ e₂ => exact Level.join_mono (aexpLevel_ctx_monotone hle e₁) (aexpLevel_ctx_monotone hle e₂)
+  | lt e₁ e₂ => exact Level.join_mono (aexpLevel_ctx_monotone hle e₁) (aexpLevel_ctx_monotone hle e₂)
+  | not _ ih => exact ih
+  | and _ _ ih₁ ih₂ => exact Level.join_mono ih₁ ih₂
+
 /-! ## 5. Leakage-Instrumented Big-Step Operational Semantics -/
 
 /-- Observable side-channel leakage events: branch outcomes and memory accesses. -/
@@ -325,6 +355,72 @@ inductive Eval : Cmd → Store → Store → Trace → Prop where
       Eval (.ctSelect x b e₁ e₂) σ
         (Store.update σ x (if evalBExp σ b then evalAExp σ e₁ else evalAExp σ e₂))
         (bexpTrace b ++ aexpTrace e₁ ++ aexpTrace e₂ ++ [.mem x])
+
+/-- Big-step operational semantics `Eval` is deterministic in both final store and trace. -/
+theorem eval_deterministic {c : Cmd} {σ σ₁ σ₂ : Store} {tr₁ tr₂ : Trace}
+    (h₁ : Eval c σ σ₁ tr₁) (h₂ : Eval c σ σ₂ tr₂) :
+    σ₁ = σ₂ ∧ tr₁ = tr₂ := by
+  induction h₁ generalizing σ₂ tr₂ with
+  | skip =>
+    cases h₂
+    exact ⟨rfl, rfl⟩
+  | assign =>
+    cases h₂
+    exact ⟨rfl, rfl⟩
+  | seq _ _ ih₁ ih₂ =>
+    cases h₂ with
+    | seq h₂a h₂b =>
+      have ⟨hσm, htr₁⟩ := ih₁ h₂a
+      subst hσm
+      have ⟨hσf, htr₂⟩ := ih₂ h₂b
+      exact ⟨hσf, by rw [htr₁, htr₂]⟩
+  | ifTrue hb₁ _ ih =>
+    cases h₂ with
+    | ifTrue _ h₂t =>
+      have ⟨hσ, htr⟩ := ih h₂t
+      exact ⟨hσ, by rw [htr]⟩
+    | ifFalse hb₂ _ =>
+      rw [hb₁] at hb₂
+      cases hb₂
+  | ifFalse hb₁ _ ih =>
+    cases h₂ with
+    | ifTrue hb₂ _ =>
+      rw [hb₁] at hb₂
+      cases hb₂
+    | ifFalse _ h₂f =>
+      have ⟨hσ, htr⟩ := ih h₂f
+      exact ⟨hσ, by rw [htr]⟩
+  | whileFalse hb₁ =>
+    cases h₂ with
+    | whileFalse _ =>
+      exact ⟨rfl, rfl⟩
+    | whileTrue hb₂ _ _ =>
+      rw [hb₁] at hb₂
+      cases hb₂
+  | whileTrue hb₁ _ _ ihBody ihLoop =>
+    cases h₂ with
+    | whileFalse hb₂ =>
+      rw [hb₁] at hb₂
+      cases hb₂
+    | whileTrue _ h₂Body h₂Loop =>
+      have ⟨hσm, htr₁⟩ := ihBody h₂Body
+      subst hσm
+      have ⟨hσf, htr₂⟩ := ihLoop h₂Loop
+      exact ⟨hσf, by rw [htr₁, htr₂]⟩
+  | ctSelect =>
+    cases h₂
+    exact ⟨rfl, rfl⟩
+
+/-- Sequential composition is associative in the leakage-instrumented big-step semantics. -/
+theorem eval_seq_assoc {c₁ c₂ c₃ : Cmd} {σ σ' : Store} {tr : Trace}
+    (h : Eval (.seq (.seq c₁ c₂) c₃) σ σ' tr) :
+    Eval (.seq c₁ (.seq c₂ c₃)) σ σ' tr := by
+  cases h with
+  | seq h₁₂ h₃ =>
+    cases h₁₂ with
+    | seq h₁ h₂ =>
+      rw [List.append_assoc]
+      exact Eval.seq h₁ (Eval.seq h₂ h₃)
 
 /-! ## 6. Information Flow Control (IFC) and Constant-Time Typing -/
 
@@ -407,6 +503,29 @@ theorem ctTyped_implies_ifcTyped {Γ : SecCtx} {c : Cmd} (hct : CtTyped Γ c) :
     simpa [Level.join_low_left, hb] using ih
   | ctSelect hle =>
     exact IfcTyped.ctSelect (by simpa [Level.join_low_left] using hle)
+
+/-- PC subsumption (anti-monotonicity): lowering the program counter preserves `IfcTyped`. -/
+theorem ifcTyped_pc_anti_monotone {Γ : SecCtx} {pc₁ pc₂ : Level} {c : Cmd}
+    (htype : IfcTyped Γ pc₂ c) (hle : Level.leq pc₁ pc₂) :
+    IfcTyped Γ pc₁ c := by
+  induction htype generalizing pc₁ with
+  | skip =>
+    exact IfcTyped.skip
+  | assign hax =>
+    apply IfcTyped.assign
+    exact Level.leq_trans (Level.join_mono hle (Level.leq_refl _)) hax
+  | seq _ _ ih₁ ih₂ =>
+    exact IfcTyped.seq (ih₁ hle) (ih₂ hle)
+  | ifCmd _ _ ih₁ ih₂ =>
+    apply IfcTyped.ifCmd
+    · exact ih₁ (Level.join_mono hle (Level.leq_refl _))
+    · exact ih₂ (Level.join_mono hle (Level.leq_refl _))
+  | whileCmd _ ih =>
+    apply IfcTyped.whileCmd
+    exact ih (Level.join_mono hle (Level.leq_refl _))
+  | ctSelect hax =>
+    apply IfcTyped.ctSelect
+    exact Level.leq_trans (Level.join_mono hle (Level.leq_refl _)) hax
 
 /-! ## 7. Confinement Lemma & Mode 3 TINI Non-Interference -/
 
@@ -678,6 +797,61 @@ theorem constant_time_trace_equiv {Γ : SecCtx} {c : Cmd}
     cases heval₂
     rfl
 
+/-- Unified Mode 3 Security Theorem: any constant-time typed command simultaneously
+    satisfies TINI non-interference and zero-leakage constant-time trace equivalence. -/
+theorem ctTyped_unified_security {Γ : SecCtx} {c : Cmd}
+    {σ₁ σ₁' σ₂ σ₂' : Store} {tr₁ tr₂ : Trace}
+    (hct : CtTyped Γ c)
+    (hlow : LowEquiv Γ σ₁ σ₂)
+    (heval₁ : Eval c σ₁ σ₁' tr₁)
+    (heval₂ : Eval c σ₂ σ₂' tr₂) :
+    LowEquiv Γ σ₁' σ₂' ∧ tr₁ = tr₂ := by
+  have hifc : IfcTyped Γ .low c := ctTyped_implies_ifcTyped hct
+  have hni : LowEquiv Γ σ₁' σ₂' := tini_noninterference hifc hlow heval₁ heval₂
+  have htr : tr₁ = tr₂ := constant_time_trace_equiv hct hlow heval₁ heval₂
+  exact ⟨hni, htr⟩
+
+/-- Compositional Mode 3 security: sequential composition of constant-time commands
+    jointly preserves both TINI low-equivalence and exact trace equivalence. -/
+theorem ctTyped_seq_joint_security {Γ : SecCtx} {c₁ c₂ : Cmd}
+    {σ₁ σ₁' σ₂ σ₂' : Store} {tr₁ tr₂ : Trace}
+    (hct₁ : CtTyped Γ c₁) (hct₂ : CtTyped Γ c₂)
+    (hlow : LowEquiv Γ σ₁ σ₂)
+    (heval₁ : Eval (.seq c₁ c₂) σ₁ σ₁' tr₁)
+    (heval₂ : Eval (.seq c₁ c₂) σ₂ σ₂' tr₂) :
+    LowEquiv Γ σ₁' σ₂' ∧ tr₁ = tr₂ := by
+  have hctSeq : CtTyped Γ (.seq c₁ c₂) := CtTyped.seq hct₁ hct₂
+  have hifcSeq : IfcTyped Γ .low (.seq c₁ c₂) := ctTyped_implies_ifcTyped hctSeq
+  have hLowOut : LowEquiv Γ σ₁' σ₂' := tini_noninterference hifcSeq hlow heval₁ heval₂
+  have hTrace : tr₁ = tr₂ := constant_time_trace_equiv hctSeq hlow heval₁ heval₂
+  exact ⟨hLowOut, hTrace⟩
+
+/-- Constant-time select emits an identical observable trace on any two stores,
+    even when secret inputs differ arbitrarily. -/
+theorem ctSelect_trace_store_independent {x : Var} {b : BExp} {e₁ e₂ : AExp}
+    {σ₁ σ₁' σ₂ σ₂' : Store} {tr₁ tr₂ : Trace}
+    (he₁ : Eval (.ctSelect x b e₁ e₂) σ₁ σ₁' tr₁)
+    (he₂ : Eval (.ctSelect x b e₁ e₂) σ₂ σ₂' tr₂) :
+    tr₁ = tr₂ := by
+  cases he₁
+  cases he₂
+  rfl
+
+/-- Writing a secret-conditioned `ctSelect` to a `high` destination preserves `LowEquiv`
+    and emits a store-independent trace. -/
+theorem ctSelect_high_dest_safe {Γ : SecCtx} {x : Var} {b : BExp} {e₁ e₂ : AExp}
+    {σ₁ σ₁' σ₂ σ₂' : Store} {tr₁ tr₂ : Trace}
+    (hx : Γ x = .high)
+    (hlow : LowEquiv Γ σ₁ σ₂)
+    (he₁ : Eval (.ctSelect x b e₁ e₂) σ₁ σ₁' tr₁)
+    (he₂ : Eval (.ctSelect x b e₁ e₂) σ₂ σ₂' tr₂) :
+    LowEquiv Γ σ₁' σ₂' ∧ tr₁ = tr₂ := by
+  have hct : CtTyped Γ (.ctSelect x b e₁ e₂) := by
+    apply CtTyped.ctSelect
+    rw [hx]
+    exact Level.high_top _
+  exact ctTyped_unified_security hct hlow he₁ he₂
+
 /-! ## 9. `Secret<T>` Buffer Drop Zeroization -/
 
 /-- Backing byte buffer for Gift's `Secret<T>` wrapper. -/
@@ -715,6 +889,23 @@ theorem secret_zeroize_indistinguishable {buf₁ buf₂ : SecretBuf}
       · simp [hlen]
       · intro i hi₁ hi₂
         simp
+
+/-- Drop zeroization is idempotent: zeroizing an already-zeroized buffer is a no-op. -/
+theorem secret_zeroize_idempotent (buf : SecretBuf) :
+    zeroize (zeroize buf) = zeroize buf := by
+  apply secret_zeroize_indistinguishable
+  exact secret_zeroize_size buf
+
+/-- After drop zeroization, any valid byte index in two `Secret<T>` buffers reads identically
+    as `0`, erasing any secret distinguishing byte. -/
+theorem secret_zeroize_erases_difference (buf₁ buf₂ : SecretBuf) (i : Nat)
+    (hi₁ : i < (zeroize buf₁).bytes.size)
+    (hi₂ : i < (zeroize buf₂).bytes.size) :
+    (zeroize buf₁).bytes[i] = (zeroize buf₂).bytes[i] ∧
+    (zeroize buf₁).bytes[i] = 0 := by
+  have h₁ : (zeroize buf₁).bytes[i] = 0 := secret_zeroize_all_zero buf₁ i hi₁
+  have h₂ : (zeroize buf₂).bytes[i] = 0 := secret_zeroize_all_zero buf₂ i hi₂
+  exact ⟨by rw [h₁, h₂], h₁⟩
 
 /-! ## 10. Concrete Security Separation Examples -/
 
@@ -769,9 +960,125 @@ theorem ct_select_well_typed :
     simp [sampleCtx, highOut, highVar, bexpLevel, aexpLevel, Level.join, Level.leq]
   exact ⟨hct, ctTyped_implies_ifcTyped hct⟩
 
+/-- Two concrete stores agreeing on `lowVar = 0` while differing on `highVar` (`0` vs `1`). -/
+def storeHigh0 : Store := fun x => if x = highVar then 0 else 0
+def storeHigh1 : Store := fun x => if x = highVar then 1 else 0
+
+/-- `storeHigh0` and `storeHigh1` are low-equivalent under `sampleCtx`. -/
+theorem sample_stores_lowEquiv : LowEquiv sampleCtx storeHigh0 storeHigh1 := by
+  intro x hx
+  cases x with
+  | zero =>
+    simp [storeHigh0, storeHigh1, highVar]
+  | succ _ =>
+    simp [sampleCtx] at hx
+
+/-- Classic explicit flow: `lowVar := highVar`. -/
+def explicitFlowCmd : Cmd :=
+  .assign lowVar (.var highVar)
+
+/-- IFC rejects the explicit flow `lowVar := highVar`. -/
+theorem explicit_flow_rejected : ¬ IfcTyped sampleCtx .low explicitFlowCmd := by
+  intro h
+  cases h with
+  | assign hle =>
+    simp [sampleCtx, lowVar, highVar, aexpLevel, Level.join, Level.leq] at hle
+
+/-- Operational counterexample: `explicitFlowCmd` violates TINI non-interference on
+    the low-equivalent stores `storeHigh0` and `storeHigh1`. -/
+theorem explicit_flow_violates_noninterference :
+    ∃ σ₁' σ₂' tr₁ tr₂,
+      LowEquiv sampleCtx storeHigh0 storeHigh1 ∧
+      Eval explicitFlowCmd storeHigh0 σ₁' tr₁ ∧
+      Eval explicitFlowCmd storeHigh1 σ₂' tr₂ ∧
+      ¬ LowEquiv sampleCtx σ₁' σ₂' := by
+  refine ⟨_, _, _, _, sample_stores_lowEquiv, Eval.assign, Eval.assign, ?_⟩
+  intro hLow
+  have h0 := hLow lowVar rfl
+  simp [Store.update, evalAExp, storeHigh0, storeHigh1, lowVar, highVar] at h0
+
+/-- Operational counterexample: `implicitFlowCmd` violates TINI non-interference on
+    low-equivalent stores `storeHigh0` and `storeHigh1`. -/
+theorem implicit_flow_violates_noninterference :
+    ∃ σ₁' σ₂' tr₁ tr₂,
+      LowEquiv sampleCtx storeHigh0 storeHigh1 ∧
+      Eval implicitFlowCmd storeHigh0 σ₁' tr₁ ∧
+      Eval implicitFlowCmd storeHigh1 σ₂' tr₂ ∧
+      ¬ LowEquiv sampleCtx σ₁' σ₂' := by
+  have hb0 : evalBExp storeHigh0 (.eq (.var highVar) (.lit 0)) = true := by
+    simp [evalBExp, evalAExp, storeHigh0, highVar]
+  have hb1 : evalBExp storeHigh1 (.eq (.var highVar) (.lit 0)) = false := by
+    simp [evalBExp, evalAExp, storeHigh1, highVar]
+  have he1 : Eval implicitFlowCmd storeHigh0
+      (Store.update storeHigh0 lowVar 1)
+      (bexpTrace (.eq (.var highVar) (.lit 0)) ++ [.br true] ++ (aexpTrace (.lit 1) ++ [.mem lowVar])) :=
+    Eval.ifTrue hb0 Eval.assign
+  have he2 : Eval implicitFlowCmd storeHigh1
+      (Store.update storeHigh1 lowVar 0)
+      (bexpTrace (.eq (.var highVar) (.lit 0)) ++ [.br false] ++ (aexpTrace (.lit 0) ++ [.mem lowVar])) :=
+    Eval.ifFalse hb1 Eval.assign
+  refine ⟨_, _, _, _, sample_stores_lowEquiv, he1, he2, ?_⟩
+  intro hLow
+  have h0 := hLow lowVar rfl
+  simp [Store.update, lowVar] at h0
+
+/-- Operational IFC-vs-CT separation: `secretBranchCmd` preserves `LowEquiv` on final stores
+    yet emits distinct branch traces (`tr₁ ≠ tr₂`), leaking the secret condition. -/
+theorem secret_branch_leaks_trace_operationally :
+    ∃ σ₁' σ₂' tr₁ tr₂,
+      LowEquiv sampleCtx storeHigh0 storeHigh1 ∧
+      Eval secretBranchCmd storeHigh0 σ₁' tr₁ ∧
+      Eval secretBranchCmd storeHigh1 σ₂' tr₂ ∧
+      LowEquiv sampleCtx σ₁' σ₂' ∧
+      tr₁ ≠ tr₂ := by
+  have hb0 : evalBExp storeHigh0 (.eq (.var highVar) (.lit 0)) = true := by
+    simp [evalBExp, evalAExp, storeHigh0, highVar]
+  have hb1 : evalBExp storeHigh1 (.eq (.var highVar) (.lit 0)) = false := by
+    simp [evalBExp, evalAExp, storeHigh1, highVar]
+  have he1 : Eval secretBranchCmd storeHigh0 storeHigh0
+      (bexpTrace (.eq (.var highVar) (.lit 0)) ++ [.br true] ++ []) :=
+    Eval.ifTrue hb0 Eval.skip
+  have he2 : Eval secretBranchCmd storeHigh1 storeHigh1
+      (bexpTrace (.eq (.var highVar) (.lit 0)) ++ [.br false] ++ []) :=
+    Eval.ifFalse hb1 Eval.skip
+  refine ⟨storeHigh0, storeHigh1, _, _, sample_stores_lowEquiv, he1, he2, sample_stores_lowEquiv, ?_⟩
+  intro hEq
+  simp [bexpTrace, aexpTrace, highVar] at hEq
+
+/-- Operational constant-time witness: `ctSecretSelectCmd` computes distinct secret outputs
+    (`42 ≠ 99`) while emitting identical traces (`tr₁ = tr₂`) and preserving `LowEquiv`. -/
+theorem ct_select_secret_trace_invariant_operationally :
+    ∃ σ₁' σ₂' tr₁ tr₂,
+      LowEquiv sampleCtx storeHigh0 storeHigh1 ∧
+      Eval ctSecretSelectCmd storeHigh0 σ₁' tr₁ ∧
+      Eval ctSecretSelectCmd storeHigh1 σ₂' tr₂ ∧
+      LowEquiv sampleCtx σ₁' σ₂' ∧
+      tr₁ = tr₂ ∧
+      σ₁' highOut ≠ σ₂' highOut := by
+  refine ⟨_, _, _, _, sample_stores_lowEquiv, Eval.ctSelect, Eval.ctSelect, ?_, rfl, ?_⟩
+  · exact (ctTyped_unified_security ct_select_well_typed.1 sample_stores_lowEquiv Eval.ctSelect Eval.ctSelect).1
+  · intro hOut
+    simp [Store.update, evalBExp, evalAExp, storeHigh0, storeHigh1, highVar, highOut] at hOut
+
+/-- Constant-time select writing a secret-dependent result into a `low` variable. -/
+def ctSelectLeakCmd : Cmd :=
+  .ctSelect lowVar (.eq (.var highVar) (.lit 0)) (.lit 42) (.lit 99)
+
+/-- Both `CtTyped` and `IfcTyped` reject `ctSelect` targeting a `low` destination on a secret guard. -/
+theorem ct_select_to_low_on_secret_rejected :
+    ¬ CtTyped sampleCtx ctSelectLeakCmd ∧ ¬ IfcTyped sampleCtx .low ctSelectLeakCmd := by
+  constructor
+  · intro h
+    cases h with
+    | ctSelect hle =>
+      simp [sampleCtx, lowVar, highVar, bexpLevel, aexpLevel, Level.join, Level.leq] at hle
+  · intro h
+    cases h with
+    | ctSelect hle =>
+      simp [sampleCtx, lowVar, highVar, bexpLevel, aexpLevel, Level.join, Level.leq] at hle
+
 end Examples
 
 end Gift.Security.Mode3
 
 /-! ## 11. Axiom Audit -/
-

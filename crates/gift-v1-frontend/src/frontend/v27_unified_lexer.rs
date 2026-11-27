@@ -299,37 +299,39 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
         };
     }
 
-    let mut bidi_diagnostics = Vec::new();
-    let mut line: u32 = 1;
-    let mut col: u32 = 1;
-    for (byte_idx, ch) in source.char_indices() {
-        if is_bidi_control(ch) {
-            let end = byte_idx.saturating_add(ch.len_utf8());
-            bidi_diagnostics.push(LexDiagnostic {
-                code: "E-SYN-BIDI-TROJAN",
-                message: format!(
-                    "检测到非法 Unicode 双向控制字符 U+{:04X}（Trojan Source 拒绝）",
-                    ch as u32
-                ),
-                span: Span::new(byte_idx as u32, end as u32, line, col),
-            });
+    if !source.is_ascii() {
+        let mut bidi_diagnostics = Vec::new();
+        let mut line: u32 = 1;
+        let mut col: u32 = 1;
+        for (byte_idx, ch) in source.char_indices() {
+            if is_bidi_control(ch) {
+                let end = byte_idx.saturating_add(ch.len_utf8());
+                bidi_diagnostics.push(LexDiagnostic {
+                    code: "E-SYN-BIDI-TROJAN",
+                    message: format!(
+                        "检测到非法 Unicode 双向控制字符 U+{:04X}（Trojan Source 拒绝）",
+                        ch as u32
+                    ),
+                    span: Span::new(byte_idx as u32, end as u32, line, col),
+                });
+            }
+            if ch == '\n' {
+                line = line.saturating_add(1);
+                col = 1;
+            } else {
+                col = col.saturating_add(1);
+            }
         }
-        if ch == '\n' {
-            line = line.saturating_add(1);
-            col = 1;
-        } else {
-            col = col.saturating_add(1);
+        if !bidi_diagnostics.is_empty() {
+            return LexOutput {
+                tokens: vec![Token {
+                    kind: TokenKind::Eof,
+                    lexeme: String::new(),
+                    span: Span::new(0, 0, 1, 1),
+                }],
+                diagnostics: bidi_diagnostics,
+            };
         }
-    }
-    if !bidi_diagnostics.is_empty() {
-        return LexOutput {
-            tokens: vec![Token {
-                kind: TokenKind::Eof,
-                lexeme: String::new(),
-                span: Span::new(0, 0, 1, 1),
-            }],
-            diagnostics: bidi_diagnostics,
-        };
     }
 
     let mut scanner = Lexer::new(source, strict_p1);
@@ -370,7 +372,7 @@ impl<'a> Lexer<'a> {
             line: 1,
             col: 1,
             strict_p1,
-            tokens: Vec::new(),
+            tokens: Vec::with_capacity(src.len() / 4 + 1),
             diagnostics: Vec::new(),
         }
     }

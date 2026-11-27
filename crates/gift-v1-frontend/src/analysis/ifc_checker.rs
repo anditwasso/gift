@@ -30,12 +30,16 @@ pub const ERR_IFC_UNBOUND_VAR: &str = "E-IFC-UNBOUND-VAR";
 
 /// Two-point security lattice (`Low < High`), matching Lean 4 `Gift07.SecLevel`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum SecLevel {
+pub enum FrontendSecLevel {
     Low,
     High,
 }
 
-impl SecLevel {
+/// Compatibility alias preserving `ifc_checker::SecLevel` without colliding
+/// with `gift_security::SecLevel`.
+pub type SecLevel = FrontendSecLevel;
+
+impl FrontendSecLevel {
     /// Least upper bound (`⊔`) in the `{Low, High}` security lattice.
     pub const fn join(self, other: Self) -> Self {
         match (self, other) {
@@ -69,7 +73,7 @@ impl SecLevel {
     }
 }
 
-impl fmt::Display for SecLevel {
+impl fmt::Display for FrontendSecLevel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Low => f.write_str("Low"),
@@ -81,7 +85,7 @@ impl fmt::Display for SecLevel {
 /// Abstract statement language for Mode 3 IFC/TINI checking, matching Lean 4
 /// `Gift07` (`Assign`, `If`) and `Gift13` (`CtSelect`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum IfcStmt {
+pub enum FrontendIfcStmt {
     /// Direct assignment `target := expr` where `expr` has static level `expr_level`.
     Assign {
         target: String,
@@ -102,6 +106,10 @@ pub enum IfcStmt {
         val_level: SecLevel,
     },
 }
+
+/// Compatibility alias preserving `ifc_checker::IfcStmt` without colliding
+/// with `gift_security::p1_ifc_ct_guard::IfcStmt`.
+pub type IfcStmt = FrontendIfcStmt;
 
 /// Deterministic diagnostic emitted when an IFC/TINI violation is detected.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -244,7 +252,9 @@ fn collect_written_vars_into(stmts: &[IfcStmt], out: &mut BTreeSet<String>) {
     for stmt in stmts {
         match stmt {
             IfcStmt::Assign { target, .. } | IfcStmt::CtSelect { target, .. } => {
-                out.insert(target.clone());
+                if !out.contains(target.as_str()) {
+                    out.insert(target.clone());
+                }
             }
             IfcStmt::If {
                 then_body,

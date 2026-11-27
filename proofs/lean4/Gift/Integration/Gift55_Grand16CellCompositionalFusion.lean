@@ -380,6 +380,39 @@ theorem four_hop_semantics_preservation (e : SurfaceExpr) :
     evalVm (lowerT2M (lowerH2T (lowerS2H e))) = evalSurface e :=
   four_hop_semantics_preservation_env e []
 
+/-- Compositional `letIn` frame-push equivalence across all 4 compiler hops. -/
+theorem four_hop_let_beta_equivalence (rhs body : SurfaceExpr) (env : Env) :
+    evalVmEnv env (lowerT2M (lowerH2T (lowerS2H (.letIn rhs body)))) =
+    evalVmEnv (evalVmEnv env (lowerT2M (lowerH2T (lowerS2H rhs))) :: env)
+      (lowerT2M (lowerH2T (lowerS2H body))) := by
+  rw [four_hop_semantics_preservation_env]
+  rw [four_hop_semantics_preservation_env]
+  rw [four_hop_semantics_preservation_env]
+  rfl
+
+/-- End-to-end short-circuit preservation for `andAlso` when LHS evaluates to `false`. -/
+theorem four_hop_short_circuit_and_false (a b : SurfaceExpr) (env : Env)
+    (ha : evalSurfaceEnv env a = .vBool false) :
+    evalVmEnv env (lowerT2M (lowerH2T (lowerS2H (.andAlso a b)))) = .vBool false := by
+  rw [four_hop_semantics_preservation_env]
+  simp only [evalSurfaceEnv, ha]
+
+/-- End-to-end short-circuit preservation for `orElse` when LHS evaluates to `true`. -/
+theorem four_hop_short_circuit_or_true (a b : SurfaceExpr) (env : Env)
+    (ha : evalSurfaceEnv env a = .vBool true) :
+    evalVmEnv env (lowerT2M (lowerH2T (lowerS2H (.orElse a b)))) = .vBool true := by
+  rw [four_hop_semantics_preservation_env]
+  simp only [evalSurfaceEnv, ha]
+
+/-- Double-negation involution preserved through 4-hop `0 - (0 - n)` desugaring. -/
+theorem four_hop_neg_involution_int (e : SurfaceExpr) (env : Env) (n : Int)
+    (he : evalSurfaceEnv env e = .vInt n) :
+    evalVmEnv env (lowerT2M (lowerH2T (lowerS2H (.neg (.neg e))))) = .vInt n := by
+  rw [four_hop_semantics_preservation_env]
+  simp only [evalSurfaceEnv, he, vmNeg]
+  congr 1
+  omega
+
 /-- Witness program exercising `letIn`, `neg`, `andAlso`, `eqInt`, `ifElse`, and `mul`. -/
 def sampleProgram : SurfaceExpr :=
   .letIn (.neg (.litInt 6))
@@ -387,9 +420,17 @@ def sampleProgram : SurfaceExpr :=
       (.mul (.var 0) (.litInt (-7)))
       (.litInt 0))
 
-theorem sampleProgram_vm_eq_42 :
-    evalVm (lowerT2M (lowerH2T (lowerS2H sampleProgram))) = .vInt 42 := by
-  decide
+/-- Parametric program family generalizing `sampleProgram` to all integers `k : Int`. -/
+def parametricProgram (k : Int) : SurfaceExpr :=
+  .letIn (.neg (.litInt k))
+    (.ifElse (.andAlso (.eqInt (.var 0) (.litInt (0 - k))) (.litBool true))
+      (.mul (.var 0) (.litInt (-7)))
+      (.litInt 0))
+
+theorem parametricProgram_vm_sound (k : Int) :
+    evalVm (lowerT2M (lowerH2T (lowerS2H (parametricProgram k)))) = .vInt ((0 - k) * (-7)) := by
+  rw [four_hop_semantics_preservation]
+  simp [parametricProgram, evalSurface, evalSurfaceEnv, lookupEnv, vmNeg, vmEqInt, vmMul]
 
 /-! ## 2. Total 16-Cell Coverage of the 4×4 Proof Matrix (`CellId := Fin 4 × Fin 4`) -/
 
@@ -410,6 +451,16 @@ def fin4ToAxis4 : Fin 4 → Axis4
   | ⟨2, _⟩ => .a2
   | ⟨3, _⟩ => .a3
   | ⟨n + 4, h⟩ => False.elim (Nat.not_lt.mpr (Nat.le_add_left 4 n) h)
+
+theorem fin4ToAxis4_injective (x y : Fin 4) (h : fin4ToAxis4 x = fin4ToAxis4 y) : x = y := by
+  rcases x with ⟨xv, hx⟩
+  rcases y with ⟨yv, hy⟩
+  match xv, yv with
+  | 0, 0 | 1, 1 | 2, 2 | 3, 3 => rfl
+  | 0, 1 | 0, 2 | 0, 3 | 1, 0 | 1, 2 | 1, 3 | 2, 0 | 2, 1 | 2, 3 | 3, 0 | 3, 1 | 3, 2 =>
+    simp [fin4ToAxis4] at h
+  | n + 4, _ => omega
+  | _, m + 4 => omega
 
 /-- Formal certificate record binding each matrix cell to its owning Lean module and guarantee. -/
 structure CellCertificate where
@@ -461,6 +512,14 @@ theorem cellCertificate_preserves_coords (c : CellId) :
     unfold cellCertificate
     cases fin4ToAxis4 r <;> cases fin4ToAxis4 k <;> exact ⟨rfl, rfl⟩
 
+/-- Every matrix cell carries non-empty owning-module and guarantee metadata. -/
+theorem cellCertificate_nonempty_metadata (c : CellId) :
+    (cellCertificate c).moduleRef ≠ "" ∧ (cellCertificate c).guarantee ≠ "" := by
+  cases c with
+  | mk r k =>
+    unfold cellCertificate
+    cases fin4ToAxis4 r <;> cases fin4ToAxis4 k <;> decide
+
 /-- Explicit enumeration of all 16 cells of the 4×4 Proof Matrix. -/
 def all16Cells : List CellId :=
   [ (⟨0, by decide⟩, ⟨0, by decide⟩), (⟨0, by decide⟩, ⟨1, by decide⟩),
@@ -472,10 +531,26 @@ def all16Cells : List CellId :=
     (⟨3, by decide⟩, ⟨0, by decide⟩), (⟨3, by decide⟩, ⟨1, by decide⟩),
     (⟨3, by decide⟩, ⟨2, by decide⟩), (⟨3, by decide⟩, ⟨3, by decide⟩) ]
 
-theorem all16Cells_count : all16Cells.length = 16 := rfl
+/-- Enumeration completeness: every coordinate in `Fin 4 × Fin 4` belongs to `all16Cells`. -/
+theorem all16Cells_complete (c : CellId) : c ∈ all16Cells := by
+  rcases c with ⟨⟨rv, hr⟩, ⟨kv, hk⟩⟩
+  match rv, kv with
+  | 0, 0 | 0, 1 | 0, 2 | 0, 3
+  | 1, 0 | 1, 1 | 1, 2 | 1, 3
+  | 2, 0 | 2, 1 | 2, 2 | 2, 3
+  | 3, 0 | 3, 1 | 3, 2 | 3, 3 =>
+    simp [all16Cells]
+  | n + 4, _ => omega
+  | _, m + 4 => omega
 
-theorem all16Cells_all_verified : all16Cells.all cellVerified = true := by
-  decide
+/-- Inductive verification closure over any list of matrix cells. -/
+theorem allCells_list_verified (xs : List CellId) : xs.all cellVerified = true := by
+  induction xs with
+  | nil =>
+    rfl
+  | cons c rest ih =>
+    simp only [List.all_cons, Bool.and_eq_true]
+    exact ⟨total_16_cell_coverage c, ih⟩
 
 /-! ## 3. Exact Partition: Provable Zone ⊔ Honest Impossibility Boundary = Universe (`G-20`) -/
 
@@ -493,8 +568,27 @@ theorem universe_zero_gap_partition (b : Bool) :
   · exact Or.inr rfl
   · exact Or.inl rfl
 
-theorem provable_and_boundary_disjoint :
+theorem classifyObligation_exact_partition (b : Bool) :
+    (classifyObligation b = .provable ↔ b = true) ∧
+    (classifyObligation b = .honestBoundary ↔ b = false) ∧
     PartitionClass.provable ≠ PartitionClass.honestBoundary := by
-  decide
+  cases b with
+  | true =>
+    simp [classifyObligation]
+  | false =>
+    simp [classifyObligation]
+
+theorem allProvable_iff_all_decidable (bs : List Bool) :
+    (bs.map classifyObligation).all (fun c => c == .provable) = true ↔
+    ∀ b ∈ bs, b = true := by
+  induction bs with
+  | nil =>
+    simp
+  | cons b rest ih =>
+    cases b with
+    | true =>
+      simp [classifyObligation, ih]
+    | false =>
+      simp [classifyObligation]
 
 end Gift55_Grand16CellCompositionalFusion

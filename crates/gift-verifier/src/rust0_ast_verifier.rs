@@ -63,6 +63,7 @@ pub struct Rust0Config {
 }
 
 impl Rust0Config {
+    #[inline]
     pub fn strict_core_m0() -> Self {
         Self {
             max_stack_bytes: CORE_M0_MAX_STACK_BYTES,
@@ -160,12 +161,9 @@ struct Rust0Visitor {
 }
 
 impl Rust0Visitor {
+    #[inline]
     fn push(&mut self, code: &'static str, detail: impl Into<String>) {
-        self.violations.push(AstViolation {
-            code,
-            context: self.current_fn.clone(),
-            detail: detail.into(),
-        });
+        push_violation(&mut self.violations, &self.current_fn, code, detail);
     }
 
     fn collect_type_defs(&mut self, items: &[Item]) {
@@ -268,6 +266,7 @@ impl Rust0Visitor {
         }
     }
 
+    #[inline]
     fn check_sig(&mut self, sig: &Signature) {
         if sig.unsafety.is_some() {
             self.push("E-W2-UNSAFE", format!("unsafe fn `{}` is forbidden", sig.ident));
@@ -296,8 +295,15 @@ impl Rust0Visitor {
                 FnArg::Receiver(r) => {
                     if r.reference.is_some() {
                         8
-                    } else if let Some(self_ty) = self.current_self_ty.clone() {
-                        self.estimate_type_size(&self_ty, 0)
+                    } else if let Some(self_ty) = self.current_self_ty.as_ref() {
+                        estimate_type_size_inner(
+                            &self.type_defs,
+                            self.current_self_ty.as_ref(),
+                            &self.current_fn,
+                            &mut self.violations,
+                            self_ty,
+                            0,
+                        )
                     } else {
                         self.push(
                             "E-W2-UNKNOWN-TYPE-SIZE",
@@ -421,10 +427,10 @@ impl Rust0Visitor {
                 if let Expr::Path(ep) = func.as_ref() {
                     if let Some(last) = ep.path.segments.last() {
                         let ident = last.ident.to_string();
-                        callees.insert(ident.clone());
                         if ep.path.segments.len() >= 2 {
                             callees.insert(format!("impl::{ident}"));
                         }
+                        callees.insert(ident);
                     }
                 }
                 for a in args {
@@ -503,178 +509,55 @@ impl Rust0Visitor {
         }
     }
 
+    #[inline]
     fn estimate_type_size(&mut self, ty: &Type, depth: usize) -> usize {
-        if depth > MAX_TYPE_DEPTH {
-            self.push(
-                "E-W2-STACK-OVERFLOW",
-                "type nesting depth exceeds MAX_TYPE_DEPTH (possible recursive type)",
-            );
-            return CORE_M0_MAX_STACK_BYTES.saturating_add(1);
-        }
-        match ty {
-            Type::Path(tp) => {
-                if let Some(seg) = tp.path.segments.last() {
-                    let ident = seg.ident.to_string();
-                    match ident.as_str() {
-                        "Option" => first_generic_type(&seg.arguments)
-                            .map(|t| self.estimate_type_size(t, depth + 1).saturating_add(8))
-                            .unwrap_or(16),
-                        "Result" => {
-                            let (a, b) = two_generic_types(&seg.arguments);
-                            let sa = a.map(|t| self.estimate_type_size(t, depth + 1)).unwrap_or(8);
-                            let sb = b.map(|t| self.estimate_type_size(t, depth + 1)).unwrap_or(8);
-                            sa.max(sb).saturating_add(8)
-                        }
-                        _ => self.estimate_named_type(&ident, depth),
-                    }
-                } else {
-                    self.push(
-                        "E-W2-UNKNOWN-TYPE-SIZE",
-                        "empty type path has unknown stack size in Rust-0 (Wall 2 C-16 fail-closed)",
-                    );
-                    0
-                }
-            }
-            Type::Array(arr) => {
-                let elem = self.estimate_type_size(&arr.elem, depth + 1);
-                match parse_usize_const(&arr.len) {
-                    Some(n) => elem.saturating_mul(n),
-                    None => {
-                        self.push(
-                            "E-W2-STACK-OVERFLOW",
-                            "non-literal [T; N] array length cannot be statically bounded",
-                        );
-                        CORE_M0_MAX_STACK_BYTES.saturating_add(1)
-                    }
-                }
-            }
-            Type::Tuple(tup) => tup
-                .elems
-                .iter()
-                .fold(0usize, |acc, e| acc.saturating_add(align8(self.estimate_type_size(e, depth + 1)))),
-            Type::Reference(r) => match r.elem.as_ref() {
-                Type::Slice(_) => 16,
-                Type::Path(p) if p.path.is_ident("str") => 16,
-                _ => 8,
-            },
-            Type::Never(_) => 0,
-            Type::Ptr(_) => 8,
-            Type::Group(g) => self.estimate_type_size(&g.elem, depth + 1),
-            Type::Paren(p) => self.estimate_type_size(&p.elem, depth + 1),
-            _ => {
-                self.push(
-                    "E-W2-UNKNOWN-TYPE-SIZE",
-                    "unrecognized Rust type form has unknown stack size in Rust-0 (Wall 2 C-16 fail-closed)",
-                );
-                0
-            }
-        }
+        estimate_type_size_inner(
+            &self.type_defs,
+            self.current_self_ty.as_ref(),
+            &self.current_fn,
+            &mut self.violations,
+            ty,
+            depth,
+        )
     }
 
+    #[inline]
     fn estimate_named_type(&mut self, ident: &str, depth: usize) -> usize {
-        match ident {
-            "bool" | "u8" | "i8" | "NonZeroU8" | "NonZeroI8" | "Ordering" => 1,
-            "u16" | "i16" | "NonZeroU16" | "NonZeroI16" => 2,
-            "u32" | "i32" | "f32" | "char" | "NonZeroU32" | "NonZeroI32" => 4,
-            "u64" | "i64" | "f64" | "usize" | "isize" | "NonZeroU64" | "NonZeroI64"
-            | "NonZeroUsize" | "NonZeroIsize" | "Box" => 8,
-            "u128" | "i128" | "NonZeroU128" | "NonZeroI128" => 16,
-            "String" | "Vec" | "BTreeMap" | "BTreeSet" => 24,
-            "PhantomData" => 0,
-            "Self" => {
-                if let Some(self_ty) = self.current_self_ty.clone() {
-                    self.estimate_type_size(&self_ty, depth + 1)
-                } else {
-                    self.push(
-                        "E-W2-UNKNOWN-TYPE-SIZE",
-                        "`Self` outside impl context has unknown stack size (Wall 2 C-16 fail-closed)",
-                    );
-                    0
-                }
-            }
-            other => match self.type_defs.get(other).cloned() {
-                Some(TypeDef::Struct(fields)) => fields
-                    .iter()
-                    .fold(0usize, |acc, f| acc.saturating_add(align8(self.estimate_type_size(f, depth + 1)))),
-                Some(TypeDef::Enum(variants)) => {
-                    let max_v = variants
-                        .iter()
-                        .map(|v| {
-                            v.iter().fold(0usize, |acc, f| {
-                                acc.saturating_add(align8(self.estimate_type_size(f, depth + 1)))
-                            })
-                        })
-                        .max()
-                        .unwrap_or(0);
-                    8usize.saturating_add(max_v)
-                }
-                Some(TypeDef::Alias(aliased)) => self.estimate_type_size(&aliased, depth + 1),
-                None => {
-                    self.push(
-                        "E-W2-UNKNOWN-TYPE-SIZE",
-                        format!(
-                            "unknown external type `{other}` has unprovable stack size in Rust-0 (Wall 2 C-16 fail-closed)"
-                        ),
-                    );
-                    0
-                }
-            },
-        }
+        estimate_named_type_inner(
+            &self.type_defs,
+            self.current_self_ty.as_ref(),
+            &self.current_fn,
+            &mut self.violations,
+            ident,
+            depth,
+        )
     }
 
     fn check_call_chain_bounds(&mut self, limit: usize) -> usize {
-        let mut memo: BTreeMap<String, usize> = BTreeMap::new();
-        let mut visiting: BTreeSet<String> = BTreeSet::new();
-        let fn_names: Vec<String> = self.fn_local_frames.keys().cloned().collect();
+        let mut memo: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut visiting: BTreeSet<&str> = BTreeSet::new();
         let mut global_max = 0usize;
 
-        for name in fn_names {
-            let depth = self.dfs_stack(&name, &mut visiting, &mut memo);
+        for name in self.fn_local_frames.keys() {
+            let depth = dfs_stack_inner(
+                name.as_str(),
+                &self.fn_local_frames,
+                &self.call_graph,
+                &mut self.violations,
+                &mut visiting,
+                &mut memo,
+            );
             if depth > limit {
-                let prev = std::mem::replace(&mut self.current_fn, name.clone());
-                self.push(
+                push_violation(
+                    &mut self.violations,
+                    name.as_str(),
                     "E-W2-STACK-OVERFLOW",
                     format!("transitive call-chain stack {depth} B exceeds core_m0 limit {limit} B"),
                 );
-                self.current_fn = prev;
             }
             global_max = global_max.max(depth);
         }
         global_max
-    }
-
-    fn dfs_stack(
-        &mut self,
-        node: &str,
-        visiting: &mut BTreeSet<String>,
-        memo: &mut BTreeMap<String, usize>,
-    ) -> usize {
-        if let Some(&cached) = memo.get(node) {
-            return cached;
-        }
-        if !visiting.insert(node.to_owned()) {
-            let prev = std::mem::replace(&mut self.current_fn, node.to_owned());
-            self.push(
-                "E-W2-RECURSION",
-                format!("recursive call cycle detected involving `{node}` (unbounded stack)"),
-            );
-            self.current_fn = prev;
-            return CORE_M0_MAX_STACK_BYTES.saturating_add(1);
-        }
-
-        let own = self.fn_local_frames.get(node).copied().unwrap_or(0);
-        let callees = self.call_graph.get(node).cloned().unwrap_or_default();
-        let mut max_child = 0usize;
-        for callee in callees {
-            if self.fn_local_frames.contains_key(&callee) {
-                let c = self.dfs_stack(&callee, visiting, memo);
-                max_child = max_child.max(c);
-            }
-        }
-        visiting.remove(node);
-        let total = own.saturating_add(max_child);
-        memo.insert(node.to_owned(), total);
-        total
     }
 }
 
@@ -748,11 +631,10 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
 
     fn visit_attribute(&mut self, i: &'ast Attribute) {
         if let Some(first) = i.path().segments.first() {
-            let name = first.ident.to_string();
-            if FORBIDDEN_ATTRS.contains(&name.as_str()) {
+            if FORBIDDEN_ATTRS.iter().any(|&a| first.ident == a) {
                 self.push(
                     "E-W2-UNSAFE",
-                    format!("forbidden attribute `#[{name}(...)]` in Rust-0"),
+                    format!("forbidden attribute `#[{}(...)]` in Rust-0", first.ident),
                 );
             }
         }
@@ -768,13 +650,18 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
     }
 
     fn visit_macro(&mut self, i: &'ast Macro) {
-        let name = i
+        let is_allowed = i
             .path
             .segments
             .last()
-            .map(|s| s.ident.to_string())
-            .unwrap_or_default();
-        if !ALLOWED_MACROS.contains(&name.as_str()) {
+            .is_some_and(|s| ALLOWED_MACROS.iter().any(|&m| s.ident == m));
+        if !is_allowed {
+            let name = i
+                .path
+                .segments
+                .last()
+                .map(|s| s.ident.to_string())
+                .unwrap_or_default();
             self.push(
                 "E-W2-MACRO",
                 format!("macro invocation `{name}!` is not in Rust-0 whitelist"),
@@ -798,11 +685,13 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
 
     fn visit_path(&mut self, i: &'ast Path) {
         for seg in &i.segments {
-            let ident = seg.ident.to_string();
-            if FORBIDDEN_COLLECTIONS.contains(&ident.as_str()) {
+            if FORBIDDEN_COLLECTIONS.iter().any(|&c| seg.ident == c) {
                 self.push(
                     "E-W2-HASH-COLL",
-                    format!("non-deterministic collection `{ident}` is forbidden in Rust-0"),
+                    format!(
+                        "non-deterministic collection `{}` is forbidden in Rust-0",
+                        seg.ident
+                    ),
                 );
             }
         }
@@ -810,17 +699,21 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
     }
 
     fn visit_use_name(&mut self, i: &'ast UseName) {
-        let ident = i.ident.to_string();
-        if FORBIDDEN_COLLECTIONS.contains(&ident.as_str()) {
-            self.push("E-W2-HASH-COLL", format!("importing `{ident}` is forbidden in Rust-0"));
+        if FORBIDDEN_COLLECTIONS.iter().any(|&c| i.ident == c) {
+            self.push(
+                "E-W2-HASH-COLL",
+                format!("importing `{}` is forbidden in Rust-0", i.ident),
+            );
         }
         visit::visit_use_name(self, i);
     }
 
     fn visit_use_rename(&mut self, i: &'ast UseRename) {
-        let ident = i.ident.to_string();
-        if FORBIDDEN_COLLECTIONS.contains(&ident.as_str()) {
-            self.push("E-W2-HASH-COLL", format!("importing `{ident}` is forbidden in Rust-0"));
+        if FORBIDDEN_COLLECTIONS.iter().any(|&c| i.ident == c) {
+            self.push(
+                "E-W2-HASH-COLL",
+                format!("importing `{}` is forbidden in Rust-0", i.ident),
+            );
         }
         visit::visit_use_rename(self, i);
     }
@@ -858,19 +751,19 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
                     self.verified_index_calls = self.verified_index_calls.saturating_add(1);
                 }
             } else if let Some(last) = ep.path.segments.last() {
-                let fn_name = last.ident.to_string();
-                if fn_name == "verified_index" {
+                if last.ident == "verified_index" {
                     self.push(
                         "E-W2-INDEX",
                         format!(
                             "unqualified or non-`core_m0` call to `verified_index` is forbidden; only `{CERTIFIED_INDEX_PRIMITIVE}` is certified in Wall 2 (C-17)"
                         ),
                     );
-                } else if matches!(fn_name.as_str(), "get_unchecked" | "get_unchecked_mut") {
+                } else if last.ident == "get_unchecked" || last.ident == "get_unchecked_mut" {
                     self.push(
                         "E-W2-INDEX",
                         format!(
-                            "unchecked indexing call `{fn_name}` is forbidden in Rust-0; use `{CERTIFIED_INDEX_PRIMITIVE}` (Wall 2 C-17)"
+                            "unchecked indexing call `{}` is forbidden in Rust-0; use `{CERTIFIED_INDEX_PRIMITIVE}` (Wall 2 C-17)",
+                            last.ident
                         ),
                     );
                 }
@@ -881,28 +774,45 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
 
     fn visit_expr_path(&mut self, i: &'ast syn::ExprPath) {
         if self.forbid_heap_alloc {
-            let segs: Vec<String> = i.path.segments.iter().map(|s| s.ident.to_string()).collect();
-            if let (Some(owner), Some(func)) = (
-                segs.len()
-                    .checked_sub(2)
-                    .and_then(|idx| segs.get(idx))
-                    .map(String::as_str),
-                segs.last().map(String::as_str),
-            ) {
-                if matches!(
-                    (owner, func),
-                    ("Vec", "new" | "with_capacity" | "from" | "default")
-                        | ("Box", "new" | "default" | "from")
-                        | ("BTreeMap", "new" | "default" | "from")
-                        | ("BTreeSet", "new" | "default" | "from")
-                        | ("String", "from" | "new" | "with_capacity" | "default")
-                        | ("ToString", "to_string")
-                        | ("ToOwned", "to_owned")
+            let len = i.path.segments.len();
+            if len >= 2 {
+                if let (Some(owner_seg), Some(func_seg)) = (
+                    i.path.segments.iter().nth(len - 2),
+                    i.path.segments.last(),
                 ) {
-                    self.push(
-                        "E-W2-HEAP-ALLOC",
-                        format!("heap-allocating call `{owner}::{func}` is forbidden in core_m0"),
-                    );
+                    let is_heap = (owner_seg.ident == "Vec"
+                        && (func_seg.ident == "new"
+                            || func_seg.ident == "with_capacity"
+                            || func_seg.ident == "from"
+                            || func_seg.ident == "default"))
+                        || (owner_seg.ident == "Box"
+                            && (func_seg.ident == "new"
+                                || func_seg.ident == "default"
+                                || func_seg.ident == "from"))
+                        || (owner_seg.ident == "BTreeMap"
+                            && (func_seg.ident == "new"
+                                || func_seg.ident == "default"
+                                || func_seg.ident == "from"))
+                        || (owner_seg.ident == "BTreeSet"
+                            && (func_seg.ident == "new"
+                                || func_seg.ident == "default"
+                                || func_seg.ident == "from"))
+                        || (owner_seg.ident == "String"
+                            && (func_seg.ident == "from"
+                                || func_seg.ident == "new"
+                                || func_seg.ident == "with_capacity"
+                                || func_seg.ident == "default"))
+                        || (owner_seg.ident == "ToString" && func_seg.ident == "to_string")
+                        || (owner_seg.ident == "ToOwned" && func_seg.ident == "to_owned");
+                    if is_heap {
+                        self.push(
+                            "E-W2-HEAP-ALLOC",
+                            format!(
+                                "heap-allocating call `{}::{}` is forbidden in core_m0",
+                                owner_seg.ident, func_seg.ident
+                            ),
+                        );
+                    }
                 }
             }
         }
@@ -910,20 +820,16 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
     }
 
     fn visit_expr_method_call(&mut self, i: &'ast ExprMethodCall) {
-        if self.forbid_heap_alloc {
-            let m = i.method.to_string();
-            if matches!(m.as_str(), "to_string" | "to_owned") {
-                self.push(
-                    "E-W2-HEAP-ALLOC",
-                    format!("heap-allocating method `.{m}()` is forbidden in core_m0"),
-                );
-            }
+        if self.forbid_heap_alloc && (i.method == "to_string" || i.method == "to_owned") {
+            self.push(
+                "E-W2-HEAP-ALLOC",
+                format!("heap-allocating method `.{}()` is forbidden in core_m0", i.method),
+            );
         }
-        let method = i.method.to_string();
-        if FORBIDDEN_METHODS.contains(&method.as_str()) {
+        if FORBIDDEN_METHODS.iter().any(|&m| i.method == m) {
             self.push(
                 "E-W2-PANIC-CALL",
-                format!("potentially panicking method `.{method}()` is forbidden in Rust-0"),
+                format!("potentially panicking method `.{}()` is forbidden in Rust-0", i.method),
             );
         }
         visit::visit_expr_method_call(self, i);
@@ -956,6 +862,304 @@ impl<'ast> Visit<'ast> for Rust0Visitor {
     }
 }
 
+#[inline]
+fn push_violation(
+    violations: &mut Vec<AstViolation>,
+    context: &str,
+    code: &'static str,
+    detail: impl Into<String>,
+) {
+    violations.push(AstViolation {
+        code,
+        context: context.to_owned(),
+        detail: detail.into(),
+    });
+}
+
+fn estimate_type_size_inner(
+    type_defs: &BTreeMap<String, TypeDef>,
+    current_self_ty: Option<&Type>,
+    current_fn: &str,
+    violations: &mut Vec<AstViolation>,
+    ty: &Type,
+    depth: usize,
+) -> usize {
+    if depth > MAX_TYPE_DEPTH {
+        push_violation(
+            violations,
+            current_fn,
+            "E-W2-STACK-OVERFLOW",
+            "type nesting depth exceeds MAX_TYPE_DEPTH (possible recursive type)",
+        );
+        return CORE_M0_MAX_STACK_BYTES.saturating_add(1);
+    }
+    match ty {
+        Type::Path(tp) => {
+            if let Some(seg) = tp.path.segments.last() {
+                if seg.ident == "Option" {
+                    first_generic_type(&seg.arguments)
+                        .map(|t| {
+                            estimate_type_size_inner(
+                                type_defs,
+                                current_self_ty,
+                                current_fn,
+                                violations,
+                                t,
+                                depth + 1,
+                            )
+                            .saturating_add(8)
+                        })
+                        .unwrap_or(16)
+                } else if seg.ident == "Result" {
+                    let (a, b) = two_generic_types(&seg.arguments);
+                    let sa = a
+                        .map(|t| {
+                            estimate_type_size_inner(
+                                type_defs,
+                                current_self_ty,
+                                current_fn,
+                                violations,
+                                t,
+                                depth + 1,
+                            )
+                        })
+                        .unwrap_or(8);
+                    let sb = b
+                        .map(|t| {
+                            estimate_type_size_inner(
+                                type_defs,
+                                current_self_ty,
+                                current_fn,
+                                violations,
+                                t,
+                                depth + 1,
+                            )
+                        })
+                        .unwrap_or(8);
+                    sa.max(sb).saturating_add(8)
+                } else {
+                    let ident = seg.ident.to_string();
+                    estimate_named_type_inner(
+                        type_defs,
+                        current_self_ty,
+                        current_fn,
+                        violations,
+                        &ident,
+                        depth,
+                    )
+                }
+            } else {
+                push_violation(
+                    violations,
+                    current_fn,
+                    "E-W2-UNKNOWN-TYPE-SIZE",
+                    "empty type path has unknown stack size in Rust-0 (Wall 2 C-16 fail-closed)",
+                );
+                0
+            }
+        }
+        Type::Array(arr) => {
+            let elem = estimate_type_size_inner(
+                type_defs,
+                current_self_ty,
+                current_fn,
+                violations,
+                &arr.elem,
+                depth + 1,
+            );
+            match parse_usize_const(&arr.len) {
+                Some(n) => elem.saturating_mul(n),
+                None => {
+                    push_violation(
+                        violations,
+                        current_fn,
+                        "E-W2-STACK-OVERFLOW",
+                        "non-literal [T; N] array length cannot be statically bounded",
+                    );
+                    CORE_M0_MAX_STACK_BYTES.saturating_add(1)
+                }
+            }
+        }
+        Type::Tuple(tup) => tup.elems.iter().fold(0usize, |acc, e| {
+            acc.saturating_add(align8(estimate_type_size_inner(
+                type_defs,
+                current_self_ty,
+                current_fn,
+                violations,
+                e,
+                depth + 1,
+            )))
+        }),
+        Type::Reference(r) => match r.elem.as_ref() {
+            Type::Slice(_) => 16,
+            Type::Path(p) if p.path.is_ident("str") => 16,
+            _ => 8,
+        },
+        Type::Never(_) => 0,
+        Type::Ptr(_) => 8,
+        Type::Group(g) => estimate_type_size_inner(
+            type_defs,
+            current_self_ty,
+            current_fn,
+            violations,
+            &g.elem,
+            depth + 1,
+        ),
+        Type::Paren(p) => estimate_type_size_inner(
+            type_defs,
+            current_self_ty,
+            current_fn,
+            violations,
+            &p.elem,
+            depth + 1,
+        ),
+        _ => {
+            push_violation(
+                violations,
+                current_fn,
+                "E-W2-UNKNOWN-TYPE-SIZE",
+                "unrecognized Rust type form has unknown stack size in Rust-0 (Wall 2 C-16 fail-closed)",
+            );
+            0
+        }
+    }
+}
+
+fn estimate_named_type_inner(
+    type_defs: &BTreeMap<String, TypeDef>,
+    current_self_ty: Option<&Type>,
+    current_fn: &str,
+    violations: &mut Vec<AstViolation>,
+    ident: &str,
+    depth: usize,
+) -> usize {
+    match ident {
+        "bool" | "u8" | "i8" | "NonZeroU8" | "NonZeroI8" | "Ordering" => 1,
+        "u16" | "i16" | "NonZeroU16" | "NonZeroI16" => 2,
+        "u32" | "i32" | "f32" | "char" | "NonZeroU32" | "NonZeroI32" => 4,
+        "u64" | "i64" | "f64" | "usize" | "isize" | "NonZeroU64" | "NonZeroI64"
+        | "NonZeroUsize" | "NonZeroIsize" | "Box" => 8,
+        "u128" | "i128" | "NonZeroU128" | "NonZeroI128" => 16,
+        "String" | "Vec" | "BTreeMap" | "BTreeSet" => 24,
+        "PhantomData" => 0,
+        "Self" => {
+            if let Some(self_ty) = current_self_ty {
+                estimate_type_size_inner(
+                    type_defs,
+                    current_self_ty,
+                    current_fn,
+                    violations,
+                    self_ty,
+                    depth + 1,
+                )
+            } else {
+                push_violation(
+                    violations,
+                    current_fn,
+                    "E-W2-UNKNOWN-TYPE-SIZE",
+                    "`Self` outside impl context has unknown stack size (Wall 2 C-16 fail-closed)",
+                );
+                0
+            }
+        }
+        other => match type_defs.get(other) {
+            Some(TypeDef::Struct(fields)) => fields.iter().fold(0usize, |acc, f| {
+                acc.saturating_add(align8(estimate_type_size_inner(
+                    type_defs,
+                    current_self_ty,
+                    current_fn,
+                    violations,
+                    f,
+                    depth + 1,
+                )))
+            }),
+            Some(TypeDef::Enum(variants)) => {
+                let max_v = variants
+                    .iter()
+                    .map(|v| {
+                        v.iter().fold(0usize, |acc, f| {
+                            acc.saturating_add(align8(estimate_type_size_inner(
+                                type_defs,
+                                current_self_ty,
+                                current_fn,
+                                violations,
+                                f,
+                                depth + 1,
+                            )))
+                        })
+                    })
+                    .max()
+                    .unwrap_or(0);
+                8usize.saturating_add(max_v)
+            }
+            Some(TypeDef::Alias(aliased)) => estimate_type_size_inner(
+                type_defs,
+                current_self_ty,
+                current_fn,
+                violations,
+                aliased,
+                depth + 1,
+            ),
+            None => {
+                push_violation(
+                    violations,
+                    current_fn,
+                    "E-W2-UNKNOWN-TYPE-SIZE",
+                    format!(
+                        "unknown external type `{other}` has unprovable stack size in Rust-0 (Wall 2 C-16 fail-closed)"
+                    ),
+                );
+                0
+            }
+        },
+    }
+}
+
+fn dfs_stack_inner<'a>(
+    node: &'a str,
+    fn_local_frames: &'a BTreeMap<String, usize>,
+    call_graph: &'a BTreeMap<String, BTreeSet<String>>,
+    violations: &mut Vec<AstViolation>,
+    visiting: &mut BTreeSet<&'a str>,
+    memo: &mut BTreeMap<&'a str, usize>,
+) -> usize {
+    if let Some(&cached) = memo.get(node) {
+        return cached;
+    }
+    if !visiting.insert(node) {
+        push_violation(
+            violations,
+            node,
+            "E-W2-RECURSION",
+            format!("recursive call cycle detected involving `{node}` (unbounded stack)"),
+        );
+        return CORE_M0_MAX_STACK_BYTES.saturating_add(1);
+    }
+
+    let own = fn_local_frames.get(node).copied().unwrap_or(0);
+    let mut max_child = 0usize;
+    if let Some(callees) = call_graph.get(node) {
+        for callee in callees {
+            if fn_local_frames.contains_key(callee.as_str()) {
+                let c = dfs_stack_inner(
+                    callee.as_str(),
+                    fn_local_frames,
+                    call_graph,
+                    violations,
+                    visiting,
+                    memo,
+                );
+                max_child = max_child.max(c);
+            }
+        }
+    }
+    visiting.remove(node);
+    let total = own.saturating_add(max_child);
+    memo.insert(node, total);
+    total
+}
+
+#[inline]
 fn is_int_literal_expr(expr: &Expr) -> bool {
     match expr {
         Expr::Lit(el) => matches!(el.lit, syn::Lit::Int(_)),
@@ -966,6 +1170,7 @@ fn is_int_literal_expr(expr: &Expr) -> bool {
     }
 }
 
+#[inline]
 fn is_bounded_literal_range(expr: &Expr) -> bool {
     match expr {
         Expr::Paren(p) => is_bounded_literal_range(&p.expr),
@@ -978,15 +1183,24 @@ fn is_bounded_literal_range(expr: &Expr) -> bool {
     }
 }
 
+#[inline]
 fn is_certified_verified_index_path(path: &Path) -> bool {
-    let segs: Vec<String> = path.segments.iter().map(|s| s.ident.to_string()).collect();
-    matches!(
-        segs.as_slice(),
-        [module, func] if module == "core_m0" && func == "verified_index"
-    ) || matches!(
-        segs.as_slice(),
-        [root, module, func] if root == "crate" && module == "core_m0" && func == "verified_index"
-    )
+    let mut iter = path.segments.iter();
+    match path.segments.len() {
+        2 => matches!(
+            (iter.next(), iter.next()),
+            (Some(module), Some(func))
+                if module.ident == "core_m0" && func.ident == "verified_index"
+        ),
+        3 => matches!(
+            (iter.next(), iter.next(), iter.next()),
+            (Some(root), Some(module), Some(func))
+                if root.ident == "crate"
+                    && module.ident == "core_m0"
+                    && func.ident == "verified_index"
+        ),
+        _ => false,
+    }
 }
 
 fn extract_field_types(fields: &Fields) -> Vec<Type> {
@@ -997,6 +1211,7 @@ fn extract_field_types(fields: &Fields) -> Vec<Type> {
     }
 }
 
+#[inline]
 fn first_generic_type(args: &syn::PathArguments) -> Option<&Type> {
     if let syn::PathArguments::AngleBracketed(ab) = args {
         for arg in &ab.args {
@@ -1008,6 +1223,7 @@ fn first_generic_type(args: &syn::PathArguments) -> Option<&Type> {
     None
 }
 
+#[inline]
 fn two_generic_types(args: &syn::PathArguments) -> (Option<&Type>, Option<&Type>) {
     let mut first = None;
     let mut second = None;
@@ -1026,6 +1242,7 @@ fn two_generic_types(args: &syn::PathArguments) -> (Option<&Type>, Option<&Type>
     (first, second)
 }
 
+#[inline]
 fn parse_usize_const(expr: &Expr) -> Option<usize> {
     if let Expr::Lit(el) = expr {
         if let syn::Lit::Int(li) = &el.lit {
@@ -1035,6 +1252,7 @@ fn parse_usize_const(expr: &Expr) -> Option<usize> {
     None
 }
 
+#[inline]
 const fn align8(sz: usize) -> usize {
     if sz == 0 {
         0

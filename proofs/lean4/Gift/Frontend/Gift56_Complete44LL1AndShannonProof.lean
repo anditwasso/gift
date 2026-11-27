@@ -152,6 +152,49 @@ theorem disjointBool_sound {α : Type} [DecidableEq α]
       | head => exact memBool_false_imp_not_mem x ys hmb
       | tail _ htail => exact ih h z htail
 
+/-- Soundness and completeness of the computable membership test `memBool`. -/
+theorem memBool_true_iff {α : Type} [DecidableEq α] (x : α) (ys : List α) :
+    memBool x ys = true ↔ x ∈ ys := by
+  induction ys with
+  | nil =>
+    constructor
+    · intro h; cases h
+    · intro h; cases h
+  | cons y rest ih =>
+    constructor
+    · intro h
+      unfold memBool at h
+      by_cases hxy : x = y
+      · subst hxy
+        exact List.Mem.head rest
+      · rw [if_neg hxy] at h
+        exact List.Mem.tail y (ih.mp h)
+    · intro h
+      unfold memBool
+      by_cases hxy : x = y
+      · rw [if_pos hxy]
+      · rw [if_neg hxy]
+        cases h with
+        | head => exact absurd rfl hxy
+        | tail _ htail => exact ih.mpr htail
+
+/-- Completeness of `disjointBool`: any disjoint pair of lists evaluates to `true`. -/
+theorem disjointBool_complete {α : Type} [DecidableEq α]
+    (xs ys : List α) (h : DisjointList xs ys) : disjointBool xs ys = true := by
+  induction xs with
+  | nil =>
+    rfl
+  | cons x rest ih =>
+    unfold disjointBool
+    cases hmb : memBool x ys with
+    | true =>
+      have hMem : x ∈ ys := (memBool_true_iff x ys).mp hmb
+      exact absurd hMem (h x (List.Mem.head rest))
+    | false =>
+      apply ih
+      intro z hz
+      exact h z (List.Mem.tail x hz)
+
 /-- Pairwise LL(1) disjointness of all 6 top-level item FIRST sets (30 off-diagonal pairs). -/
 theorem firstItem_pairwise_disjoint (a b : TopItem) (hab : a ≠ b) :
     DisjointList (firstItem a) (firstItem b) := by
@@ -272,6 +315,103 @@ theorem firstStmt_unique_owner (a b : StmtForm) (t : Tok)
   rw [h1] at h2
   injection h2
 
+/-- Completeness of `dispatchItem`: if the table selects item `a`, then `t ∈ firstItem a`. -/
+theorem dispatchItem_complete (t : Tok) (a : TopItem)
+    (h : dispatchItem t = some a) :
+    t ∈ firstItem a := by
+  cases t <;>
+    simp [dispatchItem] at h <;>
+    subst h <;>
+    simp [firstItem]
+
+/-- Exact LL(1) characterization for top-level item predictive dispatch. -/
+theorem dispatchItem_iff (t : Tok) (a : TopItem) :
+    dispatchItem t = some a ↔ t ∈ firstItem a := by
+  constructor
+  · exact dispatchItem_complete t a
+  · exact dispatchItem_sound a t
+
+/-- Completeness of `dispatchStmt`: if the table selects statement `s`, then `t ∈ firstStmt s`. -/
+theorem dispatchStmt_complete (t : Tok) (s : StmtForm)
+    (h : dispatchStmt t = some s) :
+    t ∈ firstStmt s := by
+  cases t <;>
+    simp [dispatchStmt] at h <;>
+    subst h <;>
+    simp [firstStmt]
+
+/-- Exact LL(1) characterization for statement predictive dispatch. -/
+theorem dispatchStmt_iff (t : Tok) (s : StmtForm) :
+    dispatchStmt t = some s ↔ t ∈ firstStmt s := by
+  constructor
+  · exact dispatchStmt_complete t s
+  · exact dispatchStmt_sound s t
+
+/-- Mutual exclusion between top-level and statement LL(1) dispatch tables:
+    no token can simultaneously dispatch to both a `TopItem` and a `StmtForm`. -/
+theorem dispatchItem_dispatchStmt_exclusive (t : Tok) (a : TopItem) (s : StmtForm)
+    (hi : dispatchItem t = some a) (hs : dispatchStmt t = some s) : False := by
+  have hta : t ∈ firstItem a := dispatchItem_complete t a hi
+  have hts : t ∈ firstStmt s := dispatchStmt_complete t s hs
+  have hDisj : DisjointList (firstItem a) (firstStmt s) := firstItem_firstStmt_disjoint a s
+  exact hDisj t hta hts
+
+/-- Non-starter tokens (`tokEof`, `tokDotDot`) are rejected by both LL(1) dispatchers
+    and belong to no `firstItem` or `firstStmt` set. -/
+theorem unowned_delimiter_tokens_rejected :
+    (∀ a : TopItem, Tok.tokEof ∉ firstItem a ∧ Tok.tokDotDot ∉ firstItem a) ∧
+    (∀ s : StmtForm, Tok.tokEof ∉ firstStmt s ∧ Tok.tokDotDot ∉ firstStmt s) := by
+  constructor
+  · intro a
+    constructor
+    · intro h
+      have hd := dispatchItem_sound a .tokEof h
+      cases hd
+    · intro h
+      have hd := dispatchItem_sound a .tokDotDot h
+      cases hd
+  · intro s
+    constructor
+    · intro h
+      have hd := dispatchStmt_sound s .tokEof h
+      cases hd
+    · intro h
+      have hd := dispatchStmt_sound s .tokDotDot h
+      cases hd
+
+/-- Unified LL(1) single-token lookahead classifier over an arbitrary token stream. -/
+def classifyHead : List Tok → Option (Sum TopItem StmtForm)
+  | [] => none
+  | t :: _ =>
+    match dispatchItem t with
+    | some a => some (Sum.inl a)
+    | none =>
+      match dispatchStmt t with
+      | some s => some (Sum.inr s)
+      | none => none
+
+/-- Lookahead sufficiency (`k = 1`) for top-level items: any stream starting with
+    `t ∈ firstItem a` deterministically classifies as `Sum.inl a`, independent of `rest`. -/
+theorem classifyHead_item_suffix_independent (a : TopItem) (t : Tok) (rest : List Tok)
+    (ht : t ∈ firstItem a) :
+    classifyHead (t :: rest) = some (Sum.inl a) := by
+  have hd : dispatchItem t = some a := dispatchItem_sound a t ht
+  unfold classifyHead
+  rw [hd]
+
+/-- Lookahead sufficiency (`k = 1`) for statements: any stream starting with
+    `t ∈ firstStmt s` deterministically classifies as `Sum.inr s`, independent of `rest`. -/
+theorem classifyHead_stmt_suffix_independent (s : StmtForm) (t : Tok) (rest : List Tok)
+    (ht : t ∈ firstStmt s) :
+    classifyHead (t :: rest) = some (Sum.inr s) := by
+  have hds : dispatchStmt t = some s := dispatchStmt_sound s t ht
+  have hdi : dispatchItem t = none := by
+    cases h : dispatchItem t with
+    | none => rfl
+    | some a => exact absurd h (fun hEq => dispatchItem_dispatchStmt_exclusive t a s hEq hds)
+  unfold classifyHead
+  rw [hdi, hds]
+
 /-! ## 2. `G-05`: 6 Orthogonal Intent Slots Reference Calculus Encoding -/
 
 inductive IntentSlot where
@@ -291,6 +431,25 @@ theorem six_intent_slots_complete : slotBasis.length = 6 := rfl
 theorem removing_any_slot_strictly_reduces_basis (s : IntentSlot) :
     (slotBasis.filter (fun x => x != s)).length = 5 := by
   cases s <;> decide
+
+/-- `slotBasis` covers every orthogonal `IntentSlot` and has exact cardinality 6. -/
+theorem slotBasis_complete_and_six :
+    (∀ s : IntentSlot, s ∈ slotBasis) ∧ slotBasis.length = 6 := by
+  constructor
+  · intro s
+    cases s <;> simp [slotBasis]
+  · exact six_intent_slots_complete
+
+/-- Removing any `IntentSlot` strictly reduces the basis size and excludes that slot. -/
+theorem removing_slot_excludes_and_shrinks (s : IntentSlot) :
+    (slotBasis.filter (fun x => x != s)).length < slotBasis.length ∧
+    s ∉ slotBasis.filter (fun x => x != s) := by
+  constructor
+  · rw [removing_any_slot_strictly_reduces_basis s, six_intent_slots_complete]
+    omega
+  · intro hMem
+    have hCond := (List.mem_filter.mp hMem).2
+    cases s <;> simp at hCond
 
 /-! ## 3. `G-06`: Shannon Source-Channel Parity Minimality -/
 
@@ -313,5 +472,69 @@ theorem error_correcting_parity_marker_retained :
 theorem irreducible_intent_marker_retained (det : Bool) :
     shouldKeepMarker ⟨false, det⟩ = true := by
   cases det <;> decide
+
+/-- Exact logical characterization of retained syntax markers under Shannon parity minimality. -/
+theorem shouldKeepMarker_true_iff (m : SyntaxMarker) :
+    shouldKeepMarker m = true ↔
+      (m.hasZeroConditionalEntropy = false ∨ m.hasErrorDetectionPower = true) := by
+  cases m with
+  | mk z d =>
+    cases z <;> cases d <;> simp [shouldKeepMarker]
+
+/-- Exact logical characterization of eliminated mechanical syntax markers. -/
+theorem shouldKeepMarker_false_iff (m : SyntaxMarker) :
+    shouldKeepMarker m = false ↔
+      (m.hasZeroConditionalEntropy = true ∧ m.hasErrorDetectionPower = false) := by
+  cases m with
+  | mk z d =>
+    cases z <;> cases d <;> simp [shouldKeepMarker]
+
+/-- Filtering a list never increases its length. -/
+theorem filter_length_le {α : Type} (p : α → Bool) (xs : List α) :
+    (xs.filter p).length ≤ xs.length := by
+  induction xs with
+  | nil =>
+    simp [List.filter]
+  | cons x rest ih =>
+    cases hx : p x with
+    | true =>
+      simp [List.filter, hx]
+      omega
+    | false =>
+      simp [List.filter, hx]
+      omega
+
+/-- Inductive grammar pruning soundness: filtering any marker list by `shouldKeepMarker`
+    retains every irreducible-intent or error-detecting marker and eliminates all
+    zero-entropy zero-detection mechanical markers. -/
+theorem parity_filter_sound (ms : List SyntaxMarker) (m : SyntaxMarker) :
+    m ∈ ms.filter shouldKeepMarker ↔
+      m ∈ ms ∧ (m.hasZeroConditionalEntropy = false ∨ m.hasErrorDetectionPower = true) := by
+  rw [List.mem_filter, shouldKeepMarker_true_iff]
+
+/-- Inductive length reduction: Shannon parity pruning strictly reduces marker count
+    whenever at least one zero-entropy zero-detection mechanical marker is present. -/
+theorem parity_filter_strictly_shrinks_on_mechanical (ms : List SyntaxMarker)
+    (hMech : SyntaxMarker.mk true false ∈ ms) :
+    (ms.filter shouldKeepMarker).length < ms.length := by
+  induction ms with
+  | nil =>
+    cases hMech
+  | cons x xs ih =>
+    have hLe : (xs.filter shouldKeepMarker).length ≤ xs.length :=
+      filter_length_le shouldKeepMarker xs
+    cases hMech with
+    | head =>
+      simp [List.filter, shouldKeepMarker]
+      omega
+    | tail _ hTail =>
+      have hStrict := ih hTail
+      cases hx : shouldKeepMarker x with
+      | true =>
+        simp [List.filter, hx]
+        omega
+      | false =>
+        simp [List.filter, hx]
+        omega
 
 end Gift56_Complete44LL1AndShannonProof

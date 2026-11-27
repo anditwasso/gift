@@ -221,6 +221,87 @@ theorem ffiCallValidated_traps_panic {α : Type u} {ε : Type v}
     (pred : α → Bool) (onReject : ε) (msg : String) :
     ffiCallValidated pred onReject (HostOutcome.hostPanic (α := α) msg) = GiftOutcome.halt msg := rfl
 
+/-- Monadic associativity of `GiftOutcome.bind` across all 4 outcome lattice branches. -/
+theorem GiftOutcome.bind_assoc {α : Type u} {β : Type w} {γ : Type z} {ε : Type v}
+    (x : GiftOutcome α ε) (f : α → GiftOutcome β ε) (g : β → GiftOutcome γ ε) :
+    (x.bind f).bind g = x.bind (fun a => (f a).bind g) := by
+  cases x with
+  | ok a => rfl
+  | fail e => rfl
+  | cancel => rfl
+  | halt msg => rfl
+
+/-- Right identity of `GiftOutcome.bind`: binding with `GiftOutcome.ok` is a no-op. -/
+theorem GiftOutcome.bind_ok_right {α : Type u} {ε : Type v} (x : GiftOutcome α ε) :
+    x.bind GiftOutcome.ok = x := by
+  cases x with
+  | ok a => rfl
+  | fail e => rfl
+  | cancel => rfl
+  | halt msg => rfl
+
+/-- Severity monotonicity: `GiftOutcome.bind` can never decrease the outcome severity
+    in the 4-way lattice (`ok < fail < cancel < halt`). -/
+theorem GiftOutcome.bind_severity_monotone {α : Type u} {β : Type w} {ε : Type v}
+    (x : GiftOutcome α ε) (f : α → GiftOutcome β ε) :
+    x.severity ≤ (x.bind f).severity := by
+  cases x with
+  | ok a =>
+    cases f a <;> simp [GiftOutcome.bind, GiftOutcome.severity]
+  | fail e =>
+    simp [GiftOutcome.bind, GiftOutcome.severity]
+  | cancel =>
+    simp [GiftOutcome.bind, GiftOutcome.severity]
+  | halt msg =>
+    simp [GiftOutcome.bind, GiftOutcome.severity]
+
+/-- Halt absorption in predicate form: any halted outcome remains halted after `bind`. -/
+theorem GiftOutcome.bind_preserves_halt {α : Type u} {β : Type w} {ε : Type v}
+    (x : GiftOutcome α ε) (f : α → GiftOutcome β ε)
+    (hHalt : x.isHalt = true) :
+    (x.bind f).isHalt = true := by
+  cases x with
+  | ok _ => simp [GiftOutcome.isHalt] at hHalt
+  | fail _ => simp [GiftOutcome.isHalt] at hHalt
+  | cancel => simp [GiftOutcome.isHalt] at hHalt
+  | halt _ => rfl
+
+/-- End-to-end completeness: a normal host return satisfying `pred` exits `ffiCallValidated`
+    as `GiftOutcome.ok (Verified.mk v)`. -/
+theorem ffiCallValidated_complete {α : Type u} {ε : Type v}
+    (pred : α → Bool) (onReject : ε) (v : α) (hPred : pred v = true) :
+    ffiCallValidated pred onReject (HostOutcome.ok v) = GiftOutcome.ok (Verified.mk v) := by
+  unfold ffiCallValidated ffiFirewall GiftOutcome.bind validateOutcome
+  rw [validate_complete pred (Untrusted.mk v) hPred]
+
+/-- End-to-end rejection soundness: a normal host return failing `pred` is turned into
+    a typed domain failure `GiftOutcome.fail onReject` and never produces `Verified`. -/
+theorem ffiCallValidated_rejects_invalid {α : Type u} {ε : Type v}
+    (pred : α → Bool) (onReject : ε) (v : α) (hPred : pred v = false) :
+    ffiCallValidated pred onReject (HostOutcome.ok v) = GiftOutcome.fail onReject := by
+  unfold ffiCallValidated ffiFirewall GiftOutcome.bind validateOutcome
+  rw [validate_rejects_invalid pred (Untrusted.mk v) hPred]
+
+/-- Outcome classification: `ffiCallValidated` produces only `ok`, `fail`, or `halt`,
+    never `GiftOutcome.cancel`. -/
+theorem ffiCallValidated_never_cancel {α : Type u} {ε : Type v}
+    (pred : α → Bool) (onReject : ε) (h : HostOutcome α) :
+    ffiCallValidated pred onReject h ≠ GiftOutcome.cancel := by
+  cases h with
+  | hostPanic msg =>
+    intro hEq
+    cases hEq
+  | ok v =>
+    intro hEq
+    unfold ffiCallValidated ffiFirewall GiftOutcome.bind validateOutcome at hEq
+    cases hv : validate pred (Untrusted.mk v) with
+    | none =>
+      rw [hv] at hEq
+      cases hEq
+    | some w =>
+      rw [hv] at hEq
+      cases hEq
+
 -- ============================================================================
 -- Section 4: Linear FFI Ownership Handoff State Machine
 -- ============================================================================
@@ -369,6 +450,93 @@ theorem ffi_trace_zero_double_free :
 theorem handoff_reclaim_roundtrip :
     runTrace Owner.giftOwned [FfiAction.handoff, FfiAction.reclaim] = some Owner.giftOwned := rfl
 
+/-- Compositionality of multi-step ownership traces across list concatenation. -/
+theorem runTrace_append (s : Owner) (t₁ t₂ : List FfiAction) :
+    runTrace s (t₁ ++ t₂) =
+      match runTrace s t₁ with
+      | some s' => runTrace s' t₂
+      | none    => none := by
+  induction t₁ generalizing s with
+  | nil =>
+    rfl
+  | cons a rest ih =>
+    simp only [List.cons_append, runTrace]
+    cases hStep : stepOwner s a with
+    | none => rfl
+    | some sMid => exact ih sMid
+
+/-- Additivity of free-action counting across concatenated ownership traces. -/
+theorem countFrees_append (t₁ t₂ : List FfiAction) :
+    countFrees (t₁ ++ t₂) = countFrees t₁ + countFrees t₂ := by
+  induction t₁ with
+  | nil =>
+    simp [countFrees]
+  | cons a rest ih =>
+    simp only [List.cons_append, countFrees, ih]
+    omega
+
+/-- Any valid ownership trace containing at least one free action must terminate in
+    `Owner.freed`. -/
+theorem trace_with_free_ends_freed :
+    ∀ (trace : List FfiAction) (s s' : Owner),
+      runTrace s trace = some s' → countFrees trace ≥ 1 → s' = Owner.freed
+  | [], _, _, _, hCnt => by
+    simp [countFrees] at hCnt
+  | a :: rest, s, s', hRun, hCnt => by
+    simp only [runTrace] at hRun
+    cases hStep : stepOwner s a with
+    | none =>
+      simp [hStep] at hRun
+    | some sMid =>
+      simp [hStep] at hRun
+      cases hIsFree : a.isFree with
+      | false =>
+        have hRestCnt : countFrees rest ≥ 1 := by
+          simp [countFrees, hIsFree] at hCnt
+          exact hCnt
+        exact trace_with_free_ends_freed rest sMid s' hRun hRestCnt
+      | true =>
+        have hFreed := free_action_leads_to_freed s sMid a hIsFree hStep
+        subst hFreed
+        cases rest with
+        | nil =>
+          simp [runTrace] at hRun
+          exact hRun.symm
+        | cons b bs =>
+          have hImpossible := no_use_after_free b bs
+          rw [hImpossible] at hRun
+          cases hRun
+
+/-- Counterexample-blocking corollary: any trace attempting two or more free actions
+    is statically rejected (`runTrace s trace = none`) from every initial owner state. -/
+theorem double_free_trace_impossible (trace : List FfiAction) (s : Owner)
+    (hGe : countFrees trace ≥ 2) :
+    runTrace s trace = none := by
+  cases hRun : runTrace s trace with
+  | none => rfl
+  | some s' =>
+    have hLe := ffi_trace_zero_double_free trace s s' hRun
+    omega
+
+/-- Repeat the linear handoff/reclaim cycle `n` times. -/
+def repeatRoundtrip : Nat → List FfiAction
+  | 0 => []
+  | n + 1 => FfiAction.handoff :: FfiAction.reclaim :: repeatRoundtrip n
+
+/-- Any finite number of handoff/reclaim cycles preserves `Owner.giftOwned` with zero frees. -/
+theorem repeated_handoff_reclaim_preserves_giftOwned (n : Nat) :
+    runTrace Owner.giftOwned (repeatRoundtrip n) = some Owner.giftOwned ∧
+    countFrees (repeatRoundtrip n) = 0 := by
+  induction n with
+  | zero =>
+    exact ⟨rfl, rfl⟩
+  | succ k ih =>
+    constructor
+    · change runTrace Owner.giftOwned (repeatRoundtrip k) = some Owner.giftOwned
+      exact ih.1
+    · change 0 + (0 + countFrees (repeatRoundtrip k)) = 0
+      omega
+
 -- ============================================================================
 -- Section 5: Panic Quarantine Guard & Zone Isolation Floor
 -- ============================================================================
@@ -415,6 +583,49 @@ theorem guardedFfiCall_rejects_non_giftOwned {α : Type u} {ε : Type v}
   | hostOwned => rfl
   | freed     => rfl
 
+/-- Permanent panic quarantine: once `guardedFfiCall` traps a host panic and returns
+    owner state `s'`, any subsequent `guardedFfiCall` on `s'` is rejected (`none`). -/
+theorem guardedFfiCall_panic_blocks_subsequent_call {α : Type u} {ε : Type v}
+    (msg : String) (s' : Owner) (out : GiftOutcome (Untrusted α) ε) (h₂ : HostOutcome α)
+    (hPanic : guardedFfiCall (ε := ε) Owner.giftOwned (HostOutcome.hostPanic msg) = some (s', out)) :
+    guardedFfiCall (ε := ε) s' h₂ = none := by
+  rw [guardedFfiCall_panic_quarantines] at hPanic
+  injection hPanic with hPair
+  injection hPair with hOwner _
+  subst hOwner
+  exact guardedFfiCall_rejects_non_giftOwned Owner.freed h₂ (by intro hEq; cases hEq)
+
+/-- Full post-condition invariant of `guardedFfiCall`: any successful call must have
+    started from `Owner.giftOwned` and either trapped a panic into `(Owner.freed, halt)`
+    or returned a tainted value with `(Owner.giftOwned, ok)`. -/
+theorem guardedFfiCall_post_state_invariant {α : Type u} {ε : Type v}
+    (s s' : Owner) (h : HostOutcome α) (out : GiftOutcome (Untrusted α) ε)
+    (hCall : guardedFfiCall (ε := ε) s h = some (s', out)) :
+    s = Owner.giftOwned ∧
+    ((out.isHalt = true ∧ s' = Owner.freed) ∨
+     (out.isOk = true ∧ s' = Owner.giftOwned)) := by
+  cases s with
+  | hostOwned =>
+    simp [guardedFfiCall, handoffToHost] at hCall
+  | freed =>
+    simp [guardedFfiCall, handoffToHost] at hCall
+  | giftOwned =>
+    cases h with
+    | ok v =>
+      rw [guardedFfiCall_ok_reclaims_and_taints] at hCall
+      injection hCall with hPair
+      injection hPair with hOwner hOut
+      subst hOwner
+      subst hOut
+      exact ⟨rfl, Or.inr ⟨rfl, rfl⟩⟩
+    | hostPanic msg =>
+      rw [guardedFfiCall_panic_quarantines] at hCall
+      injection hCall with hPair
+      injection hPair with hOwner hOut
+      subst hOwner
+      subst hOut
+      exact ⟨rfl, Or.inl ⟨rfl, rfl⟩⟩
+
 /-- Gift's 3-Zone architecture: Zone A (`core_m0`), Zone B (`dist_m2`), Zone C (`app_host`). -/
 inductive Zone where
   | zoneA
@@ -433,9 +644,20 @@ theorem zone_ab_zero_ffi_contamination (z : Zone) :
     ffiAllowedInZone z = true ↔ z = Zone.zoneC := by
   cases z <;> decide
 
+/-- Any module chain restricted to Zone A (`core_m0`) and Zone B (`dist_m2`) contains
+    zero raw FFI-capable zones. -/
+theorem zone_ab_list_zero_ffi (zs : List Zone)
+    (hNoC : ∀ z, z ∈ zs → z ≠ Zone.zoneC) :
+    ∀ z, z ∈ zs → ffiAllowedInZone z = false := by
+  intro z hz
+  have hNe := hNoC z hz
+  cases z with
+  | zoneA => rfl
+  | zoneB => rfl
+  | zoneC => exact absurd rfl hNe
+
 end Gift20ZoneCFfi
 
 -- ============================================================================
 -- Section 6: Axiom Audit (`#print axioms`)
 -- ============================================================================
-

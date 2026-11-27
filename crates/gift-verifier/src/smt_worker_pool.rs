@@ -22,6 +22,7 @@ pub enum SmtSolverKind {
 
 impl SmtSolverKind {
     /// Returns the default executable name for this solver.
+    #[inline]
     pub const fn binary_name(self) -> &'static str {
         match self {
             Self::Z3 => "z3",
@@ -107,21 +108,25 @@ impl SmtWorkerConfig {
         }
     }
 
+    #[inline]
     pub const fn with_timeout_ms(mut self, timeout_ms: u64) -> Self {
         self.timeout_ms = timeout_ms;
         self
     }
 
+    #[inline]
     pub const fn with_memory_limit_mb(mut self, memory_limit_mb: u64) -> Self {
         self.memory_limit_mb = memory_limit_mb;
         self
     }
 
+    #[inline]
     pub const fn with_pool_size(mut self, pool_size: usize) -> Self {
         self.pool_size = pool_size;
         self
     }
 
+    #[inline]
     pub const fn with_in_memory_fallback(mut self, allow: bool) -> Self {
         self.allow_in_memory_fallback = allow;
         self
@@ -142,6 +147,7 @@ impl SmtWorkerConfig {
         Ok(())
     }
 
+    #[inline]
     fn resolved_binary(&self) -> &str {
         self.binary_path
             .as_deref()
@@ -168,6 +174,7 @@ pub struct NamedAssertion {
 }
 
 impl NamedAssertion {
+    #[inline]
     pub fn new(label: impl Into<String>, expr: impl Into<String>) -> Self {
         Self {
             label: label.into(),
@@ -176,6 +183,7 @@ impl NamedAssertion {
     }
 
     /// Renders this assertion as an SMT-LIB2 named assertion statement.
+    #[inline]
     pub fn to_smtlib2(&self) -> String {
         format!("(assert (! {} :named {}))", self.expr, self.label)
     }
@@ -234,7 +242,7 @@ const POP_SYNC_TOKEN: &str = "GIFT_POP_OK";
 
 /// Builds the SMT-LIB2 preamble for initializing a persistent session.
 pub fn build_session_prelude(cfg: &SmtWorkerConfig) -> String {
-    let mut lines = Vec::new();
+    let mut lines = Vec::with_capacity(6);
     lines.push("(set-option :print-success false)".to_owned());
     if cfg.produce_unsat_cores {
         lines.push("(set-option :produce-unsat-cores true)".to_owned());
@@ -292,6 +300,7 @@ pub fn parse_unsat_core_response(raw: &str) -> Vec<String> {
         .collect()
 }
 
+#[inline]
 fn validate_smt_label(label: &str) -> Result<(), SmtPoolError> {
     if label.is_empty() {
         return Err(SmtPoolError::ProtocolError(
@@ -308,10 +317,24 @@ fn validate_smt_label(label: &str) -> Result<(), SmtPoolError> {
     Ok(())
 }
 
-fn check_forbidden_top_level_head(head: &str, context: &str) -> Result<(), SmtPoolError> {
+#[inline]
+fn format_smt_context(context: &str, label: Option<&str>) -> String {
+    match label {
+        Some(lbl) => format!("{context} `{lbl}`"),
+        None => context.to_owned(),
+    }
+}
+
+#[inline]
+fn check_forbidden_top_level_head(
+    head: &str,
+    context: &str,
+    label: Option<&str>,
+) -> Result<(), SmtPoolError> {
     if matches!(head, "exit" | "echo") {
+        let ctx = format_smt_context(context, label);
         return Err(SmtPoolError::ProtocolError(format!(
-            "forbidden top-level SMT-LIB2 command `({head}` rejected in {context}"
+            "forbidden top-level SMT-LIB2 command `({head}` rejected in {ctx}"
         )));
     }
     Ok(())
@@ -321,10 +344,12 @@ fn validate_smt_fragment(
     text: &str,
     allow_multiple_top_level: bool,
     context: &str,
+    label: Option<&str>,
 ) -> Result<(), SmtPoolError> {
     if text.contains('\0') {
+        let ctx = format_smt_context(context, label);
         return Err(SmtPoolError::ProtocolError(format!(
-            "NUL byte rejected in {context}"
+            "NUL byte rejected in {ctx}"
         )));
     }
     let mut depth: i64 = 0;
@@ -334,9 +359,9 @@ fn validate_smt_fragment(
     let mut top_level_forms: usize = 0;
     let mut in_top_atom = false;
     let mut awaiting_top_head = false;
-    let mut top_head = String::new();
+    let mut top_head_start: Option<usize> = None;
 
-    for ch in text.chars() {
+    for (idx, ch) in text.char_indices() {
         if in_comment {
             if ch == '\n' {
                 in_comment = false;
@@ -356,19 +381,17 @@ fn validate_smt_fragment(
         }
         if awaiting_top_head {
             if ch.is_whitespace() {
-                if !top_head.is_empty() {
-                    check_forbidden_top_level_head(&top_head, context)?;
-                    top_head.clear();
+                if let Some(st) = top_head_start.take() {
+                    check_forbidden_top_level_head(&text[st..idx], context, label)?;
                     awaiting_top_head = false;
                 }
             } else if ch == '(' || ch == ')' || ch == ';' || ch == '\u{22}' {
-                if !top_head.is_empty() {
-                    check_forbidden_top_level_head(&top_head, context)?;
-                    top_head.clear();
+                if let Some(st) = top_head_start.take() {
+                    check_forbidden_top_level_head(&text[st..idx], context, label)?;
                 }
                 awaiting_top_head = false;
-            } else {
-                top_head.push(ch);
+            } else if top_head_start.is_none() {
+                top_head_start = Some(idx);
             }
         }
 
@@ -389,20 +412,22 @@ fn validate_smt_fragment(
                     top_level_forms = top_level_forms.saturating_add(1);
                     in_top_atom = false;
                     awaiting_top_head = true;
-                    top_head.clear();
+                    top_head_start = None;
                 }
                 depth += 1;
                 if depth > MAX_SMT_SEXPR_DEPTH {
+                    let ctx = format_smt_context(context, label);
                     return Err(SmtPoolError::ProtocolError(format!(
-                        "SMT-LIB2 nesting depth exceeds MAX_SMT_SEXPR_DEPTH ({MAX_SMT_SEXPR_DEPTH}) in {context}"
+                        "SMT-LIB2 nesting depth exceeds MAX_SMT_SEXPR_DEPTH ({MAX_SMT_SEXPR_DEPTH}) in {ctx}"
                     )));
                 }
             }
             ')' => {
                 depth -= 1;
                 if depth < 0 {
+                    let ctx = format_smt_context(context, label);
                     return Err(SmtPoolError::ProtocolError(format!(
-                        "unbalanced closing parenthesis in {context}"
+                        "unbalanced closing parenthesis in {ctx}"
                     )));
                 }
             }
@@ -418,22 +443,27 @@ fn validate_smt_fragment(
         }
     }
 
-    if awaiting_top_head && !top_head.is_empty() {
-        check_forbidden_top_level_head(&top_head, context)?;
+    if awaiting_top_head {
+        if let Some(st) = top_head_start {
+            check_forbidden_top_level_head(&text[st..], context, label)?;
+        }
     }
     if in_string {
+        let ctx = format_smt_context(context, label);
         return Err(SmtPoolError::ProtocolError(format!(
-            "unterminated string literal in {context}"
+            "unterminated string literal in {ctx}"
         )));
     }
     if depth != 0 {
+        let ctx = format_smt_context(context, label);
         return Err(SmtPoolError::ProtocolError(format!(
-            "unbalanced parentheses in {context}"
+            "unbalanced parentheses in {ctx}"
         )));
     }
     if !allow_multiple_top_level && top_level_forms != 1 {
+        let ctx = format_smt_context(context, label);
         return Err(SmtPoolError::ProtocolError(format!(
-            "expected exactly one balanced SMT-LIB2 term in {context}, found {top_level_forms}"
+            "expected exactly one balanced SMT-LIB2 term in {ctx}, found {top_level_forms}"
         )));
     }
     Ok(())
@@ -446,12 +476,12 @@ fn validate_smt_inputs(
     for decl in declarations {
         let trimmed = decl.trim();
         if !trimmed.is_empty() {
-            validate_smt_fragment(trimmed, true, "declaration")?;
+            validate_smt_fragment(trimmed, true, "declaration", None)?;
         }
     }
     for assertion in assertions {
         validate_smt_label(&assertion.label)?;
-        validate_smt_fragment(&assertion.expr, false, &format!("assertion `{}`", assertion.label))?;
+        validate_smt_fragment(&assertion.expr, false, "assertion", Some(&assertion.label))?;
     }
     Ok(())
 }
@@ -487,7 +517,8 @@ fn validate_external_proof(raw_proof: &str) -> Result<String, SmtPoolError> {
 
 /// Reads a single complete, balanced S-expression from a buffered reader (bounded to `MAX_SMT_SEXPR_BYTES` and `MAX_SMT_SEXPR_DEPTH`).
 fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolError> {
-    let mut acc = String::new();
+    let mut acc = String::with_capacity(128);
+    let mut line = String::with_capacity(128);
     let mut depth: i64 = 0;
     let mut saw_token = false;
     let mut in_string = false;
@@ -500,7 +531,7 @@ fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolErro
             )));
         }
 
-        let mut line = String::new();
+        line.clear();
         let n = reader
             .by_ref()
             .take((remaining as u64).saturating_add(1))
@@ -621,7 +652,8 @@ impl SubprocessWorker {
 
         let prelude = build_session_prelude(cfg);
         worker.write_line(&prelude)?;
-        worker.write_line(&format!("(echo \"{HANDSHAKE_TOKEN}\")"))?;
+        writeln!(worker.stdin, "(echo \"{HANDSHAKE_TOKEN}\")")
+            .map_err(|e| SmtPoolError::IoFailure(e.to_string()))?;
         worker.flush()?;
 
         let ack = read_balanced_sexpr(&mut worker.stdout)?;
@@ -635,10 +667,12 @@ impl SubprocessWorker {
         Ok(worker)
     }
 
+    #[inline]
     fn write_line(&mut self, s: &str) -> Result<(), SmtPoolError> {
         writeln!(self.stdin, "{s}").map_err(|e| SmtPoolError::IoFailure(e.to_string()))
     }
 
+    #[inline]
     fn flush(&mut self) -> Result<(), SmtPoolError> {
         self.stdin
             .flush()
@@ -650,8 +684,6 @@ impl SubprocessWorker {
         declarations: &[String],
         assertions: &[NamedAssertion],
     ) -> Result<SmtQueryResult, SmtPoolError> {
-        validate_smt_inputs(declarations, assertions)?;
-
         self.write_line("(push 1)")?;
         for decl in declarations {
             let trimmed = decl.trim();
@@ -660,7 +692,12 @@ impl SubprocessWorker {
             }
         }
         for assertion in assertions {
-            self.write_line(&assertion.to_smtlib2())?;
+            writeln!(
+                self.stdin,
+                "(assert (! {} :named {}))",
+                assertion.expr, assertion.label
+            )
+            .map_err(|e| SmtPoolError::IoFailure(e.to_string()))?;
         }
         self.write_line("(check-sat)")?;
         self.flush()?;
@@ -697,7 +734,8 @@ impl SubprocessWorker {
         };
 
         self.write_line("(pop 1)")?;
-        self.write_line(&format!("(echo \"{POP_SYNC_TOKEN}\")"))?;
+        writeln!(self.stdin, "(echo \"{POP_SYNC_TOKEN}\")")
+            .map_err(|e| SmtPoolError::IoFailure(e.to_string()))?;
         self.flush()?;
         let sync = read_balanced_sexpr(&mut self.stdout)?;
         if sync.trim_matches('\u{22}') != POP_SYNC_TOKEN {
@@ -750,29 +788,29 @@ impl InMemorySmtWorker {
 }
 
 /// Canonical atomic representation used by the in-memory fallback solver.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum SimpleAtom {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SimpleAtom<'a> {
     BoolLit(bool),
-    Pos(String),
-    Neg(String),
+    Pos(&'a str),
+    Neg(&'a str),
     IntBound {
-        var: String,
+        var: &'a str,
         lower: Option<i128>,
         upper: Option<i128>,
     },
     EqConst {
-        var: String,
+        var: &'a str,
         value: i128,
     },
     EqVars {
-        lhs: String,
-        rhs: String,
+        lhs: &'a str,
+        rhs: &'a str,
     },
     NeqVars {
-        lhs: String,
-        rhs: String,
+        lhs: &'a str,
+        rhs: &'a str,
     },
-    UnknownHint(String),
+    UnknownHint(&'a str),
 }
 
 fn evaluate_assertions_in_memory(
@@ -783,71 +821,64 @@ fn evaluate_assertions_in_memory(
         return SmtQueryResult::Unknown("timeout_ms=0 deterministic cutoff".to_owned());
     }
 
-    let mut pos_atoms: BTreeMap<String, String> = BTreeMap::new();
-    let mut neg_atoms: BTreeMap<String, String> = BTreeMap::new();
-    let mut lower_bounds: BTreeMap<String, (i128, String)> = BTreeMap::new();
-    let mut upper_bounds: BTreeMap<String, (i128, String)> = BTreeMap::new();
-    let mut eq_pairs: BTreeMap<(String, String), String> = BTreeMap::new();
-    let mut neq_pairs: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut pos_atoms: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut neg_atoms: BTreeMap<&str, &str> = BTreeMap::new();
+    let mut lower_bounds: BTreeMap<&str, (i128, &str)> = BTreeMap::new();
+    let mut upper_bounds: BTreeMap<&str, (i128, &str)> = BTreeMap::new();
+    let mut eq_pairs: BTreeMap<(&str, &str), &str> = BTreeMap::new();
+    let mut neq_pairs: BTreeMap<(&str, &str), &str> = BTreeMap::new();
 
     for assertion in assertions {
+        let lbl = assertion.label.as_str();
         let atoms = extract_simple_atoms(&assertion.expr);
         for atom in atoms {
             match atom {
                 SimpleAtom::UnknownHint(reason) => {
-                    return SmtQueryResult::Unknown(reason);
+                    return SmtQueryResult::Unknown(reason.to_owned());
                 }
                 SimpleAtom::BoolLit(false) => {
-                    return build_unsat_result(
-                        vec![assertion.label.clone()],
-                        "resolution",
-                        cfg,
-                    );
+                    return build_unsat_result(vec![lbl.to_owned()], "resolution", cfg);
                 }
                 SimpleAtom::BoolLit(true) => {}
                 SimpleAtom::Pos(sym) => {
-                    if let Some(neg_lbl) = neg_atoms.get(&sym) {
+                    if let Some(&neg_lbl) = neg_atoms.get(sym) {
                         return build_unsat_result(
-                            dedup_sorted_labels(vec![neg_lbl.clone(), assertion.label.clone()]),
+                            dedup_sorted_labels(vec![neg_lbl.to_owned(), lbl.to_owned()]),
                             "resolution",
                             cfg,
                         );
                     }
-                    pos_atoms.entry(sym).or_insert_with(|| assertion.label.clone());
+                    pos_atoms.entry(sym).or_insert(lbl);
                 }
                 SimpleAtom::Neg(sym) => {
-                    if let Some(pos_lbl) = pos_atoms.get(&sym) {
+                    if let Some(&pos_lbl) = pos_atoms.get(sym) {
                         return build_unsat_result(
-                            dedup_sorted_labels(vec![pos_lbl.clone(), assertion.label.clone()]),
+                            dedup_sorted_labels(vec![pos_lbl.to_owned(), lbl.to_owned()]),
                             "resolution",
                             cfg,
                         );
                     }
-                    neg_atoms.entry(sym).or_insert_with(|| assertion.label.clone());
+                    neg_atoms.entry(sym).or_insert(lbl);
                 }
                 SimpleAtom::IntBound { var, lower, upper } => {
                     if let Some(lo) = lower {
-                        let replace = lower_bounds
-                            .get(&var)
-                            .is_none_or(|(prev, _)| lo > *prev);
+                        let replace = lower_bounds.get(var).is_none_or(|(prev, _)| lo > *prev);
                         if replace {
-                            lower_bounds.insert(var.clone(), (lo, assertion.label.clone()));
+                            lower_bounds.insert(var, (lo, lbl));
                         }
                     }
                     if let Some(hi) = upper {
-                        let replace = upper_bounds
-                            .get(&var)
-                            .is_none_or(|(prev, _)| hi < *prev);
+                        let replace = upper_bounds.get(var).is_none_or(|(prev, _)| hi < *prev);
                         if replace {
-                            upper_bounds.insert(var.clone(), (hi, assertion.label.clone()));
+                            upper_bounds.insert(var, (hi, lbl));
                         }
                     }
-                    if let (Some((lo, lo_lbl)), Some((hi, hi_lbl))) =
-                        (lower_bounds.get(&var), upper_bounds.get(&var))
+                    if let (Some(&(lo, lo_lbl)), Some(&(hi, hi_lbl))) =
+                        (lower_bounds.get(var), upper_bounds.get(var))
                     {
                         if lo > hi {
                             return build_unsat_result(
-                                dedup_sorted_labels(vec![lo_lbl.clone(), hi_lbl.clone()]),
+                                dedup_sorted_labels(vec![lo_lbl.to_owned(), hi_lbl.to_owned()]),
                                 "lia_generic",
                                 cfg,
                             );
@@ -855,24 +886,20 @@ fn evaluate_assertions_in_memory(
                     }
                 }
                 SimpleAtom::EqConst { var, value } => {
-                    let lo_replace = lower_bounds
-                        .get(&var)
-                        .is_none_or(|(prev, _)| value > *prev);
+                    let lo_replace = lower_bounds.get(var).is_none_or(|(prev, _)| value > *prev);
                     if lo_replace {
-                        lower_bounds.insert(var.clone(), (value, assertion.label.clone()));
+                        lower_bounds.insert(var, (value, lbl));
                     }
-                    let hi_replace = upper_bounds
-                        .get(&var)
-                        .is_none_or(|(prev, _)| value < *prev);
+                    let hi_replace = upper_bounds.get(var).is_none_or(|(prev, _)| value < *prev);
                     if hi_replace {
-                        upper_bounds.insert(var.clone(), (value, assertion.label.clone()));
+                        upper_bounds.insert(var, (value, lbl));
                     }
-                    if let (Some((lo, lo_lbl)), Some((hi, hi_lbl))) =
-                        (lower_bounds.get(&var), upper_bounds.get(&var))
+                    if let (Some(&(lo, lo_lbl)), Some(&(hi, hi_lbl))) =
+                        (lower_bounds.get(var), upper_bounds.get(var))
                     {
                         if lo > hi {
                             return build_unsat_result(
-                                dedup_sorted_labels(vec![lo_lbl.clone(), hi_lbl.clone()]),
+                                dedup_sorted_labels(vec![lo_lbl.to_owned(), hi_lbl.to_owned()]),
                                 "lia_generic",
                                 cfg,
                             );
@@ -881,32 +908,28 @@ fn evaluate_assertions_in_memory(
                 }
                 SimpleAtom::EqVars { lhs, rhs } => {
                     let pair = canonical_pair(lhs, rhs);
-                    if let Some(neq_lbl) = neq_pairs.get(&pair) {
+                    if let Some(&neq_lbl) = neq_pairs.get(&pair) {
                         return build_unsat_result(
-                            dedup_sorted_labels(vec![neq_lbl.clone(), assertion.label.clone()]),
+                            dedup_sorted_labels(vec![neq_lbl.to_owned(), lbl.to_owned()]),
                             "eq_congruent",
                             cfg,
                         );
                     }
-                    eq_pairs.entry(pair).or_insert_with(|| assertion.label.clone());
+                    eq_pairs.entry(pair).or_insert(lbl);
                 }
                 SimpleAtom::NeqVars { lhs, rhs } => {
                     if lhs == rhs {
-                        return build_unsat_result(
-                            vec![assertion.label.clone()],
-                            "eq_congruent",
-                            cfg,
-                        );
+                        return build_unsat_result(vec![lbl.to_owned()], "eq_congruent", cfg);
                     }
                     let pair = canonical_pair(lhs, rhs);
-                    if let Some(eq_lbl) = eq_pairs.get(&pair) {
+                    if let Some(&eq_lbl) = eq_pairs.get(&pair) {
                         return build_unsat_result(
-                            dedup_sorted_labels(vec![eq_lbl.clone(), assertion.label.clone()]),
+                            dedup_sorted_labels(vec![eq_lbl.to_owned(), lbl.to_owned()]),
                             "eq_congruent",
                             cfg,
                         );
                     }
-                    neq_pairs.entry(pair).or_insert_with(|| assertion.label.clone());
+                    neq_pairs.entry(pair).or_insert(lbl);
                 }
             }
         }
@@ -915,13 +938,16 @@ fn evaluate_assertions_in_memory(
     SmtQueryResult::Sat
 }
 
-fn canonical_pair(a: String, b: String) -> (String, String) {
+#[inline]
+fn canonical_pair<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
     if a <= b { (a, b) } else { (b, a) }
 }
 
-fn dedup_sorted_labels(labels: Vec<String>) -> Vec<String> {
-    let set: BTreeSet<String> = labels.into_iter().collect();
-    set.into_iter().collect()
+#[inline]
+fn dedup_sorted_labels(mut labels: Vec<String>) -> Vec<String> {
+    labels.sort();
+    labels.dedup();
+    labels
 }
 
 fn build_unsat_result(
@@ -929,16 +955,16 @@ fn build_unsat_result(
     primary_rule: &str,
     cfg: &SmtWorkerConfig,
 ) -> SmtQueryResult {
-    let unsat_core = if cfg.produce_unsat_cores {
-        core.clone()
-    } else {
-        Vec::new()
-    };
-
     let alethe_proof = if cfg.produce_proofs {
         Some(synthesize_alethe_proof(&core, primary_rule))
     } else {
         None
+    };
+
+    let unsat_core = if cfg.produce_unsat_cores {
+        core
+    } else {
+        Vec::new()
     };
 
     SmtQueryResult::Unsat {
@@ -948,8 +974,9 @@ fn build_unsat_result(
 }
 
 fn synthesize_alethe_proof(core: &[String], primary_rule: &str) -> String {
-    let mut lines = Vec::new();
-    let mut premises = Vec::new();
+    let cap = core.len().max(1);
+    let mut lines = Vec::with_capacity(cap + 1);
+    let mut premises = Vec::with_capacity(cap);
     for (idx, lbl) in core.iter().enumerate() {
         let step_id = format!("h{idx}");
         lines.push(format!("(assume {step_id} {lbl})"));
@@ -966,7 +993,7 @@ fn synthesize_alethe_proof(core: &[String], primary_rule: &str) -> String {
     lines.join("\n")
 }
 
-fn extract_simple_atoms(expr: &str) -> Vec<SimpleAtom> {
+fn extract_simple_atoms(expr: &str) -> Vec<SimpleAtom<'_>> {
     let s = expr.trim();
     if s == "false" {
         return vec![SimpleAtom::BoolLit(false)];
@@ -976,83 +1003,73 @@ fn extract_simple_atoms(expr: &str) -> Vec<SimpleAtom> {
     }
     if let Some(inner) = strip_outer_parens(s) {
         let parts = split_top_level_sexpr(inner);
-        let Some(head) = parts.first().map(String::as_str) else {
+        let Some(&head) = parts.first() else {
             return Vec::new();
         };
         match head {
             "unknown-hint" => {
-                let reason = parts
-                    .get(1)
-                    .cloned()
-                    .unwrap_or_else(|| "unknown-hint".to_owned());
+                let reason = parts.get(1).copied().unwrap_or("unknown-hint");
                 return vec![SimpleAtom::UnknownHint(reason)];
             }
             "and" => {
-                let mut out = Vec::new();
-                for sub in parts.iter().skip(1) {
+                let mut out = Vec::with_capacity(parts.len().saturating_sub(1));
+                for &sub in parts.iter().skip(1) {
                     out.extend(extract_simple_atoms(sub));
                 }
                 return out;
             }
             "not" => {
-                if let Some(sub) = parts.get(1) {
-                    if let Some(sub_inner) = strip_outer_parens(sub.trim()) {
+                if let Some(&sub) = parts.get(1) {
+                    let sub_trimmed = sub.trim();
+                    if let Some(sub_inner) = strip_outer_parens(sub_trimmed) {
                         let sub_parts = split_top_level_sexpr(sub_inner);
-                        if sub_parts.first().map(String::as_str) == Some("=")
-                            && sub_parts.len() == 3
-                        {
-                            if let (Some(lhs), Some(rhs)) = (sub_parts.get(1), sub_parts.get(2)) {
-                                return vec![SimpleAtom::NeqVars {
-                                    lhs: lhs.clone(),
-                                    rhs: rhs.clone(),
-                                }];
+                        if sub_parts.first().copied() == Some("=") && sub_parts.len() == 3 {
+                            if let (Some(&lhs), Some(&rhs)) = (sub_parts.get(1), sub_parts.get(2)) {
+                                return vec![SimpleAtom::NeqVars { lhs, rhs }];
                             }
                         }
                     }
-                    return vec![SimpleAtom::Neg(sub.trim().to_owned())];
+                    return vec![SimpleAtom::Neg(sub_trimmed)];
                 }
             }
             "=" if parts.len() == 3 => {
-                if let (Some(lhs), Some(rhs)) = (parts.get(1), parts.get(2)) {
+                if let (Some(&lhs), Some(&rhs)) = (parts.get(1), parts.get(2)) {
                     if let Some(val) = parse_smt_int(rhs) {
                         return vec![SimpleAtom::EqConst {
-                            var: lhs.clone(),
+                            var: lhs,
                             value: val,
                         }];
                     }
                     if let Some(val) = parse_smt_int(lhs) {
                         return vec![SimpleAtom::EqConst {
-                            var: rhs.clone(),
+                            var: rhs,
                             value: val,
                         }];
                     }
-                    return vec![SimpleAtom::EqVars {
-                        lhs: lhs.clone(),
-                        rhs: rhs.clone(),
-                    }];
+                    return vec![SimpleAtom::EqVars { lhs, rhs }];
                 }
             }
             ">=" | ">" | "<=" | "<" if parts.len() == 3 => {
-                if let (Some(lhs), Some(rhs)) = (parts.get(1), parts.get(2)) {
+                if let (Some(&lhs), Some(&rhs)) = (parts.get(1), parts.get(2)) {
                     if let Some(c) = parse_smt_int(rhs) {
                         return match head {
                             ">=" => vec![SimpleAtom::IntBound {
-                                var: lhs.clone(),
+                                var: lhs,
                                 lower: Some(c),
                                 upper: None,
                             }],
                             ">" => vec![SimpleAtom::IntBound {
-                                var: lhs.clone(),
+                                var: lhs,
                                 lower: Some(c.saturating_add(1)),
                                 upper: None,
                             }],
                             "<=" => vec![SimpleAtom::IntBound {
-                                var: lhs.clone(),
+                                var: lhs,
                                 lower: None,
                                 upper: Some(c),
                             }],
                             "<" => vec![SimpleAtom::IntBound {
-                                var: lhs.clone(),
+                                var: lhs,
                                 lower: None,
                                 upper: Some(c.saturating_sub(1)),
                             }],
@@ -1064,22 +1081,24 @@ fn extract_simple_atoms(expr: &str) -> Vec<SimpleAtom> {
             _ => {}
         }
     }
-    vec![SimpleAtom::Pos(s.to_owned())]
+    vec![SimpleAtom::Pos(s)]
 }
 
+#[inline]
 fn strip_outer_parens(s: &str) -> Option<&str> {
     let trimmed = s.trim();
-    if !trimmed.starts_with('(') || !trimmed.ends_with(')') {
+    let bytes = trimmed.as_bytes();
+    if bytes.first() != Some(&b'(') || bytes.last() != Some(&b')') {
         return None;
     }
     let mut depth: i64 = 0;
-    let total = trimmed.chars().count();
-    for (idx, ch) in trimmed.chars().enumerate() {
-        match ch {
-            '(' => depth += 1,
-            ')' => {
+    let last_idx = bytes.len() - 1;
+    for (idx, &b) in bytes.iter().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => {
                 depth -= 1;
-                if depth == 0 && idx + 1 < total {
+                if depth == 0 && idx < last_idx {
                     return None;
                 }
             }
@@ -1093,34 +1112,43 @@ fn strip_outer_parens(s: &str) -> Option<&str> {
     }
 }
 
-fn split_top_level_sexpr(s: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
+fn split_top_level_sexpr(s: &str) -> Vec<&str> {
+    let mut out = Vec::with_capacity(4);
+    let mut start: Option<usize> = None;
     let mut depth: i64 = 0;
-    for ch in s.chars() {
+    for (idx, ch) in s.char_indices() {
         match ch {
             '(' => {
+                if start.is_none() {
+                    start = Some(idx);
+                }
                 depth += 1;
-                cur.push(ch);
             }
             ')' => {
+                if start.is_none() {
+                    start = Some(idx);
+                }
                 depth -= 1;
-                cur.push(ch);
             }
             c if c.is_whitespace() && depth == 0 => {
-                if !cur.is_empty() {
-                    out.push(std::mem::take(&mut cur));
+                if let Some(st) = start.take() {
+                    out.push(&s[st..idx]);
                 }
             }
-            _ => cur.push(ch),
+            _ => {
+                if start.is_none() {
+                    start = Some(idx);
+                }
+            }
         }
     }
-    if !cur.is_empty() {
-        out.push(cur);
+    if let Some(st) = start {
+        out.push(&s[st..]);
     }
     out
 }
 
+#[inline]
 fn parse_smt_int(tok: &str) -> Option<i128> {
     let t = tok.trim();
     if let Ok(v) = t.parse::<i128>() {
@@ -1128,8 +1156,8 @@ fn parse_smt_int(tok: &str) -> Option<i128> {
     }
     if let Some(inner) = strip_outer_parens(t) {
         let parts = split_top_level_sexpr(inner);
-        if parts.first().map(String::as_str) == Some("-") && parts.len() == 2 {
-            if let Some(num) = parts.get(1) {
+        if parts.first().copied() == Some("-") && parts.len() == 2 {
+            if let Some(&num) = parts.get(1) {
                 if let Ok(v) = num.parse::<i128>() {
                     return v.checked_neg();
                 }
@@ -1225,14 +1253,17 @@ impl SmtWorkerPool {
         })
     }
 
+    #[inline]
     pub const fn config(&self) -> &SmtWorkerConfig {
         &self.config
     }
 
+    #[inline]
     pub const fn is_using_fallback(&self) -> bool {
         self.using_fallback
     }
 
+    #[inline]
     pub const fn pool_size(&self) -> usize {
         self.config.pool_size
     }
@@ -1359,10 +1390,12 @@ impl SmtWorkerPool {
             }
         }
 
-        let mus_labels = active
-            .iter()
-            .filter_map(|i| assertions.get(*i).map(|a| a.label.clone()))
-            .collect();
+        let mut mus_labels = Vec::with_capacity(active.len());
+        for &i in &active {
+            if let Some(a) = assertions.get(i) {
+                mus_labels.push(a.label.clone());
+            }
+        }
 
         Ok(MarcoMusResult {
             mus_labels,
@@ -1381,7 +1414,7 @@ impl SmtWorkerPool {
         let n = assertions.len();
         let label_index = build_assertion_label_index(assertions);
         let mut map = MarcoPowerSetMap::new(n);
-        let mut muses = Vec::new();
+        let mut muses = Vec::with_capacity(max_muses.min(16));
         let mut mcses = Vec::new();
         let mut solver_queries = 0usize;
 
@@ -1422,10 +1455,12 @@ impl SmtWorkerPool {
                         }
                     }
                     map.block_up(&seed);
-                    let labels = seed
-                        .iter()
-                        .filter_map(|i| assertions.get(*i).map(|a| a.label.clone()))
-                        .collect();
+                    let mut labels = Vec::with_capacity(seed.len());
+                    for &i in &seed {
+                        if let Some(a) = assertions.get(i) {
+                            labels.push(a.label.clone());
+                        }
+                    }
                     muses.push(labels);
                 }
                 SmtQueryResult::Sat => {
@@ -1448,10 +1483,14 @@ impl SmtWorkerPool {
                         }
                     }
                     map.block_down(&seed);
-                    let mcs_labels: Vec<String> = (0..n)
-                        .filter(|i| !seed.contains(i))
-                        .filter_map(|i| assertions.get(i).map(|a| a.label.clone()))
-                        .collect();
+                    let mut mcs_labels = Vec::with_capacity(n.saturating_sub(seed.len()));
+                    for i in 0..n {
+                        if !seed.contains(&i) {
+                            if let Some(a) = assertions.get(i) {
+                                mcs_labels.push(a.label.clone());
+                            }
+                        }
+                    }
                     mcses.push(mcs_labels);
                 }
                 SmtQueryResult::Unknown(reason) => {
@@ -1496,11 +1535,15 @@ fn resolve_core_indices(
     out
 }
 
+#[inline]
 fn collect_subset(assertions: &[NamedAssertion], indices: &BTreeSet<usize>) -> Vec<NamedAssertion> {
-    indices
-        .iter()
-        .filter_map(|i| assertions.get(*i).cloned())
-        .collect()
+    let mut out = Vec::with_capacity(indices.len());
+    for &i in indices {
+        if let Some(a) = assertions.get(i) {
+            out.push(a.clone());
+        }
+    }
+    out
 }
 
 /// MARCO power-set lattice blocking map maintaining upper-blocking MUS clauses and lower-blocking MSS clauses with O(log N) per-variable inverted indices.
@@ -1540,11 +1583,12 @@ impl MarcoPowerSetMap {
             self.empty_clause_blocked = true;
             return;
         }
-        if self.blocked_supersets_dedup.insert(mus.clone()) {
+        if !self.blocked_supersets_dedup.contains(mus) {
             let clause_id = self.blocked_supersets.len();
             for &var in mus {
                 self.superset_by_var.entry(var).or_default().push(clause_id);
             }
+            self.blocked_supersets_dedup.insert(mus.clone());
             self.blocked_supersets.push(mus.clone());
         }
     }
@@ -1555,11 +1599,12 @@ impl MarcoPowerSetMap {
             self.empty_clause_blocked = true;
             return;
         }
-        if self.blocked_subsets_dedup.insert(complement.clone()) {
+        if !self.blocked_subsets_dedup.contains(&complement) {
             let clause_id = self.blocked_subsets.len();
             for &var in &complement {
                 self.subset_by_var.entry(var).or_default().push(clause_id);
             }
+            self.blocked_subsets_dedup.insert(complement.clone());
             self.blocked_subsets.push(complement);
         }
     }
@@ -1609,6 +1654,7 @@ impl MarcoPowerSetMap {
         false
     }
 
+    #[inline]
     fn is_consistent_after_true(&self, var: usize, assignment: &[Option<bool>]) -> bool {
         let Some(clause_ids) = self.superset_by_var.get(&var) else {
             return true;
@@ -1626,6 +1672,7 @@ impl MarcoPowerSetMap {
         true
     }
 
+    #[inline]
     fn is_consistent_after_false(&self, var: usize, assignment: &[Option<bool>]) -> bool {
         let Some(clause_ids) = self.subset_by_var.get(&var) else {
             return true;

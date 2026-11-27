@@ -725,11 +725,13 @@ pub struct CryptoDigest {
 }
 
 impl CryptoDigest {
+    #[inline]
     pub fn to_hex(&self) -> String {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut out = String::with_capacity(64);
         for b in self.bytes {
-            use std::fmt::Write as _;
-            let _ = write!(&mut out, "{b:02x}");
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0f) as usize] as char);
         }
         out
     }
@@ -1192,6 +1194,7 @@ impl SimSplitMix64 {
         Self { state: seed }
     }
 
+    #[inline]
     pub fn next_u64(&mut self) -> u64 {
         self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.state;
@@ -1200,6 +1203,7 @@ impl SimSplitMix64 {
         z ^ (z >> 31)
     }
 
+    #[inline]
     pub fn next_range(&mut self, upper_exclusive: u64) -> u64 {
         if upper_exclusive <= 1 {
             return 0;
@@ -1207,6 +1211,7 @@ impl SimSplitMix64 {
         self.next_u64() % upper_exclusive
     }
 
+    #[inline]
     pub fn chance_bps(&mut self, bps: u16) -> bool {
         if bps == 0 {
             return false;
@@ -1222,6 +1227,7 @@ impl SimSplitMix64 {
     }
 }
 
+#[inline]
 fn fnv1a_mix_u64(mut acc: u64, word: u64) -> u64 {
     for b in word.to_le_bytes() {
         acc ^= u64::from(b);
@@ -1230,6 +1236,7 @@ fn fnv1a_mix_u64(mut acc: u64, word: u64) -> u64 {
     acc
 }
 
+#[inline]
 fn fnv1a_mix_bytes(mut acc: u64, bytes: &[u8]) -> u64 {
     for &b in bytes {
         acc ^= u64::from(b);
@@ -1456,7 +1463,7 @@ struct SimHostState {
     faults: SimFaultConfig,
     monotonic_ns: u64,
     utc_ns: i128,
-    http_routes: BTreeMap<(HttpMethod, String), HttpResponse>,
+    http_routes: BTreeMap<HttpMethod, BTreeMap<String, HttpResponse>>,
     http_allow_plain_http: bool,
     db_tables: BTreeMap<String, Vec<DbRow>>,
     active_txs: BTreeMap<u64, SimTxState>,
@@ -1532,7 +1539,7 @@ impl SimHostAdapter {
     /// Registers a deterministic HTTP response for `(method, url)`.
     pub fn register_http_route(&self, method: HttpMethod, url: impl Into<String>, response: HttpResponse) {
         let mut st = self.lock_state();
-        st.http_routes.insert((method, url.into()), response);
+        st.http_routes.entry(method).or_default().insert(url.into(), response);
     }
 
     /// Configures whether plain `http://` URLs are accepted in simulation (defaults to `false`).
@@ -1586,6 +1593,7 @@ impl SimHostAdapter {
     }
 }
 
+#[inline]
 fn is_blocked_ipv4(ip: std::net::Ipv4Addr) -> bool {
     let octets = ip.octets();
     ip.is_loopback()
@@ -1598,6 +1606,7 @@ fn is_blocked_ipv4(ip: std::net::Ipv4Addr) -> bool {
         || (octets[0] == 100 && (octets[1] & 0b1100_0000) == 64)
 }
 
+#[inline]
 fn is_blocked_ipv6(ip: std::net::Ipv6Addr) -> bool {
     if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
         return true;
@@ -1628,37 +1637,55 @@ fn is_blocked_ipv6(ip: std::net::Ipv6Addr) -> bool {
     false
 }
 
+#[inline]
 fn is_numeric_label(label: &str) -> bool {
     if label.is_empty() {
         return false;
     }
-    if let Some(hex) = label.strip_prefix("0x") {
+    if let Some(hex) = label.strip_prefix("0x").or_else(|| label.strip_prefix("0X")) {
         !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
     } else {
         label.bytes().all(|b| b.is_ascii_digit())
     }
 }
 
+#[inline]
 fn is_obfuscated_ip_host(host: &str) -> bool {
-    let parts: Vec<&str> = host.split('.').collect();
-    if parts.is_empty() || parts.len() > 4 {
-        return false;
-    }
     // Any single-integer or multi-part all-numeric/octal/hex IPv4 literal
     // that failed strict decimal `Ipv4Addr` parsing (e.g. `2130706433`,
     // `0x7f000001`, `0177.0.0.1`, `017700000001`, `127.1`) is blocked.
-    parts.iter().all(|part| is_numeric_label(part))
+    let mut count = 0usize;
+    for part in host.split('.') {
+        count += 1;
+        if count > 4 || !is_numeric_label(part) {
+            return false;
+        }
+    }
+    count > 0
+}
+
+#[inline]
+fn eq_or_subdomain_ignore_ascii_case(host: &str, domain: &str) -> bool {
+    if host.len() == domain.len() {
+        host.eq_ignore_ascii_case(domain)
+    } else if host.len() > domain.len() {
+        let split = host.len() - domain.len();
+        host.as_bytes()[split - 1] == b'.'
+            && host.as_bytes()[split..].eq_ignore_ascii_case(domain.as_bytes())
+    } else {
+        false
+    }
 }
 
 fn is_ssrf_blocked_url(url: &str) -> bool {
     if url.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace()) {
         return true;
     }
-    let lower = url.to_ascii_lowercase();
-    let after_scheme = if let Some(rest) = lower.strip_prefix("https://") {
-        rest
-    } else if let Some(rest) = lower.strip_prefix("http://") {
-        rest
+    let bytes = url.as_bytes();
+    let after_scheme = if bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"https://") {
+        &url[8..]
+    } else if bytes.len() >= 7 && bytes[..7].eq_ignore_ascii_case(b"http://") {
+        &url[7..]
     } else {
         return true;
     };
@@ -1707,15 +1734,11 @@ fn is_ssrf_blocked_url(url: &str) -> bool {
 
     let host_clean = host.trim_end_matches('.');
     if host_clean.is_empty()
-        || host_clean == "localhost"
-        || host_clean.ends_with(".localhost")
-        || host_clean == "localhost.localdomain"
-        || host_clean == "metadata.google.internal"
-        || host_clean.ends_with(".metadata.google.internal")
-        || host_clean == "metadata.goog"
-        || host_clean.ends_with(".metadata.goog")
-        || host_clean == "instance-data"
-        || host_clean.ends_with(".instance-data")
+        || eq_or_subdomain_ignore_ascii_case(host_clean, "localhost")
+        || host_clean.eq_ignore_ascii_case("localhost.localdomain")
+        || eq_or_subdomain_ignore_ascii_case(host_clean, "metadata.google.internal")
+        || eq_or_subdomain_ignore_ascii_case(host_clean, "metadata.goog")
+        || eq_or_subdomain_ignore_ascii_case(host_clean, "instance-data")
     {
         return true;
     }
@@ -1754,7 +1777,8 @@ impl HttpHostPort for SimHostAdapter {
                 )
             } else if let Some(resp) = st
                 .http_routes
-                .get(&(request.method, request.url.clone()))
+                .get(&request.method)
+                .and_then(|routes| routes.get(request.url.as_str()))
                 .cloned()
             {
                 let now_ns = st.utc_ns;
@@ -1822,83 +1846,64 @@ impl DbHostPort for SimHostAdapter {
                 (false, Err(DbPortError::SerializationConflict))
             } else {
                 let trimmed = query.sql.trim();
-                let parts: Vec<&str> = trimmed.split_whitespace().collect();
-                if parts.len() < 2 {
-                    (
-                        false,
-                        Err(DbPortError::QueryRejected(
-                            "expected '<SELECT|INSERT> <table>'".to_string(),
-                        )),
-                    )
-                } else {
-                    let verb = parts[0].to_ascii_uppercase();
-                    let table = parts[1].to_string();
-                    let now_ns = st.utc_ns;
+                let mut parts = trimmed.split_whitespace();
+                let (Some(verb_raw), Some(table)) = (parts.next(), parts.next()) else {
+                    return Err(DbPortError::QueryRejected(
+                        "expected '<SELECT|INSERT> <table>'".to_string(),
+                    ));
+                };
+                let now_ns = st.utc_ns;
 
-                    if verb == "SELECT" {
-                        let rows_opt = match query.tx_id {
-                            Some(DbTxToken(tx_id)) => st
-                                .active_txs
-                                .get(&tx_id)
-                                .map(|tx| tx.staged_rows.get(&table).cloned().unwrap_or_default()),
-                            None => Some(st.db_tables.get(&table).cloned().unwrap_or_default()),
-                        };
-                        match rows_opt {
-                            Some(rows) => (
-                                false,
-                                Ok(IngressTainted::new(
-                                    DbQueryResult {
-                                        rows,
-                                        rows_affected: 0,
-                                    },
-                                    HostPortKind::Db,
-                                    format!("db:select:{table}"),
-                                    now_ns,
-                                )),
-                            ),
-                            None => (
-                                false,
-                                Err(DbPortError::TxNotFound(
-                                    query.tx_id.map_or(0, |t| t.0),
-                                )),
-                            ),
+                if verb_raw.eq_ignore_ascii_case("SELECT") {
+                    let rows_opt = match query.tx_id {
+                        Some(DbTxToken(tx_id)) => st
+                            .active_txs
+                            .get(&tx_id)
+                            .map(|tx| tx.staged_rows.get(table).cloned().unwrap_or_default()),
+                        None => Some(st.db_tables.get(table).cloned().unwrap_or_default()),
+                    };
+                    match rows_opt {
+                        Some(rows) => (
+                            false,
+                            Ok(IngressTainted::new(
+                                DbQueryResult {
+                                    rows,
+                                    rows_affected: 0,
+                                },
+                                HostPortKind::Db,
+                                format!("db:select:{table}"),
+                                now_ns,
+                            )),
+                        ),
+                        None => (
+                            false,
+                            Err(DbPortError::TxNotFound(
+                                query.tx_id.map_or(0, |t| t.0),
+                            )),
+                        ),
+                    }
+                } else if verb_raw.eq_ignore_ascii_case("INSERT") {
+                    if query.read_only {
+                        (
+                            false,
+                            Err(DbPortError::QueryRejected(
+                                "INSERT forbidden on read_only query".to_string(),
+                            )),
+                        )
+                    } else {
+                        let mut columns = BTreeMap::new();
+                        for (idx, val) in query.params.into_iter().enumerate() {
+                            columns.insert(format!("p{idx}"), val);
                         }
-                    } else if verb == "INSERT" {
-                        if query.read_only {
-                            (
-                                false,
-                                Err(DbPortError::QueryRejected(
-                                    "INSERT forbidden on read_only query".to_string(),
-                                )),
-                            )
-                        } else {
-                            let mut columns = BTreeMap::new();
-                            for (idx, val) in query.params.into_iter().enumerate() {
-                                columns.insert(format!("p{idx}"), val);
-                            }
-                            let row = DbRow { columns };
-                            match query.tx_id {
-                                Some(DbTxToken(tx_id)) => {
-                                    if let Some(tx) = st.active_txs.get_mut(&tx_id) {
-                                        tx.staged_rows.entry(table.clone()).or_default().push(row);
-                                        (
-                                            false,
-                                            Ok(IngressTainted::new(
-                                                DbQueryResult {
-                                                    rows: Vec::new(),
-                                                    rows_affected: 1,
-                                                },
-                                                HostPortKind::Db,
-                                                format!("db:insert:{table}"),
-                                                now_ns,
-                                            )),
-                                        )
+                        let row = DbRow { columns };
+                        match query.tx_id {
+                            Some(DbTxToken(tx_id)) => {
+                                if let Some(tx) = st.active_txs.get_mut(&tx_id) {
+                                    if let Some(rows) = tx.staged_rows.get_mut(table) {
+                                        rows.push(row);
                                     } else {
-                                        (false, Err(DbPortError::TxNotFound(tx_id)))
+                                        tx.staged_rows.insert(table.to_string(), vec![row]);
                                     }
-                                }
-                                None => {
-                                    st.db_tables.entry(table.clone()).or_default().push(row);
                                     (
                                         false,
                                         Ok(IngressTainted::new(
@@ -1911,17 +1916,39 @@ impl DbHostPort for SimHostAdapter {
                                             now_ns,
                                         )),
                                     )
+                                } else {
+                                    (false, Err(DbPortError::TxNotFound(tx_id)))
                                 }
                             }
+                            None => {
+                                if let Some(rows) = st.db_tables.get_mut(table) {
+                                    rows.push(row);
+                                } else {
+                                    st.db_tables.insert(table.to_string(), vec![row]);
+                                }
+                                (
+                                    false,
+                                    Ok(IngressTainted::new(
+                                        DbQueryResult {
+                                            rows: Vec::new(),
+                                            rows_affected: 1,
+                                        },
+                                        HostPortKind::Db,
+                                        format!("db:insert:{table}"),
+                                        now_ns,
+                                    )),
+                                )
+                            }
                         }
-                    } else {
-                        (
-                            false,
-                            Err(DbPortError::QueryRejected(format!(
-                                "unsupported SQL verb '{verb}'"
-                            ))),
-                        )
                     }
+                } else {
+                    (
+                        false,
+                        Err(DbPortError::QueryRejected(format!(
+                            "unsupported SQL verb '{}'",
+                            verb_raw.to_ascii_uppercase()
+                        ))),
+                    )
                 }
             }
         };
@@ -2000,16 +2027,30 @@ impl EventBusHostPort for SimHostAdapter {
                 }
                 let partition = (fnv1a_mix_bytes(FNV1A_OFFSET_BASIS, event.partition_key.as_bytes())
                     % 8) as u32;
-                let queue = st.event_topics.entry(event.topic.clone()).or_default();
-                let offset = queue.len() as u64;
-                queue.push(PolledEvent {
-                    topic: event.topic.clone(),
-                    partition,
-                    offset,
-                    partition_key: event.partition_key,
-                    payload: event.payload,
-                    headers: event.headers,
-                });
+                let offset = if let Some(queue) = st.event_topics.get_mut(event.topic.as_str()) {
+                    let offset = queue.len() as u64;
+                    queue.push(PolledEvent {
+                        topic: event.topic.clone(),
+                        partition,
+                        offset,
+                        partition_key: event.partition_key,
+                        payload: event.payload,
+                        headers: event.headers,
+                    });
+                    offset
+                } else {
+                    let mut queue = Vec::with_capacity(1);
+                    queue.push(PolledEvent {
+                        topic: event.topic.clone(),
+                        partition,
+                        offset: 0,
+                        partition_key: event.partition_key,
+                        payload: event.payload,
+                        headers: event.headers,
+                    });
+                    st.event_topics.insert(event.topic.clone(), queue);
+                    0
+                };
                 (
                     false,
                     Ok(EventPublishReceipt {
@@ -2045,27 +2086,29 @@ impl EventBusHostPort for SimHostAdapter {
         }
         let cursor = *st.event_read_cursors.get(topic).unwrap_or(&0);
         let now_ns = st.utc_ns;
-        let items: Vec<PolledEvent> = st
-            .event_topics
-            .get(topic)
-            .map(|q| {
-                q.iter()
-                    .skip(cursor)
-                    .take(max_records)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
-        let next_cursor = cursor + items.len();
-        st.event_read_cursors.insert(topic.to_string(), next_cursor);
-
-        let tainted = items
-            .into_iter()
-            .map(|ev| {
+        let tainted: Vec<IngressTainted<PolledEvent>> = if let Some(q) = st.event_topics.get(topic) {
+            let available = q.len().saturating_sub(cursor);
+            let take_count = available.min(max_records);
+            let mut out = Vec::with_capacity(take_count);
+            for ev in q.iter().skip(cursor).take(take_count) {
                 let origin = format!("event:{}:{}", ev.topic, ev.offset);
-                IngressTainted::new(ev, HostPortKind::EventBus, origin, now_ns)
-            })
-            .collect();
+                out.push(IngressTainted::new(
+                    ev.clone(),
+                    HostPortKind::EventBus,
+                    origin,
+                    now_ns,
+                ));
+            }
+            out
+        } else {
+            Vec::new()
+        };
+        let next_cursor = cursor + tainted.len();
+        if let Some(c) = st.event_read_cursors.get_mut(topic) {
+            *c = next_cursor;
+        } else {
+            st.event_read_cursors.insert(topic.to_string(), next_cursor);
+        }
         Ok(tainted)
     }
 }
@@ -2351,9 +2394,9 @@ impl CryptoHostPort for SimHostAdapter {
                 inner_buf.extend_from_slice(data);
                 let inner_digest = sha256_bytes(&inner_buf);
 
-                let mut outer_buf = Vec::with_capacity(64 + 32);
-                outer_buf.extend_from_slice(&opad);
-                outer_buf.extend_from_slice(&inner_digest);
+                let mut outer_buf = [0u8; 96];
+                outer_buf[..64].copy_from_slice(&opad);
+                outer_buf[64..].copy_from_slice(&inner_digest);
                 sha256_bytes(&outer_buf)
             }
         };
@@ -3153,7 +3196,9 @@ pub mod sota_production_adapters {
                 HttpMethod::Head => reqwest::Method::HEAD,
             };
 
-            let mut header_map = reqwest::header::HeaderMap::new();
+            let mut header_map = reqwest::header::HeaderMap::with_capacity(
+                request.headers.len() + usize::from(request.idempotency_key.is_some()),
+            );
             for (k, v) in &request.headers {
                 let name = reqwest::header::HeaderName::from_str(k)
                     .map_err(|e| HttpPortError::TransportFailure(format!("invalid header '{k}': {e}")))?;
@@ -3218,7 +3263,11 @@ pub mod sota_production_adapters {
                     )));
                 }
             }
-            let mut body = Vec::new();
+            let initial_cap = resp
+                .content_length()
+                .and_then(|len| usize::try_from(len).ok())
+                .map_or(0, |len| len.min(MAX_HTTP_RESPONSE_BYTES));
+            let mut body = Vec::with_capacity(initial_cap);
             while let Some(chunk) = resp
                 .chunk()
                 .await
@@ -3362,16 +3411,26 @@ pub mod sota_production_adapters {
             DbRow { columns }
         }
 
-        fn is_read_statement(sql: &str) -> bool {
-            let upper = sql.trim_start().to_ascii_uppercase();
-            upper.starts_with("SELECT")
-                || upper.starts_with("WITH")
-                || upper.starts_with("EXPLAIN")
-                || upper.starts_with("SHOW")
+        #[inline]
+        fn starts_with_ignore_ascii_case(s: &str, prefix: &str) -> bool {
+            s.len() >= prefix.len()
+                && s.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
         }
 
+        #[inline]
+        fn is_read_statement(sql: &str) -> bool {
+            let trimmed = sql.trim_start();
+            Self::starts_with_ignore_ascii_case(trimmed, "SELECT")
+                || Self::starts_with_ignore_ascii_case(trimmed, "WITH")
+                || Self::starts_with_ignore_ascii_case(trimmed, "EXPLAIN")
+                || Self::starts_with_ignore_ascii_case(trimmed, "SHOW")
+        }
+
+        #[inline]
         fn has_returning_clause(sql: &str) -> bool {
-            sql.to_ascii_uppercase().contains(" RETURNING ")
+            sql.as_bytes()
+                .windows(11)
+                .any(|w| w.eq_ignore_ascii_case(b" RETURNING "))
         }
 
         fn bind_params<'q>(
@@ -3638,8 +3697,7 @@ pub mod sota_production_adapters {
         /// Pins a trusted mTLS peer leaf certificate (DER bytes) to its verified
         /// `TlsPeerIdentity`, keyed by its SHA-256 digest.
         pub fn register_tls_peer_der(&mut self, cert_der: &[u8], mut identity: TlsPeerIdentity) {
-            let cert = rustls::pki_types::CertificateDer::from(cert_der.to_vec());
-            let fp: [u8; 32] = Sha256::digest(cert.as_ref()).into();
+            let fp: [u8; 32] = Sha256::digest(cert_der).into();
             if identity.cert_fingerprint_hex.is_empty() {
                 identity.cert_fingerprint_hex = CryptoDigest {
                     algorithm: HashAlgorithm::Sha256,
@@ -3723,14 +3781,15 @@ pub mod sota_production_adapters {
                 return Err(AuthPortError::RevokedToken(wire.jti));
             }
 
-            let (aud_matches, actual_aud) = match &wire.aud {
-                JwtAudienceWire::Single(a) => (a == expected_audience, a.clone()),
-                JwtAudienceWire::Multiple(list) => (
-                    list.iter().any(|a| a == expected_audience),
-                    list.first().cloned().unwrap_or_default(),
-                ),
+            let aud_matches = match &wire.aud {
+                JwtAudienceWire::Single(a) => a == expected_audience,
+                JwtAudienceWire::Multiple(list) => list.iter().any(|a| a == expected_audience),
             };
             if !aud_matches {
+                let actual_aud = match &wire.aud {
+                    JwtAudienceWire::Single(a) => a.clone(),
+                    JwtAudienceWire::Multiple(list) => list.first().cloned().unwrap_or_default(),
+                };
                 return Err(AuthPortError::AudienceMismatch {
                     expected: expected_audience.to_string(),
                     actual: actual_aud,
@@ -3786,8 +3845,7 @@ pub mod sota_production_adapters {
             if cert_der.is_empty() || expected_cn.trim().is_empty() {
                 return Err(AuthPortError::UntrustedPeerCert(expected_cn.to_string()));
             }
-            let cert = rustls::pki_types::CertificateDer::from(cert_der.to_vec());
-            let observed_fp: [u8; 32] = Sha256::digest(cert.as_ref()).into();
+            let observed_fp: [u8; 32] = Sha256::digest(cert_der).into();
 
             let peer = self
                 .pinned_tls_peers

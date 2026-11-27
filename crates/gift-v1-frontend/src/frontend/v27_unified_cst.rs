@@ -540,7 +540,7 @@ impl<'a> Parser<'a> {
 
 
     /// 真 LL(1) 唯一前瞻方法：仅查看当前 Token（空切片时返回合成 EOF）。
-    fn peek(&self) -> &Token {
+    fn peek(&self) -> &'a Token {
         self.tokens
             .get(self.pos)
             .or_else(|| self.tokens.last())
@@ -566,8 +566,8 @@ impl<'a> Parser<'a> {
     }
 
 
-    fn bump(&mut self) -> Token {
-        let tok = self.peek().clone();
+    fn bump(&mut self) -> &'a Token {
+        let tok = self.peek();
         if self.pos + 1 < self.tokens.len() {
             self.pos += 1;
         }
@@ -584,11 +584,11 @@ impl<'a> Parser<'a> {
     }
 
 
-    fn expect_token(&mut self, kind: TokenKind, expected: &str) -> Option<Token> {
+    fn expect_token(&mut self, kind: TokenKind, expected: &str) -> Option<&'a Token> {
         if self.peek_kind() == kind {
             Some(self.bump())
         } else {
-            let tok = self.peek().clone();
+            let tok = self.peek();
             self.error(
                 "E-SYN-UNEXPECTED-TOKEN",
                 format!("期望 {}，实际遇到 `{}`", expected, tok.lexeme),
@@ -602,9 +602,9 @@ impl<'a> Parser<'a> {
     fn expect_ident(&mut self, label: &str) -> Option<(String, Span)> {
         if self.peek_kind() == TokenKind::Ident {
             let tok = self.bump();
-            Some((tok.lexeme, tok.span))
+            Some((tok.lexeme.clone(), tok.span))
         } else {
-            let tok = self.peek().clone();
+            let tok = self.peek();
             self.error(
                 "E-SYN-EXPECTED-IDENT",
                 format!("期望{}标识符，实际遇到 `{}`", label, tok.lexeme),
@@ -632,7 +632,7 @@ impl<'a> Parser<'a> {
 
 
     fn parse_program(&mut self) -> Vec<CstItem> {
-        let mut items = Vec::new();
+        let mut items = Vec::with_capacity(self.tokens.len() / 16 + 1);
         while self.peek_kind() != TokenKind::Eof {
             let before = self.pos;
             if let Some(item) = self.parse_item() {
@@ -903,12 +903,11 @@ impl<'a> Parser<'a> {
                         if self.peek_kind() == TokenKind::Ident {
                             let vtok = self.bump();
                             end_span = vtok.span;
-                            let vname = vtok.lexeme;
-                            variants.push(vname.clone());
+                            variants.push(vtok.lexeme.clone());
                             if self.peek_kind() == TokenKind::LParen {
                                 let (payloads, pspan) = self.parse_variant_payload_types();
                                 end_span = pspan;
-                                variant_payloads.push((vname, payloads));
+                                variant_payloads.push((vtok.lexeme.clone(), payloads));
                             }
                         } else {
                             break;
@@ -968,12 +967,11 @@ impl<'a> Parser<'a> {
                         if self.peek_kind() == TokenKind::Ident {
                             let vtok = self.bump();
                             end_span = vtok.span;
-                            let vname = vtok.lexeme;
-                            variants.push(vname.clone());
+                            variants.push(vtok.lexeme.clone());
                             if self.peek_kind() == TokenKind::LParen {
                                 let (payloads, pspan) = self.parse_variant_payload_types();
                                 end_span = pspan;
-                                variant_payloads.push((vname, payloads));
+                                variant_payloads.push((vtok.lexeme.clone(), payloads));
                             }
                         } else {
                             break;
@@ -1010,7 +1008,7 @@ impl<'a> Parser<'a> {
                 None
             }
             _ => {
-                let tok = self.peek().clone();
+                let tok = self.peek();
                 self.error(
                     "E-SYN-TYPE-BODY",
                     "type 声明需使用 `{ ... }`、`(...)` 或 `= ...` 定义体",
@@ -1189,7 +1187,7 @@ impl<'a> Parser<'a> {
             }
             next if Self::is_top_level_item_start(next) => (Vec::new(), name_span),
             _ => {
-                let tok = self.peek().clone();
+                let tok = self.peek();
                 self.error(
                     "E-SYN-UNIT-BODY",
                     "unit 声明需使用 `(...)`、`{ ... }`、`= <量纲>` 或独立量纲名",
@@ -1208,7 +1206,7 @@ impl<'a> Parser<'a> {
 
 
     fn parse_field_list(&mut self, closing: TokenKind) -> Vec<FieldDecl> {
-        let mut fields = Vec::new();
+        let mut fields = Vec::with_capacity(if self.peek_kind() == closing { 0 } else { 4 });
         while self.peek_kind() != closing && self.peek_kind() != TokenKind::Eof {
             let before = self.pos;
             let Some((name, start)) = self.expect_ident("字段") else {
@@ -1386,7 +1384,8 @@ impl<'a> Parser<'a> {
 
 
     fn parse_param_list(&mut self) -> Vec<ParamDecl> {
-        let mut params = Vec::new();
+        let mut params =
+            Vec::with_capacity(if self.peek_kind() == TokenKind::RParen { 0 } else { 4 });
         while self.peek_kind() != TokenKind::RParen && self.peek_kind() != TokenKind::Eof {
             let Some((name, start)) = self.expect_ident("参数") else {
                 break;
@@ -1456,7 +1455,7 @@ impl<'a> Parser<'a> {
                     end_span = self.expect_token(TokenKind::Gt, "`>`")?.span;
                 }
                 Some(CstType::Named {
-                    name: tok.lexeme,
+                    name: tok.lexeme.clone(),
                     args,
                     span: tok.span.merge(end_span),
                 })
@@ -1487,7 +1486,7 @@ impl<'a> Parser<'a> {
                 Some(CstType::Unit(open.span.merge(close.span)))
             }
             _ => {
-                let tok = self.peek().clone();
+                let tok = self.peek();
                 self.error(
                     "E-SYN-EXPECTED-TYPE",
                     format!("期望类型表达式，实际遇到 `{}`", tok.lexeme),
@@ -1510,7 +1509,8 @@ impl<'a> Parser<'a> {
 
     fn parse_block_inner(&mut self) -> Option<Block> {
         let open = self.expect_token(TokenKind::LBrace, "`{`")?;
-        let mut stmts = Vec::new();
+        let mut stmts =
+            Vec::with_capacity(if self.peek_kind() == TokenKind::RBrace { 0 } else { 4 });
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
             let before = self.pos;
             if let Some(stmt) = self.parse_stmt() {
@@ -1653,7 +1653,7 @@ impl<'a> Parser<'a> {
         if self.is_contextual("in") {
             self.bump();
         } else {
-            let tok = self.peek().clone();
+            let tok = self.peek();
             self.error("E-SYN-FOR-IN", "for 循环头缺少 `in`", tok.span);
             return None;
         }
@@ -1738,7 +1738,8 @@ impl<'a> Parser<'a> {
             return None;
         }
         self.expect_token(TokenKind::LBrace, "`{`")?;
-        let mut arms = Vec::new();
+        let mut arms =
+            Vec::with_capacity(if self.peek_kind() == TokenKind::RBrace { 0 } else { 4 });
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
             let pattern = self.parse_pattern()?;
             let start = pattern.span();
@@ -1798,15 +1799,18 @@ impl<'a> Parser<'a> {
             }
             TokenKind::IntLit => {
                 let tok = self.bump();
-                Some(Pattern::Literal(Literal::Int(tok.lexeme), tok.span))
+                Some(Pattern::Literal(Literal::Int(tok.lexeme.clone()), tok.span))
             }
             TokenKind::FloatLit => {
                 let tok = self.bump();
-                Some(Pattern::Literal(Literal::Float(tok.lexeme), tok.span))
+                Some(Pattern::Literal(
+                    Literal::Float(tok.lexeme.clone()),
+                    tok.span,
+                ))
             }
             TokenKind::StrLit => {
                 let tok = self.bump();
-                Some(Pattern::Literal(Literal::Str(tok.lexeme), tok.span))
+                Some(Pattern::Literal(Literal::Str(tok.lexeme.clone()), tok.span))
             }
             TokenKind::KwTrue => {
                 let tok = self.bump();
@@ -1819,7 +1823,9 @@ impl<'a> Parser<'a> {
             TokenKind::Dot => {
                 let dot_tok = self.bump();
                 let (vname, vspan) = self.expect_ident("前导点变体模式")?;
-                let full_name = format!(".{vname}");
+                let mut full_name = String::with_capacity(1 + vname.len());
+                full_name.push('.');
+                full_name.push_str(&vname);
                 let name_span = dot_tok.span.merge(vspan);
                 if self.peek_kind() == TokenKind::LParen {
                     self.parse_pattern_construct_fields(full_name, name_span)
@@ -1835,13 +1841,13 @@ impl<'a> Parser<'a> {
             TokenKind::Ident => {
                 let tok = self.bump();
                 if self.peek_kind() == TokenKind::LParen {
-                    self.parse_pattern_construct_fields(tok.lexeme, tok.span)
+                    self.parse_pattern_construct_fields(tok.lexeme.clone(), tok.span)
                 } else {
-                    Some(Pattern::Ident(tok.lexeme, tok.span))
+                    Some(Pattern::Ident(tok.lexeme.clone(), tok.span))
                 }
             }
             _ => {
-                let tok = self.peek().clone();
+                let tok = self.peek();
                 self.error(
                     "E-SYN-EXPECTED-PATTERN",
                     format!("期望模式，实际遇到 `{}`", tok.lexeme),
@@ -1994,7 +2000,7 @@ impl<'a> Parser<'a> {
             self.peek_kind(),
             TokenKind::Lt | TokenKind::LtEq | TokenKind::Gt | TokenKind::GtEq
         ) {
-            let bad_tok = self.peek().clone();
+            let bad_tok = self.peek();
             self.error(
                 "E-SYN-CHAINED-COMPARISON",
                 format!(
@@ -2149,6 +2155,9 @@ impl<'a> Parser<'a> {
             });
         }
         let (variant, vspan) = self.expect_ident("前导点变体")?;
+        let mut type_name = String::with_capacity(1 + variant.len());
+        type_name.push('.');
+        type_name.push_str(&variant);
         if self.peek_kind() == TokenKind::LParen {
             self.bump();
             let args = self.parse_arg_list();
@@ -2156,14 +2165,14 @@ impl<'a> Parser<'a> {
             self.reject_trailing_closure_if_present();
             let span = dot_tok.span.merge(close.span);
             Some(Expr::Construct {
-                type_name: format!(".{variant}"),
+                type_name,
                 args,
                 span,
             })
         } else {
             let span = dot_tok.span.merge(vspan);
             Some(Expr::Construct {
-                type_name: format!(".{variant}"),
+                type_name,
                 args: Vec::new(),
                 span,
             })
@@ -2244,7 +2253,7 @@ impl<'a> Parser<'a> {
 
     fn reject_trailing_closure_if_present(&mut self) {
         if !self.in_header_expr && self.peek_kind() == TokenKind::LBrace {
-            let tok = self.peek().clone();
+            let tok = self.peek();
             self.error(
                 "E-SYN-FORBIDDEN-TRAILING-CLOSURE",
                 "Gift v2.4+ 禁止尾随闭包 `{ ... }` 语法",
@@ -2271,19 +2280,22 @@ impl<'a> Parser<'a> {
                     let unit_tok = self.bump();
                     span = span.merge(unit_tok.span);
                 }
-                Some(Expr::Literal(Literal::Int(tok.lexeme), span))
+                Some(Expr::Literal(Literal::Int(tok.lexeme.clone()), span))
             }
             TokenKind::FloatLit => {
                 let tok = self.bump();
-                Some(Expr::Literal(Literal::Float(tok.lexeme), tok.span))
+                Some(Expr::Literal(Literal::Float(tok.lexeme.clone()), tok.span))
             }
             TokenKind::DurationLit => {
                 let tok = self.bump();
-                Some(Expr::Literal(Literal::Duration(tok.lexeme), tok.span))
+                Some(Expr::Literal(
+                    Literal::Duration(tok.lexeme.clone()),
+                    tok.span,
+                ))
             }
             TokenKind::StrLit => {
                 let tok = self.bump();
-                Some(Expr::Literal(Literal::Str(tok.lexeme), tok.span))
+                Some(Expr::Literal(Literal::Str(tok.lexeme.clone()), tok.span))
             }
             TokenKind::KwTrue => {
                 let tok = self.bump();
@@ -2329,19 +2341,21 @@ impl<'a> Parser<'a> {
 
                 if self.peek_kind() == TokenKind::LParen {
                     self.bump();
-                    let args = self.parse_arg_list();
+                    let mut args = self.parse_arg_list();
                     let close = self.expect_token(TokenKind::RParen, "`)`")?;
                     self.reject_trailing_closure_if_present();
                     let span = tok.span.merge(close.span);
 
 
                     // `Set([...])` 集合字面量
-                    if tok.lexeme == "Set" && args.len() == 1 {
-                        if let CallArg::Positional(Expr::ListLit { elements, .. }) = &args[0] {
-                            return Some(Expr::SetLit {
-                                elements: elements.clone(),
-                                span,
-                            });
+                    if tok.lexeme == "Set"
+                        && args.len() == 1
+                        && matches!(&args[0], CallArg::Positional(Expr::ListLit { .. }))
+                    {
+                        if let Some(CallArg::Positional(Expr::ListLit { elements, .. })) =
+                            args.pop()
+                        {
+                            return Some(Expr::SetLit { elements, span });
                         }
                     }
 
@@ -2354,7 +2368,7 @@ impl<'a> Parser<'a> {
                         .is_some_and(|c| c.is_ascii_uppercase())
                     {
                         return Some(Expr::Construct {
-                            type_name: tok.lexeme,
+                            type_name: tok.lexeme.clone(),
                             args,
                             span,
                         });
@@ -2362,20 +2376,20 @@ impl<'a> Parser<'a> {
 
 
                     Some(Expr::Call {
-                        callee: tok.lexeme,
+                        callee: tok.lexeme.clone(),
                         args,
                         span,
                     })
                 } else {
                     self.reject_trailing_closure_if_present();
                     Some(Expr::Ident {
-                        name: tok.lexeme,
+                        name: tok.lexeme.clone(),
                         span: tok.span,
                     })
                 }
             }
             _ => {
-                let tok = self.peek().clone();
+                let tok = self.peek();
                 self.error(
                     "E-SYN-EXPECTED-EXPR",
                     format!("期望表达式，实际遇到 `{}`", tok.lexeme),
@@ -2447,7 +2461,8 @@ impl<'a> Parser<'a> {
 
     /// 真 LL(1) 左因子分解参数列表：支持位置参数与命名参数 `k: v`。
     fn parse_arg_list(&mut self) -> Vec<CallArg> {
-        let mut args = Vec::new();
+        let mut args =
+            Vec::with_capacity(if self.peek_kind() == TokenKind::RParen { 0 } else { 4 });
         while self.peek_kind() != TokenKind::RParen && self.peek_kind() != TokenKind::Eof {
             let Some(first) = self.parse_expr() else {
                 break;
@@ -2512,27 +2527,56 @@ impl Pattern {
 }
 
 
-fn format_cst_type(ty: &CstType) -> String {
+fn write_cst_type(ty: &CstType, out: &mut String) {
     match ty {
         CstType::Named { name, args, .. } => {
-            if args.is_empty() {
-                name.clone()
-            } else {
-                let rendered: Vec<String> = args.iter().map(format_cst_type).collect();
-                format!("{name}<{}>", rendered.join(", "))
+            out.push_str(name);
+            if !args.is_empty() {
+                out.push('<');
+                for (idx, arg) in args.iter().enumerate() {
+                    if idx > 0 {
+                        out.push_str(", ");
+                    }
+                    write_cst_type(arg, out);
+                }
+                out.push('>');
             }
         }
-        CstType::List { elem, .. } => format!("[{}]", format_cst_type(elem)),
-        CstType::Map { key, val, .. } => {
-            format!("[{}: {}]", format_cst_type(key), format_cst_type(val))
+        CstType::List { elem, .. } => {
+            out.push('[');
+            write_cst_type(elem, out);
+            out.push(']');
         }
-        CstType::Unit(_) => "()".to_string(),
+        CstType::Map { key, val, .. } => {
+            out.push('[');
+            write_cst_type(key, out);
+            out.push_str(": ");
+            write_cst_type(val, out);
+            out.push(']');
+        }
+        CstType::Unit(_) => out.push_str("()"),
     }
 }
 
 
+fn format_cst_type(ty: &CstType) -> String {
+    if let CstType::Named { name, args, .. } = ty {
+        if args.is_empty() {
+            return name.clone();
+        }
+    }
+    let mut out = String::with_capacity(24);
+    write_cst_type(ty, &mut out);
+    out
+}
+
+
 fn format_token_slice(tokens: &[Token]) -> String {
-    let mut out = String::new();
+    let cap: usize = tokens
+        .iter()
+        .map(|t| t.lexeme.len() + if t.kind == TokenKind::StrLit { 3 } else { 1 })
+        .sum();
+    let mut out = String::with_capacity(cap);
     for (idx, tok) in tokens.iter().enumerate() {
         if idx > 0 {
             out.push(' ');

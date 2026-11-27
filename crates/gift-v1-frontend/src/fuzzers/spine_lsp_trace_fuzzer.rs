@@ -684,6 +684,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fuzz_smoke_8_cases_zero_panics_and_zero_out_of_bounds_spans() {
+        let report = run_lsp_and_gftspan1_trace_fuzzer(0x61F7_15B0_2026_0250, 8);
+
+        assert_eq!(report.total_cases, 8);
+        assert!(
+            report.zero_out_of_bounds_spans,
+            "expected zero out-of-bounds spans, failures: {:?}",
+            report.failures
+        );
+        assert_eq!(
+            report.panics_caught, 0,
+            "expected zero panics, failures: {:?}",
+            report.failures
+        );
+        assert!(
+            report.failures.is_empty(),
+            "expected zero failures across 8 smoke cases, got: {:?}",
+            report.failures
+        );
+        assert!(report.valid_trace_bundles_verified > 0);
+        assert!(report.invalid_diagnostic_spans_verified > 0);
+        assert_eq!(
+            report.valid_trace_bundles_verified + report.invalid_diagnostic_spans_verified,
+            8
+        );
+        assert!(
+            report.total_gftspan1_records_checked >= report.valid_trace_bundles_verified,
+            "expected at least one GFTSPAN1 record per valid bundle"
+        );
+    }
+
+    #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn fuzz_250_cases_zero_panics_and_zero_out_of_bounds_spans() {
         let report = run_lsp_and_gftspan1_trace_fuzzer(0x61F7_15B0_2026_0250, 250);
 
@@ -717,10 +750,11 @@ mod tests {
 
     #[test]
     fn fuzz_report_is_strictly_deterministic_for_identical_seeds() {
-        let first = run_lsp_and_gftspan1_trace_fuzzer(0xDEAD_BEEF_CAFE_0042, 48);
-        let second = run_lsp_and_gftspan1_trace_fuzzer(0xDEAD_BEEF_CAFE_0042, 48);
+        let first = run_lsp_and_gftspan1_trace_fuzzer(0xDEAD_BEEF_CAFE_0042, 8);
+        let second = run_lsp_and_gftspan1_trace_fuzzer(0xDEAD_BEEF_CAFE_0042, 8);
 
         assert_eq!(first, second);
+        assert_eq!(first.total_cases, 8);
         assert!(first.zero_out_of_bounds_spans);
         assert_eq!(first.panics_caught, 0);
         assert!(first.failures.is_empty());

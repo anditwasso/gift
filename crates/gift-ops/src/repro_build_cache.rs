@@ -15,8 +15,9 @@
 
 use crate::composition_root_gen::TargetProfile;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::fmt;
+use std::fmt::{self, Write};
 
 /// Domain separation prefix for permutation-invariant build keys.
 pub const REPRO_BUILD_KEY_DOMAIN: &[u8] = b"gift.repro_build_key.v1\0";
@@ -45,7 +46,12 @@ impl BuildKey {
 
 impl fmt::Display for BuildKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.to_hex())
+        const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+        for &byte in &self.0 {
+            f.write_char(HEX_DIGITS[(byte >> 4) as usize] as char)?;
+            f.write_char(HEX_DIGITS[(byte & 0x0f) as usize] as char)?;
+        }
+        Ok(())
     }
 }
 
@@ -129,13 +135,14 @@ pub fn canonicalize_module_path(raw_path: &str, host_workspace_root: Option<&str
         Some(root) if !root.trim().is_empty() => {
             let normalized_root = normalize_slashes(root.trim());
             let trimmed_root = normalized_root.trim_end_matches('/');
-            strip_prefix_case_aware(&normalized_raw, trimmed_root)
+            strip_prefix_case_aware(normalized_raw.as_ref(), trimmed_root)
         }
-        _ => normalized_raw.as_str(),
+        _ => normalized_raw.as_ref(),
     };
 
     let without_drive = strip_windows_drive_prefix(stripped);
-    let mut segments: Vec<&str> = Vec::new();
+    let estimated_segments = without_drive.bytes().filter(|&b| b == b'/').count() + 1;
+    let mut segments: Vec<&str> = Vec::with_capacity(estimated_segments);
     for segment in without_drive.split('/') {
         match segment {
             "" | "." => {}
@@ -158,13 +165,18 @@ pub fn canonicalize_module_path(raw_path: &str, host_workspace_root: Option<&str
 ///    `(canonical_module_path, compiler_version, target_profile, source_bytes)`;
 /// 5. Hashing domain prefix, entry count, and length-prefixed fields with BLAKE3.
 pub fn compute_permutation_invariant_key(inputs: &[ReproBuildInput]) -> BuildKey {
-    let mut canonical_entries: Vec<(String, String, String, &[u8])> =
+    let mut canonical_entries: Vec<(String, &str, Cow<'_, str>, &[u8])> =
         Vec::with_capacity(inputs.len());
     for input in inputs {
         let canonical_path =
             canonicalize_module_path(&input.module_path, input.host_workspace_root.as_deref());
-        let compiler_version = input.compiler_version.trim().to_string();
-        let target_profile = input.target_profile.trim().to_ascii_lowercase();
+        let compiler_version = input.compiler_version.trim();
+        let trimmed_profile = input.target_profile.trim();
+        let target_profile = if trimmed_profile.bytes().any(|b| b.is_ascii_uppercase()) {
+            Cow::Owned(trimmed_profile.to_ascii_lowercase())
+        } else {
+            Cow::Borrowed(trimmed_profile)
+        };
         canonical_entries.push((
             canonical_path,
             compiler_version,
@@ -468,7 +480,27 @@ fn update_len_prefixed(hasher: &mut blake3::Hasher, bytes: &[u8]) {
     hasher.update(bytes);
 }
 
-fn normalize_slashes(path: &str) -> String {
+fn normalize_slashes(path: &str) -> Cow<'_, str> {
+    let mut needs_norm = false;
+    let mut prev_slash = false;
+    for &b in path.as_bytes() {
+        if b == b'\\' {
+            needs_norm = true;
+            break;
+        }
+        if b == b'/' {
+            if prev_slash {
+                needs_norm = true;
+                break;
+            }
+            prev_slash = true;
+        } else {
+            prev_slash = false;
+        }
+    }
+    if !needs_norm {
+        return Cow::Borrowed(path);
+    }
     let mut out = String::with_capacity(path.len());
     let mut prev_slash = false;
     for ch in path.chars() {
@@ -483,7 +515,7 @@ fn normalize_slashes(path: &str) -> String {
             prev_slash = false;
         }
     }
-    out
+    Cow::Owned(out)
 }
 
 fn strip_prefix_case_aware<'a>(path: &'a str, root: &str) -> &'a str {

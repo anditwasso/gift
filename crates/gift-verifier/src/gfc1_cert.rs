@@ -95,21 +95,25 @@ pub struct BindingInputs<'a> {
 }
 
 /// Domain-separated BLAKE3 digest for `.gift` source binding.
+#[inline]
 pub fn hash_gift_source_blake3(src: &[u8]) -> [u8; 32] {
     domain_blake3(DOMAIN_GIFT_SRC_V2, src)
 }
 
 /// Domain-separated SHA-256 digest for Rust-0 `.rs` artifact binding.
+#[inline]
 pub fn hash_rust0_artifact_sha256(rs: &[u8]) -> [u8; 32] {
     domain_sha256(DOMAIN_RUST0_V2, rs)
 }
 
 /// Domain-separated SHA-256 digest for verification condition (VC) binding.
+#[inline]
 pub fn hash_vc_sha256(vc: &[u8]) -> [u8; 32] {
     domain_sha256(DOMAIN_VC_V2, vc)
 }
 
 /// Domain-separated BLAKE3 digest for compiled binary artifact binding.
+#[inline]
 pub fn hash_binary_artifact_blake3(bin: &[u8]) -> [u8; 32] {
     domain_blake3(DOMAIN_BIN_V2, bin)
 }
@@ -231,7 +235,30 @@ impl Gfc1V2Cert {
             proof_opcodes.ok_or(CertError::MissingRequiredSection(SEC_PROOF_STEPS))?;
 
         let enforce_strict = strict || (header.flags & FLAG_STRICT_NO_ASSUMED) != 0;
-        if enforce_strict && proof_opcodes.contains(&OPCODE_ASSUMED_TRUSTED) {
+        let last_idx = proof_opcodes.len().saturating_sub(1);
+        let mut has_assumed = false;
+        let mut all_strict_real_prefix = true;
+        let mut any_real_prefix = false;
+        for (idx, &op) in proof_opcodes.iter().enumerate() {
+            if op == OPCODE_ASSUMED_TRUSTED {
+                has_assumed = true;
+            }
+            if idx < last_idx {
+                match op {
+                    OPCODE_RUP | OPCODE_EQ_CHAIN | OPCODE_FARKAS => {
+                        any_real_prefix = true;
+                    }
+                    OPCODE_ASSUMED_TRUSTED => {
+                        any_real_prefix = true;
+                        all_strict_real_prefix = false;
+                    }
+                    _ => {
+                        all_strict_real_prefix = false;
+                    }
+                }
+            }
+        }
+        if enforce_strict && has_assumed {
             return Err(CertError::AssumedStepRejectedInStrictMode);
         }
         if proof_opcodes.last().copied() != Some(OPCODE_EMPTY_CLAUSE) {
@@ -239,21 +266,10 @@ impl Gfc1V2Cert {
         }
 
         // Reject hollow certificates such as `[0x00]` that lack any real inference step before the terminal empty clause.
-        let prefix_len = proof_opcodes.len().saturating_sub(1);
-        let prefix = proof_opcodes.get(..prefix_len).unwrap_or(&[]);
         let has_real_step = if enforce_strict {
-            !prefix.is_empty()
-                && prefix
-                    .iter()
-                    .all(|&op| matches!(op, OPCODE_RUP | OPCODE_EQ_CHAIN | OPCODE_FARKAS))
+            last_idx > 0 && all_strict_real_prefix
         } else {
-            !prefix.is_empty()
-                && prefix.iter().any(|&op| {
-                    matches!(
-                        op,
-                        OPCODE_RUP | OPCODE_EQ_CHAIN | OPCODE_FARKAS | OPCODE_ASSUMED_TRUSTED
-                    )
-                })
+            last_idx > 0 && any_real_prefix
         };
         if !has_real_step {
             return Err(CertError::HollowProofCertificate);
@@ -320,15 +336,16 @@ impl Gfc1V2Cert {
 
     /// Canonical encoder used by `giftc` artifact generation and unit tests to construct byte-exact `GFC1 v2` certificates.
     pub fn encode(&self) -> Result<Vec<u8>, CertError> {
-        let mut sections: Vec<(u16, Vec<u8>)> = Vec::with_capacity(3);
-
         // SEC_META
-        let mut meta_buf = Vec::new();
+        let meta_cap = 10usize
+            .saturating_add(self.meta.module_name.len())
+            .saturating_add(self.meta.fn_symbol.len())
+            .saturating_add(self.meta.compiler_version.len());
+        let mut meta_buf = Vec::with_capacity(meta_cap);
         write_str(&mut meta_buf, &self.meta.module_name)?;
         write_str(&mut meta_buf, &self.meta.fn_symbol)?;
         write_str(&mut meta_buf, &self.meta.compiler_version)?;
         meta_buf.extend_from_slice(&self.meta.max_stack_bytes.to_le_bytes());
-        sections.push((SEC_META, meta_buf));
 
         // SEC_PROOF_STEPS
         if self.proof_opcodes.len() > MAX_PROOF_STEPS {
@@ -337,10 +354,12 @@ impl Gfc1V2Cert {
         let mut step_buf = Vec::with_capacity(4 + self.proof_opcodes.len());
         step_buf.extend_from_slice(&(self.proof_opcodes.len() as u32).to_le_bytes());
         step_buf.extend_from_slice(&self.proof_opcodes);
-        sections.push((SEC_PROOF_STEPS, step_buf));
 
+        let mut sections: Vec<(u16, &[u8])> = Vec::with_capacity(3);
+        sections.push((SEC_META, &meta_buf));
+        sections.push((SEC_PROOF_STEPS, &step_buf));
         if let Some(w) = &self.witness_bytes {
-            sections.push((SEC_WITNESS, w.clone()));
+            sections.push((SEC_WITNESS, w.as_slice()));
         }
 
         let sec_count = sections.len() as u32;
@@ -426,6 +445,7 @@ fn decode_proof_steps(payload: &[u8]) -> Result<Vec<u8>, CertError> {
     Ok(slice.to_vec())
 }
 
+#[inline]
 fn write_str(out: &mut Vec<u8>, s: &str) -> Result<(), CertError> {
     if s.len() > MAX_STR_LEN || s.as_bytes().contains(&0) {
         return Err(CertError::InvalidUtf8OrNul);
@@ -453,6 +473,7 @@ fn domain_blake3(domain: &[u8], payload: &[u8]) -> [u8; 32] {
     *h.finalize().as_bytes()
 }
 
+#[inline]
 fn ct_eq_32(a: &[u8; 32], b: &[u8]) -> bool {
     if b.len() != 32 {
         return false;
@@ -470,14 +491,17 @@ struct Cursor<'a> {
 }
 
 impl<'a> Cursor<'a> {
+    #[inline]
     const fn new(buf: &'a [u8]) -> Self {
         Self { buf, pos: 0 }
     }
 
+    #[inline]
     const fn remaining(&self) -> usize {
         self.buf.len().saturating_sub(self.pos)
     }
 
+    #[inline]
     fn read_slice(&mut self, n: usize) -> Result<&'a [u8], CertError> {
         let end = self.pos.checked_add(n).ok_or(CertError::TooShort)?;
         let s = self.buf.get(self.pos..end).ok_or(CertError::TooShort)?;
@@ -485,6 +509,7 @@ impl<'a> Cursor<'a> {
         Ok(s)
     }
 
+    #[inline]
     fn read_bytes<const N: usize>(&mut self) -> Result<[u8; N], CertError> {
         let s = self.read_slice(N)?;
         let mut arr = [0u8; N];
@@ -492,14 +517,17 @@ impl<'a> Cursor<'a> {
         Ok(arr)
     }
 
+    #[inline]
     fn read_u16(&mut self) -> Result<u16, CertError> {
         Ok(u16::from_le_bytes(self.read_bytes::<2>()?))
     }
 
+    #[inline]
     fn read_u32(&mut self) -> Result<u32, CertError> {
         Ok(u32::from_le_bytes(self.read_bytes::<4>()?))
     }
 
+    #[inline]
     fn read_str(&mut self) -> Result<String, CertError> {
         let len = self.read_u16()? as usize;
         if len > MAX_STR_LEN {

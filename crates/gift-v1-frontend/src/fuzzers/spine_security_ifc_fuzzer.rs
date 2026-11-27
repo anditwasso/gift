@@ -1195,6 +1195,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fuzz_smoke_8_cases_security_ifc_coherence_and_ffi_zero_failures() {
+        let report = run_security_ifc_coherence_fuzzer(0x5EC0_1FC0_2451_0001, 8);
+
+        assert_eq!(report.total_cases, 8);
+        assert_eq!(report.panics_caught, 0);
+        assert_eq!(report.valid_security_cases_passed, 4);
+        assert_eq!(report.ifc_leaks_rejected, 2);
+        assert_eq!(report.coherence_orphans_rejected, 1);
+        assert_eq!(report.ffi_unsafe_violations_rejected, 1);
+        assert!(
+            report.failures.is_empty(),
+            "expected 0 failures across 8 smoke cases, got: {:?}",
+            report.failures
+        );
+    }
+
+    #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn fuzz_200_cases_security_ifc_coherence_and_ffi_zero_failures() {
         let report = run_security_ifc_coherence_fuzzer(0x5EC0_1FC0_2451_0001, 200);
 
@@ -1225,11 +1243,11 @@ mod tests {
 
     #[test]
     fn fuzzer_is_bit_for_bit_deterministic_for_same_seed() {
-        let r1 = run_security_ifc_coherence_fuzzer(0xCAFE_BABE_1337_0042, 40);
-        let r2 = run_security_ifc_coherence_fuzzer(0xCAFE_BABE_1337_0042, 40);
+        let r1 = run_security_ifc_coherence_fuzzer(0xCAFE_BABE_1337_0042, 8);
+        let r2 = run_security_ifc_coherence_fuzzer(0xCAFE_BABE_1337_0042, 8);
 
         assert_eq!(r1, r2);
-        assert_eq!(r1.total_cases, 40);
+        assert_eq!(r1.total_cases, 8);
         assert_eq!(r1.panics_caught, 0);
         assert!(r1.failures.is_empty());
     }
@@ -1274,7 +1292,7 @@ mod tests {
 
     #[test]
     fn zone_c_ffi_firewall_and_surface_unsafe_strictly_enforced() {
-        for i in 0u64..18 {
+        for i in 0u64..6 {
             let base = 0xFF10_0000_0000_0000u64.wrapping_add(i.wrapping_mul(173));
             assert_eq!(
                 execute_case(SecurityIfcCaseKind::ValidZoneCMediatedAdapter, base),

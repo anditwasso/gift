@@ -35,6 +35,7 @@ pub enum Confidentiality {
 
 impl Confidentiality {
     /// Monotone confidentiality flow partial order (`self <= target`).
+    #[inline]
     #[must_use]
     pub const fn flows_to(self, target: Self) -> bool {
         match (self, target) {
@@ -44,6 +45,7 @@ impl Confidentiality {
     }
 
     /// Least upper bound (`a ⊔ b`) on the confidentiality axis.
+    #[inline]
     #[must_use]
     pub const fn join(self, other: Self) -> Self {
         match (self, other) {
@@ -53,6 +55,7 @@ impl Confidentiality {
     }
 
     /// Greatest lower bound (`a ⊓ b`) on the confidentiality axis.
+    #[inline]
     #[must_use]
     pub const fn meet(self, other: Self) -> Self {
         match (self, other) {
@@ -75,6 +78,7 @@ pub enum Integrity {
 
 impl Integrity {
     /// Monotone taint-flow partial order (`self <= target`).
+    #[inline]
     #[must_use]
     pub const fn flows_to(self, target: Self) -> bool {
         match (self, target) {
@@ -84,6 +88,7 @@ impl Integrity {
     }
 
     /// Least upper bound (`a ⊔ b`) on the integrity axis.
+    #[inline]
     #[must_use]
     pub const fn join(self, other: Self) -> Self {
         match (self, other) {
@@ -93,6 +98,7 @@ impl Integrity {
     }
 
     /// Greatest lower bound (`a ⊓ b`) on the integrity axis.
+    #[inline]
     #[must_use]
     pub const fn meet(self, other: Self) -> Self {
         match (self, other) {
@@ -139,6 +145,7 @@ impl SecurityLabel {
     }
 
     /// Component-wise monotone information-flow partial order (`self <= target`).
+    #[inline]
     #[must_use]
     pub const fn flows_to(self, target: Self) -> bool {
         self.confidentiality.flows_to(target.confidentiality)
@@ -149,6 +156,7 @@ impl SecurityLabel {
     ///
     /// Preserves both secrecy and untrusted taint independently:
     /// `SECRET.join(UNTRUSTED)` yields `SECRET_UNTRUSTED` (`is_secret() && is_untrusted()`).
+    #[inline]
     #[must_use]
     pub const fn join(self, other: Self) -> Self {
         Self {
@@ -158,6 +166,7 @@ impl SecurityLabel {
     }
 
     /// Component-wise greatest lower bound (`a ⊓ b`) in the 2D product lattice.
+    #[inline]
     #[must_use]
     pub const fn meet(self, other: Self) -> Self {
         Self {
@@ -167,18 +176,21 @@ impl SecurityLabel {
     }
 
     /// Returns `true` if confidentiality is `Secret` (`SECRET` or `SECRET_UNTRUSTED`).
+    #[inline]
     #[must_use]
     pub const fn is_secret(self) -> bool {
         matches!(self.confidentiality, Confidentiality::Secret)
     }
 
     /// Returns `true` if integrity is `Untrusted` (`UNTRUSTED` or `SECRET_UNTRUSTED`).
+    #[inline]
     #[must_use]
     pub const fn is_untrusted(self) -> bool {
         matches!(self.integrity, Integrity::Untrusted)
     }
 
     /// Returns `true` if the label is both non-secret and clean (`(Public, Verified)`).
+    #[inline]
     #[must_use]
     pub const fn is_clean(self) -> bool {
         !self.is_secret() && !self.is_untrusted()
@@ -305,6 +317,7 @@ pub enum SinkKind {
 
 impl SinkKind {
     /// Returns `true` if `Secret<T>` is strictly forbidden from flowing into this sink.
+    #[inline]
     #[must_use]
     pub const fn forbids_secret(self) -> bool {
         matches!(
@@ -319,6 +332,7 @@ impl SinkKind {
     }
 
     /// Returns `true` if unsanitized `Untrusted<T>` is strictly forbidden from flowing into this sink.
+    #[inline]
     #[must_use]
     pub const fn forbids_untrusted(self) -> bool {
         matches!(
@@ -499,6 +513,7 @@ pub const BUILTIN_TRUSTED_SANITIZERS: &[&str] = &[
 ];
 
 /// Returns `true` iff `callee` is in the built-in trusted sanitizer allowlist.
+#[inline]
 #[must_use]
 pub fn is_builtin_trusted_sanitizer(callee: &str) -> bool {
     BUILTIN_TRUSTED_SANITIZERS.contains(&callee)
@@ -520,28 +535,31 @@ impl Default for IfcCtAnalyzer {
     }
 }
 
+#[inline]
 fn merge_outer_env(
     base: &mut BTreeMap<String, SecurityLabel>,
     branch_env: &BTreeMap<String, SecurityLabel>,
-) {
+) -> bool {
+    let mut changed = false;
     for (name, base_label) in base.iter_mut() {
         if let Some(&branch_label) = branch_env.get(name) {
-            *base_label = base_label.join(branch_label);
+            let joined = base_label.join(branch_label);
+            if joined != *base_label {
+                *base_label = joined;
+                changed = true;
+            }
         }
     }
+    changed
 }
 
 impl IfcCtAnalyzer {
     /// Creates an empty analyzer preloaded with built-in trusted sanitizers and no diagnostics.
     #[must_use]
     pub fn new() -> Self {
-        let mut trusted_sanitizers = BTreeSet::new();
-        for &name in BUILTIN_TRUSTED_SANITIZERS {
-            trusted_sanitizers.insert(name.to_owned());
-        }
         Self {
             env: BTreeMap::new(),
-            trusted_sanitizers,
+            trusted_sanitizers: BTreeSet::new(),
             diagnostics: Vec::new(),
         }
     }
@@ -552,11 +570,14 @@ impl IfcCtAnalyzer {
     }
 
     /// Returns `true` iff `callee` is explicitly present in this analyzer's trusted sanitizer allowlist.
+    #[inline]
     #[must_use]
     pub fn is_trusted_sanitizer(&self, callee: &str) -> bool {
-        self.trusted_sanitizers.contains(callee)
+        is_builtin_trusted_sanitizer(callee)
+            || (!self.trusted_sanitizers.is_empty() && self.trusted_sanitizers.contains(callee))
     }
 
+    #[inline]
     fn apply_trusted_sanitizer(&self, callee: &str, input: SecurityLabel) -> SecurityLabel {
         if self.is_trusted_sanitizer(callee) {
             SecurityLabel::new(input.confidentiality, Integrity::Verified)
@@ -571,6 +592,7 @@ impl IfcCtAnalyzer {
     }
 
     /// Looks up the current [`SecurityLabel`] of `name`.
+    #[inline]
     #[must_use]
     pub fn label_of(&self, name: &str) -> Option<SecurityLabel> {
         self.env.get(name).copied()
@@ -640,7 +662,7 @@ impl IfcCtAnalyzer {
             } => {
                 let val_label = self.eval_expr(value, pc);
                 let effective = val_label.join(pc);
-                if let Some(target) = *declared {
+                let new_label = if let Some(target) = *declared {
                     self.check_label_flow(
                         name,
                         val_label,
@@ -649,9 +671,14 @@ impl IfcCtAnalyzer {
                         "let_binding",
                         *span,
                     );
-                    self.env.insert(name.clone(), target.join(effective));
+                    target.join(effective)
                 } else {
-                    self.env.insert(name.clone(), effective);
+                    effective
+                };
+                if let Some(slot) = self.env.get_mut(name.as_str()) {
+                    *slot = new_label;
+                } else {
+                    self.env.insert(name.clone(), new_label);
                 }
             }
             IfcStmt::Assign { name, value, span } => {
@@ -675,25 +702,39 @@ impl IfcCtAnalyzer {
             } => {
                 let cond_label = self.check_branch(BranchKind::When, cond, pc, *span);
                 let branch_pc = pc.join(cond_label);
-                let saved_env = self.env.clone();
-
-                for s in then_body {
-                    self.analyze_stmt(s, branch_pc);
+                if then_body.is_empty() && else_body.is_empty() {
+                    return;
                 }
-                let then_env = self.env.clone();
-
-                self.env = saved_env.clone();
-                for s in else_body {
-                    self.analyze_stmt(s, branch_pc);
+                if else_body.is_empty() {
+                    let mut merged = self.env.clone();
+                    for s in then_body {
+                        self.analyze_stmt(s, branch_pc);
+                    }
+                    merge_outer_env(&mut merged, &self.env);
+                    self.env = merged;
+                } else if then_body.is_empty() {
+                    let mut merged = self.env.clone();
+                    for s in else_body {
+                        self.analyze_stmt(s, branch_pc);
+                    }
+                    merge_outer_env(&mut merged, &self.env);
+                    self.env = merged;
+                } else {
+                    let saved_env = self.env.clone();
+                    for s in then_body {
+                        self.analyze_stmt(s, branch_pc);
+                    }
+                    let then_env = std::mem::replace(&mut self.env, saved_env.clone());
+                    for s in else_body {
+                        self.analyze_stmt(s, branch_pc);
+                    }
+                    // Merge outer-variable taint/secrecy updates from both branches without
+                    // leaking branch-local `let` bindings out of scope.
+                    let mut merged = saved_env;
+                    merge_outer_env(&mut merged, &then_env);
+                    merge_outer_env(&mut merged, &self.env);
+                    self.env = merged;
                 }
-                let else_env = self.env.clone();
-
-                // Merge outer-variable taint/secrecy updates from both branches without
-                // leaking branch-local `let` bindings out of scope.
-                let mut merged = saved_env;
-                merge_outer_env(&mut merged, &then_env);
-                merge_outer_env(&mut merged, &else_env);
-                self.env = merged;
             }
             IfcStmt::Match {
                 scrutinee,
@@ -702,34 +743,53 @@ impl IfcCtAnalyzer {
             } => {
                 let scrutinee_label = self.check_branch(BranchKind::Match, scrutinee, pc, *span);
                 let branch_pc = pc.join(scrutinee_label);
-                let saved_env = self.env.clone();
-                let mut merged = saved_env.clone();
-
-                for arm in arms {
-                    self.env = saved_env.clone();
-                    for s in arm {
+                if arms.is_empty() {
+                    return;
+                }
+                if arms.len() == 1 {
+                    let mut merged = self.env.clone();
+                    for s in &arms[0] {
                         self.analyze_stmt(s, branch_pc);
                     }
                     merge_outer_env(&mut merged, &self.env);
+                    self.env = merged;
+                } else {
+                    let mut saved_env = Some(self.env.clone());
+                    let mut merged = self.env.clone();
+                    let last_idx = arms.len() - 1;
+                    for (idx, arm) in arms.iter().enumerate() {
+                        if idx > 0 {
+                            if idx == last_idx {
+                                if let Some(saved) = saved_env.take() {
+                                    self.env = saved;
+                                }
+                            } else if let Some(ref saved) = saved_env {
+                                self.env = saved.clone();
+                            }
+                        }
+                        for s in arm {
+                            self.analyze_stmt(s, branch_pc);
+                        }
+                        merge_outer_env(&mut merged, &self.env);
+                    }
+                    self.env = merged;
                 }
-                self.env = merged;
             }
             IfcStmt::Loop { cond, body, span } => {
-                let saved_env = self.env.clone();
-                let mut merged = saved_env.clone();
+                let mut merged = self.env.clone();
                 // Fixed-point iteration (height of 2D lattice is 2 per variable, so
                 // iterating until outer environment stabilizes catches loop-carried flows).
-                let max_iters = saved_env.len().saturating_mul(2).saturating_add(2);
-                for _ in 0..max_iters {
-                    let prev_outer = merged.clone();
-                    self.env = merged.clone();
+                let max_iters = merged.len().saturating_mul(2).saturating_add(2);
+                for iter in 0..max_iters {
+                    if iter > 0 {
+                        self.env = merged.clone();
+                    }
                     let cond_label = self.check_branch(BranchKind::Loop, cond, pc, *span);
                     let loop_pc = pc.join(cond_label);
                     for s in body {
                         self.analyze_stmt(s, loop_pc);
                     }
-                    merge_outer_env(&mut merged, &self.env);
-                    if merged == prev_outer {
+                    if !merge_outer_env(&mut merged, &self.env) {
                         break;
                     }
                 }
@@ -882,13 +942,18 @@ impl IfcCtAnalyzer {
     ) {
         let expr_label = self.eval_expr(expr, pc);
         let effective = expr_label.join(pc);
-        let sym = expr_symbol(expr);
+        let leak_secret = sink.forbids_secret() && effective.is_secret();
+        let untrusted_sink = sink.forbids_untrusted() && effective.is_untrusted();
 
-        if sink.forbids_secret() && effective.is_secret() {
+        if leak_secret && untrusted_sink {
+            let sym = expr_symbol(expr);
             self.emit_secret_leak(sym.clone(), effective, sink.as_str(), span);
-        }
-
-        if sink.forbids_untrusted() && effective.is_untrusted() {
+            self.emit_untrusted_sink(sym, effective, sink, span);
+        } else if leak_secret {
+            let sym = expr_symbol(expr);
+            self.emit_secret_leak(sym, effective, sink.as_str(), span);
+        } else if untrusted_sink {
+            let sym = expr_symbol(expr);
             self.emit_untrusted_sink(sym, effective, sink, span);
         }
     }
@@ -934,16 +999,17 @@ impl IfcCtAnalyzer {
         context: &str,
         span: SourceSpan,
     ) {
+        let message = format!(
+            "Secret<T> value '{symbol}' is forbidden from flowing into observable sink '{context}'"
+        );
         self.push_diag(IfcCtDiagnostic {
             code: CODE_SECRET_LEAK,
             kind: IfcCtViolationKind::SecretLeak,
             span,
-            symbol: symbol.clone(),
+            symbol,
             label,
             context: context.to_owned(),
-            message: format!(
-                "Secret<T> value '{symbol}' is forbidden from flowing into observable sink '{context}'"
-            ),
+            message,
         });
     }
 
@@ -954,17 +1020,18 @@ impl IfcCtAnalyzer {
         kind: BranchKind,
         span: SourceSpan,
     ) {
+        let kind_str = kind.as_str();
+        let message = format!(
+            "Secret<T> value '{symbol}' is forbidden as a {kind_str} condition/index (timing side-channel)"
+        );
         self.push_diag(IfcCtDiagnostic {
             code: CODE_TIMING_BRANCH,
             kind: IfcCtViolationKind::TimingBranch,
             span,
-            symbol: symbol.clone(),
+            symbol,
             label,
-            context: kind.as_str().to_owned(),
-            message: format!(
-                "Secret<T> value '{symbol}' is forbidden as a {} condition/index (timing side-channel)",
-                kind.as_str()
-            ),
+            context: kind_str.to_owned(),
+            message,
         });
     }
 
@@ -975,16 +1042,17 @@ impl IfcCtAnalyzer {
         op: &str,
         span: SourceSpan,
     ) {
+        let message = format!(
+            "Secret<T> value '{symbol}' is forbidden in non-constant-time operator '{op}' (timing side-channel)"
+        );
         self.push_diag(IfcCtDiagnostic {
             code: CODE_TIMING_BRANCH,
             kind: IfcCtViolationKind::TimingBranch,
             span,
-            symbol: symbol.clone(),
+            symbol,
             label,
             context: format!("var_time_op({op})"),
-            message: format!(
-                "Secret<T> value '{symbol}' is forbidden in non-constant-time operator '{op}' (timing side-channel)"
-            ),
+            message,
         });
     }
 
@@ -995,17 +1063,18 @@ impl IfcCtAnalyzer {
         sink: SinkKind,
         span: SourceSpan,
     ) {
+        let sink_str = sink.as_str();
+        let message = format!(
+            "Untrusted<T> value '{symbol}' must pass through an allowlisted verifier before entering '{sink_str}' sink"
+        );
         self.push_diag(IfcCtDiagnostic {
             code: CODE_UNTRUSTED_SINK,
             kind: IfcCtViolationKind::UntrustedSink,
             span,
-            symbol: symbol.clone(),
+            symbol,
             label,
-            context: sink.as_str().to_owned(),
-            message: format!(
-                "Untrusted<T> value '{symbol}' must pass through an allowlisted verifier before entering '{}' sink",
-                sink.as_str()
-            ),
+            context: sink_str.to_owned(),
+            message,
         });
     }
 }
@@ -1014,6 +1083,7 @@ impl IfcCtAnalyzer {
 /// - Only explicitly allowlisted built-in sanitizers (`BUILTIN_TRUSTED_SANITIZERS`) endorse
 ///   integrity `Untrusted -> Verified` while STRICTLY preserving confidentiality.
 /// - Any non-allowlisted function (even if prefixed with `verify_`) preserves the input label unchanged.
+#[inline]
 #[must_use]
 pub fn apply_sanitizer(callee: &str, input: SecurityLabel) -> SecurityLabel {
     if is_builtin_trusted_sanitizer(callee) {
@@ -1023,6 +1093,7 @@ pub fn apply_sanitizer(callee: &str, input: SecurityLabel) -> SecurityLabel {
     }
 }
 
+#[inline]
 fn is_arithmetic_op(op: &str) -> bool {
     matches!(
         op,
@@ -1038,6 +1109,7 @@ fn is_arithmetic_op(op: &str) -> bool {
     )
 }
 
+#[inline]
 fn is_variable_time_div_mod_op(op: &str) -> bool {
     matches!(op, "/" | "%" | "checked_div" | "checked_rem" | "div_euclid" | "rem_euclid")
 }

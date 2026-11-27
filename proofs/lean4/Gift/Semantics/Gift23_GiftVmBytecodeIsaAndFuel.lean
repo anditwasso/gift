@@ -130,6 +130,39 @@ theorem vmStep_fuel_decreases (prog : List Instr) (st st' : VmState)
       | ret reg =>
         cases h
 
+theorem vmStep_zero_fuel_never_running (prog : List Instr) (st st' : VmState)
+    (h0 : st.fuel = 0) : vmStep prog st ≠ .running st' := by
+  intro hstep
+  have hlt := vmStep_fuel_decreases prog st st' hstep
+  omega
+
+theorem vmStep_fuel_exact_drop (prog : List Instr) (st st' : VmState) (instr : Instr)
+    (hget : prog[st.pc]? = some instr) (hstep : vmStep prog st = .running st') :
+    st'.fuel + fuelCost instr = st.fuel ∧ fuelCost instr ≤ st.fuel := by
+  unfold vmStep at hstep
+  rw [hget] at hstep
+  by_cases hlt : st.fuel < fuelCost instr
+  · simp [hlt] at hstep
+  · simp [hlt] at hstep
+    cases instr with
+    | loadImm dst val =>
+      cases hstep; dsimp; omega
+    | mov dst src =>
+      cases hstep; dsimp; omega
+    | add dst r1 r2 =>
+      cases hstep; dsimp; omega
+    | sub dst r1 r2 =>
+      cases hstep; dsimp; omega
+    | mul dst r1 r2 =>
+      cases hstep; dsimp; omega
+    | jmp target =>
+      cases hstep; dsimp; omega
+    | brZero reg target =>
+      dsimp at hstep
+      split at hstep <;> (cases hstep; dsimp; omega)
+    | ret reg =>
+      cases hstep
+
 /-- Fuel-bounded multi-step interpreter returning final outcome and exact steps taken. -/
 def vmRunAux (prog : List Instr) (st : VmState) : (VmOutcome × Nat) :=
   match hstep : vmStep prog st with
@@ -162,6 +195,17 @@ theorem vmRun_terminates_within_fuel (prog : List Instr) (st : VmState) :
     · next out =>
       simp only []
       omega
+
+theorem vmRun_steps_pos (prog : List Instr) (st : VmState) :
+    1 ≤ vmSteps prog st := by
+  unfold vmSteps vmRunAux
+  split
+  · next st' hstep =>
+    simp only []
+    omega
+  · next out =>
+    simp only []
+    omega
 
 /-- Theorem 2: VM Execution Determinism (same program and state yield identical outcome). -/
 theorem vmStep_deterministic (prog : List Instr) (st : VmState) (o₁ o₂ : VmOutcome)
@@ -205,6 +249,57 @@ def wcfUpper : ArithExpr → Nat
   | .sub e₁ e₂ => wcfUpper e₁ + wcfUpper e₂ + 1
   | .mul e₁ e₂ => wcfUpper e₁ + wcfUpper e₂ + 2
 
+/-- Cumulative static fuel cost of a straight-line instruction block. -/
+def blockFuelCost : List Instr → Nat
+  | []            => 0
+  | instr :: rest => fuelCost instr + blockFuelCost rest
+
+theorem blockFuelCost_append (c₁ c₂ : List Instr) :
+    blockFuelCost (c₁ ++ c₂) = blockFuelCost c₁ + blockFuelCost c₂ := by
+  induction c₁ with
+  | nil =>
+    simp [blockFuelCost]
+  | cons instr rest ih =>
+    simp only [List.cons_append, blockFuelCost, ih]
+    omega
+
+theorem wcfUpper_pos (e : ArithExpr) : 1 ≤ wcfUpper e := by
+  induction e with
+  | lit _ =>
+    simp [wcfUpper]
+  | add _ _ ih₁ ih₂ =>
+    simp only [wcfUpper]
+    omega
+  | sub _ _ ih₁ ih₂ =>
+    simp only [wcfUpper]
+    omega
+  | mul _ _ ih₁ ih₂ =>
+    simp only [wcfUpper]
+    omega
+
+theorem compileExpr_fuel_eq_wcfUpper (e : ArithExpr) (dst : Nat) :
+    blockFuelCost (compileExpr e dst) = wcfUpper e := by
+  induction e generalizing dst with
+  | lit v =>
+    simp [compileExpr, blockFuelCost, fuelCost, wcfUpper]
+  | add e₁ e₂ ih₁ ih₂ =>
+    simp only [compileExpr, blockFuelCost_append, blockFuelCost, fuelCost, wcfUpper, ih₁, ih₂]
+    omega
+  | sub e₁ e₂ ih₁ ih₂ =>
+    simp only [compileExpr, blockFuelCost_append, blockFuelCost, fuelCost, wcfUpper, ih₁, ih₂]
+    omega
+  | mul e₁ e₂ ih₁ ih₂ =>
+    simp only [compileExpr, blockFuelCost_append, blockFuelCost, fuelCost, wcfUpper, ih₁, ih₂]
+    omega
+
+theorem compileExpr_nonempty (e : ArithExpr) (dst : Nat) :
+    compileExpr e dst ≠ [] := by
+  intro hnil
+  have hcost := compileExpr_fuel_eq_wcfUpper e dst
+  simp only [hnil, blockFuelCost] at hcost
+  have hpos := wcfUpper_pos e
+  omega
+
 /-- Sequential straight-line execution of a code block over a register file with fuel. -/
 def execBlock : List Instr → RegFile → Nat → Option (RegFile × Nat)
   | [], regs, fuel => some (regs, fuel)
@@ -240,6 +335,54 @@ theorem execBlock_append (c₁ c₂ : List Instr) (regs regs₁ : RegFile) (f f�
       · exact ih _ _ h₁
       · exact ih _ _ h₁
       · exact ih _ _ h₁
+
+theorem execBlock_fuel_conservation (c : List Instr) (regs regs' : RegFile) (f f' : Nat)
+    (h : execBlock c regs f = some (regs', f')) :
+    f' + blockFuelCost c = f ∧ blockFuelCost c ≤ f := by
+  induction c generalizing regs f with
+  | nil =>
+    simp [execBlock] at h
+    rcases h with ⟨_, rfl⟩
+    simp [blockFuelCost]
+  | cons instr rest ih =>
+    simp only [execBlock] at h
+    by_cases hlt : f < fuelCost instr
+    · simp [hlt] at h
+    · simp [hlt] at h
+      cases instr with
+      | loadImm dst val =>
+        have ⟨hsum, hle⟩ := ih _ _ h
+        simp only [blockFuelCost]
+        omega
+      | mov dst src =>
+        have ⟨hsum, hle⟩ := ih _ _ h
+        simp only [blockFuelCost]
+        omega
+      | add dst r1 r2 =>
+        have ⟨hsum, hle⟩ := ih _ _ h
+        simp only [blockFuelCost]
+        omega
+      | sub dst r1 r2 =>
+        have ⟨hsum, hle⟩ := ih _ _ h
+        simp only [blockFuelCost]
+        omega
+      | mul dst r1 r2 =>
+        have ⟨hsum, hle⟩ := ih _ _ h
+        simp only [blockFuelCost]
+        omega
+      | jmp target => cases h
+      | brZero reg target => cases h
+      | ret reg => cases h
+
+theorem execBlock_insufficient_fuel_none (c : List Instr) (regs : RegFile) (f : Nat)
+    (hlt : f < blockFuelCost c) :
+    execBlock c regs f = none := by
+  cases hexec : execBlock c regs f with
+  | none => rfl
+  | some res =>
+    rcases res with ⟨regs', f'⟩
+    have ⟨_, hle⟩ := execBlock_fuel_conservation c regs regs' f f' hexec
+    omega
 
 /-- Theorem 3: Path-C DDC Compiler-to-VM Semantic Equivalence & Register Frame Preservation. -/
 theorem compileExpr_sound (e : ArithExpr) (dst : Nat) (regs : RegFile) (fuel : Nat)
@@ -319,5 +462,27 @@ theorem compileExpr_sound (e : ArithExpr) (dst : Nat) (regs : RegFile) (fuel : N
       rw [hframe₂ r (Nat.lt_trans hr (Nat.lt_succ_self dst))]
       exact hframe₁ r hr
 
+theorem compileExpr_fuel_monotone (e : ArithExpr) (dst : Nat) (regs : RegFile) (f extra : Nat)
+    (hfuel : f ≥ wcfUpper e) :
+    ∃ regs', execBlock (compileExpr e dst) regs (f + extra) =
+      some (regs', (f - wcfUpper e) + extra) ∧
+      regs' dst = evalExpr e := by
+  have hge : f + extra ≥ wcfUpper e := by omega
+  obtain ⟨regs', hexec, hval, _⟩ := compileExpr_sound e dst regs (f + extra) hge
+  refine ⟨regs', ?_, hval⟩
+  have hsub : f + extra - wcfUpper e = (f - wcfUpper e) + extra := by omega
+  rw [← hsub]
+  exact hexec
+
+theorem compileExpr_eval_independent_of_init_regs (e : ArithExpr) (dst : Nat)
+    (regs₁ regs₂ : RegFile) (f₁ f₂ : Nat)
+    (hf₁ : f₁ ≥ wcfUpper e) (hf₂ : f₂ ≥ wcfUpper e) :
+    ∃ r₁ r₂, execBlock (compileExpr e dst) regs₁ f₁ = some (r₁, f₁ - wcfUpper e) ∧
+      execBlock (compileExpr e dst) regs₂ f₂ = some (r₂, f₂ - wcfUpper e) ∧
+      r₁ dst = r₂ dst := by
+  obtain ⟨r₁, hex₁, hval₁, _⟩ := compileExpr_sound e dst regs₁ f₁ hf₁
+  obtain ⟨r₂, hex₂, hval₂, _⟩ := compileExpr_sound e dst regs₂ f₂ hf₂
+  refine ⟨r₁, r₂, hex₁, hex₂, ?_⟩
+  rw [hval₁, hval₂]
 
 end Gift23

@@ -1252,6 +1252,25 @@ mod tests {
     }
 
     #[test]
+    fn decimal_duration_oracle_smoke_8_cases_zero_panics_zero_failures() {
+        let report = run_decimal_duration_oracle(0xDEC1_D0AA_2026_0250, 8);
+        assert_eq!(report.total_cases, 8);
+        assert_eq!(
+            report.panics_caught, 0,
+            "zero compiler panics allowed across 8 smoke cases; failures: {:?}",
+            report.failures
+        );
+        assert!(
+            report.failures.is_empty(),
+            "expected zero oracle failures across 8 smoke cases, got: {:?}",
+            report.failures
+        );
+        assert_eq!(report.valid_passed, 8);
+        assert_eq!(report.invalid_rejected_with_diag, 0);
+    }
+
+    #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn decimal_duration_oracle_250_cases_zero_panics_zero_failures() {
         let report = run_decimal_duration_oracle(0xDEC1_D0AA_2026_0250, 250);
         assert_eq!(report.total_cases, 250);
@@ -1336,6 +1355,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn decimal_duration_live_rustc_25_case_differential_batch() {
         let report = run_decimal_duration_live_rustc_batch(0xDEC1_D0AA_2026_CAFE, 25);
         assert_eq!(

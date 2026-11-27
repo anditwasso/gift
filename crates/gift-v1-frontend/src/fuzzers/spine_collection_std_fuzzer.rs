@@ -1255,6 +1255,25 @@ mod tests {
     }
 
     #[test]
+    fn collection_std_oracle_smoke_5_cases_zero_panics_zero_failures() {
+        let report = run_collection_std_oracle(0x57D0_C011_2026_0250, 5);
+        assert_eq!(report.total_cases, 5);
+        assert_eq!(
+            report.panics_caught, 0,
+            "zero compiler panics allowed across 5 smoke cases; failures: {:?}",
+            report.failures
+        );
+        assert!(
+            report.failures.is_empty(),
+            "expected zero oracle failures across 5 smoke cases, got: {:?}",
+            report.failures
+        );
+        assert_eq!(report.valid_passed, 3);
+        assert_eq!(report.invalid_rejected_with_diag, 2);
+    }
+
+    #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn collection_std_oracle_250_cases_zero_panics_zero_failures() {
         let report = run_collection_std_oracle(0x57D0_C011_2026_0250, 250);
         assert_eq!(report.total_cases, 250);
@@ -1273,6 +1292,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn collection_std_live_rustc_25_case_differential_batch() {
         let report = run_collection_std_live_rustc_batch(0x57D0_C011_2026_CAFE, 25);
         assert_eq!(

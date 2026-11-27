@@ -159,6 +159,7 @@ pub struct CalmAnalyzer;
 
 
 impl CalmAnalyzer {
+    #[inline]
     pub fn classify_op(op: &DataflowOp) -> MonotonicityClass {
         match op {
             DataflowOp::Scan { .. }
@@ -217,10 +218,12 @@ impl CalmAnalyzer {
         }
 
 
-        let mut queue: VecDeque<PlanNodeId> = indegree
-            .iter()
-            .filter_map(|(&id, &deg)| if deg == 0 { Some(id) } else { None })
-            .collect();
+        let mut queue: VecDeque<PlanNodeId> = VecDeque::with_capacity(plan.nodes.len());
+        for (&id, &deg) in &indegree {
+            if deg == 0 {
+                queue.push_back(id);
+            }
+        }
 
 
         let mut visited = 0usize;
@@ -229,8 +232,10 @@ impl CalmAnalyzer {
 
 
         while let Some(id) = queue.pop_front() {
+            let Some(node) = plan.nodes.get(&id) else {
+                continue;
+            };
             visited += 1;
-            let node = &plan.nodes[&id];
             let class = Self::classify_op(&node.op);
             if matches!(class, MonotonicityClass::NonMonotone { .. }) {
                 barrier_nodes.insert(id);
@@ -326,6 +331,7 @@ impl EpochCoordinator {
     }
 
 
+    #[inline]
     pub fn current_epoch(&self) -> EpochId {
         self.current_epoch
     }
@@ -394,27 +400,51 @@ impl EpochCoordinator {
         *entry = Some(completed_epoch);
 
 
-        let mut newly_sealed = Vec::new();
-        while self.all_nodes_reached(self.current_epoch) {
+        let Some(min_wm) = self.min_node_watermark() else {
+            return Ok(Vec::new());
+        };
+        if min_wm < self.current_epoch {
+            return Ok(Vec::new());
+        }
+
+        let seal_count = usize::try_from(
+            min_wm
+                .0
+                .saturating_sub(self.current_epoch.0)
+                .saturating_add(1),
+        )
+        .unwrap_or(1)
+        .min(1024);
+        let mut newly_sealed = Vec::with_capacity(seal_count);
+        while self.current_epoch <= min_wm {
             let sealing = self.current_epoch;
-            let mut gated = self.pending_barriers.remove(&sealing).unwrap_or_default();
-            // Deterministic total ordering ensures all replicas execute non-monotonic ops in identical order.
-            gated.sort_by(|a, b| {
-                (a.epoch, a.logical_ts, &a.origin_node, a.op_id).cmp(&(
-                    b.epoch,
-                    b.logical_ts,
-                    &b.origin_node,
-                    b.op_id,
-                ))
-            });
-            let released: Vec<OpId> = gated.into_iter().map(|o| o.op_id).collect();
+            let released: Vec<OpId> = match self.pending_barriers.remove(&sealing) {
+                Some(mut gated) => {
+                    if gated.len() > 1 {
+                        // Deterministic total ordering ensures all replicas execute non-monotonic ops in identical order.
+                        gated.sort_unstable_by(|a, b| {
+                            (a.epoch, a.logical_ts, a.origin_node.as_str(), a.op_id).cmp(&(
+                                b.epoch,
+                                b.logical_ts,
+                                b.origin_node.as_str(),
+                                b.op_id,
+                            ))
+                        });
+                    }
+                    gated.into_iter().map(|o| o.op_id).collect()
+                }
+                None => Vec::new(),
+            };
             let snapshot = SealedEpoch {
                 epoch: sealing,
                 released_non_monotone_ops: released,
             };
             self.sealed_epochs.insert(sealing, snapshot.clone());
             newly_sealed.push(snapshot);
-            self.current_epoch = EpochId(self.current_epoch.0.saturating_add(1));
+            if sealing.0 == u64::MAX {
+                break;
+            }
+            self.current_epoch = EpochId(sealing.0 + 1);
         }
 
 
@@ -422,15 +452,21 @@ impl EpochCoordinator {
     }
 
 
-    fn all_nodes_reached(&self, target: EpochId) -> bool {
-        !self.node_watermarks.is_empty()
-            && self
-                .node_watermarks
-                .values()
-                .all(|wm| wm.is_some_and(|e| e >= target))
+    #[inline]
+    fn min_node_watermark(&self) -> Option<EpochId> {
+        let mut min_wm: Option<EpochId> = None;
+        for wm in self.node_watermarks.values() {
+            let epoch = (*wm)?;
+            min_wm = Some(match min_wm {
+                Some(cur) if cur <= epoch => cur,
+                _ => epoch,
+            });
+        }
+        min_wm
     }
 
 
+    #[inline]
     pub fn immediate_monotone_log(&self) -> &[OpId] {
         &self.immediate_monotone_log
     }
@@ -498,12 +534,12 @@ impl E2StateStore {
     /// Guarantees confluence: regardless of input arrival order,
     /// the resulting state and verdict sequence are identical.
     pub fn resolve_epoch_batch(&mut self, requests: &[E2WriteRequest]) -> Vec<E2ResolutionOutcome> {
-        let mut canonical = requests.to_vec();
+        let mut canonical: Vec<&E2WriteRequest> = requests.iter().collect();
         canonical.sort_by(|a, b| {
-            (a.epoch, a.logical_ts, &a.node_id, a.op_id).cmp(&(
+            (a.epoch, a.logical_ts, a.node_id.as_str(), a.op_id).cmp(&(
                 b.epoch,
                 b.logical_ts,
-                &b.node_id,
+                b.node_id.as_str(),
                 b.op_id,
             ))
         });
@@ -511,25 +547,45 @@ impl E2StateStore {
 
         let mut outcomes = Vec::with_capacity(canonical.len());
         for req in canonical {
-            match req.payload {
+            match &req.payload {
                 E2WritePayload::GSetMerge { key, elements } => {
-                    let set = self.gsets.entry(key).or_default();
-                    set.extend(elements);
+                    if let Some(set) = self.gsets.get_mut(key.as_str()) {
+                        for elem in elements {
+                            if !set.contains(elem.as_str()) {
+                                set.insert(elem.clone());
+                            }
+                        }
+                    } else {
+                        self.gsets.insert(key.clone(), elements.clone());
+                    }
                     outcomes.push(E2ResolutionOutcome::Committed { op_id: req.op_id });
                 }
                 E2WritePayload::EscrowDebit { account, amount } => {
-                    let balance = self.escrow_balances.entry(account.clone()).or_insert(0);
-                    if *balance >= amount {
-                        *balance -= amount;
-                        outcomes.push(E2ResolutionOutcome::Committed { op_id: req.op_id });
+                    if let Some(balance) = self.escrow_balances.get_mut(account.as_str()) {
+                        if *balance >= *amount {
+                            *balance -= *amount;
+                            outcomes.push(E2ResolutionOutcome::Committed { op_id: req.op_id });
+                        } else {
+                            outcomes.push(E2ResolutionOutcome::RejectedWithCompensation {
+                                op_id: req.op_id,
+                                reason: format!(
+                                    "escrow quota exhausted on '{account}': remaining={}, requested={amount}",
+                                    *balance
+                                ),
+                            });
+                        }
                     } else {
-                        outcomes.push(E2ResolutionOutcome::RejectedWithCompensation {
-                            op_id: req.op_id,
-                            reason: format!(
-                                "escrow quota exhausted on '{account}': remaining={}, requested={amount}",
-                                *balance
-                            ),
-                        });
+                        self.escrow_balances.insert(account.clone(), 0);
+                        if *amount == 0 {
+                            outcomes.push(E2ResolutionOutcome::Committed { op_id: req.op_id });
+                        } else {
+                            outcomes.push(E2ResolutionOutcome::RejectedWithCompensation {
+                                op_id: req.op_id,
+                                reason: format!(
+                                    "escrow quota exhausted on '{account}': remaining=0, requested={amount}"
+                                ),
+                            });
+                        }
                     }
                 }
                 E2WritePayload::StateTransition {
@@ -537,9 +593,17 @@ impl E2StateStore {
                     expected_state,
                     next_state,
                 } => {
-                    let current = self.entity_states.get(&key).cloned().unwrap_or_default();
-                    if current == expected_state {
-                        self.entity_states.insert(key, next_state);
+                    let current = self
+                        .entity_states
+                        .get(key.as_str())
+                        .map(String::as_str)
+                        .unwrap_or("");
+                    if current == expected_state.as_str() {
+                        if let Some(slot) = self.entity_states.get_mut(key.as_str()) {
+                            slot.clone_from(next_state);
+                        } else {
+                            self.entity_states.insert(key.clone(), next_state.clone());
+                        }
                         outcomes.push(E2ResolutionOutcome::Committed { op_id: req.op_id });
                     } else {
                         outcomes.push(E2ResolutionOutcome::RejectedWithCompensation {

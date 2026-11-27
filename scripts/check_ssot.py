@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import sys
 from dataclasses import dataclass, field
@@ -26,7 +27,7 @@ try:
 except ImportError:
     tomllib = None
 
-IGNORED_DIRS: Set[str] = {".git", "target", ".lake", "node_modules"}
+IGNORED_DIRS: Set[str] = {".git", "target", ".lake", "__pycache__", "node_modules"}
 NON_ADR_ARCHIVE_EXCLUDED_PREFIXES: Tuple[str, ...] = ("docs/adr/", "docs/archive/")
 NON_ADR_ARCHIVE_EXCLUDED_FILES: Set[str] = {"CHANGELOG.md"}
 
@@ -71,11 +72,57 @@ RE_H2_CHINESE_NUM = re.compile(r"^##\s+[一二三四五六七八九十百千]+[�
 RE_H2_ARABIC_NUM = re.compile(r"^##\s+(\d+)\.(?:\s|$)")
 
 RE_MD_TABLE_SEP = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
+RE_MD_LINK_CELL = re.compile(r"^\[([^\]]+)\]\([^)]+\)$")
+RE_MD_LINK_TARGET = re.compile(r"\]\([^)]+\)")
 RE_LLM_ID_PREFIX = re.compile(r"^LLM-(10|[1-9])(?:\b|$)")
 RE_THEORY_ID_PREFIX = re.compile(r"^T-(0[1-9]|[12][0-9]|30)(?:\b|$)")
 RE_INLINE_CODE = re.compile(r"(`+)([^`]*?)\1")
 RE_MD_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 RE_LEAN_DOMAIN_IMPORT = re.compile(r"^\s*import\s+Gift\.([A-Za-z0-9_]+)(?:\.|\s|$)")
+RE_LEAN_COMMENT_OUTSIDE = re.compile(r"/-|--")
+RE_LEAN_COMMENT_BLOCK = re.compile(r"/-|-/|\n")
+
+RE_CARGO_MEMBERS_FALLBACK = re.compile(r"members\s*=\s*\[(.*?)\]", re.S)
+RE_QUOTED_STR = re.compile(r'"([^"]+)"')
+RE_MSRV_FALLBACK = re.compile(r'^\s*rust-version\s*=\s*"([^"]+)"', re.M)
+RE_PROFILE_DEBUG_FALLBACK = re.compile(r'^\s*debug\s*=\s*(0|false|"none")\b', re.M)
+RE_PROFILE_SECTION_FALLBACK: Dict[str, re.Pattern[str]] = {
+    "dev": re.compile(r"\[profile\.dev\](.*?)(?=\n\[|\Z)", re.S),
+    "test": re.compile(r"\[profile\.test\](.*?)(?=\n\[|\Z)", re.S),
+}
+
+BANNED_PROSE_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple(
+    (t, re.compile(re.escape(t), re.IGNORECASE)) for t in BANNED_PROSE_TERMS
+)
+RE_BANNED_PROSE_ANY = re.compile(
+    "|".join(re.escape(t) for t in BANNED_PROSE_TERMS),
+    re.IGNORECASE,
+)
+
+_WORKING_DIR_LIT = "/working_" + "dir/"
+RE_DRIVE_LEAK = re.compile(
+    r"(?<![A-Za-z0-9_])("
+    r"[A-Z]:[/\\][^\s]"
+    r"|/mnt/[a-z]/"
+    r"|/home/[a-zA-Z0-9_.-]+/"
+    r"|/Users/[a-zA-Z0-9_.-]+/"
+    r"|/[a-z]+_dir/c_[0-9a-f]{12,}/"
+    r"|/working_" + "dir/"
+    r")"
+)
+
+RE_GATE_INTEGRATION_TEST = re.compile(r"^gate[0-9]+_.*\.rs$")
+LEGACY_REPO_URL = "sec-platform/" + "sec"
+
+# WS-39: Naming Hygiene & Anti-Legacy-Codename Ratchet
+RE_LEGACY_CODENAME_RS = re.compile(r"(v27_|v28_|p1_|gate\d+|omega)", re.IGNORECASE)
+LEGACY_CODENAME_RS_RATCHET_MAX = 77
+RE_VERSIONED_CRATE_NAME = re.compile(r"(?:^|[-_])v\d+(?:$|[-_])", re.IGNORECASE)
+LEGACY_VERSIONED_CRATE_ALLOWLIST: Set[str] = {"gift-v1-frontend"}
+
+# WS-41 & WS-42: Build Resource Budget & MSRV 1.85 Guard
+EXPECTED_MSRV = "1.85"
+RE_LET_CHAIN = re.compile(r"&&\s+let\s+")
 
 
 @dataclass
@@ -85,6 +132,125 @@ class CheckResult:
     passed: bool
     summary: str
     violations: List[str] = field(default_factory=list)
+
+
+class RepoCache:
+    """Single-pass repository tree walk and lazy file content cache."""
+
+    def __init__(self, root: Path) -> None:
+        self.root: Path = root
+        self.root_resolved: Path = root.resolve()
+        self.all_entries_rel: List[str] = []
+        self.all_files: List[Tuple[str, Path]] = []
+        self.files_by_ext: Dict[str, List[Tuple[str, Path]]] = {}
+        self.file_rel_set: Set[str] = set()
+        self.dir_rel_set: Set[str] = {""}
+        self.rel_to_path: Dict[str, Path] = {}
+
+        self._text_cache: Dict[Path, str] = {}
+        self._unfenced_cache: Dict[Path, List[Tuple[int, str]]] = {}
+        self._exists_cache: Dict[str, bool] = {}
+        self._cargo_toml_loaded: bool = False
+        self._cargo_toml_parsed: Optional[dict] = None
+        self._cargo_members: Optional[List[str]] = None
+
+        root_str = str(root)
+        sep = os.sep
+        prefix_len = len(root_str) + (0 if root_str.endswith(sep) else 1)
+
+        for dirpath, dirnames, filenames in os.walk(root_str):
+            dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_DIRS)
+            if dirpath == root_str:
+                rel_dir = ""
+            else:
+                rel_dir = dirpath[prefix_len:]
+                if sep != "/":
+                    rel_dir = rel_dir.replace(sep, "/")
+            base = Path(dirpath)
+
+            for d in dirnames:
+                d_rel = f"{rel_dir}/{d}" if rel_dir else d
+                self.all_entries_rel.append(d_rel)
+                self.dir_rel_set.add(d_rel)
+
+            for fname in sorted(filenames):
+                f_rel = f"{rel_dir}/{fname}" if rel_dir else fname
+                fpath = base / fname
+                self.all_entries_rel.append(f_rel)
+                self.file_rel_set.add(f_rel)
+                self.rel_to_path[f_rel] = fpath
+                entry = (f_rel, fpath)
+                self.all_files.append(entry)
+                dot = fname.rfind(".")
+                ext = fname[dot:].lower() if dot > 0 else ""
+                self.files_by_ext.setdefault(ext, []).append(entry)
+
+    def read_text(self, path: Path) -> str:
+        text = self._text_cache.get(path)
+        if text is None:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            self._text_cache[path] = text
+        return text
+
+    def lines_outside_code_fences(self, path: Path) -> List[Tuple[int, str]]:
+        cached = self._unfenced_cache.get(path)
+        if cached is None:
+            cached = list(iter_lines_outside_code_fences(self.read_text(path)))
+            self._unfenced_cache[path] = cached
+        return cached
+
+    def iter_files(self, extensions: Optional[Set[str]] = None) -> List[Tuple[str, Path]]:
+        if extensions is None:
+            return self.all_files
+        if len(extensions) == 1:
+            ext = next(iter(extensions))
+            return self.files_by_ext.get(ext, [])
+        return [(rel, p) for rel, p in self.all_files if p.suffix.lower() in extensions]
+
+    def target_exists(self, base_rel_dir: str, target: str, base_dir: Path) -> bool:
+        decoded = unquote(target) if "%" in target else target
+        if target.startswith("/"):
+            raw_rel = decoded.lstrip("/")
+            norm = posixpath.normpath(raw_rel) if raw_rel else "."
+        else:
+            joined = f"{base_rel_dir}/{decoded}" if base_rel_dir else decoded
+            norm = posixpath.normpath(joined)
+
+        if norm == ".":
+            return True
+        if norm in self.file_rel_set or norm in self.dir_rel_set:
+            return True
+
+        cached = self._exists_cache.get(norm)
+        if cached is not None:
+            return cached
+        resolved = (self.root / decoded.lstrip("/")) if target.startswith("/") else (base_dir / decoded)
+        exists = resolved.resolve().exists()
+        self._exists_cache[norm] = exists
+        return exists
+
+    def cargo_toml_parsed(self) -> Optional[dict]:
+        if not self._cargo_toml_loaded:
+            self._cargo_toml_loaded = True
+            cargo_toml = self.root / "Cargo.toml"
+            if tomllib is not None and cargo_toml.is_file():
+                self._cargo_toml_parsed = tomllib.loads(self.read_text(cargo_toml))
+        return self._cargo_toml_parsed
+
+    def cargo_workspace_members(self) -> List[str]:
+        if self._cargo_members is None:
+            parsed = self.cargo_toml_parsed()
+            if parsed is not None:
+                self._cargo_members = [str(m) for m in parsed.get("workspace", {}).get("members", [])]
+            else:
+                text = self.read_text(self.root / "Cargo.toml")
+                m = RE_CARGO_MEMBERS_FALLBACK.search(text)
+                self._cargo_members = RE_QUOTED_STR.findall(m.group(1)) if m else []
+        return self._cargo_members
+
+
+def _get_cache(root: Path, cache: Optional[RepoCache]) -> RepoCache:
+    return cache if cache is not None else RepoCache(root)
 
 
 def to_posix(path: Path, root: Path) -> str:
@@ -112,18 +278,23 @@ def is_non_adr_archive_md(rel_posix: str) -> bool:
 
 
 def iter_lines_outside_code_fences(text: str) -> Iterable[Tuple[int, str]]:
+    if "```" not in text and "~~~" not in text:
+        for idx, line in enumerate(text.splitlines(), start=1):
+            yield idx, line
+        return
     in_fence = False
     fence_char = ""
     fence_len = 0
     for idx, line in enumerate(text.splitlines(), start=1):
-        m = RE_FENCE.match(line)
-        if m:
-            marker = m.group(1)
-            if not in_fence:
-                in_fence, fence_char, fence_len = True, marker[0], len(marker)
-            elif marker[0] == fence_char and len(marker) >= fence_len and line.strip() == marker:
-                in_fence, fence_char, fence_len = False, "", 0
-            continue
+        if "`" in line or "~" in line:
+            m = RE_FENCE.match(line)
+            if m:
+                marker = m.group(1)
+                if not in_fence:
+                    in_fence, fence_char, fence_len = True, marker[0], len(marker)
+                elif marker[0] == fence_char and len(marker) >= fence_len and line.strip() == marker:
+                    in_fence, fence_char, fence_len = False, "", 0
+                continue
         if not in_fence:
             yield idx, line
 
@@ -132,8 +303,8 @@ def parse_cargo_workspace_members(cargo_toml: Path) -> List[str]:
     text = read_text_safe(cargo_toml)
     if tomllib is not None:
         return [str(m) for m in tomllib.loads(text).get("workspace", {}).get("members", [])]
-    m = re.search(r"members\s*=\s*\[(.*?)\]", text, re.S)
-    return re.findall(r'"([^"]+)"', m.group(1)) if m else []
+    m = RE_CARGO_MEMBERS_FALLBACK.search(text)
+    return RE_QUOTED_STR.findall(m.group(1)) if m else []
 
 
 def extract_manifest_crates(data: object) -> List[str]:
@@ -161,8 +332,10 @@ def extract_manifest_crates(data: object) -> List[str]:
 
 
 def split_md_table_cells(line: str) -> Optional[List[str]]:
+    if "|" not in line:
+        return None
     s = line.strip()
-    if "|" not in s or RE_MD_TABLE_SEP.match(s):
+    if RE_MD_TABLE_SEP.match(s):
         return None
     if not s.startswith("|") and s.count("|") < 2:
         return None
@@ -173,16 +346,18 @@ def split_md_table_cells(line: str) -> Optional[List[str]]:
 
 def clean_md_cell(cell: str) -> str:
     c = cell.strip()
-    m = re.match(r"^\[([^\]]+)\]\([^)]+\)$", c)
-    if m:
-        c = m.group(1).strip()
+    if c.startswith("["):
+        m = RE_MD_LINK_CELL.match(c)
+        if m:
+            c = m.group(1).strip()
     return c.strip("*_` \t")
 
 
-def check_1_workspace_crate_ssot(root: Path) -> CheckResult:
+def check_1_workspace_crate_ssot(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Workspace Crate SSOT Match"
-    cargo_members = [m.rsplit("/", 1)[-1] for m in parse_cargo_workspace_members(root / "Cargo.toml")]
-    manifest_data = json.loads(read_text_safe(root / "BOUNDARY_MANIFEST.json"))
+    cargo_members = [m.rsplit("/", 1)[-1] for m in rc.cargo_workspace_members()]
+    manifest_data = json.loads(rc.read_text(root / "BOUNDARY_MANIFEST.json"))
     manifest_crates = extract_manifest_crates(manifest_data)
     cset, mset = set(cargo_members), set(manifest_crates)
     violations = []
@@ -194,34 +369,47 @@ def check_1_workspace_crate_ssot(root: Path) -> CheckResult:
     return CheckResult(1, name, passed, f"{len(cset)} Cargo crates == {len(mset)} manifest crates", violations)
 
 
-def check_2_stale_crate_count_and_retired(root: Path) -> CheckResult:
+def check_2_stale_crate_count_and_retired(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Zero Stale Crate Count or Retired Crate Active Claims"
     violations: List[str] = []
     scanned = 0
-    for md in iter_repo_files(root, extensions={".md"}):
-        rel = to_posix(md, root)
+    for rel, md in rc.files_by_ext.get(".md", ()):
         if not is_non_adr_archive_md(rel):
             continue
         scanned += 1
-        for ln, line in enumerate(read_text_safe(md).splitlines(), 1):
-            if RE_STALE_CRATE_COUNT.search(line):
+        text = rc.read_text(md)
+        has_stale = "12" in text and RE_STALE_CRATE_COUNT.search(text) is not None
+        has_retired = RE_RETIRED_CRATE.search(text) is not None
+        if not has_stale and not has_retired:
+            continue
+        for ln, line in enumerate(text.splitlines(), 1):
+            if has_stale and RE_STALE_CRATE_COUNT.search(line):
                 violations.append(f"{rel}:{ln}: stale 12-crate -> {line.strip()[:100]}")
-            if RE_RETIRED_CRATE.search(line) and not RE_RETIRED_ALLOW.search(line):
+            if has_retired and RE_RETIRED_CRATE.search(line) and not RE_RETIRED_ALLOW.search(line):
                 violations.append(f"{rel}:{ln}: active gift-author-kernel -> {line.strip()[:100]}")
     if scanned == 0:
         violations.append("no active .md files scanned (non-empty scan guard)")
     return CheckResult(2, name, not violations, f"{len(violations)} issues across {scanned} active .md files", violations)
 
 
-def check_3_spec_h2_contract(root: Path) -> CheckResult:
+def check_3_spec_h2_contract(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Spec H2 Numbering & Trailing Graph-Edge Contract"
-    spec_files = sorted((root / "docs" / "spec").glob("*.md"))
+    spec_files = [
+        (rel, md)
+        for rel, md in rc.files_by_ext.get(".md", ())
+        if rel.startswith("docs/spec/") and "/" not in rel[10:]
+    ]
     violations: List[str] = []
     if not spec_files:
         violations.append("no spec .md files found under docs/spec/ (non-empty scan guard)")
-    for md in spec_files:
-        rel = to_posix(md, root)
-        h2s = [(ln, line.strip()) for ln, line in iter_lines_outside_code_fences(read_text_safe(md)) if RE_H2.match(line)]
+    for rel, md in spec_files:
+        h2s = [
+            (ln, line.strip())
+            for ln, line in rc.lines_outside_code_fences(md)
+            if line.startswith("## ") and RE_H2.match(line)
+        ]
         if not h2s:
             violations.append(f"{rel}: no H2 headings")
             continue
@@ -240,16 +428,21 @@ def check_3_spec_h2_contract(root: Path) -> CheckResult:
     return CheckResult(3, name, not violations, f"{len(spec_files)} spec files checked, {len(violations)} issues", violations)
 
 
-def check_4_no_duplicate_concept_tables(root: Path) -> CheckResult:
+def check_4_no_duplicate_concept_tables(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Zero Duplicate Concept Master Tables"
     violations: List[str] = []
     llm_seen: Dict[str, List[int]] = {}
     th_seen: Dict[str, List[int]] = {}
-    for md in iter_repo_files(root, extensions={".md"}):
-        rel = to_posix(md, root)
+    for rel, md in rc.files_by_ext.get(".md", ()):
         if rel.startswith("docs/archive/"):
             continue
-        for ln, line in iter_lines_outside_code_fences(read_text_safe(md)):
+        text = rc.read_text(md)
+        if "LLM-" not in text and "T-" not in text:
+            continue
+        for ln, line in rc.lines_outside_code_fences(md):
+            if "|" not in line or ("LLM-" not in line and "T-" not in line):
+                continue
             cells = split_md_table_cells(line)
             if not cells:
                 continue
@@ -277,49 +470,61 @@ def check_4_no_duplicate_concept_tables(root: Path) -> CheckResult:
     return CheckResult(4, name, not violations, f"LLM={len(llm_seen)}, T={len(th_seen)}, {len(violations)} duplicates", violations)
 
 
-RE_DRIVE_LEAK = re.compile(
-    r"(?<![A-Za-z0-9_])("
-    r"[A-Z]:[/\\][^\s]"
-    r"|/mnt/[a-z]/"
-    r"|/home/[a-zA-Z0-9_.-]+/"
-    r"|/Users/[a-zA-Z0-9_.-]+/"
-    r"|/[a-z]+_dir/c_[0-9a-f]{12,}/"
-    r"|/working_" + "dir/"
-    r")"
-)
-
-
-def check_5_zero_local_path_leaks(root: Path) -> CheckResult:
+def check_5_zero_local_path_leaks(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Zero Local Machine Path Leaks (incl. C:\\ / D:\\ / /mnt/)"
     violations: List[str] = []
     scanned = 0
-    for fpath in iter_repo_files(root, extensions=PATH_LEAK_EXTENSIONS):
-        rel = to_posix(fpath, root)
+    for rel, fpath in rc.iter_files(PATH_LEAK_EXTENSIONS):
         if rel == "scripts/check_ssot.py" or rel.startswith(".agents/skills/"):
             continue
         scanned += 1
-        for ln, line in enumerate(read_text_safe(fpath).splitlines(), 1):
-            m = RE_DRIVE_LEAK.search(line)
-            if m:
-                violations.append(f"{rel}:{ln}: leaked local path '{m.group(1)}' -> {line.strip()[:90]}")
+        text = rc.read_text(fpath)
+        if not (
+            ":/" in text
+            or ":\\" in text
+            or "/mnt/" in text
+            or "/home/" in text
+            or "/Users/" in text
+            or "_dir/c_" in text
+            or _WORKING_DIR_LIT in text
+        ):
+            continue
+        for ln, line in enumerate(text.splitlines(), 1):
+            if (
+                ":/" in line
+                or ":\\" in line
+                or "/mnt/" in line
+                or "/home/" in line
+                or "/Users/" in line
+                or "_dir/c_" in line
+                or _WORKING_DIR_LIT in line
+            ):
+                m = RE_DRIVE_LEAK.search(line)
+                if m:
+                    violations.append(f"{rel}:{ln}: leaked local path '{m.group(1)}' -> {line.strip()[:90]}")
     if scanned == 0:
         violations.append("no files scanned for path leaks (non-empty scan guard)")
     return CheckResult(5, name, not violations, f"{len(violations)} leaks across {scanned} files", violations)
 
 
-def check_6_public_grade_prose_guard(root: Path) -> CheckResult:
+def check_6_public_grade_prose_guard(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Public-Grade Prose Guard"
-    pats = [(t, re.compile(re.escape(t), re.IGNORECASE)) for t in BANNED_PROSE_TERMS]
     violations: List[str] = []
     scanned = 0
-    for md in iter_repo_files(root, extensions={".md"}):
-        rel = to_posix(md, root)
+    for rel, md in rc.files_by_ext.get(".md", ()):
         if not is_non_adr_archive_md(rel):
             continue
         scanned += 1
-        for ln, line in enumerate(read_text_safe(md).splitlines(), 1):
-            prose_line = re.sub(r"\]\([^)]+\)", "]()", line)
-            for term, pat in pats:
+        text = rc.read_text(md)
+        if RE_BANNED_PROSE_ANY.search(text) is None:
+            continue
+        for ln, line in enumerate(text.splitlines(), 1):
+            if RE_BANNED_PROSE_ANY.search(line) is None:
+                continue
+            prose_line = RE_MD_LINK_TARGET.sub("]()", line)
+            for term, pat in BANNED_PROSE_PATTERNS:
                 if pat.search(prose_line):
                     violations.append(f"{rel}:{ln}: banned term '{term}' -> {line.strip()[:90]}")
     if scanned == 0:
@@ -327,14 +532,18 @@ def check_6_public_grade_prose_guard(root: Path) -> CheckResult:
     return CheckResult(6, name, not violations, f"{len(violations)} banned prose matches across {scanned} .md files", violations)
 
 
-def check_7_zero_broken_internal_md_links(root: Path) -> CheckResult:
+def check_7_zero_broken_internal_md_links(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Zero Broken Internal Markdown Links"
     violations: List[str] = []
     checked = 0
-    for md in iter_repo_files(root, extensions={".md"}):
-        rel = to_posix(md, root)
-        for ln, line in iter_lines_outside_code_fences(read_text_safe(md)):
-            scrubbed = RE_INLINE_CODE.sub("", line)
+    for rel, md in rc.files_by_ext.get(".md", ()):
+        rel_dir = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        md_parent = md.parent
+        for ln, line in rc.lines_outside_code_fences(md):
+            if "](" not in line:
+                continue
+            scrubbed = RE_INLINE_CODE.sub("", line) if "`" in line else line
             for m in RE_MD_LINK.finditer(scrubbed):
                 raw = m.group(1).strip()
                 if not raw or raw.startswith(("#", "http://", "https://", "mailto:")):
@@ -343,69 +552,88 @@ def check_7_zero_broken_internal_md_links(root: Path) -> CheckResult:
                 if not target:
                     continue
                 checked += 1
-                resolved = (root / unquote(target).lstrip("/")) if target.startswith("/") else (md.parent / unquote(target))
-                if not resolved.resolve().exists():
+                if not rc.target_exists(rel_dir, target, md_parent):
                     violations.append(f"{rel}:{ln}: broken link ({target})")
     if checked == 0:
         violations.append("no internal markdown links checked (non-empty scan guard)")
     return CheckResult(7, name, not violations, f"{checked} links checked, {len(violations)} broken", violations)
 
 
-def check_8_rust_spec_traceability(root: Path) -> CheckResult:
+def check_8_rust_spec_traceability(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "100% Rust @spec(...) Traceability"
     violations: List[str] = []
     total = 0
-    crates_dir = root / "crates"
-    for rs in sorted(crates_dir.glob("*/src/**/*.rs")):
+    for rel, rs in rc.files_by_ext.get(".rs", ()):
+        if not rel.startswith("crates/"):
+            continue
+        parts = rel.split("/")
+        if len(parts) < 4 or parts[2] != "src":
+            continue
         total += 1
-        if "@spec(" not in read_text_safe(rs):
-            violations.append(f"{to_posix(rs, root)}: missing @spec(...)")
+        if "@spec(" not in rc.read_text(rs):
+            violations.append(f"{rel}: missing @spec(...)")
     return CheckResult(8, name, not violations and total > 0, f"{total - len(violations)}/{total} Rust src files mapped", violations)
 
 
-def check_9_zero_non_ascii_paths(root: Path) -> CheckResult:
+def check_9_zero_non_ascii_paths(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Zero Non-ASCII Paths"
     violations: List[str] = []
-    total = 0
-    for dp, dn, fn in os.walk(root):
-        dn[:] = sorted(d for d in dn if d not in IGNORED_DIRS)
-        for item in dn + sorted(fn):
-            total += 1
-            rel = os.path.relpath(os.path.join(dp, item), root)
-            if not rel.isascii():
-                violations.append(f"non-ASCII path: {rel}")
-    return CheckResult(9, name, not violations and total > 0, f"{total} paths checked, {len(violations)} non-ASCII", violations)
+    entries = rc.all_entries_rel
+    for rel in entries:
+        if not rel.isascii():
+            violations.append(f"non-ASCII path: {rel}")
+    return CheckResult(9, name, not violations and len(entries) > 0, f"{len(entries)} paths checked, {len(violations)} non-ASCII", violations)
 
 
-def check_10_examples_tests_separation(root: Path) -> CheckResult:
+def check_10_examples_tests_separation(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Positive Examples vs Negative Tests Separation"
     violations: List[str] = []
-    for p in sorted((root / "examples").rglob("*")):
-        rel = to_posix(p, root)
-        if any(bad in rel for bad in ("reject_", "adversarial_negatives", "v1_0_", "v2_4_", "self_host_crucible")):
-            violations.append(f"legacy/negative artifact in examples/: {rel}")
+    for rel in rc.all_entries_rel:
+        if rel.startswith("examples/"):
+            if any(bad in rel for bad in ("reject_", "adversarial_negatives", "v1_0_", "v2_4_", "self_host_crucible")):
+                violations.append(f"legacy/negative artifact in examples/: {rel}")
     for req_dir in ("examples/basics", "examples/workspaces/vault_ledger", "examples/blueprints", "tests/ui/fail", "tests/conformance/crucible"):
-        if not (root / req_dir).is_dir():
+        if req_dir not in rc.dir_rel_set:
             violations.append(f"missing required directory: {req_dir}")
     return CheckResult(10, name, not violations, f"examples/ pure positive, tests/ isolated ({len(violations)} issues)", violations)
 
 
-def check_11_tree_hierarchy_and_skills(root: Path) -> CheckResult:
+def check_11_tree_hierarchy_and_skills(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Domain Tree Anti-Flatness & In-Repo Agent Skills"
     violations: List[str] = []
     flat_issues = 0
+    rs_files = rc.files_by_ext.get(".rs", ())
     for crate in ("gift-v1-frontend", "gift-runtime-ledger", "gift-cli"):
-        flat_rs = [p.name for p in (root / "crates" / crate / "src").glob("*.rs") if p.name not in ("lib.rs", "main.rs")]
+        prefix = f"crates/{crate}/src/"
+        plen = len(prefix)
+        flat_rs = [
+            rel[plen:]
+            for rel, _ in rs_files
+            if rel.startswith(prefix) and "/" not in rel[plen:] and rel[plen:] not in ("lib.rs", "main.rs")
+        ]
         if flat_rs:
             flat_issues += 1
             violations.append(f"crates/{crate}/src/ has flat .rs files: {flat_rs[:5]}")
-    flat_lean = [p.name for p in (root / "proofs/lean4").glob("Gift*.lean") if p.name != "Gift.lean"]
+    lean_prefix = "proofs/lean4/"
+    lplen = len(lean_prefix)
+    flat_lean = [
+        rel[lplen:]
+        for rel, _ in rc.files_by_ext.get(".lean", ())
+        if rel.startswith(lean_prefix)
+        and "/" not in rel[lplen:]
+        and rel[lplen:].startswith("Gift")
+        and rel[lplen:] != "Gift.lean"
+    ]
     if flat_lean:
         flat_issues += 1
         violations.append(f"proofs/lean4/ has flat Gift*.lean files: {flat_lean[:5]}")
     present_skills = 0
     for sk in REQUIRED_AGENT_SKILLS:
-        if (root / ".agents/skills" / sk / "SKILL.md").is_file():
+        if f".agents/skills/{sk}/SKILL.md" in rc.file_rel_set:
             present_skills += 1
         else:
             violations.append(f"missing in-repo skill: .agents/skills/{sk}/SKILL.md")
@@ -419,7 +647,8 @@ def check_11_tree_hierarchy_and_skills(root: Path) -> CheckResult:
     )
 
 
-def check_12_diataxis_generated_and_single_test_bin(root: Path) -> CheckResult:
+def check_12_diataxis_generated_and_single_test_bin(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Orthogonal 4-Layer Docs, Generated Snapshot, ADR Superseded & Single CLI Test Binary"
     violations: List[str] = []
     for req in (
@@ -432,18 +661,24 @@ def check_12_diataxis_generated_and_single_test_bin(root: Path) -> CheckResult:
         "justfile",
         "crates/gift-cli/tests/integration/main.rs",
     ):
-        if not (root / req).exists():
+        if req not in rc.file_rel_set and req not in rc.dir_rel_set:
             violations.append(f"missing required path: {req}")
-    if not (root / "docs/generated/SSOT_METRICS_SNAPSHOT.md").is_file():
+    if "docs/generated/SSOT_METRICS_SNAPSHOT.md" not in rc.file_rel_set:
         violations.append("missing required file: docs/generated/SSOT_METRICS_SNAPSHOT.md")
-    if not (root / "docs/adr/superseded").is_dir():
+    if "docs/adr/superseded" not in rc.dir_rel_set:
         violations.append("missing required directory: docs/adr/superseded/")
     for forbidden in ("docs/engineering", "docs/spec/ref/grammar_44.ebnf", "docs/generated/atlas/engineering_graphs.html"):
-        if (root / forbidden).exists():
+        if forbidden in rc.file_rel_set or forbidden in rc.dir_rel_set:
             violations.append(f"forbidden legacy/monolith path present: {forbidden}")
-    flat_gates = list((root / "crates/gift-cli/tests").glob("gate*.rs"))
+    cli_tests_prefix = "crates/gift-cli/tests/"
+    ctlen = len(cli_tests_prefix)
+    flat_gates = [
+        rel[ctlen:]
+        for rel, _ in rc.files_by_ext.get(".rs", ())
+        if rel.startswith(cli_tests_prefix) and "/" not in rel[ctlen:] and rel[ctlen:].startswith("gate")
+    ]
     if flat_gates:
-        violations.append(f"unmerged flat CLI gate test binaries: {[p.name for p in flat_gates[:5]]}")
+        violations.append(f"unmerged flat CLI gate test binaries: {flat_gates[:5]}")
     return CheckResult(
         12,
         name,
@@ -453,7 +688,8 @@ def check_12_diataxis_generated_and_single_test_bin(root: Path) -> CheckResult:
     )
 
 
-def check_13_module_hygiene_and_main_budget(root: Path) -> CheckResult:
+def check_13_module_hygiene_and_main_budget(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Module Naming Hygiene, Domain Test Names & Slim CLI main.rs"
     violations: List[str] = []
     for bad in (
@@ -463,12 +699,17 @@ def check_13_module_hygiene_and_main_budget(root: Path) -> CheckResult:
         "crates/gift-cli/src/tools/migrate_v24.rs",
         "crates/gift-cli/src/ssot/ssot_sync_v27.rs",
     ):
-        if (root / bad).exists():
+        if bad in rc.file_rel_set:
             violations.append(f"version-suffixed/colliding module remains: {bad}")
-    gate_tests = list((root / "crates/gift-cli/tests").rglob("gate*.rs"))
+    cli_tests_prefix = "crates/gift-cli/tests/"
+    gate_tests = [
+        rel.rsplit("/", 1)[-1]
+        for rel, _ in rc.files_by_ext.get(".rs", ())
+        if rel.startswith(cli_tests_prefix) and rel.rsplit("/", 1)[-1].startswith("gate")
+    ]
     if gate_tests:
-        violations.append(f"chronological gate*.rs test names remain: {[p.name for p in gate_tests[:5]]}")
-    main_lines = len(read_text_safe(root / "crates/gift-cli/src/main.rs").splitlines())
+        violations.append(f"chronological gate*.rs test names remain: {gate_tests[:5]}")
+    main_lines = len(rc.read_text(root / "crates/gift-cli/src/main.rs").splitlines())
     if main_lines > 400:
         violations.append(f"crates/gift-cli/src/main.rs too large ({main_lines}L > 400L)")
     return CheckResult(13, name, not violations, f"main.rs={main_lines}L, 0 gate* names, 0 colliding suffixes ({len(violations)} issues)", violations)
@@ -517,57 +758,79 @@ def _find_cyclic_sccs(graph: Dict[str, Set[str]]) -> List[List[str]]:
 
 def _strip_lean_comments(src: str) -> str:
     """Strip Lean 4 nested `/- ... -/` block comments and `--` line comments while preserving newlines."""
+    if "/-" not in src and "--" not in src:
+        return src
     out: List[str] = []
-    i = 0
+    pos = 0
     n = len(src)
-    block_depth = 0
-    while i < n:
-        ch = src[i]
-        if block_depth > 0:
-            if ch == "/" and i + 1 < n and src[i + 1] == "-":
-                block_depth += 1
-                i += 2
-            elif ch == "-" and i + 1 < n and src[i + 1] == "/":
-                block_depth -= 1
-                i += 2
-            elif ch == "\n":
-                out.append("\n")
-                i += 1
-            else:
-                i += 1
+    while pos < n:
+        m = RE_LEAN_COMMENT_OUTSIDE.search(src, pos)
+        if m is None:
+            out.append(src[pos:])
+            break
+        start = m.start()
+        if start > pos:
+            out.append(src[pos:start])
+        if m.group(0) == "--":
+            nl = src.find("\n", m.end())
+            if nl == -1:
+                break
+            out.append("\n")
+            pos = nl + 1
         else:
-            if ch == "/" and i + 1 < n and src[i + 1] == "-":
-                block_depth = 1
-                i += 2
-            elif ch == "-" and i + 1 < n and src[i + 1] == "-":
-                while i < n and src[i] != "\n":
-                    i += 1
-            else:
-                out.append(ch)
-                i += 1
+            depth = 1
+            pos = m.end()
+            while depth > 0 and pos < n:
+                bm = RE_LEAN_COMMENT_BLOCK.search(src, pos)
+                if bm is None:
+                    pos = n
+                    break
+                tok = bm.group(0)
+                if tok == "/-":
+                    depth += 1
+                elif tok == "-/":
+                    depth -= 1
+                else:
+                    out.append("\n")
+                pos = bm.end()
     return "".join(out)
 
 
-def check_14_lean_dag_and_docs_reachability(root: Path) -> CheckResult:
+def check_14_lean_dag_and_docs_reachability(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Lean 7-Domain Strict Acyclic DAG & Zero Unreachable Docs Orphans"
     violations: List[str] = []
-    root_resolved = root.resolve()
 
     # Part A: Lean 7-Domain Strict Acyclic DAG (0 inter-domain cycles)
-    gift_dir = root_resolved / "proofs" / "lean4" / "Gift"
+    gift_prefix = "proofs/lean4/Gift/"
+    gplen = len(gift_prefix)
     domains: List[str] = []
     graph: Dict[str, Set[str]] = {}
     edge_sources: Dict[Tuple[str, str], List[str]] = {}
-    if not gift_dir.is_dir():
+    if "proofs/lean4/Gift" not in rc.dir_rel_set:
         violations.append("missing Lean 4 Gift domain directory: proofs/lean4/Gift")
     else:
-        domains = sorted(d.name for d in gift_dir.iterdir() if d.is_dir())
+        domains = sorted(
+            d[gplen:]
+            for d in rc.dir_rel_set
+            if d.startswith(gift_prefix) and "/" not in d[gplen:]
+        )
         for d in domains:
             graph[d] = set()
-        for lean_file in sorted(gift_dir.glob("*/*.lean")):
-            src_dom = lean_file.parent.name
+        for rel, lean_file in rc.files_by_ext.get(".lean", ()):
+            if not rel.startswith(gift_prefix):
+                continue
+            sub = rel[gplen:]
+            if sub.count("/") != 1:
+                continue
+            src_dom, fname = sub.split("/", 1)
             graph.setdefault(src_dom, set())
-            for line in _strip_lean_comments(read_text_safe(lean_file)).splitlines():
+            raw_text = rc.read_text(lean_file)
+            if "import" not in raw_text or "Gift." not in raw_text:
+                continue
+            for line in _strip_lean_comments(raw_text).splitlines():
+                if "import" not in line:
+                    continue
                 code_line = line.split("--", 1)[0]
                 m = RE_LEAN_DOMAIN_IMPORT.match(code_line)
                 if not m:
@@ -576,7 +839,7 @@ def check_14_lean_dag_and_docs_reachability(root: Path) -> CheckResult:
                 if tgt_dom != src_dom:
                     graph[src_dom].add(tgt_dom)
                     graph.setdefault(tgt_dom, set())
-                    edge_sources.setdefault((src_dom, tgt_dom), []).append(lean_file.name)
+                    edge_sources.setdefault((src_dom, tgt_dom), []).append(fname)
 
     cyclic_sccs = _find_cyclic_sccs(graph)
     inter_edge_count = sum(len(targets) for targets in graph.values())
@@ -593,31 +856,33 @@ def check_14_lean_dag_and_docs_reachability(root: Path) -> CheckResult:
         )
 
     # Part B: Zero unreachable .md orphans in docs/ (excluding docs/archive/) from docs/README.md
-    docs_root = (root_resolved / "docs").resolve()
-    archive_root = (docs_root / "archive").resolve()
-    entry = (docs_root / "README.md").resolve()
-    all_docs: Set[Path] = set()
-    visited: Set[Path] = set()
-    orphans: List[Path] = []
-    if not docs_root.is_dir():
+    all_docs: Set[str] = set()
+    visited: Set[str] = set()
+    orphans: List[str] = []
+    if "docs" not in rc.dir_rel_set:
         violations.append("missing docs/ directory")
     else:
         all_docs = {
-            md.resolve()
-            for md in docs_root.rglob("*.md")
-            if md.is_file() and not md.resolve().is_relative_to(archive_root)
+            rel
+            for rel, _ in rc.files_by_ext.get(".md", ())
+            if rel.startswith("docs/") and not rel.startswith("docs/archive/")
         }
-        if not entry.is_file():
+        entry_rel = "docs/README.md"
+        if entry_rel not in rc.file_rel_set:
             violations.append("missing docs entry point: docs/README.md")
         else:
-            queue: List[Path] = [entry]
+            queue: List[str] = [entry_rel]
             while queue:
-                cur = queue.pop()
-                if cur in visited:
+                cur_rel = queue.pop()
+                if cur_rel in visited:
                     continue
-                visited.add(cur)
-                for _, line in iter_lines_outside_code_fences(read_text_safe(cur)):
-                    scrubbed = RE_INLINE_CODE.sub("", line)
+                visited.add(cur_rel)
+                cur_path = rc.rel_to_path[cur_rel]
+                cur_dir = cur_rel.rsplit("/", 1)[0] if "/" in cur_rel else ""
+                for _, line in rc.lines_outside_code_fences(cur_path):
+                    if "](" not in line:
+                        continue
+                    scrubbed = RE_INLINE_CODE.sub("", line) if "`" in line else line
                     for m in RE_MD_LINK.finditer(scrubbed):
                         raw = m.group(1).strip()
                         if not raw or raw.startswith(("#", "http://", "https://", "mailto:")):
@@ -625,25 +890,21 @@ def check_14_lean_dag_and_docs_reachability(root: Path) -> CheckResult:
                         target = raw.split()[0].split("#", 1)[0].split("?", 1)[0]
                         if not target:
                             continue
-                        resolved = (
-                            (root_resolved / unquote(target).lstrip("/"))
-                            if target.startswith("/")
-                            else (cur.parent / unquote(target))
-                        ).resolve()
-                        if resolved.is_dir() and (resolved / "README.md").is_file():
-                            resolved = (resolved / "README.md").resolve()
-                        if (
-                            resolved.is_file()
-                            and resolved.suffix.lower() == ".md"
-                            and resolved.is_relative_to(docs_root)
-                            and not resolved.is_relative_to(archive_root)
-                            and resolved not in visited
-                        ):
-                            queue.append(resolved)
+                        decoded = unquote(target) if "%" in target else target
+                        if target.startswith("/"):
+                            norm = posixpath.normpath(decoded.lstrip("/"))
+                        else:
+                            norm = posixpath.normpath(f"{cur_dir}/{decoded}" if cur_dir else decoded)
+                        if norm in rc.dir_rel_set:
+                            readme_rel = f"{norm}/README.md" if norm else "README.md"
+                            if readme_rel in rc.file_rel_set:
+                                norm = readme_rel
+                        if norm in all_docs and norm not in visited:
+                            queue.append(norm)
         orphans = sorted(all_docs - visited)
         for orphan in orphans:
             violations.append(
-                f"unreachable docs orphan from docs/README.md: {to_posix(orphan, root_resolved)}"
+                f"unreachable docs orphan from docs/README.md: {orphan}"
             )
 
     summary = (
@@ -653,11 +914,8 @@ def check_14_lean_dag_and_docs_reachability(root: Path) -> CheckResult:
     return CheckResult(14, name, not violations, summary, violations)
 
 
-RE_GATE_INTEGRATION_TEST = re.compile(r"^gate[0-9]+_.*\.rs$")
-LEGACY_REPO_URL = "sec-platform/" + "sec"
-
-
-def check_15_world_standard_public_hygiene_gate(root: Path) -> CheckResult:
+def check_15_world_standard_public_hygiene_gate(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "World-Standard Public Hygiene Gate"
     violations: List[str] = []
     wave_apex_count = 0
@@ -665,26 +923,24 @@ def check_15_world_standard_public_hygiene_gate(root: Path) -> CheckResult:
     legacy_url_count = 0
     debris_count = 0
 
-    crates_dir = root / "crates"
-    if crates_dir.is_dir():
-        # (a) zero wave_*_cmds.rs or world_apex_cmds.rs files under crates/
-        for rs in sorted(crates_dir.rglob("*.rs")):
-            if (rs.name.startswith("wave_") and rs.name.endswith("_cmds.rs")) or rs.name == "world_apex_cmds.rs":
-                wave_apex_count += 1
-                violations.append(f"[15a] forbidden wave/apex command file: {to_posix(rs, root)}")
-
-        # (b) zero gate[0-9]+_*.rs integration test files under crates/*/tests/
-        for tests_dir in sorted(crates_dir.glob("*/tests")):
-            if not tests_dir.is_dir():
+    if "crates" in rc.dir_rel_set:
+        for rel, rs in rc.files_by_ext.get(".rs", ()):
+            if not rel.startswith("crates/"):
                 continue
-            for rs in sorted(tests_dir.rglob("*.rs")):
-                if RE_GATE_INTEGRATION_TEST.match(rs.name):
-                    gate_test_count += 1
-                    violations.append(f"[15b] forbidden chronological gate test file: {to_posix(rs, root)}")
+            fname = rs.name
+            # (a) zero wave_*_cmds.rs or world_apex_cmds.rs files under crates/
+            if (fname.startswith("wave_") and fname.endswith("_cmds.rs")) or fname == "world_apex_cmds.rs":
+                wave_apex_count += 1
+                violations.append(f"[15a] forbidden wave/apex command file: {rel}")
+            # (b) zero gate[0-9]+_*.rs integration test files under crates/*/tests/
+            parts = rel.split("/")
+            if len(parts) >= 4 and parts[2] == "tests" and RE_GATE_INTEGRATION_TEST.match(fname):
+                gate_test_count += 1
+                violations.append(f"[15b] forbidden chronological gate test file: {rel}")
 
     # (c) zero sec-platform/sec active URLs across README.md, PROJECT_STATUS.md, Cargo.toml, CITATION.cff,
     # NOTICE, CONTRIBUTING.md, scripts/install.sh, scripts/install.ps1, .github/, and docs/
-    url_scan_targets: List[Path] = []
+    url_scan_targets: List[Tuple[str, Path]] = []
     for rel_file in (
         "README.md",
         "PROJECT_STATUS.md",
@@ -695,25 +951,23 @@ def check_15_world_standard_public_hygiene_gate(root: Path) -> CheckResult:
         "scripts/install.sh",
         "scripts/install.ps1",
     ):
-        candidate = root / rel_file
-        if candidate.is_file():
-            url_scan_targets.append(candidate)
-    for rel_dir in ("docs", ".github"):
-        scan_dir = root / rel_dir
-        if scan_dir.is_dir():
-            for fpath in sorted(scan_dir.rglob("*")):
-                if fpath.is_file():
-                    url_scan_targets.append(fpath)
-    for target in url_scan_targets:
-        rel = to_posix(target, root)
-        for ln, line in enumerate(read_text_safe(target).splitlines(), 1):
+        fpath = rc.rel_to_path.get(rel_file)
+        if fpath is not None:
+            url_scan_targets.append((rel_file, fpath))
+    for rel, fpath in rc.all_files:
+        if rel.startswith("docs/") or rel.startswith(".github/"):
+            url_scan_targets.append((rel, fpath))
+    for rel, target in url_scan_targets:
+        text = rc.read_text(target)
+        if LEGACY_REPO_URL not in text:
+            continue
+        for ln, line in enumerate(text.splitlines(), 1):
             if LEGACY_REPO_URL in line:
                 legacy_url_count += 1
                 violations.append(f"[15c] legacy {LEGACY_REPO_URL} URL in {rel}:{ln} -> {line.strip()[:90]}")
 
     # (d) zero .github/work-tracking-contract.json or scripts/__pycache__/*.pyc debris
-    work_tracking = root / ".github" / "work-tracking-contract.json"
-    if work_tracking.exists():
+    if ".github/work-tracking-contract.json" in rc.file_rel_set or (root / ".github" / "work-tracking-contract.json").exists():
         debris_count += 1
         violations.append("[15d] forbidden debris file present: .github/work-tracking-contract.json")
     pycache_dir = root / "scripts" / "__pycache__"
@@ -729,28 +983,23 @@ def check_15_world_standard_public_hygiene_gate(root: Path) -> CheckResult:
     return CheckResult(15, name, not violations, summary, violations)
 
 
-# WS-39: Naming Hygiene & Anti-Legacy-Codename Ratchet
-RE_LEGACY_CODENAME_RS = re.compile(r"(v27_|v28_|p1_|gate\d+|omega)", re.IGNORECASE)
-LEGACY_CODENAME_RS_RATCHET_MAX = 77
-RE_VERSIONED_CRATE_NAME = re.compile(r"(?:^|[-_])v\d+(?:$|[-_])", re.IGNORECASE)
-LEGACY_VERSIONED_CRATE_ALLOWLIST: Set[str] = {"gift-v1-frontend"}
-
-
-def check_16_naming_hygiene_ratchet(root: Path) -> CheckResult:
+def check_16_naming_hygiene_ratchet(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Naming Hygiene & Anti-Legacy-Codename Ratchet (WS-39)"
     violations: List[str] = []
-    crates_dir = root / "crates"
     total_rs = 0
     legacy_rs: List[str] = []
     new_versioned_crates: List[str] = []
 
-    if not crates_dir.is_dir():
+    if "crates" not in rc.dir_rel_set:
         violations.append("[16a] missing crates/ directory (non-empty scan guard)")
     else:
-        for rs in sorted(crates_dir.rglob("*.rs")):
+        for rel, rs in rc.files_by_ext.get(".rs", ()):
+            if not rel.startswith("crates/"):
+                continue
             total_rs += 1
             if RE_LEGACY_CODENAME_RS.search(rs.name):
-                legacy_rs.append(to_posix(rs, root))
+                legacy_rs.append(rel)
         if total_rs == 0:
             violations.append("[16a] zero .rs files found under crates/ (non-empty scan guard)")
         elif len(legacy_rs) > LEGACY_CODENAME_RS_RATCHET_MAX:
@@ -761,8 +1010,12 @@ def check_16_naming_hygiene_ratchet(root: Path) -> CheckResult:
             for rel in legacy_rs:
                 violations.append(f"[16a] legacy codename file: {rel}")
 
-        crate_names: Set[str] = {d.name for d in crates_dir.iterdir() if d.is_dir()}
-        for member in parse_cargo_workspace_members(root / "Cargo.toml"):
+        crate_names: Set[str] = {
+            d[7:]
+            for d in rc.dir_rel_set
+            if d.startswith("crates/") and "/" not in d[7:]
+        }
+        for member in rc.cargo_workspace_members():
             crate_names.add(member.rsplit("/", 1)[-1])
         for cname in sorted(crate_names):
             if RE_VERSIONED_CRATE_NAME.search(cname) and cname not in LEGACY_VERSIONED_CRATE_ALLOWLIST:
@@ -776,11 +1029,6 @@ def check_16_naming_hygiene_ratchet(root: Path) -> CheckResult:
     return CheckResult(16, name, not violations, summary, violations)
 
 
-# WS-41 & WS-42: Build Resource Budget & MSRV 1.85 Guard
-EXPECTED_MSRV = "1.85"
-RE_LET_CHAIN = re.compile(r"&&\s+let\s+")
-
-
 def _is_debug_disabled(val: object) -> bool:
     if isinstance(val, bool):
         return val is False
@@ -791,7 +1039,8 @@ def _is_debug_disabled(val: object) -> bool:
     return False
 
 
-def check_17_build_resource_and_msrv_guard(root: Path) -> CheckResult:
+def check_17_build_resource_and_msrv_guard(root: Path, cache: Optional[RepoCache] = None) -> CheckResult:
+    rc = _get_cache(root, cache)
     name = "Build Resource Budget & MSRV 1.85 Guard (WS-41, WS-42)"
     violations: List[str] = []
     cargo_toml = root / "Cargo.toml"
@@ -799,12 +1048,11 @@ def check_17_build_resource_and_msrv_guard(root: Path) -> CheckResult:
     dev_debug: object = None
     test_debug: object = None
 
-    if not cargo_toml.is_file():
+    if "Cargo.toml" not in rc.file_rel_set:
         violations.append("[17a] missing root Cargo.toml")
     else:
-        cargo_text = read_text_safe(cargo_toml)
-        if tomllib is not None:
-            parsed = tomllib.loads(cargo_text)
+        parsed = rc.cargo_toml_parsed()
+        if parsed is not None:
             msrv = parsed.get("workspace", {}).get("package", {}).get("rust-version")
             profiles = parsed.get("profile", {})
             dev_prof = profiles.get("dev")
@@ -822,11 +1070,12 @@ def check_17_build_resource_and_msrv_guard(root: Path) -> CheckResult:
                 if not _is_debug_disabled(test_debug):
                     violations.append(f"[17a] [profile.test] debug must be 0/false/'none', got {test_debug!r}")
         else:
-            m_msrv = re.search(r'^\s*rust-version\s*=\s*"([^"]+)"', cargo_text, re.M)
+            cargo_text = rc.read_text(cargo_toml)
+            m_msrv = RE_MSRV_FALLBACK.search(cargo_text)
             msrv = m_msrv.group(1) if m_msrv else None
             for prof in ("dev", "test"):
-                m_sec = re.search(rf"\[profile\.{prof}\](.*?)(?=\n\[|\Z)", cargo_text, re.S)
-                if not m_sec or not re.search(r'^\s*debug\s*=\s*(0|false|"none")\b', m_sec.group(1), re.M):
+                m_sec = RE_PROFILE_SECTION_FALLBACK[prof].search(cargo_text)
+                if not m_sec or not RE_PROFILE_DEBUG_FALLBACK.search(m_sec.group(1)):
                     violations.append(f"[17a] Cargo.toml [profile.{prof}] missing low-resource debug = 0/false")
                 else:
                     if prof == "dev":
@@ -840,11 +1089,17 @@ def check_17_build_resource_and_msrv_guard(root: Path) -> CheckResult:
     # Scan production Rust sources under crates/*/src/**/*.rs for Rust 1.88+ let-chain (`&& let `)
     scanned_rs = 0
     let_chain_hits = 0
-    crates_dir = root / "crates"
-    for rs in sorted(crates_dir.glob("*/src/**/*.rs")):
+    for rel, rs in rc.files_by_ext.get(".rs", ()):
+        if not rel.startswith("crates/"):
+            continue
+        parts = rel.split("/")
+        if len(parts) < 4 or parts[2] != "src":
+            continue
         scanned_rs += 1
-        rel = to_posix(rs, root)
-        for ln, line in enumerate(read_text_safe(rs).splitlines(), 1):
+        text = rc.read_text(rs)
+        if "&&" not in text or RE_LET_CHAIN.search(text) is None:
+            continue
+        for ln, line in enumerate(text.splitlines(), 1):
             code_part = line.split("//", 1)[0]
             if RE_LET_CHAIN.search(code_part):
                 let_chain_hits += 1
@@ -861,6 +1116,7 @@ def check_17_build_resource_and_msrv_guard(root: Path) -> CheckResult:
 
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
+    cache = RepoCache(root)
     checks = [
         check_1_workspace_crate_ssot,
         check_2_stale_crate_count_and_retired,
@@ -881,7 +1137,7 @@ def main() -> int:
         check_17_build_resource_and_msrv_guard,
     ]
     total_checks = len(checks)
-    results = [fn(root) for fn in checks]
+    results = [fn(root, cache) for fn in checks]
     failed = 0
     for r in results:
         tag = "PASS" if r.passed else "FAIL"

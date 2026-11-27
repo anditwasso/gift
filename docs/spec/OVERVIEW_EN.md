@@ -37,7 +37,7 @@ Unlike open-loop software workflows where requirements drift from code and incid
 
 ## 5. Honest Verification Boundaries
 
-* **Lean 4.36.0 Proof Suite**: `proofs/lean4/` contains **68** leaf modules (**1,824** theorems, `0 sorry`, `0` custom axioms, 7-domain acyclic DAG) plus mechanical golden test vectors (`proofs/lean4/Audit/GoldenVectors.lean` <-> `tests/conformance/lean_rust_golden_vectors.json` <-> `crates/gift-vm/tests/lean_golden_parity_e2e.rs`). Abstract metatheory modules are explicitly distinguished from mechanically extracted certified compilation.
+* **Lean 4.36.0 Proof Suite**: `proofs/lean4/` contains **68** leaf modules (**1,923** theorems, `0 sorry`, `0` custom axioms, 7-domain acyclic DAG) plus mechanical golden test vectors (`proofs/lean4/Audit/GoldenVectors.lean` <-> `tests/conformance/lean_rust_golden_vectors.json` <-> `crates/gift-vm/tests/lean_golden_parity_e2e.rs`). Abstract metatheory modules are explicitly distinguished from mechanically extracted certified compilation.
 * **Canonical Machine Registries**: Authoritative counts and schemas live in `docs/spec/ref/` (`tokens.json`, `grammar.ebnf`, `diagnostics.json`, `wire_formats.schema.json`, `stdlib.sig`) and `docs/generated/SSOT_METRICS_SNAPSHOT.md`.
 
 ## 知识图谱关联边

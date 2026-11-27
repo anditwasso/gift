@@ -72,6 +72,7 @@ pub enum BelnapValue {
 
 impl BelnapValue {
     /// Constructs a four-valued truth value from the presence of positive and negative evidence.
+    #[inline]
     pub fn from_evidence(has_true: bool, has_false: bool) -> Self {
         match (has_true, has_false) {
             (false, false) => Self::Unknown,
@@ -83,6 +84,7 @@ impl BelnapValue {
 
 
     /// Information-order join (⊕_k): merges evidence from multiple sources.
+    #[inline]
     pub fn k_join(self, other: Self) -> Self {
         match (self, other) {
             (Self::Unknown, x) | (x, Self::Unknown) => x,
@@ -94,6 +96,7 @@ impl BelnapValue {
 
 
     /// Information-order meet (⊗_k): extracts consensus across multiple sources.
+    #[inline]
     pub fn k_meet(self, other: Self) -> Self {
         match (self, other) {
             (Self::Conflict, x) | (x, Self::Conflict) => x,
@@ -105,6 +108,7 @@ impl BelnapValue {
 
 
     /// Truth-order negation (¬).
+    #[inline]
     pub fn t_not(self) -> Self {
         match self {
             Self::True => Self::False,
@@ -116,6 +120,7 @@ impl BelnapValue {
 
 
     /// Truth-order conjunction (∧; in bilattice FOUR, Unknown ∧ Conflict = False).
+    #[inline]
     pub fn t_and(self, other: Self) -> Self {
         match (self, other) {
             (Self::False, _) | (_, Self::False) => Self::False,
@@ -128,6 +133,7 @@ impl BelnapValue {
 
 
     /// Truth-order disjunction (∨; in bilattice FOUR, Unknown ∨ Conflict = True).
+    #[inline]
     pub fn t_or(self, other: Self) -> Self {
         match (self, other) {
             (Self::True, _) | (_, Self::True) => Self::True,
@@ -278,11 +284,13 @@ struct Hasher128(u128);
 
 
 impl Hasher128 {
+    #[inline]
     fn new() -> Self {
         Self(FNV_OFFSET_BASIS_128)
     }
 
 
+    #[inline]
     fn write_bytes(&mut self, bytes: &[u8]) {
         for &b in bytes {
             self.0 ^= u128::from(b);
@@ -291,12 +299,14 @@ impl Hasher128 {
     }
 
 
+    #[inline]
     fn write_str(&mut self, s: &str) {
         self.write_bytes(&(s.len() as u64).to_le_bytes());
         self.write_bytes(s.as_bytes());
     }
 
 
+    #[inline]
     fn write_fact_value(&mut self, val: &FactValue) {
         match val {
             FactValue::Bool(b) => {
@@ -421,6 +431,7 @@ impl BitemporalLedger {
     }
 
 
+    #[inline]
     fn ensure_monotonic_tt(&self, tt: i64) -> Result<(), LedgerError> {
         if let Some(last_tt) = self.last_tx_time {
             if tt < last_tt {
@@ -455,10 +466,9 @@ impl BitemporalLedger {
         self.last_tx_time = Some(input.tx_time);
 
 
-        let entity_id = input.entity_id;
         let fact = BitemporalFact {
             record_id,
-            entity_id: entity_id.clone(),
+            entity_id: input.entity_id,
             attribute: input.attribute,
             payload: input.payload,
             assertion: input.assertion,
@@ -469,7 +479,12 @@ impl BitemporalLedger {
         };
 
 
-        self.entity_index.entry(entity_id).or_default().push(record_id);
+        if let Some(ids) = self.entity_index.get_mut(fact.entity_id.as_str()) {
+            ids.push(record_id);
+        } else {
+            self.entity_index
+                .insert(fact.entity_id.clone(), vec![record_id]);
+        }
         self.facts.insert(record_id, fact.clone());
         self.append_event(LedgerPayload::Assert(fact));
         Ok(record_id)
@@ -481,19 +496,19 @@ impl BitemporalLedger {
         let target_id = input.target_id;
         let correction_tt = input.correction_tt;
         self.ensure_monotonic_tt(correction_tt)?;
-        let old_fact = self
-            .facts
-            .get(&target_id)
-            .cloned()
-            .ok_or(LedgerError::RecordNotFound(target_id))?;
-
-
-        if let Some(&already_tt) = self.superseded_at.get(&target_id) {
-            return Err(LedgerError::AlreadySuperseded {
-                record_id: target_id,
-                superseded_at_tt: already_tt,
-            });
-        }
+        let (old_entity_id, old_attribute) = {
+            let old_fact = self
+                .facts
+                .get(&target_id)
+                .ok_or(LedgerError::RecordNotFound(target_id))?;
+            if let Some(&already_tt) = self.superseded_at.get(&target_id) {
+                return Err(LedgerError::AlreadySuperseded {
+                    record_id: target_id,
+                    superseded_at_tt: already_tt,
+                });
+            }
+            (old_fact.entity_id.clone(), old_fact.attribute.clone())
+        };
 
 
         let new_id = RecordId(self.next_record_id);
@@ -513,8 +528,8 @@ impl BitemporalLedger {
 
         let replacement = BitemporalFact {
             record_id: new_id,
-            entity_id: old_fact.entity_id.clone(),
-            attribute: old_fact.attribute,
+            entity_id: old_entity_id,
+            attribute: old_attribute,
             payload: input.new_payload,
             assertion: input.new_assertion,
             valid_time: input.new_valid_time,
@@ -524,10 +539,12 @@ impl BitemporalLedger {
         };
 
 
-        self.entity_index
-            .entry(old_fact.entity_id)
-            .or_default()
-            .push(new_id);
+        if let Some(ids) = self.entity_index.get_mut(replacement.entity_id.as_str()) {
+            ids.push(new_id);
+        } else {
+            self.entity_index
+                .insert(replacement.entity_id.clone(), vec![new_id]);
+        }
         self.facts.insert(new_id, replacement.clone());
         self.append_event(LedgerPayload::Assert(replacement));
         Ok(new_id)
@@ -585,15 +602,14 @@ impl BitemporalLedger {
         if let Some(ids) = self.entity_index.get(entity_id) {
             for &id in ids {
                 if let Some(fact) = self.facts.get(&id) {
-                    if fact.attribute != attribute {
+                    if fact.attribute != attribute
+                        || !fact.valid_time.contains(vt)
+                        || tt < fact.tx_start
+                    {
                         continue;
                     }
                     let tx_end = self.superseded_at.get(&id).copied().unwrap_or(TIME_INFINITY);
-                    let active_in_tt = tt >= fact.tx_start && tt < tx_end;
-                    let active_in_vt = fact.valid_time.contains(vt);
-
-
-                    if active_in_tt && active_in_vt {
+                    if tt < tx_end {
                         active_records.push(id);
                         if fact.assertion {
                             has_true = true;
@@ -628,22 +644,56 @@ impl BitemporalLedger {
 
     /// Time-travel query at arbitrary `(vt, tt)`: returns the full entity snapshot at that coordinate.
     pub fn query_snapshot(&self, entity_id: &str, vt: i64, tt: i64) -> EntitySnapshot {
-        let mut attr_names = BTreeSet::new();
+        let mut attributes: BTreeMap<String, AttributeEvaluation> = BTreeMap::new();
         if let Some(ids) = self.entity_index.get(entity_id) {
             for &id in ids {
-                if let Some(fact) = self.facts.get(&id) {
-                    attr_names.insert(fact.attribute.clone());
+                let Some(fact) = self.facts.get(&id) else {
+                    continue;
+                };
+                if !fact.valid_time.contains(vt) || tt < fact.tx_start {
+                    continue;
+                }
+                let tx_end = self.superseded_at.get(&id).copied().unwrap_or(TIME_INFINITY);
+                if tt >= tx_end {
+                    continue;
+                }
+                if let Some(eval) = attributes.get_mut(fact.attribute.as_str()) {
+                    eval.active_records.push(id);
+                    if fact.assertion {
+                        eval.positive_payloads.insert(fact.payload.clone());
+                    } else {
+                        eval.negative_payloads.insert(fact.payload.clone());
+                    }
+                } else {
+                    let mut positive_payloads = BTreeSet::new();
+                    let mut negative_payloads = BTreeSet::new();
+                    if fact.assertion {
+                        positive_payloads.insert(fact.payload.clone());
+                    } else {
+                        negative_payloads.insert(fact.payload.clone());
+                    }
+                    attributes.insert(
+                        fact.attribute.clone(),
+                        AttributeEvaluation {
+                            value: BelnapValue::Unknown,
+                            active_records: vec![id],
+                            positive_payloads,
+                            negative_payloads,
+                        },
+                    );
                 }
             }
         }
 
-
-        let mut attributes = BTreeMap::new();
-        for attr in attr_names {
-            let eval = self.evaluate_attribute(entity_id, &attr, vt, tt);
-            if !eval.active_records.is_empty() {
-                attributes.insert(attr, eval);
-            }
+        for eval in attributes.values_mut() {
+            eval.value = if eval.positive_payloads.len() > 1 {
+                BelnapValue::Conflict
+            } else {
+                BelnapValue::from_evidence(
+                    !eval.positive_payloads.is_empty(),
+                    !eval.negative_payloads.is_empty(),
+                )
+            };
         }
 
 
@@ -656,6 +706,7 @@ impl BitemporalLedger {
     }
 
 
+    #[inline]
     pub fn event_count(&self) -> usize {
         self.events.len()
     }

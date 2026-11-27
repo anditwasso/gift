@@ -7,7 +7,7 @@
 
 namespace Gift51_FinalFrontendSyntaxProof
 
-/-! ## 1. Redundancy of `never` vs Explicit De Morgan Equivalence -/
+/-! ## 1. Redundancy of `never` vs Explicit De Morgan Equivalence & Reachability Closure -/
 
 def alwaysLaw {S : Type} (P : S → Prop) (reach : S → Prop) : Prop :=
   ∀ s, reach s → P s
@@ -15,23 +15,61 @@ def alwaysLaw {S : Type} (P : S → Prop) (reach : S → Prop) : Prop :=
 def neverLaw {S : Type} (P : S → Prop) (reach : S → Prop) : Prop :=
   ∀ s, reach s → ¬ P s
 
-theorem never_equiv_always_not {S : Type} (P : S → Prop) (reach : S → Prop) :
-    neverLaw P reach ↔ alwaysLaw (fun s => ¬ P s) reach := by
-  rfl
+theorem never_always_duality_and_monotonicity {S : Type} (P Q : S → Prop)
+    (reach₁ reach₂ : S → Prop) :
+    (neverLaw P reach₁ ↔ alwaysLaw (fun s => ¬ P s) reach₁) ∧
+    ((∀ s, reach₂ s → reach₁ s) → neverLaw P reach₁ → neverLaw P reach₂) ∧
+    (neverLaw P reach₁ → neverLaw Q reach₁ → neverLaw (fun s => P s ∨ Q s) reach₁) := by
+  refine ⟨Iff.rfl, ?_, ?_⟩
+  · intro hsub hnev s hr₂
+    exact hnev s (hsub s hr₂)
+  · intro hP hQ s hr hor
+    cases hor with
+    | inl hp => exact hP s hr hp
+    | inr hq => exact hQ s hr hq
 
-/-! ## 2. LL(1) Disjointness (`FE-01` & `check ... else` Guard) -/
+/-! ## 2. LL(1) Predictive Dispatch Bijection (`FE-01` & `check ... else` Guard) -/
 
 inductive LookaheadTok where
   | lparen | lbrace | lbracket | kwElse | kwCheck | kwWhen
   deriving DecidableEq, Repr
 
-theorem fe01_ctor_vs_block_disjoint :
-    LookaheadTok.lparen ≠ LookaheadTok.lbrace := by
-  decide
+inductive ProductionKind where
+  | ctorCall
+  | blockExpr
+  | listLit
+  | elseClause
+  | checkGuard
+  | whenBranch
+  deriving DecidableEq, Repr
 
-theorem check_guard_vs_when_branch_disjoint :
-    LookaheadTok.kwCheck ≠ LookaheadTok.kwWhen := by
-  decide
+def dispatchLL1 : LookaheadTok → ProductionKind
+  | .lparen   => .ctorCall
+  | .lbrace   => .blockExpr
+  | .lbracket => .listLit
+  | .kwElse   => .elseClause
+  | .kwCheck  => .checkGuard
+  | .kwWhen   => .whenBranch
+
+theorem dispatchLL1_injective (t₁ t₂ : LookaheadTok)
+    (h : dispatchLL1 t₁ = dispatchLL1 t₂) : t₁ = t₂ := by
+  cases t₁ with
+  | lparen   => cases t₂ <;> first | rfl | cases h
+  | lbrace   => cases t₂ <;> first | rfl | cases h
+  | lbracket => cases t₂ <;> first | rfl | cases h
+  | kwElse   => cases t₂ <;> first | rfl | cases h
+  | kwCheck  => cases t₂ <;> first | rfl | cases h
+  | kwWhen   => cases t₂ <;> first | rfl | cases h
+
+theorem dispatchLL1_surjective (p : ProductionKind) :
+    ∃ t : LookaheadTok, dispatchLL1 t = p := by
+  cases p with
+  | ctorCall   => exact ⟨.lparen, rfl⟩
+  | blockExpr  => exact ⟨.lbrace, rfl⟩
+  | listLit    => exact ⟨.lbracket, rfl⟩
+  | elseClause => exact ⟨.kwElse, rfl⟩
+  | checkGuard => exact ⟨.kwCheck, rfl⟩
+  | whenBranch => exact ⟨.kwWhen, rfl⟩
 
 /-! ## 3. Pure-Value Binding vs Unique `<-` Mutation Partition -/
 
@@ -50,11 +88,41 @@ def isStateMutation : StmtOp → Bool
   | .bindEq => false
   | _       => true
 
-theorem binding_and_mutation_strict_partition (op : StmtOp) :
-    isPureBinding op ≠ isStateMutation op := by
-  cases op <;> decide
+def countMutations : List StmtOp → Nat
+  | []         => 0
+  | op :: rest => (if isStateMutation op then 1 else 0) + countMutations rest
 
-/-! ## 4. Single-`_` Placeholder Cardinality Uniqueness -/
+def allPureBindings : List StmtOp → Bool
+  | []         => true
+  | op :: rest => isPureBinding op && allPureBindings rest
+
+theorem binding_and_mutation_exact_partition (op : StmtOp) :
+    (isPureBinding op = true ↔ op = .bindEq) ∧
+    (isStateMutation op = true ↔ op ≠ .bindEq) ∧
+    (isPureBinding op ≠ isStateMutation op) := by
+  cases op with
+  | bindEq       => simp [isPureBinding, isStateMutation]
+  | mutateAssign => simp [isPureBinding, isStateMutation]
+  | mutateAdd    => simp [isPureBinding, isStateMutation]
+  | mutateSub    => simp [isPureBinding, isStateMutation]
+
+theorem allPureBindings_iff_zero_mutations (ops : List StmtOp) :
+    allPureBindings ops = true ↔ countMutations ops = 0 := by
+  induction ops with
+  | nil =>
+    simp [allPureBindings, countMutations]
+  | cons op rest ih =>
+    cases op with
+    | bindEq =>
+      simp [allPureBindings, countMutations, isPureBinding, isStateMutation, ih]
+    | mutateAssign =>
+      simp [allPureBindings, countMutations, isPureBinding, isStateMutation]
+    | mutateAdd =>
+      simp [allPureBindings, countMutations, isPureBinding, isStateMutation]
+    | mutateSub =>
+      simp [allPureBindings, countMutations, isPureBinding, isStateMutation]
+
+/-! ## 4. Single-`_` Placeholder Cardinality Uniqueness & Call-Site Bound -/
 
 structure ArgExpr where
   placeholderCount : Nat
@@ -63,10 +131,27 @@ structure ArgExpr where
 def validPlaceholderArg (a : ArgExpr) : Prop :=
   a.placeholderCount ≤ 1
 
+def totalPlaceholders : List ArgExpr → Nat
+  | []        => 0
+  | a :: rest => a.placeholderCount + totalPlaceholders rest
+
 theorem valid_placeholder_unique (a : ArgExpr) (h : validPlaceholderArg a) :
     a.placeholderCount = 0 ∨ a.placeholderCount = 1 := by
   unfold validPlaceholderArg at h
   omega
+
+theorem totalPlaceholders_le_length (args : List ArgExpr)
+    (h : ∀ a ∈ args, validPlaceholderArg a) :
+    totalPlaceholders args ≤ args.length := by
+  induction args with
+  | nil =>
+    simp [totalPlaceholders]
+  | cons a rest ih =>
+    have ha : a.placeholderCount ≤ 1 := h a (by simp)
+    have hrest : totalPlaceholders rest ≤ rest.length :=
+      ih (fun x hx => h x (by simp [hx]))
+    simp only [totalPlaceholders, List.length_cons]
+    omega
 
 /-! ## 5. N-Ary Non-Negative Conservation Bitwidth Soundness (n ≥ 3) -/
 
@@ -94,5 +179,22 @@ theorem nary_conservation_field_upper_bound
   intro f hf
   have hle := elem_le_sumList fields f hf
   omega
+
+theorem sumList_append (xs ys : List Nat) :
+    sumList (xs ++ ys) = sumList xs + sumList ys := by
+  induction xs with
+  | nil =>
+    simp [sumList]
+  | cons x rest ih =>
+    simp only [List.cons_append, sumList, ih]
+    omega
+
+theorem nary_conservation_sublist_cap (xs ys : List Nat) (cap : Nat)
+    (h : sumList (xs ++ ys) ≤ cap) :
+    sumList xs ≤ cap ∧ sumList ys ≤ cap := by
+  rw [sumList_append] at h
+  constructor
+  · omega
+  · omega
 
 end Gift51_FinalFrontendSyntaxProof

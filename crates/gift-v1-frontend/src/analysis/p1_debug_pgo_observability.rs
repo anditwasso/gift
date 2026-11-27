@@ -48,7 +48,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 // ============================================================================
 // Shared Constants & Diagnostic Error Codes
@@ -146,7 +146,7 @@ impl Error for DebugObsError {}
 
 /// Execution zone tag carried on `GFTSPAN1`/`GSP2` entries for debugging and profiling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum ExecutionZone {
+pub enum ObsExecutionZone {
     /// Pure deterministic core (`core_m0`, zero allocation).
     ZoneA,
     /// Effectful orchestration & `PersistedCps` state machines.
@@ -155,7 +155,7 @@ pub enum ExecutionZone {
     ZoneC,
 }
 
-impl ExecutionZone {
+impl ObsExecutionZone {
     /// Returns the concise canonical tag string used in flamegraphs and DAP frames.
     pub fn tag(self) -> &'static str {
         match self {
@@ -206,7 +206,7 @@ pub struct GftSpanEntry {
     /// Generated Rust symbol name (unmangled path or mangled linker symbol).
     pub rust_symbol: String,
     /// Execution zone for this symbol.
-    pub zone: ExecutionZone,
+    pub zone: ObsExecutionZone,
     /// Semantic role governing DAP auto-stepping and flamegraph collapsing.
     pub role: SpanSymbolRole,
 }
@@ -231,7 +231,7 @@ pub struct DwarfLineMapping {
     /// 1-based `.rs` column number.
     pub rust_col: u32,
     /// Execution zone.
-    pub zone: ExecutionZone,
+    pub zone: ObsExecutionZone,
     /// Frame visibility role.
     pub role: SpanSymbolRole,
 }
@@ -247,10 +247,10 @@ pub struct DwarfLineMap {
     pub dwarf_loc_directives: String,
     /// Compact DWARF `.debug_line` state-machine opcode byte stream.
     pub line_program_bytes: Vec<u8>,
-    /// `O(log N)` index from `(rust_file, rust_line)` -> `(rust_col -> mapping_index)`.
-    rust_to_gift: BTreeMap<(String, u32), BTreeMap<u32, usize>>,
-    /// `O(log N)` index from `(gift_file, gift_line)` -> `(gift_col -> mapping_index)`.
-    gift_to_rust: BTreeMap<(String, u32), BTreeMap<u32, usize>>,
+    /// `O(log N)` index from `rust_file -> (rust_line -> (rust_col -> mapping_index))`.
+    rust_to_gift: BTreeMap<String, BTreeMap<u32, BTreeMap<u32, usize>>>,
+    /// `O(log N)` index from `gift_file -> (gift_line -> (gift_col -> mapping_index))`.
+    gift_to_rust: BTreeMap<String, BTreeMap<u32, BTreeMap<u32, usize>>>,
 }
 
 /// Translation direction for the thin DAP proxy over `lldb`.
@@ -287,7 +287,7 @@ pub struct DapTranslateResponse {
     /// Qualified Gift symbol at this location.
     pub gift_symbol: String,
     /// Execution zone of this frame.
-    pub zone: ExecutionZone,
+    pub zone: ObsExecutionZone,
     /// `true` if `lldb-dap` should automatically step over this frame (`RuntimeGlue`/`HideFrame`).
     pub auto_step_over: bool,
     /// `true` if the location matched an exact line; `false` if snapped to nearest enclosing line.
@@ -329,14 +329,14 @@ fn push_sleb128(mut value: i64, out: &mut Vec<u8>) {
 /// Builds a deterministic DWARF `.debug_line` map and bidirectional `O(log N)` DAP index
 /// from a slice of `GFTSPAN1` span entries.
 pub fn build_dwarf_line_map(spans: &[GftSpanEntry]) -> DwarfLineMap {
-    let mut unique_files: BTreeSet<String> = BTreeSet::new();
+    let mut unique_files: BTreeSet<&str> = BTreeSet::new();
     for entry in spans {
-        unique_files.insert(entry.gift_file.clone());
+        unique_files.insert(entry.gift_file.as_str());
     }
 
     let mut file_table: BTreeMap<String, u32> = BTreeMap::new();
     for (idx, file) in unique_files.into_iter().enumerate() {
-        file_table.insert(file, (idx as u32) + 1);
+        file_table.insert(file.to_owned(), (idx as u32) + 1);
     }
 
     let mut canonical: BTreeSet<DwarfLineMapping> = BTreeSet::new();
@@ -366,13 +366,13 @@ pub fn build_dwarf_line_map(spans: &[GftSpanEntry]) -> DwarfLineMap {
             .then_with(|| a.gift_line.cmp(&b.gift_line))
     });
 
-    let mut rust_to_gift: BTreeMap<(String, u32), BTreeMap<u32, usize>> = BTreeMap::new();
-    let mut gift_to_rust: BTreeMap<(String, u32), BTreeMap<u32, usize>> = BTreeMap::new();
+    let mut rust_to_gift: BTreeMap<String, BTreeMap<u32, BTreeMap<u32, usize>>> = BTreeMap::new();
+    let mut gift_to_rust: BTreeMap<String, BTreeMap<u32, BTreeMap<u32, usize>>> = BTreeMap::new();
     let mut dwarf_loc_directives = String::new();
     let mut line_program_bytes: Vec<u8> = Vec::new();
 
     for (file, file_id) in &file_table {
-        dwarf_loc_directives.push_str(&format!(".file {file_id} \"{file}\"\n"));
+        let _ = writeln!(dwarf_loc_directives, ".file {file_id} \"{file}\"");
     }
 
     let mut current_file_id: u32 = 1;
@@ -380,22 +380,39 @@ pub fn build_dwarf_line_map(spans: &[GftSpanEntry]) -> DwarfLineMap {
     let mut current_col: u32 = 0;
 
     for (idx, m) in mappings.iter().enumerate() {
-        rust_to_gift
-            .entry((m.rust_file.clone(), m.rust_line))
-            .or_default()
-            .entry(m.rust_col)
-            .or_insert(idx);
+        if let Some(lines) = rust_to_gift.get_mut(&m.rust_file) {
+            lines
+                .entry(m.rust_line)
+                .or_default()
+                .entry(m.rust_col)
+                .or_insert(idx);
+        } else {
+            let mut cols = BTreeMap::new();
+            cols.insert(m.rust_col, idx);
+            let mut lines = BTreeMap::new();
+            lines.insert(m.rust_line, cols);
+            rust_to_gift.insert(m.rust_file.clone(), lines);
+        }
 
-        gift_to_rust
-            .entry((m.gift_file.clone(), m.gift_line))
-            .or_default()
-            .entry(m.gift_col)
-            .or_insert(idx);
+        if let Some(lines) = gift_to_rust.get_mut(&m.gift_file) {
+            lines
+                .entry(m.gift_line)
+                .or_default()
+                .entry(m.gift_col)
+                .or_insert(idx);
+        } else {
+            let mut cols = BTreeMap::new();
+            cols.insert(m.gift_col, idx);
+            let mut lines = BTreeMap::new();
+            lines.insert(m.gift_line, cols);
+            gift_to_rust.insert(m.gift_file.clone(), lines);
+        }
 
-        dwarf_loc_directives.push_str(&format!(
-            ".loc {} {} {} # {} -> {}:{}:{}\n",
+        let _ = writeln!(
+            dwarf_loc_directives,
+            ".loc {} {} {} # {} -> {}:{}:{}",
             m.dwarf_file_id, m.gift_line, m.gift_col, m.gift_symbol, m.rust_file, m.rust_line, m.rust_col
-        ));
+        );
 
         if m.dwarf_file_id != current_file_id {
             line_program_bytes.push(DW_LNS_SET_FILE);
@@ -435,13 +452,13 @@ pub fn build_dwarf_line_map(spans: &[GftSpanEntry]) -> DwarfLineMap {
 
 /// Resolves a `(file, line, col)` coordinate in `O(log N)` using a `BTreeMap` index.
 fn resolve_index(
-    index: &BTreeMap<(String, u32), BTreeMap<u32, usize>>,
+    index: &BTreeMap<String, BTreeMap<u32, BTreeMap<u32, usize>>>,
     file: &str,
     line: u32,
     col: Option<u32>,
 ) -> Option<(usize, bool)> {
-    let exact_key = (file.to_string(), line);
-    if let Some(cols) = index.get(&exact_key) {
+    let lines = index.get(file)?;
+    if let Some(cols) = lines.get(&line) {
         let picked = match col {
             Some(c) => cols
                 .range(..=c)
@@ -456,13 +473,9 @@ fn resolve_index(
     }
 
     // Nearest preceding line in the same file via O(log N) BTreeMap range scan.
-    let lower = (file.to_string(), 0u32);
-    let upper = (file.to_string(), line);
-    if let Some(((found_file, _found_line), cols)) = index.range(lower..=upper).next_back() {
-        if found_file == file {
-            if let Some((_, &idx)) = cols.iter().next() {
-                return Some((idx, false));
-            }
+    if let Some((_found_line, cols)) = lines.range(..=line).next_back() {
+        if let Some((_, &idx)) = cols.iter().next() {
+            return Some((idx, false));
         }
     }
 
@@ -552,14 +565,14 @@ pub fn demangle_folded_stack(
     spans: &[GftSpanEntry],
     collapse_glue: bool,
 ) -> Result<DemangledFlamegraph, DebugObsError> {
-    let mut symbol_index: BTreeMap<String, &GftSpanEntry> = BTreeMap::new();
+    let mut symbol_index: BTreeMap<&str, &GftSpanEntry> = BTreeMap::new();
     for span in spans {
         symbol_index
-            .entry(span.rust_symbol.clone())
+            .entry(span.rust_symbol.as_str())
             .or_insert(span);
         let stripped = strip_rust_symbol_hash(&span.rust_symbol);
         if stripped != span.rust_symbol {
-            symbol_index.entry(stripped.to_string()).or_insert(span);
+            symbol_index.entry(stripped).or_insert(span);
         }
     }
 
@@ -588,7 +601,7 @@ pub fn demangle_folded_stack(
         })?;
 
         let mut restored_stack: Vec<String> = Vec::new();
-        let mut last_zone: Option<ExecutionZone> = None;
+        let mut last_zone: Option<ObsExecutionZone> = None;
 
         for raw_frame in stack_part.split(';') {
             let frame = raw_frame.trim();
@@ -621,14 +634,17 @@ pub fn demangle_folded_stack(
         *entry = entry.saturating_add(count);
         total_samples = total_samples.saturating_add(count);
 
-        let zone_key = last_zone.map_or("External", ExecutionZone::tag).to_string();
-        let zone_total = leaf_samples_by_zone.entry(zone_key).or_insert(0);
-        *zone_total = zone_total.saturating_add(count);
+        let zone_key = last_zone.map_or("External", ObsExecutionZone::tag);
+        if let Some(zone_total) = leaf_samples_by_zone.get_mut(zone_key) {
+            *zone_total = zone_total.saturating_add(count);
+        } else {
+            leaf_samples_by_zone.insert(zone_key.to_owned(), count);
+        }
     }
 
     let mut folded_output = String::new();
     for (stack, count) in &merged_stacks {
-        folded_output.push_str(&format!("{stack} {count}\n"));
+        let _ = writeln!(folded_output, "{stack} {count}");
     }
 
     Ok(DemangledFlamegraph {
@@ -1432,7 +1448,7 @@ mod tests {
                 rust_line: 102,
                 rust_col: 9,
                 rust_symbol: "gift_gen::ledger::transfer::h0123456789abcdef".to_string(),
-                zone: ExecutionZone::ZoneA,
+                zone: ObsExecutionZone::ZoneA,
                 role: SpanSymbolRole::UserCode,
             },
             GftSpanEntry {
@@ -1444,7 +1460,7 @@ mod tests {
                 rust_line: 148,
                 rust_col: 9,
                 rust_symbol: "gift_gen::ledger::settle_cps".to_string(),
-                zone: ExecutionZone::ZoneB,
+                zone: ObsExecutionZone::ZoneB,
                 role: SpanSymbolRole::CpsResume,
             },
             GftSpanEntry {
@@ -1456,7 +1472,7 @@ mod tests {
                 rust_line: 160,
                 rust_col: 1,
                 rust_symbol: "gift_rt::cps_trampoline".to_string(),
-                zone: ExecutionZone::ZoneB,
+                zone: ObsExecutionZone::ZoneB,
                 role: SpanSymbolRole::RuntimeGlue,
             },
         ]

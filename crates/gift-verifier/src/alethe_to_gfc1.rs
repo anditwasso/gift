@@ -32,6 +32,7 @@ pub enum AletheRule {
 
 impl AletheRule {
     /// Parses an enum variant from an Alethe rule name.
+    #[inline]
     pub fn parse(name: &str) -> Result<Self, AletheError> {
         match name {
             "assume" => Ok(Self::Assume),
@@ -45,6 +46,7 @@ impl AletheRule {
     }
 
     /// Maps to Wall 2 `GFC1 v2` three-primitive bytecode opcodes (`Assume` only registers a premise and emits no inference opcode).
+    #[inline]
     pub const fn to_gfc1_opcode(self) -> Option<u8> {
         match self {
             Self::Assume => None,
@@ -67,6 +69,7 @@ pub struct AletheStep {
 
 impl AletheStep {
     /// Returns whether this step derives the empty clause `(cl)` or literal `false`.
+    #[inline]
     pub fn is_empty_clause(&self) -> bool {
         self.clause.is_empty()
             || (self.clause.len() == 1 && self.clause.first().map(String::as_str) == Some("false"))
@@ -177,30 +180,49 @@ impl fmt::Display for AletheError {
 impl std::error::Error for AletheError {}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum SExpr {
-    Atom(String),
-    List(Vec<SExpr>),
+enum SExpr<'a> {
+    Atom(&'a str),
+    List(Vec<SExpr<'a>>),
 }
 
-impl SExpr {
+impl<'a> SExpr<'a> {
     fn render(&self) -> String {
         match self {
-            Self::Atom(a) => a.clone(),
-            Self::List(items) => {
-                let joined: Vec<String> = items.iter().map(Self::render).collect();
-                format!("({})", joined.join(" "))
+            Self::Atom(a) => (*a).to_owned(),
+            Self::List(_) => {
+                let mut out = String::new();
+                self.render_into(&mut out);
+                out
             }
         }
     }
 
-    fn as_atom(&self) -> Option<&str> {
+    fn render_into(&self, out: &mut String) {
         match self {
-            Self::Atom(s) => Some(s.as_str()),
+            Self::Atom(a) => out.push_str(a),
+            Self::List(items) => {
+                out.push('(');
+                for (idx, item) in items.iter().enumerate() {
+                    if idx > 0 {
+                        out.push(' ');
+                    }
+                    item.render_into(out);
+                }
+                out.push(')');
+            }
+        }
+    }
+
+    #[inline]
+    fn as_atom(&self) -> Option<&'a str> {
+        match self {
+            Self::Atom(s) => Some(s),
             Self::List(_) => None,
         }
     }
 
-    fn as_list(&self) -> Option<&[SExpr]> {
+    #[inline]
+    fn as_list(&self) -> Option<&[SExpr<'a>]> {
         match self {
             Self::List(items) => Some(items.as_slice()),
             Self::Atom(_) => None,
@@ -208,7 +230,8 @@ impl SExpr {
     }
 }
 
-fn push_bounded_token(tokens: &mut Vec<String>, token: String) -> Result<(), AletheError> {
+#[inline]
+fn push_bounded_token<'a>(tokens: &mut Vec<&'a str>, token: &'a str) -> Result<(), AletheError> {
     if tokens.len() >= MAX_ALETHE_TOKENS {
         return Err(AletheError::SyntaxError(format!(
             "Alethe token count exceeds MAX_ALETHE_TOKENS ({MAX_ALETHE_TOKENS})"
@@ -218,17 +241,17 @@ fn push_bounded_token(tokens: &mut Vec<String>, token: String) -> Result<(), Ale
     Ok(())
 }
 
-fn tokenize_sexpr(input: &str) -> Result<Vec<String>, AletheError> {
-    let mut tokens = Vec::new();
-    let mut chars = input.chars().peekable();
+fn tokenize_sexpr(input: &str) -> Result<Vec<&str>, AletheError> {
+    let mut tokens = Vec::with_capacity((input.len() / 4).min(MAX_ALETHE_TOKENS));
+    let mut chars = input.char_indices().peekable();
 
-    while let Some(&ch) = chars.peek() {
+    while let Some(&(start, ch)) = chars.peek() {
         match ch {
             c if c.is_whitespace() => {
                 chars.next();
             }
             ';' => {
-                for c in chars.by_ref() {
+                for (_, c) in chars.by_ref() {
                     if c == '\n' {
                         break;
                     }
@@ -236,59 +259,58 @@ fn tokenize_sexpr(input: &str) -> Result<Vec<String>, AletheError> {
             }
             '(' => {
                 chars.next();
-                push_bounded_token(&mut tokens, "(".to_owned())?;
+                push_bounded_token(&mut tokens, &input[start..start + 1])?;
             }
             ')' => {
                 chars.next();
-                push_bounded_token(&mut tokens, ")".to_owned())?;
+                push_bounded_token(&mut tokens, &input[start..start + 1])?;
             }
             '"' => {
                 chars.next();
-                let mut lit = String::from("\"");
                 let mut escaped = false;
-                let mut closed = false;
-                for c in chars.by_ref() {
-                    lit.push(c);
+                let mut closed_end: Option<usize> = None;
+                for (idx, c) in chars.by_ref() {
                     if escaped {
                         escaped = false;
                     } else if c == '\\' {
                         escaped = true;
                     } else if c == '"' {
-                        closed = true;
+                        closed_end = Some(idx + 1);
                         break;
                     }
                 }
-                if !closed {
+                let Some(end) = closed_end else {
                     return Err(AletheError::SyntaxError(
                         "unterminated string literal".to_owned(),
                     ));
-                }
-                push_bounded_token(&mut tokens, lit)?;
+                };
+                push_bounded_token(&mut tokens, &input[start..end])?;
             }
             _ => {
-                let mut atom = String::new();
-                while let Some(&c) = chars.peek() {
+                let mut end = start + ch.len_utf8();
+                chars.next();
+                while let Some(&(idx, c)) = chars.peek() {
                     if c.is_whitespace() || c == '(' || c == ')' || c == ';' {
                         break;
                     }
-                    atom.push(c);
+                    end = idx + c.len_utf8();
                     chars.next();
                 }
-                push_bounded_token(&mut tokens, atom)?;
+                push_bounded_token(&mut tokens, &input[start..end])?;
             }
         }
     }
     Ok(tokens)
 }
 
-fn parse_sexprs(tokens: &[String]) -> Result<Vec<SExpr>, AletheError> {
+fn parse_sexprs<'a>(tokens: &[&'a str]) -> Result<Vec<SExpr<'a>>, AletheError> {
     if tokens.len() > MAX_ALETHE_TOKENS {
         return Err(AletheError::SyntaxError(format!(
             "Alethe token count exceeds MAX_ALETHE_TOKENS ({MAX_ALETHE_TOKENS})"
         )));
     }
     let mut pos = 0usize;
-    let mut exprs = Vec::new();
+    let mut exprs = Vec::with_capacity(tokens.len() / 8);
     while pos < tokens.len() {
         exprs.push(parse_one_sexpr(tokens, &mut pos)?);
     }
@@ -296,11 +318,11 @@ fn parse_sexprs(tokens: &[String]) -> Result<Vec<SExpr>, AletheError> {
 }
 
 /// Explicit-stack iterative S-expression parser bounded by `MAX_SEXPR_DEPTH` (zero call-stack recursion).
-fn parse_one_sexpr(tokens: &[String], pos: &mut usize) -> Result<SExpr, AletheError> {
-    let mut stack: Vec<Vec<SExpr>> = Vec::new();
+fn parse_one_sexpr<'a>(tokens: &[&'a str], pos: &mut usize) -> Result<SExpr<'a>, AletheError> {
+    let mut stack: Vec<Vec<SExpr<'a>>> = Vec::with_capacity(8);
 
     loop {
-        let tok = tokens.get(*pos).ok_or_else(|| {
+        let tok = *tokens.get(*pos).ok_or_else(|| {
             if stack.is_empty() {
                 AletheError::SyntaxError("unexpected end of input".to_owned())
             } else {
@@ -309,14 +331,14 @@ fn parse_one_sexpr(tokens: &[String], pos: &mut usize) -> Result<SExpr, AletheEr
         })?;
         *pos += 1;
 
-        match tok.as_str() {
+        match tok {
             "(" => {
                 if stack.len() >= MAX_SEXPR_DEPTH {
                     return Err(AletheError::SyntaxError(format!(
                         "s-expression nesting depth exceeds MAX_SEXPR_DEPTH ({MAX_SEXPR_DEPTH})"
                     )));
                 }
-                stack.push(Vec::new());
+                stack.push(Vec::with_capacity(4));
             }
             ")" => {
                 let Some(completed) = stack.pop() else {
@@ -332,7 +354,7 @@ fn parse_one_sexpr(tokens: &[String], pos: &mut usize) -> Result<SExpr, AletheEr
                 }
             }
             _ => {
-                let node = SExpr::Atom(tok.clone());
+                let node = SExpr::Atom(tok);
                 if let Some(parent) = stack.last_mut() {
                     parent.push(node);
                 } else {
@@ -371,7 +393,7 @@ pub fn parse_alethe_proof(input: &str) -> Result<Vec<AletheStep>, AletheError> {
     };
 
     let mut steps = Vec::with_capacity(raw_steps.len());
-    let mut defined_ids: BTreeSet<String> = BTreeSet::new();
+    let mut defined_ids: BTreeSet<&str> = BTreeSet::new();
 
     for expr in raw_steps {
         let Some(items) = expr.as_list() else {
@@ -395,16 +417,18 @@ pub fn parse_alethe_proof(input: &str) -> Result<Vec<AletheStep>, AletheError> {
         };
 
         for prem in &step.premises {
-            if !defined_ids.contains(prem) {
+            if !defined_ids.contains(prem.as_str()) {
                 return Err(AletheError::UnknownPremise {
-                    step_id: step.id.clone(),
+                    step_id: step.id,
                     premise: prem.clone(),
                 });
             }
         }
 
-        if !defined_ids.insert(step.id.clone()) {
-            return Err(AletheError::DuplicateStepId(step.id.clone()));
+        if let Some(id_str) = items.get(1).and_then(SExpr::as_atom) {
+            if !defined_ids.insert(id_str) {
+                return Err(AletheError::DuplicateStepId(step.id));
+            }
         }
 
         steps.push(step);
@@ -416,7 +440,7 @@ pub fn parse_alethe_proof(input: &str) -> Result<Vec<AletheStep>, AletheError> {
     Ok(steps)
 }
 
-fn parse_assume_step(items: &[SExpr]) -> Result<AletheStep, AletheError> {
+fn parse_assume_step(items: &[SExpr<'_>]) -> Result<AletheStep, AletheError> {
     if items.len() != 3 {
         return Err(AletheError::SyntaxError(
             "assume requires exactly 2 arguments: (assume <id> <term>)".to_owned(),
@@ -441,7 +465,7 @@ fn parse_assume_step(items: &[SExpr]) -> Result<AletheStep, AletheError> {
     })
 }
 
-fn parse_inference_step(items: &[SExpr]) -> Result<AletheStep, AletheError> {
+fn parse_inference_step(items: &[SExpr<'_>]) -> Result<AletheStep, AletheError> {
     if items.len() < 5 {
         return Err(AletheError::SyntaxError(
             "step requires id, clause, and :rule".to_owned(),
@@ -482,6 +506,7 @@ fn parse_inference_step(items: &[SExpr]) -> Result<AletheStep, AletheError> {
                 let plist = val.as_list().ok_or_else(|| {
                     AletheError::SyntaxError(":premises value must be a list".to_owned())
                 })?;
+                premises.reserve(plist.len());
                 for p in plist {
                     let pid = p.as_atom().ok_or_else(|| {
                         AletheError::SyntaxError("premise id must be an atom".to_owned())
@@ -493,6 +518,7 @@ fn parse_inference_step(items: &[SExpr]) -> Result<AletheStep, AletheError> {
                 let alist = val.as_list().ok_or_else(|| {
                     AletheError::SyntaxError(":args value must be a list".to_owned())
                 })?;
+                args.reserve(alist.len());
                 for a in alist {
                     args.push(a.render());
                 }
@@ -516,7 +542,7 @@ fn parse_inference_step(items: &[SExpr]) -> Result<AletheStep, AletheError> {
     })
 }
 
-fn parse_clause(expr: &SExpr) -> Result<Vec<String>, AletheError> {
+fn parse_clause(expr: &SExpr<'_>) -> Result<Vec<String>, AletheError> {
     let Some(list) = expr.as_list() else {
         return Err(AletheError::SyntaxError(
             "clause must be a list starting with `cl`".to_owned(),
@@ -530,6 +556,7 @@ fn parse_clause(expr: &SExpr) -> Result<Vec<String>, AletheError> {
     Ok(list.iter().skip(1).map(SExpr::render).collect())
 }
 
+#[inline]
 fn is_balanced_single_sexpr(s: &str) -> bool {
     let s = s.trim();
     let bytes = s.as_bytes();
@@ -591,6 +618,7 @@ fn is_balanced_single_sexpr(s: &str) -> bool {
     }
 }
 
+#[inline]
 fn strip_not(lit: &str) -> Option<&str> {
     let s = lit.trim();
     if !is_balanced_single_sexpr(s) {
@@ -616,7 +644,7 @@ fn split_sexpr_list(s: &str) -> Option<Vec<&str>> {
     }
     let inner = s.strip_prefix('(')?.strip_suffix(')')?;
     let bytes = inner.as_bytes();
-    let mut parts = Vec::new();
+    let mut parts = Vec::with_capacity(4);
     let mut depth = 0usize;
     let mut in_string = false;
     let mut escaped = false;
@@ -670,6 +698,7 @@ fn split_sexpr_list(s: &str) -> Option<Vec<&str>> {
     Some(parts)
 }
 
+#[inline]
 fn is_positive_int_coeff(arg: &str) -> bool {
     let s = arg.trim();
     !s.is_empty()
@@ -709,6 +738,7 @@ fn is_arithmetic_comparison(lit: &str) -> bool {
         && is_balanced_single_sexpr(rhs)
 }
 
+#[inline]
 fn parse_equality(lit: &str) -> Option<(&str, &str)> {
     let parts = split_sexpr_list(lit)?;
     if parts.len() == 3 && parts.first().copied() == Some("=") {
@@ -726,7 +756,7 @@ fn are_eq_connected<'a>(eqs: &[(&'a str, &'a str)], start: &'a str, target: &'a 
         return true;
     }
     let mut visited: BTreeSet<&'a str> = BTreeSet::new();
-    let mut queue: Vec<&'a str> = Vec::new();
+    let mut queue: Vec<&'a str> = Vec::with_capacity(eqs.len().saturating_add(1));
     visited.insert(start);
     queue.push(start);
     let mut head = 0usize;
@@ -779,12 +809,14 @@ fn resolve_two_clauses<'a, 'c>(
     concl_set: &BTreeSet<&'c str>,
 ) -> Option<BTreeSet<&'a str>> {
     let mut best_pivot: Option<(&'a str, &'a str)> = None;
+    let mut found_ideal = false;
     for &a in current {
         for &b in prem_lits {
             if is_complementary(a, b) {
                 let pivot_absent_in_concl = !concl_set.contains(a) && !concl_set.contains(b);
                 if pivot_absent_in_concl {
                     best_pivot = Some((a, b));
+                    found_ideal = true;
                     break;
                 }
                 if best_pivot.is_none() {
@@ -792,10 +824,8 @@ fn resolve_two_clauses<'a, 'c>(
                 }
             }
         }
-        if let Some((pa, pb)) = best_pivot {
-            if !concl_set.contains(pa) && !concl_set.contains(pb) {
-                break;
-            }
+        if found_ideal {
+            break;
         }
     }
     let (pivot_a, pivot_b) = best_pivot?;
@@ -874,44 +904,54 @@ fn verify_chain_resolution(step: &AletheStep, premise_steps: &[&AletheStep]) -> 
     cur == concl_set
 }
 
+#[inline]
 fn is_complementary(a: &str, b: &str) -> bool {
     strip_not(a) == Some(b.trim()) || strip_not(b) == Some(a.trim())
 }
 
+#[inline]
 fn is_tautology_clause(clause: &[String]) -> bool {
     clause.len() == 1 && clause.first().map(|s| s.trim()) == Some("true")
 }
 
-fn extract_and_conjuncts(formula: &str) -> Option<Vec<String>> {
+fn extract_and_conjuncts(formula: &str) -> Option<Vec<&str>> {
     let s = formula.trim();
     let inner = s.strip_prefix('(')?.strip_suffix(')')?.trim();
     let rest = inner.strip_prefix("and")?;
     if !rest.starts_with(char::is_whitespace) {
         return None;
     }
-    let mut out = Vec::new();
-    let mut cur = String::new();
+    let mut out = Vec::with_capacity(4);
+    let mut start: Option<usize> = None;
     let mut depth = 0usize;
-    for ch in rest.chars() {
+    for (idx, ch) in rest.char_indices() {
         match ch {
             '(' => {
+                if start.is_none() {
+                    start = Some(idx);
+                }
                 depth += 1;
-                cur.push(ch);
             }
             ')' => {
+                if start.is_none() {
+                    start = Some(idx);
+                }
                 depth = depth.saturating_sub(1);
-                cur.push(ch);
             }
             c if c.is_whitespace() && depth == 0 => {
-                if !cur.is_empty() {
-                    out.push(std::mem::take(&mut cur));
+                if let Some(st) = start.take() {
+                    out.push(&rest[st..idx]);
                 }
             }
-            _ => cur.push(ch),
+            _ => {
+                if start.is_none() {
+                    start = Some(idx);
+                }
+            }
         }
     }
-    if !cur.is_empty() {
-        out.push(cur);
+    if let Some(st) = start {
+        out.push(&rest[st..]);
     }
     if out.is_empty() { None } else { Some(out) }
 }
@@ -939,7 +979,8 @@ fn validate_inference_step(
             if premise_steps.len() < 2 {
                 return Err(make_err("resolution requires at least 2 premises"));
             }
-            let mut all_prem_lits: Vec<&str> = Vec::new();
+            let total_lits: usize = premise_steps.iter().map(|p| p.clause.len()).sum();
+            let mut all_prem_lits: Vec<&str> = Vec::with_capacity(total_lits);
             for prem in premise_steps {
                 if prem.clause.is_empty() {
                     return Err(make_err("resolution premise cannot be an empty clause"));
@@ -1012,7 +1053,7 @@ fn validate_inference_step(
             if premise_steps.is_empty() {
                 return Err(make_err("eq_congruent requires at least 1 premise"));
             }
-            let mut pos_eqs: Vec<(&str, &str)> = Vec::new();
+            let mut pos_eqs: Vec<(&str, &str)> = Vec::with_capacity(premise_steps.len());
             let mut neg_eqs: Vec<(&str, &str)> = Vec::new();
             for prem in premise_steps {
                 if prem.clause.len() != 1 || is_tautology_clause(&prem.clause) {
@@ -1102,7 +1143,8 @@ fn validate_inference_step(
             let Some(concl) = step.clause.first() else {
                 return Err(make_err("and_elim conclusion missing"));
             };
-            if !conjuncts.iter().any(|c| c.trim() == concl.trim()) {
+            let concl_trimmed = concl.trim();
+            if !conjuncts.iter().any(|c| c.trim() == concl_trimmed) {
                 return Err(make_err(
                     "and_elim derived literal is not a conjunct of the premise",
                 ));
@@ -1122,7 +1164,8 @@ fn validate_inference_step(
                 return Err(make_err("or_intro premise clause cannot be empty"));
             }
             for lit in &prem.clause {
-                if !step.clause.iter().any(|c| c.trim() == lit.trim()) {
+                let lit_trimmed = lit.trim();
+                if !step.clause.iter().any(|c| c.trim() == lit_trimmed) {
                     return Err(make_err(
                         "or_intro conclusion must contain all literals from its premise",
                     ));
@@ -1144,9 +1187,11 @@ pub fn translate_alethe_steps(
 
     let mut seen: BTreeMap<&str, &AletheStep> = BTreeMap::new();
     let mut opcodes = Vec::with_capacity(steps.len() + 1);
+    let mut prem_steps: Vec<&AletheStep> = Vec::with_capacity(4);
 
     for step in steps {
-        let mut prem_steps = Vec::with_capacity(step.premises.len());
+        prem_steps.clear();
+        prem_steps.reserve(step.premises.len());
         for prem in &step.premises {
             let Some(&prem_step) = seen.get(prem.as_str()) else {
                 return Err(AletheError::UnknownPremise {
@@ -1337,6 +1382,7 @@ fn compute_frame_digest(magic: [u8; 4], version: u16, flags: u16, opcodes: &[u8]
     h.finalize().into()
 }
 
+#[inline]
 fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
     let mut diff = 0u8;
     for (x, y) in a.iter().zip(b.iter()) {

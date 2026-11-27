@@ -18,6 +18,16 @@ pub enum ViewPhase {
 }
 
 
+#[inline(always)]
+const fn nibble_to_hex(n: u8) -> u8 {
+    if n < 10 {
+        b'0' + n
+    } else {
+        b'a' + (n - 10)
+    }
+}
+
+
 /// Deterministic 128-bit idempotency token preventing duplicate submissions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IdempotencyToken(pub [u8; 16]);
@@ -65,13 +75,12 @@ impl IdempotencyToken {
 
     /// Zero-allocation encoding into 32 lowercase hexadecimal ASCII bytes (suitable for an `Idempotency-Key` HTTP header).
     pub const fn to_hex_bytes(&self) -> [u8; 32] {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut out = [0u8; 32];
         let mut i = 0;
         while i < 16 {
             let b = self.0[i];
-            out[i * 2] = HEX[(b >> 4) as usize];
-            out[i * 2 + 1] = HEX[(b & 0x0f) as usize];
+            out[i * 2] = nibble_to_hex(b >> 4);
+            out[i * 2 + 1] = nibble_to_hex(b & 0x0f);
             i += 1;
         }
         out
@@ -108,90 +117,38 @@ pub enum TransitionError {
 }
 
 
-/// Client-side 4-state view machine: `Fresh` / `Submitting` / `StaleConflict` / `Recovered`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StaleView<E> {
+/// Non-generic state metadata factored out of `StaleView<E>` so state-machine
+/// transitions and SHA-256 token derivation compile once per Wasm module
+/// regardless of how many entity types `E` are instantiated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ViewMeta {
     entity_id: u64,
     schema_fp: u64,
     phase: ViewPhase,
     view_version: u64,
     server_version: u64,
-    local_draft: E,
-    server_snapshot: Option<E>,
     active_command_fp: Option<u64>,
     active_token: Option<IdempotencyToken>,
     submit_attempts: u32,
 }
 
 
-impl<E> StaleView<E> {
-    pub const fn new(entity_id: u64, schema_fp: u64, initial_version: u64, entity: E) -> Self {
+impl ViewMeta {
+    const fn new(entity_id: u64, schema_fp: u64, initial_version: u64) -> Self {
         Self {
             entity_id,
             schema_fp,
             phase: ViewPhase::Fresh,
             view_version: initial_version,
             server_version: initial_version,
-            local_draft: entity,
-            server_snapshot: None,
             active_command_fp: None,
             active_token: None,
             submit_attempts: 0,
         }
     }
 
-
-    #[inline]
-    pub const fn phase(&self) -> ViewPhase {
-        self.phase
-    }
-
-
-    #[inline]
-    pub const fn view_version(&self) -> u64 {
-        self.view_version
-    }
-
-
-    #[inline]
-    pub const fn server_version(&self) -> u64 {
-        self.server_version
-    }
-
-
-    #[inline]
-    pub const fn local_draft(&self) -> &E {
-        &self.local_draft
-    }
-
-
-    #[inline]
-    pub fn local_draft_mut(&mut self) -> Result<&mut E, TransitionError> {
-        if self.phase == ViewPhase::Submitting {
-            return Err(TransitionError::InFlightDifferentCommand);
-        }
-        Ok(&mut self.local_draft)
-    }
-
-
-    #[inline]
-    pub const fn server_snapshot(&self) -> Option<&E> {
-        self.server_snapshot.as_ref()
-    }
-
-
-    #[inline]
-    pub const fn active_token(&self) -> Option<IdempotencyToken> {
-        self.active_token
-    }
-
-
-    /// Initiates or retries a submission:
-    /// - `Fresh` / `Recovered` -> issues a new token and transitions to `Submitting`
-    /// - `Submitting` (same `command_fp`) -> reuses the same `IdempotencyToken` to prevent duplicates
-    /// - `Submitting` (different `command_fp`) -> rejected
-    /// - `StaleConflict` -> rejected; recovery must be performed first
-    pub fn begin_submit(
+    #[inline(never)]
+    fn begin_submit(
         &mut self,
         command_fp: u64,
         client_nonce: u64,
@@ -234,19 +191,16 @@ impl<E> StaleView<E> {
         }
     }
 
-
-    /// Server commit acknowledgement (`200`/`201`): `Submitting` -> `Fresh`.
-    pub fn on_commit_ok(&mut self, new_version: u64, committed: E) -> Result<(), TransitionError> {
+    #[inline(never)]
+    fn on_commit_ok(&mut self, new_version: u64) -> Result<(), TransitionError> {
         if self.phase != ViewPhase::Submitting {
             return Err(TransitionError::NotSubmitting);
         }
         if new_version <= self.view_version {
             return Err(TransitionError::NonMonotonicVersion);
         }
-        self.local_draft = committed;
         self.view_version = new_version;
         self.server_version = new_version;
-        self.server_snapshot = None;
         self.active_command_fp = None;
         self.active_token = None;
         self.submit_attempts = 0;
@@ -254,23 +208,126 @@ impl<E> StaleView<E> {
         Ok(())
     }
 
-
-    /// Handles a server version conflict (`409 Conflict`) or stale-view push notification, transitioning to `StaleConflict`.
-    pub fn on_stale_conflict(
-        &mut self,
-        server_version: u64,
-        server_snapshot: E,
-    ) -> Result<(), TransitionError> {
+    #[inline(never)]
+    fn on_stale_conflict(&mut self, server_version: u64) -> Result<(), TransitionError> {
         if server_version <= self.view_version {
             return Err(TransitionError::NonMonotonicVersion);
         }
         self.server_version = server_version;
-        self.server_snapshot = Some(server_snapshot);
         // Invalidate the previous base-version idempotency token so it cannot be reused after recovery.
         self.active_command_fp = None;
         self.active_token = None;
         self.submit_attempts = 0;
         self.phase = ViewPhase::StaleConflict;
+        Ok(())
+    }
+
+    #[inline]
+    fn finish_recover(&mut self) {
+        self.view_version = self.server_version;
+        self.phase = ViewPhase::Recovered;
+    }
+}
+
+
+/// Client-side 4-state view machine: `Fresh` / `Submitting` / `StaleConflict` / `Recovered`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StaleView<E> {
+    meta: ViewMeta,
+    local_draft: E,
+    server_snapshot: Option<E>,
+}
+
+
+impl<E> StaleView<E> {
+    pub const fn new(entity_id: u64, schema_fp: u64, initial_version: u64, entity: E) -> Self {
+        Self {
+            meta: ViewMeta::new(entity_id, schema_fp, initial_version),
+            local_draft: entity,
+            server_snapshot: None,
+        }
+    }
+
+
+    #[inline]
+    pub const fn phase(&self) -> ViewPhase {
+        self.meta.phase
+    }
+
+
+    #[inline]
+    pub const fn view_version(&self) -> u64 {
+        self.meta.view_version
+    }
+
+
+    #[inline]
+    pub const fn server_version(&self) -> u64 {
+        self.meta.server_version
+    }
+
+
+    #[inline]
+    pub const fn local_draft(&self) -> &E {
+        &self.local_draft
+    }
+
+
+    #[inline]
+    pub fn local_draft_mut(&mut self) -> Result<&mut E, TransitionError> {
+        if self.meta.phase == ViewPhase::Submitting {
+            return Err(TransitionError::InFlightDifferentCommand);
+        }
+        Ok(&mut self.local_draft)
+    }
+
+
+    #[inline]
+    pub const fn server_snapshot(&self) -> Option<&E> {
+        self.server_snapshot.as_ref()
+    }
+
+
+    #[inline]
+    pub const fn active_token(&self) -> Option<IdempotencyToken> {
+        self.meta.active_token
+    }
+
+
+    /// Initiates or retries a submission:
+    /// - `Fresh` / `Recovered` -> issues a new token and transitions to `Submitting`
+    /// - `Submitting` (same `command_fp`) -> reuses the same `IdempotencyToken` to prevent duplicates
+    /// - `Submitting` (different `command_fp`) -> rejected
+    /// - `StaleConflict` -> rejected; recovery must be performed first
+    #[inline]
+    pub fn begin_submit(
+        &mut self,
+        command_fp: u64,
+        client_nonce: u64,
+    ) -> Result<SubmitTicket, TransitionError> {
+        self.meta.begin_submit(command_fp, client_nonce)
+    }
+
+
+    /// Server commit acknowledgement (`200`/`201`): `Submitting` -> `Fresh`.
+    #[inline]
+    pub fn on_commit_ok(&mut self, new_version: u64, committed: E) -> Result<(), TransitionError> {
+        self.meta.on_commit_ok(new_version)?;
+        self.local_draft = committed;
+        self.server_snapshot = None;
+        Ok(())
+    }
+
+
+    /// Handles a server version conflict (`409 Conflict`) or stale-view push notification, transitioning to `StaleConflict`.
+    #[inline]
+    pub fn on_stale_conflict(
+        &mut self,
+        server_version: u64,
+        server_snapshot: E,
+    ) -> Result<(), TransitionError> {
+        self.meta.on_stale_conflict(server_version)?;
+        self.server_snapshot = Some(server_snapshot);
         Ok(())
     }
 
@@ -281,7 +338,7 @@ impl<E> StaleView<E> {
     where
         F: FnOnce(&E, &E) -> E,
     {
-        if self.phase != ViewPhase::StaleConflict {
+        if self.meta.phase != ViewPhase::StaleConflict {
             return Err(TransitionError::NotInConflict);
         }
         let Some(ref srv) = self.server_snapshot else {
@@ -289,16 +346,15 @@ impl<E> StaleView<E> {
         };
         let merged = merge_fn(&self.local_draft, srv);
         self.local_draft = merged;
-        self.view_version = self.server_version;
         self.server_snapshot = None;
-        self.phase = ViewPhase::Recovered;
+        self.meta.finish_recover();
         Ok(())
     }
 
 
     /// Discards the local draft and adopts the server snapshot directly: `StaleConflict` -> `Recovered`.
     pub fn accept_server_snapshot(&mut self) -> Result<(), TransitionError> {
-        if self.phase != ViewPhase::StaleConflict {
+        if self.meta.phase != ViewPhase::StaleConflict {
             return Err(TransitionError::NotInConflict);
         }
         let srv = self
@@ -306,8 +362,7 @@ impl<E> StaleView<E> {
             .take()
             .ok_or(TransitionError::MissingServerSnapshot)?;
         self.local_draft = srv;
-        self.view_version = self.server_version;
-        self.phase = ViewPhase::Recovered;
+        self.meta.finish_recover();
         Ok(())
     }
 }

@@ -31,7 +31,7 @@
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
+use std::fmt::{self, Write};
 use std::str::FromStr;
 
 /// Protocol version number for `gift.lock` v2.
@@ -137,12 +137,14 @@ impl fmt::Display for PkgError {
                 versions,
                 reason,
             } => {
-                let vers: Vec<String> = versions.iter().map(ToString::to_string).collect();
-                write!(
-                    f,
-                    "{code}: diamond isolation violation for `{package}` [{}] ({reason})",
-                    vers.join(", ")
-                )
+                write!(f, "{code}: diamond isolation violation for `{package}` [")?;
+                for (idx, v) in versions.iter().enumerate() {
+                    if idx > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{v}")?;
+                }
+                write!(f, "] ({reason})")
             }
             Self::LockfileParseError { line, reason } => {
                 write!(f, "{ERR_LOCK_PARSE}: line {line}: {reason}")
@@ -172,11 +174,14 @@ impl fmt::Display for PkgError {
                 "{code}: digest drift in `{package}`.{field} (expected {expected}, actual {actual})"
             ),
             Self::RceForbidden { code, violations } => {
-                let details: Vec<String> = violations
-                    .iter()
-                    .map(|v| format!("[{:?}] {}", v.rule, v.detail))
-                    .collect();
-                write!(f, "{code}: {}", details.join("; "))
+                write!(f, "{code}: ")?;
+                for (idx, v) in violations.iter().enumerate() {
+                    if idx > 0 {
+                        f.write_str("; ")?;
+                    }
+                    write!(f, "[{:?}] {}", v.rule, v.detail)?;
+                }
+                Ok(())
             }
         }
     }
@@ -240,17 +245,19 @@ impl SemVer {
             None => (without_build, None),
         };
 
-        let parts: Vec<&str> = core.split('.').collect();
-        if parts.len() != 3 {
+        let mut parts = core.split('.');
+        let (Some(major_s), Some(minor_s), Some(patch_s), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
             return Err(PkgError::InvalidSemVer {
                 input: input.to_string(),
                 reason: "expected MAJOR.MINOR.PATCH".to_string(),
             });
-        }
+        };
 
-        let major = parse_semver_num(parts[0], input)?;
-        let minor = parse_semver_num(parts[1], input)?;
-        let patch = parse_semver_num(parts[2], input)?;
+        let major = parse_semver_num(major_s, input)?;
+        let minor = parse_semver_num(minor_s, input)?;
+        let patch = parse_semver_num(patch_s, input)?;
 
         let pre = match pre_opt {
             Some(p) => {
@@ -616,10 +623,10 @@ fn parse_partial_semver(raw: &str, full_input: &str) -> Result<(SemVer, usize), 
         }
         None => (trimmed, None),
     };
-    let parts: Vec<&str> = core.split('.').collect();
-    match parts.len() {
-        1 => {
-            let major = parse_semver_num(parts[0], full_input)?;
+    let mut parts = core.split('.');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(major_s), None, None, None) => {
+            let major = parse_semver_num(major_s, full_input)?;
             Ok((
                 SemVer {
                     major,
@@ -630,9 +637,9 @@ fn parse_partial_semver(raw: &str, full_input: &str) -> Result<(SemVer, usize), 
                 1,
             ))
         }
-        2 => {
-            let major = parse_semver_num(parts[0], full_input)?;
-            let minor = parse_semver_num(parts[1], full_input)?;
+        (Some(major_s), Some(minor_s), None, None) => {
+            let major = parse_semver_num(major_s, full_input)?;
+            let minor = parse_semver_num(minor_s, full_input)?;
             Ok((
                 SemVer {
                     major,
@@ -643,10 +650,10 @@ fn parse_partial_semver(raw: &str, full_input: &str) -> Result<(SemVer, usize), 
                 2,
             ))
         }
-        3 => {
-            let major = parse_semver_num(parts[0], full_input)?;
-            let minor = parse_semver_num(parts[1], full_input)?;
-            let patch = parse_semver_num(parts[2], full_input)?;
+        (Some(major_s), Some(minor_s), Some(patch_s), None) => {
+            let major = parse_semver_num(major_s, full_input)?;
+            let minor = parse_semver_num(minor_s, full_input)?;
+            let patch = parse_semver_num(patch_s, full_input)?;
             Ok((
                 SemVer {
                     major,
@@ -740,18 +747,34 @@ impl fmt::Display for VersionReq {
             (VersionBound::Unbounded, VersionBound::Unbounded) => write!(f, "*"),
             (VersionBound::Included(l), VersionBound::Included(u)) if l == u => write!(f, "={l}"),
             (lower, upper) => {
-                let mut parts = Vec::new();
+                let mut wrote_lower = false;
                 match lower {
                     VersionBound::Unbounded => {}
-                    VersionBound::Included(v) => parts.push(format!(">={v}")),
-                    VersionBound::Excluded(v) => parts.push(format!(">{v}")),
+                    VersionBound::Included(v) => {
+                        write!(f, ">={v}")?;
+                        wrote_lower = true;
+                    }
+                    VersionBound::Excluded(v) => {
+                        write!(f, ">{v}")?;
+                        wrote_lower = true;
+                    }
                 }
                 match upper {
                     VersionBound::Unbounded => {}
-                    VersionBound::Included(v) => parts.push(format!("<={v}")),
-                    VersionBound::Excluded(v) => parts.push(format!("<{v}")),
+                    VersionBound::Included(v) => {
+                        if wrote_lower {
+                            f.write_str(", ")?;
+                        }
+                        write!(f, "<={v}")?;
+                    }
+                    VersionBound::Excluded(v) => {
+                        if wrote_lower {
+                            f.write_str(", ")?;
+                        }
+                        write!(f, "<{v}")?;
+                    }
                 }
-                write!(f, "{}", parts.join(", "))
+                Ok(())
             }
         }
     }
@@ -912,9 +935,14 @@ pub struct ResolvedGraph {
 impl ResolvedGraph {
     /// Queries all selected versions of a package in the resolved graph in O(log N + k) via `BTreeMap::range` prefix lookup.
     pub fn versions_for(&self, name: &str) -> Vec<SemVer> {
-        let prefix = format!("{name}@");
+        let mut prefix = String::with_capacity(name.len() + 1);
+        prefix.push_str(name);
+        prefix.push('@');
         self.nodes
-            .range(prefix.clone()..)
+            .range::<str, _>((
+                std::ops::Bound::Included(prefix.as_str()),
+                std::ops::Bound::Unbounded,
+            ))
             .take_while(|(k, _)| k.starts_with(prefix.as_str()))
             .filter(|(_, n)| n.name == name)
             .map(|(_, n)| n.version.clone())
@@ -924,17 +952,17 @@ impl ResolvedGraph {
 
 /// Generates the canonical isolation namespace identifier: `pkg_<sanitized_name>_v<major>`.
 pub fn canonical_namespace_id(name: &str, major: u64) -> String {
-    let sanitized: String = name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    format!("pkg_{sanitized}_v{major}")
+    let mut out = String::with_capacity(name.len() + 26);
+    out.push_str("pkg_");
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push('_');
+        }
+    }
+    let _ = write!(out, "_v{major}");
+    out
 }
 
 /// Internal solver slot: `major_slot = None` in single-version mode, or `Some(major)` under major-version isolation.
@@ -1004,53 +1032,60 @@ impl PubGrubResolver {
         &self,
         graph: &ResolvedGraph,
     ) -> Result<DiamondAuditReport, PkgError> {
-        let mut versions_by_pkg: BTreeMap<String, Vec<SemVer>> = BTreeMap::new();
-        let mut namespaces_by_pkg: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        let mut dependents_by_pkg: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        let mut global_namespaces: BTreeSet<String> = BTreeSet::new();
+        let mut versions_by_pkg: BTreeMap<&str, Vec<&SemVer>> = BTreeMap::new();
+        let mut namespaces_by_pkg: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut dependents_by_pkg: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+        let mut global_namespaces: BTreeSet<&str> = BTreeSet::new();
 
-        for (dep_name, _) in &graph.root_resolved {
+        for dep_name in graph.root_resolved.keys() {
             dependents_by_pkg
-                .entry(dep_name.clone())
+                .entry(dep_name.as_str())
                 .or_default()
                 .insert("<root>".to_string());
         }
 
         for node in graph.nodes.values() {
             versions_by_pkg
-                .entry(node.name.clone())
+                .entry(node.name.as_str())
                 .or_default()
-                .push(node.version.clone());
+                .push(&node.version);
             namespaces_by_pkg
-                .entry(node.name.clone())
+                .entry(node.name.as_str())
                 .or_default()
-                .push(node.namespace_id.clone());
+                .push(node.namespace_id.as_str());
 
-            if !global_namespaces.insert(node.namespace_id.clone()) {
+            if !global_namespaces.insert(node.namespace_id.as_str()) {
+                let versions = versions_by_pkg
+                    .get(node.name.as_str())
+                    .map(|vs| vs.iter().map(|v| (*v).clone()).collect())
+                    .unwrap_or_default();
                 return Err(PkgError::DiamondIsolationViolation {
                     code: ERR_PKG_DIAMOND_ISOLATION.to_string(),
                     package: node.name.clone(),
-                    versions: versions_by_pkg.get(&node.name).cloned().unwrap_or_default(),
+                    versions,
                     reason: format!("duplicate namespace `{}` detected", node.namespace_id),
                 });
             }
 
-            for dep_name in node.resolved_deps.keys() {
-                dependents_by_pkg
-                    .entry(dep_name.clone())
-                    .or_default()
-                    .insert(format!("{}@{}", node.name, node.version));
+            if !node.resolved_deps.is_empty() {
+                let node_label = format!("{}@{}", node.name, node.version);
+                for dep_name in node.resolved_deps.keys() {
+                    dependents_by_pkg
+                        .entry(dep_name.as_str())
+                        .or_default()
+                        .insert(node_label.clone());
+                }
             }
         }
 
-        let mut diamonds = Vec::new();
+        let mut diamonds = Vec::with_capacity(versions_by_pkg.len());
         for (pkg, vers) in &versions_by_pkg {
             if vers.len() > 1 {
-                if !self.policy.allow_major_split.contains(pkg) {
+                if !self.policy.allow_major_split.contains(*pkg) {
                     return Err(PkgError::DiamondIsolationViolation {
                         code: ERR_PKG_DIAMOND_ISOLATION.to_string(),
-                        package: pkg.clone(),
-                        versions: vers.clone(),
+                        package: (*pkg).to_string(),
+                        versions: vers.iter().map(|v| (*v).clone()).collect(),
                         reason: "multiple versions resolved without allow_major_split policy"
                             .to_string(),
                     });
@@ -1060,8 +1095,8 @@ impl PubGrubResolver {
                     if !seen_majors.insert(v.major) {
                         return Err(PkgError::DiamondIsolationViolation {
                             code: ERR_PKG_DIAMOND_ISOLATION.to_string(),
-                            package: pkg.clone(),
-                            versions: vers.clone(),
+                            package: (*pkg).to_string(),
+                            versions: vers.iter().map(|v| (*v).clone()).collect(),
                             reason: format!(
                                 "conflicting versions share major version v{}",
                                 v.major
@@ -1071,13 +1106,17 @@ impl PubGrubResolver {
                 }
             }
 
-            let dependents = dependents_by_pkg.get(pkg).cloned().unwrap_or_default();
+            let dependents = dependents_by_pkg.remove(pkg).unwrap_or_default();
             if dependents.len() >= 2 || vers.len() > 1 {
+                let namespaces = namespaces_by_pkg
+                    .get(pkg)
+                    .map(|ns| ns.iter().map(|s| (*s).to_string()).collect())
+                    .unwrap_or_default();
                 diamonds.push(DiamondEntry {
-                    package: pkg.clone(),
+                    package: (*pkg).to_string(),
                     dependents,
-                    resolved_versions: vers.clone(),
-                    namespaces: namespaces_by_pkg.get(pkg).cloned().unwrap_or_default(),
+                    resolved_versions: vers.iter().map(|v| (*v).clone()).collect(),
+                    namespaces,
                     major_split_applied: vers.len() > 1,
                 });
             }
@@ -1101,12 +1140,20 @@ impl PubGrubResolver {
             && !req.is_empty()
         {
             if let Some(ver_map) = registry.version_map(dep_name) {
-                let matching_majors: BTreeSet<u64> = ver_map
-                    .range(req.bound_range())
-                    .map(|(v, _)| v.major)
-                    .collect();
-                if matching_majors.len() == 1 {
-                    if let Some(&major) = matching_majors.iter().next() {
+                let mut single_major: Option<u64> = None;
+                let mut multiple = false;
+                for (v, _) in ver_map.range(req.bound_range()) {
+                    match single_major {
+                        None => single_major = Some(v.major),
+                        Some(m) if m != v.major => {
+                            multiple = true;
+                            break;
+                        }
+                        Some(_) => {}
+                    }
+                }
+                if !multiple {
+                    if let Some(major) = single_major {
                         return SlotKey {
                             package: dep_name.to_string(),
                             major_slot: Some(major),
@@ -1127,7 +1174,7 @@ impl PubGrubResolver {
         root_deps: &BTreeMap<String, VersionReq>,
         enable_major_split: bool,
     ) -> Result<ResolvedGraph, PkgError> {
-        let mut assignments: Vec<Assignment> = Vec::new();
+        let mut assignments: Vec<Assignment> = Vec::with_capacity(root_deps.len());
         let mut assigned_by_slot: BTreeMap<SlotKey, SemVer> = BTreeMap::new();
         let mut assigned_by_label: BTreeMap<String, SemVer> = BTreeMap::new();
         let mut learned_clauses: Vec<ConflictClause> = Vec::new();
@@ -1138,13 +1185,13 @@ impl PubGrubResolver {
         let mut next_clause_id: usize = 1;
 
         loop {
-            // 1. Collect all active constraints from root dependencies and assigned nodes: `slot -> BTreeMap<source_slot_opt, req>`.
-            let mut active_reqs: BTreeMap<SlotKey, BTreeMap<Option<SlotKey>, VersionReq>> =
+            // 1. Collect all active constraints from root dependencies and assigned nodes: `slot -> BTreeMap<source_slot_opt, &VersionReq>`.
+            let mut active_reqs: BTreeMap<SlotKey, BTreeMap<Option<SlotKey>, &VersionReq>> =
                 BTreeMap::new();
 
             for (dep_name, req) in root_deps {
                 let slot = self.slot_for_req(registry, dep_name, req, enable_major_split);
-                active_reqs.entry(slot).or_default().insert(None, req.clone());
+                active_reqs.entry(slot).or_default().insert(None, req);
             }
 
             for assigned in &assignments {
@@ -1157,7 +1204,7 @@ impl PubGrubResolver {
                         active_reqs
                             .entry(dep_slot)
                             .or_default()
-                            .insert(Some(assigned.slot.clone()), req.clone());
+                            .insert(Some(assigned.slot.clone()), req);
                     }
                 }
             }
@@ -1215,8 +1262,8 @@ impl PubGrubResolver {
                     &mut learned_clause_dedup,
                     &mut clauses_by_assignment,
                     &mut next_clause_id,
-                    forbidden.clone(),
-                    reason.clone(),
+                    &forbidden,
+                    &reason,
                 );
 
                 if !backjump(
@@ -1234,14 +1281,14 @@ impl PubGrubResolver {
                 continue;
             }
 
-            // 3. Collect all unassigned active slots and compute candidate sets (fewest candidates first, lexicographical tie-break).
-            let mut undecided: Vec<(
+            // 3. Select the unassigned active slot with the fewest candidates (canonical SlotKey tie-break via BTreeMap order).
+            let mut best_undecided: Option<(
                 usize,
-                SlotKey,
+                &SlotKey,
                 VersionReq,
                 Vec<SemVer>,
                 BTreeSet<usize>,
-            )> = Vec::new();
+            )> = None;
 
             for (slot, reqs) in &active_reqs {
                 if assigned_by_slot.contains_key(slot) {
@@ -1257,48 +1304,54 @@ impl PubGrubResolver {
 
                 if !combined.is_empty() {
                     if let Some(ver_map) = registry.version_map(&slot.package) {
+                        candidates.reserve(ver_map.len());
+                        let slot_label = slot.label();
+                        let slot_clauses = clauses_by_assignment.get(slot_label.as_str());
                         for (ver, _) in ver_map.range(combined.bound_range()) {
                             if let Some(m) = slot.major_slot {
                                 if ver.major != m {
                                     continue;
                                 }
                             }
-                            if let Some(cid) = find_blocking_clause(
-                                slot,
-                                ver,
-                                &assigned_by_label,
-                                &learned_clauses,
-                                &clauses_by_assignment,
-                            ) {
-                                blocking_clause_ids.insert(cid);
-                                continue;
+                            if let Some(by_ver) = slot_clauses {
+                                if let Some(cid) = find_blocking_clause(
+                                    slot_label.as_str(),
+                                    ver,
+                                    &assigned_by_label,
+                                    &learned_clauses,
+                                    by_ver,
+                                ) {
+                                    blocking_clause_ids.insert(cid);
+                                    continue;
+                                }
                             }
                             candidates.push(ver.clone());
                         }
                     }
                 }
 
-                match self.policy.strategy {
-                    SelectionStrategy::HighestCompatible => candidates.reverse(),
-                    SelectionStrategy::MinimalVersionSelection => {}
+                let cand_len = candidates.len();
+                let is_better = match &best_undecided {
+                    None => true,
+                    Some((best_len, _, _, _, _)) => cand_len < *best_len,
+                };
+                if is_better {
+                    if let SelectionStrategy::HighestCompatible = self.policy.strategy {
+                        candidates.reverse();
+                    }
+                    best_undecided = Some((cand_len, slot, combined, candidates, blocking_clause_ids));
+                    if cand_len == 0 {
+                        break;
+                    }
                 }
-
-                undecided.push((
-                    candidates.len(),
-                    slot.clone(),
-                    combined,
-                    candidates,
-                    blocking_clause_ids,
-                ));
             }
 
-            if undecided.is_empty() {
+            let Some((_, target_slot_ref, combined_req, candidates, blocking_clause_ids)) =
+                best_undecided
+            else {
                 break;
-            }
-
-            undecided.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-            let (_, target_slot, combined_req, candidates, blocking_clause_ids) =
-                undecided.remove(0);
+            };
+            let target_slot = target_slot_ref.clone();
 
             if let Some(chosen_ver) = candidates.into_iter().next() {
                 let next_level = assignments
@@ -1355,8 +1408,8 @@ impl PubGrubResolver {
                 &mut learned_clause_dedup,
                 &mut clauses_by_assignment,
                 &mut next_clause_id,
-                forbidden.clone(),
-                reason.clone(),
+                &forbidden,
+                &reason,
             );
 
             if forbidden.is_empty()
@@ -1425,17 +1478,18 @@ fn record_conflict_clause(
     learned_clause_dedup: &mut BTreeSet<BTreeMap<String, SemVer>>,
     clauses_by_assignment: &mut BTreeMap<String, BTreeMap<SemVer, Vec<usize>>>,
     next_clause_id: &mut usize,
-    forbidden: BTreeMap<String, SemVer>,
-    reason: String,
+    forbidden: &BTreeMap<String, SemVer>,
+    reason: &str,
 ) {
-    if !learned_clause_dedup.insert(forbidden.clone()) {
+    if learned_clause_dedup.contains(forbidden) {
         return;
     }
+    learned_clause_dedup.insert(forbidden.clone());
     let clause_idx = learned_clauses.len();
     let clause_id = *next_clause_id;
     *next_clause_id += 1;
     clause_index_by_id.insert(clause_id, clause_idx);
-    for (slot_label, ver) in &forbidden {
+    for (slot_label, ver) in forbidden {
         clauses_by_assignment
             .entry(slot_label.clone())
             .or_default()
@@ -1445,22 +1499,19 @@ fn record_conflict_clause(
     }
     learned_clauses.push(ConflictClause {
         id: clause_id,
-        forbidden_assignments: forbidden,
-        reason,
+        forbidden_assignments: forbidden.clone(),
+        reason: reason.to_string(),
     });
 }
 
 fn find_blocking_clause(
-    candidate_slot: &SlotKey,
+    candidate_label: &str,
     candidate_ver: &SemVer,
     assigned_by_label: &BTreeMap<String, SemVer>,
     learned_clauses: &[ConflictClause],
-    clauses_by_assignment: &BTreeMap<String, BTreeMap<SemVer, Vec<usize>>>,
+    clauses_for_slot: &BTreeMap<SemVer, Vec<usize>>,
 ) -> Option<usize> {
-    let candidate_label = candidate_slot.label();
-    let candidate_clauses = clauses_by_assignment
-        .get(&candidate_label)
-        .and_then(|by_ver| by_ver.get(candidate_ver))?;
+    let candidate_clauses = clauses_for_slot.get(candidate_ver)?;
 
     for &clause_idx in candidate_clauses {
         let Some(clause) = learned_clauses.get(clause_idx) else {
@@ -1468,7 +1519,7 @@ fn find_blocking_clause(
         };
         let mut all_matched = true;
         for (slot_label, ver) in &clause.forbidden_assignments {
-            if slot_label == &candidate_label {
+            if slot_label.as_str() == candidate_label {
                 if ver != candidate_ver {
                     all_matched = false;
                     break;
@@ -1658,82 +1709,54 @@ impl GiftLockV2 {
         compute_domain_blake3(LOCK_DIGEST_DOMAIN, body.as_bytes())
     }
 
-    fn canonical_body(&self) -> String {
-        let mut out = String::new();
-        out.push_str(&format!("version = {}\n", self.version));
-        out.push_str(&format!(
-            "sysroot_blake3 = \"{}\"\n",
-            escape_lock_str(&self.sysroot_blake3)
-        ));
+    fn write_locked_packages(&self, out: &mut String) {
         for pkg in self.packages.values() {
-            out.push_str("\n[[package]]\n");
-            out.push_str(&format!("name = \"{}\"\n", escape_lock_str(&pkg.name)));
-            out.push_str(&format!("version = \"{}\"\n", pkg.version));
-            out.push_str(&format!(
-                "namespace_id = \"{}\"\n",
-                escape_lock_str(&pkg.namespace_id)
-            ));
-            out.push_str(&format!(
-                "source_tree_blake3 = \"{}\"\n",
-                escape_lock_str(&pkg.source_tree_blake3)
-            ));
-            out.push_str(&format!(
-                "gfi1_iface_blake3 = \"{}\"\n",
-                escape_lock_str(&pkg.gfi1_iface_blake3)
-            ));
-            out.push_str(&format!(
-                "effect_budget_blake3 = \"{}\"\n",
-                escape_lock_str(&pkg.effect_budget_blake3)
-            ));
-            let deps: Vec<String> = pkg
-                .dependencies
-                .iter()
-                .map(|(k, v)| format!("\"{}={}\"", escape_lock_str(k), escape_lock_str(v)))
-                .collect();
-            out.push_str(&format!("dependencies = [{}]\n", deps.join(", ")));
+            out.push_str("\n[[package]]\nname = \"");
+            write_escaped_lock_str(out, &pkg.name);
+            let _ = write!(out, "\"\nversion = \"{}\"\nnamespace_id = \"", pkg.version);
+            write_escaped_lock_str(out, &pkg.namespace_id);
+            out.push_str("\"\nsource_tree_blake3 = \"");
+            write_escaped_lock_str(out, &pkg.source_tree_blake3);
+            out.push_str("\"\ngfi1_iface_blake3 = \"");
+            write_escaped_lock_str(out, &pkg.gfi1_iface_blake3);
+            out.push_str("\"\neffect_budget_blake3 = \"");
+            write_escaped_lock_str(out, &pkg.effect_budget_blake3);
+            out.push_str("\"\ndependencies = [");
+            for (idx, (k, v)) in pkg.dependencies.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                out.push('"');
+                write_escaped_lock_str(out, k);
+                out.push('=');
+                write_escaped_lock_str(out, v);
+                out.push('"');
+            }
+            out.push_str("]\n");
         }
+    }
+
+    fn canonical_body(&self) -> String {
+        let mut out = String::with_capacity(192 + self.packages.len().saturating_mul(384));
+        let _ = writeln!(out, "version = {}", self.version);
+        out.push_str("sysroot_blake3 = \"");
+        write_escaped_lock_str(&mut out, &self.sysroot_blake3);
+        out.push_str("\"\n");
+        self.write_locked_packages(&mut out);
         out
     }
 
     /// Serializes into deterministic canonical `gift.lock` v2 text.
     pub fn to_canonical_string(&self) -> String {
-        let mut out = String::from("# gift.lock v2 - canonical deterministic lockfile\n");
-        out.push_str(&format!("version = {}\n", self.version));
-        out.push_str(&format!(
-            "sysroot_blake3 = \"{}\"\n",
-            escape_lock_str(&self.sysroot_blake3)
-        ));
-        out.push_str(&format!(
-            "lockfile_blake3 = \"{}\"\n",
-            escape_lock_str(&self.lockfile_blake3)
-        ));
-        for pkg in self.packages.values() {
-            out.push_str("\n[[package]]\n");
-            out.push_str(&format!("name = \"{}\"\n", escape_lock_str(&pkg.name)));
-            out.push_str(&format!("version = \"{}\"\n", pkg.version));
-            out.push_str(&format!(
-                "namespace_id = \"{}\"\n",
-                escape_lock_str(&pkg.namespace_id)
-            ));
-            out.push_str(&format!(
-                "source_tree_blake3 = \"{}\"\n",
-                escape_lock_str(&pkg.source_tree_blake3)
-            ));
-            out.push_str(&format!(
-                "gfi1_iface_blake3 = \"{}\"\n",
-                escape_lock_str(&pkg.gfi1_iface_blake3)
-            ));
-            out.push_str(&format!(
-                "effect_budget_blake3 = \"{}\"\n",
-                escape_lock_str(&pkg.effect_budget_blake3)
-            ));
-            let deps: Vec<String> = pkg
-                .dependencies
-                .iter()
-                .map(|(k, v)| format!("\"{}={}\"", escape_lock_str(k), escape_lock_str(v)))
-                .collect();
-            out.push_str(&format!("dependencies = [{}]\n", deps.join(", ")));
-        }
+        let mut out = String::with_capacity(320 + self.packages.len().saturating_mul(384));
+        out.push_str("# gift.lock v2 - canonical deterministic lockfile\n");
+        let _ = writeln!(out, "version = {}", self.version);
+        out.push_str("sysroot_blake3 = \"");
+        write_escaped_lock_str(&mut out, &self.sysroot_blake3);
+        out.push_str("\"\nlockfile_blake3 = \"");
+        write_escaped_lock_str(&mut out, &self.lockfile_blake3);
+        out.push_str("\"\n");
+        self.write_locked_packages(&mut out);
         out
     }
 
@@ -2050,8 +2073,14 @@ impl GiftLockV2 {
     }
 }
 
-fn escape_lock_str(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+fn write_escaped_lock_str(out: &mut String, s: &str) {
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            other => out.push(other),
+        }
+    }
 }
 
 fn parse_quoted_str(raw: &str, line: usize) -> Result<String, PkgError> {

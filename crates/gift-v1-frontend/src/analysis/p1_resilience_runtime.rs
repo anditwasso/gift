@@ -84,7 +84,7 @@ pub const READYZ_STATUS_UNAVAILABLE: u16 = 503;
 /// Identifies which of the 7 canonical Zone C standard-library host ports handled a call.
 /// Aligned verbatim with `crates/gift-runtime-ledger/src/distributed/zone_c_host_adapters.rs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum HostPortKind {
+pub enum ResilienceHostPortKind {
     Http,
     Db,
     EventBus,
@@ -94,7 +94,11 @@ pub enum HostPortKind {
     Auth,
 }
 
-impl HostPortKind {
+/// Compatibility alias preserving `p1_resilience_runtime::HostPortKind` without colliding
+/// with `gift_runtime_ledger::zone_c_host_adapters::HostPortKind`.
+pub type HostPortKind = ResilienceHostPortKind;
+
+impl ResilienceHostPortKind {
     /// Canonical Gift standard-library port path.
     pub const fn as_port_path(self) -> &'static str {
         match self {
@@ -122,7 +126,7 @@ impl HostPortKind {
     }
 }
 
-impl fmt::Display for HostPortKind {
+impl fmt::Display for ResilienceHostPortKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_port_path())
     }
@@ -131,14 +135,18 @@ impl fmt::Display for HostPortKind {
 /// Execution target profile declared in `gift.toml`.
 /// Aligned verbatim with `crates/gift-ops/src/composition_root_gen.rs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum TargetProfile {
+pub enum ResilienceTargetProfile {
     Server,
     Wasm,
     Embedded,
     Dst,
 }
 
-impl TargetProfile {
+/// Compatibility alias preserving `p1_resilience_runtime::TargetProfile` without colliding
+/// with `gift_ops::composition_root_gen::TargetProfile`.
+pub type TargetProfile = ResilienceTargetProfile;
+
+impl ResilienceTargetProfile {
     /// Canonical lowercase profile identifier.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -160,7 +168,7 @@ impl TargetProfile {
     }
 }
 
-impl fmt::Display for TargetProfile {
+impl fmt::Display for ResilienceTargetProfile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
@@ -169,11 +177,15 @@ impl fmt::Display for TargetProfile {
 /// Three-zone isolation lattice (`ZoneA < ZoneB < ZoneC`).
 /// Aligned verbatim with `crates/gift-ops/src/composition_root_gen.rs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum PortZone {
+pub enum ResiliencePortZone {
     ZoneA,
     ZoneB,
     ZoneC,
 }
+
+/// Compatibility alias preserving `p1_resilience_runtime::PortZone` without colliding
+/// with `gift_ops::composition_root_gen::PortZone`.
+pub type PortZone = ResiliencePortZone;
 
 // ============================================================================
 // Deterministic Integer Math Utilities (Zero Floats, DST-Exact)
@@ -208,7 +220,7 @@ pub const fn isqrt_u64(n: u64) -> u64 {
 /// Compile-time idempotency classification for retry safety verification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u8)]
-pub enum IdempotencyLevel {
+pub enum ResilienceIdempotencyLevel {
     /// Side effect cannot be safely retried (e.g., unkeyed payment capture or append).
     L0NonIdempotent = 0,
     /// Safe to retry only when bound to a deterministic deduplication / idempotency key.
@@ -217,7 +229,11 @@ pub enum IdempotencyLevel {
     L2NaturallyIdempotent = 2,
 }
 
-impl IdempotencyLevel {
+/// Compatibility alias preserving `p1_resilience_runtime::IdempotencyLevel` without colliding
+/// with `recovery_algebra::IdempotencyLevel`.
+pub type IdempotencyLevel = ResilienceIdempotencyLevel;
+
+impl ResilienceIdempotencyLevel {
     /// Sequential composition follows the weakest-link meet in the idempotency lattice.
     pub const fn compose_seq(self, other: Self) -> Self {
         if (self as u8) <= (other as u8) {
@@ -881,7 +897,7 @@ pub fn emit_port_resilience_wrapper(spec: &PortResilienceSpec) -> String {
 
 /// Inbound event envelope consumed from `std.events` (`HostPortKind::EventBus`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EventEnvelope {
+pub struct ResilienceEventEnvelope {
     pub topic: String,
     pub partition: u32,
     pub offset: u64,
@@ -955,17 +971,17 @@ impl PoisonPillRouter {
     /// offsets on the same partition proceed without head-of-line blocking.
     pub fn record_delivery(
         &mut self,
-        envelope: &EventEnvelope,
+        envelope: &ResilienceEventEnvelope,
         last_failure_reason: &str,
         now_ms: u64,
     ) -> PoisonPillDecision {
-        let attempts = {
-            let count = self
-                .delivery_counts
-                .entry(envelope.idempotency_key.clone())
-                .or_insert(0);
+        let attempts = if let Some(count) = self.delivery_counts.get_mut(&envelope.idempotency_key) {
             *count = count.saturating_add(1);
             *count
+        } else {
+            self.delivery_counts
+                .insert(envelope.idempotency_key.clone(), 1);
+            1
         };
 
         if attempts > self.max_attempts {
@@ -996,7 +1012,7 @@ impl PoisonPillRouter {
     }
 
     /// Marks `envelope` as cleanly processed, clearing its attempt counter and advancing watermark.
-    pub fn ack_processed(&mut self, envelope: &EventEnvelope) -> u64 {
+    pub fn ack_processed(&mut self, envelope: &ResilienceEventEnvelope) -> u64 {
         self.delivery_counts.remove(&envelope.idempotency_key);
         self.advance_watermark(envelope.partition, envelope.offset)
     }
@@ -1023,12 +1039,12 @@ impl PoisonPillRouter {
 
 /// POSIX termination signals handled by the composition-root drain controller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum ShutdownSignal {
+pub enum ResilienceShutdownSignal {
     SigTerm,
     SigInt,
 }
 
-impl ShutdownSignal {
+impl ResilienceShutdownSignal {
     /// Standard POSIX signal exit code (`128 + signum`).
     pub const fn forced_exit_code(self) -> i32 {
         match self {
@@ -1046,7 +1062,7 @@ impl ShutdownSignal {
     }
 }
 
-impl fmt::Display for ShutdownSignal {
+impl fmt::Display for ResilienceShutdownSignal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
@@ -1057,7 +1073,7 @@ impl fmt::Display for ShutdownSignal {
 pub enum DrainPhase {
     Running,
     Draining {
-        signal: ShutdownSignal,
+        signal: ResilienceShutdownSignal,
         started_at_ms: u64,
         deadline_ms: u64,
     },
@@ -1066,7 +1082,7 @@ pub enum DrainPhase {
         drained_count: u64,
     },
     ForceTerminated {
-        signal: ShutdownSignal,
+        signal: ResilienceShutdownSignal,
         terminated_at_ms: u64,
         remaining_in_flight: usize,
     },
@@ -1139,7 +1155,7 @@ impl GracefulDrainController {
     ///
     /// Flips `/readyz` to `503` immediately. If no transactions are in flight, transitions
     /// straight to [`DrainPhase::Drained`].
-    pub fn trigger_shutdown(&mut self, signal: ShutdownSignal, now_ms: u64) -> DrainPhase {
+    pub fn trigger_shutdown(&mut self, signal: ResilienceShutdownSignal, now_ms: u64) -> DrainPhase {
         if !matches!(self.phase, DrainPhase::Running) {
             return self.phase;
         }
@@ -1222,7 +1238,7 @@ pub fn emit_sigterm_drain_bootstrap(spec: &DrainBootstrapSpec) -> String {
     );
     let _ = writeln!(
         out,
-        "use gift_v1_frontend::p1_resilience_runtime::{{DrainPhase, GracefulDrainController, ShutdownSignal}};"
+        "use gift_v1_frontend::p1_resilience_runtime::{{DrainPhase, GracefulDrainController, ResilienceShutdownSignal}};"
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "pub const SERVICE_NAME: &str = {:?};", spec.service_name);
@@ -1249,7 +1265,7 @@ pub fn emit_sigterm_drain_bootstrap(spec: &DrainBootstrapSpec) -> String {
     let _ = writeln!(out);
     let _ = writeln!(
         out,
-        "pub fn on_os_shutdown_signal(controller: &mut GracefulDrainController, signal: ShutdownSignal, now_ms: u64) -> DrainPhase {{"
+        "pub fn on_os_shutdown_signal(controller: &mut GracefulDrainController, signal: ResilienceShutdownSignal, now_ms: u64) -> DrainPhase {{"
     );
     let _ = writeln!(
         out,
@@ -1270,7 +1286,7 @@ pub fn emit_sigterm_drain_bootstrap(spec: &DrainBootstrapSpec) -> String {
         );
         let _ = writeln!(
             out,
-            "    on_os_shutdown_signal(controller, ShutdownSignal::SigTerm, sim_now_ms)"
+            "    on_os_shutdown_signal(controller, ResilienceShutdownSignal::SigTerm, sim_now_ms)"
         );
         let _ = writeln!(out, "}}");
     } else {
@@ -1443,7 +1459,7 @@ mod tests {
     #[test]
     fn dim25_poison_pill_isolator_routes_to_dlt_and_advances_watermark() {
         let mut router = PoisonPillRouter::new("orders.dlt", 2);
-        let env = EventEnvelope {
+        let env = ResilienceEventEnvelope {
             topic: "orders.v1".to_owned(),
             partition: 3,
             offset: 41,
@@ -1482,7 +1498,7 @@ mod tests {
         assert_eq!(router.tracked_key_count(), 0);
         assert_eq!(router.dlt_records().len(), 1);
 
-        let healthy = EventEnvelope {
+        let healthy = ResilienceEventEnvelope {
             topic: "orders.v1".to_owned(),
             partition: 3,
             offset: 42,
@@ -1509,11 +1525,11 @@ mod tests {
         let tx1 = ctrl.begin_transaction().unwrap();
         let tx2 = ctrl.begin_transaction().unwrap();
 
-        let phase = ctrl.trigger_shutdown(ShutdownSignal::SigTerm, 1_000);
+        let phase = ctrl.trigger_shutdown(ResilienceShutdownSignal::SigTerm, 1_000);
         assert!(matches!(
             phase,
             DrainPhase::Draining {
-                signal: ShutdownSignal::SigTerm,
+                signal: ResilienceShutdownSignal::SigTerm,
                 started_at_ms: 1_000,
                 deadline_ms: 6_000
             }
@@ -1536,12 +1552,12 @@ mod tests {
         // Verify forced termination path when deadline expires
         let mut stuck = GracefulDrainController::new(1_000);
         let _tx = stuck.begin_transaction().unwrap();
-        stuck.trigger_shutdown(ShutdownSignal::SigInt, 100);
+        stuck.trigger_shutdown(ResilienceShutdownSignal::SigInt, 100);
         let forced = stuck.poll_drain(1_100);
         assert_eq!(
             forced,
             DrainPhase::ForceTerminated {
-                signal: ShutdownSignal::SigInt,
+                signal: ResilienceShutdownSignal::SigInt,
                 terminated_at_ms: 1_100,
                 remaining_in_flight: 1
             }

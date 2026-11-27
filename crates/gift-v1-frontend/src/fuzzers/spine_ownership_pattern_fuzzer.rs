@@ -1630,6 +1630,21 @@ mod tests {
     }
 
     #[test]
+    fn ownership_pattern_oracle_smoke_8_cases_zero_panics_and_zero_failures() {
+        let report = run_ownership_pattern_oracle(0x5014_0250, 8);
+        assert_eq!(report.total_cases, 8);
+        assert_eq!(report.panics_caught, 0);
+        assert!(
+            report.failures.is_empty(),
+            "unexpected 8-case ownership/pattern smoke oracle failures: {:?}",
+            report.failures
+        );
+        assert_eq!(report.valid_passed, 6);
+        assert_eq!(report.invalid_rejected_with_diag, 2);
+    }
+
+    #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn ownership_pattern_oracle_250_cases_zero_panics_and_zero_failures() {
         let report = run_ownership_pattern_oracle(0x5014_0250, 250);
         assert_eq!(report.total_cases, 250);
@@ -1644,6 +1659,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn ownership_pattern_live_rustc_batch_25_cases_bit_exact_parity() {
         let report = run_ownership_pattern_live_rustc_batch(0x5014_0025, 25);
         assert!(

@@ -23,6 +23,11 @@ A self-contained Lean 4.36.0 (pure core, zero Mathlib) formalization of
      `integ (fun t => Q (diff s t)) t = Q (s t)`
    - Concrete relational operators: `zFilter` (`zFilter_isLinear`), `zMap` (`zMap_isLinear`),
      and `zScale` (`zScale_isLinear`).
+5. **Stream Linearity, Bilinear Incremental Join (`Δ(a ⋈ b)`), & Non-Linearity Counterexample**:
+   - Stream additivity & scaling for `delay`, `diff`, and `integ`.
+   - `IsBilinear`, 2-term & 3-term DBSP bilinear incremental join theorems, `zJoin_isBilinear`,
+     and single-step incremental join maintenance (`bilinear_ivm_step`).
+   - Non-linearity counterexample for `zDistinct` (`zDistinct_not_linear`).
 -/
 
 namespace Gift25.Dbsp
@@ -282,7 +287,230 @@ theorem zScale_isLinear (K : Type) (c : Int) : IsLinear (@zScale K c) where
     funext k
     simp [zScale, zZero]
 
+/-! ## 6. Stream Linearity, Bilinear Incremental Joins, and Non-Linearity Counterexample -/
+
+/-- Pointwise zero stream. -/
+def sZero {K : Type} : Stream (ZSet K) := fun _ => zZero
+
+/-- Pointwise addition of two ℤ-set streams. -/
+def sAdd {K : Type} (s₁ s₂ : Stream (ZSet K)) : Stream (ZSet K) :=
+  fun t => zAdd (s₁ t) (s₂ t)
+
+/-- `delay` distributes over pointwise stream addition. -/
+theorem delay_preserves_add {K : Type} (s₁ s₂ : Stream (ZSet K)) (t : Nat) :
+    delay zZero (sAdd s₁ s₂) t = zAdd (delay zZero s₁ t) (delay zZero s₂ t) := by
+  cases t with
+  | zero =>
+    change zZero = zAdd zZero zZero
+    exact (zAdd_zero zZero).symm
+  | succ _ =>
+    rfl
+
+/-- Stream differentiation `D` maps the zero stream to the zero stream. -/
+theorem diff_zero {K : Type} (t : Nat) :
+    diff (@sZero K) t = zZero := by
+  cases t with
+  | zero =>
+    change zSub zZero zZero = zZero
+    exact zSub_zero zZero
+  | succ _ =>
+    change zSub zZero zZero = zZero
+    exact zSub_zero zZero
+
+/-- Stream differentiation `D` is additive: `D(s₁ + s₂)[t] = D(s₁)[t] + D(s₂)[t]`. -/
+theorem diff_preserves_add {K : Type} (s₁ s₂ : Stream (ZSet K)) (t : Nat) :
+    diff (sAdd s₁ s₂) t = zAdd (diff s₁ t) (diff s₂ t) := by
+  funext k
+  cases t with
+  | zero =>
+    simp [diff, delay, sAdd, zSub, zAdd, zZero]
+  | succ t =>
+    simp [diff, delay, sAdd, zSub, zAdd]
+    omega
+
+/-- Stream integration `I` maps the zero stream to the zero stream. -/
+theorem integ_zero {K : Type} (t : Nat) :
+    integ (@sZero K) t = zZero := by
+  induction t with
+  | zero =>
+    rfl
+  | succ t ih =>
+    change zAdd (integ sZero t) zZero = zZero
+    rw [ih]
+    exact zAdd_zero zZero
+
+/-- Stream integration `I` is additive: `I(s₁ + s₂)[t] = I(s₁)[t] + I(s₂)[t]`. -/
+theorem integ_preserves_add {K : Type} (s₁ s₂ : Stream (ZSet K)) (t : Nat) :
+    integ (sAdd s₁ s₂) t = zAdd (integ s₁ t) (integ s₂ t) := by
+  induction t with
+  | zero =>
+    rfl
+  | succ t ih =>
+    change zAdd (integ (sAdd s₁ s₂) t) (zAdd (s₁ (t + 1)) (s₂ (t + 1))) =
+      zAdd (zAdd (integ s₁ t) (s₁ (t + 1))) (zAdd (integ s₂ t) (s₂ (t + 1)))
+    rw [ih]
+    funext k
+    simp [zAdd]
+    omega
+
+/-- Stream integration `I` commutes with scalar multiplication `zScale c`. -/
+theorem integ_preserves_scale {K : Type} (c : Int) (s : Stream (ZSet K)) (t : Nat) :
+    integ (fun τ => zScale c (s τ)) t = zScale c (integ s t) := by
+  induction t with
+  | zero =>
+    rfl
+  | succ t ih =>
+    change zAdd (integ (fun τ => zScale c (s τ)) t) (zScale c (s (t + 1))) =
+      zScale c (zAdd (integ s t) (s (t + 1)))
+    rw [ih]
+    funext k
+    simp [zScale, zAdd, Int.mul_add]
+
+/-- Stream differentiation `D` commutes with scalar multiplication `zScale c`. -/
+theorem diff_preserves_scale {K : Type} (c : Int) (s : Stream (ZSet K)) (t : Nat) :
+    diff (fun τ => zScale c (s τ)) t = zScale c (diff s t) := by
+  have hLin : IsLinear (@zScale K c) := zScale_isLinear K c
+  exact linear_operator_incremental_equiv hLin s t
+
+/-- A binary operator `B : ZSet K₁ → ZSet K₂ → ZSet V` is bilinear if it is linear
+    in each argument independently (e.g. relational equi-join and Cartesian product). -/
+structure IsBilinear {K₁ K₂ V : Type} (B : ZSet K₁ → ZSet K₂ → ZSet V) : Prop where
+  map_add_left : ∀ a₁ a₂ b, B (zAdd a₁ a₂) b = zAdd (B a₁ b) (B a₂ b)
+  map_add_right : ∀ a b₁ b₂, B a (zAdd b₁ b₂) = zAdd (B a b₁) (B a b₂)
+  map_zero_left : ∀ b, B zZero b = zZero
+  map_zero_right : ∀ a, B a zZero = zZero
+
+/-- Fixing the right argument of a bilinear operator yields a linear operator. -/
+theorem bilinear_left_linear {K₁ K₂ V : Type} {B : ZSet K₁ → ZSet K₂ → ZSet V}
+    (hB : IsBilinear B) (b : ZSet K₂) :
+    IsLinear (fun a => B a b) where
+  map_add a₁ a₂ := hB.map_add_left a₁ a₂ b
+  map_zero := hB.map_zero_left b
+
+/-- Fixing the left argument of a bilinear operator yields a linear operator. -/
+theorem bilinear_right_linear {K₁ K₂ V : Type} {B : ZSet K₁ → ZSet K₂ → ZSet V}
+    (hB : IsBilinear B) (a : ZSet K₁) :
+    IsLinear (fun b => B a b) where
+  map_add b₁ b₂ := hB.map_add_right a b₁ b₂
+  map_zero := hB.map_zero_right a
+
+/-- **DBSP Bilinear Incrementalization (2-Term Form)**:
+    `D(B(s₁, s₂))[t+1] = B(D(s₁)[t+1], s₂[t+1]) + B(s₁[t], D(s₂)[t+1])`. -/
+theorem bilinear_incremental_two_term {K₁ K₂ V : Type}
+    {B : ZSet K₁ → ZSet K₂ → ZSet V} (hB : IsBilinear B)
+    (s₁ : Stream (ZSet K₁)) (s₂ : Stream (ZSet K₂)) (t : Nat) :
+    diff (fun τ => B (s₁ τ) (s₂ τ)) (t + 1) =
+      zAdd (B (diff s₁ (t + 1)) (s₂ (t + 1))) (B (s₁ t) (diff s₂ (t + 1))) := by
+  have hLeft : B (zSub (s₁ (t + 1)) (s₁ t)) (s₂ (t + 1)) =
+      zSub (B (s₁ (t + 1)) (s₂ (t + 1))) (B (s₁ t) (s₂ (t + 1))) :=
+    linear_preserves_sub (bilinear_left_linear hB (s₂ (t + 1))) (s₁ (t + 1)) (s₁ t)
+  have hRight : B (s₁ t) (zSub (s₂ (t + 1)) (s₂ t)) =
+      zSub (B (s₁ t) (s₂ (t + 1))) (B (s₁ t) (s₂ t)) :=
+    linear_preserves_sub (bilinear_right_linear hB (s₁ t)) (s₂ (t + 1)) (s₂ t)
+  change zSub (B (s₁ (t + 1)) (s₂ (t + 1))) (B (s₁ t) (s₂ t)) =
+    zAdd (B (zSub (s₁ (t + 1)) (s₁ t)) (s₂ (t + 1))) (B (s₁ t) (zSub (s₂ (t + 1)) (s₂ t)))
+  rw [hLeft, hRight]
+  funext v
+  simp [zAdd, zSub]
+  omega
+
+/-- **DBSP Bilinear Incrementalization (3-Term Expanded Join Formula)**:
+    `Δ(a ⋈ b) = Δa ⋈ z⁻¹(b) + z⁻¹(a) ⋈ Δb + Δa ⋈ Δb`. -/
+theorem bilinear_incremental_three_term {K₁ K₂ V : Type}
+    {B : ZSet K₁ → ZSet K₂ → ZSet V} (hB : IsBilinear B)
+    (s₁ : Stream (ZSet K₁)) (s₂ : Stream (ZSet K₂)) (t : Nat) :
+    diff (fun τ => B (s₁ τ) (s₂ τ)) (t + 1) =
+      zAdd (zAdd (B (diff s₁ (t + 1)) (s₂ t)) (B (s₁ t) (diff s₂ (t + 1))))
+           (B (diff s₁ (t + 1)) (diff s₂ (t + 1))) := by
+  rw [bilinear_incremental_two_term hB s₁ s₂ t]
+  have hs₂ : s₂ (t + 1) = zAdd (s₂ t) (diff s₂ (t + 1)) := by
+    change s₂ (t + 1) = zAdd (s₂ t) (zSub (s₂ (t + 1)) (s₂ t))
+    exact (zAdd_sub_cancel (s₂ t) (s₂ (t + 1))).symm
+  rw [hs₂, hB.map_add_right]
+  funext v
+  simp [zAdd]
+  omega
+
+/-- Pointwise natural/equi-join of two ℤ-sets on shared key space `K`. -/
+def zJoin {K : Type} (a b : ZSet K) : ZSet K := fun k => a k * b k
+
+/-- Pointwise ℤ-set join `zJoin` is bilinear. -/
+theorem zJoin_isBilinear (K : Type) : IsBilinear (@zJoin K) where
+  map_add_left a₁ a₂ b := by
+    funext k
+    simp [zJoin, zAdd, Int.add_mul]
+  map_add_right a b₁ b₂ := by
+    funext k
+    simp [zJoin, zAdd, Int.mul_add]
+  map_zero_left b := by
+    funext k
+    simp [zJoin, zZero]
+  map_zero_right a := by
+    funext k
+    simp [zJoin, zZero]
+
+/-- Single-step incremental join maintenance: adding the 3-term DBSP bilinear delta
+    to the previous materialized join `B(s₁[t], s₂[t])` reproduces `B(s₁[t+1], s₂[t+1])`. -/
+theorem bilinear_ivm_step {K₁ K₂ V : Type}
+    {B : ZSet K₁ → ZSet K₂ → ZSet V} (hB : IsBilinear B)
+    (s₁ : Stream (ZSet K₁)) (s₂ : Stream (ZSet K₂)) (t : Nat) :
+    zAdd (B (s₁ t) (s₂ t))
+      (zAdd (zAdd (B (diff s₁ (t + 1)) (s₂ t)) (B (s₁ t) (diff s₂ (t + 1))))
+            (B (diff s₁ (t + 1)) (diff s₂ (t + 1)))) =
+      B (s₁ (t + 1)) (s₂ (t + 1)) := by
+  rw [← bilinear_incremental_three_term hB s₁ s₂ t]
+  change zAdd (B (s₁ t) (s₂ t)) (zSub (B (s₁ (t + 1)) (s₂ (t + 1))) (B (s₁ t) (s₂ t))) =
+    B (s₁ (t + 1)) (s₂ (t + 1))
+  exact zAdd_sub_cancel (B (s₁ t) (s₂ t)) (B (s₁ (t + 1)) (s₂ (t + 1)))
+
+/-- Distinct (set-threshold) operator: clamps positive multiplicities to `1`, else `0`. -/
+def zDistinct {K : Type} (a : ZSet K) : ZSet K :=
+  fun k => if a k > 0 then 1 else 0
+
+/-- Counterexample: `zDistinct` is NOT linear, so DBSP must wrap it with `I` and `D`
+    rather than applying it directly to raw input deltas. -/
+theorem zDistinct_not_linear : ¬ IsLinear (@zDistinct Nat) := by
+  intro hLin
+  let unit : ZSet Nat := fun _ => 1
+  have hAdd : zDistinct (zAdd unit unit) 0 = zAdd (zDistinct unit) (zDistinct unit) 0 :=
+    congrFun (hLin.map_add unit unit) 0
+  have hLhs : zDistinct (zAdd unit unit) 0 = 1 := by decide
+  have hRhs : zAdd (zDistinct unit) (zDistinct unit) 0 = 2 := by decide
+  rw [hLhs, hRhs] at hAdd
+  omega
+
+/-- Consecutive selections fuse into a single conjunctive selection. -/
+theorem zFilter_conj {K : Type} (p₁ p₂ : K → Bool) (a : ZSet K) :
+    zFilter p₁ (zFilter p₂ a) = zFilter (fun k => p₁ k && p₂ k) a := by
+  funext k
+  simp only [zFilter]
+  cases p₁ k <;> cases p₂ k <;> simp
+
+/-- `zMap` decomposes additively across appended finite support lists. -/
+theorem zMap_append {K V : Type} [DecidableEq V]
+    (ks₁ ks₂ : List K) (f : K → V) (a : ZSet K) (v : V) :
+    zMap (ks₁ ++ ks₂) f a v = zMap ks₁ f a v + zMap ks₂ f a v := by
+  induction ks₁ with
+  | nil =>
+    simp [zMap]
+  | cons k ks ih =>
+    simp only [List.cons_append, zMap, ih]
+    omega
+
+/-- End-to-end incremental view maintenance for relational selection `zFilter p`. -/
+theorem zFilter_ivm_end_to_end {K : Type} (p : K → Bool)
+    (s : Stream (ZSet K)) (t : Nat) :
+    integ (fun τ => zFilter p (diff s τ)) t = zFilter p (s t) := by
+  have hLin : IsLinear (zFilter p) := zFilter_isLinear p
+  exact linear_ivm_end_to_end hLin s t
+
+/-- End-to-end incremental view maintenance for relational projection `zMap keys f`. -/
+theorem zMap_ivm_end_to_end {K V : Type} [DecidableEq V]
+    (keys : List K) (f : K → V) (s : Stream (ZSet K)) (t : Nat) :
+    integ (fun τ => zMap keys f (diff s τ)) t = zMap keys f (s t) := by
+  have hLin : IsLinear (zMap keys f) := zMap_isLinear keys f
+  exact linear_ivm_end_to_end hLin s t
+
 end Gift25.Dbsp
 
-/-! ## 6. Kernel Axiom Verification -/
-
+/-! ## 7. Kernel Axiom Verification -/

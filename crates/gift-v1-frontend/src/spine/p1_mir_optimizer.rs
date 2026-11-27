@@ -82,29 +82,29 @@ impl P1MirOptimizationReport {
 // Program-Wide Metadata & Purity Helpers
 // ============================================================================
 
-struct ProgramContext {
+struct ProgramContext<'a> {
     pure_fns: BTreeSet<String>,
-    fn_ret_types: BTreeMap<String, Type>,
-    effect_op_ret_types: BTreeMap<(String, String), Type>,
-    record_fields: BTreeMap<String, BTreeMap<String, Type>>,
-    enum_names: BTreeSet<String>,
+    fn_ret_types: BTreeMap<&'a str, &'a Type>,
+    effect_op_ret_types: BTreeMap<(&'a str, &'a str), &'a Type>,
+    record_fields: BTreeMap<&'a str, BTreeMap<&'a str, &'a Type>>,
+    enum_names: BTreeSet<&'a str>,
 }
 
-impl ProgramContext {
-    fn from_program(program: &Program) -> Self {
+impl<'a> ProgramContext<'a> {
+    fn from_program(program: &'a Program) -> Self {
         let mut pure_fns = BTreeSet::new();
         let mut fn_ret_types = BTreeMap::new();
         for f in &program.functions {
             if f.effects.is_empty() {
                 pure_fns.insert(f.name.clone());
             }
-            fn_ret_types.insert(f.name.clone(), f.ret_ty.clone());
+            fn_ret_types.insert(f.name.as_str(), &f.ret_ty);
         }
 
         let mut effect_op_ret_types = BTreeMap::new();
         for eff in &program.effects {
             for op in &eff.ops {
-                effect_op_ret_types.insert((eff.name.clone(), op.name.clone()), op.ret_ty.clone());
+                effect_op_ret_types.insert((eff.name.as_str(), op.name.as_str()), &op.ret_ty);
             }
         }
 
@@ -112,14 +112,14 @@ impl ProgramContext {
         for rec in &program.records {
             let mut fields = BTreeMap::new();
             for field in &rec.fields {
-                fields.insert(field.name.clone(), field.ty.clone());
+                fields.insert(field.name.as_str(), &field.ty);
             }
-            record_fields.insert(rec.name.clone(), fields);
+            record_fields.insert(rec.name.as_str(), fields);
         }
 
         let mut enum_names = BTreeSet::new();
         for en in &program.enums {
-            enum_names.insert(en.name.clone());
+            enum_names.insert(en.name.as_str());
         }
 
         Self {
@@ -166,11 +166,11 @@ fn is_dynamic_heap_type(ty: &Type) -> bool {
     }
 }
 
-fn is_scalar_type(ty: &Type, enum_names: &BTreeSet<String>) -> bool {
+fn is_scalar_type(ty: &Type, enum_names: &BTreeSet<&str>) -> bool {
     match ty {
         Type::Int | Type::Bool => true,
         Type::Named(name) => {
-            enum_names.contains(name)
+            enum_names.contains(name.as_str())
                 || matches!(
                     name.as_str(),
                     "Int"
@@ -499,18 +499,15 @@ impl LatticeVal {
 type SccpEnv = BTreeMap<String, LatticeVal>;
 
 fn meet_sccp_envs(a: &SccpEnv, b: &SccpEnv) -> SccpEnv {
-    let mut keys = BTreeSet::new();
-    for k in a.keys() {
-        keys.insert(k.clone());
-    }
-    for k in b.keys() {
-        keys.insert(k.clone());
-    }
     let mut merged = BTreeMap::new();
-    for k in keys {
-        let va = a.get(&k).unwrap_or(&LatticeVal::Top);
-        let vb = b.get(&k).unwrap_or(&LatticeVal::Top);
-        merged.insert(k, LatticeVal::meet(va, vb));
+    for (k, va) in a {
+        let vb = b.get(k).unwrap_or(&LatticeVal::Top);
+        merged.insert(k.clone(), LatticeVal::meet(va, vb));
+    }
+    for (k, vb) in b {
+        if !a.contains_key(k) {
+            merged.insert(k.clone(), LatticeVal::meet(&LatticeVal::Top, vb));
+        }
     }
     merged
 }
@@ -633,7 +630,7 @@ fn sccp_expr(
                 if matches!(lhs.as_ref(), Expr::BoolLit(true)) {
                     sccp_expr(rhs, env, pure_fns, folded);
                     *folded += 1;
-                    let taken = rhs.as_ref().clone();
+                    let taken = std::mem::replace(rhs.as_mut(), Expr::BoolLit(false));
                     *expr = taken;
                     return;
                 }
@@ -646,7 +643,7 @@ fn sccp_expr(
                 if matches!(lhs.as_ref(), Expr::BoolLit(false)) {
                     sccp_expr(rhs, env, pure_fns, folded);
                     *folded += 1;
-                    let taken = rhs.as_ref().clone();
+                    let taken = std::mem::replace(rhs.as_mut(), Expr::BoolLit(false));
                     *expr = taken;
                     return;
                 }
@@ -669,10 +666,10 @@ fn sccp_expr(
                     BinOp::Add | BinOp::CheckedAdd => {
                         if matches!(rhs.as_ref(), Expr::IntLit(0)) {
                             *folded += 1;
-                            Some(lhs.as_ref().clone())
+                            Some(std::mem::replace(lhs.as_mut(), Expr::IntLit(0)))
                         } else if matches!(lhs.as_ref(), Expr::IntLit(0)) {
                             *folded += 1;
-                            Some(rhs.as_ref().clone())
+                            Some(std::mem::replace(rhs.as_mut(), Expr::IntLit(0)))
                         } else {
                             None
                         }
@@ -680,7 +677,7 @@ fn sccp_expr(
                     BinOp::Sub | BinOp::CheckedSub => {
                         if matches!(rhs.as_ref(), Expr::IntLit(0)) {
                             *folded += 1;
-                            Some(lhs.as_ref().clone())
+                            Some(std::mem::replace(lhs.as_mut(), Expr::IntLit(0)))
                         } else {
                             None
                         }
@@ -688,10 +685,10 @@ fn sccp_expr(
                     BinOp::Mul | BinOp::CheckedMul => {
                         if matches!(rhs.as_ref(), Expr::IntLit(1)) {
                             *folded += 1;
-                            Some(lhs.as_ref().clone())
+                            Some(std::mem::replace(lhs.as_mut(), Expr::IntLit(0)))
                         } else if matches!(lhs.as_ref(), Expr::IntLit(1)) {
                             *folded += 1;
-                            Some(rhs.as_ref().clone())
+                            Some(std::mem::replace(rhs.as_mut(), Expr::IntLit(0)))
                         } else if (matches!(rhs.as_ref(), Expr::IntLit(0))
                             && is_expr_pure(lhs, pure_fns))
                             || (matches!(lhs.as_ref(), Expr::IntLit(0))
@@ -718,13 +715,13 @@ fn sccp_expr(
                     // Dead else-branch pruned.
                     sccp_expr(then_expr, env, pure_fns, folded);
                     *folded += 1;
-                    Some(then_expr.as_ref().clone())
+                    Some(std::mem::replace(then_expr.as_mut(), Expr::BoolLit(false)))
                 }
                 Expr::BoolLit(false) => {
                     // Dead then-branch pruned.
                     sccp_expr(else_expr, env, pure_fns, folded);
                     *folded += 1;
-                    Some(else_expr.as_ref().clone())
+                    Some(std::mem::replace(else_expr.as_mut(), Expr::BoolLit(false)))
                 }
                 _ => {
                     let mut then_env = env.clone();
@@ -750,18 +747,14 @@ fn sccp_expr(
         }
         Expr::FieldAccess { target, field } => {
             sccp_expr(target, env, pure_fns, folded);
-            if let Expr::RecordLit { fields, .. } = target.as_ref() {
+            if let Expr::RecordLit { fields, .. } = target.as_mut() {
                 let all_others_pure = fields
                     .iter()
                     .all(|(k, v)| k == field || is_expr_pure(v, pure_fns));
                 if all_others_pure {
-                    let mut field_index: BTreeMap<&str, &Expr> = BTreeMap::new();
-                    for (k, v) in fields {
-                        field_index.entry(k.as_str()).or_insert(v);
-                    }
-                    if let Some(&val) = field_index.get(field.as_str()) {
+                    if let Some(idx) = fields.iter().position(|(k, _)| k == field) {
                         *folded += 1;
-                        Some(val.clone())
+                        Some(std::mem::replace(&mut fields[idx].1, Expr::IntLit(0)))
                     } else {
                         None
                     }
@@ -775,21 +768,13 @@ fn sccp_expr(
         Expr::Match { scrutinee, arms } => {
             sccp_expr(scrutinee, env, pure_fns, folded);
             if let Expr::EnumVariant { enum_name, variant } = scrutinee.as_ref() {
-                let matched_idx = {
-                    let mut arm_index: BTreeMap<(&str, &str), usize> = BTreeMap::new();
-                    for (idx, arm) in arms.iter().enumerate() {
-                        arm_index
-                            .entry((arm.enum_name.as_str(), arm.variant.as_str()))
-                            .or_insert(idx);
-                    }
-                    arm_index
-                        .get(&(enum_name.as_str(), variant.as_str()))
-                        .copied()
-                };
+                let matched_idx = arms
+                    .iter()
+                    .position(|arm| arm.enum_name == *enum_name && arm.variant == *variant);
                 if let Some(idx) = matched_idx {
                     sccp_expr(&mut arms[idx].body, env, pure_fns, folded);
                     *folded += 1;
-                    Some(arms[idx].body.clone())
+                    Some(std::mem::replace(&mut arms[idx].body, Expr::IntLit(0)))
                 } else {
                     None
                 }
@@ -814,8 +799,8 @@ fn sccp_expr(
             sccp_block(block, &mut inner_env, pure_fns, folded);
             // Propagate updates to outer mutable variables.
             for (k, v) in env.iter_mut() {
-                if let Some(inner_v) = inner_env.get(k) {
-                    *v = inner_v.clone();
+                if let Some(inner_v) = inner_env.remove(k) {
+                    *v = inner_v;
                 }
             }
             None
@@ -893,8 +878,8 @@ fn sccp_block(
                         env.remove(var);
                     }
                 }
-                for m in &mutated {
-                    env.insert(m.clone(), LatticeVal::Bottom);
+                for m in mutated {
+                    env.insert(m, LatticeVal::Bottom);
                 }
                 new_stmts.push(stmt);
             }
@@ -1012,14 +997,7 @@ impl GvnState {
     }
 
     fn invalidate_var(&mut self, name: &str) {
-        let stale_vns: Vec<ValueId> = self
-            .vn_to_leader
-            .iter()
-            .filter_map(|(&vn, leader)| if leader == name { Some(vn) } else { None })
-            .collect();
-        for vn in stale_vns {
-            self.vn_to_leader.remove(&vn);
-        }
+        self.vn_to_leader.retain(|_, leader| leader != name);
         let fresh = self.fresh_id();
         self.var_to_vn.insert(name.to_string(), fresh);
         self.vn_to_leader.insert(fresh, name.to_string());
@@ -1037,20 +1015,8 @@ impl GvnState {
 
     fn bind_var(&mut self, name: &str, vn: ValueId) {
         // Remove any previous leader mapping pointing to `name` under an old VN.
-        let stale: Vec<ValueId> = self
-            .vn_to_leader
-            .iter()
-            .filter_map(|(&old_vn, leader)| {
-                if leader == name && old_vn != vn {
-                    Some(old_vn)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        for old_vn in stale {
-            self.vn_to_leader.remove(&old_vn);
-        }
+        self.vn_to_leader
+            .retain(|&old_vn, leader| !(leader == name && old_vn != vn));
         self.var_to_vn.insert(name.to_string(), vn);
         self.vn_to_leader
             .entry(vn)
@@ -1134,14 +1100,14 @@ fn gvn_expr(
                     *eliminated += 1;
                 } else {
                     let temp = state.fresh_temp_name();
+                    state.bind_var(&temp, vn);
+                    let orig = std::mem::replace(expr, Expr::Var(temp.clone()));
                     hoisted_temps.push(Stmt::Let {
-                        name: temp.clone(),
+                        name: temp,
                         ty: None,
-                        value: expr.clone(),
+                        value: orig,
                         span: Span::zero(),
                     });
-                    state.bind_var(&temp, vn);
-                    *expr = Expr::Var(temp);
                     *eliminated += 1;
                 }
             }
@@ -1179,13 +1145,12 @@ fn gvn_expr(
             vn
         }
         Expr::Call { name, args } => {
-            let fn_name = name.clone();
             let mut arg_vns = Vec::with_capacity(args.len());
             for arg in args.iter_mut() {
                 arg_vns.push(gvn_expr(arg, state, pure_fns, hoisted_temps, eliminated));
             }
-            if pure_fns.contains(&fn_name) {
-                let key = GvnKey::PureCall(fn_name, arg_vns);
+            if pure_fns.contains(name.as_str()) {
+                let key = GvnKey::PureCall(name.clone(), arg_vns);
                 let (vn, hit) = state.intern_key(key);
                 if hit {
                     if let Some(leader) = state.valid_leader(vn) {
@@ -1360,17 +1325,53 @@ fn is_nontrivial_hoistable_expr(expr: &Expr) -> bool {
     )
 }
 
+fn expr_avoids_vars(expr: &Expr, variant_vars: &BTreeSet<String>) -> bool {
+    match expr {
+        Expr::IntLit(_)
+        | Expr::DecimalLit { .. }
+        | Expr::DurationLit { .. }
+        | Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::EnumVariant { .. } => true,
+        Expr::Var(name) => !variant_vars.contains(name),
+        Expr::UnaryNeg(inner) | Expr::UnaryNot(inner) => expr_avoids_vars(inner, variant_vars),
+        Expr::BinOp { lhs, rhs, .. } => {
+            expr_avoids_vars(lhs, variant_vars) && expr_avoids_vars(rhs, variant_vars)
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            expr_avoids_vars(cond, variant_vars)
+                && expr_avoids_vars(then_expr, variant_vars)
+                && expr_avoids_vars(else_expr, variant_vars)
+        }
+        Expr::Call { args, .. } | Expr::Perform { args, .. } => {
+            args.iter().all(|a| expr_avoids_vars(a, variant_vars))
+        }
+        Expr::RecordLit { fields, .. } => fields
+            .iter()
+            .all(|(_, e)| expr_avoids_vars(e, variant_vars)),
+        Expr::FieldAccess { target, .. } => expr_avoids_vars(target, variant_vars),
+        Expr::Match { scrutinee, arms } => {
+            expr_avoids_vars(scrutinee, variant_vars)
+                && arms.iter().all(|a| expr_avoids_vars(&a.body, variant_vars))
+        }
+        Expr::Block(block) => {
+            let mut reads = BTreeSet::new();
+            collect_block_reads(block, &mut reads);
+            reads.iter().all(|v| !variant_vars.contains(v))
+        }
+    }
+}
+
 fn expr_is_loop_invariant(
     expr: &Expr,
     variant_vars: &BTreeSet<String>,
     pure_fns: &BTreeSet<String>,
 ) -> bool {
-    if !is_expr_pure(expr, pure_fns) {
-        return false;
-    }
-    let mut reads = BTreeSet::new();
-    collect_expr_reads(expr, &mut reads);
-    reads.iter().all(|v| !variant_vars.contains(v))
+    is_expr_pure(expr, pure_fns) && expr_avoids_vars(expr, variant_vars)
 }
 
 /// Computes the fixed-point set of loop-variant variables inside `body`:
@@ -1432,13 +1433,13 @@ fn hoist_subexprs_in_expr(
     if is_nontrivial_hoistable_expr(expr) && expr_is_loop_invariant(expr, variant_vars, pure_fns) {
         let temp_name = format!("__licm_{}", *next_id);
         *next_id += 1;
+        let orig = std::mem::replace(expr, Expr::Var(temp_name.clone()));
         hoisted.push(Stmt::Let {
-            name: temp_name.clone(),
+            name: temp_name,
             ty: None,
-            value: expr.clone(),
+            value: orig,
             span,
         });
-        *expr = Expr::Var(temp_name);
         *hoisted_count += 1;
         return;
     }
@@ -1869,16 +1870,10 @@ fn dce_block_pass(
                 // Compute fixed-point loop exit liveness: variables live after the
                 // loop OR carried around the back-edge into the next iteration.
                 let mut loop_live = live.clone();
-                loop {
-                    let mut body_reads = BTreeSet::new();
-                    collect_block_reads(body, &mut body_reads);
-                    body_reads.remove(var);
-                    let before_len = loop_live.len();
-                    loop_live.extend(body_reads);
-                    if loop_live.len() == before_len {
-                        break;
-                    }
-                }
+                let mut body_reads = BTreeSet::new();
+                collect_block_reads(body, &mut body_reads);
+                body_reads.remove(var);
+                loop_live.extend(body_reads);
 
                 let (body_live_in, body_changed) =
                     dce_block_pass(body, &loop_live, pure_fns, removed);
@@ -1957,7 +1952,7 @@ struct LocalUseSummary {
 fn infer_expr_type(
     expr: &Expr,
     var_types: &BTreeMap<String, Type>,
-    ctx: &ProgramContext,
+    ctx: &ProgramContext<'_>,
 ) -> Type {
     match expr {
         Expr::IntLit(_) | Expr::DecimalLit { .. } | Expr::DurationLit { .. } => Type::Int,
@@ -1978,19 +1973,25 @@ fn infer_expr_type(
             _ => Type::Int,
         },
         Expr::If { then_expr, .. } => infer_expr_type(then_expr, var_types, ctx),
-        Expr::Call { name, .. } => ctx.fn_ret_types.get(name).cloned().unwrap_or(Type::Int),
+        Expr::Call { name, .. } => ctx
+            .fn_ret_types
+            .get(name.as_str())
+            .copied()
+            .cloned()
+            .unwrap_or(Type::Int),
         Expr::Perform {
             effect_name, op, ..
         } => ctx
             .effect_op_ret_types
-            .get(&(effect_name.clone(), op.clone()))
+            .get(&(effect_name.as_str(), op.as_str()))
+            .copied()
             .cloned()
             .unwrap_or(Type::Int),
         Expr::RecordLit { type_name, .. } => Type::Named(type_name.clone()),
         Expr::FieldAccess { target, field } => {
             if let Type::Named(rec_name) = infer_expr_type(target, var_types, ctx) {
-                if let Some(fields) = ctx.record_fields.get(&rec_name) {
-                    if let Some(fty) = fields.get(field) {
+                if let Some(fields) = ctx.record_fields.get(rec_name.as_str()) {
+                    if let Some(&fty) = fields.get(field.as_str()) {
                         return fty.clone();
                     }
                 }
@@ -2061,7 +2062,7 @@ fn record_escape_expr(
     in_impure_call: bool,
     pure_fns: &BTreeSet<String>,
     var_types: &mut BTreeMap<String, Type>,
-    ctx: &ProgramContext,
+    ctx: &ProgramContext<'_>,
     uses: &mut BTreeMap<String, LocalUseSummary>,
 ) {
     match expr {
@@ -2207,7 +2208,7 @@ fn record_escape_block(
     tail_is_return: bool,
     pure_fns: &BTreeSet<String>,
     var_types: &mut BTreeMap<String, Type>,
-    ctx: &ProgramContext,
+    ctx: &ProgramContext<'_>,
     uses: &mut BTreeMap<String, LocalUseSummary>,
 ) {
     for stmt in &block.stmts {
@@ -2222,14 +2223,14 @@ fn record_escape_block(
                 let resolved_ty = ty
                     .clone()
                     .unwrap_or_else(|| infer_expr_type(value, var_types, ctx));
-                var_types.insert(name.clone(), resolved_ty.clone());
                 if !is_synthetic_temp(name) {
                     let entry = uses.entry(name.clone()).or_default();
-                    entry.ty = Some(resolved_ty);
+                    entry.ty = Some(resolved_ty.clone());
                     if expr_contains_heap_alloc(value) {
                         entry.init_from_heap_alloc = true;
                     }
                 }
+                var_types.insert(name.clone(), resolved_ty);
             }
             Stmt::Assign { name, value, .. } => {
                 record_escape_expr(value, false, false, false, pure_fns, var_types, ctx, uses);
@@ -2280,7 +2281,7 @@ fn record_escape_block(
 fn classify_local(
     summary: &LocalUseSummary,
     mir: &P1MirLoweringArtifact,
-    enum_names: &BTreeSet<String>,
+    enum_names: &BTreeSet<&str>,
 ) -> (EscapeClass, bool, bool) {
     let ty = summary.ty.as_ref().unwrap_or(&Type::Int);
 
@@ -2325,7 +2326,7 @@ fn run_escape_analysis_fn(
     func: &FnDecl,
     body: &Block,
     mir: &P1MirLoweringArtifact,
-    ctx: &ProgramContext,
+    ctx: &ProgramContext<'_>,
     report: &mut P1MirOptimizationReport,
 ) {
     let mut var_types = BTreeMap::new();
@@ -2347,9 +2348,11 @@ fn run_escape_analysis_fn(
     for (local_name, summary) in &uses {
         let (escape_class, stack_promoted, copy_elided) =
             classify_local(summary, mir, &ctx.enum_names);
-        report
-            .escape_classes
-            .insert(format!("{}::{local_name}", func.name), escape_class);
+        let mut key = String::with_capacity(func.name.len() + 2 + local_name.len());
+        key.push_str(&func.name);
+        key.push_str("::");
+        key.push_str(local_name);
+        report.escape_classes.insert(key, escape_class);
         if stack_promoted {
             report.stack_promoted_locals += 1;
         }
@@ -2415,9 +2418,12 @@ pub fn optimize_p1_program_mir(
                 ..LocalUseSummary::default()
             };
             let (cls, stack_promoted, copy_elided) = classify_local(&summary, mir, &ctx.enum_names);
-            report
-                .escape_classes
-                .insert(format!("design::{}::{}", design.name, st.name), cls);
+            let mut key = String::with_capacity(8 + design.name.len() + 2 + st.name.len());
+            key.push_str("design::");
+            key.push_str(&design.name);
+            key.push_str("::");
+            key.push_str(&st.name);
+            report.escape_classes.insert(key, cls);
             if stack_promoted {
                 report.stack_promoted_locals += 1;
             }

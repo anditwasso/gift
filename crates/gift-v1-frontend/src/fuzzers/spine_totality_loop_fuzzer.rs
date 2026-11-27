@@ -1400,6 +1400,29 @@ mod tests {
     }
 
     #[test]
+    fn totality_loop_and_wcf_oracle_smoke_8_cases_zero_panics_and_zero_violations() {
+        let report = run_totality_loop_and_wcf_oracle(0x2026_707A, 8);
+        assert_eq!(report.oracle_report.total_cases, 8);
+        assert_eq!(report.oracle_report.panics_caught, 0);
+        assert!(
+            report.oracle_report.failures.is_empty(),
+            "unexpected totality/WCF smoke oracle failures: {:?}",
+            report.oracle_report.failures
+        );
+        assert!(
+            report.wcf_violations.is_empty(),
+            "unexpected WCF soundness violations: {:?}",
+            report.wcf_violations
+        );
+        assert_eq!(report.wcf_bounds_verified, 6);
+        assert_eq!(report.oracle_report.valid_passed, 6);
+        assert_eq!(report.oracle_report.invalid_rejected_with_diag, 2);
+        assert!(report.max_fuel_observed > 0);
+        assert!(report.max_wcf_upper_observed >= report.max_fuel_observed);
+    }
+
+    #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn totality_loop_and_wcf_oracle_250_cases_zero_panics_and_zero_violations() {
         let report = run_totality_loop_and_wcf_oracle(0x2026_707A, 250);
         assert_eq!(report.oracle_report.total_cases, 250);
@@ -1494,6 +1517,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "slow: heavy fuzzer / live rustc — run with cargo test -- --ignored"]
     fn totality_loop_live_rustc_batch_25_cases_bit_exact_parity() {
         let report = run_totality_loop_live_rustc_batch(0x2026_707A, 25);
         assert!(

@@ -14,7 +14,7 @@
 //! Pure, deterministic, `#![forbid(unsafe_code)]`, zero floating-point operations.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -29,38 +29,38 @@ pub const NODE_DOMAIN_TAG: u8 = 0x01;
 pub type Digest32 = [u8; 32];
 
 /// Computes the domain-separated leaf digest `SHA256(0x00 || data)`.
+#[inline]
 pub fn hash_leaf(data: &[u8]) -> Digest32 {
     let mut hasher = Sha256::new();
     hasher.update([LEAF_DOMAIN_TAG]);
     hasher.update(data);
-    let digest = hasher.finalize();
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&digest);
-    out
+    hasher.finalize().into()
 }
 
 /// Computes the domain-separated internal node digest `SHA256(0x01 || left || right)`.
+#[inline]
 pub fn hash_node(left: &Digest32, right: &Digest32) -> Digest32 {
-    let mut hasher = Sha256::new();
-    hasher.update([NODE_DOMAIN_TAG]);
-    hasher.update(left);
-    hasher.update(right);
-    let digest = hasher.finalize();
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&digest);
-    out
+    let mut buf = [0u8; 65];
+    buf[0] = NODE_DOMAIN_TAG;
+    buf[1..33].copy_from_slice(left);
+    buf[33..65].copy_from_slice(right);
+    Sha256::digest(&buf).into()
 }
 
 /// Formats a 32-byte digest as a lowercase 64-character hexadecimal string.
+#[inline]
 pub fn digest_to_hex(digest: &Digest32) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(64);
-    for byte in digest {
-        let _ = write!(&mut out, "{byte:02x}");
+    for &byte in digest {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
     }
     out
 }
 
 /// Constant-time equality comparison for 32-byte digests without unsafe code.
+#[inline]
 fn ct_eq_digest(a: &Digest32, b: &Digest32) -> bool {
     let mut diff: u8 = 0;
     for (x, y) in a.iter().zip(b.iter()) {
@@ -89,6 +89,7 @@ pub struct MerkleProof {
 impl MerkleProof {
     /// Extracts the boolean direction sequence (`false` = left, `true` = right),
     /// matching Lean 4 `Gift44.proofDirs`.
+    #[inline]
     pub fn dirs(&self) -> Vec<bool> {
         self.steps
             .iter()
@@ -102,6 +103,7 @@ impl MerkleProof {
 
 /// Recomputes the Merkle root hash from `leaf_data` and a top-down `MerkleProof`,
 /// matching Lean 4 `Gift44.computeRoot`.
+#[inline]
 pub fn compute_root(leaf_data: &[u8], proof: &MerkleProof) -> Digest32 {
     let mut acc = hash_leaf(leaf_data);
     for step in proof.steps.iter().rev() {
@@ -115,6 +117,7 @@ pub fn compute_root(leaf_data: &[u8], proof: &MerkleProof) -> Digest32 {
 
 /// Verifies a Merkle inclusion proof against `expected_root` using constant-time
 /// digest comparison, matching Lean 4 `Gift44.verifyProof`.
+#[inline]
 pub fn verify_inclusion_proof(
     leaf_data: &[u8],
     proof: &MerkleProof,
@@ -132,16 +135,24 @@ enum MerkleNode {
         hash: Digest32,
     },
     Internal {
-        left: Box<MerkleNode>,
-        right: Box<MerkleNode>,
+        left: Arc<MerkleNode>,
+        right: Arc<MerkleNode>,
         hash: Digest32,
     },
 }
 
 impl MerkleNode {
+    #[inline]
     fn hash(&self) -> Digest32 {
         match self {
             Self::Leaf { hash, .. } | Self::Internal { hash, .. } => *hash,
+        }
+    }
+
+    #[inline]
+    fn hash_ref(&self) -> &Digest32 {
+        match self {
+            Self::Leaf { hash, .. } | Self::Internal { hash, .. } => hash,
         }
     }
 
@@ -169,29 +180,29 @@ impl MerkleNode {
         }
     }
 
-    fn update_path(&self, dirs: &[bool], new_data: &[u8]) -> Option<Self> {
+    fn update_path(&self, dirs: &[bool], new_data: &[u8]) -> Option<Arc<Self>> {
         match (self, dirs) {
-            (Self::Leaf { .. }, []) => Some(Self::Leaf {
+            (Self::Leaf { .. }, []) => Some(Arc::new(Self::Leaf {
                 data: new_data.to_vec(),
                 hash: hash_leaf(new_data),
-            }),
+            })),
             (Self::Internal { left, right, .. }, [false, rest @ ..]) => {
                 let new_left = left.update_path(rest, new_data)?;
-                let new_hash = hash_node(&new_left.hash(), &right.hash());
-                Some(Self::Internal {
-                    left: Box::new(new_left),
-                    right: right.clone(),
+                let new_hash = hash_node(new_left.hash_ref(), right.hash_ref());
+                Some(Arc::new(Self::Internal {
+                    left: new_left,
+                    right: Arc::clone(right),
                     hash: new_hash,
-                })
+                }))
             }
             (Self::Internal { left, right, .. }, [true, rest @ ..]) => {
                 let new_right = right.update_path(rest, new_data)?;
-                let new_hash = hash_node(&left.hash(), &new_right.hash());
-                Some(Self::Internal {
-                    left: left.clone(),
-                    right: Box::new(new_right),
+                let new_hash = hash_node(left.hash_ref(), new_right.hash_ref());
+                Some(Arc::new(Self::Internal {
+                    left: Arc::clone(left),
+                    right: new_right,
                     hash: new_hash,
-                })
+                }))
             }
             _ => None,
         }
@@ -202,8 +213,8 @@ impl MerkleNode {
 /// `BTreeMap`-indexed leaf paths (zero duplicated phantom leaves).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MerkleTree {
-    root: MerkleNode,
-    leaf_paths: BTreeMap<usize, Vec<bool>>,
+    root: Arc<MerkleNode>,
+    leaf_paths: Arc<BTreeMap<usize, Vec<bool>>>,
 }
 
 impl MerkleTree {
@@ -214,32 +225,41 @@ impl MerkleTree {
             return None;
         }
         let mut leaf_paths = BTreeMap::new();
-        let mut current_path = Vec::new();
+        let max_depth = (usize::BITS - leaves.len().saturating_sub(1).leading_zeros()) as usize;
+        let mut current_path = Vec::with_capacity(max_depth);
         let root = build_node(leaves, 0, &mut current_path, &mut leaf_paths);
-        Some(Self { root, leaf_paths })
+        Some(Self {
+            root,
+            leaf_paths: Arc::new(leaf_paths),
+        })
     }
 
     /// Returns the 32-byte domain-separated Merkle root hash.
+    #[inline]
     pub fn root_hash(&self) -> Digest32 {
         self.root.hash()
     }
 
     /// Returns the lowercase hexadecimal encoding of the Merkle root hash.
+    #[inline]
     pub fn root_hash_hex(&self) -> String {
-        digest_to_hex(&self.root_hash())
+        digest_to_hex(self.root.hash_ref())
     }
 
     /// Returns the number of leaves committed in this tree.
+    #[inline]
     pub fn leaf_count(&self) -> usize {
         self.leaf_paths.len()
     }
 
     /// Returns the root-to-leaf boolean path for `index`, if in bounds.
+    #[inline]
     pub fn leaf_path(&self, index: usize) -> Option<&[bool]> {
         self.leaf_paths.get(&index).map(Vec::as_slice)
     }
 
     /// Looks up the leaf payload at `index`, if in bounds.
+    #[inline]
     pub fn leaf_data(&self, index: usize) -> Option<&[u8]> {
         let path = self.leaf_paths.get(&index)?;
         self.root.lookup_path(path)
@@ -247,6 +267,7 @@ impl MerkleTree {
 
     /// Looks up the leaf payload at explicit boolean path directions `dirs`,
     /// matching Lean 4 `Gift44.lookupPath`.
+    #[inline]
     pub fn lookup_path(&self, dirs: &[bool]) -> Option<&[u8]> {
         self.root.lookup_path(dirs)
     }
@@ -287,7 +308,7 @@ impl MerkleTree {
         let new_root = self.root.update_path(path, new_data)?;
         Some(Self {
             root: new_root,
-            leaf_paths: self.leaf_paths.clone(),
+            leaf_paths: Arc::clone(&self.leaf_paths),
         })
     }
 }
@@ -297,15 +318,15 @@ fn build_node<T: AsRef<[u8]>>(
     base_index: usize,
     current_path: &mut Vec<bool>,
     leaf_paths: &mut BTreeMap<usize, Vec<bool>>,
-) -> MerkleNode {
+) -> Arc<MerkleNode> {
     debug_assert!(!leaves.is_empty());
     if leaves.len() == 1 {
         let bytes = leaves[0].as_ref();
         leaf_paths.insert(base_index, current_path.clone());
-        return MerkleNode::Leaf {
+        return Arc::new(MerkleNode::Leaf {
             data: bytes.to_vec(),
             hash: hash_leaf(bytes),
-        };
+        });
     }
 
     let mid = leaves.len().div_ceil(2);
@@ -317,12 +338,8 @@ fn build_node<T: AsRef<[u8]>>(
     let right = build_node(&leaves[mid..], base_index + mid, current_path, leaf_paths);
     current_path.pop();
 
-    let hash = hash_node(&left.hash(), &right.hash());
-    MerkleNode::Internal {
-        left: Box::new(left),
-        right: Box::new(right),
-        hash,
-    }
+    let hash = hash_node(left.hash_ref(), right.hash_ref());
+    Arc::new(MerkleNode::Internal { left, right, hash })
 }
 
 /// SLSA Level 4 build provenance envelope (1:1 with Lean 4 `Gift44.SlsaProvenance`):
@@ -352,16 +369,23 @@ impl SlsaProvenance {
 
     /// Computes the canonical envelope digest
     /// `hash_node(hash_node(source_root, recipe_root), artifact_root)`.
+    #[inline]
     pub fn digest(&self) -> Digest32 {
-        let inputs_root = hash_node(&self.source_tree.root_hash(), &self.recipe_tree.root_hash());
-        hash_node(&inputs_root, &self.artifact_tree.root_hash())
+        let inputs_root = hash_node(
+            self.source_tree.root.hash_ref(),
+            self.recipe_tree.root.hash_ref(),
+        );
+        hash_node(&inputs_root, self.artifact_tree.root.hash_ref())
     }
 
     /// Generates an inclusion proof binding the artifact at `artifact_index`
     /// directly to `self.digest()` (1:1 with Lean 4 `slsa_artifact_inclusion_sound`).
     pub fn generate_artifact_proof(&self, artifact_index: usize) -> Option<MerkleProof> {
         let inner = self.artifact_tree.generate_proof(artifact_index)?;
-        let inputs_root = hash_node(&self.source_tree.root_hash(), &self.recipe_tree.root_hash());
+        let inputs_root = hash_node(
+            self.source_tree.root.hash_ref(),
+            self.recipe_tree.root.hash_ref(),
+        );
         let mut steps = Vec::with_capacity(inner.steps.len() + 1);
         steps.push(PathStep::GoRight(inputs_root));
         steps.extend(inner.steps);
@@ -424,6 +448,7 @@ impl ContentAddressedStore {
     }
 
     /// Retrieves the object bound to `digest`, if present.
+    #[inline]
     pub fn get(&self, digest: &Digest32) -> Option<&[u8]> {
         self.objects.get(digest).map(Vec::as_slice)
     }
@@ -437,11 +462,13 @@ impl ContentAddressedStore {
     }
 
     /// Returns the number of distinct content-addressed objects stored.
+    #[inline]
     pub fn len(&self) -> usize {
         self.objects.len()
     }
 
     /// Returns `true` if no objects are stored.
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.objects.is_empty()
     }
