@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-APEX-RUST0)
 -- @discipline(SystemsAndMemory)
 -- @axis(MemoryAndResourceSafety)

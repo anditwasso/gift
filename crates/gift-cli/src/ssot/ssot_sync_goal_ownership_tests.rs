@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 // `SPEC-M8` §2.1 目标唯一归属契约（I1–I6）的对抗性测试。
 //

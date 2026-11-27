@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Static P-1 positive-source gate for Gift (.gift) files (Track 10).
 
 Zero external dependencies (Python 3.11 standard library only).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
@@ -209,4 +210,42 @@ fn gate28_permanent_tombstone_non_reuse() {
         validate_evolution(&v2, &v2_self_overlap),
         Err(CodecError::InvalidSchemaOverlap { tag: 4 })
     );
+}
+
+
+#[test]
+fn property_500_canonical_roundtrip_and_corrupt_bytes_zero_panic() {
+    let limits = CodecLimits::default();
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let next_u64 = |s: &mut u64| -> u64 {
+        let mut x = *s;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *s = x;
+        x
+    };
+    for case in 0..500u64 {
+        let k1 = (next_u64(&mut state) % 1000) as i64;
+        let k2 = k1.wrapping_add(1 + (next_u64(&mut state) % 100) as i64);
+        let v1 = (next_u64(&mut state) as i64) / 4;
+        let mut m_ab = std::collections::BTreeMap::new();
+        m_ab.insert(k1, WireVal::Int(v1));
+        m_ab.insert(k2, WireVal::Bool((case & 1) == 0));
+        let mut m_ba = std::collections::BTreeMap::new();
+        m_ba.insert(k2, WireVal::Bool((case & 1) == 0));
+        m_ba.insert(k1, WireVal::Int(v1));
+
+        let b_ab = encode_gfcbor1(&WireVal::Map(m_ab.clone()), &limits).expect("encode ab");
+        let b_ba = encode_gfcbor1(&WireVal::Map(m_ba), &limits).expect("encode ba");
+        assert_eq!(b_ab, b_ba, "canonical bytes must be order-independent on case {case}");
+        let decoded = decode_gfcbor1(&b_ab, &limits).expect("decode canonical");
+        assert_eq!(decoded, WireVal::Map(m_ab));
+
+        // Corrupt arbitrary byte slice and ensure decode never panics.
+        let mut corrupt = b_ab;
+        let idx = (next_u64(&mut state) as usize) % corrupt.len();
+        corrupt[idx] ^= 0xFF;
+        let _ = decode_gfcbor1(&corrupt, &limits);
+    }
 }

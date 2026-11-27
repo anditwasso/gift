@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 #![deny(clippy::indexing_slicing)]

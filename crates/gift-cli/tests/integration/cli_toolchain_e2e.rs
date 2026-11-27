@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 
 //! End-to-end integration tests for the Gift CLI toolchain subsystems.

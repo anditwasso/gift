@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! `no_std` / `core_m0` zero-allocation deterministic collections and double-buffered `step()` ABI.
 //!

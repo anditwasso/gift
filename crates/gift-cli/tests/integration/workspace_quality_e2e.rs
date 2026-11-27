@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 //! End-to-end workspace, codegen quality audit, multi-target emission, and diagnostic constitution tests:
 //! End-to-End 1,000-Case Combinatorial + 200-Case Ergonomic Fuzzer,

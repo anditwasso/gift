@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-CONST-00) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-!
 # Gift 13: Grand Unified Cross-Feature Soundness

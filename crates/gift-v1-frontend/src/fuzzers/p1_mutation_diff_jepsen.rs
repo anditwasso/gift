@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
 //! Wave Z Track 9 — Orthogonal Verification Dimensions #43–#46.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 //! Pure safe Rust 2024 JSON-RPC 2.0 stdio Language Server (`gift lsp`) wired to
 //! `gift_v1_frontend` (Unified Gift FE-07 + legacy IR compatibility).

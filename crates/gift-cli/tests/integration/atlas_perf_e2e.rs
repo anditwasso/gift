@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 
 //! Integration tests for the 24-diagram native SVG atlas, unified deep check, multi-file workspace build,

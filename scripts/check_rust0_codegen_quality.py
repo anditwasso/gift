@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Static P-1 compiler core & Rust-0 codegen quality gate (Wave X Track 9).
 
 Zero external dependencies (Python 3.11+ standard library only).

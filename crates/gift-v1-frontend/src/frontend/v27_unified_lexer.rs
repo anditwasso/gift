@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M1)
 // @spec(ADR-072) P-1 22-keyword zero-overload lexicon alignment (16 global + 4 contextual + 2 loop-domain)
 // @spec(ADR-073) Lexicographic constrained multi-objective Pareto and edge boundary lock

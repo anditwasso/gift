@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Static 10-dimension language completeness & optimality matrix gate (Gate 7).
 
 Zero external dependencies (Python 3.11+ standard library only).

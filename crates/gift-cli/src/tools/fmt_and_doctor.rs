@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(FMT-DOCTOR-001)
 //! Gift 规范化格式化器 (`giftc fmt`) 与一站式健康诊断 (`giftc doctor`)
 

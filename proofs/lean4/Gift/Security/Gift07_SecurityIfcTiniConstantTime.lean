@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M1) @spec(SPEC-M4) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 /-!
 # Gift Mode 3 Security Formalization (Doc 100)

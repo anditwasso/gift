@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(MemoryAndResourceSafety)
 /-!
 # Gift45: SSA Form Dominance Tree Partial Order, Def-Before-Use Soundness,

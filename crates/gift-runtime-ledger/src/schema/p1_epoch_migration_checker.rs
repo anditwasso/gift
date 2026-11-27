@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! Static Cross-Epoch Schema & `PersistedCps` Zero-Downtime Migration Checker.
 //!

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 fn handle_spine(args: &[String]) -> ExitCode {
     if args.len() < 2 {

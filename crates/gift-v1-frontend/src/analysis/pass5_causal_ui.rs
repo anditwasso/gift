@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M6)
 //! SPEC-M6 Lifeline 4 (#29): Pass-5 Causal UI & DBSP Z-Set 增量差分投影算子。
 //!

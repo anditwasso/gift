@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! Gift Rust-0 (#21): 4 态结果格、5 级幂等格、8 条恢复代数律（R1–R8）与 6×6 嵌套矩阵静态检查器
 //!

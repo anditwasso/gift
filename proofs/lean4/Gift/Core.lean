@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- Domain aggregator for Gift.Core (14 modules)
 import Gift.Core.Gift01_CoreSoundness
 import Gift.Core.Gift03_Mvs2aOwnershipPerceus

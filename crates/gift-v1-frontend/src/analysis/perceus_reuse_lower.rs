@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! Perceus `refcount == 1` 原地复用降级器（结合 MVS-2A 值语义分析）
 //!

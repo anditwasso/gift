@@ -2,8 +2,12 @@
 name = "gift-runtime-ledger"
 version.workspace = true
 edition.workspace = true
+description = "Deterministic durable runtime, Belnap state machine, and DST simulation engine for Gift"
 rust-version.workspace = true
 license.workspace = true
+categories.workspace = true
+keywords.workspace = true
+readme.workspace = true
 repository.workspace = true
 homepage.workspace = true
 publish = false

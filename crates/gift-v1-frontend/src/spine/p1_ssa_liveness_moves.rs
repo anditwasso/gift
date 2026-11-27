@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(OPT-SSA-LIVENESS-MOVES)
 #![forbid(unsafe_code)]
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 //! @spec(SUPPLY-CHAIN-PQC-50DIM)
 //!

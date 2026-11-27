@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 
 
@@ -277,4 +278,62 @@ fn gate74_4_legacy_surface_is_gone() {
         "legacy 拒绝码必须为 E-MIG-LEGACY-SURFACE-REMOVED，实际：\n{err}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+fn extract_ui_expected_errors(source: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (idx, line) in source.lines().enumerate() {
+        if let Some((_, rest)) = line.split_once("//~ ERROR ") {
+            let code = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim();
+            if !code.is_empty() {
+                out.push((idx + 1, code.to_string()));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn ui_fail_fixtures_all_declare_and_match_error_directives() {
+    let fail_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join("tests/ui/fail");
+    let entries = fs::read_dir(&fail_dir).expect("read tests/ui/fail directory");
+    let mut checked = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("gift") {
+            continue;
+        }
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        let src = fs::read_to_string(&path).expect("read ui fail fixture");
+        let directives = extract_ui_expected_errors(&src);
+        assert!(
+            !directives.is_empty(),
+            "negative UI fixture `{name}` must declare at least one `//~ ERROR <CODE>` directive"
+        );
+        if name.starts_with("reject_") {
+            let mut matched_code: Option<&str> = None;
+            for (fname, code) in NEGATIVE_CODES {
+                if *fname == name {
+                    matched_code = Some(*code);
+                    break;
+                }
+            }
+            let expected = matched_code.unwrap_or_else(|| {
+                panic!("fixture `{name}` missing from NEGATIVE_CODES")
+            });
+            assert!(
+                directives.iter().any(|(_, c)| c == expected),
+                "fixture `{name}` directive `{directives:?}` does not contain expected code `{expected}`"
+            );
+        }
+        checked += 1;
+    }
+    assert!(checked >= 18, "expected at least 18 negative UI fixtures, found {checked}");
 }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(OPT-INLINE-L1I-BUDGET)
 #![forbid(unsafe_code)]
 

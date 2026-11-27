@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M6)
 //! `SPEC-M6` 生命线 2（#27）体积硬红线门禁：`< 16 KiB` 共享 Wasm 校验器。
 //!

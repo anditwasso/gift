@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M3) @spec(SPEC-M4) @discipline(DataAndTooling) @axis(DeterminismAndNumerics)
 /-!
 # Gift33: Bidirectional Schema Lenses (`@schema_lens`) for N-1 / N+1 Zero-Downtime Rolling Upgrades

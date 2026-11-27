@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 /-
   Gift14_Complete44LL1Grammar.lean

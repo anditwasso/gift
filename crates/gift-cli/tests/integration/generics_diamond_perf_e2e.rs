@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 //! End-to-end tests for generics, diamond workspace incremental checking, adversarial parsing, and throughput benchmarks:
 //! - 200-case generic/polymorphic `.gift` combinatorial fuzzer + 25-case live `rustc -O3 -D warnings` bit-exact differential batch

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Gift Monorepo Unified Preflight Entrypoint.
 
 Runs the 5 Core Engineering Gates in order and prints a crisp single-screen

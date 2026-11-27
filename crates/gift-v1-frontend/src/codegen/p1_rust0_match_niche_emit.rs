@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(RUST0-MASTERPIECE-NICHE-MATCH)
 //! Niche-optimized scalar selection (`core::num::NonZero*`), compact enum
 //! discriminant `#[repr(...)]` synthesis, and idiomatic `matches!` emitter

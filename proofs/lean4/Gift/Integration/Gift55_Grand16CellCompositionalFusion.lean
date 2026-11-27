@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-INFO-01)
 -- @spec(SPEC-CONST-00)
 -- @spec(SPEC-M5)

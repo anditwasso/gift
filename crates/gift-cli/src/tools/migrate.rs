@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(MIGRATE-V24-001)
 //! Lossless CST/token-stream source migrator (`giftc migrate`) for canonical Gift syntax.
 //!

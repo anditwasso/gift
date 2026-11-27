@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M1)
 //! Unit tests for `gift-v1-frontend` core lexer, parser, checker, VM lowerer, and Rust-0 codegen.
 

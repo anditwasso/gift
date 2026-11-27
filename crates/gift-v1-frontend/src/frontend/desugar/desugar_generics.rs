@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M1)
 
 //! Generic record (Pass 2.5), generic function (Pass 6), and generic enum

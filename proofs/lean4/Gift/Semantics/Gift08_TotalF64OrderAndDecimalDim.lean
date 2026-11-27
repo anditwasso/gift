@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DataAndTooling) @axis(DeterminismAndNumerics)
 /-!
 # Gift 08: `TotalF64` Total Order & Eq-Ord-Hash Coherence, `Decimal<S>` Exact Ledger Conservation,

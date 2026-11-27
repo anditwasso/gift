@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! `SliceRef<T>` zero-copy read-only window and lifetime-free index/arena view.
 //!

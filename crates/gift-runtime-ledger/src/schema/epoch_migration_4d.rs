@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 // @spec(SPEC-M4)
 //! Stage 13: 4D Bitemporal Rainbow Dual-Epoch Migration & Breaking-Diff Blocker.

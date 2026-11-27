@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 // @spec(RUST0-LIFETIME-AUTO-ELISION)
 

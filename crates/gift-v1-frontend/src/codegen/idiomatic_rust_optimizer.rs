@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! Idiomatic, zero-copy Rust 2024 code quality optimizer for Gift-generated Rust code.
 //!

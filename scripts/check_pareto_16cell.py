@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Static verification gate for the Gift 16-Cell Proof Matrix and Universal Pareto Frontier.
 
 Zero external dependencies (Python 3.8+ standard library only).

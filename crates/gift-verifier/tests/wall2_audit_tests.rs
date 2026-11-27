@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 use gift_verifier::gfc1_cert::{
     BindingInputs, CertError, FLAG_STRICT_NO_ASSUMED, GFC1_VERSION_V2, Gfc1Header, Gfc1Meta,

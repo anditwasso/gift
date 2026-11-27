@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(RUST0-MASTERPIECE-BORROW-ELISION)
 //! Wave Omega-Rust Track 1: Zero-Copy Borrow Elision & Idiomatic Slice Signature Optimizer.
 //!

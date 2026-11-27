@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M3) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 /-!
 # Gift 19: Zero-RCE Supply-Chain Effect-Budget Sandbox & Capability Confinement

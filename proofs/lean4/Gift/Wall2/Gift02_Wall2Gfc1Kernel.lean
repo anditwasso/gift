@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-!
 # Gift Wall 2 TCB: `GFC1 v2` Proof Kernel Formalization (Gift Doc 95)

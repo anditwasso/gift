@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M1)
 //! Historical compatibility lexer and legacy Gift v1 keyword/token definitions for `gift-v1-frontend`.
 //!

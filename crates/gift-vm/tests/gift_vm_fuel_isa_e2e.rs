@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
@@ -168,4 +169,41 @@ fn gate36_branch_mov_pc_oob_and_gfvm1_serde() {
     let json = serde_json::to_string(&module).expect("serialize GFVM1 module");
     let decoded: Gfvm1Module = serde_json::from_str(&json).expect("deserialize GFVM1 module");
     assert_eq!(decoded, module);
+}
+
+
+#[test]
+fn property_500_vm_eval_equivalence_and_fuel_monotonicity() {
+    let mut state: u64 = 0xD1B5_4A32_D192_ED03;
+    let next_i128 = |s: &mut u64| -> i128 {
+        let mut x = *s;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *s = x;
+        ((x % 2001) as i128) - 1000
+    };
+    for _ in 0..500 {
+        let a = next_i128(&mut state);
+        let b = next_i128(&mut state);
+        let c = next_i128(&mut state);
+        let expr = ArithExpr::Add(
+            Box::new(ArithExpr::Mul(
+                Box::new(ArithExpr::Lit(a)),
+                Box::new(ArithExpr::Lit(b)),
+            )),
+            Box::new(ArithExpr::Lit(c)),
+        );
+        let expected = a * b + c;
+        let mut code = compile_expr(&expr, 0);
+        code.push(Instr::Ret { reg: 0 });
+        let budget = wcf_upper(&expr).saturating_add(1);
+        let (outcome, steps) = vm_run(&code, budget);
+        assert_eq!(outcome, VmOutcome::Halted(expected));
+        assert!(steps <= budget);
+        if steps > 1 {
+            let (oof, _) = vm_run(&code, steps - 1);
+            assert_eq!(oof, VmOutcome::OutOfFuel);
+        }
+    }
 }

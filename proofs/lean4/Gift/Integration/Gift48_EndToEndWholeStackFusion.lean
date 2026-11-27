@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-CONST-00) @spec(SPEC-M8) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-
   Gift v1.0–v2.0 Formal Verification Suite — Module 48 (CROWN JEWEL)

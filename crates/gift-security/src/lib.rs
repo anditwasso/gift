@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 #![deny(missing_debug_implementations)]
 // @spec(SPEC-M4)

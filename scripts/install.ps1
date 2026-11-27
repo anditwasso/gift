@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 #Requires -Version 5.1
 <#
 .SYNOPSIS

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SCALE-MODULAR-AG-VERIFIER)
 #![forbid(unsafe_code)]
 

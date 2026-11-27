@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M2) @spec(SPEC-M3) @spec(SPEC-M4) @discipline(TypeTheoryAndPL) @axis(GrammarAndTooling)
 /-!
 # Gift50 — Front-End Zero-Shadowing Locality (FE-03), Boundary Contract Firewall (FE-04), and Dual-Mode Formatting Isomorphism

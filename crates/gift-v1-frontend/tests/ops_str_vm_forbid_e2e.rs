@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! End-to-end verification for core operators, VM string/effect execution, loop totality, and `spec forbid`.
 //!

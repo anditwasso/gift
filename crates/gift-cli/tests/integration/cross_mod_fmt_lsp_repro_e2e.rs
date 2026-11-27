@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 //! End-to-end tests for cross-module generics, formatter idempotence, LSP spans, MUS fix-its, and reproducible builds:
 //! - 500-case "Everything-At-Once" 10-dimension master fuzzer + 25-case live `rustc -O3 -D warnings` diff

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! Typed MIR / SSA Middle-End IR and Fixed-Point Optimizer.
 //!

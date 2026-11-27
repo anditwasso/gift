@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M2)
 -- @discipline(TypeTheoryAndPL)
 -- @axis(GrammarAndTooling)

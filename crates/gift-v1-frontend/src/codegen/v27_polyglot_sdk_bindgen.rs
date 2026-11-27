@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M6)
 //! SPEC-M6 Lifeline 1 (#9): Polyglot SDK Zero-Drift Bindgen。
 //!

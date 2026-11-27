@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! Production-grade Gift HIR -> Lean 4.36.0 Theorem Skeleton Exporter.
 //!

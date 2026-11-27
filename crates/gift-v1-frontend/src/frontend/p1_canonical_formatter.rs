@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M2)
 // @adr(ADR-072, ADR-073, ADR-074)
 

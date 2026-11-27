@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- Domain aggregator for Gift.Security (7 modules)
 import Gift.Security.Gift07_SecurityIfcTiniConstantTime
 import Gift.Security.Gift19_SupplyChainCapabilitySandbox

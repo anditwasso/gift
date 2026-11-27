@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! End-to-end verification for top-level effect handlers, generic enums, wire tamper detection, and production blueprints.
 //!

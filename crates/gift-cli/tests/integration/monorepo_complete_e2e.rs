@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 
 //! Full-stack monorepo integration tests for the frontend (`FE-01..FE-07`), LSP subprocess, and BLAKE3 `docs-sync`.

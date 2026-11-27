@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 // @spec(SPEC-M4)
 
@@ -676,3 +677,73 @@ pub fn verify_gfc1_proof(dag: &GfcProofDag) -> Result<GfcVerifyReceipt, GfcVerif
 
 // Wire codec modules.
 pub mod wire_codecs;
+
+
+#[cfg(test)]
+mod kernel_checker_unit_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_minimal_valid_gfc1_v2_transitivity_proof() {
+        let x = GfcTerm::Var("x".to_string());
+        let y = GfcTerm::Var("y".to_string());
+        let z = GfcTerm::Var("z".to_string());
+        let dag = GfcProofDag {
+            magic: GFC1_V2_MAGIC.to_string(),
+            premises: vec![
+                GfcFormula::Eq(x.clone(), y.clone()),
+                GfcFormula::Eq(y.clone(), z.clone()),
+            ],
+            steps: vec![
+                GfcStep { rule: GfcRule::Assume(0), conclusion: GfcFormula::Eq(x.clone(), y.clone()) },
+                GfcStep { rule: GfcRule::Assume(1), conclusion: GfcFormula::Eq(y, z.clone()) },
+                GfcStep { rule: GfcRule::Trans(0, 1), conclusion: GfcFormula::Eq(x.clone(), z.clone()) },
+            ],
+            target: GfcFormula::Eq(x, z),
+        };
+        let receipt = verify_gfc1_proof(&dag).expect("valid transitivity DAG must verify");
+        assert_eq!(receipt.step_count, 3);
+    }
+
+    #[test]
+    fn unconditionally_rejects_trust_hole_rule() {
+        let dag = GfcProofDag {
+            magic: GFC1_V2_MAGIC.to_string(),
+            premises: Vec::new(),
+            steps: vec![GfcStep { rule: GfcRule::TrustHole, conclusion: GfcFormula::Bot }],
+            target: GfcFormula::Bot,
+        };
+        assert_eq!(
+            verify_gfc1_proof(&dag),
+            Err(GfcVerifyError::ForbiddenTrustHole { step_idx: 0 })
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_magic_header() {
+        let dag = GfcProofDag {
+            magic: "BADMAGIC".to_string(),
+            premises: Vec::new(),
+            steps: Vec::new(),
+            target: GfcFormula::Top,
+        };
+        assert!(matches!(
+            verify_gfc1_proof(&dag),
+            Err(GfcVerifyError::InvalidMagic { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_out_of_bounds_premise_index() {
+        let dag = GfcProofDag {
+            magic: GFC1_V2_MAGIC.to_string(),
+            premises: Vec::new(),
+            steps: vec![GfcStep { rule: GfcRule::Assume(7), conclusion: GfcFormula::Top }],
+            target: GfcFormula::Top,
+        };
+        assert!(matches!(
+            verify_gfc1_proof(&dag),
+            Err(GfcVerifyError::PremiseOutOfBounds { step_idx: 0, premise_idx: 7 })
+        ));
+    }
+}

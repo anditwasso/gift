@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 
 //! Combinatorial fuzzer, live `rustc` differential equivalence, and 8-prefix diagnostic mutation tests:

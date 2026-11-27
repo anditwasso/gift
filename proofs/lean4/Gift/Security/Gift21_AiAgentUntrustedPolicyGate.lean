@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
 /-!
 # Gift 21: AI-Native Collaboration (`std.ai`) — `Untrusted<AgentProposal>` Isolation, Zone A Policy/HITL Gate, and Zero-Circular-Trust AI CEGIS Lemma Synthesis

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MPL-2.0
 # Gift (giftc) one-line installer for Linux and macOS (POSIX sh).
 # Verifies SHA-256 against release SHA256SUMS before extracting.
 #

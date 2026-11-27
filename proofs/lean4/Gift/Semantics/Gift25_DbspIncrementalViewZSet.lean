@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DataAndTooling) @axis(DeterminismAndNumerics)
 /-!
 # Gift25: DBSP Incremental View Maintenance over ℤ-Sets

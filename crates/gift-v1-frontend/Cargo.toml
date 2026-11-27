@@ -2,15 +2,19 @@
 name = "gift-v1-frontend"
 version.workspace = true
 edition.workspace = true
+description = "Core P-1 22-keyword frontend, single-spine IR, verification, Rust-0 codegen, and semantic lifter"
 rust-version.workspace = true
 license.workspace = true
+categories.workspace = true
+keywords.workspace = true
+readme.workspace = true
 repository.workspace = true
 homepage.workspace = true
 publish = false
 
 [dependencies]
-gift-kernel-checker = { path = "../gift-kernel-checker" }
-gift-vm = { path = "../gift-vm" }
+gift-kernel-checker = { version = "0.1.0", path = "../gift-kernel-checker" }
+gift-vm = { version = "0.1.0", path = "../gift-vm" }
 logos = { workspace = true, optional = true }
 miette = { workspace = true, optional = true }
 pretty = "0.12.5"

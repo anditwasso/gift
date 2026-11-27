@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 // @spec(SPEC-M2)
 //! End-to-end conformance tests for the canonical Gift surface.

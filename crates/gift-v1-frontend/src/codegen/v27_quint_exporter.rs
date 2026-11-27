@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! Production-grade Gift HIR -> Quint (TLA+) State Machine Exporter.
 //!

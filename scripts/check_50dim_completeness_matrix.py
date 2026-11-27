@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Gate 8: 50-Dimension Orthogonal Language Completeness Static Gate (Pure Python 3.11+).
 
 Verifies all 40 Wave Z orthogonal dimensions (#11-#50) on top of Gate 7 (#1-#10),

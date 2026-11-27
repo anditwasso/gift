@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- Domain aggregator for Gift.Semantics (13 modules)
 import Gift.Semantics.Gift04_EffectRowHandlerSoundness
 import Gift.Semantics.Gift05_PersistedCpsCrashBisim

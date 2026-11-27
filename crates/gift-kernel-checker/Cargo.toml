@@ -2,8 +2,12 @@
 name = "gift-kernel-checker"
 version.workspace = true
 edition.workspace = true
+description = "Deterministic Wall 2 GFC1 proof kernel and canonical wire codec verifier"
 rust-version.workspace = true
 license.workspace = true
+categories.workspace = true
+keywords.workspace = true
+readme.workspace = true
 repository.workspace = true
 homepage.workspace = true
 publish = false

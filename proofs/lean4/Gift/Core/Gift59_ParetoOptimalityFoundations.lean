@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M8)
 -- @discipline(FormalVerificationAndLogic)
 -- @axis(VerificationAndTCB)

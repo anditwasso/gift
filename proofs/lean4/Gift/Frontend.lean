@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- Domain aggregator for Gift.Frontend (9 modules)
 import Gift.Frontend.Gift12_CausalUiPass5AndGrammarLL2
 import Gift.Frontend.Gift14_Complete44LL1Grammar

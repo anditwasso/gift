@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 
 //! End-to-end verification of the Rust-0 master backend and the 9 core compiler analysis, verification, and VM engines.

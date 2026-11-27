@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 //! End-to-end tests for nested generics, static effect evidence passing, std collections, IFC/coherence, and cross-crate closure:
 //! - Nested generic calls + generic records (`type Pair<A, B>`) 100-case oracle + 20-case live `rustc -O3 -D warnings` diff

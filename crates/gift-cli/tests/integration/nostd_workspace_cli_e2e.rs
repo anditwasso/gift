@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 //! End-to-end tests for `#![no_std]` codegen, multi-file workspaces, adversarial parsing, effect rows, and CLI subcommands:
 //! - 2,000-case combinatorial + ergonomic `.gift` fuzzer (`0` panics, `0` failures)

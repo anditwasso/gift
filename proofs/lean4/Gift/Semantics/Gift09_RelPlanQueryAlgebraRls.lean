@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(DataAndTooling) @axis(SecurityAndIsolation)
 /-!
 # Gift 09: `RelPlan` Relational Query Algebra, Optimizer Rewrite Soundness, and Compile-Time Multi-Tenant RLS Isolation

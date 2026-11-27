@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-RULEBOOK-01, SPEC-M5)
 #![forbid(unsafe_code)]
 

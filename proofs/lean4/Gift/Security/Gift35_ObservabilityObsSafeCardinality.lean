@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M5) @discipline(DataAndTooling) @axis(SecurityAndIsolation)
 /-
   Gift v1.0–v2.0 Formal Verification Suite — Module 35

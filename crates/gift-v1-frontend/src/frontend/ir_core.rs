@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M1)
 //! Core IR/AST data structures, source spans, and frontend diagnostics for `gift-v1-frontend`.
 

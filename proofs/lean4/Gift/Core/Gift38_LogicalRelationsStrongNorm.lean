@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(FormalVerificationAndLogic) @axis(TypeAndEffectSoundness)
 /-
   Gift38_LogicalRelationsStrongNorm.lean

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Mechanical LL(1) EBNF analyzer for docs/spec/ref/grammar.ebnf.
 
 Zero external dependencies (Python 3.8+ standard library only).

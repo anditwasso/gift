@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(UTIL-RUST-LEX-SHARED)
 // Canonical UTF-8-safe, raw-string-aware Rust lexical scanning and alignment helpers.
 // Single Source of Truth (SSOT) replacing duplicated copies across frontend/codegen/spine passes.

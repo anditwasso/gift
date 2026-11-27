@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(OPT-AUTO-PARALLEL-DET)
 #![forbid(unsafe_code)]
 

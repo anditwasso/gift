@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 // 诊断码「实现 / 声明 / 豁免」三方绑定门禁（D1–D5）与扫描器边界的对抗性测试。
 #![cfg(test)]

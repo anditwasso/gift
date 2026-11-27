@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! Machine-Checkable 5-Primitive Core Closure Lock (`src/core_closure_lock.rs`).
 //!

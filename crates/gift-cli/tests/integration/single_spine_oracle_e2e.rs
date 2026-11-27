@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 
 //! End-to-end tests for the 6-stage single-spine compiler pipeline and 3-way combinatorial fuzzer oracle.

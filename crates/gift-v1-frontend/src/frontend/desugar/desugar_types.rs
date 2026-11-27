@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M1)
 
 //! Shared data structures, diagnostic helpers, lossless tokenizer, token-stream

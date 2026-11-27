@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M6)
 
 //! Second half of [`crate::diagrams_enterprise_extra`]: Fault Tree Analysis (FTA),

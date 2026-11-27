@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(SystemsAndMemory) @axis(DeterminismAndNumerics)
 /-
   Gift34_SimdLaneEquivAndUndoJournal.lean

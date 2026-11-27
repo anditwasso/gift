@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M7)
 -- @discipline(SystemsAndMemory)
 -- @axis(VerificationAndTCB)

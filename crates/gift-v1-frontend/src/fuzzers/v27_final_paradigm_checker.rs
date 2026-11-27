@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! Gift Final Paradigm & Soundness Checker (Rust 2024, pure `std`):
 //! 1. Zero mutable-receiver methods (`a.f(b)` strictly pure value).

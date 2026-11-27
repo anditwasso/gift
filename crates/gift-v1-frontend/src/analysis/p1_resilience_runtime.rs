@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! @spec(RESILIENCE-RUNTIME-50DIM)
 #![forbid(unsafe_code)]
 //! Gift v1.0 Resilience Runtime & Zone C Stability Primitives (Dimensions #23-#26).

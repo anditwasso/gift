@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-CONST-00) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-!
 # Gift15: Four Frontier Tracks Unified Pillar (Lean 4.36.0)

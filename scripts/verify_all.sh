@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Unified Gift Monorepo Verification Entrypoint (v2.9+)
 # Usage: bash scripts/verify_all.sh [--serial] [--fast]
 set -euo pipefail

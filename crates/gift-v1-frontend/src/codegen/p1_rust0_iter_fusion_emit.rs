@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(RUST0-MASTERPIECE-ITER-FUSION)
 #![forbid(unsafe_code)]
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 fn parse_audit_args(args: &[String]) -> Result<Option<AuditArgs>, String> {
     let mut file: Option<PathBuf> = None;

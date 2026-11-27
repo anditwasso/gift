@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
 //! Gift Rust-0: Colorless straight-line CPS lowering engine and 3-backend (Tokio / Embassy `no_std` / DST) equivalence bridge.
 //!

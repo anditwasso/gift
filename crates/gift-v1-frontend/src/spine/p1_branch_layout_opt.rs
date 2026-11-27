@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(OPT-BRANCH-LAYOUT-PETTIS)
 #![forbid(unsafe_code)]
 

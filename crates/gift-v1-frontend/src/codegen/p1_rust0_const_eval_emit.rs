@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(RUST0-MASTERPIECE-CONST-EVAL)
 //! `const fn` Promotion, Compile-Time Constant Folding & Static Lookup Table Emitter.
 //!

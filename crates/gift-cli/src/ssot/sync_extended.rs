@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 // @spec(SSOT-SYNC-001)
 //! Gift SSOT 强门禁同步与投影引擎 (`giftc docs-sync`)

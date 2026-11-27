@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 //! Gift Unified Diagnostics, 8-Prefix Error Taxonomy, MARCO MUS Conflict Core Finder,
 //! `--llm-compact` low-token formatter, and structured JSON emitter (Rust 2024, pure `std`).
