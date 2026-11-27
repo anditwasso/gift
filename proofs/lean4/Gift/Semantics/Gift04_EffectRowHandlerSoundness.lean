@@ -622,16 +622,3 @@ end Gift.EffectRowHandlerSoundness
 
 open Gift.EffectRowHandlerSoundness
 
-#print axioms rowSub_refl
-#print axioms rowSub_trans
-#print axioms rowUnion_comm_equiv
-#print axioms rowUnion_assoc_equiv
-#print axioms rowUnion_idem_equiv
-#print axioms handle_discharges_effect
-#print axioms handle_sole_effect_pure
-#print axioms pure_comp_never_performs
-#print axioms capability_no_escalation
-#print axioms attenuation_sound_effRow
-#print axioms oneshot_linear_use
-#print axioms multishot_rejected
-#print axioms oneshot_handler_full_soundness

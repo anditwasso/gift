@@ -194,12 +194,5 @@ theorem sharded_batch_conserves_total (L : ShardedLedger) (txs : List (Nat × Na
       exact sharded_transfer_conserves_total L i j amt h.1 h.2
     · exact ih L
 
-#print axioms boundedQueue_trace_preserves_cap
-#print axioms boundedQueue_push_backpressure_at_cap
-#print axioms cron_effectively_once
-#print axioms cron_log_nodup
-#print axioms cron_distinct_keys_independent
-#print axioms sharded_transfer_conserves_total
-#print axioms sharded_batch_conserves_total
 
 end Gift24

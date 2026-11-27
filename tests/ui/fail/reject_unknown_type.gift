@@ -1,10 +1,4 @@
-// 负例：`HashMap` 未声明 —— v2.4 的类型宇宙只含内建原语与本文件 `unit`
-// （E-TYP-UNKNOWN-TYPE）。
-//~ ERROR E-TYP-UNKNOWN-TYPE
-decide bad_map(m: HashMap) -> Int {
-    0
-}
-
-decide main() -> Int {
+//~ ERROR E-CHK-UNKNOWN-TYPE
+fn uses_missing(x: NonExistentType) -> Int {
     0
 }

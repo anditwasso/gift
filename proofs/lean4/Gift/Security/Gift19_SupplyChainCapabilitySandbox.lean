@@ -575,14 +575,3 @@ end Gift.SupplyChainSandbox
 
 /-! ## Section 10: Axiom Audit (Zero `sorry`, Zero Custom Axioms) -/
 
-#print axioms Gift.SupplyChainSandbox.transitive_capability_confinement
-#print axioms Gift.SupplyChainSandbox.transitive_capability_confinement_by_id
-#print axioms Gift.SupplyChainSandbox.pure_dep_zero_rce
-#print axioms Gift.SupplyChainSandbox.no_ambient_authority
-#print axioms Gift.SupplyChainSandbox.no_ambient_authority_single_caller
-#print axioms Gift.SupplyChainSandbox.build_time_zero_rce
-#print axioms Gift.SupplyChainSandbox.diamond_dependency_intersection_confinement
-#print axioms Gift.SupplyChainSandbox.checkGraphWellBudgeted_sound
-#print axioms Gift.SupplyChainSandbox.checkGraphWellBudgeted_complete
-#print axioms Gift.SupplyChainSandbox.safeLockfile_build_zero_rce
-#print axioms Gift.SupplyChainSandbox.compromisedLockfile_rejected

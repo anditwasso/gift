@@ -285,16 +285,5 @@ theorem rls_scan_mem_iff (t : Nat) (table : List Row) (row : Row) :
 
 /-! ## 7. Axiom Audit -/
 
-#print axioms filter_fusion_sound
-#print axioms filter_comm_sound
-#print axioms filter_pushdown_union_sound
-#print axioms filter_pushdown_mapPayload_sound
-#print axioms optimize_sound
-#print axioms rls_tenant_isolation
-#print axioms rls_no_cross_tenant_leakage
-#print axioms rls_optimize_tenant_isolation
-#print axioms rls_idempotent
-#print axioms rls_preserves_own_tenant_rows
-#print axioms rls_scan_mem_iff
 
 end Gift.RelPlan

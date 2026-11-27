@@ -47,7 +47,7 @@
   "retired_legacy_assets": {
     "governing_adr": "docs/adr/ADR-070_FINAL_LEGACY_RETIREMENT_AND_DEV_GREENLIGHT.md",
     "retired_paths": [
-      "crates/gift-author-kernel/",
+      "crates/gift-kernel-checker/",
       "schema/",
       "legacy/sec-ts-control-plane/",
       "examples/第一层作者/",

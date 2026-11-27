@@ -775,15 +775,3 @@ end Gift.Security.Mode3
 
 /-! ## 11. Axiom Audit -/
 
-#print axioms Gift.Security.Mode3.aexp_noninterference
-#print axioms Gift.Security.Mode3.bexp_noninterference
-#print axioms Gift.Security.Mode3.confinement_lemma
-#print axioms Gift.Security.Mode3.tini_noninterference
-#print axioms Gift.Security.Mode3.ctTyped_implies_ifcTyped
-#print axioms Gift.Security.Mode3.constant_time_trace_equiv
-#print axioms Gift.Security.Mode3.secret_zeroize_size
-#print axioms Gift.Security.Mode3.secret_zeroize_all_zero
-#print axioms Gift.Security.Mode3.secret_zeroize_indistinguishable
-#print axioms Gift.Security.Mode3.Examples.implicit_flow_rejected
-#print axioms Gift.Security.Mode3.Examples.secret_branch_ifc_ok_ct_rejected
-#print axioms Gift.Security.Mode3.Examples.ct_select_well_typed

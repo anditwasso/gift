@@ -14,7 +14,8 @@ proof modules and closes the `Gift23` bounded `i128` overflow gap against
   and zone monotonicity (`zone_effect_monotone_AB`, `zone_effect_monotone_BC`).
 - Canonical `CoreTy` and `CoreExpr` shared across Gift core and VM semantics.
 - Exact 128-bit signed integer bounds (`i128Min = -(2^127)`, `i128Max = 2^127 - 1`),
-  range predicate `inI128Range`, and `VmBoundedOutcome` (`ok | outOfFuel | arithmeticOverflow`)
+  range predicate `inI128Range`, and `VmBoundedOutcome` (`ok | outOfFuel | arithmeticOverflow
+  | unsupportedNonArith`)
   matching `VmOutcome` in `crates/gift-vm/src/lib.rs`.
 - Checked arithmetic operations (`checkedAdd128`, `checkedSub128`, `checkedMul128`)
   with soundness, overflow-iff characterizations, boundary overflow witnesses,
@@ -152,6 +153,7 @@ inductive VmBoundedOutcome where
   | ok (v : Int)
   | outOfFuel
   | arithmeticOverflow
+  | unsupportedNonArith
   deriving DecidableEq, Repr
 
 /-- Checked 128-bit signed addition matching `i128::checked_add`. -/
@@ -309,7 +311,8 @@ theorem bindOutcome_ok_elim (o : VmBoundedOutcome) (k : Int → VmBoundedOutcome
   cases o with
   | ok v => exact ⟨v, rfl, h⟩
   | outOfFuel => cases h
-  | arithmeticOverflow => cases h
+  | arithmeticOverflow
+  | unsupportedNonArith => cases h
 
 /-- Fuel-bounded, overflow-checked evaluator for core `i128` arithmetic expressions. -/
 def evalArith128 : Nat → CoreExpr → VmBoundedOutcome
@@ -329,7 +332,7 @@ def evalArith128 : Nat → CoreExpr → VmBoundedOutcome
       bindOutcome (evalArith128 n e₂) fun v₂ =>
         checkedMul128 v₁ v₂
   | n + 1, .zoned _ e => evalArith128 n e
-  | _ + 1, _ => .arithmeticOverflow
+  | _ + 1, _ => .unsupportedNonArith
 
 /-- Zero fuel always halts deterministically with `.outOfFuel`. -/
 theorem evalArith128_zero_fuel (e : CoreExpr) :

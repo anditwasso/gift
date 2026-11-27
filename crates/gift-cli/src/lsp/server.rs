@@ -1499,7 +1499,7 @@ impl LspServer {
                         format!(": {} [{}..={}]", opt.rust_type_name(), f.interval.lo, f.interval.hi)
                     };
                     InlayHint {
-                        position: Position::new(0, 0),
+                        position: Position::new(hint_line, hint_col),
                         label: InlayHintLabel::String(label),
                         kind: Some(InlayHintKind::TYPE),
                         text_edits: None,

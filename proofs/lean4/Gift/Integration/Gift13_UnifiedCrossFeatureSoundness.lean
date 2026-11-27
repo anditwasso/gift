@@ -1150,14 +1150,3 @@ end Gift13
 -- 8. Axiom Audit for All Major Theorems
 -- ============================================================================
 
-#print axioms Gift13.joint_value_irreducible
-#print axioms Gift13.joint_preservation
-#print axioms Gift13.joint_preservation_star
-#print axioms Gift13.joint_progress
-#print axioms Gift13.joint_heap_safety
-#print axioms Gift13.joint_pc_confinement
-#print axioms Gift13.joint_pc_confinement_star
-#print axioms Gift13.joint_pure_effect_isolation
-#print axioms Gift13.joint_pure_progress
-#print axioms Gift13.joint_type_soundness
-#print axioms Gift13.crossFeatureExample_wellTyped

@@ -521,10 +521,3 @@ end Gift38_LogicalRelationsStrongNorm
 -- 9. Axiom Audit
 -- ============================================================================
 
-#print axioms Gift38_LogicalRelationsStrongNorm.reducible_halts
-#print axioms Gift38_LogicalRelationsStrongNorm.reducible_closed_under_step_back
-#print axioms Gift38_LogicalRelationsStrongNorm.reducible_closed_under_step_fwd
-#print axioms Gift38_LogicalRelationsStrongNorm.fundamental_lemma
-#print axioms Gift38_LogicalRelationsStrongNorm.pure_core_m0_terminates
-#print axioms Gift38_LogicalRelationsStrongNorm.pure_core_m0_no_divergence
-#print axioms Gift38_LogicalRelationsStrongNorm.pure_core_m0_unique_value

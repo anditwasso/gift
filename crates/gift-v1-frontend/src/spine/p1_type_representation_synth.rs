@@ -1305,7 +1305,6 @@ struct ResolvedTypeInfo {
     is_copy: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
 fn classify_and_record_type(
     symbol: &str,
     ty: &Type,
@@ -1366,7 +1365,6 @@ fn classify_and_record_type(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn classify_named_type(
     symbol: &str,
     name: &str,
@@ -1559,7 +1557,6 @@ fn classify_named_type(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn classify_generic_type(
     symbol: &str,
     name: &str,

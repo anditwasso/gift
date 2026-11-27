@@ -1,27 +1,15 @@
-// EXPECT-ERROR: E-REC-RETRY-NON-IDEMPOTENT
-// 负向诊断用例（恢复代数层 Law R3）：对 L0 非幂等外部动作施加自动重试
-// 规则依据：docs/spec/ref/error_codes.json（E-REC-RETRY-NON-IDEMPOTENT）、crates/gift-v1-frontend/src/analysis/recovery_algebra.rs
+//~ ERROR E-REC-RETRY-NON-IDEMPOTENT
+type WireError { Timeout, Denied }
 
-type WireError =
-  | GatewayTimeout
-  | Rejected(reason: Text)
-
-// 未声明幂等键（L0NonIdempotent）的外部扣款端口，禁止自动重试
-port WireTransfer {
-  fn debit_once(account_id: Text, amt: Int) -> Outcome<Int, WireError>
+port PaymentGateway {
+    fn charge(amount: Int) -> Outcome<Int, WireError>
 }
 
-fn unsafe_retry_debit(account_id: Text, amt: Int) -> Outcome<Int, WireError> ! WireTransfer {
-  bind last = WireTransfer.debit_once(account_id, amt) within 500ms
-  for attempt in 0..3 {
-    match last {
-      .Ok(receipt) => break
-      .Err(_) => {
-        //~ ERROR E-REC-RETRY-NON-IDEMPOTENT
-        bind retry_res = WireTransfer.debit_once(account_id, amt) within 500ms
-        last <- retry_res
-      }
+fn unsafe_retry(gw: PaymentGateway, amount: Int) -> Outcome<Int, WireError> {
+    match gw.charge(amount) {
+        .Ok(v) => .Ok(v)
+        .Fail(_) => gw.charge(amount)
+        .Cancel => .Cancel
+        .Halt(msg) => .Halt(msg)
     }
-  }
-  last
 }

@@ -440,10 +440,3 @@ end Gift30.QuorumConsensusRaftSafety
 
 /-! ## Section 5: Axiom Audit -/
 
-#print axioms Gift30.QuorumConsensusRaftSafety.quorum_intersection
-#print axioms Gift30.QuorumConsensusRaftSafety.quorum_nonempty
-#print axioms Gift30.QuorumConsensusRaftSafety.raft_election_safety
-#print axioms Gift30.QuorumConsensusRaftSafety.wonElection_preserved_castVote
-#print axioms Gift30.QuorumConsensusRaftSafety.log_matching_preserved_append
-#print axioms Gift30.QuorumConsensusRaftSafety.log_matching_preserved_leader_append
-#print axioms Gift30.QuorumConsensusRaftSafety.raft_reachable_safety

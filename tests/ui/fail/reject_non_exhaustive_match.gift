@@ -1,13 +1,9 @@
-// 负例：被匹配值是 `Str`（开放类型），缺少兜底分支即非穷尽
-// （E-TYP-NON-EXHAUSTIVE-MATCH）。
-decide bad_delta(kind: Str, amt: Int) -> Int {
-    //~ ERROR E-TYP-NON-EXHAUSTIVE-MATCH
-    match kind {
-        "Transfer" => amt,
-        "Fee" => amt + 5,
-    }
-}
+//~ ERROR E-CHK-NON-EXHAUSTIVE-MATCH
+type Color { Red, Green, Blue }
 
-decide main() -> Int {
-    bad_delta("Refund", 10)
+fn label(c: Color) -> Text {
+    match c {
+        Color.Red => "red"
+        Color.Green => "green"
+    }
 }

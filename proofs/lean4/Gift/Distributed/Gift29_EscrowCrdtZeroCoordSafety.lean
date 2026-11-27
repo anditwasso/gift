@@ -652,17 +652,3 @@ end Gift29.EscrowCrdtZeroCoordSafety
 
 /-! ## Section 5: Axiom Audit -/
 
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.escrow_inv_implies_global_nonneg
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.escrow_local_spend_preserves_nonneg
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.escrow_local_deposit_preserves_nonneg
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.escrow_transfer_preserves_total_rights
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.escrow_trace_zero_coord_safety
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.gcounter_merge_comm
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.gcounter_merge_assoc
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.gcounter_merge_idem
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.gcounter_merge_is_lub
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.pncounter_merge_comm
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.pncounter_merge_assoc
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.pncounter_merge_idem
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.escrow_crdt_merge_preserves_nonneg
-#print axioms Gift29.EscrowCrdtZeroCoordSafety.pncounter_escrow_merge_nonneg

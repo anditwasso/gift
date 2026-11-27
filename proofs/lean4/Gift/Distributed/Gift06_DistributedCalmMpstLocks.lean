@@ -538,23 +538,6 @@ end Gift06
 AXIOM AUDIT (`#print axioms` for every major theorem)
 ============================================================================ -/
 
-#print axioms Gift06.waitPath_strict_lt
-#print axioms Gift06.canonical_lock_deadlock_freedom
-#print axioms Gift06.canonical_lock_waitPath_asymmetric
-#print axioms Gift06.thread_system_deadlock_freedom
 
-#print axioms Gift06.fence_monotonic_step
-#print axioms Gift06.fence_monotonic_trace
-#print axioms Gift06.epoch_fencing_token_safety
-#print axioms Gift06.stale_leader_cannot_overwrite_data
 
-#print axioms Gift06.calm_convergence_same_set
-#print axioms Gift06.calm_perm_convergence
-#print axioms Gift06.calm_duplicate_convergence
-#print axioms Gift06.calm_replay_convergence
 
-#print axioms Gift06.dual_involutive
-#print axioms Gift06.isDual_symm
-#print axioms Gift06.dual_session_preservation
-#print axioms Gift06.dual_session_progress
-#print axioms Gift06.dual_session_termination

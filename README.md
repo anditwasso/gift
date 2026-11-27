@@ -71,13 +71,13 @@ pub struct FlightWatchdog {
 impl FlightWatchdog {
     #[must_use]
     #[inline(always)]
-    pub fn step_throttle(&mut self, cmd: PwmUs, sensor_age_ms: i64) -> Option<PwmUs> {
+    pub fn step_throttle(&mut self, cmd: PwmUs, sensor_age_ms: i64) -> Outcome<PwmUs, &'static str> {
         if !(cmd.0 >= 1000 && cmd.0 <= 1800) {
-            return None;
+            return Outcome::Fail("out_of_range");
         }
         if sensor_age_ms > 20 {
             // Wall 2 proof erasure: always/never invariants eliminate redundant range checks
-            self.missed_ticks = self.missed_ticks.wrapping_add(1);
+            self.missed_ticks = self.missed_ticks.checked_add(1).ok_or("missed_ticks_overflow")?;
             self.mode = FlightMode::FailSafeLand;
             self.throttle = PwmUs(1250);
         } else {
@@ -148,7 +148,7 @@ Step-by-step environment requirements and serial constrained-container commands 
 
 - **Zone Isolation & Epistemic Boundaries**: Gift targets formally reducible deterministic logic (Zone A) and controlled state orchestration (Zone B), strictly isolating OS, network, and external model I/O behind `port` and `Untrusted<T>` boundaries (Zone C). Edge boundaries `EB-1`, `EB-2`, and `EB-3` are locked in [`ADR-072`](./docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md), [`ADR-073`](./docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md), and [`ADR-074`](./docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md); see [`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](./docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md).
 - **Decidability Boundaries**: Proof erasure and Rust-0 optimization explicitly separate decidable static guarantees, bounded heuristics, and undecidable program properties; see [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md).
-- **Implementation vs. Specification Status**: The repository distinguishes verified static assets (specs, 68 Lean 4 modules / 1,824 theorems with `0 sorry`, 73 positive `.gift` examples, and 8 static gates) from host-executed Rust 2024 and Lean 4.36.0 test/axiom runs and open gaps (`GAP-01..03`). Live status and milestones are tracked in [`PROJECT_STATUS.md`](./PROJECT_STATUS.md), [`ROADMAP.md`](./ROADMAP.md), [`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md), [`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md), and [`CHANGELOG.md`](./CHANGELOG.md).
+- **Implementation vs. Specification Status**: The repository distinguishes verified static assets (specs, 68 Lean 4 modules / 1,824 theorems with `0 sorry`, 24 standalone `examples/` (73 total positive `.gift` corpus incl. `std/` & `tests/`), and 8 static gates) from host-executed Rust 2024 and Lean 4.36.0 test/axiom runs and open gaps (`GAP-01..03`). Live status and milestones are tracked in [`PROJECT_STATUS.md`](./PROJECT_STATUS.md), [`ROADMAP.md`](./ROADMAP.md), [`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md), [`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md), and [`CHANGELOG.md`](./CHANGELOG.md).
 
 ## Documentation, Governance & Security
 

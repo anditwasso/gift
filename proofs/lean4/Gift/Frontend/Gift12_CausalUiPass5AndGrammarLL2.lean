@@ -717,30 +717,5 @@ end Gift12
     AXIOM VERIFICATION (`#print axioms` for every major theorem)
     ============================================================================ -/
 
-#print axioms Gift12.CausalUI.evalTopo_glitch_free
-#print axioms Gift12.CausalUI.evalTopo_input_preserved
-#print axioms Gift12.CausalUI.evalTopo_is_glitch_free
-#print axioms Gift12.CausalUI.glitch_free_unique
-#print axioms Gift12.CausalUI.evalTopo_order_independent
-#print axioms Gift12.CausalUI.strictRankSorted_nodup
-#print axioms Gift12.CausalUI.single_pass_optimality
-#print axioms Gift12.CausalUI.single_pass_exact_once
-#print axioms Gift12.CausalUI.evalTopo_exact_work
 
-#print axioms Gift12.ArenaABA.get_allocFresh
-#print axioms Gift12.ArenaABA.free_live_advances_gen
-#print axioms Gift12.ArenaABA.applyOp_preserves_gen_ge
-#print axioms Gift12.ArenaABA.applyOps_preserves_gen_ge
-#print axioms Gift12.ArenaABA.arena_zero_aba
-#print axioms Gift12.ArenaABA.realloc_after_free_strict_gen
-#print axioms Gift12.ArenaABA.free_preserves_other_slot
 
-#print axioms Gift12.GrammarLL2.ll2_unique_dispatch
-#print axioms Gift12.GrammarLL2.ll2_no_shift_reduce_conflict
-#print axioms Gift12.GrammarLL2.ll2_no_reduce_reduce_conflict
-#print axioms Gift12.GrammarLL2.dispatch_sound
-#print axioms Gift12.GrammarLL2.dispatch_complete
-#print axioms Gift12.GrammarLL2.dispatch_iff_matches
-#print axioms Gift12.GrammarLL2.dispatch_order_independent
-#print axioms Gift12.GrammarLL2.giftStmtRules_disjoint
-#print axioms Gift12.GrammarLL2.giftStmt_ident_disambiguated

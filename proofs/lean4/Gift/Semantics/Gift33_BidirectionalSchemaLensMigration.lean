@@ -317,21 +317,3 @@ theorem rolling_v1_batch_preserves_extraField
 
 /-! ## 7. Axiom Audit -/
 
-#print axioms idLens_vwb
-#print axioms compLens_vwb
-#print axioms compLens_assoc
-#print axioms compLens_id_left
-#print axioms compLens_id_right
-#print axioms lensModify_id
-#print axioms get_lensModify
-#print axioms lensModify_comp
-#print axioms extLens_vwb
-#print axioms isoLens_vwb
-#print axioms concrete_v2_to_v1_lens_vwb
-#print axioms concrete_v3_to_v2_lens_vwb
-#print axioms concrete_v3_to_v1_lens_vwb
-#print axioms zero_downtime_no_new_field_loss
-#print axioms zero_downtime_put_preserves_extraField
-#print axioms zero_downtime_v3_no_new_field_loss
-#print axioms rolling_upgrade_noninterference
-#print axioms rolling_v1_batch_preserves_extraField

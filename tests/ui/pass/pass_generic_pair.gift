@@ -1,0 +1,9 @@
+//~ PASS
+type Pair<A, B> {
+    first: A
+    second: B
+}
+
+fn swap_int(p: Pair<Int, Int>) -> Pair<Int, Int> {
+    Pair { first: p.second, second: p.first }
+}

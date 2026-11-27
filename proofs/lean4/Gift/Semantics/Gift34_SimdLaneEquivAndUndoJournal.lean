@@ -388,21 +388,3 @@ AXIOM AUDIT (`#print axioms`)
 ================================================================================
 -/
 
-#print axioms Gift34.simd_zipWith_equiv_scalar
-#print axioms Gift34.simd_map_equiv_scalar
-#print axioms Gift34.simd_reduceAdd_equiv_scalar
-#print axioms Gift34.simd_add_comm
-#print axioms Gift34.simd_add_assoc
-#print axioms Gift34.simd_add_zero_right
-#print axioms Gift34.simd_add_zero_left
-#print axioms Gift34.simd_add_neg_cancel
-#print axioms Gift34.simd_map_fusion
-#print axioms Gift34.simd_reduceAdd_vAdd
-#print axioms Gift34.simd_backend_zero_divergence
-#print axioms Gift34.undo_journal_single_write_rollback
-#print axioms Gift34.undo_journal_batch_invariant
-#print axioms Gift34.undo_journal_batch_rollback_exact
-#print axioms Gift34.undo_journal_commit_equiv_unlogged
-#print axioms Gift34.undo_journal_log_length
-#print axioms Gift34.undo_journal_untouched_preserved
-#print axioms Gift34.simd_tx_add_and_atomic_rollback

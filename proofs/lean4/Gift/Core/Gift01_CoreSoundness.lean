@@ -991,19 +991,3 @@ end GiftCore
 
 /-! ## 13. Axiom Audit -/
 
-#print axioms GiftCore.val_irreducible
-#print axioms GiftCore.fail_irreducible
-#print axioms GiftCore.step_deterministic
-#print axioms GiftCore.never_uninhabited
-#print axioms GiftCore.canonical_forms_bool
-#print axioms GiftCore.canonical_forms_fn
-#print axioms GiftCore.canonical_forms_pair
-#print axioms GiftCore.canonical_forms_sum
-#print axioms GiftCore.renaming_preservation
-#print axioms GiftCore.weakening
-#print axioms GiftCore.subst_preservation
-#print axioms GiftCore.subst0_preservation
-#print axioms GiftCore.preservation
-#print axioms GiftCore.progress
-#print axioms GiftCore.multi_step_soundness
-#print axioms GiftCore.pure_never_fails

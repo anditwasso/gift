@@ -552,18 +552,3 @@ end Gift43.LamportClocksAndVectorCausality
 
 /-! ## 9. Axiom Audit (`#print axioms`) -/
 
-#print axioms Gift43.LamportClocksAndVectorCausality.vcLe_refl
-#print axioms Gift43.LamportClocksAndVectorCausality.vcLe_antisymm
-#print axioms Gift43.LamportClocksAndVectorCausality.vcLe_trans
-#print axioms Gift43.LamportClocksAndVectorCausality.vcLt_irrefl
-#print axioms Gift43.LamportClocksAndVectorCausality.vcLt_trans
-#print axioms Gift43.LamportClocksAndVectorCausality.vcTick_strict_gt
-#print axioms Gift43.LamportClocksAndVectorCausality.vcJoin_lub
-#print axioms Gift43.LamportClocksAndVectorCausality.lamport_clock_condition
-#print axioms Gift43.LamportClocksAndVectorCausality.vector_clock_soundness
-#print axioms Gift43.LamportClocksAndVectorCausality.vector_clock_concurrent_detection
-#print axioms Gift43.LamportClocksAndVectorCausality.mattern_fidge_completeness
-#print axioms Gift43.LamportClocksAndVectorCausality.mattern_fidge_isomorphism
-#print axioms Gift43.LamportClocksAndVectorCausality.mattern_fidge_concurrency_iff
-#print axioms Gift43.LamportClocksAndVectorCausality.vcSum_strict_mono
-#print axioms Gift43.LamportClocksAndVectorCausality.logicalMono_of_vectorClock

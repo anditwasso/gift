@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MPL-2.0
+-- Scope Note (Honest Boundary): Standalone algebraic rewrite and bounded-state soundness lemmas over pure Nat/List models; Rust bounded-integer overflow parity is verified separately.
 -- @spec(SPEC-M4)
 -- @spec(SPEC-M5)
 -- @spec(SPEC-M7)

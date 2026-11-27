@@ -431,7 +431,6 @@ impl<'a> Interp<'a> {
     }
 
 
-    #[allow(clippy::too_many_arguments)]
     fn eval_for(
         &mut self,
         var: &str,

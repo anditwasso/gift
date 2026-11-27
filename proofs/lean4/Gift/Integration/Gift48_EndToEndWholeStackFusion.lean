@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MPL-2.0
+-- Scope Note (Honest Boundary): Abstract interface composition lemma over assumed per-layer VerifiedContracts; not a mechanically extracted certified compiler proof.
 -- @spec(SPEC-CONST-00) @spec(SPEC-M8) @discipline(FormalVerificationAndLogic) @axis(VerificationAndTCB)
 /-
   Gift v1.0–v2.0 Formal Verification Suite — Module 48 (CROWN JEWEL)
@@ -339,10 +340,5 @@ theorem concrete_sample_end_to_end_witness (w : ConcreteWorld) (k : Nat) :
   rw [← hast]
   exact hall w k
 
-#print axioms frontend_parse_unique
-#print axioms gift_whole_stack_end_to_end_theorem
-#print axioms gift_ai_whole_stack_sound
-#print axioms concrete_stack_end_to_end_safe
-#print axioms concrete_sample_end_to_end_witness
 
 end Gift48

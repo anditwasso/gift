@@ -4069,7 +4069,6 @@ fn emit_p1_unit_decl(
     unit.methods.len()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn emit_p1_impl_block(
     type_name: &str,
     generics: &[String],
@@ -5041,7 +5040,6 @@ fn try_lower_p1_body(
     None
 }
 
-#[allow(clippy::too_many_arguments)]
 fn lower_p1_stmt_expr(
     expr: &str,
     param_names: &BTreeSet<String>,

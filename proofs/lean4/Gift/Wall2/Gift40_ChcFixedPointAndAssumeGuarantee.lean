@@ -418,21 +418,3 @@ end Gift40
 SECTION 5: Axiom Audit (`#print axioms`)
 ============================================================================ -/
 
-#print axioms Gift40.knaster_tarski_lfp_least
-#print axioms Gift40.knaster_tarski_lfp_fixedpoint_iff
-#print axioms Gift40.knaster_tarski_lfp_fixedpoint
-#print axioms Gift40.knaster_tarski_gfp_greatest
-#print axioms Gift40.knaster_tarski_gfp_fixedpoint_iff
-#print axioms Gift40.knaster_tarski_gfp_fixedpoint
-#print axioms Gift40.chc_inductive_invariant_sound
-#print axioms Gift40.chc_solution_sound
-#print axioms Gift40.reach_iff_lfp_postOp
-#print axioms Gift40.chc_sound_via_knaster_tarski
-#print axioms Gift40.chc_complete
-#print axioms Gift40.spacer_frame_inductive_sound
-#print axioms Gift40.assume_guarantee_circular_sound
-#print axioms Gift40.assume_guarantee_asymmetric_sound
-#print axioms Gift40.assume_guarantee_stateful_sound
-#print axioms Gift40.assume_guarantee_n_component_sound
-#print axioms Gift40.evenCounter_safe
-#print axioms Gift40.coupled_parity_safe

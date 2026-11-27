@@ -627,15 +627,3 @@ end Gift03
     SECTION 5: Axiom Verification (`#print axioms`)
     ============================================================================ -/
 
-#print axioms Gift03.perm_compatible_symm
-#print axioms Gift03.mut_exclusive
-#print axioms Gift03.own_exclusive
-#print axioms Gift03.borrow_preserves_disjointness
-#print axioms Gift03.release_preserves_disjointness
-#print axioms Gift03.nll_steps_preserves_disjointness
-#print axioms Gift03.perceus_reuse_equiv
-#print axioms Gift03.perceus_rc_ge_1_live
-#print axioms Gift03.perceus_alloc_preserves_exact_rc
-#print axioms Gift03.perceus_dup_preserves_exact_rc
-#print axioms Gift03.perceus_reuse_preserves_exact_rc
-#print axioms Gift03.stack_bound_sound

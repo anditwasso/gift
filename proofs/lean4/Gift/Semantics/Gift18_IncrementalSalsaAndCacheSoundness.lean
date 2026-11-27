@@ -1206,14 +1206,3 @@ end Gift18
 
 /-! ## Section 6: Axiom Audit (`#print axioms`) -/
 
-#print axioms Gift18.evalFresh_input
-#print axioms Gift18.evalFresh_derived
-#print axioms Gift18.early_cutoff_sound
-#print axioms Gift18.MemoDb.salsa_validate_sound
-#print axioms Gift18.MemoDb.salsa_from_scratch_equiv
-#print axioms Gift18.MemoDb.salsa_query_after_ops_equiv
-#print axioms Gift18.proof_cache_no_stale_hit
-#print axioms Gift18.proof_cache_edit_invalidates_source
-#print axioms Gift18.proof_cache_edit_invalidates_spec
-#print axioms Gift18.proof_cache_solver_upgrade_invalidates
-#print axioms Gift18.incremental_verified_build_sound

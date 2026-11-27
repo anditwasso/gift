@@ -374,15 +374,3 @@ end Gift.NonlinearCert
 
 /-! ## Section 6: Axiom Audit (`#print axioms`) -/
 
-#print axioms Gift.NonlinearCert.ivAdd_sound
-#print axioms Gift.NonlinearCert.ivSub_sound
-#print axioms Gift.NonlinearCert.ivNeg_sound
-#print axioms Gift.NonlinearCert.ivMul_sound
-#print axioms Gift.NonlinearCert.ivDisjoint_unsat
-#print axioms Gift.NonlinearCert.ivEval_sound
-#print axioms Gift.NonlinearCert.intervalCert_eq_unsat
-#print axioms Gift.NonlinearCert.square_nonneg
-#print axioms Gift.NonlinearCert.polyCone_nonneg
-#print axioms Gift.NonlinearCert.coneBasis_nonneg
-#print axioms Gift.NonlinearCert.polyConeCert_nonneg
-#print axioms Gift.NonlinearCert.polyCone_refute_lt_zero

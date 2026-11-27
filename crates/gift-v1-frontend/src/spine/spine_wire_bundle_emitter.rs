@@ -205,7 +205,6 @@ fn compute_effect_hash(build_output: &SpineBuildOutput) -> u64 {
     domain_fnv1a_64(b"GFI1:EFF\0", summary.as_bytes())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn build_gfc1_certificate_payload(
     crate_name: &str,
     file_name: &str,

@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MPL-2.0
+-- Scope Note (Honest Boundary): Axiomatized design-space partial-order model over explicit lower-bound predicates; not an empirical benchmark or mechanized proof of the Rust compiler.
 -- @spec(SPEC-M8)
 -- @discipline(FormalVerificationAndLogic)
 -- @axis(VerificationAndTCB)

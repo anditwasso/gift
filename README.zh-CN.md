@@ -69,13 +69,13 @@ pub struct FlightWatchdog {
 impl FlightWatchdog {
     #[must_use]
     #[inline(always)]
-    pub fn step_throttle(&mut self, cmd: PwmUs, sensor_age_ms: i64) -> Option<PwmUs> {
+    pub fn step_throttle(&mut self, cmd: PwmUs, sensor_age_ms: i64) -> Outcome<PwmUs, &'static str> {
         if !(cmd.0 >= 1000 && cmd.0 <= 1800) {
-            return None;
+            return Outcome::Fail("out_of_range");
         }
         if sensor_age_ms > 20 {
             // Wall 2 证明擦除：由 always/never 契约消去冗余范围与状态检查
-            self.missed_ticks = self.missed_ticks.wrapping_add(1);
+            self.missed_ticks = self.missed_ticks.checked_add(1).ok_or("missed_ticks_overflow")?;
             self.mode = FlightMode::FailSafeLand;
             self.throttle = PwmUs(1250);
         } else {
@@ -146,7 +146,7 @@ just verify
 
 - **认识论与意图边界**：Gift 聚焦可形式化归约的确定性核心（Zone A）与受控编排层（Zone B），将 OS/网络/外部模型推理严格隔离在 `port` 与 `Untrusted<T>` 边界之外（Zone C），并依据 [`ADR-072`](./docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](./docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 与 [`ADR-074`](./docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 锁定 `EB-1`/`EB-2`/`EB-3` 三项边缘边界。完整设计哲学见 [`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](./docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md)。
 - **优化可判定性边界**：编译期证明擦除与零开销 Rust-0 代码生成严格区分“可判定静态保证”“有界启发式优化”与“不可判定边界”，不对任意不可判定程序性质作越界承诺，算法细节与边界分析见 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md)。
-- **工程阶段与实机复验声明**：仓库严格区分已就位的 12 份静态规范、68 个 Lean 4 模块 / 1,824 条定理（0 `sorry`）、73 个正向 `.gift` 示例及 8 项静态门禁，与需在具备完整 Rust 2024 及 Lean 4.36.0 工具链主机上执行的 `v0.1.0` 全量实机测试与公理复核；实时状态、演进路线与变更历史见 [`PROJECT_STATUS.md`](./PROJECT_STATUS.md)、[`ROADMAP.md`](./ROADMAP.md)、[`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md) 与 [`CHANGELOG.md`](./CHANGELOG.md)。
+- **工程阶段与实机复验声明**：仓库严格区分已就位的 12 份静态规范、68 个 Lean 4 模块 / 1,824 条定理（0 `sorry`）、24 份独立 `examples/`（含 `std/` 与 `tests/` 共 73 份正向 `.gift` 语料）及 8 项静态门禁，与需在具备完整 Rust 2024 及 Lean 4.36.0 工具链主机上执行的 `v0.1.0` 全量实机测试与公理复核；实时状态、演进路线与变更历史见 [`PROJECT_STATUS.md`](./PROJECT_STATUS.md)、[`ROADMAP.md`](./ROADMAP.md)、[`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md) 与 [`CHANGELOG.md`](./CHANGELOG.md)。
 
 ## 文档索引与社区治理
 

@@ -1375,6 +1375,10 @@ pub fn extract_cps_trace_header(
         return Err(TraceContextError::UnsupportedCpsVersion(version));
     }
     let trace_flags = frame[5];
+    let reserved = u16::from_le_bytes([frame[6], frame[7]]);
+    if reserved != 0 {
+        return Err(ObservabilityError::MalformedCpsFrame("non-zero GFCP reserved bytes".to_string()));
+    }
 
     let mut trace_id = [0u8; 16];
     trace_id.copy_from_slice(&frame[8..24]);

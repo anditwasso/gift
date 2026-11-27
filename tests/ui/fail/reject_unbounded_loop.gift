@@ -1,13 +1,8 @@
-// 负向诊断用例（Zone A 总停机验证层）：无界循环违反全停机公理（终止秩未严格递减）
-// 预期错误码：E-TOT-UNBOUNDED-LOOP
-// 规则依据：docs/spec/00_CONSTITUTION_AND_NUMBERS.md §1.2（Zone A core_m0 全停机公理）、docs/spec/M2_SYNTAX_CST_FMT.md §1 & §3（`for Cond by Rank` 良基严格递减秩约束）
-
-fn spin_unbounded(seed: Int) -> Int {
-  n = seed + 1
-  // 终止秩 `n` 在循环体内严格递增而非向良基下界 0 严格递减，违反总停机性证明义务
-  //~ ERROR E-TOT-UNBOUNDED-LOOP
-  for n > 0 by n {
-    n += 1
-  }
-  n
+//~ ERROR E-W2-UNBOUNDED-LOOP
+fn spin_forever(seed: Int) -> Int {
+    bind n = seed
+    for i in 0..1000000000 {
+        when i == n { continue }
+    }
+    n
 }

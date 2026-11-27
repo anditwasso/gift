@@ -567,16 +567,3 @@ end Gift44
 
 /-! ## Section 8: Kernel Axiom Audit -/
 
-#print axioms Gift44.merkle_root_binding
-#print axioms Gift44.merkle_proof_complete
-#print axioms Gift44.merkle_proof_verify_complete
-#print axioms Gift44.merkle_proof_sound_and_unique
-#print axioms Gift44.merkle_proof_sound
-#print axioms Gift44.merkle_proof_verify_sound
-#print axioms Gift44.merkle_proof_sound_against_tree
-#print axioms Gift44.merkle_tamper_rejected
-#print axioms Gift44.merkle_update_changes_root
-#print axioms Gift44.slsa_provenance_binding
-#print axioms Gift44.slsa_artifact_inclusion_sound
-#print axioms Gift44.gfcas2_cas_binding
-#print axioms Gift44.symbolicHash_collisionResistant

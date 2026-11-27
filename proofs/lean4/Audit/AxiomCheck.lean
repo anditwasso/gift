@@ -22,6 +22,7 @@ def allowedAxioms : List Name :=
   [``propext, ``Classical.choice, ``Quot.sound]
 
 def minCheckedDeclarations : Nat := 1700
+def minGiftModules : Nat := 68
 
 inductive AuditViolation where
   | customAxiom (modName declName : Name)
@@ -42,7 +43,7 @@ def auditEnvironment (env : Environment) : Nat × Nat × Array AuditViolation :=
       match env.getModuleIdxFor? declName with
       | none => (checked, mods, violations)
       | some modIdx =>
-        let modName := env.allImportedModuleNames[modIdx.toNat]!
+        let modName := env.allImportedModuleNames.getD modIdx.toNat .anonymous
         if !isGiftModule modName then
           (checked, mods, violations)
         else

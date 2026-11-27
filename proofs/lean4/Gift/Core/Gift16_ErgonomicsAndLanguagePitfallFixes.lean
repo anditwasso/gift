@@ -784,31 +784,3 @@ end Gift16
     AXIOM AUDIT: Verify ZERO `sorry`, ZERO custom axioms, ZERO `admit`
 ============================================================================ -/
 
-#print axioms Gift16.pure_universal_lift
-#print axioms Gift16.composePoly_pure_left
-#print axioms Gift16.composePoly_pure_right
-#print axioms Gift16.composePoly_assoc
-#print axioms Gift16.checkedAdd_exact
-#print axioms Gift16.checkedSub_exact
-#print axioms Gift16.checkedMul_exact
-#print axioms Gift16.checkedDiv_exact
-#print axioms Gift16.checkedAdd_overflow_none
-#print axioms Gift16.checkedDiv_zero_none
-#print axioms Gift16.checkedDiv_minI64_neg_one_none
-#print axioms Gift16.exhaustive_match_total
-#print axioms Gift16.exhaustive_match_never_none
-#print axioms Gift16.option_null_free
-#print axioms Gift16.result_null_free
-#print axioms Gift16.liftErr_injective
-#print axioms Gift16.liftErr_id
-#print axioms Gift16.liftErr_comp
-#print axioms Gift16.liftResult_injective
-#print axioms Gift16.liftResult_comp
-#print axioms Gift16.eqv_iff_eq
-#print axioms Gift16.eqv_refl
-#print axioms Gift16.eqv_symm
-#print axioms Gift16.eqv_trans
-#print axioms Gift16.dynEqv_refl
-#print axioms Gift16.dynEqv_symm
-#print axioms Gift16.dynEqv_trans
-#print axioms Gift16.no_implicit_coercion_pitfalls

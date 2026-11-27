@@ -109,3 +109,8 @@ giftc <COMMAND> [OPTIONS] [ARGS]
 
 - **CLI 详述分册**：[`core_commands.md`](./cli/core_commands.md) · [`workspace_and_ops.md`](./cli/workspace_and_ops.md) · [`analysis_and_interop.md`](./cli/analysis_and_interop.md)
 - **架构与编译规范**：[`SINGLE_SPINE_COMPILER_SPEC.md`](../architecture/SINGLE_SPINE_COMPILER_SPEC.md) · [`ARCHITECTURE_STANDARD.md`](../architecture/ARCHITECTURE_STANDARD.md) · [`CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md`](./CORE_PRODUCT_AND_RUNTIME_INVARIANTS.md)
+
+### Additional CLI Commands (v0.1.0)
+- `giftc explain <E-CODE>`: Prints diagnostic rationale and remediation guidance from `docs/spec/ref/diagnostics.json`.
+- `giftc holes-triage <dir|lockfile>`: Aggregates and prioritizes `decide("LIFT-HOLE ...")` holes by Zone.
+- `giftc sync-upstream <manifest.json>`: Performs 3-way hash reconciliation against upstream lifted symbols.

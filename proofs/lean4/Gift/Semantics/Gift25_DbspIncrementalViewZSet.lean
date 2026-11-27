@@ -286,16 +286,3 @@ end Gift25.Dbsp
 
 /-! ## 6. Kernel Axiom Verification -/
 
-#print axioms Gift25.Dbsp.zset_abelian_group
-#print axioms Gift25.Dbsp.zset_module_laws
-#print axioms Gift25.Dbsp.integ_diff_inverse
-#print axioms Gift25.Dbsp.diff_integ_inverse
-#print axioms Gift25.Dbsp.linear_preserves_neg
-#print axioms Gift25.Dbsp.linear_preserves_sub
-#print axioms Gift25.Dbsp.linear_comp
-#print axioms Gift25.Dbsp.linear_operator_incremental_equiv
-#print axioms Gift25.Dbsp.linear_ivm_end_to_end
-#print axioms Gift25.Dbsp.linear_pipeline_incremental_equiv
-#print axioms Gift25.Dbsp.zFilter_isLinear
-#print axioms Gift25.Dbsp.zMap_isLinear
-#print axioms Gift25.Dbsp.zScale_isLinear

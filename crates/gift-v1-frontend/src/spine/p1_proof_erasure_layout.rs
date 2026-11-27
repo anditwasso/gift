@@ -1133,7 +1133,6 @@ fn analyze_design_transitions(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn analyze_single_transition(
     design_name: &str,
     transition: &DesignOnDecl,

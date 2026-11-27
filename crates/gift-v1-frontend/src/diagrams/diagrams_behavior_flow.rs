@@ -1810,7 +1810,6 @@ fn emit_pnml_transition(out: &mut String, id: &str, name: &str) {
     let _ = writeln!(out, "      </transition>");
 }
 
-#[allow(clippy::too_many_arguments)]
 fn add_petri_arc(
     edges: &mut Vec<(String, String, String, bool)>,
     mmd: &mut String,

@@ -1181,7 +1181,7 @@ pub fn verify_active_markdown_links(repo_root: &Path) -> Vec<String> {
 }
 
 
-/// 统计现役 Rust 生产源码（不含 `gift-author-kernel` 冻结归档壳）的 `@spec(...)` 标注覆盖率。
+/// 统计现役 Rust 生产源码（不含 `gift-kernel-checker` 冻结归档壳）的 `@spec(...)` 标注覆盖率。
 pub fn audit_rust_spec_coverage(repo_root: &Path) -> (usize, usize) {
     let mut total = 0usize;
     let mut tagged = 0usize;
@@ -1189,7 +1189,7 @@ pub fn audit_rust_spec_coverage(repo_root: &Path) -> (usize, usize) {
     if let Ok(entries) = fs::read_dir(&crates_dir) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name == "gift-author-kernel" {
+            if name == "gift-kernel-checker" {
                 continue;
             }
             let src_dir = entry.path().join("src");

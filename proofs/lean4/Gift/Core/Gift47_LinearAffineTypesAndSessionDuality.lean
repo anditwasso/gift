@@ -161,10 +161,5 @@ theorem linear_leak_rejected (r : ResId) :
   have hc := linear_trace_count_exact h r
   simp [execTrace, countRes] at hc
 
-#print axioms split_countRes
-#print axioms linear_trace_count_exact
-#print axioms linear_exact_once_no_leak_no_double_use
-#print axioms linear_double_use_rejected
-#print axioms linear_leak_rejected
 
 end Gift47

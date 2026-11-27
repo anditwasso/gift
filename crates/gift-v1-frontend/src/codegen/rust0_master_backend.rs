@@ -396,7 +396,7 @@ fn emit_cargo_toml(crate_name: &str) -> String {
     let _ = writeln!(out, "opt-level = 3");
     let _ = writeln!(out, "lto = \"fat\"");
     let _ = writeln!(out, "codegen-units = 1");
-    let _ = writeln!(out, "panic = \"abort\"");
+    let _ = writeln!(out, "panic = \"unwind\" # Required for Zone C catch_unwind firewall isolation");
     let _ = writeln!(out, "strip = \"symbols\"");
     out
 }
@@ -906,7 +906,7 @@ mod tests {
         assert!(emitted.cargo_toml.contains("opt-level = 3"));
         assert!(emitted.cargo_toml.contains("lto = \"fat\""));
         assert!(emitted.cargo_toml.contains("codegen-units = 1"));
-        assert!(emitted.cargo_toml.contains("panic = \"abort\""));
+        assert!(emitted.cargo_toml.contains("panic = \"unwind\""));
         assert!(emitted.cargo_toml.contains("strip = \"symbols\""));
     }
 

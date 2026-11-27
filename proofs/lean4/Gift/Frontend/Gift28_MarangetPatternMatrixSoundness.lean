@@ -1607,12 +1607,3 @@ end Gift28
 
 /-! ### Part 8: Axiom Verification (`#print axioms`) -/
 
-#print axioms Gift28.useful_false_sound
-#print axioms Gift28.useful_true_complete
-#print axioms Gift28.maranget_exhaustiveness_sound
-#print axioms Gift28.maranget_exhaustiveness_complete
-#print axioms Gift28.redundant_arm_never_reached
-#print axioms Gift28.maranget_redundancy_never_reached
-#print axioms Gift28.compileC_equiv
-#print axioms Gift28.dtree_compilation_equiv
-#print axioms Gift28.dtree_exhaustive_never_fails

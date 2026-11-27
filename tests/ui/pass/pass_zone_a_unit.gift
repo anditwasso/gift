@@ -1,0 +1,9 @@
+//~ PASS
+unit Counter {
+    value: Int
+    always value >= 0
+
+    fn inc(delta: Int) -> Int {
+        when delta > 0 { value + delta } else { value }
+    }
+}

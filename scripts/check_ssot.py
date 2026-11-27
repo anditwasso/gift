@@ -49,13 +49,16 @@ THEORY_OWNER_REL = "docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md"
 FINAL_SPEC_H2 = "## 知识图谱关联边"
 
 REQUIRED_AGENT_SKILLS: Tuple[str, ...] = (
-    "gift-compiler-dev",
-    "gift-lean-proofs",
-    "gift-spec-ssot",
-    "gift-release-hygiene",
-    "gift-language-author",
-    "gift-info-architecture-ssot",
-    "gift-master-rulebook",
+    "gift-author",
+        "gift-compiler-tcb",
+        "gift-formal-proofs",
+        "gift-polyglot-migration",
+        "gift-ssot-docs",
+        "gift-release-audit",
+    
+    
+    
+    
 )
 
 RE_STALE_CRATE_COUNT = re.compile(r"\b12-?[Cc]rate")

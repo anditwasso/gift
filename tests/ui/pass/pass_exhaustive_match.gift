@@ -1,0 +1,10 @@
+//~ PASS
+type Mode { Idle, Active, Halted }
+
+fn mode_code(m: Mode) -> Int {
+    match m {
+        Mode.Idle => 0
+        Mode.Active => 1
+        Mode.Halted => 2
+    }
+}

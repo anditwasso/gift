@@ -1,0 +1,5 @@
+.vscode/**
+.gitignore
+**/*.map
+**/*.test.js
+node_modules/**

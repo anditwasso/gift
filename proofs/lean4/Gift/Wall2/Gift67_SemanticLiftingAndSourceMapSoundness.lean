@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MPL-2.0
+-- Scope Note (Honest Boundary): Abstract bisimulation, sourcemap, and shadow-oracle specification lemmas; concrete Rust lifter/oracle implementations are audited separately.
 -- @spec(SPEC-M4)
 -- @spec(SPEC-M5)
 -- @spec(SPEC-M7)

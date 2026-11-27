@@ -133,12 +133,5 @@ theorem bumpArena_reset_invalidates_old {cap : Nat} (a : BumpArena cap) (h : Bum
 theorem bumpArena_never_exceeds_cap {cap : Nat} (a : BumpArena cap) : a.used ≤ cap :=
   a.bounded
 
-#print axioms doubleBuf_writeScratch_preserves_active
-#print axioms coreM0Step_success_publishes_next
-#print axioms coreM0Step_failure_preserves_active
-#print axioms bumpArena_alloc_valid
-#print axioms bumpArena_alloc_disjoint
-#print axioms bumpArena_reset_invalidates_old
-#print axioms bumpArena_never_exceeds_cap
 
 end Gift36

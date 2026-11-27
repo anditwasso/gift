@@ -727,17 +727,5 @@ example : unify 10 .tInt .tBool = none := rfl
 -- Section 8: Axiom Verification Audit
 -- ============================================================================
 
-#print axioms applySubst_id
-#print axioms applySubst_comp
-#print axioms occurs_check_unsat
-#print axioms occurs_check_unsat_symm
-#print axioms unify_sound
-#print axioms unify_mgu
-#print axioms unify_occurs_none
-#print axioms mgu_unique_up_to_instantiation
-#print axioms unifyConstraints_sound
-#print axioms unifyConstraints_mgu
-#print axioms hasType_subst
-#print axioms bidir_app_unify_sound
 
 end Gift32

@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MPL-2.0
+-- Scope Note (Honest Boundary): Conjunction summary of axiomatized 16-cell and Pareto model theorems across Gift59-Gift63.
 -- @spec(SPEC-M8)
 -- @discipline(FormalVerificationAndLogic)
 -- @axis(VerificationAndTCB)

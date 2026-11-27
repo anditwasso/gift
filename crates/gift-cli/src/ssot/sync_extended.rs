@@ -51,7 +51,7 @@ pub struct SsotSyncConfig {
     pub mode: SyncMode,
     pub min_lean_modules: usize,
     pub llms_token_budget: usize,
-    /// 允许跳过 `@spec` 门禁的冻结兼容 crate 目录名（例如 `gift-author-kernel`）
+    /// 允许跳过 `@spec` 门禁的冻结兼容 crate 目录名（例如 `gift-kernel-checker`）
     pub frozen_crates: BTreeSet<String>,
 }
 

@@ -512,17 +512,6 @@ end Gift42.CapTheoremAndBft3fPlus1Law5
     SECTION 6: KERNEL AXIOM AUDIT
     ============================================================================ -/
 
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.partition_nodeB_state_invariant
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.partition_indistinguishability
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.cap_theorem_impossibility
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.cpProtocol_linearizable
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.apProtocol_available
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.bft_quorum_intersection_size
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.bft_quorum_honest_intersection
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.bft_safety_no_conflicting_commits
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.bft_safety_not_both_conflicting
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.bft_liveness_honest_quorum_exists
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.bft_3f_tightness_counterexample
 
 
 /-! ============================================================================
@@ -838,7 +827,3 @@ theorem flp_async_consensus_impossible {N : Nat} (P : AsyncProtocol N)
 
 end Gift42.CapTheoremAndBft3fPlus1Law5
 
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.flp_uniform_init_univalent
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.flp_bivalent_step_exists
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.flp_bivalent_reachN_exists
-#print axioms Gift42.CapTheoremAndBft3fPlus1Law5.flp_async_consensus_impossible

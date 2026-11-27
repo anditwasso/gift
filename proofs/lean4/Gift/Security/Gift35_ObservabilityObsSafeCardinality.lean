@@ -148,10 +148,5 @@ theorem bounded_metric_cardinality_sound (dims : List Nat) (maxBudget : Nat)
     encodeLabel dims vals < maxBudget :=
   Nat.lt_of_lt_of_le (encodeLabel_lt_bound dims vals hv) hbudget
 
-#print axioms obsSafe_noninterference
-#print axioms obsSafe_secret_always_redacted
-#print axioms encodeLabel_lt_bound
-#print axioms encodeLabel_injective
-#print axioms bounded_metric_cardinality_sound
 
 end Gift35

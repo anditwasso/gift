@@ -960,23 +960,3 @@ end Gift17
 AXIOM AUDIT (Pure Lean 4 Core — Zero `sorry`, Zero Custom Axioms)
 ============================================================================ -/
 
-#print axioms Gift17.nursery_zero_orphan_tasks
-#print axioms Gift17.cancel_releases_all_resources
-#print axioms Gift17.cancelNursery_zero_orphan_tasks
-#print axioms Gift17.joinAll_releases_all_resources
-#print axioms Gift17.nurseryTree_joinTree_zero_orphans
-#print axioms Gift17.nurseryTree_cancelTree_releases_all
-#print axioms Gift17.cancelNursery_resource_count_conservation
-#print axioms Gift17.cancelNursery_every_held_released
-#print axioms Gift17.disjoint_cancel_no_double_release
-#print axioms Gift17.race_cancels_losers
-#print axioms Gift17.race_winner_completed
-#print axioms Gift17.race_zero_orphan_tasks
-#print axioms Gift17.race_releases_all_resources
-#print axioms Gift17.dst_seed_determinism
-#print axioms Gift17.dst_seed_determinism_fields
-#print axioms Gift17.vtime_monotone
-#print axioms Gift17.vtime_trace_monotone
-#print axioms Gift17.seqNo_monotone
-#print axioms Gift17.dst_completion_beats_timer
-#print axioms Gift17.dst_cancel_highest_priority

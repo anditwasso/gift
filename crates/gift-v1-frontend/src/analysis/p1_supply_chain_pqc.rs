@@ -1427,8 +1427,13 @@ impl CryptoAgileEnvelope {
     }
 
     /// Decode and verify a `GFTAGL01` binary wire frame.
+    pub const MAX_ENVELOPE_BYTES: usize = 16 * 1024 * 1024;
+
     pub fn decode_wire(bytes: &[u8]) -> Result<Self, CryptoAgilityError> {
         // Minimum frame: 8 (magic) + 2+2+2+8 (header) + 2+2+2+4+4 (lengths) + 32 (tag) = 68 bytes.
+        if bytes.len() > Self::MAX_ENVELOPE_BYTES {
+            return Err(PqcError::TruncatedFrame);
+        }
         if bytes.len() < 68 {
             return Err(CryptoAgilityError::TruncatedFrame);
         }

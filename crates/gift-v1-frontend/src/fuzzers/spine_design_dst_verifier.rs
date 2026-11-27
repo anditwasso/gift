@@ -1403,7 +1403,7 @@ fn run_spine_design_dst(design: &SpineParsedDesign, cfg: &DstConfig) -> TestCase
         }
 
         for step in 0..cfg.steps_per_seed {
-            let tx_idx = (prng.next_u64() as usize) % design.transitions.len();
+            let tx_idx = (prng.next_u64() % (design.transitions.len() as u64)) as usize;
             let tx = &design.transitions[tx_idx];
 
             let mut args = BTreeMap::new();

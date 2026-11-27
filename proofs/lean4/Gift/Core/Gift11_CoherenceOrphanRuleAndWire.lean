@@ -772,13 +772,3 @@ end Gift11
 -- AXIOM AUDIT FOR ALL MAJOR THEOREMS
 -- ============================================================================
 
-#print axioms Gift11.orphan_rule_global_coherence
-#print axioms Gift11.global_impl_uniqueness
-#print axioms Gift11.ordered_covered_type_coherence
-#print axioms Gift11.gfcbor1_roundtrip
-#print axioms Gift11.gfcbor1_injective
-#print axioms Gift11.gfcbor1_prefix_free
-#print axioms Gift11.tombstone_non_reuse
-#print axioms Gift11.schema_retire_preserves_wellformed
-#print axioms Gift11.schema_tombstone_disjoint_preserved
-#print axioms Gift11.schema_forward_compat_decode

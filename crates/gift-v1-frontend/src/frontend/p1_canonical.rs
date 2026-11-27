@@ -2,7 +2,6 @@
 // @spec(SPEC-M1)
 // @adr(ADR-072, ADR-073)
 #![forbid(unsafe_code)]
-#![allow(unused)]
 
 //! Canonical Gift P-1 Frontend Facade (22-keyword zero-overload, ADR-072 / ADR-073).
 //!

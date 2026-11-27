@@ -1,0 +1,8 @@
+//~ PASS
+port Clock {
+    fn now_ms() -> Int
+}
+
+fn read_tick(clk: Clock) -> Int {
+    clk.now_ms()
+}

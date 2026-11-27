@@ -523,21 +523,3 @@ end Gift.Parametricity
 ## 6. Machine-Checked Axiom Audit
 -/
 
-#print axioms Gift.Parametricity.free_theorem_id
-#print axioms Gift.Parametricity.free_theorem_bool_choice
-#print axioms Gift.Parametricity.free_theorem_bool_uniform
-#print axioms Gift.Parametricity.free_theorem_list_map_comm
-#print axioms Gift.Parametricity.free_theorem_list_subset
-#print axioms Gift.Parametricity.free_theorem_list_pred_preserved
-#print axioms Gift.Parametricity.free_theorem_list_empty_preserved
-#print axioms Gift.Parametricity.free_theorem_list_length_map_inv
-#print axioms Gift.Parametricity.free_theorem_list_singleton_elems
-#print axioms Gift.Parametricity.free_theorem_list_binop_map_comm
-#print axioms Gift.Parametricity.free_theorem_list_binop_subset
-#print axioms Gift.Parametricity.free_theorem_option_map_comm
-#print axioms Gift.Parametricity.free_theorem_option_none_preserved
-#print axioms Gift.Parametricity.free_theorem_option_subset
-#print axioms Gift.Parametricity.free_theorem_church_list_fusion
-#print axioms Gift.Parametricity.representation_independence_zero_escape
-#print axioms Gift.Parametricity.reverse_map_comm_free
-#print axioms Gift.Parametricity.reverse_subset_free

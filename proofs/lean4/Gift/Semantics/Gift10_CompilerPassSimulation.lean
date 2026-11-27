@@ -754,13 +754,3 @@ end GiftCompilerSim
 
 /-! ## Part 8: Axiom Audit (`#print axioms`) -/
 
-#print axioms GiftCompilerSim.forwardSim_refl
-#print axioms GiftCompilerSim.forwardSim_comp
-#print axioms GiftCompilerSim.forwardSim_pipeline_8
-#print axioms GiftCompilerSim.forwardSim_preserves_star
-#print axioms GiftCompilerSim.forwardSim_preserves_terminates
-#print axioms GiftCompilerSim.forwardSim_implies_backward_final
-#print axioms GiftCompilerSim.toAnf_sound
-#print axioms GiftCompilerSim.dce_sound
-#print axioms GiftCompilerSim.anf_dce_pipeline_forwardSim
-#print axioms GiftCompilerSim.anf_dce_pipeline_backward_sound

@@ -1418,7 +1418,6 @@ impl PubGrubResolver {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn record_conflict_clause(
     learned_clauses: &mut Vec<ConflictClause>,
     clause_index_by_id: &mut BTreeMap<usize, usize>,

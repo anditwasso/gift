@@ -529,25 +529,3 @@ end Gift39
 
 /-! ## 7. Axiom Verification -/
 
-#print axioms Gift39.sepConj_comm
-#print axioms Gift39.sepConj_assoc
-#print axioms Gift39.sepConj_emp_left
-#print axioms Gift39.sepConj_emp_right
-#print axioms Gift39.wand_adjunction
-#print axioms Gift39.wand_modus_ponens
-#print axioms Gift39.ptsTo_disjoint
-#print axioms Gift39.ptsTo_disjoint_neq
-#print axioms Gift39.isLocal_skip
-#print axioms Gift39.isLocal_write
-#print axioms Gift39.isLocal_free
-#print axioms Gift39.isLocal_seq
-#print axioms Gift39.alloc_not_local
-#print axioms Gift39.frame_rule_sound
-#print axioms Gift39.write_rule_sound
-#print axioms Gift39.free_rule_sound
-#print axioms Gift39.alloc_rule_sound
-#print axioms Gift39.alloc_frame_fresh_sound
-#print axioms Gift39.skip_rule_sound
-#print axioms Gift39.seq_rule_sound
-#print axioms Gift39.conseq_rule_sound
-#print axioms Gift39.write_framed_example

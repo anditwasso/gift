@@ -618,22 +618,5 @@ theorem diamond_not_dom_then_merge : ¬ Dom diamondCFG .thenBB .mergeBB := by
 
 /-! ## Section 7: Axiom Audit (`#print axioms`) -/
 
-#print axioms dom_refl
-#print axioms dom_trans
-#print axioms dom_entry
-#print axioms dom_antisym
-#print axioms sdom_irrefl
-#print axioms sdom_asymm
-#print axioms sdom_trans
-#print axioms dom_tree_total
-#print axioms ssa_def_before_use
-#print axioms ssa_strict_def_before_use
-#print axioms register_coloring_no_clobber
-#print axioms register_coloring_live_distinct
-#print axioms register_write_preserves_live_var
-#print axioms coalesce_preserves_valid_coloring
-#print axioms kempe_simplification_extend
-#print axioms diamond_dom_entry_merge
-#print axioms diamond_not_dom_then_merge
 
 end Gift45

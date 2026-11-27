@@ -1,7 +1,8 @@
-// 负例：v1.0 用 `effect` + 纯度检查拦截未声明的外部动作；v2.4 没有 effect 系统，
-// 该义务由「外部动作必须经 `port` 声明」承接 —— 调用未声明的 `write_log` 必须被拒绝
-// （E-LOW-UNKNOWN-CALLEE）。
-decide main() -> Int {
-    //~ ERROR E-LOW-UNKNOWN-CALLEE
-    write_log(42)
+//~ ERROR E-EFF-UNDECLARED
+port AuditLog {
+    fn record(msg: Text) -> Bool
+}
+
+fn pure_fn(log: AuditLog) -> Bool {
+    log.record("event")
 }

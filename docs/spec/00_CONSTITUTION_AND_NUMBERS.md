@@ -26,7 +26,7 @@ canonical_owner: docs/spec/00_CONSTITUTION_AND_NUMBERS.md
   3. **2 个循环作用域控制词（Loop-Domain Keywords）**：`break`、`continue`（类型为 `Never` $\bot$，仅限有界 `for` 循环体内）。
 - **P-1 严格零重载分工与 9 项冗余关键字永久清零**：
   - `type` 独占数据结构（积类型记录、和类型 ADT 与有状态领域实体）；`unit` 严格限定编译期可消去的物理量纲（$\mathbb{Z}^k$）与 ISO-4217 货币单位；`fn` 独占顶层函数、实体方法与 `port` 操作签名；`decide("reason")` 严格限定表达式级未决类型化空洞（`DecideHole`），彻底消除历史方案中 `unit`/`decide` 一词多义的认知与解析重载；
-  - 永久保持 **零 `pub` / `let` / `var` / `if` / `while` / `decreases` / `with_lease` / `return` / `as`**（模块私有由前导 `_` 表达，不可变绑定与状态跃迁由 `=`/`bind` 与严格 `LValue` 限定的 `<-`/`+=`/`-=` 表达，条件由 `when`/`else` 与 `check ... else` 表达，有界循环由 `for pat in xs` 与 `for cond by rank` 表达，线性租约由库级 `std.lease.with_lease` 表达，早退由后缀 `?` 与 `Never` $\bot$ 表达，模块导入与类型转换拒绝通配与隐式 `as`）。
+  - 永久保持 **零 `pub` / `let` / `var` / `if` / `while` / `decreases` / `with_lease` / `return` / `as`**（模块私有由前导 `_` 表达，不可变绑定与状态跃迁由 `=`/`bind` 与严格 `LValue` 限定的 `<-`/`+=`/`-=` 表达，条件由 `when`/`else` 与 `check ... else` 表达，有界循环由 `for pat in xs` 与 `for cond by rank` 表达，线性租约由库级 `std.sync.with_lease` 表达，早退由后缀 `?` 与 `Never` $\bot$ 表达，模块导入与类型转换拒绝通配与隐式 `as`）。
 - **保留全部 8 项 Class A LL(1) 与健全性修复**：标识符限定为纯 ASCII（`UpperIdent`、`LowerIdent` 以及模块私有前导下划线 `_UpperIdent`、`_LowerIdent`）；Zone A/B 严格禁绝原始二进制浮点字面量，统一使用精确十进制 `DecLit`、`SciLit` 及进制整数（`HexLit`、`BinLit`、`OctLit`），时长字面量 `DurationLit` 固定采用 `ns|us|ms|s|min|h`（以 `min` 规避与 SI 米制 `m` 的冲突）；词法层物理移除 `;`、`/*` 与 `@` 记号，采用唯一 `{ ... }` 块定界、`Type(..base, f: v)` 记录更新、纯值方法配严格 `LValue` 限定的 `<-`/`+=`/`-=` 状态跃迁，以及 0 冲突闭合 LL(1) 产生式。
 - **8 轴第一性原理全局目标向量（`O1`–`O8`）**：全系统以 `O1` 零非必要控制税、`O2` 最小描述长度（MDL）、`O3` 无歧义流式 LL(1) 解析、`O4` 可判定边界健全性、`O5` 分布式与故障完备性、`O6` 极小 Wall 2 TCB、`O7` 确定性原生执行与有界足迹、`O8` 三区隔离与零漂移演化构成完整全局优化目标空间（详见 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §3）。
 - **后端吸收复杂度**：语法设计坚持结构正交与可判定性，将类型推导、Perceus 原地复用与形式化证明负担下沉至编译器与求解器后端，禁止引入平行方言或绕过 `SPEC-M1..M3` 形成第二套用户规范。
@@ -67,7 +67,7 @@ M0 抽象机在架构上遵循“控制结构封闭、领域内容开放”的�
   4. **Layer 3 · 只读派生工程视图层**：`docs/generated/views/` 与 `docs/generated/contracts/` 下的 ISO/IEC/IEEE 42010 SVG/DOT/MMD 视图，可随时销毁重建，严禁被上层反向依赖。
 - **四阶段闭环研发管线（4-Stage Closed-Loop Development Pipeline）**：
   1. **Stage 1 · 规范与机器契约冻结**：于 Layer 0/1 冻结 P-1 零重载 22 关键字词表、0 冲突 LL(1) 文法与架构裁决，通过 `scripts/check_ll1_grammar.py` 与 `scripts/check_ssot.py` 静态校验单一真源与链接完备性；
-  2. **Stage 2 · 形式化证明与全称帕累托闭环**：于 `proofs/lean4/`（`Gift01`–`Gift67`，共 67 模块 / 1,824 条定理）机械化证明 16 格矩阵、无限空间全称不可能性下界与 Rust-0/优化器/LSP/语义提升健全性定理（`0 sorry / 0 custom axiom`），经 `scripts/check_pareto_16cell.py` 与 `lake build` 锁闭数学真值；
+  2. **Stage 2 · 形式化证明与全称帕累托闭环**：于 `proofs/lean4/`（`Gift01`–`Gift67`，共 68 模块 / 1,824 条定理）机械化证明 16 格矩阵、无限空间全称不可能性下界与 Rust-0/优化器/LSP/语义提升健全性定理（`0 sorry / 0 custom axiom`），经 `scripts/check_pareto_16cell.py` 与 `lake build` 锁闭数学真值；
   3. **Stage 3 · 编译器前端、双墙核验与自举试炼实现**：于 Rust 2024 工作区（`crates/`）同步实现词法/无损 CST、两相语义证明、单主干降级与独立极小 TCB Wall 2（`crates/gift-verifier/`），并以 `tests/conformance/crucible/` 自举基准与全工作区测试验真；
   4. **Stage 4 · 自动投影、实测快照与零漂移闭环同步**：由 `giftc docs-sync` 依据 `blake3` 摘要刷新 Layer 2 实测快照 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)、[`MASTER_STATUS_TABLE.md`](../MASTER_STATUS_TABLE.md) 与 Layer 3 只读视图；任何实测漂移或自举反例确定性回流至 Stage 1，形成严格闭环。
 
@@ -86,7 +86,7 @@ M0 抽象机在架构上遵循“控制结构封闭、领域内容开放”的�
 
 ## 2. 4 跳 × 4 公理封闭证明总纲（索引）
 
-Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心公理”的二维正交结构进行组织，构成 16 格核心封闭证明矩阵，并结合 4 项跨层边界证明义务，共同组成 `G-01` 至 `G-20` 共 20 项证明目标，底层由 `T-01` 至 `T-30` 共 30 项形式化理论支撑，并由 Lean 4 形式化证明库（`Gift01`–`Gift67`，共 67 模块 / 1,824 条定理，0 `sorry`）承载机械化校验。
+Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心公理”的二维正交结构进行组织，构成 16 格核心封闭证明矩阵，并结合 4 项跨层边界证明义务，共同组成 `G-01` 至 `G-20` 共 20 项证明目标，底层由 `T-01` 至 `T-30` 共 30 项形式化理论支撑，并由 Lean 4 形式化证明库（`Gift01`–`Gift67`，共 68 模块 / 1,824 条定理，0 `sorry`）承载机械化校验。
 
 - **单一规范真源声明**：本文档仅保留上述总纲级索引，不重复列举 16 格矩阵明细或 `G-01`..`G-20` 逐项定理状态。完整的 16 格封闭矩阵、`G-01`..`G-20` 证明目标台账、`T-01`..`T-30` 理论索引及 6 大 CS 学科 × 7 条正交性质轴规范定义唯一归属并维护于 [`PROOF_MATRIX_16CELL_AND_30_THEORIES.md`](./PROOF_MATRIX_16CELL_AND_30_THEORIES.md)；实测定理数与工作区统计唯一归属 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md)。
 - **无限空间全称不可能性下界与 16 单元闭环锚点（`Gift59`–`Gift67` + `Gift41`/`Gift42`）**：在 `Gift01`–`Gift58` 基线之上，`Gift59`–`Gift64` 构成 16 单元全链与帕累托最优证明族（主定理 `grand_16cell_full_chain_and_pareto_master`），`Gift65`–`Gift67` 进一步闭合 Rust-0 运行速度帕累托前沿、优化器/DMA/LSP/单调 ABI 健全性及语义提升/SourceMap/SMT 反例翻译健全性。依据 [`ADR-072`](../adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md) §4，严格区分有限枚举上的比较性非支配检验与无限可行空间全称量化不可能性下界定理（$\forall L : \text{UniversalDesign},\ \text{Feasible}(L) \to \neg\,\text{StrictlyDominates}_{O_1..O_8}(L, \text{Gift})$），将四跳前沿分别锚定于 LL(1)/正交基/MDL 与 P-1 零重载 22 关键字拐点下界（`Gift60`）、停机/Rice 不可判定边界（`Gift61` + `Gift41`）、CAP/FLP/BFT $3f+1$ 下界（`Gift62` + `Gift42`）与独立复验最小 TCB 下界（`Gift63`），并显式尊重 $\mathcal{T}_{11}$ 人机可用性经验边界。
@@ -105,7 +105,7 @@ Gift 的端到端形式化完备性采用“4 跳编译流水线 × 4 项核心�
 | N-08 | 标准库分层模块数量 | `7` 核心 + `23` 扩展 | v1.0 核心 7 模块（`std.core`..`std.time`）+ v1.1+/Zone-C 23 扩展模块，真源见 [`stdlib.sig`](./ref/stdlib.sig) |
 | N-09 | Wasm 客户端体积预算 | `< 16 KiB` | 面向客户端边界的 Wasm 产物硬性体积预算（详见 [`M6_UI_CLIENT_BOUNDARY_PASS5.md`](./M6_UI_CLIENT_BOUNDARY_PASS5.md)） |
 | N-10 | 活跃 Rust 2024 Crates 数量 | `11`（实时见快照） | 当前活跃工作区 crate 成员以根目录 [`Cargo.toml`](../../Cargo.toml) 为 Layer 0 真源，动态统计投影见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) |
-| N-11 | Lean 4 形式化证明模块数 | `67`（`1,794` 条定理，`0 sorry`；实时见快照） | `Gift01`–`Gift67` 完整形式化证明叶模块库（含 `Gift65` Rust-0 速度帕累托、`Gift66` 优化器与 LSP 健全性、`Gift67` 语义提升与 SourceMap 健全性），纳入 [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean) 统一校验（`0 sorry / 0 custom axiom` 门禁），实时统计见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) |
+| N-11 | Lean 4 形式化证明模块数 | `67`（`1,824` 条定理，`0 sorry`；实时见快照） | `Gift01`–`Gift67` 完整形式化证明叶模块库（含 `Gift65` Rust-0 速度帕累托、`Gift66` 优化器与 LSP 健全性、`Gift67` 语义提升与 SourceMap 健全性），纳入 [`proofs/lean4/Gift.lean`](../../proofs/lean4/Gift.lean) 统一校验（`0 sorry / 0 custom axiom` 门禁），实时统计见 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) |
 | N-12 | 全局目标向量、四层 SSOT 与四阶段闭环管线 | `8` 轴 `O1..O8` / `4` 层 SSOT / `4` 阶段闭环 | 锚定选择性控制与三区边界的 8 轴目标向量及无限空间全称不可能性下界框架（`Gift59`–`Gift67` + `Gift41`/`Gift42`，主定理 `grand_16cell_full_chain_and_pareto_master`）；正交 4 层 SSOT 链接 [`SSOT_METRICS_SNAPSHOT.md`](../generated/SSOT_METRICS_SNAPSHOT.md) 与 [`docs/adr/superseded/`](../adr/superseded/) |
 
 ## 知识图谱关联边

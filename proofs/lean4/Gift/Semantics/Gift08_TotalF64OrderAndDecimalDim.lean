@@ -563,25 +563,3 @@ Axiom Audit (`#print axioms`)
 ===============================================================================
 -/
 
-#print axioms Gift08.canonicalize_idempotent
-#print axioms Gift08.fromTotalOrderKey_totalOrderKey
-#print axioms Gift08.totalOrderKey_injective
-#print axioms Gift08.TotalF64.neg_zero_eq_pos_zero
-#print axioms Gift08.TotalF64.nan_unique
-#print axioms Gift08.totalF64_le_refl
-#print axioms Gift08.totalF64_le_antisymm
-#print axioms Gift08.totalF64_le_trans
-#print axioms Gift08.totalF64_le_total
-#print axioms Gift08.totalF64_eq_ord_hash_coherent
-#print axioms Gift08.decimal_add_comm
-#print axioms Gift08.decimal_add_assoc
-#print axioms Gift08.decimal_transfer_conservation
-#print axioms Gift08.decimal_multi_entry_ledger_conservation
-#print axioms Gift08.dim_mul_assoc
-#print axioms Gift08.dim_mul_comm
-#print axioms Gift08.dim_mul_one
-#print axioms Gift08.dim_one_mul
-#print axioms Gift08.dim_mul_inv
-#print axioms Gift08.dim_inv_mul
-#print axioms Gift08.dim_div_mul_cancel
-#print axioms Gift08.dim_abelian_group

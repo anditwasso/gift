@@ -1288,34 +1288,11 @@ end Gift15_FourTracksUnifiedPillar
 -- ============================================================================
 
 -- Pillar I: Verification Limit
-#print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.untrusted_prover_immunity
-#print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.portfolio_untrusted_immunity
-#print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.proven_implies_valid
-#print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.strict_mode_never_runtime_guarded
-#print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.strict_accepted_implies_valid
-#print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.dev_unverified_marked_runtime_guarded
-#print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.strict_module_all_valid
-#print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.gradual_mode_end_to_end_safety
-#print axioms Gift15_FourTracksUnifiedPillar.TrackA_VerificationLimit.arithCheck_sound
 
 -- Pillar II: Certified Compilation & 3-Way DDC
-#print axioms Gift15_FourTracksUnifiedPillar.TrackB_CertifiedCompilationDDC.ddc_soundness
-#print axioms Gift15_FourTracksUnifiedPillar.TrackB_CertifiedCompilationDDC.ddc_no_silent_miscompilation
-#print axioms Gift15_FourTracksUnifiedPillar.TrackB_CertifiedCompilationDDC.ddc_detects_single_backend_bug
-#print axioms Gift15_FourTracksUnifiedPillar.TrackB_CertifiedCompilationDDC.ddc_completeness_all_faithful
-#print axioms Gift15_FourTracksUnifiedPillar.TrackB_CertifiedCompilationDDC.ddc_majority_soundness
-#print axioms Gift15_FourTracksUnifiedPillar.TrackB_CertifiedCompilationDDC.pass_composition_faithful
 
 -- Pillar III: Zero-Cost Memory Safety Erasure
-#print axioms Gift15_FourTracksUnifiedPillar.TrackC_ZeroCostMemorySafetyErasure.safe_prog_checked_eq_erased
-#print axioms Gift15_FourTracksUnifiedPillar.TrackC_ZeroCostMemorySafetyErasure.zero_cost_erasure_equivalence
-#print axioms Gift15_FourTracksUnifiedPillar.TrackC_ZeroCostMemorySafetyErasure.erased_zero_runtime_checks
 
 -- Pillar IV: Zero-Cost Algebraic Effect Evidence-Passing Specialization
-#print axioms Gift15_FourTracksUnifiedPillar.TrackD_ZeroCostEffectEvidencePassing.evidence_passing_equivalence
-#print axioms Gift15_FourTracksUnifiedPillar.TrackD_ZeroCostEffectEvidencePassing.monomorphize_eq_static_evidence
-#print axioms Gift15_FourTracksUnifiedPillar.TrackD_ZeroCostEffectEvidencePassing.monomorphize_zero_dispatch_equivalence
-#print axioms Gift15_FourTracksUnifiedPillar.TrackD_ZeroCostEffectEvidencePassing.monomorphize_zero_dynamic_dispatch
 
 -- Unified Pillar
-#print axioms Gift15_FourTracksUnifiedPillar.UnifiedPillar.gift_four_tracks_unified_pillar

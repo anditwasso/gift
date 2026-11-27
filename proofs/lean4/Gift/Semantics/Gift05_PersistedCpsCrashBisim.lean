@@ -539,13 +539,3 @@ theorem saga_indexed_compensation_restores_state {α : Type u}
 
 /-! ## Section 6: Axiom Verification (`#print axioms`) -/
 
-#print axioms recover_after_crash_exact
-#print axioms idempotent_replay
-#print axioms idempotent_replay_after_commit
-#print axioms idempotent_replay_after_crash_recover
-#print axioms weak_bisim_forward
-#print axioms weak_bisim_backward
-#print axioms crash_recovery_bisimulation
-#print axioms outbox_atomic_invariant
-#print axioms saga_compensation_restores_state
-#print axioms saga_indexed_compensation_restores_state

@@ -525,7 +525,7 @@ function fromLspCodeActions(result) {
 
 /**
  * Resolve the configured `giftc` executable path.
- * Supports `gift.lsp.path` (primary) and `gift.lsp.serverPath` (legacy alias).
+ * Supports `gift.lsp.path` (primary) and `gift.lsp.path` (legacy alias).
  */
 function resolveServerConfig() {
   const config = vscode.workspace.getConfiguration("gift");
@@ -1353,7 +1353,7 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration(async (event) => {
       if (
         event.affectsConfiguration("gift.lsp.path") ||
-        event.affectsConfiguration("gift.lsp.serverPath") ||
+        event.affectsConfiguration("gift.lsp.path") ||
         event.affectsConfiguration("gift.lsp.serverArgs") ||
         event.affectsConfiguration("gift.lsp.enabled") ||
         event.affectsConfiguration("gift.lsp.trace.server")

@@ -503,19 +503,3 @@ end Gift26
 
 /-! ## Section 8: Kernel Axiom Verification -/
 
-#print axioms Gift26.decreases_guarantees_eventually_bounded
-#print axioms Gift26.decreases_guarantees_eventually
-#print axioms Gift26.wf_decreases_guarantees_eventually
-#print axioms Gift26.leadsTo_refl
-#print axioms Gift26.leadsTo_trans
-#print axioms Gift26.leadsTo_disj
-#print axioms Gift26.leadsTo_lattice
-#print axioms Gift26.strongFair_implies_weakFair
-#print axioms Gift26.wf1_liveness_rule
-#print axioms Gift26.sf1_liveness_rule
-#print axioms Gift26.safety_plus_liveness_persistence
-#print axioms Gift26.decreases_plus_absorbing_persistence
-#print axioms Gift26.leadsTo_plus_absorbing_persistence
-#print axioms Gift26.Examples.countdown_terminates_and_persists
-#print axioms Gift26.Examples.outbox_wf_leadsTo_delivered
-#print axioms Gift26.Examples.outbox_eventually_always_delivered

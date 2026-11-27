@@ -1062,29 +1062,3 @@ end GiftWall2Gfc1
 
 /-! ## 8. Axiom Audit (`#print axioms`) -/
 
-#print axioms GiftWall2Gfc1.model_consistent
-#print axioms GiftWall2Gfc1.rule_refl_sound
-#print axioms GiftWall2Gfc1.rule_symm_sound
-#print axioms GiftWall2Gfc1.rule_trans_sound
-#print axioms GiftWall2Gfc1.rule_cong1_sound
-#print axioms GiftWall2Gfc1.rule_adtDisjoint_sound
-#print axioms GiftWall2Gfc1.rule_mapSelectSame_sound
-#print axioms GiftWall2Gfc1.rule_mapSelectDiff_sound
-#print axioms GiftWall2Gfc1.rule_farkasAdd_sound
-#print axioms GiftWall2Gfc1.rule_farkasBot_sound
-#print axioms GiftWall2Gfc1.rule_farkasZeroBot_sound
-#print axioms GiftWall2Gfc1.rule_leSubst_sound
-#print axioms GiftWall2Gfc1.rule_resolution_sound
-#print axioms GiftWall2Gfc1.rule_contradiction_sound
-#print axioms GiftWall2Gfc1.rule_eqNeqContra_sound
-#print axioms GiftWall2Gfc1.verifyStep_sound
-#print axioms GiftWall2Gfc1.verifyProof_sound
-#print axioms GiftWall2Gfc1.verifyProof_unsat_sound
-#print axioms GiftWall2Gfc1.verifyStepsCount_le_length
-#print axioms GiftWall2Gfc1.verifyProof_linear_steps
-#print axioms GiftWall2Gfc1.cert1_verified
-#print axioms GiftWall2Gfc1.cert1_unsat
-#print axioms GiftWall2Gfc1.cert2_verified
-#print axioms GiftWall2Gfc1.cert2_unsat
-#print axioms GiftWall2Gfc1.cert3_verified
-#print axioms GiftWall2Gfc1.cert3_unsat

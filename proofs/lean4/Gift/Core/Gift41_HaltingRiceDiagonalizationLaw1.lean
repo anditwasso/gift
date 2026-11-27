@@ -446,15 +446,3 @@ end Gift41
 
 /-! ## Section 7: Axiom Audit (`#print axioms`) -/
 
-#print axioms Gift41.lawvere_fixed_point
-#print axioms Gift41.cantor_no_surjection
-#print axioms Gift41.cantor_prop_no_surjection
-#print axioms Gift41.cantor_nat_uncountable
-#print axioms Gift41.self_halting_undecidable
-#print axioms Gift41.halting_undecidable
-#print axioms Gift41.rice_theorem
-#print axioms Gift41.rice_theorem_extensional
-#print axioms Gift41.sound_verifier_not_complete
-#print axioms Gift41.sound_incomplete_corollary
-#print axioms Gift41.three_valued_verifier_must_return_unknown
-#print axioms Gift41.gift_fundamental_law_1

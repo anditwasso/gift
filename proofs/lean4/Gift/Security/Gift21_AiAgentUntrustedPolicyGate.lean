@@ -509,19 +509,5 @@ theorem ai_cegis_no_false_proofs
 
 /-! ## 8. Axiom Audit (`#print axioms`) -/
 
-#print axioms ai_zero_bypass_policy
-#print axioms ai_zero_bypass_under_prompt_injection
-#print axioms ai_hitl_mandatory_above_threshold
-#print axioms ai_hitl_rejects_missing_token
-#print axioms ai_hitl_rejects_unapproved_token
-#print axioms ai_hitl_rejects_token_replay
-#print axioms ai_tenant_isolation_rejects_foreign_tenant
-#print axioms ai_ledger_bounds_preserved
-#print axioms ai_ledger_conservation
-#print axioms ai_ledger_trace_bounds_preserved
-#print axioms ai_pipeline_end_to_end_safe
-#print axioms ai_cegis_zero_circular_trust
-#print axioms ai_cegis_loop_zero_circular_trust
-#print axioms ai_cegis_no_false_proofs
 
 end Gift.StdAi

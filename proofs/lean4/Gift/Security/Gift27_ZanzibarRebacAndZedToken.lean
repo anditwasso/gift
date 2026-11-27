@@ -373,14 +373,3 @@ end Gift27.Zanzibar
 -- Section 8: Kernel Axiom Audit (Must show only Lean core axioms or empty)
 -- ============================================================================
 
-#print axioms Gift27.Zanzibar.default_deny_empty_graph
-#print axioms Gift27.Zanzibar.rebac_monotone_grant
-#print axioms Gift27.Zanzibar.rebac_revoke_removes_direct
-#print axioms Gift27.Zanzibar.rebac_revoke_removes_direct_isolated_subject
-#print axioms Gift27.Zanzibar.rebac_revoke_subject_denies_all
-#print axioms Gift27.Zanzibar.zedtoken_prevents_new_enemy
-#print axioms Gift27.Zanzibar.new_enemy_scenario_always_denies
-#print axioms Gift27.Zanzibar.zedtoken_chain_prevents_new_enemy
-#print axioms Gift27.Zanzibar.monotone_store_preserves_perm
-#print axioms Gift27.Zanzibar.stale_read_allows_new_enemy_witness
-#print axioms Gift27.Zanzibar.example_multihop_inheritance

@@ -319,11 +319,5 @@ theorem compileExpr_sound (e : ArithExpr) (dst : Nat) (regs : RegFile) (fuel : N
       rw [hframe₂ r (Nat.lt_trans hr (Nat.lt_succ_self dst))]
       exact hframe₁ r hr
 
-#print axioms fuelCost_pos
-#print axioms vmStep_fuel_decreases
-#print axioms vmRun_terminates_within_fuel
-#print axioms vmStep_deterministic
-#print axioms vmRun_deterministic
-#print axioms compileExpr_sound
 
 end Gift23

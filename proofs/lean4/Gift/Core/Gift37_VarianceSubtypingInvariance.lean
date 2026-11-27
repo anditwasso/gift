@@ -1061,15 +1061,3 @@ end Gift37
 
 /-! ## 8. Axiom Audit (`#print axioms`) -/
 
-#print axioms Gift37.sub_refl
-#print axioms Gift37.sub_trans
-#print axioms Gift37.pair_covariant
-#print axioms Gift37.fn_contravariant_arg_covariant_ret
-#print axioms Gift37.ref_strictly_invariant
-#print axioms Gift37.ref_sub_iff
-#print axioms Gift37.sub_ref_posInt_int_false
-#print axioms Gift37.sub_ref_int_posInt_false
-#print axioms Gift37.bad_alias_rejected_by_sound_typing
-#print axioms Gift37.covariant_ref_unsound_counterexample
-#print axioms Gift37.subsumption_preserves_safety
-#print axioms Gift37.posInt_eval_positive
