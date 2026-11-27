@@ -1,0 +1,278 @@
+// Gift P-1 22-keyword Distributed Systems Showcase: Raft Consensus Core.
+// Demonstrates Raft leader election, strict term monotonicity, quorum majority
+// enforcement, and contiguous log-index safety using `always`, `keep`, `never`,
+// `port`, `check ... else`, exhaustive `match`, and bounded `for` loops.
+
+type NodeRole =
+  | Follower
+  | Candidate
+  | Leader
+
+type RaftError =
+  | InvalidClusterSize(size: Int)
+  | StaleTerm(local_term: Int, remote_term: Int)
+  | AlreadyVoted(voted_for: Int)
+  | NotCandidate(role: NodeRole)
+  | NotLeader(role: NodeRole)
+  | QuorumNotReached(votes: Int, required: Int)
+  | LogGapDetected(expected_prev: Int, received_prev: Int)
+  | LogTermMismatch(expected_term: Int, received_term: Int)
+  | CommitExceedsLog(commit_index: Int, last_log_index: Int)
+  | PeerTimeout(peer_id: Int)
+
+type VoteRequest(
+  term: Int,
+  candidate_id: Int,
+  last_log_index: Int,
+  last_log_term: Int,
+) {
+  always term >= 0
+  always candidate_id >= 0
+  always last_log_index >= 0
+  always last_log_term >= 0
+}
+
+type VoteReply(
+  term: Int,
+  vote_granted: Bool,
+) {
+  always term >= 0
+}
+
+type LogAppend(
+  term: Int,
+  entry_index: Int,
+  prev_log_index: Int,
+  prev_log_term: Int,
+  leader_commit: Int,
+) {
+  always term >= 0
+  always prev_log_index >= 0
+  always prev_log_term >= 0
+  always entry_index == prev_log_index + 1
+  always term >= prev_log_term
+  always leader_commit >= 0
+}
+
+port RaftNetwork {
+  fn request_vote(peer_id: Int, req: VoteRequest) -> Outcome<VoteReply, RaftError> within 25ms
+}
+
+fn quorum_threshold(cluster_size: Int) -> Int {
+  (cluster_size / 2) + 1
+}
+
+fn is_log_up_to_date(
+  local_last_term: Int,
+  local_last_index: Int,
+  cand_last_term: Int,
+  cand_last_index: Int,
+) -> Bool {
+  when cand_last_term > local_last_term {
+    true
+  } else when cand_last_term == local_last_term {
+    cand_last_index >= local_last_index
+  } else {
+    false
+  }
+}
+
+type RaftNode {
+  node_id: Int = 0
+  cluster_size: Int = 5
+  current_term: Int = 0
+  voted_for: Int = -1
+  votes_received: Int = 0
+  role: NodeRole = .Follower
+  last_log_index: Int = 0
+  last_log_term: Int = 0
+  commit_index: Int = 0
+  leader_id: Int = -1
+
+  always cluster_size >= 3 && (cluster_size % 2) == 1
+  always current_term >= 0 && last_log_index >= 0 && last_log_term >= 0
+  always commit_index >= 0 && commit_index <= last_log_index
+  always votes_received >= 0 && votes_received <= cluster_size
+  always role != .Leader || votes_received * 2 > cluster_size
+
+  keep current_term >= old(current_term)
+  keep commit_index >= old(commit_index)
+  keep last_log_index >= old(last_log_index)
+
+  never current_term < 0
+  never commit_index > last_log_index
+  never role == .Leader && votes_received * 2 <= cluster_size
+
+  fn step_down(remote_term: Int) -> Outcome<(), RaftError> {
+    check remote_term > current_term else .StaleTerm(
+      local_term: current_term,
+      remote_term: remote_term,
+    )
+    current_term <- remote_term
+    role <- .Follower
+    voted_for <- -1
+    votes_received <- 0
+    leader_id <- -1
+    Ok(())
+  }
+
+  fn start_election() -> Outcome<VoteRequest, RaftError> {
+    current_term += 1
+    role <- .Candidate
+    voted_for <- node_id
+    votes_received <- 1
+    leader_id <- -1
+    Ok(VoteRequest(
+      term: current_term,
+      candidate_id: node_id,
+      last_log_index: last_log_index,
+      last_log_term: last_log_term,
+    ))
+  }
+
+  fn handle_vote_request(req: VoteRequest) -> Outcome<VoteReply, RaftError> {
+    when req.term < current_term {
+      Ok(VoteReply(term: current_term, vote_granted: false))
+    } else {
+      when req.term > current_term {
+        current_term <- req.term
+        role <- .Follower
+        voted_for <- -1
+        votes_received <- 0
+        leader_id <- -1
+      }
+      bind can_vote = voted_for == -1 || voted_for == req.candidate_id
+      bind fresh_log = is_log_up_to_date(
+        last_log_term,
+        last_log_index,
+        req.last_log_term,
+        req.last_log_index,
+      )
+      when can_vote && fresh_log {
+        voted_for <- req.candidate_id
+        Ok(VoteReply(term: current_term, vote_granted: true))
+      } else {
+        Ok(VoteReply(term: current_term, vote_granted: false))
+      }
+    }
+  }
+
+  fn record_vote(reply: VoteReply) -> Outcome<Bool, RaftError> {
+    when reply.term > current_term {
+      current_term <- reply.term
+      role <- .Follower
+      voted_for <- -1
+      votes_received <- 0
+      leader_id <- -1
+      Ok(false)
+    } else {
+      check role == .Candidate else .NotCandidate(role: role)
+      check reply.term == current_term else .StaleTerm(
+        local_term: current_term,
+        remote_term: reply.term,
+      )
+      when reply.vote_granted && votes_received < cluster_size {
+        votes_received += 1
+      }
+      bind needed = quorum_threshold(cluster_size)
+      when votes_received >= needed {
+        role <- .Leader
+        leader_id <- node_id
+        Ok(true)
+      } else {
+        Ok(false)
+      }
+    }
+  }
+
+  fn append_entry(entry: LogAppend) -> Outcome<Int, RaftError> {
+    check entry.term >= current_term else .StaleTerm(
+      local_term: current_term,
+      remote_term: entry.term,
+    )
+    check entry.prev_log_index == last_log_index else .LogGapDetected(
+      expected_prev: last_log_index,
+      received_prev: entry.prev_log_index,
+    )
+    check entry.prev_log_term == last_log_term else .LogTermMismatch(
+      expected_term: last_log_term,
+      received_term: entry.prev_log_term,
+    )
+    when entry.term > current_term {
+      current_term <- entry.term
+      role <- .Follower
+      voted_for <- -1
+      votes_received <- 0
+    }
+    last_log_index <- entry.entry_index
+    last_log_term <- entry.term
+    when entry.leader_commit > commit_index {
+      bind safe_commit = when entry.leader_commit <= last_log_index {
+        entry.leader_commit
+      } else {
+        last_log_index
+      }
+      commit_index <- safe_commit
+    }
+    Ok(last_log_index)
+  }
+}
+
+fn role_code(r: NodeRole) -> Int {
+  match r {
+    .Follower => 0
+    .Candidate => 1
+    .Leader => 2
+  }
+}
+
+fn run_election_round(
+  self_id: Int,
+  cluster_size: Int,
+  term: Int,
+  last_log_index: Int,
+  last_log_term: Int,
+) -> Outcome<Int, RaftError> ! RaftNetwork within 150ms {
+  check cluster_size >= 3 && (cluster_size % 2) == 1 else .InvalidClusterSize(
+    size: cluster_size,
+  )
+  bind req = VoteRequest(
+    term: term,
+    candidate_id: self_id,
+    last_log_index: last_log_index,
+    last_log_term: last_log_term,
+  )
+  bind needed = quorum_threshold(cluster_size)
+  bind votes = 1
+
+  for peer_id in 0..cluster_size {
+    when peer_id == self_id {
+      continue
+    }
+    bind reply = within 25ms {
+      RaftNetwork.request_vote(peer_id, req)
+    }?
+    check reply.term <= term else .StaleTerm(
+      local_term: term,
+      remote_term: reply.term,
+    )
+    when reply.vote_granted {
+      votes += 1
+    }
+    when votes >= needed {
+      break
+    }
+  }
+
+  check votes >= needed else .QuorumNotReached(
+    votes: votes,
+    required: needed,
+  )
+  Ok(votes)
+}
+
+fn main() -> Outcome<Int, RaftError> ! RaftNetwork {
+  bind granted = run_election_round(0, 5, 1, 0, 0)?
+  bind leader_code = role_code(.Leader)
+  Ok(granted + leader_code)
+}

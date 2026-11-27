@@ -1,0 +1,282 @@
+// Gift P-1 22-keyword Networking / Security Showcase: Bounded Zero-Copy HTTP/1.1 Frame Parser.
+// Demonstrates zero-copy slice bounds (`offset + length <= capacity`), RFC 9112
+// request-smuggling immunity (`!(has_content_length && has_transfer_encoding)`),
+// duplicate Content-Length rejection, and monotonic bounded frame scanning.
+
+unit Byte
+
+type ParseStage =
+  | RequestLine
+  | Headers
+  | BodyReady
+  | Complete
+
+type HttpError =
+  | EmptyBuffer
+  | FrameTooLarge(length: Byte, limit: Byte)
+  | SmugglingConflict
+  | DuplicateContentLength(first: Byte, second: Byte)
+  | NegativeContentLength(raw_value: Int)
+  | HeaderLimitExceeded(count: Int, max_headers: Int)
+  | BufferOutOfBounds(offset: Byte, requested: Byte, capacity: Byte)
+  | InvalidStage(stage: ParseStage)
+
+type ByteSpan(
+  offset: Byte,
+  length: Byte,
+  capacity: Byte,
+) {
+  always offset >= 0Byte
+  always length >= 0Byte
+  always capacity >= 0Byte
+  always offset + length <= capacity
+  never offset < 0Byte || offset + length > capacity
+}
+
+type HeaderToken(
+  is_content_length: Bool,
+  is_transfer_encoding: Bool,
+  parsed_length: Int,
+  span: ByteSpan,
+) {
+  always span.length > 0Byte
+}
+
+type ParsedHttpFrame(
+  request_line: ByteSpan,
+  body: ByteSpan,
+  content_length: Byte,
+  header_count: Int,
+) {
+  always content_length >= 0Byte
+  always header_count >= 0 && header_count <= 64
+  always body.length == content_length
+}
+
+fn make_zero_copy_span(
+  offset: Byte,
+  length: Byte,
+  capacity: Byte,
+) -> Outcome<ByteSpan, HttpError> {
+  check offset >= 0Byte && length >= 0Byte else .BufferOutOfBounds(
+    offset: offset,
+    requested: length,
+    capacity: capacity,
+  )
+  check offset + length <= capacity else .BufferOutOfBounds(
+    offset: offset,
+    requested: length,
+    capacity: capacity,
+  )
+  Ok(ByteSpan(
+    offset: offset,
+    length: length,
+    capacity: capacity,
+  ))
+}
+
+fn stage_code(stage: ParseStage) -> Int {
+  match stage {
+    .RequestLine => 0
+    .Headers => 1
+    .BodyReady => 2
+    .Complete => 3
+  }
+}
+
+type HttpFrameParser {
+  stage: ParseStage = .RequestLine
+  cursor: Byte = 0Byte
+  buffer_len: Byte = 4096Byte
+  max_frame_bytes: Byte = 65536Byte
+  max_headers: Int = 64
+  header_count: Int = 0
+  has_content_length: Bool = false
+  has_transfer_encoding: Bool = false
+  content_length: Byte = 0Byte
+
+  always cursor >= 0Byte && buffer_len >= 0Byte && cursor <= buffer_len
+  always buffer_len <= max_frame_bytes
+  always header_count >= 0 && header_count <= max_headers
+  always content_length >= 0Byte && content_length <= max_frame_bytes
+  always !(has_content_length && has_transfer_encoding)
+
+  keep cursor >= old(cursor)
+  keep header_count >= old(header_count)
+
+  never cursor > buffer_len
+  never has_content_length && has_transfer_encoding
+  never header_count > max_headers
+
+  fn parse_request_line(line_len: Byte) -> Outcome<ByteSpan, HttpError> {
+    check stage == .RequestLine else .InvalidStage(stage: stage)
+    check line_len > 0Byte else .EmptyBuffer
+    check cursor + line_len <= buffer_len else .BufferOutOfBounds(
+      offset: cursor,
+      requested: line_len,
+      capacity: buffer_len,
+    )
+    bind span = make_zero_copy_span(cursor, line_len, buffer_len)?
+    cursor += line_len
+    stage <- .Headers
+    Ok(span)
+  }
+
+  fn ingest_header(tok: HeaderToken) -> Outcome<(), HttpError> {
+    check stage == .Headers else .InvalidStage(stage: stage)
+    check header_count < max_headers else .HeaderLimitExceeded(
+      count: header_count,
+      max_headers: max_headers,
+    )
+    check tok.span.offset >= cursor else .BufferOutOfBounds(
+      offset: tok.span.offset,
+      requested: tok.span.length,
+      capacity: buffer_len,
+    )
+    check tok.span.offset + tok.span.length <= buffer_len else .BufferOutOfBounds(
+      offset: tok.span.offset,
+      requested: tok.span.length,
+      capacity: buffer_len,
+    )
+
+    when tok.is_transfer_encoding {
+      check !has_content_length else .SmugglingConflict
+      has_transfer_encoding <- true
+    }
+
+    when tok.is_content_length {
+      check !has_transfer_encoding else .SmugglingConflict
+      check tok.parsed_length >= 0 else .NegativeContentLength(raw_value: tok.parsed_length)
+      bind next_len = tok.parsed_length * 1Byte
+      check next_len <= max_frame_bytes else .FrameTooLarge(
+        length: next_len,
+        limit: max_frame_bytes,
+      )
+      check !has_content_length else .DuplicateContentLength(
+        first: content_length,
+        second: next_len,
+      )
+      has_content_length <- true
+      content_length <- next_len
+    }
+
+    cursor <- tok.span.offset + tok.span.length
+    header_count += 1
+    Ok(())
+  }
+
+  fn finish_frame(crlf_len: Byte) -> Outcome<ByteSpan, HttpError> {
+    check stage == .Headers else .InvalidStage(stage: stage)
+    check crlf_len == 2Byte else .BufferOutOfBounds(
+      offset: cursor,
+      requested: crlf_len,
+      capacity: buffer_len,
+    )
+    check cursor + crlf_len <= buffer_len else .BufferOutOfBounds(
+      offset: cursor,
+      requested: crlf_len,
+      capacity: buffer_len,
+    )
+    cursor += crlf_len
+    stage <- .BodyReady
+
+    check cursor + content_length <= buffer_len else .BufferOutOfBounds(
+      offset: cursor,
+      requested: content_length,
+      capacity: buffer_len,
+    )
+    bind body_span = make_zero_copy_span(cursor, content_length, buffer_len)?
+    cursor += content_length
+    stage <- .Complete
+    Ok(body_span)
+  }
+}
+
+fn scan_http_frame(
+  buffer_len: Byte,
+  req_line_len: Byte,
+  headers: [HeaderToken],
+) -> Outcome<ParsedHttpFrame, HttpError> within 2ms {
+  bind max_frame = 65536Byte
+  check buffer_len > 0Byte else .EmptyBuffer
+  check buffer_len <= max_frame else .FrameTooLarge(
+    length: buffer_len,
+    limit: max_frame,
+  )
+
+  bind req_span = make_zero_copy_span(0Byte, req_line_len, buffer_len)?
+  bind cursor = req_line_len
+  bind seen_cl = false
+  bind seen_te = false
+  bind body_len = 0Byte
+  bind count = 0
+
+  for hdr in headers {
+    check count < 64 else .HeaderLimitExceeded(count: count, max_headers: 64)
+    check hdr.span.offset >= cursor else .BufferOutOfBounds(
+      offset: hdr.span.offset,
+      requested: hdr.span.length,
+      capacity: buffer_len,
+    )
+    check hdr.span.offset + hdr.span.length <= buffer_len else .BufferOutOfBounds(
+      offset: hdr.span.offset,
+      requested: hdr.span.length,
+      capacity: buffer_len,
+    )
+
+    when hdr.is_transfer_encoding {
+      check !seen_cl else .SmugglingConflict
+      seen_te <- true
+    }
+
+    when hdr.is_content_length {
+      check !seen_te else .SmugglingConflict
+      check hdr.parsed_length >= 0 else .NegativeContentLength(raw_value: hdr.parsed_length)
+      bind next_len = hdr.parsed_length * 1Byte
+      check next_len <= max_frame else .FrameTooLarge(length: next_len, limit: max_frame)
+      check !seen_cl else .DuplicateContentLength(first: body_len, second: next_len)
+      seen_cl <- true
+      body_len <- next_len
+    }
+
+    cursor <- hdr.span.offset + hdr.span.length
+    count += 1
+  }
+
+  bind crlf_len = 2Byte
+  check cursor + crlf_len <= buffer_len else .BufferOutOfBounds(
+    offset: cursor,
+    requested: crlf_len,
+    capacity: buffer_len,
+  )
+  cursor += crlf_len
+
+  bind body_span = make_zero_copy_span(cursor, body_len, buffer_len)?
+  Ok(ParsedHttpFrame(
+    request_line: req_span,
+    body: body_span,
+    content_length: body_len,
+    header_count: count,
+  ))
+}
+
+fn main() -> Outcome<Byte, HttpError> {
+  bind cap = 256Byte
+  bind h1 = HeaderToken(
+    is_content_length: false,
+    is_transfer_encoding: false,
+    parsed_length: 0,
+    span: make_zero_copy_span(24Byte, 28Byte, cap)?,
+  )
+  bind h2 = HeaderToken(
+    is_content_length: true,
+    is_transfer_encoding: false,
+    parsed_length: 64,
+    span: make_zero_copy_span(52Byte, 20Byte, cap)?,
+  )
+  bind frame = within 2ms {
+    scan_http_frame(cap, 24Byte, [h1, h2])
+  }?
+  bind done_code = stage_code(.Complete)
+  Ok(frame.body.length + done_code * 0Byte)
+}

@@ -17,6 +17,8 @@ pub mod docs_publisher;
 pub mod ssot_sync;
 #[path = "cmd/wave_z_cmds.rs"]
 pub mod wave_z_cmds;
+#[path = "cmd/world_apex_cmds.rs"]
+pub mod world_apex_cmds;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};

@@ -4,7 +4,7 @@
 
 > **权威边界说明**：本目录侧重上手引导、工程实践与理论阐释，不作为文法或架构拓扑的最终裁决源。规范性定义以 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](../spec/00_CONSTITUTION_AND_NUMBERS.md)、[`docs/adr/README.md`](../adr/README.md) 及 [`docs/architecture/README.md`](../architecture/README.md) 为准。
 
-## 1. 人类开发者学习路径（4 份）
+## 1. 人类开发者学习路径（5 份）
 
 建议按以下四步顺序阅读，从 5 分钟入门逐步过渡到端到端代码生成对照、存量系统迁移与日常运维：
 
@@ -14,7 +14,9 @@
    - 通过金融双式清结算内核（Zone A）、弹性订单状态机（Zone B）与高吞吐流式管道三个完整案例，直观对照 Gift P-1 22 词源码经 6 阶段编译器生成的零开销 Rust 2024 代码。
 3. **第三步 · 存量系统迁移**：[`ROSETTA_STONE_MIGRATION_GUIDE.md`](./ROSETTA_STONE_MIGRATION_GUIDE.md)
    - 提供 Rust / Go / TypeScript / Python 与 Gift P-1 的概念对照总表、绞杀者模式（Strangler Fig）四步渐进迁移法、适用边界判断准则及上线前六项核验门禁。
-4. **第四步 · 运行与运维操作**：[`ARCHITECTURE_RUNBOOK.md`](./ARCHITECTURE_RUNBOOK.md)
+4. **第四步 · 外部大工程提升与跨领域对照**：[`EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md`](./EXTERNAL_REPO_LIFTING_AND_BENCHMARK_PLAYBOOK.md)
+   - 介绍 `giftc lift-repo` / `compare-repo` / `smt-check` / `remap-trace` 闭环，并以 Raft 共识、HTTP/1.1 帧解析、无人机 PID 飞控与 LSM 页分配器四个非金融系统核心做横向对照。
+5. **第五步 · 运行与运维操作**：[`ARCHITECTURE_RUNBOOK.md`](./ARCHITECTURE_RUNBOOK.md)
    - 面向日常工程验证与生产维护，涵盖全量校验、受限容器串行模式、`giftc` 与 `gift-verifier` 入口、Day-2 `gift-ops` SRE 灾备原语、`SPEC-M6` `< 16 KiB` Wasm 客户端集成及三区工作负载归属。
 
 ## 2. AI 编码代理路径（1 份根入口 + 1 份指南）

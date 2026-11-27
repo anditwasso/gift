@@ -164,6 +164,10 @@ fn dispatch(args: &[String]) -> ExitCode {
         "ai-skeleton" => ExitCode::from(gift_cli::wave_z_cmds::cmd_ai_skeleton(&args[1..]) as u8),
         "mutation-gate" => ExitCode::from(gift_cli::wave_z_cmds::cmd_mutation_gate(&args[1..]) as u8),
         "eject-workspace" => ExitCode::from(gift_cli::wave_z_cmds::cmd_eject_workspace(&args[1..]) as u8),
+        "lift-repo" => ExitCode::from(gift_cli::world_apex_cmds::cmd_lift_repo(&args[1..]) as u8),
+        "compare-repo" => ExitCode::from(gift_cli::world_apex_cmds::cmd_compare_repo(&args[1..]) as u8),
+        "remap-trace" => ExitCode::from(gift_cli::world_apex_cmds::cmd_remap_trace(&args[1..]) as u8),
+        "smt-check" => ExitCode::from(gift_cli::world_apex_cmds::cmd_smt_check(&args[1..]) as u8),
         other => {
             write_stderr_line(&format!("error: unknown command `{other}`\n\n{HELP_TEXT}"));
             ExitCode::from(2)

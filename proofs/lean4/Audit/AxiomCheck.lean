@@ -117,5 +117,6 @@ end Gift.Audit
 #print axioms Gift.Rust0SpeedPareto.rust0_speed_pareto_master
 #print axioms Gift.Rust0SpeedPareto.universal_rust0_speed_pareto_undominated
 #print axioms Gift.OptimizerAndLspSoundness.optimizer_and_lsp_master
+#print axioms Gift.Wall2.Gift67.semantic_lifting_and_sourcemap_master
 
 def main : IO UInt32 := Gift.Audit.main

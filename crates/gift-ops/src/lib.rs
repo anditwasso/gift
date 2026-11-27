@@ -20,6 +20,7 @@ pub mod control_plane_rt;
 pub mod pitr_gdpr;
 pub mod pkg_resolver;
 pub mod repro_build_cache;
+pub mod p1_workspace_resolver_cache;
 pub mod worktree_settle;
 
 

@@ -2925,3 +2925,15 @@ mod self_host_crucible_tests;
 #[cfg(test)]
 #[path = "fuzzers/v27_backend_compiles_tests.rs"]
 mod v27_backend_compiles_tests;
+
+// Wave World-Apex modules (repo lifter, AST semantic lifter, shadow oracle, sourcemap, SMT-LIB2 bridge)
+#[path = "codegen/p1_repo_lifter_scanner.rs"]
+pub mod p1_repo_lifter_scanner;
+#[path = "codegen/p1_ast_semantic_lifter.rs"]
+pub mod p1_ast_semantic_lifter;
+#[path = "codegen/p1_differential_shadow_oracle.rs"]
+pub mod p1_differential_shadow_oracle;
+#[path = "codegen/p1_bidirectional_sourcemap.rs"]
+pub mod p1_bidirectional_sourcemap;
+#[path = "spine/p1_smtlib2_solver_bridge.rs"]
+pub mod p1_smtlib2_solver_bridge;
