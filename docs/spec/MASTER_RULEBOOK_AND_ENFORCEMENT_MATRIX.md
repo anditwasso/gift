@@ -11,7 +11,7 @@ covers_goals: []
 
 # Gift 全域规则总册与机械强控矩阵（`SPEC-RULEBOOK-01`）
 
-本规范是 Gift 单一事实核（Single-Truth-Kernel）架构下的全域规则总册与机械强控矩阵，隶属 [`00_CONSTITUTION_AND_NUMBERS.md`](./00_CONSTITUTION_AND_NUMBERS.md)（`SPEC-CONST-00`）与 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)（`SPEC-HB-01`）。本文件将分布于表层语法前端、独立最小可信计算基（Wall 2）、全生命周期单一中间表示（`SystemSpecIR`）、二进制线格式与 CLI、测试与基准门禁、形式化证明与反编译器边界，以及开源治理七大规则域的 **45 条强制规则**（`R-SURF-01..08`、`R-WALL2-01..08`、`R-SYSIR-01..06`、`R-WIRE-01..05`、`R-TEST-01..06`、`R-FORMAL-01..06`、`R-OSS-01..06`）收口为单一零歧义权威参考，逐条载明冻结数值、精确代码或脚本强控落点与诚实落地状态。
+本规范是 Gift 单一事实核（Single-Truth-Kernel）架构下的全域规则总册与机械强控矩阵，隶属 [`00_CONSTITUTION_AND_NUMBERS.md`](./00_CONSTITUTION_AND_NUMBERS.md)（`SPEC-CONST-00`）与 [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)（`SPEC-HB-01`），并与 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`）协同定义四阶段闭环工程契约。本文件将分布于表层语法前端、独立最小可信计算基（Wall 2）、全生命周期单一中间表示（`SystemSpecIR`）、二进制线格式与 CLI、测试与基准门禁、形式化证明与反编译器边界，以及开源治理七大规则域的 **45 条强制规则**（`R-SURF-01..08`、`R-WALL2-01..08`、`R-SYSIR-01..06`、`R-WIRE-01..05`、`R-TEST-01..06`、`R-FORMAL-01..06`、`R-OSS-01..06`）收口为单一零歧义权威参考，逐条载明冻结数值、精确代码或脚本强控落点与诚实落地状态。
 
 状态分级约定：**已强控**表示规则已由当前 `0.1.0` 编译器、独立验证器或静态门禁脚本机械执行；**`0.1.0` 静态强控 / `0.2.0` 运行时落地**表示编译期与静态契约校验已在 `0.1.0` 接线，对应生产运行期控制器规划于 `0.2.0` 落地。本文档不复写 `G-01`–`G-20` 目标归属或 `T-01`–`T-30`、`LLM-1`–`LLM-10` 独立主表。
 
@@ -38,7 +38,7 @@ covers_goals: []
 | **`R-SURF-04`** | **禁止链式比较运算符**：关系运算符（`==`、`!=`、`<`、`<=`、`>`、`>=`）严格非结合（non-associative），禁止 `a < b < c` 链式比较，须显式写为 `a < b && b < c`。 | `crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs`（Pratt 比较级解析与 `rejects_chained_comparison_operators_per_adr074`） | 已强控 |
 | **`R-SURF-05`** | **Zone A/B 禁绝原始二进制浮点字面量**：Zone A/B 表层禁止二进制浮点字面量，统一使用精确十进制 `DecLit`/`SciLit` 与显式 `round(...)` 舍入模式；IEEE-754 全序浮点仅允许于 Zone C 经 `std.float.TotalF64` 显式构造；时长后缀固定 `ns\|us\|ms\|s\|min\|h`（以 `min` 规避与米制 `m` 冲突）。 | `crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`；`crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs`；[`tokens.json`](./ref/tokens.json) | 已强控 |
 | **`R-SURF-06`** | **闭合 LL(1) 零冲突文法**：全语言正式 EBNF 须满足确定性 LL(1) 零 FIRST/FIRST 与零 FIRST/FOLLOW 冲突，单一 `{ ... }` 块定界与 `FE-02` 无分号续行规则确定性裁决。 | [`grammar.ebnf`](./ref/grammar.ebnf)；`scripts/check_ll1_grammar.py`；`crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs` | 已强控 |
-| **`R-SURF-07`** | **输入字节硬上限（`16 MiB`）**：词法扫描器强制执行 `MAX_LEX_INPUT_BYTES = 16 * 1024 * 1024`（`16 MiB`）单源码输入上限（CLI 常规文件读取另设 `MAX_INPUT_BYTES = 4 MiB`，LSP 单帧 `16 MiB`），超限失效封闭拒绝。 | `crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`（`MAX_LEX_INPUT_BYTES`）；`crates/gift-cli/src/lib.rs` | 已强控 |
+| **`R-SURF-07`** | **输入字节硬上限（`16 MiB`）**：词法扫描器强制执行 `MAX_LEX_INPUT_BYTES = 16 * 1024 * 1024`（`16 MiB`）单源码输入上限（核心前端常规读取 `4 MiB`，`gift-cli` 统一有界读取与 LSP 单帧 `16 MiB`），超限失效封闭拒绝。 | `crates/gift-v1-frontend/src/frontend/v27_unified_lexer.rs`（`MAX_LEX_INPUT_BYTES`）；`crates/gift-cli/src/lib.rs` | 已强控 |
 | **`R-SURF-08`** | **语法嵌套深度上限（`MAX_PARSE_DEPTH = 128`）与 0-panic 恢复**：递归下降与 Pratt 表达式解析器硬限制最大嵌套深度为 `128`，超限确定性报错而不栈溢出；畸形源码收敛至无损 `ErrorNode`（`SyncSet` 限缩于单 `{}` 块）且含 `ErrorNode` 产物严禁进入代码生成。 | `crates/gift-v1-frontend/src/frontend/v27_unified_cst.rs`（`MAX_PARSE_DEPTH = 128`） | 已强控 |
 
 ## 2. 内核类型、内存与 Wall 2 TCB 规则（R-WALL2-01..08）
@@ -101,35 +101,35 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 
 ### 4.1 九种核心二进制线格式冻结清单
 
-| 线格式魔数 | 用途与结构摘要 | 完整性哈希 | 机器真源与实现落点 |
+| 线格式魔数 | 用途与结构摘要 | 主哈希原语 | 归属 crate 与实现落点 |
 | :--- | :--- | :---: | :--- |
-| **`GFC1`**（`GFC1v2`） | Wall 2 独立证明 DAG 证书（严格模式零 `TrustHole 0xFF`，上限 `16 MiB`） | SHA-256 | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-verifier/src/gfc1_cert.rs` |
-| **`GFI1`**（`GFI1v2`） | Salsa 增量模块接口摘要与 4-哈希早停防火墙 | BLAKE3 | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-kernel-checker/src/wire_codecs.rs` |
-| **`GFTSPAN1`** | 双向源映射跨度表（Surface Gift $\leftrightarrow$ CoreIR $\leftrightarrow$ Rust-0） | BLAKE3 | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-kernel-checker/src/wire_codecs.rs` |
-| **`GFCBOR1\0`** | RFC 8949 确定性规范 CBOR（含嵌套深度与长度 DoS 上限） | BLAKE3 + CRC32C | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-codec/` |
-| **`GFTREC01`** | 确定性影子回放与 DST 故障注入事件日志 | BLAKE3 | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-cli/src/cmd/projection_replay_cmds.rs` |
-| **`GFCP`** | `PersistedCps` 挂起/恢复 24 字节 W3C TraceContext 自动传播帧 | 无（帧头承载） | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-ops/` |
-| **`GFTAGL01`** | 后量子密码敏捷版本化信封（ML-KEM-768+X25519 / ML-DSA-65+Ed25519 / AES-256-GCM） | SHA-256 | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-security/` |
-| **`GFVM1`** | `gift-vm` 16 字节定长寄存器字节码模块（含静态 `wcf_upper` 燃料头） | BLAKE3 | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-vm/` |
-| **`GFCAS2`** | Merkle/SLSA 确定性内容寻址产物绑定 | BLAKE3 | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-ops/` |
+| **`GFC1`**（4B + `v2`） | Wall 2 独立证明 DAG 证书（144B LE 头，严格模式零 `TrustHole 0xFF`，上限 `16 MiB`） | `SHA-256`（附源/产物 `BLAKE3`） | `gift-verifier`（`crates/gift-verifier/src/gfc1_cert.rs`）；[`wire_formats.schema.json`](./ref/wire_formats.schema.json) |
+| **`GFI1`**（4B + `v2`） | Salsa 增量模块接口摘要与早停防火墙（208B LE 头 + 5 节目录，上限 `4 MiB`） | `SHA-256` | `gift-kernel-checker`（`crates/gift-kernel-checker/src/wire_codecs.rs`）；`gift-v1-frontend` |
+| **`GFTSPAN1`**（8B） | 双向源映射跨度表（Surface Gift $\leftrightarrow$ CoreIR $\leftrightarrow$ Rust-0，52B LE 头 + 36B 项，上限 `32 MiB`） | `BLAKE3` | `gift-kernel-checker`（`crates/gift-kernel-checker/src/wire_codecs.rs`）；`gift-v1-frontend` |
+| **`GFCBOR1\0`**（8B） | RFC 8949 Section 4.2 CDE 确定性规范 CBOR（48B 帧头 + 有界嵌套与长度 DoS 上限） | `BLAKE3 + CRC32C` | `gift-codec`（`crates/gift-codec/src/lib.rs`）；`gift-kernel-checker` |
+| **`GFTREC01`**（8B） | 确定性影子回放与 DST 故障注入事件日志（二进制链式 `BLAKE3` + 逻辑帧 `SHA-256`） | `BLAKE3` | `gift-runtime-ledger`（`crates/gift-runtime-ledger/src/distributed/gftrec01_replay.rs`） |
+| **`GFCP`**（4B） | `PersistedCps` 挂起/恢复 36 字节头（承载 24 字节 W3C TraceContext） | 无（帧头承载） | `gift-v1-frontend`（`crates/gift-v1-frontend/src/analysis/p1_debug_pgo_observability.rs`） |
+| **`GFTAGL01`**（8B） | 后量子密码敏捷版本化信封（ML-KEM-768+X25519 / ML-DSA-65+Ed25519 / AES-256-GCM） | `SHA-256` | `gift-v1-frontend`（`crates/gift-v1-frontend/src/analysis/p1_supply_chain_pqc.rs`） |
+| **`GFVM1`**（5B） | `gift-vm` 确定性寄存器字节码模块（含静态 `wcf_upper_bound` 燃料头，上限 `1,048,576` 指令） | `BLAKE3` | `gift-vm`（`crates/gift-vm/src/lib.rs`） |
+| **`GFCAS2`**（6B） | Merkle/SLSA 确定性内容寻址产物绑定（`0x00`/`0x01` Merkle `SHA-256` 与 `GIFT:CAS:BLOB:V1\0` `BLAKE3`） | `SHA-256 / BLAKE3` | `gift-security`（`crates/gift-security/src/merkle_slsa.rs`）；`gift-kernel-checker` |
 
-> 注：[`wire_formats.schema.json`](./ref/wire_formats.schema.json) 另登记生产符号化逆映表 `GSP2` 与预留加密粉碎信封 `GFENV1`（`status: reserved`）。
+> 注：[`wire_formats.schema.json`](./ref/wire_formats.schema.json) 同步登记 22 域密码分离注册表（`11` 项 Wall 2 TCB `SHA-256` 域 + `11` 项 Non-TCB `BLAKE3` 域，源码真源 `crates/gift-kernel-checker/src/wire_codecs.rs`）、辅助状态机快照格式 `GSP2`（`PersistedCps<S>`，`BLAKE3`）及预留加密粉碎信封 `GFENV1`（`status: reserved`）。
 
 ### 4.2 线格式、诊断与 CLI 契约规则（R-WIRE-01..05）
 
 | 规则编号 | 规范条文与冻结数值 | 精确机械强控落点 | 当前状态 |
 | :--- | :--- | :--- | :--- |
-| **`R-WIRE-01`** | **9 种核心线格式魔数冻结**：全仓持久化、证明、调试、回放、字节码与内容寻址协议必须使用 §4.1 登记的冻结魔数与哈希规范，严禁引入未登记私有二进制格式。 | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-codec/`；`crates/gift-kernel-checker/src/wire_codecs.rs` | 已强控 |
-| **`R-WIRE-02`** | **线协议解码 DoS 与规范唯一编码红线**：所有解码器强制执行字节上限（如 `MAX_GFC1_BYTES = 16 MiB`）、有界嵌套与规范唯一字节序列化，魔数错配、非规范变长编码、重复键或摘要断裂一律失效封闭拒绝。 | `crates/gift-codec/`；`crates/gift-verifier/src/gfc1_cert.rs`；`crates/gift-kernel-checker/src/wire_codecs.rs` | 已强控 |
+| **`R-WIRE-01`** | **9 种核心线格式魔数与 22 域密码分离冻结**：全仓持久化、证明、调试、回放、字节码与内容寻址协议必须使用 §4.1 登记的冻结魔数、主哈希原语与 22 域密码分离标签，严禁引入未登记私有二进制格式。 | [`wire_formats.schema.json`](./ref/wire_formats.schema.json)；`crates/gift-codec/`；`crates/gift-kernel-checker/src/wire_codecs.rs` | 已强控 |
+| **`R-WIRE-02`** | **线协议解码 DoS 与规范唯一编码红线**：所有解码器强制执行字节上限（如 `MAX_GFC1_BYTES = 16 MiB`、`MAX_GFI1_BYTES = 4 MiB`、`MAX_GFTSPAN1_BYTES = 32 MiB`）、有界嵌套与规范唯一字节序列化，魔数错配、非规范变长编码、重复键或摘要断裂一律失效封闭拒绝。 | `crates/gift-codec/`；`crates/gift-verifier/src/gfc1_cert.rs`；`crates/gift-kernel-checker/src/wire_codecs.rs` | 已强控 |
 | **`R-WIRE-03`** | **统一 `diagnostics.json` 诊断真源**：全工具链诊断码统一收口至 [`diagnostics.json`](./ref/diagnostics.json)，每条错误码包含唯一域前缀（`E-LEX-*`/`E-SYN-*`/`E-TYP-*`/`E-EFF-*`/`E-VER-*`/`E-W2-*`/`E-REC-*`/`E-LIFT-*` 等）、稳定标识、严重级别与结构化修复建议，禁止未登记裸字符串诊断。 | [`diagnostics.json`](./ref/diagnostics.json)；`crates/gift-v1-frontend/src/frontend/p1_diagnostic_repair_engine.rs` | 已强控 |
 | **`R-WIRE-04`** | **`giftc explain <CODE>` 离线诊断解释契约**：CLI 提供离线确定性 `giftc explain <CODE>` 入口，直接检索 [`diagnostics.json`](./ref/diagnostics.json) 输出错误成因、触发规则、合规改写示例与规范锚点；未知码返回非零退出码而不静默回退。 | `crates/gift-cli/`；[`diagnostics.json`](./ref/diagnostics.json) | 已强控 |
-| **`R-WIRE-05`** | **CLI 退出码（`0/1/2`）与 `gift-verifier`（`10/11/12`）契约**：`giftc` 严格执行 `0`（成功）、`1`（业务/编译/验证失败）、`2`（CLI 语法错误或 `stdout` 写入失败），且机器输出（JSON/SARIF 2.1.0/LSP）写 `stdout`、人类错误写 `stderr`；独立二进制 `gift-verifier` 执行 `0`（通过）、`2`（参数错误）、`10`（Rust-0 AST 违规）、`11`（`GFC1 v2` 证书失败）、`12`（I/O 读取失败）。 | `crates/gift-cli/src/main.rs`；`crates/gift-verifier/src/main.rs`；[`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md) | 已强控 |
+| **`R-WIRE-05`** | **53 条 `giftc` CLI 子命令与退出码契约（`0/1/2` vs `10/11/12`）**：`giftc` 统一提供 **53 条子命令入口**（含 `workspace` 双模式共 54 项，另加 `help`/`version` 全局选项），涵盖四阶段闭环工程命令 **`spec-trace`**、**`evidence-gate`** 与 **`feedback-ingest`**（详见 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)）；`giftc` 严格执行退出码 `0`（成功）、`1`（业务/编译/验证/闸门失败）、`2`（CLI 语法错误、超限或 `stdout` 写入失败），且机器输出（JSON/SARIF 2.1.0/LSP）写 `stdout`、人类错误写 `stderr`；独立二进制 `gift-verifier` 执行 `0`（通过）、`2`（参数错误）、`10`（Rust-0 AST 违规）、`11`（`GFC1 v2` 证书失败）、`12`（I/O 读取失败）。 | `crates/gift-cli/src/main.rs`；`crates/gift-verifier/src/main.rs`；[`CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)；[`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md) | 已强控 |
 
 ### 4.3 CLI 与独立验证器退出码对照表
 
 | 二进制 | 退出码 `0` | 退出码 `1` | 退出码 `2` | 细分退出码 `10` / `11` / `12` |
 | :--- | :--- | :--- | :--- | :--- |
-| **`giftc`** | 命令成功、静态检查/证明/DST/审计全通过 | 编译/类型/证明/门禁未通过或业务 I/O 失败 | CLI 选项语法错误或 `stdout` 写入失败 | 不适用（统一收敛于 `0/1/2`） |
+| **`giftc`**（53 条子命令，含 `spec-trace` / `evidence-gate` / `feedback-ingest`） | 命令成功、静态检查/证明/DST/审计/证据闸门全通过 | 编译/类型/证明/证据闸门/事件校验未通过或业务 I/O 失败 | CLI 选项语法错误、超 `16 MiB` 上限或 `stdout` 写入失败 | 不适用（统一收敛于 `0/1/2`） |
 | **`gift-verifier`** | Rust-0 AST 与绑定 `GFC1 v2` 证书全部通过 | 不使用（细分为 `10/11/12`） | CLI 参数缺失或非法 | `10`：AST 违规拒绝；`11`：`GFC1 v2` 证书失败；`12`：文件 I/O 失败 |
 
 ## 5. 专业测试与基准门禁规则（R-TEST-01..06）
@@ -192,9 +192,22 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 | **`R-OSS-05`** | **源码纯英文注释、纯 ASCII 路径与 100% `@spec(...)` 追溯**：全部 Rust 与 Lean 源码维持纯英文技术注释与标识符；全仓文件路径严格纯 ASCII；`crates/*/src/**/*.rs` 100% 携带 `@spec(...)` 规范锚点注释，且禁止平铺散落与超长 CLI 入口（`main.rs <= 400` 行）。 | `scripts/check_ssot.py`（Check 8, Check 9, Check 11, Check 13） | 已强控 |
 | **`R-OSS-06`** | **Check 15 零残留与学术措辞卫生门禁**：严禁仓内残留 `wave_*_cmds.rs`、`world_apex_cmds.rs`、`gate[0-9]+_*.rs`、本机绝对路径泄露（Check 5）、夸张或营销禁用词（Check 6）、`.github/work-tracking-contract.json` 与 `scripts/__pycache__/*.pyc` 碎片（Check 15d）。 | `scripts/check_ssot.py`（Check 5, Check 6, Check 15） | 已强控 |
 
-### 7.2 静态门禁映射总览
+### 7.2 四阶段闭环工作流索引与 6 个可执行正交仓内 Skill
 
-- **结构与真源门禁**：`check_ssot.py` Check 1–4、Check 11–12 覆盖工作区 11 crate 一致性、规范 H2 编号与图谱尾节、单一概念主表与四层 Diátaxis 文档结构。
+全仓 AI 协同与四阶段闭环工程契约统一索引至 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)（`SPEC-WORKFLOW-01`），由 53 条 `giftc` CLI 子命令（重点含 Stage 1 `giftc spec-trace`、Stage 2 `giftc evidence-gate` 与 Stage 4 `giftc feedback-ingest`）及 `.agents/skills/` 下 **6 个可执行正交仓内 Skill**（由 `scripts/check_ssot.py` Check 11 强制校验）共同承接：
+
+| 序号 | 仓内 Skill 名称 | 规范入口 | 负责作用域与闭环阶段 |
+| :---: | :--- | :--- | :--- |
+| 1 | **`gift-author`** | [`.agents/skills/gift-author/SKILL.md`](../../.agents/skills/gift-author/SKILL.md) | Stage 1 / Stage 3：`.gift` 模块、标准库、`tests/ui/fail/` 负例、`decide("INCIDENT-...")` 闭合与 `giftc spec-trace` 追踪 |
+| 2 | **`gift-compiler-tcb`** | [`.agents/skills/gift-compiler-tcb/SKILL.md`](../../.agents/skills/gift-compiler-tcb/SKILL.md) | Stage 2 / Stage 3：11-crate Rust 2024 编译器、Wall 2（`gift-verifier`）、`gift-vm`、9 种线协议、`giftc`（含 `evidence-gate`）与 `gift-lsp` |
+| 3 | **`gift-formal-proofs`** | [`.agents/skills/gift-formal-proofs/SKILL.md`](../../.agents/skills/gift-formal-proofs/SKILL.md) | Stage 2：`proofs/lean4/Gift/` 形式化定理审计、`0 sorry / 0 custom axiom` 与 7 域严格无环 DAG |
+| 4 | **`gift-polyglot-migration`** | [`.agents/skills/gift-polyglot-migration/SKILL.md`](../../.agents/skills/gift-polyglot-migration/SKILL.md) | Stage 3 / Stage 4：外部多语言仓库渐进迁移（`lift-repo` / `compare-repo` / `remap-trace` / `holes-triage` / `sync-upstream`） |
+| 5 | **`gift-ssot-docs`** | [`.agents/skills/gift-ssot-docs/SKILL.md`](../../.agents/skills/gift-ssot-docs/SKILL.md) | Stage 1 / 全程：四层单向 SSOT、`docs/spec/`（含 `CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`）、`docs/adr/` 与机读 Schema 零漂移同步 |
+| 6 | **`gift-release-audit`** | [`.agents/skills/gift-release-audit/SKILL.md`](../../.agents/skills/gift-release-audit/SKILL.md) | Stage 2 / 发布闸门：发布前全量预检（`preflight.py --all`）、SPDX/REUSE/SHA 锁定扫描与双版本可复现归档打包 |
+
+### 7.3 静态门禁映射总览
+
+- **结构与真源门禁**：`check_ssot.py` Check 1–4、Check 11–12 覆盖工作区 11 crate 一致性、规范 H2 编号与图谱尾节、单一概念主表、6 个正交仓内 Skill 与四层 Diátaxis 文档结构。
 - **链接、路径与可追溯门禁**：`check_ssot.py` Check 5–10、Check 13–14 覆盖零本机路径泄露、禁用措辞、零断链、100% `@spec(...)`、纯 ASCII 路径、正负例隔离、Lean 7 域无环 DAG 与文档零孤儿可达性。
 - **发布卫生与统一预检入口**：`check_ssot.py` Check 15 与 [`scripts/preflight.py`](../../scripts/preflight.py) 共同构成提交前与发布前的唯一离线静态阻断入口。
 
@@ -204,6 +217,7 @@ Gift 采用认证翻译器（Certifying Translator）信任模型：前端与求
 - `[refines]` $\to$ [`HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md`](./HONEST_BOUNDARY_AND_DECIDABILITY_CONSTITUTION.md)
 - `[refines]` $\to$ [`SEMANTIC_LIFTER_BOUNDARY_SPEC.md`](./SEMANTIC_LIFTER_BOUNDARY_SPEC.md)
 - `[refines]` $\to$ [`RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md`](./RUST0_SYNTAX_AND_WALL2_CONSTITUTION.md)
+- `[references]` $\to$ [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md)
 - `[references]` $\to$ [`ref/diagnostics.json`](./ref/diagnostics.json)
 - `[references]` $\to$ [`ref/wire_formats.schema.json`](./ref/wire_formats.schema.json)
 - `[references]` $\to$ [`ref/tokens.json`](./ref/tokens.json)

@@ -870,7 +870,11 @@ fn eval_expr(expr: &Expr, env: &EvalEnv<'_>) -> Result<Value, EvalError> {
                         }
                         a.checked_div(b).ok_or(EvalError::ArithmeticOverflow)?
                     }
-                    _ => unreachable!(),
+                    _ => {
+                        return Err(EvalError::TypeMismatch(
+                            "arithmetic operator requires integer operands",
+                        ));
+                    }
                 };
                 Ok(Value::Int(res))
             }
@@ -900,7 +904,11 @@ fn eval_expr(expr: &Expr, env: &EvalEnv<'_>) -> Result<Value, EvalError> {
                     BinOp::Ge => a >= b,
                     BinOp::Lt => a < b,
                     BinOp::Le => a <= b,
-                    _ => unreachable!(),
+                    _ => {
+                        return Err(EvalError::TypeMismatch(
+                            "ordering comparison requires integer operands",
+                        ));
+                    }
                 };
                 Ok(Value::Bool(cmp))
             }

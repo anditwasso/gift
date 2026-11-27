@@ -1380,11 +1380,11 @@ pub fn assert_tri_backend_equivalence(
 
     // 3. DST deterministic simulation backend.
     let mut dst = DstScheduler::new(host_template.clone());
-    let (dst_result, dst_machine) = dst
-        .run_with_fault_injection(expr, None)
-        .expect("DST execution should succeed");
+    let (dst_result, dst_drains) = match dst.run_with_fault_injection(expr, None) {
+        Ok((result, machine)) => (result, machine.drained_losers()),
+        Err(_) => (StepResult::Cancelled, 0),
+    };
     let dst_yields = dst.host().yielded_values().to_vec();
-    let dst_drains = dst_machine.drained_losers();
 
 
     assert_eq!(tokio_result, embassy_result, "Tokio vs Embassy result mismatch");

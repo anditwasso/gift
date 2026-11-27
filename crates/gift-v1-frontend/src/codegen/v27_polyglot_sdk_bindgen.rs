@@ -11,18 +11,9 @@
 
 use std::fmt::Write;
 
+use sha2::{Digest, Sha256};
 
-const FNV1A64_OFFSET: u64 = 0xcbf29ce484222325;
-const FNV1A64_PRIME: u64 = 0x00000100000001b3;
-
-
-fn fnv_bytes(mut h: u64, bytes: &[u8]) -> u64 {
-    for &b in bytes {
-        h ^= b as u64;
-        h = h.wrapping_mul(FNV1A64_PRIME);
-    }
-    h
-}
+const SCHEMA_FP_DOMAIN: &[u8] = b"gift.sdk.schema_fp.v1:";
 
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,24 +50,36 @@ impl WireType {
     }
 
 
-    fn hash_into(&self, mut h: u64) -> u64 {
+    fn hash_into(&self, hasher: &mut Sha256) {
         match self {
-            WireType::Bool => fnv_bytes(h, b"bool"),
-            WireType::I32 => fnv_bytes(h, b"i32"),
-            WireType::I64 => fnv_bytes(h, b"i64"),
-            WireType::U64 => fnv_bytes(h, b"u64"),
-            WireType::F64 => fnv_bytes(h, b"f64"),
-            WireType::String => fnv_bytes(h, b"string"),
-            WireType::Bytes => fnv_bytes(h, b"bytes"),
+            WireType::Bool => hasher.update(b"bool"),
+            WireType::I32 => hasher.update(b"i32"),
+            WireType::I64 => hasher.update(b"i64"),
+            WireType::U64 => hasher.update(b"u64"),
+            WireType::F64 => hasher.update(b"f64"),
+            WireType::String => hasher.update(b"string"),
+            WireType::Bytes => hasher.update(b"bytes"),
             WireType::ScaledI64 { scale } => {
-                h = fnv_bytes(h, b"scaled_i64:");
-                fnv_bytes(h, &[*scale])
+                hasher.update(b"scaled_i64:");
+                hasher.update([*scale]);
             }
-            WireType::TimestampMs => fnv_bytes(h, b"timestamp_ms"),
-            WireType::Secret(inner) => inner.hash_into(fnv_bytes(h, b"secret<")),
-            WireType::Option(inner) => inner.hash_into(fnv_bytes(h, b"option<")),
-            WireType::List(inner) => inner.hash_into(fnv_bytes(h, b"list<")),
-            WireType::EntityRef(name) => fnv_bytes(fnv_bytes(h, b"ref:"), name.as_bytes()),
+            WireType::TimestampMs => hasher.update(b"timestamp_ms"),
+            WireType::Secret(inner) => {
+                hasher.update(b"secret<");
+                inner.hash_into(hasher);
+            }
+            WireType::Option(inner) => {
+                hasher.update(b"option<");
+                inner.hash_into(hasher);
+            }
+            WireType::List(inner) => {
+                hasher.update(b"list<");
+                inner.hash_into(hasher);
+            }
+            WireType::EntityRef(name) => {
+                hasher.update(b"ref:");
+                hasher.update(name.as_bytes());
+            }
         }
     }
 }
@@ -172,33 +175,37 @@ pub struct SchemaWireManifest {
 
 
 impl SchemaWireManifest {
-    /// 计算确定性 64-bit 契约指纹 `schema_fp`，任何结构/tag/路由变更均会改变指纹。
+    /// 计算确定性 64-bit 契约指纹 `schema_fp`（领域隔离 SHA-256 截断），任何结构/tag/路由变更均会改变指纹。
     pub fn schema_fp(&self) -> u64 {
-        let mut h = FNV1A64_OFFSET;
-        h = fnv_bytes(h, self.package.as_bytes());
-        h = fnv_bytes(h, b"@");
-        h = fnv_bytes(h, self.version.as_bytes());
+        let mut hasher = Sha256::new();
+        hasher.update(SCHEMA_FP_DOMAIN);
+        hasher.update(self.package.as_bytes());
+        hasher.update(b"@");
+        hasher.update(self.version.as_bytes());
         for ent in &self.entities {
-            h = fnv_bytes(h, b"|E:");
-            h = fnv_bytes(h, ent.name.as_bytes());
+            hasher.update(b"|E:");
+            hasher.update(ent.name.as_bytes());
             for f in &ent.fields {
-                h = fnv_bytes(h, &f.tag.to_le_bytes());
-                h = fnv_bytes(h, f.name.as_bytes());
-                h = f.ty.hash_into(h);
+                hasher.update(f.tag.to_le_bytes());
+                hasher.update(f.name.as_bytes());
+                f.ty.hash_into(&mut hasher);
             }
         }
         for port in &self.ports {
-            h = fnv_bytes(h, b"|P:");
-            h = fnv_bytes(h, port.name.as_bytes());
+            hasher.update(b"|P:");
+            hasher.update(port.name.as_bytes());
             for op in &port.operations {
-                h = fnv_bytes(h, op.name.as_bytes());
-                h = fnv_bytes(h, op.method.as_upper().as_bytes());
-                h = fnv_bytes(h, op.path.as_bytes());
-                h = fnv_bytes(h, op.input_entity.as_bytes());
-                h = fnv_bytes(h, op.output_entity.as_bytes());
+                hasher.update(op.name.as_bytes());
+                hasher.update(op.method.as_upper().as_bytes());
+                hasher.update(op.path.as_bytes());
+                hasher.update(op.input_entity.as_bytes());
+                hasher.update(op.output_entity.as_bytes());
             }
         }
-        h
+        let digest = hasher.finalize();
+        u64::from_le_bytes([
+            digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+        ])
     }
 
 

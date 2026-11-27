@@ -2,6 +2,7 @@
 import Gift.Core.SharedKernelIr
 import Gift.Semantics.Gift23_GiftVmBytecodeIsaAndFuel
 import Gift.Wall2.Gift02_Wall2Gfc1Kernel
+import Gift.Wall2.Gift54_Wall2Rust0AndEvidenceLattice
 
 /-!
 # Lean 4 ↔ Rust Mechanized Golden Test Vector Bridge (`Audit.GoldenVectors`)
@@ -10,10 +11,13 @@ Resides in `proofs/lean4/Audit/` (outside the `Gift/` leaf library) so core
 proof module cardinality and static import gates remain undisturbed.
 
 Defines canonical deterministic golden test vectors aligned 1:1 with:
-- `Gift23` (`gift-vm` register ISA, weighted fuel exhaustion, PC bounds),
+- `Gift23` (`gift-vm` register ISA, weighted fuel exhaustion, PC bounds,
+  division/modulo-by-zero traps, signed remainder boundaries, fuel-before-trap precedence),
 - `Gift.Core.SharedKernelIr` (exact bounded `i128` overflow boundaries,
-  signed truncated division/remainder, division/modulo by zero), and
-- `GiftWall2Gfc1` (`Gift02` Wall 2 GFC1 valid and invalid deduction steps),
+  signed truncated division/remainder, division/modulo by zero),
+- `GiftWall2Gfc1` (`Gift02` Wall 2 GFC1 valid and invalid deduction steps), and
+- `Gift54_Wall2Rust0AndEvidenceLattice` (`Gift54` 4-tier `EvidenceLevel` lattice
+  `Draft ⊑ Guarded ⊑ Dst ⊑ Proven` monotonicity and anti-proof-laundering gates),
 
 together with a pure JSON serializer `renderGoldenVectorsJson : String` whose
 output matches `tests/conformance/lean_rust_golden_vectors.json` field-for-field.
@@ -31,12 +35,14 @@ inductive LeanModuleTag where
   | gift23
   | sharedKernelIr
   | gift02
+  | gift54
   deriving DecidableEq, Repr
 
 def LeanModuleTag.asString : LeanModuleTag → String
   | .gift23 => "Gift23"
   | .sharedKernelIr => "SharedKernelIr"
   | .gift02 => "Gift02"
+  | .gift54 => "Gift54"
 
 /-- Expected terminal outcome tag shared between Lean and Rust `gift-vm`. -/
 inductive ExpectedOutcome where
@@ -47,6 +53,8 @@ inductive ExpectedOutcome where
   | pcOutOfBounds
   | wall2StepValid
   | wall2StepInvalid
+  | evidenceAccepted
+  | evidenceRejected
   deriving DecidableEq, Repr
 
 def ExpectedOutcome.asString : ExpectedOutcome → String
@@ -57,6 +65,8 @@ def ExpectedOutcome.asString : ExpectedOutcome → String
   | .pcOutOfBounds => "PcOutOfBounds"
   | .wall2StepValid => "Wall2StepValid"
   | .wall2StepInvalid => "Wall2StepInvalid"
+  | .evidenceAccepted => "EvidenceAccepted"
+  | .evidenceRejected => "EvidenceRejected"
 
 /-- Canonical VM bytecode instruction mirrored with `crates/gift-vm/src/lib.rs`. -/
 inductive GoldenInstr where
@@ -101,6 +111,16 @@ structure Wall2StepPayload where
   expectedValid : Bool
   deriving DecidableEq, Repr
 
+/-- Structured 4-tier Evidence Lattice payload for `Gift54` golden vectors. -/
+structure EvidenceStepPayload where
+  rule : String
+  caller : String
+  callee : String
+  required : String
+  expectedEffective : String
+  expectedAccepted : Bool
+  deriving DecidableEq, Repr
+
 /-- Canonical Lean ↔ Rust golden test vector record. -/
 structure GoldenVector where
   vectorId : String
@@ -109,12 +129,13 @@ structure GoldenVector where
   initFuel : Nat
   program : List GoldenInstr
   wall2Step : Option Wall2StepPayload
+  evidenceStep : Option EvidenceStepPayload
   expectedOutcome : ExpectedOutcome
   expectedValue : Option Int
   expectedSteps : Nat
   deriving DecidableEq, Repr
 
-/-! ## Concrete Machine-Checked Witnesses Against `SharedKernelIr` & `Gift02` -/
+/-! ## Concrete Machine-Checked Witnesses Against `SharedKernelIr`, `Gift02`, `Gift54` & `Gift23` -/
 
 /-- Exact `i128` boundary arithmetic witnesses from `Gift.Core.SharedKernelIr`. -/
 theorem gv07_shared_kernel_overflow :
@@ -187,7 +208,63 @@ theorem gv02_gift23_eval : Gift23.evalExpr gv02Expr = -63 := by
 theorem gv02_gift23_wcf : Gift23.wcfUpper gv02Expr = 4 := by
   decide
 
-/-! ## Canonical 20-Vector Golden Suite -/
+/-- Strict 4-tier `EvidenceLevel` lattice order witness: `Draft ⊑ Guarded ⊑ Dst ⊑ Proven`. -/
+theorem gv_evidence_lattice_order :
+    Gift54_Wall2Rust0AndEvidenceLattice.evRank .draft <
+      Gift54_Wall2Rust0AndEvidenceLattice.evRank .guarded ∧
+    Gift54_Wall2Rust0AndEvidenceLattice.evRank .guarded <
+      Gift54_Wall2Rust0AndEvidenceLattice.evRank .dst ∧
+    Gift54_Wall2Rust0AndEvidenceLattice.evRank .dst <
+      Gift54_Wall2Rust0AndEvidenceLattice.evRank .proven := by
+  decide
+
+/-- Anti-proof-laundering witness (`GV-21`): `Proven ⊓ Draft = Draft`. -/
+theorem gv21_evidence_anti_laundering :
+    Gift54_Wall2Rust0AndEvidenceLattice.evMeet .proven .draft = .draft :=
+  Gift54_Wall2Rust0AndEvidenceLattice.decide_hole_blocks_proven_laundering .proven
+
+/-- Monotonicity acceptance witness (`GV-22`): `Proven ⊓ Dst = Dst` and `Guarded ⊑ Dst`. -/
+theorem gv22_evidence_proven_dst_meets_guarded :
+    Gift54_Wall2Rust0AndEvidenceLattice.evMeet .proven .dst = .dst ∧
+    Gift54_Wall2Rust0AndEvidenceLattice.evRank .guarded ≤
+      Gift54_Wall2Rust0AndEvidenceLattice.evRank .dst := by
+  decide
+
+/-- Anti-escalation witness (`GV-23`): `Guarded ⊓ Dst = Guarded` and `¬ (Dst ⊑ Guarded)`. -/
+theorem gv23_evidence_guarded_dst_rejects_dst :
+    Gift54_Wall2Rust0AndEvidenceLattice.evMeet .guarded .dst = .guarded ∧
+    ¬ (Gift54_Wall2Rust0AndEvidenceLattice.evRank .dst ≤
+      Gift54_Wall2Rust0AndEvidenceLattice.evRank .guarded) := by
+  decide
+
+/-- Top-element identity witness (`GV-24`): `Proven ⊓ Proven = Proven`. -/
+theorem gv24_evidence_proven_identity :
+    Gift54_Wall2Rust0AndEvidenceLattice.evMeet .proven .proven = .proven :=
+  Gift54_Wall2Rust0AndEvidenceLattice.evMeet_proven_identity .proven
+
+/-- Weighted fuel and boundary arithmetic witnesses for `Gift23` `Div`/`Mod` (`GV-25`..`GV-30`). -/
+theorem gv25_div_fuel_cost : goldenFuelCost (.div 2 0 1) = 4 := rfl
+
+theorem gv26_mod_fuel_cost : goldenFuelCost (.mod 2 0 1) = 4 := rfl
+
+theorem gv27_i128_min_mod_neg_one_overflow_boundary :
+    ¬ inI128Range (-i128Min) := by
+  unfold inI128Range i128Min i128Max
+  omega
+
+theorem gv28_div_fuel_precedence_boundary :
+    goldenFuelCost (.loadImm 0 42) + goldenFuelCost (.loadImm 1 0) +
+      goldenFuelCost (.div 2 0 1) = 6 := rfl
+
+theorem gv29_trunc_rem_pos_neg :
+    Int.tdiv 17 (-5) = -3 ∧ 17 - (-5) * Int.tdiv 17 (-5) = 2 := by
+  decide
+
+theorem gv30_mod_fuel_precedence_boundary :
+    goldenFuelCost (.loadImm 0 42) + goldenFuelCost (.loadImm 1 0) +
+      goldenFuelCost (.mod 2 0 1) = 6 := rfl
+
+/-! ## Canonical 30-Vector Golden Suite -/
 
 def goldenVectors : List GoldenVector :=
   [ { vectorId := "GV-01"
@@ -202,6 +279,7 @@ def goldenVectors : List GoldenVector :=
         , .sub 4 2 3
         , .ret 4 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .halted
       expectedValue := some 70
       expectedSteps := 6 }
@@ -216,6 +294,7 @@ def goldenVectors : List GoldenVector :=
         , .mov 3 2
         , .ret 3 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .halted
       expectedValue := some (-63)
       expectedSteps := 5 }
@@ -229,6 +308,7 @@ def goldenVectors : List GoldenVector :=
         , .mul 2 0 1
         , .ret 2 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .outOfFuel
       expectedValue := none
       expectedSteps := 2 }
@@ -238,6 +318,7 @@ def goldenVectors : List GoldenVector :=
       initFuel := 5
       program := [.jmp 0]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .outOfFuel
       expectedValue := none
       expectedSteps := 5 }
@@ -255,6 +336,7 @@ def goldenVectors : List GoldenVector :=
         , .jmp 3
         , .ret 1 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .halted
       expectedValue := some 10
       expectedSteps := 21 }
@@ -264,6 +346,7 @@ def goldenVectors : List GoldenVector :=
       initFuel := 10
       program := [.loadImm 0 99]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .pcOutOfBounds
       expectedValue := none
       expectedSteps := 1 }
@@ -277,6 +360,7 @@ def goldenVectors : List GoldenVector :=
         , .add 2 0 1
         , .ret 2 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .arithmeticOverflow
       expectedValue := none
       expectedSteps := 3 }
@@ -290,6 +374,7 @@ def goldenVectors : List GoldenVector :=
         , .sub 2 0 1
         , .ret 2 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .arithmeticOverflow
       expectedValue := none
       expectedSteps := 3 }
@@ -303,6 +388,7 @@ def goldenVectors : List GoldenVector :=
         , .mul 2 0 1
         , .ret 2 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .arithmeticOverflow
       expectedValue := none
       expectedSteps := 3 }
@@ -316,6 +402,7 @@ def goldenVectors : List GoldenVector :=
         , .add 2 0 1
         , .ret 2 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .halted
       expectedValue := some i128Max
       expectedSteps := 4 }
@@ -329,6 +416,7 @@ def goldenVectors : List GoldenVector :=
         , .add 2 0 1
         , .ret 2 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .halted
       expectedValue := some (-1)
       expectedSteps := 4 }
@@ -342,6 +430,7 @@ def goldenVectors : List GoldenVector :=
         , .div 2 0 1
         , .ret 2 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .halted
       expectedValue := some (-3)
       expectedSteps := 4 }
@@ -355,6 +444,7 @@ def goldenVectors : List GoldenVector :=
         , .mod 2 0 1
         , .ret 2 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .halted
       expectedValue := some (-2)
       expectedSteps := 4 }
@@ -368,6 +458,7 @@ def goldenVectors : List GoldenVector :=
         , .div 2 0 1
         , .ret 2 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .divisionByZero
       expectedValue := none
       expectedSteps := 3 }
@@ -381,6 +472,7 @@ def goldenVectors : List GoldenVector :=
         , .div 2 0 1
         , .ret 2 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .arithmeticOverflow
       expectedValue := none
       expectedSteps := 3 }
@@ -394,6 +486,7 @@ def goldenVectors : List GoldenVector :=
         , .mod 2 0 1
         , .ret 2 ]
       wall2Step := none
+      evidenceStep := none
       expectedOutcome := .divisionByZero
       expectedValue := none
       expectedSteps := 3 }
@@ -415,6 +508,7 @@ def goldenVectors : List GoldenVector :=
           tag1 := 0
           tag2 := 0
           expectedValid := true }
+      evidenceStep := none
       expectedOutcome := .wall2StepValid
       expectedValue := some 1
       expectedSteps := 4 }
@@ -436,6 +530,7 @@ def goldenVectors : List GoldenVector :=
           tag1 := 0
           tag2 := 0
           expectedValid := false }
+      evidenceStep := none
       expectedOutcome := .wall2StepInvalid
       expectedValue := some 0
       expectedSteps := 4 }
@@ -459,6 +554,7 @@ def goldenVectors : List GoldenVector :=
           tag1 := 0
           tag2 := 1
           expectedValid := true }
+      evidenceStep := none
       expectedOutcome := .wall2StepValid
       expectedValue := some 1
       expectedSteps := 6 }
@@ -480,11 +576,208 @@ def goldenVectors : List GoldenVector :=
           tag1 := 0
           tag2 := 0
           expectedValid := false }
+      evidenceStep := none
       expectedOutcome := .wall2StepInvalid
       expectedValue := some 0
-      expectedSteps := 4 } ]
+      expectedSteps := 4 }
+  , { vectorId := "GV-21"
+      leanModule := .gift54
+      description := "EvidenceLevel anti-laundering: Proven caller with Draft callee degrades to Draft and fails Proven gate"
+      initFuel := 16
+      program :=
+        [ .loadImm 0 3
+        , .loadImm 1 0
+        , .loadImm 2 3
+        , .cmpLt 3 0 1
+        , .brZero 3 7
+        , .mov 4 0
+        , .jmp 8
+        , .mov 4 1
+        , .cmpLt 5 4 2
+        , .loadImm 6 1
+        , .sub 7 6 5
+        , .ret 7 ]
+      wall2Step := none
+      evidenceStep := some
+        { rule := "antiLaundering"
+          caller := "Proven"
+          callee := "Draft"
+          required := "Proven"
+          expectedEffective := "Draft"
+          expectedAccepted := false }
+      expectedOutcome := .evidenceRejected
+      expectedValue := some 0
+      expectedSteps := 10 }
+  , { vectorId := "GV-22"
+      leanModule := .gift54
+      description := "EvidenceLevel monotonicity: Proven caller with Dst callee yields Dst and satisfies Guarded gate"
+      initFuel := 16
+      program :=
+        [ .loadImm 0 3
+        , .loadImm 1 2
+        , .loadImm 2 1
+        , .cmpLt 3 0 1
+        , .brZero 3 7
+        , .mov 4 0
+        , .jmp 8
+        , .mov 4 1
+        , .cmpLt 5 4 2
+        , .loadImm 6 1
+        , .sub 7 6 5
+        , .ret 7 ]
+      wall2Step := none
+      evidenceStep := some
+        { rule := "meetMonotone"
+          caller := "Proven"
+          callee := "Dst"
+          required := "Guarded"
+          expectedEffective := "Dst"
+          expectedAccepted := true }
+      expectedOutcome := .evidenceAccepted
+      expectedValue := some 1
+      expectedSteps := 10 }
+  , { vectorId := "GV-23"
+      leanModule := .gift54
+      description := "EvidenceLevel anti-escalation: Guarded caller with Dst callee stays Guarded and fails Dst gate"
+      initFuel := 16
+      program :=
+        [ .loadImm 0 1
+        , .loadImm 1 2
+        , .loadImm 2 2
+        , .cmpLt 3 0 1
+        , .brZero 3 7
+        , .mov 4 0
+        , .jmp 8
+        , .mov 4 1
+        , .cmpLt 5 4 2
+        , .loadImm 6 1
+        , .sub 7 6 5
+        , .ret 7 ]
+      wall2Step := none
+      evidenceStep := some
+        { rule := "antiEscalation"
+          caller := "Guarded"
+          callee := "Dst"
+          required := "Dst"
+          expectedEffective := "Guarded"
+          expectedAccepted := false }
+      expectedOutcome := .evidenceRejected
+      expectedValue := some 0
+      expectedSteps := 11 }
+  , { vectorId := "GV-24"
+      leanModule := .gift54
+      description := "EvidenceLevel top identity: Proven caller with Proven callee preserves Proven and passes strict Proven gate"
+      initFuel := 16
+      program :=
+        [ .loadImm 0 3
+        , .loadImm 1 3
+        , .loadImm 2 3
+        , .cmpLt 3 0 1
+        , .brZero 3 7
+        , .mov 4 0
+        , .jmp 8
+        , .mov 4 1
+        , .cmpLt 5 4 2
+        , .loadImm 6 1
+        , .sub 7 6 5
+        , .ret 7 ]
+      wall2Step := none
+      evidenceStep := some
+        { rule := "topIdentity"
+          caller := "Proven"
+          callee := "Proven"
+          required := "Proven"
+          expectedEffective := "Proven"
+          expectedAccepted := true }
+      expectedOutcome := .evidenceAccepted
+      expectedValue := some 1
+      expectedSteps := 10 }
+  , { vectorId := "GV-25"
+      leanModule := .gift23
+      description := "Gift23 division-by-zero boundary: 0 / 0 traps with DivisionByZero"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 0
+        , .loadImm 1 0
+        , .div 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      evidenceStep := none
+      expectedOutcome := .divisionByZero
+      expectedValue := none
+      expectedSteps := 3 }
+  , { vectorId := "GV-26"
+      leanModule := .gift23
+      description := "Gift23 modulo-by-zero boundary: 0 % 0 traps with DivisionByZero"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 0
+        , .loadImm 1 0
+        , .mod 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      evidenceStep := none
+      expectedOutcome := .divisionByZero
+      expectedValue := none
+      expectedSteps := 3 }
+  , { vectorId := "GV-27"
+      leanModule := .gift23
+      description := "Gift23 modulo overflow boundary: i128::MIN % (-1) traps with ArithmeticOverflow"
+      initFuel := 10
+      program :=
+        [ .loadImm 0 i128Min
+        , .loadImm 1 (-1)
+        , .mod 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      evidenceStep := none
+      expectedOutcome := .arithmeticOverflow
+      expectedValue := none
+      expectedSteps := 3 }
+  , { vectorId := "GV-28"
+      leanModule := .gift23
+      description := "Gift23 fuel-before-trap precedence on Div by zero (cost 4, fuel remaining 3)"
+      initFuel := 5
+      program :=
+        [ .loadImm 0 42
+        , .loadImm 1 0
+        , .div 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      evidenceStep := none
+      expectedOutcome := .outOfFuel
+      expectedValue := none
+      expectedSteps := 2 }
+  , { vectorId := "GV-29"
+      leanModule := .gift23
+      description := "Gift23 signed truncated remainder with negative divisor: 17 % (-5) = 2 under exact Mod fuel 7"
+      initFuel := 7
+      program :=
+        [ .loadImm 0 17
+        , .loadImm 1 (-5)
+        , .mod 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      evidenceStep := none
+      expectedOutcome := .halted
+      expectedValue := some 2
+      expectedSteps := 4 }
+  , { vectorId := "GV-30"
+      leanModule := .gift23
+      description := "Gift23 fuel-before-trap precedence on Mod by zero (cost 4, fuel remaining 3)"
+      initFuel := 5
+      program :=
+        [ .loadImm 0 42
+        , .loadImm 1 0
+        , .mod 2 0 1
+        , .ret 2 ]
+      wall2Step := none
+      evidenceStep := none
+      expectedOutcome := .outOfFuel
+      expectedValue := none
+      expectedSteps := 2 } ]
 
-theorem goldenVectors_count : goldenVectors.length = 20 := by
+theorem goldenVectors_count : goldenVectors.length = 30 := by
   decide
 
 /-! ## Deterministic JSON Serializer (`renderGoldenVectorsJson`) -/
@@ -527,9 +820,14 @@ private def renderWall2StepJson : Option Wall2StepPayload → String
   | some w =>
       s!"\{\"rule\":{jsonStr w.rule},\"env_len\":{w.envLen},\"parent_idx\":{w.parentIdx},\"lhs\":{jsonStr (toString w.lhs)},\"rhs\":{jsonStr (toString w.rhs)},\"tag1\":{w.tag1},\"tag2\":{w.tag2},\"expected_valid\":{w.expectedValid}}"
 
+private def renderEvidenceStepJson : Option EvidenceStepPayload → String
+  | none => "null"
+  | some e =>
+      s!"\{\"rule\":{jsonStr e.rule},\"caller\":{jsonStr e.caller},\"callee\":{jsonStr e.callee},\"required\":{jsonStr e.required},\"expected_effective\":{jsonStr e.expectedEffective},\"expected_accepted\":{e.expectedAccepted}}"
+
 private def renderVectorJson (v : GoldenVector) : String :=
   let progItems := String.intercalate "," (v.program.map renderInstrJson)
-  s!"\{\"vector_id\":{jsonStr v.vectorId},\"lean_module\":{jsonStr v.leanModule.asString},\"description\":{jsonStr v.description},\"init_fuel\":{v.initFuel},\"program\":[{progItems}],\"wall2_step\":{renderWall2StepJson v.wall2Step},\"expected_outcome\":{jsonStr v.expectedOutcome.asString},\"expected_value\":{jsonOptIntStr v.expectedValue},\"expected_steps\":{v.expectedSteps}}"
+  s!"\{\"vector_id\":{jsonStr v.vectorId},\"lean_module\":{jsonStr v.leanModule.asString},\"description\":{jsonStr v.description},\"init_fuel\":{v.initFuel},\"program\":[{progItems}],\"wall2_step\":{renderWall2StepJson v.wall2Step},\"evidence_step\":{renderEvidenceStepJson v.evidenceStep},\"expected_outcome\":{jsonStr v.expectedOutcome.asString},\"expected_value\":{jsonOptIntStr v.expectedValue},\"expected_steps\":{v.expectedSteps}}"
 
 /-- Renders the complete deterministic Lean ↔ Rust golden vector suite as JSON. -/
 def renderGoldenVectorsJson : String :=

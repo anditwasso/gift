@@ -299,7 +299,7 @@ fn validate_smt_label(label: &str) -> Result<(), SmtPoolError> {
         ));
     }
     for ch in label.chars() {
-        if ch.is_whitespace() || matches!(ch, '(' | ')' | '"' | ';' | '|' | '\0') {
+        if ch.is_whitespace() || matches!(ch, '(' | ')' | '\u{22}' | ';' | '|' | '\0') {
             return Err(SmtPoolError::ProtocolError(format!(
                 "invalid character `{ch}` in assertion label `{label}`"
             )));
@@ -347,7 +347,7 @@ fn validate_smt_fragment(
             if ch == '\\' && !prev_escape {
                 prev_escape = true;
             } else {
-                if ch == '"' && !prev_escape {
+                if ch == '\u{22}' && !prev_escape {
                     in_string = false;
                 }
                 prev_escape = false;
@@ -361,7 +361,7 @@ fn validate_smt_fragment(
                     top_head.clear();
                     awaiting_top_head = false;
                 }
-            } else if ch == '(' || ch == ')' || ch == ';' || ch == '"' {
+            } else if ch == '(' || ch == ')' || ch == ';' || ch == '\u{22}' {
                 if !top_head.is_empty() {
                     check_forbidden_top_level_head(&top_head, context)?;
                     top_head.clear();
@@ -377,7 +377,7 @@ fn validate_smt_fragment(
                 in_comment = true;
                 in_top_atom = false;
             }
-            '"' => {
+            '\u{22}' => {
                 if depth == 0 && !in_top_atom {
                     top_level_forms = top_level_forms.saturating_add(1);
                 }
@@ -530,7 +530,7 @@ fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolErro
                 if ch == '\\' && !prev_escape {
                     prev_escape = true;
                 } else {
-                    if ch == '"' && !prev_escape {
+                    if ch == '\u{22}' && !prev_escape {
                         in_string = false;
                     }
                     prev_escape = false;
@@ -541,7 +541,7 @@ fn read_balanced_sexpr<R: BufRead>(reader: &mut R) -> Result<String, SmtPoolErro
                 ';' => {
                     in_comment = true;
                 }
-                '"' => {
+                '\u{22}' => {
                     in_string = true;
                     saw_token = true;
                 }
@@ -625,7 +625,7 @@ impl SubprocessWorker {
         worker.flush()?;
 
         let ack = read_balanced_sexpr(&mut worker.stdout)?;
-        let cleaned = ack.trim_matches('"');
+        let cleaned = ack.trim_matches('\u{22}');
         if cleaned != HANDSHAKE_TOKEN {
             return Err(SmtPoolError::ProtocolError(format!(
                 "unexpected handshake response: {ack}"
@@ -700,7 +700,7 @@ impl SubprocessWorker {
         self.write_line(&format!("(echo \"{POP_SYNC_TOKEN}\")"))?;
         self.flush()?;
         let sync = read_balanced_sexpr(&mut self.stdout)?;
-        if sync.trim_matches('"') != POP_SYNC_TOKEN {
+        if sync.trim_matches('\u{22}') != POP_SYNC_TOKEN {
             return Err(SmtPoolError::ProtocolError(format!(
                 "expected pop sync token `{POP_SYNC_TOKEN}`, got `{sync}`"
             )));

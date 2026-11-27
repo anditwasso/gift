@@ -1498,16 +1498,18 @@ fn is_useful(env: &TypeEnv, matrix: &[Vec<Pattern>], row: &[Pattern], col_types:
     let rest_tys = &col_types[1..];
 
 
-    match first {
-        Pattern::Or(alts) => alts.iter().any(|alt| {
-            let mut alt_row = Vec::with_capacity(row.len());
-            alt_row.push(alt.clone());
-            alt_row.extend_from_slice(rest);
-            is_useful(env, matrix, &alt_row, col_types)
-        }),
+    let head = match first {
+        Pattern::Or(alts) => {
+            return alts.iter().any(|alt| {
+                let mut alt_row = Vec::with_capacity(row.len());
+                alt_row.push(alt.clone());
+                alt_row.extend_from_slice(rest);
+                is_useful(env, matrix, &alt_row, col_types)
+            });
+        }
         Pattern::Wildcard | Pattern::Var(_) => {
             let present = collect_col0_ctors(matrix);
-            if is_complete_signature(env, head_ty, &present) {
+            return if is_complete_signature(env, head_ty, &present) {
                 let all = all_ctors_for_type(env, head_ty).unwrap_or_default();
                 all.iter().any(|ctor| {
                     let arg_tys = ctor_arg_types(env, head_ty, ctor);
@@ -1521,29 +1523,24 @@ fn is_useful(env: &TypeEnv, matrix: &[Vec<Pattern>], row: &[Pattern], col_types:
             } else {
                 let def = default_matrix(matrix);
                 is_useful(env, &def, rest, rest_tys)
-            }
-        }
-        _ => {
-            let head = match first {
-                Pattern::UnitLit => CtorHead::Unit,
-                Pattern::BoolLit(b) => CtorHead::Bool(*b),
-                Pattern::IntLit(i) => CtorHead::Int(*i),
-                Pattern::Tuple(ps) => CtorHead::Tuple(ps.len()),
-                Pattern::Ctor { name, args } => CtorHead::EnumCtor {
-                    name: name.clone(),
-                    arity: args.len(),
-                },
-                _ => unreachable!(),
             };
-            let spec_mat = specialize_matrix(matrix, &head);
-            let spec_rows = specialize_row(row, &head);
-            let mut next_tys = ctor_arg_types(env, head_ty, &head);
-            next_tys.extend_from_slice(rest_tys);
-            spec_rows
-                .iter()
-                .any(|sr| is_useful(env, &spec_mat, sr, &next_tys))
         }
-    }
+        Pattern::UnitLit => CtorHead::Unit,
+        Pattern::BoolLit(b) => CtorHead::Bool(*b),
+        Pattern::IntLit(i) => CtorHead::Int(*i),
+        Pattern::Tuple(ps) => CtorHead::Tuple(ps.len()),
+        Pattern::Ctor { name, args } => CtorHead::EnumCtor {
+            name: name.clone(),
+            arity: args.len(),
+        },
+    };
+    let spec_mat = specialize_matrix(matrix, &head);
+    let spec_rows = specialize_row(row, &head);
+    let mut next_tys = ctor_arg_types(env, head_ty, &head);
+    next_tys.extend_from_slice(rest_tys);
+    spec_rows
+        .iter()
+        .any(|sr| is_useful(env, &spec_mat, sr, &next_tys))
 }
 
 

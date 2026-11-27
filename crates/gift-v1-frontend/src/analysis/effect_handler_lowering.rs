@@ -166,13 +166,13 @@ pub fn lower_effect_fn_to_rust_evidence(
 
 /// Canonical, deterministically ordered set of algebraic effect capabilities.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct EffectRow {
+pub(crate) struct EffectRow {
     capabilities: BTreeSet<CapKind>,
 }
 
 impl EffectRow {
     /// Creates an empty (pure) effect row.
-    pub fn pure() -> Self {
+    pub(crate) fn pure() -> Self {
         Self {
             capabilities: BTreeSet::new(),
         }
@@ -180,7 +180,7 @@ impl EffectRow {
 
     /// Creates an effect row from an iterator of capabilities, normalizing away
     /// redundant `Pure` markers.
-    pub fn from_caps(caps: impl IntoIterator<Item = CapKind>) -> Self {
+    pub(crate) fn from_caps(caps: impl IntoIterator<Item = CapKind>) -> Self {
         let mut set = BTreeSet::new();
         for cap in caps {
             if cap != CapKind::Pure {
@@ -191,24 +191,24 @@ impl EffectRow {
     }
 
     /// Inserts a capability into this row (ignoring `Pure`).
-    pub fn insert(&mut self, cap: CapKind) {
+    pub(crate) fn insert(&mut self, cap: CapKind) {
         if cap != CapKind::Pure {
             self.capabilities.insert(cap);
         }
     }
 
     /// Returns the ordered set of non-pure capabilities in this row.
-    pub fn capabilities(&self) -> &BTreeSet<CapKind> {
+    pub(crate) fn capabilities(&self) -> &BTreeSet<CapKind> {
         &self.capabilities
     }
 
     /// Returns `true` if this row has no non-pure effects.
-    pub fn is_pure(&self) -> bool {
+    pub(crate) fn is_pure(&self) -> bool {
         self.capabilities.is_empty()
     }
 
     /// Computes the deterministic union of two effect rows.
-    pub fn union(&self, other: &Self) -> Self {
+    pub(crate) fn union(&self, other: &Self) -> Self {
         let mut merged = self.capabilities.clone();
         merged.extend(other.capabilities.iter().copied());
         Self {
@@ -218,7 +218,7 @@ impl EffectRow {
 
     /// Returns `true` if every capability required by `requested` is satisfied
     /// via attenuation from at least one capability granted in `self`.
-    pub fn can_attenuate_to(&self, requested: &Self) -> bool {
+    pub(crate) fn can_attenuate_to(&self, requested: &Self) -> bool {
         requested.capabilities.iter().all(|&req| {
             req == CapKind::Pure
                 || self
@@ -229,7 +229,7 @@ impl EffectRow {
     }
 
     /// Verifies that `self` (the granted row) can safely attenuate to `requested`.
-    pub fn verify_attenuation_to(&self, requested: &Self) -> Result<(), String> {
+    pub(crate) fn verify_attenuation_to(&self, requested: &Self) -> Result<(), String> {
         for &req in &requested.capabilities {
             if req == CapKind::Pure {
                 continue;
@@ -259,7 +259,7 @@ impl EffectRow {
 
     /// Formats the Rust static-dispatch trait bound list for this effect row
     /// (zero `dyn`, deterministic `BTreeSet` order).
-    pub fn rust_trait_bounds(&self) -> String {
+    pub(crate) fn rust_trait_bounds(&self) -> String {
         if self.capabilities.is_empty() {
             CapKind::Pure.default_evidence_trait().to_string()
         } else {
@@ -288,7 +288,7 @@ impl EffectLoweringEnv {
     }
 
     /// Registers a named function with its declared effect row.
-    pub fn register_fn(&mut self, fn_name: impl Into<String>, row: EffectRow) {
+    pub(crate) fn register_fn(&mut self, fn_name: impl Into<String>, row: EffectRow) {
         self.fn_effects.insert(fn_name.into(), row);
     }
 

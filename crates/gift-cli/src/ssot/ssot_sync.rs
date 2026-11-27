@@ -1357,10 +1357,8 @@ fn verify_goal_ownership(specs: &[SpecFileRecord]) -> Vec<String> {
 
     // I0：声明完整性 + I2 单调包含 + I5 编号合法
     for spec in specs {
-        let owns_decl = spec.owns_goals.as_ref();
-        let covers_decl = spec.covers_goals.as_ref();
-        if owns_decl.is_none() || covers_decl.is_none() {
-            let missing = match (owns_decl.is_none(), covers_decl.is_none()) {
+        let (Some(owns), Some(cov)) = (spec.owns_goals.as_ref(), spec.covers_goals.as_ref()) else {
+            let missing = match (spec.owns_goals.is_none(), spec.covers_goals.is_none()) {
                 (true, true) => "`owns_goals` 与 `covers_goals`",
                 (true, false) => "`owns_goals`",
                 _ => "`covers_goals`",
@@ -1371,9 +1369,7 @@ fn verify_goal_ownership(specs: &[SpecFileRecord]) -> Vec<String> {
                 spec.rel_path, spec.id
             ));
             continue;
-        }
-        let owns = owns_decl.expect("already checked");
-        let cov = covers_decl.expect("already checked");
+        };
 
         let mut cov_set = BTreeSet::new();
         for goal in cov {

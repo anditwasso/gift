@@ -16,6 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 
+pub mod wire_types;
+
 /// Canonical 8-byte wire format magic prefix for `GFCBOR1`.
 pub const GFCBOR1_MAGIC: &[u8; 8] = b"GFCBOR1\0";
 

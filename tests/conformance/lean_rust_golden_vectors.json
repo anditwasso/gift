@@ -1,7 +1,7 @@
 {
   "schema_version": "gift-lean-rust-golden-v1",
   "lean_source": "proofs/lean4/Audit/GoldenVectors.lean",
-  "vector_count": 20,
+  "vector_count": 30,
   "vectors": [
     {
       "vector_id": "GV-01",
@@ -17,6 +17,7 @@
         {"op": "Ret", "reg": 4}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "Halted",
       "expected_value": "70",
       "expected_steps": 6
@@ -34,6 +35,7 @@
         {"op": "Ret", "reg": 3}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "Halted",
       "expected_value": "-63",
       "expected_steps": 5
@@ -50,6 +52,7 @@
         {"op": "Ret", "reg": 2}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "OutOfFuel",
       "expected_value": null,
       "expected_steps": 2
@@ -63,6 +66,7 @@
         {"op": "Jmp", "target": 0}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "OutOfFuel",
       "expected_value": null,
       "expected_steps": 5
@@ -83,6 +87,7 @@
         {"op": "Ret", "reg": 1}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "Halted",
       "expected_value": "10",
       "expected_steps": 21
@@ -96,6 +101,7 @@
         {"op": "LoadImm", "dst": 0, "val": "99"}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "PcOutOfBounds",
       "expected_value": null,
       "expected_steps": 1
@@ -112,6 +118,7 @@
         {"op": "Ret", "reg": 2}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "ArithmeticOverflow",
       "expected_value": null,
       "expected_steps": 3
@@ -128,6 +135,7 @@
         {"op": "Ret", "reg": 2}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "ArithmeticOverflow",
       "expected_value": null,
       "expected_steps": 3
@@ -144,6 +152,7 @@
         {"op": "Ret", "reg": 2}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "ArithmeticOverflow",
       "expected_value": null,
       "expected_steps": 3
@@ -160,6 +169,7 @@
         {"op": "Ret", "reg": 2}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "Halted",
       "expected_value": "170141183460469231731687303715884105727",
       "expected_steps": 4
@@ -176,6 +186,7 @@
         {"op": "Ret", "reg": 2}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "Halted",
       "expected_value": "-1",
       "expected_steps": 4
@@ -192,6 +203,7 @@
         {"op": "Ret", "reg": 2}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "Halted",
       "expected_value": "-3",
       "expected_steps": 4
@@ -208,6 +220,7 @@
         {"op": "Ret", "reg": 2}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "Halted",
       "expected_value": "-2",
       "expected_steps": 4
@@ -224,6 +237,7 @@
         {"op": "Ret", "reg": 2}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "DivisionByZero",
       "expected_value": null,
       "expected_steps": 3
@@ -240,6 +254,7 @@
         {"op": "Ret", "reg": 2}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "ArithmeticOverflow",
       "expected_value": null,
       "expected_steps": 3
@@ -256,6 +271,7 @@
         {"op": "Ret", "reg": 2}
       ],
       "wall2_step": null,
+      "evidence_step": null,
       "expected_outcome": "DivisionByZero",
       "expected_value": null,
       "expected_steps": 3
@@ -281,6 +297,7 @@
         "tag2": 0,
         "expected_valid": true
       },
+      "evidence_step": null,
       "expected_outcome": "Wall2StepValid",
       "expected_value": "1",
       "expected_steps": 4
@@ -306,6 +323,7 @@
         "tag2": 0,
         "expected_valid": false
       },
+      "evidence_step": null,
       "expected_outcome": "Wall2StepInvalid",
       "expected_value": "0",
       "expected_steps": 4
@@ -333,6 +351,7 @@
         "tag2": 1,
         "expected_valid": true
       },
+      "evidence_step": null,
       "expected_outcome": "Wall2StepValid",
       "expected_value": "1",
       "expected_steps": 6
@@ -358,9 +377,240 @@
         "tag2": 0,
         "expected_valid": false
       },
+      "evidence_step": null,
       "expected_outcome": "Wall2StepInvalid",
       "expected_value": "0",
       "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-21",
+      "lean_module": "Gift54",
+      "description": "EvidenceLevel anti-laundering: Proven caller with Draft callee degrades to Draft and fails Proven gate",
+      "init_fuel": 16,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "3"},
+        {"op": "LoadImm", "dst": 1, "val": "0"},
+        {"op": "LoadImm", "dst": 2, "val": "3"},
+        {"op": "CmpLt", "dst": 3, "r1": 0, "r2": 1},
+        {"op": "BrZero", "reg": 3, "target": 7},
+        {"op": "Mov", "dst": 4, "src": 0},
+        {"op": "Jmp", "target": 8},
+        {"op": "Mov", "dst": 4, "src": 1},
+        {"op": "CmpLt", "dst": 5, "r1": 4, "r2": 2},
+        {"op": "LoadImm", "dst": 6, "val": "1"},
+        {"op": "Sub", "dst": 7, "r1": 6, "r2": 5},
+        {"op": "Ret", "reg": 7}
+      ],
+      "wall2_step": null,
+      "evidence_step": {
+        "rule": "antiLaundering",
+        "caller": "Proven",
+        "callee": "Draft",
+        "required": "Proven",
+        "expected_effective": "Draft",
+        "expected_accepted": false
+      },
+      "expected_outcome": "EvidenceRejected",
+      "expected_value": "0",
+      "expected_steps": 10
+    },
+    {
+      "vector_id": "GV-22",
+      "lean_module": "Gift54",
+      "description": "EvidenceLevel monotonicity: Proven caller with Dst callee yields Dst and satisfies Guarded gate",
+      "init_fuel": 16,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "3"},
+        {"op": "LoadImm", "dst": 1, "val": "2"},
+        {"op": "LoadImm", "dst": 2, "val": "1"},
+        {"op": "CmpLt", "dst": 3, "r1": 0, "r2": 1},
+        {"op": "BrZero", "reg": 3, "target": 7},
+        {"op": "Mov", "dst": 4, "src": 0},
+        {"op": "Jmp", "target": 8},
+        {"op": "Mov", "dst": 4, "src": 1},
+        {"op": "CmpLt", "dst": 5, "r1": 4, "r2": 2},
+        {"op": "LoadImm", "dst": 6, "val": "1"},
+        {"op": "Sub", "dst": 7, "r1": 6, "r2": 5},
+        {"op": "Ret", "reg": 7}
+      ],
+      "wall2_step": null,
+      "evidence_step": {
+        "rule": "meetMonotone",
+        "caller": "Proven",
+        "callee": "Dst",
+        "required": "Guarded",
+        "expected_effective": "Dst",
+        "expected_accepted": true
+      },
+      "expected_outcome": "EvidenceAccepted",
+      "expected_value": "1",
+      "expected_steps": 10
+    },
+    {
+      "vector_id": "GV-23",
+      "lean_module": "Gift54",
+      "description": "EvidenceLevel anti-escalation: Guarded caller with Dst callee stays Guarded and fails Dst gate",
+      "init_fuel": 16,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "1"},
+        {"op": "LoadImm", "dst": 1, "val": "2"},
+        {"op": "LoadImm", "dst": 2, "val": "2"},
+        {"op": "CmpLt", "dst": 3, "r1": 0, "r2": 1},
+        {"op": "BrZero", "reg": 3, "target": 7},
+        {"op": "Mov", "dst": 4, "src": 0},
+        {"op": "Jmp", "target": 8},
+        {"op": "Mov", "dst": 4, "src": 1},
+        {"op": "CmpLt", "dst": 5, "r1": 4, "r2": 2},
+        {"op": "LoadImm", "dst": 6, "val": "1"},
+        {"op": "Sub", "dst": 7, "r1": 6, "r2": 5},
+        {"op": "Ret", "reg": 7}
+      ],
+      "wall2_step": null,
+      "evidence_step": {
+        "rule": "antiEscalation",
+        "caller": "Guarded",
+        "callee": "Dst",
+        "required": "Dst",
+        "expected_effective": "Guarded",
+        "expected_accepted": false
+      },
+      "expected_outcome": "EvidenceRejected",
+      "expected_value": "0",
+      "expected_steps": 11
+    },
+    {
+      "vector_id": "GV-24",
+      "lean_module": "Gift54",
+      "description": "EvidenceLevel top identity: Proven caller with Proven callee preserves Proven and passes strict Proven gate",
+      "init_fuel": 16,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "3"},
+        {"op": "LoadImm", "dst": 1, "val": "3"},
+        {"op": "LoadImm", "dst": 2, "val": "3"},
+        {"op": "CmpLt", "dst": 3, "r1": 0, "r2": 1},
+        {"op": "BrZero", "reg": 3, "target": 7},
+        {"op": "Mov", "dst": 4, "src": 0},
+        {"op": "Jmp", "target": 8},
+        {"op": "Mov", "dst": 4, "src": 1},
+        {"op": "CmpLt", "dst": 5, "r1": 4, "r2": 2},
+        {"op": "LoadImm", "dst": 6, "val": "1"},
+        {"op": "Sub", "dst": 7, "r1": 6, "r2": 5},
+        {"op": "Ret", "reg": 7}
+      ],
+      "wall2_step": null,
+      "evidence_step": {
+        "rule": "topIdentity",
+        "caller": "Proven",
+        "callee": "Proven",
+        "required": "Proven",
+        "expected_effective": "Proven",
+        "expected_accepted": true
+      },
+      "expected_outcome": "EvidenceAccepted",
+      "expected_value": "1",
+      "expected_steps": 10
+    },
+    {
+      "vector_id": "GV-25",
+      "lean_module": "Gift23",
+      "description": "Gift23 division-by-zero boundary: 0 / 0 traps with DivisionByZero",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "0"},
+        {"op": "LoadImm", "dst": 1, "val": "0"},
+        {"op": "Div", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "DivisionByZero",
+      "expected_value": null,
+      "expected_steps": 3
+    },
+    {
+      "vector_id": "GV-26",
+      "lean_module": "Gift23",
+      "description": "Gift23 modulo-by-zero boundary: 0 % 0 traps with DivisionByZero",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "0"},
+        {"op": "LoadImm", "dst": 1, "val": "0"},
+        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "DivisionByZero",
+      "expected_value": null,
+      "expected_steps": 3
+    },
+    {
+      "vector_id": "GV-27",
+      "lean_module": "Gift23",
+      "description": "Gift23 modulo overflow boundary: i128::MIN % (-1) traps with ArithmeticOverflow",
+      "init_fuel": 10,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "-170141183460469231731687303715884105728"},
+        {"op": "LoadImm", "dst": 1, "val": "-1"},
+        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "ArithmeticOverflow",
+      "expected_value": null,
+      "expected_steps": 3
+    },
+    {
+      "vector_id": "GV-28",
+      "lean_module": "Gift23",
+      "description": "Gift23 fuel-before-trap precedence on Div by zero (cost 4, fuel remaining 3)",
+      "init_fuel": 5,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "42"},
+        {"op": "LoadImm", "dst": 1, "val": "0"},
+        {"op": "Div", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "OutOfFuel",
+      "expected_value": null,
+      "expected_steps": 2
+    },
+    {
+      "vector_id": "GV-29",
+      "lean_module": "Gift23",
+      "description": "Gift23 signed truncated remainder with negative divisor: 17 % (-5) = 2 under exact Mod fuel 7",
+      "init_fuel": 7,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "17"},
+        {"op": "LoadImm", "dst": 1, "val": "-5"},
+        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "Halted",
+      "expected_value": "2",
+      "expected_steps": 4
+    },
+    {
+      "vector_id": "GV-30",
+      "lean_module": "Gift23",
+      "description": "Gift23 fuel-before-trap precedence on Mod by zero (cost 4, fuel remaining 3)",
+      "init_fuel": 5,
+      "program": [
+        {"op": "LoadImm", "dst": 0, "val": "42"},
+        {"op": "LoadImm", "dst": 1, "val": "0"},
+        {"op": "Mod", "dst": 2, "r1": 0, "r2": 1},
+        {"op": "Ret", "reg": 2}
+      ],
+      "wall2_step": null,
+      "evidence_step": null,
+      "expected_outcome": "OutOfFuel",
+      "expected_value": null,
+      "expected_steps": 2
     }
   ]
 }

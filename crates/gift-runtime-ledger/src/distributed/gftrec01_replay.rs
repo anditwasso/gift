@@ -1475,12 +1475,9 @@ impl GftRec01Recorder {
 
         self.trace.chain_sha256 = frame_sha256;
         self.trace.chain_fnv1a = frame_fnv1a;
+        let idx = self.trace.frames.len();
         self.trace.frames.push(frame);
-
-        match self.trace.frames.last() {
-            Some(last) => last,
-            None => unreachable!("pushed frame must exist"),
-        }
+        &self.trace.frames[idx]
     }
 
     /// Returns a read-only reference to the accumulated `GftRec01Trace`.
@@ -1827,10 +1824,10 @@ enum JsonValue {
 }
 
 fn write_json_string(out: &mut String, s: &str) {
-    out.push('"');
+    out.push('\u{22}');
     for ch in s.chars() {
         match ch {
-            '"' => out.push_str("\\\""),
+            '\u{22}' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\u{08}' => out.push_str("\\b"),
             '\u{0C}' => out.push_str("\\f"),
@@ -1844,7 +1841,7 @@ fn write_json_string(out: &mut String, s: &str) {
             c => out.push(c),
         }
     }
-    out.push('"');
+    out.push('\u{22}');
 }
 
 fn write_json_value(out: &mut String, value: &JsonValue) {
@@ -2052,7 +2049,7 @@ impl<'a> JsonParser<'a> {
             return Err(self.err("unexpected end of JSON input"));
         };
         match b {
-            b'"' => self.parse_string().map(JsonValue::Str),
+            b'\x22' => self.parse_string().map(JsonValue::Str),
             b'{' => self.parse_object(),
             b'[' => self.parse_array(),
             b't' => self.expect_literal(b"true", JsonValue::Bool(true)),
@@ -2121,7 +2118,7 @@ impl<'a> JsonParser<'a> {
     }
 
     fn parse_string(&mut self) -> Result<String, ReplayError> {
-        if self.peek() != Some(b'"') {
+        if self.peek() != Some(b'\x22') {
             return Err(self.err("expected '\"'"));
         }
         self.pos += 1;
@@ -2129,7 +2126,7 @@ impl<'a> JsonParser<'a> {
 
         while let Some(b) = self.peek() {
             match b {
-                b'"' => {
+                b'\x22' => {
                     self.pos += 1;
                     return Ok(out);
                 }
@@ -2140,7 +2137,7 @@ impl<'a> JsonParser<'a> {
                     };
                     self.pos += 1;
                     match esc {
-                        b'"' => out.push('"'),
+                        b'\x22' => out.push('\u{22}'),
                         b'\\' => out.push('\\'),
                         b'/' => out.push('/'),
                         b'b' => out.push('\u{08}'),

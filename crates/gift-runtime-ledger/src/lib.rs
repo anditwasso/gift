@@ -673,8 +673,10 @@ impl DstRunner {
                 .wrapping_add(seed_idx.wrapping_mul(0x9E37_79B9_7F4A_7C15));
             let mut rng = Xorshift64::new(derived_seed);
 
-            let mut ledger = VoucherLedger::new(self.config.initial_budget)
-                .expect("DST initial_budget must be non-negative");
+            let Ok(mut ledger) = VoucherLedger::new(self.config.initial_budget) else {
+                conservation_violations += 1;
+                continue;
+            };
             let mut remote_receipts: BTreeMap<u128, String> = BTreeMap::new();
             let mut remote_exec_counts: BTreeMap<u128, u64> = BTreeMap::new();
 
@@ -711,23 +713,24 @@ impl DstRunner {
                         let rcpt = format!("rcpt-{seed_idx:08x}-{op_idx:08x}");
                         *remote_exec_counts.entry(voucher_id).or_insert(0) += 1;
                         remote_receipts.insert(voucher_id, rcpt.clone());
-                        ledger
-                            .commit(voucher_id, rcpt)
-                            .expect("happy-path commit must succeed");
+                        if ledger.commit(voucher_id, rcpt).is_err() {
+                            conservation_violations += 1;
+                        }
                     }
                     1 => {
                         // FaultPoint::PreWrite: crash before persisting dispatch intent; safe to auto-void.
                         *fault_counts.entry(FaultPoint::PreWrite).or_insert(0) += 1;
-                        ledger
-                            .attempt_auto_void(voucher_id)
-                            .expect("pre-write auto-void on ReservePending must succeed");
+                        if ledger.attempt_auto_void(voucher_id).is_err() {
+                            conservation_violations += 1;
+                        }
                     }
                     2 => {
                         // FaultPoint::PreSend: crash before sending over wire; mark Unknown, verify bans, then probe.
                         *fault_counts.entry(FaultPoint::PreSend).or_insert(0) += 1;
-                        ledger
-                            .mark_disconnect_unknown(voucher_id)
-                            .expect("mark_disconnect_unknown must succeed");
+                        if ledger.mark_disconnect_unknown(voucher_id).is_err() {
+                            conservation_violations += 1;
+                            continue;
+                        }
 
                         if ledger.attempt_auto_void(voucher_id)
                             != Err(LedgerError::ForbiddenAutoVoidOnUnknown)
@@ -741,15 +744,19 @@ impl DstRunner {
                         }
 
                         // Read-only probe confirms remote never received the request.
-                        let state = ledger
-                            .apply_readonly_probe(
-                                voucher_id,
-                                ProbeResult::ConfirmedNotExecuted {
-                                    reason: "pre_send_not_dispatched".to_string(),
-                                },
-                            )
-                            .expect("probe must succeed");
-                        assert!(matches!(state, BelnapVoucherState::Aborted { .. }));
+                        match ledger.apply_readonly_probe(
+                            voucher_id,
+                            ProbeResult::ConfirmedNotExecuted {
+                                reason: "pre_send_not_dispatched".to_string(),
+                            },
+                        ) {
+                            Ok(state) => {
+                                assert!(matches!(state, BelnapVoucherState::Aborted { .. }));
+                            }
+                            Err(_) => {
+                                conservation_violations += 1;
+                            }
+                        }
                     }
                     3 => {
                         // FaultPoint::PreRecv: request sent, response lost; remote may or may not have executed.
@@ -761,9 +768,10 @@ impl DstRunner {
                             remote_receipts.insert(voucher_id, rcpt);
                         }
 
-                        ledger
-                            .mark_disconnect_unknown(voucher_id)
-                            .expect("mark_disconnect_unknown must succeed");
+                        if ledger.mark_disconnect_unknown(voucher_id).is_err() {
+                            conservation_violations += 1;
+                            continue;
+                        }
 
                         if ledger.attempt_auto_void(voucher_id)
                             != Err(LedgerError::ForbiddenAutoVoidOnUnknown)
@@ -778,13 +786,19 @@ impl DstRunner {
 
                         // Optional indeterminate probe before convergence.
                         if rng.next_range(2) == 0 {
-                            let still = ledger
+                            match ledger
                                 .apply_readonly_probe(voucher_id, ProbeResult::StillIndeterminate)
-                                .expect("indeterminate probe must succeed");
-                            assert!(matches!(
-                                still,
-                                BelnapVoucherState::UnknownDisconnect { .. }
-                            ));
+                            {
+                                Ok(still) => {
+                                    assert!(matches!(
+                                        still,
+                                        BelnapVoucherState::UnknownDisconnect { .. }
+                                    ));
+                                }
+                                Err(_) => {
+                                    conservation_violations += 1;
+                                }
+                            }
                         }
 
                         let probe = match remote_receipts.get(&voucher_id) {
@@ -795,9 +809,9 @@ impl DstRunner {
                                 reason: "pre_recv_not_executed".to_string(),
                             },
                         };
-                        ledger
-                            .apply_readonly_probe(voucher_id, probe)
-                            .expect("convergence probe must succeed");
+                        if ledger.apply_readonly_probe(voucher_id, probe).is_err() {
+                            conservation_violations += 1;
+                        }
                     }
                     _ => {
                         // FaultPoint::PreCommit: remote executed, local node crashed before recording receipt.
@@ -806,9 +820,10 @@ impl DstRunner {
                         *remote_exec_counts.entry(voucher_id).or_insert(0) += 1;
                         remote_receipts.insert(voucher_id, rcpt.clone());
 
-                        ledger
-                            .mark_disconnect_unknown(voucher_id)
-                            .expect("mark_disconnect_unknown must succeed");
+                        if ledger.mark_disconnect_unknown(voucher_id).is_err() {
+                            conservation_violations += 1;
+                            continue;
+                        }
 
                         if ledger.attempt_auto_void(voucher_id)
                             != Err(LedgerError::ForbiddenAutoVoidOnUnknown)
@@ -821,39 +836,47 @@ impl DstRunner {
                             premature_ctd_on_unknown += 1;
                         }
 
-                        let converged = ledger
-                            .apply_readonly_probe(
-                                voucher_id,
-                                ProbeResult::ConfirmedCommitted {
-                                    receipt_hash: rcpt.clone(),
-                                },
-                            )
-                            .expect("pre-commit convergence probe must succeed");
-                        assert_eq!(
-                            converged,
-                            BelnapVoucherState::Committed {
-                                receipt_hash: rcpt.clone()
+                        match ledger.apply_readonly_probe(
+                            voucher_id,
+                            ProbeResult::ConfirmedCommitted {
+                                receipt_hash: rcpt.clone(),
+                            },
+                        ) {
+                            Ok(converged) => {
+                                assert_eq!(
+                                    converged,
+                                    BelnapVoucherState::Committed {
+                                        receipt_hash: rcpt.clone()
+                                    }
+                                );
                             }
-                        );
+                            Err(_) => {
+                                conservation_violations += 1;
+                            }
+                        }
 
                         // Periodically inject a conflicting second probe to verify Belnap ⊤ escalation.
                         if rng.next_range(8) == 0 {
                             let conflicting = format!("rcpt-conflict-{seed_idx:08x}-{op_idx:08x}");
-                            let escalated = ledger
-                                .apply_readonly_probe(
-                                    voucher_id,
-                                    ProbeResult::ConfirmedCommitted {
-                                        receipt_hash: conflicting.clone(),
-                                    },
-                                )
-                                .expect("conflict probe must succeed");
-                            assert_eq!(
-                                escalated,
-                                BelnapVoucherState::ConflictArbitration {
-                                    hash_a: rcpt,
-                                    hash_b: conflicting,
+                            match ledger.apply_readonly_probe(
+                                voucher_id,
+                                ProbeResult::ConfirmedCommitted {
+                                    receipt_hash: conflicting.clone(),
+                                },
+                            ) {
+                                Ok(escalated) => {
+                                    assert_eq!(
+                                        escalated,
+                                        BelnapVoucherState::ConflictArbitration {
+                                            hash_a: rcpt,
+                                            hash_b: conflicting,
+                                        }
+                                    );
                                 }
-                            );
+                                Err(_) => {
+                                    conservation_violations += 1;
+                                }
+                            }
                         }
                     }
                 }

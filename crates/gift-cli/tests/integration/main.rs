@@ -18,3 +18,4 @@ mod monorepo_complete_e2e;
 mod conformance_v28_e2e;
 mod native_surface_conformance_e2e;
 mod differential_e2e;
+mod closed_loop_e2e;

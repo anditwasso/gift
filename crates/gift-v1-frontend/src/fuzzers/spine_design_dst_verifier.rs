@@ -446,31 +446,30 @@ pub fn lower_expr_to_dst(expr: &Expr) -> Result<DstExpr, String> {
             expr: Box::new(lower_expr_to_dst(inner)?),
         }),
         Expr::BinOp { op, lhs, rhs } => {
-            if matches!(op, BinOp::CheckedMod) {
-                let l = lower_expr_to_dst(lhs)?;
-                let r = lower_expr_to_dst(rhs)?;
-                // Exact i128 truncated remainder `l - (l / r) * r`; safe on
-                // zero divisor and `i128::MIN / -1` via checked `DstBinOp::Div`.
-                return Ok(DstExpr::Binary {
-                    op: DstBinOp::Sub,
-                    lhs: Box::new(l.clone()),
-                    rhs: Box::new(DstExpr::Binary {
-                        op: DstBinOp::Mul,
-                        lhs: Box::new(DstExpr::Binary {
-                            op: DstBinOp::Div,
-                            lhs: Box::new(l),
-                            rhs: Box::new(r.clone()),
-                        }),
-                        rhs: Box::new(r),
-                    }),
-                });
-            }
             let dst_op = match op {
+                BinOp::CheckedMod => {
+                    let l = lower_expr_to_dst(lhs)?;
+                    let r = lower_expr_to_dst(rhs)?;
+                    // Exact i128 truncated remainder `l - (l / r) * r`; safe on
+                    // zero divisor and `i128::MIN / -1` via checked `DstBinOp::Div`.
+                    return Ok(DstExpr::Binary {
+                        op: DstBinOp::Sub,
+                        lhs: Box::new(l.clone()),
+                        rhs: Box::new(DstExpr::Binary {
+                            op: DstBinOp::Mul,
+                            lhs: Box::new(DstExpr::Binary {
+                                op: DstBinOp::Div,
+                                lhs: Box::new(l),
+                                rhs: Box::new(r.clone()),
+                            }),
+                            rhs: Box::new(r),
+                        }),
+                    });
+                }
                 BinOp::CheckedAdd | BinOp::Add => DstBinOp::Add,
                 BinOp::CheckedSub | BinOp::Sub => DstBinOp::Sub,
                 BinOp::CheckedMul | BinOp::Mul => DstBinOp::Mul,
                 BinOp::CheckedDiv => DstBinOp::Div,
-                BinOp::CheckedMod => unreachable!("handled above"),
                 BinOp::And => DstBinOp::And,
                 BinOp::Or => DstBinOp::Or,
                 BinOp::Eq => DstBinOp::Eq,
@@ -1196,7 +1195,11 @@ fn eval_spine_dst_expr(
                     | SpineDstBinOp::Lt
                     | SpineDstBinOp::Le
                     | SpineDstBinOp::And
-                    | SpineDstBinOp::Or => unreachable!("filtered by outer arithmetic arm"),
+                    | SpineDstBinOp::Or => {
+                        return Err(SpineEvalError::TypeMismatch(
+                            "arithmetic operator requires integer operands",
+                        ));
+                    }
                 };
                 Ok(SpineEvalValue::Int(res))
             }
@@ -1239,7 +1242,11 @@ fn eval_spine_dst_expr(
                     | SpineDstBinOp::Eq
                     | SpineDstBinOp::Ne
                     | SpineDstBinOp::And
-                    | SpineDstBinOp::Or => unreachable!("filtered by outer ordering arm"),
+                    | SpineDstBinOp::Or => {
+                        return Err(SpineEvalError::TypeMismatch(
+                            "ordering comparison requires integer operands",
+                        ));
+                    }
                 };
                 Ok(SpineEvalValue::Bool(cmp))
             }

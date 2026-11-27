@@ -4,58 +4,169 @@
   "formats": [
     {
       "id": "GFC1_V2",
-      "magic": "GFC1v2",
-      "purpose": "Wall 2 independent proof DAG certificate (zero TrustHole 0xFF in strict mode)",
+      "magic": "GFC1",
+      "magic_bytes": 4,
+      "version": 2,
+      "purpose": "Wall 2 independent proof DAG certificate (144B LE header in gift-verifier / 80B LE FlexCert header in gift-kernel-checker; zero TrustHole 0xFF in strict mode; max 16 MiB)",
       "hash": "SHA-256",
+      "secondary_hashes": [
+        "BLAKE3"
+      ],
+      "owner_crate": "gift-verifier",
+      "source_refs": [
+        "crates/gift-verifier/src/gfc1_cert.rs",
+        "crates/gift-kernel-checker/src/wire_codecs.rs",
+        "crates/gift-v1-frontend/src/workspace/wire_contracts.rs"
+      ],
+      "domain_tags": [
+        "GIFT:GFC1:V2:CERT\\0",
+        "GIFT:GFC1:FILE:V1\\0"
+      ],
+      "max_bytes": 16777216,
       "fields": [
-        "magic[6]",
+        "magic[4]",
         "version:u16",
-        "source_sha256[32]",
-        "step_count:u32",
-        "steps[GfcStep]"
+        "flags:u16",
+        "total_len:u32",
+        "section_count:u32",
+        "gift_src_blake3[32]",
+        "rust0_ast_sha256[32]",
+        "vc_sha256[32]",
+        "target_bin_blake3[32]",
+        "section_directory[16*section_count]",
+        "section_payloads[]",
+        "cert_digest_sha256[32]"
       ]
     },
     {
       "id": "GFI1_V2",
-      "magic": "GFI1v2",
-      "purpose": "Salsa incremental module interface summary & 4-hash early-cutoff firewall",
-      "hash": "BLAKE3",
+      "magic": "GFI1",
+      "magic_bytes": 4,
+      "version": 2,
+      "purpose": "Salsa incremental module interface summary & early-cutoff firewall (208B LE header with 6x32B hashes + 5-section directory in gift-kernel-checker; 4-hash tuple in gift-v1-frontend; max 4 MiB)",
+      "hash": "SHA-256",
+      "owner_crate": "gift-kernel-checker",
+      "source_refs": [
+        "crates/gift-kernel-checker/src/wire_codecs.rs",
+        "crates/gift-v1-frontend/src/workspace/wire_contracts.rs"
+      ],
+      "domain_tags": [
+        "GIFT:GFI1:FILE:V1\\0",
+        "GIFT:IFACE:TYPE_EFF:V1\\0",
+        "GIFT:IFACE:ZONE_SEAM:V1\\0",
+        "GIFT:IFACE:MEMIR:V1\\0",
+        "GIFT:IFACE:SPEC:V1\\0"
+      ],
+      "max_bytes": 4194304,
       "fields": [
-        "magic[6]",
-        "ast_hash[32]",
-        "sig_hash[32]",
-        "effect_hash[32]",
-        "proof_hash[32]",
-        "exports[]"
+        "magic[4]",
+        "version:u16",
+        "flags:u16",
+        "total_len:u32",
+        "section_count:u32",
+        "type_effect_hash[32]",
+        "zone_seam_hash[32]",
+        "memir_contract_hash[32]",
+        "spec_summary_hash[32]",
+        "core_m0_surface_hash[32]",
+        "schema_wire_hash[32]",
+        "section_directory[16*section_count]",
+        "section_payloads[]",
+        "file_digest_sha256[32]"
       ]
     },
     {
       "id": "GFTSPAN1",
       "magic": "GFTSPAN1",
-      "purpose": "Bidirectional source-map span table linking surface Gift <-> CoreIR <-> Rust-0",
+      "magic_bytes": 8,
+      "version": 1,
+      "purpose": "Bidirectional source-map span table linking surface Gift <-> CoreIR <-> Rust-0 (52B LE header + 36B fixed entries + trailing BLAKE3 in gift-kernel-checker; max 32 MiB)",
       "hash": "BLAKE3",
+      "secondary_hashes": [
+        "SHA-256"
+      ],
+      "owner_crate": "gift-kernel-checker",
+      "source_refs": [
+        "crates/gift-kernel-checker/src/wire_codecs.rs",
+        "crates/gift-v1-frontend/src/workspace/wire_contracts.rs",
+        "crates/gift-v1-frontend/src/analysis/p1_debug_pgo_observability.rs"
+      ],
+      "domain_tags": [
+        "GIFT:SPAN:FILE:V1\\0"
+      ],
+      "max_bytes": 33554432,
       "fields": [
         "magic[8]",
+        "version:u16",
+        "flags:u16",
+        "file_count:u32",
+        "entry_count:u32",
+        "build_hash[32]",
         "file_table[]",
-        "span_entries[(start,end,line,col,ir_id)]"
+        "span_entries[36*entry_count]",
+        "def_syms[]",
+        "file_digest_blake3[32]"
       ]
     },
     {
-      "id": "GSP2",
-      "magic": "GSP2",
-      "purpose": "Production symbolication & stacktrace reverse-mapping table",
-      "hash": "BLAKE3",
+      "id": "GFCBOR1",
+      "magic": "GFCBOR1\\0",
+      "magic_bytes": 8,
+      "version": 1,
+      "purpose": "RFC 8949 Section 4.2 CDE deterministic canonical CBOR with bounded nesting/length DoS caps and framed CRC32C + BLAKE3 integrity header (48B frame header)",
+      "hash": "BLAKE3 + CRC32C",
+      "owner_crate": "gift-codec",
+      "source_refs": [
+        "crates/gift-codec/src/lib.rs",
+        "crates/gift-kernel-checker/src/wire_codecs.rs"
+      ],
       "fields": [
-        "magic[4]",
-        "build_digest[32]",
-        "symbol_map[(rust_sym,gift_path,line)]"
+        "magic[8]",
+        "payload_len:u32",
+        "crc32c:u32",
+        "digest_blake3[32]",
+        "canonical_cbor_payload[]"
+      ]
+    },
+    {
+      "id": "GFTREC01",
+      "magic": "GFTREC01",
+      "magic_bytes": 8,
+      "version": 1,
+      "purpose": "Deterministic shadow-replay & DST fault-injection flight-recorder journal with chained BLAKE3 binary frame/trace digests and per-frame SHA-256 logical chain",
+      "hash": "BLAKE3",
+      "secondary_hashes": [
+        "SHA-256"
+      ],
+      "owner_crate": "gift-runtime-ledger",
+      "source_refs": [
+        "crates/gift-runtime-ledger/src/distributed/gftrec01_replay.rs"
+      ],
+      "domain_tags": [
+        "gift.gftrec01.genesis.v1",
+        "gift.gftrec01.frame.v1",
+        "gift.gftrec01.trace.v1"
+      ],
+      "fields": [
+        "magic[8]",
+        "version:u32",
+        "seed:u64",
+        "frames[(seq,vtime,prio,node,payload,prev_chain_sha256,frame_sha256,frame_blake3[32])]",
+        "chain_sha256",
+        "trace_digest_blake3[32]"
       ]
     },
     {
       "id": "GFCP",
       "magic": "GFCP",
-      "purpose": "W3C TraceContext 24B automatic propagation frame for PersistedCps yield/resume",
+      "magic_bytes": 4,
+      "version": 1,
+      "purpose": "W3C TraceContext 24B automatic propagation frame (36B LE header) for PersistedCps yield/resume",
       "hash": "none",
+      "owner_crate": "gift-v1-frontend",
+      "source_refs": [
+        "crates/gift-v1-frontend/src/analysis/p1_debug_pgo_observability.rs"
+      ],
       "fields": [
         "magic[4]",
         "version:u8",
@@ -68,57 +179,19 @@
       ]
     },
     {
-      "id": "GFCBOR1",
-      "magic": "GFCBOR1\\0",
-      "purpose": "RFC 8949 deterministic canonical CBOR with bounded nesting & length DoS caps",
-      "hash": "BLAKE3",
-      "fields": [
-        "magic[8]",
-        "crc32c:u32",
-        "canonical_cbor_payload[]"
-      ]
-    },
-    {
-      "id": "GFVM1",
-      "magic": "GFVM1",
-      "purpose": "gift-vm 16-byte register bytecode module with static WCF_upper fuel header",
-      "hash": "BLAKE3",
-      "fields": [
-        "magic[5]",
-        "wcf_upper:u64",
-        "const_pool[]",
-        "instrs[16B*]"
-      ]
-    },
-    {
-      "id": "GFENV1",
-      "magic": "GFENV1",
-      "status": "reserved",
-      "purpose": "GDPR crypto-shredding envelope & CDC tombstone framing",
-      "hash": "BLAKE3",
-      "fields": [
-        "magic[6]",
-        "tenant_id:u64",
-        "key_epoch:u32",
-        "ciphertext[]"
-      ]
-    },
-    {
-      "id": "GFTREC01",
-      "magic": "GFTREC01",
-      "purpose": "Deterministic shadow-replay & DST fault-injection journal",
-      "hash": "BLAKE3",
-      "fields": [
-        "magic[8]",
-        "seed:u64",
-        "events[(vtime,prio,node,seq,payload)]"
-      ]
-    },
-    {
       "id": "GFTAGL01",
       "magic": "GFTAGL01",
+      "magic_bytes": 8,
+      "version": 1,
       "purpose": "Post-quantum cryptographic agility versioned wire envelope (ML-KEM-768+X25519 / ML-DSA-65+Ed25519 / AES-256-GCM)",
       "hash": "SHA-256",
+      "owner_crate": "gift-v1-frontend",
+      "source_refs": [
+        "crates/gift-v1-frontend/src/analysis/p1_supply_chain_pqc.rs"
+      ],
+      "domain_tags": [
+        "GFTAGL01-INTEGRITY-TAG-V1\\0"
+      ],
       "fields": [
         "magic[8]",
         "wire_version:u16",
@@ -134,15 +207,255 @@
       ]
     },
     {
+      "id": "GFVM1",
+      "magic": "GFVM1",
+      "magic_bytes": 5,
+      "version": 1,
+      "purpose": "gift-vm deterministic register bytecode module with static WCF_upper fuel header and trailing BLAKE3 digest (max 1,048,576 instructions)",
+      "hash": "BLAKE3",
+      "owner_crate": "gift-vm",
+      "source_refs": [
+        "crates/gift-vm/src/lib.rs"
+      ],
+      "max_instructions": 1048576,
+      "fields": [
+        "magic[5]",
+        "version:u8",
+        "has_wcf:u8",
+        "wcf_upper_bound:u64",
+        "instr_count:u32",
+        "instrs[]",
+        "digest_blake3[32]"
+      ]
+    },
+    {
       "id": "GFCAS2",
       "magic": "GFCAS2",
-      "purpose": "Merkle/SLSA deterministic content-addressed artifact store binding",
-      "hash": "BLAKE3",
+      "magic_bytes": 6,
+      "version": 2,
+      "purpose": "Merkle/SLSA deterministic content-addressed artifact store binding (SHA-256 domain-separated Merkle leaf/node 0x00/0x01 in gift-security; BLAKE3 non-TCB blob domain GIFT:CAS:BLOB:V1\\0 in gift-kernel-checker)",
+      "hash": "SHA-256 / BLAKE3",
+      "owner_crate": "gift-security",
+      "source_refs": [
+        "crates/gift-security/src/merkle_slsa.rs",
+        "crates/gift-kernel-checker/src/wire_codecs.rs"
+      ],
+      "domain_tags": [
+        "0x00 (LEAF_DOMAIN_TAG)",
+        "0x01 (NODE_DOMAIN_TAG)",
+        "GIFT:CAS:BLOB:V1\\0"
+      ],
       "fields": [
         "magic[6]",
-        "digest_blake3[32]",
+        "digest[32]",
         "payload[]"
       ]
+    },
+    {
+      "id": "GSP2",
+      "magic": "GSP2",
+      "magic_bytes": 4,
+      "version": 2,
+      "status": "auxiliary",
+      "purpose": "PersistedCps<S> persisted state-machine snapshot (64B LE header + GFCBOR1 payload + trailing BLAKE3)",
+      "hash": "BLAKE3",
+      "owner_crate": "gift-kernel-checker",
+      "source_refs": [
+        "crates/gift-kernel-checker/src/wire_codecs.rs"
+      ],
+      "domain_tags": [
+        "GIFT:GSP2:FRAME:V1\\0"
+      ],
+      "fields": [
+        "magic[4]",
+        "version:u16",
+        "flags:u16",
+        "epoch_id:u64",
+        "schema_hash[32]",
+        "state_variant:u32",
+        "payload_len:u32",
+        "reserved:u64",
+        "gfcbor1_payload[]",
+        "frame_digest_blake3[32]"
+      ]
+    },
+    {
+      "id": "GFENV1",
+      "magic": "GFENV1",
+      "magic_bytes": 6,
+      "version": 1,
+      "status": "reserved",
+      "purpose": "GDPR crypto-shredding envelope & CDC tombstone framing",
+      "hash": "BLAKE3",
+      "owner_crate": "reserved",
+      "fields": [
+        "magic[6]",
+        "tenant_id:u64",
+        "key_epoch:u32",
+        "ciphertext[]"
+      ]
     }
-  ]
+  ],
+  "domain_separation_registry": {
+    "source": "crates/gift-kernel-checker/src/wire_codecs.rs",
+    "total": 22,
+    "tcb_sha256_count": 11,
+    "non_tcb_blake3_count": 11,
+    "domains": [
+      {
+        "id": 1,
+        "tag": "GIFT:SEAM:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "core_m0_surface_hash / seam_freeze"
+      },
+      {
+        "id": 2,
+        "tag": "GIFT:FN:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "ast_fn_sha256"
+      },
+      {
+        "id": 3,
+        "tag": "GIFT:VC:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "vc_sha256"
+      },
+      {
+        "id": 4,
+        "tag": "GIFT:PRED:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "pred_ast_sha256 (AntiTautologyWitness)"
+      },
+      {
+        "id": 5,
+        "tag": "GIFT:IFACE:TYPE_EFF:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "GFI1 type_effect_hash"
+      },
+      {
+        "id": 6,
+        "tag": "GIFT:IFACE:ZONE_SEAM:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "GFI1 zone_seam_hash"
+      },
+      {
+        "id": 7,
+        "tag": "GIFT:IFACE:MEMIR:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "GFI1 memir_contract_hash"
+      },
+      {
+        "id": 8,
+        "tag": "GIFT:IFACE:SPEC:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "GFI1 spec_summary_hash"
+      },
+      {
+        "id": 9,
+        "tag": "GIFT:GFC1:FILE:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "GFC1 file_sha256"
+      },
+      {
+        "id": 10,
+        "tag": "GIFT:GFI1:FILE:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "GFI1 file_sha256"
+      },
+      {
+        "id": 11,
+        "tag": "GIFT:SYSROOT:V1\\0",
+        "algorithm": "SHA-256",
+        "tier": "TCB",
+        "purpose": "offline sysroot manifest digest"
+      },
+      {
+        "id": 12,
+        "tag": "GIFT:CPS:SCHEMA:V1\\0",
+        "algorithm": "BLAKE3",
+        "tier": "Non-TCB",
+        "purpose": "PersistedCps schema_hash"
+      },
+      {
+        "id": 13,
+        "tag": "GIFT:GSP2:FRAME:V1\\0",
+        "algorithm": "BLAKE3",
+        "tier": "Non-TCB",
+        "purpose": "GSP2 frame_blake3"
+      },
+      {
+        "id": 14,
+        "tag": "GIFT:DST:SEED:V1\\0",
+        "algorithm": "BLAKE3",
+        "tier": "Non-TCB",
+        "purpose": "DST seed & trace commitment"
+      },
+      {
+        "id": 15,
+        "tag": "GIFT:CAUSAL:NODE:V1\\0",
+        "algorithm": "BLAKE3",
+        "tier": "Non-TCB",
+        "purpose": "Causal UI node hash"
+      },
+      {
+        "id": 16,
+        "tag": "GIFT:MONO:KEY:V1\\0",
+        "algorithm": "BLAKE3",
+        "tier": "Non-TCB",
+        "purpose": "Monomorphization span-free MonoKey"
+      },
+      {
+        "id": 17,
+        "tag": "GIFT:BUILD:V1\\0",
+        "algorithm": "BLAKE3",
+        "tier": "Non-TCB",
+        "purpose": "Reproducible build_hash"
+      },
+      {
+        "id": 18,
+        "tag": "GIFT:SPAN:FILE:V1\\0",
+        "algorithm": "BLAKE3",
+        "tier": "Non-TCB",
+        "purpose": "GFTSPAN1 file_blake3"
+      },
+      {
+        "id": 19,
+        "tag": "GIFT:PCACHE:KEY:V1\\0",
+        "algorithm": "BLAKE3",
+        "tier": "Non-TCB",
+        "purpose": "Proof cache lookup key"
+      },
+      {
+        "id": 20,
+        "tag": "GIFT:PCACHE:HDR:V1\\0",
+        "algorithm": "BLAKE3",
+        "tier": "Non-TCB",
+        "purpose": "Proof cache GFTPC001 header"
+      },
+      {
+        "id": 21,
+        "tag": "GIFT:PCACHE:REC:V1\\0",
+        "algorithm": "BLAKE3",
+        "tier": "Non-TCB",
+        "purpose": "Proof cache record body"
+      },
+      {
+        "id": 22,
+        "tag": "GIFT:CAS:BLOB:V1\\0",
+        "algorithm": "BLAKE3",
+        "tier": "Non-TCB",
+        "purpose": "GFCAS2 content-addressed blob"
+      }
+    ]
+  }
 }

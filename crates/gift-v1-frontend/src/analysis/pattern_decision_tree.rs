@@ -47,7 +47,7 @@ pub struct MatchArm {
 
 /// Compiled decision tree produced by Maranget pattern compilation.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DecisionTree {
+pub(crate) enum DecisionTree {
     Leaf {
         arm_index: usize,
         body: String,
@@ -69,7 +69,7 @@ pub enum DecisionTree {
 /// Complete report from compiling a match expression.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatternCompileReport {
-    pub tree: DecisionTree,
+    pub(crate) tree: DecisionTree,
     pub exhaustive: bool,
     pub missing_witnesses: Vec<String>,
     pub unreachable_arms: Vec<usize>,

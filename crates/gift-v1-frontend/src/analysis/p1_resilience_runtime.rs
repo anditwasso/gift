@@ -881,7 +881,7 @@ pub fn emit_port_resilience_wrapper(spec: &PortResilienceSpec) -> String {
 
 /// Inbound event envelope consumed from `std.events` (`HostPortKind::EventBus`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EventEnvelope {
+pub(crate) struct EventEnvelope {
     pub topic: String,
     pub partition: u32,
     pub offset: u64,
@@ -891,7 +891,7 @@ pub struct EventEnvelope {
 
 /// Immutable dead-letter record emitted when a poison-pill message exceeds `max_attempts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeadLetterRecord {
+pub(crate) struct DeadLetterRecord {
     pub dlt_topic: String,
     pub source_topic: String,
     pub partition: u32,
@@ -905,7 +905,7 @@ pub struct DeadLetterRecord {
 
 /// Atomic routing outcome produced by [`PoisonPillRouter::record_delivery`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PoisonPillDecision {
+pub(crate) enum PoisonPillDecision {
     /// Message is within its attempt budget and should be processed normally.
     Process { attempt: u32, max_attempts: u32 },
     /// Message exceeded `max_attempts`; atomically routed to DLT and watermark advanced.
@@ -918,7 +918,7 @@ pub enum PoisonPillDecision {
 /// Tracks per-idempotency-key delivery counts and atomically isolates poison-pill messages
 /// to a dead-letter topic while advancing the partition watermark.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PoisonPillRouter {
+pub(crate) struct PoisonPillRouter {
     dlt_topic: String,
     max_attempts: u32,
     delivery_counts: BTreeMap<String, u32>,
@@ -928,7 +928,7 @@ pub struct PoisonPillRouter {
 
 impl PoisonPillRouter {
     /// Creates a new poison-pill isolator routing exhausted messages to `dlt_topic`.
-    pub fn new(dlt_topic: impl Into<String>, max_attempts: u32) -> Self {
+    pub(crate) fn new(dlt_topic: impl Into<String>, max_attempts: u32) -> Self {
         Self {
             dlt_topic: dlt_topic.into(),
             max_attempts: max_attempts.max(1),
@@ -953,7 +953,7 @@ impl PoisonPillRouter {
     /// If the new attempt count exceeds `max_attempts`, atomically emits a [`DeadLetterRecord`],
     /// removes the key from active tracking, and advances the partition watermark so downstream
     /// offsets on the same partition proceed without head-of-line blocking.
-    pub fn record_delivery(
+    pub(crate) fn record_delivery(
         &mut self,
         envelope: &EventEnvelope,
         last_failure_reason: &str,
@@ -996,23 +996,23 @@ impl PoisonPillRouter {
     }
 
     /// Marks `envelope` as cleanly processed, clearing its attempt counter and advancing watermark.
-    pub fn ack_processed(&mut self, envelope: &EventEnvelope) -> u64 {
+    pub(crate) fn ack_processed(&mut self, envelope: &EventEnvelope) -> u64 {
         self.delivery_counts.remove(&envelope.idempotency_key);
         self.advance_watermark(envelope.partition, envelope.offset)
     }
 
     /// Returns the current committed watermark offset for `partition` (default `0`).
-    pub fn watermark(&self, partition: u32) -> u64 {
+    pub(crate) fn watermark(&self, partition: u32) -> u64 {
         self.partition_watermarks.get(&partition).copied().unwrap_or(0)
     }
 
     /// Returns all dead-letter records emitted so far in deterministic arrival order.
-    pub fn dlt_records(&self) -> &[DeadLetterRecord] {
+    pub(crate) fn dlt_records(&self) -> &[DeadLetterRecord] {
         &self.dlt_records
     }
 
     /// Returns the number of idempotency keys currently tracked in active retry state.
-    pub fn tracked_key_count(&self) -> usize {
+    pub(crate) fn tracked_key_count(&self) -> usize {
         self.delivery_counts.len()
     }
 }

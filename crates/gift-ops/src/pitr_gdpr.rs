@@ -66,6 +66,7 @@ impl MerkleLedger {
         );
 
 
+        let idx = self.tombstones.len();
         self.tombstones.push(ShredTombstone {
             tombstone_id,
             subject_id,
@@ -74,7 +75,7 @@ impl MerkleLedger {
             prev_hash,
             entry_hash,
         });
-        self.tombstones.last().expect("just pushed")
+        &self.tombstones[idx]
     }
 
 

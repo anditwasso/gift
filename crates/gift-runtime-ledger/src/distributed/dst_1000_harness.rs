@@ -389,8 +389,31 @@ pub fn run_single_seed(
     let mut rng = SplitMix64::new(seed);
     let nodes = schedule.effective_node_count();
 
-    let mut ledger = VoucherLedger::new(INITIAL_LEDGER_BUDGET)
-        .expect("INITIAL_LEDGER_BUDGET must be non-negative");
+    let Ok(mut ledger) = VoucherLedger::new(INITIAL_LEDGER_BUDGET) else {
+        return SeedRunOutcome {
+            seed,
+            steps_executed: 0,
+            counterexample: Some(Counterexample {
+                seed,
+                step: 0,
+                violation: InvariantViolationKind::NegativeBalance {
+                    bucket: "initial_budget".to_string(),
+                    balance: INITIAL_LEDGER_BUDGET,
+                },
+                available_budget: 0,
+                locked_budget: 0,
+                committed_budget: 0,
+                initial_budget: INITIAL_LEDGER_BUDGET,
+                recent_faults: Vec::new(),
+            }),
+            fault_counts: zero_fault_counts(),
+            vouchers_reserved: 0,
+            vouchers_committed: 0,
+            vouchers_aborted: 0,
+            conflicts_arbitrated: 0,
+            trace_digest: fnv1a_mix_u64(FNV1A_OFFSET_BASIS, seed),
+        };
+    };
     let mut node_balances: BTreeMap<u8, i128> = BTreeMap::new();
     let mut node_clocks_ms: BTreeMap<u8, i64> = BTreeMap::new();
     for node_id in 0..nodes {

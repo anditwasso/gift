@@ -2475,7 +2475,17 @@ pub fn run_sim_dst_parity_session(
     );
 
     let mut registry = ZoneCHostAdapterRegistry::from_sim(sim.clone());
-    let mut ledger = VoucherLedger::new(1_000_000).expect("initial budget must be non-negative");
+    let Ok(mut ledger) = VoucherLedger::new(1_000_000) else {
+        return SimDstParityReport {
+            seed,
+            steps_executed: 0,
+            trace_digest: sim.trace_digest(),
+            telemetry: registry.telemetry().clone(),
+            conservation_ok: false,
+            committed_vouchers: 0,
+            aborted_vouchers: 0,
+        };
+    };
     let mut committed_vouchers: u64 = 0;
     let mut aborted_vouchers: u64 = 0;
 

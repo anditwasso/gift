@@ -39,10 +39,15 @@
 3. **第三步 · 编程语言历史考古与选择性控制**：[`PL_HISTORICAL_ARCHAEOLOGY_AND_SELECTIVE_CONTROL.md`](./PL_HISTORICAL_ARCHAEOLOGY_AND_SELECTIVE_CONTROL.md)
    - 从第一性原理回溯主流编程语言在语法、内存模型、并发与验证机制上的历史演化成因，阐明“选择性控制（人只控制必要意图）”如何以最小必要语义基替代历史惯性负担。
 
-## 4. 关联导航
+## 4. 英文操作指南入口（Native English Guides，3 份）
+
+- [`QUICKSTART_EN.md`](./QUICKSTART_EN.md) — Native English 5-minute quickstart for the four-stage closed-loop workflow
+- [`CLOSED_LOOP_PLAYBOOK_EN.md`](./CLOSED_LOOP_PLAYBOOK_EN.md) — Native English end-to-end closed-loop playbook (`spec-trace` -> `evidence-gate` -> `build` -> `feedback-ingest` & rollback stop-loss)
+- [`MIGRATION_EN.md`](./MIGRATION_EN.md) — Native English polyglot repository migration guide (`lift-repo` -> `holes-triage` -> `compare-repo` -> `sync-upstream` & honest boundaries)
+
+## 5. 关联导航
 
 - 返回文档总枢纽：[`docs/README.md`](../README.md)
 - 系统与编译器架构索引：[`docs/architecture/README.md`](../architecture/README.md)
 - 命令行接口参考：[`docs/reference/CLI_REFERENCE.md`](../reference/CLI_REFERENCE.md)
 - 正向示例代码库：[`examples/README.md`](../../examples/README.md)
-- [`QUICKSTART_EN.md`](QUICKSTART_EN.md) — Native English 5-minute quickstart for the four-stage closed-loop workflow

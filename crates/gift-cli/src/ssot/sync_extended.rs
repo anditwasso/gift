@@ -622,9 +622,7 @@ fn validate_ebnf(text: &str) -> Result<(), String> {
         if line.is_empty() {
             continue;
         }
-        if line.contains("::=") || line.contains(":=") {
-            let sep = if line.contains("::=") { "::=" } else { ":=" };
-            let (lhs, rhs) = line.split_once(sep).unwrap();
+        if let Some((lhs, rhs)) = line.split_once("::=").or_else(|| line.split_once(":=")) {
             let lhs = lhs.trim();
             if lhs.is_empty() || !lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
                 return Err(format!("EBNF 第 {} 行非法非终结符 `{lhs}`", idx + 1));

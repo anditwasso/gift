@@ -298,7 +298,7 @@ fn skip_string_literal(bytes: &[u8], start: usize, mut line: usize) -> (usize, u
             i = (i + 2).min(len);
             continue;
         }
-        if c == b'"' {
+        if c == b'\x22' {
             return (i + 1, line);
         }
         if c == b'\n' {
@@ -354,7 +354,7 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
 
         let ch = bytes[i];
 
-        if ch == b'"' {
+        if ch == b'\x22' {
             pending_pub = None;
             let str_start = i;
             let (str_end, new_line) = skip_string_literal(bytes, i, line);
@@ -449,7 +449,7 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
                             i += 1;
                             break;
                         }
-                        if sc == b'"' {
+                        if sc == b'\x22' {
                             let s0 = i;
                             let (s1, nl) = skip_string_literal(bytes, i, line);
                             push_interface_token(&mut interface_tokens, &bytes[s0..s1]);
@@ -504,7 +504,7 @@ fn extract_document_structure(src: &str) -> DocumentStructure {
                                 }
                                 continue;
                             }
-                            if bc == b'"' {
+                            if bc == b'\x22' {
                                 let (s1, nl) = skip_string_literal(bytes, i, line);
                                 i = s1;
                                 line = nl;
@@ -1904,7 +1904,7 @@ pub fn check_gift_document(src: &str) -> Vec<LspDiagnostic> {
         }
 
         // String literal: skip contents safely
-        if ch == b'"' {
+        if ch == b'\x22' {
             i += 1;
             col += 1;
             while i < len {
@@ -1914,7 +1914,7 @@ pub fn check_gift_document(src: &str) -> Vec<LspDiagnostic> {
                     col += 2;
                     continue;
                 }
-                if c == b'"' {
+                if c == b'\x22' {
                     i += 1;
                     col += 1;
                     break;
@@ -2160,7 +2160,7 @@ fn count_code_braces(line: &str) -> (usize, usize) {
                 i = (i + 2).min(len);
                 continue;
             }
-            if c == b'"' {
+            if c == b'\x22' {
                 in_string = false;
             }
             i += 1;
@@ -2169,7 +2169,7 @@ fn count_code_braces(line: &str) -> (usize, usize) {
         if c == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
             break;
         }
-        if c == b'"' {
+        if c == b'\x22' {
             in_string = true;
             i += 1;
             continue;
@@ -2230,13 +2230,13 @@ fn strip_line_comment(raw: &str) -> &str {
                 i = (i + 2).min(bytes.len());
                 continue;
             }
-            if b == b'"' {
+            if b == b'\x22' {
                 in_string = false;
             }
             i += 1;
             continue;
         }
-        if b == b'"' {
+        if b == b'\x22' {
             in_string = true;
             i += 1;
             continue;
@@ -4571,14 +4571,14 @@ pub fn compute_references(
                     i += 2;
                     continue;
                 }
-                if bytes[i] == b'"' {
+                if bytes[i] == b'\x22' {
                     i += 1;
                     while i < len {
                         if bytes[i] == b'\\' {
                             i = (i + 2).min(len);
                             continue;
                         }
-                        if bytes[i] == b'"' {
+                        if bytes[i] == b'\x22' {
                             i += 1;
                             break;
                         }
@@ -4731,7 +4731,7 @@ fn is_byte_pos_in_code(src: &str, target_line: usize, target_byte_col: usize) ->
                 i += 2;
                 continue;
             }
-            if bytes[i] == b'"' {
+            if bytes[i] == b'\x22' {
                 let str_start = i;
                 i += 1;
                 while i < len {
@@ -4739,7 +4739,7 @@ fn is_byte_pos_in_code(src: &str, target_line: usize, target_byte_col: usize) ->
                         i = (i + 2).min(len);
                         continue;
                     }
-                    if bytes[i] == b'"' {
+                    if bytes[i] == b'\x22' {
                         i += 1;
                         break;
                     }
@@ -4922,7 +4922,7 @@ fn find_active_call_at_position(
             i = (i + 2).min(len);
             continue;
         }
-        if c == b'"' {
+        if c == b'\x22' {
             last_ident = None;
             i += 1;
             while i < len {
@@ -4930,7 +4930,7 @@ fn find_active_call_at_position(
                     i = (i + 2).min(len);
                     continue;
                 }
-                if bytes[i] == b'"' {
+                if bytes[i] == b'\x22' {
                     i += 1;
                     break;
                 }
@@ -5229,14 +5229,14 @@ fn compute_diagnostic_utf16_range(source: Option<&str>, line: usize, byte_col: u
                     e += 1;
                 }
                 e
-            } else if b == b'"' {
+            } else if b == b'\x22' {
                 let mut e = start_byte + 1;
                 while e < bytes.len() {
                     if bytes[e] == b'\\' {
                         e = (e + 2).min(bytes.len());
                         continue;
                     }
-                    if bytes[e] == b'"' {
+                    if bytes[e] == b'\x22' {
                         e += 1;
                         break;
                     }
@@ -5327,7 +5327,7 @@ fn p1_escape_json(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
         match ch {
-            '"' => out.push_str("\\\""),
+            '\x22' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
@@ -5351,20 +5351,20 @@ fn p1_skip_ws(bytes: &[u8], mut idx: usize) -> usize {
 
 fn p1_parse_json_string_at(s: &str, start: usize) -> Option<(String, usize)> {
     let bytes = s.as_bytes();
-    if bytes.get(start) != Some(&b'"') {
+    if bytes.get(start) != Some(&b'\x22') {
         return None;
     }
     let mut i = start + 1;
     let mut out = String::new();
     while i < bytes.len() {
         match bytes[i] {
-            b'"' => return Some((out, i + 1)),
+            b'\x22' => return Some((out, i + 1)),
             b'\\' => {
                 i += 1;
                 let esc = *bytes.get(i)?;
                 i += 1;
                 match esc {
-                    b'"' => out.push('"'),
+                    b'\x22' => out.push('\x22'),
                     b'\\' => out.push('\\'),
                     b'/' => out.push('/'),
                     b'b' => out.push('\u{0008}'),
@@ -5407,7 +5407,7 @@ fn p1_skip_json_value(s: &str, start: usize) -> Option<usize> {
     let bytes = s.as_bytes();
     let first = *bytes.get(start)?;
     match first {
-        b'"' => {
+        b'\x22' => {
             let (_str_val, end) = p1_parse_json_string_at(s, start)?;
             Some(end)
         }
@@ -5422,14 +5422,14 @@ fn p1_skip_json_value(s: &str, start: usize) -> Option<usize> {
                         i = (i + 2).min(bytes.len());
                         continue;
                     }
-                    if b == b'"' {
+                    if b == b'\x22' {
                         in_string = false;
                     }
                     i += 1;
                     continue;
                 }
                 match b {
-                    b'"' => in_string = true,
+                    b'\x22' => in_string = true,
                     b'{' | b'[' => depth += 1,
                     b'}' | b']' => {
                         depth = depth.checked_sub(1)?;
