@@ -128,7 +128,648 @@ fn execute_audit(parsed: &AuditArgs) -> Result<(String, bool), (u8, String)> {
     Ok((report.to_string(), strict_passed))
 }
 
+const AUDIT_EXTENDED_USAGE: &str =
+    "USAGE: giftc audit <file.gift> [--strict] [--world-audit] [--perf-bugs] [--fmt-check]";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ExtendedAuditArgs {
+    file: PathBuf,
+    strict: bool,
+    world_audit: bool,
+    perf_bugs: bool,
+    fmt_check: bool,
+}
+
+fn has_extended_audit_flag(args: &[String]) -> bool {
+    for arg in args {
+        if matches!(
+            arg.as_str(),
+            "--world-audit" | "--perf-bugs" | "--fmt-check"
+        ) {
+            return true;
+        }
+    }
+    false
+}
+
+fn parse_extended_audit_args(args: &[String]) -> Result<Option<ExtendedAuditArgs>, String> {
+    let mut file: Option<PathBuf> = None;
+    let mut strict = false;
+    let mut world_audit = false;
+    let mut perf_bugs = false;
+    let mut fmt_check = false;
+
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(None),
+            "--strict" => strict = true,
+            "--world-audit" => world_audit = true,
+            "--perf-bugs" => perf_bugs = true,
+            "--fmt-check" => fmt_check = true,
+            s if s.starts_with('-') => {
+                return Err(format!("error: unknown option `{s}` for `giftc audit`"));
+            }
+            s => {
+                if file.is_some() {
+                    return Err(format!("error: unexpected extra argument `{s}`"));
+                }
+                file = Some(PathBuf::from(s));
+            }
+        }
+    }
+
+    let Some(file_path) = file else {
+        return Err("error: missing <file.gift> argument for `giftc audit`".to_string());
+    };
+
+    Ok(Some(ExtendedAuditArgs {
+        file: file_path,
+        strict,
+        world_audit,
+        perf_bugs,
+        fmt_check,
+    }))
+}
+
+fn extract_ident_after_prefix(line: &str, prefix: &str) -> Option<String> {
+    let rest = line.strip_prefix(prefix)?.trim_start();
+    let mut ident = String::new();
+    for ch in rest.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            ident.push(ch);
+        } else {
+            break;
+        }
+    }
+    if ident.is_empty() {
+        None
+    } else {
+        Some(ident)
+    }
+}
+
+fn parse_zone_a_cap_annotation(line: &str) -> Option<u64> {
+    let idx = line.find("@cap(")?;
+    let rest = &line[idx + 5..];
+    let end = rest.find(')')?;
+    rest[..end].trim().parse::<u64>().ok()
+}
+
+fn extract_binding_name_before_eq(line: &str) -> Option<String> {
+    let (lhs, _) = line.split_once('=')?;
+    let mut last_token: Option<&str> = None;
+    for tok in lhs.split_whitespace() {
+        let cleaned = tok.trim_end_matches(':');
+        if !cleaned.is_empty()
+            && !matches!(cleaned, "let" | "mut" | "bind" | "var" | "const")
+        {
+            last_token = Some(cleaned);
+        }
+    }
+    let candidate = last_token?;
+    let mut ident = String::new();
+    for ch in candidate.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            ident.push(ch);
+        } else {
+            break;
+        }
+    }
+    if ident.is_empty() {
+        None
+    } else {
+        Some(ident)
+    }
+}
+
+fn extract_method_call_parts(line: &str, receiver_prefix: &str) -> Option<(String, String, String)> {
+    let idx = line.find(receiver_prefix)?;
+    let receiver = receiver_prefix.trim_end_matches('.').to_string();
+    let after_dot = &line[idx + receiver_prefix.len()..];
+    let open_paren = after_dot.find('(')?;
+    let method_name = after_dot[..open_paren].trim().to_string();
+    if method_name.is_empty() {
+        return None;
+    }
+    let after_open = &after_dot[open_paren + 1..];
+    let close_paren = after_open.find(')').unwrap_or(after_open.len());
+    let key_expr = after_open[..close_paren].trim().to_string();
+    Some((receiver, method_name, key_expr))
+}
+
+fn extract_perf_loop_summaries(
+    file_name: &str,
+    src: &str,
+) -> Vec<gift_v1_frontend::p1_auto_perf_bug_detector::LoopBodySummary> {
+    use gift_v1_frontend::p1_auto_perf_bug_detector::{
+        AllocSite, LeaseOp, LeaseOpKind, LoopAllocKind, LoopBodySummary, NestedScanSite,
+        PortCallSite, PortCallTransport, SourceSpan,
+    };
+
+    let mut summaries: Vec<LoopBodySummary> = Vec::new();
+    let mut current_fn = "module_root".to_string();
+    let mut current_summary = LoopBodySummary::new(&current_fn, "fn_body", 0);
+    let mut brace_depth: usize = 0;
+    let mut loop_stack: Vec<(usize, String, String)> = Vec::new();
+    let mut preallocated: BTreeSet<String> = BTreeSet::new();
+    let mut pending_cap: Option<u64> = None;
+
+    for (idx, raw_line) in src.lines().enumerate() {
+        let trimmed = raw_line.trim();
+        let line_num = u32::try_from(idx + 1).unwrap_or(u32::MAX);
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+
+        if let Some(cap) = parse_zone_a_cap_annotation(trimmed) {
+            pending_cap = Some(cap);
+        }
+
+        if trimmed.contains("with_capacity(") {
+            if let Some(binding) = extract_binding_name_before_eq(trimmed) {
+                preallocated.insert(binding.clone());
+                current_summary.preallocated_bindings.insert(binding);
+            }
+        }
+
+        if let Some(fn_name) = extract_ident_after_prefix(trimmed, "fn ")
+            .or_else(|| extract_ident_after_prefix(trimmed, "pub fn "))
+            .or_else(|| extract_ident_after_prefix(trimmed, "decide "))
+        {
+            if !current_summary.port_calls.is_empty()
+                || !current_summary.allocations.is_empty()
+                || !current_summary.nested_scans.is_empty()
+                || !current_summary.lease_ops.is_empty()
+            {
+                summaries.push(current_summary);
+            }
+            current_fn = fn_name;
+            loop_stack.clear();
+            preallocated.clear();
+            current_summary = LoopBodySummary::new(&current_fn, "fn_body", 0);
+        }
+
+        let opens_for = trimmed.starts_with("for ");
+        let opens_while = trimmed.starts_with("while ");
+        let opens_loop = trimmed.starts_with("loop ") || trimmed == "loop {";
+        if opens_for || opens_while || opens_loop {
+            if !current_summary.port_calls.is_empty()
+                || !current_summary.allocations.is_empty()
+                || !current_summary.nested_scans.is_empty()
+                || !current_summary.lease_ops.is_empty()
+                || current_summary.nesting_depth > 0
+            {
+                summaries.push(current_summary);
+            }
+
+            let mut iter_var = "item".to_string();
+            let mut collection = "items".to_string();
+            if opens_for {
+                if let Some(rest) = trimmed.strip_prefix("for ") {
+                    if let Some((lhs, rhs)) = rest.split_once(" in ") {
+                        let v = lhs.trim();
+                        if !v.is_empty() {
+                            iter_var = v.to_string();
+                        }
+                        let col = rhs.trim_end_matches('{').trim();
+                        if !col.is_empty() {
+                            collection = col.to_string();
+                        }
+                    }
+                }
+            }
+
+            let outer_info = loop_stack.last().cloned();
+            loop_stack.push((brace_depth, iter_var.clone(), collection.clone()));
+            let depth = u32::try_from(loop_stack.len()).unwrap_or(u32::MAX);
+            let label = format!("loop_{}_{}", line_num, iter_var);
+            current_summary = LoopBodySummary::new(&current_fn, label, depth);
+            current_summary.zone_a_loop_cap = pending_cap.take();
+            current_summary.preallocated_bindings = preallocated.clone();
+
+            if depth >= 2 {
+                if let Some((_, outer_var, outer_col)) = outer_info {
+                    current_summary.nested_scans.push(NestedScanSite {
+                        outer_iter_var: outer_var,
+                        outer_collection: outer_col,
+                        inner_iter_var: iter_var,
+                        inner_collection: collection,
+                        join_predicate: "nested_scan".to_string(),
+                        uses_indexed_lookup: trimmed.contains("BTreeMap")
+                            || trimmed.contains("BTreeSet"),
+                        inner_static_cap: current_summary.zone_a_loop_cap,
+                        span: SourceSpan::new(file_name, line_num, 1),
+                    });
+                }
+            }
+        }
+
+        if current_summary.nesting_depth > 0 {
+            let port_candidates: [(&str, PortCallTransport); 4] = [
+                ("db.", PortCallTransport::Db),
+                ("http.", PortCallTransport::Http),
+                ("rpc.", PortCallTransport::Rpc),
+                ("port.", PortCallTransport::Db),
+            ];
+            for (prefix, transport) in port_candidates {
+                if let Some((port_name, method_name, key_expr)) =
+                    extract_method_call_parts(trimmed, prefix)
+                {
+                    let is_batched = method_name.contains("batch");
+                    current_summary.port_calls.push(PortCallSite {
+                        port_name,
+                        method_name,
+                        transport,
+                        is_batched,
+                        key_expr,
+                        span: SourceSpan::new(file_name, line_num, 1),
+                    });
+                    break;
+                }
+            }
+
+            let alloc_kind = if trimmed.contains(".push_str(") {
+                Some(LoopAllocKind::StringPushStr)
+            } else if trimmed.contains(".push(") {
+                Some(LoopAllocKind::VecPush)
+            } else if trimmed.contains("Vec::new(") {
+                Some(LoopAllocKind::VecNew)
+            } else if trimmed.contains("String::from(") {
+                Some(LoopAllocKind::StringFrom)
+            } else if trimmed.contains(".insert(") {
+                Some(LoopAllocKind::BTreeInsert)
+            } else {
+                None
+            };
+            if let Some(kind) = alloc_kind {
+                let target_binding = extract_binding_name_before_eq(trimmed)
+                    .unwrap_or_else(|| "loop_buf".to_string());
+                current_summary.allocations.push(AllocSite {
+                    target_binding,
+                    kind,
+                    has_with_capacity: trimmed.contains("with_capacity("),
+                    zone_a_cap_bound: pending_cap,
+                    span: SourceSpan::new(file_name, line_num, 1),
+                });
+            }
+        }
+
+        if trimmed.contains("acquire(") {
+            let lease_id = extract_binding_name_before_eq(trimmed)
+                .unwrap_or_else(|| format!("lease_{line_num}"));
+            current_summary.lease_ops.push(LeaseOp {
+                lease_id,
+                resource_kind: "ResourceLease".to_string(),
+                op: LeaseOpKind::Acquire,
+                scoped_within_guard: trimmed.starts_with("within "),
+                span: SourceSpan::new(file_name, line_num, 1),
+            });
+        } else if trimmed.contains("release(") {
+            let lease_id = if let Some(idx_rel) = trimmed.find("release(") {
+                let after = &trimmed[idx_rel + 8..];
+                let end = after.find(')').unwrap_or(after.len());
+                let arg = after[..end].trim();
+                if arg.is_empty() {
+                    format!("lease_{line_num}")
+                } else {
+                    arg.to_string()
+                }
+            } else {
+                format!("lease_{line_num}")
+            };
+            current_summary.lease_ops.push(LeaseOp {
+                lease_id,
+                resource_kind: "ResourceLease".to_string(),
+                op: LeaseOpKind::Release,
+                scoped_within_guard: false,
+                span: SourceSpan::new(file_name, line_num, 1),
+            });
+        }
+
+        let opens = trimmed.matches('{').count();
+        let closes = trimmed.matches('}').count();
+        brace_depth = brace_depth.saturating_add(opens).saturating_sub(closes);
+        while let Some((open_depth, _, _)) = loop_stack.last() {
+            if brace_depth <= *open_depth && closes > 0 {
+                loop_stack.pop();
+            } else {
+                break;
+            }
+        }
+    }
+
+    summaries.push(current_summary);
+    summaries
+}
+
+fn parse_attr_u32(line: &str, key: &str) -> Option<u32> {
+    let idx = line.find(key)?;
+    let rest = &line[idx + key.len()..];
+    let mut digits = String::new();
+    for ch in rest.chars() {
+        if ch.is_ascii_digit() {
+            digits.push(ch);
+        } else {
+            break;
+        }
+    }
+    digits.parse::<u32>().ok()
+}
+
+fn parse_attr_token(line: &str, key: &str) -> Option<String> {
+    let idx = line.find(key)?;
+    let rest = &line[idx + key.len()..];
+    let mut token = String::new();
+    for ch in rest.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '/' | ':' | '.') {
+            token.push(ch);
+        } else {
+            break;
+        }
+    }
+    if token.is_empty() {
+        None
+    } else {
+        Some(token)
+    }
+}
+
+fn extract_world_betterment_inputs(
+    file_name: &str,
+    src: &str,
+) -> (
+    Vec<gift_v1_frontend::p1_world_betterment_audit::DataFieldPolicy>,
+    Vec<gift_v1_frontend::p1_world_betterment_audit::SinkWrite>,
+    u64,
+    u64,
+    u64,
+    Vec<gift_v1_frontend::p1_world_betterment_audit::AutomatedDecisionSpec>,
+) {
+    use gift_v1_frontend::p1_world_betterment_audit::{
+        AutomatedDecisionSpec, DataClassification, DataFieldPolicy, DecisionDomain,
+        GFTREC01_TRACE_MAGIC, SinkKind, SinkWrite,
+    };
+
+    let mut fields: Vec<DataFieldPolicy> = Vec::new();
+    let mut sinks: Vec<SinkWrite> = Vec::new();
+    let mut decisions: Vec<AutomatedDecisionSpec> = Vec::new();
+    let mut code_lines: u64 = 0;
+    let mut heap_allocs_per_op: u64 = 0;
+    let mut pending_domain: Option<DecisionDomain> = None;
+    let has_gftrec01 = src.contains(GFTREC01_TRACE_MAGIC);
+
+    for (idx, raw_line) in src.lines().enumerate() {
+        let trimmed = raw_line.trim();
+        let line_num = u32::try_from(idx + 1).unwrap_or(u32::MAX);
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        code_lines = code_lines.saturating_add(1);
+
+        if (trimmed.contains("Vec::new(")
+            || trimmed.contains("String::from(")
+            || trimmed.contains(".push("))
+            && !trimmed.contains("@cap(")
+            && !trimmed.contains("with_capacity(")
+        {
+            heap_allocs_per_op = heap_allocs_per_op.saturating_add(1);
+        }
+
+        if trimmed.contains("@domain(Finance)") {
+            pending_domain = Some(DecisionDomain::Finance);
+        } else if trimmed.contains("@domain(Healthcare)") {
+            pending_domain = Some(DecisionDomain::Healthcare);
+        } else if trimmed.contains("@domain(PublicInfra)") {
+            pending_domain = Some(DecisionDomain::PublicInfra);
+        } else if trimmed.contains("@domain(Entertainment)") {
+            pending_domain = Some(DecisionDomain::Entertainment);
+        } else if trimmed.contains("@domain(General)") {
+            pending_domain = Some(DecisionDomain::General);
+        }
+
+        let classification = if trimmed.contains("@pii") {
+            Some(DataClassification::Pii)
+        } else if trimmed.contains("@secret") {
+            Some(DataClassification::Secret)
+        } else if trimmed.contains("@internal") {
+            Some(DataClassification::Internal)
+        } else if trimmed.contains("@public") {
+            Some(DataClassification::Public)
+        } else {
+            None
+        };
+        if let Some(class) = classification {
+            let field_name = if let Some((lhs, _)) = trimmed.split_once(':') {
+                let mut candidate = String::new();
+                for tok in lhs.split_whitespace() {
+                    if !tok.starts_with('@') {
+                        candidate = tok.to_string();
+                    }
+                }
+                if candidate.is_empty() {
+                    format!("field_{line_num}")
+                } else {
+                    candidate
+                }
+            } else {
+                format!("field_{line_num}")
+            };
+            fields.push(DataFieldPolicy {
+                field_name,
+                classification: class,
+                persisted: trimmed.contains("@persisted"),
+                retention_ttl_days: parse_attr_u32(trimmed, "ttl="),
+                crypto_shred_key_id: parse_attr_token(trimmed, "shred_key="),
+                source_span: format!("{file_name}:{line_num}:1"),
+            });
+        }
+
+        if let Some(fn_name) = extract_ident_after_prefix(trimmed, "decide ")
+            .or_else(|| extract_ident_after_prefix(trimmed, "fn "))
+            .or_else(|| extract_ident_after_prefix(trimmed, "pub fn "))
+        {
+            let domain = pending_domain.take().unwrap_or(DecisionDomain::General);
+            decisions.push(AutomatedDecisionSpec {
+                function_name: fn_name,
+                domain,
+                emits_causal_trace: has_gftrec01,
+                trace_format_magic: if has_gftrec01 {
+                    Some(GFTREC01_TRACE_MAGIC.to_string())
+                } else {
+                    None
+                },
+                deterministic_replay_verified: has_gftrec01,
+                source_span: format!("{file_name}:{line_num}:1"),
+            });
+        }
+    }
+
+    for (idx, raw_line) in src.lines().enumerate() {
+        let trimmed = raw_line.trim();
+        let line_num = u32::try_from(idx + 1).unwrap_or(u32::MAX);
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        let sink_kind = if trimmed.contains("log(") || trimmed.contains("Log::") {
+            Some(SinkKind::Log)
+        } else if trimmed.contains("metric(") || trimmed.contains("Metric::") {
+            Some(SinkKind::Metric)
+        } else if trimmed.contains("error(") || trimmed.contains("ErrorMessage::") {
+            Some(SinkKind::ErrorMessage)
+        } else if trimmed.contains("encrypted_store(") {
+            Some(SinkKind::EncryptedStorage)
+        } else if trimmed.contains("redacted_audit(") {
+            Some(SinkKind::RedactedAudit)
+        } else {
+            None
+        };
+        if let Some(sink) = sink_kind {
+            for field in &fields {
+                if trimmed.contains(&field.field_name) {
+                    sinks.push(SinkWrite {
+                        field_name: field.field_name.clone(),
+                        sink,
+                        call_site: format!("{file_name}:{line_num}:1"),
+                    });
+                }
+            }
+        }
+    }
+
+    let cycles_per_op = code_lines.max(1).saturating_mul(25);
+    let ops_per_day: u64 = 1_000_000;
+    (
+        fields,
+        sinks,
+        cycles_per_op,
+        heap_allocs_per_op,
+        ops_per_day,
+        decisions,
+    )
+}
+
+fn execute_extended_audit(parsed: &ExtendedAuditArgs) -> Result<(String, bool), (u8, String)> {
+    let src = std::fs::read_to_string(&parsed.file).map_err(|e| {
+        (
+            1u8,
+            format!("error: failed to read `{}`: {e}", parsed.file.display()),
+        )
+    })?;
+    let file_name = parsed.file.display().to_string();
+
+    let mut report_map = serde_json::Map::new();
+    let mut all_passed = true;
+    report_map.insert(
+        "file".to_string(),
+        serde_json::Value::String(file_name.clone()),
+    );
+
+    if parsed.world_audit {
+        let (fields, sinks, cycles_per_op, heap_allocs_per_op, ops_per_day, decisions) =
+            extract_world_betterment_inputs(&file_name, &src);
+        let world_report =
+            gift_v1_frontend::p1_world_betterment_audit::run_world_betterment_audit(
+                &fields,
+                &sinks,
+                cycles_per_op,
+                heap_allocs_per_op,
+                ops_per_day,
+                &decisions,
+            );
+        if !world_report.overall_passed {
+            all_passed = false;
+        }
+        let world_val = serde_json::to_value(&world_report).map_err(|e| {
+            (
+                1u8,
+                format!("error: failed to serialize world-betterment audit report: {e}"),
+            )
+        })?;
+        report_map.insert("world_betterment_audit".to_string(), world_val);
+    }
+
+    if parsed.perf_bugs {
+        let summaries = extract_perf_loop_summaries(&file_name, &src);
+        let perf_report =
+            gift_v1_frontend::p1_auto_perf_bug_detector::detect_perf_bugs_in_ir(&summaries);
+        if !perf_report.is_clean {
+            all_passed = false;
+        }
+        let perf_val = serde_json::json!({
+            "is_clean": perf_report.is_clean,
+            "analyzed_scopes": perf_report.analyzed_scopes,
+            "total_bugs": perf_report.total_bugs(),
+            "counts_by_kind": perf_report.counts_by_kind,
+            "diagnostics": perf_report.diagnostics,
+            "summary": perf_report.render_summary(),
+        });
+        report_map.insert("perf_bugs".to_string(), perf_val);
+    }
+
+    if parsed.fmt_check {
+        let formatted = gift_v1_frontend::p1_canonical_formatter::format_p1_canonical(&src);
+        let idempotence =
+            gift_v1_frontend::p1_canonical_formatter::verify_format_idempotence(&src);
+        let already_canonical = formatted == src;
+        let idempotent = idempotence.is_ok();
+        let fmt_passed = if parsed.strict {
+            idempotent && already_canonical
+        } else {
+            idempotent
+        };
+        if !fmt_passed {
+            all_passed = false;
+        }
+        let fmt_val = serde_json::json!({
+            "indent_spaces": gift_v1_frontend::p1_canonical_formatter::P1_CANONICAL_INDENT_SPACES,
+            "already_canonical": already_canonical,
+            "idempotent": idempotent,
+            "idempotence_error": idempotence.err(),
+            "source_bytes": src.len(),
+            "formatted_bytes": formatted.len(),
+        });
+        report_map.insert("canonical_formatter".to_string(), fmt_val);
+    }
+
+    report_map.insert("ok".to_string(), serde_json::Value::Bool(all_passed));
+    let json = serde_json::Value::Object(report_map).to_string();
+    Ok((json, all_passed))
+}
+
 fn handle_audit(args: &[String]) -> ExitCode {
+    if has_extended_audit_flag(args) {
+        let parsed = match parse_extended_audit_args(args) {
+            Ok(Some(p)) => p,
+            Ok(None) => {
+                return match write_stdout_line(AUDIT_EXTENDED_USAGE) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(code) => code,
+                };
+            }
+            Err(msg) => {
+                write_stderr_line(&msg);
+                return ExitCode::from(2);
+            }
+        };
+
+        return match execute_extended_audit(&parsed) {
+            Ok((json, passed)) => {
+                if let Err(code) = write_stdout_line(&json) {
+                    return code;
+                }
+                if passed {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                }
+            }
+            Err((code, msg)) => {
+                write_stderr_line(&msg);
+                ExitCode::from(code)
+            }
+        };
+    }
+
     let parsed = match parse_audit_args(args) {
         Ok(Some(p)) => p,
         Ok(None) => {

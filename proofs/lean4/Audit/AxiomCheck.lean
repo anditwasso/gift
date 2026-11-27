@@ -4,7 +4,7 @@ import Gift
 /-!
 # Gift Kernel Axiom Whitelist Audit
 
-Verifies that every declaration defined across the 64 `Gift*` proof modules:
+Verifies that every declaration defined across the 65 `Gift*` proof modules:
 1. introduces no custom `axiom` declarations,
 2. contains no `unsafe` definitions, and
 3. depends transitively ONLY on the three standard Lean 4 TCB axioms:
@@ -72,7 +72,7 @@ def main : IO UInt32 := do
   let env ← importModules #[{ module := `Gift }] {}
   let (checked, violations) := auditEnvironment env
   if violations.isEmpty then
-    IO.println s!"[PASS] Audited {checked} declarations across Gift01..Gift64."
+    IO.println s!"[PASS] Audited {checked} declarations across Gift01..Gift65."
     IO.println s!"[PASS] Allowed TCB axioms: {allowedAxioms}"
     return 0
   else
@@ -114,5 +114,7 @@ end Gift.Audit
 #print axioms Gift.Hop4.eb2_hybrid_three_zone_self_hosting_optimal
 #print axioms Gift.Hop4.eb3_vertical_spine_monotonic_soundness
 #print axioms Gift.Grand16Cell.grand_full_boundary_and_self_hosting_closure
+#print axioms Gift.Rust0SpeedPareto.rust0_speed_pareto_master
+#print axioms Gift.Rust0SpeedPareto.universal_rust0_speed_pareto_undominated
 
 def main : IO UInt32 := Gift.Audit.main

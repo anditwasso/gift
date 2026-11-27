@@ -2,7 +2,7 @@
 # https://embarkstudios.github.io/cargo-deny/
 
 [graph]
-all-features = false
+all-features = true
 no-default-features = false
 
 [advisories]

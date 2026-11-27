@@ -3,13 +3,13 @@
 -- @axis Rust0-Speed-Pareto
 
 /-!
-# Gift Formal Verification Suite — Wave Apex Track 1
-## Rust-0 Optimality & Runtime Speed Pareto Dominance
+# Gift Formal Verification Suite — Wave Apex Track 1 & Wave 0.1.0-Gold Track 2
+## Rust-0 Optimality & Universal Infinite-Space Runtime Speed Pareto Frontier
 
 Self-contained Lean 4.36.0 proof module (pure `Init` core, zero Mathlib,
 zero `sorry`, zero `axiom`, zero `admit`, zero `partial`, compatible with
 `autoImplicit = false`, `relaxedAutoImplicit = false`, `warningAsError = true`)
-mechanizing five foundational Rust-0 optimality and runtime-speed Pareto theorems:
+mechanizing six foundational Rust-0 optimality and runtime-speed Pareto pillars:
 
 1. `proof_erasure_semantic_eq_and_speed_dominance`:
    Given a Wall 2 proven overflow bound `a + b < M`, wrapping addition equals
@@ -31,12 +31,19 @@ mechanizing five foundational Rust-0 optimality and runtime-speed Pareto theorem
    a strict partial order (irreflexive, transitive, asymmetric), guaranteeing
    path acyclicity and ruling out any `ZoneC → ZoneA` taint inversion.
 5. `runtime_speed_pareto_undominated`:
-   Over the explicit 4-objective Pareto vector (`runtimeSpeedScore`,
+   Over the explicit 4-objective Boolean design model (`runtimeSpeedScore`,
    `memorySafetyScore`, `determinismScore`, `ejectabilityScore`), Gift's Rust-0
    emission (`zeroAlloc = true`, `proofErased = true`, `forbidUnsafe = true`,
    `deterministic = true`, `cleanRustEject = true`) is strictly
-   Pareto-undominated across the universal language design space and strictly
-   dominates every suboptimal design point.
+   Pareto-undominated and strictly dominates every suboptimal design point.
+6. `universal_rust0_speed_pareto_undominated`:
+   Over the genuine infinite-space `∀ L : UniversalRust0Design` (`Nat^6`) model
+   governed by `FeasibleRust0Universe B L` (hardware ALU cycle bounds, memory,
+   padding, ejection lower bounds, irreducible Wall-2 kernel size, and the
+   safety-vs-speed-vs-TCB proof-erasure tradeoff law), no feasible design `L`
+   anywhere in the unbounded space strictly Pareto-dominates `giftRust0Optimal B`,
+   while the frontier itself is strictly non-trivial (witnessed by
+   `checkedSafeNoWall2 B`).
 -/
 
 namespace Gift.Rust0SpeedPareto
@@ -255,13 +262,13 @@ theorem egraph_extraction_cost_monotone (c1 c2 : Nat) (rest : List Nat) :
 theorem egraph_extraction_greatest_lower_bound (lb : Nat) :
     ∀ (cs : List Nat), cs ≠ [] → (∀ c : Nat, c ∈ cs → lb ≤ c) → lb ≤ minCost cs
   | [], hNe, _ => absurd rfl hNe
-  | [x], _, hAll => hAll x (List.Mem.head [])
+  | [x], _, hAll => hAll x List.mem_cons_self
   | x :: y :: rest, _, hAll =>
     le_min2 lb x (minCost (y :: rest))
-      (hAll x (List.Mem.head (y :: rest)))
+      (hAll x List.mem_cons_self)
       (egraph_extraction_greatest_lower_bound lb (y :: rest)
         (fun h => List.noConfusion h)
-        (fun c hc => hAll c (List.Mem.tail x hc)))
+        (fun c hc => hAll c (List.mem_cons_of_mem x hc)))
 
 /-! ## 4. Three-Zone Acyclic Trust Isolation (`ZoneA < ZoneB < ZoneC`) -/
 
@@ -282,7 +289,7 @@ def zoneRank : TrustZone → Nat
   | .ZoneC => 2
 
 /-- Strict zone ordering (`ZoneA < ZoneB < ZoneC`). -/
-def ZoneLt (z1 z2 : TrustZone) : Prop :=
+abbrev ZoneLt (z1 z2 : TrustZone) : Prop :=
   zoneRank z1 < zoneRank z2
 
 /-- Non-empty directed dependency path respecting `ZoneLt`. -/
@@ -326,7 +333,7 @@ theorem three_zone_strict_chain :
     ZoneLt .ZoneA .ZoneB ∧ ZoneLt .ZoneB .ZoneC ∧ ZoneLt .ZoneA .ZoneC := by
   exact ⟨by decide, by decide, by decide⟩
 
-/-! ## 5. Multi-Objective Runtime Speed Pareto Dominance over the Universal Design Space -/
+/-! ## 5. Multi-Objective Runtime Speed Pareto Dominance (Boolean Design Model) -/
 
 /-- Strict multi-objective Pareto dominance on `n`-dimensional `Nat` vectors:
     `u` dominates `v` iff `u` is at least as good on every objective and
@@ -334,7 +341,7 @@ theorem three_zone_strict_chain :
 def ParetoDominates {n : Nat} (u v : Fin n → Nat) : Prop :=
   (∀ i : Fin n, v i ≤ u i) ∧ (∃ j : Fin n, v j < u j)
 
-/-- Universal language & codegen design space over Rust-0 runtime speed,
+/-- Boolean language & codegen design model over Rust-0 runtime speed,
     memory safety, determinism, and ejectability axes. -/
 structure Rust0LangDesign where
   /-- Zero-allocation hot path (`no_std` / `core_m0` stack/arena discipline). -/
@@ -424,17 +431,17 @@ theorem paretoVector_le_gift (other : Rust0LangDesign) (i : Fin 4) :
       | succ _ => exact ejectabilityScore_le other
 
 /-- Theorem 5 (`runtime_speed_pareto_undominated`):
-    No language design `other : Rust0LangDesign` anywhere in the universal
-    design space strictly Pareto-dominates `giftRust0Design` under
-    `(runtimeSpeedScore, memorySafetyScore, determinismScore, ejectabilityScore)`. -/
+    No language design `other : Rust0LangDesign` strictly Pareto-dominates
+    `giftRust0Design` under `(runtimeSpeedScore, memorySafetyScore,
+    determinismScore, ejectabilityScore)`. -/
 theorem runtime_speed_pareto_undominated :
     ∀ (other : Rust0LangDesign),
       ¬ ParetoDominates (paretoVector other) (paretoVector giftRust0Design) := by
   intro other ⟨_, j, hj⟩
   exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le hj (paretoVector_le_gift other j))
 
-/-- Universal strict dominance: `giftRust0Design` strictly Pareto-dominates
-    every distinct design point `other ≠ giftRust0Design` in the universal space. -/
+/-- Strict dominance: `giftRust0Design` strictly Pareto-dominates every
+    distinct design point `other ≠ giftRust0Design` in the Boolean model. -/
 theorem giftRust0_strictly_dominates_suboptimal
     (other : Rust0LangDesign) (hNe : other ≠ giftRust0Design) :
     ParetoDominates (paretoVector giftRust0Design) (paretoVector other) := by
@@ -454,7 +461,194 @@ theorem giftRust0_strictly_dominates_suboptimal
             · exact ⟨⟨3, by decide⟩, by decide⟩
             · exact absurd rfl hNe
 
-/-! ## 6. Wave Apex Master Closure -/
+/-! ## 6. Infinite-Space Universal `∀ L` Rust-0 Pareto Frontier -/
+
+/-- Unbounded `Nat`-valued universal Rust-0 codegen design space `L`.
+    Every field is a minimization objective (lower is strictly better):
+    - `arithCycles`: hot-path arithmetic cycle latency
+    - `allocBytes`: dynamic heap allocation bytes on the hot path
+    - `paddingBytes`: internal struct layout padding bytes
+    - `unsafeBlocks`: count of `unsafe` blocks in the emitted core
+    - `wall2TcbSize`: independent Wall-2 proof-checking kernel TCB size
+    - `ejectOverhead`: standalone Rust-0 ejection / runtime lock-in overhead -/
+structure UniversalRust0Design where
+  arithCycles : Nat
+  allocBytes : Nat
+  paddingBytes : Nat
+  unsafeBlocks : Nat
+  wall2TcbSize : Nat
+  ejectOverhead : Nat
+  deriving DecidableEq, Repr
+
+/-- Physical and formal-verification lower bounds parameterizing the infinite
+    Rust-0 design space, including the strict speed separation between
+    branchless proof-erased arithmetic (`wrappingCycles`) and runtime
+    overflow-checked arithmetic (`checkedCycles`). -/
+structure Rust0Bounds where
+  wrappingCycles : Nat
+  checkedCycles : Nat
+  wrapping_lt_checked : wrappingCycles < checkedCycles
+  minAlloc : Nat
+  minPadding : Nat
+  minWall2Tcb : Nat
+  minWall2Tcb_pos : 1 ≤ minWall2Tcb
+  minEjectOverhead : Nat
+
+/-- Infinite feasible universe of all Rust-0 designs `L` obeying hardware ALU
+    lower bounds, memory/layout/ejection lower bounds, irreducible Wall-2 kernel
+    size, and the safety-vs-speed-vs-TCB tradeoff law:
+    any safe (`unsafeBlocks = 0`) design without a Wall-2 proof-checking kernel
+    (`wall2TcbSize = 0`) must pay checked-arithmetic latency
+    (`B.checkedCycles ≤ L.arithCycles`). -/
+def FeasibleRust0Universe (B : Rust0Bounds) (L : UniversalRust0Design) : Prop :=
+  B.wrappingCycles ≤ L.arithCycles ∧
+  (L.unsafeBlocks = 0 → L.wall2TcbSize = 0 → B.checkedCycles ≤ L.arithCycles) ∧
+  (0 < L.wall2TcbSize → B.minWall2Tcb ≤ L.wall2TcbSize) ∧
+  B.minAlloc ≤ L.allocBytes ∧
+  B.minPadding ≤ L.paddingBytes ∧
+  B.minEjectOverhead ≤ L.ejectOverhead
+
+/-- Weak componentwise Pareto dominance on `UniversalRust0Design` (minimization):
+    `L1` is at least as good as `L2` on every objective. -/
+def WeaklyDominatesUniversal (L1 L2 : UniversalRust0Design) : Prop :=
+  L1.arithCycles ≤ L2.arithCycles ∧
+  L1.allocBytes ≤ L2.allocBytes ∧
+  L1.paddingBytes ≤ L2.paddingBytes ∧
+  L1.unsafeBlocks ≤ L2.unsafeBlocks ∧
+  L1.wall2TcbSize ≤ L2.wall2TcbSize ∧
+  L1.ejectOverhead ≤ L2.ejectOverhead
+
+/-- Strict Pareto dominance on `UniversalRust0Design` (minimization):
+    `L1` weakly dominates `L2` on all 6 objectives and strictly improves at
+    least one objective. -/
+def StrictlyDominatesUniversal (L1 L2 : UniversalRust0Design) : Prop :=
+  WeaklyDominatesUniversal L1 L2 ∧
+  (L1.arithCycles < L2.arithCycles ∨
+   L1.allocBytes < L2.allocBytes ∨
+   L1.paddingBytes < L2.paddingBytes ∨
+   L1.unsafeBlocks < L2.unsafeBlocks ∨
+   L1.wall2TcbSize < L2.wall2TcbSize ∨
+   L1.ejectOverhead < L2.ejectOverhead)
+
+/-- Gift's Rust-0 optimal design point attaining the exact hardware and Wall-2
+    Pareto frontier under bounds `B`. -/
+def giftRust0Optimal (B : Rust0Bounds) : UniversalRust0Design :=
+  { arithCycles   := B.wrappingCycles
+    allocBytes    := B.minAlloc
+    paddingBytes  := B.minPadding
+    unsafeBlocks  := 0
+    wall2TcbSize  := B.minWall2Tcb
+    ejectOverhead := B.minEjectOverhead }
+
+/-- `giftRust0Optimal B` lies inside `FeasibleRust0Universe B` for all bounds `B`. -/
+theorem giftRust0Optimal_feasible (B : Rust0Bounds) :
+    FeasibleRust0Universe B (giftRust0Optimal B) := by
+  have hTcbPos : 1 ≤ B.minWall2Tcb := B.minWall2Tcb_pos
+  unfold FeasibleRust0Universe giftRust0Optimal
+  refine ⟨Nat.le_refl _, ?_, ?_, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
+  · intro _ hZero
+    omega
+  · intro _
+    exact Nat.le_refl _
+
+/-- Theorem 6 (`universal_rust0_speed_pareto_undominated`):
+    For EVERY bound configuration `B : Rust0Bounds` and EVERY feasible design
+    `L : UniversalRust0Design` in the infinite `Nat^6` design space, `L` cannot
+    strictly Pareto-dominate `giftRust0Optimal B`. -/
+theorem universal_rust0_speed_pareto_undominated :
+    ∀ (B : Rust0Bounds) (L : UniversalRust0Design),
+      FeasibleRust0Universe B L →
+      ¬ StrictlyDominatesUniversal L (giftRust0Optimal B) := by
+  intro B L hFeas hDom
+  have hWrapLt : B.wrappingCycles < B.checkedCycles := B.wrapping_lt_checked
+  unfold FeasibleRust0Universe at hFeas
+  rcases hFeas with ⟨hArithGe, hTradeoff, hTcbGe, hAllocGe, hPadGe, hEjectGe⟩
+  unfold StrictlyDominatesUniversal WeaklyDominatesUniversal at hDom
+  rcases hDom with ⟨⟨hArithLe, _hAllocLe, _hPadLe, hUnsafeLe, _hTcbLe, _hEjectLe⟩, hStrict⟩
+  dsimp only [giftRust0Optimal] at hArithLe hUnsafeLe hStrict
+  rcases hStrict with hCyc | hAlloc | hPad | hUnsafe | hTcb | hEject
+  · omega
+  · omega
+  · omega
+  · omega
+  · have hUnsafeZero : L.unsafeBlocks = 0 := by omega
+    have hTcbZero : L.wall2TcbSize = 0 := by
+      if hPos : 0 < L.wall2TcbSize then
+        have hGe : B.minWall2Tcb ≤ L.wall2TcbSize := hTcbGe hPos
+        omega
+      else
+        omega
+    have hChecked : B.checkedCycles ≤ L.arithCycles := hTradeoff hUnsafeZero hTcbZero
+    omega
+  · omega
+
+/-- Witness of a safe checked-arithmetic Rust design without Wall-2 proof
+    erasure (`wall2TcbSize = 0`, `arithCycles = B.checkedCycles`). -/
+def checkedSafeNoWall2 (B : Rust0Bounds) : UniversalRust0Design :=
+  { arithCycles   := B.checkedCycles
+    allocBytes    := B.minAlloc
+    paddingBytes  := B.minPadding
+    unsafeBlocks  := 0
+    wall2TcbSize  := 0
+    ejectOverhead := B.minEjectOverhead }
+
+/-- Non-triviality of the universal Pareto frontier: `checkedSafeNoWall2 B` is
+    feasible and is NOT strictly dominated by `giftRust0Optimal B` (it trades
+    arithmetic speed for `wall2TcbSize = 0 < B.minWall2Tcb`). -/
+theorem checkedSafeNoWall2_on_nontrivial_frontier (B : Rust0Bounds) :
+    FeasibleRust0Universe B (checkedSafeNoWall2 B) ∧
+    ¬ StrictlyDominatesUniversal (giftRust0Optimal B) (checkedSafeNoWall2 B) := by
+  have hWrapLt : B.wrappingCycles < B.checkedCycles := B.wrapping_lt_checked
+  have hTcbPos : 1 ≤ B.minWall2Tcb := B.minWall2Tcb_pos
+  constructor
+  · unfold FeasibleRust0Universe checkedSafeNoWall2
+    refine ⟨by omega, ?_, ?_, Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
+    · intro _ _
+      exact Nat.le_refl _
+    · intro hPos
+      omega
+  · intro hDom
+    unfold StrictlyDominatesUniversal WeaklyDominatesUniversal giftRust0Optimal checkedSafeNoWall2 at hDom
+    rcases hDom with ⟨⟨_, _, _, _, hTcbLe, _⟩, _⟩
+    omega
+
+/-- Any feasible design `L` that employs a Wall-2 proof-checking kernel
+    (`0 < L.wall2TcbSize`) and differs from `giftRust0Optimal B` is strictly
+    Pareto-dominated by `giftRust0Optimal B`. -/
+theorem giftRust0Optimal_strictly_dominates_wall2_suboptimal
+    (B : Rust0Bounds) (L : UniversalRust0Design)
+    (hFeas : FeasibleRust0Universe B L)
+    (hWall2 : 0 < L.wall2TcbSize)
+    (hNe : L ≠ giftRust0Optimal B) :
+    StrictlyDominatesUniversal (giftRust0Optimal B) L := by
+  unfold FeasibleRust0Universe at hFeas
+  rcases hFeas with ⟨hArithGe, _, hTcbGe, hAllocGe, hPadGe, hEjectGe⟩
+  have hTcbBound : B.minWall2Tcb ≤ L.wall2TcbSize := hTcbGe hWall2
+  unfold StrictlyDominatesUniversal WeaklyDominatesUniversal
+  refine ⟨⟨hArithGe, hAllocGe, hPadGe, Nat.zero_le L.unsafeBlocks, hTcbBound, hEjectGe⟩, ?_⟩
+  dsimp only [giftRust0Optimal]
+  if h1 : B.wrappingCycles < L.arithCycles then exact Or.inl h1
+  else if h2 : B.minAlloc < L.allocBytes then exact Or.inr (Or.inl h2)
+  else if h3 : B.minPadding < L.paddingBytes then exact Or.inr (Or.inr (Or.inl h3))
+  else if h4 : 0 < L.unsafeBlocks then exact Or.inr (Or.inr (Or.inr (Or.inl h4)))
+  else if h5 : B.minWall2Tcb < L.wall2TcbSize then exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h5))))
+  else if h6 : B.minEjectOverhead < L.ejectOverhead then exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h6))))
+  else
+    exfalso
+    apply hNe
+    cases L with
+    | mk ac ab pb ub wt eo =>
+      dsimp only at hArithGe hAllocGe hPadGe hTcbBound hEjectGe h1 h2 h3 h4 h5 h6
+      unfold giftRust0Optimal
+      have e1 : ac = B.wrappingCycles := by omega
+      have e2 : ab = B.minAlloc := by omega
+      have e3 : pb = B.minPadding := by omega
+      have e4 : ub = 0 := by omega
+      have e5 : wt = B.minWall2Tcb := by omega
+      have e6 : eo = B.minEjectOverhead := by omega
+      rw [e1, e2, e3, e4, e5, e6]
+
+/-! ## 7. Wave Apex Master Closure -/
 
 /-- Master conjunction bundling all five Rust-0 optimality and runtime-speed
     Pareto theorems in a single kernel-verified statement. -/

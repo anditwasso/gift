@@ -1,6 +1,11 @@
 # Gift
 
-Gift 是一门面向确定性执行与形式化可验证系统的编程语言及其编译器工具链。语言采用 **P-1 22 词零重载 LL(1) 表层**，通过 6 阶段单主干编译器默认发射零 `unsafe`、零隐式堆分配、可经独立 Wall 2 核验器复验的 Rust 2024 成品代码。当前公共代码库暂保留于 [`https://github.com/sec-platform/sec`](https://github.com/sec-platform/sec)，后续计划更名为 `gift`。
+> **TL;DR (English):**
+> Gift (`v0.1.0`) is a deterministic, formally verifiable programming language and 11-crate Rust 2024 (`#![forbid(unsafe_code)]`) compiler toolchain built on a 22-keyword, zero-overload LL(1) surface (`P-1`).
+> Its 6-stage single-spine compiler emits zero-`unsafe`, zero-implicit-heap Rust 2024 code checked by an independent Wall 2 verifier (`gift-verifier`) and backed by 65 Lean 4.36.0 modules (1,741 theorems, `0 sorry`).
+> Install `v0.1.0` via `./scripts/install.sh` or `cargo install --path crates/gift-cli`, and run all 8 zero-dependency static gates with `just gates` (see [`ROADMAP.md`](./ROADMAP.md) and [`PROJECT_STATUS.md`](./PROJECT_STATUS.md)).
+
+Gift（`v0.1.0`）是一门面向确定性执行与形式化可验证系统的编程语言及其编译器工具链。语言采用 **P-1 22 词零重载 LL(1) 表层**，通过 6 阶段单主干编译器默认发射零 `unsafe`、零隐式堆分配、可经独立 Wall 2 核验器复验的 Rust 2024 成品代码。当前公共代码库暂保留于 [`https://github.com/sec-platform/sec`](https://github.com/sec-platform/sec)，后续计划更名为 `gift`。
 
 ## 30 秒对照：15 行 Gift P-1 → 零开销 Rust 2024
 
@@ -76,10 +81,22 @@ impl EscrowClearing {
 | **5 大真实优化算法** | E-Graph 等价饱和重写、Dominator + SSA Liveness 借用消元、区间分析边界检查外提、缓存行亲和图划分、Pettis-Hansen 分支排布 | [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md) |
 | **自动化静态门禁** | **8** 项零外部依赖 Python 3.11+ CI 阻断门禁（SSOT、LL(1)、16 格 Pareto、P-1 正例、Rust-0 质量、Gate 7 与 Gate 8） | [`LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md) |
 
+## 安装（`v0.1.0`）
+
+在具备 Rust 2024 工具链（`rust-version = "1.85"`，见 [`rust-toolchain.toml`](./rust-toolchain.toml)）的环境中，可通过以下任一方式安装 `giftc` 命令行工具：
+
+```bash
+# 方式 1：使用仓库安装脚本（安装 giftc 并校验环境）
+./scripts/install.sh
+
+# 方式 2：通过 Cargo 从源码安装（等价于 just install）
+cargo install --path crates/gift-cli
+```
+
 ## 本地验证
 
 ```bash
-# 1. 零外部依赖静态门禁（8 项全量校验，无需安装 Rust 或 Lean 工具链）
+# 1. 零外部依赖静态门禁（8 项全量校验，无需安装 Rust 或 Lean 工具链；等价于 just gates）
 python3 scripts/gen_ssot_projections.py
 python3 scripts/check_ll1_grammar.py
 python3 scripts/check_pareto_16cell.py
@@ -99,9 +116,9 @@ just verify
 
 - **认识论与意图边界**：Gift 聚焦可形式化归约的确定性核心（Zone A）与受控编排层（Zone B），将 OS/网络/外部模型推理严格隔离在 `port` 与 `Untrusted<T>` 边界之外（Zone C），并依据 [`ADR-072`](./docs/adr/ADR-072_SURGICAL_14_3_2_SELF_HOSTING_AND_UNIVERSAL_GLOBAL_PARETO.md)、[`ADR-073`](./docs/adr/ADR-073_EDGE_BOUNDARY_LOCKS_AND_LEXICOGRAPHIC_PARETO_THEORY.md) 与 [`ADR-074`](./docs/adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) 锁定 `EB-1`/`EB-2`/`EB-3` 三项边缘边界。完整设计哲学见 [`DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md`](./docs/guides/DESIGN_EPISTEMOLOGY_AND_INTENT_BOUNDARIES.md)。
 - **优化可判定性边界**：编译期证明擦除与零开销 Rust-0 代码生成严格区分“可判定静态保证”“有界启发式优化”与“不可判定边界”，不对任意不可判定程序性质作越界承诺，算法细节与边界分析见 [`RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md`](./docs/architecture/RUST_QUALITY_DECIDABILITY_AND_ALGORITHMS.md)。
-- **工程阶段与实机复验声明**：仓库严格区分已就位的 12 份静态规范、65 模块 / 1,741 定理（0 `sorry`）Lean 4 证明树及 8 项静态门禁，与需在具备完整 Rust 2024 及 Lean 4.36.0 工具链主机上执行的 `v1.0.0-rc1` 全量实机测试与公理复核；实时状态与变更历史见 [`PROJECT_STATUS.md`](./PROJECT_STATUS.md)、[`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md) 与 [`CHANGELOG.md`](./CHANGELOG.md)。
+- **工程阶段与实机复验声明**：仓库严格区分已就位的 12 份静态规范、65 模块 / 1,741 定理（0 `sorry`）Lean 4 证明树及 8 项静态门禁，与需在具备完整 Rust 2024 及 Lean 4.36.0 工具链主机上执行的 `v0.1.0` 全量实机测试与公理复核；实时状态、演进路线与变更历史见 [`PROJECT_STATUS.md`](./PROJECT_STATUS.md)、[`ROADMAP.md`](./ROADMAP.md)、[`docs/MASTER_STATUS_TABLE.md`](./docs/MASTER_STATUS_TABLE.md)、[`V01_VERTICAL_SPINE_CHECKLIST.md`](./docs/architecture/V01_VERTICAL_SPINE_CHECKLIST.md) 与 [`CHANGELOG.md`](./CHANGELOG.md)。
 
 ## 文档索引与社区治理
 
-- **完整文档导航**：全仓 Diátaxis 目录见 [`docs/README.md`](./docs/README.md)，语言宪法见 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md)，命令行参考见 [`docs/reference/CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md)。
-- **治理、协作与安全**：项目治理与贡献规范见 [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md)、[`CONTRIBUTING.md`](./CONTRIBUTING.md) 与 [`AGENTS.md`](./AGENTS.md)；安全披露与社区行为准则见 [`.github/SECURITY.md`](./.github/SECURITY.md) 与 [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md)。
+- **完整文档导航**：全仓 Diátaxis 目录见 [`docs/README.md`](./docs/README.md)，语言宪法见 [`docs/spec/00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md)，命令行参考见 [`docs/reference/CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md)，公开路线图见 [`ROADMAP.md`](./ROADMAP.md)。
+- **治理、合规与安全**：项目治理与贡献规范见 [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md)、[`CONTRIBUTING.md`](./CONTRIBUTING.md) 与 [`AGENTS.md`](./AGENTS.md)；工程合规矩阵见 [`docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](./docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)；安全披露与社区行为准则见 [`.github/SECURITY.md`](./.github/SECURITY.md) 与 [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md)。

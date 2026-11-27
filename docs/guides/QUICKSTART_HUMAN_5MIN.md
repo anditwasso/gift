@@ -9,7 +9,26 @@ date: 2026-11-27
 
 # Gift 5 分钟上手与渐进实战教程
 
-> **阅读预期**：本教程面向一线开发者，用 5 分钟跑通 Gift 的核心开发闭环——从量纲纯函数与 4 条日常命令，到 Zone A 可验证状态机、Zone B 单一装配根与存量工程迁移，再到常驻 IDE LSP。所有 `.gift` 示例均严格遵循冻结的 P-1 22 词表层规范（[`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)）。
+> **阅读预期**：本教程面向一线开发者，用 5 分钟跑通 Gift 的核心开发闭环——从安装工具链、量纲纯函数与 4 条日常命令，到 Zone A 可验证状态实体、Zone B 单一装配根与存量工程迁移，再到常驻 IDE LSP。所有 `.gift` 示例均严格遵循冻结的 P-1 22 词表层规范（[`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md)）。
+
+## 0. Step 0：安装或源码构建 `giftc 0.1.0`
+
+在开始第一个 `.gift` 程序前，先通过以下任一方式在本地安装 `giftc 0.1.0` 命令行编译器：
+
+```bash
+# 方式 A：运行仓库根目录安装脚本（自动检测环境并安装 giftc）
+./scripts/install.sh
+
+# 方式 B：使用 Rust 2024 工具链从本仓库源码构建并安装
+cargo install --path crates/gift-cli
+```
+
+安装完成后，运行版本与环境自检命令确认工具链就绪：
+
+```bash
+giftc --version
+giftc doctor
+```
 
 ## 1. 第 1 分钟：30 秒看懂 Gift 是什么
 
@@ -19,7 +38,7 @@ Gift 是一门**面向意图控制与静态证明的编程语言**：你只需�
 | :--- | :--- |
 | 货币与物理量纲（`unit`）、数据记录与和类型（`type`） | 生成 `#[repr(transparent)]` 零开销量纲新类型与 1 字节 `#[repr(u8)]` 枚举 |
 | 不可变绑定（`bind`）、扁平前置守卫（`check ... else .Variant`） | 自动完成局部类型推导、MVS-2A 零拷贝借用（`&[T]`/`&str`）与冗余 `.clone()` 消除 |
-| 状态机与不变量（`design` / `always` / `keep` / `never`） | 3 层 SMT + 独立 Wall 2 核验后，将已证无溢出算术擦除为无分支 `wrapping_*` |
+| 状态实体与不变量（`type` / `always` / `keep` / `never`） | 3 层 SMT + 独立 Wall 2 核验后，将已证无溢出算术擦除为无分支 `wrapping_*` |
 | 外部能力接口（`port`）与单一装配根（`gift.toml` `[bind]`） | 零 `async/await` 染色，按实际效应行自动生成最小特性的隐藏 `.gift-build/Cargo.toml` |
 
 在开始写代码前，只需要记住 Gift 的三区心智模型：
@@ -34,17 +53,17 @@ Gift 是一门**面向意图控制与静态证明的编程语言**：你只需�
 
 ```gift
 // src/pricing.gift
-unit USD = Int
+unit USD
 
 type QuoteError = InvalidAmount | RateOutOfRange
 
-type OrderQuote = {
+type OrderQuote(
   subtotal: USD,
   fee: USD,
   net: USD,
-}
+)
 
-decide calc_net_quote(amount: USD, fee_bps: Int) -> Result<OrderQuote, QuoteError> {
+fn calc_net_quote(amount: USD, fee_bps: Int) -> Result<OrderQuote, QuoteError> {
   check amount > 0 else .InvalidAmount
   check fee_bps >= 0 && fee_bps <= 10000 else .RateOutOfRange
 
@@ -53,22 +72,22 @@ decide calc_net_quote(amount: USD, fee_bps: Int) -> Result<OrderQuote, QuoteErro
   .Ok(OrderQuote(subtotal: amount, fee: fee, net: net))
 }
 
-decide is_positive(x: Int) -> Bool {
+fn is_positive(x: Int) -> Bool {
   x > 0
 }
 
-decide apply_double(x: Int) -> Int {
+fn double_bps(x: Int) -> Int {
   x * 2
 }
 
-decide total_valid_bps(xs: List<Int>) -> Int {
+fn total_valid_bps(xs: List<Int>) -> Int {
   xs
     |> filter(is_positive)
-    |> map(apply_double)
+    |> map(double_bps)
     |> sum
 }
 
-decide main() -> Int {
+fn main() -> Int {
   bind sample = [15, -5, 25, 10]
   total_valid_bps(sample)
 }
@@ -98,28 +117,34 @@ giftc run src/pricing.gift
 giftc fmt src/pricing.gift
 ```
 
-> **提示**：首次在本地环境使用时，可以先运行 `giftc doctor` 一次性校验工具链 7 项核心组件的健康状态；需要确认 `giftc fmt` 是否已对齐规范时，运行 `giftc fmt src/pricing.gift --check`。
+> **提示**：需要确认 `giftc fmt` 是否已对齐规范时，运行 `giftc fmt src/pricing.gift --check`。
 
-## 3. 第 3 分钟：Zone A 可验证状态机（`design` + `always` + `on ... when`）
+## 3. 第 3 分钟：Zone A 可验证状态实体（`type` + `always` / `keep` + `fn`）
 
-在金融清结算、库存扣减或设备控制场景中，最怕“某个分支漏检导致余额变负或总额不守恒”。在 Gift 中，直接把状态不变量和守恒律写进 Zone A 的 `design` 块，由编译器静态证明。
+在金融清结算、库存扣减或设备控制场景中，最怕“某个分支漏检导致余额变负或总额不守恒”。在 Gift 中，直接把状态不变量、双态守恒律与状态转移方法写进 Zone A 的 `type` 状态实体块，由编译器静态证明。
 
 新建 `src/escrow.gift`：
 
 ```gift
 // src/escrow.gift
-unit USD = Int
+unit USD
 
-design EscrowClearing {
+type ClearingError = InvalidAmount | InsufficientBuyerBalance
+
+type EscrowClearing {
   buyer: USD = 10000
   seller: USD = 0
 
   always buyer >= 0 && seller >= 0
   keep buyer + seller == old(buyer) + old(seller)
 
-  on settle(amt: USD) when amt > 0 && amt <= buyer {
+  fn settle(amt: USD) -> Result<Bool, ClearingError> {
+    check amt > 0 else .InvalidAmount
+    check amt <= buyer else .InsufficientBuyerBalance
+
     buyer <- buyer - amt
     seller <- seller + amt
+    .Ok(true)
   }
 }
 ```
@@ -128,7 +153,7 @@ design EscrowClearing {
 
 - **`always`**：声明单态不变量——无论构造还是任意状态转移后，买卖双方余额都必须非负。
 - **`keep ... old(...)`**：声明双态守恒律——转移前后 `buyer + seller` 总额严格守恒。
-- **`on ... when ...`**：把合法转移的前提条件显式挂在事件入口，供证明器直接推导。
+- **`fn` 与 `check ... else .Variant`**：把合法转移的前提条件显式声明在方法入口，供证明器直接推导并在非法输入时返回精确错误变体。
 - **`<-` 与 `=` 严格分离**：`=` 只用于初始化和不可变绑定，`<-` 专用于状态字段跃迁，代码评审时一眼就能定位全部状态突变点。
 
 ### 查看 Wall 2 证明擦除后的无分支 Rust 2024 产物
@@ -142,6 +167,13 @@ design EscrowClearing {
 #[repr(transparent)]
 pub struct USD(pub i64);
 
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ClearingError {
+    InvalidAmount,
+    InsufficientBuyerBalance,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C, align(64))]
 pub struct EscrowClearing {
@@ -152,13 +184,16 @@ pub struct EscrowClearing {
 impl EscrowClearing {
     #[must_use]
     #[inline(always)]
-    pub fn settle(&mut self, amt: i64) -> bool {
-        if !(amt > 0 && amt <= self.buyer) {
-            return false;
+    pub fn settle(&mut self, amt: i64) -> Result<bool, ClearingError> {
+        if !(amt > 0) {
+            return Err(ClearingError::InvalidAmount);
+        }
+        if !(amt <= self.buyer) {
+            return Err(ClearingError::InsufficientBuyerBalance);
         }
         self.buyer = self.buyer.wrapping_sub(amt); // proof-erased by Wall 2
         self.seller = self.seller.wrapping_add(amt); // proof-erased by Wall 2
-        true
+        Ok(true)
     }
 }
 ```
@@ -166,8 +201,8 @@ impl EscrowClearing {
 关键观察点：
 
 - **量纲零开销**：`USD` 编译为 `#[repr(transparent)]` 新类型，运行期与原始 `i64` 布局一致。
-- **防伪共享对齐**：状态机结构体自动获得 `#[repr(C, align(64))]` 64 字节缓存行对齐，热路径零堆分配。
-- **证明驱动的无分支算术**：因为 `amt > 0 && amt <= self.buyer` 与 `always`/`keep` 已被独立 Wall 2 核验器证明不可能下溢或越界，编译器将受检算术安全降级为无分支 `wrapping_sub` / `wrapping_add`；若缺少证明，编译器会失效封闭保留受检算术，绝不凭猜测擦除检查。
+- **防伪共享对齐**：状态实体结构体自动获得 `#[repr(C, align(64))]` 64 字节缓存行对齐，热路径零堆分配。
+- **证明驱动的无分支算术**：因为 `amt > 0`、`amt <= self.buyer` 与 `always`/`keep` 已被独立 Wall 2 核验器证明不可能下溢或越界，编译器将受检算术安全降级为无分支 `wrapping_sub` / `wrapping_add`；若缺少证明，编译器会失效封闭保留受检算术，绝不凭猜测擦除检查。
 
 你可以用下面两条命令做双重验证：
 
@@ -189,24 +224,24 @@ giftc dst src/escrow.gift --seeds 100 --steps 50
 
 ```gift
 // src/settlement_service.gift
-unit USD = Int
+unit USD
 
-type TransferReceipt = {
+type TransferReceipt(
   tx_id: Text,
   settled: USD,
-}
+)
 
 type GatewayError = Declined | RateLimited
 
 port LedgerStore {
-  decide record_settlement(tx_id: Text, amt: USD) -> Outcome<TransferReceipt, GatewayError>
+  fn record_settlement(tx_id: Text, amt: USD) -> Outcome<TransferReceipt, GatewayError>
 }
 
 port AuditLog {
-  decide write_event(event_id: Text, detail: Text) -> Outcome<Bool, GatewayError>
+  fn write_event(event_id: Text, detail: Text) -> Outcome<Bool, GatewayError>
 }
 
-decide settle_order(
+fn settle_order(
   store: LedgerStore,
   log: AuditLog,
   tx_id: Text,

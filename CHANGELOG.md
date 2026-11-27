@@ -6,10 +6,10 @@
 
 ### Planned
 
-- 在具备完整本地 Rust 2024 与 Lean 4.36.0 工具链的发布主机上完成 `v1.0.0-rc.1` 全量实机 `cargo test`、`clippy::pedantic`、Wasm `< 16 KiB` 体积门禁与 Lean 4 公理审计复核（清单见 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)）。
+- 在具备完整本地 Rust 2024 与 Lean 4.36.0 工具链的发布主机上完成 `v0.1.0` 全量实机 `cargo test`、`clippy::pedantic`、Wasm `< 16 KiB` 体积门禁与 Lean 4 公理审计复核（清单见 [docs/governance/LOCAL_VERIFICATION_CHECKLIST.md](docs/governance/LOCAL_VERIFICATION_CHECKLIST.md)）。
 - 推进 [docs/MASTER_STATUS_TABLE.md](docs/MASTER_STATUS_TABLE.md) 中登记的开放演进项并向 `v1.0.0` 正式版收口。
 
-## [1.0.0-rc.1] - 2026-11-27
+## [0.1.0] - 2026-11-27
 
 首个公开候选发布版本（First Public Release Candidate）。本版本标志着 Gift P-1 语言表层、Lean 4 形式化证明库、11-Crate Rust 2024 单主干编译器工作区、21/21 外部生态轮子锁定、50 维正交完备性体系、9 遍终态 Rust-0 代码生成管线与 8 项 CI 静态门禁的全面收敛。
 

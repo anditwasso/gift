@@ -1,15 +1,15 @@
 # Default ownership across the Gift monorepo
-*                   @sec-platform/maintainers
+*                   @gift-lang/maintainers
 
 # Rust 2024 compiler, runtime, and CLI crates
-/crates/            @sec-platform/maintainers
+/crates/            @gift-lang/maintainers
 
 # Lean 4 formal specifications and mechanized proofs
-/proofs/            @sec-platform/maintainers
+/proofs/            @gift-lang/maintainers
 
 # Normative specifications and architecture decision records
-/docs/spec/         @sec-platform/maintainers
-/docs/adr/          @sec-platform/maintainers
+/docs/spec/         @gift-lang/maintainers
+/docs/adr/          @gift-lang/maintainers
 
 # CI workflows, repository governance, and security policy
-/.github/           @sec-platform/maintainers
+/.github/           @gift-lang/maintainers

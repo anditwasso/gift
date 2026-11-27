@@ -11,13 +11,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, Write};
 use std::str::FromStr;
+use std::sync::{Mutex, OnceLock};
 
 use lsp_types::{
-    CompletionItem, CompletionItemKind, CompletionOptions, Diagnostic, DiagnosticSeverity,
-    Documentation, Hover, HoverContents, HoverProviderCapability, InitializeResult, InlayHint,
-    InlayHintKind, InlayHintLabel, InlayHintTooltip, Location, MarkupContent, MarkupKind,
-    NumberOrString, OneOf, Position, PublishDiagnosticsParams, Range, ServerCapabilities,
-    ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit, Uri,
+    CodeActionProviderCapability, CompletionItem, CompletionItemKind, CompletionOptions,
+    Diagnostic, DiagnosticSeverity, Documentation, Hover, HoverContents, HoverProviderCapability,
+    InitializeResult, InlayHint, InlayHintKind, InlayHintLabel, InlayHintTooltip, Location,
+    MarkupContent, MarkupKind, NumberOrString, OneOf, ParameterInformation, ParameterLabel,
+    Position, PublishDiagnosticsParams, Range, ServerCapabilities, ServerInfo, SignatureHelp,
+    SignatureHelpOptions, SignatureInformation, TextDocumentSyncCapability, TextDocumentSyncKind,
+    TextEdit, Uri,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -617,10 +620,14 @@ fn partition_diagnostics(
     }
 
     for diag in full_diags {
-        if let Some(owner) = functions
-            .iter()
-            .find(|f| diag.line >= f.start_line && diag.line <= f.end_line)
-        {
+        let mut owner_opt: Option<&ExtractedFunction> = None;
+        for f in functions {
+            if diag.line >= f.start_line && diag.line <= f.end_line {
+                owner_opt = Some(f);
+                break;
+            }
+        }
+        if let Some(owner) = owner_opt {
             by_fn
                 .entry(owner.name.clone())
                 .or_default()
@@ -1226,6 +1233,13 @@ impl LspServer {
                         document_formatting_provider: Some(OneOf::Left(true)),
                         definition_provider: Some(OneOf::Left(true)),
                         inlay_hint_provider: Some(OneOf::Left(true)),
+                        code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
+                        document_symbol_provider: Some(OneOf::Left(true)),
+                        references_provider: Some(OneOf::Left(true)),
+                        signature_help_provider: Some(SignatureHelpOptions {
+                            trigger_characters: Some(vec!["(".to_string(), ",".to_string()]),
+                            ..SignatureHelpOptions::default()
+                        }),
                         ..ServerCapabilities::default()
                     },
                     server_info: Some(ServerInfo {
@@ -1294,6 +1308,22 @@ impl LspServer {
                 let result = self.handle_inlay_hint(params);
                 vec![format_result(id, &result)]
             }
+            "textDocument/codeAction" => {
+                let result = self.handle_code_action(params);
+                vec![format_result(id, &result)]
+            }
+            "textDocument/documentSymbol" => {
+                let result = self.handle_document_symbol(params);
+                vec![format_result(id, &result)]
+            }
+            "textDocument/references" => {
+                let result = self.handle_references(params);
+                vec![format_result(id, &result)]
+            }
+            "textDocument/signatureHelp" => {
+                let result = self.handle_signature_help(params);
+                vec![format_result(id, &result)]
+            }
             "shutdown" => {
                 self.shutdown_requested = true;
                 vec![format_result(id, &Value::Null)]
@@ -1346,6 +1376,22 @@ impl LspServer {
             .into_iter()
             .map(LspCompletionItem::into_lsp_types)
             .collect()
+    }
+
+    fn handle_code_action(&self, params: Option<&Value>) -> Vec<GiftCodeAction> {
+        compute_code_actions_from_db(&self.db, params)
+    }
+
+    fn handle_document_symbol(&self, params: Option<&Value>) -> Vec<GiftDocumentSymbol> {
+        compute_document_symbols_from_db(&self.db, params)
+    }
+
+    fn handle_references(&self, params: Option<&Value>) -> Vec<GiftLocation> {
+        compute_references_from_db(&self.db, params)
+    }
+
+    fn handle_signature_help(&self, params: Option<&Value>) -> Option<SignatureHelp> {
+        compute_signature_help_from_db(&self.db, params)
     }
 
     fn handle_hover(&self, params: Option<&Value>) -> Option<Hover> {
@@ -2616,7 +2662,14 @@ fn resolve_dotted_expr_type(
         }
         let base = base_type_name(&current_ty);
         let fields = schema.records.get(base)?;
-        let (_, field_ty) = fields.iter().find(|(fname, _)| fname == seg_name)?;
+        let mut found_ty: Option<&String> = None;
+        for (fname, fty) in fields {
+            if fname == seg_name {
+                found_ty = Some(fty);
+                break;
+            }
+        }
+        let field_ty = found_ty?;
         current_ty = field_ty.clone();
     }
 
@@ -3310,11 +3363,13 @@ fn lookup_unified_dynamic_hover(uri: &str, src: &str, line: usize, word: &str) -
                                     u.fields.len()
                                 ));
                             }
-                            if let Some(f) = u.fields.iter().find(|f| f.name == word) {
-                                return Some(format!(
-                                    "**`{}.{}`** *(P-1 Unit 字段 · Wall2 `{}`)*\n\n- 类型: `{:?}`",
-                                    u.name, f.name, report.wall2_tag, f.ty
-                                ));
+                            for f in &u.fields {
+                                if f.name == word {
+                                    return Some(format!(
+                                        "**`{}.{}`** *(P-1 Unit 字段 · Wall2 `{}`)*\n\n- 类型: `{:?}`",
+                                        u.name, f.name, report.wall2_tag, f.ty
+                                    ));
+                                }
                             }
                         }
                         gift_v1_frontend::v27_unified_cst::CstItem::Decide(d) if d.name == word => {
@@ -3471,6 +3526,792 @@ struct JsonRpcNotification<T: Serialize> {
     jsonrpc: &'static str,
     method: &'static str,
     params: T,
+}
+
+// ============================================================================
+// LSP 3.17 Daily Developer Features (Wave 0.1.0-Gold Track 7)
+// codeAction, documentSymbol, references, signatureHelp
+// ============================================================================
+
+/// Deterministic LSP 3.17 `WorkspaceEdit` backed by `BTreeMap`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GiftWorkspaceEdit {
+    pub changes: BTreeMap<String, Vec<TextEdit>>,
+}
+
+/// Deterministic LSP 3.17 `CodeAction` quick-fix item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GiftCodeAction {
+    pub title: String,
+    pub kind: &'static str,
+    pub is_preferred: bool,
+    pub edit: GiftWorkspaceEdit,
+}
+
+/// Deterministic LSP 3.17 `DocumentSymbol` entry (avoids deprecated field).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GiftDocumentSymbol {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    pub kind: u32,
+    pub range: Range,
+    pub selection_range: Range,
+}
+
+/// Deterministic LSP 3.17 `Location` with total ordering for sorted reference lists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GiftLocation {
+    pub uri: String,
+    pub range: Range,
+}
+
+fn extract_range_param(params: Option<&Value>) -> Option<Range> {
+    let r = params?.get("range")?;
+    let start = r.get("start")?;
+    let end = r.get("end")?;
+    let sl = u32::try_from(start.get("line")?.as_u64()?).ok()?;
+    let sc = u32::try_from(start.get("character")?.as_u64()?).ok()?;
+    let el = u32::try_from(end.get("line")?.as_u64()?).ok()?;
+    let ec = u32::try_from(end.get("character")?.as_u64()?).ok()?;
+    Some(Range::new(Position::new(sl, sc), Position::new(el, ec)))
+}
+
+fn extract_include_declaration(params: Option<&Value>) -> bool {
+    params
+        .and_then(|p| p.get("context"))
+        .and_then(|c| c.get("includeDeclaration"))
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+}
+
+fn line_delete_range(lines: &[&str], line_idx: usize) -> Range {
+    if line_idx + 1 < lines.len() {
+        Range::new(
+            Position::new(line_idx as u32, 0),
+            Position::new((line_idx + 1) as u32, 0),
+        )
+    } else {
+        Range::new(
+            Position::new(line_idx as u32, 0),
+            Position::new(line_idx as u32, lines[line_idx].len() as u32),
+        )
+    }
+}
+
+fn extract_err_variant_name(after_err: &str) -> String {
+    let inner = after_err.split(')').next().unwrap_or(after_err).trim();
+    let head = inner.split('(').next().unwrap_or(inner).trim();
+    let after_colon = head.rsplit("::").next().unwrap_or(head).trim();
+    let after_dot = after_colon.rsplit('.').next().unwrap_or(after_colon).trim();
+    let ident_len = after_dot
+        .bytes()
+        .take_while(|b| is_scan_ident_continue(*b))
+        .count();
+    if ident_len > 0 && is_scan_ident_start(after_dot.as_bytes()[0]) {
+        after_dot[..ident_len].to_string()
+    } else {
+        "Error".to_string()
+    }
+}
+
+fn make_single_edit_action(
+    uri: &str,
+    title: String,
+    range: Range,
+    new_text: String,
+) -> GiftCodeAction {
+    let mut changes: BTreeMap<String, Vec<TextEdit>> = BTreeMap::new();
+    changes.insert(uri.to_string(), vec![TextEdit::new(range, new_text)]);
+    GiftCodeAction {
+        title,
+        kind: "quickfix",
+        is_preferred: true,
+        edit: GiftWorkspaceEdit { changes },
+    }
+}
+
+/// Computes deterministic 1-step Fix-It quick-fix `CodeAction` items for a document.
+pub fn compute_code_actions(
+    uri: &str,
+    src: &str,
+    range: Option<Range>,
+) -> Vec<GiftCodeAction> {
+    let lines: Vec<&str> = src.lines().collect();
+    let mut actions: Vec<GiftCodeAction> = Vec::new();
+
+    for (line_idx, raw_line) in lines.iter().enumerate() {
+        if let Some(req_range) = range {
+            let line_u32 = line_idx as u32;
+            if line_u32 < req_range.start.line || line_u32 > req_range.end.line {
+                continue;
+            }
+        }
+
+        let code_part = strip_line_comment(raw_line);
+        let trimmed = code_part.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let indent_len = raw_line.len() - raw_line.trim_start().len();
+        let indent = &raw_line[..indent_len];
+
+        // Quick-Fix 1: Legacy `else { Err(...) }` -> `check <cond> else .<Variant>`
+        if let Some(else_err_pos) = code_part.find("else { Err(") {
+            let after_err = &code_part[else_err_pos + "else { Err(".len()..];
+            let variant = extract_err_variant_name(after_err);
+
+            let guard_cond: Option<&str> = if let Some(rest) = trimmed.strip_prefix("when ") {
+                rest.split('{').next().map(str::trim)
+            } else if let Some(rest) = trimmed.strip_prefix("if ") {
+                rest.split('{').next().map(str::trim)
+            } else {
+                None
+            };
+
+            if let Some(cond_raw) = guard_cond {
+                let cond = if cond_raw.is_empty() {
+                    "cond"
+                } else {
+                    cond_raw
+                };
+                let replacement = format!("{indent}check {cond} else .{variant}");
+                let edit_range = Range::new(
+                    Position::new(line_idx as u32, 0),
+                    Position::new(line_idx as u32, raw_line.len() as u32),
+                );
+                actions.push(make_single_edit_action(
+                    uri,
+                    format!(
+                        "Replace legacy `else {{ Err(...) }}` with `check {cond} else .{variant}`"
+                    ),
+                    edit_range,
+                    replacement,
+                ));
+            } else {
+                let end_col = match code_part[else_err_pos..].find('}') {
+                    Some(rel) => else_err_pos + rel + 1,
+                    None => code_part.trim_end().len(),
+                };
+                let edit_range = Range::new(
+                    Position::new(line_idx as u32, else_err_pos as u32),
+                    Position::new(line_idx as u32, end_col as u32),
+                );
+                actions.push(make_single_edit_action(
+                    uri,
+                    format!(
+                        "Replace legacy `else {{ Err(...) }}` with `check ... else .{variant}`"
+                    ),
+                    edit_range,
+                    format!("check cond else .{variant}"),
+                ));
+            }
+        }
+
+        // Quick-Fix 2: Remove redundant prelude `bind` or `use std.prelude`
+        if let Some(after_bind) = trimmed.strip_prefix("bind ") {
+            if let Some((lhs_raw, rhs_raw)) = after_bind.split_once('=') {
+                let lhs = lhs_raw.split(':').next().unwrap_or(lhs_raw).trim();
+                let rhs = rhs_raw.trim().trim_end_matches(';').trim();
+                let is_prelude_sym = matches!(
+                    lhs,
+                    "prelude"
+                        | "Int"
+                        | "Bool"
+                        | "Text"
+                        | "Outcome"
+                        | "Option"
+                        | "Vec"
+                        | "BTreeMap"
+                        | "BTreeSet"
+                        | "Ok"
+                        | "Err"
+                        | "Some"
+                        | "None"
+                );
+                let is_prelude_rhs = rhs.starts_with("std.prelude")
+                    || rhs.starts_with("std::prelude")
+                    || rhs == lhs;
+                if !lhs.is_empty() && (is_prelude_sym || is_prelude_rhs) {
+                    actions.push(make_single_edit_action(
+                        uri,
+                        format!("Remove redundant prelude `bind {lhs}`"),
+                        line_delete_range(&lines, line_idx),
+                        String::new(),
+                    ));
+                }
+            }
+        } else if trimmed.starts_with("use std.prelude") || trimmed.starts_with("use std::prelude")
+        {
+            actions.push(make_single_edit_action(
+                uri,
+                "Remove redundant `use std.prelude` import".to_string(),
+                line_delete_range(&lines, line_idx),
+                String::new(),
+            ));
+        }
+
+        // Quick-Fix 3: Replace legacy `let` binding with `bind`
+        if trimmed.starts_with("let ") {
+            let edit_range = Range::new(
+                Position::new(line_idx as u32, indent_len as u32),
+                Position::new(line_idx as u32, (indent_len + 3) as u32),
+            );
+            actions.push(make_single_edit_action(
+                uri,
+                "Replace legacy `let` with `bind`".to_string(),
+                edit_range,
+                "bind".to_string(),
+            ));
+        }
+
+        // Quick-Fix 4: Remove legacy trailing semicolon `;`
+        let trimmed_end = code_part.trim_end();
+        if trimmed_end.ends_with(';') {
+            let semi_col = trimmed_end.len() - 1;
+            let edit_range = Range::new(
+                Position::new(line_idx as u32, semi_col as u32),
+                Position::new(line_idx as u32, (semi_col + 1) as u32),
+            );
+            actions.push(make_single_edit_action(
+                uri,
+                "Remove legacy trailing semicolon `;`".to_string(),
+                edit_range,
+                String::new(),
+            ));
+        }
+    }
+
+    actions
+}
+
+fn compute_code_actions_from_db(
+    db: &IncrementalLspDb,
+    params: Option<&Value>,
+) -> Vec<GiftCodeAction> {
+    let Some(uri) = extract_text_document_uri(params) else {
+        return Vec::new();
+    };
+    let Some(doc) = db.document(&uri) else {
+        return Vec::new();
+    };
+    let range = extract_range_param(params);
+    compute_code_actions(&uri, &doc.source, range)
+}
+
+/// Extracts all top-level `type`, `fn`, `port`, `unit`, `bind` declarations with exact spans.
+pub fn compute_document_symbols(src: &str) -> Vec<GiftDocumentSymbol> {
+    const TOP_LEVEL_DECLS: [(&str, u32); 5] = [
+        ("type ", 23), // SymbolKind::STRUCT (or 10 for sum types)
+        ("fn ", 12),   // SymbolKind::FUNCTION
+        ("port ", 11), // SymbolKind::INTERFACE
+        ("unit ", 5),  // SymbolKind::CLASS
+        ("bind ", 13), // SymbolKind::VARIABLE
+    ];
+
+    let lines: Vec<&str> = src.lines().collect();
+    let mut symbols: Vec<GiftDocumentSymbol> = Vec::new();
+    let mut brace_depth: usize = 0;
+
+    for (line_idx, raw_line) in lines.iter().enumerate() {
+        let depth_before = brace_depth;
+        let (opens, closes) = count_code_braces(raw_line);
+        brace_depth = brace_depth.saturating_add(opens).saturating_sub(closes);
+
+        if depth_before != 0 {
+            continue;
+        }
+
+        let code_part = strip_line_comment(raw_line);
+        let trimmed = code_part.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        let indent = raw_line.len() - raw_line.trim_start().len();
+        let rest = &code_part[indent.min(code_part.len())..];
+        let (after_pub, pub_len) = match rest.strip_prefix("pub ") {
+            Some(s) => (s, 4usize),
+            None => (rest, 0usize),
+        };
+
+        for (kw, default_kind) in TOP_LEVEL_DECLS {
+            if let Some(after_kw) = after_pub.strip_prefix(kw) {
+                let ws_after_kw = after_kw.len() - after_kw.trim_start().len();
+                let name_slice = &after_kw[ws_after_kw..];
+                let name_bytes = name_slice.as_bytes();
+                if name_bytes.is_empty() || !is_scan_ident_start(name_bytes[0]) {
+                    break;
+                }
+                let name_len = name_bytes
+                    .iter()
+                    .take_while(|b| is_scan_ident_continue(**b))
+                    .count();
+                let name = name_slice[..name_len].to_string();
+                let name_col = indent + pub_len + kw.len() + ws_after_kw;
+
+                let kind = if kw == "type " && after_kw.contains('|') {
+                    10 // SymbolKind::ENUM
+                } else {
+                    default_kind
+                };
+
+                let (end_line, end_col) = if opens > closes {
+                    let mut local_depth = opens - closes;
+                    let mut scan_line = line_idx;
+                    while local_depth > 0 && scan_line + 1 < lines.len() {
+                        scan_line += 1;
+                        let (o2, c2) = count_code_braces(lines[scan_line]);
+                        local_depth = local_depth.saturating_add(o2).saturating_sub(c2);
+                    }
+                    (scan_line, lines[scan_line].trim_end().len())
+                } else {
+                    (line_idx, raw_line.trim_end().len())
+                };
+
+                let range = Range::new(
+                    Position::new(line_idx as u32, indent as u32),
+                    Position::new(end_line as u32, end_col as u32),
+                );
+                let selection_range = Range::new(
+                    Position::new(line_idx as u32, name_col as u32),
+                    Position::new(line_idx as u32, (name_col + name_len) as u32),
+                );
+
+                symbols.push(GiftDocumentSymbol {
+                    name,
+                    detail: Some(trimmed.to_string()),
+                    kind,
+                    range,
+                    selection_range,
+                });
+                break;
+            }
+        }
+    }
+
+    symbols
+}
+
+fn compute_document_symbols_from_db(
+    db: &IncrementalLspDb,
+    params: Option<&Value>,
+) -> Vec<GiftDocumentSymbol> {
+    let Some(uri) = extract_text_document_uri(params) else {
+        return Vec::new();
+    };
+    let Some(doc) = db.document(&uri) else {
+        return Vec::new();
+    };
+    compute_document_symbols(&doc.source)
+}
+
+fn is_declaration_site(raw_line: &str, ident_start: usize) -> bool {
+    const DECL_KWS: [&str; 9] = [
+        "fn", "type", "port", "unit", "bind", "decide", "effect", "design", "spec",
+    ];
+    let prefix = raw_line[..ident_start].trim_end();
+    for kw in DECL_KWS {
+        if let Some(before) = prefix.strip_suffix(kw) {
+            let boundary_ok = before.is_empty()
+                || !is_scan_ident_continue(before.as_bytes()[before.len() - 1]);
+            if boundary_ok {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Scans all open documents in `IncrementalLspDb` for exact token-boundary matches
+/// of the identifier at `(line, character)`, returning a deterministically sorted list.
+pub fn compute_references(
+    db: &IncrementalLspDb,
+    uri: &str,
+    line: usize,
+    character: usize,
+    include_declaration: bool,
+) -> Vec<GiftLocation> {
+    let Some(doc) = db.document(uri) else {
+        return Vec::new();
+    };
+    let Some(target) = extract_word_at(&doc.source, line, character) else {
+        return Vec::new();
+    };
+
+    let mut locations: Vec<GiftLocation> = Vec::new();
+    for (doc_uri, state) in db.documents() {
+        let mut in_block_comment = false;
+        for (line_idx, raw_line) in state.source.lines().enumerate() {
+            let bytes = raw_line.as_bytes();
+            let len = bytes.len();
+            let mut i: usize = 0;
+
+            while i < len {
+                if in_block_comment {
+                    if bytes[i] == b'*' && i + 1 < len && bytes[i + 1] == b'/' {
+                        in_block_comment = false;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                    continue;
+                }
+                if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+                    break;
+                }
+                if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+                    in_block_comment = true;
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    i += 1;
+                    while i < len {
+                        if bytes[i] == b'\\' {
+                            i = (i + 2).min(len);
+                            continue;
+                        }
+                        if bytes[i] == b'"' {
+                            i += 1;
+                            break;
+                        }
+                        i += 1;
+                    }
+                    continue;
+                }
+                if is_scan_ident_start(bytes[i]) {
+                    let start = i;
+                    while i < len && is_scan_ident_continue(bytes[i]) {
+                        i += 1;
+                    }
+                    if &raw_line[start..i] == target {
+                        if !include_declaration && is_declaration_site(raw_line, start) {
+                            continue;
+                        }
+                        locations.push(GiftLocation {
+                            uri: doc_uri.clone(),
+                            range: Range::new(
+                                Position::new(line_idx as u32, start as u32),
+                                Position::new(line_idx as u32, i as u32),
+                            ),
+                        });
+                    }
+                    continue;
+                }
+                i += 1;
+            }
+        }
+    }
+
+    locations.sort_by(|a, b| {
+        (
+            &a.uri,
+            a.range.start.line,
+            a.range.start.character,
+            a.range.end.line,
+            a.range.end.character,
+        )
+            .cmp(&(
+                &b.uri,
+                b.range.start.line,
+                b.range.start.character,
+                b.range.end.line,
+                b.range.end.character,
+            ))
+    });
+    locations
+}
+
+fn compute_references_from_db(
+    db: &IncrementalLspDb,
+    params: Option<&Value>,
+) -> Vec<GiftLocation> {
+    let Some((uri, line, character)) = extract_text_document_position(params) else {
+        return Vec::new();
+    };
+    let include_declaration = extract_include_declaration(params);
+    compute_references(db, &uri, line, character, include_declaration)
+}
+
+#[derive(Debug, Clone)]
+struct CallScanFrame {
+    callee: Option<String>,
+    commas: u32,
+    inner_brackets: usize,
+}
+
+fn cursor_byte_offset(src: &str, target_line: usize, target_col: usize) -> Option<usize> {
+    let mut current_line = 0usize;
+    let mut line_start = 0usize;
+    for (idx, ch) in src.char_indices() {
+        if current_line == target_line {
+            let line_tail = &src[line_start..];
+            let line_end_rel = line_tail.find('\n').unwrap_or(line_tail.len());
+            let clamped = target_col.min(line_end_rel);
+            return Some(line_start + clamped);
+        }
+        if ch == '\n' {
+            current_line += 1;
+            line_start = idx + 1;
+        }
+    }
+    if current_line == target_line {
+        let line_tail = &src[line_start..];
+        let clamped = target_col.min(line_tail.len());
+        Some(line_start + clamped)
+    } else {
+        None
+    }
+}
+
+fn find_active_call_at_position(
+    src: &str,
+    line: usize,
+    character: usize,
+) -> Option<(String, u32)> {
+    let end_byte = cursor_byte_offset(src, line, character)?;
+    let prefix = &src[..end_byte];
+    let bytes = prefix.as_bytes();
+    let len = bytes.len();
+
+    let mut stack: Vec<CallScanFrame> = Vec::new();
+    let mut last_ident: Option<String> = None;
+    let mut i: usize = 0;
+
+    while i < len {
+        let c = bytes[i];
+        if c == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(len);
+            continue;
+        }
+        if c == b'"' {
+            last_ident = None;
+            i += 1;
+            while i < len {
+                if bytes[i] == b'\\' {
+                    i = (i + 2).min(len);
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if is_scan_ident_start(c) {
+            let start = i;
+            while i < len && is_scan_ident_continue(bytes[i]) {
+                i += 1;
+            }
+            last_ident = Some(prefix[start..i].to_string());
+            continue;
+        }
+        if c == b'(' {
+            stack.push(CallScanFrame {
+                callee: last_ident.take(),
+                commas: 0,
+                inner_brackets: 0,
+            });
+            i += 1;
+            continue;
+        }
+        if c == b')' {
+            let _ = stack.pop();
+            last_ident = None;
+            i += 1;
+            continue;
+        }
+        if c == b'[' || c == b'{' {
+            if let Some(top) = stack.last_mut() {
+                top.inner_brackets += 1;
+            }
+            last_ident = None;
+            i += 1;
+            continue;
+        }
+        if c == b']' || c == b'}' {
+            if let Some(top) = stack.last_mut() {
+                top.inner_brackets = top.inner_brackets.saturating_sub(1);
+            }
+            last_ident = None;
+            i += 1;
+            continue;
+        }
+        if c == b',' {
+            if let Some(top) = stack.last_mut() {
+                if top.inner_brackets == 0 {
+                    top.commas += 1;
+                }
+            }
+            last_ident = None;
+            i += 1;
+            continue;
+        }
+        if !c.is_ascii_whitespace() {
+            last_ident = None;
+        }
+        i += 1;
+    }
+
+    for frame in stack.iter().rev() {
+        if let Some(callee) = &frame.callee {
+            return Some((callee.clone(), frame.commas));
+        }
+    }
+    None
+}
+
+fn find_callable_signature(src: &str, callee: &str) -> Option<(String, Vec<String>)> {
+    for raw_line in src.lines() {
+        let code_part = strip_line_comment(raw_line).trim();
+        let rest = code_part.strip_prefix("pub ").unwrap_or(code_part).trim_start();
+
+        let fn_after = rest
+            .strip_prefix("fn ")
+            .or_else(|| rest.strip_prefix("decide "))
+            .or_else(|| rest.strip_prefix("rule "));
+        if let Some(after_kw) = fn_after {
+            if let Some((name, _)) = leading_ident(after_kw) {
+                if name == callee {
+                    if let Some((params, ret_type, ret_err_type)) =
+                        parse_fn_header_signature(raw_line)
+                    {
+                        let param_labels: Vec<String> = params
+                            .into_iter()
+                            .map(|(pname, ptype)| {
+                                if ptype.is_empty() {
+                                    pname
+                                } else {
+                                    format!("{pname}: {ptype}")
+                                }
+                            })
+                            .collect();
+                        let params_joined = param_labels.join(", ");
+                        let sig_label = match (ret_type, ret_err_type) {
+                            (Some(ok_ty), Some(err_ty))
+                                if !ok_ty.starts_with("Outcome")
+                                    && !ok_ty.starts_with("Result") =>
+                            {
+                                format!("fn {callee}({params_joined}) -> {ok_ty} ! {err_ty}")
+                            }
+                            (Some(ok_ty), _) => {
+                                format!("fn {callee}({params_joined}) -> {ok_ty}")
+                            }
+                            (None, _) => format!("fn {callee}({params_joined})"),
+                        };
+                        return Some((sig_label, param_labels));
+                    }
+                }
+            }
+        }
+
+        if let Some(after_type) = rest.strip_prefix("type ") {
+            if let Some((name, after_name)) = leading_ident(after_type) {
+                if name == callee {
+                    let trimmed_after = after_name.trim_start();
+                    if let Some(after_open) = trimmed_after.strip_prefix('(') {
+                        if let Some(close_idx) = after_open.find(')') {
+                            let fields = parse_field_list(&after_open[..close_idx]);
+                            let param_labels: Vec<String> = fields
+                                .into_iter()
+                                .map(|(fname, ftype)| {
+                                    if ftype.is_empty() {
+                                        fname
+                                    } else {
+                                        format!("{fname}: {ftype}")
+                                    }
+                                })
+                                .collect();
+                            let sig_label =
+                                format!("type {callee}({})", param_labels.join(", "));
+                            return Some((sig_label, param_labels));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Computes active function signature and parameter labels for the call expression at cursor.
+pub fn compute_signature_help(
+    db: &IncrementalLspDb,
+    uri: &str,
+    line: usize,
+    character: usize,
+) -> Option<SignatureHelp> {
+    let doc = db.document(uri)?;
+    let (callee, active_param) = find_active_call_at_position(&doc.source, line, character)?;
+
+    let mut found = find_callable_signature(&doc.source, &callee);
+    if found.is_none() {
+        for (other_uri, other_doc) in db.documents() {
+            if other_uri == uri {
+                continue;
+            }
+            if let Some(sig) = find_callable_signature(&other_doc.source, &callee) {
+                found = Some(sig);
+                break;
+            }
+        }
+    }
+
+    let (sig_label, param_labels) = found?;
+    let parameters: Vec<ParameterInformation> = param_labels
+        .into_iter()
+        .map(|pl| ParameterInformation {
+            label: ParameterLabel::Simple(pl),
+            documentation: None,
+        })
+        .collect();
+    let clamped_active = if parameters.is_empty() {
+        0
+    } else {
+        active_param.min((parameters.len() - 1) as u32)
+    };
+
+    Some(SignatureHelp {
+        signatures: vec![SignatureInformation {
+            label: sig_label,
+            documentation: None,
+            parameters: Some(parameters),
+            active_parameter: Some(clamped_active),
+        }],
+        active_signature: Some(0),
+        active_parameter: Some(clamped_active),
+    })
+}
+
+fn compute_signature_help_from_db(
+    db: &IncrementalLspDb,
+    params: Option<&Value>,
+) -> Option<SignatureHelp> {
+    let (uri, line, character) = extract_text_document_position(params)?;
+    compute_signature_help(db, &uri, line, character)
+}
+
+fn p1_lsp_db() -> &'static Mutex<IncrementalLspDb> {
+    static P1_DB: OnceLock<Mutex<IncrementalLspDb>> = OnceLock::new();
+    P1_DB.get_or_init(|| Mutex::new(IncrementalLspDb::new()))
 }
 
 fn extract_text_document_uri(params: Option<&Value>) -> Option<String> {
@@ -3867,7 +4708,7 @@ pub fn handle_p1_jsonrpc_message(raw_json: &str) -> Option<String> {
 
     match method.as_str() {
         "initialize" => Some(format!(
-            r#"{{"jsonrpc":"2.0","id":{id_json},"result":{{"capabilities":{{"textDocumentSync":1,"hoverProvider":true}},"serverInfo":{{"name":"gift-p1-lsp","version":"0.1.0"}}}}}}"#
+            r#"{{"jsonrpc":"2.0","id":{id_json},"result":{{"capabilities":{{"textDocumentSync":1,"hoverProvider":true,"codeActionProvider":true,"documentSymbolProvider":true,"referencesProvider":true,"signatureHelpProvider":{{"triggerCharacters":["(",","]}}}},"serverInfo":{{"name":"gift-p1-lsp","version":"0.1.0"}}}}}}"#
         )),
         "initialized" | "exit" => None,
         "textDocument/didOpen" => {
@@ -3875,6 +4716,9 @@ pub fn handle_p1_jsonrpc_message(raw_json: &str) -> Option<String> {
             let uri = p1_find_top_level_field(td, "uri").and_then(p1_parse_json_string_value)?;
             let text =
                 p1_find_top_level_field(td, "text").and_then(p1_parse_json_string_value)?;
+            if let Ok(mut db) = p1_lsp_db().lock() {
+                let _ = db.update_document_incremental(&uri, &text);
+            }
             Some(p1_build_publish_diagnostics(&uri, &text))
         }
         "textDocument/didChange" => {
@@ -3885,12 +4729,66 @@ pub fn handle_p1_jsonrpc_message(raw_json: &str) -> Option<String> {
             let last_change = p1_last_array_element(changes)?;
             let text = p1_find_top_level_field(last_change, "text")
                 .and_then(p1_parse_json_string_value)?;
+            if let Ok(mut db) = p1_lsp_db().lock() {
+                let _ = db.update_document_incremental(&uri, &text);
+            }
             Some(p1_build_publish_diagnostics(&uri, &text))
+        }
+        "textDocument/didClose" => {
+            let td = params.and_then(|p| p1_find_top_level_field(p, "textDocument"))?;
+            let uri = p1_find_top_level_field(td, "uri").and_then(p1_parse_json_string_value)?;
+            if let Ok(mut db) = p1_lsp_db().lock() {
+                let _ = db.close_document(&uri);
+            }
+            Some(format!(
+                r#"{{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{{"uri":"{}","diagnostics":[]}}}}"#,
+                p1_escape_json(&uri)
+            ))
         }
         "textDocument/hover" => Some(format!(
             r#"{{"jsonrpc":"2.0","id":{id_json},"result":{{"contents":{{"kind":"markdown","value":"{}"}}}}}}"#,
             p1_escape_json(P1_HOVER_MARKDOWN)
         )),
+        "textDocument/codeAction" => {
+            let parsed_val = serde_json::from_str::<Value>(trimmed).ok();
+            let parsed_id = parsed_val.as_ref().and_then(|v| v.get("id"));
+            let parsed_params = parsed_val.as_ref().and_then(|v| v.get("params"));
+            let actions = match p1_lsp_db().lock() {
+                Ok(db) => compute_code_actions_from_db(&db, parsed_params),
+                Err(_) => Vec::new(),
+            };
+            Some(format_result(parsed_id, &actions))
+        }
+        "textDocument/documentSymbol" => {
+            let parsed_val = serde_json::from_str::<Value>(trimmed).ok();
+            let parsed_id = parsed_val.as_ref().and_then(|v| v.get("id"));
+            let parsed_params = parsed_val.as_ref().and_then(|v| v.get("params"));
+            let symbols = match p1_lsp_db().lock() {
+                Ok(db) => compute_document_symbols_from_db(&db, parsed_params),
+                Err(_) => Vec::new(),
+            };
+            Some(format_result(parsed_id, &symbols))
+        }
+        "textDocument/references" => {
+            let parsed_val = serde_json::from_str::<Value>(trimmed).ok();
+            let parsed_id = parsed_val.as_ref().and_then(|v| v.get("id"));
+            let parsed_params = parsed_val.as_ref().and_then(|v| v.get("params"));
+            let locations = match p1_lsp_db().lock() {
+                Ok(db) => compute_references_from_db(&db, parsed_params),
+                Err(_) => Vec::new(),
+            };
+            Some(format_result(parsed_id, &locations))
+        }
+        "textDocument/signatureHelp" => {
+            let parsed_val = serde_json::from_str::<Value>(trimmed).ok();
+            let parsed_id = parsed_val.as_ref().and_then(|v| v.get("id"));
+            let parsed_params = parsed_val.as_ref().and_then(|v| v.get("params"));
+            let sig_help = match p1_lsp_db().lock() {
+                Ok(db) => compute_signature_help_from_db(&db, parsed_params),
+                Err(_) => None,
+            };
+            Some(format_result(parsed_id, &sig_help))
+        }
         "shutdown" => Some(format!(r#"{{"jsonrpc":"2.0","id":{id_json},"result":null}}"#)),
         "" => id_raw.map(|id| {
             format!(
@@ -4655,6 +5553,210 @@ fn run() -> Outcome<Int, ErrKind> {
         assert!(frames[4].contains(r#""result":[]"#), "post-close completion must be empty: {}", frames[4]);
         assert!(server.incremental_db().document("file:///ide.gift").is_none());
         assert_eq!(server.incremental_metrics().closed_documents, 1);
+    }
+
+    #[test]
+    fn lsp_3_17_code_action_quick_fixes_and_capabilities() {
+        let src = "\
+bind prelude = std.prelude.prelude
+fn validate(x: Int) -> Outcome<Int, ErrKind> {
+    when x > 0 { Ok(x) } else { Err(InvalidAmount) }
+    let y = x;
+    Ok(y)
+}
+";
+        let mut server = LspServer::new();
+        let init_resp = server.handle_message(
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        );
+        assert!(init_resp[0].contains(r#""codeActionProvider":true"#), "init: {}", init_resp[0]);
+        assert!(init_resp[0].contains(r#""documentSymbolProvider":true"#), "init: {}", init_resp[0]);
+        assert!(init_resp[0].contains(r#""referencesProvider":true"#), "init: {}", init_resp[0]);
+        assert!(init_resp[0].contains(r#""signatureHelpProvider""#), "init: {}", init_resp[0]);
+
+        let open_msg = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///w010_ca.gift","version":1,"text":"{}"}}}}}}"#,
+            escape_json_string(src)
+        );
+        let _ = server.handle_message(&open_msg);
+
+        let ca_req = r#"{"jsonrpc":"2.0","id":2,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///w010_ca.gift"},"range":{"start":{"line":0,"character":0},"end":{"line":4,"character":0}},"context":{"diagnostics":[]}}}"#;
+        let ca_resp = server.handle_message(ca_req);
+        assert_eq!(ca_resp.len(), 1);
+        assert!(ca_resp[0].contains("check x > 0 else .InvalidAmount"), "ca: {}", ca_resp[0]);
+        assert!(ca_resp[0].contains("Remove redundant prelude `bind prelude`"), "ca: {}", ca_resp[0]);
+        assert!(ca_resp[0].contains("Replace legacy `let` with `bind`"), "ca: {}", ca_resp[0]);
+        assert!(ca_resp[0].contains("Remove legacy trailing semicolon"), "ca: {}", ca_resp[0]);
+
+        // Also verify P-1 JSON-RPC handler advertises all 4 capabilities and returns Fix-It edits
+        let p1_init = handle_p1_jsonrpc_message(
+            r#"{"jsonrpc":"2.0","id":10,"method":"initialize","params":{}}"#,
+        )
+        .expect("p1 initialize response");
+        assert!(p1_init.contains(r#""codeActionProvider":true"#), "p1 init: {p1_init}");
+        assert!(p1_init.contains(r#""documentSymbolProvider":true"#), "p1 init: {p1_init}");
+        assert!(p1_init.contains(r#""referencesProvider":true"#), "p1 init: {p1_init}");
+        assert!(p1_init.contains(r#""signatureHelpProvider""#), "p1 init: {p1_init}");
+
+        let _ = handle_p1_jsonrpc_message(&open_msg);
+        let p1_ca = handle_p1_jsonrpc_message(ca_req).expect("p1 codeAction response");
+        assert!(p1_ca.contains("check x > 0 else .InvalidAmount"), "p1 ca: {p1_ca}");
+    }
+
+    #[test]
+    fn lsp_3_17_document_symbol_extracts_top_level_declarations() {
+        let src = "\
+type Order(id: Int, amount: Int)
+
+port Ledger {
+    fn record(id: Int) -> Bool
+}
+
+unit Vault {
+    balance: Int = 0
+}
+
+bind MAX_FEE: Int = 50
+
+fn settle(o: Order) -> Int {
+    bind local_fee = 5
+    o.amount - local_fee
+}
+";
+        let mut server = LspServer::new();
+        let open_msg = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///w010_sym.gift","version":1,"text":"{}"}}}}}}"#,
+            escape_json_string(src)
+        );
+        let _ = server.handle_message(&open_msg);
+
+        let sym_req = r#"{"jsonrpc":"2.0","id":20,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file:///w010_sym.gift"}}}"#;
+        let sym_resp = server.handle_message(sym_req);
+        assert_eq!(sym_resp.len(), 1);
+        let parsed: Value = serde_json::from_str(&sym_resp[0]).expect("valid JSON");
+        let arr = parsed["result"].as_array().expect("symbol array");
+        assert_eq!(arr.len(), 5, "expected 5 top-level symbols, got: {}", sym_resp[0]);
+        assert_eq!(arr[0]["name"], "Order");
+        assert_eq!(arr[0]["selectionRange"]["start"]["line"], 0);
+        assert_eq!(arr[0]["selectionRange"]["start"]["character"], 5);
+        assert_eq!(arr[1]["name"], "Ledger");
+        assert_eq!(arr[1]["range"]["start"]["line"], 2);
+        assert_eq!(arr[1]["range"]["end"]["line"], 4);
+        assert_eq!(arr[2]["name"], "Vault");
+        assert_eq!(arr[3]["name"], "MAX_FEE");
+        assert_eq!(arr[4]["name"], "settle");
+        assert_eq!(arr[4]["range"]["start"]["line"], 12);
+        assert_eq!(arr[4]["range"]["end"]["line"], 15);
+        assert!(!sym_resp[0].contains("local_fee"), "nested bind must not appear: {}", sym_resp[0]);
+
+        let _ = handle_p1_jsonrpc_message(&open_msg);
+        let p1_sym = handle_p1_jsonrpc_message(sym_req).expect("p1 documentSymbol response");
+        assert!(p1_sym.contains(r#""name":"Order""#), "p1 sym: {p1_sym}");
+        assert!(p1_sym.contains(r#""name":"settle""#), "p1 sym: {p1_sym}");
+    }
+
+    #[test]
+    fn lsp_3_17_references_scans_all_open_documents_with_token_boundaries() {
+        let doc_a = "\
+type Order(id: Int)
+type OrderItem(qty: Int)
+// Order in comment
+fn make_order() -> Order {
+    bind label = \"Order\"
+    Order(1)
+}
+";
+        let doc_b = "\
+fn process(o: Order) -> Order {
+    o
+}
+";
+        let mut server = LspServer::new();
+        let open_a = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///w010_ref_a.gift","version":1,"text":"{}"}}}}}}"#,
+            escape_json_string(doc_a)
+        );
+        let open_b = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///w010_ref_b.gift","version":1,"text":"{}"}}}}}}"#,
+            escape_json_string(doc_b)
+        );
+        let _ = server.handle_message(&open_a);
+        let _ = server.handle_message(&open_b);
+
+        // Cursor on `Order` at line 0, char 6 in doc_a
+        let ref_req = r#"{"jsonrpc":"2.0","id":30,"method":"textDocument/references","params":{"textDocument":{"uri":"file:///w010_ref_a.gift"},"position":{"line":0,"character":6},"context":{"includeDeclaration":true}}}"#;
+        let ref_resp = server.handle_message(ref_req);
+        assert_eq!(ref_resp.len(), 1);
+        let parsed: Value = serde_json::from_str(&ref_resp[0]).expect("valid JSON");
+        let locs = parsed["result"].as_array().expect("locations array");
+        // Expected: doc_a lines 0, 3, 5 + doc_b line 0 (two occurrences) = 5 total
+        assert_eq!(locs.len(), 5, "expected 5 exact token matches: {}", ref_resp[0]);
+        assert_eq!(locs[0]["uri"], "file:///w010_ref_a.gift");
+        assert_eq!(locs[0]["range"]["start"]["line"], 0);
+        assert_eq!(locs[1]["range"]["start"]["line"], 3);
+        assert_eq!(locs[2]["range"]["start"]["line"], 5);
+        assert_eq!(locs[3]["uri"], "file:///w010_ref_b.gift");
+        assert_eq!(locs[3]["range"]["start"]["line"], 0);
+        assert_eq!(locs[4]["uri"], "file:///w010_ref_b.gift");
+        assert_eq!(locs[4]["range"]["start"]["line"], 0);
+        assert!(
+            locs[3]["range"]["start"]["character"].as_u64().unwrap()
+                < locs[4]["range"]["start"]["character"].as_u64().unwrap()
+        );
+
+        let _ = handle_p1_jsonrpc_message(&open_a);
+        let _ = handle_p1_jsonrpc_message(&open_b);
+        let p1_ref = handle_p1_jsonrpc_message(ref_req).expect("p1 references response");
+        assert!(p1_ref.contains("file:///w010_ref_a.gift"), "p1 ref: {p1_ref}");
+        assert!(p1_ref.contains("file:///w010_ref_b.gift"), "p1 ref: {p1_ref}");
+    }
+
+    #[test]
+    fn lsp_3_17_signature_help_active_signature_and_parameter_index() {
+        let src = "\
+fn transfer(from: Int, to: Int, amount: Int) -> Bool {
+    amount > 0
+}
+
+fn main() -> Bool {
+    transfer(1, 2, 100)
+}
+";
+        let mut server = LspServer::new();
+        let open_msg = format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"file:///w010_sig.gift","version":1,"text":"{}"}}}}}}"#,
+            escape_json_string(src)
+        );
+        let _ = server.handle_message(&open_msg);
+
+        // Cursor on 2nd argument (`2`, line 5, character 16) -> activeParameter == 1
+        let sig_req_1 = r#"{"jsonrpc":"2.0","id":40,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///w010_sig.gift"},"position":{"line":5,"character":16}}}"#;
+        let resp_1 = server.handle_message(sig_req_1);
+        assert_eq!(resp_1.len(), 1);
+        let parsed_1: Value = serde_json::from_str(&resp_1[0]).expect("valid JSON");
+        assert_eq!(parsed_1["result"]["activeSignature"], 0);
+        assert_eq!(parsed_1["result"]["activeParameter"], 1);
+        let sig0 = &parsed_1["result"]["signatures"][0];
+        assert_eq!(
+            sig0["label"],
+            "fn transfer(from: Int, to: Int, amount: Int) -> Bool"
+        );
+        let params_arr = sig0["parameters"].as_array().expect("parameters array");
+        assert_eq!(params_arr.len(), 3);
+        assert_eq!(params_arr[0]["label"], "from: Int");
+        assert_eq!(params_arr[1]["label"], "to: Int");
+        assert_eq!(params_arr[2]["label"], "amount: Int");
+
+        // Cursor on 3rd argument (`100`, line 5, character 20) -> activeParameter == 2
+        let sig_req_2 = r#"{"jsonrpc":"2.0","id":41,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file:///w010_sig.gift"},"position":{"line":5,"character":20}}}"#;
+        let _ = handle_p1_jsonrpc_message(&open_msg);
+        let p1_sig = handle_p1_jsonrpc_message(sig_req_2).expect("p1 signatureHelp response");
+        let parsed_p1: Value = serde_json::from_str(&p1_sig).expect("valid P-1 JSON");
+        assert_eq!(parsed_p1["result"]["activeParameter"], 2);
+        assert_eq!(
+            parsed_p1["result"]["signatures"][0]["label"],
+            "fn transfer(from: Int, to: Int, amount: Int) -> Bool"
+        );
     }
 
 }

@@ -6,26 +6,33 @@
 
 ## 1. 旗舰场景一：Zone A 金融双式清结算内核（`ScaledI64` + 量纲 + Wall 2 证明擦除）
 
-### 1.1 Gift P-1 源码（18 行）
+### 1.1 Gift P-1 源码（26 行）
 
 ```gift
-unit USD = Int
+unit USD
 
-type ClearingLeg = {
+type ClearingLeg(
   debit: USD,
   credit: USD,
   fee: USD,
-}
+)
 
-spec conserves balance(buyer: USD, seller: USD, amt: USD)
+type ClearingError = InvalidAmount | InsufficientBuyerBalance
 
-design EscrowClearing {
+type EscrowClearing {
   buyer: USD = 10000
   seller: USD = 0
+
   always buyer >= 0 && seller >= 0
-  on settle(amt: USD) when amt > 0 && amt <= buyer {
+  keep buyer + seller == old(buyer) + old(seller)
+
+  fn settle(amt: USD) -> Result<Bool, ClearingError> {
+    check amt > 0 else .InvalidAmount
+    check amt <= buyer else .InsufficientBuyerBalance
+
     buyer <- buyer - amt
     seller <- seller + amt
+    .Ok(true)
   }
 }
 ```
@@ -47,6 +54,13 @@ pub struct ClearingLeg {
     pub debit: USD,
     pub credit: USD,
     pub fee: USD,
+}
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ClearingError {
+    InvalidAmount,
+    InsufficientBuyerBalance,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,33 +86,36 @@ impl EscrowClearing {
 
     #[must_use]
     #[inline(always)]
-    pub fn settle(&mut self, amt: i64) -> bool {
-        if !(amt > 0 && amt <= self.buyer) {
-            return false;
+    pub fn settle(&mut self, amt: i64) -> Result<bool, ClearingError> {
+        if !(amt > 0) {
+            return Err(ClearingError::InvalidAmount);
+        }
+        if !(amt <= self.buyer) {
+            return Err(ClearingError::InsufficientBuyerBalance);
         }
         self.buyer = self.buyer.wrapping_sub(amt); // proof-erased by Wall 2
         self.seller = self.seller.wrapping_add(amt); // proof-erased by Wall 2
-        true
+        Ok(true)
     }
 }
 ```
 
-**成品质量核验要点**：`#[repr(transparent)]` 零开销量纲新类型、`#[repr(C, align(64))]` 缓存行对齐、`impl Default` 零 Clippy 告警、`wrapping_sub`/`wrapping_add` 证明擦除无分支算术、零堆分配、零 `unsafe`、零 `.unwrap()`。
+**成品质量核验要点**：`#[repr(transparent)]` 零开销量纲新类型、`#[repr(u8)]` 1 字节错误枚举、`#[repr(C, align(64))]` 缓存行对齐、`impl Default` 零 Clippy 告警、`wrapping_sub`/`wrapping_add` 证明擦除无分支算术、零堆分配、零 `unsafe`、零 `.unwrap()`。
 
 ## 2. 旗舰场景二：Zone B 弹性订单状态机（1 字节枚举 + 自动递归装箱 + 大结构体防栈爆）
 
-### 2.1 Gift P-1 源码（16 行）
+### 2.1 Gift P-1 源码（14 行）
 
 ```gift
 type OrderState = Draft | Reserved | Paid | Settled | Cancelled
 
-type OrderNode = {
+type OrderNode(
   id: Int,
   state: OrderState,
   parent: OrderNode,
-}
+)
 
-decide can_settle(s: OrderState) -> Bool {
+fn can_settle(s: OrderState) -> Bool {
   match s {
     .Paid => true,
     .Draft | .Reserved | .Settled | .Cancelled => false,
@@ -147,19 +164,31 @@ pub fn can_settle(s: OrderState) -> bool {
 
 ## 3. 旗舰场景三：高吞吐流式管道（零堆 `BoundedStr`/`SmallLinearMap` + 融合单遍循环）
 
-### 3.1 Gift P-1 源码（12 行）
+### 3.1 Gift P-1 源码（23 行）
 
 ```gift
-type FeeRule = {
+type FeeRule(
   code: Text,
   bps: Int,
+)
+
+fn is_positive(x: Int) -> Bool {
+  x > 0
 }
 
-decide total_valid_bps(xs: List<Int>) -> Int {
+fn double_bps(x: Int) -> Int {
+  x * 2
+}
+
+fn add_bps(acc: Int, x: Int) -> Int {
+  acc + x
+}
+
+fn total_valid_bps(xs: List<Int>) -> Int {
   xs
-    |> filter(|x| x > 0)
-    |> map(|x| x * 2)
-    |> fold(0, |acc, x| acc + x)
+    |> filter(is_positive)
+    |> map(double_bps)
+    |> fold(0, add_bps)
 }
 ```
 
@@ -179,4 +208,4 @@ pub fn total_valid_bps(xs: &[i64]) -> i64 {
 }
 ```
 
-**成品质量核验要点**：输入列表自动降级为不可变切片借用 `&[i64]` 消除无谓 `.clone()`；`filter |> map |> fold` 融合为单遍零中间 `Vec` 迭代链，额外堆分配从 $O(kN)$ 降为 $O(1)$；全程零 `#[allow(...)]`、零 `HashMap`、零 `.iter().find()`。
+**成品质量核验要点**：输入列表自动降级为不可变切片借用 `&[i64]` 消除无谓 `.clone()`；命名辅助函数经 `filter |> map |> fold` 管道融合为单遍零中间 `Vec` 迭代链，额外堆分配从 $O(kN)$ 降为 $O(1)$；全程零 `#[allow(...)]`、零 `HashMap`、零 `.iter().find()`。

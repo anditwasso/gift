@@ -6,6 +6,34 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 ssot:
     python3 scripts/check_ssot.py
 
+# Run all 8 zero-dependency Python static verification gates
+gates:
+    python3 scripts/gen_ssot_projections.py
+    python3 scripts/check_ll1_grammar.py
+    python3 scripts/check_pareto_16cell.py
+    python3 scripts/check_examples_p1.py
+    python3 scripts/check_ssot.py
+    python3 scripts/check_rust0_codegen_quality.py
+    python3 scripts/check_language_completeness_matrix.py
+    python3 scripts/check_50dim_completeness_matrix.py
+
+# Build full Rust 2024 workspace in release mode
+build:
+    cargo build --workspace --release --locked
+
+# Install giftc CLI locally from workspace
+install:
+    cargo install --path crates/gift-cli --locked
+
+# Run workspace benchmarks
+bench:
+    cargo bench --workspace --locked
+
+# Configure repository git hooks (.githooks/pre-commit, pre-push)
+setup-hooks:
+    git config core.hooksPath .githooks
+    chmod +x .githooks/pre-commit .githooks/pre-push
+
 # Refresh auto-generated projections under docs/generated and verify SSOT lock
 docs-sync:
     cargo run --offline -p gift-cli --bin giftc -- docs-sync . --out docs/generated
@@ -30,5 +58,5 @@ proofs:
 
 # Run full repository verification pipeline
 verify:
-    python3 scripts/check_ssot.py
+    just gates
     bash scripts/verify_all.sh

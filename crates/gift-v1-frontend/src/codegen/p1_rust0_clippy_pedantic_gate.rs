@@ -274,12 +274,27 @@ struct StrippedSource {
     unterminated_block_comment_line: Option<usize>,
 }
 
-/// Lexically strips line comments, nested block comments, normal/byte/C/raw
-/// string literals, and character literals while preserving exact line breaks.
+/// Delegates comment and string stripping to [`crate::rust_lex::strip_rust_comments_and_strings`]
+/// while also recording any unterminated string literal or block comment line for
+/// [`ClippyLintRule::BalancedDelimiters`].
 fn strip_comments_and_strings(source: &str) -> StrippedSource {
+    let normalized = source.replace('\r', "");
+    let (unterminated_string_line, unterminated_block_comment_line) =
+        find_unterminated_literal_or_comment(&normalized);
+    let stripped = crate::rust_lex::strip_rust_comments_and_strings(&normalized);
+    let lines = stripped.split('\n').map(str::to_owned).collect();
+    StrippedSource {
+        lines,
+        unterminated_string_line,
+        unterminated_block_comment_line,
+    }
+}
+
+/// Scans normalized LF-only Rust source for the first unterminated string literal
+/// or unclosed nested block comment, returning `(unterminated_string_line, unterminated_block_comment_line)`.
+fn find_unterminated_literal_or_comment(source: &str) -> (Option<usize>, Option<usize>) {
     let bytes = source.as_bytes();
     let len = bytes.len();
-    let mut out = String::with_capacity(len);
     let mut i: usize = 0;
     let mut line: usize = 1;
     let mut unterminated_string_line: Option<usize> = None;
@@ -287,19 +302,12 @@ fn strip_comments_and_strings(source: &str) -> StrippedSource {
 
     while i < len {
         let b = bytes[i];
-
-        if b == b'\r' {
-            i += 1;
-            continue;
-        }
         if b == b'\n' {
-            out.push('\n');
             line += 1;
             i += 1;
             continue;
         }
-
-        // Line comment: `// ...`
+        // Line comment
         if b == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
             i += 2;
             while i < len && bytes[i] != b'\n' {
@@ -307,16 +315,13 @@ fn strip_comments_and_strings(source: &str) -> StrippedSource {
             }
             continue;
         }
-
-        // Nested block comment: `/* ... */`
+        // Nested block comment
         if b == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
             let start_line = line;
             let mut depth: usize = 1;
             i += 2;
-            out.push(' ');
             while i < len && depth > 0 {
                 if bytes[i] == b'\n' {
-                    out.push('\n');
                     line += 1;
                     i += 1;
                 } else if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
@@ -334,195 +339,109 @@ fn strip_comments_and_strings(source: &str) -> StrippedSource {
             }
             continue;
         }
-
         // Raw string literal: `r"..."`, `r#"..."#`, `br#"..."#`, `cr#"..."#`
-        if let Some((prefix_len, hashes)) = detect_raw_string_start(bytes, i) {
+        let prev_is_ident = i > 0 && is_ident_continue(bytes[i - 1]);
+        if !prev_is_ident {
+            let raw_after_prefix = if (b == b'b' || b == b'c') && i + 1 < len && bytes[i + 1] == b'r' {
+                Some(i + 2)
+            } else if b == b'r' {
+                Some(i + 1)
+            } else {
+                None
+            };
+            if let Some(mut cur) = raw_after_prefix {
+                let mut hashes: usize = 0;
+                while cur < len && bytes[cur] == b'#' {
+                    hashes += 1;
+                    cur += 1;
+                }
+                if cur < len && bytes[cur] == b'"' {
+                    let start_line = line;
+                    i = cur + 1;
+                    let mut closed = false;
+                    while i < len {
+                        if bytes[i] == b'\n' {
+                            line += 1;
+                            i += 1;
+                        } else if bytes[i] == b'"' {
+                            let mut h = 0;
+                            while h < hashes && i + 1 + h < len && bytes[i + 1 + h] == b'#' {
+                                h += 1;
+                            }
+                            if h == hashes {
+                                i += 1 + hashes;
+                                closed = true;
+                                break;
+                            }
+                            i += 1;
+                        } else {
+                            i += 1;
+                        }
+                    }
+                    if !closed && unterminated_string_line.is_none() {
+                        unterminated_string_line = Some(start_line);
+                    }
+                    continue;
+                }
+            }
+        }
+        // Standard, byte, or C string literal
+        let quote_start = if b == b'"' {
+            Some(i + 1)
+        } else if !prev_is_ident && (b == b'b' || b == b'c') && i + 1 < len && bytes[i + 1] == b'"' {
+            Some(i + 2)
+        } else {
+            None
+        };
+        if let Some(mut cur) = quote_start {
             let start_line = line;
-            i += prefix_len;
-            out.push(' ');
             let mut closed = false;
-            while i < len {
-                if bytes[i] == b'\n' {
-                    out.push('\n');
-                    line += 1;
-                    i += 1;
-                } else if bytes[i] == b'"' {
-                    let mut h = 0;
-                    while h < hashes && i + 1 + h < len && bytes[i + 1 + h] == b'#' {
-                        h += 1;
+            while cur < len {
+                if bytes[cur] == b'\\' {
+                    cur += 1;
+                    if cur < len {
+                        if bytes[cur] == b'\n' {
+                            line += 1;
+                        }
+                        cur += 1;
                     }
-                    if h == hashes {
-                        i += 1 + hashes;
-                        closed = true;
-                        break;
-                    }
-                    i += 1;
+                } else if bytes[cur] == b'"' {
+                    cur += 1;
+                    closed = true;
+                    break;
                 } else {
-                    i += 1;
+                    if bytes[cur] == b'\n' {
+                        line += 1;
+                    }
+                    cur += 1;
                 }
             }
             if !closed && unterminated_string_line.is_none() {
                 unterminated_string_line = Some(start_line);
             }
+            i = cur;
             continue;
         }
-
-        // Byte or C string literal prefix `b"..."` / `c"..."`
-        if (b == b'b' || b == b'c')
-            && i + 1 < len
-            && bytes[i + 1] == b'"'
-            && (i == 0 || !is_ident_continue(bytes[i - 1]))
-        {
-            let start_line = line;
-            i += 2;
-            out.push(' ');
-            let closed = consume_quoted_string(bytes, &mut i, &mut line, &mut out);
-            if !closed && unterminated_string_line.is_none() {
-                unterminated_string_line = Some(start_line);
-            }
-            continue;
-        }
-
-        // Standard string literal `"..."`
-        if b == b'"' {
-            let start_line = line;
-            i += 1;
-            out.push(' ');
-            let closed = consume_quoted_string(bytes, &mut i, &mut line, &mut out);
-            if !closed && unterminated_string_line.is_none() {
-                unterminated_string_line = Some(start_line);
-            }
-            continue;
-        }
-
-        // Byte char literal `b'a'` or `b'\n'`
-        if b == b'b'
-            && i + 1 < len
-            && bytes[i + 1] == b'\''
-            && (i == 0 || !is_ident_continue(bytes[i - 1]))
-        {
-            if let Some(next_i) = consume_char_literal(bytes, i + 1) {
-                out.push(' ');
-                i = next_i;
-                continue;
-            }
-        }
-
-        // Char literal `'x'` / `'\n'` (distinguished from lifetime `'a`)
+        // Char literal (so `'"'` does not start a string literal)
         if b == b'\'' {
-            if let Some(next_i) = consume_char_literal(bytes, i) {
-                out.push(' ');
-                i = next_i;
+            if i + 2 < len && bytes[i + 1] == b'\\' {
+                let mut cur = i + 3;
+                while cur < len && bytes[cur] != b'\'' && bytes[cur] != b'\n' {
+                    cur += 1;
+                }
+                if cur < len && bytes[cur] == b'\'' {
+                    i = cur + 1;
+                    continue;
+                }
+            } else if i + 2 < len && bytes[i + 1] != b'\n' && bytes[i + 1] != b'\'' && bytes[i + 2] == b'\'' {
+                i += 3;
                 continue;
             }
         }
-
-        // Copy ordinary source byte (preserving UTF-8 char boundaries)
-        if let Some(ch) = source[i..].chars().next() {
-            out.push(ch);
-            i += ch.len_utf8();
-        } else {
-            i += 1;
-        }
+        i += 1;
     }
 
-    let lines = out.split('\n').map(str::to_owned).collect();
-    StrippedSource {
-        lines,
-        unterminated_string_line,
-        unterminated_block_comment_line,
-    }
-}
-
-/// Detects the start of a Rust raw string literal (`r"..."`, `r#"..."#`,
-/// `br#"..."#`, `cr#"..."#`) at byte index `i`.
-/// Returns `Some((bytes_to_skip_including_opening_quote, hash_count))`.
-fn detect_raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
-    let len = bytes.len();
-    if i > 0 && is_ident_continue(bytes[i - 1]) {
-        return None;
-    }
-    let mut cursor = i;
-    if (bytes[cursor] == b'b' || bytes[cursor] == b'c') && cursor + 1 < len && bytes[cursor + 1] == b'r' {
-        cursor += 2;
-    } else if bytes[cursor] == b'r' {
-        cursor += 1;
-    } else {
-        return None;
-    }
-
-    let mut hashes: usize = 0;
-    while cursor < len && bytes[cursor] == b'#' {
-        hashes += 1;
-        cursor += 1;
-    }
-    if cursor < len && bytes[cursor] == b'"' {
-        Some((cursor - i + 1, hashes))
-    } else {
-        None
-    }
-}
-
-/// Consumes a double-quoted string body after the opening `"` while preserving newlines.
-fn consume_quoted_string(bytes: &[u8], i: &mut usize, line: &mut usize, out: &mut String) -> bool {
-    let len = bytes.len();
-    while *i < len {
-        let b = bytes[*i];
-        if b == b'\\' {
-            *i += 1;
-            if *i < len {
-                if bytes[*i] == b'\n' {
-                    out.push('\n');
-                    *line += 1;
-                }
-                *i += 1;
-            }
-        } else if b == b'"' {
-            *i += 1;
-            return true;
-        } else if b == b'\n' {
-            out.push('\n');
-            *line += 1;
-            *i += 1;
-        } else {
-            *i += 1;
-        }
-    }
-    false
-}
-
-/// Attempts to consume a Rust character literal starting at `quote_idx` (where `bytes[quote_idx] == b'\''`).
-/// Returns `Some(next_byte_index)` if it is a character literal, or `None` if it is a lifetime.
-fn consume_char_literal(bytes: &[u8], quote_idx: usize) -> Option<usize> {
-    let len = bytes.len();
-    if quote_idx + 2 >= len {
-        return None;
-    }
-    if bytes[quote_idx + 1] == b'\\' {
-        let mut cursor = quote_idx + 2;
-        if cursor < len {
-            cursor += 1;
-        }
-        while cursor < len && bytes[cursor] != b'\'' && bytes[cursor] != b'\n' {
-            cursor += 1;
-        }
-        if cursor < len && bytes[cursor] == b'\'' {
-            return Some(cursor + 1);
-        }
-        return None;
-    }
-    if bytes[quote_idx + 1] == b'\n' || bytes[quote_idx + 1] == b'\'' {
-        return None;
-    }
-    // Single-byte or multi-byte UTF-8 char followed immediately by closing `'`
-    let rest = std::str::from_utf8(&bytes[quote_idx + 1..]).ok()?;
-    let ch = rest.chars().next()?;
-    let close_idx = quote_idx + 1 + ch.len_utf8();
-    if close_idx < len && bytes[close_idx] == b'\'' {
-        Some(close_idx + 1)
-    } else {
-        None
-    }
+    (unterminated_string_line, unterminated_block_comment_line)
 }
 
 #[inline]

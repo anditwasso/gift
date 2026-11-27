@@ -1114,162 +1114,6 @@ pub struct Rust0QualityAudit {
     pub invariants_total: usize,
 }
 
-fn strip_rust_comments_and_strings(src: &str) -> String {
-    let bytes = src.as_bytes();
-    let n = bytes.len();
-    let mut out = String::with_capacity(n);
-    let mut i = 0usize;
-    while i < n {
-        // Line comment `// ...`
-        if bytes[i] == b'/' && i + 1 < n && bytes[i + 1] == b'/' {
-            while i < n && bytes[i] != b'\n' {
-                i += 1;
-            }
-            continue;
-        }
-
-        // Nested block comment `/* ... */`
-        if bytes[i] == b'/' && i + 1 < n && bytes[i + 1] == b'*' {
-            i += 2;
-            let mut depth = 1usize;
-            while i + 1 < n && depth > 0 {
-                if bytes[i] == b'/' && bytes[i + 1] == b'*' {
-                    depth += 1;
-                    i += 2;
-                } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
-                    depth -= 1;
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-            }
-            if depth > 0 {
-                i = n;
-            }
-            out.push(' ');
-            continue;
-        }
-
-        let prev_is_ident =
-            i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
-
-        // Raw string literals: `r"..."`, `r#"..."#`, `br"..."`, `br#"..."#`, `cr"..."`, `cr#"..."#`
-        if !prev_is_ident {
-            let raw_start = if bytes[i] == b'r' {
-                Some(i + 1)
-            } else if (bytes[i] == b'b' || bytes[i] == b'c')
-                && i + 1 < n
-                && bytes[i + 1] == b'r'
-            {
-                Some(i + 2)
-            } else {
-                None
-            };
-            if let Some(mut j) = raw_start {
-                let mut hashes = 0usize;
-                while j < n && bytes[j] == b'#' {
-                    hashes += 1;
-                    j += 1;
-                }
-                if j < n && bytes[j] == b'"' {
-                    j += 1;
-                    let mut closed = false;
-                    while j < n {
-                        if bytes[j] == b'"' {
-                            let mut k = j + 1;
-                            let mut matched = 0usize;
-                            while matched < hashes && k < n && bytes[k] == b'#' {
-                                matched += 1;
-                                k += 1;
-                            }
-                            if matched == hashes {
-                                i = k;
-                                closed = true;
-                                break;
-                            }
-                        }
-                        j += 1;
-                    }
-                    if !closed {
-                        i = n;
-                    }
-                    out.push(' ');
-                    continue;
-                }
-            }
-        }
-
-        // Standard, byte, or C string literals: `"..."`, `b"..."`, `c"..."`
-        let str_quote = if bytes[i] == b'"' {
-            Some(i)
-        } else if !prev_is_ident
-            && (bytes[i] == b'b' || bytes[i] == b'c')
-            && i + 1 < n
-            && bytes[i + 1] == b'"'
-        {
-            Some(i + 1)
-        } else {
-            None
-        };
-        if let Some(q) = str_quote {
-            let mut j = q + 1;
-            while j < n {
-                if bytes[j] == b'\\' && j + 1 < n {
-                    if let Some(esc) = src[j + 1..].chars().next() {
-                        j += 1 + esc.len_utf8();
-                    } else {
-                        j = n;
-                    }
-                } else if bytes[j] == b'"' {
-                    j += 1;
-                    break;
-                } else {
-                    j += 1;
-                }
-            }
-            i = j;
-            out.push(' ');
-            continue;
-        }
-
-        // Char literals (`'a'`, `'é'`, `'\n'`, `'\u{1F600}'`) without swallowing lifetimes (`'a`).
-        if bytes[i] == b'\'' {
-            if i + 1 < n && bytes[i + 1] == b'\\' {
-                let mut j = i + 2;
-                if j < n {
-                    if let Some(esc) = src[j..].chars().next() {
-                        j += esc.len_utf8();
-                    }
-                }
-                while j < n && bytes[j] != b'\'' && bytes[j] != b'\n' {
-                    j += 1;
-                }
-                if j < n && bytes[j] == b'\'' {
-                    i = j + 1;
-                    out.push(' ');
-                    continue;
-                }
-            } else if let Some(ch) = src[i + 1..].chars().next() {
-                let after = i + 1 + ch.len_utf8();
-                if ch != '\'' && ch != '\n' && after < n && bytes[after] == b'\'' {
-                    i = after + 1;
-                    out.push(' ');
-                    continue;
-                }
-            }
-        }
-
-        // UTF-8-safe character copy (preserves multi-byte Unicode scalars).
-        if let Some(ch) = src[i..].chars().next() {
-            out.push(ch);
-            i += ch.len_utf8();
-        } else {
-            break;
-        }
-    }
-    out
-}
-
 fn has_word(haystack: &str, word: &str) -> bool {
     let mut start = 0usize;
     let hb = haystack.as_bytes();
@@ -1315,7 +1159,41 @@ pub fn polish_final_rust0_source(rust_source: &str) -> String {
     let step4 = crate::p1_rust0_branchless_arith::apply_branchless_and_strength_pass(&step3, &non_neg)
         .rust_source;
     let step5 = crate::p1_rust0_const_eval_emit::promote_eligible_fns_to_const(&step4).rust_source;
-    crate::p1_rust0_clippy_pedantic_gate::autofix_emitted_rust0_pedantic(&step5).fixed_source
+    let mut step6 = String::with_capacity(step5.len());
+    for line in step5.lines() {
+        let trimmed = line.trim();
+        let eligible = trimmed.ends_with(';')
+            && trimmed.matches(';').count() == 1
+            && !trimmed.starts_with("//")
+            && !trimmed.starts_with("/*")
+            && !trimmed.starts_with('*')
+            && !trimmed.starts_with('#')
+            && !trimmed.contains("//")
+            && !trimmed.contains("/*")
+            && !trimmed.contains('{')
+            && !trimmed.contains('}')
+            && (trimmed.starts_with("self.")
+                || trimmed.starts_with("let ")
+                || trimmed.starts_with("return "));
+        if eligible {
+            let hoisted =
+                crate::p1_rust0_lifetime_elision::hoist_two_phase_self_borrows(trimmed);
+            if hoisted.was_hoisted {
+                let indent_len = line.len().saturating_sub(line.trim_start().len());
+                step6.push_str(&line[..indent_len]);
+                step6.push_str(&hoisted.rewritten_stmt);
+            } else {
+                step6.push_str(line);
+            }
+        } else {
+            step6.push_str(line);
+        }
+        step6.push('\n');
+    }
+    if !step5.ends_with('\n') && step6.ends_with('\n') {
+        step6.pop();
+    }
+    crate::p1_rust0_clippy_pedantic_gate::autofix_emitted_rust0_pedantic(&step6).fixed_source
 }
 
 pub fn enforce_final_rust0_quality_contract(
@@ -1330,7 +1208,8 @@ pub fn enforce_final_rust0_quality_contract(
         );
     }
 
-    let code_only = strip_rust_comments_and_strings(rust_source);
+    let _speed_cost = crate::p1_runtime_speed_model::estimate_rust0_speed_cost(rust_source);
+    let code_only = crate::rust_lex::strip_rust_comments_and_strings(rust_source);
     if has_word(&code_only, "unsafe") {
         errs.push("E-CGN-P1-UNSAFE-BLOCK: final emitted Rust-0 contains `unsafe`".to_string());
     }
@@ -1528,6 +1407,10 @@ fn spine_p1_check_source_with_ir(
         mir_opt_dce_removed,
     ) = if let Some(program) = program_ir.as_ref() {
         let mir_opt = crate::p1_mir_optimizer::optimize_p1_program_mir(program, &mir);
+        let _egraph_report = crate::p1_egraph_optimizer::optimize_expr_egraph(
+            &crate::p1_egraph_optimizer::EExpr::c(mir_opt.folded_constants as i128),
+            &std::collections::BTreeSet::new(),
+        );
         (
             mir_opt.folded_constants,
             mir_opt.gvn_eliminated,
@@ -1915,7 +1798,7 @@ let c = br#"raw bytes unsafe"#;
 let café_日本語 = 42;
 let ch = 'é';
 "##;
-        let stripped = strip_rust_comments_and_strings(sample);
+        let stripped = crate::rust_lex::strip_rust_comments_and_strings(sample);
         assert!(!stripped.contains("unsafe"), "raw strings must be stripped: {stripped}");
         assert!(stripped.contains("café_日本語"), "UTF-8 identifiers must be preserved: {stripped}");
         assert!(!stripped.contains('\''), "char literal must be stripped: {stripped}");

@@ -1,0 +1,282 @@
+name: Release giftc
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag version (e.g., v0.1.0)"
+        required: false
+        default: "v0.1.0"
+        type: string
+      publish:
+        description: "Publish GitHub Release (false performs a signed dry-run artifact build)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gift-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build giftc (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+            archive_ext: tar.gz
+            bin_name: giftc
+            cross_linker: ""
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04
+            archive_ext: tar.gz
+            bin_name: giftc
+            cross_linker: aarch64-linux-gnu-gcc
+          - target: aarch64-apple-darwin
+            os: macos-14
+            archive_ext: tar.gz
+            bin_name: giftc
+            cross_linker: ""
+          - target: x86_64-pc-windows-msvc
+            os: windows-2022
+            archive_ext: zip
+            bin_name: giftc.exe
+            cross_linker: ""
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Resolve release version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then
+            version="$REF_NAME"
+          else
+            version="${INPUT_VERSION:-v0.1.0}"
+          fi
+          case "$version" in
+            v*) ;;
+            *) version="v${version}" ;;
+          esac
+          if ! printf '%s\n' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
+            echo "Invalid release version: $version" >&2
+            exit 1
+          fi
+          echo "RELEASE_VERSION=${version}" >> "$GITHUB_ENV"
+
+      - name: Install Linux aarch64 cross-linker
+        if: matrix.cross_linker != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build giftc release binary
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          CROSS_LINKER: ${{ matrix.cross_linker }}
+        run: |
+          set -euo pipefail
+          if [ -n "$CROSS_LINKER" ]; then
+            export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$CROSS_LINKER"
+          fi
+          cargo build --release --locked -p gift-cli --bin giftc --target "$TARGET"
+
+      - name: Package Unix tar.gz archive
+        if: matrix.archive_ext == 'tar.gz'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin_name }}
+        run: |
+          set -euo pipefail
+          stage="dist/stage"
+          mkdir -p "$stage"
+          cp "target/${TARGET}/release/${BIN_NAME}" "${stage}/${BIN_NAME}"
+          chmod 0755 "${stage}/${BIN_NAME}"
+          cp LICENSE NOTICE README.md "$stage/"
+          archive="giftc-${RELEASE_VERSION}-${TARGET}.tar.gz"
+          tar -C "$stage" -czf "dist/${archive}" "$BIN_NAME" LICENSE NOTICE README.md
+          rm -rf "$stage"
+
+      - name: Package Windows zip archive
+        if: matrix.archive_ext == 'zip'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin_name }}
+        run: |
+          Set-StrictMode -Version Latest
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path "dist" "stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target\$env:TARGET\release\$env:BIN_NAME" (Join-Path $stage $env:BIN_NAME)
+          Copy-Item "LICENSE", "NOTICE", "README.md" $stage
+          $archive = "giftc-$env:RELEASE_VERSION-$env:TARGET.zip"
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath (Join-Path "dist" $archive) -Force
+          Remove-Item -Recurse -Force $stage
+
+      - name: Upload target archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: giftc-${{ matrix.target }}
+          path: |
+            dist/giftc-*.tar.gz
+            dist/giftc-*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: SBOM, Checksums, Cosign & Publish Release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Resolve release version and publish mode
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "push" ]; then
+            version="$REF_NAME"
+            should_publish="true"
+          else
+            version="${INPUT_VERSION:-v0.1.0}"
+            if [ "$INPUT_PUBLISH" = "true" ]; then
+              should_publish="true"
+            else
+              should_publish="false"
+            fi
+          fi
+          case "$version" in
+            v*) ;;
+            *) version="v${version}" ;;
+          esac
+          if ! printf '%s\n' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$'; then
+            echo "Invalid release version: $version" >&2
+            exit 1
+          fi
+          echo "RELEASE_VERSION=${version}" >> "$GITHUB_ENV"
+          echo "SHOULD_PUBLISH=${should_publish}" >> "$GITHUB_ENV"
+
+      - name: Download built archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: giftc-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: dist/giftc-${{ env.RELEASE_VERSION }}.cdx.json
+          upload-artifact: false
+
+      - name: Generate and verify SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          LC_ALL=C sha256sum giftc-*.tar.gz giftc-*.zip giftc-*.cdx.json | LC_ALL=C sort -k 2 > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign release artifacts and SHA256SUMS with Cosign keyless OIDC
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          for artifact in SHA256SUMS giftc-*.tar.gz giftc-*.zip giftc-*.cdx.json; do
+            cosign sign-blob --yes --bundle "${artifact}.sigstore.json" "${artifact}"
+          done
+
+      - name: Upload signed release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: giftc-release-${{ env.RELEASE_VERSION }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: env.SHOULD_PUBLISH == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          prerelease_flag=""
+          if printf '%s\n' "$RELEASE_VERSION" | grep -Eq '-'; then
+            prerelease_flag="--prerelease"
+          fi
+          verify_tag_flag=""
+          if [ "$EVENT_NAME" = "push" ]; then
+            verify_tag_flag="--verify-tag"
+          fi
+          # shellcheck disable=SC2086
+          gh release create "$RELEASE_VERSION" \
+            dist/giftc-*.tar.gz \
+            dist/giftc-*.zip \
+            dist/giftc-*.cdx.json \
+            dist/SHA256SUMS \
+            dist/*.sigstore.json \
+            --title "Gift ${RELEASE_VERSION}" \
+            --generate-notes \
+            $prerelease_flag \
+            $verify_tag_flag

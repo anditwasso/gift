@@ -2,12 +2,12 @@
 
 ## Supported versions
 
-The `1.0.x-rc` release candidate line (starting with `1.0.0-rc.1`) is the active supported security release line. Security fixes are applied to `1.0.x-rc` and the `main` branch. Earlier pre-release baselines (`< 1.0.0-rc.1`), older commits, branches, forks, and unreleased interfaces are not maintained as supported versions.
+The `0.1.x` release line (starting with `0.1.0`) is the active supported security release line. Security fixes are applied to `0.1.x` and the `main` branch. Earlier pre-release baselines (`< 0.1.0`), older commits, branches, forks, and unreleased interfaces are not maintained as supported versions.
 
 | Version | Supported |
 | --- | --- |
-| `1.0.x-rc` (`main`) | Yes |
-| `< 1.0.0-rc.1` (pre-release baselines) | No |
+| `0.1.x` (`main`) | Yes |
+| `< 0.1.0` (pre-release baselines) | No |
 
 ## Reporting a vulnerability
 
