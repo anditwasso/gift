@@ -29,6 +29,7 @@
 
 ## 4. 仓库顶级工程入口
 
+- **版本发布说明与变更记录**：[`guides/RELEASE_NOTES_v0.1.0.md`](./guides/RELEASE_NOTES_v0.1.0.md)（`v0.1.0` 中英双语正式 Release Notes、完整特性清单与诚实边界声明） · [`CHANGELOG.md`](../CHANGELOG.md)
 - **路线图与全景架构**：[`ROADMAP.md`](../ROADMAP.md) · [`ARCHITECTURE.md`](../ARCHITECTURE.md)
 - **形式化证明工程**：[`proofs/README.md`](../proofs/README.md) · [`proofs/THEOREM_INDEX.md`](../proofs/THEOREM_INDEX.md)（实时模块数与定理统计详见 [`SSOT_METRICS_SNAPSHOT.md`](./generated/SSOT_METRICS_SNAPSHOT.md)）
 - **编译器、标准库与多语言契约**：[`compiler/README.md`](../compiler/README.md) · [`std/README.md`](../std/README.md) · [`contracts/README.md`](../contracts/README.md)

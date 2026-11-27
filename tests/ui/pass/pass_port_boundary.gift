@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //~ PASS
 port Clock {
     fn now_ms() -> Int

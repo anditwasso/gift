@@ -2752,31 +2752,31 @@ fn emit_expr(expr: &Expr, indent: usize, enum_names: &BTreeSet<String>, out: &mu
                 emit_operand(lhs, indent, enum_names, out);
                 out.push_str(".checked_add(");
                 emit_expr(rhs, indent, enum_names, out);
-                out.push_str(").expect(\"gift checked_add overflow\")");
+                out.push_str(").unwrap_or_else(|| { eprintln!(\"gift checked_add overflow\"); std::process::exit(1) })");
             }
             BinOp::CheckedSub => {
                 emit_operand(lhs, indent, enum_names, out);
                 out.push_str(".checked_sub(");
                 emit_expr(rhs, indent, enum_names, out);
-                out.push_str(").expect(\"gift checked_sub overflow\")");
+                out.push_str(").unwrap_or_else(|| { eprintln!(\"gift checked_sub overflow\"); std::process::exit(1) })");
             }
             BinOp::CheckedMul => {
                 emit_operand(lhs, indent, enum_names, out);
                 out.push_str(".checked_mul(");
                 emit_expr(rhs, indent, enum_names, out);
-                out.push_str(").expect(\"gift checked_mul overflow\")");
+                out.push_str(").unwrap_or_else(|| { eprintln!(\"gift checked_mul overflow\"); std::process::exit(1) })");
             }
             BinOp::CheckedDiv => {
                 emit_operand(lhs, indent, enum_names, out);
                 out.push_str(".checked_div(");
                 emit_expr(rhs, indent, enum_names, out);
-                out.push_str(").expect(\"gift checked_div overflow or div-by-zero\")");
+                out.push_str(").unwrap_or_else(|| { eprintln!(\"gift checked_div overflow or div-by-zero\"); std::process::exit(1) })");
             }
             BinOp::CheckedMod => {
                 emit_operand(lhs, indent, enum_names, out);
                 out.push_str(".checked_rem(");
                 emit_expr(rhs, indent, enum_names, out);
-                out.push_str(").expect(\"gift checked_rem overflow or mod-by-zero\")");
+                out.push_str(").unwrap_or_else(|| { eprintln!(\"gift checked_rem overflow or mod-by-zero\"); std::process::exit(1) })");
             }
             BinOp::Add => {
                 emit_operand(lhs, indent, enum_names, out);

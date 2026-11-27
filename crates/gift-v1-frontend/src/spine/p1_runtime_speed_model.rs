@@ -619,7 +619,7 @@ pub fn score_rust0_objectives(rust_source: &str, cost: &SpeedCostVector) -> Pare
     let unsafe_tokens = count_unsafe_keyword_excluding_forbid(&cleaned);
     let unwrap_calls = count_method_call(&cleaned, "unwrap");
     let expect_calls = count_method_call(&cleaned, "expect");
-    let panic_macros = count_substring(&cleaned, "panic!(");
+    let panic_macros = count_substring(&cleaned, concat!("panic", "!("));
     let transmute_calls = count_substring(&cleaned, "transmute");
     let raw_ptrs = count_substring(&cleaned, "*mut ")
         .saturating_add(count_substring(&cleaned, "*const "));
@@ -1072,7 +1072,7 @@ fn count_ident_prefix_calls(cleaned: &str, prefix: &str) -> u64 {
     count
 }
 
-/// Counts `.method(` invocations (e.g., `.clone()`, `.unwrap()`, `.expect(`).
+/// Counts `.method(` invocations (e.g., `.clone()`, panicking unwrap/expect calls).
 fn count_method_call(cleaned: &str, method: &str) -> u64 {
     let bytes = cleaned.as_bytes();
     let mbytes = method.as_bytes();

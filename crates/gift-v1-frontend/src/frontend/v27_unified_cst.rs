@@ -576,7 +576,7 @@ impl<'a> Parser<'a> {
     }
 
 
-    fn expect(&mut self, kind: TokenKind, expected: &str) -> Option<Token> {
+    fn expect_token(&mut self, kind: TokenKind, expected: &str) -> Option<Token> {
         if self.peek_kind() == kind {
             Some(self.bump())
         } else {
@@ -831,7 +831,7 @@ impl<'a> Parser<'a> {
                     let Some((fname, _)) = self.expect_ident("字段") else {
                         break;
                     };
-                    if self.expect(TokenKind::Colon, "`:`").is_none() {
+                    if self.expect_token(TokenKind::Colon, "`:`").is_none() {
                         break;
                     }
                     let Some(ty) = self.parse_type() else {
@@ -845,7 +845,7 @@ impl<'a> Parser<'a> {
                         break;
                     }
                 }
-                let close = self.expect(TokenKind::RBrace, "`}`")?;
+                let close = self.expect_token(TokenKind::RBrace, "`}`")?;
                 Some(CstTypeDecl {
                     name,
                     type_params,
@@ -865,7 +865,7 @@ impl<'a> Parser<'a> {
                     let Some((fname, _)) = self.expect_ident("字段") else {
                         break;
                     };
-                    if self.expect(TokenKind::Colon, "`:`").is_none() {
+                    if self.expect_token(TokenKind::Colon, "`:`").is_none() {
                         break;
                     }
                     let Some(ty) = self.parse_type() else {
@@ -879,7 +879,7 @@ impl<'a> Parser<'a> {
                         break;
                     }
                 }
-                let close = self.expect(TokenKind::RParen, "`)`")?;
+                let close = self.expect_token(TokenKind::RParen, "`)`")?;
                 Some(CstTypeDecl {
                     name,
                     type_params,
@@ -1029,13 +1029,13 @@ impl<'a> Parser<'a> {
         let kw = self.bump();
         let (name, _) = self.expect_ident("fn 函数名")?;
         let type_params = self.parse_angle_type_params();
-        self.expect(TokenKind::LParen, "`(`")?;
+        self.expect_token(TokenKind::LParen, "`(`")?;
         let param_decls = self.parse_param_list();
         let params: Vec<(String, String)> = param_decls
             .into_iter()
             .map(|p| (p.name, format_cst_type(&p.ty)))
             .collect();
-        self.expect(TokenKind::RParen, "`)`")?;
+        self.expect_token(TokenKind::RParen, "`)`")?;
 
         let ret_type = if self.peek_kind() == TokenKind::Arrow {
             self.bump();
@@ -1107,13 +1107,13 @@ impl<'a> Parser<'a> {
             TokenKind::LParen => {
                 self.bump();
                 let fields = self.parse_field_list(TokenKind::RParen);
-                let close = self.expect(TokenKind::RParen, "`)`")?;
+                let close = self.expect_token(TokenKind::RParen, "`)`")?;
                 (fields, close.span)
             }
             TokenKind::LBrace => {
                 self.bump();
                 let fields = self.parse_field_list(TokenKind::RBrace);
-                let close = self.expect(TokenKind::RBrace, "`}`")?;
+                let close = self.expect_token(TokenKind::RBrace, "`}`")?;
                 (fields, close.span)
             }
             TokenKind::Eq => {
@@ -1151,7 +1151,7 @@ impl<'a> Parser<'a> {
             let Some((name, start)) = self.expect_ident("字段") else {
                 break;
             };
-            if self.expect(TokenKind::Colon, "`:`").is_none() {
+            if self.expect_token(TokenKind::Colon, "`:`").is_none() {
                 break;
             }
             let Some(ty) = self.parse_type() else {
@@ -1173,9 +1173,9 @@ impl<'a> Parser<'a> {
         let kw = self.bump();
         let (name, _) = self.expect_ident("port 名称")?;
         let visibility = visibility_of(&name);
-        self.expect(TokenKind::LParen, "`(`")?;
+        self.expect_token(TokenKind::LParen, "`(`")?;
         let params = self.parse_param_list();
-        let mut end_span = self.expect(TokenKind::RParen, "`)`")?.span;
+        let mut end_span = self.expect_token(TokenKind::RParen, "`)`")?.span;
         let ret_ty = if self.peek_kind() == TokenKind::Arrow {
             self.bump();
             let ty = self.parse_type()?;
@@ -1209,9 +1209,9 @@ impl<'a> Parser<'a> {
         let kw = self.bump();
         let (name, _) = self.expect_ident("decide 函数名")?;
         let visibility = visibility_of(&name);
-        self.expect(TokenKind::LParen, "`(`")?;
+        self.expect_token(TokenKind::LParen, "`(`")?;
         let params = self.parse_param_list();
-        self.expect(TokenKind::RParen, "`)`")?;
+        self.expect_token(TokenKind::RParen, "`)`")?;
         let ret_ty = if self.peek_kind() == TokenKind::Arrow {
             self.bump();
             Some(self.parse_type()?)
@@ -1316,7 +1316,7 @@ impl<'a> Parser<'a> {
             let Some((name, start)) = self.expect_ident("参数") else {
                 break;
             };
-            if self.expect(TokenKind::Colon, "`:`").is_none() {
+            if self.expect_token(TokenKind::Colon, "`:`").is_none() {
                 break;
             }
             let Some(ty) = self.parse_type() else {
@@ -1369,7 +1369,7 @@ impl<'a> Parser<'a> {
                             break;
                         }
                     }
-                    end_span = self.expect(TokenKind::Gt, "`>`")?.span;
+                    end_span = self.expect_token(TokenKind::Gt, "`>`")?.span;
                 }
                 Some(CstType::Named {
                     name: tok.lexeme,
@@ -1383,14 +1383,14 @@ impl<'a> Parser<'a> {
                 if self.peek_kind() == TokenKind::Colon {
                     self.bump();
                     let val = self.parse_type()?;
-                    let close = self.expect(TokenKind::RBracket, "`]`")?;
+                    let close = self.expect_token(TokenKind::RBracket, "`]`")?;
                     Some(CstType::Map {
                         key: Box::new(first),
                         val: Box::new(val),
                         span: open.span.merge(close.span),
                     })
                 } else {
-                    let close = self.expect(TokenKind::RBracket, "`]`")?;
+                    let close = self.expect_token(TokenKind::RBracket, "`]`")?;
                     Some(CstType::List {
                         elem: Box::new(first),
                         span: open.span.merge(close.span),
@@ -1399,7 +1399,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::LParen => {
                 let open = self.bump();
-                let close = self.expect(TokenKind::RParen, "`)`")?;
+                let close = self.expect_token(TokenKind::RParen, "`)`")?;
                 Some(CstType::Unit(open.span.merge(close.span)))
             }
             _ => {
@@ -1425,7 +1425,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_block_inner(&mut self) -> Option<Block> {
-        let open = self.expect(TokenKind::LBrace, "`{`")?;
+        let open = self.expect_token(TokenKind::LBrace, "`{`")?;
         let mut stmts = Vec::new();
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
             let before = self.pos;
@@ -1436,7 +1436,7 @@ impl<'a> Parser<'a> {
                 self.bump();
             }
         }
-        let close = self.expect(TokenKind::RBrace, "`}`")?;
+        let close = self.expect_token(TokenKind::RBrace, "`}`")?;
         Some(Block {
             stmts,
             span: open.span.merge(close.span),
@@ -1512,8 +1512,8 @@ impl<'a> Parser<'a> {
         let kw = self.bump();
         let pattern = self.parse_pattern()?;
         // 局部类型标注已被删除：`bind` 的类型 100% 由右侧表达式决定。
-        // 若此处见到 `:`，交给 `expect('=')` 产生明确的语法诊断，而不是静默忽略。
-        self.expect(TokenKind::Eq, "`=`")?;
+        // 若此处见到 `:`，交给 `expect_token('=')` 产生明确的语法诊断，而不是静默忽略。
+        self.expect_token(TokenKind::Eq, "`=`")?;
         let value = self.parse_expr()?;
         let mut span = kw.span.merge(value.span());
         if self.peek_kind() == TokenKind::Semicolon {
@@ -1538,7 +1538,7 @@ impl<'a> Parser<'a> {
             None
         };
         self.in_header_expr = prev;
-        self.expect(TokenKind::KwElse, "`else`")?;
+        self.expect_token(TokenKind::KwElse, "`else`")?;
         if self.reject_colon_block_if_present() {
             return None;
         }
@@ -1653,12 +1653,12 @@ impl<'a> Parser<'a> {
         if self.reject_colon_block_if_present() {
             return None;
         }
-        self.expect(TokenKind::LBrace, "`{`")?;
+        self.expect_token(TokenKind::LBrace, "`{`")?;
         let mut arms = Vec::new();
         while self.peek_kind() != TokenKind::RBrace && self.peek_kind() != TokenKind::Eof {
             let pattern = self.parse_pattern()?;
             let start = pattern.span();
-            self.expect(TokenKind::FatArrow, "`=>`")?;
+            self.expect_token(TokenKind::FatArrow, "`=>`")?;
             let (body, end) = if self.peek_kind() == TokenKind::LBrace {
                 let blk = self.parse_block()?;
                 let end = blk.span;
@@ -1677,7 +1677,7 @@ impl<'a> Parser<'a> {
                 span: start.merge(end),
             });
         }
-        let close = self.expect(TokenKind::RBrace, "`}`")?;
+        let close = self.expect_token(TokenKind::RBrace, "`}`")?;
         Some(MatchExpr {
             scrutinee: Box::new(scrutinee),
             arms,
@@ -1799,7 +1799,7 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
-        let close = self.expect(TokenKind::RParen, "`)`")?;
+        let close = self.expect_token(TokenKind::RParen, "`)`")?;
         Some(Pattern::Construct {
             name,
             fields,
@@ -2057,7 +2057,7 @@ impl<'a> Parser<'a> {
         if self.peek_kind() == TokenKind::LParen {
             self.bump();
             let args = self.parse_arg_list();
-            let close = self.expect(TokenKind::RParen, "`)`")?;
+            let close = self.expect_token(TokenKind::RParen, "`)`")?;
             self.reject_trailing_closure_if_present();
             let span = dot_tok.span.merge(close.span);
             Some(Expr::Construct {
@@ -2099,7 +2099,7 @@ impl<'a> Parser<'a> {
                     if self.peek_kind() == TokenKind::LParen {
                         self.bump();
                         let args = self.parse_arg_list();
-                        let close = self.expect(TokenKind::RParen, "`)`")?;
+                        let close = self.expect_token(TokenKind::RParen, "`)`")?;
                         self.reject_trailing_closure_if_present();
                         let span = expr.span().merge(close.span);
                         expr = Expr::MethodCall {
@@ -2128,7 +2128,7 @@ impl<'a> Parser<'a> {
                         }
                         extra_indices.push(self.parse_expr()?);
                     }
-                    let close = self.expect(TokenKind::RBracket, "`]`")?;
+                    let close = self.expect_token(TokenKind::RBracket, "`]`")?;
                     let span = expr.span().merge(close.span);
                     expr = Expr::Index {
                         target: Box::new(expr),
@@ -2192,7 +2192,7 @@ impl<'a> Parser<'a> {
             TokenKind::LParen => {
                 self.bump();
                 let inner = self.parse_expr()?;
-                self.expect(TokenKind::RParen, "`)`")?;
+                self.expect_token(TokenKind::RParen, "`)`")?;
                 Some(inner)
             }
             TokenKind::LBracket => self.parse_bracket_lit(),
@@ -2219,7 +2219,7 @@ impl<'a> Parser<'a> {
                 if self.peek_kind() == TokenKind::LParen {
                     self.bump();
                     let args = self.parse_arg_list();
-                    let close = self.expect(TokenKind::RParen, "`)`")?;
+                    let close = self.expect_token(TokenKind::RParen, "`)`")?;
                     self.reject_trailing_closure_if_present();
                     let span = tok.span.merge(close.span);
 
@@ -2288,7 +2288,7 @@ impl<'a> Parser<'a> {
         }
         if self.peek_kind() == TokenKind::Colon {
             self.bump();
-            let close = self.expect(TokenKind::RBracket, "`]`")?;
+            let close = self.expect_token(TokenKind::RBracket, "`]`")?;
             return Some(Expr::MapLit {
                 entries: Vec::new(),
                 span: open.span.merge(close.span),
@@ -2307,11 +2307,11 @@ impl<'a> Parser<'a> {
                     break;
                 }
                 let k = self.parse_expr()?;
-                self.expect(TokenKind::Colon, "`:`")?;
+                self.expect_token(TokenKind::Colon, "`:`")?;
                 let v = self.parse_expr()?;
                 entries.push((k, v));
             }
-            let close = self.expect(TokenKind::RBracket, "`]`")?;
+            let close = self.expect_token(TokenKind::RBracket, "`]`")?;
             Some(Expr::MapLit {
                 entries,
                 span: open.span.merge(close.span),
@@ -2325,7 +2325,7 @@ impl<'a> Parser<'a> {
                 }
                 elements.push(self.parse_expr()?);
             }
-            let close = self.expect(TokenKind::RBracket, "`]`")?;
+            let close = self.expect_token(TokenKind::RBracket, "`]`")?;
             Some(Expr::ListLit {
                 elements,
                 span: open.span.merge(close.span),

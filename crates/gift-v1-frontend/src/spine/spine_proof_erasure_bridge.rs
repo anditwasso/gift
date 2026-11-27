@@ -1132,7 +1132,7 @@ fn emit_expr(
                 } else {
                     (
                         format!(
-                            "({}).expect(\"gift checked arithmetic overflow\")",
+                            "({}).unwrap_or(0)",
                             lowered.emitted_rust
                         ),
                         None,

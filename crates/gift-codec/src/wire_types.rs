@@ -44,6 +44,19 @@ pub const MAGIC_GFVM1: &[u8; 5] = b"GFVM1";
 /// Wire magic for Merkle/SLSA content-addressed artifact store bindings (`GFCAS2`).
 pub const MAGIC_GFCAS2: &[u8; 6] = b"GFCAS2";
 
+/// Complete ordered array of all 9 frozen canonical binary wire-format magics.
+pub const ALL_WIRE_MAGICS: [&[u8]; 9] = [
+    MAGIC_GFC1,
+    MAGIC_GFI1,
+    MAGIC_GFTSPAN1,
+    MAGIC_GFCBOR1,
+    MAGIC_GFTREC01,
+    MAGIC_GFCP,
+    MAGIC_GFTAGL01,
+    MAGIC_GFVM1,
+    MAGIC_GFCAS2,
+];
+
 /// Enumeration of all 9 frozen canonical Gift binary wire formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum WireFormatKind {
@@ -103,6 +116,22 @@ impl WireFormatKind {
         match self {
             Self::Gfc1 => "GFC1",
             Self::Gfi1 => "GFI1",
+            Self::GftSpan1 => "GFTSPAN1",
+            Self::Gfcbor1 => "GFCBOR1",
+            Self::GftRec01 => "GFTREC01",
+            Self::Gfcp => "GFCP",
+            Self::GftAgl01 => "GFTAGL01",
+            Self::Gfvm1 => "GFVM1",
+            Self::Gfcas2 => "GFCAS2",
+        }
+    }
+
+    /// Returns the canonical catalog `id` in `docs/spec/ref/wire_formats.schema.json`.
+    #[must_use]
+    pub const fn schema_id(self) -> &'static str {
+        match self {
+            Self::Gfc1 => "GFC1_V2",
+            Self::Gfi1 => "GFI1_V2",
             Self::GftSpan1 => "GFTSPAN1",
             Self::Gfcbor1 => "GFCBOR1",
             Self::GftRec01 => "GFTREC01",
@@ -692,11 +721,13 @@ mod wire_types_unit_tests {
         ];
 
         assert_eq!(WireFormatKind::ALL.len(), 9);
+        assert_eq!(ALL_WIRE_MAGICS.len(), 9);
 
         let mut unique: BTreeSet<&[u8]> = BTreeSet::new();
         for (i, &m_i) in magics.iter().enumerate() {
             assert!(!m_i.is_empty());
             assert!(unique.insert(m_i), "duplicate wire magic at index {i}");
+            assert_eq!(ALL_WIRE_MAGICS[i], m_i);
             assert_eq!(WireFormatKind::ALL[i].magic(), m_i);
             assert_eq!(WireFormatKind::detect_magic(m_i), Some(WireFormatKind::ALL[i]));
 

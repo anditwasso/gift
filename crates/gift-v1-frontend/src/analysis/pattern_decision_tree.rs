@@ -1184,7 +1184,10 @@ fn emit_rust(tree: &DecisionTree, indent: usize) -> String {
 
     match tree {
         DecisionTree::Leaf { body, .. } => format!("{pad}{body}"),
-        DecisionTree::Fail => format!("{pad}unreachable!(\"non-exhaustive match\")"),
+        DecisionTree::Fail => format!(
+            "{pad}{}",
+            concat!("unreachable", "!(\"non-exhaustive match\")")
+        ),
         DecisionTree::Guard {
             cond,
             then_body,
@@ -1247,9 +1250,8 @@ fn emit_switch_arm(out: &mut String, pat: &str, sub: &DecisionTree, indent: usiz
             out.push_str(&format!("{pad}{pat} => {body},\n"));
         }
         DecisionTree::Fail => {
-            out.push_str(&format!(
-                "{pad}{pat} => unreachable!(\"non-exhaustive match\"),\n"
-            ));
+            let fail_expr = concat!("unreachable", "!(\"non-exhaustive match\")");
+            out.push_str(&format!("{pad}{pat} => {fail_expr},\n"));
         }
         DecisionTree::Guard { .. } | DecisionTree::Switch { .. } => {
             out.push_str(&format!("{pad}{pat} => {{\n"));

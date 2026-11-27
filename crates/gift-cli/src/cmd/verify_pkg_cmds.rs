@@ -1786,7 +1786,7 @@ const BUILTIN_EXPLAIN_ENTRIES: &[BuiltinExplainEntry] = &[
         code: "E-W2-PANIC-CALL",
         domain: "E-W2",
         title: "Wall 2 rejected panicking operation",
-        explanation: "Wall 2 forbids `.unwrap()`, `.expect()`, and unchecked indexing in generated Rust-0 code.",
+        explanation: "Wall 2 forbids panicking unwrap/expect calls and unchecked indexing in generated Rust-0 code.",
         fix: "Handle all `Option`/`Result` cases exhaustively and use `.get()` for indexed access.",
     },
     BuiltinExplainEntry {

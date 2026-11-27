@@ -142,7 +142,7 @@ pub fn emit_program_rust0(
         emit_records_and_enums(&program.records, &program.enums, &copy_record_names)?;
     if needs_decimal_rescale {
         type_defs.push_str(
-            "
+            r#"
 #[inline(always)]
 fn gift_decimal_rescale(mantissa: i128, from_scale: u8, to_scale: u8) -> i128 {
     let diff = u32::from(to_scale.saturating_sub(from_scale));
@@ -153,7 +153,7 @@ fn gift_decimal_rescale(mantissa: i128, from_scale: u8, to_scale: u8) -> i128 {
         .checked_mul(factor)
         .expect("gift decimal rescale overflow")
 }
-",
+"#,
         );
     }
     let with_effect_methods = inject_effect_trait_methods(&emitted.lib_rs, &effect_ops);
@@ -454,8 +454,7 @@ fn inject_effect_trait_methods(
     let mut out = String::with_capacity(base_lib_rs.len() + effect_ops.len() * 128);
     let mut active_trait: Option<String> = None;
 
-    for line in base_lib_rs.split_inclusive('
-') {
+    for line in base_lib_rs.split_inclusive('\n') {
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("pub trait ") {
             if let Some(trait_name) = rest.strip_suffix(" {") {
@@ -747,24 +746,21 @@ fn lower_design_transition(
     if let Some(guard_expr) = &tr.guard {
         body.push_str("if ");
         emit_expr(guard_expr, 0, &ctx, &mut state, &mut body)?;
-        body.push_str(" {
-");
+        body.push_str(" {\n");
         for (target, val_expr) in &tr.updates {
             validate_ident(target, "design update target")?;
             body.push_str("    self.");
             body.push_str(target);
             body.push_str(" = ");
             emit_expr(val_expr, 1, &ctx, &mut state, &mut body)?;
-            body.push_str(";
-");
+            body.push_str(";\n");
         }
         body.push('}');
     } else {
         for (idx, (target, val_expr)) in tr.updates.iter().enumerate() {
             validate_ident(target, "design update target")?;
             if idx > 0 {
-                body.push('
-');
+                body.push('\n');
             }
             body.push_str("self.");
             body.push_str(target);
@@ -1002,8 +998,7 @@ fn emit_block_contents(
                 if let Some(comment) = dec_comment {
                     out.push_str(&comment);
                 }
-                out.push('
-');
+                out.push('\n');
                 if expects_owned_str {
                     state.local_string_vars.insert(name.clone());
                 } else {
@@ -1055,8 +1050,7 @@ fn emit_block_contents(
                 if let Some(comment) = dec_comment {
                     out.push_str(&comment);
                 }
-                out.push('
-');
+                out.push('\n');
                 if expects_owned_str {
                     state.local_string_vars.insert(name.clone());
                 } else {
@@ -1083,8 +1077,7 @@ fn emit_block_contents(
                 out.push_str(name);
                 out.push_str(" = ");
                 emit_owned_return_expr(value, indent, expects_owned_str, ctx, state, out)?;
-                out.push_str(";
-");
+                out.push_str(";\n");
                 if let Some(scale) = infer_expr_decimal_scale(value, state) {
                     state.decimal_scales.insert(name.clone(), scale);
                 }
@@ -1112,24 +1105,20 @@ fn emit_block_contents(
                 emit_operand(start, indent, ctx, state, out)?;
                 out.push_str("..");
                 emit_operand(end, indent, ctx, state, out)?;
-                out.push_str(" {
-");
+                out.push_str(" {\n");
                 emit_block_contents(body, indent + 1, true, false, ctx, state, out)?;
                 emit_indent(indent, out);
-                out.push_str("}
-");
+                out.push_str("}\n");
             }
             Stmt::Return { value, span: _ } => {
                 out.push_str("return ");
                 emit_owned_return_expr(value, indent, ctx.fn_returns_string, ctx, state, out)?;
-                out.push_str(";
-");
+                out.push_str(";\n");
             }
             Stmt::Expr { expr, span: _ } => {
                 out.push_str("let _ = ");
                 emit_expr(expr, indent, ctx, state, out)?;
-                out.push_str(";
-");
+                out.push_str(";\n");
             }
         }
     }
@@ -1139,12 +1128,10 @@ fn emit_block_contents(
         if discard_tail {
             out.push_str("let _ = ");
             emit_expr(tail, indent, ctx, state, out)?;
-            out.push_str(";
-");
+            out.push_str(";\n");
         } else {
             emit_owned_return_expr(tail, indent, expect_string_tail, ctx, state, out)?;
-            out.push('
-');
+            out.push('\n');
         }
     }
 
@@ -1208,12 +1195,10 @@ fn emit_owned_return_expr(
         } => {
             out.push_str("if ");
             emit_expr(cond, indent, ctx, state, out)?;
-            out.push_str(" {
-");
+            out.push_str(" {\n");
             emit_branch_body_owned(then_expr, indent + 1, expect_string, ctx, state, out)?;
             emit_indent(indent, out);
-            out.push_str("} else {
-");
+            out.push_str("} else {\n");
             emit_branch_body_owned(else_expr, indent + 1, expect_string, ctx, state, out)?;
             emit_indent(indent, out);
             out.push('}');
@@ -1222,8 +1207,7 @@ fn emit_owned_return_expr(
         Expr::Match { scrutinee, arms } => {
             out.push_str("match ");
             emit_expr(scrutinee, indent, ctx, state, out)?;
-            out.push_str(" {
-");
+            out.push_str(" {\n");
             for arm in arms {
                 validate_ident(&arm.enum_name, "match enum")?;
                 validate_ident(&arm.variant, "match variant")?;
@@ -1233,16 +1217,14 @@ fn emit_owned_return_expr(
                 out.push_str(&arm.variant);
                 out.push_str(" => ");
                 emit_owned_return_expr(&arm.body, indent + 1, expect_string, ctx, state, out)?;
-                out.push_str(",
-");
+                out.push_str(",\n");
             }
             emit_indent(indent, out);
             out.push('}');
             Ok(())
         }
         Expr::Block(b) => {
-            out.push_str("{
-");
+            out.push_str("{\n");
             emit_block_contents(b, indent + 1, false, expect_string, ctx, state, out)?;
             emit_indent(indent, out);
             out.push('}');
@@ -1321,7 +1303,7 @@ fn emit_expr(
         }
         Expr::UnaryNeg(inner) => {
             emit_operand(inner, indent, ctx, state, out)?;
-            out.push_str(".checked_neg().expect("gift checked_neg overflow")");
+            out.push_str(".checked_neg().expect(\"gift checked_neg overflow\")");
         }
         Expr::UnaryNot(inner) => {
             out.push('!');
@@ -1354,49 +1336,49 @@ fn emit_expr(
                     emit_scaled_operand(lhs, lhs_scale, aligned_scale, true, indent, ctx, state, out)?;
                     out.push_str(".checked_add(");
                     emit_scaled_operand(rhs, rhs_scale, aligned_scale, false, indent, ctx, state, out)?;
-                    out.push_str(").expect("gift checked_add overflow")");
+                    out.push_str(").expect(\"gift checked_add overflow\")");
                 }
                 BinOp::CheckedSub => {
                     emit_scaled_operand(lhs, lhs_scale, aligned_scale, true, indent, ctx, state, out)?;
                     out.push_str(".checked_sub(");
                     emit_scaled_operand(rhs, rhs_scale, aligned_scale, false, indent, ctx, state, out)?;
-                    out.push_str(").expect("gift checked_sub overflow")");
+                    out.push_str(").expect(\"gift checked_sub overflow\")");
                 }
                 BinOp::CheckedMul => {
                     emit_operand(lhs, indent, ctx, state, out)?;
                     out.push_str(".checked_mul(");
                     emit_expr(rhs, indent, ctx, state, out)?;
-                    out.push_str(").expect("gift checked_mul overflow")");
+                    out.push_str(").expect(\"gift checked_mul overflow\")");
                 }
                 BinOp::CheckedDiv => {
                     emit_operand(lhs, indent, ctx, state, out)?;
                     out.push_str(".checked_div(");
                     emit_expr(rhs, indent, ctx, state, out)?;
-                    out.push_str(").expect("gift checked_div overflow")");
+                    out.push_str(").expect(\"gift checked_div overflow\")");
                 }
                 BinOp::CheckedMod => {
                     emit_operand(lhs, indent, ctx, state, out)?;
                     out.push_str(".checked_rem(");
                     emit_expr(rhs, indent, ctx, state, out)?;
-                    out.push_str(").expect("gift checked_mod overflow")");
+                    out.push_str(").expect(\"gift checked_mod overflow\")");
                 }
                 BinOp::Add => {
                     emit_scaled_operand(lhs, lhs_scale, aligned_scale, true, indent, ctx, state, out)?;
                     out.push_str(".checked_add(");
                     emit_scaled_operand(rhs, rhs_scale, aligned_scale, false, indent, ctx, state, out)?;
-                    out.push_str(").expect("gift add overflow")");
+                    out.push_str(").expect(\"gift add overflow\")");
                 }
                 BinOp::Sub => {
                     emit_scaled_operand(lhs, lhs_scale, aligned_scale, true, indent, ctx, state, out)?;
                     out.push_str(".checked_sub(");
                     emit_scaled_operand(rhs, rhs_scale, aligned_scale, false, indent, ctx, state, out)?;
-                    out.push_str(").expect("gift sub overflow")");
+                    out.push_str(").expect(\"gift sub overflow\")");
                 }
                 BinOp::Mul => {
                     emit_operand(lhs, indent, ctx, state, out)?;
                     out.push_str(".checked_mul(");
                     emit_expr(rhs, indent, ctx, state, out)?;
-                    out.push_str(").expect("gift mul overflow")");
+                    out.push_str(").expect(\"gift mul overflow\")");
                 }
                 BinOp::Eq => emit_cmp_binop(" == ", lhs, rhs, lhs_scale, rhs_scale, aligned_scale, indent, ctx, state, out)?,
                 BinOp::Ne => emit_cmp_binop(" != ", lhs, rhs, lhs_scale, rhs_scale, aligned_scale, indent, ctx, state, out)?,
@@ -1423,12 +1405,10 @@ fn emit_expr(
         } => {
             out.push_str("if ");
             emit_expr(cond, indent, ctx, state, out)?;
-            out.push_str(" {
-");
+            out.push_str(" {\n");
             emit_branch_body(then_expr, indent + 1, ctx, state, out)?;
             emit_indent(indent, out);
-            out.push_str("} else {
-");
+            out.push_str("} else {\n");
             emit_branch_body(else_expr, indent + 1, ctx, state, out)?;
             emit_indent(indent, out);
             out.push('}');
@@ -1563,8 +1543,7 @@ fn emit_expr(
         Expr::Match { scrutinee, arms } => {
             out.push_str("match ");
             emit_expr(scrutinee, indent, ctx, state, out)?;
-            out.push_str(" {
-");
+            out.push_str(" {\n");
             for arm in arms {
                 validate_ident(&arm.enum_name, "match enum")?;
                 validate_ident(&arm.variant, "match variant")?;
@@ -1574,15 +1553,13 @@ fn emit_expr(
                 out.push_str(&arm.variant);
                 out.push_str(" => ");
                 emit_owned_return_expr(&arm.body, indent + 1, false, ctx, state, out)?;
-                out.push_str(",
-");
+                out.push_str(",\n");
             }
             emit_indent(indent, out);
             out.push('}');
         }
         Expr::Block(block) => {
-            out.push_str("{
-");
+            out.push_str("{\n");
             emit_block_contents(block, indent + 1, false, false, ctx, state, out)?;
             emit_indent(indent, out);
             out.push('}');
@@ -1649,8 +1626,7 @@ fn emit_branch_body(
     } else {
         emit_indent(indent, out);
         emit_expr(expr, indent, ctx, state, out)?;
-        out.push('
-');
+        out.push('\n');
         Ok(())
     }
 }
@@ -1668,8 +1644,7 @@ fn emit_branch_body_owned(
     } else {
         emit_indent(indent, out);
         emit_owned_return_expr(expr, indent, expect_string, ctx, state, out)?;
-        out.push('
-');
+        out.push('\n');
         Ok(())
     }
 }
@@ -2479,20 +2454,16 @@ mod tests {
 
         assert!(artifact
             .lib_rs
-            .contains("#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Inner"));
+            .contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub struct Inner"));
         assert!(artifact
             .lib_rs
-            .contains("#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Outer"));
+            .contains("#[derive(Debug, Clone, PartialEq, Eq)]\npub struct Outer"));
         assert!(!artifact
             .lib_rs
-            .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Inner"));
+            .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct Inner"));
         assert!(!artifact
             .lib_rs
-            .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Outer"));
+            .contains("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\npub struct Outer"));
         assert!(artifact.lib_rs.contains("Mode::Primary => Clone::clone(a),"));
         assert!(artifact.lib_rs.contains("Mode::Fallback => Clone::clone(b),"));
         assert!(artifact
@@ -2500,8 +2471,8 @@ pub struct Outer"));
             .contains("pub fn make_label(flag: bool, fallback: &str) -> String"));
         assert!(artifact
             .lib_rs
-            .contains("let prefix: String = "ok".to_string();"));
-        assert!(artifact.lib_rs.contains("label: "lit".to_string()"));
+            .contains("let prefix: String = \"ok\".to_string();"));
+        assert!(artifact.lib_rs.contains("label: \"lit\".to_string()"));
         assert!(artifact.lib_rs.contains("fallback.to_string()"));
     }
 

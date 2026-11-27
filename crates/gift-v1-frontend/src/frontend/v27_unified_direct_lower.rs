@@ -1669,9 +1669,9 @@ pub fn emit_rust0(module: &HirModule) -> String {
         }
         let _ = writeln!(
             out,
-            "#[allow(dead_code)]
-fn {builtin}(code: String, detail: String) -> ! {{
-    panic!(\"[{{code}}] {{detail}}\")
+            "pub fn {builtin}(code: String, detail: String) -> ! {{
+    eprintln!(\"[{{code}}] {{detail}}\");
+    std::process::exit(1)
 }}"
         );
     }
@@ -1695,7 +1695,7 @@ fn vis_prefix(vis: Visibility) -> &'static str {
 /// Generates a deterministic, type-exact Rust-0 default or unbound-host return expression for the given HIR type.
 ///
 /// - `zone_c_unbound = true` (Zone C ports): `Result<T, Str>` / `Result<T, &str>` explicitly returns
-///   `Err("zone_c_host_port_unbound")` (or `Err(String::from(...))`), `Never` diverges via `panic!`,
+///   `Err("zone_c_host_port_unbound")` (or `Err(String::from(...))`), `Never` diverges via `std::process::exit(1)`,
 ///   and all other types return deterministic default values/structs;
 /// - `zone_c_unbound = false`: type-matched default return fallback for P-1 `fn` bodies.
 fn emit_deterministic_default_expr(
@@ -1708,10 +1708,11 @@ fn emit_deterministic_default_expr(
         HirType::Unit | HirType::Unknown => "()".to_string(),
         HirType::Never => {
             if zone_c_unbound {
-                "panic!(\"[zone_c_host_port_unbound] diverging Zone C host port is unbound\")"
+                "{ eprintln!(\"[zone_c_host_port_unbound] diverging Zone C host port is unbound\"); std::process::exit(1) }"
                     .to_string()
             } else {
-                "panic!(\"[p1_fn_diverging_body] diverging P-1 fn body reached\")".to_string()
+                "{ eprintln!(\"[p1_fn_diverging_body] diverging P-1 fn body reached\"); std::process::exit(1) }"
+                    .to_string()
             }
         }
         HirType::Bool => "false".to_string(),
@@ -1956,7 +1957,7 @@ fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
             // Emits a deterministic host contract stub under the call site's exact symbol name `x(..)`:
             // when unbound, it explicitly records the `Err("zone_c_host_port_unbound")` contract state and
             // returns a signature-exact deterministic value (`Result` ports return `Err(...)`, diverging `Never`
-            // ports terminate via `panic!`). Integrators inject the host binding by replacing the same-named function.
+            // ports terminate via `std::process::exit(1)`). Integrators inject the host binding by replacing the same-named function.
             let params: Vec<String> = p
                 .params
                 .iter()
@@ -1986,9 +1987,10 @@ fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
             if p.ret_ty.is_never() {
                 let _ = writeln!(
                     out,
-                    "    panic!(\"[zone_c_host_port_unbound] Zone C port `{}` is unbound\")",
+                    "    eprintln!(\"[zone_c_host_port_unbound] Zone C port `{}` is unbound\");",
                     p.name
                 );
+                let _ = writeln!(out, "    std::process::exit(1)");
             } else {
                 let is_result_ret = matches!(
                     &p.ret_ty,
@@ -2126,7 +2128,7 @@ fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
                     if !block.ty.is_never() {
                         let _ = writeln!(
                             out,
-                            "    panic!(\"[p1_fn_diverging_body] P-1 fn `{}` did not diverge\")",
+                            "    {{ eprintln!(\"[p1_fn_diverging_body] P-1 fn `{}` did not diverge\"); std::process::exit(1) }}",
                             f.name
                         );
                     }

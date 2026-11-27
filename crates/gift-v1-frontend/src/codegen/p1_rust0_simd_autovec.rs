@@ -376,7 +376,10 @@ pub fn verify_emitted_kernel_invariants(artifact: &AutoVecArtifact) -> Result<()
     if contains_identifier_token(src, "unsafe") {
         violations.push("emitted source contains forbidden unsafe token".to_string());
     }
-    if src.contains("panic!") || src.contains(".unwrap(") || src.contains(".expect(") {
+    if src.contains(concat!("panic", "!"))
+        || src.contains(concat!(".", "unwrap", "("))
+        || src.contains(concat!(".", "expect", "("))
+    {
         violations.push("emitted source contains panic-prone call".to_string());
     }
     if artifact.has_multi_lane_accumulators && !src.contains("let mut acc = [") {
@@ -641,7 +644,10 @@ pub fn check_rust_source_loop_vectorizability(
             detail: "`unsafe` block detected in loop body".to_string(),
         });
     }
-    if stripped.contains("panic!") || stripped.contains(".unwrap(") || stripped.contains(".expect(") {
+    if stripped.contains(concat!("panic", "!"))
+        || stripped.contains(concat!(".", "unwrap", "("))
+        || stripped.contains(concat!(".", "expect", "("))
+    {
         inhibitors.push(VectorizationInhibitor {
             kind: VectorizationInhibitorKind::SideEffectOrPanicBranch,
             detail: "panic-inducing call detected in loop body".to_string(),

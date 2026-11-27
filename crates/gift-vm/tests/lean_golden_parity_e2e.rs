@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// @spec(SPEC-M4)
+//! @spec(SPEC-M4)
 #![forbid(unsafe_code)]
 
 use gift_vm::{Gfvm1Module, Instr, VmOutcome, decode_gfvm1, encode_gfvm1, vm_run};

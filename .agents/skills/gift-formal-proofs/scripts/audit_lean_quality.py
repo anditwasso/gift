@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Static Lean 4.36.0 proof quality & 7-domain DAG auditor for Gift.
 
 Scans all .lean files under proofs/lean4/ for:

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //~ PASS
 fn sum_small() -> Int {
     bind acc = 0

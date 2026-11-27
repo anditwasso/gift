@@ -2,10 +2,12 @@
 """Static Rust TCB & hygiene auditor for Gift's 11-crate workspace.
 
 Scans production Rust source files under crates/*/src/ (excluding #[cfg(test)]
-blocks and *_tests.rs test modules) for:
-  1. unsafe_code usage & missing #![forbid(unsafe_code)] in crate roots
+blocks, #[cfg(test)]-gated submodules, and *_tests.rs test modules) for:
+  1. Ungated unsafe_code usage & missing #![forbid(unsafe_code)] in crate roots
+     (positive wasm32-gated unsafe blocks such as wasm_abi.rs are separated into
+     `wasm32_gated_unsafe` rather than counted as native violations)
   2. Panicking / incomplete constructs: .unwrap(), .expect(, panic!(, todo!(, unimplemented!(
-  3. #[allow(...)] suppressions
+  3. Non-test #[allow(...)] suppressions
   4. Nondeterministic collections: HashMap / HashSet
   5. Non-cryptographic FNV-1a64 constants or helpers
   6. Duplicate public struct/enum definitions across production modules
@@ -34,6 +36,12 @@ RE_PUB_TYPE = re.compile(r"^\s*pub\s+(?:struct|enum)\s+([A-Z][A-Za-z0-9_]*)\b")
 RE_MOD_DECL = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*;")
 RE_PATH_ATTR = re.compile(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]')
 RE_INCLUDE_MACRO = re.compile(r'\binclude!\s*\(\s*"([^"]+)"\s*\)')
+RE_CHAR_LITERAL = re.compile(r"^'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]{1,6}\}|.)|[^'\\])'")
+RE_CFG_TEST_PREFIX = re.compile(r"^#\[\s*cfg\s*\(\s*(?:test|all\s*\(\s*test\b[^)]*\))\s*\)\s*\]")
+RE_CFG_ATTR_PREFIX = re.compile(r"^#\[\s*cfg\s*\((.+)\)\s*\]")
+RE_FORBID_UNSAFE = re.compile(
+    r'#!\s*\[\s*(?:forbid\s*\(\s*unsafe_code\s*\)|cfg_attr\s*\(\s*not\s*\(\s*target_arch\s*=\s*"wasm32"\s*\)\s*,\s*forbid\s*\(\s*unsafe_code\s*\)\s*\))\s*\]'
+)
 
 
 def find_repo_root(start: pathlib.Path) -> pathlib.Path:
@@ -57,17 +65,27 @@ def is_test_only_file(path: pathlib.Path) -> bool:
     return False
 
 
-def strip_rust_comments_and_strings(text: str) -> list[tuple[int, str, str]]:
-    """Strip /* */ comments, // comments, normal strings, and raw strings (r#\"...\"#),
-    returning (1-based lineno, raw_line, code_only_line) for each line."""
+def _lex_rust_lines(text: str) -> list[tuple[int, str, str, str]]:
+    """Lex Rust source line-by-line, stripping comments and string/char literals accurately.
+
+    Handles:
+      - Nested /* ... */ block comments and // line comments
+      - Character literals ('a', '"', '\\'', '\\x7f', '\\u{1234}') & byte char literals (b'"')
+        without confusing them with Rust lifetimes ('a, 'static, '_)
+      - Normal strings ("..."), byte strings (b"..."), C-strings (c"...")
+      - Raw strings (r"...", r#"..."#, br#"..."#, cr#"..."#) including multiline spans
+
+    Returns (1-based lineno, raw_line, no_comment_line, code_only_line).
+    """
     raw_lines = text.splitlines()
-    code_lines: list[str] = []
+    results: list[tuple[int, str, str, str]] = []
     block_depth = 0
     in_str = False
-    raw_hashes: int | None = None  # None when not inside a raw string
+    raw_hashes: int | None = None
 
-    for line in raw_lines:
-        out: list[str] = []
+    for idx, line in enumerate(raw_lines):
+        no_comment: list[str] = []
+        code_out: list[str] = []
         i = 0
         n = len(line)
         while i < n:
@@ -81,22 +99,29 @@ def strip_rust_comments_and_strings(text: str) -> list[tuple[int, str, str]]:
                 else:
                     i += 1
                 continue
+
             if raw_hashes is not None:
                 if line[i] == '"':
                     end_seq = "#" * raw_hashes
                     if line[i + 1 : i + 1 + raw_hashes] == end_seq:
+                        no_comment.append(line[i : i + 1 + raw_hashes])
                         i += 1 + raw_hashes
                         raw_hashes = None
                         continue
+                no_comment.append(line[i])
                 i += 1
                 continue
+
             if in_str:
                 if line[i] == "\\" and i + 1 < n:
+                    no_comment.append(line[i : i + 2])
                     i += 2
                 elif line[i] == '"':
+                    no_comment.append('"')
                     in_str = False
                     i += 1
                 else:
+                    no_comment.append(line[i])
                     i += 1
                 continue
 
@@ -106,64 +131,228 @@ def strip_rust_comments_and_strings(text: str) -> list[tuple[int, str, str]]:
                 block_depth += 1
                 i += 2
                 continue
-            # Raw string start: r"...", r#"..."#, br#"..."#
-            if (line[i] == "r" or (line[i : i + 2] == "br")) and (i == 0 or not (line[i - 1].isalnum() or line[i - 1] == "_")):
-                j = i + (2 if line[i : i + 2] == "br" else 1)
-                hashes = 0
-                while j < n and line[j] == "#":
-                    hashes += 1
-                    j += 1
-                if j < n and line[j] == '"':
-                    raw_hashes = hashes
-                    out.append('""')
-                    i = j + 1
+
+            prev_is_ident = i > 0 and (line[i - 1].isalnum() or line[i - 1] == "_")
+
+            # Byte character literal: b'...' (e.g. b'"', b'\'')
+            if not prev_is_ident and line[i] == "b" and i + 1 < n and line[i + 1] == "'":
+                cm = RE_CHAR_LITERAL.match(line[i + 1 :])
+                if cm:
+                    tok_end = i + 1 + cm.end()
+                    no_comment.append(line[i:tok_end])
+                    code_out.append("b' '")
+                    i = tok_end
                     continue
+
+            # Character literal: '...' (distinct from lifetimes like 'a or 'static)
+            if line[i] == "'":
+                cm = RE_CHAR_LITERAL.match(line[i:])
+                if cm:
+                    tok_end = i + cm.end()
+                    no_comment.append(line[i:tok_end])
+                    code_out.append("' '")
+                    i = tok_end
+                    continue
+
+            # Prefixed strings: r"...", r#"..."#, br#"..."#, cr#"..."#, b"...", c"..."
+            if not prev_is_ident:
+                if line[i : i + 2] in ("br", "cr"):
+                    j = i + 2
+                    hashes = 0
+                    while j < n and line[j] == "#":
+                        hashes += 1
+                        j += 1
+                    if j < n and line[j] == '"':
+                        raw_hashes = hashes
+                        no_comment.append(line[i : j + 1])
+                        code_out.append('""')
+                        i = j + 1
+                        continue
+                elif line[i] == "r":
+                    j = i + 1
+                    hashes = 0
+                    while j < n and line[j] == "#":
+                        hashes += 1
+                        j += 1
+                    if j < n and line[j] == '"':
+                        raw_hashes = hashes
+                        no_comment.append(line[i : j + 1])
+                        code_out.append('""')
+                        i = j + 1
+                        continue
+                elif line[i] in ("b", "c") and i + 1 < n and line[i + 1] == '"':
+                    in_str = True
+                    no_comment.append(line[i : i + 2])
+                    code_out.append('""')
+                    i += 2
+                    continue
+
             if line[i] == '"':
                 in_str = True
-                out.append('""')
+                no_comment.append('"')
+                code_out.append('""')
                 i += 1
                 continue
-            out.append(line[i])
+
+            no_comment.append(line[i])
+            code_out.append(line[i])
             i += 1
-        code_lines.append("".join(out))
-    return [(idx + 1, raw_lines[idx], code_lines[idx]) for idx in range(len(raw_lines))]
+
+        results.append((idx + 1, line, "".join(no_comment), "".join(code_out)))
+    return results
+
+
+def strip_rust_comments_and_strings(text: str) -> list[tuple[int, str, str]]:
+    """Strip comments and string/char literals, returning (1-based lineno, raw_line, code_only_line)."""
+    return [(lineno, raw, code) for lineno, raw, _nc, code in _lex_rust_lines(text)]
+
+
+def is_positive_wasm32_cfg(no_comment_stripped: str) -> bool:
+    """Return True only for positive wasm32 target gates, never for `not(...wasm32...)` or `any(...)`."""
+    m = RE_CFG_ATTR_PREFIX.match(no_comment_stripped)
+    if not m:
+        return False
+    expr = m.group(1).strip()
+    if re.fullmatch(r'target_arch\s*=\s*"wasm32"', expr):
+        return True
+    if expr.startswith("all(") and expr.endswith(")"):
+        inner = expr[4:-1]
+        if re.search(r'not\s*\([^)]*target_arch\s*=\s*"wasm32"', inner):
+            return False
+        if re.search(r'target_arch\s*=\s*"wasm32"', inner):
+            return True
+    return False
+
+
+def _advance_gated_scope(code_fragment: str, awaiting_block: bool, brace_depth: int) -> tuple[bool, bool, int]:
+    """Update (still_in_scope, awaiting_block, brace_depth) for a cfg-gated item/block."""
+    stripped = code_fragment.strip()
+    opens = code_fragment.count("{")
+    closes = code_fragment.count("}")
+    if awaiting_block:
+        if opens > 0:
+            brace_depth += opens - closes
+            awaiting_block = False
+            if brace_depth <= 0:
+                return False, False, 0
+        elif stripped.endswith(";") and not stripped.startswith("#["):
+            return False, False, 0
+        return True, awaiting_block, brace_depth
+
+    brace_depth += opens - closes
+    if brace_depth <= 0:
+        return False, False, 0
+    return True, False, brace_depth
+
+
+def extract_prod_lines_with_gate(text: str) -> list[tuple[int, str, str, bool]]:
+    """Return (lineno, raw_line, code_line, is_wasm32_gated) excluding #[cfg(test)] items/blocks."""
+    entries = _lex_rust_lines(text)
+    prod: list[tuple[int, str, str, bool]] = []
+
+    skip_cfg_test = False
+    test_awaiting_block = False
+    test_brace_depth = 0
+
+    in_wasm32_gate = False
+    wasm32_awaiting_block = False
+    wasm32_brace_depth = 0
+
+    for lineno, raw, no_comment, code in entries:
+        code_stripped = code.strip()
+        nc_stripped = no_comment.strip()
+
+        if not skip_cfg_test:
+            tm = RE_CFG_TEST_PREFIX.match(code_stripped)
+            if tm:
+                skip_cfg_test = True
+                test_awaiting_block = True
+                test_brace_depth = 0
+                rest = code_stripped[tm.end() :]
+                if rest.strip():
+                    skip_cfg_test, test_awaiting_block, test_brace_depth = _advance_gated_scope(
+                        rest, test_awaiting_block, test_brace_depth
+                    )
+                continue
+
+        if skip_cfg_test:
+            skip_cfg_test, test_awaiting_block, test_brace_depth = _advance_gated_scope(
+                code, test_awaiting_block, test_brace_depth
+            )
+            continue
+
+        line_wasm32_gated = in_wasm32_gate
+        if not in_wasm32_gate and is_positive_wasm32_cfg(nc_stripped):
+            in_wasm32_gate = True
+            wasm32_awaiting_block = True
+            wasm32_brace_depth = 0
+            line_wasm32_gated = True
+            cm = RE_CFG_ATTR_PREFIX.match(nc_stripped)
+            rest_code = code_stripped[len(cm.group(0)) :] if cm else ""
+            if rest_code.strip():
+                in_wasm32_gate, wasm32_awaiting_block, wasm32_brace_depth = _advance_gated_scope(
+                    rest_code, wasm32_awaiting_block, wasm32_brace_depth
+                )
+        elif in_wasm32_gate:
+            in_wasm32_gate, wasm32_awaiting_block, wasm32_brace_depth = _advance_gated_scope(
+                code, wasm32_awaiting_block, wasm32_brace_depth
+            )
+
+        prod.append((lineno, raw, code, line_wasm32_gated))
+    return prod
 
 
 def extract_prod_lines(text: str) -> list[tuple[int, str, str]]:
     """Return (lineno, raw_line, code_line) excluding #[cfg(test)] items/blocks."""
-    entries = strip_rust_comments_and_strings(text)
-    prod: list[tuple[int, str, str]] = []
-    skip_cfg_test = False
-    brace_depth = 0
-    awaiting_block = False
+    return [(lineno, raw, code) for lineno, raw, code, _w in extract_prod_lines_with_gate(text)]
 
-    for lineno, raw, code in entries:
-        stripped = code.strip()
-        if not skip_cfg_test and re.match(r"^#\[\s*cfg\s*\(\s*test\s*\)\s*\]", stripped):
-            skip_cfg_test = True
-            awaiting_block = True
-            brace_depth = 0
-            continue
 
-        if skip_cfg_test:
-            opens = code.count("{")
-            closes = code.count("}")
-            if awaiting_block:
-                if opens > 0:
-                    brace_depth += opens - closes
-                    awaiting_block = False
-                    if brace_depth <= 0:
-                        skip_cfg_test = False
-                elif stripped.endswith(";") and not stripped.startswith("#["):
-                    skip_cfg_test = False
-            else:
-                brace_depth += opens - closes
-                if brace_depth <= 0:
-                    skip_cfg_test = False
-            continue
+def collect_cfg_test_subfiles(crate_dir: pathlib.Path) -> set[pathlib.Path]:
+    """Identify external .rs files declared strictly under #[cfg(test)]."""
+    src_dir = crate_dir / "src"
+    if not src_dir.is_dir():
+        return set()
 
-        prod.append((lineno, raw, code))
-    return prod
+    test_files: set[pathlib.Path] = set()
+    for rs_file in sorted(src_dir.rglob("*.rs")):
+        text = rs_file.read_text(encoding="utf-8", errors="replace")
+        parent = rs_file.parent
+        sub_base = parent if rs_file.name in ("lib.rs", "main.rs", "mod.rs") else (parent / rs_file.stem)
+
+        pending_cfg_test = False
+        pending_path: str | None = None
+        for _lineno, _raw, no_comment, code in _lex_rust_lines(text):
+            c_strip = code.strip()
+            nc_strip = no_comment.strip()
+            if not c_strip:
+                continue
+            if RE_CFG_TEST_PREFIX.match(c_strip):
+                pending_cfg_test = True
+                continue
+            pm = RE_PATH_ATTR.search(nc_strip)
+            if pm:
+                pending_path = pm.group(1)
+                continue
+            mm = RE_MOD_DECL.match(c_strip)
+            if mm:
+                if pending_cfg_test:
+                    mod_name = mm.group(1)
+                    if pending_path:
+                        for base in (parent, sub_base):
+                            cand = (base / pending_path).resolve()
+                            if cand.is_file():
+                                test_files.add(cand)
+                    else:
+                        for base in (sub_base, parent):
+                            for cand in (base / f"{mod_name}.rs", base / mod_name / "mod.rs"):
+                                if cand.is_file():
+                                    test_files.add(cand.resolve())
+                pending_cfg_test = False
+                pending_path = None
+            elif not c_strip.startswith("#["):
+                pending_cfg_test = False
+                pending_path = None
+    return test_files
 
 
 def find_orphan_modules(crate_dir: pathlib.Path) -> list[str]:
@@ -184,18 +373,18 @@ def find_orphan_modules(crate_dir: pathlib.Path) -> list[str]:
         sub_base = parent if rs_file.name in ("lib.rs", "main.rs", "mod.rs") else (parent / rs_file.stem)
 
         pending_path: str | None = None
-        for line in text.splitlines():
-            for inc in RE_INCLUDE_MACRO.finditer(line):
+        for _lineno, _raw, no_comment, code in _lex_rust_lines(text):
+            for inc in RE_INCLUDE_MACRO.finditer(no_comment):
                 inc_rel = inc.group(1)
                 for base in (parent, sub_base, src_dir):
                     cand = (base / inc_rel).resolve()
                     if cand.is_file():
                         declared_targets.add(cand)
-            pm = RE_PATH_ATTR.search(line)
+            pm = RE_PATH_ATTR.search(no_comment)
             if pm:
                 pending_path = pm.group(1)
                 continue
-            mm = RE_MOD_DECL.match(line)
+            mm = RE_MOD_DECL.match(code)
             if mm:
                 mod_name = mm.group(1)
                 if pending_path:
@@ -209,7 +398,7 @@ def find_orphan_modules(crate_dir: pathlib.Path) -> list[str]:
                         for cand in (base / f"{mod_name}.rs", base / mod_name / "mod.rs"):
                             if cand.is_file():
                                 declared_targets.add(cand.resolve())
-            elif line.strip() and not line.strip().startswith("#[") and not line.strip().startswith("//"):
+            elif code.strip() and not code.strip().startswith("#["):
                 pending_path = None
 
     return [str(f) for f in all_rs if f.resolve() not in declared_targets]
@@ -225,6 +414,7 @@ def audit_crates(repo_root: pathlib.Path, crate_filter: list[str]) -> dict[str, 
     findings: dict[str, list[dict[str, Any]]] = {
         "missing_forbid_unsafe": [],
         "unsafe_code": [],
+        "wasm32_gated_unsafe": [],
         "panic_or_unwrap": [],
         "allow_attr": [],
         "nondeterministic_collections": [],
@@ -245,7 +435,8 @@ def audit_crates(repo_root: pathlib.Path, crate_filter: list[str]) -> dict[str, 
             rp = src_dir / root_name
             if rp.is_file():
                 rtxt = rp.read_text(encoding="utf-8", errors="replace")
-                if "#![forbid(unsafe_code)]" not in rtxt:
+                has_forbid = any(RE_FORBID_UNSAFE.search(nc) for _ln, _raw, nc, _code in _lex_rust_lines(rtxt))
+                if not has_forbid:
                     findings["missing_forbid_unsafe"].append(
                         {"crate": cdir.name, "file": str(rp.relative_to(repo_root))}
                     )
@@ -254,17 +445,23 @@ def audit_crates(repo_root: pathlib.Path, crate_filter: list[str]) -> dict[str, 
             rel = str(pathlib.Path(orphan).relative_to(repo_root))
             findings["orphan_modules"].append({"crate": cdir.name, "file": rel})
 
+        cfg_test_subfiles = collect_cfg_test_subfiles(cdir)
+
         for rs_file in sorted(src_dir.rglob("*.rs")):
-            if is_test_only_file(rs_file):
+            if is_test_only_file(rs_file) or rs_file.resolve() in cfg_test_subfiles:
                 continue
             files_scanned += 1
             rel = str(rs_file.relative_to(repo_root))
             text = rs_file.read_text(encoding="utf-8", errors="replace")
-            for lineno, raw, code in extract_prod_lines(text):
+            for lineno, raw, code, is_wasm32_gated in extract_prod_lines_with_gate(text):
                 if not code.strip():
                     continue
                 if RE_UNSAFE.search(code):
-                    findings["unsafe_code"].append({"crate": cdir.name, "file": rel, "line": lineno, "snippet": raw.strip()[:120]})
+                    entry = {"crate": cdir.name, "file": rel, "line": lineno, "snippet": raw.strip()[:120]}
+                    if is_wasm32_gated:
+                        findings["wasm32_gated_unsafe"].append(entry)
+                    else:
+                        findings["unsafe_code"].append(entry)
                 if RE_PANIC_OPS.search(code):
                     findings["panic_or_unwrap"].append({"crate": cdir.name, "file": rel, "line": lineno, "snippet": raw.strip()[:120]})
                 if RE_ALLOW.search(code):

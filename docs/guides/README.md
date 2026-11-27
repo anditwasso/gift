@@ -45,7 +45,11 @@
 - [`CLOSED_LOOP_PLAYBOOK_EN.md`](./CLOSED_LOOP_PLAYBOOK_EN.md) — Native English end-to-end closed-loop playbook (`spec-trace` -> `evidence-gate` -> `build` -> `feedback-ingest` & rollback stop-loss)
 - [`MIGRATION_EN.md`](./MIGRATION_EN.md) — Native English polyglot repository migration guide (`lift-repo` -> `holes-triage` -> `compare-repo` -> `sync-upstream` & honest boundaries)
 
-## 5. 关联导航
+## 5. 版本发布说明（Release Notes，1 份）
+
+- [`RELEASE_NOTES_v0.1.0.md`](./RELEASE_NOTES_v0.1.0.md) — `v0.1.0` 公开开源正式发布说明（中英双语摘要、完整特性清单、安装与本地验证指南及诚实边界声明）
+
+## 6. 关联导航
 
 - 返回文档总枢纽：[`docs/README.md`](../README.md)
 - 系统与编译器架构索引：[`docs/architecture/README.md`](../architecture/README.md)

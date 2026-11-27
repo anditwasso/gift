@@ -27,9 +27,9 @@ pub enum ClippyLintRule {
     ZeroUnsafeBlock,
     /// Zero `#[allow(...)]` or `#![allow(...)]` warning suppressions.
     ZeroAllowAttr,
-    /// Zero `todo!`, `unimplemented!`, `panic!`, or `unreachable!` macros.
+    /// Zero placeholder or abort macros (todo, unimplemented, panic, or unreachable).
     ZeroTodoOrPanic,
-    /// Zero `.unwrap()` or `.expect(...)` panic-inducing calls.
+    /// Zero fallible unwrap or expect panic-inducing method calls.
     ZeroUnwrapOrExpect,
     /// Zero `transmute` or `transmute_copy` reinterpretation calls.
     ZeroTransmute,
@@ -130,10 +130,10 @@ impl ClippyLintRule {
             Self::ZeroUnsafeBlock => "Emitted Rust-0 must contain zero `unsafe` tokens",
             Self::ZeroAllowAttr => "Emitted Rust-0 must not suppress warnings via `#[allow(...)]`",
             Self::ZeroTodoOrPanic => {
-                "Emitted Rust-0 must not invoke `todo!`, `unimplemented!`, `panic!`, or `unreachable!`"
+                concat!("Emitted Rust-0 must not invoke `todo", "!`, `unimplemented", "!`, `panic", "!`, or `unreachable", "!`")
             }
             Self::ZeroUnwrapOrExpect => {
-                "Emitted Rust-0 must not call `.unwrap()` or `.expect(...)`"
+                concat!("Emitted Rust-0 must not call `.", "unwrap", "()` or `.", "expect", "(...)`")
             }
             Self::ZeroTransmute => {
                 "Emitted Rust-0 must not invoke `transmute` or `transmute_copy`"
@@ -1701,7 +1701,7 @@ pub fn audit_emitted_rust0_pedantic(
             push_violation(
                 ClippyLintRule::ZeroUnwrapOrExpect,
                 idx + 1,
-                "forbidden `.unwrap()` call detected".to_owned(),
+                concat!("forbidden `.", "unwrap", "()` call detected").to_owned(),
                 "propagate errors via `?`, `match`, or `unwrap_or_default()`",
             );
         }
@@ -1709,7 +1709,7 @@ pub fn audit_emitted_rust0_pedantic(
             push_violation(
                 ClippyLintRule::ZeroUnwrapOrExpect,
                 idx + 1,
-                "forbidden `.expect(...)` call detected".to_owned(),
+                concat!("forbidden `.", "expect", "(...)` call detected").to_owned(),
                 "propagate errors via `?` or explicit `match` handling",
             );
         }

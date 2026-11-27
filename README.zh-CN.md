@@ -92,11 +92,24 @@ impl FlightWatchdog {
 
 默认产物满足 `#![forbid(unsafe_code)]`、零堆分配、零 `.unwrap()`、`#[repr(C, align(64))]` 缓存行对齐及 Wall 2 证明擦除无分支算术。Gift 覆盖多类系统工程场景，代表性 P-1 源码包括：分布式 Raft 共识核心（[`examples/systems/raft_consensus_core.gift`](./examples/systems/raft_consensus_core.gift)）、零拷贝 HTTP 帧解析器（[`examples/systems/http_frame_parser.gift`](./examples/systems/http_frame_parser.gift)）、无人机 PID 飞控（[`examples/systems/drone_pid_flight_controller.gift`](./examples/systems/drone_pid_flight_controller.gift)）与 LSM 存储页分配器（[`examples/systems/lsm_page_allocator.gift`](./examples/systems/lsm_page_allocator.gift)）（完整目录见 [`examples/README.md`](./examples/README.md)，多场景 Rust-0 对照见 [`FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md`](./docs/guides/FLAGSHIP_GIFT_TO_RUST0_SHOWCASE.md)）。
 
-## 读者入口直达
+## 四阶段闭环工程工作流
+
+```text
+Stage 1: 意图约束 (spec-trace) ──▶ Stage 2: 确定性保证 (evidence-gate)
+   ▲                                                               │
+   │ 回到 Stage 1                                                  ▼
+Stage 4: 反馈回写约束 (feedback-ingest) ◀── Stage 3: 分区实现 (build)
+```
+
+- **Stage 1 → 2（`spec-trace` → `evidence-gate`）**：将 `@req(...)` 意图与 `always`/`keep`/`never` 不变量映射至 Wall 2（`gift-verifier`）与 DST 证据门禁（`Draft ⊑ Guarded ⊑ Dst ⊑ Proven`）。
+- **Stage 3 → 4 → 1（`build` → `feedback-ingest`）**：分区发射 Zone A/B 证明擦除 Rust-0 与 Zone C `port` 适配器，并将运行期回放（`GFTREC01`）、影子比对与回滚证据回写为 Stage 1 约束补丁与回归测试（见 [`CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md`](./docs/spec/CLOSED_LOOP_ENGINEERING_WORKFLOW_SPEC.md) · [`CLOSED_LOOP_PLAYBOOK_EN.md`](./docs/guides/CLOSED_LOOP_PLAYBOOK_EN.md)）。
+
+## 读者入口与原生英文指南
 
 | 读者角色 | 推荐入口 | 适用目标 |
 | :--- | :--- | :--- |
-| **开发者与编程语言研究者** | [`ARCHITECTURE.md`](./ARCHITECTURE.md) · [`QUICKSTART_HUMAN_5MIN.md`](./docs/guides/QUICKSTART_HUMAN_5MIN.md) · [`ROSETTA_STONE_MIGRATION_GUIDE.md`](./docs/guides/ROSETTA_STONE_MIGRATION_GUIDE.md) | 审阅 6 阶段单主干编译器架构、5 分钟跑通首个 P-1 程序，并对照 Rust、Go、TypeScript 与 Java 渐进迁移。 |
+| **开发者与编程语言研究者** | [`QUICKSTART_EN.md`](./docs/guides/QUICKSTART_EN.md) · [`OVERVIEW_EN.md`](./docs/spec/OVERVIEW_EN.md) · [`ARCHITECTURE.md`](./ARCHITECTURE.md) | 5 分钟跑通首个 P-1 程序、速览英文规范总览并审阅 6 阶段单主干编译器架构。 |
+| **闭环工程与存量迁移团队** | [`CLOSED_LOOP_PLAYBOOK_EN.md`](./docs/guides/CLOSED_LOOP_PLAYBOOK_EN.md) · [`MIGRATION_EN.md`](./docs/guides/MIGRATION_EN.md) · [`ROSETTA_STONE_MIGRATION_GUIDE.md`](./docs/guides/ROSETTA_STONE_MIGRATION_GUIDE.md) | 实操四阶段闭环演练，并通过 `lift-repo` → `sync-upstream` 渐进迁移 Rust/Go/TS/Python/C 仓库。 |
 | **形式化方法与 Lean 4 审计者** | [`proofs/README.md`](./proofs/README.md) · [`proofs/THEOREM_INDEX.md`](./proofs/THEOREM_INDEX.md) · [`00_CONSTITUTION_AND_NUMBERS.md`](./docs/spec/00_CONSTITUTION_AND_NUMBERS.md) | 核查 7 域无环 Lean 4.36.0 证明 DAG、公理白名单审计与冻结数值不变量。 |
 | **AI 编码代理** | [`llms.txt`](./llms.txt) · [`AI_AGENT_ZERO_SHOT_COOKBOOK.md`](./docs/guides/AI_AGENT_ZERO_SHOT_COOKBOOK.md) · `giftc ai-skeleton` | 单次加载紧凑 P-1 语法契约，生成骨架代码并结合 `giftc check --json` 完成确定性修复。 |
 
@@ -113,31 +126,18 @@ impl FlightWatchdog {
 | **50 维完备性与 Rust-0 精炼** | Gate 7 + Gate 8 共 50 维正交完备性（`+0` 新增关键字）；9 通道 Rust-0 精炼与 5 大优化算法（E-Graph 等价饱和、SSA 借用消元、区间边界外提、缓存行划分、Pettis-Hansen 分支排布） | [`COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md`](./docs/architecture/COMPLETE_LANGUAGE_OPTIMALITY_MATRIX.md) · [`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./docs/architecture/RUST0_MASTERPIECE_CODEGEN_STANDARD.md) |
 | **自动化静态门禁** | **8** 项零外部依赖 Python 3.11+ CI 阻断门禁（SSOT、LL(1)、16 格 Pareto、24 份独立示例 / 全量 P-1 语料、仓库卫生、Rust-0 质量、Gate 7 与 Gate 8） | [`LOCAL_VERIFICATION_CHECKLIST.md`](./docs/governance/LOCAL_VERIFICATION_CHECKLIST.md) |
 
-## 安装（`v0.1.0`）
+## 安装与本地验证（`v0.1.0`）
 
-在具备 Rust 2024 工具链（`rust-version = "1.85"`，见 [`rust-toolchain.toml`](./rust-toolchain.toml)）的环境中，可通过以下任一方式安装 `giftc` 命令行工具：
+在具备 Rust 2024 工具链（`rust-version = "1.85"`，见 [`rust-toolchain.toml`](./rust-toolchain.toml)）的环境中，安装 `giftc` 并运行校验：
 
 ```bash
-# 方式 1：使用仓库安装脚本（安装 giftc 并校验环境）
+# 1. 安装 giftc（使用仓库安装脚本或通过 Cargo 从源码安装，等价于 just install）
 ./scripts/install.sh
-# 方式 2：通过 Cargo 从源码安装（等价于 just install）
 cargo install --path crates/gift-cli
-```
 
-## 本地验证
-
-```bash
-# 1. 零外部依赖静态门禁（8 项全量校验，无需安装 Rust 或 Lean 工具链；等价于 just gates）
-python3 scripts/gen_ssot_projections.py
-python3 scripts/check_ll1_grammar.py
-python3 scripts/check_pareto_16cell.py
-python3 scripts/check_examples_p1.py
-python3 scripts/check_ssot.py
-python3 scripts/check_rust0_codegen_quality.py
-python3 scripts/check_language_completeness_matrix.py
-python3 scripts/check_50dim_completeness_matrix.py
-
-# 2. 全量本地验证（静态门禁 + 11-Crate Rust 测试与 Clippy + Wasm 体积门禁 + Lean 4 公理审计）
+# 2. 零外部依赖静态门禁（8 项全量校验，无需 Rust/Lean；等价于 just gates）
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/preflight.py --all
+# 3. 全量本地验证（静态门禁 + 11-Crate Rust 测试与 Clippy + Wasm 体积 + Lean 4 公理审计）
 just verify
 ```
 
@@ -151,5 +151,6 @@ just verify
 
 ## 文档索引与社区治理
 
+- **原生英文指南索引**：[`QUICKSTART_EN.md`](./docs/guides/QUICKSTART_EN.md)（5 分钟快速上手）· [`OVERVIEW_EN.md`](./docs/spec/OVERVIEW_EN.md)（规范与架构总览）· [`CLOSED_LOOP_PLAYBOOK_EN.md`](./docs/guides/CLOSED_LOOP_PLAYBOOK_EN.md)（四阶段闭环实战）· [`MIGRATION_EN.md`](./docs/guides/MIGRATION_EN.md)（多语言仓库迁移），中文快速上手见 [`QUICKSTART_HUMAN_5MIN.md`](./docs/guides/QUICKSTART_HUMAN_5MIN.md)。
 - **完整文档导航**：全仓 Diátaxis 目录见 [`docs/README.md`](./docs/README.md)，架构总览见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)，命令行参考见 [`docs/reference/CLI_REFERENCE.md`](./docs/reference/CLI_REFERENCE.md)，工程合规矩阵见 [`docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md`](./docs/governance/WORLD_STANDARDS_COMPLIANCE_MATRIX.md)。
 - **治理、维护者、稳定性与安全**：项目治理、维护者分工、稳定性策略与贡献规范见 [`docs/GOVERNANCE.md`](./docs/GOVERNANCE.md)、[`MAINTAINERS.md`](./MAINTAINERS.md)、[`STABILITY.md`](./STABILITY.md)、[`CONTRIBUTING.md`](./CONTRIBUTING.md) 与 [`AGENTS.md`](./AGENTS.md)；安全披露与社区行为准则见 [`.github/SECURITY.md`](./.github/SECURITY.md) 与 [`.github/CODE_OF_CONDUCT.md`](./.github/CODE_OF_CONDUCT.md)。

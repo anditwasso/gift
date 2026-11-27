@@ -301,10 +301,13 @@ fn main() {{\n\
     assert_eq!(scratch.last_event_tag, {expected_last_tag}_u32);\n\
     assert_eq!(final_state.buyer, {expected_buyer}_i128);\n\
     assert_eq!(final_state.escrow, {expected_escrow}_i128);\n\
-    let final_total: i128 = final_state\n\
-        .buyer\n\
-        .checked_add(final_state.escrow)\n\
-        .expect(\"conserved total overflow\");\n\
+    let final_total: i128 = match final_state.buyer.checked_add(final_state.escrow) {{\n\
+        Some(total) => total,\n\
+        None => {{\n\
+            eprintln!(\"conserved total overflow\");\n\
+            std::process::exit(1);\n\
+        }}\n\
+    }};\n\
     assert_eq!(final_total, initial_buyer);\n\
     println!(\"ITERATIONS={{}}\", scratch.transitions);\n\
     println!(\"ELAPSED_MICROS={{}}\", elapsed_micros);\n\

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // 负向诊断用例（M4 类型检查层）：构造记录或实体时遗漏必填字段
 // 规则依据：docs/spec/ref/diagnostics.json（E-TYP-MISSING-FIELD）
 

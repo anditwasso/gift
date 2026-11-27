@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// @spec(SPEC-M5)
+//! @spec(SPEC-M5)
 #![no_main]
 // NOTE: `#![forbid(unsafe_code)]` is intentionally omitted here because
 // `libfuzzer_sys::fuzz_target!` expands to an `extern "C"` C-ABI symbol
