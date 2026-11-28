@@ -35,7 +35,7 @@ pub fn lower_program(program: &CstProgram) -> HirModule {
         module.diagnostics.push(LowerDiagnostic {
             code: "E-TYP-UNKNOWN-TYPE",
             message: format!(
-                "类型 `{name}` 未声明：v2.4 的类型宇宙只含内建原语（Unit/Never/Bool/Int/Float/Str/Duration/List/Set/Map）与本文件 `unit` 声明"
+                "undeclared type `{name}`: the v2.4 type universe only includes built-in primitives (Unit/Never/Bool/Int/Float/Str/Duration/Decimal/TotalF64/List/Set/Map) and local `unit` declarations"
             ),
             span: Span::new(0, 0, 0, 0),
         });
@@ -831,7 +831,7 @@ impl DirectLowerer {
                 if is_empty_collection_literal && resolved_ty.has_unknown() {
                     self.diagnostics.push(LowerDiagnostic {
                         code: "E-LOW-AMBIGUOUS-EMPTY-COLLECTION",
-                        message: "空集合字面量 `[:]`/`Set([])`/`[]` 缺少类型证据且无使用处可推断：请给它一个使用处（实参、字段初值、返回值），或删除这个无用绑定。v2.4 不要求局部类型标注，标注不是本诊断的解"
+                        message: "empty collection literal `[:]`/`Set([])`/`[]` lacks type evidence and has no inferring use site: pass it to a typed position (argument, field initializer, or return) or remove the unused binding"
                             .to_string(),
                         span: value.span(),
                     });
@@ -886,7 +886,7 @@ impl DirectLowerer {
                         self.diagnostics.push(LowerDiagnostic {
                             code: "E-TYP-GUARD-MUST-BE-NEVER",
                             message: format!(
-                                "`check ... else {{ ... }}` 的 else 分支必须发散为 `Never`，实际类型为 `{}`",
+                                "the `else` branch of `check ... else {{ ... }}` must diverge to `Never`, found `{}`",
                                 block.ty.to_rust0()
                             ),
                             span: *span,
@@ -999,7 +999,7 @@ impl DirectLowerer {
                     self.diagnostics.push(LowerDiagnostic {
                         code: "E-TYP-WHEN-MISSING-ELSE",
                         message: format!(
-                            "无 `else` 分支的 `when` 体必须为 `Unit` 类型，实际为 `{}`",
+                            "a `when` body without an `else` branch must have type `Unit`, found `{}`",
                             then_block.ty.to_rust0()
                         ),
                         span: w.span,
@@ -1050,7 +1050,7 @@ impl DirectLowerer {
         if open && !has_catch_all {
             self.diagnostics.push(LowerDiagnostic {
                 code: "E-TYP-NON-EXHAUSTIVE-MATCH",
-                message: "`match` 的被匹配值是 `Str`（开放类型），必须显式兜底：`_ => { .. }`"
+                message: "`match` scrutinee has open type `Str` and requires an explicit catch-all arm `_ => { .. }`"
                     .to_string(),
                 span: m.span,
             });

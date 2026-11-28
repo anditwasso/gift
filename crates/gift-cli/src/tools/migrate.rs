@@ -972,7 +972,7 @@ mod tests {
 
     #[test]
     fn migrates_all_four_v23_constructs_and_preserves_comments() {
-        let v23 = r#"// 保留顶层注释: 不应被改写 a?.b ledger.push(1)
+        let v23 = r#"// Preserve top-level comment: must not rewrite a?.b ledger.push(1)
 fn transfer(ledger: Dict<Str, Int>, user: Option<User>):
   let cfg = { "mode": "strict", "retry": 3 }
   let rec = { amount: 100 }
@@ -984,7 +984,7 @@ fn transfer(ledger: Dict<Str, Int>, user: Option<User>):
 "#;
 
         let (v24, stats) = migrate_source_v23_to_v24(v23);
-        assert!(v24.contains("// 保留顶层注释: 不应被改写 a?.b ledger.push(1)"));
+        assert!(v24.contains("// Preserve top-level comment: must not rewrite a?.b ledger.push(1)"));
         assert!(v24.contains("fn transfer(ledger: Map<Str, Int>, user: Option<User>) {"));
         assert!(v24.contains("Map { \"mode\" => \"strict\", \"retry\" => 3 }"));
         // Record literal remains unchanged.

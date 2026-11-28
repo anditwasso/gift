@@ -562,7 +562,7 @@ decide RiskPolicy {
 }
 "#;
     let out = lower_p1_source_to_stage1_hir("finance.p1_ledger", src)
-        .expect("合法 P-1 程序应通过 Stage 1 CST->HIR 降级桥接");
+        .expect("valid P-1 program should pass Stage 1 CST->HIR lowering bridge");
     assert_eq!(out.module_name, "finance.p1_ledger");
     assert_eq!(out.type_count, 2);
     assert_eq!(out.fn_count, 1);
@@ -577,36 +577,36 @@ decide RiskPolicy {
 fn test_p1_stage1_hir_rejects_semicolon_and_at_attr() {
     let with_semicolon = "fn bad() -> Int {\n    bind x = 1;\n    x\n}\n";
     let semi_errs = lower_p1_source_to_stage1_hir("bad.semi", with_semicolon)
-        .expect_err("P-1 Stage 1 必须拦截非法分号 `;`");
+        .expect_err("P-1 Stage 1 must reject forbidden semicolon `;`");
     assert!(
         semi_errs
             .iter()
             .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")),
-        "应包含分号违规诊断: {semi_errs:?}"
+        "expected semicolon violation diagnostic: {semi_errs:?}"
     );
 
     let with_at = "@pure\nfn bad_attr() -> Int {\n    1\n}\n";
     let at_errs = lower_p1_source_to_stage1_hir("bad.attr", with_at)
-        .expect_err("P-1 Stage 1 必须拦截非法 `@` 属性");
+        .expect_err("P-1 Stage 1 must reject forbidden `@` attribute");
     assert!(
         at_errs
             .iter()
             .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")),
-        "应包含 P-1 `@` 表层违规诊断: {at_errs:?}"
+        "expected P-1 `@` surface violation diagnostic: {at_errs:?}"
     );
     assert!(
         at_errs.iter().any(|e| e.starts_with("E-SYN-NO-AT-ATTR:")),
-        "应包含词法层 `@` 拦截诊断: {at_errs:?}"
+        "expected lexer-level `@` rejection diagnostic: {at_errs:?}"
     );
 
     let with_legacy = "pub fn legacy() -> Int {\n    1\n}\n";
     let legacy_errs = lower_p1_source_to_stage1_hir("bad.legacy", with_legacy)
-        .expect_err("P-1 Stage 1 必须拦截遗留顶层关键字");
+        .expect_err("P-1 Stage 1 must reject legacy top-level keywords");
     assert!(
         legacy_errs
             .iter()
             .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LEGACY-DECL:")),
-        "应包含遗留顶层关键字违规诊断: {legacy_errs:?}"
+        "expected legacy top-level keyword violation diagnostic: {legacy_errs:?}"
     );
 }
 
@@ -629,7 +629,7 @@ always non_negative {
 }
 "#;
     let out = lower_p1_source_to_stage1_hir("finance.p1_direct", src)
-        .expect("标准 P-1 源码应通过 Stage 1 CST->Program 强类型降级");
+        .expect("standard P-1 source should pass Stage 1 CST->Program typed lowering");
     assert_eq!(out.type_count, 2);
     assert_eq!(out.fn_count, 1);
     assert_eq!(out.unit_count, 1);
@@ -638,7 +638,7 @@ always non_negative {
     let prog = out
         .lowered_program
         .as_ref()
-        .expect("lowered_program 必须填充真实 Program IR");
+        .expect("lowered_program must be populated with real Program IR");
     assert_eq!(prog.records.len(), 2);
     assert_eq!(prog.enums.len(), 1);
     assert_eq!(prog.effects.len(), 1);
@@ -646,7 +646,7 @@ always non_negative {
     assert_eq!(prog.designs.len(), 1);
 
     let direct =
-        lower_p1_source_to_program(src).expect("lower_p1_source_to_program 应返回强类型 Program");
+        lower_p1_source_to_program(src).expect("lower_p1_source_to_program should return typed Program");
     assert_eq!(&direct, prog);
 
     let err = lower_p1_source_to_program(
@@ -656,7 +656,7 @@ always non_negative {
 }
 ",
     )
-    .expect_err("lower_p1_source_to_program 必须拦截非法分号");
+    .expect_err("lower_p1_source_to_program must reject forbidden semicolon");
     assert!(
         err.iter()
             .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")),

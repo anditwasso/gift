@@ -86,7 +86,7 @@ impl AtomicPublisher {
     ) -> OpsResult<SignedPublishManifest> {
         reject_symlink_target(&self.publish_root)?;
         fs::create_dir_all(&self.publish_root).map_err(|source| OpsError::Io {
-            context: format!("创建发布根目录 {}", self.publish_root.display()),
+            context: format!("create publish root directory {}", self.publish_root.display()),
             source,
         })?;
 
@@ -131,7 +131,7 @@ impl AtomicPublisher {
     pub fn verify_published_root(&self) -> OpsResult<SignedPublishManifest> {
         let manifest_path = self.publish_root.join(Self::MANIFEST_FILENAME);
         reject_symlink_target(&manifest_path)?;
-        let raw = read_bounded_bytes(&manifest_path, "读取发布清单")?;
+        let raw = read_bounded_bytes(&manifest_path, "read publish manifest")?;
         let signed: SignedPublishManifest = serde_json::from_slice(&raw)?;
 
         let expected_sig = sign_payload(&self.signing_key, &signed.payload)?;
@@ -160,7 +160,7 @@ impl AtomicPublisher {
             let rel = validate_relative_path(rel_str)?;
             reject_symlink_chain(&self.publish_root, &rel)?;
             let target_path = self.publish_root.join(rel);
-            let disk_bytes = read_bounded_bytes(&target_path, "读取待验签产物")?;
+            let disk_bytes = read_bounded_bytes(&target_path, "read artifact for verification")?;
             let actual_blake3 = blake3::hash(&disk_bytes).to_hex().to_string();
             if disk_bytes.len() as u64 != entry.size_bytes || actual_blake3 != entry.blake3 {
                 return Err(OpsError::ArtifactHashMismatch {
@@ -193,7 +193,7 @@ pub fn atomic_write_file(target_path: &Path, bytes: &[u8]) -> OpsResult<()> {
     reject_symlink_target(parent)?;
     reject_symlink_target(target_path)?;
     fs::create_dir_all(parent).map_err(|source| OpsError::Io {
-        context: format!("创建父目录 {}", parent.display()),
+        context: format!("create parent directory {}", parent.display()),
         source,
     })?;
 
@@ -208,17 +208,17 @@ pub fn atomic_write_file(target_path: &Path, bytes: &[u8]) -> OpsResult<()> {
             .create_new(true)
             .open(&tmp_path)
             .map_err(|source| OpsError::Io {
-                context: format!("创建同文件系统临时文件 {}", tmp_path.display()),
+                context: format!("create same-filesystem temp file {}", tmp_path.display()),
                 source,
             })?;
 
         tmp_file.write_all(bytes).map_err(|source| OpsError::Io {
-            context: format!("写入临时文件 {}", tmp_path.display()),
+            context: format!("write temp file {}", tmp_path.display()),
             source,
         })?;
 
         tmp_file.sync_all().map_err(|source| OpsError::Io {
-            context: format!("fsync 临时文件 {}", tmp_path.display()),
+            context: format!("fsync temp file {}", tmp_path.display()),
             source,
         })?;
 
@@ -234,7 +234,7 @@ pub fn atomic_write_file(target_path: &Path, bytes: &[u8]) -> OpsResult<()> {
         let _ = fs::remove_file(&tmp_path);
         return Err(OpsError::Io {
             context: format!(
-                "原子重命名 {} -> {}",
+                "atomic rename {} -> {}",
                 tmp_path.display(),
                 target_path.display()
             ),
@@ -277,13 +277,13 @@ fn validate_relative_path(raw: &str) -> OpsResult<PathBuf> {
 fn reject_symlink_target(path: &Path) -> OpsResult<()> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => Err(OpsError::PolicyViolation(format!(
-            "拒绝覆盖或穿透符号链接路径: {}",
+            "refused to overwrite or traverse symlink path: {}",
             path.display()
         ))),
         Ok(_) => Ok(()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(source) => Err(OpsError::Io {
-            context: format!("检查路径元数据 {}", path.display()),
+            context: format!("inspect path metadata {}", path.display()),
             source,
         }),
     }
@@ -312,7 +312,7 @@ fn read_bounded_bytes(path: &Path, context: &str) -> OpsResult<Vec<u8>> {
         })?;
     if bytes.len() > MAX_FILE_BYTES {
         return Err(OpsError::PolicyViolation(format!(
-            "文件 {} 超过最大读取上限 {} 字节",
+            "file {} exceeds maximum read limit of {} bytes",
             path.display(),
             MAX_FILE_BYTES
         )));
@@ -323,11 +323,11 @@ fn read_bounded_bytes(path: &Path, context: &str) -> OpsResult<Vec<u8>> {
 #[cfg(unix)]
 fn fsync_dir(dir: &Path) -> OpsResult<()> {
     let dir_file = File::open(dir).map_err(|source| OpsError::Io {
-        context: format!("打开父目录以执行 fsync {}", dir.display()),
+        context: format!("open parent directory for fsync {}", dir.display()),
         source,
     })?;
     dir_file.sync_all().map_err(|source| OpsError::Io {
-        context: format!("父目录 fsync {}", dir.display()),
+        context: format!("fsync parent directory {}", dir.display()),
         source,
     })
 }

@@ -38,7 +38,7 @@ fn crucible_sources() -> Vec<PathBuf> {
         .join("conformance")
         .join("crucible");
     let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .unwrap_or_else(|e| panic!("读取 {} 失败: {e}", dir.display()))
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", dir.display()))
         .filter_map(|entry| entry.ok().map(|e| e.path()))
         .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("gift"))
         .collect();
@@ -65,7 +65,7 @@ fn fresh_dir(tag: &str) -> PathBuf {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("创建临时目录");
+    std::fs::create_dir_all(&dir).expect("create temp directory");
     dir
 }
 
@@ -81,14 +81,14 @@ fn emit_or_diagnostics(module_name: &str, src: &str) -> Result<String, Vec<Strin
 #[ignore = "slow: spawns live rustc for every crucible program"]
 fn every_conformant_crucible_program_emits_compilable_rust() {
     if !rustc_available() {
-        println!("HONEST-SKIP: 本机无 rustc，无法验证 v2.4 后端产物可编译性");
+        println!("HONEST-SKIP: rustc unavailable on host; skipping v2.4 backend compilation check");
         return;
     }
 
     let sources = crucible_sources();
     assert!(
         !sources.is_empty(),
-        "自举 Crucible 目录为空，本门禁失去意义"
+        "self-hosting Crucible directory is empty; gate cannot validate anything"
     );
 
     let mut compiled = 0usize;
@@ -101,7 +101,7 @@ fn every_conformant_crucible_program_emits_compilable_rust() {
             .and_then(|s| s.to_str())
             .unwrap_or("<unnamed>")
             .to_string();
-        let src = std::fs::read_to_string(path).expect("读取示例源码");
+        let src = std::fs::read_to_string(path).expect("read example source");
         // The module name becomes a Rust identifier in the emitted crate, so it must not carry
         // the `.gift` suffix (the CLI sanitises it the same way before calling the pipeline).
         let module_name = format!(
@@ -119,14 +119,14 @@ fn every_conformant_crucible_program_emits_compilable_rust() {
         };
 
         let case_dir = work.join(&name);
-        std::fs::create_dir_all(&case_dir).expect("创建用例目录");
+        std::fs::create_dir_all(&case_dir).expect("create test case directory");
         let lib_rs = case_dir.join("lib.rs");
         let emit = if rust_src.trim_start().starts_with("#![forbid(unsafe_code)]") {
             rust_src.clone()
         } else {
             format!("#![forbid(unsafe_code)]\n\n{rust_src}")
         };
-        std::fs::write(&lib_rs, &emit).expect("写入发射源码");
+        std::fs::write(&lib_rs, &emit).expect("write emitted source");
 
         let out = Command::new("rustc")
             .arg("--edition")
@@ -139,11 +139,11 @@ fn every_conformant_crucible_program_emits_compilable_rust() {
             .arg(case_dir.join("out.rlib"))
             .arg(&lib_rs)
             .output()
-            .expect("调用 rustc");
+            .expect("invoke rustc");
 
         assert!(
             out.status.success(),
-            "`{name}` 的 v2.4 发射产物无法编译（rustc 退出码 {:?}）\n--- stderr ---\n{}\n--- 发射源码 ---\n{}",
+            "emitted v2.4 artifact for `{name}` failed to compile (rustc exit {:?})\n--- stderr ---\n{}\n--- emitted source ---\n{}",
             out.status.code(),
             String::from_utf8_lossy(&out.stderr),
             emit
@@ -156,7 +156,7 @@ fn every_conformant_crucible_program_emits_compilable_rust() {
     // At least Crucible #1 and #2 must compile under this gate; otherwise the gate would be vacuous.
     assert!(
         compiled >= 2,
-        "通过后端编译的 Crucible 程序不足 2 份（实际 {compiled}），跳过明细：{skipped:?}"
+        "fewer than 2 Crucible programs compiled (actual {compiled}); skipped: {skipped:?}"
     );
 }
 
@@ -170,7 +170,7 @@ fn forbidden_surfaces_never_reach_the_emitter() {
     for (tag, src) in cases {
         let err = emit_or_diagnostics(tag, src)
             .err()
-            .unwrap_or_else(|| panic!("`{tag}` 必须被前端拒绝，实际发射成功"));
-        assert!(!err.is_empty(), "`{tag}` 必须给出诊断");
+            .unwrap_or_else(|| panic!("`{tag}` must be rejected by frontend, but emitted successfully"));
+        assert!(!err.is_empty(), "`{tag}` must emit a diagnostic");
     }
 }

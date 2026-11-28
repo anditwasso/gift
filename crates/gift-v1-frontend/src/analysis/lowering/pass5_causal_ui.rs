@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M6)
-//! SPEC-M6 Lifeline 4 (#29): Pass-5 Causal UI & DBSP Z-Set 增量差分投影算子。
+//! SPEC-M6 Lifeline 4 (#29): Pass-5 Causal UI & DBSP Z-Set incremental differential projection operators.
 //!
 //!
-//!   `DbspZSet<T>`: 有限支撑 Z-Set（`BTreeMap<T, i64>`），保证零权重自动消去与确定性序。
+//!   `DbspZSet<T>`: finitely supported Z-Set (`BTreeMap<T, i64>`) guaranteeing zero-weight pruning and deterministic order.
 //!
-//!   算子集：`add`, `negate`, `sub`, `map`, `filter`, `flat_map`, `join_delta`, `distinct_delta`,
-//!   `DbspIntegrator` (∫), `DbspDifferentiator` (Δ)。
+//!   Operators: `add`, `negate`, `sub`, `map`, `filter`, `flat_map`, `join_delta`, `distinct_delta`,
+//!   `DbspIntegrator` (∫), `DbspDifferentiator` (Δ).
 //!
-//!   `Pass5CausalUiEngine`: 强制因果时钟与 `schema_fp` 一致性，输出 O(|Δ|) 的 `UiPatchBatch<V>`。
+//!   `Pass5CausalUiEngine`: enforces causal clock and `schema_fp` consistency, emitting O(|Δ|) `UiPatchBatch<V>`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-/// 因果批次纪元（防乱序渲染、防重复投递、防契约漂移）。
+/// Causal batch epoch (prevents out-of-order rendering, duplicate delivery, and schema drift).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CausalEpoch {
     pub logical_clock: u64,
@@ -32,8 +32,8 @@ pub enum CausalUiError {
     },
 }
 
-/// DBSP Z-Set：元素到有符号整数权重（i64）的有限支撑映射。
-/// 核心不变式：所有存储条目权重严格非零（`w != 0`）。
+/// DBSP Z-Set: finitely supported map from elements to signed integer weights (`i64`).
+/// Core invariant: every stored entry has strictly non-zero weight (`w != 0`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DbspZSet<T: Ord> {
     weights: BTreeMap<T, i64>,
@@ -66,7 +66,7 @@ impl<T: Ord> DbspZSet<T> {
         z
     }
 
-    /// 累加增量权重，归零时立即删除以维持有限支撑不变式。
+    /// Accumulates delta weight, immediately removing entries that reach zero to preserve finite support.
     pub fn insert_delta(&mut self, item: T, delta: i64) {
         if delta == 0 {
             return;
@@ -102,14 +102,14 @@ impl<T: Ord> DbspZSet<T> {
         self.weights.iter().map(|(k, &w)| (k, w))
     }
 
-    /// 检查是否退化为严格集合（所有权重均为 +1）。
+    /// Checks whether the Z-Set is a strict set (every weight equals +1).
     pub fn is_positive_set(&self) -> bool {
         self.weights.values().all(|&w| w == 1)
     }
 }
 
 impl<T: Ord + Clone> DbspZSet<T> {
-    /// 阿贝尔群加法：`self + rhs`
+    /// Abelian group addition: `self + rhs`
     pub fn add(&self, rhs: &Self) -> Self {
         let mut out = self.clone();
         for (k, w) in rhs.iter() {
@@ -118,7 +118,7 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-    /// 阿贝尔群加法逆元：`-self`
+    /// Abelian group negation: `-self`
     pub fn negate(&self) -> Self {
         let mut out = Self::empty();
         for (k, w) in self.iter() {
@@ -127,7 +127,7 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-    /// 阿贝尔群减法：`self - rhs`
+    /// Abelian group subtraction: `self - rhs`
     pub fn sub(&self, rhs: &Self) -> Self {
         let mut out = self.clone();
         for (k, w) in rhs.iter() {
@@ -136,7 +136,7 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-    /// 线性算子 `filter`：满足 `L(a + b) = L(a) + L(b)`
+    /// Linear operator `filter`: satisfies `L(a + b) = L(a) + L(b)`
     pub fn filter<P>(&self, mut pred: P) -> Self
     where
         P: FnMut(&T) -> bool,
@@ -150,7 +150,7 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-    /// 线性算子 `map`：满足 `L(a + b) = L(a) + L(b)`
+    /// Linear operator `map`: satisfies `L(a + b) = L(a) + L(b)`
     pub fn map<U, F>(&self, mut f: F) -> DbspZSet<U>
     where
         U: Ord,
@@ -163,7 +163,7 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-    /// 线性算子 `flat_map`
+    /// Linear operator `flat_map`
     pub fn flat_map<U, I, F>(&self, mut f: F) -> DbspZSet<U>
     where
         U: Ord,
@@ -179,7 +179,7 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-    /// 全量去重（将正权重归一化为 1，非正权重置 0）。
+    /// Full distinct (normalizes positive weights to 1 and non-positive weights to 0).
     pub fn distinct(&self) -> Self {
         let mut out = Self::empty();
         for (k, w) in self.iter() {
@@ -190,8 +190,8 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-    /// DBSP 增量去重算子 `Δ(distinct)`：
-    /// 仅遍历 `delta` 中的键，复杂度 O(|Δ| log |S|)，与全量重算 100% 等价。
+    /// DBSP incremental distinct operator `Δ(distinct)`:
+    /// Iterates only over keys in `delta` in O(|Δ| log |S|), 100% equivalent to full recomputation.
     pub fn distinct_delta(prev_integrated: &Self, delta: &Self) -> Self {
         let mut out = Self::empty();
         for (k, dw) in delta.iter() {
@@ -207,7 +207,7 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-    /// 全量等值连接 `self ⋈ rhs`（双线性算子，权重相乘）。
+    /// Full equi-join `self ⋈ rhs` (bilinear operator multiplying weights).
     pub fn join<U, K, O, FK1, FK2, FM>(
         &self,
         rhs: &DbspZSet<U>,
@@ -240,7 +240,7 @@ impl<T: Ord + Clone> DbspZSet<T> {
         out
     }
 
-    /// DBSP 双线性增量连接：
+    /// DBSP bilinear incremental join:
     /// `Δ(A ⋈ B) = (ΔA ⋈ B_prev) + (A_prev ⋈ ΔB) + (ΔA ⋈ ΔB)`
     pub fn join_delta<U, K, O, FK1, FK2, FM>(
         prev_l: &Self,
@@ -266,7 +266,7 @@ impl<T: Ord + Clone> DbspZSet<T> {
     }
 }
 
-/// DBSP 积分算子 `∫`：持续累加 Z-Set 差分得到当前物化状态。
+/// DBSP integrator `∫`: accumulates Z-Set deltas into the current materialized state.
 #[derive(Debug, Clone)]
 pub struct DbspIntegrator<T: Ord + Clone> {
     state: DbspZSet<T>,
@@ -297,7 +297,7 @@ impl<T: Ord + Clone> DbspIntegrator<T> {
     }
 }
 
-/// DBSP 微分算子 `Δ`：输出当前状态与上一时刻的差分 `S_t - S_{t-1}`。
+/// DBSP differentiator `Δ`: outputs the difference `S_t - S_{t-1}` from the previous state.
 #[derive(Debug, Clone)]
 pub struct DbspDifferentiator<T: Ord + Clone> {
     prev: DbspZSet<T>,
@@ -323,14 +323,14 @@ impl<T: Ord + Clone> DbspDifferentiator<T> {
     }
 }
 
-/// 客户端 UI 框架无关的最小差分补丁指令。
+/// Framework-agnostic minimal client UI differential patch operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiPatchOp<V> {
     Upsert(V),
     Remove(V),
 }
 
-/// Pass-5 因果 UI 投影输出的确定性差分批次。
+/// Deterministic differential patch batch emitted by Pass-5 causal UI projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiPatchBatch<V> {
     pub epoch: CausalEpoch,
@@ -338,9 +338,9 @@ pub struct UiPatchBatch<V> {
     pub ops: Vec<UiPatchOp<V>>,
 }
 
-/// Pass-5 因果 UI 增量投影引擎：
-/// 输入源表增量 `DbspZSet<Row>`，执行 `filter -> map -> distinct_delta -> ∫`，
-/// 输出确定性 `UiPatchBatch<View>`。
+/// Pass-5 causal UI incremental projection engine:
+/// Consumes source-table delta `DbspZSet<Row>`, runs `filter -> map -> distinct_delta -> ∫`,
+/// and emits a deterministic `UiPatchBatch<View>`.
 pub struct Pass5CausalUiEngine<Row, View, Pred, Proj>
 where
     Row: Ord + Clone,
@@ -378,7 +378,7 @@ where
         }
     }
 
-    /// 推送一个带因果纪元的源表增量批次，返回严格最小化的 UI 补丁。
+    /// Applies a source-table delta batch with causal epoch and returns a strictly minimal UI patch.
     pub fn apply_delta(
         &mut self,
         epoch: CausalEpoch,
@@ -390,7 +390,7 @@ where
                 actual: epoch.schema_fp,
             });
         }
-        // 幂等去重：重复投递的 causal_tx_id 直接返回空补丁
+        // Idempotent deduplication: duplicate causal_tx_id returns an empty patch immediately
         if self.seen_txs.contains(&epoch.causal_tx_id) {
             return Ok(UiPatchBatch {
                 epoch,
@@ -405,21 +405,21 @@ where
             });
         }
 
-        // Step 1: 线性过滤 + 线性投影（仅处理 Δ，复杂度 O(|Δ|)）
+        // Step 1: Linear filter + linear projection (processes Δ only in O(|Δ|))
         let filtered = row_delta.filter(|r| (self.predicate)(r));
         let view_multiset_delta = filtered.map(|r| (self.projector)(r));
 
-        // Step 2: 增量去重 Δ(distinct)
+        // Step 2: Incremental distinct Δ(distinct)
         let distinct_patch =
             DbspZSet::distinct_delta(self.projected_multiset.current(), &view_multiset_delta);
 
-        // Step 3: 推进内部积分状态与因果水位
+        // Step 3: Advance internal integrator state and causal watermark
         self.projected_multiset.step(&view_multiset_delta);
         self.distinct_view.step(&distinct_patch);
         self.last_clock = epoch.logical_clock;
         self.seen_txs.insert(epoch.causal_tx_id);
 
-        // Step 4: 将 ±1 Z-Set 差分转为框架无关的 UiPatchOp
+        // Step 4: Convert ±1 Z-Set deltas into framework-agnostic UiPatchOp entries
         let mut ops = Vec::with_capacity(distinct_patch.len());
         for (view_item, w) in distinct_patch.iter() {
             if w > 0 {
@@ -450,13 +450,13 @@ mod tests {
         let a = DbspZSet::from_pairs([("x", 2), ("y", -1)]);
         let b = DbspZSet::from_pairs([("y", 1), ("z", 3)]);
 
-        // 零权重消去与逆元律
+        // Zero-weight pruning and additive inverse law
         let sum = a.add(&b);
         assert_eq!(sum.weight(&"y"), 0);
         assert_eq!(sum.len(), 2);
         assert!(sum.add(&sum.negate()).is_empty());
 
-        // 线性算子同态性：L(a + b) == L(a) + L(b)
+        // Linear operator homomorphism: L(a + b) == L(a) + L(b)
         let lhs = a.add(&b).map(|s| s.len());
         let rhs = a.map(|s| s.len()).add(&b.map(|s| s.len()));
         assert_eq!(lhs, rhs);
@@ -533,7 +533,7 @@ mod tests {
             |r: &OrderRow| (r.id, r.customer),
         );
 
-        // 1. 正常增量写入：1 条活跃、1 条非活跃（被过滤）
+        // 1. Normal delta insert: 1 active row, 1 inactive row (filtered out)
         let d1 = DbspZSet::from_pairs([
             (
                 OrderRow {
@@ -564,7 +564,7 @@ mod tests {
             .unwrap();
         assert_eq!(p1.ops, vec![UiPatchOp::Upsert((1, "Ada"))]);
 
-        // 2. 重复事务幂等去重
+        // 2. Duplicate transaction idempotent deduplication
         let p_dup = engine
             .apply_delta(
                 CausalEpoch {
@@ -578,7 +578,7 @@ mod tests {
         assert!(p_dup.deduplicated_tx);
         assert!(p_dup.ops.is_empty());
 
-        // 3. 因果时钟倒退拒绝
+        // 3. Reject regressed causal clock
         assert_eq!(
             engine.apply_delta(
                 CausalEpoch {
@@ -594,7 +594,7 @@ mod tests {
             })
         );
 
-        // 4. Schema 指纹漂移拒绝
+        // 4. Reject schema fingerprint drift
         assert_eq!(
             engine.apply_delta(
                 CausalEpoch {
@@ -610,7 +610,7 @@ mod tests {
             })
         );
 
-        // 5. 删除活跃订单触发 Remove 补丁
+        // 5. Deleting an active order emits a Remove patch
         let d2 = DbspZSet::from_pairs([(
             OrderRow {
                 id: 1,

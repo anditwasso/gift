@@ -215,7 +215,7 @@ fn compile_p1_ir_block_to_vm(block: &Block, ops: &mut Vec<P1VmOp>, errors: &mut 
                                 Ok(b) => b,
                                 Err(_) => {
                                     errors.push(format!(
-                                        "E-VM-P1-LOOP-BOUND-OVERFLOW: IR 循环范围 `{lo}..{hi}` 超出 u32 上限"
+                                        "E-VM-P1-LOOP-BOUND-OVERFLOW: IR loop range `{lo}..{hi}` exceeds u32 bound"
                                     ));
                                     0u32
                                 }
@@ -260,7 +260,7 @@ pub fn compile_p1_program_to_vm(
             return compile_p1_surface_source_to_vm(source);
         }
         return Err(vec![
-            "E-VM-P1-EMPTY-SOURCE: 输入的 P-1 程序不包含任何可执行代码".to_string(),
+            "E-VM-P1-EMPTY-SOURCE: input P-1 program contains no executable code".to_string(),
         ]);
     }
 
@@ -367,7 +367,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
         if starts_with_close {
             if closes > brace_depth {
                 errors.push(format!(
-                    "E-VM-P1-UNBALANCED-BRACES:{line_no}: 多余的闭合花括号 `}}`"
+                    "E-VM-P1-UNBALANCED-BRACES:{line_no}: unexpected closing brace `}}`"
                 ));
                 brace_depth = 0;
             } else {
@@ -420,7 +420,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
             let clause = rest.trim().trim_end_matches('{').trim();
             if clause.is_empty() {
                 errors.push(format!(
-                    "E-VM-P1-EMPTY-INVARIANT:{line_no}: `{kw}` 断言缺少谓词表达式"
+                    "E-VM-P1-EMPTY-INVARIANT:{line_no}: `{kw}` assertion missing predicate expression"
                 ));
             } else {
                 ops.push(P1VmOp::CheckInvariant(format!("{kw} {clause}")));
@@ -429,7 +429,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
                 brace_depth = brace_depth.saturating_add(opens);
                 if closes > brace_depth {
                     errors.push(format!(
-                        "E-VM-P1-UNBALANCED-BRACES:{line_no}: 多余的闭合花括号 `}}`"
+                        "E-VM-P1-UNBALANCED-BRACES:{line_no}: unexpected closing brace `}}`"
                     ));
                     brace_depth = 0;
                 } else {
@@ -475,7 +475,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
         {
             if loop_brace_depths.is_empty() {
                 errors.push(format!(
-                    "E-VM-P1-BREAK-OUTSIDE-LOOP:{line_no}: `break` 仅允许出现在 `for` 循环域内"
+                    "E-VM-P1-BREAK-OUTSIDE-LOOP:{line_no}: `break` is only permitted inside a `for` loop"
                 ));
             } else {
                 ops.push(P1VmOp::LoopBreak);
@@ -485,7 +485,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
         {
             if loop_brace_depths.is_empty() {
                 errors.push(format!(
-                    "E-VM-P1-CONTINUE-OUTSIDE-LOOP:{line_no}: `continue` 仅允许出现在 `for` 循环域内"
+                    "E-VM-P1-CONTINUE-OUTSIDE-LOOP:{line_no}: `continue` is only permitted inside a `for` loop"
                 ));
             } else {
                 ops.push(P1VmOp::LoopContinue);
@@ -501,7 +501,7 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
             brace_depth = brace_depth.saturating_add(opens);
             if closes > brace_depth {
                 errors.push(format!(
-                    "E-VM-P1-UNBALANCED-BRACES:{line_no}: 多余的闭合花括号 `}}`"
+                    "E-VM-P1-UNBALANCED-BRACES:{line_no}: unexpected closing brace `}}`"
                 ));
                 brace_depth = 0;
             } else {
@@ -519,12 +519,12 @@ fn compile_p1_surface_source_to_vm(source: &str) -> Result<P1VmProgram, Vec<Stri
     }
 
     if !has_code {
-        errors.push("E-VM-P1-EMPTY-SOURCE: 输入的 P-1 源码不包含任何可执行代码".to_string());
+        errors.push("E-VM-P1-EMPTY-SOURCE: input P-1 source contains no executable code".to_string());
     }
 
     if brace_depth != 0 {
         errors.push(format!(
-            "E-VM-P1-UNBALANCED-BRACES: 存在 {brace_depth} 个未闭合的 `{{` 代码块"
+            "E-VM-P1-UNBALANCED-BRACES: {brace_depth} unclosed `{{` block(s)"
         ));
     }
 

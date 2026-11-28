@@ -730,7 +730,7 @@ mod tests {
         let a = interner.intern("alpha");
         let b = interner.intern("beta");
         let empty = interner.intern("");
-        let utf8 = interner.intern("账本_αβγ");
+        let utf8 = interner.intern("\u{8D26}\u{672C}_αβγ");
         let a_dup = interner.intern("alpha");
 
         assert_eq!(a, SymbolId(0));
@@ -744,14 +744,14 @@ mod tests {
         assert_eq!(interner.resolve(a), "alpha");
         assert_eq!(interner.resolve(b), "beta");
         assert_eq!(interner.resolve(empty), "");
-        assert_eq!(interner.resolve(utf8), "账本_αβγ");
+        assert_eq!(interner.resolve(utf8), "\u{8D26}\u{672C}_αβγ");
 
         assert_eq!(interner.try_resolve(a), Some("alpha"));
         assert_eq!(interner.try_resolve(SymbolId(99)), None);
         assert_eq!(interner.try_resolve(SymbolId::INVALID), None);
 
         assert_eq!(interner.lookup("beta"), Some(b));
-        assert_eq!(interner.lookup("账本_αβγ"), Some(utf8));
+        assert_eq!(interner.lookup("\u{8D26}\u{672C}_αβγ"), Some(utf8));
         assert_eq!(interner.lookup("gamma"), None);
         assert!(interner.contains("alpha"));
         assert!(!interner.contains("gamma"));

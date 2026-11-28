@@ -824,7 +824,7 @@ pub mod sota_wheels {
                         if depth > 0 {
                             diagnostics.push(LexDiagnostic {
                                 code: "E-LEX-UNTERMINATED-COMMENT",
-                                message: "未闭合的块注释 `/* ... */`".to_string(),
+                                message: "unterminated block comment `/* ... */`".to_string(),
                                 span: index.span(range.start, range.end + i),
                             });
                         }
@@ -859,7 +859,7 @@ pub mod sota_wheels {
                                             diagnostics.push(LexDiagnostic {
                                                 code: "E-LEX-INVALID-ESCAPE",
                                                 message: format!(
-                                                    "无效的字符串转义 `\\{}`",
+                                                    "invalid string escape sequence `\\{}`",
                                                     other as char
                                                 ),
                                                 span: index.span(range.start, range.end + i),
@@ -872,7 +872,7 @@ pub mod sota_wheels {
                                     hit_newline = true;
                                     diagnostics.push(LexDiagnostic {
                                         code: "E-LEX-UNTERMINATED-STRING",
-                                        message: "字符串字面量未闭合".to_string(),
+                                        message: "unterminated string literal".to_string(),
                                         span: index.span(range.start, range.end + i),
                                     });
                                     break;
@@ -890,7 +890,7 @@ pub mod sota_wheels {
                         } else if !hit_newline {
                             diagnostics.push(LexDiagnostic {
                                 code: "E-LEX-UNTERMINATED-STRING",
-                                message: "字符串字面量在文件末尾未闭合".to_string(),
+                                message: "unterminated string literal at end of file".to_string(),
                                 span: index.span(range.start, range.end + i),
                             });
                         }
@@ -917,7 +917,7 @@ pub mod sota_wheels {
                         diagnostics.push(LexDiagnostic {
                             code: "E-SYN-FORBIDDEN-OPT-CHAIN",
                             message:
-                                "Gift v2.4+ 禁止使用 `?.` 可选链，请使用显式 `match` 或 `check`"
+                                "Gift v2.4+ forbids optional chaining `?.`; use explicit `match` or `check`"
                                     .to_string(),
                             span: index.span(range.start, range.end),
                         });
@@ -925,28 +925,28 @@ pub mod sota_wheels {
                     Ok(LogosRawToken::ForbiddenAtAttr) => {
                         diagnostics.push(LexDiagnostic {
                             code: "E-SYN-NO-AT-ATTR",
-                            message: "Gift v2.4+ 禁止 `@` 属性前缀语法".to_string(),
+                            message: "Gift v2.4+ forbids `@` attribute prefix syntax".to_string(),
                             span: index.span(range.start, range.end),
                         });
                     }
                     Ok(LogosRawToken::LoneAmp) => {
                         diagnostics.push(LexDiagnostic {
                             code: "E-LEX-UNEXPECTED-CHAR",
-                            message: "不支持单独的 `&`，逻辑与请使用 `&&`".to_string(),
+                            message: "standalone `&` is not supported; use `&&` for logical AND".to_string(),
                             span: index.span(range.start, range.end),
                         });
                     }
                     Ok(LogosRawToken::LonePipe) => {
                         diagnostics.push(LexDiagnostic {
                             code: "E-LEX-UNEXPECTED-CHAR",
-                            message: "不支持单独的 `|`，逻辑或请使用 `||`".to_string(),
+                            message: "standalone `|` is not supported; use `||` for logical OR".to_string(),
                             span: index.span(range.start, range.end),
                         });
                     }
                     Ok(LogosRawToken::LoneQuestion) => {
                         diagnostics.push(LexDiagnostic {
                             code: "E-LEX-UNEXPECTED-CHAR",
-                            message: "未识别的字符 `?`".to_string(),
+                            message: "unrecognized character `?`".to_string(),
                             span: index.span(range.start, range.end),
                         });
                     }
@@ -1024,7 +1024,7 @@ pub mod sota_wheels {
                         let byte = source.as_bytes().get(range.start).copied().unwrap_or(0);
                         diagnostics.push(LexDiagnostic {
                             code: "E-LEX-UNEXPECTED-CHAR",
-                            message: format!("非法字符 `{}` (0x{:02X})", byte as char, byte),
+                            message: format!("illegal character `{}` (0x{:02X})", byte as char, byte),
                             span: index.span(range.start, range.end),
                         });
                     }
@@ -1471,12 +1471,12 @@ fn add(a: Int, b: Int, c: Int) -> Int {
 
     #[test]
     fn line_index_handles_crlf_and_multibyte_boundaries_safely() {
-        let src = "bind a = \"中文\"\r\n@bad\n";
+        let src = "bind a = \"\u{4E2D}\u{6587}\"\r\n@bad\n";
         let idx = LineIndex::new(src);
         assert_eq!(idx.line_col(0), (1, 1));
         let at_pos = src.find('@').expect("'@' present");
         assert_eq!(idx.line_col(at_pos), (2, 1));
-        assert_eq!(idx.line_text(src, 1), "bind a = \"中文\"");
+        assert_eq!(idx.line_text(src, 1), "bind a = \"\u{4E2D}\u{6587}\"");
         assert_eq!(idx.line_text(src, 2), "@bad");
 
         // Rendering a diagnostic with a mid-UTF-8 byte offset must never panic.

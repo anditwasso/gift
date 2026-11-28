@@ -281,9 +281,9 @@ pillars = [
   "P7_ws43_zero_junk_test_full_chain_conformance",
   "P8_single_diagnostics_dx_ssot",
   "P9_thin_3view_ia_single_monorepo_zero_loss",
-  "P10_anti_entropy_mechanical_ci_ratchets_1_to_30",
+  "P10_anti_entropy_mechanical_ci_ratchets_1_to_31",
 ]
-total_ssot_checks = 30
+total_ssot_checks = 31
 zero_panic_crates = 11
 ws39_legacy_rs_ceiling = 0
 ws43_junk_assertions_ceiling = 0
@@ -308,3 +308,8 @@ architecture_limits_struct = "Rust0ArchitectureLimits"
 arch_synth_module = "crates/gift-v1-frontend/src/codegen/arch/mod.rs"
 lean_formalization_module = "proofs/lean4/Gift/Frontend/Gift68_TargetDerivedSyntaxQuotient.lean"
 require_zero_orphan_mechanization_helpers = true
+
+[source_hygiene_and_constants]
+require_english_only_code_and_comments = true
+diagnostic_catalog_ssot_rs = "crates/gift-v1-frontend/src/workspace/diagnostic_catalog_ssot.rs"
+wall2_error_codes_rs = "crates/gift-verifier/src/error_codes.rs"

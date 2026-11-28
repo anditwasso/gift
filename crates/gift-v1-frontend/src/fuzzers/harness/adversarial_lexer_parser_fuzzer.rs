@@ -494,32 +494,32 @@ fn build_unexpected_control_tokens(rng: &mut SplitMix64, id: usize, tag: usize) 
 }
 
 ///
-///   `UnicodeAndCommentChaos`: Multi-byte UTF-8 identifiers/comments (`// 礼记编译器 αβγ 🚀`),
+///   `UnicodeAndCommentChaos`: Multi-byte UTF-8 identifiers/comments (`// <UTF-8> αβγ 🚀`),
 /// nested block/line comment edges paired with guaranteed syntax/lex errors.
 fn build_unicode_and_comment_chaos(rng: &mut SplitMix64, id: usize, tag: usize) -> String {
     match rng.next_usize(5) {
         0 => format!(
-            "// 礼记编译器 αβγ 🚀 case {id}\n\
+            "// \u{793C}\u{8BB0}\u{7F16}\u{8BD1}\u{5668} αβγ 🚀 case {id}\n\
              module fuzz.uni_{id};\n\
-             fn 礼记_{tag}() -> Int {{ 1 }}"
+             fn \u{793C}\u{8BB0}_{tag}() -> Int {{ 1 }}"
         ),
         1 => format!(
-            "/* 礼记编译器 /* nested αβγ 🚀 */ unclosed outer {id}\n\
+            "/* \u{793C}\u{8BB0}\u{7F16}\u{8BD1}\u{5668} /* nested αβγ 🚀 */ unclosed outer {id}\n\
              module fuzz.uni_{id};\n\
              fn f_{tag}(x: Int) -> Int {{ x +? 1 }}"
         ),
         2 => format!(
-            "// αβγ 🚀 café 日本語\n\
+            "// αβγ 🚀 café \u{65E5}\u{672C}\u{8A9E}\n\
              module fuzz.uni_{id};\n\
              fn f_{tag}(x: Int) -> Int {{ let αβγ = x +? 1; αβγ }}"
         ),
         3 => format!(
-            "/* outer /* inner 礼记 */ */ // 🚀 {tag}\n\
+            "/* outer /* inner \u{793C}\u{8BB0} */ */ // 🚀 {tag}\n\
              module fuzz.uni_{id};\n\
-             fn f_{tag}(x: Int) -> Int {{ let s = \"礼记编译器 αβγ 🚀; x }}"
+             fn f_{tag}(x: Int) -> Int {{ let s = \"\u{793C}\u{8BB0}\u{7F16}\u{8BD1}\u{5668} αβγ 🚀; x }}"
         ),
         _ => format!(
-            "// 礼记编译器 αβγ 🚀\n\
+            "// \u{793C}\u{8BB0}\u{7F16}\u{8BD1}\u{5668} αβγ 🚀\n\
              module fuzz.uni_{id};\n\
              fn f_{tag}(x: Int) -> Int {{ /* nested /* 🚀 */ x +? "
         ),
@@ -650,7 +650,7 @@ fn build_deep_delimiter_and_byte_splice_mutation(
         _ => {
             let extra = (rng.next_u64() % 73) + 1;
             let prog_a = format!(
-                "// 礼记 {tag}\n\
+                "// \u{793C}\u{8BB0} {tag}\n\
                  module fuzz.splice_{id};\n\
                  fn lhs_{tag}(a: Int, b: Int) -> Int {{\n\
                      let msg = \"splice_a_{tag}\";\n\

@@ -22,19 +22,19 @@ fn compile_pipeline(src: &str) -> (HirModule, String) {
     let lex_out = lex(src);
     assert!(
         lex_out.diagnostics.is_empty(),
-        "词法错误: {:?}",
+        "lexer errors: {:?}",
         lex_out.diagnostics
     );
     let cst = parse(&lex_out.tokens);
     assert!(
         cst.diagnostics.is_empty(),
-        "解析错误: {:?}",
+        "parser errors: {:?}",
         cst.diagnostics
     );
     let hir = lower_program(&cst);
     assert!(
         hir.diagnostics.is_empty(),
-        "降级错误: {:?}",
+        "lowering errors: {:?}",
         hir.diagnostics
     );
     let rust0 = emit_rust0(&hir);
@@ -198,14 +198,14 @@ fn crucible_01_lexer_fsm_end_to_end() {
             assert_eq!(d.name, "_classify_keyword");
             assert_eq!(d.visibility, Visibility::ModulePrivate);
         }
-        other => panic!("期望 Decide，实际为 {:?}", other),
+        other => panic!("expected Decide, got {:?}", other),
     }
     match &hir.items[2] {
         HirItem::Decide(d) => {
             assert_eq!(d.name, "scan_stream");
             assert_eq!(d.visibility, Visibility::Public);
         }
-        other => panic!("期望 Decide，实际为 {:?}", other),
+        other => panic!("expected Decide, got {:?}", other),
     }
 
     assert!(rust0.contains("pub(crate) fn _classify_keyword"));
@@ -222,7 +222,7 @@ fn crucible_02_ledger_transition_end_to_end() {
     assert!(rust0.contains("// decide round: half_even"));
     assert!(
         rust0.contains("Vault { owner: src.owner.clone(), balance: src.balance, frozen: false }"),
-        "Vault 构造发射形不符：{rust0}"
+        "Vault constructor emission mismatch: {rust0}"
     );
     assert!(rust0.contains("next_src.balance -= total_debit;"));
     assert!(rust0.contains("dst.balance += amount;"));
@@ -234,7 +234,7 @@ fn crucible_03_rule_engine_timeout_and_check_end_to_end() {
     assert_eq!(hir.items.len(), 6);
     assert!(
         rust0.contains("/// within: 250u64 /* 250ms */"),
-        "Zone C 端口超时预算必须以文档注释随桩发射：
+        "Zone C port timeout budget must be emitted as a doc comment on the stub:
 {rust0}"
     );
     assert!(rust0.contains("// decide within: 500u64 /* 500ms */"));
@@ -245,9 +245,9 @@ fn crucible_03_rule_engine_timeout_and_check_end_to_end() {
 
 #[test]
 fn spec_locks_keyword_count_and_ll1_production_budget() {
-    assert_eq!(GLOBAL_KEYWORDS.len(), 14, "必须冻结为恰好 14 个全局关键字");
+    assert_eq!(GLOBAL_KEYWORDS.len(), 14, "must freeze at exactly 14 global keywords");
     const {
-        assert!(GRAMMAR_PRODUCTION_COUNT <= 44, "LL(1) 产生式数量必须 <= 44");
+        assert!(GRAMMAR_PRODUCTION_COUNT <= 44, "LL(1) production count must be <= 44");
     }
 }
 
@@ -259,7 +259,7 @@ fn rejects_forbidden_optional_chaining_syntax() {
             .diagnostics
             .iter()
             .any(|d| d.code == "E-SYN-FORBIDDEN-OPT-CHAIN"),
-        "必须硬拒绝 `?.` 可选链，实际诊断: {:?}",
+        "must reject `?.` optional chaining, got diagnostics: {:?}",
         lex_out.diagnostics
     );
 }
@@ -273,7 +273,7 @@ fn rejects_colon_indentation_block_syntax() {
         cst.diagnostics
             .iter()
             .any(|d| d.code == "E-SYN-BLOCK-BRACE-ONLY"),
-        "必须硬拒绝 `:` 缩进块，实际诊断: {:?}",
+        "must reject `:` indentation block, got diagnostics: {:?}",
         cst.diagnostics
     );
 }
@@ -287,7 +287,7 @@ fn rejects_trailing_closure_syntax() {
         cst.diagnostics
             .iter()
             .any(|d| d.code == "E-SYN-FORBIDDEN-TRAILING-CLOSURE"),
-        "必须硬拒绝尾随闭包，实际诊断: {:?}",
+        "must reject trailing closure, got diagnostics: {:?}",
         cst.diagnostics
     );
 }
@@ -314,14 +314,14 @@ fn rejects_check_else_non_never_and_when_without_else_non_unit() {
         hir.diagnostics
             .iter()
             .any(|d| d.code == "E-TYP-GUARD-MUST-BE-NEVER"),
-        "check else 非 Never 必须报错，实际诊断: {:?}",
+        "non-Never `check else` must error, got diagnostics: {:?}",
         hir.diagnostics
     );
     assert!(
         hir.diagnostics
             .iter()
             .any(|d| d.code == "E-TYP-WHEN-MISSING-ELSE"),
-        "无 else 的 when 返回非 Unit 必须报错，实际诊断: {:?}",
+        "non-Unit `when` without `else` must error, got diagnostics: {:?}",
         hir.diagnostics
     );
 }
@@ -335,7 +335,7 @@ fn rejects_loop_control_outside_for_loop() {
         cst.diagnostics
             .iter()
             .any(|d| d.code == "E-SYN-LOOP-CTRL-OUTSIDE-LOOP"),
-        "循环外 break 必须报错，实际诊断: {:?}",
+        "`break` outside loop must error, got diagnostics: {:?}",
         cst.diagnostics
     );
 }

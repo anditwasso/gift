@@ -19,6 +19,7 @@
 //! extraction.
 
 pub mod alethe_to_gfc1;
+pub mod error_codes;
 pub mod gfc1_cert;
 pub mod rust0_ast_verifier;
 pub mod smt_worker_pool;
@@ -192,7 +193,7 @@ pub fn verify_wall2_bundle_with_receipt(
 ) -> Result<(Wall2Report, Wall2VerifiedReceipt), Wall2Error> {
     let effective_limit = ast_cfg.effective_max_stack_bytes().map_err(|msg| {
         Wall2Error::Ast(vec![AstViolation {
-            code: "E-LIMIT-STACK-LAW",
+            code: error_codes::ERR_LIMIT_STACK_LAW,
             context: "<policy>".to_owned(),
             detail: msg.to_owned(),
         }])

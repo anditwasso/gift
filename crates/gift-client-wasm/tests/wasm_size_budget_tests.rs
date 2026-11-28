@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M6)
-//! `SPEC-M6` 生命线 2（#27）体积红线门禁：`< [limits.targets.wasm_client].max_artifact_bytes`
-//! （Class 2 默认 `16_384` bytes = 16 KiB）共享 Wasm 校验器。
+//! `SPEC-M6` Lifeline 2 (#27) artifact size budget gate: `< [limits.targets.wasm_client].max_artifact_bytes`
+//! (Class 2 default `16_384` bytes = 16 KiB) shared Wasm verifier.
 //!
-//! 决策依据：`docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md` §2.2 与 §3（`E-M6-WASM-BUDGET`）。
-//! 门禁必须在**真实构建产物**上测量字节数，不接受任何静态配置推断；
-//! 宿主缺少 `wasm32-unknown-unknown` 目标时输出 `HONEST-SKIP` 诊断而非伪绿。
+//! Decision basis: `docs/spec/M6_UI_CLIENT_BOUNDARY_PASS5.md` §2.2 and §3 (`E-M6-WASM-BUDGET`).
+//! The gate must measure byte size on the **actual build artifact**, never via static config inference;
+//! when the host lacks the `wasm32-unknown-unknown` target, emit an `HONEST-SKIP` diagnostic instead of a false pass.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Class 2 默认体积上限（16 KiB），对应 `gift.toml` 中
-/// `[limits.targets.wasm_client].max_artifact_bytes`（严格小于）。
+/// Class 2 default size ceiling (16 KiB), corresponding to `gift.toml`
+/// `[limits.targets.wasm_client].max_artifact_bytes` (strictly less than).
 const DEFAULT_WASM_BUDGET_BYTES: u64 = 16_384;
 
-/// 允许通过环境变量覆盖 Class 2 `[limits.targets.wasm_client].max_artifact_bytes`。
+/// Allows overriding Class 2 `[limits.targets.wasm_client].max_artifact_bytes` via environment variable.
 const WASM_BUDGET_ENV_VAR: &str = "GIFT_WASM_CLIENT_MAX_ARTIFACT_BYTES";
 
-/// 门禁采用的构建档位，对应根 `Cargo.toml [profile.gift-wasm-client]`。
+/// Build profile used by this gate, corresponding to root `Cargo.toml [profile.gift-wasm-client]`.
 const WASM_PROFILE: &str = "gift-wasm-client";
 
 fn crate_root() -> PathBuf {
@@ -28,7 +28,7 @@ fn repo_root() -> PathBuf {
     crate_root()
         .parent()
         .and_then(Path::parent)
-        .expect("crates/gift-client-wasm 必须位于 <repo>/crates/ 之下")
+        .expect("crates/gift-client-wasm must reside under <repo>/crates/")
         .to_path_buf()
 }
 
@@ -36,14 +36,14 @@ fn parse_u64_budget(raw: &str) -> Result<u64, String> {
     let cleaned: String = raw.trim().chars().filter(|&c| c != '_').collect();
     let val = cleaned
         .parse::<u64>()
-        .map_err(|err| format!("无效的 Wasm 体积预算 `{raw}`：{err}"))?;
+        .map_err(|err| format!("invalid Wasm size budget `{raw}`: {err}"))?;
     if val == 0 {
-        return Err("Wasm 体积预算必须大于 0".to_string());
+        return Err("Wasm size budget must be greater than 0".to_string());
     }
     Ok(val)
 }
 
-/// 从 `gift.toml` 文本解析 `[limits.targets.wasm_client].max_artifact_bytes`。
+/// Parses `[limits.targets.wasm_client].max_artifact_bytes` from `gift.toml` text.
 fn parse_wasm_budget_from_toml(toml_text: &str) -> Option<Result<u64, String>> {
     let mut in_section = false;
     for raw_line in toml_text.lines() {
@@ -66,10 +66,10 @@ fn parse_wasm_budget_from_toml(toml_text: &str) -> Option<Result<u64, String>> {
     None
 }
 
-/// 按优先级解析 Class 2 体积预算：
-/// 1. 环境变量 `GIFT_WASM_CLIENT_MAX_ARTIFACT_BYTES`；
-/// 2. `gift.toml` 中的 `[limits.targets.wasm_client].max_artifact_bytes`；
-/// 3. 默认值 `DEFAULT_WASM_BUDGET_BYTES`（`16_384`）。
+/// Resolves the Class 2 size budget by priority:
+/// 1. Environment variable `GIFT_WASM_CLIENT_MAX_ARTIFACT_BYTES`;
+/// 2. `[limits.targets.wasm_client].max_artifact_bytes` in `gift.toml`;
+/// 3. Default `DEFAULT_WASM_BUDGET_BYTES` (`16_384`).
 fn resolve_wasm_budget_with(env_val: Option<&str>, toml_text: Option<&str>) -> Result<u64, String> {
     if let Some(raw) = env_val
         && !raw.trim().is_empty()
@@ -113,15 +113,15 @@ fn gift_client_wasm_artifact_stays_under_16_kib() {
 
     if !wasm_target_installed() {
         eprintln!(
-            "HONEST-SKIP: 宿主未安装 rustup target `wasm32-unknown-unknown`，\
-             无法测量 `{WASM_PROFILE}` 产物体积（当前预算 {wasm_budget_bytes} bytes）。\
-             本门禁未执行，不得记为通过。"
+            "HONEST-SKIP: host does not have rustup target `wasm32-unknown-unknown` installed; \
+             cannot measure `{WASM_PROFILE}` artifact size (budget {wasm_budget_bytes} bytes). \
+             Gate did not execute and must not be counted as passed."
         );
         return;
     }
 
-    // 独立 target-dir：避免与宿主 `cargo test` 的构建目录争用锁，且保证测量对象就是
-    // 本次干净构建的产物，而非上一次遗留的陈旧文件。
+    // Dedicated target-dir: avoids lock contention with host `cargo test` and guarantees
+    // measurement of this clean build's artifact rather than a stale leftover file.
     let build_root = std::env::temp_dir().join(format!(
         "gift_m6_wasm_budget_{}_{}",
         std::process::id(),
@@ -148,12 +148,12 @@ fn gift_client_wasm_artifact_stays_under_16_kib() {
         .arg("--target-dir")
         .arg(&build_root)
         .status()
-        .unwrap_or_else(|err| panic!("无法启动 `{cargo} build`：{err}"));
+        .unwrap_or_else(|err| panic!("failed to launch `{cargo} build`: {err}"));
 
     assert!(
         status.success(),
-        "`cargo build --profile {WASM_PROFILE} --target wasm32-unknown-unknown` 失败，\
-         无法履行 SPEC-M6 #27 体积门禁"
+        "`cargo build --profile {WASM_PROFILE} --target wasm32-unknown-unknown` failed; \
+         cannot satisfy SPEC-M6 #27 size gate"
     );
 
     let artifact = build_root
@@ -161,26 +161,26 @@ fn gift_client_wasm_artifact_stays_under_16_kib() {
         .join(WASM_PROFILE)
         .join("gift_client_wasm.wasm");
     let size = std::fs::metadata(&artifact)
-        .unwrap_or_else(|err| panic!("构建成功但产物缺失 {}：{err}", artifact.display()))
+        .unwrap_or_else(|err| panic!("build succeeded but artifact is missing at {}: {err}", artifact.display()))
         .len();
 
     let _ = std::fs::remove_dir_all(&build_root);
 
     assert!(
         size < wasm_budget_bytes,
-        "E-M6-WASM-BUDGET: `gift_client_wasm.wasm` 实测 {size} bytes \
-         ≥ 上限 {wasm_budget_bytes} bytes（来自 `[limits.targets.wasm_client].max_artifact_bytes`，\
-         profile={WASM_PROFILE}，超出 {} bytes）",
+        "E-M6-WASM-BUDGET: `gift_client_wasm.wasm` measured {size} bytes \
+         >= limit {wasm_budget_bytes} bytes (from `[limits.targets.wasm_client].max_artifact_bytes`, \
+         profile={WASM_PROFILE}, exceeded by {} bytes)",
         size.saturating_sub(wasm_budget_bytes)
     );
 }
 
 #[test]
 fn wasm_size_budget_supports_env_and_toml_class2_overrides() {
-    // 默认回退至 Class 2 预设值 16_384（[limits.targets.wasm_client].max_artifact_bytes）。
+    // Default falls back to Class 2 preset 16_384 ([limits.targets.wasm_client].max_artifact_bytes).
     assert_eq!(resolve_wasm_budget_with(None, None).unwrap(), 16_384);
 
-    // 支持从 gift.toml 的 [limits.targets.wasm_client].max_artifact_bytes 覆盖。
+    // Supports override from gift.toml [limits.targets.wasm_client].max_artifact_bytes.
     let toml_cfg = r#"
 [limits.targets.wasm_client]
 max_artifact_bytes = 24_576
@@ -190,13 +190,13 @@ max_artifact_bytes = 24_576
         24_576
     );
 
-    // 环境变量覆盖优先级高于 gift.toml 配置。
+    // Environment variable override takes precedence over gift.toml config.
     assert_eq!(
         resolve_wasm_budget_with(Some("32_768"), Some(toml_cfg)).unwrap(),
         32_768
     );
 
-    // 0 或非法数值必须 fail-closed 拒绝。
+    // Zero or invalid numeric values must fail closed.
     assert!(resolve_wasm_budget_with(Some("0"), None).is_err());
     assert!(resolve_wasm_budget_with(Some("not-a-number"), None).is_err());
 }
@@ -204,7 +204,7 @@ max_artifact_bytes = 24_576
 #[test]
 fn gift_client_wasm_declares_zero_external_dependencies() {
     let manifest = std::fs::read_to_string(crate_root().join("Cargo.toml"))
-        .expect("读取 crates/gift-client-wasm/Cargo.toml 失败");
+        .expect("failed to read crates/gift-client-wasm/Cargo.toml");
 
     let mut in_deps = false;
     let mut declared: Vec<String> = Vec::new();
@@ -229,7 +229,7 @@ fn gift_client_wasm_declares_zero_external_dependencies() {
 
     assert!(
         declared.is_empty(),
-        "SPEC-M6 §2.2 零膨胀约束：`crates/gift-client-wasm` 必须保持零外部依赖，\
-         实测声明了 {declared:?}（新增依赖会直接侵蚀 Wasm 体积预算，须先修订规范再改实现）"
+        "SPEC-M6 §2.2 zero-bloat constraint: `crates/gift-client-wasm` must have zero external dependencies, \
+         found {declared:?} (new dependencies directly erode the Wasm size budget; update the spec first)"
     );
 }

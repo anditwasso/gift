@@ -276,25 +276,25 @@ fn sanitize_crate_name(path: &Path) -> String {
     out
 }
 
-/// 源文件所属表层。
+/// Surface syntax dialect of a Gift source file.
 ///
-/// 判别规则是**单 Token、零回溯**的：只看首个判决性顶层关键字。
-/// `bind` / `always` / `keep` / `never` 在现役管线上共享，故不用作判据；
-/// `spec` / `design` / `effect` 亦两侧同名，跳过并继续向下找。
+/// Classification is **single-token, zero-backtracking**: inspect only the first decisive top-level keyword.
+/// `bind` / `always` / `keep` / `never` are shared across active pipelines and are not decisive;
+/// `spec` / `design` / `effect` also appear on both sides, so skip them and keep scanning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
-    /// 兼容决策表层（`decide` / 不变式）。
+    /// Compatible decision surface (`decide` / invariants).
     V24,
-    /// P-1 规范 22 关键字表层（`fn` / `type` / `port` / `unit` / `Entity` / `rule` / `record` / `enum`）。
+    /// P-1 canonical 22-keyword surface (`fn` / `type` / `port` / `unit` / `Entity` / `rule` / `record` / `enum`).
     Unified,
-    /// 已删除的旧表层（`module` / `let` / `use` / `var` / `handle` / `+?` / `-?` / `*?`）。
+    /// Removed legacy surface (`module` / `let` / `use` / `var` / `handle` / `+?` / `-?` / `*?`).
     Legacy,
 }
 
-/// 判定源文件表层。规则见 [`Surface`] 文档；无法判定时按兼容决策表层处理。
+/// Classifies the source file surface. See [`Surface`] for rules; defaults to the compatible decision surface if undecidable.
 pub fn detect_surface(src: &str) -> Surface {
-    // 关键：运算符判定必须只看**代码**。注释里谈论 `+?` 不应把整份文件判成 legacy
-    // （本仓库的示例文件恰恰在注释里解释这一历史语法）。
+    // Critical: operator classification must inspect **code** only. Mentioning `+?` in comments must not classify the file as legacy
+    // (repository examples explicitly document this historical syntax in comments).
     let code_only: String = src
         .lines()
         .map(code_skeleton)
@@ -313,9 +313,9 @@ pub fn detect_surface(src: &str) -> Surface {
             .chars()
             .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
             .collect();
-        // unified 的顶层记录声明写作 `Name { field = ... }` / `Name = { ... }`：
-        // 首个判决性记号是**大写标识符**，其后紧跟 `{` 或 `=`。兼容决策表层的顶层项只能以
-        // `unit`/`port`/`decide`/不变式/`bind` 开头，因此这一判别不会误伤。
+        // Unified top-level record declarations are written `Name { field = ... }` / `Name = { ... }`:
+        // the first decisive token is an **uppercase identifier** followed immediately by `{` or `=`. Top-level items in the compatible decision surface only start with
+        // `unit`/`port`/`decide`/invariants/`bind`, so this rule has zero false positives.
         let after_head = rest.get(head.len()..).unwrap_or("").trim_start();
         if head.chars().next().is_some_and(|c| c.is_ascii_uppercase())
             && (after_head.starts_with('{') || after_head.starts_with('='))
@@ -336,10 +336,10 @@ pub fn detect_surface(src: &str) -> Surface {
     Surface::V24
 }
 
-/// 已删除旧表层的**唯一**拒绝点。
+/// **Single** rejection point for the removed legacy surface.
 ///
-/// 用 `E-MIG-LEGACY-SURFACE-REMOVED` 而不是「语法错误」，是为了让迁移者拿到确定结论：
-/// 这不是写错了一个字符，而是旧表层关键字/运算符（`module` / `let` / `use` / `var` / `handle` / `+?` / `-?` / `*?`）已被移除。
+/// Emits `E-MIG-LEGACY-SURFACE-REMOVED` rather than a generic syntax error so migrators get a deterministic diagnosis:
+/// this is not a typo; legacy surface keywords/operators (`module` / `let` / `use` / `var` / `handle` / `+?` / `-?` / `*?`) have been removed.
 fn legacy_surface_removed(file_label: &str, json: bool) -> Result<String, String> {
     let report = CheckReport {
         ok: false,
@@ -347,16 +347,16 @@ fn legacy_surface_removed(file_label: &str, json: bool) -> Result<String, String
         diagnostic_count: 1,
         diagnostics: vec![CheckDiagnostic {
             code: "E-MIG-LEGACY-SURFACE-REMOVED".to_string(),
-            message: "旧表层关键字/运算符（module / let / use / var / handle / +? / -? / *?）已按 ADR-068 删除；请改用 P-1 规范 22 关键字表层（fn / type / port / unit / bind）"
+            message: "legacy surface keywords/operators (module / let / use / var / handle / +? / -? / *?) were removed per ADR-068; migrate to the P-1 canonical 22-keyword surface (fn / type / port / unit / bind)"
                 .to_string(),
         }],
     };
     Err(format_check_report(&report, json)?)
 }
 
-/// 在原生管线上编译源码：lex → parse → lower，任一段有诊断即返回渲染后的错误。
+/// Compiles source on the native pipeline (lex -> parse -> lower), returning rendered errors on any diagnostic.
 ///
-/// 这是 `check` / `build` / `run` 三个命令的共同前置，保证三者对同一文件给出**同一份**诊断。
+/// Shared front-end for `check`, `build`, and `run`, ensuring all three emit **identical** diagnostics for the same file.
 pub fn compile_v24(
     file_label: &str,
     src: &str,
@@ -396,7 +396,7 @@ pub fn compile_v24(
     }
 }
 
-/// 以原生管线检查源码：`v27_unified_lexer` → `v27_unified_cst` → `v27_unified_direct_lower`。
+/// Checks source on the native pipeline: `v27_unified_lexer` -> `v27_unified_cst` -> `v27_unified_direct_lower`.
 pub fn cmd_check_v24(path: &Path, json: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
@@ -414,7 +414,7 @@ pub fn cmd_check_v24(path: &Path, json: bool) -> Result<String, String> {
     }
 }
 
-/// 把 `[CODE] message` 行列表还原为结构化报告后渲染。
+/// Reconstructs a structured report from `[CODE] message` lines and renders it.
 fn render_v24_failure(file_label: &str, rendered: &str, json: bool) -> Result<String, String> {
     let mut found: Vec<CheckDiagnostic> = Vec::new();
     for line in rendered.lines() {
@@ -443,7 +443,7 @@ fn render_v24_failure(file_label: &str, rendered: &str, json: bool) -> Result<St
     format_check_report(&report, json)
 }
 
-/// 检查入口：按 [`detect_surface`] 分派到现役管线，legacy 表层给出唯一拒绝码。
+/// Check entrypoint: dispatches to the active pipeline via [`detect_surface`]; legacy surface emits the single rejection code.
 pub fn cmd_check(path: &Path, json: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     match detect_surface(&src) {
@@ -470,10 +470,10 @@ fn verify_emitted_rust0_wall2(lib_rs: &str) -> Result<(), String> {
     })
 }
 
-/// 原生管线构建：把 HIR 发射为可直接 `cargo build` 的 Rust crate。
+/// Native pipeline build: emits HIR into a standalone `cargo build`-ready Rust crate.
 ///
-/// 产物结构与 v1.0 路径保持同一契约（`Cargo.toml` + `src/lib.rs` + `src/main.rs`），
-/// 使"构建产物必须被 rustc 接受"的断言对新表层同样成立。
+/// Output layout matches the v1.0 contract (`Cargo.toml` + `src/lib.rs` + `src/main.rs`),
+/// so the "emitted artifact must compile cleanly under rustc" invariant holds for the new surface too.
 pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
@@ -494,7 +494,7 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     let cargo_toml = format!(
         "[package]\nname = \"{pkg_name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"{pkg_name}\"\npath = \"src/main.rs\"\n"
     );
-    // 入口约定：`decide main` 即程序入口。缺失时退化为"库可编译但无可执行入口"。
+    // Entrypoint convention: `decide main` is the program entrypoint; if absent, degrade to a compilable library with no executable entry.
     let has_entry = module.items.iter().any(|item| {
         matches!(
             item,
@@ -506,7 +506,7 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
             "#![forbid(unsafe_code)]\n\nfn main() {{\n    let result = {pkg_name}::main();\n    println!(\"{{result}}\");\n}}\n"
         )
     } else {
-        "#![forbid(unsafe_code)]\n\nfn main() {\n    eprintln!(\"gift: 本程序未声明 `decide main`，无可执行入口\");\n    std::process::exit(3);\n}\n".to_string()
+        "#![forbid(unsafe_code)]\n\nfn main() {\n    eprintln!(\"gift: program does not declare `decide main`; no executable entrypoint\");\n    std::process::exit(3);\n}\n".to_string()
     };
 
     let cargo_toml_path = write_safe_output_file(out_dir, "Cargo.toml", cargo_toml)?;
@@ -520,17 +520,17 @@ pub fn cmd_build_v24(path: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     ])
 }
 
-/// 原生管线执行：先校验不变式，再用参考解释器执行 `decide main`，返回其整数结果。
+/// Native pipeline execution: validates invariants, then runs `decide main` on the reference interpreter and returns its integer result.
 ///
-/// 为什么不是"编译产物直跑"：`run` 的契约包含**燃料上限**（可判定终止性），而外部进程
-/// 无法在 Rust 侧被计量。解释器与 `emit_rust0` 互为对拍，两者不一致即缺陷。
+/// Why not execute the compiled binary directly: the `run` contract enforces a **fuel budget** (decidable termination), which an external process
+/// cannot meter from the Rust side. The interpreter and `emit_rust0` cross-check each other; any divergence is a bug.
 pub fn cmd_run_v24(path: &Path, fuel: u64) -> Result<i128, String> {
     let src = read_bounded_utf8(path)?;
     let file_label = path.display().to_string();
     let module = compile_v24(&file_label, &src)?;
 
     if fuel == 0 {
-        return Err("E-VM-FUEL: 燃料预算为 0，拒绝执行".to_string());
+        return Err("E-VM-FUEL: fuel budget is 0; execution refused".to_string());
     }
 
     gift_v1_frontend::interp::check_invariants(&module, fuel)
@@ -539,17 +539,17 @@ pub fn cmd_run_v24(path: &Path, fuel: u64) -> Result<i128, String> {
     match gift_v1_frontend::interp::run_entry(&module, "main", &[], fuel) {
         Ok(gift_v1_frontend::interp::Value::Int(n)) => Ok(n as i128),
         Ok(other) => Err(format!(
-            "E-VM-NON-INT: `decide main` 返回非整数值 `{other:?}`"
+            "E-VM-NON-INT: `decide main` returned non-integer value `{other:?}`"
         )),
         Err(t) => Err(format!("[{}] {}", t.code, t.message)),
     }
 }
 
-/// 兼容决策表层格式化：缩进与空白规范化，**逐字保留注释与字面量**。
+/// Compatible decision-surface formatter: normalizes indentation and whitespace while **preserving comments and literals verbatim**.
 ///
-/// 为什么不复用 CST 重排：兼容决策表层词法器不产出注释 Token，任何基于 Token 的重排都会删注释。
-/// 因此这里只做与表层无关的空白规范化：以 `{`/`}` 的层级决定缩进，余下内容原样保留。
-/// 该操作幂等，且对两条现役表层同样适用。
+/// Why not reuse CST re-layout: the compatible decision-surface lexer drops comment tokens, so token-based reflow would strip comments.
+/// Therefore this pass performs surface-agnostic whitespace normalization driven by `{`/`}` nesting depth, keeping all other content verbatim.
+/// This operation is idempotent and applies identically to both active surfaces.
 pub fn cmd_fmt_v24(path: &Path, check_only: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     let formatted = format_source(&src);
@@ -558,7 +558,7 @@ pub fn cmd_fmt_v24(path: &Path, check_only: bool) -> Result<String, String> {
             Ok(format!("{}: already canonical", path.display()))
         } else {
             Err(format!(
-                "E-FMT-DIFF: `{}` 与规范空白不一致（运行 `giftc fmt <file>` 修正）",
+                "E-FMT-DIFF: `{}` differs from canonical whitespace (run `giftc fmt <file>` to fix)",
                 path.display()
             ))
         }
@@ -568,7 +568,7 @@ pub fn cmd_fmt_v24(path: &Path, check_only: bool) -> Result<String, String> {
     }
 }
 
-/// 去掉行内注释与字符串内容后的"代码骨架"，用于安全地统计花括号。
+/// Code skeleton with inline comments and string literal bodies stripped, for safe brace counting.
 fn code_skeleton(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut in_str = false;
@@ -598,7 +598,7 @@ fn code_skeleton(line: &str) -> String {
     out
 }
 
-/// 空白规范化：统一换行为 `\n`、按花括号层级重排缩进、去行尾空白、压缩连续空行、补末尾换行。
+/// Whitespace normalization: normalize newlines to `\n`, re-indent by brace depth, trim trailing spaces, collapse blank runs, and ensure a trailing newline.
 pub fn format_source(src: &str) -> String {
     let normalized = src.replace("\r\n", "\n").replace('\r', "\n");
     let mut out = String::with_capacity(normalized.len() + 16);
@@ -608,7 +608,7 @@ pub fn format_source(src: &str) -> String {
         let trimmed_end = raw.trim_end();
         if trimmed_end.trim().is_empty() {
             blank_run += 1;
-            // 连续空行最多保留两行：既允许顶层项之间的呼吸，又不让空行吞掉结构。
+            // Keep at most two consecutive blank lines: preserves visual separation between top-level items without swallowing structure.
             if blank_run <= 2 {
                 out.push('\n');
             }
@@ -617,8 +617,8 @@ pub fn format_source(src: &str) -> String {
         blank_run = 0;
         let skeleton = code_skeleton(trimmed_end);
         let body = trimmed_end.trim_start();
-        // 深度必须涵盖整个括号族：只数 `{}` 会让多行参数表、列表与映射的续行
-        // 全部回落到语句层级，格式化后反而破坏可读性。
+        // Depth must track all delimiter pairs: counting `{}` alone would drop multiline parameter lists, lists, and map continuations
+        // back to statement indentation and hurt readability.
         let leading_closes = skeleton
             .chars()
             .take_while(|c| c.is_whitespace() || matches!(c, ')' | ']' | '}'))
@@ -649,12 +649,12 @@ pub fn format_source(src: &str) -> String {
     out
 }
 
-/// 构建入口：按表层分派。
+/// Build entrypoint: dispatches by detected surface.
 pub fn cmd_build(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     let src = read_bounded_utf8(path)?;
     match detect_surface(&src) {
         Surface::Legacy => Err(
-            "[E-MIG-LEGACY-SURFACE-REMOVED] 30 关键字表层已按 ADR-068 删除；请改用 v2.4 表层"
+            "[E-MIG-LEGACY-SURFACE-REMOVED] 30-keyword surface was removed per ADR-068; migrate to the P-1/v2.4 surface"
                 .to_string(),
         ),
         Surface::Unified => cmd_build_unified(path, out_dir),
@@ -662,12 +662,12 @@ pub fn cmd_build(path: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     }
 }
 
-/// 执行入口：按表层分派。
+/// Run entrypoint: dispatches by detected surface.
 pub fn cmd_run(path: &Path, fuel: u64) -> Result<i128, String> {
     let src = read_bounded_utf8(path)?;
     match detect_surface(&src) {
         Surface::Legacy => Err(
-            "[E-MIG-LEGACY-SURFACE-REMOVED] 30 关键字表层已按 ADR-068 删除；请改用 v2.4 表层"
+            "[E-MIG-LEGACY-SURFACE-REMOVED] 30-keyword surface was removed per ADR-068; migrate to the P-1/v2.4 surface"
                 .to_string(),
         ),
         Surface::Unified => cmd_run_unified(path, fuel),
@@ -675,12 +675,12 @@ pub fn cmd_run(path: &Path, fuel: u64) -> Result<i128, String> {
     }
 }
 
-/// 格式化入口：按表层分派到各自的排版器。
+/// Format entrypoint: dispatches to the surface-specific formatter.
 pub fn cmd_fmt(path: &Path, check_only: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     match detect_surface(&src) {
         Surface::Legacy => Err(
-            "[E-MIG-LEGACY-SURFACE-REMOVED] 30 关键字表层已按 ADR-068 删除，无格式化义务"
+            "[E-MIG-LEGACY-SURFACE-REMOVED] 30-keyword surface was removed per ADR-068; formatting is unsupported"
                 .to_string(),
         ),
         Surface::Unified => cmd_fmt_unified(path, check_only),
@@ -1160,7 +1160,7 @@ fn doctor_check_v1_frontend() -> DoctorCheck {
     }
 }
 
-/// 以唯一 P-1 规范前端 (`p1_canonical` / `v27_unified_cst`) 校验并规范化排版。
+/// Validates and canonically formats source using the single P-1 canonical frontend (`p1_canonical` / `v27_unified_cst`).
 pub fn cmd_fmt_unified(path: &Path, check_only: bool) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     let frontend = gift_v1_frontend::canonical_ir::P1CanonicalFrontend::new();
@@ -1202,7 +1202,7 @@ pub fn cmd_test_dst(path: &Path, num_seeds: usize) -> Result<String, String> {
     let src = read_bounded_utf8(path)?;
     if detect_surface(&src) == Surface::Legacy {
         return Err(
-            "[E-MIG-LEGACY-SURFACE-REMOVED] 30 关键字表层已按 ADR-068 删除；`giftc test` 只服务现役表层"
+            "[E-MIG-LEGACY-SURFACE-REMOVED] 30-keyword surface was removed per ADR-068; `giftc test` supports active surfaces only"
                 .to_string(),
         );
     }
@@ -1506,7 +1506,7 @@ pub fn cmd_bindgen(target: &Path, out_dir: &Path) -> Result<Vec<String>, String>
     Ok(written)
 }
 
-/// 执行唯一单仓 `docs-sync`（读取 YAML/Lean/Rust `@spec`、`blake3` 三方失步检测与投影 `llms.txt` / `MASTER_STATUS_TABLE.md`）。
+/// Runs monorepo `docs-sync` (reads YAML/Lean/Rust `@spec`, performs `blake3` three-way drift checks, and projects `llms.txt` / `MASTER_STATUS_TABLE.md`).
 pub fn cmd_docs_sync_monorepo(repo_root: &Path, verify_only: bool) -> Result<String, String> {
     docs_publisher::sync_monorepo_ssot(repo_root, verify_only)
 }
@@ -1623,19 +1623,19 @@ fn main() -> Int {
     fn legacy_stage0_surface_is_rejected_by_every_entry_point() {
         let (dir, file_path) = write_temp_gift("legacy_reject", ERGONOMIC_SURFACE_PROGRAM);
 
-        // 文本与 JSON 两种形态都必须给出同一个唯一迁移码。
-        let text_err = cmd_check(&file_path, false).expect_err("legacy 表层不得通过 `check`");
+        // Both text and JSON outputs must report the same single migration error code.
+        let text_err = cmd_check(&file_path, false).expect_err("legacy surface must not pass `check`");
         assert!(
             text_err.contains("E-MIG-LEGACY-SURFACE-REMOVED"),
-            "文本诊断缺少唯一迁移码：{text_err}"
+            "text diagnostic missing canonical migration code: {text_err}"
         );
-        let json_err = cmd_check(&file_path, true).expect_err("legacy 表层不得通过 `check --json`");
+        let json_err = cmd_check(&file_path, true).expect_err("legacy surface must not pass `check --json`");
         let report: CheckReport = serde_json::from_str(&json_err)
-            .unwrap_or_else(|_| panic!("JSON 诊断不可解析：{json_err}"));
+            .unwrap_or_else(|_| panic!("JSON diagnostic failed to parse: {json_err}"));
         assert!(!report.ok);
         assert_eq!(report.diagnostics[0].code, "E-MIG-LEGACY-SURFACE-REMOVED");
 
-        // run / build / fmt 同样不接受。
+        // run / build / fmt must also reject legacy surface.
         assert!(cmd_run(&file_path, DEFAULT_FUEL).is_err());
         assert!(cmd_build(&file_path, &dir.join("out")).is_err());
         assert!(cmd_fmt(&file_path, true).is_err());
@@ -1658,21 +1658,21 @@ decide main() -> Int {
 ";
         let (dir, file_path) = write_temp_gift("v24_e2e", source);
 
-        let checked = cmd_check(&file_path, false).expect("v2.4 程序必须通过 check");
+        let checked = cmd_check(&file_path, false).expect("v2.4 program must pass check");
         assert!(
             checked.contains("OK:"),
             "unexpected check output: {checked}"
         );
 
-        let value = cmd_run(&file_path, DEFAULT_FUEL).expect("v2.4 程序必须可执行");
-        assert_eq!(value, 20, "p.y 必须为 20");
+        let value = cmd_run(&file_path, DEFAULT_FUEL).expect("v2.4 program must execute");
+        assert_eq!(value, 20, "p.y must equal 20");
 
         let out_dir = dir.join("out_crate");
-        let written = cmd_build(&file_path, &out_dir).expect("v2.4 构建必须产出 crate");
+        let written = cmd_build(&file_path, &out_dir).expect("v2.4 build must emit crate");
         assert_eq!(
             written.len(),
             3,
-            "必须产出 Cargo.toml + src/lib.rs + src/main.rs"
+            "must emit Cargo.toml + src/lib.rs + src/main.rs"
         );
         let lib_rs =
             read_file_to_string_bounded(&out_dir.join("src").join("lib.rs"), MAX_FILE_BYTES as u64)
@@ -1681,7 +1681,7 @@ decide main() -> Int {
         assert!(lib_rs.contains("pub struct Point"));
         assert!(
             lib_rs.contains("pub fn main"),
-            "入口必须以 `main` 暴露：\n{lib_rs}"
+            "entrypoint must be exposed as `main`:\n{lib_rs}"
         );
 
         let _ = fs::remove_dir_all(&dir);

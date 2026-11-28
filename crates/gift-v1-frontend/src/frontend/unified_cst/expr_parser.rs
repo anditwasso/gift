@@ -129,7 +129,7 @@ impl<'a> Parser<'a> {
             self.error(
                 "E-SYN-CHAINED-COMPARISON",
                 format!(
-                    "不允许链式比较运算符 `{}`，请使用 `&&` 显式连接（ADR-074 G-FIX-2）",
+                    "chained comparison operator `{}` is forbidden; join comparisons explicitly with `&&` (ADR-074 G-FIX-2)",
                     bad_tok.lexeme
                 ),
                 bad_tok.span,
@@ -243,7 +243,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// 判断 `.` 后是否已遇到换行或块/分隔边界，触发 LSP 实时联想残缺输入恢复。
+    /// Checks whether `.` is immediately followed by a newline or block/delimiter boundary, triggering LSP live-completion recovery.
     pub(super) fn is_incomplete_dot_boundary(&self, dot_span: Span) -> bool {
         let next = self.peek();
         next.span.line > dot_span.line
@@ -259,19 +259,19 @@ impl<'a> Parser<'a> {
             || (self.in_header_expr && next.kind == TokenKind::LBrace)
     }
 
-    /// 解析 ADR-074 前导点变体表达式 `.Variant` / `.Variant(...)`，
-    /// 并在 `== .` / `else .` 后遇换行或 `}` 时恢复为 `IncompleteLeadingDotVariant`。
+    /// Parses an ADR-074 leading-dot variant expression `.Variant` / `.Variant(...)`,
+    /// recovering as `IncompleteLeadingDotVariant` when `== .` or `else .` is followed by a newline or `}`.
     pub(super) fn parse_leading_dot_variant(&mut self) -> Option<Expr> {
         let dot_tok = self.bump();
         if self.is_incomplete_dot_boundary(dot_tok.span) {
             self.error(
                 "E-SYN-INCOMPLETE-LEADING-DOT-VARIANT",
-                "前导点变体 `.` 后缺少变体标识符（已触发 LSP 残缺输入恢复）",
+                "missing variant identifier after leading `.` (LSP incomplete-input recovery triggered)",
                 dot_tok.span,
             );
             return Some(Expr::IncompleteLeadingDotVariant { span: dot_tok.span });
         }
-        let (variant, vspan) = self.expect_ident("前导点变体")?;
+        let (variant, vspan) = self.expect_ident("leading-dot variant")?;
         let mut type_name = String::with_capacity(1 + variant.len());
         type_name.push('.');
         type_name.push_str(&variant);
@@ -309,7 +309,7 @@ impl<'a> Parser<'a> {
                         let span = expr.span().merge(dot_tok.span);
                         self.error(
                             "E-SYN-INCOMPLETE-MEMBER-ACCESS",
-                            "成员访问 `.` 后缺少成员标识符（已触发 LSP 残缺输入恢复）",
+                            "missing member identifier after `.` (LSP incomplete-input recovery triggered)",
                             dot_tok.span,
                         );
                         expr = Expr::IncompleteMemberAccess {
@@ -318,7 +318,7 @@ impl<'a> Parser<'a> {
                         };
                         break;
                     }
-                    let (member, mspan) = self.expect_ident("成员")?;
+                    let (member, mspan) = self.expect_ident("member")?;
                     if self.peek_kind() == TokenKind::LParen {
                         self.bump();
                         let args = self.parse_arg_list();
@@ -379,12 +379,12 @@ impl<'a> Parser<'a> {
             let tok = self.peek();
             self.error(
                 "E-SYN-TRAILING-CLOSURE-FORBIDDEN",
-                "Gift P-1 禁止尾随闭包 `{ ... }` 语法",
+                "Gift P-1 forbids trailing closure `{ ... }` syntax",
                 tok.span,
             );
             self.error(
                 "E-SYN-FORBIDDEN-TRAILING-CLOSURE",
-                "Gift v2.4+ 禁止尾随闭包 `{ ... }` 语法",
+                "Gift v2.4+ forbids trailing closure `{ ... }` syntax",
                 tok.span,
             );
         }
@@ -482,7 +482,7 @@ impl<'a> Parser<'a> {
             TokenKind::Dot => self.parse_leading_dot_variant(),
             TokenKind::Ident => {
                 let tok = self.bump();
-                // 上下文关键字 `within <budget> { ... }` 预算块表达式（支持后缀 `?` 等操作）
+                // Contextual keyword `within <budget> { ... }` budget block expression (supports postfix `?`, etc.)
                 if tok.lexeme == "within"
                     && self.peek().span.line == tok.span.line
                     && matches!(
@@ -510,12 +510,12 @@ impl<'a> Parser<'a> {
                     }));
                 }
 
-                // 循环域关键字 break / continue（类型 Never）
+                // Loop-scoped keywords `break` / `continue` (type `Never`)
                 if tok.lexeme == "break" || tok.lexeme == "continue" {
                     if self.loop_depth == 0 {
                         self.error(
                             "E-SYN-LOOP-CTRL-OUTSIDE-LOOP",
-                            format!("`{}` 仅允许在 `for` 循环体内使用", tok.lexeme),
+                            format!("`{}` is only allowed inside a `for` loop body", tok.lexeme),
                             tok.span,
                         );
                     }
@@ -533,7 +533,7 @@ impl<'a> Parser<'a> {
                     self.reject_trailing_closure_if_present();
                     let span = tok.span.merge(close.span);
 
-                    // `Set([...])` 集合字面量
+                    // `Set([...])` set literal
                     if tok.lexeme == "Set"
                         && args.len() == 1
                         && matches!(&args[0], CallArg::Positional(Expr::ListLit { .. }))
@@ -543,7 +543,7 @@ impl<'a> Parser<'a> {
                         return Some(Expr::SetLit { elements, span });
                     }
 
-                    // FE-01 括号构造语法：大写首字母类型名 `Vault(k: v)`
+                    // FE-01 parenthesized constructor syntax: UpperCamelCase type name `Vault(k: v)`
                     if tok
                         .lexeme
                         .chars()
@@ -574,7 +574,7 @@ impl<'a> Parser<'a> {
                 let tok = self.peek();
                 self.error(
                     "E-SYN-EXPECTED-EXPR",
-                    format!("期望表达式，实际遇到 `{}`", tok.lexeme),
+                    format!("expected expression, found `{}`", tok.lexeme),
                     tok.span,
                 );
                 None
@@ -582,7 +582,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// 真 LL(1) 左因子分解：`[]`、`[:]`、`[a, b]`、`[k: v]`。
+    /// Strict LL(1) left-factoring for `[]`, `[:]`, `[a, b]`, and `[k: v]`.
     pub(super) fn parse_bracket_lit(&mut self) -> Option<Expr> {
         let open = self.bump(); // `[`
         if self.peek_kind() == TokenKind::RBracket {
@@ -638,7 +638,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// 真 LL(1) 左因子分解参数列表：支持位置参数、命名参数 `k: v` 与记录展开更新 `..base`。
+    /// Strict LL(1) left-factored argument list supporting positional arguments, named `k: v` arguments, and `..base` record spread updates.
     pub(super) fn parse_arg_list(&mut self) -> Vec<CallArg> {
         let mut args = Vec::with_capacity(if self.peek_kind() == TokenKind::RParen {
             0
@@ -679,7 +679,7 @@ impl<'a> Parser<'a> {
                         }) {
                             self.error(
                                 "E-SYN-DUP-FIELD",
-                                format!("重复的具名字段实参 `{name}`"),
+                                format!("duplicate named field argument `{name}`"),
                                 span,
                             );
                         }
@@ -693,7 +693,7 @@ impl<'a> Parser<'a> {
                     other => {
                         self.error(
                             "E-SYN-INVALID-NAMED-ARG",
-                            "命名参数左侧必须是字段标识符",
+                            "left-hand side of a named argument must be a field identifier",
                             other.span(),
                         );
                     }

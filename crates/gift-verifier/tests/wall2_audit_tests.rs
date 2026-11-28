@@ -94,7 +94,7 @@ fn resign_gfc1_v2(raw: &[u8]) -> Vec<u8> {
     out
 }
 
-// ---------- 正例测试 ----------
+// ---------- Positive Tests ----------
 
 #[test]
 fn pos_valid_rust0_and_gfc1_v2_full_bundle_passes() {
@@ -124,7 +124,7 @@ fn pos_valid_rust0_and_gfc1_v2_full_bundle_passes() {
     assert_eq!(report.fn_symbol.as_deref(), Some("transfer"));
 }
 
-// ---------- 反例测试：Rust-0 AST 子集 ----------
+// ---------- Negative Tests: Rust-0 AST Subset ----------
 
 #[test]
 fn neg_rejects_all_unsafe_forms() {
@@ -211,12 +211,12 @@ fn neg_rejects_slice_indexing_and_unwrap_expect() {
 
 #[test]
 fn neg_rejects_stack_frame_overflow_and_recursion() {
-    // 单函数超默认 embedded_core_m0 派生上限 (64 KiB / 4 = 16 KiB)
+    // Single function exceeds default embedded_core_m0 derived limit (64 KiB / 4 = 16 KiB)
     let big_local = "pub fn blow_stack() -> u8 { let buf: [u8; 16385] = [0u8; 16385]; 0 }";
     let errs = verify_rust0_source(big_local, Rust0Config::default()).unwrap_err();
     assert!(errs.iter().any(|e| e.code == "E-W2-STACK-OVERFLOW"));
 
-    // 传递调用链合并超默认 16 KiB（9 KiB + 9 KiB = 18 KiB > 16 KiB）
+    // Transitive call chain exceeds default 16 KiB limit (9 KiB + 9 KiB = 18 KiB > 16 KiB)
     let chain = r#"
         pub fn leaf() -> u8 { let _a: [u8; 9000] = [0u8; 9000]; 0 }
         pub fn root() -> u8 { let _b: [u8; 9000] = [0u8; 9000]; leaf() }
@@ -224,13 +224,13 @@ fn neg_rejects_stack_frame_overflow_and_recursion() {
     let errs = verify_rust0_source(chain, Rust0Config::default()).unwrap_err();
     assert!(errs.iter().any(|e| e.code == "E-W2-STACK-OVERFLOW"));
 
-    // 直接递归导致无界栈
+    // Direct recursion causes unbounded stack growth
     let rec = "pub fn fact(n: u64) -> u64 { if n == 0 { 1 } else { fact(n - 1) } }";
     let errs = verify_rust0_source(rec, Rust0Config::default()).unwrap_err();
     assert!(errs.iter().any(|e| e.code == "E-W2-RECURSION"));
 }
 
-// ---------- 反例测试：GFC1 v2 字节级证书与哈希绑定 ----------
+// ---------- Negative Tests: GFC1 v2 Byte-Level Certificate & Hash Binding ----------
 
 #[test]
 fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
@@ -240,7 +240,7 @@ fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
     let cert = make_valid_cert(gift_src, rs_src, bin, vec![OPCODE_RUP, OPCODE_EMPTY_CLAUSE]);
     let raw = cert.encode().expect("encode");
 
-    // 1. 篡改任意 1 bit -> 尾部 SHA-256 摘要校验失败
+    // 1. Flipping any single bit fails trailing SHA-256 digest verification
     let mut tampered = raw.clone();
     tampered[20] ^= 0x01;
     assert_eq!(
@@ -248,7 +248,7 @@ fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
         Err(CertError::BadCertDigest)
     );
 
-    // 2. 源码 SHA-256 不匹配
+    // 2. Source SHA-256 mismatch
     let parsed = Gfc1V2Cert::parse_and_verify(&raw, true).expect("parse");
     assert_eq!(
         parsed.verify_bindings(&BindingInputs {
@@ -259,7 +259,7 @@ fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
         Err(CertError::GiftSourceHashMismatch)
     );
 
-    // 3. Rust-0 SHA-256 不匹配
+    // 3. Rust-0 artifact SHA-256 mismatch
     assert_eq!(
         parsed.verify_bindings(&BindingInputs {
             gift_src: Some(gift_src),
@@ -269,7 +269,7 @@ fn neg_gfc1_v2_tampered_digest_and_hash_binding_rejected() {
         Err(CertError::Rust0ArtifactHashMismatch)
     );
 
-    // 4. 二进制产物 SHA-256 不匹配
+    // 4. Target binary SHA-256 mismatch
     assert_eq!(
         parsed.verify_bindings(&BindingInputs {
             gift_src: Some(gift_src),
@@ -291,7 +291,7 @@ fn neg_gfc1_v2_rejects_assumed_opcode_in_strict_mode_and_bad_magic() {
         bin,
         vec![OPCODE_ASSUMED_TRUSTED, OPCODE_EMPTY_CLAUSE],
     );
-    cert.header.flags = 0; // 未置位头标志，由 --strict 强制拦截
+    cert.header.flags = 0; // Header flag unset; rejected in --strict mode
     let raw = cert.encode().expect("encode");
 
     assert_eq!(
@@ -300,7 +300,7 @@ fn neg_gfc1_v2_rejects_assumed_opcode_in_strict_mode_and_bad_magic() {
     );
     assert!(Gfc1V2Cert::parse_and_verify(&raw, false).is_ok());
 
-    // 端到端 bundle 入口同样拒绝
+    // End-to-end bundle entry point must also reject
     let res = verify_wall2_bundle(
         "pub fn f() -> i64 { 1 }",
         Rust0Config::default(),
@@ -315,7 +315,7 @@ fn neg_gfc1_v2_rejects_assumed_opcode_in_strict_mode_and_bad_magic() {
     );
 }
 
-// ---------- Batch 1 Task 7: GFC1 v2 完整 22 操作码、TargetStackPolicy 与 Wall2VerifiedReceipt ----------
+// ---------- Batch 1 Task 7: Full 22-Opcode GFC1 v2, TargetStackPolicy & Wall2VerifiedReceipt ----------
 
 #[test]
 fn pos_gfc1_v2_covers_all_22_canonical_opcodes_in_linear_pass() {

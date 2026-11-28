@@ -200,36 +200,36 @@ OBJECTIVE_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = tuple(
 )
 
 RE_SELECTIVE_CONTROL = re.compile(
-    r"(?:selective\s+control|选择性控制)",
+    "(?:selective\\s+control|\u9009\u62e9\u6027\u63a7\u5236)",
     re.IGNORECASE,
 )
 
 IMPOSSIBILITY_LAW_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     (
         "Law 1 (Halting / Rice / QF_NIA)",
-        re.compile(r"(?:Halting|Rice|QF_NIA|停机|不可判定)", re.IGNORECASE),
+        re.compile("(?:Halting|Rice|QF_NIA|\u505c\u673a|\u4e0d\u53ef\u5224\u5b9a)", re.IGNORECASE),
     ),
     (
         "Law 2 (Specification-Intent Gap)",
         re.compile(
-            r"(?:Spec(?:ification)?\s*[-–—]\s*Intent|Intent\s+Gap|规约\s*[-–—]\s*意图)",
+            "(?:Spec(?:ification)?\\s*[-\u2013\u2014]\\s*Intent|Intent\\s+Gap|\u89c4\u7ea6\\s*[-\u2013\u2014]\\s*\u610f\u56fe)",
             re.IGNORECASE,
         ),
     ),
     (
         "Law 3 (External Oracle Drift)",
-        re.compile(r"(?:Oracle|预言机)", re.IGNORECASE),
+        re.compile("(?:Oracle|\u9884\u8a00\u673a)", re.IGNORECASE),
     ),
     (
         "Law 4 (Hardware / Compiler TCB)",
         re.compile(
-            r"(?:Hardware\s*/\s*rustc|Compiler\s+TCB|Hardware.*TCB|硬件\s*/\s*rustc|硬件.*TCB)",
+            "(?:Hardware\\s*/\\s*rustc|Compiler\\s+TCB|Hardware.*TCB|\u786c\u4ef6\\s*/\\s*rustc|\u786c\u4ef6.*TCB)",
             re.IGNORECASE,
         ),
     ),
     (
         "Law 5 (CAP / FLP / Two-Generals / BFT)",
-        re.compile(r"(?:\bCAP\b|\bFLP\b|Two[- ]Generals|两将军)", re.IGNORECASE),
+        re.compile("(?:\\bCAP\\b|\\bFLP\\b|Two[- ]Generals|\u4e24\u5c06\u519b)", re.IGNORECASE),
     ),
 )
 
@@ -1222,7 +1222,7 @@ def check_gate4_proof_matrix_doc(repo_root: Path) -> GateResult:
     has_selective_control = bool(RE_SELECTIVE_CONTROL.search(body_text))
     if not has_selective_control:
         violations.append(
-            f"Missing `Selective Control` (`选择性控制`) coverage in {PROOF_MATRIX_REL.as_posix()}"
+            f"Missing `Selective Control` coverage in {PROOF_MATRIX_REL.as_posix()}"
         )
 
     # 4. Verify all 5 Impossibility Laws are explicitly mapped.

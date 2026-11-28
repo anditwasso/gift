@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
-// `SPEC-M8` §2.1 目标唯一归属契约（I1–I6）的对抗性测试。
+// Adversarial tests for the `SPEC-M8` section 2.1 unique goal-ownership contract (I1-I6).
 //
-// 设计原则：每个不变量都至少有一条"只违反它"的负例，断言必须命中**该不变量自身的标记**，
-// 不允许以"返回非空"充当通过。
+// Design principle: every invariant has at least one targeted negative case that asserts its own exact tag,
+// never accepting a generic non-empty error list as a pass.
 #![cfg(test)]
 
 use super::*;
@@ -34,7 +34,7 @@ fn contains_goal(list: &[String], goal: &str) -> bool {
 
 fn render_table(specs: &[SpecDef]) -> String {
     let mut out = String::from(
-        "| 编号 | 坐标 | 形式化证明义务 | Lean 4 模块 | 归属规范（主 / 协） |\n\
+        "| Goal | Coordinate | Formal Proof Obligation | Lean 4 Module | Owner Spec (Primary / Co) |\n\
          | :---: | :--- | :--- | :--- | :--- |\n",
     );
     for goal in proof_goal_ids() {
@@ -54,9 +54,9 @@ fn render_table(specs: &[SpecDef]) -> String {
                     .map(|id| format!("`{id}`"))
                     .collect();
                 if others.is_empty() {
-                    format!("`{}`（主）", o.id)
+                    format!("`{}`\u{ff08}\u{4e3b}\u{ff09}", o.id)
                 } else {
-                    format!("`{}`（主）· {}", o.id, others.join(" · "))
+                    format!("`{}`\u{ff08}\u{4e3b}\u{ff09}· {}", o.id, others.join(" · "))
                 }
             }
             None if coverers.is_empty() => "—".to_string(),
@@ -67,7 +67,7 @@ fn render_table(specs: &[SpecDef]) -> String {
                 .join(" · "),
         };
         out.push_str(&format!(
-            "| **`{goal}`** | 第 1 跳 × 唯一性 | 义务 | `Gift14` | {cell} |\n"
+            "| **`{goal}`** | Hop 1 x Uniqueness | Obligation | `Gift14` | {cell} |\n"
         ));
     }
     out
@@ -93,12 +93,12 @@ fn render(specs: &[SpecDef], with_table: bool) -> Vec<SpecFileRecord> {
             body.push_str("---\n\n");
             body.push_str(&format!("# {}\n\n", d.id));
             if d.prose.is_empty() {
-                body.push_str("> 隶属 总纲。\n\n");
+                body.push_str("> Belongs to master spec.\n\n");
             } else {
-                body.push_str(&format!("> 隶属 总纲，覆盖 {}。\n\n", d.prose.join("、")));
+                body.push_str(&format!("> Belongs to master spec, covering {}.\n\n", d.prose.join(", ")));
             }
             if idx == 0 && with_table {
-                body.push_str("## 二、4 跳 × 4 公理 = 16 格证明矩阵\n\n");
+                body.push_str("## 2. 4 Hops x 4 Axioms = 16-Cell Proof Matrix\n\n");
                 body.push_str(&table);
             }
             SpecFileRecord {
@@ -117,7 +117,7 @@ fn render(specs: &[SpecDef], with_table: bool) -> Vec<SpecFileRecord> {
         .collect()
 }
 
-/// 4 份规范 × 5 目标，`covers == owns`，抬头散文与契约一致。
+/// 4 specs x 5 goals each, `covers == owns`, header prose aligned with contract.
 fn valid_matrix() -> Vec<SpecDef> {
     let block = |from: usize| goals(from, from + 4);
     vec![
@@ -151,24 +151,24 @@ fn valid_matrix() -> Vec<SpecDef> {
 fn assert_violation(errors: &[String], tag: &str) {
     assert!(
         errors.iter().any(|e| e.starts_with(tag)),
-        "期望命中 {tag}，实际为：{errors:#?}"
+        "expected {tag}, got: {errors:#?}"
     );
 }
 
 #[test]
 fn accepts_consistent_matrix() {
     let errors = verify_goal_ownership(&render(&valid_matrix(), true));
-    assert!(errors.is_empty(), "合法矩阵不应报错：{errors:#?}");
+    assert!(errors.is_empty(), "valid matrix must not error: {errors:#?}");
 }
 
 #[test]
 fn accepts_contributor_widening() {
     let mut defs = valid_matrix();
-    // SPEC-M2 以协作者身份扩覆盖 G-01（本身不主责），归属表须同步出现两个规范。
+    // SPEC-M2 co-covers G-01 without owning it; both specs must appear in the ownership table.
     defs[1].covers.as_mut().unwrap().push("G-01".to_string());
     defs[1].prose = defs[1].covers.clone().unwrap();
     let errors = verify_goal_ownership(&render(&defs, true));
-    assert!(errors.is_empty(), "协覆盖合法时不应报错：{errors:#?}");
+    assert!(errors.is_empty(), "valid co-coverage must not error: {errors:#?}");
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn rejects_missing_declaration() {
     assert_violation(&errors, "[I0]");
     assert!(
         errors.iter().any(|e| e.contains("covers_goals")),
-        "I0 诊断必须点名缺失的键：{errors:#?}"
+        "I0 diagnostic must name the missing key: {errors:#?}"
     );
 }
 
@@ -196,7 +196,7 @@ fn rejects_duplicate_owner() {
         errors
             .iter()
             .any(|e| e.starts_with("[I1]") && e.contains("G-01")),
-        "重复主责必须被 I1 点名：{errors:#?}"
+        "duplicate primary owner must be flagged by I1: {errors:#?}"
     );
 }
 
@@ -211,7 +211,7 @@ fn rejects_unowned_goal() {
         errors
             .iter()
             .any(|e| e.starts_with("[I1]") && e.contains("G-20")),
-        "G-20 失去主责必须被 I1 点名：{errors:#?}"
+        "unowned G-20 must be flagged by I1: {errors:#?}"
     );
 }
 
@@ -228,7 +228,7 @@ fn rejects_uncovered_goal() {
         errors
             .iter()
             .any(|e| e.starts_with("[I3]") && e.contains("G-20")),
-        "G-20 规约真空必须被 I3 点名：{errors:#?}"
+        "uncovered G-20 must be flagged by I3: {errors:#?}"
     );
 }
 
@@ -236,11 +236,11 @@ fn rejects_uncovered_goal() {
 fn rejects_registry_table_drift() {
     let defs = valid_matrix();
     let mut specs = render(&defs, true);
-    // 篡改归属表：把 G-01 行的主责记号挪到另一个规范
+    // Tamper with the ownership table: move the primary-owner marker on G-01 to another spec
     let patched = specs[0]
         .body
-        .replace("`SPEC-M1`（主） |", "`SPEC-M4`（主） |");
-    assert_ne!(patched, specs[0].body, "篡改锚点必须命中，否则测试无效");
+        .replace("`SPEC-M1`\u{ff08}\u{4e3b}\u{ff09} |", "`SPEC-M4`\u{ff08}\u{4e3b}\u{ff09} |");
+    assert_ne!(patched, specs[0].body, "tamper anchor must match or the test is vacuous");
     specs[0].body = patched;
     let errors = verify_goal_ownership(&specs);
     assert_violation(&errors, "[I4]");
@@ -254,7 +254,7 @@ fn rejects_prose_drift() {
     assert_violation(&errors, "[I6]");
     assert!(
         errors.iter().any(|e| e.contains("G-20")),
-        "I6 必须点名多出的坐标：{errors:#?}"
+        "I6 must flag extra goal coordinates in prose: {errors:#?}"
     );
 }
 
@@ -267,7 +267,7 @@ fn rejects_out_of_range_goal() {
         errors
             .iter()
             .any(|e| e.starts_with("[I5]") && e.contains("G-21")),
-        "越界编号必须被 I5 拒绝：{errors:#?}"
+        "out-of-range goal ID must be rejected by I5: {errors:#?}"
     );
 }
 
@@ -287,7 +287,7 @@ fn real_repo_goal_ownership_is_consistent() {
     let errors = verify_goal_ownership_at(repo_root);
     assert!(
         errors.is_empty(),
-        "真实仓库的 `G-01`–`G-20` 归属契约必须自洽：{errors:#?}"
+        "real repository `G-01`-`G-20` ownership contract must be consistent: {errors:#?}"
     );
 
     let specs = collect_spec_records(repo_root, &repo_root.join("docs/spec")).unwrap();
@@ -295,13 +295,13 @@ fn real_repo_goal_ownership_is_consistent() {
     for spec in &specs {
         assert!(
             spec.owns_goals.is_some() && spec.covers_goals.is_some(),
-            "{} 必须同时声明 owns_goals 与 covers_goals",
+            "{} must declare both owns_goals and covers_goals",
             spec.rel_path
         );
         declared += spec.covers_goals.as_ref().unwrap().len();
     }
     assert!(
         declared >= TOTAL_PROOF_GOALS,
-        "覆盖声明总量（{declared}）少于目标数（{TOTAL_PROOF_GOALS}），说明归属被稀释"
+        "total declared coverage ({declared}) is less than goal count ({TOTAL_PROOF_GOALS}); ownership is diluted"
     );
 }

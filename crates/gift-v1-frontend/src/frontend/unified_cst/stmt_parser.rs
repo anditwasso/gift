@@ -44,7 +44,7 @@ impl<'a> Parser<'a> {
         if self.loop_depth == 0 {
             self.error(
                 "E-SYN-LOOP-CTRL-OUTSIDE-LOOP",
-                format!("`{}` 仅允许在 `for` 循环体内使用", tok.lexeme),
+                format!("`{}` is only allowed inside a `for` loop body", tok.lexeme),
                 tok.span,
             );
         }
@@ -112,10 +112,10 @@ impl<'a> Parser<'a> {
     pub(super) fn parse_bind_stmt(&mut self, allow_import: bool) -> Option<BindStmt> {
         let kw = self.bump();
         let pattern = self.parse_pattern()?;
-        // 局部类型标注已被删除：`bind` 的类型 100% 由右侧表达式决定。
-        // 若此处见到 `:`，交给 `expect_token('=')` 产生明确的语法诊断，而不是静默忽略。
-        // 模块导入形式：`bind std.core.math` / `bind std.core` / `bind ledger`
-        // （尾段可选；单段路径此前被误判为缺失 `=` 的局部绑定）。
+        // Local type annotations are removed: `bind` types are 100% inferred from the RHS expression.
+        // If `:` appears here, delegate to `expect_token('=')` for a clear syntax diagnostic rather than silently ignoring it.
+        // Module import forms: `bind std.core.math` / `bind std.core` / `bind ledger`
+        // (trailing segments optional; single-segment paths were previously misclassified as local bindings missing `=`).
         let import_head = if allow_import && self.peek_kind() != TokenKind::Eq {
             match &pattern {
                 Pattern::Construct {
@@ -135,7 +135,7 @@ impl<'a> Parser<'a> {
             let mut end_span = head_span;
             while self.peek_kind() == TokenKind::Dot {
                 self.bump();
-                let (seg, seg_span) = self.expect_ident("模块路径段")?;
+                let (seg, seg_span) = self.expect_ident("module path segment")?;
                 full.push('.');
                 full.push_str(&seg);
                 end_span = seg_span;
@@ -188,7 +188,7 @@ impl<'a> Parser<'a> {
             if self.reject_colon_block_if_present() {
                 return None;
             }
-            // ADR-074: `check cond else .Variant(...)` 单变体早退语法（含 LSP `else .` 残缺输入恢复）
+            // ADR-074: `check cond else .Variant(...)` single-variant early-return syntax (including LSP `else .` recovery)
             if self.peek_kind() == TokenKind::Dot {
                 let variant_expr = self.parse_leading_dot_variant()?;
                 let vspan = variant_expr.span();
@@ -262,7 +262,7 @@ impl<'a> Parser<'a> {
                     } else if self.peek_kind() == TokenKind::Ident {
                         parts.push(self.bump().lexeme.clone());
                     } else {
-                        let (name, _) = self.expect_ident("循环模式变量")?;
+                        let (name, _) = self.expect_ident("loop pattern variable")?;
                         parts.push(name);
                     }
                     if self.peek_kind() == TokenKind::Comma {
@@ -280,7 +280,7 @@ impl<'a> Parser<'a> {
                 self.bump();
                 "_".to_string()
             } else {
-                let (v, _) = self.expect_ident("循环变量")?;
+                let (v, _) = self.expect_ident("loop variable")?;
                 v
             };
             self.bump(); // consume `in`
@@ -309,7 +309,7 @@ impl<'a> Parser<'a> {
             if !self.is_contextual("by") {
                 self.in_header_expr = prev;
                 let tok = self.peek();
-                self.error("E-SYN-FOR-IN", "for 循环头缺少 `in`", tok.span);
+                self.error("E-SYN-FOR-IN", "missing `in` in `for` loop header", tok.span);
                 return None;
             }
             self.bump(); // consume `by`
@@ -500,7 +500,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Dot => {
                 let dot_tok = self.bump();
-                let (vname, vspan) = self.expect_ident("前导点变体模式")?;
+                let (vname, vspan) = self.expect_ident("leading-dot variant pattern")?;
                 let mut full_name = String::with_capacity(1 + vname.len());
                 full_name.push('.');
                 full_name.push_str(&vname);
@@ -520,7 +520,7 @@ impl<'a> Parser<'a> {
                 let tok = self.bump();
                 if self.peek_kind() == TokenKind::Dot {
                     self.bump();
-                    let (vname, vspan) = self.expect_ident("变体模式")?;
+                    let (vname, vspan) = self.expect_ident("variant pattern")?;
                     let mut full_name = String::with_capacity(tok.lexeme.len() + 1 + vname.len());
                     full_name.push_str(&tok.lexeme);
                     full_name.push('.');
@@ -546,7 +546,7 @@ impl<'a> Parser<'a> {
                 let tok = self.peek();
                 self.error(
                     "E-SYN-EXPECTED-PATTERN",
-                    format!("期望模式，实际遇到 `{}`", tok.lexeme),
+                    format!("expected pattern, found `{}`", tok.lexeme),
                     tok.span,
                 );
                 None
@@ -554,7 +554,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// 解析构造模式字段列表，支持 ADR-074 尾部 `..` 字段省略语法（如 `Order(id, ..)`）。
+    /// Parses constructor pattern fields, supporting ADR-074 trailing `..` rest wildcards (e.g., `Order(id, ..)`).
     pub(super) fn parse_pattern_construct_fields(
         &mut self,
         name: String,
@@ -573,7 +573,7 @@ impl<'a> Parser<'a> {
                 if self.peek_kind() != TokenKind::RParen {
                     self.error(
                         "E-SYN-PATTERN-REST-NOT-TRAILING",
-                        "模式省略符 `..` 必须位于字段列表尾部",
+                        "pattern rest wildcard `..` must appear at the end of the field list",
                         rest_tok.span,
                     );
                 }
@@ -583,7 +583,7 @@ impl<'a> Parser<'a> {
                 let tok = self.bump();
                 ("_".to_string(), tok.span)
             } else {
-                self.expect_ident("模式字段")?
+                self.expect_ident("pattern field")?
             };
             let (binding, fend) = if self.peek_kind() == TokenKind::Colon {
                 self.bump();

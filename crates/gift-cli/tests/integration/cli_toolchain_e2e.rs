@@ -190,11 +190,11 @@ fn main() -> Int {
     // Unified DST reports `{"ok":true,...,"summary":"... 0 failed"}`, so assert both fields.
     assert!(
         test_json.contains("\"ok\":true"),
-        "DST 报告必须标记 ok=true：{test_json}"
+        "DST report must mark ok=true: {test_json}"
     );
     assert!(
         test_json.contains("0 failed"),
-        "DST 报告必须显式声明零失败：{test_json}"
+        "DST report must explicitly report zero failures: {test_json}"
     );
 
     // 6. `giftc repro` deterministic reproducible build attestation

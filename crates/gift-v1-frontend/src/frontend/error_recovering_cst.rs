@@ -1584,7 +1584,7 @@ type RecoveredId = u64;
             "use std.",
             "module ",
             "}}} ;;; fn after_braces() -> Int { 7 }",
-            "pub fn utf8_emoji() { let x = \"🚀 café 日本語\"; 'a",
+            "pub fn utf8_emoji() { let x = \"🚀 café \u{65E5}\u{672C}\u{8A9E}\"; 'a",
         ];
 
         for src in cases {

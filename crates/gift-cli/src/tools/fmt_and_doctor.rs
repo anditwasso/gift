@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
-//! Gift 规范化格式化器 (`giftc fmt`) 与一站式健康诊断 (`giftc doctor`)
+//! Gift canonical formatter (`giftc fmt`) and unified health diagnostics (`giftc doctor`)
 
 #![forbid(unsafe_code)]
 
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::migrate::{CstToken, TokenKind, TriviaKind, tokenize_lossless};
 use crate::sync_extended::{SsotSyncConfig, SyncMode, run_ssot_sync};
 
-/// 默认格式化参数（可通过 [`FmtConfig`] 覆盖，默认兼容原值）
+/// Default formatting parameters (overridable via [`FmtConfig`], preserving legacy defaults)
 pub const FMT_MAX_WIDTH: usize = 100;
 pub const FMT_INDENT_SPACES: usize = 2;
 
@@ -25,7 +25,7 @@ pub const DEFAULT_TARGET_DERIVED_STACK_BOUND_BYTES: usize = 16_384;
 /// Maximum single file size (16 MiB) permitted during bounded reads to prevent OOM.
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
 
-/// 可配置的格式化与有界读取参数（默认值严格兼容原行为）。
+/// Configurable formatting and bounded-read parameters (defaults match prior behavior).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FmtConfig {
     pub max_width: usize,
@@ -70,7 +70,7 @@ fn reject_symlink_target(path: &Path) -> io::Result<()> {
 }
 
 // ============================================================================
-// Part A: `giftc fmt` — 确定性单格式输出 + 侧车 TriviaMap
+// Part A: `giftc fmt` — Deterministic single-format output + sidecar TriviaMap
 // ============================================================================
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +95,7 @@ pub struct TriviaSlot {
     pub blank_lines_before: usize,
 }
 
-/// 侧车注释表：键为语义 Token 索引（`usize::MAX` 表示文件末尾悬挂注释）
+/// Sidecar comment table keyed by semantic token index (`usize::MAX` marks trailing EOF comments)
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct TriviaMap {
     pub slots: BTreeMap<usize, TriviaSlot>,
@@ -108,7 +108,7 @@ pub struct FmtResult {
     pub preserved_comments: usize,
 }
 
-/// 从源码提取语义 Token 流与侧车 `TriviaMap`
+/// Extracts the semantic token stream and sidecar `TriviaMap` from source
 pub fn extract_tokens_and_trivia(src: &str) -> (Vec<CstToken>, TriviaMap) {
     let raw = tokenize_lossless(&src.replace("\r\n", "\n"));
     let mut semantic = Vec::with_capacity(raw.len());
@@ -146,7 +146,7 @@ pub fn extract_tokens_and_trivia(src: &str) -> (Vec<CstToken>, TriviaMap) {
                         text: tr.text.trim_end().to_string(),
                         blank_lines_before: newlines_since_last.saturating_sub(1).min(1),
                     };
-                    // 若在首个换行之前且前一个语义 Token 存在，则归属为前一个 Token 的行尾注释
+                    // If before the first newline and a prior semantic token exists, attach as its trailing inline comment
                     if newlines_since_last == 0
                         && !semantic.is_empty()
                         && !attached_to_prev_trailing
@@ -182,12 +182,12 @@ pub fn extract_tokens_and_trivia(src: &str) -> (Vec<CstToken>, TriviaMap) {
     (semantic, trivia_map)
 }
 
-/// 执行确定性单格式输出（使用默认 [`FmtConfig`]：100 列上限、2 空格缩进、保留侧车 `TriviaMap` 注释）
+/// Performs deterministic canonical formatting using default [`FmtConfig`] (100-column limit, 2-space indent, preserving sidecar `TriviaMap` comments)
 pub fn format_gift_source(src: &str) -> FmtResult {
     format_gift_source_with_config(src, FmtConfig::default())
 }
 
-/// 使用显式 [`FmtConfig`] 执行确定性格式化（允许覆盖列宽与缩进参数）
+/// Performs deterministic formatting with an explicit [`FmtConfig`] (allowing custom line width and indentation)
 pub fn format_gift_source_with_config(src: &str, cfg: FmtConfig) -> FmtResult {
     let normalized = src.replace("\r\n", "\n");
     let (tokens, trivia_map) = extract_tokens_and_trivia(&normalized);
@@ -223,7 +223,7 @@ pub fn format_gift_source_with_config(src: &str, cfg: FmtConfig) -> FmtResult {
             }
         }
 
-        // 回填前导空行与侧车注释
+        // Re-attach leading blank lines and sidecar comments
         if let Some(slot) = trivia_map.slots.get(&i) {
             if slot.blank_lines_before > 0 && !out.is_empty() && !out.ends_with("\n\n") {
                 if !line_start {
@@ -249,7 +249,7 @@ pub fn format_gift_source_with_config(src: &str, cfg: FmtConfig) -> FmtResult {
             }
         }
 
-        // 语句关键字自动换行（位于非空行中段时）
+        // Insert newline before statement keywords appearing mid-line
         let is_stmt_kw = tok.kind == TokenKind::Ident
             && matches!(
                 tok.text.as_str(),
@@ -282,7 +282,7 @@ pub fn format_gift_source_with_config(src: &str, cfg: FmtConfig) -> FmtResult {
         } else if let Some(prev) = prev_tok
             && needs_space_between(prev, tok)
         {
-            // 超过配置列宽时在逗号或二元运算符处确定性折行
+            // Deterministically wrap at commas or binary operators when exceeding configured line width
             let projected = col + 1 + tok.text.len();
             if projected > max_width
                 && matches!(prev.text.as_str(), "," | "=>" | "<-" | "&&" | "||")
@@ -298,7 +298,7 @@ pub fn format_gift_source_with_config(src: &str, cfg: FmtConfig) -> FmtResult {
         out.push_str(&tok.text);
         col += tok.text.len();
 
-        // 回填行尾注释
+        // Re-attach trailing inline comments
         if let Some(slot) = trivia_map.slots.get(&i)
             && let Some(trailing) = &slot.trailing
         {
@@ -337,7 +337,7 @@ pub fn format_gift_source_with_config(src: &str, cfg: FmtConfig) -> FmtResult {
         }
     }
 
-    // 回填文件末尾悬挂注释
+    // Re-attach trailing EOF comments
     if let Some(eof_slot) = trivia_map.slots.get(&usize::MAX) {
         if !line_start {
             out.push('\n');
@@ -382,12 +382,12 @@ fn needs_space_between(prev: &CstToken, cur: &CstToken) -> bool {
     true
 }
 
-/// 格式化文件（`check_only = true` 用于 CI 硬门禁，使用默认 [`FmtConfig`]）
+/// Formats a file (`check_only = true` for CI check mode, using default [`FmtConfig`])
 pub fn run_fmt_file(path: &Path, check_only: bool) -> io::Result<FmtResult> {
     run_fmt_file_with_config(path, check_only, FmtConfig::default())
 }
 
-/// 使用显式 [`FmtConfig`] 格式化文件（允许覆盖列宽、缩进与有界读取上限）
+/// Formats a file with an explicit [`FmtConfig`] (custom line width, indent, and bounded-read cap)
 pub fn run_fmt_file_with_config(
     path: &Path,
     check_only: bool,
@@ -406,7 +406,7 @@ pub fn run_fmt_file_with_config(
 }
 
 // ============================================================================
-// Part B: `giftc doctor` — 环境、工具链、SSOT、Crate DAG 一站式诊断
+// Part B: `giftc doctor` — Environment, toolchain, SSOT, and Crate DAG diagnostics
 // ============================================================================
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -486,7 +486,7 @@ pub struct DoctorOptions {
     pub run_ssot_gate: bool,
 }
 
-/// 运行全套 `giftc doctor` 诊断
+/// Runs the complete `giftc doctor` diagnostic suite
 pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorReport> {
     let mut checks = vec![
         check_repro_environment(repo_root),
@@ -496,7 +496,7 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
         probe_smt_solver(),
     ];
 
-    // 3. SSOT 门禁健康度
+    // 3. SSOT gate health
     if opts.run_ssot_gate {
         let cfg = SsotSyncConfig::default_for(repo_root, SyncMode::VerifyOnly);
         match run_ssot_sync(&cfg) {
@@ -505,7 +505,7 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
                 category: "ssot".to_string(),
                 status: CheckStatus::Pass,
                 summary: format!(
-                    "SSOT 4 项门禁通过（Rust @spec {:.2}%, Lean {} 模块, 0 死链, lock={}）",
+                    "All 4 SSOT gates passed (Rust @spec {:.2}%, Lean {} modules, 0 broken links, lock={})",
                     rep.metrics.coverage_pct_bps as f64 / 100.0,
                     rep.metrics.lean_module_count,
                     rep.lock_status
@@ -517,27 +517,27 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
                 category: "ssot".to_string(),
                 status: CheckStatus::Fail,
                 summary: format!(
-                    "SSOT 门禁失败：{} 项违规（lock={}）",
+                    "SSOT gate failed: {} violations (lock={})",
                     rep.violations.len(),
                     rep.lock_status
                 ),
                 remediation: Some(
-                    "运行 `giftc docs-sync --verify-ssot` 查看详细违规并修复".to_string(),
+                    "Run `giftc docs-sync --verify-ssot` to inspect and fix violations".to_string(),
                 ),
             }),
             Err(e) => checks.push(DoctorCheck {
                 id: "ssot.governance".to_string(),
                 category: "ssot".to_string(),
                 status: CheckStatus::Fail,
-                summary: format!("SSOT 校验执行异常: {e}"),
+                summary: format!("SSOT verification error: {e}"),
                 remediation: Some(
-                    "确认工作区根目录包含 `docs/spec/` 与 `proofs/lean4/`".to_string(),
+                    "Ensure workspace root contains `docs/spec/` and `proofs/lean4/`".to_string(),
                 ),
             }),
         }
     }
 
-    // 4. Crate DAG 拓扑与确定性审计
+    // 4. Crate DAG topology and determinism audit
     let crate_dag = analyze_workspace_crate_dag(repo_root)?;
     if crate_dag.cycle_nodes.is_empty() {
         checks.push(DoctorCheck {
@@ -545,7 +545,7 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
             category: "crate_dag".to_string(),
             status: CheckStatus::Pass,
             summary: format!(
-                "Workspace DAG 无环（{} crates, {} internal edges）",
+                "Workspace DAG is acyclic ({} crates, {} internal edges)",
                 crate_dag.crate_count, crate_dag.edge_count
             ),
             remediation: None,
@@ -555,8 +555,8 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
             id: "dag.acyclic".to_string(),
             category: "crate_dag".to_string(),
             status: CheckStatus::Fail,
-            summary: format!("检测到 Crate 循环依赖: {:?}", crate_dag.cycle_nodes),
-            remediation: Some("拆解循环依赖边，保持单向分层编译拓扑".to_string()),
+            summary: format!("Detected crate dependency cycle: {:?}", crate_dag.cycle_nodes),
+            remediation: Some("Break circular dependency edges to maintain a layered acyclic compilation topology".to_string()),
         });
     }
 
@@ -565,7 +565,7 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
             id: "dag.forbid_unsafe".to_string(),
             category: "crate_dag".to_string(),
             status: CheckStatus::Pass,
-            summary: "全部 crate 入口均声明 `#![forbid(unsafe_code)]`".to_string(),
+            summary: "All crate entrypoints declare `#![forbid(unsafe_code)]`".to_string(),
             remediation: None,
         });
     } else {
@@ -574,11 +574,11 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
             category: "crate_dag".to_string(),
             status: CheckStatus::Fail,
             summary: format!(
-                "以下 crate 缺少 `#![forbid(unsafe_code)]`: {}",
+                "Crates missing `#![forbid(unsafe_code)]`: {}",
                 crate_dag.missing_forbid_unsafe.join(", ")
             ),
             remediation: Some(
-                "在每个 crate 的 `lib.rs`/`main.rs` 顶部添加 `#![forbid(unsafe_code)]`".to_string(),
+                "Add `#![forbid(unsafe_code)]` at the top of each crate `lib.rs`/`main.rs`".to_string(),
             ),
         });
     }
@@ -588,7 +588,7 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
             id: "dag.determinism".to_string(),
             category: "crate_dag".to_string(),
             status: CheckStatus::Pass,
-            summary: "零 `HashMap`/`HashSet` 违规使用，满足可复现构建约束".to_string(),
+            summary: "Zero `HashMap`/`HashSet` violations; reproducible build constraint satisfied".to_string(),
             remediation: None,
         });
     } else {
@@ -597,14 +597,14 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
             category: "crate_dag".to_string(),
             status: CheckStatus::Warn,
             summary: format!(
-                "发现 {} 处 `HashMap`/`HashSet` 引用（建议替换为 `BTreeMap`/`BTreeSet`）",
+                "Found {} `HashMap`/`HashSet` references (replace with `BTreeMap`/`BTreeSet`)",
                 crate_dag.nondeterministic_map_hits.len()
             ),
-            remediation: Some("替换为 `std::collections::BTreeMap` / `BTreeSet`".to_string()),
+            remediation: Some("Replace with `std::collections::BTreeMap` / `BTreeSet`".to_string()),
         });
     }
 
-    // 5. Wall 2 TCB 最小依赖审计与全仓零 panic 门禁覆盖率
+    // 5. Wall 2 TCB minimal-dependency audit and workspace zero-panic gate coverage
     checks.push(check_wall2_tcb(repo_root, MAX_FILE_BYTES as u64));
     checks.push(check_zero_panic_coverage(repo_root, MAX_FILE_BYTES as u64));
 
@@ -619,11 +619,11 @@ pub fn run_doctor(repo_root: &Path, opts: DoctorOptions) -> io::Result<DoctorRep
                 CheckStatus::Fail
             },
             summary: if lock_ok {
-                "离线构建就绪：`Cargo.lock` 已锁定".to_string()
+                "Offline build ready: `Cargo.lock` is present and locked".to_string()
             } else {
-                "缺少 `Cargo.lock`，无法保证 `--offline --locked` 构建".to_string()
+                "Missing `Cargo.lock`; cannot guarantee `--offline --locked` builds".to_string()
             },
-            remediation: (!lock_ok).then(|| "生成并提交 `Cargo.lock`".to_string()),
+            remediation: (!lock_ok).then(|| "Generate and commit `Cargo.lock`".to_string()),
         });
     }
 
@@ -642,9 +642,9 @@ fn check_repro_environment(repo_root: &Path) -> DoctorCheck {
             id: "repro.toolchain_pin".to_string(),
             category: "env".to_string(),
             status: CheckStatus::Warn,
-            summary: "未检测到 `rust-toolchain.toml` 固定版本锁".to_string(),
+            summary: "No pinned `rust-toolchain.toml` detected".to_string(),
             remediation: Some(
-                "添加固定版本 `rust-toolchain.toml`（禁止浮动 `stable`）".to_string(),
+                "Add a pinned `rust-toolchain.toml` (floating `stable` is forbidden)".to_string(),
             ),
         };
     }
@@ -654,15 +654,15 @@ fn check_repro_environment(repo_root: &Path) -> DoctorCheck {
             id: "repro.toolchain_pin".to_string(),
             category: "env".to_string(),
             status: CheckStatus::Fail,
-            summary: "`rust-toolchain.toml` 使用了浮动通道（stable/nightly）".to_string(),
-            remediation: Some("锁定精确版本号（如 `channel = \"1.100.0\"`）".to_string()),
+            summary: "`rust-toolchain.toml` uses a floating channel (stable/nightly)".to_string(),
+            remediation: Some("Pin an exact toolchain version (e.g., `channel = \"1.100.0\"`)".to_string()),
         };
     }
     DoctorCheck {
         id: "repro.toolchain_pin".to_string(),
         category: "env".to_string(),
         status: CheckStatus::Pass,
-        summary: "`rust-toolchain.toml` 已锁定精确工具链版本".to_string(),
+        summary: "`rust-toolchain.toml` pins an exact toolchain version".to_string(),
         remediation: None,
     }
 }
@@ -692,8 +692,8 @@ fn probe_binary(id: &str, bin: &str, args: &[&str], required: bool) -> DoctorChe
             } else {
                 CheckStatus::Warn
             },
-            summary: format!("未找到 `{bin}` 可执行文件"),
-            remediation: Some(format!("安装 `{bin}` 并确保其位于 `PATH` 中")),
+            summary: format!("Executable `{bin}` not found"),
+            remediation: Some(format!("Install `{bin}` and ensure it is on `PATH`")),
         },
     }
 }
@@ -713,7 +713,7 @@ fn probe_smt_solver() -> DoctorCheck {
                 id: "solver.tier2_smt".to_string(),
                 category: "toolchain".to_string(),
                 status: CheckStatus::Pass,
-                summary: format!("Tier-2 SMT 求解器就绪: {ver}"),
+                summary: format!("Tier-2 SMT solver ready: {ver}"),
                 remediation: None,
             };
         }
@@ -722,15 +722,15 @@ fn probe_smt_solver() -> DoctorCheck {
         id: "solver.tier2_smt".to_string(),
         category: "toolchain".to_string(),
         status: CheckStatus::Warn,
-        summary: "未检测到外部 Z3/cvc5，已自动降级至内置 Tier-1 BigInt 求解器（QF_LIA 全覆盖）"
+        summary: "No external Z3/cvc5 detected; using built-in Tier-1 BigInt solver (full QF_LIA coverage)"
             .to_string(),
         remediation: Some(
-            "如需非线性 QF_NIA 证明，可安装 `z3 >= 4.12.0` 或设置 `$GIFT_Z3_PATH`".to_string(),
+            "For nonlinear QF_NIA proofs, install `z3 >= 4.12.0` or set `$GIFT_Z3_PATH`".to_string(),
         ),
     }
 }
 
-/// 解析 `crates/*/Cargo.toml` 构建内部 Crate DAG 并执行 Kahn 环检测与代码规范审计
+/// Parses `crates/*/Cargo.toml` to build the internal Crate DAG, run Kahn cycle detection, and audit code hygiene
 pub fn analyze_workspace_crate_dag(repo_root: &Path) -> io::Result<CrateDagReport> {
     analyze_workspace_crate_dag_with_limit(repo_root, MAX_FILE_BYTES as u64)
 }
@@ -764,7 +764,7 @@ pub fn analyze_workspace_crate_dag_with_limit(
             nodes.insert(pkg_name.clone());
             raw_deps.insert(pkg_name.clone(), parse_cargo_dep_names(&text));
 
-            // 审计 `#![forbid(unsafe_code)]`
+            // Audit `#![forbid(unsafe_code)]`
             let entry_rs = [crate_dir.join("src/lib.rs"), crate_dir.join("src/main.rs")]
                 .into_iter()
                 .find(|p| p.is_file());
@@ -775,7 +775,7 @@ pub fn analyze_workspace_crate_dag_with_limit(
                 }
             }
 
-            // 审计 `HashMap` / `HashSet`
+            // Audit `HashMap` / `HashSet`
             scan_nondeterministic_collections(
                 repo_root,
                 &crate_dir.join("src"),
@@ -785,7 +785,7 @@ pub fn analyze_workspace_crate_dag_with_limit(
         }
     }
 
-    // 仅保留 workspace 内部边并执行 Kahn 拓扑排序
+    // Keep workspace-internal edges only and run Kahn topological sort
     let mut adj: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut in_degree: BTreeMap<String, usize> = BTreeMap::new();
     for n in &nodes {
@@ -862,10 +862,10 @@ fn check_wall2_tcb(repo_root: &Path, max_file_bytes: u64) -> DoctorCheck {
             id: "wall2.tcb_minimal".to_string(),
             category: "wall2_tcb".to_string(),
             status: CheckStatus::Warn,
-            summary: "未检测到 `crates/gift-verifier/Cargo.toml`，跳过 Wall 2 TCB 依赖审计"
+            summary: "`crates/gift-verifier/Cargo.toml` not found; skipping Wall 2 TCB dependency audit"
                 .to_string(),
             remediation: Some(
-                "确认工作区包含独立 Wall 2 TCB crate `crates/gift-verifier`".to_string(),
+                "Ensure the workspace includes the standalone Wall 2 TCB crate `crates/gift-verifier`".to_string(),
             ),
         };
     }
@@ -877,8 +877,8 @@ fn check_wall2_tcb(repo_root: &Path, max_file_bytes: u64) -> DoctorCheck {
                 id: "wall2.tcb_minimal".to_string(),
                 category: "wall2_tcb".to_string(),
                 status: CheckStatus::Fail,
-                summary: format!("读取 `crates/gift-verifier/Cargo.toml` 失败: {err}"),
-                remediation: Some("检查 `crates/gift-verifier/Cargo.toml` 权限与编码".to_string()),
+                summary: format!("Failed to read `crates/gift-verifier/Cargo.toml`: {err}"),
+                remediation: Some("Check permissions and UTF-8 encoding of `crates/gift-verifier/Cargo.toml`".to_string()),
             };
         }
     };
@@ -904,7 +904,7 @@ fn check_wall2_tcb(repo_root: &Path, max_file_bytes: u64) -> DoctorCheck {
             category: "wall2_tcb".to_string(),
             status: CheckStatus::Pass,
             summary: format!(
-                "Wall 2 TCB (`gift-verifier`) 最小依赖合规：{{{}}}，已启用 `#![forbid(unsafe_code)]`",
+                "Wall 2 TCB (`gift-verifier`) minimal dependencies compliant: {{{}}}, `#![forbid(unsafe_code)]` enabled",
                 dep_list.join(", ")
             ),
             remediation: None,
@@ -912,18 +912,18 @@ fn check_wall2_tcb(repo_root: &Path, max_file_bytes: u64) -> DoctorCheck {
     } else {
         let mut issues = Vec::new();
         if !forbidden.is_empty() {
-            issues.push(format!("发现越界依赖: {}", forbidden.join(", ")));
+            issues.push(format!("Forbidden dependencies found: {}", forbidden.join(", ")));
         }
         if !forbid_unsafe_ok {
-            issues.push("缺少 `#![forbid(unsafe_code)]`".to_string());
+            issues.push("Missing `#![forbid(unsafe_code)]`".to_string());
         }
         DoctorCheck {
             id: "wall2.tcb_minimal".to_string(),
             category: "wall2_tcb".to_string(),
             status: CheckStatus::Fail,
-            summary: format!("Wall 2 TCB (`gift-verifier`) 审计失败：{}", issues.join("；")),
+            summary: format!("Wall 2 TCB (`gift-verifier`) audit failed: {}", issues.join("; ")),
             remediation: Some(
-                "将 `crates/gift-verifier` 依赖严格收敛在 `{sha2, syn}` 并保留 `#![forbid(unsafe_code)]`"
+                "Restrict `crates/gift-verifier` dependencies strictly to `{sha2, syn}` and keep `#![forbid(unsafe_code)]`"
                     .to_string(),
             ),
         }
@@ -937,7 +937,7 @@ fn check_zero_panic_coverage(repo_root: &Path, max_file_bytes: u64) -> DoctorChe
             id: "dag.zero_panic".to_string(),
             category: "crate_dag".to_string(),
             status: CheckStatus::Warn,
-            summary: "未检测到 `crates/` 目录，跳过零 panic 门禁审计".to_string(),
+            summary: "`crates/` directory not found; skipping zero-panic gate audit".to_string(),
             remediation: None,
         };
     }
@@ -956,7 +956,7 @@ fn check_zero_panic_coverage(repo_root: &Path, max_file_bytes: u64) -> DoctorChe
                 id: "dag.zero_panic".to_string(),
                 category: "crate_dag".to_string(),
                 status: CheckStatus::Fail,
-                summary: format!("读取 `crates/` 目录失败: {err}"),
+                summary: format!("Failed to read `crates/` directory: {err}"),
                 remediation: None,
             };
         }
@@ -1008,7 +1008,7 @@ fn check_zero_panic_coverage(repo_root: &Path, max_file_bytes: u64) -> DoctorChe
             category: "crate_dag".to_string(),
             status: CheckStatus::Pass,
             summary: format!(
-                "{core_covered}/{total_crates} crates 启用零 panic 门禁 (unwrap_used/expect_used/panic)，{indexing_covered}/{total_crates} 同时启用 indexing_slicing"
+                "{core_covered}/{total_crates} crates enforce zero-panic lints (unwrap_used/expect_used/panic); {indexing_covered}/{total_crates} also enforce indexing_slicing"
             ),
             remediation: None,
         }
@@ -1018,11 +1018,11 @@ fn check_zero_panic_coverage(repo_root: &Path, max_file_bytes: u64) -> DoctorChe
             category: "crate_dag".to_string(),
             status: CheckStatus::Fail,
             summary: format!(
-                "以下 crate 缺少零 panic 门禁 (unwrap_used/expect_used/panic): {}",
+                "Crates missing zero-panic lints (unwrap_used/expect_used/panic): {}",
                 missing_core.join(", ")
             ),
             remediation: Some(
-                "在 crate 入口添加 `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]`"
+                "Add `#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing))]` to the crate entrypoint"
                     .to_string(),
             ),
         }
@@ -1108,28 +1108,28 @@ mod tests {
 
     #[test]
     fn fmt_preserves_sidecar_comments_and_is_strictly_idempotent() {
-        let messy = r#"/// 外部文档注释
+        let messy = r#"/// Outer doc comment
 fn  step(  state:Ledger,amt:Int ){
-// 行首注释
-state<-state.debit(amt) // 行尾注释
+// Leading line comment
+state<-state.debit(amt) // Trailing inline comment
 if amt>0{
 return state
 }
 }
-// 文件尾注释
+// Trailing EOF comment
 "#;
         let first = format_gift_source(messy);
-        assert!(first.formatted.contains("/// 外部文档注释"));
-        assert!(first.formatted.contains("// 行首注释"));
-        assert!(first.formatted.contains("// 行尾注释"));
-        assert!(first.formatted.contains("// 文件尾注释"));
+        assert!(first.formatted.contains("/// Outer doc comment"));
+        assert!(first.formatted.contains("// Leading line comment"));
+        assert!(first.formatted.contains("// Trailing inline comment"));
+        assert!(first.formatted.contains("// Trailing EOF comment"));
         assert_eq!(first.preserved_comments, 4);
 
-        // 严格幂等：二次格式化零变更
+        // Strictly idempotent: second format pass yields zero diff
         let second = format_gift_source(&first.formatted);
         assert!(
             !second.changed,
-            "fmt 非幂等:\n{}\n---\n{}",
+            "fmt is not idempotent:\n{}\n---\n{}",
             first.formatted, second.formatted
         );
         assert_eq!(first.formatted, second.formatted);

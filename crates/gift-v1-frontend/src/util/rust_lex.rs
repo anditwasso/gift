@@ -371,12 +371,12 @@ mod tests {
 
     #[test]
     fn test_utf8_preserved_while_stripping_comments_and_strings() {
-        let src = "let π = \"café 🚀 // not comment\"; // 日本語コメント\nlet résumé = 42;";
+        let src = "let π = \"café 🚀 // not comment\"; // \u{65E5}\u{672C}\u{8A9E}\u{30B3}\u{30E1}\u{30F3}\u{30C8}\nlet résumé = 42;";
         let stripped = strip_rust_comments_and_strings(src);
         assert!(stripped.contains("let π =  ;"));
         assert!(stripped.contains("\nlet résumé = 42;"));
         assert!(!stripped.contains("café"));
-        assert!(!stripped.contains("日本語"));
+        assert!(!stripped.contains("\u{65E5}\u{672C}\u{8A9E}"));
     }
 
     #[test]

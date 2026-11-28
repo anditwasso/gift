@@ -3,10 +3,10 @@
 """Permanent SSOT and public-release hygiene checker for the Gift monorepo.
 
 Zero external dependencies (Python 3.11+ standard library only).
-Exits 0 if and only if all 30 falsifiable checks pass; exits 1 otherwise.
+Exits 0 if and only if all 31 falsifiable checks pass; exits 1 otherwise.
 
 WS-43 Anti-Theatrical-Gate Contract:
-Every check (1..30) enforces a concrete, falsifiable failure mode with non-empty
+Every check (1..31) enforces a concrete, falsifiable failure mode with non-empty
 scan guards so that missing directories or skipped loops can never rubber-stamp PASS.
 """
 
@@ -34,16 +34,16 @@ NON_ADR_ARCHIVE_EXCLUDED_FILES: Set[str] = {"CHANGELOG.md"}
 PATH_LEAK_EXTENSIONS: Set[str] = {".md", ".rs", ".lean", ".toml", ".yml", ".json", ".sh"}
 
 BANNED_PROSE_TERMS: Tuple[str, ...] = (
-    "世界最标准",
-    "世界标准",
-    "世界级",
-    "神级",
-    "核爆",
-    "焊死",
-    "炼钢炉",
-    "防洗白",
-    "一键解锁",
-    "开发绿灯",
+    "\u4e16\u754c\u6700\u6807\u51c6",
+    "\u4e16\u754c\u6807\u51c6",
+    "\u4e16\u754c\u7ea7",
+    "\u795e\u7ea7",
+    "\u6838\u7206",
+    "\u710a\u6b7b",
+    "\u70bc\u94a2\u7089",
+    "\u9632\u6d17\u767d",
+    "\u4e00\u952e\u89e3\u9501",
+    "\u5f00\u53d1\u7eff\u706f",
     "All45",
     "sec" + "_repo",
     "Sovereign Pure-Rust",
@@ -51,7 +51,7 @@ BANNED_PROSE_TERMS: Tuple[str, ...] = (
 
 LLM_OWNER_REL = "docs/spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md"
 THEORY_OWNER_REL = "docs/spec/PROOF_MATRIX_16CELL_AND_30_THEORIES.md"
-FINAL_SPEC_H2 = "## 知识图谱关联边"
+FINAL_SPEC_H2 = "## \u77e5\u8bc6\u56fe\u8c31\u5173\u8054\u8fb9"
 
 REQUIRED_AGENT_SKILLS: Tuple[str, ...] = (
     "gift-author",
@@ -64,11 +64,11 @@ REQUIRED_AGENT_SKILLS: Tuple[str, ...] = (
 
 RE_STALE_CRATE_COUNT = re.compile(r"\b12-?[Cc]rate")
 RE_RETIRED_CRATE = re.compile(r"gift-author-kernel", re.IGNORECASE)
-RE_RETIRED_ALLOW = re.compile(r"ADR-070|退役|retired", re.IGNORECASE)
+RE_RETIRED_ALLOW = re.compile("ADR-070|\u9000\u5f79|retired", re.IGNORECASE)
 
 RE_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 RE_H2 = re.compile(r"^## (?!#)(.*)$")
-RE_H2_CHINESE_NUM = re.compile(r"^##\s+[一二三四五六七八九十百千]+[、.．\s]")
+RE_H2_CHINESE_NUM = re.compile("^##\\s+[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e\u5343]+[\u3001.\uff0e\\s]")
 RE_H2_ARABIC_NUM = re.compile(r"^##\s+(\d+)\.(?:\s|$)")
 
 RE_MD_TABLE_SEP = re.compile(r"^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?\s*$")
@@ -184,6 +184,7 @@ RE_RUST_LINE_COMMENT = re.compile(r"//.*")
 RE_INNER_DENY_ATTR = re.compile(r"#!\[[^\]]*\bdeny\s*\(([^)]*)\)", re.S)
 RE_QUOTED_DIAG_TOKEN = re.compile(r'"([A-Z][A-Z0-9_-]{2,})"')
 RE_DIAG_TOKEN_FULL = re.compile(r"^[A-Z][A-Z0-9_-]{2,}$")
+RE_RAW_CJK = re.compile("[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]")
 
 
 @dataclass
@@ -2480,6 +2481,123 @@ def check_30_rust0_mechanization_ssot_ratchet(
     return CheckResult(30, name, not violations, summary, violations)
 
 
+def check_31_english_source_and_centralized_constants(
+    root: Path, cache: Optional[RepoCache] = None
+) -> CheckResult:
+    rc = _get_cache(root, cache)
+    name = "English-Only Source & Centralized Constants Ratchet"
+    violations: List[str] = []
+
+    # 31a. Scan all .rs under crates/, .gift under std/ & examples/, and .lean under proofs/lean4/
+    # and fail if any raw CJK character appears.
+    scanned_rs = 0
+    scanned_gift = 0
+    scanned_lean = 0
+    cjk_hits = 0
+
+    for rel, rs_path in rc.files_by_ext.get(".rs", ()):
+        if not rel.startswith("crates/"):
+            continue
+        scanned_rs += 1
+        text = rc.read_text(rs_path)
+        if RE_RAW_CJK.search(text):
+            for ln, line in enumerate(text.splitlines(), 1):
+                if RE_RAW_CJK.search(line):
+                    cjk_hits += 1
+                    violations.append(f"[31a] raw CJK character in {rel}:{ln}")
+
+    for rel, gift_path in rc.files_by_ext.get(".gift", ()):
+        if not (rel.startswith("std/") or rel.startswith("examples/")):
+            continue
+        scanned_gift += 1
+        text = rc.read_text(gift_path)
+        if RE_RAW_CJK.search(text):
+            for ln, line in enumerate(text.splitlines(), 1):
+                if RE_RAW_CJK.search(line):
+                    cjk_hits += 1
+                    violations.append(f"[31a] raw CJK character in {rel}:{ln}")
+
+    for rel, lean_path in rc.files_by_ext.get(".lean", ()):
+        if not rel.startswith("proofs/lean4/"):
+            continue
+        scanned_lean += 1
+        text = rc.read_text(lean_path)
+        if RE_RAW_CJK.search(text):
+            for ln, line in enumerate(text.splitlines(), 1):
+                if RE_RAW_CJK.search(line):
+                    cjk_hits += 1
+                    violations.append(f"[31a] raw CJK character in {rel}:{ln}")
+
+    if scanned_rs == 0:
+        violations.append("[31a] scan guard failed: 0 .rs files scanned under crates/")
+    if scanned_gift == 0:
+        violations.append("[31a] scan guard failed: 0 .gift files scanned under std/ & examples/")
+    if scanned_lean == 0:
+        violations.append("[31a] scan guard failed: 0 .lean files scanned under proofs/lean4/")
+
+    # 31b. Verify centralized diagnostic/error-code modules and [source_hygiene_and_constants].
+    required_const_files = (
+        "crates/gift-v1-frontend/src/workspace/diagnostic_catalog_ssot.rs",
+        "crates/gift-verifier/src/error_codes.rs",
+    )
+    const_files_ok = True
+    for rel in required_const_files:
+        if not (root / rel).is_file():
+            const_files_ok = False
+            violations.append(f"[31b] missing centralized constants module: {rel}")
+
+    dom_rel = "docs/DOMAIN_OWNERSHIP.toml"
+    dom_path = root / dom_rel
+    hygiene_cfg_ok = False
+    if not dom_path.is_file():
+        violations.append(f"[31b] missing required governance registry: {dom_rel}")
+    else:
+        dom_text = rc.read_text(dom_path)
+        if tomllib is not None:
+            try:
+                dom_data = tomllib.loads(dom_text)
+                shc = dom_data.get("source_hygiene_and_constants")
+                if not isinstance(shc, dict):
+                    violations.append(
+                        f"[31b] {dom_rel} missing [source_hygiene_and_constants] table"
+                    )
+                elif shc.get("require_english_only_code_and_comments") is not True:
+                    violations.append(
+                        f"[31b] {dom_rel} [source_hygiene_and_constants].require_english_only_code_and_comments "
+                        f"must be true, got {shc.get('require_english_only_code_and_comments')!r}"
+                    )
+                else:
+                    hygiene_cfg_ok = True
+            except Exception as exc:
+                violations.append(f"[31b] failed to parse {dom_rel}: {exc}")
+        else:
+            has_tbl = bool(
+                re.search(r"^\s*\[source_hygiene_and_constants\]\s*(?:#.*)?$", dom_text, re.M)
+            )
+            has_req = bool(
+                re.search(
+                    r"^\s*require_english_only_code_and_comments\s*=\s*true\b",
+                    dom_text,
+                    re.M,
+                )
+            )
+            if not has_tbl:
+                violations.append(f"[31b] {dom_rel} missing [source_hygiene_and_constants] table")
+            if not has_req:
+                violations.append(
+                    f"[31b] {dom_rel} missing require_english_only_code_and_comments = true"
+                )
+            hygiene_cfg_ok = has_tbl and has_req
+
+    summary = (
+        f"cjk_hits={cjk_hits} (rs={scanned_rs}, gift={scanned_gift}, lean={scanned_lean}), "
+        f"const_modules={'ok' if const_files_ok else 'fail'}, "
+        f"hygiene_cfg={'ok' if hygiene_cfg_ok else 'fail'} "
+        f"({len(violations)} issues)"
+    )
+    return CheckResult(31, name, not violations, summary, violations)
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     cache = RepoCache(root)
@@ -2514,6 +2632,7 @@ def main() -> int:
         check_28_ws43_zero_junk_test_hygiene_and_conformance_ratchet,
         check_29_dependency_governance_and_workspace_inheritance,
         check_30_rust0_mechanization_ssot_ratchet,
+        check_31_english_source_and_centralized_constants,
     ]
     total_checks = len(checks)
     results = [fn(root, cache) for fn in checks]

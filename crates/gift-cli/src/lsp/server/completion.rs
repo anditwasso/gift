@@ -1255,25 +1255,25 @@ pub(super) fn lookup_hover_markdown(symbol: &str) -> Option<&'static str> {
             "**`Vec<T>`** *(Gift v1 collection)*\n\nContiguous growable sequence with deterministic order.",
         ),
         "always" => Some(
-            "**`always`** *(Gift 不可变事实原语)*\n\n声明实体字段域不变量或端口范围前置条件（参与 N 元位宽合成与 Wall-2 验证）。",
+            "**`always`** *(Gift invariant primitive)*\n\nDeclares entity field domain invariants or port range preconditions (used by N-ary bitwidth synthesis and Wall-2 verification).",
         ),
         "keep" => Some(
-            "**`keep`** *(Gift 守恒原语)*\n\n声明状态字段间的多变量守恒定律与模板多面体上界（如 `keep buyer + seller + fee <= 255`），由 Wall-2 `GFC1 v2` 自动证成。",
+            "**`keep`** *(Gift conservation primitive)*\n\nDeclares multi-variable conservation laws and template-polyhedron upper bounds across state fields (e.g. `keep buyer + seller + fee <= 255`), automatically proved by Wall-2 `GFC1 v2`.",
         ),
         "never" => {
-            Some("**`never`** *(Gift 禁止原语)*\n\n声明任何可达状态变迁均严禁触及的禁止条件。")
+            Some("**`never`** *(Gift prohibition primitive)*\n\nDeclares forbidden states that no reachable transition may ever enter.")
         }
         "port" => Some(
-            "**`port`** *(Gift 世界边界端口)*\n\n声明纯规则与外部 IO/协议之间的显式类型边界契约（`FE-04` 强制全参数显式签名）。",
+            "**`port`** *(Gift world-boundary port)*\n\nDeclares an explicit typed boundary contract between pure rules and external IO/protocols (`FE-04` enforces explicit parameter signatures).",
         ),
         "bind" => Some(
-            "**`bind`** *(Gift 端口绑定)*\n\n将外部真实驱动、模拟时钟 `SimClock` 或测试桩绑定到已声明的 `port` 接口。",
+            "**`bind`** *(Gift port binding)*\n\nBinds a real driver, simulated clock `SimClock`, or test stub to a declared `port` interface.",
         ),
         "unit" => Some(
-            "**`unit`** *(Gift 量纲单位)*\n\n声明量纲类型（如 `unit USD`, `unit ms`），防止无意识混算。",
+            "**`unit`** *(Gift dimensional unit)*\n\nDeclares a nominal dimensional type (e.g. `unit USD`, `unit ms`) to prevent accidental unit mixing.",
         ),
         "decide" => Some(
-            "**`decide`** *(Gift 待决交互洞)*\n\n显式标出尚未冻结的分支，由架构师或编译器交互收敛，绝不静默丢弃。",
+            "**`decide`** *(Gift interactive decision hole)*\n\nExplicitly marks an unfrozen branch to be resolved interactively by the architect or compiler without silent erasure.",
         ),
         "else" => Some(
             "**`else`** *(Gift P-1 keyword)*\n\nFallback branch for `when` or error-variant exit for `check <cond> else .<Variant>`.",
@@ -1335,7 +1335,7 @@ pub(super) fn lookup_unified_dynamic_hover(
             if f.name == word {
                 let opt = gift_v1_frontend::bitwidth_synth::synthesize_optimal_int(f.interval);
                 matched_fields.push(format!(
-                    "- `{}.{}`: 值域 `[{}..={}]` → 自动压缩 Rust 原生位宽 **`{}`**",
+                    "- `{}.{}`: range `[{}..={}]` -> auto-narrowed Rust native width **`{}`**",
                     entity.entity_name,
                     f.name,
                     f.interval.lo,
@@ -1346,7 +1346,7 @@ pub(super) fn lookup_unified_dynamic_hover(
         }
         if !matched_fields.is_empty() {
             return Some(format!(
-                "**`{word}`** *(Gift 位宽与守恒透视)*\n\n{}",
+                "**`{word}`** *(Gift bitwidth & conservation insight)*\n\n{}",
                 matched_fields.join("\n")
             ));
         }
@@ -1354,7 +1354,7 @@ pub(super) fn lookup_unified_dynamic_hover(
             && let Ok(cg) = gift_v1_frontend::stage6_bitwidth_bridge::emit_stage6_bitwidth_rust(src)
         {
             return Some(format!(
-                "**`{word}`** *(Gift 实体布局与 Wall-2 已证)*\n\n- 最优紧凑布局: `{} B`\n- 压缩比 vs i64: `{} bps`",
+                "**`{word}`** *(Gift entity layout & Wall-2 verified)*\n\n- Optimal compact layout: `{} B`\n- Compression vs i64: `{} bps`",
                 cg.optimal_packed_bytes, cg.memory_saved_vs_i64_bps
             ));
         }
@@ -1368,7 +1368,7 @@ pub(super) fn lookup_unified_dynamic_hover(
                         gift_v1_frontend::unified_cst::CstItem::Unit(u) => {
                             if u.name == word {
                                 return Some(format!(
-                                    "**`{word}`** *(P-1 Unit · Wall2 `{}`)*\n\n- 字段数: `{}`",
+                                    "**`{word}`** *(P-1 Unit · Wall2 `{}`)*\n\n- Field count: `{}`",
                                     report.wall2_tag,
                                     u.fields.len()
                                 ));
@@ -1376,7 +1376,7 @@ pub(super) fn lookup_unified_dynamic_hover(
                             for f in &u.fields {
                                 if f.name == word {
                                     return Some(format!(
-                                        "**`{}.{}`** *(P-1 Unit 字段 · Wall2 `{}`)*\n\n- 类型: `{:?}`",
+                                        "**`{}.{}`** *(P-1 Unit field · Wall2 `{}`)*\n\n- Type: `{:?}`",
                                         u.name, f.name, report.wall2_tag, f.ty
                                     ));
                                 }

@@ -130,7 +130,7 @@ pub fn lower_p1_source_to_stage1_hir(
             }
             P1TokenKind::Semicolon if !has_surface_semicolon => {
                 diagnostics.push(format!(
-                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{}:{}: P-1 词法流禁止分号 `;`",
+                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{}:{}: semicolons `;` are forbidden in P-1 token stream",
                     tok.span.line, tok.span.col
                 ));
             }
@@ -140,7 +140,7 @@ pub fn lower_p1_source_to_stage1_hir(
 
     if brace_depth != 0 || paren_depth != 0 || bracket_depth != 0 {
         diagnostics.push(format!(
-            "E-SYN-P1-UNBALANCED-DELIMITER:0:0: P-1 词法流存在未闭合分隔符 (brace={brace_depth}, paren={paren_depth}, bracket={bracket_depth})"
+            "E-SYN-P1-UNBALANCED-DELIMITER:0:0: unbalanced delimiters in P-1 token stream (brace={brace_depth}, paren={paren_depth}, bracket={bracket_depth})"
         ));
     }
 

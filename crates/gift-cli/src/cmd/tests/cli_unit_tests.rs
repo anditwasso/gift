@@ -917,7 +917,7 @@ design Vault {
             ExitCode::SUCCESS
         );
 
-        // 目录名必须唯一：固定名会与并行测试/上一次运行互相踩踏，导致 `build --out` 偶发失败。
+        // Directory name must be unique: a fixed name collides across parallel or repeated runs, causing flaky `build --out` failures.
         let dir = std::env::temp_dir().join(format!(
             "giftc_unified_cli_e2e_{}_{}",
             std::process::id(),
@@ -936,9 +936,9 @@ design Vault {
         .expect("write unified gift file");
         let fp = f.to_string_lossy().to_string();
         let build_out = dir.join("built_crate");
-        // 四个命令都按表层分派：本夹具是 v1.0-unified 表面（`Name { field = ... }`），
-        // 因此 `check` 与 `build`/`run`/`fmt`/`test` 一并由 unified 管线服务，必须全部成功。
-        // 这条用例考察的正是"分派边界"：两条现役表层各自走自己的管线，互不误判。
+        // All four commands dispatch by surface: this fixture uses the v1.0-unified surface (`Name { field = ... }`),
+        // so `check`, `build`, `run`, `fmt`, and `test` are served by the unified pipeline and must all succeed.
+        // This test verifies the dispatch boundary so active surfaces route cleanly without misdetection.
         assert_eq!(dispatch(&s(&["check", &fp])), ExitCode::SUCCESS);
         assert_eq!(
             dispatch(&s(&["build", &fp, "--out", build_out.to_str().unwrap()])),
@@ -962,9 +962,9 @@ design Vault {
         std::fs::write(&leg, "module legacy;\npub fn main() -> Int { return 7; }\n").unwrap();
         let lp = leg.to_string_lossy().to_string();
         assert_eq!(dispatch(&s(&["check", &lp])), ExitCode::FAILURE);
-        // `--legacy-ir` 已不存在：该标志本身必须是未知选项（退出码 2，而不是 1）。
+        // `--legacy-ir` has been removed: the flag itself must be rejected as an unknown option (exit code 2, not 1).
         assert_eq!(dispatch(&s(&["check", &lp, "--legacy-ir"])), ExitCode::from(2));
-        // 另外三个命令同样不得再接受 legacy 源。
+        // The other three commands must also reject legacy sources.
         assert_eq!(dispatch(&s(&["run", &lp])), ExitCode::FAILURE);
         assert_eq!(dispatch(&s(&["build", &lp])), ExitCode::FAILURE);
         assert_eq!(dispatch(&s(&["fmt", &lp])), ExitCode::FAILURE);

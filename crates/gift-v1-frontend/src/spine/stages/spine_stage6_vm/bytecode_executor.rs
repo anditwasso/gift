@@ -110,7 +110,7 @@ pub fn run_p1_vm_program(prog: &P1VmProgram) -> Result<P1VmExecResult, String> {
     while let Some(op) = prog.ops.get(pc) {
         if remaining_fuel == 0 {
             return Err(format!(
-                "E-VM-P1-OUT-OF-FUEL: 燃料预算 {} 在执行 {} 步后耗尽 (pc={pc})",
+                "E-VM-P1-OUT-OF-FUEL: fuel budget {} exhausted after {} step(s) (pc={pc})",
                 prog.fuel_budget, steps_executed
             ));
         }
@@ -126,12 +126,12 @@ pub fn run_p1_vm_program(prog: &P1VmProgram) -> Result<P1VmExecResult, String> {
                 let trimmed = expr.trim();
                 if trimmed.is_empty() {
                     return Err(format!(
-                        "E-VM-P1-INVALID-INVARIANT: pc={pc} 处的不变量表达式为空"
+                        "E-VM-P1-INVALID-INVARIANT: empty invariant expression at pc={pc}"
                     ));
                 }
                 if trimmed == "false" || trimmed == "always false" || trimmed == "check false" {
                     return Err(format!(
-                        "E-VM-P1-INVARIANT-VIOLATED: pc={pc} 处不变量 `{trimmed}` 校验失败"
+                        "E-VM-P1-INVARIANT-VIOLATED: invariant `{trimmed}` failed at pc={pc}"
                     ));
                 }
                 invariants_checked += 1;
@@ -151,7 +151,7 @@ pub fn run_p1_vm_program(prog: &P1VmProgram) -> Result<P1VmExecResult, String> {
             P1VmOp::LoopBreak => {
                 if loop_stack.pop().is_none() {
                     return Err(format!(
-                        "E-VM-P1-BREAK-OUTSIDE-LOOP: pc={pc} 处执行了无活动循环帧的 LoopBreak"
+                        "E-VM-P1-BREAK-OUTSIDE-LOOP: LoopBreak executed with no active loop frame at pc={pc}"
                     ));
                 }
                 pc = find_p1_loop_exit_pc(&prog.ops, pc + 1);
@@ -159,7 +159,7 @@ pub fn run_p1_vm_program(prog: &P1VmProgram) -> Result<P1VmExecResult, String> {
             P1VmOp::LoopContinue => {
                 let Some(top) = loop_stack.last_mut() else {
                     return Err(format!(
-                        "E-VM-P1-CONTINUE-OUTSIDE-LOOP: pc={pc} 处执行了无活动循环帧的 LoopContinue"
+                        "E-VM-P1-CONTINUE-OUTSIDE-LOOP: LoopContinue executed with no active loop frame at pc={pc}"
                     ));
                 };
                 if top.remaining_iters > 0 {

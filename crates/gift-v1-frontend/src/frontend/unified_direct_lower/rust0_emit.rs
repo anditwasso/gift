@@ -325,7 +325,7 @@ fn emit_item(out: &mut String, module: &HirModule, item: &HirItem) {
             if let Some(w) = &p.within {
                 let _ = writeln!(
                     out,
-                    "/// Zone C 端口 `{}` 的超时预算（静态声明，运行期由宿主实施）。",
+                    "/// Timeout budget for Zone C port `{}` (statically declared, enforced at runtime by the host).",
                     p.name
                 );
                 let _ = writeln!(out, "/// within: {}", fmt_expr(w));
@@ -721,7 +721,7 @@ fn fmt_pure_method(receiver: &HirExpr, method: &str, args: &[(Option<String>, Hi
         ("to_string", _) => format!("({recv}).to_string()"),
         // The registry and emitter must evolve in lockstep; any drift is a bug and fails loudly at compile time.
         _ => format!(
-            "compile_error!(\"E-LOW-EMITTER-DRIFT: 方法 `{method}` 已登记但发射器缺少对应分支\")"
+            "compile_error!(\"E-LOW-EMITTER-DRIFT: method `{method}` is registered but missing from emitter\")"
         ),
     }
 }

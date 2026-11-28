@@ -218,11 +218,11 @@ port read_verdict(id: Str) -> RuleVerdict
         let rust0 = emit_rust0(&hir);
         assert!(
             !rust0.contains(concat!("unimplemented", "!(")),
-            "Zone C 端口不得发射未实现宏：\n{rust0}"
+            "Zone C port must not emit unimplemented! macro:\n{rust0}"
         );
         assert!(
             !rust0.contains(concat!("todo", "!(")),
-            "Zone C 端口不得发射待办宏：\n{rust0}"
+            "Zone C port must not emit todo! macro:\n{rust0}"
         );
         assert!(rust0.contains("/// within: 250u64 /* 250ms */"));
         assert!(rust0.contains("Err(\"zone_c_host_port_unbound\")"));
@@ -278,11 +278,11 @@ fn compute(x: Int) -> Int { x + 1 }
         let rust0 = emit_rust0(&hir);
         assert!(
             !rust0.contains(concat!("unimplemented", "!(")),
-            "P-1 fn 不得发射未实现宏：\n{rust0}"
+            "P-1 fn must not emit unimplemented! macro:\n{rust0}"
         );
         assert!(
             !rust0.contains(concat!("todo", "!(")),
-            "P-1 fn 不得发射待办宏：\n{rust0}"
+            "P-1 fn must not emit todo! macro:\n{rust0}"
         );
         assert!(rust0.contains("pub fn transfer(from: i64, to: i64) -> i64"));
         assert!(rust0.contains("let mut total: i64 = (from + to);"));
@@ -319,10 +319,10 @@ fn withdraw(balance: Int, amount: Int) -> Int {
             } => {
                 assert!(
                     matches!(cond.as_ref(), crate::Expr::UnaryNot(_)),
-                    "check cond 必须脱糖为 !cond，实际: {cond:?}"
+                    "check cond must desugar to !cond, got: {cond:?}"
                 );
                 let crate::Expr::Block(then_blk) = then_expr.as_ref() else {
-                    panic!("then 分支应为 Block");
+                    panic!("then branch must be a Block");
                 };
                 assert_eq!(then_blk.stmts.len(), 1);
                 match &then_blk.stmts[0] {
@@ -341,7 +341,7 @@ fn withdraw(balance: Int, amount: Int) -> Int {
                         );
                     }
                     other => {
-                        panic!("期望 Return Outcome::Fail(.InvalidAmount(amount))，实际: {other:?}")
+                        panic!("expected Return Outcome::Fail(.InvalidAmount(amount)), got: {other:?}")
                     }
                 }
                 assert!(matches!(
@@ -349,7 +349,7 @@ fn withdraw(balance: Int, amount: Int) -> Int {
                     crate::Expr::Block(b) if b.stmts.is_empty() && b.tail.is_none()
                 ));
             }
-            other => panic!("期望脱糖为 If，实际: {other:?}"),
+            other => panic!("expected desugaring to If, got: {other:?}"),
         }
 
         // Second: `check balance >= amount else .InsufficientFunds` (unit variant without arguments)
@@ -362,7 +362,7 @@ fn withdraw(balance: Int, amount: Int) -> Int {
             } => {
                 assert!(matches!(cond.as_ref(), crate::Expr::UnaryNot(_)));
                 let crate::Expr::Block(then_blk) = then_expr.as_ref() else {
-                    panic!("then 分支应为 Block");
+                    panic!("then branch must be a Block");
                 };
                 match &then_blk.stmts[0] {
                     crate::Stmt::Return {
@@ -379,11 +379,11 @@ fn withdraw(balance: Int, amount: Int) -> Int {
                         );
                     }
                     other => {
-                        panic!("期望 Return Outcome::Fail(.InsufficientFunds)，实际: {other:?}")
+                        panic!("expected Return Outcome::Fail(.InsufficientFunds), got: {other:?}")
                     }
                 }
             }
-            other => panic!("期望脱糖为 If，实际: {other:?}"),
+            other => panic!("expected desugaring to If, got: {other:?}"),
         }
     }
 
@@ -421,7 +421,7 @@ fn inspect_order(o: Order) -> Int {
                 assert_eq!(arms[1].variant, "Order");
                 assert_eq!(arms[2].variant, "_");
             }
-            other => panic!("期望尾部 Match 表达式，实际: {other:?}"),
+            other => panic!("expected trailing Match expression, got: {other:?}"),
         }
     }
 

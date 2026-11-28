@@ -366,20 +366,21 @@ unit BrokenVault {
 
     #[test]
     fn strip_rust_comments_and_strings_handles_raw_strings_and_utf8() {
-        let sample = r##"
+        let sample = concat!(
+            r##"
 let a = r"unsafe { unmatched";
 let b = r#"contains "quotes" and unsafe"#;
 let c = br#"raw bytes unsafe"#;
-let café_日本語 = 42;
-let ch = 'é';
-"##;
+"##,
+            "let caf\u{00E9}_\u{65E5}\u{672C}\u{8A9E} = 42;\nlet ch = '\u{00E9}';\n"
+        );
         let stripped = crate::rust_lex::strip_rust_comments_and_strings(sample);
         assert!(
             !stripped.contains("unsafe"),
             "raw strings must be stripped: {stripped}"
         );
         assert!(
-            stripped.contains("café_日本語"),
+            stripped.contains("caf\u{00E9}_\u{65E5}\u{672C}\u{8A9E}"),
             "UTF-8 identifiers must be preserved: {stripped}"
         );
         assert!(

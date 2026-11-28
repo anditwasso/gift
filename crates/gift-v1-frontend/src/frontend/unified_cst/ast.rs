@@ -4,7 +4,7 @@
 
 use crate::unified_lexer::{Span, Visibility};
 
-/// 语法解析诊断。
+/// Syntax parser diagnostic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseDiagnostic {
     pub code: &'static str,
@@ -38,7 +38,7 @@ pub struct CstFnDecl {
     pub ret_type: Option<String>,
     pub effects: Vec<String>,
     pub body_src: String,
-    /// ADR-074：保留已解析的函数体 CST 块，供 LSP 残缺输入联想恢复与下游直接遍历。
+    /// ADR-074: Preserves the parsed function body CST block for LSP incomplete-input completion recovery and direct downstream traversal.
     pub body: Block,
     pub span: Span,
 }
@@ -119,7 +119,7 @@ pub enum InvariantKind {
 pub struct InvariantDecl {
     pub kind: InvariantKind,
     pub name: String,
-    /// ADR-074：`always`/`keep`/`never ... by Path` 可选证据槽路径。
+    /// ADR-074: Optional evidence-slot path for `always`/`keep`/`never ... by Path`.
     pub proof_by: Option<String>,
     pub body: Block,
     pub span: Span,
@@ -234,7 +234,7 @@ pub enum Pattern {
     Construct {
         name: String,
         fields: Vec<PatternField>,
-        /// ADR-074：模式尾部是否包含 `..` 省略剩余字段（如 `Order(id, ..)`）。
+        /// ADR-074: Whether the pattern ends with a trailing `..` rest wildcard omitting remaining fields (e.g., `Order(id, ..)`).
         has_rest: bool,
         span: Span,
     },
@@ -354,7 +354,7 @@ pub enum Expr {
         args: Vec<CallArg>,
         span: Span,
     },
-    /// FE-01 括号构造语法：`Vault(k: v)`
+    /// FE-01 parenthesized constructor syntax: `Vault(k: v)`.
     Construct {
         type_name: String,
         args: Vec<CallArg>,
@@ -374,7 +374,7 @@ pub enum Expr {
     Index {
         target: Box<Expr>,
         index: Box<Expr>,
-        /// ADR-074：多维数组索引的附加维度（如 `m[i, j]` 中的 `[j]`；一维索引为空）。
+        /// ADR-074: Additional dimensions for multidimensional indexing (e.g., `[j]` in `m[i, j]`; empty for 1-D indexing).
         extra_indices: Vec<Expr>,
         span: Span,
     },
@@ -382,24 +382,24 @@ pub enum Expr {
         elements: Vec<Expr>,
         span: Span,
     },
-    /// 方括号 Map 字面量：`[k: v]` / `[:]`
+    /// Bracketed map literal: `[k: v]` / `[:]`.
     MapLit {
         entries: Vec<(Expr, Expr)>,
         span: Span,
     },
-    /// `Set([...])` 集合字面量
+    /// `Set([...])` set literal.
     SetLit {
         elements: Vec<Expr>,
         span: Span,
     },
     When(WhenExpr),
     Match(MatchExpr),
-    /// ADR-074 LSP 实时联想残缺输入恢复：`expr.` 后遇换行或 `}` 时保留接收者子树，不丢弃函数体。
+    /// ADR-074 LSP live-completion recovery: preserves the receiver subtree when `expr.` is followed by a newline or `}` instead of discarding the function body.
     IncompleteMemberAccess {
         base: Box<Expr>,
         span: Span,
     },
-    /// ADR-074 LSP 实时联想残缺输入恢复：`== .` / `else .` 后遇换行或 `}` 时保留前导点占位节点，不丢弃函数体。
+    /// ADR-074 LSP live-completion recovery: preserves a leading-dot placeholder node when `== .` or `else .` is followed by a newline or `}` instead of discarding the function body.
     IncompleteLeadingDotVariant {
         span: Span,
     },

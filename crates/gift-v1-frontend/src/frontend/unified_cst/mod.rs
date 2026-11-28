@@ -2,20 +2,20 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
-//! Gift P-1 零重载真 LL(1) CST 解析器（对齐 ADR-072 / ADR-073，承接 ADR-063 / ADR-064）。
+//! Gift P-1 zero-overload strict LL(1) CST parser (aligned with ADR-072 / ADR-073, extending ADR-063 / ADR-064).
 //!
-//! 规范对齐与架构边界：
+//! Specification alignment and architectural boundaries:
 //!
-//!   **P-1 22 词零重载表层（ADR-072）**：锁定 `16` 全局 + `4` 上下文（`in`/`by`/`within`/`round`）+ `2` 循环域（`break`/`continue`）
-//!   的零重载正交表层（`docs/spec/ref/grammar.ebnf`），物理禁止 `;`、`@`、`/*`、`?.` 及遗留膨胀顶层声明关键字
-//!   （由 `validate_p1_zero_overload_surface` 执行静态契约检查）。
+//!   **P-1 22-Keyword Zero-Overload Surface (ADR-072)**: Locks the `16` global + `4` contextual (`in`/`by`/`within`/`round`) + `2` loop-scoped (`break`/`continue`)
+//!   orthogonal surface (`docs/spec/ref/grammar.ebnf`), physically forbidding `;`, `@`, `/*`, `?.`, and legacy top-level declaration keywords
+//!   (statically enforced by `validate_p1_zero_overload_surface`).
 //!
-//!   **EB-2 混合自举三区边界（ADR-073）**：本模块归属 Zone A（`core_m0` ~60% 纯核 LL(1) 解析与语法契约判定）与
-//!   Zone B（`dist_m2` ~30% 托管 CST 树构造）交界，严格零 `unsafe`、零 OS/FFI 依赖、零反向耦合 Zone C（`app_host` ~10%）。
+//!   **EB-2 Hybrid Bootstrap Three-Zone Boundary (ADR-073)**: Spans the boundary between Zone A (`core_m0`, ~60% pure LL(1) parsing and syntax-contract checks) and
+//!   Zone B (`dist_m2`, ~30% managed CST construction), with zero `unsafe`, zero OS/FFI dependencies, and zero reverse coupling to Zone C (`app_host`, ~10%).
 //!
-//!   **下游兼容性冻结**：保留既有 42 条运行期产生式（<= 44）及全部公开 CST 类型与 `parse` 签名，确保零破坏平滑演进。
+//!   **Downstream Compatibility Freeze**: Preserves all 42 runtime productions (<= 44) and all public CST types and `parse` signatures for zero-breakage evolution.
 //!
-//! 严格单 Token 前瞻（仅 `peek()`，零回溯、零 `peek2()`），共 42 条产生式（<= 44）：
+//! Strict single-token lookahead (`peek()` only, zero backtracking, zero `peek2()`), 42 productions total (<= 44):
 //!
 //!   Program             -> Item* EOF
 //!
@@ -51,7 +51,7 @@
 //!
 //!   Stmt                -> BindStmt | CheckStmt | ForStmt | WhenStmt | MatchStmt | ExprOrTransStmt
 //!
-//!   BindStmt            -> 'bind' Pattern '=' Expr ';'?   （局部类型标注不属语言：可推导）
+//!   BindStmt            -> 'bind' Pattern '=' Expr ';'?   (local type annotations omitted: inferred)
 //!
 //!   CheckStmt           -> 'check' Expr WithinClause? 'else' (Block | '.' Ident ('(' ArgList ')')?)
 //!
@@ -115,13 +115,13 @@ use crate::unified_lexer::Token;
 pub use ast::*;
 pub use static_checks::validate_p1_zero_overload_surface;
 
-/// 严格 LL(1) 产生式总数（受 ADR-063 / ADR-064 上限 <= 44 硬门禁约束）。
+/// Total strict LL(1) production count (capped at <= 44 by ADR-063 / ADR-064).
 pub const GRAMMAR_PRODUCTION_COUNT: usize = 42;
 
-/// 最大递归解析深度上限，防止恶意深层嵌套触发栈溢出 DoS。
+/// Maximum recursive parse depth to prevent stack-overflow DoS on maliciously nested inputs.
 pub const MAX_PARSE_DEPTH: usize = 128;
 
-/// 解析 Token 流为 Gift v2.4+ CST。
+/// Parses a token stream into a Gift v2.4+ CST.
 pub fn parse(tokens: &[Token]) -> CstProgram {
     let mut parser = parser::Parser::new(tokens);
     let items = parser.parse_program();

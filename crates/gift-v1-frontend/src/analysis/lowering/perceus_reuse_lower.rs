@@ -1,34 +1,34 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M4)
-//! Perceus `refcount == 1` 原地复用降级器（结合 MVS-2A 值语义分析）
+//! Perceus `refcount == 1` in-place reuse lowerer (integrated with MVS-2A value-semantics analysis)
 //!
-//! 职责：
+//! Responsibilities:
 //!
-//!   消费前端 MVS-2A 活跃度/别名分析事实（`Mvs2aBindingFact`）；
+//!   Consumes frontend MVS-2A liveness/aliasing facts (`Mvs2aBindingFact`);
 //!
-//!   对 `<-`、`+=`、`-=` 结构体字段与集合条目更新执行 Perceus 复用降级：
+//!   Applies Perceus reuse lowering to `<-`, `+=`, `-=` struct-field and collection-entry updates:
 //!
-//!   静态唯一所有权路径 -> `StaticInPlace`（零克隆、零 RC 检查）；
+//!   Static unique-ownership path -> `StaticInPlace` (zero clone, zero RC check);
 //!
-//!   共享托管（Rc/Arc）路径 -> `PerceusDynamicReuse`（`refcount == 1` 原地复用，否则退化 CoW）；
+//!   Shared managed (`Rc`/`Arc`) path -> `PerceusDynamicReuse` (`refcount == 1` in-place reuse, else CoW fallback);
 //!
-//!   活跃别名/只读借用路径 -> `CowFallback`（显式克隆写时复制，保护值语义）。
+//!   Live alias / read-only borrow path -> `CowFallback` (explicit copy-on-write clone preserving value semantics).
 //!
-//!   生成降级前后 Rust-0 代码对照与优化统计指标。
+//!   Emits before/after Rust-0 code comparison and optimization statistics.
 
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-/// Gift 表面更新操作符
+/// Gift surface update operator
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateOp {
-    /// `<-` 结构体字段或集合条目覆盖更新
+    /// `<-` struct-field or collection-entry overwrite update
     Assign,
-    /// `+=` 原地累加更新
+    /// `+=` in-place additive update
     AddAssign,
-    /// `-=` 原地累减更新
+    /// `-=` in-place subtractive update
     SubAssign,
 }
 
@@ -52,12 +52,12 @@ impl UpdateOp {
     }
 }
 
-/// 更新目标类型
+/// Update target kind
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateTarget {
-    /// 结构体字段更新：`base.field <op> rhs`
+    /// Struct field update: `base.field <op> rhs`
     StructField { base: String, field: String },
-    /// 集合条目更新：`base[key] <op> rhs`
+    /// Collection entry update: `base[key] <op> rhs`
     CollectionEntry { base: String, key_expr: String },
 }
 
@@ -70,23 +70,23 @@ impl UpdateTarget {
     }
 }
 
-/// MVS-2A 静态值语义分析事实
+/// MVS-2A static value-semantics analysis facts
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mvs2aBindingFact {
-    /// 该绑定在更新点之后是否不再被其他路径读取（末次使用 / 可移动）
+    /// Whether the binding is never read on any other path after this update (last use / movable)
     pub is_last_use: bool,
-    /// 当前作用域内指向同一逻辑值的活跃别名数量（0 表示静态唯一）
+    /// Number of live aliases to the same logical value in current scope (0 = statically unique)
     pub alias_count: usize,
-    /// 是否已逃逸至闭包/跨任务/共享容器
+    /// Whether the binding escaped to a closure, task boundary, or shared container
     pub is_escaped: bool,
-    /// 底层运行时是否采用 `Rc`/`Arc` 共享指针承载
+    /// Whether the runtime representation is backed by shared `Rc`/`Arc` pointers
     pub is_rc_backed: bool,
-    /// 是否仅为只读借用视图
+    /// Whether the binding is a read-only borrowed view
     pub is_read_only_borrow: bool,
 }
 
 impl Mvs2aBindingFact {
-    /// 静态唯一所有权路径（无别名、未逃逸、非只读借用）
+    /// Static unique-ownership path (zero aliases, non-escaping, not read-only borrowed)
     #[must_use]
     pub const fn unique_owned() -> Self {
         Self {
@@ -98,7 +98,7 @@ impl Mvs2aBindingFact {
         }
     }
 
-    /// 存在活跃静态别名（更新前必须保留原值语义）
+    /// Live static alias present (must preserve original value semantics before update)
     #[must_use]
     pub const fn statically_aliased(alias_count: usize) -> Self {
         Self {
@@ -110,7 +110,7 @@ impl Mvs2aBindingFact {
         }
     }
 
-    /// 运行时引用计数承载（可能共享，需 Perceus `refcount == 1` 动态判定）
+    /// Runtime reference-counted carrier (may be shared; requires dynamic Perceus `refcount == 1` check)
     #[must_use]
     pub const fn rc_shared(is_last_use: bool) -> Self {
         Self {
@@ -122,7 +122,7 @@ impl Mvs2aBindingFact {
         }
     }
 
-    /// 只读借用（不可原地修改，必须退化为 CoW）
+    /// Read-only borrow (cannot mutate in place; must fall back to CoW)
     #[must_use]
     pub const fn read_only_borrow() -> Self {
         Self {
@@ -135,7 +135,7 @@ impl Mvs2aBindingFact {
     }
 }
 
-/// 降级前高层 MIR 语句
+/// Pre-lowering high-level MIR statement
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HighMirUpdate {
     pub stmt_id: u32,
@@ -146,18 +146,18 @@ pub struct HighMirUpdate {
     pub fact: Mvs2aBindingFact,
 }
 
-/// 降级后的 Perceus 复用策略
+/// Post-lowering Perceus reuse strategy
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReuseStrategy {
-    /// 静态唯一所有权：零开销直接原地修改（无克隆、无 RC 检查）
+    /// Static unique ownership: zero-overhead direct in-place mutation (no clone, no RC check)
     StaticInPlace,
-    /// Perceus 动态复用：检查 `refcount == 1`，唯一时原地复用，否则退化 CoW
+    /// Perceus dynamic reuse: checks `refcount == 1`; reuses in place when unique, else CoW fallback
     PerceusDynamicReuse,
-    /// 强制写时复制：克隆后修改，保护共享别名的值语义
+    /// Forced copy-on-write: clones before mutation to preserve shared-alias value semantics
     CowFallback,
 }
 
-/// 降级后低层 IR 指令
+/// Post-lowering low-level IR instruction
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoweredUpdate {
     pub stmt_id: u32,
@@ -166,22 +166,22 @@ pub struct LoweredUpdate {
     pub op: UpdateOp,
     pub rhs_expr: String,
     pub strategy: ReuseStrategy,
-    /// Perceus 复用令牌标识（仅在原地复用路径分配）
+    /// Perceus reuse token identifier (allocated only on in-place reuse paths)
     pub reuse_token: Option<String>,
 }
 
-/// 降级统计摘要
+/// Lowering statistics summary
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LoweringStats {
     pub total_updates: usize,
     pub static_inplace_count: usize,
     pub dynamic_perceus_count: usize,
     pub cow_fallback_count: usize,
-    /// 静态消除的堆/结构体克隆次数
+    /// Count of statically eliminated heap/struct clones
     pub statically_eliminated_clones: usize,
 }
 
-/// 降级结果包
+/// Lowering output bundle
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoweredFunction {
     pub fn_name: String,
@@ -189,11 +189,11 @@ pub struct LoweredFunction {
     pub stats: LoweringStats,
 }
 
-/// Perceus + MVS-2A 原地复用降级器
+/// Perceus + MVS-2A in-place reuse lowerer
 #[derive(Debug, Default)]
 pub struct PerceusReuseLowerer {
     next_token_id: u32,
-    /// 可选：记录同一函数内已经被消费移动的绑定，防止重复移动违背值语义
+    /// Tracks bindings already moved/consumed within the same function to prevent double moves
     consumed_bindings: BTreeMap<String, u32>,
 }
 
@@ -203,31 +203,31 @@ impl PerceusReuseLowerer {
         Self::default()
     }
 
-    /// 判定单条更新语句的复用策略
+    /// Selects the reuse strategy for a single update statement
     pub fn classify(&self, stmt: &HighMirUpdate) -> ReuseStrategy {
         let fact = stmt.fact;
         let base = stmt.target.base_binding();
 
-        // 若原绑定已被更早语句消费或为只读借用，安全退化为 CoW
+        // Fall back safely to CoW if the binding was already consumed or is read-only borrowed
         if fact.is_read_only_borrow || self.consumed_bindings.contains_key(base) {
             return ReuseStrategy::CowFallback;
         }
 
-        // 1. MVS-2A 静态唯一所有权：无别名、未逃逸、末次使用且非 RC 共享
+        // 1. MVS-2A static unique ownership: no aliases, non-escaping, last use, and non-RC
         if fact.is_last_use && fact.alias_count == 0 && !fact.is_escaped && !fact.is_rc_backed {
             return ReuseStrategy::StaticInPlace;
         }
 
-        // 2. RC 承载路径：走 Perceus `refcount == 1` 动态原地复用 + CoW 退化
+        // 2. RC-backed path: Perceus dynamic `refcount == 1` in-place reuse with CoW fallback
         if fact.is_rc_backed {
             return ReuseStrategy::PerceusDynamicReuse;
         }
 
-        // 3. 其余共享/逃逸/非末次使用路径：严格保值语义，退化 CoW
+        // 3. Remaining shared/escaping/non-last-use paths: preserve value semantics via CoW fallback
         ReuseStrategy::CowFallback
     }
 
-    /// 降级整组 MIR 更新语句
+    /// Lowers a batch of MIR update statements
     pub fn lower_function(
         &mut self,
         fn_name: impl Into<String>,
@@ -287,7 +287,7 @@ impl PerceusReuseLowerer {
     }
 }
 
-/// 生成降级前的朴素全 CoW Rust-0 基线代码（用于对比验证）
+/// Generates naive full-CoW baseline Rust-0 code before lowering (for differential comparison)
 #[must_use]
 pub fn emit_naive_cow_rust0(fn_name: &str, stmts: &[HighMirUpdate]) -> String {
     let mut out = String::new();
@@ -307,7 +307,7 @@ pub fn emit_naive_cow_rust0(fn_name: &str, stmts: &[HighMirUpdate]) -> String {
     out
 }
 
-/// 生成降级后的 Perceus 优化 Rust-0 代码
+/// Generates Perceus-optimized Rust-0 code after lowering
 #[must_use]
 pub fn emit_lowered_rust0(lowered: &LoweredFunction) -> String {
     let mut out = String::new();
@@ -433,7 +433,7 @@ fn emit_mutation_line(
     }
 }
 
-/// 运行时 Perceus `Rc` 原地复用辅助原语（对应 `PerceusDynamicReuse` 生成逻辑）
+/// Runtime Perceus `Rc` in-place reuse helper (matching `PerceusDynamicReuse` emission)
 #[inline]
 pub fn perceus_rc_update<T: Clone>(
     mut cell: std::rc::Rc<T>,
@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn test_shared_and_rc_paths_ir_and_rust0_diff() {
         let stmts = vec![
-            // 1. 共享别名结构体：必须退化为 CoW
+            // 1. Shared aliased struct: must fall back to CoW
             HighMirUpdate {
                 stmt_id: 10,
                 result_binding: "ledger_v2".to_owned(),
@@ -513,7 +513,7 @@ mod tests {
                 rhs_expr: "rebate".to_owned(),
                 fact: Mvs2aBindingFact::statically_aliased(2),
             },
-            // 2. Rc 承载集合：生成 Perceus refcount == 1 动态复用分支
+            // 2. Rc-backed collection: emits Perceus refcount == 1 dynamic reuse branch
             HighMirUpdate {
                 stmt_id: 11,
                 result_binding: "balances_next".to_owned(),
@@ -525,7 +525,7 @@ mod tests {
                 rhs_expr: "amount".to_owned(),
                 fact: Mvs2aBindingFact::rc_shared(true),
             },
-            // 3. 只读借用集合：强制 CoW
+            // 3. Read-only borrowed collection: forced CoW
             HighMirUpdate {
                 stmt_id: 12,
                 result_binding: "snapshot_copy".to_owned(),
@@ -564,7 +564,7 @@ mod tests {
             nonce: u64,
         }
 
-        // 路径 A：refcount == 1 -> 原地复用，堆指针地址保持一致
+        // Path A: refcount == 1 -> in-place reuse, heap pointer address stays identical
         let unique = Rc::new(Account {
             balance: 100,
             nonce: 1,
@@ -575,7 +575,7 @@ mod tests {
             acc.nonce = 2;
         });
         let ptr_after = Rc::as_ptr(&updated_unique);
-        assert_eq!(ptr_before, ptr_after, "refcount == 1 必须原地复用同一堆块");
+        assert_eq!(ptr_before, ptr_after, "refcount == 1 must reuse the same heap allocation in place");
         assert_eq!(
             *updated_unique,
             Account {
@@ -584,7 +584,7 @@ mod tests {
             }
         );
 
-        // 路径 B：refcount == 2 -> 自动退化 CoW，原句柄值不变且新句柄地址不同
+        // Path B: refcount == 2 -> automatic CoW fallback; original handle unchanged and new allocation distinct
         let shared_a = Rc::clone(&updated_unique);
         let ptr_shared = Rc::as_ptr(&shared_a);
         let updated_cow = perceus_rc_update(shared_a, |acc| {
@@ -593,9 +593,9 @@ mod tests {
         assert_ne!(
             ptr_shared,
             Rc::as_ptr(&updated_cow),
-            "共享路径必须退化为 CoW 新分配"
+            "shared path must fall back to a fresh CoW allocation"
         );
-        assert_eq!(updated_unique.balance, 150, "原共享引用值语义不得被破坏");
+        assert_eq!(updated_unique.balance, 150, "original shared reference value semantics must remain intact");
         assert_eq!(updated_cow.balance, 120);
     }
 }

@@ -162,7 +162,7 @@ pub(super) fn extract_p1_loop_bound(header: &str, line_no: usize) -> Result<u32,
             let raw_bound = pair[1].trim_end_matches('{').replace('_', "");
             return raw_bound.parse::<u32>().map_err(|_| {
                 format!(
-                    "E-VM-P1-INVALID-LOOP-BOUND:{line_no}: `within` 后必须提供合法的 u32 循环上界，实际得到 `{}`",
+                    "E-VM-P1-INVALID-LOOP-BOUND:{line_no}: `within` requires a valid u32 loop bound, got `{}`",
                     pair[1]
                 )
             });
@@ -203,7 +203,7 @@ pub(super) fn extract_p1_loop_bound(header: &str, line_no: usize) -> Result<u32,
             };
             return u32::try_from(count).map_err(|_| {
                 format!(
-                    "E-VM-P1-LOOP-BOUND-OVERFLOW:{line_no}: 循环范围 `{lo}..{hi}` 超出 u32 上限"
+                    "E-VM-P1-LOOP-BOUND-OVERFLOW:{line_no}: loop range `{lo}..{hi}` exceeds u32 bound"
                 )
             });
         }

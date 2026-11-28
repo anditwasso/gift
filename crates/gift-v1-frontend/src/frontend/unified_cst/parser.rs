@@ -5,7 +5,7 @@
 use super::*;
 use crate::unified_lexer::{Span, Token, TokenKind};
 
-/// 空 Token 切片时的安全兜底 EOF Token，彻底消除 `peek()` panic。
+/// Safe fallback EOF token for empty token slices, eliminating any `peek()` panic.
 static SYNTHETIC_EOF_TOKEN: Token = Token {
     kind: TokenKind::Eof,
     lexeme: String::new(),
@@ -38,7 +38,7 @@ impl<'a> Parser<'a> {
             let span = self.peek().span;
             self.error(
                 "E-SYN-MAX-DEPTH",
-                format!("语法嵌套深度超过上限 {}", MAX_PARSE_DEPTH),
+                format!("syntax nesting depth exceeded limit {}", MAX_PARSE_DEPTH),
                 span,
             );
             return false;
@@ -51,7 +51,7 @@ impl<'a> Parser<'a> {
         self.depth = self.depth.saturating_sub(1);
     }
 
-    /// 真 LL(1) 唯一前瞻方法：仅查看当前 Token（空切片时返回合成 EOF）。
+    /// Sole strict LL(1) lookahead method: inspects only the current token (returns synthetic EOF on empty slice).
     pub(super) fn peek(&self) -> &'a Token {
         self.tokens
             .get(self.pos)
@@ -97,7 +97,7 @@ impl<'a> Parser<'a> {
             let tok = self.peek();
             self.error(
                 "E-SYN-UNEXPECTED-TOKEN",
-                format!("期望 {}，实际遇到 `{}`", expected, tok.lexeme),
+                format!("expected {}, found `{}`", expected, tok.lexeme),
                 tok.span,
             );
             None
@@ -112,20 +112,20 @@ impl<'a> Parser<'a> {
             let tok = self.peek();
             self.error(
                 "E-SYN-EXPECTED-IDENT",
-                format!("期望{}标识符，实际遇到 `{}`", label, tok.lexeme),
+                format!("expected {} identifier, found `{}`", label, tok.lexeme),
                 tok.span,
             );
             None
         }
     }
 
-    /// 块开头强制校验：若遇到 `:` 则直接报 `E-SYN-BLOCK-BRACE-ONLY`。
+    /// Enforces brace-only blocks: emits `E-SYN-BLOCK-BRACE-ONLY` if `:` is encountered.
     pub(super) fn reject_colon_block_if_present(&mut self) -> bool {
         if self.peek_kind() == TokenKind::Colon {
             let tok = self.bump();
             self.error(
                 "E-SYN-BLOCK-BRACE-ONLY",
-                "Gift v2.4+ 已移除 `:` 缩进块语法，必须使用 `{ ... }`",
+                "Gift v2.4+ removed `:` indented-block syntax; blocks must use `{ ... }`",
                 tok.span,
             );
             true

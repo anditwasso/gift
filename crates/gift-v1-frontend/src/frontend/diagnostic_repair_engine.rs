@@ -1772,7 +1772,7 @@ mod tests {
 
     #[test]
     fn line_index_handles_utf8_and_multiline_spans() {
-        let source = "// 注释\nbind amount = 10;\n";
+        let source = "// \u{6CE8}\u{91CA}\nbind amount = 10;\n";
         let idx = LineIndex::new(source);
         let semi = source.rfind(';').expect("semicolon");
         let span = idx.span_from_bytes("utf8.gift", source, semi, semi + 1);

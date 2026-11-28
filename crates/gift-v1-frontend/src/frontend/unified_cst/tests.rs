@@ -11,7 +11,7 @@ mod p1_zero_overload_surface_tests {
     #[test]
     fn accepts_clean_p1_zero_overload_program() {
         let src = r#"
-// ADR-072 / ADR-073 P-1 合法源码（字符串与注释内的符号不误报）
+// Valid ADR-072 / ADR-073 P-1 source (symbols inside strings and comments must not trigger false positives)
 // ; @ /* ?. pub use entity struct
 bind std.decimal.HalfEven
 
@@ -35,27 +35,27 @@ fn move_x(p: Point, dx: Int) -> Point {
         let src =
             "@derive(Eq)\n/* legacy */\nfn f(a: Box) -> Int {\n    bind x = a?.v;\n    x\n}\n";
         let Err(errs) = validate_p1_zero_overload_surface(src) else {
-            panic!("预期检测到 P-1 物理边界违规");
+            panic!("expected P-1 boundary violations to be detected");
         };
         assert!(
             errs.iter()
                 .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")),
-            "应报告 @ 属性违规: {errs:?}"
+            "should report `@` attribute violation: {errs:?}"
         );
         assert!(
             errs.iter()
                 .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-BLOCK-COMMENT:")),
-            "应报告 /* 块注释违规: {errs:?}"
+            "should report `/*` block comment violation: {errs:?}"
         );
         assert!(
             errs.iter()
                 .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-OPT-CHAIN:")),
-            "应报告 ?. 可选链违规: {errs:?}"
+            "should report `?.` optional-chaining violation: {errs:?}"
         );
         assert!(
             errs.iter()
                 .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")),
-            "应报告分号违规: {errs:?}"
+            "should report semicolon violation: {errs:?}"
         );
     }
 
@@ -63,14 +63,14 @@ fn move_x(p: Point, dx: Int) -> Point {
     fn rejects_legacy_bloated_top_level_declarations() {
         let src = "pub fn a() -> Int { 1 }\nuse std.io\nentity Vault { b: Int }\nstruct S { x: Int }\nlet k = 1\nvar m = 2\n";
         let Err(errs) = validate_p1_zero_overload_surface(src) else {
-            panic!("预期检测到遗留膨胀顶层声明关键字违规");
+            panic!("expected legacy bloated top-level keyword violations");
         };
-        assert_eq!(errs.len(), 6, "应精确检出 6 处顶层遗留关键字: {errs:?}");
+        assert_eq!(errs.len(), 6, "should detect exactly 6 legacy top-level keywords: {errs:?}");
         for kw in ["`pub`", "`use`", "`entity`", "`struct`", "`let`", "`var`"] {
             assert!(
                 errs.iter()
                     .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LEGACY-DECL:") && e.contains(kw)),
-                "缺少对 {kw} 的诊断: {errs:?}"
+                "missing diagnostic for `{kw}`: {errs:?}"
             );
         }
     }
@@ -79,9 +79,9 @@ fn move_x(p: Point, dx: Int) -> Point {
     fn handles_escaped_quotes_before_forbidden_semicolon() {
         let src = "fn f() -> Str { \"a\\\";b\" };\n";
         let Err(errs) = validate_p1_zero_overload_surface(src) else {
-            panic!("预期仅检测到字符串外的尾随分号");
+            panic!("expected only the trailing semicolon outside strings to be detected");
         };
-        assert_eq!(errs.len(), 1, "字符串内分号不应误报: {errs:?}");
+        assert_eq!(errs.len(), 1, "semicolons inside string literals must not trigger false positives: {errs:?}");
         assert!(errs[0].starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:1:26:"));
         assert!(errs[0].contains("[E-SYN-FORBIDDEN-SEMICOLON]"));
     }
@@ -97,13 +97,13 @@ async fn fetch<'a>(x: &'a Int) -> &'static Int {
 }
 "#;
         let Err(errs) = validate_p1_zero_overload_surface(src) else {
-            panic!("预期检测到全部目标语言机械税违规");
+            panic!("expected all target-language syntax-tax violations to be detected");
         };
         assert!(
             errs.iter()
                 .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-ATTR:")
                     && e.contains("[E-SYN-NO-AT-ATTR]")),
-            "应报告 @ 属性与规范码 E-SYN-NO-AT-ATTR: {errs:?}"
+            "should report `@` attribute with canonical code E-SYN-NO-AT-ATTR: {errs:?}"
         );
         assert!(
             errs.iter()
@@ -111,18 +111,18 @@ async fn fetch<'a>(x: &'a Int) -> &'static Int {
                     && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
                     && e.contains("[E-W2-LIFETIME]")
                     && e.contains("`'a`")),
-            "应报告显式生命周期 'a 与规范码 E-SYN-UNEXPECTED-TOKEN / E-W2-LIFETIME: {errs:?}"
+            "should report explicit lifetime `'a` with E-SYN-UNEXPECTED-TOKEN / E-W2-LIFETIME: {errs:?}"
         );
         assert!(
             errs.iter()
                 .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-LIFETIME:") && e.contains("`'static`")),
-            "应报告显式生命周期 'static: {errs:?}"
+            "should report explicit lifetime `'static`: {errs:?}"
         );
         assert!(
             errs.iter()
                 .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-TURBOFISH:")
                     && e.contains("[E-SYN-UNEXPECTED-TOKEN]")),
-            "应报告 turbofish ::<T> 与规范码 E-SYN-UNEXPECTED-TOKEN: {errs:?}"
+            "should report turbofish `::<T>` with E-SYN-UNEXPECTED-TOKEN: {errs:?}"
         );
         assert!(
             errs.iter()
@@ -130,7 +130,7 @@ async fn fetch<'a>(x: &'a Int) -> &'static Int {
                     && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
                     && e.contains("[E-W2-ASYNC]")
                     && e.contains("`async`")),
-            "应报告 async 与规范码 E-W2-ASYNC: {errs:?}"
+            "should report `async` with E-W2-ASYNC: {errs:?}"
         );
         assert!(
             errs.iter()
@@ -138,13 +138,13 @@ async fn fetch<'a>(x: &'a Int) -> &'static Int {
                     && e.contains("[E-SYN-UNEXPECTED-TOKEN]")
                     && e.contains("[E-W2-ASYNC]")
                     && e.contains("`await`")),
-            "应报告 await 与规范码 E-W2-ASYNC: {errs:?}"
+            "should report `await` with E-W2-ASYNC: {errs:?}"
         );
         assert!(
             errs.iter()
                 .any(|e| e.starts_with("E-SYN-P1-FORBIDDEN-SEMICOLON:")
                     && e.contains("[E-SYN-FORBIDDEN-SEMICOLON]")),
-            "应报告分号与规范码 E-SYN-FORBIDDEN-SEMICOLON: {errs:?}"
+            "should report semicolon with E-SYN-FORBIDDEN-SEMICOLON: {errs:?}"
         );
     }
 
@@ -227,7 +227,7 @@ pub fn add(a: i64, b: i64) -> i64 {
 }
 "#;
         let Ok(audit) = enforce_final_rust0_quality_contract(clean_rust0) else {
-            panic!("合法 Rust-0 输出（含 &'static str）应通过质量门禁");
+            panic!("valid Rust-0 output (including `&'static str`) should pass quality gate");
         };
         assert!(audit.forbid_unsafe_present);
         assert_eq!(audit.invariants_passed, audit.invariants_total);
@@ -240,11 +240,11 @@ pub async fn bad_async() -> i64 {
 }
 "#;
         let Err(async_errs) = enforce_final_rust0_quality_contract(async_rust0) else {
-            panic!("包含 async/await 的 Rust-0 必须被 E-W2-ASYNC 拒绝");
+            panic!("Rust-0 containing async/await must be rejected with E-W2-ASYNC");
         };
         assert!(
             async_errs.iter().any(|e| e.starts_with("E-W2-ASYNC:")),
-            "应报告 E-W2-ASYNC: {async_errs:?}"
+            "should report E-W2-ASYNC: {async_errs:?}"
         );
 
         let lifetime_rust0 = r#"
@@ -254,13 +254,13 @@ pub fn borrow<'a>(x: &'a i64) -> &'a i64 {
 }
 "#;
         let Err(lifetime_errs) = enforce_final_rust0_quality_contract(lifetime_rust0) else {
-            panic!("包含显式生命周期 'a 的 Rust-0 必须被 E-W2-LIFETIME 拒绝");
+            panic!("Rust-0 containing explicit lifetime `'a` must be rejected with E-W2-LIFETIME");
         };
         assert!(
             lifetime_errs
                 .iter()
                 .any(|e| e.starts_with("E-W2-LIFETIME:")),
-            "应报告 E-W2-LIFETIME: {lifetime_errs:?}"
+            "should report E-W2-LIFETIME: {lifetime_errs:?}"
         );
     }
 }
@@ -282,7 +282,7 @@ type UserId = Int
         let cst = parse(&lex_out.tokens);
         assert!(
             cst.diagnostics.is_empty(),
-            "P-1 type 声明不应产生语法诊断: {:?}",
+            "P-1 type declarations should produce zero syntax diagnostics: {:?}",
             cst.diagnostics
         );
         assert_eq!(cst.items.len(), 4);
@@ -308,7 +308,7 @@ type UserId = Int
                 assert_eq!(alias_target, &None);
                 assert_eq!(refinement, &None);
             }
-            other => panic!("期望 CstItem::Type(Foo)，实际: {other:?}"),
+            other => panic!("expected CstItem::Type(Foo), got: {other:?}"),
         }
 
         match &cst.items[1] {
@@ -326,7 +326,7 @@ type UserId = Int
                 assert_eq!(alias_target, &None);
                 assert_eq!(refinement, &None);
             }
-            other => panic!("期望 CstItem::Type(E)，实际: {other:?}"),
+            other => panic!("expected CstItem::Type(E), got: {other:?}"),
         }
 
         match &cst.items[2] {
@@ -344,7 +344,7 @@ type UserId = Int
                 assert_eq!(alias_target.as_deref(), Some("Int"));
                 assert_eq!(refinement.as_deref(), Some("it > 0"));
             }
-            other => panic!("期望 CstItem::Type(Pos)，实际: {other:?}"),
+            other => panic!("expected CstItem::Type(Pos), got: {other:?}"),
         }
 
         match &cst.items[3] {
@@ -358,7 +358,7 @@ type UserId = Int
                 assert_eq!(alias_target.as_deref(), Some("Int"));
                 assert_eq!(refinement, &None);
             }
-            other => panic!("期望 CstItem::Type(UserId)，实际: {other:?}"),
+            other => panic!("expected CstItem::Type(UserId), got: {other:?}"),
         }
     }
 
@@ -391,7 +391,7 @@ fn f(x: Int) -> Int ! Db {
                 assert_eq!(effects, &vec!["Db".to_string()]);
                 assert!(body_src.contains("bind y = x + 1"), "body_src={body_src}");
             }
-            other => panic!("期望 CstItem::Fn(f)，实际: {other:?}"),
+            other => panic!("expected CstItem::Fn(f), got: {other:?}"),
         }
     }
 
@@ -416,7 +416,7 @@ fn scan(xs: [Int]) -> Int ! Db {
         let cst = parse(&lex_out.tokens);
         assert!(
             cst.diagnostics.is_empty(),
-            "完整 P-1 unit/port/fn/for/break/continue 不应产生语法诊断: {:?}",
+            "valid P-1 unit/port/fn/for/break/continue should produce zero syntax diagnostics: {:?}",
             cst.diagnostics
         );
         assert_eq!(cst.items.len(), 3);
@@ -451,7 +451,7 @@ fn bad_continue(x: Int) -> Int {
         assert_eq!(
             loop_ctrl_errs.len(),
             2,
-            "循环外 break/continue 应各报 1 条诊断: {:?}",
+            "break/continue outside loops should each emit 1 diagnostic: {:?}",
             cst.diagnostics
         );
     }
@@ -476,13 +476,13 @@ decide withdraw(bal: Int, amt: Int) -> Result {
         let cst = parse(&lex_out.tokens);
         assert!(
             cst.diagnostics.is_empty(),
-            "check cond else .Variant(...) 不应产生语法诊断: {:?}",
+            "check cond else .Variant(...) should produce zero syntax diagnostics: {:?}",
             cst.diagnostics
         );
         assert_eq!(cst.items.len(), 1);
 
         let CstItem::Decide(dec) = &cst.items[0] else {
-            panic!("期望 CstItem::Decide，实际: {:?}", cst.items[0]);
+            panic!("expected CstItem::Decide, got: {:?}", cst.items[0]);
         };
         assert_eq!(dec.body.stmts.len(), 4);
 
@@ -503,10 +503,10 @@ decide withdraw(bal: Int, amt: Int) -> Result {
                             CallArg::Positional(Expr::Ident { name, .. }) if name == "amt"
                         ));
                     }
-                    other => panic!("期望 .InvalidAmount(amt)，实际: {other:?}"),
+                    other => panic!("expected .InvalidAmount(amt), got: {other:?}"),
                 }
             }
-            other => panic!("期望 Stmt::Check，实际: {other:?}"),
+            other => panic!("expected Stmt::Check, got: {other:?}"),
         }
 
         match &dec.body.stmts[1] {
@@ -519,9 +519,9 @@ decide withdraw(bal: Int, amt: Int) -> Result {
                     assert!(matches!(&args[0], CallArg::Named { name, .. } if name == "have"));
                     assert!(matches!(&args[1], CallArg::Named { name, .. } if name == "need"));
                 }
-                other => panic!("期望 .InsufficientFunds(have: bal, need: amt)，实际: {other:?}"),
+                other => panic!("expected .InsufficientFunds(have: bal, need: amt), got: {other:?}"),
             },
-            other => panic!("期望 Stmt::Check，实际: {other:?}"),
+            other => panic!("expected Stmt::Check, got: {other:?}"),
         }
 
         match &dec.body.stmts[2] {
@@ -535,7 +535,7 @@ decide withdraw(bal: Int, amt: Int) -> Result {
                         if type_name == ".ZeroBalance" && args.is_empty()
                 ));
             }
-            other => panic!("期望带 within 的 Stmt::Check，实际: {other:?}"),
+            other => panic!("expected Stmt::Check with `within`, got: {other:?}"),
         }
     }
 
@@ -556,11 +556,11 @@ decide inspect(order: Order) -> Int {
         let cst = parse(&lex_out.tokens);
         assert!(
             cst.diagnostics.is_empty(),
-            "模式尾部 `..` 省略字段不应产生语法诊断: {:?}",
+            "trailing `..` rest pattern should produce zero syntax diagnostics: {:?}",
             cst.diagnostics
         );
         let CstItem::Decide(dec) = &cst.items[0] else {
-            panic!("期望 CstItem::Decide");
+            panic!("expected CstItem::Decide");
         };
         assert_eq!(dec.body.stmts.len(), 2);
 
@@ -577,9 +577,9 @@ decide inspect(order: Order) -> Int {
                     assert_eq!(fields[0].name, "id");
                     assert!(*has_rest);
                 }
-                other => panic!("期望 Pattern::Construct(Order(id, ..))，实际: {other:?}"),
+                other => panic!("expected Pattern::Construct(Order(id, ..)), got: {other:?}"),
             },
-            other => panic!("期望 Stmt::Bind，实际: {other:?}"),
+            other => panic!("expected Stmt::Bind, got: {other:?}"),
         }
 
         match &dec.body.stmts[1] {
@@ -596,10 +596,10 @@ decide inspect(order: Order) -> Int {
                         if name == ".Archived" && fields.is_empty()
                 ));
             }
-            other => panic!("期望 Stmt::Match，实际: {other:?}"),
+            other => panic!("expected Stmt::Match, got: {other:?}"),
         }
 
-        // 非尾部的 `..` 应报告明确诊断
+        // Non-trailing `..` must report an explicit diagnostic
         let bad_src = "decide bad(o: Order) -> Int {\n    bind Order(.., id) = o\n    id\n}\n";
         let bad_cst = parse(&lex(bad_src).tokens);
         assert!(
@@ -607,7 +607,7 @@ decide inspect(order: Order) -> Int {
                 .diagnostics
                 .iter()
                 .any(|d| d.code == "E-SYN-PATTERN-REST-NOT-TRAILING"),
-            "非尾部 `..` 应报告 E-SYN-PATTERN-REST-NOT-TRAILING: {:?}",
+            "non-trailing `..` should report E-SYN-PATTERN-REST-NOT-TRAILING: {:?}",
             bad_cst.diagnostics
         );
     }
@@ -627,11 +627,11 @@ decide lookup(m: Grid, cube: Cube, arr: [Int], i: Int, j: Int, k: Int) -> Int {
         let cst = parse(&lex_out.tokens);
         assert!(
             cst.diagnostics.is_empty(),
-            "多维数组索引 `m[i, j]` 不应产生语法诊断: {:?}",
+            "multidimensional index `m[i, j]` should produce zero syntax diagnostics: {:?}",
             cst.diagnostics
         );
         let CstItem::Decide(dec) = &cst.items[0] else {
-            panic!("期望 CstItem::Decide");
+            panic!("expected CstItem::Decide");
         };
         assert_eq!(dec.body.stmts.len(), 4);
 
@@ -648,9 +648,9 @@ decide lookup(m: Grid, cube: Cube, arr: [Int], i: Int, j: Int, k: Int) -> Int {
                     assert_eq!(extra_indices.len(), 1);
                     assert!(matches!(&extra_indices[0], Expr::Ident { name, .. } if name == "j"));
                 }
-                other => panic!("期望二维 Expr::Index，实际: {other:?}"),
+                other => panic!("expected 2-D Expr::Index, got: {other:?}"),
             },
-            other => panic!("期望 Stmt::Bind，实际: {other:?}"),
+            other => panic!("expected Stmt::Bind, got: {other:?}"),
         }
 
         match &dec.body.stmts[1] {
@@ -658,9 +658,9 @@ decide lookup(m: Grid, cube: Cube, arr: [Int], i: Int, j: Int, k: Int) -> Int {
                 Expr::Index { extra_indices, .. } => {
                     assert_eq!(extra_indices.len(), 2);
                 }
-                other => panic!("期望三维 Expr::Index，实际: {other:?}"),
+                other => panic!("expected 3-D Expr::Index, got: {other:?}"),
             },
-            other => panic!("期望 Stmt::Bind，实际: {other:?}"),
+            other => panic!("expected Stmt::Bind, got: {other:?}"),
         }
 
         match &dec.body.stmts[2] {
@@ -675,9 +675,9 @@ decide lookup(m: Grid, cube: Cube, arr: [Int], i: Int, j: Int, k: Int) -> Int {
                     );
                     assert!(extra_indices.is_empty());
                 }
-                other => panic!("期望一维 Expr::Index，实际: {other:?}"),
+                other => panic!("expected 1-D Expr::Index, got: {other:?}"),
             },
-            other => panic!("期望 Stmt::Bind，实际: {other:?}"),
+            other => panic!("expected Stmt::Bind, got: {other:?}"),
         }
     }
 
@@ -702,7 +702,7 @@ always plain_rule {
         let cst = parse(&lex_out.tokens);
         assert!(
             cst.diagnostics.is_empty(),
-            "always/keep/never ... by Path 不应产生语法诊断: {:?}",
+            "always/keep/never ... by Path should produce zero syntax diagnostics: {:?}",
             cst.diagnostics
         );
         assert_eq!(cst.items.len(), 4);
@@ -713,7 +713,7 @@ always plain_rule {
                 assert_eq!(inv.name, "non_negative");
                 assert_eq!(inv.proof_by.as_deref(), Some("std.proof.Linear"));
             }
-            other => panic!("期望 Invariant(Always)，实际: {other:?}"),
+            other => panic!("expected Invariant(Always), got: {other:?}"),
         }
         match &cst.items[1] {
             CstItem::Invariant(inv) => {
@@ -721,7 +721,7 @@ always plain_rule {
                 assert_eq!(inv.name, "conservation");
                 assert_eq!(inv.proof_by.as_deref(), Some("proofs.ledger.Conservation"));
             }
-            other => panic!("期望 Invariant(Keep)，实际: {other:?}"),
+            other => panic!("expected Invariant(Keep), got: {other:?}"),
         }
         match &cst.items[2] {
             CstItem::Invariant(inv) => {
@@ -729,7 +729,7 @@ always plain_rule {
                 assert_eq!(inv.name, "overflow");
                 assert_eq!(inv.proof_by.as_deref(), Some("BoundCheck"));
             }
-            other => panic!("期望 Invariant(Never)，实际: {other:?}"),
+            other => panic!("expected Invariant(Never), got: {other:?}"),
         }
         match &cst.items[3] {
             CstItem::Invariant(inv) => {
@@ -737,7 +737,7 @@ always plain_rule {
                 assert_eq!(inv.name, "plain_rule");
                 assert_eq!(inv.proof_by, None);
             }
-            other => panic!("期望无 by 的 Invariant(Always)，实际: {other:?}"),
+            other => panic!("expected Invariant(Always) without `by`, got: {other:?}"),
         }
     }
 
@@ -759,7 +759,7 @@ decide complete_member_rbrace(user: User) -> Int {
         assert_eq!(
             cst.items.len(),
             2,
-            "LSP 残缺成员访问不应丢弃函数体或后续顶层项: {:?}",
+            "LSP incomplete member access must not discard the function body or subsequent top-level items: {:?}",
             cst.items
         );
         let incomplete_errs: Vec<_> = cst
@@ -770,17 +770,17 @@ decide complete_member_rbrace(user: User) -> Int {
         assert_eq!(
             incomplete_errs.len(),
             2,
-            "两处残缺 `expr.` 均应记录恢复诊断: {:?}",
+            "both incomplete `expr.` sites should record recovery diagnostics: {:?}",
             cst.diagnostics
         );
 
         let CstItem::Fn(f) = &cst.items[0] else {
-            panic!("期望 CstItem::Fn");
+            panic!("expected CstItem::Fn");
         };
         assert_eq!(
             f.body.stmts.len(),
             3,
-            "后续语句不应被丢弃: {:?}",
+            "subsequent statements must not be discarded: {:?}",
             f.body.stmts
         );
         assert!(matches!(
@@ -795,7 +795,7 @@ decide complete_member_rbrace(user: User) -> Int {
         assert!(matches!(&f.body.stmts[2], Stmt::Expr(Expr::Ident { name, .. }) if name == "b"));
 
         let CstItem::Decide(d) = &cst.items[1] else {
-            panic!("期望 CstItem::Decide");
+            panic!("expected CstItem::Decide");
         };
         assert_eq!(d.body.stmts.len(), 1);
         assert!(matches!(
@@ -828,7 +828,7 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         assert_eq!(
             cst.items.len(),
             3,
-            "LSP 残缺前导点变体不应丢弃任何函数体: {:?}",
+            "LSP incomplete leading-dot variant must not discard any function body: {:?}",
             cst.items
         );
         let incomplete_errs: Vec<_> = cst
@@ -839,17 +839,17 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         assert_eq!(
             incomplete_errs.len(),
             3,
-            "三处残缺 `== .` / `else .` 均应记录恢复诊断: {:?}",
+            "all three incomplete `== .` / `else .` sites should record recovery diagnostics: {:?}",
             cst.diagnostics
         );
 
         let CstItem::Fn(f) = &cst.items[0] else {
-            panic!("期望 CstItem::Fn");
+            panic!("expected CstItem::Fn");
         };
         assert_eq!(
             f.body.stmts.len(),
             2,
-            "后续语句不应被丢弃: {:?}",
+            "subsequent statements must not be discarded: {:?}",
             f.body.stmts
         );
         assert!(matches!(
@@ -865,9 +865,9 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         ));
 
         let CstItem::Decide(d1) = &cst.items[1] else {
-            panic!("期望 CstItem::Decide(1)");
+            panic!("expected CstItem::Decide(1)");
         };
-        assert_eq!(d1.body.stmts.len(), 2, "else . 后面的 .Ok(x) 不应被丢弃");
+        assert_eq!(d1.body.stmts.len(), 2, "`.Ok(x)` after `else .` must not be discarded");
         assert!(matches!(
             &d1.body.stmts[0],
             Stmt::Check { else_block, .. }
@@ -882,7 +882,7 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         ));
 
         let CstItem::Decide(d2) = &cst.items[2] else {
-            panic!("期望 CstItem::Decide(2)");
+            panic!("expected CstItem::Decide(2)");
         };
         assert_eq!(d2.body.stmts.len(), 1);
         assert!(matches!(
@@ -905,7 +905,7 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         let cst = parse(&lex_out.tokens);
         assert!(
             cst.diagnostics.iter().any(|d| d.code == "E-SYN-MAX-DEPTH"),
-            "200 层嵌套应触发 E-SYN-MAX-DEPTH，实际诊断: {:?}",
+            "200-level nesting should trigger E-SYN-MAX-DEPTH, got diagnostics: {:?}",
             cst.diagnostics
         );
     }
@@ -927,7 +927,7 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
             cst.diagnostics
                 .iter()
                 .any(|d| d.code == "E-SYN-CHAINED-COMPARISON"),
-            "链式比较 `a < b < c` 应触发 E-SYN-CHAINED-COMPARISON，实际诊断: {:?}",
+            "chained comparison `a < b < c` should trigger E-SYN-CHAINED-COMPARISON, got diagnostics: {:?}",
             cst.diagnostics
         );
 
@@ -937,7 +937,7 @@ decide complete_else_dot_rbrace(x: Int) -> Result {
         let ok_cst = parse(&ok_lex.tokens);
         assert!(
             ok_cst.diagnostics.is_empty(),
-            "显式 `&&` 连接的比较不应报错: {:?}",
+            "comparisons joined explicitly with `&&` should not fail: {:?}",
             ok_cst.diagnostics
         );
     }

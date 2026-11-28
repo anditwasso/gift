@@ -335,7 +335,7 @@ fn lex_bytes_with_mode(bytes: &[u8], strict_p1: bool) -> LexOutput {
                 }],
                 diagnostics: vec![LexDiagnostic {
                     code: "E-SYN-INVALID-UTF8",
-                    message: format!("输入字节流在偏移 {} 处包含非法 UTF-8 序列: {}", offset, err),
+                    message: format!("invalid UTF-8 byte sequence at offset {}: {}", offset, err),
                     span: Span::new(offset, offset.saturating_add(1), 1, 1),
                 }],
             }
@@ -354,7 +354,7 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
             diagnostics: vec![LexDiagnostic {
                 code: "E-LEX-INPUT-TOO-LARGE",
                 message: format!(
-                    "输入源码大小 {} 字节超过词法分析器上限 {} 字节",
+                    "input source size {} bytes exceeds lexer limit of {} bytes",
                     source.len(),
                     MAX_LEX_INPUT_BYTES
                 ),
@@ -375,7 +375,7 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
                 unicode_diagnostics.push(LexDiagnostic {
                     code: "E-SYN-BIDI-TROJAN",
                     message: format!(
-                        "检测到非法 Unicode 双向控制字符 U+{:04X}（Trojan Source 拒绝）",
+                        "forbidden Unicode bidirectional control character U+{:04X} detected (Trojan Source rejected)",
                         ch as u32
                     ),
                     span: Span::new(byte_idx as u32, end as u32, line, col),
@@ -389,7 +389,7 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
                     unicode_diagnostics.push(LexDiagnostic {
                         code: "E-SYN-STREAM-SAFE-OVERFLOW",
                         message: format!(
-                            "连续 Unicode 组合标记数超过 UAX #15 Stream-Safe 上限 (K={})",
+                            "consecutive Unicode combining marks exceed UAX #15 Stream-Safe limit (K={})",
                             MAX_STREAM_SAFE_COMBINING_MARKS
                         ),
                         span: Span::new(byte_idx as u32, end as u32, line, col),
@@ -410,7 +410,7 @@ fn lex_with_mode(source: &str, strict_p1: bool) -> LexOutput {
             unicode_diagnostics.push(LexDiagnostic {
                 code: "E-SYN-NON-NFC",
                 message: format!(
-                    "源文本未满足 Unicode NFC 规范化形式 (首处非 NFC 字符 U+{:04X})",
+                    "source text is not in Unicode NFC normal form (first non-NFC character U+{:04X})",
                     found_ch as u32
                 ),
                 span: nfc_span,
@@ -474,7 +474,7 @@ impl<'a> Lexer<'a> {
         if self.src.starts_with('\u{FEFF}') {
             self.diagnostics.push(LexDiagnostic {
                 code: "E-SYN-BOM",
-                message: "源文本禁止包含 UTF-8 BOM (U+FEFF)".to_string(),
+                message: "UTF-8 BOM (U+FEFF) is forbidden in source text".to_string(),
                 span: Span::new(0, 3, 1, 1),
             });
             self.pos = 3;
@@ -561,7 +561,7 @@ impl<'a> Lexer<'a> {
                 if self.strict_p1 {
                     self.diagnostics.push(LexDiagnostic {
                         code: "E-SYN-FORBIDDEN-BLOCK-COMMENT",
-                        message: "Gift P-1 禁止使用块注释 `/* ... */`，请改用单行注释 `//`"
+                        message: "Gift P-1 forbids block comments `/* ... */`; use line comments `//` instead"
                             .to_string(),
                         span: Span::new(start, self.pos as u32, line, col),
                     });
@@ -574,7 +574,7 @@ impl<'a> Lexer<'a> {
                     };
                     self.diagnostics.push(LexDiagnostic {
                         code,
-                        message: "未闭合的块注释 `/* ... */`".to_string(),
+                        message: "unterminated block comment `/* ... */`".to_string(),
                         span: Span::new(start, self.pos as u32, line, col),
                     });
                 }
@@ -604,7 +604,7 @@ impl<'a> Lexer<'a> {
                     if self.strict_p1 {
                         self.diagnostics.push(LexDiagnostic {
                             code: "E-LEX-DEDENT-UNDERFLOW",
-                            message: "块缩进/花括号层级下溢：遇到多余的 `}`".to_string(),
+                            message: "block brace nesting underflow: unexpected extra `}`".to_string(),
                             span: Span::new(start as u32, self.pos as u32, line, col),
                         });
                     }
@@ -621,7 +621,7 @@ impl<'a> Lexer<'a> {
                 if self.strict_p1 {
                     self.diagnostics.push(LexDiagnostic {
                         code: "E-SYN-FORBIDDEN-SEMICOLON",
-                        message: "Gift P-1 禁止使用分号 `;` 语句终结符，请使用换行分隔语句"
+                        message: "Gift P-1 forbids semicolon `;` statement terminators; separate statements with newlines"
                             .to_string(),
                         span: Span::new(start as u32, self.pos as u32, line, col),
                     });
@@ -713,7 +713,7 @@ impl<'a> Lexer<'a> {
                     };
                     self.diagnostics.push(LexDiagnostic {
                         code,
-                        message: "不支持单独的 `&`，逻辑与请使用 `&&`".to_string(),
+                        message: "standalone `&` is not supported; use `&&` for logical AND".to_string(),
                         span: Span::new(start as u32, self.pos as u32, line, col),
                     });
                 }
@@ -731,7 +731,7 @@ impl<'a> Lexer<'a> {
                     self.advance();
                     self.diagnostics.push(LexDiagnostic {
                         code: "E-SYN-FORBIDDEN-OPT-CHAIN",
-                        message: "Gift v2.4+ 禁止使用 `?.` 可选链，请使用显式 `match` 或 `check`"
+                        message: "Gift v2.4+ forbids optional chaining `?.`; use explicit `match` or `check`"
                             .to_string(),
                         span: Span::new(start as u32, self.pos as u32, line, col),
                     });
@@ -747,7 +747,7 @@ impl<'a> Lexer<'a> {
                 };
                 self.diagnostics.push(LexDiagnostic {
                     code,
-                    message: "Gift v2.4+ 禁止 `@` 属性前缀语法".to_string(),
+                    message: "Gift v2.4+ forbids `@` attribute prefix syntax".to_string(),
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
             }
@@ -804,7 +804,7 @@ impl<'a> Lexer<'a> {
                         self.diagnostics.push(LexDiagnostic {
                             code: "E-LEX-NON-ASCII-IDENT",
                             message: format!(
-                                "Gift 标识符仅允许 ASCII 字母数字与下划线，检测到非 ASCII 标识符 `{}`",
+                                "Gift identifiers allow only ASCII alphanumerics and underscores; found non-ASCII identifier `{}`",
                                 &self.src[start..self.pos]
                             ),
                             span: Span::new(start as u32, self.pos as u32, line, col),
@@ -819,7 +819,7 @@ impl<'a> Lexer<'a> {
                 };
                 self.diagnostics.push(LexDiagnostic {
                     code,
-                    message: format!("非法字符 `{}` (0x{:02X})", other as char, other),
+                    message: format!("illegal character `{}` (0x{:02X})", other as char, other),
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
             }
@@ -885,7 +885,7 @@ impl<'a> Lexer<'a> {
                             };
                             self.diagnostics.push(LexDiagnostic {
                                 code,
-                                message: format!("无效的字符串转义 `\\{}`", other),
+                                message: format!("invalid string escape sequence `\\{}`", other),
                                 span: Span::new(start as u32, self.pos as u32, line, col),
                             });
                             value.push(other);
@@ -901,7 +901,7 @@ impl<'a> Lexer<'a> {
                     };
                     self.diagnostics.push(LexDiagnostic {
                         code,
-                        message: "字符串字面量未闭合".to_string(),
+                        message: "unterminated string literal".to_string(),
                         span: Span::new(start as u32, self.pos as u32, line, col),
                     });
                     return;
@@ -916,7 +916,7 @@ impl<'a> Lexer<'a> {
         };
         self.diagnostics.push(LexDiagnostic {
             code,
-            message: "字符串字面量在文件末尾未闭合".to_string(),
+            message: "unterminated string literal at end of file".to_string(),
             span: Span::new(start as u32, self.pos as u32, line, col),
         });
     }
@@ -951,7 +951,7 @@ impl<'a> Lexer<'a> {
             if is_byte && !b.is_ascii() && (b & 0xC0) != 0x80 {
                 self.diagnostics.push(LexDiagnostic {
                     code: "E-LEX-NON-ASCII-BYTE-LIT",
-                    message: format!("原始字节串字面量仅允许 ASCII 字符 (0x{:02X})", b),
+                    message: format!("raw byte string literals allow only ASCII characters (0x{:02X})", b),
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
             }
@@ -978,9 +978,9 @@ impl<'a> Lexer<'a> {
             }
         }
         let msg = if is_byte {
-            "原始字节串字面量在文件末尾未闭合"
+            "unterminated raw byte string literal at end of file"
         } else {
-            "原始字符串字面量在文件末尾未闭合"
+            "unterminated raw string literal at end of file"
         };
         self.diagnostics.push(LexDiagnostic {
             code: "E-LEX-UNTERMINATED-STRING",
@@ -1007,7 +1007,7 @@ impl<'a> Lexer<'a> {
         if self.peek() != Some(b'{') {
             self.diagnostics.push(LexDiagnostic {
                 code,
-                message: "无效的 Unicode 转义：`\\u` 后必须紧跟 `{H...H}`".to_string(),
+                message: "invalid Unicode escape: `\\u` must be followed by `{H...H}`".to_string(),
                 span: Span::new(start as u32, self.pos as u32, line, col),
             });
             return;
@@ -1043,7 +1043,7 @@ impl<'a> Lexer<'a> {
         if !closed || digit_count == 0 || digit_count > 6 || has_invalid_digit {
             self.diagnostics.push(LexDiagnostic {
                 code,
-                message: "无效的 Unicode 转义：`\\u{...}` 必须包含 1 到 6 位十六进制数字并由 `}` 闭合"
+                message: "invalid Unicode escape: `\\u{...}` must contain 1 to 6 hex digits closed by `}`"
                     .to_string(),
                 span: Span::new(start as u32, self.pos as u32, line, col),
             });
@@ -1056,7 +1056,7 @@ impl<'a> Lexer<'a> {
                 self.diagnostics.push(LexDiagnostic {
                     code,
                     message: format!(
-                        "无效的 Unicode 标量值 `\\u{{{:X}}}`（禁止 UTF-16 代理项 0xD800..=0xDFFF 及 > 0x10FFFF）",
+                        "invalid Unicode scalar value `\\u{{{:X}}}` (UTF-16 surrogates 0xD800..=0xDFFF and values > 0x10FFFF are forbidden)",
                         codepoint
                     ),
                     span: Span::new(start as u32, self.pos as u32, line, col),
@@ -1100,7 +1100,7 @@ impl<'a> Lexer<'a> {
                             } else {
                                 self.diagnostics.push(LexDiagnostic {
                                     code: "E-LEX-INVALID-ESCAPE",
-                                    message: "无效的字节串十六进制转义 `\\xHH`".to_string(),
+                                    message: "invalid byte string hex escape `\\xHH`".to_string(),
                                     span: Span::new(start as u32, self.pos as u32, line, col),
                                 });
                             }
@@ -1108,7 +1108,7 @@ impl<'a> Lexer<'a> {
                         other => {
                             self.diagnostics.push(LexDiagnostic {
                                 code: "E-LEX-INVALID-ESCAPE",
-                                message: format!("无效的字节串转义 `\\{}`", other as char),
+                                message: format!("invalid byte string escape `\\{}`", other as char),
                                 span: Span::new(start as u32, self.pos as u32, line, col),
                             });
                             value.push(other as char);
@@ -1118,7 +1118,7 @@ impl<'a> Lexer<'a> {
                 b'\n' => {
                     self.diagnostics.push(LexDiagnostic {
                         code: "E-LEX-UNTERMINATED-STRING",
-                        message: "字节串字面量未闭合".to_string(),
+                        message: "unterminated byte string literal".to_string(),
                         span: Span::new(start as u32, self.pos as u32, line, col),
                     });
                     return;
@@ -1127,7 +1127,7 @@ impl<'a> Lexer<'a> {
                     if (other & 0xC0) != 0x80 {
                         self.diagnostics.push(LexDiagnostic {
                             code: "E-LEX-NON-ASCII-BYTE-LIT",
-                            message: format!("字节串字面量仅允许 ASCII 字符 (0x{:02X})", other),
+                            message: format!("byte string literals allow only ASCII characters (0x{:02X})", other),
                             span: Span::new(start as u32, self.pos as u32, line, col),
                         });
                     }
@@ -1137,7 +1137,7 @@ impl<'a> Lexer<'a> {
         }
         self.diagnostics.push(LexDiagnostic {
             code: "E-LEX-UNTERMINATED-STRING",
-            message: "字节串字面量在文件末尾未闭合".to_string(),
+            message: "unterminated byte string literal at end of file".to_string(),
             span: Span::new(start as u32, self.pos as u32, line, col),
         });
     }
@@ -1196,7 +1196,7 @@ impl<'a> Lexer<'a> {
                         other => {
                             self.diagnostics.push(LexDiagnostic {
                                 code: "E-LEX-INVALID-ESCAPE",
-                                message: format!("无效的多行字符串转义 `\\{}`", other),
+                                message: format!("invalid multiline string escape `\\{}`", other),
                                 span: Span::new(start as u32, self.pos as u32, line, col),
                             });
                             value.push(other);
@@ -1209,7 +1209,7 @@ impl<'a> Lexer<'a> {
         }
         self.diagnostics.push(LexDiagnostic {
             code: "E-LEX-UNTERMINATED-STRING",
-            message: "多行三引号字符串字面量在文件末尾未闭合".to_string(),
+            message: "unterminated triple-quoted multiline string literal at end of file".to_string(),
             span: Span::new(start as u32, self.pos as u32, line, col),
         });
     }
@@ -1240,13 +1240,13 @@ impl<'a> Lexer<'a> {
         }
         if !has_digit || has_invalid_digit {
             let label = match radix {
-                Radix::Hex => "十六进制",
-                Radix::Bin => "二进制",
-                Radix::Oct => "八进制",
+                Radix::Hex => "hexadecimal",
+                Radix::Bin => "binary",
+                Radix::Oct => "octal",
             };
             self.diagnostics.push(LexDiagnostic {
                 code: "E-LEX-INVALID-RADIX-LIT",
-                message: format!("无效的{label}整数字面量"),
+                message: format!("invalid {label} integer literal"),
                 span: Span::new(start as u32, self.pos as u32, line, col),
             });
             return;
@@ -1329,7 +1329,7 @@ impl<'a> Lexer<'a> {
             if !has_exp_digit {
                 self.diagnostics.push(LexDiagnostic {
                     code: "E-LEX-INVALID-EXPONENT",
-                    message: "科学计数法字面量缺少有效指数数字".to_string(),
+                    message: "scientific notation literal is missing valid exponent digits".to_string(),
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
                 return;
@@ -1365,7 +1365,7 @@ impl<'a> Lexer<'a> {
                 self.diagnostics.push(LexDiagnostic {
                     code: "E-LEX-INVALID-IDENT",
                     message: format!(
-                        "非法数字前缀标识符或未识别单位后缀 `{}`",
+                        "illegal numeric-prefixed identifier or unrecognized unit suffix `{}`",
                         &self.src[start..self.pos]
                     ),
                     span: Span::new(start as u32, self.pos as u32, line, col),
@@ -1375,7 +1375,7 @@ impl<'a> Lexer<'a> {
             if self.strict_p1 {
                 self.diagnostics.push(LexDiagnostic {
                     code: "E-SYN-FORBIDDEN-RAW-FLOAT",
-                    message: "Gift P-1 严格模式禁止裸浮点字面量，请使用定点数或显式数值类型"
+                    message: "Gift P-1 strict mode forbids bare floating-point literals; use fixed-point decimals or explicit numeric types"
                         .to_string(),
                     span: Span::new(start as u32, self.pos as u32, line, col),
                 });
@@ -1403,7 +1403,7 @@ impl<'a> Lexer<'a> {
             self.advance();
             self.diagnostics.push(LexDiagnostic {
                 code: "E-LIT-DURATION-NO-DAYS",
-                message: "禁止使用天 (`d`) 作为时长单位，请使用精确 SI 单位 (ns/us/ms/s/min/h)"
+                message: "days (`d`) are forbidden as a duration unit; use exact SI units (ns/us/ms/s/min/h)"
                     .to_string(),
                 span: Span::new(start as u32, self.pos as u32, line, col),
             });
@@ -1427,7 +1427,7 @@ impl<'a> Lexer<'a> {
             self.diagnostics.push(LexDiagnostic {
                 code: "E-LEX-INVALID-IDENT",
                 message: format!(
-                    "非法数字前缀标识符或未识别单位后缀 `{}`",
+                    "illegal numeric-prefixed identifier or unrecognized unit suffix `{}`",
                     &self.src[start..self.pos]
                 ),
                 span: Span::new(start as u32, self.pos as u32, line, col),
@@ -1577,7 +1577,7 @@ impl<'a> Lexer<'a> {
                 self.diagnostics.push(LexDiagnostic {
                     code: "E-SYN-CTOR-REQUIRES-PARENS",
                     message: format!(
-                        "FE-01: 命名构造器 `{name}` 必须使用圆括号 `{name}(k: v)`，禁止使用花括号 `{name} {{ ... }}`"
+                        "FE-01: named constructor `{name}` must use parentheses `{name}(k: v)`; braces `{name} {{ ... }}` are forbidden"
                     ),
                     span,
                 });
@@ -1614,7 +1614,7 @@ mod p1_keyword_tests {
             .chain(P1_CONTEXTUAL_KEYWORDS.iter())
             .chain(P1_LOOP_DOMAIN_KEYWORDS.iter())
         {
-            assert!(unique.insert(*kw), "重复的 P-1 关键字: {kw}");
+            assert!(unique.insert(*kw), "duplicate P-1 keyword: {kw}");
         }
         assert_eq!(unique.len(), 22);
     }
@@ -1625,21 +1625,21 @@ mod p1_keyword_tests {
             assert_eq!(
                 classify_p1_keyword(kw),
                 P1KeywordClass::Global,
-                "全局关键字分类不匹配: {kw}"
+                "global keyword classification mismatch: {kw}"
             );
         }
         for kw in P1_CONTEXTUAL_KEYWORDS {
             assert_eq!(
                 classify_p1_keyword(kw),
                 P1KeywordClass::Contextual,
-                "上下文关键字分类不匹配: {kw}"
+                "contextual keyword classification mismatch: {kw}"
             );
         }
         for kw in P1_LOOP_DOMAIN_KEYWORDS {
             assert_eq!(
                 classify_p1_keyword(kw),
                 P1KeywordClass::LoopDomain,
-                "循环域关键字分类不匹配: {kw}"
+                "loop-domain keyword classification mismatch: {kw}"
             );
         }
     }
@@ -1655,7 +1655,7 @@ mod p1_keyword_tests {
             assert_eq!(
                 classify_p1_keyword(kw),
                 P1KeywordClass::NotAKeyword,
-                "已退役膨胀关键字必须被拒绝: {kw}"
+                "retired bloated keyword must be rejected: {kw}"
             );
             assert!(!P1_GLOBAL_KEYWORDS.contains(&kw));
             assert!(!P1_CONTEXTUAL_KEYWORDS.contains(&kw));
@@ -1712,13 +1712,13 @@ mod p1_keyword_tests {
             let out = lex(kw);
             assert!(
                 out.diagnostics.is_empty(),
-                "关键字 `{kw}` 不应产生词法诊断: {:?}",
+                "keyword `{kw}` should not produce lexer diagnostics: {:?}",
                 out.diagnostics
             );
-            assert_eq!(out.tokens.len(), 2, "关键字 `{kw}` 应产出 1 个 Token + Eof");
+            assert_eq!(out.tokens.len(), 2, "keyword `{kw}` should emit 1 token + Eof");
             assert_eq!(
                 out.tokens[0].kind, expected_kind,
-                "关键字 `{kw}` 的 TokenKind 不匹配"
+                "TokenKind mismatch for keyword `{kw}`"
             );
             assert_eq!(out.tokens[0].lexeme, kw);
             assert_eq!(out.tokens[1].kind, TokenKind::Eof);
@@ -1732,7 +1732,7 @@ mod p1_keyword_tests {
         let stream = lex(&combined);
         assert!(
             stream.diagnostics.is_empty(),
-            "22 词联合扫描不应产生词法诊断: {:?}",
+            "combined 22-keyword scan should produce no lexer diagnostics: {:?}",
             stream.diagnostics
         );
         assert_eq!(stream.tokens.len(), 23);
@@ -1765,7 +1765,7 @@ mod p1_keyword_tests {
             assert_eq!(
                 out.tokens[0].kind,
                 TokenKind::Ident,
-                "`{word}` 必须保持为 TokenKind::Ident"
+                "`{word}` must remain TokenKind::Ident"
             );
             assert_eq!(out.tokens[0].lexeme, word);
             assert_eq!(out.tokens[1].kind, TokenKind::Eof);
@@ -1795,7 +1795,7 @@ mod adr074_literal_tests {
             let out = lex(src);
             assert!(
                 out.diagnostics.is_empty(),
-                "合法进制字面量 `{src}` 不应产生诊断: {:?}",
+                "valid radix literal `{src}` should produce no diagnostics: {:?}",
                 out.diagnostics
             );
             assert_eq!(out.tokens.len(), 2);
@@ -1818,7 +1818,7 @@ mod adr074_literal_tests {
             assert_eq!(
                 out.diagnostics.len(),
                 1,
-                "非法进制字面量 `{bad}` 应产出 1 条诊断"
+                "invalid radix literal `{bad}` should produce 1 diagnostic"
             );
             assert_eq!(out.diagnostics[0].code, "E-LEX-INVALID-RADIX-LIT");
         }
@@ -1840,7 +1840,7 @@ mod adr074_literal_tests {
             let out = lex(src);
             assert!(
                 out.diagnostics.is_empty(),
-                "合法科学计数法 `{src}` 不应产生诊断: {:?}",
+                "valid scientific notation `{src}` should produce no diagnostics: {:?}",
                 out.diagnostics
             );
             assert_eq!(out.tokens.len(), 2);
@@ -1881,7 +1881,7 @@ mod adr074_literal_tests {
             let out = lex(src);
             assert!(
                 out.diagnostics.is_empty(),
-                "合法原始字符串 `{src}` 不应产生诊断: {:?}",
+                "valid raw string `{src}` should produce no diagnostics: {:?}",
                 out.diagnostics
             );
             assert_eq!(out.tokens.len(), 2);
@@ -1923,7 +1923,7 @@ mod adr074_literal_tests {
         assert_eq!(raw_hash_bytes.tokens[0].kind, TokenKind::ByteStrLit);
         assert_eq!(raw_hash_bytes.tokens[0].lexeme, r#"a "b""#);
 
-        let non_ascii = lex("b\"你好\"");
+        let non_ascii = lex("b\"\u{4F60}\u{597D}\"");
         assert!(!non_ascii.diagnostics.is_empty());
         assert_eq!(non_ascii.diagnostics[0].code, "E-LEX-NON-ASCII-BYTE-LIT");
 
@@ -1967,10 +1967,10 @@ mod adr074_literal_tests {
         assert_eq!(embedded.tokens[0].kind, TokenKind::TripleStrLit);
         assert_eq!(embedded.tokens[0].lexeme, "a \"b\" \"\"c\"\" d");
 
-        let utf8_multi = lex("\"\"\"你好\n世界\"\"\"");
+        let utf8_multi = lex("\"\"\"\u{4F60}\u{597D}\n\u{4E16}\u{754C}\"\"\"");
         assert!(utf8_multi.diagnostics.is_empty());
         assert_eq!(utf8_multi.tokens[0].kind, TokenKind::TripleStrLit);
-        assert_eq!(utf8_multi.tokens[0].lexeme, "你好\n世界");
+        assert_eq!(utf8_multi.tokens[0].lexeme, "\u{4F60}\u{597D}\n\u{4E16}\u{754C}");
 
         let empty_triple = lex("\"\"\"\"\"\"");
         assert!(empty_triple.diagnostics.is_empty());
@@ -1998,7 +1998,7 @@ mod adr074_literal_tests {
         let out = lex(src);
         assert!(
             out.diagnostics.is_empty(),
-            "7 类字面量联合扫描不应产生诊断: {:?}",
+            "combined 7-class literal scan should produce no diagnostics: {:?}",
             out.diagnostics
         );
         let kinds: Vec<TokenKind> = out.tokens.iter().map(|t| t.kind).collect();
@@ -2019,11 +2019,11 @@ mod adr074_literal_tests {
 
     #[test]
     fn lex_triple_string_backslash_before_multibyte_utf8_does_not_panic() {
-        let out = lex("\"\"\"prefix\\你好suffix\"\"\"");
+        let out = lex("\"\"\"prefix\\\u{4F60}\u{597D}suffix\"\"\"");
         assert_eq!(out.diagnostics.len(), 1);
         assert_eq!(out.diagnostics[0].code, "E-LEX-INVALID-ESCAPE");
         assert_eq!(out.tokens[0].kind, TokenKind::TripleStrLit);
-        assert_eq!(out.tokens[0].lexeme, "prefix你好suffix");
+        assert_eq!(out.tokens[0].lexeme, "prefix\u{4F60}\u{597D}suffix");
 
         let emoji = lex("\"\"\"a\\🚀b\"\"\"");
         assert_eq!(emoji.diagnostics.len(), 1);
@@ -2222,7 +2222,7 @@ mod gap01_unit_literal_and_diag_tests {
                 .any(|d| d.code == "E-SYN-INVALID-UTF8")
         );
 
-        let non_ascii = lex("bind 金额 = 100USD");
+        let non_ascii = lex("bind \u{91D1}\u{989D} = 100USD");
         assert!(
             non_ascii
                 .diagnostics
@@ -2394,7 +2394,7 @@ mod wave4_w42_diag_tests {
         );
         assert_eq!(
             regular.tokens.first().map(|t| (t.kind, t.lexeme.as_str())),
-            Some((TokenKind::StrLit, "A-é-中-🚀"))
+            Some((TokenKind::StrLit, "A-é-\u{4E2D}-🚀"))
         );
 
         let triple = lex(r#""""line1 \u{41}\nline2 \u{1F680}""""#);

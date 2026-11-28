@@ -32,7 +32,7 @@ fn repo_root() -> PathBuf {
 fn crucible_files() -> Vec<PathBuf> {
     let dir = repo_root().join("tests/conformance/crucible");
     let mut out: Vec<PathBuf> = fs::read_dir(&dir)
-        .unwrap_or_else(|err| panic!("读取 {} 失败：{err}", dir.display()))
+        .unwrap_or_else(|err| panic!("failed to read {}: {err}", dir.display()))
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("gift"))
@@ -81,7 +81,7 @@ fn gate73_1_crucible_conformance_partition_is_exact() {
     let files = crucible_files();
     assert!(
         files.len() >= 6,
-        "自举 Crucible 至少 6 份，实际 {}（示例被删会导致本门禁失去意义）",
+        "bootstrap Crucible must have at least 6 examples, actual {} (deleting examples invalidates this gate)",
         files.len()
     );
 
@@ -98,12 +98,12 @@ fn gate73_1_crucible_conformance_partition_is_exact() {
         if KNOWN_NON_CONFORMANT.contains(&name) {
             assert!(
                 !clean,
-                "`{name}` 已符合最终表层，请从 KNOWN_NON_CONFORMANT 移除（棘轮只允许收紧）"
+                "`{name}` now conforms to the final surface; remove it from KNOWN_NON_CONFORMANT (ratchet only tightens)"
             );
         } else {
             assert!(
                 clean,
-                "`{name}` 必须零诊断通过默认入口，实际：
+                "`{name}` must pass default entrypoint with zero diagnostics; actual:
 {text}"
             );
             conformant += 1;
@@ -113,7 +113,7 @@ fn gate73_1_crucible_conformance_partition_is_exact() {
     assert_eq!(
         conformant,
         files.len() - KNOWN_NON_CONFORMANT.len(),
-        "符合数必须等于总数减去已知不合规数，不允许出现未登记的不合规文件"
+        "conformant count must equal total minus known non-conformant count; unregistered non-conformant files are forbidden"
     );
 }
 
@@ -130,17 +130,17 @@ fn gate73_2_legacy_surface_is_rejected_without_any_escape_hatch() {
 }
 ",
     )
-    .expect("写入 legacy 夹具");
+    .expect("write legacy fixture");
 
     let default_out = run_check(&legacy, &[]);
     assert!(
         !default_out.status.success(),
-        "旧 30 关键字表面不得在默认入口静默通过"
+        "removed 30-keyword surface must not silently pass default entrypoint"
     );
     let text = combined(&default_out);
     assert!(
         text.contains("E-MIG-LEGACY-SURFACE-REMOVED"),
-        "必须给出唯一迁移拒绝码，实际：
+        "must emit the single migration rejection code; actual:
 {text}"
     );
 
@@ -149,7 +149,7 @@ fn gate73_2_legacy_surface_is_rejected_without_any_escape_hatch() {
     assert_eq!(
         flag_out.status.code(),
         Some(2),
-        "`--legacy-ir` 必须已是未知选项，实际：
+        "`--legacy-ir` must be an unknown option; actual:
 {}",
         combined(&flag_out)
     );
@@ -185,11 +185,11 @@ fn gate73_3_permanently_rejected_syntax_has_dedicated_codes() {
         let text = combined(&out);
         assert!(
             !out.status.success(),
-            "`{label}` 必须被拒绝，实际通过：\n{text}"
+            "`{label}` must be rejected, but passed:\n{text}"
         );
         assert!(
             text.contains(expected),
-            "`{label}` 必须以 `{expected}` 拒绝，实际：\n{text}"
+            "`{label}` must be rejected with `{expected}`; actual:\n{text}"
         );
     }
     let _ = fs::remove_dir_all(&dir);

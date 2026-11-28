@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // @spec(SPEC-M5)
 // @spec(SSOT-SYNC-001)
-//! Gift SSOT 强门禁同步与投影引擎 (`giftc docs-sync`)
+//! Gift SSOT hard-gate synchronization and projection engine (`giftc docs-sync`)
 //!
-//! 职责：
-//! 1. 执行 4 大硬失败门禁（Rust @spec 100%、文档 0 死链、Lean 56+ 模块 0 sorry/admit/axiom、docs/spec/ref 4 件套）
-//! 2. 计算并校验/更新 BLAKE3 锁文件 `.sync_lock.json`
-//! 3. 自动投影 `docs/MASTER_STATUS_TABLE.md` 与受 Token 预算硬约束的 `llms.txt`
+//! Responsibilities:
+//! 1. Enforce 4 fail-closed gates (100% Rust @spec coverage, 0 broken doc links, 56+ Lean modules with 0 sorry/admit/axiom, 4 docs/spec/ref artifacts)
+//! 2. Compute and verify/update the BLAKE3 lock file `.sync_lock.json`
+//! 3. Auto-project `docs/MASTER_STATUS_TABLE.md` and token-budgeted `llms.txt`
 
 #![forbid(unsafe_code)]
 
@@ -19,11 +19,11 @@ use std::process::ExitCode;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
-/// 默认 Lean 最小模块数门禁阈值
+/// Default minimum Lean module count gate threshold
 pub const MIN_LEAN_MODULES: usize = 56;
-/// `llms.txt` 最大 Token 预算硬上限
+/// Hard upper bound on `llms.txt` token budget
 pub const LLMS_TXT_MAX_TOKENS: usize = 800;
-/// `docs/spec/ref/` 必选 4 件套
+/// Required 4 reference artifacts under `docs/spec/ref/`
 pub const REF_KIT_FILES: [&str; 4] = [
     "grammar.ebnf",
     "tokens.json",
@@ -33,9 +33,9 @@ pub const REF_KIT_FILES: [&str; 4] = [
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncMode {
-    /// 只读校验模式：任何门禁失败或 `.sync_lock.json` 漂移均返回 exit code 1
+    /// Read-only verification mode: returns exit code 1 on any gate failure or `.sync_lock.json` drift
     VerifyOnly,
-    /// 同步写入模式：门禁全部通过后原子更新 `.sync_lock.json`、`MASTER_STATUS_TABLE.md`、`llms.txt`
+    /// Write-sync mode: atomically updates `.sync_lock.json`, `MASTER_STATUS_TABLE.md`, and `llms.txt` after all gates pass
     WriteProjections,
 }
 
@@ -45,7 +45,7 @@ pub struct SsotSyncConfig {
     pub mode: SyncMode,
     pub min_lean_modules: usize,
     pub llms_token_budget: usize,
-    /// 允许跳过 `@spec` 门禁的冻结兼容 crate 目录名（例如 `gift-kernel-checker`）
+    /// Frozen compatibility crate directory names exempt from the `@spec` gate (e.g., `gift-kernel-checker`)
     pub frozen_crates: BTreeSet<String>,
 }
 
@@ -114,12 +114,12 @@ impl SsotSyncReport {
     }
 }
 
-/// 执行完整的 SSOT 强门禁校验与可选投影同步
+/// Runs full SSOT hard-gate verification and optional projection sync
 pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
     let root = &cfg.repo_root;
     let mut violations = Vec::new();
 
-    // 1. 收集 docs/spec 注册表（YAML frontmatter 中的 `id:`）
+    // 1. Collect the docs/spec registry (`id:` fields from YAML frontmatter)
     let spec_dir = root.join("docs/spec");
     let spec_files = collect_files_with_ext(&spec_dir, "md", &["archive"])?;
     let mut known_spec_ids: BTreeSet<String> = BTreeSet::new();
@@ -135,7 +135,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         }
     }
 
-    // 2. 门禁 A：活性 Rust 源码 @spec 覆盖率必须 100%
+    // 2. Gate A: active Rust source `@spec` coverage must be 100%
     let crates_dir = root.join("crates");
     let mut active_rust_files = Vec::new();
     collect_active_rust_files(&crates_dir, &cfg.frozen_crates, &mut active_rust_files)?;
@@ -153,7 +153,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
                 code: "E-SSOT-SPEC-001".to_string(),
                 gate: "rust_spec_coverage".to_string(),
                 path: rel,
-                detail: "活性 Rust 源文件缺少 `@spec(<ID>)` 追溯标记".to_string(),
+                detail: "active Rust source file is missing `@spec(<ID>)` traceability tag".to_string(),
             });
         } else {
             let mut valid_tag_found = false;
@@ -163,7 +163,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
                         code: "E-SSOT-SPEC-002".to_string(),
                         gate: "rust_spec_coverage".to_string(),
                         path: rel.clone(),
-                        detail: format!("`@spec({tag})` 引用了未在 `docs/spec/` 注册的规范 ID"),
+                        detail: format!("`@spec({tag})` references a spec ID not registered in `docs/spec/`"),
                     });
                 } else {
                     valid_tag_found = true;
@@ -182,7 +182,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         ((covered_rust_files as u64 * 10_000) / active_rust_files.len() as u64) as u32
     };
 
-    // 3. 门禁 B：活性文档死链必须为 0（严格排除 docs/archive）
+    // 3. Gate B: active docs must have 0 broken links (strictly excluding docs/archive)
     let mut active_docs = Vec::new();
     active_docs.extend(spec_files.iter().cloned());
     active_docs.extend(collect_files_with_ext(
@@ -197,7 +197,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
     active_docs.sort();
     active_docs.dedup();
 
-    // 预构建文件标题锚点索引与文件名索引（用于 Obsidian [[wikilink]] 解析）
+    // Prebuild heading-anchor and filename indices (for Obsidian [[wikilink]] resolution)
     let mut heading_index: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
     let mut stem_index: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     for doc in &active_docs {
@@ -223,13 +223,13 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
                     code: "E-SSOT-LINK-001".to_string(),
                     gate: "doc_zero_dead_links".to_string(),
                     path: rel.clone(),
-                    detail: format!("死链 `{link}`: {reason}"),
+                    detail: format!("broken link `{link}`: {reason}"),
                 });
             }
         }
     }
 
-    // 4. 门禁 C：Lean 56+ 模块且 sorry/admit/axiom 必须为 0
+    // 4. Gate C: 56+ Lean modules with 0 sorry/admit/axiom
     let lean_dir = root.join("proofs/lean4");
     let lean_files = collect_files_with_ext(&lean_dir, "lean", &["archive", ".lake"])?;
     let mut lean_theorem_count = 0usize;
@@ -242,7 +242,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
             gate: "lean_module_floor".to_string(),
             path: "proofs/lean4".to_string(),
             detail: format!(
-                "Lean 模块数不足：检测到 {} 个，门禁要求 >= {} 个",
+                "insufficient Lean modules: found {}, gate requires >= {}",
                 lean_files.len(),
                 cfg.min_lean_modules
             ),
@@ -264,12 +264,12 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
                 code: "E-SSOT-LEAN-002".to_string(),
                 gate: "lean_zero_sorry_axiom".to_string(),
                 path: format!("{rel}:{line_no}"),
-                detail: format!("Lean 证明中禁止出现 `{kw}`"),
+                detail: format!("forbidden `{kw}` token in Lean proof"),
             });
         }
     }
 
-    // 5. 门禁 D：docs/spec/ref/ 4 件套 JSON/EBNF 校验
+    // 5. Gate D: docs/spec/ref/ 4-artifact JSON/EBNF validation
     let ref_dir = root.join("docs/spec/ref");
     let mut ref_kit_valid_count = 0usize;
     let mut ref_kit_files_for_hash = Vec::new();
@@ -281,7 +281,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
                 code: "E-SSOT-REF-001".to_string(),
                 gate: "ref_kit_validation".to_string(),
                 path: rel,
-                detail: "缺少 `docs/spec/ref/` 必需参考件".to_string(),
+                detail: "missing required `docs/spec/ref/` reference artifact".to_string(),
             });
             continue;
         }
@@ -303,7 +303,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         }
     }
 
-    // 6. 计算分层 BLAKE3 哈希锁
+    // 6. Compute layered BLAKE3 hash lock
     let lock = compute_sync_lock(
         root,
         &spec_files,
@@ -312,7 +312,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
         &active_rust_files,
     )?;
 
-    // 7. 生成投影内容并检查 llms.txt Token 预算
+    // 7. Render projections and verify llms.txt token budget
     let llms_txt = render_llms_txt(&spec_titles, &lock, cfg.llms_token_budget);
     let llms_tokens = estimate_tokens(&llms_txt);
     if llms_tokens > cfg.llms_token_budget {
@@ -321,7 +321,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
             gate: "llms_token_budget".to_string(),
             path: "llms.txt".to_string(),
             detail: format!(
-                "`llms.txt` 估算 {} tokens，超出上限 {} tokens",
+                "`llms.txt` estimated at {} tokens, exceeding limit of {} tokens",
                 llms_tokens, cfg.llms_token_budget
             ),
         });
@@ -343,7 +343,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
                     code: "E-SSOT-LOCK-001".to_string(),
                     gate: "blake3_sync_lock".to_string(),
                     path: ".sync_lock.json".to_string(),
-                    detail: "`.sync_lock.json` 缺失或与当前工作区 BLAKE3 哈希不一致，请运行 `giftc docs-sync --write`".to_string(),
+                    detail: "`.sync_lock.json` is missing or out of sync with workspace BLAKE3 hashes; run `giftc docs-sync --write`".to_string(),
                 });
                 "OUT_OF_SYNC".to_string()
             } else {
@@ -374,7 +374,7 @@ pub fn run_ssot_sync(cfg: &SsotSyncConfig) -> io::Result<SsotSyncReport> {
 
     let passed = violations.is_empty();
 
-    // 仅在全部门禁通过且处于写入模式时，原子更新锁文件与投影文件
+    // Atomically update lock and projection files only when all gates pass in write mode
     if passed && cfg.mode == SyncMode::WriteProjections {
         let lock_json = serde_json::to_string_pretty(&lock)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -580,7 +580,7 @@ fn render_llms_txt(
     out
 }
 
-/// 确定性保守 Token 估算（兼容中英文与代码符号，1 token ≈ 3.5 chars 或词块数取大）
+/// Deterministic conservative token estimate (handles CJK, English, and code symbols: max of chars/3.5 or token count)
 pub fn estimate_tokens(text: &str) -> usize {
     let char_est = text.chars().count().div_ceil(3);
     let word_est = text
@@ -608,10 +608,10 @@ fn validate_ebnf(text: &str) -> Result<(), String> {
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
             {
-                return Err(format!("EBNF 第 {} 行非法非终结符 `{lhs}`", idx + 1));
+                return Err(format!("EBNF line {}: invalid non-terminal `{lhs}`", idx + 1));
             }
             if rhs.trim().is_empty() {
-                return Err(format!("EBNF 第 {} 行产生式右部为空", idx + 1));
+                return Err(format!("EBNF line {}: empty production RHS", idx + 1));
             }
             rule_count += 1;
         }
@@ -649,19 +649,19 @@ fn validate_ebnf(text: &str) -> Result<(), String> {
                 _ => {}
             }
             if paren < 0 || bracket < 0 || brace < 0 {
-                return Err(format!("EBNF 第 {} 行括号不匹配", idx + 1));
+                return Err(format!("EBNF line {}: mismatched brackets/parentheses", idx + 1));
             }
         }
         if in_single || in_double {
-            return Err(format!("EBNF 第 {} 行存在未闭合引号", idx + 1));
+            return Err(format!("EBNF line {}: unclosed quote", idx + 1));
         }
     }
 
     if rule_count == 0 {
-        return Err("EBNF 未包含任何产生式规则".to_string());
+        return Err("EBNF contains no production rules".to_string());
     }
     if paren != 0 || bracket != 0 || brace != 0 {
-        return Err("EBNF 文件存在未闭合括号".to_string());
+        return Err("EBNF file has unclosed brackets/parentheses".to_string());
     }
     Ok(())
 }
@@ -687,12 +687,12 @@ fn strip_ebnf_line_comment(line: &str) -> &str {
 }
 
 fn validate_ref_json(file_name: &str, text: &str) -> Result<(), String> {
-    let val: JsonValue = serde_json::from_str(text).map_err(|e| format!("JSON 解析失败: {e}"))?;
+    let val: JsonValue = serde_json::from_str(text).map_err(|e| format!("JSON parse failed: {e}"))?;
     let obj = val
         .as_object()
-        .ok_or_else(|| "顶层必须为 JSON Object".to_string())?;
+        .ok_or_else(|| "top-level value must be a JSON object".to_string())?;
     if !obj.contains_key("version") {
-        return Err("缺少顶层必填字段 `version`".to_string());
+        return Err("missing required top-level field `version`".to_string());
     }
     let required_key = match file_name {
         "tokens.json" => "tokens",
@@ -703,11 +703,11 @@ fn validate_ref_json(file_name: &str, text: &str) -> Result<(), String> {
     match obj.get(required_key) {
         Some(JsonValue::Array(arr)) if !arr.is_empty() => Ok(()),
         Some(JsonValue::Object(map)) if !map.is_empty() => Ok(()),
-        _ => Err(format!("缺少非空核心字段 `{required_key}`")),
+        _ => Err(format!("missing non-empty required field `{required_key}`")),
     }
 }
 
-/// 剥离 Lean 4 单行注释 (`--`)、嵌套块注释 (`/- ... -/`) 与字符串字面量，保持行号不变
+/// Strips Lean 4 line comments (`--`), nested block comments (`/- ... -/`), and string literals while preserving line numbers
 pub fn strip_lean_comments_and_strings(src: &str) -> String {
     let chars: Vec<char> = src.chars().collect();
     let mut out = String::with_capacity(src.len());
@@ -947,7 +947,7 @@ fn validate_doc_link(
             .split_once('#')
             .map_or((wiki, None), |(t, a)| (t, Some(a)));
         let Some(candidates) = stem_index.get(target) else {
-            return Some("未找到匹配的 Obsidian 目标文档".to_string());
+            return Some("matching Obsidian target document not found".to_string());
         };
         if let Some(a) = anchor {
             let slug = a.to_lowercase().replace(' ', "-");
@@ -955,7 +955,7 @@ fn validate_doc_link(
                 .iter()
                 .any(|p| heading_index.get(p).is_some_and(|s| s.contains(&slug)));
             if !has_anchor {
-                return Some(format!("目标文档不存在锚点 `#{a}`"));
+                return Some(format!("target document missing anchor `#{a}`"));
             }
         }
         return None;
@@ -968,7 +968,7 @@ fn validate_doc_link(
         return if ok {
             None
         } else {
-            Some(format!("当前文档不存在锚点 `#{anchor}`"))
+            Some(format!("current document missing anchor `#{anchor}`"))
         };
     }
 
@@ -978,13 +978,13 @@ fn validate_doc_link(
     let base_dir = source_doc.parent().unwrap_or(root);
     let resolved = normalize_path(&base_dir.join(path_part));
     if !resolved.exists() {
-        return Some(format!("目标路径 `{}` 不存在", rel_posix(root, &resolved)));
+        return Some(format!("target path `{}` does not exist", rel_posix(root, &resolved)));
     }
     if let Some(a) = anchor
         && let Some(anchors) = heading_index.get(&resolved)
         && !anchors.contains(&a.to_lowercase())
     {
-        return Some(format!("目标文件缺少锚点 `#{a}`"));
+        return Some(format!("target file missing anchor `#{a}`"));
     }
     None
 }

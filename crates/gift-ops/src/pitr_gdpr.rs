@@ -124,7 +124,7 @@ impl GdprPitrEngine {
         for (idx, item) in ledger.tombstones.iter().enumerate() {
             if item.prev_hash != expected_prev {
                 return Err(OpsError::LedgerVerificationFailed(format!(
-                    "第 {idx} 条墓碑 ({}) prev_hash 断链: expected={expected_prev}, actual={}",
+                    "tombstone #{idx} ({}) prev_hash chain break: expected={expected_prev}, actual={}",
                     item.tombstone_id, item.prev_hash
                 )));
             }
@@ -138,7 +138,7 @@ impl GdprPitrEngine {
             );
             if recomputed != item.entry_hash {
                 return Err(OpsError::LedgerVerificationFailed(format!(
-                    "第 {idx} 条墓碑 ({}) entry_hash 被篡改",
+                    "tombstone #{idx} ({}) entry_hash tampered",
                     item.tombstone_id
                 )));
             }
@@ -148,16 +148,16 @@ impl GdprPitrEngine {
         let actual_root = ledger.merkle_root();
         let expected_hash = blake3::Hash::from_hex(expected_merkle_root).map_err(|_| {
             OpsError::LedgerVerificationFailed(format!(
-                "非法预期 Merkle 根格式: {expected_merkle_root}"
+                "invalid expected Merkle root format: {expected_merkle_root}"
             ))
         })?;
         let actual_hash = blake3::Hash::from_hex(&actual_root).map_err(|_| {
-            OpsError::LedgerVerificationFailed(format!("非法计算 Merkle 根: {actual_root}"))
+            OpsError::LedgerVerificationFailed(format!("invalid computed Merkle root: {actual_root}"))
         })?;
 
         if expected_hash != actual_hash {
             return Err(OpsError::LedgerVerificationFailed(format!(
-                "Merkle 根不匹配: expected={expected_merkle_root}, actual={actual_root}"
+                "Merkle root mismatch: expected={expected_merkle_root}, actual={actual_root}"
             )));
         }
 

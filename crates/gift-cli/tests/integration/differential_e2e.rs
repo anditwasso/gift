@@ -31,7 +31,7 @@ fn repo_root() -> PathBuf {
 
 fn collect_gift_files(dir: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("读取 {} 失败: {e}", dir.display()))
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", dir.display()))
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("gift"))
         .collect();
@@ -188,7 +188,7 @@ fn assert_diagnostic_matches(name: &str, err: &str, expected_line: usize, expect
         .collect();
     assert!(
         !matching_lines.is_empty(),
-        "负例 `{name}`（第 {expected_line} 行）必须精确命中 `{expected_code}`，实际诊断：\n{err}"
+        "negative fixture `{name}` (line {expected_line}) must hit `{expected_code}` exactly; actual diagnostics:\n{err}"
     );
     let reported_lines: Vec<usize> = matching_lines
         .iter()
@@ -197,7 +197,7 @@ fn assert_diagnostic_matches(name: &str, err: &str, expected_line: usize, expect
     if !reported_lines.is_empty() {
         assert!(
             reported_lines.contains(&expected_line),
-            "负例 `{name}` 命中 `{expected_code}` 但行号不匹配：预期第 {expected_line} 行，实际报告 {:?}：\n{err}",
+            "negative fixture `{name}` hit `{expected_code}` on wrong line: expected line {expected_line}, actual {:?}:\n{err}",
             reported_lines
         );
     }
@@ -214,28 +214,28 @@ fn gate74_1_positive_programs_check_clean() {
         let out = cmd_check(&path, false);
         assert!(
             out.is_ok(),
-            "`examples/basics/{}` 必须零诊断通过默认入口，实际：{:?}",
+            "`examples/basics/{}` must pass default entrypoint with zero diagnostics; actual: {:?}",
             name_of(&path),
             out.err()
         );
     }
     assert!(
         basics_checked >= 8,
-        "examples/basics 正例不足 8 个（实际 {basics_checked}），门禁已退化"
+        "fewer than 8 positive examples in examples/basics (actual {basics_checked}); gate regressed"
     );
 
     let systems = systems_examples();
     assert_eq!(
         systems.len(),
         4,
-        "examples/systems 必须包含全部 4 份系统级正例（实际 {}）",
+        "examples/systems must include all 4 system-level positive examples (actual {})",
         systems.len()
     );
     for path in &systems {
         let out = cmd_check(path, false);
         assert!(
             out.is_ok(),
-            "`examples/systems/{}` 必须零诊断通过默认入口，实际：{:?}",
+            "`examples/systems/{}` must pass default entrypoint with zero diagnostics; actual: {:?}",
             name_of(path),
             out.err()
         );
@@ -244,14 +244,14 @@ fn gate74_1_positive_programs_check_clean() {
     let ui_passes = ui_pass_programs();
     assert!(
         ui_passes.len() >= 6,
-        "tests/ui/pass 正例不足 6 份（实际 {}），门禁已退化",
+        "fewer than 6 positive fixtures in tests/ui/pass (actual {}); gate regressed",
         ui_passes.len()
     );
     for path in &ui_passes {
         let out = cmd_check(path, false);
         assert!(
             out.is_ok(),
-            "`tests/ui/pass/{}` 必须零诊断通过默认入口，实际：{:?}",
+            "`tests/ui/pass/{}` must pass default entrypoint with zero diagnostics; actual: {:?}",
             name_of(path),
             out.err()
         );
@@ -263,29 +263,29 @@ fn gate74_2_negative_programs_hit_declared_codes() {
     let fixtures = negative_programs();
     assert!(
         fixtures.len() >= 30,
-        "tests/ui/fail 负例不足 30 份（实际 {}），门禁已退化",
+        "fewer than 30 negative fixtures in tests/ui/fail (actual {}); gate regressed",
         fixtures.len()
     );
 
     for path in &fixtures {
         let name = name_of(path);
         let src =
-            fs::read_to_string(path).unwrap_or_else(|e| panic!("读取负例 `{name}` 失败: {e}"));
+            fs::read_to_string(path).unwrap_or_else(|e| panic!("failed to read negative fixture `{name}`: {e}"));
         let line_count = src.lines().count();
         let expected = extract_ui_expected_errors(&src);
         assert!(
             !expected.is_empty(),
-            "负例 `{name}` 必须声明至少一条 `//~ ERROR <CODE>` 指令"
+            "negative fixture `{name}` must declare at least one `//~ ERROR <CODE>` directive"
         );
 
         let err = cmd_check(path, false)
             .err()
-            .unwrap_or_else(|| panic!("负例 `{name}` 必须被拒绝，实际通过"));
+            .unwrap_or_else(|| panic!("negative fixture `{name}` must be rejected, but passed"));
 
         for (expected_line, expected_code) in &expected {
             assert!(
                 *expected_line >= 1 && *expected_line <= line_count,
-                "负例 `{name}` 指令 `{expected_code}` 目标行号 {expected_line} 越界（总行数 {line_count}）"
+                "negative fixture `{name}` directive `{expected_code}` target line {expected_line} out of bounds (total lines {line_count})"
             );
             assert_diagnostic_matches(&name, &err, *expected_line, expected_code);
         }
@@ -302,12 +302,12 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
         .collect();
     assert!(
         sources.len() >= 9,
-        "可执行正例不足 9 个（实际 {}）",
+        "fewer than 9 executable positive examples (actual {})",
         sources.len()
     );
 
     if Command::new("rustc").arg("--version").output().is_err() {
-        println!("HONEST-SKIP: 本机无 rustc，无法做双后端对拍");
+        println!("HONEST-SKIP: rustc not installed locally; skipping dual-backend differential test");
         return;
     }
 
@@ -320,14 +320,14 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
             .unwrap_or(0)
     ));
     let _ = fs::remove_dir_all(&work);
-    fs::create_dir_all(&work).expect("创建临时目录");
+    fs::create_dir_all(&work).expect("create temp dir");
 
     for path in &sources {
         let name = name_of(path);
         let via_interp =
-            cmd_run(path, 100_000).unwrap_or_else(|e| panic!("`{name}` 解释执行失败：{e}"));
+            cmd_run(path, 100_000).unwrap_or_else(|e| panic!("`{name}` interpreter execution failed: {e}"));
 
-        let src = fs::read_to_string(path).expect("读取源码");
+        let src = fs::read_to_string(path).expect("read source");
         let sanitized_name: String = name
             .trim_end_matches(".gift")
             .chars()
@@ -339,7 +339,7 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
         match detect_surface(&src) {
             Surface::Unified => {
                 let (_report, rust_body) = spine_p1_build_source(&crate_name, &src)
-                    .unwrap_or_else(|e| panic!("`{name}` P-1 构建失败：{e:?}"));
+                    .unwrap_or_else(|e| panic!("`{name}` P-1 build failed: {e:?}"));
                 let lib_rs_content = if rust_body
                     .trim_start()
                     .starts_with("#![forbid(unsafe_code)]")
@@ -350,7 +350,7 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
                 };
                 let lib_file = work.join(format!("{name}_lib.rs"));
                 let rlib_file = work.join(format!("lib{crate_name}.rlib"));
-                fs::write(&lib_file, &lib_rs_content).expect("写入 P-1 Rust-0 库源码");
+                fs::write(&lib_file, &lib_rs_content).expect("write P-1 Rust-0 library source");
 
                 let compile_lib = Command::new("rustc")
                     .arg("--edition")
@@ -366,10 +366,10 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
                     .arg(&rlib_file)
                     .arg(&lib_file)
                     .output()
-                    .expect("调用 rustc 编译 P-1 Rust-0 库");
+                    .expect("invoke rustc to compile P-1 Rust-0 library");
                 assert!(
                     compile_lib.status.success(),
-                    "`{name}` 的 P-1 Rust-0 库无法编译：\n{}",
+                    "`{name}` P-1 Rust-0 library failed to compile:\n{}",
                     String::from_utf8_lossy(&compile_lib.stderr)
                 );
 
@@ -386,7 +386,7 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
                 let driver_src = format!(
                     "#![forbid(unsafe_code)]\n\nfn main() {{\n    println!(\"{{}}\", {call_expr});\n}}\n"
                 );
-                fs::write(&driver_file, driver_src).expect("写入 P-1 驱动源码");
+                fs::write(&driver_file, driver_src).expect("write P-1 driver source");
 
                 let compile_bin = Command::new("rustc")
                     .arg("--edition")
@@ -402,16 +402,16 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
                     .arg(&exe)
                     .arg(&driver_file)
                     .output()
-                    .expect("调用 rustc 链接 P-1 驱动");
+                    .expect("invoke rustc to link P-1 driver");
                 assert!(
                     compile_bin.status.success(),
-                    "`{name}` 的 P-1 驱动无法编译：\n{}",
+                    "`{name}` P-1 driver failed to compile:\n{}",
                     String::from_utf8_lossy(&compile_bin.stderr)
                 );
             }
             _ => {
                 let mut module =
-                    compile_v24(&name, &src).unwrap_or_else(|e| panic!("`{name}` 编译失败：{e}"));
+                    compile_v24(&name, &src).unwrap_or_else(|e| panic!("`{name}` compilation failed: {e}"));
                 // Rename the program's `main` to avoid colliding with the synthesized harness `fn main()`.
                 rename_decide(&mut module, "main", "gift_entry");
                 let emitted = emit_rust0(&module);
@@ -419,7 +419,7 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
                 let program = format!(
                     "#![forbid(unsafe_code)]\n\n{emitted}\nfn main() {{\n    println!(\"{{}}\", gift_entry());\n}}\n"
                 );
-                fs::write(&file, program).expect("写入发射源码");
+                fs::write(&file, program).expect("write emitted source");
 
                 let compile = Command::new("rustc")
                     .arg("--edition")
@@ -431,29 +431,29 @@ fn gate74_3_interpreter_and_rust_backend_agree() {
                     .arg(&exe)
                     .arg(&file)
                     .output()
-                    .expect("调用 rustc");
+                    .expect("invoke rustc");
                 assert!(
                     compile.status.success(),
-                    "`{name}` 的 Rust-0 产物无法编译：\n{}",
+                    "`{name}` Rust-0 artifact failed to compile:\n{}",
                     String::from_utf8_lossy(&compile.stderr)
                 );
             }
         }
 
-        let run = Command::new(&exe).output().expect("运行编译产物");
+        let run = Command::new(&exe).output().expect("run compiled binary");
         assert!(
             run.status.success(),
-            "`{name}` 编译产物运行失败：{:?}",
+            "`{name}` compiled binary execution failed: {:?}",
             run.status
         );
         let text = String::from_utf8_lossy(&run.stdout);
         let backend: i128 = text
             .trim()
             .parse()
-            .unwrap_or_else(|_| panic!("`{name}` 后端输出非整数：{text:?}"));
+            .unwrap_or_else(|_| panic!("`{name}` backend emitted non-integer output: {text:?}"));
         assert_eq!(
             via_interp, backend,
-            "`{name}` 双后端结果不一致：解释器 {via_interp} vs Rust-0 {backend}"
+            "`{name}` dual-backend mismatch: interpreter {via_interp} vs Rust-0 {backend}"
         );
     }
 
@@ -472,39 +472,39 @@ fn gate74_5_declared_exclusions_fail_closed() {
     for entry in NON_DUAL_BACKEND {
         assert!(
             entry.run_diagnostic.is_some() || entry.build_diagnostic.is_some(),
-            "`{}` 在 NON_DUAL_BACKEND 中必须至少声明一条 run 或 build 失败关闭诊断",
+            "`{}` in NON_DUAL_BACKEND must declare at least one fail-closed run or build diagnostic",
             entry.file
         );
         let path = basics.join(entry.file);
         if let Some(run_code) = entry.run_diagnostic {
             let run_err = cmd_run(&path, 100_000).expect_err(&format!(
-                "`{}` 被声明为不可执行，但解释执行成功",
+                "`{}` is declared non-runnable, but interpreter execution succeeded",
                 entry.file
             ));
             assert!(
                 contains_exact_code(&run_err, run_code),
-                "`{}` 必须以 `{run_code}` 失败关闭（原因：{}），实际：\n{run_err}",
+                "`{}` must fail closed with `{run_code}` (reason: {}); actual:\n{run_err}",
                 entry.file,
                 entry.reason
             );
         }
 
         if let Some(build_code) = entry.build_diagnostic {
-            let src = fs::read_to_string(&path).expect("读取正例源码");
+            let src = fs::read_to_string(&path).expect("read positive fixture source");
             let build = gift_v1_frontend::spine_driver::spine_p1_build_source(
                 "gate74_boundary_probe",
                 &src,
             );
             let errs = match build {
                 Ok(_) => panic!(
-                    "`{}` 被声明为 Rust-0 不可表示，但代码生成成功；请同步收缩 NON_DUAL_BACKEND 表",
+                    "`{}` is declared non-representable in Rust-0, but codegen succeeded; shrink NON_DUAL_BACKEND accordingly",
                     entry.file
                 ),
                 Err(errs) => errs.join("\n"),
             };
             assert!(
                 contains_exact_code(&errs, build_code),
-                "`{}` 的 Rust-0 代码生成必须以 `{build_code}` 失败关闭，实际：\n{errs}",
+                "`{}` Rust-0 codegen must fail closed with `{build_code}`; actual:\n{errs}",
                 entry.file
             );
         }
@@ -517,11 +517,11 @@ fn gate74_4_legacy_surface_is_gone() {
     let dir = std::env::temp_dir().join(format!("gift_gate74_legacy_{}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
     let file = dir.join("legacy.gift");
-    fs::write(&file, "fn main() -> Int {\n    return 1200 +? 1;\n}\n").expect("写入 legacy 夹具");
-    let err = cmd_check(&file, false).expect_err("legacy 表层必须被拒绝");
+    fs::write(&file, "fn main() -> Int {\n    return 1200 +? 1;\n}\n").expect("write legacy fixture");
+    let err = cmd_check(&file, false).expect_err("legacy surface must be rejected");
     assert!(
         contains_exact_code(&err, "E-MIG-LEGACY-SURFACE-REMOVED"),
-        "legacy 拒绝码必须为 E-MIG-LEGACY-SURFACE-REMOVED，实际：\n{err}"
+        "legacy rejection code must be E-MIG-LEGACY-SURFACE-REMOVED; actual:\n{err}"
     );
     let _ = fs::remove_dir_all(&dir);
 }

@@ -1109,7 +1109,7 @@ fn main() -> Bool {
 
 #[test]
 fn cursor_byte_offset_multibyte_utf8_and_surrogate_pairs_never_panic() {
-    let src = "// 中文注释 + 🦀 emoji\nfn transfer(a: Int, b: Int) -> Int { a + b }\n// café 🦀\n";
+    let src = "// \u{4E2D}\u{6587}\u{6CE8}\u{91CA} + 🦀 emoji\nfn transfer(a: Int, b: Int) -> Int { a + b }\n// café 🦀\n";
 
     // Sweep every line and every column past line length, verifying every offset is a valid char boundary
     // and slicing `&src[..off]` never panics.
@@ -1125,9 +1125,9 @@ fn cursor_byte_offset_multibyte_utf8_and_surrogate_pairs_never_panic() {
         }
     }
 
-    // Exact UTF-16 column checks on line 0: `"// 中文注释 + 🦀 emoji"`
+    // Exact UTF-16 column checks on line 0: `"// \u{4E2D}\u{6587}\u{6CE8}\u{91CA} + 🦀 emoji"`
     // "// " = 3 bytes / 3 UTF-16 units
-    // "中" = 3 bytes / 1 UTF-16 unit -> col 4 is byte 6
+    // "\u{4E2D}" = 3 bytes / 1 UTF-16 unit -> col 4 is byte 6
     assert_eq!(cursor_byte_offset(src, 0, 3), Some(3));
     assert_eq!(cursor_byte_offset(src, 0, 4), Some(6));
 
@@ -1142,8 +1142,8 @@ fn cursor_byte_offset_multibyte_utf8_and_surrogate_pairs_never_panic() {
     assert_eq!(cursor_byte_offset(src, 2, 10), Some(line2_start + 13));
 
     // Signature help on a document with multi-byte UTF-8 prefixes must not panic.
-    let _ = find_active_call_at_position("// 中文🦀\nfn f() { transfer(1, 2) }", 0, 4);
-    let call = find_active_call_at_position("// 中文🦀\nfn f() { transfer(1, 2) }", 1, 20);
+    let _ = find_active_call_at_position("// \u{4E2D}\u{6587}🦀\nfn f() { transfer(1, 2) }", 0, 4);
+    let call = find_active_call_at_position("// \u{4E2D}\u{6587}🦀\nfn f() { transfer(1, 2) }", 1, 20);
     assert_eq!(call, Some(("transfer".to_string(), 1)));
 }
 
@@ -1189,9 +1189,9 @@ fn read_lsp_frame_rejects_excessive_header_count_and_endless_blank_lines() {
 
 #[test]
 fn utf16_conversion_and_non_ascii_word_def_ref_diag_ranges_are_exact() {
-    let line = "/* 中文🦀 */ fn calc(x: Int) -> Int";
+    let line = "/* \u{4E2D}\u{6587}🦀 */ fn calc(x: Int) -> Int";
     // "/* " = 3 bytes / 3 UTF-16
-    // "中文" = 6 bytes / 2 UTF-16
+    // "\u{4E2D}\u{6587}" = 6 bytes / 2 UTF-16
     // "🦀" = 4 bytes / 2 UTF-16
     // " */ " = 4 bytes / 4 UTF-16
     // Total prefix before `fn`: 17 bytes, 11 UTF-16 code units.
@@ -1229,7 +1229,7 @@ fn utf16_conversion_and_non_ascii_word_def_ref_diag_ranges_are_exact() {
 
 #[test]
 fn incremental_content_changes_apply_utf16_ranges_and_full_fallback() {
-    let initial = "fn greet() -> Text {\n    // 中文🦀\n    bind x = 1\n}\n";
+    let initial = "fn greet() -> Text {\n    // \u{4E2D}\u{6587}🦀\n    bind x = 1\n}\n";
     let changes = vec![
         json!({
             "range": {
@@ -1249,7 +1249,7 @@ fn incremental_content_changes_apply_utf16_ranges_and_full_fallback() {
     let updated = apply_incremental_content_changes(initial, &changes);
     assert_eq!(
         updated,
-        "fn greet() -> Text {\n    // 中文ok\n    bind x = 42\n}\n"
+        "fn greet() -> Text {\n    // \u{4E2D}\u{6587}ok\n    bind x = 42\n}\n"
     );
 
     // Full-document fallback when `range` is omitted

@@ -917,7 +917,7 @@ fn describe_standard_file(filename: &str) -> &'static str {
 // Pure Safe Rust Deterministic SHA-256 (FIPS 180-4)
 // ---------------------------------------------------------------------------
 
-/// 唯一单仓 SSOT 知识图谱同步入口（委托 `crate::ssot_sync::sync_monorepo_ssot` 执行 `blake3` 与 YAML 校验）。
+/// Single-monorepo SSOT knowledge graph sync entry point (delegates to `crate::ssot_sync::sync_monorepo_ssot` for `blake3` and YAML verification).
 pub fn sync_monorepo_ssot(repo_root: &Path, verify_only: bool) -> Result<String, String> {
     crate::ssot_sync::sync_monorepo_ssot(repo_root, verify_only)
 }

@@ -484,17 +484,17 @@ impl ControlPlaneServer {
     ) -> OpsResult<Self> {
         limits.validate_k8s_grace_budget()?;
         let listener = TcpListener::bind(bind_addr).map_err(|source| OpsError::Io {
-            context: format!("绑定控制面端口 {bind_addr}"),
+            context: format!("bind control-plane port {bind_addr}"),
             source,
         })?;
         listener
             .set_nonblocking(true)
             .map_err(|source| OpsError::Io {
-                context: "设置监听套接字非阻塞".to_string(),
+                context: "set listening socket non-blocking".to_string(),
                 source,
             })?;
         let local_addr = listener.local_addr().map_err(|source| OpsError::Io {
-            context: "读取绑定地址".to_string(),
+            context: "read bound socket address".to_string(),
             source,
         })?;
 
@@ -543,7 +543,7 @@ fn handle_http_connection(
 ) -> OpsResult<()> {
     let _ = stream.set_read_timeout(Some(read_timeout));
     let mut reader = BufReader::new(stream.try_clone().map_err(|source| OpsError::Io {
-        context: "克隆控制面连接".to_string(),
+        context: "clone control-plane connection".to_string(),
         source,
     })?);
     let mut request_line = String::new();
@@ -601,7 +601,7 @@ fn handle_http_connection(
     stream
         .write_all(response.as_bytes())
         .map_err(|source| OpsError::Io {
-            context: "写回控制面 HTTP 响应".to_string(),
+            context: "write control-plane HTTP response".to_string(),
             source,
         })?;
     let _ = stream.flush();
@@ -626,7 +626,7 @@ mod tests {
                     let _ = err;
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                Err(err) => panic!("控制面 {addr} 在 30s 预算内未开始监听：{err}"),
+                Err(err) => panic!("control plane {addr} did not start listening within 30s budget: {err}"),
             }
         };
         let req = format!(

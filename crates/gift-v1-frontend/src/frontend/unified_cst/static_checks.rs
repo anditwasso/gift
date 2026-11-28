@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 
-/// P-1 CST 静态检查上下文：校验和类型 `match` 穷尽性与纯函数效应边界。
+/// P-1 CST static check context: validates sum-type `match` exhaustiveness and pure-function effect boundaries.
 struct P1CstStaticContext<'a> {
     enum_variants: BTreeMap<&'a str, BTreeSet<&'a str>>,
     record_fields: BTreeMap<(&'a str, &'a str), &'a str>,
@@ -282,7 +282,7 @@ fn check_p1_match_static(
             diagnostics.push(ParseDiagnostic {
                 code: "E-TYP-NON-EXHAUSTIVE-MATCH",
                 message: format!(
-                    "函数 `{fn_name}` 中对 `{enum_name}` 的 `match` 非穷尽，缺少变体 {}",
+                    "non-exhaustive `match` on `{enum_name}` in function `{fn_name}`, missing variants {}",
                     missing.join(", ")
                 ),
                 span: m.span,
@@ -360,7 +360,7 @@ fn check_p1_expr_static(
                     diagnostics.push(ParseDiagnostic {
                         code: "E-EFF-CORE-M0-IMPURE",
                         message: format!(
-                            "函数 `{fn_name}` 未声明效应 `! {}`，禁止调用效应函数 `{callee}`",
+                            "function `{fn_name}` does not declare effect `! {}` and cannot call effectful function `{callee}`",
                             missing.join(", ")
                         ),
                         span: *span,
@@ -385,7 +385,7 @@ fn check_p1_expr_static(
                 diagnostics.push(ParseDiagnostic {
                     code: "E-EFF-CORE-M0-IMPURE",
                     message: format!(
-                        "纯函数 `{fn_name}` 未声明端口效应 `! {name}`，禁止调用 `{name}.{method}`"
+                        "pure function `{fn_name}` does not declare port effect `! {name}` and cannot call `{name}.{method}`"
                     ),
                     span: *span,
                 });
@@ -439,7 +439,7 @@ fn check_p1_expr_static(
     }
 }
 
-/// ADR-072 / ADR-073 P-1 零重载表层禁止的遗留膨胀顶层声明关键字。
+/// Legacy bloated top-level declaration keywords forbidden by the ADR-072 / ADR-073 P-1 zero-overload surface.
 const P1_FORBIDDEN_TOP_LEVEL_KEYWORDS: [&str; 15] = [
     "pub",
     "use",
@@ -492,26 +492,27 @@ fn p1_newcomer_body_code(ident: &str) -> Option<&'static str> {
     }
 }
 
-/// 静态校验源码是否满足 ADR-072 / ADR-073 与 `Gift68_TargetDerivedSyntaxQuotient.lean`
-/// 锁定的 P-1 22 词零重载与零目标语言机械税物理边界契约。
+/// Statically verifies that source code satisfies the P-1 22-keyword zero-overload
+/// and zero-target-tax boundary contract locked by ADR-072 / ADR-073 and
+/// `Gift68_TargetDerivedSyntaxQuotient.lean`.
 ///
-/// 校验规则（自动跳过字符串字面量与 `//` 单行注释，零 `unwrap()` 风险）：
+/// Rules (skipping string literals and `//` line comments, zero `unwrap()` risk):
 ///
-///   禁止分号 `;`（`E-SYN-P1-FORBIDDEN-SEMICOLON` / `[E-SYN-FORBIDDEN-SEMICOLON]`）；
+///   Forbids semicolons `;` (`E-SYN-P1-FORBIDDEN-SEMICOLON` / `[E-SYN-FORBIDDEN-SEMICOLON]`);
 ///
-///   禁止 `@` 属性前缀（`E-SYN-P1-FORBIDDEN-ATTR` / `[E-SYN-NO-AT-ATTR]`）；
+///   Forbids `@` attribute prefixes (`E-SYN-P1-FORBIDDEN-ATTR` / `[E-SYN-NO-AT-ATTR]`);
 ///
-///   禁止显式生命周期标注 `'a`（`E-SYN-P1-FORBIDDEN-LIFETIME` / `[E-SYN-UNEXPECTED-TOKEN]` `[E-W2-LIFETIME]`）；
+///   Forbids explicit lifetime annotations `'a` (`E-SYN-P1-FORBIDDEN-LIFETIME` / `[E-SYN-UNEXPECTED-TOKEN]` `[E-W2-LIFETIME]`);
 ///
-///   禁止 turbofish `::<T>`（`E-SYN-P1-FORBIDDEN-TURBOFISH` / `[E-SYN-UNEXPECTED-TOKEN]`）；
+///   Forbids turbofish `::<T>` (`E-SYN-P1-FORBIDDEN-TURBOFISH` / `[E-SYN-UNEXPECTED-TOKEN]`);
 ///
-///   禁止目标语言异步关键字 `async`/`await`（`E-SYN-P1-FORBIDDEN-ASYNC-AWAIT` / `[E-SYN-UNEXPECTED-TOKEN]` `[E-W2-ASYNC]`）；
+///   Forbids target-language async keywords `async`/`await` (`E-SYN-P1-FORBIDDEN-ASYNC-AWAIT` / `[E-SYN-UNEXPECTED-TOKEN]` `[E-W2-ASYNC]`);
 ///
-///   禁止 `/*` 块注释（`E-SYN-P1-FORBIDDEN-BLOCK-COMMENT` / `[E-SYN-FORBIDDEN-BLOCK-COMMENT]`）；
+///   Forbids `/*` block comments (`E-SYN-P1-FORBIDDEN-BLOCK-COMMENT` / `[E-SYN-FORBIDDEN-BLOCK-COMMENT]`);
 ///
-///   禁止 `?.` 可选链操作符（`E-SYN-P1-FORBIDDEN-OPT-CHAIN` / `[E-SYN-FORBIDDEN-OPT-CHAIN]`）；
+///   Forbids `?.` optional-chaining operator (`E-SYN-P1-FORBIDDEN-OPT-CHAIN` / `[E-SYN-FORBIDDEN-OPT-CHAIN]`);
 ///
-///   禁止遗留膨胀关键字顶层声明（`E-SYN-P1-FORBIDDEN-LEGACY-DECL` / `[E-SYN-EXPECTED-ITEM]`）。
+///   Forbids legacy bloated top-level declaration keywords (`E-SYN-P1-FORBIDDEN-LEGACY-DECL` / `[E-SYN-EXPECTED-ITEM]`).
 pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>> {
     let bytes = source.as_bytes();
     let len = bytes.len();
@@ -595,7 +596,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b'/' if bytes.get(i + 1) == Some(&b'*') => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-BLOCK-COMMENT:{line}:{col}: [E-SYN-FORBIDDEN-BLOCK-COMMENT] P-1 物理边界禁止 `/*` 块注释，仅允许 `//` 单行注释"
+                    "E-SYN-P1-FORBIDDEN-BLOCK-COMMENT:{line}:{col}: [E-SYN-FORBIDDEN-BLOCK-COMMENT] P-1 boundary forbids `/*` block comments; only `//` line comments are allowed"
                 ));
                 at_line_start = false;
                 col += 2;
@@ -603,7 +604,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b';' => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{line}:{col}: [E-SYN-FORBIDDEN-SEMICOLON] [E-SYN-NO-SEMICOLON] P-1 物理边界禁止分号 `;`，请使用确定性换行分隔语句 (Fix-It: remove the trailing `;`)"
+                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{line}:{col}: [E-SYN-FORBIDDEN-SEMICOLON] [E-SYN-NO-SEMICOLON] P-1 boundary forbids semicolons `;`; separate statements with deterministic newlines (Fix-It: remove the trailing `;`)"
                 ));
                 at_line_start = false;
                 col += 1;
@@ -611,7 +612,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b'@' => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-ATTR:{line}:{col}: [E-SYN-NO-AT-ATTR] P-1 物理边界禁止 `@` 属性前缀"
+                    "E-SYN-P1-FORBIDDEN-ATTR:{line}:{col}: [E-SYN-NO-AT-ATTR] P-1 boundary forbids `@` attribute prefixes"
                 ));
                 at_line_start = false;
                 col += 1;
@@ -631,7 +632,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                 if bytes.get(end) != Some(&b'\'') {
                     let lifetime = &source[start..end];
                     violations.push(format!(
-                        "E-SYN-P1-FORBIDDEN-LIFETIME:{line}:{start_col}: [E-SYN-UNEXPECTED-TOKEN] [E-W2-LIFETIME] P-1 物理边界禁止目标语言显式生命周期标注 `{lifetime}`，借用与生命周期由编译器自动推导"
+                        "E-SYN-P1-FORBIDDEN-LIFETIME:{line}:{start_col}: [E-SYN-UNEXPECTED-TOKEN] [E-W2-LIFETIME] P-1 boundary forbids target-language explicit lifetime annotation `{lifetime}`; borrows and lifetimes are inferred by the compiler"
                     ));
                     col += end - start;
                     i = end;
@@ -643,7 +644,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b':' if bytes.get(i + 1) == Some(&b':') && bytes.get(i + 2) == Some(&b'<') => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-TURBOFISH:{line}:{col}: [E-SYN-UNEXPECTED-TOKEN] P-1 物理边界禁止目标语言 turbofish 语法 `::<T>`，请使用零重载类型参数或目标推导"
+                    "E-SYN-P1-FORBIDDEN-TURBOFISH:{line}:{col}: [E-SYN-UNEXPECTED-TOKEN] P-1 boundary forbids target-language turbofish syntax `::<T>`; use zero-overload type arguments or target inference"
                 ));
                 at_line_start = false;
                 col += 3;
@@ -651,7 +652,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
             }
             b'?' if bytes.get(i + 1) == Some(&b'.') => {
                 violations.push(format!(
-                    "E-SYN-P1-FORBIDDEN-OPT-CHAIN:{line}:{col}: [E-SYN-FORBIDDEN-OPT-CHAIN] P-1 物理边界禁止 `?.` 可选链，请使用显式模式匹配或后缀 `?`"
+                    "E-SYN-P1-FORBIDDEN-OPT-CHAIN:{line}:{col}: [E-SYN-FORBIDDEN-OPT-CHAIN] P-1 boundary forbids `?.` optional chaining; use explicit pattern matching or postfix `?`"
                 ));
                 at_line_start = false;
                 col += 2;
@@ -693,7 +694,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                     ));
                 } else if ident == "async" || ident == "await" {
                     violations.push(format!(
-                        "E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:{line}:{start_col}: [E-SYN-UNEXPECTED-TOKEN] [E-W2-ASYNC] P-1 物理边界禁止目标语言异步语法关键字 `{ident}`，请使用显式效应 `! Port`"
+                        "E-SYN-P1-FORBIDDEN-ASYNC-AWAIT:{line}:{start_col}: [E-SYN-UNEXPECTED-TOKEN] [E-W2-ASYNC] P-1 boundary forbids target-language async keyword `{ident}`; use explicit effects `! Port`"
                     ));
                 } else if brace_depth == 0
                     && at_line_start
@@ -701,7 +702,7 @@ pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>
                 {
                     let hint = p1_newcomer_fixit_hint(ident);
                     violations.push(format!(
-                        "E-SYN-P1-FORBIDDEN-LEGACY-DECL:{line}:{start_col}: [E-SYN-EXPECTED-ITEM] P-1 22 词零重载表层禁止顶层遗留膨胀关键字 `{ident}` ({hint})"
+                        "E-SYN-P1-FORBIDDEN-LEGACY-DECL:{line}:{start_col}: [E-SYN-EXPECTED-ITEM] P-1 22-keyword zero-overload surface forbids legacy top-level keyword `{ident}` ({hint})"
                     ));
                 } else if brace_depth > 0 && at_line_start {
                     let next_non_ws = bytes.get(i..).and_then(|rest| {

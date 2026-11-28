@@ -734,22 +734,22 @@ impl ZoneCFirewallCodegen {
                 format!("{}({})", spec.target_symbol, spec.call_args)
             }
             NativeBackendKind::CFfi => format!(
-                "// C FFI ABI 边界（禁止跨 extern \"C\" unwind）\n            \
+                "// C FFI ABI boundary (forbid unwinding across extern \"C\")\n            \
                  unsafe {{ {}({}) }}",
                 spec.target_symbol, spec.call_args
             ),
             NativeBackendKind::ZigFfi => format!(
-                "// Zig C-ABI 边界（显式错误码返回，零 unwind）\n            \
+                "// Zig C-ABI boundary (explicit error-code return, zero unwind)\n            \
                  unsafe {{ {}({}) }}",
                 spec.target_symbol, spec.call_args
             ),
             NativeBackendKind::InlineAsm => format!(
-                "// 内联汇编隔离边界（仅限 Zone C Trusted Native Lock 覆盖）\n            \
+                "// Inline assembly isolation boundary (covered strictly by Zone C Trusted Native Lock)\n            \
                  unsafe {{ {}({}) }}",
                 spec.target_symbol, spec.call_args
             ),
             NativeBackendKind::CudaKernel => format!(
-                "// CUDA 设备核启动与同步屏障（受 within 超时与燃料预算约束）\n            \
+                "// CUDA device kernel launch and sync barrier (bounded by within timeout and fuel budget)\n            \
                  unsafe {{ {}({}) }}",
                 spec.target_symbol, spec.call_args
             ),

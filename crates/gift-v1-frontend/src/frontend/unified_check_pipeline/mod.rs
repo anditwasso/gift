@@ -212,18 +212,18 @@ pub fn check_p1_canonical_pipeline(
     })
 }
 
-/// 核验 ADR-072 / ADR-073 管线核心不变量：
+/// Verifies core ADR-072 / ADR-073 pipeline invariants:
 ///
-///   EB-2 三区执行域路由与单向依赖边界（`ZoneC -> ZoneB -> ZoneA`，禁止反向耦合 Zone C）；
+///   EB-2 3-zone execution routing and one-way dependency boundary (`ZoneC -> ZoneB -> ZoneA`, forbidding reverse coupling to Zone C);
 ///
-///   Zone C 宿主 FFI 零污染门禁（Zone A / Zone B 拒绝 `extern` / `unsafe`）；
+///   Zone C host FFI zero-contamination gate (Zone A / Zone B reject `extern` / `unsafe`);
 ///
-///   P-1 22 词零重载表层契约（合法源码通过，`;` / `@` / `/*` / `?.` / 遗留顶层关键字被拒绝）。
+///   P-1 22-keyword zero-overload surface contract (valid source passes; `;`, `@`, `/*`, `?.`, and legacy top-level keywords are rejected).
 pub fn verify_adr073_pipeline_invariants() -> bool {
     use crate::unified_cst::validate_p1_zero_overload_surface;
     use crate::unified_direct_lower::{Eb2ExecutionZone, classify_eb2_zone};
 
-    // 1. EB-2 三区路由与单向边界校验
+    // 1. EB-2 3-zone routing and one-way boundary validation
     let zone_a = classify_eb2_zone(false, false);
     let zone_b = classify_eb2_zone(true, false);
     let zone_c_pure_ffi = classify_eb2_zone(false, true);
@@ -248,7 +248,7 @@ pub fn verify_adr073_pipeline_invariants() -> bool {
         && zone_c_pure_ffi.can_depend_on(Eb2ExecutionZone::ZoneBDistM2)
         && zone_c_pure_ffi.can_depend_on(Eb2ExecutionZone::ZoneCAppHost);
 
-    // 2. Zone C 零污染静态门禁校验
+    // 2. Zone C zero-contamination static gate validation
     let ffi_probe = r#"extern "C" fn raw_host_hook() { unsafe {} }"#;
     let zone_c_gate_ok =
         !scan_surface_source_for_zone_c_violations(ExecutionZone::ZoneACoreM0, ffi_probe)
@@ -256,7 +256,7 @@ pub fn verify_adr073_pipeline_invariants() -> bool {
             && !scan_surface_source_for_zone_c_violations(ExecutionZone::ZoneBDistM2, ffi_probe)
                 .is_empty();
 
-    // 3. P-1 22 词零重载表层契约校验
+    // 3. P-1 22-keyword zero-overload surface contract validation
     let p1_valid_sample = "unit Account { balance: Int }\ndecide credit(a: Account, amt: Int) -> Int {\n    a.balance + amt\n}\n";
     let p1_forbidden_samples = [
         "unit A { x: Int };\n",

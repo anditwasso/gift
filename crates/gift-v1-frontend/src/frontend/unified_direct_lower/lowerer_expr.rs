@@ -47,7 +47,7 @@ impl DirectLowerer {
                     self.diagnostics.push(LowerDiagnostic {
                         code: "E-TYP-UNBOUND-VAR",
                         message: format!(
-                            "标识符 `{name}` 未绑定：既不是参数/局部绑定，也不是已声明函数。                             若本意是时长字面量，注意合法单位为 ns/us/ms/s/m（不含天 `d`）"
+                            "unbound identifier `{name}`: neither a parameter/local binding nor a declared function (if intended as a duration literal, valid SI units are ns/us/ms/s/m, excluding days `d`)"
                         ),
                         span: *span,
                     });
@@ -61,7 +61,7 @@ impl DirectLowerer {
                 if self.loop_depth == 0 {
                     self.diagnostics.push(LowerDiagnostic {
                         code: "E-SEM-LOOP-CTRL-OUTSIDE-LOOP",
-                        message: "`break` 仅允许在 `for` 循环体内使用".to_string(),
+                        message: "`break` is only allowed inside a `for` loop body".to_string(),
                         span: *span,
                     });
                 }
@@ -74,7 +74,7 @@ impl DirectLowerer {
                 if self.loop_depth == 0 {
                     self.diagnostics.push(LowerDiagnostic {
                         code: "E-SEM-LOOP-CTRL-OUTSIDE-LOOP",
-                        message: "`continue` 仅允许在 `for` 循环体内使用".to_string(),
+                        message: "`continue` is only allowed inside a `for` loop body".to_string(),
                         span: *span,
                     });
                 }
@@ -163,7 +163,7 @@ impl DirectLowerer {
                             BinaryOp::Or | BinaryOp::And => {
                                 self.diagnostics.push(LowerDiagnostic {
                                     code: "E-TYP-MISMATCH",
-                                    message: "逻辑运算符不能用于带单位数值".to_string(),
+                                    message: "logical operators cannot be applied to unit-bearing numeric values".to_string(),
                                     span: expr.span(),
                                 });
                                 HirType::Bool
@@ -178,7 +178,7 @@ impl DirectLowerer {
                                 self.diagnostics.push(LowerDiagnostic {
                                     code: "E-NUM-UNIT-MISMATCH",
                                     message: format!(
-                                        "带单位数值 `{u}` 不能与无单位类型 `{}` 执行 `{op:?}` 运算",
+                                        "unit-bearing value `{u}` cannot be combined with unitless type `{}` via `{op:?}`",
                                         hr.ty.to_rust0()
                                     ),
                                     span: expr.span(),
@@ -219,7 +219,7 @@ impl DirectLowerer {
                                 self.diagnostics.push(LowerDiagnostic {
                                     code: "E-NUM-UNIT-MISMATCH",
                                     message: format!(
-                                        "无单位类型 `{}` 不能与带单位数值 `{u}` 执行 `{op:?}` 运算",
+                                        "unitless type `{}` cannot be combined with unit-bearing value `{u}` via `{op:?}`",
                                         hl.ty.to_rust0()
                                     ),
                                     span: expr.span(),
@@ -286,7 +286,7 @@ impl DirectLowerer {
                     self.diagnostics.push(LowerDiagnostic {
                         code: "E-TYP-MISMATCH",
                         message: format!(
-                            "运算符 `{}` 的操作数类型不相容：左侧 `{}`，右侧 `{}`",
+                            "incompatible operand types for operator `{}`: left `{}`, right `{}`",
                             match op {
                                 BinaryOp::Add => "+",
                                 BinaryOp::Sub => "-",
@@ -343,7 +343,7 @@ impl DirectLowerer {
                         0 => {
                             self.diagnostics.push(LowerDiagnostic {
                                 code: "E-LOW-DIVERGE-ARITY",
-                                message: format!("内建发散原语 `{callee}` 至少需要一个诊断码实参"),
+                                message: format!("built-in diverging primitive `{callee}` requires at least one diagnostic code argument"),
                                 span: expr.span(),
                             });
                         }
@@ -359,7 +359,7 @@ impl DirectLowerer {
                             self.diagnostics.push(LowerDiagnostic {
                                 code: "E-LOW-DIVERGE-ARITY",
                                 message: format!(
-                                    "内建发散原语 `{callee}` 至多接受二元 `(code, detail)`，实际 {n} 个"
+                                    "built-in diverging primitive `{callee}` accepts at most 2 arguments `(code, detail)`, found {n}"
                                 ),
                                 span: expr.span(),
                             });
@@ -372,8 +372,8 @@ impl DirectLowerer {
                         self.diagnostics.push(LowerDiagnostic {
                             code: "E-LOW-UNKNOWN-CALLEE",
                             message: format!(
-                                "调用 `{callee}(..)` 无对应声明：v2.4 只允许调用同文件的 `decide`、\
-                                 `port` 或内建发散原语（`reject`/`abort`/`halt`/`fail`）"
+                                "call `{callee}(..)` has no matching declaration: v2.4 only allows calling local `decide`, \
+                                 `port`, or built-in diverging primitives (`reject`/`abort`/`halt`/`fail`)"
                             ),
                             span: expr.span(),
                         });
@@ -417,7 +417,7 @@ impl DirectLowerer {
                                 self.diagnostics.push(LowerDiagnostic {
                                     code: "E-LOW-UNKNOWN-CTOR-FIELD",
                                     message: format!(
-                                        "`{type_name}` 没有字段 `{field}`；已声明字段：{}",
+                                        "`{type_name}` has no field `{field}`; declared fields: {}",
                                         declared.join(", ")
                                     ),
                                     span: expr.span(),
@@ -431,7 +431,7 @@ impl DirectLowerer {
                                 self.diagnostics.push(LowerDiagnostic {
                                     code: "E-LOW-CTOR-ARITY",
                                     message: format!(
-                                        "`{type_name}` 只有 {} 个字段，构造时给出第 {} 个位置实参",
+                                        "`{type_name}` has only {} field(s), but constructor received positional argument #{}",
                                         declared.len(),
                                         idx + 1
                                     ),
@@ -448,8 +448,8 @@ impl DirectLowerer {
                             self.diagnostics.push(LowerDiagnostic {
                                 code: "E-LOW-MISSING-CTOR-FIELD",
                                 message: format!(
-                                    "`{type_name}` 构造缺少字段 `{k}`：v2.4 要求具名构造覆盖全部字段\
-                                     （不提供隐式默认值）"
+                                    "constructor for `{type_name}` is missing field `{k}`: v2.4 requires named construction to cover all fields \
+                                     (no implicit defaults)"
                                 ),
                                 span: expr.span(),
                             });
@@ -478,8 +478,8 @@ impl DirectLowerer {
                         self.diagnostics.push(LowerDiagnostic {
                             code: "E-LOW-UNSUPPORTED-METHOD",
                             message: format!(
-                                "纯方法 `.{method}(..)` 未在注册表中登记：接收者 `{}`、实参 {} 个。\
-                                 可用方法见 `SPEC-M4` §2.4；自定义行为请写成顶层 `decide` 函数",
+                                "pure method `.{method}(..)` is not registered for receiver `{}` with {} argument(s); \
+                                 see `SPEC-M4` Section 2.4 for supported methods or define a top-level `decide` function",
                                 hr.ty.to_rust0(),
                                 hargs.len()
                             ),

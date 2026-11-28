@@ -25,7 +25,7 @@ pub fn validate_git_branch_name(branch: &str) -> OpsResult<()> {
         || branch.contains("@{")
     {
         return Err(OpsError::PolicyViolation(format!(
-            "非法 Git 分支名: `{branch}`"
+            "invalid Git branch name: `{branch}`"
         )));
     }
     for ch in branch.chars() {
@@ -34,7 +34,7 @@ pub fn validate_git_branch_name(branch: &str) -> OpsResult<()> {
             || matches!(ch, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
         {
             return Err(OpsError::PolicyViolation(format!(
-                "Git 分支名包含非法字符 `{ch:?}`: `{branch}`"
+                "Git branch name contains illegal character `{ch:?}`: `{branch}`"
             )));
         }
     }
@@ -45,7 +45,7 @@ pub fn validate_git_branch_name(branch: &str) -> OpsResult<()> {
             || segment.ends_with(".lock")
         {
             return Err(OpsError::PolicyViolation(format!(
-                "Git 分支名路径段非法 `{segment}`: `{branch}`"
+                "Git branch name contains invalid path segment `{segment}`: `{branch}`"
             )));
         }
     }
@@ -137,7 +137,7 @@ impl WorktreeSettler {
         .to_string();
 
         fs::create_dir_all(&self.worktree_base_dir).map_err(|source| OpsError::Io {
-            context: format!("创建 worktree 基目录 {}", self.worktree_base_dir.display()),
+            context: format!("create worktree base directory {}", self.worktree_base_dir.display()),
             source,
         })?;
 
@@ -228,7 +228,7 @@ impl IsolatedWorktree {
 
         if sorted_files.len() > self.policy.max_changed_files {
             return Err(OpsError::PolicyViolation(format!(
-                "变更文件数 {} 超过上限 {}",
+                "changed file count {} exceeds limit {}",
                 sorted_files.len(),
                 self.policy.max_changed_files
             )));
@@ -238,7 +238,7 @@ impl IsolatedWorktree {
             for forbidden in &self.policy.forbidden_prefixes {
                 if file.starts_with(forbidden) {
                     return Err(OpsError::PolicyViolation(format!(
-                        "禁止修改隔离边界内路径: {file} (命中规则 {forbidden})"
+                        "modification forbidden inside isolation boundary: {file} (matched rule {forbidden})"
                     )));
                 }
             }
@@ -250,7 +250,7 @@ impl IsolatedWorktree {
                     .any(|p| file.starts_with(p))
             {
                 return Err(OpsError::PolicyViolation(format!(
-                    "路径 {file} 不在允许白名单前缀内"
+                    "path {file} is outside allowed whitelist prefixes"
                 )));
             }
         }
@@ -387,7 +387,7 @@ fn run_git_bytes(dir: &Path, args: &[&str]) -> OpsResult<Vec<u8>> {
         .args(args)
         .output()
         .map_err(|source| OpsError::Io {
-            context: format!("执行 git {}", args.join(" ")),
+            context: format!("execute git {}", args.join(" ")),
             source,
         })?;
 

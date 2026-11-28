@@ -253,6 +253,8 @@ pub mod wasm_no_std_targets;
 
 #[path = "workspace/cross_module_linker.rs"]
 pub mod cross_module_linker;
+#[path = "workspace/diagnostic_catalog_ssot.rs"]
+pub mod diagnostic_catalog_ssot;
 #[path = "workspace/diagnostics_constitution.rs"]
 pub mod diagnostics_constitution;
 #[path = "workspace/fast_build_monorepo.rs"]

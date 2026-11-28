@@ -155,7 +155,7 @@ impl<'a> Parser<'a> {
                 self.error(
                     "E-SYN-EXPECTED-ITEM",
                     format!(
-                        "顶层仅允许 type/fn/unit/port/decide/always/keep/never/bind，实际遇到 `{}`",
+                        "only type/fn/unit/port/decide/always/keep/never/bind are allowed at top level, found `{}`",
                         tok.lexeme
                     ),
                     tok.span,
@@ -165,11 +165,11 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// 解析 P-1 `type` 声明：记录 `type Foo { a: Int }` / `type Foo(a: Int)`、
-    /// 枚举 `type E = A | B`、别名 `type Alias = Int` 与精化 `type Pos = Int when it > 0`。
+    /// Parses a P-1 `type` declaration: record `type Foo { a: Int }` / `type Foo(a: Int)`,
+    /// enum `type E = A | B`, alias `type Alias = Int`, or refinement `type Pos = Int when it > 0`.
     pub(super) fn parse_p1_type_decl(&mut self) -> Option<CstTypeDecl> {
         let kw = self.bump();
-        let (name, _) = self.expect_ident("type 名称")?;
+        let (name, _) = self.expect_ident("type name")?;
         let type_params = self.parse_angle_type_params();
 
         match self.peek_kind() {
@@ -182,7 +182,7 @@ impl<'a> Parser<'a> {
                     if !seen_fields.insert(fname.clone()) {
                         self.error(
                             "E-SYN-DUP-FIELD",
-                            format!("类型 `{name}` 中重复声明字段 `{fname}`"),
+                            format!("duplicate field `{fname}` in type `{name}`"),
                             kw.span.merge(close_span),
                         );
                     }
@@ -204,13 +204,13 @@ impl<'a> Parser<'a> {
                 let mut seen_fields: BTreeSet<String> = BTreeSet::new();
                 while self.peek_kind() != TokenKind::RParen && self.peek_kind() != TokenKind::Eof {
                     let before = self.pos;
-                    let Some((fname, fspan)) = self.expect_ident("字段") else {
+                    let Some((fname, fspan)) = self.expect_ident("field") else {
                         break;
                     };
                     if !seen_fields.insert(fname.clone()) {
                         self.error(
                             "E-SYN-DUP-FIELD",
-                            format!("类型 `{name}` 中重复声明字段 `{fname}`"),
+                            format!("duplicate field `{fname}` in type `{name}`"),
                             fspan,
                         );
                     }
@@ -256,7 +256,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Eq => {
                 self.bump();
-                // 前导 `|` 的和类型枚举：`type E = | A | B`
+                // Sum-type enum with leading `|`: `type E = | A | B`
                 if self.peek_kind() == TokenKind::Pipe {
                     let mut variants = Vec::new();
                     let mut variant_payloads = Vec::new();
@@ -378,7 +378,7 @@ impl<'a> Parser<'a> {
                 let tok = self.peek();
                 self.error(
                     "E-SYN-TYPE-BODY",
-                    "type 声明需使用 `{ ... }`、`(...)` 或 `= ...` 定义体",
+                    "type declaration requires a `{ ... }`, `(...)`, or `= ...` body",
                     tok.span,
                 );
                 None
@@ -386,8 +386,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// 解析 `type Name { ... }` 或 `type Name(...) { ... }` 中的字段（含可选 `= 默认值`）、
-    /// 实体级不变式（`always`/`keep`/`never`）与方法（`fn`）。
+    /// Parses fields (with optional `= default`), entity-level invariants
+    /// (`always`/`keep`/`never`), and methods (`fn`) inside `type Name { ... }` or `type Name(...) { ... }`.
     pub(super) fn parse_type_body_members(
         &mut self,
         fields: &mut Vec<(String, String)>,
@@ -407,7 +407,7 @@ impl<'a> Parser<'a> {
                     self.bump();
                 }
                 _ => {
-                    let Some((fname, _)) = self.expect_ident("字段") else {
+                    let Some((fname, _)) = self.expect_ident("field") else {
                         break;
                     };
                     if self.peek_kind() != TokenKind::Colon
@@ -452,7 +452,7 @@ impl<'a> Parser<'a> {
         Some(close.span)
     }
 
-    /// 解析 `unit { ... }` / `type { ... }` / `port { ... }` 块内联不变式子句（`always`/`keep`/`never`）。
+    /// Parses inline invariant clauses (`always`/`keep`/`never`) inside `unit`/`type`/`port` blocks.
     pub(super) fn parse_inline_invariant_clause(&mut self) {
         self.bump();
         let prev = self.in_header_expr;
@@ -461,24 +461,24 @@ impl<'a> Parser<'a> {
         self.in_header_expr = prev;
         if self.is_contextual("by") {
             self.bump();
-            let _ = self.parse_dotted_path("证据路径");
+            let _ = self.parse_dotted_path("evidence path");
         }
         if self.peek_kind() == TokenKind::LBrace {
             let _ = self.parse_block();
         }
         if self.is_contextual("by") {
             self.bump();
-            let _ = self.parse_dotted_path("证据路径");
+            let _ = self.parse_dotted_path("evidence path");
         }
         if self.peek_kind() == TokenKind::Semicolon {
             self.bump();
         }
     }
 
-    /// 解析 P-1 `fn` 声明：`fn f(x: Int) -> Int ! Db { ... }`。
+    /// Parses a P-1 `fn` declaration: `fn f(x: Int) -> Int ! Db { ... }`.
     pub(super) fn parse_p1_fn_decl(&mut self) -> Option<CstFnDecl> {
         let kw = self.bump();
-        let (name, _) = self.expect_ident("fn 函数名")?;
+        let (name, _) = self.expect_ident("function name")?;
         let type_params = self.parse_angle_type_params();
         self.expect_token(TokenKind::LParen, "`(`")?;
         let param_decls = self.parse_param_list();
@@ -499,10 +499,10 @@ impl<'a> Parser<'a> {
         let mut effects = Vec::new();
         if self.peek_kind() == TokenKind::Bang {
             self.bump();
-            while let Some((mut eff, _)) = self.expect_ident("效应名称") {
+            while let Some((mut eff, _)) = self.expect_ident("effect name") {
                 while self.peek_kind() == TokenKind::Dot {
                     self.bump();
-                    if let Some((seg, _)) = self.expect_ident("效应路径段") {
+                    if let Some((seg, _)) = self.expect_ident("effect path segment") {
                         eff.push('.');
                         eff.push_str(&seg);
                     } else {
@@ -523,7 +523,7 @@ impl<'a> Parser<'a> {
         }
         if self.is_contextual("round") {
             self.bump();
-            let _ = self.expect_ident("round 舍入模式")?;
+            let _ = self.expect_ident("rounding mode")?;
         }
         if self.reject_colon_block_if_present() {
             return None;
@@ -548,7 +548,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn parse_unit_decl(&mut self) -> Option<UnitDecl> {
         let kw = self.bump();
-        let (name, name_span) = self.expect_ident("unit 名称")?;
+        let (name, name_span) = self.expect_ident("unit name")?;
         let visibility = visibility_of(&name);
         let (fields, end_span) = match self.peek_kind() {
             TokenKind::LParen => {
@@ -585,7 +585,7 @@ impl<'a> Parser<'a> {
                 let tok = self.peek();
                 self.error(
                     "E-SYN-UNIT-BODY",
-                    "unit 声明需使用 `(...)`、`{ ... }`、`= <量纲>` 或独立量纲名",
+                    "unit declaration requires `(...)`, `{ ... }`, `= <dimension>`, or a standalone dimension name",
                     tok.span,
                 );
                 return None;
@@ -621,11 +621,11 @@ impl<'a> Parser<'a> {
                     _ => {}
                 }
             }
-            let Some((name, start)) = self.expect_ident("字段") else {
+            let Some((name, start)) = self.expect_ident("field") else {
                 break;
             };
             if !seen_fields.insert(name.clone()) {
-                self.error("E-SYN-DUP-FIELD", format!("重复声明字段 `{name}`"), start);
+                self.error("E-SYN-DUP-FIELD", format!("duplicate field `{name}`"), start);
             }
             let ty = if self.peek_kind() == TokenKind::Colon {
                 self.bump();
@@ -671,7 +671,7 @@ impl<'a> Parser<'a> {
             match self.peek_kind() {
                 TokenKind::KwFn => {
                     let fn_kw = self.bump();
-                    let Some((m_name, _)) = self.expect_ident("port 方法名") else {
+                    let Some((m_name, _)) = self.expect_ident("port method name") else {
                         break;
                     };
                     let _ = self.parse_angle_type_params();
@@ -696,12 +696,12 @@ impl<'a> Parser<'a> {
                     if self.peek_kind() == TokenKind::Bang {
                         self.bump();
                         loop {
-                            if self.expect_ident("效应名称").is_none() {
+                            if self.expect_ident("effect name").is_none() {
                                 break;
                             }
                             while self.peek_kind() == TokenKind::Dot {
                                 self.bump();
-                                if self.expect_ident("效应路径段").is_none() {
+                                if self.expect_ident("effect path segment").is_none() {
                                     break;
                                 }
                             }
@@ -723,7 +723,7 @@ impl<'a> Parser<'a> {
                     };
                     if self.is_contextual("round") {
                         self.bump();
-                        if self.expect_ident("round 舍入模式").is_none() {
+                        if self.expect_ident("rounding mode").is_none() {
                             break;
                         }
                     }
@@ -753,7 +753,7 @@ impl<'a> Parser<'a> {
                     let tok = self.bump();
                     self.error(
                         "E-SYN-UNEXPECTED-TOKEN",
-                        format!("port 块内期望 `fn` 成员声明，实际遇到 `{}`", tok.lexeme),
+                        format!("expected `fn` member declaration inside port block, found `{}`", tok.lexeme),
                         tok.span,
                     );
                 }
@@ -768,7 +768,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn parse_port_decl(&mut self) -> Option<PortDecl> {
         let kw = self.bump();
-        let (name, _) = self.expect_ident("port 名称")?;
+        let (name, _) = self.expect_ident("port name")?;
         let visibility = visibility_of(&name);
         if self.peek_kind() == TokenKind::LBrace {
             let (methods, close_span) = self.parse_port_body_members()?;
@@ -822,7 +822,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn parse_decide_decl(&mut self) -> Option<DecideDecl> {
         let kw = self.bump();
-        let (name, _) = self.expect_ident("decide 函数名")?;
+        let (name, _) = self.expect_ident("decide function name")?;
         let visibility = visibility_of(&name);
         let params = if self.peek_kind() == TokenKind::LParen {
             self.bump();
@@ -845,7 +845,7 @@ impl<'a> Parser<'a> {
         };
         let round_mode = if self.is_contextual("round") {
             self.bump();
-            let (mode, _) = self.expect_ident("round 舍入模式")?;
+            let (mode, _) = self.expect_ident("rounding mode")?;
             Some(mode)
         } else {
             None
@@ -872,7 +872,7 @@ impl<'a> Parser<'a> {
         let mut end_span = start_span;
         while self.peek_kind() == TokenKind::Dot {
             self.bump();
-            let (seg, seg_span) = self.expect_ident("路径段")?;
+            let (seg, seg_span) = self.expect_ident("path segment")?;
             path.push('.');
             path.push_str(&seg);
             end_span = seg_span;
@@ -890,7 +890,7 @@ impl<'a> Parser<'a> {
                 self.error(
                     "E-SYN-UNEXPECTED-TOKEN",
                     format!(
-                        "期望不变式关键字 `always`/`keep`/`never`，实际遇到 `{}`",
+                        "expected invariant keyword `always`/`keep`/`never`, found `{}`",
                         kw.lexeme
                     ),
                     kw.span,
@@ -898,10 +898,10 @@ impl<'a> Parser<'a> {
                 return None;
             }
         };
-        let (name, _) = self.expect_ident("不变式名称")?;
+        let (name, _) = self.expect_ident("invariant name")?;
         let mut proof_by = if self.is_contextual("by") {
             self.bump();
-            let (path, _) = self.parse_dotted_path("证据路径")?;
+            let (path, _) = self.parse_dotted_path("evidence path")?;
             Some(path)
         } else {
             None
@@ -913,7 +913,7 @@ impl<'a> Parser<'a> {
         let mut end_span = body.span;
         if proof_by.is_none() && self.is_contextual("by") {
             self.bump();
-            let (path, path_span) = self.parse_dotted_path("证据路径")?;
+            let (path, path_span) = self.parse_dotted_path("evidence path")?;
             proof_by = Some(path);
             end_span = path_span;
         }
@@ -934,7 +934,7 @@ impl<'a> Parser<'a> {
             4
         });
         while self.peek_kind() != TokenKind::RParen && self.peek_kind() != TokenKind::Eof {
-            let Some((name, start)) = self.expect_ident("参数") else {
+            let Some((name, start)) = self.expect_ident("parameter") else {
                 break;
             };
             let ty = if self.peek_kind() == TokenKind::Colon {
@@ -1049,7 +1049,7 @@ impl<'a> Parser<'a> {
                 let tok = self.peek();
                 self.error(
                     "E-SYN-EXPECTED-TYPE",
-                    format!("期望类型表达式，实际遇到 `{}`", tok.lexeme),
+                    format!("expected type expression, found `{}`", tok.lexeme),
                     tok.span,
                 );
                 return None;
