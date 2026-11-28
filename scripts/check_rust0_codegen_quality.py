@@ -519,23 +519,41 @@ def check_1_lexer_literals(repo_root: Path) -> CheckResult:
     return CheckResult(check_name, f"{found}/7 literal classes verified in {rel}", violations)
 
 
+
+def _resolve_module_rs_files(repo_root: Path, rel_path: Path, include_tests: bool = False) -> list[Path]:
+    """Resolve either a monolithic `.rs` file or its modular directory `<stem>/**/*.rs`."""
+    full = repo_root / rel_path
+    if full.is_file():
+        return [full]
+    mod_dir = full.with_suffix("")
+    if mod_dir.is_dir():
+        return [
+            f for f in sorted(mod_dir.rglob("*.rs"))
+            if include_tests or f.name != "tests.rs"
+        ]
+    return []
+
+
+def _read_module_non_test_source(repo_root: Path, rel_path: Path) -> str | None:
+    files = _resolve_module_rs_files(repo_root, rel_path, include_tests=False)
+    if not files:
+        return None
+    return "\n".join(strip_cfg_test_items(f.read_text(encoding="utf-8")) for f in files)
+
+
 def check_2_spine_driver_pipeline(repo_root: Path) -> CheckResult:
     """Check 2: spine_driver.rs invokes all 5 P-1 pipeline stages."""
     check_name = "2. Spine driver full-pipeline wiring"
-    path = repo_root / SPINE_DRIVER_REL
     rel = SPINE_DRIVER_REL.as_posix()
     violations: list[Violation] = []
-
-    if not path.is_file():
+    raw_non_test = _read_module_non_test_source(repo_root, SPINE_DRIVER_REL)
+    if raw_non_test is None:
         violations.append(
             Violation(check_name, rel, 1, 1, "E-GATE-MISSING-FILE", "missing spine_driver.rs")
         )
         return CheckResult(check_name, "missing target file", violations)
 
-    non_test_code = strip_rust_source(
-        strip_cfg_test_items(path.read_text(encoding="utf-8")),
-        strip_strings=True,
-    )
+    non_test_code = strip_rust_source(raw_non_test, strip_strings=True)
 
     wired = 0
     for fn_name in SPINE_PIPELINE_CALLS:
@@ -563,20 +581,16 @@ def check_2_spine_driver_pipeline(repo_root: Path) -> CheckResult:
 def check_3_rust0_codegen_contract(repo_root: Path) -> CheckResult:
     """Check 3: p1_rust0_pass.rs meets Rust-0 quality markers & emits 0 todo!/unimplemented!."""
     check_name = "3. Rust-0 codegen quality contract"
-    path = repo_root / RUST0_PASS_REL
     rel = RUST0_PASS_REL.as_posix()
     violations: list[Violation] = []
-
-    if not path.is_file():
+    raw_non_test = _read_module_non_test_source(repo_root, RUST0_PASS_REL)
+    if raw_non_test is None:
         violations.append(
             Violation(check_name, rel, 1, 1, "E-GATE-MISSING-FILE", "missing p1_rust0_pass.rs")
         )
         return CheckResult(check_name, "missing target file", violations)
 
-    non_test_with_strings = strip_rust_source(
-        strip_cfg_test_items(path.read_text(encoding="utf-8")),
-        strip_strings=False,
-    )
+    non_test_with_strings = strip_rust_source(raw_non_test, strip_strings=False)
 
     present_markers = 0
     for marker in RUST0_REQUIRED_MARKERS:
@@ -624,29 +638,31 @@ def check_4_p1_core_determinism(repo_root: Path) -> CheckResult:
     scanned = 0
 
     for rel_path in P1_CORE_FILES:
-        full_path = repo_root / rel_path
         rel = rel_path.as_posix()
-        if not full_path.is_file():
+        mod_files = _resolve_module_rs_files(repo_root, rel_path, include_tests=True)
+        if not mod_files:
             violations.append(
                 Violation(check_name, rel, 1, 1, "E-GATE-MISSING-FILE", f"missing P-1 core file {rel}")
             )
             continue
 
         scanned += 1
-        code_only = strip_rust_source(full_path.read_text(encoding="utf-8"), strip_strings=True)
-        for label, pattern in CORE_FORBIDDEN_PATTERNS:
-            for match in pattern.finditer(code_only):
-                line, col = offset_to_line_col(code_only, match.start())
-                violations.append(
-                    Violation(
-                        check_name,
-                        rel,
-                        line,
-                        col,
-                        "E-GATE-CORE-HYGIENE",
-                        f"forbidden `{label}` usage in P-1 core",
+        for full_path in mod_files:
+            sub_rel = full_path.relative_to(repo_root).as_posix()
+            code_only = strip_rust_source(full_path.read_text(encoding="utf-8"), strip_strings=True)
+            for label, pattern in CORE_FORBIDDEN_PATTERNS:
+                for match in pattern.finditer(code_only):
+                    line, col = offset_to_line_col(code_only, match.start())
+                    violations.append(
+                        Violation(
+                            check_name,
+                            sub_rel,
+                            line,
+                            col,
+                            "E-GATE-CORE-HYGIENE",
+                            f"forbidden `{label}` usage in P-1 core",
+                        )
                     )
-                )
 
     summary = f"{scanned}/{len(P1_CORE_FILES)} core files scanned, {len(violations)} violations"
     return CheckResult(check_name, summary, violations)

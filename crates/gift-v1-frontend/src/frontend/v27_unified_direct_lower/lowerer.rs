@@ -1,0 +1,853 @@
+//! @spec(SPEC-M4) @adr(ADR-072, ADR-073, ADR-074)
+// SPDX-License-Identifier: MPL-2.0
+
+use super::*;
+
+/// Fallibly lowers a Gift P-1 CST to HIR, returning `Err` if recursion depth or lowering diagnostics occur.
+pub fn try_lower_program(program: &CstProgram) -> Result<HirModule, Vec<LowerDiagnostic>> {
+    let module = lower_program(program);
+    if module
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "E-LOW-RECURSION-LIMIT")
+    {
+        return Err(module.diagnostics);
+    }
+    Ok(module)
+}
+
+/// Directly lowers a Gift P-1 CST to HIR.
+pub fn lower_program(program: &CstProgram) -> HirModule {
+    let mut lowerer = DirectLowerer::new();
+    lowerer.register_signatures(&program.items);
+    let mut items = Vec::with_capacity(program.items.len());
+    for item in &program.items {
+        items.push(lowerer.lower_item(item));
+    }
+    let mut module = HirModule {
+        items,
+        pub(super) diagnostics: lowerer.diagnostics,
+    };
+    // Type-name closure check: undeclared names like `BTreeMap` / `VaultEngine` must be rejected during `check`
+    // rather than leaking into codegen and failing later in `rustc` with `cannot find type`.
+    let unknown = unknown_type_names(&module);
+    for name in unknown {
+        module.diagnostics.push(LowerDiagnostic {
+            code: "E-TYP-UNKNOWN-TYPE",
+            message: format!(
+                "类型 `{name}` 未声明：v2.4 的类型宇宙只含内建原语（Unit/Never/Bool/Int/Float/Str/Duration/List/Set/Map）与本文件 `unit` 声明"
+            ),
+            span: Span::new(0, 0, 0, 0),
+        });
+    }
+    module
+}
+
+/// Collects undeclared `Named` type names appearing in a module.
+fn unknown_type_names(module: &HirModule) -> BTreeSet<String> {
+    const BUILTIN: [&str; 10] = [
+        "Unit", "Never", "Bool", "Int", "Float", "Str", "Duration", "Decimal", "List", "Set",
+    ];
+    let mut declared: BTreeSet<String> = BUILTIN.iter().map(|s| (*s).to_string()).collect();
+    declared.insert("Map".to_string());
+    for item in &module.items {
+        match item {
+            HirItem::Unit(u) => {
+                declared.insert(u.name.clone());
+            }
+            HirItem::Type(t) => {
+                declared.insert(t.name.clone());
+            }
+            _ => {}
+        }
+    }
+    let mut found: BTreeSet<String> = BTreeSet::new();
+    let visit_ty = |ty: &HirType, found: &mut BTreeSet<String>| match ty {
+        HirType::Named(name, args) => {
+            if !declared.contains(name) {
+                found.insert(name.clone());
+            }
+            for a in args {
+                walk_ty(a, &declared, found, 1);
+            }
+        }
+        HirType::List(t) | HirType::Set(t) => walk_ty(t, &declared, found, 1),
+        HirType::Map(k, v) => {
+            walk_ty(k, &declared, found, 1);
+            walk_ty(v, &declared, found, 1);
+        }
+        _ => {}
+    };
+    for item in &module.items {
+        match item {
+            HirItem::Unit(u) => {
+                for (_, ty) in &u.fields {
+                    visit_ty(ty, &mut found);
+                }
+            }
+            HirItem::Port(p) => {
+                for (_, ty) in &p.params {
+                    visit_ty(ty, &mut found);
+                }
+                visit_ty(&p.ret_ty, &mut found);
+            }
+            HirItem::Decide(d) => {
+                for (_, ty) in &d.params {
+                    visit_ty(ty, &mut found);
+                }
+                visit_ty(&d.ret_ty, &mut found);
+            }
+            HirItem::TopConst { ty, .. } => visit_ty(ty, &mut found),
+            HirItem::Type(t) => {
+                for (_, ty) in &t.fields {
+                    visit_ty(ty, &mut found);
+                }
+                if let Some(target) = &t.alias_target {
+                    visit_ty(target, &mut found);
+                }
+            }
+            HirItem::Fn(f) => {
+                for (_, ty) in &f.params {
+                    visit_ty(ty, &mut found);
+                }
+                visit_ty(&f.ret_ty, &mut found);
+            }
+            HirItem::Invariant(_) => {}
+        }
+    }
+    found
+}
+
+fn walk_ty(ty: &HirType, declared: &BTreeSet<String>, found: &mut BTreeSet<String>, depth: usize) {
+    if depth >= MAX_RECURSION_DEPTH {
+        return;
+    }
+    match ty {
+        HirType::Named(name, args) => {
+            if !declared.contains(name) && !name.chars().all(|c| c.is_ascii_digit()) {
+                found.insert(name.clone());
+            }
+            for a in args {
+                walk_ty(a, declared, found, depth + 1);
+            }
+        }
+        HirType::List(t) | HirType::Set(t) => walk_ty(t, declared, found, depth + 1),
+        HirType::Map(k, v) => {
+            walk_ty(k, declared, found, depth + 1);
+            walk_ty(v, declared, found, depth + 1);
+        }
+        _ => {}
+    }
+}
+
+pub(super) struct DirectLowerer {
+    pub(super) fn_ret_types: BTreeMap<String, HirType>,
+    pub(super) unit_fields: BTreeMap<String, BTreeMap<String, HirType>>,
+    /// Declaration order of `unit` fields (used to bind positional arguments; cannot be inferred from `unit_fields` key order).
+    pub(super) unit_field_order: BTreeMap<String, Vec<String>>,
+    /// Standalone dimensional unit declarations (`unit USD`, `unit Bps`) with zero struct fields.
+    pub(super) dimensional_units: BTreeSet<String>,
+    pub(super) scopes: Vec<BTreeMap<String, HirType>>,
+    pub(super) loop_depth: u32,
+    pub(super) recursion_depth: usize,
+    diagnostics: Vec<LowerDiagnostic>,
+}
+
+impl DirectLowerer {
+    pub(super) fn new() -> Self {
+        let mut fn_ret_types = BTreeMap::new();
+        // Built-in diverging primitives (returning `Never`, used in `check ... else { ... }`)
+        for builtin_never in ["reject", "abort", "halt", "fail"] {
+            fn_ret_types.insert(builtin_never.to_string(), HirType::Never);
+        }
+        Self {
+            fn_ret_types,
+            unit_fields: BTreeMap::new(),
+            unit_field_order: BTreeMap::new(),
+            dimensional_units: BTreeSet::new(),
+            scopes: vec![BTreeMap::new()],
+            loop_depth: 0,
+            recursion_depth: 0,
+            diagnostics: Vec::new(),
+        }
+    }
+
+    pub(super) fn enter_recursion(&mut self, span: Span) -> Result<(), ()> {
+        if self.recursion_depth >= MAX_RECURSION_DEPTH {
+            self.diagnostics.push(LowerDiagnostic {
+                code: "E-LOW-RECURSION-LIMIT",
+                message: format!(
+                    "maximum lowering recursion depth ({MAX_RECURSION_DEPTH}) exceeded"
+                ),
+                span,
+            });
+            return Err(());
+        }
+        self.recursion_depth += 1;
+        Ok(())
+    }
+
+    pub(super) fn leave_recursion(&mut self) {
+        self.recursion_depth = self.recursion_depth.saturating_sub(1);
+    }
+
+    fn push_scope(&mut self) {
+        self.scopes.push(BTreeMap::new());
+    }
+
+    fn pop_scope(&mut self) {
+        self.scopes.pop();
+    }
+
+    pub(super) fn define_var(&mut self, name: String, ty: HirType) {
+        if let Some(top) = self.scopes.last_mut() {
+            top.insert(name, ty);
+        }
+    }
+
+    pub(super) fn lookup_var(&self, name: &str) -> HirType {
+        for scope in self.scopes.iter().rev() {
+            if let Some(ty) = scope.get(name) {
+                return ty.clone();
+            }
+        }
+        HirType::Unknown
+    }
+
+    /// Returns whether a name is bound (distinct from being bound with an unknown type).
+    pub(super) fn is_bound(&self, name: &str) -> bool {
+        self.scopes.iter().any(|scope| scope.contains_key(name))
+    }
+
+    fn register_signatures(&mut self, items: &[CstItem]) {
+        for item in items {
+            match item {
+                CstItem::Unit(u) => {
+                    if u.fields.is_empty() {
+                        self.dimensional_units.insert(u.name.clone());
+                    }
+                    let mut fields = BTreeMap::new();
+                    for f in &u.fields {
+                        fields.insert(f.name.clone(), Self::lower_type(&f.ty));
+                    }
+                    // Declaration order must be stored separately: `unit_fields` is a BTreeMap (sorted by name),
+                    // whereas positional arguments in `Ctor(a, b)` bind by **declaration order**.
+                    self.unit_field_order.insert(
+                        u.name.clone(),
+                        u.fields.iter().map(|f| f.name.clone()).collect(),
+                    );
+                    self.unit_fields.insert(u.name.clone(), fields);
+                }
+                CstItem::Port(p) => {
+                    let ret = p
+                        .ret_ty
+                        .as_ref()
+                        .map(Self::lower_type)
+                        .unwrap_or(HirType::Unit);
+                    self.fn_ret_types.insert(p.name.clone(), ret);
+                }
+                CstItem::Decide(d) => {
+                    let ret = d
+                        .ret_ty
+                        .as_ref()
+                        .map(Self::lower_type)
+                        .unwrap_or(HirType::Unit);
+                    self.fn_ret_types.insert(d.name.clone(), ret);
+                }
+                CstItem::Type(t) => {
+                    if !t.fields.is_empty() {
+                        let mut fields = BTreeMap::new();
+                        let mut order = Vec::with_capacity(t.fields.len());
+                        for (fname, fty) in &t.fields {
+                            fields.insert(fname.clone(), parse_hir_type_str(fty));
+                            order.push(fname.clone());
+                        }
+                        self.unit_field_order.insert(t.name.clone(), order);
+                        self.unit_fields.insert(t.name.clone(), fields);
+                    }
+                }
+                CstItem::Fn(f) => {
+                    let ret = f
+                        .ret_type
+                        .as_deref()
+                        .map(parse_hir_type_str)
+                        .unwrap_or(HirType::Unit);
+                    self.fn_ret_types.insert(f.name.clone(), ret);
+                }
+                CstItem::Invariant(_) | CstItem::TopBind(_) => {}
+            }
+        }
+    }
+
+    fn lower_type(ty: &CstType) -> HirType {
+        Self::lower_type_depth(ty, 0)
+    }
+
+    fn lower_type_depth(ty: &CstType, depth: usize) -> HirType {
+        if depth >= MAX_RECURSION_DEPTH {
+            return HirType::Unknown;
+        }
+        match ty {
+            CstType::Unit(_) => HirType::Unit,
+            CstType::List { elem, .. } => {
+                HirType::List(Box::new(Self::lower_type_depth(elem, depth + 1)))
+            }
+            CstType::Map { key, val, .. } => HirType::Map(
+                Box::new(Self::lower_type_depth(key, depth + 1)),
+                Box::new(Self::lower_type_depth(val, depth + 1)),
+            ),
+            CstType::Named { name, args, .. } => match name.as_str() {
+                "Unit" => HirType::Unit,
+                "Never" => HirType::Never,
+                "Bool" => HirType::Bool,
+                "Int" => HirType::Int,
+                "Float" => HirType::Float,
+                "Str" => HirType::Str,
+                "Duration" => HirType::Duration,
+                "Decimal" => match args.as_slice() {
+                    [] => HirType::Decimal {
+                        unit: "d".to_string(),
+                        scale: 0,
+                    },
+                    [CstType::Named { name: a0, args: inner, .. }] if inner.is_empty() => {
+                        if let Ok(scale) = a0.parse::<u8>() {
+                            HirType::Decimal {
+                                unit: "d".to_string(),
+                                scale,
+                            }
+                        } else {
+                            HirType::Decimal {
+                                unit: a0.clone(),
+                                scale: 0,
+                            }
+                        }
+                    }
+                    [
+                        CstType::Named { name: unit_name, args: u_inner, .. },
+                        CstType::Named { name: scale_str, args: s_inner, .. },
+                    ] if u_inner.is_empty() && s_inner.is_empty() => {
+                        let scale = scale_str.parse::<u8>().unwrap_or(0);
+                        HirType::Decimal {
+                            unit: unit_name.clone(),
+                            scale,
+                        }
+                    }
+                    _ => HirType::Decimal {
+                        unit: "d".to_string(),
+                        scale: 0,
+                    },
+                },
+                "List" if args.len() == 1 => {
+                    HirType::List(Box::new(Self::lower_type_depth(&args[0], depth + 1)))
+                }
+                "Set" if args.len() == 1 => {
+                    HirType::Set(Box::new(Self::lower_type_depth(&args[0], depth + 1)))
+                }
+                "Map" if args.len() == 2 => HirType::Map(
+                    Box::new(Self::lower_type_depth(&args[0], depth + 1)),
+                    Box::new(Self::lower_type_depth(&args[1], depth + 1)),
+                ),
+                _ => HirType::Named(
+                    name.clone(),
+                    args.iter()
+                        .map(|a| Self::lower_type_depth(a, depth + 1))
+                        .collect(),
+                ),
+            },
+        }
+    }
+
+    fn lower_item(&mut self, item: &CstItem) -> HirItem {
+        match item {
+            CstItem::Unit(u) => HirItem::Unit(self.lower_unit(u)),
+            CstItem::Port(p) => HirItem::Port(self.lower_port(p)),
+            CstItem::Decide(d) => HirItem::Decide(self.lower_decide(d)),
+            CstItem::Invariant(inv) => HirItem::Invariant(self.lower_invariant(inv)),
+            CstItem::TopBind(b) => {
+                let value = self.lower_expr(&b.value);
+                let ty = value.ty.clone();
+                let name = match &b.pattern {
+                    Pattern::Ident(n, _) => {
+                        self.define_var(n.clone(), ty.clone());
+                        n.clone()
+                    }
+                    _ => "_".to_string(),
+                };
+                HirItem::TopConst { name, ty, value }
+            }
+            CstItem::Type(t) => HirItem::Type(HirTypeDecl {
+                name: t.name.clone(),
+                visibility: visibility_of(&t.name),
+                fields: t
+                    .fields
+                    .iter()
+                    .map(|(fname, fty)| (fname.clone(), parse_hir_type_str(fty)))
+                    .collect(),
+                variants: t.variants.clone(),
+                alias_target: t.alias_target.as_deref().map(parse_hir_type_str),
+                refinement: t.refinement.clone(),
+            }),
+            CstItem::Fn(f) => HirItem::Fn(HirFnDecl {
+                name: f.name.clone(),
+                visibility: visibility_of(&f.name),
+                params: f
+                    .params
+                    .iter()
+                    .map(|(pname, pty)| (pname.clone(), parse_hir_type_str(pty)))
+                    .collect(),
+                ret_ty: f
+                    .ret_type
+                    .as_deref()
+                    .map(parse_hir_type_str)
+                    .unwrap_or(HirType::Unit),
+                effects: f.effects.clone(),
+                body_src: f.body_src.clone(),
+            }),
+        }
+    }
+
+    fn lower_unit(&self, u: &UnitDecl) -> HirUnit {
+        HirUnit {
+            name: u.name.clone(),
+            visibility: u.visibility,
+            fields: u
+                .fields
+                .iter()
+                .map(|f| (f.name.clone(), Self::lower_type(&f.ty)))
+                .collect(),
+        }
+    }
+
+    fn lower_port(&mut self, p: &PortDecl) -> HirPort {
+        HirPort {
+            name: p.name.clone(),
+            visibility: p.visibility,
+            params: p
+                .params
+                .iter()
+                .map(|param| (param.name.clone(), Self::lower_type(&param.ty)))
+                .collect(),
+            ret_ty: p
+                .ret_ty
+                .as_ref()
+                .map(Self::lower_type)
+                .unwrap_or(HirType::Unit),
+            within: p.within.as_ref().map(|e| self.lower_expr(e)),
+        }
+    }
+
+    pub(super) fn lower_decide(&mut self, d: &DecideDecl) -> HirDecide {
+        self.push_scope();
+        let params: Vec<(String, HirType)> = d
+            .params
+            .iter()
+            .map(|p| {
+                let ty = Self::lower_type(&p.ty);
+                self.define_var(p.name.clone(), ty.clone());
+                (p.name.clone(), ty)
+            })
+            .collect();
+        let within = d.within.as_ref().map(|e| self.lower_expr(e));
+        let body = self.lower_block(&d.body);
+        self.pop_scope();
+        HirDecide {
+            name: d.name.clone(),
+            visibility: d.visibility,
+            params,
+            ret_ty: d
+                .ret_ty
+                .as_ref()
+                .map(Self::lower_type)
+                .unwrap_or(HirType::Unit),
+            within,
+            round_mode: d.round_mode.clone(),
+            body,
+        }
+    }
+
+    fn lower_invariant(&mut self, inv: &InvariantDecl) -> HirInvariant {
+        let body = self.lower_block(&inv.body);
+        HirInvariant {
+            kind: inv.kind,
+            name: inv.name.clone(),
+            body,
+        }
+    }
+
+    fn lower_block(&mut self, block: &Block) -> HirBlock {
+        if self.enter_recursion(block.span).is_err() {
+            return HirBlock {
+                stmts: Vec::new(),
+                ty: HirType::Unknown,
+            };
+        }
+        let out = self.lower_block_inner(block);
+        self.leave_recursion();
+        out
+    }
+
+    fn lower_block_inner(&mut self, block: &Block) -> HirBlock {
+        self.push_scope();
+        let mut stmts = Vec::with_capacity(block.stmts.len());
+        let mut block_ty = HirType::Unit;
+        let mut diverged = false;
+
+        for (idx, stmt) in block.stmts.iter().enumerate() {
+            let (hir_stmt, stmt_ty) = self.lower_stmt(stmt);
+            if stmt_ty.is_never() {
+                diverged = true;
+            }
+            if idx + 1 == block.stmts.len() {
+                block_ty = if diverged { HirType::Never } else { stmt_ty };
+            }
+            stmts.push(hir_stmt);
+        }
+
+        if diverged {
+            block_ty = HirType::Never;
+        }
+        self.pop_scope();
+        HirBlock {
+            stmts,
+            ty: block_ty,
+        }
+    }
+
+    fn lower_stmt(&mut self, stmt: &Stmt) -> (HirStmt, HirType) {
+        match stmt {
+            Stmt::Bind(BindStmt { pattern, value, .. }) => {
+                let hir_val = self.lower_expr(value);
+                // The sole type source is the RHS expression: the language has no local type annotations.
+                let resolved_ty = hir_val.ty.clone();
+                // Empty collection literals carry no element-type evidence on their own, so Rust's
+                // `BTreeMap::new()` / `BTreeSet::from([])` would fail with `E0282`.
+                // Reject this ambiguity during `check` instead of deferring failure to `rustc` during `build`.
+                let is_empty_collection_literal = matches!(
+                    &hir_val.kind,
+                    HirExprKind::MapLit(v) if v.is_empty()
+                ) || matches!(&hir_val.kind, HirExprKind::SetLit(v) if v.is_empty())
+                    || matches!(&hir_val.kind, HirExprKind::ListLit(v) if v.is_empty());
+                if is_empty_collection_literal && resolved_ty.has_unknown() {
+                    self.diagnostics.push(LowerDiagnostic {
+                        code: "E-LOW-AMBIGUOUS-EMPTY-COLLECTION",
+                        message: "空集合字面量 `[:]`/`Set([])`/`[]` 缺少类型证据且无使用处可推断：请给它一个使用处（实参、字段初值、返回值），或删除这个无用绑定。v2.4 不要求局部类型标注，标注不是本诊断的解"
+                            .to_string(),
+                        span: value.span(),
+                    });
+                }
+                let hir_pat = self.lower_pattern(pattern, &resolved_ty);
+                (
+                    HirStmt::Bind {
+                        pattern: hir_pat,
+                        ty: resolved_ty,
+                        value: hir_val,
+                    },
+                    HirType::Unit,
+                )
+            }
+            Stmt::Check {
+                cond,
+                within,
+                else_block,
+                span,
+                ..
+            } => {
+                let hir_cond = self.lower_expr(cond);
+                let hir_within = within.as_ref().map(|e| self.lower_expr(e));
+                let hir_else = if let Some((variant_name, variant_args)) =
+                    extract_leading_dot_check_variant(else_block)
+                {
+                    // ADR-074: `check cond else .Variant(...)` automatically desugars to a diverging
+                    // `when !cond { return Outcome::Fail(.Variant(...)) }`.
+                    let lowered_args = self.lower_args(variant_args);
+                    let variant_hir = HirExpr {
+                        kind: HirExprKind::Construct {
+                            type_name: variant_name.to_string(),
+                            fields: lowered_args,
+                        },
+                        ty: HirType::Named(variant_name.to_string(), Vec::new()),
+                    };
+                    let fail_call = HirExpr {
+                        kind: HirExprKind::Call {
+                            callee: "Outcome::Fail".to_string(),
+                            args: vec![(None, variant_hir)],
+                        },
+                        ty: HirType::Never,
+                    };
+                    HirBlock {
+                        stmts: vec![HirStmt::Expr(fail_call)],
+                        ty: HirType::Never,
+                    }
+                } else {
+                    let block = self.lower_block(else_block);
+                    // Enforce: `check cond else { e : Never }`
+                    if !block.ty.is_never() {
+                        self.diagnostics.push(LowerDiagnostic {
+                            code: "E-TYP-GUARD-MUST-BE-NEVER",
+                            message: format!(
+                                "`check ... else {{ ... }}` 的 else 分支必须发散为 `Never`，实际类型为 `{}`",
+                                block.ty.to_rust0()
+                            ),
+                            span: *span,
+                        });
+                    }
+                    block
+                };
+                (
+                    HirStmt::Check {
+                        cond: hir_cond,
+                        within: hir_within,
+                        else_block: hir_else,
+                    },
+                    HirType::Unit,
+                )
+            }
+            Stmt::For {
+                var,
+                iter,
+                step,
+                within,
+                body,
+                ..
+            } => {
+                let hir_iter = self.lower_expr(iter);
+                let hir_step = step.as_ref().map(|e| self.lower_expr(e));
+                let hir_bound = within.as_ref().map(|e| self.lower_expr(e));
+                let elem_ty = match &hir_iter.ty {
+                    HirType::List(t) | HirType::Set(t) => (**t).clone(),
+                    HirType::Int => HirType::Int,
+                    _ => HirType::Unknown,
+                };
+                self.push_scope();
+                if var.starts_with('(') && var.ends_with(')') {
+                    for part in var[1..var.len() - 1].split(',') {
+                        let ident = part.trim().trim_matches(|c| c == '(' || c == ')');
+                        if !ident.is_empty() && ident != "_" {
+                            self.define_var(ident.to_string(), HirType::Unknown);
+                        }
+                    }
+                } else {
+                    self.define_var(var.clone(), elem_ty);
+                }
+                self.loop_depth += 1;
+                let hir_body = self.lower_block(body);
+                self.loop_depth -= 1;
+                self.pop_scope();
+                (
+                    HirStmt::BoundedFor {
+                        var: var.clone(),
+                        iter: hir_iter,
+                        step: hir_step,
+                        fuel_bound: hir_bound,
+                        body: hir_body,
+                    },
+                    HirType::Unit,
+                )
+            }
+            Stmt::When(w) => {
+                let expr = self.lower_when(w);
+                let ty = expr.ty.clone();
+                (HirStmt::Expr(expr), ty)
+            }
+            Stmt::Match(m) => {
+                let expr = self.lower_match_checked(m);
+                let ty = expr.ty.clone();
+                (HirStmt::Expr(expr), ty)
+            }
+            Stmt::StateTransition {
+                target, op, value, ..
+            } => {
+                let hir_target = self.lower_expr(target);
+                let hir_value = self.lower_expr(value);
+                (
+                    HirStmt::StateTransition {
+                        target: hir_target,
+                        op: *op,
+                        value: hir_value,
+                    },
+                    HirType::Unit,
+                )
+            }
+            Stmt::Expr(e) => {
+                let hir_e = self.lower_expr(e);
+                let ty = hir_e.ty.clone();
+                (HirStmt::Expr(hir_e), ty)
+            }
+        }
+    }
+
+    pub(super) fn lower_when(&mut self, w: &WhenExpr) -> HirExpr {
+        if self.enter_recursion(w.span).is_err() {
+            return HirExpr {
+                kind: HirExprKind::Wildcard,
+                ty: HirType::Unknown,
+            };
+        }
+        let out = self.lower_when_inner(w);
+        self.leave_recursion();
+        out
+    }
+
+    fn lower_when_inner(&mut self, w: &WhenExpr) -> HirExpr {
+        let cond = self.lower_expr(&w.cond);
+        let then_block = self.lower_block(&w.then_block);
+        let (else_block, ty) = match &w.else_branch {
+            None => {
+                // `else`-less `when` must evaluate to `Unit` (or diverge as `Never`)
+                if then_block.ty != HirType::Unit && !then_block.ty.is_never() {
+                    self.diagnostics.push(LowerDiagnostic {
+                        code: "E-TYP-WHEN-MISSING-ELSE",
+                        message: format!(
+                            "无 `else` 分支的 `when` 体必须为 `Unit` 类型，实际为 `{}`",
+                            then_block.ty.to_rust0()
+                        ),
+                        span: w.span,
+                    });
+                }
+                (None, HirType::Unit)
+            }
+            Some(branch) => {
+                let eb = match branch.as_ref() {
+                    ElseBranch::ElseBlock(b) => self.lower_block(b),
+                    ElseBranch::ElseWhen(nested) => {
+                        let nested_expr = self.lower_when(nested);
+                        let nested_ty = nested_expr.ty.clone();
+                        HirBlock {
+                            stmts: vec![HirStmt::Expr(nested_expr)],
+                            ty: nested_ty,
+                        }
+                    }
+                };
+                let unified = then_block.ty.unify(&eb.ty);
+                (Some(eb), unified)
+            }
+        };
+        HirExpr {
+            kind: HirExprKind::When {
+                cond: Box::new(cond),
+                then_block,
+                else_block,
+            },
+            ty,
+        }
+    }
+
+    /// Lowers `match` expressions with exhaustiveness checking.
+    ///
+    /// `Str` is an **open type**: no finite set of literal arms can exhaust it, so an explicit
+    /// catch-all arm (`_` or a binding variable) is required during lowering rather than deferring
+    /// `non-exhaustive patterns` to the Rust backend.
+    pub(super) fn lower_match_checked(&mut self, m: &MatchExpr) -> HirExpr {
+        let expr = self.lower_match(m);
+        let HirExprKind::Match { scrutinee, arms } = &expr.kind else {
+            return expr;
+        };
+        let open = matches!(scrutinee.ty, HirType::Str);
+        let has_catch_all = arms
+            .iter()
+            .any(|arm| matches!(arm.pattern, HirPattern::Wildcard | HirPattern::Ident(_)));
+        if open && !has_catch_all {
+            self.diagnostics.push(LowerDiagnostic {
+                code: "E-TYP-NON-EXHAUSTIVE-MATCH",
+                message: "`match` 的被匹配值是 `Str`（开放类型），必须显式兜底：`_ => { .. }`"
+                    .to_string(),
+                span: m.span,
+            });
+        }
+        expr
+    }
+
+    fn lower_match(&mut self, m: &MatchExpr) -> HirExpr {
+        if self.enter_recursion(m.span).is_err() {
+            return HirExpr {
+                kind: HirExprKind::Wildcard,
+                ty: HirType::Unknown,
+            };
+        }
+        let out = self.lower_match_inner(m);
+        self.leave_recursion();
+        out
+    }
+
+    fn lower_match_inner(&mut self, m: &MatchExpr) -> HirExpr {
+        let scrutinee = self.lower_expr(&m.scrutinee);
+        let mut arms = Vec::with_capacity(m.arms.len());
+        let mut result_ty = HirType::Never;
+
+        for arm in &m.arms {
+            self.push_scope();
+            let pat = self.lower_pattern(&arm.pattern, &scrutinee.ty);
+            let body = match &arm.body {
+                MatchArmBody::Block(b) => self.lower_block(b),
+                MatchArmBody::Expr(e) => {
+                    let he = self.lower_expr(e);
+                    let ty = he.ty.clone();
+                    HirBlock {
+                        stmts: vec![HirStmt::Expr(he)],
+                        ty,
+                    }
+                }
+            };
+            self.pop_scope();
+            result_ty = result_ty.unify(&body.ty);
+            arms.push(HirMatchArm { pattern: pat, body });
+        }
+
+        if arms.is_empty() {
+            result_ty = HirType::Unit;
+        }
+
+        HirExpr {
+            kind: HirExprKind::Match {
+                scrutinee: Box::new(scrutinee),
+                arms,
+            },
+            ty: result_ty,
+        }
+    }
+
+    fn lower_pattern(&mut self, pat: &Pattern, expected_ty: &HirType) -> HirPattern {
+        if self.enter_recursion(Span::new(0, 0, 0, 0)).is_err() {
+            return HirPattern::Wildcard;
+        }
+        let out = self.lower_pattern_inner(pat, expected_ty);
+        self.leave_recursion();
+        out
+    }
+
+    fn lower_pattern_inner(&mut self, pat: &Pattern, expected_ty: &HirType) -> HirPattern {
+        match pat {
+            Pattern::Wildcard(_) => HirPattern::Wildcard,
+            Pattern::Literal(l, _) => HirPattern::Literal(l.clone()),
+            Pattern::Ident(name, _) => {
+                self.define_var(name.clone(), expected_ty.clone());
+                HirPattern::Ident(name.clone())
+            }
+            Pattern::Construct { name, fields, .. } => {
+                let lowered = fields
+                    .iter()
+                    .map(|f| {
+                        let fty = self
+                            .unit_fields
+                            .get(name)
+                            .and_then(|m| m.get(&f.name))
+                            .cloned()
+                            .unwrap_or(HirType::Unknown);
+                        let sub = match &f.binding {
+                            Some(p) => Some(self.lower_pattern(p, &fty)),
+                            None => {
+                                self.define_var(f.name.clone(), fty);
+                                None
+                            }
+                        };
+                        (f.name.clone(), sub)
+                    })
+                    .collect();
+                HirPattern::Construct {
+                    name: name.clone(),
+                    fields: lowered,
+                }
+            }
+        }
+    }
+}

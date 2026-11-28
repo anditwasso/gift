@@ -1,0 +1,348 @@
+//! @spec(SPEC-M4)
+//! Unit tests for Stage 4 Single-Spine MIR lowering, optimization, CFG ownership, and Maranget patterns.
+// SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
+
+use super::*;
+use crate::mir_ssa_optimizer::{Operand, Terminator};
+use crate::parse;
+
+#[test]
+fn test_stage4_constant_folding_and_dce() {
+    let src = r#"
+        fn compute() -> Int {
+            let a = 10 + 20;
+            let dead_val = 99 * 2;
+            let b = a * 3;
+            b - 15
+        }
+    "#;
+    let program = parse(src).expect("valid Gift program should parse");
+    let compiled = lower_and_optimize_mir(&program).expect("MIR optimization should succeed");
+
+    assert!(compiled.total_constants_folded >= 3);
+    assert!(compiled.total_dead_stmts_removed >= 4);
+
+    let func = compiled
+        .functions
+        .get("compute")
+        .expect("compute function should be present");
+    let entry = func
+        .mir
+        .blocks
+        .get(&func.mir.entry)
+        .expect("entry block should exist");
+    assert!(
+        entry.stmts.is_empty(),
+        "all dead statements should be eliminated"
+    );
+    assert_eq!(entry.term, Terminator::Return(Operand::ConstInt(75)));
+    assert!(func.ownership.passed);
+}
+
+#[test]
+fn test_stage4_exhaustive_match_compiles_cleanly() {
+    let src = r#"
+        type TxKind = Transfer | Fee | Refund;
+
+        fn tx_weight(kind: TxKind) -> Int {
+            match kind {
+                TxKind.Transfer => 10,
+                TxKind.Fee => 2,
+                TxKind.Refund => 5
+            }
+        }
+    "#;
+    let program = parse(src).expect("valid Gift enum match program should parse");
+    let compiled = lower_and_optimize_mir(&program).expect("exhaustive match should pass");
+
+    let func = compiled
+        .functions
+        .get("tx_weight")
+        .expect("tx_weight function should be present");
+    assert_eq!(func.pattern_reports.len(), 1);
+    let report = &func.pattern_reports[0];
+    assert!(report.exhaustive);
+    assert!(report.missing_witnesses.is_empty());
+    assert!(report.unreachable_arms.is_empty());
+    assert!(func.ownership.passed);
+}
+
+#[test]
+fn test_stage4_non_exhaustive_match_reports_missing_witness() {
+    let src = r#"
+        type TxKind = Transfer | Fee | Refund;
+
+        fn tx_weight_incomplete(kind: TxKind) -> Int {
+            match kind {
+                TxKind.Transfer => 10,
+                TxKind.Fee => 2
+            }
+        }
+    "#;
+    let program = parse(src).expect("incomplete match program should parse");
+    let errs =
+        lower_and_optimize_mir(&program).expect_err("non-exhaustive match must be rejected");
+
+    let pat_err = errs
+        .iter()
+        .find(|d| d.code == ERR_PAT_NON_EXHAUSTIVE)
+        .expect("expected E-PAT-NON-EXHAUSTIVE diagnostic");
+    assert_eq!(pat_err.function, "tx_weight_incomplete");
+    assert_eq!(pat_err.witness.as_deref(), Some("Refund"));
+    assert!(pat_err.message.contains("Refund"));
+}
+
+#[test]
+fn test_stage4_loop_and_var_cfg_lowering() {
+    let src = r#"
+        fn sum_range(n: Int) -> Int {
+            var acc: Int = 0;
+            for i in 0..n {
+                acc = acc + i;
+            }
+            acc
+        }
+    "#;
+    let program = parse(src).expect("loop program should parse");
+    let compiled = lower_and_optimize_mir(&program).expect("loop lowering should succeed");
+
+    let func = compiled
+        .functions
+        .get("sum_range")
+        .expect("sum_range function should be present");
+    assert!(func.ownership.passed);
+    assert!(func.ownership.diagnostics.is_empty());
+    assert!(
+        !func.ownership.last_use_move_eligible.is_empty(),
+        "last-use move-eligible sites should be recorded"
+    );
+    assert!(
+        func.mir.blocks.len() >= 3,
+        "for-loop should lower into header, body, and exit MIR blocks"
+    );
+}
+
+#[test]
+fn test_stage4_compile_time_div_by_zero_rejected() {
+    let src = r#"
+        fn bad_div() -> Int {
+            let x = div(42, 0);
+            x
+        }
+    "#;
+    let program = parse(src).expect("div-by-zero program should parse");
+    let errs = lower_and_optimize_mir(&program)
+        .expect_err("compile-time division by zero must be rejected");
+
+    assert!(
+        errs.iter()
+            .any(|d| d.code == "E-MIR-DIV-ZERO" && d.function == "bad_div"),
+        "expected E-MIR-DIV-ZERO diagnostic, got: {errs:?}"
+    );
+}
+
+#[test]
+fn test_stage4_compile_time_overflow_rejected() {
+    let src = r#"
+        fn bad_overflow() -> Int {
+            let x = 9223372036854775807 +? 1;
+            x
+        }
+    "#;
+    let program = parse(src).expect("overflow program should parse");
+    let errs = lower_and_optimize_mir(&program)
+        .expect_err("compile-time i64 overflow must be rejected");
+
+    assert!(
+        errs.iter()
+            .any(|d| d.code == "E-MIR-OVERFLOW" && d.function == "bad_overflow"),
+        "expected E-MIR-OVERFLOW diagnostic, got: {errs:?}"
+    );
+}
+
+#[test]
+fn test_stage4_match_nested_inside_for_loop() {
+    let src = r#"
+        type StepKind = AddOne | AddTwo | Skip;
+
+        fn accumulate_steps(n: Int, kind: StepKind) -> Int {
+            var total: Int = 0;
+            for i in 0..n {
+                let delta = match kind {
+                    StepKind.AddOne => 1,
+                    StepKind.AddTwo => 2,
+                    StepKind.Skip => 0
+                };
+                total = total + delta + i;
+            }
+            total
+        }
+    "#;
+    let program = parse(src).expect("match inside for-loop should parse");
+    let compiled =
+        lower_and_optimize_mir(&program).expect("exhaustive match inside loop should pass");
+
+    let func = compiled
+        .functions
+        .get("accumulate_steps")
+        .expect("accumulate_steps function should be present");
+    assert_eq!(func.pattern_reports.len(), 1);
+    assert!(func.pattern_reports[0].exhaustive);
+    assert!(func.pattern_reports[0].missing_witnesses.is_empty());
+    assert!(func.pattern_reports[0].unreachable_arms.is_empty());
+    assert!(func.ownership.passed);
+    assert!(func.ownership.diagnostics.is_empty());
+    assert!(
+        func.mir.blocks.len() >= 4,
+        "for-loop containing match should lower into loop + match CFG blocks"
+    );
+}
+
+#[test]
+fn test_stage4_non_exhaustive_match_nested_inside_if_branch() {
+    let src = r#"
+        type Mode = Fast | Safe | Audit;
+
+        fn mode_score(flag: Bool, mode: Mode) -> Int {
+            if flag {
+                match mode {
+                    Mode.Fast => 10,
+                    Mode.Safe => 20
+                }
+            } else {
+                0
+            }
+        }
+    "#;
+    let program = parse(src).expect("nested non-exhaustive match should parse");
+    let errs = lower_and_optimize_mir(&program)
+        .expect_err("non-exhaustive match inside if-branch must be rejected");
+
+    let pat_err = errs
+        .iter()
+        .find(|d| d.code == ERR_PAT_NON_EXHAUSTIVE && d.function == "mode_score")
+        .expect("expected E-PAT-NON-EXHAUSTIVE diagnostic for mode_score");
+    assert_eq!(pat_err.witness.as_deref(), Some("Audit"));
+    assert!(pat_err.message.contains("Audit"));
+}
+
+#[test]
+fn test_stage4_constant_overflow_witness_reporting_nested() {
+    let src = r#"
+        fn nested_const_hazards(flag: Bool) -> Int {
+            if flag {
+                let big = 170141183460469231731687303715884105727;
+                big + 1
+            } else {
+                div(100, 0)
+            }
+        }
+    "#;
+    let program = parse(src).expect("nested const overflow/div-zero program should parse");
+    let errs = lower_and_optimize_mir(&program)
+        .expect_err("nested constant overflow and div-by-zero must be rejected");
+
+    let overflow_err = errs
+        .iter()
+        .find(|d| d.code == ERR_MIR_CONST_OVERFLOW && d.function == "nested_const_hazards")
+        .expect("expected E-MIR-CONST-OVERFLOW diagnostic");
+    assert_eq!(
+        overflow_err.witness.as_deref(),
+        Some("170141183460469231731687303715884105727 + 1")
+    );
+
+    let div_err = errs
+        .iter()
+        .find(|d| d.code == ERR_MIR_CONST_DIV_ZERO && d.function == "nested_const_hazards")
+        .expect("expected E-MIR-CONST-DIV-ZERO diagnostic");
+    assert_eq!(div_err.witness.as_deref(), Some("100 / 0"));
+}
+
+#[test]
+fn test_stage4_mutable_var_loop_accumulation_across_branches() {
+    let src = r#"
+        fn branch_loop_accumulate(flag: Bool, n: Int) -> Int {
+            var acc: Int = 1;
+            if flag {
+                for i in 0..n {
+                    acc = acc + i;
+                }
+                acc
+            } else {
+                for j in 0..n {
+                    acc = acc + 2;
+                }
+                acc
+            }
+        }
+    "#;
+    let program = parse(src).expect("nested for-loops inside if/else should parse");
+    let compiled = lower_and_optimize_mir(&program)
+        .expect("mutable var loop accumulation across branches should succeed");
+
+    let func = compiled
+        .functions
+        .get("branch_loop_accumulate")
+        .expect("branch_loop_accumulate function should be present");
+    assert!(func.ownership.passed);
+    assert!(func.ownership.diagnostics.is_empty());
+    assert!(
+        func.mir.blocks.len() >= 6,
+        "if/else with nested for-loops should preserve multi-block CFG structure"
+    );
+}
+
+#[test]
+fn test_stage4_cfg_catches_use_after_move_on_non_copy_call_and_record() {
+    let src = r#"
+        type Packet = { label: Str, seq: Int };
+
+        fn sink(s: Str) -> Int {
+            if s == "ok" { 1 } else { 0 }
+        }
+
+        fn bad_double_call(s: Str) -> Int {
+            let a: Int = sink(s);
+            let b: Int = sink(s);
+            a + b
+        }
+
+        fn bad_record_move(tag: Str) -> Int {
+            let p1: Packet = Packet { label: tag, seq: 1 };
+            let p2: Packet = Packet { label: tag, seq: 2 };
+            p1.seq + p2.seq
+        }
+    "#;
+    let program = parse(src).expect("use-after-move program should parse");
+    let errs = lower_and_optimize_mir(&program)
+        .expect_err("use-after-move on non-Copy Str must be rejected");
+
+    assert!(
+        errs.iter()
+            .any(|d| d.code == ERR_OWN_USE_AFTER_MOVE && d.function == "bad_double_call"),
+        "expected E-OWN-USE-AFTER-MOVE in bad_double_call, got: {errs:?}"
+    );
+    assert!(
+        errs.iter()
+            .any(|d| d.code == ERR_OWN_USE_AFTER_MOVE && d.function == "bad_record_move"),
+        "expected E-OWN-USE-AFTER-MOVE in bad_record_move, got: {errs:?}"
+    );
+}
+
+#[test]
+fn test_stage4_zone_a_zero_alloc_check_wired_in_lower_and_optimize_mir() {
+    let src = r#"
+        fn bad_heap_call(n: Int) -> Int {
+            malloc(n)
+        }
+    "#;
+    let program = parse(src).expect("zone-a heap call program should parse");
+    let errs = lower_and_optimize_mir(&program)
+        .expect_err("raw heap allocator call must be rejected by Zone A check");
+
+    assert!(
+        errs.iter().any(|d| d.code == "E-MIR-ZONE-A-HEAP-ALLOC"),
+        "expected E-MIR-ZONE-A-HEAP-ALLOC diagnostic, got: {errs:?}"
+    );
+}

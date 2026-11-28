@@ -204,7 +204,7 @@ theorem perceus_step_obs_equiv_all_rc
 
 
 /-- Opaque taint wrapper for values crossing from Zone C (FFI / unsafe Rust). -/
-structure Untrusted (α : Type) where
+structure Untrusted.{u} (α : Type u) where
   raw : α
   deriving DecidableEq, Repr
 

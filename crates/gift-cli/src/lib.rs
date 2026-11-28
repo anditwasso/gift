@@ -13,7 +13,7 @@ use toml as _;
 
 #[path = "tools/llm_compact_diag.rs"]
 pub mod llm_compact_diag;
-#[path = "lsp/server.rs"]
+#[path = "lsp/server/mod.rs"]
 pub mod server;
 pub use server as lsp_v1_server;
 #[path = "docs/docs_publisher.rs"]

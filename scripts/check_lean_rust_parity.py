@@ -399,10 +399,18 @@ def _check_axis4_stack_bound(root: Path, errors: list[str]) -> None:
 def _check_axis5_class1_limits_laws(root: Path, errors: list[str]) -> None:
     """Axis 5: All 7 Class 1 limits laws in workspace_manifest.rs."""
     wm_path = root / "crates/gift-v1-frontend/src/workspace/workspace_manifest.rs"
-    if not wm_path.exists():
-        errors.append("Axis 5: Missing crates/gift-v1-frontend/src/workspace/workspace_manifest.rs")
+    wm_dir = root / "crates/gift-v1-frontend/src/workspace/workspace_manifest"
+    if wm_path.exists():
+        wm_src = wm_path.read_text(encoding="utf-8")
+    elif wm_dir.is_dir():
+        wm_src = "\n".join(
+            f.read_text(encoding="utf-8")
+            for f in sorted(wm_dir.rglob("*.rs"))
+            if f.name != "tests.rs"
+        )
+    else:
+        errors.append("Axis 5: Missing crates/gift-v1-frontend/src/workspace/workspace_manifest(.rs|/mod.rs)")
         return
-    wm_src = wm_path.read_text(encoding="utf-8")
     fn_idx = wm_src.find("pub fn validate_class1_laws")
     if fn_idx == -1:
         errors.append("Axis 5: workspace_manifest.rs missing `pub fn validate_class1_laws`")

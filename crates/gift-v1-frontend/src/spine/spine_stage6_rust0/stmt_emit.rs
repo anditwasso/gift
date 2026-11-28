@@ -1,0 +1,369 @@
+//! @spec(SPEC-M4)
+//! Block, statement, branch body, and owned-return Rust-0 emission.
+// SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
+
+use super::analysis::{
+    is_var_used_in_block_scoped, is_var_used_in_slice_scoped, validate_ident,
+};
+use super::expr_emit::{emit_expr, emit_operand};
+use super::types::{infer_expr_decimal_scale, lower_type};
+use super::{LowerCtx, LowerState};
+use crate::{Block, Expr, Stmt};
+use std::fmt::Write as _;
+
+/// Exhaustively emits all statements and optional tail expression of a `Block`.
+pub(super) fn emit_block_contents(
+    block: &Block,
+    indent: usize,
+    discard_tail: bool,
+    expect_string_tail: bool,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    let saved_str_vars = state.local_string_vars.clone();
+    let saved_dec_scales = state.decimal_scales.clone();
+
+    for (idx, stmt) in block.stmts.iter().enumerate() {
+        let rest_stmts = &block.stmts[idx + 1..];
+        emit_indent(indent, out);
+        match stmt {
+            Stmt::Let {
+                name,
+                ty,
+                value,
+                span: _,
+            } => {
+                validate_ident(name, "local variable")?;
+                out.push_str("let ");
+                out.push_str(name);
+                let mut expects_owned_str = false;
+                if let Some(t) = ty {
+                    let lowered_ty = lower_type(t)?;
+                    expects_owned_str =
+                        lowered_ty == "String" || lowered_ty == "std::string::String";
+                    out.push_str(": ");
+                    out.push_str(&lowered_ty);
+                }
+                out.push_str(" = ");
+                let dec_comment = if let Expr::DecimalLit {
+                    raw,
+                    mantissa,
+                    scale,
+                } = value
+                {
+                    let _ = write!(out, "{mantissa}_i128");
+                    Some(format!(" // decimal {raw} (scale={scale})"))
+                } else {
+                    emit_owned_return_expr(value, indent, expects_owned_str, ctx, state, out)?;
+                    None
+                };
+                out.push(';');
+                if let Some(comment) = dec_comment {
+                    out.push_str(&comment);
+                }
+                out.push('\n');
+                if expects_owned_str {
+                    state.local_string_vars.insert(name.clone());
+                } else {
+                    state.local_string_vars.remove(name);
+                }
+                if let Some(scale) = infer_expr_decimal_scale(value, state) {
+                    state.decimal_scales.insert(name.clone(), scale);
+                } else {
+                    state.decimal_scales.remove(name);
+                }
+                if !name.starts_with('_')
+                    && !is_var_used_in_slice_scoped(name, rest_stmts, block.tail.as_deref())
+                {
+                    emit_indent(indent, out);
+                    let _ = writeln!(out, "let _ = &{name};");
+                }
+            }
+            Stmt::Var {
+                name,
+                ty,
+                value,
+                span: _,
+            } => {
+                validate_ident(name, "mutable variable")?;
+                out.push_str("let mut ");
+                out.push_str(name);
+                let mut expects_owned_str = false;
+                if let Some(t) = ty {
+                    let lowered_ty = lower_type(t)?;
+                    expects_owned_str =
+                        lowered_ty == "String" || lowered_ty == "std::string::String";
+                    out.push_str(": ");
+                    out.push_str(&lowered_ty);
+                }
+                out.push_str(" = ");
+                let dec_comment = if let Expr::DecimalLit {
+                    raw,
+                    mantissa,
+                    scale,
+                } = value
+                {
+                    let _ = write!(out, "{mantissa}_i128");
+                    Some(format!(" // decimal {raw} (scale={scale})"))
+                } else {
+                    emit_owned_return_expr(value, indent, expects_owned_str, ctx, state, out)?;
+                    None
+                };
+                out.push(';');
+                if let Some(comment) = dec_comment {
+                    out.push_str(&comment);
+                }
+                out.push('\n');
+                if expects_owned_str {
+                    state.local_string_vars.insert(name.clone());
+                } else {
+                    state.local_string_vars.remove(name);
+                }
+                if let Some(scale) = infer_expr_decimal_scale(value, state) {
+                    state.decimal_scales.insert(name.clone(), scale);
+                } else {
+                    state.decimal_scales.remove(name);
+                }
+                // Always witness a mutable borrow at zero runtime cost so `var` bindings
+                // that are never mutated, overwritten before first read, or unused never
+                // trigger `unused_mut`, `unused_assignments`, or `unused_variables`.
+                emit_indent(indent, out);
+                let _ = writeln!(out, "let _ = &mut {name};");
+            }
+            Stmt::Assign {
+                name,
+                value,
+                span: _,
+            } => {
+                validate_ident(name, "assignment target")?;
+                let expects_owned_str = state.local_string_vars.contains(name);
+                out.push_str(name);
+                out.push_str(" = ");
+                emit_owned_return_expr(value, indent, expects_owned_str, ctx, state, out)?;
+                out.push_str(";\n");
+                if let Some(scale) = infer_expr_decimal_scale(value, state) {
+                    state.decimal_scales.insert(name.clone(), scale);
+                }
+                if !is_var_used_in_slice_scoped(name, rest_stmts, block.tail.as_deref()) {
+                    emit_indent(indent, out);
+                    let _ = writeln!(out, "let _ = &{name};");
+                }
+            }
+            Stmt::For {
+                var,
+                start,
+                end,
+                body,
+                span: _,
+            } => {
+                validate_ident(var, "loop variable")?;
+                let loop_binding = if is_var_used_in_block_scoped(var, body) {
+                    var.as_str()
+                } else {
+                    "_"
+                };
+                out.push_str("for ");
+                out.push_str(loop_binding);
+                out.push_str(" in ");
+                emit_operand(start, indent, ctx, state, out)?;
+                out.push_str("..");
+                emit_operand(end, indent, ctx, state, out)?;
+                out.push_str(" {\n");
+                emit_block_contents(body, indent + 1, true, false, ctx, state, out)?;
+                emit_indent(indent, out);
+                out.push_str("}\n");
+            }
+            Stmt::Return { value, span: _ } => {
+                out.push_str("return ");
+                emit_owned_return_expr(value, indent, ctx.fn_returns_string, ctx, state, out)?;
+                out.push_str(";\n");
+            }
+            Stmt::Expr { expr, span: _ } => {
+                out.push_str("let _ = ");
+                emit_expr(expr, indent, ctx, state, out)?;
+                out.push_str(";\n");
+            }
+        }
+    }
+
+    if let Some(tail) = &block.tail {
+        emit_indent(indent, out);
+        if discard_tail {
+            out.push_str("let _ = ");
+            emit_expr(tail, indent, ctx, state, out)?;
+            out.push_str(";\n");
+        } else {
+            emit_owned_return_expr(tail, indent, expect_string_tail, ctx, state, out)?;
+            out.push('\n');
+        }
+    }
+
+    state.local_string_vars = saved_str_vars;
+    state.decimal_scales = saved_dec_scales;
+    Ok(())
+}
+
+/// Emits an expression in an owned value/return position, dereferencing borrowed
+/// `Copy` parameters (`*x`), converting borrowed `&str`/`&[T]` slices (`.to_string()` / `.to_vec()`),
+/// and cloning borrowed non-`Copy` parameters (`Clone::clone(x)`) so borrow-first `&T`
+/// signatures always satisfy Rust 2024 owned return and field types without E0507/E0308.
+pub(super) fn emit_owned_return_expr(
+    expr: &Expr,
+    indent: usize,
+    expect_string: bool,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    match expr {
+        Expr::StrLit(s) => {
+            if expect_string {
+                let _ = write!(out, "{s:?}.to_string()");
+            } else {
+                let _ = write!(out, "{s:?}");
+            }
+            Ok(())
+        }
+        Expr::Var(name) => {
+            validate_ident(name, "variable")?;
+            if ctx.design_param.as_deref() == Some(name.as_str()) {
+                out.push_str("payload");
+            } else if ctx.design_fields.contains(name) {
+                out.push_str("self.");
+                out.push_str(name);
+            } else if ctx.borrowed_copy_params.contains(name) {
+                out.push('*');
+                out.push_str(name);
+            } else if ctx.borrowed_str_params.contains(name) {
+                out.push_str(name);
+                if expect_string {
+                    out.push_str(".to_string()");
+                }
+            } else if ctx.borrowed_vec_params.contains(name) {
+                out.push_str(name);
+                out.push_str(".to_vec()");
+            } else if ctx.borrowed_non_str_params.contains(name) {
+                out.push_str("Clone::clone(");
+                out.push_str(name);
+                out.push(')');
+            } else {
+                out.push_str(name);
+            }
+            Ok(())
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            out.push_str("if ");
+            emit_expr(cond, indent, ctx, state, out)?;
+            out.push_str(" {\n");
+            emit_branch_body_owned(then_expr, indent + 1, expect_string, ctx, state, out)?;
+            emit_indent(indent, out);
+            out.push_str("} else {\n");
+            emit_branch_body_owned(else_expr, indent + 1, expect_string, ctx, state, out)?;
+            emit_indent(indent, out);
+            out.push('}');
+            Ok(())
+        }
+        Expr::Match { scrutinee, arms } => {
+            out.push_str("match ");
+            emit_expr(scrutinee, indent, ctx, state, out)?;
+            out.push_str(" {\n");
+            for arm in arms {
+                validate_ident(&arm.enum_name, "match enum")?;
+                validate_ident(&arm.variant, "match variant")?;
+                emit_indent(indent + 1, out);
+                out.push_str(&arm.enum_name);
+                out.push_str("::");
+                out.push_str(&arm.variant);
+                out.push_str(" => ");
+                emit_owned_return_expr(&arm.body, indent + 1, expect_string, ctx, state, out)?;
+                out.push_str(",\n");
+            }
+            emit_indent(indent, out);
+            out.push('}');
+            Ok(())
+        }
+        Expr::Block(b) => {
+            out.push_str("{\n");
+            emit_block_contents(b, indent + 1, false, expect_string, ctx, state, out)?;
+            emit_indent(indent, out);
+            out.push('}');
+            Ok(())
+        }
+        _ => emit_expr(expr, indent, ctx, state, out),
+    }
+}
+
+/// Emits a binary arithmetic operand, applying `gift_decimal_rescale` if its decimal scale
+/// is smaller than `target_scale`.
+pub(super) fn emit_scaled_operand(
+    expr: &Expr,
+    expr_scale: Option<u8>,
+    target_scale: Option<u8>,
+    as_receiver: bool,
+    indent: usize,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    if let (Some(from_s), Some(to_s)) = (expr_scale, target_scale)
+        && from_s < to_s
+    {
+        state.needs_decimal_rescale = true;
+        out.push_str("gift_decimal_rescale(");
+        emit_expr(expr, indent, ctx, state, out)?;
+        let _ = write!(out, ", {from_s}_u8, {to_s}_u8)");
+        return Ok(());
+    }
+    if as_receiver {
+        emit_operand(expr, indent, ctx, state, out)
+    } else {
+        emit_expr(expr, indent, ctx, state, out)
+    }
+}
+
+pub(super) fn emit_branch_body(
+    expr: &Expr,
+    indent: usize,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    if let Expr::Block(block) = expr {
+        emit_block_contents(block, indent, false, false, ctx, state, out)
+    } else {
+        emit_indent(indent, out);
+        emit_expr(expr, indent, ctx, state, out)?;
+        out.push('\n');
+        Ok(())
+    }
+}
+
+fn emit_branch_body_owned(
+    expr: &Expr,
+    indent: usize,
+    expect_string: bool,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    if let Expr::Block(block) = expr {
+        emit_block_contents(block, indent, false, expect_string, ctx, state, out)
+    } else {
+        emit_indent(indent, out);
+        emit_owned_return_expr(expr, indent, expect_string, ctx, state, out)?;
+        out.push('\n');
+        Ok(())
+    }
+}
+
+pub(super) fn emit_indent(level: usize, out: &mut String) {
+    for _ in 0..level {
+        out.push_str("    ");
+    }
+}

@@ -1,5 +1,8 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
+
+import Gift.Core.Gift57_PerceusAndZoneCSoundness
+
 /-
   Gift20_ZoneCFfiPanicFirewall.lean
   =============================================================================
@@ -37,10 +40,12 @@ inductive GiftOutcome (α : Type u) (ε : Type v) where
   deriving Repr, DecidableEq
 
 /-- Mandatory taint wrapper for every value crossing from Zone C into Gift.
-    Prevents direct use as a verified value without passing a boundary gate. -/
-structure Untrusted (α : Type u) where
-  raw : α
-  deriving Repr, DecidableEq
+    Prevents direct use as a verified value without passing a boundary gate
+    (canonical: `Gift57.Untrusted`). -/
+abbrev Untrusted (α : Type u) := Gift57.Untrusted α
+
+/-- Constructor alias for `Untrusted` preserving `Untrusted.mk` call sites. -/
+abbrev Untrusted.mk {α : Type u} (raw : α) : Untrusted α := Gift57.Untrusted.mk raw
 
 /-- Boundary-validated wrapper produced only by passing an explicit predicate gate. -/
 structure Verified (α : Type u) where

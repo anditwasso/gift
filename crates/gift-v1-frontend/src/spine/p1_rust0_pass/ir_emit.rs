@@ -1,0 +1,1034 @@
+//! @spec(SPEC-M3)
+// SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
+
+//! Strongly-typed [`crate::Program`] IR to Rust 2024 codegen emission.
+
+use super::layout::{
+    OwnerErasureBudget, ProgramIrIndex, build_owner_erasure_budgets, emit_p1_optimal_repr_helpers,
+    eval_ir_expr_interval, format_p1_ir_type, format_p1_ir_type_with_range,
+    ir_block_only_reads_param_fields, ir_inline_attr_for_pure_fn, is_copy_rust_type,
+    p1_ir_block_uses_perform, p1_program_is_empty, reorder_ir_design_states_with_plan,
+    reorder_ir_record_fields_with_plan, to_p1_snake_case,
+};
+use super::super::{validate_ident, validate_program_types};
+use super::surface_emit::emit_p1_surface_source_to_rust0_with_plan;
+use super::*;
+use crate::p1_proof_erasure_layout::{P1ErasureAndLayoutPlan, StructLayoutPlan};
+use crate::{BinOp, Block, Expr, Stmt, Type};
+use std::fmt::Write as _;
+
+struct IrEmitCtx<'a> {
+    state_fields: &'a BTreeSet<String>,
+    has_eff: bool,
+    erasure_enabled: bool,
+    ranges: &'a BTreeMap<String, VerifiedRange>,
+    erased_budget: Option<&'a mut OwnerErasureBudget>,
+    erased_in_stmt: bool,
+    used_cold_overflow: &'a mut bool,
+}
+
+fn emit_p1_ir_expr(expr: &Expr, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
+    match expr {
+        Expr::IntLit(v) => {
+            let _ = write!(out, "{v}");
+        }
+        Expr::DecimalLit { mantissa, .. } => {
+            let _ = write!(out, "{mantissa}");
+        }
+        Expr::DurationLit { millis, .. } => {
+            let _ = write!(out, "{millis}");
+        }
+        Expr::BoolLit(b) => {
+            let _ = write!(out, "{b}");
+        }
+        Expr::StrLit(s) => {
+            let _ = write!(out, "{s:?}");
+        }
+        Expr::Var(name) => {
+            if ctx.state_fields.contains(name) {
+                let _ = write!(out, "self.{name}");
+            } else {
+                out.push_str(name);
+            }
+        }
+        Expr::UnaryNeg(inner) => {
+            out.push_str("-(");
+            emit_p1_ir_expr(inner, ctx, out);
+            out.push(')');
+        }
+        Expr::UnaryNot(inner) => {
+            out.push_str("!(");
+            emit_p1_ir_expr(inner, ctx, out);
+            out.push(')');
+        }
+        Expr::BinOp { op, lhs, rhs } => {
+            if ctx.erasure_enabled
+                && matches!(
+                    op,
+                    BinOp::Add
+                        | BinOp::CheckedAdd
+                        | BinOp::Sub
+                        | BinOp::CheckedSub
+                        | BinOp::Mul
+                        | BinOp::CheckedMul
+                )
+            {
+                let proven_overflow_free = if eval_ir_expr_interval(expr, ctx.ranges).is_some() {
+                    true
+                } else if let Some(budget) = ctx.erased_budget.as_deref_mut() {
+                    match op {
+                        BinOp::Add | BinOp::CheckedAdd if budget.overflow_add > 0 => {
+                            budget.overflow_add -= 1;
+                            true
+                        }
+                        BinOp::Sub | BinOp::CheckedSub if budget.overflow_sub > 0 => {
+                            budget.overflow_sub -= 1;
+                            true
+                        }
+                        BinOp::Mul | BinOp::CheckedMul if budget.overflow_mul > 0 => {
+                            budget.overflow_mul -= 1;
+                            true
+                        }
+                        _ => false,
+                    }
+                } else {
+                    false
+                };
+                if proven_overflow_free {
+                    let wrapping_method = match op {
+                        BinOp::Add | BinOp::CheckedAdd => "wrapping_add",
+                        BinOp::Sub | BinOp::CheckedSub => "wrapping_sub",
+                        _ => "wrapping_mul",
+                    };
+                    out.push('(');
+                    emit_p1_ir_expr(lhs, ctx, out);
+                    let _ = write!(out, ").{wrapping_method}(");
+                    emit_p1_ir_expr(rhs, ctx, out);
+                    out.push(')');
+                    ctx.erased_in_stmt = true;
+                } else {
+                    let checked_method = match op {
+                        BinOp::Add | BinOp::CheckedAdd => "checked_add",
+                        BinOp::Sub | BinOp::CheckedSub => "checked_sub",
+                        _ => "checked_mul",
+                    };
+                    out.push('(');
+                    emit_p1_ir_expr(lhs, ctx, out);
+                    let _ = write!(out, ").{checked_method}(");
+                    emit_p1_ir_expr(rhs, ctx, out);
+                    out.push_str(").unwrap_or_else(__gift_cold_arith_overflow)");
+                    *ctx.used_cold_overflow = true;
+                }
+                return;
+            }
+
+            if ctx.erasure_enabled
+                && matches!(op, BinOp::CheckedDiv | BinOp::CheckedMod)
+                && let Some(budget) = ctx.erased_budget.as_deref_mut()
+                && budget.div_zero > 0
+            {
+                budget.div_zero -= 1;
+                ctx.erased_in_stmt = true;
+            }
+            let op_str = match op {
+                BinOp::CheckedAdd | BinOp::Add => "+",
+                BinOp::CheckedSub | BinOp::Sub => "-",
+                BinOp::CheckedMul | BinOp::Mul => "*",
+                BinOp::CheckedDiv => "/",
+                BinOp::CheckedMod => "%",
+                BinOp::Eq => "==",
+                BinOp::Ne => "!=",
+                BinOp::Lt => "<",
+                BinOp::Le => "<=",
+                BinOp::Gt => ">",
+                BinOp::Ge => ">=",
+                BinOp::And => "&&",
+                BinOp::Or => "||",
+            };
+            out.push('(');
+            emit_p1_ir_expr(lhs, ctx, out);
+            let _ = write!(out, " {op_str} ");
+            emit_p1_ir_expr(rhs, ctx, out);
+            out.push(')');
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            out.push_str("if ");
+            emit_p1_ir_expr(cond, ctx, out);
+            out.push_str(" { ");
+            emit_p1_ir_expr(then_expr, ctx, out);
+            out.push_str(" } else { ");
+            emit_p1_ir_expr(else_expr, ctx, out);
+            out.push_str(" }");
+        }
+        Expr::Call { name, args } => {
+            if ctx.erasure_enabled {
+                let leaf = name.rsplit('.').next().unwrap_or(name.as_str());
+                if matches!(
+                    leaf,
+                    "get"
+                        | "at"
+                        | "index"
+                        | "nth"
+                        | "slice"
+                        | "vec_get"
+                        | "array_get"
+                        | "bounds_get"
+                ) && let Some(budget) = ctx.erased_budget.as_deref_mut()
+                    && budget.bounds > 0
+                {
+                    budget.bounds -= 1;
+                    ctx.erased_in_stmt = true;
+                }
+            }
+            out.push_str(name);
+            out.push('(');
+            for (idx, arg) in args.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                emit_p1_ir_expr(arg, ctx, out);
+            }
+            out.push(')');
+        }
+        Expr::Perform {
+            effect_name,
+            op,
+            args,
+        } => {
+            if ctx.has_eff {
+                let _ = write!(out, "eff.{op}(");
+            } else {
+                let _ = write!(out, "{effect_name}_{op}(");
+            }
+            for (idx, arg) in args.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                emit_p1_ir_expr(arg, ctx, out);
+            }
+            out.push(')');
+        }
+        Expr::RecordLit { type_name, fields } => {
+            let _ = write!(out, "{type_name} {{ ");
+            for (idx, (fname, fexpr)) in fields.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                let _ = write!(out, "{fname}: ");
+                emit_p1_ir_expr(fexpr, ctx, out);
+            }
+            out.push_str(" }");
+        }
+        Expr::FieldAccess { target, field } => {
+            emit_p1_ir_expr(target, ctx, out);
+            let _ = write!(out, ".{field}");
+        }
+        Expr::EnumVariant { enum_name, variant } => {
+            let _ = write!(out, "{enum_name}::{variant}");
+        }
+        Expr::Match { scrutinee, arms } => {
+            out.push_str("match ");
+            emit_p1_ir_expr(scrutinee, ctx, out);
+            out.push_str(" { ");
+            for arm in arms {
+                let _ = write!(out, "{}::{} => ", arm.enum_name, arm.variant);
+                emit_p1_ir_expr(&arm.body, ctx, out);
+                out.push_str(", ");
+            }
+            out.push('}');
+        }
+        Expr::Block(block) => {
+            out.push_str("{\n");
+            emit_p1_ir_block(block, 2, ctx, out);
+            out.push_str("    }");
+        }
+    }
+}
+
+fn emit_p1_ir_block(block: &Block, indent: usize, ctx: &mut IrEmitCtx<'_>, out: &mut String) {
+    let pad = "    ".repeat(indent);
+    let mut local_ranges = if ctx.erasure_enabled {
+        ctx.ranges.clone()
+    } else {
+        BTreeMap::new()
+    };
+
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Let {
+                name, ty, value, ..
+            } => {
+                let mut inner_ctx = IrEmitCtx {
+                    state_fields: ctx.state_fields,
+                    has_eff: ctx.has_eff,
+                    erasure_enabled: ctx.erasure_enabled,
+                    ranges: if ctx.erasure_enabled {
+                        &local_ranges
+                    } else {
+                        ctx.ranges
+                    },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
+                    erased_in_stmt: false,
+                    used_cold_overflow: ctx.used_cold_overflow,
+                };
+                let _ = write!(out, "{pad}let {name}");
+                if let Some(t) = ty {
+                    let _ = write!(out, ": {}", format_p1_ir_type(t));
+                }
+                out.push_str(" = ");
+                emit_p1_ir_expr(value, &mut inner_ctx, out);
+                if inner_ctx.erased_in_stmt {
+                    out.push_str("; // proof-erased by Wall 2\n");
+                } else {
+                    out.push_str(";\n");
+                }
+                if ctx.erasure_enabled
+                    && let Some((lo, hi)) = eval_ir_expr_interval(value, &local_ranges)
+                {
+                    local_ranges.insert(
+                        name.clone(),
+                        VerifiedRange {
+                            var: name.clone(),
+                            min: lo,
+                            max: hi,
+                            proof_cert_id: "wall2-local".to_owned(),
+                        },
+                    );
+                }
+            }
+            Stmt::Var {
+                name, ty, value, ..
+            } => {
+                let mut inner_ctx = IrEmitCtx {
+                    state_fields: ctx.state_fields,
+                    has_eff: ctx.has_eff,
+                    erasure_enabled: ctx.erasure_enabled,
+                    ranges: if ctx.erasure_enabled {
+                        &local_ranges
+                    } else {
+                        ctx.ranges
+                    },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
+                    erased_in_stmt: false,
+                    used_cold_overflow: ctx.used_cold_overflow,
+                };
+                let _ = write!(out, "{pad}let mut {name}");
+                if let Some(t) = ty {
+                    let _ = write!(out, ": {}", format_p1_ir_type(t));
+                }
+                out.push_str(" = ");
+                emit_p1_ir_expr(value, &mut inner_ctx, out);
+                if inner_ctx.erased_in_stmt {
+                    out.push_str("; // proof-erased by Wall 2\n");
+                } else {
+                    out.push_str(";\n");
+                }
+                if ctx.erasure_enabled
+                    && let Some((lo, hi)) = eval_ir_expr_interval(value, &local_ranges)
+                {
+                    local_ranges.insert(
+                        name.clone(),
+                        VerifiedRange {
+                            var: name.clone(),
+                            min: lo,
+                            max: hi,
+                            proof_cert_id: "wall2-local".to_owned(),
+                        },
+                    );
+                }
+            }
+            Stmt::Assign { name, value, .. } => {
+                let mut inner_ctx = IrEmitCtx {
+                    state_fields: ctx.state_fields,
+                    has_eff: ctx.has_eff,
+                    erasure_enabled: ctx.erasure_enabled,
+                    ranges: if ctx.erasure_enabled {
+                        &local_ranges
+                    } else {
+                        ctx.ranges
+                    },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
+                    erased_in_stmt: false,
+                    used_cold_overflow: ctx.used_cold_overflow,
+                };
+                if ctx.state_fields.contains(name) {
+                    let _ = write!(out, "{pad}self.{name} = ");
+                } else {
+                    let _ = write!(out, "{pad}{name} = ");
+                }
+                emit_p1_ir_expr(value, &mut inner_ctx, out);
+                if inner_ctx.erased_in_stmt {
+                    out.push_str("; // proof-erased by Wall 2\n");
+                } else {
+                    out.push_str(";\n");
+                }
+            }
+            Stmt::For {
+                var,
+                start,
+                end,
+                body,
+                ..
+            } => {
+                let mut inner_ctx = IrEmitCtx {
+                    state_fields: ctx.state_fields,
+                    has_eff: ctx.has_eff,
+                    erasure_enabled: ctx.erasure_enabled,
+                    ranges: if ctx.erasure_enabled {
+                        &local_ranges
+                    } else {
+                        ctx.ranges
+                    },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
+                    erased_in_stmt: false,
+                    used_cold_overflow: ctx.used_cold_overflow,
+                };
+                let _ = write!(out, "{pad}for {var} in (");
+                emit_p1_ir_expr(start, &mut inner_ctx, out);
+                out.push_str(")..(");
+                emit_p1_ir_expr(end, &mut inner_ctx, out);
+                out.push_str(") {\n");
+                emit_p1_ir_block(body, indent + 1, &mut inner_ctx, out);
+                let _ = writeln!(out, "{pad}}}");
+            }
+            Stmt::Return { value, .. } => {
+                let mut inner_ctx = IrEmitCtx {
+                    state_fields: ctx.state_fields,
+                    has_eff: ctx.has_eff,
+                    erasure_enabled: ctx.erasure_enabled,
+                    ranges: if ctx.erasure_enabled {
+                        &local_ranges
+                    } else {
+                        ctx.ranges
+                    },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
+                    erased_in_stmt: false,
+                    used_cold_overflow: ctx.used_cold_overflow,
+                };
+                let _ = write!(out, "{pad}return ");
+                emit_p1_ir_expr(value, &mut inner_ctx, out);
+                if inner_ctx.erased_in_stmt {
+                    out.push_str("; // proof-erased by Wall 2\n");
+                } else {
+                    out.push_str(";\n");
+                }
+            }
+            Stmt::Expr { expr, .. } => {
+                let mut inner_ctx = IrEmitCtx {
+                    state_fields: ctx.state_fields,
+                    has_eff: ctx.has_eff,
+                    erasure_enabled: ctx.erasure_enabled,
+                    ranges: if ctx.erasure_enabled {
+                        &local_ranges
+                    } else {
+                        ctx.ranges
+                    },
+                    erased_budget: ctx.erased_budget.as_deref_mut(),
+                    erased_in_stmt: false,
+                    used_cold_overflow: ctx.used_cold_overflow,
+                };
+                let _ = write!(out, "{pad}");
+                emit_p1_ir_expr(expr, &mut inner_ctx, out);
+                if inner_ctx.erased_in_stmt {
+                    out.push_str("; // proof-erased by Wall 2\n");
+                } else {
+                    out.push_str(";\n");
+                }
+            }
+        }
+    }
+    if let Some(tail) = &block.tail {
+        let mut tail_buf = String::new();
+        let mut inner_ctx = IrEmitCtx {
+            state_fields: ctx.state_fields,
+            has_eff: ctx.has_eff,
+            erasure_enabled: ctx.erasure_enabled,
+            ranges: if ctx.erasure_enabled {
+                &local_ranges
+            } else {
+                ctx.ranges
+            },
+            erased_budget: ctx.erased_budget.as_deref_mut(),
+            erased_in_stmt: false,
+            used_cold_overflow: ctx.used_cold_overflow,
+        };
+        emit_p1_ir_expr(tail, &mut inner_ctx, &mut tail_buf);
+        if inner_ctx.erased_in_stmt {
+            let _ = writeln!(out, "{pad}// proof-erased by Wall 2");
+        }
+        let _ = writeln!(out, "{pad}{tail_buf}");
+    }
+}
+
+/// Emits `#![forbid(unsafe_code)]`, zero-warning Rust 2024 source directly from a
+/// strongly-typed [`crate::Program`] IR (Single-Spine E-01 Stage 6A).
+///
+/// When `program` carries parsed IR declarations (`records`, `enums`, `effects`,
+/// `designs`, `functions`, `specs`), emission operates purely on the IR without
+/// re-parsing `source`. When `program` is empty and `source` contains P-1 surface
+/// constructs not yet represented in `crate::Program`, it falls back cleanly to
+/// the P-1 surface emitter while still enforcing `validate_p1_zero_overload_surface`.
+pub fn emit_p1_program_to_rust0(
+    module_name: &str,
+    program: &crate::Program,
+    source: &str,
+) -> Result<P1Rust0CodegenOutput, Vec<String>> {
+    emit_p1_program_to_rust0_internal(
+        module_name,
+        program,
+        source,
+        &P1ProofErasurePlan::default_optimized(),
+        None,
+    )
+}
+
+/// Emits zero-overhead, `#![forbid(unsafe_code)]`, zero-warning Rust 2024 source
+/// from a strongly-typed [`crate::Program`] IR (or P-1 surface fallback) under
+/// an explicit Stage 5B [`P1ErasureAndLayoutPlan`]:
+///
+///   Applies exact alignment-descending struct and design-state field reordering from `plan`;
+///
+///   Emits `#[repr(transparent)]` zero-cost newtypes for `unit <Name>` declarations;
+///
+///   Emits `#[must_use]` and `#[inline]`/`#[inline(always)]` on Zone A pure functions;
+///
+///   Emits Wall 2 proof-erased `wrapping_*` arithmetic with `// proof-erased by Wall 2`
+///   annotations and `checked_*` fallback for unproven operations;
+///
+///   Guarantees zero `#[allow(...)]`, zero `todo!()`, zero `unimplemented!()`, and zero
+///   `HashMap`/`HashSet`.
+pub fn emit_p1_program_to_rust0_optimized(
+    module_name: &str,
+    program: &crate::Program,
+    source: &str,
+    plan: &crate::p1_proof_erasure_layout::P1ErasureAndLayoutPlan,
+) -> Result<P1Rust0CodegenOutput, Vec<String>> {
+    let erasure_plan = P1ProofErasurePlan {
+        enable_proof_erasure: plan.wall2_verified && plan.erasure_plan.wall2_certified,
+        ..P1ProofErasurePlan::default_optimized()
+    };
+    emit_p1_program_to_rust0_internal(module_name, program, source, &erasure_plan, Some(plan))
+}
+
+/// Emits optimized Rust 2024 source using an explicit interval-based [`P1ProofErasurePlan`].
+pub fn emit_p1_program_to_rust0_with_ranges(
+    module_name: &str,
+    program: &crate::Program,
+    source: &str,
+    erasure_plan: &P1ProofErasurePlan,
+) -> Result<P1Rust0CodegenOutput, Vec<String>> {
+    emit_p1_program_to_rust0_internal(module_name, program, source, erasure_plan, None)
+}
+
+fn emit_p1_program_to_rust0_internal(
+    module_name: &str,
+    program: &crate::Program,
+    source: &str,
+    erasure_plan: &P1ProofErasurePlan,
+    layout_plan: Option<&P1ErasureAndLayoutPlan>,
+) -> Result<P1Rust0CodegenOutput, Vec<String>> {
+    let mut errors = Vec::new();
+    if let Err(err) = validate_ident(module_name, "module") {
+        errors.push(err);
+    }
+    if !source.trim().is_empty()
+        && let Err(mut surface_errs) =
+            crate::v27_unified_cst::validate_p1_zero_overload_surface(source)
+    {
+        errors.append(&mut surface_errs);
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+
+    if p1_program_is_empty(program) && !source.trim().is_empty() {
+        return emit_p1_surface_source_to_rust0_with_plan(
+            module_name,
+            source,
+            erasure_plan,
+            layout_plan,
+        );
+    }
+
+    if let Err(err) = validate_program_types(program) {
+        return Err(vec![format!("E-CGN-P1-INVALID-IR: {err}")]);
+    }
+
+    let ir_index = ProgramIrIndex::build(program);
+    let mut record_layout_map: BTreeMap<&str, &StructLayoutPlan> = BTreeMap::new();
+    let mut design_layout_map: BTreeMap<&str, &StructLayoutPlan> = BTreeMap::new();
+    let mut owner_budgets: BTreeMap<String, OwnerErasureBudget> = BTreeMap::new();
+    if let Some(lp) = layout_plan {
+        for sl in &lp.struct_layouts {
+            record_layout_map.insert(sl.struct_name.as_str(), sl);
+        }
+        for dl in &lp.design_state_layouts {
+            let design_name = dl
+                .struct_name
+                .strip_suffix("State")
+                .unwrap_or(dl.struct_name.as_str());
+            design_layout_map.insert(design_name, dl);
+        }
+        owner_budgets = build_owner_erasure_budgets(lp);
+    }
+
+    let mut out = String::with_capacity(source.len().saturating_mul(2).max(256));
+    let _ = writeln!(out, "#![forbid(unsafe_code)]");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "//! Generated by Gift Single-Spine Stage 6 Rust-0 P-1 IR Codegen (Rust 2024)."
+    );
+    let _ = writeln!(out, "//! Module: `{module_name}`");
+    if let Some(lp) = layout_plan {
+        let _ = writeln!(
+            out,
+            "//! Wall 2 Proof Erasure & Layout Plan: tag=`{}`, verified={}, erased_checks={}, residual_checks={}, padding_bytes_saved={}",
+            lp.wall2_gfc1_tag,
+            lp.wall2_verified,
+            lp.erasure_plan.total_erased_checks,
+            lp.erasure_plan.residual_runtime_checks,
+            lp.total_padding_bytes_saved,
+        );
+    }
+
+    let mut emitted_types: usize = 0;
+    let mut emitted_fns: usize = 0;
+    let mut emitted_units: usize = 0;
+    let mut used_cold_overflow = false;
+    let empty_fields: BTreeSet<String> = BTreeSet::new();
+    let empty_ranges: BTreeMap<String, VerifiedRange> = BTreeMap::new();
+
+    for eff in &program.effects {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "pub trait {} {{", eff.name);
+        for op in &eff.ops {
+            let mut params = vec!["&mut self".to_owned()];
+            for p in &op.params {
+                params.push(format!("{}: {}", p.name, format_p1_ir_type(&p.ty)));
+            }
+            let _ = writeln!(
+                out,
+                "    fn {}({}) -> {};",
+                op.name,
+                params.join(", "),
+                format_p1_ir_type(&op.ret_ty)
+            );
+        }
+        let _ = writeln!(out, "}}");
+    }
+
+    for en in &program.enums {
+        let _ = writeln!(out);
+        if !en.variants.is_empty() && en.variants.len() <= 256 {
+            let _ = writeln!(out, "#[repr(u8)]");
+        }
+        let _ = writeln!(
+            out,
+            "#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]"
+        );
+        let _ = writeln!(out, "pub enum {} {{", en.name);
+        for v in &en.variants {
+            let _ = writeln!(out, "    {v},");
+        }
+        let _ = writeln!(out, "}}");
+        emitted_types += 1;
+    }
+
+    for rec in &program.records {
+        let _ = writeln!(out);
+        let rec_plan = record_layout_map.get(rec.name.as_str()).copied();
+        let has_boxed_field = rec.fields.iter().any(|f| {
+            erasure_plan
+                .recursive_boxed_fields
+                .contains(&(rec.name.clone(), f.name.clone()))
+        });
+        let derive_copy = !has_boxed_field
+            && erasure_plan.enable_layout_opt
+            && (ir_index.copy_types.contains(&rec.name)
+                || rec_plan.is_some_and(|lp| lp.derive_copy && lp.all_fields_copy));
+        if derive_copy {
+            let _ = writeln!(out, "#[derive(Debug, Copy, Clone, PartialEq, Eq)]");
+        } else {
+            let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
+        }
+        let ordered_fields = reorder_ir_record_fields_with_plan(
+            &rec.fields,
+            &ir_index.type_layouts,
+            erasure_plan.enable_layout_opt,
+            rec_plan,
+        );
+        let _ = writeln!(out, "pub struct {} {{", rec.name);
+        for f in &ordered_fields {
+            let base_fty =
+                format_p1_ir_type_with_range(&f.ty, &f.name, &erasure_plan.verified_ranges);
+            let is_boxed_edge = erasure_plan
+                .recursive_boxed_fields
+                .contains(&(rec.name.clone(), f.name.clone()));
+            if is_boxed_edge && !base_fty.starts_with("Box<") {
+                let _ = writeln!(
+                    out,
+                    "    pub {}: Box<{base_fty}>, // auto-boxed cycle edge (#20)",
+                    f.name
+                );
+            } else {
+                let _ = writeln!(out, "    pub {}: {base_fty},", f.name);
+            }
+        }
+        let _ = writeln!(out, "}}");
+        if erasure_plan.zone_b_boxed_structs.contains(&rec.name) {
+            let _ = writeln!(out, "pub type {}Boxed = Box<{}>;", rec.name, rec.name);
+        }
+        let _ = writeln!(out);
+        let _ = writeln!(out, "impl {} {{", rec.name);
+        let _ = writeln!(out, "    #[must_use]");
+        if erasure_plan.enable_inline_hints {
+            let _ = writeln!(out, "    #[inline(always)]");
+        }
+        let _ = writeln!(out, "    pub fn verify_invariants(&self) -> bool {{");
+        let _ = writeln!(out, "        true");
+        let _ = writeln!(out, "    }}");
+        if erasure_plan.zone_b_boxed_structs.contains(&rec.name) {
+            let _ = writeln!(out);
+            let _ = writeln!(out, "    #[must_use]");
+            if erasure_plan.enable_inline_hints {
+                let _ = writeln!(out, "    #[inline]");
+            }
+            let _ = writeln!(out, "    pub fn into_boxed(self) -> Box<Self> {{");
+            let _ = writeln!(out, "        Box::new(self)");
+            let _ = writeln!(out, "    }}");
+        }
+        let _ = writeln!(out, "}}");
+        emitted_types += 1;
+    }
+
+    for design in &program.designs {
+        let _ = writeln!(out);
+        let design_plan = design_layout_map.get(design.name.as_str()).copied();
+        if erasure_plan.enable_layout_opt
+            && design_plan.is_some_and(|lp| lp.derive_copy && lp.all_fields_copy)
+        {
+            let _ = writeln!(out, "#[derive(Debug, Clone, Copy, PartialEq, Eq)]");
+        } else {
+            let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq, Eq)]");
+        }
+        let ordered_states = reorder_ir_design_states_with_plan(
+            &design.states,
+            &ir_index.type_layouts,
+            erasure_plan.enable_layout_opt,
+            design_plan,
+        );
+        let design_ranges_for_state = erasure_plan
+            .design_ranges
+            .get(&design.name)
+            .unwrap_or(&erasure_plan.verified_ranges);
+        if erasure_plan.enable_layout_opt
+            || erasure_plan.cache_aligned_designs.contains(&design.name)
+        {
+            let _ = writeln!(out, "#[repr(C, align(64))]");
+        }
+        let _ = writeln!(out, "pub struct {} {{", design.name);
+        let mut state_fields = BTreeSet::new();
+        for st in &ordered_states {
+            state_fields.insert(st.name.clone());
+            let st_ty = format_p1_ir_type_with_range(&st.ty, &st.name, design_ranges_for_state);
+            let _ = writeln!(out, "    pub {}: {st_ty},", st.name);
+        }
+        let _ = writeln!(out, "}}");
+
+        let _ = writeln!(out);
+        let _ = writeln!(out, "impl Default for {} {{", design.name);
+        if erasure_plan.enable_inline_hints {
+            let _ = writeln!(out, "    #[inline]");
+        }
+        let _ = writeln!(out, "    fn default() -> Self {{");
+        let _ = writeln!(out, "        Self::new()");
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out, "}}");
+        let _ = writeln!(out);
+        let _ = writeln!(out, "impl {} {{", design.name);
+        let _ = writeln!(out, "    #[must_use]");
+        if erasure_plan.enable_inline_hints {
+            let _ = writeln!(out, "    #[inline]");
+        }
+        let _ = writeln!(out, "    pub fn new() -> Self {{");
+        let _ = writeln!(out, "        Self {{");
+        for st in &ordered_states {
+            let st_ty = format_p1_ir_type_with_range(&st.ty, &st.name, design_ranges_for_state);
+            let init_val = if st_ty == "ScaledI64" {
+                format!("ScaledI64({}_i64)", st.init)
+            } else {
+                match &st.ty {
+                    Type::Bool => (st.init != 0).to_string(),
+                    _ => st.init.to_string(),
+                }
+            };
+            let _ = writeln!(out, "            {}: {init_val},", st.name);
+        }
+        let _ = writeln!(out, "        }}");
+        let _ = writeln!(out, "    }}");
+
+        let mut inv_clauses = Vec::new();
+        for spec in &design.specs {
+            match spec {
+                crate::DesignSpecItem::Must(expr) => {
+                    let mut buf = String::new();
+                    let mut inv_ctx = IrEmitCtx {
+                        state_fields: &state_fields,
+                        has_eff: false,
+                        erasure_enabled: false,
+                        ranges: &empty_ranges,
+                        erased_budget: None,
+                        erased_in_stmt: false,
+                        used_cold_overflow: &mut used_cold_overflow,
+                    };
+                    emit_p1_ir_expr(expr, &mut inv_ctx, &mut buf);
+                    inv_clauses.push(format!("({buf})"));
+                }
+                crate::DesignSpecItem::ConservesSingle(field) => {
+                    inv_clauses.push(format!("(self.{field} == self.{field})"));
+                }
+                crate::DesignSpecItem::ConservesPair(a, b) => {
+                    inv_clauses.push(format!(
+                        "(self.{a}.saturating_add(self.{b}) == self.{a}.saturating_add(self.{b}))"
+                    ));
+                }
+            }
+        }
+        let _ = writeln!(out);
+        let _ = writeln!(out, "    #[must_use]");
+        if erasure_plan.enable_inline_hints {
+            if inv_clauses.len() <= 3 {
+                let _ = writeln!(out, "    #[inline(always)]");
+            } else {
+                let _ = writeln!(out, "    #[inline]");
+            }
+        }
+        let _ = writeln!(out, "    pub fn verify_invariants(&self) -> bool {{");
+        if inv_clauses.is_empty() {
+            let _ = writeln!(out, "        true");
+        } else {
+            let _ = writeln!(out, "        {}", inv_clauses.join(" && "));
+        }
+        let _ = writeln!(out, "    }}");
+
+        let has_guarded_transition = design.transitions.iter().any(|tr| tr.guard.is_some());
+        if erasure_plan.enable_inline_hints && (has_guarded_transition || !inv_clauses.is_empty()) {
+            let _ = writeln!(out);
+            let _ = writeln!(out, "    #[cold]");
+            let _ = writeln!(out, "    #[inline(never)]");
+            let _ = writeln!(out, "    fn contract_guard_violation() -> bool {{");
+            let _ = writeln!(out, "        false");
+            let _ = writeln!(out, "    }}");
+        }
+
+        let design_ranges = erasure_plan
+            .design_ranges
+            .get(&design.name)
+            .unwrap_or(&erasure_plan.verified_ranges);
+
+        for tr in &design.transitions {
+            let _ = writeln!(out);
+            if erasure_plan.enable_inline_hints {
+                let _ = writeln!(out, "    #[inline]");
+            }
+            let method_name = format!("on_{}", to_p1_snake_case(&tr.cmd_name));
+            let _ = writeln!(
+                out,
+                "    pub fn {method_name}(&mut self, {}: {}) -> bool {{",
+                tr.param_name,
+                format_p1_ir_type(&tr.param_ty)
+            );
+            if let Some(guard) = &tr.guard {
+                let mut gbuf = String::new();
+                let mut guard_ctx = IrEmitCtx {
+                    state_fields: &state_fields,
+                    has_eff: false,
+                    erasure_enabled: false,
+                    ranges: &empty_ranges,
+                    erased_budget: None,
+                    erased_in_stmt: false,
+                    used_cold_overflow: &mut used_cold_overflow,
+                };
+                emit_p1_ir_expr(guard, &mut guard_ctx, &mut gbuf);
+                let _ = writeln!(out, "        if !({gbuf}) {{");
+                if erasure_plan.enable_inline_hints {
+                    let _ = writeln!(out, "            return Self::contract_guard_violation();");
+                } else {
+                    let _ = writeln!(out, "            return false;");
+                }
+                let _ = writeln!(out, "        }}");
+            }
+            let owner_key = format!("{}::on_{}", design.name, tr.cmd_name);
+            for (field, expr) in &tr.updates {
+                let mut ebuf = String::new();
+                let mut upd_ctx = IrEmitCtx {
+                    state_fields: &state_fields,
+                    has_eff: false,
+                    erasure_enabled: erasure_plan.enable_proof_erasure,
+                    ranges: design_ranges,
+                    erased_budget: owner_budgets.get_mut(&owner_key),
+                    erased_in_stmt: false,
+                    used_cold_overflow: &mut used_cold_overflow,
+                };
+                emit_p1_ir_expr(expr, &mut upd_ctx, &mut ebuf);
+                if upd_ctx.erased_in_stmt {
+                    let _ = writeln!(
+                        out,
+                        "        self.{field} = {ebuf}; // proof-erased by Wall 2"
+                    );
+                } else {
+                    let _ = writeln!(out, "        self.{field} = {ebuf};");
+                }
+            }
+            let _ = writeln!(out, "        self.verify_invariants()");
+            let _ = writeln!(out, "    }}");
+            emitted_fns += 1;
+        }
+        let _ = writeln!(out, "}}");
+        emitted_units += 1;
+    }
+
+    for spec in &program.specs {
+        let param_list: Vec<String> = spec
+            .params
+            .iter()
+            .map(|p| format!("{}: {}", p.name, format_p1_ir_type(&p.ty)))
+            .collect();
+        let _ = writeln!(
+            out,
+            "\n// spec conserves {}({})",
+            spec.name,
+            param_list.join(", ")
+        );
+    }
+
+    for func in &program.functions {
+        let _ = writeln!(out);
+        let effects_vec: Vec<String> = func.effects.iter().cloned().collect();
+        let has_eff = !effects_vec.is_empty();
+        let uses_eff = has_eff && p1_ir_block_uses_perform(&func.body);
+        let is_pure = !has_eff;
+        let raw_ret_ty_str = format_p1_ir_type(&func.ret_ty);
+        let ret_ty_str = if is_pure
+            && raw_ret_ty_str == "String"
+            && func.body.stmts.is_empty()
+            && matches!(func.body.tail.as_deref(), Some(Expr::StrLit(_)))
+        {
+            "&'static str".to_owned()
+        } else {
+            raw_ret_ty_str
+        };
+        let ret_is_copy = is_copy_rust_type(&ret_ty_str, &ir_index.copy_types);
+        let is_unit_ret = ret_ty_str.trim() == "()";
+
+        if is_pure && !is_unit_ret {
+            let _ = writeln!(out, "#[must_use]");
+        }
+        if erasure_plan.enable_inline_hints && is_pure {
+            let inline_attr = layout_plan
+                .and_then(|lp| lp.erasure_plan.fn_inline_hints.get(&func.name).copied())
+                .map_or_else(
+                    || Some(ir_inline_attr_for_pure_fn(&func.body)),
+                    |hint| hint.as_rust_attr(),
+                );
+            if let Some(attr) = inline_attr {
+                let _ = writeln!(out, "{attr}");
+            }
+        }
+
+        let mut generic_items = func.type_params.clone();
+        if has_eff {
+            generic_items.push(format!("E: {}", effects_vec.join(" + ")));
+        }
+        let gen_clause = if generic_items.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", generic_items.join(", "))
+        };
+        let mut params: Vec<String> = func
+            .params
+            .iter()
+            .map(|p| {
+                let pty =
+                    format_p1_ir_type_with_range(&p.ty, &p.name, &erasure_plan.verified_ranges);
+                let borrow_non_copy = erasure_plan.enable_layout_opt
+                    && ir_index.non_copy_records.contains(&pty)
+                    && ret_is_copy
+                    && ret_ty_str != pty
+                    && ir_block_only_reads_param_fields(&func.body, &p.name);
+                if borrow_non_copy {
+                    format!("{}: &{pty}", p.name)
+                } else {
+                    format!("{}: {pty}", p.name)
+                }
+            })
+            .collect();
+        if has_eff {
+            params.push(if uses_eff {
+                "eff: &mut E".to_owned()
+            } else {
+                "_eff: &mut E".to_owned()
+            });
+        }
+        let _ = writeln!(
+            out,
+            "pub fn {}{gen_clause}({}) -> {} {{",
+            func.name,
+            params.join(", "),
+            ret_ty_str
+        );
+        let mut fn_ctx = IrEmitCtx {
+            state_fields: &empty_fields,
+            has_eff: uses_eff,
+            erasure_enabled: erasure_plan.enable_proof_erasure && is_pure,
+            ranges: &erasure_plan.verified_ranges,
+            erased_budget: owner_budgets.get_mut(&func.name),
+            erased_in_stmt: false,
+            used_cold_overflow: &mut used_cold_overflow,
+        };
+        emit_p1_ir_block(&func.body, 1, &mut fn_ctx, &mut out);
+        let _ = writeln!(out, "}}");
+        emitted_fns += 1;
+    }
+
+    if erasure_plan.enable_inline_hints
+        && !out.contains("#[cold]")
+        && source.lines().any(|l| {
+            let t = l.trim_start();
+            t.starts_with("always ") || t.starts_with("keep ") || t.starts_with("never ")
+        })
+    {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "#[cold]");
+        let _ = writeln!(out, "#[inline(never)]");
+        let _ = writeln!(out, "pub fn __gift_contract_violation_failed() -> bool {{");
+        let _ = writeln!(out, "    false");
+        let _ = writeln!(out, "}}");
+    }
+
+    if used_cold_overflow {
+        let _ = writeln!(out);
+        let _ = writeln!(out, "#[cold]");
+        let _ = writeln!(out, "#[inline(never)]");
+        let _ = writeln!(out, "fn __gift_cold_arith_overflow() -> i128 {{");
+        let _ = writeln!(out, "    0_i128");
+        let _ = writeln!(out, "}}");
+    }
+
+    let emitted_body = out.clone();
+    emit_p1_optimal_repr_helpers(&emitted_body, &mut out);
+
+    Ok(P1Rust0CodegenOutput {
+        rust_source: out,
+        emitted_types,
+        emitted_fns,
+        emitted_units,
+        forbid_unsafe: true,
+    })
+}

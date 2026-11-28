@@ -318,32 +318,36 @@ inductive NurseryTree where
          (subNurseries : List NurseryTree)
   deriving Repr
 
+namespace NurseryTree
+
 /-- Recursively cancel an entire nursery tree bottom-up/top-down,
     cancelling all tasks and releasing all resources at every level. -/
-def NurseryTree.cancelTree : NurseryTree → NurseryTree
+def cancelTree : NurseryTree → NurseryTree
   | .node nid ts _res subs =>
     .node nid (cancelChildren ts).1 [] (subs.map cancelTree)
 
 /-- Recursively join an entire nursery tree, ensuring every task at every
     nesting level terminates and releases its linear resources. -/
-def NurseryTree.joinTree : NurseryTree → NurseryTree
+def joinTree : NurseryTree → NurseryTree
   | .node nid ts _res subs =>
     .node nid (joinChildren ts).1 [] (subs.map joinTree)
 
 /-- Inductive predicate: every task at every level of a `NurseryTree` is terminated. -/
-inductive NurseryTree.AllTerminated : NurseryTree → Prop where
+inductive AllTerminated : NurseryTree → Prop where
   | node {nid ts res subs}
       (htasks : ∀ t ∈ ts, t.state ≠ .running)
-      (hsubs : ∀ sub ∈ subs, NurseryTree.AllTerminated sub) :
-      NurseryTree.AllTerminated (.node nid ts res subs)
+      (hsubs : ∀ sub ∈ subs, AllTerminated sub) :
+      AllTerminated (.node nid ts res subs)
 
 /-- Inductive predicate: zero linear resources remain held at any level of a `NurseryTree`. -/
-inductive NurseryTree.AllResourcesReleased : NurseryTree → Prop where
+inductive AllResourcesReleased : NurseryTree → Prop where
   | node {nid ts res subs}
       (hres : res = [])
       (htasks : ∀ t ∈ ts, t.heldResources = [])
-      (hsubs : ∀ sub ∈ subs, NurseryTree.AllResourcesReleased sub) :
-      NurseryTree.AllResourcesReleased (.node nid ts res subs)
+      (hsubs : ∀ sub ∈ subs, AllResourcesReleased sub) :
+      AllResourcesReleased (.node nid ts res subs)
+
+end NurseryTree
 
 /-- Zero orphan tasks across an arbitrary-depth structured `NurseryTree` after `joinTree`. -/
 theorem nurseryTree_joinTree_zero_orphans :

@@ -20,7 +20,7 @@ pub mod dbsp_zset;
 pub mod epoch_migration_4d;
 #[path = "distributed/escrow_crdt.rs"]
 pub mod escrow_crdt;
-#[path = "distributed/gftrec01_replay.rs"]
+#[path = "distributed/gftrec01_replay/mod.rs"]
 pub mod gftrec01_replay;
 #[path = "schema/p1_epoch_migration_checker.rs"]
 pub mod p1_epoch_migration_checker;
@@ -29,7 +29,7 @@ pub mod projection;
 pub use projection as pass5_causal_ui;
 #[path = "causal/workspace_governance.rs"]
 pub mod workspace_governance;
-#[path = "distributed/zone_c_host_adapters.rs"]
+#[path = "distributed/zone_c_host_adapters/mod.rs"]
 pub mod zone_c_host_adapters;
 
 use serde::{Deserialize, Serialize};

@@ -1,5 +1,8 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- @spec(SPEC-M4) @discipline(SecurityAndCryptography) @axis(SecurityAndIsolation)
+
+import Gift.Core.Gift57_PerceusAndZoneCSoundness
+
 /-!
 # Gift 21: AI-Native Collaboration (`std.ai`) — `Untrusted<AgentProposal>` Isolation, Zone A Policy/HITL Gate, and Zero-Circular-Trust AI CEGIS Lemma Synthesis
 
@@ -39,10 +42,12 @@ namespace Gift.StdAi
 
 /-! ## 1. Untrusted AI Boundary & Agent Proposals -/
 
-/-- Taint wrapper for Zone C / LLM-generated values that cannot directly reach Zone A sinks. -/
-structure Untrusted (α : Type) where
-  payload : α
-  deriving DecidableEq, Repr
+/-- Taint wrapper for Zone C / LLM-generated values that cannot directly reach Zone A sinks
+    (canonical: `Gift57.Untrusted`). -/
+abbrev Untrusted (α : Type) := Gift57.Untrusted α
+
+/-- Field alias preserving `u.payload` projection on the unified `Gift57.Untrusted` wrapper. -/
+abbrev _root_.Gift57.Untrusted.payload {α : Type} (u : Gift57.Untrusted α) : α := u.raw
 
 /-- An action proposed by an untrusted AI agent. -/
 structure AgentProposal where

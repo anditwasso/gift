@@ -7,6 +7,9 @@
 -- @discipline(FormalVerificationAndLogic)
 -- @axis(VerificationAndTCB)
 
+import Gift.Semantics.Gift61_Hop2_StaticSemanticsParetoAndFullChain
+import Gift.Distributed.Gift62_Hop3_LoweringDistributedParetoAndFullChain
+
 /-!
 # Gift Formal Verification Suite — Module 58
 ## Unified v3 Closure and ADR-071 Language-Design Soundness
@@ -26,13 +29,8 @@ namespace Gift58_UnifiedV3ClosureAndSoundness
 /-! ## Theorem 1: `Outcome4` Retry-Safety & Lattice Monotonicity -/
 
 /-- Four-valued execution outcome distinguishing retryable domain failures from
-    cooperative cancellation and unrecoverable halts. -/
-inductive Outcome4 where
-  | ok
-  | fail
-  | cancel
-  | halt
-  deriving DecidableEq, Repr
+    cooperative cancellation and unrecoverable halts (canonical: `Gift.Hop3.Outcome4`). -/
+abbrev Outcome4 := Gift.Hop3.Outcome4
 
 /-- Automatic retry predicate: only `.fail` is eligible for automatic retry. -/
 def canAutoRetry : Outcome4 → Bool
@@ -154,23 +152,14 @@ theorem with_lease_early_exit_linear (body : Unit → StepRes) (code : Nat)
 
 /-! ## Theorem 3: `Qual<T, C, I>` Commutative Product Lattice & Non-Interference -/
 
-/-- Confidentiality axis (`pub ≤ secret`). -/
-inductive Conf where
-  | pub
-  | secret
-  deriving DecidableEq, Repr
+/-- Confidentiality axis (`pub ≤ secret`; canonical: `Gift.Hop2.Conf`). -/
+abbrev Conf := Gift.Hop2.Conf
 
-/-- Integrity axis (`trusted ≤ untrusted` in taint join order). -/
-inductive Integ where
-  | trusted
-  | untrusted
-  deriving DecidableEq, Repr
+/-- Integrity axis (`trusted ≤ untrusted` in taint join order; canonical: `Gift.Hop2.Integ`). -/
+abbrev Integ := Gift.Hop2.Integ
 
-/-- Security qualifier product lattice element `Qual<T, C, I>`. -/
-structure SecQual where
-  conf : Conf
-  integ : Integ
-  deriving DecidableEq, Repr
+/-- Security qualifier product lattice element `Qual<T, C, I>` (canonical: `Gift.Hop2.SecQual`). -/
+abbrev SecQual := Gift.Hop2.SecQual
 
 def confJoin : Conf → Conf → Conf
   | .secret, _    => .secret

@@ -1,0 +1,613 @@
+//! @spec(SPEC-M4)
+//! Expression, comparison, logical, and operator-precedence Rust-0 emission.
+// SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
+
+use super::analysis::validate_ident;
+use super::effects::effect_trait_name;
+use super::stmt_emit::{
+    emit_block_contents, emit_branch_body, emit_indent, emit_owned_return_expr,
+    emit_scaled_operand,
+};
+use super::types::{infer_expr_decimal_scale, lower_type};
+use super::{LowerCtx, LowerState};
+use crate::{BinOp, Block, Expr};
+use std::fmt::Write as _;
+
+/// Exhaustively emits a `crate::Expr` as `-D warnings`-clean Rust 2024 code.
+pub(super) fn emit_expr(
+    expr: &Expr,
+    indent: usize,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    match expr {
+        Expr::IntLit(v) => {
+            let _ = write!(out, "{v}_i128");
+        }
+        Expr::DecimalLit {
+            raw,
+            mantissa,
+            scale,
+        } => {
+            let _ = write!(out, "{mantissa}_i128 /* decimal {raw} (scale={scale}) */");
+        }
+        Expr::DurationLit { raw: _, millis } => {
+            let _ = write!(out, "{millis}_i128");
+        }
+        Expr::BoolLit(b) => {
+            out.push_str(if *b { "true" } else { "false" });
+        }
+        Expr::StrLit(s) => {
+            let _ = write!(out, "{s:?}");
+        }
+        Expr::Var(name) => {
+            validate_ident(name, "variable")?;
+            if ctx.design_param.as_deref() == Some(name.as_str()) {
+                out.push_str("payload");
+            } else if ctx.design_fields.contains(name) {
+                out.push_str("self.");
+                out.push_str(name);
+            } else {
+                out.push_str(name);
+            }
+        }
+        Expr::UnaryNeg(inner) => {
+            emit_operand(inner, indent, ctx, state, out)?;
+            out.push_str(".checked_neg().expect(\"gift checked_neg overflow\")");
+        }
+        Expr::UnaryNot(inner) => {
+            out.push('!');
+            if is_tight_expr(inner)
+                || matches!(
+                    inner.as_ref(),
+                    Expr::UnaryNot(_)
+                        | Expr::Block(_)
+                        | Expr::If { .. }
+                        | Expr::Match { .. }
+                        | Expr::Perform { .. }
+                )
+            {
+                emit_expr(inner, indent, ctx, state, out)?;
+            } else {
+                out.push('(');
+                emit_expr(inner, indent, ctx, state, out)?;
+                out.push(')');
+            }
+        }
+        Expr::BinOp { op, lhs, rhs } => {
+            let lhs_scale = infer_expr_decimal_scale(lhs, state);
+            let rhs_scale = infer_expr_decimal_scale(rhs, state);
+            let aligned_scale = match (lhs_scale, rhs_scale) {
+                (Some(sl), Some(sr)) if sl != sr => Some(sl.max(sr)),
+                _ => None,
+            };
+            match op {
+                BinOp::CheckedAdd => {
+                    emit_scaled_operand(
+                        lhs,
+                        lhs_scale,
+                        aligned_scale,
+                        true,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
+                    out.push_str(".checked_add(");
+                    emit_scaled_operand(
+                        rhs,
+                        rhs_scale,
+                        aligned_scale,
+                        false,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
+                    out.push_str(").expect(\"gift checked_add overflow\")");
+                }
+                BinOp::CheckedSub => {
+                    emit_scaled_operand(
+                        lhs,
+                        lhs_scale,
+                        aligned_scale,
+                        true,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
+                    out.push_str(".checked_sub(");
+                    emit_scaled_operand(
+                        rhs,
+                        rhs_scale,
+                        aligned_scale,
+                        false,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
+                    out.push_str(").expect(\"gift checked_sub overflow\")");
+                }
+                BinOp::CheckedMul => {
+                    emit_operand(lhs, indent, ctx, state, out)?;
+                    out.push_str(".checked_mul(");
+                    emit_expr(rhs, indent, ctx, state, out)?;
+                    out.push_str(").expect(\"gift checked_mul overflow\")");
+                }
+                BinOp::CheckedDiv => {
+                    emit_operand(lhs, indent, ctx, state, out)?;
+                    out.push_str(".checked_div(");
+                    emit_expr(rhs, indent, ctx, state, out)?;
+                    out.push_str(").expect(\"gift checked_div overflow\")");
+                }
+                BinOp::CheckedMod => {
+                    emit_operand(lhs, indent, ctx, state, out)?;
+                    out.push_str(".checked_rem(");
+                    emit_expr(rhs, indent, ctx, state, out)?;
+                    out.push_str(").expect(\"gift checked_mod overflow\")");
+                }
+                BinOp::Add => {
+                    emit_scaled_operand(
+                        lhs,
+                        lhs_scale,
+                        aligned_scale,
+                        true,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
+                    out.push_str(".checked_add(");
+                    emit_scaled_operand(
+                        rhs,
+                        rhs_scale,
+                        aligned_scale,
+                        false,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
+                    out.push_str(").expect(\"gift add overflow\")");
+                }
+                BinOp::Sub => {
+                    emit_scaled_operand(
+                        lhs,
+                        lhs_scale,
+                        aligned_scale,
+                        true,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
+                    out.push_str(".checked_sub(");
+                    emit_scaled_operand(
+                        rhs,
+                        rhs_scale,
+                        aligned_scale,
+                        false,
+                        indent,
+                        ctx,
+                        state,
+                        out,
+                    )?;
+                    out.push_str(").expect(\"gift sub overflow\")");
+                }
+                BinOp::Mul => {
+                    emit_operand(lhs, indent, ctx, state, out)?;
+                    out.push_str(".checked_mul(");
+                    emit_expr(rhs, indent, ctx, state, out)?;
+                    out.push_str(").expect(\"gift mul overflow\")");
+                }
+                BinOp::Eq => emit_cmp_binop(
+                    " == ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
+                BinOp::Ne => emit_cmp_binop(
+                    " != ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
+                BinOp::Lt => emit_cmp_binop(
+                    " < ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
+                BinOp::Le => emit_cmp_binop(
+                    " <= ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
+                BinOp::Gt => emit_cmp_binop(
+                    " > ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
+                BinOp::Ge => emit_cmp_binop(
+                    " >= ",
+                    lhs,
+                    rhs,
+                    lhs_scale,
+                    rhs_scale,
+                    aligned_scale,
+                    indent,
+                    ctx,
+                    state,
+                    out,
+                )?,
+                BinOp::And => {
+                    emit_logical_operand(lhs, true, indent, ctx, state, out)?;
+                    out.push_str(" && ");
+                    emit_logical_operand(rhs, true, indent, ctx, state, out)?;
+                }
+                BinOp::Or => {
+                    emit_logical_operand(lhs, false, indent, ctx, state, out)?;
+                    out.push_str(" || ");
+                    emit_logical_operand(rhs, false, indent, ctx, state, out)?;
+                }
+            }
+        }
+        Expr::If {
+            cond,
+            then_expr,
+            else_expr,
+        } => {
+            out.push_str("if ");
+            emit_expr(cond, indent, ctx, state, out)?;
+            out.push_str(" {\n");
+            emit_branch_body(then_expr, indent + 1, ctx, state, out)?;
+            emit_indent(indent, out);
+            out.push_str("} else {\n");
+            emit_branch_body(else_expr, indent + 1, ctx, state, out)?;
+            emit_indent(indent, out);
+            out.push('}');
+        }
+        Expr::Call { name, args } => {
+            validate_ident(name, "callee")?;
+            let callee_sig = ctx.fn_sigs.get(name);
+            out.push_str(name);
+            out.push('(');
+            for (idx, arg) in args.iter().enumerate() {
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                let expects_borrow = callee_sig
+                    .and_then(|sig| sig.param_is_borrowed.get(idx))
+                    .copied()
+                    .unwrap_or(false);
+                let expects_str = callee_sig
+                    .and_then(|sig| sig.param_is_str_slice.get(idx))
+                    .copied()
+                    .unwrap_or(false);
+                let expects_owned_str = callee_sig
+                    .and_then(|sig| sig.param_is_owned_string.get(idx))
+                    .copied()
+                    .unwrap_or(false);
+                let already_borrowed = match arg {
+                    Expr::StrLit(_) if expects_str => true,
+                    Expr::Var(v) => ctx.borrowed_params.contains(v),
+                    _ => false,
+                };
+                if expects_borrow && !already_borrowed {
+                    out.push('&');
+                    emit_operand(arg, indent, ctx, state, out)?;
+                } else if expects_owned_str {
+                    emit_owned_return_expr(arg, indent, true, ctx, state, out)?;
+                } else {
+                    emit_expr(arg, indent, ctx, state, out)?;
+                }
+            }
+            if callee_sig.is_some_and(|sig| sig.has_effects) && ctx.has_eff {
+                if !args.is_empty() {
+                    out.push_str(", ");
+                }
+                out.push_str("eff");
+            }
+            out.push(')');
+        }
+        Expr::Perform {
+            effect_name,
+            op,
+            args,
+        } => {
+            validate_ident(effect_name, "effect")?;
+            validate_ident(op, "effect operation")?;
+            if !ctx.has_eff || !ctx.fn_effects.contains(effect_name) {
+                return Err(format!(
+                    "E-EFF-UNDECLARED: effect `{effect_name}` (operation `{op}`) is not declared in `with` clause of function `{}`",
+                    ctx.fn_name
+                ));
+            }
+            let trait_name = effect_trait_name(effect_name);
+            let op_sig = ctx.effect_ops.get(&(effect_name.clone(), op.clone()));
+            let _ = write!(out, "<E as {trait_name}>::{op}(eff");
+            for (idx, arg) in args.iter().enumerate() {
+                out.push_str(", ");
+                let expects_str = op_sig
+                    .and_then(|sig| sig.params.get(idx))
+                    .is_some_and(|(_, _, is_str)| *is_str);
+                if expects_str {
+                    match arg {
+                        Expr::StrLit(_) => emit_expr(arg, indent, ctx, state, out)?,
+                        Expr::Var(v) if ctx.borrowed_str_params.contains(v) => {
+                            emit_expr(arg, indent, ctx, state, out)?;
+                        }
+                        _ => {
+                            out.push('&');
+                            emit_operand(arg, indent, ctx, state, out)?;
+                        }
+                    }
+                } else {
+                    emit_owned_return_expr(arg, indent, false, ctx, state, out)?;
+                }
+            }
+            out.push(')');
+        }
+        Expr::RecordLit { type_name, fields } => {
+            validate_ident(type_name, "record literal")?;
+            let field_tys = ctx.record_field_types.get(type_name);
+            out.push_str(type_name);
+            out.push_str(" { ");
+            for (idx, (fname, fexpr)) in fields.iter().enumerate() {
+                validate_ident(fname, "record literal field")?;
+                if idx > 0 {
+                    out.push_str(", ");
+                }
+                let expects_string = field_tys
+                    .and_then(|m| m.get(fname))
+                    .and_then(|ty| lower_type(ty).ok())
+                    .is_some_and(|rty| rty == "String" || rty == "std::string::String");
+                out.push_str(fname);
+                out.push_str(": ");
+                emit_owned_return_expr(fexpr, indent, expects_string, ctx, state, out)?;
+            }
+            out.push_str(" }");
+        }
+        Expr::FieldAccess { target, field } => {
+            validate_ident(field, "field access")?;
+            emit_operand(target, indent, ctx, state, out)?;
+            out.push('.');
+            out.push_str(field);
+        }
+        Expr::EnumVariant { enum_name, variant } => {
+            validate_ident(enum_name, "enum")?;
+            validate_ident(variant, "enum variant")?;
+            if ctx.enum_names.contains(enum_name) {
+                out.push_str(enum_name);
+                out.push_str("::");
+            } else if ctx.design_param.as_deref() == Some(enum_name.as_str()) {
+                out.push_str("payload.");
+            } else if ctx.design_fields.contains(enum_name) {
+                out.push_str("self.");
+                out.push_str(enum_name);
+                out.push('.');
+            } else {
+                out.push_str(enum_name);
+                out.push('.');
+            }
+            out.push_str(variant);
+        }
+        Expr::Match { scrutinee, arms } => {
+            out.push_str("match ");
+            emit_expr(scrutinee, indent, ctx, state, out)?;
+            out.push_str(" {\n");
+            for arm in arms {
+                validate_ident(&arm.enum_name, "match enum")?;
+                validate_ident(&arm.variant, "match variant")?;
+                emit_indent(indent + 1, out);
+                out.push_str(&arm.enum_name);
+                out.push_str("::");
+                out.push_str(&arm.variant);
+                out.push_str(" => ");
+                emit_owned_return_expr(&arm.body, indent + 1, false, ctx, state, out)?;
+                out.push_str(",\n");
+            }
+            emit_indent(indent, out);
+            out.push('}');
+        }
+        Expr::Block(block) => {
+            out.push_str("{\n");
+            emit_block_contents(block, indent + 1, false, false, ctx, state, out)?;
+            emit_indent(indent, out);
+            out.push('}');
+        }
+    }
+    Ok(())
+}
+
+/// Emits a comparison binary operator, aligning `&T` borrowed non-str parameters
+/// and mixed-scale decimals without emitting unnecessary parentheses.
+fn emit_cmp_binop(
+    op_str: &str,
+    lhs: &Expr,
+    rhs: &Expr,
+    lhs_scale: Option<u8>,
+    rhs_scale: Option<u8>,
+    aligned_scale: Option<u8>,
+    indent: usize,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    if aligned_scale.is_some() {
+        emit_scaled_operand(
+            lhs,
+            lhs_scale,
+            aligned_scale,
+            false,
+            indent,
+            ctx,
+            state,
+            out,
+        )?;
+        out.push_str(op_str);
+        emit_scaled_operand(
+            rhs,
+            rhs_scale,
+            aligned_scale,
+            false,
+            indent,
+            ctx,
+            state,
+            out,
+        )?;
+        return Ok(());
+    }
+
+    let lhs_is_borrowed_ref = matches!(
+        lhs,
+        Expr::Var(v) if ctx.borrowed_non_str_params.contains(v)
+    );
+    let rhs_is_borrowed_ref = matches!(
+        rhs,
+        Expr::Var(v) if ctx.borrowed_non_str_params.contains(v)
+    );
+
+    if rhs_is_borrowed_ref && !lhs_is_borrowed_ref {
+        out.push('&');
+        emit_operand(lhs, indent, ctx, state, out)?;
+    } else {
+        emit_cmp_operand(lhs, indent, ctx, state, out)?;
+    }
+    out.push_str(op_str);
+    if lhs_is_borrowed_ref && !rhs_is_borrowed_ref {
+        out.push('&');
+        emit_operand(rhs, indent, ctx, state, out)?;
+    } else {
+        emit_cmp_operand(rhs, indent, ctx, state, out)?;
+    }
+    Ok(())
+}
+
+fn is_tight_expr(expr: &Expr) -> bool {
+    match expr {
+        Expr::IntLit(v) => *v >= 0,
+        Expr::DecimalLit { mantissa, .. } => *mantissa >= 0,
+        Expr::DurationLit { millis, .. } => *millis >= 0,
+        Expr::BoolLit(_)
+        | Expr::StrLit(_)
+        | Expr::Var(_)
+        | Expr::Call { .. }
+        | Expr::FieldAccess { .. }
+        | Expr::EnumVariant { .. }
+        | Expr::UnaryNeg(_)
+        | Expr::BinOp {
+            op:
+                BinOp::CheckedAdd
+                | BinOp::CheckedSub
+                | BinOp::CheckedMul
+                | BinOp::CheckedDiv
+                | BinOp::CheckedMod
+                | BinOp::Add
+                | BinOp::Sub
+                | BinOp::Mul,
+            ..
+        } => true,
+        _ => false,
+    }
+}
+
+pub(super) fn emit_operand(
+    expr: &Expr,
+    indent: usize,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    if is_tight_expr(expr) {
+        emit_expr(expr, indent, ctx, state, out)
+    } else {
+        out.push('(');
+        emit_expr(expr, indent, ctx, state, out)?;
+        out.push(')');
+        Ok(())
+    }
+}
+
+/// Emits an operand of a comparison operator (`==`, `!=`, `<`, `<=`, `>`, `>=`)
+/// without wrapping negative literals in unnecessary parentheses.
+fn emit_cmp_operand(
+    expr: &Expr,
+    indent: usize,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    if is_tight_expr(expr)
+        || matches!(
+            expr,
+            Expr::IntLit(_)
+                | Expr::DecimalLit { .. }
+                | Expr::DurationLit { .. }
+                | Expr::UnaryNot(_)
+        )
+    {
+        emit_expr(expr, indent, ctx, state, out)
+    } else {
+        out.push('(');
+        emit_expr(expr, indent, ctx, state, out)?;
+        out.push(')');
+        Ok(())
+    }
+}
+
+/// Emits an operand of a logical operator (`&&`, `||`) without unnecessary parentheses,
+/// parenthesizing `||` only when nested directly inside `&&`.
+fn emit_logical_operand(
+    expr: &Expr,
+    parent_is_and: bool,
+    indent: usize,
+    ctx: &LowerCtx<'_>,
+    state: &mut LowerState,
+    out: &mut String,
+) -> Result<(), String> {
+    if parent_is_and && matches!(expr, Expr::BinOp { op: BinOp::Or, .. }) {
+        out.push('(');
+        emit_expr(expr, indent, ctx, state, out)?;
+        out.push(')');
+        Ok(())
+    } else {
+        emit_expr(expr, indent, ctx, state, out)
+    }
+}

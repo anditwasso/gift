@@ -121,7 +121,7 @@ Gift 编译器拒绝“以单层静态规则包打天下”的虚幻承诺，而
 为确保演进过程全程可验证、零语义回退，Gift 的优化架构按以下四个严格有序阶段推进：
 
 1. **Phase A（合规门禁与优化职责解耦）**：明确划分边界——文本/词元级扫描仅驻留于终态硬门禁（[`RUST0_MASTERPIECE_CODEGEN_STANDARD.md`](./RUST0_MASTERPIECE_CODEGEN_STANDARD.md) 第 3 节 `p1_rust0_clippy_pedantic_gate` 与 [`rust0_ast_verifier.rs`](../../crates/gift-verifier/src/rust0_ast_verifier.rs)），负责阻断 `unsafe`、`#[allow(...)]`、`HashMap`、`.unwrap()` 等确定性违规；所有语义级重写逐步迁离源码文本拼接层。
-2. **Phase B（核心 SSA/CFG 与 E-Graph 前移）**：在既有 [`mir_ssa_optimizer.rs`](../../crates/gift-v1-frontend/src/codegen/mir_ssa_optimizer.rs)（SCCP/GVN/LICM/DCE）与 [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/p1_rust0_pass.rs) 基础上，接入 `p1_egraph_optimizer.rs` 与 `p1_ssa_liveness_moves.rs`，将代数化简、借用降级与死拷贝消除全部收口为基于 SSA/CFG 的语义保真变换。
+2. **Phase B（核心 SSA/CFG 与 E-Graph 前移）**：在既有 [`mir_ssa_optimizer.rs`](../../crates/gift-v1-frontend/src/codegen/mir_ssa_optimizer.rs)（SCCP/GVN/LICM/DCE）与 [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/p1_rust0_pass/mod.rs) 基础上，接入 `p1_egraph_optimizer.rs` 与 `p1_ssa_liveness_moves.rs`，将代数化简、借用降级与死拷贝消除全部收口为基于 SSA/CFG 的语义保真变换。
 3. **Phase C（抽象解释与微架构感知布局闭环）**：接入 `p1_loop_bounds_hoist.rs`、`p1_cache_affinity_pack.rs` 与 `p1_branch_layout_opt.rs`，消费 Stage 5 Wall 2 `VerifiedRange` 区间证书与 Stage 5D 布局规划元数据，在 `#![forbid(unsafe_code)]` 红线内打通循环边界外提、64B/128B 缓存行亲和重排与 Pettis-Hansen 分支/跳转表布局。
 4. **Phase D（第二层动态预言机持续验证）**：将上述全部第一层算法遍纳入完备性矩阵 `#28`（PGO/BOLT 真实采样权重回灌）、`#45`（VM / `rustc -O3` / `wasm32` 三路逐比特差分预言机）与 `#46`（DST + Jepsen 线性一致性与尾延迟门禁）的持续回归闭环，确保每一项新增优化在真实硬件与并发压力下既语义无误又具备可复现性能收益。
 

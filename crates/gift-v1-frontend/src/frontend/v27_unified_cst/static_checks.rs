@@ -1,0 +1,630 @@
+//! @spec(SPEC-M2) @adr(ADR-072, ADR-073, ADR-074)
+// SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::*;
+
+/// P-1 CST 静态检查上下文：校验和类型 `match` 穷尽性与纯函数效应边界。
+struct P1CstStaticContext<'a> {
+    enum_variants: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    record_fields: BTreeMap<(&'a str, &'a str), &'a str>,
+    declared_ports: BTreeSet<&'a str>,
+    fn_effects: BTreeMap<&'a str, BTreeSet<&'a str>>,
+}
+
+pub(super) fn check_p1_cst_exhaustiveness_and_effects(
+    items: &[CstItem],
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    let mut ctx = P1CstStaticContext {
+        enum_variants: BTreeMap::new(),
+        record_fields: BTreeMap::new(),
+        declared_ports: BTreeSet::new(),
+        fn_effects: BTreeMap::new(),
+    };
+
+    for item in items {
+        match item {
+            CstItem::Type(t) => {
+                if !t.variants.is_empty() {
+                    let set: BTreeSet<&str> = t.variants.iter().map(String::as_str).collect();
+                    ctx.enum_variants.insert(t.name.as_str(), set);
+                }
+                for (fname, fty) in &t.fields {
+                    ctx.record_fields
+                        .insert((t.name.as_str(), fname.as_str()), fty.as_str());
+                }
+            }
+            CstItem::Port(p) => {
+                ctx.declared_ports.insert(p.name.as_str());
+            }
+            CstItem::Fn(f) => {
+                if !f.effects.is_empty() {
+                    let effs: BTreeSet<&str> = f.effects.iter().map(String::as_str).collect();
+                    ctx.fn_effects.insert(f.name.as_str(), effs);
+                }
+            }
+            CstItem::Unit(_) | CstItem::Decide(_) | CstItem::Invariant(_) | CstItem::TopBind(_) => {
+            }
+        }
+    }
+
+    if ctx.enum_variants.is_empty() && ctx.declared_ports.is_empty() && ctx.fn_effects.is_empty() {
+        return;
+    }
+
+    for item in items {
+        if let CstItem::Fn(f) = item {
+            let mut var_types: BTreeMap<String, String> = BTreeMap::new();
+            for (pname, pty) in &f.params {
+                var_types.insert(pname.clone(), pty.clone());
+            }
+            let allowed_effects: BTreeSet<&str> = f.effects.iter().map(String::as_str).collect();
+            check_p1_block_static(
+                &f.name,
+                &f.body,
+                &var_types,
+                &allowed_effects,
+                &ctx,
+                diagnostics,
+            );
+        }
+    }
+}
+
+fn effect_is_allowed(allowed: &BTreeSet<&str>, required: &str) -> bool {
+    if allowed.contains(required) {
+        return true;
+    }
+    let req_root = required.split('.').next().unwrap_or(required);
+    allowed.iter().any(|eff| {
+        let eff_root = eff.split('.').next().unwrap_or(eff);
+        eff_root == req_root
+    })
+}
+
+fn check_p1_block_static(
+    fn_name: &str,
+    block: &Block,
+    var_types: &BTreeMap<String, String>,
+    allowed_effects: &BTreeSet<&str>,
+    ctx: &P1CstStaticContext<'_>,
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Bind(b) => {
+                check_p1_expr_static(
+                    fn_name,
+                    &b.value,
+                    var_types,
+                    allowed_effects,
+                    ctx,
+                    diagnostics,
+                );
+            }
+            Stmt::Check {
+                cond,
+                within,
+                else_block,
+                ..
+            } => {
+                check_p1_expr_static(fn_name, cond, var_types, allowed_effects, ctx, diagnostics);
+                if let Some(w) = within {
+                    check_p1_expr_static(fn_name, w, var_types, allowed_effects, ctx, diagnostics);
+                }
+                check_p1_block_static(
+                    fn_name,
+                    else_block,
+                    var_types,
+                    allowed_effects,
+                    ctx,
+                    diagnostics,
+                );
+            }
+            Stmt::For {
+                iter,
+                step,
+                within,
+                body,
+                ..
+            } => {
+                check_p1_expr_static(fn_name, iter, var_types, allowed_effects, ctx, diagnostics);
+                if let Some(s) = step {
+                    check_p1_expr_static(fn_name, s, var_types, allowed_effects, ctx, diagnostics);
+                }
+                if let Some(w) = within {
+                    check_p1_expr_static(fn_name, w, var_types, allowed_effects, ctx, diagnostics);
+                }
+                check_p1_block_static(fn_name, body, var_types, allowed_effects, ctx, diagnostics);
+            }
+            Stmt::When(w) => {
+                check_p1_when_static(fn_name, w, var_types, allowed_effects, ctx, diagnostics);
+            }
+            Stmt::Match(m) => {
+                check_p1_match_static(fn_name, m, var_types, allowed_effects, ctx, diagnostics);
+            }
+            Stmt::StateTransition { target, value, .. } => {
+                check_p1_expr_static(
+                    fn_name,
+                    target,
+                    var_types,
+                    allowed_effects,
+                    ctx,
+                    diagnostics,
+                );
+                check_p1_expr_static(fn_name, value, var_types, allowed_effects, ctx, diagnostics);
+            }
+            Stmt::Expr(e) => {
+                check_p1_expr_static(fn_name, e, var_types, allowed_effects, ctx, diagnostics);
+            }
+        }
+    }
+}
+
+fn check_p1_when_static(
+    fn_name: &str,
+    w: &WhenExpr,
+    var_types: &BTreeMap<String, String>,
+    allowed_effects: &BTreeSet<&str>,
+    ctx: &P1CstStaticContext<'_>,
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    check_p1_expr_static(
+        fn_name,
+        &w.cond,
+        var_types,
+        allowed_effects,
+        ctx,
+        diagnostics,
+    );
+    check_p1_block_static(
+        fn_name,
+        &w.then_block,
+        var_types,
+        allowed_effects,
+        ctx,
+        diagnostics,
+    );
+    if let Some(branch) = &w.else_branch {
+        match branch.as_ref() {
+            ElseBranch::ElseBlock(b) => {
+                check_p1_block_static(fn_name, b, var_types, allowed_effects, ctx, diagnostics);
+            }
+            ElseBranch::ElseWhen(nested) => {
+                check_p1_when_static(
+                    fn_name,
+                    nested,
+                    var_types,
+                    allowed_effects,
+                    ctx,
+                    diagnostics,
+                );
+            }
+        }
+    }
+}
+
+fn resolve_scrutinee_enum<'a>(
+    scrutinee: &Expr,
+    var_types: &BTreeMap<String, String>,
+    ctx: &P1CstStaticContext<'a>,
+) -> Option<&'a str> {
+    match scrutinee {
+        Expr::Ident { name, .. } => {
+            let ty = var_types.get(name)?;
+            ctx.enum_variants
+                .get_key_value(ty.as_str())
+                .map(|(k, _)| *k)
+        }
+        Expr::FieldAccess {
+            receiver, field, ..
+        } => {
+            if let Expr::Ident { name, .. } = receiver.as_ref() {
+                let rec_ty = var_types.get(name)?;
+                let field_ty = ctx.record_fields.get(&(rec_ty.as_str(), field.as_str()))?;
+                ctx.enum_variants.get_key_value(*field_ty).map(|(k, _)| *k)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn check_p1_match_static(
+    fn_name: &str,
+    m: &MatchExpr,
+    var_types: &BTreeMap<String, String>,
+    allowed_effects: &BTreeSet<&str>,
+    ctx: &P1CstStaticContext<'_>,
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    check_p1_expr_static(
+        fn_name,
+        &m.scrutinee,
+        var_types,
+        allowed_effects,
+        ctx,
+        diagnostics,
+    );
+
+    let has_catch_all = m.arms.iter().any(|arm| match &arm.pattern {
+        Pattern::Wildcard(_) => true,
+        Pattern::Ident(name, _) => {
+            !name.starts_with('.') && name.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        }
+        Pattern::Literal(_, _) | Pattern::Construct { .. } => false,
+    });
+
+    if !has_catch_all
+        && let Some(enum_name) = resolve_scrutinee_enum(&m.scrutinee, var_types, ctx)
+        && let Some(expected_variants) = ctx.enum_variants.get(enum_name)
+    {
+        let mut covered: BTreeSet<&str> = BTreeSet::new();
+        for arm in &m.arms {
+            match &arm.pattern {
+                Pattern::Construct { name, .. } => {
+                    let v = name.rsplit('.').next().unwrap_or(name.as_str());
+                    covered.insert(v);
+                }
+                Pattern::Ident(name, _) => {
+                    let v = name.rsplit('.').next().unwrap_or(name.as_str());
+                    covered.insert(v);
+                }
+                Pattern::Wildcard(_) | Pattern::Literal(_, _) => {}
+            }
+        }
+        let missing: Vec<&str> = expected_variants.difference(&covered).copied().collect();
+        if !missing.is_empty() {
+            diagnostics.push(ParseDiagnostic {
+                code: "E-TYP-NON-EXHAUSTIVE-MATCH",
+                message: format!(
+                    "函数 `{fn_name}` 中对 `{enum_name}` 的 `match` 非穷尽，缺少变体 {}",
+                    missing.join(", ")
+                ),
+                span: m.span,
+            });
+        }
+    }
+
+    for arm in &m.arms {
+        match &arm.body {
+            MatchArmBody::Block(b) => {
+                check_p1_block_static(fn_name, b, var_types, allowed_effects, ctx, diagnostics);
+            }
+            MatchArmBody::Expr(e) => {
+                check_p1_expr_static(fn_name, e, var_types, allowed_effects, ctx, diagnostics);
+            }
+        }
+    }
+}
+
+fn check_p1_call_args_static(
+    fn_name: &str,
+    args: &[CallArg],
+    var_types: &BTreeMap<String, String>,
+    allowed_effects: &BTreeSet<&str>,
+    ctx: &P1CstStaticContext<'_>,
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    for arg in args {
+        match arg {
+            CallArg::Positional(e) => {
+                check_p1_expr_static(fn_name, e, var_types, allowed_effects, ctx, diagnostics);
+            }
+            CallArg::Named { value, .. } => {
+                check_p1_expr_static(fn_name, value, var_types, allowed_effects, ctx, diagnostics);
+            }
+        }
+    }
+}
+
+fn check_p1_expr_static(
+    fn_name: &str,
+    expr: &Expr,
+    var_types: &BTreeMap<String, String>,
+    allowed_effects: &BTreeSet<&str>,
+    ctx: &P1CstStaticContext<'_>,
+    diagnostics: &mut Vec<ParseDiagnostic>,
+) {
+    match expr {
+        Expr::Literal(_, _)
+        | Expr::Wildcard(_)
+        | Expr::Ident { .. }
+        | Expr::Break(_)
+        | Expr::Continue(_)
+        | Expr::IncompleteLeadingDotVariant { .. } => {}
+        Expr::Unary { expr: inner, .. }
+        | Expr::FieldAccess {
+            receiver: inner, ..
+        }
+        | Expr::IncompleteMemberAccess { base: inner, .. } => {
+            check_p1_expr_static(fn_name, inner, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::Binary { lhs, rhs, .. } => {
+            check_p1_expr_static(fn_name, lhs, var_types, allowed_effects, ctx, diagnostics);
+            check_p1_expr_static(fn_name, rhs, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::Call { callee, args, span } => {
+            if let Some(req_effs) = ctx.fn_effects.get(callee.as_str()) {
+                let missing: Vec<&str> = req_effs
+                    .iter()
+                    .copied()
+                    .filter(|eff| !effect_is_allowed(allowed_effects, eff))
+                    .collect();
+                if !missing.is_empty() {
+                    diagnostics.push(ParseDiagnostic {
+                        code: "E-EFF-CORE-M0-IMPURE",
+                        message: format!(
+                            "函数 `{fn_name}` 未声明效应 `! {}`，禁止调用效应函数 `{callee}`",
+                            missing.join(", ")
+                        ),
+                        span: *span,
+                    });
+                }
+            }
+            check_p1_call_args_static(fn_name, args, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::Construct { args, .. } => {
+            check_p1_call_args_static(fn_name, args, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::MethodCall {
+            receiver,
+            method,
+            args,
+            span,
+        } => {
+            if let Expr::Ident { name, .. } = receiver.as_ref()
+                && ctx.declared_ports.contains(name.as_str())
+                && !effect_is_allowed(allowed_effects, name.as_str())
+            {
+                diagnostics.push(ParseDiagnostic {
+                    code: "E-EFF-CORE-M0-IMPURE",
+                    message: format!(
+                        "纯函数 `{fn_name}` 未声明端口效应 `! {name}`，禁止调用 `{name}.{method}`"
+                    ),
+                    span: *span,
+                });
+            }
+            check_p1_expr_static(
+                fn_name,
+                receiver,
+                var_types,
+                allowed_effects,
+                ctx,
+                diagnostics,
+            );
+            check_p1_call_args_static(fn_name, args, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::Index {
+            target,
+            index,
+            extra_indices,
+            ..
+        } => {
+            check_p1_expr_static(
+                fn_name,
+                target,
+                var_types,
+                allowed_effects,
+                ctx,
+                diagnostics,
+            );
+            check_p1_expr_static(fn_name, index, var_types, allowed_effects, ctx, diagnostics);
+            for extra in extra_indices {
+                check_p1_expr_static(fn_name, extra, var_types, allowed_effects, ctx, diagnostics);
+            }
+        }
+        Expr::ListLit { elements, .. } | Expr::SetLit { elements, .. } => {
+            for el in elements {
+                check_p1_expr_static(fn_name, el, var_types, allowed_effects, ctx, diagnostics);
+            }
+        }
+        Expr::MapLit { entries, .. } => {
+            for (k, v) in entries {
+                check_p1_expr_static(fn_name, k, var_types, allowed_effects, ctx, diagnostics);
+                check_p1_expr_static(fn_name, v, var_types, allowed_effects, ctx, diagnostics);
+            }
+        }
+        Expr::When(w) => {
+            check_p1_when_static(fn_name, w, var_types, allowed_effects, ctx, diagnostics);
+        }
+        Expr::Match(m) => {
+            check_p1_match_static(fn_name, m, var_types, allowed_effects, ctx, diagnostics);
+        }
+    }
+}
+
+/// ADR-072 / ADR-073 P-1 零重载表层禁止的遗留膨胀顶层声明关键字。
+const P1_FORBIDDEN_TOP_LEVEL_KEYWORDS: [&str; 15] = [
+    "pub",
+    "use",
+    "entity",
+    "struct",
+    "enum",
+    "let",
+    "var",
+    "mut",
+    "if",
+    "while",
+    "async",
+    "unsafe",
+    "decreases",
+    "with_lease",
+    "return",
+];
+
+/// 静态校验源码是否满足 ADR-072 / ADR-073 锁定的 P-1 22 词零重载物理边界契约。
+///
+/// 校验规则（自动跳过字符串字面量与 `//` 单行注释，零 `unwrap()` 风险）：
+///
+///   禁止分号 `;`（`E-SYN-P1-FORBIDDEN-SEMICOLON`）；
+///
+///   禁止 `@` 属性前缀（`E-SYN-P1-FORBIDDEN-ATTR`）；
+///
+///   禁止 `/*` 块注释（`E-SYN-P1-FORBIDDEN-BLOCK-COMMENT`）；
+///
+///   禁止 `?.` 可选链操作符（`E-SYN-P1-FORBIDDEN-OPT-CHAIN`）；
+///
+///   禁止遗留膨胀关键字顶层声明（`E-SYN-P1-FORBIDDEN-LEGACY-DECL`）。
+pub fn validate_p1_zero_overload_surface(source: &str) -> Result<(), Vec<String>> {
+    let bytes = source.as_bytes();
+    let len = bytes.len();
+    let mut i: usize = 0;
+    let mut line: usize = 1;
+    let mut col: usize = 1;
+    let mut brace_depth: usize = 0;
+    let mut at_line_start = true;
+    let mut in_string = false;
+    let mut in_line_comment = false;
+    let mut violations: Vec<String> = Vec::new();
+
+    while i < len {
+        let b = bytes[i];
+
+        if in_line_comment {
+            if b == b'\n' {
+                in_line_comment = false;
+                line += 1;
+                col = 1;
+                at_line_start = true;
+            } else if (b & 0xC0) != 0x80 {
+                col += 1;
+            }
+            i += 1;
+            continue;
+        }
+
+        if in_string {
+            if b == b'\\' {
+                if bytes.get(i + 1) == Some(&b'\n') {
+                    line += 1;
+                    col = 1;
+                    i += 2;
+                } else if bytes.get(i + 1).is_some_and(u8::is_ascii) {
+                    col += 2;
+                    i += 2;
+                } else {
+                    col += 1;
+                    i += 1;
+                }
+                continue;
+            }
+            if b == b'"' {
+                in_string = false;
+                col += 1;
+                i += 1;
+                continue;
+            }
+            if b == b'\n' {
+                line += 1;
+                col = 1;
+            } else if (b & 0xC0) != 0x80 {
+                col += 1;
+            }
+            i += 1;
+            continue;
+        }
+
+        match b {
+            b'\n' => {
+                line += 1;
+                col = 1;
+                at_line_start = true;
+                i += 1;
+            }
+            b' ' | b'\t' | b'\r' => {
+                col += 1;
+                i += 1;
+            }
+            b'"' => {
+                in_string = true;
+                at_line_start = false;
+                col += 1;
+                i += 1;
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                in_line_comment = true;
+                col += 2;
+                i += 2;
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                violations.push(format!(
+                    "E-SYN-P1-FORBIDDEN-BLOCK-COMMENT:{line}:{col}: [E-SYN-FORBIDDEN-BLOCK-COMMENT] P-1 物理边界禁止 `/*` 块注释，仅允许 `//` 单行注释"
+                ));
+                at_line_start = false;
+                col += 2;
+                i += 2;
+            }
+            b';' => {
+                violations.push(format!(
+                    "E-SYN-P1-FORBIDDEN-SEMICOLON:{line}:{col}: [E-SYN-FORBIDDEN-SEMICOLON] P-1 物理边界禁止分号 `;`，请使用确定性换行分隔语句"
+                ));
+                at_line_start = false;
+                col += 1;
+                i += 1;
+            }
+            b'@' => {
+                violations.push(format!(
+                    "E-SYN-P1-FORBIDDEN-ATTR:{line}:{col}: P-1 物理边界禁止 `@` 属性前缀"
+                ));
+                at_line_start = false;
+                col += 1;
+                i += 1;
+            }
+            b'?' if bytes.get(i + 1) == Some(&b'.') => {
+                violations.push(format!(
+                    "E-SYN-P1-FORBIDDEN-OPT-CHAIN:{line}:{col}: P-1 物理边界禁止 `?.` 可选链，请使用显式模式匹配或后缀 `?`"
+                ));
+                at_line_start = false;
+                col += 2;
+                i += 2;
+            }
+            b'{' => {
+                brace_depth = brace_depth.saturating_add(1);
+                at_line_start = false;
+                col += 1;
+                i += 1;
+            }
+            b'}' => {
+                brace_depth = brace_depth.saturating_sub(1);
+                at_line_start = false;
+                col += 1;
+                i += 1;
+            }
+            b'A'..=b'Z' | b'a'..=b'z' | b'_' => {
+                let start = i;
+                let start_col = col;
+                while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                    col += 1;
+                }
+                if brace_depth == 0 && at_line_start {
+                    let ident = &source[start..i];
+                    if P1_FORBIDDEN_TOP_LEVEL_KEYWORDS.contains(&ident) {
+                        violations.push(format!(
+                            "E-SYN-P1-FORBIDDEN-LEGACY-DECL:{line}:{start_col}: [E-SYN-EXPECTED-ITEM] P-1 22 词零重载表层禁止顶层遗留膨胀关键字 `{ident}`"
+                        ));
+                    }
+                }
+                at_line_start = false;
+            }
+            _ => {
+                at_line_start = false;
+                if (b & 0xC0) != 0x80 {
+                    col += 1;
+                }
+                i += 1;
+            }
+        }
+    }
+
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(violations)
+    }
+}

@@ -21,22 +21,22 @@
 
 | 维度 | 工程维度名称 | 核心承载模块 | 强制不变量（RFC 2119） | Gate 7 机械核验锚点 |
 | :-: | :--- | :--- | :--- | :--- |
-| **1** | **全 8 类数据类型最优物理选型** | `p1_type_representation_synth.rs` + [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/p1_rust0_pass.rs) | 编译器 **MUST** 根据静态位宽、容量上界、量纲与递归结构合成最小内存占用且确定性的物理表示，避免无界堆分配与隐式装箱。 | 校验 `p1_type_representation_synth.rs` 存在且暴露公共选型接口，且 [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/p1_rust0_pass.rs) 覆盖 `BoundedStr`、`ScaledI64`、`SmallLinearMap` 与 `Box<`。 |
+| **1** | **全 8 类数据类型最优物理选型** | `p1_type_representation_synth.rs` + [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/p1_rust0_pass/mod.rs) | 编译器 **MUST** 根据静态位宽、容量上界、量纲与递归结构合成最小内存占用且确定性的物理表示，避免无界堆分配与隐式装箱。 | 校验 `p1_type_representation_synth.rs` 存在且暴露公共选型接口，且 [`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/p1_rust0_pass/mod.rs) 覆盖 `BoundedStr`、`ScaledI64`、`SmallLinearMap` 与 `Box<`。 |
 | **2** | **迭代器融合与闭包最小捕获** | `p1_closure_and_iter_fusion.rs` | 管道与集合遍历 **MUST** 在 MIR/降级阶段执行流式融合以消除中间堆集合，闭包捕获集合 **MUST** 收敛至实际读取/变异的最小自由变量子集。 | 校验 `p1_closure_and_iter_fusion.rs` 存在、暴露公共 API，并同时具备闭包捕获分析与迭代器融合实现。 |
 | **3** | **统一诊断与 AI 1 步 Fix-It** | `p1_diagnostic_repair_engine.rs` | 所有编译期错误 **MUST** 映射至规范前缀错误码并附带精确跨度与机器可直接应用的最小单步修复补丁（1-Step Fix-It）。 | 校验 `p1_diagnostic_repair_engine.rs` 存在、暴露公共 API，并覆盖统一诊断码与单步 Fix-It 修复引擎。 |
 | **4** | **无损规范格式化与幂等性** | `p1_canonical_formatter.rs` | 规范格式化器 **MUST** 保持注释与语法语义零丢失，并满足严格幂等律 $\text{fmt}(\text{fmt}(s)) = \text{fmt}(s)$。 | 校验 `p1_canonical_formatter.rs` 存在、暴露公共 API，并覆盖无损规范排版与幂等性不变量。 |
 | **5** | **排列无关可复现构建缓存** | `repro_build_cache.rs` | 构建缓存键与产出摘要 **MUST** 对输入文件遍历顺序、环境时间戳及主机路径无关，满足排列无关的逐字节可复现性。 | 校验 `repro_build_cache.rs` 存在、暴露公共 API，并覆盖规范排序哈希摘要与缓存键计算。 |
 | **6** | **跨代 Schema 与 `PersistedCps` 迁移检查** | `p1_epoch_migration_checker.rs` | 跨代数据结构演进与持久化续延（`PersistedCps`）恢复 **MUST** 经静态兼容性与双向透镜检查，阻断破坏性状态反序列化。 | 校验 `p1_epoch_migration_checker.rs` 存在、暴露公共 API，并覆盖 `PersistedCps` 与跨代 Schema 迁移核验。 |
 | **7** | **IFC 污点格与常量时间防侧信道** | `p1_ifc_ct_guard.rs` | 秘密域数据 **MUST NOT** 未经显式降密流向公开汇点，且秘密条件分支与比较 **MUST** 强制路由至常量时间原语以防时序侧信道。 | 校验 `p1_ifc_ct_guard.rs` 存在、暴露公共 API，并覆盖 IFC 污点格传播与常量时间侧信道守卫。 |
-| **8** | **常驻 LSP 联想与有界内存** | [`crates/gift-cli/src/lsp/server.rs`](../../crates/gift-cli/src/lsp/server.rs) | 常驻语言服务器 **MUST** 在不完整输入下提供确定性代码补全，并通过显式消息体上限、修订历史上限与 LRU 淘汰将常驻内存严格封顶。 | 校验 `IncrementalLspDb`、`MAX_OPEN_DOCUMENTS`、`MAX_REVISION_HISTORY`、`MAX_LSP_MESSAGE_BYTES`、`evict_lru_if_needed`、`complete_at_position` 及零 `HashMap`/`HashSet`。 |
-| **9** | **单一装配根 + 21/21 SOTA 轮子 + 24 图零漂移投影** | [`composition_root_gen.rs`](../../crates/gift-ops/src/composition_root_gen.rs)、[`Cargo.toml`](../../Cargo.toml)、[`graph_projector.rs`](../../crates/gift-v1-frontend/src/diagrams/graph_projector.rs)、[`p1_diagram_bridge.rs`](../../crates/gift-v1-frontend/src/diagrams/p1_diagram_bridge.rs) | 工作区依赖与端口装配 **MUST** 收口于 `gift.toml` 单一装配根，根目录锁定全部 21 项 `sota-wheels` 依赖，且 P-1 IR **MUST** 零漂移投影为全部 24 种工程图。 | 校验 `GiftManifest`/`ONE_BEST_DEFAULT_WHEELS`/`verify_port_coherence`/`generate_hidden_cargo_workspace`、根 `Cargo.toml` 21/21 轮子、`project_all_engineering_graphs` 24 图不变量与 P-1 桥接。 |
+| **8** | **常驻 LSP 联想与有界内存** | [`crates/gift-cli/src/lsp/server.rs`](../../crates/gift-cli/src/lsp/server/mod.rs) | 常驻语言服务器 **MUST** 在不完整输入下提供确定性代码补全，并通过显式消息体上限、修订历史上限与 LRU 淘汰将常驻内存严格封顶。 | 校验 `IncrementalLspDb`、`MAX_OPEN_DOCUMENTS`、`MAX_REVISION_HISTORY`、`MAX_LSP_MESSAGE_BYTES`、`evict_lru_if_needed`、`complete_at_position` 及零 `HashMap`/`HashSet`。 |
+| **9** | **单一装配根 + 21/21 SOTA 轮子 + 24 图零漂移投影** | [`composition_root_gen.rs`](../../crates/gift-ops/src/composition_root_gen/mod.rs)、[`Cargo.toml`](../../Cargo.toml)、[`graph_projector.rs`](../../crates/gift-v1-frontend/src/diagrams/graph_projector.rs)、[`p1_diagram_bridge.rs`](../../crates/gift-v1-frontend/src/diagrams/p1_diagram_bridge.rs) | 工作区依赖与端口装配 **MUST** 收口于 `gift.toml` 单一装配根，根目录锁定全部 21 项 `sota-wheels` 依赖，且 P-1 IR **MUST** 零漂移投影为全部 24 种工程图。 | 校验 `GiftManifest`/`ONE_BEST_DEFAULT_WHEELS`/`verify_port_coherence`/`generate_hidden_cargo_workspace`、根 `Cargo.toml` 21/21 轮子、`project_all_engineering_graphs` 24 图不变量与 P-1 桥接。 |
 | **10** | **7 项新增核心模块确定性与规范可追溯性** | 维度 1–7 全部 7 个新增 Rust 源文件 | 全部新增核心编译器/工具链 Rust 模块 **MUST** 杜绝非确定性哈希容器与线性查找退化，且 **MUST** 100% 绑定规范追溯头。 | 校验全部 7 个文件均满足 0 `HashMap`、0 `HashSet`、0 `.iter().find(` 且 100% 包含 `// @spec(`。 |
 
 ## 3. 各维度技术契约与细化说明
 
 ### 3.1 维度 1：全 8 类数据类型最优物理选型
 
-为在 `#![forbid(unsafe_code)]` 安全子集内兼顾 Zone A 零堆分配约束与通用系统表达力，物理表示合成器（`p1_type_representation_synth.rs`）与 Rust-0 发射器（[`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/p1_rust0_pass.rs)）对语言中的 8 类数据类型执行静态最优布局选型：
+为在 `#![forbid(unsafe_code)]` 安全子集内兼顾 Zone A 零堆分配约束与通用系统表达力，物理表示合成器（`p1_type_representation_synth.rs`）与 Rust-0 发射器（[`p1_rust0_pass.rs`](../../crates/gift-v1-frontend/src/spine/p1_rust0_pass/mod.rs)）对语言中的 8 类数据类型执行静态最优布局选型：
 
 1. **有界整数与位宽缩窄标量**：依据 Wall 2 静态区间证书选择最小对齐原语位宽（`u8`/`i8`/`u16`/`i16`/`u32`/`i32`/`u64`/`i64`）。
 2. **物理与金融量纲新类型（`unit`）**：统一降级为 `#[repr(transparent)]` 单字段零开销包装结构体，保持与底层标量完全一致的寄存器 ABI。
@@ -74,7 +74,7 @@
 
 ### 3.8 维度 8：常驻 LSP 联想与有界内存
 
-[`crates/gift-cli/src/lsp/server.rs`](../../crates/gift-cli/src/lsp/server.rs) 中的 `IncrementalLspDb` 在常驻编辑会话中提供上下文感知的确定性补全（`complete_at_position`），并通过三项硬上界保证长时间运行无内存泄露：
+[`crates/gift-cli/src/lsp/server.rs`](../../crates/gift-cli/src/lsp/server/mod.rs) 中的 `IncrementalLspDb` 在常驻编辑会话中提供上下文感知的确定性补全（`complete_at_position`），并通过三项硬上界保证长时间运行无内存泄露：
 - 单条 JSON-RPC 消息体上限：`MAX_LSP_MESSAGE_BYTES`（16 MiB）；
 - 单文档修订历史快照上限：`MAX_REVISION_HISTORY`（64 条）；
 - 同时驻留文档上限：`MAX_OPEN_DOCUMENTS`（512 份），超限时通过 `evict_lru_if_needed` 按确定性逻辑访问时钟执行 $O(\log N)$ LRU 淘汰。
@@ -82,7 +82,7 @@
 ### 3.9 维度 9：单一装配根、21/21 SOTA 轮子与 24 图零漂移投影
 
 本维度将全仓架构收口与生态复用绑定为三项联合不变量（详细规范见 [`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](./SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md) 与 [`COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md`](./COMPILER_OPTIMALITY_AND_CODEGEN_QUALITY.md)）：
-1. **单一装配根**：[`composition_root_gen.rs`](../../crates/gift-ops/src/composition_root_gen.rs) 通过 `GiftManifest`、`ONE_BEST_DEFAULT_WHEELS`（34 项能力域）、`verify_port_coherence` 与 `generate_hidden_cargo_workspace` 实现单一清单装配与编译期 Coherence 唯一性校验。
+1. **单一装配根**：[`composition_root_gen.rs`](../../crates/gift-ops/src/composition_root_gen/mod.rs) 通过 `GiftManifest`、`ONE_BEST_DEFAULT_WHEELS`（34 项能力域）、`verify_port_coherence` 与 `generate_hidden_cargo_workspace` 实现单一清单装配与编译期 Coherence 唯一性校验。
 2. **21/21 SOTA 轮子锁定**：根目录 [`Cargo.toml`](../../Cargo.toml) `[workspace.dependencies]` 完整锁定全部 21 项 `sota-wheels` 生态依赖（`logos`、`rowan`、`salsa`、`lsp-server`、`lsp-types`、`miette`、`clap`、`toml`、`pubgrub`、`blake3`、`subtle`、`ciborium`、`rust_decimal`、`jiff`、`tokio`、`reqwest`、`tonic`、`sqlx`、`rustls`、`jsonwebtoken`、`proptest`）。
 3. **24 图零漂移投影**：[`graph_projector.rs`](../../crates/gift-v1-frontend/src/diagrams/graph_projector.rs)（`project_all_engineering_graphs`）与 [`p1_diagram_bridge.rs`](../../crates/gift-v1-frontend/src/diagrams/p1_diagram_bridge.rs) 直接从 P-1 语义 IR 投影生成全部 24 种工程视图，杜绝手绘文档图与代码实现脱节。
 

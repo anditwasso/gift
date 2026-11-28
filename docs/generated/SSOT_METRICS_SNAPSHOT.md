@@ -42,14 +42,14 @@ Full per-module theorem index: [`proofs/THEOREM_INDEX.md`](../../proofs/THEOREM_
 
 | Domain | Leaf Modules | Theorems (`theorem`) | Lemmas (`lemma`) | Total Theorems | `sorry` | Lines of Lean |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Core | 14 | 391 | 0 | **391** | 0 | 8,201 |
+| Core | 14 | 391 | 0 | **391** | 0 | 8,205 |
 | Frontend | 9 | 255 | 0 | **255** | 0 | 6,223 |
 | Semantics | 13 | 373 | 0 | **373** | 0 | 7,578 |
-| Distributed | 9 | 293 | 0 | **293** | 0 | 5,521 |
-| Security | 7 | 183 | 0 | **183** | 0 | 3,933 |
+| Distributed | 9 | 293 | 0 | **293** | 0 | 5,525 |
+| Security | 7 | 183 | 0 | **183** | 0 | 3,943 |
 | Wall2 | 8 | 230 | 0 | **230** | 0 | 4,969 |
-| Integration | 8 | 204 | 0 | **204** | 0 | 5,313 |
-| **Total** | **68** | **1929** | **0** | **1929** | **0** | **41,738** |
+| Integration | 8 | 204 | 0 | **204** | 0 | 5,302 |
+| **Total** | **68** | **1929** | **0** | **1929** | **0** | **41,745** |
 
 ## 4. Lexical Surface & Keyword Breakdown (`docs/spec/ref/tokens.json`)
 

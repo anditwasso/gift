@@ -90,7 +90,7 @@ date: 2026-11-27
 
 ## 4. 持续运行 LSP 实时联想与低延迟编辑设计准则
 
-在大型多文件工作区中，语言服务器（[`crates/gift-cli/src/lsp/server.rs`](../../crates/gift-cli/src/lsp/server.rs)，协议规范见 [`SPEC-M5`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)、[`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) §2 与 [`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md) §3.2）不是一次性批处理程序，而是需要持续运行数小时乃至数日、并在高频击键与未闭合语法态下稳定维持亚 50 ms 交互响应的常驻增量引擎。其核心架构建立在三项相互咬合的设计准则之上。
+在大型多文件工作区中，语言服务器（[`crates/gift-cli/src/lsp/server.rs`](../../crates/gift-cli/src/lsp/server/mod.rs)，协议规范见 [`SPEC-M5`](../spec/M5_TOOLCHAIN_CLI_LSP_PARETO.md)、[`ADR-074`](../adr/ADR-074_GLOBAL_SYNTAX_REFINEMENT_AND_HUMAN_AI_LSP_PARETO.md) §2 与 [`SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md`](../architecture/SINGLE_COMPOSITION_ROOT_AND_PROJECTION_SPEC.md) §3.2）不是一次性批处理程序，而是需要持续运行数小时乃至数日、并在高频击键与未闭合语法态下稳定维持亚 50 ms 交互响应的常驻增量引擎。其核心架构建立在三项相互咬合的设计准则之上。
 
 ### 4.1 锚点关键字与 `{}` 平衡块错误恢复
 
@@ -142,4 +142,4 @@ date: 2026-11-27
 - `[references]` $\to$ [`Gift41_HaltingRiceDiagonalizationLaw1.lean`](../../proofs/lean4/Gift/Core/Gift41_HaltingRiceDiagonalizationLaw1.lean)
 - `[references]` $\to$ [`error_recovering_cst.rs`](../../crates/gift-v1-frontend/src/frontend/error_recovering_cst.rs)
 - `[references]` $\to$ [`spine_incremental_salsa_bridge.rs`](../../crates/gift-v1-frontend/src/spine/spine_incremental_salsa_bridge.rs)
-- `[references]` $\to$ [`server.rs`](../../crates/gift-cli/src/lsp/server.rs)
+- `[references]` $\to$ [`server.rs`](../../crates/gift-cli/src/lsp/server/mod.rs)

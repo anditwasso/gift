@@ -518,8 +518,10 @@ structure RecordSchema where
   maxTag     : Nat
   deriving DecidableEq, Repr
 
+namespace RecordSchema
+
 /-- Active field tags of a record schema. -/
-def RecordSchema.activeTags (s : RecordSchema) : List Nat :=
+def activeTags (s : RecordSchema) : List Nat :=
   s.fields.map (·.tag)
 
 /--
@@ -529,11 +531,13 @@ def RecordSchema.activeTags (s : RecordSchema) : List Nat :=
   3. `tombstonesBounded`: every tombstoned tag is `≤ maxTag`.
   4. `activeNodup`: active tags are pairwise distinct.
 -/
-structure RecordSchema.WellFormed (s : RecordSchema) : Prop where
+structure WellFormed (s : RecordSchema) : Prop where
   tombstoneDisjoint : ∀ t ∈ s.tombstones, t ∉ s.activeTags
   activeBounded     : ∀ t ∈ s.activeTags, t ≤ s.maxTag
   tombstonesBounded : ∀ t ∈ s.tombstones, t ≤ s.maxTag
   activeNodup       : s.activeTags.Nodup
+
+end RecordSchema
 
 /-- A wire-encoded record: tagged list of GFCBOR1 wire values. -/
 abbrev WireRecord := List (Nat × WireVal)

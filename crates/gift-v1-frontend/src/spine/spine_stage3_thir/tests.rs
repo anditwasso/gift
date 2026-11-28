@@ -1,0 +1,551 @@
+//! @spec(SPEC-M4)
+//! Unit tests for Stage 3 Single-Spine THIR checker.
+// SPDX-License-Identifier: MPL-2.0
+#![forbid(unsafe_code)]
+
+use super::*;
+
+#[test]
+fn test_valid_pure_and_effectful_functions_lower_to_thir() {
+    let src = r#"
+        type Ledger = { from_bal: Int, to_bal: Int };
+        type TxKind = Transfer | Fee;
+        effect Db {
+            fn write(amount: Int) -> Int;
+        }
+
+        fn net_amount(a: Int, b: Int) -> Int {
+            let diff = a - b;
+            diff
+        }
+
+        fn commit_tx(kind: TxKind, amt: Int) -> Int with Db {
+            let adj = match kind {
+                TxKind.Transfer => net_amount(amt, 0),
+                TxKind.Fee => net_amount(amt, 1)
+            };
+            Db.write(adj)
+        }
+    "#;
+
+    let program = crate::parse(src).expect("valid .gift source must parse");
+    let thir = check_program_to_thir(&program).expect("valid program must lower to THIR");
+
+    assert_eq!(thir.functions.len(), 2);
+    assert!(thir.checked_expr_count >= 10);
+
+    let pure_fn = thir
+        .functions
+        .get("net_amount")
+        .expect("net_amount must be in THIR");
+    assert_eq!(pure_fn.inferred_ret, Ty::Int);
+    assert!(pure_fn.effect_row.is_pure());
+    assert!(pure_fn.evidence_lowering.generic_params.is_empty());
+    assert!(pure_fn.evidence_lowering.evidence_args.is_empty());
+
+    let eff_fn = thir
+        .functions
+        .get("commit_tx")
+        .expect("commit_tx must be in THIR");
+    assert_eq!(eff_fn.inferred_ret, Ty::Int);
+    assert_eq!(eff_fn.effect_row, EffectRow::closed(["Db"]));
+    assert_eq!(
+        eff_fn.evidence_lowering.generic_params,
+        vec!["E_Db: DbPort".to_string()]
+    );
+    assert_eq!(
+        eff_fn.evidence_lowering.evidence_args,
+        vec!["ev_db: &E_Db".to_string()]
+    );
+}
+
+#[test]
+fn test_type_mismatch_produces_thir_diagnostic() {
+    let src = r#"
+        fn bad_return(x: Int) -> Bool {
+            x + 1
+        }
+    "#;
+
+    let program = crate::parse(src).expect("source with type error must still parse");
+    let diags = check_program_to_thir(&program).expect_err("type mismatch must fail THIR");
+
+    assert!(
+        diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
+        "expected E-TYP-MISMATCH diagnostic, got: {diags:?}"
+    );
+    let mismatch = diags
+        .iter()
+        .find(|d| d.code == "E-TYP-MISMATCH")
+        .expect("mismatch diagnostic present");
+    assert!(!mismatch.derivation.is_empty());
+    assert!(!mismatch.fix_hint.is_empty());
+}
+
+#[test]
+fn test_pure_effect_violation_produces_thir_diagnostic() {
+    let src = r#"
+        effect Db {
+            fn query(id: Int) -> Int;
+        }
+
+        fn run_db(id: Int) -> Int with Db {
+            Db.query(id)
+        }
+
+        fn sneaky_pure(id: Int) -> Int {
+            run_db(id)
+        }
+    "#;
+
+    let program = crate::parse(src).expect("source must parse");
+    let diags = check_program_to_thir(&program)
+        .expect_err("calling effectful fn from pure fn must fail THIR");
+
+    assert!(
+        diags.iter().any(|d| d.code == "E-EFF-PURE-VIOLATION"),
+        "expected E-EFF-PURE-VIOLATION, got: {diags:?}"
+    );
+    let viol = diags
+        .iter()
+        .find(|d| d.code == "E-EFF-PURE-VIOLATION")
+        .expect("pure violation diagnostic present");
+    assert!(viol.fix_hint.contains("with Db"));
+    assert!(!viol.derivation.is_empty());
+}
+
+#[test]
+fn test_unknown_field_and_unknown_variant_rejected() {
+    let bad_field_src = r#"
+        type Account = { balance: Int };
+
+        fn read_missing(acc: Account) -> Int {
+            acc.nonexistent
+        }
+    "#;
+    let bad_field_prog = crate::parse(bad_field_src).expect("bad field source must parse");
+    let field_diags = check_program_to_thir(&bad_field_prog)
+        .expect_err("unknown field access must be rejected");
+    assert!(
+        field_diags.iter().any(|d| d.code == "E-TYP-UNKNOWN-FIELD"),
+        "expected E-TYP-UNKNOWN-FIELD, got: {field_diags:?}"
+    );
+
+    let bad_variant_src = r#"
+        type Status = Active | Closed;
+
+        fn bogus_status() -> Status {
+            Status.Pending
+        }
+    "#;
+    let bad_variant_prog =
+        crate::parse(bad_variant_src).expect("bad variant source must parse");
+    let variant_diags = check_program_to_thir(&bad_variant_prog)
+        .expect_err("unknown enum variant must be rejected");
+    assert!(
+        variant_diags
+            .iter()
+            .any(|d| d.code == "E-TYP-UNKNOWN-VARIANT"),
+        "expected E-TYP-UNKNOWN-VARIANT, got: {variant_diags:?}"
+    );
+}
+
+#[test]
+fn test_effect_containment_subset_and_missing_effect_rejection() {
+    let valid_subset_src = r#"
+        effect Db {
+            fn write(v: Int) -> Int;
+        }
+        effect Audit {
+            fn log(v: Int) -> Int;
+        }
+
+        fn write_only(v: Int) -> Int with Db {
+            Db.write(v)
+        }
+
+        fn write_and_audit(v: Int) -> Int with Db + Audit {
+            let written = write_only(v);
+            Audit.log(written)
+        }
+    "#;
+    let valid_prog = crate::parse(valid_subset_src).expect("valid subset source must parse");
+    let thir = check_program_to_thir(&valid_prog)
+        .expect("effectful subset call must pass Rémy row containment");
+    let both = thir
+        .functions
+        .get("write_and_audit")
+        .expect("write_and_audit must exist in THIR");
+    assert_eq!(both.effect_row, EffectRow::closed(["Audit", "Db"]));
+    assert_eq!(
+        both.evidence_lowering.generic_params,
+        vec!["E_Audit: AuditPort".to_string(), "E_Db: DbPort".to_string()]
+    );
+
+    let missing_eff_src = r#"
+        effect Db {
+            fn write(v: Int) -> Int;
+        }
+        effect Audit {
+            fn log(v: Int) -> Int;
+        }
+
+        fn missing_db(v: Int) -> Int with Audit {
+            Db.write(v)
+        }
+    "#;
+    let missing_prog = crate::parse(missing_eff_src).expect("missing effect source must parse");
+    let diags = check_program_to_thir(&missing_prog)
+        .expect_err("performing undeclared Db in `with Audit` fn must fail");
+    assert!(
+        diags.iter().any(|d| d.code == "E-EFF-CONTAINMENT"),
+        "expected E-EFF-CONTAINMENT, got: {diags:?}"
+    );
+}
+
+#[test]
+fn test_generic_function_and_control_flow_exhaustive_lowering() {
+    let src = r#"
+        type PairInt = { left: Int, right: Int };
+
+        fn identity<T>(x: T) -> T {
+            x
+        }
+
+        fn sum_pair(flag: Bool) -> Int {
+            let p = PairInt { left: 10, right: 20 };
+            var acc = 0;
+            for i in 0..3 {
+                acc = acc + i;
+            }
+            let picked = if flag { identity(p.left) } else { identity(p.right) };
+            return acc + picked;
+        }
+    "#;
+
+    let program = crate::parse(src).expect("generic + control-flow source must parse");
+    let thir = check_program_to_thir(&program)
+        .expect("generic function and control flow must lower cleanly to THIR");
+
+    assert_eq!(thir.functions.len(), 2);
+    assert_eq!(
+        thir.functions["identity"].inferred_ret,
+        Ty::Named("T".to_string(), Vec::new())
+    );
+    assert_eq!(thir.functions["sum_pair"].inferred_ret, Ty::Int);
+    assert!(thir.functions["sum_pair"].effect_row.is_pure());
+    assert!(thir.checked_expr_count >= 12);
+}
+
+#[test]
+fn test_generic_function_instantiation_and_coherence() {
+    let valid_src = r#"
+        fn pick_first<A, B>(a: A, b: B) -> A {
+            a
+        }
+
+        fn same<T>(x: T, y: T) -> T {
+            x
+        }
+
+        fn caller() -> Int {
+            let a = pick_first(10, true);
+            let b = same(a, 32);
+            b
+        }
+    "#;
+    let valid_prog = crate::parse(valid_src).expect("valid generic program must parse");
+    let thir = check_program_with_protocol_coherence(&valid_prog)
+        .expect("valid generic instantiations must pass protocol coherence");
+    assert_eq!(thir.functions["caller"].inferred_ret, Ty::Int);
+
+    let conflict_src = r#"
+        fn same<T>(x: T, y: T) -> T {
+            x
+        }
+
+        fn bad_call() -> Int {
+            same(1, true)
+        }
+    "#;
+    let conflict_prog =
+        crate::parse(conflict_src).expect("conflicting generic call must parse");
+    let conflict_diags = check_program_with_protocol_coherence(&conflict_prog)
+        .expect_err("conflicting generic instantiation must fail");
+    let mismatch = conflict_diags
+        .iter()
+        .find(|d| d.code == "E-TYP-MISMATCH")
+        .expect("expected E-TYP-MISMATCH on conflicting T instantiation");
+    assert!(
+        mismatch
+            .derivation
+            .iter()
+            .any(|step| step.contains("generic instantiation of `same`")),
+        "expected generic instantiation trace in derivation, got: {:?}",
+        mismatch.derivation
+    );
+
+    let dup_tp_src = r#"
+        fn dup_tp<T, T>(x: T) -> T {
+            x
+        }
+    "#;
+    let dup_tp_prog = crate::parse(dup_tp_src).expect("duplicate type param must parse");
+    let dup_diags = check_program_with_protocol_coherence(&dup_tp_prog)
+        .expect_err("duplicate type parameter must be rejected");
+    assert!(
+        dup_diags.iter().any(|d| d.code == "E-TYP-ARITY-MISMATCH"),
+        "expected E-TYP-ARITY-MISMATCH, got: {dup_diags:?}"
+    );
+
+    let bad_btree_src = r#"
+        type BadCache = { entries: BTreeMap<Int> };
+        fn ok() -> Int { 1 }
+    "#;
+    let bad_btree_prog =
+        crate::parse(bad_btree_src).expect("BTreeMap with wrong arity must parse");
+    let btree_diags = check_program_with_protocol_coherence(&bad_btree_prog)
+        .expect_err("BTreeMap<Int> missing value type must be rejected");
+    assert!(
+        btree_diags.iter().any(|d| d.code == "E-COL-INVALID-TYPE"),
+        "expected E-COL-INVALID-TYPE, got: {btree_diags:?}"
+    );
+}
+
+#[test]
+fn test_transitive_effect_violation_derivation_chain() {
+    let src = r#"
+        effect Db {
+            fn query(id: Int) -> Int;
+        }
+
+        fn leaf_db(id: Int) -> Int with Db {
+            Db.query(id)
+        }
+
+        fn mid_service(id: Int) -> Int with Db {
+            leaf_db(id)
+        }
+
+        fn pure_entry(id: Int) -> Int {
+            mid_service(id)
+        }
+    "#;
+
+    let program = crate::parse(src).expect("transitive effect source must parse");
+    let diags = check_program_to_thir(&program)
+        .expect_err("transitive effect call from pure function must fail");
+    let viol = diags
+        .iter()
+        .find(|d| d.code == "E-EFF-PURE-VIOLATION")
+        .expect("expected E-EFF-PURE-VIOLATION");
+
+    let chain_step = viol
+        .derivation
+        .iter()
+        .find(|s| s.contains("fn pure_entry (pure)"))
+        .expect("derivation must include full caller->callee call-edge chain");
+    assert!(
+        chain_step.contains("calls fn mid_service (with Db)")
+            && chain_step.contains("calls fn leaf_db (with Db)")
+            && chain_step.contains("performs Db.query")
+            && chain_step.contains("effect Db"),
+        "unexpected call-edge chain: {chain_step}"
+    );
+
+    let direct_src = r#"
+        effect Db {
+            fn query(id: Int) -> Int;
+        }
+
+        fn direct_pure(id: Int) -> Int {
+            Db.query(id)
+        }
+    "#;
+    let direct_prog = crate::parse(direct_src).expect("direct pure perform must parse");
+    let direct_diags =
+        check_program_to_thir(&direct_prog).expect_err("direct perform in pure fn must fail");
+    let direct_viol = direct_diags
+        .iter()
+        .find(|d| d.code == "E-EFF-PURE-VIOLATION")
+        .expect("expected E-EFF-PURE-VIOLATION for direct perform");
+    assert!(
+        direct_viol
+            .derivation
+            .iter()
+            .any(|s| s == "fn direct_pure (pure) -> performs Db.query -> effect Db"),
+        "expected direct perform chain, got: {:?}",
+        direct_viol.derivation
+    );
+}
+
+#[test]
+fn test_decimal_and_duration_literal_type_checking() {
+    let valid_src = r#"
+        fn compute_budget() -> Int {
+            let subtotal = 12.50d + 0.50d;
+            let timeout = 500ms + 2s;
+            subtotal + timeout
+        }
+    "#;
+    let valid_prog = crate::parse(valid_src).expect("valid decimal/duration source must parse");
+    let thir = check_program_to_thir(&valid_prog)
+        .expect("matching decimal scales and SI durations must pass THIR");
+    assert_eq!(thir.functions["compute_budget"].inferred_ret, Ty::Int);
+
+    let scale_mismatch_src = r#"
+        fn bad_scale() -> Int {
+            12.5d + 1.25d
+        }
+    "#;
+    let scale_prog =
+        crate::parse(scale_mismatch_src).expect("decimal scale mismatch must parse");
+    let scale_diags = check_program_to_thir(&scale_prog)
+        .expect_err("mismatched decimal scales must fail THIR");
+    assert!(
+        scale_diags
+            .iter()
+            .any(|d| d.code == "E-LIT-DECIMAL-SCALE-MISMATCH"),
+        "expected E-LIT-DECIMAL-SCALE-MISMATCH, got: {scale_diags:?}"
+    );
+
+    let unit_mix_src = r#"
+        fn bad_unit_mix() -> Int {
+            12.50d + 500ms
+        }
+    "#;
+    let unit_prog = crate::parse(unit_mix_src).expect("mixed decimal/duration must parse");
+    let unit_diags = check_program_to_thir(&unit_prog)
+        .expect_err("mixing decimal and duration literals must fail THIR");
+    assert!(
+        unit_diags.iter().any(|d| d.code == "E-LIT-UNIT-MISMATCH"),
+        "expected E-LIT-UNIT-MISMATCH, got: {unit_diags:?}"
+    );
+
+    let bad_ret_src = r#"
+        fn bad_duration_ret() -> Bool {
+            500ms
+        }
+    "#;
+    let bad_ret_prog = crate::parse(bad_ret_src).expect("duration returned as Bool must parse");
+    let bad_ret_diags = check_program_to_thir(&bad_ret_prog)
+        .expect_err("duration returned as Bool must fail THIR");
+    assert!(
+        bad_ret_diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
+        "expected E-TYP-MISMATCH, got: {bad_ret_diags:?}"
+    );
+}
+
+#[test]
+fn test_record_and_enum_type_mismatches() {
+    let bad_field_ty_src = r#"
+        type Account = { balance: Int, active: Bool };
+
+        fn make_bad_account() -> Account {
+            Account { balance: true, active: true }
+        }
+    "#;
+    let bad_field_prog =
+        crate::parse(bad_field_ty_src).expect("record field type mismatch must parse");
+    let field_diags = check_program_to_thir(&bad_field_prog)
+        .expect_err("Bool for Int record field must fail THIR");
+    assert!(
+        field_diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
+        "expected E-TYP-MISMATCH for record field, got: {field_diags:?}"
+    );
+
+    let missing_field_src = r#"
+        type Account = { balance: Int, active: Bool };
+
+        fn make_incomplete() -> Account {
+            Account { balance: 100 }
+        }
+    "#;
+    let missing_prog =
+        crate::parse(missing_field_src).expect("missing record field must parse");
+    let missing_diags = check_program_to_thir(&missing_prog)
+        .expect_err("missing field in record literal must fail THIR");
+    assert!(
+        missing_diags
+            .iter()
+            .any(|d| d.code == "E-TYP-MISSING-FIELD"),
+        "expected E-TYP-MISSING-FIELD, got: {missing_diags:?}"
+    );
+
+    let rec_as_enum_src = r#"
+        type Account = { balance: Int };
+        type Status = Open | Closed;
+
+        fn wrong_nominal() -> Status {
+            Account { balance: 42 }
+        }
+    "#;
+    let rec_as_enum_prog =
+        crate::parse(rec_as_enum_src).expect("record returned as enum must parse");
+    let nominal_diags = check_program_to_thir(&rec_as_enum_prog)
+        .expect_err("returning record for enum return type must fail THIR");
+    assert!(
+        nominal_diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
+        "expected E-TYP-MISMATCH for record vs enum, got: {nominal_diags:?}"
+    );
+
+    let wrong_enum_arm_src = r#"
+        type Status = Open | Closed;
+        type Role = Admin | User;
+
+        fn bad_match(s: Status) -> Int {
+            match s {
+                Role.Admin => 1,
+                Status.Closed => 2
+            }
+        }
+    "#;
+    let wrong_arm_prog =
+        crate::parse(wrong_enum_arm_src).expect("mismatched enum match arm must parse");
+    let arm_diags = check_program_to_thir(&wrong_arm_prog)
+        .expect_err("match arm from wrong enum must fail THIR");
+    assert!(
+        arm_diags.iter().any(|d| d.code == "E-TYP-MISMATCH"),
+        "expected E-TYP-MISMATCH for wrong enum match arm, got: {arm_diags:?}"
+    );
+}
+
+#[test]
+fn test_stage3_thir_invokes_native_final_paradigm_bridge() {
+    let rtti_src = r#"
+        fn inspect(x: Int) -> Int {
+            typeof(x)
+        }
+    "#;
+    let rtti_prog = crate::parse(rtti_src).expect("rtti test must parse");
+    let rtti_diags =
+        check_program_to_thir(&rtti_prog).expect_err("typeof must fail Stage 3 THIR");
+    assert!(
+        rtti_diags
+            .iter()
+            .any(|d| d.code == "E-TYP-NO-RUNTIME-TYPE-INSPECT"),
+        "expected E-TYP-NO-RUNTIME-TYPE-INSPECT, got: {rtti_diags:?}"
+    );
+
+    let paradigm_src = r#"
+        type Mode = Fast | Safe | Strict;
+
+        fn bad_paradigm(m: Mode, x: Int) -> Int {
+            let flag: Bool = 1;
+            let v = if x { 1 } else { true };
+            match m {
+                Mode.Fast => v,
+                Mode.Fast => 2,
+            }
+        }
+    "#;
+    let paradigm_prog = crate::parse(paradigm_src).expect("paradigm test must parse");
+    let diags =
+        check_program_to_thir(&paradigm_prog).expect_err("paradigm violations must fail THIR");
+    let codes: BTreeSet<&str> = diags.iter().map(|d| d.code.as_str()).collect();
+    assert!(codes.contains("E-TYP-LET-MISMATCH"), "got: {codes:?}");
+    assert!(codes.contains("E-TYP-COND-NOT-BOOL"), "got: {codes:?}");
+    assert!(codes.contains("E-TYP-WHEN-BRANCH-MISMATCH"), "got: {codes:?}");
+    assert!(codes.contains("E-TYP-REDUNDANT-ARM"), "got: {codes:?}");
+    assert!(codes.contains("E-TYP-NON-EXHAUSTIVE"), "got: {codes:?}");
+}
